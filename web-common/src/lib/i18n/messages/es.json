@@ -2076,6 +2076,8 @@
   "pivot_collapse_row": "Contraer fila",
   "pivot_columns_truncated": "Se muestran las primeras {shown} de {total} columnas. Agrega filtros o acota el rango de tiempo para ver el resto.",
   "pivot_columns_truncated_unknown_total": "Se muestran las primeras {shown} columnas. Agrega filtros o acota el rango de tiempo para ver el resto.",
+  "pivot_desktop_only_message": "Cambia a una pantalla más grande para usar la vista de pivote.",
+  "pivot_desktop_only_title": "El pivote está disponible en escritorio",
   "pivot_dim_label": [
     {
       "declarations": ["input count", "local countPlural = count: plural"],
