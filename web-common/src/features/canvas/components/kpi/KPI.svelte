@@ -466,8 +466,10 @@
     font-size: 1rem;
   }
 
+  /* The sparkline sits beside the number while both fit and wraps below it
+     when the card is too narrow, so the number never has to give way. */
   .wrapper.spark-right {
-    @apply flex-row;
+    @apply flex-row flex-wrap;
   }
 
   .data-wrapper {
@@ -476,9 +478,8 @@
   }
 
   .spark-right .data-wrapper {
-    @apply items-start h-full;
-    flex: 0 4 20%;
-    min-width: 0;
+    @apply items-start w-auto;
+    flex: none;
   }
 
   .measure-name {
@@ -498,7 +499,7 @@
   }
 
   .big-number {
-    @apply font-medium text-fg-primary;
+    @apply font-medium text-fg-primary whitespace-nowrap;
     font-size: var(--kpi-value-size);
     line-height: var(--kpi-value-height);
     height: var(--kpi-value-height);
@@ -545,10 +546,11 @@
     min-height: var(--kpi-sparkline-min-height);
   }
 
+  /* 128px is SPARKLINE_MIN_WIDTH. */
   .spark-right .sparkline-wrapper {
-    @apply mt-2;
-    flex: 4 1 80%;
-    min-width: 0;
+    @apply mt-2 h-auto self-stretch;
+    flex: 1 1 128px;
+    min-width: 128px;
   }
 
   .comparison-value {
