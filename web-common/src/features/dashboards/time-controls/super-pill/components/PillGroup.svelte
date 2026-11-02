@@ -7,7 +7,7 @@
   let { children, title }: { children: Snippet; title?: string } = $props();
 </script>
 
-<div class="pill-group" {title}>
+<div class="pill-group" {title} data-horizontal-scroll>
   {@render children()}
 </div>
 
