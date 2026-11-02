@@ -499,10 +499,15 @@
   }
 
   .big-number {
-    @apply font-medium text-fg-primary whitespace-nowrap;
+    @apply font-medium text-fg-primary;
     font-size: var(--kpi-value-size);
     line-height: var(--kpi-value-height);
     height: var(--kpi-value-height);
+  }
+
+  /* Beside a sparkline the number keeps one line; the sparkline wraps instead. */
+  .spark-right .big-number {
+    @apply whitespace-nowrap;
   }
 
   :global(.dark) .big-number {
