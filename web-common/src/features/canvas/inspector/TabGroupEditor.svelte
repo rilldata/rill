@@ -6,6 +6,7 @@
   import type { FileArtifact } from "@rilldata/web-common/features/entity-management/file-artifact";
   import { Copy, Trash2 } from "lucide-svelte";
   import { parseDocument, type Document } from "yaml";
+  import TabHeightInput from "./TabHeightInput.svelte";
   import TabListItem from "./TabListItem.svelte";
   import type { TabGroup } from "../stores/tab-group";
   import {
@@ -184,6 +185,10 @@
         />
       {/each}
     </ul>
+  </div>
+
+  <div class="param">
+    <TabHeightInput {blockIndex} {fileArtifact} {autoSave} />
   </div>
 
   <div class="param flex flex-col gap-y-2">

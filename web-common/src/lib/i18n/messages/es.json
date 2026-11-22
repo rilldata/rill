@@ -693,6 +693,8 @@
   "canvas_start_color": "Color inicial",
   "canvas_switch_mark_type_aria": "Cambiar al editor de {mark}",
   "canvas_tab_group": "Grupo de pestañas",
+  "canvas_tab_group_equal_height": "Igualar la altura de las pestañas",
+  "canvas_tab_group_equal_height_hint": "Reserva la altura de la pestaña más alta, para que el contenido debajo del grupo no se mueva cuando los usuarios cambian de pestaña.",
   "canvas_table": "Tabla",
   "canvas_table_type": "Tipo de tabla",
   "canvas_teal_blues": "Azules verdosos",

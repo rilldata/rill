@@ -17,6 +17,7 @@ import {
   renameTab,
   renameTabGroup,
   reorderTab,
+  setTabGroupEqualHeight,
   setTabName,
   tabCount,
   tabHasContent,
@@ -143,6 +144,41 @@ rows:
     expect(doc.toJSON().rows[1].tabs[0].name).toBe("overview");
     setTabName(doc, 1, 0, "  ");
     expect("name" in doc.toJSON().rows[1].tabs[0]).toBe(false);
+  });
+
+  it("setTabGroupEqualHeight sets the key and removes it when turned off", () => {
+    const doc = parseDocument(`type: canvas
+rows:
+  - items:
+      - component: c1
+  - name: g
+    tabs:
+      - label: A
+        rows: []
+`);
+    setTabGroupEqualHeight(doc, 1, true);
+    expect(doc.toJSON().rows[1]).toEqual({
+      name: "g",
+      equal_height: true,
+      tabs: [{ label: "A", rows: [] }],
+    });
+    // The key sits with the group's own keys, above its tabs.
+    expect(Object.keys(doc.toJSON().rows[1])).toEqual([
+      "name",
+      "equal_height",
+      "tabs",
+    ]);
+    // Turning it on twice doesn't duplicate the key.
+    setTabGroupEqualHeight(doc, 1, true);
+    expect(doc.toString().match(/equal_height/g)).toHaveLength(1);
+
+    // Off is the default, so the key is removed instead of written as false.
+    setTabGroupEqualHeight(doc, 1, false);
+    expect("equal_height" in doc.toJSON().rows[1]).toBe(false);
+
+    // A plain row is not a tab group, so it never gets the key.
+    setTabGroupEqualHeight(doc, 0, true);
+    expect(doc.toJSON().rows[0]).toEqual({ items: [{ component: "c1" }] });
   });
 
   it("deleteTab removes a tab when more than one remains", () => {

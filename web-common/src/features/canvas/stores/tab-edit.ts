@@ -189,6 +189,26 @@ export function setTabName(
   }
 }
 
+/**
+ * Turn the tab group's `equal_height` on or off at the given top-level index. Off is the
+ * default, so turning it off removes the key instead of writing `false`.
+ */
+export function setTabGroupEqualHeight(
+  doc: Document,
+  blockIndex: number,
+  equalHeight: boolean,
+): void {
+  const row = doc.getIn(["rows", blockIndex]);
+  if (!isMap(row) || !row.has("tabs")) return;
+  row.delete("equal_height");
+  if (!equalHeight) return;
+  // Written before `tabs`, so the setting stays with the group's own keys
+  // instead of landing below its last tab.
+  const tabs = row.get("tabs", true);
+  const tabsIndex = row.items.findIndex((pair) => pair.value === tabs);
+  row.items.splice(tabsIndex, 0, doc.createPair("equal_height", true));
+}
+
 /** Move the tab at tabIndex one position in the given direction (-1 left, 1 right). */
 export function moveTab(
   doc: Document,

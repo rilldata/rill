@@ -693,6 +693,8 @@
   "canvas_start_color": "Start color",
   "canvas_switch_mark_type_aria": "Switch to {mark} editor",
   "canvas_tab_group": "Tab group",
+  "canvas_tab_group_equal_height": "Equal tab height",
+  "canvas_tab_group_equal_height_hint": "Reserves the height of the tallest tab, so content below the group stays in place when viewers switch tabs.",
   "canvas_table": "Table",
   "canvas_table_type": "Table type",
   "canvas_teal_blues": "Teal blues",
