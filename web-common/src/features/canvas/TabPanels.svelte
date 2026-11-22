@@ -1,0 +1,116 @@
+<script lang="ts">
+  import type { Snippet } from "svelte";
+  import type { BaseCanvasComponent } from "./components/BaseCanvasComponent";
+  import type { TabGroup } from "./stores/tab-group";
+  import TabPlaceholderRows from "./TabPlaceholderRows.svelte";
+
+  // The body of a tab group: the rows of its active tab, passed as children.
+  //
+  // With the group's equal height setting on, the body is as tall as the tallest tab, so
+  // the content below the group stays in place when the active tab changes. Only the active
+  // tab is mounted. Each inactive tab adds a hidden stand-in to the same grid cell, and the
+  // cell takes the height of the tallest one:
+  // - Its placeholder rows give the height of widgets with a fixed height (charts, tables).
+  // - Widgets that grow with their content (KPI grids, leaderboards, Markdown) are only
+  //   known once rendered, so the stand-in also keeps the height the tab last had on screen.
+  let {
+    group,
+    components,
+    maxWidth,
+    children,
+  }: {
+    group: TabGroup;
+    components: Map<string, BaseCanvasComponent>;
+    maxWidth: number;
+    children: Snippet;
+  } = $props();
+
+  const tabs = $derived(group.tabs);
+  const activeTabIndex = $derived(group.activeTabIndex);
+  const equalHeight = $derived(group.equalHeight);
+  const activeTab = $derived($tabs[$activeTabIndex]);
+
+  // The height each tab last had on screen, by tab name. The heights depend on the width
+  // they were measured at, so they are dropped when it changes.
+  let seenHeights = $state<Record<string, number>>({});
+  let seenWidth = 0;
+
+  let activePanel = $state<HTMLElement>();
+
+  // Records the height of the active tab while it is on screen. It runs again for each tab,
+  // and a new observer reports the current size right away.
+  $effect(() => {
+    const tabName = activeTab?.name;
+    if (!$equalHeight || !activePanel || !tabName) return;
+    if (typeof ResizeObserver === "undefined") return;
+
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      // Not laid out, for example inside a hidden ancestor.
+      if (width === 0) return;
+      if (width !== seenWidth) {
+        seenWidth = width;
+        seenHeights = {};
+      }
+      seenHeights[tabName] = height;
+    });
+    observer.observe(activePanel);
+
+    return () => observer.disconnect();
+  });
+</script>
+
+<div class="tab-panels">
+  <div class="tab-panel" bind:this={activePanel}>
+    {@render children()}
+  </div>
+
+  {#if $equalHeight}
+    {#each $tabs as tab (tab.name)}
+      {#if tab !== activeTab}
+        <div
+          class="tab-panel placeholder"
+          aria-hidden="true"
+          style:min-height="{seenHeights[tab.name] ?? 0}px"
+        >
+          <TabPlaceholderRows
+            {tab}
+            groupName={group.name}
+            {components}
+            {maxWidth}
+          />
+        </div>
+      {/if}
+    {/each}
+  {/if}
+</div>
+
+<style lang="postcss">
+  /* One grid cell shared by the active tab and the stand-ins of the others. Pointer events
+     pass through to the tab group's region, as they did when the rows were its children. */
+  .tab-panels {
+    @apply pointer-events-none grid w-full min-w-0;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* A tab's rows, stacked like the rows of the tab group's region used to be. A panel keeps
+     its own height in the cell, so the active tab can be measured. */
+  .tab-panel {
+    @apply flex w-full min-w-0 flex-col items-center gap-y-2.5;
+    grid-area: 1 / 1;
+    align-self: start;
+  }
+
+  .placeholder {
+    visibility: hidden;
+  }
+
+  /* Rows stack their widgets in one column on narrow screens (see RowWrapper). Tab heights
+     then differ a lot, and reserving the tallest would leave long blank areas, so each tab
+     takes its own height there. */
+  @container canvas-container (inline-size < 768px) {
+    .placeholder {
+      display: none;
+    }
+  }
+</style>

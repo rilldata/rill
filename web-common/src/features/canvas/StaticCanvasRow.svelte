@@ -22,6 +22,9 @@
   // Set when the row renders inside a tab (see CanvasPdfExportTab).
   export let tabGroupName: string | undefined = undefined;
   export let tabName: string | undefined = undefined;
+  // When true, the row renders its wrappers without the widgets inside: an empty
+  // stand-in that takes the space the row is given (see TabPanels).
+  export let placeholder = false;
 
   $: ({ height, items: _itemIds, widths: itemWidths } = row);
 
@@ -45,7 +48,9 @@
   {#each itemIds as id, columnIndex (columnIndex)}
     {@const component = components.get(id)}
     <ItemWrapper type={component?.type} zIndex={4 - columnIndex}>
-      {#if component}
+      {#if placeholder}
+        <!-- The wrapper alone gives the item its size. -->
+      {:else if component}
         <CanvasComponent
           {component}
           {navigationEnabled}

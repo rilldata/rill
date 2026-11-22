@@ -12,6 +12,7 @@
   import RowWrapper from "./RowWrapper.svelte";
   import type { TabGroup } from "./stores/tab-group";
   import { dropZone } from "./stores/ui-stores";
+  import TabPanels from "./TabPanels.svelte";
 
   export let group: TabGroup;
   export let blockIndex: number;
@@ -143,78 +144,84 @@
         onDropOnTab={(tabIndex) => onDropOnTab(blockIndex, tabIndex)}
       />
 
-      {#if activeTab && grid}
-        {#each $grid as row, rowIndex (`${activeTab.name}-${rowIndex}`)}
-          <EditableCanvasRow
-            {row}
-            {maxWidth}
-            {rowIndex}
-            {idPrefix}
-            zoneScope={tabZoneScope}
-            {components}
-            {columnWidth}
-            {dragComponent}
-            {blockDragging}
-            {selectedComponent}
-            zIndex={$grid.length - rowIndex + 1}
-            onDrop={(r, c) => onDrop(r, c, target)}
-            addItems={(pos, items) => addItems(pos, items, target)}
-            spreadEvenly={(index) => spreadEvenly(index, target)}
-            initializeRow={(r, type) => initializeRow(r, type, target)}
-            updateRowHeight={(h, index) => updateRowHeight(h, index, target)}
-            updateComponentWidths={(index, widths) =>
-              updateComponentWidths(index, widths, target)}
-            {onComponentMouseDown}
-            onDuplicate={({ columnIndex }) =>
-              onDuplicate(rowIndex, columnIndex, target)}
-            {onDelete}
-          />
-        {/each}
+      <TabPanels {group} {components} {maxWidth}>
+        {#if activeTab && grid}
+          {#each $grid as row, rowIndex (`${activeTab.name}-${rowIndex}`)}
+            <EditableCanvasRow
+              {row}
+              {maxWidth}
+              {rowIndex}
+              {idPrefix}
+              zoneScope={tabZoneScope}
+              {components}
+              {columnWidth}
+              {dragComponent}
+              {blockDragging}
+              {selectedComponent}
+              zIndex={$grid.length - rowIndex + 1}
+              onDrop={(r, c) => onDrop(r, c, target)}
+              addItems={(pos, items) => addItems(pos, items, target)}
+              spreadEvenly={(index) => spreadEvenly(index, target)}
+              initializeRow={(r, type) => initializeRow(r, type, target)}
+              updateRowHeight={(h, index) => updateRowHeight(h, index, target)}
+              updateComponentWidths={(index, widths) =>
+                updateComponentWidths(index, widths, target)}
+              {onComponentMouseDown}
+              onDuplicate={({ columnIndex }) =>
+                onDuplicate(rowIndex, columnIndex, target)}
+              {onDelete}
+            />
+          {/each}
 
-        {#if $grid.length === 0}
-          <RowWrapper
-            gridTemplate="12fr"
-            zIndex={0}
-            {maxWidth}
-            id={`tab-add-${group.name}`}
-          >
-            <ItemWrapper fitContent zIndex={0}>
-              {#if hasValidMetrics}
-                <!-- The empty-tab body doubles as a drop target so a dragged widget can be
-                     dropped straight into an empty tab (which has no rows/drop zones yet). -->
-                <div
-                  role="presentation"
-                  class="w-full"
-                  on:mouseenter={() => {
-                    if (dragComponent) dropZone.set(tabZoneScope);
-                  }}
-                  on:mouseleave={() => {
-                    if (dragComponent) dropZone.clear();
-                  }}
-                  on:mouseup={() => {
-                    if (dragComponent) onDrop(0, null, target);
-                  }}
-                >
-                  <!-- While dragging, let the drop pass through to the wrapper instead of
-                       opening the add menu. -->
-                  <div class:pointer-events-none={!!dragComponent}>
-                    <AddComponentDropdown
-                      componentForm
-                      label={m.canvas_add_widget_to_tab()}
-                      onItemClick={(type) =>
-                        initializeRow($grid.length, type, target)}
-                      onAddComponentRef={(componentName) =>
-                        initializeRow($grid.length, { componentName }, target)}
-                    />
+          {#if $grid.length === 0}
+            <RowWrapper
+              gridTemplate="12fr"
+              zIndex={0}
+              {maxWidth}
+              id={`tab-add-${group.name}`}
+            >
+              <ItemWrapper fitContent zIndex={0}>
+                {#if hasValidMetrics}
+                  <!-- The empty-tab body doubles as a drop target so a dragged widget can be
+                       dropped straight into an empty tab (which has no rows/drop zones yet). -->
+                  <div
+                    role="presentation"
+                    class="w-full"
+                    on:mouseenter={() => {
+                      if (dragComponent) dropZone.set(tabZoneScope);
+                    }}
+                    on:mouseleave={() => {
+                      if (dragComponent) dropZone.clear();
+                    }}
+                    on:mouseup={() => {
+                      if (dragComponent) onDrop(0, null, target);
+                    }}
+                  >
+                    <!-- While dragging, let the drop pass through to the wrapper instead of
+                         opening the add menu. -->
+                    <div class:pointer-events-none={!!dragComponent}>
+                      <AddComponentDropdown
+                        componentForm
+                        label={m.canvas_add_widget_to_tab()}
+                        onItemClick={(type) =>
+                          initializeRow($grid.length, type, target)}
+                        onAddComponentRef={(componentName) =>
+                          initializeRow(
+                            $grid.length,
+                            { componentName },
+                            target,
+                          )}
+                      />
+                    </div>
                   </div>
-                </div>
-              {:else}
-                <ComponentError error="No valid metrics view in project" />
-              {/if}
-            </ItemWrapper>
-          </RowWrapper>
+                {:else}
+                  <ComponentError error="No valid metrics view in project" />
+                {/if}
+              </ItemWrapper>
+            </RowWrapper>
+          {/if}
         {/if}
-      {/if}
+      </TabPanels>
     </div>
   </ItemWrapper>
 

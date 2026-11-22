@@ -824,7 +824,12 @@ export class CanvasEntity {
           group = new TabGroup(this, name);
           this.tabGroups.set(name, group);
         }
-        group.updateFromSpec(name, row.tabGroup.tabs ?? [], rowIndex);
+        group.updateFromSpec(
+          name,
+          row.tabGroup.tabs ?? [],
+          rowIndex,
+          row.tabGroup.equalHeight,
+        );
         seenGroupNames.add(name);
         blocks.push({ kind: "tab-group", rowIndex, group });
       } else {

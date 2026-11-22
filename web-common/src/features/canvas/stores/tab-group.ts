@@ -61,6 +61,8 @@ export class TabGroup {
   /* A tab index to activate as soon as it exists in the spec (used after add/duplicate, where
      the new tab's name isn't known on the client until the spec reflects it). */
   private pendingActiveTabIndex: number | null = null;
+  /** Whether the group reserves the height of its tallest tab (see TabPanels.svelte). */
+  equalHeight = writable<boolean>(false);
 
   constructor(
     private canvas: CanvasEntity,
@@ -73,8 +75,14 @@ export class TabGroup {
    * Sync the group's tabs from the spec. The blockIndex is the top-level row index
    * at which this tab group sits, used to construct each tab's YAML path prefix.
    */
-  updateFromSpec(name: string, tabs: V1CanvasTab[], blockIndex: number) {
+  updateFromSpec(
+    name: string,
+    tabs: V1CanvasTab[],
+    blockIndex: number,
+    equalHeight = false,
+  ) {
     this.name = name;
+    this.equalHeight.set(equalHeight);
     const current = get(this.tabs);
     // The active tab is tracked by name: capture it before the rebuild so we can re-point the
     // index at the same tab afterwards, no matter how the order changed.

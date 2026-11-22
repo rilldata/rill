@@ -5,6 +5,7 @@
   import RowWrapper from "./RowWrapper.svelte";
   import StaticCanvasRow from "./StaticCanvasRow.svelte";
   import type { TabGroup } from "./stores/tab-group";
+  import TabPanels from "./TabPanels.svelte";
 
   export let group: TabGroup;
   export let maxWidth: number;
@@ -32,25 +33,27 @@
     <div class="tab-group-region">
       <CanvasTabStrip {group} {maxWidth} {onSelect} />
 
-      {#if activeTab && activeRows}
-        {#each $activeRows as row, rowIndex (`${activeTab.name}-${rowIndex}`)}
-          <StaticCanvasRow
-            {row}
-            {rowIndex}
-            {components}
-            {maxWidth}
-            {navigationEnabled}
-            {activeComponentId}
-            idPrefix={`${group.name}-${activeTab.name}-`}
-          />
-        {/each}
+      <TabPanels {group} {components} {maxWidth}>
+        {#if activeTab && activeRows}
+          {#each $activeRows as row, rowIndex (`${activeTab.name}-${rowIndex}`)}
+            <StaticCanvasRow
+              {row}
+              {rowIndex}
+              {components}
+              {maxWidth}
+              {navigationEnabled}
+              {activeComponentId}
+              idPrefix={`${group.name}-${activeTab.name}-`}
+            />
+          {/each}
 
-        {#if $activeRows.length === 0}
-          <div class="flex items-center justify-center py-8">
-            <p class="text-fg-secondary">No components added</p>
-          </div>
+          {#if $activeRows.length === 0}
+            <div class="flex items-center justify-center py-8">
+              <p class="text-fg-secondary">No components added</p>
+            </div>
+          {/if}
         {/if}
-      {/if}
+      </TabPanels>
     </div>
   </ItemWrapper>
 </RowWrapper>
