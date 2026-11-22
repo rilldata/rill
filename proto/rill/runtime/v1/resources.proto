@@ -1022,6 +1022,9 @@ message CanvasTabGroup {
   string name = 1;
   // Tabs in the group. A group always has at least one tab.
   repeated CanvasTab tabs = 2;
+  // If true, the group reserves the height of its tallest tab,
+  // so the content below it stays in place when the active tab changes.
+  bool equal_height = 4;
 }
 
 message CanvasTab {

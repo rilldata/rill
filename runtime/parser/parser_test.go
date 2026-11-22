@@ -2849,6 +2849,7 @@ rows:
 - items:
   - component: c1
 - name: deep_dive
+  equal_height: true
   tabs:
   - label: Overview
     rows:
@@ -2929,6 +2930,7 @@ rows:
 									},
 								},
 							},
+							EqualHeight: true,
 						},
 					},
 				},

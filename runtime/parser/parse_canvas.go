@@ -58,6 +58,8 @@ type canvasRowYAML struct {
 	Items  []*canvasItemYAML `yaml:"items"`
 	// Name is the stable identifier of a tab group. Only used for tab-group entries.
 	Name string `yaml:"name"`
+	// EqualHeight makes a tab group reserve the height of its tallest tab. Only used for tab-group entries.
+	EqualHeight bool `yaml:"equal_height"`
 	// Tabs, when set, makes this entry a tab group instead of a plain row.
 	Tabs []*canvasTabYAML `yaml:"tabs"`
 	// If is a templated condition; the row (or tab group) is only shown to viewers for whom it's true.
@@ -491,8 +493,9 @@ func (p *Parser) parseCanvasTabGroup(node *Node, row *canvasRowYAML, rowIdx int,
 	}
 
 	return &runtimev1.CanvasTabGroup{
-		Name: groupName,
-		Tabs: tabs,
+		Name:        groupName,
+		Tabs:        tabs,
+		EqualHeight: row.EqualHeight,
 	}, nil
 }
 

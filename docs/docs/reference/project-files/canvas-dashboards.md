@@ -46,6 +46,8 @@ _[array of oneOf]_ - Suggested prompts shown as starters in the AI chat for this
 
 _[array of object]_ - Refers to all of the rows displayed on the Canvas. Each entry is either a plain row (with `items`) or a tab group (with `tabs`), but not both.
 
+  - **`equal_height`** - _[boolean]_ - If `true`, the tab group reserves the height of its tallest tab, so the content below it stays in place when a viewer switches tabs. Widgets that grow with their content (KPI grids, leaderboards and Markdown) count with their row height until their tab has been opened once. Has no effect on narrow screens, where rows stack in one column, or in PDF and Excel exports. Defaults to `false`. Only used for tab-group entries.
+
   - **`height`** - _[string]_ - Height of the row in px
 
   - **`if`** - _[string, boolean]_ - Condition that decides who sees this element, for example `'{{ has "finance" .user.groups }}'`. It uses the same templating and expression syntax as a security policy's `access`.

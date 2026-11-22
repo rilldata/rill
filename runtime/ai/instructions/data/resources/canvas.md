@@ -199,6 +199,8 @@ rows:
 
 A row entry can be a tab group instead of a plain row. A tab group has a `name` (URL key) and a list of `tabs`, each with a `label`, optional `name`, and its own `rows`. Only the active tab loads data. Allowed only at the top level, not nested inside a tab.
 
+A tab group is as tall as its active tab. Set `equal_height: true` on the group only when the content below it should stay in place as viewers switch tabs: it reserves the height of the tallest tab.
+
 ```yaml
 rows:
   - name: by_region

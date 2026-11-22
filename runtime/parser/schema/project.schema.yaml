@@ -2654,6 +2654,9 @@ definitions:
             items:
               type: object
               properties:
+                equal_height:
+                  type: boolean
+                  description: If `true`, the tab group reserves the height of its tallest tab, so the content below it stays in place when a viewer switches tabs. Widgets that grow with their content (KPI grids, leaderboards and Markdown) count with their row height until their tab has been opened once. Has no effect on narrow screens, where rows stack in one column, or in PDF and Excel exports. Defaults to `false`. Only used for tab-group entries.
                 height:
                   type: string
                   description: Height of the row in px

@@ -478,6 +478,9 @@ Defaults to "group-<index>" if not provided in the canvas YAML. */
   name?: string;
   /** Tabs in the group. A group always has at least one tab. */
   tabs?: V1CanvasTab[];
+  /** If true, the group reserves the height of its tallest tab,
+so the content below it stays in place when the active tab changes. */
+  equalHeight?: boolean;
 }
 
 export interface V1CanvasRow {
