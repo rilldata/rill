@@ -5,6 +5,7 @@
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
   import { parseDocument } from "yaml";
   import { setTabGroupEqualHeight } from "../stores/tab-edit";
+  import { applyCanvasEdit } from "./BlockEditor.svelte";
 
   // The tab group's "Equal tab height" switch: edits `equal_height` on the group's entry
   // in the canvas YAML (see TabPanels for what the setting does).
@@ -31,11 +32,10 @@
     ]) === true,
   );
 
-  async function setEqualHeight(next: boolean) {
-    const doc = parseDocument($editorContent ?? "");
-    setTabGroupEqualHeight(doc, blockIndex, next);
-    fileArtifact.updateEditorContent(doc.toString(), false, autoSave);
-    await fileArtifact.saveLocalContent();
+  function setEqualHeight(next: boolean) {
+    return applyCanvasEdit(fileArtifact, autoSave, (doc) =>
+      setTabGroupEqualHeight(doc, blockIndex, next),
+    );
   }
 </script>
 

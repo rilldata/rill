@@ -4,7 +4,11 @@
   import CanvasComponent from "./CanvasComponent.svelte";
   import ItemWrapper from "./ItemWrapper.svelte";
   import RowWrapper from "./RowWrapper.svelte";
-  import { normalizeSizeArray } from "./layout-util";
+  import {
+    DEFAULT_ROW_HEIGHT,
+    isRowHeightSet,
+    normalizeSizeArray,
+  } from "./layout-util";
   import type { Row } from "./stores/row";
   import type { BaseCanvasComponent } from "./components/BaseCanvasComponent";
 
@@ -22,8 +26,8 @@
   // Set when the row renders inside a tab (see CanvasPdfExportTab).
   export let tabGroupName: string | undefined = undefined;
   export let tabName: string | undefined = undefined;
-  // When true, the row renders its wrappers without the widgets inside: an empty
-  // stand-in that takes the space the row is given (see TabPanels).
+  // Renders the row and its item wrappers without the widgets: an empty stand-in that takes
+  // the row's size (see TabPanels).
   export let placeholder = false;
 
   $: ({ height, items: _itemIds, widths: itemWidths } = row);
@@ -38,7 +42,7 @@
 <RowWrapper
   {zIndex}
   {maxWidth}
-  height={$height}
+  height={$height ?? DEFAULT_ROW_HEIGHT}
   {heightUnit}
   {id}
   {tabGroupName}
@@ -47,7 +51,11 @@
 >
   {#each itemIds as id, columnIndex (columnIndex)}
     {@const component = components.get(id)}
-    <ItemWrapper type={component?.type} zIndex={4 - columnIndex}>
+    <ItemWrapper
+      type={component?.type}
+      zIndex={4 - columnIndex}
+      rowHasHeight={isRowHeightSet($height)}
+    >
       {#if placeholder}
         <!-- The wrapper alone gives the item its size. -->
       {:else if component}

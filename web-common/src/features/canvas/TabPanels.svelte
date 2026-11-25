@@ -1,8 +1,8 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import type { BaseCanvasComponent } from "./components/BaseCanvasComponent";
+  import StaticRowsBlock from "./StaticRowsBlock.svelte";
   import type { TabGroup } from "./stores/tab-group";
-  import TabPlaceholderRows from "./TabPlaceholderRows.svelte";
 
   // The body of a tab group: the rows of its active tab, passed as children.
   //
@@ -73,11 +73,12 @@
           aria-hidden="true"
           style:min-height="{seenHeights[tab.name] ?? 0}px"
         >
-          <TabPlaceholderRows
-            {tab}
-            groupName={group.name}
+          <StaticRowsBlock
+            block={tab}
             {components}
             {maxWidth}
+            placeholder
+            idPrefix={`placeholder-${group.name}-${tab.name}-`}
           />
         </div>
       {/if}

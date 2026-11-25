@@ -1,5 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import { test } from "../setup/base";
+import { expectProjectFile, putProjectFile } from "../utils/canvasBlockHelpers";
 import { waitForReconciliation } from "../utils/wait-for-reconciliation";
 import { gotoNavEntry } from "../utils/waitHelpers";
 
@@ -46,24 +47,21 @@ rows:
     height: 40px
 `;
 
-async function readCanvasFile(page: Page) {
-  const response = await page.request.get(
-    `${new URL(page.url()).origin}/v1/instances/default/files/entry`,
-    { params: { path: CANVAS } },
-  );
-  return ((await response.json()) as { blob?: string }).blob ?? "";
+// The tab group's region, in the editor and in the preview.
+function tabGroupRegion(page: Page) {
+  return page.locator(".block-region, .tab-group-region");
 }
 
 // The top of the row below the tab group, relative to the group's top, so the result doesn't
 // depend on the scroll position.
 async function rowBelowOffset(page: Page) {
-  const top = (await page.locator(".tab-group-region").boundingBox())?.y;
+  const top = (await tabGroupRegion(page).boundingBox())?.y;
   const below = (await page.getByText("Below the tabs").boundingBox())?.y;
   return Math.round((below ?? 0) - (top ?? 0));
 }
 
 async function openTab(page: Page, name: string) {
-  const tab = page.locator(".tab-group-region").getByRole("tab", { name });
+  const tab = tabGroupRegion(page).getByRole("tab", { name });
   await tab.click();
   await expect(tab).toHaveAttribute("aria-selected", "true");
 }
@@ -86,12 +84,7 @@ test.describe("canvas tab group with equal tab height", () => {
   }) => {
     // Wide enough that the canvas in the editor lays its rows out side by side.
     await page.setViewportSize({ width: 1800, height: 1200 });
-    const origin = new URL(page.url()).origin;
-    const response = await page.request.post(
-      `${origin}/v1/instances/default/files/entry`,
-      { data: { path: CANVAS, blob: CANVAS_YAML, create: true } },
-    );
-    expect(response.ok()).toBe(true);
+    await putProjectFile(page, CANVAS, CANVAS_YAML);
     await waitForReconciliation(page);
     await gotoNavEntry(page, CANVAS);
     await expect(page.getByText("Below the tabs")).toBeVisible();
@@ -104,9 +97,9 @@ test.describe("canvas tab group with equal tab height", () => {
     // Clicking a tab selected the group. On the short tab, turn the setting on in its panel.
     await openTab(page, "Short");
     await page.getByRole("switch", { name: "Equal tab height" }).click();
-    await expect
-      .poll(() => readCanvasFile(page))
-      .toContain("  - name: breakdowns\n    equal_height: true\n    tabs:");
+    await expectProjectFile(page, CANVAS, [
+      "  - name: breakdowns\n    equal_height: true\n    tabs:",
+    ]);
 
     // The short tab grows to the height of the tall one, and the tall tab keeps its height.
     await expect.poll(() => rowBelowOffset(page)).toBe(byDefault.Tall);
