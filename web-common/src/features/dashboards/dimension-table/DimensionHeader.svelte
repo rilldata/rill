@@ -57,9 +57,11 @@
   let exploreHasTimeDimension = $derived(!!$timeRangeSummaryStore.data);
 
   let excludeMode = $derived(
-    expressionFilterManager.sortedFilterManagers.dimensions.find(
-      (dfm) => dfm.name === dimensionName,
-    )?.exclude ?? false,
+    expressionFilterManager.isDimensionExcluded(dimensionName),
+  );
+  // Keep the exclude toggle while the dimension has no filter values; forget it when the view closes.
+  $effect(() =>
+    expressionFilterManager.keepExcludeModeWhileEmpty(dimensionName),
   );
 
   let isLeaderboardActionsOpen = $state(false);
