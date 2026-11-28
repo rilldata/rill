@@ -26,6 +26,7 @@
   import { onDestroy } from "svelte";
   import type { SignalListeners, View } from "svelte-vega";
   import type { Readable } from "svelte/store";
+  import { getThemeChartFont } from "../../themes/theme-font";
   import { getChroma } from "../../themes/theme-utils";
   import { discoverTemporalBrushSignal } from "./brush-builder";
   import { clearExternalBrush, setExternalBrush } from "./highlight-controller";
@@ -56,6 +57,8 @@
   export let externalBrushEndMs: number | undefined = undefined;
 
   export let view: View;
+
+  const chartFont = getThemeChartFont();
 
   $: ({ data, domainValues, hasComparison, isFetching, error } = $chartData);
 
@@ -147,7 +150,10 @@
   $: if ($chartData.chartTheme !== chartTheme) {
     chartTheme = $chartData.chartTheme;
   }
-  $: vegaConfig = getRillTheme(isThemeModeDark, theme, { chart: chartTheme });
+  $: vegaConfig = getRillTheme(isThemeModeDark, theme, {
+    chart: chartTheme,
+    fontFamily: $chartFont,
+  });
   $: colorMapping = getColorMappingForChart(
     chartSpec,
     domainValues,
