@@ -105,15 +105,22 @@ async function draw(
   );
 }
 
-async function render(
+/** Compiles a spec with a config and runs it headless, and returns the root of what Vega drew. */
+async function drawnScene(
   spec: TopLevelSpec,
   config: ReturnType<typeof getRillTheme>,
-) {
+): Promise<SceneNode> {
   const view = new vega.View(vega.parse(compile(spec, { config }).spec), {
     renderer: "none",
   });
   await view.runAsync();
+  return (view.scenegraph() as unknown as { root: SceneNode }).root;
+}
 
+async function render(
+  spec: TopLevelSpec,
+  config: ReturnType<typeof getRillTheme>,
+) {
   const drawn = new Map<string, SceneNode[]>();
   const visit = (mark: SceneNode) => {
     const key = mark.role === "mark" ? `mark-${mark.marktype}` : mark.role;
@@ -122,7 +129,7 @@ async function render(
       item.items?.forEach(visit);
     }
   };
-  visit((view.scenegraph() as unknown as { root: SceneNode }).root);
+  visit(await drawnScene(spec, config));
   return (role: string) => drawn.get(role) ?? [];
 }
 
@@ -150,21 +157,15 @@ async function drawnBars(
     timeUnit: "yearmonthdate",
   };
   const spec = generateSpec(chartType, chartSpec, data);
-  const view = new vega.View(
-    vega.parse(
-      compile(
-        {
-          ...spec,
-          data: { values: rows },
-          width: 400,
-          height: 300,
-        } as TopLevelSpec,
-        { config: getRillTheme(false, undefined, { chart: chartTheme }) },
-      ).spec,
-    ),
-    { renderer: "none" },
+  const root = await drawnScene(
+    {
+      ...spec,
+      data: { values: rows },
+      width: 400,
+      height: 300,
+    } as TopLevelSpec,
+    getRillTheme(false, undefined, { chart: chartTheme }),
   );
-  await view.runAsync();
 
   const bars: SceneNode[] = [];
   const visit = (mark: SceneNode, group: SceneNode | undefined) => {
@@ -187,7 +188,7 @@ async function drawnBars(
       }
     }
   };
-  visit((view.scenegraph() as unknown as { root: SceneNode }).root, undefined);
+  visit(root, undefined);
   return bars;
 }
 
