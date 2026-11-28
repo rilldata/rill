@@ -6,6 +6,7 @@ import {
 } from "@rilldata/web-common/features/themes/palette-store";
 import { themeManager } from "@rilldata/web-common/features/themes/theme-manager";
 import { chartThemeVegaConfig } from "@rilldata/web-common/features/themes/chart-theme";
+import { namesThemeFont } from "@rilldata/web-common/features/themes/theme-font";
 import { getChroma } from "@rilldata/web-common/features/themes/theme-utils";
 import type { V1ThemeChartStyle } from "@rilldata/web-common/runtime-client";
 import merge from "deepmerge";
@@ -66,7 +67,7 @@ export const getRillTheme: (
   options?: RillThemeOptions,
 ) => Config = (isDarkMode = false, theme, options) => {
   const defaults = getRillDefaults(isDarkMode, theme, {
-    fontFamily: options?.chart?.fontFamily || options?.fontFamily,
+    fontFamily: chartStyleFontFamily(options) || options?.fontFamily,
   });
   if (!options?.chart) return defaults;
   return merge(defaults, chartThemeVegaConfig(options.chart), {
@@ -74,6 +75,25 @@ export const getRillTheme: (
     arrayMerge: (_, source: unknown[]) => source,
   });
 };
+
+/**
+ * The font family the chart style sets, if any. A family that names the theme's font is drawn with
+ * `fontFamily`, which reaches the font's files: by its name alone it fell back for a viewer without
+ * the font installed.
+ */
+export function chartStyleFontFamily(
+  options: RillThemeOptions | undefined,
+): string | undefined {
+  const family = options?.chart?.fontFamily;
+  if (
+    family &&
+    options?.fontFamily &&
+    namesThemeFont(family, options.fontFamily)
+  ) {
+    return options.fontFamily;
+  }
+  return family || undefined;
+}
 
 const getRillDefaults: (
   isDarkMode: boolean,

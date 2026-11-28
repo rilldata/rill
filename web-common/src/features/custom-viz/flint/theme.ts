@@ -1,4 +1,5 @@
 import {
+  chartStyleFontFamily,
   getRillTheme,
   type RillThemeOptions,
 } from "@rilldata/web-common/components/vega/vega-config";
@@ -41,7 +42,13 @@ export function flintTheme(
   if (chart.extends) {
     return prune(
       merge(
-        { extends: chart.extends, ...styleTheme(chart) },
+        {
+          extends: chart.extends,
+          ...styleTheme({
+            ...chart,
+            fontFamily: chartStyleFontFamily(options),
+          }),
+        },
         { ink: { series: themePalettes(theme) } },
       ),
     ) as ThemeSpec;

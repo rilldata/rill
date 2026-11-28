@@ -1,4 +1,5 @@
 import { getRillTheme } from "@rilldata/web-common/components/vega/vega-config";
+import { resolveThemeFont } from "@rilldata/web-common/features/themes/theme-font";
 import type {
   V1MetricsViewSpec,
   V1ThemeChartStyle,
@@ -110,6 +111,31 @@ describe("flintTheme", () => {
       flintTheme(false, theme, { fontFamily: "Lato", chart: style })?.type
         ?.axisLabel?.family,
     ).toBe("IBM Plex Sans, sans-serif");
+  });
+
+  it("draws a chart style that names the theme's font with the font's files", () => {
+    // The theme registers its files under a family of its own, which only this one reaches.
+    const loaded = resolveThemeFont(
+      { family: "Brand Sans", files: [{ path: "public/BrandSans.woff2" }] },
+      { host: "http://localhost:9009", instanceId: "default" },
+    )?.cssFamily as string;
+    for (const chart of [
+      { fontFamily: "Brand Sans" },
+      { extends: "economist", fontFamily: "'Brand Sans', serif" },
+    ]) {
+      expect(
+        flintTheme(false, theme, { fontFamily: loaded, chart })?.type?.axisLabel
+          ?.family,
+        JSON.stringify(chart),
+      ).toBe(loaded);
+    }
+    // Rill's own fallback font is not the theme's.
+    expect(
+      flintTheme(false, theme, {
+        fontFamily: loaded,
+        chart: { fontFamily: "Inter" },
+      })?.type?.axisLabel?.family,
+    ).toBe("Inter");
   });
 
   it("hands Flint the project's palettes and the surface the chart sits on", () => {
