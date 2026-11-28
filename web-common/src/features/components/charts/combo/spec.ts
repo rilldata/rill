@@ -183,6 +183,8 @@ export function generateVLComboChartSpec(
             ...createPositionEncoding(config.y1, data, "y").axis,
             orient: "left",
           },
+          ...(y1MarkType === "bar" &&
+            unstackedBars(createPositionEncoding(config.y1, data, "y"))),
         },
         color: baseColorEncoding,
       },
@@ -221,6 +223,8 @@ export function generateVLComboChartSpec(
             ...createPositionEncoding(config.y2, data, "y").axis,
             orient: "right",
           },
+          ...(y2MarkType === "bar" &&
+            unstackedBars(createPositionEncoding(config.y2, data, "y"))),
         },
         color: baseColorEncoding,
       },
@@ -256,4 +260,13 @@ export function generateVLComboChartSpec(
     ...spec,
     ...(vegaConfig && { config: vegaConfig }),
   };
+}
+
+/**
+ * Each layer of a combo chart draws one measure, but its color names the measure field, which
+ * Vega-Lite stacks bars by. A bar is drawn on its own instead, from the zero its stack of one gave
+ * the axis, so that a theme's corner radius rounds it (see `generateSpec`).
+ */
+function unstackedBars(position: { scale?: object | null }) {
+  return { stack: null, scale: { ...position.scale, zero: true } };
 }

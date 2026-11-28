@@ -454,6 +454,14 @@ describe("a theme's chart style on built-in charts", () => {
         "cornerRadiusTopRight",
       );
     expect(await corners("bar_chart", { x: day, y: revenue })).toContain(4);
+    // Each layer of a combo chart draws one measure, so its bars do not stack.
+    expect(
+      await corners("combo_chart", {
+        x: day,
+        y1: { ...revenue, mark: "bar" },
+        y2: { field: "cost", type: "quantitative", mark: "line" },
+      }),
+    ).toContain(4);
     expect(
       await corners("stacked_bar", { x: day, y: revenue, color: region }),
     ).not.toContain(4);
