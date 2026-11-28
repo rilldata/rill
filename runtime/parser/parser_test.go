@@ -4804,6 +4804,17 @@ chart:
 			errorMsg:    "invalid chart: line 12: dark.grid.colr: unknown property",
 		},
 		{
+			name: "chart anchor merged into itself",
+			yaml: `
+type: theme
+chart:
+  light: &base
+    <<: *base
+`,
+			expectError: true,
+			errorMsg:    "invalid chart: yaml: anchor 'base' value contains itself",
+		},
+		{
 			name: "chart properties merged from an anchor",
 			yaml: `
 type: theme

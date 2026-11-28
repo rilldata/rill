@@ -107,16 +107,17 @@ func parseThemeChart(node *yaml.Node) (*runtimev1.ThemeChart, error) {
 		return nil, nil
 	}
 
+	// Decoding first also rejects an alias that refers to itself, which the key check below would follow forever.
+	tmp := &ThemeChartYAML{}
+	if err := node.Decode(tmp); err != nil {
+		return nil, newYAMLError(err)
+	}
 	// A typo in a property name would otherwise be dropped silently and the chart would keep its default.
 	// yaml.Node.Decode has no strict mode, and a strict decoder reads the section as text of its own,
 	// which counts lines from the section's start and drops its blank lines.
 	// So the keys are checked on the node, whose lines are the file's.
 	if err := checkYAMLKeys(node, reflect.TypeFor[ThemeChartYAML](), ""); err != nil {
 		return nil, err
-	}
-	tmp := &ThemeChartYAML{}
-	if err := node.Decode(tmp); err != nil {
-		return nil, newYAMLError(err)
 	}
 
 	base, err := tmp.ThemeChartStyleYAML.proto()
