@@ -192,10 +192,8 @@
 
   // Flint compiles with the project's chart style, so its layout and the marks it styles agree
   // with the config the chart is rendered with.
-  $: flintThemeSpec = flintTheme(themeMode === "dark", theme, {
-    chart: chartTheme,
-    fontFamily: $chartFont,
-  });
+  $: themeOptions = { chart: chartTheme, fontFamily: $chartFont };
+  $: flintThemeSpec = flintTheme(themeMode === "dark", theme, themeOptions);
 
   // Flint reads the data to make layout decisions, so compilation waits for the rows.
   $: compiled =
@@ -364,10 +362,7 @@
               canvasDashboard
               scrollX
               {themeMode}
-              config={getRillTheme(themeMode === "dark", theme, {
-                chart: chartTheme,
-                fontFamily: $chartFont,
-              })}
+              config={getRillTheme(themeMode === "dark", theme, themeOptions)}
               {expressionFunctions}
               bind:viewVL
             />
