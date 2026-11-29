@@ -3,11 +3,7 @@
   import { Chip } from "@rilldata/web-common/components/chip";
   import { mapExprToMeasureFilter } from "@rilldata/web-common/features/dashboards/filters/measure-filters/measure-filter-entry";
   import MeasureFilterBody from "@rilldata/web-common/features/dashboards/filters/measure-filters/MeasureFilterBody.svelte";
-  import { parseRillTime } from "@rilldata/web-common/features/dashboards/url-state/time-ranges/parser";
-  import {
-    getComparisonLabelFromRange,
-    getComparisonOption,
-  } from "@rilldata/web-common/lib/time/comparisons";
+  import { getComparisonOption } from "@rilldata/web-common/lib/time/comparisons";
   import { TIME_COMPARISON } from "@rilldata/web-common/lib/time/config";
   import { TimeComparisonOption } from "@rilldata/web-common/lib/time/types";
   import type {
@@ -32,17 +28,10 @@
   function getAlertComparisonLabel(range: V1TimeRange | undefined) {
     const option = range && getComparisonOption(range);
     if (option) return TIME_COMPARISON[option].label.toLowerCase();
-    if (range?.expression) {
-      try {
-        return getComparisonLabelFromRange(
-          range.expression,
-          parseRillTime(range.expression),
-        );
-      } catch {
-        return range.expression;
-      }
-    }
-    return TIME_COMPARISON[TimeComparisonOption.CONTIGUOUS].label.toLowerCase();
+    return (
+      range?.expression ||
+      TIME_COMPARISON[TimeComparisonOption.CONTIGUOUS].label.toLowerCase()
+    );
   }
 </script>
 
