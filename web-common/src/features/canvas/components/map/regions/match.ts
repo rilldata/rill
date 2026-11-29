@@ -25,15 +25,19 @@ export interface RegionMatch {
  * case, accents on Latin letters, punctuation and whitespace are ignored,
  * while letters and digits of any script are kept,
  * and leading zeros are dropped from numeric codes so that "036" matches "36".
+ * With `keepAccents`, accents on Latin letters are kept too.
  */
-export function normalizeRegionValue(value: unknown): string {
-  const normalized = String(value)
-    .normalize("NFD")
-    // Accents are stripped from Latin letters only;
-    // in other scripts they can tell letters apart, such as Cyrillic "Й" and "И".
-    .replace(/(\p{Script=Latin})\p{M}+/gu, "$1")
-    .toLowerCase()
-    .replace(/[^\p{L}\p{M}\p{N}]/gu, "");
+export function normalizeRegionValue(
+  value: unknown,
+  { keepAccents = false } = {},
+): string {
+  let normalized = String(value).normalize("NFD");
+  // Accents are stripped from Latin letters only;
+  // in other scripts they can tell letters apart, such as Cyrillic "Й" and "И".
+  if (!keepAccents) {
+    normalized = normalized.replace(/(\p{Script=Latin})\p{M}+/gu, "$1");
+  }
+  normalized = normalized.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, "");
   return /^\d+$/.test(normalized)
     ? normalized.replace(/^0+(?=\d)/, "")
     : normalized;
@@ -49,6 +53,7 @@ const ALIASES_KEY = "aliases";
  * so a region's name wins over another region's alias:
  * "Washington" is the state, and not also the District of Columbia, which has it as an alias.
  * Regions that share a value for the same key (such as territories coded as their parent country) all match it.
+ * Values with accents are also indexed with their accents, which matchRegions looks up first.
  */
 export function buildRegionIndex(
   features: GeoJSON.Feature[],
@@ -63,8 +68,11 @@ export function buildRegionIndex(
     for (const feature of features) {
       const id = feature.properties?.id as string | undefined;
       if (!id) continue;
-      for (const value of featureValues(feature, key)) {
-        const normalized = normalizeRegionValue(value);
+      const normalizedValues = featureValues(feature, key).flatMap((value) => [
+        normalizeRegionValue(value),
+        normalizeRegionValue(value, { keepAccents: true }),
+      ]);
+      for (const normalized of normalizedValues) {
         if (!normalized) continue;
         const ids = index.get(normalized);
         if (!ids) {
@@ -97,7 +105,13 @@ export function matchRegions(
     const value = row[measure];
     if (label == null || value == null) continue;
 
-    const ids = index.get(normalizeRegionValue(label));
+    // A value spelled with the accents of a region's name or alias matches that region,
+    // even where another region has the same name without accents:
+    // "Shǎnxī" is Shaanxi, while "Shanxi" and "Shānxī" are Shanxi.
+    // Otherwise accents are ignored.
+    const ids =
+      index.get(normalizeRegionValue(label, { keepAccents: true })) ??
+      index.get(normalizeRegionValue(label));
     if (!ids) {
       unmatched.add(String(label));
       continue;

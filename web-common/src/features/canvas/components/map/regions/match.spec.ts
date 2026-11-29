@@ -136,6 +136,36 @@ describe("matchRegions", () => {
     expect(unmatched).toEqual([]);
   });
 
+  it("matches the accents a value is spelled with before ignoring them", () => {
+    // As in the built-in boundaries: Chinese provinces whose names differ only in tone marks,
+    // and a Mexican state whose name, without its accent, is another state's alias.
+    const states = [
+      region({ id: "CN-SN", name: "Shaanxi", aliases: "Shǎnxī" }),
+      region({ id: "CN-SX", name: "Shanxi", aliases: "Shānxī" }),
+      region({ id: "MX-MEX", name: "México", aliases: "State of Mexico" }),
+      region({ id: "MX-DIF", name: "Distrito Federal", aliases: "Mexico" }),
+    ];
+    const statesIndex = buildRegionIndex(states, ["name"]);
+    const matchedIds = (state: string) => [
+      ...matchRegions(
+        [{ state, revenue: 1 }],
+        "state",
+        "revenue",
+        statesIndex,
+      ).values.keys(),
+    ];
+
+    expect(matchedIds("Shǎnxī")).toEqual(["CN-SN"]);
+    expect(matchedIds("Shaanxi")).toEqual(["CN-SN"]);
+    expect(matchedIds("Shānxī")).toEqual(["CN-SX"]);
+    expect(matchedIds("Shanxi")).toEqual(["CN-SX"]);
+    // Accents that no region is spelled with are ignored.
+    expect(matchedIds("Shànxi")).toEqual(["CN-SX"]);
+    // A value without accents matches a name before an alias, as if both had none.
+    expect(matchedIds("Mexico")).toEqual(["MX-MEX"]);
+    expect(matchedIds("México")).toEqual(["MX-MEX"]);
+  });
+
   it("keeps every row that matches a region, regardless of row order", () => {
     const rows = [
       { country: "USA", revenue: 2 },
