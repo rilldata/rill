@@ -123,16 +123,34 @@ func TestAIAlertTools(t *testing.T) {
 		require.ErrorContains(t, err, "from 0 to 100")
 	})
 
-	t.Run("only sends to project members", func(t *testing.T) {
-		_, err := createAlert(&ai.CreateAlertArgs{
+	t.Run("only sends to project members, and to Slack when it's configured", func(t *testing.T) {
+		args := &ai.CreateAlertArgs{
 			DisplayName: "Revenue drop",
 			Explore:     "e1",
 			Measure:     "revenue",
 			Criteria:    []ai.AlertCriterion{{Operator: "lt", Value: 0}},
 			TimeRange:   "7D as of latest/D",
 			Recipients:  &ai.Recipients{Emails: []string{f.outsiderUser.Email}},
-		})
+		}
+		_, err := createAlert(args)
 		require.ErrorContains(t, err, "not a member of the project")
+
+		// The project has no Slack connector, so the alert couldn't be sent
+		args.Recipients = &ai.Recipients{SlackChannels: []string{"sales-ops"}}
+		_, err = createAlert(args)
+		require.ErrorContains(t, err, "doesn't have Slack configured")
+	})
+
+	t.Run("lists the explores the user can access when the explore isn't one", func(t *testing.T) {
+		// In a project-level chat, the analyst may only know the metrics view's name
+		_, err := createAlert(&ai.CreateAlertArgs{
+			DisplayName: "Revenue drop",
+			Explore:     "mv1",
+			Measure:     "revenue",
+			Criteria:    []ai.AlertCriterion{{Operator: "lt", Value: 0}},
+			TimeRange:   "7D as of latest/D",
+		})
+		require.ErrorContains(t, err, `explore "mv1" not found: pass the name of one of the explores the user can access: Revenue #1 (metrics view mv1), e1 (metrics view mv1)`)
 	})
 
 	t.Run("lists the user's own alerts", func(t *testing.T) {
@@ -159,33 +177,23 @@ func TestAIAlertTools(t *testing.T) {
 		require.Equal(t, fmt.Sprintf("%s/%s/%s/-/alerts/%s", f.fix.Admin.URLs.Frontend(), f.org, f.project, aiAlert), byName[aiAlert].URL)
 	})
 
-	t.Run("deletes an alert once the user confirmed it in their next message", func(t *testing.T) {
-		deleteAlert := func(s *ai.Session, confirmed bool) (*ai.DeleteResourceResult, *ai.CallResult) {
+	t.Run("deletes only the user's own alerts", func(t *testing.T) {
+		deleteAlert := func(name string) (*ai.DeleteResourceResult, error) {
 			var res *ai.DeleteResourceResult
-			call, err := s.CallTool(ctx, ai.RoleUser, ai.DeleteAlertName, &res, &ai.DeleteResourceArgs{Name: aiAlert, Confirmed: confirmed})
-			require.NoError(t, err)
-			return res, call
+			_, err := s.CallTool(ctx, ai.RoleUser, ai.DeleteAlertName, &res, &ai.DeleteResourceArgs{Name: name})
+			return res, err
 		}
 
-		// Without an earlier call for it, a confirmed call still needs a confirmation
-		res, call := deleteAlert(s, true)
-		require.Equal(t, "confirmation_required", res.Status)
-		// In the same turn, it still needs a confirmation
-		res, _ = deleteAlert(&ai.Session{BaseSession: s.BaseSession, ParentID: call.Call.ID}, true)
-		require.Equal(t, "confirmation_required", res.Status)
-		// Once the user moved on to something else, the proposal has expired
-		var list *ai.ListAlertsResult
-		_, err := s.CallTool(ctx, ai.RoleUser, ai.ListAlertsName, &list, &ai.ListAlertsArgs{})
+		res, err := deleteAlert(aiAlert)
 		require.NoError(t, err)
-		res, _ = deleteAlert(s, true)
-		require.Equal(t, "confirmation_required", res.Status)
-		// In the turn right after a proposal, it deletes the alert
-		res, _ = deleteAlert(s, true)
-		require.Equal(t, "deleted", res.Status)
+		require.Equal(t, "Unusual revenue", res.DisplayName)
 		ctrl, err := f.fix.Runtime.Controller(ctx, f.instance.ID)
 		require.NoError(t, err)
 		_, err = ctrl.Get(ctx, &runtimev1.ResourceName{Kind: runtime.ResourceKindAlert, Name: aiAlert}, false)
 		require.ErrorIs(t, err, drivers.ErrResourceNotFound)
+
+		_, err = deleteAlert(aiAlert)
+		require.ErrorContains(t, err, "is not one of the user's own")
 	})
 }
 
