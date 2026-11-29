@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -50,15 +51,25 @@ func (s *Server) userForPrimaryDeployment(ctx context.Context, proj *database.Pr
 	return user, projPerms, nil
 }
 
+// slackDirectMessageDestination matches the destinations other than channels that chat.postMessage takes as a channel:
+// "@name", and user and direct message IDs, which are upper case, while channel names are lower case.
+var slackDirectMessageDestination = regexp.MustCompile(`^@|^[UWD][A-Z0-9]+$`)
+
 // recipientsForUser checks the recipients of an alert or report that the AI creates for a user, and returns its email recipients.
-// The AI can be steered by the data and tools it reads, so what it creates can only reach members of the project:
-// the email recipients default to the user, other email recipients and Slack users must be members of the project,
-// and Slack channels and webhooks, whose readers can't be checked, are rejected.
+// The AI can be steered by the data and tools it reads, so what it creates can only reach the project's members and its Slack workspace:
+// the email recipients default to the user when there are no other recipients, other email recipients and Slack users must be members of the project,
+// Slack channels are allowed, since they're in the Slack workspace the project's admin configured, but not direct messages to other people,
+// and Slack webhooks, which can be any URL, are rejected.
 func (s *Server) recipientsForUser(ctx context.Context, proj *database.Project, user *database.User, emails, slackUsers, slackChannels, slackWebhooks []string) ([]string, error) {
-	if len(slackChannels) > 0 || len(slackWebhooks) > 0 {
-		return nil, status.Error(codes.InvalidArgument, "the AI can't send to Slack channels or webhooks, since it can't check who reads them")
+	if len(slackWebhooks) > 0 {
+		return nil, status.Error(codes.InvalidArgument, "the AI can't send to Slack webhooks, since they can be any URL")
 	}
-	if len(emails) == 0 && len(slackUsers) == 0 {
+	for _, channel := range slackChannels {
+		if slackDirectMessageDestination.MatchString(strings.TrimPrefix(channel, "#")) {
+			return nil, status.Errorf(codes.InvalidArgument, "%q is not a Slack channel: the AI can only send to people as Slack users, who must be members of the project", channel)
+		}
+	}
+	if len(emails) == 0 && len(slackUsers) == 0 && len(slackChannels) == 0 {
 		return []string{user.Email}, nil
 	}
 

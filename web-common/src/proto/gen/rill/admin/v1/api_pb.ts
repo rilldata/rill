@@ -14739,13 +14739,6 @@ export class CreateReportForUserResponse extends Message<CreateReportForUserResp
    */
   name = "";
 
-  /**
-   * URL of the report's page.
-   *
-   * @generated from field: string url = 2;
-   */
-  url = "";
-
   constructor(data?: PartialMessage<CreateReportForUserResponse>) {
     super();
     proto3.util.initPartial(data, this);
@@ -14755,7 +14748,6 @@ export class CreateReportForUserResponse extends Message<CreateReportForUserResp
   static readonly typeName = "rill.admin.v1.CreateReportForUserResponse";
   static readonly fields: FieldList = proto3.util.newFieldList(() => [
     { no: 1, name: "name", kind: "scalar", T: 9 /* ScalarType.STRING */ },
-    { no: 2, name: "url", kind: "scalar", T: 9 /* ScalarType.STRING */ },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): CreateReportForUserResponse {
@@ -15427,13 +15419,6 @@ export class CreateAlertForUserResponse extends Message<CreateAlertForUserRespon
    */
   name = "";
 
-  /**
-   * URL of the alert's page.
-   *
-   * @generated from field: string url = 2;
-   */
-  url = "";
-
   constructor(data?: PartialMessage<CreateAlertForUserResponse>) {
     super();
     proto3.util.initPartial(data, this);
@@ -15443,7 +15428,6 @@ export class CreateAlertForUserResponse extends Message<CreateAlertForUserRespon
   static readonly typeName = "rill.admin.v1.CreateAlertForUserResponse";
   static readonly fields: FieldList = proto3.util.newFieldList(() => [
     { no: 1, name: "name", kind: "scalar", T: 9 /* ScalarType.STRING */ },
-    { no: 2, name: "url", kind: "scalar", T: 9 /* ScalarType.STRING */ },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): CreateAlertForUserResponse {

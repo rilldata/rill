@@ -263,10 +263,7 @@ func (r *aiResolver) ResolveInteractive(ctx context.Context) (runtime.ResolverRe
 	// An AI alert returns a row if its condition holds, which the alert reconciler notifies like any alert's rows.
 	// The row's reason is the analysis's summary, whose numbers the analyst checked against its query results.
 	if r.props.IsAlert {
-		reason := extractSummary(result.Response)
-		if reason == "" {
-			reason = result.Response
-		}
+		reason := alertReason(result.Response)
 		var rows []map[string]any
 		switch result.AlertOutcome {
 		case ai.AlertOutcomeMet:
@@ -434,6 +431,22 @@ func lookupMetricsView(ctx context.Context, rt *runtime.Runtime, instanceID, nam
 	}
 
 	return res, mv.State, nil
+}
+
+// alertReasonMaxRunes is the length an AI alert's reason is cut to when the analysis has no summary, like an AI report's summary in its notification.
+const alertReasonMaxRunes = 500
+
+// alertReason returns the reason an AI alert gives for its outcome: the analysis's summary,
+// or the start of the analysis if the model left out the <summary> tag.
+func alertReason(response string) string {
+	if summary := extractSummary(response); summary != "" {
+		return summary
+	}
+	reason := []rune(strings.TrimSpace(response))
+	if len(reason) > alertReasonMaxRunes {
+		return string(reason[:alertReasonMaxRunes-3]) + "..."
+	}
+	return string(reason)
 }
 
 // extractSummary extracts the summary from the <summary> tag in the AI response.

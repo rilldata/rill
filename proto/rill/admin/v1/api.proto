@@ -3368,8 +3368,6 @@ message CreateReportForUserRequest {
 
 message CreateReportForUserResponse {
   string name = 1;
-  // URL of the report's page.
-  string url = 2;
 }
 
 message DeleteReportForUserRequest {
@@ -3447,8 +3445,6 @@ message CreateAlertForUserRequest {
 
 message CreateAlertForUserResponse {
   string name = 1;
-  // URL of the alert's page.
-  string url = 2;
 }
 
 message DeleteAlertForUserRequest {
