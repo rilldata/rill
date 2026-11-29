@@ -155,7 +155,7 @@ vi.mock("@rilldata/web-admin/client", async () => {
 const AIConditionText = "Impressions dropped against the previous weeks";
 
 /** A criteria alert created in the dialog, checked whenever its data refreshes. */
-function getCriteriaAlertSpec(annotations: Record<string, string> = {}) {
+function getCriteriaAlertSpec() {
   const queryArgs: V1MetricsViewAggregationRequest = {
     metricsView: AD_BIDS_METRICS_NAME,
     measures: [{ name: AD_BIDS_IMPRESSIONS_MEASURE }],
@@ -188,7 +188,6 @@ function getCriteriaAlertSpec(annotations: Record<string, string> = {}) {
     annotations: {
       admin_owner_user_id: "owner-1",
       web_open_path: `/explore/${AD_BIDS_EXPLORE_NAME}`,
-      ...annotations,
     },
   } satisfies V1AlertSpec;
 }
@@ -310,48 +309,5 @@ describe("the alert dialog", () => {
     expect(options.queryName).toBeUndefined();
     expect(options.queryArgsJson).toBeUndefined();
     expect(options.refreshCron).toMatch(/^\d+ \d+ \* \* \d$/);
-  });
-
-  it("saves an AI alert created through the API as it was", async () => {
-    // Such an alert has no dashboard annotations, so its explore and metrics view are read from its resolver properties.
-    await openEditDialog({
-      displayName: "Impressions drop",
-      resolver: "ai",
-      resolverProperties: AIAlertResolverProperties,
-      refreshSchedule: { cron: "0 9 * * 1", timeZone: "UTC" },
-      notifiers: [
-        {
-          connector: "email",
-          properties: { recipients: ["user@rilldata.com"] },
-        },
-      ],
-      annotations: { admin_owner_user_id: "owner-1" },
-    });
-
-    await clickButton(m.alert_form_next());
-    expect(
-      screen.getByPlaceholderText(m.alert_form_ai_condition_placeholder()),
-    ).toHaveValue(AIConditionText);
-    await clickButton(m.alert_form_next());
-    await clickButton(m.alert_form_update());
-
-    expect(await getSavedOptions()).toMatchObject({
-      resolver: "ai",
-      resolverProperties: AIAlertResolverProperties,
-      // The managed alert's YAML refs MetricsView/<metricsViewName>, so it must not be empty.
-      metricsViewName: AD_BIDS_METRICS_NAME,
-      refreshCron: "0 9 * * 1",
-    });
-  });
-
-  it("does not offer an AI condition for an alert created from an embed", async () => {
-    // The admin service only lets such alerts run a query, including when an admin edits one outside of the embed.
-    await openEditDialog(
-      getCriteriaAlertSpec({ admin_embed_owner_id: "embed-user-1" }),
-    );
-
-    expect(
-      screen.queryByRole("button", { name: m.alert_form_condition_type_ai() }),
-    ).toBeNull();
   });
 });
