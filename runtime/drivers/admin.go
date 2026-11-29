@@ -26,13 +26,13 @@ type AdminService interface {
 	// configHash identifies the current configuration.
 	DeleteConnectorOAuthToken(ctx context.Context, connector, configHash, userID string) error
 	// CreateAlertForUser creates an alert owned by a user, as the alert dialog creates it for them, and returns its name.
-	// Its email and Slack user recipients must be members of the project, it can post to Slack channels but not webhooks,
+	// Its email and Slack user recipients must be members of the project, it can post to Slack channels but not to direct messages or webhooks,
 	// and it notifies the user if opts has no recipients.
 	CreateAlertForUser(ctx context.Context, userID string, opts *adminv1.AlertOptions) (string, error)
 	// DeleteAlertForUser deletes an alert the user owns.
 	DeleteAlertForUser(ctx context.Context, userID, name string) error
 	// CreateReportForUser creates a report owned by a user, as the report dialog creates it for them, and returns its name.
-	// Its email and Slack user recipients must be members of the project, it can post to Slack channels but not webhooks,
+	// Its email and Slack user recipients must be members of the project, it can post to Slack channels but not to direct messages or webhooks,
 	// and it is sent to the user if opts has no recipients.
 	CreateReportForUser(ctx context.Context, userID string, opts *adminv1.ReportOptions) (string, error)
 	// DeleteReportForUser deletes a report the user owns.

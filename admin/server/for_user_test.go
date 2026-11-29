@@ -72,6 +72,13 @@ func TestAlertsAndReportsForUser(t *testing.T) {
 		require.Equal(t, "slack", notifiers[0].Connector)
 		require.Equal(t, []any{"alerts"}, notifiers[0].Properties.AsMap()["channels"])
 
+		// Direct messages, which Slack also takes as a channel, would reach people who aren't members of the project
+		for _, destination := range []string{"@someone", "U0123ABCD", "#W0123ABCD", "D0123ABCD"} {
+			opts.SlackChannels = []string{destination}
+			_, err = f.adm.CreateAlertForUser(ctx, f.viewerUser.ID, opts)
+			require.Equal(t, codes.InvalidArgument, status.Code(err), destination)
+		}
+
 		// Webhooks can be any URL
 		opts.SlackChannels, opts.SlackWebhooks = nil, []string{"https://hooks.example.com/services/1"}
 		_, err = f.adm.CreateAlertForUser(ctx, f.viewerUser.ID, opts)
