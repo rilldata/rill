@@ -2,6 +2,7 @@ package server_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"testing"
 
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
@@ -53,6 +54,7 @@ func TestAIReportTools(t *testing.T) {
 		})
 		require.NoError(t, err)
 		require.Empty(t, res.ReconcileError)
+		require.Equal(t, fmt.Sprintf("%s/%s/%s/-/reports/%s", f.fix.Admin.URLs.Frontend(), f.org, f.project, res.Name), res.URL)
 		dataReport = res.Name
 
 		spec := testruntime.GetResource(t, f.fix.Runtime, f.instance.ID, runtime.ResourceKindReport, res.Name).GetReport().Spec
@@ -115,9 +117,18 @@ func TestAIReportTools(t *testing.T) {
 		_, err = createReport(args)
 		require.ErrorContains(t, err, "Parquet export can't include a header")
 
+		// Slack channels, like Slack users, can't log in to open the report
 		args.Export = nil
-		args.Recipients = &ai.Recipients{Emails: []string{f.outsiderUser.Email}}
+		args.Recipients = &ai.Recipients{SlackChannels: []string{"sales-ops"}}
+		_, err = createReport(args)
+		require.ErrorContains(t, err, "open_mode 'creator'")
+
+		// The project has no Slack connector, so the report couldn't be sent
 		args.OpenMode = "creator"
+		_, err = createReport(args)
+		require.ErrorContains(t, err, "doesn't have Slack configured")
+
+		args.Recipients = &ai.Recipients{Emails: []string{f.outsiderUser.Email}}
 		_, err = createReport(args)
 		require.ErrorContains(t, err, "not a member of the project")
 	})
@@ -138,9 +149,11 @@ func TestAIReportTools(t *testing.T) {
 		// Slack messages only link to the export, so an attachment needs an email recipient
 		args.Export = &ai.ReportExport{Attach: true}
 		args.OpenMode = "creator"
-		args.Recipients = &ai.Recipients{SlackUsers: []string{f.viewerUser.Email}}
-		_, err = createReport(args)
-		require.ErrorContains(t, err, "only attached to emails")
+		for _, recipients := range []*ai.Recipients{{SlackUsers: []string{f.viewerUser.Email}}, {SlackChannels: []string{"sales-ops"}}} {
+			args.Recipients = recipients
+			_, err = createReport(args)
+			require.ErrorContains(t, err, "only attached to emails")
+		}
 	})
 
 	t.Run("lists and deletes the user's own reports", func(t *testing.T) {
@@ -156,14 +169,10 @@ func TestAIReportTools(t *testing.T) {
 			require.Equal(t, "Europe/Madrid", r.TimeZone)
 		}
 
-		deleteReport := func(confirmed bool) *ai.DeleteResourceResult {
-			var res *ai.DeleteResourceResult
-			_, err := s.CallTool(ctx, ai.RoleUser, ai.DeleteReportName, &res, &ai.DeleteResourceArgs{Name: aiReport, Confirmed: confirmed})
-			require.NoError(t, err)
-			return res
-		}
-		require.Equal(t, "confirmation_required", deleteReport(false).Status)
-		require.Equal(t, "deleted", deleteReport(true).Status)
+		var deleted *ai.DeleteResourceResult
+		_, err = s.CallTool(ctx, ai.RoleUser, ai.DeleteReportName, &deleted, &ai.DeleteResourceArgs{Name: aiReport})
+		require.NoError(t, err)
+		require.Equal(t, "Weekly insights", deleted.DisplayName)
 
 		_, err = s.CallTool(ctx, ai.RoleUser, ai.ListReportsName, &list, &ai.ListReportsArgs{})
 		require.NoError(t, err)

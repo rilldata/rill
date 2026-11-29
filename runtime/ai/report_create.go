@@ -50,7 +50,7 @@ type ReportExport struct {
 	Format        string `json:"format,omitempty" jsonschema:"'csv' (default), 'xlsx' or 'parquet'."`
 	Limit         uint64 `json:"limit,omitempty" jsonschema:"Maximum number of rows. 0 for no limit."`
 	IncludeHeader bool   `json:"include_header,omitempty" jsonschema:"For CSV and XLSX: add a header with the report's name, filters and time range above the data."`
-	Attach        bool   `json:"attach,omitempty" jsonschema:"Attach the export to the email instead of only linking to it. Requires open_mode 'creator'. Slack messages only link to it, so when sending to Slack users it also needs an email recipient."`
+	Attach        bool   `json:"attach,omitempty" jsonschema:"Attach the export to the email instead of only linking to it. Requires open_mode 'creator'. Slack messages only link to it, so when sending to Slack it also needs an email recipient."`
 }
 
 func (t *CreateReport) Spec() *mcp.Tool {
@@ -62,7 +62,7 @@ func (t *CreateReport) Spec() *mcp.Tool {
 			"The report belongs to the user, and they can delete it on its page, and edit an 'explore_data' report there. Only create a file in the project's code instead when the user explicitly asks for that. " +
 			confirmBeforeCreating +
 			"Reports open with each recipient's own permissions by default (open_mode 'recipient'). " +
-			"Sending to Slack users or attaching the export needs open_mode 'creator': when the user asks for either, say so in the preview, explaining that with 'creator' every recipient sees the data with the user's permissions, without logging in, and only use it if they agree. " +
+			"Sending to Slack users or channels, or attaching the export, needs open_mode 'creator': when the user asks for either, say so in the preview, explaining that with 'creator' every recipient sees the data with the user's permissions, without logging in, and only use it if they agree. " +
 			"This tool can't change reports: to change an 'explore_data' report, give the user the URL of its page from list_reports, where they can edit it; to change an 'ai' report, which its page can't edit, create a new one and delete the old one. " +
 			"Give the user the report's URL from the response.",
 		Annotations: &mcp.ToolAnnotations{
@@ -114,7 +114,8 @@ func (t *CreateReport) Handler(ctx context.Context, args *CreateReportArgs) (*Cr
 	if args.Recipients != nil {
 		opts.EmailRecipients = args.Recipients.Emails
 		opts.SlackUsers = args.Recipients.SlackUsers
-		if len(opts.SlackUsers) > 0 && opts.WebOpenMode != "creator" {
+		opts.SlackChannels = args.Recipients.SlackChannels
+		if (len(opts.SlackUsers) > 0 || len(opts.SlackChannels) > 0) && opts.WebOpenMode != "creator" {
 			return nil, errors.New("invalid input: sending to Slack needs open_mode 'creator', since Slack recipients can't log in to open the report: ask the user")
 		}
 	}
@@ -131,6 +132,9 @@ func (t *CreateReport) Handler(ctx context.Context, args *CreateReportArgs) (*Cr
 	if err != nil {
 		return nil, err
 	}
+	if err := checkSlackConfigured(ctx, t.Runtime, args.Recipients); err != nil {
+		return nil, err
+	}
 
 	s := GetSession(ctx)
 	admin, release, err := t.Runtime.Admin(ctx, s.InstanceID())
@@ -138,9 +142,13 @@ func (t *CreateReport) Handler(ctx context.Context, args *CreateReportArgs) (*Cr
 		return nil, err
 	}
 	defer release()
-	name, url, err := admin.CreateReportForUser(ctx, s.Claims().UserID, opts)
+	name, err := admin.CreateReportForUser(ctx, s.Claims().UserID, opts)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create report: %w", err)
+	}
+	url, err := resourcePageURL(ctx, t.Runtime, "reports", name)
+	if err != nil {
+		return nil, err
 	}
 	return createdResource(ctx, t.Runtime, runtime.ResourceKindReport, name, url)
 }
@@ -202,7 +210,7 @@ func (t *CreateReport) setExploreData(ctx context.Context, args *CreateReportArg
 		return errors.New("invalid input: attaching the export needs open_mode 'creator', since the export is run once for every recipient: ask the user")
 	}
 	// The report only attaches the export to emails, and the user's email is only the default recipient when there are no others.
-	if export.Attach && len(opts.EmailRecipients) == 0 && len(opts.SlackUsers) > 0 {
+	if export.Attach && len(opts.EmailRecipients) == 0 && (len(opts.SlackUsers) > 0 || len(opts.SlackChannels) > 0) {
 		return errors.New("invalid input: the export is only attached to emails, and Slack messages link to it: ask the user for an email recipient, or don't attach it")
 	}
 	opts.ExportLimit = export.Limit
