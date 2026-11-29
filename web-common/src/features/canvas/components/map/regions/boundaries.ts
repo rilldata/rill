@@ -107,6 +107,10 @@ export function createRegionBoundariesQuery(
         },
         enabled: $visible && valid,
         staleTime: Infinity,
+        // By default, a query only notifies its subscribers of changes to the result properties they have read.
+        // The region layer first reads `data` once the map style has loaded,
+        // so boundaries that arrived before then would never reach it.
+        notifyOnChangeProps: "all" as const,
         // Boundaries are large and replaced as a whole, so diffing them against the previous result is wasted work.
         structuralSharing: false,
         retry: false,
