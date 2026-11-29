@@ -109,6 +109,33 @@ describe("matchRegions", () => {
     expect([...values.keys()]).toEqual(["SVK"]);
   });
 
+  it("prefers a region's name over another region's alias", () => {
+    const states = [
+      region({
+        id: "US-DC",
+        name: "District of Columbia",
+        aliases: "Washington|Washington DC",
+      }),
+      region({ id: "US-WA", name: "Washington", aliases: "Wash." }),
+    ];
+    const { values, unmatched } = matchRegions(
+      [
+        { state: "Washington", revenue: 8 },
+        { state: "District of Columbia", revenue: 2 },
+        { state: "Washington DC", revenue: 1 },
+      ],
+      "state",
+      "revenue",
+      buildRegionIndex(states, ["name"]),
+    );
+    expect(values.get("US-WA")).toEqual([{ value: 8, label: "Washington" }]);
+    expect(values.get("US-DC")).toEqual([
+      { value: 2, label: "District of Columbia" },
+      { value: 1, label: "Washington DC" },
+    ]);
+    expect(unmatched).toEqual([]);
+  });
+
   it("keeps every row that matches a region, regardless of row order", () => {
     const rows = [
       { country: "USA", revenue: 2 },

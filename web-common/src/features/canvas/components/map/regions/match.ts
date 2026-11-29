@@ -39,18 +39,26 @@ export function normalizeRegionValue(value: unknown): string {
     : normalized;
 }
 
+/** Stands for a region's aliases in the list of indexed keys; see buildRegionIndex. */
+const ALIASES_KEY = "aliases";
+
 /**
  * Indexes regions by the given keys.
- * The `name` key also indexes each region's aliases.
+ * The `name` key also indexes each region's aliases, as a key of their own that follows the names.
  * When two keys produce the same value, the key listed first wins,
- * while regions that share a value for the same key (such as territories coded as their parent country) all match it.
+ * so a region's name wins over another region's alias:
+ * "Washington" is the state, and not also the District of Columbia, which has it as an alias.
+ * Regions that share a value for the same key (such as territories coded as their parent country) all match it.
  */
 export function buildRegionIndex(
   features: GeoJSON.Feature[],
   keys: string[],
 ): RegionIndex {
   const index: RegionIndex = new Map();
-  for (const key of keys) {
+  const indexedKeys = keys.flatMap((key) =>
+    key === "name" ? [key, ALIASES_KEY] : [key],
+  );
+  for (const key of indexedKeys) {
     const indexedByKey = new Set<string>();
     for (const feature of features) {
       const id = feature.properties?.id as string | undefined;
@@ -110,11 +118,10 @@ export function matchRegions(
 
 function featureValues(feature: GeoJSON.Feature, key: string): unknown[] {
   const props = feature.properties ?? {};
-  if (key !== "name") return props[key] != null ? [props[key]] : [];
-
-  const aliases =
-    typeof props.aliases === "string" && props.aliases
+  if (key === ALIASES_KEY) {
+    return typeof props.aliases === "string" && props.aliases
       ? props.aliases.split("|")
       : [];
-  return [props.name, ...aliases];
+  }
+  return props[key] != null ? [props[key]] : [];
 }
