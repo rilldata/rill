@@ -147,7 +147,7 @@ func (n *notifier) SendAlertStatus(s *drivers.AlertStatus) error {
 			DisplayName:         s.DisplayName,
 			ExecutionTimeString: s.ExecutionTime.Format(time.RFC1123),
 			IsError:             true,
-			ErrorMessage:        s.ExecutionError,
+			ErrorMessage:        slackTextEscaper.Replace(s.ExecutionError), // Escaped, since an AI alert's error carries the analysis's text
 			OpenLink:            htemplate.URL(s.EditLink),
 			EditLink:            htemplate.URL(s.EditLink),
 		})
