@@ -137,6 +137,15 @@ describe("AlertDialogDataTab", () => {
     expect(get(form).criteria).toEqual([percentOfTotalCriteria, valueCriteria]);
   });
 
+  // Alerts created from an embed can only run a query, so the alert form doesn't allow an AI condition for them.
+  it("offers no AI condition when it isn't allowed", () => {
+    renderDataTab();
+
+    expect(
+      screen.queryByRole("button", { name: m.alert_form_condition_type_ai() }),
+    ).toBeNull();
+  });
+
   // The AI resolver only gets measure names, so the analyst can't resolve an ephemeral measure's formula.
   it("drops an ephemeral measure when switching to an AI condition", async () => {
     const form = renderDataTab(

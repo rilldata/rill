@@ -255,21 +255,12 @@ func (s *Server) CreateAlertForUser(ctx context.Context, req *adminv1.CreateAler
 		return nil, err
 	}
 
-	// The organization is looked up first, so a failed lookup can't fail the request after the alert exists.
-	org, err := s.admin.DB.FindOrganization(ctx, proj.OrganizationID)
-	if err != nil {
-		return nil, err
-	}
-
 	name, err := s.createManagedAlert(ctx, proj, req.Options, user.ID, "", "", nil)
 	if err != nil {
 		return nil, err
 	}
 
-	return &adminv1.CreateAlertForUserResponse{
-		Name: name,
-		Url:  s.admin.URLs.WithCustomDomain(org.CustomDomain).AlertEdit(org.Name, proj.Name, name),
-	}, nil
+	return &adminv1.CreateAlertForUserResponse{Name: name}, nil
 }
 
 // createManagedAlert adds a virtual file for an alert created from the UI or by the AI, and waits for the alert to be added to the runtime catalog.
@@ -783,6 +774,8 @@ func (s *Server) yamlForManagedAlert(opts *adminv1.AlertOptions, ownerUserID, em
 		return nil, err
 	}
 	// Notification options
+	// An AI alert's check fails when the analysis can't determine whether its condition holds, so its owner hears about errors.
+	res.OnError = opts.Resolver == "ai"
 	res.Renotify = opts.Renotify
 	res.RenotifyAfter = opts.RenotifyAfterSeconds
 	res.Notify.RowsLimit = opts.NotifyRowsLimit
@@ -931,6 +924,7 @@ type alertYAML struct {
 		IncludeHeader bool   `yaml:"include_header"`
 		Limit         uint64 `yaml:"limit,omitempty"`
 	} `yaml:"export,omitempty"` // Omitted unless attaching, so runtimes that predate it can parse the YAML
+	OnError       bool   `yaml:"on_error,omitempty"`
 	Renotify      bool   `yaml:"renotify"`
 	RenotifyAfter uint32 `yaml:"renotify_after"`
 	Notify        struct {

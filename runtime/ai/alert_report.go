@@ -2,7 +2,6 @@ package ai
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -23,7 +22,10 @@ import (
 
 // confirmBeforeCreating is the part of the create tools' descriptions that makes the model confirm with the user.
 const confirmBeforeCreating = "Before calling this tool, show the user a short preview of what you will create (name, data, condition or content, schedule and recipients), then end your turn and wait for them to confirm. " +
-	"It can only send to the user and other members of the project, by email or to their Slack user, and sends to the user if you pass no recipients. "
+	"It can send to the user and other members of the project, by email or to their Slack user, and to Slack channels, and sends to the user by email if you pass no recipients. "
+
+// confirmBeforeDeleting is the part of the delete tools' descriptions that makes the model confirm with the user.
+const confirmBeforeDeleting = "Before calling this tool, tell the user which one you will delete, by its display name, then end your turn and wait for them to confirm. "
 
 // DimensionFilter filters the data of an alert or report to some values of a dimension, or to the values that contain a text.
 type DimensionFilter struct {
@@ -40,10 +42,11 @@ type Schedule struct {
 }
 
 // Recipients are who an alert or report is sent to.
-// They can only be members of the project (see drivers.AdminService.CreateAlertForUser and CreateReportForUser).
+// People can only be members of the project (see drivers.AdminService.CreateAlertForUser and CreateReportForUser).
 type Recipients struct {
-	Emails     []string `json:"emails,omitempty" jsonschema:"Emails of project members to send to. If no recipient is given, it is sent to the user."`
-	SlackUsers []string `json:"slack_users,omitempty" jsonschema:"Emails of project members to send to in Slack, if the project has Slack configured."`
+	Emails        []string `json:"emails,omitempty" jsonschema:"Emails of project members to send to. If no recipient is given, it is sent to the user."`
+	SlackUsers    []string `json:"slack_users,omitempty" jsonschema:"Emails of project members to send to in Slack, if the project has Slack configured."`
+	SlackChannels []string `json:"slack_channels,omitempty" jsonschema:"Names of Slack channels to post to, like 'sales-ops', if the project has Slack configured. Only channels: send to people with slack_users."`
 }
 
 // CreatedResource is the result of the tools that create an alert or report.
@@ -79,15 +82,46 @@ func checkAlertReportAccess(ctx context.Context, rt *runtime.Runtime) (bool, err
 }
 
 // validExplore returns the valid spec of an explore the user can access.
+// If the user can't access an explore of that name, the error lists the explores they can access with their metrics views,
+// since the analyst may only know the names of metrics views.
 func validExplore(ctx context.Context, rt *runtime.Runtime, name string) (*runtimev1.ExploreSpec, error) {
 	if name == "" {
 		return nil, errors.New("invalid input: explore is required")
 	}
 	explore, _, err := (&AnalystAgent{Runtime: rt}).getValidExploreAndMetricsView(ctx, name)
-	if err != nil {
-		return nil, err
+	if err == nil {
+		return explore.GetExplore().State.ValidSpec, nil
 	}
-	return explore.GetExplore().State.ValidSpec, nil
+
+	s := GetSession(ctx)
+	ctrl, ctrlErr := rt.Controller(ctx, s.InstanceID())
+	if ctrlErr != nil {
+		return nil, ctrlErr
+	}
+	all, listErr := ctrl.List(ctx, runtime.ResourceKindExplore, "", false)
+	if listErr != nil {
+		return nil, listErr
+	}
+	var accessible []string
+	for _, r := range all {
+		r, access, policyErr := rt.ApplySecurityPolicy(ctx, s.InstanceID(), s.Claims(), r)
+		if policyErr != nil {
+			return nil, policyErr
+		}
+		if !access {
+			continue
+		}
+		if r.Meta.Name.Name == name {
+			// The explore exists, so the error is about something else, like an invalid spec
+			return nil, err
+		}
+		accessible = append(accessible, fmt.Sprintf("%s (metrics view %s)", r.Meta.Name.Name, r.GetExplore().Spec.MetricsView))
+	}
+	if len(accessible) == 0 {
+		return nil, fmt.Errorf("explore %q not found, and the user can't access any explore", name)
+	}
+	slices.Sort(accessible)
+	return nil, fmt.Errorf("explore %q not found: pass the name of one of the explores the user can access: %s", name, strings.Join(accessible, ", "))
 }
 
 // checkExploreFields checks that the measures and dimensions are available in the explore.
@@ -203,6 +237,28 @@ func checkTimeZone(tz string) error {
 	return nil
 }
 
+// checkSlackConfigured checks that the project has the Slack connector that sends to Slack recipients, as the dialogs check before offering Slack (see ListNotifierConnectors):
+// a connector named "slack", which can also be defined by "connector.slack." variables.
+// Without it, the admin service would save an alert or report that fails to send.
+func checkSlackConfigured(ctx context.Context, rt *runtime.Runtime, r *Recipients) error {
+	if r == nil || len(r.SlackUsers) == 0 && len(r.SlackChannels) == 0 {
+		return nil
+	}
+	inst, err := rt.Instance(ctx, GetSession(ctx).InstanceID())
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(slices.Concat(inst.Connectors, inst.ProjectConnectors), func(c *runtimev1.Connector) bool { return c.Name == "slack" && c.Type == "slack" }) {
+		return nil
+	}
+	for k := range inst.ResolveVariables(true) {
+		if strings.HasPrefix(k, "connector.slack.") {
+			return nil
+		}
+	}
+	return errors.New("the project doesn't have Slack configured: ask the user to send by email instead, or to have a project admin set up Slack")
+}
+
 // createdResource returns the result of creating an alert or report, with the reconcile error it already has, if any.
 // The admin service returns once the project parser has created the resource, so a parse error has failed the creation already.
 func createdResource(ctx context.Context, rt *runtime.Runtime, kind, name, url string) (*CreatedResource, error) {
@@ -264,23 +320,18 @@ func resourcePageURL(ctx context.Context, rt *runtime.Runtime, dir, name string)
 
 // DeleteResourceArgs are the arguments of the tools that delete one of the user's alerts or reports.
 type DeleteResourceArgs struct {
-	Name      string `json:"name" jsonschema:"Name of the alert or report to delete, as listed."`
-	Confirmed bool   `json:"confirmed,omitempty" jsonschema:"Set it only once the user confirmed, in their message right after your first call for this name, that they want to delete it."`
+	Name string `json:"name" jsonschema:"Name of the alert or report to delete, as listed."`
 }
 
 // DeleteResourceResult is the result of the tools that delete one of the user's alerts or reports.
 type DeleteResourceResult struct {
 	Name        string `json:"name"`
 	DisplayName string `json:"display_name"`
-	// Status is "confirmation_required" until the user confirms, and then "deleted".
-	Status string `json:"status"`
 }
 
-// deleteOwnedResource deletes an alert or report the user owns, once they confirmed it.
-// The first call for a name only returns "confirmation_required". A call with confirmed=true deletes it,
-// but only in the turn that answers that first call: what the tools read can't stand in for the user's confirmation,
-// and a proposal the user moved on from doesn't stay open.
-func deleteOwnedResource(ctx context.Context, rt *runtime.Runtime, tool, kind string, args *DeleteResourceArgs, del func(userID, name string) error) (*DeleteResourceResult, error) {
+// deleteOwnedResource deletes an alert or report the user owns.
+// The tool's description has the model confirm with the user first, as for creates: what it protects is one of the user's own, which they can recreate.
+func deleteOwnedResource(ctx context.Context, rt *runtime.Runtime, kind string, args *DeleteResourceArgs, del func(userID, name string) error) (*DeleteResourceResult, error) {
 	owned, err := ownedResources(ctx, rt, kind)
 	if err != nil {
 		return nil, err
@@ -289,48 +340,10 @@ func deleteOwnedResource(ctx context.Context, rt *runtime.Runtime, tool, kind st
 	if i < 0 {
 		return nil, fmt.Errorf("%q is not one of the user's own: list them to find its name", args.Name)
 	}
-	res := &DeleteResourceResult{Name: args.Name, DisplayName: resourceDisplayName(owned[i])}
-
-	s := GetSession(ctx)
-	if !args.Confirmed || !proposedInPreviousTurn(s, tool, args.Name) {
-		res.Status = "confirmation_required"
-		return res, nil
-	}
-	if err := del(s.Claims().UserID, args.Name); err != nil {
+	if err := del(GetSession(ctx).Claims().UserID, args.Name); err != nil {
 		return nil, err
 	}
-	res.Status = "deleted"
-	return res, nil
-}
-
-// proposedInPreviousTurn returns whether a call of tool for the given name returned "confirmation_required" in the turn right before the current one,
-// which means that the user's latest message answers it.
-func proposedInPreviousTurn(s *Session, tool, name string) bool {
-	current := s.RootID()
-	turns := s.Messages(FilterByRoot(), FilterByType(MessageTypeCall))
-	i := slices.IndexFunc(turns, func(m *Message) bool { return m.ID == current })
-	if i < 1 {
-		return false
-	}
-	previous := turns[i-1].ID
-	for _, m := range s.Messages(FilterByTool(tool), FilterByType(MessageTypeResult)) {
-		var res DeleteResourceResult
-		if json.Unmarshal([]byte(m.Content), &res) != nil || res.Name != name || res.Status != "confirmation_required" {
-			continue
-		}
-		root := m
-		for root.ParentID != "" {
-			parent, ok := s.Message(FilterByID(root.ParentID))
-			if !ok {
-				break
-			}
-			root = parent
-		}
-		if root.ID == previous {
-			return true
-		}
-	}
-	return false
+	return &DeleteResourceResult{Name: args.Name, DisplayName: resourceDisplayName(owned[i])}, nil
 }
 
 // resourceDisplayName returns an alert's or report's display name.

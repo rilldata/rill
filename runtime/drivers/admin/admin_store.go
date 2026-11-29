@@ -239,16 +239,16 @@ func (h *Handle) DeleteConnectorOAuthToken(ctx context.Context, connector, confi
 }
 
 // CreateAlertForUser implements drivers.AdminService.
-func (h *Handle) CreateAlertForUser(ctx context.Context, userID string, opts *adminv1.AlertOptions) (string, string, error) {
+func (h *Handle) CreateAlertForUser(ctx context.Context, userID string, opts *adminv1.AlertOptions) (string, error) {
 	res, err := h.admin.CreateAlertForUser(ctx, &adminv1.CreateAlertForUserRequest{
 		ProjectId: h.config.ProjectID,
 		UserId:    userID,
 		Options:   opts,
 	})
 	if err != nil {
-		return "", "", err
+		return "", err
 	}
-	return res.Name, res.Url, nil
+	return res.Name, nil
 }
 
 // DeleteAlertForUser implements drivers.AdminService.
@@ -262,16 +262,16 @@ func (h *Handle) DeleteAlertForUser(ctx context.Context, userID, name string) er
 }
 
 // CreateReportForUser implements drivers.AdminService.
-func (h *Handle) CreateReportForUser(ctx context.Context, userID string, opts *adminv1.ReportOptions) (string, string, error) {
+func (h *Handle) CreateReportForUser(ctx context.Context, userID string, opts *adminv1.ReportOptions) (string, error) {
 	res, err := h.admin.CreateReportForUser(ctx, &adminv1.CreateReportForUserRequest{
 		ProjectId: h.config.ProjectID,
 		UserId:    userID,
 		Options:   opts,
 	})
 	if err != nil {
-		return "", "", err
+		return "", err
 	}
-	return res.Name, res.Url, nil
+	return res.Name, nil
 }
 
 // DeleteReportForUser implements drivers.AdminService.

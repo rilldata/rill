@@ -62,16 +62,16 @@ func (n *noopAdminService) DeleteConnectorOAuthToken(ctx context.Context, connec
 	return nil
 }
 
-func (n *noopAdminService) CreateAlertForUser(ctx context.Context, userID string, opts *adminv1.AlertOptions) (string, string, error) {
-	return "", "", drivers.ErrNotImplemented
+func (n *noopAdminService) CreateAlertForUser(ctx context.Context, userID string, opts *adminv1.AlertOptions) (string, error) {
+	return "", drivers.ErrNotImplemented
 }
 
 func (n *noopAdminService) DeleteAlertForUser(ctx context.Context, userID, name string) error {
 	return drivers.ErrNotImplemented
 }
 
-func (n *noopAdminService) CreateReportForUser(ctx context.Context, userID string, opts *adminv1.ReportOptions) (string, string, error) {
-	return "", "", drivers.ErrNotImplemented
+func (n *noopAdminService) CreateReportForUser(ctx context.Context, userID string, opts *adminv1.ReportOptions) (string, error) {
+	return "", drivers.ErrNotImplemented
 }
 
 func (n *noopAdminService) DeleteReportForUser(ctx context.Context, userID, name string) error {

@@ -13,7 +13,6 @@ import (
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 	"github.com/rilldata/rill/runtime"
 	"github.com/rilldata/rill/runtime/metricsview"
-	"github.com/rilldata/rill/runtime/parser"
 	"github.com/rilldata/rill/runtime/pkg/expressionpb"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/structpb"
@@ -105,9 +104,13 @@ func (t *CreateAlert) Handler(ctx context.Context, args *CreateAlertArgs) (*Crea
 		MetricsViewName: explore.MetricsView,
 		WebOpenPath:     "/explore/" + url.PathEscape(args.Explore),
 	}
+	if err := checkSlackConfigured(ctx, t.Runtime, args.Recipients); err != nil {
+		return nil, err
+	}
 	if args.Recipients != nil {
 		opts.EmailRecipients = args.Recipients.Emails
 		opts.SlackUsers = args.Recipients.SlackUsers
+		opts.SlackChannels = args.Recipients.SlackChannels
 	}
 
 	// A time range is evaluated in the schedule's time zone unless the call passes another, as in the dialog.
@@ -150,9 +153,13 @@ func (t *CreateAlert) Handler(ctx context.Context, args *CreateAlertArgs) (*Crea
 		return nil, err
 	}
 	defer release()
-	name, url, err := admin.CreateAlertForUser(ctx, s.Claims().UserID, opts)
+	name, err := admin.CreateAlertForUser(ctx, s.Claims().UserID, opts)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create alert: %w", err)
+	}
+	url, err := resourcePageURL(ctx, t.Runtime, "alerts", name)
+	if err != nil {
+		return nil, err
 	}
 	return createdResource(ctx, t.Runtime, runtime.ResourceKindAlert, name, url)
 }
@@ -165,9 +172,6 @@ func (t *CreateAlert) setAICondition(args *CreateAlertArgs, explore *runtimev1.E
 	}
 	if args.Schedule == nil {
 		return errors.New("invalid input: an AI alert needs a schedule, since every check runs the AI analyst")
-	}
-	if err := parser.ValidateAIAlertSchedule(&parser.ScheduleYAML{Cron: args.Schedule.Cron, TimeZone: args.Schedule.TimeZone}); err != nil {
-		return err
 	}
 
 	var measures, dims []string

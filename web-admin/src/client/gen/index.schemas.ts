@@ -372,8 +372,6 @@ export interface V1ContentBlock {
 
 export interface V1CreateAlertForUserResponse {
   name?: string;
-  /** URL of the alert's page. */
-  url?: string;
 }
 
 export interface V1CreateAlertResponse {
@@ -444,8 +442,6 @@ export interface V1CreateProjectWhitelistedDomainResponse {
 
 export interface V1CreateReportForUserResponse {
   name?: string;
-  /** URL of the report's page. */
-  url?: string;
 }
 
 export interface V1CreateReportResponse {

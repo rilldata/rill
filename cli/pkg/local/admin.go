@@ -172,8 +172,8 @@ func (l *localAdminService) DeleteConnectorOAuthToken(ctx context.Context, conne
 
 // CreateAlertForUser implements drivers.AdminService.
 // Alerts are only created for users in Rill Cloud.
-func (l *localAdminService) CreateAlertForUser(ctx context.Context, userID string, opts *adminv1.AlertOptions) (string, string, error) {
-	return "", "", drivers.ErrNotImplemented
+func (l *localAdminService) CreateAlertForUser(ctx context.Context, userID string, opts *adminv1.AlertOptions) (string, error) {
+	return "", drivers.ErrNotImplemented
 }
 
 // DeleteAlertForUser implements drivers.AdminService.
@@ -183,8 +183,8 @@ func (l *localAdminService) DeleteAlertForUser(ctx context.Context, userID, name
 
 // CreateReportForUser implements drivers.AdminService.
 // Reports are only created for users in Rill Cloud.
-func (l *localAdminService) CreateReportForUser(ctx context.Context, userID string, opts *adminv1.ReportOptions) (string, string, error) {
-	return "", "", drivers.ErrNotImplemented
+func (l *localAdminService) CreateReportForUser(ctx context.Context, userID string, opts *adminv1.ReportOptions) (string, error) {
+	return "", drivers.ErrNotImplemented
 }
 
 // DeleteReportForUser implements drivers.AdminService.

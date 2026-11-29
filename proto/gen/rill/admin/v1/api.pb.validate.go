@@ -40068,8 +40068,6 @@ func (m *CreateReportForUserResponse) validate(all bool) error {
 
 	// no validation rules for Name
 
-	// no validation rules for Url
-
 	if len(errors) > 0 {
 		return CreateReportForUserResponseMultiError(errors)
 	}
@@ -42083,8 +42081,6 @@ func (m *CreateAlertForUserResponse) validate(all bool) error {
 	var errors []error
 
 	// no validation rules for Name
-
-	// no validation rules for Url
 
 	if len(errors) > 0 {
 		return CreateAlertForUserResponseMultiError(errors)
