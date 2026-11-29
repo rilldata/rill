@@ -45,13 +45,15 @@ const BOUNDARIES: GeoJSON.FeatureCollection = {
   })),
 };
 
+const ROWS = [{ region: "north", revenue: 10 }];
+
 /**
  * Stands in for the Mapbox map, which needs WebGL:
- * keeps the sources, layers and feature state the region layer hands it.
+ * keeps the sources, layers (with their visibility) and feature state the region layer hands it.
  */
 function createFakeMap() {
   const sources = new Map<string, unknown>();
-  const layers = new Set<string>();
+  const layers = new Map<string, string>();
   const featureState = new Map<string | number, Record<string, unknown>>();
   const map = {
     on: () => map,
@@ -65,9 +67,13 @@ function createFakeMap() {
         ? { setData: (data: unknown) => sources.set(id, data) }
         : undefined,
     removeSource: (id: string) => sources.delete(id),
-    addLayer: (layer: { id: string }) => layers.add(layer.id),
+    addLayer: (layer: { id: string; layout?: { visibility?: string } }) =>
+      layers.set(layer.id, layer.layout?.visibility ?? "visible"),
     getLayer: (id: string) => (layers.has(id) ? { id } : undefined),
     removeLayer: (id: string) => layers.delete(id),
+    setLayoutProperty: (id: string, name: string, value: string) => {
+      if (name === "visibility") layers.set(id, value);
+    },
     setPaintProperty: () => map,
     setFeatureState: (
       feature: { id: string | number },
@@ -81,24 +87,24 @@ function createFakeMap() {
 describe("MapRegionLayer", () => {
   let queryClient: QueryClient;
   let sendBoundaries: () => void;
+  let sendRows: () => void;
 
   beforeEach(() => {
     queryClient = createQueryClient();
-    // The layer's rows are already cached, so that only the style and the boundaries are in play.
-    queryClient.setQueryData(
-      getQueryServiceMetricsViewAggregationQueryKey(INSTANCE_ID, {
-        metricsView: "sales",
-        dimensions: [{ name: "region" }],
-        measures: [{ name: "revenue" }],
-        limit: "5000",
-      }),
-      { data: [{ region: "north", revenue: 10 }] },
-    );
 
-    // The boundary file's response waits until the test sends it.
-    const sent = new Promise<void>((resolve) => (sendBoundaries = resolve));
-    vi.stubGlobal("fetch", async () => {
-      await sent;
+    // The responses for the boundary file and for the layer's rows wait until the test sends them.
+    const boundariesSent = new Promise<void>(
+      (resolve) => (sendBoundaries = resolve),
+    );
+    const rowsSent = new Promise<void>((resolve) => (sendRows = resolve));
+    vi.stubGlobal("fetch", async (url: string) => {
+      if (url.endsWith("/MetricsViewAggregation")) {
+        await rowsSent;
+        return new Response(JSON.stringify({ data: ROWS }), {
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      await boundariesSent;
       return { ok: true, json: () => Promise.resolve(BOUNDARIES) };
     });
   });
@@ -106,6 +112,19 @@ describe("MapRegionLayer", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
+
+  /** Caches the layer's rows, so that only the style and the boundaries are in play. */
+  function cacheRows() {
+    queryClient.setQueryData(
+      getQueryServiceMetricsViewAggregationQueryKey(INSTANCE_ID, {
+        metricsView: "sales",
+        dimensions: [{ name: "region" }],
+        measures: [{ name: "revenue" }],
+        limit: "5000",
+      }),
+      { data: ROWS },
+    );
+  }
 
   function renderLayer() {
     const fakeMap = createFakeMap();
@@ -159,7 +178,12 @@ describe("MapRegionLayer", () => {
     featureState,
     container,
   }: ReturnType<typeof renderLayer>) {
-    await waitFor(() => expect(layers).toContain("regions-fill"));
+    await waitFor(() =>
+      expect(Object.fromEntries(layers)).toEqual({
+        "regions-fill": "visible",
+        "regions-outline": "visible",
+      }),
+    );
     expect(sources.get("regions")).toMatchObject({
       features: [
         { properties: { id: "north" } },
@@ -171,6 +195,7 @@ describe("MapRegionLayer", () => {
   }
 
   it("draws the regions when the boundaries load before the map style", async () => {
+    cacheRows();
     const layer = renderLayer();
     await boundariesLoaded();
 
@@ -179,11 +204,30 @@ describe("MapRegionLayer", () => {
   });
 
   it("draws the regions when the map style loads before the boundaries", async () => {
+    cacheRows();
     const layer = renderLayer();
     await layer.rerender({ styleKey: 1 });
-    expect(layer.layers).not.toContain("regions-fill");
+    expect(layer.layers.size).toBe(0);
 
     await boundariesLoaded();
+    await expectRegionsDrawn(layer);
+  });
+
+  it("keeps the regions hidden until their rows arrive", async () => {
+    const layer = renderLayer();
+    await boundariesLoaded();
+    await layer.rerender({ styleKey: 1 });
+
+    // The regions are added without paint, which Mapbox would draw as an opaque black fill.
+    await waitFor(() =>
+      expect(Object.fromEntries(layer.layers)).toEqual({
+        "regions-fill": "none",
+        "regions-outline": "none",
+      }),
+    );
+    expect(layer.featureState.size).toBe(0);
+
+    sendRows();
     await expectRegionsDrawn(layer);
   });
 });
