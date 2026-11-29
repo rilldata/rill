@@ -375,21 +375,12 @@ func (s *Server) CreateReportForUser(ctx context.Context, req *adminv1.CreateRep
 		return nil, err
 	}
 
-	// The organization is looked up first, so a failed lookup can't fail the request after the report exists.
-	org, err := s.admin.DB.FindOrganization(ctx, proj.OrganizationID)
-	if err != nil {
-		return nil, err
-	}
-
 	name, err := s.createManagedReport(ctx, proj, req.Options, user.ID, "", "", nil)
 	if err != nil {
 		return nil, err
 	}
 
-	return &adminv1.CreateReportForUserResponse{
-		Name: name,
-		Url:  s.admin.URLs.WithCustomDomain(org.CustomDomain).ReportEdit(org.Name, proj.Name, name),
-	}, nil
+	return &adminv1.CreateReportForUserResponse{Name: name}, nil
 }
 
 // createManagedReport adds a virtual file for a report created from the UI or by the AI, and waits for the report to be added to the runtime catalog.

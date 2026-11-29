@@ -5662,9 +5662,6 @@ definitions:
     properties:
       name:
         type: string
-      url:
-        type: string
-        description: URL of the alert's page.
   v1CreateAlertResponse:
     type: object
     properties:
@@ -5761,9 +5758,6 @@ definitions:
     properties:
       name:
         type: string
-      url:
-        type: string
-        description: URL of the report's page.
   v1CreateReportResponse:
     type: object
     properties:

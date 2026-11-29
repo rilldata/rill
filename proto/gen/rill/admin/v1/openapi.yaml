@@ -508,9 +508,6 @@ components:
             properties:
                 name:
                     type: string
-                url:
-                    description: URL of the alert's page.
-                    type: string
             type: object
         v1CreateAlertResponse:
             properties:
@@ -606,9 +603,6 @@ components:
         v1CreateReportForUserResponse:
             properties:
                 name:
-                    type: string
-                url:
-                    description: URL of the report's page.
                     type: string
             type: object
         v1CreateReportResponse:

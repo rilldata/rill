@@ -42,9 +42,8 @@ func TestAlertsAndReportsForUser(t *testing.T) {
 	}
 
 	t.Run("creates an alert owned by the user that notifies them", func(t *testing.T) {
-		name, url, err := f.adm.CreateAlertForUser(ctx, f.viewerUser.ID, alertOpts())
+		name, err := f.adm.CreateAlertForUser(ctx, f.viewerUser.ID, alertOpts())
 		require.NoError(t, err)
-		require.Equal(t, fmt.Sprintf("%s/%s/%s/-/alerts/%s", f.fix.Admin.URLs.Frontend(), f.org, f.project, name), url)
 
 		spec := testruntime.GetResource(t, f.fix.Runtime, f.instance.ID, runtime.ResourceKindAlert, name).GetAlert().Spec
 		require.Equal(t, f.viewerUser.ID, spec.Annotations["admin_owner_user_id"])
@@ -53,25 +52,36 @@ func TestAlertsAndReportsForUser(t *testing.T) {
 		require.Equal(t, []any{f.viewerUser.Email}, spec.Notifiers[0].Properties.AsMap()["recipients"])
 	})
 
-	t.Run("only sends to project members", func(t *testing.T) {
+	t.Run("only sends to project members and Slack channels", func(t *testing.T) {
 		// Other project members are allowed
-		_, _, err := f.adm.CreateAlertForUser(ctx, f.viewerUser.ID, alertOpts(f.viewerUser.Email, f.ownerUser.Email))
+		_, err := f.adm.CreateAlertForUser(ctx, f.viewerUser.ID, alertOpts(f.viewerUser.Email, f.ownerUser.Email))
 		require.NoError(t, err)
 
-		_, _, err = f.adm.CreateAlertForUser(ctx, f.viewerUser.ID, alertOpts(f.outsiderUser.Email))
+		_, err = f.adm.CreateAlertForUser(ctx, f.viewerUser.ID, alertOpts(f.outsiderUser.Email))
 		require.Equal(t, codes.InvalidArgument, status.Code(err))
-		_, _, err = f.adm.CreateAlertForUser(ctx, f.viewerUser.ID, alertOpts("someone@example.com"))
+		_, err = f.adm.CreateAlertForUser(ctx, f.viewerUser.ID, alertOpts("someone@example.com"))
 		require.Equal(t, codes.InvalidArgument, status.Code(err))
+
+		// Slack channels are in the workspace the project's admin configured, and stand in for the user's email
 		opts := alertOpts()
 		opts.SlackChannels = []string{"alerts"}
-		_, _, err = f.adm.CreateAlertForUser(ctx, f.viewerUser.ID, opts)
+		name, err := f.adm.CreateAlertForUser(ctx, f.viewerUser.ID, opts)
+		require.NoError(t, err)
+		notifiers := testruntime.GetResource(t, f.fix.Runtime, f.instance.ID, runtime.ResourceKindAlert, name).GetAlert().Spec.Notifiers
+		require.Len(t, notifiers, 1)
+		require.Equal(t, "slack", notifiers[0].Connector)
+		require.Equal(t, []any{"alerts"}, notifiers[0].Properties.AsMap()["channels"])
+
+		// Webhooks can be any URL
+		opts.SlackChannels, opts.SlackWebhooks = nil, []string{"https://hooks.example.com/services/1"}
+		_, err = f.adm.CreateAlertForUser(ctx, f.viewerUser.ID, opts)
 		require.Equal(t, codes.InvalidArgument, status.Code(err))
 	})
 
 	t.Run("only acts for users of the project, and only from its primary deployment", func(t *testing.T) {
-		_, _, err := f.adm.CreateAlertForUser(ctx, f.outsiderUser.ID, alertOpts())
+		_, err := f.adm.CreateAlertForUser(ctx, f.outsiderUser.ID, alertOpts())
 		require.Equal(t, codes.PermissionDenied, status.Code(err))
-		_, _, err = f.adm.CreateAlertForUser(ctx, "ext_8c1f0c2b", alertOpts())
+		_, err = f.adm.CreateAlertForUser(ctx, "ext_8c1f0c2b", alertOpts())
 		require.Equal(t, codes.PermissionDenied, status.Code(err))
 
 		_, err = f.viewer.CreateAlertForUser(ctx, &adminv1.CreateAlertForUserRequest{ProjectId: f.proj.ID, UserId: f.viewerUser.ID, Options: alertOpts()})
@@ -84,7 +94,7 @@ func TestAlertsAndReportsForUser(t *testing.T) {
 		err = f.adm.DeleteAlertForUser(ctx, f.viewerUser.ID, theirs.Name)
 		require.Equal(t, codes.PermissionDenied, status.Code(err))
 
-		name, _, err := f.adm.CreateAlertForUser(ctx, f.viewerUser.ID, alertOpts())
+		name, err := f.adm.CreateAlertForUser(ctx, f.viewerUser.ID, alertOpts())
 		require.NoError(t, err)
 		require.NoError(t, f.adm.DeleteAlertForUser(ctx, f.viewerUser.ID, name))
 		ctrl, err := f.fix.Runtime.Controller(ctx, f.instance.ID)
@@ -97,7 +107,7 @@ func TestAlertsAndReportsForUser(t *testing.T) {
 		formerUser, _ := f.fix.NewUser(t)
 		_, err := f.owner.AddProjectMemberUser(ctx, &adminv1.AddProjectMemberUserRequest{Org: f.org, Project: f.project, Email: formerUser.Email, Role: database.ProjectRoleNameViewer})
 		require.NoError(t, err)
-		name, _, err := f.adm.CreateAlertForUser(ctx, formerUser.ID, alertOpts())
+		name, err := f.adm.CreateAlertForUser(ctx, formerUser.ID, alertOpts())
 		require.NoError(t, err)
 
 		_, err = f.owner.RemoveProjectMemberUser(ctx, &adminv1.RemoveProjectMemberUserRequest{Org: f.org, Project: f.project, Email: formerUser.Email})
@@ -115,15 +125,14 @@ func TestAlertsAndReportsForUser(t *testing.T) {
 			Explore:       "e1",
 			WebOpenMode:   "recipient",
 		}
-		name, url, err := f.adm.CreateReportForUser(ctx, f.viewerUser.ID, opts)
+		name, err := f.adm.CreateReportForUser(ctx, f.viewerUser.ID, opts)
 		require.NoError(t, err)
-		require.Equal(t, fmt.Sprintf("%s/%s/%s/-/reports/%s", f.fix.Admin.URLs.Frontend(), f.org, f.project, name), url)
 		spec := testruntime.GetResource(t, f.fix.Runtime, f.instance.ID, runtime.ResourceKindReport, name).GetReport().Spec
 		require.Equal(t, f.viewerUser.ID, spec.Annotations["admin_owner_user_id"])
 		require.Equal(t, []any{f.viewerUser.Email}, spec.Notifiers[0].Properties.AsMap()["recipients"])
 
 		opts.EmailRecipients = []string{f.outsiderUser.Email}
-		_, _, err = f.adm.CreateReportForUser(ctx, f.viewerUser.ID, opts)
+		_, err = f.adm.CreateReportForUser(ctx, f.viewerUser.ID, opts)
 		require.Equal(t, codes.InvalidArgument, status.Code(err))
 
 		require.Equal(t, codes.PermissionDenied, status.Code(f.adm.DeleteReportForUser(ctx, f.ownerUser.ID, name)))
