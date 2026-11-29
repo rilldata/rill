@@ -43,7 +43,7 @@
 
   const { form, errors } = $derived(superFormInstance);
   const isAIAlert = $derived($form["conditionType"] === AIConditionType);
-  // An AI alert is always checked on a schedule, which runs at most once a day, since data can refresh far more often.
+  // An AI alert is always checked on a schedule, since each check runs an analysis and data can refresh far more often; the parser allows at most one check an hour.
   const checksOnSchedule = $derived(
     isAIAlert || !$form["refreshWhenDataRefreshes"],
   );
