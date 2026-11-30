@@ -3,7 +3,6 @@ import {
   RUNTIME_CONTEXT_KEY,
   RuntimeClient,
 } from "@rilldata/web-common/runtime-client/v2";
-import { getQueryServiceMetricsViewAggregationQueryKey } from "@rilldata/web-common/runtime-client/v2/gen/query-service";
 import type { QueryClient } from "@tanstack/svelte-query";
 import { render, waitFor } from "@testing-library/svelte";
 import chroma from "chroma-js";
@@ -113,21 +112,9 @@ describe("MapRegionLayer", () => {
     vi.unstubAllGlobals();
   });
 
-  /** Caches the layer's rows, so that only the style and the boundaries are in play. */
-  function cacheRows() {
-    queryClient.setQueryData(
-      getQueryServiceMetricsViewAggregationQueryKey(INSTANCE_ID, {
-        metricsView: "sales",
-        dimensions: [{ name: "region" }],
-        measures: [{ name: "revenue" }],
-        limit: "5000",
-      }),
-      { data: ROWS },
-    );
-  }
-
   function renderLayer() {
     const fakeMap = createFakeMap();
+    const onExport = vi.fn();
     const component = {
       specStore: writable(SPEC),
       timeAndFilterStore: readable({ hasTimeSeries: false }),
@@ -142,7 +129,7 @@ describe("MapRegionLayer", () => {
         theme: { primary: chroma("#4f46e5"), secondary: chroma("#0ea5e9") },
         isThemeModeDark: false,
         onBounds: () => {},
-        onExport: () => {},
+        onExport,
         onDraw: () => {},
         showLayerInLegend: false,
       },
@@ -157,7 +144,18 @@ describe("MapRegionLayer", () => {
         ],
       ]),
     });
-    return { ...fakeMap, ...view };
+    return { ...fakeMap, ...view, onExport };
+  }
+
+  /** Sends the layer's rows and waits until it has them, so that only the style and the boundaries are left in play. */
+  async function rowsLoaded({ onExport }: ReturnType<typeof renderLayer>) {
+    sendRows();
+    await waitFor(() =>
+      expect(onExport).toHaveBeenLastCalledWith(
+        "regions",
+        expect.objectContaining({ rows: ROWS }),
+      ),
+    );
   }
 
   async function boundariesLoaded() {
@@ -195,8 +193,8 @@ describe("MapRegionLayer", () => {
   }
 
   it("draws the regions when the boundaries load before the map style", async () => {
-    cacheRows();
     const layer = renderLayer();
+    await rowsLoaded(layer);
     await boundariesLoaded();
 
     await layer.rerender({ styleKey: 1 });
@@ -204,8 +202,8 @@ describe("MapRegionLayer", () => {
   });
 
   it("draws the regions when the map style loads before the boundaries", async () => {
-    cacheRows();
     const layer = renderLayer();
+    await rowsLoaded(layer);
     await layer.rerender({ styleKey: 1 });
     expect(layer.layers.size).toBe(0);
 
