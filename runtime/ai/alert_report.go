@@ -115,7 +115,10 @@ func validExplore(ctx context.Context, rt *runtime.Runtime, name string) (*runti
 			// The explore exists, so the error is about something else, like an invalid spec
 			return nil, err
 		}
-		accessible = append(accessible, fmt.Sprintf("%s (metrics view %s)", r.Meta.Name.Name, r.GetExplore().Spec.MetricsView))
+		// Like the create tools, only list explores with a valid spec, whose metrics view can differ from an edit that failed
+		if spec := r.GetExplore().GetState().GetValidSpec(); spec != nil {
+			accessible = append(accessible, fmt.Sprintf("%s (metrics view %s)", r.Meta.Name.Name, spec.MetricsView))
+		}
 	}
 	if len(accessible) == 0 {
 		return nil, fmt.Errorf("explore %q not found, and the user can't access any explore", name)
@@ -237,22 +240,17 @@ func checkTimeZone(tz string) error {
 	return nil
 }
 
-// checkSlackConfigured checks that the project has the Slack connector that sends to Slack recipients, as the dialogs check before offering Slack (see ListNotifierConnectors):
-// a connector named "slack", which can also be defined by "connector.slack." variables.
+// checkSlackConfigured checks that the project's "slack" connector has the bot token that sending to Slack users and channels needs.
+// It resolves the connector like alerts and reports do when they send: from the connector's definition and "connector.slack." variables.
 // Without it, the admin service would save an alert or report that fails to send.
 func checkSlackConfigured(ctx context.Context, rt *runtime.Runtime, r *Recipients) error {
 	if r == nil || len(r.SlackUsers) == 0 && len(r.SlackChannels) == 0 {
 		return nil
 	}
-	inst, err := rt.Instance(ctx, GetSession(ctx).InstanceID())
-	if err != nil {
-		return err
-	}
-	if slices.ContainsFunc(slices.Concat(inst.Connectors, inst.ProjectConnectors), func(c *runtimev1.Connector) bool { return c.Name == "slack" && c.Type == "slack" }) {
-		return nil
-	}
-	for k := range inst.ResolveVariables(true) {
-		if strings.HasPrefix(k, "connector.slack.") {
+	// A connector whose bot token refers to a variable that isn't set fails to resolve, here as when sending.
+	cfg, err := rt.ConnectorConfig(ctx, GetSession(ctx).InstanceID(), "slack")
+	if err == nil {
+		if token, _ := cfg.Resolve()["bot_token"].(string); cfg.Driver == "slack" && token != "" {
 			return nil
 		}
 	}
