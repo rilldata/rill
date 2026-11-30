@@ -14,6 +14,10 @@ import { type Readable, derived, readable } from "svelte/store";
 import type { ColumnDef } from "tanstack-table-8-svelte-5";
 import { getColumnDefForPivot } from "./pivot-column-definition";
 import {
+  COLUMN_COMBINATIONS_LIMIT,
+  COLUMN_DIMENSION_VALUES_LIMIT,
+} from "./pivot-constants";
+import {
   type PivotDataCache,
   assembleBasePivotData,
   buildFinalPivotStateDetails,
@@ -26,6 +30,7 @@ import {
 import { getPivotConfig } from "./pivot-data-config";
 import {
   addExpandedDataToPivot,
+  countResolvedExpandedKeys,
   getExpandedQueryErrors,
   queryExpandedRowMeasureValues,
 } from "./pivot-expansion";
@@ -45,6 +50,7 @@ import {
   applyOutermostRowLimit,
   createPivotBaseQueryPlan,
 } from "./pivot-query-plan";
+import { canSortPivotBy } from "./pivot-sorting";
 import {
   getTotalsRow,
   getTotalsRowSkeleton,
@@ -60,10 +66,12 @@ import {
   getTotalColumnCount,
   getUriMeasuresForDimensions,
   isTimeDimension,
+  pivotShowsData,
   splitPivotChips,
 } from "./pivot-utils";
 import {
   type PivotAxesData,
+  type PivotColumnTruncation,
   type PivotDashboardContext,
   type PivotDataRow,
   type PivotDataState,
@@ -86,16 +94,21 @@ interface RowAxesStageArgs {
   cache: PivotDataCache;
   plan: PivotBaseQueryPlan;
   columnDimensionAxes: Record<string, string[]> | undefined;
+  // Whether a column dimension has more values than the axes hold.
+  columnAxesCapped: boolean;
 }
 
 interface CellDataStageArgs extends RowAxesStageArgs {
   totalsRowData: PivotDataRow;
   limitedRowAxes: LimitedRowAxes;
   totalColumns: number;
+  // Whether the column axes or totals row queries hit their limits.
+  columnQueriesCapped: boolean;
 }
 
 interface ExpandedDataStageArgs extends CellDataStageArgs {
   columnDef: ColumnDef<PivotDataRow>[];
+  columnTruncation: PivotColumnTruncation | undefined;
   pivotData: PivotDataRow[];
   isCellDataEmpty: boolean;
 }
@@ -147,8 +160,11 @@ export function createPivotDataStore(
     }
 
     if (
-      (!rowDimensionNames.length && !measureNames.length) ||
-      (colDimensionNames.length && !measureNames.length)
+      !pivotShowsData({
+        rowDimensions: rowDimensionNames.length,
+        columnDimensions: colDimensionNames.length,
+        measures: measureNames.length,
+      })
     ) {
       const { dimension: colDimensions, measure: colMeasures } =
         splitPivotChips(config.pivot.columns);
@@ -173,6 +189,8 @@ function createColumnAxesStage(
 ): Readable<PivotDataState> {
   const measureBody = config.measureNames.map((m) => ({ name: m }));
 
+  // Query one value past the limit, so a dimension with exactly the limit
+  // of values is not taken for a capped one.
   const columnAxesQuery = getAxisForDimensions(
     ctx,
     config,
@@ -180,6 +198,8 @@ function createColumnAxesStage(
     measureBody,
     config.whereFilter,
     [],
+    undefined,
+    (COLUMN_DIMENSION_VALUES_LIMIT + 1).toString(),
   );
 
   return derivedSwitch(columnAxesQuery, (columnAxesResult) => {
@@ -190,12 +210,25 @@ function createColumnAxesStage(
       return getErrorState(columnAxesResult.error);
     }
 
+    const columnAxes = columnAxesResult?.data;
+    const columnDimensionAxes =
+      columnAxes &&
+      Object.fromEntries(
+        Object.entries(columnAxes).map(([name, values]) => [
+          name,
+          values.slice(0, COLUMN_DIMENSION_VALUES_LIMIT),
+        ]),
+      );
+
     return createRowAxesStage({
       ctx,
       config,
       cache,
-      plan: createPivotBaseQueryPlan(config, columnAxesResult?.data),
-      columnDimensionAxes: columnAxesResult?.data,
+      plan: createPivotBaseQueryPlan(config, columnDimensionAxes),
+      columnDimensionAxes,
+      columnAxesCapped: Object.values(columnAxes ?? {}).some(
+        (values) => values.length > COLUMN_DIMENSION_VALUES_LIMIT,
+      ),
     });
   });
 }
@@ -260,6 +293,9 @@ function createRowAxesStage(args: RowAxesStageArgs): Readable<PivotDataState> {
           columnDef: cache.lastPivotColumnDef,
           assembled: false,
           totalColumns: cache.lastTotalColumns,
+          // Only a refetch of the same config, such as the next row page,
+          // keeps the notice of the table it still shows.
+          columnTruncation: cache.columnTruncationMap[plan.configKey],
           totalsRowData: plan.displayTotalsRow
             ? getTotalsRowSkeleton(config, columnDimensionAxes)
             : undefined,
@@ -291,10 +327,13 @@ function createRowAxesStage(args: RowAxesStageArgs): Readable<PivotDataState> {
         };
       }
 
+      // The totals row query asks for one combination past the limit, so a
+      // result with exactly the limit is not taken for a capped one.
+      const totalsRowCells = totalsRowResponse?.data?.data;
       const totalsRowData = getTotalsRow(
         config,
         columnDimensionAxes,
-        totalsRowResponse?.data?.data,
+        totalsRowCells?.slice(0, COLUMN_COMBINATIONS_LIMIT),
         globalTotalsResponse?.data?.data,
       );
 
@@ -310,6 +349,9 @@ function createRowAxesStage(args: RowAxesStageArgs): Readable<PivotDataState> {
         totalsRowData,
         limitedRowAxes,
         totalColumns: getTotalColumnCount(totalsRowData),
+        columnQueriesCapped:
+          args.columnAxesCapped ||
+          (totalsRowCells?.length ?? 0) > COLUMN_COMBINATIONS_LIMIT,
       });
     },
   );
@@ -331,6 +373,7 @@ function createCellDataStage(
     totalsRowData,
     limitedRowAxes,
     totalColumns,
+    columnQueriesCapped,
   } = args;
   const { axesRowTotals, rowDimensionValues } = limitedRowAxes;
   const { rowDimensionNames, colDimensionNames, isFlat } = config;
@@ -347,18 +390,28 @@ function createCellDataStage(
 
   let tableCellQuery: AggregationQuery = readable(null);
   let columnDef: ColumnDef<PivotDataRow>[] = [];
+  let columnTruncation: PivotColumnTruncation | undefined;
   if (isFlat || colDimensionNames.length || !rowDimensionNames.length) {
-    const slicedAxesDataForDef = sliceColumnAxesDataForDef(
+    const slicedColumns = sliceColumnAxesDataForDef(
       config,
       columnDimensionAxes,
       totalsRowData,
     );
 
-    columnDef = getColumnDefForPivot(
-      config,
-      slicedAxesDataForDef,
-      totalsRowData,
-    );
+    columnDef = getColumnDefForPivot(config, slicedColumns.axes, totalsRowData);
+
+    // Capped column queries leave columns out even when every column they
+    // returned is shown, as when a time dimension has more buckets than the
+    // axis limit.
+    if (
+      slicedColumns.shownColumns < slicedColumns.totalColumns ||
+      columnQueriesCapped
+    ) {
+      columnTruncation = {
+        shown: slicedColumns.shownColumns,
+        total: columnQueriesCapped ? undefined : slicedColumns.totalColumns,
+      };
+    }
 
     tableCellQuery = createTableCellQuery(
       ctx,
@@ -389,6 +442,7 @@ function createCellDataStage(
           columnDef,
           assembled: false,
           totalColumns,
+          columnTruncation,
           totalsRowData: plan.displayTotalsRow ? totalsRowData : undefined,
         };
       }
@@ -428,6 +482,7 @@ function createCellDataStage(
             columnDef,
             assembled: false,
             totalColumns,
+            columnTruncation,
             totalsRowData: plan.displayTotalsRow ? totalsRowData : undefined,
           };
         }
@@ -449,6 +504,7 @@ function createCellDataStage(
       return createExpandedDataStage({
         ...args,
         columnDef,
+        columnTruncation,
         pivotData,
         isCellDataEmpty,
       });
@@ -473,9 +529,14 @@ function createExpandedDataStage(
     limitedRowAxes,
     totalColumns,
     columnDef,
+    columnTruncation,
     pivotData,
     isCellDataEmpty,
   } = args;
+
+  // A key nested under a row whose sub rows haven't loaded yet can't resolve
+  // against this data, so it isn't queried in this pass.
+  const resolvedKeyCount = countResolvedExpandedKeys(config, pivotData);
 
   const expandedRowMeasureValuesQuery = queryExpandedRowMeasureValues(
     ctx,
@@ -485,55 +546,76 @@ function createExpandedDataStage(
     totalsRowData,
   );
 
-  return derived(expandedRowMeasureValuesQuery, (expandedRowMeasureValues) => {
-    prepareNestedPivotData(pivotData, config.rowDimensionNames);
-    let tableDataExpanded: PivotDataRow[] = pivotData;
-    if (expandedRowMeasureValues?.length) {
-      const queryErrors = getExpandedQueryErrors(expandedRowMeasureValues);
-      if (queryErrors.length) return getErrorState(queryErrors);
+  return derivedSwitch(
+    expandedRowMeasureValuesQuery,
+    (expandedRowMeasureValues) => {
+      prepareNestedPivotData(pivotData, config.rowDimensionNames);
+      let tableDataExpanded: PivotDataRow[] = pivotData;
+      if (expandedRowMeasureValues?.length) {
+        const queryErrors = getExpandedQueryErrors(expandedRowMeasureValues);
+        if (queryErrors.length) return getErrorState(queryErrors);
 
-      tableDataExpanded = addExpandedDataToPivot(
-        config,
-        pivotData,
-        config.rowDimensionNames,
-        columnDimensionAxes || {},
-        expandedRowMeasureValues,
-      );
+        tableDataExpanded = addExpandedDataToPivot(
+          config,
+          pivotData,
+          config.rowDimensionNames,
+          columnDimensionAxes || {},
+          expandedRowMeasureValues,
+        );
 
-      cacheExpandedPivotData(cache, config, tableDataExpanded);
-    }
+        cacheExpandedPivotData(cache, config, tableDataExpanded);
 
-    const { data, activeCellFilters, reachedEndForRowData } =
-      buildFinalPivotStateDetails({
-        anchorDimension: plan.anchorDimension,
-        columnDimensionAxes,
-        config,
-        data: tableDataExpanded,
-        hasMoreRows: limitedRowAxes.hasMoreRows,
-        isCellDataEmpty,
-        rowDimensionValues: limitedRowAxes.rowDimensionValues,
-        rowOffset: plan.rowOffset,
+        // The sub rows just filled in can make deeper expanded keys resolvable,
+        // e.g. after the row dimensions change and the table is rebuilt from
+        // its top level. Run the stage again on the filled data to query them.
+        // Each rerun resolves more keys, so this ends after at most one pass per
+        // expanded key.
+        if (
+          countResolvedExpandedKeys(config, tableDataExpanded) >
+          resolvedKeyCount
+        ) {
+          return createExpandedDataStage({
+            ...args,
+            pivotData: tableDataExpanded,
+          });
+        }
+      }
+
+      const { data, activeCellFilters, reachedEndForRowData } =
+        buildFinalPivotStateDetails({
+          anchorDimension: plan.anchorDimension,
+          columnDimensionAxes,
+          config,
+          data: tableDataExpanded,
+          hasMoreRows: limitedRowAxes.hasMoreRows,
+          isCellDataEmpty,
+          rowDimensionValues: limitedRowAxes.rowDimensionValues,
+          rowOffset: plan.rowOffset,
+        });
+
+      updatePivotDataCache(cache, {
+        columnDef,
+        columnTruncation,
+        configKey: plan.configKey,
+        data,
+        rowPage: plan.rowPage,
+        totalColumns,
       });
 
-    updatePivotDataCache(cache, {
-      columnDef,
-      data,
-      rowPage: plan.rowPage,
-      totalColumns,
-    });
-
-    return {
-      isFetching: false,
-      data,
-      columnDef,
-      assembled: true,
-      activeCellFilters,
-      totalColumns,
-      reachedEndForRowData,
-      totalsRowData: plan.displayTotalsRow ? totalsRowData : undefined,
-      columnDimensionAxes,
-    };
-  });
+      return {
+        isFetching: false,
+        data,
+        columnDef,
+        assembled: true,
+        activeCellFilters,
+        totalColumns,
+        columnTruncation,
+        reachedEndForRowData,
+        totalsRowData: plan.displayTotalsRow ? totalsRowData : undefined,
+        columnDimensionAxes,
+      };
+    },
+  );
 }
 
 /**
@@ -611,11 +693,15 @@ export function createTableCellQuery(
   let sortBy: V1MetricsViewAggregationSort[] = [];
   if (isFlat) {
     const sortConfig = config.pivot.sorting?.[0];
-    if (sortConfig) {
+    // For flat tables, the sort id is directly the measure or dimension name.
+    // A sort whose field left the pivot (it outlives the field in URLs,
+    // bookmarks and reports) falls back to the default sort, since the
+    // runtime rejects names that are not in the query.
+    if (sortConfig && canSortPivotBy(sortConfig.id, config)) {
       sortBy = [
         {
           desc: sortConfig.desc,
-          name: sortConfig.id, // For flat tables, sort ID is directly the measure or dimension name
+          name: sortConfig.id,
         },
       ];
     } else {

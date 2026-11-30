@@ -66,8 +66,6 @@
           | ResourceKind.Canvas
           | undefined);
 
-  $: showTopBar = navigationBarEnabled || showDashboardChat;
-
   // Suppress browser back/forward
   beforeNavigate((nav) => {
     if (!navigationEnabled) {
@@ -148,16 +146,13 @@
     jwt={accessToken}
     authContext="embed"
   >
-    {#if showTopBar}
+    <!-- Not shrinkable: the theme boundary clips its overflow, so a header squeezed by the
+         dashboard below would lose its bottom border. -->
+    <div class="flex-none">
       <ThemeProvider theme={$activeDashboardTheme} applyLayout={false}>
-        <div
-          class="flex items-center w-full pr-4 py-1 min-h-[2.5rem] bg-surface-subtle"
-          class:border-b={!onProjectPage}
-        >
-          <EmbedHeader {activeResource} {navigationBarEnabled} />
-        </div>
+        <EmbedHeader {activeResource} {navigationBarEnabled} />
       </ThemeProvider>
-    {/if}
+    </div>
 
     <div class="flex h-full overflow-hidden">
       <div class="flex-1 overflow-hidden">

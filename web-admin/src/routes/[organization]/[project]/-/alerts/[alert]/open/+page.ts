@@ -1,6 +1,6 @@
+import { getOpenExploreName } from "@rilldata/web-admin/features/scheduled-reports/open/open-urls";
 import { getCloudRuntimeClient } from "@rilldata/web-admin/lib/runtime-client";
 import { getExploreUrlForMetricsSQL } from "@rilldata/web-common/features/explore-mappers/open-metrics-sql";
-import { getExploreName } from "@rilldata/web-common/features/explore-mappers/utils";
 import { redirect } from "@sveltejs/kit";
 
 export async function load({ parent, url, params }) {
@@ -10,19 +10,17 @@ export async function load({ parent, url, params }) {
   const alertId = params.alert;
   const executionTime = url.searchParams.get("execution_time");
   const token = url.searchParams.get("token");
-  const exploreName =
-    alert.alert.spec.annotations["explore"] ??
-    getExploreName(alert.alert.spec.annotations?.web_open_path); // backwards compatibility
+  const alertSpec = alert?.alert?.spec ?? {};
+  const exploreName = getOpenExploreName(alertSpec);
 
   // An alert written in metrics SQL opens the explore its compiled query maps to.
   // When it can't be shown faithfully, the alert page is the honest fallback.
-  const spec = alert.alert.spec;
-  if (spec?.resolver === "metrics_sql") {
+  if (alertSpec.resolver === "metrics_sql") {
     let exploreURL: string;
     try {
       exploreURL = await getExploreUrlForMetricsSQL({
         client: getCloudRuntimeClient(runtime),
-        sql: spec.resolverProperties?.sql as string,
+        sql: alertSpec.resolverProperties?.sql as string,
         exploreName,
         executionTime,
         token,
@@ -40,7 +38,7 @@ export async function load({ parent, url, params }) {
     organization,
     project,
     alertId,
-    alert,
+    alertSpec,
     executionTime,
     token,
     exploreName,

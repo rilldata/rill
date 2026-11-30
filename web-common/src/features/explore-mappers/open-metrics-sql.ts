@@ -4,14 +4,17 @@ import {
   createAndExpression,
   createInExpression,
 } from "@rilldata/web-common/features/dashboards/stores/filter-utils";
-import { mapMetricsResolverQueryToDashboard } from "@rilldata/web-common/features/explore-mappers/map-metrics-resolver-query-to-dashboard.ts";
 import {
-  generateExploreLink,
-  getExploreSpecs,
-} from "@rilldata/web-common/features/explore-mappers/open-query.ts";
+  convertExpressionToFilterParam,
+  convertFilterParamToExpression,
+} from "@rilldata/web-common/features/dashboards/url-state/filters/converters.ts";
+import { ExploreStateURLParams } from "@rilldata/web-common/features/dashboards/url-state/url-params.ts";
 import { ResourceKind } from "@rilldata/web-common/features/entity-management/resource-selectors.js";
+import { getUrlForExplore } from "@rilldata/web-common/features/explore-mappers/generate-explore-link";
+import { convertMetricsResolverQueryToUrlParams } from "@rilldata/web-common/features/explore-mappers/url-mappers/convert-metrics-resolver-query-to-url-params.ts";
 import { queryClient } from "@rilldata/web-common/lib/svelte-query/globalQueryClient";
 import {
+  getRuntimeServiceGetResourceQueryOptions,
   getRuntimeServiceListResourcesQueryKey,
   runtimeServiceListResources,
   runtimeServiceQueryResolver,
@@ -71,50 +74,67 @@ export async function getExploreUrlForMetricsSQL({
     client,
     query.metrics_view,
   );
-  const { metricsViewSpec, exploreSpec } = await getExploreSpecs(
-    client,
-    exploreName,
-  );
-  if (exploreSpec.metricsView !== query.metrics_view) {
+  const exploreSpec = (
+    await getResource(client, ResourceKind.Explore, exploreName)
+  )?.explore?.state?.validSpec;
+  if (exploreSpec?.metricsView !== query.metrics_view) {
     throw new Error(
       `Explore "${exploreName}" does not show metrics view "${query.metrics_view}"`,
     );
   }
-  const exploreState = mapMetricsResolverQueryToDashboard(
-    metricsViewSpec,
-    exploreSpec,
-    { query, ignoreWhere: !!token },
+  const timeDimension = (
+    await getResource(client, ResourceKind.MetricsView, query.metrics_view)
+  )?.metricsView?.state?.validSpec?.timeDimension;
+
+  // The time conditions of the WHERE become the explore's time range, the rest its filter.
+  const searchParams = convertMetricsResolverQueryToUrlParams(
+    { query },
+    timeDimension,
   );
+
+  // An emailed link's token already applies the WHERE: applying it again would filter twice.
+  let filter = token
+    ? undefined
+    : convertFilterParamToExpression(
+        searchParams.get(ExploreStateURLParams.Filters) ?? "",
+      ).expr;
   if (query.having) {
-    exploreState.whereFilter =
-      mergeFilters(
-        exploreState.whereFilter ?? createAndExpression([]),
-        createAndExpression([
-          await havingAsInFilter(client, {
-            sql,
-            query,
-            executionTime,
-            exploreDimensions: exploreSpec.dimensions ?? [],
-          }),
-        ]),
-      ) ?? createAndExpression([]);
+    filter = mergeFilters(
+      filter ?? createAndExpression([]),
+      createAndExpression([
+        await havingAsInFilter(client, {
+          sql,
+          query,
+          executionTime,
+          exploreDimensions: exploreSpec.dimensions ?? [],
+        }),
+      ]),
+    );
+  }
+  const filterParam = convertExpressionToFilterParam(filter);
+  if (filterParam) {
+    searchParams.set(ExploreStateURLParams.Filters, filterParam);
+  } else {
+    searchParams.delete(ExploreStateURLParams.Filters);
   }
 
-  const url = new URL(
-    await generateExploreLink(
-      client,
-      exploreState,
-      metricsViewSpec,
-      exploreSpec,
-      exploreName,
-      organization,
-      project,
-    ),
-  );
+  const url = getUrlForExplore(exploreName, organization, project);
   if (token) {
     url.pathname = `/${organization}/${project}/-/share/${token}/explore/${encodeURIComponent(exploreName)}`;
   }
+  searchParams.forEach((value, key) => url.searchParams.set(key, value));
   return url.toString();
+}
+
+async function getResource(
+  client: RuntimeClient,
+  kind: ResourceKind,
+  name: string,
+) {
+  const { resource } = await queryClient.fetchQuery(
+    getRuntimeServiceGetResourceQueryOptions(client, { name: { kind, name } }),
+  );
+  return resource;
 }
 
 async function findOnlyExploreForMetricsView(
