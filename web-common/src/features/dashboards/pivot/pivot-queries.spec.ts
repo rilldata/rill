@@ -151,6 +151,56 @@ describe("getAxisQueryForMeasureTotals", () => {
 
     expect(requestedMeasures()).toEqual([[{ name: "measure" }, uriMeasure]]);
   });
+
+  it("returns the totals of time rows past the first buckets of the time range", () => {
+    // Like the runtime, answer with the daily buckets of the requested time
+    // range, oldest first, up to the limit.
+    const dayDimension = "timestamp_rill_TIME_GRAIN_DAY";
+    vi.mocked(createQueryServiceMetricsViewAggregation).mockImplementationOnce(
+      ((_client: RuntimeClient, request: V1MetricsViewAggregationRequest) => {
+        const days: Record<string, unknown>[] = [];
+        const end = new Date(request.timeRange!.end!);
+        for (
+          const day = new Date(request.timeRange!.start!);
+          day < end;
+          day.setUTCDate(day.getUTCDate() + 1)
+        ) {
+          days.push({ [dayDimension]: day.toISOString(), measure: 1 });
+        }
+        return readable({
+          isFetching: false,
+          data: { data: days.slice(0, Number(request.limit)) },
+        });
+      }) as unknown as typeof createQueryServiceMetricsViewAggregation,
+    );
+    // Days sorted by a June column, in a year with more days than the limit
+    const juneDays = ["2022-06-20T00:00:00.000Z", "2022-06-03T00:00:00.000Z"];
+
+    const totals = get(
+      getAxisQueryForMeasureTotals(
+        ctx,
+        {
+          ...config,
+          rowDimensionNames: [dayDimension],
+          time: {
+            timeStart: "2022-01-01T00:00:00.000Z",
+            timeEnd: "2023-01-01T00:00:00.000Z",
+            timeZone: "UTC",
+            timeDimension: "timestamp",
+          },
+        },
+        true,
+        "measure",
+        dayDimension,
+        juneDays,
+        { start: "2022-01-01T00:00:00.000Z", end: "2023-01-01T00:00:00.000Z" },
+      ),
+    );
+
+    expect(totals?.data?.[dayDimension]).toEqual(
+      expect.arrayContaining(juneDays),
+    );
+  });
 });
 
 describe("getTotalsRowQuery", () => {

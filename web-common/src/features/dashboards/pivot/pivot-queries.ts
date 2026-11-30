@@ -283,6 +283,20 @@ export function getAxisQueryForMeasureTotals(
       mergedFilter = mergeFilters(otherFilters, sortedRowFilters);
     }
 
+    // A time anchor has no row filter, so cover the rows' full buckets
+    // instead: over the whole time range, the first buckets by time can leave
+    // out every row. The rows can be scattered over that span, as days under
+    // a year column are, so allow as many buckets as the cell query does.
+    let totalsTimeRange = timeRange;
+    let limit = "100";
+    if (isTimeDimension(anchorDimension, config.time.timeDimension)) {
+      totalsTimeRange = getTimeForQuery(
+        { ...config.time, timeStart: timeRange.start, timeEnd: timeRange.end },
+        [getTimeFilterSpanningValues(anchorDimension, rowDimensionValues)],
+      );
+      limit = "5000";
+    }
+
     rowAxesQueryForMeasureTotals = getAxisForDimensions(
       ctx,
       config,
@@ -290,8 +304,8 @@ export function getAxisQueryForMeasureTotals(
       measuresBody,
       mergedFilter ?? createAndExpression([]),
       [],
-      timeRange,
-      "100",
+      totalsTimeRange,
+      limit,
       "0",
       true,
     );
