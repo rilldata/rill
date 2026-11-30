@@ -11,7 +11,10 @@ import {
   createInExpression,
 } from "@rilldata/web-common/features/dashboards/stores/filter-utils";
 import { buildExpandKey } from "./pivot-expand-keys";
-import { EXPAND_LEVEL_CHILD_LIMIT } from "./pivot-expand-level";
+import {
+  EXPAND_LEVEL_CHILD_LIMIT,
+  getExpandedRowKeys,
+} from "./pivot-expand-level";
 import {
   addExpandedDataToPivot,
   createSubTableCellQuery,
@@ -369,16 +372,22 @@ describe("queryExpandedRowMeasureValues", () => {
     { publisher: "", subRows: [{ publisher: "example.com" }] },
   ];
 
-  function query(expandedKey: string) {
-    const config = getConfig(false, rowDimensionNames);
-    config.pivot.expanded = { [expandedKey]: true };
+  // Queries the expanded rows the data store would: those in the table data.
+  function queryExpanded(config: PivotDataStoreConfig) {
     return queryExpandedRowMeasureValues(
       {} as PivotDashboardContext,
       config,
       tableData,
+      getExpandedRowKeys(config.pivot, rowDimensionNames, tableData),
       {},
       {},
     );
+  }
+
+  function query(expandedKey: string) {
+    const config = getConfig(false, rowDimensionNames);
+    config.pivot.expanded = { [expandedKey]: true };
+    return queryExpanded(config);
   }
 
   beforeEach(() => {
@@ -408,13 +417,7 @@ describe("queryExpandedRowMeasureValues", () => {
     config.pivot.expanded = {
       [buildExpandKey(["publisher"], [""])]: false,
     };
-    queryExpandedRowMeasureValues(
-      {} as PivotDashboardContext,
-      config,
-      tableData,
-      {},
-      {},
-    );
+    queryExpanded(config);
     // Each query asks for one row past the limit to detect "Show more".
     expect(
       vi.mocked(getAxisForDimensions).mock.calls.map((c) => [c[2], c[7]]),

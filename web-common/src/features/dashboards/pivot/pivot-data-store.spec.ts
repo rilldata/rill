@@ -65,17 +65,20 @@ const config: PivotDataStoreConfig = {
   isFlat: false,
 };
 
-// The values of an `IN` filter on `domain` anywhere in the expression.
-function domainsInFilter(expr: V1Expression | undefined): string[] | undefined {
+// The values of an `IN` filter on `dimension` anywhere in the expression.
+function valuesInFilter(
+  expr: V1Expression | undefined,
+  dimension: string,
+): string[] | undefined {
   const [ident, ...values] = expr?.cond?.exprs ?? [];
   if (
     expr?.cond?.op === V1Operation.OPERATION_IN &&
-    ident?.ident === "domain"
+    ident?.ident === dimension
   ) {
     return values.map((value) => value.val as string);
   }
   for (const child of expr?.cond?.exprs ?? []) {
-    const found = domainsInFilter(child);
+    const found = valuesInFilter(child, dimension);
     if (found) return found;
   }
   return undefined;
@@ -91,7 +94,7 @@ function mockAggregations(domainCount: number) {
     request: V1MetricsViewAggregationRequest,
   ) => {
     const dimensions = (request.dimensions ?? []).map((d) => d.name);
-    const filteredDomains = domainsInFilter(request.where);
+    const filteredDomains = valuesInFilter(request.where, "domain");
     const requestDomains = filteredDomains
       ? domains.filter((domain) => filteredDomains.includes(domain))
       : domains;
@@ -284,6 +287,84 @@ it("queries the children of a level-opened row that a refresh puts in place of a
     });
 
     expect(leaf()).toMatchObject({ country: "Desktop-campaign" });
+  } finally {
+    unsubscribe();
+  }
+});
+
+it("queries the children of only the expanded rows the table has shown", () => {
+  const rowDimensions = ["country", "device"];
+  // Live subscribers of each request, as TanStack counts a query's observers:
+  // a query left with none is cancelled while in flight.
+  const subscribers = new Map<string, number>();
+  const cancelled: string[] = [];
+  vi.mocked(createQueryServiceMetricsViewAggregation).mockImplementation(((
+    _client: RuntimeClient,
+    request: V1MetricsViewAggregationRequest,
+  ) => {
+    const dimension = request.dimensions?.[0]?.name;
+    const rows =
+      dimension === "country"
+        ? [
+            { country: "US", impressions: 20 },
+            { country: "IN", impressions: 10 },
+          ]
+        : [
+            {
+              ...(dimension ? { [dimension]: "Mobile" } : {}),
+              impressions: 10,
+            },
+          ];
+    const key = JSON.stringify(request);
+    return readable({ isFetching: false, data: { data: rows } }, () => {
+      subscribers.set(key, (subscribers.get(key) ?? 0) + 1);
+      return () => {
+        subscribers.set(key, subscribers.get(key)! - 1);
+        if (subscribers.get(key) === 0) cancelled.push(key);
+      };
+    });
+  }) as unknown as typeof createQueryServiceMetricsViewAggregation);
+  vi.mocked(createQueryServiceMetricsViewAggregation).mockClear();
+
+  const store = createPivotDataStore(
+    ctx,
+    readable<PivotDataStoreConfig>({
+      ...config,
+      colDimensionNames: [],
+      rowDimensionNames: rowDimensions,
+      pivot: { ...config.pivot, expandLevel: 1 },
+    }),
+    { queryShownRowsOnly: true },
+  );
+  let state: PivotDataState | undefined;
+  const unsubscribe = store.subscribe((next) => (state = next));
+  // The countries whose devices were queried.
+  const queriedCountries = () =>
+    new Set(
+      vi
+        .mocked(createQueryServiceMetricsViewAggregation)
+        .mock.calls.filter(
+          ([, request]) => request.dimensions?.[0]?.name === "device",
+        )
+        .flatMap(
+          ([, request]) => valuesInFilter(request.where, "country") ?? [],
+        ),
+    );
+
+  try {
+    // Both countries are expanded, but the table hasn't shown either yet.
+    expect(queriedCountries()).toEqual(new Set());
+
+    state?.showRows?.([buildExpandKey(rowDimensions, ["US"])]);
+
+    expect(queriedCountries()).toEqual(new Set(["US"]));
+    expect(state?.data[0]?.subRows?.[0]).toMatchObject({ country: "Mobile" });
+
+    // Showing another row keeps the shown rows' queries running.
+    state?.showRows?.([buildExpandKey(rowDimensions, ["IN"])]);
+
+    expect(queriedCountries()).toEqual(new Set(["US", "IN"]));
+    expect(cancelled).toEqual([]);
   } finally {
     unsubscribe();
   }

@@ -11,7 +11,6 @@ import {
 } from "@rilldata/web-common/features/dashboards/pivot/pivot-expand-keys";
 import {
   EXPAND_LEVEL_CHILD_LIMIT,
-  getExpandedRowKeys,
   isExpandedByLevel,
 } from "@rilldata/web-common/features/dashboards/pivot/pivot-expand-level";
 import { mergeFilters } from "@rilldata/web-common/features/dashboards/pivot/pivot-merge-filters";
@@ -201,15 +200,12 @@ export function queryExpandedRowMeasureValues(
   ctx: PivotDashboardContext,
   config: PivotDataStoreConfig,
   tableData: PivotDataRow[],
+  // Keys of expanded rows in `tableData` (see getExpandedRowKeys).
+  expandedKeys: string[],
   columnDimensionAxesData: Record<string, string[]> | undefined,
   totalsRow: PivotDataRow,
 ): Readable<ExpandedRowMeasureValues[] | null> {
   const { rowDimensionNames } = config;
-  const expandedKeys = getExpandedRowKeys(
-    config.pivot,
-    rowDimensionNames,
-    tableData,
-  );
   if (!expandedKeys.length) return readable(null);
 
   const numMeasures = config.measureNames.length;

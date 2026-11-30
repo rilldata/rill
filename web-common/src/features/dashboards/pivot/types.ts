@@ -35,6 +35,10 @@ export interface PivotDataState {
   totalsRowData?: PivotDataRow;
   activeCellFilters?: PivotFilter;
   columnDimensionAxes?: Record<string, string[]>;
+  // Set when the store queries the children of only the expanded rows the
+  // table has shown; the table reports the expanded rows in view. It rides on
+  // the state so it survives stores that wrap this one, such as memoized ones.
+  showRows?: (keys: string[]) => void;
 }
 
 /**

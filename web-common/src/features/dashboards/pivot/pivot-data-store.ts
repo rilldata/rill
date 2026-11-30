@@ -150,10 +150,11 @@ interface ExpandedDataStageArgs extends CellDataStageArgs {
 export function createPivotDataStore(
   ctx: PivotDashboardContext,
   configStore: Readable<PivotDataStoreConfig>,
+  { queryShownRowsOnly = false } = {},
 ): PivotDataStore {
-  const cache = createPivotDataCache();
+  const cache = createPivotDataCache(queryShownRowsOnly);
 
-  return derivedSwitch(configStore, (config) => {
+  const store = derivedSwitch(configStore, (config) => {
     const { rowDimensionNames, colDimensionNames, measureNames } = config;
 
     if (config.ready === false) {
@@ -177,6 +178,10 @@ export function createPivotDataStore(
 
     return createColumnAxesStage(ctx, config, cache);
   });
+
+  if (!cache.shownRows) return store;
+  const showRows = cache.shownRows.add;
+  return derived(store, (state) => ({ ...state, showRows }));
 }
 
 /**
@@ -518,9 +523,34 @@ function createCellDataStage(
 /**
  * Stage 4: query measure values for each expanded row, then assemble the
  * final table data and column definitions.
+ * When the store queries only the rows the table has shown,
+ * the stage runs again each time the table shows a new expanded row.
  */
 function createExpandedDataStage(
   args: ExpandedDataStageArgs,
+): Readable<PivotDataState> {
+  const shownRows = args.cache.shownRows;
+  if (!shownRows) return createExpandedRowsStage(args, undefined);
+
+  // Unlike derivedSwitch, this subscribes to the next stage before leaving the last,
+  // so the queries both share keep an observer and aren't cancelled in flight.
+  return readable<PivotDataState>(undefined, (set) => {
+    let unsubscribeStage = () => {};
+    const unsubscribeRows = shownRows.subscribe((rows) => {
+      const unsubscribeLast = unsubscribeStage;
+      unsubscribeStage = createExpandedRowsStage(args, rows).subscribe(set);
+      unsubscribeLast();
+    });
+    return () => {
+      unsubscribeRows();
+      unsubscribeStage();
+    };
+  });
+}
+
+function createExpandedRowsStage(
+  args: ExpandedDataStageArgs,
+  shownRows: Set<string> | undefined,
 ): Readable<PivotDataState> {
   const {
     ctx,
@@ -537,16 +567,20 @@ function createExpandedDataStage(
     isCellDataEmpty,
   } = args;
 
-  // A row nested under one whose sub rows haven't loaded yet isn't in this
-  // data, so it isn't queried in this pass.
-  const queriedKeys = new Set(
-    getExpandedRowKeys(config.pivot, config.rowDimensionNames, pivotData),
-  );
+  // The expanded rows in the data whose children can be queried.
+  // A row nested under one whose sub rows haven't loaded yet isn't in the data.
+  const getKeysToQuery = (data: PivotDataRow[]) =>
+    getExpandedRowKeys(config.pivot, config.rowDimensionNames, data).filter(
+      (key) => !shownRows || shownRows.has(key),
+    );
+  const queriedKeys = getKeysToQuery(pivotData);
+  const queriedKeySet = new Set(queriedKeys);
 
   const expandedRowMeasureValuesQuery = queryExpandedRowMeasureValues(
     ctx,
     config,
     pivotData,
+    queriedKeys,
     columnDimensionAxes,
     totalsRowData,
   );
@@ -577,16 +611,14 @@ function createExpandedDataStage(
         // query them. The rerun queries every expanded row it finds, so this
         // ends once the filled data holds no new ones.
         if (
-          getExpandedRowKeys(
-            config.pivot,
-            config.rowDimensionNames,
-            tableDataExpanded,
-          ).some((key) => !queriedKeys.has(key))
+          getKeysToQuery(tableDataExpanded).some(
+            (key) => !queriedKeySet.has(key),
+          )
         ) {
-          return createExpandedDataStage({
-            ...args,
-            pivotData: tableDataExpanded,
-          });
+          return createExpandedRowsStage(
+            { ...args, pivotData: tableDataExpanded },
+            shownRows,
+          );
         }
       }
 
@@ -800,6 +832,8 @@ export const usePivotForExplore = memoizeMetricsStore<PivotDataStore>(
       queryClient: ctx.queryClient,
       enabled: readable(!!ctx.dashboardStore),
     };
-    return createPivotDataStore(pivotDashboardContext, pivotConfig);
+    return createPivotDataStore(pivotDashboardContext, pivotConfig, {
+      queryShownRowsOnly: true,
+    });
   },
 );

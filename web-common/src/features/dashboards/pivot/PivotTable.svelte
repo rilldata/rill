@@ -260,6 +260,23 @@
   $: virtualRows = $virtualizer.getVirtualItems();
   $: totalRowSize = $virtualizer.getTotalSize();
 
+  // A store that queries only shown rows loads an expanded row's children once
+  // the row, or one of its children such as their loading row, is in view.
+  // Rows rendered as overscan don't count: before its children load,
+  // an expanded row takes only two rows, so the overscan alone would reach
+  // dozens of them.
+  $: visibleRange = $virtualizer.range;
+  $: $pivotDataStore.showRows?.(
+    visibleRange
+      ? rows
+          .slice(visibleRange.startIndex, visibleRange.endIndex + 1)
+          .flatMap((row) => [
+            ...(row.getIsExpanded() ? [row.id] : []),
+            ...(row.parentId ? [row.parentId] : []),
+          ])
+      : [],
+  );
+
   $: rowScrollOffset = $virtualizer?.scrollOffset || 0;
 
   // In this virtualization model, we create buffer rows before and after our real data
