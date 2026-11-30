@@ -50,6 +50,7 @@ type SceneNode = {
   text?: unknown;
   datum?: Record<string, unknown>;
   opacity?: number;
+  fill?: string;
   stroke?: string;
   y?: number;
 };
@@ -622,6 +623,56 @@ describe("compileFlintSpec", () => {
             ]),
           );
         }
+      }
+    });
+
+    it("lists the series of a chart a column binding facets by name, whatever order their rows arrive in", async () => {
+      // A Lollipop drawn in a panel per region threw the same error as a Sparkline, and so did
+      // a Bullet Chart and a Bar Table with a column or row binding.
+      const lollipop = (arrival: string[]) =>
+        compileFlintSpec({
+          spec: {
+            chartType: "Lollipop Chart",
+            encodings: {
+              x: { field: "device" },
+              y: { field: "bid_price_sum" },
+              color: { field: "publisher" },
+              column: { field: "region" },
+            },
+          },
+          rows: ["EMEA", "APAC"].flatMap((region) =>
+            ["Phone", "Desktop"].flatMap((device) =>
+              arrival.map((publisher) => ({
+                region,
+                device,
+                publisher,
+                bid_price_sum: totals[publisher],
+              })),
+            ),
+          ),
+          fields: deriveFlintFields(
+            ["region", "device", "publisher", "bid_price_sum"],
+            metricsView,
+          ),
+          size: { width: 600, height: 400 },
+        }).spec;
+      for (const arrival of [
+        ["Yahoo", "Google", "Microsoft"],
+        ["Microsoft", "Yahoo", "Google"],
+      ]) {
+        const dots = (await renderRole(lollipop(arrival), "mark")).filter(
+          (mark) => mark.fill && mark.datum?.publisher,
+        );
+        // Vega-Lite's own colors, given out by name.
+        expect(
+          Object.fromEntries(
+            dots.map((dot) => [dot.datum?.publisher, dot.fill]),
+          ),
+        ).toEqual({
+          Google: "#4c78a8",
+          Microsoft: "#f58518",
+          Yahoo: "#e45756",
+        });
       }
     });
 
