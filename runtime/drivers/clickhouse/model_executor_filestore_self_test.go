@@ -9,6 +9,14 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestFileExtToFormatCase(t *testing.T) {
+	for _, ext := range []string{".parquet", ".PARQUET", ".Parquet"} {
+		format, err := fileExtToFormat(ext)
+		require.NoError(t, err, ext)
+		require.Equal(t, "Parquet", format, ext)
+	}
+}
+
 // TestInferColumnsQuoting checks that file paths and inferred column names are quoted when inferring the schema of local files,
 // since both come from outside Rill: file names from the project or a remote URL, and column names from the file contents.
 func TestInferColumnsQuoting(t *testing.T) {
