@@ -13,11 +13,11 @@
   import { EntityStatus } from "@rilldata/web-common/features/entity-management/types";
   import { UnfoldHorizontal } from "lucide-svelte";
   import { writable } from "svelte/store";
-  import Collapse from "../../../components/icons/Collapse.svelte";
   import Pivot from "../../../components/icons/Pivot.svelte";
   import Tooltip from "../../../components/tooltip/Tooltip.svelte";
   import TooltipContent from "../../../components/tooltip/TooltipContent.svelte";
   import TableIcon from "../../canvas/icons/TableIcon.svelte";
+  import PivotExpandLevelMenu from "./PivotExpandLevelMenu.svelte";
   import type {
     PivotChipData,
     PivotState,
@@ -39,7 +39,7 @@
     totals: Pick<PivotState, "showTotalsColumn" | "showTotalsRow">,
   ) => void;
   export let setTotalsRowPosition: (position: PivotTotalsRowPosition) => void;
-  export let collapseAll: () => void;
+  export let setExpandLevel: (level: number) => void;
   export let fitToWidth: () => void;
   export let canFitToWidth = true;
 
@@ -47,7 +47,7 @@
     rows,
     columns,
     tableMode,
-    expanded,
+    expandLevel = 0,
     rowLimit,
     showTotalsColumn,
     showTotalsRow,
@@ -149,7 +149,7 @@
 
   <div class="flex items-center gap-x-1">
     <div
-      class="flex h-6 overflow-hidden rounded-sm border border-gray-200 bg-input pointer-events-auto"
+      class="flex h-6 shrink-0 overflow-hidden rounded-sm border border-gray-200 bg-input pointer-events-auto"
       role="group"
       aria-label={m.dashboard_table_mode()}
     >
@@ -191,14 +191,9 @@
       </Tooltip>
     </div>
 
-    <Button
-      type="toolbar"
-      onClick={collapseAll}
-      disabled={Object.keys(expanded).length === 0}
-    >
-      <Collapse size="16px" />
-      {m.dashboard_collapse_all()}
-    </Button>
+    {#if !isFlat && rows.length > 1}
+      <PivotExpandLevelMenu {rows} {expandLevel} {setExpandLevel} />
+    {/if}
 
     <Tooltip location="bottom" alignment="start" distance={8}>
       <Button type="toolbar" onClick={fitToWidth} disabled={!canFitToWidth}>

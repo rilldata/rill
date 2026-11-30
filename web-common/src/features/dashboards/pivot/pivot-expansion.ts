@@ -9,6 +9,11 @@ import {
   expandKeyDepth,
   expandKeySegments,
 } from "@rilldata/web-common/features/dashboards/pivot/pivot-expand-keys";
+import {
+  EXPAND_LEVEL_CHILD_LIMIT,
+  getExpandedRowKeys,
+  isExpandedByLevel,
+} from "@rilldata/web-common/features/dashboards/pivot/pivot-expand-level";
 import { mergeFilters } from "@rilldata/web-common/features/dashboards/pivot/pivot-merge-filters";
 import {
   createAndExpression,
@@ -90,45 +95,6 @@ export function getValuesForExpandedKey(
     rowDimensions,
     expandKeySegments(key),
   ).map((row) => row[rowDimensions[0]] as string);
-}
-
-/**
- * Returns the dimension values along an expanded key's path when the whole
- * path is in the table data and there is a dimension below it to expand into.
- * Otherwise returns undefined: the key is either waiting for its parent's sub
- * rows to load, or stale because its dimensions no longer match the rows.
- */
-function resolveExpandedKey(
-  tableData: PivotDataRow[],
-  rowDimensions: string[],
-  key: string,
-): string[] | undefined {
-  const depth = expandKeyDepth(key);
-  if (depth >= rowDimensions.length) return undefined;
-  const values = getValuesForExpandedKey(tableData, rowDimensions, key);
-  if (
-    values.length !== depth ||
-    values.some((v) => v === undefined || v === LOADING_CELL)
-  ) {
-    return undefined;
-  }
-  return values;
-}
-
-/**
- * Counts the expanded keys that resolve against the table data. Filling in a
- * parent's sub rows can make its expanded children resolvable, which raises
- * the count.
- */
-export function countResolvedExpandedKeys(
-  config: PivotDataStoreConfig,
-  tableData: PivotDataRow[],
-): number {
-  return Object.keys(config.pivot.expanded).filter(
-    (key) =>
-      resolveExpandedKey(tableData, config.rowDimensionNames, key) !==
-      undefined,
-  ).length;
 }
 
 /**
@@ -239,8 +205,12 @@ export function queryExpandedRowMeasureValues(
   totalsRow: PivotDataRow,
 ): Readable<ExpandedRowMeasureValues[] | null> {
   const { rowDimensionNames } = config;
-  const expanded = config.pivot.expanded;
-  if (!tableData || Object.keys(expanded).length == 0) return readable(null);
+  const expandedKeys = getExpandedRowKeys(
+    config.pivot,
+    rowDimensionNames,
+    tableData,
+  );
+  if (!expandedKeys.length) return readable(null);
 
   const numMeasures = config.measureNames.length;
   let measureBody: V1MetricsViewAggregationMeasure[] = config.measureNames.map(
@@ -253,34 +223,13 @@ export function queryExpandedRowMeasureValues(
     ];
   }
   return derived(
-    Object.keys(expanded)?.map((expandIndex) => {
-      const nestLevel = expandKeyDepth(expandIndex);
-
-      if (nestLevel >= rowDimensionNames.length)
-        return readable({
-          isFetching: false,
-          expandIndex,
-          rowDimensionValues: [],
-          data: [],
-          totals: [],
-        });
-      const anchorDimension = rowDimensionNames[nestLevel];
-      const values = resolveExpandedKey(
+    expandedKeys.map((expandIndex) => {
+      const anchorDimension = rowDimensionNames[expandKeyDepth(expandIndex)];
+      const values = getValuesForExpandedKey(
         tableData,
         rowDimensionNames,
         expandIndex,
       );
-
-      // Don't query with a partial filter. The data store reruns this stage
-      // once a parent's sub rows fill in and make more keys resolvable.
-      if (!values)
-        return readable({
-          isFetching: true,
-          expandIndex,
-          rowDimensionValues: [],
-          data: [],
-          totals: [],
-        });
 
       const rowNestTimeFilters: TimeFilters[] = [];
       const rowNestFilters = values
@@ -335,10 +284,13 @@ export function queryExpandedRowMeasureValues(
         mergeFilters(filterForRowDimensionAxes, config.whereFilter) ??
         createAndExpression([]);
 
-      // Get effective limit (local limit overrides global limit)
-      const localLimit = config.pivot.nestedRowLimits?.[expandIndex];
+      // A "Show more" limit on the row wins; a row the expand level opened
+      // lists only its top children; otherwise the pivot's row limit applies.
       const effectiveLimit =
-        localLimit ?? config.pivot.rowLimit ?? MAX_ROW_EXPANSION_LIMIT;
+        config.pivot.nestedRowLimits?.[expandIndex] ??
+        (isExpandedByLevel(config.pivot, expandIndex)
+          ? EXPAND_LEVEL_CHILD_LIMIT
+          : (config.pivot.rowLimit ?? MAX_ROW_EXPANSION_LIMIT));
 
       // Query for limit+1 to detect if more data is available
       const queryLimit = (effectiveLimit + 1).toString();
@@ -499,7 +451,7 @@ export function queryExpandedRowMeasureValues(
           ).subscribe(axisSet);
         },
       );
-    }) ?? [],
+    }),
     (combos: ExpandedRowMeasureValues[]) => {
       return combos;
     },

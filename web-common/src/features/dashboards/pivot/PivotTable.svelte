@@ -13,6 +13,10 @@
     PIVOT_TOTALS_ROW_ID,
     SHOW_MORE_BUTTON,
   } from "@rilldata/web-common/features/dashboards/pivot/pivot-constants";
+  import {
+    getExpandedRowKeys,
+    toExpandedOverrides,
+  } from "@rilldata/web-common/features/dashboards/pivot/pivot-expand-level";
   import { NUM_ROWS_PER_PAGE } from "@rilldata/web-common/features/dashboards/pivot/pivot-infinite-scroll";
   import type { PivotRowSelectionState } from "@rilldata/web-common/features/dashboards/pivot/pivot-row-selection";
   import {
@@ -122,6 +126,14 @@
     [pivotDataStore, pivotState, config],
     ([pivotData, state, cfg]) => {
       const rowDims = cfg.rowDimensionNames;
+      // The table reads every expanded loaded row, whether the expand level
+      // or a hand toggle opened it; a toggle is stored as a hand toggle.
+      const expanded: Record<string, boolean> = Object.fromEntries(
+        getExpandedRowKeys(state, rowDims, pivotData.data).map((key) => [
+          key,
+          true,
+        ]),
+      );
       return {
         // Copy the array: expanded sub-rows are merged into the existing rows
         // in place, and tanstack only rebuilds its row model when the data
@@ -147,13 +159,13 @@
           );
         },
         state: {
-          expanded: state.expanded,
+          expanded,
           sorting: state.sorting,
         },
         onExpandedChange: (updater) => {
-          const expanded =
-            typeof updater === "function" ? updater(state.expanded) : updater;
-          setPivotExpanded(expanded);
+          const next =
+            typeof updater === "function" ? updater(expanded) : updater;
+          setPivotExpanded(toExpandedOverrides(state, expanded, next));
         },
         getSubRows: (row) => row.subRows,
         onSortingChange: (updater) => {

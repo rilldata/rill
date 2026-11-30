@@ -474,6 +474,20 @@ const metricsViewReducers = {
     });
   },
 
+  // Opening rows by level starts over: rows toggled by hand and their
+  // "Show more" limits are cleared.
+  setPivotExpandLevel(name: string, expandLevel: number) {
+    updateMetricsExplorerByName(name, (exploreState) => {
+      exploreState.pivot = {
+        ...exploreState.pivot,
+        expandLevel,
+        expanded: {},
+        nestedRowLimits: {},
+        activeCell: null,
+      };
+    });
+  },
+
   setPivotComparison(name: string, enableComparison: boolean) {
     updateMetricsExplorerByName(name, (exploreState) => {
       exploreState.pivot = { ...exploreState.pivot, enableComparison };
@@ -529,6 +543,7 @@ const metricsViewReducers = {
         rows: dedupePivotChips(rows),
         columns: dedupePivotChips(columns),
         expanded: {},
+        expandLevel: undefined,
         sorting: [],
         columnPage: 1,
         rowPage: 1,
@@ -708,6 +723,7 @@ const metricsViewReducers = {
         columns: dedupePivotChips(columns),
         sorting: [],
         expanded: {},
+        expandLevel: undefined,
         activeCell: null,
       };
     });

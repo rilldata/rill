@@ -23,14 +23,15 @@ import {
   buildFinalPivotStateDetails,
   cacheExpandedPivotData,
   createPivotDataCache,
+  getExpandedTableKey,
   getPivotSkeletonForPage,
   syncPivotCacheToConfig,
   updatePivotDataCache,
 } from "./pivot-data-assembly";
 import { getPivotConfig } from "./pivot-data-config";
+import { getExpandedRowKeys } from "./pivot-expand-level";
 import {
   addExpandedDataToPivot,
-  countResolvedExpandedKeys,
   getExpandedQueryErrors,
   queryExpandedRowMeasureValues,
 } from "./pivot-expansion";
@@ -473,7 +474,9 @@ function createCellDataStage(
       let cellData = pivotSkeleton;
       // When cached expanded data exists for this config, keep showing it
       // instead of a loading state while the cell query refetches
-      const hasCachedExpandedData = plan.configKey in cache.expandedTableMap;
+      const hasCachedExpandedData =
+        getExpandedTableKey(plan.configKey, plan.rowPage) in
+        cache.expandedTableMap;
       if (!hasCachedExpandedData && tableCellResponse !== null) {
         if (tableCellResponse.isFetching) {
           return {
@@ -534,9 +537,11 @@ function createExpandedDataStage(
     isCellDataEmpty,
   } = args;
 
-  // A key nested under a row whose sub rows haven't loaded yet can't resolve
-  // against this data, so it isn't queried in this pass.
-  const resolvedKeyCount = countResolvedExpandedKeys(config, pivotData);
+  // A row nested under one whose sub rows haven't loaded yet isn't in this
+  // data, so it isn't queried in this pass.
+  const queriedKeys = new Set(
+    getExpandedRowKeys(config.pivot, config.rowDimensionNames, pivotData),
+  );
 
   const expandedRowMeasureValuesQuery = queryExpandedRowMeasureValues(
     ctx,
@@ -565,14 +570,18 @@ function createExpandedDataStage(
 
         cacheExpandedPivotData(cache, config, tableDataExpanded);
 
-        // The sub rows just filled in can make deeper expanded keys resolvable,
-        // e.g. after the row dimensions change and the table is rebuilt from
-        // its top level. Run the stage again on the filled data to query them.
-        // Each rerun resolves more keys, so this ends after at most one pass per
-        // expanded key.
+        // The sub rows just filled in can hold expanded rows this pass didn't
+        // query: children the expand level opens, rows expanded by hand before
+        // the table was rebuilt from its top level, or rows a refresh put in
+        // place of queried ones. Run the stage again on the filled data to
+        // query them. The rerun queries every expanded row it finds, so this
+        // ends once the filled data holds no new ones.
         if (
-          countResolvedExpandedKeys(config, tableDataExpanded) >
-          resolvedKeyCount
+          getExpandedRowKeys(
+            config.pivot,
+            config.rowDimensionNames,
+            tableDataExpanded,
+          ).some((key) => !queriedKeys.has(key))
         ) {
           return createExpandedDataStage({
             ...args,

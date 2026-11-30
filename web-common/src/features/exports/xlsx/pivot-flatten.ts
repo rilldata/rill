@@ -3,6 +3,11 @@ import {
   SHOW_MORE_BUTTON,
 } from "@rilldata/web-common/features/dashboards/pivot/pivot-constants";
 import {
+  childExpandKey,
+  expandKeyDepth,
+} from "@rilldata/web-common/features/dashboards/pivot/pivot-expand-keys";
+import { isRowExpanded } from "@rilldata/web-common/features/dashboards/pivot/pivot-expand-level";
+import {
   getTimeGrainFromDimension,
   isTimeDimension,
 } from "@rilldata/web-common/features/dashboards/pivot/pivot-utils";
@@ -14,6 +19,7 @@ import {
   type PivotDataRow,
   type PivotDataState,
   type PivotDataStoreConfig,
+  type PivotState,
 } from "@rilldata/web-common/features/dashboards/pivot/types";
 import {
   computePivotMeasureDomains,
@@ -21,7 +27,7 @@ import {
 } from "@rilldata/web-common/features/dashboards/pivot/pivot-conditional-formatting";
 import { WorkbookColumnType } from "@rilldata/web-common/proto/gen/rill/runtime/v1/workbook_pb";
 import type { V1TimeGrain } from "@rilldata/web-common/runtime-client";
-import type { ColumnDef, ExpandedState } from "tanstack-table-8-svelte-5";
+import type { ColumnDef } from "tanstack-table-8-svelte-5";
 import { excelNumberFormat, PERCENT_FORMAT } from "./number-format";
 import {
   excelDateFormat,
@@ -68,7 +74,11 @@ export function flattenPivotData(
       ? config.rowDimensionNames[0]
       : undefined;
 
-  const visible = visibleRows(state.data, config.pivot.expanded);
+  const visible = visibleRows(
+    state.data,
+    config.pivot,
+    config.rowDimensionNames,
+  );
   const columns = leaves.map((leaf) =>
     columnFor(
       leaf,
@@ -175,18 +185,25 @@ export function leafColumns(
 // is expanded. Placeholder rows (show more, loading) are skipped.
 export function visibleRows(
   rows: PivotDataRow[] | undefined,
-  expanded: ExpandedState,
-  path: string[] = [],
+  pivot: Pick<PivotState, "expanded" | "expandLevel">,
+  rowDimensionNames: string[],
+  parentKey = "",
 ): { row: PivotDataRow; depth: number }[] {
   if (!rows) return [];
-  return rows.flatMap((row, index) => {
+  const depth = expandKeyDepth(parentKey);
+  return rows.flatMap((row) => {
     if (isPlaceholderRow(row)) return [];
-    const id = [...path, String(index)];
-    const isExpanded =
-      expanded === true ||
-      (typeof expanded === "object" && !!expanded[id.join(".")]);
-    const children = isExpanded ? visibleRows(row.subRows, expanded, id) : [];
-    return [{ row, depth: path.length }, ...children];
+    // Nested rows store their own value under rowDimensionNames[0] at every
+    // depth; the key matches the table's row id (see PivotTable.svelte).
+    const key = childExpandKey(
+      parentKey,
+      rowDimensionNames[depth],
+      row[rowDimensionNames[0]],
+    );
+    const children = isRowExpanded(pivot, key)
+      ? visibleRows(row.subRows, pivot, rowDimensionNames, key)
+      : [];
+    return [{ row, depth }, ...children];
   });
 }
 

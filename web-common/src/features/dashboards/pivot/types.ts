@@ -65,7 +65,10 @@ export interface PivotDashboardContext {
 export interface PivotState {
   columns: PivotChipData[];
   rows: PivotChipData[];
+  // Rows toggled by hand against the expand level (see pivot-expand-level.ts).
   expanded: ExpandedState;
+  // How many row dimension levels are open below the top. Undefined means 0.
+  expandLevel?: number;
   sorting: SortingState;
   columnPage: number;
   rowPage: number;

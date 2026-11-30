@@ -92,10 +92,11 @@ export function assembleBasePivotData(args: {
     rowDimensionValues,
   } = args;
 
-  if (configKey in cache.expandedTableMap) {
+  const expandedTableKey = getExpandedTableKey(configKey, config.pivot.rowPage);
+  if (expandedTableKey in cache.expandedTableMap) {
     return {
       isCellDataEmpty: cellData.length === 0,
-      pivotData: cache.expandedTableMap[configKey],
+      pivotData: cache.expandedTableMap[expandedTableKey],
       pivotSkeleton,
     };
   }
@@ -134,12 +135,23 @@ function assembleFlatPivotRows(
   return cellData;
 }
 
+/**
+ * The expanded table is cached per row page as well as per config:
+ * the next page adds top-level rows that a table cached for an earlier page lacks.
+ */
+export function getExpandedTableKey(configKey: string, rowPage: number) {
+  return `${configKey}:${rowPage}`;
+}
+
 export function cacheExpandedPivotData(
   cache: PivotDataCache,
   config: PivotDataStoreConfig,
   tableDataExpanded: PivotDataRow[],
 ) {
-  const key = getPivotConfigKey(config);
+  const key = getExpandedTableKey(
+    getPivotConfigKey(config),
+    config.pivot.rowPage,
+  );
   cache.expandedTableMap = {
     [key]: tableDataExpanded,
   };

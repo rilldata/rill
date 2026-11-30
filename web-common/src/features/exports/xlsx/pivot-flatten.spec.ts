@@ -3,6 +3,7 @@ import type {
   PivotDataState,
   PivotDataStoreConfig,
 } from "@rilldata/web-common/features/dashboards/pivot/types";
+import { buildExpandKey } from "@rilldata/web-common/features/dashboards/pivot/pivot-expand-keys";
 import { getColumnDefForPivot } from "@rilldata/web-common/features/dashboards/pivot/pivot-column-definition";
 import {
   LOADING_CELL,
@@ -126,15 +127,38 @@ describe("leafColumns", () => {
 });
 
 describe("visibleRows", () => {
+  // Nested rows keep every depth's value under the first row dimension.
+  const dims = ["country", "state"];
+  const rows: PivotDataRow[] = [
+    {
+      country: "US",
+      subRows: [{ country: "CA-state" }, { country: SHOW_MORE_BUTTON }],
+    },
+    { country: "IN", subRows: [{ country: "KA" }] },
+  ];
+
   it("includes sub-rows only under expanded rows and skips placeholders", () => {
-    const rows: PivotDataRow[] = [
+    const result = visibleRows(
+      rows,
+      { expanded: { [buildExpandKey(["country"], ["US"])]: true } },
+      dims,
+    );
+    expect(result.map((r) => [r.row.country, r.depth])).toStrictEqual([
+      ["US", 0],
+      ["CA-state", 1],
+      ["IN", 0],
+    ]);
+  });
+
+  it("includes rows the expand level opens unless closed by hand", () => {
+    const result = visibleRows(
+      rows,
       {
-        country: "US",
-        subRows: [{ country: "CA-state" }, { country: SHOW_MORE_BUTTON }],
+        expandLevel: 1,
+        expanded: { [buildExpandKey(["country"], ["IN"])]: false },
       },
-      { country: "IN", subRows: [{ country: "KA" }] },
-    ];
-    const result = visibleRows(rows, { "0": true });
+      dims,
+    );
     expect(result.map((r) => [r.row.country, r.depth])).toStrictEqual([
       ["US", 0],
       ["CA-state", 1],

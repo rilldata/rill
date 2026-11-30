@@ -7,7 +7,7 @@ import {
 } from "@rilldata/web-common/runtime-client";
 import type { RuntimeClient } from "@rilldata/web-common/runtime-client/v2";
 import type { QueryClient } from "@tanstack/svelte-query";
-import { get, readable, writable } from "svelte/store";
+import { derived, get, readable, writable } from "svelte/store";
 import { describe, expect, it, vi } from "vitest";
 import { createPivotDataStore } from "./pivot-data-store";
 import { buildExpandKey } from "./pivot-expand-keys";
@@ -222,6 +222,68 @@ it("reloads an expanded child after its parent's rows arrive for a new measure",
       impressions: 10,
       clicks: 2,
     });
+  } finally {
+    unsubscribe();
+  }
+});
+
+it("queries the children of a level-opened row that a refresh puts in place of another", () => {
+  const rowDimensions = ["country", "device", "campaign"];
+  // Bumped to refetch the table's own queries, as a data refresh does.
+  const refresh = writable(0);
+  let device = "Mobile";
+  const deviceRows = writable({
+    isFetching: false,
+    data: { data: [{ device, impressions: 10 }] },
+  });
+  vi.mocked(createQueryServiceMetricsViewAggregation).mockImplementation(((
+    _client: RuntimeClient,
+    request: V1MetricsViewAggregationRequest,
+  ) => {
+    const dimension = request.dimensions?.[0]?.name;
+    if (dimension === "device") return deviceRows;
+    const values: Record<string, string> = {
+      country: "US",
+      campaign: `${device}-campaign`,
+    };
+    return derived(refresh, () => ({
+      isFetching: false,
+      data: {
+        data: [
+          {
+            ...(dimension ? { [dimension]: values[dimension] } : {}),
+            impressions: 10,
+          },
+        ],
+      },
+    }));
+  }) as unknown as typeof createQueryServiceMetricsViewAggregation);
+
+  const configStore = writable<PivotDataStoreConfig>({
+    ...config,
+    colDimensionNames: [],
+    rowDimensionNames: rowDimensions,
+    pivot: { ...config.pivot, expandLevel: 2 },
+  });
+  let state: PivotDataState | undefined;
+  const unsubscribe = createPivotDataStore(ctx, configStore).subscribe(
+    (next) => (state = next),
+  );
+  const leaf = () => state?.data[0]?.subRows?.[0]?.subRows?.[0];
+
+  try {
+    expect(leaf()).toMatchObject({ country: "Mobile-campaign" });
+
+    // Rebuild the table from its cached expanded data, which already holds
+    // both expanded rows, then swap the device under the same country.
+    refresh.update((n) => n + 1);
+    device = "Desktop";
+    deviceRows.set({
+      isFetching: false,
+      data: { data: [{ device, impressions: 10 }] },
+    });
+
+    expect(leaf()).toMatchObject({ country: "Desktop-campaign" });
   } finally {
     unsubscribe();
   }
