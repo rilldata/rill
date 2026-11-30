@@ -4,12 +4,11 @@ import { queryClient } from "@rilldata/web-common/lib/svelte-query/globalQueryCl
 import {
   getRuntimeServiceGetConversationQueryKey,
   getRuntimeServiceGetConversationQueryOptions,
-  getRuntimeServiceListAIModelsQueryKey,
+  getRuntimeServiceListAIModelsQueryOptions,
   runtimeServiceForkConversation,
   type RuntimeServiceCompleteBody,
   type V1CompleteStreamingResponse,
   type V1GetConversationResponse,
-  type V1ListAIModelsResponse,
   type V1Message,
 } from "@rilldata/web-common/runtime-client";
 import type { ConnectError } from "@connectrpc/connect";
@@ -28,6 +27,7 @@ import {
   type Writable,
 } from "svelte/store";
 import { extractErrorMessage } from "../../../lib/errors";
+import { featureFlags } from "../../feature-flags";
 import type {
   FeedbackCategory,
   FeedbackSentiment,
@@ -363,6 +363,12 @@ export class Conversation {
       comment?: string;
     };
   }): Promise<void> {
+    // Only wait when there is a model choice to resolve, so other requests start right away.
+    const pendingModelChoice = request.prompt
+      ? this.modelChoiceForPrompt()
+      : undefined;
+    const modelChoice = pendingModelChoice ? await pendingModelChoice : {};
+
     this.ensureStream();
     this.stream!.close();
 
@@ -379,7 +385,7 @@ export class Conversation {
         ? ToolName.FEEDBACK_AGENT
         : this.agent,
       feedbackAgentContext: request.feedbackAgentContext,
-      ...(request.prompt ? this.modelChoiceForPrompt() : {}),
+      ...modelChoice,
       ...request.context,
     };
 
@@ -400,20 +406,39 @@ export class Conversation {
   }
 
   /**
-   * Returns the model and effort to send with a prompt (see modelChoiceForRequest).
-   * The models come from the model picker's query, so nothing is sent when the picker isn't shown.
+   * Returns the model and effort to send with a prompt (see modelChoiceForRequest), or undefined if there is nothing to send.
+   * It waits for the model picker's query, which can still be loading when a dashboard action starts a new chat.
    */
-  private modelChoiceForPrompt(): ModelChoice {
-    const models = queryClient.getQueryData<V1ListAIModelsResponse>(
-      getRuntimeServiceListAIModelsQueryKey(this.instanceId, {}),
-    );
-    if (!hasModelChoice(models)) return {};
-    return modelChoiceForRequest(
-      models,
-      get(this.modelChoice),
+  private modelChoiceForPrompt(): Promise<ModelChoice> | undefined {
+    if (!get(featureFlags.chatModelPicker)) return undefined;
+    const choice = get(this.modelChoice);
+    const remembered =
       this.conversationId === NEW_CONVERSATION_ID
         ? rememberedModelChoice(this.instanceId)
-        : undefined,
+        : undefined;
+    if (
+      !choice.model &&
+      !choice.effort &&
+      !remembered?.model &&
+      !remembered?.effort
+    ) {
+      return undefined;
+    }
+
+    const { queryKey, queryFn } = getRuntimeServiceListAIModelsQueryOptions(
+      this.client,
+      {},
+    );
+    return (
+      queryClient
+        .ensureQueryData({ queryKey, queryFn })
+        .then((models) =>
+          hasModelChoice(models)
+            ? modelChoiceForRequest(models, choice, remembered)
+            : {},
+        )
+        // Without the models, the conversation keeps its current choice.
+        .catch(() => ({}))
     );
   }
 

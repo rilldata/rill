@@ -107,6 +107,7 @@ vi.mock("@rilldata/web-common/runtime-client/sse", () => {
 
 import { SSEHttpError as MockedSSEHttpError } from "@rilldata/web-common/runtime-client/sse";
 
+import { featureFlags } from "../../feature-flags";
 import { Conversation } from "./conversation";
 import { rememberModelChoice } from "./model-choice";
 import { NEW_CONVERSATION_ID } from "./utils";
@@ -257,28 +258,52 @@ describe("Conversation streaming", () => {
       defaultModel: "fast",
     };
 
-    afterEach(() => localStorage.clear());
+    afterEach(() => {
+      localStorage.clear();
+      featureFlags.chatModelPicker.resetToDefault();
+    });
 
     // Sends a prompt and returns the request body the stream was started with.
+    // The stream may start a little later when the conversation waits for the models.
     async function send(conversation: Conversation) {
+      const streamsBefore = fakeStreams.length;
       conversation.draftMessage.set("hi");
       const sendPromise = conversation.sendMessage({}).catch(() => {});
-      await Promise.resolve();
-      await Promise.resolve();
+      await vi.waitFor(() => {
+        expect(fakeStreams.length).toBeGreaterThan(streamsBefore);
+        expect(latestConnection().start).toHaveBeenCalled();
+      });
       const stream = latestConnection();
       stream.fireConnection("close");
       await sendPromise;
       return (stream.options as { body: Record<string, unknown> }).body;
     }
 
-    function existingConversation() {
+    // A runtime client whose ListAIModels call resolves when the test says so.
+    function clientWithModels(response: V1ListAIModelsResponse) {
+      let release = () => {};
+      const released = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const listAIModels = vi.fn(async () => {
+        await released;
+        return { toJson: () => response };
+      });
+      const client = {
+        ...mockRuntimeClient,
+        runtimeService: { listAIModels },
+      } as unknown as RuntimeClient;
+      return { client, listAIModels, release };
+    }
+
+    function existingConversation(client = mockRuntimeClient) {
       queryClient.setQueryData<V1GetConversationResponse>(
         getRuntimeServiceGetConversationQueryKey(INSTANCE_ID, {
           conversationId: "conv-1",
         }),
         { conversation: { id: "conv-1" }, messages: [], isOwner: true },
       );
-      return new Conversation(mockRuntimeClient, "conv-1");
+      return new Conversation(client, "conv-1");
     }
 
     function offerModels() {
@@ -303,11 +328,37 @@ describe("Conversation streaming", () => {
       expect(body.effort).toBeUndefined();
     });
 
-    it("sends nothing when the model picker has no models", async () => {
+    it("sends nothing when the AI connector offers no choice", async () => {
+      const { client, release } = clientWithModels({ models: [] });
+      release();
+      const conversation = existingConversation(client);
+      conversation.modelChoice.set({ model: "deep", effort: "high" });
+      const body = await send(conversation);
+      expect(body.model).toBeUndefined();
+    });
+
+    it("sends nothing when the model picker is turned off", async () => {
+      offerModels();
+      featureFlags.chatModelPicker.set(false);
       const conversation = existingConversation();
       conversation.modelChoice.set({ model: "deep", effort: "high" });
       const body = await send(conversation);
       expect(body.model).toBeUndefined();
+    });
+
+    it("waits for the models before sending a remembered choice", async () => {
+      // A dashboard action can send the first message before the picker has loaded the models.
+      rememberModelChoice(INSTANCE_ID, { model: "deep", effort: "high" });
+      const { client, listAIModels, release } = clientWithModels(models);
+      const conversation = new Conversation(client, NEW_CONVERSATION_ID);
+      const bodyPromise = send(conversation);
+      await vi.waitFor(() => expect(listAIModels).toHaveBeenCalledOnce());
+      expect(fakeStreams).toHaveLength(0);
+      release();
+      expect(await bodyPromise).toMatchObject({
+        model: "deep",
+        effort: "high",
+      });
     });
 
     it("starts a new conversation with the last choice made in the project", async () => {
