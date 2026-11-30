@@ -9,19 +9,19 @@ import {
   ComparisonDeltaAbsoluteSuffix,
   ComparisonDeltaRelativeSuffix,
 } from "@rilldata/web-common/features/dashboards/filters/measure-filters/measure-filter-entry";
-import { SortDirection } from "@rilldata/web-common/features/dashboards/proto-state/derived-types";
+import { getDimensionQueryMeasuresAndSort } from "@rilldata/web-common/features/dashboards/state-managers/selectors/measures";
 import type { StateManagers } from "@rilldata/web-common/features/dashboards/state-managers/state-managers";
 import type { ExploreState } from "@rilldata/web-common/features/dashboards/stores/explore-state";
-import { useTimeControlStore } from "@rilldata/web-common/features/dashboards/time-controls/time-control-store";
 import {
-  mapSelectedComparisonTimeRangeToV1TimeRange,
-  mapSelectedTimeRangeToV1TimeRange,
+  convertTimeManagerComparisonRangeToV1TimeRange,
+  convertTimeManagerRangeToV1TimeRange,
 } from "@rilldata/web-common/features/dashboards/time-controls/time-range-mappers";
 import { DashboardState_LeaderboardSortType } from "@rilldata/web-common/proto/gen/rill/ui/v1/dashboard_pb";
 import type {
   V1Expression,
   V1MetricsViewAggregationMeasure,
   V1MetricsViewAggregationRequest,
+  V1MetricsViewSpec,
   V1Query,
   V1TimeRange,
 } from "@rilldata/web-common/runtime-client";
@@ -35,40 +35,39 @@ export function getDimensionTableExportQuery(
 ): V1Query | undefined {
   const metricsViewName = get(ctx.metricsViewName);
   const exploreState = get(ctx.dashboardStore);
-  const timeControlState = get(useTimeControlStore(ctx));
+  const timeFilterManager = ctx.timeFilterManager;
   const validSpecStore = get(ctx.validSpecStore);
   const dimensionSearchText = get(dimensionSearchTextStore);
 
-  if (!validSpecStore.data?.explore || !timeControlState.ready)
+  if (
+    !validSpecStore.data?.explore ||
+    !validSpecStore.data.metricsView ||
+    !timeFilterManager.ready
+  )
     return undefined;
 
   let timeRange: V1TimeRange | undefined;
   if (isScheduled) {
-    timeRange = mapSelectedTimeRangeToV1TimeRange(
-      timeControlState.selectedTimeRange,
-      exploreState.selectedTimezone,
-      validSpecStore.data.explore,
-    );
+    timeRange = convertTimeManagerRangeToV1TimeRange(timeFilterManager);
   } else {
     timeRange = {
-      start: timeControlState.timeStart,
-      end: timeControlState.timeEnd,
+      start: timeFilterManager.timeStart,
+      end: timeFilterManager.timeEnd,
     };
   }
   if (!timeRange) return undefined;
 
   let comparisonTimeRange: V1TimeRange | undefined;
-  if (timeControlState.showTimeComparison) {
+  if (timeFilterManager.showComparison) {
     if (isScheduled) {
-      comparisonTimeRange = mapSelectedComparisonTimeRangeToV1TimeRange(
-        timeControlState.selectedComparisonTimeRange,
-        timeControlState.showTimeComparison,
+      comparisonTimeRange = convertTimeManagerComparisonRangeToV1TimeRange(
+        timeFilterManager,
         timeRange,
       );
     } else {
       comparisonTimeRange = {
-        start: timeControlState.comparisonTimeStart,
-        end: timeControlState.comparisonTimeEnd,
+        start: timeFilterManager.comparisonTimeStart,
+        end: timeFilterManager.comparisonTimeEnd,
       };
     }
   }
@@ -93,6 +92,7 @@ export function getDimensionTableExportQuery(
       instanceId: ctx.runtimeClient.instanceId,
       metricsViewName,
       exploreState,
+      metricsViewSpec: validSpecStore.data.metricsView,
       filter: ctx.expressionFilterManager.exprByMetricsView[metricsViewName],
       timeRange,
       comparisonTimeRange,
@@ -108,6 +108,7 @@ export function getDimensionTableAggregationRequestForTime({
   instanceId,
   metricsViewName,
   exploreState,
+  metricsViewSpec,
   filter,
   timeRange,
   comparisonTimeRange,
@@ -117,6 +118,7 @@ export function getDimensionTableAggregationRequestForTime({
   instanceId: string;
   metricsViewName: string;
   exploreState: ExploreState;
+  metricsViewSpec: V1MetricsViewSpec;
   filter?: V1Expression | undefined;
   timeRange: V1TimeRange;
   comparisonTimeRange: V1TimeRange | undefined;
@@ -151,6 +153,16 @@ export function getDimensionTableAggregationRequestForTime({
     }
   }
 
+  // The query groups only by the selected dimension, as in the dimension table itself.
+  const { measures: supportedMeasures, sort } =
+    getDimensionQueryMeasuresAndSort(
+      exploreState,
+      metricsViewSpec,
+      measures,
+      exploreState.selectedDimensionName!,
+      apiSortName,
+    );
+
   const where = buildWhereParamForDimensionTableAndTDDExports(
     filter,
     exploreState.selectedDimensionName!, // must exist when viewing a dimension table
@@ -166,17 +178,15 @@ export function getDimensionTableAggregationRequestForTime({
       },
     ],
     measures: applyExactMeasures(
-      mapEphemeralMeasuresForRequest(measures, exploreState.ephemeralMeasures),
+      mapEphemeralMeasuresForRequest(
+        supportedMeasures,
+        exploreState.ephemeralMeasures,
+      ),
       exactMeasures,
     ),
     timeRange,
     ...(comparisonTimeRange ? { comparisonTimeRange } : {}),
-    sort: [
-      {
-        name: apiSortName,
-        desc: exploreState.sortDirection === SortDirection.DESCENDING,
-      },
-    ],
+    sort,
     where,
     offset: "0",
   };

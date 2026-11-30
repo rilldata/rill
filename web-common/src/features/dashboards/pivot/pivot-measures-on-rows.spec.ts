@@ -4,6 +4,7 @@ import {
   PIVOT_ROW_MEASURE_KEY,
   PIVOT_ROW_TOTAL_KEY,
 } from "@rilldata/web-common/features/dashboards/pivot/pivot-constants";
+import { buildExpandKey } from "@rilldata/web-common/features/dashboards/pivot/pivot-expand-keys";
 import { getMeasureRows } from "@rilldata/web-common/features/dashboards/pivot/pivot-table-transformations";
 import {
   canEnablePivotComparison,
@@ -254,6 +255,50 @@ describe("measures on rows", () => {
       ]);
     });
 
+    it("labels the totals once, on the outermost header row", () => {
+      // The comparison slots keep their header row, so the label sits on the group above them
+      const comparing = getColumnDefForPivot(
+        config({
+          measureNames: [
+            "revenue",
+            `revenue${COMPARISON_DELTA}`,
+            `revenue${COMPARISON_PERCENT}`,
+          ],
+          enableComparison: true,
+        }),
+        COLUMN_AXES,
+        { c0v0m0: 1, c0v0m1: 1, c0v0m2: 1 },
+      );
+      expect(comparing[1].header).toBe("Total");
+
+      // With two column dimensions the folded leaf sits below a labeled group and stays blank
+      const nested = getColumnDefForPivot(
+        config({ colDimensionNames: ["region", "ts_rill_TIME_GRAIN_MONTH"] }),
+        { region: ["EU"], ...COLUMN_AXES },
+        { c0v0_c1v0m0: 1, c0v0_c1v1m0: 2 },
+      );
+      const totals = nested[1] as {
+        header: string;
+        columns: ColumnDef<PivotDataRow>[];
+      };
+      expect(totals.header).toBe("Total");
+      expect(totals.columns.map((leaf) => leaf.header)).toEqual(["\u00A0"]);
+      expect(leafAccessorKeys([totals])).toEqual([PIVOT_ROW_TOTAL_KEY]);
+
+      // A column value that reads "Total" itself gives the totals the longer label
+      const clash = getColumnDefForPivot(
+        config({ colDimensionNames: ["region"] }),
+        { region: ["Total", "EU"] },
+        { c0v0m0: 1, c0v1m0: 2 },
+      );
+      expect(clash.map((def) => def.header)).toEqual([
+        "Measures > Country",
+        "Grand Total",
+        "Total",
+        "EU",
+      ]);
+    });
+
     it("has no totals column without column dimensions", () => {
       const defs = getColumnDefForPivot(
         config({ colDimensionNames: [] }),
@@ -282,7 +327,7 @@ describe("measures on rows", () => {
     it("filters a cell by the dimensions below the measure level", () => {
       const filter = getFiltersForCell(
         config(),
-        "0.0",
+        buildExpandKey([PIVOT_ROW_HEADER_KEY, "country"], ["revenue", "US"]),
         "c0v1m0",
         COLUMN_AXES,
         tableData,
@@ -302,7 +347,7 @@ describe("measures on rows", () => {
     it("does not filter a measure row by any dimension", () => {
       const filter = getFiltersForCell(
         config(),
-        "0",
+        buildExpandKey([PIVOT_ROW_HEADER_KEY], ["revenue"]),
         PIVOT_ROW_HEADER_KEY,
         COLUMN_AXES,
         tableData,

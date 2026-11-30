@@ -18,9 +18,6 @@ type Query struct {
 	Measures            []Measure   `json:"measures" mapstructure:"measures"`
 	PivotOn             []string    `json:"pivot_on" mapstructure:"pivot_on"`
 	PivotMeasuresOnRows bool        `json:"pivot_measures_on_rows" mapstructure:"pivot_measures_on_rows"`
-	TotalsRow           bool        `json:"totals_row" mapstructure:"totals_row"`
-	TotalsRowPosition   string      `json:"totals_row_position" mapstructure:"totals_row_position"`
-	TotalsColumn        bool        `json:"totals_column" mapstructure:"totals_column"`
 	Spine               *Spine      `json:"spine" mapstructure:"spine"`
 	Sort                []Sort      `json:"sort" mapstructure:"sort"`
 	TimeRange           *TimeRange  `json:"time_range" mapstructure:"time_range"`
@@ -40,12 +37,6 @@ type Query struct {
 	ExactMeasures map[string]bool `json:"-" mapstructure:"-"`
 	UnusedFields  map[string]any  `json:"-" mapstructure:",remain"`
 }
-
-// The positions of the totals row (see Query.TotalsRowPosition).
-const (
-	TotalsRowPositionTop    = "top"
-	TotalsRowPositionBottom = "bottom"
-)
 
 type Dimension struct {
 	Name    string            `json:"name,omitempty" mapstructure:"name"`
@@ -127,9 +118,17 @@ func (q *Query) Validate() error {
 		if q.PivotMeasuresOnRows {
 			return fmt.Errorf("pivot_measures_on_rows not supported when rows is set")
 		}
-		if q.TotalsRow || q.TotalsColumn {
-			return fmt.Errorf("totals_row and totals_column not supported when rows is set")
+	}
+
+	// A result holds one column per name, so two different computations under one name are ambiguous:
+	// ClickHouse rejects the query, while DuckDB returns both columns and one overwrites the other when the rows are read.
+	// Identical repeats are allowed since they yield the same values, e.g. a chart that uses one dimension for both its axis and its color.
+	seen := make(map[string]Dimension, len(q.Dimensions))
+	for _, d := range q.Dimensions {
+		if prev, ok := seen[d.Name]; ok && !reflect.DeepEqual(prev, d) {
+			return fmt.Errorf("dimension %q is requested more than once with different computations; give each a unique name, for example by aliasing the time floor", d.Name)
 		}
+		seen[d.Name] = d
 	}
 
 	if q.ComparisonTimeRange != nil && !q.ComparisonTimeRange.IsZero() && (q.TimeRange == nil || q.TimeRange.IsZero()) {
@@ -138,31 +137,6 @@ func (q *Query) Validate() error {
 
 	if q.TimeRange != nil && q.ComparisonTimeRange != nil && q.TimeRange.TimeDimension != q.ComparisonTimeRange.TimeDimension {
 		return fmt.Errorf("time_dimension in time_range and comparison_time_range must match")
-	}
-
-	switch q.TotalsRowPosition {
-	case "", TotalsRowPositionTop, TotalsRowPositionBottom:
-	default:
-		return fmt.Errorf("totals_row_position must be %q or %q", TotalsRowPositionTop, TotalsRowPositionBottom)
-	}
-	if q.TotalsRow {
-		if q.PivotMeasuresOnRows {
-			return fmt.Errorf("totals_row not supported with pivot_measures_on_rows")
-		}
-		// The totals row is labeled in the first dimension that is not pivoted on, so there must be one.
-		var kept bool
-		for _, d := range q.Dimensions {
-			if !slices.Contains(q.PivotOn, d.Name) {
-				kept = true
-				break
-			}
-		}
-		if !kept {
-			return fmt.Errorf("totals_row requires a dimension that is not pivoted on")
-		}
-	}
-	if q.TotalsColumn && len(q.PivotOn) == 0 {
-		return fmt.Errorf("totals_column requires pivot_on")
 	}
 
 	return nil
@@ -369,14 +343,34 @@ const (
 	TimeGrainMonth       TimeGrain = "month"
 	TimeGrainQuarter     TimeGrain = "quarter"
 	TimeGrainYear        TimeGrain = "year"
+	// Multiples of a base grain.
+	// They only bucket time series; see the TimeGrain enum in the proto for the alignment rules.
+	TimeGrain5Minute  TimeGrain = "5m"
+	TimeGrain10Minute TimeGrain = "10m"
+	TimeGrain15Minute TimeGrain = "15m"
+	TimeGrain30Minute TimeGrain = "30m"
+	TimeGrain2Hour    TimeGrain = "2h"
+	TimeGrain3Hour    TimeGrain = "3h"
+	TimeGrain4Hour    TimeGrain = "4h"
+	TimeGrain6Hour    TimeGrain = "6h"
+	TimeGrain8Hour    TimeGrain = "8h"
+	TimeGrain12Hour   TimeGrain = "12h"
 )
 
 func (t TimeGrain) Valid() bool {
 	switch t {
-	case TimeGrainUnspecified, TimeGrainMillisecond, TimeGrainSecond, TimeGrainMinute, TimeGrainHour, TimeGrainDay, TimeGrainWeek, TimeGrainMonth, TimeGrainQuarter, TimeGrainYear:
+	case TimeGrainUnspecified, TimeGrainMillisecond, TimeGrainSecond, TimeGrainMinute, TimeGrainHour, TimeGrainDay, TimeGrainWeek, TimeGrainMonth, TimeGrainQuarter, TimeGrainYear,
+		TimeGrain5Minute, TimeGrain10Minute, TimeGrain15Minute, TimeGrain30Minute, TimeGrain2Hour, TimeGrain3Hour, TimeGrain4Hour, TimeGrain6Hour, TimeGrain8Hour, TimeGrain12Hour:
 		return true
 	}
 	return false
+}
+
+// Base returns the standard grain a grain is a multiple of and the multiple.
+// Standard grains return themselves and 1.
+func (t TimeGrain) Base() (TimeGrain, int) {
+	unit, n := t.ToTimeutil().Base()
+	return TimeGrainFromProto(timeutil.TimeGrainToAPI(unit)), n
 }
 
 func (t TimeGrain) ToTimeutil() timeutil.TimeGrain {
@@ -401,6 +395,26 @@ func (t TimeGrain) ToTimeutil() timeutil.TimeGrain {
 		return timeutil.TimeGrainQuarter
 	case TimeGrainYear:
 		return timeutil.TimeGrainYear
+	case TimeGrain5Minute:
+		return timeutil.TimeGrain5Minute
+	case TimeGrain10Minute:
+		return timeutil.TimeGrain10Minute
+	case TimeGrain15Minute:
+		return timeutil.TimeGrain15Minute
+	case TimeGrain30Minute:
+		return timeutil.TimeGrain30Minute
+	case TimeGrain2Hour:
+		return timeutil.TimeGrain2Hour
+	case TimeGrain3Hour:
+		return timeutil.TimeGrain3Hour
+	case TimeGrain4Hour:
+		return timeutil.TimeGrain4Hour
+	case TimeGrain6Hour:
+		return timeutil.TimeGrain6Hour
+	case TimeGrain8Hour:
+		return timeutil.TimeGrain8Hour
+	case TimeGrain12Hour:
+		return timeutil.TimeGrain12Hour
 	default:
 		panic(fmt.Errorf("invalid time grain %q", t))
 	}
@@ -428,6 +442,26 @@ func (t TimeGrain) ToProto() runtimev1.TimeGrain {
 		return runtimev1.TimeGrain_TIME_GRAIN_QUARTER
 	case TimeGrainYear:
 		return runtimev1.TimeGrain_TIME_GRAIN_YEAR
+	case TimeGrain5Minute:
+		return runtimev1.TimeGrain_TIME_GRAIN_5_MINUTE
+	case TimeGrain10Minute:
+		return runtimev1.TimeGrain_TIME_GRAIN_10_MINUTE
+	case TimeGrain15Minute:
+		return runtimev1.TimeGrain_TIME_GRAIN_15_MINUTE
+	case TimeGrain30Minute:
+		return runtimev1.TimeGrain_TIME_GRAIN_30_MINUTE
+	case TimeGrain2Hour:
+		return runtimev1.TimeGrain_TIME_GRAIN_2_HOUR
+	case TimeGrain3Hour:
+		return runtimev1.TimeGrain_TIME_GRAIN_3_HOUR
+	case TimeGrain4Hour:
+		return runtimev1.TimeGrain_TIME_GRAIN_4_HOUR
+	case TimeGrain6Hour:
+		return runtimev1.TimeGrain_TIME_GRAIN_6_HOUR
+	case TimeGrain8Hour:
+		return runtimev1.TimeGrain_TIME_GRAIN_8_HOUR
+	case TimeGrain12Hour:
+		return runtimev1.TimeGrain_TIME_GRAIN_12_HOUR
 	default:
 		panic(fmt.Errorf("invalid time grain %q", t))
 	}
@@ -455,6 +489,26 @@ func TimeGrainFromProto(t runtimev1.TimeGrain) TimeGrain {
 		return TimeGrainQuarter
 	case runtimev1.TimeGrain_TIME_GRAIN_YEAR:
 		return TimeGrainYear
+	case runtimev1.TimeGrain_TIME_GRAIN_5_MINUTE:
+		return TimeGrain5Minute
+	case runtimev1.TimeGrain_TIME_GRAIN_10_MINUTE:
+		return TimeGrain10Minute
+	case runtimev1.TimeGrain_TIME_GRAIN_15_MINUTE:
+		return TimeGrain15Minute
+	case runtimev1.TimeGrain_TIME_GRAIN_30_MINUTE:
+		return TimeGrain30Minute
+	case runtimev1.TimeGrain_TIME_GRAIN_2_HOUR:
+		return TimeGrain2Hour
+	case runtimev1.TimeGrain_TIME_GRAIN_3_HOUR:
+		return TimeGrain3Hour
+	case runtimev1.TimeGrain_TIME_GRAIN_4_HOUR:
+		return TimeGrain4Hour
+	case runtimev1.TimeGrain_TIME_GRAIN_6_HOUR:
+		return TimeGrain6Hour
+	case runtimev1.TimeGrain_TIME_GRAIN_8_HOUR:
+		return TimeGrain8Hour
+	case runtimev1.TimeGrain_TIME_GRAIN_12_HOUR:
+		return TimeGrain12Hour
 	default:
 		panic(fmt.Errorf("invalid time grain %q", t))
 	}
@@ -599,19 +653,6 @@ const QueryJSONSchema = `
     "pivot_measures_on_rows": {
       "type": "boolean",
       "description": "Optional flag that puts the measures on rows instead of columns: the result has one row per combination of the non-pivoted dimensions and measure, a 'measure' column with the measure's name, and one column per pivoted dimension value (a single 'value' column when pivot_on is empty). Comparison measures become extra columns per pivoted value."
-    },
-    "totals_row": {
-      "type": "boolean",
-      "description": "Optional flag that adds a totals row with the measures aggregated over all rows. Its first non-pivoted dimension column holds 'Total' (the column is returned as a string) and its other dimension columns are NULL. Requires a dimension that is not pivoted on; not supported with pivot_measures_on_rows."
-    },
-    "totals_row_position": {
-      "type": "string",
-      "enum": ["top", "bottom"],
-      "description": "Position of the totals row. Defaults to 'top'."
-    },
-    "totals_column": {
-      "type": "boolean",
-      "description": "Optional flag for pivot queries that adds the measures aggregated over all pivoted columns as 'Total' columns after the non-pivoted dimensions."
     },
     "spine": {
       "$ref": "#/$defs/Spine",

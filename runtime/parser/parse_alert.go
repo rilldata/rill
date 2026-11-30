@@ -15,6 +15,14 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
+// alertNotifyRowsLimitDefault is the value for "notify.rows_limit" when an alert doesn't set it.
+// Keep in sync with AlertNotifyRowsLimitDefault in web-common/src/features/alerts/form-utils.ts.
+const alertNotifyRowsLimitDefault = 5
+
+// alertNotifyRowsLimitMax is the maximum value for "notify.rows_limit".
+// It keeps notifications for alerts split by a high-cardinality dimension readable (and within Slack's message size limits).
+const alertNotifyRowsLimitMax = 50
+
 // AlertYAML is the raw structure of an Alert resource defined in YAML (does not include common fields)
 type AlertYAML struct {
 	commonYAML  `yaml:",inline"` // Not accessed here, only setting it so we can use KnownFields for YAML parsing
@@ -56,7 +64,8 @@ type AlertYAML struct {
 	Renotify      *bool  `yaml:"renotify"`
 	RenotifyAfter string `yaml:"renotify_after"`
 	Notify        struct {
-		Email struct {
+		RowsLimit uint `yaml:"rows_limit"`
+		Email     struct {
 			Recipients []string `yaml:"recipients"`
 		} `yaml:"email"`
 		Slack struct {
@@ -149,6 +158,11 @@ func (p *Parser) parseAlert(node *Node) error {
 			return fmt.Errorf(`failed to parse "data": %w`, err)
 		}
 		node.Refs = append(node.Refs, refs...)
+
+		// Alerts are created by users as well as declared in the project, so their templates can't reference project variables, which commonly hold secrets.
+		if TemplateReferencesVariables(resolverProps.AsMap()) {
+			return errors.New(`templates in alert properties can't access project variables (".env") or the full template data ("." or "$")`)
+		}
 
 		// Query for: validate only one of user_id, user_email, or attributes is set
 		n := 0
@@ -259,6 +273,11 @@ func (p *Parser) parseAlert(node *Node) error {
 		return errors.New(`cannot set both "email.recipients" and "notify.email.recipients"`)
 	}
 
+	// Validate the number of matching rows to include in notifications; 0 means the default.
+	if tmp.Notify.RowsLimit > alertNotifyRowsLimitMax {
+		return fmt.Errorf(`invalid value %d for property "notify.rows_limit": must be at most %d`, tmp.Notify.RowsLimit, alertNotifyRowsLimitMax)
+	}
+
 	isLegacyNotify := len(tmp.Email.Recipients) > 0
 
 	// Validate the input
@@ -338,6 +357,10 @@ func (p *Parser) parseAlert(node *Node) error {
 	r.AlertSpec.NotifyOnRecover = false
 	r.AlertSpec.NotifyOnFail = true
 	r.AlertSpec.NotifyOnError = false
+	r.AlertSpec.NotifyRowsLimit = uint32(tmp.Notify.RowsLimit)
+	if r.AlertSpec.NotifyRowsLimit == 0 {
+		r.AlertSpec.NotifyRowsLimit = alertNotifyRowsLimitDefault
+	}
 	r.AlertSpec.Renotify = false
 
 	if isLegacyNotify {

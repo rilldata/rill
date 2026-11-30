@@ -2,6 +2,7 @@ import { sanitizeValueForVega } from "@rilldata/web-common/components/vega/util"
 import type { ChartDataResult } from "@rilldata/web-common/features/components/charts";
 import {
   buildHoverRuleLayer,
+  centerGroupedBars,
   createCartesianMultiValueTooltipChannel,
   createColorEncoding,
   createConfigWithLegend,
@@ -70,7 +71,7 @@ export function generateVLStackedBarNormalizedSpec(
     // Add a transform to calculate the percentage
     // When in comparison mode, include the measure_key in groupby
     // so each period (current vs comparison) totals to 100% independently
-    const groupbyFields = config.x?.field ? [config.x.field] : [];
+    const groupbyFields = config.x?.field ? [sanitizedXField] : [];
     if (hasComparison) {
       groupbyFields.push(MeasureKeyField);
     }
@@ -80,7 +81,7 @@ export function generateVLStackedBarNormalizedSpec(
         joinaggregate: [
           {
             op: "sum",
-            field: yField,
+            field: sanitizedYField,
             as: "total",
           },
         ],
@@ -144,13 +145,18 @@ export function generateVLStackedBarNormalizedSpec(
   // Axis label layout depends on the channel the axis ends up on.
   spec.encoding = {
     x: {
-      ...createPositionEncoding(config.x, data, horizontal ? "y" : "x"),
+      ...createPositionEncoding(
+        config.x,
+        data,
+        horizontal ? "y" : "x",
+        vegaConfig,
+      ),
       bandPosition: 0,
     },
   };
 
   const hoverRuleLayer = buildHoverRuleLayer({
-    xField: sanitizedXField,
+    xField: config.x?.field,
     domainValues: data.domainValues,
     isBarMark: true,
     defaultTooltip: baseEncoding.tooltip as TooltipValue[],
@@ -187,7 +193,7 @@ export function generateVLStackedBarNormalizedSpec(
 
   const layers: Array<LayerSpec<Field> | UnitSpec<Field>> = [
     hoverRuleLayer,
-    barLayer,
+    centerGroupedBars(barLayer, vegaConfig),
   ];
 
   spec.layer = layers;

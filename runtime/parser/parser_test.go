@@ -59,6 +59,34 @@ mock_users:
 	require.Equal(t, "bar", res.Variables[0].Default)
 }
 
+func TestRillYAMLEmbedOpenURL(t *testing.T) {
+	ctx := context.Background()
+
+	// Not set by default
+	repo := makeRepo(t, map[string]string{`rill.yaml`: ``})
+	res, err := ParseRillYAML(ctx, repo, "")
+	require.NoError(t, err)
+	require.Empty(t, res.EmbedOpenURL)
+
+	repo = makeRepo(t, map[string]string{`rill.yaml`: `
+embeds:
+  open_url: https://app.acme.com/analytics/open?tenant=foo
+`})
+	res, err = ParseRillYAML(ctx, repo, "")
+	require.NoError(t, err)
+	require.Equal(t, "https://app.acme.com/analytics/open?tenant=foo", res.EmbedOpenURL)
+
+	// Must be an absolute http(s) URL
+	repo = makeRepo(t, map[string]string{`rill.yaml`: `
+embeds:
+  open_url: /analytics/open
+`})
+	p, err := Parse(ctx, repo, "", "", "duckdb", false)
+	require.NoError(t, err)
+	require.Len(t, p.Errors, 1)
+	require.Contains(t, p.Errors[0].Message, `invalid property "embeds.open_url"`)
+}
+
 func TestRillYAMLFeatures(t *testing.T) {
 	tt := []struct {
 		yaml    string
@@ -1912,6 +1940,7 @@ annotations:
 				QueryFor:             &runtimev1.AlertSpec_QueryForUserEmail{QueryForUserEmail: "benjamin@example.com"},
 				NotifyOnRecover:      true,
 				NotifyOnFail:         true,
+				NotifyRowsLimit:      5,
 				Renotify:             true,
 				RenotifyAfterSeconds: 24 * 60 * 60,
 				Notifiers:            []*runtimev1.Notifier{{Connector: "email", Properties: must(structpb.NewStruct(map[string]any{"recipients": []any{"benjamin@example.com"}}))}},
@@ -2036,6 +2065,7 @@ notify:
 				ExportIncludeHeader: true,
 				ExportLimit:         100,
 				NotifyOnFail:        true,
+				NotifyRowsLimit:     5,
 				Notifiers:           []*runtimev1.Notifier{{Connector: "email", Properties: must(structpb.NewStruct(map[string]any{"recipients": []any{"user_1@example.com"}}))}},
 			},
 		},
@@ -2050,8 +2080,9 @@ notify:
 					"query_name":      "MetricsViewAggregation",
 					"query_args_json": `{"metrics_view":"mv1"}`,
 				})),
-				NotifyOnFail: true,
-				Notifiers:    []*runtimev1.Notifier{{Connector: "email", Properties: must(structpb.NewStruct(map[string]any{"recipients": []any{"user_1@example.com"}}))}},
+				NotifyOnFail:    true,
+				NotifyRowsLimit: 5,
+				Notifiers:       []*runtimev1.Notifier{{Connector: "email", Properties: must(structpb.NewStruct(map[string]any{"recipients": []any{"user_1@example.com"}}))}},
 			},
 		},
 	}
@@ -2074,6 +2105,67 @@ notify:
 		{
 			Message:  `"export.attach" requires email recipients`,
 			FilePath: "/alerts/a5.yaml",
+		},
+	})
+}
+
+func TestAlertNotifyRowsLimit(t *testing.T) {
+	ctx := context.Background()
+	repo := makeRepo(t, map[string]string{
+		`rill.yaml`: ``,
+		// Limits the rows listed in notifications
+		`alerts/a1.yaml`: `
+type: alert
+query:
+  name: MetricsViewAggregation
+  args:
+    metrics_view: mv1
+notify:
+  rows_limit: 10
+  slack:
+    channels:
+      - alerts
+`,
+		// The limit can't exceed the maximum
+		`alerts/a2.yaml`: `
+type: alert
+query:
+  name: MetricsViewAggregation
+  args:
+    metrics_view: mv1
+notify:
+  rows_limit: 51
+  email:
+    recipients:
+      - user_1@example.com
+`,
+	})
+
+	resources := []*Resource{
+		{
+			Name:  ResourceName{Kind: ResourceKindAlert, Name: "a1"},
+			Paths: []string{"/alerts/a1.yaml"},
+			AlertSpec: &runtimev1.AlertSpec{
+				DisplayName:     "A1",
+				RefreshSchedule: &runtimev1.Schedule{RefUpdate: true},
+				Resolver:        "legacy_metrics",
+				ResolverProperties: must(structpb.NewStruct(map[string]any{
+					"query_name":      "MetricsViewAggregation",
+					"query_args_json": `{"metrics_view":"mv1"}`,
+				})),
+				NotifyOnFail:    true,
+				NotifyRowsLimit: 10,
+				Notifiers:       []*runtimev1.Notifier{{Connector: "slack", Properties: must(structpb.NewStruct(map[string]any{"users": []any{}, "channels": []any{"alerts"}, "webhooks": []any{}}))}},
+			},
+		},
+	}
+
+	p, err := Parse(ctx, repo, "", "", "duckdb", true)
+	require.NoError(t, err)
+	requireResourcesAndErrors(t, p, resources, []*runtimev1.ParseError{
+		{
+			Message:  `invalid value 51 for property "notify.rows_limit": must be at most 50`,
+			FilePath: "/alerts/a2.yaml",
 		},
 	})
 }
@@ -2922,6 +3014,97 @@ rows:
 	}
 }
 
+func TestAdminManagedCanvasComponents(t *testing.T) {
+	ctx := context.Background()
+
+	cases := []struct {
+		name  string
+		yaml  string
+		valid bool
+	}{
+		{
+			name: "inline components",
+			yaml: `
+type: canvas
+annotations:
+  admin_managed: "true"
+rows:
+- items:
+  - markdown:
+      content: "x"
+- tabs:
+  - label: A
+    rows:
+    - items:
+      - markdown:
+          content: "y"
+`,
+			valid: true,
+		},
+		{
+			name: "standalone component",
+			yaml: `
+type: canvas
+annotations:
+  admin_managed: "true"
+rows:
+- items:
+  - markdown:
+      content: "x"
+  - component: c1
+`,
+		},
+		{
+			name: "standalone component in a tab",
+			yaml: `
+type: canvas
+annotations:
+  admin_managed: "true"
+rows:
+- tabs:
+  - label: A
+    rows:
+    - items:
+      - component: c1
+`,
+		},
+		{
+			name: "standalone component in a canvas that is not admin-managed",
+			yaml: `
+type: canvas
+rows:
+- items:
+  - component: c1
+`,
+			valid: true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := makeRepo(t, map[string]string{
+				`rill.yaml`: ``,
+				`components/c1.yaml`: `
+type: component
+markdown:
+  content: "z"
+`,
+				`canvases/d1.yaml`: tc.yaml,
+			})
+			p, err := Parse(ctx, repo, "", "", "duckdb", true)
+			require.NoError(t, err)
+			if tc.valid {
+				require.Empty(t, p.Errors)
+				require.NotNil(t, p.Resources[ResourceName{Kind: ResourceKindCanvas, Name: "d1"}.Normalized()])
+				return
+			}
+			require.Len(t, p.Errors, 1)
+			require.Contains(t, p.Errors[0].Message, `cannot reference the component "c1"`)
+			require.Nil(t, p.Resources[ResourceName{Kind: ResourceKindCanvas, Name: "d1"}.Normalized()])
+		})
+	}
+}
+
 // TestCanvasTabNameUniqueness verifies that tab names are uniquified when labels slugify
 // to the same value, so each tab keeps a distinct URL key.
 func TestCanvasTabNameUniqueness(t *testing.T) {
@@ -3114,6 +3297,207 @@ rows:
 			require.Len(t, p.Resources, 0)
 			require.Len(t, p.Errors, 1)
 			require.Contains(t, p.Errors[0].Message, "invalid 'if'")
+		})
+	}
+}
+
+func TestCanvasContainers(t *testing.T) {
+	ctx := context.Background()
+	repo := makeRepo(t, map[string]string{
+		`rill.yaml`: ``,
+		`components/c1.yaml`: `
+type: component
+kpi:
+  metrics_view: foo
+`,
+		`canvases/d1.yaml`: `
+type: canvas
+rows:
+- items:
+  - markdown:
+      content: "Intro"
+- name: revenue_story
+  if: '{{ has "finance" .user.groups }}'
+  rows:
+  - items:
+    - markdown:
+        content: "Revenue"
+    - component: c1
+  - height: 320px
+    if: '{{ .user.admin }}'
+    items:
+    - width: 8
+      markdown:
+        content: "Margin"
+    - width: 4
+      if: "'{{ .user.domain }}' = 'acme.com'"
+      markdown:
+        content: "Costs"
+- rows:
+  - items:
+    - markdown:
+        content: "Unnamed"
+- name: later
+  rows: []
+`,
+	})
+
+	p, err := Parse(ctx, repo, "", "", "duckdb", true)
+	require.NoError(t, err)
+	require.Len(t, p.Errors, 0)
+
+	res := p.Resources[ResourceName{Kind: ResourceKindCanvas, Name: "d1"}]
+	rows := res.CanvasSpec.Rows
+	require.Len(t, rows, 4)
+
+	// A container keeps its own `if` on its row, like a tab group, and holds plain rows.
+	story := rows[1]
+	require.Equal(t, `{{ has "finance" .user.groups }}`, story.ConditionExpression)
+	require.Empty(t, story.Items)
+	require.Nil(t, story.TabGroup)
+	require.Equal(t, "revenue_story", story.Container.Name)
+	require.Len(t, story.Container.Rows, 2)
+	require.Equal(t, []*runtimev1.CanvasItem{
+		{Component: "d1--component-c1-0-0", DefinedInCanvas: true},
+		{Component: "c1"},
+	}, story.Container.Rows[0].Items)
+	require.Equal(t, uint32(320), story.Container.Rows[1].GetHeight())
+	require.Equal(t, `{{ .user.admin }}`, story.Container.Rows[1].ConditionExpression)
+	require.Equal(t, `'{{ .user.domain }}' = 'acme.com'`, story.Container.Rows[1].Items[1].ConditionExpression)
+
+	// A container's name defaults to "container-<index>", and a container may be empty.
+	require.Equal(t, "container-2", rows[2].Container.Name)
+	require.Equal(t, "d1--component-c2-0-0", rows[2].Container.Rows[0].Items[0].Component)
+	require.Equal(t, "later", rows[3].Container.Name)
+	require.Empty(t, rows[3].Container.Rows)
+
+	// The canvas references the components in its containers.
+	require.Equal(t, []ResourceName{
+		{Kind: ResourceKindComponent, Name: "c1"},
+		{Kind: ResourceKindComponent, Name: "d1--component-0-0"},
+		{Kind: ResourceKindComponent, Name: "d1--component-c1-0-0"},
+		{Kind: ResourceKindComponent, Name: "d1--component-c1-1-0"},
+		{Kind: ResourceKindComponent, Name: "d1--component-c1-1-1"},
+		{Kind: ResourceKindComponent, Name: "d1--component-c2-0-0"},
+	}, res.Refs)
+
+	// Inline components in a container inherit its `if`, along with those of their row and item.
+	component := func(name string) *runtimev1.ComponentSpec {
+		return p.Resources[ResourceName{Kind: ResourceKindComponent, Name: name}].ComponentSpec
+	}
+	require.Equal(t, `{{ has "finance" .user.groups }}`, component("d1--component-c1-0-0").ConditionExpression)
+	require.Equal(t, `({{ has "finance" .user.groups }}) AND ({{ .user.admin }})`, component("d1--component-c1-1-0").ConditionExpression)
+	require.Equal(t, `({{ has "finance" .user.groups }}) AND ({{ .user.admin }}) AND ('{{ .user.domain }}' = 'acme.com')`, component("d1--component-c1-1-1").ConditionExpression)
+	require.Equal(t, "", component("d1--component-c2-0-0").ConditionExpression)
+	// Components defined in their own file don't inherit a container's condition.
+	require.Equal(t, "", component("c1").ConditionExpression)
+}
+
+func TestCanvasContainerErrors(t *testing.T) {
+	ctx := context.Background()
+
+	cases := []struct {
+		name    string
+		yaml    string
+		wantErr string
+	}{
+		{
+			name: "container in a container",
+			yaml: `
+type: canvas
+rows:
+- name: outer
+  rows:
+  - name: inner
+    rows: []
+`,
+			wantErr: "containers cannot be nested",
+		},
+		{
+			name: "items and rows together",
+			yaml: `
+type: canvas
+rows:
+- items:
+  - markdown:
+      content: "x"
+  rows: []
+`,
+			wantErr: "cannot define more than one of 'items', 'tabs' and 'rows'",
+		},
+		{
+			name: "tabs and rows together",
+			yaml: `
+type: canvas
+rows:
+- tabs:
+  - label: A
+    rows: []
+  rows: []
+`,
+			wantErr: "cannot define more than one of 'items', 'tabs' and 'rows'",
+		},
+		{
+			name: "container in a tab",
+			yaml: `
+type: canvas
+rows:
+- tabs:
+  - label: A
+    rows:
+    - rows: []
+`,
+			wantErr: "containers cannot be nested",
+		},
+		{
+			name: "tab group in a container",
+			yaml: `
+type: canvas
+rows:
+- rows:
+  - tabs:
+    - label: A
+      rows: []
+`,
+			wantErr: "tab groups cannot be nested",
+		},
+		{
+			name: "duplicate names across a tab group and a container",
+			yaml: `
+type: canvas
+rows:
+- name: story
+  tabs:
+  - label: A
+    rows: []
+- name: story
+  rows: []
+`,
+			wantErr: `duplicate name "story"`,
+		},
+		{
+			name: "invalid if on a container",
+			yaml: `
+type: canvas
+rows:
+- if: '{{ has "finance" .user.groups'
+  rows: []
+`,
+			wantErr: "invalid 'if' for row 0",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := makeRepo(t, map[string]string{
+				`rill.yaml`:        ``,
+				`canvases/d1.yaml`: tc.yaml,
+			})
+			p, err := Parse(ctx, repo, "", "", "duckdb", true)
+			require.NoError(t, err)
+			require.Len(t, p.Resources, 0)
+			require.Len(t, p.Errors, 1)
+			require.Contains(t, p.Errors[0].Message, tc.wantErr)
 		})
 	}
 }
@@ -4107,6 +4491,303 @@ light:
 				},
 			},
 		},
+		{
+			name: "variables nested under variables",
+			yaml: `
+type: theme
+light:
+  primary: red
+  variables:
+    surface-background: "#f8fafc"
+    fg-primary: "#0f172a"
+    color-sequential-1: "hsl(211deg 79% 94%)"
+dark:
+  variables:
+    surface-background: "#0f172a"
+`,
+			expectedSpec: &runtimev1.ThemeSpec{
+				Light: &runtimev1.ThemeColors{
+					Primary: "red",
+					Variables: map[string]string{
+						"surface-background": "#f8fafc",
+						"fg-primary":         "#0f172a",
+						"color-sequential-1": "hsl(211deg 79% 94%)",
+					},
+				},
+				Dark: &runtimev1.ThemeColors{
+					Variables: map[string]string{
+						"surface-background": "#0f172a",
+					},
+				},
+			},
+		},
+		{
+			name: "nested and flat variables are merged, nested wins",
+			yaml: `
+type: theme
+light:
+  primary: red
+  secondary: green
+  surface-card: white
+  border: gray
+  variables:
+    primary: blue
+    border: black
+    fg-muted: silver
+`,
+			expectedSpec: &runtimev1.ThemeSpec{
+				Light: &runtimev1.ThemeColors{
+					Primary:   "blue",
+					Secondary: "green",
+					Variables: map[string]string{
+						"surface-card": "white",
+						"border":       "black",
+						"fg-muted":     "silver",
+					},
+				},
+			},
+		},
+		{
+			name: "deprecated names are mapped across nested and flat variables",
+			yaml: `
+type: theme
+light:
+  surface-subtle: white
+  variables:
+    background: blue
+    card: yellow
+`,
+			expectedSpec: &runtimev1.ThemeSpec{
+				Light: &runtimev1.ThemeColors{
+					Variables: map[string]string{
+						"surface-subtle": "white",
+						"surface-card":   "yellow",
+					},
+				},
+			},
+		},
+		{
+			name: "unknown name under variables",
+			yaml: `
+type: theme
+light:
+  variables:
+    surface-background: white
+    unrecognised: blue
+`,
+			expectError: true,
+			errorMsg:    `invalid CSS variable: "unrecognised"`,
+		},
+		{
+			name: "invalid color under variables",
+			yaml: `
+type: theme
+dark:
+  variables:
+    fg-primary: gren
+`,
+			expectError: true,
+			errorMsg:    `invalid dark theme: invalid value "gren" for CSS variable "fg-primary"`,
+		},
+		{
+			name: "radius accepts lengths",
+			yaml: `
+type: theme
+light:
+  radius: 0.5rem
+dark:
+  variables:
+    radius: 0
+`,
+			expectedSpec: &runtimev1.ThemeSpec{
+				Light: &runtimev1.ThemeColors{
+					Variables: map[string]string{"radius": "0.5rem"},
+				},
+				Dark: &runtimev1.ThemeColors{
+					Variables: map[string]string{"radius": "0px"},
+				},
+			},
+		},
+		{
+			name: "radius in pixels",
+			yaml: `
+type: theme
+light:
+  radius: 12PX
+`,
+			expectedSpec: &runtimev1.ThemeSpec{
+				Light: &runtimev1.ThemeColors{
+					Variables: map[string]string{"radius": "12px"},
+				},
+			},
+		},
+		{
+			name: "radius without a unit",
+			yaml: `
+type: theme
+light:
+  radius: 8
+`,
+			expectError: true,
+			errorMsg:    `invalid value "8" for CSS variable "radius": must be a length in px, rem or em`,
+		},
+		{
+			name: "radius as a percentage",
+			yaml: `
+type: theme
+light:
+  variables:
+    radius: 50%
+`,
+			expectError: true,
+			errorMsg:    `invalid value "50%" for CSS variable "radius"`,
+		},
+		{
+			name: "radius as a color",
+			yaml: `
+type: theme
+light:
+  radius: red
+`,
+			expectError: true,
+			errorMsg:    `invalid value "red" for CSS variable "radius"`,
+		},
+		{
+			name: "length for a color variable",
+			yaml: `
+type: theme
+light:
+  border: 1px
+`,
+			expectError: true,
+			errorMsg:    `invalid value "1px" for CSS variable "border"`,
+		},
+		{
+			name: "font with files and chrome tokens",
+			yaml: `
+type: theme
+font:
+  family: Brand Sans
+  files:
+    - path: public/BrandSans-Regular.woff2
+    - path: /public/fonts/BrandSans-Italic.otf
+      weight: 700
+      style: italic
+    - path: public/BrandSans-Variable.ttf
+      weight: 100 900
+chrome:
+  border_width: 0
+  font_size: 13px
+  font_weight: 600
+light:
+  primary: red
+`,
+			expectError: false,
+			expectedSpec: &runtimev1.ThemeSpec{
+				Light: &runtimev1.ThemeColors{
+					Primary:   "red",
+					Variables: map[string]string{},
+				},
+				Font: &runtimev1.ThemeFont{
+					Family: "Brand Sans",
+					Files: []*runtimev1.ThemeFontFile{
+						{Path: "public/BrandSans-Regular.woff2", WeightMin: 400, WeightMax: 400},
+						{Path: "public/fonts/BrandSans-Italic.otf", WeightMin: 700, WeightMax: 700, Italic: true},
+						{Path: "public/BrandSans-Variable.ttf", WeightMin: 100, WeightMax: 900},
+					},
+				},
+				Chrome: &runtimev1.ThemeChrome{
+					BorderWidthPx: asPtr(uint32(0)),
+					FontSizePx:    asPtr(uint32(13)),
+					FontWeight:    asPtr(uint32(600)),
+				},
+			},
+		},
+		{
+			name: "generic font family with legacy colors",
+			yaml: `
+type: theme
+colors:
+  primary: red
+font:
+  family: system-ui
+`,
+			expectError: false,
+			expectedSpec: &runtimev1.ThemeSpec{
+				PrimaryColor:    &runtimev1.Color{Red: 1, Alpha: 1},
+				PrimaryColorRaw: "red",
+				Font:            &runtimev1.ThemeFont{Family: "system-ui"},
+			},
+		},
+		{
+			name: "font family with CSS syntax should fail",
+			yaml: `
+type: theme
+font:
+  family: "Brand Sans, sans-serif; } body { display: none"
+`,
+			expectError: true,
+			errorMsg:    "invalid font: invalid family",
+		},
+		{
+			name: "font file outside a public path should fail",
+			yaml: `
+type: theme
+font:
+  family: Brand Sans
+  files:
+    - path: public/../models/BrandSans.woff2
+`,
+			expectError: true,
+			errorMsg:    `invalid font: files[0]: path "public/../models/BrandSans.woff2" must be inside a public path (public)`,
+		},
+		{
+			name: "font file that is not a font should fail",
+			yaml: `
+type: theme
+font:
+  family: Brand Sans
+  files:
+    - path: public/logo.svg
+`,
+			expectError: true,
+			errorMsg:    "must be a .woff2, .woff, .ttf or .otf file",
+		},
+		{
+			name: "font file with an invalid weight should fail",
+			yaml: `
+type: theme
+font:
+  family: Brand Sans
+  files:
+    - path: public/BrandSans.woff2
+      weight: 900 100
+`,
+			expectError: true,
+			errorMsg:    `invalid font: files[0]: invalid weight "900 100"`,
+		},
+		{
+			name: "files for a generic font family should fail",
+			yaml: `
+type: theme
+font:
+  family: sans-serif
+  files:
+    - path: public/BrandSans.woff2
+`,
+			expectError: true,
+			errorMsg:    `the generic family "sans-serif" is provided by the browser and can't have files`,
+		},
+		{
+			name: "chrome token out of range should fail",
+			yaml: `
+type: theme
+chrome:
+  border_width: 40px
+`,
+			expectError: true,
+			errorMsg:    `invalid chrome: invalid border_width "40px": must be between 0px and 8px`,
+		},
 	}
 
 	for _, tt := range tests {
@@ -4155,4 +4836,127 @@ func must[T any](v T, err error) T {
 		panic(err)
 	}
 	return v
+}
+
+// TestTemplatesRejectProjectVariables verifies that templates whose results are served to viewers or that users write can't reference project variables,
+// which commonly hold secrets, or the full template data that includes them: canvas component properties and `if` conditions, standalone components, alerts, reports and custom APIs.
+// Models, which the server resolves on the project's behalf, may reference them.
+func TestTemplatesRejectProjectVariables(t *testing.T) {
+	ctx := context.Background()
+	repo := makeRepo(t, map[string]string{
+		`rill.yaml`: ``,
+		`canvases/markdown.yaml`: `
+type: canvas
+rows:
+- items:
+  - markdown:
+      content: "Region: {{ .env.region }}"
+`,
+		`canvases/chart.yaml`: `
+type: canvas
+rows:
+- items:
+  - custom_chart:
+      metrics_sql: "SELECT count FROM {{ .env.mv }}"
+      vega_spec: "{}"
+`,
+		`canvases/nested.yaml`: `
+type: canvas
+rows:
+- items:
+  - markdown:
+      content: '{{ metrics_sql "SELECT count FROM {{ .env.mv }}" }}'
+`,
+		`canvases/condition.yaml`: `
+type: canvas
+rows:
+- items:
+  - kpi:
+      metrics_view: mv1
+      measure: count
+    if: '{{ eq .env.secret "guess" }}'
+`,
+		`components/standalone.yaml`: `
+type: component
+markdown:
+  content: '{{ env "secret" }}'
+`,
+		// Uses the full template data without naming the variables; it is rejected too, since the data includes them.
+		`canvases/root.yaml`: `
+type: canvas
+rows:
+- items:
+  - markdown:
+      content: 'Hello {{ index . "user" "email" }}'
+`,
+		`alerts/a.yaml`: `
+type: alert
+display_name: Alert
+refs:
+- type: MetricsView
+  name: mv1
+watermark: inherit
+intervals:
+  duration: P1D
+data:
+  metrics_sql: "SELECT count FROM mv1 WHERE country = '{{ .env.secret }}'"
+notify:
+  email:
+    recipients:
+      - user_1@example.com
+`,
+		`reports/r.yaml`: `
+type: report
+display_name: Report
+refresh:
+  cron: 0 * * * *
+data:
+  sql: "SELECT '{{ .env.secret }}' AS v"
+export:
+  format: csv
+notify:
+  email:
+    recipients:
+      - user_1@example.com
+`,
+		`apis/a.yaml`: `
+type: api
+sql: "SELECT '{{ .env.secret }}' AS v"
+`,
+		// Allowed: user attributes and metrics queries in dashboards, and models the server resolves on the project's behalf.
+		`canvases/ok.yaml`: `
+type: canvas
+rows:
+- items:
+  - markdown:
+      content: 'Hello {{ .user.name }}: {{ metrics_sql "SELECT count FROM mv1" }}'
+    if: '{{ .user.admin }}'
+`,
+		`models/ok.sql`: `SELECT '{{ .env.secret }}' AS v`,
+	})
+
+	p, err := Parse(ctx, repo, "", "", "duckdb", true)
+	require.NoError(t, err)
+
+	wantErrors := map[string]string{
+		"/canvases/markdown.yaml":     `templates in component properties can't access project variables (".env") or the full template data ("." or "$")`,
+		"/canvases/chart.yaml":        `templates in component properties can't access project variables (".env") or the full template data ("." or "$")`,
+		"/canvases/nested.yaml":       `templates in component properties can't access project variables (".env") or the full template data ("." or "$")`,
+		"/canvases/condition.yaml":    `"if" conditions can't access project variables (".env") or the full template data ("." or "$")`,
+		"/components/standalone.yaml": `templates in component properties can't access project variables (".env") or the full template data ("." or "$")`,
+		"/canvases/root.yaml":         `templates in component properties can't access project variables (".env") or the full template data ("." or "$")`,
+		"/alerts/a.yaml":              `templates in alert properties can't access project variables (".env") or the full template data ("." or "$")`,
+		"/reports/r.yaml":             `templates in report properties can't access project variables (".env") or the full template data ("." or "$")`,
+		"/apis/a.yaml":                `templates in API properties can't access project variables (".env") or the full template data ("." or "$")`,
+	}
+	gotErrors := make(map[string]string)
+	for _, e := range p.Errors {
+		gotErrors[e.FilePath] = e.Message
+	}
+	for path, want := range wantErrors {
+		require.Contains(t, gotErrors[path], want, "for path %q", path)
+	}
+	require.NotContains(t, gotErrors, "/canvases/ok.yaml")
+	require.NotContains(t, gotErrors, "/models/ok.sql")
+	require.Len(t, gotErrors, len(wantErrors))
 }

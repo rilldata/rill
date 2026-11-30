@@ -2,6 +2,7 @@ import {
   itemsInTag,
   type TagIndex,
 } from "@rilldata/web-common/components/menu/tag-utils";
+import { buildExpandKey } from "@rilldata/web-common/features/dashboards/pivot/pivot-expand-keys";
 import { getValuesForExpandedKey } from "@rilldata/web-common/features/dashboards/pivot/pivot-expansion";
 import {
   createAndExpression,
@@ -41,6 +42,7 @@ import {
   getDimensionEntriesForPath,
   getRowLevelKeys,
 } from "./pivot-row-levels";
+import { canSortPivotBy } from "./pivot-sorting";
 import type { EphemeralMeasureDef } from "@rilldata/web-common/features/dashboards/ephemeral-measures/types";
 import {
   applyExactMeasures,
@@ -167,6 +169,22 @@ export function getTimeForQuery(
   });
 
   return { start: timeStart, end: timeEnd };
+}
+
+/**
+ * Time filter spanning the given buckets of a time dimension,
+ * from the first bucket through the end of the last one.
+ */
+export function getTimeFilterSpanningValues(
+  dimension: string,
+  values: string[],
+): TimeFilters {
+  const dates = values.map((d) => new Date(d).getTime());
+  return {
+    timeStart: new Date(Math.min(...dates)).toISOString(),
+    timeEnd: new Date(Math.max(...dates)).toISOString(),
+    interval: getTimeGrainFromDimension(dimension),
+  };
 }
 
 /**
@@ -467,8 +485,11 @@ export function getSortForAccessor(
     end: config.time.timeEnd,
   };
 
-  // Return un-changed filter if no sorting is applied or in flat mode
-  if (config.pivot?.sorting?.length === 0 || config.isFlat) {
+  const sorting = config.pivot?.sorting?.[0];
+  // No sort to apply for a flat table (its cell query sorts) or when the
+  // sort's field is no longer in the pivot: a sort outlives its field in
+  // URLs, bookmarks and reports, and the runtime rejects unknown names.
+  if (!sorting || config.isFlat || !canSortPivotBy(sorting.id, config)) {
     return {
       sortPivotBy,
       timeRange: defaultTimeRange,
@@ -476,7 +497,7 @@ export function getSortForAccessor(
   }
 
   const { rowDimensionNames, measureNames } = config;
-  const accessor = config.pivot.sorting[0].id;
+  const accessor = sorting.id;
 
   // For the first column, the accessor is the row dimension name, or the
   // shared row-header key when measures are on rows
@@ -484,7 +505,7 @@ export function getSortForAccessor(
   if (firstDimension === accessor || accessor === PIVOT_ROW_HEADER_KEY) {
     sortPivotBy = [
       {
-        desc: config.pivot.sorting[0].desc,
+        desc: sorting.desc,
         name: anchorDimension,
       },
     ];
@@ -507,7 +528,7 @@ export function getSortForAccessor(
   if (measureNames.includes(accessor) || rowTotalMeasure) {
     sortPivotBy = [
       {
-        desc: config.pivot.sorting[0].desc,
+        desc: sorting.desc,
         name: rowTotalMeasure ?? accessor,
       },
     ];
@@ -529,7 +550,7 @@ export function getSortForAccessor(
   if (measureName) {
     sortPivotBy = [
       {
-        desc: config.pivot.sorting[0].desc,
+        desc: sorting.desc,
         name: measureName,
       },
     ];
@@ -640,6 +661,23 @@ export function canEnablePivotComparison(
   return true;
 }
 
+/**
+ * Whether the pivot's fields show any data: a measure, or row dimensions without column dimensions.
+ * It takes the counts after a flat table's dimension columns are moved into rows, as `getPivotConfig` does.
+ */
+export function pivotShowsData({
+  rowDimensions,
+  columnDimensions,
+  measures,
+}: {
+  rowDimensions: number;
+  columnDimensions: number;
+  measures: number;
+}): boolean {
+  if (measures > 0) return true;
+  return rowDimensions > 0 && columnDimensions === 0;
+}
+
 export function getSortFilteredMeasureBody(
   measureBody: V1MetricsViewAggregationMeasure[],
   sortPivotBy: V1MetricsViewAggregationSort[],
@@ -666,21 +704,21 @@ export function getValuesForFlatTable(
   rowDimensions: string[],
   rowId: string,
 ): string[] {
-  const dimensionValues: string[] = [];
   // The totals row is not part of the table data and has no dimension values.
-  if (rowId === PIVOT_TOTALS_ROW_ID) return dimensionValues;
+  if (rowId === PIVOT_TOTALS_ROW_ID) return [];
 
-  const row = tableData?.[parseInt(rowId, 10)];
-  if (!row) return dimensionValues;
+  const row = tableData?.find(
+    (candidate) =>
+      buildExpandKey(
+        rowDimensions,
+        rowDimensions.map((dim) => candidate[dim]),
+      ) === rowId,
+  );
+  if (!row) return [];
 
-  // For flat tables, collect all dimension values in order
-  rowDimensions.forEach((dim) => {
-    if (dim in row) {
-      dimensionValues.push(row[dim] as string);
-    }
-  });
-
-  return dimensionValues;
+  return rowDimensions
+    .filter((dim) => dim in row)
+    .map((dim) => row[dim] as string);
 }
 
 /**
@@ -696,7 +734,7 @@ export function getValuesForFlatTable(
  * merge config.whereFilter themselves.
  *
  * Every public getFiltersFor* function delegates here after extracting its
- * dimension entries from whichever data source it uses (positional rowId,
+ * dimension entries from whichever data source it uses (value-based rowId,
  * direct rowData, column header path, etc.).
  */
 export function buildPivotFilter(
@@ -932,6 +970,20 @@ export function replaceZoneCleaningOther(
     zone: newItems,
     other: otherZoneItems.filter((c) => !ids.has(c.id)),
   };
+}
+
+/**
+ * The row levels of a nested pivot's rows zone, in nesting order. Measures in
+ * the rows are one level in front of the row dimensions, whatever their
+ * number (see pivot-row-levels.ts); it is keyed like the row header they share.
+ */
+export function getPivotRowLevels(
+  rows: PivotChipData[],
+): Pick<PivotChipData, "id" | "type">[] {
+  const { dimension: dimensions, measure: measures } = splitPivotChips(rows);
+  return measures.length
+    ? [{ id: PIVOT_ROW_HEADER_KEY, type: PivotChipType.Measure }, ...dimensions]
+    : dimensions;
 }
 
 /**

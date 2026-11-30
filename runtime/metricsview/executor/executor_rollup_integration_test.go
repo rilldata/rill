@@ -9,6 +9,7 @@ import (
 	"github.com/rilldata/rill/runtime"
 	"github.com/rilldata/rill/runtime/metricsview"
 	"github.com/rilldata/rill/runtime/metricsview/executor"
+	"github.com/rilldata/rill/runtime/metricsview/metricssql"
 	"github.com/rilldata/rill/runtime/testruntime"
 	"github.com/stretchr/testify/require"
 
@@ -60,6 +61,7 @@ SELECT date_trunc('month', timestamp) AS timestamp, publisher, domain,
 	SUM(impressions) AS impressions, SUM(clicks) AS clicks
 FROM base_events GROUP BY 1, 2, 3
 `,
+		// The rollups list the time dimension, like rollups with default or '*' dimensions do; it must still not be treated as a regular rollup dimension.
 		"metrics_views/mv.yaml": `
 type: metrics_view
 version: 1
@@ -81,6 +83,7 @@ rollups:
   - model: rollup_day
     time_grain: day
     dimensions:
+      - timestamp
       - publisher
       - domain
     measures:
@@ -89,6 +92,7 @@ rollups:
   - model: rollup_week
     time_grain: week
     dimensions:
+      - timestamp
       - publisher
       - domain
     measures:
@@ -97,6 +101,7 @@ rollups:
   - model: rollup_month
     time_grain: month
     dimensions:
+      - timestamp
       - publisher
       - domain
     measures:
@@ -795,6 +800,251 @@ explore:
 		})
 	})
 
+	t.Run("where_time_bounds", func(t *testing.T) {
+		// Queries compiled from metrics SQL (e.g. custom APIs) bound time in the WHERE clause instead of the time range.
+		// Simple `>=` and `<` bounds on the primary time dimension are moved into the time range, so they route like it.
+		// Other references to the time dimension stay in the WHERE, where the rollup's WHERE dimension check rejects them.
+		whereQuery := func(t *testing.T, filter string, grain metricsview.TimeGrain) *metricsview.Query {
+			where, err := metricssql.ParseFilter(filter)
+			require.NoError(t, err)
+			qry := &metricsview.Query{
+				Dimensions: []metricsview.Dimension{{Name: "publisher"}},
+				Measures:   []metricsview.Measure{{Name: "total_impressions"}},
+				Where:      where,
+			}
+			if grain != metricsview.TimeGrainUnspecified {
+				// Not named "timestamp": a computed dimension with that name would shadow the time dimension in the WHERE
+				qry.Dimensions = append(qry.Dimensions, metricsview.Dimension{Name: "time_bucket", Compute: &metricsview.DimensionCompute{TimeFloor: &metricsview.DimensionComputeTimeFloor{Dimension: "timestamp", Grain: grain}}})
+			}
+			return qry
+		}
+
+		cases := []struct {
+			name   string
+			filter string
+			grain  metricsview.TimeGrain
+			want   string
+		}{
+			{
+				name:   "aligned_bounds_select_daily",
+				filter: "timestamp >= '2024-01-01T00:00:00Z' AND timestamp < '2024-01-15T00:00:00Z'",
+				grain:  metricsview.TimeGrainDay,
+				want:   rollupTestDailyTable,
+			},
+			{
+				name:   "aligned_bounds_select_coarsest",
+				filter: "timestamp >= '2024-01-01T00:00:00Z' AND timestamp < '2024-02-01T00:00:00Z'",
+				want:   rollupTestMonthTable,
+			},
+			{
+				name:   "mirrored_bounds_with_other_filter",
+				filter: "'2024-01-01T00:00:00Z' <= timestamp AND publisher = 'Google' AND '2024-01-15T00:00:00Z' > timestamp",
+				grain:  metricsview.TimeGrainDay,
+				want:   rollupTestDailyTable,
+			},
+			{
+				name:   "start_not_aligned",
+				filter: "timestamp >= '2024-01-15T12:00:00Z' AND timestamp < '2024-02-01T00:00:00Z'",
+				want:   rollupTestBaseTable,
+			},
+			{
+				name:   "end_not_aligned",
+				filter: "timestamp >= '2024-01-01T00:00:00Z' AND timestamp < '2024-01-15T12:00:00Z'",
+				want:   rollupTestBaseTable,
+			},
+			{
+				name:   "exclusive_start",
+				filter: "timestamp > '2024-01-01T00:00:00Z' AND timestamp < '2024-02-01T00:00:00Z'",
+				want:   rollupTestBaseTable,
+			},
+			{
+				name:   "inclusive_end",
+				filter: "timestamp >= '2024-01-01T00:00:00Z' AND timestamp <= '2024-02-01T00:00:00Z'",
+				want:   rollupTestBaseTable,
+			},
+			{
+				name:   "or_condition",
+				filter: "timestamp >= '2024-01-01T00:00:00Z' OR publisher = 'Google'",
+				want:   rollupTestBaseTable,
+			},
+			{
+				name:   "zero_offset",
+				filter: "timestamp >= '2024-01-01T00:00:00+00:00' AND timestamp < '2024-01-15T00:00:00+00:00'",
+				grain:  metricsview.TimeGrainDay,
+				want:   rollupTestDailyTable,
+			},
+			{
+				name:   "value_without_zone",
+				filter: "timestamp >= '2024-01-01' AND timestamp < '2024-02-01'",
+				want:   rollupTestBaseTable,
+			},
+			{
+				// The weekly rollup only covers Jan and Feb, so it must be rejected for a March window
+				name:   "not_covered_by_weekly",
+				filter: "timestamp >= '2024-03-04T00:00:00Z' AND timestamp < '2024-03-25T00:00:00Z'",
+				grain:  metricsview.TimeGrainWeek,
+				want:   rollupTestDailyTable,
+			},
+			{
+				// An open end must still be covered up to the base table's max
+				name:   "open_end_not_covered_by_weekly",
+				filter: "timestamp >= '2024-01-01T00:00:00Z'",
+				grain:  metricsview.TimeGrainWeek,
+				want:   rollupTestDailyTable,
+			},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				e := newRollupTestExecutor(t, rt, instanceID)
+				defer e.Close()
+
+				table := queryAndGetTable(t, e, whereQuery(t, tc.filter, tc.grain))
+				require.Equal(t, tc.want, table)
+			})
+		}
+
+		t.Run("computed_dimension_shadows_time_falls_to_base", func(t *testing.T) {
+			e := newRollupTestExecutor(t, rt, instanceID)
+			defer e.Close()
+
+			// The WHERE filters on the computed month dimension named "timestamp", not on the raw time column
+			qry := whereQuery(t, "timestamp >= '2024-01-01T00:00:00Z' AND timestamp < '2024-02-01T00:00:00Z'", metricsview.TimeGrainUnspecified)
+			qry.Dimensions = append(qry.Dimensions, metricsview.Dimension{Name: "timestamp", Compute: &metricsview.DimensionCompute{TimeFloor: &metricsview.DimensionComputeTimeFloor{Dimension: "timestamp", Grain: metricsview.TimeGrainMonth}}})
+			require.Equal(t, rollupTestBaseTable, queryAndGetTable(t, e, qry))
+		})
+
+		t.Run("subquery_falls_to_base", func(t *testing.T) {
+			e := newRollupTestExecutor(t, rt, instanceID)
+			defer e.Close()
+
+			// The subquery inherits the (empty) time range but not the WHERE bounds, so it scans all time
+			qry := whereQuery(t, "timestamp >= '2024-01-01T00:00:00Z' AND timestamp < '2024-02-01T00:00:00Z'", metricsview.TimeGrainUnspecified)
+			qry.Where = &metricsview.Expression{Condition: &metricsview.Condition{
+				Operator: metricsview.OperatorAnd,
+				Expressions: []*metricsview.Expression{
+					qry.Where,
+					{Condition: &metricsview.Condition{
+						Operator: metricsview.OperatorIn,
+						Expressions: []*metricsview.Expression{
+							{Name: "publisher"},
+							{Subquery: &metricsview.Subquery{
+								Dimension: metricsview.Dimension{Name: "publisher"},
+								Where:     &metricsview.Expression{Condition: &metricsview.Condition{Operator: metricsview.OperatorEq, Expressions: []*metricsview.Expression{{Name: "domain"}, {Value: "news.com"}}}},
+							}},
+						},
+					}},
+				},
+			}}
+			require.Equal(t, rollupTestBaseTable, queryAndGetTable(t, e, qry))
+		})
+
+		t.Run("having_subquery_falls_to_base", func(t *testing.T) {
+			e := newRollupTestExecutor(t, rt, instanceID)
+			defer e.Close()
+
+			// Like WHERE subqueries, HAVING subqueries inherit the (empty) time range but not the WHERE bounds
+			qry := whereQuery(t, "timestamp >= '2024-01-01T00:00:00Z' AND timestamp < '2024-02-01T00:00:00Z'", metricsview.TimeGrainUnspecified)
+			qry.Having = &metricsview.Expression{Condition: &metricsview.Condition{
+				Operator: metricsview.OperatorIn,
+				Expressions: []*metricsview.Expression{
+					{Name: "publisher"},
+					{Subquery: &metricsview.Subquery{
+						Dimension: metricsview.Dimension{Name: "publisher"},
+						Where:     &metricsview.Expression{Condition: &metricsview.Condition{Operator: metricsview.OperatorEq, Expressions: []*metricsview.Expression{{Name: "domain"}, {Value: "news.com"}}}},
+					}},
+				},
+			}}
+			require.Equal(t, rollupTestBaseTable, queryAndGetTable(t, e, qry))
+		})
+
+		t.Run("where_spine_falls_to_base", func(t *testing.T) {
+			e := newRollupTestExecutor(t, rt, instanceID)
+			defer e.Close()
+
+			// A WHERE spine applies its own filter and the (empty) time range, not the WHERE bounds
+			qry := whereQuery(t, "timestamp >= '2024-01-01T00:00:00Z' AND timestamp < '2024-02-01T00:00:00Z'", metricsview.TimeGrainUnspecified)
+			qry.Spine = &metricsview.Spine{Where: &metricsview.WhereSpine{Expression: &metricsview.Expression{Condition: &metricsview.Condition{
+				Operator:    metricsview.OperatorIn,
+				Expressions: []*metricsview.Expression{{Name: "publisher"}, {Value: "Google"}, {Value: "Facebook"}},
+			}}}}
+			require.Equal(t, rollupTestBaseTable, queryAndGetTable(t, e, qry))
+		})
+
+		t.Run("non_utc_offset_matches_base", func(t *testing.T) {
+			e := newRollupTestExecutor(t, rt, instanceID)
+			defer e.Close()
+			ctx := context.Background()
+
+			// 01:00+01:00 is midnight UTC. Moved into the time range, the bounds are passed as typed timestamps, so the offset is honored
+			// (DuckDB ignores it when comparing a string with a TIMESTAMP column, which would select February's bucket instead).
+			qry := whereQuery(t, "timestamp >= '2024-01-01T01:00:00+01:00' AND timestamp < '2024-02-01T01:00:00+01:00'", metricsview.TimeGrainUnspecified)
+			qry.Dimensions = nil
+			res, err := e.Query(ctx, qry, nil)
+			require.NoError(t, err)
+			defer res.Close()
+			require.Equal(t, rollupTestMonthTable, e.LatestQueryTable())
+
+			var impressions float64
+			require.True(t, res.Next())
+			require.NoError(t, res.Scan(&impressions))
+			require.NoError(t, res.Err())
+			// January: 744 hours * 10 impressions
+			require.Equal(t, float64(7440), impressions)
+		})
+
+		t.Run("plain_time_dimension_falls_to_base", func(t *testing.T) {
+			e := newRollupTestExecutor(t, rt, instanceID)
+			defer e.Close()
+
+			// The rollup's time column is truncated to its grain, so it can't serve the raw time dimension
+			qry := &metricsview.Query{
+				Dimensions: []metricsview.Dimension{{Name: "timestamp"}},
+				Measures:   []metricsview.Measure{{Name: "total_impressions"}},
+				TimeRange: &metricsview.TimeRange{
+					Start: time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC),
+					End:   time.Date(2024, 2, 1, 0, 0, 0, 0, time.UTC),
+				},
+			}
+			require.Equal(t, rollupTestBaseTable, queryAndGetTable(t, e, qry))
+		})
+
+		t.Run("with_time_range_falls_to_base", func(t *testing.T) {
+			e := newRollupTestExecutor(t, rt, instanceID)
+			defer e.Close()
+
+			// WHERE bounds are only moved when the query has no time range.
+			// Here the time range alone would be eligible, but the unaligned WHERE start stays in the WHERE, so the rollup must not be used.
+			qry := whereQuery(t, "timestamp >= '2024-01-15T12:00:00Z' AND timestamp < '2024-02-01T00:00:00Z'", metricsview.TimeGrainUnspecified)
+			qry.TimeRange = &metricsview.TimeRange{
+				Start: time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC),
+				End:   time.Date(2024, 2, 1, 0, 0, 0, 0, time.UTC),
+			}
+			require.Equal(t, rollupTestBaseTable, queryAndGetTable(t, e, qry))
+		})
+
+		t.Run("matches_time_range_result", func(t *testing.T) {
+			e := newRollupTestExecutor(t, rt, instanceID)
+			defer e.Close()
+			ctx := context.Background()
+
+			qry := whereQuery(t, "timestamp >= '2024-01-01T00:00:00Z' AND timestamp < '2024-02-01T00:00:00Z' AND publisher = 'Google'", metricsview.TimeGrainUnspecified)
+			res, err := e.Query(ctx, qry, nil)
+			require.NoError(t, err)
+			defer res.Close()
+			require.Equal(t, rollupTestMonthTable, e.LatestQueryTable())
+
+			var publisher string
+			var impressions float64
+			require.True(t, res.Next())
+			require.NoError(t, res.Scan(&publisher, &impressions))
+			require.False(t, res.Next())
+			require.NoError(t, res.Err())
+			require.Equal(t, "Google", publisher)
+			// Same as no_grain_with_filter_correctness, which uses a time range
+			require.Equal(t, float64(2480), impressions)
+		})
+	})
+
 	t.Run("no_time_range_checks_coverage", func(t *testing.T) {
 		t.Run("prefers_widest_range_over_coarsest_grain", func(t *testing.T) {
 			// Base table spans 2024-01-01..2024-03-31. Monthly rollup A (idx 0) has extra
@@ -989,6 +1239,70 @@ explore:
 			table := queryAndGetTable(t, e, qry)
 			require.Equal(t, rollupTestBaseTable, table)
 		})
+	})
+
+	t.Run("base_row_at_rollup_end", func(t *testing.T) {
+		// The base table has one row per day at midnight, from Monday Jan 1 to Monday Jan 8.
+		// The weekly rollup only has the week of Jan 1, so its effective end (Jan 8) equals the base table's last row.
+		// Any range that includes that row must not use the rollup.
+		files := map[string]string{
+			"rill.yaml": "",
+			"models/base_events.sql": `
+SELECT ts AS timestamp, 10 AS impressions
+FROM generate_series(TIMESTAMP '2024-01-01 00:00:00', TIMESTAMP '2024-01-08 00:00:00', INTERVAL '1 DAY') t(ts)
+`,
+			"models/rollup_week.sql": `
+SELECT date_trunc('week', timestamp) AS timestamp, SUM(impressions) AS impressions
+FROM base_events WHERE timestamp < TIMESTAMP '2024-01-08' GROUP BY 1
+`,
+			"metrics_views/mv.yaml": `
+type: metrics_view
+version: 1
+model: base_events
+timeseries: timestamp
+measures:
+  - name: total_impressions
+    expression: 'SUM("impressions")'
+rollups:
+  - model: rollup_week
+    time_grain: week
+    measures: [total_impressions]
+explore:
+  skip: true
+`,
+		}
+		customRT, customID := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{Files: files})
+		testruntime.RequireReconcileState(t, customRT, customID, 4, 0, 0)
+
+		jan1 := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
+		jan8 := time.Date(2024, 1, 8, 0, 0, 0, 0, time.UTC)
+		jan15 := time.Date(2024, 1, 15, 0, 0, 0, 0, time.UTC)
+		cases := []struct {
+			name      string
+			timeRange *metricsview.TimeRange
+			want      string
+		}{
+			{name: "no_time_range", timeRange: nil, want: "base_events"},
+			{name: "open_end", timeRange: &metricsview.TimeRange{Start: jan1}, want: "base_events"},
+			{name: "end_past_data", timeRange: &metricsview.TimeRange{Start: jan1, End: jan15}, want: "base_events"},
+			// The exclusive end leaves out the last row, so the rollup covers the range
+			{name: "end_before_last_row", timeRange: &metricsview.TimeRange{Start: jan1, End: jan8}, want: "rollup_week"},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				e := newRollupTestExecutor(t, customRT, customID)
+				defer e.Close()
+
+				qry := &metricsview.Query{
+					Dimensions: []metricsview.Dimension{
+						{Name: "time_bucket", Compute: &metricsview.DimensionCompute{TimeFloor: &metricsview.DimensionComputeTimeFloor{Dimension: "timestamp", Grain: metricsview.TimeGrainWeek}}},
+					},
+					Measures:  []metricsview.Measure{{Name: "total_impressions"}},
+					TimeRange: tc.timeRange,
+				}
+				require.Equal(t, tc.want, queryAndGetTable(t, e, qry))
+			})
+		}
 	})
 
 	t.Run("data_time_range", func(t *testing.T) {
@@ -1363,6 +1677,37 @@ explore:
 			require.Equal(t, rollupTestMonthTable, table)
 		})
 
+		t.Run("comparison_open_end_not_covered_by_weekly", func(t *testing.T) {
+			// The comparison range has no end, so the rollup must cover the base data up to its max (March 31).
+			// The weekly rollup stops at the end of February, so it is rejected and daily is selected.
+			e := newRollupTestExecutor(t, rt, instanceID)
+			defer e.Close()
+
+			qry := &metricsview.Query{
+				Dimensions: []metricsview.Dimension{
+					{Name: "timestamp", Compute: &metricsview.DimensionCompute{TimeFloor: &metricsview.DimensionComputeTimeFloor{Dimension: "timestamp", Grain: metricsview.TimeGrainWeek}}},
+				},
+				Measures: []metricsview.Measure{
+					{Name: "total_impressions"},
+					{
+						Name: "prev_impressions",
+						Compute: &metricsview.MeasureCompute{
+							ComparisonValue: &metricsview.MeasureComputeComparisonValue{Measure: "total_impressions"},
+						},
+					},
+				},
+				TimeRange: &metricsview.TimeRange{
+					Start: time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC),
+					End:   time.Date(2024, 2, 5, 0, 0, 0, 0, time.UTC),
+				},
+				ComparisonTimeRange: &metricsview.TimeRange{
+					Start: time.Date(2024, 2, 5, 0, 0, 0, 0, time.UTC),
+				},
+			}
+			table := queryAndGetTable(t, e, qry)
+			require.Equal(t, rollupTestDailyTable, table)
+		})
+
 		t.Run("monthly_comparison_matches_base", func(t *testing.T) {
 			// Compare Feb (rollup) vs Jan (rollup) at month grain: deltas and ratios must match
 			// a direct query against the base table.
@@ -1467,6 +1812,229 @@ explore:
 			// Google gets 248 of 744 hours in January (every 3rd row starting at row 3)
 			// 248 * 10 = 2480
 			require.Equal(t, float64(2480), rows[0].impressions)
+		})
+	})
+
+	t.Run("base_time_grain", func(t *testing.T) {
+		// base_daily holds one row per publisher and day at midnight UTC, like a Druid datasource ingested with a day query granularity.
+		// mv_daily declares this with base_time_grain, so bounds inside a day can still use its rollups.
+		// mv_daily_undeclared is the same metrics view without it, and mv_hourly wrongly declares day grain over the hourly base_events.
+		// mv_daily_declared_range also declares a data_time_range that ends mid-day, which must not be mistaken for rows between boundaries.
+		// mv_dst wrongly declares day grain in America/New_York over a table whose first row is at noon on a DST change day.
+		// mv_kathmandu stores one row per hour in Asia/Kathmandu (UTC+05:45), so its rows are at 15 minutes past each UTC hour.
+		mvYAML := func(model, extra string, rollups ...string) string {
+			res := fmt.Sprintf(`
+type: metrics_view
+version: 1
+model: %s
+timeseries: timestamp
+%s
+dimensions:
+  - name: publisher
+    column: publisher
+measures:
+  - name: total_impressions
+    expression: 'SUM("impressions")'
+explore:
+  skip: true
+rollups:
+`, model, extra)
+			for _, r := range rollups {
+				res += r
+			}
+			return res
+		}
+		rollupYAML := func(model, grain string) string {
+			return fmt.Sprintf("  - model: %s\n    time_grain: %s\n    dimensions: [publisher]\n    measures: [total_impressions]\n", model, grain)
+		}
+		files := map[string]string{
+			"rill.yaml":              "",
+			"models/base_events.sql": rollupTestFiles()["models/base_events.sql"],
+			// Impressions vary by day, so a range that selects different days gives a different total
+			"models/base_daily.sql": `
+SELECT ts AS timestamp, publisher, day(ts) AS impressions
+FROM generate_series(TIMESTAMP '2024-01-01', TIMESTAMP '2024-03-31', INTERVAL '1 DAY') t(ts)
+CROSS JOIN (VALUES ('Google'), ('Facebook')) p(publisher)`,
+			"models/rollup_daily_day.sql": `
+SELECT date_trunc('day', timestamp) AS timestamp, publisher, SUM(impressions) AS impressions
+FROM base_daily GROUP BY 1, 2`,
+			"models/rollup_daily_month.sql": `
+SELECT date_trunc('month', timestamp) AS timestamp, publisher, SUM(impressions) AS impressions
+FROM base_daily GROUP BY 1, 2`,
+			"models/rollup_hourly_day.sql": `
+SELECT date_trunc('day', timestamp) AS timestamp, publisher, SUM(impressions) AS impressions
+FROM base_events GROUP BY 1, 2`,
+			// Noon on March 10 and 11 and midnight on March 12, in New York; DST starts on March 10
+			"models/base_dst.sql": `
+SELECT ts AS timestamp, 'Google' AS publisher, 1 AS impressions
+FROM (VALUES (TIMESTAMP '2024-03-10 16:00:00'), (TIMESTAMP '2024-03-11 16:00:00'), (TIMESTAMP '2024-03-12 04:00:00')) t(ts)`,
+			// Midnight on March 10, 11 and 12 in New York
+			"models/rollup_dst_day.sql": `
+SELECT ts AS timestamp, 'Google' AS publisher, 1 AS impressions
+FROM (VALUES (TIMESTAMP '2024-03-10 05:00:00'), (TIMESTAMP '2024-03-11 04:00:00'), (TIMESTAMP '2024-03-12 04:00:00')) t(ts)`,
+			"models/base_kathmandu.sql": `
+SELECT ts AS timestamp, 'Google' AS publisher, 1 AS impressions
+FROM generate_series(TIMESTAMP '2024-01-01 00:15:00', TIMESTAMP '2024-01-31 23:15:00', INTERVAL '1 HOUR') t(ts)`,
+			"models/rollup_kathmandu_minute.sql": `
+SELECT date_trunc('minute', timestamp) AS timestamp, publisher, SUM(impressions) AS impressions
+FROM base_kathmandu GROUP BY 1, 2`,
+			"metrics_views/mv_daily.yaml":                mvYAML("base_daily", "base_time_grain: day", rollupYAML("rollup_daily_day", "day"), rollupYAML("rollup_daily_month", "month")),
+			"metrics_views/mv_daily_undeclared.yaml":     mvYAML("base_daily", "", rollupYAML("rollup_daily_day", "day"), rollupYAML("rollup_daily_month", "month")),
+			"metrics_views/mv_hourly.yaml":               mvYAML("base_events", "base_time_grain: day", rollupYAML("rollup_hourly_day", "day")),
+			"metrics_views/mv_daily_declared_range.yaml": mvYAML("base_daily", "base_time_grain: day\ndata_time_range: 2024-01-01T00:00:00Z to 2024-03-31T12:00:00Z", rollupYAML("rollup_daily_day", "day")),
+			"metrics_views/mv_dst.yaml":                  mvYAML("base_dst", "base_time_grain: day\nbase_time_zone: America/New_York", rollupYAML("rollup_dst_day", "day")+"    time_zone: America/New_York\n"),
+			"metrics_views/mv_kathmandu.yaml":            mvYAML("base_kathmandu", "base_time_grain: hour\nbase_time_zone: Asia/Kathmandu", rollupYAML("rollup_kathmandu_minute", "minute")),
+		}
+		customRT, customID := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{Files: files})
+		// 1 project_parser + 9 models + 6 metrics views = 16 resources; 0 errors
+		testruntime.RequireReconcileState(t, customRT, customID, 16, 0, 0)
+
+		newExecutor := func(t *testing.T, name string) *executor.Executor {
+			r := testruntime.GetResource(t, customRT, customID, runtime.ResourceKindMetricsView, name)
+			mv := r.GetMetricsView().State.ValidSpec
+			require.NotNil(t, mv)
+			e, err := executor.New(context.Background(), customRT, customID, mv, false, runtime.ResolvedSecurityOpen, 0, nil)
+			require.NoError(t, err)
+			t.Cleanup(e.Close)
+			return e
+		}
+
+		cases := []struct {
+			name     string
+			mv       string
+			start    time.Time
+			end      time.Time
+			timeZone string
+			want     string
+		}{
+			{
+				name:  "start_not_aligned",
+				mv:    "mv_daily",
+				start: time.Date(2024, 1, 15, 12, 0, 0, 0, time.UTC),
+				end:   time.Date(2024, 2, 1, 0, 0, 0, 0, time.UTC),
+				// The start rounds up to Jan 16, which is not on a month boundary, so the month rollup is still rejected
+				want: "rollup_daily_day",
+			},
+			{
+				name:  "start_not_aligned_undeclared",
+				mv:    "mv_daily_undeclared",
+				start: time.Date(2024, 1, 15, 12, 0, 0, 0, time.UTC),
+				end:   time.Date(2024, 2, 1, 0, 0, 0, 0, time.UTC),
+				want:  "base_daily",
+			},
+			{
+				// The base table has data after the end, so the end must be aligned too
+				name:  "end_not_aligned",
+				mv:    "mv_daily",
+				start: time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC),
+				end:   time.Date(2024, 1, 15, 12, 0, 0, 0, time.UTC),
+				want:  "rollup_daily_day",
+			},
+			{
+				// The start rounds up to Jan 1, which is on a month boundary, so the coarser month rollup is used
+				name:  "start_rounds_to_month",
+				mv:    "mv_daily",
+				start: time.Date(2023, 12, 31, 12, 0, 0, 0, time.UTC),
+				end:   time.Date(2024, 2, 1, 0, 0, 0, 0, time.UTC),
+				want:  "rollup_daily_month",
+			},
+			{
+				// Like a "now - 30d to now" range: the end is after the last row
+				name:  "end_after_data",
+				mv:    "mv_daily",
+				start: time.Date(2024, 3, 10, 12, 55, 0, 0, time.UTC),
+				end:   time.Date(2024, 4, 9, 12, 55, 0, 0, time.UTC),
+				want:  "rollup_daily_day",
+			},
+			{
+				// The rollups are bucketed in UTC days, which are not days in New York
+				name:     "time_zone_mismatch",
+				mv:       "mv_daily",
+				start:    time.Date(2024, 1, 15, 12, 0, 0, 0, time.UTC),
+				end:      time.Date(2024, 2, 1, 0, 0, 0, 0, time.UTC),
+				timeZone: "America/New_York",
+				want:     "base_daily",
+			},
+			{
+				// The base table's max timestamp is not on a day boundary, so the declaration is ignored
+				name:  "declaration_contradicted_by_data",
+				mv:    "mv_hourly",
+				start: time.Date(2024, 1, 15, 12, 0, 0, 0, time.UTC),
+				end:   time.Date(2024, 2, 1, 0, 0, 0, 0, time.UTC),
+				want:  rollupTestBaseTable,
+			},
+			{
+				// The base table's min timestamp is at noon on a DST change day, which must not pass as being on a boundary
+				name:     "declaration_contradicted_next_to_dst_change",
+				mv:       "mv_dst",
+				start:    time.Date(2024, 3, 11, 12, 0, 0, 0, time.UTC),
+				end:      time.Date(2024, 3, 13, 4, 0, 0, 0, time.UTC),
+				timeZone: "America/New_York",
+				want:     "base_dst",
+			},
+			{
+				// The declared range ends mid-day, but the guard only applies to the table's actual bounds
+				name:  "declared_data_time_range",
+				mv:    "mv_daily_declared_range",
+				start: time.Date(2024, 1, 15, 12, 0, 0, 0, time.UTC),
+				end:   time.Date(2024, 2, 1, 0, 0, 0, 0, time.UTC),
+				want:  "rollup_daily_day",
+			},
+			{
+				// 12:20:30 UTC rounds up to 19:00 in Kathmandu, which is 13:15 UTC and on a minute boundary
+				name:  "base_time_zone_with_minute_offset",
+				mv:    "mv_kathmandu",
+				start: time.Date(2024, 1, 10, 12, 20, 30, 0, time.UTC),
+				end:   time.Date(2024, 1, 20, 0, 0, 0, 0, time.UTC),
+				want:  "rollup_kathmandu_minute",
+			},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				e := newExecutor(t, tc.mv)
+				qry := &metricsview.Query{
+					Dimensions: []metricsview.Dimension{{Name: "publisher"}},
+					Measures:   []metricsview.Measure{{Name: "total_impressions"}},
+					TimeRange:  &metricsview.TimeRange{Start: tc.start, End: tc.end},
+					TimeZone:   tc.timeZone,
+				}
+				require.Equal(t, tc.want, queryAndGetTable(t, e, qry))
+			})
+		}
+
+		t.Run("same_results_as_base", func(t *testing.T) {
+			// Both bounds are inside a day: the rollup must return what the base table returns for the same bounds
+			totals := func(name string) (string, map[string]float64) {
+				e := newExecutor(t, name)
+				qry := &metricsview.Query{
+					Dimensions: []metricsview.Dimension{{Name: "publisher"}},
+					Measures:   []metricsview.Measure{{Name: "total_impressions"}},
+					TimeRange: &metricsview.TimeRange{
+						Start: time.Date(2024, 1, 15, 12, 0, 0, 0, time.UTC),
+						End:   time.Date(2024, 2, 10, 6, 0, 0, 0, time.UTC),
+					},
+				}
+				res, err := e.Query(context.Background(), qry, nil)
+				require.NoError(t, err)
+				defer res.Close()
+				totals := make(map[string]float64)
+				for res.Next() {
+					var publisher string
+					var impressions float64
+					require.NoError(t, res.Scan(&publisher, &impressions))
+					totals[publisher] = impressions
+				}
+				require.NoError(t, res.Err())
+				return e.LatestQueryTable(), totals
+			}
+
+			rollupTable, rollupTotals := totals("mv_daily")
+			baseTable, baseTotals := totals("mv_daily_undeclared")
+			require.Equal(t, "rollup_daily_day", rollupTable)
+			require.Equal(t, "base_daily", baseTable)
+			// Jan 16 to 31 and Feb 1 to 10: (16+...+31) + (1+...+10) = 376 + 55 = 431
+			require.Equal(t, map[string]float64{"Google": 431, "Facebook": 431}, baseTotals)
+			require.Equal(t, baseTotals, rollupTotals)
 		})
 	})
 }

@@ -1,5 +1,4 @@
 import { LeaderboardContextColumn } from "@rilldata/web-common/features/dashboards/leaderboard-context-column";
-import { getDashboardStateFromUrl } from "@rilldata/web-common/features/dashboards/proto-state/fromProto";
 import {
   getSelectedValuesInFilter,
   getWhereFilterExpressionIndex,
@@ -28,8 +27,14 @@ import type {
 import { V1Operation } from "@rilldata/web-common/runtime-client";
 import { derived, writable, type Readable } from "svelte/store";
 import type { ExpandedState, SortingState } from "tanstack-table-8-svelte-5";
-import { SortType } from "web-common/src/features/dashboards/proto-state/derived-types";
 import {
+  SortDirection,
+  SortType,
+} from "web-common/src/features/dashboards/proto-state/derived-types";
+import { dedupePivotChips } from "../pivot/pivot-chip-utils";
+import { expandKeyDepth } from "../pivot/pivot-expand-keys";
+import {
+  getPivotRowLevels,
   placePivotColumns,
   placePivotRows,
   splitPivotChips,
@@ -41,10 +46,13 @@ import {
   type PivotTableMode,
   type PivotTotalsRowPosition,
 } from "../pivot/types";
+import { isMinimizedAccessor, pivotHasSortField } from "../pivot/pivot-sorting";
 import { parseMeasureExpression } from "../ephemeral-measures/expression-parser";
+import { notifyEphemeralMeasureChange } from "../ephemeral-measures/notify";
 import type { EphemeralMeasureDef } from "../ephemeral-measures/types";
 import { getQueryContextKey } from "../exact-measures/query-context-key";
 import type { ExpressionFilterManager } from "@rilldata/web-common/features/dashboards/filters/ExpressionFilterManager.svelte.ts";
+import type { TimeFilterManager } from "@rilldata/web-common/features/dashboards/time-controls/TimeFilterManager.svelte.ts";
 
 export interface MetricsExplorerStoreType {
   entities: Record<string, ExploreState>;
@@ -217,12 +225,24 @@ function syncDimensions(explore: V1ExploreSpec, exploreState: ExploreState) {
     return dimensionsSet.has(chip.id);
   });
 
+  const columnCount = exploreState.pivot.columns.length;
   exploreState.pivot.columns = exploreState.pivot.columns.filter(
     (col) =>
       measuresSet.has(col.id) ||
       dimensionsSet.has(col.id) ||
       ephemeralMeasureNames.has(col.id) ||
       col.type === PivotChipType.Time,
+  );
+  const columnRemoved = exploreState.pivot.columns.length !== columnCount;
+
+  // A sort on a field the spec no longer has goes with its chip, as the
+  // pivot's queries would fail on it. A sort on a measure under one column
+  // value is positional, so it goes once any column chip is removed: its
+  // indexes would point at other fields.
+  exploreState.pivot.sorting = exploreState.pivot.sorting.filter(
+    (sort) =>
+      pivotHasSortField(sort.id, exploreState.pivot) &&
+      !(columnRemoved && isMinimizedAccessor(sort.id)),
   );
 
   if (exploreState.allDimensionsVisible) {
@@ -236,6 +256,40 @@ function syncDimensions(explore: V1ExploreSpec, exploreState: ExploreState) {
   }
 }
 
+/**
+ * The expanded rows that can stay open after the pivot's rows change from
+ * `previousRows` to `rows`. Only branches in the unchanged prefix of the row
+ * levels can: an expand key names the level of each of its segments. The
+ * measures count as one level in front of the row dimensions when they are on
+ * rows. Chip types are compared as well as ids, so time grains and ordinary
+ * dimensions with the same name cannot inherit each other's expansion.
+ */
+function keepExpandedRows(
+  expanded: ExpandedState,
+  previousRows: PivotChipData[],
+  rows: PivotChipData[],
+): ExpandedState {
+  const previousLevels = getPivotRowLevels(previousRows);
+  const levels = getPivotRowLevels(rows);
+  let sharedDepth = 0;
+  while (
+    sharedDepth < levels.length &&
+    levels[sharedDepth].id === previousLevels[sharedDepth]?.id &&
+    levels[sharedDepth].type === previousLevels[sharedDepth]?.type
+  ) {
+    sharedDepth++;
+  }
+  if (expanded === true) {
+    return sharedDepth === previousLevels.length ? true : {};
+  }
+  return Object.fromEntries(
+    Object.entries(expanded).filter(([key]) => {
+      const depth = expandKeyDepth(key);
+      return depth <= sharedDepth && depth < levels.length;
+    }),
+  );
+}
+
 const metricsViewReducers = {
   init(name: string, initState: ExploreState) {
     update((state) => {
@@ -246,35 +300,11 @@ const metricsViewReducers = {
     });
   },
 
-  syncFromUrl(
-    name: string,
-    urlState: string,
-    metricsView: V1MetricsViewSpec,
-    explore: V1ExploreSpec,
-  ) {
-    if (!urlState || !metricsView) return;
-    // not all data for MetricsExplorerEntity will be filled out here.
-    // Hence, it is a Partial<MetricsExplorerEntity>
-    const partial = getDashboardStateFromUrl(urlState, metricsView, explore);
-    if (!partial) return;
-
-    updateMetricsExplorerByName(name, (exploreState) => {
-      for (const key in partial) {
-        exploreState[key] = partial[key];
-      }
-      // this hack is needed since what is shown for comparison is not a single source
-      // TODO: use an enum and get rid of this
-      if (!partial.showTimeComparison) {
-        exploreState.showTimeComparison = false;
-      }
-      correctExploreState(metricsView, exploreState);
-    });
-  },
-
   mergePartialExplorerEntity(
     name: string,
     partialExploreState: Partial<ExploreState>,
     expressionFilterManager?: ExpressionFilterManager,
+    timeFilterManager?: TimeFilterManager,
   ) {
     partialExploreState = structuredClone(partialExploreState);
 
@@ -294,6 +324,9 @@ const metricsViewReducers = {
             expressionFilterManager.inList;
         }
       }
+
+      if (timeFilterManager)
+        setFromTimeManager(exploreState, timeFilterManager);
 
       // this hack is needed since what is shown for comparison is not a single source
       // TODO: use an enum and get rid of this
@@ -326,21 +359,44 @@ const metricsViewReducers = {
     updateMetricsExplorerByName(name, (exploreState) => {
       const mvName =
         expressionFilterManager.metricsViewsProvider.metricsViewNames[0];
-      if (mvName) {
-        const newWhereFilter =
-          expressionFilterManager.topLevelJoiner.expr[mvName] ??
-          createAndExpression([]);
-        // Read before whereFilter is replaced, since the pin moves with the values it points at.
-        exploreState.tdd.pinIndex = getUpdatedPinIndex(
-          exploreState.tdd.pinIndex,
-          exploreState.selectedComparisonDimension,
-          exploreState.whereFilter,
-          newWhereFilter,
-        );
+      if (!mvName) return;
 
-        exploreState.whereFilter = newWhereFilter;
-        exploreState.dimensionsWithInlistFilter =
-          expressionFilterManager.inList;
+      const newWhereFilter =
+        expressionFilterManager.topLevelJoiner.expr[mvName] ??
+        createAndExpression([]);
+      // Read before whereFilter is replaced, since the pin moves with the values it points at.
+      exploreState.tdd.pinIndex = getUpdatedPinIndex(
+        exploreState.tdd.pinIndex,
+        exploreState.selectedComparisonDimension,
+        exploreState.whereFilter,
+        newWhereFilter,
+      );
+
+      exploreState.whereFilter = newWhereFilter;
+      exploreState.dimensionsWithInlistFilter = expressionFilterManager.inList;
+    });
+  },
+
+  syncTimeFilters(name: string, timeFilterManager: TimeFilterManager) {
+    if (!name) return;
+    updateMetricsExplorerByName(name, (exploreState) => {
+      const showedComparison = exploreState.showTimeComparison;
+      setFromTimeManager(exploreState, timeFilterManager);
+
+      // Delta sorts need a comparison, so turning it off resets them;
+      // turning it on resets a percent of total sort, as the comparison toggle always has.
+      const sortType = exploreState.dashboardSortType;
+      if (
+        (showedComparison &&
+          !exploreState.showTimeComparison &&
+          (sortType === SortType.DELTA_PERCENT ||
+            sortType === SortType.DELTA_ABSOLUTE)) ||
+        (!showedComparison &&
+          exploreState.showTimeComparison &&
+          sortType === SortType.PERCENT)
+      ) {
+        exploreState.dashboardSortType = SortType.VALUE;
+        exploreState.sortDirection = SortDirection.DESCENDING;
       }
     });
   },
@@ -368,8 +424,14 @@ const metricsViewReducers = {
       // Measures in the rows put the measures on rows: they form one block in
       // front of the row dimensions and take the rest of the measures with them
       const { rows, columns } = placePivotRows(
-        value,
+        dedupePivotChips(value),
         exploreState.pivot.columns,
+      );
+
+      exploreState.pivot.expanded = keepExpandedRows(
+        exploreState.pivot.expanded,
+        exploreState.pivot.rows,
+        rows,
       );
 
       if (exploreState.pivot.sorting.length) {
@@ -380,7 +442,6 @@ const metricsViewReducers = {
         }
       }
 
-      exploreState.pivot.expanded = {};
       exploreState.pivot.rows = rows;
       exploreState.pivot.columns = columns;
     });
@@ -394,7 +455,7 @@ const metricsViewReducers = {
       // A measure placed in the columns takes the rest of the measures out of
       // the rows, so the measures are never split across the zones
       const { rows, columns } = placePivotColumns(
-        value,
+        dedupePivotChips(value),
         exploreState.pivot.rows,
       );
 
@@ -413,7 +474,11 @@ const metricsViewReducers = {
           }
         }
       }
-      exploreState.pivot.expanded = {};
+      exploreState.pivot.expanded = keepExpandedRows(
+        exploreState.pivot.expanded,
+        exploreState.pivot.rows,
+        rows,
+      );
       exploreState.pivot.rows = rows;
       exploreState.pivot.columns = columns;
     });
@@ -421,9 +486,16 @@ const metricsViewReducers = {
 
   addPivotField(name: string, value: PivotChipData, rows: boolean) {
     updateMetricsExplorerByName(name, (exploreState) => {
+      // Already placed in either zone: nothing to add. The sidebar hides
+      // placed fields, but its list can lag behind the state.
+      const isPlaced = [
+        ...exploreState.pivot.rows,
+        ...exploreState.pivot.columns,
+      ].some((chip) => chip.id === value.id);
+      if (isPlaced) return;
+
       exploreState.pivot.rowPage = 1;
       exploreState.pivot.activeCell = null;
-      exploreState.pivot.expanded = {};
 
       if (value.type === PivotChipType.Measure) {
         // Measures are one axis: adding one to a zone moves them all there
@@ -436,6 +508,11 @@ const metricsViewReducers = {
               [...exploreState.pivot.columns, value],
               exploreState.pivot.rows,
             );
+        exploreState.pivot.expanded = keepExpandedRows(
+          exploreState.pivot.expanded,
+          exploreState.pivot.rows,
+          placed.rows,
+        );
         exploreState.pivot.rows = placed.rows;
         exploreState.pivot.columns = placed.columns;
       } else if (rows) {
@@ -488,7 +565,6 @@ const metricsViewReducers = {
         ...exploreState.pivot,
         sorting,
         rowPage: 1,
-        expanded: {},
         activeCell: null,
       };
     });
@@ -529,8 +605,8 @@ const metricsViewReducers = {
       exploreState.activePage = DashboardState_ActivePage.PIVOT;
       exploreState.pivot = {
         ...exploreState.pivot,
-        rows,
-        columns,
+        rows: dedupePivotChips(rows),
+        columns: dedupePivotChips(columns),
         expanded: {},
         sorting: [],
         columnPage: 1,
@@ -690,17 +766,6 @@ const metricsViewReducers = {
     });
   },
 
-  /**
-   * Switches the time grain to adaptive mode: the grain follows the selected time range
-   * until the user fixes one again with `setTimeGrain`.
-   */
-  setAdaptiveTimeGrain(name: string, metricsViewSpec: V1MetricsViewSpec) {
-    updateMetricsExplorerByName(name, (exploreState) => {
-      exploreState.adaptiveTimeGrain = true;
-      correctExploreState(metricsViewSpec, exploreState);
-    });
-  },
-
   remove(name: string) {
     update((state) => {
       delete state.entities[name];
@@ -718,8 +783,8 @@ const metricsViewReducers = {
       exploreState.pivot = {
         ...exploreState.pivot,
         tableMode,
-        rows,
-        columns,
+        rows: dedupePivotChips(rows),
+        columns: dedupePivotChips(columns),
         sorting: [],
         expanded: {},
         activeCell: null,
@@ -788,29 +853,45 @@ const metricsViewReducers = {
     });
   },
 
+  // Ephemeral measure changes confirm themselves with a toast, so every entry
+  // point (the dialog, the pivot sidebar and header chips) confirms alike.
   addEphemeralMeasure(name: string, def: EphemeralMeasureDef) {
     updateMetricsExplorerByName(name, (exploreState) => {
       exploreState.ephemeralMeasures = [
         ...(exploreState.ephemeralMeasures ?? []),
         def,
       ];
+      // The new measure goes first, where the user looks for it: the first
+      // shown measure (and so the first big number and chart) of the explore
+      // view, and in Pivot also the first measure column.
+      exploreState.visibleMeasures = [
+        def.name,
+        ...exploreState.visibleMeasures,
+      ];
+      exploreState.allMeasuresVisible = false;
       if (exploreState.activePage === DashboardState_ActivePage.PIVOT) {
         exploreState.pivot.rowPage = 1;
         exploreState.pivot.activeCell = null;
-        exploreState.pivot.columns.push({
-          id: def.name,
-          title: def.displayName,
-          type: PivotChipType.Measure,
-        });
-      } else {
-        // Make the new measure visible in the explore view.
-        exploreState.visibleMeasures = [
-          ...exploreState.visibleMeasures,
-          def.name,
-        ];
-        exploreState.allMeasuresVisible = false;
+        const firstMeasure = exploreState.pivot.columns.findIndex(
+          (col) => col.type === PivotChipType.Measure,
+        );
+        // A nested table's sort on a measure under a column value names the
+        // measure by position, which inserting before it shifts.
+        if (firstMeasure !== -1 && exploreState.pivot.tableMode !== "flat") {
+          exploreState.pivot.sorting = exploreState.pivot.sorting.filter(
+            (sort) => !isMinimizedAccessor(sort.id),
+          );
+        }
+        exploreState.pivot.columns.splice(
+          firstMeasure === -1
+            ? exploreState.pivot.columns.length
+            : firstMeasure,
+          0,
+          { id: def.name, title: def.displayName, type: PivotChipType.Measure },
+        );
       }
     });
+    notifyEphemeralMeasureChange("created", def.displayName);
   },
 
   updateEphemeralMeasure(name: string, def: EphemeralMeasureDef) {
@@ -825,14 +906,21 @@ const metricsViewReducers = {
         col.id === def.name ? { ...col, title: def.displayName } : col,
       );
     });
+    notifyEphemeralMeasureChange("updated", def.displayName);
   },
 
+  // Removes every use of the measure even when its definition is already
+  // gone, and confirms the removal of a definition.
   removeEphemeralMeasure(
     name: string,
     measureName: string,
     explore: V1ExploreSpec | undefined,
   ) {
+    let removed: EphemeralMeasureDef | undefined;
     updateMetricsExplorerByName(name, (exploreState) => {
+      removed = exploreState.ephemeralMeasures?.find(
+        (d) => d.name === measureName,
+      );
       exploreState.ephemeralMeasures = (
         exploreState.ephemeralMeasures ?? []
       ).filter((d) => d.name !== measureName);
@@ -840,11 +928,16 @@ const metricsViewReducers = {
       // Remove all usages across views.
       exploreState.pivot.rowPage = 1;
       exploreState.pivot.activeCell = null;
+      const columnCount = exploreState.pivot.columns.length;
       exploreState.pivot.columns = exploreState.pivot.columns.filter(
         (col) => col.id !== measureName,
       );
+      const columnRemoved = exploreState.pivot.columns.length !== columnCount;
+      // A sort on a measure under a column value names the measure by
+      // position, which removing a measure column before it shifts.
       exploreState.pivot.sorting = exploreState.pivot.sorting.filter(
-        (s) => s.id !== measureName,
+        (s) =>
+          s.id !== measureName && !(columnRemoved && isMinimizedAccessor(s.id)),
       );
       if (exploreState.pivot.measureFormatting?.[measureName]) {
         const measureFormatting = { ...exploreState.pivot.measureFormatting };
@@ -878,6 +971,7 @@ const metricsViewReducers = {
       // measure; restore the spec defaults so views never end up measure-less.
       if (explore) syncMeasures(explore, exploreState);
     });
+    if (removed) notifyEphemeralMeasureChange("deleted", removed.displayName);
   },
 
   setPivotRowLimitForExpandedRow(
@@ -966,6 +1060,51 @@ function setSelectedScrubRange(
   }
 
   exploreState.selectedScrubRange = scrubRange;
+}
+
+function setFromTimeManager(
+  exploreState: ExploreState,
+  timeFilterManager: TimeFilterManager,
+) {
+  exploreState.selectedTimezone = timeFilterManager.timeZone;
+  exploreState.selectedTimeDimension = timeFilterManager.timeDimension;
+  if (!timeFilterManager.timeRange) return;
+
+  exploreState.selectedTimeRange = {
+    name: timeFilterManager.timeRange,
+    start: timeFilterManager.interval?.start?.toJSDate() ?? new Date(),
+    end: timeFilterManager.interval?.end?.toJSDate() ?? new Date(),
+    interval: timeFilterManager.timeGrain,
+  } as any;
+  // Without an explicit grain the manager derives it from the time range,
+  // so explore has to keep it out of the url as well.
+  exploreState.adaptiveTimeGrain = !timeFilterManager.urlTimeGrain;
+  exploreState.showTimeComparison = timeFilterManager.showComparison;
+  exploreState.selectedComparisonTimeRange = {
+    name: timeFilterManager.comparisonTimeRange,
+    start:
+      timeFilterManager.comparisonInterval?.start?.toJSDate() ?? new Date(),
+    end: timeFilterManager.comparisonInterval?.end?.toJSDate() ?? new Date(),
+  };
+
+  if (timeFilterManager.scrubInterval) {
+    exploreState.selectedScrubRange = {
+      start: timeFilterManager.scrubInterval.start.toJSDate(),
+      end: timeFilterManager.scrubInterval.end.toJSDate(),
+      isScrubbing: timeFilterManager.scrubInterval.isScrubbing,
+    };
+  } else {
+    exploreState.selectedScrubRange = undefined;
+  }
+  if (timeFilterManager.lastDefinedScrubInterval) {
+    exploreState.lastDefinedScrubRange = {
+      start: timeFilterManager.lastDefinedScrubInterval.start.toJSDate(),
+      end: timeFilterManager.lastDefinedScrubInterval.end.toJSDate(),
+      isScrubbing: false,
+    };
+  } else {
+    exploreState.lastDefinedScrubRange = undefined;
+  }
 }
 
 function getPinIndexForDimension(

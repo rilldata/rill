@@ -3,7 +3,7 @@ import { makeDimensionHref } from "@rilldata/web-common/features/dashboards/dash
 import DeltaChange from "@rilldata/web-common/features/dashboards/dimension-table/DeltaChange.svelte";
 import DeltaChangePercentage from "@rilldata/web-common/features/dashboards/dimension-table/DeltaChangePercentage.svelte";
 import {
-  getNextLimitLabel,
+  getNextRowLimit,
   LOADING_CELL,
   PIVOT_ROW_HEADER_KEY,
   PIVOT_ROW_TOTAL_KEY,
@@ -47,7 +47,7 @@ import {
 } from "./types";
 
 function sanitizeHeaderValue(value: unknown): string {
-  if (value === "") return " ";
+  if (value === "") return "\u00A0";
   if (typeof value === "string") return value;
   return String(value);
 }
@@ -628,15 +628,14 @@ function getRowHeaderColumnDefs(
 
         // Handle Show More button
         if (value === SHOW_MORE_BUTTON) {
-          const rowData = row.original;
-          const dimensionLabel =
-            rowDimensions?.[row.depth]?.label ||
-            rowDimensions?.[row.depth]?.name;
-          const currentLimit = rowData.__currentLimit as number;
-          const label = `Increase limit to ${getNextLimitLabel(currentLimit)} on "${dimensionLabel}"`;
+          const currentLimit = row.original.__currentLimit as number;
           return cellComponent(PivotShowMoreCell, {
-            value: label,
             row,
+            dimensionLabel:
+              rowDimensions?.[row.depth]?.label ||
+              rowDimensions?.[row.depth]?.name,
+            currentLimit,
+            nextLimit: getNextRowLimit(currentLimit),
             hasNestedDimensions,
           });
         }
@@ -701,12 +700,12 @@ function getMeasureRowHeaderColumnDefs(
         // Handle Show More button
         if (value === SHOW_MORE_BUTTON) {
           const dimension = rowDimensions[row.depth - 1];
-          const dimensionLabel = dimension?.label || dimension?.name;
           const currentLimit = row.original.__currentLimit as number;
-          const label = `Increase limit to ${getNextLimitLabel(currentLimit)} on "${dimensionLabel}"`;
           return cellComponent(PivotShowMoreCell, {
-            value: label,
             row,
+            dimensionLabel: dimension?.label || dimension?.name,
+            currentLimit,
+            nextLimit: getNextRowLimit(currentLimit),
             hasNestedDimensions,
           });
         }
@@ -849,52 +848,20 @@ function getNestedColumnDef(
 
   let firstDimensionColumns: ColumnDef<PivotDataRow>[] = rowDefinitions;
   if (hasRows && hasColumns) {
-    firstDimensionColumns = [...groupDimensions]
-      .reverse()
-      .reduce((acc, dimension) => {
-        const { label, name, description } = dimension;
+    firstDimensionColumns = groupDimensions.reduceRight((acc, dimension) => {
+      const { label, name, description } = dimension;
 
-        const headColumn = {
-          id: name,
-          header: label || name,
-          meta: {
-            description,
-          },
-          columns: acc,
-        };
-
-        return [headColumn];
-      }, rowDefinitions);
-  }
-
-  // Construct column def for Row Totals
-  let rowTotalsColumns: ColumnDef<PivotDataRow>[] = [];
-  if (config.pivot.showTotalsColumn !== false && hasRows && hasColumns) {
-    // The row-totals column reuses the leaf measure defs but holds aggregate
-    // values, so mark them to exclude from conditional formatting (their
-    // magnitudes would dominate the per-measure color domain).
-    const totalsLeafData = leafColumns.map((leaf) => {
-      const totalsLeaf: ColumnDef<PivotDataRow> = {
-        ...leaf,
-        meta: { ...leaf.meta, isRowTotal: true },
+      const headColumn = {
+        id: name,
+        header: label || name,
+        meta: {
+          description,
+        },
+        columns: acc,
       };
-      // A collapsed leaf is the only header of the column
-      if (collapseLeaf) totalsLeaf.header = m.pivot_total_header();
-      return totalsLeaf;
-    });
-    rowTotalsColumns = [...groupDimensions]
-      .reverse()
-      .reduce((acc, dimension) => {
-        const { name } = dimension;
 
-        const headColumn = {
-          id: name,
-          header: "",
-          columns: acc,
-        };
-
-        return [headColumn];
-      }, totalsLeafData);
+      return [headColumn];
+    }, rowDefinitions);
   }
 
   // Create grouped column definitions
@@ -905,6 +872,47 @@ function getNestedColumnDef(
     totals,
     collapseLeaf,
   );
+
+  // Construct column def for Row Totals
+  let rowTotalsColumns: ColumnDef<PivotDataRow>[] = [];
+  if (config.pivot.showTotalsColumn !== false && hasRows && hasColumns) {
+    // A column dimension value can itself read "Total".
+    // The totals then take the longer label, so the two groups can be told apart.
+    const totalsHeader = groupedColDef.some(
+      (column) => column.header === m.pivot_totals_column_header(),
+    )
+      ? m.pivot_grand_total_column_header()
+      : m.pivot_totals_column_header();
+    // The row-totals column reuses the leaf measure defs but holds aggregate
+    // values, so mark them to exclude from conditional formatting (their
+    // magnitudes would dominate the per-measure color domain).
+    const totalsLeafData = leafColumns.map((leaf) => {
+      const totalsLeaf: ColumnDef<PivotDataRow> = {
+        ...leaf,
+        meta: { ...leaf.meta, isRowTotal: true },
+      };
+      // A collapsed leaf has no label of its own: it carries the totals label
+      // when there is no group above it, and stays blank below a labeled group.
+      if (collapseLeaf) {
+        totalsLeaf.header = groupDimensions.length ? "\u00A0" : totalsHeader;
+      }
+      return totalsLeaf;
+    });
+    // The totals get one group per column dimension, so they sit under the same header rows as the other columns.
+    // Only the outermost group is labeled:
+    // the header rows have no lines between them, so the label reads as one header spanning all levels.
+    rowTotalsColumns = groupDimensions.reduceRight((acc, dimension, i) => {
+      const { name } = dimension;
+
+      const headColumn = {
+        id: name,
+        header: i === 0 ? totalsHeader : "",
+        columns: acc,
+      };
+
+      return [headColumn];
+    }, totalsLeafData);
+  }
 
   return [...firstDimensionColumns, ...rowTotalsColumns, ...groupedColDef];
 }

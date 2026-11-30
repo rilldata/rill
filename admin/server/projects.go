@@ -14,6 +14,7 @@ import (
 	"github.com/rilldata/rill/admin/server/auth"
 	adminv1 "github.com/rilldata/rill/proto/gen/rill/admin/v1"
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
+	"github.com/rilldata/rill/runtime"
 	"github.com/rilldata/rill/runtime/pkg/email"
 	"github.com/rilldata/rill/runtime/pkg/env"
 	"github.com/rilldata/rill/runtime/pkg/gitutil"
@@ -48,6 +49,7 @@ const runtimeAccessTokenEmbedTTL = 24 * time.Hour
 func (s *Server) ListProjectsForOrganization(ctx context.Context, req *adminv1.ListProjectsForOrganizationRequest) (*adminv1.ListProjectsForOrganizationResponse, error) {
 	observability.AddRequestAttributes(ctx,
 		attribute.String("args.org", req.Org),
+		attribute.StringSlice("args.tags", req.Tags),
 	)
 
 	org, err := s.admin.DB.FindOrganizationByName(ctx, req.Org)
@@ -61,16 +63,26 @@ func (s *Server) ListProjectsForOrganization(ctx context.Context, req *adminv1.L
 	}
 	pageSize := validPageSize(req.PageSize)
 
+	// Normalize the tags to filter by, so they match regardless of case
+	tags := make([]string, len(req.Tags))
+	for i, t := range req.Tags {
+		tags[i], err = database.NormalizeProjectTag(t)
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	// If user has ManageProjects, return all projects
 	claims := auth.GetClaims(ctx)
 	var projs []*database.Project
-	if claims.OrganizationPermissions(ctx, org.ID).ManageProjects {
-		projs, err = s.admin.DB.FindProjectsForOrganization(ctx, org.ID, token.Val, pageSize)
+	manageProjects := claims.OrganizationPermissions(ctx, org.ID).ManageProjects
+	if manageProjects {
+		projs, err = s.admin.DB.FindProjectsForOrganization(ctx, org.ID, tags, token.Val, pageSize)
 	} else if claims.OwnerType() == auth.OwnerTypeUser {
 		// Get projects the user is a (direct or group) member of, plus all public projects.
-		projs, err = s.admin.DB.FindProjectsForOrgAndUser(ctx, org.ID, claims.OwnerID(), true, true, token.Val, pageSize)
+		projs, err = s.admin.DB.FindProjectsForOrgAndUser(ctx, org.ID, claims.OwnerID(), true, true, tags, token.Val, pageSize)
 	} else {
-		projs, err = s.admin.DB.FindPublicProjectsInOrganization(ctx, org.ID, token.Val, pageSize)
+		projs, err = s.admin.DB.FindPublicProjectsInOrganization(ctx, org.ID, tags, token.Val, pageSize)
 	}
 	if err != nil {
 		return nil, err
@@ -78,7 +90,8 @@ func (s *Server) ListProjectsForOrganization(ctx context.Context, req *adminv1.L
 
 	// If no projects are public, and user is not an outside member of any projects, the projsMap is empty.
 	// If additionally, the user is not an org member, return permission denied (instead of an empty slice).
-	if len(projs) == 0 && !claims.OrganizationPermissions(ctx, org.ID).ReadProjects {
+	// With a tags filter, an empty result doesn't mean that the user can't see any projects, so we return it as is.
+	if len(projs) == 0 && len(tags) == 0 && !claims.OrganizationPermissions(ctx, org.ID).ReadProjects {
 		return nil, status.Error(codes.PermissionDenied, "does not have permission to read projects")
 	}
 
@@ -89,7 +102,7 @@ func (s *Server) ListProjectsForOrganization(ctx context.Context, req *adminv1.L
 
 	dtos := make([]*adminv1.Project, len(projs))
 	for i, p := range projs {
-		dtos[i] = s.projToDTO(p, org.Name)
+		dtos[i] = s.projToDTOForReader(p, org.Name, manageProjects)
 	}
 
 	return &adminv1.ListProjectsForOrganizationResponse{
@@ -120,7 +133,7 @@ func (s *Server) ListProjectsForOrganizationAndUser(ctx context.Context, req *ad
 	}
 	pageSize := validPageSize(req.PageSize)
 
-	projects, err := s.admin.DB.FindProjectsForOrgAndUser(ctx, org.ID, req.UserId, false, !req.Direct, pageToken.Val, pageSize)
+	projects, err := s.admin.DB.FindProjectsForOrgAndUser(ctx, org.ID, req.UserId, false, !req.Direct, nil, pageToken.Val, pageSize)
 	if err != nil {
 		return nil, err
 	}
@@ -304,6 +317,8 @@ func (s *Server) GetProject(ctx context.Context, req *adminv1.GetProjectRequest)
 		return nil, status.Error(codes.PermissionDenied, "does not have permission to read project")
 	}
 
+	projDTO := s.projToDTOForReader(proj, org.Name, permissions.ManageProject)
+
 	var depl *database.Deployment
 	if req.Branch != "" {
 		depls, err := s.admin.DB.FindDeploymentsForProject(ctx, proj.ID, "", req.Branch)
@@ -319,7 +334,7 @@ func (s *Server) GetProject(ctx context.Context, req *adminv1.GetProjectRequest)
 	} else {
 		if proj.PrimaryDeploymentID == nil {
 			return &adminv1.GetProjectResponse{
-				Project:            s.projToDTO(proj, org.Name),
+				Project:            projDTO,
 				ProjectPermissions: permissions,
 			}, nil
 		}
@@ -366,7 +381,7 @@ func (s *Server) GetProject(ctx context.Context, req *adminv1.GetProjectRequest)
 	s.admin.Used.Deployment(depl.ID)
 
 	return &adminv1.GetProjectResponse{
-		Project:            s.projToDTO(proj, org.Name),
+		Project:            projDTO,
 		Deployment:         deploymentToDTO(depl),
 		Jwt:                jwt,
 		ProjectPermissions: permissions,
@@ -395,7 +410,7 @@ func (s *Server) GetProjectByID(ctx context.Context, req *adminv1.GetProjectByID
 	}
 
 	return &adminv1.GetProjectByIDResponse{
-		Project: s.projToDTO(proj, org.Name),
+		Project: s.projToDTOForReader(proj, org.Name, permissions.ManageProject),
 	}, nil
 }
 
@@ -451,6 +466,7 @@ func (s *Server) CreateProject(ctx context.Context, req *adminv1.CreateProjectRe
 		attribute.String("args.org", req.Org),
 		attribute.String("args.project", req.Project),
 		attribute.String("args.description", req.Description),
+		attribute.StringSlice("args.tags", req.Tags),
 		attribute.Bool("args.public", req.Public),
 		attribute.String("args.directory_name", req.DirectoryName),
 		attribute.String("args.provisioner", req.Provisioner),
@@ -488,6 +504,12 @@ func (s *Server) CreateProject(ctx context.Context, req *adminv1.CreateProjectRe
 		if err != nil {
 			return nil, err
 		}
+	}
+
+	// Validate the tags before making any changes (such as starting a trial below)
+	tags, err := database.NormalizeProjectTags(req.Tags)
+	if err != nil {
+		return nil, err
 	}
 
 	// check if org has any blocking billing errors
@@ -557,6 +579,7 @@ func (s *Server) CreateProject(ctx context.Context, req *adminv1.CreateProjectRe
 		OrganizationID:       org.ID,
 		Name:                 req.Project,
 		Description:          req.Description,
+		Tags:                 tags,
 		Public:               req.Public,
 		CreatedByUserID:      userID,
 		DirectoryName:        req.DirectoryName,
@@ -665,6 +688,12 @@ func (s *Server) UpdateProject(ctx context.Context, req *adminv1.UpdateProjectRe
 	if req.Description != nil {
 		observability.AddRequestAttributes(ctx, attribute.String("args.description", *req.Description))
 	}
+	if len(req.AddTags) > 0 {
+		observability.AddRequestAttributes(ctx, attribute.StringSlice("args.add_tags", req.AddTags))
+	}
+	if len(req.RemoveTags) > 0 {
+		observability.AddRequestAttributes(ctx, attribute.StringSlice("args.remove_tags", req.RemoveTags))
+	}
 	if req.Public != nil {
 		observability.AddRequestAttributes(ctx, attribute.Bool("args.public", *req.Public))
 	}
@@ -726,6 +755,16 @@ func (s *Server) UpdateProject(ctx context.Context, req *adminv1.UpdateProjectRe
 	forceAccess := claims.Superuser(ctx) && req.SuperuserForceAccess
 	if !claims.ProjectPermissions(ctx, proj.OrganizationID, proj.ID).ManageProject && !forceAccess {
 		return nil, status.Error(codes.PermissionDenied, "does not have permission to manage project")
+	}
+
+	// Validate tag changes before making any changes; the result is discarded, since UpdateProjectTags applies them to the latest tags below.
+	// The tags are written after the other fields; see database.DB.UpdateProjectTags for why they are written separately.
+	updateTags := len(req.AddTags) > 0 || len(req.RemoveTags) > 0
+	if updateTags {
+		_, err = database.ApplyProjectTagChanges(proj.Tags, req.AddTags, req.RemoveTags)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	// Enforce slot quotas when ProdSlots or DevSlots is being changed (superusers bypass)
@@ -901,6 +940,14 @@ func (s *Server) UpdateProject(ctx context.Context, req *adminv1.UpdateProjectRe
 	proj, err = s.admin.UpdateProject(ctx, proj, opts)
 	if err != nil {
 		return nil, err
+	}
+
+	// Tags don't impact deployments, so they are written directly to the database.
+	if updateTags {
+		proj, err = s.admin.DB.UpdateProjectTags(ctx, proj.ID, req.AddTags, req.RemoveTags)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	// mark transfer from rill managed git repo if applicable
@@ -1892,7 +1939,8 @@ func (s *Server) getAndCheckGithubInstallationID(ctx context.Context, gitRemote,
 	return repo.GetID(), installationID, nil
 }
 
-// SudoUpdateTags updates the tags for a project in organization for superusers
+// SudoUpdateAnnotations updates the annotations of a project for superusers.
+// Annotations are internal metadata, unlike the user-defined project tags set with UpdateProject.
 func (s *Server) SudoUpdateAnnotations(ctx context.Context, req *adminv1.SudoUpdateAnnotationsRequest) (*adminv1.SudoUpdateAnnotationsResponse, error) {
 	observability.AddRequestAttributes(ctx,
 		attribute.String("args.org", req.Org),
@@ -1976,6 +2024,14 @@ func (s *Server) CreateProjectWhitelistedDomain(ctx context.Context, req *adminv
 		if publicemail.IsPublic(req.Domain) {
 			return nil, status.Errorf(codes.InvalidArgument, "Public Domain %s cannot be whitelisted", req.Domain)
 		}
+	}
+
+	org, err := s.admin.DB.FindOrganization(ctx, proj.OrganizationID)
+	if err != nil {
+		return nil, err
+	}
+	if org.DisableProjectDomainAccess {
+		return nil, status.Error(codes.FailedPrecondition, "domain access for projects is turned off for this organization")
 	}
 
 	role, err := s.admin.DB.FindProjectRole(ctx, req.Role)
@@ -2242,6 +2298,7 @@ func (s *Server) projToDTO(p *database.Project, orgName string) *adminv1.Project
 		OrgId:               p.OrganizationID,
 		OrgName:             orgName,
 		Description:         p.Description,
+		Tags:                p.Tags,
 		Public:              p.Public,
 		CreatedByUserId:     safeStr(p.CreatedByUserID),
 		DirectoryName:       p.DirectoryName,
@@ -2263,6 +2320,17 @@ func (s *Server) projToDTO(p *database.Project, orgName string) *adminv1.Project
 		CreatedOn:           timestamppb.New(p.CreatedOn),
 		UpdatedOn:           timestamppb.New(p.UpdatedOn),
 	}
+}
+
+// projToDTOForReader is like projToDTO, but redacts fields that should only be visible to callers that can manage the project.
+// It should be used by read endpoints that are accessible to non-managers, such as visitors of public projects.
+func (s *Server) projToDTOForReader(p *database.Project, orgName string, manageProject bool) *adminv1.Project {
+	dto := s.projToDTO(p, orgName)
+	if !manageProject {
+		// The archive contains the project's files, which should not be exposed to non-managers.
+		dto.ArchiveAssetId = ""
+	}
+	return dto
 }
 
 func (s *Server) hasAssetUsagePermission(ctx context.Context, id, orgID, ownerID string) bool {
@@ -2428,39 +2496,13 @@ func projectVariableToDTO(v *database.ProjectVariable) *adminv1.ProjectVariable 
 	}
 }
 
+// securityRulesFromResources returns security rules that limit access to the given resources, if restricted is true.
 func securityRulesFromResources(restricted bool, resources []database.ResourceName) []*runtimev1.SecurityRule {
-	if !restricted {
-		// No resource restrictions
-		return nil
+	names := make([]*runtimev1.ResourceName, len(resources))
+	for i, r := range resources {
+		names[i] = &runtimev1.ResourceName{Kind: r.Type, Name: r.Name}
 	}
-	if len(resources) == 0 {
-		// No access to any resources
-		return []*runtimev1.SecurityRule{{
-			Rule: &runtimev1.SecurityRule_Access{
-				Access: &runtimev1.SecurityRuleAccess{
-					Allow: false,
-				},
-			},
-		}}
-	}
-
-	rules := make([]*runtimev1.SecurityRule, 0, len(resources))
-	for _, r := range resources {
-		if r.Type == "" || r.Name == "" {
-			continue
-		}
-		rules = append(rules, &runtimev1.SecurityRule{
-			Rule: &runtimev1.SecurityRule_TransitiveAccess{
-				TransitiveAccess: &runtimev1.SecurityRuleTransitiveAccess{
-					Resource: &runtimev1.ResourceName{
-						Kind: r.Type,
-						Name: r.Name,
-					},
-				},
-			},
-		})
-	}
-	return rules
+	return runtime.SecurityRulesForResources(restricted, names)
 }
 
 func resourceNamesFromProto(resources []*adminv1.ResourceName) []database.ResourceName {
