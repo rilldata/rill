@@ -454,6 +454,17 @@ message MetricsViewAggregationRequest {
   google.protobuf.Timestamp time_end = 7; // Deprecated in favor of time_range
   // Optional. List of dimensions/measures. No pivot is done if ommitted
   repeated string pivot_on = 15;
+  // Optional. Transposes the measures onto rows: the result has one row per non-pivoted dimension combination and measure,
+  // a "measure" column (labeled "Measure" in exports) holding the measure's name or display name, and one column per pivoted dimension value
+  // (a single "value" column when pivot_on is empty). The comparison measures of a measure become extra columns instead of rows of their own.
+  bool pivot_measures_on_rows = 24;
+  // Optional. Adds a totals row with the measures aggregated over all rows. Its first non-pivoted dimension column holds "Total"
+  // (the column becomes a string) and its other dimension columns are NULL. Requires a non-pivoted dimension; not supported with pivot_measures_on_rows.
+  bool totals_row = 25;
+  // Optional. Position of the totals row: "top" (default) or "bottom".
+  string totals_row_position = 26;
+  // Optional. Only with pivot_on. Adds the measures aggregated over all pivoted columns as "Total" columns after the non-pivoted dimensions.
+  bool totals_column = 27;
   // Optional
   repeated MetricsViewComparisonMeasureAlias aliases = 18;
   // Optional

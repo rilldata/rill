@@ -152,6 +152,15 @@ export interface TablePresentationProperties {
   sort_comparison?: PivotComparison;
 }
 
+// Which axis holds the measures: the leaf columns (the default), or the
+// outermost row level with the row dimensions nested below each measure.
+export type PivotMeasuresOn = "columns" | "rows";
+
+export const PIVOT_MEASURES_ON: readonly PivotMeasuresOn[] = [
+  "columns",
+  "rows",
+];
+
 export interface PivotSpec
   extends ComponentCommonProperties,
     ComponentFilterProperties,
@@ -160,6 +169,8 @@ export interface PivotSpec
   measures: PivotFieldEntry[];
   // Ad-hoc measures derived from existing measures via an arithmetic expression.
   adhoc_measures?: EphemeralMeasureSpec[];
+  // Where the measures go; "columns" when omitted.
+  measures_on?: PivotMeasuresOn;
   row_dimensions?: PivotFieldEntry[];
   col_dimensions?: PivotFieldEntry[];
   hide_totals_row?: boolean;
@@ -605,11 +616,18 @@ export class PivotCanvasComponent extends BaseCanvasComponent<
         "row_dimensions" in spec ? fieldNames(spec.row_dimensions).length : 0;
       const colDimensionCount =
         "col_dimensions" in spec ? fieldNames(spec.col_dimensions).length : 0;
+      const measuresOnRows =
+        "measures_on" in spec && spec.measures_on === "rows";
 
-      // Mirror PivotToolbar: totals only apply when their constituent fields exist.
-      const canShowTotalRow = rowDimensionCount > 0 && measureCount > 0;
+      // Mirror PivotToolbar: totals only apply when their constituent fields
+      // exist. Measures on rows have no totals row (a total across measures
+      // has no meaning), but their rows do get a totals column.
+      const canShowTotalRow =
+        !measuresOnRows && rowDimensionCount > 0 && measureCount > 0;
       const canShowTotalColumn =
-        rowDimensionCount > 0 && colDimensionCount > 0 && measureCount > 0;
+        (measuresOnRows || rowDimensionCount > 0) &&
+        colDimensionCount > 0 &&
+        measureCount > 0;
 
       return {
         options: {
@@ -628,6 +646,18 @@ export class PivotCanvasComponent extends BaseCanvasComponent<
             optional: true,
             // Managed through the measures selector's create/edit dialog.
             showInUI: false,
+          },
+          measures_on: {
+            type: "select",
+            label: m.dashboard_measures_on(),
+            meta: {
+              default: "columns",
+              options: [
+                { value: "columns", label: m.dashboard_columns() },
+                { value: "rows", label: m.dashboard_rows() },
+              ],
+            },
+            showInUI: measureCount > 0,
           },
           col_dimensions: {
             type: "multi_fields_format",

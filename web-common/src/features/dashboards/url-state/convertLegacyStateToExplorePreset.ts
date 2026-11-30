@@ -393,8 +393,12 @@ function fromLegacyPivotFields(
 
   if (preset.pivotRows?.length) {
     const allValues = preset.pivotRows;
+    // Measures in the rows put the measures on rows
     preset.pivotRows = preset.pivotRows.filter(
-      (r) => dimensions.has(r) || r in FromURLParamTimeDimensionMap,
+      (r) =>
+        dimensions.has(r) ||
+        measures.has(r) ||
+        r in FromURLParamTimeDimensionMap,
     );
     const missingRows = getMissingValues(allValues, preset.pivotRows);
     if (missingRows.length) {

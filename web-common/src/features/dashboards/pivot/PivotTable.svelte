@@ -7,12 +7,15 @@
   import {
     getDimensionColumnProps,
     getMeasureColumnProps,
+    getRowMeasureSlotProps,
   } from "@rilldata/web-common/features/dashboards/pivot/pivot-column-definition";
   import {
     getNextRowLimit,
+    PIVOT_ROW_HEADER_KEY,
     PIVOT_TOTALS_ROW_ID,
     SHOW_MORE_BUTTON,
   } from "@rilldata/web-common/features/dashboards/pivot/pivot-constants";
+  import { hasMeasuresOnRows } from "@rilldata/web-common/features/dashboards/pivot/pivot-row-levels";
   import { NUM_ROWS_PER_PAGE } from "@rilldata/web-common/features/dashboards/pivot/pivot-infinite-scroll";
   import type { PivotRowSelectionState } from "@rilldata/web-common/features/dashboards/pivot/pivot-row-selection";
   import {
@@ -39,6 +42,7 @@
   import {
     type CellFormatter,
     computeMeasureDomains,
+    getFormattedMeasureForCell,
     makeCellFormatter,
   } from "./pivot-conditional-formatting";
   import type {
@@ -167,11 +171,20 @@
   $: isFlat = $config.isFlat;
   $: hasMeasureContextColumns = $config.enableComparison;
 
-  $: measures = getMeasureColumnProps($config);
-  $: rowDimensions = getDimensionColumnProps(
-    $config.rowDimensionNames,
-    $config,
-  );
+  $: measuresOnRows = hasMeasuresOnRows($config);
+  // Every measure's props: the leaf columns of the classic layout, and the
+  // per-row formatting of a pivot with measures on rows.
+  $: measureProps = getMeasureColumnProps($config);
+  // The columns the table lays out as measure columns: the measures, or the
+  // value slots every measure row shares when measures are on rows.
+  $: measures = measuresOnRows ? getRowMeasureSlotProps($config) : measureProps;
+  // The row levels: the measures are the first level when they are on rows.
+  $: rowDimensions = [
+    ...(measuresOnRows
+      ? [{ label: m.dashboard_measures(), name: PIVOT_ROW_HEADER_KEY }]
+      : []),
+    ...getDimensionColumnProps($config.rowDimensionNames, $config),
+  ];
 
   // Per-measure conditional formatting. Domains prefer leaf data cells so
   // aggregate magnitudes don't dominate the gradient, falling back to nested
@@ -281,17 +294,14 @@
       for (const row of flatRows) {
         const target = row.subRows.length > 0 ? parentValues : leafValues;
         for (const cell of row.getAllCells()) {
-          const meta = cell.column.columnDef.meta;
-          if (
-            !meta?.conditionalFormat ||
-            meta.isRowTotal ||
-            !meta.measureName
-          ) {
-            continue;
-          }
+          const measureName = getFormattedMeasureForCell(
+            cell.column.columnDef.meta,
+            row.original,
+          );
+          if (!measureName || !measureFormatting[measureName]) continue;
           const value = cell.getValue();
           if (typeof value === "number") {
-            target.push({ measureName: meta.measureName, value });
+            target.push({ measureName, value });
           }
         }
       }
@@ -585,6 +595,8 @@
       {hasColumnDimension}
       {dataRows}
       {measures}
+      {measureProps}
+      {measuresOnRows}
       {cellFormatters}
       {canShowDataViewer}
       {enableClickToFilter}

@@ -3812,6 +3812,10 @@ definitions:
         items:
           $ref: '#/definitions/table_field_entry'
         description: Dimensions pivoted into column groups. They span their measure columns, so they take only `name` and `label`; set widths on the measures.
+      measures_on:
+        type: string
+        enum: ["columns", "rows"]
+        description: Where the measures go. "columns" (default) gives every measure a column under each column value; "rows" makes every measure a row, with the row dimensions nested below it and the totals column showing each measure's grand total. A pivot with measures on rows has no totals row.
       hide_totals_row:
         type: boolean
         description: Whether to hide the totals row. Defaults to false.

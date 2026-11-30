@@ -1,6 +1,7 @@
 import { fromEphemeralMeasuresParam } from "@rilldata/web-common/features/dashboards/ephemeral-measures/url-param";
 import { injectEphemeralMeasuresIntoMap } from "@rilldata/web-common/features/dashboards/ephemeral-measures/url-state";
 import { fromPivotFormattingParam } from "@rilldata/web-common/features/dashboards/pivot/pivot-formatting-param";
+import { splitPivotChips } from "@rilldata/web-common/features/dashboards/pivot/pivot-utils";
 import {
   PIVOT_TOTALS_ROW_POSITIONS,
   type PivotChipData,
@@ -557,11 +558,20 @@ function fromPivotUrlParams(
     rowLimit = preset.pivotRowLimit;
   }
 
+  // A flat table has no measure axis: measures that landed in its rows read as
+  // columns. A nested table keeps them in the rows, which puts the measures on
+  // rows.
+  const { dimension: rowDimensionChips, measure: rowMeasureChips } =
+    splitPivotChips(rowDimensions);
+  const rows = tableMode === "flat" ? rowDimensionChips : rowDimensions;
+  const columns =
+    tableMode === "flat" ? [...colChips, ...rowMeasureChips] : colChips;
+
   return {
     partialExploreState: {
       pivot: {
-        rows: rowDimensions,
-        columns: colChips,
+        rows,
+        columns,
         sorting,
         // TODO: other fields are not supported right now
         expanded: {},

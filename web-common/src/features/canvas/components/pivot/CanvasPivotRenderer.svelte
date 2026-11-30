@@ -58,7 +58,9 @@
   $: pivotColumns = splitPivotChips($pivotState.columns);
 
   $: hasColumnAndNoMeasure =
-    pivotColumns.dimension.length > 0 && pivotColumns.measure.length === 0;
+    pivotColumns.dimension.length > 0 &&
+    pivotColumns.measure.length === 0 &&
+    splitPivotChips($pivotState.rows).measure.length === 0;
 
   // FilterManager and metrics view for filter application
   $: canvasEntity = component.parent;

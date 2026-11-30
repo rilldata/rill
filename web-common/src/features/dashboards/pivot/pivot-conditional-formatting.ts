@@ -3,7 +3,33 @@ import {
   getSequentialColorsAsHex,
 } from "@rilldata/web-common/features/themes/palette-store";
 import chroma from "chroma-js";
-import type { PivotFormatRule, PivotMeasureFormatting } from "./types";
+import type { ColumnMeta } from "tanstack-table-8-svelte-5";
+import { getRowMeasure } from "./pivot-row-levels";
+import type {
+  PivotDataRow,
+  PivotFormatRule,
+  PivotMeasureFormatting,
+} from "./types";
+
+/**
+ * The measure whose conditional formatting may apply to a cell, or undefined
+ * when the cell is never formatted: the row-totals column and the comparison
+ * columns. A value column of the classic layout names its measure in the
+ * column meta; the value slot of a pivot with measures on rows takes it from
+ * the row. Callers check whether that measure has formatting configured.
+ */
+export function getFormattedMeasureForCell(
+  meta: ColumnMeta<PivotDataRow, unknown> | undefined,
+  rowData: PivotDataRow,
+): string | undefined {
+  if (!meta || meta.isRowTotal) return undefined;
+  if (meta.rowMeasureSuffix !== undefined) {
+    return meta.rowMeasureSuffix === "" ? getRowMeasure(rowData) : undefined;
+  }
+  return meta.conditionalFormat && meta.measureName
+    ? meta.measureName
+    : undefined;
+}
 
 /**
  * Conditional formatting color schemes available per measure. Theme-aware

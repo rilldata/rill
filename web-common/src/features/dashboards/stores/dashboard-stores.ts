@@ -30,6 +30,11 @@ import { derived, writable, type Readable } from "svelte/store";
 import type { ExpandedState, SortingState } from "tanstack-table-8-svelte-5";
 import { SortType } from "web-common/src/features/dashboards/proto-state/derived-types";
 import {
+  placePivotColumns,
+  placePivotRows,
+  splitPivotChips,
+} from "../pivot/pivot-utils";
+import {
   PivotChipType,
   type PivotChipData,
   type PivotMeasureFormatting,
@@ -198,14 +203,19 @@ function syncDimensions(explore: V1ExploreSpec, exploreState: ExploreState) {
     exploreState.activePage = DashboardState_ActivePage.DEFAULT;
   }
 
-  exploreState.pivot.rows = exploreState.pivot.rows.filter(
-    (dimension) =>
-      dimensionsSet.has(dimension.id) || dimension.type === PivotChipType.Time,
-  );
-
   const ephemeralMeasureNames = new Set(
     exploreState.ephemeralMeasures?.map((def) => def.name) ?? [],
   );
+
+  // The rows hold dimensions and time grains, and the measures when measures
+  // are on rows
+  exploreState.pivot.rows = exploreState.pivot.rows.filter((chip) => {
+    if (chip.type === PivotChipType.Time) return true;
+    if (chip.type === PivotChipType.Measure) {
+      return measuresSet.has(chip.id) || ephemeralMeasureNames.has(chip.id);
+    }
+    return dimensionsSet.has(chip.id);
+  });
 
   exploreState.pivot.columns = exploreState.pivot.columns.filter(
     (col) =>
@@ -355,24 +365,24 @@ const metricsViewReducers = {
       exploreState.pivot.rowPage = 1;
       exploreState.pivot.activeCell = null;
 
-      const dimensions: PivotChipData[] = [];
-
-      value.forEach((val) => {
-        if (val.type !== PivotChipType.Measure) {
-          dimensions.push(val);
-        }
-      });
+      // Measures in the rows put the measures on rows: they form one block in
+      // front of the row dimensions and take the rest of the measures with them
+      const { rows, columns } = placePivotRows(
+        value,
+        exploreState.pivot.columns,
+      );
 
       if (exploreState.pivot.sorting.length) {
         const accessor = exploreState.pivot.sorting[0].id;
-        const anchorDimension = dimensions?.[0]?.id;
+        const anchorDimension = splitPivotChips(rows).dimension[0]?.id;
         if (accessor !== anchorDimension) {
           exploreState.pivot.sorting = [];
         }
       }
 
       exploreState.pivot.expanded = {};
-      exploreState.pivot.rows = dimensions;
+      exploreState.pivot.rows = rows;
+      exploreState.pivot.columns = columns;
     });
   },
 
@@ -381,23 +391,31 @@ const metricsViewReducers = {
       exploreState.pivot.rowPage = 1;
       exploreState.pivot.activeCell = null;
 
+      // A measure placed in the columns takes the rest of the measures out of
+      // the rows, so the measures are never split across the zones
+      const { rows, columns } = placePivotColumns(
+        value,
+        exploreState.pivot.rows,
+      );
+
       if (exploreState.pivot.sorting.length) {
         const accessor = exploreState.pivot.sorting[0].id;
 
         if (exploreState.pivot.tableMode === "flat") {
-          const validAccessors = value.map((d) => d.id);
+          const validAccessors = columns.map((d) => d.id);
           if (!validAccessors.includes(accessor)) {
             exploreState.pivot.sorting = [];
           }
         } else {
-          const anchorDimension = exploreState.pivot.rows?.[0]?.id;
+          const anchorDimension = rows?.[0]?.id;
           if (accessor !== anchorDimension) {
             exploreState.pivot.sorting = [];
           }
         }
       }
       exploreState.pivot.expanded = {};
-      exploreState.pivot.columns = value;
+      exploreState.pivot.rows = rows;
+      exploreState.pivot.columns = columns;
     });
   },
 
@@ -408,14 +426,47 @@ const metricsViewReducers = {
       exploreState.pivot.expanded = {};
 
       if (value.type === PivotChipType.Measure) {
-        exploreState.pivot.columns.push(value);
+        // Measures are one axis: adding one to a zone moves them all there
+        const placed = rows
+          ? placePivotRows(
+              [...exploreState.pivot.rows, value],
+              exploreState.pivot.columns,
+            )
+          : placePivotColumns(
+              [...exploreState.pivot.columns, value],
+              exploreState.pivot.rows,
+            );
+        exploreState.pivot.rows = placed.rows;
+        exploreState.pivot.columns = placed.columns;
+      } else if (rows) {
+        exploreState.pivot.rows.push(value);
       } else {
-        if (rows) {
-          exploreState.pivot.rows.push(value);
-        } else {
-          exploreState.pivot.columns.push(value);
-        }
+        exploreState.pivot.columns.push(value);
       }
+    });
+  },
+
+  /**
+   * Moves the measures between the columns and the rows. On rows they are the
+   * outermost row level, one row per measure (see pivot-row-levels.ts).
+   */
+  setPivotMeasuresOnRows(name: string, onRows: boolean) {
+    updateMetricsExplorerByName(name, (exploreState) => {
+      const { dimension: columnDimensions, measure: columnMeasures } =
+        splitPivotChips(exploreState.pivot.columns);
+      const { dimension: rowDimensions, measure: rowMeasures } =
+        splitPivotChips(exploreState.pivot.rows);
+      const measures = [...rowMeasures, ...columnMeasures];
+
+      exploreState.pivot = {
+        ...exploreState.pivot,
+        rows: onRows ? [...measures, ...rowDimensions] : rowDimensions,
+        columns: onRows ? columnDimensions : [...columnDimensions, ...measures],
+        sorting: [],
+        expanded: {},
+        rowPage: 1,
+        activeCell: null,
+      };
     });
   },
 

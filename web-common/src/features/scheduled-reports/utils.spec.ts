@@ -1,4 +1,5 @@
 import {
+  extractRowsAndColumns,
   getDashboardNameFromReport,
   getExistingReportInitialFormValues,
   getNewCanvasReportInitialFormValues,
@@ -8,8 +9,40 @@ import {
 import {
   V1ExportFormat,
   type V1ReportSpec,
+  V1TimeGrain,
 } from "@rilldata/web-common/runtime-client";
 import { describe, expect, it } from "vitest";
+
+describe("extractRowsAndColumns", () => {
+  const request = {
+    dimensions: [
+      { name: "publisher" },
+      { name: "timestamp", timeGrain: V1TimeGrain.TIME_GRAIN_DAY },
+    ],
+    measures: [
+      { name: "impressions" },
+      { name: "impressions__delta_abs" },
+      { name: "bid_price" },
+    ],
+    pivotOn: ["timestamp"],
+  };
+
+  it("lists the measures after the pivoted dimensions in the columns", () => {
+    expect(extractRowsAndColumns(request)).toEqual({
+      rows: ["publisher"],
+      columns: ["timestamp_rill_TIME_GRAIN_DAY", "impressions", "bid_price"],
+    });
+  });
+
+  it("leads the rows with the measures when they are on rows", () => {
+    expect(
+      extractRowsAndColumns({ ...request, pivotMeasuresOnRows: true }),
+    ).toEqual({
+      rows: ["impressions", "bid_price", "publisher"],
+      columns: ["timestamp_rill_TIME_GRAIN_DAY"],
+    });
+  });
+});
 
 describe("getDashboardNameFromReport", () => {
   it("returns the canvas annotation for canvas reports", () => {

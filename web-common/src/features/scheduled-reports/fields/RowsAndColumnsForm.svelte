@@ -16,6 +16,23 @@
   const runtimeClient = useRuntimeClient();
 
   $: selectedFields = new Set([...rows, ...columns]);
+  // Measures are one axis of the pivot: once a measure is in one zone, the other zone takes none.
+  $: measuresInRows = rows.some((r) => displayMap?.[r]?.type === "measure");
+  $: measuresInColumns = columns.some(
+    (c) => displayMap?.[c]?.type === "measure",
+  );
+  $: allowedRowFields =
+    allowedRows?.filter(
+      (r) =>
+        !selectedFields.has(r) &&
+        !(measuresInColumns && displayMap[r]?.type === "measure"),
+    ) ?? [];
+  $: allowedColumnFields =
+    allowedColumns?.filter(
+      (c) =>
+        !selectedFields.has(c) &&
+        !(measuresInRows && displayMap[c]?.type === "measure"),
+    ) ?? [];
 
   $: fieldsForExplore = getFieldsForExplore(
     runtimeClient,
@@ -51,7 +68,7 @@
 {#if displayMap}
   <FieldList
     bind:fields={rows}
-    allowedFields={allowedRows.filter((r) => !selectedFields.has(r))}
+    allowedFields={allowedRowFields}
     {displayMap}
     label={m.report_form_rows()}
     onUpdate={(newRows) => (rows = newRows)}
@@ -63,7 +80,7 @@
 
   <FieldList
     bind:fields={columns}
-    allowedFields={allowedColumns.filter((r) => !selectedFields.has(r))}
+    allowedFields={allowedColumnFields}
     {displayMap}
     label={m.report_form_columns()}
     disableDragDrop={disableColumnDragDrop}

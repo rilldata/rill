@@ -34,6 +34,10 @@ type MetricsViewAggregation struct {
 	Limit               *int64                                         `json:"limit,omitempty"`
 	Offset              int64                                          `json:"offset,omitempty"`
 	PivotOn             []string                                       `json:"pivot_on,omitempty"`
+	PivotMeasuresOnRows bool                                           `json:"pivot_measures_on_rows,omitempty"`
+	TotalsRow           bool                                           `json:"totals_row,omitempty"`
+	TotalsRowPosition   string                                         `json:"totals_row_position,omitempty"`
+	TotalsColumn        bool                                           `json:"totals_column,omitempty"`
 	SecurityClaims      *runtime.SecurityClaims                        `json:"security_claims,omitempty"`
 	Aliases             []*runtimev1.MetricsViewComparisonMeasureAlias `json:"aliases,omitempty"`
 	FillMissing         bool                                           `json:"fill_missing,omitempty"`
@@ -481,6 +485,10 @@ func (q *MetricsViewAggregation) rewriteToMetricsViewQuery(export bool) (*metric
 	if len(q.PivotOn) > 0 {
 		qry.PivotOn = q.PivotOn
 	}
+	qry.PivotMeasuresOnRows = q.PivotMeasuresOnRows
+	qry.TotalsRow = q.TotalsRow
+	qry.TotalsRowPosition = q.TotalsRowPosition
+	qry.TotalsColumn = q.TotalsColumn
 
 	qry.UseDisplayNames = export
 	qry.Rows = q.Rows

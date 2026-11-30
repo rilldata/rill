@@ -904,7 +904,6 @@
   "dashboard_dimensions_label": "DIMENSIONS",
   "dashboard_download_as_png": "Download as PNG",
   "dashboard_download_png": "Download PNG",
-  "dashboard_drag_dimensions": "Drag dimensions here",
   "dashboard_drag_dimensions_or_measures": "Drag dimensions or measures here",
   "dashboard_drag_list_zone": "Drag list {zone}",
   "dashboard_dynamic_y_axis": "Dynamic Y-axis scale",
@@ -953,6 +952,9 @@
   "dashboard_measures": "Measures",
   "dashboard_measures_count": "{count} measures",
   "dashboard_measures_label": "MEASURES",
+  "dashboard_measures_on": "Measures on",
+  "dashboard_measures_on_columns_tooltip": "Show the measures as columns",
+  "dashboard_measures_on_rows_tooltip": "Show the measures as rows",
   "dashboard_menu_all_dimensions": "All Dimensions",
   "dashboard_no_additional_details": "No additional details available.",
   "dashboard_no_available_fields": "No available fields",
@@ -1715,6 +1717,7 @@
   "pivot_tags": "TAGS",
   "pivot_time_dimension_header": "Time {grain}",
   "pivot_time_prefix": "Time",
+  "pivot_total_header": "Total",
   "pivot_trace_ids_label": [
     {
       "declarations": ["input count", "local countPlural = count: plural"],
@@ -1726,6 +1729,7 @@
     }
   ],
   "pivot_unexpected_query_error": "Sorry, unexpected query error!",
+  "pivot_value_header": "Value",
   "personal_files_canvas_visibility": "Personal — only you can see this",
   "personal_files_canvases_empty_action": "Create one to explore the project's data your way.",
   "personal_files_canvases_empty_message": "You don't have any personal canvases yet.",

@@ -17,6 +17,10 @@ type Query struct {
 	Dimensions          []Dimension `json:"dimensions" mapstructure:"dimensions"`
 	Measures            []Measure   `json:"measures" mapstructure:"measures"`
 	PivotOn             []string    `json:"pivot_on" mapstructure:"pivot_on"`
+	PivotMeasuresOnRows bool        `json:"pivot_measures_on_rows" mapstructure:"pivot_measures_on_rows"`
+	TotalsRow           bool        `json:"totals_row" mapstructure:"totals_row"`
+	TotalsRowPosition   string      `json:"totals_row_position" mapstructure:"totals_row_position"`
+	TotalsColumn        bool        `json:"totals_column" mapstructure:"totals_column"`
 	Spine               *Spine      `json:"spine" mapstructure:"spine"`
 	Sort                []Sort      `json:"sort" mapstructure:"sort"`
 	TimeRange           *TimeRange  `json:"time_range" mapstructure:"time_range"`
@@ -36,6 +40,12 @@ type Query struct {
 	ExactMeasures map[string]bool `json:"-" mapstructure:"-"`
 	UnusedFields  map[string]any  `json:"-" mapstructure:",remain"`
 }
+
+// The positions of the totals row (see Query.TotalsRowPosition).
+const (
+	TotalsRowPositionTop    = "top"
+	TotalsRowPositionBottom = "bottom"
+)
 
 type Dimension struct {
 	Name    string            `json:"name,omitempty" mapstructure:"name"`
@@ -114,6 +124,12 @@ func (q *Query) Validate() error {
 		if len(q.PivotOn) > 0 {
 			return fmt.Errorf("pivot_on not supported when rows is set")
 		}
+		if q.PivotMeasuresOnRows {
+			return fmt.Errorf("pivot_measures_on_rows not supported when rows is set")
+		}
+		if q.TotalsRow || q.TotalsColumn {
+			return fmt.Errorf("totals_row and totals_column not supported when rows is set")
+		}
 	}
 
 	if q.ComparisonTimeRange != nil && !q.ComparisonTimeRange.IsZero() && (q.TimeRange == nil || q.TimeRange.IsZero()) {
@@ -122,6 +138,31 @@ func (q *Query) Validate() error {
 
 	if q.TimeRange != nil && q.ComparisonTimeRange != nil && q.TimeRange.TimeDimension != q.ComparisonTimeRange.TimeDimension {
 		return fmt.Errorf("time_dimension in time_range and comparison_time_range must match")
+	}
+
+	switch q.TotalsRowPosition {
+	case "", TotalsRowPositionTop, TotalsRowPositionBottom:
+	default:
+		return fmt.Errorf("totals_row_position must be %q or %q", TotalsRowPositionTop, TotalsRowPositionBottom)
+	}
+	if q.TotalsRow {
+		if q.PivotMeasuresOnRows {
+			return fmt.Errorf("totals_row not supported with pivot_measures_on_rows")
+		}
+		// The totals row is labeled in the first dimension that is not pivoted on, so there must be one.
+		var kept bool
+		for _, d := range q.Dimensions {
+			if !slices.Contains(q.PivotOn, d.Name) {
+				kept = true
+				break
+			}
+		}
+		if !kept {
+			return fmt.Errorf("totals_row requires a dimension that is not pivoted on")
+		}
+	}
+	if q.TotalsColumn && len(q.PivotOn) == 0 {
+		return fmt.Errorf("totals_column requires pivot_on")
 	}
 
 	return nil
@@ -554,6 +595,23 @@ const QueryJSONSchema = `
         "type": "string"
       },
       "description": "Optional dimensions to pivot on. The provided dimensions must be present in the query. If not provided, the query will return a flat result set. Note that pivoting can have poor performance on large result sets."
+    },
+    "pivot_measures_on_rows": {
+      "type": "boolean",
+      "description": "Optional flag that puts the measures on rows instead of columns: the result has one row per combination of the non-pivoted dimensions and measure, a 'measure' column with the measure's name, and one column per pivoted dimension value (a single 'value' column when pivot_on is empty). Comparison measures become extra columns per pivoted value."
+    },
+    "totals_row": {
+      "type": "boolean",
+      "description": "Optional flag that adds a totals row with the measures aggregated over all rows. Its first non-pivoted dimension column holds 'Total' (the column is returned as a string) and its other dimension columns are NULL. Requires a dimension that is not pivoted on; not supported with pivot_measures_on_rows."
+    },
+    "totals_row_position": {
+      "type": "string",
+      "enum": ["top", "bottom"],
+      "description": "Position of the totals row. Defaults to 'top'."
+    },
+    "totals_column": {
+      "type": "boolean",
+      "description": "Optional flag for pivot queries that adds the measures aggregated over all pivoted columns as 'Total' columns after the non-pivoted dimensions."
     },
     "spine": {
       "$ref": "#/$defs/Spine",

@@ -288,6 +288,70 @@ describe("getDashboardFromAggregationRequest", () => {
           },
         },
       },
+
+      {
+        title: "With measures on rows",
+        aggregationRequest: {
+          dimensions: [
+            { name: AD_BIDS_DOMAIN_DIMENSION },
+            {
+              name: AD_BIDS_TIMESTAMP_DIMENSION,
+              timeGrain: V1TimeGrain.TIME_GRAIN_WEEK,
+            },
+          ],
+          measures: [{ name: AD_BIDS_BID_PRICE_MEASURE }],
+          sort: [{ desc: true, name: AD_BIDS_BID_PRICE_MEASURE }],
+          pivotOn: [AD_BIDS_DOMAIN_DIMENSION],
+          pivotMeasuresOnRows: true,
+        },
+        // Pivot is ignored
+        expectedNonPivotState: {
+          activePage: DashboardState_ActivePage.DIMENSION_TABLE,
+          allMeasuresVisible: false,
+          visibleMeasures: [AD_BIDS_BID_PRICE_MEASURE],
+          selectedDimensionName: AD_BIDS_DOMAIN_DIMENSION,
+          leaderboardSortByMeasureName: AD_BIDS_BID_PRICE_MEASURE,
+        },
+        // The measure leads the rows, the pivoted dimension stays in the columns
+        expectedPivotState: {
+          activePage: DashboardState_ActivePage.PIVOT,
+          pivot: {
+            rows: [
+              {
+                id: AD_BIDS_BID_PRICE_MEASURE,
+                title: AD_BIDS_BID_PRICE_MEASURE,
+                type: PivotChipType.Measure,
+              },
+              {
+                id: V1TimeGrain.TIME_GRAIN_WEEK,
+                title: "week",
+                type: PivotChipType.Time,
+              },
+            ],
+            columns: [
+              {
+                id: AD_BIDS_DOMAIN_DIMENSION,
+                title: AD_BIDS_DOMAIN_DIMENSION,
+                type: PivotChipType.Dimension,
+              },
+            ],
+            sorting: [
+              {
+                desc: true,
+                id: AD_BIDS_BID_PRICE_MEASURE,
+              },
+            ],
+            expanded: {},
+            columnPage: 1,
+            rowPage: 1,
+            enableComparison: true,
+            activeCell: null,
+            showTotalsColumn: true,
+            showTotalsRow: true,
+            tableMode: "nest",
+          },
+        },
+      },
     ];
 
     for (const {

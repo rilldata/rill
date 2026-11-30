@@ -17,9 +17,11 @@ export const pivotSelectors = {
     dashboard.pivot.tableMode === "flat",
   measures: (dashData: DashboardDataSources) => {
     const measures = filteredSimpleMeasures(dashData)();
-    const columnMeasures = splitPivotChips(
-      dashData.dashboard.pivot.columns,
-    ).measure;
+    // Placed measures sit in the columns, or in the rows when measures are on rows
+    const columnMeasures = [
+      ...splitPivotChips(dashData.dashboard.pivot.columns).measure,
+      ...splitPivotChips(dashData.dashboard.pivot.rows).measure,
+    ];
 
     const specChips = measures
       .filter((m) => !columnMeasures.find((c) => c.id === m.name))

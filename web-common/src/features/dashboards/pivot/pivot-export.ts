@@ -15,7 +15,7 @@ import { requestExactNames } from "../exact-measures/exact-measures";
 import { exploreExactSurface } from "../exact-measures/explore-surfaces";
 import type { StateManagers } from "../state-managers/state-managers";
 import { getPivotConfig } from "./pivot-data-config";
-import { prepareMeasuresForRequest } from "./pivot-utils";
+import { prepareMeasuresForRequest, splitPivotChips } from "./pivot-utils";
 import {
   COMPARISON_DELTA,
   COMPARISON_PERCENT,
@@ -67,7 +67,7 @@ export function getPivotExportQuery(ctx: StateManagers, isScheduled: boolean) {
     ? undefined
     : [
         ...requestExactNames(
-          columns.measure.map((m) => m.id),
+          getPivotMeasureChips(rows, columns).map((m) => m.id),
           get(ctx.selectors.exactMeasures.exactMeasureContext)(
             exploreExactSurface.pivot,
           ),
@@ -95,6 +95,18 @@ export function getPivotExportQuery(ctx: StateManagers, isScheduled: boolean) {
   };
 
   return query;
+}
+
+/**
+ * The measure chips of a pivot: the measures sit in the rows when measures are
+ * on rows, in the columns otherwise.
+ */
+function getPivotMeasureChips(
+  rows: PivotChipData[],
+  columns: { measure: PivotChipData[] },
+): PivotChipData[] {
+  const rowMeasures = splitPivotChips(rows).measure;
+  return rowMeasures.length ? rowMeasures : columns.measure;
 }
 
 export function getPivotAggregationRequest({
@@ -125,7 +137,13 @@ export function getPivotAggregationRequest({
   // Measures to request with `exact: true`; see `requestExactNames`.
   exactMeasures?: string[];
 }): undefined | V1MetricsViewAggregationRequest {
-  const measures = columns.measure.flatMap((m) => {
+  // The measures sit in the columns, or in the rows when measures are on rows.
+  // With measures on rows the runtime transposes the export like the table:
+  // one row per measure and row dimension values, one column per column value.
+  const { dimension: rowDimensions, measure: rowMeasures } =
+    splitPivotChips(rows);
+  const measuresOnRows = !isFlat && rowMeasures.length > 0;
+  const measures = getPivotMeasureChips(rows, columns).flatMap((m) => {
     const measureName = m.id;
     const group = [{ name: measureName }];
 
@@ -139,7 +157,7 @@ export function getPivotAggregationRequest({
     return group;
   });
 
-  const allDimensions = [...rows, ...columns.dimension].map((d) =>
+  const allDimensions = [...rowDimensions, ...columns.dimension].map((d) =>
     d.type === PivotChipType.Time
       ? getDimensionForTimeField(
           timeDimension,
@@ -163,7 +181,7 @@ export function getPivotAggregationRequest({
         d.type === PivotChipType.Time ? `Time ${d.title}` : d.id,
       );
 
-  const rowDimensions = rows.map((d) =>
+  const rowAggregationDimensions = rowDimensions.map((d) =>
     d.type === PivotChipType.Time
       ? getDimensionForTimeField(
           timeDimension,
@@ -196,7 +214,7 @@ export function getPivotAggregationRequest({
     }
   } else {
     // Sort by the dimensions in the pivot's rows
-    sort = rowDimensions.map((d) => {
+    sort = rowAggregationDimensions.map((d) => {
       return {
         name: d.alias ? d.alias : d.name,
         desc: pivotState.sorting.find((s) => s.id === d.name)?.desc ?? false,
@@ -217,6 +235,7 @@ export function getPivotAggregationRequest({
     dimensions: allDimensions,
     where: sanitiseExpression(exploreState.whereFilter, undefined),
     pivotOn,
+    pivotMeasuresOnRows: measuresOnRows || undefined,
     sort,
     offset: "0",
   };

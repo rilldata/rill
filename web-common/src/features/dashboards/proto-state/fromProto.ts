@@ -406,6 +406,9 @@ function fromPivotProto(
         title: TIME_GRAIN[FromProtoTimeGrainMap[grain]].label,
         type: PivotChipType.Time,
       };
+    } else if (dimension?.element.case === "pivotMeasure") {
+      // A measure in the rows, which puts the measures on rows
+      return mapMeasure(dimension.element.value);
     } else {
       return mapDimension(dimension?.element.value as string);
     }

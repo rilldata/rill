@@ -742,3 +742,88 @@ test.describe("pivot run through", () => {
     await validateTableContents(page, "table", expectSortedDeltaCol, 4);
   });
 });
+
+// With measures on rows every measure is a row, so a pivot with no row
+// dimension lists the grand totals down the page.
+const expectedMeasuresOnRows = [
+  [], // dummy row added for virtualization
+  ["Total records", "100.0k"],
+  ["Sum of Bid Price", "300.6k"],
+  [], // dummy row added for virtualization
+];
+
+// Measures back on columns: one row per publisher with both measures. Only the
+// first rows are compared; the rest fix the row count.
+const expectedTwoMeasureOneDim = [
+  [], // dummy row added for virtualization
+  ["Total", "100.0k", "300.6k"],
+  ["null", "32.9k", "98.8k"],
+  ["Facebook", "19.3k", "57.8k"],
+  ["Google", "18.8k", "56.0k"],
+  ["Yahoo", "18.6k", ""],
+  ["Microsoft", "10.4k", ""],
+  [], // dummy row added for virtualization
+];
+
+// Expanding a measure row nests the publisher values below it.
+const expectedMeasuresOnRowsExpanded = [
+  [], // dummy row added for virtualization
+  ["Total records", "100.0k"],
+  ["null", "32.9k"],
+  ["Facebook", "19.3k"],
+  ["Google", "18.8k"],
+  ["Yahoo", "18.6k"],
+  ["Microsoft", "10.4k"],
+  ["Sum of Bid Price", "300.6k"],
+  [], // dummy row added for virtualization
+];
+
+test.describe("pivot with measures on rows", () => {
+  test.use({ project: "AdBids" });
+
+  test("measures on rows", async ({ page }) => {
+    test.setTimeout(60_000);
+
+    const watcher = new ResourceWatcher(page);
+
+    await gotoNavEntry(page, "/metrics/AdBids_metrics.yaml");
+    await page.getByRole("button", { name: "switch to code editor" }).click();
+    await watcher.updateAndWaitForDashboard(pivotDashboard);
+    await gotoNavEntry(page, "/dashboards/AdBids_metrics_explore.yaml");
+    await page.getByRole("button", { name: "Preview" }).click();
+    await page.getByRole("link", { name: "Pivot", exact: true }).click();
+
+    const rowZone = page.locator(".dnd-zone.horizontal").nth(0);
+    const columnZone = page.locator(".dnd-zone.horizontal").nth(1);
+    const totalRecords = page.getByLabel("Total records pivot chip", {
+      exact: true,
+    });
+    const bidPrice = page.getByLabel("Sum of Bid Price pivot chip", {
+      exact: true,
+    });
+    const publisher = page.getByLabel("Publisher pivot chip", { exact: true });
+
+    // Measures dropped in the rows zone become the rows of the table
+    await dragPivotChip(page, totalRecords, rowZone);
+    await dragPivotChip(page, bidPrice, rowZone);
+    await expect(page.locator(".status.running")).toHaveCount(0);
+    await validateTableContents(page, "table", expectedMeasuresOnRows);
+    await expect(page).toHaveURL(/rows=total_records%2Cbid_price/);
+
+    // A row dimension nests below each measure
+    await dragPivotChip(page, publisher, rowZone);
+    await expect(page.locator(".status.running")).toHaveCount(0);
+    await page.locator("td").filter({ hasText: "Total records" }).click();
+    await expect(page.locator(".status.running")).toHaveCount(0);
+    await validateTableContents(page, "table", expectedMeasuresOnRowsExpanded);
+
+    // The toolbar control moves the measures back into the columns
+    await page
+      .getByRole("group", { name: "Measures on" })
+      .getByRole("button", { name: "Columns" })
+      .click();
+    await expect(page.locator(".status.running")).toHaveCount(0);
+    await expect(columnZone).toHaveText(/Total records\s*Sum of Bid Price/);
+    await validateTableContents(page, "table", expectedTwoMeasureOneDim, 3);
+  });
+});

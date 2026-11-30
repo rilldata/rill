@@ -134,6 +134,26 @@ In a pivot, only measures and the first row dimension render a column of their o
 
 In the canvas editor, the widget's sidebar has switches for fitting and wrapping and a sort selector, and each field chip opens a column settings menu with the label, width, wrapping, alignment, and number format. Dragging a column edge in the editor writes the width to the YAML, and clicking a header writes the sort. Viewers of the published dashboard can still resize and re-sort; their changes are not saved.
 
+### Measures on rows
+
+By default every measure is a column under each column value. Set `measures_on: rows` to make every measure a row instead, with time or a dimension across the columns. The simplest case is a monthly trend of several metrics:
+
+```yaml
+- pivot:
+    metrics_view: auction_metrics
+    measures_on: rows
+    measures:
+      - requests
+      - avg_bid_floor
+      - 1d_qps
+    col_dimensions:
+      - timestamp_rill_TIME_GRAIN_MONTH
+```
+
+Row dimensions nest below the measures: viewers expand a measure row to see its values by the first row dimension, then by the next. The totals column shows each measure's grand total, and `hide_totals_row` has no effect because a total across different measures has no meaning. Time comparison adds the Δ and Δ% columns under every column value. `sort_by` a measure orders the dimension rows under each measure by that measure.
+
+In the canvas editor, the widget's sidebar has a **Measures on** control that switches between the two layouts.
+
 ## Adhoc measures
 
 Tables, pivots, KPIs, KPI grids, leaderboards, and charts can define their own [adhoc measures](/guide/dashboards/explore/adhoc-measures) with `adhoc_measures`. An adhoc measure combines the metrics view's measures with an arithmetic expression, and you reference it by `name` wherever the widget accepts a measure.

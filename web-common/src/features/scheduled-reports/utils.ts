@@ -235,7 +235,7 @@ export function getFiltersAndTimeControlsFromAggregationRequest(
 export function extractRowsAndColumns(
   aggregationRequest: V1MetricsViewAggregationRequest,
 ) {
-  const { rows, dimensionColumns, measureColumns } =
+  const { rows, dimensionColumns, measures, measuresOnRows } =
     splitDimensionsAndMeasuresAsRowsAndColumns(aggregationRequest);
 
   const rowFields = rows.map((dimension) =>
@@ -246,11 +246,19 @@ export function extractRowsAndColumns(
     getDimensionNameFromAggregationDimension(dimension),
   );
 
-  const columnsFromMeasures = measureColumns.map((measure) => measure.name!);
+  const measureFields = measures.map((measure) => measure.name!);
+
+  // With measures on rows the measures lead the rows: the measure is the outermost row level of the pivot.
+  if (measuresOnRows) {
+    return {
+      rows: [...measureFields, ...rowFields],
+      columns: columnsFromDimensions,
+    };
+  }
 
   return {
     rows: rowFields,
-    columns: [...columnsFromDimensions, ...columnsFromMeasures],
+    columns: [...columnsFromDimensions, ...measureFields],
   };
 }
 

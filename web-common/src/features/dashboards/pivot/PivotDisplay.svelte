@@ -1,6 +1,7 @@
 <script lang="ts">
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
   import { getPivotExportQuery } from "@rilldata/web-common/features/dashboards/pivot/pivot-export.ts";
+  import { splitPivotChips } from "@rilldata/web-common/features/dashboards/pivot/pivot-utils.ts";
   import PivotError from "@rilldata/web-common/features/dashboards/pivot/PivotError.svelte";
   import { getStateManagers } from "@rilldata/web-common/features/dashboards/state-managers/state-managers";
   import { metricsExplorerStore } from "@rilldata/web-common/features/dashboards/stores/dashboard-stores";
@@ -41,7 +42,7 @@
     dashboardStore,
     validSpecStore,
     selectors: {
-      pivot: { columns, measures, dimensions },
+      pivot: { rows, columns, measures, dimensions },
       tags: { combinedTagIndex, dimensionTagIndex, measureTagIndex },
       measures: { measureLabel },
       exactMeasures: { exactMeasureContext },
@@ -130,7 +131,9 @@
   };
 
   $: hasColumnAndNoMeasure =
-    $columns.dimension.length > 0 && $columns.measure.length === 0;
+    $columns.dimension.length > 0 &&
+    $columns.measure.length === 0 &&
+    splitPivotChips($rows).measure.length === 0;
 
   function removeActiveCell() {
     if (!$dashboardStore.pivot.activeCell) return;
@@ -244,6 +247,8 @@
             $exploreName,
             position,
           )}
+        setMeasuresOnRows={(onRows) =>
+          metricsExplorerStore.setPivotMeasuresOnRows($exploreName, onRows)}
         collapseAll={() =>
           metricsExplorerStore.setPivotExpanded($exploreName, {})}
         fitToWidth={() => pivotTable?.fitColumnsToWidth()}

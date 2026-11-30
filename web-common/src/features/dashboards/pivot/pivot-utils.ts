@@ -30,11 +30,17 @@ import type { PrecisionChipProps } from "@rilldata/web-common/features/dashboard
 import { getURIRequestMeasure } from "@rilldata/web-common/features/dashboards/dashboard-utils";
 import {
   MAX_PIVOT_COMPARISON_MEASURES,
+  PIVOT_ROW_HEADER_KEY,
+  PIVOT_ROW_TOTAL_KEY,
   PIVOT_TOTALS_ROW_ID,
   SHOW_MORE_BUTTON,
 } from "./pivot-constants";
 import { getColumnFiltersForPage } from "./pivot-infinite-scroll";
 import { mergeFilters } from "./pivot-merge-filters";
+import {
+  getDimensionEntriesForPath,
+  getRowLevelKeys,
+} from "./pivot-row-levels";
 import type { EphemeralMeasureDef } from "@rilldata/web-common/features/dashboards/ephemeral-measures/types";
 import {
   applyExactMeasures,
@@ -112,7 +118,11 @@ export function getPivotConfigKey(config: PivotDataStoreConfig) {
   // refetches instead of serving cached approximate rows.
   const exactMeasuresKey = JSON.stringify(config.exactMeasures ?? []);
 
-  return `${dimsAndMeasures}_${timeKey}_${sortingKey}_${tableModeKey}_${filterKey}_${enableComparison}_${comparisonTimeKey}_${showTotalsColumn}_${showTotalsRow}_${rowLimit ?? "all"}_${outermostRowLimit ?? "none"}_${ephemeralMeasuresKey}_${exactMeasuresKey}`;
+  // The layout is part of the key: the same fields produce a different table
+  // with the measures on rows.
+  const layoutKey = config.measuresOnRows ? "_measures_on_rows" : "";
+
+  return `${dimsAndMeasures}_${timeKey}_${sortingKey}_${tableModeKey}_${filterKey}_${enableComparison}_${comparisonTimeKey}_${showTotalsColumn}_${showTotalsRow}_${rowLimit ?? "all"}_${outermostRowLimit ?? "none"}_${ephemeralMeasuresKey}_${exactMeasuresKey}${layoutKey}`;
 }
 
 /**
@@ -424,7 +434,13 @@ function getColumnDimEntries(
 ): Array<{ name: string; value: string }> {
   const { rowDimensionNames, measureNames, isFlat } = config;
   const firstDimension = rowDimensionNames?.[0];
-  if (firstDimension === colId || measureNames.includes(colId) || isFlat) {
+  if (
+    firstDimension === colId ||
+    measureNames.includes(colId) ||
+    colId === PIVOT_ROW_HEADER_KEY ||
+    colId.startsWith(PIVOT_ROW_TOTAL_KEY) ||
+    isFlat
+  ) {
     return [];
   }
   return getColumnDimEntriesFromAccessor(config, colId, colDimensionAxes);
@@ -462,9 +478,10 @@ export function getSortForAccessor(
   const { rowDimensionNames, measureNames } = config;
   const accessor = config.pivot.sorting[0].id;
 
-  // For the first column, the accessor is the row dimension name
+  // For the first column, the accessor is the row dimension name, or the
+  // shared row-header key when measures are on rows
   const firstDimension = rowDimensionNames?.[0];
-  if (firstDimension === accessor) {
+  if (firstDimension === accessor || accessor === PIVOT_ROW_HEADER_KEY) {
     sortPivotBy = [
       {
         desc: config.pivot.sorting[0].desc,
@@ -477,12 +494,21 @@ export function getSortForAccessor(
     };
   }
 
-  // For the row totals, the accessor is the measure name
-  if (measureNames.includes(accessor)) {
+  // For the row totals, the accessor is the measure name. With measures on
+  // rows it is the totals key with the companion's suffix, and the measures of
+  // the config are the group of the row's measure (see pivot-row-levels.ts).
+  const rowTotalMeasure = accessor.startsWith(PIVOT_ROW_TOTAL_KEY)
+    ? measureNames.find(
+        (name) =>
+          name ===
+          `${measureNames[0]}${accessor.slice(PIVOT_ROW_TOTAL_KEY.length)}`,
+      )
+    : undefined;
+  if (measureNames.includes(accessor) || rowTotalMeasure) {
     sortPivotBy = [
       {
         desc: config.pivot.sorting[0].desc,
-        name: accessor,
+        name: rowTotalMeasure ?? accessor,
       },
     ];
     return {
@@ -598,9 +624,12 @@ export function canEnablePivotComparison(
   pivotState: PivotState,
   comparisonStart: string | Date | undefined,
 ) {
-  // Disable if there are too many measures to compare
-  const measures = splitPivotChips(pivotState.columns).measure;
-  if (measures.length > MAX_PIVOT_COMPARISON_MEASURES) {
+  // Disable if there are too many measures to compare. The measures sit in
+  // the columns, or in the rows when measures are on rows.
+  const measureCount =
+    splitPivotChips(pivotState.columns).measure.length +
+    splitPivotChips(pivotState.rows).measure.length;
+  if (measureCount > MAX_PIVOT_COMPARISON_MEASURES) {
     return false;
   }
   // Disable if time comparison is not present
@@ -706,20 +735,26 @@ export function getFiltersForCell(
 ): PivotFilter {
   const { rowDimensionNames, isFlat } = config;
 
-  let values: string[];
+  let rowEntries: Array<{ name: string; value: string }>;
   if (isFlat) {
-    values = getValuesForFlatTable(tableData, rowDimensionNames, rowId);
+    let values = getValuesForFlatTable(tableData, rowDimensionNames, rowId);
     if (upToDimensionIndex !== undefined && upToDimensionIndex >= 0) {
       values = values.slice(0, upToDimensionIndex + 1);
     }
+    rowEntries = values.map((value, index) => ({
+      name: rowDimensionNames[index],
+      value,
+    }));
   } else {
-    values = getValuesForExpandedKey(tableData, rowDimensionNames, rowId);
+    // The path lists the header value at every depth. With measures on rows
+    // the first level is the measure, which has no dimension to filter by.
+    const values = getValuesForExpandedKey(
+      tableData,
+      getRowLevelKeys(config),
+      rowId,
+    );
+    rowEntries = getDimensionEntriesForPath(config, values);
   }
-
-  const rowEntries = values.map((value, index) => ({
-    name: rowDimensionNames[index],
-    value,
-  }));
 
   const colEntries = getColumnDimEntries(config, colId, colDimensionAxes);
   return buildPivotFilter(config, [...rowEntries, ...colEntries]);
@@ -896,5 +931,48 @@ export function replaceZoneCleaningOther(
   return {
     zone: newItems,
     other: otherZoneItems.filter((c) => !ids.has(c.id)),
+  };
+}
+
+/**
+ * The rows and columns after the rows zone changed. Measures are one axis, so
+ * a measure placed in the rows pulls every other measure out of the columns,
+ * and the measures form one block in front of the row dimensions (the
+ * measures are the outermost row level, see pivot-row-levels.ts).
+ */
+export function placePivotRows(
+  rows: PivotChipData[],
+  columns: PivotChipData[],
+): { rows: PivotChipData[]; columns: PivotChipData[] } {
+  const { dimension: dimensions, measure: measures } = splitPivotChips(rows);
+  if (!measures.length) return { rows: dimensions, columns };
+
+  const placed = new Set(measures.map((m) => m.id));
+  const movedFromColumns = splitPivotChips(columns).measure.filter(
+    (m) => !placed.has(m.id),
+  );
+  return {
+    rows: [...measures, ...movedFromColumns, ...dimensions],
+    columns: columns.filter((c) => c.type !== PivotChipType.Measure),
+  };
+}
+
+/**
+ * The rows and columns after the columns zone changed: a measure placed in the
+ * columns pulls every other measure out of the rows, so the measures are
+ * never split across the two zones.
+ */
+export function placePivotColumns(
+  columns: PivotChipData[],
+  rows: PivotChipData[],
+): { rows: PivotChipData[]; columns: PivotChipData[] } {
+  const { measure: measures } = splitPivotChips(columns);
+  const rowMeasures = splitPivotChips(rows).measure;
+  if (!measures.length || !rowMeasures.length) return { rows, columns };
+
+  const placed = new Set(measures.map((m) => m.id));
+  return {
+    rows: rows.filter((c) => c.type !== PivotChipType.Measure),
+    columns: [...columns, ...rowMeasures.filter((m) => !placed.has(m.id))],
   };
 }

@@ -46,6 +46,13 @@ import {
   createPivotBaseQueryPlan,
 } from "./pivot-query-plan";
 import {
+  getBaseMeasureNames,
+  getRowLevelKeys,
+  hasMeasuresOnRows,
+  withMeasureGroup,
+} from "./pivot-row-levels";
+import {
+  getMeasureRows,
   getTotalsRow,
   getTotalsRowSkeleton,
   mergeRowTotalsInOrder,
@@ -207,9 +214,12 @@ function createColumnAxesStage(
 function createRowAxesStage(args: RowAxesStageArgs): Readable<PivotDataState> {
   const { ctx, config, cache, plan, columnDimensionAxes } = args;
   const { rowDimensionNames, colDimensionNames, measureNames, isFlat } = config;
+  const measuresOnRows = hasMeasuresOnRows(config);
 
+  // The row axis is the first row dimension's values, or the static list of
+  // measures when measures are on rows (see pivot-row-levels.ts)
   let rowAxesQuery: Readable<PivotAxesData | null> = readable(null);
-  if (!isFlat) {
+  if (!isFlat && !measuresOnRows) {
     rowAxesQuery = getAxisForDimensions(
       ctx,
       config,
@@ -224,8 +234,15 @@ function createRowAxesStage(args: RowAxesStageArgs): Readable<PivotDataState> {
     );
   }
 
+  // The global totals fill the totals row, or the totals column of the measure
+  // rows when measures are on rows
   let globalTotalsQuery: AggregationQuery = readable(null);
-  if (plan.displayTotalsRow) {
+  if (
+    plan.displayTotalsRow ||
+    (measuresOnRows &&
+      config.pivot.showTotalsColumn !== false &&
+      colDimensionNames.length)
+  ) {
     globalTotalsQuery = createPivotAggregationRowQuery(
       ctx,
       config,
@@ -237,9 +254,11 @@ function createRowAxesStage(args: RowAxesStageArgs): Readable<PivotDataState> {
     );
   }
 
+  // The totals-row query also provides the cells of the measure rows when
+  // measures are on rows
   let totalsRowQuery: AggregationQuery = readable(null);
   if (
-    (rowDimensionNames.length || colDimensionNames.length) &&
+    (measuresOnRows || rowDimensionNames.length || colDimensionNames.length) &&
     measureNames.length &&
     !isFlat
   ) {
@@ -291,19 +310,37 @@ function createRowAxesStage(args: RowAxesStageArgs): Readable<PivotDataState> {
         };
       }
 
+      // With measures on rows the totals-row response becomes the top-level
+      // rows, one per measure. The totals row itself is not shown, but a
+      // single-slot version of it keeps the column paging and the cell filters
+      // in step with the layout of those rows.
+      const layoutConfig = measuresOnRows
+        ? withMeasureGroup(config, getBaseMeasureNames(config)[0])
+        : config;
       const totalsRowData = getTotalsRow(
-        config,
+        layoutConfig,
         columnDimensionAxes,
         totalsRowResponse?.data?.data,
-        globalTotalsResponse?.data?.data,
+        measuresOnRows ? [] : globalTotalsResponse?.data?.data,
       );
 
-      const limitedRowAxes = applyOutermostRowLimit(
-        config,
-        plan,
-        rowAxesResult?.data?.[plan.anchorDimension] || [],
-        rowAxesResult?.totals?.[plan.anchorDimension] || [],
-      );
+      const limitedRowAxes: LimitedRowAxes = measuresOnRows
+        ? {
+            axesRowTotals: getMeasureRows(
+              config,
+              columnDimensionAxes,
+              totalsRowResponse?.data?.data,
+              globalTotalsResponse?.data?.data,
+            ),
+            hasMoreRows: false,
+            rowDimensionValues: [],
+          }
+        : applyOutermostRowLimit(
+            config,
+            plan,
+            rowAxesResult?.data?.[plan.anchorDimension] || [],
+            rowAxesResult?.totals?.[plan.anchorDimension] || [],
+          );
 
       return createCellDataStage({
         ...args,
@@ -347,7 +384,15 @@ function createCellDataStage(
 
   let tableCellQuery: AggregationQuery = readable(null);
   let columnDef: ColumnDef<PivotDataRow>[] = [];
-  if (isFlat || colDimensionNames.length || !rowDimensionNames.length) {
+  if (hasMeasuresOnRows(config)) {
+    // The measure rows carry their cells already (see getMeasureRows), so only
+    // the column definitions of the visible column page are needed
+    columnDef = getColumnDefForPivot(
+      config,
+      sliceColumnAxesDataForDef(config, columnDimensionAxes, totalsRowData),
+      totalsRowData,
+    );
+  } else if (isFlat || colDimensionNames.length || !rowDimensionNames.length) {
     const slicedAxesDataForDef = sliceColumnAxesDataForDef(
       config,
       columnDimensionAxes,
@@ -486,7 +531,8 @@ function createExpandedDataStage(
   );
 
   return derived(expandedRowMeasureValuesQuery, (expandedRowMeasureValues) => {
-    prepareNestedPivotData(pivotData, config.rowDimensionNames);
+    const rowLevelKeys = getRowLevelKeys(config);
+    prepareNestedPivotData(pivotData, rowLevelKeys);
     let tableDataExpanded: PivotDataRow[] = pivotData;
     if (expandedRowMeasureValues?.length) {
       const queryErrors = getExpandedQueryErrors(expandedRowMeasureValues);
@@ -495,7 +541,7 @@ function createExpandedDataStage(
       tableDataExpanded = addExpandedDataToPivot(
         config,
         pivotData,
-        config.rowDimensionNames,
+        rowLevelKeys,
         columnDimensionAxes || {},
         expandedRowMeasureValues,
       );

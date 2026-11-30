@@ -4,6 +4,16 @@ export const LOADING_CELL = "__rill_type_LOADING_CELL";
 // that is not part of the table's row model, so it never collides with data row ids.
 export const PIVOT_TOTALS_ROW_ID = "__rill_totals_row";
 
+// Keys of the rows of a pivot whose measures are on rows (see pivot-row-levels.ts).
+// The merged row header: the measure name on a measure row, the dimension value
+// on the rows nested below it.
+export const PIVOT_ROW_HEADER_KEY = "__rill_row_header";
+// The base measure a row belongs to.
+export const PIVOT_ROW_MEASURE_KEY = "__rill_measure";
+// A row's total, shown in the totals column. The comparison companions of the
+// measure append their suffix to it.
+export const PIVOT_ROW_TOTAL_KEY = "__rill_total";
+
 export const MAX_ROW_EXPANSION_LIMIT = 100;
 
 /**

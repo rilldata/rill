@@ -5,6 +5,8 @@ import DeltaChangePercentage from "@rilldata/web-common/features/dashboards/dime
 import {
   getNextLimitLabel,
   LOADING_CELL,
+  PIVOT_ROW_HEADER_KEY,
+  PIVOT_ROW_TOTAL_KEY,
   SHOW_MORE_BUTTON,
 } from "@rilldata/web-common/features/dashboards/pivot/pivot-constants";
 import { createMeasureValueFormatter } from "@rilldata/web-common/lib/number-formatting/format-measure-value";
@@ -20,6 +22,11 @@ import PivotDeltaCell from "./PivotDeltaCell.svelte";
 import PivotExpandableCell from "./PivotExpandableCell.svelte";
 import PivotMeasureCell from "./PivotMeasureCell.svelte";
 import PivotShowMoreCell from "./PivotShowMoreCell.svelte";
+import {
+  getBaseMeasureNames,
+  getRowMeasure,
+  hasMeasuresOnRows,
+} from "./pivot-row-levels";
 import {
   cellComponent,
   createIndexMap,
@@ -40,7 +47,7 @@ import {
 } from "./types";
 
 function sanitizeHeaderValue(value: unknown): string {
-  if (value === "") return "\u00A0";
+  if (value === "") return " ";
   if (typeof value === "string") return value;
   return String(value);
 }
@@ -50,10 +57,13 @@ function sanitizeHeaderValue(value: unknown): string {
  */
 function createColumnDefinitionForDimensions(
   config: PivotDataStoreConfig,
-  colDimensions: { label: string; name: string }[],
   headers: Record<string, string[]>,
   leafData: ColumnDef<PivotDataRow>[],
   totals: PivotDataRow,
+  // Fold a single leaf into its innermost column-dimension header, so the
+  // header has one row per column dimension and none for the leaf. Used with
+  // measures on rows, whose single value slot has nothing to label.
+  collapseLeaf = false,
 ): ColumnDef<PivotDataRow>[] {
   const dimensionNames = config.colDimensionNames;
   const timeConfig = config.time;
@@ -65,6 +75,7 @@ function createColumnDefinitionForDimensions(
   );
 
   const levels = dimensionNames.length;
+  const collapse = collapseLeaf && leafData.length === 1 && levels > 0;
 
   // Recursive function to create nested columns
   function createNestedColumns(
@@ -95,78 +106,57 @@ function createColumnDefinitionForDimensions(
     }
 
     // Recursive case: create nested headers
-    const headerValues = headers[dimensionNames?.[level]];
-    return headerValues
-      ?.map((value) => {
-        let displayValue = value;
-        if (
-          isTimeDimension(dimensionNames?.[level], timeConfig?.timeDimension)
-        ) {
-          const timeGrain = getTimeGrainFromDimension(dimensionNames?.[level]);
+    const headerValues = headers[dimensionNames?.[level]] ?? [];
+    return headerValues.flatMap((value): ColumnDef<PivotDataRow>[] => {
+      let displayValue = value;
+      if (isTimeDimension(dimensionNames?.[level], timeConfig?.timeDimension)) {
+        const timeGrain = getTimeGrainFromDimension(dimensionNames?.[level]);
 
-          const dt = convertISOStringToJSDateWithSameTimeAsSelectedTimeZone(
-            value,
-            timeConfig?.timeZone || "UTC",
-          );
-          const timeFormatter = timeFormat(
-            timeGrain ? TIME_GRAIN[timeGrain].d3format : "%H:%M",
-          ) as (d: Date) => string;
+        const dt = convertISOStringToJSDateWithSameTimeAsSelectedTimeZone(
+          value,
+          timeConfig?.timeZone || "UTC",
+        );
+        const timeFormatter = timeFormat(
+          timeGrain ? TIME_GRAIN[timeGrain].d3format : "%H:%M",
+        ) as (d: Date) => string;
 
-          displayValue = timeFormatter(dt);
-        }
+        displayValue = timeFormatter(dt);
+      }
 
-        const nestedColumns = createNestedColumns(level + 1, {
-          ...colValuePair,
-          [dimensionNames[level]]: value,
-        });
+      const dimensionPath = {
+        ...colValuePair,
+        [dimensionNames[level]]: value,
+      };
 
-        const dimensionPath = {
-          ...colValuePair,
-          [dimensionNames[level]]: value,
-        };
+      const nestedColumns = createNestedColumns(level + 1, dimensionPath);
+      if (nestedColumns.length === 0) return [];
 
-        return {
+      if (collapse && level === levels - 1) {
+        // The single leaf takes the place of its header
+        const [leaf] = nestedColumns;
+        return [
+          {
+            ...leaf,
+            header: sanitizeHeaderValue(displayValue),
+            meta: { ...leaf.meta, dimensionPath },
+          },
+        ];
+      }
+
+      return [
+        {
           header: sanitizeHeaderValue(displayValue),
           columns: nestedColumns,
           meta: {
             dimensionPath,
           },
-        };
-      })
-      .filter((column) => column.columns.length > 0);
-  }
-
-  // Construct column def for Row Totals
-  let rowTotalsColumns: ColumnDef<PivotDataRow>[] = [];
-  if (
-    config.pivot.showTotalsColumn !== false &&
-    config.rowDimensionNames.length &&
-    config.colDimensionNames.length
-  ) {
-    // The row-totals column reuses the leaf measure defs but holds aggregate
-    // values, so mark them to exclude from conditional formatting (their
-    // magnitudes would dominate the per-measure color domain).
-    const totalsLeafData: ColumnDef<PivotDataRow>[] = leafData.map((leaf) => ({
-      ...leaf,
-      meta: { ...leaf.meta, isRowTotal: true },
-    }));
-    rowTotalsColumns = colDimensions.reverse().reduce((acc, dimension) => {
-      const { name } = dimension;
-
-      const headColumn = {
-        id: name,
-        header: "",
-        columns: acc,
-      };
-
-      return [headColumn];
-    }, totalsLeafData);
+        },
+      ];
+    });
   }
 
   // Start the recursion
-  const nestedColumns = createNestedColumns(0, {});
-
-  return [...rowTotalsColumns, ...nestedColumns];
+  return createNestedColumns(0, {});
 }
 
 /**
@@ -278,6 +268,85 @@ export function getMeasureColumnProps(
         type === "measure"
           ? config.pivot.measureFormatting?.[measureName]
           : undefined,
+    };
+  });
+}
+
+/**
+ * A value slot of a pivot with measures on rows: the value, or one of the
+ * comparison columns while comparing. Every measure row shares the slots and
+ * formats each cell with its own measure.
+ */
+export type RowMeasureSlot = {
+  // The comparison suffix of the slot; "" for the value
+  suffix: string;
+  // The column id and width key. It is also the key of the row's total in the
+  // slot, which the totals column reads.
+  name: string;
+  label: string;
+  icon?: ComponentType<SvelteComponent>;
+  type: MeasureType;
+};
+
+export function getRowMeasureSlots(
+  config: PivotDataStoreConfig,
+): RowMeasureSlot[] {
+  const slots: RowMeasureSlot[] = [
+    {
+      suffix: "",
+      name: PIVOT_ROW_TOTAL_KEY,
+      label: m.pivot_value_header(),
+      type: "measure",
+    },
+  ];
+  if (config.enableComparison) {
+    slots.push(
+      {
+        suffix: COMPARISON_DELTA,
+        name: `${PIVOT_ROW_TOTAL_KEY}${COMPARISON_DELTA}`,
+        label: "Δ",
+        icon: DeltaChange,
+        type: "comparison_delta",
+      },
+      {
+        suffix: COMPARISON_PERCENT,
+        name: `${PIVOT_ROW_TOTAL_KEY}${COMPARISON_PERCENT}`,
+        label: "Δ %",
+        icon: DeltaChangePercentage,
+        type: "comparison_percent",
+      },
+    );
+  }
+  return slots;
+}
+
+/**
+ * The value slots in the shape the table components use for measure columns
+ * (widths, borders and header rows). The formatter is the first measure's and
+ * only sizes the columns; the cells format with the measure of their row.
+ */
+export function getRowMeasureSlotProps(
+  config: PivotDataStoreConfig,
+): MeasureColumnProps {
+  const measures = getMeasureColumnProps(config);
+  const [firstMeasure] = getBaseMeasureNames(config);
+  return getRowMeasureSlots(config).map((slot) => {
+    const sample = measures.find(
+      (measure) => measure.name === `${firstMeasure}${slot.suffix}`,
+    );
+    return {
+      label: slot.label,
+      icon: slot.icon,
+      formatter:
+        sample?.formatter ??
+        ((v: string | number | null | undefined) => v?.toString()),
+      tooltipFormatter:
+        sample?.tooltipFormatter ??
+        ((v: unknown) => (v != null ? String(v) : undefined)),
+      name: slot.name,
+      type: slot.type,
+      lowerIsBetter: false,
+      measureName: "",
     };
   });
 }
@@ -487,13 +556,54 @@ export function getRowNestedLabel(
   return rowDimensions.map((d) => d.label || d.name).join(" > ");
 }
 
-function getNestedColumnDef(
+/**
+ * A cell of a measure column: the comparison components for the delta and
+ * percent columns, the formatted value otherwise. A null value and the
+ * "show more" row render the empty measure cell.
+ */
+function renderMeasureCell(
+  measure: MeasureColumnProps[number],
+  measureValue: number | null | undefined,
+  isShowMore: boolean,
+) {
+  if (isShowMore) {
+    return cellComponent(PivotMeasureCell, { isShowMoreRow: true });
+  }
+
+  if (measure.type === "comparison_percent") {
+    return cellComponent(PercentageChange, {
+      isNull: measureValue == null,
+      color: "text-fg-secondary",
+      value:
+        measureValue !== null && measureValue !== undefined
+          ? formatMeasurePercentageDifference(measureValue)
+          : null,
+      inTable: true,
+      lowerIsBetter: measure.lowerIsBetter,
+    });
+  } else if (measure.type === "comparison_delta") {
+    return cellComponent(PivotDeltaCell, {
+      formattedValue: measure.formatter(measureValue),
+      value: measureValue,
+      lowerIsBetter: measure.lowerIsBetter,
+    });
+  }
+  const value = measure.formatter(measureValue);
+
+  if (value == null) {
+    return cellComponent(PivotMeasureCell, { isShowMoreRow: false });
+  }
+  return value;
+}
+
+/**
+ * The merged row-header column of the classic layout. It is keyed by the
+ * first row dimension; the rows nested below store their value under the same
+ * key, and the depth of a row tells which dimension the value belongs to.
+ */
+function getRowHeaderColumnDefs(
   config: PivotDataStoreConfig,
-  measures: MeasureColumnProps,
   rowDimensions: DimensionColumnProps,
-  colDimensions: DimensionColumnProps,
-  columnDimensionAxes: Record<string, string[]> | undefined,
-  totals: PivotDataRow,
   rowDimensionNames: string[],
 ): ColumnDef<PivotDataRow>[] {
   // For nested tables, we only use the first row dimension in the column definition
@@ -503,139 +613,298 @@ function getNestedColumnDef(
   // Check if there are nested dimensions (more than one row dimension)
   const hasNestedDimensions = rowDimensions.length > 1;
 
-  // Create row dimension columns
-  const rowDefinitions: ColumnDef<PivotDataRow>[] =
-    rowDimensionsForColumnDef.map((d) => {
-      return {
-        id: d.name,
-        accessorFn: (row) => row[d.name],
-        header: nestedLabel,
-        meta: {
-          // The header collapses multiple row dimensions into one label, so a
-          // single description only makes sense when there is one row dimension.
-          description: rowDimensions.length === 1 ? d.description : undefined,
-        },
-        cell: ({ row, getValue }) => {
-          const value = getValue() as string;
+  return rowDimensionsForColumnDef.map((d) => {
+    return {
+      id: d.name,
+      accessorFn: (row) => row[d.name],
+      header: nestedLabel,
+      meta: {
+        // The header collapses multiple row dimensions into one label, so a
+        // single description only makes sense when there is one row dimension.
+        description: rowDimensions.length === 1 ? d.description : undefined,
+      },
+      cell: ({ row, getValue }) => {
+        const value = getValue() as string;
 
-          // Handle Show More button
-          if (value === SHOW_MORE_BUTTON) {
-            const rowData = row.original;
-            const dimensionLabel =
-              rowDimensions?.[row.depth]?.label ||
-              rowDimensions?.[row.depth]?.name;
-            const currentLimit = rowData.__currentLimit as number;
-            const label = `Increase limit to ${getNextLimitLabel(currentLimit)} on "${dimensionLabel}"`;
-            return cellComponent(PivotShowMoreCell, {
-              value: label,
-              row,
-              hasNestedDimensions,
-            });
-          }
-
-          const formattedDimensionValue = formatDimensionValue(
-            value,
-            row.depth,
-            config.time,
-            rowDimensionNames,
-          );
-
-          // The value at a given depth belongs to that depth's dimension, so
-          // resolve the URI against the dimension at the row's depth.
-          const href = makeDimensionHref(
-            row.original,
-            rowDimensionNames[row.depth],
-            value,
-          );
-
-          return cellComponent(PivotExpandableCell, {
-            value: formattedDimensionValue,
+        // Handle Show More button
+        if (value === SHOW_MORE_BUTTON) {
+          const rowData = row.original;
+          const dimensionLabel =
+            rowDimensions?.[row.depth]?.label ||
+            rowDimensions?.[row.depth]?.name;
+          const currentLimit = rowData.__currentLimit as number;
+          const label = `Increase limit to ${getNextLimitLabel(currentLimit)} on "${dimensionLabel}"`;
+          return cellComponent(PivotShowMoreCell, {
+            value: label,
             row,
             hasNestedDimensions,
-            href,
           });
-        },
-      };
-    });
+        }
+
+        const formattedDimensionValue = formatDimensionValue(
+          value,
+          row.depth,
+          config.time,
+          rowDimensionNames,
+        );
+
+        // The value at a given depth belongs to that depth's dimension, so
+        // resolve the URI against the dimension at the row's depth.
+        const href = makeDimensionHref(
+          row.original,
+          rowDimensionNames[row.depth],
+          value,
+        );
+
+        return cellComponent(PivotExpandableCell, {
+          value: formattedDimensionValue,
+          row,
+          hasNestedDimensions,
+          href,
+        });
+      },
+    };
+  });
+}
+
+/**
+ * The merged row-header column of a pivot with measures on rows. It shows the
+ * measure's display name on the measure rows and the dimension values on the
+ * rows nested below them, which belong to the dimension one level up because
+ * of the measure level.
+ */
+function getMeasureRowHeaderColumnDefs(
+  config: PivotDataStoreConfig,
+  measures: MeasureColumnProps,
+  rowDimensions: DimensionColumnProps,
+  rowDimensionNames: string[],
+): ColumnDef<PivotDataRow>[] {
+  const measureLabels = new Map(
+    measures
+      .filter((measure) => measure.type === "measure")
+      .map((measure) => [measure.name, measure.label]),
+  );
+  const nestedLabel = getRowNestedLabel([
+    { label: m.dashboard_measures(), name: PIVOT_ROW_HEADER_KEY },
+    ...rowDimensions,
+  ]);
+  const hasNestedDimensions = rowDimensions.length > 0;
+
+  return [
+    {
+      id: PIVOT_ROW_HEADER_KEY,
+      accessorFn: (row) => row[PIVOT_ROW_HEADER_KEY],
+      header: nestedLabel,
+      cell: ({ row, getValue }) => {
+        const value = getValue() as string;
+
+        // Handle Show More button
+        if (value === SHOW_MORE_BUTTON) {
+          const dimension = rowDimensions[row.depth - 1];
+          const dimensionLabel = dimension?.label || dimension?.name;
+          const currentLimit = row.original.__currentLimit as number;
+          const label = `Increase limit to ${getNextLimitLabel(currentLimit)} on "${dimensionLabel}"`;
+          return cellComponent(PivotShowMoreCell, {
+            value: label,
+            row,
+            hasNestedDimensions,
+          });
+        }
+
+        if (row.depth === 0) {
+          return cellComponent(PivotExpandableCell, {
+            value: measureLabels.get(value) ?? value,
+            row,
+            hasNestedDimensions,
+          });
+        }
+
+        const dimensionDepth = row.depth - 1;
+        const formattedDimensionValue = formatDimensionValue(
+          value,
+          dimensionDepth,
+          config.time,
+          rowDimensionNames,
+        );
+        const href = makeDimensionHref(
+          row.original,
+          rowDimensionNames[dimensionDepth],
+          value,
+        );
+
+        return cellComponent(PivotExpandableCell, {
+          value: formattedDimensionValue,
+          row,
+          hasNestedDimensions,
+          href,
+        });
+      },
+    },
+  ];
+}
+
+/** The leaf columns of the classic layout: one per measure. */
+function getMeasureLeafColumnDefs(
+  measures: MeasureColumnProps,
+): (ColumnDef<PivotDataRow> & { name: string })[] {
+  return measures.map((m) => {
+    return {
+      accessorKey: m.name,
+      header: m.label || m.name,
+      name: m.name,
+      meta: {
+        icon: m.icon,
+        tooltipFormatter: m.tooltipFormatter,
+        description: m.description,
+        conditionalFormat: m.conditionalFormat,
+        measureName: m.measureName,
+      },
+      cell: (info) =>
+        renderMeasureCell(
+          m,
+          info.getValue() as number | null | undefined,
+          isShowMoreRow(info.row),
+        ),
+    };
+  });
+}
+
+/**
+ * The leaf columns of a pivot with measures on rows: one per value slot. The
+ * cells format with the measure of their row, so the columns carry no measure
+ * of their own.
+ */
+function getRowMeasureSlotColumnDefs(
+  config: PivotDataStoreConfig,
+  measures: MeasureColumnProps,
+): (ColumnDef<PivotDataRow> & { name: string })[] {
+  const measuresByName = new Map(
+    measures.map((measure) => [measure.name, measure]),
+  );
+  return getRowMeasureSlots(config).map((slot) => {
+    return {
+      accessorKey: slot.name,
+      header: slot.label,
+      name: slot.name,
+      meta: {
+        icon: slot.icon,
+        rowMeasureSuffix: slot.suffix,
+      },
+      cell: (info) => {
+        const isShowMore = isShowMoreRow(info.row);
+        const rowMeasure = getRowMeasure(info.row.original);
+        const measure =
+          rowMeasure === undefined
+            ? undefined
+            : measuresByName.get(`${rowMeasure}${slot.suffix}`);
+        if (!measure) {
+          return cellComponent(PivotMeasureCell, { isShowMoreRow: isShowMore });
+        }
+        return renderMeasureCell(
+          measure,
+          info.getValue() as number | null | undefined,
+          isShowMore,
+        );
+      },
+    };
+  });
+}
+
+function getNestedColumnDef(
+  config: PivotDataStoreConfig,
+  measures: MeasureColumnProps,
+  rowDimensions: DimensionColumnProps,
+  colDimensions: DimensionColumnProps,
+  columnDimensionAxes: Record<string, string[]> | undefined,
+  totals: PivotDataRow,
+  rowDimensionNames: string[],
+): ColumnDef<PivotDataRow>[] {
+  const measuresOnRows = hasMeasuresOnRows(config);
+
+  const rowDefinitions = measuresOnRows
+    ? getMeasureRowHeaderColumnDefs(
+        config,
+        measures,
+        rowDimensions,
+        rowDimensionNames,
+      )
+    : getRowHeaderColumnDefs(config, rowDimensions, rowDimensionNames);
+
+  // The leaf columns: one per measure, or one per value slot (the value, plus
+  // the delta and percent while comparing) when measures are on rows.
+  const leafColumns = measuresOnRows
+    ? getRowMeasureSlotColumnDefs(config, measures)
+    : getMeasureLeafColumnDefs(measures);
+  const collapseLeaf = measuresOnRows && leafColumns.length === 1;
+
+  const hasRows = measuresOnRows || config.rowDimensionNames.length > 0;
+  const hasColumns = config.colDimensionNames.length > 0;
+
+  // The row-header column nests under one group per column dimension so it is
+  // as deep as the data columns. A collapsed leaf takes one level away, so the
+  // innermost column dimension's label is dropped from the header corner.
+  const groupDimensions = collapseLeaf
+    ? colDimensions.slice(0, -1)
+    : colDimensions;
 
   let firstDimensionColumns: ColumnDef<PivotDataRow>[] = rowDefinitions;
-  if (config.rowDimensionNames.length && config.colDimensionNames.length) {
-    firstDimensionColumns = colDimensions.reverse().reduce((acc, dimension) => {
-      const { label, name, description } = dimension;
+  if (hasRows && hasColumns) {
+    firstDimensionColumns = [...groupDimensions]
+      .reverse()
+      .reduce((acc, dimension) => {
+        const { label, name, description } = dimension;
 
-      const headColumn = {
-        id: name,
-        header: label || name,
-        meta: {
-          description,
-        },
-        columns: acc,
-      };
+        const headColumn = {
+          id: name,
+          header: label || name,
+          meta: {
+            description,
+          },
+          columns: acc,
+        };
 
-      return [headColumn];
-    }, rowDefinitions);
+        return [headColumn];
+      }, rowDefinitions);
   }
 
-  // Create measure columns
-  const leafColumns: (ColumnDef<PivotDataRow> & { name: string })[] =
-    measures.map((m) => {
-      return {
-        accessorKey: m.name,
-        header: m.label || m.name,
-        name: m.name,
-        meta: {
-          icon: m.icon,
-          tooltipFormatter: m.tooltipFormatter,
-          description: m.description,
-          conditionalFormat: m.conditionalFormat,
-          measureName: m.measureName,
-        },
-        cell: (info) => {
-          const measureValue = info.getValue() as number | null | undefined;
-          const row = info.row;
-          const isShowMore = isShowMoreRow(row);
-
-          if (isShowMore) {
-            return cellComponent(PivotMeasureCell, { isShowMoreRow: true });
-          }
-
-          if (m.type === "comparison_percent") {
-            return cellComponent(PercentageChange, {
-              isNull: measureValue == null,
-              color: "text-fg-secondary",
-              value:
-                measureValue !== null && measureValue !== undefined
-                  ? formatMeasurePercentageDifference(measureValue)
-                  : null,
-              inTable: true,
-              lowerIsBetter: m.lowerIsBetter,
-            });
-          } else if (m.type === "comparison_delta") {
-            return cellComponent(PivotDeltaCell, {
-              formattedValue: m.formatter(measureValue),
-              value: measureValue,
-              lowerIsBetter: m.lowerIsBetter,
-            });
-          }
-          const value = m.formatter(measureValue);
-
-          if (value == null)
-            return cellComponent(PivotMeasureCell, {
-              isShowMoreRow: isShowMore,
-            });
-          return value;
-        },
+  // Construct column def for Row Totals
+  let rowTotalsColumns: ColumnDef<PivotDataRow>[] = [];
+  if (config.pivot.showTotalsColumn !== false && hasRows && hasColumns) {
+    // The row-totals column reuses the leaf measure defs but holds aggregate
+    // values, so mark them to exclude from conditional formatting (their
+    // magnitudes would dominate the per-measure color domain).
+    const totalsLeafData = leafColumns.map((leaf) => {
+      const totalsLeaf: ColumnDef<PivotDataRow> = {
+        ...leaf,
+        meta: { ...leaf.meta, isRowTotal: true },
       };
+      // A collapsed leaf is the only header of the column
+      if (collapseLeaf) totalsLeaf.header = m.pivot_total_header();
+      return totalsLeaf;
     });
+    rowTotalsColumns = [...groupDimensions]
+      .reverse()
+      .reduce((acc, dimension) => {
+        const { name } = dimension;
+
+        const headColumn = {
+          id: name,
+          header: "",
+          columns: acc,
+        };
+
+        return [headColumn];
+      }, totalsLeafData);
+  }
 
   // Create grouped column definitions
   const groupedColDef = createColumnDefinitionForDimensions(
     config,
-    colDimensions,
     columnDimensionAxes || {},
     leafColumns,
     totals,
+    collapseLeaf,
   );
 
-  return [...firstDimensionColumns, ...groupedColDef];
+  return [...firstDimensionColumns, ...rowTotalsColumns, ...groupedColDef];
 }

@@ -225,7 +225,7 @@ async function mergeDashboardFromUrlState(
 function getPivotStateFromRequest(
   req: V1MetricsViewAggregationRequest,
 ): PivotState {
-  const { rows, dimensionColumns, measureColumns } =
+  const { rows, dimensionColumns, measures, measuresOnRows } =
     splitDimensionsAndMeasuresAsRowsAndColumns(req);
 
   const mapDimension = (
@@ -254,14 +254,19 @@ function getPivotStateFromRequest(
     };
   };
 
-  const rowChips: PivotChipData[] = rows.map(mapDimension);
+  // Measures are one axis of the pivot: they lead the rows when on rows, trail the columns otherwise.
+  const measureChips = measures.map(mapMeasure);
+  const rowChips: PivotChipData[] = [
+    ...(measuresOnRows ? measureChips : []),
+    ...rows.map(mapDimension),
+  ];
 
   const colChips: PivotChipData[] = [
     ...dimensionColumns.map(mapDimension),
-    ...measureColumns.map(mapMeasure),
+    ...(measuresOnRows ? [] : measureChips),
   ];
 
-  const isFlat = !req.pivotOn?.length;
+  const isFlat = !req.pivotOn?.length && !measuresOnRows;
 
   const tableMode = isFlat ? "flat" : "nest";
 

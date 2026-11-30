@@ -1038,6 +1038,15 @@ export class MetricsViewAggregationRequest extends Message<MetricsViewAggregatio
   pivotOn: string[] = [];
 
   /**
+   * Optional. Only with pivot_on. Transposes the measures onto rows: the result has one row per non-pivoted dimension combination and measure,
+   * a "measure" column (labeled "Measure" in exports) holding the measure's name or display name, and one column per pivoted dimension value.
+   * The comparison measures of a measure become extra columns per pivoted value instead of rows of their own.
+   *
+   * @generated from field: bool pivot_measures_on_rows = 24;
+   */
+  pivotMeasuresOnRows = false;
+
+  /**
    * Optional
    *
    * @generated from field: repeated rill.runtime.v1.MetricsViewComparisonMeasureAlias aliases = 18;
@@ -1149,6 +1158,7 @@ export class MetricsViewAggregationRequest extends Message<MetricsViewAggregatio
     { no: 6, name: "time_start", kind: "message", T: Timestamp },
     { no: 7, name: "time_end", kind: "message", T: Timestamp },
     { no: 15, name: "pivot_on", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
+    { no: 24, name: "pivot_measures_on_rows", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
     { no: 18, name: "aliases", kind: "message", T: MetricsViewComparisonMeasureAlias, repeated: true },
     { no: 8, name: "where", kind: "message", T: Expression },
     { no: 19, name: "where_sql", kind: "scalar", T: 9 /* ScalarType.STRING */ },

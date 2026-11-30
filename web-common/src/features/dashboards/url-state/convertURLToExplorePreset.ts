@@ -602,8 +602,12 @@ function fromPivotUrlParams(
       ExploreStateURLParams.PivotRows,
     ) as string;
     const rows = rowsParam === "" ? [] : rowsParam.split(",");
+    // Measures in the rows put the measures on rows
     const validRows = rows.filter(
-      (r) => dimensions.has(r) || r in FromURLParamTimeDimensionMap,
+      (r) =>
+        dimensions.has(r) ||
+        measures.has(r) ||
+        r in FromURLParamTimeDimensionMap,
     );
     preset.pivotRows = validRows;
     const missingRows = getMissingValues(validRows, rows);

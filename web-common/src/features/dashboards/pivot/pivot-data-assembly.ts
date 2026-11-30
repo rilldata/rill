@@ -8,6 +8,7 @@ import {
   getPivotConfigKey,
 } from "@rilldata/web-common/features/dashboards/pivot/pivot-utils";
 import { mergeFilters } from "./pivot-merge-filters";
+import { hasMeasuresOnRows } from "./pivot-row-levels";
 import { reduceTableCellDataIntoRows } from "./pivot-table-transformations";
 import type { PivotDataRow, PivotDataStoreConfig, PivotFilter } from "./types";
 
@@ -96,7 +97,10 @@ export function assembleBasePivotData(args: {
   }
 
   let tableDataWithCells: PivotDataRow[];
-  if (config.isFlat) {
+  if (hasMeasuresOnRows(config)) {
+    // The measure rows carry their cells already (see getMeasureRows)
+    tableDataWithCells = pivotSkeleton;
+  } else if (config.isFlat) {
     tableDataWithCells = assembleFlatPivotRows(config, cache, cellData);
   } else {
     tableDataWithCells = reduceTableCellDataIntoRows(
@@ -241,6 +245,8 @@ function getReachedEndForRowData(
 ) {
   const rowPage = config.pivot.rowPage;
   if (config.isFlat) return isCellDataEmpty && rowPage > 1;
+  // The measure rows are the whole top level
+  if (hasMeasuresOnRows(config)) return true;
 
   const rowLimit = config.pivot.rowLimit;
   if (rowLimit !== undefined) {

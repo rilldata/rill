@@ -192,6 +192,8 @@ message PivotElement {
   oneof element {
     rill.runtime.v1.TimeGrain pivot_time_dimension = 1;
     string pivot_dimension = 2;
+    // A measure placed in the pivot rows, which puts the measures on rows.
+    string pivot_measure = 3;
   }
 }
 

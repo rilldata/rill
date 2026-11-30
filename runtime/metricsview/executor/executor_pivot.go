@@ -16,12 +16,13 @@ import (
 	"go.uber.org/zap"
 )
 
-// rewriteQueryForPivot rewrites a query for pivoting if qry.PivotOn is not empty.
+// rewriteQueryForPivot rewrites a query for pivoting if qry.PivotOn is not empty or qry.PivotMeasuresOnRows is set.
 // It rewrites queries with PivotOn fields to a simpler underlying query,
 // and returns a pivotAST that represents a PIVOT query against the results of the underlying query.
 func (e *Executor) rewriteQueryForPivot(qry *metricsview.Query) (*pivotAST, bool, error) {
-	// Skip if we're not pivoting
-	if len(qry.PivotOn) == 0 {
+	// Skip if we're not pivoting.
+	// Measures on rows without pivoted dimensions still counts: the measures are transposed into rows.
+	if len(qry.PivotOn) == 0 && !qry.PivotMeasuresOnRows {
 		return nil, false, nil
 	}
 
@@ -73,6 +74,7 @@ func (e *Executor) rewriteQueryForPivot(qry *metricsview.Query) (*pivotAST, bool
 		orderBy:         nil, // Populated below
 		limit:           qry.Limit,
 		offset:          qry.Offset,
+		measuresOnRows:  qry.PivotMeasuresOnRows,
 		useDisplayNames: qry.UseDisplayNames,
 		dialect:         dialect,
 	}
@@ -88,8 +90,14 @@ func (e *Executor) rewriteQueryForPivot(qry *metricsview.Query) (*pivotAST, bool
 			ast.keep = append(ast.keep, d.Name)
 		}
 	}
-	for _, m := range qry.Measures {
-		ast.using = append(ast.using, m.Name)
+	if ast.measuresOnRows {
+		// The measures are unpivoted into value slots before the PIVOT, so the slots are what gets pivoted.
+		ast.measureGroups = pivotMeasureGroups(qry.Measures)
+		ast.using = pivotSlots(ast.measureGroups).names()
+	} else {
+		for _, m := range qry.Measures {
+			ast.using = append(ast.using, m.Name)
+		}
 	}
 	for _, f := range qry.Sort {
 		ast.orderBy = append(ast.orderBy, metricsview.OrderFieldNode(f))
@@ -97,6 +105,7 @@ func (e *Executor) rewriteQueryForPivot(qry *metricsview.Query) (*pivotAST, bool
 
 	// Remove parameters from the underlying query that are now handled in the pivot AST
 	qry.PivotOn = nil
+	qry.PivotMeasuresOnRows = false
 	qry.Sort = nil
 	qry.Limit = nil
 	qry.Offset = nil
@@ -165,24 +174,31 @@ func (e *Executor) executePivotExport(ctx context.Context, ast *metricsview.AST,
 		}
 
 		// Defer cleanup of the temporary table
-		defer func() {
-			err = olap.Exec(ensuredCtx, &drivers.Statement{
-				Query:           fmt.Sprintf("DROP TABLE %s", alias),
-				QueryAttributes: e.queryAttributes,
-			})
-			if err != nil {
-				l, err2 := e.rt.InstanceLogger(ctx, e.instanceID)
-				if err2 == nil {
-					l.Error("duckdb: failed to cleanup temporary table for pivot export", zap.Error(err))
-				}
-			}
-		}()
+		defer e.dropPivotTable(ctx, ensuredCtx, olap, alias)
 
 		// Guard against pivots that would generate too many columns.
 		// A pivot produces one column per distinct combination of the pivoted dimension values, times the number of measures.
 		// Pivots are executed in DuckDB, an overly wide pivot fails with an opaque error; we detect it up front to return a clear, actionable message instead.
 		if err := e.checkPivotColumns(wrappedCtx, olap, alias, pivot); err != nil {
 			return err
+		}
+
+		// With measures on rows, stage the unpivoted data (one row per underlying row and measure) in a second temporary table that the PIVOT runs against.
+		if pivot.measuresOnRows {
+			unpivotSQL, err := pivot.unpivotSQL(ast, alias)
+			if err != nil {
+				return err
+			}
+			unpivotAlias := alias + "_measures"
+			err = olap.Exec(wrappedCtx, &drivers.Statement{
+				Query:           fmt.Sprintf("CREATE TEMPORARY TABLE %s AS (%s)", unpivotAlias, unpivotSQL),
+				QueryAttributes: e.queryAttributes,
+			})
+			if err != nil {
+				return fmt.Errorf("failed to stage unpivoted measures for pivot: %w", err)
+			}
+			defer e.dropPivotTable(ctx, ensuredCtx, olap, unpivotAlias)
+			alias = unpivotAlias
 		}
 
 		// Build the PIVOT query
@@ -210,6 +226,20 @@ func (e *Executor) executePivotExport(ctx context.Context, ast *metricsview.AST,
 		return "", err
 	}
 	return path, nil
+}
+
+// dropPivotTable drops a temporary table staged for a pivot export, logging instead of failing when the cleanup fails.
+func (e *Executor) dropPivotTable(ctx, ensuredCtx context.Context, olap drivers.OLAPStore, alias string) {
+	err := olap.Exec(ensuredCtx, &drivers.Statement{
+		Query:           fmt.Sprintf("DROP TABLE %s", alias),
+		QueryAttributes: e.queryAttributes,
+	})
+	if err != nil {
+		l, err2 := e.rt.InstanceLogger(ctx, e.instanceID)
+		if err2 == nil {
+			l.Error("duckdb: failed to cleanup temporary table for pivot export", zap.Error(err))
+		}
+	}
 }
 
 // checkPivotColumns returns an error if the pivot would produce more columns than the configured limit.
@@ -268,24 +298,243 @@ type pivotAST struct {
 	limit   *int64
 	offset  *int64
 
+	// measuresOnRows transposes the measures onto rows: the underlying data is unpivoted into one row per measure group
+	// with the measure's values in slots (see pivotSlot), and the slots are pivoted by the on dimensions instead of the measures.
+	// The output has a measure column first, then the kept dimensions, then one column per pivoted value (and slot).
+	// Without on dimensions, the output has the slots as columns instead.
+	measuresOnRows bool
+	measureGroups  []pivotMeasureGroup
+
 	useDisplayNames bool
 	dialect         drivers.Dialect
 }
 
+// pivotMeasureGroup is a measure that becomes a row when measures are on rows, with the comparison measures derived from it.
+// The comparison measures fill the extra slots of the row instead of becoming rows of their own.
+type pivotMeasureGroup struct {
+	base     string
+	previous string
+	delta    string
+	percent  string
+}
+
+// pivotMeasureGroups groups the query's measures by the measure they derive from.
+// A comparison measure whose base is not in the query becomes a group of its own.
+func pivotMeasureGroups(measures []metricsview.Measure) []pivotMeasureGroup {
+	isComparison := func(m metricsview.Measure) bool {
+		c := m.Compute
+		return c != nil && (c.ComparisonValue != nil || c.ComparisonDelta != nil || c.ComparisonRatio != nil)
+	}
+
+	var groups []pivotMeasureGroup
+	index := map[string]int{}
+	for _, m := range measures {
+		if isComparison(m) {
+			continue
+		}
+		index[m.Name] = len(groups)
+		groups = append(groups, pivotMeasureGroup{base: m.Name})
+	}
+	for _, m := range measures {
+		if !isComparison(m) {
+			continue
+		}
+		var base string
+		switch {
+		case m.Compute.ComparisonValue != nil:
+			base = m.Compute.ComparisonValue.Measure
+		case m.Compute.ComparisonDelta != nil:
+			base = m.Compute.ComparisonDelta.Measure
+		case m.Compute.ComparisonRatio != nil:
+			base = m.Compute.ComparisonRatio.Measure
+		}
+		i, ok := index[base]
+		if !ok {
+			index[m.Name] = len(groups)
+			groups = append(groups, pivotMeasureGroup{base: m.Name})
+			continue
+		}
+		switch {
+		case m.Compute.ComparisonValue != nil:
+			groups[i].previous = m.Name
+		case m.Compute.ComparisonDelta != nil:
+			groups[i].delta = m.Name
+		case m.Compute.ComparisonRatio != nil:
+			groups[i].percent = m.Name
+		}
+	}
+	return groups
+}
+
+// pivotSlot is a value column of the unpivoted data when measures are on rows: the measure's value, or one of its comparison values.
+// Every group fills the same slots, so a group without a comparison measure gets NULL in that slot.
+type pivotSlot struct {
+	// name is the column in the unpivoted data
+	name string
+	// label is the alias of the pivoted column in exports with display names; rawLabel the alias without
+	label    string
+	rawLabel string
+	// measure returns the measure of a group that fills the slot, or "" when the group has none
+	measure func(g pivotMeasureGroup) string
+}
+
+type pivotSlotList []pivotSlot
+
+func (s pivotSlotList) names() []string {
+	names := make([]string, len(s))
+	for i, slot := range s {
+		names[i] = slot.name
+	}
+	return names
+}
+
+// pivotSlots returns the slots the measure groups fill: the value, then the comparison slots at least one group has.
+func pivotSlots(groups []pivotMeasureGroup) pivotSlotList {
+	slots := pivotSlotList{{
+		name:     "__value",
+		label:    "Value",
+		rawLabel: "value",
+		measure:  func(g pivotMeasureGroup) string { return g.base },
+	}}
+	optional := pivotSlotList{
+		{
+			name:     "__previous",
+			label:    "Previous",
+			rawLabel: "previous",
+			measure:  func(g pivotMeasureGroup) string { return g.previous },
+		},
+		{
+			name:     "__delta",
+			label:    "Δ",
+			rawLabel: "delta",
+			measure:  func(g pivotMeasureGroup) string { return g.delta },
+		},
+		{
+			name:     "__delta_pct",
+			label:    "Δ %",
+			rawLabel: "delta_pct",
+			measure:  func(g pivotMeasureGroup) string { return g.percent },
+		},
+	}
+	for _, slot := range optional {
+		for _, g := range groups {
+			if slot.measure(g) != "" {
+				slots = append(slots, slot)
+				break
+			}
+		}
+	}
+	return slots
+}
+
+// The column that holds the measure of a row when measures are on rows, and the hidden column that keeps the rows in the query's measure order.
+const (
+	pivotMeasureColumn        = "measure"
+	pivotMeasureDisplayColumn = "Measure"
+	pivotMeasureOrderColumn   = "__measure_order"
+)
+
+func (a *pivotAST) measureColumn() string {
+	if a.useDisplayNames {
+		return pivotMeasureDisplayColumn
+	}
+	return pivotMeasureColumn
+}
+
+// slotAlias returns the alias of a slot's column in the output.
+func (a *pivotAST) slotAlias(slot pivotSlot) string {
+	if a.useDisplayNames {
+		return slot.label
+	}
+	return slot.rawLabel
+}
+
+// unpivotSQL generates a query over the staged underlying data that has one row per underlying row and measure group:
+// the kept and pivoted dimensions, the group's position, the measure's name (or display name) and the group's values in the slots.
+// The measures are cast to DOUBLE so the groups can be unioned; a measure that is not numeric becomes NULL.
+func (a *pivotAST) unpivotSQL(underlyingAST *metricsview.AST, underlyingAlias string) (string, error) {
+	if len(a.measureGroups) == 0 {
+		return "", errors.New("pivot with measures on rows requires at least one measure")
+	}
+	slots := pivotSlots(a.measureGroups)
+
+	var dims strings.Builder
+	for _, fn := range append(append([]string{}, a.keep...), a.on...) {
+		dims.WriteString(a.dialect.EscapeIdentifier(fn))
+		dims.WriteString(", ")
+	}
+
+	b := &strings.Builder{}
+	for i, g := range a.measureGroups {
+		if i > 0 {
+			b.WriteString(" UNION ALL ")
+		}
+		label := g.base
+		if a.useDisplayNames {
+			f, ok := findField(g.base, underlyingAST.Root.MeasureFields)
+			if !ok {
+				return "", fmt.Errorf("pivot measure %q not found in underlying query", g.base)
+			}
+			if f.DisplayName != "" {
+				label = f.DisplayName
+			}
+		}
+
+		b.WriteString("SELECT ")
+		b.WriteString(dims.String())
+		b.WriteString(strconv.Itoa(i))
+		b.WriteString(" AS ")
+		b.WriteString(a.dialect.EscapeIdentifier(pivotMeasureOrderColumn))
+		b.WriteString(", ")
+		b.WriteString(drivers.EscapeStringValue(label))
+		b.WriteString(" AS ")
+		b.WriteString(a.dialect.EscapeIdentifier(a.measureColumn()))
+		for _, slot := range slots {
+			b.WriteString(", ")
+			if m := slot.measure(g); m != "" {
+				b.WriteString("TRY_CAST(")
+				b.WriteString(a.dialect.EscapeIdentifier(m))
+				b.WriteString(" AS DOUBLE)")
+			} else {
+				b.WriteString("NULL::DOUBLE")
+			}
+			b.WriteString(" AS ")
+			b.WriteString(a.dialect.EscapeIdentifier(slot.name))
+		}
+		b.WriteString(" FROM ")
+		b.WriteString(underlyingAlias)
+	}
+
+	return b.String(), nil
+}
+
 // SQL generates a query that outputs a pivoted table based on the pivot config and data in the underlying query.
-// The underlyingAlias must be an alias for a table that holds the data produced by underlyingAST.SQL().
+// The underlyingAlias must be an alias for a table that holds the data produced by underlyingAST.SQL(),
+// or by unpivotSQL when measures are on rows.
 func (a *pivotAST) SQL(underlyingAST *metricsview.AST, underlyingAlias string) (string, error) {
 	if !a.dialect.CanPivot() {
 		return "", fmt.Errorf("pivot queries not supported for dialect %q", a.dialect.String())
+	}
+
+	// Without pivoted dimensions the unpivoted data is the result, so no PIVOT is needed.
+	if a.measuresOnRows && len(a.on) == 0 {
+		return a.flatSQL(underlyingAST, underlyingAlias)
 	}
 
 	b := &strings.Builder{}
 
 	// If we need to alias display names for some fields (in practice, this will be non-pivoted dims during exports),
 	// we emit a query like: SELECT d1 AS "L1", d2 AS "L2", * EXCLUDE (d1, d2) FROM (PIVOT ...)
-	wrapWithDisplayNames := a.useDisplayNames && len(a.keep) > 0
-	if wrapWithDisplayNames {
+	// With measures on rows the wrapper always runs: it puts the measure column first and drops the ordering column.
+	wrap := a.measuresOnRows || (a.useDisplayNames && len(a.keep) > 0)
+	if wrap {
 		b.WriteString("SELECT ")
+		excluded := make([]string, 0, len(a.keep)+2)
+		if a.measuresOnRows {
+			b.WriteString(a.dialect.EscapeIdentifier(a.measureColumn()))
+			b.WriteString(", ")
+			excluded = append(excluded, a.dialect.EscapeIdentifier(a.measureColumn()), a.dialect.EscapeIdentifier(pivotMeasureOrderColumn))
+		}
 		for _, fn := range a.keep {
 			f, ok := findField(fn, underlyingAST.Root.DimFields)
 			if !ok {
@@ -293,26 +542,16 @@ func (a *pivotAST) SQL(underlyingAST *metricsview.AST, underlyingAlias string) (
 			}
 
 			b.WriteString(a.dialect.EscapeIdentifier(f.Name))
-			if f.DisplayName != "" {
+			if a.useDisplayNames && f.DisplayName != "" {
 				b.WriteString(" AS ")
 				b.WriteString(a.dialect.EscapeAlias(a.dialect.SanitizeDisplayName(f.DisplayName)))
 			}
 			b.WriteString(", ")
+			excluded = append(excluded, a.dialect.EscapeIdentifier(f.Name))
 		}
 
 		b.WriteString("* EXCLUDE (")
-		for i, fn := range a.keep {
-			f, ok := findField(fn, underlyingAST.Root.DimFields)
-			if !ok {
-				return "", fmt.Errorf("pivot keep dimension %q not found in underlying query", fn)
-			}
-
-			if i > 0 {
-				b.WriteString(", ")
-			}
-			b.WriteString(a.dialect.EscapeIdentifier(f.Name))
-		}
-
+		b.WriteString(strings.Join(excluded, ", "))
 		b.WriteString(") FROM (")
 	}
 
@@ -327,7 +566,24 @@ func (a *pivotAST) SQL(underlyingAST *metricsview.AST, underlyingAlias string) (
 		b.WriteString(a.dialect.EscapeIdentifier(fn))
 	}
 
-	if len(a.using) > 0 {
+	if a.measuresOnRows {
+		// The slots are pivoted. A single slot gets no alias, so the pivoted columns are named by the pivoted values alone;
+		// several slots are told apart by their alias, which DuckDB appends to the value.
+		slots := pivotSlots(a.measureGroups)
+		b.WriteString(" USING ")
+		for i, slot := range slots {
+			if i > 0 {
+				b.WriteString(", ")
+			}
+			b.WriteString("ANY_VALUE(")
+			b.WriteString(a.dialect.EscapeIdentifier(slot.name))
+			b.WriteString(")")
+			if len(slots) > 1 {
+				b.WriteString(" AS ")
+				b.WriteString(a.dialect.EscapeAlias(a.slotAlias(slot)))
+			}
+		}
+	} else if len(a.using) > 0 {
 		b.WriteString(" USING ")
 		for i, fn := range a.using {
 			f, ok := findField(fn, underlyingAST.Root.MeasureFields)
@@ -350,9 +606,55 @@ func (a *pivotAST) SQL(underlyingAST *metricsview.AST, underlyingAlias string) (
 		}
 	}
 
-	if len(a.orderBy) > 0 {
+	a.writeOrderByLimitOffset(b)
+
+	if wrap {
+		b.WriteString(")")
+	}
+
+	return b.String(), nil
+}
+
+// flatSQL generates the query for measures on rows without pivoted dimensions, where the unpivoted data is already the result:
+// the measure column, the kept dimensions and the slots as columns, one row per measure group and kept dimension values.
+func (a *pivotAST) flatSQL(underlyingAST *metricsview.AST, underlyingAlias string) (string, error) {
+	b := &strings.Builder{}
+	b.WriteString("SELECT ")
+	b.WriteString(a.dialect.EscapeIdentifier(a.measureColumn()))
+	for _, fn := range a.keep {
+		f, ok := findField(fn, underlyingAST.Root.DimFields)
+		if !ok {
+			return "", fmt.Errorf("pivot keep dimension %q not found in underlying query", fn)
+		}
+		b.WriteString(", ")
+		b.WriteString(a.dialect.EscapeIdentifier(f.Name))
+		if a.useDisplayNames && f.DisplayName != "" {
+			b.WriteString(" AS ")
+			b.WriteString(a.dialect.EscapeAlias(a.dialect.SanitizeDisplayName(f.DisplayName)))
+		}
+	}
+	for _, slot := range pivotSlots(a.measureGroups) {
+		b.WriteString(", ")
+		b.WriteString(a.dialect.EscapeIdentifier(slot.name))
+		b.WriteString(" AS ")
+		b.WriteString(a.dialect.EscapeAlias(a.slotAlias(slot)))
+	}
+	b.WriteString(" FROM ")
+	b.WriteString(underlyingAlias)
+	a.writeOrderByLimitOffset(b)
+	return b.String(), nil
+}
+
+// writeOrderByLimitOffset writes the ORDER BY, LIMIT and OFFSET clauses of the pivot query.
+// With measures on rows the measure order comes first, so the rows of one measure stay together in the query's measure order.
+func (a *pivotAST) writeOrderByLimitOffset(b *strings.Builder) {
+	orderBy := a.orderBy
+	if a.measuresOnRows {
+		orderBy = append([]metricsview.OrderFieldNode{{Name: pivotMeasureOrderColumn}}, orderBy...)
+	}
+	if len(orderBy) > 0 {
 		b.WriteString(" ORDER BY ")
-		for i, f := range a.orderBy {
+		for i, f := range orderBy {
 			if i > 0 {
 				b.WriteString(", ")
 			}
@@ -369,12 +671,6 @@ func (a *pivotAST) SQL(underlyingAST *metricsview.AST, underlyingAlias string) (
 		b.WriteString(" OFFSET ")
 		b.WriteString(strconv.FormatInt(*a.offset, 10))
 	}
-
-	if wrapWithDisplayNames {
-		b.WriteString(")")
-	}
-
-	return b.String(), nil
 }
 
 func randomString(prefix string, n int) (string, error) {

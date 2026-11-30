@@ -106,15 +106,13 @@
   $: lastDimensionIndex = items.findLastIndex(
     (i) => i.type !== PivotChipType.Measure,
   );
+  $: firstDimensionIndex = items.findIndex(
+    (i) => i.type !== PivotChipType.Measure,
+  );
 
-  $: isTagDrag = !!dragData?.tagPayload;
-
-  $: isValidDropZone =
-    isDropLocation &&
-    dragData &&
-    (isTagDrag ||
-      zone === "columns" ||
-      dragChip?.type !== PivotChipType.Measure);
+  // Both zones take every chip type. A measure dropped in the rows puts the
+  // measures on rows: the store moves the whole measure axis there (see placePivotRows).
+  $: isValidDropZone = isDropLocation && dragData;
 
   // Get available grains from the store
   const availableGrainsStore = timePillSelectors.getAvailableGrains("time");
@@ -305,10 +303,15 @@
 
     if (!isValidDropZone) return;
 
-    const defaultIndex =
-      dragChip?.type === PivotChipType.Measure
-        ? items.length
-        : lastDimensionIndex + 1;
+    // Measures go after the dimensions in the columns and in front of them in
+    // the rows, where they form the outermost row level
+    let defaultIndex = lastDimensionIndex + 1;
+    if (dragChip?.type === PivotChipType.Measure) {
+      defaultIndex =
+        zone === "rows" && firstDimensionIndex !== -1
+          ? firstDimensionIndex
+          : items.length;
+    }
 
     _ghostIndex.set(defaultIndex);
     swap = true;
@@ -481,7 +484,7 @@
               </Tooltip>
             {/if}
           {/if}
-          {#if (zone === "Time" || zone === "Dimensions") && tableMode === "nest"}
+          {#if (zone === "Time" || zone === "Dimensions" || zone === "Measures") && tableMode === "nest"}
             <Tooltip distance={8} location="top" alignment="start">
               <button
                 class="icon-wrapper"
