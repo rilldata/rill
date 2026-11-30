@@ -607,17 +607,20 @@ func (e *Executor) Export(ctx context.Context, qry *metricsview.Query, execution
 			Format: cf.Format,
 		})
 	}
-	for i, f := range ast.Root.MeasureFields {
-		if format, ok := e.xlsxMeasureFormat(qry, f.Name); ok {
-			opts.NumberFormats = append(opts.NumberFormats, driverutil.XLSXNumberFormat{
-				Column: len(ast.Root.DimFields) + i,
-				Format: format,
-			})
+	// Only the XLSX writer formats numbers and times.
+	if format == drivers.FileFormatXLSX {
+		for i, f := range ast.Root.MeasureFields {
+			if mf, ok := e.xlsxMeasureFormat(qry, f.Name); ok {
+				opts.NumberFormats = append(opts.NumberFormats, driverutil.XLSXNumberFormat{
+					Column: len(ast.Root.DimFields) + i,
+					Format: mf,
+				})
+			}
 		}
-	}
-	for i, f := range ast.Root.DimFields {
-		if c, ok := xlsxTimeColumn(qry, f.Name, i); ok {
-			opts.TimeColumns = append(opts.TimeColumns, c)
+		for i, f := range ast.Root.DimFields {
+			if c, ok := xlsxTimeColumn(qry, f.Name, i); ok {
+				opts.TimeColumns = append(opts.TimeColumns, c)
+			}
 		}
 	}
 

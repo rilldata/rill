@@ -195,16 +195,20 @@ func (e *Executor) executePivotExport(ctx context.Context, ast *metricsview.AST,
 		}
 
 		// Execute the pivot export
-		path, err = e.executeExport(wrappedCtx, format, pivotConnector, map[string]any{
-			"sql": pivotSQL,
-		}, driverutil.FileOptions{
+		opts := driverutil.FileOptions{
 			Headers:            headers,
 			ConditionalFormats: pivot.conditionalFormats(conditionalFormats),
-			NumberFormats: pivot.numberFormats(func(measure string) (driverutil.MeasureFormat, bool) {
+		}
+		// Only the XLSX writer formats numbers and times.
+		if format == drivers.FileFormatXLSX {
+			opts.NumberFormats = pivot.numberFormats(func(measure string) (driverutil.MeasureFormat, bool) {
 				return e.xlsxMeasureFormat(ast.Query, measure)
-			}),
-			TimeColumns: pivot.timeColumns(ast.Query),
-		})
+			})
+			opts.TimeColumns = pivot.timeColumns(ast.Query)
+		}
+		path, err = e.executeExport(wrappedCtx, format, pivotConnector, map[string]any{
+			"sql": pivotSQL,
+		}, opts)
 		if err != nil {
 			// Backstop for wide pivots that slip past checkPivotColumns (e.g. wide column types overflow the block size
 			// at a lower column count than the limit). DuckDB reports this as a "tuple width exceeds block size" error.
