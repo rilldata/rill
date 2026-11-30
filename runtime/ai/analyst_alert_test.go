@@ -88,8 +88,9 @@ func TestAnalystAlertContinues(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "Because Denmark has orders.", res.Response)
 
-	// The second turn's request replays the first turn, and providers only accept tool names like these
+	// The second turn's request replays the first turn's analysis, and providers only accept tool names like these
 	replayed := script.inputs[len(script.inputs)-1]
+	require.Contains(t, replayed, ai.NewTextCompletionMessage(ai.RoleAssistant, analysis))
 	require.Contains(t, replayed[len(replayed)-1].Content[0].GetText(), "Why?")
 	for _, m := range replayed {
 		for _, b := range m.Content {
