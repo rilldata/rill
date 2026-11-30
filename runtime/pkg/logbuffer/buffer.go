@@ -86,6 +86,9 @@ func (b *Buffer) WatchLogs(ctx context.Context, fn LogCallback, minLvl runtimev1
 
 		// Call fn outside the lock so a slow watcher never blocks AddEntry.
 		for _, l := range batch {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
 			fn(l)
 		}
 	}

@@ -63,11 +63,22 @@ func TestBufferWatchLogs(t *testing.T) {
 	require.NoError(t, b.AddEntry(runtimev1.LogLevel_LOG_LEVEL_WARN, time.Now(), "first", "{}"))
 	<-inCallback
 
-	for i := 0; i < 500; i++ {
-		require.NoError(t, b.AddEntry(runtimev1.LogLevel_LOG_LEVEL_DEBUG, time.Now(), "ignored", "{}"))
+	addDone := make(chan struct{})
+	go func() {
+		for i := 0; i < 500; i++ {
+			_ = b.AddEntry(runtimev1.LogLevel_LOG_LEVEL_DEBUG, time.Now(), "ignored", "{}")
+		}
+		_ = b.AddEntry(runtimev1.LogLevel_LOG_LEVEL_WARN, time.Now(), "warn-msg", "{}")
+		_ = b.AddEntry(runtimev1.LogLevel_LOG_LEVEL_ERROR, time.Now(), "err-msg", "{}")
+		close(addDone)
+	}()
+
+	select {
+	case <-addDone:
+	case <-time.After(2 * time.Second):
+		close(release)
+		t.Fatal("AddEntry blocked on a slow watcher")
 	}
-	require.NoError(t, b.AddEntry(runtimev1.LogLevel_LOG_LEVEL_WARN, time.Now(), "warn-msg", "{}"))
-	require.NoError(t, b.AddEntry(runtimev1.LogLevel_LOG_LEVEL_ERROR, time.Now(), "err-msg", "{}"))
 	close(release)
 
 	require.Eventually(t, func() bool {
