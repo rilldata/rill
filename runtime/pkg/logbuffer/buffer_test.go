@@ -28,56 +28,64 @@ func TestBufferGetLogs(t *testing.T) {
 	require.Equal(t, []string{"error-1", "warn-1"}, []string{desc[0].Message, desc[1].Message})
 }
 
+// TestBufferWatchLogs verifies that a slow watcher receives every entry at or above its level,
+// even when lower-level entries arrive in a burst while it is busy.
 func TestBufferWatchLogs(t *testing.T) {
-	b := NewBuffer(10, 4096)
+	b := NewBuffer(1000, 1024*1024)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
 	var mu sync.Mutex
 	var got []string
-	ready := make(chan struct{})
+	inCallback := make(chan struct{})
+	release := make(chan struct{})
 	done := make(chan error, 1)
 
 	go func() {
-		// Wait until WatchLogs has registered by polling or using a small handshake via AddEntry below.
-		close(ready)
+		var once sync.Once
 		done <- b.WatchLogs(ctx, func(item *runtimev1.Log) {
+			once.Do(func() {
+				close(inCallback)
+				<-release
+			})
 			mu.Lock()
 			got = append(got, item.Message)
 			mu.Unlock()
 		}, runtimev1.LogLevel_LOG_LEVEL_WARN)
 	}()
 
-	<-ready
 	require.Eventually(t, func() bool {
 		b.mu.RLock()
-		n := len(b.clients)
-		b.mu.RUnlock()
-		return n == 1
+		defer b.mu.RUnlock()
+		return len(b.clients) == 1
 	}, 2*time.Second, 5*time.Millisecond)
 
-	require.NoError(t, b.AddEntry(runtimev1.LogLevel_LOG_LEVEL_INFO, time.Now(), "ignored", "{}"))
+	require.NoError(t, b.AddEntry(runtimev1.LogLevel_LOG_LEVEL_WARN, time.Now(), "first", "{}"))
+	<-inCallback
+
+	for i := 0; i < 500; i++ {
+		require.NoError(t, b.AddEntry(runtimev1.LogLevel_LOG_LEVEL_DEBUG, time.Now(), "ignored", "{}"))
+	}
 	require.NoError(t, b.AddEntry(runtimev1.LogLevel_LOG_LEVEL_WARN, time.Now(), "warn-msg", "{}"))
 	require.NoError(t, b.AddEntry(runtimev1.LogLevel_LOG_LEVEL_ERROR, time.Now(), "err-msg", "{}"))
+	close(release)
 
 	require.Eventually(t, func() bool {
 		mu.Lock()
 		defer mu.Unlock()
-		return len(got) == 2
+		return len(got) == 3
 	}, 2*time.Second, 5*time.Millisecond)
 
 	mu.Lock()
-	require.Equal(t, []string{"warn-msg", "err-msg"}, got)
+	require.Equal(t, []string{"first", "warn-msg", "err-msg"}, got)
 	mu.Unlock()
 
 	cancel()
-	err := <-done
-	require.ErrorIs(t, err, context.Canceled)
+	require.ErrorIs(t, <-done, context.Canceled)
 }
 
-// TestBufferWatchLogsCancelDoesNotDeadlockAddEntry verifies that cancelling a
-// WatchLogs subscriber while AddEntry is concurrently broadcasting does not
-// deadlock b.mu or block subsequent AddEntry/GetLogs calls.
+// TestBufferWatchLogsCancelDoesNotDeadlockAddEntry verifies that cancelling a watcher while AddEntry is broadcasting
+// does not deadlock b.mu or block later AddEntry and GetLogs calls.
 func TestBufferWatchLogsCancelDoesNotDeadlockAddEntry(t *testing.T) {
 	b := NewBuffer(100, 64*1024)
 
@@ -108,8 +116,7 @@ func TestBufferWatchLogsCancelDoesNotDeadlockAddEntry(t *testing.T) {
 	<-inCallback
 
 	// Cancel WatchLogs while it is still inside fn, then send more entries.
-	// With an unbuffered client channel held under b.mu, AddEntry would block
-	// waiting for WatchLogs while WatchLogs blocks in removeClient waiting for b.mu.
+	// A blocking send under b.mu would deadlock with removeClient waiting for b.mu.
 	cancel()
 
 	addDone := make(chan struct{})

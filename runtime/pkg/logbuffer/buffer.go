@@ -11,19 +11,20 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-const clientChannelSize = 128
-
 type Buffer struct {
-	clients  map[chan *runtimev1.Log]struct{}
+	// clients are wake channels of size 1; watchers read new entries from messages.
+	clients  map[chan struct{}]struct{}
 	mu       sync.RWMutex
 	messages *bufferutil.BoundedCircularBuffer[*runtimev1.Log]
+	// seq counts entries ever added; watchers use it as a cursor into messages.
+	seq uint64
 }
 
 type LogCallback func(item *runtimev1.Log)
 
 func NewBuffer(maxMessageCount int, maxBufferSize int64) *Buffer {
 	return &Buffer{
-		clients:  make(map[chan *runtimev1.Log]struct{}),
+		clients:  make(map[chan struct{}]struct{}),
 		mu:       sync.RWMutex{},
 		messages: bufferutil.NewBoundedCircularBuffer[*runtimev1.Log](maxMessageCount, maxBufferSize),
 	}
@@ -45,9 +46,12 @@ func (b *Buffer) AddEntry(lvl runtimev1.LogLevel, t time.Time, msg, payload stri
 		Size:  len(payload) + len(msg) + 8 + 12, // enum size (assuming upper bound for 64 bits system) + proto Timestamp size
 	})
 
+	b.seq++
+
+	// Non-blocking: a pending wake already covers this entry.
 	for client := range b.clients {
 		select {
-		case client <- message:
+		case client <- struct{}{}:
 		default:
 		}
 	}
@@ -55,22 +59,34 @@ func (b *Buffer) AddEntry(lvl runtimev1.LogLevel, t time.Time, msg, payload stri
 }
 
 func (b *Buffer) WatchLogs(ctx context.Context, fn LogCallback, minLvl runtimev1.LogLevel) error {
-	messageChannel := make(chan *runtimev1.Log, clientChannelSize)
-	b.addClient(messageChannel)
-	defer b.removeClient(messageChannel)
+	wake := make(chan struct{}, 1)
+	b.mu.Lock()
+	b.clients[wake] = struct{}{}
+	seen := b.seq
+	b.mu.Unlock()
+	defer b.removeClient(wake)
 
 	for {
 		select {
-		case message, open := <-messageChannel:
-			if !open {
-				panic("client closed!")
-			}
-			if message.Level < minLvl {
-				continue
-			}
-			fn(message)
+		case <-wake:
 		case <-ctx.Done():
 			return ctx.Err()
+		}
+
+		// Entries evicted from messages before we read them are skipped.
+		var batch []*runtimev1.Log
+		b.mu.RLock()
+		b.messages.Iterate(func(item bufferutil.Item[*runtimev1.Log]) {
+			if item.Value.Level >= minLvl {
+				batch = append(batch, item.Value)
+			}
+		}, min(int(b.seq-seen), b.messages.Count()))
+		seen = b.seq
+		b.mu.RUnlock()
+
+		// Call fn outside the lock so a slow watcher never blocks AddEntry.
+		for _, l := range batch {
+			fn(l)
 		}
 	}
 }
@@ -114,15 +130,8 @@ func (b *Buffer) GetLogs(asc bool, limit int, minLvl runtimev1.LogLevel) []*runt
 	return logs
 }
 
-func (b *Buffer) addClient(client chan *runtimev1.Log) {
-	b.mu.Lock()
-	b.clients[client] = struct{}{}
-	b.mu.Unlock()
-}
-
-func (b *Buffer) removeClient(client chan *runtimev1.Log) {
+func (b *Buffer) removeClient(client chan struct{}) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	delete(b.clients, client)
-	close(client) // close the channel here after the client is removed.
 }
