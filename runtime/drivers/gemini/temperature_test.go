@@ -92,6 +92,13 @@ func TestModelAndEffort(t *testing.T) {
 			wantLevel: "MEDIUM",
 		},
 		{
+			// The cap rules out the low fallback, so an untouched chat gets the default shown in AI chat.
+			name:      "capped efforts",
+			config:    map[string]any{"efforts": []any{"medium", "high"}},
+			wantModel: "gemini-3-flash-preview",
+			wantLevel: "HIGH",
+		},
+		{
 			name:      "chosen model and effort",
 			config:    map[string]any{"models": []any{"gemini-3-flash-preview", "gemini-3.1-pro-preview"}},
 			model:     "gemini-3.1-pro-preview",

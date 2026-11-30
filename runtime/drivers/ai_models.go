@@ -29,9 +29,6 @@ var aiEffortLevels = []string{AIEffortNone, AIEffortMinimal, AIEffortLow, AIEffo
 type AIModels struct {
 	// DefaultModel is the ID of the model used when people don't choose one.
 	DefaultModel string
-	// DefaultEffort is the connector's configured effort.
-	// It applies to the models that support it; empty means each model's own default.
-	DefaultEffort string
 	// Models lists the models people can choose from. It always includes the default model.
 	Models []*AIModel
 }
@@ -48,6 +45,9 @@ type AIModel struct {
 	// DefaultEffort is the effort the model uses when people don't choose one.
 	// It is empty if the model has no effort setting.
 	DefaultEffort string
+	// sendDefaultEffort is true if completions must send DefaultEffort to get it,
+	// because the connector configured it or the driver applies a different effort when it sends none.
+	sendDefaultEffort bool
 }
 
 // Model returns the offered model with the given ID.
@@ -81,8 +81,9 @@ func (m *AIModels) Validate(model, effort string) error {
 
 // Resolve returns the model and effort a completion should use for a model and effort chosen for a conversation.
 // Unlike Validate, it never fails: a model that is no longer offered resolves to the default model,
-// and an effort the model doesn't support resolves to the connector's effort if the model supports it.
-// The returned effort is empty when the provider's default for the model should apply.
+// and an effort the model doesn't support resolves to the model's DefaultEffort, which is the level AI chat shows.
+// The returned effort is empty when the driver applies DefaultEffort without sending one,
+// so requests for connectors that don't configure an effort stay as they were.
 func (m *AIModels) Resolve(model, effort string) (string, string) {
 	mdl, ok := m.Model(model)
 	if !ok {
@@ -94,8 +95,8 @@ func (m *AIModels) Resolve(model, effort string) (string, string) {
 	if effort != "" && slices.Contains(mdl.Efforts, effort) {
 		return mdl.ID, effort
 	}
-	if m.DefaultEffort != "" && slices.Contains(mdl.Efforts, m.DefaultEffort) {
-		return mdl.ID, m.DefaultEffort
+	if mdl.sendDefaultEffort {
+		return mdl.ID, mdl.DefaultEffort
 	}
 	return mdl.ID, ""
 }
@@ -190,9 +191,8 @@ func NewAIModels(opts *AIModelsOptions) (*AIModels, error) {
 
 	// Build the offered models.
 	res := &AIModels{
-		DefaultModel:  defaultModel,
-		DefaultEffort: effort,
-		Models:        make([]*AIModel, 0, len(entries)),
+		DefaultModel: defaultModel,
+		Models:       make([]*AIModel, 0, len(entries)),
 	}
 	for _, e := range entries {
 		known, isKnown := lookupKnownAIModel(opts.Provider, e.ID)
@@ -235,6 +235,15 @@ func NewAIModels(opts *AIModelsOptions) (*AIModels, error) {
 			mdl.DefaultEffort = nearestAIEffort(mdl.Efforts, AIEffortMedium)
 		}
 
+		// Without an effort, the driver applies its own fallback effort, else the provider applies its default for the model.
+		// The default effort is sent unless it is that level, so the level AI chat shows is the one used.
+		// A configured effort is always sent, since some providers (such as Claude) treat an explicit effort differently.
+		implicitEffort := opts.FallbackEffort
+		if implicitEffort == "" {
+			implicitEffort = knownDefault
+		}
+		mdl.sendDefaultEffort = mdl.DefaultEffort != "" && (mdl.DefaultEffort == effort || mdl.DefaultEffort != implicitEffort)
+
 		res.Models = append(res.Models, mdl)
 	}
 
@@ -260,9 +269,9 @@ func parseAIModelEntry(v any) (*aiModelEntry, error) {
 		return &aiModelEntry{ID: id}, nil
 	case map[string]any:
 		var raw struct {
-			ID      string `mapstructure:"id"`
-			Name    string `mapstructure:"name"`
-			Efforts any    `mapstructure:"efforts"`
+			ID      string   `mapstructure:"id"`
+			Name    string   `mapstructure:"name"`
+			Efforts []string `mapstructure:"efforts"`
 		}
 		dec, err := mapstructure.NewDecoder(&mapstructure.DecoderConfig{ErrorUnused: true, Result: &raw})
 		if err != nil {
@@ -275,23 +284,9 @@ func parseAIModelEntry(v any) (*aiModelEntry, error) {
 		if e.ID == "" {
 			return nil, errors.New("missing id")
 		}
-		if raw.Efforts != nil {
-			list, ok := raw.Efforts.([]any)
-			if !ok {
-				return nil, errors.New("efforts must be a list")
-			}
-			strs := make([]string, 0, len(list))
-			for _, l := range list {
-				s, ok := l.(string)
-				if !ok {
-					return nil, fmt.Errorf("invalid effort %v", l)
-				}
-				strs = append(strs, s)
-			}
-			e.Efforts, err = parseAIEfforts(strs)
-			if err != nil {
-				return nil, fmt.Errorf("invalid efforts: %w", err)
-			}
+		e.Efforts, err = parseAIEfforts(raw.Efforts)
+		if err != nil {
+			return nil, fmt.Errorf("invalid efforts: %w", err)
 		}
 		return e, nil
 	default:

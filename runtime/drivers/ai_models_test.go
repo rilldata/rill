@@ -36,11 +36,10 @@ func TestNewAIModels(t *testing.T) {
 				},
 			},
 			want: &AIModels{
-				DefaultModel:  "claude-sonnet-5-5",
-				DefaultEffort: "medium",
+				DefaultModel: "claude-sonnet-5-5",
 				Models: []*AIModel{
-					{ID: "claude-opus-5-5", DisplayName: "Claude Opus 5.5", Efforts: full, DefaultEffort: "medium"},
-					{ID: "claude-sonnet-5-5", DisplayName: "Claude Sonnet 5.5", Efforts: full, DefaultEffort: "medium"},
+					{ID: "claude-opus-5-5", DisplayName: "Claude Opus 5.5", Efforts: full, DefaultEffort: "medium", sendDefaultEffort: true},
+					{ID: "claude-sonnet-5-5", DisplayName: "Claude Sonnet 5.5", Efforts: full, DefaultEffort: "medium", sendDefaultEffort: true},
 					{ID: "claude-haiku-4-5", DisplayName: "Claude Haiku 4.5"},
 				},
 			},
@@ -78,7 +77,7 @@ func TestNewAIModels(t *testing.T) {
 			want: &AIModels{
 				DefaultModel: "analytics-default",
 				Models: []*AIModel{
-					{ID: "analytics-default", DisplayName: "Analytics", Efforts: []string{"low", "high"}, DefaultEffort: "low"},
+					{ID: "analytics-default", DisplayName: "Analytics", Efforts: []string{"low", "high"}, DefaultEffort: "low", sendDefaultEffort: true},
 					{ID: "internal-small", DisplayName: "internal-small"},
 				},
 			},
@@ -88,10 +87,9 @@ func TestNewAIModels(t *testing.T) {
 			name: "unknown default model keeps the configured effort",
 			opts: &AIModelsOptions{Provider: "openai", Model: "my-azure-deployment", SupportsEffort: true, Config: &AIModelsConfig{Effort: "medium"}},
 			want: &AIModels{
-				DefaultModel:  "my-azure-deployment",
-				DefaultEffort: "medium",
+				DefaultModel: "my-azure-deployment",
 				Models: []*AIModel{
-					{ID: "my-azure-deployment", DisplayName: "my-azure-deployment", Efforts: []string{"medium"}, DefaultEffort: "medium"},
+					{ID: "my-azure-deployment", DisplayName: "my-azure-deployment", Efforts: []string{"medium"}, DefaultEffort: "medium", sendDefaultEffort: true},
 				},
 			},
 		},
@@ -102,6 +100,37 @@ func TestNewAIModels(t *testing.T) {
 				DefaultModel: "gemini-3-flash-preview",
 				Models: []*AIModel{
 					{ID: "gemini-3-flash-preview", DisplayName: "Gemini 3 Flash", Efforts: []string{"minimal", "low", "medium", "high"}, DefaultEffort: "low"},
+				},
+			},
+		},
+		{
+			// The cap rules out the driver's low fallback, so the shown default is sent rather than left to the driver.
+			name: "capped efforts send the shown default",
+			opts: &AIModelsOptions{
+				Provider:       "gemini",
+				FallbackModel:  "gemini-3-flash-preview",
+				FallbackEffort: "low",
+				SupportsEffort: true,
+				Config:         &AIModelsConfig{Efforts: []string{"medium", "high"}},
+			},
+			want: &AIModels{
+				DefaultModel: "gemini-3-flash-preview",
+				Models: []*AIModel{
+					{ID: "gemini-3-flash-preview", DisplayName: "Gemini 3 Flash", Efforts: []string{"medium", "high"}, DefaultEffort: "high", sendDefaultEffort: true},
+				},
+			},
+		},
+		{
+			name: "declared empty efforts",
+			opts: &AIModelsOptions{
+				Provider:       "claude",
+				SupportsEffort: true,
+				Config:         &AIModelsConfig{Models: []any{map[string]any{"id": "claude-sonnet-5-5", "efforts": []any{}}}},
+			},
+			want: &AIModels{
+				DefaultModel: "claude-sonnet-5-5",
+				Models: []*AIModel{
+					{ID: "claude-sonnet-5-5", DisplayName: "Claude Sonnet 5.5", Efforts: []string{}},
 				},
 			},
 		},
@@ -152,6 +181,11 @@ func TestNewAIModels(t *testing.T) {
 		{
 			name:    "unknown key in a model entry",
 			opts:    &AIModelsOptions{Provider: "claude", SupportsEffort: true, Config: &AIModelsConfig{Models: []any{map[string]any{"id": "x", "effort": "low"}}}},
+			wantErr: "invalid models[0]",
+		},
+		{
+			name:    "non-string effort in a model entry",
+			opts:    &AIModelsOptions{Provider: "claude", SupportsEffort: true, Config: &AIModelsConfig{Models: []any{map[string]any{"id": "x", "efforts": []any{"low", 3}}}}},
 			wantErr: "invalid models[0]",
 		},
 		{
@@ -218,6 +252,20 @@ func TestAIModelsValidateAndResolve(t *testing.T) {
 	model, effort := models.Resolve("", "")
 	require.Equal(t, "claude-opus-5-5", model)
 	require.Empty(t, effort)
+
+	// When a cap rules out the model's own default, the shown default is sent.
+	models, err = NewAIModels(&AIModelsOptions{
+		Provider:       "claude",
+		Model:          "claude-sonnet-5-5",
+		SupportsEffort: true,
+		Config:         &AIModelsConfig{Efforts: []string{"low", "medium"}},
+	})
+	require.NoError(t, err)
+	sonnet, _ := models.Model("claude-sonnet-5-5")
+	require.Equal(t, "medium", sonnet.DefaultEffort)
+	model, effort = models.Resolve("", "")
+	require.Equal(t, "claude-sonnet-5-5", model)
+	require.Equal(t, "medium", effort)
 }
 
 func TestLookupKnownAIModel(t *testing.T) {
