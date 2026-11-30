@@ -1,7 +1,9 @@
 import { queryClient } from "@rilldata/web-common/lib/svelte-query/globalQueryClient";
 import {
   getRuntimeServiceGetConversationQueryKey,
+  getRuntimeServiceListAIModelsQueryKey,
   type V1GetConversationResponse,
+  type V1ListAIModelsResponse,
 } from "@rilldata/web-common/runtime-client";
 import type { RuntimeClient } from "@rilldata/web-common/runtime-client/v2";
 import { get, writable } from "svelte/store";
@@ -106,6 +108,8 @@ vi.mock("@rilldata/web-common/runtime-client/sse", () => {
 import { SSEHttpError as MockedSSEHttpError } from "@rilldata/web-common/runtime-client/sse";
 
 import { Conversation } from "./conversation";
+import { rememberModelChoice } from "./model-choice";
+import { NEW_CONVERSATION_ID } from "./utils";
 
 const INSTANCE_ID = "test-instance";
 
@@ -242,5 +246,91 @@ describe("Conversation streaming", () => {
     expect(get(conversation.streamError)).toBe(
       "Failed to process server response",
     );
+  });
+
+  describe("model and effort", () => {
+    const models: V1ListAIModelsResponse = {
+      models: [
+        { id: "fast", displayName: "Fast", efforts: ["low"] },
+        { id: "deep", displayName: "Deep", efforts: ["low", "high"] },
+      ],
+      defaultModel: "fast",
+    };
+
+    afterEach(() => localStorage.clear());
+
+    // Sends a prompt and returns the request body the stream was started with.
+    async function send(conversation: Conversation) {
+      conversation.draftMessage.set("hi");
+      const sendPromise = conversation.sendMessage({}).catch(() => {});
+      await Promise.resolve();
+      await Promise.resolve();
+      const stream = latestConnection();
+      stream.fireConnection("close");
+      await sendPromise;
+      return (stream.options as { body: Record<string, unknown> }).body;
+    }
+
+    function existingConversation() {
+      queryClient.setQueryData<V1GetConversationResponse>(
+        getRuntimeServiceGetConversationQueryKey(INSTANCE_ID, {
+          conversationId: "conv-1",
+        }),
+        { conversation: { id: "conv-1" }, messages: [], isOwner: true },
+      );
+      return new Conversation(mockRuntimeClient, "conv-1");
+    }
+
+    function offerModels() {
+      queryClient.setQueryData(
+        getRuntimeServiceListAIModelsQueryKey(INSTANCE_ID, {}),
+        models,
+      );
+    }
+
+    it("sends the picked model and effort with prompts", async () => {
+      offerModels();
+      const conversation = existingConversation();
+      conversation.modelChoice.set({ model: "deep", effort: "high" });
+      const body = await send(conversation);
+      expect(body).toMatchObject({ model: "deep", effort: "high" });
+    });
+
+    it("sends nothing without a pick, so the conversation keeps its choice", async () => {
+      offerModels();
+      const body = await send(existingConversation());
+      expect(body.model).toBeUndefined();
+      expect(body.effort).toBeUndefined();
+    });
+
+    it("sends nothing when the model picker has no models", async () => {
+      const conversation = existingConversation();
+      conversation.modelChoice.set({ model: "deep", effort: "high" });
+      const body = await send(conversation);
+      expect(body.model).toBeUndefined();
+    });
+
+    it("starts a new conversation with the last choice made in the project", async () => {
+      offerModels();
+      rememberModelChoice(INSTANCE_ID, { model: "deep", effort: "high" });
+      const body = await send(
+        new Conversation(mockRuntimeClient, NEW_CONVERSATION_ID),
+      );
+      expect(body).toMatchObject({ model: "deep", effort: "high" });
+    });
+
+    it("doesn't send the choice with feedback", async () => {
+      offerModels();
+      const conversation = existingConversation();
+      conversation.modelChoice.set({ model: "deep", effort: "high" });
+      const feedbackPromise = conversation.submitFeedback("msg-1", "positive");
+      await Promise.resolve();
+      const stream = latestConnection();
+      stream.fireConnection("close");
+      await feedbackPromise;
+      const body = (stream.options as { body: Record<string, unknown> }).body;
+      expect(body.feedbackAgentContext).toBeDefined();
+      expect(body.model).toBeUndefined();
+    });
   });
 });

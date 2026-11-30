@@ -56,11 +56,18 @@ var spec = drivers.Spec{
 			Description: "Maximum number of tokens to generate in the completion (default: 8192).",
 		},
 		{
+			Key:         "effort",
+			Type:        drivers.StringPropertyType,
+			Required:    false,
+			DisplayName: "Effort",
+			Description: "How much reasoning models reason before answering: 'none', 'minimal', 'low', 'medium', 'high', 'xhigh' or 'max', depending on the model. Defaults to the model's default.",
+		},
+		{
 			Key:         "reasoning_effort",
 			Type:        drivers.StringPropertyType,
 			Required:    false,
 			DisplayName: "Reasoning Effort",
-			Description: "Constrains effort on reasoning for reasoning models.",
+			Description: "Deprecated: use 'effort' instead. Constrains effort on reasoning for reasoning models.",
 		},
 		{
 			Key:         "base_url",
@@ -134,9 +141,25 @@ func (d driver) Open(_ context.Context, _, instanceID string, config map[string]
 
 	client := openai.NewClient(opts...)
 
+	// reasoning_effort is the older name of effort.
+	if conf.Effort == "" {
+		conf.Effort = conf.ReasoningEffort
+	}
+	models, err := drivers.NewAIModels(&drivers.AIModelsOptions{
+		Provider:       "openai",
+		Model:          conf.Model,
+		FallbackModel:  openai.ChatModelGPT5_2,
+		SupportsEffort: true,
+		Config:         &conf.AIModelsConfig,
+	})
+	if err != nil {
+		return nil, err
+	}
+
 	return &openaiHandle{
 		client: client,
 		config: conf,
+		models: models,
 	}, nil
 }
 
@@ -159,13 +182,8 @@ type configProperties struct {
 	BaseURL         string   `mapstructure:"base_url"`
 	APIType         string   `mapstructure:"api_type"`
 	APIVersion      string   `mapstructure:"api_version"`
-}
-
-func (c *configProperties) getModel() string {
-	if c.Model != "" {
-		return c.Model
-	}
-	return openai.ChatModelGPT5_2
+	// AIModelsConfig holds the effort and the models offered in AI chat.
+	drivers.AIModelsConfig `mapstructure:",squash"`
 }
 
 func (c *configProperties) getMaxOutputTokens() int64 {
@@ -175,12 +193,13 @@ func (c *configProperties) getMaxOutputTokens() int64 {
 	return 8192
 }
 
-func (c *configProperties) getTemperature() *float64 {
+// getTemperature returns the temperature for a request with the given effort.
+func (c *configProperties) getTemperature(effort string) *float64 {
 	if c.Temperature != nil {
 		return c.Temperature
 	}
 	// When reasoning is enabled, default temperature must be 1 (or omitted).
-	if c.ReasoningEffort != "" {
+	if effort != "" {
 		return nil
 	}
 	t := defaultTemperature
@@ -190,6 +209,7 @@ func (c *configProperties) getTemperature() *float64 {
 type openaiHandle struct {
 	client openai.Client
 	config *configProperties
+	models *drivers.AIModels
 }
 
 var _ drivers.AIService = (*openaiHandle)(nil)
@@ -296,6 +316,11 @@ func (o *openaiHandle) Ping(ctx context.Context) error {
 	return nil
 }
 
+// Models implements drivers.AIService.
+func (o *openaiHandle) Models() *drivers.AIModels {
+	return o.models
+}
+
 // Complete implements drivers.AIService.
 func (o *openaiHandle) Complete(ctx context.Context, opts *drivers.CompleteOptions) (*drivers.CompleteResult, error) {
 	// Convert Rill messages to OpenAI's message format
@@ -319,17 +344,18 @@ func (o *openaiHandle) Complete(ctx context.Context, opts *drivers.CompleteOptio
 	}
 
 	// Prepare request parameters
+	model, effort := o.models.Resolve(opts.Model, opts.Effort)
 	params := openai.ChatCompletionNewParams{
-		Model:               o.config.getModel(),
+		Model:               model,
 		Messages:            reqMsgs,
 		Tools:               openaiTools,
 		MaxCompletionTokens: openai.Int(o.config.getMaxOutputTokens()),
 	}
-	if t := o.config.getTemperature(); t != nil {
+	if t := o.config.getTemperature(effort); t != nil {
 		params.Temperature = openai.Float(*t)
 	}
-	if o.config.ReasoningEffort != "" {
-		params.ReasoningEffort = shared.ReasoningEffort(o.config.ReasoningEffort)
+	if effort != "" {
+		params.ReasoningEffort = shared.ReasoningEffort(effort)
 	}
 
 	// Set response format based on output schema

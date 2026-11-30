@@ -63,6 +63,8 @@ var defaultFeatureFlags = map[string]string{
 	"mcp_charts": "true",
 	// Controls whether the AI chat learns and uses per-user memories (preferences and clarifications remembered across conversations)
 	"chat_memory": "true",
+	// Controls whether people can choose the model and effort in AI chat, when the project's AI connector offers a choice
+	"chat_model_picker": "{{ not .user.embed }}",
 	// Controls whether to show/hide deploy related actions.
 	"deploy": "true",
 	// Controls if the developer agent tool is available.

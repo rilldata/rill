@@ -4,10 +4,12 @@ import { queryClient } from "@rilldata/web-common/lib/svelte-query/globalQueryCl
 import {
   getRuntimeServiceGetConversationQueryKey,
   getRuntimeServiceGetConversationQueryOptions,
+  getRuntimeServiceListAIModelsQueryKey,
   runtimeServiceForkConversation,
   type RuntimeServiceCompleteBody,
   type V1CompleteStreamingResponse,
   type V1GetConversationResponse,
+  type V1ListAIModelsResponse,
   type V1Message,
 } from "@rilldata/web-common/runtime-client";
 import type { ConnectError } from "@connectrpc/connect";
@@ -38,6 +40,12 @@ import {
   NEW_CONVERSATION_ID,
 } from "./utils";
 import { formatTransportError } from "./errors";
+import {
+  hasModelChoice,
+  modelChoiceForRequest,
+  rememberedModelChoice,
+  type ModelChoice,
+} from "./model-choice";
 
 type ConversationEvents = {
   "conversation-created": string;
@@ -72,6 +80,8 @@ export class Conversation {
   public readonly draftMessage = writable<string>("");
   public readonly isStreaming = writable(false);
   public readonly streamError = writable<string | null>(null);
+  /** The model and effort picked for the conversation in this session. Empty until the user picks one. */
+  public readonly modelChoice = writable<ModelChoice>({});
 
   // Events
   private readonly events = new EventEmitter<ConversationEvents>();
@@ -369,6 +379,7 @@ export class Conversation {
         ? ToolName.FEEDBACK_AGENT
         : this.agent,
       feedbackAgentContext: request.feedbackAgentContext,
+      ...(request.prompt ? this.modelChoiceForPrompt() : {}),
       ...request.context,
     };
 
@@ -386,6 +397,24 @@ export class Conversation {
         resolve();
       });
     });
+  }
+
+  /**
+   * Returns the model and effort to send with a prompt (see modelChoiceForRequest).
+   * The models come from the model picker's query, so nothing is sent when the picker isn't shown.
+   */
+  private modelChoiceForPrompt(): ModelChoice {
+    const models = queryClient.getQueryData<V1ListAIModelsResponse>(
+      getRuntimeServiceListAIModelsQueryKey(this.instanceId, {}),
+    );
+    if (!hasModelChoice(models)) return {};
+    return modelChoiceForRequest(
+      models,
+      get(this.modelChoice),
+      this.conversationId === NEW_CONVERSATION_ID
+        ? rememberedModelChoice(this.instanceId)
+        : undefined,
+    );
   }
 
   /**

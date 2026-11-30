@@ -725,6 +725,10 @@ export interface V1Conversation {
   ownerId?: string;
   title?: string;
   userAgent?: string;
+  /** Model chosen for the conversation. Empty means the AI connector's default model. */
+  model?: string;
+  /** Effort chosen for the conversation. Empty means the model's default effort. */
+  effort?: string;
   createdOn?: string;
   updatedOn?: string;
   /** NOTE: Deprecated. */
@@ -1346,6 +1350,28 @@ export interface V1ListTablesResponse {
 
 export interface V1ListToolsResponse {
   tools?: V1Tool[];
+}
+
+/**
+ * AIModel describes a model people can choose in AI chat.
+ */
+export interface V1AIModel {
+  /** Model ID, as sent to the provider. */
+  id?: string;
+  /** Human-friendly name of the model. */
+  displayName?: string;
+  /** Effort levels people can choose for the model, from the least to the most reasoning.
+Empty if the model has no effort setting. */
+  efforts?: string[];
+  /** Effort the model uses when people don't choose one. Empty if the model has no effort setting. */
+  defaultEffort?: string;
+}
+
+export interface V1ListAIModelsResponse {
+  /** Models people can choose from. Empty if the AI connector doesn't offer a choice. */
+  models?: V1AIModel[];
+  /** ID of the model used when people don't choose one. */
+  defaultModel?: string;
 }
 
 export interface V1Log {
@@ -2822,6 +2848,12 @@ If not set, it will infer an agent based on the prompt and conversation history.
   uiPagePath?: string;
   /** Optional visible, enabled, uniquely-addressable browser actions. */
   uiActions?: V1UIAction[];
+  /** Optional model to use for this and later messages in the conversation.
+It must be one of the models returned by ListAIModels. If empty, the conversation keeps its current model. */
+  model?: string;
+  /** Optional effort to use for this and later messages in the conversation.
+It must be one of the efforts of the model returned by ListAIModels. If empty, the conversation keeps its current effort. */
+  effort?: string;
 };
 
 export type RuntimeServiceCompleteStreamingBody = {
@@ -2842,6 +2874,12 @@ If not set, it will infer an agent based on the prompt and conversation history.
   uiPagePath?: string;
   /** Optional visible, enabled, uniquely-addressable browser actions. */
   uiActions?: V1UIAction[];
+  /** Optional model to use for this and later messages in the conversation.
+It must be one of the models returned by ListAIModels. If empty, the conversation keeps its current model. */
+  model?: string;
+  /** Optional effort to use for this and later messages in the conversation.
+It must be one of the efforts of the model returned by ListAIModels. If empty, the conversation keeps its current effort. */
+  effort?: string;
 };
 
 export type RuntimeServiceCompleteStreaming200 = {

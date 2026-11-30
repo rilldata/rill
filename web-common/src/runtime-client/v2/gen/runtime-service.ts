@@ -63,6 +63,7 @@ import {
   InstanceHealthRequest,
   IssueDevJWTRequest,
   ListAIMemoriesRequest,
+  ListAIModelsRequest,
   ListConnectorDriversRequest,
   ListConnectorDriversResponse,
   ListConversationsRequest,
@@ -126,6 +127,7 @@ import type {
   V1IssueDevJWTRequest,
   V1IssueDevJWTResponse,
   V1ListAIMemoriesResponse,
+  V1ListAIModelsResponse,
   V1ListConversationsResponse,
   V1ListExamplesResponse,
   V1ListGitBranchesResponse,
@@ -1701,6 +1703,84 @@ export function createRuntimeServiceListTools<TData = V1ListToolsResponse>(
   queryClient?: QueryClient,
 ): CreateQueryResult<TData, ConnectError> {
   const queryOptions = getRuntimeServiceListToolsQueryOptions(
+    client,
+    request,
+    options,
+  );
+  return createQuery(queryOptions, queryClient);
+}
+
+/**
+ * Raw RPC call: RuntimeService.ListAIModels
+ */
+export async function runtimeServiceListAIModels(
+  client: RuntimeClient,
+  request: Omit<PartialMessage<ListAIModelsRequest>, "instanceId">,
+  options?: { signal?: AbortSignal },
+): Promise<V1ListAIModelsResponse> {
+  const r = await client.runtimeService.listAIModels(
+    ListAIModelsRequest.fromJson(
+      stripUndefined({
+        instanceId: client.instanceId,
+        ...request,
+      }) as unknown as JsonValue,
+    ),
+    { signal: options?.signal },
+  );
+  return r.toJson({
+    emitDefaultValues: true,
+  }) as unknown as V1ListAIModelsResponse;
+}
+
+export function getRuntimeServiceListAIModelsQueryKey(
+  instanceId: string,
+  request?: Omit<PartialMessage<ListAIModelsRequest>, "instanceId">,
+): QueryKey {
+  return ["RuntimeService", "listAIModels", instanceId, request ?? {}] as const;
+}
+
+export function getRuntimeServiceListAIModelsQueryOptions<
+  TData = V1ListAIModelsResponse,
+>(
+  client: RuntimeClient,
+  request: Omit<PartialMessage<ListAIModelsRequest>, "instanceId">,
+  options?: {
+    query?: Partial<
+      CreateQueryOptions<V1ListAIModelsResponse, ConnectError, TData>
+    >;
+  },
+): CreateQueryOptions<V1ListAIModelsResponse, ConnectError, TData> & {
+  queryKey: QueryKey;
+} {
+  const queryKey = getRuntimeServiceListAIModelsQueryKey(
+    client.instanceId,
+    request,
+  );
+  const queryFn: QueryFunction<V1ListAIModelsResponse> = ({ signal }) =>
+    runtimeServiceListAIModels(client, request, { signal });
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!client.instanceId,
+    ...options?.query,
+  } as CreateQueryOptions<V1ListAIModelsResponse, ConnectError, TData> & {
+    queryKey: QueryKey;
+  };
+}
+
+export function createRuntimeServiceListAIModels<
+  TData = V1ListAIModelsResponse,
+>(
+  client: RuntimeClient,
+  request: Omit<PartialMessage<ListAIModelsRequest>, "instanceId">,
+  options?: {
+    query?: Partial<
+      CreateQueryOptions<V1ListAIModelsResponse, ConnectError, TData>
+    >;
+  },
+  queryClient?: QueryClient,
+): CreateQueryResult<TData, ConnectError> {
+  const queryOptions = getRuntimeServiceListAIModelsQueryOptions(
     client,
     request,
     options,

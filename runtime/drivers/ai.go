@@ -9,12 +9,20 @@ import (
 
 type AIService interface {
 	Complete(ctx context.Context, opts *CompleteOptions) (*CompleteResult, error)
+	// Models returns the models and effort levels people can choose from in AI chat.
+	// It returns nil if the service doesn't let people choose, such as Rill's managed AI.
+	Models() *AIModels
 }
 
 type CompleteOptions struct {
 	Messages     []*aiv1.CompletionMessage
 	Tools        []*aiv1.Tool
 	OutputSchema *jsonschema.Schema
+	// Model overrides the service's default model. It must be one of the models returned by Models.
+	Model string
+	// Effort sets how much the model reasons before answering (see the AIEffort constants).
+	// It must be one of the model's efforts returned by Models; empty means the service's default.
+	Effort string
 }
 
 type CompleteResult struct {

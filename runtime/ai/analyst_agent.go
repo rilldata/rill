@@ -241,11 +241,15 @@ func (t *AnalystAgent) Handler(ctx context.Context, args *AnalystAgentArgs) (*An
 	// Run an LLM tool call loop.
 	// The prompt forbids manual calculations, but models still do them and get them wrong,
 	// so the numbers in the response are also checked against the tool results.
+	// It uses the model and effort chosen for the conversation.
+	model, effort := s.ModelChoice()
 	var response string
 	err = s.Complete(ctx, "Analyst loop", &response, &CompleteOptions{
 		Messages:      messages,
 		Tools:         tools,
 		MaxIterations: 20,
+		Model:         model,
+		Effort:        effort,
 		CheckResponse: checkNumbersGrounded,
 		UnwrapCall:    true,
 	})

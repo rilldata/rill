@@ -248,7 +248,12 @@ ARPU excludes trial users.`,
 // capturingAIService is a drivers.AIService that captures the messages passed to it and always
 // returns a plain text response (ending completion loops after one iteration).
 type capturingAIService struct {
-	calls []*drivers.CompleteOptions
+	calls  []*drivers.CompleteOptions
+	models *drivers.AIModels
+}
+
+func (a *capturingAIService) Models() *drivers.AIModels {
+	return a.models
 }
 
 func (a *capturingAIService) Complete(ctx context.Context, opts *drivers.CompleteOptions) (*drivers.CompleteResult, error) {

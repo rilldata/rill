@@ -181,6 +181,49 @@ Skills are parsed into resources like the rest of your project: invalid skill fi
 Skill contents are provided to every user who can use AI features in the project, including viewers and, on a public project, anonymous visitors. Never put secrets or sensitive data in a skill. Access to the underlying data is still governed by your metrics view security policies.
 :::
 
+## Models and Effort
+
+When your project uses its own [AI connector](/developers/build/connectors/services) (Claude, OpenAI, Gemini, or Amazon Bedrock), you choose which models people can pick in [AI Chat](/guide/ai/ai-chat#choosing-the-model-and-effort) and how much they reason by default. The settings live on the AI connector:
+
+```yaml
+# connectors/claude.yaml
+type: connector
+driver: claude
+api_key: "{{ .env.CLAUDE_API_KEY }}"
+
+model: claude-sonnet-5-5   # Default model for new conversations
+effort: medium             # Default effort
+models:                    # Models people can pick in AI Chat
+  - claude-opus-5-5
+  - claude-sonnet-5-5
+  - claude-haiku-5-5
+```
+
+- **`model`** is the default model. If you list `models`, it must be one of them; if you leave it out, the first listed model is the default.
+- **`effort`** is the default effort: how much the model reasons before answering. Higher effort gives more thorough answers but is slower and uses more tokens. The levels are `none`, `minimal`, `low`, `medium`, `high`, `xhigh` and `max`, and each model supports some of them. Leave it out to use each model's own default.
+- **`models`** lists the models people can pick. Without it, only `model` is offered, and people can still change the effort.
+- **`efforts`** optionally limits the effort levels people can pick, for example `efforts: [low, medium, high]` to rule out the slowest and most expensive levels.
+
+Rill knows the display names and effort levels of common Claude, OpenAI and Gemini models. For other models, such as models served through an OpenAI-compatible gateway (`base_url`), declare what each model supports; a model without `efforts` gets no effort setting:
+
+```yaml
+models:
+  - id: analytics-default
+    name: Analytics
+    efforts: [low, medium, high]
+  - id: internal-small
+    name: Internal (fast)
+```
+
+The choice applies to AI Chat on dashboards and the project chat, and to the developer agent in Rill Developer; background tasks such as choosing which agent answers use the connector's defaults. Amazon Bedrock connectors support `models` but not an effort setting yet. Projects that use Rill's built-in AI don't show the picker.
+
+The picker is hidden in [embedded dashboards](/developers/embed) by default. To show it there too, enable the `chat_model_picker` feature flag in `rill.yaml`:
+
+```yaml
+features:
+  chat_model_picker: true
+```
+
 ## User Memory
 
 In addition to the project-wide `ai_instructions` you write, [AI Chat](/guide/ai/ai-chat#memory) learns per-user **memories**: short preferences and clarifications a user shares in chat, such as "prefers tables over charts" or "revenue means net revenue". The two layers are complementary:

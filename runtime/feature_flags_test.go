@@ -38,6 +38,7 @@ func Test_ResolveFeatureFlags(t *testing.T) {
 				"reports":                         true,
 				"chat":                            true,
 				"chatMemory":                      true,
+				"chatModelPicker":                 true,
 				"dashboardChat":                   false,
 				"developerChat":                   true,
 				"chatCharts":                      true,
@@ -70,6 +71,7 @@ func Test_ResolveFeatureFlags(t *testing.T) {
 				"reports":                         true,
 				"chat":                            true,
 				"chatMemory":                      true,
+				"chatModelPicker":                 true,
 				"dashboardChat":                   false,
 				"developerChat":                   true,
 				"chatCharts":                      true,
@@ -102,6 +104,7 @@ func Test_ResolveFeatureFlags(t *testing.T) {
 				"reports":                         false,
 				"chat":                            true,
 				"chatMemory":                      true,
+				"chatModelPicker":                 true,
 				"dashboardChat":                   false,
 				"developerChat":                   true,
 				"chatCharts":                      true,
@@ -134,6 +137,7 @@ func Test_ResolveFeatureFlags(t *testing.T) {
 				"reports":                         false,
 				"chat":                            false,
 				"chatMemory":                      false, // forced false because chat is false
+				"chatModelPicker":                 false, // hidden in embeds
 				"dashboardChat":                   false, // forced false because chat is false
 				"developerChat":                   true,
 				"chatCharts":                      true,

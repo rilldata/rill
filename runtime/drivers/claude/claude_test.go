@@ -214,3 +214,106 @@ func newFakeClaude(t *testing.T, response string) (*map[string]any, string) {
 func textBlock(s string) *aiv1.ContentBlock {
 	return &aiv1.ContentBlock{BlockType: &aiv1.ContentBlock_Text{Text: s}}
 }
+
+func TestModelAndEffort(t *testing.T) {
+	config := map[string]any{
+		"model":  "claude-sonnet-5-5",
+		"effort": "medium",
+		"models": []any{"claude-opus-5-5", "claude-sonnet-5-5", "claude-opus-4-5", "claude-haiku-4-5"},
+	}
+	cases := []struct {
+		name          string
+		config        map[string]any
+		model, effort string
+		wantModel     string
+		wantEffort    any
+		wantThinking  any
+		wantMaxTokens any
+	}{
+		{
+			// Without a configured or chosen effort, the request is unchanged: the model's own default applies.
+			name:          "no effort",
+			config:        map[string]any{"model": "claude-sonnet-5-5"},
+			wantModel:     "claude-sonnet-5-5",
+			wantMaxTokens: float64(8192),
+		},
+		{
+			name:          "configured defaults",
+			config:        config,
+			wantModel:     "claude-sonnet-5-5",
+			wantEffort:    "medium",
+			wantThinking:  map[string]any{"type": "adaptive"},
+			wantMaxTokens: float64(16000),
+		},
+		{
+			name:          "chosen model and effort",
+			config:        config,
+			model:         "claude-opus-5-5",
+			effort:        "max",
+			wantModel:     "claude-opus-5-5",
+			wantEffort:    "max",
+			wantThinking:  map[string]any{"type": "adaptive"},
+			wantMaxTokens: float64(16000),
+		},
+		{
+			// Claude Opus 4.5 supports effort but not adaptive thinking.
+			name:          "effort without adaptive thinking",
+			config:        config,
+			model:         "claude-opus-4-5",
+			effort:        "low",
+			wantModel:     "claude-opus-4-5",
+			wantEffort:    "low",
+			wantMaxTokens: float64(16000),
+		},
+		{
+			name:          "model without effort",
+			config:        config,
+			model:         "claude-haiku-4-5",
+			effort:        "max",
+			wantModel:     "claude-haiku-4-5",
+			wantMaxTokens: float64(8192),
+		},
+		{
+			// A model that is no longer offered falls back to the default.
+			name:          "model not offered",
+			config:        config,
+			model:         "claude-fable-5-2",
+			wantModel:     "claude-sonnet-5-5",
+			wantEffort:    "medium",
+			wantThinking:  map[string]any{"type": "adaptive"},
+			wantMaxTokens: float64(16000),
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			body, url := newFakeClaude(t, `{
+				"id": "msg_1", "type": "message", "role": "assistant", "model": "test-model",
+				"content": [{"type": "text", "text": "Revenue is 100."}],
+				"stop_reason": "end_turn",
+				"usage": {"input_tokens": 10, "output_tokens": 3}
+			}`)
+
+			cfg := map[string]any{"api_key": "test-key", "base_url": url}
+			for k, v := range tc.config {
+				cfg[k] = v
+			}
+			h, err := driver{}.Open(t.Context(), "", "default", cfg, nil, nil, zap.NewNop())
+			require.NoError(t, err)
+			ai, ok := h.AsAI("default")
+			require.True(t, ok)
+
+			_, err = ai.Complete(t.Context(), &drivers.CompleteOptions{
+				Messages: []*aiv1.CompletionMessage{{Role: "user", Content: []*aiv1.ContentBlock{textBlock("What is revenue?")}}},
+				Model:    tc.model,
+				Effort:   tc.effort,
+			})
+			require.NoError(t, err)
+
+			require.Equal(t, tc.wantModel, (*body)["model"])
+			require.Equal(t, tc.wantThinking, (*body)["thinking"])
+			require.Equal(t, tc.wantMaxTokens, (*body)["max_tokens"])
+			outputConfig, _ := (*body)["output_config"].(map[string]any)
+			require.Equal(t, tc.wantEffort, outputConfig["effort"])
+		})
+	}
+}

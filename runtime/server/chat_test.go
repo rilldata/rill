@@ -2,6 +2,7 @@ package server_test
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -620,4 +621,111 @@ func TestListConversationsInvalidUTF8Title(t *testing.T) {
 	require.NoError(t, err)
 	_, err = protojson.Marshal(list)
 	require.NoError(t, err)
+}
+
+func TestAIModelChoice(t *testing.T) {
+	rt, instanceID := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{
+		Files: map[string]string{
+			"rill.yaml": "ai_connector: llm",
+			"connectors/llm.yaml": `
+type: connector
+driver: mock_ai
+model: fast
+effort: low
+models:
+  - fast
+  - id: deep
+    name: Deep
+    efforts: [low, high]
+`,
+		},
+	})
+	srv, err := server.NewServer(context.Background(), &server.Options{}, rt, zap.NewNop(), ratelimit.NewNoop(), activity.NewNoopClient())
+	require.NoError(t, err)
+	ctx := testCtx()
+
+	// The models and effort levels come from the AI connector.
+	models, err := srv.ListAIModels(ctx, &runtimev1.ListAIModelsRequest{InstanceId: instanceID})
+	require.NoError(t, err)
+	require.Equal(t, "fast", models.DefaultModel)
+	require.Len(t, models.Models, 2)
+	require.True(t, proto.Equal(&runtimev1.AIModel{Id: "fast", DisplayName: "fast", Efforts: []string{"low"}, DefaultEffort: "low"}, models.Models[0]))
+	require.True(t, proto.Equal(&runtimev1.AIModel{Id: "deep", DisplayName: "Deep", Efforts: []string{"low", "high"}, DefaultEffort: "low"}, models.Models[1]))
+
+	complete := func(conversationID, model, effort string) (*runtimev1.CompleteResponse, error) {
+		return srv.Complete(ctx, &runtimev1.CompleteRequest{
+			InstanceId:     instanceID,
+			ConversationId: conversationID,
+			Prompt:         "Hello",
+			Agent:          ai.AnalystAgentName,
+			Model:          model,
+			Effort:         effort,
+		})
+	}
+	conversation := func(id string) *runtimev1.Conversation {
+		res, err := srv.GetConversation(ctx, &runtimev1.GetConversationRequest{InstanceId: instanceID, ConversationId: id})
+		require.NoError(t, err)
+		return res.Conversation
+	}
+	answer := func(res *runtimev1.CompleteResponse) *ai.RouterAgentResult {
+		for _, m := range res.Messages {
+			if m.Tool == ai.RouterAgentName && m.Type == string(ai.MessageTypeResult) {
+				var r ai.RouterAgentResult
+				require.NoError(t, json.Unmarshal([]byte(m.ContentData), &r))
+				return &r
+			}
+		}
+		t.Fatal("no answer in the response")
+		return nil
+	}
+
+	// A chosen model and effort are stored on the conversation and reported on the answer.
+	res, err := complete("", "deep", "high")
+	require.NoError(t, err)
+	id := res.ConversationId
+	conv := conversation(id)
+	require.Equal(t, "deep", conv.Model)
+	require.Equal(t, "high", conv.Effort)
+	a := answer(res)
+	require.Equal(t, "deep", a.Model)
+	require.Equal(t, "Deep", a.ModelName)
+	require.Equal(t, "high", a.Effort)
+
+	// Later messages without a choice keep the conversation's choice.
+	res, err = complete(id, "", "")
+	require.NoError(t, err)
+	require.Equal(t, "high", answer(res).Effort)
+
+	// Changing only the effort keeps the model; changing the model resets the effort to the model's default.
+	_, err = complete(id, "", "low")
+	require.NoError(t, err)
+	conv = conversation(id)
+	require.Equal(t, "deep", conv.Model)
+	require.Equal(t, "low", conv.Effort)
+	_, err = complete(id, "fast", "")
+	require.NoError(t, err)
+	conv = conversation(id)
+	require.Equal(t, "fast", conv.Model)
+	require.Empty(t, conv.Effort)
+
+	// Models and efforts the connector doesn't offer are rejected.
+	_, err = complete(id, "other", "")
+	require.Equal(t, codes.InvalidArgument, status.Code(err))
+	_, err = complete(id, "fast", "high")
+	require.Equal(t, codes.InvalidArgument, status.Code(err))
+
+	// An AI connector that doesn't offer a choice lists no models and rejects a choice.
+	rt2, instanceID2 := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{
+		Files: map[string]string{
+			"rill.yaml":           "ai_connector: llm",
+			"connectors/llm.yaml": "type: connector\ndriver: mock_ai\n",
+		},
+	})
+	srv2, err := server.NewServer(context.Background(), &server.Options{}, rt2, zap.NewNop(), ratelimit.NewNoop(), activity.NewNoopClient())
+	require.NoError(t, err)
+	models, err = srv2.ListAIModels(ctx, &runtimev1.ListAIModelsRequest{InstanceId: instanceID2})
+	require.NoError(t, err)
+	require.Empty(t, models.Models)
+	_, err = srv2.Complete(ctx, &runtimev1.CompleteRequest{InstanceId: instanceID2, Prompt: "Hello", Agent: ai.AnalystAgentName, Model: "fast"})
+	require.Equal(t, codes.InvalidArgument, status.Code(err))
 }

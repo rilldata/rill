@@ -1,9 +1,11 @@
 package ai_test
 
 import (
+	"context"
 	"testing"
 
 	"github.com/rilldata/rill/runtime/ai"
+	"github.com/rilldata/rill/runtime/drivers"
 	"github.com/rilldata/rill/runtime/testruntime"
 	"github.com/stretchr/testify/require"
 )
@@ -62,4 +64,57 @@ func TestRouterAgent(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, c.agent, res.Agent, "prompt: %q", c.prompt)
 	}
+}
+
+// TestRouterAgentModelChoice verifies that the analyst answers with the model and effort chosen for the conversation,
+// and that the answer reports them without exposing them to the routing prompt.
+func TestRouterAgentModelChoice(t *testing.T) {
+	rt, instanceID := testruntime.NewInstance(t)
+	s := newSession(t, rt, instanceID)
+	models, err := drivers.NewAIModels(&drivers.AIModelsOptions{
+		Provider:       "claude",
+		Model:          "claude-sonnet-5-5",
+		SupportsEffort: true,
+		Config:         &drivers.AIModelsConfig{Effort: "medium", Models: []any{"claude-opus-5-5", "claude-sonnet-5-5"}},
+	})
+	require.NoError(t, err)
+	llm := &capturingAIService{models: models}
+	s.SetLLM(func(ctx context.Context) (drivers.AIService, func(), error) {
+		return llm, func() {}, nil
+	})
+
+	ask := func() (*ai.RouterAgentResult, *ai.CallResult) {
+		var res *ai.RouterAgentResult
+		call, err := s.CallTool(t.Context(), ai.RoleUser, ai.RouterAgentName, &res, ai.RouterAgentArgs{
+			Prompt: "What is the total revenue?",
+			Agent:  ai.AnalystAgentName,
+		})
+		require.NoError(t, err)
+		return res, call
+	}
+
+	// Without a choice, the connector's defaults apply.
+	res, _ := ask()
+	last := llm.calls[len(llm.calls)-1]
+	require.Empty(t, last.Model)
+	require.Empty(t, last.Effort)
+	require.Equal(t, "claude-sonnet-5-5", res.Model)
+	require.Equal(t, "Claude Sonnet 5.5", res.ModelName)
+	require.Equal(t, "medium", res.Effort)
+
+	// With a choice, the analyst loop passes it to the LLM and the answer reports it.
+	s.UpdateModelChoice("claude-opus-5-5", "max")
+	res, call := ask()
+	last = llm.calls[len(llm.calls)-1]
+	require.Equal(t, "claude-opus-5-5", last.Model)
+	require.Equal(t, "max", last.Effort)
+	require.Equal(t, "claude-opus-5-5", res.Model)
+	require.Equal(t, "Claude Opus 5.5", res.ModelName)
+	require.Equal(t, "max", res.Effort)
+	require.Equal(t, "Done.", res.Response)
+
+	// The routing prompt only sees the response and the agent.
+	msg, err := s.NewCompletionMessage(call.Result)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"response": "Done.", "agent": "analyst_agent"}`, msg.Content[0].GetText())
 }
