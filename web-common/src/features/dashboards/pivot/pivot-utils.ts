@@ -461,6 +461,9 @@ export function getSortForAccessor(
   where?: V1Expression;
   sortPivotBy: V1MetricsViewAggregationSort[];
   timeRange: TimeRangeString;
+  // Set when the sort is by a measure under a column value: `where`,
+  // `timeRange` or both then narrow the sort to that column.
+  sortsByColumnValue?: boolean;
 } {
   let sortPivotBy: V1MetricsViewAggregationSort[] = [];
 
@@ -534,6 +537,7 @@ export function getSortForAccessor(
     where: filters,
     sortPivotBy,
     timeRange,
+    sortsByColumnValue: true,
   };
 }
 
@@ -649,16 +653,23 @@ export function pivotShowsData({
   return rowDimensions > 0 && columnDimensions === 0;
 }
 
+/**
+ * A sort by a measure under a column value orders the rows by that measure
+ * alone, narrowed to the column by a filter, a time range or both. Its values
+ * are not the rows' totals, so `isMeasureSortAccessor` tells the caller to
+ * query those separately (see getAxisQueryForMeasureTotals).
+ */
 export function getSortFilteredMeasureBody(
   measureBody: V1MetricsViewAggregationMeasure[],
   sortPivotBy: V1MetricsViewAggregationSort[],
   measureWhere: V1Expression | undefined,
+  sortsByColumnValue: boolean | undefined,
 ) {
   let sortFilteredMeasureBody: V1MetricsViewAggregationMeasure[] = measureBody;
   let isMeasureSortAccessor = false;
   let sortAccessor: string | undefined = undefined;
 
-  if (sortPivotBy.length && measureWhere) {
+  if (sortPivotBy.length && sortsByColumnValue) {
     sortAccessor = sortPivotBy[0]?.name;
 
     isMeasureSortAccessor = measureBody.some((m) => m.name === sortAccessor);

@@ -378,6 +378,8 @@ function createCellDataStage(
   const { axesRowTotals, rowDimensionValues } = limitedRowAxes;
   const { rowDimensionNames, colDimensionNames, isFlat } = config;
 
+  // The rows' totals span the pivot's time range, not the time range of the
+  // sorted column (plan.timeRange)
   const rowMeasureTotalsQuery = getAxisQueryForMeasureTotals(
     ctx,
     config,
@@ -385,7 +387,7 @@ function createCellDataStage(
     plan.sortAccessor,
     plan.anchorDimension,
     rowDimensionValues,
-    plan.timeRange,
+    { start: config.time.timeStart, end: config.time.timeEnd },
   );
 
   let tableCellQuery: AggregationQuery = readable(null);

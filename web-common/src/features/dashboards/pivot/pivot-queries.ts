@@ -249,10 +249,10 @@ export function getAxisForDimensions(
 }
 
 /**
- * When the rows are sorted by a measure, the row axis query is a sort-only
- * query that merely selects and orders the row values. This query fetches the
- * totals displayed for those rows, along with the URI measures that render
- * row dimension values as links.
+ * When the rows are sorted by a measure under a column value, the row axis
+ * query is a sort-only query, narrowed to that column, that merely selects and
+ * orders the row values. This query fetches the totals displayed for those
+ * rows, along with the URI measures that render row dimension values as links.
  */
 export function getAxisQueryForMeasureTotals(
   ctx: PivotDashboardContext,
