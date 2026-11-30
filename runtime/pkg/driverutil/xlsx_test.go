@@ -141,6 +141,20 @@ SELECT * FROM (VALUES
 		require.Len(t, rows, 3)
 	})
 
+	t.Run("number formats out of range", func(t *testing.T) {
+		// A model's output properties can set any column; columns that don't exist are ignored, including the ones a stride reaches from a negative start.
+		f, rows := writeXLSX(t, "SELECT 1.5 AS a, 2.5 AS b", driverutil.FileOptions{NumberFormats: []driverutil.XLSXNumberFormat{
+			{Column: -1},
+			{Column: -3, Stride: 2},
+			{Column: 2},
+		}})
+		require.Equal(t, [][]string{{"a", "b"}, {"1.5", "2.5"}}, rows)
+		for _, cell := range []string{"A2", "B2"} {
+			_, format := numFmt(t, f, cell)
+			require.Empty(t, format, cell)
+		}
+	})
+
 	t.Run("empty result", func(t *testing.T) {
 		f, rows := writeXLSX(t, "SELECT 1 AS a, 'x' AS b WHERE false", driverutil.FileOptions{Headers: []string{"Title"}})
 		require.Equal(t, [][]string{{"Title"}, {"a", "b"}}, rows)

@@ -511,7 +511,11 @@ func xlsxTime(t time.Time, date bool) any {
 }
 
 // xlsxColumns returns the 0-based indexes of the columns, of n, that start at column and repeat every stride columns, if stride is positive.
+// A negative column, which a model's output properties may set, matches none.
 func xlsxColumns(column, stride, n int) []int {
+	if column < 0 {
+		return nil
+	}
 	if stride <= 0 {
 		// Only the first column.
 		stride = n
