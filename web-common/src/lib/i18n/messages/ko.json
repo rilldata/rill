@@ -2185,6 +2185,7 @@
   "report_form_local_suffix": " (로컬)",
   "report_form_metadata_tooltip": "필터, 시간 범위 및 기타 메타데이터가 포함된 헤더를 파일에 추가합니다.",
   "report_form_must_select_one_column": "열을 하나 선택해야 합니다",
+  "report_form_no_columns_selected": "선택된 열이 없습니다",
   "report_form_no_rows_selected": "선택된 행이 없습니다",
   "report_form_recipients_must_be_project": "수신자로 실행할 경우 수신자는 프로젝트에 속해 있어야 합니다",
   "report_form_required": "필수",

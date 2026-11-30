@@ -2194,6 +2194,7 @@
   "report_form_local_suffix": " (Local)",
   "report_form_metadata_tooltip": "Agrega un encabezado al archivo que incluye filtros, rango de tiempo y otros metadatos.",
   "report_form_must_select_one_column": "Debe seleccionar una columna",
+  "report_form_no_columns_selected": "No hay columnas seleccionadas",
   "report_form_no_rows_selected": "No hay filas seleccionadas",
   "report_form_recipients_must_be_project": "Los destinatarios deben ser parte del proyecto cuando se ejecuta como destinatario",
   "report_form_required": "Obligatorio",

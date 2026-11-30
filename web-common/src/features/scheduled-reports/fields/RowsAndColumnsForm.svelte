@@ -16,6 +16,17 @@
   const runtimeClient = useRuntimeClient();
 
   $: selectedFields = new Set([...rows, ...columns]);
+
+  $: fieldsForExplore = getFieldsForExplore(
+    runtimeClient,
+    exploreName,
+    ephemeralMeasures,
+  );
+  $: ({ displayMap, allowedRows, allowedColumns } = $fieldsForExplore ?? {});
+
+  // Keep these below the store reads above: Svelte orders `$:` statements by
+  // the variables they assign, and a `$store` read doesn't count, so a
+  // statement reading `displayMap` above them would run before the store is set.
   // Measures are one axis of the pivot: once a measure is in one zone, the other zone takes none.
   $: measuresInRows = rows.some((r) => displayMap?.[r]?.type === "measure");
   $: measuresInColumns = columns.some(
@@ -33,13 +44,6 @@
         !selectedFields.has(c) &&
         !(measuresInRows && displayMap[c]?.type === "measure"),
     ) ?? [];
-
-  $: fieldsForExplore = getFieldsForExplore(
-    runtimeClient,
-    exploreName,
-    ephemeralMeasures,
-  );
-  $: ({ displayMap, allowedRows, allowedColumns } = $fieldsForExplore ?? {});
 
   $: hasSomeRow = rows.length > 0;
   // If there are some rows then we need force measures last.
@@ -90,7 +94,10 @@
       slot="empty-fields"
       class={hasColumnErrors ? "text-red-600" : "text-fg-secondary"}
     >
-      {m.report_form_must_select_one_column()}
+      <!-- With the measures in the rows, the pivot needs no column. -->
+      {measuresInRows
+        ? m.report_form_no_columns_selected()
+        : m.report_form_must_select_one_column()}
     </div>
   </FieldList>
 {/if}

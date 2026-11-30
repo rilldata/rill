@@ -2185,6 +2185,7 @@
   "report_form_local_suffix": " (Local)",
   "report_form_metadata_tooltip": "Adds a header to the file that includes filters, time range, and other metadata.",
   "report_form_must_select_one_column": "Must select one column",
+  "report_form_no_columns_selected": "No columns selected",
   "report_form_no_rows_selected": "No rows selected",
   "report_form_recipients_must_be_project": "Recipients must be part of the project when running as recipient",
   "report_form_required": "Required",
