@@ -89,6 +89,7 @@ func (b *sqlExprBuilder) writeSubquery(sub *Subquery) error {
 		Dimensions:          []Dimension{sub.Dimension},
 		Measures:            sub.Measures,
 		PivotOn:             nil,
+		PivotMeasuresOnRows: false,
 		Spine:               nil,
 		Sort:                nil,
 		TimeRange:           outer.TimeRange,

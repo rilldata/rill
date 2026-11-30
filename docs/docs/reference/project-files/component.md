@@ -462,6 +462,8 @@ _[object]_ - (no description)
 
         - **`width`** - _[integer]_ - Column width in pixels, 60–300. The column keeps this width under stretch and `fit_to_width`.
 
+  - **`measures_on`** - _[string]_ - Where the measures go. "columns" (default) gives every measure a column under each column value; "rows" makes every measure a row, with the row dimensions nested below it and the totals column showing each measure's grand total. A pivot with measures on rows has no totals row.
+
   - **`hide_totals_row`** - _[boolean]_ - Whether to hide the totals row. Defaults to false.
 
   - **`hide_totals_col`** - _[boolean]_ - Whether to hide the totals column. Defaults to false.
