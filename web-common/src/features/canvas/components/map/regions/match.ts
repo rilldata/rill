@@ -53,7 +53,9 @@ const ALIASES_KEY = "aliases";
  * so a region's name wins over another region's alias:
  * "Washington" is the state, and not also the District of Columbia, which has it as an alias.
  * Regions that share a value for the same key (such as territories coded as their parent country) all match it.
- * Values with accents are also indexed with their accents, which matchRegions looks up first.
+ * Within a key, values are indexed as spelled, with their accents, before they are indexed without them,
+ * so "Cafe" matches a region spelled "Cafe", and not also one spelled "Café".
+ * matchRegions looks a value up as spelled first.
  */
 export function buildRegionIndex(
   features: GeoJSON.Feature[],
@@ -64,22 +66,21 @@ export function buildRegionIndex(
     key === "name" ? [key, ALIASES_KEY] : [key],
   );
   for (const key of indexedKeys) {
-    const indexedByKey = new Set<string>();
-    for (const feature of features) {
-      const id = feature.properties?.id as string | undefined;
-      if (!id) continue;
-      const normalizedValues = featureValues(feature, key).flatMap((value) => [
-        normalizeRegionValue(value),
-        normalizeRegionValue(value, { keepAccents: true }),
-      ]);
-      for (const normalized of normalizedValues) {
-        if (!normalized) continue;
-        const ids = index.get(normalized);
-        if (!ids) {
-          index.set(normalized, [id]);
-          indexedByKey.add(normalized);
-        } else if (indexedByKey.has(normalized) && !ids.includes(id)) {
-          ids.push(id);
+    for (const keepAccents of [true, false]) {
+      const indexedInPass = new Set<string>();
+      for (const feature of features) {
+        const id = feature.properties?.id as string | undefined;
+        if (!id) continue;
+        for (const value of featureValues(feature, key)) {
+          const normalized = normalizeRegionValue(value, { keepAccents });
+          if (!normalized) continue;
+          const ids = index.get(normalized);
+          if (!ids) {
+            index.set(normalized, [id]);
+            indexedInPass.add(normalized);
+          } else if (indexedInPass.has(normalized) && !ids.includes(id)) {
+            ids.push(id);
+          }
         }
       }
     }

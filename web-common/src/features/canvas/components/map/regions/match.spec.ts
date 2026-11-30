@@ -166,6 +166,25 @@ describe("matchRegions", () => {
     expect(matchedIds("México")).toEqual(["MX-MEX"]);
   });
 
+  it("matches a value spelled without accents to the region spelled that way", () => {
+    const index = buildRegionIndex(
+      [region({ id: "Cafe" }), region({ id: "Café" })],
+      ["id"],
+    );
+    const matchedIds = (value: string) => [
+      ...matchRegions(
+        [{ id: value, revenue: 1 }],
+        "id",
+        "revenue",
+        index,
+      ).values.keys(),
+    ];
+
+    expect(matchedIds("Cafe")).toEqual(["Cafe"]);
+    expect(matchedIds("CAFE")).toEqual(["Cafe"]);
+    expect(matchedIds("Café")).toEqual(["Café"]);
+  });
+
   it("keeps every row that matches a region, regardless of row order", () => {
     const rows = [
       { country: "USA", revenue: 2 },
