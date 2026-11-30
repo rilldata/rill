@@ -65,6 +65,41 @@ func TestAnalystAlert(t *testing.T) {
 	}
 }
 
+// TestAnalystAlertContinues checks that the user can continue an AI alert's conversation from its notification,
+// so the first turn leaves only tool calls in the session that providers accept when the next turn replays it.
+func TestAnalystAlertContinues(t *testing.T) {
+	analysis := "<summary>Denmark has orders.</summary> Orders come from Denmark."
+	script := &scriptedAIService{turns: []turnFunc{textTurn(analysis), textTurn(`{"outcome": "met"}`), textTurn("Because Denmark has orders.")}}
+	s := newSkillReferencesSession(t, script)
+
+	var res *ai.RouterAgentResult
+	_, err := s.CallTool(t.Context(), ai.RoleUser, ai.RouterAgentName, &res, &ai.RouterAgentArgs{
+		Prompt:           "There are orders from Denmark",
+		Agent:            ai.AnalystAgentName,
+		AnalystAgentArgs: &ai.AnalystAgentArgs{IsAlert: true},
+	})
+	require.NoError(t, err)
+	require.Equal(t, ai.AlertOutcomeMet, res.AlertOutcome)
+
+	_, err = s.CallTool(t.Context(), ai.RoleUser, ai.RouterAgentName, &res, &ai.RouterAgentArgs{
+		Prompt: "Why?",
+		Agent:  ai.AnalystAgentName,
+	})
+	require.NoError(t, err)
+	require.Equal(t, "Because Denmark has orders.", res.Response)
+
+	// The second turn's request replays the first turn, and providers only accept tool names like these
+	replayed := script.inputs[len(script.inputs)-1]
+	require.Contains(t, replayed[len(replayed)-1].Content[0].GetText(), "Why?")
+	for _, m := range replayed {
+		for _, b := range m.Content {
+			if call := b.GetToolCall(); call != nil {
+				require.Regexp(t, `^[a-zA-Z0-9_-]+$`, call.Name)
+			}
+		}
+	}
+}
+
 func TestAnalystAlertEval(t *testing.T) {
 	// Eight weeks of daily revenue for three countries.
 	// Revenue is around 100 a day for every country, except Spain, which drops to around 30 a day in the last week.

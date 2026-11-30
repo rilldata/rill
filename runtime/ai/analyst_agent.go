@@ -283,7 +283,10 @@ func alertOutcome(ctx context.Context, s *Session, condition, analysis string) (
 	var verdict struct {
 		Outcome AlertOutcome `json:"outcome" jsonschema:"One of \"met\", \"not_met\" or \"cannot_determine\"."`
 	}
+	// UnwrapCall keeps the verdict out of the session's messages, so the user can continue the conversation:
+	// a wrapped call would be replayed as a tool call named "Alert verdict", which providers reject.
 	err := s.Complete(ctx, "Alert verdict", &verdict, &CompleteOptions{
+		UnwrapCall: true,
 		Messages: []*aiv1.CompletionMessage{
 			NewTextCompletionMessage(RoleSystem, `You read an analysis that checked whether an alert's condition holds, and give the analysis's verdict.
 The outcome is "met" if the analysis shows that the condition holds, "not_met" if it shows that the condition does not hold,
@@ -402,6 +405,7 @@ Query the data to decide whether it holds. Do not ask questions, since nobody wi
 If the data can't tell whether the condition holds, for example because it refers to a measure or dimension that doesn't exist, say so instead of guessing.
 Relative expressions in the condition, such as "this month", "today" or "compared with the previous period", refer to {{ if (and .time_start .time_end) }}the time range start={{.time_start}}, end={{.time_end}}{{ else }}the latest data available{{ end }}, not to today's date.
 Begin your final response with a summary wrapped in <summary></summary> tags: one to three plain sentences that say whether the condition holds and give the figures it rests on, without citation links.
+The summary is shown as plain text in notifications, so don't use Markdown in it, such as backticks, bold or lists.
 {{ end }}
 
 {{ if .explore }}
