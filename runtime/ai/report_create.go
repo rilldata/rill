@@ -42,7 +42,7 @@ type CreateReportArgs struct {
 	Where      []DimensionFilter `json:"where,omitempty" jsonschema:"Filters on dimensions of the explore."`
 	Schedule   *Schedule         `json:"schedule" jsonschema:"When to send the report."`
 	Recipients *Recipients       `json:"recipients,omitempty" jsonschema:"Who to send it to. Defaults to the user."`
-	OpenMode   string            `json:"open_mode,omitempty" jsonschema:"Whose permissions the report opens with: 'recipient' (default) each recipient's own, after logging in; 'creator' the user's own, so every recipient sees the data the user can see, without logging in. Only use 'creator' when the user chooses it knowing this; it's required to send to Slack or to attach the export."`
+	OpenMode   string            `json:"open_mode,omitempty" jsonschema:"Whose permissions the report opens with: 'recipient' (default) each recipient's own, after logging in; 'creator' the user's own, so anyone with the report's link sees the data the user can see, without logging in, including people it's forwarded to. Only use 'creator' when the user chooses it knowing this; it's required to send to Slack or to attach the export."`
 }
 
 // ReportExport are the export options of an explore data report.
@@ -62,7 +62,7 @@ func (t *CreateReport) Spec() *mcp.Tool {
 			"The report belongs to the user, and they can delete it on its page, and edit an 'explore_data' report there. Only create a file in the project's code instead when the user explicitly asks for that. " +
 			confirmBeforeCreating +
 			"Reports open with each recipient's own permissions by default (open_mode 'recipient'). " +
-			"Sending to Slack users or channels, or attaching the export, needs open_mode 'creator': when the user asks for either, say so in the preview, explaining that with 'creator' every recipient sees the data with the user's permissions, without logging in, and only use it if they agree. " +
+			"Sending to Slack users or channels, or attaching the export, needs open_mode 'creator': when the user asks for either, say so in the preview, explaining that with 'creator' anyone with the report's link sees the data with the user's permissions, without logging in, including people it's forwarded to, and only use it if they agree. " +
 			"This tool can't change reports: to change an 'explore_data' report, give the user the URL of its page from list_reports, where they can edit it; to change an 'ai' report, which its page can't edit, create a new one and delete the old one. " +
 			"Give the user the report's URL from the response.",
 		Annotations: &mcp.ToolAnnotations{
@@ -115,9 +115,9 @@ func (t *CreateReport) Handler(ctx context.Context, args *CreateReportArgs) (*Cr
 		opts.EmailRecipients = args.Recipients.Emails
 		opts.SlackUsers = args.Recipients.SlackUsers
 		opts.SlackChannels = args.Recipients.SlackChannels
-		if (len(opts.SlackUsers) > 0 || len(opts.SlackChannels) > 0) && opts.WebOpenMode != "creator" {
-			return nil, errors.New("invalid input: sending to Slack needs open_mode 'creator', since Slack recipients can't log in to open the report: ask the user")
-		}
+	}
+	if args.Recipients.hasSlack() && opts.WebOpenMode != "creator" {
+		return nil, errors.New("invalid input: sending to Slack needs open_mode 'creator', since Slack recipients can't log in to open the report: ask the user")
 	}
 
 	var err error
@@ -210,7 +210,7 @@ func (t *CreateReport) setExploreData(ctx context.Context, args *CreateReportArg
 		return errors.New("invalid input: attaching the export needs open_mode 'creator', since the export is run once for every recipient: ask the user")
 	}
 	// The report only attaches the export to emails, and the user's email is only the default recipient when there are no others.
-	if export.Attach && len(opts.EmailRecipients) == 0 && (len(opts.SlackUsers) > 0 || len(opts.SlackChannels) > 0) {
+	if export.Attach && len(opts.EmailRecipients) == 0 && args.Recipients.hasSlack() {
 		return errors.New("invalid input: the export is only attached to emails, and Slack messages link to it: ask the user for an email recipient, or don't attach it")
 	}
 	opts.ExportLimit = export.Limit

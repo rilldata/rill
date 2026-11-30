@@ -49,6 +49,11 @@ type Recipients struct {
 	SlackChannels []string `json:"slack_channels,omitempty" jsonschema:"Names of Slack channels to post to, like 'sales-ops', if the project has Slack configured. Only channels: send to people with slack_users."`
 }
 
+// hasSlack returns whether the recipients include Slack users or channels.
+func (r *Recipients) hasSlack() bool {
+	return r != nil && (len(r.SlackUsers) > 0 || len(r.SlackChannels) > 0)
+}
+
 // CreatedResource is the result of the tools that create an alert or report.
 type CreatedResource struct {
 	Name           string `json:"name" jsonschema:"Name of the alert or report."`
@@ -244,7 +249,7 @@ func checkTimeZone(tz string) error {
 // It resolves the connector like alerts and reports do when they send: from the connector's definition and "connector.slack." variables.
 // Without it, the admin service would save an alert or report that fails to send.
 func checkSlackConfigured(ctx context.Context, rt *runtime.Runtime, r *Recipients) error {
-	if r == nil || len(r.SlackUsers) == 0 && len(r.SlackChannels) == 0 {
+	if !r.hasSlack() {
 		return nil
 	}
 	// A connector whose bot token refers to a variable that isn't set fails to resolve, here as when sending.
