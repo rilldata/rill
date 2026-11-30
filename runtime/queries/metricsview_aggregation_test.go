@@ -1171,6 +1171,79 @@ func TestMetricsViewsAggregation_pivot_measures_on_rows_without_pivot_on(t *test
 	}
 }
 
+func TestMetricsViewsAggregation_pivot_measures_on_rows_export(t *testing.T) {
+	// A dimension named "measure" and an integer beyond 2^53, which a DOUBLE would round.
+	rt, instanceID := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{
+		Files: map[string]string{
+			"rill.yaml": "",
+			"models/events.sql": `
+SELECT * FROM (VALUES
+  ('a', TIMESTAMP '2022-01-01', 9007199254740993::BIGINT),
+  ('b', TIMESTAMP '2022-02-01', 1::BIGINT)
+) t(measure, ts, big)
+`,
+			"metrics/events_metrics.yaml": `
+version: 1
+type: metrics_view
+model: events
+timeseries: ts
+dimensions:
+  - name: measure
+    display_name: Category
+    column: measure
+measures:
+  - name: big_max
+    display_name: Big max
+    expression: MAX(big)
+  - name: records
+    display_name: Records
+    expression: COUNT(*)
+`,
+		},
+	})
+	testruntime.RequireReconcileState(t, rt, instanceID, 3, 0, 0)
+
+	export := func(pivotOn []string) string {
+		dims := []*runtimev1.MetricsViewAggregationDimension{{Name: "measure"}}
+		if len(pivotOn) > 0 {
+			dims = append(dims, &runtimev1.MetricsViewAggregationDimension{Name: "ts", TimeGrain: runtimev1.TimeGrain_TIME_GRAIN_MONTH})
+		}
+		q := &queries.MetricsViewAggregation{
+			MetricsViewName: "events_metrics",
+			Dimensions:      dims,
+			Measures: []*runtimev1.MetricsViewAggregationMeasure{
+				{Name: "big_max"},
+				{Name: "records"},
+			},
+			Sort:                []*runtimev1.MetricsViewAggregationSort{{Name: "measure"}},
+			PivotOn:             pivotOn,
+			PivotMeasuresOnRows: true,
+			SecurityClaims:      testClaims(),
+		}
+		var buf bytes.Buffer
+		err := q.Export(t.Context(), rt, instanceID, &buf, &runtime.ExportOptions{
+			Format:       runtimev1.ExportFormat_EXPORT_FORMAT_CSV,
+			PreWriteHook: func(string) error { return nil },
+		})
+		require.NoError(t, err)
+		return buf.String()
+	}
+
+	// The Measure column holds the measures and the dimension keeps its own values, and the integer stays exact.
+	require.Equal(t, `Measure,Category,Value
+Big max,a,9007199254740993
+Big max,b,1
+Records,a,1
+Records,b,1
+`, export(nil))
+
+	csv := export([]string{"ts"})
+	lines := strings.Split(strings.TrimSpace(csv), "\n")
+	require.Len(t, lines, 5, csv)
+	require.True(t, strings.HasPrefix(lines[0], "Measure,Category,"), csv)
+	require.Equal(t, []string{"Big max,a,9007199254740993,", "Big max,b,,1", "Records,a,1,", "Records,b,,1"}, lines[1:], csv)
+}
+
 func TestMetricsViewsAggregation_pivot_2_measures(t *testing.T) {
 	rt, instanceID := testruntime.NewInstanceForProject(t, "ad_bids")
 

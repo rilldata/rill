@@ -188,7 +188,11 @@ func (e *Executor) executePivotExport(ctx context.Context, ast *metricsview.AST,
 
 		// With measures on rows, stage the unpivoted data (one row per underlying row and measure) in a second temporary table that the PIVOT runs against.
 		if pivot.measuresOnRows {
-			unpivotSQL, err := pivot.unpivotSQL(ast, alias)
+			types, err := e.pivotColumnTypes(wrappedCtx, olap, alias)
+			if err != nil {
+				return err
+			}
+			unpivotSQL, err := pivot.unpivotSQL(ast, alias, types)
 			if err != nil {
 				return err
 			}
@@ -290,6 +294,24 @@ func (e *Executor) checkPivotColumns(ctx context.Context, olap drivers.OLAPStore
 	}
 
 	return nil
+}
+
+// pivotColumnTypes returns the types of the columns of the data staged in tableName, by column name.
+func (e *Executor) pivotColumnTypes(ctx context.Context, olap drivers.OLAPStore, tableName string) (map[string]runtimev1.Type_Code, error) {
+	res, err := olap.Query(ctx, &drivers.Statement{
+		Query:           fmt.Sprintf("SELECT * FROM %s LIMIT 0", tableName),
+		QueryAttributes: e.queryAttributes,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to read the schema of the staged pivot data: %w", err)
+	}
+	defer res.Close()
+
+	types := make(map[string]runtimev1.Type_Code, len(res.Schema.Fields))
+	for _, f := range res.Schema.Fields {
+		types[f.Name] = f.Type.Code
+	}
+	return types, nil
 }
 
 // pivotAST represents config for generating a PIVOT query.
@@ -430,11 +452,14 @@ func pivotSlots(groups []pivotMeasureGroup) pivotSlotList {
 	return slots
 }
 
-// The column that holds the measure of a row when measures are on rows, and the hidden column that keeps the rows in the query's measure order.
+// The columns of the unpivoted data that hold the measure of a row when measures are on rows, and keep the rows in the query's measure order.
+// They have internal names, since a dimension can be named "measure" (and DuckDB identifiers are case-insensitive);
+// the final projection names the measure column pivotMeasureColumn, or pivotMeasureDisplayColumn with display names, and drops the order column.
 const (
+	pivotMeasureKeyColumn     = "__rill_measure"
+	pivotMeasureOrderColumn   = "__rill_measure_order"
 	pivotMeasureColumn        = "measure"
 	pivotMeasureDisplayColumn = "Measure"
-	pivotMeasureOrderColumn   = "__measure_order"
 )
 
 func (a *pivotAST) measureColumn() string {
@@ -454,12 +479,16 @@ func (a *pivotAST) slotAlias(slot pivotSlot) string {
 
 // unpivotSQL generates a query over the staged underlying data that has one row per underlying row and measure group:
 // the kept and pivoted dimensions, the group's position, the measure's name (or display name) and the group's values in the slots.
-// The measures are cast to DOUBLE so the groups can be unioned; a measure that is not numeric becomes NULL.
-func (a *pivotAST) unpivotSQL(underlyingAST *metricsview.AST, underlyingAlias string) (string, error) {
+// The groups are unioned, so each slot takes a type its measures share (see slotCast); types are the staged data's column types.
+func (a *pivotAST) unpivotSQL(underlyingAST *metricsview.AST, underlyingAlias string, types map[string]runtimev1.Type_Code) (string, error) {
 	if len(a.measureGroups) == 0 {
 		return "", errors.New("pivot with measures on rows requires at least one measure")
 	}
 	slots := pivotSlots(a.measureGroups)
+	casts := make(map[string]string, len(slots))
+	for _, slot := range slots {
+		casts[slot.name] = a.slotCast(slot, types)
+	}
 
 	var dims strings.Builder
 	for _, fn := range append(append([]string{}, a.keep...), a.on...) {
@@ -491,15 +520,21 @@ func (a *pivotAST) unpivotSQL(underlyingAST *metricsview.AST, underlyingAlias st
 		b.WriteString(", ")
 		b.WriteString(drivers.EscapeStringValue(label))
 		b.WriteString(" AS ")
-		b.WriteString(a.dialect.EscapeIdentifier(a.measureColumn()))
+		b.WriteString(a.dialect.EscapeIdentifier(pivotMeasureKeyColumn))
 		for _, slot := range slots {
 			b.WriteString(", ")
-			if m := slot.measure(g); m != "" {
-				b.WriteString("TRY_CAST(")
+			m := slot.measure(g)
+			switch {
+			case m == "":
+				b.WriteString("NULL")
+			case casts[slot.name] != "":
+				b.WriteString("CAST(")
 				b.WriteString(a.dialect.EscapeIdentifier(m))
-				b.WriteString(" AS DOUBLE)")
-			} else {
-				b.WriteString("NULL::DOUBLE")
+				b.WriteString(" AS ")
+				b.WriteString(casts[slot.name])
+				b.WriteString(")")
+			default:
+				b.WriteString(a.dialect.EscapeIdentifier(m))
 			}
 			b.WriteString(" AS ")
 			b.WriteString(a.dialect.EscapeIdentifier(slot.name))
@@ -509,6 +544,35 @@ func (a *pivotAST) unpivotSQL(underlyingAST *metricsview.AST, underlyingAlias st
 	}
 
 	return b.String(), nil
+}
+
+// slotCast returns the type to cast the measures that fill a slot to, or "" to keep their types.
+// Measures of one type keep it, so an exact integer stays exact.
+// Numeric measures keep theirs too, and the union widens them to a common type: BIGINT for INTEGER and BIGINT, DOUBLE once a floating-point measure is in the slot.
+// Any other mix is cast to VARCHAR, which keeps every value as text instead of failing the union.
+func (a *pivotAST) slotCast(slot pivotSlot, types map[string]runtimev1.Type_Code) string {
+	var codes []runtimev1.Type_Code
+	for _, g := range a.measureGroups {
+		m := slot.measure(g)
+		if m == "" {
+			continue
+		}
+		code, ok := types[m]
+		if !ok {
+			return "VARCHAR"
+		}
+		codes = append(codes, code)
+	}
+
+	same, numeric := true, true
+	for _, code := range codes {
+		same = same && code == codes[0]
+		numeric = numeric && isNumericTypeCode(code)
+	}
+	if same || numeric {
+		return ""
+	}
+	return "VARCHAR"
 }
 
 // SQL generates a query that outputs a pivoted table based on the pivot config and data in the underlying query.
@@ -534,9 +598,11 @@ func (a *pivotAST) SQL(underlyingAST *metricsview.AST, underlyingAlias string) (
 		b.WriteString("SELECT ")
 		excluded := make([]string, 0, len(a.keep)+2)
 		if a.measuresOnRows {
-			b.WriteString(a.dialect.EscapeIdentifier(a.measureColumn()))
+			b.WriteString(a.dialect.EscapeIdentifier(pivotMeasureKeyColumn))
+			b.WriteString(" AS ")
+			b.WriteString(a.dialect.EscapeAlias(a.measureColumn()))
 			b.WriteString(", ")
-			excluded = append(excluded, a.dialect.EscapeIdentifier(a.measureColumn()), a.dialect.EscapeIdentifier(pivotMeasureOrderColumn))
+			excluded = append(excluded, a.dialect.EscapeIdentifier(pivotMeasureKeyColumn), a.dialect.EscapeIdentifier(pivotMeasureOrderColumn))
 		}
 		for _, fn := range a.keep {
 			f, ok := findField(fn, underlyingAST.Root.DimFields)
@@ -609,7 +675,7 @@ func (a *pivotAST) SQL(underlyingAST *metricsview.AST, underlyingAlias string) (
 		}
 	}
 
-	a.writeOrderByLimitOffset(b)
+	a.writeOrderByLimitOffset(b, "")
 
 	if wrap {
 		b.WriteString(")")
@@ -623,7 +689,9 @@ func (a *pivotAST) SQL(underlyingAST *metricsview.AST, underlyingAlias string) (
 func (a *pivotAST) flatSQL(underlyingAST *metricsview.AST, underlyingAlias string) (string, error) {
 	b := &strings.Builder{}
 	b.WriteString("SELECT ")
-	b.WriteString(a.dialect.EscapeIdentifier(a.measureColumn()))
+	b.WriteString(a.dialect.EscapeIdentifier(pivotMeasureKeyColumn))
+	b.WriteString(" AS ")
+	b.WriteString(a.dialect.EscapeAlias(a.measureColumn()))
 	for _, fn := range a.keep {
 		f, ok := findField(fn, underlyingAST.Root.DimFields)
 		if !ok {
@@ -644,13 +712,16 @@ func (a *pivotAST) flatSQL(underlyingAST *metricsview.AST, underlyingAlias strin
 	}
 	b.WriteString(" FROM ")
 	b.WriteString(underlyingAlias)
-	a.writeOrderByLimitOffset(b)
+	// Qualify the sort fields: in this query an unqualified name resolves to an output alias first,
+	// so a dimension named "measure" would sort by the Measure column.
+	a.writeOrderByLimitOffset(b, underlyingAlias)
 	return b.String(), nil
 }
 
 // writeOrderByLimitOffset writes the ORDER BY, LIMIT and OFFSET clauses of the pivot query.
 // With measures on rows the measure order comes first, so the rows of one measure stay together in the query's measure order.
-func (a *pivotAST) writeOrderByLimitOffset(b *strings.Builder) {
+// A non-empty qualifier prefixes the sort fields with that table name.
+func (a *pivotAST) writeOrderByLimitOffset(b *strings.Builder, qualifier string) {
 	orderBy := a.orderBy
 	if a.measuresOnRows {
 		orderBy = append([]metricsview.OrderFieldNode{{Name: pivotMeasureOrderColumn}}, orderBy...)
@@ -660,6 +731,10 @@ func (a *pivotAST) writeOrderByLimitOffset(b *strings.Builder) {
 		for i, f := range orderBy {
 			if i > 0 {
 				b.WriteString(", ")
+			}
+			if qualifier != "" {
+				b.WriteString(qualifier)
+				b.WriteString(".")
 			}
 			b.WriteString(a.dialect.OrderByAliasExpression(f.Name, f.Desc))
 		}
@@ -698,6 +773,18 @@ func (a *pivotAST) conditionalFormats(cfs []*runtimev1.MetricsViewAggregationCon
 		})
 	}
 	return res
+}
+
+// isNumericTypeCode returns whether a column of the type holds numbers: integers, decimals or floats.
+func isNumericTypeCode(code runtimev1.Type_Code) bool {
+	switch code {
+	case runtimev1.Type_CODE_INT8, runtimev1.Type_CODE_INT16, runtimev1.Type_CODE_INT32, runtimev1.Type_CODE_INT64, runtimev1.Type_CODE_INT128, runtimev1.Type_CODE_INT256,
+		runtimev1.Type_CODE_UINT8, runtimev1.Type_CODE_UINT16, runtimev1.Type_CODE_UINT32, runtimev1.Type_CODE_UINT64, runtimev1.Type_CODE_UINT128, runtimev1.Type_CODE_UINT256,
+		runtimev1.Type_CODE_FLOAT32, runtimev1.Type_CODE_FLOAT64, runtimev1.Type_CODE_DECIMAL:
+		return true
+	default:
+		return false
+	}
 }
 
 func randomString(prefix string, n int) (string, error) {
