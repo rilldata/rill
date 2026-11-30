@@ -73,7 +73,14 @@ describe("d3ToExcelFormat", () => {
     expect(d3ToExcelFormat(".1%")).toBe("0.0%");
     expect(d3ToExcelFormat("%")).toBe("0%");
     expect(d3ToExcelFormat(",d")).toBe("#,##0");
-    // The precision of s, e, g, r and no type counts significant digits, not
+    // The precision of e counts decimals, six by default, in scientific
+    // notation; the comma has no effect, as in d3.
+    expect(d3ToExcelFormat(".3e")).toBe("0.000E+00");
+    expect(d3ToExcelFormat(".0e")).toBe("0E+00");
+    expect(d3ToExcelFormat("e", [12345])).toBe("0.000000E+00");
+    expect(d3ToExcelFormat(",.2e")).toBe("0.00E+00");
+    expect(d3ToExcelFormat("$.2e")).toBe(`"$"0.00E+00`);
+    // The precision of s, g, r and no type counts significant digits, not
     // decimals: the number is shown in full, grouped.
     expect(d3ToExcelFormat(".3s", [12345])).toBe("#,##0");
     expect(d3ToExcelFormat(".2s", [1.5])).toBe("#,##0.00");

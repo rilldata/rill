@@ -97,8 +97,14 @@ export function d3ToExcelFormat(
     case "f":
       format = grouped + decimals(digits ?? 2);
       break;
-    case "s":
     case "e":
+      // The precision counts decimals, as in toExponential, and defaults to
+      // six as in d3. The comma is ignored: d3 groups only the single integer
+      // digit, and a "#" before the exponent would make Excel round it to a
+      // multiple of the digits.
+      format = "0" + decimals(digits ?? 6) + "E+00";
+      break;
+    case "s":
     case "g":
     case "r":
     case undefined:

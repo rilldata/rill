@@ -81,7 +81,13 @@ func TestD3ToExcelFormat(t *testing.T) {
 		{".1%", false, "0.0%", true},
 		{"%", false, "0%", true},
 		{",d", false, "#,##0", true},
-		// The precision of s, e, g, r and no type counts significant digits, not decimals: the number is shown in full, grouped.
+		// The precision of e counts decimals, six by default, in scientific notation; the comma has no effect, as in d3.
+		{".3e", false, "0.000E+00", true},
+		{".0e", false, "0E+00", true},
+		{"e", true, "0.000000E+00", true},
+		{",.2e", false, "0.00E+00", true},
+		{"$.2e", false, `"$"0.00E+00`, true},
+		// The precision of s, g, r and no type counts significant digits, not decimals: the number is shown in full, grouped.
 		{".3s", true, "#,##0", true},
 		{".2s", false, "#,##0.00", true},
 		{"r", true, "#,##0", true},

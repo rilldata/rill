@@ -100,7 +100,12 @@ func d3ToExcelFormat(spec string, integers bool, currency *[2]string) (string, b
 		format = grouped
 	case "f":
 		format = grouped + decimals(2)
-	case "s", "e", "g", "r", "":
+	case "e":
+		// The precision counts decimals, as in toExponential, and defaults to six as in d3.
+		// The comma is ignored: d3 groups only the single integer digit,
+		// and a "#" before the exponent would make Excel round it to a multiple of the digits.
+		format = "0" + decimals(6) + "E+00"
+	case "s", "g", "r", "":
 		// These types' precision counts significant digits, and their SI prefixes have no Excel equivalent,
 		// so the precision is ignored: the number is shown in full, grouped, with decimals only if the column holds them.
 		format = xlsxDecimalFormat
