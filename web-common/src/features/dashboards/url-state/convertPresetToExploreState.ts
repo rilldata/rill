@@ -3,7 +3,10 @@ import { injectEphemeralMeasuresIntoMap } from "@rilldata/web-common/features/da
 import { fromPivotFormattingParam } from "@rilldata/web-common/features/dashboards/pivot/pivot-formatting-param";
 import { dedupePivotChips } from "@rilldata/web-common/features/dashboards/pivot/pivot-chip-utils";
 import { pivotHasSortField } from "@rilldata/web-common/features/dashboards/pivot/pivot-sorting";
-import { splitPivotChips } from "@rilldata/web-common/features/dashboards/pivot/pivot-utils";
+import {
+  placePivotRows,
+  splitPivotChips,
+} from "@rilldata/web-common/features/dashboards/pivot/pivot-utils";
 import {
   PIVOT_TOTALS_ROW_POSITIONS,
   type PivotChipData,
@@ -564,13 +567,17 @@ function fromPivotUrlParams(
   }
 
   // A flat table has no measure axis: measures that landed in its rows read as
-  // columns. A nested table keeps them in the rows, which puts the measures on
-  // rows.
+  // columns. In a nested table a measure in the rows puts the measures on rows,
+  // and the rest of the measures follow it there, as when dragging a chip.
   const { dimension: rowDimensionChips, measure: rowMeasureChips } =
     splitPivotChips(rowChips);
-  const rows = tableMode === "flat" ? rowDimensionChips : rowChips;
-  const columns =
-    tableMode === "flat" ? [...columnChips, ...rowMeasureChips] : columnChips;
+  const { rows, columns } =
+    tableMode === "flat"
+      ? {
+          rows: rowDimensionChips,
+          columns: [...columnChips, ...rowMeasureChips],
+        }
+      : placePivotRows(rowChips, columnChips);
 
   const sorting: SortingState = [];
   if (preset.pivotSortBy) {

@@ -205,7 +205,9 @@
   $: measureProps = getMeasureColumnProps($config);
   // The columns the table lays out as measure columns: the measures, or the
   // value slots every measure row shares when measures are on rows.
-  $: measures = measuresOnRows ? getRowMeasureSlotProps($config) : measureProps;
+  $: measures = measuresOnRows
+    ? getRowMeasureSlotProps($config, measureProps)
+    : measureProps;
   // The row levels: the measures are the first level when they are on rows.
   $: rowDimensions = [
     ...(measuresOnRows

@@ -260,6 +260,30 @@ describe("pivot field reducers", () => {
     expect(pivot().expanded).toEqual({ [measureKey]: true });
   });
 
+  it("keeps the sort and expanded rows when the measures already sit where asked", () => {
+    const expandedKey = buildExpandKey([PIVOT_ROW_HEADER_KEY], ["impressions"]);
+    metricsExplorerStore.setPivotRows(AD_BIDS_EXPLORE_NAME, [
+      measure("impressions"),
+      dim("publisher"),
+    ]);
+    metricsExplorerStore.setPivotExpanded(AD_BIDS_EXPLORE_NAME, {
+      [expandedKey]: true,
+    });
+    metricsExplorerStore.setPivotSort(AD_BIDS_EXPLORE_NAME, [
+      { id: "publisher", desc: true },
+    ]);
+
+    metricsExplorerStore.setPivotMeasuresOnRows(AD_BIDS_EXPLORE_NAME, true);
+    expect(pivot().rows).toEqual([measure("impressions"), dim("publisher")]);
+    expect(pivot().sorting).toEqual([{ id: "publisher", desc: true }]);
+    expect(pivot().expanded).toEqual({ [expandedKey]: true });
+
+    metricsExplorerStore.setPivotMeasuresOnRows(AD_BIDS_EXPLORE_NAME, false);
+    expect(pivot().columns).toEqual([measure("impressions")]);
+    expect(pivot().sorting).toEqual([]);
+    expect(pivot().expanded).toEqual({});
+  });
+
   it("drops expansions when the measures move between the rows and the columns", () => {
     const rows = [measure("impressions"), dim("publisher"), dim("domain")];
     metricsExplorerStore.setPivotRows(AD_BIDS_EXPLORE_NAME, rows);

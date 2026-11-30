@@ -533,6 +533,8 @@ const metricsViewReducers = {
         splitPivotChips(exploreState.pivot.columns);
       const { dimension: rowDimensions, measure: rowMeasures } =
         splitPivotChips(exploreState.pivot.rows);
+      // Already in place: keep the sort and the expanded rows.
+      if (onRows ? !columnMeasures.length : !rowMeasures.length) return;
       const measures = [...rowMeasures, ...columnMeasures];
 
       exploreState.pivot = {

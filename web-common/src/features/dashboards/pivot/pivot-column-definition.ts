@@ -322,13 +322,14 @@ export function getRowMeasureSlots(
 
 /**
  * The value slots in the shape the table components use for measure columns
- * (widths, borders and header rows). The formatter is the first measure's and
- * only sizes the columns; the cells format with the measure of their row.
+ * (widths, borders and header rows), from the measures' column props (see
+ * getMeasureColumnProps). The formatter is the first measure's and only sizes
+ * the columns; the cells format with the measure of their row.
  */
 export function getRowMeasureSlotProps(
   config: PivotDataStoreConfig,
+  measures: MeasureColumnProps,
 ): MeasureColumnProps {
-  const measures = getMeasureColumnProps(config);
   const [firstMeasure] = getBaseMeasureNames(config);
   return getRowMeasureSlots(config).map((slot) => {
     const sample = measures.find(

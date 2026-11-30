@@ -163,6 +163,19 @@ const TestCases: {
     },
   },
   {
+    title:
+      "Pivot: a measure in rows takes the column measures along to the rows",
+    url: "http://localhost/explore/AdBids_explore?view=pivot&rows=impressions,domain&cols=time.day,bid_price&table_mode=nest",
+    errors: [],
+    entity: {
+      activePage: DashboardState_ActivePage.PIVOT,
+      pivot: pivotStateWith(
+        [IMPRESSIONS_CHIP, BID_PRICE_CHIP, DOMAIN_CHIP],
+        [DAY_CHIP],
+      ),
+    },
+  },
+  {
     title: "Invalid filter syntax: unknown syntax",
     url: "http://localhost/explore/AdBids_explore?f=abc",
     errors: ["Failed to parse filter: abc"],
