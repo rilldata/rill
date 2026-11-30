@@ -112,7 +112,7 @@ export function d3ToExcelFormat(
       // prefixes have no Excel equivalent, so the precision is ignored: the
       // number is shown in full, grouped, with decimals only when the values
       // need them.
-      format = "#,##0" + decimals(allIntegers(values) ? 0 : 2);
+      format = allIntegers(values) ? INTEGER_FORMAT : DECIMAL_FORMAT;
       break;
     default:
       return undefined;
