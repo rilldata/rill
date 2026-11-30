@@ -11,6 +11,7 @@
     createRuntimeServiceListAIModels,
     type V1AIModel,
   } from "@rilldata/web-common/runtime-client";
+  import { RadioGroup } from "bits-ui";
   import { AlertTriangle, Check, ChevronDown } from "lucide-svelte";
   import type { Conversation } from "../conversation";
   import {
@@ -77,14 +78,14 @@
     rememberModelChoice(instanceId, choice);
   }
 
-  function chooseModel(model: V1AIModel) {
-    choose(model, effortForModel(model, resolved?.effort));
+  // Arrow keys select as they move through a group, so choosing keeps the popover open.
+  function chooseModel(id: string) {
+    const model = models?.models?.find((m) => m.id === id);
+    if (model) choose(model, effortForModel(model, resolved?.effort));
   }
 
   function chooseEffort(effort: string) {
-    if (!resolved) return;
-    choose(resolved.model, effort);
-    open = false;
+    if (resolved) choose(resolved.model, effort);
   }
 </script>
 
@@ -118,23 +119,26 @@
         <div class="label" id="model-picker-models">
           {m.chat_model_picker_model()}
         </div>
-        <div role="radiogroup" aria-labelledby="model-picker-models">
+        <RadioGroup.Root
+          value={resolved.model.id}
+          onValueChange={chooseModel}
+          aria-labelledby="model-picker-models"
+          class="flex flex-col"
+        >
           {#each models.models ?? [] as model (model.id)}
-            {@const selected = model.id === resolved.model.id}
-            <button
-              type="button"
-              role="radio"
-              aria-checked={selected}
-              class="model-option"
-              onclick={() => chooseModel(model)}
+            <RadioGroup.Item
+              value={model.id ?? ""}
+              class="flex w-full items-center justify-between gap-x-2 px-2 py-1.5 rounded text-sm text-left text-fg-primary hover:bg-surface-hover outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <span class="truncate">{model.displayName || model.id}</span>
-              {#if selected}
-                <Check size="14px" class="shrink-0 text-primary-600" />
-              {/if}
-            </button>
+              {#snippet children({ checked })}
+                <span class="truncate">{model.displayName || model.id}</span>
+                {#if checked}
+                  <Check size="14px" class="shrink-0 text-primary-600" />
+                {/if}
+              {/snippet}
+            </RadioGroup.Item>
           {/each}
-        </div>
+        </RadioGroup.Root>
       {/if}
       {#if efforts.length > 1}
         {#if (models.models?.length ?? 0) > 1}
@@ -143,28 +147,24 @@
         <div class="label" id="model-picker-efforts">
           {m.chat_model_picker_effort()}
         </div>
-        <div
-          role="radiogroup"
+        <RadioGroup.Root
+          value={resolved.effort ?? ""}
+          onValueChange={chooseEffort}
+          orientation="horizontal"
           aria-labelledby="model-picker-efforts"
-          class="efforts"
+          class="flex gap-0.5 mx-1 mt-0.5 mb-1 p-0.5 rounded-md bg-surface-muted"
         >
           {#each efforts as effort (effort)}
-            <button
-              type="button"
-              role="radio"
-              aria-checked={effort === resolved.effort}
+            <RadioGroup.Item
+              value={effort}
               aria-label={effortLabel(effort)}
               title={effortLabel(effort)}
-              class={[
-                "effort-option",
-                effort === resolved.effort && "selected",
-              ]}
-              onclick={() => chooseEffort(effort)}
+              class="flex-1 px-1 py-1 rounded text-xs text-fg-secondary whitespace-nowrap hover:text-fg-primary outline-none focus-visible:ring-2 focus-visible:ring-ring data-[state=checked]:bg-surface-base data-[state=checked]:text-fg-accent data-[state=checked]:font-medium data-[state=checked]:shadow-sm"
             >
               {effortShortLabel(effort)}
-            </button>
+            </RadioGroup.Item>
           {/each}
-        </div>
+        </RadioGroup.Root>
       {/if}
     </PopoverContent>
   </Popover>
@@ -193,31 +193,7 @@
     @apply mx-1 mb-1 px-2 py-1.5 rounded text-xs text-fg-secondary bg-surface-subtle;
   }
 
-  .model-option {
-    @apply flex w-full items-center justify-between gap-x-2 px-2 py-1.5 rounded text-sm text-left text-fg-primary;
-  }
-
-  .model-option:hover {
-    @apply bg-surface-hover;
-  }
-
   .separator {
     @apply h-px my-1 bg-border;
-  }
-
-  .efforts {
-    @apply flex gap-0.5 mx-1 mt-0.5 mb-1 p-0.5 rounded-md bg-surface-muted;
-  }
-
-  .effort-option {
-    @apply flex-1 px-1 py-1 rounded text-xs text-fg-secondary whitespace-nowrap;
-  }
-
-  .effort-option:hover {
-    @apply text-fg-primary;
-  }
-
-  .effort-option.selected {
-    @apply bg-surface-base text-fg-accent font-medium shadow-sm;
   }
 </style>
