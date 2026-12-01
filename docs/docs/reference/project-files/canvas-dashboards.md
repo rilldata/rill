@@ -81,6 +81,80 @@ _[array of object]_ - Refers to all of the rows displayed on the Canvas. Each en
     The element is only shown to viewers for whom it evaluates to true. Built-in attributes (`name`, `email`, `domain`, `groups`, `admin`, `embed`) always resolve; a condition that references a custom attribute the viewer doesn't have is false.
 
 
+    - **`name`** - _[string]_ - Stable identifier of the item, used in the URL keys of its controls. Required when the item declares `controls`. Must be unique among the items, tab groups and containers of the canvas.
+
+    - **`controls`** - _[array of object]_ - Viewer controls: settings that viewers can change. A control applies to the item it is declared on,
+    or to every item in the container or tab it is declared on.
+    When the same thing is set at several levels, the nearest level wins. An item's own control replaces a control of its container or tab that changes the same thing,
+    and a control that is set replaces what the filter bar sets for the same dimension, time range or time grain. A control that isn't set changes nothing.
+    A level can declare only one control per target, e.g. one `time: range` control.
+    Controls cannot be declared on the canvas itself (use the filter bar), on a tab group (declare them on its tabs) or on a plain row.
+
+
+      - **`property`** - _[string]_ - A property of the item's component whose field (or fields, with `multiple`) viewers choose, such as `measures` or `y.field`. Only valid on an item. Viewers start from the fields the item sets there, which must be among the `options`.
+
+      - **`filter`** - _[string]_ - A dimension that viewers can filter, with the same picker as the filter bar. Applies to items whose metrics view has the dimension. With `multiple`, viewers can also exclude values, paste a list of values or match text.
+
+      - **`time`** - _[string]_ - Lets viewers pick the time range or the time grain of the affected items. Without a `default`, the items keep the time range or grain they would have without the control until a viewer picks one.
+
+      - **`name`** - _[string]_ - Identifier of the control, used in its URL key. Defaults to the target (the dimension name, or the property with `.` replaced by `_`), `time_range` or `time_grain`.
+
+      - **`label`** - _[string]_ - Label shown next to the control.
+
+      - **`display`** - _[string]_ - How viewers pick the field of a `property` control without `multiple`. By default, up to four options show as buttons and more as a dropdown.
+
+      - **`options`** - _[array of string]_ - Values viewers can choose from. Required for `property` (measure or dimension names of the item's metrics view) and `time` (time ranges or time grains). For `filter`, an optional list that limits the values on offer and keeps the filter within them; by default every value of the dimension is offered.
+
+      - **`default`** - _[oneOf]_ - Default value or values. Only for `filter` (the values to include, or to exclude with `exclude`) and `time`; the default of a `property` control is what the item sets in the property. Several values need `multiple`.
+
+        - **option 1** - _[string]_ - (no description)
+
+        - **option 2** - _[array of string]_ - (no description)
+
+      - **`exclude`** - _[boolean]_ - Makes the `default` of a `filter` control the values to exclude instead of the values to include. Needs `default` and `multiple`.
+
+      - **`multiple`** - _[boolean]_ - Lets viewers select several values. Only for `filter` and `property`. A `filter` control without it holds one value. A `property` control needs it when the property holds a list of fields, such as `measures`, and cannot set it when the property holds a single field.
+
+    - **`ignore_controls`** - _[oneOf]_ - Set to `true` to keep this item unaffected by every control declared on its container or tab, or list the names of the controls to ignore. The item's own controls always apply. A name that matches no control of the container or tab has no effect.
+
+      - **option 1** - _[boolean]_ - (no description)
+
+      - **option 2** - _[array of string]_ - (no description)
+
+  - **`controls`** - _[array of object]_ - Viewer controls: settings that viewers can change. A control applies to the item it is declared on,
+  or to every item in the container or tab it is declared on.
+  When the same thing is set at several levels, the nearest level wins. An item's own control replaces a control of its container or tab that changes the same thing,
+  and a control that is set replaces what the filter bar sets for the same dimension, time range or time grain. A control that isn't set changes nothing.
+  A level can declare only one control per target, e.g. one `time: range` control.
+  Controls cannot be declared on the canvas itself (use the filter bar), on a tab group (declare them on its tabs) or on a plain row.
+
+
+    - **`property`** - _[string]_ - A property of the item's component whose field (or fields, with `multiple`) viewers choose, such as `measures` or `y.field`. Only valid on an item. Viewers start from the fields the item sets there, which must be among the `options`.
+
+    - **`filter`** - _[string]_ - A dimension that viewers can filter, with the same picker as the filter bar. Applies to items whose metrics view has the dimension. With `multiple`, viewers can also exclude values, paste a list of values or match text.
+
+    - **`time`** - _[string]_ - Lets viewers pick the time range or the time grain of the affected items. Without a `default`, the items keep the time range or grain they would have without the control until a viewer picks one.
+
+    - **`name`** - _[string]_ - Identifier of the control, used in its URL key. Defaults to the target (the dimension name, or the property with `.` replaced by `_`), `time_range` or `time_grain`.
+
+    - **`label`** - _[string]_ - Label shown next to the control.
+
+    - **`display`** - _[string]_ - How viewers pick the field of a `property` control without `multiple`. By default, up to four options show as buttons and more as a dropdown.
+
+    - **`options`** - _[array of string]_ - Values viewers can choose from. Required for `property` (measure or dimension names of the item's metrics view) and `time` (time ranges or time grains). For `filter`, an optional list that limits the values on offer and keeps the filter within them; by default every value of the dimension is offered.
+
+    - **`default`** - _[oneOf]_ - Default value or values. Only for `filter` (the values to include, or to exclude with `exclude`) and `time`; the default of a `property` control is what the item sets in the property. Several values need `multiple`.
+
+      - **option 1** - _[string]_ - (no description)
+
+      - **option 2** - _[array of string]_ - (no description)
+
+    - **`exclude`** - _[boolean]_ - Makes the `default` of a `filter` control the values to exclude instead of the values to include. Needs `default` and `multiple`.
+
+    - **`multiple`** - _[boolean]_ - Lets viewers select several values. Only for `filter` and `property`. A `filter` control without it holds one value. A `property` control needs it when the property holds a list of fields, such as `measures`, and cannot set it when the property holds a single field.
+
+  - **`frame`** - _[boolean]_ - Shows viewers a frame around the container's controls and rows, so they can see what the controls apply to. Defaults to `false`. Only valid for a container entry.
+
   - **`name`** - _[string]_ - Stable identifier for a tab group or a container; a tab group also uses it as its deep-link URL key. Defaults to `group-<index>` for a tab group and `container-<index>` for a container if omitted. Names must be unique among the tab groups and containers of the canvas. Only used for tab-group and container entries.
 
   - **`tabs`** - _[array of object]_ - Makes this entry a tab group instead of a plain row. Only the active tab's rows render; tabs cannot be nested.
@@ -93,6 +167,38 @@ _[array of object]_ - Refers to all of the rows displayed on the Canvas. Each en
     The element is only shown to viewers for whom it evaluates to true. Built-in attributes (`name`, `email`, `domain`, `groups`, `admin`, `embed`) always resolve; a condition that references a custom attribute the viewer doesn't have is false.
 
 
+    - **`controls`** - _[array of object]_ - Viewer controls: settings that viewers can change. A control applies to the item it is declared on,
+    or to every item in the container or tab it is declared on.
+    When the same thing is set at several levels, the nearest level wins. An item's own control replaces a control of its container or tab that changes the same thing,
+    and a control that is set replaces what the filter bar sets for the same dimension, time range or time grain. A control that isn't set changes nothing.
+    A level can declare only one control per target, e.g. one `time: range` control.
+    Controls cannot be declared on the canvas itself (use the filter bar), on a tab group (declare them on its tabs) or on a plain row.
+
+
+      - **`property`** - _[string]_ - A property of the item's component whose field (or fields, with `multiple`) viewers choose, such as `measures` or `y.field`. Only valid on an item. Viewers start from the fields the item sets there, which must be among the `options`.
+
+      - **`filter`** - _[string]_ - A dimension that viewers can filter, with the same picker as the filter bar. Applies to items whose metrics view has the dimension. With `multiple`, viewers can also exclude values, paste a list of values or match text.
+
+      - **`time`** - _[string]_ - Lets viewers pick the time range or the time grain of the affected items. Without a `default`, the items keep the time range or grain they would have without the control until a viewer picks one.
+
+      - **`name`** - _[string]_ - Identifier of the control, used in its URL key. Defaults to the target (the dimension name, or the property with `.` replaced by `_`), `time_range` or `time_grain`.
+
+      - **`label`** - _[string]_ - Label shown next to the control.
+
+      - **`display`** - _[string]_ - How viewers pick the field of a `property` control without `multiple`. By default, up to four options show as buttons and more as a dropdown.
+
+      - **`options`** - _[array of string]_ - Values viewers can choose from. Required for `property` (measure or dimension names of the item's metrics view) and `time` (time ranges or time grains). For `filter`, an optional list that limits the values on offer and keeps the filter within them; by default every value of the dimension is offered.
+
+      - **`default`** - _[oneOf]_ - Default value or values. Only for `filter` (the values to include, or to exclude with `exclude`) and `time`; the default of a `property` control is what the item sets in the property. Several values need `multiple`.
+
+        - **option 1** - _[string]_ - (no description)
+
+        - **option 2** - _[array of string]_ - (no description)
+
+      - **`exclude`** - _[boolean]_ - Makes the `default` of a `filter` control the values to exclude instead of the values to include. Needs `default` and `multiple`.
+
+      - **`multiple`** - _[boolean]_ - Lets viewers select several values. Only for `filter` and `property`. A `filter` control without it holds one value. A `property` control needs it when the property holds a list of fields, such as `measures`, and cannot set it when the property holds a single field.
+
     - **`rows`** - _[array of object]_ - Plain rows (with `items`) shown when this tab is active. Tab rows cannot themselves contain `tabs` or `rows`.
 
       - **`height`** - _[string]_ - Height of the row in px, such as `240px`. Without it, each component takes its default height (300px for a table, 224px for a pivot). A row height below a component's minimum has no effect on it; a table or pivot can go down to 114px, plus the height of its title, description and local filter chips (174px with only a title).
@@ -103,7 +209,7 @@ _[array of object]_ - Refers to all of the rows displayed on the Canvas. Each en
 
       - **`items`** - _[array]_ - List of components to display in the row
 
-  - **`rows`** - _[array of object]_ - Makes this entry a container of rows instead of a plain row. A container keeps related rows together; it has no visual element for viewers, who see its rows as plain rows. The container's `if` applies to everything inside it. Containers hold plain rows (with `items`) and cannot be nested inside a tab or another container.
+  - **`rows`** - _[array of object]_ - Makes this entry a container of rows instead of a plain row. A container keeps related rows together; viewers see its rows as plain rows, unless `frame` is set. The container's `if` and `controls` apply to everything inside it. Containers hold plain rows (with `items`) and cannot be nested inside a tab or another container.
 
     - **`height`** - _[string]_ - Height of the row in px, such as `240px`. Without it, each component takes its default height (300px for a table, 224px for a pivot). A row height below a component's minimum has no effect on it; a table or pivot can go down to 114px, plus the height of its title, description and local filter chips (174px with only a title).
 

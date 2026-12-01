@@ -35,6 +35,7 @@ import {
 import { getAdjustedInterval } from "@rilldata/web-common/lib/time/ranges";
 import {
   formatRillTimeWallClock,
+  getTimeZoneOfRange,
   overrideRillTimeRef,
   parseRillTime,
 } from "@rilldata/web-common/features/dashboards/url-state/time-ranges/parser.ts";
@@ -694,42 +695,11 @@ export class TimeFilterManager implements UrlParamsStore {
     try {
       const parsed = parseRillTime(range);
 
-      const isPeriodToDate =
-        parsed.interval instanceof RillPeriodToGrainInterval;
-
-      const rangeGrainOrder =
-        getGrainOrder(parsed.rangeGrain) - (isPeriodToDate ? 1 : 0);
-
-      const asOfGrainOrder = getGrainOrder(this.truncationGrain);
-
-      const shouldAppendAsOfString =
-        !parsed.asOfLabel && !(parsed.interval instanceof RillIsoInterval);
-
-      if (asOfGrainOrder > rangeGrainOrder && parsed.rangeGrain) {
-        this.truncationGrain = parsed.rangeGrain;
+      const truncationGrain = this.truncationGrainFor(parsed);
+      if (truncationGrain !== this.truncationGrain) {
+        this.truncationGrain = truncationGrain;
       }
-
-      if (shouldAppendAsOfString) {
-        const hasAsOfClause = !!this.parsedTime?.asOfLabel;
-
-        const isTruncationGrainAllowed =
-          getGrainOrder(this.truncationGrain) >=
-          this.metricsViewsProvider.largestMinGrainOrder;
-        const newAsOfString = constructAsOfString(
-          this.ref ?? RillTimeLabel.Latest,
-          ignoreSnap
-            ? undefined
-            : this.truncationGrain
-              ? isTruncationGrainAllowed
-                ? this.truncationGrain
-                : parsed.rangeGrain
-              : (this.metricsViewsProvider.largestMinTimeGrain ??
-                V1TimeGrain.TIME_GRAIN_MINUTE),
-          hasAsOfClause || this.snapToEnd ? this.snapToEnd : true,
-        );
-
-        overrideRillTimeRef(parsed, newAsOfString);
-      }
+      this.appendAsOf(parsed, truncationGrain, ignoreSnap);
 
       // A range picked with a zone of its own switches the selected zone.
       if (parsed.timezone) this.ownTimeZone = parsed.timezone;
@@ -738,6 +708,60 @@ export class TimeFilterManager implements UrlParamsStore {
     } catch {
       // This function is called in a controlled manner and should not throw
     }
+  }
+
+  /**
+   * `range` as picking it here would apply it: with this manager's as-of clause when the range has none of its own.
+   * For a range that reaches a child without going through this menu, such as one picked in a canvas viewer control,
+   * so that it covers the same period as the same range picked here.
+   */
+  public withAsOf(range: string): string {
+    try {
+      const parsed = parseRillTime(range);
+      this.appendAsOf(parsed, this.truncationGrainFor(parsed));
+      return parsed.toString();
+    } catch {
+      return range;
+    }
+  }
+
+  /** The grain an as-of clause for `parsed` truncates to: the current one, unless the range is in a smaller grain. */
+  private truncationGrainFor(parsed: RillTime) {
+    const isPeriodToDate = parsed.interval instanceof RillPeriodToGrainInterval;
+    const rangeGrainOrder =
+      getGrainOrder(parsed.rangeGrain) - (isPeriodToDate ? 1 : 0);
+    return getGrainOrder(this.truncationGrain) > rangeGrainOrder &&
+      parsed.rangeGrain
+      ? parsed.rangeGrain
+      : this.truncationGrain;
+  }
+
+  /** Gives `parsed` the current as-of clause, unless it has one of its own or is an absolute interval. */
+  private appendAsOf(
+    parsed: RillTime,
+    truncationGrain: V1TimeGrain | undefined,
+    ignoreSnap?: boolean,
+  ) {
+    if (parsed.asOfLabel || parsed.interval instanceof RillIsoInterval) return;
+
+    const hasAsOfClause = !!this.parsedTime?.asOfLabel;
+    const isTruncationGrainAllowed =
+      getGrainOrder(truncationGrain) >=
+      this.metricsViewsProvider.largestMinGrainOrder;
+    const newAsOfString = constructAsOfString(
+      this.ref ?? RillTimeLabel.Latest,
+      ignoreSnap
+        ? undefined
+        : truncationGrain
+          ? isTruncationGrainAllowed
+            ? truncationGrain
+            : parsed.rangeGrain
+          : (this.metricsViewsProvider.largestMinTimeGrain ??
+            V1TimeGrain.TIME_GRAIN_MINUTE),
+      hasAsOfClause || this.snapToEnd ? this.snapToEnd : true,
+    );
+
+    overrideRillTimeRef(parsed, newAsOfString);
   }
 
   /**
@@ -1041,14 +1065,5 @@ export class TimeFilterManager implements UrlParamsStore {
       .filter(Boolean) as ComparisonTimeRangeOption[];
     // Custom comparisons are rendered separately by ComparisonTimeRangePicker.
     return filteredOptions;
-  }
-}
-
-function getTimeZoneOfRange(timeRange: string | undefined) {
-  if (!timeRange) return undefined;
-  try {
-    return parseRillTime(timeRange).timezone;
-  } catch {
-    return undefined;
   }
 }

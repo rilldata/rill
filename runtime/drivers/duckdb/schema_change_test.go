@@ -131,15 +131,15 @@ func TestInsertTableAsSelectHandlesReorderedQuotedColumns(t *testing.T) {
 		t.Run(string(strategy), func(t *testing.T) {
 			c := newSchemaChangeTestConnection(t)
 			table := "quoted_" + string(strategy)
-			_, err := c.createTableAsSelect(context.Background(), table, `SELECT 1 AS "Key", 10 AS "Partition Key", 'old' AS "select"`, &createTableOptions{})
+			_, err := c.createTableAsSelect(context.Background(), table, `SELECT 1 AS "Key", 10 AS "Partition Key", 'old' AS "select", 0 AS "Ä", 0 AS "ä"`, &createTableOptions{})
 			require.NoError(t, err)
 
 			opts := schemaChangeInsertOptions(strategy, drivers.OnSchemaChangeFail)
 			opts.UniqueKey = []string{"KEY"}
 			opts.PartitionBy = `"Partition Key"`
-			_, err = c.insertTableAsSelect(context.Background(), table, `SELECT 'new' AS "SELECT", 1 AS "key", 10 AS "partition key"`, opts)
+			_, err = c.insertTableAsSelect(context.Background(), table, `SELECT 20 AS "ä", 'new' AS "SELECT", 1 AS "key", 10 AS "partition key", 10 AS "Ä"`, opts)
 			require.NoError(t, err)
-			requireQueryStrings(t, c, fmt.Sprintf(`SELECT "Key"::VARCHAR, "Partition Key"::VARCHAR, "select" FROM %s`, safeSQLName(table)), [][]string{{"1", "10", "new"}})
+			requireQueryStrings(t, c, fmt.Sprintf(`SELECT "Key"::VARCHAR, "Partition Key"::VARCHAR, "select", "Ä"::VARCHAR, "ä"::VARCHAR FROM %s`, safeSQLName(table)), [][]string{{"1", "10", "new", "10", "20"}})
 		})
 	}
 }

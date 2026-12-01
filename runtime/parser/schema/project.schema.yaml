@@ -2706,7 +2706,24 @@ definitions:
                         description: Width of the component (can be a number or string with unit)
                       if:
                         $ref: '#/definitions/canvas_if_condition'
+                      name:
+                        type: string
+                        description: Stable identifier of the item, used in the URL keys of its controls. Required when the item declares `controls`. Must be unique among the items, tab groups and containers of the canvas.
+                      controls:
+                        $ref: '#/definitions/canvas_controls'
+                      ignore_controls:
+                        description: Set to `true` to keep this item unaffected by every control declared on its container or tab, or list the names of the controls to ignore. The item's own controls always apply. A name that matches no control of the container or tab has no effect.
+                        oneOf:
+                          - type: boolean
+                          - type: array
+                            items:
+                              type: string
                     additionalProperties: true
+                controls:
+                  $ref: '#/definitions/canvas_controls'
+                frame:
+                  type: boolean
+                  description: Shows viewers a frame around the container's controls and rows, so they can see what the controls apply to. Defaults to `false`. Only valid for a container entry.
                 name:
                   type: string
                   description: Stable identifier for a tab group or a container; a tab group also uses it as its deep-link URL key. Defaults to `group-<index>` for a tab group and `container-<index>` for a container if omitted. Names must be unique among the tab groups and containers of the canvas. Only used for tab-group and container entries.
@@ -2724,6 +2741,8 @@ definitions:
                         description: Stable identifier used as the tab's deep-link URL key. Defaults to a slug of the label if omitted.
                       if:
                         $ref: '#/definitions/canvas_if_condition'
+                      controls:
+                        $ref: '#/definitions/canvas_controls'
                       rows:
                         type: array
                         description: Plain rows (with `items`) shown when this tab is active. Tab rows cannot themselves contain `tabs` or `rows`.
@@ -2743,7 +2762,7 @@ definitions:
                     additionalProperties: false
                 rows:
                   type: array
-                  description: Makes this entry a container of rows instead of a plain row. A container keeps related rows together; it has no visual element for viewers, who see its rows as plain rows. The container's `if` applies to everything inside it. Containers hold plain rows (with `items`) and cannot be nested inside a tab or another container.
+                  description: Makes this entry a container of rows instead of a plain row. A container keeps related rows together; viewers see its rows as plain rows, unless `frame` is set. The container's `if` and `controls` apply to everything inside it. Containers hold plain rows (with `items`) and cannot be nested inside a tab or another container.
                   items:
                     type: object
                     properties:
@@ -3085,6 +3104,27 @@ definitions:
           slack:
             channels:
               - '#rill-cloud-alerts'
+      - # Example: To send an email when an AI analysis finds that a condition written in words holds
+        type: alert
+        display_name: Weekly revenue drop
+        # AI alerts must run on a cron schedule of at most once an hour, and can't set `refresh.every`, `refresh.ref_update` or `intervals`.
+        refresh:
+          cron: 0 9 * * *
+          time_zone: America/New_York
+        # AI alerts must set the Rill Cloud user whose access and AI session the analysis runs with.
+        for:
+          user_id: <user-id>
+        # The prompt is the condition; the alert fails, and notifies, when the analysis finds that it holds.
+        data:
+          ai:
+            prompt: Revenue dropped by more than 10% compared with the previous 7 days
+            explore: sales_explore
+            time_range:
+              expression: 7D as of latest/D+1D # the last 7 days with data
+        notify:
+          email:
+            recipients:
+              - jane@example.com
     allOf:
       - title: Properties
         type: object
@@ -5011,7 +5051,7 @@ definitions:
                   start: dir/year=2025/month=03/day=01
       - title: AI Resolver
         type: object
-        description: Uses AI to generate insights and analysis from metrics data. Only available for reports.
+        description: Uses AI to generate insights and analysis from metrics data. Only available for reports and alerts.
         properties:
           ai:
             type: object
@@ -5019,7 +5059,7 @@ definitions:
             properties:
               prompt:
                 type: string
-                description: Custom prompt to guide the AI analysis. If not provided, a default analysis prompt is used.
+                description: Custom prompt to guide the AI analysis. If not provided, a default analysis prompt is used. Required for alerts, where it is the condition that the analysis checks.
               time_range:
                 type: object
                 description: Time range for the analysis period. Use either a Rill time expression or fixed start and end timestamps.
@@ -5076,6 +5116,58 @@ definitions:
                 expression: "7D as of latest/D+1D offset -7D"
               explore: sales_explore
 
+  canvas_controls:
+    type: array
+    description: |
+      Viewer controls: settings that viewers can change. A control applies to the item it is declared on,
+      or to every item in the container or tab it is declared on.
+      When the same thing is set at several levels, the nearest level wins. An item's own control replaces a control of its container or tab that changes the same thing,
+      and a control that is set replaces what the filter bar sets for the same dimension, time range or time grain. A control that isn't set changes nothing.
+      A level can declare only one control per target, e.g. one `time: range` control.
+      Controls cannot be declared on the canvas itself (use the filter bar), on a tab group (declare them on its tabs) or on a plain row.
+    items:
+      type: object
+      description: Set exactly one of `property`, `filter` and `time`.
+      properties:
+        property:
+          type: string
+          description: A property of the item's component whose field (or fields, with `multiple`) viewers choose, such as `measures` or `y.field`. Only valid on an item. Viewers start from the fields the item sets there, which must be among the `options`.
+        filter:
+          type: string
+          description: A dimension that viewers can filter, with the same picker as the filter bar. Applies to items whose metrics view has the dimension. With `multiple`, viewers can also exclude values, paste a list of values or match text.
+        time:
+          type: string
+          enum: [range, grain]
+          description: Lets viewers pick the time range or the time grain of the affected items. Without a `default`, the items keep the time range or grain they would have without the control until a viewer picks one.
+        name:
+          type: string
+          description: Identifier of the control, used in its URL key. Defaults to the target (the dimension name, or the property with `.` replaced by `_`), `time_range` or `time_grain`.
+        label:
+          type: string
+          description: Label shown next to the control.
+        display:
+          type: string
+          enum: [buttons, dropdown]
+          description: How viewers pick the field of a `property` control without `multiple`. By default, up to four options show as buttons and more as a dropdown.
+        options:
+          type: array
+          description: Values viewers can choose from. Required for `property` (measure or dimension names of the item's metrics view) and `time` (time ranges or time grains). For `filter`, an optional list that limits the values on offer and keeps the filter within them; by default every value of the dimension is offered.
+          items:
+            type: string
+        default:
+          description: Default value or values. Only for `filter` (the values to include, or to exclude with `exclude`) and `time`; the default of a `property` control is what the item sets in the property. Several values need `multiple`.
+          oneOf:
+            - type: string
+            - type: array
+              items:
+                type: string
+        exclude:
+          type: boolean
+          description: Makes the `default` of a `filter` control the values to exclude instead of the values to include. Needs `default` and `multiple`.
+        multiple:
+          type: boolean
+          description: Lets viewers select several values. Only for `filter` and `property`. A `filter` control without it holds one value. A `property` control needs it when the property holds a list of fields, such as `measures`, and cannot set it when the property holds a single field.
+      additionalProperties: false
   canvas_if_condition:
     type:
       - string

@@ -10,6 +10,7 @@
   import type { YAMLConfigProvider } from "@rilldata/web-common/features/dashboards/providers/YAMLConfigProvider.svelte.ts";
   import type { MetricsViewsProvider } from "@rilldata/web-common/features/metrics-views/providers/MetricsViewsProvider.svelte.ts";
   import AggregationGrainSelector from "@rilldata/web-common/features/dashboards/time-controls/AggregationGrainSelector.svelte";
+  import PillGroup from "@rilldata/web-common/features/dashboards/time-controls/super-pill/components/PillGroup.svelte";
 
   let {
     timeFilterManager,
@@ -51,7 +52,7 @@
     </Tooltip.Content>
   </Tooltip.Root>
 
-  <div class="wrapper">
+  <PillGroup>
     {#if !hidePan}
       <Nudge
         {canPanLeft}
@@ -74,7 +75,7 @@
       {context}
       {config}
     />
-  </div>
+  </PillGroup>
 
   {#if showComparisonSelector}
     <ComparisonTimeRangePicker
@@ -88,38 +89,3 @@
     <AggregationGrainSelector {timeFilterManager} />
   {/if}
 </div>
-
-<style lang="postcss">
-  .wrapper {
-    @apply flex w-fit;
-    @apply h-[26px] rounded-full;
-    @apply overflow-hidden;
-  }
-
-  /* Match both direct child buttons and buttons inside display:contents wrappers */
-  :global(.wrapper > button),
-  :global(.wrapper > :not(button) > button) {
-    @apply border text-fg-primary -ml-px cursor-pointer;
-    @apply px-2 flex items-center justify-center bg-surface-background;
-  }
-
-  :global(.wrapper > button:first-child),
-  :global(.wrapper > :first-child > button:first-child) {
-    @apply ml-0 pl-2.5 rounded-l-full;
-  }
-
-  :global(.wrapper > button:last-child),
-  :global(.wrapper > :last-child > button:last-child) {
-    @apply pr-2.5 rounded-r-full;
-  }
-
-  :global(.wrapper > button:focus),
-  :global(.wrapper > :not(button) > button:focus) {
-    @apply z-50;
-  }
-
-  :global(.wrapper > button:hover:not(:disabled)),
-  :global(.wrapper > :not(button) > button:hover:not(:disabled)) {
-    @apply bg-surface-hover;
-  }
-</style>

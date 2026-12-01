@@ -586,6 +586,22 @@ function rangeWithinCap(range: string, maxRange: Duration): boolean {
   return d.as("milliseconds") <= maxRange.as("milliseconds");
 }
 
+/**
+ * The option a range picked from a list of options stands for. A menu item sends its parsed
+ * range, which can be written another way than the option it came from.
+ */
+export function optionForRange(options: string[], range: string): string {
+  return (
+    options.find((option) => {
+      try {
+        return parseRillTime(option).toString() === range;
+      } catch {
+        return false;
+      }
+    }) ?? range
+  );
+}
+
 export function bucketYamlRanges(
   yamlRanges: V1ExploreTimeRange[],
   minTimeGrain: V1TimeGrain | undefined,

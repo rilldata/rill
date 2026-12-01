@@ -1161,8 +1161,9 @@ message CanvasRow {
   string condition_expression = 5;
 }
 
-// A named block of rows that viewers see as plain rows.
-// It groups rows so they can be arranged, moved and conditioned together.
+// A named block of rows.
+// It groups rows so they can be arranged, moved and conditioned together, and so viewer controls can apply to all of them.
+// Viewers see its rows as plain rows, unless frame is set.
 message CanvasContainer {
   // Stable identifier of the container.
   // Defaults to "container-<index>" if not provided in the canvas YAML.
@@ -1170,6 +1171,10 @@ message CanvasContainer {
   // Rows in the container. These are always plain rows;
   // a container never holds a tab group or another container.
   repeated CanvasRow rows = 2;
+  // Viewer controls that apply to every item in the container.
+  repeated CanvasControl controls = 3;
+  // If true, viewers see a frame around the container's controls and rows.
+  bool frame = 4;
 }
 
 message CanvasTabGroup {
@@ -1191,6 +1196,8 @@ message CanvasTab {
   // Templated boolean expression from the tab's `if` property.
   // The tab is only shown to viewers for whom it evaluates to true.
   string condition_expression = 4;
+  // Viewer controls that apply to every item in the tab.
+  repeated CanvasControl controls = 5;
 }
 
 message CanvasItem {
@@ -1208,6 +1215,42 @@ message CanvasItem {
   // Templated boolean expression from the item's `if` property.
   // The item is only shown to viewers for whom it evaluates to true.
   string condition_expression = 12;
+  // Stable identifier of the item, used for URL state. Required when the item declares controls.
+  string name = 13;
+  // Viewer controls that apply to this item only.
+  repeated CanvasControl controls = 14;
+  // If true, the item ignores every control declared on its container or tab.
+  bool ignore_all_controls = 15;
+  // Names of the controls of its container or tab that the item ignores.
+  // A name that matches no control there has no effect.
+  repeated string ignore_controls = 16;
+}
+
+// CanvasControl is a viewer-adjustable setting declared on an item, a container or a tab.
+// It applies to the item it is declared on, or to every item in the container or tab it is declared on.
+message CanvasControl {
+  // URL key of the control; unique within the list it is declared in.
+  string name = 1;
+  // Kind of control. One of: "property", "filter", "time_range", "time_grain".
+  // Property controls can only be declared on an item.
+  string kind = 2;
+  // The renderer property path (property) or the dimension name (filter).
+  // Empty for time controls.
+  string target = 3;
+  // Label shown next to the control.
+  string label = 4;
+  // For a property control with one field: how viewers pick it. One of: "buttons", "dropdown".
+  // Empty means buttons for up to four options and a dropdown for more.
+  string display = 9;
+  // Allowed values. For properties: field names. For time kinds: time ranges or grains.
+  // For filters: an optional fixed list; empty means the dimension's values are queried.
+  repeated string options = 5;
+  // Default values. Empty means: the fields the item sets (property), no filter (filter), or inherit from the canvas (time).
+  repeated string default = 6;
+  // For filters: if true, the default values are excluded instead of included.
+  bool exclude = 8;
+  // Whether several values can be selected.
+  bool multiple = 7;
 }
 
 message CanvasPreset {
