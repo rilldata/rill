@@ -16,7 +16,10 @@ import {
   clampColumnWidth,
   type ColumnWidthRole,
 } from "@rilldata/web-common/features/dashboards/pivot/pivot-column-width-utils";
-import { PIVOT_ROW_LIMIT_OPTIONS } from "@rilldata/web-common/features/dashboards/pivot/pivot-constants";
+import {
+  PIVOT_ROW_LIMIT_OPTIONS,
+  pivotTimeColumnOrderOptions,
+} from "@rilldata/web-common/features/dashboards/pivot/pivot-constants";
 import { isTimeDimension } from "@rilldata/web-common/features/dashboards/pivot/pivot-utils";
 import type {
   PivotDataStoreConfig,
@@ -194,16 +197,6 @@ export interface TableSpec
 export { default as Pivot } from "./CanvasPivotDisplay.svelte";
 
 import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
-
-function timeColumnOrderOptions(): {
-  value: PivotTimeColumnOrder;
-  label: string;
-}[] {
-  return [
-    { value: "asc", label: m.dashboard_time_columns_oldest_first() },
-    { value: "desc", label: m.dashboard_time_columns_newest_first() },
-  ];
-}
 
 function totalsRowPositionOptions(): {
   value: PivotTotalsRowPosition;
@@ -668,7 +661,7 @@ export class PivotCanvasComponent extends BaseCanvasComponent<
             label: m.canvas_time_column_order_label(),
             meta: {
               default: "asc",
-              options: timeColumnOrderOptions(),
+              options: pivotTimeColumnOrderOptions(),
             },
             showInUI: hasTimeColumns,
           },

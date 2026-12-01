@@ -204,8 +204,6 @@
             measureName,
             fmt,
           )}
-        setTimeColumnOrder={(order) =>
-          metricsExplorerStore.setPivotTimeColumnOrder($exploreName, order)}
         {lowerIsBetterMap}
         ephemeralMeasures={$dashboardStore.ephemeralMeasures}
         onEditEphemeralMeasure={(id) => {
@@ -247,6 +245,8 @@
             totals.showTotalsColumn,
             totals.showTotalsRow,
           )}
+        setTimeColumnOrder={(order) =>
+          metricsExplorerStore.setPivotTimeColumnOrder($exploreName, order)}
         setTotalsRowPosition={(position) =>
           metricsExplorerStore.setPivotTotalsRowPosition(
             $exploreName,

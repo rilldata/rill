@@ -1,3 +1,6 @@
+import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
+import type { PivotTimeColumnOrder } from "./types";
+
 export const SHOW_MORE_BUTTON = "__rill_type_SHOW_MORE_BUTTON";
 export const LOADING_CELL = "__rill_type_LOADING_CELL";
 // Row id of the grand-totals row. It is rendered from a standalone tanstack row
@@ -27,6 +30,20 @@ export const MAX_PIVOT_COMPARISON_MEASURES = 20;
  * undefined represents unlimited rows (displayed as "All" in the UI)
  */
 export const PIVOT_ROW_LIMIT_OPTIONS = [5, 10, 25, 50, 100] as const;
+
+/**
+ * Choices for the order of the time columns, shared by the explore pivot
+ * toolbar and the canvas pivot inspector.
+ */
+export function pivotTimeColumnOrderOptions(): {
+  value: PivotTimeColumnOrder;
+  label: string;
+}[] {
+  return [
+    { value: "asc", label: m.dashboard_time_columns_oldest_first() },
+    { value: "desc", label: m.dashboard_time_columns_newest_first() },
+  ];
+}
 
 /**
  * Calculates the effective row limit to apply for a query based on the configured

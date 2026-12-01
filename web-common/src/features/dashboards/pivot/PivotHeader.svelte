@@ -12,7 +12,6 @@
     type PivotChipData,
     type PivotMeasureFormatting,
     type PivotState,
-    type PivotTimeColumnOrder,
   } from "./types";
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
 
@@ -22,9 +21,6 @@
   export let setMeasureFormatting:
     | ((measureName: string, fmt: PivotMeasureFormatting | null) => void)
     | undefined = undefined;
-  export let setTimeColumnOrder:
-    | ((order: PivotTimeColumnOrder) => void)
-    | undefined = undefined;
   export let lowerIsBetterMap: Record<string, boolean> = {};
   export let ephemeralMeasures: EphemeralMeasureDef[] | undefined = undefined;
   export let onEditEphemeralMeasure: ((id: string) => void) | undefined =
@@ -32,13 +28,7 @@
   export let onDeleteEphemeralMeasure: ((id: string) => void) | undefined =
     undefined;
 
-  $: ({
-    rows,
-    columns,
-    tableMode,
-    measureFormatting,
-    timeColumnOrder = "asc",
-  } = pivotState);
+  $: ({ rows, columns, tableMode, measureFormatting } = pivotState);
   $: ephemeralMeasureNames = new Set(
     ephemeralMeasures?.map((def) => def.name) ?? [],
   );
@@ -96,8 +86,6 @@
       onUpdate={updateColumn}
       {measureFormatting}
       {setMeasureFormatting}
-      {timeColumnOrder}
-      setTimeColumnOrder={isFlat ? undefined : setTimeColumnOrder}
       {lowerIsBetterMap}
       {ephemeralMeasureNames}
       {onEditEphemeralMeasure}
