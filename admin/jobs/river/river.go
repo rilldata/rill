@@ -263,6 +263,12 @@ func (c *Client) Work(ctx context.Context) error {
 	return nil
 }
 
+// RiverClient returns the underlying river client.
+// Tests that call a worker's Work method directly use it to give the worker the context river would (see rivertest.WorkContext).
+func (c *Client) RiverClient() *river.Client[pgx.Tx] {
+	return c.riverClient
+}
+
 func (c *Client) CancelJob(ctx context.Context, jobID int64) error {
 	_, err := c.riverClient.JobCancel(ctx, jobID)
 	if err != nil {
