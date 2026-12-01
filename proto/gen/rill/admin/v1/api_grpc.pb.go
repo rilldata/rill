@@ -485,6 +485,7 @@ type AdminServiceClient interface {
 	// RevokeServiceAuthToken revoke a service's access token
 	RevokeServiceAuthToken(ctx context.Context, in *RevokeServiceAuthTokenRequest, opts ...grpc.CallOption) (*RevokeServiceAuthTokenResponse, error)
 	// IssueMagicAuthToken creates a "magic" auth token that provides limited access to a specific filtered dashboard in a specific project.
+	// It fails with FailedPrecondition when the project's org has turned off public URLs (see Organization.disable_public_urls).
 	IssueMagicAuthToken(ctx context.Context, in *IssueMagicAuthTokenRequest, opts ...grpc.CallOption) (*IssueMagicAuthTokenResponse, error)
 	// ListMagicAuthTokens lists all the magic auth tokens for a specific project.
 	ListMagicAuthTokens(ctx context.Context, in *ListMagicAuthTokensRequest, opts ...grpc.CallOption) (*ListMagicAuthTokensResponse, error)
@@ -2671,6 +2672,7 @@ type AdminServiceServer interface {
 	// RevokeServiceAuthToken revoke a service's access token
 	RevokeServiceAuthToken(context.Context, *RevokeServiceAuthTokenRequest) (*RevokeServiceAuthTokenResponse, error)
 	// IssueMagicAuthToken creates a "magic" auth token that provides limited access to a specific filtered dashboard in a specific project.
+	// It fails with FailedPrecondition when the project's org has turned off public URLs (see Organization.disable_public_urls).
 	IssueMagicAuthToken(context.Context, *IssueMagicAuthTokenRequest) (*IssueMagicAuthTokenResponse, error)
 	// ListMagicAuthTokens lists all the magic auth tokens for a specific project.
 	ListMagicAuthTokens(context.Context, *ListMagicAuthTokensRequest) (*ListMagicAuthTokensResponse, error)

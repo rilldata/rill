@@ -181,6 +181,9 @@ func (s *Server) UpdateOrganization(ctx context.Context, req *adminv1.UpdateOrga
 	if req.DisableProjectDomainAccess != nil {
 		observability.AddRequestAttributes(ctx, attribute.Bool("args.disable_project_domain_access", *req.DisableProjectDomainAccess))
 	}
+	if req.DisablePublicUrls != nil {
+		observability.AddRequestAttributes(ctx, attribute.Bool("args.disable_public_urls", *req.DisablePublicUrls))
+	}
 	if req.DisplayName != nil {
 		observability.AddRequestAttributes(ctx, attribute.String("args.display_name", *req.DisplayName))
 	}
@@ -258,6 +261,7 @@ func (s *Server) UpdateOrganization(ctx context.Context, req *adminv1.UpdateOrga
 		DefaultProjectRoleID:                defaultProjectRoleID,
 		DefaultProvisioner:                  org.DefaultProvisioner,
 		DisableProjectDomainAccess:          req.DisableProjectDomainAccess,
+		DisablePublicURLs:                   req.DisablePublicUrls,
 		QuotaProjects:                       org.QuotaProjects,
 		QuotaDeployments:                    org.QuotaDeployments,
 		QuotaSlotsTotal:                     org.QuotaSlotsTotal,
@@ -1061,6 +1065,7 @@ func (s *Server) SudoUpdateOrganizationQuotas(ctx context.Context, req *adminv1.
 		DefaultProjectRoleID:                org.DefaultProjectRoleID,
 		DefaultProvisioner:                  org.DefaultProvisioner,
 		DisableProjectDomainAccess:          nil,
+		DisablePublicURLs:                   nil,
 		QuotaProjects:                       int(valOrDefault(req.Projects, int32(org.QuotaProjects))),
 		QuotaDeployments:                    int(valOrDefault(req.Deployments, int32(org.QuotaDeployments))),
 		QuotaSlotsTotal:                     int(valOrDefault(req.SlotsTotal, int32(org.QuotaSlotsTotal))),
@@ -1114,6 +1119,7 @@ func (s *Server) SudoUpdateOrganizationCustomDomain(ctx context.Context, req *ad
 		DefaultProjectRoleID:                org.DefaultProjectRoleID,
 		DefaultProvisioner:                  org.DefaultProvisioner,
 		DisableProjectDomainAccess:          nil,
+		DisablePublicURLs:                   nil,
 		QuotaProjects:                       org.QuotaProjects,
 		QuotaDeployments:                    org.QuotaDeployments,
 		QuotaSlotsTotal:                     org.QuotaSlotsTotal,
@@ -1177,6 +1183,7 @@ func (s *Server) SudoUpdateOrganizationDefaultProvisioner(ctx context.Context, r
 		DefaultProjectRoleID:                org.DefaultProjectRoleID,
 		DefaultProvisioner:                  req.DefaultProvisioner,
 		DisableProjectDomainAccess:          nil,
+		DisablePublicURLs:                   nil,
 		QuotaProjects:                       org.QuotaProjects,
 		QuotaDeployments:                    org.QuotaDeployments,
 		QuotaSlotsTotal:                     org.QuotaSlotsTotal,
@@ -1258,6 +1265,7 @@ func (s *Server) organizationToDTO(o *database.Organization, privileged bool) *a
 		CustomDomain:               o.CustomDomain,
 		DefaultProjectRoleId:       defaultProjectRoleID,
 		DisableProjectDomainAccess: o.DisableProjectDomainAccess,
+		DisablePublicUrls:          o.DisablePublicURLs,
 		Quotas: &adminv1.OrganizationQuotas{
 			Projects:                       int32(o.QuotaProjects),
 			Deployments:                    int32(o.QuotaDeployments),

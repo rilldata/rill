@@ -211,3 +211,85 @@ func TestGetCurrentMagicAuthTokenInternal(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, cur.Locked)
 }
+
+// An org that turns off public URLs refuses new ones, while the ones it already has keep working until they are revoked.
+func TestMagicAuthTokensDisabledForOrg(t *testing.T) {
+	ctx := context.Background()
+	fix := testadmin.New(t)
+
+	_, admin := fix.NewUser(t)
+	org, err := admin.CreateOrganization(ctx, &adminv1.CreateOrganizationRequest{Name: randomName()})
+	require.NoError(t, err)
+	require.False(t, org.Organization.DisablePublicUrls)
+	proj, err := admin.CreateProject(ctx, &adminv1.CreateProjectRequest{
+		Org:        org.Organization.Name,
+		Project:    "proj1",
+		ProdSlots:  1,
+		SkipDeploy: true,
+	})
+	require.NoError(t, err)
+	issueReq := &adminv1.IssueMagicAuthTokenRequest{
+		Org:       org.Organization.Name,
+		Project:   proj.Project.Name,
+		Resources: []*adminv1.ResourceName{{Type: "rill.runtime.v1.Explore", Name: "explore1"}},
+	}
+
+	// A project editor who is not an org member (a guest) creates a password-protected public URL before the setting is turned on.
+	editorUser, editor := fix.NewUser(t)
+	_, err = admin.AddProjectMemberUser(ctx, &adminv1.AddProjectMemberUserRequest{
+		Org:     org.Organization.Name,
+		Project: proj.Project.Name,
+		Email:   editorUser.Email,
+		Role:    database.ProjectRoleNameEditor,
+	})
+	require.NoError(t, err)
+	existing, err := editor.IssueMagicAuthToken(ctx, &adminv1.IssueMagicAuthTokenRequest{
+		Org:       issueReq.Org,
+		Project:   issueReq.Project,
+		Resources: issueReq.Resources,
+		Password:  "correct horse",
+	})
+	require.NoError(t, err)
+
+	// The org admin turns off public URLs; an unrelated update later doesn't turn them back on.
+	updRes, err := admin.UpdateOrganization(ctx, &adminv1.UpdateOrganizationRequest{Org: org.Organization.Name, DisablePublicUrls: proto.Bool(true)})
+	require.NoError(t, err)
+	require.True(t, updRes.Organization.DisablePublicUrls)
+	_, err = admin.UpdateOrganization(ctx, &adminv1.UpdateOrganizationRequest{Org: org.Organization.Name, Description: proto.String("Updated")})
+	require.NoError(t, err)
+
+	// The guest editor sees the setting (the UI hides the create option with it), and new public URLs are refused for both users.
+	getRes, err := editor.GetOrganization(ctx, &adminv1.GetOrganizationRequest{Org: org.Organization.Name})
+	require.NoError(t, err)
+	require.True(t, getRes.Organization.DisablePublicUrls)
+	_, err = editor.IssueMagicAuthToken(ctx, issueReq)
+	require.Equal(t, codes.FailedPrecondition, status.Code(err))
+	_, err = admin.IssueMagicAuthToken(ctx, issueReq)
+	require.Equal(t, codes.FailedPrecondition, status.Code(err))
+
+	// The existing public URL still works and is still listed.
+	session, err := fix.NewClient(t, existing.Token).UnlockMagicAuthToken(ctx, &adminv1.UnlockMagicAuthTokenRequest{Password: "correct horse"})
+	require.NoError(t, err)
+	_, err = fix.NewClient(t, session.SessionToken).GetProject(ctx, &adminv1.GetProjectRequest{Org: org.Organization.Name, Project: proj.Project.Name})
+	require.NoError(t, err)
+	listRes, err := editor.ListMagicAuthTokens(ctx, &adminv1.ListMagicAuthTokensRequest{Org: org.Organization.Name, Project: proj.Project.Name})
+	require.NoError(t, err)
+	require.Len(t, listRes.Tokens, 1)
+	tokenID := listRes.Tokens[0].Id
+
+	// It can be renamed and given a new password, but its password can't be removed, which would open it to anyone with the link.
+	_, err = editor.UpdateMagicAuthToken(ctx, &adminv1.UpdateMagicAuthTokenRequest{TokenId: tokenID, DisplayName: proto.String("Renamed"), Password: proto.String("new password")})
+	require.NoError(t, err)
+	_, err = editor.UpdateMagicAuthToken(ctx, &adminv1.UpdateMagicAuthTokenRequest{TokenId: tokenID, RemovePassword: true})
+	require.Equal(t, codes.FailedPrecondition, status.Code(err))
+
+	// Its creator can still revoke it.
+	_, err = editor.RevokeMagicAuthToken(ctx, &adminv1.RevokeMagicAuthTokenRequest{TokenId: tokenID})
+	require.NoError(t, err)
+
+	// Turning public URLs back on allows new ones again.
+	_, err = admin.UpdateOrganization(ctx, &adminv1.UpdateOrganizationRequest{Org: org.Organization.Name, DisablePublicUrls: proto.Bool(false)})
+	require.NoError(t, err)
+	_, err = editor.IssueMagicAuthToken(ctx, issueReq)
+	require.NoError(t, err)
+}

@@ -24,6 +24,9 @@ import (
 
 const magicAuthTokenFilterMaxSize = 1024
 
+// errPublicURLsDisabled is the error message for requests that an org with Organization.DisablePublicURLs refuses.
+const errPublicURLsDisabled = "public URLs are turned off for this organization"
+
 // magicAuthTokenSessionTTL is the validity of a session issued by UnlockMagicAuthToken.
 // A session also expires when the magic auth token it belongs to expires.
 const magicAuthTokenSessionTTL = 24 * time.Hour
@@ -49,6 +52,11 @@ func (s *Server) IssueMagicAuthToken(ctx context.Context, req *adminv1.IssueMagi
 	projPerms := claims.ProjectPermissions(ctx, proj.OrganizationID, proj.ID)
 	if !projPerms.CreateMagicAuthTokens {
 		return nil, status.Error(codes.PermissionDenied, "not allowed to create a magic auth token")
+	}
+
+	// Internal tokens for report and alert emails are issued by the admin service directly, so this only refuses public URLs.
+	if org.DisablePublicURLs {
+		return nil, status.Error(codes.FailedPrecondition, errPublicURLsDisabled)
 	}
 
 	if req.ResourceName != "" && req.ResourceType != "" { // nolint:staticcheck // for backwards compatibility
@@ -314,6 +322,11 @@ func (s *Server) UpdateMagicAuthToken(ctx context.Context, req *adminv1.UpdateMa
 		if !projPerms.CreateMagicAuthTokens || !isCreator {
 			return nil, status.Error(codes.PermissionDenied, "not allowed to update this magic auth token")
 		}
+	}
+
+	// Removing the password opens the public URL to anyone with the link, which the org has turned off.
+	if req.RemovePassword && org.DisablePublicURLs {
+		return nil, status.Error(codes.FailedPrecondition, errPublicURLsDisabled)
 	}
 
 	// Hash the new password before the transaction, so the token's row is not locked while bcrypt runs.

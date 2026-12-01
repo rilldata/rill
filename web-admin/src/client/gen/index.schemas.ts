@@ -1125,6 +1125,9 @@ export interface V1Organization {
   /** When true, project admins can't add new email domain access rules to the org's projects (see CreateProjectWhitelistedDomain).
 Rules a project already has keep adding users. */
   disableProjectDomainAccess?: boolean;
+  /** When true, new public URLs (magic auth tokens) can't be created in the org's projects (see IssueMagicAuthToken).
+Public URLs that already exist keep working. */
+  disablePublicUrls?: boolean;
   defaultProvisioner?: string;
   quotas?: V1OrganizationQuotas;
   billingCustomerId?: string;
@@ -2033,7 +2036,8 @@ export type AdminServiceUpdateMagicAuthTokenBody = {
   displayName?: string;
   /** New password (at least 8 characters, at most 72 UTF-8 bytes). Replaces the existing password and invalidates existing sessions. Unchanged if not set. */
   password?: string;
-  /** Removes the password. Can't be combined with password. */
+  /** Removes the password. Can't be combined with password.
+Fails with FailedPrecondition when the project's org has turned off public URLs (see Organization.disable_public_urls). */
   removePassword?: boolean;
 };
 
@@ -2057,6 +2061,7 @@ export type AdminServiceUpdateOrganizationBody = {
   defaultProjectRole?: string;
   billingEmail?: string;
   disableProjectDomainAccess?: boolean;
+  disablePublicUrls?: boolean;
 };
 
 export type AdminServiceGetBillingCreditBalanceParams = {

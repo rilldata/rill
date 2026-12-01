@@ -30,6 +30,18 @@ func TestOrg(t *testing.T) {
 	require.Contains(t, res.Output, org1)
 	require.Contains(t, res.Output, desc1)
 
+	// Check public URLs can be turned off and back on
+	res = u1.Run(t, "org", "edit", org1, "--disable-public-urls")
+	require.Equal(t, 0, res.ExitCode)
+	org, err := adm.Admin.DB.FindOrganizationByName(t.Context(), org1)
+	require.NoError(t, err)
+	require.True(t, org.DisablePublicURLs)
+	res = u1.Run(t, "org", "edit", org1, "--disable-public-urls=false")
+	require.Equal(t, 0, res.ExitCode)
+	org, err = adm.Admin.DB.FindOrganizationByName(t.Context(), org1)
+	require.NoError(t, err)
+	require.False(t, org.DisablePublicURLs)
+
 	// Check the default project role can be set on its own.
 	// This flag used to not count towards the "at least one flag must be set" check.
 	res = u1.Run(t, "org", "edit", org1, "--default-project-role", "editor")
