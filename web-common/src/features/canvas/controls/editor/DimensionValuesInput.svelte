@@ -63,10 +63,15 @@
       : (choices ?? []).filter((c) =>
           c.toLowerCase().includes(searchText.toLowerCase()),
         );
-    return [
+    // The values already picked come first, so they don't hide among hundreds of others.
+    const all = [
       ...new Set(
         found.filter((v) => v !== null && v !== undefined).map(String),
       ),
+    ];
+    return [
+      ...all.filter((v) => values.includes(v)),
+      ...all.filter((v) => !values.includes(v)),
     ];
   });
 
@@ -113,7 +118,10 @@
         placeholder={m.canvas_control_search()}
         aria-label={m.canvas_control_search()}
         bind:value={searchText}
-        onkeydown={(e) => e.stopPropagation()}
+        onkeydown={(e) => {
+          // Typing must not move through the menu's items, but Escape still closes it.
+          if (e.key !== "Escape") e.stopPropagation();
+        }}
       />
       {#if queried && $searchQuery.isLoading}
         <div role="status" class="note">{m.common_loading()}</div>

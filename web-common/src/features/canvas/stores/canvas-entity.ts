@@ -1,5 +1,8 @@
 import { saveControlDefaults } from "@rilldata/web-common/features/canvas/controls/control-edit";
-import { ControlsManager } from "@rilldata/web-common/features/canvas/controls/controls-manager";
+import {
+  CONTROL_URL_PREFIX,
+  ControlsManager,
+} from "@rilldata/web-common/features/canvas/controls/controls-manager";
 import { trackControlUse } from "@rilldata/web-common/features/canvas/controls/track";
 import { BehaviourEventAction } from "@rilldata/web-common/metrics/service/BehaviourEventTypes";
 import { featureFlags } from "@rilldata/web-common/features/feature-flags";
@@ -174,6 +177,8 @@ export class CanvasEntity {
   firstTimeLoad = true;
   // The canvas spec processSpec last handled, to tell which viewer controls an edit changed.
   private processedSpec: V1CanvasSpec | undefined;
+  // Whether the canvas has handled the URL it opened on, with its spec in.
+  private openedOnUrl = false;
   // URL keys of the viewer controls whose values "Save as default" just wrote to the YAML.
   // Their URL values go once the canvas comes back with the new defaults.
   private savedControlKeys: string[] = [];
@@ -542,6 +547,8 @@ export class CanvasEntity {
     if (!isolated && visited) {
       this.saveSnapshot(searchParams.toString());
     }
+    // The canvas has opened on its URL once its spec, which holds the defaults, is in.
+    if (this.processedSpec) this.openedOnUrl = true;
     this.expressionFilterManager.storeSync.setUrlParams(searchParams);
     this.timeFilterManager.storeSync.setUrlParams(searchParams);
     this.applyTabsFromURL(searchParams);
@@ -721,6 +728,23 @@ export class CanvasEntity {
 
       await goto(pathname, { replaceState: true });
       return true;
+    } else if (
+      [...searchParams.keys()].every((key) =>
+        key.startsWith(CONTROL_URL_PREFIX),
+      ) &&
+      // Only the link the canvas opened on: later URLs come from the viewer's own changes, or
+      // are reports of an earlier URL, which a merge would bring control values back into.
+      !this.openedOnUrl
+    ) {
+      // A link with viewer control values only, such as one written by hand, opens on the
+      // canvas's defaults with those controls set, as a link with no params opens on the defaults.
+      const defaults = get(this.defaultUrlParamsStore);
+      if (defaults.size) {
+        const params = new URLSearchParams(defaults);
+        for (const [key, value] of searchParams) params.set(key, value);
+        await goto(`?${params.toString()}`, { replaceState: true });
+        return true;
+      }
     }
   };
 

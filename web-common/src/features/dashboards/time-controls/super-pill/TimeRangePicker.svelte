@@ -45,12 +45,22 @@
     yamlConfigProvider,
     context,
     config,
+    choices = undefined,
   }: {
     timeFilterManager: TimeFilterManager;
     metricsViewsProvider: MetricsViewsProvider;
     yamlConfigProvider: YAMLConfigProvider;
     context: string;
     config: TimeFiltersConfig;
+    // Set for a canvas viewer control: the picker offers only these ranges, and inheriting when
+    // `config.showInheritRange` is set, and hands a pick to `onSelect` (null to inherit) instead
+    // of changing `timeFilterManager`, whose time it still shows. Search, custom dates, the zone,
+    // the time axis and the "as of" setting are left out: those stay the canvas's.
+    choices?: {
+      ranges: string[];
+      inherits: boolean;
+      onSelect: (range: string | null) => void;
+    };
   } = $props();
   let {
     showTimeDimensionSelector = false,
@@ -92,7 +102,12 @@
   );
 
   let rangeBuckets = $derived(
-    bucketYamlRanges(timeRanges, largestMinTimeGrain, true, maxQueryTimeRange),
+    bucketYamlRanges(
+      choices ? choices.ranges.map((range) => ({ range })) : timeRanges,
+      largestMinTimeGrain,
+      true,
+      maxQueryTimeRange,
+    ),
   );
 
   let timeDimensions = $derived(
@@ -124,7 +139,9 @@
   );
   let dateTimeAnchor = $derived(returnAnchor(ref, timeZone));
 
-  let inheritedTimeRange = $derived(urlTimeRange === INHERIT_TIME_RANGE_ALIAS);
+  let inheritedTimeRange = $derived(
+    choices ? choices.inherits : urlTimeRange === INHERIT_TIME_RANGE_ALIAS,
+  );
 
   let usingLegacyTime = $derived(parsedTime?.isOldFormat);
   let hideTruncationSelector = $derived(
@@ -155,6 +172,10 @@
 
   function onSelectRange(range: string, ignoreSnap?: boolean) {
     open = false;
+    if (choices) {
+      choices.onSelect(range === INHERIT_TIME_RANGE_ALIAS ? null : range);
+      return;
+    }
     void timeFilterManager.onSelectRange(range, ignoreSnap);
   }
 
@@ -173,7 +194,8 @@
 
 <svelte:window
   onkeydown={(e) => {
-    if (e.metaKey && e.key === "k") {
+    // The shortcut opens the filter bar's picker, not a control's.
+    if (!choices && e.metaKey && e.key === "k") {
       open = !open;
     }
   }}
@@ -252,24 +274,26 @@
     align="start"
     class="p-0 w-fit overflow-hidden flex flex-col"
   >
-    <TimeRangeSearch
-      inError={!parsedTime && !!timeString && !usingLegacyTime}
-      width={showCalendarPicker ? 456 : 224}
-      {context}
-      {timeString}
-      bind:searchValue
-      {onSelectRange}
-    />
+    {#if !choices}
+      <TimeRangeSearch
+        inError={!parsedTime && !!timeString && !usingLegacyTime}
+        width={showCalendarPicker ? 456 : 224}
+        {context}
+        {timeString}
+        bind:searchValue
+        {onSelectRange}
+      />
+    {/if}
 
     <div
       class="flex w-56 max-h-fit"
       class:!w-[456px]={showCalendarPicker}
-      style:height="470px"
+      style:height={choices ? undefined : "470px"}
     >
       <div
         class="flex flex-col w-56 overflow-y-auto overflow-x-hidden flex-none py-1"
       >
-        <div class="overflow-x-hidden">
+        <div class="overflow-x-hidden" class:choice-list={!!choices}>
           {#if showInheritRange}
             <InheritTimeRangeOption
               inherited={inheritedTimeRange}
@@ -301,7 +325,7 @@
             onClick={(r) => void onSelectRange(r, true)}
           />
 
-          {#if allTimeAllowed}
+          {#if choices ? rangeBuckets.allTime : allTimeAllowed}
             <div class="w-full h-fit px-1">
               <button
                 type="button"
@@ -317,7 +341,7 @@
           {/if}
         </div>
 
-        {#if allowCustomTimeRange}
+        {#if allowCustomTimeRange && !choices}
           <div class="w-full h-fit px-1">
             <div class="h-px w-full bg-border my-1"></div>
             <button
@@ -340,7 +364,7 @@
           </div>
         {/if}
 
-        {#if !lockTimeZone}
+        {#if !lockTimeZone && !choices}
           <div class="w-full h-fit px-1">
             <div class="h-px w-full bg-border my-1"></div>
 
@@ -386,7 +410,7 @@
           </div>
         {/if}
 
-        {#if showTimeDimensionSelector && timeDimensions.length > 1}
+        {#if showTimeDimensionSelector && timeDimensions.length > 1 && !choices}
           <div class="w-full h-fit px-1">
             <div class="h-px w-full bg-border my-1"></div>
 
@@ -479,7 +503,7 @@
   </Popover.Content>
 </Popover.Root>
 
-{#if dateTimeAnchor && !hideTruncationSelector}
+{#if dateTimeAnchor && !hideTruncationSelector && !choices}
   <TruncationSelector
     {dateTimeAnchor}
     grain={truncationGrain}
@@ -508,5 +532,10 @@
 
   .item:hover {
     @apply bg-surface-hover text-fg-primary;
+  }
+
+  /* Each group of ranges ends with a divider; a short list of choices has nothing after its last group. */
+  .choice-list > :global(:last-child > .h-px:last-child) {
+    @apply hidden;
   }
 </style>

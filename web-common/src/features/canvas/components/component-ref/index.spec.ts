@@ -40,7 +40,11 @@ describe("ComponentRefComponent", () => {
     const parent = {
       allowUnvalidatedSpec: false,
       exportMode: writable(false),
-      controls: { forPath: () => writable([]) },
+      controls: {
+        forPath: () => writable([]),
+        unsetForPath: () => writable([]),
+        enabled: writable(true),
+      },
       metricsView: {
         getMetricsViewFromName: () => writable({ metricsView: undefined }),
       },

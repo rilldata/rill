@@ -109,6 +109,7 @@ type canvasControlYAML struct {
 	Label    string    `yaml:"label"`
 	Options  []string  `yaml:"options"`
 	Default  yaml.Node `yaml:"default"` // Scalar or list
+	Exclude  bool      `yaml:"exclude"` // Filters only: the default values are excluded instead of included
 	Multiple bool      `yaml:"multiple"`
 }
 

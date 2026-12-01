@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { applyControlFilters } from "@rilldata/web-common/features/canvas/controls/apply-filters";
   import ComponentError from "@rilldata/web-common/features/components/ComponentError.svelte";
   import { splitPivotChips } from "@rilldata/web-common/features/dashboards/pivot/pivot-utils";
   import PivotColumnTruncationNotice from "@rilldata/web-common/features/dashboards/pivot/PivotColumnTruncationNotice.svelte";
@@ -75,11 +76,14 @@
   $: metricsViewName = $spec?.metrics_view;
   $: selfFilteredDimensions = component.selfFilteredDimensions;
 
+  // The filter bar's filter, with the filter controls in effect for this widget applied, so
+  // a selection made through a control shows like one made through the filter bar.
   $: whereFilterStore = derived(
-    filterManager.exprByMetricsViewStore,
-    (filterMap) => {
-      return metricsViewName ? filterMap[metricsViewName] : undefined;
-    },
+    [filterManager.exprByMetricsViewStore, component.controls],
+    ([filterMap, controls]) =>
+      metricsViewName
+        ? applyControlFilters(filterMap[metricsViewName], controls, () => true)
+        : undefined,
   );
 
   // Create click-to-filter orchestration; recreated when inputs become available
@@ -94,7 +98,7 @@
       clickToFilter = createPivotClickToFilter({
         pivotConfig,
         pivotDataStore,
-        filterManager,
+        filterManager: component,
         componentId,
         activeComponent: canvasEntity.activeComponent,
         selfFilteredDimensions,

@@ -4919,6 +4919,9 @@ definitions:
         items:
           type: string
         description: 'Default values. Empty means: the fields the item sets (property), no filter (filter), or inherit from the canvas (time).'
+      exclude:
+        type: boolean
+        description: 'For filters: if true, the default values are excluded instead of included.'
       multiple:
         type: boolean
         description: Whether several values can be selected.

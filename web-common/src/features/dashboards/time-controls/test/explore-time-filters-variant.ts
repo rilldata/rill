@@ -52,11 +52,8 @@ const pageURLForInitialState = (grain: string) =>
     ["sort_type", "percent"],
     ["sort_dir", "ASC"],
   ]).toString();
+// The preset's grain holds while the range resolves, so the dashboard loads on it directly.
 const PageURLForInitialState = pageURLForInitialState("day");
-// Explore derives the grain of a range from its resolved start and end, which a component test does
-// not resolve, so the dashboard loads on the smallest grain and the time filter then corrects it to
-// the grain of the range.
-const PageURLBeforeGrainIsResolved = pageURLForInitialState("minute");
 
 /** The label of the range the dashboard loads with, which is what the picker shows on render. */
 const DefaultTimeRangeLabel = /Last 7 days/;
@@ -116,10 +113,7 @@ export function useExploreTimeFiltersVariant(
   return {
     initialUrlSearch: PageURLForInitialState,
     // The preset lands in the url as soon as the dashboard loads.
-    initialUrlSearchHistory: [
-      PageURLBeforeGrainIsResolved,
-      PageURLForInitialState,
-    ],
+    initialUrlSearchHistory: [PageURLForInitialState],
 
     urlSearchWithTimeParams: (
       timeParams: Record<string, string | undefined>,

@@ -6312,6 +6312,13 @@ export class CanvasControl extends Message<CanvasControl> {
   default: string[] = [];
 
   /**
+   * For filters: if true, the default values are excluded instead of included.
+   *
+   * @generated from field: bool exclude = 8;
+   */
+  exclude = false;
+
+  /**
    * Whether several values can be selected.
    *
    * @generated from field: bool multiple = 7;
@@ -6332,6 +6339,7 @@ export class CanvasControl extends Message<CanvasControl> {
     { no: 4, name: "label", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 5, name: "options", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
     { no: 6, name: "default", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
+    { no: 8, name: "exclude", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
     { no: 7, name: "multiple", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
   ]);
 

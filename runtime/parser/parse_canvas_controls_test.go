@@ -31,9 +31,13 @@ func TestParseCanvasControls(t *testing.T) {
   default: P7D
 - time: grain
   options: [day, week]
+- filter: account
+  multiple: true
+  default: [test, internal]
+  exclude: true
 `, true)
 	require.NoError(t, err)
-	require.Len(t, got, 5)
+	require.Len(t, got, 6)
 	require.Equal(t, "property", got[0].Kind)
 	require.Equal(t, "y.field", got[0].Target)
 	require.Equal(t, "y_field", got[0].Name)
@@ -41,9 +45,12 @@ func TestParseCanvasControls(t *testing.T) {
 	require.Equal(t, "row_dimensions", got[1].Name)
 	require.True(t, got[1].Multiple)
 	require.Equal(t, []string{"Google", "Meta"}, got[2].Default)
+	require.False(t, got[2].Exclude)
 	require.Equal(t, "time_range", got[3].Name)
 	require.Equal(t, []string{"P7D"}, got[3].Default)
 	require.Equal(t, "time_grain", got[4].Kind)
+	require.Equal(t, []string{"test", "internal"}, got[5].Default)
+	require.True(t, got[5].Exclude)
 }
 
 func TestParseCanvasControlsErrors(t *testing.T) {
@@ -62,6 +69,9 @@ func TestParseCanvasControlsErrors(t *testing.T) {
 		{"bad grain", `[{time: grain, options: [fortnight]}]`, "invalid time grain", true},
 		{"several defaults", `[{filter: a, default: [x, y]}]`, "'multiple' is not set", true},
 		{"default not an option", `[{filter: a, options: [x], default: y}]`, "is not one of the 'options'", true},
+		{"exclude off a filter", `[{time: range, options: [P7D], default: P7D, exclude: true}]`, "'exclude' is only supported for filter controls", true},
+		{"exclude without default", `[{filter: a, multiple: true, exclude: true}]`, "'exclude' needs 'default' values to exclude", true},
+		{"exclude of a single value", `[{filter: a, default: x, exclude: true}]`, "'exclude' needs 'multiple: true'", true},
 		{"duplicate names", `[{filter: a}, {filter: a}]`, "duplicate control name", true},
 		{"two time ranges", `[{time: range, options: [P7D]}, {time: range, name: other, options: [P14D]}]`, `control "time_range" on the same level already changes the time range`, false},
 		{"two filters on a dimension", `[{filter: a}, {filter: a, name: b}]`, `already changes filter "a"`, true},

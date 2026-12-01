@@ -53,7 +53,8 @@ export function applyControlFilters(
 
 /**
  * A component's `time_filters` with its time controls applied: a time range control replaces
- * `tr`, and a time grain control replaces `grain`. A range picked through a control keeps the
+ * `tr`, and a time grain control replaces `grain`. `withAsOf` gives a control's range the canvas's
+ * "as of" setting, so "Last 7 days" covers the same days in a control as in the filter bar. A range picked through a control keeps the
  * canvas comparison unless the YAML says otherwise, like a range picked in the editor does.
  * A range that names a zone (`... tz Asia/Kathmandu`) also sets `tz`, which is how the time state
  * writes that zone back, so withoutTimeControls can tell it came from the control. A `tz` the
@@ -62,13 +63,14 @@ export function applyControlFilters(
 export function applyTimeControls(
   timeFilters: string,
   controls: AppliedControl[],
+  withAsOf: (range: string) => string = (range) => range,
 ): URLSearchParams {
   const params = new URLSearchParams(timeFilters);
   for (const { control, values } of controls) {
     const value = values?.[0];
     if (typeof value !== "string" || !value) continue;
     if (control.kind === ControlKind.TimeRange) {
-      params.set(ExploreStateURLParams.TimeRange, value);
+      params.set(ExploreStateURLParams.TimeRange, withAsOf(value));
       const zone = getTimeZoneOfRange(value);
       if (zone && !params.has(ExploreStateURLParams.TimeZone)) {
         params.set(ExploreStateURLParams.TimeZone, zone);

@@ -270,7 +270,14 @@ export function defaultControlState(control: V1CanvasControl): ControlState {
     return {
       values: null,
       filter: def.length
-        ? { expr: createInExpression(control.target ?? "", def), inList: false }
+        ? {
+            expr: createInExpression(
+              control.target ?? "",
+              def,
+              !!control.exclude && !!control.multiple,
+            ),
+            inList: false,
+          }
         : undefined,
     };
   }

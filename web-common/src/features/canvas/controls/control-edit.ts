@@ -33,6 +33,8 @@ export interface ControlDraft {
   options: string[];
   default: string[];
   multiple: boolean;
+  /** For a filter that takes several values: its default values are excluded instead of included. */
+  exclude: boolean;
   label: string;
   /** The `name` the YAML sets, which the form keeps as it is. "" uses the default name. */
   name: string;
@@ -133,6 +135,7 @@ const MANAGED_KEYS = [
   "label",
   "options",
   "default",
+  "exclude",
   "multiple",
 ];
 
@@ -173,6 +176,7 @@ export function draftFromYAML(raw: RawControl): ControlDraft | null {
     options: stringList(raw.options),
     default: stringList(raw.default),
     multiple: raw.multiple === true,
+    exclude: raw.exclude === true,
     label: typeof raw.label === "string" ? raw.label : "",
     name: typeof raw.name === "string" ? raw.name : "",
   };
@@ -199,6 +203,7 @@ export function controlToYAML(
   );
   if (defaults.length) {
     res.default = multiple ? defaults : defaults[0];
+    if (multiple && draft.exclude) res.exclude = true;
   }
   if (multiple) res.multiple = true;
 
@@ -697,8 +702,8 @@ export function syncPropertyControls(doc: Document, itemPath: YAMLPath): void {
 /**
  * Writes what the controls are set to into the YAML as what viewers start from: a filter's or
  * time control's `default`, and for a property control the fields of the widget's property.
- * A filter's `default` is a list of values to include, so a filter that excludes or matches text
- * can't be written. Returns the controls that were written.
+ * A filter's `default` is a list of values to include, or to exclude with `exclude: true`, so a
+ * filter that matches text can't be written. Returns the controls that were written.
  */
 export function saveControlDefaults(
   doc: Document,
@@ -715,29 +720,39 @@ export function saveControlDefaults(
       continue;
     }
 
+    let exclude = false;
     if (control.kind === ControlKind.Filter) {
-      const included: unknown[] = getValuesInExpression(filter?.expr);
-      // A list of values to include is all a `default` holds, and a null has no place in it.
+      const op = filter?.expr.cond?.op;
+      const listed: unknown[] = getValuesInExpression(filter?.expr);
+      exclude = op === V1Operation.OPERATION_NIN;
+      // A list of values to include or exclude is all a `default` holds, and a null has no place in it.
       if (
-        (filter && filter.expr.cond?.op !== V1Operation.OPERATION_IN) ||
-        included.includes(null)
+        (filter && op !== V1Operation.OPERATION_IN && !exclude) ||
+        listed.includes(null)
       ) {
         continue;
       }
-      values = included.map(String);
+      values = listed.map(String);
     }
     const index = readControls(doc, path).findIndex(
       (c) => defaultControlName(c) === control.name,
     );
     if (index < 0 || !values) continue;
-    const defaultPath = [...path, "controls", index, "default"];
+    const controlPath = [...path, "controls", index];
     if (!values.length) {
-      if (doc.hasIn(defaultPath)) doc.deleteIn(defaultPath);
+      if (doc.hasIn([...controlPath, "default"])) {
+        doc.deleteIn([...controlPath, "default"]);
+      }
     } else {
       doc.setIn(
-        defaultPath,
+        [...controlPath, "default"],
         control.multiple ? doc.createNode(values) : values[0],
       );
+    }
+    if (exclude && values.length) {
+      doc.setIn([...controlPath, "exclude"], true);
+    } else if (doc.hasIn([...controlPath, "exclude"])) {
+      doc.deleteIn([...controlPath, "exclude"]);
     }
     saved.push(applied);
   }

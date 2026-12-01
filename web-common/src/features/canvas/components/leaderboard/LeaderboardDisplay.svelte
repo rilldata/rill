@@ -300,7 +300,7 @@
                 _2,
                 exclusive,
               ) => {
-                expressionFilterManager.dimensionFilterAction(
+                component.dimensionFilterAction(
                   dimension.name!,
                   (dimensionManager) =>
                     dimensionManager.toggleValue(value, exclusive ?? false),

@@ -54,14 +54,13 @@
 {/if}
 
 <style lang="postcss">
-  /* min-w-0 lets the bar get narrower than its controls where it shares a line, as in the
-     editor's container header, so the controls fold instead of running past the edge. */
+  /* The bar wraps where it runs out of room: first the reset link drops to its own line, then
+     the controls wrap inside the bar. min-w-0 lets it get narrower than its controls where it
+     shares a line, as in the editor's container header. */
   .level-controls {
-    @apply pointer-events-auto flex w-full min-w-0 items-center gap-x-3 px-2 py-1;
+    @apply pointer-events-auto flex w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-1 px-2 py-1;
   }
 
-  /* The bar takes the room the controls need and the rest of the line, so it can tell when
-     they fit again after folding into "Adjust (n)". */
   .bar {
     flex: 1 1 auto;
     min-width: 0;

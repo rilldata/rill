@@ -12,6 +12,7 @@
   import {
     controlFieldLabels,
     fillControlPlaceholders,
+    filterBarCondition,
     inheritedTime,
   } from "@rilldata/web-common/features/canvas/controls/control-labels";
   import { onDestroy, onMount } from "svelte";
@@ -36,13 +37,20 @@
 
   $: ({
     specStore,
-    controls,
+    textControls: controls,
     parent: { _metricsViews },
   } = component);
 
-  // A time control that isn't set reads the time range or grain the widget shows.
+  // A time control that isn't set reads the time range or grain the widget shows, and a filter
+  // control that isn't set reads what the filter bar filters on its dimension.
   $: timeControls = component.localTimeFilterManager.getTimeControlStore();
   $: inherited = inheritedTime($timeControls);
+  $: filterBar =
+    component.parent.expressionFilterManager.getExprStoreForMetricsView(
+      component.metricsViewName,
+    );
+  $: inheritedFilter = (dimension: string) =>
+    filterBarCondition($filterBar.expr, dimension);
   $: fieldLabels = controlFieldLabels($_metricsViews);
   $: fieldLabel = (name: string) => fieldLabels.get(name) ?? name;
   $: title = fillControlPlaceholders(
@@ -51,6 +59,7 @@
     $specStore,
     fieldLabel,
     inherited,
+    inheritedFilter,
   );
   $: description = fillControlPlaceholders(
     rawDescription,
@@ -58,6 +67,7 @@
     $specStore,
     fieldLabel,
     inherited,
+    inheritedFilter,
   );
 
   $: hideLocalFilters = Boolean(

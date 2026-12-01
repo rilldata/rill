@@ -291,10 +291,15 @@ describe("ControlsManager", () => {
     });
   });
 
-  it("ignores URL values while controls are disabled", () => {
+  it("applies no control while controls are disabled, not even its default", () => {
     const { manager, flag } = setup(`${RANGE_KEY}=P14D`, false);
-    expect(values(manager)[RANGE_KEY]).toEqual(["P7D"]);
+    expect(get(manager.all)).toEqual([]);
     expect(get(manager.changed)).toEqual([]);
+    expect(get(manager.forPath(() => ITEM_PATH))).toEqual([]);
+    // Titles still read the declared controls, set to nothing, even to their defaults.
+    const unset = get(manager.unsetForPath(() => ITEM_PATH));
+    expect(unset.map((c) => c.urlKey)).toContain(RANGE_KEY);
+    expect(unset.every((c) => c.values === null && !c.filter)).toBe(true);
 
     flag.set(true);
     expect(values(manager)[RANGE_KEY]).toEqual(["P14D"]);

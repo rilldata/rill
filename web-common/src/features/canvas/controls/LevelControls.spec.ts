@@ -57,7 +57,10 @@ function canvas(
     exportMode: writable(false),
     _metricsViews: writable({}),
     componentsStore: writable(new Map()),
-    timeFilterManager: {},
+    timeFilterManager: {
+      timeGrain: "TIME_GRAIN_DAY",
+      aggregationOptions: ["TIME_GRAIN_DAY"],
+    },
     dashboardProvider: { metricsViewsProvider: { availableTimeGrains: [] } },
   } as unknown as CanvasEntity;
   return { entity, reset };
@@ -79,7 +82,9 @@ describe("LevelControls", () => {
       grain("item", ["story"]),
     ]);
     render(LevelControls, { canvasEntity: entity, scope: ["story"] });
-    expect(screen.getAllByRole("button", { name: "Day" })).toHaveLength(1);
+    expect(
+      screen.getAllByRole("button", { name: "Select aggregation grain" }),
+    ).toHaveLength(1);
     // Viewers get no button to add a control.
     expect(addButton()).toBeNull();
   });

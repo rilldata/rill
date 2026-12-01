@@ -88,18 +88,26 @@ function canvas(overrides: Record<string, unknown> = {}) {
     exportMode: writable(false),
     _metricsViews: writable({}),
     componentsStore: writable(new Map()),
-    timeFilterManager: {},
+    // The canvas's time: what a time control's widgets show while it isn't set.
+    timeFilterManager: {
+      timeGrain: "TIME_GRAIN_DAY",
+      aggregationOptions: ["TIME_GRAIN_DAY", "TIME_GRAIN_WEEK"],
+    },
     expressionFilterManager: { getOtherDimensionsFilter: () => undefined },
     dashboardProvider: { metricsViewsProvider: { availableTimeGrains: [] } },
     ...overrides,
   } as unknown as CanvasEntity;
   return { entity, set };
 }
-const pressed = () =>
-  screen
-    .getAllByRole("button")
-    .filter((button) => button.getAttribute("aria-pressed") === "true")
-    .map((button) => button.textContent?.trim());
+// Opens the grain picker, the filter bar's own, and returns its options.
+async function openGrainPicker() {
+  await fireEvent.click(
+    screen.getByRole("button", { name: "Select aggregation grain" }),
+  );
+  return (await screen.findAllByRole("menuitemcheckbox")).map((item) =>
+    item.textContent?.trim(),
+  );
+}
 
 describe("ControlBar", () => {
   it("sets what viewers pick on the canvas: a filter's condition, or a time control's value", async () => {
@@ -107,7 +115,10 @@ describe("ControlBar", () => {
     const controls = [publisher(), grain()];
     render(ControlBar, { controls, canvasEntity: entity });
 
-    await fireEvent.click(screen.getByRole("button", { name: "Week" }));
+    await openGrainPicker();
+    await fireEvent.click(
+      screen.getByRole("menuitemcheckbox", { name: "week" }),
+    );
     expect(set).toHaveBeenLastCalledWith(controls[1], { values: ["week"] });
 
     // The filter holds one value, so picking it applies it.
@@ -187,48 +198,67 @@ describe("ControlBar", () => {
     expect(views()).toEqual(["outside"]);
   });
 
-  it("offers only the grains the canvas's metrics views offer", () => {
-    const { entity } = canvas({
-      dashboardProvider: {
-        metricsViewsProvider: {
-          availableTimeGrains: ["TIME_GRAIN_DAY", "TIME_GRAIN_WEEK"],
-        },
-      },
-    });
-    render(ControlBar, {
-      controls: [grain(["hour", "day", "week"])],
-      canvasEntity: entity,
-    });
-    expect(
-      screen.getAllByRole("button").map((b) => b.textContent?.trim()),
-    ).toEqual(["Day", "Week"]);
+  it("offers inheriting and the control's grains that the time range allows", async () => {
+    const { entity, set } = canvas();
+    const control = grain(["hour", "day", "week"]);
+    render(ControlBar, { controls: [control], canvasEntity: entity });
+    expect(await openGrainPicker()).toEqual([
+      "Inherit from canvas",
+      "day",
+      "week",
+    ]);
+    await fireEvent.click(
+      screen.getByRole("menuitemcheckbox", { name: "Inherit from canvas" }),
+    );
+    expect(set).toHaveBeenLastCalledWith(control, { values: null });
   });
 
-  it("shows what a time control inherits: the canvas's time filters, or the widget's own", () => {
-    const { entity } = canvas({
-      timeFilterManager: { timeGrain: "TIME_GRAIN_WEEK" },
-    });
+  it("doesn't offer inheriting for a grain control with a default", async () => {
+    const { entity } = canvas();
+    const control = applied(
+      {
+        name: "time_grain",
+        kind: "time_grain",
+        options: ["day", "week"],
+        default: ["week"],
+      },
+      { values: ["week"] },
+    );
+    render(ControlBar, { controls: [control], canvasEntity: entity });
+    expect(await openGrainPicker()).toEqual(["day", "week"]);
+  });
+
+  it("shows the grain its widgets use: the canvas's, or the widget's own", () => {
+    const { entity } = canvas();
     const bar = render(ControlBar, {
       controls: [grain()],
       canvasEntity: entity,
     });
-    expect(pressed()).toEqual(["Week"]);
+    expect(
+      screen.getByRole("button", { name: "Select aggregation grain" }),
+    ).toHaveTextContent("by day");
     bar.unmount();
 
     render(ControlBar, {
       controls: [grain()],
       canvasEntity: entity,
       timeFilters: {
-        timeGrain: "TIME_GRAIN_DAY",
+        timeGrain: "TIME_GRAIN_WEEK",
+        aggregationOptions: ["TIME_GRAIN_DAY", "TIME_GRAIN_WEEK"],
       } as unknown as TimeFilterManager,
     });
-    expect(pressed()).toEqual(["Day"]);
+    expect(
+      screen.getByRole("button", { name: "Select aggregation grain" }),
+    ).toHaveTextContent("by week");
   });
 
   it("reads as text in an export, where there is nothing to click", () => {
     const { entity } = canvas({
       exportMode: writable(true),
-      timeFilterManager: { timeGrain: "TIME_GRAIN_WEEK" },
+      timeFilterManager: {
+        timeGrain: "TIME_GRAIN_WEEK",
+        aggregationOptions: [],
+      },
     });
     const excluded = {
       values: null,

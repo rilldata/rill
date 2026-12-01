@@ -79,6 +79,7 @@ function draft(overrides: Partial<ControlDraft>): ControlDraft {
     options: [],
     default: [],
     multiple: false,
+    exclude: false,
     label: "",
     name: "",
     ...overrides,
@@ -103,6 +104,23 @@ describe("controlToYAML", () => {
       default: ["Acme", "Globex"],
       multiple: true,
     });
+  });
+
+  it("writes a default that excludes its values only for a filter that takes several", () => {
+    const filter = draft({ default: ["test"], exclude: true });
+    expect(controlToYAML({ ...filter, multiple: true })).toEqual({
+      filter: "publisher",
+      default: ["test"],
+      exclude: true,
+      multiple: true,
+    });
+    expect(controlToYAML(filter)).toEqual({
+      filter: "publisher",
+      default: "test",
+    });
+    expect(
+      draftFromYAML(controlToYAML({ ...filter, multiple: true }))?.exclude,
+    ).toBe(true);
   });
 
   it("writes time controls and drops a default that isn't an option", () => {
@@ -849,7 +867,7 @@ rows:
     });
   });
 
-  it("leaves a filter that excludes or matches text as it is, and tells which controls it wrote", () => {
+  it("writes the values a filter excludes with `exclude`, leaves one that matches text as it is, and tells which controls it wrote", () => {
     const doc = parseDocument(SAVED);
     const range = applied({ name: "time_range", kind: "time_range" }, STORY, {
       values: ["P14D"],
@@ -868,13 +886,30 @@ rows:
       // A control the canvas no longer has.
       filter("unknown", false, createInExpression("unknown", ["x"])),
     ]);
-    expect(saved).toEqual([range]);
+    expect(saved.map((c) => c.control.name)).toEqual(["site", "time_range"]);
     expect(readControls(doc, STORY)).toEqual([
       { filter: "publisher", multiple: true },
       { filter: "device", default: "phone" },
-      { filter: "domain", name: "site", default: ["a.com"], multiple: true },
+      {
+        filter: "domain",
+        name: "site",
+        default: ["b.com"],
+        multiple: true,
+        exclude: true,
+      },
       { time: "range", options: ["P7D", "P14D"], default: "P14D" },
     ]);
+
+    // Including values again drops `exclude`.
+    saveControlDefaults(doc, [
+      filter("site", true, createInExpression("domain", ["c.com"]), "domain"),
+    ]);
+    expect(readControls(doc, STORY)[2]).toEqual({
+      filter: "domain",
+      name: "site",
+      default: ["c.com"],
+      multiple: true,
+    });
   });
 
   it("writes a field picker's fields to the widget's property, not to the control", () => {

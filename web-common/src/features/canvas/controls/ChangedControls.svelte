@@ -2,8 +2,7 @@
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
 
   // Ends a level's control bar when some of its controls are off their defaults, and lets
-  // viewers go back. It sits on the bar's line, so showing it doesn't move the widgets below.
-  // When the line is short, its text gives way first, so the controls don't fold into a menu.
+  // viewers go back.
   let { onReset }: { onReset: () => void } = $props();
 </script>
 
@@ -17,12 +16,12 @@
 </div>
 
 <style lang="postcss">
-  /* The text gives way down to nothing, but the reset link never shrinks: once the line is too
-     short for it and the controls, the controls fold into "Adjust (n)". */
+  /* On the bar's line when there is room, right-aligned on a line of its own otherwise. The
+     text gives way first, and the reset link never shrinks. */
   .changed-controls {
     @apply ml-auto flex items-center gap-x-2;
     @apply text-xs text-fg-secondary;
-    flex: 0 1000 auto;
+    flex: 0 1 auto;
   }
 
   span {

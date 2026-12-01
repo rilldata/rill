@@ -156,9 +156,15 @@ describe("buildWorkbookRequest", () => {
         exportPayload: readable({ kind: "customChart", results: [] }),
         specStore: readable({ title: id }),
         // A title is read with the widget's viewer controls and time filters, which can fill it in.
-        controls: readable([]),
+        textControls: readable([]),
         localTimeFilterManager: {},
-        parent: { _metricsViews: readable({}) },
+        parent: {
+          _metricsViews: readable({}),
+          // The filter bar, which a filter control that isn't set leaves in place.
+          expressionFilterManager: {
+            getExprStoreForMetricsView: () => readable({}),
+          },
+        },
       }) as unknown as BaseCanvasComponent;
     const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
 
@@ -228,9 +234,15 @@ describe("buildWorkbookRequest", () => {
         title: "Spend for {publisher}, {time_range}",
         description: "Not a control: {other}",
       }),
-      controls: readable([publisher, range]),
+      textControls: readable([publisher, range]),
       localTimeFilterManager: { timeRange: "P7D" },
-      parent: { _metricsViews: readable({}) },
+      parent: {
+        _metricsViews: readable({}),
+        // The filter bar, which a filter control that isn't set leaves in place.
+        expressionFilterManager: {
+          getExprStoreForMetricsView: () => readable({}),
+        },
+      },
     } as unknown as BaseCanvasComponent;
 
     const request = await buildWorkbookRequest({

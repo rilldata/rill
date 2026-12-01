@@ -103,11 +103,13 @@ _[array of object]_ - Refers to all of the rows displayed on the Canvas. Each en
 
       - **`options`** - _[array of string]_ - Values viewers can choose from. Required for `property` (measure or dimension names of the item's metrics view) and `time` (time ranges or time grains). For `filter`, an optional list that limits the values on offer and keeps the filter within them; by default every value of the dimension is offered.
 
-      - **`default`** - _[oneOf]_ - Default value or values. Only for `filter` (the values to include) and `time`; the default of a `property` control is what the item sets in the property. Several values need `multiple`.
+      - **`default`** - _[oneOf]_ - Default value or values. Only for `filter` (the values to include, or to exclude with `exclude`) and `time`; the default of a `property` control is what the item sets in the property. Several values need `multiple`.
 
         - **option 1** - _[string]_ - (no description)
 
         - **option 2** - _[array of string]_ - (no description)
+
+      - **`exclude`** - _[boolean]_ - Makes the `default` of a `filter` control the values to exclude instead of the values to include. Needs `default` and `multiple`.
 
       - **`multiple`** - _[boolean]_ - Lets viewers select several values. Only for `filter` and `property`. A `filter` control without it holds one value. A `property` control needs it when the property holds a list of fields, such as `measures`, and cannot set it when the property holds a single field.
 
@@ -137,11 +139,13 @@ _[array of object]_ - Refers to all of the rows displayed on the Canvas. Each en
 
     - **`options`** - _[array of string]_ - Values viewers can choose from. Required for `property` (measure or dimension names of the item's metrics view) and `time` (time ranges or time grains). For `filter`, an optional list that limits the values on offer and keeps the filter within them; by default every value of the dimension is offered.
 
-    - **`default`** - _[oneOf]_ - Default value or values. Only for `filter` (the values to include) and `time`; the default of a `property` control is what the item sets in the property. Several values need `multiple`.
+    - **`default`** - _[oneOf]_ - Default value or values. Only for `filter` (the values to include, or to exclude with `exclude`) and `time`; the default of a `property` control is what the item sets in the property. Several values need `multiple`.
 
       - **option 1** - _[string]_ - (no description)
 
       - **option 2** - _[array of string]_ - (no description)
+
+    - **`exclude`** - _[boolean]_ - Makes the `default` of a `filter` control the values to exclude instead of the values to include. Needs `default` and `multiple`.
 
     - **`multiple`** - _[boolean]_ - Lets viewers select several values. Only for `filter` and `property`. A `filter` control without it holds one value. A `property` control needs it when the property holds a list of fields, such as `measures`, and cannot set it when the property holds a single field.
 
@@ -179,11 +183,13 @@ _[array of object]_ - Refers to all of the rows displayed on the Canvas. Each en
 
       - **`options`** - _[array of string]_ - Values viewers can choose from. Required for `property` (measure or dimension names of the item's metrics view) and `time` (time ranges or time grains). For `filter`, an optional list that limits the values on offer and keeps the filter within them; by default every value of the dimension is offered.
 
-      - **`default`** - _[oneOf]_ - Default value or values. Only for `filter` (the values to include) and `time`; the default of a `property` control is what the item sets in the property. Several values need `multiple`.
+      - **`default`** - _[oneOf]_ - Default value or values. Only for `filter` (the values to include, or to exclude with `exclude`) and `time`; the default of a `property` control is what the item sets in the property. Several values need `multiple`.
 
         - **option 1** - _[string]_ - (no description)
 
         - **option 2** - _[array of string]_ - (no description)
+
+      - **`exclude`** - _[boolean]_ - Makes the `default` of a `filter` control the values to exclude instead of the values to include. Needs `default` and `multiple`.
 
       - **`multiple`** - _[boolean]_ - Lets viewers select several values. Only for `filter` and `property`. A `filter` control without it holds one value. A `property` control needs it when the property holds a list of fields, such as `measures`, and cannot set it when the property holds a single field.
 

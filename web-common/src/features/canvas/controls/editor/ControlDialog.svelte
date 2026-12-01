@@ -89,6 +89,13 @@
   // A new time range control starts with a few common ranges, which show as buttons: every range
   // the filter bar offers would be a long menu. Without those, it starts with the first few.
   const COMMON_TIME_RANGES = ["7D", "30D", "3M", "12M"];
+  // A new time grain control starts with the grains most charts switch between.
+  const COMMON_TIME_GRAINS = ["day", "week", "month"];
+  function startingTimeGrains(grains: string[]): string[] {
+    const common = grains.filter((g) => COMMON_TIME_GRAINS.includes(g));
+    return common.length > 1 ? common : grains;
+  }
+
   function startingTimeRanges(ranges: string[]): string[] {
     const common = ranges.filter((r) => COMMON_TIME_RANGES.includes(r));
     return common.length > 1 ? common : ranges.slice(0, 4);
@@ -115,6 +122,8 @@
       : "",
   );
   let multiple = $state(seed.initial?.multiple ?? false);
+  // Whether the default values are excluded instead of included.
+  let exclude = $state(seed.initial?.exclude ?? false);
   let label = $state(seed.initial?.label ?? "");
   let levelIndex = $state(
     String(
@@ -185,6 +194,7 @@
     options: [],
     default: [],
     multiple: false,
+    exclude: false,
     label: "",
   };
   let controlName = $derived(
@@ -319,7 +329,7 @@
       kind === ControlKind.TimeRange
         ? startingTimeRanges(timePresets.ranges)
         : kind === ControlKind.TimeGrain
-          ? timePresets.grains
+          ? startingTimeGrains(timePresets.grains)
           : [];
   }
 
@@ -359,6 +369,7 @@
             ? [defaultValue]
             : [],
         multiple: holdsSeveral,
+        exclude: holdsSeveral && exclude && defaultValues.length > 0,
         label: label.trim(),
         name: seed.initial?.name ?? "",
       },
@@ -472,6 +483,19 @@
           {timeEnd}
           onChange={(values) => (defaultValues = values)}
         />
+        {#if holdsSeveral && defaultValues.length}
+          <div class="flex items-center gap-x-2">
+            <Switch
+              id="canvas-control-exclude"
+              small
+              checked={exclude}
+              onCheckedChange={(checked) => (exclude = checked)}
+            />
+            <label for="canvas-control-exclude" class="text-sm">
+              {m.canvas_control_dialog_exclude()}
+            </label>
+          </div>
+        {/if}
       {:else}
         <div class="flex flex-col gap-y-1">
           <InputLabel

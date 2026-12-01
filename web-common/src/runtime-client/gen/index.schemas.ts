@@ -406,6 +406,8 @@ export interface V1CanvasControl {
   label?: string;
   options?: string[];
   default?: string[];
+  /** For filters: if true, the default values are excluded instead of included. */
+  exclude?: boolean;
   multiple?: boolean;
 }
 

@@ -155,6 +155,17 @@ func parseCanvasControl(c *canvasControlYAML, onItem bool) (*runtimev1.CanvasCon
 	if len(def) > 1 && !c.Multiple {
 		return nil, errors.New("'default' has several values, but 'multiple' is not set")
 	}
+	// A default that excludes its values: a filter that holds one value is a single included value, so it needs `multiple`.
+	if c.Exclude {
+		switch {
+		case kind != canvas.ControlKindFilter:
+			return nil, errors.New("'exclude' is only supported for filter controls")
+		case !c.Multiple:
+			return nil, errors.New("'exclude' needs 'multiple: true'")
+		case len(def) == 0:
+			return nil, errors.New("'exclude' needs 'default' values to exclude")
+		}
+	}
 	if len(c.Options) > 0 {
 		for _, d := range def {
 			if !slices.Contains(c.Options, d) {
@@ -170,6 +181,7 @@ func parseCanvasControl(c *canvasControlYAML, onItem bool) (*runtimev1.CanvasCon
 		Label:    c.Label,
 		Options:  c.Options,
 		Default:  def,
+		Exclude:  c.Exclude,
 		Multiple: c.Multiple,
 	}, nil
 }

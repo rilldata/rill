@@ -1140,6 +1140,8 @@ message CanvasControl {
   repeated string options = 5;
   // Default values. Empty means: the fields the item sets (property), no filter (filter), or inherit from the canvas (time).
   repeated string default = 6;
+  // For filters: if true, the default values are excluded instead of included.
+  bool exclude = 8;
   // Whether several values can be selected.
   bool multiple = 7;
 }

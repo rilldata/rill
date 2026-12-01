@@ -7,14 +7,18 @@
     type TableSpec,
   } from "@rilldata/web-common/features/canvas/components/pivot";
   import {
+    fieldConfig,
     fieldConfigs,
     fieldNames,
     mergeFieldList,
+    sortableFieldNames,
     type ColumnSettings,
     type PivotFieldEntry,
     type PivotFieldListKey,
   } from "@rilldata/web-common/features/canvas/components/pivot/field-config";
   import type { PivotMeasureFormatting } from "@rilldata/web-common/features/dashboards/pivot/types";
+  import * as AlertDialog from "@rilldata/web-common/components/alert-dialog";
+  import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
   import {
     readPropertyControl,
     setPickedFields,
@@ -60,9 +64,49 @@
     const { fileArtifact } = component.parent;
     if (!fileArtifact || !property) return;
     const target = property;
-    void applyCanvasEdit(fileArtifact, true, (doc) =>
-      setPickedFields(doc, itemPath, target, nextOptions, nextShown),
-    );
+    // The column the widget sorts by may stop showing. The sort goes with it, as it does when
+    // the column is removed, since the widget can only sort by a column it shows.
+    const sortBy = $spec.sort_by;
+    const dropsSort =
+      !!sortBy &&
+      !sortableFieldNames({ ...$spec, [id]: nextShown } as PivotSpec).includes(
+        sortBy,
+      );
+    void applyCanvasEdit(fileArtifact, true, (doc) => {
+      setPickedFields(doc, itemPath, target, nextOptions, nextShown);
+      if (!dropsSort) return;
+      for (const key of ["sort_by", "sort_dir", "sort_comparison"]) {
+        if (doc.hasIn([...component.pathInYAML, key])) {
+          doc.deleteIn([...component.pathInYAML, key]);
+        }
+      }
+    });
+  }
+
+  // Hiding a column asks first when it loses something: its settings, which only columns that
+  // show at the start keep, or the widget's sort.
+  let pendingHide: string | null = null;
+  $: pendingHideLosses = pendingHide
+    ? [
+        ...(hasSettings(pendingHide)
+          ? [m.canvas_field_control_hide_settings()]
+          : []),
+        ...($spec.sort_by === pendingHide
+          ? [m.canvas_field_control_hide_sort()]
+          : []),
+      ]
+    : [];
+
+  function hasSettings(item: string): boolean {
+    const config = fieldConfig(selectedItems, item);
+    return !!config && Object.keys(config).some((key) => key !== "name");
+  }
+
+  function hide(item: string) {
+    pendingHide = null;
+    if (!options) return;
+    const next = shown.filter((field) => field !== item);
+    if (next.length) setPicked(options, next);
   }
 
   // From the add menu or the chips. A field that is added shows at the start, and when the
@@ -77,10 +121,13 @@
 
   function toggleShown(item: string) {
     if (!options) return;
-    const next = shown.includes(item)
-      ? shown.filter((field) => field !== item)
-      : [...shown, item];
-    if (next.length) setPicked(options, next);
+    if (!shown.includes(item)) {
+      setPicked(options, [...shown, item]);
+    } else if (hasSettings(item) || $spec.sort_by === item) {
+      pendingHide = item;
+    } else {
+      hide(item);
+    }
   }
 
   $: spec = component.specStore;
@@ -140,3 +187,16 @@
     {/if}
   </svelte:fragment>
 </MultiFieldInput>
+
+{#if pendingHide}
+  <AlertDialog.Confirmation
+    open
+    onOpenChange={(open) => {
+      if (!open) pendingHide = null;
+    }}
+    title={m.canvas_field_control_hide_title()}
+    description={pendingHideLosses.join(" ")}
+    confirmLabel={m.canvas_field_control_hide()}
+    onConfirm={() => pendingHide && hide(pendingHide)}
+  />
+{/if}

@@ -6,28 +6,21 @@
     controlLabel,
     controlOptionLabel,
     controlSummary,
-    inheritedOption,
   } from "./control-labels";
-  import {
-    ControlKind,
-    serializeControlValue,
-    type AppliedControl,
-  } from "./controls";
+  import { serializeControlValue, type AppliedControl } from "./controls";
 
-  // A field picker or a time control: a button group for a short single choice, otherwise a
-  // dropdown. Filter controls use the filter bar's chip (see FilterControl).
+  // A field picker: a button group for a short single choice, otherwise a dropdown. Filter
+  // controls use the filter bar's chip (see FilterControl), and time controls its time range
+  // pill and grain picker (see TimeControl).
   let {
     control,
     fieldLabel,
-    inherited = undefined,
     onChange,
   }: {
     control: AppliedControl;
     // Display name of a measure or dimension.
     fieldLabel: (name: string) => string;
-    // For a time control: the time range or grain its widgets show while it isn't set.
-    inherited?: string;
-    // Null resets the control to its default.
+    // Null resets the control to the fields the widget sets.
     onChange: (values: string[] | null) => void;
   } = $props();
 
@@ -39,21 +32,9 @@
   let label = $derived(controlLabel(spec, fieldLabel));
 
   let changed = $derived(serializeControlValue(spec, control) !== undefined);
-  // While it isn't set, a field picker shows the fields the widget's YAML sets, and a time
-  // control the range or grain its widgets inherit, if that is one of its options.
-  let inheritedChoice = $derived(inheritedOption(spec, inherited));
-  let values = $derived(
-    control.values ??
-      control.shownValues ??
-      (inheritedChoice ? [inheritedChoice] : []),
-  );
+  // While it isn't set, a field picker shows the fields the widget's YAML sets.
+  let values = $derived(control.values ?? control.shownValues ?? []);
   let summary = $derived(controlSummary({ ...control, values }, fieldLabel));
-
-  // A time control without a default of its own leaves the widgets on the time range or grain
-  // they inherit, which viewers can go back to like any other option.
-  let offersInherit = $derived(
-    spec.kind !== ControlKind.Property && !spec.default?.length,
-  );
 
   let asButtons = $derived(!multiple && options.length <= 4);
 
@@ -66,11 +47,9 @@
     return control.shownValues?.join("\n") === next.join("\n");
   }
 
-  // Picks the one value of a single choice. Picking a time control's value again goes back to
-  // the inherited range or grain.
+  // Picks the one field of a single choice.
   function pick(value: string) {
-    if (selected(value) && offersInherit) onChange(null);
-    else onChange(isShown([value]) ? null : [value]);
+    onChange(isShown([value]) ? null : [value]);
   }
 
   function toggle(value: string) {
@@ -127,17 +106,6 @@
         align="start"
         class="min-w-48 max-h-80 overflow-y-auto"
       >
-        {#if offersInherit}
-          <DropdownMenu.CheckboxItem
-            checked={control.values === null}
-            onCheckedChange={() => {
-              onChange(null);
-              open = false;
-            }}
-          >
-            {m.canvas_inherit_from_canvas()}
-          </DropdownMenu.CheckboxItem>
-        {/if}
         {#each options as option (option)}
           <DropdownMenu.CheckboxItem
             closeOnSelect={!multiple}
@@ -161,7 +129,7 @@
 
 <style lang="postcss">
   .control {
-    @apply flex items-center gap-x-1.5 text-xs min-w-0;
+    @apply flex items-center gap-x-1.5 text-xs min-w-0 max-w-full;
   }
 
   .control-label {
@@ -181,19 +149,18 @@
     @apply border-primary-400 text-primary-700;
   }
 
+  /* A group of buttons that can wrap: each button has its own border, overlapping its
+     neighbours' by a pixel, so a second row still reads as one group. */
   .buttons {
-    @apply flex h-6 border rounded-sm overflow-hidden;
+    @apply flex flex-wrap pl-px pt-px;
   }
 
   .buttons button {
-    @apply px-2 bg-surface-background text-fg-primary whitespace-nowrap;
-  }
-
-  .buttons button + button {
-    @apply border-l;
+    @apply relative -ml-px -mt-px h-6 border px-2 whitespace-nowrap;
+    @apply bg-surface-background text-fg-primary;
   }
 
   .buttons button.selected {
-    @apply bg-primary-50 text-primary-700 font-medium;
+    @apply z-10 border-primary-300 bg-primary-50 text-primary-700 font-medium;
   }
 </style>

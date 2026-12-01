@@ -26,6 +26,8 @@ rows:
         multiple: true
       - time: grain
         options: [day, week, month]
+      - time: range
+        options: [7D, 30D]
     rows:
       - items:
           - name: by_publisher
@@ -99,16 +101,26 @@ async function openCanvas(page: Page) {
 test.describe("canvas viewer controls", () => {
   test.use({ project: "AdBids" });
 
-  test("keeps controls on their defaults, without bars, when the flag is off", async ({
+  test("leaves controls out, defaults included, when the flag is off", async ({
     page,
   }) => {
-    await putProjectFile(page, CANVAS, CANVAS_YAML);
+    // The container's filter has a default, which applies only while controls are on.
+    await putProjectFile(
+      page,
+      CANVAS,
+      CANVAS_YAML.replace(
+        "- filter: domain\n        multiple: true",
+        "- filter: domain\n        multiple: true\n        default: [msn.com]",
+      ),
+    );
     await waitForReconciliation(page);
     await gotoNavEntry(page, CANVAS);
 
     await expect(page.getByText("Total records per Publisher")).toBeVisible();
     await expect(page.getByRole("group", { name: "Metric" })).toHaveCount(0);
     await expect(page.getByRole("group", { name: "By" })).toHaveCount(0);
+    // The title reads what the chart shows without the controls: its own measure and no filter.
+    await expect(page.getByText("Showing Total records for All")).toBeVisible();
   });
 
   test("lets viewers pick a widget's fields and filter a container, and keeps the choices in the URL", async ({
@@ -145,12 +157,23 @@ test.describe("canvas viewer controls", () => {
     await expect(page).toHaveURL(/c\.by_publisher\.x_field=domain/);
 
     // The container shows viewers a frame, with its controls on top. Its filter is the filter
-    // bar's chip, and its time control is labelled.
+    // bar's chip, and its grain control the filter bar's grain picker, with the control's
+    // grains and inheriting.
     const frame = page.locator(".container-frame");
     await expect(frame).toBeVisible();
-    await expect(
-      frame.getByRole("group", { name: "Time grain" }),
-    ).toBeVisible();
+    const grain = frame.getByRole("button", {
+      name: "Select aggregation grain",
+    });
+    await grain.click();
+    await expect(page.getByRole("menuitemcheckbox")).toHaveText([
+      "Inherit from canvas",
+      "day",
+      "week",
+      "month",
+    ]);
+    await page.getByRole("menuitemcheckbox", { name: "week" }).click();
+    await expect(page).toHaveURL(/c\.story\.time_grain=week/);
+    await expect(grain).toHaveText(/by week/);
     const filter = frame
       .locator(".level-controls")
       .getByLabel("Open domain filter");
@@ -173,6 +196,16 @@ test.describe("canvas viewer controls", () => {
     await expect(
       page.getByText("Showing Sum of Bid Price for all except msn.com"),
     ).toBeVisible();
+
+    // The time range control is the filter bar's time picker, offering the control's ranges.
+    await frame.getByRole("button", { name: "Select time range" }).click();
+    await expect(page.getByRole("menuitem")).toHaveText([
+      "Inherit from canvas",
+      /Last 7 days/,
+      /Last 30 days/,
+    ]);
+    await page.getByRole("menuitem", { name: /Last 30 days/ }).click();
+    await expect(page).toHaveURL(/c\.story\.time_range=30D/);
 
     // Pointing at the container's control marks the chart it changes, and not the KPI outside.
     await filter.hover();
@@ -201,7 +234,7 @@ test.describe("canvas viewer controls", () => {
     await expect(page).not.toHaveURL(/c\./);
   });
 
-  test("moves controls that don't fit on a line into a menu", async ({
+  test("wraps controls that don't fit on a line, and keeps every one in view", async ({
     page,
   }) => {
     await putProjectFile(page, "/rill.yaml", RILL_YAML);
@@ -211,34 +244,39 @@ test.describe("canvas viewer controls", () => {
       CANVAS_YAML.replace("rows:", "max_width: 300\nrows:"),
     );
     await waitForReconciliation(page);
-    await openCanvas(page);
-    await page.getByRole("button", { name: "Preview" }).click();
+    // A link that sets a container control: the bar then also shows its reset link, which
+    // used to make the bar fold and unfold until the canvas stopped updating.
+    await page.goto(
+      new URL("/canvas/controls_canvas?c.story.time_grain=month", page.url())
+        .href,
+    );
 
-    // The chart has two controls, which need more than the canvas's width.
-    await expect(page.getByRole("group", { name: "Metric" })).toHaveCount(0);
-    await page
-      .locator("article.component-card")
-      .getByRole("button", { name: "Adjust (2)" })
-      .click();
-    await page
-      .getByRole("group", { name: "Metric" })
-      .getByRole("button", { name: "Sum of Bid Price" })
-      .click();
-    await expect(page).toHaveURL(/c\.by_publisher\.y_field=bid_price_sum/);
-    await page.keyboard.press("Escape");
+    // The chart's two controls need more than the canvas's width, and wrap.
+    const metric = page.getByRole("group", { name: "Metric" });
+    const by = page.getByRole("group", { name: "By" });
+    await expect(metric).toBeInViewport();
+    await expect(by).toBeInViewport();
+    const [metricBox, byBox] = [
+      await metric.boundingBox(),
+      await by.boundingBox(),
+    ];
+    expect(byBox!.y).toBeGreaterThan(metricBox!.y);
 
-    // The container's bar folds too, and keeps its reset link in view once a control changed.
+    // The container's controls and reset link stay in view, and the canvas keeps working.
     const bar = page.locator(".level-controls");
-    await bar.getByRole("button", { name: "Adjust (2)" }).click();
-    await page
-      .getByRole("group", { name: "Time grain" })
-      .getByRole("button", { name: "Month" })
-      .click();
-    await expect(page).toHaveURL(/c\.story\.time_grain=month/);
-    await page.keyboard.press("Escape");
+    await expect(
+      bar.getByRole("button", { name: "Select aggregation grain" }),
+    ).toHaveText(/by month/);
     await expect(
       bar.getByRole("button", { name: "Reset controls" }),
     ).toBeInViewport({ ratio: 1 });
+    await metric.getByRole("button", { name: "Sum of Bid Price" }).click();
+    await expect(
+      page.getByText("Sum of Bid Price per Publisher"),
+    ).toBeVisible();
+    await bar.getByRole("button", { name: "Reset controls" }).click();
+    await expect(page).not.toHaveURL(/c\.story\./);
+    await expect(bar.getByText("Changed from the default view")).toHaveCount(0);
   });
 
   test("a control that is set replaces the filter bar's filter on its dimension", async ({

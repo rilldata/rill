@@ -89,7 +89,7 @@ You can also manage containers in the visual editor:
 - **Add:** Choose **Container** in the add menu between rows, or select **Wrap row in container** in a component's menu.
 - **Fill:** Drag widgets into the container, or click **Add widget to container** in an empty one. Drag them out the same way.
 - **Move:** Drag the container by its header and drop it between two rows.
-- **Rename:** Click the container's label and change **Container name** in the right-hand panel.
+- **Rename:** Click the container's label and change **Container name** in the right-hand panel. Links that set the container's [viewer controls](#links-and-defaults) name it, so after a rename they open without those control values.
 - **Frame:** Click the container's label and turn on **Show frame to viewers** in the right-hand panel. Viewers then see a frame around the container's rows. In YAML, set `frame: true` on the container.
 - **Duplicate, ungroup or delete:** Open the three-dot menu on the label, or select the container and use the right-hand panel. **Ungroup** removes the container and keeps its rows in place. A container's [viewer controls](#viewer-controls) only apply inside it, so they are removed with it, and the editor asks before it ungroups a container that has them.
 
@@ -98,7 +98,7 @@ The visual editor writes a `name` for every tab group and container. A new one g
 ### Viewer Controls
 
 :::warning Experimental
-Viewer controls are behind the `canvas_controls` [feature flag](/developers/build/project-configuration#feature-flags), and their YAML may still change. With the flag off, controls are hidden and their defaults still apply.
+Viewer controls are behind the `canvas_controls` [feature flag](/developers/build/project-configuration#feature-flags), and their YAML may still change. With the flag off, controls are hidden and nothing they set applies, their defaults included.
 :::
 
 Viewer controls let the people viewing a dashboard change part of it: pick the measures or dimensions a widget shows, filter a dimension, or pick a time range or time grain. A control belongs to one widget, or to a container or a tab, where it applies to every widget inside. Filters and time ranges for the whole canvas stay in the [filter bar](#filters).
@@ -169,8 +169,9 @@ rows:
 ```
 
 - A filter control uses the same picker as the filter bar, and applies to the widgets whose metrics view has the dimension. With `multiple: true`, viewers can select several values, exclude values, paste a list with **In List**, or match text with **Contains**. Without it, the control holds one value.
-- `options` limits the values a filter control offers and keeps the filter within them: excluding one allowed value leaves the other allowed values. Without `options`, the control offers every value of the dimension. `default` lists the values the filter includes when the dashboard opens.
-- A time control needs `options`: time ranges for `time: range`, grains such as `day` or `week` for `time: grain`. Up to four options show as buttons, and more as a dropdown. Without a `default`, widgets keep the time range or grain they'd have without the control until a viewer picks one.
+- `options` limits the values a filter control offers and keeps the filter within them: excluding one allowed value leaves the other allowed values. Without `options`, the control offers every value of the dimension. `default` lists the values the filter includes when the dashboard opens, or with `exclude: true` the values it leaves out.
+- A time control needs `options`: time ranges for `time: range`, grains such as `day` or `week` for `time: grain`. A time range control uses the filter bar's time range picker with only its options. A range picked in it takes the filter bar's **as of** setting, so "Last 7 days" covers the same days as in the filter bar. A time grain control uses the filter bar's grain picker with only its options, leaving out grains the time range doesn't allow. Without a `default`, widgets keep the time range or grain they'd have without the control until a viewer picks one, and the picker offers **Inherit from canvas** to go back to that.
+- Controls that don't fit on one line wrap onto the next.
 - The controls of a container or a tab show above its rows. On a container, [`frame: true`](#containers) draws a frame around the controls and the rows, so viewers see which widgets the controls change.
 - A canvas or a tab group can't declare `controls`. Use the filter bar, or declare them on each tab.
 
@@ -179,7 +180,7 @@ In the visual editor:
 - **Container or tab:** Select **Add control** in the container's three-dot menu or in a tab's menu. A container's first control turns on its [frame](#containers). Turn it off again with **Show frame to viewers**.
 - **One widget:** Select **Add control** in the widget's three-dot menu. **Applies to** offers the widget and, if it is in one, its container or tab.
 
-Choose **Filter**, **Time range** or **Time grain** under **Viewers choose**. For a filter, choose the **Dimension to filter**, turn on **Viewers can pick several values** if you want that, and pick any **Allowed values** and **Default** from the dimension's values. For a time control, tick the ranges or grains to offer. Then click **Add control**. To edit, reorder or remove controls, select the widget, the container or the tab group and use **Viewer controls** in the right-hand panel. For a tab group, the panel lists the controls of the active tab.
+Choose **Filter**, **Time range** or **Time grain** under **Viewers choose**. For a filter, choose the **Dimension to filter**, turn on **Viewers can pick several values** if you want that, and pick any **Allowed values** and **Default** from the dimension's values. **Exclude these values instead** makes the default leave those values out. For a time control, tick the ranges or grains to offer. Then click **Add control**. To edit, reorder or remove controls, select the widget, the container or the tab group and use **Viewer controls** in the right-hand panel. For a tab group, the panel lists the controls of the active tab.
 
 For a control of a container or a tab, the dialog lists the widgets it applies to. Untick a widget to keep it out of the control. In YAML, this is `ignore_controls` on the widget: a list of control names, or `true` for every control of its container or tab. A name that matches no control has no effect.
 
@@ -210,6 +211,8 @@ For example, the filter bar filters Region to EMEA, and a container has a `filte
 
 A widget's [local dimension filters](#filters) still apply, as they do with the filter bar. A time control that is set also replaces a widget's local time range or grain.
 
+Clicking a value in a widget to filter by it, as in a leaderboard or a pivot, changes the filter control in effect for that widget on the dimension, if there is one, and the filter bar otherwise.
+
 #### Show the Choice in Titles
 
 A widget's `title` and `description` can hold `{control_name}`, which viewers read as what that control currently shows. It works for the widget's own controls and for those of its container or tab. In YAML, quote a string that starts with a brace.
@@ -217,7 +220,7 @@ A widget's `title` and `description` can hold `{control_name}`, which viewers re
 | Control | Reads as |
 | --- | --- |
 | A field picker | The display names of the picked fields, such as "Orders" or "Orders +1 other" |
-| A filter | Its values, such as "EMEA" or "EMEA +2 others". "All" when it isn't set, "all except EMEA" when it excludes values, and "containing “east”" when it matches text |
+| A filter | Its values, such as "EMEA" or "EMEA +2 others", "all except EMEA" when it excludes values, and "containing “east”" when it matches text. When it isn't set, the filter bar's filter on the dimension, or "All" |
 | A time range or grain | The picked range or grain, such as "Last 7 days" or "Week". When the control isn't set, the range or grain the widget shows |
 
 A control's name defaults to its `property` with dots replaced by underscores (`y_field`), to the dimension of its `filter`, or to `time_range` or `time_grain`. Set `name` on the control to change it.
@@ -264,7 +267,7 @@ A control that is off its default adds a parameter to the dashboard URL, so a co
 | A container | `c.<container name>.<control name>` |
 | A tab | `c.<tab group name>.<tab name>.<control name>` |
 
-A field picker or a time control holds its values separated by commas, such as `c.trend.y_field=orders`. A filter control holds its filter in the filter bar's syntax, such as `c.by_region.region=region IN ('EMEA')`.
+A field picker or a time control holds its values separated by commas, such as `c.trend.y_field=orders`. A filter control holds its filter in the filter bar's syntax, such as `c.by_region.region=region IN ('EMEA')`. A link with only control parameters opens on the canvas's defaults with those controls set.
 
 Once a viewer changes a control of a container or a tab, **Reset controls** next to its controls brings back the defaults.
 
@@ -272,7 +275,7 @@ In the editor, **Save as default** also saves the current choices as the control
 
 - **Field picker:** The picked fields become the fields the widget sets in the property.
 - **Time control:** The picked range or grain becomes its `default`.
-- **Filter control:** The included values become its `default`. A filter that excludes values or matches text can't be a `default`, so it isn't saved and stays in the link.
+- **Filter control:** The included values become its `default`, and excluded values become its `default` with `exclude: true`. A filter that matches text can't be a `default`, so it isn't saved and stays in the link.
 
 See the [`rows`](/reference/project-files/canvas-dashboards#rows) reference for every property of `controls`.
 

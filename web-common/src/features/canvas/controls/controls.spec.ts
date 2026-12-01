@@ -297,6 +297,14 @@ describe("URL keys and values", () => {
     expect(serializeControlValue(filter, { values: null })).toBeUndefined();
   });
 
+  it("excludes a filter's default values with `exclude`", () => {
+    const excluding = { ...filter, default: ["test"], exclude: true };
+    expect(parseControlValue(excluding, null).filter).toEqual({
+      expr: createInExpression("publisher", ["test"], true),
+      inList: false,
+    });
+  });
+
   it("takes only one included value for a filter that holds one", () => {
     const single = { ...filter, multiple: false };
     expect(

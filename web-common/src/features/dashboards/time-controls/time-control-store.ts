@@ -374,13 +374,24 @@ export function calculateTimeRangePartial(
     availableTimeGrains,
   );
 
-  const validatedGrain = getValidatedTimeGrain(
-    interval,
-    minTimeGrain,
-    adaptiveTimeGrain ? undefined : currentSelectedTimeRange?.interval,
-    parsed,
-    availableTimeGrains,
-  );
+  const requestedGrain = adaptiveTimeGrain
+    ? undefined
+    : currentSelectedTimeRange?.interval;
+  // A range in Rill time syntax ("30D", "7D as of latest/D+1D") isn't resolved here and comes
+  // back empty. Checked against an empty interval, any grain falls back to the smallest, so a
+  // link's fixed grain is kept until the range resolves and the grain is checked against it.
+  const unresolved =
+    !!parsed && !!interval && interval.toDuration().toMillis() === 0;
+  const validatedGrain =
+    unresolved && requestedGrain
+      ? requestedGrain
+      : getValidatedTimeGrain(
+          interval,
+          minTimeGrain,
+          requestedGrain,
+          parsed,
+          availableTimeGrains,
+        );
   if (selectedTimeRange && validatedGrain) {
     selectedTimeRange.interval = validatedGrain;
   }

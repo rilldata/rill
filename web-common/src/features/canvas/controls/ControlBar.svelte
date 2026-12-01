@@ -1,10 +1,7 @@
 <script lang="ts">
-  import * as Popover from "@rilldata/web-common/components/popover";
   import type { CanvasEntity } from "@rilldata/web-common/features/canvas/stores/canvas-entity";
   import type { TimeFilterManager } from "@rilldata/web-common/features/dashboards/time-controls/TimeFilterManager.svelte.ts";
-  import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
   import { derived } from "svelte/store";
-  import { SlidersHorizontal } from "lucide-svelte";
   import {
     controlFieldLabels,
     controlKindLabel,
@@ -15,12 +12,11 @@
   import {
     ControlKind,
     controlMetricsViews,
-    offeredTimeGrains,
-    serializeControlValue,
     type AppliedControl,
   } from "./controls";
   import ControlInput from "./ControlInput.svelte";
   import FilterControl from "./FilterControl.svelte";
+  import TimeControl from "./TimeControl.svelte";
 
   // The viewer controls declared on one level (an item, a container or a tab).
   let {
@@ -57,15 +53,33 @@
   });
   // Filter controls search their values within the canvas time range, like the filter bar.
   let { timeStart, timeEnd } = $derived(canvasEntity.timeFilterManager);
-  let inherited = $derived(
-    inheritedTime(timeFilters ?? canvasEntity.timeFilterManager),
-  );
 
-  let changed = $derived(canvasEntity.controls.changed);
-  let changedCount = $derived(
-    controls.filter((c) => $changed.some((d) => d.urlKey === c.urlKey)).length,
-  );
-
+  // The first widget each control applies to. Its time filters tell what a time control that
+  // isn't set inherits, and which grains the range in effect allows.
+  let controlWidgets = $derived.by(() => {
+    const instances = [...$components.values()];
+    return derived(
+      instances.map((c) => c.controls),
+      (controls) => {
+        const first = new Map<string, TimeFilterManager>();
+        instances.forEach((component, i) => {
+          for (const control of controls[i]) {
+            if (!first.has(control.urlKey)) {
+              first.set(control.urlKey, component.localTimeFilterManager);
+            }
+          }
+        });
+        return first;
+      },
+    );
+  });
+  function timeFor(control: AppliedControl): TimeFilterManager {
+    return (
+      timeFilters ??
+      $controlWidgets.get(control.urlKey) ??
+      canvasEntity.timeFilterManager
+    );
+  }
   // Display names of the measures and dimensions of the canvas's metrics views.
   let fieldLabels = $derived(controlFieldLabels($metricsViews));
 
@@ -84,19 +98,6 @@
     );
   }
 
-  // A grain control offers only the grains the canvas's metrics views offer, which can change
-  // after the control was written.
-  let availableTimeGrains = $derived(
-    canvasEntity.dashboardProvider.metricsViewsProvider.availableTimeGrains,
-  );
-  function withOfferedGrains(control: AppliedControl): AppliedControl {
-    if (control.control.kind !== ControlKind.TimeGrain) return control;
-    const options = control.control.options ?? [];
-    const offered = offeredTimeGrains(options, availableTimeGrains);
-    if (!offered.length || offered.length === options.length) return control;
-    return { ...control, control: { ...control.control, options: offered } };
-  }
-
   // In exports there is nothing to click, so a control reads as text: "Metric: Impressions".
   function staticText(control: AppliedControl): string {
     const label =
@@ -105,50 +106,17 @@
     const summary = controlSummary(
       { ...control, values: control.values ?? control.shownValues ?? null },
       fieldLabel,
-      inherited,
+      inheritedTime(timeFor(control)),
     );
     return `${label}: ${summary}`;
   }
-
-  // When the controls don't fit on one line they collapse into an "Adjust (n)" menu.
-  // The inline row is measured while it's shown; the width it needed decides when to bring it back.
-  let width = $state(0);
-  let row = $state<HTMLElement | undefined>(undefined);
-  let neededWidth = $state(0);
-  let collapsed = $state(false);
-  let keys = $derived(controls.map((c) => c.urlKey).join("|"));
-  // What the controls are set to, since a pick can make a control wider.
-  let stateKey = $derived(
-    controls.map((c) => serializeControlValue(c.control, c) ?? "").join("|"),
-  );
-
-  $effect(() => {
-    // A different set of controls needs a new measurement.
-    void keys;
-    collapsed = false;
-    neededWidth = 0;
-  });
-
-  $effect(() => {
-    void keys;
-    void stateKey;
-    if (width === 0) return;
-    if (!collapsed) {
-      if (row && row.scrollWidth > row.clientWidth + 1) {
-        neededWidth = row.scrollWidth;
-        collapsed = true;
-      }
-    } else if (width >= neededWidth) {
-      collapsed = false;
-    }
-  });
 </script>
 
 {#snippet inputs()}
   {#each controls as control (control.urlKey)}
     <!-- Pointing at a control of a level shows which widgets it changes (see CanvasComponent). -->
     <div
-      class="flex-none"
+      class="min-w-0 max-w-full"
       role="presentation"
       onmouseenter={() => {
         if (control.level !== "item") {
@@ -172,11 +140,17 @@
           onChange={(filter) =>
             canvasEntity.controls.set(control, { values: null, filter })}
         />
-      {:else}
+      {:else if control.control.kind === ControlKind.Property}
         <ControlInput
-          control={withOfferedGrains(control)}
+          {control}
           {fieldLabel}
-          inherited={inherited[control.control.kind ?? ""]}
+          onChange={(values) => canvasEntity.controls.set(control, { values })}
+        />
+      {:else}
+        <TimeControl
+          {control}
+          {canvasEntity}
+          timeFilterManager={timeFor(control)}
           onChange={(values) => canvasEntity.controls.set(control, { values })}
         />
       {/if}
@@ -192,61 +166,24 @@
       {/each}
     </div>
   {:else}
+    <!-- Controls that don't fit on one line wrap onto the next, like the filter bar's chips,
+         so what is applied always stays in view. -->
     <div
-      class="w-full min-w-0"
+      class="control-bar"
       role="presentation"
-      bind:clientWidth={width}
       onmousedown={(e) => e.stopPropagation()}
     >
-      {#if collapsed}
-        <Popover.Root>
-          <Popover.Trigger>
-            {#snippet child({ props })}
-              <button
-                {...props}
-                type="button"
-                class="adjust"
-                class:changed={changedCount > 0}
-              >
-                <SlidersHorizontal size="12px" />
-                {m.canvas_controls_adjust({ count: controls.length })}
-              </button>
-            {/snippet}
-          </Popover.Trigger>
-          <Popover.Content align="start" class="w-fit max-w-sm p-3">
-            <div class="flex flex-col items-start gap-y-2">
-              {@render inputs()}
-            </div>
-          </Popover.Content>
-        </Popover.Root>
-      {:else}
-        <div class="control-bar" bind:this={row}>
-          {@render inputs()}
-        </div>
-      {/if}
+      {@render inputs()}
     </div>
   {/if}
 {/if}
 
 <style lang="postcss">
   .control-bar {
-    @apply flex items-center gap-x-3 min-w-0 overflow-hidden;
+    @apply flex w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5;
   }
 
   .static-controls {
     @apply flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-fg-secondary;
-  }
-
-  .adjust {
-    @apply flex items-center gap-x-1 h-6 px-2 text-xs whitespace-nowrap;
-    @apply border rounded-sm bg-surface-background text-fg-primary;
-  }
-
-  .adjust:hover {
-    @apply bg-surface-hover;
-  }
-
-  .adjust.changed {
-    @apply border-primary-400 text-primary-700;
   }
 </style>

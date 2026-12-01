@@ -2,9 +2,10 @@ import type {
   V1CanvasItem,
   V1Resource,
 } from "@rilldata/web-common/runtime-client";
-import { get, writable, type Writable } from "svelte/store";
+import { get, readable, writable, type Writable } from "svelte/store";
 import { describe, expect, it, vi } from "vitest";
 import { parseDocument } from "yaml";
+import { createInExpression } from "@rilldata/web-common/features/dashboards/stores/filter-utils";
 import type { AppliedControl } from "../controls/controls";
 import type { CanvasEntity, ComponentPath } from "../stores/canvas-entity";
 import type { KPIGridComponent } from "./kpi-grid";
@@ -112,7 +113,11 @@ function viewerCanvasEntity(
     exactMeasures: store(),
     exportMode: writable(false),
     currentExactMeasures: () => [],
-    controls: { forPath: () => controls },
+    controls: {
+      forPath: () => controls,
+      unsetForPath: () => readable([]),
+      enabled: readable(true),
+    },
     metricsView: {
       getMetricsViewFromName: () => writable({ metricsView: undefined }),
     },
@@ -282,7 +287,12 @@ describe("components whose measures viewers pick", () => {
             parsedContent.set(parseDocument(content)),
           saveLocalContent: () => Promise.resolve(true),
         },
-        controls: { forPath: () => controls, forget },
+        controls: {
+          forPath: () => controls,
+          unsetForPath: () => readable([]),
+          enabled: readable(true),
+          forget,
+        },
       } as unknown as CanvasEntity,
       ["rows", 0, "items", 0, "kpi_grid"],
     ) as unknown as KPIGridComponent;
@@ -312,6 +322,97 @@ describe("components whose measures viewers pick", () => {
     ]);
     // What a viewer picked before the edit would hide the new default.
     expect(forget).toHaveBeenLastCalledWith(["c.widget.measures"]);
+    component.destroy();
+  });
+});
+
+describe("click to filter", () => {
+  const domainControl: AppliedControl = {
+    control: {
+      name: "domain",
+      kind: "filter",
+      target: "domain",
+      multiple: true,
+    },
+    level: "container",
+    scope: ["story"],
+    path: ["rows", 0],
+    urlKey: "c.story.domain",
+    targetKey: "filter:domain",
+    values: null,
+    filter: {
+      expr: createInExpression("domain", ["msn.com"]),
+      inList: false,
+    },
+  };
+
+  function widget(controls: AppliedControl[]) {
+    const set = vi.fn();
+    const filterBar = vi.fn();
+    const entity = viewerCanvasEntity(writable(controls));
+    const component = createComponent(
+      resource("leaderboard", {
+        metrics_view: "mv",
+        measures: ["revenue"],
+        dimensions: ["domain"],
+      }),
+      {
+        ...entity,
+        controls: { ...entity.controls, set },
+        expressionFilterManager: {
+          ...entity.expressionFilterManager,
+          dimensionFilterAction: filterBar,
+        },
+      } as unknown as CanvasEntity,
+      ["rows", 0, "rows", 0, "items", 0, "leaderboard"],
+    ) as unknown as LeaderboardComponent;
+    return { component, set, filterBar };
+  }
+
+  it("changes the filter control in effect on the dimension, not the filter bar", () => {
+    const { component, set, filterBar } = widget([domainControl]);
+    component.dimensionFilterAction("domain", (manager) =>
+      manager.toggleValue("yahoo.com", false),
+    );
+    expect(filterBar).not.toHaveBeenCalled();
+    expect(set).toHaveBeenCalledWith(domainControl, {
+      values: null,
+      filter: {
+        expr: createInExpression("domain", ["msn.com", "yahoo.com"]),
+        inList: false,
+      },
+    });
+
+    // Clicking the last value again clears the control.
+    set.mockClear();
+    const { component: one, set: setOne } = widget([
+      {
+        ...domainControl,
+        filter: {
+          expr: createInExpression("domain", ["yahoo.com"]),
+          inList: false,
+        },
+      },
+    ]);
+    one.dimensionFilterAction("domain", (manager) =>
+      manager.toggleValue("yahoo.com", false),
+    );
+    expect(setOne).toHaveBeenCalledWith(expect.anything(), {
+      values: null,
+      filter: undefined,
+    });
+    component.destroy();
+    one.destroy();
+  });
+
+  it("changes the filter bar for a dimension no control owns", () => {
+    const { component, set, filterBar } = widget([domainControl]);
+    const toggle = (manager: {
+      toggleValue: (v: string, e: boolean) => void;
+    }) => manager.toggleValue("Acme", false);
+    component.dimensionFilterAction("publisher", toggle, "leaderboard");
+    expect(set).not.toHaveBeenCalled();
+    expect(filterBar).toHaveBeenCalledWith("publisher", toggle, "leaderboard");
     component.destroy();
   });
 });

@@ -31,13 +31,18 @@ export class ControlsManager {
   /** URL key of the control the viewer is pointing at, so the widgets it changes can show it. */
   readonly hovered = writable<string | null>(null);
 
-  /** The URL params that hold control values. Empty while controls are disabled. */
+  /** The URL params that hold control values. */
   private readonly searchParams: Readable<URLSearchParams>;
+  /** The canvas spec while controls are enabled, and none while they aren't. */
+  private readonly activeSpec: Readable<V1CanvasSpec | undefined>;
 
   constructor(
     private readonly spec: Readable<V1CanvasSpec | undefined>,
     searchParams: Readable<URLSearchParams>,
-    /** Whether viewers can change controls. When false, every control stays on its default. */
+    /**
+     * Whether controls are on. When false they are inert: no control applies, not even its
+     * default, so the canvas shows what it would without them.
+     */
     readonly enabled: Readable<boolean> = readable(true),
     /**
      * Called with the new search string before each navigation. The canvas restores its
@@ -48,16 +53,15 @@ export class ControlsManager {
     /** Called when a viewer changes or resets controls. */
     private readonly onUse: ControlUse = () => {},
   ) {
-    const noParams = new URLSearchParams();
-    this.searchParams = derived(
-      [searchParams, enabled],
-      ([$params, $enabled]) => ($enabled ? $params : noParams),
+    this.searchParams = searchParams;
+    this.activeSpec = derived([spec, enabled], ([$spec, $enabled]) =>
+      $enabled ? $spec : undefined,
     );
-    searchParams = this.searchParams;
-    this.all = derived([spec, searchParams], ([$spec, $params]) =>
+    const activeSpec = this.activeSpec;
+    this.all = derived([activeSpec, searchParams], ([$spec, $params]) =>
       collectControls($spec).map((c) => apply(c, $params)),
     );
-    this.changed = derived([spec, searchParams], ([$spec, $params]) =>
+    this.changed = derived([activeSpec, searchParams], ([$spec, $params]) =>
       collectControls($spec)
         .filter((c) => {
           const raw = $params.get(c.urlKey);
@@ -74,8 +78,22 @@ export class ControlsManager {
    * The path is read on every evaluation, since an item's path changes when rows move.
    */
   forPath(getPath: () => (string | number)[]): Readable<AppliedControl[]> {
-    return derived([this.spec, this.searchParams], ([$spec, $params]) =>
+    return derived([this.activeSpec, this.searchParams], ([$spec, $params]) =>
       controlsForPath($spec, getPath()).map((c) => apply(c, $params)),
+    );
+  }
+
+  /**
+   * The controls declared for the item at a YAML path, none of them set, even to its default.
+   * What a title's placeholders read while controls are off: what the widget shows without them.
+   */
+  unsetForPath(getPath: () => (string | number)[]): Readable<AppliedControl[]> {
+    return derived(this.spec, ($spec) =>
+      controlsForPath($spec, getPath()).map((c) => ({
+        ...c,
+        values: null,
+        filter: undefined,
+      })),
     );
   }
 

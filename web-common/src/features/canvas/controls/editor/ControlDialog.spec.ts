@@ -71,6 +71,7 @@ const publisher: ControlDraft = {
   options: ["Pluto, Inc.", "Disney"],
   default: ["Pluto, Inc."],
   multiple: true,
+  exclude: false,
   label: "",
   name: "",
 };
@@ -80,7 +81,7 @@ function open(initial?: ControlDraft) {
   const bars = {
     pathInYAML: [...BARS, "bar_chart"],
     specStore: readable({}),
-    controls: readable([
+    textControls: readable([
       {
         control: { name: "publisher", kind: "filter", target: "publisher" },
         values: null,
@@ -91,7 +92,13 @@ function open(initial?: ControlDraft) {
       },
     ]),
     localTimeFilterManager: {},
-    parent: { _metricsViews: readable({}) },
+    parent: {
+      _metricsViews: readable({}),
+      // The filter bar, which a filter control that isn't set leaves in place.
+      expressionFilterManager: {
+        getExprStoreForMetricsView: () => readable({}),
+      },
+    },
   };
   const canvas = {
     dashboardProvider: {

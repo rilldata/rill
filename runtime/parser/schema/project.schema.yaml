@@ -4908,12 +4908,15 @@ definitions:
           items:
             type: string
         default:
-          description: Default value or values. Only for `filter` (the values to include) and `time`; the default of a `property` control is what the item sets in the property. Several values need `multiple`.
+          description: Default value or values. Only for `filter` (the values to include, or to exclude with `exclude`) and `time`; the default of a `property` control is what the item sets in the property. Several values need `multiple`.
           oneOf:
             - type: string
             - type: array
               items:
                 type: string
+        exclude:
+          type: boolean
+          description: Makes the `default` of a `filter` control the values to exclude instead of the values to include. Needs `default` and `multiple`.
         multiple:
           type: boolean
           description: Lets viewers select several values. Only for `filter` and `property`. A `filter` control without it holds one value. A `property` control needs it when the property holds a list of fields, such as `measures`, and cannot set it when the property holds a single field.

@@ -13,7 +13,6 @@ import {
   controlOptionLabel,
   controlSummary,
   fillControlPlaceholders,
-  inheritedOption,
   inheritedTime,
   timeRangeLabel,
 } from "./control-labels";
@@ -107,15 +106,6 @@ describe("control labels", () => {
     expect(controlSummary({ control: range, values: null }, fieldLabel)).toBe(
       "Inherit from canvas",
     );
-  });
-
-  it("finds the option that reads like what the widgets inherit, however the range is written", () => {
-    const range = { kind: "time_range", options: ["P7D", "P14D"] };
-    expect(inheritedOption(range, "P14D")).toBe("P14D");
-    // The filter bar writes "Last 14 days" another way.
-    expect(inheritedOption(range, "14D as of latest/D+1D")).toBe("P14D");
-    expect(inheritedOption(range, "P4W")).toBeUndefined();
-    expect(inheritedOption(range, undefined)).toBeUndefined();
   });
 });
 

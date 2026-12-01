@@ -1,10 +1,15 @@
-import { getValuesInExpression } from "@rilldata/web-common/features/dashboards/stores/filter-utils";
+import {
+  getValuesInExpression,
+  isSubqueryExpression,
+  matchExpressionByName,
+} from "@rilldata/web-common/features/dashboards/stores/filter-utils";
 import { getRangeLabel } from "@rilldata/web-common/features/dashboards/time-controls/new-time-controls";
 import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
 import { V1TimeGrainToDateTimeUnit } from "@rilldata/web-common/lib/time/new-grains";
 import {
   V1Operation,
   type V1CanvasControl,
+  type V1Expression,
   type V1MetricsView,
   type V1TimeGrain,
 } from "@rilldata/web-common/runtime-client";
@@ -81,6 +86,24 @@ export function controlLabel(
 /** What the widgets of a time control show while it isn't set, by control kind. */
 export type InheritedTime = Partial<Record<string, string>>;
 
+/**
+ * The filter bar's condition on a dimension, which a filter control that isn't set leaves in
+ * place: the widget then shows what the filter bar filters.
+ */
+export type InheritedFilter = (dimension: string) => ControlFilter | undefined;
+
+/** The filter bar's condition on a dimension in a metrics view's filter, if it has one. */
+export function filterBarCondition(
+  where: V1Expression | undefined,
+  dimension: string,
+): ControlFilter | undefined {
+  if (where?.cond?.op !== V1Operation.OPERATION_AND) return undefined;
+  const expr = where.cond.exprs?.find(
+    (e) => matchExpressionByName(e, dimension) && !isSubqueryExpression(e),
+  );
+  return expr ? { expr, inList: false } : undefined;
+}
+
 /** The time range and grain a time filter state holds, in the terms of time controls' options. */
 export function inheritedTime(time: {
   timeRange?: string;
@@ -95,26 +118,10 @@ export function inheritedTime(time: {
 }
 
 /**
- * The option of a time control that reads the same as what its widgets inherit, if there is
- * one. The same range can be written in more than one way (`P7D`, `7D as of latest/D+1D`), so
- * options are matched by what viewers read.
- */
-export function inheritedOption(
-  control: V1CanvasControl,
-  inherited: string | undefined,
-): string | undefined {
-  if (!inherited) return undefined;
-  const reads = (value: string) =>
-    controlOptionLabel(control, value, (name) => name).toLowerCase();
-  return control.options?.find(
-    (option) => option === inherited || reads(option) === reads(inherited),
-  );
-}
-
-/**
  * What a control is set to in a few words, as a filter chip shows it: "Acme" or "Acme +2 others".
- * A filter that isn't set reads "All". A time control that isn't set reads what its widgets
- * inherit when `inherited` tells, and "Inherit from canvas" otherwise.
+ * A control that isn't set reads what its widgets show without it: for a filter, the filter
+ * bar's condition on its dimension when `inheritedFilter` tells, and "All" when there is none;
+ * for a time control, the range or grain `inherited` tells, and "Inherit from canvas" otherwise.
  */
 export function controlSummary(
   {
@@ -124,8 +131,11 @@ export function controlSummary(
   }: Pick<AppliedControl, "control" | "values" | "filter">,
   fieldLabel: FieldLabel,
   inherited?: InheritedTime,
+  inheritedFilter?: InheritedFilter,
 ): string {
-  if (control.kind === ControlKind.Filter) return filterSummary(filter);
+  if (control.kind === ControlKind.Filter) {
+    return filterSummary(filter ?? inheritedFilter?.(control.target ?? ""));
+  }
   const inheritedValue = inherited?.[control.kind ?? ""];
   const shown = values?.length
     ? values
@@ -177,8 +187,9 @@ function listSummary(labels: string[]): string {
  * A widget's title or description with each `{control_name}` replaced by what that control
  * shows, so "{measure} by device" reads "Impressions by device" once a viewer picks Impressions.
  * `controls` are the controls in effect for the widget, `spec` its YAML spec, which holds the
- * fields a property control shows on its default, and `inherited` the time range and grain the
- * widget shows while a time control isn't set. Braces that don't name a control are left alone.
+ * fields a property control shows on its default, and `inherited` and `inheritedFilter` what the
+ * widget shows while a time or filter control isn't set. Braces that don't name a control are
+ * left alone.
  *
  * Placeholders use single braces on purpose: they are filled in the browser from what a viewer
  * picked, while `{{ }}` templates are resolved by the runtime before the page sees the canvas.
@@ -189,6 +200,7 @@ export function fillControlPlaceholders(
   spec: unknown,
   fieldLabel: FieldLabel,
   inherited?: InheritedTime,
+  inheritedFilter?: InheritedFilter,
 ): string | undefined {
   if (!text || !controls.length || !text.includes("{")) return text;
   return text.replace(
@@ -202,7 +214,12 @@ export function fillControlPlaceholders(
         (control.kind === ControlKind.Property
           ? propertyFields(spec, control.target ?? "")
           : null);
-      return controlSummary({ ...applied, values }, fieldLabel, inherited);
+      return controlSummary(
+        { ...applied, values },
+        fieldLabel,
+        inherited,
+        inheritedFilter,
+      );
     },
   );
 }
@@ -214,13 +231,19 @@ export function componentText(
 ): string {
   if (typeof text !== "string") return "";
   const labels = controlFieldLabels(get(component.parent._metricsViews));
+  const where = get(
+    component.parent.expressionFilterManager.getExprStoreForMetricsView(
+      component.metricsViewName,
+    ),
+  ).expr;
   return (
     fillControlPlaceholders(
       text,
-      get(component.controls),
+      get(component.textControls),
       get(component.specStore),
       (name) => labels.get(name) ?? name,
       inheritedTime(component.localTimeFilterManager),
+      (dimension) => filterBarCondition(where, dimension),
     ) ?? ""
   );
 }

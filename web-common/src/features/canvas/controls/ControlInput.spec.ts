@@ -32,12 +32,11 @@ function control(
     targetKey: `${spec.kind}:${spec.target ?? ""}`,
   };
 }
-function show(value: AppliedControl, inherited?: string) {
+function show(value: AppliedControl) {
   const onChange = vi.fn();
   const view = render(ControlInput, {
     control: value,
     fieldLabel: (name: string) => name,
-    inherited,
     onChange,
   });
   return { onChange, view };
@@ -147,78 +146,5 @@ describe("field pickers", () => {
       await screen.findByRole("menuitemcheckbox", { name: "clicks" }),
     );
     expect(onChange).toHaveBeenLastCalledWith(["clicks"]);
-  });
-});
-
-describe("time controls", () => {
-  const range = (values: string[] | null, extra = {}) =>
-    control(
-      {
-        name: "time_range",
-        kind: "time_range",
-        options: ["PT24H", "P7D", "P14D", "P4W", "P3M"],
-        ...extra,
-      },
-      values,
-    );
-  const few = { options: ["P7D", "P14D"] };
-
-  it("offers going back to the inherited range as an option of the menu, not a reset", async () => {
-    const { onChange } = show(range(["P7D"]));
-    expect(screen.getByRole("button", { name: "Pick" })).toHaveTextContent(
-      "Last 7 Days",
-    );
-    await open();
-    const inherit = await screen.findByRole("menuitemcheckbox", {
-      name: "Inherit from canvas",
-    });
-    expect(inherit).toHaveAttribute("aria-checked", "false");
-    await fireEvent.click(inherit);
-    expect(onChange).toHaveBeenLastCalledWith(null);
-  });
-
-  it("has no inherited option with a default of its own", async () => {
-    show(range(["P14D"], { default: ["P7D"] }));
-    await open();
-    await screen.findByRole("menuitemcheckbox", { name: "Last 7 Days" });
-    expect(
-      screen.queryByRole("menuitemcheckbox", { name: "Inherit from canvas" }),
-    ).toBeNull();
-  });
-
-  it("shows the range its widgets inherit as selected while it isn't set, if it offers that range", async () => {
-    const buttons = show(range(null, few), "P14D");
-    expect(pressed()).toEqual(["Last 14 Days"]);
-    buttons.view.unmount();
-
-    const menu = show(range(null), "P14D");
-    expect(screen.getByRole("button", { name: "Pick" })).toHaveTextContent(
-      "Last 14 Days",
-    );
-    await open();
-    expect(
-      await screen.findByRole("menuitemcheckbox", {
-        name: "Inherit from canvas",
-      }),
-    ).toHaveAttribute("aria-checked", "true");
-    menu.view.unmount();
-
-    // A range it doesn't offer has no option to show as selected.
-    const other = show(range(null, few), "P3M");
-    expect(pressed()).toEqual([]);
-    other.view.unmount();
-    show(range(null), "P6M");
-    expect(screen.getByRole("button", { name: "Pick" })).toHaveTextContent(
-      "Inherit from canvas",
-    );
-  });
-
-  it("goes back to the inherited range when the picked button is pressed again", async () => {
-    const { onChange } = show(range(["P7D"], few), "P14D");
-    expect(pressed()).toEqual(["Last 7 Days"]);
-    await fireEvent.click(screen.getByRole("button", { name: "Last 7 Days" }));
-    expect(onChange).toHaveBeenLastCalledWith(null);
-    await fireEvent.click(screen.getByRole("button", { name: "Last 14 Days" }));
-    expect(onChange).toHaveBeenLastCalledWith(["P14D"]);
   });
 });

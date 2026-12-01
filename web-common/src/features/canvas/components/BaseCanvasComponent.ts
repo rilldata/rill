@@ -32,7 +32,7 @@ import type {
 } from "@rilldata/web-common/runtime-client";
 import type { Component, ComponentType, SvelteComponent } from "svelte";
 import type { Readable, Unsubscriber } from "svelte/store";
-import { derived, get, writable, type Writable } from "svelte/store";
+import { derived, get, toStore, writable, type Writable } from "svelte/store";
 import { isMap } from "yaml";
 import { mergeFilters } from "../../dashboards/pivot/pivot-merge-filters";
 import {
@@ -49,6 +49,9 @@ import { normalizeTimeFilters, timeFiltersToParams } from "./time-filters";
 import type { CanvasEntity, ComponentPath } from "../stores/canvas-entity";
 import type { ExpressionFilterManager } from "@rilldata/web-common/features/dashboards/filters/ExpressionFilterManager.svelte.ts";
 import { TimeFilterManager } from "@rilldata/web-common/features/dashboards/time-controls/TimeFilterManager.svelte.ts";
+import { DimensionFilterMode } from "@rilldata/web-common/features/dashboards/filters/dimension-filters/constants";
+import { DimensionFilterManager } from "@rilldata/web-common/features/dashboards/filters/dimension-filters/DimensionFilterManager.svelte.ts";
+import type { FilterChangeSource } from "@rilldata/web-common/features/dashboards/filters/filter-events";
 import { MetricsViewsProvider } from "@rilldata/web-common/features/metrics-views/providers/MetricsViewsProvider.svelte.ts";
 import type { ComponentExportPayload } from "@rilldata/web-common/features/exports/xlsx/payload";
 
@@ -62,6 +65,9 @@ export abstract class BaseCanvasComponent<T = ComponentSpec> {
   pathInYAML: ComponentPath;
   // Viewer controls in effect for this component (its own, then its container's or tab's), with their values
   controls: Readable<AppliedControl[]>;
+  // The controls the title and description read: those in effect, or while controls are off,
+  // the declared ones set to nothing, so a placeholder reads what the widget shows.
+  textControls: Readable<AppliedControl[]>;
   // The spec as viewers see it: the YAML spec with the fields viewers picked in its property controls.
   // Display and query code reads this; the editor reads and writes specStore.
   viewSpecStore: Readable<T>;
@@ -141,6 +147,14 @@ export abstract class BaseCanvasComponent<T = ComponentSpec> {
     this.specStore = writable(mergedSpec);
     this.pathInYAML = path;
     this.controls = parent.controls.forPath(() => this.pathInYAML);
+    this.textControls = derived(
+      [
+        parent.controls.enabled,
+        this.controls,
+        parent.controls.unsetForPath(() => this.pathInYAML),
+      ],
+      ([enabled, controls, unset]) => (enabled ? controls : unset),
+    );
     this.viewSpecStore = derived(
       [this.specStore, this.controls],
       ([spec, controls]) => applyPropertyControls(spec, controls),
@@ -184,8 +198,12 @@ export abstract class BaseCanvasComponent<T = ComponentSpec> {
       });
 
     // The time state follows the YAML's time filters with the viewers' time controls applied.
+    // A control's range takes the canvas's "as of" setting, which changes with the canvas range.
+    const canvasTimeRange = toStore(
+      () => this.parent.timeFilterManager.timeRange,
+    );
     this.unsubscribeSpec = derived(
-      [this.specStore, this.controls],
+      [this.specStore, this.controls, canvasTimeRange],
       ([spec, controls]) => ({ spec, controls }),
     ).subscribe(({ spec, controls }) => {
       this.localExpressionFilters.setParamForMetricsView(
@@ -197,7 +215,9 @@ export abstract class BaseCanvasComponent<T = ComponentSpec> {
       const timeFilters = spec?.["time_filters"] as string | undefined;
       this.timeFilterParams = {
         shown: timeFiltersToParams(
-          applyTimeControls(timeFilters ?? "", controls).toString(),
+          applyTimeControls(timeFilters ?? "", controls, (range) =>
+            this.parent.timeFilterManager.withAsOf(range),
+          ).toString(),
         ),
         yaml: timeFiltersToParams(timeFilters),
       };
@@ -352,6 +372,49 @@ export abstract class BaseCanvasComponent<T = ComponentSpec> {
         };
       },
     );
+  }
+
+  /**
+   * Click to filter from inside the widget (a leaderboard row, a pivot cell). A filter control
+   * in effect for the widget on the dimension owns it: the click changes that control, so it
+   * lands where the widget's filter comes from. Otherwise the click changes the filter bar.
+   * `callback` gets a filter manager with the dimension's current filter, as the filter bar's
+   * own `dimensionFilterAction` gives it.
+   */
+  dimensionFilterAction<R>(
+    name: string,
+    callback: (dimensionFilterManager: DimensionFilterManager) => R,
+    source?: FilterChangeSource,
+  ): R | undefined {
+    const control = get(this.controls).find(
+      (c) => c.control.kind === ControlKind.Filter && c.control.target === name,
+    );
+    if (!control) {
+      return this.parent.expressionFilterManager.dimensionFilterAction(
+        name,
+        callback,
+        source,
+      );
+    }
+    const manager = new DimensionFilterManager(
+      name,
+      name,
+      control.filter?.expr,
+      control.filter?.inList,
+      true,
+      undefined,
+      // A control that holds one value behaves like a single-select filter.
+      { isSingleSelectFilter: () => !control.control.multiple },
+    );
+    const result = callback(manager);
+    const { expr, mode } = manager;
+    this.parent.controls.set(control, {
+      values: null,
+      filter: expr
+        ? { expr, inList: mode === DimensionFilterMode.InList }
+        : undefined,
+    });
+    return result;
   }
 
   // Resolves to false when writing the canvas file failed. Without a file,
