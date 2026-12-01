@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   update: vi.fn(),
   invalidate: vi.fn(),
   write: vi.fn(),
+  disablePublicUrls: false,
 }));
 vi.mock("$app/state", () => ({
   page: { params: { organization: "org", project: "project" } },
@@ -24,6 +25,15 @@ vi.mock("@rilldata/web-admin/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@rilldata/web-admin/client")>()),
   createAdminServiceUpdateMagicAuthToken: () =>
     writable({ mutateAsync: mocks.update, isPending: false }),
+  createAdminServiceGetOrganization: () =>
+    writable({
+      data: {
+        organization: {
+          name: "org",
+          disablePublicUrls: mocks.disablePublicUrls,
+        },
+      },
+    }),
 }));
 vi.mock("@tanstack/svelte-query", () => ({
   useQueryClient: () => ({ invalidateQueries: mocks.invalidate }),
@@ -31,6 +41,7 @@ vi.mock("@tanstack/svelte-query", () => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.disablePublicUrls = false;
   vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
   mocks.update.mockResolvedValue({});
   mocks.invalidate.mockResolvedValue(undefined);
@@ -100,6 +111,21 @@ it("removes a password and discards a replacement entered earlier", async () => 
   expect(mocks.update).toHaveBeenCalledWith({
     tokenId: "token",
     data: { removePassword: true },
+  });
+});
+
+it("doesn't offer to remove the password while the org has public URLs turned off", async () => {
+  mocks.disablePublicUrls = true;
+  open(true);
+  expect(screen.queryByRole("switch", { name: "Remove password" })).toBeNull();
+  // A new password can still be set.
+  await fireEvent.input(screen.getByPlaceholderText("Set a new password"), {
+    target: { value: "new password" },
+  });
+  await save();
+  expect(mocks.update).toHaveBeenCalledWith({
+    tokenId: "token",
+    data: { password: "new password" },
   });
 });
 

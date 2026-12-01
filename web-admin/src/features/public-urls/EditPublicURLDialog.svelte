@@ -1,6 +1,7 @@
 <script lang="ts">
   import { page } from "$app/state";
   import {
+    createAdminServiceGetOrganization,
     createAdminServiceUpdateMagicAuthToken,
     getAdminServiceListMagicAuthTokensInfiniteQueryKey,
     type AdminServiceUpdateMagicAuthTokenBody,
@@ -35,6 +36,14 @@
   const formId = "edit-public-url-form";
   const queryClient = useQueryClient();
   const updateMagicAuthToken = createAdminServiceUpdateMagicAuthToken();
+
+  let orgQuery = $derived(
+    createAdminServiceGetOrganization(page.params.organization ?? ""),
+  );
+  // Removing the password opens the URL to anyone with the link, which the server refuses while the org has public URLs turned off.
+  let canRemovePassword = $derived(
+    !$orgQuery.data?.organization?.disablePublicUrls,
+  );
 
   let displayName = $state("");
   let passwordAction = $state<"keep" | "set" | "remove">("keep");
@@ -165,18 +174,20 @@
               placeholder={m.public_url_set_new_password()}
               disabled={passwordAction === "remove"}
             />
-            <div class="flex items-center gap-x-2">
-              <Switch
-                small
-                id="remove-password"
-                checked={passwordAction === "remove"}
-                onCheckedChange={(checked) =>
-                  setPasswordAction(checked ? "remove" : "keep")}
-              />
-              <Label class="text-xs" for="remove-password"
-                >{m.public_url_remove_password()}</Label
-              >
-            </div>
+            {#if canRemovePassword}
+              <div class="flex items-center gap-x-2">
+                <Switch
+                  small
+                  id="remove-password"
+                  checked={passwordAction === "remove"}
+                  onCheckedChange={(checked) =>
+                    setPasswordAction(checked ? "remove" : "keep")}
+                />
+                <Label class="text-xs" for="remove-password"
+                  >{m.public_url_remove_password()}</Label
+                >
+              </div>
+            {/if}
             <p class="text-xs text-fg-secondary">
               {m.public_url_password_change_notice()}
             </p>
