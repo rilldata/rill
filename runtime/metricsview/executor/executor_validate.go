@@ -787,8 +787,8 @@ func (e *Executor) validateDimension(ctx context.Context, t *drivers.OlapTable, 
 		if _, isColumn := fields[strings.ToLower(d.Column)]; !isColumn {
 			return fmt.Errorf("failed to validate dimension %q: column %q not found in table", d.Name, d.Column)
 		}
-		if !d.Unnest {
-			// for dimensions that have column and no unnest skip the expr validation since the above validation is enough
+		if !d.Unnest && d.LookupTable == "" {
+			// for dimensions that have column and no unnest or lookup skip the expr validation since the above validation is enough
 			return nil
 		}
 	}
