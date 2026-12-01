@@ -4,6 +4,7 @@ import { test } from "../setup/base";
 import { clickMenuButton } from "../utils/commonHelpers";
 import { ResourceWatcher } from "../utils/ResourceWatcher";
 import { validateTableContents } from "../utils/tableHelpers";
+import { waitForReconciliation } from "../utils/wait-for-reconciliation.ts";
 import { gotoNavEntry } from "../utils/waitHelpers";
 
 const pivotDashboard = `kind: metrics_view
@@ -740,6 +741,38 @@ test.describe("pivot run through", () => {
     });
     await expect(page.locator(".status.running")).toHaveCount(0);
     await validateTableContents(page, "table", expectSortedDeltaCol, 4);
+  });
+});
+
+test.describe("pivot sorted by a time column", () => {
+  test.use({ project: "AdBids" });
+
+  // The rows follow the January column while the Total column keeps each
+  // publisher's total over the full time range.
+  test("keeps each row's total", async ({ page }) => {
+    const currentUrl = new URL(page.url());
+    const baseUrl = `${currentUrl.protocol}//${currentUrl.host}`;
+    await waitForReconciliation(page);
+
+    await page.goto(
+      `${baseUrl}/explore/AdBids_metrics_explore?view=pivot&tr=inf&rows=publisher&cols=time.month,total_records&table_mode=nest&sort_by=c0v0m0&sort_dir=DESC`,
+    );
+
+    // The Total column shows the January values until the row totals arrive,
+    // so wait for the totals.
+    await expect(
+      page.locator("table > tbody > tr > td:nth-child(2)"),
+    ).toHaveText(["100.0k", "32.9k", "19.3k", "18.6k", "18.8k", "10.4k"]);
+    await validateTableContents(page, "table", [
+      [], // dummy row added for virtualization
+      ["Total", "100.0k", "34.9k", "31.7k", "33.4k"],
+      ["null", "32.9k", "11.4k", "10.5k", "11.0k"],
+      ["Facebook", "19.3k", "7.4k", "3.2k", "8.8k"],
+      ["Yahoo", "18.6k", "7.2k", "8.2k", "3.2k"],
+      ["Google", "18.8k", "7.2k", "8.4k", "3.2k"],
+      ["Microsoft", "10.4k", "1.7k", "1.5k", "7.2k"],
+      [], // dummy row added for virtualization
+    ]);
   });
 });
 

@@ -41,6 +41,8 @@ type RouterAgentArgs struct {
 type RouterAgentResult struct {
 	Response string `json:"response"`
 	Agent    string `json:"agent"`
+	// AlertOutcome is the analyst's verdict when it checked an AI alert's condition.
+	AlertOutcome AlertOutcome `json:"alert_outcome,omitempty"`
 	// Model, ModelName and Effort describe the model that answered, so the UI can show it under the answer.
 	// They are empty for Rill's managed AI, which doesn't let people choose.
 	Model     string `json:"model,omitempty"`
@@ -208,7 +210,7 @@ func (t *RouterAgent) Handler(ctx context.Context, args *RouterAgentArgs) (*Rout
 		if err != nil {
 			return nil, mapAgentErr(err)
 		}
-		return (&RouterAgentResult{Response: res.Response, Agent: args.Agent}).withAnswerDetails(ctx, s, start), nil
+		return (&RouterAgentResult{Response: res.Response, Agent: args.Agent, AlertOutcome: res.AlertOutcome}).withAnswerDetails(ctx, s, start), nil
 
 	case DeveloperAgentName:
 		developerAgentArgs := args.DeveloperAgentArgs
@@ -255,6 +257,7 @@ Routing guidelines:
 - If the user's question relates to developing or permanently changing the data model, metrics, or dashboards, you should route to the developer.
 - If the user's question relates to exploring dashboards or retrieving specific business metrics, you should route to the analyst.
 - If the user asks a general question, you should route to the analyst.
+- If the user asks to create, list or delete their own alerts or scheduled reports (for example "alert me if revenue drops below 30k" or "send me the sales by country every Monday"), you should route to the analyst, which creates them for the user. Only route to the developer if the user explicitly asks to put them in the project's code or files.
 - If the user specifically requests an agent by name, you must route to that agent if it's available.
 You must answer with a single agent choice and no further explanation. Pick only from this list of available agents (description in parentheses):
 {{- range .candidates }}
