@@ -303,9 +303,10 @@ func TestMetricsViewName(t *testing.T) {
 		{sql: "DELETE FROM sales", wantErr: "expected a SELECT statement"},
 		{sql: "SELECT total FROM sales; SELECT total FROM other", wantErr: "expected exactly one SQL statement"},
 	}
+	compiler := metricssql.New(nil)
 	for _, tt := range tests {
 		t.Run(tt.sql, func(t *testing.T) {
-			got, err := metricssql.MetricsViewName(tt.sql)
+			got, err := compiler.MetricsViewName(tt.sql)
 			if tt.wantErr != "" {
 				require.ErrorContains(t, err, tt.wantErr)
 				return

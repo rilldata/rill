@@ -124,12 +124,10 @@ func (c *Compiler) Parse(ctx context.Context, sql string) (*metricsview.Query, e
 }
 
 // MetricsViewName returns the name of the metrics view that a metrics SQL query selects from, as written in its FROM clause.
-// Unlike Compiler.Parse, it doesn't look up the metrics view or check the rest of the query,
-// so it works before the metrics view exists, e.g. while parsing project files.
-func MetricsViewName(sql string) (string, error) {
-	p := parser.New()
-	p.SetSQLMode(mysql.ModeANSI | mysql.ModeANSIQuotes)
-	stmt, err := parseSelectStmt(p, sql)
+// Unlike Parse, it doesn't look up the metrics view or check the rest of the query,
+// so it works before the metrics view exists, e.g. while parsing project files, and on a Compiler without options.
+func (c *Compiler) MetricsViewName(sql string) (string, error) {
+	stmt, err := parseSelectStmt(c.p, sql)
 	if err != nil {
 		return "", err
 	}

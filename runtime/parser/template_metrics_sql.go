@@ -50,8 +50,29 @@ func MetricsSQLMetricsViews(tmpl string, data *TemplateData) (names []string, co
 		}
 	}
 
+	// One compiler parses all the queries; it only reads their FROM, so it needs no options.
+	var compiler *metricssql.Compiler
+	if len(queries) > 0 {
+		compiler = metricssql.New(nil)
+	}
 	for _, sql := range queries {
-		name, err := MetricsSQLMetricsView(sql, user)
+		// Resolve templating in the query, such as a user attribute in its WHERE clause, as the metrics_sql resolver does when it runs the query.
+		// With nil attributes, user attributes resolve to placeholders.
+		if strings.Contains(sql, "{{") {
+			resolved, err := ResolveTemplate(sql, TemplateData{
+				User: user,
+				Resolve: func(ref ResourceName) (string, error) {
+					return ref.Name, nil
+				},
+			}, false)
+			if err != nil {
+				complete = false
+				continue
+			}
+			sql = resolved
+		}
+
+		name, err := compiler.MetricsViewName(sql)
 		if err != nil {
 			complete = false
 			continue
@@ -175,24 +196,4 @@ func RecordMetricsSQLQueries(tmpl string, data TemplateData) ([]string, error) {
 
 	_, err := ResolveTemplate(tmpl, data, false)
 	return queries, err
-}
-
-// MetricsSQLMetricsView returns the name of the metrics view that a Metrics SQL query selects from, as written in its FROM clause,
-// without looking up the metrics view.
-// Templating in the query, such as a user attribute in its WHERE clause, is resolved first with the given user attributes,
-// as the metrics_sql resolver does when it runs the query; with nil attributes, user attributes resolve to placeholders.
-func MetricsSQLMetricsView(sql string, user map[string]any) (string, error) {
-	if strings.Contains(sql, "{{") {
-		resolved, err := ResolveTemplate(sql, TemplateData{
-			User: user,
-			Resolve: func(ref ResourceName) (string, error) {
-				return ref.Name, nil
-			},
-		}, false)
-		if err != nil {
-			return "", err
-		}
-		sql = resolved
-	}
-	return metricssql.MetricsViewName(sql)
 }
