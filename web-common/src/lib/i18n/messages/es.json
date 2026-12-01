@@ -2478,7 +2478,7 @@
   "settings_project_visibility_public": "Este proyecto es actualmente <strong>Público</strong>. Cualquier persona con la URL puede ver este proyecto.",
   "settings_project_visibility_title": "Visibilidad del proyecto",
   "settings_public_urls_description": "Permite que los administradores y editores de proyectos creen URLs públicas que comparten un dashboard con cualquier persona que tenga el enlace. Las URLs públicas existentes siguen funcionando cuando está desactivado.",
-  "settings_public_urls_title": "URLs públicas",
+  "settings_public_urls_title": "Permitir nuevas URLs públicas",
   "settings_remove_button": "Eliminar",
   "settings_rename_button": "Renombrar",
   "settings_rename_project_title": "Renombrar proyecto",

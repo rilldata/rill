@@ -52,7 +52,7 @@ Along with general organization settings, you are also able to modify the Logo i
 
 ### Public URLs
 
-Turn off **Public URLs** to stop anyone from creating [public URLs](/guide/dashboards/public-urls) in the organization's projects. Public URLs that already exist keep working until they are deleted. See [Turning off public URLs for an organization](/guide/dashboards/public-urls#turning-off-public-urls-for-an-organization).
+Turn off **Allow new public URLs** to stop anyone from creating [public URLs](/guide/dashboards/public-urls) in the organization's projects. Public URLs that already exist keep working until they are deleted. See [Turning off public URLs for an organization](/guide/dashboards/public-urls#turning-off-public-urls-for-an-organization).
 
 ## Managing an Organization from the CLI
 Similar to the UI, if you want to make any changes to the organization via the CLI, this is possible using the following: 

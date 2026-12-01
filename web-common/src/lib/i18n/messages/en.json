@@ -2469,7 +2469,7 @@
   "settings_project_visibility_public": "This project is currently <strong>Public</strong>. Anyone with the URL can view this project.",
   "settings_project_visibility_title": "Project Visibility",
   "settings_public_urls_description": "Let project admins and editors create public URLs that share a dashboard with anyone who has the link. Existing public URLs keep working when this is off.",
-  "settings_public_urls_title": "Public URLs",
+  "settings_public_urls_title": "Allow new public URLs",
   "settings_remove_button": "Remove",
   "settings_rename_button": "Rename",
   "settings_rename_project_title": "Rename Project",

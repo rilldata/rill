@@ -110,7 +110,7 @@ printenv PUBLIC_URL_PASSWORD | rill public-url create <project-name> <explore> -
 
 ## Turning off public URLs for an organization
 
-Organization admins can stop anyone from creating public URLs in the organization's projects. Turn off **Public URLs** on the Organization settings page, or use the CLI:
+Organization admins can stop anyone from creating public URLs in the organization's projects. Turn off **Allow new public URLs** on the Organization settings page, or use the CLI:
 
 ```
 rill org edit --disable-public-urls
