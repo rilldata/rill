@@ -21,6 +21,7 @@ const (
 	// getMetricsViewFullMaxBytes is the size budget for returning a metrics view's full spec.
 	// It is well below the default maximum message size:
 	// agents get the spec in every conversation about the metrics view, so a larger one is returned in a compact form instead.
+	// It does not apply when the caller asks for specific fields.
 	getMetricsViewFullMaxBytes = 64 << 10
 	// getMetricsViewBriefDescriptionLen is the length in characters that descriptions are truncated to at metricsViewDetailBrief.
 	getMetricsViewBriefDescriptionLen = 100
@@ -44,9 +45,11 @@ const (
 // metricsViewDetailNotes tell the model what the spec leaves out at each level of detail below metricsViewDetailFull.
 var metricsViewDetailNotes = map[metricsViewDetail]string{
 	metricsViewDetailCompact: "This metrics view is large, so its spec is compact: it lists every dimension and measure, but without SQL expressions and other implementation details." +
-		" Defaults are omitted: a dimension without a 'type' is categorical, and a field without a 'displayName' is displayed as its name in title case.",
+		" Defaults are omitted: a dimension without a 'type' is categorical, and a field without a 'displayName' is displayed as its name in title case." +
+		" A measure that defines an exact expression has 'hasExactExpression'.",
 	metricsViewDetailBrief: "This metrics view is large, so its spec is compact: it lists every dimension and measure, but without SQL expressions and other implementation details, and with long descriptions truncated." +
-		" Defaults are omitted: a dimension without a 'type' is categorical, and a field without a 'displayName' is displayed as its name in title case.",
+		" Defaults are omitted: a dimension without a 'type' is categorical, and a field without a 'displayName' is displayed as its name in title case." +
+		" A measure that defines an exact expression has 'hasExactExpression'.",
 	metricsViewDetailNames: "This metrics view is very large, so its spec is compact: it lists only the names of the dimensions and measures." +
 		" A dimension without a 'type' is categorical.",
 }
@@ -154,15 +157,17 @@ func (t *GetMetricsView) Handler(ctx context.Context, args *GetMetricsViewArgs) 
 	}
 
 	// Return the spec at the highest level of detail that fits the size budget.
-	// The compact forms may take up the maximum message size, but the full spec has a tighter budget (see getMetricsViewFullMaxBytes).
+	// The compact forms may take up the maximum message size, but the full spec of the metrics view has a tighter budget (see getMetricsViewFullMaxBytes).
 	for detail := metricsViewDetailFull; detail <= metricsViewDetailNames; detail++ {
 		res := &GetMetricsViewResult{}
 		maxBytes := int(cfg.AIMaxMessageSizeBytes)
-		if detail == metricsViewDetailFull {
-			maxBytes = min(maxBytes, getMetricsViewFullMaxBytes)
-		} else {
+		switch {
+		case detail != metricsViewDetailFull:
 			res.Compact = true
 			res.Note = metricsViewDetailNotes[detail] + " To get the full definition of specific dimensions and measures, call 'get_metrics_view' again with their names in 'fields' (a few dozen at most)."
+		case len(args.Fields) == 0:
+			// The tighter budget is for the spec that agents get in every conversation, not for fields a caller asked for.
+			maxBytes = min(maxBytes, getMetricsViewFullMaxBytes)
 		}
 
 		specJSON, err := protojson.Marshal(metricsViewSpecAtDetail(spec, detail))
@@ -174,6 +179,18 @@ func (t *GetMetricsView) Handler(ctx context.Context, args *GetMetricsViewArgs) 
 			return nil, err
 		}
 
+		// A compact spec has no SQL, so it only flags the measures that define an exact expression:
+		// that is what an agent needs to know to decide whether a query can ask for exact values.
+		// The measures are in the same order as in spec.
+		if detail == metricsViewDetailCompact || detail == metricsViewDetailBrief {
+			measures, _ := res.Spec["measures"].([]any)
+			for i, m := range spec.Measures {
+				if m.ExactExpression != "" {
+					measures[i].(map[string]any)["hasExactExpression"] = true
+				}
+			}
+		}
+
 		// Measure the result as the session does when it enforces the maximum message size.
 		resJSON, err := json.Marshal(res)
 		if err != nil {
@@ -181,6 +198,11 @@ func (t *GetMetricsView) Handler(ctx context.Context, args *GetMetricsViewArgs) 
 		}
 		if len(resJSON) <= maxBytes {
 			return res, nil
+		}
+
+		// Requested fields are only useful in full, so the caller should ask for fewer of them instead of getting a compact form.
+		if len(args.Fields) > 0 {
+			return nil, fmt.Errorf("the full definitions of the requested fields exceed the maximum result size of %d bytes: request fewer fields at a time", maxBytes)
 		}
 	}
 
@@ -252,8 +274,6 @@ func metricsViewSpecAtDetail(spec *runtimev1.MetricsViewSpec, detail metricsView
 			c.FormatD3 = m.FormatD3
 			c.ValidPercentOfTotal = m.ValidPercentOfTotal
 			c.LowerIsBetter = m.LowerIsBetter
-			// The exact expression is the one expression that is kept: agents decide whether a query can ask for exact values based on it.
-			c.ExactExpression = m.ExactExpression
 		}
 		res.Measures[i] = c
 	}

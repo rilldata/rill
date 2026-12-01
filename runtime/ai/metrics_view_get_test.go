@@ -44,6 +44,7 @@ func largeMetricsViewFiles() (files map[string]string, dimensions, measures []st
 		}
 	}
 	mv.WriteString(`
+  exact_expression: SUM(CASE WHEN amount > 799 THEN amount ELSE 0 END) / NULLIF(COUNT(*) + 0, 0)
   display_name: Top Segment Revenue
   format_preset: currency_usd
 security:
@@ -127,10 +128,12 @@ func TestGetMetricsView(t *testing.T) {
 			"name":        "revenue_segment_000",
 			"description": "Average revenue per order, counting only the orders above the threshold 0. " + strings.TrimSpace(strings.Repeat("More detail. ", 8)),
 		}, specField(res.Spec, "measures", "revenue_segment_000"))
+		// A measure with an exact expression is flagged, without the expression's SQL.
 		require.Equal(t, map[string]any{
-			"name":         "revenue_segment_799",
-			"displayName":  "Top Segment Revenue",
-			"formatPreset": "currency_usd",
+			"name":               "revenue_segment_799",
+			"displayName":        "Top Segment Revenue",
+			"formatPreset":       "currency_usd",
+			"hasExactExpression": true,
 		}, specField(res.Spec, "measures", "revenue_segment_799"))
 		require.NotContains(t, content, "CASE WHEN")
 		require.NotContains(t, content, "securityRules")
@@ -145,9 +148,21 @@ func TestGetMetricsView(t *testing.T) {
 		require.Equal(t, []any{specField(want, "dimensions", "customer_attribute_042")}, res.Spec["dimensions"])
 		require.Equal(t, []any{specField(want, "measures", "revenue_segment_799")}, res.Spec["measures"])
 		require.Contains(t, specField(res.Spec, "measures", "revenue_segment_799")["expression"], "amount > 799")
+		require.Contains(t, specField(res.Spec, "measures", "revenue_segment_799")["exactExpression"], "COUNT(*) + 0")
 
 		_, err := s.CallTool(t.Context(), ai.RoleUser, ai.GetMetricsViewName, nil, &ai.GetMetricsViewArgs{MetricsView: "orders", Fields: []string{"revenue_segment_799", "profit"}})
 		require.ErrorContains(t, err, "no dimension or measure named: profit")
+
+		// Requested fields are returned in full up to the maximum message size, not just up to the budget for the whole spec.
+		res, content := getMetricsView(t, s, &ai.GetMetricsViewArgs{MetricsView: "orders", Fields: measures[:400]})
+		require.False(t, res.Compact)
+		require.Greater(t, len(content), 64<<10)
+		require.Equal(t, measures[:400], specFieldNames(res.Spec, "measures"))
+		require.Contains(t, specField(res.Spec, "measures", "revenue_segment_399")["expression"], "amount > 399")
+
+		// Beyond that, the call asks for fewer fields instead of returning them without their definitions.
+		_, err = s.CallTool(t.Context(), ai.RoleUser, ai.GetMetricsViewName, nil, &ai.GetMetricsViewArgs{MetricsView: "orders", Fields: measures})
+		require.ErrorContains(t, err, "request fewer fields")
 	})
 
 	t.Run("SecurityPolicyIsApplied", func(t *testing.T) {
