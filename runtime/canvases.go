@@ -9,6 +9,7 @@ import (
 	"github.com/rilldata/rill/runtime/canvas"
 	"github.com/rilldata/rill/runtime/drivers"
 	"github.com/rilldata/rill/runtime/metricsview/metricssql"
+	"github.com/rilldata/rill/runtime/parser"
 	"github.com/rilldata/rill/runtime/pkg/observability"
 	"go.uber.org/zap"
 	"google.golang.org/protobuf/proto"
@@ -192,6 +193,29 @@ func (r *Runtime) ResolveCanvas(ctx context.Context, instanceID, canvasName stri
 		}
 		if validSpec.RendererProperties == nil {
 			continue
+		}
+
+		// A Markdown component queries metrics views through the metrics_sql and metrics_sql_rows functions in its content,
+		// so its metrics views are on the canvas like those of other components: the filter bar and time range apply to them.
+		// Unlike for a metrics_sql property, a query the claims can't run doesn't remove the component:
+		// the static analysis also finds queries in branches the template doesn't run for the claims, and the component shows the query's error.
+		if validSpec.Renderer == "markdown" {
+			var user map[string]any
+			if claims != nil {
+				user = claims.UserAttributes
+			}
+			content := validSpec.RendererProperties.Fields["content"].GetStringValue()
+			names, complete := parser.MetricsSQLMetricsViews(content, &parser.TemplateData{User: user})
+			if !complete {
+				unknownReferences = true
+			}
+			for _, name := range names {
+				// Metrics view names are case-insensitive; use the resource name, as the compiler does for metrics_sql queries.
+				if rmv := resolveMetricsView(ctx, name); rmv.getErr == nil {
+					name = rmv.res.Meta.Name.Name
+				}
+				metricsViews[name] = true
+			}
 		}
 
 		for k, v := range validSpec.RendererProperties.Fields {

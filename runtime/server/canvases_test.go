@@ -713,6 +713,127 @@ rows:
 	require.Contains(t, formatRes.Body, "total_revenue")
 }
 
+// TestResolveCanvasWithMarkdownMetricsViews checks that the metrics views queried in Markdown content are on the canvas,
+// so its filter bar and time range apply to them, on a Markdown-only canvas and on a canvas with other components.
+func TestResolveCanvasWithMarkdownMetricsViews(t *testing.T) {
+	rt, instanceID := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{
+		Files: map[string]string{
+			"rill.yaml":   "",
+			"sales.sql":   `SELECT TIMESTAMP '2026-01-01' AS ts, 'Alex' AS rep, 'West' AS region, 100 AS revenue`,
+			"targets.sql": `SELECT 'West' AS region, 500 AS target`,
+			"sales_mv.yaml": `
+type: metrics_view
+version: 1
+model: sales
+timeseries: ts
+dimensions:
+- column: rep
+- column: region
+measures:
+- name: revenue
+  expression: SUM(revenue)
+- name: deals
+  expression: COUNT(*)
+security:
+  access: true
+  exclude:
+  - if: "'{{ .user.admin }}' != 'true'"
+    names: [deals]
+`,
+			"targets_mv.yaml": `
+type: metrics_view
+version: 1
+model: targets
+dimensions:
+- column: region
+measures:
+- name: target
+  expression: SUM(target)
+`,
+			"restricted_mv.yaml": `
+type: metrics_view
+version: 1
+model: targets
+dimensions:
+- column: region
+measures:
+- name: target
+  expression: SUM(target)
+security:
+  access: "{{ .user.admin }}"
+`,
+			// The filter settings name a dimension and a metrics view that only Markdown queries, so the canvas only reconciles if the parser links them.
+			// The second query only runs for admins, and the third one is built for each viewer.
+			"scorecard.yaml": `
+type: canvas
+filters:
+  pinned: [rep]
+  required: [rep]
+  single_select: [rep]
+defaults:
+  filters:
+    sales_mv: "region = 'West'"
+rows:
+- items:
+  - markdown:
+      content: |
+        Revenue {{ metrics_sql "SELECT revenue FROM sales_mv" }}
+        {{ if .user.admin }}Target {{ metrics_sql "SELECT target FROM restricted_mv" }}{{ end }}
+        {{ range metrics_sql_rows (printf "SELECT region, target FROM %s" .user.target_metrics_view) }}{{ .region }}{{ end }}
+`,
+			"mixed.yaml": `
+type: canvas
+filters:
+  required: [rep]
+rows:
+- items:
+  - kpi:
+      metrics_view: targets_mv
+      measure: target
+  - markdown:
+      content: 'Revenue {{ metrics_sql "SELECT revenue FROM Sales_MV" }}'
+`,
+		},
+	})
+	testruntime.RequireReconcileState(t, rt, instanceID, 11, 0, 0)
+
+	server, err := server.NewServer(context.Background(), &server.Options{}, rt, zap.NewNop(), ratelimit.NewNoop(), activity.NewNoopClient())
+	require.NoError(t, err)
+
+	resolve := func(canvas string, attrs map[string]any) *runtimev1.ResolveCanvasResponse {
+		claims := &runtime.SecurityClaims{UserAttributes: attrs, Permissions: []runtime.Permission{runtime.ReadAPI}}
+		res, err := server.ResolveCanvas(auth.WithClaims(context.Background(), claims), &runtimev1.ResolveCanvasRequest{
+			InstanceId: instanceID,
+			Canvas:     canvas,
+		})
+		require.NoError(t, err)
+		return res
+	}
+	measures := func(res *runtimev1.ResolveCanvasResponse, mv string) []string {
+		var names []string
+		for _, m := range res.ReferencedMetricsViews[mv].GetMetricsView().State.ValidSpec.Measures {
+			names = append(names, m.Name)
+		}
+		return names
+	}
+
+	// An admin gets the metrics views of all three queries.
+	res := resolve("scorecard", map[string]any{"admin": true, "target_metrics_view": "targets_mv"})
+	require.ElementsMatch(t, []string{"sales_mv", "restricted_mv", "targets_mv"}, slices.Collect(maps.Keys(res.ReferencedMetricsViews)))
+	require.Equal(t, []string{"revenue", "deals"}, measures(res, "sales_mv"))
+
+	// Other viewers get the metrics views they can access, with their security applied, and the Markdown component stays.
+	res = resolve("scorecard", map[string]any{"admin": false, "target_metrics_view": "targets_mv"})
+	require.ElementsMatch(t, []string{"sales_mv", "targets_mv"}, slices.Collect(maps.Keys(res.ReferencedMetricsViews)))
+	require.Equal(t, []string{"revenue"}, measures(res, "sales_mv"))
+	require.Len(t, res.ResolvedComponents, 1)
+	require.Contains(t, res.Canvas.GetCanvas().State.ValidSpec.DefaultPreset.FilterExpr, "sales_mv")
+
+	// On a canvas with other components, the metrics view only Markdown queries is on the canvas too, by its resource name.
+	res = resolve("mixed", nil)
+	require.ElementsMatch(t, []string{"targets_mv", "sales_mv"}, slices.Collect(maps.Keys(res.ReferencedMetricsViews)))
+}
+
 func TestCanvasWithKPIGridAndMarkdown(t *testing.T) {
 	rt, instanceID := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{
 		Files: map[string]string{
