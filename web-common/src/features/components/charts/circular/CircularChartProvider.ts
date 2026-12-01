@@ -270,22 +270,32 @@ export class CircularChartProvider {
 
         let combinedWhere = where;
         let topColorValues: string[] = [];
+        // Whether the chart leaves out values past its limit. Unknown while the top values load.
+        let truncated: boolean | undefined = !colorDimensionName
+          ? false
+          : undefined;
 
         // Apply topN filter for color dimension
         if (Array.isArray(config.color?.sort)) {
           topColorValues = config.color.sort;
-          if (isNewest()) this.isTruncated.set(false);
+          truncated = false;
         } else if (topNColorData && colorDimensionName) {
           // topN was queried with limit+1; if we got the extra row back,
           // there are more values than the limit and the chart is truncated
-          if (isNewest()) this.isTruncated.set(topNColorData.length > limit);
+          truncated = topNColorData.length > limit;
           topColorValues = topNColorData
             .slice(0, limit)
             .map((d) => d[colorDimensionName] as string);
         }
 
+        // What the chart shows, from the newest query only. A spec without a color field has no
+        // values of one, and nothing truncated.
+        if (isNewest()) {
+          if (truncated !== undefined) this.isTruncated.set(truncated);
+          this.customColorValues = colorDimensionName ? topColorValues : [];
+        }
+
         if (colorDimensionName) {
-          if (isNewest()) this.customColorValues = topColorValues;
           if (topColorValues.length > 0) {
             const filterForTopColorValues = createInExpression(
               colorDimensionName,

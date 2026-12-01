@@ -187,6 +187,14 @@ export class ComboChartProvider {
 
         let includedXValues: string[] = [];
 
+        // The x values in the chart's order, published once known: right away for explicit values
+        // or an axis without top values, and when the top values arrive, even if there are none.
+        const xTopNPending =
+          config.x?.type === "nominal" &&
+          !Array.isArray(config.x?.sort) &&
+          !!dimensionName &&
+          xTopNData === undefined;
+
         // Handle X axis values
         if (dimensionName) {
           if (Array.isArray(config.x?.sort)) {
@@ -196,7 +204,6 @@ export class ComboChartProvider {
           }
 
           if (includedXValues.length > 0) {
-            if (isNewest()) this.customSortXItems = includedXValues;
             const filterForTopXValues = createInExpression(
               dimensionName,
               includedXValues,
@@ -209,8 +216,12 @@ export class ComboChartProvider {
           dimensions = [{ name: dimensionName }];
         }
 
-        // Store combinedWhere for use in BaseChart
-        if (isNewest()) this.combinedWhere.set(combinedWhere);
+        // What the chart shows, from the newest query only: the x values once known, and the
+        // filter BaseChart uses.
+        if (isNewest()) {
+          if (!xTopNPending) this.customSortXItems = includedXValues;
+          this.combinedWhere.set(combinedWhere);
+        }
 
         // Update dimensions with timeGrain if temporal
         if (config.x?.type === "temporal" && timeGrain) {

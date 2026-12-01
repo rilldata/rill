@@ -227,7 +227,7 @@ describe("FunnelChartProvider data query", () => {
 });
 
 describe("CartesianChartProvider after its field changes", () => {
-  it("keeps the newest query's filter when an earlier field's top values arrive late", () => {
+  function setup() {
     const spec = writable<CartesianChartSpec>({
       metrics_view: "sales",
       x: { field: "advertiser", type: "nominal", limit: 5 },
@@ -244,7 +244,24 @@ describe("CartesianChartProvider after its field changes", () => {
       // Created in this order: top-N for x, top-N for color, data.
       return { topN: queries[0], data: queries[2] };
     };
+    return { spec, provider, create };
+  }
 
+  it("drops the earlier field's values when the new field's top values are empty", () => {
+    const { spec, provider, create } = setup();
+    resolve(create().topN, [{ advertiser: "Acme" }]);
+    expect(provider.customSortXItems).toEqual(["Acme"]);
+
+    spec.update((s) => ({ ...s, x: { ...s.x!, field: "campaign" } }));
+    const second = create();
+    // Still loading: the order stays until the new values are known.
+    expect(provider.customSortXItems).toEqual(["Acme"]);
+    resolve(second.topN, []);
+    expect(provider.customSortXItems).toEqual([]);
+  });
+
+  it("keeps the newest query's filter when an earlier field's top values arrive late", () => {
+    const { spec, provider, create } = setup();
     const first = create();
     // A viewer picks another field, so the chart builds a query for it.
     spec.update((s) => ({ ...s, x: { ...s.x!, field: "campaign" } }));
@@ -258,5 +275,35 @@ describe("CartesianChartProvider after its field changes", () => {
       "advertiser",
     );
     expect(provider.customSortXItems).toEqual(["Spring"]);
+  });
+});
+
+describe("CircularChartProvider after its color field goes", () => {
+  it("clears the truncation and the color values", () => {
+    const spec = writable<CircularChartSpec>({
+      metrics_view: "sales",
+      measure: { field: "revenue", type: "quantitative" },
+      color: { field: "country", type: "nominal", limit: 1 },
+    });
+    const provider = new CircularChartProvider(spec);
+    const timeAndFilter = createTimeAndFilterStore();
+    const create = () => {
+      createdQueries.length = 0;
+      provider.createChartDataQuery(client, timeAndFilter);
+      const queries = [...createdQueries];
+      queries.forEach((q) => q.options.subscribe(() => {}));
+      // Created in this order: top-N, total, "other", data.
+      return { topN: queries[0] };
+    };
+
+    // The top-N query asks for one more value than the limit, so getting two means truncated.
+    resolve(create().topN, [{ country: "US" }, { country: "CA" }]);
+    expect(get(provider.isTruncated)).toBe(true);
+    expect(provider.customColorValues).toEqual(["US"]);
+
+    spec.update((s) => ({ ...s, color: undefined }));
+    create();
+    expect(get(provider.isTruncated)).toBe(false);
+    expect(provider.customColorValues).toEqual([]);
   });
 });

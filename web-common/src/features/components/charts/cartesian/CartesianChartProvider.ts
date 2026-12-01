@@ -404,8 +404,17 @@ export class CartesianChartProvider {
           includedXValues = topNXData.map((d) => d[dimensionName] as string);
         }
 
+        // The x values in the chart's order, published once known: right away for explicit values
+        // or an axis without top values, and when the top values arrive, even if there are none.
+        const topNXPending =
+          config.x?.type === "nominal" &&
+          !Array.isArray(config.x?.sort) &&
+          !!dimensionName &&
+          topNXData === undefined;
+        if (!topNXPending && isNewest())
+          this.customSortXItems = includedXValues;
+
         if (dimensionName && includedXValues.length > 0) {
-          if (isNewest()) this.customSortXItems = includedXValues;
           const filterForTopXValues = createInExpression(
             dimensionName,
             includedXValues,
@@ -413,30 +422,33 @@ export class CartesianChartProvider {
           combinedWhere = mergeFilters(combinedWhere, filterForTopXValues);
         }
 
-        // Apply filter for color dimension values
+        // Apply filter for color dimension values: explicitly provided values, or the top values.
+        let colorValues: string[] = [];
         if (
           hasExplicitColorValues &&
           colorDimensionName &&
           isFieldConfig(config.color)
         ) {
-          // Use explicitly provided values instead of topN query results
-          const colorValues = config.color.values ?? [];
-          if (isNewest()) this.customColorValues = colorValues;
+          colorValues = config.color.values ?? [];
+        } else if (topNColorData?.length && colorDimensionName) {
+          colorValues = topNColorData.map(
+            (d) => d[colorDimensionName] as string,
+          );
+        }
+        // Published once known, like the x values.
+        const topNColorPending =
+          hasColorDimension &&
+          !hasExplicitColorValues &&
+          topNColorData === undefined;
+        if (!topNColorPending && isNewest()) {
+          this.customColorValues = colorValues;
+        }
+        if (colorDimensionName && colorValues.length > 0) {
           const filterForColorValues = createInExpression(
             colorDimensionName,
             colorValues,
           );
           combinedWhere = mergeFilters(combinedWhere, filterForColorValues);
-        } else if (topNColorData?.length && colorDimensionName) {
-          const topColorValues = topNColorData.map(
-            (d) => d[colorDimensionName] as string,
-          );
-          if (isNewest()) this.customColorValues = topColorValues;
-          const filterForTopColorValues = createInExpression(
-            colorDimensionName,
-            topColorValues,
-          );
-          combinedWhere = mergeFilters(combinedWhere, filterForTopColorValues);
         }
 
         // Store combinedWhere for use in BaseChart, from the newest query only.

@@ -179,11 +179,21 @@ export class ScatterPlotChartProvider {
           config.dimension,
         );
 
-        if (topNColorData?.length && colorDimensionName) {
-          const topColorValues = topNColorData.map(
-            (d) => d[colorDimensionName] as string,
-          );
-          if (isNewest()) this.customColorValues = topColorValues;
+        const topColorValues =
+          topNColorData?.length && colorDimensionName
+            ? topNColorData.map((d) => d[colorDimensionName] as string)
+            : [];
+        // Published once known: right away without a color field, and when the top values
+        // arrive, even if there are none.
+        const topNColorPending =
+          hasColorDimension &&
+          !!colorDimensionName &&
+          !!colorLimit &&
+          topNColorData === undefined;
+        if (!topNColorPending && isNewest()) {
+          this.customColorValues = topColorValues;
+        }
+        if (topColorValues.length > 0) {
           const filterForTopColorValues = createInExpression(
             colorDimensionName,
             topColorValues,

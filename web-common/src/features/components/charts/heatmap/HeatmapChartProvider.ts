@@ -218,7 +218,6 @@ export class HeatmapChartProvider {
           }
 
           if (includedXValues.length > 0) {
-            if (isNewest()) this.customSortXItems = includedXValues;
             const xFilterForTopValues = createInExpression(
               config.x.field,
               includedXValues,
@@ -237,7 +236,6 @@ export class HeatmapChartProvider {
           }
 
           if (includedYValues.length > 0) {
-            if (isNewest()) this.customSortYItems = includedYValues;
             const yFilterForTopValues = createInExpression(
               config.y.field,
               includedYValues,
@@ -251,8 +249,22 @@ export class HeatmapChartProvider {
           ...(config.y?.field ? [{ name: config.y.field }] : []),
         ];
 
-        // Store combinedWhere for use in BaseChart
-        if (isNewest()) this.combinedWhere.set(combinedWhere);
+        // What the chart shows, from the newest query only: the axis values in the chart's order,
+        // published once known (right away for explicit values or an axis without top values, and
+        // when the top values arrive, even if there are none), and the filter BaseChart uses.
+        const xTopNPending =
+          config.x?.type === "nominal" &&
+          !Array.isArray(config.x?.sort) &&
+          xTopNData === undefined;
+        const yTopNPending =
+          config.y?.type === "nominal" &&
+          !Array.isArray(config.y?.sort) &&
+          yTopNData === undefined;
+        if (isNewest()) {
+          if (!xTopNPending) this.customSortXItems = includedXValues;
+          if (!yTopNPending) this.customSortYItems = includedYValues;
+          this.combinedWhere.set(combinedWhere);
+        }
 
         // Update dimensions with timeGrain if temporal
         if (timeGrain) {
