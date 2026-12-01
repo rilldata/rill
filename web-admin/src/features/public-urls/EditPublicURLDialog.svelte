@@ -40,9 +40,10 @@
   let orgQuery = $derived(
     createAdminServiceGetOrganization(page.params.organization ?? ""),
   );
-  // Removing the password opens the URL to anyone with the link, which the server refuses while the org has public URLs turned off.
+  // Removing the password opens the URL to anyone with the link, which the server refuses while the org has public URLs turned off,
+  // so the option waits for the org to load.
   let canRemovePassword = $derived(
-    !$orgQuery.data?.organization?.disablePublicUrls,
+    !!$orgQuery.data && !$orgQuery.data.organization?.disablePublicUrls,
   );
 
   let displayName = $state("");
@@ -51,6 +52,13 @@
   let apiError = $state("");
   // Shown once after saving: the password is stored as a hash and can't be retrieved later.
   let savedPassword = $state<string | null>(null);
+
+  // Drop a removal chosen before the option became unavailable, so that saving doesn't send it.
+  $effect(() => {
+    if (!canRemovePassword && passwordAction === "remove") {
+      passwordAction = "keep";
+    }
+  });
 
   // Start from the token's current values each time the dialog opens.
   $effect(() => {
