@@ -283,7 +283,7 @@ features:
 - `dimensionSearch`: Enables advanced dimension search functionality (default: `false`)
 - `twoTieredNavigation`: Enables two-tiered navigation interface (default: `false`)
 - `rillTime`: Enables Rill-specific time functionality (default: `false`)
-- `hidePublicUrl`: Hides public URL sharing options (default: `false`)
+- `hidePublicUrl`: Hides public URL sharing options in this project's dashboards (default: `false`); to stop public URLs in every project of an organization, see [Turning off public URLs for an organization](/guide/dashboards/public-urls#turning-off-public-urls-for-an-organization)
 - `exportHeader`: Enables export header functionality (default: `false`)
 - `alerts`: Enables alerting features (default: `true`)
 - `reports`: Enables reporting functionality (default: `true`)
