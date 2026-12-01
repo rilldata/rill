@@ -338,7 +338,7 @@ Bound values must be literals: strings, numbers or booleans. Params that have a 
 
 ## Move a Large Chart Out of the Canvas File
 
-Rill doesn't parse a project file larger than 512 KB, and reports it with an error such as `size 540672 bytes exceeds max size of 524288 bytes`. The limit applies to each file on its own. A canvas file reaches it when its widgets carry a lot of YAML, most often inline `custom_chart` widgets with long Vega-Lite specs.
+Rill reports a parse error when a resource YAML or SQL file is larger than 512 KB, with a message such as `size 540672 bytes exceeds max size of 524288 bytes`. The limit applies to each resource file on its own. A canvas file reaches it when its widgets carry a lot of YAML, most often inline `custom_chart` widgets with long Vega-Lite specs.
 
 A component file is the way around it. Moving a chart into its own file takes the chart's YAML out of the canvas file, which keeps only a reference, and the component file has a 512 KB limit of its own.
 
