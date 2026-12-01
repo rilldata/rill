@@ -85,6 +85,7 @@ function show(
     label: "Seller",
     metricsViewNames: ["bids", "wins"],
     otherFilters,
+    dimensionType: () => undefined,
     onChange,
   });
   return onChange;

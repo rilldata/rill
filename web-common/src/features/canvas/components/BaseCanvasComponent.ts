@@ -10,6 +10,7 @@ import {
 } from "@rilldata/web-common/features/canvas/controls/apply-filters";
 import {
   ControlKind,
+  isControlSet,
   type AppliedControl,
 } from "@rilldata/web-common/features/canvas/controls/controls";
 import type {
@@ -37,6 +38,7 @@ import { isMap } from "yaml";
 import { mergeFilters } from "../../dashboards/pivot/pivot-merge-filters";
 import {
   createAndExpression,
+  getValuesInExpression,
   sanitiseExpression,
 } from "../../dashboards/stores/filter-utils";
 import { ALL_TIME_RANGE_ALIAS } from "../../dashboards/time-controls/new-time-controls";
@@ -335,8 +337,8 @@ export abstract class BaseCanvasComponent<T = ComponentSpec> {
         // pointed at a metrics view the canvas does not reference. The component's own filters below
         // still apply in both cases.
         // A filter control that is set replaces the filter bar's conditions on its dimension.
-        const hasDimension = (name: string) =>
-          !!metricsView.metricsView?.dimensions?.some((d) => d.name === name);
+        const dimensionOf = (name: string) =>
+          metricsView.metricsView?.dimensions?.find((d) => d.name === name);
         const globalDimensionOnlyWhere =
           applyControlFilters(
             sanitiseExpression(
@@ -344,13 +346,13 @@ export abstract class BaseCanvasComponent<T = ComponentSpec> {
               undefined,
             ),
             controls,
-            hasDimension,
+            dimensionOf,
           ) ?? createAndExpression([]);
 
         let fullWhere = applyControlFilters(
           metricsViewFilters?.expr,
           controls,
-          hasDimension,
+          dimensionOf,
         );
         let dimensionOnlyWhere: V1Expression | undefined =
           globalDimensionOnlyWhere;
@@ -383,19 +385,22 @@ export abstract class BaseCanvasComponent<T = ComponentSpec> {
 
   /**
    * Click to filter from inside the widget (a leaderboard row, a pivot cell). A filter control
-   * in effect for the widget on the dimension owns it: the click changes that control, so it
-   * lands where the widget's filter comes from. Otherwise the click changes the filter bar.
+   * for the widget on the dimension owns it: the click changes the nearest such control, the
+   * widget's own or its container's or tab's, starting from the filter in effect, so it lands
+   * where the widget's filter comes from. Otherwise the click changes the filter bar.
    * `callback` gets a filter manager with the dimension's current filter, as the filter bar's
-   * own `dimensionFilterAction` gives it.
+   * own `dimensionFilterAction` gives it. A value outside the control's `options` is ignored,
+   * since the control can't hold it.
    */
   dimensionFilterAction<R>(
     name: string,
     callback: (dimensionFilterManager: DimensionFilterManager) => R,
     source?: FilterChangeSource,
   ): R | undefined {
-    const control = get(this.controls).find(
+    const owners = get(this.controls).filter(
       (c) => c.control.kind === ControlKind.Filter && c.control.target === name,
     );
+    const control = owners[0];
     if (!control) {
       return this.parent.expressionFilterManager.dimensionFilterAction(
         name,
@@ -403,11 +408,15 @@ export abstract class BaseCanvasComponent<T = ComponentSpec> {
         source,
       );
     }
+    // Read through the manager: a click can change two controls before either change lands.
+    const { filter } = this.parent.controls.stateOf(
+      owners.find(isControlSet) ?? control,
+    );
     const manager = new DimensionFilterManager(
       name,
       name,
-      control.filter?.expr,
-      control.filter?.inList,
+      filter?.expr,
+      filter?.inList,
       true,
       undefined,
       // A control that holds one value behaves like a single-select filter.
@@ -415,6 +424,16 @@ export abstract class BaseCanvasComponent<T = ComponentSpec> {
     );
     const result = callback(manager);
     const { expr, mode } = manager;
+    const options = control.control.options ?? [];
+    if (
+      expr &&
+      options.length &&
+      getValuesInExpression(expr).some(
+        (value) => !options.includes(String(value)),
+      )
+    ) {
+      return result;
+    }
     this.parent.controls.set(control, {
       values: null,
       filter: expr

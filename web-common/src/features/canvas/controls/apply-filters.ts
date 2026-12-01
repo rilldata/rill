@@ -4,10 +4,12 @@ import {
   isSubqueryExpression,
   matchExpressionByName,
 } from "@rilldata/web-common/features/dashboards/stores/filter-utils";
+import { convertStringFilterValue } from "@rilldata/web-common/features/dashboards/stores/correct-explore-state";
 import { getTimeZoneOfRange } from "@rilldata/web-common/features/dashboards/url-state/time-ranges/parser";
 import { ExploreStateURLParams } from "@rilldata/web-common/features/dashboards/url-state/url-params";
 import {
   V1Operation,
+  type MetricsViewSpecDimension,
   type V1Expression,
 } from "@rilldata/web-common/runtime-client";
 import { TIME_FILTER_INHERIT } from "../components/time-filters";
@@ -18,18 +20,20 @@ import { ControlKind, type AppliedControl } from "./controls";
  * set replaces the filter bar's conditions on its dimension, so the nearest level decides what
  * the widget shows; a control that isn't set leaves them alone. A control's `options` keep its
  * condition within the allowed values, e.g. when viewers exclude one of them.
- * hasDimension tells whether the component's metrics view has a dimension; a control whose
- * dimension it lacks doesn't apply.
+ * dimensionOf gives the component's metrics view's dimension by name; a control whose dimension
+ * it lacks doesn't apply.
  */
 export function applyControlFilters(
   where: V1Expression | undefined,
   controls: AppliedControl[],
-  hasDimension: (name: string) => boolean,
+  dimensionOf: (name: string) => MetricsViewSpecDimension | undefined,
 ): V1Expression | undefined {
   for (const { control, filter } of controls) {
     const dimension = control.target;
     if (control.kind !== ControlKind.Filter || !filter || !dimension) continue;
-    if (!hasDimension(dimension)) continue;
+    const spec = dimensionOf(dimension);
+    if (!spec) continue;
+    const type = spec.dataType?.code;
 
     // Only the conditions of a conjunction can be taken out without changing the others.
     const kept =
@@ -44,11 +48,43 @@ export function applyControlFilters(
     const options = control.options ?? [];
     where = createAndExpression([
       ...kept,
-      filter.expr,
-      ...(options.length ? [createInExpression(dimension, options)] : []),
+      withDimensionType(filter.expr, type),
+      ...(options.length
+        ? [withDimensionType(createInExpression(dimension, options), type)]
+        : []),
     ]);
   }
   return where;
+}
+
+/**
+ * A condition with the string values of its IN or NOT IN list in the dimension's type, as the
+ * filter bar writes numbers and booleans. A control's `options` and `default` come from YAML as
+ * strings, which engines without implicit casts can't compare with a number or boolean column.
+ */
+export function withDimensionType(
+  expr: V1Expression,
+  typeCode: string | undefined,
+): V1Expression {
+  const op = expr.cond?.op;
+  if (
+    !typeCode ||
+    (op !== V1Operation.OPERATION_IN && op !== V1Operation.OPERATION_NIN)
+  ) {
+    return expr;
+  }
+  return {
+    ...expr,
+    cond: {
+      ...expr.cond,
+      // The first expression is the dimension.
+      exprs: expr.cond?.exprs?.map((e, i) =>
+        i === 0 || typeof e.val !== "string"
+          ? e
+          : { ...e, val: convertStringFilterValue(e.val, typeCode) },
+      ),
+    },
+  };
 }
 
 /**

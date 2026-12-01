@@ -7,7 +7,9 @@ import {
   createSubQueryExpression,
 } from "@rilldata/web-common/features/dashboards/stores/filter-utils";
 import {
+  TypeCode,
   V1Operation,
+  type MetricsViewSpecDimension,
   type V1Expression,
 } from "@rilldata/web-common/runtime-client";
 import { describe, expect, it } from "vitest";
@@ -41,7 +43,13 @@ function filterControl(
 }
 
 describe("applyControlFilters", () => {
-  const hasDimension = (name: string) => ["country", "device"].includes(name);
+  const dimensions: MetricsViewSpecDimension[] = [
+    { name: "country" },
+    { name: "device" },
+    { name: "store_id", dataType: { code: TypeCode.CODE_INT64 } },
+  ];
+  const hasDimension = (name: string) =>
+    dimensions.find((d) => d.name === name);
   const usOnly = createInExpression("country", ["US"]);
   const age = createBinaryExpression("age", V1Operation.OPERATION_GT, 18);
 
@@ -102,6 +110,23 @@ describe("applyControlFilters", () => {
       createAndExpression([
         notUs,
         createInExpression("country", ["US", "CA", "MX"]),
+      ]),
+    );
+  });
+
+  it("gives the values from YAML the dimension's type", () => {
+    // A default and options come from YAML as strings.
+    const stores = createInExpression("store_id", ["1"]);
+    expect(
+      applyControlFilters(
+        undefined,
+        [filterControl("store_id", stores, ["1", "2"])],
+        hasDimension,
+      ),
+    ).toEqual(
+      createAndExpression([
+        createInExpression("store_id", [1]),
+        createInExpression("store_id", [1, 2]),
       ]),
     );
   });

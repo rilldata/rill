@@ -170,6 +170,22 @@ describe("fillControlPlaceholders", () => {
     ).toBe("Bids, Last 7 Days");
   });
 
+  it("reads the container's control while the widget's own of the same name isn't set", () => {
+    const container = {
+      ...applied(publisher, {
+        values: null,
+        filter: {
+          expr: createInExpression("publisher", ["Acme"]),
+          inList: false,
+        },
+      }),
+      level: "container" as const,
+    };
+    expect(
+      fill("Bids for {publisher}", [applied(publisher, unset), container]),
+    ).toBe("Bids for Acme");
+  });
+
   it("leaves braces that don't name one of the widget's controls alone", () => {
     const controls = [applied(measure, unset)];
     expect(fill("{other} and {not a name} {}", controls)).toBe(

@@ -18,6 +18,7 @@ import type { BaseCanvasComponent } from "../components/BaseCanvasComponent";
 import { propertyFields } from "./apply-fields";
 import {
   ControlKind,
+  isControlSet,
   type AppliedControl,
   type ControlFilter,
 } from "./controls";
@@ -148,6 +149,21 @@ export function controlSummary(
   );
 }
 
+/**
+ * A control as text, "Metric: Impressions", where there is nothing to click: in exports. A
+ * control without a label is named for its kind, e.g. "Time range". See controlSummary.
+ */
+export function controlText(
+  applied: Pick<AppliedControl, "control" | "values" | "filter">,
+  fieldLabel: FieldLabel,
+  inherited?: InheritedTime,
+): string {
+  const label =
+    controlLabel(applied.control, fieldLabel) ||
+    controlKindLabel(applied.control.kind);
+  return `${label}: ${controlSummary(applied, fieldLabel, inherited)}`;
+}
+
 function filterSummary(filter: ControlFilter | undefined): string {
   const cond = filter?.expr.cond;
   switch (cond?.op) {
@@ -206,7 +222,9 @@ export function fillControlPlaceholders(
   return text.replace(
     /\{([a-zA-Z_][a-zA-Z0-9_]*)\}/g,
     (match: string, name: string) => {
-      const applied = controls.find((c) => c.control.name === name);
+      // The control that is set, where the widget's own and its container's share a name.
+      const named = controls.filter((c) => c.control.name === name);
+      const applied = named.find(isControlSet) ?? named[0];
       if (!applied) return match;
       const { control } = applied;
       const values =

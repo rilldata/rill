@@ -10,6 +10,7 @@
     bucketYamlRanges,
     getRangeLabel,
     INHERIT_TIME_RANGE_ALIAS,
+    optionForRange,
     RILL_TO_LABEL,
   } from "@rilldata/web-common/features/dashboards/time-controls/new-time-controls.ts";
   import { getAbbreviationForIANA } from "@rilldata/web-common/lib/time/timezone";
@@ -173,7 +174,11 @@
   function onSelectRange(range: string, ignoreSnap?: boolean) {
     open = false;
     if (choices) {
-      choices.onSelect(range === INHERIT_TIME_RANGE_ALIAS ? null : range);
+      choices.onSelect(
+        range === INHERIT_TIME_RANGE_ALIAS
+          ? null
+          : optionForRange(choices.ranges, range),
+      );
       return;
     }
     void timeFilterManager.onSelectRange(range, ignoreSnap);
@@ -303,24 +308,28 @@
 
           <TimeRangeOptionGroup
             {timeString}
+            exact={!!choices}
             options={rangeBuckets.custom}
             onClick={onSelectRange}
           />
 
           <TimeRangeOptionGroup
             {timeString}
+            exact={!!choices}
             options={rangeBuckets.latest}
             onClick={onSelectRange}
           />
 
           <TimeRangeOptionGroup
             {timeString}
+            exact={!!choices}
             options={rangeBuckets.periodToDate}
             onClick={onSelectRange}
           />
 
           <TimeRangeOptionGroup
             {timeString}
+            exact={!!choices}
             options={rangeBuckets.previous}
             onClick={(r) => void onSelectRange(r, true)}
           />

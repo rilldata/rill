@@ -359,7 +359,14 @@ describe("click to filter", () => {
       }),
       {
         ...entity,
-        controls: { ...entity.controls, set },
+        controls: {
+          ...entity.controls,
+          set,
+          stateOf: (c: AppliedControl) => ({
+            values: c.values,
+            filter: c.filter,
+          }),
+        },
         expressionFilterManager: {
           ...entity.expressionFilterManager,
           dimensionFilterAction: filterBar,
@@ -404,6 +411,47 @@ describe("click to filter", () => {
     });
     component.destroy();
     one.destroy();
+  });
+
+  it("changes the widget's own control, from the container's filter while its own isn't set", () => {
+    const own: AppliedControl = {
+      ...domainControl,
+      level: "item",
+      scope: ["leaderboard"],
+      urlKey: "c.leaderboard.domain",
+      filter: undefined,
+    };
+    const { component, set } = widget([own, domainControl]);
+    component.dimensionFilterAction("domain", (manager) =>
+      manager.toggleValue("yahoo.com", false),
+    );
+    expect(set).toHaveBeenCalledWith(own, {
+      values: null,
+      filter: {
+        expr: createInExpression("domain", ["msn.com", "yahoo.com"]),
+        inList: false,
+      },
+    });
+    component.destroy();
+  });
+
+  it("ignores a value outside the control's options, which would empty the widget", () => {
+    const { component, set } = widget([
+      {
+        ...domainControl,
+        control: { ...domainControl.control, options: ["msn.com"] },
+        filter: undefined,
+      },
+    ]);
+    component.dimensionFilterAction("domain", (manager) =>
+      manager.toggleValue("yahoo.com", false),
+    );
+    expect(set).not.toHaveBeenCalled();
+    component.dimensionFilterAction("domain", (manager) =>
+      manager.toggleValue("msn.com", false),
+    );
+    expect(set).toHaveBeenCalledTimes(1);
+    component.destroy();
   });
 
   it("changes the filter bar for a dimension no control owns", () => {

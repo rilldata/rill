@@ -11,6 +11,7 @@
   import { EventEmitter } from "@rilldata/web-common/lib/event-emitter";
   import type { V1Expression } from "@rilldata/web-common/runtime-client";
   import { untrack } from "svelte";
+  import { withDimensionType } from "./apply-filters";
   import type { AppliedControl, ControlFilter } from "./controls";
 
   // A filter control, shown as the filter bar's chip: the same value search, exclude and match
@@ -21,6 +22,7 @@
     label,
     metricsViewNames,
     otherFilters,
+    dimensionType,
     timeStart,
     timeEnd,
     onChange,
@@ -31,6 +33,8 @@
     metricsViewNames: string[];
     // The filter bar's filters on the other dimensions of a metrics view, which narrow the values.
     otherFilters: (metricsViewName: string) => V1Expression | undefined;
+    // The type code of the dimension in a metrics view, which the control's `options` take.
+    dimensionType: (metricsViewName: string) => string | undefined;
     timeStart?: string;
     timeEnd?: string;
     // Undefined when the viewer cleared the filter.
@@ -80,7 +84,12 @@
     getOtherDimensionsFilter: (_, metricsViewName) => {
       const filters = [
         otherFilters(metricsViewName),
-        options.length ? createInExpression(dimension, options) : undefined,
+        options.length
+          ? withDimensionType(
+              createInExpression(dimension, options),
+              dimensionType(metricsViewName),
+            )
+          : undefined,
       ].filter((f): f is V1Expression => !!f);
       return filters.length ? createAndExpression(filters) : undefined;
     },

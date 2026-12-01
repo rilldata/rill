@@ -11,6 +11,7 @@ import {
   collectControls,
   controlAppliesTo,
   controlsForPath,
+  controlsInEffect,
   controlUrlKey,
   parseControlValue,
   serializeControlValue,
@@ -93,9 +94,10 @@ describe("controlsForPath", () => {
     ).toEqual(["c.group.mobile.os"]);
   });
 
-  it("lets an item's own control win over its container's for the same target", () => {
+  it("keeps its container's control on the same target after an item's own, for while its own isn't set", () => {
     expect(keys(["rows", 1, "rows", 0, "items", 0, "bar_chart"])).toEqual([
       "c.own.mine",
+      "c.section.publisher",
       "c.section.time_grain",
     ]);
   });
@@ -115,6 +117,43 @@ describe("controlsForPath", () => {
     expect(keys(["rows", 2, "tabs", 3, "rows", 0, "items", 0, "kpi"])).toEqual(
       [],
     );
+  });
+});
+
+describe("controlsInEffect", () => {
+  // The widget's own publisher control and its container's, set to these filters.
+  const item = (own?: string, container?: string) =>
+    controlsForPath(spec, ["rows", 1, "rows", 0, "items", 0, "bar_chart"]).map(
+      (c): AppliedControl => {
+        const value = c.level === "item" ? own : container;
+        return {
+          ...c,
+          values: null,
+          filter: value
+            ? {
+                expr: createInExpression(c.control.target ?? "", [value]),
+                inList: false,
+              }
+            : undefined,
+        };
+      },
+    );
+  const inEffect = (own?: string, container?: string) =>
+    controlsInEffect(item(own, container)).map((c) => c.urlKey);
+
+  it("applies the container's control while the widget's own isn't set", () => {
+    expect(inEffect(undefined, "Acme")).toEqual([
+      "c.own.mine",
+      "c.section.publisher",
+      "c.section.time_grain",
+    ]);
+  });
+
+  it("drops the container's control once the widget's own is set", () => {
+    expect(inEffect("Globex", "Acme")).toEqual([
+      "c.own.mine",
+      "c.section.time_grain",
+    ]);
   });
 });
 
@@ -438,7 +477,9 @@ describe("level and widget selectors", () => {
       ...c,
       controls: c.controls.map((control) => ({ ...control, values: null })),
     }));
+    // The widget with its own publisher control follows the container's while its own isn't set.
     expect(controlMetricsViews(components).get("c.section.publisher")).toEqual([
+      "own",
       "inside",
     ]);
     expect(controlMetricsViews(components).get("c.section.time_grain")).toEqual(

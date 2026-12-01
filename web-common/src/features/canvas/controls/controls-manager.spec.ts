@@ -171,6 +171,18 @@ describe("ControlsManager", () => {
     expect(goto).toHaveBeenLastCalledWith(`?tr=P7D&${PUBLISHER_KEY}=`);
   });
 
+  it("builds a change on the last one while that one's navigation is under way", () => {
+    // A pivot cell click sets the controls of its row's and its column's dimensions in one go.
+    const { manager } = setup();
+    const [range, filter] = get(manager.all);
+    manager.set(range, { values: ["P14D"] });
+    manager.set(filter, { values: null, filter: publisherIn("Globex") });
+    expect(goto).toHaveBeenLastCalledWith(
+      `?tr=P7D&${RANGE_KEY}=P14D&${PUBLISHER_KEY}=${publisherParam("Globex")}`,
+    );
+    expect(manager.stateOf(range).values).toEqual(["P14D"]);
+  });
+
   it("reports what viewers do, and stays put when a control is set to what it already is", () => {
     window.history.replaceState({}, "", `/canvas?${RANGE_KEY}=P14D`);
     const onUse = vi.fn();
@@ -222,7 +234,7 @@ describe("ControlsManager", () => {
   });
 
   describe("after an edit of the canvas", () => {
-    it("drops the values of removed and changed controls, and keeps the others", () => {
+    it("drops the values of removed and changed controls, and keeps the others", async () => {
       window.history.replaceState(
         {},
         "",
@@ -241,6 +253,8 @@ describe("ControlsManager", () => {
       expect(onNavigate).toHaveBeenCalledWith(kept);
       expect(goto).toHaveBeenLastCalledWith(`?${kept}`, QUIET);
 
+      // A later edit reads the URL again once the navigation has landed.
+      await new Promise((resolve) => setTimeout(resolve));
       goto.mockClear();
       manager.forgetEdited(
         SPEC,

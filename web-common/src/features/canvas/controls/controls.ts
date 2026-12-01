@@ -196,10 +196,11 @@ export function collectControls(
 }
 
 /**
- * The controls in effect for the item at the given YAML path
+ * The controls of the item at the given YAML path
  * (e.g. ["rows", 2, "tabs", 0, "rows", 1, "items", 0, "bar_chart"]): its own, then those of its
- * container or tab. The item's own control wins over an enclosing one with the same target, and
- * its `ignore_controls` drops enclosing controls (never its own).
+ * container or tab. Its `ignore_controls` drops enclosing controls (never its own). An enclosing
+ * control with the same target as one of the item's own stays, since it applies while the item's
+ * own isn't set; see controlsInEffect.
  */
 export function controlsForPath(
   spec: V1CanvasSpec | undefined,
@@ -255,12 +256,30 @@ export function controlsForPath(
   const ignored = new Set(item.ignoreControls ?? []);
   return [
     ...own,
-    ...enclosing.filter(
-      (c) =>
-        !ignored.has(c.control.name ?? "") &&
-        !own.some((o) => o.targetKey === c.targetKey),
-    ),
+    ...enclosing.filter((c) => !ignored.has(c.control.name ?? "")),
   ];
+}
+
+/** Whether a control is set, to its default or by a viewer. One that isn't changes nothing. */
+export function isControlSet(control: AppliedControl): boolean {
+  return control.values !== null || !!control.filter;
+}
+
+/**
+ * An item's controls (see controlsForPath) without those a nearer control overrides: an
+ * enclosing control drops out while the item's own control with the same target is set. The
+ * item's own controls always stay, since its control bar shows them.
+ */
+export function controlsInEffect(controls: AppliedControl[]): AppliedControl[] {
+  return controls.filter(
+    (control, i) =>
+      !controls
+        .slice(0, i)
+        .some(
+          (nearer) =>
+            nearer.targetKey === control.targetKey && isControlSet(nearer),
+        ),
+  );
 }
 
 /** What a control is set to when the URL doesn't set it. */

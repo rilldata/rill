@@ -79,11 +79,23 @@
   // The filter bar's filter, with the filter controls in effect for this widget applied, so
   // a selection made through a control shows like one made through the filter bar.
   $: whereFilterStore = derived(
-    [filterManager.exprByMetricsViewStore, component.controls],
-    ([filterMap, controls]) =>
-      metricsViewName
-        ? applyControlFilters(filterMap[metricsViewName], controls, () => true)
-        : undefined,
+    [
+      filterManager.exprByMetricsViewStore,
+      component.controls,
+      canvasEntity._metricsViews,
+    ],
+    ([filterMap, controls, metricsViews]) => {
+      if (!metricsViewName) return undefined;
+      const dimensions =
+        metricsViews[metricsViewName]?.state?.validSpec?.dimensions;
+      // Until the metrics view loads, every control applies, with its values as written.
+      return applyControlFilters(
+        filterMap[metricsViewName],
+        controls,
+        (name) =>
+          dimensions ? dimensions.find((d) => d.name === name) : { name },
+      );
+    },
   );
 
   // Create click-to-filter orchestration; recreated when inputs become available

@@ -5,6 +5,7 @@ import {
   collectControls,
   CONTROL_URL_PREFIX,
   controlsForPath,
+  controlsInEffect,
   parseControlValue,
   serializeControlValue,
   type AppliedControl,
@@ -33,6 +34,11 @@ export class ControlsManager {
 
   /** The URL params that hold control values. */
   private readonly searchParams: Readable<URLSearchParams>;
+  /**
+   * The search string of the last navigation until it lands, so that changes made in a row,
+   * like a pivot cell click that sets its row's and its column's control, build on each other.
+   */
+  private pendingSearch: string | null = null;
   /** The canvas spec while controls are enabled, and none while they aren't. */
   private readonly activeSpec: Readable<V1CanvasSpec | undefined>;
 
@@ -74,12 +80,15 @@ export class ControlsManager {
   }
 
   /**
-   * The controls in effect for the item at a YAML path: its own, then its container's or tab's.
+   * The controls in effect for the item at a YAML path: its own, then its container's or tab's,
+   * where the nearest that is set wins (see controlsInEffect).
    * The path is read on every evaluation, since an item's path changes when rows move.
    */
   forPath(getPath: () => (string | number)[]): Readable<AppliedControl[]> {
     return derived([this.activeSpec, this.searchParams], ([$spec, $params]) =>
-      controlsForPath($spec, getPath()).map((c) => apply(c, $params)),
+      controlsInEffect(
+        controlsForPath($spec, getPath()).map((c) => apply(c, $params)),
+      ),
     );
   }
 
@@ -97,10 +106,16 @@ export class ControlsManager {
     );
   }
 
+  /** What a control is set to now, including a change whose navigation hasn't landed yet. */
+  stateOf(control: ResolvedControl): ControlState {
+    const { values, filter } = apply(control, this.currentParams());
+    return { values, filter };
+  }
+
   /** Sets what a control is set to. Null values and no filter mean it isn't set. */
   set(control: ResolvedControl, state: ControlState) {
     if (typeof window === "undefined") return;
-    const params = new URLSearchParams(window.location.search);
+    const params = this.currentParams();
     const before = params.toString();
     const raw = serializeControlValue(control.control, state);
     if (raw === undefined) params.delete(control.urlKey);
@@ -114,7 +129,7 @@ export class ControlsManager {
   /** Resets the controls with these URL keys to their defaults, e.g. those of one level's bar. */
   reset(urlKeys: string[]) {
     if (typeof window === "undefined") return;
-    const params = new URLSearchParams(window.location.search);
+    const params = this.currentParams();
     for (const urlKey of urlKeys) params.delete(urlKey);
     this.onUse("reset");
     this.navigate(params);
@@ -149,7 +164,7 @@ export class ControlsManager {
    */
   forget(urlKeys: string[]) {
     if (typeof window === "undefined") return;
-    const params = new URLSearchParams(window.location.search);
+    const params = this.currentParams();
     const stale = urlKeys.filter((key) => params.has(key));
     if (!stale.length) return;
     for (const key of stale) params.delete(key);
@@ -160,14 +175,23 @@ export class ControlsManager {
     });
   }
 
+  private currentParams(): URLSearchParams {
+    return new URLSearchParams(this.pendingSearch ?? window.location.search);
+  }
+
   private navigate(
     params: URLSearchParams,
     options?: Parameters<typeof goto>[1],
   ) {
     const search = params.toString();
     this.onNavigate(search);
+    this.pendingSearch = search;
     const url = `?${search}`;
-    (options ? goto(url, options) : goto(url)).catch(console.error);
+    (options ? goto(url, options) : goto(url))
+      .catch(console.error)
+      .finally(() => {
+        if (this.pendingSearch === search) this.pendingSearch = null;
+      });
   }
 }
 

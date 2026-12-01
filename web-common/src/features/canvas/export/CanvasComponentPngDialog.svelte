@@ -6,9 +6,7 @@
   import {
     componentText,
     controlFieldLabels,
-    controlKindLabel,
-    controlLabel,
-    controlSummary,
+    controlText,
   } from "@rilldata/web-common/features/canvas/controls/control-labels";
   import { hideBorder } from "@rilldata/web-common/features/canvas/layout-util";
   import ReadonlyFilters from "@rilldata/web-common/features/dashboards/filters/ReadonlyFilters.svelte";
@@ -58,19 +56,21 @@
     $derived(component.localTimeFilterManager);
 
   // The viewer controls the widget is drawn with, as "Publisher: Acme". A filter control
-  // that is set replaces the filter bar's filter on its dimension for this widget.
+  // that is set replaces the filter bar's filter on its dimension for this widget, so the
+  // header leaves out the filter bar's chip for that dimension.
   let controls = $derived(component.controls);
   let fieldLabels = $derived(controlFieldLabels($_metricsViews));
   let appliedControls = $derived(
     $controls
       .filter((c) => c.filter || (c.values && c.control.kind !== "property"))
-      .map((c) => {
-        const fieldLabel = (name: string) => fieldLabels.get(name) ?? name;
-        const label =
-          controlLabel(c.control, fieldLabel) ||
-          controlKindLabel(c.control.kind);
-        return `${label}: ${controlSummary(c, fieldLabel)}`;
-      }),
+      .map((c) =>
+        controlText(c, (name: string) => fieldLabels.get(name) ?? name),
+      ),
+  );
+  let overriddenDimensions = $derived(
+    $controls
+      .filter((c) => c.control.kind === "filter" && c.filter)
+      .map((c) => c.control.target ?? ""),
   );
   let spec = $derived(component.specStore);
 
@@ -171,6 +171,7 @@
                 {#if expressionFilterManager.hasSomeFilter}
                   <ReadonlyFilters
                     {expressionFilterManager}
+                    hiddenDimensions={overriddenDimensions}
                     ariaLabel={undefined}
                   />
                 {/if}

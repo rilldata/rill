@@ -4,9 +4,8 @@
   import { derived } from "svelte/store";
   import {
     controlFieldLabels,
-    controlKindLabel,
     controlLabel,
-    controlSummary,
+    controlText,
     inheritedTime,
   } from "./control-labels";
   import {
@@ -100,15 +99,11 @@
 
   // In exports there is nothing to click, so a control reads as text: "Metric: Impressions".
   function staticText(control: AppliedControl): string {
-    const label =
-      controlLabel(control.control, fieldLabel) ||
-      controlKindLabel(control.control.kind);
-    const summary = controlSummary(
+    return controlText(
       { ...control, values: control.values ?? control.shownValues ?? null },
       fieldLabel,
       inheritedTime(timeFor(control)),
     );
-    return `${label}: ${summary}`;
   }
 </script>
 
@@ -135,6 +130,10 @@
               control.control.target ?? "",
               view,
             )}
+          dimensionType={(view) =>
+            $metricsViews[view]?.state?.validSpec?.dimensions?.find(
+              (d) => d.name === control.control.target,
+            )?.dataType?.code}
           {timeStart}
           {timeEnd}
           onChange={(filter) =>
