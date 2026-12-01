@@ -680,6 +680,8 @@ func (s *Server) yamlForManagedAlert(opts *adminv1.AlertOptions, ownerUserID, em
 		return nil, err
 	}
 	// Notification options
+	// An AI alert's check fails when the analysis can't determine whether its condition holds, so its owner hears about errors.
+	res.OnError = opts.Resolver == "ai"
 	res.Renotify = opts.Renotify
 	res.RenotifyAfter = opts.RenotifyAfterSeconds
 	res.Notify.RowsLimit = opts.NotifyRowsLimit
@@ -828,6 +830,7 @@ type alertYAML struct {
 		IncludeHeader bool   `yaml:"include_header"`
 		Limit         uint64 `yaml:"limit,omitempty"`
 	} `yaml:"export,omitempty"` // Omitted unless attaching, so runtimes that predate it can parse the YAML
+	OnError       bool   `yaml:"on_error,omitempty"`
 	Renotify      bool   `yaml:"renotify"`
 	RenotifyAfter uint32 `yaml:"renotify_after"`
 	Notify        struct {
