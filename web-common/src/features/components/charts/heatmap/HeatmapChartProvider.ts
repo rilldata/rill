@@ -33,6 +33,7 @@ import {
   vegaSortToAggregationSort,
 } from "../query-util";
 import { withEphemeralMeasures } from "../ephemeral-measures";
+import { NewestQuery } from "../newest-query";
 
 export type HeatmapChartSpec = {
   metrics_view: string;
@@ -62,6 +63,7 @@ export class HeatmapChartProvider {
   customSortYItems: string[] = [];
 
   combinedWhere: Writable<V1Expression | undefined> = writable(undefined);
+  private readonly newestQuery = new NewestQuery();
 
   constructor(
     spec: Readable<HeatmapChartSpec>,
@@ -82,6 +84,7 @@ export class HeatmapChartProvider {
   ): ChartDataQuery {
     const visibleStore = visible ?? readable(true);
     const config = get(this.spec);
+    const isNewest = this.newestQuery.next();
 
     let measures: V1MetricsViewAggregationMeasure[] = [];
 
@@ -215,7 +218,7 @@ export class HeatmapChartProvider {
           }
 
           if (includedXValues.length > 0) {
-            this.customSortXItems = includedXValues;
+            if (isNewest()) this.customSortXItems = includedXValues;
             const xFilterForTopValues = createInExpression(
               config.x.field,
               includedXValues,
@@ -234,7 +237,7 @@ export class HeatmapChartProvider {
           }
 
           if (includedYValues.length > 0) {
-            this.customSortYItems = includedYValues;
+            if (isNewest()) this.customSortYItems = includedYValues;
             const yFilterForTopValues = createInExpression(
               config.y.field,
               includedYValues,
@@ -249,7 +252,7 @@ export class HeatmapChartProvider {
         ];
 
         // Store combinedWhere for use in BaseChart
-        this.combinedWhere.set(combinedWhere);
+        if (isNewest()) this.combinedWhere.set(combinedWhere);
 
         // Update dimensions with timeGrain if temporal
         if (timeGrain) {

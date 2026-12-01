@@ -31,6 +31,7 @@ import {
   getFilterWithNullHandling,
 } from "../query-util";
 import { withEphemeralMeasures } from "../ephemeral-measures";
+import { NewestQuery } from "../newest-query";
 
 export type ScatterPlotChartSpec = {
   metrics_view: string;
@@ -53,6 +54,7 @@ export class ScatterPlotChartProvider {
   customColorValues: string[] = [];
 
   combinedWhere: Writable<V1Expression | undefined> = writable(undefined);
+  private readonly newestQuery = new NewestQuery();
 
   constructor(spec: Readable<ScatterPlotChartSpec>) {
     this.spec = spec;
@@ -65,6 +67,7 @@ export class ScatterPlotChartProvider {
   ): ChartDataQuery {
     const visibleStore = visible ?? readable(true);
     const config = get(this.spec);
+    const isNewest = this.newestQuery.next();
 
     let measures: V1MetricsViewAggregationMeasure[] = [];
     const dimensions: V1MetricsViewAggregationDimension[] = [];
@@ -180,7 +183,7 @@ export class ScatterPlotChartProvider {
           const topColorValues = topNColorData.map(
             (d) => d[colorDimensionName] as string,
           );
-          this.customColorValues = topColorValues;
+          if (isNewest()) this.customColorValues = topColorValues;
           const filterForTopColorValues = createInExpression(
             colorDimensionName,
             topColorValues,
@@ -201,7 +204,7 @@ export class ScatterPlotChartProvider {
           });
         }
 
-        this.combinedWhere.set(combinedWhere);
+        if (isNewest()) this.combinedWhere.set(combinedWhere);
 
         return getQueryServiceMetricsViewAggregationQueryOptions(
           client,

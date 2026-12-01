@@ -34,6 +34,7 @@ import {
   vegaSortToAggregationSort,
 } from "../query-util";
 import { withEphemeralMeasures } from "../ephemeral-measures";
+import { NewestQuery } from "../newest-query";
 
 export type MarkType = "bar" | "line";
 
@@ -64,6 +65,7 @@ export class ComboChartProvider {
   customSortXItems: string[] = [];
 
   combinedWhere: Writable<V1Expression | undefined> = writable(undefined);
+  private readonly newestQuery = new NewestQuery();
 
   constructor(
     spec: Readable<ComboChartSpec>,
@@ -95,6 +97,7 @@ export class ComboChartProvider {
   ): ChartDataQuery {
     const visibleStore = visible ?? readable(true);
     const config = get(this.spec);
+    const isNewest = this.newestQuery.next();
 
     let measures: V1MetricsViewAggregationMeasure[] = [];
     let dimensions: V1MetricsViewAggregationDimension[] = [];
@@ -193,7 +196,7 @@ export class ComboChartProvider {
           }
 
           if (includedXValues.length > 0) {
-            this.customSortXItems = includedXValues;
+            if (isNewest()) this.customSortXItems = includedXValues;
             const filterForTopXValues = createInExpression(
               dimensionName,
               includedXValues,
@@ -207,7 +210,7 @@ export class ComboChartProvider {
         }
 
         // Store combinedWhere for use in BaseChart
-        this.combinedWhere.set(combinedWhere);
+        if (isNewest()) this.combinedWhere.set(combinedWhere);
 
         // Update dimensions with timeGrain if temporal
         if (config.x?.type === "temporal" && timeGrain) {

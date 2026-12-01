@@ -19,6 +19,10 @@ import {
 } from "svelte/store";
 import { describe, expect, it, vi } from "vitest";
 import {
+  CartesianChartProvider,
+  type CartesianChartSpec,
+} from "./cartesian/CartesianChartProvider";
+import {
   CircularChartProvider,
   type CircularChartSpec,
 } from "./circular/CircularChartProvider";
@@ -220,4 +224,39 @@ describe("FunnelChartProvider data query", () => {
       unsubscribe();
     },
   );
+});
+
+describe("CartesianChartProvider after its field changes", () => {
+  it("keeps the newest query's filter when an earlier field's top values arrive late", () => {
+    const spec = writable<CartesianChartSpec>({
+      metrics_view: "sales",
+      x: { field: "advertiser", type: "nominal", limit: 5 },
+      y: { field: "revenue", type: "quantitative" },
+    });
+    const provider = new CartesianChartProvider(spec);
+    const timeAndFilter = createTimeAndFilterStore();
+    // svelte-query keeps every query subscribed to its options once created.
+    const create = () => {
+      createdQueries.length = 0;
+      provider.createChartDataQuery(client, timeAndFilter);
+      const queries = [...createdQueries];
+      queries.forEach((q) => q.options.subscribe(() => {}));
+      // Created in this order: top-N for x, top-N for color, data.
+      return { topN: queries[0], data: queries[2] };
+    };
+
+    const first = create();
+    // A viewer picks another field, so the chart builds a query for it.
+    spec.update((s) => ({ ...s, x: { ...s.x!, field: "campaign" } }));
+    const second = create();
+
+    resolve(second.topN, [{ campaign: "Spring" }]);
+    resolve(first.topN, [{ advertiser: "Acme" }]);
+
+    expect(get(provider.combinedWhere)).toEqual(requestOf(second.data).where);
+    expect(JSON.stringify(get(provider.combinedWhere))).not.toContain(
+      "advertiser",
+    );
+    expect(provider.customSortXItems).toEqual(["Spring"]);
+  });
 });

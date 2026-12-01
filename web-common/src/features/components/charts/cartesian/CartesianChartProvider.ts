@@ -47,6 +47,7 @@ import {
   isSortByDelta,
   vegaSortToAggregationSort,
 } from "../query-util";
+import { NewestQuery } from "../newest-query";
 import { toVerticalSpec } from "./orientation";
 
 export type CartesianChartSpec = {
@@ -87,6 +88,7 @@ export class CartesianChartProvider {
   customColorValues: string[] = [];
 
   combinedWhere: Writable<V1Expression | undefined> = writable(undefined);
+  private readonly newestQuery = new NewestQuery();
 
   constructor(
     spec: Readable<CartesianChartSpec>,
@@ -178,6 +180,7 @@ export class CartesianChartProvider {
   ): ChartDataQuery {
     const visibleStore = visible ?? readable(true);
     const config = get(this.spec);
+    const isNewest = this.newestQuery.next();
 
     const isMultiMeasure = isMultiFieldConfig(config.y);
 
@@ -402,7 +405,7 @@ export class CartesianChartProvider {
         }
 
         if (dimensionName && includedXValues.length > 0) {
-          this.customSortXItems = includedXValues;
+          if (isNewest()) this.customSortXItems = includedXValues;
           const filterForTopXValues = createInExpression(
             dimensionName,
             includedXValues,
@@ -417,17 +420,18 @@ export class CartesianChartProvider {
           isFieldConfig(config.color)
         ) {
           // Use explicitly provided values instead of topN query results
-          this.customColorValues = config.color.values ?? [];
+          const colorValues = config.color.values ?? [];
+          if (isNewest()) this.customColorValues = colorValues;
           const filterForColorValues = createInExpression(
             colorDimensionName,
-            this.customColorValues,
+            colorValues,
           );
           combinedWhere = mergeFilters(combinedWhere, filterForColorValues);
         } else if (topNColorData?.length && colorDimensionName) {
           const topColorValues = topNColorData.map(
             (d) => d[colorDimensionName] as string,
           );
-          this.customColorValues = topColorValues;
+          if (isNewest()) this.customColorValues = topColorValues;
           const filterForTopColorValues = createInExpression(
             colorDimensionName,
             topColorValues,
@@ -435,8 +439,8 @@ export class CartesianChartProvider {
           combinedWhere = mergeFilters(combinedWhere, filterForTopColorValues);
         }
 
-        // Store combinedWhere for use in BaseChart
-        this.combinedWhere.set(combinedWhere);
+        // Store combinedWhere for use in BaseChart, from the newest query only.
+        if (isNewest()) this.combinedWhere.set(combinedWhere);
 
         // Update dimensions with timeGrain if temporal
         if (config.x?.type === "temporal" && timeGrain) {
