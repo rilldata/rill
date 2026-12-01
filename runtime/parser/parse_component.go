@@ -206,7 +206,8 @@ func (p *Parser) parseComponentYAML(tmp *ComponentYAML, inline bool) (*runtimev1
 
 	// A Markdown component queries metrics views through the metrics_sql and metrics_sql_rows functions in its content.
 	// Link the metrics views of the queries written as string literals, so the component reconciles after them
-	// and its canvas validates filters against them, as for a component with a metrics_view property.
+	// and its canvas validates filters against them. Unlike a metrics_view property, a missing or invalid one
+	// doesn't invalidate the component (see ComponentReconciler), since its query may only run in some branches.
 	// Queries built when the template resolves can only be found per viewer; ResolveCanvas finds those.
 	if renderer == "markdown" {
 		if content, ok := props["content"].(string); ok {

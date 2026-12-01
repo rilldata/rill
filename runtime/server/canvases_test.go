@@ -762,8 +762,17 @@ measures:
 security:
   access: "{{ .user.admin }}"
 `,
+			"broken_mv.yaml": `
+type: metrics_view
+version: 1
+model: missing_model
+measures:
+- name: total
+  expression: COUNT(*)
+`,
 			// The filter settings name a dimension and a metrics view that only Markdown queries, so the canvas only reconciles if the parser links them.
 			// The second query only runs for admins, and the third one is built for each viewer.
+			// The queries on a missing and an invalid metrics view only run in a branch no viewer here enters, so they don't invalidate the component.
 			"scorecard.yaml": `
 type: canvas
 filters:
@@ -780,6 +789,7 @@ rows:
         Revenue {{ metrics_sql "SELECT revenue FROM sales_mv" }}
         {{ if .user.admin }}Target {{ metrics_sql "SELECT target FROM restricted_mv" }}{{ end }}
         {{ range metrics_sql_rows (printf "SELECT region, target FROM %s" .user.target_metrics_view) }}{{ .region }}{{ end }}
+        {{ if .user.legacy }}{{ metrics_sql "SELECT total FROM missing_mv" }} {{ metrics_sql "SELECT total FROM broken_mv" }}{{ end }}
 `,
 			"mixed.yaml": `
 type: canvas
@@ -795,7 +805,8 @@ rows:
 `,
 		},
 	})
-	testruntime.RequireReconcileState(t, rt, instanceID, 11, 0, 0)
+	// Only broken_mv has an error.
+	testruntime.RequireReconcileState(t, rt, instanceID, 12, 1, 0)
 
 	server, err := server.NewServer(context.Background(), &server.Options{}, rt, zap.NewNop(), ratelimit.NewNoop(), activity.NewNoopClient())
 	require.NoError(t, err)
@@ -817,9 +828,10 @@ rows:
 		return names
 	}
 
-	// An admin gets the metrics views of all three queries.
+	// An admin gets the metrics views of the three queries on valid metrics views.
 	res := resolve("scorecard", map[string]any{"admin": true, "target_metrics_view": "targets_mv"})
 	require.ElementsMatch(t, []string{"sales_mv", "restricted_mv", "targets_mv"}, slices.Collect(maps.Keys(res.ReferencedMetricsViews)))
+	require.NotNil(t, res.ResolvedComponents["scorecard--component-0-0"].GetComponent().State.ValidSpec)
 	require.Equal(t, []string{"revenue", "deals"}, measures(res, "sales_mv"))
 
 	// Other viewers get the metrics views they can access, with their security applied, and the Markdown component stays.

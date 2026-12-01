@@ -210,8 +210,13 @@ func (r *Runtime) ResolveCanvas(ctx context.Context, instanceID, canvasName stri
 				unknownReferences = true
 			}
 			for _, name := range names {
-				// Metrics view names are case-insensitive; use the resource name, as the compiler does for metrics_sql queries.
 				if rmv := resolveMetricsView(ctx, name); rmv.getErr == nil {
+					// A query on an invalid metrics view fails when it runs, so it has no filters to offer.
+					// The component stays valid with it (see the component reconciler), so it may be in a branch most viewers never enter.
+					if rmv.res.GetMetricsView().GetState().GetValidSpec() == nil {
+						continue
+					}
+					// Metrics view names are case-insensitive; use the resource name, as the compiler does for metrics_sql queries.
 					name = rmv.res.Meta.Name.Name
 				}
 				metricsViews[name] = true
