@@ -165,6 +165,7 @@ describe("getSortForAccessor", () => {
       ]),
       sortPivotBy: [{ name: "touches", desc: true }],
       timeRange,
+      sortsByColumnValue: true,
     });
   });
 

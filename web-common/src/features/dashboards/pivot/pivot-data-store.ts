@@ -390,7 +390,8 @@ function createCellDataStage(
     plan.sortAccessor,
     plan.anchorDimension,
     rowDimensionValues,
-    plan.timeRange,
+    // The rows' totals span the pivot's time range
+    { start: config.time.timeStart, end: config.time.timeEnd },
   );
 
   let tableCellQuery: AggregationQuery = readable(null);
