@@ -154,6 +154,27 @@ describe("fillExploreUrlParams", () => {
       expected: "compare_tr=&f=&tr=P7D",
     },
     {
+      title:
+        "an empty comparison of the target holds against a dimension comparison",
+      target: "compare_tr=",
+      source: "compare_tr=&compare_dim=publisher",
+      expected: "compare_tr=",
+    },
+    {
+      title:
+        "a dimension comparison of the target holds against a time comparison",
+      target: "compare_dim=publisher",
+      source: "compare_tr=rill-PP",
+      expected: "compare_dim=publisher",
+    },
+    {
+      title: "overwrite replaces the whole comparison of the target",
+      target: "compare_tr=&compare_dim=publisher",
+      source: "compare_tr=rill-PP",
+      overwrite: true,
+      expected: "compare_tr=rill-PP",
+    },
+    {
       title: "overwrite replaces params of the target",
       target: "tr=PT24H&measures=impressions",
       source: "measures=bid_price&tz=UTC",

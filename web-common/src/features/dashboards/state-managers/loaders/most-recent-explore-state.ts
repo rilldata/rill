@@ -212,7 +212,7 @@ function decodeMostRecentUrlParams(
   if (sortBy) partialExploreState.leaderboardSortByMeasureName = sortBy;
 
   const sortType = params.get(ExploreStateURLParams.SortType);
-  if (sortType && sortType in FromURLParamsSortTypeMap) {
+  if (sortType && Object.hasOwn(FromURLParamsSortTypeMap, sortType)) {
     partialExploreState.dashboardSortType = Number(
       ToLegacySortTypeMap[FromURLParamsSortTypeMap[sortType]],
     );

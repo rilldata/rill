@@ -132,7 +132,7 @@ export function convertURLSearchParamsToExploreState(
   let view: V1ExploreWebView | undefined;
   const viewParam = searchParams.get(ExploreStateURLParams.WebView);
   if (viewParam !== null) {
-    if (viewParam in FromURLParamViewMap) {
+    if (Object.hasOwn(FromURLParamViewMap, viewParam)) {
       const parsedView = FromURLParamViewMap[viewParam as ExploreUrlWebView];
       view = parsedView;
       partialExploreState.activePage = Number(
@@ -317,7 +317,7 @@ function fromFilterUrlParam(
  * Converts the time range and comparison params.
  * The comparison dimension is always set, so a missing param resets it.
  */
-export function fromTimeRangesParams(
+function fromTimeRangesParams(
   searchParams: URLSearchParams,
   dimensions: Map<string, MetricsViewSpecDimension>,
 ) {
@@ -345,7 +345,7 @@ export function fromTimeRangesParams(
   let compareTimeRange: string | undefined;
   if (compareTimeRangeParam) {
     if (
-      compareTimeRangeParam in TIME_COMPARISON ||
+      Object.hasOwn(TIME_COMPARISON, compareTimeRangeParam) ||
       CustomTimeRangeRegex.test(compareTimeRangeParam) ||
       !validateRillTime(compareTimeRangeParam)
     ) {
@@ -359,7 +359,7 @@ export function fromTimeRangesParams(
 
   // A missing or empty grain means adaptive mode; the grain is derived from the time range later.
   const timeGrainParam = searchParams.get(ExploreStateURLParams.TimeGrain);
-  if (timeGrainParam && timeGrainParam in TokenToV1TimeGrain) {
+  if (timeGrainParam && Object.hasOwn(TokenToV1TimeGrain, timeGrainParam)) {
     partialExploreState.selectedTimeRange ??= {} as DashboardTimeControls;
     partialExploreState.selectedTimeRange.interval =
       TokenToV1TimeGrain[timeGrainParam];
@@ -561,7 +561,7 @@ function fromExploreUrlParams(
 
   const sortType = searchParams.get(ExploreStateURLParams.SortType);
   if (sortType !== null) {
-    if (sortType in FromURLParamsSortTypeMap) {
+    if (Object.hasOwn(FromURLParamsSortTypeMap, sortType)) {
       partialExploreState.dashboardSortType = Number(
         ToLegacySortTypeMap[FromURLParamsSortTypeMap[sortType]] ??
           DashboardState_LeaderboardSortType.UNSPECIFIED,
@@ -644,7 +644,7 @@ function fromPivotUrlParams(
   }
 
   const toChip = (entry: string): PivotChipData | undefined => {
-    if (entry in FromURLParamTimeDimensionMap) {
+    if (Object.hasOwn(FromURLParamTimeDimensionMap, entry)) {
       const grain = FromURLParamTimeDimensionMap[entry];
       return {
         id: grain,
@@ -693,7 +693,8 @@ function fromPivotUrlParams(
     return validEntries.map(toChip).filter((chip) => !!chip);
   };
 
-  const isTimeEntry = (entry: string) => entry in FromURLParamTimeDimensionMap;
+  const isTimeEntry = (entry: string) =>
+    Object.hasOwn(FromURLParamTimeDimensionMap, entry);
   const rowChips = getChips(
     ExploreStateURLParams.PivotRows,
     "pivot row",
@@ -724,7 +725,7 @@ function fromPivotUrlParams(
   const sortBy = searchParams.get(ExploreStateURLParams.SortBy);
   if (sortBy) {
     let sortById = sortBy;
-    if (sortBy in FromURLParamTimeDimensionMap) {
+    if (Object.hasOwn(FromURLParamTimeDimensionMap, sortBy)) {
       // Reconstruct TanStack Table format: {timeDimension}_rill_{grain}
       const grain = FromURLParamTimeDimensionMap[sortBy];
       sortById = timeDimension ? `${timeDimension}_rill_${grain}` : grain;

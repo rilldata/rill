@@ -107,6 +107,7 @@ export function normalizeExploreUrlParams(params: URLSearchParams) {
  *
  * Without `overwrite`, params `target` already has are kept, including empty ones:
  * `compare_tr=` (comparison off) and `f=` (no filter) must hold.
+ * With `overwrite`, a comparison in `source` replaces the whole comparison of `target`.
  */
 export function fillExploreUrlParams(
   target: URLSearchParams,
@@ -116,8 +117,20 @@ export function fillExploreUrlParams(
   const targetView = getView(target);
   const sourceView = getView(source);
 
+  // `compare_tr` and `compare_dim` together are one setting, so a target with either one keeps its comparison.
+  // Otherwise `compare_tr=` (comparison off) would get a `compare_dim` from the source and open with a dimension comparison.
+  let skipComparison = false;
+  if (
+    ComparisonURLParams.some((param) => source.has(param)) &&
+    ComparisonURLParams.some((param) => target.has(param))
+  ) {
+    if (overwrite) ComparisonURLParams.forEach((param) => target.delete(param));
+    else skipComparison = true;
+  }
+
   const copy = (param: ExploreStateURLParams) => {
     if (!source.has(param) || (!overwrite && target.has(param))) return;
+    if (skipComparison && ComparisonURLParams.includes(param)) return;
     target.set(param, source.get(param)!);
   };
 
@@ -170,9 +183,14 @@ export function addEphemeralMeasureLibraryToUrlParams(
   );
 }
 
+const ComparisonURLParams = [
+  ExploreStateURLParams.ComparisonTimeRange,
+  ExploreStateURLParams.ComparisonDimension,
+];
+
 function getView(params: URLSearchParams) {
   const view = params.get(ExploreStateURLParams.WebView);
-  return view && view in ExploreWebViewSpecificURLParams
+  return view && Object.hasOwn(ExploreWebViewSpecificURLParams, view)
     ? (view as ExploreUrlWebView)
     : ExploreUrlWebView.Explore;
 }
