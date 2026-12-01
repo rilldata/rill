@@ -51,7 +51,7 @@ export class DimensionFilterManager {
     private readonly events: FilterEventEmitter | undefined = undefined,
     // Dashboard config the filter follows. Only `singleSelect` reads it.
     private readonly yamlConfigProvider:
-      | YAMLConfigProvider
+      | Pick<YAMLConfigProvider, "isSingleSelectFilter">
       | undefined = undefined,
   ) {
     this.reconcile(initExpr, isInList ? [name] : []);

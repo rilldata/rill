@@ -224,6 +224,61 @@ function setInMapBeforeContent(
  * copied; inline component definitions are position-keyed, so the parser derives fresh names
  * for the copies. Returns the copy's name, or undefined if the entry is not a block.
  */
+/** The name for a copy of a named item: `<name>_copy`, numbered if that is taken. */
+export function copyName(name: string, taken: Set<string>): string {
+  let candidate = `${name}_copy`;
+  for (let n = 2; taken.has(candidate); n++) candidate = `${name}_copy${n}`;
+  return candidate;
+}
+
+/** The names of all named items on the canvas. */
+export function canvasItemNames(doc: Document): Set<string> {
+  return itemNames(doc.toJSON());
+}
+
+// The names of all items under a canvas (or block) JSON value.
+function itemNames(value: unknown, names = new Set<string>()): Set<string> {
+  if (Array.isArray(value)) {
+    value.forEach((v) => itemNames(v, names));
+  } else if (value && typeof value === "object") {
+    const entry = value as Record<string, unknown>;
+    for (const item of Array.isArray(entry.items) ? entry.items : []) {
+      const name = (item as { name?: unknown } | null)?.name;
+      if (typeof name === "string" && name) names.add(name);
+    }
+    itemNames(entry.rows, names);
+    itemNames(entry.tabs, names);
+  }
+  return names;
+}
+
+/**
+ * Gives the named items in a copied block's or tab's JSON names of their own. An item's name
+ * is the URL key of its viewer controls and must be unique on the canvas.
+ */
+export function renameCopiedItems<T>(doc: Document, copy: T): T {
+  return renameItemsInCopy(copy, itemNames(doc.toJSON()));
+}
+
+// Renames the named items in a block's JSON so they don't clash with the taken names.
+function renameItemsInCopy<T>(value: T, taken: Set<string>): T {
+  if (Array.isArray(value)) {
+    value.forEach((v) => renameItemsInCopy(v, taken));
+  } else if (value && typeof value === "object") {
+    const entry = value as Record<string, unknown>;
+    for (const item of Array.isArray(entry.items) ? entry.items : []) {
+      const named = item as { name?: unknown } | null;
+      if (named && typeof named.name === "string" && named.name) {
+        named.name = copyName(named.name, taken);
+        taken.add(named.name as string);
+      }
+    }
+    renameItemsInCopy(entry.rows, taken);
+    renameItemsInCopy(entry.tabs, taken);
+  }
+  return value;
+}
+
 export function duplicateBlock(
   doc: Document,
   index: number,
@@ -235,7 +290,7 @@ export function duplicateBlock(
   if (!isMap(original)) return undefined;
 
   const name = newBlockName(doc, kind);
-  const copy = doc.createNode(original.toJSON());
+  const copy = doc.createNode(renameCopiedItems(doc, original.toJSON()));
   if (!isMap(copy)) return undefined;
   setInMapBeforeContent(doc, copy, "name", name);
   rows.items.splice(index + 1, 0, copy);
@@ -377,7 +432,8 @@ function newBlockName(doc: Document, kind: BlockKind): string {
  * Replace the block at the top-level index with the rows at rowsPath inside it (a
  * container's rows, or one tab's), so no layout is lost. Each row keeps the visibility of
  * the elements it leaves (the container's `if`, or the tab group's and the tab's), combined
- * with its own, so content hidden from some viewers stays hidden from them.
+ * with its own, so content hidden from some viewers stays hidden from them. The viewer controls
+ * of the container or tab go with it, and its items stop opting out of them.
  * Returns the number of rows put in the block's place, or -1 if the entry is not a block.
  */
 export function unwrapRows(
@@ -399,6 +455,16 @@ export function unwrapRows(
       if (!row) continue;
       const condition = combineConditions(...conditions, row.get("if"));
       setInMapBeforeContent(doc, row, "if", condition);
+    }
+  }
+
+  // The items leave the container or tab whose controls their `ignore_controls` named.
+  // Shared (anchored) maps are left alone; a stale name has no effect.
+  for (const row of unwrapped) {
+    const items = isMap(row) && !row.anchor ? row.get("items") : undefined;
+    if (!isSeq(items)) continue;
+    for (const item of items.items) {
+      if (isMap(item) && !item.anchor) item.delete("ignore_controls");
     }
   }
 
