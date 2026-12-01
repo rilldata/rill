@@ -51,13 +51,14 @@ func newNotifier(token string, propsMap map[string]any) (*notifier, error) {
 }
 
 func (n *notifier) SendScheduledReport(s *drivers.ScheduledReport) error {
+	// The display name and the summary are escaped, since an AI report's summary and the names of reports the AI creates are AI text.
 	d := ReportStatusData{
-		DisplayName:      s.DisplayName,
+		DisplayName:      slackTextEscaper.Replace(s.DisplayName),
 		ReportTimeString: s.ReportTime.Format(time.RFC1123),
 		DownloadFormat:   s.DownloadFormat,
 		OpenLink:         s.OpenLink,
 		DownloadLink:     s.DownloadLink,
-		Summary:          s.Summary,
+		Summary:          slackTextEscaper.Replace(s.Summary),
 	}
 
 	buf := new(bytes.Buffer)
@@ -115,7 +116,7 @@ func (n *notifier) SendAlertStatus(s *drivers.AlertStatus) error {
 	switch s.Status {
 	case runtimev1.AssertionStatus_ASSERTION_STATUS_PASS:
 		return n.sendAlertStatus(&AlertStatusData{
-			DisplayName:         s.DisplayName,
+			DisplayName:         slackTextEscaper.Replace(s.DisplayName),
 			ExecutionTimeString: s.ExecutionTime.Format(time.RFC1123),
 			IsPass:              true,
 			IsRecover:           s.IsRecover,
@@ -124,7 +125,7 @@ func (n *notifier) SendAlertStatus(s *drivers.AlertStatus) error {
 		})
 	case runtimev1.AssertionStatus_ASSERTION_STATUS_FAIL:
 		data := &AlertFailData{
-			DisplayName:         s.DisplayName,
+			DisplayName:         slackTextEscaper.Replace(s.DisplayName),
 			ExecutionTimeString: s.ExecutionTime.Format(time.RFC1123),
 			FailRowsTruncated:   s.FailRowsTruncated,
 			Reason:              slackTextEscaper.Replace(s.Reason), // Escaped but not truncated, since it's the whole message
@@ -144,7 +145,7 @@ func (n *notifier) SendAlertStatus(s *drivers.AlertStatus) error {
 		return n.sendAlertFail(data)
 	case runtimev1.AssertionStatus_ASSERTION_STATUS_ERROR:
 		return n.sendAlertStatus(&AlertStatusData{
-			DisplayName:         s.DisplayName,
+			DisplayName:         slackTextEscaper.Replace(s.DisplayName),
 			ExecutionTimeString: s.ExecutionTime.Format(time.RFC1123),
 			IsError:             true,
 			ErrorMessage:        slackTextEscaper.Replace(s.ExecutionError), // Escaped, since an AI alert's error carries the analysis's text
