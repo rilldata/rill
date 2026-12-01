@@ -1,13 +1,3 @@
-<script lang="ts" module>
-  // The field control to open as soon as it shows: the one an author just turned on, so the
-  // fields to offer can be added right away.
-  let openOnMount: string | undefined;
-
-  export function openFieldControlOnMount(componentId: string, target: string) {
-    openOnMount = `${componentId}:${target}`;
-  }
-</script>
-
 <script lang="ts">
   import * as DropdownMenu from "@rilldata/web-common/components/dropdown-menu";
   import FieldSwitcher from "@rilldata/web-common/components/forms/FieldSwitcher.svelte";
@@ -38,6 +28,7 @@
     type FieldPickerDisplay,
   } from "../controls/controls";
   import { applyCanvasEdit } from "./BlockEditor.svelte";
+  import { takeFieldControlOpen } from "./field-control-open";
   import FieldSelectorDropdown from "./fields/FieldSelectorDropdown.svelte";
   import { useMetricFieldData } from "./selectors";
 
@@ -128,11 +119,9 @@
   });
 
   // Open from the start when the author just turned this control on.
-  const opensOnMount = untrack(
-    () => openOnMount === `${component.id}:${property.target}`,
+  let open = $state(
+    untrack(() => takeFieldControlOpen(component.id, property.target)),
   );
-  if (opensOnMount) openOnMount = undefined;
-  let open = $state(opensOnMount);
   let adding = $state(false);
   let search = $state("");
 

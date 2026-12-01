@@ -300,7 +300,7 @@ test.describe("canvas viewer controls", () => {
       frame.getByText("Showing Total records for sports.yahoo.com"),
     ).toBeVisible();
     await expect(
-      frame.getByRole("graphics-document").or(frame.locator("canvas")).first(),
+      frame.locator('[role="graphics-document"], canvas').first(),
     ).toBeVisible();
     await expect(frame.getByText(/No data to show/)).toHaveCount(0);
   });

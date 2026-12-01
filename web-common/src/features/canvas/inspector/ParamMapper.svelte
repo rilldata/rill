@@ -47,9 +47,8 @@
   import { trackControlUse } from "../controls/track";
   import { BehaviourEventAction } from "@rilldata/web-common/metrics/service/BehaviourEventTypes";
   import { applyCanvasEdit } from "./BlockEditor.svelte";
-  import FieldControlRow, {
-    openFieldControlOnMount,
-  } from "./FieldControlRow.svelte";
+  import { openFieldControlOnMount } from "./field-control-open";
+  import FieldControlRow from "./FieldControlRow.svelte";
 
   export let component: BaseCanvasComponent;
 

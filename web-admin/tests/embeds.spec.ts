@@ -158,8 +158,9 @@ test.describe("Embeds", () => {
       await expect(
         frame.getByRole("row", { name: "Instacart $1.1k" }),
       ).toBeVisible();
+      // The requested grain stays: two days allow a daily grain.
       await recorder.expectContaining(
-        `{"id":1338,"result":{"success":true,"appliedState":"tr=2D+as+of+latest%2FD%2B1D&grain=hour&f=advertiser_name+IN+%28%27Instacart%27%29","errors":[]}}`,
+        `{"id":1338,"result":{"success":true,"appliedState":"tr=2D+as+of+latest%2FD%2B1D&grain=day&f=advertiser_name+IN+%28%27Instacart%27%29","errors":[]}}`,
       );
 
       // Set with invalid filter.

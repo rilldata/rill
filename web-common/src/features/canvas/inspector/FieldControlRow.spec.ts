@@ -4,9 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseDocument } from "yaml";
 import type { BaseCanvasComponent } from "../components/BaseCanvasComponent";
 import type { PropertyInput } from "../controls/control-edit";
-import FieldControlRow, {
-  openFieldControlOnMount,
-} from "./FieldControlRow.svelte";
+import { openFieldControlOnMount } from "./field-control-open";
+import FieldControlRow from "./FieldControlRow.svelte";
 
 vi.mock("@rilldata/web-common/runtime-client/v2", async (original) => ({
   ...(await original<
