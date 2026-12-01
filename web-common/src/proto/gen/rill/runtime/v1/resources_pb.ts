@@ -6297,6 +6297,14 @@ export class CanvasControl extends Message<CanvasControl> {
   label = "";
 
   /**
+   * For a property control with one field: how viewers pick it. One of: "buttons", "dropdown".
+   * Empty means buttons for up to four options and a dropdown for more.
+   *
+   * @generated from field: string display = 9;
+   */
+  display = "";
+
+  /**
    * Allowed values. For properties: field names. For time kinds: time ranges or grains.
    * For filters: an optional fixed list; empty means the dimension's values are queried.
    *
@@ -6337,6 +6345,7 @@ export class CanvasControl extends Message<CanvasControl> {
     { no: 2, name: "kind", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 3, name: "target", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 4, name: "label", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 9, name: "display", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 5, name: "options", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
     { no: 6, name: "default", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
     { no: 8, name: "exclude", kind: "scalar", T: 8 /* ScalarType.BOOL */ },

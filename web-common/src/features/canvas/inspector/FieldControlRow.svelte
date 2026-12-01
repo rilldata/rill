@@ -10,7 +10,9 @@
 
 <script lang="ts">
   import * as DropdownMenu from "@rilldata/web-common/components/dropdown-menu";
+  import FieldSwitcher from "@rilldata/web-common/components/forms/FieldSwitcher.svelte";
   import Input from "@rilldata/web-common/components/forms/Input.svelte";
+  import InputLabel from "@rilldata/web-common/components/forms/InputLabel.svelte";
   import * as Popover from "@rilldata/web-common/components/popover";
   import { getCanvasStore } from "@rilldata/web-common/features/canvas/state-managers/state-managers";
   import type { EphemeralMeasureDef } from "@rilldata/web-common/features/dashboards/ephemeral-measures/types";
@@ -30,6 +32,11 @@
     setPropertyFields,
     type PropertyInput,
   } from "../controls/control-edit";
+  import { timeFieldLabel } from "../controls/control-labels";
+  import {
+    fieldPickerDisplay,
+    type FieldPickerDisplay,
+  } from "../controls/controls";
   import { applyCanvasEdit } from "./BlockEditor.svelte";
   import FieldSelectorDropdown from "./fields/FieldSelectorDropdown.svelte";
   import { useMetricFieldData } from "./selectors";
@@ -76,6 +83,17 @@
   $effect(() => {
     label = savedLabel;
   });
+  // How viewers pick one field: the control's `display`, or what suits the number of fields.
+  let display = $derived(
+    fieldPickerDisplay({
+      display:
+        typeof existing?.control.display === "string"
+          ? existing.control.display
+          : undefined,
+      options,
+      multiple: property.multiple,
+    }),
+  );
   // What the widget's title can hold to show the viewer's choice, e.g. `{y_field}`.
   let placeholder = $derived(
     existing ? `{${defaultControlName(existing.control)}}` : "",
@@ -92,8 +110,15 @@
       ephemeralMeasures,
     ),
   );
+  let timeDimension = $derived(
+    component.parent.metricsView.getTimeDimensionForMetricView(metricsView),
+  );
   function fieldLabel(name: string): string {
-    return $fieldData.displayMap[name]?.label || name;
+    return timeFieldLabel(
+      name,
+      $fieldData.displayMap[name]?.label,
+      $timeDimension,
+    );
   }
   let summary = $derived.by(() => {
     const names = options.map(fieldLabel);
@@ -189,6 +214,14 @@
     if (next === savedLabel) return;
     edit((doc) =>
       setPropertyControl(doc, itemPath, property, { options, label: next }),
+    );
+  }
+
+  // Choosing what the picker already shows leaves it to follow the number of fields.
+  function setDisplay(next: FieldPickerDisplay) {
+    if (next === display) return;
+    edit((doc) =>
+      setPropertyControl(doc, itemPath, property, { options, display: next }),
     );
   }
 
@@ -307,6 +340,27 @@
       {#if !property.multiple && options.length < 2}
         <span class="note">{m.canvas_field_control_add_option()}</span>
       {/if}
+    {/if}
+
+    {#if !property.multiple}
+      <div class="flex flex-col gap-y-1">
+        <InputLabel
+          small
+          capitalize={false}
+          id={`${property.target}-viewer-control-display`}
+          label={m.canvas_field_control_show_as()}
+        />
+        <FieldSwitcher
+          small
+          expand
+          fields={[
+            m.canvas_field_control_show_buttons(),
+            m.canvas_field_control_show_dropdown(),
+          ]}
+          selected={display === "buttons" ? 0 : 1}
+          onClick={(index) => setDisplay(index === 0 ? "buttons" : "dropdown")}
+        />
+      </div>
     {/if}
 
     <Input

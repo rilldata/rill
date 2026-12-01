@@ -205,3 +205,19 @@ it("uses the same first field label for the viewer and inspector", () => {
     ["country", "country"],
   ]);
 });
+
+it("calls a metrics view's time dimension Time unless it has a display name", () => {
+  const labels = (displayName: string) =>
+    controlFieldLabels({
+      a: {
+        state: {
+          validSpec: {
+            timeDimension: "__time",
+            dimensions: [{ name: "__time", displayName }],
+          },
+        },
+      },
+    }).get("__time");
+  expect(labels("__time")).toBe("Time");
+  expect(labels("Event date")).toBe("Event date");
+});

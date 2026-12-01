@@ -364,6 +364,13 @@ test.describe("canvas viewer controls", () => {
     await expect(page.getByText("Total records per Publisher")).toBeVisible();
     await expect(page).toHaveURL(/c\.bar_chart\.y_field=total_records/);
 
+    // Pressing the chart's control bar selects the chart, as pressing anywhere on it does.
+    await page.locator(".header .chip").getByText("Container").click();
+    await expect(page.getByLabel("Container name")).toBeVisible();
+    await expect(row).toHaveCount(0);
+    await page.locator(".control-label", { hasText: "Metric" }).click();
+    await expect(row).toBeVisible();
+
     // Going back to a fixed field removes the control and keeps the field it started on.
     await row.click();
     await page

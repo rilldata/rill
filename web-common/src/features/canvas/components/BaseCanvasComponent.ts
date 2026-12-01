@@ -156,8 +156,15 @@ export abstract class BaseCanvasComponent<T = ComponentSpec> {
       ([enabled, controls, unset]) => (enabled ? controls : unset),
     );
     this.viewSpecStore = derived(
-      [this.specStore, this.controls],
-      ([spec, controls]) => applyPropertyControls(spec, controls),
+      [
+        this.specStore,
+        this.controls,
+        this.parent.metricsView.getTimeDimensionForMetricView(
+          this.metricsViewName,
+        ),
+      ],
+      ([spec, controls, timeDimension]) =>
+        applyPropertyControls(spec, controls, timeDimension),
     );
 
     this.resource.set(resource);

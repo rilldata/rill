@@ -404,6 +404,9 @@ export interface V1CanvasControl {
   /** The renderer property path (property) or the dimension name (filter). */
   target?: string;
   label?: string;
+  /** For a property control with one field: how viewers pick it. One of: "buttons", "dropdown".
+Empty means buttons for up to four options and a dropdown for more. */
+  display?: string;
   options?: string[];
   default?: string[];
   /** For filters: if true, the default values are excluded instead of included. */

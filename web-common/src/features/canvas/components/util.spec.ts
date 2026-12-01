@@ -120,6 +120,7 @@ function viewerCanvasEntity(
     },
     metricsView: {
       getMetricsViewFromName: () => writable({ metricsView: undefined }),
+      getTimeDimensionForMetricView: () => readable(undefined),
     },
     dashboardProvider: { yamlConfigProvider: {} },
     timeFilterManager: {},

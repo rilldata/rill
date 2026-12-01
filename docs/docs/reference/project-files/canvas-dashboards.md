@@ -101,6 +101,8 @@ _[array of object]_ - Refers to all of the rows displayed on the Canvas. Each en
 
       - **`label`** - _[string]_ - Label shown next to the control.
 
+      - **`display`** - _[string]_ - How viewers pick the field of a `property` control without `multiple`. By default, up to four options show as buttons and more as a dropdown.
+
       - **`options`** - _[array of string]_ - Values viewers can choose from. Required for `property` (measure or dimension names of the item's metrics view) and `time` (time ranges or time grains). For `filter`, an optional list that limits the values on offer and keeps the filter within them; by default every value of the dimension is offered.
 
       - **`default`** - _[oneOf]_ - Default value or values. Only for `filter` (the values to include, or to exclude with `exclude`) and `time`; the default of a `property` control is what the item sets in the property. Several values need `multiple`.
@@ -136,6 +138,8 @@ _[array of object]_ - Refers to all of the rows displayed on the Canvas. Each en
     - **`name`** - _[string]_ - Identifier of the control, used in its URL key. Defaults to the target (the dimension name, or the property with `.` replaced by `_`), `time_range` or `time_grain`.
 
     - **`label`** - _[string]_ - Label shown next to the control.
+
+    - **`display`** - _[string]_ - How viewers pick the field of a `property` control without `multiple`. By default, up to four options show as buttons and more as a dropdown.
 
     - **`options`** - _[array of string]_ - Values viewers can choose from. Required for `property` (measure or dimension names of the item's metrics view) and `time` (time ranges or time grains). For `filter`, an optional list that limits the values on offer and keeps the filter within them; by default every value of the dimension is offered.
 
@@ -180,6 +184,8 @@ _[array of object]_ - Refers to all of the rows displayed on the Canvas. Each en
       - **`name`** - _[string]_ - Identifier of the control, used in its URL key. Defaults to the target (the dimension name, or the property with `.` replaced by `_`), `time_range` or `time_grain`.
 
       - **`label`** - _[string]_ - Label shown next to the control.
+
+      - **`display`** - _[string]_ - How viewers pick the field of a `property` control without `multiple`. By default, up to four options show as buttons and more as a dropdown.
 
       - **`options`** - _[array of string]_ - Values viewers can choose from. Required for `property` (measure or dimension names of the item's metrics view) and `time` (time ranges or time grains). For `filter`, an optional list that limits the values on offer and keeps the filter within them; by default every value of the dimension is offered.
 

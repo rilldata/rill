@@ -127,7 +127,7 @@ rows:
             type: quantitative
 ```
 
-The chart starts on `revenue`, the field it sets in `y.field`. The fields a widget sets must be among the `options`. Up to four options show as buttons, and more as a dropdown. With only one field in `options`, the control isn't shown to viewers. A chart axis that shows several measures can't also have a field picker.
+The chart starts on `revenue`, the field it sets in `y.field`. The fields a widget sets must be among the `options`. Up to four options show as buttons, and more as a dropdown; set `display: buttons` or `display: dropdown` to choose, or use **Show as** in the editor. With only one field in `options`, the control isn't shown to viewers. A chart axis that shows several measures can't also have a field picker.
 
 For a property that holds a list of fields, such as the measures of a KPI grid, add `multiple: true`. In the editor, tick the fields that show at the start. Viewers start from those and add or remove options in a dropdown. At least one field stays:
 

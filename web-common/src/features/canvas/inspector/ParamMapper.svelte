@@ -154,9 +154,10 @@
   ): PropertyInput | null {
     const property = propertyForInput(key, config);
     if (!property) return null;
+    // An axis that draws several measures shows its `fields`, not its one field.
     if (config.type === "positional") {
       const field = value as FieldConfig | undefined;
-      if (field?.type === "temporal" || field?.fields?.length) return null;
+      if (field?.fields?.length) return null;
     }
     return propertyFields(localParamValues, property.target).length
       ? property

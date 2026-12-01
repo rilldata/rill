@@ -137,6 +137,27 @@ describe("field pickers", () => {
     expect(onChange).toHaveBeenCalledWith(null);
   });
 
+  it("shows the fields as the control's display says, whatever their number", async () => {
+    const options = ["spend", "clicks"];
+    const view = show({
+      ...measure(null, options),
+      control: { ...measure(null, options).control, display: "dropdown" },
+    });
+    expect(pressed()).toEqual([]);
+    await open();
+    expect(
+      await screen.findByRole("menuitemcheckbox", { name: "clicks" }),
+    ).toBeInTheDocument();
+    view.view.unmount();
+
+    const many = ["spend", "clicks", "impressions", "wins", "bids"];
+    show({
+      ...measure(null, many),
+      control: { ...measure(null, many).control, display: "buttons" },
+    });
+    expect(pressed()).toEqual(["spend"]);
+  });
+
   it("shows more than four fields as a menu, where picking the selected field keeps it", async () => {
     const { onChange } = show(
       measure(["clicks"], ["spend", "clicks", "impressions", "wins", "bids"]),

@@ -166,6 +166,17 @@ func parseCanvasControl(c *canvasControlYAML, onItem bool) (*runtimev1.CanvasCon
 			return nil, errors.New("'exclude' needs 'default' values to exclude")
 		}
 	}
+	// A picker of several fields is a dropdown with a checkbox per field.
+	if c.Display != "" {
+		switch {
+		case c.Display != "buttons" && c.Display != "dropdown":
+			return nil, fmt.Errorf(`invalid 'display' value %q: expected "buttons" or "dropdown"`, c.Display)
+		case kind != canvas.ControlKindProperty:
+			return nil, errors.New("'display' is only supported for property controls")
+		case c.Multiple:
+			return nil, errors.New("'display' is not supported with 'multiple: true'")
+		}
+	}
 	if len(c.Options) > 0 {
 		for _, d := range def {
 			if !slices.Contains(c.Options, d) {
@@ -179,6 +190,7 @@ func parseCanvasControl(c *canvasControlYAML, onItem bool) (*runtimev1.CanvasCon
 		Kind:     kind,
 		Target:   target,
 		Label:    c.Label,
+		Display:  c.Display,
 		Options:  c.Options,
 		Default:  def,
 		Exclude:  c.Exclude,

@@ -39,7 +39,13 @@
     class="level-controls"
     style:max-width={maxWidth ? `${maxWidth}px` : undefined}
   >
-    <div class="bar">
+    <!-- In the editor, the header of a container or tab group is a drag handle: pressing one of
+         its controls doesn't start dragging the block, and the click still selects it. -->
+    <div
+      class="bar"
+      role="presentation"
+      onmousedown={(e) => e.stopPropagation()}
+    >
       <ControlBar {controls} {canvasEntity} />
     </div>
     {#if add}

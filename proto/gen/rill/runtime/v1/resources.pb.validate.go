@@ -12771,6 +12771,8 @@ func (m *CanvasControl) validate(all bool) error {
 
 	// no validation rules for Label
 
+	// no validation rules for Display
+
 	// no validation rules for Exclude
 
 	// no validation rules for Multiple

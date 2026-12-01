@@ -1135,6 +1135,9 @@ message CanvasControl {
   string target = 3;
   // Label shown next to the control.
   string label = 4;
+  // For a property control with one field: how viewers pick it. One of: "buttons", "dropdown".
+  // Empty means buttons for up to four options and a dropdown for more.
+  string display = 9;
   // Allowed values. For properties: field names. For time kinds: time ranges or grains.
   // For filters: an optional fixed list; empty means the dimension's values are queried.
   repeated string options = 5;

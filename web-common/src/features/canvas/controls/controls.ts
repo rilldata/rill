@@ -369,6 +369,22 @@ function parseControlFilter(
   }
 }
 
+export type FieldPickerDisplay = "buttons" | "dropdown";
+
+/**
+ * How viewers pick a field: the control's `display`, or buttons for up to four options and a
+ * dropdown for more. A picker of several fields is a dropdown with a checkbox per field.
+ */
+export function fieldPickerDisplay(
+  control: Pick<V1CanvasControl, "display" | "multiple" | "options">,
+): FieldPickerDisplay {
+  if (control.multiple) return "dropdown";
+  if (control.display === "buttons" || control.display === "dropdown") {
+    return control.display;
+  }
+  return (control.options?.length ?? 0) <= 4 ? "buttons" : "dropdown";
+}
+
 /** The URL value for what a control is set to, or undefined when that is its default and the param is omitted. */
 export function serializeControlValue(
   control: V1CanvasControl,

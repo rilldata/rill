@@ -4923,6 +4923,10 @@ definitions:
         label:
           type: string
           description: Label shown next to the control.
+        display:
+          type: string
+          enum: [buttons, dropdown]
+          description: How viewers pick the field of a `property` control without `multiple`. By default, up to four options show as buttons and more as a dropdown.
         options:
           type: array
           description: Values viewers can choose from. Required for `property` (measure or dimension names of the item's metrics view) and `time` (time ranges or time grains). For `filter`, an optional list that limits the values on offer and keeps the filter within them; by default every value of the dimension is offered.

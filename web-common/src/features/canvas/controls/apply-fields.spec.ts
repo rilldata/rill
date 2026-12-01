@@ -77,6 +77,34 @@ describe("applyPropertyControls", () => {
     expect(result.x).toBe(spec.x);
   });
 
+  it("gives a chart axis the type of the field picked for it", () => {
+    const pick = (x: Record<string, unknown>, field: string) =>
+      applyPropertyControls(
+        { x, y: { field: "spend", type: "quantitative" } },
+        [applied({ target: "x.field" }, [field])],
+        "ts",
+      ).x;
+    // A dimension on an axis drawn over time makes it nominal, showing as many values as a
+    // new chart's dimension axis unless the axis sets a limit.
+    expect(pick({ field: "ts", type: "temporal" }, "device")).toEqual({
+      field: "device",
+      type: "nominal",
+      limit: 20,
+    });
+    expect(pick({ field: "ts", type: "temporal", limit: 5 }, "device")).toEqual(
+      { field: "device", type: "nominal", limit: 5 },
+    );
+    // The time dimension makes a nominal axis temporal and drops its sort.
+    const sorted = { field: "device", type: "nominal", sort: "-y" };
+    expect(pick(sorted, "ts")).toEqual({ field: "ts", type: "temporal" });
+    // A pick of the same kind keeps the axis's type and sort.
+    expect(pick(sorted, "country")).toEqual({
+      field: "country",
+      type: "nominal",
+      sort: "-y",
+    });
+  });
+
   it("leaves filter and time controls to the queries", () => {
     const filter: AppliedControl = {
       ...applied({ target: "device" }, ["phone"]),

@@ -249,6 +249,19 @@ export function componentText(
 }
 
 /** First display name for each field in the canvas's metrics views. */
+/**
+ * A field's display name, where the metrics view's time dimension reads "Time" unless it has a
+ * display name of its own, as in the editor's field menus.
+ */
+export function timeFieldLabel(
+  name: string,
+  displayName: string | undefined,
+  timeDimension: string | undefined,
+): string {
+  if (displayName && displayName !== name) return displayName;
+  return name === timeDimension ? m.canvas_field_time() : name;
+}
+
 export function controlFieldLabels(
   metricsViews: Record<string, V1MetricsView | undefined>,
 ): Map<string, string> {
@@ -259,8 +272,11 @@ export function controlFieldLabels(
       ...(spec?.measures ?? []),
       ...(spec?.dimensions ?? []),
     ]) {
-      if (field.name && !labels.has(field.name))
-        labels.set(field.name, field.displayName || field.name);
+      if (!field.name || labels.has(field.name)) continue;
+      labels.set(
+        field.name,
+        timeFieldLabel(field.name, field.displayName, spec?.timeDimension),
+      );
     }
   }
   return labels;

@@ -4907,6 +4907,11 @@ definitions:
       label:
         type: string
         description: Label shown next to the control.
+      display:
+        type: string
+        description: |-
+          For a property control with one field: how viewers pick it. One of: "buttons", "dropdown".
+          Empty means buttons for up to four options and a dropdown for more.
       options:
         type: array
         items:

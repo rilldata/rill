@@ -107,6 +107,7 @@ type canvasControlYAML struct {
 	Time     string    `yaml:"time"`     // "range" or "grain"
 	Name     string    `yaml:"name"`
 	Label    string    `yaml:"label"`
+	Display  string    `yaml:"display"` // Property controls with one field: "buttons" or "dropdown"
 	Options  []string  `yaml:"options"`
 	Default  yaml.Node `yaml:"default"` // Scalar or list
 	Exclude  bool      `yaml:"exclude"` // Filters only: the default values are excluded instead of included

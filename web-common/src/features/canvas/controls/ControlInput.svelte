@@ -7,9 +7,13 @@
     controlOptionLabel,
     controlSummary,
   } from "./control-labels";
-  import { serializeControlValue, type AppliedControl } from "./controls";
+  import {
+    fieldPickerDisplay,
+    serializeControlValue,
+    type AppliedControl,
+  } from "./controls";
 
-  // A field picker: a button group for a short single choice, otherwise a dropdown. Filter
+  // A field picker: a button group or a dropdown (see fieldPickerDisplay). Filter
   // controls use the filter bar's chip (see FilterControl), and time controls its time range
   // pill and grain picker (see TimeControl).
   let {
@@ -36,7 +40,7 @@
   let values = $derived(control.values ?? control.shownValues ?? []);
   let summary = $derived(controlSummary({ ...control, values }, fieldLabel));
 
-  let asButtons = $derived(!multiple && options.length <= 4);
+  let asButtons = $derived(fieldPickerDisplay(spec) === "buttons");
 
   function selected(value: string): boolean {
     return values.includes(value);

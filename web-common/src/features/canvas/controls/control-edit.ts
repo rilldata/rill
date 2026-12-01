@@ -11,7 +11,11 @@ import { defaultBlockName, setKeyBeforeContent } from "../stores/block-edit";
 import { getValuesInExpression } from "@rilldata/web-common/features/dashboards/stores/filter-utils";
 import { V1Operation } from "@rilldata/web-common/runtime-client";
 import { propertyFields } from "./apply-fields";
-import { ControlKind, type AppliedControl } from "./controls";
+import {
+  ControlKind,
+  type AppliedControl,
+  type FieldPickerDisplay,
+} from "./controls";
 
 /**
  * Edits of the `controls` lists in a canvas YAML document, for the visual editor.
@@ -587,21 +591,25 @@ export function setPropertyControl(
   doc: Document,
   itemPath: YAMLPath,
   property: PropertyInput,
-  settings: { options: string[]; label?: string },
+  settings: { options: string[]; label?: string; display?: FieldPickerDisplay },
 ): void {
   const controls = readControls(doc, itemPath);
   const existing = readPropertyControl(doc, itemPath, property.target);
   const shown = propertyFields(itemSpec(doc, itemPath), property.target);
   const options = [...new Set([...settings.options, ...shown])];
   const label = settings.label ?? existing?.control.label;
+  const display = settings.display ?? existing?.control.display;
 
   const control: RawControl = { property: property.target };
   for (const [key, value] of Object.entries(existing?.control ?? {})) {
-    if (!["property", "label", "options", "multiple"].includes(key)) {
+    if (
+      !["property", "label", "display", "options", "multiple"].includes(key)
+    ) {
       control[key] = value;
     }
   }
   if (label) control.label = label;
+  if (display && !property.multiple) control.display = display;
   control.options = options;
   if (property.multiple) control.multiple = true;
 

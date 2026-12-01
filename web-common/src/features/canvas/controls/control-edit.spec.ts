@@ -659,6 +659,23 @@ describe("field pickers", () => {
     ]);
   });
 
+  it("keeps how viewers pick a single field when its fields change", () => {
+    const doc = parseDocument(YAML);
+    setPropertyControl(doc, CHART, yAxis, { options: [], display: "dropdown" });
+    setPropertyControl(doc, CHART, yAxis, {
+      options: ["spend"],
+      label: "Metric",
+    });
+    expect(readControls(doc, CHART)).toEqual([
+      {
+        property: "y.field",
+        label: "Metric",
+        display: "dropdown",
+        options: ["spend", "total_bids"],
+      },
+    ]);
+  });
+
   it("changes the options and label of an existing one in place", () => {
     const doc = parseDocument(YAML);
     addControl(doc, KPIS, draft({}));

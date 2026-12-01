@@ -72,7 +72,8 @@ export type CartesianChartDefaultOptions = {
   sort?: ChartSortDirection;
 };
 
-const DEFAULT_NOMINAL_LIMIT = 20;
+// The values a new chart's dimension axis shows.
+export const DEFAULT_NOMINAL_LIMIT = 20;
 const DEFAULT_SPLIT_LIMIT = 10;
 const DEFAULT_SORT = ChartSortType.Y_DESC as ChartSortDirection;
 

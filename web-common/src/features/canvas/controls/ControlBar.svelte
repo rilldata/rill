@@ -167,12 +167,9 @@
     </div>
   {:else}
     <!-- Controls that don't fit on one line wrap onto the next, like the filter bar's chips,
-         so what is applied always stays in view. -->
-    <div
-      class="control-bar"
-      role="presentation"
-      onmousedown={(e) => e.stopPropagation()}
-    >
+         so what is applied always stays in view. In the editor, pressing a widget's bar selects
+         the widget, as pressing anywhere else on it does. -->
+    <div class="control-bar">
       {@render inputs()}
     </div>
   {/if}

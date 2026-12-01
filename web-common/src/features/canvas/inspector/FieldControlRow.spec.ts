@@ -85,6 +85,7 @@ function setup(property: PropertyInput, fieldsInline = false) {
     parent: {
       name: "canvas",
       controls: { forget },
+      metricsView: { getTimeDimensionForMetricView: () => readable(undefined) },
       parsedContent: writable(parseDocument(YAML)),
       fileArtifact: {
         editorContent: writable(YAML),
@@ -137,6 +138,25 @@ describe("FieldControlRow", () => {
     ]);
     // What a viewer picked in this session starts over.
     expect(forget).toHaveBeenCalledWith(["c.kpis.measure"]);
+  });
+
+  it("shows a single field as buttons or a dropdown, as the author picks", async () => {
+    const { written, updateEditorContent } = setup(measure);
+    // Three fields show as buttons by themselves, so picking that writes nothing.
+    await fireEvent.click(screen.getByRole("button", { name: "Buttons" }));
+    expect(updateEditorContent).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByRole("button", { name: "Dropdown" }));
+    expect(written().controls?.[0]).toEqual({
+      property: "measure",
+      label: "Metric",
+      display: "dropdown",
+      options: ["total_bids", "spend", "clicks"],
+    });
+  });
+
+  it("leaves a list of fields to a dropdown", () => {
+    setup(measures);
+    expect(screen.queryByRole("button", { name: "Dropdown" })).toBeNull();
   });
 
   it("ticks the fields of a list that show at the start, and keeps the last one ticked", async () => {

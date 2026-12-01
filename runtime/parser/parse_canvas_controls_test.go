@@ -19,6 +19,7 @@ func TestParseCanvasControls(t *testing.T) {
 	got, err := parseControlsYAML(t, `
 - property: y.field
   label: Metric
+  display: dropdown
   options: [spend, impressions]
 - property: row_dimensions
   multiple: true
@@ -42,6 +43,7 @@ func TestParseCanvasControls(t *testing.T) {
 	require.Equal(t, "y.field", got[0].Target)
 	require.Equal(t, "y_field", got[0].Name)
 	require.Equal(t, "Metric", got[0].Label)
+	require.Equal(t, "dropdown", got[0].Display)
 	require.Equal(t, "row_dimensions", got[1].Name)
 	require.True(t, got[1].Multiple)
 	require.Equal(t, []string{"Google", "Meta"}, got[2].Default)
@@ -72,6 +74,9 @@ func TestParseCanvasControlsErrors(t *testing.T) {
 		{"exclude off a filter", `[{time: range, options: [P7D], default: P7D, exclude: true}]`, "'exclude' is only supported for filter controls", true},
 		{"exclude without default", `[{filter: a, multiple: true, exclude: true}]`, "'exclude' needs 'default' values to exclude", true},
 		{"exclude of a single value", `[{filter: a, default: x, exclude: true}]`, "'exclude' needs 'multiple: true'", true},
+		{"bad display", `[{property: y.field, options: [a], display: chips}]`, "invalid 'display' value", true},
+		{"display off a property", `[{filter: a, display: buttons}]`, "'display' is only supported for property controls", true},
+		{"display of several fields", `[{property: measures, multiple: true, options: [a], display: buttons}]`, "'display' is not supported with 'multiple: true'", true},
 		{"duplicate names", `[{filter: a}, {filter: a}]`, "duplicate control name", true},
 		{"two time ranges", `[{time: range, options: [P7D]}, {time: range, name: other, options: [P14D]}]`, `control "time_range" on the same level already changes the time range`, false},
 		{"two filters on a dimension", `[{filter: a}, {filter: a, name: b}]`, `already changes filter "a"`, true},
