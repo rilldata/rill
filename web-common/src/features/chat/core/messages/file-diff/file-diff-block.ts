@@ -1,4 +1,4 @@
-import type { V1Message } from "@rilldata/web-common/runtime-client";
+import type { Message } from "@rilldata/web-common/proto/gen/rill/runtime/v1/api_pb";
 import { MessageContentType } from "../../types";
 
 // =============================================================================
@@ -36,8 +36,8 @@ interface WriteFileResultData {
 export type FileDiffBlock = {
   type: "file-diff";
   id: string;
-  message: V1Message;
-  resultMessage: V1Message;
+  message: Message;
+  resultMessage: Message;
   filePath: string;
   diff: string;
   isNewFile: boolean;
@@ -48,8 +48,8 @@ export type FileDiffBlock = {
  * Returns null if the data is invalid or the result indicates an error.
  */
 export function createFileDiffBlock(
-  message: V1Message,
-  resultMessage: V1Message | undefined,
+  message: Message,
+  resultMessage: Message | undefined,
 ): FileDiffBlock | null {
   if (!resultMessage) return null;
   if (resultMessage.contentType === MessageContentType.ERROR) return null;
