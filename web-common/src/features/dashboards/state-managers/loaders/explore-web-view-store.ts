@@ -63,6 +63,26 @@ export function updateExploreSessionStore(
       toEphemeralMeasuresParam(exploreState.ephemeralMeasures),
     );
   }
+  // The conversion leaves out some params when they hold the default, like an adaptive grain.
+  // A stored entry is filled from the bookmark and yaml params when restored,
+  // so a left out param would take their value instead of the default.
+  // Such params are stored with a value the url parser reads as the default.
+  const setIfMissing = (param: ExploreStateURLParams, value: string) => {
+    if (!urlSearchParams.has(param)) urlSearchParams.set(param, value);
+  };
+  if (urlSearchParams.has(ExploreStateURLParams.TimeRange)) {
+    setIfMissing(ExploreStateURLParams.TimeDimension, "");
+    if (curWebView !== ExploreUrlWebView.Pivot) {
+      setIfMissing(ExploreStateURLParams.TimeGrain, "");
+      setIfMissing(ExploreStateURLParams.HighlightedTimeRange, "");
+    }
+  }
+  if (curWebView === ExploreUrlWebView.Pivot) {
+    setIfMissing(ExploreStateURLParams.PivotRowLimit, "");
+    setIfMissing(ExploreStateURLParams.PivotShowTotalsColumn, "true");
+    setIfMissing(ExploreStateURLParams.PivotShowTotalsRow, "true");
+    setIfMissing(ExploreStateURLParams.PivotTotalsRowPosition, "top");
+  }
   // Store the full url for the web view
   setExploreStateForWebView(
     exploreName,

@@ -315,7 +315,7 @@ function fromFilterUrlParam(
 
 /**
  * Converts the time range and comparison params.
- * The comparison dimension, scrub range and time dimension are always set, so a missing param resets them.
+ * The comparison dimension is always set, so a missing param resets it.
  */
 export function fromTimeRangesParams(
   searchParams: URLSearchParams,
@@ -346,7 +346,8 @@ export function fromTimeRangesParams(
   if (compareTimeRangeParam) {
     if (
       compareTimeRangeParam in TIME_COMPARISON ||
-      CustomTimeRangeRegex.test(compareTimeRangeParam)
+      CustomTimeRangeRegex.test(compareTimeRangeParam) ||
+      !validateRillTime(compareTimeRangeParam)
     ) {
       compareTimeRange = compareTimeRangeParam;
     } else {
@@ -356,7 +357,7 @@ export function fromTimeRangesParams(
     }
   }
 
-  // A missing grain means adaptive mode; the grain is derived from the time range later.
+  // A missing or empty grain means adaptive mode; the grain is derived from the time range later.
   const timeGrainParam = searchParams.get(ExploreStateURLParams.TimeGrain);
   if (timeGrainParam && timeGrainParam in TokenToV1TimeGrain) {
     partialExploreState.selectedTimeRange ??= {} as DashboardTimeControls;
@@ -364,7 +365,7 @@ export function fromTimeRangesParams(
       TokenToV1TimeGrain[timeGrainParam];
     partialExploreState.adaptiveTimeGrain = false;
   } else {
-    if (timeGrainParam !== null) {
+    if (timeGrainParam) {
       errors.push(getSingleFieldError("time grain", timeGrainParam));
     }
     if (partialExploreState.selectedTimeRange) {
@@ -411,7 +412,6 @@ export function fromTimeRangesParams(
   const highlightedTimeRange = searchParams.get(
     ExploreStateURLParams.HighlightedTimeRange,
   );
-  partialExploreState.selectedScrubRange = undefined;
   if (highlightedTimeRange) {
     if (CustomTimeRangeRegex.test(highlightedTimeRange)) {
       partialExploreState.lastDefinedScrubRange =
@@ -428,8 +428,9 @@ export function fromTimeRangesParams(
 
   // An unknown time dimension is dropped, falling back to the primary one.
   const timeDimension = searchParams.get(ExploreStateURLParams.TimeDimension);
-  partialExploreState.selectedTimeDimension =
-    timeDimension && dimensions.has(timeDimension) ? timeDimension : undefined;
+  if (timeDimension && dimensions.has(timeDimension)) {
+    partialExploreState.selectedTimeDimension = timeDimension;
+  }
 
   return { partialExploreState, errors };
 }

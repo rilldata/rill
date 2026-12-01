@@ -364,6 +364,27 @@ describe("DashboardStateManager", () => {
       expect(pageMock.urlSearchHistory).toEqual([initUrlSearch, ""]);
     });
 
+    it("Should keep an adaptive grain when restoring from session over a bookmark with a fixed grain", async () => {
+      renderDashboardStateManager(bookmarkQueryResult("tr=P14D&grain=day"));
+      await waitFor(() => expect(screen.getByText("Dashboard loaded!")));
+      expect(getCleanMetricsExploreForAssertion().adaptiveTimeGrain).toBe(
+        false,
+      );
+
+      // A url without a grain switches to adaptive mode.
+      pageMock.gotoSearch("tr=P14D");
+      await waitFor(() =>
+        expect(getCleanMetricsExploreForAssertion().adaptiveTimeGrain).toBe(
+          true,
+        ),
+      );
+
+      // An empty url restores the session entry, which is filled from the bookmark.
+      pageMock.gotoSearch("");
+      await waitFor(() => pageMock.assertSearchParams("tr=P14D"));
+      expect(getCleanMetricsExploreForAssertion().adaptiveTimeGrain).toBe(true);
+    });
+
     it("Should not load local storage or session storage when disabled", async () => {
       setMostRecentExploreUrlParamsInLocalStorage(
         AD_BIDS_EXPLORE_NAME,

@@ -88,12 +88,7 @@ export function applyURLToExploreState(
     );
   metricsExplorerStore.mergePartialExplorerEntity(
     AD_BIDS_EXPLORE_NAME,
-    // The full state leaves out an undefined time dimension, which is the primary one,
-    // so the store would keep the previous one. In the app the time filter manager resets it, but these tests do not run one.
-    {
-      ...exploreState,
-      selectedTimeDimension: exploreState.selectedTimeDimension,
-    },
+    exploreState,
     filterManager,
   );
   return errors;

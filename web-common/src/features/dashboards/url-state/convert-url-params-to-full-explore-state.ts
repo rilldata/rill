@@ -9,7 +9,7 @@ import type {
 
 /**
  * Converts url params to a complete explore state for the store.
- * Fields without a param on the params' view, like leaderboard fields on pivot or the scrub range,
+ * Fields without a param on the params' view, like leaderboard fields on pivot,
  * take the value from the rill default state.
  */
 export function convertURLSearchParamsToFullExploreState(
@@ -27,6 +27,12 @@ export function convertURLSearchParamsToFullExploreState(
     partialExploreState,
     rillDefaultExploreState,
   ]) as ExploreState;
+  // The merge leaves out undefined values, but a missing param must reset these fields:
+  // the store merges the state into the previous one, which would otherwise keep them.
+  // An undefined time dimension is the primary one.
+  exploreState.selectedScrubRange = partialExploreState.selectedScrubRange;
+  exploreState.selectedTimeDimension =
+    partialExploreState.selectedTimeDimension;
   correctExploreState(metricsViewSpec, exploreState);
 
   return { exploreState, errors };

@@ -53,6 +53,7 @@ import {
   AD_BIDS_SET_PUBLISHER_COMPARE_DIMENSION,
   AD_BIDS_SET_TIME_DIMENSION_OFFSET,
   AD_BIDS_SET_TIME_DIMENSION_PRIMARY,
+  AD_BIDS_SET_HIGHLIGHTED_TIME_RANGE,
   AD_BIDS_SORT_ASC_BY_BID_PRICE,
   AD_BIDS_SORT_ASC_BY_IMPRESSIONS,
   AD_BIDS_SORT_BY_DELTA_ABS_VALUE,
@@ -177,16 +178,11 @@ const TestCases: {
       "tr=inf&tz=Asia%2FKathmandu&measures=impressions&dims=publisher&sort_type=percent&sort_dir=ASC",
   },
   {
-    title: "Time range with preset and ALL_TIME selected",
+    title: "Time range with preset and rill time comparison",
     mutations: [AD_BIDS_SET_PREVIOUS_WEEK_RILL_TIME_COMPARE_TIME_RANGE_FILTER],
     preset: AD_BIDS_PRESET,
     expectedSearch:
-      "tr=P7D&tz=Asia%2FKathmandu&compare_tr=7D+offset+-7D&measures=impressions&dims=publisher&sort_type=percent&sort_dir=ASC",
-    // The url parser only takes the comparison options and custom ranges, not rill time.
-    extraExploreState: {
-      selectedComparisonTimeRange: undefined,
-      showTimeComparison: false,
-    },
+      "tr=P7D&tz=Asia%2FKathmandu&compare_tr=-14D+to+-7D&measures=impressions&dims=publisher&sort_type=percent&sort_dir=ASC",
   },
 
   {
@@ -572,6 +568,14 @@ const TestCases: {
       AD_BIDS_SET_TIME_DIMENSION_PRIMARY,
     ],
     expectedSearch: "",
+    legacyNotSupported: true,
+  },
+
+  {
+    title: "Highlighted time range",
+    mutations: [AD_BIDS_SET_HIGHLIGHTED_TIME_RANGE],
+    expectedSearch:
+      "highlighted_tr=2022-03-02T00%3A00%3A00.000Z%2C2022-03-03T00%3A00%3A00.000Z",
     legacyNotSupported: true,
   },
 
