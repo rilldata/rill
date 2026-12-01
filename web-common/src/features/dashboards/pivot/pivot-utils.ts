@@ -9,6 +9,7 @@ import {
   createInExpression,
 } from "@rilldata/web-common/features/dashboards/stores/filter-utils";
 import { TIME_GRAIN } from "@rilldata/web-common/lib/time/config";
+import { grainBucketCount } from "@rilldata/web-common/lib/time/new-grains";
 import { getOffset } from "@rilldata/web-common/lib/time/transforms";
 import {
   TimeOffsetType,
@@ -26,6 +27,7 @@ import type {
 import { connectCodeToHTTPStatus } from "@rilldata/web-common/lib/errors";
 import type { ConnectError } from "@connectrpc/connect";
 import type { QueryObserverResult } from "@tanstack/svelte-query";
+import { DateTime, Interval } from "luxon";
 import type { Column, Row } from "tanstack-table-8-svelte-5";
 import type { PrecisionChipProps } from "@rilldata/web-common/features/dashboards/exact-measures/exact-measures";
 import { getURIRequestMeasure } from "@rilldata/web-common/features/dashboards/dashboard-utils";
@@ -175,6 +177,40 @@ export function getTimeFilterSpanningValues(
     timeEnd: new Date(Math.max(...dates)).toISOString(),
     interval: getTimeGrainFromDimension(dimension),
   };
+}
+
+/**
+ * Splits buckets of a time dimension into groups, in time order, that each
+ * span at most `maxBuckets` buckets from their first bucket through their last.
+ */
+export function groupTimeValuesBySpan(
+  dimension: string,
+  values: string[],
+  timeZone: string,
+  maxBuckets: number,
+): string[][] {
+  const grain = getTimeGrainFromDimension(dimension);
+  const groups: string[][] = [];
+  let groupStart: DateTime | undefined;
+  const sortedValues = [...values].sort(
+    (a, b) => new Date(a).getTime() - new Date(b).getTime(),
+  );
+  for (const value of sortedValues) {
+    const time = DateTime.fromISO(value, { zone: timeZone });
+    if (
+      groupStart &&
+      grainBucketCount(
+        Interval.fromDateTimes(groupStart, time) as Interval<true>,
+        grain,
+      ) < maxBuckets
+    ) {
+      groups[groups.length - 1].push(value);
+    } else {
+      groups.push([value]);
+      groupStart = time;
+    }
+  }
+  return groups;
 }
 
 /**

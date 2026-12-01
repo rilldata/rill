@@ -9,7 +9,7 @@ import {
 import type { RuntimeClient } from "@rilldata/web-common/runtime-client/v2";
 import type { QueryClient } from "@tanstack/svelte-query";
 import { get, readable } from "svelte/store";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   getAxisForDimensions,
   getAxisQueryForMeasureTotals,
@@ -136,6 +136,10 @@ describe("getAxisQueryForMeasureTotals", () => {
     vi.mocked(createQueryServiceMetricsViewAggregation).mockClear();
   });
 
+  afterEach(() => {
+    vi.mocked(createQueryServiceMetricsViewAggregation).mockReset();
+  });
+
   it("requests the URI measure with the totals shown for measure-sorted rows", () => {
     get(
       getAxisQueryForMeasureTotals(
@@ -152,36 +156,39 @@ describe("getAxisQueryForMeasureTotals", () => {
     expect(requestedMeasures()).toEqual([[{ name: "measure" }, uriMeasure]]);
   });
 
-  it("returns the totals of time rows past the first buckets of the time range", () => {
-    // Like the runtime, answer with the daily buckets of the requested time
+  it("returns the totals of time rows spread wider than the limit", () => {
+    // Like the runtime, answer with the hourly buckets of the requested time
     // range, oldest first, up to the limit.
-    const dayDimension = "timestamp_rill_TIME_GRAIN_DAY";
-    vi.mocked(createQueryServiceMetricsViewAggregation).mockImplementationOnce(
-      ((_client: RuntimeClient, request: V1MetricsViewAggregationRequest) => {
-        const days: Record<string, unknown>[] = [];
-        const end = new Date(request.timeRange!.end!);
-        for (
-          const day = new Date(request.timeRange!.start!);
-          day < end;
-          day.setUTCDate(day.getUTCDate() + 1)
-        ) {
-          days.push({ [dayDimension]: day.toISOString(), measure: 1 });
-        }
-        return readable({
-          isFetching: false,
-          data: { data: days.slice(0, Number(request.limit)) },
-        });
-      }) as unknown as typeof createQueryServiceMetricsViewAggregation,
-    );
-    // Days sorted by a June column, in a year with more days than the limit
-    const juneDays = ["2022-06-20T00:00:00.000Z", "2022-06-03T00:00:00.000Z"];
+    const hourDimension = "timestamp_rill_TIME_GRAIN_HOUR";
+    vi.mocked(createQueryServiceMetricsViewAggregation).mockImplementation(((
+      _client: RuntimeClient,
+      request: V1MetricsViewAggregationRequest,
+    ) => {
+      const hours: Record<string, unknown>[] = [];
+      const end = new Date(request.timeRange!.end!);
+      for (
+        const hour = new Date(request.timeRange!.start!);
+        hour < end && hours.length < Number(request.limit);
+        hour.setUTCHours(hour.getUTCHours() + 1)
+      ) {
+        hours.push({ [hourDimension]: hour.toISOString(), measure: 1 });
+      }
+      return readable({ isFetching: false, data: { data: hours } });
+    }) as unknown as typeof createQueryServiceMetricsViewAggregation);
+    // Hours sorted by a year column, the first and last more than the limit
+    // of 5000 buckets apart
+    const yearHours = [
+      "2022-12-20T05:00:00.000Z",
+      "2022-01-03T10:00:00.000Z",
+      "2022-06-15T00:00:00.000Z",
+    ];
 
     const totals = get(
       getAxisQueryForMeasureTotals(
         ctx,
         {
           ...config,
-          rowDimensionNames: [dayDimension],
+          rowDimensionNames: [hourDimension],
           time: {
             timeStart: "2022-01-01T00:00:00.000Z",
             timeEnd: "2023-01-01T00:00:00.000Z",
@@ -191,14 +198,14 @@ describe("getAxisQueryForMeasureTotals", () => {
         },
         true,
         "measure",
-        dayDimension,
-        juneDays,
+        hourDimension,
+        yearHours,
         { start: "2022-01-01T00:00:00.000Z", end: "2023-01-01T00:00:00.000Z" },
       ),
     );
 
-    expect(totals?.data?.[dayDimension]).toEqual(
-      expect.arrayContaining(juneDays),
+    expect(totals?.data?.[hourDimension]).toEqual(
+      expect.arrayContaining(yearHours),
     );
   });
 });

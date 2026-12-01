@@ -28,6 +28,7 @@ import {
   getTimeForQuery,
   getTimeGrainFromDimension,
   getUriMeasuresForDimensions,
+  groupTimeValuesBySpan,
   isTimeDimension,
   prepareMeasuresForRequest,
 } from "./pivot-utils";
@@ -248,6 +249,9 @@ export function getAxisForDimensions(
   );
 }
 
+// Buckets per totals query of time rows: as many as the cell query allows
+const TIME_ROW_TOTALS_LIMIT = 5000;
+
 /**
  * When the rows are sorted by a measure under a column value, the row axis
  * query is a sort-only query, narrowed to that column, that merely selects and
@@ -285,33 +289,79 @@ export function getAxisQueryForMeasureTotals(
 
     // A time anchor has no row filter, so cover the rows' full buckets
     // instead: over the whole time range, the first buckets by time can leave
-    // out every row. The rows can be scattered over that span, as days under
-    // a year column are, so allow as many buckets as the cell query does.
-    let totalsTimeRange = timeRange;
-    let limit = "100";
+    // out every row. The rows can be scattered far apart, as hours under a
+    // year column are, so query them in groups whose spans fit in the limit.
     if (isTimeDimension(anchorDimension, config.time.timeDimension)) {
-      totalsTimeRange = getTimeForQuery(
-        { ...config.time, timeStart: timeRange.start, timeEnd: timeRange.end },
-        [getTimeFilterSpanningValues(anchorDimension, rowDimensionValues)],
+      const groups = groupTimeValuesBySpan(
+        anchorDimension,
+        rowDimensionValues,
+        config.time.timeZone,
+        TIME_ROW_TOTALS_LIMIT,
       );
-      limit = "5000";
+      rowAxesQueryForMeasureTotals = concatAxesData(
+        anchorDimension,
+        groups.map((values) =>
+          getAxisForDimensions(
+            ctx,
+            config,
+            [anchorDimension],
+            measuresBody,
+            mergedFilter ?? createAndExpression([]),
+            [],
+            getTimeForQuery(
+              {
+                ...config.time,
+                timeStart: timeRange.start,
+                timeEnd: timeRange.end,
+              },
+              [getTimeFilterSpanningValues(anchorDimension, values)],
+            ),
+            TIME_ROW_TOTALS_LIMIT.toString(),
+            "0",
+            true,
+          ),
+        ),
+      );
+    } else {
+      rowAxesQueryForMeasureTotals = getAxisForDimensions(
+        ctx,
+        config,
+        [anchorDimension],
+        measuresBody,
+        mergedFilter ?? createAndExpression([]),
+        [],
+        timeRange,
+        "100",
+        "0",
+        true,
+      );
     }
-
-    rowAxesQueryForMeasureTotals = getAxisForDimensions(
-      ctx,
-      config,
-      [anchorDimension],
-      measuresBody,
-      mergedFilter ?? createAndExpression([]),
-      [],
-      totalsTimeRange,
-      limit,
-      "0",
-      true,
-    );
   }
 
   return rowAxesQueryForMeasureTotals;
+}
+
+/**
+ * Concatenates the values and totals of one dimension across axis queries.
+ */
+function concatAxesData(
+  dimension: string,
+  axesQueries: Readable<PivotAxesData | null>[],
+): Readable<PivotAxesData | null> {
+  return derived(axesQueries, (axes) => {
+    if (axes.some((a) => a?.isFetching)) return { isFetching: true };
+
+    const errors = axes.flatMap((a) => a?.error ?? []);
+    if (errors.length) return { isFetching: false, error: errors };
+
+    return {
+      isFetching: false,
+      data: { [dimension]: axes.flatMap((a) => a?.data?.[dimension] ?? []) },
+      totals: {
+        [dimension]: axes.flatMap((a) => a?.totals?.[dimension] ?? []),
+      },
+    };
+  });
 }
 
 export function getTotalsRowQuery(

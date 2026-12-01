@@ -758,7 +758,8 @@ test.describe("pivot sorted by a time column", () => {
       `${baseUrl}/explore/AdBids_metrics_explore?view=pivot&tr=inf&rows=publisher&cols=time.month,total_records&table_mode=nest&sort_by=c0v0m0&sort_dir=DESC`,
     );
 
-    // Until the totals arrive, the rows show the sort query's January values.
+    // The Total column shows the January values until the row totals arrive,
+    // so wait for the totals.
     await expect(
       page.locator("table > tbody > tr > td:nth-child(2)"),
     ).toHaveText(["100.0k", "32.9k", "19.3k", "18.6k", "18.8k", "10.4k"]);
