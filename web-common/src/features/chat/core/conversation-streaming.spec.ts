@@ -195,6 +195,49 @@ describe("Conversation streaming", () => {
     expect(cachedIds).toContain("assistant-msg-1");
   });
 
+  it("keeps ownership of a new conversation so a follow-up does not fork", async () => {
+    const conversation = new Conversation(mockRuntimeClient, "new");
+    let forked = false;
+    conversation.on("conversation-forked", () => {
+      forked = true;
+    });
+
+    async function send(prompt: string) {
+      conversation.draftMessage.set(prompt);
+      const sendPromise = conversation.sendMessage({});
+      // Let startStreaming register its listeners.
+      await Promise.resolve();
+      await Promise.resolve();
+
+      const stream = latestConnection();
+      stream.deliver(
+        "message",
+        latestCreateOptions?.decoders.message(
+          JSON.stringify({
+            conversationId: "conv-created",
+            message: {
+              id: `assistant-${prompt}`,
+              role: "assistant",
+              contentData: "ok",
+            },
+          }),
+        ),
+      );
+      stream.fireConnection("close");
+      await sendPromise;
+    }
+
+    await send("first");
+    expect(conversation.conversationId).toBe("conv-created");
+    expect(getCachedData("conv-created")?.isOwner).toBe(true);
+
+    await send("second");
+    expect(forked).toBe(false);
+    expect(get(conversation.streamError)).toBeNull();
+    expect(conversation.conversationId).toBe("conv-created");
+    expect(latestConnection().start).toHaveBeenCalledTimes(2);
+  });
+
   it("surfaces typed 'error' frames through streamError", async () => {
     const conversation = new Conversation(mockRuntimeClient, "conv-1");
     conversation.draftMessage.set("hi");

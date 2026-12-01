@@ -592,6 +592,7 @@ export class Conversation {
             id: realConversationId,
           },
           messages: existingData.messages,
+          isOwner: true, // The creator owns a new conversation
         }),
       );
     }
