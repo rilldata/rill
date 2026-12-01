@@ -762,6 +762,7 @@ const metricsViewReducers = {
   // rows are keyed by row values and stay open.
   setPivotTimeColumnOrder(name: string, order: PivotTimeColumnOrder) {
     updateMetricsExplorerByName(name, (exploreState) => {
+      if ((exploreState.pivot.timeColumnOrder ?? "asc") === order) return;
       exploreState.pivot = {
         ...exploreState.pivot,
         timeColumnOrder: order,
