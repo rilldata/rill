@@ -99,20 +99,38 @@ func (c *connection) deleteAISessionBatch(ctx context.Context, ids []string, cut
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	if _, err := tx.ExecContext(ctx, fmt.Sprintf(`
-		DELETE FROM ai_messages
-		WHERE session_id IN (%s)
-		  AND NOT EXISTS (SELECT 1 FROM ai_messages m WHERE m.session_id = ai_messages.session_id AND m.created_on >= ?)
-	`, placeholders), args...); err != nil {
-		return fmt.Errorf("failed to delete expired AI messages: %w", err)
-	}
-	if _, err := tx.ExecContext(ctx, fmt.Sprintf(`
+	// Delete the sessions first and then the messages of the sessions actually deleted.
+	// The expiry check then runs once per session rather than once per message.
+	// Messages are deleted explicitly since ON DELETE CASCADE only applies when foreign keys are enabled on the connection.
+	rows, err := tx.QueryContext(ctx, fmt.Sprintf(`
 		DELETE FROM ai_sessions
 		WHERE id IN (%s)
 		  AND NOT EXISTS (SELECT 1 FROM ai_messages m WHERE m.session_id = ai_sessions.id AND m.created_on >= ?)
-	`, placeholders), args...); err != nil {
+		RETURNING id
+	`, placeholders), args...)
+	if err != nil {
 		return fmt.Errorf("failed to delete expired AI sessions: %w", err)
 	}
+	defer rows.Close()
+	var deleted []any
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return fmt.Errorf("failed to scan deleted AI session id: %w", err)
+		}
+		deleted = append(deleted, id)
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("failed to delete expired AI sessions: %w", err)
+	}
+
+	if len(deleted) > 0 {
+		placeholders = strings.Repeat("?,", len(deleted)-1) + "?"
+		if _, err := tx.ExecContext(ctx, fmt.Sprintf(`DELETE FROM ai_messages WHERE session_id IN (%s)`, placeholders), deleted...); err != nil {
+			return fmt.Errorf("failed to delete expired AI messages: %w", err)
+		}
+	}
+
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("failed to commit AI session cleanup: %w", err)
 	}
