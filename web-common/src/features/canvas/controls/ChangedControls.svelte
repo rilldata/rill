@@ -17,10 +17,16 @@
 </div>
 
 <style lang="postcss">
+  /* The text gives way down to nothing, but the reset link never shrinks: once the line is too
+     short for it and the controls, the controls fold into "Adjust (n)". */
   .changed-controls {
-    @apply ml-auto flex min-w-0 items-center gap-x-2;
+    @apply ml-auto flex items-center gap-x-2;
     @apply text-xs text-fg-secondary;
     flex: 0 1000 auto;
+  }
+
+  span {
+    @apply min-w-0;
   }
 
   button {

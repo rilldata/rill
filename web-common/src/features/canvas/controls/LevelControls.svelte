@@ -1,40 +1,31 @@
 <script lang="ts">
-  import { controlsForScopes } from "./controls";
+  import { controlsForScope } from "./controls";
   import type { CanvasEntity } from "@rilldata/web-common/features/canvas/stores/canvas-entity";
-  import type { YAMLPath } from "../layout-util";
   import type { ControlLevelRef } from "./control-edit";
   import ChangedControls from "./ChangedControls.svelte";
   import ControlBar from "./ControlBar.svelte";
   import AddControlButton from "./editor/AddControlButton.svelte";
 
-  // The viewer controls declared on the given levels, e.g. a container, or a tab group and its active tab.
-  // A level is identified by its scope: [] for the canvas, [name] for a container or a tab group,
-  // and [group, tab] for a tab.
+  // The viewer controls declared on a container or a tab, which is identified by its scope:
+  // [name] for a container and [tab group, tab] for a tab.
   let {
     canvasEntity,
-    scopes,
+    scope,
     maxWidth = undefined,
     add = undefined,
   }: {
     canvasEntity: CanvasEntity;
-    scopes: string[][];
+    scope: string[];
     // Set to center the bar like a canvas row.
     maxWidth?: number;
-    // In the editor: where the add button after the bar adds a control. The levels are the
-    // ones the dialog offers, and `whenEmpty` keeps the button on a level without controls
-    // (the canvas; blocks offer it in their menus instead).
-    add?: {
-      levels: ControlLevelRef[];
-      levelPath: YAMLPath;
-      whenEmpty?: boolean;
-    };
+    // In the editor: the level the add button after the bar adds a control to. A level
+    // without controls offers it in its menu instead.
+    add?: ControlLevelRef;
   } = $props();
 
   let enabled = $derived(canvasEntity.controls.enabled);
   let all = $derived(canvasEntity.controls.all);
-  let controls = $derived(
-    controlsForScopes($all, scopes).filter((c) => !c.locked),
-  );
+  let controls = $derived(controlsForScope($all, scope));
   let changed = $derived(canvasEntity.controls.changed);
   let changedKeys = $derived(
     controls
@@ -43,22 +34,16 @@
   );
 </script>
 
-{#if $enabled && (controls.length || add?.whenEmpty)}
+{#if $enabled && controls.length}
   <div
     class="level-controls"
     style:max-width={maxWidth ? `${maxWidth}px` : undefined}
   >
-    {#if controls.length}
-      <div class="bar">
-        <ControlBar {controls} {canvasEntity} />
-      </div>
-    {/if}
+    <div class="bar">
+      <ControlBar {controls} {canvasEntity} />
+    </div>
     {#if add}
-      <AddControlButton
-        canvas={canvasEntity}
-        levels={add.levels}
-        levelPath={add.levelPath}
-      />
+      <AddControlButton canvas={canvasEntity} level={add} />
     {/if}
     {#if changedKeys.length}
       <ChangedControls
@@ -69,8 +54,10 @@
 {/if}
 
 <style lang="postcss">
+  /* min-w-0 lets the bar get narrower than its controls where it shares a line, as in the
+     editor's container header, so the controls fold instead of running past the edge. */
   .level-controls {
-    @apply pointer-events-auto flex w-full items-center gap-x-3 px-2 py-1;
+    @apply pointer-events-auto flex w-full min-w-0 items-center gap-x-3 px-2 py-1;
   }
 
   /* The bar takes the room the controls need and the rest of the line, so it can tell when

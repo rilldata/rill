@@ -8,86 +8,86 @@ import { isSeq, type Document } from "yaml";
 import type { ComponentInputParam } from "../inspector/types";
 import type { YAMLPath } from "../layout-util";
 import { defaultBlockName, setKeyBeforeContent } from "../stores/block-edit";
-import { specUsesField, swapRepeatsField } from "./apply-fields";
-import { ControlKind } from "./controls";
+import { getValuesInExpression } from "@rilldata/web-common/features/dashboards/stores/filter-utils";
+import { V1Operation } from "@rilldata/web-common/runtime-client";
+import { propertyFields } from "./apply-fields";
+import { ControlKind, type AppliedControl } from "./controls";
 
 /**
  * Edits of the `controls` lists in a canvas YAML document, for the visual editor.
- * A list lives on a level: the canvas (path []), a container or a tab group (["rows", i]),
- * a tab ([..., "tabs", t]) or an item ([..., "items", c]).
+ * A list lives on a level: a container (["rows", i]), a tab (["rows", i, "tabs", t]) or an
+ * item ([..., "items", c]).
  */
 
-/** The kinds of control the editor can create and edit. */
+/** The kinds of control the control dialog creates and edits. Field pickers are set on the field they pick. */
 export type EditableControlKind =
-  | typeof ControlKind.Measure
-  | typeof ControlKind.Dimension
-  | typeof ControlKind.Slot
   | typeof ControlKind.Filter
   | typeof ControlKind.TimeRange
   | typeof ControlKind.TimeGrain;
 
-/** A control as the editor's form holds it. */
+/** A filter or time control as the dialog's form holds it. */
 export interface ControlDraft {
   kind: EditableControlKind;
-  /**
-   * The measure or dimension the control swaps or filters, or for a slot control the widget's
-   * property whose fields viewers pick (e.g. `measures`). Unused for time controls.
-   */
+  /** The dimension a filter control filters. Unused for time controls. */
   field: string;
   options: string[];
-  /** Default values. Unused for swaps, whose default is `field`. */
   default: string[];
   multiple: boolean;
-  /** "" lets the viewer UI choose between buttons and a dropdown. */
-  display: "" | "buttons" | "dropdown";
   label: string;
-  /** "" uses the default name (see defaultControlName). */
+  /** The `name` the YAML sets, which the form keeps as it is. "" uses the default name. */
   name: string;
 }
 
-/** A widget property whose fields a slot control lets viewers pick, e.g. a KPI grid's `measures`. */
-export interface SlotTarget {
+/** A widget property whose fields a property control lets viewers pick, e.g. a KPI grid's `measures`. */
+export interface PropertyInput {
+  /** The property's path in the widget's spec, e.g. `measures` or `y.field`. */
   target: string;
-  label: string;
+  /** Whether the property holds a list of fields. */
+  multiple: boolean;
   /** The kinds of field the property holds. */
   allowed: ("measure" | "dimension")[];
 }
 
 /**
- * The properties of a widget that hold a list of measures or dimensions (its inspector inputs
- * that pick several fields), which viewers can pick with a slot control.
+ * The property behind one of a widget's inspector inputs, if viewers can pick its fields: an
+ * input for one measure or dimension, for a list of them, or for the field of a chart axis.
  */
-export function listFieldTargets(
-  inputs: Partial<Record<string, ComponentInputParam>>,
-): SlotTarget[] {
-  return Object.entries(inputs).flatMap(([target, config]) => {
-    if (
-      !config ||
-      (config.type !== "multi_fields" && config.type !== "multi_fields_format")
-    ) {
-      return [];
+export function propertyForInput(
+  key: string,
+  config: ComponentInputParam,
+): PropertyInput | null {
+  switch (config.type) {
+    case "measure":
+    case "dimension":
+      return config.meta?.timeFieldsOnly
+        ? null
+        : { target: key, multiple: false, allowed: [config.type] };
+    case "multi_fields":
+    case "multi_fields_format": {
+      const allowed = (config.meta?.allowedTypes ?? []).filter(
+        (t): t is "measure" | "dimension" =>
+          t === "measure" || t === "dimension",
+      );
+      return allowed.length ? { target: key, multiple: true, allowed } : null;
     }
-    const allowed = (config.meta?.allowedTypes ?? []).filter(
-      (t): t is "measure" | "dimension" => t === "measure" || t === "dimension",
-    );
-    return allowed.length
-      ? [{ target, label: config.label ?? target, allowed }]
-      : [];
-  });
+    case "positional": {
+      const type = config.meta?.chartFieldInput?.type;
+      return type === "measure" || type === "dimension"
+        ? { target: `${key}.field`, multiple: false, allowed: [type] }
+        : null;
+    }
+    default:
+      return null;
+  }
 }
 
-export type ControlLevelKind =
-  | "item"
-  | "tab"
-  | "group"
-  | "container"
-  | "canvas";
+export type ControlLevelKind = "item" | "tab" | "container";
 
 /** A level that can hold controls for an item, with the path of its YAML map. */
 export interface ControlLevelRef {
   kind: ControlLevelKind;
   path: YAMLPath;
-  /** The level's name or, for a tab, its label. Empty for the canvas and unnamed levels. */
+  /** The level's name or, for a tab, its label. Empty for an unnamed item. */
   name: string;
 }
 
@@ -125,11 +125,8 @@ export function filterBarTimeRanges(
   return buckets.allTime ? [...ranges, "inf"] : ranges;
 }
 
-// Keys of a control's YAML that the editor's form owns. Other keys (such as `fields`) are kept.
+// Keys of a control's YAML that the dialog's form owns. Other keys are kept.
 const MANAGED_KEYS = [
-  "measure",
-  "dimension",
-  "slot",
   "filter",
   "time",
   "name",
@@ -137,7 +134,6 @@ const MANAGED_KEYS = [
   "options",
   "default",
   "multiple",
-  "display",
 ];
 
 const NAME_REGEX = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
@@ -157,20 +153,11 @@ export function readControls(
     : [];
 }
 
-/** The form values for a control's YAML, or null for a control the form can't edit. */
+/** The form values for a filter or time control's YAML, or null for a control the dialog can't edit. */
 export function draftFromYAML(raw: RawControl): ControlDraft | null {
   let kind: EditableControlKind;
   let field = "";
-  if (typeof raw.measure === "string") {
-    kind = ControlKind.Measure;
-    field = raw.measure;
-  } else if (typeof raw.dimension === "string") {
-    kind = ControlKind.Dimension;
-    field = raw.dimension;
-  } else if (typeof raw.slot === "string") {
-    kind = ControlKind.Slot;
-    field = raw.slot;
-  } else if (typeof raw.filter === "string") {
+  if (typeof raw.filter === "string") {
     kind = ControlKind.Filter;
     field = raw.filter;
   } else if (raw.time === "range") {
@@ -186,10 +173,6 @@ export function draftFromYAML(raw: RawControl): ControlDraft | null {
     options: stringList(raw.options),
     default: stringList(raw.default),
     multiple: raw.multiple === true,
-    display:
-      raw.display === "buttons" || raw.display === "dropdown"
-        ? raw.display
-        : "",
     label: typeof raw.label === "string" ? raw.label : "",
     name: typeof raw.name === "string" ? raw.name : "",
   };
@@ -201,34 +184,23 @@ export function controlToYAML(
   existing: RawControl = {},
 ): RawControl {
   const res: RawControl = {};
-  const isSwap =
-    draft.kind === ControlKind.Measure || draft.kind === ControlKind.Dimension;
   if (draft.kind === ControlKind.TimeRange) res.time = "range";
   else if (draft.kind === ControlKind.TimeGrain) res.time = "grain";
-  else res[draft.kind] = draft.field;
+  else res.filter = draft.field;
 
   if (draft.name) res.name = draft.name;
   if (draft.label) res.label = draft.label;
+  if (draft.options.length) res.options = draft.options;
 
-  // A swap always offers the field the items show by default.
-  const options =
-    isSwap && !draft.options.includes(draft.field)
-      ? [draft.field, ...draft.options]
-      : draft.options;
-  if (options.length) res.options = options;
-
-  const multiple =
-    (draft.kind === ControlKind.Filter || draft.kind === ControlKind.Slot) &&
-    draft.multiple;
-  // A swap's default is its field; other defaults must be among the options, if there are any.
-  const defaults = isSwap
-    ? []
-    : draft.default.filter((d) => !options.length || options.includes(d));
+  const multiple = draft.kind === ControlKind.Filter && draft.multiple;
+  // Defaults must be among the options, if there are any.
+  const defaults = draft.default.filter(
+    (d) => !draft.options.length || draft.options.includes(d),
+  );
   if (defaults.length) {
     res.default = multiple ? defaults : defaults[0];
   }
   if (multiple) res.multiple = true;
-  if (draft.display) res.display = draft.display;
 
   for (const [key, value] of Object.entries(existing)) {
     if (!MANAGED_KEYS.includes(key)) res[key] = value;
@@ -241,33 +213,75 @@ export function defaultControlName(raw: RawControl): string {
   if (typeof raw.name === "string" && raw.name) return raw.name;
   if (raw.time === "range") return "time_range";
   if (raw.time === "grain") return "time_grain";
-  if (typeof raw.slot === "string") return raw.slot.replaceAll(".", "_");
-  for (const key of ["measure", "dimension", "filter"]) {
-    const value = raw[key];
-    if (typeof value === "string") return value;
+  if (typeof raw.property === "string") {
+    return raw.property.replaceAll(".", "_");
   }
-  return "";
+  return typeof raw.filter === "string" ? raw.filter : "";
 }
 
 /**
- * Adds a control to a level. An item gets a `name` if it has none, since its controls are
- * addressed by it. Returns the control's index in the level's list.
+ * Adds a filter or time control to a level. Returns the control's index in the level's list.
  */
 export function addControl(
   doc: Document,
   path: YAMLPath,
   draft: ControlDraft,
 ): number {
-  if (isItemPath(path)) ensureItemName(doc, path);
+  return appendControl(doc, path, controlToYAML(draft));
+}
+
+/**
+ * Appends a control to a level's list. An item gets a `name` if it has none, since its controls
+ * are addressed by it. A container's first control turns its frame on, so viewers see which
+ * widgets the control changes; the author can turn it off again.
+ */
+function appendControl(
+  doc: Document,
+  path: YAMLPath,
+  control: RawControl,
+): number {
   const controls = readControls(doc, path);
-  const control = withUniqueName(doc, path, controlToYAML(draft), controls);
+  if (isItemPath(path)) {
+    ensureItemName(doc, path);
+  } else if (
+    !controls.length &&
+    isSeq(doc.getIn([...path, "rows"])) &&
+    !doc.hasIn([...path, "frame"])
+  ) {
+    setKeyBeforeContent(doc, path, "frame", true);
+  }
   setKeyBeforeContent(
     doc,
     path,
     "controls",
-    doc.createNode([...controls, control]),
+    doc.createNode([...controls, withUniqueName(control, controls)]),
   );
   return controls.length;
+}
+
+/**
+ * Saves the dialog's form: a new control on `to` (`from` undefined), an edit of the control at
+ * `from`, or its move to another level. The widgets at `ignoring` opt out of the control.
+ */
+export function saveControl(
+  doc: Document,
+  from: { path: YAMLPath; index: number } | undefined,
+  to: YAMLPath,
+  draft: ControlDraft,
+  ignoring: YAMLPath[],
+): void {
+  let index: number;
+  if (!from) {
+    index = addControl(doc, to, draft);
+  } else if (from.path.join("/") === to.join("/")) {
+    updateControl(doc, to, from.index, draft);
+    index = from.index;
+  } else {
+    index = moveControlToLevel(doc, from.path, from.index, to, draft);
+  }
+  if (isItemPath(to)) return;
+  const saved = readControls(doc, to)[index];
+  if (saved) setControlFollowers(doc, to, defaultControlName(saved), ignoring);
 }
 
 /** Replaces the control at an index of a level's list with the draft. */
@@ -280,16 +294,19 @@ export function updateControl(
   const controls = readControls(doc, path);
   if (!controls[index]) return;
   const others = controls.filter((_, i) => i !== index);
-  controls[index] = withUniqueName(
-    doc,
-    path,
-    controlToYAML(draft, controls[index]),
-    others,
+  // Only this control is rewritten, so the others keep how they are written.
+  doc.setIn(
+    [...path, "controls", index],
+    doc.createNode(
+      withUniqueName(controlToYAML(draft, controls[index]), others),
+    ),
   );
-  doc.setIn([...path, "controls"], doc.createNode(controls));
 }
 
-/** Removes the control at an index. The `controls` key goes with the last control. */
+/**
+ * Removes the control at an index. The `controls` key goes with the last control, and the
+ * level's widgets stop naming the control in their `ignore_controls`.
+ */
 export function removeControl(
   doc: Document,
   path: YAMLPath,
@@ -297,6 +314,20 @@ export function removeControl(
 ): void {
   const controls = readControls(doc, path);
   if (!controls[index]) return;
+  const name = defaultControlName(controls[index]);
+  // An item's own `ignore_controls` names controls of its container or tab, not its own.
+  for (const { path: itemPath, item } of isItemPath(path)
+    ? []
+    : levelItems(doc, path)) {
+    const ignored = item.ignore_controls;
+    if (Array.isArray(ignored) && ignored.includes(name)) {
+      setIgnoredControls(
+        doc,
+        itemPath,
+        stringList(ignored).filter((n) => n !== name),
+      );
+    }
+  }
   if (controls.length === 1) {
     doc.deleteIn([...path, "controls"]);
   } else {
@@ -319,7 +350,7 @@ export function moveControl(
 }
 
 /**
- * Moves a control to another level, e.g. from a chart to its container, keeping its settings.
+ * Moves a filter or time control to another level, e.g. from a chart to its container, keeping its settings.
  * Returns the control's index at its new level.
  */
 export function moveControlToLevel(
@@ -332,132 +363,173 @@ export function moveControlToLevel(
   const existing = readControls(doc, from)[index] ?? {};
   // Remove first, so the control's name is free at the new level.
   removeControl(doc, from, index);
-  if (isItemPath(to)) ensureItemName(doc, to);
-  const controls = readControls(doc, to);
-  const control = withUniqueName(
-    doc,
-    to,
-    controlToYAML(draft, existing),
-    controls,
-  );
-  setKeyBeforeContent(
-    doc,
-    to,
-    "controls",
-    doc.createNode([...controls, control]),
-  );
-  return controls.length;
+  return appendControl(doc, to, controlToYAML(draft, existing));
 }
 
 /**
- * The levels whose controls apply to the item at a path, nearest first: the item itself,
- * then its tab, tab group or container, then the canvas.
+ * The levels whose controls apply to the item at a path: the item itself, then its container
+ * or tab if it is in one.
  */
 export function controlLevelsForItem(
   doc: Document | undefined,
   itemPath: YAMLPath,
 ): ControlLevelRef[] {
-  const levels: ControlLevelRef[] = [{ kind: "canvas", path: [], name: "" }];
   const text = (path: YAMLPath) => {
     const value: unknown = doc?.getIn(path);
     return typeof value === "string" ? value : "";
   };
-
-  let i = 0;
-  while (itemPath[i] === "rows") {
-    const rowPath = itemPath.slice(0, i + 2);
-    const next = itemPath[i + 2];
-    if (next === "tabs") {
-      const tabPath = itemPath.slice(0, i + 4);
-      levels.push({
-        kind: "group",
-        path: rowPath,
-        name:
-          text([...rowPath, "name"]) ||
-          defaultBlockName("tab-group", Number(rowPath[1])),
-      });
-      levels.push({
-        kind: "tab",
-        path: tabPath,
-        name: text([...tabPath, "label"]) || text([...tabPath, "name"]),
-      });
-      i += 4;
-    } else if (next === "rows") {
-      levels.push({
-        kind: "container",
-        path: rowPath,
-        name:
-          text([...rowPath, "name"]) ||
-          defaultBlockName("container", Number(rowPath[1])),
-      });
-      i += 2;
-    } else {
-      if (next === "items") {
-        const path = itemPath.slice(0, i + 4);
-        levels.push({ kind: "item", path, name: text([...path, "name"]) });
-      }
-      break;
-    }
+  const levels: ControlLevelRef[] = [
+    { kind: "item", path: itemPath, name: text([...itemPath, "name"]) },
+  ];
+  const blockPath = itemPath.slice(0, 2);
+  if (itemPath[2] === "tabs") {
+    const tabPath = itemPath.slice(0, 4);
+    levels.push({
+      kind: "tab",
+      path: tabPath,
+      name: text([...tabPath, "label"]) || text([...tabPath, "name"]),
+    });
+  } else if (itemPath[2] === "rows") {
+    levels.push({
+      kind: "container",
+      path: blockPath,
+      name:
+        text([...blockPath, "name"]) ||
+        defaultBlockName("container", Number(blockPath[1])),
+    });
   }
-  return levels.reverse();
+  return levels;
 }
 
-/**
- * How many items under a level show the field, i.e. how many a swap of it would change.
- * Counts items that opt out of the control with `ignore_controls`, or that a nearer control
- * of the same kind and field overrides, as unaffected.
- */
-export function countItemsUsingField(
-  doc: Document | undefined,
-  path: YAMLPath,
-  kind: EditableControlKind,
-  field: string,
-  controlName = field,
-): number {
-  if (!field) return 0;
-  return listAffectedItems(doc, path, kind, field, controlName, (spec) =>
-    specUsesField(spec, field),
-  ).length;
-}
-
-/** An item a control would change: its name, and the title viewers see if it has one. */
-export interface AffectedItem {
+/** A widget a control of a level can change. */
+export interface LevelItem {
+  path: YAMLPath;
   name: string;
+  /** The title as the YAML has it, or the name if the widget has none. */
   title: string;
+  /** False when the widget opts out of the control with `ignore_controls`. */
+  follows: boolean;
+  /** True when the widget has a control of its own for the same thing, which it uses instead. */
+  hasOwn: boolean;
 }
 
 /**
- * The items under a level that a control would change, in canvas order: those `applies` accepts
- * a component spec of, less the ones that opt out with `ignore_controls` or that a nearer
- * control of the same kind and field reaches. `applies` decides per kind, e.g. a swap needs the
- * field in the spec and a filter needs the dimension in the spec's metrics view.
+ * The widgets a control declared on a level can change, in canvas order: the item itself, or the
+ * items of the container or tab that `applies` accepts a component spec of, each with whether it
+ * follows the control. `applies` decides per kind, e.g. a filter needs the dimension in the
+ * spec's metrics view.
  */
-export function listAffectedItems(
+export function listLevelItems(
   doc: Document | undefined,
   path: YAMLPath,
   kind: EditableControlKind,
   field: string,
   controlName: string,
   applies: (spec: Record<string, unknown>) => boolean,
-): AffectedItem[] {
-  return itemsUnderLevel(doc, path, kind, field, controlName)
-    .filter(({ specs }) => specs.some(applies))
-    .map(({ name, specs }) => ({ name, title: itemTitle(name, specs) }));
+): LevelItem[] {
+  const [targetKey, target] = controlTargetEntry(kind, field);
+  const res: LevelItem[] = [];
+  for (const { path: itemPath, item } of levelItems(doc, path)) {
+    const own = isItemPath(path);
+    const entries = Object.entries(item).filter(
+      ([key, value]) => key !== "controls" && isRecord(value),
+    );
+    const specs = entries.map(([, value]) => value as Record<string, unknown>);
+    if (!specs.some(applies)) continue;
+    const ignore = item.ignore_controls;
+    const name =
+      typeof item.name === "string" ? item.name : (entries[0]?.[0] ?? "");
+    const title = specs.find((spec) => typeof spec.title === "string")
+      ?.title as string | undefined;
+    res.push({
+      path: itemPath,
+      name,
+      title: title?.trim() || name,
+      follows:
+        own ||
+        !(
+          ignore === true ||
+          (Array.isArray(ignore) && ignore.includes(controlName))
+        ),
+      hasOwn:
+        !own &&
+        Array.isArray(item.controls) &&
+        item.controls.some((c) => isRecord(c) && c[targetKey] === target),
+    });
+  }
+  return res;
 }
 
-/** The title viewers see on an item, or its name if it has none. */
-function itemTitle(name: string, specs: Record<string, unknown>[]): string {
-  const title = specs.find((spec) => typeof spec.title === "string")?.title as
-    | string
-    | undefined;
-  return title?.trim() || name;
+/**
+ * Sets which widgets of a container or tab follow one of its controls: the items at `ignoring`
+ * name it in their `ignore_controls`, and the others stop naming it. A widget that ignored every
+ * control with `ignore_controls: true` and now follows this one ignores the others by name.
+ */
+export function setControlFollowers(
+  doc: Document,
+  levelPath: YAMLPath,
+  controlName: string,
+  ignoring: YAMLPath[],
+): void {
+  const ignoringKeys = new Set(ignoring.map((path) => path.join("/")));
+  const others = readControls(doc, levelPath)
+    .map(defaultControlName)
+    .filter((name) => name !== controlName);
+  for (const { path, item } of levelItems(doc, levelPath)) {
+    const ignores = ignoringKeys.has(path.join("/"));
+    const current = item.ignore_controls;
+    if (current === true && ignores) continue;
+    const names = (current === true ? others : stringList(current)).filter(
+      (name) => name !== controlName,
+    );
+    if (ignores) names.push(controlName);
+    if (names.join("\n") !== stringList(current).join("\n")) {
+      setIgnoredControls(doc, path, names);
+    }
+  }
+}
+
+/** Writes the names an item lists in `ignore_controls`. The key goes with the last name. */
+function setIgnoredControls(
+  doc: Document,
+  itemPath: YAMLPath,
+  names: string[],
+): void {
+  if (names.length) {
+    setKeyBeforeContent(
+      doc,
+      itemPath,
+      "ignore_controls",
+      doc.createNode(names),
+    );
+  } else if (doc.hasIn([...itemPath, "ignore_controls"])) {
+    doc.deleteIn([...itemPath, "ignore_controls"]);
+  }
+}
+
+/** The items of a level with their YAML paths: the item itself, or the items of a container's or tab's rows. */
+function levelItems(
+  doc: Document | undefined,
+  path: YAMLPath,
+): { path: YAMLPath; item: Record<string, unknown> }[] {
+  const level = toJSON(doc?.getIn(path));
+  if (!isRecord(level)) return [];
+  if (isItemPath(path)) return [{ path, item: level }];
+  const rows: unknown[] = Array.isArray(level.rows) ? level.rows : [];
+  return rows.flatMap((row, r) => {
+    const items: unknown[] =
+      isRecord(row) && Array.isArray(row.items) ? row.items : [];
+    return items.flatMap((item, i) =>
+      isRecord(item) ? [{ path: [...path, "rows", r, "items", i], item }] : [],
+    );
+  });
 }
 
 /**
  * A lookup of the level's controls by what they change: for a kind and field, the name of the
  * first other control on the level that changes the same thing, or "" if there is none.
  * Two such controls on one level compete and only the first applies, so the runtime rejects the
- * second; the editor offers only the kinds, fields and levels that are free.
+ * second; the dialog offers only the kinds, fields and levels that are free.
  * `exceptName` is the control being edited.
  */
 export function takenOnLevel(
@@ -469,7 +541,7 @@ export function takenOnLevel(
   for (const c of readControls(doc, path)) {
     const name = defaultControlName(c);
     if (name === exceptName) continue;
-    for (const key of ["time", "measure", "dimension", "slot", "filter"]) {
+    for (const key of ["time", "filter"]) {
       const target = `${key}:${String(c[key])}`;
       if (typeof c[key] === "string" && !names.has(target)) {
         names.set(target, name);
@@ -487,123 +559,165 @@ function controlTargetEntry(
 ): [string, string] {
   if (kind === ControlKind.TimeRange) return ["time", "range"];
   if (kind === ControlKind.TimeGrain) return ["time", "grain"];
-  return [kind, field];
+  return ["filter", field];
+}
+
+/** The property control of an item for one of its properties, with its index in the item's list. */
+export function readPropertyControl(
+  doc: Document | undefined,
+  itemPath: YAMLPath,
+  target: string,
+): { index: number; control: RawControl } | null {
+  const controls = readControls(doc, itemPath);
+  const index = controls.findIndex((c) => c.property === target);
+  return index < 0 ? null : { index, control: controls[index] };
 }
 
 /**
- * The first option of a swap that an item under the level already shows next to the field, so
- * choosing it would show that field twice there. The item is named by its title, if it has one. The runtime reports such a control and leaves it
- * out, so the editor checks before writing it.
+ * Lets viewers pick the fields of an item's property among `options`, or changes what an
+ * existing property control for it offers. The fields the property holds are always offered,
+ * since they are what viewers start from. The item gets a `name` if it has none.
  */
-export function findRepeatedOption(
-  doc: Document | undefined,
-  path: YAMLPath,
-  kind: EditableControlKind,
-  field: string,
-  options: string[],
-  controlName = field,
-): { option: string; item: string } | null {
-  if (!field) return null;
-  for (const { name, specs } of itemsUnderLevel(
-    doc,
-    path,
-    kind,
-    field,
-    controlName,
-  )) {
-    for (const spec of specs) {
-      if (!specUsesField(spec, field)) continue;
-      const option = options.find(
-        (o) => o !== field && swapRepeatsField(spec, field, o),
-      );
-      if (option) return { option, item: itemTitle(name, specs) };
+export function setPropertyControl(
+  doc: Document,
+  itemPath: YAMLPath,
+  property: PropertyInput,
+  settings: { options: string[]; label?: string },
+): void {
+  const controls = readControls(doc, itemPath);
+  const existing = readPropertyControl(doc, itemPath, property.target);
+  const shown = propertyFields(itemSpec(doc, itemPath), property.target);
+  const options = [...new Set([...settings.options, ...shown])];
+  const label = settings.label ?? existing?.control.label;
+
+  const control: RawControl = { property: property.target };
+  for (const [key, value] of Object.entries(existing?.control ?? {})) {
+    if (!["property", "label", "options", "multiple"].includes(key)) {
+      control[key] = value;
     }
   }
-  return null;
-}
+  if (label) control.label = label;
+  control.options = options;
+  if (property.multiple) control.multiple = true;
 
-/**
- * The items a control declared on a level applies to: the item itself, or the items below a
- * block or the canvas, less those that opt out of the control with `ignore_controls` and those
- * a nearer control of the same kind and field reaches, since it wins (see controlsForPath).
- * Each comes with its name (or component type) and its component specs as plain objects.
- */
-function itemsUnderLevel(
-  doc: Document | undefined,
-  path: YAMLPath,
-  kind: EditableControlKind,
-  field: string,
-  controlName: string,
-): { name: string; specs: Record<string, unknown>[] }[] {
-  const root = toJSON(path.length ? doc?.getIn(path) : doc);
-  if (!isRecord(root)) return [];
-
-  // The names of a level's controls of the same kind and field.
-  const [targetKey, target] = controlTargetEntry(kind, field);
-  const sameControls = (level: Record<string, unknown>) =>
-    Array.isArray(level.controls)
-      ? level.controls
-          .filter(
-            (c): c is RawControl => isRecord(c) && c[targetKey] === target,
-          )
-          .map(defaultControlName)
-      : [];
-  const own = isItemPath(path);
-  const res: { name: string; specs: Record<string, unknown>[] }[] = [];
-  // `nearer` holds the names of such controls on the levels between this one and the item.
-  const visitItem = (item: unknown, nearer: string[]) => {
-    if (!isRecord(item)) return;
-    const ignore = item.ignore_controls;
-    const ignores = (name: string) =>
-      ignore === true || (Array.isArray(ignore) && ignore.includes(name));
-    // The item's own control wins, and so does a nearer one it doesn't ignore.
-    if (
-      !own &&
-      (sameControls(item).length > 0 ||
-        ignores(controlName) ||
-        nearer.some((name) => !ignores(name)))
-    ) {
-      return;
-    }
-    const entries = Object.entries(item).filter(
-      ([key, value]) => key !== "controls" && isRecord(value),
-    );
-    res.push({
-      name: typeof item.name === "string" ? item.name : (entries[0]?.[0] ?? ""),
-      specs: entries.map(([, value]) => value as Record<string, unknown>),
-    });
-  };
-  const visitTabs = (tabs: unknown, nearer: string[]) => {
-    if (!Array.isArray(tabs)) return;
-    for (const tab of tabs) {
-      if (isRecord(tab)) visitRows(tab.rows, [...nearer, ...sameControls(tab)]);
-    }
-  };
-  const visitRows = (rows: unknown, nearer: string[]) => {
-    if (!Array.isArray(rows)) return;
-    for (const row of rows) {
-      if (!isRecord(row)) continue;
-      const inner = [...nearer, ...sameControls(row)];
-      if (Array.isArray(row.items)) {
-        for (const item of row.items) visitItem(item, inner);
-      }
-      visitTabs(row.tabs, inner);
-      visitRows(row.rows, inner);
-    }
-  };
-
-  if (own) {
-    visitItem(root, []);
-  } else if (Array.isArray(root.tabs)) {
-    visitTabs(root.tabs, []);
+  if (existing) {
+    controls[existing.index] = control;
+    doc.setIn([...itemPath, "controls"], doc.createNode(controls));
   } else {
-    visitRows(root.rows, []);
+    appendControl(doc, itemPath, control);
   }
-  return res;
+}
+
+/**
+ * After an edit of an item's spec: keeps each of its property controls offering the fields its
+ * property now holds, so what the widget shows by default is always one of the choices, and
+ * removes a property control whose property was cleared.
+ */
+export function syncPropertyControls(doc: Document, itemPath: YAMLPath): void {
+  const spec = itemSpec(doc, itemPath);
+  const controls = readControls(doc, itemPath);
+  // Backwards, so removing a control doesn't shift the ones still to check.
+  for (let index = controls.length - 1; index >= 0; index--) {
+    const { property } = controls[index];
+    if (typeof property !== "string") continue;
+    const shown = propertyFields(spec, property);
+    if (!shown.length) {
+      removeControl(doc, itemPath, index);
+      continue;
+    }
+    const options = stringList(controls[index].options);
+    const missing = shown.filter((field) => !options.includes(field));
+    if (missing.length) {
+      doc.setIn(
+        [...itemPath, "controls", index, "options"],
+        doc.createNode([...options, ...missing]),
+      );
+    }
+  }
+}
+
+/**
+ * Writes what the controls are set to into the YAML as what viewers start from: a filter's or
+ * time control's `default`, and for a property control the fields of the widget's property.
+ * A filter's `default` is a list of values to include, so a filter that excludes or matches text
+ * can't be written. Returns the controls that were written.
+ */
+export function saveControlDefaults(
+  doc: Document,
+  controls: AppliedControl[],
+): AppliedControl[] {
+  const saved: AppliedControl[] = [];
+  for (const applied of controls) {
+    const { control, path, filter } = applied;
+    let { values } = applied;
+    if (control.kind === ControlKind.Property) {
+      const type = itemComponentKey(doc, path);
+      if (!type || !control.target || !values?.length) continue;
+      const propertyPath = [...path, type, ...control.target.split(".")];
+      if (!control.multiple) {
+        doc.setIn(propertyPath, values[0]);
+      } else {
+        // Entries that carry settings of their own (a column's format, say) keep them.
+        const current = toJSON(doc.getIn(propertyPath));
+        const entries = new Map(
+          (Array.isArray(current) ? current : [])
+            .filter(isRecord)
+            .map((entry) => [entry.name, entry]),
+        );
+        doc.setIn(
+          propertyPath,
+          doc.createNode(values.map((v) => entries.get(v) ?? v)),
+        );
+      }
+      saved.push(applied);
+      continue;
+    }
+
+    if (control.kind === ControlKind.Filter) {
+      const included: unknown[] = getValuesInExpression(filter?.expr);
+      // A list of values to include is all a `default` holds, and a null has no place in it.
+      if (
+        (filter && filter.expr.cond?.op !== V1Operation.OPERATION_IN) ||
+        included.includes(null)
+      ) {
+        continue;
+      }
+      values = included.map(String);
+    }
+    const index = readControls(doc, path).findIndex(
+      (c) => defaultControlName(c) === control.name,
+    );
+    if (index < 0 || !values) continue;
+    const defaultPath = [...path, "controls", index, "default"];
+    if (!values.length) {
+      if (doc.hasIn(defaultPath)) doc.deleteIn(defaultPath);
+    } else {
+      doc.setIn(
+        defaultPath,
+        control.multiple ? doc.createNode(values) : values[0],
+      );
+    }
+    saved.push(applied);
+  }
+  return saved;
 }
 
 export function isItemPath(path: YAMLPath): boolean {
   return path[path.length - 2] === "items";
+}
+
+/** The key of an item's inline component (e.g. `kpi_grid`), or undefined if it has none. */
+function itemComponentKey(doc: Document, path: YAMLPath): string | undefined {
+  const item = toJSON(doc.getIn(path));
+  return isRecord(item)
+    ? Object.keys(item).find((key) => key !== "controls" && isRecord(item[key]))
+    : undefined;
+}
+
+/** The spec of an item's inline component. */
+function itemSpec(doc: Document, path: YAMLPath): unknown {
+  const type = itemComponentKey(doc, path);
+  return type ? toJSON(doc.getIn([...path, type])) : undefined;
 }
 
 /** Gives the item at a path a `name` if it has none: its component type, numbered if taken. */
@@ -611,28 +725,17 @@ function ensureItemName(doc: Document, path: YAMLPath): void {
   const current: unknown = doc.getIn([...path, "name"]);
   if (typeof current === "string" && current) return;
 
-  const item = toJSON(doc.getIn(path));
-  const type = isRecord(item)
-    ? Object.keys(item).find((key) => key !== "controls" && isRecord(item[key]))
-    : undefined;
+  const type = itemComponentKey(doc, path);
   const base = type && NAME_REGEX.test(type) ? type : "widget";
   setKeyBeforeContent(doc, path, "name", uniqueName(base, takenNames(doc)));
 }
 
-/**
- * Sets `name` on a control whose name is taken by another control of its level or, for a
- * canvas control, by an item or block (they share the top level of the URL keys).
- */
+/** Sets `name` on a control whose name is taken by another control of its level. */
 function withUniqueName(
-  doc: Document,
-  path: YAMLPath,
   control: RawControl,
   siblings: RawControl[],
 ): RawControl {
   const taken = new Set(siblings.map(defaultControlName));
-  if (path.length === 0) {
-    for (const name of takenNames(doc, false)) taken.add(name);
-  }
   const name = defaultControlName(control);
   if (!taken.has(name)) return control;
 
@@ -646,16 +749,11 @@ function withUniqueName(
   return { [targetKey]: target, name: unique, ...Object.fromEntries(rest) };
 }
 
-/** Names of the canvas's items and blocks and, optionally, its canvas-level controls. */
-function takenNames(doc: Document, withCanvasControls = true): Set<string> {
+/** Names of the canvas's items and blocks, which share the top level of the controls' URL keys. */
+function takenNames(doc: Document): Set<string> {
   const names = new Set<string>();
   const root = toJSON(doc);
   if (!isRecord(root)) return names;
-  if (withCanvasControls && Array.isArray(root.controls)) {
-    for (const c of root.controls) {
-      if (isRecord(c)) names.add(defaultControlName(c));
-    }
-  }
   const visitRows = (rows: unknown) => {
     if (!Array.isArray(rows)) return;
     for (const row of rows) {

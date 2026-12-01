@@ -2,19 +2,16 @@
   import type { CanvasEntity } from "@rilldata/web-common/features/canvas/stores/canvas-entity";
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
   import { Plus } from "lucide-svelte";
-  import type { YAMLPath } from "../../layout-util";
   import type { ControlLevelRef } from "../control-edit";
   import AddControlDialog from "./AddControlDialog.svelte";
 
-  // The editor's on-canvas button for adding a viewer control to a level, alone or after its control bar.
+  // The editor's on-canvas button after a container's or tab's control bar, which adds a control to it.
   let {
     canvas,
-    levels,
-    levelPath,
+    level,
   }: {
     canvas: CanvasEntity;
-    levels: ControlLevelRef[];
-    levelPath: YAMLPath;
+    level: ControlLevelRef;
   } = $props();
 
   let open = $state(false);
@@ -35,12 +32,7 @@
 </button>
 
 {#if open}
-  <AddControlDialog
-    {canvas}
-    {levels}
-    {levelPath}
-    onClose={() => (open = false)}
-  />
+  <AddControlDialog {canvas} levels={[level]} onClose={() => (open = false)} />
 {/if}
 
 <style lang="postcss">

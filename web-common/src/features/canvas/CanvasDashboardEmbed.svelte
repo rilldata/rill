@@ -2,8 +2,7 @@
   import CanvasDashboardWrapper from "./CanvasDashboardWrapper.svelte";
   import { getCanvasStore } from "./state-managers/state-managers";
   import StaticCanvasRow from "./StaticCanvasRow.svelte";
-  import StaticRowsBlock from "./StaticRowsBlock.svelte";
-  import LevelControls from "./controls/LevelControls.svelte";
+  import CanvasContainerView from "./CanvasContainerView.svelte";
   import CanvasTabGroupView from "./CanvasTabGroupView.svelte";
   import { layoutBlockKey } from "./stores/layout-blocks";
   import { useRuntimeClient } from "@rilldata/web-common/runtime-client/v2";
@@ -77,7 +76,6 @@
 
 {#if canvasName}
   <CanvasDashboardWrapper {maxWidth} {canvasName} {filtersEnabled} embedded>
-    <LevelControls {canvasEntity} scopes={[[]]} {maxWidth} />
     {#each blocks as block (layoutBlockKey(block))}
       {#if block.kind === "tab-group"}
         <CanvasTabGroupView
@@ -91,20 +89,13 @@
             canvasEntity.setActiveTabInURL(block.group.name, tabName)}
         />
       {:else if block.kind === "container"}
-        <!-- A container has no visual element for viewers, except for its viewer controls:
-             its rows render like free rows. -->
-        <LevelControls
-          {canvasEntity}
-          scopes={[[block.container.name]]}
-          {maxWidth}
-        />
-        <StaticRowsBlock
-          block={block.container}
+        <CanvasContainerView
+          container={block.container}
           {components}
           {maxWidth}
           {navigationEnabled}
           {activeComponentId}
-          idPrefix={`${block.container.name}-`}
+          {canvasEntity}
         />
       {:else if rows[block.freeRowIndex]}
         <StaticCanvasRow

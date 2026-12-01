@@ -2654,8 +2654,6 @@ definitions:
             description: Refers to the custom banner displayed in the header of a Canvas dashboard. Supports inline markdown (bold, italics, strikethrough, inline code and links).
           ai_prompts:
             $ref: '#/definitions/ai_prompts_properties'
-          controls:
-            $ref: '#/definitions/canvas_controls'
           rows:
             type: array
             description: Refers to all of the rows displayed on the Canvas. Each entry is a plain row (with `items`), a tab group (with `tabs`) or a container (with `rows`), and sets only one of them.
@@ -2714,7 +2712,7 @@ definitions:
                       controls:
                         $ref: '#/definitions/canvas_controls'
                       ignore_controls:
-                        description: Set to `true` to keep this item unaffected by every control declared on an enclosing container, tab, tab group or the canvas, or list the names of the controls to ignore. The item's own controls always apply.
+                        description: Set to `true` to keep this item unaffected by every control declared on its container or tab, or list the names of the controls to ignore. The item's own controls always apply. A name that matches no control of the container or tab has no effect.
                         oneOf:
                           - type: boolean
                           - type: array
@@ -2723,6 +2721,9 @@ definitions:
                     additionalProperties: true
                 controls:
                   $ref: '#/definitions/canvas_controls'
+                frame:
+                  type: boolean
+                  description: Shows viewers a frame around the container's controls and rows, so they can see what the controls apply to. Defaults to `false`. Only valid for a container entry.
                 name:
                   type: string
                   description: Stable identifier for a tab group or a container; a tab group also uses it as its deep-link URL key. Defaults to `group-<index>` for a tab group and `container-<index>` for a container if omitted. Names must be unique among the tab groups and containers of the canvas. Only used for tab-group and container entries.
@@ -2761,7 +2762,7 @@ definitions:
                     additionalProperties: false
                 rows:
                   type: array
-                  description: Makes this entry a container of rows instead of a plain row. A container keeps related rows together; it has no visual element for viewers, who see its rows as plain rows. The container's `if` applies to everything inside it. Containers hold plain rows (with `items`) and cannot be nested inside a tab or another container.
+                  description: Makes this entry a container of rows instead of a plain row. A container keeps related rows together; viewers see its rows as plain rows, unless `frame` is set. The container's `if` and `controls` apply to everything inside it. Containers hold plain rows (with `items`) and cannot be nested inside a tab or another container.
                   items:
                     type: object
                     properties:
@@ -4876,43 +4877,38 @@ definitions:
     type: array
     description: |
       Viewer controls: settings that viewers can change. A control applies to the item it is declared on,
-      or to every item nested in the container, tab group, tab or canvas it is declared on.
-      When several levels declare a control for the same target, the nearest one wins.
+      or to every item in the container or tab it is declared on.
+      When the same thing is set at several levels, the nearest level wins. An item's own control replaces a control of its container or tab that changes the same thing,
+      and a control that is set replaces what the filter bar sets for the same dimension, time range or time grain. A control that isn't set changes nothing.
       A level can declare only one control per target, e.g. one `time: range` control.
-      On a row entry, `controls` is only valid for a tab group or a container.
+      Controls cannot be declared on the canvas itself (use the filter bar), on a tab group (declare them on its tabs) or on a plain row.
     items:
       type: object
-      description: Set exactly one of `measure`, `dimension`, `slot`, `filter` and `time`.
+      description: Set exactly one of `property`, `filter` and `time`.
       properties:
-        measure:
+        property:
           type: string
-          description: A measure that viewers can swap for one of the `options`, wherever the affected items use it. An item that already shows an option, or whose metrics view lacks it, keeps its own measure when viewers pick that option; on a control declared on the item itself, such an option is an error.
-        dimension:
-          type: string
-          description: A dimension that viewers can swap for one of the `options`, wherever the affected items use it. An item that already shows an option, or whose metrics view lacks it, keeps its own dimension when viewers pick that option; on a control declared on the item itself, such an option is an error.
-        slot:
-          type: string
-          description: A property of the item's component whose field (or fields, with `multiple`) viewers choose, such as `measures` or `color.field`. Only valid on an item. Viewers start from the fields the item sets there.
+          description: A property of the item's component whose field (or fields, with `multiple`) viewers choose, such as `measures` or `y.field`. Only valid on an item. Viewers start from the fields the item sets there, which must be among the `options`.
         filter:
           type: string
-          description: A dimension that viewers can filter. Applies to items whose metrics view has the dimension, together with the global filters.
+          description: A dimension that viewers can filter, with the same picker as the filter bar. Applies to items whose metrics view has the dimension. With `multiple`, viewers can also exclude values, paste a list of values or match text.
         time:
           type: string
           enum: [range, grain]
-          description: Lets viewers pick the time range or the time grain of the affected items.
+          description: Lets viewers pick the time range or the time grain of the affected items. Without a `default`, the items keep the time range or grain they would have without the control until a viewer picks one.
         name:
           type: string
-          description: Identifier of the control, used in its URL key. Defaults to the target (for example the dimension name), `time_range` or `time_grain`.
+          description: Identifier of the control, used in its URL key. Defaults to the target (the dimension name, or the property with `.` replaced by `_`), `time_range` or `time_grain`.
         label:
           type: string
           description: Label shown next to the control.
         options:
           type: array
-          description: Values viewers can choose from. Required for `measure`, `dimension`, `slot` and `time`. For `filter`, an optional fixed list; by default the dimension's values are offered.
+          description: Values viewers can choose from. Required for `property` (measure or dimension names of the item's metrics view) and `time` (time ranges or time grains). For `filter`, an optional list that limits the values on offer and keeps the filter within them; by default every value of the dimension is offered.
           items:
             type: string
         default:
-          description: Default value or values. Only for `filter` and `time`.
+          description: Default value or values. Only for `filter` (the values to include) and `time`; the default of a `property` control is what the item sets in the property. Several values need `multiple`.
           oneOf:
             - type: string
             - type: array
@@ -4920,16 +4916,7 @@ definitions:
                 type: string
         multiple:
           type: boolean
-          description: Lets viewers select several values. Only for `filter` and `slot`, where it is required for a property that holds a list of fields, such as `measures`, and not allowed for one that holds a single field.
-        display:
-          type: string
-          enum: [dropdown, buttons]
-          description: How the control is shown. Chosen automatically if omitted.
-        fields:
-          type: object
-          description: For `filter`, the name of the dimension in other metrics views, keyed by metrics view name.
-          additionalProperties:
-            type: string
+          description: Lets viewers select several values. Only for `filter` and `property`. A `filter` control without it holds one value. A `property` control needs it when the property holds a list of fields, such as `measures`, and cannot set it when the property holds a single field.
       additionalProperties: false
   canvas_if_condition:
     type:

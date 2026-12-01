@@ -4,6 +4,7 @@ import type {
 } from "@rilldata/web-common/runtime-client";
 import { get, writable, type Writable } from "svelte/store";
 import { describe, expect, it, vi } from "vitest";
+import { parseDocument } from "yaml";
 import type { AppliedControl } from "../controls/controls";
 import type { CanvasEntity, ComponentPath } from "../stores/canvas-entity";
 import type { KPIGridComponent } from "./kpi-grid";
@@ -188,22 +189,25 @@ describe("createComponent", () => {
   });
 });
 
-describe("components under a viewer control that swaps a measure", () => {
+describe("components whose measures viewers pick", () => {
   const path: ComponentPath = ["rows", 0, "items", 0, "leaderboard"];
 
-  function swap(to: string): AppliedControl {
+  // The widget's own field picker for its `measures`, with the viewer's pick.
+  function picked(...measures: string[]): AppliedControl {
     return {
       control: {
-        name: "revenue",
-        kind: "measure",
-        target: "revenue",
+        name: "measures",
+        kind: "property",
+        target: "measures",
+        multiple: true,
         options: ["revenue", "profit"],
       },
-      level: "canvas",
-      scope: [],
-      urlKey: "c.revenue",
-      targetKey: "measure:revenue",
-      values: [to],
+      level: "item",
+      scope: ["widget"],
+      path: ["rows", 0, "items", 0],
+      urlKey: "c.widget.measures",
+      targetKey: "property:measures",
+      values: measures,
     };
   }
 
@@ -222,7 +226,7 @@ describe("components under a viewer control that swaps a measure", () => {
       "revenue",
     );
 
-    controls.set([swap("profit")]);
+    controls.set([picked("profit")]);
 
     // The query now asks for profit, so sorting by revenue would fail.
     expect(get(component.leaderboardState).leaderboardSortByMeasureName).toBe(
@@ -239,7 +243,7 @@ describe("components under a viewer control that swaps a measure", () => {
   });
 
   it("links a KPI grid to Explore with the measure viewers picked", () => {
-    const controls = writable<AppliedControl[]>([swap("profit")]);
+    const controls = writable<AppliedControl[]>([picked("profit")]);
     const component = createComponent(
       resource("kpi_grid", { metrics_view: "mv", measures: ["revenue"] }),
       viewerCanvasEntity(controls),
@@ -250,6 +254,64 @@ describe("components under a viewer control that swaps a measure", () => {
       visibleMeasures: ["profit"],
       leaderboardSortByMeasureName: "profit",
     });
+    component.destroy();
+  });
+
+  it("keeps the field picker in step with an edit of the widget's measures", async () => {
+    const yaml = `rows:
+  - items:
+      - name: widget
+        controls:
+          - property: measures
+            options: [revenue, profit]
+            multiple: true
+        kpi_grid:
+          metrics_view: mv
+          measures: [revenue]
+`;
+    const parsedContent = writable(parseDocument(yaml));
+    const forget = vi.fn();
+    const controls = writable<AppliedControl[]>([picked("profit")]);
+    const component = createComponent(
+      resource("kpi_grid", { metrics_view: "mv", measures: ["revenue"] }),
+      {
+        ...viewerCanvasEntity(controls),
+        parsedContent,
+        fileArtifact: {
+          updateEditorContent: (content: string) =>
+            parsedContent.set(parseDocument(content)),
+          saveLocalContent: () => Promise.resolve(true),
+        },
+        controls: { forPath: () => controls, forget },
+      } as unknown as CanvasEntity,
+      ["rows", 0, "items", 0, "kpi_grid"],
+    ) as unknown as KPIGridComponent;
+    const widget = () =>
+      (
+        get(parsedContent).toJSON() as {
+          rows: {
+            items: {
+              controls: { options: string[] }[];
+              kpi_grid: { measures: string[] };
+            }[];
+          }[];
+        }
+      ).rows[0].items[0];
+
+    // An edit that leaves the measures alone keeps the viewer's pick.
+    await component.updateProperty("comparison", ["delta"]);
+    expect(forget).toHaveBeenLastCalledWith([]);
+
+    await component.updateProperty("measures", ["revenue", "margin"]);
+    expect(widget().kpi_grid.measures).toEqual(["revenue", "margin"]);
+    // Viewers start from what the widget shows, so the control offers it.
+    expect(widget().controls[0].options).toEqual([
+      "revenue",
+      "profit",
+      "margin",
+    ]);
+    // What a viewer picked before the edit would hide the new default.
+    expect(forget).toHaveBeenLastCalledWith(["c.widget.measures"]);
     component.destroy();
   });
 });

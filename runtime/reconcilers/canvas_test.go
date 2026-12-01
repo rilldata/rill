@@ -125,43 +125,49 @@ measures:
 `,
 			"c1.yaml": `
 type: canvas
-controls:
-  - filter: foo
 rows:
-  - items:
-      - table:
-          metrics_view: mv1
-          columns: [foo, x, y]
+  - name: section
+    controls:
+      - filter: foo
+    rows:
+      - items:
+          - table:
+              metrics_view: mv1
+              columns: [foo, x, y]
 `,
 		},
 	})
 	testruntime.ReconcileParserAndWait(t, rt, id)
 	testruntime.RequireReconcileState(t, rt, id, 5, 0, 0)
 
-	// A swap on the table from x to y would show y twice in it: the control is reported and left out, but the canvas stays up.
+	// The options of the table's control leave out a column it shows by default: the control is reported and left out, but the canvas stays up.
 	testruntime.PutFiles(t, rt, id, map[string]string{"c1.yaml": `
 type: canvas
-controls:
-  - filter: foo
 rows:
-  - items:
-      - name: t
-        controls:
-          - measure: x
-            options: [x, y]
-        table:
-          metrics_view: mv1
-          columns: [foo, x, y]
+  - name: section
+    controls:
+      - filter: foo
+    rows:
+      - items:
+          - name: t
+            controls:
+              - property: columns
+                multiple: true
+                options: [x, y]
+            table:
+              metrics_view: mv1
+              columns: [foo, x, y]
 `})
 	testruntime.ReconcileParserAndWait(t, rt, id)
 	c1 := testruntime.GetResource(t, rt, id, runtime.ResourceKindCanvas, "c1")
-	require.Contains(t, c1.Meta.ReconcileError, `control "x" option "y" is already shown in item "t"`)
+	require.Contains(t, c1.Meta.ReconcileError, `control "columns": 'options' must include "foo", which item "t" shows by default`)
 	valid := c1.GetCanvas().State.ValidSpec
 	require.NotNil(t, valid)
-	require.Len(t, valid.Controls, 1)
-	require.Equal(t, "foo", valid.Controls[0].Name)
-	require.Empty(t, valid.Rows[0].Items[0].Controls)
-	require.Len(t, c1.GetCanvas().Spec.Rows[0].Items[0].Controls, 1)
+	section := valid.Rows[0].Container
+	require.Len(t, section.Controls, 1)
+	require.Equal(t, "foo", section.Controls[0].Name)
+	require.Empty(t, section.Rows[0].Items[0].Controls)
+	require.Len(t, c1.GetCanvas().Spec.Rows[0].Container.Rows[0].Items[0].Controls, 1)
 }
 
 func TestCanvasValidateMetricsViewTimeConsistency(t *testing.T) {

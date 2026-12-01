@@ -531,6 +531,35 @@ rows:
     ]);
     expect(parseDocument(doc.toString()).errors).toEqual([]);
   });
+
+  it("stops the widgets from opting out of the controls of the tab they leave, except in a shared map", () => {
+    const doc = parseDocument(`type: canvas
+rows:
+  - name: views
+    tabs:
+      - label: Recent
+        controls:
+          - filter: publisher
+        rows:
+          - items:
+              - name: kpis
+                ignore_controls: [publisher]
+                component: kpis
+              - &chart
+                ignore_controls: true
+                component: chart
+  - items:
+      - *chart
+`);
+    expect(unwrapRows(doc, 0, ["rows", 0, "tabs", 0, "rows"])).toBe(1);
+
+    // Writing into the anchored map would change the row that shares it; a stale opt-out has no effect.
+    const shared = { ignore_controls: true, component: "chart" };
+    expect(doc.toJSON().rows).toEqual([
+      { items: [{ name: "kpis", component: "kpis" }, shared] },
+      { items: [shared] },
+    ]);
+  });
 });
 
 describe("moveItemAcrossContainers", () => {

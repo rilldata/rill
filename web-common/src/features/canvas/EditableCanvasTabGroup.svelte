@@ -51,16 +51,13 @@
   const activeTabIndex = $derived(group.activeTabIndex);
   const activeTab = $derived($tabs[$activeTabIndex]);
 
-  // A new viewer control goes on a tab, or on the whole group if the author picks it.
-  function controlLevels(tabIndex: number): ControlLevelRef[] {
-    return [
-      {
-        kind: "tab",
-        path: ["rows", blockIndex, "tabs", tabIndex],
-        name: $tabs[tabIndex]?.displayName ?? "",
-      },
-      { kind: "group", path: ["rows", blockIndex], name: group.name },
-    ];
+  // A new viewer control from a tab's menu or the "+" after its control bar goes on that tab.
+  function tabLevel(tabIndex: number): ControlLevelRef {
+    return {
+      kind: "tab",
+      path: ["rows", blockIndex, "tabs", tabIndex],
+      name: $tabs[tabIndex]?.displayName ?? "",
+    };
   }
   // The tab whose menu asked for a new control.
   let addingControlTab = $state<number | null>(null);
@@ -97,26 +94,21 @@
       onSelectGroup={() => onSelectBlock(group.name)}
       onDropOnTab={(tabIndex) => onDropOnTab(blockIndex, tabIndex)}
     />
-    <!-- The viewer controls of the group and of its active tab. -->
-    <LevelControls
-      canvasEntity={canvas}
-      scopes={[
-        [group.name],
-        ...(activeTab ? [[group.name, activeTab.name]] : []),
-      ]}
-      add={{
-        levels: controlLevels($activeTabIndex),
-        levelPath: ["rows", blockIndex, "tabs", $activeTabIndex],
-      }}
-    />
+    <!-- The active tab's viewer controls. -->
+    {#if activeTab}
+      <LevelControls
+        canvasEntity={canvas}
+        scope={[group.name, activeTab.name]}
+        add={tabLevel($activeTabIndex)}
+      />
+    {/if}
   {/snippet}
 </EditableBlockRegion>
 
 {#if addingControlTab !== null}
   <AddControlDialog
     {canvas}
-    levels={controlLevels(addingControlTab)}
-    levelPath={["rows", blockIndex, "tabs", addingControlTab]}
+    levels={[tabLevel(addingControlTab)]}
     onClose={() => (addingControlTab = null)}
   />
 {/if}

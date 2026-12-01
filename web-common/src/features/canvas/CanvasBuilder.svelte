@@ -16,11 +16,12 @@
   import ReconcilingSpinner from "../entity-management/ReconcilingSpinner.svelte";
   import AddComponentDropdown from "./AddComponentDropdown.svelte";
   import BlockDeleteDialog from "./BlockDeleteDialog.svelte";
+  import { readControls } from "./controls/control-edit";
+  import UngroupDialog from "./UngroupDialog.svelte";
   import CanvasComponent from "./CanvasComponent.svelte";
   import CanvasDashboardWrapper from "./CanvasDashboardWrapper.svelte";
   import type { BaseCanvasComponent } from "./components/BaseCanvasComponent";
   import EditableCanvasContainer from "./EditableCanvasContainer.svelte";
-  import LevelControls from "./controls/LevelControls.svelte";
   import EditableCanvasRow from "./EditableCanvasRow.svelte";
   import EditableCanvasTabGroup from "./EditableCanvasTabGroup.svelte";
   import ItemWrapper from "./ItemWrapper.svelte";
@@ -109,6 +110,8 @@
     undefined;
   // Top-level index of a container waiting for its delete to be confirmed.
   let pendingBlockDelete: number | undefined = undefined;
+  // Top-level index of a container with viewer controls waiting for its ungroup to be confirmed.
+  let pendingUngroup: number | undefined = undefined;
 
   $: ({ canvasEntity } = getCanvasStore(canvasName, instanceId));
   $: ({
@@ -617,6 +620,15 @@
     if (wrapRow(contents, rowIndex, kind)) updateContents();
   }
 
+  // Ungroup a container, asking first when it has viewer controls, which go with it.
+  function requestUngroup(blockIndex: number) {
+    if (readControls(contents, ["rows", blockIndex]).length) {
+      pendingUngroup = blockIndex;
+      return;
+    }
+    ungroupContainerAt(blockIndex);
+  }
+
   // Replace a container with its rows, which keep its condition (see unwrapRows).
   function ungroupContainerAt(blockIndex: number) {
     if (unwrapRows(contents, blockIndex, containerRowsPath(blockIndex)) < 0) {
@@ -962,18 +974,6 @@
   builder
   bind:clientWidth
 >
-  <!-- The canvas's viewer controls, with the button that adds one. It shows on a canvas
-       without controls too, once there's a metrics view to choose fields from. -->
-  <LevelControls
-    {canvasEntity}
-    scopes={[[]]}
-    {maxWidth}
-    add={{
-      levels: [{ kind: "canvas", path: [], name: "" }],
-      levelPath: [],
-      whenEmpty: !!defaultMetrics,
-    }}
-  />
   {#each blocks as block, blockIndex (layoutBlockKey(block))}
     {#if block.kind === "tab-group"}
       <EditableCanvasTabGroup
@@ -1038,7 +1038,7 @@
         onSelectBlock={selectBlock}
         onBlockMouseDown={handleBlockMouseDown}
         onDuplicateBlock={duplicateBlockAt}
-        onUngroup={ungroupContainerAt}
+        onUngroup={requestUngroup}
         onDeleteBlock={requestDeleteBlock}
       />
     {:else if layoutRows[block.freeRowIndex]}
@@ -1266,6 +1266,17 @@
       </AlertDialog.Footer>
     </AlertDialog.Content>
   </AlertDialog.Root>
+{/if}
+
+{#if pendingUngroup !== undefined}
+  <UngroupDialog
+    controls={readControls(contents, ["rows", pendingUngroup]).length}
+    onConfirm={() => {
+      if (pendingUngroup !== undefined) ungroupContainerAt(pendingUngroup);
+      pendingUngroup = undefined;
+    }}
+    onCancel={() => (pendingUngroup = undefined)}
+  />
 {/if}
 
 {#if pendingBlockDelete !== undefined}

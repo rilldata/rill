@@ -5,40 +5,40 @@
   import { ArrowDown, ArrowUp, Pencil, Plus, Trash2 } from "lucide-svelte";
   import { applyCanvasEdit } from "../../inspector/BlockEditor.svelte";
   import type { YAMLPath } from "../../layout-util";
+  import { BehaviourEventAction } from "@rilldata/web-common/metrics/service/BehaviourEventTypes";
   import {
-    addControl,
     draftFromYAML,
     moveControl,
-    moveControlToLevel,
     readControls,
     removeControl,
-    updateControl,
+    saveControl,
     type ControlDraft,
     type ControlLevelRef,
   } from "../control-edit";
+  import { controlFieldLabels, controlKindLabel } from "../control-labels";
+  import { trackControlUse } from "../track";
   import ControlDialog from "./ControlDialog.svelte";
-  import { controlRequest } from "./control-request";
-  import { controlFieldLabels } from "../control-labels";
-  import { controlKindLabel } from "./labels";
 
   // The "Viewer controls" section of the inspector: the controls declared on one level
-  // (the canvas, a container, a tab group, a tab or a widget), with add, edit, reorder and remove.
+  // (a container, a tab or a widget), in the order viewers see them. Filter and time controls
+  // are added and edited here; a widget's field pickers are set on its field inputs and listed
+  // here to reorder or remove.
   let {
     canvas,
     path,
     hint,
-    levels = undefined,
+    levels,
     metricsViewName = undefined,
   }: {
     canvas: CanvasEntity;
-    // The YAML path of the level, e.g. [] for the canvas or ["rows", 2] for a container.
+    // The YAML path of the level, e.g. ["rows", 2] for a container.
     path: YAMLPath;
     // Which widgets the level's controls change.
     hint: string;
-    // For a widget: the levels its controls can be declared on, so a control can be moved
-    // to one of them. Without it, controls stay on this level.
-    levels?: ControlLevelRef[];
-    // For a widget: its metrics view, whose fields the dialog offers.
+    // The levels a control can be declared on: this one and, for a widget, its container or
+    // tab, so a control can be moved there.
+    levels: ControlLevelRef[];
+    // For a widget: its metrics view, whose dimensions the dialog offers.
     metricsViewName?: string;
   } = $props();
 
@@ -50,35 +50,28 @@
   let parsedContent = $derived(canvas.parsedContent);
   let metricsViews = $derived(canvas._metricsViews);
   let controls = $derived(readControls($parsedContent, path));
-  let pathKey = $derived(path.join("/"));
-  let dialogLevels = $derived(
-    levels ?? [{ kind: "canvas" as const, path, name: "" }],
-  );
-
-  // A "Let viewers choose" link next to one of the widget's fields asks for the dialog.
-  $effect(() => {
-    const request = $controlRequest;
-    if (request && request.itemPath === pathKey) {
-      dialog = { index: null, draft: request.draft };
-      controlRequest.set(null);
-    }
-  });
-
   let fieldLabels = $derived(controlFieldLabels($metricsViews));
 
   function describe(raw: Record<string, unknown>) {
     const draft = draftFromYAML(raw);
-    const kind = controlKindLabel(draft?.kind ?? "slot");
-    const target =
-      draft?.field || (typeof raw.slot === "string" ? raw.slot : "");
-    const title =
-      (typeof raw.label === "string" && raw.label) ||
-      (target ? (fieldLabels.get(target) ?? target) : kind);
     const count = Array.isArray(raw.options) ? raw.options.length : 0;
-    const detail = count
-      ? m.canvas_viewer_controls_summary({ kind, count })
-      : kind;
-    return { title, detail, editable: draft !== null, draft };
+    const label = typeof raw.label === "string" ? raw.label : "";
+    if (!draft) {
+      // A field picker, which the widget's field input above holds.
+      return {
+        title: label || (typeof raw.property === "string" ? raw.property : ""),
+        detail: m.canvas_viewer_controls_field_picker({ count }),
+        draft,
+      };
+    }
+    const kind = controlKindLabel(draft.kind);
+    return {
+      title:
+        label ||
+        (draft.field ? (fieldLabels.get(draft.field) ?? draft.field) : kind),
+      detail: count ? m.canvas_viewer_controls_summary({ kind, count }) : kind,
+      draft,
+    };
   }
 
   function edit(mutate: Parameters<typeof applyCanvasEdit>[2]) {
@@ -86,18 +79,31 @@
     return applyCanvasEdit(canvas.fileArtifact, true, mutate);
   }
 
-  async function save(draft: ControlDraft, levelPath: YAMLPath) {
+  async function save(
+    draft: ControlDraft,
+    levelPath: YAMLPath,
+    ignoring: YAMLPath[],
+  ) {
     const index = dialog?.index ?? null;
     dialog = undefined;
-    await edit((doc) => {
-      if (index === null) {
-        addControl(doc, levelPath, draft);
-      } else if (levelPath.join("/") === pathKey) {
-        updateControl(doc, path, index, draft);
-      } else {
-        moveControlToLevel(doc, path, index, levelPath, draft);
-      }
-    });
+    if (index === null) {
+      const level = levels.find(
+        (l) => l.path.join("/") === levelPath.join("/"),
+      );
+      trackControlUse(BehaviourEventAction.CanvasControlAdd, canvas.name, {
+        level: level?.kind ?? "",
+        control: draft,
+      });
+    }
+    await edit((doc) =>
+      saveControl(
+        doc,
+        index === null ? undefined : { path, index },
+        levelPath,
+        draft,
+        ignoring,
+      ),
+    );
   }
 </script>
 
@@ -117,9 +123,7 @@
           <div class="flex min-w-0 flex-1 flex-col">
             <span class="truncate text-xs font-medium">{info.title}</span>
             <span class="truncate text-[11px] text-fg-secondary">
-              {info.editable
-                ? info.detail
-                : m.canvas_viewer_controls_yaml_only({ kind: info.detail })}
+              {info.detail}
             </span>
           </div>
           <div class="actions">
@@ -141,16 +145,17 @@
             >
               <ArrowDown size="14px" />
             </button>
-            <button
-              type="button"
-              title={m.canvas_viewer_controls_edit()}
-              aria-label={m.canvas_viewer_controls_edit()}
-              disabled={!info.editable}
-              onclick={() =>
-                (dialog = { index, draft: info.draft ?? undefined })}
-            >
-              <Pencil size="14px" />
-            </button>
+            {#if info.draft}
+              <button
+                type="button"
+                title={m.canvas_viewer_controls_edit()}
+                aria-label={m.canvas_viewer_controls_edit()}
+                onclick={() =>
+                  (dialog = { index, draft: info.draft ?? undefined })}
+              >
+                <Pencil size="14px" />
+              </button>
+            {/if}
             <button
               type="button"
               title={m.canvas_viewer_controls_remove()}
@@ -177,7 +182,7 @@
 {#if dialog}
   <ControlDialog
     {canvas}
-    levels={dialogLevels}
+    {levels}
     levelPath={path}
     initial={dialog.draft}
     isNew={dialog.index === null}

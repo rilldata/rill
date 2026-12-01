@@ -2,119 +2,143 @@ import {
   createAndExpression,
   createBinaryExpression,
   createInExpression,
+  createLikeExpression,
   createOrExpression,
+  createSubQueryExpression,
 } from "@rilldata/web-common/features/dashboards/stores/filter-utils";
-import { V1Operation } from "@rilldata/web-common/runtime-client";
+import {
+  V1Operation,
+  type V1Expression,
+} from "@rilldata/web-common/runtime-client";
 import { describe, expect, it } from "vitest";
 import {
   normalizeTimeFilters,
   timeFiltersToParams,
 } from "../components/time-filters";
 import {
-  andControlFilters,
+  applyControlFilters,
   applyTimeControls,
-  controlFiltersExpression,
   withoutTimeControls,
 } from "./apply-filters";
-import type { AppliedControl, ControlValue } from "./controls";
+import type { AppliedControl } from "./controls";
 
+// A container's filter control, set to `expr` (or not set), optionally limited to `options`.
 function filterControl(
   target: string,
-  values: ControlValue[],
-  fields?: Record<string, string>,
+  expr: V1Expression | undefined,
+  options?: string[],
 ): AppliedControl {
   return {
-    control: { name: target, kind: "filter", target, fields },
-    level: "canvas",
-    scope: [],
-    urlKey: `c.${target}`,
+    control: { name: target, kind: "filter", target, options },
+    level: "container",
+    scope: ["section"],
+    path: ["rows", 0],
+    urlKey: `c.section.${target}`,
     targetKey: `filter:${target}`,
-    values,
+    values: null,
+    filter: expr && { expr, inList: false },
   };
 }
 
-describe("controlFiltersExpression", () => {
-  const hasDimension = (name: string) =>
-    ["country", "billing_country"].includes(name);
+describe("applyControlFilters", () => {
+  const hasDimension = (name: string) => ["country", "device"].includes(name);
+  const usOnly = createInExpression("country", ["US"]);
+  const age = createBinaryExpression("age", V1Operation.OPERATION_GT, 18);
 
-  it("filters the target dimension, or the one mapped for the metrics view", () => {
-    const controls = [
-      filterControl("country", ["US"], { sales: "billing_country" }),
-    ];
-    expect(controlFiltersExpression(controls, "bids", hasDimension)).toEqual(
-      createAndExpression([createInExpression("country", ["US"])]),
+  it("replaces the filter bar's conditions on the control's dimension and keeps the others", () => {
+    // A measure filter on the dimension is a subquery, which isn't the dimension's own filter.
+    const topCountries = createSubQueryExpression(
+      "country",
+      ["spend"],
+      createBinaryExpression("spend", V1Operation.OPERATION_GT, 100),
     );
-    expect(controlFiltersExpression(controls, "sales", hasDimension)).toEqual(
-      createAndExpression([createInExpression("billing_country", ["US"])]),
-    );
+    const where = createAndExpression([
+      age,
+      createInExpression("country", ["CA", "MX"]),
+      createLikeExpression("country", "%land%"),
+      topCountries,
+    ]);
+    expect(
+      applyControlFilters(
+        where,
+        [filterControl("country", usOnly)],
+        hasDimension,
+      ),
+    ).toEqual(createAndExpression([age, topCountries, usOnly]));
+    // The filter bar's expression is not modified.
+    expect(where.cond?.exprs).toHaveLength(4);
   });
 
-  it("skips controls without values and dimensions the metrics view lacks", () => {
+  it("leaves the filter bar alone for a control that isn't set or whose dimension the metrics view lacks", () => {
+    const where = createAndExpression([createInExpression("country", ["CA"])]);
     expect(
-      controlFiltersExpression(
-        [filterControl("country", []), filterControl("device", ["phone"])],
-        "bids",
+      applyControlFilters(
+        where,
+        [
+          filterControl("country", undefined),
+          filterControl("os", createInExpression("os", ["android"])),
+        ],
+        hasDimension,
+      ),
+    ).toBe(where);
+    expect(
+      applyControlFilters(
+        undefined,
+        [filterControl("country", undefined)],
         hasDimension,
       ),
     ).toBeUndefined();
   });
-});
 
-describe("andControlFilters", () => {
-  const control = createAndExpression([createInExpression("country", ["US"])]);
-
-  it("keeps every predicate of the existing filter", () => {
-    const age = createBinaryExpression("age", V1Operation.OPERATION_GT, 18);
-    const existing = createAndExpression([
-      age,
-      createInExpression("country", ["US", "CA"]),
-    ]);
-    expect(andControlFilters(existing, control)).toEqual(
+  it("keeps a control with options within them, whatever viewers match or exclude", () => {
+    const notUs = createInExpression("country", ["US"], true);
+    expect(
+      applyControlFilters(
+        undefined,
+        [filterControl("country", notUs, ["US", "CA", "MX"])],
+        hasDimension,
+      ),
+    ).toEqual(
       createAndExpression([
-        age,
-        createInExpression("country", ["US", "CA"]),
-        createInExpression("country", ["US"]),
+        notUs,
+        createInExpression("country", ["US", "CA", "MX"]),
       ]),
     );
-    // The inputs are not modified.
-    expect(existing.cond?.exprs).toHaveLength(2);
   });
 
-  it("wraps a filter that isn't a conjunction", () => {
+  it("adds to a filter that isn't a conjunction without taking it apart", () => {
     const either = createOrExpression([
-      createInExpression("device", ["phone"]),
+      createInExpression("country", ["CA"]),
       createInExpression("device", ["tablet"]),
     ]);
-    expect(andControlFilters(either, control)).toEqual(
-      createAndExpression([either, createInExpression("country", ["US"])]),
-    );
+    expect(
+      applyControlFilters(
+        either,
+        [filterControl("country", usOnly)],
+        hasDimension,
+      ),
+    ).toEqual(createAndExpression([either, usOnly]));
   });
 
-  it("is the control filter when there is no other filter", () => {
-    expect(andControlFilters(undefined, control)).toBe(control);
+  it("applies each control in turn", () => {
+    const phone = createInExpression("device", ["phone"]);
+    expect(
+      applyControlFilters(
+        createAndExpression([createInExpression("device", ["tablet"]), age]),
+        [filterControl("country", usOnly), filterControl("device", phone)],
+        hasDimension,
+      ),
+    ).toEqual(createAndExpression([age, usOnly, phone]));
   });
-});
-
-it("retains the primitive types selected in filter controls", () => {
-  expect(
-    controlFiltersExpression(
-      [filterControl("country", [1, true, null, "null"])],
-      "sales",
-      () => true,
-    ),
-  ).toEqual(
-    createAndExpression([
-      createInExpression("country", [1, true, null, "null"]),
-    ]),
-  );
 });
 
 describe("withoutTimeControls", () => {
   const range: AppliedControl = {
     control: { name: "range", kind: "time_range" },
-    level: "canvas",
-    scope: [],
-    urlKey: "c.range",
+    level: "container",
+    scope: ["section"],
+    path: ["rows", 0],
+    urlKey: "c.section.range",
     targetKey: "time_range:",
     values: ["P7D"],
   };

@@ -15,9 +15,10 @@
   import AddControlDialog from "./controls/editor/AddControlDialog.svelte";
   import type { ControlLevelRef } from "./controls/control-edit";
 
-  // A container in the editor: the shared block region in its dashed variant, with a chip
-  // in the header band that names the container and holds its grip, visibility badge and
-  // menu. Viewers never see the frame or the chip.
+  // A container in the editor: the shared block region with a chip in the header band that
+  // names the container and holds its grip, visibility badge and menu. Viewers never see the
+  // chip, and see the frame only when the container sets `frame`: the region is then solid
+  // instead of dashed.
   // svelte-ignore custom_element_props_identifier
   let {
     container,
@@ -47,9 +48,11 @@
 
   // A new viewer control from the chip's menu or the "+" after the container's control bar
   // goes on the container.
-  const controlLevels = $derived<ControlLevelRef[]>([
-    { kind: "container", path: ["rows", blockIndex], name: container.name },
-  ]);
+  const controlLevel = $derived<ControlLevelRef>({
+    kind: "container",
+    path: ["rows", blockIndex],
+    name: container.name,
+  });
   let addingControl = $state(false);
 
   function select() {
@@ -74,7 +77,7 @@
 
 <EditableBlockRegion
   {...builder}
-  variant="dashed"
+  variant={container.frame ? "solid" : "dashed"}
   grid={container.grid}
   target={{ rowsPath: container.rowsPath }}
   idPrefix={`c${blockIndex}-`}
@@ -128,8 +131,8 @@
       <!-- The container's viewer controls, which viewers see above its rows. -->
       <LevelControls
         canvasEntity={canvas}
-        scopes={[[container.name]]}
-        add={{ levels: controlLevels, levelPath: ["rows", blockIndex] }}
+        scope={[container.name]}
+        add={controlLevel}
       />
     </div>
   {/snippet}
@@ -138,8 +141,7 @@
 {#if addingControl}
   <AddControlDialog
     {canvas}
-    levels={controlLevels}
-    levelPath={["rows", blockIndex]}
+    levels={[controlLevel]}
     onClose={() => (addingControl = false)}
   />
 {/if}
@@ -151,8 +153,9 @@
     @apply cursor-grab active:cursor-grabbing;
   }
 
+  /* flex-none: the control bar next to the chip gives way first. */
   .chip {
-    @apply flex h-5 items-center gap-x-1 rounded-sm border border-gray-200 bg-surface-card pl-0.5 pr-0.5;
+    @apply flex h-5 flex-none items-center gap-x-1 rounded-sm border border-gray-200 bg-surface-card pl-0.5 pr-0.5;
     @apply text-xs font-medium text-fg-secondary;
   }
 

@@ -1,14 +1,17 @@
 import {
-  applyFieldControls,
-  componentFields,
+  applyPropertyControls,
+  propertyFields,
 } from "@rilldata/web-common/features/canvas/controls/apply-fields";
+import { syncPropertyControls } from "@rilldata/web-common/features/canvas/controls/control-edit";
 import {
-  andControlFilters,
+  applyControlFilters,
   applyTimeControls,
-  controlFiltersExpression,
   withoutTimeControls,
 } from "@rilldata/web-common/features/canvas/controls/apply-filters";
-import type { AppliedControl } from "@rilldata/web-common/features/canvas/controls/controls";
+import {
+  ControlKind,
+  type AppliedControl,
+} from "@rilldata/web-common/features/canvas/controls/controls";
 import type {
   CanvasComponentType,
   ComponentSize,
@@ -57,9 +60,9 @@ export abstract class BaseCanvasComponent<T = ComponentSpec> {
   specStore: Writable<T>;
   // Path in the YAML where the component is stored
   pathInYAML: ComponentPath;
-  // Viewer controls in effect for this component, nearest level first, with their values
+  // Viewer controls in effect for this component (its own, then its container's or tab's), with their values
   controls: Readable<AppliedControl[]>;
-  // The spec as viewers see it: the YAML spec with the field controls applied.
+  // The spec as viewers see it: the YAML spec with the fields viewers picked in its property controls.
   // Display and query code reads this; the editor reads and writes specStore.
   viewSpecStore: Readable<T>;
   // The component's metrics view, shared by its local filter managers.
@@ -139,13 +142,8 @@ export abstract class BaseCanvasComponent<T = ComponentSpec> {
     this.pathInYAML = path;
     this.controls = parent.controls.forPath(() => this.pathInYAML);
     this.viewSpecStore = derived(
-      [
-        this.specStore,
-        this.controls,
-        parent.metricsView.getMetricsViewFromName(this.metricsViewName),
-      ],
-      ([spec, controls, { metricsView }]) =>
-        applyFieldControls(spec, controls, componentFields(metricsView, spec)),
+      [this.specStore, this.controls],
+      ([spec, controls]) => applyPropertyControls(spec, controls),
     );
 
     this.resource.set(resource);
@@ -309,13 +307,24 @@ export abstract class BaseCanvasComponent<T = ComponentSpec> {
         // The global filters are absent until the canvas' metrics views resolve, and for a component
         // pointed at a metrics view the canvas does not reference. The component's own filters below
         // still apply in both cases.
+        // A filter control that is set replaces the filter bar's conditions on its dimension.
+        const hasDimension = (name: string) =>
+          !!metricsView.metricsView?.dimensions?.some((d) => d.name === name);
         const globalDimensionOnlyWhere =
-          sanitiseExpression(
-            metricsViewFilters?.dimensionOnlyExpr,
-            undefined,
+          applyControlFilters(
+            sanitiseExpression(
+              metricsViewFilters?.dimensionOnlyExpr,
+              undefined,
+            ),
+            controls,
+            hasDimension,
           ) ?? createAndExpression([]);
 
-        let fullWhere: V1Expression | undefined = metricsViewFilters?.expr;
+        let fullWhere = applyControlFilters(
+          metricsViewFilters?.expr,
+          controls,
+          hasDimension,
+        );
         let dimensionOnlyWhere: V1Expression | undefined =
           globalDimensionOnlyWhere;
 
@@ -327,20 +336,6 @@ export abstract class BaseCanvasComponent<T = ComponentSpec> {
           dimensionOnlyWhere = mergeFilters(
             globalDimensionOnlyWhere,
             componentWhere,
-          );
-        }
-
-        const controlWhere = controlFiltersExpression(
-          controls,
-          this.metricsViewName,
-          (name) =>
-            !!metricsView.metricsView?.dimensions?.some((d) => d.name === name),
-        );
-        if (controlWhere) {
-          fullWhere = andControlFilters(fullWhere, controlWhere);
-          dimensionOnlyWhere = andControlFilters(
-            dimensionOnlyWhere,
-            controlWhere,
           );
         }
 
@@ -368,7 +363,21 @@ export abstract class BaseCanvasComponent<T = ComponentSpec> {
 
     const { updateEditorContent, saveLocalContent } = this.parent.fileArtifact;
 
+    // Viewers start a property control from the fields its property holds. When an edit changes
+    // those, the control keeps offering them, and a value picked before the edit is dropped.
+    const previousSpec = this.specInYAML();
     parsedDocument.setIn(this.pathInYAML, newSpec);
+    syncPropertyControls(parsedDocument, this.pathInYAML.slice(0, -1));
+    this.parent.controls.forget(
+      get(this.controls)
+        .filter(({ level, control: { kind, target = "" } }) => {
+          if (level !== "item" || kind !== ControlKind.Property) return false;
+          const before = propertyFields(previousSpec, target);
+          const after = propertyFields(newSpec, target);
+          return before.join() !== after.join();
+        })
+        .map((c) => c.urlKey),
+    );
 
     // Saved explicitly rather than with auto-save, so the result can be awaited.
     updateEditorContent(parsedDocument.toString(), false, false);

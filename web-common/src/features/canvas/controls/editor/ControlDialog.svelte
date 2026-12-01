@@ -9,27 +9,29 @@
   import type { CanvasEntity } from "@rilldata/web-common/features/canvas/stores/canvas-entity";
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
   import { untrack } from "svelte";
-  import { get } from "svelte/store";
   import type { YAMLPath } from "../../layout-util";
-  import { slotFields, specUsesField } from "../apply-fields";
   import {
     controlToYAML,
     defaultControlName,
     filterBarTimeRanges,
-    findRepeatedOption,
-    listAffectedItems,
-    listFieldTargets,
+    listLevelItems,
     takenOnLevel,
     TIME_GRAIN_OPTIONS,
     type ControlDraft,
     type ControlLevelRef,
     type EditableControlKind,
   } from "../control-edit";
-  import { controlOptionLabel } from "../control-labels";
+  import {
+    componentText,
+    controlKindLabel,
+    controlOptionLabel,
+  } from "../control-labels";
   import { ControlKind, offeredTimeGrains } from "../controls";
-  import { controlKindLabel, controlLevelLabel } from "./labels";
+  import DimensionValuesInput from "./DimensionValuesInput.svelte";
+  import { controlLevelLabel } from "./labels";
 
-  // The form for one viewer control. It's open while mounted.
+  // The form for a filter or time control. It's open while mounted. Field pickers are set on
+  // the field they pick, in the widget's inspector.
   let {
     canvas,
     levels,
@@ -47,13 +49,16 @@
     levelPath: YAMLPath;
     initial?: ControlDraft;
     isNew: boolean;
-    // Limits the fields on offer to one metrics view, e.g. a widget's.
+    // Limits the dimensions on offer to one metrics view, e.g. a widget's.
     metricsViewName?: string;
-    onSave: (draft: ControlDraft, levelPath: YAMLPath) => void;
+    // `ignoring` are the widgets of the level that opt out of the control.
+    onSave: (
+      draft: ControlDraft,
+      levelPath: YAMLPath,
+      ignoring: YAMLPath[],
+    ) => void;
     onCancel: () => void;
   } = $props();
-
-  const NAME_REGEX = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
 
   // The form starts from the props as they are when the dialog opens; later changes to them
   // (e.g. the document reconciling) must not reset what the builder typed.
@@ -78,14 +83,24 @@
   });
 
   let kind = $state<EditableControlKind>(
-    seed.initial?.kind ?? ControlKind.Measure,
+    seed.initial?.kind ?? ControlKind.Filter,
   );
   let field = $state(seed.initial?.field ?? "");
+  // A new time range control starts with a few common ranges, which show as buttons: every range
+  // the filter bar offers would be a long menu. Without those, it starts with the first few.
+  const COMMON_TIME_RANGES = ["7D", "30D", "3M", "12M"];
+  function startingTimeRanges(ranges: string[]): string[] {
+    const common = ranges.filter((r) => COMMON_TIME_RANGES.includes(r));
+    return common.length > 1 ? common : ranges.slice(0, 4);
+  }
+  // The time ranges or grains on offer.
   let options = $state<string[]>(seed.initial?.options ?? []);
-  let valuesText = $state(
-    seed.initial?.kind === ControlKind.Filter
-      ? seed.initial.options.join(", ")
-      : "",
+  // A filter's allowed values and default. Empty lets viewers pick any value, and start without a filter.
+  let allowedValues = $state<string[]>(
+    seed.initial?.kind === ControlKind.Filter ? seed.initial.options : [],
+  );
+  let defaultValues = $state<string[]>(
+    seed.initial?.kind === ControlKind.Filter ? seed.initial.default : [],
   );
   let customRangesText = $state(
     seed.initial?.kind === ControlKind.TimeRange
@@ -94,20 +109,13 @@
           .join(", ")
       : "",
   );
-  let defaultText = $state(
-    seed.initial?.kind === ControlKind.Filter
-      ? seed.initial.default.join(", ")
-      : "",
-  );
   let defaultValue = $state(
     seed.initial && seed.initial.kind !== ControlKind.Filter
       ? (seed.initial.default[0] ?? "")
       : "",
   );
   let multiple = $state(seed.initial?.multiple ?? false);
-  let display = $state<string>(seed.initial?.display || "auto");
   let label = $state(seed.initial?.label ?? "");
-  let name = $state(seed.initial?.name ?? "");
   let levelIndex = $state(
     String(
       Math.max(
@@ -122,27 +130,6 @@
   let metricsViews = $derived(canvas._metricsViews);
   let parsedContent = $derived(canvas.parsedContent);
 
-  // The widget the dialog's item level holds, if it offers one: viewers can pick the fields of
-  // its properties that hold a list of them, such as a KPI grid's measures (a slot control).
-  let itemLevel = $derived(levels.find((l) => l.kind === "item"));
-  let components = $derived(canvas.componentsStore);
-  let component = $derived.by(() => {
-    if (!itemLevel) return undefined;
-    const key = itemLevel.path.join("/");
-    return [...$components.values()].find(
-      (c) => c.pathInYAML.slice(0, -1).join("/") === key,
-    );
-  });
-  let slotTargets = $derived(
-    component
-      ? listFieldTargets(component.inputParams(component.type).options)
-      : [],
-  );
-
-  let isSwap = $derived(
-    kind === ControlKind.Measure || kind === ControlKind.Dimension,
-  );
-  let isSlot = $derived(kind === ControlKind.Slot);
   let isFilter = $derived(kind === ControlKind.Filter);
   // The filter bar's `single_select` keeps a dimension's filter to one value, and its controls too.
   let singleSelect = $derived(
@@ -150,45 +137,25 @@
       !!field &&
       canvas.dashboardProvider.yamlConfigProvider.isSingleSelectFilter(field),
   );
-  let needsField = $derived(isSwap || isFilter || isSlot);
   let level = $derived(levels[Number(levelIndex)] ?? levels[0]);
-  let slotTarget = $derived(
-    isSlot ? slotTargets.find((t) => t.target === field) : undefined,
-  );
+  let holdsSeveral = $derived(isFilter && multiple && !singleSelect);
 
-  // Measures or dimensions of the metrics views in play, by name.
-  let fields = $derived.by(() => {
+  // Dimensions of the metrics views in play, by name.
+  let dimensions = $derived.by(() => {
     const res = new Map<string, string>();
     const views = metricsViewName
       ? [$metricsViews[metricsViewName]]
       : Object.values($metricsViews);
-    const withMeasures =
-      kind === ControlKind.Measure || !!slotTarget?.allowed.includes("measure");
-    const withDimensions =
-      kind === ControlKind.Dimension ||
-      isFilter ||
-      !!slotTarget?.allowed.includes("dimension");
     for (const view of views) {
-      const spec = view?.state?.validSpec;
-      const list = [
-        ...(withDimensions ? (spec?.dimensions ?? []) : []),
-        ...(withMeasures ? (spec?.measures ?? []) : []),
-      ];
-      for (const f of list) {
-        if (f.name && !res.has(f.name))
-          res.set(f.name, f.displayName || f.name);
+      for (const d of view?.state?.validSpec?.dimensions ?? []) {
+        if (d.name && !res.has(d.name))
+          res.set(d.name, d.displayName || d.name);
       }
     }
-    // Keep a field the control already names, even if no metrics view has it now.
-    const named = isSlot ? options : [field, ...(isSwap ? options : [])];
-    for (const f of named) {
-      if (f && !res.has(f)) res.set(f, f);
-    }
+    // Keep the dimension the control already names, even if no metrics view has it now.
+    if (field && !res.has(field)) res.set(field, field);
     return res;
   });
-  let fieldOptions = $derived(
-    [...fields].map(([value, label]) => ({ value, label })),
-  );
 
   function splitList(text: string): string[] {
     return [
@@ -201,143 +168,128 @@
     ];
   }
 
+  let presets = $derived(
+    kind === ControlKind.TimeRange ? timePresets.ranges : timePresets.grains,
+  );
   // The options as they'd be written, per kind.
   let resolvedOptions = $derived.by(() => {
-    if (isFilter) return splitList(valuesText);
-    if (isSlot)
-      return fieldOptions
-        .map((o) => o.value)
-        .filter((v) => options.includes(v));
-    if (isSwap) {
-      const picked = options.filter((o) => o !== field && fields.has(o));
-      return field ? [field, ...picked] : picked;
-    }
-    if (kind === ControlKind.TimeRange) {
-      return [
-        ...timePresets.ranges.filter((o) => options.includes(o)),
-        ...splitList(customRangesText),
-      ];
-    }
-    return timePresets.grains.filter((o) => options.includes(o));
+    if (isFilter) return allowedValues;
+    return [
+      ...presets.filter((o) => options.includes(o)),
+      ...(kind === ControlKind.TimeRange ? splitList(customRangesText) : []),
+    ];
   });
 
-  let checklist = $derived(
-    isSwap || isSlot
-      ? fieldOptions
-      : (kind === ControlKind.TimeRange
-          ? timePresets.ranges
-          : timePresets.grains
-        ).map((value) => ({
-          value,
-          label: controlOptionLabel({ kind }, value, (name) => name),
-        })),
-  );
-
-  // The name the control will have, which items' `ignore_controls` refer to.
+  // The name the control has or will have, which items' `ignore_controls` refer to.
+  const emptyDraft = {
+    options: [],
+    default: [],
+    multiple: false,
+    label: "",
+  };
   let controlName = $derived(
-    name.trim() ||
-      defaultControlName(
-        controlToYAML({
-          kind,
-          field,
-          options: [],
-          default: [],
-          multiple: false,
-          display: "",
-          label: "",
-          name: "",
-        }),
-      ),
+    defaultControlName(
+      controlToYAML({
+        ...emptyDraft,
+        kind,
+        field,
+        name: seed.initial?.name ?? "",
+      }),
+    ),
   );
-  // Whether a widget's component spec is one the control changes: a swap needs the field in it,
-  // a filter the dimension in its metrics view, and a time control a time dimension there.
-  function changesSpec(spec: Record<string, unknown>): boolean {
-    if (isSwap) return specUsesField(spec, field);
-    const view =
-      typeof spec.metrics_view === "string"
-        ? $metricsViews[spec.metrics_view]?.state?.validSpec
-        : undefined;
-    if (isFilter) return !!view?.dimensions?.some((d) => d.name === field);
-    return !!view?.timeDimension;
-  }
-  // The widgets the control would change at the chosen level, listed so the designer sees
-  // which ones follow it. A slot control only ever changes its own widget.
-  let affectedItems = $derived(
-    !isSlot && (!needsField || field)
-      ? listAffectedItems(
+  // The name of the control being edited, which stays free for it on its level.
+  const seedName = seed.initial
+    ? defaultControlName(controlToYAML(seed.initial))
+    : "";
+
+  // The metrics views that have the filter's dimension, whose values the pickers offer.
+  let valueViews = $derived(
+    (metricsViewName ? [metricsViewName] : Object.keys($metricsViews)).filter(
+      (name) =>
+        $metricsViews[name]?.state?.validSpec?.dimensions?.some(
+          (d) => d.name === field,
+        ),
+    ),
+  );
+  let { timeStart, timeEnd } = $derived(canvas.timeFilterManager);
+
+  // The widgets the control can change at the chosen level: a filter needs its dimension in the
+  // widget's metrics view, and a time control a time dimension there. The designer sees which
+  // ones follow it, and can take a widget of a container or tab out of it.
+  let widgets = $derived(
+    !isFilter || field
+      ? listLevelItems(
           $parsedContent,
           level.path,
           kind,
           field,
           controlName,
-          changesSpec,
+          (spec) => {
+            const view =
+              typeof spec.metrics_view === "string"
+                ? $metricsViews[spec.metrics_view]?.state?.validSpec
+                : undefined;
+            return isFilter
+              ? !!view?.dimensions?.some((d) => d.name === field)
+              : !!view?.timeDimension;
+          },
         )
       : null,
   );
-  let affected = $derived(affectedItems?.length ?? null);
-  const MAX_LISTED_ITEMS = 4;
-  let allAffectedNames = $derived(
-    affectedItems?.map((i) => i.title).join(", ") ?? "",
+  // The widgets whose box the designer ticked or cleared, by YAML path.
+  let followChoices = $state<Record<string, boolean>>({});
+  function follows(widget: { path: YAMLPath; follows: boolean }): boolean {
+    return followChoices[widget.path.join("/")] ?? widget.follows;
+  }
+  let affected = $derived(
+    widgets?.filter((w) => !w.hasOwn && follows(w)).length ?? null,
   );
-  let affectedNames = $derived.by(() => {
-    if (!affectedItems?.length) return "";
-    const titles = affectedItems.map((i) => `“${i.title}”`);
-    const listed = titles.slice(0, MAX_LISTED_ITEMS).join(", ");
-    return titles.length > MAX_LISTED_ITEMS
-      ? `${listed} ${m.dashboard_others({ count: titles.length - MAX_LISTED_ITEMS })}`
-      : listed;
-  });
 
-  let originalName = $derived(
-    seed.initial ? defaultControlName(controlToYAML(seed.initial)) : "",
+  // Titles as viewers read them: a `{control_name}` in one shows what that control is set to.
+  let components = $derived(canvas.componentsStore);
+  let componentsByPath = $derived(
+    new Map(
+      [...$components.values()].map((c) => [
+        c.pathInYAML.slice(0, -1).join("/"),
+        c,
+      ]),
+    ),
   );
-  // A level takes one control per thing it changes, so the form offers no kind, field or level
-  // that would make a second one there, rather than reporting the conflict. The level comes first
-  // in the form, since the choices after it depend on it.
+  function widgetTitle(widget: { path: YAMLPath; title: string }): string {
+    const component = componentsByPath.get(widget.path.join("/"));
+    return (
+      (component && componentText(component, widget.title)) || widget.title
+    );
+  }
+
+  // A level takes one control per thing it changes, so the form offers no kind, dimension or
+  // level that would make a second one there, rather than reporting the conflict. The level
+  // comes first in the form, since the choices after it depend on it.
   function takenAt(path: YAMLPath) {
     return takenOnLevel(
       $parsedContent,
       path,
-      !isNew && path.join("/") === seed.levelPath.join("/") ? originalName : "",
+      !isNew && path.join("/") === seed.levelPath.join("/") ? seedName : "",
     );
   }
   let takenHere = $derived(takenAt(level.path));
-  // A slot control belongs to its widget, so it's offered on the widget's level only.
-  let freeSlotTargets = $derived(
-    level.kind === "item"
-      ? slotTargets.filter(
-          (t) =>
-            (isSlot && t.target === field) ||
-            !takenHere(ControlKind.Slot, t.target),
-        )
-      : [],
-  );
   let kindOptions = $derived(
-    [
-      ControlKind.Measure,
-      ControlKind.Dimension,
-      ...(freeSlotTargets.length || isSlot ? [ControlKind.Slot] : []),
-      ControlKind.Filter,
-      ControlKind.TimeRange,
-      ControlKind.TimeGrain,
-    ]
+    [ControlKind.Filter, ControlKind.TimeRange, ControlKind.TimeGrain]
       .filter(
-        (k) =>
-          k === kind ||
-          (k !== ControlKind.TimeRange && k !== ControlKind.TimeGrain) ||
-          !takenHere(k, ""),
+        (k) => k === kind || k === ControlKind.Filter || !takenHere(k, ""),
       )
       .map((value) => ({ value, label: controlKindLabel(value) })),
   );
-  let freeFieldOptions = $derived(
-    fieldOptions.filter((o) => o.value === field || !takenHere(kind, o.value)),
+  let dimensionOptions = $derived(
+    [...dimensions]
+      .filter(([name]) => name === field || !takenHere(kind, name))
+      .map(([value, label]) => ({ value, label })),
   );
   let levelOptions = $derived(
     levels.flatMap((l, i) =>
       String(i) === levelIndex ||
-      (isSlot
-        ? l.kind === "item"
-        : (needsField && !field) || !takenAt(l.path)(kind, field))
+      (isFilter && !field) ||
+      !takenAt(l.path)(kind, field)
         ? [{ value: String(i), label: controlLevelLabel(l) }]
         : [],
     ),
@@ -346,63 +298,43 @@
   // so the runtime rejects the second. The choices on offer avoid it; this catches the rest, such
   // as the canvas changing while the dialog is open.
   let levelConflict = $derived(
-    !needsField || field ? takenHere(kind, field) : "",
-  );
-  // A swap to a field a widget already shows would show it twice. The runtime rejects that control
-  // on the widget itself; under a control of an enclosing level, the widget keeps its own field.
-  let repeated = $derived(
-    isSwap && field
-      ? findRepeatedOption(
-          $parsedContent,
-          level.path,
-          kind,
-          field,
-          resolvedOptions,
-          controlName,
-        )
-      : null,
+    !isFilter || field ? takenHere(kind, field) : "",
   );
 
-  let nameError = $derived(
-    name && !NAME_REGEX.test(name)
-      ? m.canvas_control_dialog_invalid_name()
+  let optionsError = $derived(
+    !isFilter && resolvedOptions.length < 1
+      ? m.canvas_control_dialog_need_option()
       : "",
   );
-  let optionsError = $derived.by(() => {
-    if ((isSwap || isSlot) && resolvedOptions.length < 2) {
-      return m.canvas_control_dialog_need_two_options();
-    }
-    if (!isSwap && !isFilter && resolvedOptions.length < 1) {
-      return m.canvas_control_dialog_need_option();
-    }
-    return "";
-  });
-  let onItem = $derived(level.kind === "item");
   let valid = $derived(
-    (!needsField || !!field) &&
-      !nameError &&
-      !optionsError &&
-      !(onItem && repeated) &&
-      !levelConflict &&
-      // On a widget, a swap of a field it doesn't show would change nothing.
-      !(onItem && affected === 0),
+    (!isFilter || !!field) && !optionsError && !levelConflict,
   );
 
   function setKind(next: string) {
     kind = next as EditableControlKind;
-    // Fields and options of one kind mean nothing to another.
-    field = "";
-    options = [];
+    // A dimension or the options of one kind mean nothing to another.
+    setField("");
     defaultValue = "";
-    if (kind === ControlKind.Slot && freeSlotTargets[0]) {
-      setSlotTarget(freeSlotTargets[0].target);
-    }
+    options =
+      kind === ControlKind.TimeRange
+        ? startingTimeRanges(timePresets.ranges)
+        : kind === ControlKind.TimeGrain
+          ? timePresets.grains
+          : [];
   }
 
-  // Viewers start from the fields the widget shows, so those are offered by default.
-  function setSlotTarget(target: string) {
-    field = target;
-    options = component ? slotFields(get(component.specStore), target) : [];
+  function setField(next: string) {
+    field = next;
+    // Values of one dimension mean nothing to another.
+    allowedValues = [];
+    defaultValues = [];
+  }
+
+  function setAllowedValues(next: string[]) {
+    allowedValues = next;
+    if (next.length) {
+      defaultValues = defaultValues.filter((v) => next.includes(v));
+    }
   }
 
   function toggleOption(value: string, checked: boolean) {
@@ -417,19 +349,21 @@
     onSave(
       {
         kind,
-        field: needsField ? field : "",
+        field: isFilter ? field : "",
         options: resolvedOptions,
         default: isFilter
-          ? splitList(defaultText)
+          ? holdsSeveral
+            ? defaultValues
+            : defaultValues.slice(0, 1)
           : defaultValue
             ? [defaultValue]
             : [],
-        multiple: (isFilter && multiple && !singleSelect) || isSlot,
-        display: display === "buttons" || display === "dropdown" ? display : "",
+        multiple: holdsSeveral,
         label: label.trim(),
-        name: name.trim(),
+        name: seed.initial?.name ?? "",
       },
       level.path,
+      (widgets ?? []).filter((w) => !follows(w)).map((w) => w.path),
     );
   }
 </script>
@@ -458,8 +392,12 @@
           size="md"
           sameWidth
           full
-          bind:value={levelIndex}
+          value={levelIndex}
           options={levelOptions}
+          onChange={(value) => {
+            levelIndex = value;
+            followChoices = {};
+          }}
         />
       {/if}
 
@@ -474,56 +412,21 @@
         onChange={setKind}
       />
 
-      {#if isSlot}
-        <Select
-          id="canvas-control-slot"
-          label={m.canvas_control_dialog_slot_target()}
-          size="md"
-          sameWidth
-          full
-          value={field}
-          options={freeSlotTargets.map((t) => ({
-            value: t.target,
-            label: t.label,
-          }))}
-          onChange={setSlotTarget}
-        />
-      {:else if needsField}
+      {#if isFilter}
         <Select
           id="canvas-control-field"
-          label={kind === ControlKind.Measure
-            ? m.canvas_control_dialog_field_measure()
-            : kind === ControlKind.Dimension
-              ? m.canvas_control_dialog_field_dimension()
-              : m.canvas_control_dialog_field_filter()}
+          label={m.canvas_control_dialog_field_filter()}
           size="md"
           sameWidth
           full
           enableSearch
-          bind:value={field}
-          options={freeFieldOptions}
+          value={field}
+          options={dimensionOptions}
+          onChange={setField}
         />
       {/if}
 
       {#if isFilter}
-        <Input
-          id="canvas-control-values"
-          capitalizeLabel={false}
-          size="md"
-          label={m.canvas_control_dialog_allowed_values()}
-          hint={m.canvas_control_dialog_allowed_values_hint()}
-          optional
-          bind:value={valuesText}
-        />
-        <Input
-          id="canvas-control-default-values"
-          capitalizeLabel={false}
-          size="md"
-          label={m.canvas_control_dialog_default()}
-          hint={m.canvas_control_dialog_default_filter_hint()}
-          optional
-          bind:value={defaultText}
-        />
         <div class="flex flex-col gap-y-1">
           <div class="flex items-center gap-x-2">
             <Switch
@@ -543,67 +446,61 @@
             </span>
           {/if}
         </div>
+        <DimensionValuesInput
+          id="canvas-control-values"
+          label={m.canvas_control_dialog_allowed_values()}
+          hint={m.canvas_control_dialog_allowed_values_hint()}
+          placeholder={m.canvas_control_dialog_allowed_values_any()}
+          values={allowedValues}
+          dimension={field}
+          metricsViewNames={valueViews}
+          {timeStart}
+          {timeEnd}
+          onChange={setAllowedValues}
+        />
+        <DimensionValuesInput
+          id="canvas-control-default-values"
+          label={m.canvas_control_dialog_default()}
+          hint={m.canvas_control_dialog_default_filter_hint()}
+          placeholder={m.canvas_control_dialog_default_none()}
+          values={holdsSeveral ? defaultValues : defaultValues.slice(0, 1)}
+          multiple={holdsSeveral}
+          dimension={field}
+          metricsViewNames={valueViews}
+          choices={allowedValues}
+          {timeStart}
+          {timeEnd}
+          onChange={(values) => (defaultValues = values)}
+        />
       {:else}
         <div class="flex flex-col gap-y-1">
           <InputLabel
             id="canvas-control-options"
             capitalize={false}
-            label={isSlot
-              ? m.canvas_control_dialog_options_slot()
-              : kind === ControlKind.Measure
-                ? m.canvas_control_dialog_options_measure()
-                : kind === ControlKind.Dimension
-                  ? m.canvas_control_dialog_options_dimension()
-                  : kind === ControlKind.TimeRange
-                    ? m.canvas_control_dialog_options_time_range()
-                    : m.canvas_control_dialog_options_time_grain()}
+            label={kind === ControlKind.TimeRange
+              ? m.canvas_control_dialog_options_time_range()
+              : m.canvas_control_dialog_options_time_grain()}
           />
           <div
             class="checklist"
             role="group"
             aria-label={m.canvas_control_dialog_options()}
           >
-            {#each checklist as option (option.value)}
-              {@const isDefaultField = isSwap && option.value === field}
+            {#each presets as option (option)}
               <Checkbox
-                id="canvas-control-option-{option.value}"
-                label={option.label}
+                id="canvas-control-option-{option}"
+                label={controlOptionLabel({ kind }, option, (name) => name)}
                 labelClass="text-xs"
-                checked={isDefaultField || options.includes(option.value)}
-                disabled={isDefaultField}
+                checked={options.includes(option)}
                 onCheckedChange={(checked) =>
-                  toggleOption(option.value, checked === true)}
+                  toggleOption(option, checked === true)}
               />
-            {:else}
-              <span class="text-xs text-fg-secondary">
-                {m.canvas_control_dialog_no_fields()}
-              </span>
             {/each}
           </div>
           {#if optionsError}
             <!-- Saving waits for this, so it reads as an error. -->
             <span class="text-xs text-destructive" role="alert">
               {optionsError}
-            </span>
-          {/if}
-          {#if isSlot}
-            <span class="text-xs text-fg-secondary">
-              {m.canvas_control_dialog_slot_hint()}
-            </span>
-          {/if}
-          {#if repeated && onItem}
-            <span class="text-xs text-destructive" role="alert">
-              {m.canvas_control_dialog_repeated({
-                field: fields.get(repeated.option) ?? repeated.option,
-                item: repeated.item,
-              })}
-            </span>
-          {:else if repeated}
-            <span class="text-xs text-fg-secondary">
-              {m.canvas_control_dialog_repeated_kept({
-                field: fields.get(repeated.option) ?? repeated.option,
-                item: repeated.item,
-              })}
             </span>
           {/if}
         </div>
@@ -620,23 +517,21 @@
           />
         {/if}
 
-        {#if !isSwap && !isSlot}
-          <Select
-            id="canvas-control-default"
-            label={m.canvas_control_dialog_default()}
-            size="md"
-            sameWidth
-            full
-            value={resolvedOptions.includes(defaultValue) ? defaultValue : ""}
-            placeholder={m.canvas_inherit_from_canvas()}
-            clearable
-            options={resolvedOptions.map((value) => ({
-              value,
-              label: controlOptionLabel({ kind }, value, (name) => name),
-            }))}
-            onChange={(value) => (defaultValue = value)}
-          />
-        {/if}
+        <Select
+          id="canvas-control-default"
+          label={m.canvas_control_dialog_default()}
+          size="md"
+          sameWidth
+          full
+          value={resolvedOptions.includes(defaultValue) ? defaultValue : ""}
+          placeholder={m.canvas_inherit_from_canvas()}
+          clearable
+          options={resolvedOptions.map((value) => ({
+            value,
+            label: controlOptionLabel({ kind }, value, (name) => name),
+          }))}
+          onChange={(value) => (defaultValue = value)}
+        />
       {/if}
 
       {#if levelConflict}
@@ -646,70 +541,52 @@
             name: levelConflict,
           })}
         </p>
-      {:else if affected !== null}
-        <p
-          class="text-xs"
-          class:text-fg-secondary={affected > 0}
-          title={allAffectedNames || undefined}
-        >
-          {affected > 0
-            ? m.canvas_control_dialog_affects({
-                count: affected,
-                names: affectedNames,
-              })
-            : isSwap
-              ? m.canvas_control_dialog_affects_none()
+      {:else if widgets && affected !== null}
+        <div class="flex flex-col gap-y-1">
+          <span class="text-xs" class:text-fg-secondary={affected > 0}>
+            {widgets.length > 0
+              ? m.canvas_control_dialog_affects({ count: affected })
               : isFilter
                 ? m.canvas_control_dialog_affects_none_filter()
                 : m.canvas_control_dialog_affects_none_time()}
-        </p>
+          </span>
+          {#if widgets.length}
+            <div
+              class="checklist"
+              role="group"
+              aria-label={m.canvas_control_dialog_widgets()}
+            >
+              {#each widgets as widget (widget.path.join("/"))}
+                {@const title = widgetTitle(widget)}
+                {#if level.kind === "item"}
+                  <span class="text-xs">{title}</span>
+                {:else if widget.hasOwn}
+                  <span class="text-xs text-fg-secondary">
+                    {m.canvas_control_dialog_widget_own({ title })}
+                  </span>
+                {:else}
+                  <Checkbox
+                    id="canvas-control-widget-{widget.path.join('-')}"
+                    label={title}
+                    labelClass="text-xs"
+                    checked={follows(widget)}
+                    onCheckedChange={(checked) =>
+                      (followChoices[widget.path.join("/")] = checked === true)}
+                  />
+                {/if}
+              {/each}
+            </div>
+          {/if}
+        </div>
       {/if}
 
-      <div class="grid gap-x-3" class:grid-cols-2={!isSlot}>
-        <!-- The Select next to it puts its label further from its field. -->
-        <Input
-          id="canvas-control-label"
-          capitalizeLabel={false}
-          size="md"
-          labelGap={2}
-          label={m.canvas_control_dialog_label()}
-          optional
-          bind:value={label}
-        />
-        {#if !isSlot}
-          <Select
-            id="canvas-control-display"
-            label={m.canvas_control_dialog_display()}
-            size="md"
-            sameWidth
-            full
-            bind:value={display}
-            options={[
-              { value: "auto", label: m.canvas_control_dialog_display_auto() },
-              {
-                value: "buttons",
-                label: m.canvas_control_dialog_display_buttons(),
-              },
-              {
-                value: "dropdown",
-                label: m.canvas_control_dialog_display_dropdown(),
-              },
-            ]}
-          />
-        {/if}
-      </div>
-
       <Input
-        id="canvas-control-name"
+        id="canvas-control-label"
         capitalizeLabel={false}
         size="md"
-        fontFamily="var(--font-mono, monospace)"
-        label={m.canvas_control_dialog_name()}
-        hint={m.canvas_control_dialog_name_hint()}
-        errors={nameError || undefined}
-        alwaysShowError
+        label={m.canvas_control_dialog_label()}
         optional
-        bind:value={name}
+        bind:value={label}
       />
     </div>
 

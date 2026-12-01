@@ -31,10 +31,10 @@
   <h2>{tab.displayName}</h2>
 </section>
 
-<!-- The viewer controls of the tab group and of this tab, as text. -->
+<!-- The tab's viewer controls, as text. -->
 <CanvasPdfExportControls
   {canvasEntity}
-  scopes={[[groupName], [groupName, tab.name]]}
+  scope={[groupName, tab.name]}
   {maxWidth}
 />
 

@@ -1,18 +1,22 @@
 import { goto } from "$app/navigation";
 import type { V1CanvasSpec } from "@rilldata/web-common/runtime-client";
-import { derived, get, readable, writable, type Readable } from "svelte/store";
+import { derived, readable, writable, type Readable } from "svelte/store";
 import {
   collectControls,
   CONTROL_URL_PREFIX,
   controlsForPath,
-  lockedControlValue,
   parseControlValue,
   serializeControlValue,
   type AppliedControl,
-  type ControlValue,
-  type LockedControls,
+  type ControlState,
   type ResolvedControl,
 } from "./controls";
+
+/** What a viewer did with the controls, for usage tracking. A reset has no single control. */
+export type ControlUse = (
+  action: "change" | "reset",
+  control?: ResolvedControl,
+) => void;
 
 /**
  * Holds the viewer controls of a canvas and their values. The URL is the source of truth:
@@ -23,8 +27,6 @@ export class ControlsManager {
   readonly all: Readable<AppliedControl[]>;
   /** Controls whose value differs from their default. */
   readonly changed: Readable<AppliedControl[]>;
-  /** URL keys of controls whose URL value wasn't allowed, so their default applies. */
-  readonly invalid: Readable<string[]>;
 
   /** URL key of the control the viewer is pointing at, so the widgets it changes can show it. */
   readonly hovered = writable<string | null>(null);
@@ -43,8 +45,8 @@ export class ControlsManager {
      * controls that were just reset, so it must learn the new state first.
      */
     private readonly onNavigate: (search: string) => void = () => {},
-    /** Values the embedding page fixed. They win over the URL, and viewers can't change them. */
-    private readonly locked: LockedControls = {},
+    /** Called when a viewer changes or resets controls. */
+    private readonly onUse: ControlUse = () => {},
   ) {
     const noParams = new URLSearchParams();
     this.searchParams = derived(
@@ -53,59 +55,42 @@ export class ControlsManager {
     );
     searchParams = this.searchParams;
     this.all = derived([spec, searchParams], ([$spec, $params]) =>
-      collectControls($spec).map((c) => apply(c, $params, locked)),
+      collectControls($spec).map((c) => apply(c, $params)),
     );
     this.changed = derived([spec, searchParams], ([$spec, $params]) =>
       collectControls($spec)
         .filter((c) => {
-          if (lockedControlValue(locked, c.urlKey) !== null) return false;
           const raw = $params.get(c.urlKey);
           if (raw === null) return false;
-          const { values, valid } = parseControlValue(c.control, raw);
-          return (
-            valid && serializeControlValue(c.control, values) !== undefined
-          );
+          const { valid, ...state } = parseControlValue(c.control, raw);
+          return valid && serializeControlValue(c.control, state) !== undefined;
         })
-        .map((c) => apply(c, $params, locked)),
-    );
-    this.invalid = derived([spec, searchParams], ([$spec, $params]) =>
-      collectControls($spec)
-        .filter(
-          (c) =>
-            lockedControlValue(locked, c.urlKey) === null &&
-            !parseControlValue(c.control, $params.get(c.urlKey)).valid,
-        )
-        .map((c) => c.urlKey),
+        .map((c) => apply(c, $params)),
     );
   }
 
   /**
-   * The controls in effect for the item at a YAML path, nearest level first.
+   * The controls in effect for the item at a YAML path: its own, then its container's or tab's.
    * The path is read on every evaluation, since an item's path changes when rows move.
    */
   forPath(getPath: () => (string | number)[]): Readable<AppliedControl[]> {
     return derived([this.spec, this.searchParams], ([$spec, $params]) =>
-      controlsForPath($spec, getPath()).map((c) =>
-        apply(c, $params, this.locked),
-      ),
+      controlsForPath($spec, getPath()).map((c) => apply(c, $params)),
     );
   }
 
-  /** Sets a control's values. Null resets it to its default. */
-  set(control: ResolvedControl, values: ControlValue[] | null) {
+  /** Sets what a control is set to. Null values and no filter mean it isn't set. */
+  set(control: ResolvedControl, state: ControlState) {
     if (typeof window === "undefined") return;
-    if (lockedControlValue(this.locked, control.urlKey) !== null) return;
     const params = new URLSearchParams(window.location.search);
-    const raw = serializeControlValue(control.control, values);
-    // An empty string is a value: the viewer cleared a control whose default isn't empty.
+    const before = params.toString();
+    const raw = serializeControlValue(control.control, state);
     if (raw === undefined) params.delete(control.urlKey);
     else params.set(control.urlKey, raw);
+    // A filter chip also reports when it closes without a change.
+    if (params.toString() === before) return;
+    this.onUse("change", control);
     this.navigate(params);
-  }
-
-  /** Resets every control to its default. Other URL state is left as it is. */
-  resetAll() {
-    this.reset(get(this.all).map((c) => c.urlKey));
   }
 
   /** Resets the controls with these URL keys to their defaults, e.g. those of one level's bar. */
@@ -113,31 +98,43 @@ export class ControlsManager {
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
     for (const urlKey of urlKeys) params.delete(urlKey);
+    this.onUse("reset");
     this.navigate(params);
   }
 
   /**
    * Drops the URL values of controls that an edit of the canvas removed or changed: a removed
    * control leaves nothing behind in the URL, or in the last-visited state the preview restores,
-   * and an edited one starts from its new default.
+   * and an edited one starts from its new default. `also` names more controls to drop, e.g. the
+   * ones whose values were just saved as their defaults.
    */
   forgetEdited(
     previous: V1CanvasSpec | undefined,
     next: V1CanvasSpec | undefined,
+    also: string[] = [],
   ) {
-    if (!previous || !next || typeof window === "undefined") return;
+    if (!previous || !next) return;
     const definitions = new Map(
       collectControls(next).map((c) => [c.urlKey, JSON.stringify(c.control)]),
     );
+    this.forget([
+      ...also,
+      ...collectControls(previous)
+        .filter((c) => definitions.get(c.urlKey) !== JSON.stringify(c.control))
+        .map((c) => c.urlKey),
+    ]);
+  }
+
+  /**
+   * Drops the URL values of these controls after an edit of the canvas. The edit didn't come from
+   * the viewer: no history entry, and the editor keeps its focus.
+   */
+  forget(urlKeys: string[]) {
+    if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
-    const stale = collectControls(previous).filter(
-      (c) =>
-        params.has(c.urlKey) &&
-        definitions.get(c.urlKey) !== JSON.stringify(c.control),
-    );
+    const stale = urlKeys.filter((key) => params.has(key));
     if (!stale.length) return;
-    for (const c of stale) params.delete(c.urlKey);
-    // The edit didn't come from the viewer: no history entry, and the editor keeps its focus.
+    for (const key of stale) params.delete(key);
     this.navigate(params, {
       replaceState: true,
       keepFocus: true,
@@ -156,18 +153,9 @@ export class ControlsManager {
   }
 }
 
-function apply(
-  c: ResolvedControl,
-  params: URLSearchParams,
-  locked: LockedControls,
-): AppliedControl {
-  const lockedValue = lockedControlValue(locked, c.urlKey);
-  return {
-    ...c,
-    values: parseControlValue(c.control, lockedValue ?? params.get(c.urlKey))
-      .values,
-    locked: lockedValue !== null,
-  };
+function apply(c: ResolvedControl, params: URLSearchParams): AppliedControl {
+  const { values, filter } = parseControlValue(c.control, params.get(c.urlKey));
+  return { ...c, values, filter };
 }
 
 export { CONTROL_URL_PREFIX };

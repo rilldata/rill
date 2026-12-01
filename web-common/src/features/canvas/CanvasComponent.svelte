@@ -3,8 +3,8 @@
   import { onMount } from "svelte";
   import Toolbar from "./Toolbar.svelte";
   import ControlBar from "./controls/ControlBar.svelte";
-  import { slotFields, specUsesField } from "./controls/apply-fields";
-  import { ControlKind } from "./controls/controls";
+  import { propertyFields } from "./controls/apply-fields";
+  import { ControlKind, controlAppliesTo } from "./controls/controls";
   import { controlLevelsForItem } from "./controls/control-edit";
   import AddControlDialog from "./controls/editor/AddControlDialog.svelte";
   import CanvasComponentPngDialog from "./export/CanvasComponentPngDialog.svelte";
@@ -88,36 +88,46 @@
 
   $: allowBorder = !hideBorder.has(renderer);
 
-  // The menu's "Add control" opens the control dialog for this widget, with the levels
-  // around it to choose from. Widgets referencing a component file and widgets without a
+  // The menu's "Add control" opens the dialog for a filter or time control on this widget, or
+  // on its container or tab. Widgets referencing a component file and widgets without a
   // metrics view don't offer it, as in the inspector.
   $: canAddControl =
     editable && renderer !== "component_ref" && !!component.metricsViewName;
   let addingControl = false;
 
-  // The item's own viewer controls show above it. Controls of the enclosing levels show on those levels.
-  // A slot control knows the fields the widget's YAML sets there, which it shows on its default.
-  $: ({ controls: controlsStore } = component);
+  // The item's own viewer controls show above it; those of its container or tab show there.
+  // A field picker knows the fields the widget's YAML sets there, which it shows on its default.
+  // One that offers a single field leaves viewers nothing to choose, so it stays hidden.
+  $: ({ controls: controlsStore, specStore } = component);
   $: ownControls = $controlsStore
-    .filter((c) => c.level === "item" && !c.locked)
+    .filter(
+      ({ level, control: { kind, multiple, options = [] } }) =>
+        level === "item" &&
+        (kind !== ControlKind.Property || multiple || options.length > 1),
+    )
     .map((c) =>
-      c.control.kind === ControlKind.Slot
-        ? { ...c, shownValues: slotFields($specStore, c.control.target ?? "") }
+      c.control.kind === ControlKind.Property
+        ? {
+            ...c,
+            shownValues: propertyFields($specStore, c.control.target ?? ""),
+          }
         : c,
     );
 
-  // While a viewer points at a control of an enclosing level, the widgets it changes light up.
-  // A swap only changes widgets that show its field.
-  $: ({ hovered: hoveredControl } = component.parent.controls);
-  $: ({ specStore } = component);
+  // While a viewer points at a control of a container or tab, the widgets it changes light up.
+  $: ({
+    controls: { hovered: hoveredControl },
+    _metricsViews,
+  } = component.parent);
   $: controlHighlight =
     $hoveredControl !== null &&
     $controlsStore.some(
       (c) =>
         c.urlKey === $hoveredControl &&
-        ((c.control.kind !== ControlKind.Measure &&
-          c.control.kind !== ControlKind.Dimension) ||
-          specUsesField($specStore, c.control.target ?? "")),
+        controlAppliesTo(
+          c.control,
+          $_metricsViews[component.metricsViewName]?.state?.validSpec,
+        ),
     );
 </script>
 
@@ -159,6 +169,7 @@
             controls={ownControls}
             canvasEntity={component.parent}
             metricsViewName={component.metricsViewName}
+            timeFilters={component.localTimeFilterManager}
           />
         </div>
       {/if}
@@ -178,7 +189,6 @@
       get(component.parent.parsedContent),
       component.pathInYAML.slice(0, -1),
     )}
-    levelPath={component.pathInYAML.slice(0, -1)}
     metricsViewName={component.metricsViewName}
     onClose={() => (addingControl = false)}
   />

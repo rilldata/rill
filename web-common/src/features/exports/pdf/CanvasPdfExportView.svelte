@@ -55,7 +55,7 @@
       {:else if block.kind === "container"}
         <CanvasPdfExportControls
           {canvasEntity}
-          scopes={[[block.container.name]]}
+          scope={[block.container.name]}
           maxWidth={width}
         />
         <StaticRowsBlock

@@ -386,32 +386,27 @@ The item is only shown to viewers for whom it evaluates to true. */
   conditionExpression?: string;
   /** Stable identifier of the item, used for URL state. Required when the item declares controls. */
   name?: string;
-  /** Viewer controls declared on this level. */
+  /** Viewer controls that apply to this item only. */
   controls?: V1CanvasControl[];
-  /** If true, the item ignores every control declared on an enclosing level. */
+  /** If true, the item ignores every control declared on its container or tab. */
   ignoreAllControls?: boolean;
-  /** Names of enclosing controls the item ignores. */
+  /** Names of the controls of its container or tab that the item ignores.
+A name that matches no control there has no effect. */
   ignoreControls?: string[];
 }
 
-export type V1CanvasControlFields = { [key: string]: string };
-
-/** A viewer-adjustable setting declared on a canvas, container, tab group, tab or item. */
+/** A viewer-adjustable setting declared on an item, a container or a tab. */
 export interface V1CanvasControl {
   /** URL key of the control; unique within the list it is declared in. */
   name?: string;
-  /** One of: "measure", "dimension", "slot", "filter", "time_range", "time_grain". */
+  /** One of: "property", "filter", "time_range", "time_grain". Property controls can only be declared on an item. */
   kind?: string;
-  /** The swapped field name, the renderer property path (slot), or the dimension name (filter). */
+  /** The renderer property path (property) or the dimension name (filter). */
   target?: string;
   label?: string;
   options?: string[];
   default?: string[];
   multiple?: boolean;
-  /** One of: "dropdown", "buttons". Empty means it is chosen automatically. */
-  display?: string;
-  /** For filters: the dimension's name per metrics view, when it differs from the target. */
-  fields?: V1CanvasControlFields;
 }
 
 export type V1CanvasPresetFilterExpr = {
@@ -440,7 +435,7 @@ a tab's rows never contain a nested tab_group. */
   /** Templated boolean expression from the tab's `if` property.
 The tab is only shown to viewers for whom it evaluates to true. */
   conditionExpression?: string;
-  /** Viewer controls declared on this level. */
+  /** Viewer controls that apply to every item in the tab. */
   controls?: V1CanvasControl[];
 }
 
@@ -450,8 +445,6 @@ Defaults to "group-<index>" if not provided in the canvas YAML. */
   name?: string;
   /** Tabs in the group. A group always has at least one tab. */
   tabs?: V1CanvasTab[];
-  /** Viewer controls declared on this level. */
-  controls?: V1CanvasControl[];
 }
 
 export interface V1CanvasContainer {
@@ -461,8 +454,10 @@ Defaults to "container-<index>" if not provided in the canvas YAML. */
   /** Rows in the container. These are always plain rows;
 a container never holds a tab group or another container. */
   rows?: V1CanvasRow[];
-  /** Viewer controls declared on this level. */
+  /** Viewer controls that apply to every item in the container. */
   controls?: V1CanvasControl[];
+  /** If true, viewers see a frame around the container's controls and rows. */
+  frame?: boolean;
 }
 
 export interface V1CanvasRow {
@@ -518,8 +513,6 @@ Selecting a value replaces the current one, and the filter cannot exclude values
   annotations?: Record<string, string>;
   /** Suggested prompts configured by the project author, shown as starters in the AI chat. */
   aiPrompts?: V1AIPrompt[];
-  /** Viewer controls declared on this level. */
-  controls?: V1CanvasControl[];
 }
 
 export interface V1CanvasState {

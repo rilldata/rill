@@ -3,6 +3,7 @@
   import * as Dialog from "@rilldata/web-common/components/dialog";
   import Checkbox from "@rilldata/web-common/components/forms/Checkbox.svelte";
   import type { BaseCanvasComponent } from "@rilldata/web-common/features/canvas/components/BaseCanvasComponent";
+  import { componentText } from "@rilldata/web-common/features/canvas/controls/control-labels";
   import { hideBorder } from "@rilldata/web-common/features/canvas/layout-util";
   import ReadonlyFilters from "@rilldata/web-common/features/dashboards/filters/ReadonlyFilters.svelte";
   import ThemeProvider from "@rilldata/web-common/features/dashboards/ThemeProvider.svelte";
@@ -71,9 +72,7 @@
   );
   // A component reference's spec carries its param bindings, so `title` may be any scalar.
   let exportTitle = $derived(
-    (typeof $spec?.title === "string" && $spec.title) ||
-      $titleStore ||
-      component.id,
+    componentText(component, $spec?.title) || $titleStore || component.id,
   );
   const generatedTime = new Date().toISOString();
 

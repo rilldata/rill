@@ -15,7 +15,7 @@
   export let navigationEnabled: boolean = true;
   export let activeComponentId: string | null = null;
   export let onSelect: ((tabName: string) => void) | undefined = undefined;
-  // Set to show the viewer controls of the group and of its active tab.
+  // Set to show the viewer controls of the active tab.
   export let canvasEntity: CanvasEntity | undefined = undefined;
 
   $: tabs = group.tabs;
@@ -35,14 +35,8 @@
   <ItemWrapper fitContent zIndex={0}>
     <div class="tab-group-region">
       <CanvasTabStrip {group} {maxWidth} {onSelect} />
-      {#if canvasEntity}
-        <LevelControls
-          {canvasEntity}
-          scopes={[
-            [group.name],
-            ...(activeTab ? [[group.name, activeTab.name]] : []),
-          ]}
-        />
+      {#if canvasEntity && activeTab}
+        <LevelControls {canvasEntity} scope={[group.name, activeTab.name]} />
       {/if}
 
       {#if activeTab && activeRows}

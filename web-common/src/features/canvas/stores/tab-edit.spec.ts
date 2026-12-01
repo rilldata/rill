@@ -61,8 +61,8 @@ rows:
           - items:
               - name: chart
                 controls:
-                  - measure: total_bids
-                    options: [total_bids, spend]
+                  - time: grain
+                    options: [day, week]
                 component: b
               - component: c
 `);

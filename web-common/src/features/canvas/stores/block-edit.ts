@@ -432,7 +432,8 @@ function newBlockName(doc: Document, kind: BlockKind): string {
  * Replace the block at the top-level index with the rows at rowsPath inside it (a
  * container's rows, or one tab's), so no layout is lost. Each row keeps the visibility of
  * the elements it leaves (the container's `if`, or the tab group's and the tab's), combined
- * with its own, so content hidden from some viewers stays hidden from them.
+ * with its own, so content hidden from some viewers stays hidden from them. The viewer controls
+ * of the container or tab go with it, and its items stop opting out of them.
  * Returns the number of rows put in the block's place, or -1 if the entry is not a block.
  */
 export function unwrapRows(
@@ -454,6 +455,16 @@ export function unwrapRows(
       if (!row) continue;
       const condition = combineConditions(...conditions, row.get("if"));
       setInMapBeforeContent(doc, row, "if", condition);
+    }
+  }
+
+  // The items leave the container or tab whose controls their `ignore_controls` named.
+  // Shared (anchored) maps are left alone; a stale name has no effect.
+  for (const row of unwrapped) {
+    const items = isMap(row) && !row.anchor ? row.get("items") : undefined;
+    if (!isSeq(items)) continue;
+    for (const item of items.items) {
+      if (isMap(item) && !item.anchor) item.delete("ignore_controls");
     }
   }
 

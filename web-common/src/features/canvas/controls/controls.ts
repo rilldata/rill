@@ -1,25 +1,36 @@
+import { getFiltersFromText } from "@rilldata/web-common/features/dashboards/filters/dimension-filters/dimension-search-text-utils";
+import {
+  createInExpression,
+  isSubqueryExpression,
+  maybeConvertEqualityToInExpressions,
+} from "@rilldata/web-common/features/dashboards/stores/filter-utils";
+import { convertExpressionToFilterParam } from "@rilldata/web-common/features/dashboards/url-state/filters/converters";
 import { DateTimeUnitToV1TimeGrain } from "@rilldata/web-common/lib/time/new-grains";
-import type {
-  V1CanvasControl,
-  V1CanvasRow,
-  V1CanvasSpec,
-  V1TimeGrain,
+import {
+  V1Operation,
+  type V1CanvasControl,
+  type V1CanvasRow,
+  type V1CanvasSpec,
+  type V1Expression,
+  type V1MetricsViewSpec,
+  type V1TimeGrain,
 } from "@rilldata/web-common/runtime-client";
 import type { DateTimeUnit } from "luxon";
 
 /**
  * Viewer controls of a canvas: which controls apply to which item, and how their values are
- * stored in the URL. A control is declared on the canvas, a container, a tab group, a tab or
- * an item, and applies to the item it is declared on or to every item nested under its level.
+ * stored in the URL. A control is declared on an item, a container or a tab. A property control
+ * lets viewers pick the fields of one property of its item; a filter or time control applies to
+ * its item, or to every item in its container or tab.
  *
- * The runtime implements the same scope rules in runtime/canvas/controls.go
- * (ResolveItemControls); keep them in sync.
+ * One rule decides what a widget shows when the same thing is set at several levels: the nearest
+ * level that sets it wins. A widget's own control replaces its container's or tab's, and a
+ * control that is set replaces what the filter bar sets for the same dimension, time range or
+ * grain. A control that isn't set leaves the widgets on what they would show without it.
  */
 
 export const ControlKind = {
-  Measure: "measure",
-  Dimension: "dimension",
-  Slot: "slot",
+  Property: "property",
   Filter: "filter",
   TimeRange: "time_range",
   TimeGrain: "time_grain",
@@ -28,49 +39,47 @@ export const ControlKind = {
 /** URL params that hold control values start with this prefix. */
 export const CONTROL_URL_PREFIX = "c.";
 
-export type ControlLevel = "canvas" | "container" | "group" | "tab" | "item";
+export type ControlLevel = "container" | "tab" | "item";
 
 export interface ResolvedControl {
   control: V1CanvasControl;
   level: ControlLevel;
-  /** Names of the level the control is declared on, outermost first. Empty for the canvas. */
+  /** Names of the level the control is declared on: [item], [container] or [tab group, tab]. */
   scope: string[];
+  /** The YAML path of that level, e.g. ["rows", 2] for a container. */
+  path: (string | number)[];
   /** The control's URL param, e.g. `c.deep_dive.publisher`. */
   urlKey: string;
-  /** What the control changes. Controls with the same target compete; the nearest wins. */
+  /** What the control changes. An item's own control wins over one of its container or tab with the same target. */
   targetKey: string;
 }
 
-/** A field name, time setting or raw primitive dimension value. */
-export type ControlValue = string | number | boolean | null;
-
-/** A control in effect for an item (null values mean its default applies). */
-export interface AppliedControl extends ResolvedControl {
-  values: ControlValue[] | null;
-  /**
-   * For a slot control: the fields the item's YAML sets there, which viewers see and start from
-   * while the control is on its default.
-   */
-  shownValues?: ControlValue[];
-  /** True when the embedding page fixed the control's value: viewers don't see or change it. */
-  locked?: boolean;
+/** A filter control's condition on its dimension, as the filter chip holds it. */
+export interface ControlFilter {
+  /** One condition on the control's dimension: IN, NIN, LIKE or NLIKE. */
+  expr: V1Expression;
+  /** Whether the values were given as a pasted list, which the chip shows in its "In list" mode. */
+  inList: boolean;
 }
 
-/**
- * Values fixed from outside the canvas (an embed's `locked_controls`), keyed by the control's
- * URL key with or without the `c.` prefix, in the URL value format.
- */
-export type LockedControls = Record<string, string>;
+/** What a control is set to. */
+export interface ControlState {
+  /**
+   * The fields or the time setting picked through a property or time control. Null while it
+   * isn't set: the widgets keep what their YAML says or what they inherit.
+   */
+  values: string[] | null;
+  /** A filter control's condition. Undefined while it isn't set: the widgets follow the filter bar. */
+  filter?: ControlFilter;
+}
 
-/** The fixed value for a control, or null if it isn't locked. */
-export function lockedControlValue(
-  locked: LockedControls,
-  urlKey: string,
-): string | null {
-  const key = Object.hasOwn(locked, urlKey)
-    ? urlKey
-    : urlKey.slice(CONTROL_URL_PREFIX.length);
-  return Object.hasOwn(locked, key) ? locked[key] : null;
+/** A control in effect for an item, with what it is set to. */
+export interface AppliedControl extends ResolvedControl, ControlState {
+  /**
+   * For a property control: the fields the item's YAML sets there, which viewers see and start
+   * from while the control is on its default.
+   */
+  shownValues?: string[];
 }
 
 /** Encodes one segment of a control's URL key, so a "." in a name isn't read as a separator. */
@@ -89,12 +98,14 @@ function resolve(
   control: V1CanvasControl,
   level: ControlLevel,
   scope: string[],
+  path: (string | number)[],
   singleSelect: ReadonlySet<string>,
 ): ResolvedControl {
   return {
     control: followSingleSelect(control, singleSelect),
     level,
     scope,
+    path,
     urlKey: controlUrlKey(scope, control.name ?? ""),
     targetKey: `${control.kind}:${control.target ?? ""}`,
   };
@@ -104,9 +115,12 @@ function resolveAll(
   controls: V1CanvasControl[] | undefined,
   level: ControlLevel,
   scope: string[],
+  path: (string | number)[],
   singleSelect: ReadonlySet<string>,
 ): ResolvedControl[] {
-  return (controls ?? []).map((c) => resolve(c, level, scope, singleSelect));
+  return (controls ?? []).map((c) =>
+    resolve(c, level, scope, path, singleSelect),
+  );
 }
 
 /**
@@ -119,11 +133,7 @@ function followSingleSelect(
   singleSelect: ReadonlySet<string>,
 ): V1CanvasControl {
   if (control.kind !== ControlKind.Filter || !control.multiple) return control;
-  const dimensions = [
-    control.target ?? "",
-    ...Object.values(control.fields ?? {}),
-  ];
-  if (!dimensions.some((d) => singleSelect.has(d))) return control;
+  if (!singleSelect.has(control.target ?? "")) return control;
   return { ...control, multiple: false, default: control.default?.slice(-1) };
 }
 
@@ -133,57 +143,63 @@ export function collectControls(
 ): ResolvedControl[] {
   if (!spec) return [];
   const singleSelect = new Set(spec.singleSelectFilters ?? []);
-  const res = resolveAll(spec.controls, "canvas", [], singleSelect);
-  const walk = (rows: V1CanvasRow[] | undefined) => {
-    for (const row of rows ?? []) {
-      const group = row.tabGroup;
-      if (group) {
-        const groupName = group.name ?? "";
-        res.push(
-          ...resolveAll(group.controls, "group", [groupName], singleSelect),
-        );
-        for (const tab of group.tabs ?? []) {
-          res.push(
-            ...resolveAll(
-              tab.controls,
-              "tab",
-              [groupName, tab.name ?? ""],
-              singleSelect,
-            ),
-          );
-          walk(tab.rows);
-        }
-      }
-      const container = row.container;
-      if (container) {
+  const res: ResolvedControl[] = [];
+  const addItems = (
+    rows: V1CanvasRow[] | undefined,
+    rowsPath: (string | number)[],
+  ) => {
+    (rows ?? []).forEach((row, r) => {
+      (row.items ?? []).forEach((item, i) => {
+        if (!item.name) return;
         res.push(
           ...resolveAll(
-            container.controls,
-            "container",
-            [container.name ?? ""],
+            item.controls,
+            "item",
+            [item.name],
+            [...rowsPath, r, "items", i],
             singleSelect,
           ),
         );
-        walk(container.rows);
-      }
-      for (const item of row.items ?? []) {
-        if (item.name) {
-          res.push(
-            ...resolveAll(item.controls, "item", [item.name], singleSelect),
-          );
-        }
-      }
-    }
+      });
+    });
   };
-  walk(spec.rows);
+  (spec.rows ?? []).forEach((row, r) => {
+    const { tabGroup, container } = row;
+    (tabGroup?.tabs ?? []).forEach((tab, t) => {
+      const path = ["rows", r, "tabs", t];
+      res.push(
+        ...resolveAll(
+          tab.controls,
+          "tab",
+          [tabGroup?.name ?? "", tab.name ?? ""],
+          path,
+          singleSelect,
+        ),
+      );
+      addItems(tab.rows, [...path, "rows"]);
+    });
+    if (container) {
+      res.push(
+        ...resolveAll(
+          container.controls,
+          "container",
+          [container.name ?? ""],
+          ["rows", r],
+          singleSelect,
+        ),
+      );
+      addItems(container.rows, ["rows", r, "rows"]);
+    }
+  });
+  addItems(spec.rows, ["rows"]);
   return res;
 }
 
 /**
  * The controls in effect for the item at the given YAML path
- * (e.g. ["rows", 2, "tabs", 0, "rows", 1, "items", 0, "bar_chart"]), nearest level first.
- * For each target only the nearest control is kept, and the item's `ignore_controls`
- * drops controls of the enclosing levels (never its own).
+ * (e.g. ["rows", 2, "tabs", 0, "rows", 1, "items", 0, "bar_chart"]): its own, then those of its
+ * container or tab. The item's own control wins over an enclosing one with the same target, and
+ * its `ignore_controls` drops enclosing controls (never its own).
  */
 export function controlsForPath(
   spec: V1CanvasSpec | undefined,
@@ -191,234 +207,196 @@ export function controlsForPath(
 ): ResolvedControl[] {
   if (!spec || path[0] !== "rows") return [];
   const singleSelect = new Set(spec.singleSelectFilters ?? []);
+  const block = spec.rows?.[Number(path[1])];
 
-  // Levels enclosing the item, outermost first.
-  const enclosing: ResolvedControl[][] = [
-    resolveAll(spec.controls, "canvas", [], singleSelect),
+  // The item's row, and the controls of the container or tab around it.
+  let row: V1CanvasRow | undefined;
+  let enclosing: ResolvedControl[] = [];
+  let i = 2;
+  if (path[2] === "tabs") {
+    const group = block?.tabGroup;
+    const tab = group?.tabs?.[Number(path[3])];
+    row = tab?.rows?.[Number(path[5])];
+    enclosing = resolveAll(
+      tab?.controls,
+      "tab",
+      [group?.name ?? "", tab?.name ?? ""],
+      path.slice(0, 4),
+      singleSelect,
+    );
+    i = 6;
+  } else if (path[2] === "rows") {
+    const container = block?.container;
+    row = container?.rows?.[Number(path[3])];
+    enclosing = resolveAll(
+      container?.controls,
+      "container",
+      [container?.name ?? ""],
+      path.slice(0, 2),
+      singleSelect,
+    );
+    i = 4;
+  } else {
+    row = block;
+  }
+  const item = path[i] === "items" ? row?.items?.[Number(path[i + 1])] : null;
+  if (!item) return [];
+
+  const own = item.name
+    ? resolveAll(
+        item.controls,
+        "item",
+        [item.name],
+        path.slice(0, i + 2),
+        singleSelect,
+      )
+    : [];
+  if (item.ignoreAllControls) return own;
+  const ignored = new Set(item.ignoreControls ?? []);
+  return [
+    ...own,
+    ...enclosing.filter(
+      (c) =>
+        !ignored.has(c.control.name ?? "") &&
+        !own.some((o) => o.targetKey === c.targetKey),
+    ),
   ];
-  let rows = spec.rows ?? [];
-  let i = 1;
-  for (;;) {
-    const row = rows[Number(path[i])];
-    if (!row) return [];
-    const next = path[i + 1];
-    if (next === "tabs") {
-      const group = row.tabGroup;
-      const tab = group?.tabs?.[Number(path[i + 2])];
-      if (!group || !tab) return [];
-      const groupName = group.name ?? "";
-      enclosing.push(
-        resolveAll(group.controls, "group", [groupName], singleSelect),
-      );
-      enclosing.push(
-        resolveAll(
-          tab.controls,
-          "tab",
-          [groupName, tab.name ?? ""],
-          singleSelect,
-        ),
-      );
-      rows = tab.rows ?? [];
-      i += 4; // row index, "tabs", tab index, "rows"
-      continue;
-    }
-    if (next === "rows") {
-      const container = row.container;
-      if (!container) return [];
-      enclosing.push(
-        resolveAll(
-          container.controls,
-          "container",
-          [container.name ?? ""],
-          singleSelect,
-        ),
-      );
-      rows = container.rows ?? [];
-      i += 2; // row index, "rows"
-      continue;
-    }
-    if (next !== "items") return [];
-    const item = row.items?.[Number(path[i + 2])];
-    if (!item) return [];
+}
 
-    const res: ResolvedControl[] = [];
-    const seen = new Set<string>();
-    const add = (c: ResolvedControl) => {
-      if (seen.has(c.targetKey)) return;
-      seen.add(c.targetKey);
-      res.push(c);
+/** What a control is set to when the URL doesn't set it. */
+export function defaultControlState(control: V1CanvasControl): ControlState {
+  const def = control.default ?? [];
+  if (control.kind === ControlKind.Filter) {
+    return {
+      values: null,
+      filter: def.length
+        ? { expr: createInExpression(control.target ?? "", def), inList: false }
+        : undefined,
     };
-    if (item.name) {
-      resolveAll(item.controls, "item", [item.name], singleSelect).forEach(add);
-    }
-    if (!item.ignoreAllControls) {
-      const ignored = new Set(item.ignoreControls ?? []);
-      for (const level of enclosing.reverse()) {
-        for (const c of level) {
-          if (!ignored.has(c.control.name ?? "")) add(c);
-        }
-      }
-    }
-    return res;
   }
-}
-
-/** The values a control has when the URL doesn't set it. Null means the items keep what their YAML says. */
-export function defaultControlValues(
-  control: V1CanvasControl,
-): string[] | null {
-  switch (control.kind) {
-    case ControlKind.Measure:
-    case ControlKind.Dimension:
-      return [control.target ?? ""];
-    case ControlKind.Slot:
-      return null;
-    case ControlKind.Filter:
-      return control.default ?? [];
-    default:
-      return control.default?.length ? control.default : null;
-  }
+  // A property control's default is the fields its item sets.
+  return {
+    values: control.kind !== ControlKind.Property && def.length ? def : null,
+  };
 }
 
 /**
- * How an empty-string value is written in a control's URL value, e.g. a dimension's blank
- * value. An empty param already means "cleared", so the empty string needs its own token:
- * two double quotes, which encodeURIComponent never produces for another value.
- */
-const EMPTY_VALUE_TOKEN = '""';
-
-/**
- * Parses a control's URL value. A missing param (null) means the default; an empty param means
- * the viewer cleared the control. Several values are comma-separated, each URI-encoded, with
- * the empty string written as `""`.
- * A value that the control doesn't allow is invalid, and the default applies instead.
+ * Parses a control's URL value. A missing param (null) means the default. A filter control's
+ * value is its condition in the filter bar's syntax, e.g. `publisher IN ('Acme','Globex')`, and
+ * an empty param means the viewer cleared it. The other kinds hold comma-separated values, each
+ * URI-encoded. A value the control doesn't allow is invalid, and the default applies instead.
  */
 export function parseControlValue(
   control: V1CanvasControl,
   raw: string | null,
-): { values: ControlValue[] | null; valid: boolean } {
-  if (raw === null)
-    return { values: defaultControlValues(control), valid: true };
+): ControlState & { valid: boolean } {
+  const fallback = defaultControlState(control);
+  if (raw === null) return { ...fallback, valid: true };
 
-  let values: ControlValue[];
+  if (control.kind === ControlKind.Filter) {
+    if (raw === "") return { values: null, valid: true };
+    const filter = parseControlFilter(control, raw);
+    return filter
+      ? { values: null, filter, valid: true }
+      : { ...fallback, valid: false };
+  }
+
+  let values: string[];
   try {
-    values =
-      raw === ""
-        ? []
-        : raw.split(",").map((v) => {
-            if (v === EMPTY_VALUE_TOKEN) return "";
-            // A colon is always escaped in string values, so it can tag typed filter values.
-            if (control.kind === ControlKind.Filter && v.startsWith(":")) {
-              const value: unknown = JSON.parse(decodeURIComponent(v.slice(1)));
-              if (
-                value === null ||
-                typeof value === "boolean" ||
-                (typeof value === "number" && Number.isFinite(value))
-              )
-                return value;
-              throw new Error("Invalid filter value");
-            }
-            return decodeURIComponent(v);
-          });
+    values = raw.split(",").map((v) => decodeURIComponent(v));
   } catch {
-    return { values: defaultControlValues(control), valid: false };
+    return { ...fallback, valid: false };
   }
-
-  // A filter that holds one value keeps the last of several, as a filter bar chip does once its
-  // dimension is single-select, e.g. after `filters.single_select` lists it.
-  if (
-    control.kind === ControlKind.Filter &&
-    !control.multiple &&
-    values.length > 1
-  ) {
-    values = values.slice(-1);
-  }
-
   const options = control.options ?? [];
   const allowed =
-    options.length === 0 ||
-    values.every((v) => typeof v === "string" && options.includes(v));
-  const countOk = control.multiple || values.length <= 1;
-  // Only a filter can be cleared: the other kinds always need a value.
-  const emptyOk = values.length > 0 || control.kind === ControlKind.Filter;
-  if (!allowed || !countOk || !emptyOk) {
-    return { values: defaultControlValues(control), valid: false };
-  }
-  return { values, valid: true };
+    !!raw &&
+    (options.length === 0 || values.every((v) => options.includes(v))) &&
+    (control.multiple || values.length === 1);
+  return allowed ? { values, valid: true } : { ...fallback, valid: false };
 }
 
-/** The URL value for a control, or undefined when the values are the default and the param is omitted. */
-export function serializeControlValue(
+/**
+ * A filter control's condition from its URL value: one IN, NIN, LIKE or NLIKE condition on the
+ * control's dimension. A control that holds one value takes a single included value, and keeps
+ * the last of several, as a filter bar chip does once its dimension is single-select.
+ */
+function parseControlFilter(
   control: V1CanvasControl,
-  values: ControlValue[] | null,
-): string | undefined {
-  if (values === null) return undefined;
-  const def = defaultControlValues(control);
+  raw: string,
+): ControlFilter | undefined {
+  const { expr, dimensionsWithInlistFilter } = getFiltersFromText(raw);
+  const conditions = expr.cond?.exprs ?? [];
+  if (expr.cond?.op !== V1Operation.OPERATION_AND || conditions.length !== 1) {
+    return undefined;
+  }
+  const condition = maybeConvertEqualityToInExpressions(conditions[0]);
+  const [field, ...operands] = condition.cond?.exprs ?? [];
+  const dimension = control.target;
   if (
-    def !== null &&
-    def.length === values.length &&
-    def.every((v, i) => v === values[i])
+    !dimension ||
+    field?.ident !== dimension ||
+    !operands.length ||
+    isSubqueryExpression(condition)
   ) {
     return undefined;
   }
-  return values
-    .map((v) =>
-      typeof v === "string"
-        ? v === ""
-          ? EMPTY_VALUE_TOKEN
-          : encodeURIComponent(v)
-        : `:${encodeURIComponent(JSON.stringify(v))}`,
-    )
-    .join(",");
+
+  const op = condition.cond?.op;
+  if (!control.multiple) {
+    if (op !== V1Operation.OPERATION_IN) return undefined;
+    const last = operands[operands.length - 1];
+    return { expr: createInExpression(dimension, [last.val]), inList: false };
+  }
+  switch (op) {
+    case V1Operation.OPERATION_IN:
+    case V1Operation.OPERATION_NIN:
+      return {
+        expr: condition,
+        inList: dimensionsWithInlistFilter.includes(dimension),
+      };
+    case V1Operation.OPERATION_LIKE:
+    case V1Operation.OPERATION_NLIKE:
+      return { expr: condition, inList: false };
+    default:
+      return undefined;
+  }
 }
 
-/**
- * The metrics views to read a filter control's values from. A control filters its target
- * dimension, or the dimension its `fields` maps a metrics view to. Values come from the views
- * that have the target itself if any do, otherwise from the mapped ones; either way only from
- * views that agree on the dimension's name, since one query set reads one dimension.
- */
-export function filterValueViews(
+/** The URL value for what a control is set to, or undefined when that is its default and the param is omitted. */
+export function serializeControlValue(
   control: V1CanvasControl,
-  views: string[],
-  hasDimension: (view: string, dimension: string) => boolean,
-): string[] {
-  const dimensionFor = (view: string) =>
-    control.fields?.[view] ?? control.target ?? "";
-  const candidates = views.filter((v) => hasDimension(v, dimensionFor(v)));
-  const pick =
-    candidates.find((v) => dimensionFor(v) === control.target) ?? candidates[0];
-  if (pick === undefined) return [];
-  return candidates.filter((v) => dimensionFor(v) === dimensionFor(pick));
+  state: ControlState,
+): string | undefined {
+  const def = defaultControlState(control);
+  if (control.kind === ControlKind.Filter) {
+    // An empty value says the viewer cleared a control whose default isn't empty.
+    const raw = filterParam(state.filter);
+    return raw === filterParam(def.filter) ? undefined : raw;
+  }
+  const { values } = state;
+  if (values === null || values.join("\n") === def.values?.join("\n")) {
+    return undefined;
+  }
+  return values.map((v) => encodeURIComponent(v)).join(",");
 }
 
-/**
- * An identity for comparing a selected value with an option. A number written as text, as in a
- * hand-written link or `locked_controls`, matches the dimension's raw number; null stays distinct
- * from the text "null".
- */
-export function controlValueKey(value: ControlValue): string {
-  return value === null ? "null:" : `value:${String(value)}`;
-}
-
-/**
- * Visible controls declared on the requested levels, shared by live and PDF renders.
- * A control is left out when a nearer one of the levels (a tab, under its tab group) declares a
- * control for the same target, since that one wins for the widgets shown there.
- */
-export function controlsForScopes(
-  controls: AppliedControl[],
-  scopes: string[][],
-): AppliedControl[] {
-  const keys = new Set(scopes.map((scope) => JSON.stringify(scope)));
-  const shown = controls.filter(
-    (c) => c.level !== "item" && !c.locked && keys.has(JSON.stringify(c.scope)),
+function filterParam(filter: ControlFilter | undefined): string {
+  if (!filter) return "";
+  const dimension = filter.expr.cond?.exprs?.[0]?.ident ?? "";
+  return convertExpressionToFilterParam(
+    filter.expr,
+    filter.inList ? [dimension] : [],
   );
-  return shown.filter(
-    (c) =>
-      !shown.some(
-        (d) => d.targetKey === c.targetKey && d.scope.length > c.scope.length,
-      ),
+}
+
+/** The controls declared on a container ([name]) or a tab ([tab group, tab]). */
+export function controlsForScope(
+  controls: AppliedControl[],
+  scope: string[],
+): AppliedControl[] {
+  const key = JSON.stringify(scope);
+  return controls.filter(
+    (c) => c.level !== "item" && JSON.stringify(c.scope) === key,
   );
 }
 
@@ -436,6 +414,20 @@ export function offeredTimeGrains(
     const v1Grain = DateTimeUnitToV1TimeGrain[grain as DateTimeUnit];
     return !!v1Grain && available.includes(v1Grain);
   });
+}
+
+/**
+ * Whether a control changes widgets on a metrics view: a filter needs its dimension there, and
+ * a time control a time dimension.
+ */
+export function controlAppliesTo(
+  control: V1CanvasControl,
+  metricsView: V1MetricsViewSpec | undefined,
+): boolean {
+  if (control.kind === ControlKind.Filter) {
+    return !!metricsView?.dimensions?.some((d) => d.name === control.target);
+  }
+  return !!metricsView?.timeDimension;
 }
 
 /** Metrics views of widgets to which each resolved control actually applies. */

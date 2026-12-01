@@ -1,204 +1,110 @@
 <script lang="ts">
   import * as DropdownMenu from "@rilldata/web-common/components/dropdown-menu";
-  import { DimensionFilterMode } from "@rilldata/web-common/features/dashboards/filters/dimension-filters/constants";
-  import { useDimensionSearch } from "@rilldata/web-common/features/dashboards/filters/dimension-filters/dimension-filter-values";
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
-  import { queryClient } from "@rilldata/web-common/lib/svelte-query/globalQueryClient";
-  import {
-    getQueryServiceMetricsViewAggregationQueryKey,
-    type V1Expression,
-  } from "@rilldata/web-common/runtime-client";
-  import { useRuntimeClient } from "@rilldata/web-common/runtime-client/v2";
   import { ChevronDown } from "lucide-svelte";
   import {
     controlLabel,
     controlOptionLabel,
     controlSummary,
+    inheritedOption,
   } from "./control-labels";
   import {
     ControlKind,
-    controlValueKey,
-    type ControlValue,
-    defaultControlValues,
+    serializeControlValue,
     type AppliedControl,
   } from "./controls";
 
-  // One viewer control: a button group for a short single choice, otherwise a dropdown.
+  // A field picker or a time control: a button group for a short single choice, otherwise a
+  // dropdown. Filter controls use the filter bar's chip (see FilterControl).
   let {
     control,
     fieldLabel,
-    metricsViewNames = [],
-    timeStart,
-    timeEnd,
-    filters = undefined,
+    inherited = undefined,
     onChange,
   }: {
     control: AppliedControl;
     // Display name of a measure or dimension.
     fieldLabel: (name: string) => string;
-    // Metrics views to read a filter control's values from.
-    metricsViewNames?: string[];
-    timeStart?: string;
-    timeEnd?: string;
-    // The filter bar's filters per metrics view. A filter control's values are searched within
-    // them, less any filter on its own dimension, like the values of a filter bar chip.
-    filters?: Map<string, V1Expression>;
+    // For a time control: the time range or grain its widgets show while it isn't set.
+    inherited?: string;
     // Null resets the control to its default.
-    onChange: (values: ControlValue[] | null) => void;
+    onChange: (values: string[] | null) => void;
   } = $props();
 
-  const client = useRuntimeClient();
-
   let open = $state(false);
-  let searchText = $state("");
 
   let spec = $derived(control.control);
-  let kind = $derived(spec.kind);
-  let isFilter = $derived(kind === ControlKind.Filter);
   let multiple = $derived(!!spec.multiple);
-  // On its default, a slot control shows the fields the widget's YAML sets there.
-  let values = $derived(control.values ?? control.shownValues ?? []);
-  // Only a filter can be cleared; the other kinds always keep a value.
-  let keepsOne = $derived(multiple && !isFilter);
-
+  let options = $derived(spec.options ?? []);
   let label = $derived(controlLabel(spec, fieldLabel));
 
-  // A filter without fixed options offers the dimension's values, searched as the viewer types.
-  let queriesValues = $derived(isFilter && !spec.options?.length);
-  let dimension = $derived(
-    spec.fields?.[metricsViewNames[0] ?? ""] ?? spec.target ?? "",
+  let changed = $derived(serializeControlValue(spec, control) !== undefined);
+  // While it isn't set, a field picker shows the fields the widget's YAML sets, and a time
+  // control the range or grain its widgets inherit, if that is one of its options.
+  let inheritedChoice = $derived(inheritedOption(spec, inherited));
+  let values = $derived(
+    control.values ??
+      control.shownValues ??
+      (inheritedChoice ? [inheritedChoice] : []),
   );
-  let searchQuery = $derived(
-    useDimensionSearch(
-      client,
-      queriesValues ? metricsViewNames : [],
-      dimension,
-      {
-        mode: DimensionFilterMode.Select,
-        searchText,
-        values,
-        timeStart,
-        timeEnd,
-        metricsViewWheres: filters,
-        enabled: queriesValues && open,
-      },
-    ),
-  );
-  let options = $derived.by(() => {
-    const options: ControlValue[] = queriesValues
-      ? ($searchQuery.data ?? values)
-      : (spec.options ?? []);
-    // Search results include the selected values, which can repeat a value as text.
-    const unique = new Map<string, ControlValue>();
-    for (const value of options) {
-      if (!unique.has(controlValueKey(value)))
-        unique.set(controlValueKey(value), value);
-    }
-    return [...unique.values()];
-  });
-
-  function optionLabel(value: ControlValue): string {
-    return controlOptionLabel(spec, value, fieldLabel);
-  }
-
-  let isDefault = $derived.by(() => {
-    const def = defaultControlValues(spec);
-    const current = control.values;
-    if (current === null || def === null) return current === def;
-    return (
-      def.length === current.length &&
-      def.every((v, i) => controlValueKey(v) === controlValueKey(current[i]))
-    );
-  });
-
-  let summary = $derived(controlSummary(spec, values, fieldLabel));
+  let summary = $derived(controlSummary({ ...control, values }, fieldLabel));
 
   // A time control without a default of its own leaves the widgets on the time range or grain
   // they inherit, which viewers can go back to like any other option.
   let offersInherit = $derived(
-    (kind === ControlKind.TimeRange || kind === ControlKind.TimeGrain) &&
-      defaultControlValues(spec) === null,
-  );
-  // Multi-select controls can't go back to their default by picking one option, so they get a
-  // footer action: clearing a filter, or bringing back the widget's own fields or the default.
-  let footerAction = $derived.by(() => {
-    if (!multiple || isDefault) return "";
-    return isFilter && !spec.default?.length
-      ? m.common_clear_selection()
-      : m.canvas_reset_to_default();
-  });
-
-  let asButtons = $derived(
-    !multiple &&
-      !queriesValues &&
-      !isFilter &&
-      (spec.display === "buttons" ||
-        (spec.display !== "dropdown" && options.length <= 4)),
+    spec.kind !== ControlKind.Property && !spec.default?.length,
   );
 
-  function selected(value: ControlValue): boolean {
-    return values.some((v) => controlValueKey(v) === controlValueKey(value));
+  let asButtons = $derived(!multiple && options.length <= 4);
+
+  function selected(value: string): boolean {
+    return values.includes(value);
   }
 
-  function retry() {
-    void Promise.all(
-      metricsViewNames.map((metricsView) =>
-        queryClient.refetchQueries({
-          queryKey: getQueryServiceMetricsViewAggregationQueryKey(
-            client.instanceId,
-            {
-              metricsView,
-              dimensions: [{ name: dimension }],
-            },
-          ),
-        }),
-      ),
-    ).catch(console.error);
+  // Picking the fields the widget shows by itself goes back to the default, which is those fields.
+  function isShown(next: string[]): boolean {
+    return control.shownValues?.join("\n") === next.join("\n");
   }
 
-  function toggle(value: ControlValue) {
+  // Picks the one value of a single choice. Picking a time control's value again goes back to
+  // the inherited range or grain.
+  function pick(value: string) {
+    if (selected(value) && offersInherit) onChange(null);
+    else onChange(isShown([value]) ? null : [value]);
+  }
+
+  function toggle(value: string) {
     if (!multiple) {
-      onChange(isFilter && selected(value) ? [] : [value]);
+      pick(value);
       open = false;
       return;
     }
     // A pick starts from what the widget shows, as far as the options allow.
-    const current = isFilter
-      ? values
-      : values.filter((v) =>
-          options.some((o) => controlValueKey(o) === controlValueKey(v)),
-        );
+    const current = values.filter((v) => options.includes(v));
     const next = selected(value)
-      ? current.filter((v) => controlValueKey(v) !== controlValueKey(value))
+      ? current.filter((v) => v !== value)
       : [...current, value];
-    if (keepsOne && next.length === 0) return;
-    // Picking the widget's own fields again goes back to the default.
-    const shown = control.shownValues;
-    const backToShown =
-      !!shown &&
-      shown.length === next.length &&
-      shown.every((v, i) => controlValueKey(v) === controlValueKey(next[i]));
-    onChange(backToShown ? null : next);
+    // A field picker always keeps a field.
+    if (next.length === 0) return;
+    onChange(isShown(next) ? null : next);
   }
 </script>
 
-<div class="control" class:changed={!isDefault}>
+<div class="control" class:changed>
   {#if label}
     <span class="control-label">{label}</span>
   {/if}
 
   {#if asButtons}
     <div class="buttons" role="group" aria-label={label || spec.name}>
-      {#each options as option (controlValueKey(option))}
+      {#each options as option (option)}
         <button
           type="button"
           class:selected={selected(option)}
           aria-pressed={selected(option)}
-          onclick={() =>
-            // Pressing the picked range or grain again goes back to the inherited one.
-            onChange(offersInherit && selected(option) ? null : [option])}
+          onclick={() => pick(option)}
         >
-          {optionLabel(option)}
+          {controlOptionLabel(spec, option, fieldLabel)}
         </button>
       {/each}
     </div>
@@ -221,58 +127,31 @@
         align="start"
         class="min-w-48 max-h-80 overflow-y-auto"
       >
-        {#if queriesValues}
-          <input
-            class="search"
-            type="text"
-            placeholder={m.canvas_control_search()}
-            aria-label={m.canvas_control_search()}
-            bind:value={searchText}
-            onkeydown={(e) => e.stopPropagation()}
-          />
-        {/if}
-        {#if queriesValues && $searchQuery.isLoading}
-          <div role="status" class="px-2 py-1 text-xs text-fg-secondary">
-            {m.common_loading()}
-          </div>
-        {:else if queriesValues && $searchQuery.error}
-          <div role="alert" class="px-2 py-1 text-xs text-fg-secondary">
-            {m.canvas_control_load_error()}
-          </div>
-          <DropdownMenu.Item onclick={retry} closeOnSelect={false}
-            >{m.common_retry()}</DropdownMenu.Item
+        {#if offersInherit}
+          <DropdownMenu.CheckboxItem
+            checked={control.values === null}
+            onCheckedChange={() => {
+              onChange(null);
+              open = false;
+            }}
           >
-        {:else}
-          {#if offersInherit}
-            <DropdownMenu.CheckboxItem
-              checked={isDefault}
-              onCheckedChange={() => {
-                onChange(null);
-                open = false;
-              }}
-            >
-              {m.canvas_inherit_from_canvas()}
-            </DropdownMenu.CheckboxItem>
-          {/if}
-          {#each options as option (controlValueKey(option))}
-            <DropdownMenu.CheckboxItem
-              closeOnSelect={!multiple}
-              checked={selected(option)}
-              disabled={keepsOne && selected(option) && values.length === 1}
-              onCheckedChange={() => toggle(option)}
-            >
-              {optionLabel(option)}
-            </DropdownMenu.CheckboxItem>
-          {:else}
-            <div class="px-2 py-1 text-xs text-fg-secondary">
-              {m.canvas_control_no_values()}
-            </div>
-          {/each}
+            {m.canvas_inherit_from_canvas()}
+          </DropdownMenu.CheckboxItem>
         {/if}
-        {#if footerAction}
+        {#each options as option (option)}
+          <DropdownMenu.CheckboxItem
+            closeOnSelect={!multiple}
+            checked={selected(option)}
+            disabled={multiple && selected(option) && values.length === 1}
+            onCheckedChange={() => toggle(option)}
+          >
+            {controlOptionLabel(spec, option, fieldLabel)}
+          </DropdownMenu.CheckboxItem>
+        {/each}
+        {#if multiple && changed}
           <DropdownMenu.Separator />
           <DropdownMenu.Item onclick={() => onChange(null)}>
-            {footerAction}
+            {m.canvas_reset_to_default()}
           </DropdownMenu.Item>
         {/if}
       </DropdownMenu.Content>
@@ -316,9 +195,5 @@
 
   .buttons button.selected {
     @apply bg-primary-50 text-primary-700 font-medium;
-  }
-
-  .search {
-    @apply w-full h-7 px-2 mb-1 text-xs border rounded-sm bg-surface-background;
   }
 </style>

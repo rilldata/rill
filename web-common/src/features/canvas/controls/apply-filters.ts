@@ -1,6 +1,8 @@
 import {
   createAndExpression,
   createInExpression,
+  isSubqueryExpression,
+  matchExpressionByName,
 } from "@rilldata/web-common/features/dashboards/stores/filter-utils";
 import { getTimeZoneOfRange } from "@rilldata/web-common/features/dashboards/url-state/time-ranges/parser";
 import { ExploreStateURLParams } from "@rilldata/web-common/features/dashboards/url-state/url-params";
@@ -12,41 +14,41 @@ import { TIME_FILTER_INHERIT } from "../components/time-filters";
 import { ControlKind, type AppliedControl } from "./controls";
 
 /**
- * The filter that a component's filter controls add to its queries, or undefined if none is set.
- * A control filters the dimension named by its target, or by its `fields` entry for the
- * component's metrics view. hasDimension tells whether that metrics view has a dimension;
- * a control whose dimension it lacks doesn't apply.
+ * The filter bar's `where` for a component with its filter controls applied. A control that is
+ * set replaces the filter bar's conditions on its dimension, so the nearest level decides what
+ * the widget shows; a control that isn't set leaves them alone. A control's `options` keep its
+ * condition within the allowed values, e.g. when viewers exclude one of them.
+ * hasDimension tells whether the component's metrics view has a dimension; a control whose
+ * dimension it lacks doesn't apply.
  */
-export function controlFiltersExpression(
+export function applyControlFilters(
+  where: V1Expression | undefined,
   controls: AppliedControl[],
-  metricsViewName: string,
   hasDimension: (name: string) => boolean,
 ): V1Expression | undefined {
-  const exprs: V1Expression[] = [];
-  for (const { control, values } of controls) {
-    if (control.kind !== ControlKind.Filter || !values?.length) continue;
-    const dimension = control.fields?.[metricsViewName] ?? control.target;
-    if (!dimension || !hasDimension(dimension)) continue;
-    exprs.push(createInExpression(dimension, values));
-  }
-  return exprs.length ? createAndExpression(exprs) : undefined;
-}
+  for (const { control, filter } of controls) {
+    const dimension = control.target;
+    if (control.kind !== ControlKind.Filter || !filter || !dimension) continue;
+    if (!hasDimension(dimension)) continue;
 
-/**
- * `where` narrowed by a control filter. Every predicate of both is kept: unlike mergeFilters,
- * which rebuilds the expression from the kinds of predicate it understands, this only adds
- * the control's predicates to the conjunction.
- */
-export function andControlFilters(
-  where: V1Expression | undefined,
-  controlWhere: V1Expression,
-): V1Expression {
-  if (!where) return controlWhere;
-  const controlExprs = controlWhere.cond?.exprs ?? [];
-  if (where.cond?.op === V1Operation.OPERATION_AND) {
-    return createAndExpression([...(where.cond.exprs ?? []), ...controlExprs]);
+    // Only the conditions of a conjunction can be taken out without changing the others.
+    const kept =
+      where?.cond?.op === V1Operation.OPERATION_AND
+        ? (where.cond.exprs ?? []).filter(
+            (e) =>
+              !matchExpressionByName(e, dimension) || isSubqueryExpression(e),
+          )
+        : where
+          ? [where]
+          : [];
+    const options = control.options ?? [];
+    where = createAndExpression([
+      ...kept,
+      filter.expr,
+      ...(options.length ? [createInExpression(dimension, options)] : []),
+    ]);
   }
-  return createAndExpression([where, ...controlExprs]);
+  return where;
 }
 
 /**

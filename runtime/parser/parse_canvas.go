@@ -45,7 +45,7 @@ type CanvasYAML struct {
 		Filters             map[string]string `yaml:"filters"`
 	} `yaml:"defaults"`
 	Variables   []*ComponentVariableYAML `yaml:"variables"`
-	Controls    []*canvasControlYAML     `yaml:"controls"` // Viewer controls that apply to every item
+	Controls    yaml.Node                `yaml:"controls"` // Not supported on the canvas; only set so it can be rejected with a helpful error
 	Rows        []*canvasRowYAML         `yaml:"rows"`
 	Security    *SecurityPolicyYAML      `yaml:"security"`
 	Annotations map[string]string        `yaml:"annotations"`
@@ -65,8 +65,10 @@ type canvasRowYAML struct {
 	Rows []*canvasRowYAML `yaml:"rows"`
 	// If is a templated condition; the row (or tab group, or container) is only shown to viewers for whom it's true.
 	If string `yaml:"if"`
-	// Controls are viewer controls that apply to every item in the tab group or container. Only used for those entries.
+	// Controls are viewer controls that apply to every item in the container. Only allowed for containers.
 	Controls []*canvasControlYAML `yaml:"controls"`
+	// Frame shows viewers a frame around the container's controls and rows. Only allowed for containers.
+	Frame bool `yaml:"frame"`
 }
 
 // canvasTabYAML is a single tab within a tab group. `label` is the display name shown on the
@@ -92,26 +94,22 @@ type canvasItemYAML struct {
 	Name string `yaml:"name"`
 	// Controls are viewer controls that apply to this item only.
 	Controls []*canvasControlYAML `yaml:"controls"`
-	// IgnoreControls is `true` to ignore every control of the enclosing levels, or a list of their names.
+	// IgnoreControls is `true` to ignore every control of the item's container or tab, or a list of their names.
 	IgnoreControls  yaml.Node            `yaml:"ignore_controls"`
 	InlineComponent map[string]yaml.Node `yaml:",inline"` // Any other properties are considered an inline component definition
 }
 
-// canvasControlYAML is a viewer control: a setting viewers can change for the level it is declared on.
-// Exactly one of Measure, Dimension, Slot, Filter and Time must be set.
+// canvasControlYAML is a viewer control: a setting viewers can change for the item, container or tab it is declared on.
+// Exactly one of Property, Filter and Time must be set.
 type canvasControlYAML struct {
-	Measure   string            `yaml:"measure"`   // Measure that viewers can swap for one of the options
-	Dimension string            `yaml:"dimension"` // Dimension that viewers can swap for one of the options
-	Slot      string            `yaml:"slot"`      // Renderer property whose field(s) viewers pick; items only
-	Filter    string            `yaml:"filter"`    // Dimension that viewers can filter
-	Time      string            `yaml:"time"`      // "range" or "grain"
-	Name      string            `yaml:"name"`
-	Label     string            `yaml:"label"`
-	Options   []string          `yaml:"options"`
-	Default   yaml.Node         `yaml:"default"` // Scalar or list
-	Multiple  bool              `yaml:"multiple"`
-	Display   string            `yaml:"display"`
-	Fields    map[string]string `yaml:"fields"` // For filters: dimension name by metrics view
+	Property string    `yaml:"property"` // Renderer property whose field(s) viewers pick; items only
+	Filter   string    `yaml:"filter"`   // Dimension that viewers can filter
+	Time     string    `yaml:"time"`     // "range" or "grain"
+	Name     string    `yaml:"name"`
+	Label    string    `yaml:"label"`
+	Options  []string  `yaml:"options"`
+	Default  yaml.Node `yaml:"default"` // Scalar or list
+	Multiple bool      `yaml:"multiple"`
 }
 
 func (p *Parser) parseCanvas(node *Node) error {
@@ -198,15 +196,14 @@ func (p *Parser) parseCanvas(node *Node) error {
 	// Parse rows and items.
 	// Each row entry is a plain row (items), a tab group (tabs) or a container (rows); tab groups and containers are only allowed at the top level.
 	var inlineComponentDefs []*componentDef // Track inline component definitions so we can insert them after we have validated all components
-	controls, err := parseCanvasControls(tmp.Controls, false)
-	if err != nil {
-		return fmt.Errorf("invalid canvas controls: %w", err)
+	if !tmp.Controls.IsZero() {
+		return errors.New("'controls' cannot be declared on the canvas: use the filter bar for filters and time ranges that apply to the whole canvas, or declare controls on a container, a tab or an item")
 	}
 	rows, err := p.parseCanvasRows(node, tmp.Rows, true, "", nil, &inlineComponentDefs)
 	if err != nil {
 		return err
 	}
-	if err := validateCanvasControlScopes(&runtimev1.CanvasSpec{Controls: controls, Rows: rows}); err != nil {
+	if err := validateCanvasControlScopes(rows); err != nil {
 		return err
 	}
 
@@ -302,7 +299,6 @@ func (p *Parser) parseCanvas(node *Node) error {
 	r.CanvasSpec.EmbeddedTheme = themeSpec
 	r.CanvasSpec.Variables = variables
 	r.CanvasSpec.Rows = rows
-	r.CanvasSpec.Controls = controls
 	r.CanvasSpec.SecurityRules = rules
 	r.CanvasSpec.PinnedFilters = tmp.Filters.Pinned
 	r.CanvasSpec.RequiredFilters = tmp.Filters.Required
@@ -356,6 +352,12 @@ func (p *Parser) parseCanvasRows(node *Node, rows []*canvasRowYAML, allowBlocks 
 			if !allowBlocks {
 				return nil, fmt.Errorf("tab groups cannot be nested inside a tab or a container (row %d)", i)
 			}
+			if len(row.Controls) > 0 {
+				return nil, fmt.Errorf("tab group at row %d cannot declare 'controls': declare them on its tabs", i)
+			}
+			if row.Frame {
+				return nil, fmt.Errorf("tab group at row %d cannot set 'frame': only containers can", i)
+			}
 			group, err := p.parseCanvasTabGroup(node, row, i, posPrefix, rowConditions, seenBlockNames, inlineComponentDefs)
 			if err != nil {
 				return nil, err
@@ -378,7 +380,10 @@ func (p *Parser) parseCanvasRows(node *Node, rows []*canvasRowYAML, allowBlocks 
 		var height *uint32
 		var heightUnit string
 		if len(row.Controls) > 0 {
-			return nil, fmt.Errorf("row %d cannot declare 'controls': declare them on a container, a tab group, a tab or an item", i)
+			return nil, fmt.Errorf("row %d cannot declare 'controls': declare them on a container, a tab or an item", i)
+		}
+		if row.Frame {
+			return nil, fmt.Errorf("row %d cannot set 'frame': only containers can", i)
 		}
 
 		if row.Height != nil {
@@ -568,15 +573,9 @@ func (p *Parser) parseCanvasTabGroup(node *Node, row *canvasRowYAML, rowIdx int,
 		})
 	}
 
-	controls, err := parseCanvasControls(row.Controls, false)
-	if err != nil {
-		return nil, fmt.Errorf("invalid controls for tab group at row %d: %w", rowIdx, err)
-	}
-
 	return &runtimev1.CanvasTabGroup{
-		Name:     groupName,
-		Tabs:     tabs,
-		Controls: controls,
+		Name: groupName,
+		Tabs: tabs,
 	}, nil
 }
 
@@ -602,6 +601,7 @@ func (p *Parser) parseCanvasContainer(node *Node, row *canvasRowYAML, rowIdx int
 		Name:     name,
 		Rows:     rows,
 		Controls: controls,
+		Frame:    row.Frame,
 	}, nil
 }
 

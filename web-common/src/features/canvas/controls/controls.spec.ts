@@ -1,26 +1,45 @@
-import type { V1CanvasSpec } from "@rilldata/web-common/runtime-client";
+import {
+  createInExpression,
+  createLikeExpression,
+} from "@rilldata/web-common/features/dashboards/stores/filter-utils";
+import type {
+  V1CanvasControl,
+  V1CanvasSpec,
+} from "@rilldata/web-common/runtime-client";
 import { describe, expect, it } from "vitest";
 import {
   collectControls,
+  controlAppliesTo,
   controlsForPath,
-  filterValueViews,
   controlUrlKey,
   parseControlValue,
   serializeControlValue,
-  lockedControlValue,
-  controlsForScopes,
+  controlsForScope,
   controlMetricsViews,
   type AppliedControl,
+  type ControlFilter,
 } from "./controls";
 
 const spec: V1CanvasSpec = {
-  controls: [{ kind: "measure", target: "spend", name: "metric" }],
   rows: [
-    { items: [{ component: "top", name: "top" }] },
+    {
+      items: [
+        {
+          component: "top",
+          name: "top",
+          controls: [
+            { kind: "property", target: "measures", name: "measures" },
+          ],
+        },
+      ],
+    },
     {
       container: {
         name: "section",
-        controls: [{ kind: "filter", target: "publisher", name: "publisher" }],
+        controls: [
+          { kind: "filter", target: "publisher", name: "publisher" },
+          { kind: "time_grain", name: "time_grain" },
+        ],
         rows: [
           {
             items: [
@@ -36,7 +55,7 @@ const spec: V1CanvasSpec = {
                 ignoreAllControls: true,
                 controls: [{ kind: "time_grain", name: "time_grain" }],
               },
-              { name: "ignore_one", ignoreControls: ["metric"] },
+              { name: "ignore_one", ignoreControls: ["publisher"] },
             ],
           },
         ],
@@ -45,7 +64,6 @@ const spec: V1CanvasSpec = {
     {
       tabGroup: {
         name: "group",
-        controls: [{ kind: "time_grain", name: "time_grain" }],
         tabs: [
           {
             name: "mobile",
@@ -62,45 +80,91 @@ const keys = (path: (string | number)[]) =>
   controlsForPath(spec, path).map((c) => c.urlKey);
 
 describe("controlsForPath", () => {
-  it("resolves the nearest control per target, nearest level first", () => {
-    expect(keys(["rows", 0, "items", 0, "kpi"])).toEqual(["c.metric"]);
-    expect(keys(["rows", 1, "rows", 0, "items", 0, "bar_chart"])).toEqual([
-      "c.own.mine",
-      "c.metric",
+  it("resolves an item's own controls, then those of its container or tab", () => {
+    expect(keys(["rows", 0, "items", 0, "kpi_grid"])).toEqual([
+      "c.top.measures",
     ]);
     expect(keys(["rows", 1, "rows", 0, "items", 1, "bar_chart"])).toEqual([
       "c.section.publisher",
-      "c.metric",
+      "c.section.time_grain",
     ]);
     expect(
       keys(["rows", 2, "tabs", 0, "rows", 0, "items", 0, "bar_chart"]),
-    ).toEqual(["c.group.mobile.os", "c.group.time_grain", "c.metric"]);
+    ).toEqual(["c.group.mobile.os"]);
   });
 
-  it("applies ignore_controls to enclosing levels only", () => {
+  it("lets an item's own control win over its container's for the same target", () => {
+    expect(keys(["rows", 1, "rows", 0, "items", 0, "bar_chart"])).toEqual([
+      "c.own.mine",
+      "c.section.time_grain",
+    ]);
+  });
+
+  it("applies ignore_controls to the container's controls only", () => {
     expect(keys(["rows", 1, "rows", 0, "items", 2, "bar_chart"])).toEqual([
       "c.ignore_all.time_grain",
     ]);
     expect(keys(["rows", 1, "rows", 0, "items", 3, "bar_chart"])).toEqual([
-      "c.section.publisher",
+      "c.section.time_grain",
     ]);
   });
 
   it("returns nothing for a path that isn't on the canvas", () => {
     expect(keys(["rows", 9, "items", 0, "kpi"])).toEqual([]);
+    expect(keys(["rows", 1, "rows", 5, "items", 0, "kpi"])).toEqual([]);
+    expect(keys(["rows", 2, "tabs", 3, "rows", 0, "items", 0, "kpi"])).toEqual(
+      [],
+    );
   });
 });
 
 describe("collectControls", () => {
-  it("lists every control once", () => {
-    expect(collectControls(spec).map((c) => c.urlKey)).toEqual([
-      "c.metric",
-      "c.section.publisher",
-      "c.own.mine",
-      "c.ignore_all.time_grain",
-      "c.group.time_grain",
-      "c.group.mobile.os",
+  it("lists every control once, with its level and where it is declared", () => {
+    expect(
+      collectControls(spec).map(({ urlKey, level, path }) => ({
+        urlKey,
+        level,
+        path,
+      })),
+    ).toEqual([
+      { urlKey: "c.section.publisher", level: "container", path: ["rows", 1] },
+      { urlKey: "c.section.time_grain", level: "container", path: ["rows", 1] },
+      {
+        urlKey: "c.own.mine",
+        level: "item",
+        path: ["rows", 1, "rows", 0, "items", 0],
+      },
+      {
+        urlKey: "c.ignore_all.time_grain",
+        level: "item",
+        path: ["rows", 1, "rows", 0, "items", 2],
+      },
+      {
+        urlKey: "c.group.mobile.os",
+        level: "tab",
+        path: ["rows", 2, "tabs", 0],
+      },
+      {
+        urlKey: "c.top.measures",
+        level: "item",
+        path: ["rows", 0, "items", 0],
+      },
     ]);
+  });
+
+  it("gives a control the same path whether it is collected or resolved for an item", () => {
+    const collected = new Map(
+      collectControls(spec).map((c) => [c.urlKey, c.path]),
+    );
+    for (const path of [
+      ["rows", 0, "items", 0, "kpi_grid"],
+      ["rows", 1, "rows", 0, "items", 0, "bar_chart"],
+      ["rows", 2, "tabs", 0, "rows", 0, "items", 0, "bar_chart"],
+    ]) {
+      for (const control of controlsForPath(spec, path)) {
+        expect(control.path).toEqual(collected.get(control.urlKey));
+      }
+    }
   });
 });
 
@@ -112,22 +176,34 @@ describe("single-select filters", () => {
     multiple: true,
     default: ["Google", "Meta"],
   };
-  const resolved = (singleSelectFilters: string[], fields = {}) =>
+  const resolved = (singleSelectFilters: string[]) =>
     collectControls({
       singleSelectFilters,
-      controls: [{ ...multi, fields }],
-      rows: [{ items: [{ name: "chart", controls: [multi] }] }],
+      rows: [
+        {
+          container: {
+            name: "section",
+            controls: [multi],
+            rows: [{ items: [{ name: "chart", controls: [multi] }] }],
+          },
+        },
+      ],
     }).map((c) => c.control);
 
   it("holds one value when the canvas lists the dimension under single_select", () => {
     for (const control of resolved(["publisher"])) {
       expect(control).toMatchObject({ multiple: false, default: ["Meta"] });
-      expect(parseControlValue(control, "Google,Yahoo")).toEqual({
-        values: ["Yahoo"],
+      expect(
+        parseControlValue(control, "publisher IN ('Google','Yahoo')"),
+      ).toEqual({
+        values: null,
+        filter: {
+          expr: createInExpression("publisher", ["Yahoo"]),
+          inList: false,
+        },
         valid: true,
       });
     }
-    expect(resolved(["pub_name"], { ads: "pub_name" })[0].multiple).toBe(false);
     expect(resolved([]).map((c) => c.multiple)).toEqual([true, true]);
   });
 
@@ -148,132 +224,156 @@ describe("URL keys and values", () => {
     expect(controlUrlKey(["a.b", "c,d"], "x")).toBe("c.a%2Eb.c%2Cd.x");
   });
 
-  const filter = { kind: "filter", target: "publisher", multiple: true };
+  const filter: V1CanvasControl = {
+    kind: "filter",
+    target: "publisher",
+    multiple: true,
+  };
+  const roundTrip = (control: V1CanvasControl, state: ControlFilter) => {
+    const raw = serializeControlValue(control, { values: null, filter: state });
+    return { raw, parsed: parseControlValue(control, raw ?? null) };
+  };
 
-  it("round-trips values, including separators", () => {
-    const values = ["A,B", "C&D 100%"];
-    const raw = serializeControlValue(filter, values);
-    expect(raw).toBe("A%2CB,C%26D%20100%25");
-    expect(parseControlValue(filter, raw!)).toEqual({ values, valid: true });
-  });
-
-  it("omits the default and keeps an explicit empty value", () => {
-    const withDefault = { ...filter, default: ["Google"] };
-    expect(serializeControlValue(withDefault, ["Google"])).toBeUndefined();
-    expect(serializeControlValue(withDefault, [])).toBe("");
-    expect(parseControlValue(withDefault, null).values).toEqual(["Google"]);
-    expect(parseControlValue(withDefault, "").values).toEqual([]);
-  });
-
-  it("tells an empty-string value from a cleared control", () => {
-    // A dimension's blank value is a value: selecting it must not read as "show everything".
-    expect(serializeControlValue(filter, [""])).toBe('""');
-    expect(parseControlValue(filter, '""')).toEqual({
-      values: [""],
-      valid: true,
-    });
-    expect(serializeControlValue(filter, ["Acme", ""])).toBe('Acme,""');
-    expect(parseControlValue(filter, 'Acme,""').values).toEqual(["Acme", ""]);
-    // A value that is literally two quotes is encoded like any other.
-    expect(serializeControlValue(filter, ['""'])).toBe("%22%22");
-    expect(parseControlValue(filter, "%22%22").values).toEqual(['""']);
-    // Cleared stays an empty param.
-    const withDefault = { ...filter, default: ["Acme"] };
-    expect(serializeControlValue(withDefault, [])).toBe("");
-    expect(parseControlValue(withDefault, "").values).toEqual([]);
-  });
-
-  it("falls back to the default for a value that isn't allowed", () => {
-    const metric = {
-      kind: "measure",
-      target: "spend",
-      options: ["spend", "impressions"],
+  it("writes a filter as the filter bar does, for every mode of its chip", () => {
+    // A value with a comma or a quote stays one value, and numbers and null keep their type.
+    const include = {
+      expr: createInExpression("publisher", [
+        "Pluto, Inc.",
+        "O'Brien",
+        7,
+        null,
+      ]),
+      inList: false,
     };
-    expect(parseControlValue(metric, "impressions")).toEqual({
-      values: ["impressions"],
+    expect(roundTrip(filter, include)).toEqual({
+      raw: "publisher IN ('Pluto, Inc.','O\\'Brien',7,null)",
+      parsed: { values: null, filter: include, valid: true },
+    });
+
+    const exclude = {
+      expr: createInExpression("publisher", ["Acme"], true),
+      inList: false,
+    };
+    expect(roundTrip(filter, exclude)).toEqual({
+      raw: "publisher NIN ('Acme')",
+      parsed: { values: null, filter: exclude, valid: true },
+    });
+
+    const inList = {
+      expr: createInExpression("publisher", ["Acme", "Globex"]),
+      inList: true,
+    };
+    expect(roundTrip(filter, inList)).toEqual({
+      raw: "publisher IN LIST ('Acme','Globex')",
+      parsed: { values: null, filter: inList, valid: true },
+    });
+
+    const contains = {
+      expr: createLikeExpression("publisher", "%corp%", true),
+      inList: false,
+    };
+    expect(roundTrip(filter, contains)).toEqual({
+      raw: "publisher NOT LIKE '%corp%'",
+      parsed: { values: null, filter: contains, valid: true },
+    });
+  });
+
+  it("omits a filter's default and keeps an explicit cleared value", () => {
+    const withDefault = { ...filter, default: ["Google"] };
+    const google = {
+      expr: createInExpression("publisher", ["Google"]),
+      inList: false,
+    };
+    expect(parseControlValue(withDefault, null).filter).toEqual(google);
+    expect(
+      serializeControlValue(withDefault, { values: null, filter: google }),
+    ).toBeUndefined();
+    expect(serializeControlValue(withDefault, { values: null })).toBe("");
+    expect(parseControlValue(withDefault, "")).toEqual({
+      values: null,
       valid: true,
     });
-    expect(parseControlValue(metric, "nope")).toEqual({
-      values: ["spend"],
+    // Without a default, a cleared filter is the default: nothing to write.
+    expect(serializeControlValue(filter, { values: null })).toBeUndefined();
+  });
+
+  it("takes only one included value for a filter that holds one", () => {
+    const single = { ...filter, multiple: false };
+    expect(
+      parseControlValue(single, "publisher IN ('Acme','Globex')").filter?.expr,
+    ).toEqual(createInExpression("publisher", ["Globex"]));
+    // Its chip has no exclude or text match.
+    for (const raw of ["publisher NIN ('Acme')", "publisher LIKE '%a%'"]) {
+      expect(parseControlValue(single, raw)).toEqual({
+        values: null,
+        valid: false,
+      });
+    }
+  });
+
+  it("falls back to the default for a condition that isn't the control's", () => {
+    const withDefault = { ...filter, default: ["Google"] };
+    for (const raw of [
+      // Another dimension, more than one condition, a comparison, and text that isn't a filter.
+      "os IN ('iOS')",
+      "publisher IN ('Acme') AND os IN ('iOS')",
+      "publisher IN ('Acme') OR publisher IN ('Globex')",
+      "publisher GT 'A'",
+      "Acme,Globex",
+    ]) {
+      expect(parseControlValue(withDefault, raw)).toEqual({
+        values: null,
+        filter: {
+          expr: createInExpression("publisher", ["Google"]),
+          inList: false,
+        },
+        valid: false,
+      });
+    }
+  });
+
+  it("falls back to the default for a time range that isn't allowed", () => {
+    const range = {
+      kind: "time_range",
+      options: ["P7D", "P14D"],
+      default: ["P7D"],
+    };
+    expect(parseControlValue(range, "P14D")).toEqual({
+      values: ["P14D"],
+      valid: true,
+    });
+    expect(parseControlValue(range, "nope")).toEqual({
+      values: ["P7D"],
       valid: false,
     });
-    expect(parseControlValue(metric, "spend,impressions").valid).toBe(false);
-    expect(parseControlValue(metric, "").valid).toBe(false);
-    expect(serializeControlValue(metric, ["spend"])).toBeUndefined();
-  });
-});
-
-describe("filterValueViews", () => {
-  const dims: Record<string, string[]> = {
-    bids: ["publisher", "country"],
-    sales: ["billing_country"],
-    visits: ["geo"],
-  };
-  const views = Object.keys(dims);
-  const hasDimension = (view: string, dimension: string) =>
-    dims[view].includes(dimension);
-
-  it("reads values from the views that have the target dimension", () => {
-    expect(
-      filterValueViews({ target: "publisher" }, views, hasDimension),
-    ).toEqual(["bids"]);
-    expect(
-      filterValueViews(
-        { target: "country", fields: { sales: "billing_country" } },
-        views,
-        hasDimension,
-      ),
-    ).toEqual(["bids"]);
+    expect(parseControlValue(range, "P7D,P14D").valid).toBe(false);
+    expect(parseControlValue(range, "").valid).toBe(false);
+    expect(serializeControlValue(range, { values: ["P7D"] })).toBeUndefined();
+    expect(serializeControlValue(range, { values: ["P14D"] })).toBe("P14D");
   });
 
-  it("falls back to mapped views when no view has the target itself", () => {
-    expect(
-      filterValueViews(
-        {
-          target: "region",
-          fields: { sales: "billing_country", visits: "geo" },
-        },
-        views,
-        hasDimension,
-      ),
-    ).toEqual(["sales"]);
-  });
-
-  it("returns nothing when no view has the dimension", () => {
-    expect(
-      filterValueViews(
-        { target: "region", fields: { sales: "missing" } },
-        views,
-        hasDimension,
-      ),
-    ).toEqual([]);
-  });
-});
-
-describe("lockedControlValue", () => {
-  it("ignores inherited property names and honors own values", () => {
-    for (const name of ["constructor", "toString", "__proto__"]) {
-      expect(lockedControlValue({}, `c.${name}`)).toBeNull();
-    }
-    expect(
-      lockedControlValue(Object.create({ metric: "revenue" }), "c.metric"),
-    ).toBeNull();
-    expect(
-      lockedControlValue({ metric: "", "c.metric": "spend" }, "c.metric"),
-    ).toBe("spend");
-    expect(lockedControlValue({ metric: "" }, "c.metric")).toBe("");
-  });
-});
-
-describe("typed filter values", () => {
-  it("round-trips numbers, booleans and null distinctly from their string forms", () => {
-    const control = { kind: "filter", multiple: true };
-    const values = [1, "1", true, "true", null, "null", ":null", "", "A,B"];
-    const raw = serializeControlValue(control, values)!;
-    expect(parseControlValue(control, raw)).toEqual({ values, valid: true });
-    expect(parseControlValue(control, "1").values).toEqual(["1"]);
-    for (const raw of [":%7B%7D", ':"x"', ":NaN"])
-      expect(parseControlValue(control, raw).valid).toBe(false);
+  it("keeps a field picker on the widget's own fields until the URL names others", () => {
+    const picker = {
+      kind: "property",
+      target: "measures",
+      multiple: true,
+      options: ["spend", "clicks"],
+    };
+    // The default is whatever the widget's YAML holds, so it has no values of its own.
+    expect(parseControlValue(picker, null)).toEqual({
+      values: null,
+      valid: true,
+    });
+    expect(parseControlValue(picker, "clicks,spend")).toEqual({
+      values: ["clicks", "spend"],
+      valid: true,
+    });
+    expect(parseControlValue(picker, "revenue")).toEqual({
+      values: null,
+      valid: false,
+    });
+    expect(serializeControlValue(picker, { values: ["spend"] })).toBe("spend");
+    expect(serializeControlValue(picker, { values: null })).toBeUndefined();
   });
 });
 
@@ -282,42 +382,32 @@ describe("level and widget selectors", () => {
     ...c,
     values: null,
   })) as AppliedControl[];
-  it("shares the visible-level rule across live and PDF views", () => {
-    expect(
-      controlsForScopes(all, [["section"], ["own"]]).map((c) => c.urlKey),
-    ).toEqual(["c.section.publisher"]);
-    expect(
-      controlsForScopes(
-        all.map((c) => ({ ...c, locked: true })),
-        [[]],
-      ),
-    ).toEqual([]);
-  });
-  it("leaves out a tab group's control that the shown tab overrides", () => {
-    const tabGrain = collectControls({
-      rows: [
-        {
-          tabGroup: {
-            name: "group",
-            tabs: [
-              {
-                name: "mobile",
-                controls: [{ kind: "time_grain", name: "grain" }],
-              },
-            ],
-          },
-        },
-      ],
-    }).map((c) => ({ ...c, values: null })) as AppliedControl[];
-    const scopes = [["group"], ["group", "mobile"]];
-    expect(controlsForScopes(all, scopes).map((c) => c.urlKey)).toEqual([
-      "c.group.time_grain",
-      "c.group.mobile.os",
+
+  it("shows a container's or a tab's controls on its bar, and never an item's", () => {
+    const shown = (scope: string[]) =>
+      controlsForScope(all, scope).map((c) => c.urlKey);
+    expect(shown(["section"])).toEqual([
+      "c.section.publisher",
+      "c.section.time_grain",
     ]);
-    expect(
-      controlsForScopes([...all, ...tabGrain], scopes).map((c) => c.urlKey),
-    ).toEqual(["c.group.mobile.os", "c.group.mobile.grain"]);
+    expect(shown(["group", "mobile"])).toEqual(["c.group.mobile.os"]);
+    // The tab group itself and the widgets hold no bar of their own here.
+    expect(shown(["group"])).toEqual([]);
+    expect(shown(["own"])).toEqual([]);
   });
+
+  it("tells whether a control changes widgets on a metrics view", () => {
+    const view = { dimensions: [{ name: "publisher" }], timeDimension: "ts" };
+    const filter = { kind: "filter", target: "publisher" };
+    expect(controlAppliesTo(filter, view)).toBe(true);
+    expect(controlAppliesTo({ ...filter, target: "os" }, view)).toBe(false);
+    expect(controlAppliesTo(filter, undefined)).toBe(false);
+    expect(controlAppliesTo({ kind: "time_range" }, view)).toBe(true);
+    expect(
+      controlAppliesTo({ kind: "time_grain" }, { dimensions: view.dimensions }),
+    ).toBe(false);
+  });
+
   it("uses only widgets whose resolved controls include the control", () => {
     const components = [
       {
@@ -343,6 +433,9 @@ describe("level and widget selectors", () => {
     expect(controlMetricsViews(components).get("c.section.publisher")).toEqual([
       "inside",
     ]);
+    expect(controlMetricsViews(components).get("c.section.time_grain")).toEqual(
+      ["own", "inside"],
+    );
     expect(
       controlMetricsViews(components).get("c.group.mobile.os"),
     ).toBeUndefined();

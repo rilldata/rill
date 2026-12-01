@@ -1,41 +1,33 @@
 <script lang="ts">
-  import { controlsForScopes } from "@rilldata/web-common/features/canvas/controls/controls";
+  import { controlsForScope } from "@rilldata/web-common/features/canvas/controls/controls";
   import ControlBar from "@rilldata/web-common/features/canvas/controls/ControlBar.svelte";
   import type { CanvasEntity } from "@rilldata/web-common/features/canvas/stores/canvas-entity";
 
-  // PDF-capture render of the viewer controls of a level (a container, a tab group or a tab):
-  // a band of text above the level's rows, e.g. "Metric: Impressions", so the PDF says which
-  // choices its charts reflect. Renders nothing for a level without visible controls.
-  // With `inline`, the text renders without the band, for use inside another captured block.
+  // PDF-capture render of the viewer controls of a container or a tab: a band of text above
+  // its rows, e.g. "Publisher: Acme", so the PDF says which choices its charts reflect.
+  // Renders nothing for a level without visible controls.
   let {
     canvasEntity,
-    scopes,
+    scope,
     maxWidth = undefined,
-    inline = false,
   }: {
     canvasEntity: CanvasEntity;
-    // The levels to show, by scope: [] for the canvas, [name] for a container or a tab group,
-    // [group, tab] for a tab.
-    scopes: string[][];
+    // [name] for a container, [tab group, tab] for a tab.
+    scope: string[];
     maxWidth?: number;
-    inline?: boolean;
   } = $props();
 
   let enabled = $derived(canvasEntity.controls.enabled);
   let all = $derived(canvasEntity.controls.all);
-  let controls = $derived(controlsForScopes($all, scopes));
+  let controls = $derived(controlsForScope($all, scope));
 </script>
 
 {#if $enabled && controls.length}
-  {#if inline}
+  <section
+    id={`pdf-controls-${scope.join("-")}`}
+    class="pdf-controls-row w-full h-fit relative px-2 pt-2"
+    style:max-width="{maxWidth}px"
+  >
     <ControlBar {controls} {canvasEntity} />
-  {:else}
-    <section
-      id={`pdf-controls-${scopes[scopes.length - 1]?.join("-") ?? ""}`}
-      class="pdf-controls-row w-full h-fit relative px-2 pt-2"
-      style:max-width="{maxWidth}px"
-    >
-      <ControlBar {controls} {canvasEntity} />
-    </section>
-  {/if}
+  </section>
 {/if}

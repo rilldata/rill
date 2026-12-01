@@ -63,7 +63,7 @@ The copy gets a name of its own, such as `group-2`, which is its deep-link key i
 
 ### Containers
 
-A container keeps the rows of one story together, so you can move, copy, delete, and show or hide them as one unit. Viewers don't see the container itself: its rows look like any other rows. In the visual editor, a dashed frame with a **Container** label marks it.
+A container keeps the rows of one story together, so you can move, copy, delete, and show or hide them as one unit. By default, viewers don't see the container itself: its rows look like any other rows. In the visual editor, a frame with a **Container** label marks it: dashed by default, solid when viewers see the frame too.
 
 In YAML, a container is an entry in `rows` with its own `rows` instead of `items`:
 
@@ -90,35 +90,53 @@ You can also manage containers in the visual editor:
 - **Fill:** Drag widgets into the container, or click **Add widget to container** in an empty one. Drag them out the same way.
 - **Move:** Drag the container by its header and drop it between two rows.
 - **Rename:** Click the container's label and change **Container name** in the right-hand panel.
-- **Duplicate, ungroup or delete:** Open the three-dot menu on the label, or select the container and use the right-hand panel. **Ungroup** removes the container and keeps its rows in place.
+- **Frame:** Click the container's label and turn on **Show frame to viewers** in the right-hand panel. Viewers then see a frame around the container's rows. In YAML, set `frame: true` on the container.
+- **Duplicate, ungroup or delete:** Open the three-dot menu on the label, or select the container and use the right-hand panel. **Ungroup** removes the container and keeps its rows in place. A container's [viewer controls](#viewer-controls) only apply inside it, so they are removed with it, and the editor asks before it ungroups a container that has them.
 
 The visual editor writes a `name` for every tab group and container. A new one gets a name such as `container-2`. When you edit the layout, each unnamed one gets the name it had by default, such as `group-3`, which comes from its position. A block then keeps its name, and a tab group its deep-link key, wherever you move it.
 
 ### Viewer Controls
 
-Viewer controls let the people viewing a dashboard change what its widgets show: swap a measure or a dimension, filter a dimension, or pick a time range or time grain. A control changes the widgets under the level it's declared on: the whole canvas, a container, a tab group, a tab, or a single widget. Viewer controls appear when the `canvas_controls` [feature flag](/developers/build/project-configuration#feature-flags) is on.
+:::warning Experimental
+Viewer controls are behind the `canvas_controls` [feature flag](/developers/build/project-configuration#feature-flags), and their YAML may still change. With the flag off, controls are hidden and their defaults still apply.
+:::
 
-In YAML, a level lists its controls under `controls`. This one lets viewers switch every widget on the canvas that shows `revenue` to `orders`:
+Viewer controls let the people viewing a dashboard change part of it: pick the measures or dimensions a widget shows, filter a dimension, or pick a time range or time grain. A control belongs to one widget, or to a container or a tab, where it applies to every widget inside. Filters and time ranges for the whole canvas stay in the [filter bar](#filters).
+
+#### Let Viewers Pick a Widget's Fields
+
+Select the widget and turn on **Let viewers choose** under one of its fields in the right-hand panel. Add the fields to offer under **Fields viewers can choose from**, and give the control a **Label** if you want one. The field itself keeps what the widget shows by default.
+
+In YAML, this is a `property` control on the widget. `property` names the widget property whose fields viewers can pick, and `options` lists the fields they pick from:
 
 ```yaml
-controls:
-  - measure: revenue
-    label: Metric
-    options: [revenue, orders]
 rows:
-  # ...
+  - items:
+      - name: trend # a widget with controls needs a name
+        controls:
+          - property: y.field
+            label: Metric
+            options: [revenue, orders, margin]
+        line_chart:
+          metrics_view: sales
+          x:
+            field: order_date
+            type: temporal
+          y:
+            field: revenue
+            type: quantitative
 ```
 
-A widget that already shows `orders`, or whose metrics view has no `orders`, keeps its own measures when viewers pick it; the control still changes the other widgets.
+The chart starts on `revenue`, the field it sets in `y.field`. The fields a widget sets must be among the `options`. Up to four options show as buttons, and more as a dropdown. With only one field in `options`, the control isn't shown to viewers.
 
-A widget can also let viewers pick which fields it shows from a list, such as the measures of a KPI grid. Declare a `slot` control with `multiple: true` on the widget:
+For a property that holds a list of fields, such as the measures of a KPI grid, add `multiple: true`. Viewers start from the fields the widget shows and add or remove options in a dropdown. At least one field stays:
 
 ```yaml
 rows:
   - items:
       - name: kpis
         controls:
-          - slot: measures
+          - property: measures
             label: KPIs
             multiple: true
             options: [revenue, orders, margin]
@@ -127,17 +145,134 @@ rows:
           measures: [revenue, orders]
 ```
 
-Viewers start from the measures the widget shows, and add or remove the options; at least one stays.
+#### Add Filters and Time Controls
 
-See the [`controls`](/reference/project-files/canvas-dashboards#controls) reference for every kind of control and its options.
+A `filter` control lets viewers filter one dimension. A `time` control lets them pick a time range or a time grain. Both work on a widget, a container or a tab:
 
-You can also add controls in the visual editor:
+```yaml
+rows:
+  - name: by_region # a container
+    frame: true
+    controls:
+      - filter: region
+        multiple: true
+      - time: range
+        options: [P7D, P30D, P90D]
+        default: P30D
+    rows:
+      - items:
+          - kpi_grid:
+              metrics_view: sales
+              measures: [revenue, orders]
+```
 
-- **Whole canvas:** Click **Add control** at the top of the canvas.
-- **Container, tab group or tab:** Select **Add control** in the container's three-dot menu or in a tab's menu.
-- **One widget:** Select **Add control** in the widget's three-dot menu, or click **Let viewers choose** next to one of its fields in the right-hand panel. Next to a list of fields, such as a KPI grid's measures, **Let viewers choose** lets viewers pick which of them the widget shows.
+- A filter control uses the same picker as the filter bar, and applies to the widgets whose metrics view has the dimension. With `multiple: true`, viewers can select several values, exclude values, paste a list with **In List**, or match text with **Contains**. Without it, the control holds one value.
+- `options` limits the values a filter control offers and keeps the filter within them: excluding one allowed value leaves the other allowed values. Without `options`, the control offers every value of the dimension. `default` lists the values the filter includes when the dashboard opens.
+- A time control needs `options`: time ranges for `time: range`, grains such as `day` or `week` for `time: grain`. Up to four options show as buttons, and more as a dropdown. Without a `default`, widgets keep the time range or grain they'd have without the control until a viewer picks one.
+- The controls of a container or a tab show above its rows. On a container, [`frame: true`](#containers) draws a frame around the controls and the rows, so viewers see which widgets the controls change.
+- A canvas or a tab group can't declare `controls`. Use the filter bar, or declare them on each tab.
 
-Pick what viewers can change and the options they can choose from, then click **Add control**. To edit, reorder or remove controls, select the level and use **Viewer controls** in the right-hand panel. For the whole canvas, click an empty part of the canvas first.
+In the visual editor:
+
+- **Container or tab:** Select **Add control** in the container's three-dot menu or in a tab's menu. A container's first control turns on its [frame](#containers). Turn it off again with **Show frame to viewers**.
+- **One widget:** Select **Add control** in the widget's three-dot menu. **Applies to** offers the widget and, if it is in one, its container or tab.
+
+Choose **Filter**, **Time range** or **Time grain** under **Viewers choose**. For a filter, choose the **Dimension to filter**, turn on **Viewers can pick several values** if you want that, and pick any **Allowed values** and **Default** from the dimension's values. For a time control, tick the ranges or grains to offer. Then click **Add control**. To edit, reorder or remove controls, select the widget, the container or the tab group and use **Viewer controls** in the right-hand panel. For a tab group, the panel lists the controls of the active tab.
+
+For a control of a container or a tab, the dialog lists the widgets it applies to. Untick a widget to keep it out of the control. In YAML, this is `ignore_controls` on the widget: a list of control names, or `true` for every control of its container or tab. A name that matches no control has no effect.
+
+```yaml
+rows:
+  - name: by_region
+    controls:
+      - filter: region
+    rows:
+      - items:
+          - ignore_controls: [region] # always shows every region
+            kpi_grid:
+              metrics_view: sales
+              measures: [revenue]
+```
+
+#### How Controls Combine
+
+One rule decides what a widget shows when the same dimension filter, time range or time grain is set in more than one place. The nearest place to the widget that sets it wins:
+
+1. The widget's own control.
+2. The control of its container or tab.
+3. The filter bar.
+
+A control that is set replaces what the next place sets, for the widgets it applies to. A control that isn't set changes nothing, so its widgets follow the next place. A control with a `default` is set from the start.
+
+For example, the filter bar filters Region to EMEA, and a container has a `filter: region` control. While the control is empty, the container's widgets show EMEA like the rest of the canvas. Once a viewer picks APAC in the control, the container's widgets show APAC and the rest of the canvas still shows EMEA.
+
+A widget's [local dimension filters](#filters) still apply, as they do with the filter bar. A time control that is set also replaces a widget's local time range or grain.
+
+#### Show the Choice in Titles
+
+A widget's `title` and `description` can hold `{control_name}`, which viewers read as what that control currently shows. It works for the widget's own controls and for those of its container or tab. In YAML, quote a string that starts with a brace.
+
+| Control | Reads as |
+| --- | --- |
+| A field picker | The display names of the picked fields, such as "Orders" or "Orders +1 other" |
+| A filter | Its values, such as "EMEA" or "EMEA +2 others". "All" when it isn't set, "all except EMEA" when it excludes values, and "containing “east”" when it matches text |
+| A time range or grain | The picked range or grain, such as "Last 7 days" or "Week". When the control isn't set, the range or grain the widget shows |
+
+A control's name defaults to its `property` with dots replaced by underscores (`y_field`), to the dimension of its `filter`, or to `time_range` or `time_grain`. Set `name` on the control to change it.
+
+Placeholders are filled in the browser from what the viewer picked. They aren't the `{{ }}` templates used elsewhere in Rill, such as in [visibility conditions](#show-content-to-some-viewers-only), so template functions don't work in them. Braces that don't name a control the widget uses are left as written.
+
+This canvas has a framed container with a region filter, and a chart whose measure viewers pick. With **Orders** picked and the filter on EMEA, the chart's title reads "Orders over time" and its description "Region: EMEA":
+
+```yaml
+type: canvas
+display_name: Sales overview
+rows:
+  - name: by_region
+    frame: true
+    controls:
+      - filter: region
+        multiple: true
+    rows:
+      - items:
+          - name: trend
+            controls:
+              - property: y.field
+                label: Metric
+                options: [revenue, orders, margin]
+            line_chart:
+              metrics_view: sales
+              title: "{y_field} over time"
+              description: "Region: {region}"
+              x:
+                field: order_date
+                type: temporal
+              y:
+                field: revenue
+                type: quantitative
+```
+
+#### Links and Defaults
+
+A control that is off its default adds a parameter to the dashboard URL, so a copied link opens with the same choices:
+
+| Control on | URL parameter |
+| --- | --- |
+| A widget | `c.<widget name>.<control name>` |
+| A container | `c.<container name>.<control name>` |
+| A tab | `c.<tab group name>.<tab name>.<control name>` |
+
+A field picker or a time control holds its values separated by commas, such as `c.trend.y_field=orders`. A filter control holds its filter in the filter bar's syntax, such as `c.by_region.region=region IN ('EMEA')`.
+
+Once a viewer changes a control of a container or a tab, **Reset controls** next to its controls brings back the defaults.
+
+In the editor, **Save as default** also saves the current choices as the controls' defaults:
+
+- **Field picker:** The picked fields become the fields the widget sets in the property.
+- **Time control:** The picked range or grain becomes its `default`.
+- **Filter control:** The included values become its `default`. A filter that excludes values or matches text can't be a `default`, so it isn't saved and stays in the link.
+
+See the [`rows`](/reference/project-files/canvas-dashboards#rows) reference for every property of `controls`.
 
 ### Making changes to the YAML 
 While we encourage creating Canvas dashboards via the visual editing experience described above, you can always edit the YAML file directly using the code view by toggling the switch next to the filename at the top of the page. Please see our [customization page](/developers/build/dashboards/customization) and [reference documentation](/reference/project-files/canvas-dashboards) for more information.

@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  applyFieldControls,
-  specUsesField,
-  swapRepeatsField,
-} from "./apply-fields";
+import { applyPropertyControls, propertyFields } from "./apply-fields";
 import type { AppliedControl } from "./controls";
 
 function applied(
@@ -11,131 +7,87 @@ function applied(
   values: string[] | null,
 ): AppliedControl {
   return {
-    control,
+    control: { kind: "property", ...control },
     values,
     level: "item",
     scope: ["chart"],
+    path: ["rows", 0, "items", 0],
     urlKey: "c.chart.x",
-    targetKey: `${control.kind}:${control.target}`,
+    targetKey: `property:${control.target}`,
   };
 }
 
 const spec = {
   metrics_view: "spend",
   title: "spend",
+  measure: "spend",
   x: { field: "device" },
   y: { field: "spend", fields: ["spend", "clicks"] },
-  color: { field: "device" },
   columns: ["device", { name: "spend", width: 10 }],
   sort_by: "spend",
 };
 
-describe("applyFieldControls", () => {
-  it("returns the same spec when nothing is selected", () => {
-    const swap = applied({ kind: "measure", target: "spend" }, ["spend"]);
-    expect(applyFieldControls(spec, [])).toBe(spec);
-    expect(applyFieldControls(spec, [swap])).toBe(spec);
+describe("applyPropertyControls", () => {
+  it("returns the same spec while its controls are on their defaults", () => {
+    const unset = applied({ target: "columns", multiple: true }, null);
+    expect(applyPropertyControls(spec, [])).toBe(spec);
+    expect(applyPropertyControls(spec, [unset])).toBe(spec);
+    expect(applyPropertyControls(undefined, [unset])).toBeUndefined();
   });
 
-  it("swaps a field wherever it is used as a field, and nowhere else", () => {
-    const swap = applied({ kind: "measure", target: "spend" }, ["impressions"]);
-    expect(applyFieldControls(spec, [swap])).toEqual({
-      metrics_view: "spend",
-      title: "spend",
-      x: { field: "device" },
-      y: { field: "impressions", fields: ["impressions", "clicks"] },
-      color: { field: "device" },
-      columns: ["device", { name: "impressions", width: 10 }],
-      sort_by: "impressions",
+  it("replaces a list of fields with the fields viewers picked", () => {
+    const many = applied({ target: "columns", multiple: true }, [
+      "country",
+      "clicks",
+    ]);
+    expect(applyPropertyControls(spec, [many])).toEqual({
+      ...spec,
+      columns: ["country", "clicks"],
     });
-    expect(spec.sort_by).toBe("spend");
+    // The YAML spec is never modified.
+    expect(spec.columns).toHaveLength(2);
   });
 
-  it("applies several swaps in one pass", () => {
-    const a = applied({ kind: "measure", target: "spend" }, ["clicks"]);
-    const b = applied({ kind: "measure", target: "clicks" }, ["spend"]);
-    const result = applyFieldControls(spec, [a, b]);
-    expect(result.y.fields).toEqual(["clicks", "spend"]);
+  it("sets a single field, and only at the control's property", () => {
+    const one = applied({ target: "measure" }, ["impressions"]);
+    expect(applyPropertyControls(spec, [one])).toEqual({
+      ...spec,
+      measure: "impressions",
+    });
   });
 
-  it("leaves the component on its own field for a choice it can't show", () => {
-    const kpis = { metrics_view: "spend", measures: ["spend", "clicks"] };
-    const hasField = (_: string, name: string) => name !== "win_rate";
-    // Clicks is already a KPI, and win_rate isn't in the metrics view.
-    for (const to of ["clicks", "win_rate"]) {
-      const swap = applied({ kind: "measure", target: "spend" }, [to]);
-      expect(applyFieldControls(kpis, [swap], hasField)).toBe(kpis);
-    }
-    const swap = applied({ kind: "measure", target: "spend" }, ["impressions"]);
-    expect(applyFieldControls(kpis, [swap], hasField).measures).toEqual([
-      "impressions",
-      "clicks",
-    ]);
+  it("sets a field at a nested path and keeps the rest of the object", () => {
+    const axis = applied({ target: "y.field" }, ["impressions"]);
+    const result = applyPropertyControls(spec, [axis]);
+    expect(result.y).toEqual({
+      field: "impressions",
+      fields: ["spend", "clicks"],
+    });
+    expect(result.x).toBe(spec.x);
   });
 
-  it("sets a slot to one field or a list", () => {
-    const one = applied({ kind: "slot", target: "color.field" }, ["country"]);
-    expect(applyFieldControls(spec, [one]).color).toEqual({ field: "country" });
-
-    const many = applied({ kind: "slot", target: "columns", multiple: true }, [
-      "country",
-      "clicks",
-    ]);
-    expect(applyFieldControls(spec, [many]).columns).toEqual([
-      "country",
-      "clicks",
-    ]);
-
-    const unset = applied({ kind: "slot", target: "color.field" }, null);
-    expect(applyFieldControls(spec, [unset])).toBe(spec);
-  });
-});
-
-describe("specUsesField", () => {
-  it("recognizes the same field positions as swapping, without visiting later branches", () => {
-    for (const field of ["device", "spend", "clicks"])
-      expect(specUsesField(spec, field)).toBe(true);
-    expect(
-      specUsesField({ title: "spend", metrics_view: "spend" }, "spend"),
-    ).toBe(false);
-    expect(
-      specUsesField(
-        {
-          x: { field: "device" },
-          get later() {
-            throw new Error("must stop");
-          },
-        },
-        "device",
-      ),
-    ).toBe(true);
-  });
-});
-
-describe("swapRepeatsField", () => {
-  it("catches a swap that would list a field twice", () => {
-    // `columns` would hold spend twice, once as a field object.
-    expect(swapRepeatsField(spec, "device", "spend")).toBe(true);
-    expect(swapRepeatsField(spec, "clicks", "spend")).toBe(true);
-    expect(swapRepeatsField(spec, "spend", "impressions")).toBe(false);
-    // Separate field positions, such as the x axis and color, can show the same field.
-    expect(
-      swapRepeatsField(
-        { x: { field: "device" }, color: { field: "country" } },
-        "country",
-        "device",
-      ),
-    ).toBe(false);
-  });
-
-  it("catches a swap that would put a field on both axes or in a pivot's rows and columns", () => {
-    const heatmap = { x: { field: "device" }, y: { field: "country" } };
-    expect(swapRepeatsField(heatmap, "device", "country")).toBe(true);
-    const pivot = {
-      row_dimensions: ["device"],
-      col_dimensions: [{ name: "country" }],
+  it("leaves filter and time controls to the queries", () => {
+    const filter: AppliedControl = {
+      ...applied({ target: "device" }, ["phone"]),
+      control: { kind: "filter", target: "device" },
     };
-    expect(swapRepeatsField(pivot, "device", "country")).toBe(true);
-    expect(swapRepeatsField(pivot, "device", "region")).toBe(false);
+    expect(applyPropertyControls(spec, [filter])).toBe(spec);
+  });
+});
+
+describe("propertyFields", () => {
+  it("reads the fields a spec sets at a property's path", () => {
+    expect(propertyFields(spec, "measure")).toEqual(["spend"]);
+    expect(propertyFields(spec, "y.field")).toEqual(["spend"]);
+    expect(propertyFields(spec, "y.fields")).toEqual(["spend", "clicks"]);
+    // An entry with settings of its own counts by its name.
+    expect(propertyFields(spec, "columns")).toEqual(["device", "spend"]);
+  });
+
+  it("reads nothing where the spec sets no field", () => {
+    expect(propertyFields(spec, "color.field")).toEqual([]);
+    expect(propertyFields(spec, "x.field.name")).toEqual([]);
+    expect(propertyFields({ measures: [] }, "measures")).toEqual([]);
+    expect(propertyFields(undefined, "measures")).toEqual([]);
   });
 });

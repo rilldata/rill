@@ -19,6 +19,7 @@
   import { selectedDimensionValues } from "@rilldata/web-common/features/dashboards/state-managers/selectors/dimension-filters";
   import { dedupe } from "@rilldata/web-common/lib/arrayUtils";
   import { createMeasureValueFormatter } from "@rilldata/web-common/lib/number-formatting/format-measure-value";
+  import { V1Operation } from "@rilldata/web-common/runtime-client";
   import { useRuntimeClient } from "@rilldata/web-common/runtime-client/v2";
   import { derived } from "svelte/store";
   import type { LeaderboardItemData } from "@rilldata/web-common/features/dashboards/leaderboard/leaderboard-utils";
@@ -73,6 +74,23 @@
   let timeRange = $derived($timeAndFilterStore.timeRange);
 
   let whereFilter = $derived($timeAndFilterStore.where);
+
+  // Whether the filter in charge of a dimension excludes its values: a viewer control that is
+  // set for it replaces the filter bar's filter for this widget.
+  let controls = $derived(component.controls);
+  function excludesValues(dimensionName: string): boolean {
+    const control = $controls.find(
+      (c) => c.control.target === dimensionName && c.filter,
+    );
+    if (control?.filter) {
+      return control.filter.expr.cond?.op === V1Operation.OPERATION_NIN;
+    }
+    return (
+      expressionFilterManager.sortedFilterManagers.dimensions.find(
+        (dfm) => dfm.name === dimensionName,
+      )?.exclude ?? false
+    );
+  }
 
   let allDimensions = $derived(
     metricsViewSelectors.getDimensionsForMetricView(metricsViewName),
@@ -253,9 +271,7 @@
               {dimensionColumnWidth}
               sortedAscending={sortDirection === SortDirection.ASCENDING}
               {sortType}
-              filterExcludeMode={expressionFilterManager.sortedFilterManagers.dimensions.find(
-                (dfm) => dfm.name === dimension.name,
-              )?.exclude ?? false}
+              filterExcludeMode={excludesValues(dimension.name ?? "")}
               {timeRange}
               comparisonTimeRange={showTimeComparison
                 ? comparisonTimeRange

@@ -1,35 +1,41 @@
 <script lang="ts">
   import * as Popover from "@rilldata/web-common/components/popover";
   import type { CanvasEntity } from "@rilldata/web-common/features/canvas/stores/canvas-entity";
-  import type { V1Expression } from "@rilldata/web-common/runtime-client";
+  import type { TimeFilterManager } from "@rilldata/web-common/features/dashboards/time-controls/TimeFilterManager.svelte.ts";
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
   import { derived } from "svelte/store";
   import { SlidersHorizontal } from "lucide-svelte";
   import {
     controlFieldLabels,
+    controlKindLabel,
     controlLabel,
     controlSummary,
+    inheritedTime,
   } from "./control-labels";
-  import { controlKindLabel } from "./editor/labels";
   import {
     ControlKind,
-    filterValueViews,
     controlMetricsViews,
     offeredTimeGrains,
+    serializeControlValue,
     type AppliedControl,
   } from "./controls";
   import ControlInput from "./ControlInput.svelte";
+  import FilterControl from "./FilterControl.svelte";
 
-  // The viewer controls declared on one level (an item, a container, a tab group or the canvas).
+  // The viewer controls declared on one level (an item, a container or a tab).
   let {
-    controls: allControls,
+    controls,
     canvasEntity,
     metricsViewName = undefined,
+    timeFilters = undefined,
   }: {
     controls: AppliedControl[];
     canvasEntity: CanvasEntity;
     // Set for an item's own controls: its filter controls read values from this metrics view.
     metricsViewName?: string;
+    // Set for an item's own controls: the item's time filters, which tell what a time control
+    // that isn't set inherits. The controls of a container or tab inherit from the canvas.
+    timeFilters?: TimeFilterManager;
   } = $props();
 
   let enabled = $derived(canvasEntity.controls.enabled);
@@ -51,9 +57,10 @@
   });
   // Filter controls search their values within the canvas time range, like the filter bar.
   let { timeStart, timeEnd } = $derived(canvasEntity.timeFilterManager);
+  let inherited = $derived(
+    inheritedTime(timeFilters ?? canvasEntity.timeFilterManager),
+  );
 
-  // Controls the embedding page locked apply, but viewers don't see them.
-  let controls = $derived(allControls.filter((c) => !c.locked));
   let changed = $derived(canvasEntity.controls.changed);
   let changedCount = $derived(
     controls.filter((c) => $changed.some((d) => d.urlKey === c.urlKey)).length,
@@ -66,36 +73,15 @@
     return fieldLabels.get(name) ?? name;
   }
 
+  // The metrics views a filter control reads its values from: those of the widgets it applies
+  // to that have its dimension.
   function metricsViewsFor(control: AppliedControl): string[] {
-    if (control.control.kind !== ControlKind.Filter) return [];
     if (metricsViewName) return [metricsViewName];
-    return filterValueViews(
-      control.control,
-      $controlViews.get(control.urlKey) ?? [],
-      (view, dimension) =>
-        !!$metricsViews[view]?.state?.validSpec?.dimensions?.some(
-          (d) => d.name === dimension,
-        ),
+    return ($controlViews.get(control.urlKey) ?? []).filter((view) =>
+      $metricsViews[view]?.state?.validSpec?.dimensions?.some(
+        (d) => d.name === control.control.target,
+      ),
     );
-  }
-
-  // The filter bar's filters on the other dimensions, per metrics view a filter control reads
-  // its values from. Required filters among them keep the values query from running without them.
-  function filtersFor(
-    control: AppliedControl,
-    views: string[],
-  ): Map<string, V1Expression> | undefined {
-    if (control.control.kind !== ControlKind.Filter) return undefined;
-    const filters = new Map<string, V1Expression>();
-    for (const view of views) {
-      const filter =
-        canvasEntity.expressionFilterManager.getOtherDimensionsFilter(
-          control.control.fields?.[view] ?? control.control.target ?? "",
-          view,
-        );
-      if (filter) filters.set(view, filter);
-    }
-    return filters;
   }
 
   // A grain control offers only the grains the canvas's metrics views offer, which can change
@@ -115,11 +101,11 @@
   function staticText(control: AppliedControl): string {
     const label =
       controlLabel(control.control, fieldLabel) ||
-      controlKindLabel(control.control.kind ?? "");
+      controlKindLabel(control.control.kind);
     const summary = controlSummary(
-      control.control,
-      control.values ?? control.shownValues ?? [],
+      { ...control, values: control.values ?? control.shownValues ?? null },
       fieldLabel,
+      inherited,
     );
     return `${label}: ${summary}`;
   }
@@ -131,6 +117,10 @@
   let neededWidth = $state(0);
   let collapsed = $state(false);
   let keys = $derived(controls.map((c) => c.urlKey).join("|"));
+  // What the controls are set to, since a pick can make a control wider.
+  let stateKey = $derived(
+    controls.map((c) => serializeControlValue(c.control, c) ?? "").join("|"),
+  );
 
   $effect(() => {
     // A different set of controls needs a new measurement.
@@ -141,7 +131,8 @@
 
   $effect(() => {
     void keys;
-    if (controls.length < 2 || width === 0) return;
+    void stateKey;
+    if (width === 0) return;
     if (!collapsed) {
       if (row && row.scrollWidth > row.clientWidth + 1) {
         neededWidth = row.scrollWidth;
@@ -155,10 +146,9 @@
 
 {#snippet inputs()}
   {#each controls as control (control.urlKey)}
-    {@const views = metricsViewsFor(control)}
     <!-- Pointing at a control of a level shows which widgets it changes (see CanvasComponent). -->
     <div
-      class={controls.length > 1 ? "flex-none" : "min-w-0"}
+      class="flex-none"
       role="presentation"
       onmouseenter={() => {
         if (control.level !== "item") {
@@ -167,15 +157,29 @@
       }}
       onmouseleave={() => canvasEntity.controls.hovered.set(null)}
     >
-      <ControlInput
-        control={withOfferedGrains(control)}
-        {fieldLabel}
-        metricsViewNames={views}
-        {timeStart}
-        {timeEnd}
-        filters={filtersFor(control, views)}
-        onChange={(values) => canvasEntity.controls.set(control, values)}
-      />
+      {#if control.control.kind === ControlKind.Filter}
+        <FilterControl
+          {control}
+          label={controlLabel(control.control, fieldLabel)}
+          metricsViewNames={metricsViewsFor(control)}
+          otherFilters={(view) =>
+            canvasEntity.expressionFilterManager.getOtherDimensionsFilter(
+              control.control.target ?? "",
+              view,
+            )}
+          {timeStart}
+          {timeEnd}
+          onChange={(filter) =>
+            canvasEntity.controls.set(control, { values: null, filter })}
+        />
+      {:else}
+        <ControlInput
+          control={withOfferedGrains(control)}
+          {fieldLabel}
+          inherited={inherited[control.control.kind ?? ""]}
+          onChange={(values) => canvasEntity.controls.set(control, { values })}
+        />
+      {/if}
     </div>
   {/each}
 {/snippet}

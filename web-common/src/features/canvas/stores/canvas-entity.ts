@@ -1,6 +1,10 @@
+import { saveControlDefaults } from "@rilldata/web-common/features/canvas/controls/control-edit";
 import { ControlsManager } from "@rilldata/web-common/features/canvas/controls/controls-manager";
-import { EmbedStore } from "@rilldata/web-common/features/embeds/embed-store";
+import { trackControlUse } from "@rilldata/web-common/features/canvas/controls/track";
+import { BehaviourEventAction } from "@rilldata/web-common/metrics/service/BehaviourEventTypes";
 import { featureFlags } from "@rilldata/web-common/features/feature-flags";
+import { eventBus } from "@rilldata/web-common/lib/event-bus/event-bus";
+import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
 import { goto } from "$app/navigation";
 import {
   selectedInSurface,
@@ -170,6 +174,9 @@ export class CanvasEntity {
   firstTimeLoad = true;
   // The canvas spec processSpec last handled, to tell which viewer controls an edit changed.
   private processedSpec: V1CanvasSpec | undefined;
+  // URL keys of the viewer controls whose values "Save as default" just wrote to the YAML.
+  // Their URL values go once the canvas comes back with the new defaults.
+  private savedControlKeys: string[] = [];
 
   private subscribers = 0;
   // Set by dispose.
@@ -201,7 +208,14 @@ export class CanvasEntity {
       this.searchParams,
       featureFlags.canvasControls,
       (search) => this.saveSnapshot(search),
-      EmbedStore.getInstance()?.lockedControls,
+      (action, control) =>
+        trackControlUse(
+          action === "change"
+            ? BehaviourEventAction.CanvasControlChange
+            : BehaviourEventAction.CanvasControlReset,
+          this.name,
+          control,
+        ),
     );
 
     // Let the embed layer (CanvasDashboardEmbed) drive themeName;
@@ -336,7 +350,12 @@ export class CanvasEntity {
     const validSpec = canvas;
     if (!validSpec) return;
 
-    this.controls.forgetEdited(this.processedSpec, validSpec);
+    this.controls.forgetEdited(
+      this.processedSpec,
+      validSpec,
+      this.savedControlKeys,
+    );
+    this.savedControlKeys = [];
     this.processedSpec = validSpec;
 
     if (metricsViews) this._metricsViews.set(metricsViews);
@@ -420,6 +439,18 @@ export class CanvasEntity {
 
     yaml.setIn(["defaults", "filters"], filterMap);
 
+    // What viewers picked in the viewer controls becomes what those controls start from.
+    // A filter that excludes or matches text can't be a `default`, which lists values to
+    // include: it stays in the URL, and the author is told why the view isn't the default yet.
+    const changedControls = get(this.controls.changed);
+    const savedControls = saveControlDefaults(yaml, changedControls);
+    this.savedControlKeys = savedControls.map((c) => c.urlKey);
+    if (savedControls.length < changedControls.length) {
+      eventBus.emit("notification", {
+        message: m.canvas_controls_default_not_saved(),
+      });
+    }
+
     if (yaml.contents && isMap(yaml.contents)) {
       yaml.contents.items.sort(customKeySort);
     }
@@ -495,6 +526,12 @@ export class CanvasEntity {
       if (redirected) return;
     }
 
+    // The same URL reported again, as when the canvas's spec refreshes, isn't a new visit.
+    // Saving it would overwrite the state a viewer control navigation that hasn't reached the
+    // URL yet has saved (see ControlsManager), and once that navigation leaves the URL without
+    // params the canvas would restore the control values it dropped.
+    const visited =
+      searchParams.toString() !== get(this.searchParams).toString();
     this.searchParams.set(searchParams);
     // The query context changed: new queries are approximate again.
     this.exactMeasures.update((selection) =>
@@ -502,7 +539,7 @@ export class CanvasEntity {
         ? selection
         : NO_EXACT_SELECTION,
     );
-    if (!isolated) {
+    if (!isolated && visited) {
       this.saveSnapshot(searchParams.toString());
     }
     this.expressionFilterManager.storeSync.setUrlParams(searchParams);
@@ -856,6 +893,7 @@ export class CanvasEntity {
           () => new RowsBlock(this, name, "", rowsPath),
         );
         container.name = name;
+        container.frame = !!row.container.frame;
         container.updateRows(row.container.rows ?? [], rowsPath);
         layout.push({ kind: "container", rowIndex, container });
       } else {

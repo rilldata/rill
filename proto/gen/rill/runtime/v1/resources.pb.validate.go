@@ -11649,40 +11649,6 @@ func (m *CanvasSpec) validate(all bool) error {
 
 	}
 
-	for idx, item := range m.GetControls() {
-		_, _ = idx, item
-
-		if all {
-			switch v := interface{}(item).(type) {
-			case interface{ ValidateAll() error }:
-				if err := v.ValidateAll(); err != nil {
-					errors = append(errors, CanvasSpecValidationError{
-						field:  fmt.Sprintf("Controls[%v]", idx),
-						reason: "embedded message failed validation",
-						cause:  err,
-					})
-				}
-			case interface{ Validate() error }:
-				if err := v.Validate(); err != nil {
-					errors = append(errors, CanvasSpecValidationError{
-						field:  fmt.Sprintf("Controls[%v]", idx),
-						reason: "embedded message failed validation",
-						cause:  err,
-					})
-				}
-			}
-		} else if v, ok := interface{}(item).(interface{ Validate() error }); ok {
-			if err := v.Validate(); err != nil {
-				return CanvasSpecValidationError{
-					field:  fmt.Sprintf("Controls[%v]", idx),
-					reason: "embedded message failed validation",
-					cause:  err,
-				}
-			}
-		}
-
-	}
-
 	if len(errors) > 0 {
 		return CanvasSpecMultiError(errors)
 	}
@@ -12208,6 +12174,8 @@ func (m *CanvasContainer) validate(all bool) error {
 
 	}
 
+	// no validation rules for Frame
+
 	if len(errors) > 0 {
 		return CanvasContainerMultiError(errors)
 	}
@@ -12336,40 +12304,6 @@ func (m *CanvasTabGroup) validate(all bool) error {
 			if err := v.Validate(); err != nil {
 				return CanvasTabGroupValidationError{
 					field:  fmt.Sprintf("Tabs[%v]", idx),
-					reason: "embedded message failed validation",
-					cause:  err,
-				}
-			}
-		}
-
-	}
-
-	for idx, item := range m.GetControls() {
-		_, _ = idx, item
-
-		if all {
-			switch v := interface{}(item).(type) {
-			case interface{ ValidateAll() error }:
-				if err := v.ValidateAll(); err != nil {
-					errors = append(errors, CanvasTabGroupValidationError{
-						field:  fmt.Sprintf("Controls[%v]", idx),
-						reason: "embedded message failed validation",
-						cause:  err,
-					})
-				}
-			case interface{ Validate() error }:
-				if err := v.Validate(); err != nil {
-					errors = append(errors, CanvasTabGroupValidationError{
-						field:  fmt.Sprintf("Controls[%v]", idx),
-						reason: "embedded message failed validation",
-						cause:  err,
-					})
-				}
-			}
-		} else if v, ok := interface{}(item).(interface{ Validate() error }); ok {
-			if err := v.Validate(); err != nil {
-				return CanvasTabGroupValidationError{
-					field:  fmt.Sprintf("Controls[%v]", idx),
 					reason: "embedded message failed validation",
 					cause:  err,
 				}
@@ -12838,10 +12772,6 @@ func (m *CanvasControl) validate(all bool) error {
 	// no validation rules for Label
 
 	// no validation rules for Multiple
-
-	// no validation rules for Display
-
-	// no validation rules for Fields
 
 	if len(errors) > 0 {
 		return CanvasControlMultiError(errors)

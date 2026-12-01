@@ -5778,13 +5778,6 @@ export class CanvasSpec extends Message<CanvasSpec> {
    */
   aiPrompts: AIPrompt[] = [];
 
-  /**
-   * Viewer controls that apply to every item on the canvas.
-   *
-   * @generated from field: repeated rill.runtime.v1.CanvasControl controls = 23;
-   */
-  controls: CanvasControl[] = [];
-
   constructor(data?: PartialMessage<CanvasSpec>) {
     super();
     proto3.util.initPartial(data, this);
@@ -5813,7 +5806,6 @@ export class CanvasSpec extends Message<CanvasSpec> {
     { no: 22, name: "single_select_filters", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
     { no: 20, name: "annotations", kind: "map", K: 9 /* ScalarType.STRING */, V: {kind: "scalar", T: 9 /* ScalarType.STRING */} },
     { no: 21, name: "ai_prompts", kind: "message", T: AIPrompt, repeated: true },
-    { no: 23, name: "controls", kind: "message", T: CanvasControl, repeated: true },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): CanvasSpec {
@@ -5964,8 +5956,9 @@ export class CanvasRow extends Message<CanvasRow> {
 }
 
 /**
- * A named block of rows that viewers see as plain rows.
- * It groups rows so they can be arranged, moved and conditioned together.
+ * A named block of rows.
+ * It groups rows so they can be arranged, moved and conditioned together, and so viewer controls can apply to all of them.
+ * Viewers see its rows as plain rows, unless frame is set.
  *
  * @generated from message rill.runtime.v1.CanvasContainer
  */
@@ -5993,6 +5986,13 @@ export class CanvasContainer extends Message<CanvasContainer> {
    */
   controls: CanvasControl[] = [];
 
+  /**
+   * If true, viewers see a frame around the container's controls and rows.
+   *
+   * @generated from field: bool frame = 4;
+   */
+  frame = false;
+
   constructor(data?: PartialMessage<CanvasContainer>) {
     super();
     proto3.util.initPartial(data, this);
@@ -6004,6 +6004,7 @@ export class CanvasContainer extends Message<CanvasContainer> {
     { no: 1, name: "name", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 2, name: "rows", kind: "message", T: CanvasRow, repeated: true },
     { no: 3, name: "controls", kind: "message", T: CanvasControl, repeated: true },
+    { no: 4, name: "frame", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): CanvasContainer {
@@ -6042,13 +6043,6 @@ export class CanvasTabGroup extends Message<CanvasTabGroup> {
    */
   tabs: CanvasTab[] = [];
 
-  /**
-   * Viewer controls that apply to every item in every tab of the group.
-   *
-   * @generated from field: repeated rill.runtime.v1.CanvasControl controls = 3;
-   */
-  controls: CanvasControl[] = [];
-
   constructor(data?: PartialMessage<CanvasTabGroup>) {
     super();
     proto3.util.initPartial(data, this);
@@ -6059,7 +6053,6 @@ export class CanvasTabGroup extends Message<CanvasTabGroup> {
   static readonly fields: FieldList = proto3.util.newFieldList(() => [
     { no: 1, name: "name", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 2, name: "tabs", kind: "message", T: CanvasTab, repeated: true },
-    { no: 3, name: "controls", kind: "message", T: CanvasControl, repeated: true },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): CanvasTabGroup {
@@ -6215,14 +6208,15 @@ export class CanvasItem extends Message<CanvasItem> {
   controls: CanvasControl[] = [];
 
   /**
-   * If true, the item ignores every control declared on an enclosing container, tab, tab group or canvas.
+   * If true, the item ignores every control declared on its container or tab.
    *
    * @generated from field: bool ignore_all_controls = 15;
    */
   ignoreAllControls = false;
 
   /**
-   * Names of enclosing controls the item ignores.
+   * Names of the controls of its container or tab that the item ignores.
+   * A name that matches no control there has no effect.
    *
    * @generated from field: repeated string ignore_controls = 16;
    */
@@ -6266,8 +6260,8 @@ export class CanvasItem extends Message<CanvasItem> {
 }
 
 /**
- * CanvasControl is a viewer-adjustable setting declared on a canvas, container, tab group, tab or item.
- * It applies to the item it is declared on, or to every item nested under the level it is declared on.
+ * CanvasControl is a viewer-adjustable setting declared on an item, a container or a tab.
+ * It applies to the item it is declared on, or to every item in the container or tab it is declared on.
  *
  * @generated from message rill.runtime.v1.CanvasControl
  */
@@ -6280,14 +6274,15 @@ export class CanvasControl extends Message<CanvasControl> {
   name = "";
 
   /**
-   * Kind of control. One of: "measure", "dimension", "slot", "filter", "time_range", "time_grain".
+   * Kind of control. One of: "property", "filter", "time_range", "time_grain".
+   * Property controls can only be declared on an item.
    *
    * @generated from field: string kind = 2;
    */
   kind = "";
 
   /**
-   * The swapped field name (measure, dimension), the renderer property path (slot), or the dimension name (filter).
+   * The renderer property path (property) or the dimension name (filter).
    * Empty for time controls.
    *
    * @generated from field: string target = 3;
@@ -6302,7 +6297,7 @@ export class CanvasControl extends Message<CanvasControl> {
   label = "";
 
   /**
-   * Allowed values. For field kinds: field names. For time kinds: time ranges or grains.
+   * Allowed values. For properties: field names. For time kinds: time ranges or grains.
    * For filters: an optional fixed list; empty means the dimension's values are queried.
    *
    * @generated from field: repeated string options = 5;
@@ -6310,7 +6305,7 @@ export class CanvasControl extends Message<CanvasControl> {
   options: string[] = [];
 
   /**
-   * Default values. Empty means: no filter (filter), or inherit from the canvas (time).
+   * Default values. Empty means: the fields the item sets (property), no filter (filter), or inherit from the canvas (time).
    *
    * @generated from field: repeated string default = 6;
    */
@@ -6322,20 +6317,6 @@ export class CanvasControl extends Message<CanvasControl> {
    * @generated from field: bool multiple = 7;
    */
   multiple = false;
-
-  /**
-   * How the control is displayed. One of: "dropdown", "buttons". Empty means it is chosen automatically.
-   *
-   * @generated from field: string display = 8;
-   */
-  display = "";
-
-  /**
-   * For filters: the dimension's name per metrics view, when it differs from the target.
-   *
-   * @generated from field: map<string, string> fields = 9;
-   */
-  fields: { [key: string]: string } = {};
 
   constructor(data?: PartialMessage<CanvasControl>) {
     super();
@@ -6352,8 +6333,6 @@ export class CanvasControl extends Message<CanvasControl> {
     { no: 5, name: "options", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
     { no: 6, name: "default", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
     { no: 7, name: "multiple", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
-    { no: 8, name: "display", kind: "scalar", T: 9 /* ScalarType.STRING */ },
-    { no: 9, name: "fields", kind: "map", K: 9 /* ScalarType.STRING */, V: {kind: "scalar", T: 9 /* ScalarType.STRING */} },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): CanvasControl {

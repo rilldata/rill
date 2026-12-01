@@ -10,6 +10,7 @@
     FileSpreadsheet,
     SlidersHorizontal,
   } from "lucide-svelte";
+  import { componentText } from "@rilldata/web-common/features/canvas/controls/control-labels";
   import { buildExportFilename } from "@rilldata/web-common/features/exports/filename";
   import { componentCsv } from "@rilldata/web-common/features/exports/csv";
   import { downloadBlob } from "@rilldata/web-common/features/exports/xlsx/client";
@@ -94,11 +95,12 @@
 
   function downloadCsv() {
     if (csv === undefined) return;
+    // The title as viewers read it: a `{control_name}` in it shows what that control is set to.
     const { title } = get(component.specStore) as { title?: unknown };
     downloadBlob(
       new Blob([csv], { type: "text/csv" }),
       buildExportFilename(
-        (typeof title === "string" && title) ||
+        componentText(component, title) ||
           get(component.parent.titleStore) ||
           component.id,
         "csv",

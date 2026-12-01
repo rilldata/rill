@@ -1,3 +1,4 @@
+import { componentText } from "@rilldata/web-common/features/canvas/controls/control-labels";
 import { ListValue, Value, type JsonValue } from "@bufbuild/protobuf";
 import type { BaseCanvasComponent } from "@rilldata/web-common/features/canvas/components/BaseCanvasComponent";
 import type { BaseChart } from "@rilldata/web-common/features/canvas/components/charts/BaseChart";
@@ -324,8 +325,9 @@ async function blockFor(
   const image = input.images.get(component.id);
   const imageNeeded = needsImage(component, payload, input.chartMode);
   const timeZone = input.header.timeZone || "UTC";
-  let title = spec?.title?.trim() ?? "";
-  const subtitle = spec?.description?.trim() ?? "";
+  // The title and description as viewers read them, with their control placeholders filled.
+  let title = componentText(component, spec?.title).trim();
+  const subtitle = componentText(component, spec?.description).trim();
 
   const addSheet = (
     suffix: string,

@@ -24,6 +24,8 @@ import {
   type V1MetricsView,
 } from "@rilldata/web-common/runtime-client";
 import type { BaseCanvasComponent } from "@rilldata/web-common/features/canvas/components/BaseCanvasComponent";
+import type { AppliedControl } from "@rilldata/web-common/features/canvas/controls/controls";
+import { createInExpression } from "@rilldata/web-common/features/dashboards/stores/filter-utils";
 import type { CanvasEntity } from "@rilldata/web-common/features/canvas/stores/canvas-entity";
 import { CAPTURE_FAILED_NOTE } from "../rasterize";
 
@@ -153,6 +155,10 @@ describe("buildWorkbookRequest", () => {
         type: "custom_chart",
         exportPayload: readable({ kind: "customChart", results: [] }),
         specStore: readable({ title: id }),
+        // A title is read with the widget's viewer controls and time filters, which can fill it in.
+        controls: readable([]),
+        localTimeFilterManager: {},
+        parent: { _metricsViews: readable({}) },
       }) as unknown as BaseCanvasComponent;
     const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
 
@@ -189,6 +195,67 @@ describe("buildWorkbookRequest", () => {
     expect(failed.content).toMatchObject({
       case: "note",
       value: { text: CAPTURE_FAILED_NOTE },
+    });
+  });
+
+  it("writes a title and description as viewers read them, with their viewer controls filled in", async () => {
+    const publisher: AppliedControl = {
+      control: { name: "publisher", kind: "filter", target: "publisher" },
+      values: null,
+      filter: {
+        expr: createInExpression("publisher", ["Acme"]),
+        inList: false,
+      },
+      level: "container",
+      scope: ["story"],
+      path: ["rows", 0],
+      urlKey: "c.story.publisher",
+      targetKey: "filter:publisher",
+    };
+    // A time range control that isn't set reads the range the widget shows.
+    const range: AppliedControl = {
+      ...publisher,
+      control: { name: "time_range", kind: "time_range" },
+      filter: undefined,
+      urlKey: "c.story.time_range",
+      targetKey: "time_range:",
+    };
+    const chart = {
+      id: "chart",
+      type: "custom_chart",
+      exportPayload: readable({ kind: "customChart", results: [] }),
+      specStore: readable({
+        title: "Spend for {publisher}, {time_range}",
+        description: "Not a control: {other}",
+      }),
+      controls: readable([publisher, range]),
+      localTimeFilterManager: { timeRange: "P7D" },
+      parent: { _metricsViews: readable({}) },
+    } as unknown as BaseCanvasComponent;
+
+    const request = await buildWorkbookRequest({
+      canvasName: "canvas",
+      canvasEntity: {
+        componentsStore: readable(new Map([["chart", chart]])),
+        layout: readable([]),
+      } as unknown as CanvasEntity,
+      blocks: [block("chart", 0, 0, 0)],
+      images: new Map([["chart", new Uint8Array([0x89, 0x50, 0x4e, 0x47])]]),
+      chartMode: "native",
+      header: {
+        title: "Canvas",
+        timeRangeText: "",
+        comparisonText: "",
+        timeZone: "UTC",
+        filterLines: [],
+      },
+      generatedAt: "",
+      dashboardUrl: "",
+    });
+
+    expect(request.dashboardSheets[0].blocks[0]).toMatchObject({
+      title: "Spend for Acme, Last 7 Days",
+      subtitle: "Not a control: {other}",
     });
   });
 });

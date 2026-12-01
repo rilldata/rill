@@ -19,15 +19,15 @@ var canvasControlNameRegex = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
 // canvasControlGrains are the time grains a time grain control can offer.
 var canvasControlGrains = []string{"minute", "hour", "day", "week", "month", "quarter", "year"}
 
-// parseCanvasControls parses the `controls` list of a canvas, container, tab group, tab or item.
-// Slot controls are only allowed on items, since a slot is a property of one renderer.
+// parseCanvasControls parses the `controls` list of an item, a container or a tab.
+// Property controls are only allowed on items, since a property belongs to one renderer.
 func parseCanvasControls(controls []*canvasControlYAML, onItem bool) ([]*runtimev1.CanvasControl, error) {
 	if len(controls) == 0 {
 		return nil, nil
 	}
 	res := make([]*runtimev1.CanvasControl, 0, len(controls))
 	seen := make(map[string]bool, len(controls))
-	// Two controls of a level that change the same thing compete, and only the first would apply.
+	// Two controls of a level that change the same thing would compete.
 	targets := make(map[string]string, len(controls))
 	for i, c := range controls {
 		if c == nil {
@@ -67,17 +67,9 @@ func parseCanvasControl(c *canvasControlYAML, onItem bool) (*runtimev1.CanvasCon
 	// Resolve the kind and target from the one target key that is set.
 	var kind, target, name string
 	n := 0
-	if c.Measure != "" {
+	if c.Property != "" {
 		n++
-		kind, target, name = canvas.ControlKindMeasure, c.Measure, c.Measure
-	}
-	if c.Dimension != "" {
-		n++
-		kind, target, name = canvas.ControlKindDimension, c.Dimension, c.Dimension
-	}
-	if c.Slot != "" {
-		n++
-		kind, target, name = canvas.ControlKindSlot, c.Slot, strings.ReplaceAll(c.Slot, ".", "_")
+		kind, target, name = canvas.ControlKindProperty, c.Property, strings.ReplaceAll(c.Property, ".", "_")
 	}
 	if c.Filter != "" {
 		n++
@@ -95,10 +87,10 @@ func parseCanvasControl(c *canvasControlYAML, onItem bool) (*runtimev1.CanvasCon
 		}
 	}
 	if n != 1 {
-		return nil, errors.New("must set exactly one of 'measure', 'dimension', 'slot', 'filter' or 'time'")
+		return nil, errors.New("must set exactly one of 'property', 'filter' or 'time'")
 	}
-	if kind == canvas.ControlKindSlot && !onItem {
-		return nil, errors.New("'slot' controls can only be declared on an item")
+	if kind == canvas.ControlKindProperty && !onItem {
+		return nil, errors.New("'property' controls can only be declared on an item")
 	}
 
 	if c.Name != "" {
@@ -127,26 +119,12 @@ func parseCanvasControl(c *canvasControlYAML, onItem bool) (*runtimev1.CanvasCon
 
 	// Validate the options, default and multiple per kind.
 	switch kind {
-	case canvas.ControlKindMeasure, canvas.ControlKindDimension:
-		if c.Multiple {
-			return nil, fmt.Errorf("'multiple' is not supported for %s controls; use a 'slot' control on an item instead", kind)
-		}
-		if len(c.Options) == 0 {
-			return nil, errors.New("'options' must list the fields viewers can choose from")
-		}
-		if !slices.Contains(c.Options, target) {
-			return nil, fmt.Errorf("'options' must include %q, which is what the items show by default", target)
-		}
-		if len(def) > 0 && (len(def) != 1 || def[0] != target) {
-			return nil, fmt.Errorf("'default' is not supported for %s controls: the default is %q", kind, target)
-		}
-		def = nil
-	case canvas.ControlKindSlot:
+	case canvas.ControlKindProperty:
 		if len(c.Options) == 0 {
 			return nil, errors.New("'options' must list the fields viewers can choose from")
 		}
 		if len(def) > 0 {
-			return nil, errors.New("'default' is not supported for slot controls: the default is the fields set on the item")
+			return nil, errors.New("'default' is not supported for property controls: the default is the fields set on the item")
 		}
 	case canvas.ControlKindFilter:
 	case canvas.ControlKindTimeRange:
@@ -184,12 +162,6 @@ func parseCanvasControl(c *canvasControlYAML, onItem bool) (*runtimev1.CanvasCon
 			}
 		}
 	}
-	if len(c.Fields) > 0 && kind != canvas.ControlKindFilter {
-		return nil, errors.New("'fields' is only supported for filter controls")
-	}
-	if c.Display != "" && !slices.Contains([]string{"dropdown", "buttons"}, c.Display) {
-		return nil, fmt.Errorf(`invalid 'display' value %q: expected "dropdown" or "buttons"`, c.Display)
-	}
 
 	return &runtimev1.CanvasControl{
 		Name:     name,
@@ -199,12 +171,10 @@ func parseCanvasControl(c *canvasControlYAML, onItem bool) (*runtimev1.CanvasCon
 		Options:  c.Options,
 		Default:  def,
 		Multiple: c.Multiple,
-		Display:  c.Display,
-		Fields:   c.Fields,
 	}, nil
 }
 
-// parseIgnoreControls parses an item's `ignore_controls`, which is `true` to ignore every enclosing control, or a list of control names.
+// parseIgnoreControls parses an item's `ignore_controls`, which is `true` to ignore every control of its container or tab, or a list of their names.
 func parseIgnoreControls(n *yaml.Node) (bool, []string, error) {
 	switch n.Kind {
 	case 0:
@@ -226,22 +196,19 @@ func parseIgnoreControls(n *yaml.Node) (bool, []string, error) {
 	}
 }
 
-// validateCanvasControlScopes checks the names that make up the URL keys of controls across the whole canvas:
-// items and blocks (tab groups, containers) share one namespace, and neither may be named like a canvas-level control.
-func validateCanvasControlScopes(spec *runtimev1.CanvasSpec) error {
+// validateCanvasControlScopes checks the names that start the URL keys of controls across the whole canvas:
+// items and blocks (tab groups, containers) share one namespace.
+func validateCanvasControlScopes(rows []*runtimev1.CanvasRow) error {
 	seen := make(map[string]string)
-	for _, c := range spec.Controls {
-		seen[c.Name] = "canvas control"
-	}
 	claim := func(name, kind string) error {
 		if other, ok := seen[name]; ok {
-			return fmt.Errorf("the name %q is used by both a %s and a %s: names of items, tab groups, containers and canvas-level controls must be unique", name, other, kind)
+			return fmt.Errorf("the name %q is used by both a %s and a %s: names of items, tab groups and containers must be unique", name, other, kind)
 		}
 		seen[name] = kind
 		return nil
 	}
 	var err error
-	canvas.WalkRows(spec.Rows, canvas.Visit{
+	canvas.WalkRows(rows, canvas.Visit{
 		Row: func(row *runtimev1.CanvasRow) {
 			if err != nil {
 				return

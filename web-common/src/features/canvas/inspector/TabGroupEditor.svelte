@@ -135,11 +135,6 @@
     </ul>
   </div>
   {#if $canvasControls}
-    <ViewerControlsEditor
-      {canvas}
-      path={["rows", blockIndex]}
-      hint={m.canvas_viewer_controls_hint_group()}
-    />
     {#if $tabs[$activeTabIndex]}
       {#key $activeTabIndex}
         <ViewerControlsEditor
@@ -148,6 +143,13 @@
           hint={m.canvas_viewer_controls_hint_tab({
             name: $tabs[$activeTabIndex].displayName,
           })}
+          levels={[
+            {
+              kind: "tab",
+              path: ["rows", blockIndex, "tabs", $activeTabIndex],
+              name: $tabs[$activeTabIndex].displayName,
+            },
+          ]}
         />
       {/key}
     {/if}
