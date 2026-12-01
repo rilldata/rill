@@ -205,12 +205,11 @@ var Connectors = map[string]ConnectorAcquireFunc{
 			mysql.WithDatabase("mysql"),
 			mysql.WithScripts(mysqlInitData),
 		)
-		require.NoError(t, err)
-
 		t.Cleanup(func() {
-			err := mysqlContainer.Terminate(ctx)
+			err := testcontainers.TerminateContainer(mysqlContainer)
 			require.NoError(t, err)
 		})
+		require.NoError(t, err)
 
 		host, err := mysqlContainer.Host(ctx)
 		require.NoError(t, err)
@@ -287,11 +286,11 @@ var Connectors = map[string]ConnectorAcquireFunc{
 			},
 			Started: true,
 		})
-		require.NoError(t, err)
 		t.Cleanup(func() {
-			err := pinot.Terminate(ctx)
+			err := testcontainers.TerminateContainer(pinot)
 			require.NoError(t, err)
 		})
+		require.NoError(t, err)
 
 		host, err := pinot.Host(ctx)
 		require.NoError(t, err)
