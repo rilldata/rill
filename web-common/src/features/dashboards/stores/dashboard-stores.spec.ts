@@ -242,6 +242,22 @@ describe("pivot field reducers", () => {
     expect(pivot().expanded).toEqual({});
   });
 
+  it("setPivotRows lowers an expand level past the last dimension", () => {
+    const rows = ["publisher", "domain", "campaign"].map(dim);
+    metricsExplorerStore.setPivotRows(AD_BIDS_EXPLORE_NAME, rows);
+    metricsExplorerStore.setPivotExpandLevel(AD_BIDS_EXPLORE_NAME, 2);
+
+    metricsExplorerStore.setPivotRows(AD_BIDS_EXPLORE_NAME, rows.slice(0, 2));
+    expect(pivot().expandLevel).toBe(1);
+
+    // A dimension added later stays closed.
+    metricsExplorerStore.setPivotRows(AD_BIDS_EXPLORE_NAME, [
+      ...rows.slice(0, 2),
+      dim("device"),
+    ]);
+    expect(pivot().expandLevel).toBe(1);
+  });
+
   it("setPivotColumns keeps a repeated field once", () => {
     metricsExplorerStore.setPivotColumns(AD_BIDS_EXPLORE_NAME, [
       dim("domain"),

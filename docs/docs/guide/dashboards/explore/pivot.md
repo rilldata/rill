@@ -50,7 +50,9 @@ Pivots can be split by time, measures, and dimensions. You can drag and drop any
 Measures can only be used as column splits to define which metric is to be used in the table and cannot be added to the rows filter
 :::
 
-As new dimensions are added to the table, the comparison will be aggregated by default and can be expanded as you navigate the table. Pivot tables can then be scrolled through to quickly navigate the row/column combinations. If a given split does not have any valid data, ```no data``` will be displayed in the cell. Select the window button on the top left of the pivot table to expand the view to full screen. To quickly reset all the expanded rows in the pivot table, you can select collapse all in the top left. 
+As new dimensions are added to the table, the comparison will be aggregated by default and can be expanded as you navigate the table. Pivot tables can then be scrolled through to quickly navigate the row/column combinations. If a given split does not have any valid data, ```no data``` will be displayed in the cell. Select the window button on the top left of the pivot table to expand the view to full screen.
+
+To open nested rows without expanding each one, select **Expand** above the pivot table and pick the row dimension to open down to. Every row of the outermost dimension opens, and each nested row shows its top 3 values, followed by **Show more** for the rest. You can still expand or collapse rows by hand on top of the level you picked. To collapse all the expanded rows, select the first row dimension in **Expand**.
 
 
 ![Pivot](/img/explore/pivot/pivot.gif)

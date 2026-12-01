@@ -17,7 +17,11 @@ import type {
 export interface PivotDataCache {
   // Column truncation of the last assembled table, keyed by its config key.
   columnTruncationMap: Record<string, PivotColumnTruncation | undefined>;
-  expandedTableMap: Record<string, PivotDataRow[]>;
+  // The last table with its expanded rows filled in,
+  // for the config and row page it was built for.
+  expandedTable:
+    | { configKey: string; rowPage: number; data: PivotDataRow[] }
+    | undefined;
   lastPivotColumnDef: ColumnDef<PivotDataRow>[];
   lastPivotData: PivotDataRow[];
   lastProcessedConfigKey: string;
@@ -71,7 +75,7 @@ export function createPivotDataCache(
 ): PivotDataCache {
   return {
     columnTruncationMap: {},
-    expandedTableMap: {},
+    expandedTable: undefined,
     lastPivotColumnDef: [],
     lastPivotData: [],
     lastProcessedConfigKey: "",
@@ -128,11 +132,15 @@ export function assembleBasePivotData(args: {
     rowDimensionValues,
   } = args;
 
-  const expandedTableKey = getExpandedTableKey(configKey, config.pivot.rowPage);
-  if (expandedTableKey in cache.expandedTableMap) {
+  const expandedTable = getCachedExpandedTable(
+    cache,
+    configKey,
+    config.pivot.rowPage,
+  );
+  if (expandedTable) {
     return {
       isCellDataEmpty: cellData.length === 0,
-      pivotData: cache.expandedTableMap[expandedTableKey],
+      pivotData: expandedTable,
       pivotSkeleton,
     };
   }
@@ -172,11 +180,19 @@ function assembleFlatPivotRows(
 }
 
 /**
- * The expanded table is cached per row page as well as per config:
+ * The cached expanded table, if it was built for this config and row page.
+ * The row page matters as well as the config:
  * the next page adds top-level rows that a table cached for an earlier page lacks.
  */
-export function getExpandedTableKey(configKey: string, rowPage: number) {
-  return `${configKey}:${rowPage}`;
+export function getCachedExpandedTable(
+  cache: PivotDataCache,
+  configKey: string,
+  rowPage: number,
+) {
+  const table = cache.expandedTable;
+  return table?.configKey === configKey && table.rowPage === rowPage
+    ? table.data
+    : undefined;
 }
 
 export function cacheExpandedPivotData(
@@ -184,12 +200,10 @@ export function cacheExpandedPivotData(
   config: PivotDataStoreConfig,
   tableDataExpanded: PivotDataRow[],
 ) {
-  const key = getExpandedTableKey(
-    getPivotConfigKey(config),
-    config.pivot.rowPage,
-  );
-  cache.expandedTableMap = {
-    [key]: tableDataExpanded,
+  cache.expandedTable = {
+    configKey: getPivotConfigKey(config),
+    rowPage: config.pivot.rowPage,
+    data: tableDataExpanded,
   };
 }
 

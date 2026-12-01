@@ -166,7 +166,7 @@ export function createSubTableCellQuery(
   );
 }
 
-interface ExpandedRowMeasureValues {
+export interface ExpandedRowMeasureValues {
   isFetching: boolean;
   expandIndex: string;
   error?: PivotQueryError[];
@@ -204,6 +204,9 @@ export function queryExpandedRowMeasureValues(
   expandedKeys: string[],
   columnDimensionAxesData: Record<string, string[]> | undefined,
   totalsRow: PivotDataRow,
+  // Each row's query by key, reused for a key it holds and filled in for the rest.
+  // Callers share it across calls with the same config so a row keeps its query.
+  rowQueries = new Map<string, Readable<ExpandedRowMeasureValues>>(),
 ): Readable<ExpandedRowMeasureValues[] | null> {
   const { rowDimensionNames } = config;
   if (!expandedKeys.length) return readable(null);
@@ -220,6 +223,9 @@ export function queryExpandedRowMeasureValues(
   }
   return derived(
     expandedKeys.map((expandIndex) => {
+      const reused = rowQueries.get(expandIndex);
+      if (reused) return reused;
+
       const anchorDimension = rowDimensionNames[expandKeyDepth(expandIndex)];
       const values = getValuesForExpandedKey(
         tableData,
@@ -291,7 +297,7 @@ export function queryExpandedRowMeasureValues(
       // Query for limit+1 to detect if more data is available
       const queryLimit = (effectiveLimit + 1).toString();
 
-      return derived(
+      const rowQuery = derived(
         [
           writable(expandIndex),
           getAxisForDimensions(
@@ -307,7 +313,10 @@ export function queryExpandedRowMeasureValues(
             true,
           ),
         ],
-        ([expandIndex, subRowDimensions], axisSet) => {
+        (
+          [expandIndex, subRowDimensions],
+          axisSet: (value: ExpandedRowMeasureValues) => void,
+        ) => {
           if (subRowDimensions?.error?.length) {
             return axisSet(
               getExpandedErrorState(subRowDimensions.error, expandIndex),
@@ -447,6 +456,8 @@ export function queryExpandedRowMeasureValues(
           ).subscribe(axisSet);
         },
       );
+      rowQueries.set(expandIndex, rowQuery);
+      return rowQuery;
     }),
     (combos: ExpandedRowMeasureValues[]) => {
       return combos;

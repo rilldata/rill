@@ -405,6 +405,13 @@ const metricsViewReducers = {
               }),
             );
 
+      // A level past the last dimension drops to the last one,
+      // so a dimension added later doesn't open by itself.
+      const expandLevel = exploreState.pivot.expandLevel;
+      if (expandLevel && expandLevel >= dimensions.length) {
+        exploreState.pivot.expandLevel = Math.max(dimensions.length - 1, 0);
+      }
+
       if (exploreState.pivot.sorting.length) {
         const accessor = exploreState.pivot.sorting[0].id;
         const anchorDimension = dimensions?.[0]?.id;

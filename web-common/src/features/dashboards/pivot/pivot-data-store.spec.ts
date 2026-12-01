@@ -360,11 +360,19 @@ it("queries the children of only the expanded rows the table has shown", () => {
     expect(queriedCountries()).toEqual(new Set(["US"]));
     expect(state?.data[0]?.subRows?.[0]).toMatchObject({ country: "Mobile" });
 
-    // Showing another row keeps the shown rows' queries running.
+    // Showing another row keeps the shown rows' queries running
+    // and doesn't make them again.
     state?.showRows?.([buildExpandKey(rowDimensions, ["IN"])]);
 
     expect(queriedCountries()).toEqual(new Set(["US", "IN"]));
     expect(cancelled).toEqual([]);
+    const deviceRequests = vi
+      .mocked(createQueryServiceMetricsViewAggregation)
+      .mock.calls.filter(
+        ([, request]) => request.dimensions?.[0]?.name === "device",
+      )
+      .map(([, request]) => JSON.stringify(request));
+    expect(deviceRequests).toHaveLength(new Set(deviceRequests).size);
   } finally {
     unsubscribe();
   }

@@ -23,7 +23,7 @@ import {
   buildFinalPivotStateDetails,
   cacheExpandedPivotData,
   createPivotDataCache,
-  getExpandedTableKey,
+  getCachedExpandedTable,
   getPivotSkeletonForPage,
   syncPivotCacheToConfig,
   updatePivotDataCache,
@@ -32,6 +32,7 @@ import { getPivotConfig } from "./pivot-data-config";
 import { getExpandedRowKeys } from "./pivot-expand-level";
 import {
   addExpandedDataToPivot,
+  type ExpandedRowMeasureValues,
   getExpandedQueryErrors,
   queryExpandedRowMeasureValues,
 } from "./pivot-expansion";
@@ -479,9 +480,11 @@ function createCellDataStage(
       let cellData = pivotSkeleton;
       // When cached expanded data exists for this config, keep showing it
       // instead of a loading state while the cell query refetches
-      const hasCachedExpandedData =
-        getExpandedTableKey(plan.configKey, plan.rowPage) in
-        cache.expandedTableMap;
+      const hasCachedExpandedData = !!getCachedExpandedTable(
+        cache,
+        plan.configKey,
+        plan.rowPage,
+      );
       if (!hasCachedExpandedData && tableCellResponse !== null) {
         if (tableCellResponse.isFetching) {
           return {
@@ -529,8 +532,11 @@ function createCellDataStage(
 function createExpandedDataStage(
   args: ExpandedDataStageArgs,
 ): Readable<PivotDataState> {
+  // Each expanded row's query, kept for the stage's life,
+  // so a row shown or filled in later doesn't rebuild the queries before it.
+  const rowQueries = new Map<string, Readable<ExpandedRowMeasureValues>>();
   const shownRows = args.cache.shownRows;
-  if (!shownRows) return createExpandedRowsStage(args, undefined);
+  if (!shownRows) return createExpandedRowsStage(args, undefined, rowQueries);
 
   // Unlike derivedSwitch, this subscribes to the next stage before leaving the last,
   // so the queries both share keep an observer and aren't cancelled in flight.
@@ -538,7 +544,11 @@ function createExpandedDataStage(
     let unsubscribeStage = () => {};
     const unsubscribeRows = shownRows.subscribe((rows) => {
       const unsubscribeLast = unsubscribeStage;
-      unsubscribeStage = createExpandedRowsStage(args, rows).subscribe(set);
+      unsubscribeStage = createExpandedRowsStage(
+        args,
+        rows,
+        rowQueries,
+      ).subscribe(set);
       unsubscribeLast();
     });
     return () => {
@@ -551,6 +561,7 @@ function createExpandedDataStage(
 function createExpandedRowsStage(
   args: ExpandedDataStageArgs,
   shownRows: Set<string> | undefined,
+  rowQueries: Map<string, Readable<ExpandedRowMeasureValues>>,
 ): Readable<PivotDataState> {
   const {
     ctx,
@@ -583,6 +594,7 @@ function createExpandedRowsStage(
     queriedKeys,
     columnDimensionAxes,
     totalsRowData,
+    rowQueries,
   );
 
   return derivedSwitch(
@@ -618,6 +630,7 @@ function createExpandedRowsStage(
           return createExpandedRowsStage(
             { ...args, pivotData: tableDataExpanded },
             shownRows,
+            rowQueries,
           );
         }
       }
