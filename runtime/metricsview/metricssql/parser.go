@@ -59,18 +59,9 @@ func New(opts *CompilerOptions) *Compiler {
 //
 // Whenever adding transform method over new node type also look at its `Restore` method to get an idea how it can be parsed into a SQL query.
 func (c *Compiler) Parse(ctx context.Context, sql string) (*metricsview.Query, error) {
-	stmtNodes, _, err := c.p.ParseSQL(sql)
+	stmt, err := parseSelectStmt(c.p, sql)
 	if err != nil {
 		return nil, err
-	}
-
-	if len(stmtNodes) != 1 {
-		return nil, errors.New("metrics sql: expected exactly one SQL statement")
-	}
-
-	stmt, ok := stmtNodes[0].(*ast.SelectStmt)
-	if !ok {
-		return nil, errors.New("metrics sql: expected a SELECT statement")
 	}
 
 	// check the statement doesn't use SELECT features that metrics SQL doesn't support
@@ -132,6 +123,37 @@ func (c *Compiler) Parse(ctx context.Context, sql string) (*metricsview.Query, e
 	return q.q, nil
 }
 
+// MetricsViewName returns the name of the metrics view that a metrics SQL query selects from, as written in its FROM clause.
+// Unlike Compiler.Parse, it doesn't look up the metrics view or check the rest of the query,
+// so it works before the metrics view exists, e.g. while parsing project files.
+func MetricsViewName(sql string) (string, error) {
+	p := parser.New()
+	p.SetSQLMode(mysql.ModeANSI | mysql.ModeANSIQuotes)
+	stmt, err := parseSelectStmt(p, sql)
+	if err != nil {
+		return "", err
+	}
+	return fromMetricsViewName(stmt.From)
+}
+
+// parseSelectStmt parses a SQL string that must hold exactly one SELECT statement.
+func parseSelectStmt(p *parser.Parser, sql string) (*ast.SelectStmt, error) {
+	stmtNodes, _, err := p.ParseSQL(sql)
+	if err != nil {
+		return nil, err
+	}
+
+	if len(stmtNodes) != 1 {
+		return nil, errors.New("metrics sql: expected exactly one SQL statement")
+	}
+
+	stmt, ok := stmtNodes[0].(*ast.SelectStmt)
+	if !ok {
+		return nil, errors.New("metrics sql: expected a SELECT statement")
+	}
+	return stmt, nil
+}
+
 // validateSelectStmt checks that the SELECT statement doesn't use SQL features that metrics SQL doesn't support.
 // It contains the checks that apply to both top-level queries and subqueries;
 // clauses that are only supported in one of the two contexts (such as ORDER BY, LIMIT and GROUP BY) are validated by the callers.
@@ -188,32 +210,18 @@ type selectField struct {
 }
 
 func (q *query) parseFrom(ctx context.Context, node *ast.TableRefsClause) error {
-	if node == nil || node.TableRefs == nil || node.TableRefs.Left == nil {
-		return fmt.Errorf("metrics sql: need `FROM metrics_view` clause")
-	}
-	n := node.TableRefs
-	if n.Right != nil {
-		return fmt.Errorf("metrics sql: join is not supported")
-	}
-
-	tblSrc, ok := n.Left.(*ast.TableSource)
-	if !ok {
-		// if left is not a table source, then it must be a join
-		return fmt.Errorf("metrics sql: join is not supported")
-	}
-
-	tblName, ok := tblSrc.Source.(*ast.TableName)
-	if !ok {
-		return fmt.Errorf("metrics sql: only FROM `metrics_view` is supported")
+	name, err := fromMetricsViewName(node)
+	if err != nil {
+		return err
 	}
 
 	if q.opts == nil || q.opts.GetMetricsView == nil {
 		return fmt.Errorf("metrics sql: must provide the GetMetricsView option to the compiler")
 	}
-	mv, err := q.opts.GetMetricsView(ctx, tblName.Name.String())
+	mv, err := q.opts.GetMetricsView(ctx, name)
 	if err != nil {
 		if errors.Is(err, drivers.ErrNotFound) {
-			return fmt.Errorf("metrics sql: metrics view `%s` not found", tblName.Name.String())
+			return fmt.Errorf("metrics sql: metrics view `%s` not found", name)
 		}
 		return err
 	}
@@ -236,6 +244,29 @@ func (q *query) parseFrom(ctx context.Context, node *ast.TableRefsClause) error 
 		q.dims[dim.Name] = nil
 	}
 	return nil
+}
+
+// fromMetricsViewName returns the name of the metrics view in a FROM clause, which must name exactly one metrics view.
+func fromMetricsViewName(node *ast.TableRefsClause) (string, error) {
+	if node == nil || node.TableRefs == nil || node.TableRefs.Left == nil {
+		return "", fmt.Errorf("metrics sql: need `FROM metrics_view` clause")
+	}
+	n := node.TableRefs
+	if n.Right != nil {
+		return "", fmt.Errorf("metrics sql: join is not supported")
+	}
+
+	tblSrc, ok := n.Left.(*ast.TableSource)
+	if !ok {
+		// if left is not a table source, then it must be a join
+		return "", fmt.Errorf("metrics sql: join is not supported")
+	}
+
+	tblName, ok := tblSrc.Source.(*ast.TableName)
+	if !ok {
+		return "", fmt.Errorf("metrics sql: only FROM `metrics_view` is supported")
+	}
+	return tblName.Name.String(), nil
 }
 
 func (q *query) parseSelect(node *ast.FieldList) error {
