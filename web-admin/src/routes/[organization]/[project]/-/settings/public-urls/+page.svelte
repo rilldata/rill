@@ -1,12 +1,14 @@
 <script lang="ts">
   import { page } from "$app/stores";
   import {
+    createAdminServiceGetOrganization,
     createAdminServiceListMagicAuthTokensInfinite,
     createAdminServiceRevokeMagicAuthToken,
     getAdminServiceListMagicAuthTokensQueryKey,
   } from "@rilldata/web-admin/client";
   import { useDashboards } from "@rilldata/web-admin/features/dashboards/listing/selectors";
   import PublicURLsResourceTable from "@rilldata/web-admin/features/public-urls/PublicURLsResourceTable.svelte";
+  import Callout from "@rilldata/web-common/components/callout/Callout.svelte";
   import RadixLarge from "@rilldata/web-common/components/typography/RadixLarge.svelte";
   import DelayedSpinner from "@rilldata/web-common/features/entity-management/DelayedSpinner.svelte";
   import { eventBus } from "@rilldata/web-common/lib/event-bus/event-bus";
@@ -19,6 +21,9 @@
   $: project = $page.params.project;
 
   const PAGE_SIZE = 50;
+
+  $: orgQuery = createAdminServiceGetOrganization(organization);
+  $: publicURLsDisabled = !!$orgQuery.data?.organization?.disablePublicUrls;
 
   $: magicAuthTokensInfiniteQuery =
     createAdminServiceListMagicAuthTokensInfinite(
@@ -133,9 +138,15 @@
           </a>
         </p>
       </div>
+      {#if publicURLsDisabled}
+        <Callout level="info">
+          <span class="text-sm">{m.public_url_disabled_for_org()}</span>
+        </Callout>
+      {/if}
       <PublicURLsResourceTable
         data={sortedAllRowsWithDashboardTitle}
         onDelete={handleDelete}
+        {publicURLsDisabled}
       />
     </div>
   {/if}

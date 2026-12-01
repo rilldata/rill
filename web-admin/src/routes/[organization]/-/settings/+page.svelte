@@ -35,6 +35,13 @@
   description={m.settings_project_domain_access_description()}
   learnMoreHref="https://docs.rilldata.com/guide/administration/users-and-access/user-management#project-domain-access"
 />
+<OrgAllowSettingSwitch
+  {organization}
+  setting="disablePublicUrls"
+  title={m.settings_public_urls_title()}
+  description={m.settings_public_urls_description()}
+  learnMoreHref="https://docs.rilldata.com/guide/dashboards/public-urls#turning-off-public-urls-for-an-organization"
+/>
 
 <DangerZone>
   <DeleteOrg {organization} />

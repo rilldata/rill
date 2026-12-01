@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { createAdminServiceGetOrganization } from "@rilldata/web-admin/client";
   import CreatePublicURLForm from "@rilldata/web-admin/features/public-urls/CreatePublicURLForm.svelte";
   import Button from "@rilldata/web-common/components/button/Button.svelte";
   import Check from "@rilldata/web-common/components/icons/Check.svelte";
@@ -83,6 +84,14 @@
 
   $: dashboardResource = getDashboardResourceFromPage($page);
 
+  $: orgQuery = createAdminServiceGetOrganization($page.params.organization);
+  // Orgs can turn off public URLs; wait for the org to load before offering to create one.
+  $: canCreatePublicURL =
+    createMagicAuthTokens &&
+    !$hidePublicUrl &&
+    !!$orgQuery.data &&
+    !$orgQuery.data.organization?.disablePublicUrls;
+
   function onCopy() {
     navigator.clipboard.writeText(window.location.href).catch(console.error);
     copied = true;
@@ -110,7 +119,7 @@
     <Tabs>
       <TabsList>
         <TabsTrigger value="tab1">{m.avatar_copy_url()}</TabsTrigger>
-        {#if createMagicAuthTokens && !$hidePublicUrl}
+        {#if canCreatePublicURL}
           <TabsTrigger value="tab2">{m.avatar_create_public_url()}</TabsTrigger>
         {/if}
         {#if runPdfExport}
@@ -139,7 +148,7 @@
         </div>
       </TabsContent>
       <TabsContent value="tab2" class="mt-0 p-4">
-        {#if createMagicAuthTokens && !$hidePublicUrl && dashboardResource}
+        {#if canCreatePublicURL && dashboardResource}
           <!-- Make sure to create a fresh component for different dashboard.
                This ensures lifecycle management in CreatePublicURLForm is simple. -->
           {#key `${dashboardResource.kind}:${dashboardResource.name}`}
