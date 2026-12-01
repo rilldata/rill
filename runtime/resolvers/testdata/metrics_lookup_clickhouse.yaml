@@ -65,16 +65,16 @@ project_files:
     type: model
     connector: clickhouse
     sql: |
-      select parseDateTimeBestEffort('2024-01-01T00:00:00Z') as time, 'DK' as country_code, 1 as val union all
-      select parseDateTimeBestEffort('2024-01-02T00:00:00Z') as time, 'US' as country_code, 2 as val union all
-      select parseDateTimeBestEffort('2024-01-03T00:00:00Z') as time, 'US' as country_code, 3 as val union all
-      select parseDateTimeBestEffort('2024-01-04T00:00:00Z') as time, 'US' as country_code, 4 as val union all
-      select parseDateTimeBestEffort('2024-01-05T00:00:00Z') as time, 'DK' as country_code, 5 as val union all
-      select parseDateTimeBestEffort('2024-01-02T00:00:00Z') as time, 'UK' as country_code, 10 as val union all
-      select parseDateTimeBestEffort('2024-01-03T00:00:00Z') as time, 'GB' as country_code, 20 as val union all
-      select parseDateTimeBestEffort('2024-01-04T00:00:00Z') as time, 'XX' as country_code, 7 as val union all
-      select parseDateTimeBestEffort('2024-01-05T00:00:00Z') as time, 'GB' as country_code, 10 as val union all
-      select parseDateTimeBestEffort('2024-01-05T00:00:00Z') as time, 'GB' as country_code, 30 as val
+      select parseDateTimeBestEffort('2024-01-01T00:00:00Z') as time, 'DK' as country_code, 1 as val, CAST(NULL AS Nullable(Float64)) as delivery_days union all
+      select parseDateTimeBestEffort('2024-01-02T00:00:00Z') as time, 'US' as country_code, 2 as val, CAST(NULL AS Nullable(Float64)) as delivery_days union all
+      select parseDateTimeBestEffort('2024-01-03T00:00:00Z') as time, 'US' as country_code, 3 as val, toNullable(4.0) as delivery_days union all
+      select parseDateTimeBestEffort('2024-01-04T00:00:00Z') as time, 'US' as country_code, 4 as val, toNullable(4.0) as delivery_days union all
+      select parseDateTimeBestEffort('2024-01-05T00:00:00Z') as time, 'DK' as country_code, 5 as val, toNullable(4.0) as delivery_days union all
+      select parseDateTimeBestEffort('2024-01-02T00:00:00Z') as time, 'UK' as country_code, 10 as val, CAST(NULL AS Nullable(Float64)) as delivery_days union all
+      select parseDateTimeBestEffort('2024-01-03T00:00:00Z') as time, 'GB' as country_code, 20 as val, toNullable(4.0) as delivery_days union all
+      select parseDateTimeBestEffort('2024-01-04T00:00:00Z') as time, 'XX' as country_code, 7 as val, toNullable(4.0) as delivery_days union all
+      select parseDateTimeBestEffort('2024-01-05T00:00:00Z') as time, 'GB' as country_code, 10 as val, toNullable(4.0) as delivery_days union all
+      select parseDateTimeBestEffort('2024-01-05T00:00:00Z') as time, 'GB' as country_code, 30 as val, toNullable(4.0) as delivery_days
     output:
       connector: clickhouse
   clickhouse_country_dict_grouped.yaml:
@@ -126,6 +126,8 @@ project_files:
         expression: sum(val)
       - name: avg
         expression: avg(val)
+      - name: avg_delivery_days
+        expression: avg(delivery_days)
       - name: distinct_vals
         expression: count(distinct val)
       - name: ratio
@@ -549,7 +551,7 @@ tests:
       - country: ""
         sum: 7
         sum_prev: null
-        sum_delta: null
+        sum_delta: 7
       - country: United States
         sum: 7
         sum_prev: 2
@@ -558,6 +560,47 @@ tests:
         sum: 5
         sum_prev: 1
         sum_delta: 4
+  - name: grouped_lookup_comparison_all_null_average
+    resolver: metrics
+    properties:
+      metrics_view: clickhouse_metrics_grouped
+      dimensions:
+        - name: country
+      measures:
+        - name: avg_delivery_days
+        - name: avg_prev
+          compute:
+            comparison_value:
+              measure: avg_delivery_days
+        - name: avg_delta
+          compute:
+            comparison_delta:
+              measure: avg_delivery_days
+      time_range:
+        start: 2024-01-03T00:00:00Z
+        end: 2024-01-06T00:00:00Z
+      comparison_time_range:
+        start: 2024-01-01T00:00:00Z
+        end: 2024-01-03T00:00:00Z
+      sort:
+        - name: country
+    result:
+      - country: ""
+        avg_delivery_days: 4
+        avg_prev: null
+        avg_delta: 4
+      - country: Denmark
+        avg_delivery_days: 4
+        avg_prev: null
+        avg_delta: null
+      - country: United Kingdom
+        avg_delivery_days: 4
+        avg_prev: null
+        avg_delta: null
+      - country: United States
+        avg_delivery_days: 4
+        avg_prev: null
+        avg_delta: null
   - name: grouped_lookup_distinct_avg_ratio
     resolver: metrics
     properties:

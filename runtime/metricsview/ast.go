@@ -14,6 +14,8 @@ import (
 // ErrForbidden is returned when a query violates the constraints of MetricsViewSecurity.
 var ErrForbidden = errors.New("action not allowed")
 
+const comparisonRowCountAlias = "__rill_comparison_row_count"
+
 // MetricsViewSecurity defines access restrictions to a metrics view.
 // The interface is currently a subset of the *runtime.ResolvedSecurity concrete type.
 type MetricsViewSecurity interface {
@@ -539,8 +541,8 @@ func (a *AST) ResolveMeasure(qm Measure, visible bool) (*runtimev1.MetricsViewSp
 			return nil, err
 		}
 
-		baseCol := fmt.Sprintf("base.%s", a.Dialect.EscapeAlias(m.Name))
-		compCol := fmt.Sprintf("comparison.%s", a.Dialect.EscapeAlias(m.Name))
+		baseCol := a.Dialect.EscapeMemberAlias("base", m.Name)
+		compCol := a.Dialect.EscapeMemberAlias("comparison", m.Name)
 
 		var expr string
 		if m.TreatNullsAs != "" {
@@ -548,7 +550,9 @@ func (a *AST) ResolveMeasure(qm Measure, visible bool) (*runtimev1.MetricsViewSp
 			compareExpr := fmt.Sprintf("COALESCE(%s, %s)", compCol, m.TreatNullsAs)
 			expr = fmt.Sprintf("%s - %s", baseExpr, compareExpr)
 		} else {
-			expr = fmt.Sprintf("CASE WHEN %s IS NULL AND %s IS NULL THEN NULL ELSE COALESCE(%s, 0) - COALESCE(%s, 0) END", baseCol, compCol, baseCol, compCol)
+			baseRows := a.Dialect.EscapeMemberAlias("base", comparisonRowCountAlias)
+			compRows := a.Dialect.EscapeMemberAlias("comparison", comparisonRowCountAlias)
+			expr = fmt.Sprintf("CASE WHEN %s > 0 OR %s > 0 THEN (CASE WHEN %s > 0 THEN %s ELSE 0 END) - (CASE WHEN %s > 0 THEN %s ELSE 0 END) END", baseRows, compRows, baseRows, baseCol, compRows, compCol)
 		}
 
 		return &runtimev1.MetricsViewSpec_Measure{
@@ -1059,6 +1063,11 @@ func (a *AST) addTimeComparisonMeasure(n *SelectNode, m *runtimev1.MetricsViewSp
 	err := a.addReferencedMeasuresToScope(n, m.ReferencedMeasures)
 	if err != nil {
 		return err
+	}
+	if strings.Contains(m.Expression, comparisonRowCountAlias) && !n.FromSelect.HasMeasure(comparisonRowCountAlias) {
+		rows := FieldNode{Name: comparisonRowCountAlias, Expr: "COUNT(*)"}
+		n.FromSelect.MeasureFields = append(n.FromSelect.MeasureFields, rows)
+		n.JoinComparisonSelect.MeasureFields = append(n.JoinComparisonSelect.MeasureFields, rows)
 	}
 
 	// Add the comparison measure expression to the current node.
