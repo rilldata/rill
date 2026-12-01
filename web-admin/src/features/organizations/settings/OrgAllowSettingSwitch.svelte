@@ -14,12 +14,24 @@
   import { queryClient } from "@rilldata/web-common/lib/svelte-query/globalQueryClient";
   import type { AxiosError } from "axios";
 
-  let { organization }: { organization: string } = $props();
+  // A switch that allows something across the org. The org stores the opposite, in one of its `disable*` fields,
+  // so that the field's default (false) allows it.
+  let {
+    organization,
+    setting,
+    title,
+    description,
+    learnMoreHref,
+  }: {
+    organization: string;
+    setting: "disableProjectDomainAccess" | "disablePublicUrls";
+    title: string;
+    description: string;
+    learnMoreHref: string;
+  } = $props();
 
   let orgResp = $derived(createAdminServiceGetOrganization(organization));
-  let allowed = $derived(
-    !$orgResp.data?.organization?.disableProjectDomainAccess,
-  );
+  let allowed = $derived(!$orgResp.data?.organization?.[setting]);
 
   const updateOrgMutation = createAdminServiceUpdateOrganization();
 
@@ -28,7 +40,7 @@
     try {
       await $updateOrgMutation.mutateAsync({
         org: organization,
-        data: { disableProjectDomainAccess: !checked },
+        data: { [setting]: !checked },
       });
       await queryClient.invalidateQueries({
         queryKey: getAdminServiceGetOrganizationQueryKey(organization),
@@ -44,18 +56,11 @@
   }
 </script>
 
-<SettingsContainer title={m.settings_project_domain_access_title()}>
+<SettingsContainer {title}>
   <div class="mt-1 flex flex-row items-center gap-x-2">
-    <Label
-      for="allow-project-domain-access"
-      class="font-normal text-fg-secondary text-sm"
-    >
-      {m.settings_project_domain_access_description()}
-      <a
-        target="_blank"
-        rel="noopener noreferrer"
-        href="https://docs.rilldata.com/guide/administration/users-and-access/user-management#project-domain-access"
-      >
+    <Label for={setting} class="font-normal text-fg-secondary text-sm">
+      {description}
+      <a target="_blank" rel="noopener noreferrer" href={learnMoreHref}>
         {m.settings_learn_more()}
       </a>
     </Label>
@@ -64,7 +69,7 @@
       <Switch
         checked={allowed}
         disabled={!$orgResp.data}
-        id="allow-project-domain-access"
+        id={setting}
         onCheckedChange={toggle}
       />
     </DelayedCircleOutlineSpinner>
