@@ -82,7 +82,6 @@ func NewWithOptionalRuntime(t *testing.T, startRt bool) *Fixture {
 
 	// Postgres
 	pg := pgtestcontainer.New(t)
-	t.Cleanup(func() { pg.Terminate(t) })
 
 	// Logger
 	cfg := zap.NewProductionConfig()

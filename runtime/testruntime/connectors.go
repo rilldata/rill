@@ -172,9 +172,6 @@ var Connectors = map[string]ConnectorAcquireFunc{
 		postgresInitData := filepath.Join(testdataPath, "init_data", "postgres_init_data.sql")
 
 		pgc := pgtestcontainer.New(t.(*testing.T))
-		t.Cleanup(func() {
-			pgc.Terminate(t.(*testing.T))
-		})
 
 		db, err := sql.Open("pgx", pgc.DatabaseURL)
 		require.NoError(t, err)
