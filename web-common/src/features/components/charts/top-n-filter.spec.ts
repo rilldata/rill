@@ -19,6 +19,10 @@ import {
 } from "svelte/store";
 import { describe, expect, it, vi } from "vitest";
 import {
+  CartesianChartProvider,
+  type CartesianChartSpec,
+} from "./cartesian/CartesianChartProvider";
+import {
   CircularChartProvider,
   type CircularChartSpec,
 } from "./circular/CircularChartProvider";
@@ -220,4 +224,86 @@ describe("FunnelChartProvider data query", () => {
       unsubscribe();
     },
   );
+});
+
+describe("CartesianChartProvider after its field changes", () => {
+  function setup() {
+    const spec = writable<CartesianChartSpec>({
+      metrics_view: "sales",
+      x: { field: "advertiser", type: "nominal", limit: 5 },
+      y: { field: "revenue", type: "quantitative" },
+    });
+    const provider = new CartesianChartProvider(spec);
+    const timeAndFilter = createTimeAndFilterStore();
+    // svelte-query keeps every query subscribed to its options once created.
+    const create = () => {
+      createdQueries.length = 0;
+      provider.createChartDataQuery(client, timeAndFilter);
+      const queries = [...createdQueries];
+      queries.forEach((q) => q.options.subscribe(() => {}));
+      // Created in this order: top-N for x, top-N for color, data.
+      return { topN: queries[0], data: queries[2] };
+    };
+    return { spec, provider, create };
+  }
+
+  it("drops the earlier field's values when the new field's top values are empty", () => {
+    const { spec, provider, create } = setup();
+    resolve(create().topN, [{ advertiser: "Acme" }]);
+    expect(provider.customSortXItems).toEqual(["Acme"]);
+
+    spec.update((s) => ({ ...s, x: { ...s.x!, field: "campaign" } }));
+    const second = create();
+    // Still loading: the order stays until the new values are known.
+    expect(provider.customSortXItems).toEqual(["Acme"]);
+    resolve(second.topN, []);
+    expect(provider.customSortXItems).toEqual([]);
+  });
+
+  it("keeps the newest query's filter when an earlier field's top values arrive late", () => {
+    const { spec, provider, create } = setup();
+    const first = create();
+    // A viewer picks another field, so the chart builds a query for it.
+    spec.update((s) => ({ ...s, x: { ...s.x!, field: "campaign" } }));
+    const second = create();
+
+    resolve(second.topN, [{ campaign: "Spring" }]);
+    resolve(first.topN, [{ advertiser: "Acme" }]);
+
+    expect(get(provider.combinedWhere)).toEqual(requestOf(second.data).where);
+    expect(JSON.stringify(get(provider.combinedWhere))).not.toContain(
+      "advertiser",
+    );
+    expect(provider.customSortXItems).toEqual(["Spring"]);
+  });
+});
+
+describe("CircularChartProvider after its color field goes", () => {
+  it("clears the truncation and the color values", () => {
+    const spec = writable<CircularChartSpec>({
+      metrics_view: "sales",
+      measure: { field: "revenue", type: "quantitative" },
+      color: { field: "country", type: "nominal", limit: 1 },
+    });
+    const provider = new CircularChartProvider(spec);
+    const timeAndFilter = createTimeAndFilterStore();
+    const create = () => {
+      createdQueries.length = 0;
+      provider.createChartDataQuery(client, timeAndFilter);
+      const queries = [...createdQueries];
+      queries.forEach((q) => q.options.subscribe(() => {}));
+      // Created in this order: top-N, total, "other", data.
+      return { topN: queries[0] };
+    };
+
+    // The top-N query asks for one more value than the limit, so getting two means truncated.
+    resolve(create().topN, [{ country: "US" }, { country: "CA" }]);
+    expect(get(provider.isTruncated)).toBe(true);
+    expect(provider.customColorValues).toEqual(["US"]);
+
+    spec.update((s) => ({ ...s, color: undefined }));
+    create();
+    expect(get(provider.isTruncated)).toBe(false);
+    expect(provider.customColorValues).toEqual([]);
+  });
 });

@@ -531,6 +531,35 @@ rows:
     ]);
     expect(parseDocument(doc.toString()).errors).toEqual([]);
   });
+
+  it("stops the widgets from opting out of the controls of the tab they leave, except in a shared map", () => {
+    const doc = parseDocument(`type: canvas
+rows:
+  - name: views
+    tabs:
+      - label: Recent
+        controls:
+          - filter: publisher
+        rows:
+          - items:
+              - name: kpis
+                ignore_controls: [publisher]
+                component: kpis
+              - &chart
+                ignore_controls: true
+                component: chart
+  - items:
+      - *chart
+`);
+    expect(unwrapRows(doc, 0, ["rows", 0, "tabs", 0, "rows"])).toBe(1);
+
+    // Writing into the anchored map would change the row that shares it; a stale opt-out has no effect.
+    const shared = { ignore_controls: true, component: "chart" };
+    expect(doc.toJSON().rows).toEqual([
+      { items: [{ name: "kpis", component: "kpis" }, shared] },
+      { items: [shared] },
+    ]);
+  });
 });
 
 describe("moveItemAcrossContainers", () => {
@@ -811,5 +840,32 @@ describe("combineConditions", () => {
     expect(combineConditions(undefined, "", null)).toBeUndefined();
     expect(combineConditions(undefined, "a")).toBe("a");
     expect(combineConditions(false, "a")).toBe("(false) AND (a)");
+  });
+});
+
+describe("duplicateBlock with named items", () => {
+  it("gives the copied items names of their own", () => {
+    const doc = parseDocument(`rows:
+  - items:
+      - name: chart_copy
+        markdown: { content: a }
+  - name: section
+    controls:
+      - filter: publisher
+    rows:
+      - items:
+          - name: chart
+            controls:
+              - filter: domain
+            markdown: { content: b }
+`);
+    duplicateBlock(doc, 1);
+    const rows = doc.toJSON().rows;
+    expect(rows[1].rows[0].items[0].name).toBe("chart");
+    // "chart_copy" is taken by another item, so the copy is numbered.
+    expect(rows[2].rows[0].items[0].name).toBe("chart_copy2");
+    expect(rows[2].controls).toEqual([{ filter: "publisher" }]);
+    expect(rows[2].rows[0].items[0].controls).toEqual([{ filter: "domain" }]);
+    expect(rows[2].name).not.toBe("section");
   });
 });

@@ -16,6 +16,7 @@
     chipLayout = "wrap",
     ariaLabel = m.dashboard_readonly_filter_chips_aria(),
     showPinned = false,
+    hiddenDimensions = [],
   }: {
     expressionFilterManager: ExpressionFilterManager;
     timeFilterManager?: TimeFilterManager;
@@ -25,6 +26,8 @@
     chipLayout?: "wrap" | "scroll" | "col";
     ariaLabel?: string | undefined;
     showPinned?: boolean;
+    // Dimensions whose chips to leave out, e.g. those a widget's own filter replaces.
+    hiddenDimensions?: string[];
   } = $props();
 
   let scrollContainer: HTMLDivElement;
@@ -34,7 +37,9 @@
 
   let nonEmptyDimensionManagers = $derived(
     sortedDimensionManagers.filter(
-      (dimensionManager) => showPinned || !!dimensionManager.expr,
+      (dimensionManager) =>
+        (showPinned || !!dimensionManager.expr) &&
+        !hiddenDimensions.includes(dimensionManager.name),
     ),
   );
   let nonEmptyMeasureManager = $derived(
