@@ -115,8 +115,11 @@ describe("MapRegionLayer", () => {
   function renderLayer() {
     const fakeMap = createFakeMap();
     const onExport = vi.fn();
+    // Without viewer controls, the spec viewers see is the spec in the YAML.
+    const specStore = writable(SPEC);
     const component = {
-      specStore: writable(SPEC),
+      specStore,
+      viewSpecStore: specStore,
       timeAndFilterStore: readable({ hasTimeSeries: false }),
       dataEnabled: readable(true),
     } as unknown as MapComponent;

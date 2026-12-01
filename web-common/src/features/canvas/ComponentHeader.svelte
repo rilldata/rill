@@ -9,10 +9,18 @@
   import LocalFiltersHeader from "@rilldata/web-common/features/canvas/LocalFiltersHeader.svelte";
   import type { PrecisionChipProps } from "@rilldata/web-common/features/dashboards/exact-measures/exact-measures";
   import PrecisionChip from "@rilldata/web-common/features/dashboards/exact-measures/PrecisionChip.svelte";
+  import {
+    controlFieldLabels,
+    fillControlPlaceholders,
+    filterBarCondition,
+    inheritedTime,
+  } from "@rilldata/web-common/features/canvas/controls/control-labels";
   import { onDestroy, onMount } from "svelte";
 
-  export let title: string | undefined = undefined;
-  export let description: string | undefined = undefined;
+  // The title and description as written; `{control_name}` in them shows that control's value.
+  let rawTitle: string | undefined = undefined;
+  let rawDescription: string | undefined = undefined;
+  export { rawTitle as title, rawDescription as description };
   export let showDescriptionAsTooltip: boolean | undefined = false;
   export let filters: ComponentFilterProperties | undefined = undefined;
   export let faint: boolean = false;
@@ -27,7 +35,40 @@
   let wide = false;
   let resizeObserver: ResizeObserver;
 
-  $: ({ specStore } = component);
+  $: ({
+    specStore,
+    textControls: controls,
+    parent: { _metricsViews },
+  } = component);
+
+  // A time control that isn't set reads the time range or grain the widget shows, and a filter
+  // control that isn't set reads what the filter bar filters on its dimension.
+  $: timeControls = component.localTimeFilterManager.getTimeControlStore();
+  $: inherited = inheritedTime($timeControls);
+  $: filterBar =
+    component.parent.expressionFilterManager.getExprStoreForMetricsView(
+      component.metricsViewName,
+    );
+  $: inheritedFilter = (dimension: string) =>
+    filterBarCondition($filterBar.expr, dimension);
+  $: fieldLabels = controlFieldLabels($_metricsViews);
+  $: fieldLabel = (name: string) => fieldLabels.get(name) ?? name;
+  $: title = fillControlPlaceholders(
+    rawTitle,
+    $controls,
+    $specStore,
+    fieldLabel,
+    inherited,
+    inheritedFilter,
+  );
+  $: description = fillControlPlaceholders(
+    rawDescription,
+    $controls,
+    $specStore,
+    fieldLabel,
+    inherited,
+    inheritedFilter,
+  );
 
   $: hideLocalFilters = Boolean(
     ($specStore as ComponentFilterProperties).hide_local_filters,

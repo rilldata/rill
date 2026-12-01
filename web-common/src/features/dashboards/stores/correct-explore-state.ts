@@ -74,7 +74,8 @@ function correctFilterValueTypes(
   });
 }
 
-function convertStringFilterValue(val: string, code: string) {
+/** A filter value written as a string, as the dimension's type (number or boolean) where it parses. */
+export function convertStringFilterValue(val: string, code: string) {
   let converted: number | boolean | undefined;
   if (INTEGERS.has(code)) {
     converted = Number.parseInt(val);

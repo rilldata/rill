@@ -60,7 +60,9 @@ import type { ExpressionFilterManager } from "@rilldata/web-common/features/dash
 interface PivotClickToFilterArgs {
   pivotConfig: Readable<PivotDataStoreConfig>;
   pivotDataStore: PivotDataStore;
-  filterManager: ExpressionFilterManager;
+  // Where clicks land: the filter bar, or the widget, which hands a click on a dimension that
+  // one of its filter controls owns to that control.
+  filterManager: Pick<ExpressionFilterManager, "dimensionFilterAction">;
   componentId: string;
   activeComponent: Readable<string | null>;
   selfFilteredDimensions: Writable<Set<string>>;

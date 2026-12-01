@@ -2,7 +2,7 @@
   import CanvasDashboardWrapper from "./CanvasDashboardWrapper.svelte";
   import { getCanvasStore } from "./state-managers/state-managers";
   import StaticCanvasRow from "./StaticCanvasRow.svelte";
-  import StaticRowsBlock from "./StaticRowsBlock.svelte";
+  import CanvasContainerView from "./CanvasContainerView.svelte";
   import CanvasTabGroupView from "./CanvasTabGroupView.svelte";
   import { layoutBlockKey } from "./stores/layout-blocks";
   import { useRuntimeClient } from "@rilldata/web-common/runtime-client/v2";
@@ -84,18 +84,18 @@
           {maxWidth}
           {navigationEnabled}
           {activeComponentId}
+          {canvasEntity}
           onSelect={(tabName) =>
             canvasEntity.setActiveTabInURL(block.group.name, tabName)}
         />
       {:else if block.kind === "container"}
-        <!-- A container has no visual element for viewers: its rows render like free rows. -->
-        <StaticRowsBlock
-          block={block.container}
+        <CanvasContainerView
+          container={block.container}
           {components}
           {maxWidth}
           {navigationEnabled}
           {activeComponentId}
-          idPrefix={`${block.container.name}-`}
+          {canvasEntity}
         />
       {:else if rows[block.freeRowIndex]}
         <StaticCanvasRow
