@@ -57,6 +57,7 @@ Other tests are gated by the `RILL_RUNTIME_TEST_MODE` environment variable (see 
 
 Without `-short` or a test mode, expensive tests and evals fail instead of being skipped silently.
 CI runs `-short` on pull requests, the expensive tests in the scheduled `go-cover.yml` workflow, and evals in the scheduled `go-ai-evals.yml` workflow.
+`go-ai-evals.yml` runs a fixed list of packages, so when you add the first eval to a package, add the package to its `--packages` list; no other workflow runs evals.
 
 ## Configuration
 

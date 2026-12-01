@@ -26,11 +26,10 @@ jobs:
       # Failed tests are rerun up to twice, so the job only fails for a test that fails three times in a row.
       # gotestsum doesn't rerun anything if the first run has more than 10 failures, a build error or a panic.
       # A failed subtest reruns its whole root test, since subtests can depend on each other (e.g. memory evals).
-      # Whole packages run instead of a list of evals, so a new eval can't be left out; their other tests run too.
+      # Whole packages run instead of a list of evals, so a new eval in them can't be left out; their other tests run too.
+      # A package with its first eval must be added to --packages (see "Running tests" in runtime/README.md).
       # -count=1 applies to every run, so a pass is never replayed from the Go test cache without fresh completions.
       run: |-
-        # Remove the committed transcripts, so the uploaded artifact only has the transcripts of this run
-        rm -rf runtime/ai/evals
         gotestsum \
           --format testname \
           --jsonfile go-test.json \
@@ -77,8 +76,9 @@ jobs:
       if: always()
       with:
         name: ai-evals
+        # Only the per-run subdirectories, so the committed transcripts in runtime/ai/evals are never uploaded as this run's
         path: |
-          runtime/ai/evals/
+          runtime/ai/evals/*/*.yaml
           go-test.json
           rerun-report.txt
         retention-days: 30
