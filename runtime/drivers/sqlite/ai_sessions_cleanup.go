@@ -47,7 +47,7 @@ func (c *connection) deleteExpiredAISessions(ctx context.Context) error {
 		if end > len(ids) {
 			end = len(ids)
 		}
-		if err := c.deleteAISessionBatch(ctx, ids[start:end]); err != nil {
+		if err := c.deleteAISessionBatch(ctx, ids[start:end], cutoff); err != nil {
 			return err
 		}
 	}
@@ -82,12 +82,16 @@ func (c *connection) expiredAISessionIDs(ctx context.Context, cutoff time.Time) 
 	return ids, nil
 }
 
-func (c *connection) deleteAISessionBatch(ctx context.Context, ids []string) error {
+// deleteAISessionBatch deletes the given sessions and their messages in one transaction.
+// It skips sessions that have a message newer than cutoff,
+// since a session can be resumed between expiredAISessionIDs selecting it and its batch running.
+func (c *connection) deleteAISessionBatch(ctx context.Context, ids []string, cutoff time.Time) error {
 	placeholders := strings.Repeat("?,", len(ids)-1) + "?"
-	args := make([]any, len(ids))
+	args := make([]any, len(ids), len(ids)+1)
 	for i, id := range ids {
 		args[i] = id
 	}
+	args = append(args, cutoff)
 
 	tx, err := c.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -95,10 +99,18 @@ func (c *connection) deleteAISessionBatch(ctx context.Context, ids []string) err
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	if _, err := tx.ExecContext(ctx, fmt.Sprintf(`DELETE FROM ai_messages WHERE session_id IN (%s)`, placeholders), args...); err != nil {
+	if _, err := tx.ExecContext(ctx, fmt.Sprintf(`
+		DELETE FROM ai_messages
+		WHERE session_id IN (%s)
+		  AND NOT EXISTS (SELECT 1 FROM ai_messages m WHERE m.session_id = ai_messages.session_id AND m.created_on >= ?)
+	`, placeholders), args...); err != nil {
 		return fmt.Errorf("failed to delete expired AI messages: %w", err)
 	}
-	if _, err := tx.ExecContext(ctx, fmt.Sprintf(`DELETE FROM ai_sessions WHERE id IN (%s)`, placeholders), args...); err != nil {
+	if _, err := tx.ExecContext(ctx, fmt.Sprintf(`
+		DELETE FROM ai_sessions
+		WHERE id IN (%s)
+		  AND NOT EXISTS (SELECT 1 FROM ai_messages m WHERE m.session_id = ai_sessions.id AND m.created_on >= ?)
+	`, placeholders), args...); err != nil {
 		return fmt.Errorf("failed to delete expired AI sessions: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
