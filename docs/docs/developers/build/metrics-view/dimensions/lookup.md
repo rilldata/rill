@@ -9,7 +9,7 @@ Query-time joins or more simply, lookup dimensions, provide a powerful way to in
 
 :::note
 
-The lookup function is dependent on the type of [OLAP engine](/developers/build/connectors/olap) that you are using for your project.
+The lookup function is dependent on the type of [OLAP engine](/developers/build/connectors/olap) that you are using for your project. The `lookup_*` properties are only supported on ClickHouse; on other engines, use a dimension `expression` or join the lookup table in a model or view.
 
 :::
 
