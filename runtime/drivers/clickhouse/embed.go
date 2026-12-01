@@ -233,9 +233,11 @@ func (e *embedClickHouse) install(ctx context.Context, destDir string, logger *z
 	release := "v" + embedVersion + "-stable"
 	destPath := filepath.Join(destDir, embedVersion, "clickhouse")
 
-	if _, err := os.Stat(destPath); err == nil {
-		// ClickHouse binary already exists
-		// TODO: Check compatibility in case the binary is outdated.
+	// Reuse an installed binary.
+	// Older versions wrote the binary in place and made it executable last,
+	// so a file without execute permission is an interrupted install; the install below replaces it.
+	// TODO: Check compatibility in case the binary is outdated.
+	if info, err := os.Stat(destPath); err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0 {
 		return destPath, nil
 	}
 
