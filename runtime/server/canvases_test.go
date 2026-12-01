@@ -800,8 +800,8 @@ rows:
 	server, err := server.NewServer(context.Background(), &server.Options{}, rt, zap.NewNop(), ratelimit.NewNoop(), activity.NewNoopClient())
 	require.NoError(t, err)
 
-	resolve := func(canvas string, attrs map[string]any) *runtimev1.ResolveCanvasResponse {
-		claims := &runtime.SecurityClaims{UserAttributes: attrs, Permissions: []runtime.Permission{runtime.ReadAPI}}
+	resolve := func(canvas string, attrs map[string]any, rules ...*runtimev1.SecurityRule) *runtimev1.ResolveCanvasResponse {
+		claims := &runtime.SecurityClaims{UserAttributes: attrs, Permissions: []runtime.Permission{runtime.ReadAPI}, AdditionalRules: rules}
 		res, err := server.ResolveCanvas(auth.WithClaims(context.Background(), claims), &runtimev1.ResolveCanvasRequest{
 			InstanceId: instanceID,
 			Canvas:     canvas,
@@ -828,6 +828,15 @@ rows:
 	require.Equal(t, []string{"revenue"}, measures(res, "sales_mv"))
 	require.Len(t, res.ResolvedComponents, 1)
 	require.Contains(t, res.Canvas.GetCanvas().State.ValidSpec.DefaultPreset.FilterExpr, "sales_mv")
+
+	// Claims that can only access the canvas, like a public link's, get the metrics views its Markdown queries for them, including the built query's.
+	link := &runtimev1.SecurityRule{Rule: &runtimev1.SecurityRule_TransitiveAccess{TransitiveAccess: &runtimev1.SecurityRuleTransitiveAccess{
+		Resource: &runtimev1.ResourceName{Kind: runtime.ResourceKindCanvas, Name: "scorecard"},
+	}}}
+	res = resolve("scorecard", map[string]any{"admin": false, "target_metrics_view": "targets_mv"}, link)
+	require.ElementsMatch(t, []string{"sales_mv", "targets_mv"}, slices.Collect(maps.Keys(res.ReferencedMetricsViews)))
+	res = resolve("scorecard", map[string]any{"admin": true, "target_metrics_view": "targets_mv"}, link)
+	require.ElementsMatch(t, []string{"sales_mv", "restricted_mv", "targets_mv"}, slices.Collect(maps.Keys(res.ReferencedMetricsViews)))
 
 	// On a canvas with other components, the metrics view only Markdown queries is on the canvas too, by its resource name.
 	res = resolve("mixed", nil)
