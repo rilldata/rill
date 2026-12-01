@@ -28,7 +28,7 @@ import (
 
 func TestConversations(t *testing.T) {
 	// Skip in CI since we make real LLM calls.
-	testmode.Expensive(t)
+	testmode.Eval(t)
 
 	// Setup test runtime and server with an LLM configured.
 	rt, instanceID := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{
@@ -484,7 +484,7 @@ func TestUpdateAndDeleteConversation(t *testing.T) {
 
 func TestAgentChoiceAndContext(t *testing.T) {
 	// Skip in CI since we make real LLM calls.
-	testmode.Expensive(t)
+	testmode.Eval(t)
 
 	// Setup test runtime and server with an LLM configured.
 	rt, instanceID := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{

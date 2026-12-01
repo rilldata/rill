@@ -18,8 +18,8 @@ import (
 
 func TestCompletion(t *testing.T) {
 	// Skip unless Bedrock test credentials are configured, since CI does not provision a Bedrock account.
-	// Note that testmode.Expensive loads the .env file, so it must be called before checking the env.
-	testmode.Expensive(t)
+	// Note that testmode.Eval loads the .env file, so it must be called before checking the env.
+	testmode.Eval(t)
 	if os.Getenv("RILL_RUNTIME_BEDROCK_TEST_MODEL") == "" {
 		t.Skip("RILL_RUNTIME_BEDROCK_TEST_MODEL is not set")
 	}

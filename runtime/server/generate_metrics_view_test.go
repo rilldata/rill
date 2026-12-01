@@ -119,7 +119,7 @@ driver: duckdb
 }
 
 func TestGenerateMetricsViewWithAI(t *testing.T) {
-	testmode.Expensive(t)
+	testmode.Eval(t)
 
 	rt, instanceID := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{
 		AIConnector: "openai",
