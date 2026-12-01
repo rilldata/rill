@@ -57,8 +57,8 @@ func TestReconcileDeploymentRequeuesOnDesiredStatusChange(t *testing.T) {
 	before, err := jobs.RiverClient().JobList(ctx, listParams)
 	require.NoError(t, err)
 
-	// Once the worker has started stopping the deployment, change the desired status again and release the lock.
-	// The goroutine only returns errors; the test goroutine checks them, and the cleanup stops and joins it if the test exits early.
+	// Once the worker has started stopping the deployment, start it again (as a restart does) and release the lock.
+	// The goroutine only returns errors; the test goroutine checks them, and if the test exits early, the deferred cancel stops it and the cleanup joins it.
 	var g errgroup.Group
 	g.Go(func() error {
 		defer func() { _ = tx.Rollback() }()
@@ -72,13 +72,10 @@ func TestReconcileDeploymentRequeuesOnDesiredStatusChange(t *testing.T) {
 			}
 			time.Sleep(10 * time.Millisecond)
 		}
-		_, err := fix.Admin.DB.UpdateDeploymentDesiredStatus(ctx, res.Deployment.Id, database.DeploymentStatusStopped)
+		_, err := fix.Admin.DB.UpdateDeploymentDesiredStatus(ctx, res.Deployment.Id, database.DeploymentStatusRunning)
 		return err
 	})
-	t.Cleanup(func() {
-		cancel()
-		_ = g.Wait()
-	})
+	t.Cleanup(func() { _ = g.Wait() })
 	depl := fix.TriggerDeployment(t, "requeue-test", "requeue-project")
 	require.NoError(t, g.Wait())
 	require.Equal(t, database.DeploymentStatusStopped, depl.Status)
