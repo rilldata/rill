@@ -42,17 +42,22 @@ type Schedule struct {
 }
 
 // Recipients are who an alert or report is sent to.
-// People can only be members of the project (see drivers.AdminService.CreateAlertForUser).
+// People can only be members of the project (see drivers.AdminService.CreateAlertForUser and CreateReportForUser).
 type Recipients struct {
 	Emails        []string `json:"emails,omitempty" jsonschema:"Emails of project members to send to. If no recipient is given, it is sent to the user."`
 	SlackUsers    []string `json:"slack_users,omitempty" jsonschema:"Emails of project members to send to in Slack, if the project has Slack configured."`
 	SlackChannels []string `json:"slack_channels,omitempty" jsonschema:"Names of Slack channels to post to, like 'sales-ops', if the project has Slack configured. Only channels: send to people with slack_users."`
 }
 
+// hasSlack returns whether the recipients include Slack users or channels.
+func (r *Recipients) hasSlack() bool {
+	return r != nil && (len(r.SlackUsers) > 0 || len(r.SlackChannels) > 0)
+}
+
 // CreatedResource is the result of the tools that create an alert or report.
 type CreatedResource struct {
 	Name           string `json:"name" jsonschema:"Name of the alert or report."`
-	URL            string `json:"url" jsonschema:"URL of its page, where the user can see, edit and delete it. Give it to the user."`
+	URL            string `json:"url" jsonschema:"URL of its page, where the user can see and manage it. Give it to the user."`
 	ReconcileError string `json:"reconcile_error,omitempty" jsonschema:"Error it has, if any. Tell the user."`
 }
 
@@ -244,7 +249,7 @@ func checkTimeZone(tz string) error {
 // It resolves the connector like alerts and reports do when they send: from the connector's definition and "connector.slack." variables.
 // Without it, the admin service would save an alert or report that fails to send.
 func checkSlackConfigured(ctx context.Context, rt *runtime.Runtime, r *Recipients) error {
-	if r == nil || len(r.SlackUsers) == 0 && len(r.SlackChannels) == 0 {
+	if !r.hasSlack() {
 		return nil
 	}
 	// A connector whose bot token refers to a variable that isn't set fails to resolve, here as when sending.
