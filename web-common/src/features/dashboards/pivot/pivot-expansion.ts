@@ -309,6 +309,7 @@ export function queryExpandedRowMeasureValues(
 
       const {
         where: measureWhere,
+        sortsByColumnValue,
         sortPivotBy,
         timeRange: timeRangeSortedCol,
       } = getSortForAccessor(anchorDimension, config, columnDimensionAxesData);
@@ -329,6 +330,7 @@ export function queryExpandedRowMeasureValues(
           measureBody,
           sortPivotBy,
           mergeRowAndSortFilters,
+          sortsByColumnValue,
         );
 
       const subTableMergedFilters =
