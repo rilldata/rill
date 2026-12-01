@@ -61,7 +61,12 @@ func TestBufferWatchLogs(t *testing.T) {
 	}, 2*time.Second, 5*time.Millisecond)
 
 	require.NoError(t, b.AddEntry(runtimev1.LogLevel_LOG_LEVEL_WARN, time.Now(), "first", "{}"))
-	<-inCallback
+	select {
+	case <-inCallback:
+	case <-time.After(2 * time.Second):
+		close(release)
+		t.Fatal("watcher was not woken")
+	}
 
 	addDone := make(chan struct{})
 	go func() {
@@ -92,7 +97,12 @@ func TestBufferWatchLogs(t *testing.T) {
 	mu.Unlock()
 
 	cancel()
-	require.ErrorIs(t, <-done, context.Canceled)
+	select {
+	case err := <-done:
+		require.ErrorIs(t, err, context.Canceled)
+	case <-time.After(2 * time.Second):
+		t.Fatal("WatchLogs did not exit after context cancellation")
+	}
 }
 
 // TestBufferWatchLogsCancelDoesNotDeadlockAddEntry verifies that cancelling a watcher while AddEntry is broadcasting
@@ -124,7 +134,12 @@ func TestBufferWatchLogsCancelDoesNotDeadlockAddEntry(t *testing.T) {
 
 	// Trigger the first callback so WatchLogs is blocked inside fn.
 	require.NoError(t, b.AddEntry(runtimev1.LogLevel_LOG_LEVEL_INFO, time.Now(), "first", "{}"))
-	<-inCallback
+	select {
+	case <-inCallback:
+	case <-time.After(2 * time.Second):
+		close(releaseCallback)
+		t.Fatal("watcher was not woken")
+	}
 
 	// Cancel WatchLogs while it is still inside fn, then send more entries.
 	// A blocking send under b.mu would deadlock with removeClient waiting for b.mu.
