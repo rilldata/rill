@@ -77,6 +77,7 @@ export function getDefaultExplorePreset(
     pivotShowTotalsColumn: true,
     pivotShowTotalsRow: true,
     pivotTotalsRowPosition: "top",
+    pivotTimeColumnOrder: "asc",
 
     ...(explore.defaultPreset ?? {}),
   };

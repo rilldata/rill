@@ -129,6 +129,48 @@ describe("getAxisForDimensions", () => {
 
     expect(requestedMeasures()).toEqual([sortOnlyMeasures]);
   });
+
+  it("orders time values by the time order and other dimensions by the measure", () => {
+    const weekDimension = "timestamp_rill_TIME_GRAIN_WEEK";
+    const timeConfig = {
+      ...config,
+      time: { ...config.time, timeDimension: "timestamp" },
+    };
+    const requestedSorts = () =>
+      vi
+        .mocked(createQueryServiceMetricsViewAggregation)
+        .mock.calls.map(
+          (call) => (call[1] as V1MetricsViewAggregationRequest).sort,
+        );
+
+    for (const [timeOrder, desc] of [
+      [undefined, false],
+      ["asc", false],
+      ["desc", true],
+    ] as const) {
+      vi.mocked(createQueryServiceMetricsViewAggregation).mockClear();
+      get(
+        getAxisForDimensions(
+          ctx,
+          timeConfig,
+          [weekDimension, "country"],
+          [{ name: "measure" }],
+          createAndExpression([]),
+          [],
+          undefined,
+          "101",
+          "0",
+          false,
+          timeOrder,
+        ),
+      );
+
+      expect(requestedSorts()).toEqual([
+        [{ name: weekDimension, desc }],
+        [{ name: "measure", desc: true }],
+      ]);
+    }
+  });
 });
 
 describe("getAxisQueryForMeasureTotals", () => {

@@ -5964,6 +5964,11 @@ definitions:
         description: |-
           Where the pivot totals row is pinned: "top" (default) or "bottom"
           (frontend-only; persisted in URL state).
+      pivotTimeColumnOrder:
+        type: string
+        description: |-
+          Order of the time values pivoted into columns: "asc" (default, oldest first) or "desc" (newest first)
+          (frontend-only; persisted in URL state).
       pivotFormatting:
         type: string
         description: |-

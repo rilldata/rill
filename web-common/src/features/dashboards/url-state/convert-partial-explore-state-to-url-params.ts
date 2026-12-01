@@ -472,6 +472,11 @@ function toPivotUrlParams(partialExploreState: Partial<ExploreState>) {
     searchParams.set(ExploreStateURLParams.PivotTotalsRowPosition, "bottom");
   }
 
+  // Oldest first is the default, so only newest first needs to be in the URL.
+  if (partialExploreState.pivot.timeColumnOrder === "desc") {
+    searchParams.set(ExploreStateURLParams.PivotTimeColumnOrder, "desc");
+  }
+
   // Always set so clearing formatting removes it from the URL; cleanUrlParams
   // strips the empty value.
   searchParams.set(

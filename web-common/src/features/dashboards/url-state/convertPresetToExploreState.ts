@@ -4,10 +4,12 @@ import { fromPivotFormattingParam } from "@rilldata/web-common/features/dashboar
 import { dedupePivotChips } from "@rilldata/web-common/features/dashboards/pivot/pivot-chip-utils";
 import { pivotHasSortField } from "@rilldata/web-common/features/dashboards/pivot/pivot-sorting";
 import {
+  PIVOT_TIME_COLUMN_ORDERS,
   PIVOT_TOTALS_ROW_POSITIONS,
   type PivotChipData,
   PivotChipType,
   type PivotTableMode,
+  type PivotTimeColumnOrder,
   type PivotTotalsRowPosition,
 } from "@rilldata/web-common/features/dashboards/pivot/types";
 import { SortDirection } from "@rilldata/web-common/features/dashboards/proto-state/derived-types";
@@ -523,6 +525,23 @@ function fromPivotUrlParams(
       );
     }
   }
+  let timeColumnOrder: PivotTimeColumnOrder = "asc";
+  if (preset.pivotTimeColumnOrder) {
+    if (
+      PIVOT_TIME_COLUMN_ORDERS.includes(
+        preset.pivotTimeColumnOrder as PivotTimeColumnOrder,
+      )
+    ) {
+      timeColumnOrder = preset.pivotTimeColumnOrder as PivotTimeColumnOrder;
+    } else {
+      errors.push(
+        getSingleFieldError(
+          "pivot time column order",
+          preset.pivotTimeColumnOrder,
+        ),
+      );
+    }
+  }
   const measureFormatting = preset.pivotFormatting
     ? fromPivotFormattingParam(preset.pivotFormatting).measureFormatting
     : undefined;
@@ -542,6 +561,7 @@ function fromPivotUrlParams(
           showTotalsColumn,
           showTotalsRow,
           totalsRowPosition,
+          timeColumnOrder,
           tableMode: "nest",
           measureFormatting,
         },
@@ -606,6 +626,7 @@ function fromPivotUrlParams(
         showTotalsColumn,
         showTotalsRow,
         totalsRowPosition,
+        timeColumnOrder,
         tableMode,
         rowLimit,
         measureFormatting,

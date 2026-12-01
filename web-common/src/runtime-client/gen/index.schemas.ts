@@ -845,6 +845,8 @@ If not found in `time_ranges`, it should be added to the list. */
   pivotShowTotalsRow?: boolean;
   /** Where the pivot totals row is pinned: "top" (default) or "bottom". */
   pivotTotalsRowPosition?: string;
+  /** Order of the time values pivoted into columns: "asc" (default, oldest first) or "desc" (newest first). */
+  pivotTimeColumnOrder?: string;
   /** Per-measure pivot conditional formatting, serialized in the URL param format. */
   pivotFormatting?: string;
   /** Ephemeral measures for the explore, serialized in the URL param format. */

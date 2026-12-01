@@ -663,6 +663,13 @@ function fromPivotUrlParams(
     ) as string;
   }
 
+  if (searchParams.has(ExploreStateURLParams.PivotTimeColumnOrder)) {
+    // Validated when the preset is converted to explore state.
+    preset.pivotTimeColumnOrder = searchParams.get(
+      ExploreStateURLParams.PivotTimeColumnOrder,
+    ) as string;
+  }
+
   if (searchParams.has(ExploreStateURLParams.PivotFormatting)) {
     const formattingParam = searchParams.get(
       ExploreStateURLParams.PivotFormatting,

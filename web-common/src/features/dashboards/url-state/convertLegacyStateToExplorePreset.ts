@@ -4,7 +4,10 @@ import {
   validateEphemeralDefsAgainstSpec,
 } from "@rilldata/web-common/features/dashboards/ephemeral-measures/url-state";
 import { toPivotFormattingParam } from "@rilldata/web-common/features/dashboards/pivot/pivot-formatting-param";
-import { FromProtoTimeGrainMap } from "@rilldata/web-common/features/dashboards/proto-state/enum-maps";
+import {
+  FromProtoPivotTimeColumnOrderMap,
+  FromProtoTimeGrainMap,
+} from "@rilldata/web-common/features/dashboards/proto-state/enum-maps";
 import { convertFilterToExpression } from "@rilldata/web-common/features/dashboards/proto-state/filter-converter";
 import {
   correctComparisonTimeRange,
@@ -444,6 +447,11 @@ function fromLegacyPivotFields(
         ? ToURLParamTimeDimensionMap[sortBy.id]
         : sortBy.id;
     preset.pivotSortAsc = !sortBy.desc;
+  }
+
+  if (legacyState.pivotTimeColumnOrder) {
+    preset.pivotTimeColumnOrder =
+      FromProtoPivotTimeColumnOrderMap[legacyState.pivotTimeColumnOrder];
   }
 
   if (legacyState.pivotConditionalFormatting?.length) {

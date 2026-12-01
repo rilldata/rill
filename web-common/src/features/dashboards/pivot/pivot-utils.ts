@@ -97,6 +97,7 @@ export function getPivotConfigKey(config: PivotDataStoreConfig) {
     tableMode: tableModeKey,
     rowLimit,
     outermostRowLimit,
+    timeColumnOrder = "asc",
   } = pivot;
   const showTotalsColumn = pivot.showTotalsColumn !== false;
   const showTotalsRow = pivot.showTotalsRow !== false;
@@ -114,7 +115,7 @@ export function getPivotConfigKey(config: PivotDataStoreConfig) {
   // refetches instead of serving cached approximate rows.
   const exactMeasuresKey = JSON.stringify(config.exactMeasures ?? []);
 
-  return `${dimsAndMeasures}_${timeKey}_${sortingKey}_${tableModeKey}_${filterKey}_${enableComparison}_${comparisonTimeKey}_${showTotalsColumn}_${showTotalsRow}_${rowLimit ?? "all"}_${outermostRowLimit ?? "none"}_${ephemeralMeasuresKey}_${exactMeasuresKey}`;
+  return `${dimsAndMeasures}_${timeKey}_${sortingKey}_${timeColumnOrder}_${tableModeKey}_${filterKey}_${enableComparison}_${comparisonTimeKey}_${showTotalsColumn}_${showTotalsRow}_${rowLimit ?? "all"}_${outermostRowLimit ?? "none"}_${ephemeralMeasuresKey}_${exactMeasuresKey}`;
 }
 
 /**

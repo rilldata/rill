@@ -4,8 +4,9 @@
   import { TIME_GRAIN } from "@rilldata/web-common/lib/time/config";
   import type { AvailableTimeGrain } from "@rilldata/web-common/lib/time/types";
   import { V1TimeGrain } from "@rilldata/web-common/runtime-client";
+  import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
   import PivotChip from "./PivotChip.svelte";
-  import type { PivotChipData } from "./types";
+  import type { PivotChipData, PivotTimeColumnOrder } from "./types";
 </script>
 
 <script lang="ts">
@@ -17,6 +18,12 @@
   export let fullWidth = false;
   export let availableGrains: V1TimeGrain[] = [];
   export let onTimeGrainSelect: (timeGrain: V1TimeGrain) => void = () => {};
+  // Set for a time chip whose values become columns: the dropdown then also
+  // offers the order of those columns.
+  export let timeColumnOrder: PivotTimeColumnOrder = "asc";
+  export let onTimeColumnOrderSelect:
+    | ((order: PivotTimeColumnOrder) => void)
+    | undefined = undefined;
   export let onRemove: () => void = () => {};
   export let onmousedown: ((e: MouseEvent) => void) | undefined = undefined;
   export let onclick: ((e: MouseEvent) => void) | undefined = undefined;
@@ -28,13 +35,26 @@
     key: grain,
   }));
 
+  const timeColumnOrderOptions: {
+    key: PivotTimeColumnOrder;
+    label: string;
+  }[] = [
+    { key: "asc", label: m.dashboard_time_columns_oldest_first() },
+    { key: "desc", label: m.dashboard_time_columns_newest_first() },
+  ];
+
   function handleTimeGrainSelect(timeGrain: V1TimeGrain) {
     onTimeGrainSelect(timeGrain);
     dropdownOpen = false;
   }
+
+  function handleTimeColumnOrderSelect(order: PivotTimeColumnOrder) {
+    onTimeColumnOrderSelect?.(order);
+    dropdownOpen = false;
+  }
 </script>
 
-{#if timeGrainOptions.length > 0}
+{#if timeGrainOptions.length > 0 || onTimeColumnOrderSelect}
   <DropdownMenu.Root bind:open={dropdownOpen}>
     <DropdownMenu.Trigger>
       {#snippet child({ props })}
@@ -73,6 +93,26 @@
           {option.main}
         </DropdownMenu.CheckboxItem>
       {/each}
+      {#if onTimeColumnOrderSelect}
+        {#if timeGrainOptions.length > 0}
+          <DropdownMenu.Separator />
+        {/if}
+        <DropdownMenu.Group>
+          <DropdownMenu.Label>
+            {m.dashboard_time_columns_order()}
+          </DropdownMenu.Label>
+          {#each timeColumnOrderOptions as option (option.key)}
+            <DropdownMenu.CheckboxItem
+              checkRight
+              checked={option.key === timeColumnOrder}
+              class="text-xs cursor-pointer"
+              onclick={() => handleTimeColumnOrderSelect(option.key)}
+            >
+              {option.label}
+            </DropdownMenu.CheckboxItem>
+          {/each}
+        </DropdownMenu.Group>
+      {/if}
     </DropdownMenu.Content>
   </DropdownMenu.Root>
 {:else}

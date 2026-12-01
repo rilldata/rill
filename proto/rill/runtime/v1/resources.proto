@@ -624,6 +624,9 @@ message ExplorePreset {
   // Where the pivot totals row is pinned: "top" (default) or "bottom"
   // (frontend-only; persisted in URL state).
   optional string pivot_totals_row_position = 41;
+  // Order of the time values pivoted into columns: "asc" (default, oldest first) or "desc" (newest first)
+  // (frontend-only; persisted in URL state).
+  optional string pivot_time_column_order = 42;
   // Per-measure pivot conditional formatting, serialized in the URL param
   // format (frontend-only; persisted in URL state).
   optional string pivot_formatting = 39;

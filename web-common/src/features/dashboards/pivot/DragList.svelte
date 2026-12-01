@@ -21,6 +21,7 @@
     PivotChipType,
     type PivotMeasureFormatting,
     type PivotTableMode,
+    type PivotTimeColumnOrder,
   } from "./types";
   import {
     handleTimeChipClick,
@@ -75,6 +76,13 @@
     | ((measureName: string, fmt: PivotMeasureFormatting | null) => void)
     | undefined = undefined;
   export let lowerIsBetterMap: Record<string, boolean> = {};
+  // When provided, time chips offer the order of the time columns (oldest or
+  // newest first) in their dropdown. Only the columns zone of a nested table
+  // passes it, since only there do time values become columns.
+  export let timeColumnOrder: PivotTimeColumnOrder = "asc";
+  export let setTimeColumnOrder:
+    | ((order: PivotTimeColumnOrder) => void)
+    | undefined = undefined;
   // ephemeral measures: marks their chips with an fx icon and
   // exposes edit/delete actions in the chip popover.
   export let ephemeralMeasureNames: Set<string> = new Set();
@@ -394,6 +402,8 @@
             availableGrains={availableTimeGrains}
             onTimeGrainSelect={(timeGrain) =>
               handleTimeGrainSelect(item, timeGrain)}
+            {timeColumnOrder}
+            onTimeColumnOrderSelect={setTimeColumnOrder}
             onmousedown={(e) => handleMouseDown(e, item)}
             onRemove={() => {
               items = items.filter((i) => i.id !== item.id);
