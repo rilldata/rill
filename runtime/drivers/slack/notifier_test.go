@@ -58,6 +58,63 @@ func TestSendAlertFail(t *testing.T) {
 	require.Len(t, texts, 3)
 	require.Contains(t, texts[2], "The first 2 rows that matched your alert criteria are listed by *country*:")
 	require.Contains(t, texts[2], "More rows matched your alert criteria.")
+
+	// An AI alert shows the analysis's reason instead of rows, and links to the analysis
+	reason := strings.Repeat("Revenue fell 40% against the previous four weeks. ", 5)
+	require.NoError(t, n.SendAlertStatus(&drivers.AlertStatus{
+		DisplayName:   "Revenue drop",
+		ExecutionTime: time.Date(2026, 11, 12, 0, 0, 0, 0, time.UTC),
+		Status:        runtimev1.AssertionStatus_ASSERTION_STATUS_FAIL,
+		Reason:        reason,
+		OpenLink:      "https://example.com/open?session_id=s1",
+		EditLink:      "https://example.com/edit",
+	}))
+	require.Len(t, texts, 4)
+	require.Contains(t, texts[3], "The AI analysis found that the condition holds:\n\n"+reason+"\n")
+	require.Contains(t, texts[3], "<https://example.com/open?session_id=s1|View full analysis>")
+	require.NotContains(t, texts[3], "matched your alert criteria")
+
+	// An error's message is escaped too, since an AI alert's error carries the analysis's text, and so is the name the AI may have chosen
+	require.NoError(t, n.SendAlertStatus(&drivers.AlertStatus{
+		DisplayName:    "Revenue <!here> drop",
+		ExecutionTime:  time.Date(2026, 11, 12, 0, 0, 0, 0, time.UTC),
+		Status:         runtimev1.AssertionStatus_ASSERTION_STATUS_ERROR,
+		ExecutionError: "the AI analysis could not determine whether the condition holds: <!channel> has no revenue & cost data",
+		EditLink:       "https://example.com/edit",
+	}))
+	require.Len(t, texts, 5)
+	require.Contains(t, texts[4], "_the AI analysis could not determine whether the condition holds: &lt;!channel&gt; has no revenue &amp; cost data_")
+	require.NotContains(t, texts[4], "<!channel>")
+	require.Contains(t, texts[4], "*Revenue &lt;!here&gt; drop*")
+}
+
+func TestSendScheduledReport(t *testing.T) {
+	var texts []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload struct {
+			Text string `json:"text"`
+		}
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&payload))
+		texts = append(texts, payload.Text)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	n, err := newNotifier("", EncodeProps(nil, nil, []string{srv.URL}))
+	require.NoError(t, err)
+
+	// An AI report's summary and the name the AI may have chosen are escaped, so they can't mention people or add links
+	require.NoError(t, n.SendScheduledReport(&drivers.ScheduledReport{
+		DisplayName: "Weekly <!channel> report",
+		ReportTime:  time.Date(2026, 11, 12, 0, 0, 0, 0, time.UTC),
+		OpenLink:    "https://example.com/open",
+		Summary:     "Revenue fell 40% <https://example.com|see why> & costs rose.",
+	}))
+	require.Len(t, texts, 1)
+	require.Contains(t, texts[0], "*Weekly &lt;!channel&gt; report*")
+	require.Contains(t, texts[0], "*Summary* Revenue fell 40% &lt;https://example.com|see why&gt; &amp; costs rose.")
+	require.Contains(t, texts[0], "<https://example.com/open|Open in browser>")
+	require.NotContains(t, texts[0], "<!channel>")
 }
 
 func TestSlackText(t *testing.T) {
