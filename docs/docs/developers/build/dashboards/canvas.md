@@ -105,7 +105,7 @@ Viewer controls let the people viewing a dashboard change part of it: pick the m
 
 #### Let Viewers Pick a Widget's Fields
 
-Select the widget and turn on **Let viewers choose** under one of its fields in the right-hand panel. Add the fields to offer under **Fields viewers can choose from**, and give the control a **Label** if you want one. The field itself keeps what the widget shows by default.
+A field of a widget is either fixed or picked by viewers. To let viewers pick it, select the widget, open the field's menu in the right-hand panel and choose **Let viewers pick…**. The field's input then reads **Viewers pick**. Click it to add the fields to offer, choose the one the widget starts on, and give the control a **Label** if you want one. **Use a fixed field instead** turns it back into a fixed field.
 
 In YAML, this is a `property` control on the widget. `property` names the widget property whose fields viewers can pick, and `options` lists the fields they pick from:
 
@@ -127,9 +127,9 @@ rows:
             type: quantitative
 ```
 
-The chart starts on `revenue`, the field it sets in `y.field`. The fields a widget sets must be among the `options`. Up to four options show as buttons, and more as a dropdown. With only one field in `options`, the control isn't shown to viewers.
+The chart starts on `revenue`, the field it sets in `y.field`. The fields a widget sets must be among the `options`. Up to four options show as buttons, and more as a dropdown. With only one field in `options`, the control isn't shown to viewers. A chart axis that shows several measures can't also have a field picker.
 
-For a property that holds a list of fields, such as the measures of a KPI grid, add `multiple: true`. Viewers start from the fields the widget shows and add or remove options in a dropdown. At least one field stays:
+For a property that holds a list of fields, such as the measures of a KPI grid, add `multiple: true`. In the editor, tick the fields that show at the start. Viewers start from those and add or remove options in a dropdown. At least one field stays:
 
 ```yaml
 rows:
@@ -144,6 +144,8 @@ rows:
           metrics_view: sales
           measures: [revenue, orders]
 ```
+
+A table's or pivot's fields work the same way in YAML. In the editor their chips stay, because the chips hold each column's settings. After **Let viewers pick…**, the chips are the columns on offer, and the eye on each chip sets whether the column shows at the start. A column that viewers add later uses the default label, width and format.
 
 #### Add Filters and Time Controls
 

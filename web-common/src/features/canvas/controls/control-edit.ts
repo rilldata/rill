@@ -608,10 +608,68 @@ export function setPropertyControl(
   }
 }
 
+/** The fields an item's property holds in the document, which is where its field picker starts. */
+export function readPropertyFields(
+  doc: Document | undefined,
+  itemPath: YAMLPath,
+  target: string,
+): string[] {
+  return doc ? propertyFields(itemSpec(doc, itemPath), target) : [];
+}
+
+/**
+ * Sets the fields an item's property holds: one field, or a list for a property that takes
+ * several. Entries of a list that carry settings of their own (a column's format, say) keep them.
+ */
+export function setPropertyFields(
+  doc: Document,
+  itemPath: YAMLPath,
+  target: string,
+  multiple: boolean,
+  fields: string[],
+): void {
+  const type = itemComponentKey(doc, itemPath);
+  if (!type || !target || !fields.length) return;
+  const propertyPath = [...itemPath, type, ...target.split(".")];
+  if (!multiple) {
+    doc.setIn(propertyPath, fields[0]);
+    return;
+  }
+  const current = toJSON(doc.getIn(propertyPath));
+  const entries = new Map(
+    (Array.isArray(current) ? current : [])
+      .filter(isRecord)
+      .map((entry) => [entry.name, entry]),
+  );
+  doc.setIn(
+    propertyPath,
+    doc.createNode(fields.map((field) => entries.get(field) ?? field)),
+  );
+}
+
+/**
+ * For a list property whose fields viewers pick: sets the fields on offer, in the order viewers
+ * see them, and which of them show at the start. The widget's list keeps the fields that show,
+ * with their settings; a field that no longer shows loses its entry there.
+ */
+export function setPickedFields(
+  doc: Document,
+  itemPath: YAMLPath,
+  property: PropertyInput,
+  options: string[],
+  shown: string[],
+): void {
+  const start = options.filter((field) => shown.includes(field));
+  if (!start.length) return;
+  setPropertyFields(doc, itemPath, property.target, true, start);
+  setPropertyControl(doc, itemPath, property, { options });
+}
+
 /**
  * After an edit of an item's spec: keeps each of its property controls offering the fields its
  * property now holds, so what the widget shows by default is always one of the choices, and
- * removes a property control whose property was cleared.
+ * removes a property control whose property was cleared, or whose chart axis now draws several
+ * measures (`fields`), where picking its one `field` would change nothing.
  */
 export function syncPropertyControls(doc: Document, itemPath: YAMLPath): void {
   const spec = itemSpec(doc, itemPath);
@@ -621,7 +679,7 @@ export function syncPropertyControls(doc: Document, itemPath: YAMLPath): void {
     const { property } = controls[index];
     if (typeof property !== "string") continue;
     const shown = propertyFields(spec, property);
-    if (!shown.length) {
+    if (!shown.length || drawsSeveralFields(spec, property)) {
       removeControl(doc, itemPath, index);
       continue;
     }
@@ -651,24 +709,8 @@ export function saveControlDefaults(
     const { control, path, filter } = applied;
     let { values } = applied;
     if (control.kind === ControlKind.Property) {
-      const type = itemComponentKey(doc, path);
-      if (!type || !control.target || !values?.length) continue;
-      const propertyPath = [...path, type, ...control.target.split(".")];
-      if (!control.multiple) {
-        doc.setIn(propertyPath, values[0]);
-      } else {
-        // Entries that carry settings of their own (a column's format, say) keep them.
-        const current = toJSON(doc.getIn(propertyPath));
-        const entries = new Map(
-          (Array.isArray(current) ? current : [])
-            .filter(isRecord)
-            .map((entry) => [entry.name, entry]),
-        );
-        doc.setIn(
-          propertyPath,
-          doc.createNode(values.map((v) => entries.get(v) ?? v)),
-        );
-      }
+      if (!control.target || !values?.length) continue;
+      setPropertyFields(doc, path, control.target, !!control.multiple, values);
       saved.push(applied);
       continue;
     }
@@ -700,6 +742,19 @@ export function saveControlDefaults(
     saved.push(applied);
   }
   return saved;
+}
+
+/**
+ * Whether the chart axis behind a `<axis>.field` property draws several measures from its
+ * `fields` list instead, as a multi-measure chart does.
+ */
+export function drawsSeveralFields(spec: unknown, target: string): boolean {
+  const path = target.split(".");
+  if (path.length < 2 || path[path.length - 1] !== "field") return false;
+  let axis: unknown = spec;
+  for (const key of path.slice(0, -1))
+    axis = isRecord(axis) ? axis[key] : undefined;
+  return isRecord(axis) && Array.isArray(axis.fields) && axis.fields.length > 0;
 }
 
 export function isItemPath(path: YAMLPath): boolean {

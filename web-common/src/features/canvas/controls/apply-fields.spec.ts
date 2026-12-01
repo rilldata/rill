@@ -48,6 +48,17 @@ describe("applyPropertyControls", () => {
     expect(spec.columns).toHaveLength(2);
   });
 
+  it("keeps the settings of a field the list has an entry for", () => {
+    const many = applied({ target: "columns", multiple: true }, [
+      "spend",
+      "clicks",
+    ]);
+    expect(applyPropertyControls(spec, [many]).columns).toEqual([
+      { name: "spend", width: 10 },
+      "clicks",
+    ]);
+  });
+
   it("sets a single field, and only at the control's property", () => {
     const one = applied({ target: "measure" }, ["impressions"]);
     expect(applyPropertyControls(spec, [one])).toEqual({

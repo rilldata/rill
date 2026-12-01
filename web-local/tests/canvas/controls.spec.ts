@@ -70,6 +70,18 @@ rows:
         height: 320px
 `;
 
+// A table, whose column chips carry settings per column.
+const TABLE_CANVAS_YAML = `type: canvas
+display_name: Controls canvas
+rows:
+  - items:
+      - table:
+          metrics_view: AdBids_metrics
+          columns: [publisher, domain, total_records]
+        width: 12
+    height: 320px
+`;
+
 // Viewer controls are behind the canvas_controls flag.
 const RILL_YAML = `compiler: rillv1
 display_name: Controls e2e
@@ -255,7 +267,7 @@ test.describe("canvas viewer controls", () => {
     await expect(frame.getByText(/No data to show/)).toHaveCount(0);
   });
 
-  test("lets viewers choose a field from the field's input in the inspector", async ({
+  test("hands a field input to a viewer control from the field's menu, and back", async ({
     page,
   }) => {
     await putProjectFile(page, "/rill.yaml", RILL_YAML);
@@ -263,11 +275,15 @@ test.describe("canvas viewer controls", () => {
     await waitForReconciliation(page);
     await openCanvas(page);
 
-    // Turn the chart's measure into a viewer control, under the measure's input.
+    // The measure's menu ends with "Let viewers pick…". Choosing it hands the input to a
+    // control that starts on the field the input held, and opens the control.
     await page.getByText("Total records per Publisher").click();
-    const toggle = page.locator('[id="y.field-viewer-control"][role="switch"]');
-    await toggle.click();
-    // The chart gets a name, which addresses its controls, and offers the measure it shows.
+    const inspector = page.getByRole("complementary", {
+      name: "Inspector Panel",
+    });
+    await inspector.getByText("Total records", { exact: true }).click();
+    await page.getByRole("menuitem", { name: /Let viewers pick/ }).click();
+    // The chart gets a name, which addresses its controls.
     await expectProjectFile(page, CANVAS, [
       "name: bar_chart\n",
       "controls:\n              - property: y.field\n                options:\n                  - total_records\n",
@@ -275,12 +291,13 @@ test.describe("canvas viewer controls", () => {
     await expect(
       page.getByText("Add a field for viewers to switch to."),
     ).toBeVisible();
+    // The field is the control's now: the axis no longer takes a fixed field or more measures.
+    const row = page.locator('[id="y.field-viewer-control"]');
+    await expect(row).toContainText("Viewers pick");
+    await expect(inspector.getByText("add measure")).toHaveCount(0);
 
-    // Offer a second measure; the control shows on the chart and works in the editor.
-    const fieldControl = page.locator(".field-control", { has: toggle });
-    await fieldControl
-      .getByRole("button", { name: "Add measure fields" })
-      .click();
+    // Offer a second measure, label the control and start on the new measure.
+    await page.locator('[id="y.field-viewer-control-add"]').click();
     await page
       .getByRole("menuitemcheckbox", { name: "Sum of Bid Price" })
       .click();
@@ -288,26 +305,103 @@ test.describe("canvas viewer controls", () => {
     await expectProjectFile(page, CANVAS, [
       "- total_records\n                  - bid_price_sum\n",
     ]);
-    const control = page.getByRole("group", { name: "y_field" });
-    await control.getByRole("button", { name: "Sum of Bid Price" }).click();
-    await expect(
-      page.getByText("Sum of Bid Price per Publisher"),
-    ).toBeVisible();
-
-    // Label it.
     const label = page.locator('[id="y.field-viewer-control-label"]');
     await label.fill("Metric");
     await label.press("Enter");
     await expectProjectFile(page, CANVAS, ["label: Metric"]);
-    // An edited control starts again from its default.
-    const metric = page.getByRole("group", { name: "Metric" });
-    await expect(page.getByText("Total records per Publisher")).toBeVisible();
-    await expect(page).not.toHaveURL(/c\./);
+    await page
+      .getByRole("radio", { name: "Start on Sum of Bid Price" })
+      .click();
+    await expectProjectFile(page, CANVAS, [
+      "y:\n                field: bid_price_sum\n",
+    ]);
+    await page.keyboard.press("Escape");
+    await expect(
+      page.getByText("Sum of Bid Price per Publisher"),
+    ).toBeVisible();
 
-    // Turning the switch off removes the control.
-    await toggle.click();
-    await expectProjectFile(page, CANVAS, ["name: bar_chart"], ["controls:"]);
+    // The control shows on the chart and works in the editor.
+    const metric = page.getByRole("group", { name: "Metric" });
+    await metric.getByRole("button", { name: "Total records" }).click();
+    await expect(page.getByText("Total records per Publisher")).toBeVisible();
+    await expect(page).toHaveURL(/c\.bar_chart\.y_field=total_records/);
+
+    // Going back to a fixed field removes the control and keeps the field it started on.
+    await row.click();
+    await page
+      .getByRole("button", { name: "Use a fixed field instead" })
+      .click();
+    await expectProjectFile(
+      page,
+      CANVAS,
+      ["name: bar_chart", "y:\n                field: bid_price_sum\n"],
+      ["controls:"],
+    );
     await expect(metric).toHaveCount(0);
+    await expect(
+      inspector.getByText("Sum of Bid Price", { exact: true }),
+    ).toBeVisible();
+  });
+
+  test("lets viewers pick a table's columns, with the columns kept on their chips", async ({
+    page,
+  }) => {
+    await putProjectFile(page, "/rill.yaml", RILL_YAML);
+    await putProjectFile(page, CANVAS, TABLE_CANVAS_YAML);
+    await waitForReconciliation(page);
+    await openCanvas(page);
+
+    const table = page.locator("article.component-card");
+    await table.getByText("Publisher", { exact: true }).click();
+    const inspector = page.getByRole("complementary", {
+      name: "Inspector Panel",
+    });
+
+    // The add menu of the columns ends with "Let viewers pick…".
+    await inspector.getByRole("button", { name: /Add .* fields/ }).click();
+    await page.getByRole("menuitem", { name: /Let viewers pick/ }).click();
+    await expectProjectFile(page, CANVAS, [
+      "controls:\n          - property: columns\n            options:\n              - publisher\n              - domain\n              - total_records\n            multiple: true\n",
+    ]);
+    // The chips stay and are the columns on offer, each with a toggle for showing at the start.
+    await expect(
+      inspector.locator('[id="columns-viewer-control"]'),
+    ).toContainText("Viewers pick");
+    const domain = inspector.getByRole("button", {
+      name: "Show Domain at start",
+    });
+    await expect(domain).toHaveAttribute("aria-pressed", "true");
+
+    // A column hidden at the start leaves the table's own columns, and stays on offer.
+    await domain.click();
+    await expectProjectFile(page, CANVAS, [
+      "- total_records\n            multiple: true\n",
+      "columns:\n            - publisher\n            - total_records\n",
+    ]);
+    await expect(domain).toHaveAttribute("aria-pressed", "false");
+    await expect(table.getByText("Domain", { exact: true })).toHaveCount(0);
+
+    // Viewers add it back from the table's control.
+    await table.getByRole("button", { name: "columns" }).click();
+    await page.getByRole("menuitemcheckbox", { name: "Domain" }).click();
+    await page.keyboard.press("Escape");
+    await expect(page).toHaveURL(/c\.table\.columns=/);
+    await expect(table.getByText("Domain", { exact: true })).toBeVisible();
+
+    // Going back to fixed columns keeps the ones that showed at the start.
+    await inspector.locator('[id="columns-viewer-control"]').click();
+    await page
+      .getByRole("button", { name: "Use fixed fields instead" })
+      .click();
+    await expectProjectFile(
+      page,
+      CANVAS,
+      ["columns:\n            - publisher\n            - total_records\n"],
+      ["controls:"],
+    );
+    await expect(
+      inspector.getByRole("button", { name: /at start/ }),
+    ).toHaveCount(0);
   });
 
   test("saves the picked control values as the canvas's defaults", async ({

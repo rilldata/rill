@@ -39,9 +39,17 @@
   import { propertyFields } from "../controls/apply-fields";
   import {
     propertyForInput,
+    readControls,
+    setPropertyControl,
     type PropertyInput,
   } from "../controls/control-edit";
-  import FieldControlInput from "./FieldControlInput.svelte";
+  import { ControlKind } from "../controls/controls";
+  import { trackControlUse } from "../controls/track";
+  import { BehaviourEventAction } from "@rilldata/web-common/metrics/service/BehaviourEventTypes";
+  import { applyCanvasEdit } from "./BlockEditor.svelte";
+  import FieldControlRow, {
+    openFieldControlOnMount,
+  } from "./FieldControlRow.svelte";
 
   export let component: BaseCanvasComponent;
 
@@ -123,11 +131,19 @@
     ComponentInputParam,
   ][];
 
-  // Under a field input: "Let viewers choose", which turns the input into a viewer control
-  // (see FieldControlInput). Widgets that reference a component file don't offer it.
+  // A field input holds either a field or a viewer control. Its menu ends with "Let viewers
+  // pick…", and once viewers pick, a control row takes the input's place (see FieldControlRow).
+  // Widgets that reference a component file don't offer it.
   const { canvasControls } = featureFlags;
   $: offersControls =
     $canvasControls && !(component instanceof ComponentRefComponent);
+  // The properties of this widget whose fields viewers pick, from its controls in the YAML.
+  $: ({ parsedContent } = component.parent);
+  $: controlledProperties = new Set(
+    readControls($parsedContent, component.pathInYAML.slice(0, -1)).map(
+      (control) => control.property,
+    ),
+  );
 
   // The property behind a field input, if viewers can pick its fields now: the input holds a
   // field, a time axis stays a time axis, and several measures on one axis are picked together.
@@ -146,6 +162,24 @@
       ? property
       : null;
   }
+
+  // Hands a field input to a viewer control that starts on the fields the input holds, and
+  // opens the control so the fields to offer can be added. A list whose fields stay on chips
+  // (a table's columns) has nothing to add there, so its control stays closed.
+  function letViewersPick(property: PropertyInput, open = true) {
+    const { fileArtifact, name } = component.parent;
+    if (!fileArtifact) return;
+    trackControlUse(BehaviourEventAction.CanvasControlAdd, name, {
+      level: "item",
+      control: { kind: ControlKind.Property },
+    });
+    if (open) openFieldControlOnMount(component.id, property.target);
+    void applyCanvasEdit(fileArtifact, true, (doc) =>
+      setPropertyControl(doc, component.pathInYAML.slice(0, -1), property, {
+        options: propertyFields(localParamValues, property.target),
+      }),
+    );
+  }
 </script>
 
 {#if component instanceof BaseChart}
@@ -159,6 +193,12 @@
 <div>
   {#each entries as [key, config] (`${component.id}-${key}`)}
     {#if config.showInUI !== false}
+      {@const property =
+        offersControls && metricsView
+          ? fieldProperty(key, config, localParamValues[key])
+          : null}
+      {@const controlled =
+        !!property && controlledProperties.has(property.target)}
       <div
         class="component-param"
         class:grouped={config.meta?.layout === "grouped"}
@@ -190,6 +230,18 @@
         {:else if config.type === "metrics"}
           <MetricSelectorDropdown {component} {key} inputParam={config} />
 
+          <!-- A FIELD OR A LIST OF FIELDS THAT VIEWERS PICK -->
+        {:else if metricsView && property && controlled && config.type !== "positional" && config.type !== "multi_fields_format"}
+          <div class="flex flex-col gap-y-2 pt-1">
+            <InputLabel small label={config.label ?? key} id={key} />
+            <FieldControlRow
+              {component}
+              {property}
+              {metricsView}
+              ephemeralMeasures={componentEphemeralMeasures}
+            />
+          </div>
+
           <!-- MEASURE / DIMENSION -->
         {:else if metricsView && (config.type === "measure" || config.type === "dimension")}
           <SingleFieldInput
@@ -205,6 +257,9 @@
             ephemeralMeasures={componentEphemeralMeasures}
             component={supportsEphemeralMeasures ? component : undefined}
             isRemovable={config.meta?.isRemovable ?? false}
+            onLetViewersPick={property
+              ? () => letViewersPick(property)
+              : undefined}
             onSelect={(field) => {
               component.updateProperty(key, field);
             }}
@@ -224,6 +279,9 @@
             selectedItems={localParamValues[key]}
             ephemeralMeasures={componentEphemeralMeasures}
             component={supportsEphemeralMeasures ? component : undefined}
+            onLetViewersPick={property
+              ? () => letViewersPick(property)
+              : undefined}
             onMultiSelect={(field) => {
               component.updateProperty(key, field);
             }}
@@ -240,6 +298,11 @@
             types={config.meta?.allowedTypes ?? ["measure", "dimension"]}
             selectedItems={localParamValues[key]}
             ephemeralMeasures={componentEphemeralMeasures}
+            {property}
+            {controlled}
+            onLetViewersPick={property
+              ? () => letViewersPick(property, false)
+              : undefined}
           />
 
           <!-- BOOLEAN SWITCH -->
@@ -433,9 +496,24 @@
             fieldConfig={localParamValues[key] || {}}
             ephemeralMeasures={componentEphemeralMeasures}
             component={supportsEphemeralMeasures ? component : undefined}
+            {controlled}
+            onLetViewersPick={property
+              ? () => letViewersPick(property)
+              : undefined}
             onChange={(updatedConfig) =>
               updatePositionalField(key, updatedConfig, metricsView)}
-          />
+          >
+            <svelte:fragment slot="control">
+              {#if property}
+                <FieldControlRow
+                  {component}
+                  {property}
+                  {metricsView}
+                  ephemeralMeasures={componentEphemeralMeasures}
+                />
+              {/if}
+            </svelte:fragment>
+          </PositionalFieldConfig>
           <!-- COLOR CONFIG -->
         {:else if metricsView && config.type === "mark"}
           <MarkSelector
@@ -472,17 +550,6 @@
               component.updateProperty("regions", updatedConfig);
             }}
           />
-        {/if}
-        {#if offersControls && metricsView}
-          {@const property = fieldProperty(key, config, localParamValues[key])}
-          {#if property}
-            <FieldControlInput
-              {component}
-              {property}
-              {metricsView}
-              ephemeralMeasures={componentEphemeralMeasures}
-            />
-          {/if}
         {/if}
       </div>
     {/if}

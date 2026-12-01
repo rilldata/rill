@@ -31,7 +31,8 @@ func ControlTargetKey(c *runtimev1.CanvasControl) string {
 
 // ValidateControls checks the controls of a canvas against its items, components and metrics views.
 // A property control fails when the item doesn't set its property, when it doesn't match the property (one field or a list),
-// when its options leave out a field the item shows by default, or when an option doesn't work in the item.
+// when its chart axis shows several measures, when its options leave out a field the item shows by default,
+// or when an option doesn't work in the item.
 // A filter control fails when none of the canvas's metrics views has its dimension.
 // An item's ignore_controls is not checked: a name that matches no control of its container or tab is ignored,
 // so moving an item out of a container, or removing a control, never breaks the canvas.
@@ -179,6 +180,21 @@ controls:
 			continue
 		}
 
+		// A chart axis with several measures draws its `fields`, so picking its one `field` would change nothing.
+		if n := len(path); n > 1 && path[n-1] == "field" {
+			var axis any = props
+			for _, key := range path[:n-1] {
+				m, _ := axis.(map[string]any)
+				axis = m[key]
+			}
+			if m, _ := axis.(map[string]any); m != nil {
+				if fields, _ := m["fields"].([]any); len(fields) > 0 {
+					fail(c, fmt.Errorf("control %q: %q of item %q shows several measures (`fields`), so viewers can't pick its one field", c.Name, strings.Join(path[:n-1], "."), itemName))
+					continue
+				}
+			}
+		}
+
 		// Viewers pick several fields for a list and one for a single field.
 		shown, isList := cur.([]any)
 		if isList && !c.Multiple {
@@ -193,17 +209,24 @@ controls:
 		}
 
 		// The options must include the fields the item shows by default (names, or objects with a name), so viewers can go back to them.
+		var shownNames []string
 		for _, entry := range shown {
 			if m, ok := entry.(map[string]any); ok {
 				entry = m["name"]
 			}
-			if field, ok := entry.(string); ok && !slices.Contains(c.Options, field) {
+			field, ok := entry.(string)
+			if !ok {
+				continue
+			}
+			if !slices.Contains(c.Options, field) {
 				fail(c, fmt.Errorf("control %q: 'options' must include %q, which item %q shows by default", c.Name, field, itemName))
 				continue controls
 			}
+			shownNames = append(shownNames, field)
 		}
 
 		// Each option must be a field of the item's metrics view that the item accepts in the property.
+		// An option of a list is checked next to the fields the item shows, since other properties can depend on those, like a table's sort column.
 		for _, opt := range c.Options {
 			if !metricsViewHasMeasure(mv, opt) && !adhoc[opt] && !metricsViewHasDimension(mv, opt) && !isEncodedTimeDimension(mv, opt) {
 				fail(c, fmt.Errorf("control %q option %q is not a measure or dimension of metrics view %q (item %q)", c.Name, opt, mvName, itemName))
@@ -211,7 +234,10 @@ controls:
 			}
 			var value any = opt
 			if c.Multiple {
-				value = []any{opt}
+				if slices.Contains(shownNames, opt) {
+					continue
+				}
+				value = append(slices.Clone(shown), opt)
 			}
 			if err := ValidateRendererProperties(comp.Renderer, setControlProperty(props, path, value), metricsViews, false); err != nil {
 				fail(c, fmt.Errorf("control %q option %q doesn't work in item %q: %w", c.Name, opt, itemName, err))

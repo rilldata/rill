@@ -23,6 +23,7 @@ import {
   saveControl,
   saveControlDefaults,
   setControlFollowers,
+  setPickedFields,
   setPropertyControl,
   propertyForInput,
   syncPropertyControls,
@@ -518,6 +519,7 @@ describe("propertyForInput", () => {
       multiple: true,
       allowed: ["measure", "dimension"],
     });
+    // A table's or pivot's list, whose chips carry settings per column.
     expect(
       propertyForInput("measures", {
         type: "multi_fields_format",
@@ -542,6 +544,7 @@ describe("propertyForInput", () => {
       }),
     ).toBeNull();
     expect(propertyForInput("fields", { type: "multi_fields" })).toBeNull();
+
     expect(
       propertyForInput("fields", {
         type: "multi_fields",
@@ -593,6 +596,41 @@ describe("field pickers", () => {
       control,
     });
     expect(readPropertyControl(doc, KPIS, "dimensions")).toBeNull();
+  });
+
+  it("sets a list's fields on offer and the ones that show at the start in one edit", () => {
+    const doc = parseDocument(YAML);
+    doc.setIn(
+      [...KPIS, "kpi_grid", "measures"],
+      doc.createNode(["total_bids", { name: "spend", label: "Spend ($)" }]),
+    );
+    setPropertyControl(doc, KPIS, measures, { options: [] });
+
+    // Offered in the order viewers see them; the widget keeps the ones that show, with settings.
+    setPickedFields(
+      doc,
+      KPIS,
+      measures,
+      ["clicks", "spend", "total_bids"],
+      ["spend", "clicks"],
+    );
+    expect(json(doc, KPIS).controls).toEqual([
+      {
+        property: "measures",
+        options: ["clicks", "spend", "total_bids"],
+        multiple: true,
+      },
+    ]);
+    expect(doc.getIn([...KPIS, "kpi_grid", "measures"])?.toString()).toBe(
+      doc
+        .createNode(["clicks", { name: "spend", label: "Spend ($)" }])
+        .toString(),
+    );
+
+    // A list always shows a field.
+    const before = doc.toString();
+    setPickedFields(doc, KPIS, measures, ["clicks"], []);
+    expect(doc.toString()).toBe(before);
   });
 
   it("adds one for a single field at a nested path", () => {
@@ -677,6 +715,19 @@ describe("field pickers", () => {
       doc.deleteIn([...CHART, "bar_chart", "x"]);
       syncPropertyControls(doc, CHART);
       expect(doc.hasIn([...CHART, "controls"])).toBe(false);
+    });
+
+    it("removes the picker of an axis that now draws several measures", () => {
+      const doc = withPickers();
+      doc.setIn(
+        [...CHART, "bar_chart", "y", "fields"],
+        doc.createNode(["total_bids", "clicks"]),
+      );
+      syncPropertyControls(doc, CHART);
+      expect(readControls(doc, CHART)).toEqual([
+        { filter: "publisher" },
+        { property: "x.field", options: ["domain", "publisher"] },
+      ]);
     });
 
     it("changes nothing while the options cover what the widget shows", () => {

@@ -45,7 +45,11 @@ function setPath(
   };
 }
 
-/** The component's spec with its property controls applied. A control on its default changes nothing. */
+/**
+ * The component's spec with its property controls applied. A control on its default changes
+ * nothing. In a list, a field the spec has an entry with settings for (a column's label or
+ * width, say) keeps that entry, and a field viewers add comes without settings.
+ */
 export function applyPropertyControls<T>(
   spec: T,
   controls: AppliedControl[],
@@ -56,11 +60,35 @@ export function applyPropertyControls<T>(
     if (control.kind !== ControlKind.Property || !control.target || !values) {
       continue;
     }
+    const path = control.target.split(".");
     result = setPath(
       result,
-      control.target.split("."),
-      control.multiple ? values : values[0],
+      path,
+      control.multiple ? withEntries(spec, path, values) : values[0],
     );
   }
   return result as T;
+}
+
+/** The picked fields of a list, each as the entry the spec's list holds for it, if it holds one. */
+function withEntries(
+  spec: unknown,
+  path: string[],
+  fields: string[],
+): unknown[] {
+  let list: unknown = spec;
+  for (const key of path) {
+    list =
+      list && typeof list === "object" && !Array.isArray(list)
+        ? (list as Record<string, unknown>)[key]
+        : undefined;
+  }
+  const entries = new Map<string, unknown>();
+  for (const entry of Array.isArray(list) ? (list as unknown[]) : []) {
+    if (entry && typeof entry === "object" && !Array.isArray(entry)) {
+      const { name } = entry as Record<string, unknown>;
+      if (typeof name === "string") entries.set(name, entry);
+    }
+  }
+  return fields.map((field) => entries.get(field) ?? field);
 }
