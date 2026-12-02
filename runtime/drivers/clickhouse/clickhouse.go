@@ -786,7 +786,7 @@ func (c *Connection) estimateSize(ctx context.Context) (int64, error) {
 		return 0, err
 	}
 
-	query := fmt.Sprintf(`SELECT database,table,sum(bytes_on_disk) AS size FROM cluster('%s', system.parts) WHERE (active = 1) AND lower(database) NOT IN ('information_schema', 'system') GROUP BY database, table`, c.config.Cluster)
+	query := fmt.Sprintf(`SELECT database,table,sum(bytes_on_disk) AS size FROM cluster(%s, system.parts) WHERE (active = 1) AND lower(database) NOT IN ('information_schema', 'system') GROUP BY database, table`, safeSQLString(c.config.Cluster))
 	rows, err := c.readDB.QueryxContext(ctx, query)
 	if err != nil {
 		return 0, err
@@ -827,7 +827,7 @@ func (c *Connection) estimatePerTableSize(ctx context.Context) ([]*tableSize, er
 		if err != nil {
 			return nil, err
 		}
-		query = fmt.Sprintf(`SELECT database, table, sum(bytes_on_disk) AS size FROM cluster('%s', system.parts) WHERE (active = 1) AND lower(database) NOT IN ('information_schema', 'system') GROUP BY database, table`, c.config.Cluster)
+		query = fmt.Sprintf(`SELECT database, table, sum(bytes_on_disk) AS size FROM cluster(%s, system.parts) WHERE (active = 1) AND lower(database) NOT IN ('information_schema', 'system') GROUP BY database, table`, safeSQLString(c.config.Cluster))
 	}
 	rows, err := c.readDB.QueryxContext(ctx, query)
 	if err != nil {
@@ -862,7 +862,7 @@ func (c *Connection) latestRCUPerService(ctx context.Context) (map[string]float6
 	if c.config.Cluster == "" {
 		query = "SELECT service as billing_service, anyLast(value) as latest_value from billing.events WHERE event_name = 'rcu' GROUP BY service"
 	} else {
-		query = fmt.Sprintf(`SELECT service as billing_service, sum(value) AS latest_value FROM (SELECT service, anyLast(value) as value FROM clusterAllReplicas('%s', billing.events) WHERE event_name = 'rcu' GROUP BY hostName(), service) GROUP BY billing_service`, c.config.Cluster)
+		query = fmt.Sprintf(`SELECT service as billing_service, sum(value) AS latest_value FROM (SELECT service, anyLast(value) as value FROM clusterAllReplicas(%s, billing.events) WHERE event_name = 'rcu' GROUP BY hostName(), service) GROUP BY billing_service`, safeSQLString(c.config.Cluster))
 	}
 	rows, err := c.readDB.QueryxContext(ctx, query)
 	if err != nil {

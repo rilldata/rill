@@ -6,7 +6,7 @@ import type {
   ChartSpec,
   ChartType,
 } from "@rilldata/web-common/features/components/charts/types";
-import { generateSpec } from "@rilldata/web-common/features/components/charts/util";
+import { generateSpec } from "@rilldata/web-common/features/components/charts/config";
 import type {
   V1ThemeChartStyle,
   V1ThemeSpec,

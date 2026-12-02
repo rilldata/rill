@@ -12,6 +12,7 @@ import { pivotHasSortField } from "@rilldata/web-common/features/dashboards/pivo
 import {
   FromProtoOperationMap,
   FromProtoPivotTableModeMap,
+  FromProtoPivotTimeColumnOrderMap,
   FromProtoPivotTotalsRowPositionMap,
   FromProtoTimeGrainMap,
 } from "@rilldata/web-common/features/dashboards/proto-state/enum-maps";
@@ -48,6 +49,7 @@ import {
   DashboardState_ActivePage,
   DashboardState_LeaderboardContextColumn,
   DashboardState_PivotTableMode,
+  DashboardState_PivotTimeColumnOrder,
   DashboardState_PivotTotalsRowPosition,
   DashboardTimeRange,
   PivotElement,
@@ -495,6 +497,11 @@ function fromPivotProto(
         dashboard.pivotTotalsRowPosition ||
           DashboardState_PivotTotalsRowPosition.TOP
       ],
+    timeColumnOrder:
+      FromProtoPivotTimeColumnOrderMap[
+        dashboard.pivotTimeColumnOrder ||
+          DashboardState_PivotTimeColumnOrder.ASC
+      ],
     tableMode,
     rowLimit: dashboard.pivotRowLimit,
     measureFormatting: fromPivotConditionalFormattingProto(
@@ -552,6 +559,7 @@ function blankPivotState(): PivotState {
     showTotalsColumn: true,
     showTotalsRow: true,
     totalsRowPosition: "top",
+    timeColumnOrder: "asc",
     tableMode: "nest" as PivotTableMode,
   };
 }

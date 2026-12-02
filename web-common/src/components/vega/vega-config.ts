@@ -11,6 +11,7 @@ import { getChroma } from "@rilldata/web-common/features/themes/theme-utils";
 import type { V1ThemeChartStyle } from "@rilldata/web-common/runtime-client";
 import merge from "deepmerge";
 import type { Config } from "vega-lite";
+import { scaleConfigText } from "./text-scale";
 
 function resolveCSSVariable(
   cssVar: string,
@@ -55,26 +56,33 @@ export interface RillThemeOptions {
    * sets overrides the defaults below, and its font family overrides `fontFamily`.
    */
   chart?: V1ThemeChartStyle;
+  /**
+   * Multiplier for every font size in the config, from a canvas text size preset.
+   * Applied last, so it multiplies the sizes set here or by a theme. Defaults to 1.
+   */
+  textScale?: number;
 }
 
 /**
- * Rill's Vega-Lite config: the defaults, with the project theme's colors and chart style applied.
- * A spec's own `config` takes precedence over it.
+ * Rill's Vega-Lite config: the defaults, with the project theme's colors and chart style applied,
+ * and `options.textScale` applied to every font size. A spec's own `config` takes precedence over it.
  */
-export const getRillTheme: (
-  isDarkMode?: boolean,
+export function getRillTheme(
+  isDarkMode = false,
   theme?: Record<string, string>,
   options?: RillThemeOptions,
-) => Config = (isDarkMode = false, theme, options) => {
+): Config {
   const defaults = getRillDefaults(isDarkMode, theme, {
     fontFamily: chartStyleFontFamily(options) || options?.fontFamily,
   });
-  if (!options?.chart) return defaults;
-  return merge(defaults, chartThemeVegaConfig(options.chart), {
-    // A dash pattern replaces the default's rather than extending it.
-    arrayMerge: (_, source: unknown[]) => source,
-  });
-};
+  const themed = options?.chart
+    ? merge(defaults, chartThemeVegaConfig(options.chart), {
+        // A dash pattern replaces the default's rather than extending it.
+        arrayMerge: (_, source: unknown[]) => source,
+      })
+    : defaults;
+  return scaleConfigText(themed, options?.textScale ?? 1);
+}
 
 /**
  * The font family the chart style sets, if any. A family that names the theme's font is drawn with

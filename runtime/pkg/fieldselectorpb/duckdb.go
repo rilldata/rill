@@ -4,8 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/rilldata/rill/runtime/drivers/duckdb"
@@ -15,28 +15,26 @@ import (
 )
 
 // resolveDuckDBExpression implements Resolve for FieldSelector.duckdb_expression.
+// It evaluates the expression as the select list of "SELECT <expr> FROM t", where t has a column for each field, and returns the selected columns.
+//
+// The expression comes from project files but runs in the runtime process, so the database has no access to external state.
 func resolveDuckDBExpression(expr string, all []string) ([]string, error) {
+	qry := fmt.Sprintf("SELECT %s FROM t", expr)
+
 	var res []string
 	err := withEphemeralDuckDBConn(func(ctx context.Context, conn *sql.Conn) error {
-		var ddl strings.Builder
-		ddl.WriteString("CREATE TEMPORARY TABLE t AS SELECT ")
+		var cte strings.Builder
+		cte.WriteString("WITH t AS (SELECT ")
 		for i, f := range all {
 			if i > 0 {
-				ddl.WriteString(", ")
+				cte.WriteString(", ")
 			}
-			ddl.WriteString("1 AS ")
-			ddl.WriteString(duckdb.DialectDuckDB.EscapeIdentifier(f))
+			cte.WriteString("1 AS ")
+			cte.WriteString(duckdb.DialectDuckDB.EscapeIdentifier(f))
 		}
+		cte.WriteString(") ")
 
-		_, err := conn.ExecContext(ctx, ddl.String())
-		if err != nil {
-			return err
-		}
-		defer func() {
-			_, _ = conn.ExecContext(ctx, "DROP TABLE t")
-		}()
-
-		rows, err := conn.QueryContext(ctx, fmt.Sprintf("SELECT %s FROM t", expr))
+		rows, err := conn.QueryContext(ctx, cte.String()+qry)
 		if err != nil {
 			return err
 		}
@@ -53,33 +51,29 @@ func resolveDuckDBExpression(expr string, all []string) ([]string, error) {
 		return nil, err
 	}
 
+	// The select list may compute or rename columns, so check that it only selected fields.
+	for _, f := range res {
+		if !slices.Contains(all, f) {
+			return nil, fmt.Errorf("field %q not found", f)
+		}
+	}
+
 	return res, nil
 }
 
-// Use a global in-memory DuckDB connection for invoking DuckDB's json_serialize_sql and json_deserialize_sql
-var (
-	db     *sql.DB
-	dbOnce sync.Once
-)
-
-// withEphemeralDuckDBConn acquires an ephemeral in-memory DuckDB connection.
-// It should only be used for temporary operations.
+// withEphemeralDuckDBConn opens a fresh in-memory DuckDB, so each call starts clean.
+// It has no access to files, the network or extensions, and queries cannot change its configuration.
 func withEphemeralDuckDBConn(fn func(ctx context.Context, conn *sql.Conn) error) error {
-	// Lazily initialize db global as an in-memory DuckDB connection.
-	dbOnce.Do(func() {
-		var err error
-		db, err = sql.Open("duckdb", "")
-		if err != nil {
-			panic(err)
-		}
-		db.SetMaxOpenConns(1)
-	})
+	db, err := sql.Open("duckdb", "?enable_external_access=false&autoinstall_known_extensions=false&autoload_known_extensions=false&lock_configuration=true")
+	if err != nil {
+		return err
+	}
+	defer db.Close()
 
 	// Prepare a short-lived context. This should never take long, but better be safe in case of panics that don't release connections or such.
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 
-	// Get a connection from the pool (currently limited to one)
 	conn, err := db.Conn(ctx)
 	if err != nil {
 		return err

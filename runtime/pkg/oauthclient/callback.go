@@ -4,8 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"html"
-	"net/url"
-	"strings"
+
+	"github.com/rilldata/rill/runtime/pkg/httputil"
 )
 
 // CallbackPage renders the page shown at the end of a browser-based authorization flow.
@@ -42,17 +42,9 @@ func CallbackPage(connector, errMsg, redirectURL string) string {
 }
 
 // isLinkableRedirect reports whether a return URL may be rendered as a link on the callback page:
-// a relative path or an absolute http(s) URL. The callers validate the host; this guards against javascript: and data: URLs.
+// a path or an absolute http(s) URL that browsers read the same way as Go (see httputil.ParseRedirect).
+// The callers validate the host; this guards against javascript: and data: URLs and forms like "/\evil.com".
 func isLinkableRedirect(redirectURL string) bool {
-	if redirectURL == "" {
-		return false
-	}
-	u, err := url.Parse(redirectURL)
-	if err != nil {
-		return false
-	}
-	if u.Scheme == "" && u.Host == "" {
-		return strings.HasPrefix(u.Path, "/") && !strings.HasPrefix(u.Path, "//")
-	}
-	return (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
+	_, ok := httputil.ParseRedirect(redirectURL)
+	return ok
 }

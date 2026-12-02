@@ -3,11 +3,11 @@
   Messages are displayed in the exact order they were received.
 -->
 <script lang="ts">
+  import type { Tool } from "@rilldata/web-common/proto/gen/rill/ai/v1/ai_pb";
   import * as Collapsible from "../../../../../components/collapsible";
   import Brain from "../../../../../components/icons/Brain.svelte";
   import CaretDownIcon from "../../../../../components/icons/CaretDownIcon.svelte";
   import Markdown from "../../../../../components/markdown/Markdown.svelte";
-  import type { V1Tool } from "../../../../../runtime-client";
   import { MessageType } from "../../types";
   import AnimatedDots from "../AnimatedDots.svelte";
   import ToolCall from "../tools/ToolCall.svelte";
@@ -15,7 +15,7 @@
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
 
   export let block: ThinkingBlock;
-  export let tools: V1Tool[] | undefined = undefined;
+  export let tools: Tool[] | undefined = undefined;
 
   let isExpanded = true;
   let hasUserInteracted = false;

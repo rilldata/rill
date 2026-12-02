@@ -2,6 +2,7 @@
   import type { PartialMessage, Struct } from "@bufbuild/protobuf";
   import FieldSwitcher from "@rilldata/web-common/components/forms/FieldSwitcher.svelte";
   import PreviewTable from "@rilldata/web-common/components/preview-table/PreviewTable.svelte";
+  import { scaleVegaText } from "@rilldata/web-common/components/vega/text-scale";
   import { getRillTheme } from "@rilldata/web-common/components/vega/vega-config";
   import { sanitizeFieldName } from "@rilldata/web-common/components/vega/util";
   import VegaLiteRenderer from "@rilldata/web-common/components/vega/VegaLiteRenderer.svelte";
@@ -51,6 +52,8 @@
   export let showDataTable = false;
   export let name: string = "Custom Chart";
   export let themeMode: "light" | "dark" = "light";
+  // Multiplier for every font size in the chart, the spec's own included.
+  export let textScale = 1;
   /**
    * Full theme object with all CSS variables (primary, secondary, background, etc.)
    * If provided, the chart uses these directly. If not, colors resolve from CSS variables.
@@ -191,7 +194,8 @@
   $: ejected = parseVegaSpec(vegaSpec);
 
   // Flint compiles with the project's chart style, so its layout and the marks it styles agree
-  // with the config the chart is rendered with.
+  // with the config the chart is rendered with. The text scale is left out of it: the compiled
+  // spec is scaled together with the config when it is rendered.
   $: themeOptions = { chart: chartTheme, fontFamily: $chartFont };
   $: flintThemeSpec = flintTheme(themeMode === "dark", theme, themeOptions);
 
@@ -357,12 +361,15 @@
           >
             <VegaLiteRenderer
               {renderer}
-              spec={renderedSpec}
+              spec={scaleVegaText(renderedSpec, textScale)}
               data={namedData}
               canvasDashboard
               scrollX
               {themeMode}
-              config={getRillTheme(themeMode === "dark", theme, themeOptions)}
+              config={getRillTheme(themeMode === "dark", theme, {
+                ...themeOptions,
+                textScale,
+              })}
               {expressionFunctions}
               bind:viewVL
             />

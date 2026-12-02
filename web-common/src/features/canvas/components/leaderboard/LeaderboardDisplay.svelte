@@ -11,6 +11,7 @@
   import ComponentError from "@rilldata/web-common/features/components/ComponentError.svelte";
   import {
     COMPARISON_COLUMN_WIDTH,
+    DEFAULT_COLUMN_WIDTH,
     deltaColumn,
     valueColumn,
   } from "@rilldata/web-common/features/dashboards/leaderboard/leaderboard-widths";
@@ -46,6 +47,7 @@
   let leaderboardState = $derived(component.leaderboardState);
   let toggleSort = $derived(component.toggleSort);
   let dataEnabled = $derived(component.dataEnabled);
+  let textScale = $derived(component.textScale);
 
   let leaderboardProperties = $derived($specStore);
 
@@ -159,13 +161,23 @@
     ),
   );
 
+  // The column widths scale with the text, as in `Leaderboard`: the value and
+  // delta columns are measured from their content, from a scaled default up.
+  let comparisonColumnWidth = $derived(COMPARISON_COLUMN_WIDTH * $textScale);
+  let valueColumnWidth = $derived(
+    Math.max($valueColumn, DEFAULT_COLUMN_WIDTH * $textScale),
+  );
+  let deltaColumnWidth = $derived(
+    Math.max($deltaColumn, comparisonColumnWidth),
+  );
+
   let totalContextWidth = $derived(
     leaderboardMeasureNames.reduce(
       (sum, measureName) =>
         sum +
-        $valueColumn +
-        (showTimeComparison ? $deltaColumn + COMPARISON_COLUMN_WIDTH : 0) +
-        (isValidPercentOfTotal(measureName) ? COMPARISON_COLUMN_WIDTH : 0),
+        valueColumnWidth +
+        (showTimeComparison ? deltaColumnWidth + comparisonColumnWidth : 0) +
+        (isValidPercentOfTotal(measureName) ? comparisonColumnWidth : 0),
       0,
     ),
   );
@@ -269,6 +281,7 @@
               {whereFilter}
               tableWidth={dimensionColumnWidth + totalContextWidth}
               {dimensionColumnWidth}
+              textScale={$textScale}
               sortedAscending={sortDirection === SortDirection.ASCENDING}
               {sortType}
               filterExcludeMode={excludesValues(dimension.name ?? "")}
@@ -325,8 +338,11 @@
     grid-auto-rows: auto;
   }
 
+  /* The leaderboard's text inherits this size, which is the page's base size
+     multiplied by the component's text size preset. */
   .leaderboard-wrapper {
     @apply relative p-4 pr-6 grid outline outline-1 outline-gray-200;
+    font-size: calc(12px * var(--text-scale, 1));
   }
 
   .border-overlay {

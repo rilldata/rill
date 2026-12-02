@@ -1,3 +1,5 @@
+import { type JsonObject, Struct } from "@bufbuild/protobuf";
+import { Message } from "@rilldata/web-common/proto/gen/rill/runtime/v1/api_pb";
 import {
   getFieldKindsFromMessage,
   maybeGetMetricsResolverQueryFromMessage,
@@ -6,23 +8,35 @@ import {
   MessageType,
   ToolName,
 } from "@rilldata/web-common/features/chat/core/types.ts";
-import type { V1Message } from "@rilldata/web-common/runtime-client";
 import { describe, expect, it } from "vitest";
 
 function toolCallMessage(
   tool: string,
-  input: Record<string, unknown> | undefined,
+  input: JsonObject | undefined,
   type: string = MessageType.CALL,
-): V1Message {
-  return {
+): Message {
+  return new Message({
     id: "msg-1",
     role: "assistant",
     type,
     tool,
     contentType: "json",
     contentData: JSON.stringify(input),
-    content: input ? [{ toolCall: { id: "call-1", name: tool, input } }] : [],
-  };
+    content: input
+      ? [
+          {
+            blockType: {
+              case: "toolCall",
+              value: {
+                id: "call-1",
+                name: tool,
+                input: Struct.fromJson(input),
+              },
+            },
+          },
+        ]
+      : [],
+  });
 }
 
 const query = {
@@ -88,7 +102,7 @@ describe("maybeGetMetricsResolverQueryFromMessage", () => {
         time_grain: "TIME_GRAIN_WEEK",
       },
     });
-    const result: V1Message = {
+    const result = new Message({
       id: "msg-2",
       role: "assistant",
       type: MessageType.RESULT,
@@ -102,7 +116,7 @@ describe("maybeGetMetricsResolverQueryFromMessage", () => {
           advertiser_name: { name: "advertiser_name", kind: "dimension" },
         },
       }),
-    };
+    });
     expect(getFieldKindsFromMessage(result)).toEqual({
       __time: "time",
       total_bids: "measure",

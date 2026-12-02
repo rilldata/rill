@@ -245,6 +245,8 @@
             totals.showTotalsColumn,
             totals.showTotalsRow,
           )}
+        setTimeColumnOrder={(order) =>
+          metricsExplorerStore.setPivotTimeColumnOrder($exploreName, order)}
         setTotalsRowPosition={(position) =>
           metricsExplorerStore.setPivotTotalsRowPosition(
             $exploreName,

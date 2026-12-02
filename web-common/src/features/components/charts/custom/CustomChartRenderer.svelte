@@ -2,6 +2,7 @@
   import type { PartialMessage, Struct } from "@bufbuild/protobuf";
   import FieldSwitcher from "@rilldata/web-common/components/forms/FieldSwitcher.svelte";
   import PreviewTable from "@rilldata/web-common/components/preview-table/PreviewTable.svelte";
+  import { scaleVegaText } from "@rilldata/web-common/components/vega/text-scale";
   import { getRillTheme } from "@rilldata/web-common/components/vega/vega-config";
   import VegaLiteRenderer from "@rilldata/web-common/components/vega/VegaLiteRenderer.svelte";
   import type { VirtualizedTableColumns } from "@rilldata/web-common/components/virtualized-table/types";
@@ -32,6 +33,8 @@
   export let theme: Record<string, string> | undefined = undefined;
   /** The project theme's chart style for the current mode: text, gridline, mark and legend styling. */
   export let chartTheme: V1ThemeChartStyle | undefined = undefined;
+  // Multiplier for every font size in the chart, the spec's own included.
+  export let textScale = 1;
   export let onMetaChange:
     | ((meta: Record<string, unknown> | undefined) => void)
     | undefined = undefined;
@@ -181,12 +184,13 @@
         {:else if rows && parsedSpec}
           <VegaLiteRenderer
             {renderer}
-            spec={parsedSpec}
+            spec={scaleVegaText(parsedSpec, textScale)}
             canvasDashboard
             {themeMode}
             config={getRillTheme(themeMode === "dark", theme, {
               chart: chartTheme,
               fontFamily: $chartFont,
+              textScale,
             })}
             data={vegaData}
             bind:viewVL

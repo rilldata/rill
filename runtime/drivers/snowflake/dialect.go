@@ -181,3 +181,10 @@ func EscapeAlias(alias string) string {
 	// The query `SELECT count(*) AS cnt ...` then returns CNT as the column name breaking clients expecting cnt so we always quote aliases.
 	return fmt.Sprintf(`"%s"`, strings.ReplaceAll(alias, `"`, `""`)) // nolint:gocritic
 }
+
+// EscapeStringValue quotes s as a Snowflake string constant, which processes backslash escapes.
+func (d *dialect) EscapeStringValue(s string) string {
+	return "'" + stringValueEscaper.Replace(s) + "'"
+}
+
+var stringValueEscaper = strings.NewReplacer(`\`, `\\`, `'`, `''`)

@@ -1,4 +1,3 @@
-import { CHART_CONFIG } from "@rilldata/web-common/features/components/charts/config";
 import { COMPARISON_COLORS } from "@rilldata/web-common/features/dashboards/config";
 import { convertISOStringToJSDateWithSameTimeAsSelectedTimeZone } from "@rilldata/web-common/lib/time/timezone";
 import {
@@ -14,11 +13,9 @@ import { getChroma } from "../../themes/theme-utils";
 import { OTHER_VALUE } from "./circular/constants";
 import {
   ChartSortType,
-  type ChartDataResult,
   type ChartDomainValues,
   type ChartSortDirection,
   type ChartSpec,
-  type ChartType,
   type ColorMapping,
   type FieldConfig,
 } from "./types";
@@ -162,16 +159,6 @@ export function resolveColor(
   return color;
 }
 
-export function generateSpec(
-  chartType: ChartType,
-  rillChartSpec: ChartSpec,
-  data: ChartDataResult,
-) {
-  if (data.isFetching || data.error) return {};
-  const spec = CHART_CONFIG[chartType]?.generateSpec(rillChartSpec, data);
-  return spec && roundBarsOutsideStacks(spec, data.chartTheme);
-}
-
 /**
  * Keeps the bars of a built-in chart drawn when their corners are rounded, by the project theme's
  * `bar.corner_radius` or by a widget's `vl_config`.
@@ -183,7 +170,7 @@ export function generateSpec(
  * value, the only bar of its series or one of a group side by side, is not stacked, and keeps the
  * zero its stack gave the axis; Vega-Lite rounds it on its own. The bars of a stack are drawn square.
  */
-function roundBarsOutsideStacks(
+export function roundBarsOutsideStacks(
   spec: VisualizationSpec,
   chartTheme: V1ThemeChartStyle | undefined,
 ): VisualizationSpec {

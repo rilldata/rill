@@ -596,6 +596,11 @@ func (v rendererValidator) validatePivot(props map[string]any) error {
 		}
 	}
 
+	// Orders the time values among the column dimensions; other column dimensions keep their order by the first measure.
+	if err := v.validateOptionalStringEnum(props, "time_column_order", []string{"asc", "desc"}); err != nil {
+		return err
+	}
+
 	return v.validateTablePresentation(props, sortable, func(name string) bool { return v.hasMeasure(mv, name) })
 }
 

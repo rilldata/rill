@@ -15,6 +15,7 @@ import {
 import {
   ToProtoOperationMap,
   ToProtoPivotTableModeMap,
+  ToProtoPivotTimeColumnOrderMap,
   ToProtoPivotTotalsRowPositionMap,
   ToProtoTimeGrainMap,
 } from "@rilldata/web-common/features/dashboards/proto-state/enum-maps";
@@ -350,6 +351,8 @@ function toPivotProto(pivotState: PivotState): PartialMessage<DashboardState> {
     pivotShowTotalsRow: pivotState.showTotalsRow,
     pivotTotalsRowPosition:
       ToProtoPivotTotalsRowPositionMap[pivotState.totalsRowPosition ?? "top"],
+    pivotTimeColumnOrder:
+      ToProtoPivotTimeColumnOrderMap[pivotState.timeColumnOrder ?? "asc"],
     pivotConditionalFormatting: Object.entries(
       pivotState.measureFormatting ?? {},
     ).map(([measure, fmt]) =>

@@ -38,7 +38,7 @@ import type {
   ChartSpec,
   ChartType,
 } from "./types";
-import { isMultiFieldConfig } from "./util.ts";
+import { isMultiFieldConfig, roundBarsOutsideStacks } from "./util.ts";
 
 export interface ChartMetadataConfig {
   title: string;
@@ -165,6 +165,18 @@ export const CHART_CONFIG: Record<ChartType, ChartMetadataConfig> = {
     generateSpec: generateVLScatterPlotSpec,
   },
 };
+
+// It lives here rather than in util.ts, which the chart providers import:
+// util.ts importing CHART_CONFIG made a cycle that fails depending on which module loads first.
+export function generateSpec(
+  chartType: ChartType,
+  rillChartSpec: ChartSpec,
+  data: ChartDataResult,
+) {
+  if (data.isFetching || data.error) return {};
+  const spec = CHART_CONFIG[chartType]?.generateSpec(rillChartSpec, data);
+  return spec && roundBarsOutsideStacks(spec, data.chartTheme);
+}
 
 export const CHART_TYPES = Object.keys(CHART_CONFIG) as ChartType[];
 

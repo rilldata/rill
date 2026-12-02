@@ -19,6 +19,7 @@
     specStore,
     timeAndFilterStore,
     usesTimeRange,
+    textScale,
     parent: { theme },
   } = component);
 
@@ -49,6 +50,7 @@
     theme={$theme?.resolvedThemeObject?.[themeMode]}
     chartTheme={resolveChartTheme($theme?.spec, themeMode === "dark")}
     showDataTable={editable}
+    textScale={$textScale}
     onMetaChange={handleMetaChange}
     onResults={(results: CustomChartExportResult[] | undefined) =>
       component.exportPayload.set(

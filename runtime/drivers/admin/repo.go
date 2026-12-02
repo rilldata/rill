@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"cmp"
 	"context"
 	"crypto/md5"
 	"encoding/hex"
@@ -19,6 +20,7 @@ import (
 	adminv1 "github.com/rilldata/rill/proto/gen/rill/admin/v1"
 	"github.com/rilldata/rill/runtime/drivers"
 	"github.com/rilldata/rill/runtime/pkg/ctxsync"
+	"github.com/rilldata/rill/runtime/pkg/fileutil"
 	"github.com/rilldata/rill/runtime/pkg/filewatcher"
 	"github.com/rilldata/rill/runtime/pkg/gitutil"
 	"go.uber.org/zap"
@@ -39,6 +41,9 @@ const (
 // This currently only works for gitRepo, look in its implementation for details.
 //
 // It's external functions are safe for concurrent use, but the underlying gitRepo/archiveRepo/virtualRepo types are not.
+//
+// Project files are untrusted, so file operations go through an os.Root.
+// An os.Root still follows in-root symlinks, including into .git, so checkouts must not contain symlinks (see checkoutConfig).
 type repo struct {
 	// Handle for the parent driver, providing access to the admin service and storage client.
 	h *Handle
@@ -107,8 +112,15 @@ func (r *repo) ListGlob(ctx context.Context, glob string, skipDirs bool) ([]driv
 	defer r.mu.RUnlock()
 
 	var entries []drivers.DirEntry
-	for _, root := range r.roots() { // Incorporate matches from every underlying file system.
-		err := doublestar.GlobWalk(os.DirFS(root), path.Clean(path.Join(".", glob)), func(p string, d fs.DirEntry) error {
+	for _, dir := range r.roots() { // Incorporate matches from every underlying file system.
+		root, err := os.OpenRoot(dir)
+		if err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			return nil, err
+		}
+		err = doublestar.GlobWalk(root.FS(), path.Clean(path.Join(".", glob)), func(p string, d fs.DirEntry) error {
 			if skipDirs && d.IsDir() {
 				return nil
 			}
@@ -125,6 +137,7 @@ func (r *repo) ListGlob(ctx context.Context, glob string, skipDirs bool) ([]driv
 			})
 			return nil
 		})
+		root.Close()
 		if err != nil {
 			return nil, err
 		}
@@ -141,17 +154,22 @@ func (r *repo) Get(ctx context.Context, path string) (string, error) {
 	}
 	defer r.mu.RUnlock()
 
+	path, err = fileutil.NormalizeRepoPath(path)
+	if err != nil {
+		return "", err
+	}
 	if drivers.IsIgnored(path, r.ignorePaths) {
 		return "", os.ErrNotExist
 	}
 
 	var readErr error
-	for _, root := range r.roots() { // Search in every underlying file system.
-		fp, err := drivers.ResolveRepoPath(root, path)
-		if err != nil {
-			return "", err
+	for _, dir := range r.roots() { // Search in every underlying file system.
+		var b []byte
+		root, err := os.OpenRoot(dir)
+		if err == nil {
+			b, err = root.ReadFile(rootRelPath(path))
+			root.Close()
 		}
-		b, err := os.ReadFile(fp)
 		if err != nil {
 			// Keep searching if it's a not exist error. Otherwise break and return the error immediately.
 			readErr = err
@@ -176,23 +194,31 @@ func (r *repo) Hash(ctx context.Context, paths []string) (string, error) {
 
 	// NOTE: Virtual files are not supported here.
 	// This is not a problem for the current use cases, but worth keeping in mind.
-	var root string
+	var dir string
 	if r.archive != nil {
-		root = r.archive.root()
+		dir = r.archive.root()
 	} else {
-		root = r.git.root()
+		dir = r.git.root()
 	}
-
 	hasher := md5.New()
-	for _, path := range paths {
-		if drivers.IsIgnored(path, r.ignorePaths) {
-			continue // Skip if file does not exist
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return hex.EncodeToString(hasher.Sum(nil)), nil // No files to hash
 		}
-		fp, err := drivers.ResolveRepoPath(root, path)
+		return "", err
+	}
+	defer root.Close()
+
+	for _, path := range paths {
+		path, err := fileutil.NormalizeRepoPath(path)
 		if err != nil {
 			return "", err
 		}
-		file, err := os.Open(fp)
+		if drivers.IsIgnored(path, r.ignorePaths) {
+			continue // Skip if file does not exist
+		}
+		file, err := root.Open(rootRelPath(path))
 		if err != nil {
 			if os.IsNotExist(err) {
 				continue // Skip if file does not exist
@@ -218,17 +244,22 @@ func (r *repo) Stat(ctx context.Context, path string) (*drivers.FileInfo, error)
 	}
 	defer r.mu.RUnlock()
 
+	path, err = fileutil.NormalizeRepoPath(path)
+	if err != nil {
+		return nil, err
+	}
 	if drivers.IsIgnored(path, r.ignorePaths) {
 		return nil, os.ErrNotExist
 	}
 
 	var statErr error
-	for _, root := range r.roots() { // Search in every underlying file system.
-		fp, err := drivers.ResolveRepoPath(root, path)
-		if err != nil {
-			return nil, err
+	for _, dir := range r.roots() { // Search in every underlying file system.
+		var info os.FileInfo
+		root, err := os.OpenRoot(dir)
+		if err == nil {
+			info, err = root.Stat(rootRelPath(path))
+			root.Close()
 		}
-		info, err := os.Stat(fp)
 		if err != nil {
 			// Keep searching if it's a not exist error. Otherwise break and return the error immediately.
 			statErr = err
@@ -257,23 +288,24 @@ func (r *repo) Put(ctx context.Context, path string, reader io.Reader) error {
 	if r.git != nil && !r.git.editable() {
 		return fmt.Errorf("repo is not editable")
 	}
-	root := r.git.root()
 
-	if drivers.IsIgnored(path, r.ignorePaths) {
-		return fmt.Errorf("can't write to ignored path %q", path)
-	}
-
-	fp, err := drivers.ResolveRepoPath(root, path)
+	path, err = r.normalizeWritePath(path)
 	if err != nil {
 		return err
 	}
 
-	err = os.MkdirAll(filepath.Dir(fp), os.ModePerm)
+	root, err := r.openProjectRoot()
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+
+	err = root.MkdirAll(filepath.Dir(rootRelPath(path)), os.ModePerm)
 	if err != nil {
 		return err
 	}
 
-	f, err := os.Create(fp)
+	f, err := root.Create(rootRelPath(path))
 	if err != nil {
 		return err
 	}
@@ -298,23 +330,19 @@ func (r *repo) MkdirAll(ctx context.Context, path string) error {
 	if r.git != nil && !r.git.editable() {
 		return fmt.Errorf("repo is not editable")
 	}
-	root := r.git.root()
 
-	if drivers.IsIgnored(path, r.ignorePaths) {
-		return fmt.Errorf("can't write to ignored path %q", path)
-	}
-
-	fp, err := drivers.ResolveRepoPath(root, path)
+	path, err = r.normalizeWritePath(path)
 	if err != nil {
 		return err
 	}
 
-	err = os.MkdirAll(fp, os.ModePerm)
+	root, err := r.openProjectRoot()
 	if err != nil {
 		return err
 	}
+	defer root.Close()
 
-	return nil
+	return root.MkdirAll(rootRelPath(path), os.ModePerm)
 }
 
 // Rename implements drivers.RepoStore.
@@ -328,33 +356,31 @@ func (r *repo) Rename(ctx context.Context, fromPath, toPath string) error {
 	if r.git != nil && !r.git.editable() {
 		return fmt.Errorf("repo is not editable")
 	}
-	root := r.git.root()
 
-	if drivers.IsIgnored(fromPath, r.ignorePaths) {
-		return fmt.Errorf("can't write from ignored path %q", fromPath)
-	}
-	if drivers.IsIgnored(toPath, r.ignorePaths) {
-		return fmt.Errorf("can't write to ignored path %q", toPath)
-	}
-
-	fromPath, err = drivers.ResolveRepoPath(root, fromPath)
+	fromPath, err = r.normalizeWritePath(fromPath)
 	if err != nil {
 		return err
 	}
-	toPath, err = drivers.ResolveRepoPath(root, toPath)
+	toPath, err = r.normalizeWritePath(toPath)
 	if err != nil {
 		return err
 	}
 
-	if _, err := os.Stat(toPath); !strings.EqualFold(fromPath, toPath) && err == nil {
+	root, err := os.OpenRoot(r.git.root())
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+
+	if _, err := root.Stat(rootRelPath(toPath)); !strings.EqualFold(fromPath, toPath) && err == nil {
 		return os.ErrExist
 	}
 
-	err = os.Rename(fromPath, toPath)
+	err = root.Rename(rootRelPath(fromPath), rootRelPath(toPath))
 	if err != nil {
 		return err
 	}
-	err = os.Chtimes(toPath, time.Now(), time.Now())
+	err = root.Chtimes(rootRelPath(toPath), time.Now(), time.Now())
 	if err != nil {
 		return err
 	}
@@ -373,30 +399,25 @@ func (r *repo) Delete(ctx context.Context, path string, force bool) error {
 	if r.git != nil && !r.git.editable() {
 		return fmt.Errorf("repo is not editable")
 	}
-	root := r.git.root()
 
-	if drivers.IsIgnored(path, r.ignorePaths) {
-		return fmt.Errorf("can't write to ignored path %q", path)
-	}
-
-	fp, err := drivers.ResolveRepoPath(root, path)
+	path, err = r.normalizeWritePath(path)
 	if err != nil {
 		return err
 	}
 
-	if force {
-		err = os.RemoveAll(fp)
-		if err != nil {
-			return err
+	root, err := os.OpenRoot(r.git.root())
+	if err != nil {
+		if force && os.IsNotExist(err) {
+			return nil // Nothing to delete if this branch doesn't have the project directory
 		}
-	} else {
-		err = os.Remove(fp)
-		if err != nil {
-			return err
-		}
+		return err
 	}
+	defer root.Close()
 
-	return nil
+	if force {
+		return root.RemoveAll(rootRelPath(path))
+	}
+	return root.Remove(rootRelPath(path))
 }
 
 // Watch implements drivers.RepoStore.
@@ -869,6 +890,25 @@ func (r *repo) pullInner(ctx context.Context, opts *drivers.PullOptions) error {
 		return fmt.Errorf("repo handshake failed: %w", err)
 	}
 
+	// Migrate checkouts cloned before checkoutConfig; also on no-op pulls, since they mark the repo ready.
+	if r.git != nil {
+		if isRepoRoot(r.git.repoDir) {
+			err = ensureCheckoutConfig(ctx, r.git.repoDir)
+			if err != nil {
+				return fmt.Errorf("failed to configure checkout: %w", err)
+			}
+		} else if !opts.UserTriggered {
+			// Git can't inspect the checkout, so it can't be migrated; stay unready so the next user-triggered pull re-clones it.
+			entries, err := os.ReadDir(r.git.repoDir)
+			if err != nil && !os.IsNotExist(err) {
+				return err
+			}
+			if len(entries) > 0 {
+				return errors.New("existing checkout is not a valid Git repository")
+			}
+		}
+	}
+
 	// Push the pull into the underlying repos. These are created/updated by checkSyncHandshake.
 	if r.git != nil && opts.UserTriggered {
 		err = r.git.pull(ctx, opts.UserTriggered, opts.DiscardChanges)
@@ -892,13 +932,18 @@ func (r *repo) pullInner(ctx context.Context, opts *drivers.PullOptions) error {
 	// Parse `ignore_paths` from `rill.yaml` without fully parsing the project.
 	// This enables us to honor `ignore_paths` closer to the file system level, greatly improving performance.
 	// NOTE: Not checking r.virtual for rill.yaml because it'll never be stored there.
-	var root string
+	var dir string
 	if r.archive != nil {
-		root = r.archive.root()
+		dir = r.archive.root()
 	} else {
-		root = r.git.root()
+		dir = r.git.root()
 	}
-	rawYAML, err := os.ReadFile(filepath.Join(root, "rill.yaml"))
+	var rawYAML []byte
+	root, err := os.OpenRoot(dir)
+	if err == nil {
+		rawYAML, err = root.ReadFile("rill.yaml")
+		root.Close()
+	}
 	if err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("failed to read rill.yaml: %w", err)
 	}
@@ -945,6 +990,12 @@ func (r *repo) checkHandshake(ctx context.Context, force bool) error {
 
 	// Setup or refresh credentials for r.git.
 	if meta.GitUrl != "" {
+		// Normalize too for projects stored before admin did; git needs the canonical form as a pathspec.
+		subpath, err := fileutil.NormalizeRepoSubpath(meta.GitSubpath)
+		if err != nil {
+			return err
+		}
+
 		if r.git == nil {
 			repoDir, err := r.h.storage.DataDir("git")
 			if err != nil {
@@ -965,7 +1016,7 @@ func (r *repo) checkHandshake(ctx context.Context, force bool) error {
 		r.git.defaultBranch = meta.GitBranch
 		r.git.editableDepl = meta.Editable
 		r.git.primaryBranch = meta.PrimaryBranch
-		r.git.subpath = meta.GitSubpath
+		r.git.subpath = subpath
 		r.git.managedRepo = meta.ManagedGitRepo
 
 		// The credential token is embedded in the remote URL and rotates on every refresh.
@@ -1031,4 +1082,39 @@ func (r *repo) configChanged() {
 		r.configCtxCancel()
 	}
 	r.configCtx, r.configCtxCancel = context.WithCancel(context.Background())
+}
+
+// normalizeWritePath normalizes a repo path for a write operation and checks that it is not ignored.
+func (r *repo) normalizeWritePath(p string) (string, error) {
+	np, err := fileutil.NormalizeRepoPath(p)
+	if err != nil {
+		return "", err
+	}
+	if drivers.IsIgnored(np, r.ignorePaths) {
+		return "", fmt.Errorf("can't write to ignored path %q", p)
+	}
+	return np, nil
+}
+
+// openProjectRoot opens the project directory in the checkout, creating it if the branch doesn't have it yet.
+func (r *repo) openProjectRoot() (*os.Root, error) {
+	checkout, err := os.OpenRoot(r.git.repoDir)
+	if err != nil {
+		return nil, err
+	}
+	defer checkout.Close()
+	dir := cmp.Or(filepath.FromSlash(r.git.subpath), ".")
+	err = checkout.MkdirAll(dir, os.ModePerm)
+	if err != nil {
+		return nil, err
+	}
+	return checkout.OpenRoot(dir)
+}
+
+// rootRelPath converts a normalized repo path to a path relative to an os.Root.
+func rootRelPath(p string) string {
+	if p == "/" {
+		return "."
+	}
+	return filepath.FromSlash(p[1:])
 }
