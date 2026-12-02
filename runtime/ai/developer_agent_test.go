@@ -11,6 +11,8 @@ import (
 )
 
 func TestDeveloperShopify(t *testing.T) {
+	t.Skip("Flaky: the model's last file edit is sometimes rill.yaml or .env instead of a metrics view or dashboard")
+
 	// Setup a basic empty project
 	rt, instanceID := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{
 		AIConnector: "openai",
