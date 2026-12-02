@@ -3,7 +3,7 @@ import type {
   RawEncodingValue,
   ThemeSpec,
 } from "flint-chart/core";
-import { resolveThemeSpec } from "flint-chart/core";
+import { resolveThemeSpec, tokenToPx } from "flint-chart/core";
 import { assembleVegaLite } from "flint-chart/vegalite";
 import { extent, ticks } from "d3-array";
 import type { VisualizationSpec } from "svelte-vega";
@@ -55,6 +55,12 @@ export interface CompileOptions {
    * such as a Marginal Plot, puts them there, and keeps its own side where the theme states none.
    */
   legendPosition?: string;
+  /**
+   * The multiplier the renderer scales the chart's font sizes by, from a canvas text size preset
+   * (see `scaleVegaText`). The spec keeps its own sizes. A chart that sizes its layout to its text,
+   * such as a Marginal Plot, makes room for the text at the size it is drawn.
+   */
+  textScale?: number;
 }
 
 export interface CompileResult {
@@ -72,6 +78,7 @@ export function compileFlintSpec({
   measureFormatters = {},
   theme,
   legendPosition,
+  textScale = 1,
 }: CompileOptions): CompileResult {
   if (!spec?.chartType) {
     return { spec: null, warnings: [], error: "No chart type provided" };
@@ -155,6 +162,7 @@ export function compileFlintSpec({
         size,
         measureFormatters,
         legendPosition,
+        drawnTextSizes(theme, textScale),
       );
       break;
     case "Sparkline":
@@ -879,13 +887,15 @@ const DEFAULT_MAX_POINT_SIZE = 361;
 /** The font sizes of an axis label and of a legend title in Rill's theme, in pixels. */
 const RILL_LABEL_FONT_SIZE = 11;
 const RILL_LEGEND_TITLE_FONT_SIZE = 12;
-/** A legend's title line and Vega's padding below it, in pixels. */
-const LEGEND_TITLE_HEIGHT = RILL_LEGEND_TITLE_FONT_SIZE + 5;
+/** Vega's padding below a legend's title line, in pixels. */
+const LEGEND_TITLE_PADDING = 5;
 /**
  * A legend entry's row as Vega lays it out, in pixels: a symbol of its default size, 10px across
  * with its stroke, beside a label at Rill's size, with some room for the rounding of its layout.
  */
 const LEGEND_ROW_HEIGHT = 14;
+/** The room in a legend entry's row past its label's font size, in pixels. */
+const LEGEND_ROW_ROOM = LEGEND_ROW_HEIGHT - RILL_LABEL_FONT_SIZE;
 /** Vega's gap between a legend's rows, in pixels. */
 const LEGEND_ROW_PADDING = 2;
 /** Vega's gap between a legend's columns, in pixels. */
@@ -904,7 +914,8 @@ const LEGEND_TICK_COUNT = 5;
  *
  * The plot takes the width its y axis, its legends and Vega's padding leave, and with a continuous
  * x axis the height that axis leaves; the margins keep Flint's thickness and run along the plot.
- * The y axis's labels get the width they take once formatted. The legends, whether of
+ * The y axis's labels get the width they take once formatted. Text is measured at the size it
+ * is drawn: the theme's, or Rill's, times the canvas text scale. The legends, whether of
  * categories, sizes, shapes, opacities or a measure's colors, stack in one column on their side.
  * Beside the plot, their labels and titles are cut to a third of the box at most, less where the
  * y axis and the plot need it, and the column may run the box's height. Above or below it, each
@@ -920,6 +931,7 @@ function fitMarginalPlot(
   size: { width: number; height: number } | undefined,
   formatters: Record<string, (value: number) => string>,
   legendPosition: string | undefined,
+  text: DrawnTextSizes,
 ): void {
   const [top, row] =
     (spec.vconcat as Record<string, unknown>[] | undefined) ?? [];
@@ -943,14 +955,18 @@ function fitMarginalPlot(
       .filter(Number.isFinite);
   // The widest label a measure's axis or legend shows over those values: the longest of the
   // ticks Vega may pick, as Rill's formatter prints them, or else its largest value in full.
-  const numberLabelWidth = (field: string, values: number[]) => {
+  const numberLabelWidth = (
+    field: string,
+    values: number[],
+    fontSize: number,
+  ) => {
     const format = formatters[field];
     if (!format) {
       // A share is labelled as a percentage.
       const scale = fields.semantic_types[field] === "Percentage" ? 100 : 1;
       return textWidth(
         numberLabelChars(values.map((value) => value * scale)),
-        RILL_LABEL_FONT_SIZE,
+        fontSize,
       );
     }
     const [low, high] = extent(values);
@@ -964,16 +980,19 @@ function fitMarginalPlot(
         (longest, value) => Math.max(longest, format(value).length),
         0,
       ),
-      RILL_LABEL_FONT_SIZE,
+      fontSize,
     );
   };
 
-  let yLabelLimit = UPRIGHT_LABEL_LIMIT;
+  // The widest a y label may be is for a label at Rill's size, and grows with the text.
+  let yLabelLimit = Math.round(
+    (UPRIGHT_LABEL_LIMIT * text.axisLabel) / RILL_LABEL_FONT_SIZE,
+  );
   if (y.type === "quantitative" && typeof y.field === "string") {
     const domain = (y.scale as Record<string, unknown> | undefined)?.domain;
     yLabelLimit = Math.min(
-      UPRIGHT_LABEL_LIMIT,
-      numberLabelWidth(y.field, numbersOf(y.field, domain)),
+      yLabelLimit,
+      numberLabelWidth(y.field, numbersOf(y.field, domain), text.axisLabel),
     );
   }
   if (y.axis !== null) y.axis = { ...y.axis, labelLimit: yLabelLimit };
@@ -1057,7 +1076,10 @@ function fitMarginalPlot(
     const legend = encoding.legend ?? {};
 
     let keyWidth = LEGEND_SYMBOL_WIDTH;
-    let rowHeight = LEGEND_ROW_HEIGHT;
+    let rowHeight = Math.max(
+      LEGEND_ROW_HEIGHT,
+      Math.ceil(text.legendLabel) + LEGEND_ROW_ROOM,
+    );
     let labelWidth: number;
     let entries: number;
     if (isDiscrete(encoding)) {
@@ -1067,12 +1089,12 @@ function fitMarginalPlot(
           (longest, label) => Math.max(longest, label.length),
           0,
         ),
-        RILL_LABEL_FONT_SIZE,
+        text.legendLabel,
       );
       entries = labels.size;
     } else {
       const values = numbersOf(field, legend.values);
-      labelWidth = numberLabelWidth(field, values);
+      labelWidth = numberLabelWidth(field, values, text.legendLabel);
       const [low = 0, high = 0] = extent(values);
       // A size scale starts at zero.
       entries = Array.isArray(legend.values)
@@ -1091,7 +1113,7 @@ function fitMarginalPlot(
         // A symbol's size is its area.
         const across = Math.ceil(Math.sqrt(largest));
         keyWidth = Math.max(LEGEND_SYMBOL_WIDTH, across + LEGEND_SYMBOL_GAP);
-        rowHeight = Math.max(LEGEND_ROW_HEIGHT, across + 2);
+        rowHeight = Math.max(rowHeight, across + 2);
       }
     }
     // A title of `null` is none.
@@ -1110,7 +1132,8 @@ function fitMarginalPlot(
             (longest, line) => Math.max(longest, String(line).length),
             0,
           );
-    const titleHeight = title === null ? 0 : LEGEND_TITLE_HEIGHT;
+    const titleHeight =
+      title === null ? 0 : Math.ceil(text.legendTitle) + LEGEND_TITLE_PADDING;
     const labelLimit = Math.min(entryRoom - keyWidth, labelWidth);
     const columns = columnsOf(keyWidth, labelLimit);
     const lines = Math.ceil(entries / columns);
@@ -1122,10 +1145,7 @@ function fitMarginalPlot(
       labelWidth,
       labelLimit,
       columns,
-      titleLimit: Math.min(
-        room,
-        textWidth(titleChars, RILL_LEGEND_TITLE_FONT_SIZE),
-      ),
+      titleLimit: Math.min(room, textWidth(titleChars, text.legendTitle)),
       titleHeight,
       rowHeight,
       height:
@@ -1191,7 +1211,7 @@ function fitMarginalPlot(
           entryRoom - legend.keyWidth,
           Math.max(
             legend.labelWidth,
-            textWidth(leftOut.length, RILL_LABEL_FONT_SIZE),
+            textWidth(leftOut.length, text.legendLabel),
           ),
         );
         // A wider label leaves room for fewer entries in a row.
@@ -1269,6 +1289,31 @@ function fitMarginalPlot(
 
   // The width is fitted to the box, Vega's padding included, as a single chart's is.
   spec.autosize = { type: "fit-x", contains: "padding" };
+}
+
+/** The sizes a chart's axis labels and its legends' labels and titles are drawn at, in pixels. */
+interface DrawnTextSizes {
+  axisLabel: number;
+  legendLabel: number;
+  legendTitle: number;
+}
+
+/**
+ * The sizes a chart's text is drawn at: the theme's, or else Rill's, times the scale the renderer
+ * multiplies every font size by.
+ */
+function drawnTextSizes(
+  theme: ThemeSpec | undefined,
+  scale: number,
+): DrawnTextSizes {
+  const type = resolveThemeSpec(theme)?.type;
+  const drawn = (themed: string | number | undefined, rill: number) =>
+    (tokenToPx(themed) ?? rill) * scale;
+  return {
+    axisLabel: drawn(type?.axisLabel?.size, RILL_LABEL_FONT_SIZE),
+    legendLabel: drawn(type?.keyLabel?.size, RILL_LABEL_FONT_SIZE),
+    legendTitle: drawn(type?.keyTitle?.size, RILL_LEGEND_TITLE_FONT_SIZE),
+  };
 }
 
 /**

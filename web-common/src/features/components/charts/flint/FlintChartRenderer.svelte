@@ -214,6 +214,7 @@
           measureFormatters,
           theme: flintThemeSpec,
           legendPosition: chartTheme?.legend?.position,
+          textScale,
         })
       : null;
 

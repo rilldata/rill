@@ -1,6 +1,7 @@
 import * as vega from "vega";
 import { compile } from "vega-lite";
 import { describe, expect, it } from "vitest";
+import { scaleVegaText } from "@rilldata/web-common/components/vega/text-scale";
 import { getRillTheme } from "@rilldata/web-common/components/vega/vega-config";
 import { estimateAxisLabelWidth } from "@rilldata/web-common/features/components/charts/util";
 import {
@@ -1639,7 +1640,8 @@ describe("compileFlintSpec", () => {
     opacity: "clicks",
   };
   const allLegendTitles = ["Publisher", "Impressions", "Device", "Clicks"];
-  // Each case's legends, where they go, the box's height and the project theme's chart style.
+  // Each case's legends, where they go, the box's height, the project theme's chart style and the
+  // canvas text scale.
   const marginalCases: [
     string,
     string,
@@ -1647,6 +1649,7 @@ describe("compileFlintSpec", () => {
     string[],
     number,
     V1ThemeChartStyle | undefined,
+    number?,
   ][] = [
     [
       "categories on color",
@@ -1736,10 +1739,27 @@ describe("compileFlintSpec", () => {
       400,
       { legend: { position: "bottom" } },
     ],
+    [
+      "categories on color",
+      "at the bottom, in the theme's legend text at a large text size,",
+      { color: "publisher" },
+      ["Publisher"],
+      300,
+      { legend: { position: "bottom" }, text: { legendLabel: { size: 14 } } },
+      1.25,
+    ],
   ];
   it.each(marginalCases)(
     "fits a marginal plot, its y axis and its legends of %s %s inside its box",
-    async (_, __, legendEncodings, legendTitles, boxHeight, chart) => {
+    async (
+      _,
+      __,
+      legendEncodings,
+      legendTitles,
+      boxHeight,
+      chart,
+      textScale = 1,
+    ) => {
       // A Marginal Plot keeps its legends at the right unless the theme states a side.
       const side = chart?.legend?.position ?? "right";
       // The full numbers, cents included, of a measure with a `format_d3` of `$,.2f` or `,.0f`.
@@ -1803,6 +1823,7 @@ describe("compileFlintSpec", () => {
         measureFormatters,
         theme: chart && flintTheme(false, undefined, { chart }),
         legendPosition: chart?.legend?.position,
+        textScale,
       });
 
       // Vega measures text on a canvas, which jsdom lacks, and its fallback of 0.8em a character
@@ -1827,11 +1848,15 @@ describe("compileFlintSpec", () => {
       };
       try {
         // Drawn in Rill's theme at the size VegaLiteRenderer gives the view: the box's width,
-        // and its height less Vega's padding.
+        // and its height less Vega's padding. FlintChartRenderer scales the spec's text and the
+        // config's together.
         const view = new vega.View(
           vega.parse(
-            compile(spec as never, {
-              config: getRillTheme(false, undefined, { chart }) as never,
+            compile(scaleVegaText(spec, textScale) as never, {
+              config: getRillTheme(false, undefined, {
+                chart,
+                textScale,
+              }) as never,
             }).spec,
           ),
           { renderer: "none" },
@@ -1899,6 +1924,29 @@ describe("compileFlintSpec", () => {
           expect(legendLabels).toEqual(["Yahoo", "Google", "Microsoft"]);
         } else {
           expect(legendLabels.length).toBeGreaterThan(1);
+        }
+        // Above or below the plot, where each entry has a third of the box, a legend's short
+        // labels and title are drawn whole, at the size their text is drawn at.
+        if (
+          (side === "top" || side === "bottom") &&
+          legendTitles.length === 1 &&
+          legendTitles[0] === "Publisher"
+        ) {
+          const legendText = [
+            ...svg.matchAll(
+              /<g class="mark-text role-legend-(?:label|title)"[^>]*>(.*?)<\/g>/gs,
+            ),
+          ].flatMap(([, group]) =>
+            [...group.matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map(
+              ([, text]) => text,
+            ),
+          );
+          expect(legendText).toEqual([
+            "Yahoo",
+            "Google",
+            "Microsoft",
+            "Publisher",
+          ]);
         }
 
         // The axes print each value whole, cents included, rather than cutting it short.
