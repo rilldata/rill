@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/mail"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -367,38 +366,6 @@ func notificationTemplateContrastWarnings(brand *runtimev1.NotificationTemplateB
 		warnings = append(warnings, fmt.Sprintf("Button labels have a contrast of %.1f:1 with the primary color; keep it at least %.1f:1.", ratio, email.MinContrastRatio))
 	}
 	return warnings
-}
-
-// checkNotifyTemplateKind returns an error if a report or alert defined in a project file uses a notification template that doesn't apply to its kind.
-// Reports and alerts created in Rill Cloud are not checked, since their dialogs only offer templates that apply;
-// a missing template is not an error, since notifications fall back to the default template.
-// The kind is runtime.ResourceKindReport or runtime.ResourceKindAlert.
-func checkNotifyTemplateKind(ctx context.Context, c *runtime.Controller, template string, annotations map[string]string, kind string) error {
-	if template == "" {
-		return nil
-	}
-	if adminManaged, _ := strconv.ParseBool(annotations["admin_managed"]); adminManaged {
-		return nil
-	}
-	res, err := c.Get(ctx, &runtimev1.ResourceName{Kind: runtime.ResourceKindNotificationTemplate, Name: template}, false)
-	if err != nil {
-		if errors.Is(err, drivers.ErrResourceNotFound) {
-			return nil
-		}
-		return err
-	}
-	spec := res.GetNotificationTemplate().Spec
-	switch kind {
-	case runtime.ResourceKindReport:
-		if !spec.AppliesToReports {
-			return fmt.Errorf("notification template %q doesn't apply to reports (see its \"applies_to\")", template)
-		}
-	case runtime.ResourceKindAlert:
-		if !spec.AppliesToAlerts {
-			return fmt.Errorf("notification template %q doesn't apply to alerts (see its \"applies_to\")", template)
-		}
-	}
-	return nil
 }
 
 // isNotificationLink reports whether a link in a notification template uses an allowed scheme.

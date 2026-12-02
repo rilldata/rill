@@ -113,67 +113,6 @@ report:
 	require.Contains(t, warnings, "The primary color has a contrast of")
 }
 
-func TestNotifyTemplateKind(t *testing.T) {
-	report := func(template, annotations string) string {
-		return `
-type: report
-refresh:
-  cron: "0 9 * * 1"
-query:
-  name: MetricsViewToplist
-  args:
-    metrics_view: mv1
-export:
-  format: csv
-notify:
-  template: ` + template + `
-  email:
-    recipients:
-      - jane@example.com
-` + annotations
-	}
-	rt, id := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{
-		Files: map[string]string{
-			"rill.yaml": "",
-			"notification_templates/alerts_only.yaml": `
-type: notification_template
-applies_to: [alerts]
-`,
-			"notification_templates/reports_only.yaml": `
-type: notification_template
-applies_to: [reports]
-`,
-			// A project file that uses a template for the wrong kind is an error
-			"reports/r1.yaml": report("alerts_only", ""),
-			// Reports created in Rill Cloud aren't checked
-			"reports/r2.yaml": report("alerts_only", "annotations:\n  admin_managed: \"true\"\n"),
-			// A template that applies, or doesn't exist, is fine
-			"reports/r3.yaml": report("reports_only", ""),
-			"reports/r4.yaml": report("deleted", ""),
-			"alerts/a1.yaml": `
-type: alert
-refresh:
-  cron: "0 9 * * 1"
-query:
-  name: MetricsViewAggregation
-  args:
-    metrics_view: mv1
-notify:
-  template: reports_only
-  email:
-    recipients:
-      - jane@example.com
-`,
-		},
-	})
-	testruntime.ReconcileParserAndWait(t, rt, id)
-	testruntime.RequireReconcileErrorContains(t, rt, id, runtime.ResourceKindReport, "r1", `notification template "alerts_only" doesn't apply to reports`)
-	testruntime.RequireReconcileErrorContains(t, rt, id, runtime.ResourceKindAlert, "a1", `notification template "reports_only" doesn't apply to alerts`)
-	for _, name := range []string{"r2", "r3", "r4"} {
-		require.Empty(t, testruntime.GetResource(t, rt, id, runtime.ResourceKindReport, name).Meta.ReconcileError, name)
-	}
-}
-
 func TestNotificationTemplateEmails(t *testing.T) {
 	report := func(name, template string) string {
 		tmpl := ""
@@ -288,11 +227,16 @@ type: notification_template
 report:
   subject: "{{ .reprot.name }}"
 `,
+			"notification_templates/alerts_only.yaml": `
+type: notification_template
+applies_to: [alerts]
+`,
 			// Uses the rill.yaml default
 			"reports/r1.yaml": report("Weekly spend", ""),
 			// Falls back to the default
 			"reports/r2.yaml": report("Broken template", "broken"),
 			"reports/r3.yaml": report("Missing template", "missing"),
+			"reports/r4.yaml": report("Alerts template", "alerts_only"),
 			// Alerts have no default, so a missing template falls back to the standard email
 			"alerts/a1.yaml": alert("Spend spike", "acme", "ops@example.com"),
 			"alerts/a2.yaml": alert("Plain alert", "missing", "ops2@example.com"),
@@ -301,7 +245,7 @@ report:
 	testruntime.ReconcileParserAndWait(t, rt, id)
 	testruntime.RequireReconcileErrorContains(t, rt, id, runtime.ResourceKindNotificationTemplate, "broken", `unknown variable ".reprot.name"`)
 
-	for _, name := range []string{"r1", "r2", "r3"} {
+	for _, name := range []string{"r1", "r2", "r3", "r4"} {
 		testruntime.RefreshAndWait(t, rt, id, &runtimev1.ResourceName{Kind: runtime.ResourceKindReport, Name: name})
 	}
 	reportWarnings := func(name string) []string {
@@ -313,6 +257,7 @@ report:
 	require.Empty(t, reportWarnings("r1"))
 	require.Equal(t, []string{`The notification template "broken" has errors and no valid version, so the emails used the default template "acme".`}, reportWarnings("r2"))
 	require.Equal(t, []string{`The notification template "missing" doesn't exist, so the emails used the default template "acme".`}, reportWarnings("r3"))
+	require.Equal(t, []string{`The notification template "alerts_only" doesn't apply to reports, so the emails used the default template "acme".`}, reportWarnings("r4"))
 	alertWarnings := func(name string) []string {
 		a := testruntime.GetResource(t, rt, id, runtime.ResourceKindAlert, name)
 		require.NotEmpty(t, a.GetAlert().State.ExecutionHistory)
@@ -326,11 +271,11 @@ report:
 	for _, e := range rt.Email.Sender.(*email.TestSender).Emails {
 		key := e.ToEmail
 		if e.ToEmail == "jane@example.com" {
-			key = strings.Fields(e.Subject)[0] // Weekly, Broken or Missing
+			key = strings.Fields(e.Subject)[0] // Weekly, Broken, Missing or Alerts
 		}
 		emails[key] = e
 	}
-	require.Len(t, emails, 5)
+	require.Len(t, emails, 6)
 
 	// Reports are sent with the template's sender name, logo, colors and copy, with the run date in the report's time zone
 	ny, err := time.LoadLocation("America/New_York")
@@ -349,7 +294,7 @@ report:
 	require.Contains(t, r1.Body, "Acme Media · 500 Market St")
 	require.Contains(t, r1.Text, "Your Weekly spend report is ready.")
 	require.Contains(t, r1.Text, "Unsubscribe: https://example.com/unsubscribe")
-	for _, key := range []string{"Broken", "Missing"} {
+	for _, key := range []string{"Broken", "Missing", "Alerts"} {
 		require.Equal(t, "Acme Analytics", emails[key].FromName, key)
 	}
 

@@ -106,11 +106,6 @@ func (r *ReportReconciler) Reconcile(ctx context.Context, n *runtimev1.ResourceN
 		return runtime.ReconcileResult{}
 	}
 
-	err = checkNotifyTemplateKind(ctx, r.C, rep.Spec.NotifyTemplate, rep.Spec.Annotations, runtime.ResourceKindReport)
-	if err != nil {
-		return runtime.ReconcileResult{Err: err}
-	}
-
 	// get web open mode from annotations
 	mode := rep.Spec.Annotations["web_open_mode"]
 	if mode == "" {

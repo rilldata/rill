@@ -108,11 +108,6 @@ func (r *AlertReconciler) Reconcile(ctx context.Context, n *runtimev1.ResourceNa
 		return runtime.ReconcileResult{}
 	}
 
-	err = checkNotifyTemplateKind(ctx, r.C, a.Spec.NotifyTemplate, a.Spec.Annotations, runtime.ResourceKindAlert)
-	if err != nil {
-		return runtime.ReconcileResult{Err: err}
-	}
-
 	// As a special rule, we set a default refresh schedule if:
 	// - ref_update=true, and
 	// - one of the refs is streaming, and
