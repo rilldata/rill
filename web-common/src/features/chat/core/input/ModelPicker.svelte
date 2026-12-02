@@ -65,7 +65,7 @@
     resolved?.unavailableModel
       ? m.chat_model_unavailable({
           model: resolved.unavailableModel,
-          fallback: resolved.model.displayName || resolved.model.id || "",
+          fallback: resolved.model.displayName || resolved.model.id,
         })
       : "",
   );
@@ -78,7 +78,7 @@
 
   // Arrow keys select as they move through a group, so choosing keeps the popover open.
   function chooseModel(id: string) {
-    const model = models?.models?.find((m) => m.id === id);
+    const model = models?.models.find((m) => m.id === id);
     if (model) choose(model, effortForModel(model, resolved?.effort));
   }
 
@@ -113,7 +113,7 @@
       {#if unavailableNotice}
         <p class="notice">{unavailableNotice}</p>
       {/if}
-      {#if (models.models?.length ?? 0) > 1}
+      {#if models.models.length > 1}
         <div class="label" id="model-picker-models">
           {m.chat_model_picker_model()}
         </div>
@@ -123,9 +123,9 @@
           aria-labelledby="model-picker-models"
           class="flex flex-col"
         >
-          {#each models.models ?? [] as model (model.id)}
+          {#each models.models as model (model.id)}
             <RadioGroup.Item
-              value={model.id ?? ""}
+              value={model.id}
               class="flex w-full items-center justify-between gap-x-2 px-2 py-1.5 rounded text-sm text-left text-fg-primary hover:bg-surface-hover outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               {#snippet children({ checked })}
@@ -139,7 +139,7 @@
         </RadioGroup.Root>
       {/if}
       {#if efforts.length > 1}
-        {#if (models.models?.length ?? 0) > 1}
+        {#if models.models.length > 1}
           <div class="separator"></div>
         {/if}
         <div class="label" id="model-picker-efforts">
