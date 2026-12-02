@@ -25,6 +25,7 @@
   import { onMount } from "svelte";
   import { getReadonlyNotice } from "@rilldata/web-common/features/entity-management/actions/protected-files.ts";
   import McpConnectorInspector from "@rilldata/web-common/features/connectors/mcp/McpConnectorInspector.svelte";
+  import SmtpConnectorInspector from "@rilldata/web-common/features/connectors/email/SmtpConnectorInspector.svelte";
 
   const workspaces = new Map([
     [ResourceKind.Source, ModelWorkspace],
@@ -57,7 +58,7 @@
 
   let resourceKind = $derived($resourceName?.kind as ResourceKind | undefined);
 
-  const { customComponents } = featureFlags;
+  const { customComponents, smtpConnectors } = featureFlags;
 
   let WorkspaceComponent = $derived(
     (resourceKind ?? $inferredResourceKind) === ResourceKind.Component &&
@@ -87,6 +88,13 @@
   let isMcpConnector = $derived(
     resourceKind === ResourceKind.Connector &&
       resource?.connector?.spec?.driver === "mcp",
+  );
+
+  // Connector files for SMTP servers get a side panel with what sends through them and a test send
+  let isSmtpConnector = $derived(
+    $smtpConnectors &&
+      resourceKind === ResourceKind.Connector &&
+      resource?.connector?.spec?.driver === "smtp",
   );
 
   onMount(() => {
@@ -122,7 +130,7 @@
     {:else if WorkspaceComponent}
       <WorkspaceComponent {fileArtifact} />
     {:else}
-      <WorkspaceContainer inspector={isMcpConnector}>
+      <WorkspaceContainer inspector={isMcpConnector || isSmtpConnector}>
         <FileWorkspaceHeader
           slot="header"
           {fileArtifact}
@@ -153,6 +161,11 @@
         <svelte:fragment slot="inspector">
           {#if isMcpConnector && $resourceName?.name}
             <McpConnectorInspector
+              {resource}
+              connectorName={$resourceName.name}
+            />
+          {:else if isSmtpConnector && $resourceName?.name}
+            <SmtpConnectorInspector
               {resource}
               connectorName={$resourceName.name}
             />
