@@ -40,11 +40,22 @@ The payload is a versioned JSON envelope. There are two event types, `alert.stat
     "execution_time": "2026-07-02T15:00:00Z",
     "status": "FAIL",
     "is_recover": false,
+    "fail_rows": [
+      { "region": "south", "sales": 0 },
+      { "region": "west", "sales": 12 }
+    ],
+    "fail_rows_truncated": false,
     "open_link": "https://ui.rilldata.com/...",
     "edit_link": "https://ui.rilldata.com/..."
   }
 }
 ```
+
+For a failed alert, `fail_rows` lists the rows that matched the alert criteria, keyed by
+column, with the same JSON values as a [custom API](/developers/build/custom-apis). It has at
+most `notify.rows_limit` rows, and `fail_rows_truncated` is `true` if more rows matched. AI
+alerts send the analysis's `reason` instead of `fail_rows`. An alert that couldn't be checked
+has `status` set to `ERROR` and an `execution_error`.
 
 For `report.scheduled` events, `data` contains `display_name`, `report_time`,
 `download_format`, `summary`, `open_link` and `download_link`.

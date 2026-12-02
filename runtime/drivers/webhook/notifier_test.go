@@ -45,11 +45,13 @@ func newTestNotifier(t *testing.T, config *configProperties, urls []string) *not
 
 func testAlertStatus() *drivers.AlertStatus {
 	return &drivers.AlertStatus{
-		DisplayName:   "Test Alert",
-		ExecutionTime: time.Date(2026, 7, 2, 15, 0, 0, 0, time.UTC),
-		Status:        runtimev1.AssertionStatus_ASSERTION_STATUS_FAIL,
-		OpenLink:      "https://example.com/open",
-		EditLink:      "https://example.com/edit",
+		DisplayName:       "Test Alert",
+		ExecutionTime:     time.Date(2026, 7, 2, 15, 0, 0, 0, time.UTC),
+		Status:            runtimev1.AssertionStatus_ASSERTION_STATUS_FAIL,
+		FailRowsData:      []map[string]any{{"region": "south", "sales": 0.0}},
+		FailRowsTruncated: true,
+		OpenLink:          "https://example.com/open",
+		EditLink:          "https://example.com/edit",
 	}
 }
 
@@ -105,10 +107,12 @@ func TestSendAlertStatusPayloadAndSignature(t *testing.T) {
 		Version   int       `json:"version"`
 		Timestamp time.Time `json:"timestamp"`
 		Data      struct {
-			DisplayName string `json:"display_name"`
-			Status      string `json:"status"`
-			IsRecover   bool   `json:"is_recover"`
-			OpenLink    string `json:"open_link"`
+			DisplayName       string           `json:"display_name"`
+			Status            string           `json:"status"`
+			IsRecover         bool             `json:"is_recover"`
+			FailRows          []map[string]any `json:"fail_rows"`
+			FailRowsTruncated bool             `json:"fail_rows_truncated"`
+			OpenLink          string           `json:"open_link"`
 		} `json:"data"`
 	}
 	require.NoError(t, json.Unmarshal(gotBody, &p))
@@ -117,6 +121,8 @@ func TestSendAlertStatusPayloadAndSignature(t *testing.T) {
 	require.Equal(t, 1, p.Version)
 	require.Equal(t, "Test Alert", p.Data.DisplayName)
 	require.Equal(t, "FAIL", p.Data.Status)
+	require.Equal(t, []map[string]any{{"region": "south", "sales": 0.0}}, p.Data.FailRows)
+	require.True(t, p.Data.FailRowsTruncated)
 	require.Equal(t, "https://example.com/open", p.Data.OpenLink)
 
 	// Static headers
@@ -282,6 +288,30 @@ func TestOpenAcceptsAllowedURLPrefixesAsString(t *testing.T) {
 	}, nil, nil, zap.NewNop())
 	require.NoError(t, err)
 	require.Equal(t, []string{"https://hooks.example.com/"}, h.(*handle).config.AllowedURLPrefixes)
+}
+
+func TestAIAlertReason(t *testing.T) {
+	var gotBody []byte
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotBody, _ = io.ReadAll(r.Body)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	s := testAlertStatus()
+	s.FailRowsData = nil
+	s.FailRowsTruncated = false
+	s.Reason = "Revenue fell 30% below the weekly average."
+	n := newTestNotifier(t, &configProperties{}, []string{srv.URL})
+	require.NoError(t, n.SendAlertStatus(s))
+
+	var p struct {
+		Data map[string]any `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(gotBody, &p))
+	require.Equal(t, "Revenue fell 30% below the weekly average.", p.Data["reason"])
+	require.NotContains(t, p.Data, "fail_rows")
+	require.NotContains(t, p.Data, "fail_rows_truncated")
 }
 
 func TestRetryAfterIsCapped(t *testing.T) {

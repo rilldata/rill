@@ -182,13 +182,16 @@ type payload struct {
 }
 
 type alertStatusData struct {
-	DisplayName    string    `json:"display_name"`
-	ExecutionTime  time.Time `json:"execution_time"`
-	Status         string    `json:"status"` // PASS, FAIL or ERROR
-	IsRecover      bool      `json:"is_recover"`
-	ExecutionError string    `json:"execution_error,omitempty"`
-	OpenLink       string    `json:"open_link,omitempty"`
-	EditLink       string    `json:"edit_link,omitempty"`
+	DisplayName       string           `json:"display_name"`
+	ExecutionTime     time.Time        `json:"execution_time"`
+	Status            string           `json:"status"` // PASS, FAIL or ERROR
+	IsRecover         bool             `json:"is_recover"`
+	FailRows          []map[string]any `json:"fail_rows,omitempty"`           // Rows that matched the alert criteria, keyed by column
+	FailRowsTruncated bool             `json:"fail_rows_truncated,omitempty"` // True if more rows matched than fail_rows contains
+	Reason            string           `json:"reason,omitempty"`              // The analysis's reason when an AI alert fires
+	ExecutionError    string           `json:"execution_error,omitempty"`
+	OpenLink          string           `json:"open_link,omitempty"`
+	EditLink          string           `json:"edit_link,omitempty"`
 }
 
 type scheduledReportData struct {
@@ -214,13 +217,16 @@ func (n *notifier) SendAlertStatus(s *drivers.AlertStatus) error {
 	}
 
 	return n.send(eventTypeAlertStatus, &alertStatusData{
-		DisplayName:    s.DisplayName,
-		ExecutionTime:  s.ExecutionTime,
-		Status:         status,
-		IsRecover:      s.IsRecover,
-		ExecutionError: s.ExecutionError,
-		OpenLink:       s.OpenLink,
-		EditLink:       s.EditLink,
+		DisplayName:       s.DisplayName,
+		ExecutionTime:     s.ExecutionTime,
+		Status:            status,
+		IsRecover:         s.IsRecover,
+		FailRows:          s.FailRowsData,
+		FailRowsTruncated: s.FailRowsTruncated,
+		Reason:            s.Reason,
+		ExecutionError:    s.ExecutionError,
+		OpenLink:          s.OpenLink,
+		EditLink:          s.EditLink,
 	})
 }
 

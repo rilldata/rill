@@ -19,6 +19,7 @@ import (
 	"github.com/rilldata/rill/runtime/pkg/duration"
 	"github.com/rilldata/rill/runtime/pkg/email"
 	"github.com/rilldata/rill/runtime/pkg/embedopen"
+	"github.com/rilldata/rill/runtime/pkg/jsonval"
 	"github.com/rilldata/rill/runtime/pkg/observability"
 	"github.com/rilldata/rill/runtime/pkg/pbutil"
 	"go.opentelemetry.io/otel/attribute"
@@ -921,6 +922,7 @@ func (r *AlertReconciler) popCurrentExecution(ctx context.Context, self *runtime
 				msg.FailColumns = failRows.columns
 				msg.FailRows = failRows.rows
 				msg.FailRowsTruncated = failRows.truncated
+				msg.FailRowsData = failRows.data
 			}
 		case runtimev1.AssertionStatus_ASSERTION_STATUS_ERROR:
 			if !a.Spec.NotifyOnError {
@@ -1245,6 +1247,7 @@ type alertFailRows struct {
 	columns   []string
 	rows      [][]string
 	truncated bool
+	data      []map[string]any // The same rows as JSON values, like the rows of a custom API
 }
 
 // newAlertFailRows formats rows that matched an alert's criteria for inclusion in notifications.
@@ -1288,6 +1291,21 @@ func newAlertFailRows(schema *runtimev1.StructType, rows []map[string]any, limit
 		res.rows[i] = make([]string, len(res.columns))
 		for j, c := range res.columns {
 			res.rows[i][j] = alertValueString(row[c])
+		}
+	}
+
+	res.data = make([]map[string]any, len(rows))
+	rowType := &runtimev1.Type{Code: runtimev1.Type_CODE_STRUCT, StructType: schema}
+	for i, row := range rows {
+		res.data[i] = row
+		if !describesRows {
+			continue
+		}
+		// Convert the values like a custom API does, so the row marshals to JSON with the schema's types.
+		if v, err := jsonval.ToValue(row, rowType); err == nil {
+			if m, ok := v.(map[string]any); ok {
+				res.data[i] = m
+			}
 		}
 	}
 	return res
