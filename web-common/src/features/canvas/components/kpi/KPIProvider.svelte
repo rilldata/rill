@@ -119,6 +119,19 @@
 
   $: showComparison = !!comparisonOptions?.length && comparisonEnabled;
 
+  // The range a comparison covers: the comparison interval for a time
+  // comparison, the primary range for a measure comparison. It is the only
+  // thing that differs between the two, so both comparison queries read it
+  // from here.
+  $: comparisonStart = measureComparison ? start : comparisonTimeRange?.start;
+  $: comparisonEnd = measureComparison ? end : comparisonTimeRange?.end;
+  // Without a range a time comparison would cover all time. A metrics view
+  // with no time series has no range at all, and there a measure comparison
+  // still applies: both measures are queried over all of it.
+  $: hasComparisonRange = measureComparison
+    ? !hasTimeSeries || (!!comparisonStart && !!comparisonEnd)
+    : !!comparisonStart && !!comparisonEnd;
+
   $: comparisonLabel = measureComparison
     ? (comparisonMeasure?.displayName ?? comparisonMeasureKey)
     : comparisonTimeRangeState?.selectedComparisonTimeRange?.name &&
@@ -209,30 +222,18 @@
     {
       metricsView: metricsViewName,
       measures: comparisonQueryMeasures,
-      timeRange: measureComparison
-        ? { start, end, timeZone }
-        : comparisonTimeRange,
+      timeRange: { start: comparisonStart, end: comparisonEnd, timeZone },
       where,
       priority: 50,
     },
     {
       query: {
-        // Without a comparison interval the time comparison would cover all
-        // time; a measure comparison uses the primary range instead.
-        enabled: measureComparison
-          ? showComparison &&
-            isValid &&
-            supportsTotal &&
-            visible &&
-            (!hasTimeSeries || (!!start && !!end))
-          : !!comparisonTimeRange?.start &&
-            !!comparisonTimeRange?.end &&
-            showComparison &&
-            isValid &&
-            supportsTotal &&
-            !!start &&
-            !!end &&
-            visible,
+        enabled:
+          hasComparisonRange &&
+          showComparison &&
+          isValid &&
+          supportsTotal &&
+          visible,
       },
     },
   );
@@ -291,8 +292,8 @@
       measureNames: comparisonTsMeasureNames,
       ephemeralMeasures: comparisonTsRequestEphemeralMeasures,
       exactMeasureNames: comparisonTsExactMeasureNames,
-      timeStart: measureComparison ? start : comparisonTimeRange?.start,
-      timeEnd: measureComparison ? end : comparisonTimeRange?.end,
+      timeStart: comparisonStart,
+      timeEnd: comparisonEnd,
       timeGranularity: timeGrain,
       timeZone,
       where,
@@ -300,22 +301,14 @@
     },
     {
       query: {
-        // Wait for the comparison interval and the grain, as the primary sparkline does.
-        enabled: measureComparison
-          ? !!start &&
-            !!end &&
-            !!timeGrain &&
-            isValid &&
-            showSparkline &&
-            showComparison &&
-            visible
-          : !!comparisonTimeRange?.start &&
-            !!comparisonTimeRange?.end &&
-            !!timeGrain &&
-            isValid &&
-            showSparkline &&
-            showComparison &&
-            visible,
+        // Wait for the comparison range and the grain, as the primary sparkline does.
+        enabled:
+          hasComparisonRange &&
+          !!timeGrain &&
+          isValid &&
+          showSparkline &&
+          showComparison &&
+          visible,
       },
     },
   );
@@ -402,6 +395,7 @@
 
 <KPI
   {measure}
+  {comparisonMeasure}
   {precision}
   {timeGrain}
   {timeZone}

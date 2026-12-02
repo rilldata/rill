@@ -48,6 +48,11 @@
   export let yAccessor: string;
   export let hideTimeRange: boolean | undefined = false;
   export let formatterFunction: ReturnType<typeof createMeasureValueFormatter>;
+  // Formats the comparison series when it holds a different measure (e.g. a
+  // KPI target); it is formatted with `formatterFunction` when unset.
+  export let secondaryFormatterFunction:
+    | ReturnType<typeof createMeasureValueFormatter>
+    | undefined = undefined;
   export let connectNulls: boolean = true;
   export let hoveredPoints: ChartDataPoint[] = [];
 
@@ -240,7 +245,13 @@
                 class="size-[6.5px] rounded-full"
                 style:background-color={getColor(i)}
               ></span>
-              <span>{formatterFunction(point.value)}</span>
+              <span
+                >{(i === 0
+                  ? formatterFunction
+                  : (secondaryFormatterFunction ?? formatterFunction))(
+                  point.value,
+                )}</span
+              >
               {#if hasComparison}
                 <span class="text-fg-muted">
                   {formatDate(point.originalDate)}
