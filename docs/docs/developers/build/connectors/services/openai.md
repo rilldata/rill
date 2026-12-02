@@ -75,6 +75,8 @@ model: example-model
 structured_output_mode: json_object
 ```
 
+In this mode the schema is sent as a prompt instruction instead of being enforced by the provider, so a response can be valid JSON that does not match the schema. Rill also folds the request's leading system messages into a single one, since providers without JSON Schema support often accept only one.
+
 For provider-specific request extensions, use the advanced `extra_body` map. Its values must be JSON-serializable, and it cannot override core request fields such as `model`, `messages`, `tools`, `response_format`, or streaming controls. For example, an OpenAI-compatible endpoint can receive a chat-template option as follows:
 
 ```yaml

@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"context"
 	"math"
 	"testing"
 
@@ -62,4 +63,16 @@ func mustGenerateKey(t *testing.T, cfg cachedConnectionConfig) string {
 	key, err := generateKey(cfg)
 	require.NoError(t, err)
 	return key
+}
+
+// getConnection sets the cache key. Acquiring with an unset one would make every such config
+// share a single cache entry, handing one instance's connection to another.
+func TestConnectionCacheRejectsAcquireWithoutKey(t *testing.T) {
+	cache := (&Runtime{opts: &Options{ConnectionCacheSize: 1}}).newConnectionCache()
+	t.Cleanup(func() { _ = cache.Close(context.Background()) })
+
+	require.PanicsWithValue(t, "connection cache: cfg.key not set; use getConnection instead of Acquire", func() {
+		cfg := cachedConnectionConfig{instanceID: "instance", name: "connector", driver: "duckdb"}
+		_, _, _ = cache.Acquire(t.Context(), cfg)
+	})
 }

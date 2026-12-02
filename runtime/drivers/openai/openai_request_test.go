@@ -75,6 +75,57 @@ func TestCompleteMergesSchemaInstructionIntoSystemMessage(t *testing.T) {
 	require.Equal(t, "user", requireJSONObject(t, messages[1])["role"])
 }
 
+// The file developer loop sends two leading system messages and completes to text, so it carries no
+// output schema and still has to reach a provider that accepts a single leading system message.
+func TestCompleteFoldsLeadingSystemMessagesWithoutOutputSchema(t *testing.T) {
+	fake := newFakeChatCompletionsServer([]string{completionResponse("ok")})
+	defer fake.Close()
+
+	ai := openTestAI(t, fake.URL, map[string]any{
+		"structured_output_mode": structuredOutputModeJSONObject,
+	})
+
+	_, err := ai.Complete(t.Context(), &drivers.CompleteOptions{
+		Messages: []*aiv1.CompletionMessage{
+			textMessage("system", "General instructions."),
+			textMessage("system", "Resource instructions."),
+			textMessage("user", "edit the model"),
+		},
+	})
+	require.NoError(t, err)
+
+	body := fake.request(t, 0)
+	require.NotContains(t, body, "response_format", "without an output schema there is nothing to enforce")
+
+	messages := requireJSONArray(t, body["messages"])
+	require.Len(t, messages, 2)
+	system := requireJSONObject(t, messages[0])
+	require.Equal(t, "system", system["role"])
+	require.Contains(t, system["content"], "General instructions.")
+	require.Contains(t, system["content"], "Resource instructions.")
+	require.Equal(t, "user", requireJSONObject(t, messages[1])["role"])
+}
+
+func TestCompleteKeepsSystemMessagesInJSONSchemaMode(t *testing.T) {
+	fake := newFakeChatCompletionsServer([]string{completionResponse("ok")})
+	defer fake.Close()
+
+	ai := openTestAI(t, fake.URL, nil)
+	_, err := ai.Complete(t.Context(), &drivers.CompleteOptions{
+		Messages: []*aiv1.CompletionMessage{
+			textMessage("system", "General instructions."),
+			textMessage("system", "Resource instructions."),
+			textMessage("user", "edit the model"),
+		},
+		OutputSchema: &jsonschema.Schema{Type: "object"},
+	})
+	require.NoError(t, err)
+
+	body := fake.request(t, 0)
+	require.Equal(t, "json_schema", requireJSONObject(t, body["response_format"])["type"])
+	require.Len(t, requireJSONArray(t, body["messages"]), 3, "json_schema mode passes the session's messages through unchanged")
+}
+
 func TestCompletePassesNestedExtraBody(t *testing.T) {
 	fake := newFakeChatCompletionsServer([]string{completionResponse("ok")})
 	defer fake.Close()

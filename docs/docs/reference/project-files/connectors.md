@@ -755,7 +755,7 @@ _[string]_ - The version of the OpenAI API to use (e.g., '2023-05-15'). Required
 
 ### `structured_output_mode`
 
-_[string]_ - How output schemas are requested: json_schema (default) or json_object for compatible providers that do not support JSON Schema
+_[string]_ - Use json_schema (default) for provider-side schema enforcement. With json_object, the schema is a prompt instruction and the provider may return valid JSON that does not match it.
 
 ### `extra_body`
 

@@ -125,7 +125,7 @@ var spec = drivers.Spec{
 			Type:        drivers.StringPropertyType,
 			Required:    false,
 			DisplayName: "Structured Output Mode",
-			Description: "How output schemas are requested: json_schema (default) or json_object for compatible providers that do not support JSON Schema.",
+			Description: "Use json_schema (default) for provider-side schema enforcement. With json_object, the schema is a prompt instruction and the provider may return valid JSON that does not match it.",
 			Default:     structuredOutputModeJSONSchema,
 		},
 		{
@@ -422,28 +422,31 @@ func (o *openaiHandle) Complete(ctx context.Context, opts *drivers.CompleteOptio
 	}
 
 	// Set response format based on output schema
-	if opts.OutputSchema != nil {
-		// Fallback for OpenAI-compatible providers without json_schema support:
-		// degrade to json_object and inject the schema as an explicit instruction.
-		if o.config.getStructuredOutputMode() == structuredOutputModeJSONObject {
+	if o.config.getStructuredOutputMode() == structuredOutputModeJSONObject {
+		// Fallback for OpenAI-compatible providers without json_schema support: degrade to json_object
+		// and inject the schema as an explicit instruction. The leading system messages are folded into
+		// one whether or not there is a schema, since a caller may send several (see DevelopFile) and
+		// these providers tend to accept only one.
+		var schemaInstruction string
+		if opts.OutputSchema != nil {
 			schemaJSON, err := json.Marshal(opts.OutputSchema)
 			if err != nil {
 				return nil, fmt.Errorf("failed to marshal output schema: %w", err)
 			}
-			schemaInstruction := "Return ONLY a single valid JSON object that conforms exactly to this JSON Schema (no prose, no markdown fences): " + string(schemaJSON)
-			params.Messages = withSystemInstruction(params.Messages, schemaInstruction)
+			schemaInstruction = "Return ONLY a single valid JSON object that conforms exactly to this JSON Schema (no prose, no markdown fences): " + string(schemaJSON)
 			params.ResponseFormat = openai.ChatCompletionNewParamsResponseFormatUnion{
 				OfJSONObject: &shared.ResponseFormatJSONObjectParam{},
 			}
-		} else {
-			params.ResponseFormat = openai.ChatCompletionNewParamsResponseFormatUnion{
-				OfJSONSchema: &openai.ResponseFormatJSONSchemaParam{
-					JSONSchema: openai.ResponseFormatJSONSchemaJSONSchemaParam{
-						Name:   "llm_completion_result",
-						Schema: opts.OutputSchema,
-					},
+		}
+		params.Messages = foldLeadingSystemMessages(params.Messages, schemaInstruction)
+	} else if opts.OutputSchema != nil {
+		params.ResponseFormat = openai.ChatCompletionNewParamsResponseFormatUnion{
+			OfJSONSchema: &openai.ResponseFormatJSONSchemaParam{
+				JSONSchema: openai.ResponseFormatJSONSchemaJSONSchemaParam{
+					Name:   "llm_completion_result",
+					Schema: opts.OutputSchema,
 				},
-			}
+			},
 		}
 	}
 
@@ -474,14 +477,28 @@ func (o *openaiHandle) Complete(ctx context.Context, opts *drivers.CompleteOptio
 	return result, nil
 }
 
-// withSystemInstruction appends an instruction to the leading system message, or prepends one if there is none.
-// Some OpenAI-compatible providers only accept a single leading system message.
-func withSystemInstruction(msgs []openai.ChatCompletionMessageParamUnion, instruction string) []openai.ChatCompletionMessageParamUnion {
-	if len(msgs) > 0 && msgs[0].OfSystem != nil && msgs[0].OfSystem.Content.OfString.Valid() {
-		msgs[0] = openai.SystemMessage(msgs[0].OfSystem.Content.OfString.Value + "\n\n" + instruction)
+// foldLeadingSystemMessages replaces the leading run of system messages with a single one, appending
+// instruction to it when there is one. Some OpenAI-compatible providers accept only a single leading
+// system message, and callers may send several (the file developer loop sends its general and
+// resource instructions as two). With no instruction to append, a request that already has at most
+// one leading system message is returned unchanged.
+func foldLeadingSystemMessages(msgs []openai.ChatCompletionMessageParamUnion, instruction string) []openai.ChatCompletionMessageParamUnion {
+	var leading []string
+	for _, msg := range msgs {
+		if msg.OfSystem == nil || !msg.OfSystem.Content.OfString.Valid() {
+			break
+		}
+		leading = append(leading, msg.OfSystem.Content.OfString.Value)
+	}
+	if len(leading) <= 1 && instruction == "" {
 		return msgs
 	}
-	return append([]openai.ChatCompletionMessageParamUnion{openai.SystemMessage(instruction)}, msgs...)
+	parts := leading
+	if instruction != "" {
+		parts = append(parts, instruction)
+	}
+	folded := openai.SystemMessage(strings.Join(parts, "\n\n"))
+	return append([]openai.ChatCompletionMessageParamUnion{folded}, msgs[len(leading):]...)
 }
 
 // messageToOpenAI converts a single Rill CompletionMessage to one or more OpenAI ChatCompletionMessages.

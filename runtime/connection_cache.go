@@ -56,6 +56,9 @@ func (r *Runtime) newConnectionCache() conncache.Cache {
 		},
 		KeyFunc: func(cfg any) string {
 			x := cfg.(cachedConnectionConfig)
+			if x.key == "" {
+				panic("connection cache: cfg.key not set; use getConnection instead of Acquire")
+			}
 			return x.key
 		},
 		HangingFunc: func(cfg any, open bool) {
