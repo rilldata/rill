@@ -28,6 +28,9 @@ const magicAuthTokenFilterMaxSize = 1024
 // errPublicURLsDisabled is the error message for requests refused because the project's public_url feature flag is off.
 const errPublicURLsDisabled = "public URLs are turned off for this project"
 
+// errPublicURLsUnchecked is the error message for requests refused because the project's public_url feature flag can't be read.
+const errPublicURLsUnchecked = "the project is hibernated or not deployed, so its public_url feature flag can't be checked"
+
 // magicAuthTokenSessionTTL is the validity of a session issued by UnlockMagicAuthToken.
 // A session also expires when the magic auth token it belongs to expires.
 const magicAuthTokenSessionTTL = 24 * time.Hour
@@ -435,17 +438,18 @@ func (s *Server) UnlockMagicAuthToken(ctx context.Context, req *adminv1.UnlockMa
 // checkPublicURLsEnabled fails with FailedPrecondition when the project's public_url feature flag is off for the caller.
 // Feature flags come from the project's rill.yaml and can depend on the user,
 // so the project's runtime resolves them with a token for the caller, the same way the UI gets them.
-// A project without a primary deployment has no rill.yaml to check.
+// A hibernated or undeployed project has no runtime to ask, so it is refused too;
+// otherwise a direct API call could create a public URL that works once the project runs again.
 func (s *Server) checkPublicURLsEnabled(ctx context.Context, proj *database.Project, projPerms *adminv1.ProjectPermissions) error {
 	if proj.PrimaryDeploymentID == nil {
-		return nil
+		return status.Error(codes.FailedPrecondition, errPublicURLsUnchecked)
 	}
 	depl, err := s.admin.DB.FindDeployment(ctx, *proj.PrimaryDeploymentID)
 	if err != nil {
 		return err
 	}
 	if depl.RuntimeHost == "" {
-		return status.Error(codes.FailedPrecondition, "the project is not deployed yet")
+		return status.Error(codes.FailedPrecondition, errPublicURLsUnchecked)
 	}
 
 	jwt, err := s.issueRuntimeToken(ctx, &issueRuntimeTokenOptions{
