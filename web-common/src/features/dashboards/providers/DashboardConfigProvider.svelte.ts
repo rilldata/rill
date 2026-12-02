@@ -91,15 +91,22 @@ export class CanvasDashboardConfigProvider extends DashboardConfigProvider {
       runtimeClient,
       getResolveCanvasRequest(canvasName, allowUnvalidatedSpec),
     );
+    // The lowercased names of the metrics views that widgets name in `metrics_view`.
+    // Markdown queries can reach metrics views whose week settings aren't checked against the rest of the canvas,
+    // so those only set the week start on a canvas without such widgets.
+    let widgetMetricsViews = new Set<string>();
+
     // TODO: figure out a better way of handling this property
     //       when it's not consistent across all metrics views.
     const specsLoadedUnsub = this.metricsViewsProvider.on(
       "specs-loaded",
       () => {
-        const firstSpecWithTimeSeries =
-          this.metricsViewsProvider.metricsViewNames
-            .map((name) => this.metricsViewsProvider.specs[name])
-            .find((spec) => spec?.timeDimension);
+        const timeSeriesSpecs = this.metricsViewsProvider.metricsViewNames
+          .map((name) => [name, this.metricsViewsProvider.specs[name]] as const)
+          .filter(([, spec]) => spec?.timeDimension);
+        const firstSpecWithTimeSeries = (timeSeriesSpecs.find(([name]) =>
+          widgetMetricsViews.has(name.toLowerCase()),
+        ) ?? timeSeriesSpecs[0])?.[1];
         if (!firstSpecWithTimeSeries) return;
 
         Settings.defaultWeekSettings = {
@@ -114,6 +121,18 @@ export class CanvasDashboardConfigProvider extends DashboardConfigProvider {
       (resolveCanvasResp) => {
         const canvasSpec =
           resolveCanvasResp.data?.canvas?.canvas?.state?.validSpec ?? {};
+
+        // Set before the names, which can load the specs right away.
+        widgetMetricsViews = new Set(
+          Object.values(resolveCanvasResp.data?.resolvedComponents ?? {})
+            .map((res) => {
+              const spec =
+                res.component?.state?.validSpec ?? res.component?.spec;
+              return spec?.rendererProperties?.metrics_view;
+            })
+            .filter((name): name is string => typeof name === "string")
+            .map((name) => name.toLowerCase()),
+        );
 
         this.metricsViewsProvider.setMetricsViewNames(
           Object.keys(resolveCanvasResp.data?.referencedMetricsViews ?? {}),
