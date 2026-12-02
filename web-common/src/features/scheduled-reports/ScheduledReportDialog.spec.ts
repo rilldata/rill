@@ -184,7 +184,7 @@ function getReportSpec(
 function getTemplate(name: string, spec: V1NotificationTemplateSpec) {
   return {
     meta: { name: { kind: ResourceKind.NotificationTemplate, name } },
-    notificationTemplate: { state: { validSpec: spec } },
+    notificationTemplate: { spec, state: { validSpec: spec } },
   };
 }
 
@@ -407,7 +407,7 @@ describe("ScheduledReportDialog", () => {
       expect((await saveAndGetOptions()).notificationTemplate).toBe("ops");
     });
 
-    it("selects the project's default for a report without a template", async () => {
+    it("shows the project's default for a report without a template, and keeps following it", async () => {
       await openEditDialog(getReportSpec(undefined));
 
       await waitFor(() =>
@@ -416,7 +416,23 @@ describe("ScheduledReportDialog", () => {
         ).toHaveTextContent("Acme (project default)"),
       );
 
-      expect((await saveAndGetOptions()).notificationTemplate).toBe("acme");
+      expect((await saveAndGetOptions()).notificationTemplate).toBeUndefined();
+    });
+
+    it("keeps following the default for a report that inherits it", async () => {
+      // The spec of a report without a template names the rill.yaml default.
+      await openEditDialog({
+        ...getReportSpec(undefined),
+        notifyTemplate: "acme",
+      });
+
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "Template" }),
+        ).toHaveTextContent("Acme (project default)"),
+      );
+
+      expect((await saveAndGetOptions()).notificationTemplate).toBeUndefined();
     });
   });
 
