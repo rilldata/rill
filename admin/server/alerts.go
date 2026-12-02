@@ -778,6 +778,8 @@ func (s *Server) yamlForManagedAlert(opts *adminv1.AlertOptions, ownerUserID, em
 	res.OnError = opts.Resolver == "ai"
 	res.Renotify = opts.Renotify
 	res.RenotifyAfter = opts.RenotifyAfterSeconds
+	res.Notify.Template = opts.NotificationTemplate
+	res.Notify.Message = opts.NotificationMessage
 	res.Notify.RowsLimit = opts.NotifyRowsLimit
 	res.Notify.Email.Recipients = opts.EmailRecipients
 	res.Notify.Slack.Channels = opts.SlackChannels
@@ -861,6 +863,8 @@ func (s *Server) yamlForCommittedAlert(opts *adminv1.AlertOptions) ([]byte, erro
 	// Notification options
 	res.Renotify = opts.Renotify
 	res.RenotifyAfter = opts.RenotifyAfterSeconds
+	res.Notify.Template = opts.NotificationTemplate
+	res.Notify.Message = opts.NotificationMessage
 	res.Notify.RowsLimit = opts.NotifyRowsLimit
 	res.Notify.Email.Recipients = opts.EmailRecipients
 	res.Notify.Slack.Channels = opts.SlackChannels
@@ -928,7 +932,10 @@ type alertYAML struct {
 	Renotify      bool   `yaml:"renotify"`
 	RenotifyAfter uint32 `yaml:"renotify_after"`
 	Notify        struct {
-		RowsLimit uint32 `yaml:"rows_limit,omitempty"` // Omitted unless set, so runtimes that predate it can parse the YAML
+		// Template, message and rows limit are omitted unless set, so runtimes that predate them can parse the YAML
+		Template  string `yaml:"template,omitempty"`
+		Message   string `yaml:"message,omitempty"`
+		RowsLimit uint32 `yaml:"rows_limit,omitempty"`
 		Email     struct {
 			Recipients []string `yaml:"recipients"`
 		}
