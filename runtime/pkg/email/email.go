@@ -91,7 +91,7 @@ func (c *Client) SendScheduledReport(opts *ScheduledReport) error {
 	if opts.Attachment != nil {
 		attachments = []Attachment{*opts.Attachment}
 	}
-	return c.Sender.Send(opts.ToEmail, opts.ToName, subject, html, attachments)
+	return c.Sender.Send(&Message{ToEmail: opts.ToEmail, ToName: opts.ToName, Subject: subject, HTML: html, Attachments: attachments})
 }
 
 type AlertStatus struct {
@@ -182,7 +182,7 @@ func (c *Client) sendAlertFail(opts *AlertStatus, data *alertFailData) error {
 	if opts.Attachment != nil {
 		attachments = []Attachment{*opts.Attachment}
 	}
-	return c.Sender.Send(opts.ToEmail, opts.ToName, subject, html, attachments)
+	return c.Sender.Send(&Message{ToEmail: opts.ToEmail, ToName: opts.ToName, Subject: subject, HTML: html, Attachments: attachments})
 }
 
 type alertStatusData struct {
@@ -210,7 +210,7 @@ func (c *Client) sendAlertStatus(opts *AlertStatus, data *alertStatusData) error
 	}
 	html := buf.String()
 
-	return c.Sender.Send(opts.ToEmail, opts.ToName, subject, html, nil)
+	return c.Sender.Send(&Message{ToEmail: opts.ToEmail, ToName: opts.ToName, Subject: subject, HTML: html})
 }
 
 type CallToAction struct {
@@ -231,7 +231,7 @@ func (c *Client) SendCallToAction(opts *CallToAction) error {
 		return fmt.Errorf("email template error: %w", err)
 	}
 	html := buf.String()
-	return c.Sender.Send(opts.ToEmail, opts.ToName, opts.Subject, html, nil)
+	return c.Sender.Send(&Message{ToEmail: opts.ToEmail, ToName: opts.ToName, Subject: opts.Subject, HTML: html})
 }
 
 type Informational struct {
@@ -249,7 +249,7 @@ func (c *Client) SendInformational(opts *Informational) error {
 		return fmt.Errorf("email template error: %w", err)
 	}
 	html := buf.String()
-	return c.Sender.Send(opts.ToEmail, opts.ToName, opts.Subject, html, nil)
+	return c.Sender.Send(&Message{ToEmail: opts.ToEmail, ToName: opts.ToName, Subject: opts.Subject, HTML: html})
 }
 
 type Welcome struct {
@@ -267,7 +267,7 @@ func (c *Client) SendWelcomeToTrial(opts *Welcome) error {
 		return fmt.Errorf("email template error: %w", err)
 	}
 	html := buf.String()
-	return c.Sender.Send(opts.ToEmail, opts.ToName, opts.Subject, html, nil)
+	return c.Sender.Send(&Message{ToEmail: opts.ToEmail, ToName: opts.ToName, Subject: opts.Subject, HTML: html})
 }
 
 func (c *Client) SendWelcomeToTeam(opts *Welcome) error {
@@ -277,7 +277,7 @@ func (c *Client) SendWelcomeToTeam(opts *Welcome) error {
 		return fmt.Errorf("email template error: %w", err)
 	}
 	html := buf.String()
-	return c.Sender.Send(opts.ToEmail, opts.ToName, opts.Subject, html, nil)
+	return c.Sender.Send(&Message{ToEmail: opts.ToEmail, ToName: opts.ToName, Subject: opts.Subject, HTML: html})
 }
 
 type OrganizationInvite struct {
@@ -413,7 +413,7 @@ func (c *Client) SendProjectAccessRequest(opts *ProjectAccessRequest) error {
 		return fmt.Errorf("email template error: %w", err)
 	}
 	html := buf.String()
-	return c.Sender.Send(opts.ToEmail, opts.ToName, subject, html, nil)
+	return c.Sender.Send(&Message{ToEmail: opts.ToEmail, ToName: opts.ToName, Subject: subject, HTML: html})
 }
 
 type ProjectAccessGranted struct {
