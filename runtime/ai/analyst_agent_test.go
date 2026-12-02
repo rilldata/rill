@@ -80,7 +80,6 @@ func TestAnalystOpenRTB(t *testing.T) {
 
 	// Test it remembers previous tool calls over
 	t.Run("MultipleTurns", func(t *testing.T) {
-		t.Skip("Flaky: the model often answers a follow-up question from earlier turns instead of calling get_metrics_view")
 		s := newEval(t, rt, instanceID)
 
 		// Check the only sub-call is the seeded list_metrics_views call
@@ -393,8 +392,6 @@ func requireValidChartSpec(t *testing.T, s *ai.Session, chartCall *ai.Message, v
 }
 
 func TestAnalystSkills(t *testing.T) {
-	t.Skip("Flaky: the model often doesn't call load_skill for the on-demand skill, or uses the summary's max value as the exclusive end of the time range")
-
 	// Setup the basic orders metrics view plus two project skills:
 	// an on-demand RCA playbook (loaded via load_skill) and an always-apply glossary.
 	rt, instanceID := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{
