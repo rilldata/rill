@@ -39,11 +39,15 @@ The admin service serves the app if all three are set, from the app's "Basic Inf
 
 ## Trying it locally
 
-1. Run Rill Cloud locally with `rill devtool start cloud`, with a deployed project.
+Slack only calls and redirects to HTTPS URLs, so the admin service needs a public HTTPS address, such as a Cloudflare quick tunnel.
+
+1. Run Rill Cloud locally with `rill devtool start minimal`, sign in to Rill and deploy a project. Do this before the next steps: once the admin's links point to the tunnel, signing in through Auth0 redirects to the tunnel, which only works if the dev Auth0 application allows that callback URL.
 2. Expose the admin service: `cloudflared tunnel --url http://localhost:8080`.
 3. Create a Slack app from `manifest.yaml` with the tunnel's URL in place of `https://admin.example.com`, in a workspace where you can install apps.
-4. Set the three variables above and `RILL_ADMIN_EXTERNAL_URL` to the tunnel's URL, and restart the admin service.
-5. Install the app from the organization's Slack settings in Rill, and send the app a direct message in Slack.
+4. Restart the devtool with the three variables above and `RILL_ADMIN_EXTERNAL_GRPC_URL` set to the tunnel's URL, which moves the admin's links (installing the app, Slack's redirect and connecting an account) to the tunnel. Leave `RILL_ADMIN_EXTERNAL_URL` as it is: it is also the issuer of runtime tokens, and the runtime rejects tokens from another issuer.
+5. Verify the events request URL on the app's "App Manifest" page in Slack.
+6. Give the browser a Rill session on the tunnel's host by copying the `auth` cookie of `localhost:8080` into a cookie for the tunnel's host.
+7. Install the app from the organization's Slack settings in Rill, and send the app a direct message in Slack.
 
 ## Tests
 
