@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -43,7 +44,8 @@ func (a *Authenticator) handlePKCE(w http.ResponseWriter, r *http.Request, clien
 		return
 	}
 
-	if !isRedirectURIAllowed(authClient, normalizedRedirect) {
+	normalizedRedirect, ok := allowedRedirectURI(authClient, normalizedRedirect)
+	if !ok {
 		http.Error(w, "invalid redirect URI", http.StatusBadRequest)
 		return
 	}
@@ -475,27 +477,41 @@ func isFirstPartyAuthClient(clientID string) bool {
 	}
 }
 
-func isRedirectURIAllowed(client *database.AuthClient, normalizedRedirect string) bool {
+// allowedRedirectURI returns the redirect URI to use if normalizedRedirect is allowed for the client.
+// The result is built from trusted values (registered URIs or fixed parts), never the request's own string.
+func allowedRedirectURI(client *database.AuthClient, normalizedRedirect string) (string, bool) {
 	if client == nil {
-		return false
+		return "", false
 	}
 
 	// For localhost rill dev, allow any localhost redirect with /auth/callback path
 	if client.ID == database.AuthClientIDRillWebLocal {
 		parsed, err := url.Parse(normalizedRedirect)
 		if err != nil {
-			return false
+			return "", false
 		}
 		if parsed.Hostname() != "localhost" {
-			return false
+			return "", false
 		}
 		if parsed.Path != "/auth/callback" {
-			return false
+			return "", false
 		}
-		return true
+		port, err := strconv.Atoi(parsed.Port())
+		if err != nil {
+			return "", false
+		}
+		scheme := "http"
+		if parsed.Scheme == "https" {
+			scheme = "https"
+		}
+		return fmt.Sprintf("%s://localhost:%d/auth/callback", scheme, port), true
 	}
 
-	return slices.Contains(client.RedirectURIs, normalizedRedirect)
+	i := slices.Index(client.RedirectURIs, normalizedRedirect)
+	if i < 0 {
+		return "", false
+	}
+	return client.RedirectURIs[i], true
 }
 
 // Generates a random string for use as the authorization code
