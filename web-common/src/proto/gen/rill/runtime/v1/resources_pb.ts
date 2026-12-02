@@ -3870,6 +3870,20 @@ export class ReportSpec extends Message<ReportSpec> {
   notifiers: Notifier[] = [];
 
   /**
+   * Name of the notification template for the report's notifications, from `notify.template` or the rill.yaml default for reports.
+   *
+   * @generated from field: string notify_template = 20;
+   */
+  notifyTemplate = "";
+
+  /**
+   * Note from the person who scheduled the report, shown in its notifications.
+   *
+   * @generated from field: string notify_message = 21;
+   */
+  notifyMessage = "";
+
+  /**
    * @generated from field: map<string, string> annotations = 10;
    */
   annotations: { [key: string]: string } = {};
@@ -3917,6 +3931,8 @@ export class ReportSpec extends Message<ReportSpec> {
     { no: 16, name: "export_include_header", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
     { no: 19, name: "export_attach", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
     { no: 11, name: "notifiers", kind: "message", T: Notifier, repeated: true },
+    { no: 20, name: "notify_template", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 21, name: "notify_message", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 10, name: "annotations", kind: "map", K: 9 /* ScalarType.STRING */, V: {kind: "scalar", T: 9 /* ScalarType.STRING */} },
     { no: 12, name: "watermark_inherit", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
     { no: 13, name: "intervals_iso_duration", kind: "scalar", T: 9 /* ScalarType.STRING */ },
@@ -4244,6 +4260,20 @@ export class AlertSpec extends Message<AlertSpec> {
   notifyRowsLimit = 0;
 
   /**
+   * Name of the notification template for the alert's notifications, from `notify.template` or the rill.yaml default for alerts.
+   *
+   * @generated from field: string notify_template = 29;
+   */
+  notifyTemplate = "";
+
+  /**
+   * Note from the person who set up the alert, shown in its notifications.
+   *
+   * @generated from field: string notify_message = 30;
+   */
+  notifyMessage = "";
+
+  /**
    * @generated from field: bool renotify = 18;
    */
   renotify = false;
@@ -4294,6 +4324,8 @@ export class AlertSpec extends Message<AlertSpec> {
     { no: 16, name: "notify_on_fail", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
     { no: 17, name: "notify_on_error", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
     { no: 28, name: "notify_rows_limit", kind: "scalar", T: 13 /* ScalarType.UINT32 */ },
+    { no: 29, name: "notify_template", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 30, name: "notify_message", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 18, name: "renotify", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
     { no: 19, name: "renotify_after_seconds", kind: "scalar", T: 13 /* ScalarType.UINT32 */ },
     { no: 21, name: "notifiers", kind: "message", T: Notifier, repeated: true },

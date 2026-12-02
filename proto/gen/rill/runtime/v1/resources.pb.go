@@ -4126,13 +4126,17 @@ type ReportSpec struct {
 	Resolver           string           `protobuf:"bytes,17,opt,name=resolver,proto3" json:"resolver,omitempty"`
 	ResolverProperties *structpb.Struct `protobuf:"bytes,18,opt,name=resolver_properties,json=resolverProperties,proto3" json:"resolver_properties,omitempty"`
 	// Legacy query-based report fields (deprecated - use resolver/resolver_properties instead)
-	QueryName              string            `protobuf:"bytes,5,opt,name=query_name,json=queryName,proto3" json:"query_name,omitempty"`
-	QueryArgsJson          string            `protobuf:"bytes,6,opt,name=query_args_json,json=queryArgsJson,proto3" json:"query_args_json,omitempty"`
-	ExportLimit            uint64            `protobuf:"varint,7,opt,name=export_limit,json=exportLimit,proto3" json:"export_limit,omitempty"`
-	ExportFormat           ExportFormat      `protobuf:"varint,8,opt,name=export_format,json=exportFormat,proto3,enum=rill.runtime.v1.ExportFormat" json:"export_format,omitempty"`
-	ExportIncludeHeader    bool              `protobuf:"varint,16,opt,name=export_include_header,json=exportIncludeHeader,proto3" json:"export_include_header,omitempty"`
-	ExportAttach           bool              `protobuf:"varint,19,opt,name=export_attach,json=exportAttach,proto3" json:"export_attach,omitempty"` // If true, the export is attached to email notifications (only supported for query-based reports run as the creator).
-	Notifiers              []*Notifier       `protobuf:"bytes,11,rep,name=notifiers,proto3" json:"notifiers,omitempty"`
+	QueryName           string       `protobuf:"bytes,5,opt,name=query_name,json=queryName,proto3" json:"query_name,omitempty"`
+	QueryArgsJson       string       `protobuf:"bytes,6,opt,name=query_args_json,json=queryArgsJson,proto3" json:"query_args_json,omitempty"`
+	ExportLimit         uint64       `protobuf:"varint,7,opt,name=export_limit,json=exportLimit,proto3" json:"export_limit,omitempty"`
+	ExportFormat        ExportFormat `protobuf:"varint,8,opt,name=export_format,json=exportFormat,proto3,enum=rill.runtime.v1.ExportFormat" json:"export_format,omitempty"`
+	ExportIncludeHeader bool         `protobuf:"varint,16,opt,name=export_include_header,json=exportIncludeHeader,proto3" json:"export_include_header,omitempty"`
+	ExportAttach        bool         `protobuf:"varint,19,opt,name=export_attach,json=exportAttach,proto3" json:"export_attach,omitempty"` // If true, the export is attached to email notifications (only supported for query-based reports run as the creator).
+	Notifiers           []*Notifier  `protobuf:"bytes,11,rep,name=notifiers,proto3" json:"notifiers,omitempty"`
+	// Name of the notification template for the report's notifications, from `notify.template` or the rill.yaml default for reports.
+	NotifyTemplate string `protobuf:"bytes,20,opt,name=notify_template,json=notifyTemplate,proto3" json:"notify_template,omitempty"`
+	// Note from the person who scheduled the report, shown in its notifications.
+	NotifyMessage          string            `protobuf:"bytes,21,opt,name=notify_message,json=notifyMessage,proto3" json:"notify_message,omitempty"`
 	Annotations            map[string]string `protobuf:"bytes,10,rep,name=annotations,proto3" json:"annotations,omitempty" protobuf_key:"bytes,1,opt,name=key,proto3" protobuf_val:"bytes,2,opt,name=value,proto3"`
 	WatermarkInherit       bool              `protobuf:"varint,12,opt,name=watermark_inherit,json=watermarkInherit,proto3" json:"watermark_inherit,omitempty"` // If true, will use the lowest watermark of its refs instead of the trigger time.
 	IntervalsIsoDuration   string            `protobuf:"bytes,13,opt,name=intervals_iso_duration,json=intervalsIsoDuration,proto3" json:"intervals_iso_duration,omitempty"`
@@ -4261,6 +4265,20 @@ func (x *ReportSpec) GetNotifiers() []*Notifier {
 		return x.Notifiers
 	}
 	return nil
+}
+
+func (x *ReportSpec) GetNotifyTemplate() string {
+	if x != nil {
+		return x.NotifyTemplate
+	}
+	return ""
+}
+
+func (x *ReportSpec) GetNotifyMessage() string {
+	if x != nil {
+		return x.NotifyMessage
+	}
+	return ""
 }
 
 func (x *ReportSpec) GetAnnotations() map[string]string {
@@ -4534,19 +4552,23 @@ type AlertSpec struct {
 	//	*AlertSpec_QueryForUserId
 	//	*AlertSpec_QueryForUserEmail
 	//	*AlertSpec_QueryForAttributes
-	QueryFor             isAlertSpec_QueryFor `protobuf_oneof:"query_for"`
-	ExportAttach         bool                 `protobuf:"varint,24,opt,name=export_attach,json=exportAttach,proto3" json:"export_attach,omitempty"`                                   // If true, the query's result is exported and attached to email notifications for failed checks (only supported for query-based alerts).
-	ExportFormat         ExportFormat         `protobuf:"varint,25,opt,name=export_format,json=exportFormat,proto3,enum=rill.runtime.v1.ExportFormat" json:"export_format,omitempty"` // Format of the attached export.
-	ExportIncludeHeader  bool                 `protobuf:"varint,26,opt,name=export_include_header,json=exportIncludeHeader,proto3" json:"export_include_header,omitempty"`
-	ExportLimit          uint64               `protobuf:"varint,27,opt,name=export_limit,json=exportLimit,proto3" json:"export_limit,omitempty"`
-	NotifyOnRecover      bool                 `protobuf:"varint,15,opt,name=notify_on_recover,json=notifyOnRecover,proto3" json:"notify_on_recover,omitempty"`
-	NotifyOnFail         bool                 `protobuf:"varint,16,opt,name=notify_on_fail,json=notifyOnFail,proto3" json:"notify_on_fail,omitempty"`
-	NotifyOnError        bool                 `protobuf:"varint,17,opt,name=notify_on_error,json=notifyOnError,proto3" json:"notify_on_error,omitempty"`
-	NotifyRowsLimit      uint32               `protobuf:"varint,28,opt,name=notify_rows_limit,json=notifyRowsLimit,proto3" json:"notify_rows_limit,omitempty"` // Maximum number of rows that matched the alert criteria to include in notifications for failed checks.
-	Renotify             bool                 `protobuf:"varint,18,opt,name=renotify,proto3" json:"renotify,omitempty"`
-	RenotifyAfterSeconds uint32               `protobuf:"varint,19,opt,name=renotify_after_seconds,json=renotifyAfterSeconds,proto3" json:"renotify_after_seconds,omitempty"`
-	Notifiers            []*Notifier          `protobuf:"bytes,21,rep,name=notifiers,proto3" json:"notifiers,omitempty"`
-	Annotations          map[string]string    `protobuf:"bytes,20,rep,name=annotations,proto3" json:"annotations,omitempty" protobuf_key:"bytes,1,opt,name=key,proto3" protobuf_val:"bytes,2,opt,name=value,proto3"`
+	QueryFor            isAlertSpec_QueryFor `protobuf_oneof:"query_for"`
+	ExportAttach        bool                 `protobuf:"varint,24,opt,name=export_attach,json=exportAttach,proto3" json:"export_attach,omitempty"`                                   // If true, the query's result is exported and attached to email notifications for failed checks (only supported for query-based alerts).
+	ExportFormat        ExportFormat         `protobuf:"varint,25,opt,name=export_format,json=exportFormat,proto3,enum=rill.runtime.v1.ExportFormat" json:"export_format,omitempty"` // Format of the attached export.
+	ExportIncludeHeader bool                 `protobuf:"varint,26,opt,name=export_include_header,json=exportIncludeHeader,proto3" json:"export_include_header,omitempty"`
+	ExportLimit         uint64               `protobuf:"varint,27,opt,name=export_limit,json=exportLimit,proto3" json:"export_limit,omitempty"`
+	NotifyOnRecover     bool                 `protobuf:"varint,15,opt,name=notify_on_recover,json=notifyOnRecover,proto3" json:"notify_on_recover,omitempty"`
+	NotifyOnFail        bool                 `protobuf:"varint,16,opt,name=notify_on_fail,json=notifyOnFail,proto3" json:"notify_on_fail,omitempty"`
+	NotifyOnError       bool                 `protobuf:"varint,17,opt,name=notify_on_error,json=notifyOnError,proto3" json:"notify_on_error,omitempty"`
+	NotifyRowsLimit     uint32               `protobuf:"varint,28,opt,name=notify_rows_limit,json=notifyRowsLimit,proto3" json:"notify_rows_limit,omitempty"` // Maximum number of rows that matched the alert criteria to include in notifications for failed checks.
+	// Name of the notification template for the alert's notifications, from `notify.template` or the rill.yaml default for alerts.
+	NotifyTemplate string `protobuf:"bytes,29,opt,name=notify_template,json=notifyTemplate,proto3" json:"notify_template,omitempty"`
+	// Note from the person who set up the alert, shown in its notifications.
+	NotifyMessage        string            `protobuf:"bytes,30,opt,name=notify_message,json=notifyMessage,proto3" json:"notify_message,omitempty"`
+	Renotify             bool              `protobuf:"varint,18,opt,name=renotify,proto3" json:"renotify,omitempty"`
+	RenotifyAfterSeconds uint32            `protobuf:"varint,19,opt,name=renotify_after_seconds,json=renotifyAfterSeconds,proto3" json:"renotify_after_seconds,omitempty"`
+	Notifiers            []*Notifier       `protobuf:"bytes,21,rep,name=notifiers,proto3" json:"notifiers,omitempty"`
+	Annotations          map[string]string `protobuf:"bytes,20,rep,name=annotations,proto3" json:"annotations,omitempty" protobuf_key:"bytes,1,opt,name=key,proto3" protobuf_val:"bytes,2,opt,name=value,proto3"`
 }
 
 func (x *AlertSpec) Reset() {
@@ -4747,6 +4769,20 @@ func (x *AlertSpec) GetNotifyRowsLimit() uint32 {
 		return x.NotifyRowsLimit
 	}
 	return 0
+}
+
+func (x *AlertSpec) GetNotifyTemplate() string {
+	if x != nil {
+		return x.NotifyTemplate
+	}
+	return ""
+}
+
+func (x *AlertSpec) GetNotifyMessage() string {
+	if x != nil {
+		return x.NotifyMessage
+	}
+	return ""
 }
 
 func (x *AlertSpec) GetRenotify() bool {
@@ -10681,7 +10717,7 @@ var file_rill_runtime_v1_resources_proto_rawDesc = []byte{
 	0x74, 0x61, 0x74, 0x65, 0x18, 0x02, 0x20, 0x01, 0x28, 0x0b, 0x32, 0x1c, 0x2e, 0x72, 0x69, 0x6c,
 	0x6c, 0x2e, 0x72, 0x75, 0x6e, 0x74, 0x69, 0x6d, 0x65, 0x2e, 0x76, 0x31, 0x2e, 0x52, 0x65, 0x70,
 	0x6f, 0x72, 0x74, 0x53, 0x74, 0x61, 0x74, 0x65, 0x52, 0x05, 0x73, 0x74, 0x61, 0x74, 0x65, 0x22,
-	0xb4, 0x07, 0x0a, 0x0a, 0x52, 0x65, 0x70, 0x6f, 0x72, 0x74, 0x53, 0x70, 0x65, 0x63, 0x12, 0x21,
+	0x84, 0x08, 0x0a, 0x0a, 0x52, 0x65, 0x70, 0x6f, 0x72, 0x74, 0x53, 0x70, 0x65, 0x63, 0x12, 0x21,
 	0x0a, 0x0c, 0x64, 0x69, 0x73, 0x70, 0x6c, 0x61, 0x79, 0x5f, 0x6e, 0x61, 0x6d, 0x65, 0x18, 0x02,
 	0x20, 0x01, 0x28, 0x09, 0x52, 0x0b, 0x64, 0x69, 0x73, 0x70, 0x6c, 0x61, 0x79, 0x4e, 0x61, 0x6d,
 	0x65, 0x12, 0x18, 0x0a, 0x07, 0x74, 0x72, 0x69, 0x67, 0x67, 0x65, 0x72, 0x18, 0x01, 0x20, 0x01,
@@ -10719,6 +10755,11 @@ var file_rill_runtime_v1_resources_proto_rawDesc = []byte{
 	0x69, 0x65, 0x72, 0x73, 0x18, 0x0b, 0x20, 0x03, 0x28, 0x0b, 0x32, 0x19, 0x2e, 0x72, 0x69, 0x6c,
 	0x6c, 0x2e, 0x72, 0x75, 0x6e, 0x74, 0x69, 0x6d, 0x65, 0x2e, 0x76, 0x31, 0x2e, 0x4e, 0x6f, 0x74,
 	0x69, 0x66, 0x69, 0x65, 0x72, 0x52, 0x09, 0x6e, 0x6f, 0x74, 0x69, 0x66, 0x69, 0x65, 0x72, 0x73,
+	0x12, 0x27, 0x0a, 0x0f, 0x6e, 0x6f, 0x74, 0x69, 0x66, 0x79, 0x5f, 0x74, 0x65, 0x6d, 0x70, 0x6c,
+	0x61, 0x74, 0x65, 0x18, 0x14, 0x20, 0x01, 0x28, 0x09, 0x52, 0x0e, 0x6e, 0x6f, 0x74, 0x69, 0x66,
+	0x79, 0x54, 0x65, 0x6d, 0x70, 0x6c, 0x61, 0x74, 0x65, 0x12, 0x25, 0x0a, 0x0e, 0x6e, 0x6f, 0x74,
+	0x69, 0x66, 0x79, 0x5f, 0x6d, 0x65, 0x73, 0x73, 0x61, 0x67, 0x65, 0x18, 0x15, 0x20, 0x01, 0x28,
+	0x09, 0x52, 0x0d, 0x6e, 0x6f, 0x74, 0x69, 0x66, 0x79, 0x4d, 0x65, 0x73, 0x73, 0x61, 0x67, 0x65,
 	0x12, 0x4e, 0x0a, 0x0b, 0x61, 0x6e, 0x6e, 0x6f, 0x74, 0x61, 0x74, 0x69, 0x6f, 0x6e, 0x73, 0x18,
 	0x0a, 0x20, 0x03, 0x28, 0x0b, 0x32, 0x2c, 0x2e, 0x72, 0x69, 0x6c, 0x6c, 0x2e, 0x72, 0x75, 0x6e,
 	0x74, 0x69, 0x6d, 0x65, 0x2e, 0x76, 0x31, 0x2e, 0x52, 0x65, 0x70, 0x6f, 0x72, 0x74, 0x53, 0x70,
@@ -10782,7 +10823,7 @@ var file_rill_runtime_v1_resources_proto_rawDesc = []byte{
 	0x65, 0x63, 0x12, 0x31, 0x0a, 0x05, 0x73, 0x74, 0x61, 0x74, 0x65, 0x18, 0x02, 0x20, 0x01, 0x28,
 	0x0b, 0x32, 0x1b, 0x2e, 0x72, 0x69, 0x6c, 0x6c, 0x2e, 0x72, 0x75, 0x6e, 0x74, 0x69, 0x6d, 0x65,
 	0x2e, 0x76, 0x31, 0x2e, 0x41, 0x6c, 0x65, 0x72, 0x74, 0x53, 0x74, 0x61, 0x74, 0x65, 0x52, 0x05,
-	0x73, 0x74, 0x61, 0x74, 0x65, 0x22, 0xe4, 0x0a, 0x0a, 0x09, 0x41, 0x6c, 0x65, 0x72, 0x74, 0x53,
+	0x73, 0x74, 0x61, 0x74, 0x65, 0x22, 0xb4, 0x0b, 0x0a, 0x09, 0x41, 0x6c, 0x65, 0x72, 0x74, 0x53,
 	0x70, 0x65, 0x63, 0x12, 0x21, 0x0a, 0x0c, 0x64, 0x69, 0x73, 0x70, 0x6c, 0x61, 0x79, 0x5f, 0x6e,
 	0x61, 0x6d, 0x65, 0x18, 0x02, 0x20, 0x01, 0x28, 0x09, 0x52, 0x0b, 0x64, 0x69, 0x73, 0x70, 0x6c,
 	0x61, 0x79, 0x4e, 0x61, 0x6d, 0x65, 0x12, 0x18, 0x0a, 0x07, 0x74, 0x72, 0x69, 0x67, 0x67, 0x65,
@@ -10850,7 +10891,12 @@ var file_rill_runtime_v1_resources_proto_rawDesc = []byte{
 	0x66, 0x79, 0x4f, 0x6e, 0x45, 0x72, 0x72, 0x6f, 0x72, 0x12, 0x2a, 0x0a, 0x11, 0x6e, 0x6f, 0x74,
 	0x69, 0x66, 0x79, 0x5f, 0x72, 0x6f, 0x77, 0x73, 0x5f, 0x6c, 0x69, 0x6d, 0x69, 0x74, 0x18, 0x1c,
 	0x20, 0x01, 0x28, 0x0d, 0x52, 0x0f, 0x6e, 0x6f, 0x74, 0x69, 0x66, 0x79, 0x52, 0x6f, 0x77, 0x73,
-	0x4c, 0x69, 0x6d, 0x69, 0x74, 0x12, 0x1a, 0x0a, 0x08, 0x72, 0x65, 0x6e, 0x6f, 0x74, 0x69, 0x66,
+	0x4c, 0x69, 0x6d, 0x69, 0x74, 0x12, 0x27, 0x0a, 0x0f, 0x6e, 0x6f, 0x74, 0x69, 0x66, 0x79, 0x5f,
+	0x74, 0x65, 0x6d, 0x70, 0x6c, 0x61, 0x74, 0x65, 0x18, 0x1d, 0x20, 0x01, 0x28, 0x09, 0x52, 0x0e,
+	0x6e, 0x6f, 0x74, 0x69, 0x66, 0x79, 0x54, 0x65, 0x6d, 0x70, 0x6c, 0x61, 0x74, 0x65, 0x12, 0x25,
+	0x0a, 0x0e, 0x6e, 0x6f, 0x74, 0x69, 0x66, 0x79, 0x5f, 0x6d, 0x65, 0x73, 0x73, 0x61, 0x67, 0x65,
+	0x18, 0x1e, 0x20, 0x01, 0x28, 0x09, 0x52, 0x0d, 0x6e, 0x6f, 0x74, 0x69, 0x66, 0x79, 0x4d, 0x65,
+	0x73, 0x73, 0x61, 0x67, 0x65, 0x12, 0x1a, 0x0a, 0x08, 0x72, 0x65, 0x6e, 0x6f, 0x74, 0x69, 0x66,
 	0x79, 0x18, 0x12, 0x20, 0x01, 0x28, 0x08, 0x52, 0x08, 0x72, 0x65, 0x6e, 0x6f, 0x74, 0x69, 0x66,
 	0x79, 0x12, 0x34, 0x0a, 0x16, 0x72, 0x65, 0x6e, 0x6f, 0x74, 0x69, 0x66, 0x79, 0x5f, 0x61, 0x66,
 	0x74, 0x65, 0x72, 0x5f, 0x73, 0x65, 0x63, 0x6f, 0x6e, 0x64, 0x73, 0x18, 0x13, 0x20, 0x01, 0x28,

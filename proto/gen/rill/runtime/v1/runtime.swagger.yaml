@@ -4673,6 +4673,12 @@ definitions:
         type: integer
         format: int64
         description: Maximum number of rows that matched the alert criteria to include in notifications for failed checks.
+      notifyTemplate:
+        type: string
+        description: Name of the notification template for the alert's notifications, from `notify.template` or the rill.yaml default for alerts.
+      notifyMessage:
+        type: string
+        description: Note from the person who set up the alert, shown in its notifications.
       renotify:
         type: boolean
       renotifyAfterSeconds:
@@ -8778,6 +8784,12 @@ definitions:
         items:
           type: object
           $ref: '#/definitions/v1Notifier'
+      notifyTemplate:
+        type: string
+        description: Name of the notification template for the report's notifications, from `notify.template` or the rill.yaml default for reports.
+      notifyMessage:
+        type: string
+        description: Note from the person who scheduled the report, shown in its notifications.
       annotations:
         type: object
         additionalProperties:

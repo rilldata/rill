@@ -2,6 +2,7 @@ package parser
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -243,4 +244,121 @@ func TestResolveNotificationCopy(t *testing.T) {
 
 	_, err = ResolveNotificationCopy(`{{ date "Jan 2" .run_date }}`, data, false)
 	require.ErrorContains(t, err, "wrong type")
+}
+
+func TestNotifyTemplate(t *testing.T) {
+	ctx := context.Background()
+	repo := makeRepo(t, map[string]string{
+		`rill.yaml`: `
+reports:
+  notify:
+    template: acme
+alerts:
+  notify:
+    template: acme_internal
+`,
+		`notification_templates/acme.yaml`: `
+type: notification_template
+`,
+		`notification_templates/acme_internal.yaml`: `
+type: notification_template
+applies_to: [alerts]
+`,
+		// Inherits the default template and keeps its own recipients
+		`reports/r1.yaml`: `
+type: report
+refresh:
+  cron: "0 9 * * 1"
+query:
+  name: MetricsViewToplist
+  args:
+    metrics_view: mv1
+export:
+  format: csv
+notify:
+  email:
+    recipients:
+      - jane@example.com
+`,
+		// Overrides the default template and adds a message
+		`reports/r2.yaml`: `
+type: report
+refresh:
+  cron: "0 9 * * 1"
+query:
+  name: MetricsViewToplist
+  args:
+    metrics_view: mv1
+export:
+  format: csv
+notify:
+  template: other
+  message: Numbers for the Monday sync.
+  email:
+    recipients:
+      - jane@example.com
+`,
+		// The message is too long
+		`reports/r3.yaml`: `
+type: report
+refresh:
+  cron: "0 9 * * 1"
+query:
+  name: MetricsViewToplist
+  args:
+    metrics_view: mv1
+export:
+  format: csv
+notify:
+  message: ` + strings.Repeat("x", NotifyMessageMaxChars+1) + `
+  email:
+    recipients:
+      - jane@example.com
+`,
+		`alerts/a1.yaml`: `
+type: alert
+query:
+  name: MetricsViewAggregation
+  args:
+    metrics_view: mv1
+notify:
+  message: Ping the on-call channel.
+  slack:
+    channels:
+      - alerts
+`,
+	})
+
+	p, err := Parse(ctx, repo, "", "", "duckdb", true)
+	require.NoError(t, err)
+	require.Len(t, p.Errors, 1)
+	require.Equal(t, "/reports/r3.yaml", p.Errors[0].FilePath)
+	require.Contains(t, p.Errors[0].Message, `"notify.message" is 1001 characters; it can be at most 1000`)
+
+	get := func(kind ResourceKind, name string) *Resource {
+		r, ok := p.Resources[ResourceName{Kind: kind, Name: name}.Normalized()]
+		require.True(t, ok, "missing %s %q", kind, name)
+		return r
+	}
+
+	r1 := get(ResourceKindReport, "r1").ReportSpec
+	require.Equal(t, "acme", r1.NotifyTemplate)
+	require.Empty(t, r1.NotifyMessage)
+	require.Len(t, r1.Notifiers, 1)
+	require.Equal(t, []any{"jane@example.com"}, r1.Notifiers[0].Properties.AsMap()["recipients"])
+
+	r2 := get(ResourceKindReport, "r2").ReportSpec
+	require.Equal(t, "other", r2.NotifyTemplate)
+	require.Equal(t, "Numbers for the Monday sync.", r2.NotifyMessage)
+
+	a1 := get(ResourceKindAlert, "a1").AlertSpec
+	require.Equal(t, "acme_internal", a1.NotifyTemplate)
+	require.Equal(t, "Ping the on-call channel.", a1.NotifyMessage)
+
+	acme := get(ResourceKindNotificationTemplate, "acme").NotificationTemplateSpec
+	require.True(t, acme.DefaultForReports)
+	require.False(t, acme.DefaultForAlerts)
+	internal := get(ResourceKindNotificationTemplate, "acme_internal").NotificationTemplateSpec
+	require.False(t, internal.DefaultForReports)
+	require.True(t, internal.DefaultForAlerts)
 }

@@ -108,6 +108,67 @@ report:
 	require.Contains(t, warnings, "The primary color has a contrast of")
 }
 
+func TestNotifyTemplateKind(t *testing.T) {
+	report := func(template, annotations string) string {
+		return `
+type: report
+refresh:
+  cron: "0 9 * * 1"
+query:
+  name: MetricsViewToplist
+  args:
+    metrics_view: mv1
+export:
+  format: csv
+notify:
+  template: ` + template + `
+  email:
+    recipients:
+      - jane@example.com
+` + annotations
+	}
+	rt, id := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{
+		Files: map[string]string{
+			"rill.yaml": "",
+			"notification_templates/alerts_only.yaml": `
+type: notification_template
+applies_to: [alerts]
+`,
+			"notification_templates/reports_only.yaml": `
+type: notification_template
+applies_to: [reports]
+`,
+			// A project file that uses a template for the wrong kind is an error
+			"reports/r1.yaml": report("alerts_only", ""),
+			// Reports created in Rill Cloud aren't checked
+			"reports/r2.yaml": report("alerts_only", "annotations:\n  admin_managed: \"true\"\n"),
+			// A template that applies, or doesn't exist, is fine
+			"reports/r3.yaml": report("reports_only", ""),
+			"reports/r4.yaml": report("deleted", ""),
+			"alerts/a1.yaml": `
+type: alert
+refresh:
+  cron: "0 9 * * 1"
+query:
+  name: MetricsViewAggregation
+  args:
+    metrics_view: mv1
+notify:
+  template: reports_only
+  email:
+    recipients:
+      - jane@example.com
+`,
+		},
+	})
+	testruntime.ReconcileParserAndWait(t, rt, id)
+	testruntime.RequireReconcileErrorContains(t, rt, id, runtime.ResourceKindReport, "r1", `notification template "alerts_only" doesn't apply to reports`)
+	testruntime.RequireReconcileErrorContains(t, rt, id, runtime.ResourceKindAlert, "a1", `notification template "reports_only" doesn't apply to alerts`)
+	for _, name := range []string{"r2", "r3", "r4"} {
+		require.Empty(t, testruntime.GetResource(t, rt, id, runtime.ResourceKindReport, name).Meta.ReconcileError, name)
+	}
+}
+
 // testPNG returns a PNG image of the given size.
 func testPNG(t *testing.T, width, height int) []byte {
 	buf := &bytes.Buffer{}

@@ -279,6 +279,10 @@ export interface V1AlertSpec {
   notifyOnError?: boolean;
   /** Maximum number of rows that matched the alert criteria to include in notifications for failed checks. */
   notifyRowsLimit?: number;
+  /** Name of the notification template for the alert's notifications, from `notify.template` or the rill.yaml default for alerts. */
+  notifyTemplate?: string;
+  /** Note from the person who set up the alert, shown in its notifications. */
+  notifyMessage?: string;
   renotify?: boolean;
   renotifyAfterSeconds?: number;
   notifiers?: V1Notifier[];
@@ -2153,6 +2157,10 @@ export interface V1ReportSpec {
   /** If true, the export is attached to email notifications (only supported for query-based reports run as the creator). */
   exportAttach?: boolean;
   notifiers?: V1Notifier[];
+  /** Name of the notification template for the report's notifications, from `notify.template` or the rill.yaml default for reports. */
+  notifyTemplate?: string;
+  /** Note from the person who scheduled the report, shown in its notifications. */
+  notifyMessage?: string;
   annotations?: V1ReportSpecAnnotations;
   /** If true, will use the lowest watermark of its refs instead of the trigger time. */
   watermarkInherit?: boolean;

@@ -4,9 +4,13 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 )
+
+// NotifyMessageMaxChars is the maximum length of the note that the person who schedules a report or alert adds to its notifications.
+const NotifyMessageMaxChars = 1000
 
 // NotificationTemplateYAML is the raw structure of a NotificationTemplate resource defined in YAML (does not include common fields).
 type NotificationTemplateYAML struct {
@@ -131,7 +135,37 @@ func (p *Parser) parseNotificationTemplate(node *Node) error {
 		Body:     tmp.Slack.Body,
 	}
 	spec.AllowMessage = tmp.AllowMessage == nil || *tmp.AllowMessage
+	spec.DefaultForReports = strings.EqualFold(p.defaultNotificationTemplate(ResourceKindReport), node.Name)
+	spec.DefaultForAlerts = strings.EqualFold(p.defaultNotificationTemplate(ResourceKindAlert), node.Name)
 
+	return nil
+}
+
+// defaultNotificationTemplate returns the name of the notification template that rill.yaml sets as the default for reports or alerts.
+func (p *Parser) defaultNotificationTemplate(kind ResourceKind) string {
+	if p.RillYAML == nil {
+		return ""
+	}
+	node := p.RillYAML.Defaults[kind]
+	if node.IsZero() {
+		return ""
+	}
+	var tmp struct {
+		Notify struct {
+			Template string `yaml:"template"`
+		} `yaml:"notify"`
+	}
+	if err := node.Decode(&tmp); err != nil {
+		return ""
+	}
+	return tmp.Notify.Template
+}
+
+// validateNotifyMessage checks the "notify.message" of a report or alert.
+func validateNotifyMessage(msg string) error {
+	if n := utf8.RuneCountInString(msg); n > NotifyMessageMaxChars {
+		return fmt.Errorf(`"notify.message" is %d characters; it can be at most %d`, n, NotifyMessageMaxChars)
+	}
 	return nil
 }
 

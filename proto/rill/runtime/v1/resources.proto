@@ -718,6 +718,10 @@ message ReportSpec {
   bool export_include_header = 16;
   bool export_attach = 19; // If true, the export is attached to email notifications (only supported for query-based reports run as the creator).
   repeated Notifier notifiers = 11;
+  // Name of the notification template for the report's notifications, from `notify.template` or the rill.yaml default for reports.
+  string notify_template = 20;
+  // Note from the person who scheduled the report, shown in its notifications.
+  string notify_message = 21;
   map<string, string> annotations = 10;
   bool watermark_inherit = 12; // If true, will use the lowest watermark of its refs instead of the trigger time.
   string intervals_iso_duration = 13;
@@ -773,6 +777,10 @@ message AlertSpec {
   bool notify_on_fail = 16;
   bool notify_on_error = 17;
   uint32 notify_rows_limit = 28; // Maximum number of rows that matched the alert criteria to include in notifications for failed checks.
+  // Name of the notification template for the alert's notifications, from `notify.template` or the rill.yaml default for alerts.
+  string notify_template = 29;
+  // Note from the person who set up the alert, shown in its notifications.
+  string notify_message = 30;
   bool renotify = 18;
   uint32 renotify_after_seconds = 19;
   repeated Notifier notifiers = 21;

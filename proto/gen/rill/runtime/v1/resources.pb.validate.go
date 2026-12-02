@@ -6861,6 +6861,10 @@ func (m *ReportSpec) validate(all bool) error {
 
 	}
 
+	// no validation rules for NotifyTemplate
+
+	// no validation rules for NotifyMessage
+
 	// no validation rules for Annotations
 
 	// no validation rules for WatermarkInherit
@@ -7603,6 +7607,10 @@ func (m *AlertSpec) validate(all bool) error {
 	// no validation rules for NotifyOnError
 
 	// no validation rules for NotifyRowsLimit
+
+	// no validation rules for NotifyTemplate
+
+	// no validation rules for NotifyMessage
 
 	// no validation rules for Renotify
 
