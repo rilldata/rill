@@ -11,6 +11,7 @@
   import ComponentError from "@rilldata/web-common/features/components/ComponentError.svelte";
   import {
     COMPARISON_COLUMN_WIDTH,
+    DEFAULT_COLUMN_WIDTH,
     deltaColumn,
     valueColumn,
   } from "@rilldata/web-common/features/dashboards/leaderboard/leaderboard-widths";
@@ -160,16 +161,22 @@
     ),
   );
 
-  // The comparison columns have a fixed width, which the leaderboard scales
-  // with its text. The value columns are measured from their content.
+  // The column widths scale with the text, as in `Leaderboard`: the value and
+  // delta columns are measured from their content, from a scaled default up.
   let comparisonColumnWidth = $derived(COMPARISON_COLUMN_WIDTH * $textScale);
+  let valueColumnWidth = $derived(
+    Math.max($valueColumn, DEFAULT_COLUMN_WIDTH * $textScale),
+  );
+  let deltaColumnWidth = $derived(
+    Math.max($deltaColumn, comparisonColumnWidth),
+  );
 
   let totalContextWidth = $derived(
     leaderboardMeasureNames.reduce(
       (sum, measureName) =>
         sum +
-        $valueColumn +
-        (showTimeComparison ? $deltaColumn + comparisonColumnWidth : 0) +
+        valueColumnWidth +
+        (showTimeComparison ? deltaColumnWidth + comparisonColumnWidth : 0) +
         (isValidPercentOfTotal(measureName) ? comparisonColumnWidth : 0),
       0,
     ),
@@ -274,6 +281,7 @@
               {whereFilter}
               tableWidth={dimensionColumnWidth + totalContextWidth}
               {dimensionColumnWidth}
+              textScale={$textScale}
               sortedAscending={sortDirection === SortDirection.ASCENDING}
               {sortType}
               filterExcludeMode={excludesValues(dimension.name ?? "")}

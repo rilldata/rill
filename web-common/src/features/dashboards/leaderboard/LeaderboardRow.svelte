@@ -32,6 +32,9 @@
   export let measuresWithContext: Set<string>;
   export let isValidPercentOfTotal: (measureName: string) => boolean;
   export let dimensionColumnWidth: number;
+  // The value column's width: the widest value, but at least its default
+  // width at the leaderboard's text size.
+  export let valueColumnWidth: number;
   export let maxValues: Record<string, number> = {};
   export let toggleDimensionValueSelection: (
     dimensionName: string,
@@ -99,7 +102,7 @@
 
   // Calculate bar width excluding dimension column
   $: barWidth =
-    $valueColumn +
+    valueColumnWidth +
     (leaderboardMeasureNames.length === 1
       ? dimensionColumnWidth
       : -MEASURES_PADDING);
@@ -128,7 +131,7 @@
   $: measureCellBarLengths = Object.fromEntries(
     Object.entries(barLengths).map(([name, length]) => [
       name,
-      clamp(0, length, $valueColumn),
+      clamp(0, length, valueColumnWidth),
     ]),
   );
 
