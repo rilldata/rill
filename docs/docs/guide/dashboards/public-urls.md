@@ -108,3 +108,19 @@ In scripts, where there is no terminal to prompt on, the password is read from s
 printenv PUBLIC_URL_PASSWORD | rill public-url create <project-name> <explore> --password
 ```
 
+## Turning off public URLs
+
+To stop anyone from creating public URLs for a project's dashboards, set the `public_url` [feature flag](/developers/build/project-configuration#feature-flags) to `false` in the project's `rill.yaml`:
+
+```yaml
+features:
+  public_url: false
+```
+
+While it is off:
+
+- The `Share` button on the project's dashboards no longer offers `Create public URL`.
+- `rill public-url create` and the API refuse to create new public URLs for the project.
+- Public URLs that already exist keep working. They stay listed on the project's public URLs settings page and in `rill public-url list`, where you can delete them (see [How to manage public URLs](#how-to-manage-public-urls)). You can still rename them or set a new password, but you can't remove a password, since that would open the URL to anyone with the link.
+
+Links in the emails of [scheduled reports](/guide/reports/exports) and [alerts](/guide/alerts) are not public URLs and are not affected.
