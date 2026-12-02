@@ -366,6 +366,7 @@
       label: measure?.displayName || measureName,
       value,
       comparisonLabel: showComparison ? comparisonLabel : undefined,
+      comparisonMeasure: showComparison ? comparisonMeasure : undefined,
       comparisonValue,
       delta,
       deltaPercent,

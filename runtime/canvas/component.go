@@ -488,6 +488,9 @@ func (v rendererValidator) validateKPIGrid(props map[string]any) error {
 	if !ok && props["measure_comparisons"] != nil {
 		return errors.New("renderer properties for kpi_grid must have 'measure_comparisons' as an array")
 	}
+	// A card takes the first entry that names its measure, so a second one for the
+	// same measure would be silently ignored.
+	comparedMeasures := make(map[string]bool, len(comparisons))
 	for _, c := range comparisons {
 		entry, ok := c.(map[string]any)
 		if !ok {
@@ -502,12 +505,20 @@ func (v rendererValidator) validateKPIGrid(props map[string]any) error {
 		if !v.hasMeasure(mv, measure, ephemeralNames) {
 			return fmt.Errorf("referenced measure_comparisons measure %q is not a measure in metrics view %q", measure, mvn)
 		}
+		if comparedMeasures[measure] {
+			return fmt.Errorf("'measure_comparisons' has more than one entry for measure %q", measure)
+		}
+		comparedMeasures[measure] = true
 		compareTo, ok := pathutil.GetPathString(entry, "compare_to")
 		if !ok {
 			return errors.New("each entry in 'measure_comparisons' must include a 'compare_to' string")
 		}
 		if !v.hasMeasure(mv, compareTo, ephemeralNames) {
 			return fmt.Errorf("referenced compare_to value %q is not a measure in metrics view %q", compareTo, mvn)
+		}
+		// Both sides cover the same range, so a measure compared against itself is always a zero change.
+		if compareTo == measure {
+			return fmt.Errorf("measure_comparisons entry for measure %q compares it against itself", measure)
 		}
 	}
 

@@ -747,6 +747,16 @@ export class WorkbookKpiValue extends Message<WorkbookKpiValue> {
    */
   trendColumn = "";
 
+  /**
+   * Number format of the comparison value when the comparison is another measure (a target)
+   * rather than an earlier period. Empty for a period comparison, where the value's format applies
+   * to the comparison too. Set for every measure comparison, so its presence also says that
+   * comparison_label names a measure and not a period.
+   *
+   * @generated from field: string comparison_number_format = 9;
+   */
+  comparisonNumberFormat = "";
+
   constructor(data?: PartialMessage<WorkbookKpiValue>) {
     super();
     proto3.util.initPartial(data, this);
@@ -763,6 +773,7 @@ export class WorkbookKpiValue extends Message<WorkbookKpiValue> {
     { no: 6, name: "delta", kind: "message", T: Value },
     { no: 7, name: "delta_percent", kind: "message", T: Value },
     { no: 8, name: "trend_column", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 9, name: "comparison_number_format", kind: "scalar", T: 9 /* ScalarType.STRING */ },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): WorkbookKpiValue {

@@ -60,8 +60,9 @@ The aggregation grain works the same way with `grain`. Time-series charts and KP
 To compare a measure against a target instead of against an earlier period, add
 `measure_comparisons`. The comparison is made over the selected time range.
 `compare_to` can be a measure of the same metrics view or one of the grid's
-`adhoc_measures`. If it has no single total, because it has
-`required_dimensions`, the card shows no comparison and its tooltip says why:
+`adhoc_measures`, and each measure takes at most one entry. If it has no single
+total, because it has `required_dimensions`, the card shows no comparison and
+its tooltip says why:
 
 ```yaml
 - kpi_grid:

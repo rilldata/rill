@@ -714,6 +714,60 @@ func TestWriteNarrowBlocks(t *testing.T) {
 	require.Contains(t, ranges, "A19:I19")
 }
 
+func TestWriteKpiMeasureComparison(t *testing.T) {
+	// A KPI that compares against a target measure rather than an earlier period: the target's
+	// value takes the target's own number format, the change stays on the KPI's, and the label
+	// names the target instead of saying "Previous".
+	kpiWith := func(label, format string) *runtimev1.WorkbookBlock {
+		req := testRequest(t)
+		kpi := req.DashboardSheets[0].Blocks[3]
+		kpi.Geometry = geo(0, 0, 300, 200)
+		value := kpi.GetKpi().Values[0]
+		value.ComparisonLabel = label
+		value.ComparisonNumberFormat = format
+		return kpi
+	}
+	write := func(kpi *runtimev1.WorkbookBlock) *excelize.File {
+		req := testRequest(t)
+		req.DashboardSheets[0].Blocks = []*runtimev1.WorkbookBlock{kpi}
+		var buf bytes.Buffer
+		require.NoError(t, Write(&buf, req))
+		f, err := excelize.OpenReader(bytes.NewReader(buf.Bytes()))
+		require.NoError(t, err)
+		return f
+	}
+
+	const dashboard = "Campaign report"
+	f := write(kpiWith("Budget", `"$"#,##0.00`))
+	defer f.Close()
+	cell := func(ref string) string {
+		v, err := f.GetCellValue(dashboard, ref)
+		require.NoError(t, err)
+		return v
+	}
+	numberFormat := func(ref string) string {
+		id, err := f.GetCellStyle(dashboard, ref)
+		require.NoError(t, err)
+		style, err := f.GetStyle(id)
+		require.NoError(t, err)
+		require.NotNil(t, style.CustomNumFmt)
+		return *style.CustomNumFmt
+	}
+	require.Equal(t, "Budget", cell("A11"))
+	require.Equal(t, "$41.2M", cell("B11"))
+	require.Contains(t, numberFormat("B11"), `"$"`)
+	// The change is a difference in the KPI's own unit, so it keeps the KPI's format.
+	require.Equal(t, "Change", cell("A12"))
+	require.NotContains(t, numberFormat("B12"), `"$"`)
+
+	// A target named at more length than fits is cut short, not replaced by "Previous".
+	long := write(kpiWith("Rolling budget target", "#,##0"))
+	defer long.Close()
+	label, err := long.GetCellValue(dashboard, "A11")
+	require.NoError(t, err)
+	require.Equal(t, "Rolling…", label)
+}
+
 func TestWriteTextParts(t *testing.T) {
 	// A markdown component's text and tables are laid out in reading order within its block,
 	// and a table whose rows hold different measures takes each row's number format.

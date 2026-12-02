@@ -127,6 +127,11 @@ message WorkbookKpiValue {
   google.protobuf.Value delta_percent = 7;
   // Column of the block's trend data sheet holding this KPI's time series, drawn as a sparkline under the value.
   string trend_column = 8;
+  // Number format of the comparison value when the comparison is another measure (a target)
+  // rather than an earlier period. Empty for a period comparison, where the value's format applies
+  // to the comparison too. Set for every measure comparison, so its presence also says that
+  // comparison_label names a measure and not a period.
+  string comparison_number_format = 9;
 }
 
 // WorkbookKpiBlock holds one value for a KPI component and several for a KPI grid.

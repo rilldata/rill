@@ -79,18 +79,15 @@
     : () => "no data";
 
   // A target is a measure of its own, so its value is formatted with its own
-  // format rather than the primary measure's. The delta and the percentage
-  // stay on the primary measure's format: a difference is in its unit.
-  $: comparisonFormatterMeasure = comparisonMeasure ?? measure;
-  $: comparisonValueFormatter = comparisonFormatterMeasure
-    ? createMeasureValueFormatter<null>(
-        comparisonFormatterMeasure,
-        "big-number",
-      )
-    : () => "no data";
-  $: comparisonValueFormatterTooltip = comparisonFormatterMeasure
-    ? createMeasureValueFormatter<null>(comparisonFormatterMeasure, "tooltip")
-    : () => "no data";
+  // format. The delta and the percentage stay on the card measure's format: a
+  // difference is in its unit. Without a target the comparison is the card's
+  // measure over another range, and the card's formatters already fit it.
+  $: comparisonValueFormatter = comparisonMeasure
+    ? createMeasureValueFormatter<null>(comparisonMeasure, "big-number")
+    : measureValueFormatter;
+  $: comparisonValueFormatterTooltip = comparisonMeasure
+    ? createMeasureValueFormatter<null>(comparisonMeasure, "tooltip")
+    : measureValueFormatterTooltip;
 
   // A target computed per dimension value has no single total to compare
   // against, so the card shows no comparison at all; the tooltip says why.
@@ -427,6 +424,7 @@
           secondaryFormatterFunction={comparisonMeasure
             ? comparisonValueFormatter
             : undefined}
+          secondarySeriesLabel={comparisonMeasure ? comparisonLabel : undefined}
         />
       {/if}
     </div>

@@ -378,9 +378,10 @@ kpi_grid:
 ```
 
 `compare_to` can name a measure of the same metrics view or an entry in the
-grid's `adhoc_measures`. A target with `required_dimensions` has no single
-total, so the card shows no comparison for it and explains that in its
-tooltip. For a percentage measure use `delta` rather than `percent_change`:
+grid's `adhoc_measures`, but not the measure itself: both sides cover the same
+range, so that comparison is always a zero change. Give each measure at most
+one entry. A target with `required_dimensions` has no single total, so the card
+shows no comparison for it and explains that in its tooltip. For a percentage measure use `delta` rather than `percent_change`:
 the relative change of a percentage is misleading, and Rill omits it, so
 `delta` gives the difference in points.
 

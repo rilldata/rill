@@ -53,6 +53,10 @@
   export let secondaryFormatterFunction:
     | ReturnType<typeof createMeasureValueFormatter>
     | undefined = undefined;
+  // Names the comparison series when it holds a different measure. Its points
+  // share the hovered bucket, so the label says what it is instead of
+  // repeating that bucket's date.
+  export let secondarySeriesLabel: string | undefined = undefined;
   export let connectNulls: boolean = true;
   export let hoveredPoints: ChartDataPoint[] = [];
 
@@ -240,22 +244,22 @@
       >
         {#each hoveredPoints as point, i (i)}
           {#if point && point.value !== null && point.value !== undefined}
+            {@const format =
+              i === 0
+                ? formatterFunction
+                : (secondaryFormatterFunction ?? formatterFunction)}
+            {@const caption =
+              i > 0 && secondarySeriesLabel
+                ? secondarySeriesLabel
+                : formatDate(point.originalDate)}
             <div class="flex gap-x-1 items-center">
               <span
                 class="size-[6.5px] rounded-full"
                 style:background-color={getColor(i)}
               ></span>
-              <span
-                >{(i === 0
-                  ? formatterFunction
-                  : (secondaryFormatterFunction ?? formatterFunction))(
-                  point.value,
-                )}</span
-              >
+              <span>{format(point.value)}</span>
               {#if hasComparison}
-                <span class="text-fg-muted">
-                  {formatDate(point.originalDate)}
-                </span>
+                <span class="text-fg-muted">{caption}</span>
               {/if}
             </div>
           {/if}
@@ -328,7 +332,8 @@
             <RangeDisplay {interval} {timeGrain} />
             {#if comparisonPoint}
               <span class="text-fg-muted">
-                vs. {formatDate(comparisonPoint.originalDate)}
+                vs. {secondarySeriesLabel ??
+                  formatDate(comparisonPoint.originalDate)}
               </span>
             {/if}
           </span>
