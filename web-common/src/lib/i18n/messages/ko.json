@@ -2181,6 +2181,7 @@
   "public_url_delete_error_notification": "공개 URL 삭제 중 오류가 발생했습니다",
   "public_url_delete_title": "이 공개 URL을 삭제하시겠습니까?",
   "public_url_deleted_notification": "공개 URL이 삭제되었습니다",
+  "public_url_disabled_for_project": "이 프로젝트에서는 공개 URL이 꺼져 있어 새로 만들 수 없습니다. 기존 공개 URL은 삭제할 때까지 계속 작동합니다.",
   "public_url_done_button": "완료",
   "public_url_edit_action": "편집",
   "public_url_edit_expiration": "만료일 편집",
