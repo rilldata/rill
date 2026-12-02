@@ -39,15 +39,18 @@
     canSendTest,
   }: {
     kind: NotifiedKind;
-    /** Name of the template; empty for Rill's standard design. */
+    /**
+     * Name of the template; empty for the project's default, or Rill's standard design when there's no default.
+     * An edited report's or alert's spec names the default when it inherits it, so the dialogs save it with templateToSave.
+     */
     value: string;
     sampleValues: FormSampleValues;
     /** True if the signed-in person's email is known, since test emails go to it. */
     canSendTest: boolean;
   } = $props();
 
-  // Select treats an empty value as no selection, so the standard design has its own value in the field.
-  const STANDARD = "__standard_design__";
+  // Select treats an empty value as no selection, so the project default or standard design has its own value in the field.
+  const EMPTY = "__project_default__";
 
   const runtimeClient = useRuntimeClient();
   const templatesQuery = useFilteredResources(
@@ -62,13 +65,8 @@
     $templatesQuery.isSuccess && (hasTemplatesFor(templates, kind) || !!value),
   );
   let choice = $derived(templateChoice(templates, kind, value, embedded));
-
-  // The project's default is selected for new reports and alerts, which have no template yet.
-  $effect(() => {
-    if (visible && !value && choice.defaultTemplate) {
-      value = choice.defaultTemplate;
-    }
-  });
+  // The template that the emails use, which the preview and test emails render
+  let template = $derived(value || choice.defaultTemplate);
 
   const alertTabs: { value: PreviewTab; label: () => string }[] = [
     { value: "alert", label: m.notification_template_preview_tab_alert },
@@ -87,7 +85,7 @@
   let renderQuery = $derived(
     createRuntimeServiceRenderNotificationTemplate(
       runtimeClient,
-      { template: value, sample },
+      { template, sample },
       { query: { enabled: previewOpen, placeholderData: keepPreviousData } },
     ),
   );
@@ -99,13 +97,13 @@
       id="notificationTemplate"
       label={m.notification_template_field_label()}
       tooltip={m.notification_template_field_hint()}
-      value={value || STANDARD}
+      value={value && value !== choice.defaultTemplate ? value : EMPTY}
       options={choice.options.map((o) => ({
         ...o,
-        value: o.value || STANDARD,
+        value: o.value || EMPTY,
       }))}
       disabled={choice.readOnly}
-      onChange={(v) => (value = v === STANDARD ? "" : v)}
+      onChange={(v) => (value = v === EMPTY ? "" : v)}
       dropdownWidth="w-[400px]"
     />
     <button
@@ -141,7 +139,7 @@
         {#if canSendTest}
           <div class="self-end">
             <SendTestButton
-              template={value}
+              {template}
               {sample}
               label={m.notification_template_field_send_test()}
             />

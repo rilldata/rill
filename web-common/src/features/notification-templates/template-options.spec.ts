@@ -3,7 +3,11 @@ import type {
   V1Resource,
 } from "@rilldata/web-common/runtime-client";
 import { describe, expect, it } from "vitest";
-import { hasTemplatesFor, templateChoice } from "./template-options";
+import {
+  hasTemplatesFor,
+  templateChoice,
+  templateToSave,
+} from "./template-options";
 
 function template(
   name: string,
@@ -63,16 +67,24 @@ describe("templateChoice", () => {
     ]);
   });
 
-  it("puts the default first and doesn't offer the standard design", () => {
+  it("puts the default first as an empty value and doesn't offer the standard design", () => {
     const choice = templateChoice(
       [acme, withDefault(internal, "report")],
       "report",
     );
     expect(choice.defaultTemplate).toBe("internal");
     expect(choice.options.map((o) => [o.value, o.label])).toEqual([
-      ["internal", "Acme Media, internal (project default)"],
+      ["", "Acme Media, internal (project default)"],
       ["acme", "Acme Media"],
     ]);
+    // A spec names the default when it inherits it
+    expect(
+      templateChoice(
+        [acme, withDefault(internal, "report")],
+        "report",
+        "internal",
+      ).options,
+    ).toHaveLength(2);
   });
 
   it("uses the default for the kind only", () => {
@@ -117,6 +129,17 @@ describe("templateChoice", () => {
       label: "Standard design",
       description: undefined,
     });
+  });
+});
+
+describe("templateToSave", () => {
+  it("saves the default as empty, so the report or alert follows rill.yaml", () => {
+    const templates = [acme, withDefault(internal, "report")];
+    expect(templateToSave(templates, "report", "internal")).toBe("");
+    expect(templateToSave(templates, "report", "acme")).toBe("acme");
+    expect(templateToSave(templates, "report", "")).toBe("");
+    // The default of the other kind is an explicit pick
+    expect(templateToSave(templates, "alert", "internal")).toBe("internal");
   });
 });
 

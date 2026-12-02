@@ -8,7 +8,7 @@ import type {
 export type NotifiedKind = "report" | "alert";
 
 export type TemplateOption = {
-  /** Name of the template; empty for Rill's standard design. */
+  /** Name of the template; empty for the project's default, or Rill's standard design when there's no default. */
   value: string;
   label: string;
   description?: string;
@@ -25,9 +25,9 @@ export type TemplateChoice = {
 /**
  * Lists the templates a report or alert can use, the way the report and alert dialogs offer them.
  * Templates without a valid version or whose `applies_to` excludes the kind are left out.
- * The project's default comes first, and Rill's standard design is offered only when there's no default.
+ * The project's default comes first, as an empty value, so reports and alerts that pick it follow rill.yaml when the default changes.
+ * Rill's standard design is offered, also as an empty value, only when there's no default.
  * The current value stays an option even if its template no longer applies, so editing doesn't drop it without notice.
- * An empty current value means the project default when there is one, so it isn't an option then.
  * In an embed, the standard design is described without naming Rill.
  */
 export function templateChoice(
@@ -52,7 +52,7 @@ export function templateChoice(
     .map((t) => {
       const label = t.spec.displayName || t.name;
       return {
-        value: t.name,
+        value: t.name === defaultTemplate ? "" : t.name,
         label:
           t.name === defaultTemplate
             ? m.notification_template_option_project_default({ name: label })
@@ -65,8 +65,8 @@ export function templateChoice(
     })
     .sort(
       (a, b) =>
-        Number(b.value === defaultTemplate) -
-          Number(a.value === defaultTemplate) || a.label.localeCompare(b.label),
+        Number(b.value === "") - Number(a.value === "") ||
+        a.label.localeCompare(b.label),
     );
   if (!defaultTemplate) {
     options.unshift({
@@ -77,7 +77,11 @@ export function templateChoice(
         : m.notification_template_option_standard_description(),
     });
   }
-  if (current && !options.some((o) => o.value === current)) {
+  if (
+    current &&
+    current !== defaultTemplate &&
+    !options.some((o) => o.value === current)
+  ) {
     options.push({
       value: current,
       label: current,
@@ -86,6 +90,23 @@ export function templateChoice(
   }
 
   return { options, defaultTemplate, readOnly: options.length === 1 };
+}
+
+/**
+ * Returns the template a report or alert saves for the template field's value: empty for the project's default.
+ * A report's or alert's spec names the default when it inherits it from rill.yaml,
+ * and saving that name would keep it on that template when rill.yaml changes its default.
+ */
+export function templateToSave(
+  templates: V1Resource[],
+  kind: NotifiedKind,
+  value: string,
+): string {
+  const isDefault = templates.some((r) => {
+    const spec = r.notificationTemplate?.spec;
+    return r.meta?.name?.name === value && !!spec && isDefaultFor(spec, kind);
+  });
+  return isDefault ? "" : value;
 }
 
 /** Returns true if the project has a template the kind can use, which is when the dialogs show the template field. */
