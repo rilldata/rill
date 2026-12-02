@@ -1047,6 +1047,14 @@ export class MetricsViewAggregationRequest extends Message<MetricsViewAggregatio
   pivotMeasuresOnRows = false;
 
   /**
+   * Optional. With pivot_measures_on_rows, puts the measure after the non-pivoted dimensions:
+   * the "measure" column follows them, and the rows sort by the dimensions before the measure, so each dimension combination lists its measures.
+   *
+   * @generated from field: bool pivot_measures_last = 26;
+   */
+  pivotMeasuresLast = false;
+
+  /**
    * Optional
    *
    * @generated from field: repeated rill.runtime.v1.MetricsViewComparisonMeasureAlias aliases = 18;
@@ -1167,6 +1175,7 @@ export class MetricsViewAggregationRequest extends Message<MetricsViewAggregatio
     { no: 7, name: "time_end", kind: "message", T: Timestamp },
     { no: 15, name: "pivot_on", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
     { no: 25, name: "pivot_measures_on_rows", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+    { no: 26, name: "pivot_measures_last", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
     { no: 18, name: "aliases", kind: "message", T: MetricsViewComparisonMeasureAlias, repeated: true },
     { no: 8, name: "where", kind: "message", T: Expression },
     { no: 19, name: "where_sql", kind: "scalar", T: 9 /* ScalarType.STRING */ },

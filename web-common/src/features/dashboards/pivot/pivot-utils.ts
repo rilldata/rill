@@ -124,8 +124,11 @@ export function getPivotConfigKey(config: PivotDataStoreConfig) {
   const exactMeasuresKey = JSON.stringify(config.exactMeasures ?? []);
 
   // The layout is part of the key: the same fields produce a different table
-  // with the measures on rows.
-  const layoutKey = config.measuresOnRows ? "_measures_on_rows" : "";
+  // with the measures on rows, first or last.
+  let layoutKey = "";
+  if (config.measuresOnRows) {
+    layoutKey = config.measuresLast ? "_measures_last" : "_measures_on_rows";
+  }
 
   return `${dimsAndMeasures}_${timeKey}_${sortingKey}_${timeColumnOrder}_${tableModeKey}_${filterKey}_${enableComparison}_${comparisonTimeKey}_${showTotalsColumn}_${showTotalsRow}_${rowLimit ?? "all"}_${outermostRowLimit ?? "none"}_${ephemeralMeasuresKey}_${exactMeasuresKey}${layoutKey}`;
 }
@@ -1022,16 +1025,71 @@ export function replaceZoneCleaningOther(
 
 /**
  * The row levels of a nested pivot's rows zone, in nesting order. Measures in
- * the rows are one level in front of the row dimensions, whatever their
- * number (see pivot-row-levels.ts); it is keyed like the row header they share.
+ * the rows are one level in front of the row dimensions or after them,
+ * whatever their number (see pivot-row-levels.ts); it is keyed like the row
+ * header they share.
  */
 export function getPivotRowLevels(
   rows: PivotChipData[],
 ): Pick<PivotChipData, "id" | "type">[] {
   const { dimension: dimensions, measure: measures } = splitPivotChips(rows);
-  return measures.length
-    ? [{ id: PIVOT_ROW_HEADER_KEY, type: PivotChipType.Measure }, ...dimensions]
-    : dimensions;
+  if (!measures.length) return dimensions;
+  const measureLevel = {
+    id: PIVOT_ROW_HEADER_KEY,
+    type: PivotChipType.Measure,
+  };
+  return areRowMeasuresLast(rows)
+    ? [...dimensions, measureLevel]
+    : [measureLevel, ...dimensions];
+}
+
+/**
+ * Whether the measures in a rows zone come after its dimensions, which makes
+ * them the innermost row level: the zone holds measures and starts with a
+ * dimension (see placePivotRows).
+ */
+export function areRowMeasuresLast(rows: PivotChipData[]): boolean {
+  return (
+    rows[0] !== undefined &&
+    rows[0].type !== PivotChipType.Measure &&
+    rows.some((chip) => chip.type === PivotChipType.Measure)
+  );
+}
+
+/**
+ * The rows zone with fields added: dimensions after the zone's dimensions,
+ * and measures next to the measures already in the zone, or in front of the
+ * dimensions when there are none, where measures go by default. Fields
+ * already in either zone are skipped (see appendChipsToZone).
+ */
+export function addPivotRowChips(
+  rows: PivotChipData[],
+  columns: PivotChipData[],
+  newItems: PivotChipData[],
+): PivotChipData[] {
+  const added = appendChipsToZone(rows, columns, newItems).slice(rows.length);
+  const { dimension: dimensions, measure: measures } = splitPivotChips(added);
+  const insertAfter = (
+    zone: PivotChipData[],
+    index: number,
+    chips: PivotChipData[],
+  ) => [...zone.slice(0, index + 1), ...chips, ...zone.slice(index + 1)];
+
+  const lastDimension = rows.findLastIndex(
+    (chip) => chip.type !== PivotChipType.Measure,
+  );
+  const withDimensions =
+    lastDimension === -1
+      ? [...rows, ...dimensions]
+      : insertAfter(rows, lastDimension, dimensions);
+  if (!measures.length) return withDimensions;
+
+  const lastMeasure = withDimensions.findLastIndex(
+    (chip) => chip.type === PivotChipType.Measure,
+  );
+  return lastMeasure === -1
+    ? [...measures, ...withDimensions]
+    : insertAfter(withDimensions, lastMeasure, measures);
 }
 
 /**
@@ -1056,12 +1114,18 @@ export function flattenPivotChips(
 /**
  * The rows and columns after the rows zone changed. Measures are one axis, so
  * a measure placed in the rows pulls every other measure out of the columns,
- * and the measures form one block in front of the row dimensions (the
- * measures are the outermost row level, see pivot-row-levels.ts).
+ * and the measures form one block: in front of the row dimensions when the
+ * zone starts with a measure (the outermost row level), after them otherwise
+ * (the innermost one; see pivot-row-levels.ts).
+ *
+ * A zone that both starts and ends with a measure had one of several
+ * measures dragged to its other end: the block moves to that end, the side of
+ * the dimensions it was not on in `previousRows`.
  */
 export function placePivotRows(
   rows: PivotChipData[],
   columns: PivotChipData[],
+  previousRows: PivotChipData[] = [],
 ): { rows: PivotChipData[]; columns: PivotChipData[] } {
   const { dimension: dimensions, measure: measures } = splitPivotChips(rows);
   if (!measures.length) return { rows: dimensions, columns };
@@ -1070,8 +1134,16 @@ export function placePivotRows(
   const movedFromColumns = splitPivotChips(columns).measure.filter(
     (m) => !placed.has(m.id),
   );
+  const block = [...measures, ...movedFromColumns];
+  const wereFirst =
+    previousRows[0]?.type === PivotChipType.Measure &&
+    previousRows.some((chip) => chip.type !== PivotChipType.Measure);
+  const last =
+    dimensions.length > 0 && rows.at(-1)?.type === PivotChipType.Measure
+      ? rows[0].type !== PivotChipType.Measure || wereFirst
+      : areRowMeasuresLast(rows);
   return {
-    rows: [...measures, ...movedFromColumns, ...dimensions],
+    rows: last ? [...dimensions, ...block] : [...block, ...dimensions],
     columns: columns.filter((c) => c.type !== PivotChipType.Measure),
   };
 }

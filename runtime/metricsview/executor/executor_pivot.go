@@ -78,6 +78,7 @@ func (e *Executor) rewriteQueryForPivot(qry *metricsview.Query) (*pivotAST, bool
 		limit:           qry.Limit,
 		offset:          qry.Offset,
 		measuresOnRows:  qry.PivotMeasuresOnRows,
+		measuresLast:    qry.PivotMeasuresLast,
 		useDisplayNames: qry.UseDisplayNames,
 		dialect:         dialect,
 	}
@@ -109,6 +110,7 @@ func (e *Executor) rewriteQueryForPivot(qry *metricsview.Query) (*pivotAST, bool
 	// Remove parameters from the underlying query that are now handled in the pivot AST
 	qry.PivotOn = nil
 	qry.PivotMeasuresOnRows = false
+	qry.PivotMeasuresLast = false
 	qry.Sort = nil
 	qry.Limit = nil
 	qry.Offset = nil
@@ -328,7 +330,10 @@ type pivotAST struct {
 	// The output has a measure column first, then the kept dimensions, then one column per pivoted value (and slot).
 	// Without on dimensions, the output has the slots as columns instead.
 	measuresOnRows bool
-	measureGroups  []pivotMeasureGroup
+	// measuresLast puts the measure column after the kept dimensions and sorts by the dimensions before the measure,
+	// so the rows of one dimension combination stay together, one per measure.
+	measuresLast  bool
+	measureGroups []pivotMeasureGroup
 
 	useDisplayNames bool
 	dialect         drivers.Dialect
@@ -592,17 +597,17 @@ func (a *pivotAST) SQL(underlyingAST *metricsview.AST, underlyingAlias string) (
 
 	// If we need to alias display names for some fields (in practice, this will be non-pivoted dims during exports),
 	// we emit a query like: SELECT d1 AS "L1", d2 AS "L2", * EXCLUDE (d1, d2) FROM (PIVOT ...)
-	// With measures on rows the wrapper always runs: it puts the measure column first and drops the ordering column.
+	// With measures on rows the wrapper always runs: it places the measure column and drops the ordering column.
 	wrap := a.measuresOnRows || (a.useDisplayNames && len(a.keep) > 0)
 	if wrap {
 		b.WriteString("SELECT ")
 		excluded := make([]string, 0, len(a.keep)+2)
 		if a.measuresOnRows {
-			b.WriteString(a.dialect.EscapeIdentifier(pivotMeasureKeyColumn))
-			b.WriteString(" AS ")
-			b.WriteString(a.dialect.EscapeAlias(a.measureColumn()))
-			b.WriteString(", ")
 			excluded = append(excluded, a.dialect.EscapeIdentifier(pivotMeasureKeyColumn), a.dialect.EscapeIdentifier(pivotMeasureOrderColumn))
+		}
+		if a.measuresOnRows && !a.measuresLast {
+			a.writeMeasureColumn(b)
+			b.WriteString(", ")
 		}
 		for _, fn := range a.keep {
 			f, ok := findField(fn, underlyingAST.Root.DimFields)
@@ -617,6 +622,10 @@ func (a *pivotAST) SQL(underlyingAST *metricsview.AST, underlyingAlias string) (
 			}
 			b.WriteString(", ")
 			excluded = append(excluded, a.dialect.EscapeIdentifier(f.Name))
+		}
+		if a.measuresOnRows && a.measuresLast {
+			a.writeMeasureColumn(b)
+			b.WriteString(", ")
 		}
 
 		b.WriteString("* EXCLUDE (")
@@ -689,20 +698,31 @@ func (a *pivotAST) SQL(underlyingAST *metricsview.AST, underlyingAlias string) (
 func (a *pivotAST) flatSQL(underlyingAST *metricsview.AST, underlyingAlias string) (string, error) {
 	b := &strings.Builder{}
 	b.WriteString("SELECT ")
-	b.WriteString(a.dialect.EscapeIdentifier(pivotMeasureKeyColumn))
-	b.WriteString(" AS ")
-	b.WriteString(a.dialect.EscapeAlias(a.measureColumn()))
+	columns := 0
+	if !a.measuresLast {
+		a.writeMeasureColumn(b)
+		columns++
+	}
 	for _, fn := range a.keep {
 		f, ok := findField(fn, underlyingAST.Root.DimFields)
 		if !ok {
 			return "", fmt.Errorf("pivot keep dimension %q not found in underlying query", fn)
 		}
-		b.WriteString(", ")
+		if columns > 0 {
+			b.WriteString(", ")
+		}
+		columns++
 		b.WriteString(a.dialect.EscapeIdentifier(f.Name))
 		if a.useDisplayNames && f.DisplayName != "" {
 			b.WriteString(" AS ")
 			b.WriteString(a.dialect.EscapeAlias(a.dialect.SanitizeDisplayName(f.DisplayName)))
 		}
+	}
+	if a.measuresLast {
+		if columns > 0 {
+			b.WriteString(", ")
+		}
+		a.writeMeasureColumn(b)
 	}
 	for _, slot := range pivotSlots(a.measureGroups) {
 		b.WriteString(", ")
@@ -718,12 +738,28 @@ func (a *pivotAST) flatSQL(underlyingAST *metricsview.AST, underlyingAlias strin
 	return b.String(), nil
 }
 
+// writeMeasureColumn writes the measure column of a pivot with measures on rows, named for the output.
+func (a *pivotAST) writeMeasureColumn(b *strings.Builder) {
+	b.WriteString(a.dialect.EscapeIdentifier(pivotMeasureKeyColumn))
+	b.WriteString(" AS ")
+	b.WriteString(a.dialect.EscapeAlias(a.measureColumn()))
+}
+
 // writeOrderByLimitOffset writes the ORDER BY, LIMIT and OFFSET clauses of the pivot query.
 // With measures on rows the measure order comes first, so the rows of one measure stay together in the query's measure order.
+// With measures last it comes after every kept dimension instead, so the rows of one dimension combination stay together.
 // A non-empty qualifier prefixes the sort fields with that table name.
 func (a *pivotAST) writeOrderByLimitOffset(b *strings.Builder, qualifier string) {
 	orderBy := a.orderBy
-	if a.measuresOnRows {
+	if a.measuresOnRows && a.measuresLast {
+		orderBy = slices.Clone(orderBy)
+		for _, fn := range a.keep {
+			if !slices.ContainsFunc(orderBy, func(f metricsview.OrderFieldNode) bool { return f.Name == fn }) {
+				orderBy = append(orderBy, metricsview.OrderFieldNode{Name: fn})
+			}
+		}
+		orderBy = append(orderBy, metricsview.OrderFieldNode{Name: pivotMeasureOrderColumn})
+	} else if a.measuresOnRows {
 		orderBy = append([]metricsview.OrderFieldNode{{Name: pivotMeasureOrderColumn}}, orderBy...)
 	}
 	if len(orderBy) > 0 {

@@ -53,8 +53,10 @@ import {
 import { canSortPivotBy } from "./pivot-sorting";
 import {
   getBaseMeasureNames,
-  getRowLevelKeys,
-  hasMeasuresOnRows,
+  getQueryRowLevelKeys,
+  hasMeasuresFirst,
+  hasMeasuresLast,
+  toMeasureRowsLast,
   withMeasureGroup,
 } from "./pivot-row-levels";
 import {
@@ -181,7 +183,14 @@ export function createPivotDataStore(
       return getEmptyState(isFetching);
     }
 
-    return createColumnAxesStage(ctx, config, cache);
+    const pivotData = createColumnAxesStage(ctx, config, cache);
+    // With the measures last the stages build the classic rows, and the
+    // measure rows are added to what the table shows (see toMeasureRowsLast)
+    if (!hasMeasuresLast(config)) return pivotData;
+    return derived(pivotData, (state) => ({
+      ...state,
+      data: toMeasureRowsLast(config, state.data ?? []),
+    }));
   });
 }
 
@@ -252,7 +261,7 @@ function createColumnAxesStage(
 function createRowAxesStage(args: RowAxesStageArgs): Readable<PivotDataState> {
   const { ctx, config, cache, plan, columnDimensionAxes } = args;
   const { rowDimensionNames, colDimensionNames, measureNames, isFlat } = config;
-  const measuresOnRows = hasMeasuresOnRows(config);
+  const measuresOnRows = hasMeasuresFirst(config);
 
   // The row axis is the first row dimension's values, or the static list of
   // measures when measures are on rows (see pivot-row-levels.ts)
@@ -438,7 +447,7 @@ function createCellDataStage(
   let tableCellQuery: AggregationQuery = readable(null);
   let columnDef: ColumnDef<PivotDataRow>[] = [];
   let columnTruncation: PivotColumnTruncation | undefined;
-  const measuresOnRows = hasMeasuresOnRows(config);
+  const measuresOnRows = hasMeasuresFirst(config);
   if (
     measuresOnRows ||
     isFlat ||
@@ -606,7 +615,7 @@ function createExpandedDataStage(
   return derivedSwitch(
     expandedRowMeasureValuesQuery,
     (expandedRowMeasureValues) => {
-      const rowLevelKeys = getRowLevelKeys(config);
+      const rowLevelKeys = getQueryRowLevelKeys(config);
       prepareNestedPivotData(pivotData, rowLevelKeys);
       let tableDataExpanded: PivotDataRow[] = pivotData;
       if (expandedRowMeasureValues?.length) {

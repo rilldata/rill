@@ -5,6 +5,7 @@ import {
 import {
   getRowDimensionForDepth,
   getRowHeaderKey,
+  hasMeasureSubRows,
 } from "@rilldata/web-common/features/dashboards/pivot/pivot-row-levels";
 import {
   getTimeGrainFromDimension,
@@ -74,7 +75,9 @@ export function flattenPivotData(
   const timeDimension = config.time.timeDimension;
   const nestedRowHeader = config.isFlat ? undefined : getRowHeaderKey(config);
 
-  const visible = visibleRows(state.data, config.pivot.expanded);
+  const visible = visibleRows(state.data, config.pivot.expanded, [], (depth) =>
+    hasMeasureSubRows(config, depth),
+  );
   const columns = leaves.map((leaf) =>
     columnFor(
       leaf,
@@ -190,20 +193,26 @@ export function leafColumns(
 }
 
 // The rows in the order the table shows them: a row, then its sub-rows when it
-// is expanded. Placeholder rows (show more, loading) are skipped.
+// is expanded. Placeholder rows (show more, loading) are skipped. The rows of a
+// depth that alwaysExpanded returns true for always show their sub-rows, as the
+// rows above the measure rows do when the measures are last.
 export function visibleRows(
   rows: PivotDataRow[] | undefined,
   expanded: ExpandedState,
   path: string[] = [],
+  alwaysExpanded: (depth: number) => boolean = () => false,
 ): { row: PivotDataRow; depth: number }[] {
   if (!rows) return [];
   return rows.flatMap((row, index) => {
     if (isPlaceholderRow(row)) return [];
     const id = [...path, String(index)];
     const isExpanded =
+      alwaysExpanded(path.length) ||
       expanded === true ||
       (typeof expanded === "object" && !!expanded[id.join(".")]);
-    const children = isExpanded ? visibleRows(row.subRows, expanded, id) : [];
+    const children = isExpanded
+      ? visibleRows(row.subRows, expanded, id, alwaysExpanded)
+      : [];
     return [{ row, depth: path.length }, ...children];
   });
 }

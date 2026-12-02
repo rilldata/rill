@@ -106,6 +106,11 @@ export function getPivotConfig(
       // Measures are one axis: the zone that holds them decides the layout.
       // A flat table has no measure axis, so its measures always read as columns.
       const measuresOnRows = !isFlat && rowMeasures.length > 0;
+      // The measures form one block at either end of the rows: last when the
+      // rows start with a dimension (see placePivotRows).
+      const measuresLast =
+        measuresOnRows &&
+        dashboardStore.pivot.rows[0]?.type !== PivotChipType.Measure;
       const measureChips = measuresOnRows ? rowMeasures : colMeasures;
 
       const ephemeralMeasures = dashboardStore.ephemeralMeasures ?? [];
@@ -184,6 +189,7 @@ export function getPivotConfig(
         searchText,
         isFlat,
         measuresOnRows,
+        measuresLast,
         ephemeralMeasures,
         exactMeasures,
       };

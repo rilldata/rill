@@ -14,8 +14,8 @@ import { mergeFilters } from "@rilldata/web-common/features/dashboards/pivot/piv
 import {
   applyRowTotals,
   getDimensionEntriesForPath,
-  getRowLevelKeys,
-  hasMeasuresOnRows,
+  getQueryRowLevelKeys,
+  hasMeasuresFirst,
   withMeasureGroup,
 } from "@rilldata/web-common/features/dashboards/pivot/pivot-row-levels";
 import {
@@ -132,7 +132,7 @@ export function countResolvedExpandedKeys(
   config: PivotDataStoreConfig,
   tableData: PivotDataRow[],
 ): number {
-  const rowLevelKeys = getRowLevelKeys(config);
+  const rowLevelKeys = getQueryRowLevelKeys(config);
   return Object.keys(config.pivot.expanded).filter(
     (key) => resolveExpandedKey(tableData, rowLevelKeys, key) !== undefined,
   ).length;
@@ -247,7 +247,7 @@ export function queryExpandedRowMeasureValues(
   columnDimensionAxesData: Record<string, string[]> | undefined,
   totalsRow: PivotDataRow,
 ): Readable<ExpandedRowMeasureValues[] | null> {
-  const rowLevelKeys = getRowLevelKeys(config);
+  const rowLevelKeys = getQueryRowLevelKeys(config);
   const expanded = config.pivot.expanded;
   if (!tableData || Object.keys(expanded).length == 0) return readable(null);
 
@@ -280,7 +280,7 @@ export function queryExpandedRowMeasureValues(
       // With measures on rows the first level is the measure itself: the rows
       // nested below it query and render with that measure's group only (see
       // pivot-row-levels.ts).
-      const rowMeasure = hasMeasuresOnRows(config) ? values[0] : undefined;
+      const rowMeasure = hasMeasuresFirst(config) ? values[0] : undefined;
       const levelConfig =
         rowMeasure === undefined
           ? config

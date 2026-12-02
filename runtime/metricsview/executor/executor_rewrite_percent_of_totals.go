@@ -37,6 +37,7 @@ func (e *Executor) rewritePercentOfTotals(ctx context.Context, qry *metricsview.
 		Measures:            measures,
 		PivotOn:             nil,
 		PivotMeasuresOnRows: false,
+		PivotMeasuresLast:   false,
 		Spine:               nil,
 		Sort:                nil,
 		TimeRange:           qry.TimeRange,

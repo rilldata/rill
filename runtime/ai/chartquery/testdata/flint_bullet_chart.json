@@ -32,6 +32,7 @@
         ],
         "pivot_on": null,
         "pivot_measures_on_rows": false,
+        "pivot_measures_last": false,
         "spine": null,
         "sort": [
           {
@@ -85,6 +86,7 @@
     ],
     "pivot_on": null,
     "pivot_measures_on_rows": false,
+    "pivot_measures_last": false,
     "spine": null,
     "sort": [
       {

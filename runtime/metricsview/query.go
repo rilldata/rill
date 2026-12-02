@@ -18,6 +18,7 @@ type Query struct {
 	Measures            []Measure   `json:"measures" mapstructure:"measures"`
 	PivotOn             []string    `json:"pivot_on" mapstructure:"pivot_on"`
 	PivotMeasuresOnRows bool        `json:"pivot_measures_on_rows" mapstructure:"pivot_measures_on_rows"`
+	PivotMeasuresLast   bool        `json:"pivot_measures_last" mapstructure:"pivot_measures_last"`
 	Spine               *Spine      `json:"spine" mapstructure:"spine"`
 	Sort                []Sort      `json:"sort" mapstructure:"sort"`
 	TimeRange           *TimeRange  `json:"time_range" mapstructure:"time_range"`
@@ -118,6 +119,10 @@ func (q *Query) Validate() error {
 		if q.PivotMeasuresOnRows {
 			return fmt.Errorf("pivot_measures_on_rows not supported when rows is set")
 		}
+	}
+
+	if q.PivotMeasuresLast && !q.PivotMeasuresOnRows {
+		return fmt.Errorf("pivot_measures_last requires pivot_measures_on_rows")
 	}
 
 	// A result holds one column per name, so two different computations under one name are ambiguous:
@@ -653,6 +658,10 @@ const QueryJSONSchema = `
     "pivot_measures_on_rows": {
       "type": "boolean",
       "description": "Optional flag that puts the measures on rows instead of columns: the result has one row per combination of the non-pivoted dimensions and measure, a 'measure' column with the measure's name, and one column per pivoted dimension value (a single 'value' column when pivot_on is empty). Comparison measures become extra columns per pivoted value."
+    },
+    "pivot_measures_last": {
+      "type": "boolean",
+      "description": "Optional flag for pivot_measures_on_rows that puts the 'measure' column after the non-pivoted dimensions and sorts the rows by the dimensions before the measure, so each dimension combination lists its measures."
     },
     "spine": {
       "$ref": "#/$defs/Spine",

@@ -164,7 +164,23 @@ By default every measure is a column under each column value. Set `measures_on: 
 
 Row dimensions nest below the measures: viewers expand a measure row to see its values by the first row dimension, then by the next. The totals column shows each measure's grand total, and `hide_totals_row` has no effect because a total across different measures has no meaning. Time comparison adds the Δ and Δ% columns under every column value. `sort_by` a measure orders the dimension rows under each measure by that measure.
 
-In the canvas editor, the widget's sidebar has a **Measures on** control that switches between the two layouts.
+Set `measures_position: last` to put the measures after the row dimensions instead, so that every dimension value lists the measures below it. The rows of the last row dimension always show their measures; `sort_by` a measure orders the dimension rows by that measure.
+
+```yaml
+- pivot:
+    metrics_view: auction_metrics
+    measures_on: rows
+    measures_position: last
+    measures:
+      - requests
+      - avg_bid_floor
+    row_dimensions:
+      - pub_name
+    col_dimensions:
+      - timestamp_rill_TIME_GRAIN_MONTH
+```
+
+In the canvas editor, the widget's sidebar has a **Measures on** control that switches between the two layouts, and a **Measures position** control once the measures are on rows and there are row dimensions.
 
 ### Height
 

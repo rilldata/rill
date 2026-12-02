@@ -24,7 +24,9 @@ import PivotMeasureCell from "./PivotMeasureCell.svelte";
 import PivotShowMoreCell from "./PivotShowMoreCell.svelte";
 import {
   getBaseMeasureNames,
+  getRowDimensionForDepth,
   getRowMeasure,
+  hasMeasuresLast,
   hasMeasuresOnRows,
 } from "./pivot-row-levels";
 import {
@@ -670,8 +672,9 @@ function getRowHeaderColumnDefs(
 /**
  * The merged row-header column of a pivot with measures on rows. It shows the
  * measure's display name on the measure rows and the dimension values on the
- * rows nested below them, which belong to the dimension one level up because
- * of the measure level.
+ * other rows. With the measures first those are nested below the measures and
+ * belong to the dimension one level up; with the measures last they come
+ * first, and the measure rows are the innermost level.
  */
 function getMeasureRowHeaderColumnDefs(
   config: PivotDataStoreConfig,
@@ -684,11 +687,21 @@ function getMeasureRowHeaderColumnDefs(
       .filter((measure) => measure.type === "measure")
       .map((measure) => [measure.name, measure.label]),
   );
-  const nestedLabel = getRowNestedLabel([
-    { label: m.dashboard_measures(), name: PIVOT_ROW_HEADER_KEY },
-    ...rowDimensions,
-  ]);
+  const measureLevel = {
+    label: m.dashboard_measures(),
+    name: PIVOT_ROW_HEADER_KEY,
+  };
+  const nestedLabel = getRowNestedLabel(
+    hasMeasuresLast(config)
+      ? [...rowDimensions, measureLevel]
+      : [measureLevel, ...rowDimensions],
+  );
   const hasNestedDimensions = rowDimensions.length > 0;
+  // The row dimension of a row's depth, as an index into rowDimensions
+  const dimensionIndex = (depth: number) => {
+    const dimension = getRowDimensionForDepth(config, depth);
+    return dimension === undefined ? -1 : rowDimensionNames.indexOf(dimension);
+  };
 
   return [
     {
@@ -700,7 +713,7 @@ function getMeasureRowHeaderColumnDefs(
 
         // Handle Show More button
         if (value === SHOW_MORE_BUTTON) {
-          const dimension = rowDimensions[row.depth - 1];
+          const dimension = rowDimensions[dimensionIndex(row.depth)];
           const currentLimit = row.original.__currentLimit as number;
           return cellComponent(PivotShowMoreCell, {
             row,
@@ -711,7 +724,8 @@ function getMeasureRowHeaderColumnDefs(
           });
         }
 
-        if (row.depth === 0) {
+        const dimensionDepth = dimensionIndex(row.depth);
+        if (dimensionDepth === -1) {
           return cellComponent(PivotExpandableCell, {
             value: measureLabels.get(value) ?? value,
             row,
@@ -719,7 +733,6 @@ function getMeasureRowHeaderColumnDefs(
           });
         }
 
-        const dimensionDepth = row.depth - 1;
         const formattedDimensionValue = formatDimensionValue(
           value,
           dimensionDepth,
@@ -772,7 +785,8 @@ function getMeasureLeafColumnDefs(
 /**
  * The leaf columns of a pivot with measures on rows: one per value slot. The
  * cells format with the measure of their row, so the columns carry no measure
- * of their own.
+ * of their own. A row without a measure, the dimension rows above the measure
+ * rows when the measures are last, has no values and leaves its cells blank.
  */
 function getRowMeasureSlotColumnDefs(
   config: PivotDataStoreConfig,
@@ -798,7 +812,9 @@ function getRowMeasureSlotColumnDefs(
             ? undefined
             : measuresByName.get(`${rowMeasure}${slot.suffix}`);
         if (!measure) {
-          return cellComponent(PivotMeasureCell, { isShowMoreRow: isShowMore });
+          return cellComponent(PivotMeasureCell, {
+            isShowMoreRow: isShowMore || rowMeasure === undefined,
+          });
         }
         return renderMeasureCell(
           measure,

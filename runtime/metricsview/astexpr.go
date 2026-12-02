@@ -90,6 +90,7 @@ func (b *sqlExprBuilder) writeSubquery(sub *Subquery) error {
 		Measures:            sub.Measures,
 		PivotOn:             nil,
 		PivotMeasuresOnRows: false,
+		PivotMeasuresLast:   false,
 		Spine:               nil,
 		Sort:                nil,
 		TimeRange:           outer.TimeRange,

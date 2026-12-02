@@ -554,24 +554,29 @@ const expectedFlatTable = [
   [],
 ];
 
+// Drops the chip in the middle of the zone, or in front of `beforeChip`.
 async function dragPivotChip(
   page: Page,
   chip: Locator,
   targetZone: Locator,
+  beforeChip?: Locator,
 ): Promise<void> {
   await chip.waitFor({ state: "visible" });
   await targetZone.waitFor({ state: "visible" });
 
   const chipBox = await chip.boundingBox();
   const zoneBox = await targetZone.boundingBox();
+  const beforeBox = beforeChip ? await beforeChip.boundingBox() : undefined;
 
-  if (!chipBox || !zoneBox) {
+  if (!chipBox || !zoneBox || beforeBox === null) {
     throw new Error("Missing bounding box for drag operation");
   }
 
   const startX = chipBox.x + chipBox.width / 2;
   const startY = chipBox.y + chipBox.height / 2;
-  const endX = zoneBox.x + zoneBox.width / 2;
+  const endX = beforeBox
+    ? beforeBox.x + beforeBox.width / 4
+    : zoneBox.x + zoneBox.width / 2;
   const endY = zoneBox.y + zoneBox.height / 2;
 
   await page.mouse.move(startX, startY);
@@ -901,6 +906,21 @@ const expectedMeasuresOnRowsExpanded = [
   [], // dummy row added for virtualization
 ];
 
+// A row dimension in front of the measures puts them after it: every publisher
+// lists the measures, which need no expanding. Only the first publishers are
+// compared; the rest fix the row count.
+const expectedMeasuresLast = [
+  [], // dummy row added for virtualization
+  ["null", ""],
+  ["Total records", "32.9k"],
+  ["Sum of Bid Price", "98.8k"],
+  ["Facebook", ""],
+  ["Total records", "19.3k"],
+  ["Sum of Bid Price", "57.8k"],
+  ...Array.from({ length: 9 }, () => []),
+  [], // dummy row added for virtualization
+];
+
 test.describe("pivot with measures on rows", () => {
   test.use({ project: "AdBids" });
 
@@ -939,6 +959,12 @@ test.describe("pivot with measures on rows", () => {
     await page.locator("td").filter({ hasText: "Total records" }).click();
     await expect(page.locator(".status.running")).toHaveCount(0);
     await validateTableContents(page, "table", expectedMeasuresOnRowsExpanded);
+
+    // A dimension dragged in front of the measures puts them after it
+    await dragPivotChip(page, publisher, rowZone, totalRecords);
+    await expect(page.locator(".status.running")).toHaveCount(0);
+    await expect(page).toHaveURL(/rows=publisher%2Ctotal_records%2Cbid_price/);
+    await validateTableContents(page, "table", expectedMeasuresLast, 7);
 
     // The toolbar control moves the measures back into the columns
     await page

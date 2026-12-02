@@ -4093,6 +4093,10 @@ definitions:
         type: string
         enum: ["columns", "rows"]
         description: Where the measures go. "columns" (default) gives every measure a column under each column value; "rows" makes every measure a row, with the row dimensions nested below it and the totals column showing each measure's grand total. A pivot with measures on rows has no totals row.
+      measures_position:
+        type: string
+        enum: ["first", "last"]
+        description: With `measures_on` "rows", where the measures sit among the row levels. "first" (default) makes each measure an outermost row with the row dimensions nested below it; "last" lists the measures under each row of the last row dimension.
       time_column_order:
         type: string
         enum: ["asc", "desc"]

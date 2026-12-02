@@ -101,6 +101,7 @@ func ProtoToExportQuery(q *runtimev1.Query, claims *runtime.SecurityClaims, limi
 			Offset:              r.Offset,
 			PivotOn:             r.PivotOn,
 			PivotMeasuresOnRows: r.PivotMeasuresOnRows,
+			PivotMeasuresLast:   r.PivotMeasuresLast,
 			ConditionalFormats:  r.ConditionalFormats,
 			SecurityClaims:      claims,
 			Aliases:             r.Aliases,

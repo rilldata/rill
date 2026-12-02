@@ -171,6 +171,11 @@ export const PIVOT_MEASURES_ON: readonly PivotMeasuresOn[] = [
   "rows",
 ];
 
+// Where the measures go among the row levels when they are on rows: in front
+// of the row dimensions (the default), or after them, with the measures of
+// each row dimension value listed under it.
+export type PivotMeasuresPosition = "first" | "last";
+
 export interface PivotSpec
   extends ComponentCommonProperties,
     ComponentFilterProperties,
@@ -182,6 +187,9 @@ export interface PivotSpec
   adhoc_measures?: EphemeralMeasureSpec[];
   // Where the measures go; "columns" when omitted.
   measures_on?: PivotMeasuresOn;
+  // With measures on rows, whether they come before or after the row
+  // dimensions; "first" when omitted.
+  measures_position?: PivotMeasuresPosition;
   row_dimensions?: PivotFieldEntry[];
   col_dimensions?: PivotFieldEntry[];
   hide_totals_row?: boolean;
@@ -684,6 +692,24 @@ export class PivotCanvasComponent extends BaseCanvasComponent<
               ],
             },
             showInUI: measureCount > 0,
+          },
+          measures_position: {
+            type: "select",
+            label: m.canvas_measures_position_label(),
+            meta: {
+              default: "first",
+              options: [
+                {
+                  value: "first",
+                  label: m.canvas_measures_position_first(),
+                },
+                {
+                  value: "last",
+                  label: m.canvas_measures_position_last(),
+                },
+              ],
+            },
+            showInUI: measuresOnRows && rowDimensionCount > 0,
           },
           col_dimensions: {
             type: "multi_fields_format",

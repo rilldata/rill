@@ -470,6 +470,8 @@ _[object]_ - (no description)
 
   - **`measures_on`** - _[string]_ - Where the measures go. "columns" (default) gives every measure a column under each column value; "rows" makes every measure a row, with the row dimensions nested below it and the totals column showing each measure's grand total. A pivot with measures on rows has no totals row.
 
+  - **`measures_position`** - _[string]_ - With `measures_on` "rows", where the measures sit among the row levels. "first" (default) makes each measure an outermost row with the row dimensions nested below it; "last" lists the measures under each row of the last row dimension.
+
   - **`time_column_order`** - _[string]_ - Order of the time columns in `col_dimensions`, either "asc" (default, oldest first) or "desc" (newest first). Other column dimensions keep their order by the first measure, and the rows keep their own sort (`sort_by`).
 
   - **`hide_totals_row`** - _[boolean]_ - Whether to hide the totals row. Defaults to false.

@@ -2413,6 +2413,11 @@ paths:
                   Optional. Transposes the measures onto rows: the result has one row per non-pivoted dimension combination and measure,
                   a "measure" column (labeled "Measure" in exports) holding the measure's name or display name, and one column per pivoted dimension value
                   (a single "value" column when pivot_on is empty). The comparison measures of a measure become extra columns instead of rows of their own.
+              pivotMeasuresLast:
+                type: boolean
+                description: |-
+                  Optional. With pivot_measures_on_rows, puts the measure after the non-pivoted dimensions:
+                  the "measure" column follows them, and the rows sort by the dimensions before the measure, so each dimension combination lists its measures.
               aliases:
                 type: array
                 items:
@@ -7148,6 +7153,11 @@ definitions:
           Optional. Transposes the measures onto rows: the result has one row per non-pivoted dimension combination and measure,
           a "measure" column (labeled "Measure" in exports) holding the measure's name or display name, and one column per pivoted dimension value
           (a single "value" column when pivot_on is empty). The comparison measures of a measure become extra columns instead of rows of their own.
+      pivotMeasuresLast:
+        type: boolean
+        description: |-
+          Optional. With pivot_measures_on_rows, puts the measure after the non-pivoted dimensions:
+          the "measure" column follows them, and the rows sort by the dimensions before the measure, so each dimension combination lists its measures.
       aliases:
         type: array
         items:

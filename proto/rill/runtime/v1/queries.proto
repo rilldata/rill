@@ -458,6 +458,9 @@ message MetricsViewAggregationRequest {
   // a "measure" column (labeled "Measure" in exports) holding the measure's name or display name, and one column per pivoted dimension value
   // (a single "value" column when pivot_on is empty). The comparison measures of a measure become extra columns instead of rows of their own.
   bool pivot_measures_on_rows = 25;
+  // Optional. With pivot_measures_on_rows, puts the measure after the non-pivoted dimensions:
+  // the "measure" column follows them, and the rows sort by the dimensions before the measure, so each dimension combination lists its measures.
+  bool pivot_measures_last = 26;
   // Optional
   repeated MetricsViewComparisonMeasureAlias aliases = 18;
   // Optional

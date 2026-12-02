@@ -34,6 +34,7 @@ import {
 import { dedupePivotChips } from "../pivot/pivot-chip-utils";
 import { expandKeyDepth } from "../pivot/pivot-expand-keys";
 import {
+  addPivotRowChips,
   getPivotRowLevels,
   placePivotColumns,
   placePivotRows,
@@ -423,10 +424,12 @@ const metricsViewReducers = {
       exploreState.pivot.activeCell = null;
 
       // Measures in the rows put the measures on rows: they form one block in
-      // front of the row dimensions and take the rest of the measures with them
+      // front of the row dimensions or after them, and take the rest of the
+      // measures with them
       const { rows, columns } = placePivotRows(
         dedupePivotChips(value),
         exploreState.pivot.columns,
+        exploreState.pivot.rows,
       );
 
       exploreState.pivot.expanded = keepExpandedRows(
@@ -502,7 +505,11 @@ const metricsViewReducers = {
         // Measures are one axis: adding one to a zone moves them all there
         const placed = rows
           ? placePivotRows(
-              [...exploreState.pivot.rows, value],
+              addPivotRowChips(
+                exploreState.pivot.rows,
+                exploreState.pivot.columns,
+                [value],
+              ),
               exploreState.pivot.columns,
             )
           : placePivotColumns(
@@ -517,7 +524,13 @@ const metricsViewReducers = {
         exploreState.pivot.rows = placed.rows;
         exploreState.pivot.columns = placed.columns;
       } else if (rows) {
-        exploreState.pivot.rows.push(value);
+        // A dimension goes after the row dimensions, before measures that
+        // come last
+        exploreState.pivot.rows = addPivotRowChips(
+          exploreState.pivot.rows,
+          exploreState.pivot.columns,
+          [value],
+        );
       } else {
         exploreState.pivot.columns.push(value);
       }

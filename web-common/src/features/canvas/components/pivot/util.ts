@@ -266,6 +266,9 @@ export function processPivot(
     searchText: "",
     isFlat: false,
     measuresOnRows: $tableSpec.measures_on === "rows",
+    measuresLast:
+      $tableSpec.measures_on === "rows" &&
+      $tableSpec.measures_position === "last",
     pivot,
     enableComparison,
     comparisonTime: {

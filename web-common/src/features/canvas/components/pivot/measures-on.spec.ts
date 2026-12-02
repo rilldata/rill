@@ -72,4 +72,18 @@ describe("canvas pivot measures_on", () => {
     expect(config.rowDimensionNames).toEqual(["country"]);
     expect(config.colDimensionNames).toEqual(["ts_rill_TIME_GRAIN_MONTH"]);
   });
+
+  it("puts the measures after the row dimensions with measures_position: last", () => {
+    expect(configFor({ ...spec, measures_on: "rows" }).measuresLast).toBe(
+      false,
+    );
+    expect(
+      configFor({ ...spec, measures_on: "rows", measures_position: "last" })
+        .measuresLast,
+    ).toBe(true);
+    // The position only applies to measures on rows
+    expect(configFor({ ...spec, measures_position: "last" }).measuresLast).toBe(
+      false,
+    );
+  });
 });

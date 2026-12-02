@@ -17,6 +17,8 @@
   } from "@rilldata/web-common/features/dashboards/pivot/pivot-constants";
   import {
     getRowLevelKeys,
+    hasMeasureSubRows,
+    hasMeasuresLast,
     hasMeasuresOnRows,
   } from "@rilldata/web-common/features/dashboards/pivot/pivot-row-levels";
   import { NUM_ROWS_PER_PAGE } from "@rilldata/web-common/features/dashboards/pivot/pivot-infinite-scroll";
@@ -43,8 +45,9 @@
     type TableOptions,
     createRow,
     createSvelteTable,
+    expandRows,
     getCoreRowModel,
-    getExpandedRowModel,
+    memo,
   } from "tanstack-table-8-svelte-5";
   import NestedTable from "./NestedTable.svelte";
   import {
@@ -130,8 +133,9 @@
     [pivotDataStore, pivotState, config],
     ([pivotData, state, cfg]) => {
       const rowDims = cfg.rowDimensionNames;
-      // The levels of a nested table: the measures come first when they are on rows.
+      // The levels of a nested table: the measures come first or last when they are on rows.
       const rowLevels = getRowLevelKeys(cfg);
+      const expanded = state.expanded;
       return {
         // Copy the array: expanded sub-rows are merged into the existing rows
         // in place, and tanstack only rebuilds its row model when the data
@@ -166,12 +170,30 @@
           setPivotExpanded(expanded);
         },
         getSubRows: (row) => row.subRows,
+        // With the measures last, the rows of the last row dimension always
+        // show their measure rows, with no caret to hide them.
+        getIsRowExpanded: (row) =>
+          hasMeasureSubRows(cfg, row.depth) ||
+          expanded === true ||
+          !!expanded[row.id],
+        getRowCanExpand: (row) =>
+          !hasMeasureSubRows(cfg, row.depth) && !!row.subRows?.length,
         onSortingChange: (updater) => {
           const sorting =
             typeof updater === "function" ? updater(state.sorting) : updater;
           setPivotSort(sorting);
         },
-        getExpandedRowModel: getExpandedRowModel(),
+        // Each row, then its sub-rows when getIsRowExpanded says so. tanstack's
+        // getExpandedRowModel expands nothing while the expanded state is
+        // empty, but the measure rows of the measures last show whatever the
+        // state; and tanstack keeps the first row model a table is given, so
+        // this one has to serve both layouts.
+        getExpandedRowModel: (table) =>
+          memo(
+            () => [table.getState().expanded, table.getPreExpandedRowModel()],
+            (_expanded, rowModel) => expandRows(rowModel),
+            { key: false },
+          ),
         getCoreRowModel: getCoreRowModel(),
         enableSortingRemoval: false,
         enableExpanding: true,
@@ -210,13 +232,18 @@
   $: measures = measuresOnRows
     ? getRowMeasureSlotProps($config, measureProps)
     : measureProps;
-  // The row levels: the measures are the first level when they are on rows.
-  $: rowDimensions = [
-    ...(measuresOnRows
-      ? [{ label: m.dashboard_measures(), name: PIVOT_ROW_HEADER_KEY }]
-      : []),
-    ...getDimensionColumnProps($config.rowDimensionNames, $config),
-  ];
+  // The row levels: the measures are the first or the last level when they
+  // are on rows.
+  $: measureLevel = measuresOnRows
+    ? [{ label: m.dashboard_measures(), name: PIVOT_ROW_HEADER_KEY }]
+    : [];
+  $: dimensionLevels = getDimensionColumnProps(
+    $config.rowDimensionNames,
+    $config,
+  );
+  $: rowDimensions = hasMeasuresLast($config)
+    ? [...dimensionLevels, ...measureLevel]
+    : [...measureLevel, ...dimensionLevels];
 
   // Per-measure conditional formatting, with the color domains of
   // computePivotMeasureDomains. The row-totals column is always excluded, and

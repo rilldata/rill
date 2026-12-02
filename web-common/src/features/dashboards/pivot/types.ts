@@ -206,6 +206,9 @@ export interface PivotDataStoreConfig {
   // one row per measure, with the row dimensions nested below it. Only for
   // nested tables; see pivot-row-levels.ts.
   measuresOnRows?: boolean;
+  // With measures on rows, the measures are the innermost row level instead:
+  // each row of the last row dimension lists the measures below it.
+  measuresLast?: boolean;
   // ephemeral measure definitions available to this pivot.
   // Sourced from the explore state in explore dashboards, and from the
   // component spec in canvas table/pivot components.

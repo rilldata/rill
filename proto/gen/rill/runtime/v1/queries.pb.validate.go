@@ -2710,6 +2710,8 @@ func (m *MetricsViewAggregationRequest) validate(all bool) error {
 
 	// no validation rules for PivotMeasuresOnRows
 
+	// no validation rules for PivotMeasuresLast
+
 	for idx, item := range m.GetAliases() {
 		_, _ = idx, item
 

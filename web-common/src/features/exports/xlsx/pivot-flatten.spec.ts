@@ -482,6 +482,55 @@ describe("flattenPivotData", () => {
     expect(table.totals).toBeUndefined();
   });
 
+  it("exports the measure rows under every row of the last row dimension when the measures are last", () => {
+    const lastConfig = config({
+      measuresOnRows: true,
+      measuresLast: true,
+      colDimensionNames: ["device"],
+      pivot: { expanded: {} } as unknown as PivotDataStoreConfig["pivot"],
+    });
+    const measureRow = (
+      measure: string,
+      total: number,
+      cells: [number, number],
+    ): PivotDataRow => ({
+      country: measure,
+      [PIVOT_ROW_HEADER_KEY]: measure,
+      [PIVOT_ROW_MEASURE_KEY]: measure,
+      [PIVOT_ROW_TOTAL_KEY]: total,
+      c0v0m0: cells[0],
+      c0v1m0: cells[1],
+    });
+    const table = flattenPivotData(
+      state(
+        getColumnDefForPivot(
+          lastConfig,
+          { device: ["Mobile", "Desktop"] },
+          { c0v0m0: 1, c0v1m0: 1 },
+        ),
+        [
+          {
+            country: "US",
+            [PIVOT_ROW_HEADER_KEY]: "US",
+            subRows: [
+              measureRow("impressions", 30, [10, 20]),
+              measureRow("ctr", 0.25, [0.2, 0.3]),
+            ],
+          },
+        ],
+      ),
+      lastConfig,
+    );
+
+    // The measure rows show although no row is expanded, as in the table
+    expect(table.rows).toStrictEqual([
+      ["US", null, null, null],
+      ["Impressions", 30, 10, 20],
+      ["CTR", 0.25, 0.2, 0.3],
+    ]);
+    expect(table.columns[0].displayName).toBe("Country > Measures");
+  });
+
   it("labels nested time row headers and types flat time columns", () => {
     const nested = flattenPivotData(
       state(defs.slice(0, 2), [

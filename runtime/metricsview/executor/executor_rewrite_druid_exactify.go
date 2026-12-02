@@ -39,6 +39,7 @@ func (e *Executor) rewriteQueryDruidExactify(ctx context.Context, qry *metricsvi
 		Measures:            nil,
 		PivotOn:             nil,
 		PivotMeasuresOnRows: false,
+		PivotMeasuresLast:   false,
 		Spine:               nil,
 		Sort:                qry.Sort,
 		TimeRange:           qry.TimeRange,
