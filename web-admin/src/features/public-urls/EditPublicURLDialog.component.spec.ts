@@ -11,11 +11,6 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { writable } from "svelte/store";
 import EditPublicURLDialog from "./EditPublicURLDialog.svelte";
 
-// The org query's state, which the tests change while the dialog is open.
-const org = writable<{
-  data?: { organization: { name: string; disablePublicUrls?: boolean } };
-}>({});
-
 const mocks = vi.hoisted(() => ({
   update: vi.fn(),
   invalidate: vi.fn(),
@@ -29,7 +24,6 @@ vi.mock("@rilldata/web-admin/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@rilldata/web-admin/client")>()),
   createAdminServiceUpdateMagicAuthToken: () =>
     writable({ mutateAsync: mocks.update, isPending: false }),
-  createAdminServiceGetOrganization: () => org,
 }));
 vi.mock("@tanstack/svelte-query", () => ({
   useQueryClient: () => ({ invalidateQueries: mocks.invalidate }),
@@ -37,7 +31,6 @@ vi.mock("@tanstack/svelte-query", () => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
-  org.set({ data: { organization: { name: "org" } } });
   vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
   mocks.update.mockResolvedValue({});
   mocks.invalidate.mockResolvedValue(undefined);
@@ -107,50 +100,6 @@ it("removes a password and discards a replacement entered earlier", async () => 
   expect(mocks.update).toHaveBeenCalledWith({
     tokenId: "token",
     data: { removePassword: true },
-  });
-});
-
-it("doesn't offer to remove the password while the org has public URLs turned off", async () => {
-  org.set({ data: { organization: { name: "org", disablePublicUrls: true } } });
-  open(true);
-  expect(screen.queryByRole("switch", { name: "Remove password" })).toBeNull();
-  // A new password can still be set.
-  await fireEvent.input(screen.getByPlaceholderText("Set a new password"), {
-    target: { value: "new password" },
-  });
-  await save();
-  expect(mocks.update).toHaveBeenCalledWith({
-    tokenId: "token",
-    data: { password: "new password" },
-  });
-});
-
-it("waits for the org before offering to remove the password, and drops a removal it no longer offers", async () => {
-  org.set({});
-  open(true);
-  expect(screen.queryByRole("switch", { name: "Remove password" })).toBeNull();
-
-  org.set({ data: { organization: { name: "org" } } });
-  await fireEvent.click(
-    await screen.findByRole("switch", { name: "Remove password" }),
-  );
-  org.set({ data: { organization: { name: "org", disablePublicUrls: true } } });
-  await waitFor(() =>
-    expect(
-      screen.queryByRole("switch", { name: "Remove password" }),
-    ).toBeNull(),
-  );
-  expect(
-    screen.getByPlaceholderText("Set a new password").hasAttribute("disabled"),
-  ).toBe(false);
-
-  await fireEvent.input(screen.getByLabelText("Label"), {
-    target: { value: "Renamed" },
-  });
-  await save();
-  expect(mocks.update).toHaveBeenCalledWith({
-    tokenId: "token",
-    data: { displayName: "Renamed" },
   });
 });
 

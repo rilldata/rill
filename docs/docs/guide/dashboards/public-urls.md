@@ -108,26 +108,3 @@ In scripts, where there is no terminal to prompt on, the password is read from s
 printenv PUBLIC_URL_PASSWORD | rill public-url create <project-name> <explore> --password
 ```
 
-## Turning off public URLs for an organization
-
-Organization admins can stop anyone from creating public URLs in the organization's projects. Turn off **Allow new public URLs** on the Organization settings page, or use the CLI:
-
-```
-rill org edit --disable-public-urls
-```
-
-While public URLs are turned off:
-
-- The `Share` button on dashboards no longer offers `Create public URL`.
-- `rill public-url create` and the API refuse to create new public URLs.
-- Public URLs that already exist keep working. They stay listed on each project's public URLs settings page and in `rill public-url list`, where you can delete them (see [How to manage public URLs](#how-to-manage-public-urls)). You can still rename them or set a new password, but you can't remove a password, since that would open the URL to anyone with the link.
-
-Links in the emails of [scheduled reports](/guide/reports/exports) and [alerts](/guide/alerts) are not public URLs and are not affected.
-
-To allow public URLs again, turn the setting back on or run:
-
-```
-rill org edit --disable-public-urls=false
-```
-
-To hide the public URL option in a single project instead, set the `hidePublicUrl` [feature flag](/developers/build/project-configuration#feature-flags) in its `rill.yaml`. The feature flag only hides the option in that project's dashboards; it does not stop the CLI or the API from creating public URLs.

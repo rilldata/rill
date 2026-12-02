@@ -9425,7 +9425,6 @@ export function createAdminServiceListMagicAuthTokens<
 
 /**
  * @summary IssueMagicAuthToken creates a "magic" auth token that provides limited access to a specific filtered dashboard in a specific project.
-It fails with FailedPrecondition when the project's org has turned off public URLs (see Organization.disable_public_urls).
  */
 export const adminServiceIssueMagicAuthToken = (
   org: string,
@@ -9488,7 +9487,6 @@ export type AdminServiceIssueMagicAuthTokenMutationError = RpcStatus;
 
 /**
  * @summary IssueMagicAuthToken creates a "magic" auth token that provides limited access to a specific filtered dashboard in a specific project.
-It fails with FailedPrecondition when the project's org has turned off public URLs (see Organization.disable_public_urls).
  */
 export const createAdminServiceIssueMagicAuthToken = <
   TError = RpcStatus,

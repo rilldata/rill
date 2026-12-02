@@ -73,7 +73,6 @@ func (w *SubscriptionCancellationCheckWorker) Work(ctx context.Context, job *riv
 			DefaultProjectRoleID:                org.DefaultProjectRoleID,
 			DefaultProvisioner:                  org.DefaultProvisioner,
 			DisableProjectDomainAccess:          nil,
-			DisablePublicURLs:                   nil,
 			QuotaProjects:                       0,
 			QuotaDeployments:                    0,
 			QuotaSlotsTotal:                     0,

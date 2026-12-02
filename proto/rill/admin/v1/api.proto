@@ -1127,7 +1127,6 @@ service AdminService {
   }
 
   // IssueMagicAuthToken creates a "magic" auth token that provides limited access to a specific filtered dashboard in a specific project.
-  // It fails with FailedPrecondition when the project's org has turned off public URLs (see Organization.disable_public_urls).
   rpc IssueMagicAuthToken(IssueMagicAuthTokenRequest) returns (IssueMagicAuthTokenResponse) {
     option (google.api.http) = {
       post: "/v1/orgs/{org}/projects/{project}/tokens/magic",
@@ -1545,7 +1544,6 @@ message UpdateOrganizationRequest {
   optional string default_project_role = 8;
   optional string billing_email = 4 [(validate.rules).string.email = true];
   optional bool disable_project_domain_access = 19;
-  optional bool disable_public_urls = 20;
   // Reserved for backwards compatibility (default_provisioner, which is now only settable via SudoUpdateOrganizationDefaultProvisioner)
   reserved 10;
 }
@@ -2986,7 +2984,6 @@ message UpdateMagicAuthTokenRequest {
   // New password (at least 8 characters, at most 72 UTF-8 bytes). Replaces the existing password and invalidates existing sessions. Unchanged if not set.
   optional string password = 3;
   // Removes the password. Can't be combined with password.
-  // Fails with FailedPrecondition when the project's org has turned off public URLs (see Organization.disable_public_urls).
   bool remove_password = 4;
 }
 
@@ -3722,9 +3719,6 @@ message Organization {
   // When true, project admins can't add new email domain access rules to the org's projects (see CreateProjectWhitelistedDomain).
   // Rules a project already has keep adding users.
   bool disable_project_domain_access = 20;
-  // When true, new public URLs (magic auth tokens) can't be created in the org's projects (see IssueMagicAuthToken).
-  // Public URLs that already exist keep working.
-  bool disable_public_urls = 21;
   string default_provisioner = 19;
   OrganizationQuotas quotas = 4;
   string billing_customer_id = 7;

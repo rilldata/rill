@@ -177,28 +177,19 @@ func testOrganizations(t *testing.T, db database.DB) {
 	require.NoError(t, err)
 	require.Equal(t, "", org.DefaultProvisioner)
 
-	// Check that DisableProjectDomainAccess and DisablePublicURLs are only changed when set
-	disable := true
+	// Check that DisableProjectDomainAccess is only changed when set
+	disableProjectDomainAccess := true
 	org, err = db.UpdateOrganization(ctx, org.ID, &database.UpdateOrganizationOptions{
 		Name:                       org.Name,
-		DisableProjectDomainAccess: &disable,
+		DisableProjectDomainAccess: &disableProjectDomainAccess,
 	})
 	require.NoError(t, err)
 	require.True(t, org.DisableProjectDomainAccess)
-	require.False(t, org.DisablePublicURLs)
-	org, err = db.UpdateOrganization(ctx, org.ID, &database.UpdateOrganizationOptions{
-		Name:              org.Name,
-		DisablePublicURLs: &disable,
-	})
-	require.NoError(t, err)
-	require.True(t, org.DisableProjectDomainAccess)
-	require.True(t, org.DisablePublicURLs)
 	org, err = db.UpdateOrganization(ctx, org.ID, &database.UpdateOrganizationOptions{
 		Name: org.Name,
 	})
 	require.NoError(t, err)
 	require.True(t, org.DisableProjectDomainAccess)
-	require.True(t, org.DisablePublicURLs)
 
 	err = db.DeleteOrganization(ctx, org.Name)
 	require.NoError(t, err)

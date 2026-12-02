@@ -1536,11 +1536,6 @@ components:
                         When true, project admins can't add new email domain access rules to the org's projects (see CreateProjectWhitelistedDomain).
                         Rules a project already has keep adding users.
                     type: boolean
-                disablePublicUrls:
-                    description: |-
-                        When true, new public URLs (magic auth tokens) can't be created in the org's projects (see IssueMagicAuthToken).
-                        Public URLs that already exist keep working.
-                    type: boolean
                 displayName:
                     type: string
                 faviconUrl:
@@ -2881,8 +2876,6 @@ paths:
                                 description:
                                     type: string
                                 disableProjectDomainAccess:
-                                    type: boolean
-                                disablePublicUrls:
                                     type: boolean
                                 displayName:
                                     type: string

@@ -1620,10 +1620,6 @@ func (m *UpdateOrganizationRequest) validate(all bool) error {
 		// no validation rules for DisableProjectDomainAccess
 	}
 
-	if m.DisablePublicUrls != nil {
-		// no validation rules for DisablePublicUrls
-	}
-
 	if len(errors) > 0 {
 		return UpdateOrganizationRequestMultiError(errors)
 	}
@@ -48196,8 +48192,6 @@ func (m *Organization) validate(all bool) error {
 	// no validation rules for DefaultProjectRoleId
 
 	// no validation rules for DisableProjectDomainAccess
-
-	// no validation rules for DisablePublicUrls
 
 	// no validation rules for DefaultProvisioner
 

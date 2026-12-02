@@ -791,11 +791,6 @@ export class UpdateOrganizationRequest extends Message<UpdateOrganizationRequest
    */
   disableProjectDomainAccess?: boolean;
 
-  /**
-   * @generated from field: optional bool disable_public_urls = 20;
-   */
-  disablePublicUrls?: boolean;
-
   constructor(data?: PartialMessage<UpdateOrganizationRequest>) {
     super();
     proto3.util.initPartial(data, this);
@@ -815,7 +810,6 @@ export class UpdateOrganizationRequest extends Message<UpdateOrganizationRequest
     { no: 8, name: "default_project_role", kind: "scalar", T: 9 /* ScalarType.STRING */, opt: true },
     { no: 4, name: "billing_email", kind: "scalar", T: 9 /* ScalarType.STRING */, opt: true },
     { no: 19, name: "disable_project_domain_access", kind: "scalar", T: 8 /* ScalarType.BOOL */, opt: true },
-    { no: 20, name: "disable_public_urls", kind: "scalar", T: 8 /* ScalarType.BOOL */, opt: true },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): UpdateOrganizationRequest {
@@ -11927,7 +11921,6 @@ export class UpdateMagicAuthTokenRequest extends Message<UpdateMagicAuthTokenReq
 
   /**
    * Removes the password. Can't be combined with password.
-   * Fails with FailedPrecondition when the project's org has turned off public URLs (see Organization.disable_public_urls).
    *
    * @generated from field: bool remove_password = 4;
    */
@@ -17708,14 +17701,6 @@ export class Organization extends Message<Organization> {
   disableProjectDomainAccess = false;
 
   /**
-   * When true, new public URLs (magic auth tokens) can't be created in the org's projects (see IssueMagicAuthToken).
-   * Public URLs that already exist keep working.
-   *
-   * @generated from field: bool disable_public_urls = 21;
-   */
-  disablePublicUrls = false;
-
-  /**
    * @generated from field: string default_provisioner = 19;
    */
   defaultProvisioner = "";
@@ -17779,7 +17764,6 @@ export class Organization extends Message<Organization> {
     { no: 10, name: "custom_domain", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 16, name: "default_project_role_id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 20, name: "disable_project_domain_access", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
-    { no: 21, name: "disable_public_urls", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
     { no: 19, name: "default_provisioner", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 4, name: "quotas", kind: "message", T: OrganizationQuotas },
     { no: 7, name: "billing_customer_id", kind: "scalar", T: 9 /* ScalarType.STRING */ },

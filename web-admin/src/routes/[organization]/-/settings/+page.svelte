@@ -7,8 +7,7 @@
   import LogoSettings from "@rilldata/web-admin/features/organizations/settings/LogoSettings.svelte";
   import OrgNameSettings from "@rilldata/web-admin/features/organizations/settings/OrgNameSettings.svelte";
   import OrgDomainAllowListSettings from "@rilldata/web-admin/features/organizations/settings/OrgDomainAllowListSettings.svelte";
-  import OrgAllowSettingSwitch from "@rilldata/web-admin/features/organizations/settings/OrgAllowSettingSwitch.svelte";
-  import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
+  import OrgProjectDomainAccessSettings from "@rilldata/web-admin/features/organizations/settings/OrgProjectDomainAccessSettings.svelte";
   import type { PageData } from "./$types";
 
   export let data: PageData;
@@ -28,20 +27,7 @@
 <LogoSettings {organization} {organizationLogoUrl} {organizationLogoDarkUrl} />
 <FaviconSettings {organization} {organizationFaviconUrl} />
 <OrgDomainAllowListSettings {organization} />
-<OrgAllowSettingSwitch
-  {organization}
-  setting="disableProjectDomainAccess"
-  title={m.settings_project_domain_access_title()}
-  description={m.settings_project_domain_access_description()}
-  learnMoreHref="https://docs.rilldata.com/guide/administration/users-and-access/user-management#project-domain-access"
-/>
-<OrgAllowSettingSwitch
-  {organization}
-  setting="disablePublicUrls"
-  title={m.settings_public_urls_title()}
-  description={m.settings_public_urls_description()}
-  learnMoreHref="https://docs.rilldata.com/guide/dashboards/public-urls#turning-off-public-urls-for-an-organization"
-/>
+<OrgProjectDomainAccessSettings {organization} />
 
 <DangerZone>
   <DeleteOrg {organization} />

@@ -19,7 +19,6 @@ rill org edit [<org-name>] [flags]
       --default-project-role string     Default role for members on new projects (options: admin, editor, viewer, none)
       --billing-email string            Billing email
       --disable-project-domain-access   Stop project admins from adding new email domain access rules; existing rules keep working (set to false to allow new rules again)
-      --disable-public-urls             Stop anyone from creating new public URLs in the org's projects; existing public URLs keep working until deleted (set to false to allow them again)
 ```
 
 ### Global flags

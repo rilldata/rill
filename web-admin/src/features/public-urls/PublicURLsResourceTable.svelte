@@ -21,13 +21,8 @@
   let {
     data,
     onDelete,
-    publicURLsDisabled = false,
-  }: {
-    data: PublicURLRow[];
-    onDelete: (deletedTokenId: string) => void;
-    // The org has turned off public URLs, so the empty state doesn't point to the Share button.
-    publicURLsDisabled?: boolean;
-  } = $props();
+  }: { data: PublicURLRow[]; onDelete: (deletedTokenId: string) => void } =
+    $props();
 
   const searchTextStore = new InMemoryRuneStore<string>("");
 
@@ -124,9 +119,7 @@
           message={m.public_url_no_urls_title()}
         >
           <span slot="action">
-            {#if !publicURLsDisabled}
-              {m.public_url_no_urls_empty()}
-            {/if}
+            {m.public_url_no_urls_empty()}
           </span>
         </ResourceListEmptyState>
       {:else}
