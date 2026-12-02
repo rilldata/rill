@@ -470,6 +470,13 @@ export class Instance extends Message$1<Instance> {
   aiConnector = "";
 
   /**
+   * SMTP connector that sends report and alert emails (`email_connector` in rill.yaml). If empty, Rill's sender is used.
+   *
+   * @generated from field: string email_connector = 29;
+   */
+  emailConnector = "";
+
+  /**
    * @generated from field: google.protobuf.Timestamp created_on = 11;
    */
   createdOn?: Timestamp;
@@ -551,6 +558,7 @@ export class Instance extends Message$1<Instance> {
     { no: 4, name: "repo_connector", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 19, name: "admin_connector", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 21, name: "ai_connector", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 29, name: "email_connector", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 11, name: "created_on", kind: "message", T: Timestamp },
     { no: 12, name: "updated_on", kind: "message", T: Timestamp },
     { no: 10, name: "connectors", kind: "message", T: Connector, repeated: true },

@@ -542,6 +542,8 @@ message Instance {
   string repo_connector = 4;
   string admin_connector = 19;
   string ai_connector = 21;
+  // SMTP connector that sends report and alert emails (`email_connector` in rill.yaml). If empty, Rill's sender is used.
+  string email_connector = 29;
   google.protobuf.Timestamp created_on = 11;
   google.protobuf.Timestamp updated_on = 12;
   repeated Connector connectors = 10;

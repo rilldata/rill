@@ -32,6 +32,14 @@ func New(sender Sender) *Client {
 	}
 }
 
+// WithSender returns a client that sends emails with the given sender instead of the client's own.
+func (c *Client) WithSender(sender Sender) *Client {
+	return &Client{
+		Sender:    sender,
+		templates: c.templates,
+	}
+}
+
 type ScheduledReport struct {
 	ToEmail            string
 	ToName             string

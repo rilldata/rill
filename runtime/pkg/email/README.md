@@ -22,6 +22,8 @@ We currently have just one template:
 
 A `Sender` delivers composed emails. The runtime and admin service send through one SMTP sender configured with `RILL_RUNTIME_EMAIL_SMTP_*` (or a console sender in development).
 Projects can also send report and alert emails through their own SMTP server with an `smtp` connector (`runtime/drivers/smtp`), which uses the same SMTP sender.
+`Runtime.EmailClient` picks the sender for a report or alert: a connector passed by the caller, else the connector named by `email_connector` in rill.yaml, else the runtime's sender.
+It doesn't fall back to the runtime's sender when the connector fails, and `Client.WithSender` reuses the parsed templates for the connector's sender.
 
 `SMTPOptions.TLSMode` sets how the connection is encrypted: required STARTTLS, implicit TLS, none (local test servers only), or STARTTLS when the server offers it (the default, used by Rill's own sender).
 Send errors are returned as `*SMTPError`, which names the step of the SMTP conversation that failed (connect, TLS, login, sender, recipient or data).

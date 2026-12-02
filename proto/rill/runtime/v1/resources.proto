@@ -735,9 +735,26 @@ message ReportExecution {
   bool adhoc = 1;
   string error_message = 2;
   repeated string warnings = 6;
+  // Result of sending the report through each of its channels.
+  repeated NotificationDelivery deliveries = 7;
   google.protobuf.Timestamp report_time = 3;
   google.protobuf.Timestamp started_on = 4;
   google.protobuf.Timestamp finished_on = 5;
+}
+
+// NotificationDelivery is the result of sending a report's or alert's notifications through one channel.
+message NotificationDelivery {
+  // Channel the notifications were sent through: "email" or "slack".
+  string channel = 1;
+  // Connector the notifications were sent through.
+  // For emails, it's the SMTP connector (empty when they were sent with Rill's sender).
+  string connector = 2;
+  // Number of recipients the notifications were for. Only set for emails.
+  uint32 recipient_count = 3;
+  // Number of recipients the notifications were sent to. Only set for emails.
+  uint32 sent_count = 4;
+  // Error that stopped the notifications from being sent through the channel. Empty if they were sent.
+  string error_message = 5;
 }
 
 message Alert {
@@ -796,6 +813,8 @@ message AlertExecution {
   bool adhoc = 1;
   AssertionResult result = 2;
   bool sent_notifications = 3;
+  // Result of sending the alert's notifications through each of its channels, if it sent any.
+  repeated NotificationDelivery deliveries = 8;
   google.protobuf.Timestamp execution_time = 4;
   google.protobuf.Timestamp started_on = 5;
   google.protobuf.Timestamp finished_on = 6;

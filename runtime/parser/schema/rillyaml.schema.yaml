@@ -22,6 +22,9 @@ allOf:
       ai_connector:
         type: string
         description: Specifies the default AI connector for the project. Defaults to Rill's internal AI connector if not set.
+      email_connector:
+        type: string
+        description: Specifies the SMTP connector that sends the project's report and alert emails, so they come from your own domain. Defaults to Rill's sender if not set. See [SMTP connector](/developers/build/connectors/services/smtp).
       ai_instructions:
         type: string
         description: Extra instructions for LLM/AI features. Used to guide natural language question answering and routing.

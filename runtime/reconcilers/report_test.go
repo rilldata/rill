@@ -4,8 +4,11 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"net/http"
+	"net/http/httptest"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -835,6 +838,138 @@ func requireEmbedOpenPayload(t *testing.T, body string) *embedopen.Payload {
 	return p
 }
 
+func TestReportEmailConnector(t *testing.T) {
+	smtpCfg := testruntime.AcquireConnector(t, "mailpit")
+	smtpConnector := func(password string) string {
+		return fmt.Sprintf(`
+type: connector
+driver: smtp
+host: %s
+port: %s
+username: %s
+password: %s
+tls_mode: none
+from: reports@acme.com
+from_name: Acme Analytics
+`, smtpCfg["host"], smtpCfg["port"], smtpCfg["username"], password)
+	}
+
+	// Slack posts go to a webhook on a local server, so the test can check that they still go out when emails fail
+	var slackPosts atomic.Int32
+	webhook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		slackPosts.Add(1)
+	}))
+	t.Cleanup(webhook.Close)
+
+	rt, id := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{
+		AdminService: &creatorModeAdmin{userAttrs: map[string]map[string]any{"owner": {}}},
+		Files: map[string]string{
+			"rill.yaml":                   "email_connector: acme_smtp\n",
+			"connectors/acme_smtp.yaml":   smtpConnector(smtpCfg["password"].(string)),
+			"connectors/broken_smtp.yaml": smtpConnector("wrong"),
+			"models/bar.sql":              "SELECT '2024-01-01T00:00:00Z'::TIMESTAMP AS __time, 'Denmark' AS country",
+			"metrics/mv1.yaml": `
+version: 1
+type: metrics_view
+model: bar
+timeseries: __time
+dimensions:
+- column: country
+measures:
+- name: total
+  expression: count(*)
+`,
+			"reports/r1.yaml": fmt.Sprintf(`
+type: report
+display_name: Weekly spend
+query:
+  name: MetricsViewAggregation
+  args:
+    metrics_view: mv1
+    dimensions:
+    - name: country
+    measures:
+    - name: total
+export:
+  format: csv
+notify:
+  email:
+    recipients:
+    - user_1@example.com
+    - user_2@example.com
+  slack:
+    webhooks:
+    - %s
+annotations:
+  admin_owner_user_id: owner
+  web_open_mode: creator
+`, webhook.URL),
+		},
+	})
+	// The broken connector fails its connection check
+	testruntime.RequireReconcileState(t, rt, id, 6, 1, 0)
+	testruntime.RequireReconcileErrorContains(t, rt, id, runtime.ResourceKindConnector, "broken_smtp", "rejected the login")
+
+	rillSender := rt.Email.Sender.(*email.TestSender)
+	report := &runtimev1.ResourceName{Kind: runtime.ResourceKindReport, Name: "r1"}
+	lastExecution := func() *runtimev1.ReportExecution {
+		r := testruntime.GetResource(t, rt, id, runtime.ResourceKindReport, "r1")
+		return r.GetReport().State.ExecutionHistory[0]
+	}
+
+	// Emails go through the connector set as email_connector, without Rill's BCC
+	testruntime.RefreshAndWait(t, rt, id, report)
+	e := lastExecution()
+	require.Empty(t, e.ErrorMessage)
+	require.Len(t, e.Deliveries, 2)
+	require.Equal(t, "email", e.Deliveries[0].Channel)
+	require.Equal(t, "acme_smtp", e.Deliveries[0].Connector)
+	require.EqualValues(t, 2, e.Deliveries[0].RecipientCount)
+	require.EqualValues(t, 2, e.Deliveries[0].SentCount)
+	require.Empty(t, e.Deliveries[0].ErrorMessage)
+	require.Equal(t, "slack", e.Deliveries[1].Channel)
+	require.Empty(t, e.Deliveries[1].ErrorMessage)
+	msgs := testruntime.MailpitMessages(t, smtpCfg)
+	require.Len(t, msgs, 2)
+	var recipients []string
+	for _, m := range msgs {
+		require.Equal(t, testruntime.MailpitAddress{Name: "Acme Analytics", Address: "reports@acme.com"}, m.From)
+		require.Empty(t, m.Bcc)
+		require.True(t, strings.HasPrefix(m.Subject, "Weekly spend"))
+		recipients = append(recipients, m.To[0].Address)
+	}
+	require.ElementsMatch(t, []string{"user_1@example.com", "user_2@example.com"}, recipients)
+	require.Empty(t, rillSender.Emails)
+	require.EqualValues(t, 1, slackPosts.Load())
+
+	// When the connector fails, the run fails without falling back to Rill's sender, and Slack still gets the report
+	testruntime.PutFiles(t, rt, id, map[string]string{"rill.yaml": "email_connector: broken_smtp\n"})
+	testruntime.ReconcileParserAndWait(t, rt, id)
+	testruntime.RefreshAndWait(t, rt, id, report)
+	e = lastExecution()
+	require.Contains(t, e.ErrorMessage, `failed to send email to "user_1@example.com" through "broken_smtp": the SMTP server rejected the login`)
+	require.Len(t, e.Deliveries, 2)
+	require.Equal(t, "broken_smtp", e.Deliveries[0].Connector)
+	require.EqualValues(t, 2, e.Deliveries[0].RecipientCount)
+	require.EqualValues(t, 0, e.Deliveries[0].SentCount)
+	require.Contains(t, e.Deliveries[0].ErrorMessage, "the SMTP server rejected the login")
+	require.Empty(t, e.Deliveries[1].ErrorMessage)
+	require.Len(t, testruntime.MailpitMessages(t, smtpCfg), 2)
+	require.Empty(t, rillSender.Emails)
+	require.EqualValues(t, 2, slackPosts.Load())
+
+	// Without email_connector, emails go through Rill's sender
+	testruntime.PutFiles(t, rt, id, map[string]string{"rill.yaml": ""})
+	testruntime.ReconcileParserAndWait(t, rt, id)
+	testruntime.RefreshAndWait(t, rt, id, report)
+	e = lastExecution()
+	require.Empty(t, e.ErrorMessage)
+	require.Equal(t, "", e.Deliveries[0].Connector)
+	require.EqualValues(t, 2, e.Deliveries[0].SentCount)
+	require.Len(t, rillSender.Emails, 2)
+	require.Len(t, testruntime.MailpitMessages(t, smtpCfg), 2)
+}
+
 // creatorModeAdmin is an admin service that returns report metadata the way the admin service does for reports run as the creator:
 // every recipient's delivery has the user ID and attributes of the report owner,
 // or for reports created from an embed, the attributes of the embed user marked as an embed user's.
@@ -874,6 +1009,16 @@ func (a *creatorModeAdmin) GetReportMetadata(ctx context.Context, reportName, ow
 			RestrictResources: restrict,
 			Resources:         resources,
 			EmbedOwner:        a.embedOwnerEmails[reportName] != "" && strings.EqualFold(recipient, a.embedOwnerEmails[reportName]),
+		}
+	}
+	// Channels such as Slack use the delivery for anonymous recipients, stored under the empty key
+	if anonRecipients {
+		delivery[""] = drivers.ReportDelivery{
+			OpenURL:        "https://example.com/open",
+			ExportURL:      "https://example.com/export",
+			UnsubscribeURL: "https://example.com/unsubscribe",
+			UserID:         userID,
+			UserAttrs:      attrs,
 		}
 	}
 	return &drivers.ReportMetadata{ReportDelivery: delivery}, nil

@@ -4602,6 +4602,12 @@ definitions:
         $ref: '#/definitions/v1AssertionResult'
       sentNotifications:
         type: boolean
+      deliveries:
+        type: array
+        items:
+          type: object
+          $ref: '#/definitions/v1NotificationDelivery'
+        description: Result of sending the alert's notifications through each of its channels, if it sent any.
       executionTime:
         type: string
         format: date-time
@@ -6603,6 +6609,9 @@ definitions:
         type: string
       aiConnector:
         type: string
+      emailConnector:
+        type: string
+        description: SMTP connector that sends report and alert emails (`email_connector` in rill.yaml). If empty, Rill's sender is used.
       createdOn:
         type: string
         format: date-time
@@ -8183,6 +8192,29 @@ definitions:
         type: string
       resolverProperties:
         type: object
+  v1NotificationDelivery:
+    type: object
+    properties:
+      channel:
+        type: string
+        description: 'Channel the notifications were sent through: "email" or "slack".'
+      connector:
+        type: string
+        description: |-
+          Connector the notifications were sent through.
+          For emails, it's the SMTP connector (empty when they were sent with Rill's sender).
+      recipientCount:
+        type: integer
+        format: int64
+        description: Number of recipients the notifications were for. Only set for emails.
+      sentCount:
+        type: integer
+        format: int64
+        description: Number of recipients the notifications were sent to. Only set for emails.
+      errorMessage:
+        type: string
+        description: Error that stopped the notifications from being sent through the channel. Empty if they were sent.
+    description: NotificationDelivery is the result of sending a report's or alert's notifications through one channel.
   v1Notifier:
     type: object
     properties:
@@ -8618,6 +8650,12 @@ definitions:
         type: array
         items:
           type: string
+      deliveries:
+        type: array
+        items:
+          type: object
+          $ref: '#/definitions/v1NotificationDelivery'
+        description: Result of sending the report through each of its channels.
       reportTime:
         type: string
         format: date-time

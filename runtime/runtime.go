@@ -229,6 +229,7 @@ func (r *Runtime) UpdateInstanceWithRillYAML(ctx context.Context, instanceID str
 		inst.AIPrompts[i] = proto.Clone(p).(*runtimev1.AIPrompt)
 	}
 	inst.ProjectAIConnector = rillYAML.AIConnector
+	inst.EmailConnector = rillYAML.EmailConnector
 	inst.Theme = rillYAML.Theme
 
 	return r.EditInstance(ctx, inst, restartController)

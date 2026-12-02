@@ -28,6 +28,10 @@ _[object]_ - Optional feature flags. Can be specified as a map of feature names 
 
 _[string]_ - Specifies the default AI connector for the project. Defaults to Rill's internal AI connector if not set.
 
+### `email_connector`
+
+_[string]_ - Specifies the SMTP connector that sends the project's report and alert emails, so they come from your own domain. Defaults to Rill's sender if not set. See [SMTP connector](/developers/build/connectors/services/smtp).
+
 ### `ai_instructions`
 
 _[string]_ - Extra instructions for LLM/AI features. Used to guide natural language question answering and routing.

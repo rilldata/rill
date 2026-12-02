@@ -988,6 +988,17 @@ func (r *AlertReconciler) popCurrentExecution(ctx context.Context, self *runtime
 			// TODO: transform email client to notifier
 			case "email":
 				recipients := pbutil.ToSliceString(notifier.Properties.AsMap()["recipients"])
+				delivery := &runtimev1.NotificationDelivery{Channel: "email", RecipientCount: uint32(len(recipients))}
+				current.Deliveries = append(current.Deliveries, delivery)
+
+				// Emails go through the project's email sender (see runtime.EmailClient), with no fallback to Rill's sender if it fails.
+				client, connector, release, err := r.C.Runtime.EmailClient(ctx, r.C.InstanceID, "")
+				delivery.Connector = connector
+				if err != nil {
+					notificationErr = fmt.Errorf("failed to send email: %w", err)
+					delivery.ErrorMessage = notificationErr.Error()
+					break
+				}
 				for _, recipient := range recipients {
 					opts := &email.AlertStatus{
 						ToEmail:            recipient,
@@ -1015,6 +1026,7 @@ func (r *AlertReconciler) popCurrentExecution(ctx context.Context, self *runtime
 						// Use recipient-specific URLs (with magic token)
 						openLink, err := alertOpenLink(recipientURLs.OpenURL, executionTime, aiSessionID)
 						if err != nil {
+							release()
 							return fmt.Errorf("failed to build recipient open url: %w", err)
 						}
 						opts.OpenLink = openLink
@@ -1022,13 +1034,22 @@ func (r *AlertReconciler) popCurrentExecution(ctx context.Context, self *runtime
 						opts.UnsubscribeLink = recipientURLs.UnsubscribeURL
 					}
 
-					err := r.C.Runtime.Email.SendAlertStatus(opts)
+					err := client.SendAlertStatus(opts)
 					if err != nil {
-						notificationErr = fmt.Errorf("failed to send email to %q: %w", recipient, err)
+						if connector != "" {
+							notificationErr = fmt.Errorf("failed to send email to %q through %q: %w", recipient, connector, err)
+						} else {
+							notificationErr = fmt.Errorf("failed to send email to %q: %w", recipient, err)
+						}
+						delivery.ErrorMessage = notificationErr.Error()
 						break
 					}
+					delivery.SentCount++
 				}
+				release()
 			default:
+				delivery := &runtimev1.NotificationDelivery{Channel: notifier.Connector, Connector: notifier.Connector}
+				current.Deliveries = append(current.Deliveries, delivery)
 				err := func() (outErr error) {
 					conn, release, err := r.C.Runtime.AcquireHandle(ctx, r.C.InstanceID, notifier.Connector)
 					if err != nil {
@@ -1065,6 +1086,7 @@ func (r *AlertReconciler) popCurrentExecution(ctx context.Context, self *runtime
 					err = n.SendAlertStatus(msg)
 					if err != nil {
 						notificationErr = fmt.Errorf("failed to send %s notification: %w", notifier.Connector, err)
+						delivery.ErrorMessage = notificationErr.Error()
 					}
 					return nil
 				}()

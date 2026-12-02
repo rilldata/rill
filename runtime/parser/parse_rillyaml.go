@@ -24,6 +24,7 @@ type RillYAML struct {
 	AIPrompts      []*runtimev1.AIPrompt
 	OLAPConnector  string
 	AIConnector    string
+	EmailConnector string
 	Theme          string
 	Connectors     []*ConnectorDef
 	Variables      []*VariableDef
@@ -66,6 +67,8 @@ type rillYAML struct {
 	AIPrompts []AIPromptYAML `yaml:"ai_prompts"`
 	// Connector to use for the AI service
 	AIConnector string `yaml:"ai_connector"`
+	// SMTP connector to send report and alert emails through
+	EmailConnector string `yaml:"email_connector"`
 	// Theme resource name to use for AI-generated charts
 	Theme string `yaml:"theme"`
 	// The project's default OLAP connector to use (can be overridden in the individual resources)
@@ -327,6 +330,7 @@ func (p *Parser) parseRillYAML(ctx context.Context, path string) error {
 		AIInstructions: tmp.AIInstructions,
 		AIPrompts:      aiPrompts,
 		AIConnector:    tmp.AIConnector,
+		EmailConnector: tmp.EmailConnector,
 		Theme:          tmp.Theme,
 		OLAPConnector:  tmp.OLAPConnector,
 		Connectors:     make([]*ConnectorDef, len(tmp.Connectors)),

@@ -921,6 +921,8 @@ func (m *Instance) validate(all bool) error {
 
 	// no validation rules for AiConnector
 
+	// no validation rules for EmailConnector
+
 	if all {
 		switch v := interface{}(m.GetCreatedOn()).(type) {
 		case interface{ ValidateAll() error }:
