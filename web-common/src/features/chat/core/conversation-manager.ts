@@ -1,8 +1,6 @@
+import type { ListConversationsResponse } from "@rilldata/web-common/proto/gen/rill/runtime/v1/api_pb";
 import { queryClient } from "@rilldata/web-common/lib/svelte-query/globalQueryClient";
-import {
-  getRuntimeServiceListConversationsQueryOptions,
-  type V1ListConversationsResponse,
-} from "@rilldata/web-common/runtime-client";
+import { getRuntimeServiceListConversationsQueryOptions } from "@rilldata/web-common/runtime-client";
 import type { ConnectError } from "@connectrpc/connect";
 import type { RuntimeClient } from "@rilldata/web-common/runtime-client/v2";
 import { createQuery, type CreateQueryResult } from "@tanstack/svelte-query";
@@ -103,7 +101,7 @@ export class ConversationManager {
    * Get a reactive query for the list of conversations
    */
   public listConversationsQuery(): CreateQueryResult<
-    V1ListConversationsResponse,
+    ListConversationsResponse,
     ConnectError
   > {
     return createQuery(

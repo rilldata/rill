@@ -1,5 +1,5 @@
+import type { Message } from "@rilldata/web-common/proto/gen/rill/runtime/v1/api_pb";
 import type { Conversation } from "@rilldata/web-common/features/chat/core/conversation.ts";
-import type { V1Message } from "@rilldata/web-common/runtime-client";
 import {
   getMetricsViewAndExploreSpecsQueryOptions,
   type MetricsViewAndExploreSpecs,
@@ -19,6 +19,7 @@ import {
   MessageType,
   ToolName,
 } from "@rilldata/web-common/features/chat/core/types.ts";
+import { getToolCallInput } from "@rilldata/web-common/features/chat/core/utils.ts";
 import { convertMetricsResolverQueryToUrlParams } from "@rilldata/web-common/features/explore-mappers/url-mappers/convert-metrics-resolver-query-to-url-params.ts";
 
 const LEGACY_DASHBOARD_CITATION_URL_PATHNAME_REGEX = /\/-\/open-query\/?$/;
@@ -81,7 +82,7 @@ export function mapMetricsResolverQueryToUrl(
   url: URL,
   pageState: Page,
   { metricsViewSpecsMap, exploreForMetricViewsMap }: MetricsViewAndExploreSpecs,
-  messages: V1Message[],
+  messages: Message[],
 ) {
   let query: MetricsResolverQuery;
   const isLegacyCitationUrl =
@@ -106,12 +107,14 @@ export function mapMetricsResolverQueryToUrl(
     const callId = citationUrlPathnameMatch[1];
     if (!callId) return url.href;
     const callMessage = messages.find((m) => m.id === callId);
-    if (!callMessage?.content?.[0]?.toolCall?.input) return url.href;
+    if (!callMessage) return url.href;
+    const input = getToolCallInput(callMessage);
+    if (!input) return url.href;
     const isMetricsQueryCall =
       callMessage.type === MessageType.CALL &&
       callMessage.tool === ToolName.QUERY_METRICS_VIEW;
     if (!isMetricsQueryCall) return url.href;
-    query = callMessage.content?.[0]?.toolCall?.input;
+    query = input as MetricsResolverQuery;
 
     const resultMessage = messages.find((m) => m.parentId === callId);
     if (resultMessage?.contentData) {
