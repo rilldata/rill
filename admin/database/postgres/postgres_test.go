@@ -47,6 +47,7 @@ func TestPostgres(t *testing.T) {
 	t.Run("TestMembersWithPagination", func(t *testing.T) { testOrgsMembersPagination(t, db) })
 	t.Run("TestUpsertProjectVariable", func(t *testing.T) { testUpsertProjectVariable(t, db) })
 	t.Run("TestConnectorOAuth", func(t *testing.T) { testConnectorOAuth(t, db) })
+	t.Run("TestSlack", func(t *testing.T) { testSlack(t, db) })
 	t.Run("TestEmbedUsers", func(t *testing.T) { testEmbedUsers(t, db) })
 	t.Run("TestEmbedUsersConcurrentUpsert", func(t *testing.T) { testEmbedUsersConcurrentUpsert(t, db) })
 	t.Run("TestManagedGitRepos", func(t *testing.T) { testManagedGitRepos(t, db) })
@@ -602,6 +603,152 @@ func testConnectorOAuth(t *testing.T, db database.DB) {
 	// Deleting a client deletes its tokens
 	require.NoError(t, db.DeleteConnectorOAuthClient(ctx, c2.ID))
 	_, err = db.FindConnectorOAuthToken(ctx, c2.ID, userID)
+	require.ErrorIs(t, err, database.ErrNotFound)
+}
+
+func testSlack(t *testing.T, db database.DB) {
+	ctx := context.Background()
+	conn := db.(*connection)
+
+	user1, err := db.InsertUser(ctx, &database.InsertUserOptions{Email: "slack-user1@example.com"})
+	require.NoError(t, err)
+	user2, err := db.InsertUser(ctx, &database.InsertUserOptions{Email: "slack-user2@example.com"})
+	require.NoError(t, err)
+	org, err := db.InsertOrganization(ctx, &database.InsertOrganizationOptions{Name: "slack-org"})
+	require.NoError(t, err)
+	defer func() { require.NoError(t, db.DeleteOrganization(ctx, org.Name)) }()
+	otherOrg, err := db.InsertOrganization(ctx, &database.InsertOrganizationOptions{Name: "slack-other-org"})
+	require.NoError(t, err)
+	defer func() { require.NoError(t, db.DeleteOrganization(ctx, otherOrg.Name)) }()
+	proj1, err := db.InsertProject(ctx, &database.InsertProjectOptions{OrganizationID: org.ID, Name: "slack-proj1"})
+	require.NoError(t, err)
+	defer func() { require.NoError(t, db.DeleteProject(ctx, proj1.ID)) }()
+	proj2, err := db.InsertProject(ctx, &database.InsertProjectOptions{OrganizationID: org.ID, Name: "slack-proj2"})
+	require.NoError(t, err)
+	defer func() { require.NoError(t, db.DeleteProject(ctx, proj2.ID)) }()
+
+	install := func(orgID, teamID string) (*database.SlackInstallation, error) {
+		return db.UpsertSlackInstallation(ctx, &database.UpsertSlackInstallationOptions{
+			OrgID:             orgID,
+			TeamID:            teamID,
+			TeamName:          "Example",
+			TeamURL:           "https://example.slack.com/",
+			AppID:             "A1",
+			BotUserID:         "UBOT",
+			BotToken:          "xoxb-" + teamID,
+			Scopes:            []string{"chat:write", "im:history"},
+			InstalledByUserID: &user1.ID,
+		})
+	}
+
+	// The bot token is encrypted at rest and decrypted when read
+	inst, err := install(org.ID, "T1")
+	require.NoError(t, err)
+	require.Equal(t, "xoxb-T1", inst.BotToken)
+	require.Equal(t, []string{"chat:write", "im:history"}, inst.Scopes)
+	require.True(t, inst.Enabled)
+	var stored, keyID string
+	require.NoError(t, conn.db.QueryRowxContext(ctx, "SELECT bot_token, bot_token_encryption_key_id FROM slack_installations WHERE id=$1", inst.ID).Scan(&stored, &keyID))
+	require.NotEqual(t, "xoxb-T1", stored)
+	require.NotEmpty(t, keyID)
+	for _, find := range []func() (*database.SlackInstallation, error){
+		func() (*database.SlackInstallation, error) { return db.FindSlackInstallation(ctx, inst.ID) },
+		func() (*database.SlackInstallation, error) { return db.FindSlackInstallationForOrg(ctx, org.ID) },
+		func() (*database.SlackInstallation, error) { return db.FindSlackInstallationForTeam(ctx, "T1") },
+	} {
+		found, err := find()
+		require.NoError(t, err)
+		require.Equal(t, inst.ID, found.ID)
+		require.Equal(t, "xoxb-T1", found.BotToken)
+	}
+
+	// A workspace is connected to one organization
+	_, err = install(otherOrg.ID, "T1")
+	require.ErrorIs(t, err, database.ErrNotUnique)
+
+	// Pausing, then installing again, resumes the installation and keeps its ID
+	inst, err = db.UpdateSlackInstallationEnabled(ctx, inst.ID, false)
+	require.NoError(t, err)
+	require.False(t, inst.Enabled)
+	again, err := install(org.ID, "T1")
+	require.NoError(t, err)
+	require.Equal(t, inst.ID, again.ID)
+	require.True(t, again.Enabled)
+
+	// Connecting another Rill user clears the default project; reconnecting the same user keeps it
+	_, err = db.FindSlackUserLink(ctx, inst.ID, "U1")
+	require.ErrorIs(t, err, database.ErrNotFound)
+	link, err := db.UpsertSlackUserLink(ctx, &database.UpsertSlackUserLinkOptions{InstallationID: inst.ID, SlackUserID: "U1", UserID: user1.ID})
+	require.NoError(t, err)
+	require.Nil(t, link.DefaultProjectID)
+	link, err = db.UpdateSlackUserLinkDefaultProject(ctx, inst.ID, "U1", &proj1.ID)
+	require.NoError(t, err)
+	require.Equal(t, proj1.ID, *link.DefaultProjectID)
+	link, err = db.UpsertSlackUserLink(ctx, &database.UpsertSlackUserLinkOptions{InstallationID: inst.ID, SlackUserID: "U1", UserID: user1.ID})
+	require.NoError(t, err)
+	require.Equal(t, proj1.ID, *link.DefaultProjectID)
+	link, err = db.UpsertSlackUserLink(ctx, &database.UpsertSlackUserLinkOptions{InstallationID: inst.ID, SlackUserID: "U1", UserID: user2.ID})
+	require.NoError(t, err)
+	require.Equal(t, user2.ID, link.UserID)
+	require.Nil(t, link.DefaultProjectID)
+	count, err := db.CountSlackUserLinks(ctx, inst.ID)
+	require.NoError(t, err)
+	require.Equal(t, 1, count)
+
+	// Answers in a thread run one at a time, and the thread keeps its project and conversation
+	acquire := func(userID, projectID string, busyUntil time.Time) (*database.SlackThread, bool, error) {
+		return db.AcquireSlackThread(ctx, &database.AcquireSlackThreadOptions{
+			InstallationID: inst.ID,
+			ChannelID:      "D1",
+			ThreadTS:       "1700000000.000100",
+			UserID:         userID,
+			ProjectID:      projectID,
+			BusyUntil:      busyUntil,
+		})
+	}
+	thread, ok, err := acquire(user1.ID, proj1.ID, time.Now().Add(time.Minute))
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.Equal(t, proj1.ID, thread.ProjectID)
+	require.Empty(t, thread.ConversationID)
+	_, ok, err = acquire(user1.ID, proj1.ID, time.Now().Add(time.Minute))
+	require.NoError(t, err)
+	require.False(t, ok, "the thread is busy")
+	require.NoError(t, db.ReleaseSlackThread(ctx, thread.ID, "conv1"))
+	thread, ok, err = acquire(user1.ID, proj2.ID, time.Now().Add(-time.Second))
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.Equal(t, proj1.ID, thread.ProjectID)
+	require.Equal(t, "conv1", thread.ConversationID)
+	// A lease that has run out (e.g. after a crash) doesn't block the thread
+	_, ok, err = acquire(user1.ID, proj1.ID, time.Now().Add(time.Minute))
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.NoError(t, db.ReleaseSlackThread(ctx, thread.ID, ""))
+	found, err := db.FindSlackThread(ctx, inst.ID, "D1", "1700000000.000100", user1.ID)
+	require.NoError(t, err)
+	require.Equal(t, "conv1", found.ConversationID)
+	require.Nil(t, found.BusyUntil)
+	// Another user in the same thread gets their own conversation
+	other, ok, err := acquire(user2.ID, proj2.ID, time.Now().Add(time.Minute))
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.NotEqual(t, thread.ID, other.ID)
+	require.Equal(t, proj2.ID, other.ProjectID)
+
+	// Installing into another workspace drops the connections and threads of the previous one
+	moved, err := install(org.ID, "T2")
+	require.NoError(t, err)
+	require.NotEqual(t, inst.ID, moved.ID)
+	_, err = db.FindSlackUserLink(ctx, inst.ID, "U1")
+	require.ErrorIs(t, err, database.ErrNotFound)
+	_, err = db.FindSlackThread(ctx, inst.ID, "D1", "1700000000.000100", user1.ID)
+	require.ErrorIs(t, err, database.ErrNotFound)
+	_, err = db.FindSlackInstallationForTeam(ctx, "T1")
+	require.ErrorIs(t, err, database.ErrNotFound)
+
+	require.NoError(t, db.DeleteSlackInstallation(ctx, moved.ID))
+	_, err = db.FindSlackInstallationForOrg(ctx, org.ID)
 	require.ErrorIs(t, err, database.ErrNotFound)
 }
 
