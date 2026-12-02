@@ -92,7 +92,6 @@ Tests must exercise real behavior, not restate the implementation.
 - For external APIs (GitHub, OpenAI, Claude), use the live test accounts wired into `testruntime`/`testadmin`. Use an `httptest` server only for cases the live service can't produce deterministically (pagination, errors, rate limits, exact request inspection) or services without a test account.
 - Pure logic (parsers, validation, transforms) needs no service; test it directly with input/output cases.
 - Gate tests that need cloud credentials or are slow with `testmode.Expensive(t)`.
-- Tests that make live LLM completions are evals: `testruntime.NewInstanceWithOptions` gates them with `testmode.Eval(t)` when `AIConnector` is set. They only run with `RILL_RUNTIME_TEST_MODE=eval`, in the scheduled `go-ai-evals.yml` workflow, and are skipped in the expensive test run.
 
 ### Frontend
 

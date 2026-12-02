@@ -45,19 +45,10 @@ rill devtool seed cloud
 
 ### Running tests
 
-You can run the short test suite, which skips tests that need credentials or are slow, using:
+You can run all tests using:
 ```bash
-go test -short ./runtime/...
+go test ./runtime/...
 ```
-Some of these tests start local containers, so they need Docker.
-
-Other tests are gated by the `RILL_RUNTIME_TEST_MODE` environment variable (see `runtime/testruntime/testmode`), which can also be set in a `.env` file at the repo root along with the test credentials:
-- `RILL_RUNTIME_TEST_MODE=expensive` also runs expensive tests, i.e. tests marked with `testmode.Expensive` that need cloud services or are slow.
-- `RILL_RUNTIME_TEST_MODE=eval` also runs evals, i.e. tests that make live LLM completions (marked with `testmode.Eval`, which `testruntime` calls when a test sets `AIConnector`). Their outcome depends on the model's answers, so the expensive mode skips them. Evals save their transcripts to `runtime/ai/evals/`. For example: `RILL_RUNTIME_TEST_MODE=eval go test ./runtime/ai/ -run TestAnalystBasic -v`.
-
-Without `-short` or a test mode, expensive tests and evals fail instead of being skipped silently.
-CI runs `-short` on pull requests, the expensive tests in the scheduled `go-cover.yml` workflow, and evals in the scheduled `go-ai-evals.yml` workflow.
-`go-ai-evals.yml` runs a fixed list of packages, so when you add the first eval to a package, add the package to its `--packages` list; no other workflow runs evals.
 
 ## Configuration
 

@@ -16,6 +16,7 @@ import (
 	"github.com/rilldata/rill/runtime/server"
 	"github.com/rilldata/rill/runtime/server/auth"
 	"github.com/rilldata/rill/runtime/testruntime"
+	"github.com/rilldata/rill/runtime/testruntime/testmode"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 	"google.golang.org/grpc/codes"
@@ -26,6 +27,9 @@ import (
 )
 
 func TestConversations(t *testing.T) {
+	// Skip in CI since we make real LLM calls.
+	testmode.Expensive(t)
+
 	// Setup test runtime and server with an LLM configured.
 	rt, instanceID := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{
 		AIConnector: "openai",
@@ -479,6 +483,9 @@ func TestUpdateAndDeleteConversation(t *testing.T) {
 }
 
 func TestAgentChoiceAndContext(t *testing.T) {
+	// Skip in CI since we make real LLM calls.
+	testmode.Expensive(t)
+
 	// Setup test runtime and server with an LLM configured.
 	rt, instanceID := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{
 		AIConnector: "openai",

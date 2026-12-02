@@ -59,7 +59,6 @@ type TestingT interface {
 	TempDir() string
 	FailNow()
 	SkipNow()
-	Skipf(format string, args ...any)
 	Errorf(format string, args ...interface{})
 	Cleanup(f func())
 	Context() context.Context
@@ -142,11 +141,11 @@ func NewInstanceWithOptions(t TestingT, opts InstanceOptions) (*runtime.Runtime,
 	}
 
 	// Making LLM completions in tests is disabled by default.
-	// Tests that enable it are evals, which only run in the eval test mode (see testmode.Eval).
+	// If enabled, we skip the test in CI (short mode) to prevent running up costs.
 	var aiConnector string
 	if opts.AIConnector != "" {
-		// Mark AI tests as evals
-		testmode.Eval(t)
+		// Mark AI tests as expensive
+		testmode.Expensive(t)
 
 		// Add it to the test connectors if not already present.
 		if !slices.Contains(opts.TestConnectors, opts.AIConnector) {

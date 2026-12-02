@@ -12,23 +12,14 @@ import (
 // modeEnviromentVariable is the environment variable that controls the test mode.
 const modeEnvironmentVariable = "RILL_RUNTIME_TEST_MODE"
 
-// Valid values for the RILL_RUNTIME_TEST_MODE environment variable.
-const (
-	// modeExpensive runs expensive tests, but skips evals.
-	modeExpensive = "expensive"
-	// modeEval runs evals and expensive tests.
-	modeEval = "eval"
-)
-
 // validModes is the set of valid test modes.
 var validModes = map[string]bool{
-	"":            true,
-	modeExpensive: true,
-	modeEval:      true,
+	"":          true,
+	"expensive": true,
 }
 
 // Expensive marks the test as an expensive operation.
-// Expensive tests only run when the environment variable RILL_RUNTIME_TEST_MODE is set to "expensive" or "eval".
+// Expensive tests only run when the environment variable RILL_RUNTIME_TEST_MODE=expensive is set.
 // They will error if the environment variable is not set, unless the -short flag is used, in which case they are skipped.
 func Expensive(t TestingT) {
 	// Skip expensive tests in short mode.
@@ -37,38 +28,14 @@ func Expensive(t TestingT) {
 	}
 
 	// Fail if running an expensive test without the env var set.
-	if mode := Mode(t); mode != modeExpensive && mode != modeEval {
+	if Mode(t) != "expensive" {
 		t.Errorf("expensive tests are disabled; set %s=expensive to enable", modeEnvironmentVariable)
 		t.FailNow()
 	}
 }
 
-// Eval marks the test as an eval, i.e. a test that makes live LLM completions.
-// Evals are expensive, and their outcome depends on the model's answers,
-// so they run in a separate scheduled CI workflow instead of with the other expensive tests.
-// Evals only run when the environment variable RILL_RUNTIME_TEST_MODE=eval is set.
-// They are skipped when it is set to "expensive" or when the -short flag is used,
-// and they error if the environment variable is not set.
-func Eval(t TestingT) {
-	// Skip evals in short mode.
-	if testing.Short() {
-		t.SkipNow()
-	}
-
-	// Skip evals in the expensive test suite, and fail if running an eval without the env var set.
-	switch Mode(t) {
-	case modeEval:
-		return
-	case modeExpensive:
-		t.Skipf("evals make live LLM completions and only run with %s=eval", modeEnvironmentVariable)
-	default:
-		t.Errorf("evals are disabled; set %s=eval to enable", modeEnvironmentVariable)
-		t.FailNow()
-	}
-}
-
 // Mode returns the current test mode set in the RILL_RUNTIME_TEST_MODE environment variable.
-// Currently valid values are "" (default), "expensive" and "eval".
+// Currently valid values are "" (default) and "expensive".
 func Mode(t TestingT) string {
 	// Load variable
 	loadDotEnv(t)
@@ -86,7 +53,6 @@ func Mode(t TestingT) string {
 // TestingT is an interface that matches *testing.T and *testing.B.
 type TestingT interface {
 	SkipNow()
-	Skipf(format string, args ...any)
 	FailNow()
 	Errorf(format string, args ...any)
 }

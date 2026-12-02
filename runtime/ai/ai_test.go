@@ -7,9 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
-	"time"
 
 	"github.com/google/uuid"
 	aiv1 "github.com/rilldata/rill/proto/gen/rill/ai/v1"
@@ -60,10 +58,10 @@ func newEval(t *testing.T, rt *runtime.Runtime, instanceID string) *ai.Session {
 
 // newEvalForUser is like newEval, but for a specific user. Use it to continue as the same user in a new session.
 func newEvalForUser(t *testing.T, rt *runtime.Runtime, instanceID, userID string) *ai.Session {
-	// We don't use testmode.Eval here because it should have already been called before ingesting data.
-	// Most of the time, the test should have been marked as an eval when AIConnector was set, and we can check it wasn't forgotten by checking testing.Short().
+	// Eval tests are expensive, but we don't use testmode.Expensive here because it should have already been called before ingesting data.
+	// Most of the time, the test should have been marked expensive when AIConnector was set, and we can check it wasn't forgotten by checking testing.Short().
 	if testing.Short() {
-		t.Fatal("eval test was not marked as an eval with testmode.Eval; did you forget to set AIConnector in testruntime.InstanceOptions?")
+		t.Fatal("eval test was not marked expensive; did you forget to set AIConnector in testruntime.InstanceOptions?")
 	}
 
 	// Create test runtime instance and AI session
@@ -81,7 +79,7 @@ func newEvalForUser(t *testing.T, rt *runtime.Runtime, instanceID, userID string
 	// When the test is done, save the transcripts to ./evals
 	t.Cleanup(func() {
 		// Setup the output destination
-		dir := evalsDir()
+		dir := "evals"
 		name := strings.TrimPrefix(t.Name(), "Test")
 		name = strings.ReplaceAll(name, "/", "_") // Replace slashes in sub-test names
 		err = os.MkdirAll(dir, 0755)
@@ -108,17 +106,6 @@ func newEvalForUser(t *testing.T, rt *runtime.Runtime, instanceID, userID string
 
 	return s
 }
-
-// evalsDir returns the directory that evals save their transcripts to.
-// It is ./evals, unless RILL_RUNTIME_EVALS_DIR_PER_RUN is set:
-// then each run of the test binary saves to its own subdirectory of ./evals, named by the time of its first transcript,
-// so a rerun of a failed eval in CI doesn't overwrite the transcripts of the failed attempt (see .github/workflows/go-ai-evals.yml).
-var evalsDir = sync.OnceValue(func() string {
-	if os.Getenv("RILL_RUNTIME_EVALS_DIR_PER_RUN") == "" {
-		return "evals"
-	}
-	return filepath.Join("evals", time.Now().UTC().Format("20060102-150405.000"))
-})
 
 // recordingAIService wraps a drivers.AIService and records all interactions with it.
 type recordingAIService struct {
