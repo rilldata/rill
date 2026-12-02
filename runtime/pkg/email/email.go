@@ -35,6 +35,7 @@ func New(sender Sender) *Client {
 type ScheduledReport struct {
 	ToEmail            string
 	ToName             string
+	Template           *Template // If set, the email uses the branded report layout with this template's brand and copy
 	DisplayName        string
 	ReportTime         time.Time
 	DownloadFormat     string
@@ -78,6 +79,10 @@ func (c *Client) SendScheduledReport(opts *ScheduledReport) error {
 	// Build subject
 	subject := fmt.Sprintf("%s (%s)", opts.DisplayName, data.ReportTimeString)
 
+	if opts.Template != nil {
+		return c.sendBrandedReport(opts, data, subject)
+	}
+
 	var err error
 	// Resolve template
 	buf := new(bytes.Buffer)
@@ -97,6 +102,7 @@ func (c *Client) SendScheduledReport(opts *ScheduledReport) error {
 type AlertStatus struct {
 	ToEmail            string
 	ToName             string
+	Template           *Template // If set, the email uses the branded alert layout with this template's brand and copy
 	DisplayName        string
 	ExecutionTime      time.Time
 	Status             runtimev1.AssertionStatus
@@ -114,6 +120,23 @@ type AlertStatus struct {
 }
 
 func (c *Client) SendAlertStatus(opts *AlertStatus) error {
+	if opts.Template != nil {
+		subject := fmt.Sprintf("%s (%s)", opts.DisplayName, opts.ExecutionTime.Format(time.RFC1123))
+		switch opts.Status {
+		case runtimev1.AssertionStatus_ASSERTION_STATUS_PASS:
+			if opts.IsRecover {
+				subject = "Recovered: " + subject
+			}
+			return c.sendBrandedAlert(opts, subject, opts.OpenLink)
+		case runtimev1.AssertionStatus_ASSERTION_STATUS_FAIL:
+			return c.sendBrandedAlert(opts, subject, opts.OpenLink)
+		case runtimev1.AssertionStatus_ASSERTION_STATUS_ERROR:
+			return c.sendBrandedAlert(opts, subject, opts.EditLink) // Errors open the alert itself, as in the standard email
+		default:
+			return fmt.Errorf("unknown assertion status: %v", opts.Status)
+		}
+	}
+
 	switch opts.Status {
 	case runtimev1.AssertionStatus_ASSERTION_STATUS_PASS:
 		return c.sendAlertStatus(opts, &alertStatusData{

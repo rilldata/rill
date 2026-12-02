@@ -1,0 +1,21 @@
+Subject: Weekly spend · December 1, 2026
+
+Weekly spend
+
+Your Weekly spend report for December 1, 2026 is ready.
+
+- Pacing is on track
+- See the pacing guide (https://acme.com/pacing)
+
+The CSV file is attached.
+
+View in Acme Analytics: https://ui.rilldata.com/acme/spend/-/reports/weekly_spend/open
+Download CSV: https://ui.rilldata.com/acme/spend/-/reports/weekly_spend/export
+
+--
+Acme Media · 500 Market St, San Francisco, CA
+Privacy (https://acme.com/privacy) · Support (support@acme.com)
+
+Dana Lee scheduled this report for you.
+Unsubscribe: https://ui.rilldata.com/acme/spend/-/reports/weekly_spend/unsubscribe
+Edit this report: https://ui.rilldata.com/acme/spend/-/reports/weekly_spend

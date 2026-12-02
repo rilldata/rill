@@ -1,0 +1,61 @@
+<mjml>
+  <mj-head>
+    <mj-raw>
+      <meta name="color-scheme" content="light" />
+      <meta name="supported-color-schemes" content="light" />
+    </mj-raw>
+    <mj-attributes>
+      <mj-all font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" />
+      <mj-text font-size="16px" line-height="1.5" padding="0 24px" />
+    </mj-attributes>
+  </mj-head>
+  <mj-body background-color="{{ .BackgroundColor }}" width="600px">
+    <!-- Header: the logo on the header color -->
+    <mj-raw>{{ if .Logo }}</mj-raw>
+    <mj-section background-color="{{ .HeaderColor }}" padding="16px 0">
+      <mj-column>
+        <mj-text padding="0 24px">{{ .Logo }}</mj-text>
+      </mj-column>
+    </mj-section>
+    <mj-raw>{{ end }}</mj-raw>
+
+    <!-- Title, body and content blocks -->
+    <mj-section padding="24px 0 8px 0">
+      <mj-column>
+        <mj-text color="{{ .TextColor }}" font-size="22px" font-weight="bold" line-height="1.3" padding="0 24px 16px 24px">{{ .Title }}</mj-text>
+        <mj-text color="{{ .TextColor }}">{{ .Body }}</mj-text>
+        <mj-raw>{{ if .Summary }}</mj-raw>
+        <mj-text color="{{ .TextColor }}" padding="0 24px 16px 24px">
+          <div style="background-color:#F5F5F5;color:#333333;font-size:14px;padding:16px;border-radius:4px;">{{ .Summary }}</div>
+        </mj-text>
+        <mj-raw>{{ end }}</mj-raw>
+        <mj-raw>{{ if .AttachmentNote }}</mj-raw>
+        <mj-text color="{{ .TextColor }}" padding="0 24px 16px 24px">{{ .AttachmentNote }}</mj-text>
+        <mj-raw>{{ end }}</mj-raw>
+      </mj-column>
+    </mj-section>
+
+    <!-- Buttons with a link for this recipient -->
+    <mj-section padding="0 0 16px 0">
+      <mj-column>
+        <mj-raw>{{ if .OpenLink }}</mj-raw>
+        <mj-button align="left" background-color="{{ .PrimaryColor }}" color="{{ .ButtonTextColor }}" font-size="15px" font-weight="bold" border-radius="6px" inner-padding="12px 20px" padding="0 24px 12px 24px" href="{{ .OpenLink }}">{{ .OpenLabel }}</mj-button>
+        <mj-raw>{{ end }}</mj-raw>
+        <mj-raw>{{ if .DownloadLink }}</mj-raw>
+        <mj-button align="left" background-color="{{ .PrimaryColor }}" color="{{ .ButtonTextColor }}" font-size="15px" font-weight="bold" border-radius="6px" inner-padding="12px 20px" padding="0 24px 12px 24px" href="{{ .DownloadLink }}">{{ .DownloadLabel }}</mj-button>
+        <mj-raw>{{ end }}</mj-raw>
+      </mj-column>
+    </mj-section>
+
+    <!-- Footer and the unsubscribe line -->
+    <mj-section padding="0 0 24px 0">
+      <mj-column>
+        <mj-divider border-color="#E5E7EB" border-width="1px" padding="0 24px 16px 24px" />
+        <mj-raw>{{ if .Footer }}</mj-raw>
+        <mj-text color="{{ .TextColor }}" font-size="13px">{{ .Footer }}</mj-text>
+        <mj-raw>{{ end }}</mj-raw>
+        <mj-text color="{{ .TextColor }}" font-size="12px">{{ .BottomLine }}</mj-text>
+      </mj-column>
+    </mj-section>
+  </mj-body>
+</mjml>

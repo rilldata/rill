@@ -244,6 +244,9 @@ func TestResolveNotificationCopy(t *testing.T) {
 
 	_, err = ResolveNotificationCopy(`{{ date "Jan 2" .run_date }}`, data, false)
 	require.ErrorContains(t, err, "wrong type")
+
+	// Values can't start list items or paragraphs
+	require.Equal(t, `\- Q4 plan next`, EscapeNotificationMarkdown("- Q4 plan\nnext"))
 }
 
 func TestNotifyTemplate(t *testing.T) {

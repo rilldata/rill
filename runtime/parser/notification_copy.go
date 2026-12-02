@@ -285,12 +285,17 @@ func ResolveNotificationCopy(tmpl string, data *NotificationCopyData, markdown b
 }
 
 // notificationMarkdownSpecialChars are the characters that EscapeNotificationMarkdown escapes.
-var notificationMarkdownSpecialChars = []rune{'\\', '*', '_', '[', ']', '`'}
+var notificationMarkdownSpecialChars = []rune{'\\', '*', '_', '[', ']', '`', '-'}
 
-// EscapeNotificationMarkdown escapes the characters that format text or start links in the Markdown subset of notification templates.
+// EscapeNotificationMarkdown escapes the characters that format text, start links or start list items in the Markdown subset of notification templates.
+// Line breaks become spaces, so a value can't start a paragraph or list item.
 func EscapeNotificationMarkdown(s string) string {
 	var b strings.Builder
 	for _, r := range s {
+		if r == '\n' || r == '\r' {
+			b.WriteRune(' ')
+			continue
+		}
 		if slices.Contains(notificationMarkdownSpecialChars, r) {
 			b.WriteRune('\\')
 		}
