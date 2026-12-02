@@ -3327,5 +3327,39 @@
   "smtp_inspector_reports": "Reports that send emails: {count}",
   "smtp_inspector_alerts": "Alerts that send emails: {count}",
   "smtp_inspector_not_default": "Nothing sends through it yet. Set email_connector: {name} in rill.yaml to send report and alert emails through it.",
-  "smtp_inspector_send_test": "Send a test email"
+  "smtp_inspector_send_test": "Send a test email",
+  "notifications_email_sent": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Emailed {count} recipient",
+        "countPlural=other": "Emailed {count} recipients"
+      }
+    }
+  ],
+  "notifications_email_failed": "Email failed",
+  "notifications_email_failed_connector": "Email failed ({connector})",
+  "notifications_email_partially_sent": "It went to {sent} of {count} recipients before the failure.",
+  "notifications_slack_sent": "Posted to Slack",
+  "notifications_slack_failed": "Slack failed",
+  "notifications_channel_sent": "Sent to {channel}",
+  "notifications_channel_failed": "{channel} failed",
+  "notifications_failure_title_report": "The {date} email wasn't sent.",
+  "notifications_failure_title_alert": "The alert email of {date} wasn't sent.",
+  "notifications_failure_connector": "The {connector} connector failed: {error}",
+  "notifications_failure_recipients": "{missed} of {count} recipients didn't get it.",
+  "notifications_failure_recipients_all": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "The recipient didn't get it.",
+        "countPlural=other": "None of the {count} recipients got it."
+      }
+    }
+  ],
+  "notifications_failure_fix_report": "Once the problem is fixed, use Run now to send the report again.",
+  "notifications_failure_next_run": "Otherwise it runs next on {date}.",
+  "notifications_failure_fix_alert": "Once the problem is fixed, the next check sends the email again if the alert is still triggered."
 }

@@ -43,6 +43,8 @@
   import MetadataValue from "./MetadataValue.svelte";
   import ReportOwnerBlock from "./ReportOwnerBlock.svelte";
   import RunNowButton from "./RunNowButton.svelte";
+  import DeliveryFailureBanner from "@rilldata/web-admin/features/notifications/DeliveryFailureBanner.svelte";
+  import { featureFlags } from "@rilldata/web-common/features/feature-flags";
   import {
     exportFormatToPrettyString,
     formatNextRunOn,
@@ -66,6 +68,10 @@
   $: isReportCreatedByCode = useIsReportCreatedByCode(runtimeClient, report);
 
   $: reportSpec = $reportQuery.data?.resource?.report?.spec;
+  $: reportState = $reportQuery.data?.resource?.report?.state;
+  $: latestRun = reportState?.executionHistory?.[0];
+
+  const { smtpConnectors } = featureFlags;
   $: isCanvasReport = !!reportSpec?.annotations?.canvas;
   $: isAIReport = !!reportSpec && isAIReportSpec(reportSpec);
 
@@ -258,6 +264,15 @@
           </DropdownMenu.Root>
         {/if}
       </div>
+      {#if $smtpConnectors && latestRun}
+        <DeliveryFailureBanner
+          kind="report"
+          runTime={latestRun.reportTime ?? ""}
+          timeZone={reportSpec.refreshSchedule?.timeZone ?? ""}
+          deliveries={latestRun.deliveries}
+          nextRunOn={reportState?.nextRunOn ?? ""}
+        />
+      {/if}
     </div>
 
     <!-- Three columns of metadata -->

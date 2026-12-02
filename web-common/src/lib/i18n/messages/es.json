@@ -3336,5 +3336,39 @@
   "smtp_inspector_reports": "Informes que envían correos: {count}",
   "smtp_inspector_alerts": "Alertas que envían correos: {count}",
   "smtp_inspector_not_default": "Todavía no se envía nada a través de él. Define email_connector: {name} en rill.yaml para enviar por él los correos de informes y alertas.",
-  "smtp_inspector_send_test": "Enviar un correo de prueba"
+  "smtp_inspector_send_test": "Enviar un correo de prueba",
+  "notifications_email_sent": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Enviado a {count} destinatario",
+        "countPlural=other": "Enviado a {count} destinatarios"
+      }
+    }
+  ],
+  "notifications_email_failed": "Error en el correo",
+  "notifications_email_failed_connector": "Error en el correo ({connector})",
+  "notifications_email_partially_sent": "Llegó a {sent} de {count} destinatarios antes del error.",
+  "notifications_slack_sent": "Publicado en Slack",
+  "notifications_slack_failed": "Error en Slack",
+  "notifications_channel_sent": "Enviado a {channel}",
+  "notifications_channel_failed": "Error en {channel}",
+  "notifications_failure_title_report": "El correo del {date} no se envió.",
+  "notifications_failure_title_alert": "El correo de alerta del {date} no se envió.",
+  "notifications_failure_connector": "Falló el conector {connector}: {error}",
+  "notifications_failure_recipients": "{missed} de {count} destinatarios no lo recibieron.",
+  "notifications_failure_recipients_all": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "El destinatario no lo recibió.",
+        "countPlural=other": "Ninguno de los {count} destinatarios lo recibió."
+      }
+    }
+  ],
+  "notifications_failure_fix_report": "Cuando se resuelva el problema, usa Ejecutar ahora para volver a enviar el informe.",
+  "notifications_failure_next_run": "Si no, la próxima ejecución es el {date}.",
+  "notifications_failure_fix_alert": "Cuando se resuelva el problema, la próxima comprobación volverá a enviar el correo si la alerta sigue activada."
 }
