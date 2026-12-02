@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
 	"strings"
@@ -164,31 +165,56 @@ func TestIDTokenHint(t *testing.T) {
 		require.True(t, c.HttpOnly)
 	})
 
-	t.Run("skipped when too large for a cookie", func(t *testing.T) {
-		require.Nil(t, save(newAuthenticator(p.URL+"/logout"), strings.Repeat("x", 5000)))
+	t.Run("not kept when too large for a cookie", func(t *testing.T) {
+		c := save(newAuthenticator(p.URL+"/logout"), strings.Repeat("x", 5000))
+		require.NotNil(t, c) // The cookie is expired rather than left alone, see the browser tests below
+		require.Less(t, c.MaxAge, 0)
+		require.Equal(t, "/auth/logout/provider", c.Path)
 	})
 
-	t.Run("too large for a cookie expires an earlier hint", func(t *testing.T) {
-		a := newAuthenticator(p.URL + "/logout")
-		stale := save(a, idToken(nil, time.Now().Add(5*time.Minute)))
-		require.NotNil(t, stale)
-
-		// The browser must not keep the earlier hint, or the next logout would send a token for that session.
-		req := httptest.NewRequest(http.MethodGet, "http://localhost:8080/auth/callback", nil)
-		req.AddCookie(stale)
-		w := httptest.NewRecorder()
-		a.saveIDTokenHint(w, req, strings.Repeat("x", 5000))
-		require.Equal(t, http.StatusOK, w.Code)
-
-		var expired *http.Cookie
-		for _, c := range w.Result().Cookies() {
-			if c.Name == idTokenCookieName {
-				expired = c
+	// The hint cookie is scoped to the logout path, so what reaches each handler is the browser's decision, not
+	// ours: these two drive the handlers through a cookie jar and let it apply that scope.
+	browser := func(t *testing.T, a *Authenticator) (func(path string), *string) {
+		var token, hint string
+		mux := http.NewServeMux()
+		mux.HandleFunc("/auth/callback", func(w http.ResponseWriter, r *http.Request) {
+			a.saveIDTokenHint(w, r, token)
+		})
+		mux.HandleFunc("/auth/logout/provider", func(w http.ResponseWriter, r *http.Request) {
+			hint = a.takeIDTokenHint(w, r)
+		})
+		srv := httptest.NewServer(mux)
+		t.Cleanup(srv.Close)
+		jar, err := cookiejar.New(nil)
+		require.NoError(t, err)
+		client := &http.Client{Jar: jar}
+		return func(path string) {
+			if path == "/auth/callback" {
+				token = idToken(nil, time.Now().Add(5*time.Minute))
 			}
-		}
-		require.NotNil(t, expired)
-		require.Less(t, expired.MaxAge, 0)
-		require.Equal(t, stale.Path, expired.Path) // Same path, or it would not replace the one that is there
+			if path == "oversized" {
+				token, path = strings.Repeat("x", 5000), "/auth/callback"
+			}
+			res, err := client.Get(srv.URL + path)
+			require.NoError(t, err)
+			require.NoError(t, res.Body.Close())
+		}, &hint
+	}
+
+	t.Run("the browser sends the hint to the logout", func(t *testing.T) {
+		// The positive control: without it, the test below would pass even if the jar never kept a hint at all.
+		get, hint := browser(t, newAuthenticator(p.URL+"/logout"))
+		get("/auth/callback")
+		get("/auth/logout/provider")
+		require.NotEmpty(t, *hint)
+	})
+
+	t.Run("a login whose hint does not fit expires the one in the browser", func(t *testing.T) {
+		get, hint := browser(t, newAuthenticator(p.URL+"/logout"))
+		get("/auth/callback") // A login that fits keeps its hint
+		get("oversized")      // A later login whose token does not fit must not leave that hint behind
+		get("/auth/logout/provider")
+		require.Empty(t, *hint, "the logout sent the hint of an earlier provider session")
 	})
 
 	tests := []struct {
