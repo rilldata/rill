@@ -245,7 +245,7 @@ func DefaultNotificationCopy(kind NotificationKind) *runtimev1.NotificationTempl
 	return &runtimev1.NotificationTemplateCopy{
 		Subject:        `{{ .report.name }} · {{ .run_date }}`,
 		Title:          `{{ .report.name }}`,
-		Body:           `Your report for **{{ .run_date }}** is ready.`,
+		Body:           `Your report for **{{ .run_date }}** is ready.{{ if .report.attached }} The {{ .report.format }} file is attached.{{ end }}`,
 		OpenButton:     `{{ if eq .report.type "ai" }}View full analysis{{ else }}Open in browser{{ end }}`,
 		DownloadButton: `Download {{ .report.format }} file`,
 	}

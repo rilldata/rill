@@ -188,11 +188,16 @@ func (e *brandedEmail) message(c *Client, layout string, data any, subject strin
 	}
 	text.WriteString(e.bottomText + "\n")
 
+	// Mail relays such as SendGrid re-encode a UTF-8 body as iso-8859-1 when all of its characters fit in it, and Gmail clips such emails ("[Message clipped]").
+	// A character outside iso-8859-1 keeps the HTML in UTF-8.
+	// It's added after rendering because html/template strips the comments of the layout.
+	htmlBody := strings.Replace(buf.String(), "</head>", "  <!-- Keeps this email in UTF-8 for mail relays: ✓ -->\n</head>", 1)
+
 	return &Message{
 		FromName:     e.tmpl.FromName,
 		ReplyTo:      e.tmpl.ReplyTo,
 		Subject:      truncateChars(cmp.Or(strings.TrimSpace(e.tmpl.Subject), subject), brandedSubjectMaxChars),
-		HTML:         buf.String(),
+		HTML:         htmlBody,
 		Text:         text.String(),
 		InlineImages: e.inlineImages,
 	}, nil
@@ -207,9 +212,9 @@ func (c *Client) sendBrandedReport(opts *ScheduledReport, data *scheduledReportD
 		OpenLink:      data.OpenLink,
 		DownloadLink:  data.DownloadLink,
 	}
+	// The template's body says that the file is attached (Rill's standard body does), since it's in the template's language.
+	// Rill only adds a note when the file was too large to attach, which the copy can't tell.
 	switch {
-	case data.Attached:
-		d.AttachmentNote = fmt.Sprintf("The %s file is attached.", opts.DownloadFormat)
 	case data.AttachmentTooLarge && opts.DownloadLink != "":
 		d.AttachmentNote = fmt.Sprintf("The %s file is too large to attach to this email, but you can download it below.", opts.DownloadFormat)
 	case data.AttachmentTooLarge:

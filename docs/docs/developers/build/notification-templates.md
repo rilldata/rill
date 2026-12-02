@@ -127,7 +127,7 @@ Alerts have no download button, and Rill only shows the buttons that have a link
 | `.report.name` | Reports | The report's name |
 | `.report.type` | Reports | `export` (a data export), `pdf` (a PDF of a canvas dashboard) or `ai` (an analysis by the AI) |
 | `.report.format` | Reports | `CSV`, `Excel`, `Parquet` or `PDF`; empty for AI reports |
-| `.report.attached` | Reports | Whether the file is attached to the email |
+| `.report.attached` | Reports | Whether the file is attached to the email. Rill's standard body says so; mention it in your own body with `{{ if .report.attached }}…{{ end }}` |
 | `.alert.name` | Alerts | The alert's name |
 | `.alert.triggered`, `.alert.recovered`, `.alert.failed` | Alerts | The alert's state; `failed` means its check errored |
 | `.alert.ai` | Alerts | True for alerts the AI checks |
@@ -170,7 +170,7 @@ Subjects, titles and button labels are plain text.
 
 Create one template per language and translate every copy key of the kinds it applies to, since keys you leave out use Rill's standard English copy.
 Use a date layout of the language, for example `{{ date "02.01.2006" .run_time }}` for German.
-Rill always writes the unsubscribe line in English.
+Rill always writes the unsubscribe line in English, as well as the note it adds when a file is too large to attach.
 
 ## Errors and warnings
 

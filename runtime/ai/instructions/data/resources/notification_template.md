@@ -123,7 +123,7 @@ Report emails also have:
 - `.report.name`: display name of the report
 - `.report.type`: `export` (a data export), `pdf` (a PDF of a canvas dashboard) or `ai` (an analysis by the AI)
 - `.report.format`: `CSV`, `Excel`, `Parquet` or `PDF`; empty for AI reports
-- `.report.attached`: true if the export is attached to the email
+- `.report.attached`: true if the export is attached to the email. Rill's standard body says so, so a body of your own should too, for example `{{ if .report.attached }} The {{ .report.format }} file is attached.{{ end }}`
 
 Alert emails also have:
 - `.alert.name`: display name of the alert

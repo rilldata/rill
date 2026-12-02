@@ -4,6 +4,7 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -168,6 +169,9 @@ func requireBrandedEmail(t *testing.T, name string, tmpl *Template, got TestEmai
 	} else {
 		require.Empty(t, got.Attachments)
 	}
+
+	// Mail relays keep the HTML in UTF-8 only if it has a character outside iso-8859-1; otherwise Gmail clips the email.
+	require.True(t, strings.ContainsFunc(got.Body, func(r rune) bool { return r > 0xFF }), "the HTML has no character outside iso-8859-1")
 
 	for ext, data := range map[string]string{".html": got.Body, ".txt": "Subject: " + got.Subject + "\n\n" + got.Text} {
 		path := filepath.Join("testdata", "branded", name+ext)
