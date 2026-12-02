@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -213,12 +214,11 @@ func (s *Server) ForkConversation(ctx context.Context, req *runtimev1.ForkConver
 		return nil, ErrForbidden
 	}
 
-	// Setup user agent
-	version := s.runtime.Version().Number
-	if version == "" {
-		version = "unknown"
+	// The fork is a conversation in Rill's own UI, whichever client created the original.
+	userAgent, err := s.completionUserAgent("")
+	if err != nil {
+		return nil, err
 	}
-	userAgent := fmt.Sprintf("rill/%s", version)
 
 	// Open the existing AI session, this will only contain messages the user has access to
 	id, err := s.ai.ForkSession(ctx, &ai.SessionOptions{
@@ -282,12 +282,10 @@ func (s *Server) Complete(ctx context.Context, req *runtimev1.CompleteRequest) (
 		return nil, status.Error(codes.InvalidArgument, "prompt or feedback_agent_context must be provided")
 	}
 
-	// Setup user agent
-	version := s.runtime.Version().Number
-	if version == "" {
-		version = "unknown"
+	userAgent, err := s.completionUserAgent(req.UserAgent)
+	if err != nil {
+		return nil, err
 	}
-	userAgent := fmt.Sprintf("rill/%s", version)
 
 	// Open the AI session
 	session, err := s.ai.Session(ctx, &ai.SessionOptions{
@@ -307,25 +305,7 @@ func (s *Server) Complete(ctx context.Context, req *runtimev1.CompleteRequest) (
 	}()
 
 	// Prepare agent args if provided
-	var analystAgentArgs *ai.AnalystAgentArgs
-	if req.AnalystAgentContext != nil {
-		wherePerMetricsView := map[string]*metricsview.Expression{}
-		for m, e := range req.AnalystAgentContext.WherePerMetricsView {
-			wherePerMetricsView[m] = metricsview.NewExpressionFromProto(e)
-		}
-
-		analystAgentArgs = &ai.AnalystAgentArgs{
-			Explore:             req.AnalystAgentContext.Explore,
-			Canvas:              req.AnalystAgentContext.Canvas,
-			CanvasComponent:     req.AnalystAgentContext.CanvasComponent,
-			WherePerMetricsView: wherePerMetricsView,
-			Dimensions:          req.AnalystAgentContext.Dimensions,
-			Measures:            req.AnalystAgentContext.Measures,
-			Where:               metricsview.NewExpressionFromProto(req.AnalystAgentContext.Where),
-			TimeStart:           req.AnalystAgentContext.TimeStart.AsTime(),
-			TimeEnd:             req.AnalystAgentContext.TimeEnd.AsTime(),
-		}
-	}
+	analystAgentArgs := analystAgentArgsFromPB(req.AnalystAgentContext)
 	var developerAgentArgs *ai.DeveloperAgentArgs
 	if req.DeveloperAgentContext != nil {
 		developerAgentArgs = &ai.DeveloperAgentArgs{
@@ -400,12 +380,10 @@ func (s *Server) CompleteStreaming(req *runtimev1.CompleteStreamingRequest, stre
 		return status.Error(codes.InvalidArgument, "prompt or feedback_agent_context must be provided")
 	}
 
-	// Setup user agent
-	version := s.runtime.Version().Number
-	if version == "" {
-		version = "unknown"
+	userAgent, err := s.completionUserAgent(req.UserAgent)
+	if err != nil {
+		return err
 	}
-	userAgent := fmt.Sprintf("rill/%s", version)
 
 	// Open the AI session
 	session, err := s.ai.Session(ctx, &ai.SessionOptions{
@@ -461,25 +439,7 @@ func (s *Server) CompleteStreaming(req *runtimev1.CompleteStreamingRequest, stre
 	}()
 
 	// Prepare optional context args
-	var analystAgentArgs *ai.AnalystAgentArgs
-	if req.AnalystAgentContext != nil {
-		wherePerMetricsView := map[string]*metricsview.Expression{}
-		for m, e := range req.AnalystAgentContext.WherePerMetricsView {
-			wherePerMetricsView[m] = metricsview.NewExpressionFromProto(e)
-		}
-
-		analystAgentArgs = &ai.AnalystAgentArgs{
-			Explore:             req.AnalystAgentContext.Explore,
-			Canvas:              req.AnalystAgentContext.Canvas,
-			CanvasComponent:     req.AnalystAgentContext.CanvasComponent,
-			WherePerMetricsView: wherePerMetricsView,
-			Dimensions:          req.AnalystAgentContext.Dimensions,
-			Measures:            req.AnalystAgentContext.Measures,
-			Where:               metricsview.NewExpressionFromProto(req.AnalystAgentContext.Where),
-			TimeStart:           req.AnalystAgentContext.TimeStart.AsTime(),
-			TimeEnd:             req.AnalystAgentContext.TimeEnd.AsTime(),
-		}
-	}
+	analystAgentArgs := analystAgentArgsFromPB(req.AnalystAgentContext)
 	var developerAgentArgs *ai.DeveloperAgentArgs
 	if req.DeveloperAgentContext != nil {
 		developerAgentArgs = &ai.DeveloperAgentArgs{
@@ -551,6 +511,57 @@ func (s *Server) uiContextFromPB(pbActions []*runtimev1.UIAction) *ai.UIContext 
 	}
 
 	return &ai.UIContext{Actions: actions}
+}
+
+// completionUserAgentRegexp matches the user agents that clients may set on completion requests.
+// They must be Rill clients ("rill/..."), since only those get the in-app agents and are listed in Rill's UI.
+var completionUserAgentRegexp = regexp.MustCompile(`^rill/[a-z0-9._/-]{1,59}$`)
+
+// completionUserAgent returns the user agent to record on a conversation created by a completion request.
+// A client can name itself (e.g. "rill/slack"); otherwise the conversation is recorded as one in Rill's own UI.
+func (s *Server) completionUserAgent(userAgent string) (string, error) {
+	if userAgent != "" {
+		if !completionUserAgentRegexp.MatchString(userAgent) {
+			return "", status.Errorf(codes.InvalidArgument, "invalid user_agent %q: it must match %s", userAgent, completionUserAgentRegexp.String())
+		}
+		return userAgent, nil
+	}
+	version := s.runtime.Version().Number
+	if version == "" {
+		version = "unknown"
+	}
+	return fmt.Sprintf("rill/%s", version), nil
+}
+
+// analystAgentArgsFromPB converts the analyst agent context of a completion request to the analyst agent's arguments.
+func analystAgentArgsFromPB(pb *runtimev1.AnalystAgentContext) *ai.AnalystAgentArgs {
+	if pb == nil {
+		return nil
+	}
+
+	wherePerMetricsView := map[string]*metricsview.Expression{}
+	for m, e := range pb.WherePerMetricsView {
+		wherePerMetricsView[m] = metricsview.NewExpressionFromProto(e)
+	}
+
+	args := &ai.AnalystAgentArgs{
+		Explore:             pb.Explore,
+		Canvas:              pb.Canvas,
+		CanvasComponent:     pb.CanvasComponent,
+		WherePerMetricsView: wherePerMetricsView,
+		Dimensions:          pb.Dimensions,
+		Measures:            pb.Measures,
+		Where:               metricsview.NewExpressionFromProto(pb.Where),
+		DisableCharts:       pb.DisableCharts,
+	}
+	// An unset timestamp converts to the Unix epoch, not to the zero time that means "no time range".
+	if pb.TimeStart != nil {
+		args.TimeStart = pb.TimeStart.AsTime()
+	}
+	if pb.TimeEnd != nil {
+		args.TimeEnd = pb.TimeEnd.AsTime()
+	}
+	return args
 }
 
 // CompleteStreamingHandler is a HTTP handler that wraps CompleteStreaming and maps it to SSE.

@@ -621,3 +621,25 @@ func TestListConversationsInvalidUTF8Title(t *testing.T) {
 	_, err = protojson.Marshal(list)
 	require.NoError(t, err)
 }
+
+func TestCompleteUserAgent(t *testing.T) {
+	srv, instanceID := getTestServer(t)
+	ctx := auth.WithClaims(t.Context(), &runtime.SecurityClaims{
+		UserID:      "alice",
+		Permissions: []runtime.Permission{runtime.UseAI, runtime.ReadMetrics},
+	})
+
+	// Only Rill clients may name themselves.
+	for _, ua := range []string{"mcp/claude", "rill", "rill/", "rill/Slack", "rill/slack bot"} {
+		_, err := srv.Complete(ctx, &runtimev1.CompleteRequest{InstanceId: instanceID, Prompt: "hi", UserAgent: ua})
+		require.Equal(t, codes.InvalidArgument, status.Code(err), ua)
+	}
+
+	// The client's user agent is recorded on the conversation it creates, even if the completion fails (the test instance has no AI connector).
+	_, _ = srv.Complete(ctx, &runtimev1.CompleteRequest{InstanceId: instanceID, Prompt: "hi", UserAgent: "rill/slack", Agent: ai.AnalystAgentName})
+	res, err := srv.ListConversations(ctx, &runtimev1.ListConversationsRequest{InstanceId: instanceID, UserAgentPattern: "rill/slack"})
+	require.NoError(t, err)
+	require.Len(t, res.Conversations, 1)
+	require.Equal(t, "rill/slack", res.Conversations[0].UserAgent)
+	require.Equal(t, "alice", res.Conversations[0].OwnerId)
+}

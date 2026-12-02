@@ -345,6 +345,9 @@ export interface V1AnalystAgentContext {
   timeStart?: string;
   /** Optional end of a time range. */
   timeEnd?: string;
+  /** If true, the agent answers without creating charts.
+Clients that can't render charts (e.g. a chat app) set it so answers stand on their own with text and tables. */
+  disableCharts?: boolean;
 }
 
 export interface V1AnalyzeConnectorsResponse {
@@ -2995,6 +2998,10 @@ export type RuntimeServiceEditInstanceBody = {
 export type RuntimeServiceCompleteBody = {
   /** Conversation ID to continue. If empty, a new conversation is created. */
   conversationId?: string;
+  /** Optional user agent of the client, recorded on the conversation when it is created (e.g. "rill/slack").
+It must start with "rill/" followed by lowercase letters, digits, ".", "_", "-" or "/".
+If empty, the conversation is recorded as a conversation in Rill's own UI ("rill/<runtime version>"). */
+  userAgent?: string;
   /** The prompt to complete. */
   prompt?: string;
   /** Optional agent to use for the completion.
@@ -3015,6 +3022,10 @@ If not set, it will infer an agent based on the prompt and conversation history.
 export type RuntimeServiceCompleteStreamingBody = {
   /** Conversation ID to continue. If empty, a new conversation is created. */
   conversationId?: string;
+  /** Optional user agent of the client, recorded on the conversation when it is created (e.g. "rill/slack").
+It must start with "rill/" followed by lowercase letters, digits, ".", "_", "-" or "/".
+If empty, the conversation is recorded as a conversation in Rill's own UI ("rill/<runtime version>"). */
+  userAgent?: string;
   /** The prompt to complete. */
   prompt?: string;
   /** Optional agent to use for the completion.
