@@ -82,6 +82,8 @@ describe("d3ToExcelFormat", () => {
     expect(d3ToExcelFormat("$.2e")).toBe(`"$"0.00E+00`);
     // d3 clamps the precision to 20.
     expect(d3ToExcelFormat(".30e")).toBe("0." + "0".repeat(20) + "E+00");
+    expect(d3ToExcelFormat(".30f")).toBe("0." + "0".repeat(20));
+    expect(d3ToExcelFormat(".30%")).toBe("0." + "0".repeat(20) + "%");
     // The precision of s, g, r and no type counts significant digits, not
     // decimals: the number is shown in full, grouped.
     expect(d3ToExcelFormat(".3s", [12345])).toBe("#,##0");

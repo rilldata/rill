@@ -71,9 +71,10 @@ func d3ToExcelFormat(spec string, integers bool, currency *[2]string) (string, b
 	symbol, comma, precision, typ := match[4], match[7], match[8], match[10]
 	digits := -1
 	if precision != "" {
+		// The specifier only matches digits, so an error means a precision too large for an int, which d3 clamps too.
 		n, err := strconv.Atoi(precision[1:])
 		if err != nil {
-			return "", false
+			n = d3MaxPrecision
 		}
 		digits = min(n, d3MaxPrecision)
 	}

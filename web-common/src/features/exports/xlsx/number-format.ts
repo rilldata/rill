@@ -81,7 +81,10 @@ export function d3ToExcelFormat(
   const match = D3_SPECIFIER.exec(spec.trim());
   if (!match) return undefined;
   const [, , , , symbol, , , comma, precision, , type] = match;
-  const digits = precision ? Number(precision.slice(1)) : undefined;
+  // d3 clamps the precision to 20, as the Go port does.
+  const digits = precision
+    ? Math.min(Number(precision.slice(1)), 20)
+    : undefined;
   const grouped = comma ? "#,##0" : "0";
   const decimals = (count: number) =>
     count > 0 ? "." + "0".repeat(count) : "";
@@ -102,7 +105,7 @@ export function d3ToExcelFormat(
       // six as in d3. The comma is ignored: d3 groups only the single integer
       // digit, and a "#" before the exponent would make Excel round it to a
       // multiple of the digits.
-      format = "0" + decimals(Math.min(digits ?? 6, 20)) + "E+00";
+      format = "0" + decimals(digits ?? 6) + "E+00";
       break;
     case "s":
     case "g":

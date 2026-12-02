@@ -33,8 +33,8 @@ func TestExcelNumberFormat(t *testing.T) {
 		{"d3 locale suffix", MeasureFormat{D3: "$,.0f", D3Currency: &[2]string{"", " €"}}, false, `#,##0" €"`, false},
 		// A locale without a currency keeps d3's dollar.
 		{"d3 locale without currency", MeasureFormat{D3: "$,.2f"}, false, `"$"#,##0.00`, false},
-		// A specifier Excel can't express falls back to the column's grouped format.
-		{"d3 overflowing precision", MeasureFormat{D3: ".99999999999999999999f"}, false, "#,##0.00", false},
+		// d3 clamps a precision too large for an int to 20 as well.
+		{"d3 overflowing precision", MeasureFormat{D3: ".99999999999999999999f"}, false, "0." + strings.Repeat("0", 20), false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -94,7 +94,7 @@ func TestD3ToExcelFormat(t *testing.T) {
 		// d3 clamps the precision to 20.
 		{".25f", false, "0." + strings.Repeat("0", 20), true},
 		// Specifiers it can't express.
-		{".99999999999999999999f", false, "", false},
+		{".99999999999999999999f", false, "0." + strings.Repeat("0", 20), true},
 		{"not a format", false, "", false},
 		{".2b", false, "", false},
 	}
