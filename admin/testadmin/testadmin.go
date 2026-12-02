@@ -37,6 +37,7 @@ import (
 	"github.com/rilldata/rill/runtime/storage"
 	"github.com/rilldata/rill/runtime/testruntime"
 	riverqueue "github.com/riverqueue/river"
+	"github.com/riverqueue/river/rivertest"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 	"golang.org/x/sync/errgroup"
@@ -283,13 +284,18 @@ func (f *Fixture) RuntimeURL() string {
 	return fmt.Sprintf("http://localhost:%d", f.RuntimeServerOpts.GRPCPort)
 }
 
+// TriggerDeployment reconciles the project's only deployment by running the reconcile deployment worker directly, and returns the updated deployment.
+// The worker gets the fixture's river client in its context, as it would from river, so it can re-queue itself if the deployment changes while it works.
+// The fixture doesn't run river workers, so a re-queued job just stays in the queue.
 func (f *Fixture) TriggerDeployment(t *testing.T, org, project string) *database.Deployment {
 	proj, err := f.Admin.DB.FindProjectByName(t.Context(), org, project)
 	require.NoError(t, err)
 	depl, err := f.Admin.DB.FindDeploymentsForProject(t.Context(), proj.ID, "", "")
 	require.NoError(t, err)
 	require.Len(t, depl, 1)
-	err = river.NewReconcileDeploymentWorker(f.Admin).Work(t.Context(), &riverqueue.Job[river.ReconcileDeploymentArgs]{
+	jobs, ok := f.Admin.Jobs.(*river.Client)
+	require.True(t, ok)
+	err = river.NewReconcileDeploymentWorker(f.Admin).Work(rivertest.WorkContext(t.Context(), jobs.RiverClient()), &riverqueue.Job[river.ReconcileDeploymentArgs]{
 		Args: river.ReconcileDeploymentArgs{
 			DeploymentID: depl[0].ID,
 		},
