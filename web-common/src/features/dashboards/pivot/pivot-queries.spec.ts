@@ -9,10 +9,11 @@ import {
 import type { RuntimeClient } from "@rilldata/web-common/runtime-client/v2";
 import type { QueryClient } from "@tanstack/svelte-query";
 import { get, readable } from "svelte/store";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   getAxisForDimensions,
   getAxisQueryForMeasureTotals,
+  getTotalsRowQuery,
 } from "./pivot-queries";
 import type { PivotDashboardContext, PivotDataStoreConfig } from "./types";
 
@@ -128,11 +129,57 @@ describe("getAxisForDimensions", () => {
 
     expect(requestedMeasures()).toEqual([sortOnlyMeasures]);
   });
+
+  it("orders time values by the time order and other dimensions by the measure", () => {
+    const weekDimension = "timestamp_rill_TIME_GRAIN_WEEK";
+    const timeConfig = {
+      ...config,
+      time: { ...config.time, timeDimension: "timestamp" },
+    };
+    const requestedSorts = () =>
+      vi
+        .mocked(createQueryServiceMetricsViewAggregation)
+        .mock.calls.map(
+          (call) => (call[1] as V1MetricsViewAggregationRequest).sort,
+        );
+
+    for (const [timeOrder, desc] of [
+      [undefined, false],
+      ["asc", false],
+      ["desc", true],
+    ] as const) {
+      vi.mocked(createQueryServiceMetricsViewAggregation).mockClear();
+      get(
+        getAxisForDimensions(
+          ctx,
+          timeConfig,
+          [weekDimension, "country"],
+          [{ name: "measure" }],
+          createAndExpression([]),
+          [],
+          undefined,
+          "101",
+          "0",
+          false,
+          timeOrder,
+        ),
+      );
+
+      expect(requestedSorts()).toEqual([
+        [{ name: weekDimension, desc }],
+        [{ name: "measure", desc: true }],
+      ]);
+    }
+  });
 });
 
 describe("getAxisQueryForMeasureTotals", () => {
   beforeEach(() => {
     vi.mocked(createQueryServiceMetricsViewAggregation).mockClear();
+  });
+
+  afterEach(() => {
+    vi.mocked(createQueryServiceMetricsViewAggregation).mockReset();
   });
 
   it("requests the URI measure with the totals shown for measure-sorted rows", () => {
@@ -149,5 +196,100 @@ describe("getAxisQueryForMeasureTotals", () => {
     );
 
     expect(requestedMeasures()).toEqual([[{ name: "measure" }, uriMeasure]]);
+  });
+
+  it("returns the totals of time rows spread wider than the limit", () => {
+    // Like the runtime, answer with the hourly buckets of the requested time
+    // range, oldest first, up to the limit.
+    const hourDimension = "timestamp_rill_TIME_GRAIN_HOUR";
+    vi.mocked(createQueryServiceMetricsViewAggregation).mockImplementation(((
+      _client: RuntimeClient,
+      request: V1MetricsViewAggregationRequest,
+    ) => {
+      const hours: Record<string, unknown>[] = [];
+      const end = new Date(request.timeRange!.end!);
+      for (
+        const hour = new Date(request.timeRange!.start!);
+        hour < end && hours.length < Number(request.limit);
+        hour.setUTCHours(hour.getUTCHours() + 1)
+      ) {
+        hours.push({ [hourDimension]: hour.toISOString(), measure: 1 });
+      }
+      return readable({ isFetching: false, data: { data: hours } });
+    }) as unknown as typeof createQueryServiceMetricsViewAggregation);
+    // Hours sorted by a year column, the first and last more than the limit
+    // of 5000 buckets apart
+    const yearHours = [
+      "2022-12-20T05:00:00.000Z",
+      "2022-01-03T10:00:00.000Z",
+      "2022-06-15T00:00:00.000Z",
+    ];
+
+    const totals = get(
+      getAxisQueryForMeasureTotals(
+        ctx,
+        {
+          ...config,
+          rowDimensionNames: [hourDimension],
+          time: {
+            timeStart: "2022-01-01T00:00:00.000Z",
+            timeEnd: "2023-01-01T00:00:00.000Z",
+            timeZone: "UTC",
+            timeDimension: "timestamp",
+          },
+        },
+        true,
+        "measure",
+        hourDimension,
+        yearHours,
+        { start: "2022-01-01T00:00:00.000Z", end: "2023-01-01T00:00:00.000Z" },
+      ),
+    );
+
+    expect(totals?.data?.[hourDimension]).toEqual(
+      expect.arrayContaining(yearHours),
+    );
+  });
+});
+
+describe("getTotalsRowQuery", () => {
+  beforeEach(() => {
+    vi.mocked(createQueryServiceMetricsViewAggregation).mockClear();
+  });
+
+  it("limits a time column to the buckets on its axis", () => {
+    // The axis holds the first 100 hours of a three month range. Without the
+    // time range, the top 300 hours by measure could fall anywhere in the
+    // range and leave only a few scattered columns on the axis.
+    const hourDimension = "timestamp_rill_TIME_GRAIN_HOUR";
+    const axisHours = Array.from({ length: 100 }, (_, i) =>
+      new Date(Date.UTC(2022, 0, 1, i)).toISOString(),
+    );
+
+    get(
+      getTotalsRowQuery(
+        ctx,
+        {
+          ...config,
+          colDimensionNames: [hourDimension],
+          time: {
+            timeStart: "2022-01-01T00:00:00.000Z",
+            timeEnd: "2022-04-01T00:00:00.000Z",
+            timeZone: "UTC",
+            timeDimension: "timestamp",
+          },
+        },
+        { [hourDimension]: axisHours },
+      ),
+    );
+
+    const request = vi.mocked(createQueryServiceMetricsViewAggregation).mock
+      .calls[0][1] as V1MetricsViewAggregationRequest;
+    expect(request.timeRange).toMatchObject({
+      start: "2022-01-01T00:00:00.000Z",
+      end: "2022-01-05T04:00:00.000Z",
+    });
+    // One past the limit, to tell a capped result from an exact one.
+    expect(request.limit).toBe("301");
   });
 });

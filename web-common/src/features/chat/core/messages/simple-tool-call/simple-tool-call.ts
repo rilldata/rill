@@ -1,4 +1,4 @@
-import type { V1Message } from "@rilldata/web-common/runtime-client";
+import type { Message } from "@rilldata/web-common/proto/gen/rill/runtime/v1/api_pb";
 
 /**
  * Generic block that doesnt really have specific rendering.
@@ -6,13 +6,13 @@ import type { V1Message } from "@rilldata/web-common/runtime-client";
 export type SimpleToolCall = {
   type: "simple-tool-call-block";
   id: string;
-  message: V1Message;
-  resultMessage: V1Message;
+  message: Message;
+  resultMessage: Message;
 };
 
 export function createSimpleTooCall(
-  message: V1Message,
-  resultMessage: V1Message | undefined,
+  message: Message,
+  resultMessage: Message | undefined,
 ): SimpleToolCall | null {
   if (!resultMessage) return null;
   return {

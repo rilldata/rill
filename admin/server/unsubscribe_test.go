@@ -17,7 +17,7 @@ func TestUnsubscribeKeepsAlertWithWebhook(t *testing.T) {
 			MetricsViewName: "mv",
 			EmailRecipients: []string{"user@example.com"},
 			WebhookUrls:     webhookURLs,
-		}, "owner")
+		}, "owner", "", "", nil)
 		require.NoError(t, err)
 		var alert alertYAML
 		require.NoError(t, yaml.Unmarshal(data, &alert))

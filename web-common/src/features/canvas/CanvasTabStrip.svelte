@@ -8,12 +8,13 @@
     ChevronLeft,
     ChevronRight,
     Copy,
-    GripVertical,
     Pencil,
     Plus,
     Trash2,
   } from "lucide-svelte";
   import { onMount, tick } from "svelte";
+  import BlockGrip from "./BlockGrip.svelte";
+  import BlockMenuItems from "./BlockMenuItems.svelte";
   import type { BaseCanvasComponent } from "./components/BaseCanvasComponent";
   import type { TabGroup } from "./stores/tab-group";
 
@@ -37,6 +38,8 @@
   export let onSelectGroup: (() => void) | undefined = undefined;
   // Duplicate the whole group (offered from each tab's ⋯ menu).
   export let onDuplicateGroup: (() => void) | undefined = undefined;
+  // Add a viewer control to the tab or its group (offered from each tab's ⋯ menu).
+  export let onAddControl: ((tabIndex: number) => void) | undefined = undefined;
   // Fired (edit mode) on mousedown on the strip's grip handle or empty area, so the parent can
   // start dragging the whole tab group to another position on the canvas.
   export let onGroupMouseDown: ((event: MouseEvent) => void) | undefined =
@@ -169,14 +172,12 @@
   on:mousedown={handleStripMouseDown}
 >
   {#if editable && onGroupMouseDown}
-    <div
-      bind:this={grip}
-      class="grip"
-      title="Drag to move this tab group"
-      role="presentation"
-    >
-      <GripVertical size="14px" />
-    </div>
+    <!-- Shares the strip's bottom border and baseline. -->
+    <BlockGrip
+      kind="tab-group"
+      class="pb-2 pr-1 border-b border-gray-200"
+      bind:element={grip}
+    />
   {/if}
 
   {#if canScrollToStart}
@@ -302,15 +303,15 @@
                     <ArrowRight size="14px" />
                     Move right
                   </DropdownMenu.Item>
-                  {#if onDuplicateGroup}
+                  {#if onDuplicateGroup || onAddControl}
                     <DropdownMenu.Separator />
-                    <DropdownMenu.Item
-                      class="flex flex-row gap-x-2 text-fg-primary"
-                      onclick={() => onDuplicateGroup?.()}
-                    >
-                      <Copy size="14px" />
-                      Duplicate tab group
-                    </DropdownMenu.Item>
+                    <BlockMenuItems
+                      kind="tab-group"
+                      onDuplicate={onDuplicateGroup}
+                      onAddControl={onAddControl
+                        ? () => onAddControl?.(index)
+                        : undefined}
+                    />
                   {/if}
                   <DropdownMenu.Separator />
                   <DropdownMenu.Item
@@ -354,12 +355,6 @@
 
   .tab-strip-shell.draggable {
     @apply cursor-grab active:cursor-grabbing;
-  }
-
-  /* Drag handle for moving the whole group; shares the strip's bottom border and baseline. */
-  .grip {
-    @apply flex flex-none items-center pb-2 pr-1 border-b border-gray-200;
-    @apply text-fg-secondary hover:text-fg-primary;
   }
 
   .tab-strip-wrapper {

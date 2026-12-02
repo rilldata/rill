@@ -16,7 +16,9 @@ type Container struct {
 	DatabaseURL string
 }
 
-// New creates and starts a new Postgres testcontainer. Call Terminate() when done using it.
+// New creates and starts a new Postgres testcontainer.
+// The container is terminated when the test ends, also when it fails to start;
+// call Terminate to remove it sooner.
 func New(t *testing.T) Container {
 	ctx := t.Context()
 	container, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
@@ -32,6 +34,8 @@ func New(t *testing.T) Container {
 			},
 		},
 	})
+	// Register the cleanup before checking err: GenericContainer also returns the container when it fails to become ready.
+	testcontainers.CleanupContainer(t, container)
 	require.NoError(t, err)
 
 	host, err := container.Host(ctx)
@@ -47,7 +51,9 @@ func New(t *testing.T) Container {
 }
 
 // Terminate stops and removes the container.
+// It does not use t.Context() since that is already cancelled when Terminate runs from t.Cleanup.
+// Calling it again, or before the cleanup registered by New, is safe.
 func (c Container) Terminate(t *testing.T) {
-	err := c.Container.Terminate(t.Context())
-	require.ErrorIs(t, err, t.Context().Err())
+	err := testcontainers.TerminateContainer(c.Container)
+	require.NoError(t, err)
 }

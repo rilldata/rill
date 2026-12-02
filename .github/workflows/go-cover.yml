@@ -24,7 +24,7 @@ jobs:
     - name: Set up Go
       uses: actions/setup-go@v5
       with:
-        go-version: 1.26.5
+        go-version: 1.26.10
     - name: Go test with coverage
       run: |-
         # Build list of packages to include in coverage, excluding generated code in 'proto/gen'
@@ -33,6 +33,8 @@ jobs:
         go test ./... -timeout 60m -v -race -covermode=atomic -coverprofile=coverage.out -coverpkg=$PACKAGES
       env:
         RILL_RUNTIME_TEST_MODE: expensive
+        # The runner is discarded after the job, so the testcontainers reaper adds nothing; its handshake flakes and races compose stacks.
+        TESTCONTAINERS_RYUK_DISABLED: "true"
         RILL_RUNTIME_DRUID_TEST_DSN: ${{ secrets.RILL_RUNTIME_DRUID_TEST_DSN }}
         RILL_RUNTIME_BIGQUERY_TEST_GOOGLE_APPLICATION_CREDENTIALS_JSON: ${{ secrets.RILL_RUNTIME_BIGQUERY_TEST_GOOGLE_APPLICATION_CREDENTIALS_JSON }}
         RILL_RUNTIME_SNOWFLAKE_TEST_DSN: ${{ secrets.RILL_RUNTIME_SNOWFLAKE_TEST_DSN }}

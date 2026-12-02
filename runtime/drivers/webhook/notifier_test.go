@@ -48,7 +48,6 @@ func testAlertStatus() *drivers.AlertStatus {
 		DisplayName:   "Test Alert",
 		ExecutionTime: time.Date(2026, 7, 2, 15, 0, 0, 0, time.UTC),
 		Status:        runtimev1.AssertionStatus_ASSERTION_STATUS_FAIL,
-		FailRow:       map[string]any{"region": "south", "sales": 0.0},
 		OpenLink:      "https://example.com/open",
 		EditLink:      "https://example.com/edit",
 	}
@@ -106,11 +105,10 @@ func TestSendAlertStatusPayloadAndSignature(t *testing.T) {
 		Version   int       `json:"version"`
 		Timestamp time.Time `json:"timestamp"`
 		Data      struct {
-			DisplayName string         `json:"display_name"`
-			Status      string         `json:"status"`
-			IsRecover   bool           `json:"is_recover"`
-			FailRow     map[string]any `json:"fail_row"`
-			OpenLink    string         `json:"open_link"`
+			DisplayName string `json:"display_name"`
+			Status      string `json:"status"`
+			IsRecover   bool   `json:"is_recover"`
+			OpenLink    string `json:"open_link"`
 		} `json:"data"`
 	}
 	require.NoError(t, json.Unmarshal(gotBody, &p))
@@ -119,7 +117,6 @@ func TestSendAlertStatusPayloadAndSignature(t *testing.T) {
 	require.Equal(t, 1, p.Version)
 	require.Equal(t, "Test Alert", p.Data.DisplayName)
 	require.Equal(t, "FAIL", p.Data.Status)
-	require.Equal(t, map[string]any{"region": "south", "sales": 0.0}, p.Data.FailRow)
 	require.Equal(t, "https://example.com/open", p.Data.OpenLink)
 
 	// Static headers

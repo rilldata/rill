@@ -3,6 +3,7 @@ package blob
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -226,8 +227,15 @@ func (it *blobIterator) downloadFiles() {
 			break // can't use break inside the select
 		}
 
-		// Create a path that maintains the same relative path as in the bucket (for hive partition support for globs)
+		// Create a path that maintains the same relative path as in the bucket (for hive partition support for globs).
+		// The bucket's owner chooses the keys, and listed keys may contain ".." segments (for example, GCS unescapes "__0x2f__" to "/"),
+		// so check that the path stays inside the temp dir before creating anything.
 		filename := filepath.Join(it.tempDir, obj.Path)
+		if !strings.HasPrefix(filename, it.tempDir+string(filepath.Separator)) {
+			loopErr = fmt.Errorf("object %q resolves to a path outside the download directory", obj.Path)
+			it.cancel() // cancel the context to cancel the errgroup
+			break
+		}
 		if err := os.MkdirAll(filepath.Dir(filename), os.ModePerm); err != nil {
 			loopErr = err
 			it.cancel() // cancel the context to cancel the errgroup

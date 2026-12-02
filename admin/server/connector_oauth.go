@@ -247,10 +247,11 @@ func (s *Server) connectorOAuthConnect(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "missing org, project or connector", http.StatusBadRequest)
 		return
 	}
+	// The callback page links back to the redirect, so it must point back to Rill.
 	redirect := qry.Get("redirect")
 	if redirect == "" {
 		redirect = s.admin.URLs.Project(orgName, projectName)
-	} else if err := s.connectorOAuthValidateRedirect(ctx, redirect); err != nil {
+	} else if err := s.admin.ValidateRedirectURL(ctx, redirect); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -427,26 +428,6 @@ func (s *Server) connectorOAuthWithTokenLock(ctx context.Context, oauthClientID,
 		return err
 	}
 	return tx.Commit()
-}
-
-// connectorOAuthValidateRedirect checks that a return URL points back to Rill: a relative path, the admin or frontend hosts,
-// or an organization's custom domain. The callback page links to it, so it must never be an attacker-controlled or javascript: URL.
-func (s *Server) connectorOAuthValidateRedirect(ctx context.Context, redirect string) error {
-	if s.admin.URLs.IsSafeRedirectURL(redirect) {
-		return nil
-	}
-	parsed, err := url.Parse(redirect)
-	if err != nil || parsed.Host == "" {
-		return fmt.Errorf("invalid redirect %q", redirect)
-	}
-	_, err = s.admin.DB.FindOrganizationByCustomDomain(ctx, parsed.Host)
-	if err != nil {
-		if errors.Is(err, database.ErrNotFound) {
-			return fmt.Errorf("redirect to %q is not allowed", redirect)
-		}
-		return err
-	}
-	return nil
 }
 
 func (s *Server) connectorOAuthCallerDeployment(ctx context.Context) (*database.Deployment, error) {

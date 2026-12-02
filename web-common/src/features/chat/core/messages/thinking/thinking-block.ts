@@ -1,4 +1,4 @@
-import type { V1Message } from "@rilldata/web-common/runtime-client";
+import type { Message } from "@rilldata/web-common/proto/gen/rill/runtime/v1/api_pb";
 
 /**
  * Thinking block representation.
@@ -7,9 +7,9 @@ import type { V1Message } from "@rilldata/web-common/runtime-client";
 export type ThinkingBlock = {
   type: "thinking";
   id: string;
-  messages: V1Message[];
+  messages: Message[];
   /** Map of tool call message IDs to their result messages */
-  resultMessagesByParentId: Map<string | undefined, V1Message>;
+  resultMessagesByParentId: Map<string | undefined, Message>;
   isComplete: boolean;
   duration: number;
 };
@@ -18,7 +18,7 @@ export type ThinkingBlock = {
  * Calculates the duration of a thinking block in seconds.
  * Uses the timestamps of the first and last messages.
  */
-export function calculateThinkingDuration(messages: V1Message[]): number {
+export function calculateThinkingDuration(messages: Message[]): number {
   if (messages.length === 0) return 0;
 
   const firstMessage = messages[0];
@@ -26,8 +26,8 @@ export function calculateThinkingDuration(messages: V1Message[]): number {
 
   if (!firstMessage.createdOn || !lastMessage.createdOn) return 0;
 
-  const startTime = new Date(firstMessage.createdOn).getTime();
-  const endTime = new Date(lastMessage.createdOn).getTime();
+  const startTime = firstMessage.createdOn.toDate().getTime();
+  const endTime = lastMessage.createdOn.toDate().getTime();
 
   const durationMs = endTime - startTime;
   return Math.max(0, Math.round(durationMs / 1000)); // Round to nearest second
@@ -42,8 +42,8 @@ export function calculateThinkingDuration(messages: V1Message[]): number {
  * @param isComplete - Whether this block is complete (no more messages expected)
  */
 export function createThinkingBlock(
-  messages: V1Message[],
-  resultMessagesByParentId: Map<string | undefined, V1Message>,
+  messages: Message[],
+  resultMessagesByParentId: Map<string | undefined, Message>,
   id: string,
   isComplete: boolean,
 ): ThinkingBlock {

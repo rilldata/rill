@@ -49,6 +49,19 @@ func (s *Server) GetAlertMeta(ctx context.Context, req *adminv1.GetAlertMetaRequ
 		return nil, err
 	}
 
+	// Alerts created from an embed run as the embed user, and are handled separately.
+	// The lookup is skipped for other alerts (including all alerts defined in code), since only alerts created from an embed have the embed owner annotation.
+	// The lookup still checks the virtual file, so the annotation alone doesn't make an alert run as an embed user.
+	if req.Annotations["admin_embed_owner_id"] != "" {
+		embedInfo, err := s.embedCreatedInfo(ctx, proj.ID, virtualFilePathForManagedAlert(req.Alert))
+		if err != nil {
+			return nil, err
+		}
+		if embedInfo != nil {
+			return s.getEmbedAlertMeta(ctx, org, proj, req, embedInfo)
+		}
+	}
+
 	var attr map[string]any
 	if req.QueryFor != nil {
 		switch forVal := req.QueryFor.(type) {
@@ -113,7 +126,7 @@ func (s *Server) GetAlertMeta(ctx context.Context, req *adminv1.GetAlertMetaRequ
 			// For email recipients, provide open and unsubscribe links with token
 			recipientURLs[email] = &adminv1.GetAlertMetaResponse_URLs{
 				OpenUrl:        s.admin.URLs.WithCustomDomain(org.CustomDomain).AlertOpen(org.Name, proj.Name, req.Alert, token),
-				UnsubscribeUrl: s.admin.URLs.WithCustomDomain(org.CustomDomain).AlertUnsubscribe(org.Name, proj.Name, req.Alert, token),
+				UnsubscribeUrl: s.admin.URLs.WithCustomDomain(org.CustomDomain).AlertUnsubscribe(org.Name, proj.Name, req.Alert, token, email),
 			}
 		}
 	}
@@ -121,6 +134,45 @@ func (s *Server) GetAlertMeta(ctx context.Context, req *adminv1.GetAlertMetaRequ
 	return &adminv1.GetAlertMetaResponse{
 		RecipientUrls:      recipientURLs,
 		QueryForAttributes: attrPB,
+	}, nil
+}
+
+// getEmbedAlertMeta returns the alert metadata for an alert created from an embed.
+// The alert runs as the identity of the embed user's latest iframe, and fails if the embed user is missing or inactive.
+// Recipients only get an unsubscribe link, since they open the alert through the embedder's app (if at all).
+// The URLs of the creator's saved email are marked, so the runtime only adds the open link to the embedder's app to them;
+// they get no unsubscribe link, since the creator can't unsubscribe from their own alert (see UnsubscribeAlert).
+func (s *Server) getEmbedAlertMeta(ctx context.Context, org *database.Organization, proj *database.Project, req *adminv1.GetAlertMetaRequest, info *embedOwnerInfo) (*adminv1.GetAlertMetaResponse, error) {
+	identity, err := s.resolveEmbedOwnerIdentity(ctx, proj, info, "alert")
+	if err != nil {
+		return nil, err
+	}
+
+	// Recipients can be any address, so each of them except the creator gets an unsubscribe link.
+	// Alerts created from an embed can't be sent to Slack (see yamlForManagedAlert), so anonymous recipients are ignored.
+	tokens, err := s.createUnsubMagicTokens(ctx, proj.ID, runtime.ResourceKindAlert, req.Alert, "", info.ownerEmail, req.EmailRecipients)
+	if err != nil {
+		return nil, fmt.Errorf("failed to issue magic auth tokens: %w", err)
+	}
+
+	recipientURLs := make(map[string]*adminv1.GetAlertMetaResponse_URLs, len(req.EmailRecipients))
+	for _, recipient := range req.EmailRecipients {
+		urls := &adminv1.GetAlertMetaResponse_URLs{
+			// Only the creator gets an open link, since it only works with their external user ID (see GetIFrame).
+			EmbedOwner: info.isOwnerEmail(recipient),
+		}
+		if tkn, ok := tokens[recipient]; ok {
+			urls.UnsubscribeUrl = s.admin.URLs.WithCustomDomain(org.CustomDomain).AlertUnsubscribe(org.Name, proj.Name, req.Alert, tkn, recipient)
+		}
+		recipientURLs[recipient] = urls
+	}
+
+	return &adminv1.GetAlertMetaResponse{
+		RecipientUrls:      recipientURLs,
+		QueryForAttributes: identity.attributes,
+		QueryForUserId:     identity.userID,
+		RestrictResources:  identity.restrictResources,
+		Resources:          identity.resources,
 	}, nil
 }
 
@@ -141,55 +193,126 @@ func (s *Server) CreateAlert(ctx context.Context, req *adminv1.CreateAlertReques
 		return nil, status.Error(codes.PermissionDenied, "does not have permission to read project repo")
 	}
 
-	if claims.OwnerType() != auth.OwnerTypeUser {
+	ownerID := ""
+	embedOwnerID := ""
+	embedOwnerEmail := ""
+	var embedResources []database.ResourceName
+	switch claims.OwnerType() {
+	case auth.OwnerTypeUser:
+		ownerID = claims.OwnerID()
+	case auth.OwnerTypeEmbed:
+		mdl, ok := claims.AuthTokenModel().(*admin.EmbedToken)
+		if !ok {
+			return nil, status.Error(codes.PermissionDenied, "invalid embed token")
+		}
+		embedOwnerID = mdl.EmbedUserID
+		embedOwnerEmail, err = s.embedOwnerEmail(ctx, embedOwnerID, req.Options.EmbedOwnerEmail)
+		if err != nil {
+			return nil, err
+		}
+		// Unlike reports, the alert's target dashboard isn't checked against the embed's resources, since the embedder controls which dashboards it embeds.
+		// The alert's data is still limited to the embed's resources when it runs.
+		embedResources, err = embedAlertResources(mdl.Resources)
+		if err != nil {
+			return nil, err
+		}
+	default:
 		return nil, status.Error(codes.PermissionDenied, "only users can create alerts")
 	}
 
+	name, err := s.createManagedAlert(ctx, proj, req.Options, ownerID, embedOwnerID, embedOwnerEmail, embedResources)
+	if err != nil {
+		return nil, err
+	}
+
+	return &adminv1.CreateAlertResponse{
+		Name: name,
+	}, nil
+}
+
+// CreateAlertForUser creates an alert owned by a user, like CreateAlert does for the calling user.
+func (s *Server) CreateAlertForUser(ctx context.Context, req *adminv1.CreateAlertForUserRequest) (*adminv1.CreateAlertForUserResponse, error) {
+	observability.AddRequestAttributes(ctx,
+		attribute.String("args.project_id", req.ProjectId),
+		attribute.String("args.user_id", req.UserId),
+	)
+
+	proj, err := s.admin.DB.FindProject(ctx, req.ProjectId)
+	if err != nil {
+		return nil, err
+	}
+
+	user, permissions, err := s.userForPrimaryDeployment(ctx, proj, req.UserId)
+	if err != nil {
+		return nil, err
+	}
+	if !permissions.CreateAlerts {
+		return nil, status.Error(codes.PermissionDenied, "user does not have permission to create alerts")
+	}
+
+	req.Options.EmailRecipients, err = s.recipientsForUser(ctx, proj, user, req.Options.EmailRecipients, req.Options.SlackUsers, req.Options.SlackChannels, req.Options.SlackWebhooks)
+	if err != nil {
+		return nil, err
+	}
+
+	name, err := s.createManagedAlert(ctx, proj, req.Options, user.ID, "", "", nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return &adminv1.CreateAlertForUserResponse{Name: name}, nil
+}
+
+// createManagedAlert adds a virtual file for an alert created from the UI or by the AI, and waits for the alert to be added to the runtime catalog.
+// It returns the alert's name.
+func (s *Server) createManagedAlert(ctx context.Context, proj *database.Project, opts *adminv1.AlertOptions, ownerID, embedOwnerID, embedOwnerEmail string, embedResources []database.ResourceName) (string, error) {
 	if proj.PrimaryDeploymentID == nil {
-		return nil, status.Error(codes.FailedPrecondition, "project does not have a production deployment")
+		return "", status.Error(codes.FailedPrecondition, "project does not have a production deployment")
 	}
 
 	depl, err := s.admin.DB.FindDeployment(ctx, *proj.PrimaryDeploymentID)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 
-	name, err := s.generateVirtualFileName(ctx, req.Options.DisplayName, func(ctx context.Context, name string) error {
+	name, err := s.generateVirtualFileName(ctx, opts.DisplayName, func(ctx context.Context, name string) error {
 		_, err := s.admin.LookupAlert(ctx, depl, name)
 		return err
 	})
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 
-	data, err := s.yamlForManagedAlert(req.Options, claims.OwnerID())
+	data, err := s.yamlForManagedAlert(opts, ownerID, embedOwnerID, embedOwnerEmail, embedResources)
 	if err != nil {
-		return nil, status.Errorf(codes.InvalidArgument, "failed to generate alert YAML: %s", err.Error())
+		return "", status.Errorf(codes.InvalidArgument, "failed to generate alert YAML: %s", err.Error())
 	}
 
+	var embedOwnerIDPtr *string
+	if embedOwnerID != "" {
+		embedOwnerIDPtr = &embedOwnerID
+	}
 	err = s.admin.DB.UpsertVirtualFile(ctx, &database.InsertVirtualFileOptions{
 		ProjectID:    proj.ID,
 		Environment:  "prod",
 		Path:         virtualFilePathForManagedAlert(name),
 		Data:         data,
 		OwnerID:      nil,
-		EmbedOwnerID: nil,
+		EmbedOwnerID: embedOwnerIDPtr,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("failed to insert virtual file: %w", err)
+		return "", fmt.Errorf("failed to insert virtual file: %w", err)
 	}
 
 	err = s.admin.TriggerParserAndAwaitResource(ctx, depl, name, runtime.ResourceKindAlert)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
-			return nil, status.Error(codes.DeadlineExceeded, "timed out waiting for alert to be created")
+			return "", status.Error(codes.DeadlineExceeded, "timed out waiting for alert to be created")
 		}
-		return nil, fmt.Errorf("failed to reconcile alert: %w", err)
+		return "", fmt.Errorf("failed to reconcile alert: %w", err)
 	}
 
-	return &adminv1.CreateAlertResponse{
-		Name: name,
-	}, nil
+	return name, nil
 }
 
 func (s *Server) EditAlert(ctx context.Context, req *adminv1.EditAlertRequest) (*adminv1.EditAlertResponse, error) {
@@ -229,23 +352,47 @@ func (s *Server) EditAlert(ctx context.Context, req *adminv1.EditAlertRequest) (
 		return nil, status.Error(codes.FailedPrecondition, "can't edit alert because it was not created from the UI")
 	}
 
-	isOwner := claims.OwnerType() == auth.OwnerTypeUser && annotations.AdminOwnerUserID == claims.OwnerID()
-	if !permissions.ManageAlerts && !isOwner {
+	// Only alerts created from an embed have the embed owner annotation, so the lookup is skipped for other alerts.
+	var embedInfo *embedOwnerInfo
+	if annotations.AdminEmbedOwnerID != "" {
+		embedInfo, err = s.embedCreatedInfo(ctx, proj.ID, virtualFilePathForManagedAlert(req.Name))
+		if err != nil {
+			return nil, err
+		}
+	}
+	if !permissions.ManageAlerts && !isAdminManagedOwner(claims, annotations.AdminOwnerUserID, embedInfo) {
 		return nil, status.Error(codes.PermissionDenied, "does not have permission to edit alert")
 	}
 
-	data, err := s.yamlForManagedAlert(req.Options, annotations.AdminOwnerUserID)
+	embedOwnerID, embedOwnerEmail, err := s.embedOwnerForEdit(ctx, claims, embedInfo, req.Options.EmbedOwnerEmail, "alert")
+	if err != nil {
+		return nil, err
+	}
+	embedResources, err := narrowEmbedResources(claims, annotations.AdminEmbedResources, "alert")
+	if err != nil {
+		return nil, err
+	}
+	embedResources, err = embedAlertResources(embedResources)
+	if err != nil {
+		return nil, err
+	}
+
+	data, err := s.yamlForManagedAlert(req.Options, annotations.AdminOwnerUserID, embedOwnerID, embedOwnerEmail, embedResources)
 	if err != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "failed to generate alert YAML: %s", err.Error())
 	}
 
+	var embedOwnerIDPtr *string
+	if embedOwnerID != "" {
+		embedOwnerIDPtr = &embedOwnerID
+	}
 	err = s.admin.DB.UpsertVirtualFile(ctx, &database.InsertVirtualFileOptions{
 		ProjectID:    proj.ID,
 		Environment:  "prod",
 		Path:         virtualFilePathForManagedAlert(req.Name),
 		Data:         data,
 		OwnerID:      nil,
-		EmbedOwnerID: nil,
+		EmbedOwnerID: embedOwnerIDPtr,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to update virtual file: %w", err)
@@ -354,6 +501,12 @@ func (s *Server) UnsubscribeAlert(ctx context.Context, req *adminv1.UnsubscribeA
 		return nil, status.Errorf(codes.Internal, "failed to unmarshal alert YAML: %s", err.Error())
 	}
 
+	// The creator of an alert created from an embed always gets it, since only their email has the open link to the embedder's app.
+	// They stop it by deleting the alert instead.
+	if userEmail != "" && strings.EqualFold(userEmail, alert.Annotations.AdminEmbedOwnerEmail) {
+		return nil, status.Error(codes.FailedPrecondition, "the creator of an alert can't unsubscribe from it")
+	}
+
 	found, remaining := alert.unsubscribe(userEmail, slackEmail)
 	if !found {
 		return nil, status.Error(codes.FailedPrecondition, "user is not subscribed to alert")
@@ -376,7 +529,7 @@ func (s *Server) UnsubscribeAlert(ctx context.Context, req *adminv1.UnsubscribeA
 			Path:         virtualFilePathForManagedAlert(req.Name),
 			Data:         data,
 			OwnerID:      nil,
-			EmbedOwnerID: nil,
+			EmbedOwnerID: file.EmbedOwnerID, // Preserve the embed owner of alerts created from an embed
 		})
 		if err != nil {
 			return nil, fmt.Errorf("failed to update virtual file: %w", err)
@@ -431,25 +584,82 @@ func (s *Server) DeleteAlert(ctx context.Context, req *adminv1.DeleteAlertReques
 		return nil, status.Error(codes.FailedPrecondition, "can't edit alert because it was not created from the UI")
 	}
 
-	isOwner := claims.OwnerType() == auth.OwnerTypeUser && annotations.AdminOwnerUserID == claims.OwnerID()
-	if !permissions.ManageAlerts && !isOwner {
+	// Only alerts created from an embed have the embed owner annotation, so the lookup is skipped for other alerts.
+	var embedInfo *embedOwnerInfo
+	if annotations.AdminEmbedOwnerID != "" {
+		embedInfo, err = s.embedCreatedInfo(ctx, proj.ID, virtualFilePathForManagedAlert(req.Name))
+		if err != nil {
+			return nil, err
+		}
+	}
+	if !permissions.ManageAlerts && !isAdminManagedOwner(claims, annotations.AdminOwnerUserID, embedInfo) {
 		return nil, status.Error(codes.PermissionDenied, "does not have permission to edit alert")
 	}
 
-	err = s.admin.DB.UpdateVirtualFileDeleted(ctx, proj.ID, "prod", virtualFilePathForManagedAlert(req.Name))
+	err = s.deleteManagedAlert(ctx, proj, depl, req.Name)
 	if err != nil {
-		return nil, fmt.Errorf("failed to delete virtual file: %w", err)
-	}
-
-	err = s.admin.TriggerParserAndAwaitResource(ctx, depl, req.Name, runtime.ResourceKindAlert)
-	if err != nil {
-		if errors.Is(err, context.DeadlineExceeded) {
-			return nil, status.Error(codes.DeadlineExceeded, "timed out waiting for alert to be deleted")
-		}
-		return nil, fmt.Errorf("failed to reconcile alert: %w", err)
+		return nil, err
 	}
 
 	return &adminv1.DeleteAlertResponse{}, nil
+}
+
+// DeleteAlertForUser deletes an alert owned by a user, like DeleteAlert does for the calling user.
+// Unlike DeleteAlert, it only deletes the user's own alerts, even if the user can manage other users' alerts.
+func (s *Server) DeleteAlertForUser(ctx context.Context, req *adminv1.DeleteAlertForUserRequest) (*adminv1.DeleteAlertForUserResponse, error) {
+	observability.AddRequestAttributes(ctx,
+		attribute.String("args.project_id", req.ProjectId),
+		attribute.String("args.user_id", req.UserId),
+		attribute.String("args.name", req.Name),
+	)
+
+	proj, err := s.admin.DB.FindProject(ctx, req.ProjectId)
+	if err != nil {
+		return nil, err
+	}
+
+	user, _, err := s.userForPrimaryDeployment(ctx, proj, req.UserId)
+	if err != nil {
+		return nil, err
+	}
+
+	depl, err := s.admin.DB.FindDeployment(ctx, *proj.PrimaryDeploymentID)
+	if err != nil {
+		return nil, err
+	}
+
+	spec, err := s.admin.LookupAlert(ctx, depl, req.Name)
+	if err != nil {
+		return nil, fmt.Errorf("could not get alert: %w", err)
+	}
+	annotations := parseAlertAnnotations(spec.Annotations)
+	if !annotations.AdminManaged || annotations.AdminOwnerUserID != user.ID {
+		return nil, status.Error(codes.PermissionDenied, "can only delete alerts the user owns")
+	}
+
+	err = s.deleteManagedAlert(ctx, proj, depl, req.Name)
+	if err != nil {
+		return nil, err
+	}
+
+	return &adminv1.DeleteAlertForUserResponse{}, nil
+}
+
+// deleteManagedAlert deletes the virtual file of an alert created from the UI or by the AI, and waits for the alert to be removed from the runtime catalog.
+func (s *Server) deleteManagedAlert(ctx context.Context, proj *database.Project, depl *database.Deployment, name string) error {
+	err := s.admin.DB.UpdateVirtualFileDeleted(ctx, proj.ID, "prod", virtualFilePathForManagedAlert(name))
+	if err != nil {
+		return fmt.Errorf("failed to delete virtual file: %w", err)
+	}
+
+	err = s.admin.TriggerParserAndAwaitResource(ctx, depl, name, runtime.ResourceKindAlert)
+	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			return status.Error(codes.DeadlineExceeded, "timed out waiting for alert to be deleted")
+		}
+		return fmt.Errorf("failed to reconcile alert: %w", err)
+	}
+	return nil
 }
 
 func (s *Server) GenerateAlertYAML(ctx context.Context, req *adminv1.GenerateAlertYAMLRequest) (*adminv1.GenerateAlertYAMLResponse, error) {
@@ -503,7 +713,26 @@ func (s *Server) GetAlertYAML(ctx context.Context, req *adminv1.GetAlertYAMLRequ
 	}, nil
 }
 
-func (s *Server) yamlForManagedAlert(opts *adminv1.AlertOptions, ownerUserID string) ([]byte, error) {
+// embedAlertResources returns the resources to limit an alert created from an embed to (see embedDashboardResources).
+// An empty list of resources means the embed is not limited, in which case it returns an empty list as well.
+// If the embed is limited but none of its resources are dashboards, it fails,
+// since an empty list would otherwise leave the alert unlimited.
+func embedAlertResources(resources []database.ResourceName) ([]database.ResourceName, error) {
+	if len(resources) == 0 {
+		return nil, nil
+	}
+	res := embedDashboardResources(resources)
+	if len(res) == 0 {
+		return nil, status.Error(codes.PermissionDenied, "alerts aren't supported for embeds that aren't limited to any dashboards")
+	}
+	return res, nil
+}
+
+// yamlForManagedAlert generates the YAML for an alert created from the UI.
+// For alerts created from an embed, embedOwnerID is the ID of the embed user who created it,
+// embedOwnerEmail is their saved email (optional; it's always added to the recipients, since the creator can't unsubscribe),
+// and embedResources optionally limits the alert's data to the resources the embed was limited to.
+func (s *Server) yamlForManagedAlert(opts *adminv1.AlertOptions, ownerUserID, embedOwnerID, embedOwnerEmail string, embedResources []database.ResourceName) ([]byte, error) {
 	res := alertYAML{}
 	res.Type = "alert"
 	// Trigger the alert when the metrics view refreshes.
@@ -517,27 +746,62 @@ func (s *Server) yamlForManagedAlert(opts *adminv1.AlertOptions, ownerUserID str
 	res.Intervals.Duration = opts.IntervalDuration
 	if opts.Resolver != "" {
 		res.Data = map[string]any{
-			opts.Resolver: opts.ResolverProperties,
+			opts.Resolver: opts.ResolverProperties.AsMap(),
 		}
 	}
 	res.Query.Name = opts.QueryName
 	res.Query.ArgsJSON = opts.QueryArgsJson
-	// Hard code the user id to run for (to avoid exposing data through alert creation)
-	res.For.UserID = ownerUserID
-	res.Query.For.UserID = ownerUserID
 	err := setAlertExportYAML(&res, opts)
 	if err != nil {
 		return nil, err
 	}
 	// Notification options
+	// An AI alert's check fails when the analysis can't determine whether its condition holds, so its owner hears about errors.
+	res.OnError = opts.Resolver == "ai"
 	res.Renotify = opts.Renotify
 	res.RenotifyAfter = opts.RenotifyAfterSeconds
+	res.Notify.RowsLimit = opts.NotifyRowsLimit
 	res.Notify.Email.Recipients = opts.EmailRecipients
 	res.Notify.Slack.Channels = opts.SlackChannels
 	res.Notify.Slack.Users = opts.SlackUsers
 	res.Notify.Slack.Webhooks = opts.SlackWebhooks
 	res.Notify.Webhook.URLs = opts.WebhookUrls
-	res.Annotations.AdminOwnerUserID = ownerUserID
+
+	// Rill users are identified by the owner's user ID, which the alert runs for (to avoid exposing data through alert creation).
+	// Embed users are identified by the embed owner annotation; the admin service resolves it to the identity of the embed user's latest iframe when the alert runs.
+	if embedOwnerID != "" {
+		// Alerts created from an embed are only delivered by email.
+		if len(opts.SlackChannels) > 0 || len(opts.SlackUsers) > 0 || len(opts.SlackWebhooks) > 0 {
+			return nil, fmt.Errorf("alerts created from an embed can't be sent to Slack")
+		}
+		// Embed users can only run metrics queries, which are subject to the same security policies as the embedded dashboard.
+		// Other resolvers, such as "sql", could access data that the embed doesn't expose.
+		if opts.Resolver != "" || opts.QueryName == "" {
+			return nil, fmt.Errorf("alerts created from an embed must use a query, not a data resolver")
+		}
+		res.Annotations.AdminEmbedOwnerID = embedOwnerID
+		// The creator's email gets the open link to the embedder's app, so it's always one of the recipients.
+		if embedOwnerEmail != "" {
+			res.Annotations.AdminEmbedOwnerEmail = embedOwnerEmail
+			if !slices.ContainsFunc(res.Notify.Email.Recipients, func(r string) bool { return strings.EqualFold(r, embedOwnerEmail) }) {
+				res.Notify.Email.Recipients = append(slices.Clone(res.Notify.Email.Recipients), embedOwnerEmail)
+			}
+		}
+		if len(res.Notify.Email.Recipients) == 0 {
+			return nil, fmt.Errorf("alerts created from an embed must have at least one email recipient")
+		}
+		if len(embedResources) > 0 {
+			resourcesJSON, err := json.Marshal(embedResources)
+			if err != nil {
+				return nil, err
+			}
+			res.Annotations.AdminEmbedResources = string(resourcesJSON)
+		}
+	} else {
+		res.For.UserID = ownerUserID
+		res.Query.For.UserID = ownerUserID
+		res.Annotations.AdminOwnerUserID = ownerUserID
+	}
 	res.Annotations.AdminManaged = true
 	res.Annotations.AdminNonce = time.Now().Format(time.RFC3339Nano)
 	res.Annotations.WebOpenPath = opts.WebOpenPath
@@ -568,7 +832,7 @@ func (s *Server) yamlForCommittedAlert(opts *adminv1.AlertOptions) ([]byte, erro
 	res.Intervals.Duration = opts.IntervalDuration
 	if opts.Resolver != "" {
 		res.Data = map[string]any{
-			opts.Resolver: opts.ResolverProperties,
+			opts.Resolver: opts.ResolverProperties.AsMap(),
 		}
 	}
 	res.Query.Name = opts.QueryName
@@ -580,6 +844,7 @@ func (s *Server) yamlForCommittedAlert(opts *adminv1.AlertOptions) ([]byte, erro
 	// Notification options
 	res.Renotify = opts.Renotify
 	res.RenotifyAfter = opts.RenotifyAfterSeconds
+	res.Notify.RowsLimit = opts.NotifyRowsLimit
 	res.Notify.Email.Recipients = opts.EmailRecipients
 	res.Notify.Slack.Channels = opts.SlackChannels
 	res.Notify.Slack.Users = opts.SlackUsers
@@ -643,10 +908,12 @@ type alertYAML struct {
 		IncludeHeader bool   `yaml:"include_header"`
 		Limit         uint64 `yaml:"limit,omitempty"`
 	} `yaml:"export,omitempty"` // Omitted unless attaching, so runtimes that predate it can parse the YAML
+	OnError       bool   `yaml:"on_error,omitempty"`
 	Renotify      bool   `yaml:"renotify"`
 	RenotifyAfter uint32 `yaml:"renotify_after"`
 	Notify        struct {
-		Email struct {
+		RowsLimit uint32 `yaml:"rows_limit,omitempty"` // Omitted unless set, so runtimes that predate it can parse the YAML
+		Email     struct {
 			Recipients []string `yaml:"recipients"`
 		}
 		Slack struct {
@@ -684,11 +951,14 @@ func (a *alertYAML) unsubscribe(email, slackUser string) (found, remaining bool)
 }
 
 type alertAnnotations struct {
-	AdminOwnerUserID string `yaml:"admin_owner_user_id"`
-	AdminManaged     bool   `yaml:"admin_managed"`
-	AdminNonce       string `yaml:"admin_nonce"` // To ensure spec version gets updated on writes, to enable polling in TriggerReconcileAndAwaitAlert
-	WebOpenPath      string `yaml:"web_open_path"`
-	WebOpenState     string `yaml:"web_open_state"`
+	AdminOwnerUserID     string `yaml:"admin_owner_user_id"`
+	AdminEmbedOwnerID    string `yaml:"admin_embed_owner_id,omitempty"`    // ID of the embed user who created the alert; the admin service resolves it to the user's identity
+	AdminEmbedOwnerEmail string `yaml:"admin_embed_owner_email,omitempty"` // Saved email of the embed user who created the alert; only this recipient gets an open link
+	AdminEmbedResources  string `yaml:"admin_embed_resources,omitempty"`   // JSON list of resources that limit the data of an alert created from an embed
+	AdminManaged         bool   `yaml:"admin_managed"`
+	AdminNonce           string `yaml:"admin_nonce"` // To ensure spec version gets updated on writes, to enable polling in TriggerReconcileAndAwaitAlert
+	WebOpenPath          string `yaml:"web_open_path"`
+	WebOpenState         string `yaml:"web_open_state"`
 }
 
 func parseAlertAnnotations(annotations map[string]string) alertAnnotations {
@@ -698,6 +968,9 @@ func parseAlertAnnotations(annotations map[string]string) alertAnnotations {
 
 	res := alertAnnotations{}
 	res.AdminOwnerUserID = annotations["admin_owner_user_id"]
+	res.AdminEmbedOwnerID = annotations["admin_embed_owner_id"]
+	res.AdminEmbedOwnerEmail = annotations["admin_embed_owner_email"]
+	res.AdminEmbedResources = annotations["admin_embed_resources"]
 	res.AdminManaged, _ = strconv.ParseBool(annotations["admin_managed"])
 	res.AdminNonce = annotations["admin_nonce"]
 

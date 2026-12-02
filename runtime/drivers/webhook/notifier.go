@@ -182,14 +182,13 @@ type payload struct {
 }
 
 type alertStatusData struct {
-	DisplayName    string         `json:"display_name"`
-	ExecutionTime  time.Time      `json:"execution_time"`
-	Status         string         `json:"status"` // PASS, FAIL or ERROR
-	IsRecover      bool           `json:"is_recover"`
-	FailRow        map[string]any `json:"fail_row,omitempty"`
-	ExecutionError string         `json:"execution_error,omitempty"`
-	OpenLink       string         `json:"open_link,omitempty"`
-	EditLink       string         `json:"edit_link,omitempty"`
+	DisplayName    string    `json:"display_name"`
+	ExecutionTime  time.Time `json:"execution_time"`
+	Status         string    `json:"status"` // PASS, FAIL or ERROR
+	IsRecover      bool      `json:"is_recover"`
+	ExecutionError string    `json:"execution_error,omitempty"`
+	OpenLink       string    `json:"open_link,omitempty"`
+	EditLink       string    `json:"edit_link,omitempty"`
 }
 
 type scheduledReportData struct {
@@ -219,7 +218,6 @@ func (n *notifier) SendAlertStatus(s *drivers.AlertStatus) error {
 		ExecutionTime:  s.ExecutionTime,
 		Status:         status,
 		IsRecover:      s.IsRecover,
-		FailRow:        s.FailRow,
 		ExecutionError: s.ExecutionError,
 		OpenLink:       s.OpenLink,
 		EditLink:       s.EditLink,

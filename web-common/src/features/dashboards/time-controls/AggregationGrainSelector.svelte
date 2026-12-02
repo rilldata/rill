@@ -3,31 +3,50 @@
   import CaretDownIcon from "@rilldata/web-common/components/icons/CaretDownIcon.svelte";
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
   import { translateV1TimeGrain } from "@rilldata/web-common/lib/time/new-grains";
+  import type { TimeFilterManager } from "@rilldata/web-common/features/dashboards/time-controls/TimeFilterManager.svelte.ts";
   import type { V1TimeGrain } from "@rilldata/web-common/runtime-client";
 
-  // The "by Day" aggregation grain dropdown shared by the explore chart toolbar,
-  // the canvas filter bar and the canvas widget inspector.
   let {
-    activeTimeGrain,
-    options,
-    onSelect,
-    defaultOption = undefined,
+    timeFilterManager,
+    type = "default",
+    choices = undefined,
   }: {
-    activeTimeGrain: V1TimeGrain;
-    options: V1TimeGrain[];
-    onSelect: (timeGrain: V1TimeGrain) => void;
-    // Listed above the grains: "Adaptive" in explore and the canvas filter bar,
-    // "Inherit from canvas" in the widget inspector. `hint` shows next to the trigger while selected.
-    defaultOption?: {
-      label: string;
-      description?: string;
-      hint?: string;
-      selected: boolean;
-      onSelect: () => void;
+    timeFilterManager: TimeFilterManager;
+    // "tdd" renders the trigger as a pill labelled "Time Day" for the time dimension details header.
+    type?: "tdd" | "default";
+    // Set for a canvas viewer control: the menu offers only these grains, of those the time range
+    // allows, and inheriting the grain when `canInherit`, and hands a pick to `onSelect` (null to
+    // inherit) instead of changing `timeFilterManager`, whose grain it still shows.
+    choices?: {
+      grains: V1TimeGrain[];
+      canInherit: boolean;
+      inherits: boolean;
+      onSelect: (grain: V1TimeGrain | null) => void;
     };
   } = $props();
 
   let open = $state(false);
+
+  let { urlTimeGrain, timeGrain, aggregationOptions } =
+    $derived(timeFilterManager);
+
+  let isTdd = $derived(type === "tdd");
+  let defaultOptionSelected = $derived(
+    choices ? choices.inherits : !urlTimeGrain,
+  );
+  let options = $derived(
+    choices
+      ? choices.grains.filter(
+          (grain) =>
+            !aggregationOptions.length || aggregationOptions.includes(grain),
+        )
+      : aggregationOptions,
+  );
+
+  function select(grain: V1TimeGrain | undefined) {
+    if (choices) choices.onSelect(grain ?? null);
+    else timeFilterManager.onSelectGrain(grain);
+  }
 </script>
 
 <DropdownMenu.Root bind:open>
@@ -36,48 +55,79 @@
       <button
         {...props}
         aria-label={m.dashboard_select_aggregation_grain_aria()}
-        class="flex gap-x-1 items-center text-fg-muted hover:text-fg-accent"
+        class={[
+          "flex gap-x-1 items-center",
+          isTdd ? "tdd" : "text-fg-muted hover:text-fg-accent",
+        ]}
       >
-        {m.explore_by_grain_prefix()}
-        <b>
-          {translateV1TimeGrain(activeTimeGrain)}
-        </b>
-        {#if defaultOption?.selected && defaultOption.hint}
-          <i>{defaultOption.hint}</i>
+        {#if isTdd}
+          <b>{m.time_grain_time()}</b>
+          <span class="capitalize">{translateV1TimeGrain(timeGrain)}</span>
+        {:else}
+          {m.time_grain_by()}
+          <b>
+            {translateV1TimeGrain(timeGrain)}
+          </b>
         {/if}
-        <span class={["transition-transform", { "-rotate-90": open }]}>
+        {#if defaultOptionSelected && !choices}
+          <i class={{ "text-fg-muted": isTdd }}>
+            {m.time_grain_adaptive_hint()}
+          </i>
+        {/if}
+        <span
+          class={[
+            "transition-transform",
+            { "-rotate-90": open && !isTdd, "-rotate-180": open && isTdd },
+          ]}
+        >
           <CaretDownIcon />
         </span>
       </button>
     {/snippet}
   </DropdownMenu.Trigger>
 
-  <DropdownMenu.Content align="start" class="w-48">
-    {#if defaultOption}
+  <DropdownMenu.Content align="start" class={isTdd ? "min-w-52" : "w-48"}>
+    {#if !choices || choices.canInherit}
       <DropdownMenu.CheckboxItem
         checkRight
-        checked={defaultOption.selected}
+        checked={defaultOptionSelected}
         class="text-xs cursor-pointer"
-        onclick={defaultOption.onSelect}
+        onclick={() => select(undefined)}
       >
-        <div class="flex flex-col">
-          <span>{defaultOption.label}</span>
-          {#if defaultOption.description}
-            <span class="text-fg-muted">{defaultOption.description}</span>
-          {/if}
-        </div>
+        {#if choices}
+          {m.canvas_inherit_from_canvas()}
+        {:else}
+          <div class="flex flex-col">
+            <span>{m.time_grain_adaptive()}</span>
+            <span class="text-fg-muted"
+              >{m.time_grain_adaptive_description()}</span
+            >
+          </div>
+        {/if}
       </DropdownMenu.CheckboxItem>
       <DropdownMenu.Separator />
     {/if}
     {#each options as option (option)}
       <DropdownMenu.CheckboxItem
         checkRight
-        checked={!defaultOption?.selected && option === activeTimeGrain}
-        class="text-xs cursor-pointer"
-        onclick={() => onSelect(option)}
+        checked={choices
+          ? !choices.inherits && option === timeGrain
+          : option === urlTimeGrain}
+        class={["text-xs cursor-pointer", { capitalize: isTdd }]}
+        onclick={() => select(option)}
       >
         {translateV1TimeGrain(option)}
       </DropdownMenu.CheckboxItem>
     {/each}
   </DropdownMenu.Content>
 </DropdownMenu.Root>
+
+<style lang="postcss">
+  .tdd {
+    @apply border h-7 rounded-full px-2 pl-2.5 bg-surface-background text-fg-primary;
+  }
+
+  .tdd:global([data-state="open"]) {
+    @apply border-gray-400;
+  }
+</style>

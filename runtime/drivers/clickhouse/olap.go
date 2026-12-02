@@ -13,7 +13,6 @@ import (
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 	"github.com/rilldata/rill/runtime/drivers"
 	"github.com/rilldata/rill/runtime/pkg/observability"
-	"github.com/rilldata/rill/runtime/pkg/sqlstring"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
@@ -161,7 +160,7 @@ func (c *Connection) Query(ctx context.Context, stmt *drivers.Statement) (res *d
 		if sqlSettings != "" {
 			sqlSettings += ", "
 		}
-		sqlSettings += fmt.Sprintf("%s = %s", k, sqlstring.ToLiteral(v))
+		sqlSettings += fmt.Sprintf("%s = %s", k, EscapeStringValue(v))
 	}
 	if sqlSettings != "" {
 		stmt.Query += "\n SETTINGS " + sqlSettings

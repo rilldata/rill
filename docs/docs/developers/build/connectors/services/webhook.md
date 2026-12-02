@@ -40,7 +40,6 @@ The payload is a versioned JSON envelope. There are two event types, `alert.stat
     "execution_time": "2026-07-02T15:00:00Z",
     "status": "FAIL",
     "is_recover": false,
-    "fail_row": { "region": "south", "sales": 0 },
     "open_link": "https://ui.rilldata.com/...",
     "edit_link": "https://ui.rilldata.com/..."
   }
