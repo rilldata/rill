@@ -43,7 +43,7 @@
   }
 
   // Measure chips in the rows put the measures on rows; the store keeps them as
-  // one block in front of the row dimensions and moves the rest of the measures
+  // one block after the row dimensions and moves the rest of the measures
   // along (see placePivotRows).
   function updateRows(items: PivotChipData[]) {
     setRows(items);

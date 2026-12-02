@@ -1,7 +1,6 @@
 import {
   LOADING_CELL,
   MAX_ROW_EXPANSION_LIMIT,
-  PIVOT_ROW_MEASURE_KEY,
   PIVOT_TOTALS_ROW_ID,
   SHOW_MORE_BUTTON,
 } from "@rilldata/web-common/features/dashboards/pivot/pivot-constants";
@@ -11,13 +10,6 @@ import {
   expandKeySegments,
 } from "@rilldata/web-common/features/dashboards/pivot/pivot-expand-keys";
 import { mergeFilters } from "@rilldata/web-common/features/dashboards/pivot/pivot-merge-filters";
-import {
-  applyRowTotals,
-  getDimensionEntriesForPath,
-  getQueryRowLevelKeys,
-  hasMeasuresFirst,
-  withMeasureGroup,
-} from "@rilldata/web-common/features/dashboards/pivot/pivot-row-levels";
 import {
   createAndExpression,
   createInExpression,
@@ -132,9 +124,10 @@ export function countResolvedExpandedKeys(
   config: PivotDataStoreConfig,
   tableData: PivotDataRow[],
 ): number {
-  const rowLevelKeys = getQueryRowLevelKeys(config);
   return Object.keys(config.pivot.expanded).filter(
-    (key) => resolveExpandedKey(tableData, rowLevelKeys, key) !== undefined,
+    (key) =>
+      resolveExpandedKey(tableData, config.rowDimensionNames, key) !==
+      undefined,
   ).length;
 }
 
@@ -217,8 +210,6 @@ interface ExpandedRowMeasureValues {
   totals: V1MetricsViewAggregationResponseDataItem[];
   hasMore?: boolean; // True if we got limit+1 results (indicates more data available)
   effectiveLimit?: number; // The limit that was applied to this query
-  // The base measure the expanded rows belong to, when measures are on rows
-  measure?: string;
 }
 
 export function getExpandedErrorState(
@@ -247,15 +238,25 @@ export function queryExpandedRowMeasureValues(
   columnDimensionAxesData: Record<string, string[]> | undefined,
   totalsRow: PivotDataRow,
 ): Readable<ExpandedRowMeasureValues[] | null> {
-  const rowLevelKeys = getQueryRowLevelKeys(config);
+  const { rowDimensionNames } = config;
   const expanded = config.pivot.expanded;
   if (!tableData || Object.keys(expanded).length == 0) return readable(null);
 
+  const numMeasures = config.measureNames.length;
+  let measureBody: V1MetricsViewAggregationMeasure[] = config.measureNames.map(
+    (m) => ({ name: m }),
+  );
+
+  if (numMeasures === 0) {
+    measureBody = [
+      { name: "__count", builtinMeasure: "BUILTIN_MEASURE_COUNT" },
+    ];
+  }
   return derived(
     Object.keys(expanded)?.map((expandIndex) => {
       const nestLevel = expandKeyDepth(expandIndex);
 
-      if (nestLevel >= rowLevelKeys.length)
+      if (nestLevel >= rowDimensionNames.length)
         return readable({
           isFetching: false,
           expandIndex,
@@ -263,8 +264,12 @@ export function queryExpandedRowMeasureValues(
           data: [],
           totals: [],
         });
-      const anchorDimension = rowLevelKeys[nestLevel];
-      const values = resolveExpandedKey(tableData, rowLevelKeys, expandIndex);
+      const anchorDimension = rowDimensionNames[nestLevel];
+      const values = resolveExpandedKey(
+        tableData,
+        rowDimensionNames,
+        expandIndex,
+      );
 
       // Don't query with a partial filter. The data store reruns this stage
       // once a parent's sub rows fill in and make more keys resolvable.
@@ -277,26 +282,11 @@ export function queryExpandedRowMeasureValues(
           totals: [],
         });
 
-      // With measures on rows the first level is the measure itself: the rows
-      // nested below it query and render with that measure's group only (see
-      // pivot-row-levels.ts).
-      const rowMeasure = hasMeasuresFirst(config) ? values[0] : undefined;
-      const levelConfig =
-        rowMeasure === undefined
-          ? config
-          : withMeasureGroup(config, rowMeasure);
-
-      let measureBody: V1MetricsViewAggregationMeasure[] =
-        levelConfig.measureNames.map((m) => ({ name: m }));
-      if (measureBody.length === 0) {
-        measureBody = [
-          { name: "__count", builtinMeasure: "BUILTIN_MEASURE_COUNT" },
-        ];
-      }
-
       const rowNestTimeFilters: TimeFilters[] = [];
-      const rowNestFilters = getDimensionEntriesForPath(config, values)
-        .map(({ name, value }) => createInExpression(name, [value]))
+      const rowNestFilters = values
+        .map((value, index) =>
+          createInExpression(rowDimensionNames[index], [value]),
+        )
         .filter((f) => {
           // We map first and filter later to ensure that dimensions are in order
           if (
@@ -322,11 +312,7 @@ export function queryExpandedRowMeasureValues(
         sortsByColumnValue,
         sortPivotBy,
         timeRange: timeRangeSortedCol,
-      } = getSortForAccessor(
-        anchorDimension,
-        levelConfig,
-        columnDimensionAxesData,
-      );
+      } = getSortForAccessor(anchorDimension, config, columnDimensionAxesData);
 
       const mergeRowAndSortFilters = mergeFilters(
         filterForRowDimensionAxes,
@@ -364,7 +350,7 @@ export function queryExpandedRowMeasureValues(
           writable(expandIndex),
           getAxisForDimensions(
             ctx,
-            levelConfig,
+            config,
             [anchorDimension],
             sortFilteredMeasureBody,
             subTableMergedFilters,
@@ -376,16 +362,8 @@ export function queryExpandedRowMeasureValues(
           ),
         ],
         ([expandIndex, subRowDimensions], axisSet) => {
-          // Every result of a measure row's expansion carries its measure
-          const set = (values: ExpandedRowMeasureValues) =>
-            axisSet(
-              rowMeasure === undefined
-                ? values
-                : { ...values, measure: rowMeasure },
-            );
-
           if (subRowDimensions?.error?.length) {
-            return set(
+            return axisSet(
               getExpandedErrorState(subRowDimensions.error, expandIndex),
             );
           }
@@ -398,7 +376,7 @@ export function queryExpandedRowMeasureValues(
               data: [],
             };
 
-            return set(rowMeasureValuesEmpty);
+            return axisSet(rowMeasureValuesEmpty);
           }
 
           const subRowDimensionValues =
@@ -421,7 +399,7 @@ export function queryExpandedRowMeasureValues(
 
           const subRowAxesQueryForMeasureTotals = getAxisQueryForMeasureTotals(
             ctx,
-            levelConfig,
+            config,
             isMeasureSortAccessor,
             sortAccessor,
             anchorDimension,
@@ -440,7 +418,7 @@ export function queryExpandedRowMeasureValues(
           if (config.colDimensionNames.length) {
             subTableQuery = createSubTableCellQuery(
               ctx,
-              levelConfig,
+              config,
               anchorDimension,
               columnDimensionAxesData,
               totalsRow,
@@ -520,7 +498,7 @@ export function queryExpandedRowMeasureValues(
               };
               return rowMeasureValue;
             },
-          ).subscribe(set);
+          ).subscribe(axisSet);
         },
       );
     }) ?? [],
@@ -560,14 +538,6 @@ export function addExpandedDataToPivot(
     const rowValues = expandedRowData.rowDimensionValues;
 
     if (rowValues.length === 0) return;
-
-    // The rows nested under a measure row use that measure's group (see
-    // pivot-row-levels.ts)
-    const levelConfig =
-      expandedRowData.measure === undefined
-        ? config
-        : withMeasureGroup(config, expandedRowData.measure);
-
     const segments = expandKeySegments(expandedRowData.expandIndex);
 
     const rows = getRowsForExpandedKey(pivotData, rowDimensions, segments);
@@ -588,7 +558,7 @@ export function addExpandedDataToPivot(
       let subTableData = skeletonSubTable;
       if (expandedRowData?.data?.length) {
         subTableData = reduceTableCellDataIntoRows(
-          levelConfig,
+          config,
           anchorDimension,
           rowValues,
           columnDimensionAxes,
@@ -600,15 +570,10 @@ export function addExpandedDataToPivot(
 
       const mappedSubRows =
         subTableData?.map((row) => {
-          const newRow: PivotDataRow = {
+          const newRow = {
             ...row,
             [rowDimensions[0]]: row[anchorDimension],
           };
-
-          if (expandedRowData.measure !== undefined) {
-            newRow[PIVOT_ROW_MEASURE_KEY] = expandedRowData.measure;
-            applyRowTotals(newRow, config, expandedRowData.measure, row);
-          }
 
           /**
            * Add sub rows to the new row if number of row dimensions

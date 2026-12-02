@@ -102,20 +102,10 @@
   $: source = dragData?.source;
   $: dragChip = dragData?.chip;
   $: ghostWidth = dragData?.width;
-  // A chip can be placed among chips of the other type in a flat table's
-  // columns, and in the rows, where the measures go in front of the row
-  // dimensions or after them (see placePivotRows).
-  $: canMixTypes =
-    zone === "rows" || (zone === "columns" && tableMode === "flat");
+  $: canMixTypes = zone === "columns" && tableMode === "flat";
   $: zoneStartedDrag = source === zone;
   $: lastDimensionIndex = items.findLastIndex(
     (i) => i.type !== PivotChipType.Measure,
-  );
-  $: firstDimensionIndex = items.findIndex(
-    (i) => i.type !== PivotChipType.Measure,
-  );
-  $: lastMeasureIndex = items.findLastIndex(
-    (i) => i.type === PivotChipType.Measure,
   );
 
   // Both zones take every chip type. A measure dropped in the rows puts the
@@ -313,19 +303,10 @@
 
     if (!isValidDropZone) return;
 
-    // Measures go after the dimensions in the columns. In the rows they join
-    // the measures already there, before or after the dimensions, and go in
-    // front of the dimensions when there are none, as the outermost row level.
-    let defaultIndex =
-      zone === "rows" && lastDimensionIndex === -1
+    const defaultIndex =
+      dragChip?.type === PivotChipType.Measure
         ? items.length
         : lastDimensionIndex + 1;
-    if (dragChip?.type === PivotChipType.Measure) {
-      if (zone !== "rows") defaultIndex = items.length;
-      else if (lastMeasureIndex !== -1) defaultIndex = lastMeasureIndex + 1;
-      else if (firstDimensionIndex !== -1) defaultIndex = firstDimensionIndex;
-      else defaultIndex = items.length;
-    }
 
     _ghostIndex.set(defaultIndex);
     swap = true;

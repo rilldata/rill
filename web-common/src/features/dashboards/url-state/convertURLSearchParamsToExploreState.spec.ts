@@ -163,13 +163,13 @@ const TestCases: {
   },
   {
     title:
-      "Pivot: a measure in rows takes the column measures along to the rows",
+      "Pivot: a measure in rows takes the column measures along to the rows, after the row dimensions",
     url: "http://localhost/explore/AdBids_explore?view=pivot&rows=impressions,domain&cols=time.day,bid_price&table_mode=nest",
     errors: [],
     entity: {
       activePage: DashboardState_ActivePage.PIVOT,
       pivot: pivotStateWith(
-        [IMPRESSIONS_CHIP, BID_PRICE_CHIP, DOMAIN_CHIP],
+        [DOMAIN_CHIP, IMPRESSIONS_CHIP, BID_PRICE_CHIP],
         [DAY_CHIP],
       ),
     },

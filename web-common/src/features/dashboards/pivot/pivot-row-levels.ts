@@ -18,42 +18,30 @@ import {
  *
  * In the classic layout every level is a row dimension and every row stores
  * its header value under the first row dimension's name. With measures on
- * rows the outermost level is the measures themselves: each measure is a
- * top-level row whose cells are that measure's totals per column value, the
- * row dimensions nest below it, and every row stores its header value under
- * PIVOT_ROW_HEADER_KEY and the measure it belongs to under
- * PIVOT_ROW_MEASURE_KEY. The rows of one measure query and render with the
- * config reduced to that measure's group (see withMeasureGroup), so the cell
- * accessors have a single measure slot (`m0`, plus `m1` and `m2` for the
- * comparison columns) that every measure row shares.
+ * rows the measures are the innermost row level, after the row dimensions, as
+ * they are the innermost column level otherwise: every row of the last row
+ * dimension lists one row per measure. The queries are those of the classic
+ * layout, and toMeasureRows turns their rows into this shape at the end. Every
+ * row stores its header value under PIVOT_ROW_HEADER_KEY, and a measure row
+ * the measure it shows under PIVOT_ROW_MEASURE_KEY. The measure rows share the
+ * value slots of a single measure group (`m0`, plus `m1` and `m2` for the
+ * comparison columns; see withMeasureGroup).
  *
- * With the measures last (measuresLast) they are the innermost level instead:
- * the queries are those of the classic layout, and toMeasureRowsLast turns
- * every row of the last row dimension into a row per measure, which shares
- * the same value slots. The query levels are then the row dimensions alone,
- * while the rows the table shows end with the measure level.
+ * Without row dimensions the measure rows are the whole table, one per
+ * measure, built from the totals-row query (see getMeasureRows).
  */
 
-/** Whether the measures are rows of the table, in either position. */
+/** Whether the measures are rows of the table. */
 export function hasMeasuresOnRows(config: PivotDataStoreConfig): boolean {
   return config.measuresOnRows === true && !config.isFlat;
 }
 
-/** Whether the measures are the innermost row level, after the row dimensions. */
-export function hasMeasuresLast(config: PivotDataStoreConfig): boolean {
-  return (
-    hasMeasuresOnRows(config) &&
-    config.measuresLast === true &&
-    config.rowDimensionNames.length > 0
-  );
-}
-
 /**
- * Whether the measures are the outermost row level, which the queries build
- * one measure at a time (see withMeasureGroup).
+ * Whether the measure rows are the whole table: measures on rows without row
+ * dimensions.
  */
-export function hasMeasuresFirst(config: PivotDataStoreConfig): boolean {
-  return hasMeasuresOnRows(config) && !hasMeasuresLast(config);
+export function hasOnlyMeasureRows(config: PivotDataStoreConfig): boolean {
+  return hasMeasuresOnRows(config) && config.rowDimensionNames.length === 0;
 }
 
 /** The measures of the config without their comparison companions, in order. */
@@ -79,9 +67,8 @@ export function getMeasureGroup(
 }
 
 /**
- * The config reduced to one base measure's group. With measures on rows this
- * is the shape every measure row and the rows nested below it query and
- * render with.
+ * The config reduced to one base measure's group: the value slots a measure
+ * row renders with when measures are on rows.
  */
 export function withMeasureGroup(
   config: PivotDataStoreConfig,
@@ -90,24 +77,14 @@ export function withMeasureGroup(
   return { ...config, measureNames: getMeasureGroup(config, baseMeasure) };
 }
 
-/** The keys of the row levels the table shows, in nesting order. */
-export function getRowLevelKeys(config: PivotDataStoreConfig): string[] {
-  if (hasMeasuresLast(config)) {
-    return [...config.rowDimensionNames, PIVOT_ROW_HEADER_KEY];
-  }
-  return hasMeasuresOnRows(config)
-    ? [PIVOT_ROW_HEADER_KEY, ...config.rowDimensionNames]
-    : config.rowDimensionNames;
-}
-
 /**
- * The keys of the row levels the queries fill, in nesting order. With the
- * measures last the measure level is not queried (see toMeasureRowsLast).
+ * The keys of the row levels the table shows, in nesting order. The queries
+ * fill the row dimensions; the measure level is added by toMeasureRows.
  */
-export function getQueryRowLevelKeys(config: PivotDataStoreConfig): string[] {
-  return hasMeasuresLast(config)
-    ? config.rowDimensionNames
-    : getRowLevelKeys(config);
+export function getRowLevelKeys(config: PivotDataStoreConfig): string[] {
+  return hasMeasuresOnRows(config)
+    ? [...config.rowDimensionNames, PIVOT_ROW_HEADER_KEY]
+    : config.rowDimensionNames;
 }
 
 /**
@@ -122,27 +99,17 @@ export function getRowHeaderKey(
     : config.rowDimensionNames[0];
 }
 
-/** The row dimension of a nesting depth; undefined at the measure level. */
-export function getRowDimensionForDepth(
-  config: PivotDataStoreConfig,
-  depth: number,
-): string | undefined {
-  return hasMeasuresFirst(config)
-    ? config.rowDimensionNames[depth - 1]
-    : config.rowDimensionNames[depth];
-}
-
 /**
  * Whether the rows of a nesting depth have the measure rows as their sub-rows,
- * which the table always shows: the rows of the last row dimension when the
- * measures are last.
+ * which the table always shows: the rows of the last row dimension when
+ * measures are on rows.
  */
 export function hasMeasureSubRows(
   config: PivotDataStoreConfig,
   depth: number,
 ): boolean {
   return (
-    hasMeasuresLast(config) && depth === config.rowDimensionNames.length - 1
+    hasMeasuresOnRows(config) && depth === config.rowDimensionNames.length - 1
   );
 }
 
@@ -187,16 +154,15 @@ export function applyRowTotals(
 
 /**
  * The dimension name/value pairs of a row path, which lists the header value
- * at every nesting depth. The measure level has no dimension and is skipped.
+ * at every nesting depth. The measure level has no dimension and is left out.
  */
 export function getDimensionEntriesForPath<T>(
   config: PivotDataStoreConfig,
   values: T[],
 ): Array<{ name: string; value: T }> {
-  return values.flatMap((value, depth) => {
-    const name = getRowDimensionForDepth(config, depth);
-    return name === undefined ? [] : [{ name, value }];
-  });
+  return values
+    .slice(0, config.rowDimensionNames.length)
+    .map((value, depth) => ({ name: config.rowDimensionNames[depth], value }));
 }
 
 // A cell of the classic layout: the column values' prefix and the measure's
@@ -207,7 +173,7 @@ const CellAccessorRegex = /^((?:c\d+v\d+(?:_c\d+v\d+)*)?m)(\d+)$/;
 const SlotSuffixes = ["", COMPARISON_DELTA, COMPARISON_PERCENT];
 
 /**
- * The rows of a pivot with the measures last, from the classic rows the
+ * The rows of a pivot with measures on rows, from the classic rows the
  * queries produce. Every row of the last row dimension gets one sub-row per
  * measure, with that measure's cells moved into the value slots and its total
  * into the totals keys. The dimension rows keep their value but none of the
@@ -216,7 +182,7 @@ const SlotSuffixes = ["", COMPARISON_DELTA, COMPARISON_PERCENT];
  * the first row dimension, where the classic rows keep theirs (row ids and
  * expand keys read it).
  */
-export function toMeasureRowsLast(
+export function toMeasureRows(
   config: PivotDataStoreConfig,
   rows: PivotDataRow[],
   depth = 0,
@@ -243,16 +209,16 @@ export function toMeasureRowsLast(
 
     if (hasMeasureSubRows(config, depth)) {
       dimensionRow.subRows = getBaseMeasureNames(config).map((measure) =>
-        getMeasureRowLast(config, row, measure),
+        getMeasureRow(config, row, measure),
       );
     } else if (row.subRows) {
-      dimensionRow.subRows = toMeasureRowsLast(config, row.subRows, depth + 1);
+      dimensionRow.subRows = toMeasureRows(config, row.subRows, depth + 1);
     }
     return dimensionRow;
   });
 }
 
-function getMeasureRowLast(
+function getMeasureRow(
   config: PivotDataStoreConfig,
   row: PivotDataRow,
   measure: string,

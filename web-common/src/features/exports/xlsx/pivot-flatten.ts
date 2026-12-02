@@ -3,7 +3,6 @@ import {
   SHOW_MORE_BUTTON,
 } from "@rilldata/web-common/features/dashboards/pivot/pivot-constants";
 import {
-  getRowDimensionForDepth,
   getRowHeaderKey,
   hasMeasureSubRows,
 } from "@rilldata/web-common/features/dashboards/pivot/pivot-row-levels";
@@ -340,9 +339,9 @@ function cellValue(
     return localIsoInZone(value, ctx.timeZone);
   }
   // The row header of a nested pivot holds a different dimension at every
-  // depth, below the measure's name when measures are on rows.
+  // depth, and the measure's name below them when measures are on rows.
   if (key === ctx.nestedRowHeader && typeof value === "string") {
-    const dimension = getRowDimensionForDepth(ctx.config, depth);
+    const dimension = ctx.config.rowDimensionNames[depth];
     if (dimension === undefined) {
       const measure =
         ctx.config.allMeasures.find((m) => m.name === value) ??

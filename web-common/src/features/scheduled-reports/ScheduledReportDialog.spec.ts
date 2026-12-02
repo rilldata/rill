@@ -422,7 +422,7 @@ describe("ScheduledReportDialog", () => {
 
     await waitFor(() =>
       expect(screen.getByLabelText("Rows field list")).toHaveTextContent(
-        /count\(\*\).*domain/,
+        /domain.*count\(\*\)/,
       ),
     );
     expect(screen.getByLabelText("Columns field list")).toHaveTextContent(
@@ -437,27 +437,5 @@ describe("ScheduledReportDialog", () => {
     expect(queryArgs.measures?.map((measure) => measure.name)).toEqual([
       AD_BIDS_IMPRESSIONS_MEASURE,
     ]);
-  });
-
-  it("keeps the measures after the row dimensions through the form", async () => {
-    const reportSpec = getReportSpec(undefined);
-    reportSpec.queryArgsJson = JSON.stringify({
-      ...JSON.parse(reportSpec.queryArgsJson!),
-      pivotMeasuresOnRows: true,
-      pivotMeasuresLast: true,
-    });
-    await openEditDialog(reportSpec);
-
-    await waitFor(() =>
-      expect(screen.getByLabelText("Rows field list")).toHaveTextContent(
-        /domain.*count\(\*\)/,
-      ),
-    );
-
-    const queryArgs = JSON.parse(
-      (await saveAndGetOptions()).queryArgsJson,
-    ) as V1MetricsViewAggregationRequest;
-    expect(queryArgs.pivotMeasuresOnRows).toBe(true);
-    expect(queryArgs.pivotMeasuresLast).toBe(true);
   });
 });

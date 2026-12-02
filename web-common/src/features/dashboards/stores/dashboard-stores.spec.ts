@@ -2,7 +2,6 @@ import {
   type PivotChipData,
   PivotChipType,
 } from "@rilldata/web-common/features/dashboards/pivot/types";
-import { PIVOT_ROW_HEADER_KEY } from "@rilldata/web-common/features/dashboards/pivot/pivot-constants";
 import { buildExpandKey } from "@rilldata/web-common/features/dashboards/pivot/pivot-expand-keys";
 import {
   getUpdatedPinIndex,
@@ -217,120 +216,79 @@ describe("pivot field reducers", () => {
     );
   });
 
-  it("keeps expansions below the measures while the row levels stay the same", () => {
-    const levels = [PIVOT_ROW_HEADER_KEY, "publisher", "domain"];
-    const measureKey = buildExpandKey(levels, ["impressions"]);
-    const publisherKey = buildExpandKey(levels, ["impressions", "Facebook"]);
-    const expand = () =>
-      metricsExplorerStore.setPivotExpanded(AD_BIDS_EXPLORE_NAME, {
-        [measureKey]: true,
-        [publisherKey]: true,
-      });
-    const rows = [measure("impressions"), dim("publisher"), dim("domain")];
-    metricsExplorerStore.setPivotRows(AD_BIDS_EXPLORE_NAME, rows);
-    expand();
-
-    // Another measure joins the measure level; the levels are unchanged.
+  it("keeps the expanded rows while the measures move in and out of the rows", () => {
+    const levels = ["publisher", "domain"];
+    const publisherKey = buildExpandKey(levels, ["Facebook"]);
     metricsExplorerStore.setPivotRows(AD_BIDS_EXPLORE_NAME, [
-      measure("impressions"),
-      measure("bid_price"),
       dim("publisher"),
       dim("domain"),
     ]);
-    expect(pivot().expanded).toEqual({
-      [measureKey]: true,
-      [publisherKey]: true,
-    });
-
-    // A column change that leaves the measures in the rows keeps them too.
-    metricsExplorerStore.setPivotColumns(AD_BIDS_EXPLORE_NAME, [
-      dim("campaign"),
-    ]);
-    expect(pivot().expanded).toEqual({
-      [measureKey]: true,
-      [publisherKey]: true,
-    });
-
-    // Dropping the last row dimension leaves nothing to expand the publisher into.
-    metricsExplorerStore.setPivotRows(AD_BIDS_EXPLORE_NAME, [
-      measure("impressions"),
-      measure("bid_price"),
-      dim("publisher"),
-    ]);
-    expect(pivot().expanded).toEqual({ [measureKey]: true });
-  });
-
-  it("keeps the sort and expanded rows when the measures already sit where asked", () => {
-    const expandedKey = buildExpandKey([PIVOT_ROW_HEADER_KEY], ["impressions"]);
-    metricsExplorerStore.setPivotRows(AD_BIDS_EXPLORE_NAME, [
-      measure("impressions"),
-      dim("publisher"),
-    ]);
     metricsExplorerStore.setPivotExpanded(AD_BIDS_EXPLORE_NAME, {
-      [expandedKey]: true,
+      [publisherKey]: true,
     });
+
+    // The measures are the innermost row level, which no expand key names
+    metricsExplorerStore.setPivotRows(AD_BIDS_EXPLORE_NAME, [
+      measure("impressions"),
+      dim("publisher"),
+      dim("domain"),
+    ]);
+    expect(pivot().expanded).toEqual({ [publisherKey]: true });
+    metricsExplorerStore.addPivotField(
+      AD_BIDS_EXPLORE_NAME,
+      measure("bid_price"),
+      true,
+    );
+    expect(pivot().expanded).toEqual({ [publisherKey]: true });
+
+    // A measure dropped in the columns takes the measures out of the rows
+    metricsExplorerStore.setPivotColumns(AD_BIDS_EXPLORE_NAME, [
+      measure("total_records"),
+    ]);
+    expect(pivot().rows).toEqual([dim("publisher"), dim("domain")]);
+    expect(pivot().expanded).toEqual({ [publisherKey]: true });
+
+    // The toolbar control moves them back in their column order; it resets
+    // the sort only
     metricsExplorerStore.setPivotSort(AD_BIDS_EXPLORE_NAME, [
       { id: "publisher", desc: true },
     ]);
-
     metricsExplorerStore.setPivotMeasuresOnRows(AD_BIDS_EXPLORE_NAME, true);
-    expect(pivot().rows).toEqual([measure("impressions"), dim("publisher")]);
-    expect(pivot().sorting).toEqual([{ id: "publisher", desc: true }]);
-    expect(pivot().expanded).toEqual({ [expandedKey]: true });
-
-    metricsExplorerStore.setPivotMeasuresOnRows(AD_BIDS_EXPLORE_NAME, false);
-    expect(pivot().columns).toEqual([measure("impressions")]);
-    expect(pivot().sorting).toEqual([]);
-    expect(pivot().expanded).toEqual({});
-  });
-
-  it("drops expansions when the measures move between the rows and the columns", () => {
-    const rows = [measure("impressions"), dim("publisher"), dim("domain")];
-    metricsExplorerStore.setPivotRows(AD_BIDS_EXPLORE_NAME, rows);
-    metricsExplorerStore.setPivotExpanded(AD_BIDS_EXPLORE_NAME, {
-      [buildExpandKey([PIVOT_ROW_HEADER_KEY], ["impressions"])]: true,
-    });
-
-    // A measure dropped in the columns takes the measure level out of the rows.
-    metricsExplorerStore.setPivotColumns(AD_BIDS_EXPLORE_NAME, [
-      measure("bid_price"),
-    ]);
-    expect(pivot().rows).toEqual([dim("publisher"), dim("domain")]);
-    expect(pivot().expanded).toEqual({});
-
-    metricsExplorerStore.setPivotExpanded(AD_BIDS_EXPLORE_NAME, {
-      [buildExpandKey(["publisher"], ["Facebook"])]: true,
-    });
-    // A measure added to the rows puts the measure level in front of them.
-    metricsExplorerStore.addPivotField(
-      AD_BIDS_EXPLORE_NAME,
+    expect(pivot().rows).toEqual([
+      dim("publisher"),
+      dim("domain"),
       measure("total_records"),
-      true,
-    );
-    expect(pivot().rows[0]).toEqual(measure("total_records"));
+      measure("impressions"),
+      measure("bid_price"),
+    ]);
+    expect(pivot().columns).toEqual([]);
+    expect(pivot().sorting).toEqual([]);
+    expect(pivot().expanded).toEqual({ [publisherKey]: true });
+
+    // Already on rows: nothing changes
+    metricsExplorerStore.setPivotSort(AD_BIDS_EXPLORE_NAME, [
+      { id: "publisher", desc: true },
+    ]);
+    metricsExplorerStore.setPivotMeasuresOnRows(AD_BIDS_EXPLORE_NAME, true);
+    expect(pivot().sorting).toEqual([{ id: "publisher", desc: true }]);
+
+    // Dropping the last row dimension leaves nothing to expand the publisher into
+    metricsExplorerStore.setPivotRows(AD_BIDS_EXPLORE_NAME, [
+      dim("publisher"),
+      measure("impressions"),
+    ]);
     expect(pivot().expanded).toEqual({});
   });
 
-  it("keeps the measures after the row dimensions as fields are added and dragged", () => {
-    const publisherKey = buildExpandKey(["publisher", "domain"], ["Facebook"]);
+  it("keeps the measures after the row dimensions as fields are added and moved", () => {
+    // A measure dropped in front of a dimension still follows it
     metricsExplorerStore.setPivotRows(AD_BIDS_EXPLORE_NAME, [
-      dim("publisher"),
-      dim("domain"),
-    ]);
-    metricsExplorerStore.setPivotExpanded(AD_BIDS_EXPLORE_NAME, {
-      [publisherKey]: true,
-    });
-
-    // A measure dragged after the dimensions is the innermost row level, which
-    // keeps the expanded dimension rows
-    metricsExplorerStore.setPivotRows(AD_BIDS_EXPLORE_NAME, [
-      dim("publisher"),
-      dim("domain"),
       measure("impressions"),
+      dim("publisher"),
     ]);
-    expect(pivot().expanded).toEqual({ [publisherKey]: true });
+    expect(pivot().rows).toEqual([dim("publisher"), measure("impressions")]);
 
-    // Added fields go on their side of the measures
+    // Added fields go after the dimensions or the measures
     metricsExplorerStore.addPivotField(
       AD_BIDS_EXPLORE_NAME,
       measure("bid_price"),
@@ -338,52 +296,28 @@ describe("pivot field reducers", () => {
     );
     metricsExplorerStore.addPivotField(
       AD_BIDS_EXPLORE_NAME,
-      dim("campaign"),
+      dim("domain"),
       true,
     );
-    const last = [
+    expect(pivot().rows).toEqual([
       dim("publisher"),
       dim("domain"),
-      dim("campaign"),
       measure("impressions"),
       measure("bid_price"),
-    ];
-    expect(pivot().rows).toEqual(last);
-    expect(pivot().expanded).toEqual({ [publisherKey]: true });
+    ]);
 
-    // Dragging one of the measures in front of the dimensions takes them all there
-    const split = [
-      measure("bid_price"),
-      dim("publisher"),
-      dim("domain"),
-      dim("campaign"),
-      measure("impressions"),
-    ];
-    metricsExplorerStore.setPivotRows(AD_BIDS_EXPLORE_NAME, split);
-    const first = [
-      measure("bid_price"),
-      measure("impressions"),
-      dim("publisher"),
-      dim("domain"),
-      dim("campaign"),
-    ];
-    expect(pivot().rows).toEqual(first);
-    expect(pivot().expanded).toEqual({});
-
-    // And dragging one to the end takes them all back after the dimensions
+    // Reordered measures keep their order, after the dimensions
     metricsExplorerStore.setPivotRows(AD_BIDS_EXPLORE_NAME, [
-      measure("impressions"),
+      measure("bid_price"),
       dim("publisher"),
       dim("domain"),
-      dim("campaign"),
-      measure("bid_price"),
+      measure("impressions"),
     ]);
     expect(pivot().rows).toEqual([
       dim("publisher"),
       dim("domain"),
-      dim("campaign"),
-      measure("impressions"),
       measure("bid_price"),
+      measure("impressions"),
     ]);
   });
 

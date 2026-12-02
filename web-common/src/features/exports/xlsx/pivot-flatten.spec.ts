@@ -406,7 +406,7 @@ describe("flattenPivotData", () => {
       measuresOnRows: true,
       colDimensionNames: ["device"],
       pivot: {
-        expanded: true,
+        expanded: {},
         measureFormatting: {
           impressions: { mode: "heatmap", scheme: "greens" },
         },
@@ -414,11 +414,11 @@ describe("flattenPivotData", () => {
     });
     const measureRow = (
       measure: string,
-      header: string,
       total: number,
       cells: [number, number],
     ): PivotDataRow => ({
-      [PIVOT_ROW_HEADER_KEY]: header,
+      country: measure,
+      [PIVOT_ROW_HEADER_KEY]: measure,
       [PIVOT_ROW_MEASURE_KEY]: measure,
       [PIVOT_ROW_TOTAL_KEY]: total,
       c0v0m0: cells[0],
@@ -433,19 +433,23 @@ describe("flattenPivotData", () => {
         ),
         [
           {
-            ...measureRow("impressions", "impressions", 30, [10, 20]),
-            subRows: [measureRow("impressions", "US", 30, [10, 20])],
+            country: "US",
+            [PIVOT_ROW_HEADER_KEY]: "US",
+            subRows: [
+              measureRow("impressions", 30, [10, 20]),
+              measureRow("ctr", 0.25, [0.2, 0.3]),
+            ],
           },
-          measureRow("ctr", "ctr", 0.25, [0.2, 0.3]),
         ],
       ),
       rowsConfig,
     );
 
-    // The measure rows show the measures' labels; the rows below them their dimension values.
+    // The rows of the last row dimension show their measure rows without being expanded, as in the table.
+    // The measure rows show the measures' labels, and the dimension rows above them their values alone.
     expect(table.rows).toStrictEqual([
+      ["US", null, null, null],
       ["Impressions", 30, 10, 20],
-      ["US", 30, 10, 20],
       ["CTR", 0.25, 0.2, 0.3],
     ]);
     // A value column holds a different measure in every row, so it is a number column without a measure's format.
@@ -458,7 +462,7 @@ describe("flattenPivotData", () => {
     ).toStrictEqual([
       {
         name: PIVOT_ROW_HEADER_KEY,
-        displayName: "Measures > Country",
+        displayName: "Country > Measures",
         type: WorkbookColumnType.STRING,
       },
       {
@@ -480,55 +484,6 @@ describe("flattenPivotData", () => {
     // Conditional formats color a measure's columns, and here the measures are rows.
     expect(table.conditionalFormats).toEqual([]);
     expect(table.totals).toBeUndefined();
-  });
-
-  it("exports the measure rows under every row of the last row dimension when the measures are last", () => {
-    const lastConfig = config({
-      measuresOnRows: true,
-      measuresLast: true,
-      colDimensionNames: ["device"],
-      pivot: { expanded: {} } as unknown as PivotDataStoreConfig["pivot"],
-    });
-    const measureRow = (
-      measure: string,
-      total: number,
-      cells: [number, number],
-    ): PivotDataRow => ({
-      country: measure,
-      [PIVOT_ROW_HEADER_KEY]: measure,
-      [PIVOT_ROW_MEASURE_KEY]: measure,
-      [PIVOT_ROW_TOTAL_KEY]: total,
-      c0v0m0: cells[0],
-      c0v1m0: cells[1],
-    });
-    const table = flattenPivotData(
-      state(
-        getColumnDefForPivot(
-          lastConfig,
-          { device: ["Mobile", "Desktop"] },
-          { c0v0m0: 1, c0v1m0: 1 },
-        ),
-        [
-          {
-            country: "US",
-            [PIVOT_ROW_HEADER_KEY]: "US",
-            subRows: [
-              measureRow("impressions", 30, [10, 20]),
-              measureRow("ctr", 0.25, [0.2, 0.3]),
-            ],
-          },
-        ],
-      ),
-      lastConfig,
-    );
-
-    // The measure rows show although no row is expanded, as in the table
-    expect(table.rows).toStrictEqual([
-      ["US", null, null, null],
-      ["Impressions", 30, 10, 20],
-      ["CTR", 0.25, 0.2, 0.3],
-    ]);
-    expect(table.columns[0].displayName).toBe("Country > Measures");
   });
 
   it("labels nested time row headers and types flat time columns", () => {

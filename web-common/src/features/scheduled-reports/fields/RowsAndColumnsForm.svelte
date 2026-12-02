@@ -53,14 +53,18 @@
 
   $: hasColumnErrors = Boolean(columnErrors?._errors?.length);
 
+  // Measures are the innermost level of the pivot, after the dimensions: in
+  // the rows always, and in the columns once there are rows.
+  function withMeasuresLast(fields: string[]) {
+    const isMeasure = (field: string) => displayMap[field]?.type === "measure";
+    return [
+      ...fields.filter((field) => !isMeasure(field)),
+      ...fields.filter(isMeasure),
+    ];
+  }
+
   function sortColumnsMeasuresLast() {
-    const newColumns = [...columns];
-    newColumns.sort((a, b) => {
-      const aIsMeasure = displayMap[a]?.type === "measure";
-      const bIsMeasure = displayMap[b]?.type === "measure";
-      return !aIsMeasure && bIsMeasure ? -1 : 1;
-    });
-    columns = newColumns;
+    columns = withMeasuresLast(columns);
   }
 
   function handleColumnUpdate(newColumns: string[]) {
@@ -75,7 +79,7 @@
     allowedFields={allowedRowFields}
     {displayMap}
     label={m.report_form_rows()}
-    onUpdate={(newRows) => (rows = newRows)}
+    onUpdate={(newRows) => (rows = withMeasuresLast(newRows))}
   >
     <div slot="empty-fields" class="text-fg-secondary">
       {m.report_form_no_rows_selected()}

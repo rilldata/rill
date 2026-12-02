@@ -24,9 +24,7 @@ import PivotMeasureCell from "./PivotMeasureCell.svelte";
 import PivotShowMoreCell from "./PivotShowMoreCell.svelte";
 import {
   getBaseMeasureNames,
-  getRowDimensionForDepth,
   getRowMeasure,
-  hasMeasuresLast,
   hasMeasuresOnRows,
 } from "./pivot-row-levels";
 import {
@@ -671,10 +669,8 @@ function getRowHeaderColumnDefs(
 
 /**
  * The merged row-header column of a pivot with measures on rows. It shows the
- * measure's display name on the measure rows and the dimension values on the
- * other rows. With the measures first those are nested below the measures and
- * belong to the dimension one level up; with the measures last they come
- * first, and the measure rows are the innermost level.
+ * dimension values on the rows of the row dimensions and the measure's display
+ * name on the measure rows, the innermost level below them.
  */
 function getMeasureRowHeaderColumnDefs(
   config: PivotDataStoreConfig,
@@ -687,21 +683,11 @@ function getMeasureRowHeaderColumnDefs(
       .filter((measure) => measure.type === "measure")
       .map((measure) => [measure.name, measure.label]),
   );
-  const measureLevel = {
-    label: m.dashboard_measures(),
-    name: PIVOT_ROW_HEADER_KEY,
-  };
-  const nestedLabel = getRowNestedLabel(
-    hasMeasuresLast(config)
-      ? [...rowDimensions, measureLevel]
-      : [measureLevel, ...rowDimensions],
-  );
+  const nestedLabel = getRowNestedLabel([
+    ...rowDimensions,
+    { label: m.dashboard_measures(), name: PIVOT_ROW_HEADER_KEY },
+  ]);
   const hasNestedDimensions = rowDimensions.length > 0;
-  // The row dimension of a row's depth, as an index into rowDimensions
-  const dimensionIndex = (depth: number) => {
-    const dimension = getRowDimensionForDepth(config, depth);
-    return dimension === undefined ? -1 : rowDimensionNames.indexOf(dimension);
-  };
 
   return [
     {
@@ -713,7 +699,7 @@ function getMeasureRowHeaderColumnDefs(
 
         // Handle Show More button
         if (value === SHOW_MORE_BUTTON) {
-          const dimension = rowDimensions[dimensionIndex(row.depth)];
+          const dimension = rowDimensions[row.depth];
           const currentLimit = row.original.__currentLimit as number;
           return cellComponent(PivotShowMoreCell, {
             row,
@@ -724,8 +710,8 @@ function getMeasureRowHeaderColumnDefs(
           });
         }
 
-        const dimensionDepth = dimensionIndex(row.depth);
-        if (dimensionDepth === -1) {
+        // The measure rows are the level below the last row dimension
+        if (row.depth >= rowDimensionNames.length) {
           return cellComponent(PivotExpandableCell, {
             value: measureLabels.get(value) ?? value,
             row,
@@ -735,13 +721,13 @@ function getMeasureRowHeaderColumnDefs(
 
         const formattedDimensionValue = formatDimensionValue(
           value,
-          dimensionDepth,
+          row.depth,
           config.time,
           rowDimensionNames,
         );
         const href = makeDimensionHref(
           row.original,
-          rowDimensionNames[dimensionDepth],
+          rowDimensionNames[row.depth],
           value,
         );
 

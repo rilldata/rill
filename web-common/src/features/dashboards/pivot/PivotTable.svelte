@@ -18,7 +18,6 @@
   import {
     getRowLevelKeys,
     hasMeasureSubRows,
-    hasMeasuresLast,
     hasMeasuresOnRows,
   } from "@rilldata/web-common/features/dashboards/pivot/pivot-row-levels";
   import { NUM_ROWS_PER_PAGE } from "@rilldata/web-common/features/dashboards/pivot/pivot-infinite-scroll";
@@ -133,7 +132,7 @@
     [pivotDataStore, pivotState, config],
     ([pivotData, state, cfg]) => {
       const rowDims = cfg.rowDimensionNames;
-      // The levels of a nested table: the measures come first or last when they are on rows.
+      // The levels of a nested table: the measures come last when they are on rows.
       const rowLevels = getRowLevelKeys(cfg);
       const expanded = state.expanded;
       return {
@@ -170,7 +169,7 @@
           setPivotExpanded(expanded);
         },
         getSubRows: (row) => row.subRows,
-        // With the measures last, the rows of the last row dimension always
+        // With measures on rows, the rows of the last row dimension always
         // show their measure rows, with no caret to hide them.
         getIsRowExpanded: (row) =>
           hasMeasureSubRows(cfg, row.depth) ||
@@ -185,9 +184,9 @@
         },
         // Each row, then its sub-rows when getIsRowExpanded says so. tanstack's
         // getExpandedRowModel expands nothing while the expanded state is
-        // empty, but the measure rows of the measures last show whatever the
-        // state; and tanstack keeps the first row model a table is given, so
-        // this one has to serve both layouts.
+        // empty, but the measure rows show whatever the state; and tanstack
+        // keeps the first row model a table is given, so this one has to serve
+        // both layouts.
         getExpandedRowModel: (table) =>
           memo(
             () => [table.getState().expanded, table.getPreExpandedRowModel()],
@@ -232,18 +231,13 @@
   $: measures = measuresOnRows
     ? getRowMeasureSlotProps($config, measureProps)
     : measureProps;
-  // The row levels: the measures are the first or the last level when they
-  // are on rows.
-  $: measureLevel = measuresOnRows
-    ? [{ label: m.dashboard_measures(), name: PIVOT_ROW_HEADER_KEY }]
-    : [];
-  $: dimensionLevels = getDimensionColumnProps(
-    $config.rowDimensionNames,
-    $config,
-  );
-  $: rowDimensions = hasMeasuresLast($config)
-    ? [...dimensionLevels, ...measureLevel]
-    : [...measureLevel, ...dimensionLevels];
+  // The row levels: the measures are the last level when they are on rows.
+  $: rowDimensions = [
+    ...getDimensionColumnProps($config.rowDimensionNames, $config),
+    ...(measuresOnRows
+      ? [{ label: m.dashboard_measures(), name: PIVOT_ROW_HEADER_KEY }]
+      : []),
+  ];
 
   // Per-measure conditional formatting, with the color domains of
   // computePivotMeasureDomains. The row-totals column is always excluded, and

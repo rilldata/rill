@@ -474,7 +474,7 @@ const TestCases: {
     title: "Pivot with measures on rows",
     mutations: [AD_BIDS_OPEN_MEASURES_ON_ROWS_PIVOT],
     expectedSearch:
-      "view=pivot&rows=impressions%2Cbid_price%2Cdomain&cols=time.day&sort_by=&table_mode=nest",
+      "view=pivot&rows=domain%2Cimpressions%2Cbid_price&cols=time.day&sort_by=&table_mode=nest",
   },
   {
     title: "Pivot with measures moved back to the columns",

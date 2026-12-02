@@ -53,10 +53,9 @@ import {
 import { canSortPivotBy } from "./pivot-sorting";
 import {
   getBaseMeasureNames,
-  getQueryRowLevelKeys,
-  hasMeasuresFirst,
-  hasMeasuresLast,
-  toMeasureRowsLast,
+  hasMeasuresOnRows,
+  hasOnlyMeasureRows,
+  toMeasureRows,
   withMeasureGroup,
 } from "./pivot-row-levels";
 import {
@@ -184,12 +183,15 @@ export function createPivotDataStore(
     }
 
     const pivotData = createColumnAxesStage(ctx, config, cache);
-    // With the measures last the stages build the classic rows, and the
-    // measure rows are added to what the table shows (see toMeasureRowsLast)
-    if (!hasMeasuresLast(config)) return pivotData;
+    // With measures on rows under row dimensions the stages build the classic
+    // rows, and the measure rows are added to what the table shows (see
+    // toMeasureRows)
+    if (!hasMeasuresOnRows(config) || hasOnlyMeasureRows(config)) {
+      return pivotData;
+    }
     return derived(pivotData, (state) => ({
       ...state,
-      data: toMeasureRowsLast(config, state.data ?? []),
+      data: toMeasureRows(config, state.data ?? []),
     }));
   });
 }
@@ -261,12 +263,12 @@ function createColumnAxesStage(
 function createRowAxesStage(args: RowAxesStageArgs): Readable<PivotDataState> {
   const { ctx, config, cache, plan, columnDimensionAxes } = args;
   const { rowDimensionNames, colDimensionNames, measureNames, isFlat } = config;
-  const measuresOnRows = hasMeasuresFirst(config);
+  const onlyMeasureRows = hasOnlyMeasureRows(config);
 
   // The row axis is the first row dimension's values, or the static list of
-  // measures when measures are on rows (see pivot-row-levels.ts)
+  // measures when they are the only rows (see pivot-row-levels.ts)
   let rowAxesQuery: Readable<PivotAxesData | null> = readable(null);
-  if (!isFlat && !measuresOnRows) {
+  if (!isFlat && !onlyMeasureRows) {
     rowAxesQuery = getAxisForDimensions(
       ctx,
       config,
@@ -282,11 +284,11 @@ function createRowAxesStage(args: RowAxesStageArgs): Readable<PivotDataState> {
   }
 
   // The global totals fill the totals row, or the totals column of the measure
-  // rows when measures are on rows
+  // rows when they are the only rows
   let globalTotalsQuery: AggregationQuery = readable(null);
   if (
     plan.displayTotalsRow ||
-    (measuresOnRows &&
+    (onlyMeasureRows &&
       config.pivot.showTotalsColumn !== false &&
       colDimensionNames.length)
   ) {
@@ -302,10 +304,10 @@ function createRowAxesStage(args: RowAxesStageArgs): Readable<PivotDataState> {
   }
 
   // The totals-row query also provides the cells of the measure rows when
-  // measures are on rows
+  // they are the only rows
   let totalsRowQuery: AggregationQuery = readable(null);
   if (
-    (measuresOnRows || rowDimensionNames.length || colDimensionNames.length) &&
+    (onlyMeasureRows || rowDimensionNames.length || colDimensionNames.length) &&
     measureNames.length &&
     !isFlat
   ) {
@@ -360,11 +362,11 @@ function createRowAxesStage(args: RowAxesStageArgs): Readable<PivotDataState> {
         };
       }
 
-      // With measures on rows the totals-row response becomes the top-level
-      // rows, one per measure. The totals row itself is not shown, but a
-      // single-slot version of it keeps the column paging and the cell filters
-      // in step with the layout of those rows.
-      const layoutConfig = measuresOnRows
+      // When the measure rows are the only rows, the totals-row response
+      // becomes those rows, one per measure. The totals row itself is not
+      // shown, but a single-slot version of it keeps the column paging and the
+      // cell filters in step with the layout of those rows.
+      const layoutConfig = onlyMeasureRows
         ? withMeasureGroup(config, getBaseMeasureNames(config)[0])
         : config;
       // The totals row query asks for one combination past the limit, so a
@@ -378,10 +380,10 @@ function createRowAxesStage(args: RowAxesStageArgs): Readable<PivotDataState> {
         layoutConfig,
         columnDimensionAxes,
         shownTotalsRowCells,
-        measuresOnRows ? [] : globalTotalsResponse?.data?.data,
+        onlyMeasureRows ? [] : globalTotalsResponse?.data?.data,
       );
 
-      const limitedRowAxes: LimitedRowAxes = measuresOnRows
+      const limitedRowAxes: LimitedRowAxes = onlyMeasureRows
         ? {
             axesRowTotals: getMeasureRows(
               config,
@@ -447,9 +449,9 @@ function createCellDataStage(
   let tableCellQuery: AggregationQuery = readable(null);
   let columnDef: ColumnDef<PivotDataRow>[] = [];
   let columnTruncation: PivotColumnTruncation | undefined;
-  const measuresOnRows = hasMeasuresFirst(config);
+  const onlyMeasureRows = hasOnlyMeasureRows(config);
   if (
-    measuresOnRows ||
+    onlyMeasureRows ||
     isFlat ||
     colDimensionNames.length ||
     !rowDimensionNames.length
@@ -476,8 +478,8 @@ function createCellDataStage(
     }
 
     // The measure rows carry their cells already (see getMeasureRows), so
-    // measures on rows only need the column definitions
-    if (!measuresOnRows) {
+    // they only need the column definitions
+    if (!onlyMeasureRows) {
       tableCellQuery = createTableCellQuery(
         ctx,
         config,
@@ -615,8 +617,7 @@ function createExpandedDataStage(
   return derivedSwitch(
     expandedRowMeasureValuesQuery,
     (expandedRowMeasureValues) => {
-      const rowLevelKeys = getQueryRowLevelKeys(config);
-      prepareNestedPivotData(pivotData, rowLevelKeys);
+      prepareNestedPivotData(pivotData, config.rowDimensionNames);
       let tableDataExpanded: PivotDataRow[] = pivotData;
       if (expandedRowMeasureValues?.length) {
         const queryErrors = getExpandedQueryErrors(expandedRowMeasureValues);
@@ -625,7 +626,7 @@ function createExpandedDataStage(
         tableDataExpanded = addExpandedDataToPivot(
           config,
           pivotData,
-          rowLevelKeys,
+          config.rowDimensionNames,
           columnDimensionAxes || {},
           expandedRowMeasureValues,
         );

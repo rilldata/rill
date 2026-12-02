@@ -1032,20 +1032,17 @@ func TestMetricsViewsAggregation_pivot_measures_on_rows(t *testing.T) {
 	q := newQuery(true)
 	err = q.Resolve(context.Background(), rt, instanceID, 0)
 	require.NoError(t, err)
-	require.Equal(t, "Measure,Publisher,2022-01-01 00:00:00,2022-02-01 00:00:00,2022-03-01 00:00:00", columnNames(q.Result.Schema.Fields))
+	require.Equal(t, "Publisher,Measure,2022-01-01 00:00:00,2022-02-01 00:00:00,2022-03-01 00:00:00", columnNames(q.Result.Schema.Fields))
 
-	// One row per measure and publisher: the measures in query order, the publishers sorted within each measure, the values transposed.
+	// One row per publisher and measure: the publishers sorted, each with its measures in query order, the values transposed.
+	measures := []string{"Number of bids", "Average bid price"}
 	months := []string{"2022-01-01 00:00:00", "2022-02-01 00:00:00", "2022-03-01 00:00:00"}
-	n := len(classic.Result.Data)
-	require.Len(t, q.Result.Data, 2*n)
+	require.Len(t, q.Result.Data, 2*len(classic.Result.Data))
 	for i, row := range q.Result.Data {
-		measure := "Number of bids"
-		if i >= n {
-			measure = "Average bid price"
-		}
-		ref := classic.Result.Data[i%n]
-		require.Equal(t, measure, fieldsToString(row, "Measure"), "row %d", i)
+		ref := classic.Result.Data[i/2]
+		measure := measures[i%2]
 		require.Equal(t, fieldsToString(ref, "Publisher"), fieldsToString(row, "Publisher"), "row %d", i)
+		require.Equal(t, measure, fieldsToString(row, "Measure"), "row %d", i)
 		for _, month := range months {
 			require.Equal(t, fieldsToString2digits(ref, month+"_"+measure), fieldsToString2digits(row, month), "row %d, column %s", i, month)
 		}
@@ -1107,17 +1104,17 @@ func TestMetricsViewsAggregation_pivot_measures_on_rows_comparison(t *testing.T)
 	require.NoError(t, err)
 
 	// The comparison measures fill the extra slots of their base measure's row instead of becoming rows; measure_1 has no comparison and gets NULL slots.
-	require.Equal(t, "measure,pub,google.com_value,google.com_previous,google.com_delta,news.google.com_value,news.google.com_previous,news.google.com_delta,news.yahoo.com_value,news.yahoo.com_previous,news.yahoo.com_delta,sports.yahoo.com_value,sports.yahoo.com_previous,sports.yahoo.com_delta", columnNames(q.Result.Schema.Fields))
+	require.Equal(t, "pub,measure,google.com_value,google.com_previous,google.com_delta,news.google.com_value,news.google.com_previous,news.google.com_delta,news.yahoo.com_value,news.yahoo.com_previous,news.yahoo.com_delta,sports.yahoo.com_value,sports.yahoo.com_previous,sports.yahoo.com_delta", columnNames(q.Result.Schema.Fields))
 	rows := q.Result.Data
 	require.Len(t, rows, 4)
-	require.Equal(t, "measure_0,Google", fieldsToString(rows[0], "measure", "pub"))
-	require.Equal(t, "measure_0,Yahoo", fieldsToString(rows[1], "measure", "pub"))
-	require.Equal(t, "measure_1,Google", fieldsToString(rows[2], "measure", "pub"))
-	require.Equal(t, "measure_1,Yahoo", fieldsToString(rows[3], "measure", "pub"))
+	require.Equal(t, "Google,measure_0", fieldsToString(rows[0], "pub", "measure"))
+	require.Equal(t, "Google,measure_1", fieldsToString(rows[1], "pub", "measure"))
+	require.Equal(t, "Yahoo,measure_0", fieldsToString(rows[2], "pub", "measure"))
+	require.Equal(t, "Yahoo,measure_1", fieldsToString(rows[3], "pub", "measure"))
 	require.NotEqual(t, "null", fieldsToString(rows[0], "google.com_value"))
 	require.NotEqual(t, "null", fieldsToString(rows[0], "google.com_previous"))
-	require.Equal(t, "null", fieldsToString(rows[2], "google.com_previous"))
-	require.Equal(t, "null", fieldsToString(rows[2], "google.com_delta"))
+	require.Equal(t, "null", fieldsToString(rows[1], "google.com_previous"))
+	require.Equal(t, "null", fieldsToString(rows[1], "google.com_delta"))
 }
 
 func TestMetricsViewsAggregation_pivot_measures_on_rows_without_pivot_on(t *testing.T) {
@@ -1155,77 +1152,9 @@ func TestMetricsViewsAggregation_pivot_measures_on_rows_without_pivot_on(t *test
 	q := newQuery(true)
 	err = q.Resolve(context.Background(), rt, instanceID, 0)
 	require.NoError(t, err)
-	require.Equal(t, "Measure,Publisher,Value", columnNames(q.Result.Schema.Fields))
-
-	n := len(flat.Result.Data)
-	require.Len(t, q.Result.Data, 2*n)
-	for i, row := range q.Result.Data {
-		measure := "Number of bids"
-		if i >= n {
-			measure = "Average bid price"
-		}
-		ref := flat.Result.Data[i%n]
-		require.Equal(t, measure, fieldsToString(row, "Measure"), "row %d", i)
-		require.Equal(t, fieldsToString(ref, "Publisher"), fieldsToString(row, "Publisher"), "row %d", i)
-		require.Equal(t, fieldsToString2digits(ref, measure), fieldsToString2digits(row, "Value"), "row %d", i)
-	}
-}
-
-func TestMetricsViewsAggregation_pivot_measures_last(t *testing.T) {
-	rt, instanceID := testruntime.NewInstanceForProject(t, "ad_bids")
-
-	limit := int64(100)
-	newQuery := func(pivotOn []string, measuresOnRows bool) *queries.MetricsViewAggregation {
-		dims := []*runtimev1.MetricsViewAggregationDimension{{Name: "pub"}}
-		if len(pivotOn) > 0 {
-			dims = append(dims, &runtimev1.MetricsViewAggregationDimension{Name: "timestamp", TimeGrain: runtimev1.TimeGrain_TIME_GRAIN_MONTH})
-		}
-		return &queries.MetricsViewAggregation{
-			MetricsViewName: "ad_bids_metrics",
-			Dimensions:      dims,
-			Measures: []*runtimev1.MetricsViewAggregationMeasure{
-				{Name: "measure_0"},
-				{Name: "measure_1"},
-			},
-			Sort:                []*runtimev1.MetricsViewAggregationSort{{Name: "pub"}},
-			PivotOn:             pivotOn,
-			PivotMeasuresOnRows: measuresOnRows,
-			PivotMeasuresLast:   measuresOnRows,
-			Limit:               &limit,
-			Exporting:           true,
-			SecurityClaims:      testClaims(),
-		}
-	}
-	measures := []string{"Number of bids", "Average bid price"}
-
-	// With a pivoted column: the classic pivot provides the reference values.
-	classic := newQuery([]string{"timestamp"}, false)
-	require.NoError(t, classic.Resolve(context.Background(), rt, instanceID, 0))
-	require.NotEmpty(t, classic.Result.Data)
-
-	q := newQuery([]string{"timestamp"}, true)
-	require.NoError(t, q.Resolve(context.Background(), rt, instanceID, 0))
-	require.Equal(t, "Publisher,Measure,2022-01-01 00:00:00,2022-02-01 00:00:00,2022-03-01 00:00:00", columnNames(q.Result.Schema.Fields))
-
-	// Each publisher in turn, with its measures in query order below it.
-	months := []string{"2022-01-01 00:00:00", "2022-02-01 00:00:00", "2022-03-01 00:00:00"}
-	require.Len(t, q.Result.Data, 2*len(classic.Result.Data))
-	for i, row := range q.Result.Data {
-		ref := classic.Result.Data[i/2]
-		measure := measures[i%2]
-		require.Equal(t, fieldsToString(ref, "Publisher"), fieldsToString(row, "Publisher"), "row %d", i)
-		require.Equal(t, measure, fieldsToString(row, "Measure"), "row %d", i)
-		for _, month := range months {
-			require.Equal(t, fieldsToString2digits(ref, month+"_"+measure), fieldsToString2digits(row, month), "row %d, column %s", i, month)
-		}
-	}
-
-	// Without a pivoted column: a single value column after the measure.
-	flat := newQuery(nil, false)
-	require.NoError(t, flat.Resolve(context.Background(), rt, instanceID, 0))
-	q = newQuery(nil, true)
-	require.NoError(t, q.Resolve(context.Background(), rt, instanceID, 0))
 	require.Equal(t, "Publisher,Measure,Value", columnNames(q.Result.Schema.Fields))
+
+	measures := []string{"Number of bids", "Average bid price"}
 	require.Len(t, q.Result.Data, 2*len(flat.Result.Data))
 	for i, row := range q.Result.Data {
 		ref := flat.Result.Data[i/2]
@@ -1234,11 +1163,6 @@ func TestMetricsViewsAggregation_pivot_measures_last(t *testing.T) {
 		require.Equal(t, measure, fieldsToString(row, "Measure"), "row %d", i)
 		require.Equal(t, fieldsToString2digits(ref, measure), fieldsToString2digits(row, "Value"), "row %d", i)
 	}
-
-	// Measures last needs measures on rows.
-	invalid := newQuery(nil, false)
-	invalid.PivotMeasuresLast = true
-	require.ErrorContains(t, invalid.Resolve(context.Background(), rt, instanceID, 0), "pivot_measures_last requires pivot_measures_on_rows")
 }
 
 func TestMetricsViewsAggregation_pivot_measures_on_rows_export(t *testing.T) {
@@ -1299,19 +1223,19 @@ measures:
 		return buf.String()
 	}
 
-	// The Measure column holds the measures and the dimension keeps its own values, and the integer stays exact.
-	require.Equal(t, `Measure,Category,Value
-Big max,a,9007199254740993
-Big max,b,1
-Records,a,1
-Records,b,1
+	// The dimension keeps its own values, the Measure column after it holds the measures, and the integer stays exact.
+	require.Equal(t, `Category,Measure,Value
+a,Big max,9007199254740993
+a,Records,1
+b,Big max,1
+b,Records,1
 `, export(nil))
 
 	csv := export([]string{"ts"})
 	lines := strings.Split(strings.TrimSpace(csv), "\n")
 	require.Len(t, lines, 5, csv)
-	require.True(t, strings.HasPrefix(lines[0], "Measure,Category,"), csv)
-	require.Equal(t, []string{"Big max,a,9007199254740993,", "Big max,b,,1", "Records,a,1,", "Records,b,,1"}, lines[1:], csv)
+	require.True(t, strings.HasPrefix(lines[0], "Category,Measure,"), csv)
+	require.Equal(t, []string{"a,Big max,9007199254740993,", "a,Records,1,", "b,Big max,,1", "b,Records,,1"}, lines[1:], csv)
 }
 
 func TestMetricsViewsAggregation_pivot_2_measures(t *testing.T) {

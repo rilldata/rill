@@ -21,11 +21,7 @@
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
   import CreateEphemeralMeasureButton from "../ephemeral-measures/CreateEphemeralMeasureButton.svelte";
   import { ephemeralMeasureDialog } from "../ephemeral-measures/dialog-store";
-  import {
-    addPivotRowChips,
-    appendChipsToZone,
-    splitTagItems,
-  } from "./pivot-utils";
+  import { appendChipsToZone, splitTagItems } from "./pivot-utils";
 
   export let zone: "rows" | "columns" | null = null;
 
@@ -163,10 +159,8 @@
     // in rows and columns at once. The dropdown sources already exclude
     // placed dimensions/measures, but time grains and tag bulk-adds can
     // include items already present elsewhere — this is the catch.
-    // In the rows, a measure joins the measures already there, which can
-    // come before or after the dimensions.
     if (zone === "rows") {
-      const next = addPivotRowChips($rows, $originalColumns, toAdd);
+      const next = appendChipsToZone($rows, $originalColumns, toAdd);
       if (next.length !== $rows.length) {
         metricsExplorerStore.setPivotRows($exploreName, next);
       }

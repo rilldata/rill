@@ -264,7 +264,6 @@ function convertAggregationRequestToPivotUrlParams(
     dimensionColumns: reqDimCols,
     measures: reqMeasures,
     measuresOnRows,
-    measuresLast,
   } = splitDimensionsAndMeasuresAsRowsAndColumns(req);
 
   const mapReqCol = (
@@ -280,12 +279,8 @@ function convertAggregationRequestToPivotUrlParams(
     return dim.name;
   };
 
-  // Measures are one axis of the pivot: on rows they lead the row dimensions or follow them,
-  // otherwise they trail the columns.
-  const rowMeasures = measuresOnRows ? reqMeasures : [];
-  const rows = (
-    measuresLast ? [...reqRows, ...rowMeasures] : [...rowMeasures, ...reqRows]
-  )
+  // Measures are one axis of the pivot: they trail the rows when on rows, the columns otherwise.
+  const rows = [...reqRows, ...(measuresOnRows ? reqMeasures : [])]
     .map(mapReqCol)
     .filter(Boolean) as string[];
   searchParams.set(ExploreStateURLParams.PivotRows, rows.join(","));

@@ -9,17 +9,14 @@ import {
   getBaseMeasureNames,
   getDimensionEntriesForPath,
   getMeasureGroup,
-  getQueryRowLevelKeys,
-  getRowDimensionForDepth,
   getRowHeaderKey,
   getRowLevelKeys,
   getRowMeasure,
   getRowTotalKey,
   hasMeasureSubRows,
-  hasMeasuresFirst,
-  hasMeasuresLast,
   hasMeasuresOnRows,
-  toMeasureRowsLast,
+  hasOnlyMeasureRows,
+  toMeasureRows,
   withMeasureGroup,
 } from "@rilldata/web-common/features/dashboards/pivot/pivot-row-levels";
 import {
@@ -122,71 +119,41 @@ describe("pivot row levels", () => {
     );
   });
 
-  it("puts the measure level in front of the row dimensions", () => {
+  it("puts the measure level after the row dimensions", () => {
     expect(getRowLevelKeys(config())).toEqual([
-      PIVOT_ROW_HEADER_KEY,
       "country",
       "city",
+      PIVOT_ROW_HEADER_KEY,
     ]);
     expect(getRowHeaderKey(config())).toBe(PIVOT_ROW_HEADER_KEY);
-    expect(getRowDimensionForDepth(config(), 0)).toBeUndefined();
-    expect(getRowDimensionForDepth(config(), 1)).toBe("country");
-    expect(getRowDimensionForDepth(config(), 2)).toBe("city");
-  });
-
-  it("puts the measure level after the row dimensions when the measures are last", () => {
-    const last = config({ measuresLast: true });
-    expect(hasMeasuresLast(last)).toBe(true);
-    expect(hasMeasuresFirst(last)).toBe(false);
-    expect(getRowLevelKeys(last)).toEqual([
-      "country",
-      "city",
-      PIVOT_ROW_HEADER_KEY,
-    ]);
-    // The queries are those of the classic layout
-    expect(getQueryRowLevelKeys(last)).toEqual(["country", "city"]);
-    expect(getRowHeaderKey(last)).toBe(PIVOT_ROW_HEADER_KEY);
-    expect(getRowDimensionForDepth(last, 0)).toBe("country");
-    expect(getRowDimensionForDepth(last, 1)).toBe("city");
-    expect(getRowDimensionForDepth(last, 2)).toBeUndefined();
+    expect(hasOnlyMeasureRows(config())).toBe(false);
     // Only the rows of the last row dimension hold the measure rows
-    expect(hasMeasureSubRows(last, 0)).toBe(false);
-    expect(hasMeasureSubRows(last, 1)).toBe(true);
     expect(hasMeasureSubRows(config(), 0)).toBe(false);
+    expect(hasMeasureSubRows(config(), 1)).toBe(true);
 
-    // Without row dimensions there is nothing to put the measures after
-    const alone = config({ measuresLast: true, rowDimensionNames: [] });
-    expect(hasMeasuresLast(alone)).toBe(false);
+    // Without row dimensions the measure rows are the whole table
+    const alone = config({ rowDimensionNames: [] });
+    expect(hasOnlyMeasureRows(alone)).toBe(true);
     expect(getRowLevelKeys(alone)).toEqual([PIVOT_ROW_HEADER_KEY]);
-    // Measures last only applies to measures on rows
-    expect(
-      hasMeasuresLast(config({ measuresLast: true, measuresOnRows: false })),
-    ).toBe(false);
+    expect(hasMeasureSubRows(alone, 0)).toBe(false);
   });
 
   it("keeps the classic levels when measures are on columns", () => {
     const classic = config({ measuresOnRows: false });
     expect(getRowLevelKeys(classic)).toEqual(["country", "city"]);
     expect(getRowHeaderKey(classic)).toBe("country");
-    expect(getRowDimensionForDepth(classic, 0)).toBe("country");
-    expect(getRowDimensionForDepth(classic, 1)).toBe("city");
+    expect(hasMeasureSubRows(classic, 1)).toBe(false);
   });
 
-  it("skips the measure level when mapping a row path to dimension entries", () => {
+  it("leaves the measure level out when mapping a row path to dimension entries", () => {
     expect(
-      getDimensionEntriesForPath(config(), ["revenue", "US", "Austin"]),
+      getDimensionEntriesForPath(config(), ["US", "Austin", "revenue"]),
     ).toEqual([
       { name: "country", value: "US" },
       { name: "city", value: "Austin" },
     ]);
-    expect(
-      getDimensionEntriesForPath(config({ measuresOnRows: false }), [
-        "US",
-        "Austin",
-      ]),
-    ).toEqual([
+    expect(getDimensionEntriesForPath(config(), ["US"])).toEqual([
       { name: "country", value: "US" },
-      { name: "city", value: "Austin" },
     ]);
   });
 
@@ -214,8 +181,8 @@ describe("pivot row levels", () => {
   });
 });
 
-describe("toMeasureRowsLast", () => {
-  const last = config({
+describe("toMeasureRows", () => {
+  const onRows = config({
     measureNames: [
       "revenue",
       `revenue${COMPARISON_DELTA}`,
@@ -225,7 +192,6 @@ describe("toMeasureRowsLast", () => {
       `orders${COMPARISON_PERCENT}`,
     ],
     enableComparison: true,
-    measuresLast: true,
     rowDimensionNames: ["country"],
     colDimensionNames: ["ts"],
   });
@@ -250,7 +216,7 @@ describe("toMeasureRowsLast", () => {
     ];
     const original = structuredClone(rows);
 
-    expect(toMeasureRowsLast(last, rows)).toEqual([
+    expect(toMeasureRows(onRows, rows)).toEqual([
       {
         country: "US",
         [PIVOT_ROW_HEADER_KEY]: "US",
@@ -284,7 +250,7 @@ describe("toMeasureRowsLast", () => {
   });
 
   it("nests the measure rows under the innermost row dimension", () => {
-    const nested = config({ measuresLast: true });
+    const nested = config();
     const rows: PivotDataRow[] = [
       {
         country: "US",
@@ -299,7 +265,7 @@ describe("toMeasureRowsLast", () => {
       { country: "CA", m0: 5, m1: 2, subRows: [{ country: LOADING_CELL }] },
     ];
 
-    expect(toMeasureRowsLast(nested, rows)).toEqual([
+    expect(toMeasureRows(nested, rows)).toEqual([
       {
         country: "US",
         [PIVOT_ROW_HEADER_KEY]: "US",

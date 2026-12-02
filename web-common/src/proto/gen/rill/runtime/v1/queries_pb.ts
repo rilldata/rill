@@ -1039,20 +1039,14 @@ export class MetricsViewAggregationRequest extends Message<MetricsViewAggregatio
 
   /**
    * Optional. Transposes the measures onto rows: the result has one row per non-pivoted dimension combination and measure,
-   * a "measure" column (labeled "Measure" in exports) holding the measure's name or display name, and one column per pivoted dimension value
-   * (a single "value" column when pivot_on is empty). The comparison measures of a measure become extra columns instead of rows of their own.
+   * with the non-pivoted dimensions first, then a "measure" column (labeled "Measure" in exports) holding the measure's name or display name,
+   * then one column per pivoted dimension value (a single "value" column when pivot_on is empty).
+   * The rows of a dimension combination are adjacent, in the order of the measures.
+   * The comparison measures of a measure become extra columns instead of rows of their own.
    *
    * @generated from field: bool pivot_measures_on_rows = 25;
    */
   pivotMeasuresOnRows = false;
-
-  /**
-   * Optional. With pivot_measures_on_rows, puts the measure after the non-pivoted dimensions:
-   * the "measure" column follows them, and the rows sort by the dimensions before the measure, so each dimension combination lists its measures.
-   *
-   * @generated from field: bool pivot_measures_last = 26;
-   */
-  pivotMeasuresLast = false;
 
   /**
    * Optional
@@ -1175,7 +1169,6 @@ export class MetricsViewAggregationRequest extends Message<MetricsViewAggregatio
     { no: 7, name: "time_end", kind: "message", T: Timestamp },
     { no: 15, name: "pivot_on", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
     { no: 25, name: "pivot_measures_on_rows", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
-    { no: 26, name: "pivot_measures_last", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
     { no: 18, name: "aliases", kind: "message", T: MetricsViewComparisonMeasureAlias, repeated: true },
     { no: 8, name: "where", kind: "message", T: Expression },
     { no: 19, name: "where_sql", kind: "scalar", T: 9 /* ScalarType.STRING */ },

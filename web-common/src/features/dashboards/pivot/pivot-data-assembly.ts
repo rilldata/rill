@@ -5,7 +5,7 @@ import {
   getPivotConfigKey,
 } from "@rilldata/web-common/features/dashboards/pivot/pivot-utils";
 import { mergeFilters } from "./pivot-merge-filters";
-import { hasMeasuresFirst } from "./pivot-row-levels";
+import { hasOnlyMeasureRows } from "./pivot-row-levels";
 import { reduceTableCellDataIntoRows } from "./pivot-table-transformations";
 import type {
   PivotColumnTruncation,
@@ -102,7 +102,7 @@ export function assembleBasePivotData(args: {
   }
 
   let tableDataWithCells: PivotDataRow[];
-  if (hasMeasuresFirst(config)) {
+  if (hasOnlyMeasureRows(config)) {
     // The measure rows carry their cells already (see getMeasureRows)
     tableDataWithCells = pivotSkeleton;
   } else if (config.isFlat) {
@@ -258,8 +258,8 @@ function getReachedEndForRowData(
 ) {
   const rowPage = config.pivot.rowPage;
   if (config.isFlat) return isCellDataEmpty && rowPage > 1;
-  // The measure rows are the whole top level
-  if (hasMeasuresFirst(config)) return true;
+  // The measure rows are the whole table
+  if (hasOnlyMeasureRows(config)) return true;
 
   const rowLimit = config.pivot.rowLimit;
   if (rowLimit !== undefined) {

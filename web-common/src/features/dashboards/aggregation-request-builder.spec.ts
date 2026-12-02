@@ -439,15 +439,15 @@ describe("Report rows and columns", () => {
       {
         title: "Changing dimension and measure with measures on rows",
         mutations: [AD_BIDS_OPEN_MEASURES_ON_ROWS_PIVOT],
-        // The measures lead the rows, so the report form shows them first.
+        // The measures follow the row dimensions, in the report form too.
         expectedRows: [
+          AD_BIDS_DOMAIN_DIMENSION,
           AD_BIDS_IMPRESSIONS_MEASURE,
           AD_BIDS_BID_PRICE_MEASURE,
-          AD_BIDS_DOMAIN_DIMENSION,
         ],
         expectedColumns: ["timestamp_rill_TIME_GRAIN_DAY"],
 
-        updatedRows: [AD_BIDS_BID_PRICE_MEASURE, AD_BIDS_PUBLISHER_DIMENSION],
+        updatedRows: [AD_BIDS_PUBLISHER_DIMENSION, AD_BIDS_BID_PRICE_MEASURE],
         updatedColumns: ["timestamp_rill_TIME_GRAIN_DAY"],
 
         expectedRequest: {
@@ -468,47 +468,12 @@ describe("Report rows and columns", () => {
       },
 
       {
-        title: "Moving the measures after the row dimensions",
-        mutations: [AD_BIDS_OPEN_MEASURES_ON_ROWS_PIVOT],
-        expectedRows: [
-          AD_BIDS_IMPRESSIONS_MEASURE,
-          AD_BIDS_BID_PRICE_MEASURE,
-          AD_BIDS_DOMAIN_DIMENSION,
-        ],
-        expectedColumns: ["timestamp_rill_TIME_GRAIN_DAY"],
-
-        updatedRows: [
-          AD_BIDS_DOMAIN_DIMENSION,
-          AD_BIDS_IMPRESSIONS_MEASURE,
-          AD_BIDS_BID_PRICE_MEASURE,
-        ],
-        updatedColumns: ["timestamp_rill_TIME_GRAIN_DAY"],
-
-        expectedRequest: {
-          dimensions: [
-            { name: "domain" },
-            {
-              name: "timestamp",
-              timeGrain: "TIME_GRAIN_DAY",
-              timeZone: "UTC",
-              alias: "Time day",
-            },
-          ],
-          measures: [{ name: "impressions" }, { name: "bid_price" }],
-          pivotOn: ["Time day"],
-          pivotMeasuresOnRows: true,
-          pivotMeasuresLast: true,
-          sort: [{ desc: false, name: "domain" }],
-        },
-      },
-
-      {
         title: "Moving the measures back to the columns",
         mutations: [AD_BIDS_OPEN_MEASURES_ON_ROWS_PIVOT],
         expectedRows: [
+          AD_BIDS_DOMAIN_DIMENSION,
           AD_BIDS_IMPRESSIONS_MEASURE,
           AD_BIDS_BID_PRICE_MEASURE,
-          AD_BIDS_DOMAIN_DIMENSION,
         ],
         expectedColumns: ["timestamp_rill_TIME_GRAIN_DAY"],
 

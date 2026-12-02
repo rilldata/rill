@@ -6,7 +6,6 @@ import {
 import { getValuesInExpression } from "../stores/filter-utils";
 import {
   getDimensionEntriesForPath,
-  getRowDimensionForDepth,
   getRowHeaderKey,
   getRowLevelKeys,
 } from "./pivot-row-levels";
@@ -184,7 +183,7 @@ export function computePivotRowSelection(
       // dimension, so a measure row is never selected.
       if (depth !== undefined && !config.isFlat) {
         const firstDim = getRowHeaderKey(config);
-        const actualDim = getRowDimensionForDepth(config, depth);
+        const actualDim = config.rowDimensionNames[depth];
         if (firstDim === undefined || actualDim === undefined) return false;
         const raw = rowData[firstDim];
         if (raw === undefined) return false;
@@ -197,8 +196,7 @@ export function computePivotRowSelection(
         // parentRows[i] is at depth i and stores its value under firstDim.
         if (parentRows) {
           for (let i = 0; i < parentRows.length; i++) {
-            const ancestorDim = getRowDimensionForDepth(config, i);
-            if (ancestorDim === undefined) continue;
+            const ancestorDim = config.rowDimensionNames[i];
             const ancestorSet = dimensionFilters.get(ancestorDim);
             if (!ancestorSet) continue;
             const ancestorRaw = parentRows[i][firstDim];

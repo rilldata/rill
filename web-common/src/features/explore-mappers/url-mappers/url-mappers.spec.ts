@@ -155,10 +155,10 @@ describe("convertAggregationRequestToUrlParams", () => {
         pivotMeasuresOnRows: true,
       },
       forceOpenPivot: true,
-      // The measure leads the rows, the pivoted dimension stays in the columns
+      // The measure follows the row dimensions, the pivoted dimension stays in the columns
       expected: {
         view: "pivot",
-        rows: `${AD_BIDS_BID_PRICE_MEASURE},time.week`,
+        rows: `time.week,${AD_BIDS_BID_PRICE_MEASURE}`,
         cols: AD_BIDS_DOMAIN_DIMENSION,
         table_mode: "nest",
       },
@@ -173,26 +173,6 @@ describe("convertAggregationRequestToUrlParams", () => {
           { name: AD_BIDS_BID_PRICE_MEASURE },
         ],
         pivotMeasuresOnRows: true,
-      },
-      forceOpenPivot: true,
-      expected: {
-        view: "pivot",
-        rows: `${AD_BIDS_IMPRESSIONS_MEASURE},${AD_BIDS_BID_PRICE_MEASURE},${AD_BIDS_DOMAIN_DIMENSION}`,
-        cols: "",
-        table_mode: "nest",
-      },
-    },
-    {
-      title: "pivot with measures on rows after the row dimensions",
-      req: {
-        metricsView: AD_BIDS_METRICS_NAME,
-        dimensions: [{ name: AD_BIDS_DOMAIN_DIMENSION }],
-        measures: [
-          { name: AD_BIDS_IMPRESSIONS_MEASURE },
-          { name: AD_BIDS_BID_PRICE_MEASURE },
-        ],
-        pivotMeasuresOnRows: true,
-        pivotMeasuresLast: true,
       },
       forceOpenPivot: true,
       expected: {

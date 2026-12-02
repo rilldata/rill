@@ -74,11 +74,8 @@ export const aggregationRequestWithRowsAndColumns = ({
       exploreSpec.measures?.includes(field) || ephemeralMeasureNames.has(field);
 
     // The measures sit in the columns, or in the rows when measures are on rows.
-    // Measures are one axis, so a measure in the rows puts them all on rows,
-    // and rows that start with a dimension put the measures after the row
-    // dimensions (see placePivotRows).
+    // Measures are one axis, so a measure in the rows puts them all on rows.
     const measuresOnRows = !isFlat && rows.some(isMeasure);
-    const measuresLast = measuresOnRows && !isMeasure(rows[0]);
     const measures = mapEphemeralMeasuresForRequest(
       [...rows, ...columns].filter(isMeasure).flatMap((measureName) => {
         const group: V1MetricsViewAggregationMeasure[] = [
@@ -132,7 +129,6 @@ export const aggregationRequestWithRowsAndColumns = ({
       dimensions,
       pivotOn: !pivotOn.length ? undefined : pivotOn,
       pivotMeasuresOnRows: measuresOnRows || undefined,
-      pivotMeasuresLast: measuresLast || undefined,
       sort: updatedAggregationSort,
     };
   };
@@ -147,7 +143,6 @@ export const aggregationRequestWithRowsAndColumns = ({
  *   - `dimensionColumns`: Dimensions that are part of the pivot (specified by `pivotedOn` field in the request)
  *   - `measures`: Measure fields that represent the values in the table, includes just the base measures.
  *   - `measuresOnRows`: Whether the measures are rows of the table (`pivotMeasuresOnRows` in the request) rather than columns.
- *   - `measuresLast`: Whether measures on rows come after the row dimensions (`pivotMeasuresLast` in the request) rather than before them.
  */
 export function splitDimensionsAndMeasuresAsRowsAndColumns(
   aggregationRequest: V1MetricsViewAggregationRequest,
@@ -184,7 +179,6 @@ export function splitDimensionsAndMeasuresAsRowsAndColumns(
     dimensionColumns,
     measures,
     measuresOnRows,
-    measuresLast: measuresOnRows && !!aggregationRequest.pivotMeasuresLast,
   };
 }
 

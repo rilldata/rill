@@ -195,10 +195,6 @@ export function getPivotAggregationRequest({
   const { dimension: rowDimensions, measure: rowMeasures } =
     splitPivotChips(rows);
   const measuresOnRows = !isFlat && rowMeasures.length > 0;
-  // Rows that start with a dimension put the measures after the row
-  // dimensions (see placePivotRows).
-  const measuresLast =
-    measuresOnRows && rows[0]?.type !== PivotChipType.Measure;
   const measures = getPivotMeasureChips(rows, columns).flatMap((m) => {
     const measureName = m.id;
     const group = [{ name: measureName }];
@@ -306,7 +302,6 @@ export function getPivotAggregationRequest({
     where: sanitiseExpression(exploreState.whereFilter, undefined),
     pivotOn,
     pivotMeasuresOnRows: measuresOnRows || undefined,
-    pivotMeasuresLast: measuresLast || undefined,
     sort,
     offset: "0",
     ...(conditionalFormats?.length && { conditionalFormats }),

@@ -41,22 +41,9 @@ describe("extractRowsAndColumns", () => {
     });
   });
 
-  it("leads the rows with the measures when they are on rows", () => {
+  it("lists the measures after the row dimensions when they are on rows", () => {
     expect(
       extractRowsAndColumns({ ...request, pivotMeasuresOnRows: true }),
-    ).toEqual({
-      rows: ["impressions", "bid_price", "publisher"],
-      columns: ["timestamp_rill_TIME_GRAIN_DAY"],
-    });
-  });
-
-  it("puts the measures after the row dimensions when they come last", () => {
-    expect(
-      extractRowsAndColumns({
-        ...request,
-        pivotMeasuresOnRows: true,
-        pivotMeasuresLast: true,
-      }),
     ).toEqual({
       rows: ["publisher", "impressions", "bid_price"],
       columns: ["timestamp_rill_TIME_GRAIN_DAY"],

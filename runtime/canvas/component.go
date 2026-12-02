@@ -554,12 +554,8 @@ func (v rendererValidator) validatePivot(props map[string]any) error {
 		return errors.New("renderer properties for pivot must include at least one of 'measures', 'row_dimensions', or 'col_dimensions'")
 	}
 
-	// The measures are leaf columns by default, or a row level: the outermost one, with the row dimensions nested below them,
-	// or with measures_position "last" the innermost one, under the row dimensions.
+	// The measures are leaf columns by default, or the innermost row level, under the row dimensions.
 	if err := v.validateOptionalStringEnum(props, "measures_on", []string{"columns", "rows"}); err != nil {
-		return err
-	}
-	if err := v.validateOptionalStringEnum(props, "measures_position", []string{"first", "last"}); err != nil {
 		return err
 	}
 

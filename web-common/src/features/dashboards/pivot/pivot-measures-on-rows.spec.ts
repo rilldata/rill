@@ -7,11 +7,9 @@ import {
 import { buildExpandKey } from "@rilldata/web-common/features/dashboards/pivot/pivot-expand-keys";
 import { getMeasureRows } from "@rilldata/web-common/features/dashboards/pivot/pivot-table-transformations";
 import {
-  addPivotRowChips,
   canEnablePivotComparison,
   getFiltersForCell,
   getPivotConfigKey,
-  getPivotRowLevels,
   getSortForAccessor,
   placePivotColumns,
   placePivotRows,
@@ -200,7 +198,7 @@ describe("measures on rows", () => {
         "Jan 2024",
         "Feb 2024",
       ]);
-      expect(defs[0].header).toBe("Measures > Country");
+      expect(defs[0].header).toBe("Country > Measures");
       expect(leafAccessorKeys(defs)).toEqual([
         PIVOT_ROW_HEADER_KEY,
         PIVOT_ROW_TOTAL_KEY,
@@ -257,22 +255,6 @@ describe("measures on rows", () => {
       ]);
     });
 
-    it("names the row levels in their order when the measures are last", () => {
-      const defs = getColumnDefForPivot(
-        config({ measuresLast: true }),
-        COLUMN_AXES,
-        totals,
-      );
-      expect(defs[0].header).toBe("Country > Measures");
-      // The value slots are those of the measures-first layout
-      expect(leafAccessorKeys(defs)).toEqual([
-        PIVOT_ROW_HEADER_KEY,
-        PIVOT_ROW_TOTAL_KEY,
-        "c0v0m0",
-        "c0v1m0",
-      ]);
-    });
-
     it("labels the totals once, on the outermost header row", () => {
       // The comparison slots keep their header row, so the label sits on the group above them
       const comparing = getColumnDefForPivot(
@@ -310,7 +292,7 @@ describe("measures on rows", () => {
         { c0v0m0: 1, c0v1m0: 2 },
       );
       expect(clash.map((def) => def.header)).toEqual([
-        "Measures > Country",
+        "Country > Measures",
         "Grand Total",
         "Total",
         "EU",
@@ -328,24 +310,26 @@ describe("measures on rows", () => {
   });
 
   describe("row paths and sorting", () => {
+    // A country row with its measure rows, which store their measure under
+    // the first row dimension as well (see toMeasureRows)
     const tableData: PivotDataRow[] = [
       {
-        [PIVOT_ROW_HEADER_KEY]: "revenue",
-        [PIVOT_ROW_MEASURE_KEY]: "revenue",
+        country: "US",
+        [PIVOT_ROW_HEADER_KEY]: "US",
         subRows: [
           {
-            [PIVOT_ROW_HEADER_KEY]: "US",
+            country: "revenue",
+            [PIVOT_ROW_HEADER_KEY]: "revenue",
             [PIVOT_ROW_MEASURE_KEY]: "revenue",
-            country: "US",
           },
         ],
       },
     ];
 
-    it("filters a cell by the dimensions below the measure level", () => {
+    it("filters a measure row's cell by the row dimensions above it", () => {
       const filter = getFiltersForCell(
         config(),
-        buildExpandKey([PIVOT_ROW_HEADER_KEY, "country"], ["revenue", "US"]),
+        buildExpandKey(["country", PIVOT_ROW_HEADER_KEY], ["US", "revenue"]),
         "c0v1m0",
         COLUMN_AXES,
         tableData,
@@ -360,17 +344,6 @@ describe("measures on rows", () => {
         start: MONTHS[1],
         end: "2024-03-01T00:00:00Z",
       });
-    });
-
-    it("does not filter a measure row by any dimension", () => {
-      const filter = getFiltersForCell(
-        config(),
-        buildExpandKey([PIVOT_ROW_HEADER_KEY], ["revenue"]),
-        PIVOT_ROW_HEADER_KEY,
-        COLUMN_AXES,
-        tableData,
-      );
-      expect(filter.filters).toBeUndefined();
     });
 
     it("sorts a measure's rows by its total through the totals key", () => {
@@ -402,15 +375,15 @@ describe("measures on rows", () => {
   });
 
   describe("state helpers", () => {
-    it("moves the whole measure axis into the rows", () => {
+    it("moves the whole measure axis into the rows, after the row dimensions", () => {
       const placed = placePivotRows(
         [measure("revenue"), dimension("country")],
         [dimension("city"), measure("orders")],
       );
       expect(placed.rows.map((c) => c.id)).toEqual([
+        "country",
         "revenue",
         "orders",
-        "country",
       ]);
       expect(placed.columns.map((c) => c.id)).toEqual(["city"]);
     });
@@ -447,114 +420,9 @@ describe("measures on rows", () => {
       );
     });
 
-    it("keeps the measures after the row dimensions when the rows start with one", () => {
-      const placed = placePivotRows(
-        [dimension("country"), measure("revenue")],
-        [dimension("city"), measure("orders")],
-      );
-      expect(placed.rows.map((c) => c.id)).toEqual([
-        "country",
-        "revenue",
-        "orders",
-      ]);
-      expect(placed.columns.map((c) => c.id)).toEqual(["city"]);
-      // A measure dropped between the dimensions joins the block after them
-      expect(
-        placePivotRows(
-          [dimension("country"), measure("revenue"), dimension("city")],
-          [],
-        ).rows.map((c) => c.id),
-      ).toEqual(["country", "city", "revenue"]);
-    });
-
-    it("moves the measures to the end of the rows a measure was dragged to", () => {
-      const ids = (rows: PivotChipData[]) => rows.map((c) => c.id);
-      const first = [
-        measure("revenue"),
-        measure("orders"),
-        dimension("country"),
-      ];
-      const last = [
-        dimension("country"),
-        measure("revenue"),
-        measure("orders"),
-      ];
-      // One measure of the block moved to the other end of the dimensions
-      const split = [
-        measure("orders"),
-        dimension("country"),
-        measure("revenue"),
-      ];
-
-      expect(ids(placePivotRows(split, [], first).rows)).toEqual([
-        "country",
-        "orders",
-        "revenue",
-      ]);
-      expect(ids(placePivotRows(split, [], last).rows)).toEqual([
-        "orders",
-        "revenue",
-        "country",
-      ]);
-      // Without a previous block, the measures go first
-      expect(ids(placePivotRows(split, []).rows)).toEqual([
-        "orders",
-        "revenue",
-        "country",
-      ]);
-    });
-
-    it("adds a field to the rows on its side of the measures", () => {
-      const ids = (rows: PivotChipData[]) => rows.map((c) => c.id);
-      const last = [dimension("country"), measure("revenue")];
-      expect(ids(addPivotRowChips(last, [], [measure("orders")]))).toEqual([
-        "country",
-        "revenue",
-        "orders",
-      ]);
-      expect(ids(addPivotRowChips(last, [], [dimension("city")]))).toEqual([
-        "country",
-        "city",
-        "revenue",
-      ]);
-      expect(
-        ids(
-          addPivotRowChips(
-            [measure("revenue"), dimension("country")],
-            [],
-            [measure("orders"), dimension("city")],
-          ),
-        ),
-      ).toEqual(["revenue", "orders", "country", "city"]);
-      // Without measures in the rows, a measure goes in front, as the outermost level
-      expect(
-        ids(addPivotRowChips([dimension("country")], [], [measure("orders")])),
-      ).toEqual(["orders", "country"]);
-      // A field placed in the other zone is skipped
-      expect(
-        ids(addPivotRowChips(last, [dimension("city")], [dimension("city")])),
-      ).toEqual(["country", "revenue"]);
-    });
-
-    it("lists the measure level after the row dimensions when it comes last", () => {
-      expect(
-        getPivotRowLevels([
-          dimension("country"),
-          measure("revenue"),
-          measure("orders"),
-        ]),
-      ).toEqual([
-        dimension("country"),
-        { id: PIVOT_ROW_HEADER_KEY, type: PivotChipType.Measure },
-      ]);
-    });
-
     it("keys the cache by the layout", () => {
       expect(getPivotConfigKey(config())).not.toEqual(
         getPivotConfigKey(config({ measuresOnRows: false })),
-      );
-      expect(getPivotConfigKey(config())).not.toEqual(
-        getPivotConfigKey(config({ measuresLast: true })),
       );
     });
   });
