@@ -988,6 +988,11 @@ func (r *AlertReconciler) popCurrentExecution(ctx context.Context, self *runtime
 			}
 		}
 
+		emails, err := alertNotificationEmails(ctx, r.C, self, a, msg, executionTime)
+		if err != nil {
+			return err
+		}
+
 		for _, notifier := range a.Spec.Notifiers {
 			switch notifier.Connector {
 			// TODO: transform email client to notifier
@@ -996,6 +1001,7 @@ func (r *AlertReconciler) popCurrentExecution(ctx context.Context, self *runtime
 				for _, recipient := range recipients {
 					opts := &email.AlertStatus{
 						ToEmail:            recipient,
+						Template:           emails.template(recipient),
 						DisplayName:        msg.DisplayName,
 						ExecutionTime:      msg.ExecutionTime,
 						Status:             msg.Status,
@@ -1078,6 +1084,7 @@ func (r *AlertReconciler) popCurrentExecution(ctx context.Context, self *runtime
 				}
 			}
 		}
+		a.State.CurrentExecution.Result.Warnings = append(a.State.CurrentExecution.Result.Warnings, emails.warnings...)
 		sentNotifications = true
 	}
 

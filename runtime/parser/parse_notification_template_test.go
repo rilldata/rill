@@ -365,3 +365,25 @@ notify:
 	require.False(t, internal.DefaultForReports)
 	require.True(t, internal.DefaultForAlerts)
 }
+
+func TestDefaultNotificationCopy(t *testing.T) {
+	ny, err := time.LoadLocation("America/New_York")
+	require.NoError(t, err)
+	runTime := time.Date(2026, 12, 1, 9, 0, 0, 0, ny)
+
+	report := DefaultNotificationCopy(NotificationKindReport)
+	for _, c := range []string{report.Subject, report.Title, report.Body, report.OpenButton, report.DownloadButton} {
+		require.NoError(t, ValidateNotificationCopy(c, NotificationKindReport), c)
+	}
+	data := &NotificationCopyData{Kind: NotificationKindReport, Report: NotificationCopyReport{Name: "Weekly spend", Type: "ai"}, RunTime: runTime}
+	require.Equal(t, "Weekly spend · December 1, 2026", must(ResolveNotificationCopy(report.Subject, data, false)))
+	require.Equal(t, "View full analysis", must(ResolveNotificationCopy(report.OpenButton, data, false)))
+
+	alert := DefaultNotificationCopy(NotificationKindAlert)
+	for _, c := range []string{alert.Subject, alert.Title, alert.Body, alert.OpenButton} {
+		require.NoError(t, ValidateNotificationCopy(c, NotificationKindAlert), c)
+	}
+	data = &NotificationCopyData{Kind: NotificationKindAlert, Alert: NotificationCopyAlert{Name: "Spend spike", Recovered: true}, RunTime: runTime}
+	require.Equal(t, "Recovered: Spend spike", must(ResolveNotificationCopy(alert.Subject, data, false)))
+	require.Equal(t, "The alert recovered on **December 1, 2026 at 09:00 EST**.", must(ResolveNotificationCopy(alert.Body, data, true)))
+}

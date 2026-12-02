@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -12,8 +13,10 @@ import (
 	"strings"
 	"time"
 
+	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 	"github.com/rilldata/rill/runtime/drivers"
 	"github.com/rilldata/rill/runtime/parser"
+	"github.com/rilldata/rill/runtime/pkg/email"
 
 	_ "image/gif"  // Registers the GIF decoder for image.DecodeConfig
 	_ "image/jpeg" // Registers the JPEG decoder for image.DecodeConfig
@@ -77,6 +80,90 @@ func (r *Runtime) LoadNotificationLogo(ctx context.Context, instanceID, logo str
 		Width:       cfg.Width,
 		Height:      cfg.Height,
 	}, nil
+}
+
+// NotificationRenderer renders the emails of a notification template.
+// It loads the template's logo once, so it can render the emails of many recipients.
+type NotificationRenderer struct {
+	spec *runtimev1.NotificationTemplateSpec
+	logo *email.Logo
+}
+
+// NewNotificationRenderer prepares the valid spec of a notification template for rendering emails.
+// If the logo can't be loaded, the emails have no logo and the returned warnings say why.
+func (r *Runtime) NewNotificationRenderer(ctx context.Context, instanceID string, spec *runtimev1.NotificationTemplateSpec) (*NotificationRenderer, []string, error) {
+	n := &NotificationRenderer{spec: spec}
+	brand := spec.Brand
+	if brand == nil || brand.Logo == "" {
+		return n, nil, nil
+	}
+
+	n.logo = &email.Logo{Alt: brand.LogoAlt, Link: brand.LogoLink}
+	if strings.HasPrefix(brand.Logo, "https://") {
+		n.logo.URL = brand.Logo
+		return n, nil, nil
+	}
+	logo, err := r.LoadNotificationLogo(ctx, instanceID, brand.Logo)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, nil, ctx.Err()
+		}
+		n.logo = nil
+		return n, []string{fmt.Sprintf("The emails were sent without the logo %q: %v", brand.Logo, err)}, nil
+	}
+	n.logo.Image = &email.InlineImage{ContentID: "logo", Filename: path.Base(logo.Path), ContentType: logo.ContentType, Data: logo.Data}
+	n.logo.Width = logo.Width
+	n.logo.Height = logo.Height
+	return n, nil, nil
+}
+
+// EmailTemplate renders the template's copy for one email and returns it with the template's brand and sender.
+// Copy that the template leaves out uses Rill's standard copy (see parser.DefaultNotificationCopy).
+func (n *NotificationRenderer) EmailTemplate(data *parser.NotificationCopyData) (*email.Template, error) {
+	tmplCopy := n.spec.Report
+	if data.Kind == parser.NotificationKindAlert {
+		tmplCopy = n.spec.Alert
+	}
+	if tmplCopy == nil {
+		tmplCopy = &runtimev1.NotificationTemplateCopy{}
+	}
+	defaults := parser.DefaultNotificationCopy(data.Kind)
+
+	var errs []error
+	resolve := func(key, tmpl, def string, markdown bool) string {
+		res, err := parser.ResolveNotificationCopy(cmp.Or(tmpl, def), data, markdown)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", key, err))
+		}
+		return res
+	}
+	kind := string(data.Kind)
+	t := &email.Template{
+		Logo:           n.logo,
+		Subject:        resolve(kind+".subject", tmplCopy.Subject, defaults.Subject, false),
+		Title:          resolve(kind+".title", tmplCopy.Title, defaults.Title, false),
+		Body:           resolve(kind+".body", tmplCopy.Body, defaults.Body, true),
+		OpenButton:     resolve(kind+".buttons.open", tmplCopy.OpenButton, defaults.OpenButton, false),
+		DownloadButton: resolve(kind+".buttons.download", tmplCopy.DownloadButton, defaults.DownloadButton, false),
+		ScheduledBy:    data.OwnerName,
+	}
+	if brand := n.spec.Brand; brand != nil {
+		t.PrimaryColor = brand.PrimaryColor
+		t.HeaderColor = brand.HeaderColor
+		t.BackgroundColor = brand.BackgroundColor
+		t.TextColor = brand.TextColor
+		if brand.Footer != "" {
+			t.Footer = resolve("brand.footer", brand.Footer, "", true)
+		}
+	}
+	if sender := n.spec.Sender; sender != nil {
+		t.FromName = sender.FromName
+		t.ReplyTo = sender.ReplyTo
+	}
+	if len(errs) > 0 {
+		return nil, errors.Join(errs...)
+	}
+	return t, nil
 }
 
 // NotificationSampleCopyData returns sample values for the variables of notification copy.

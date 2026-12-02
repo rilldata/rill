@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Masterminds/sprig/v3"
+	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 )
 
 // NotificationKind is a kind of notification that a notification template has copy for.
@@ -227,6 +228,27 @@ type NotificationCopyAlert struct {
 	Recovered bool
 	Failed    bool // The alert's check errored.
 	AI        bool
+}
+
+// DefaultNotificationCopy returns Rill's standard copy for a kind of notification.
+// Templated emails use it for the copy keys a template leaves out.
+func DefaultNotificationCopy(kind NotificationKind) *runtimev1.NotificationTemplateCopy {
+	if kind == NotificationKindAlert {
+		const when = `{{ date "January 2, 2006 at 15:04 MST" .run_time }}`
+		return &runtimev1.NotificationTemplateCopy{
+			Subject:    `{{ if .alert.recovered }}Recovered: {{ else if .alert.failed }}Error: {{ end }}{{ .alert.name }}`,
+			Title:      `{{ .alert.name }}`,
+			Body:       `{{ if .alert.recovered }}The alert recovered on **` + when + `**.{{ else if .alert.failed }}The alert failed to evaluate on **` + when + `**.{{ else }}Your alert triggered on **` + when + `**.{{ end }}`,
+			OpenButton: `{{ if .alert.ai }}View full analysis{{ else }}Open in browser{{ end }}`,
+		}
+	}
+	return &runtimev1.NotificationTemplateCopy{
+		Subject:        `{{ .report.name }} · {{ .run_date }}`,
+		Title:          `{{ .report.name }}`,
+		Body:           `Your report for **{{ .run_date }}** is ready.`,
+		OpenButton:     `{{ if eq .report.type "ai" }}View full analysis{{ else }}Open in browser{{ end }}`,
+		DownloadButton: `Download {{ .report.format }} file`,
+	}
 }
 
 // NotificationRunDateLayout is the layout of the ".run_date" variable.
