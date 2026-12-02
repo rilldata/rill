@@ -35,6 +35,11 @@ func Stem(path string) string {
 	return strings.TrimSuffix(filepath.Base(path), FullExt(path))
 }
 
+// IsPathSegment reports whether s is a single path segment that stays inside its parent directory.
+func IsPathSegment(s string) bool {
+	return s != "" && s != "." && s != ".." && !strings.ContainsAny(s, "/\\\x00")
+}
+
 // CopyToTempFile pipes a reader to a temporary file. The caller must delete
 // the temporary file when it's no longer needed.
 func CopyToTempFile(r io.Reader, name, ext string) (string, int64, error) {
