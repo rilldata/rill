@@ -97,7 +97,7 @@ func (s *Server) IssueMagicAuthToken(ctx context.Context, req *adminv1.IssueMagi
 		//
 		// NOTE: A problem with this approach is that if we change the built-in format of JWT attributes, these will remain as they were when captured.
 		// NOTE: Another problem is that if the creator is an admin, attrs["admin"] will be true. It shouldn't be a problem today, but could end up leaking some privileges in the future if we're not careful.
-		attrs, err := s.jwtAttributesForUser(ctx, claims.OwnerID(), proj.OrganizationID, projPerms)
+		attrs, err := s.admin.JWTAttributesForUser(ctx, claims.OwnerID(), proj.OrganizationID, projPerms)
 		if err != nil {
 			return nil, err
 		}
