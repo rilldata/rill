@@ -110,20 +110,32 @@ func (t *turn) run(ctx context.Context) error {
 		return t.notice(ctx, textReply("Ask me a question about your data, for example _What were our top 10 customers by revenue last month?_"))
 	}
 
-	// A thread keeps the project it started with.
+	// A thread keeps the project it started with. A new thread in a channel is answered from the channel's project.
 	var proj *database.Project
+	var explore string
 	thread, err := t.bot.admin.DB.FindSlackThread(ctx, t.inst.ID, t.msg.ChannelID, t.threadTS, user.ID)
-	if err == nil {
+	switch {
+	case err == nil:
 		proj, err = t.bot.admin.DB.FindProject(ctx, thread.ProjectID)
 		if err != nil {
 			return err
 		}
-	} else if errors.Is(err, database.ErrNotFound) {
-		proj, err = t.chooseProject(ctx, org, user, link)
+		if t.inChannel() {
+			ch, err := t.bot.admin.DB.FindSlackChannel(ctx, t.inst.ID, t.msg.ChannelID)
+			if err == nil && ch.ProjectID == proj.ID {
+				explore = ch.Explore
+			}
+		}
+	case errors.Is(err, database.ErrNotFound):
+		if t.inChannel() {
+			proj, explore, err = t.channelProject(ctx)
+		} else {
+			proj, err = t.chooseProject(ctx, org, user, link)
+		}
 		if err != nil || proj == nil {
 			return err
 		}
-	} else {
+	default:
 		return err
 	}
 
@@ -150,12 +162,50 @@ func (t *turn) run(ctx context.Context) error {
 		}
 	}()
 
-	return t.answer(ctx, org, user, proj, text, &conversationID)
+	return t.answer(ctx, org, user, proj, explore, text, &conversationID)
 }
 
 // answer answers a question from a project as a user, continuing the conversation with the given ID (or starting one if it's empty).
+// If explore is set, the answer is limited to that explore dashboard.
 // The ID of the conversation is updated once it is known.
-func (t *turn) answer(ctx context.Context, org *database.Organization, user *database.User, proj *database.Project, text string, conversationID *string) error {
+func (t *turn) answer(ctx context.Context, org *database.Organization, user *database.User, proj *database.Project, explore, text string, conversationID *string) error {
+	urls := t.bot.orgURLs(org)
+	projectURL := urls.Project(org.Name, proj.Name)
+	projectRef := fmt.Sprintf("<%s|%s>", projectURL, escapeMrkdwn(proj.Name))
+
+	// Check that the project can answer before replying in the thread, so that problems are only shown to the user who asked.
+	if proj.PrimaryDeploymentID == nil {
+		return t.notice(ctx, textReply(fmt.Sprintf("%s isn't deployed, so I can't answer from it.", projectRef)))
+	}
+	depl, err := t.bot.admin.DB.FindDeployment(ctx, *proj.PrimaryDeploymentID)
+	if err != nil {
+		return err
+	}
+	if depl.Status != database.DeploymentStatusRunning || depl.RuntimeHost == "" {
+		return t.notice(ctx, textReply(fmt.Sprintf("%s is starting up. Open it in Rill to wake it up, then ask me again in a minute.", projectRef)))
+	}
+	jwt, err := t.bot.admin.IssueRuntimeTokenForUser(ctx, proj, depl, user.ID, runtimeTokenTTL)
+	if err != nil {
+		if errors.Is(err, admin.ErrNoProdAccess) {
+			return t.notice(ctx, textReply(fmt.Sprintf("You don't have access to %s in Rill. Ask an admin of the project to add you.", projectRef)))
+		}
+		return err
+	}
+	rt, err := client.New(depl.RuntimeHost, jwt)
+	if err != nil {
+		return err
+	}
+	defer rt.Close()
+	t.bot.admin.Used.Deployment(depl.ID)
+	instRes, err := rt.GetInstance(ctx, &runtimev1.GetInstanceRequest{InstanceId: depl.RuntimeInstanceID})
+	if err != nil {
+		t.logger.Warn("failed to get instance", zap.String("project_id", proj.ID), zap.Error(err))
+		return t.notice(ctx, textReply(fmt.Sprintf("I couldn't reach %s. Please try again in a minute.", projectRef)))
+	}
+	if !instRes.Instance.FeatureFlags["chat"] {
+		return t.notice(ctx, textReply(fmt.Sprintf("AI answers are turned off for %s.", projectRef)))
+	}
+
 	placeholderTS, err := t.post(ctx, textReply(progressText(nil)))
 	if err != nil {
 		return fmt.Errorf("failed to post a reply: %w", err)
@@ -165,62 +215,20 @@ func (t *turn) answer(ctx context.Context, org *database.Organization, user *dat
 		_, _, _, err := t.api.UpdateMessageContext(ctx, t.msg.ChannelID, placeholderTS, textReply(mrkdwn).options()...)
 		return err
 	}
-	failUnexpected := func(err error) error {
-		t.logger.Error("failed to answer slack message", zap.String("project_id", proj.ID), zap.Error(err))
-		return fail("Something went wrong while answering. Please try again later.")
-	}
 
-	urls := t.bot.orgURLs(org)
-	projectURL := urls.Project(org.Name, proj.Name)
-	projectRef := fmt.Sprintf("<%s|%s>", projectURL, escapeMrkdwn(proj.Name))
-
-	if proj.PrimaryDeploymentID == nil {
-		return fail(fmt.Sprintf("%s isn't deployed, so I can't answer from it.", projectRef))
-	}
-	depl, err := t.bot.admin.DB.FindDeployment(ctx, *proj.PrimaryDeploymentID)
-	if err != nil {
-		return failUnexpected(err)
-	}
-	if depl.Status != database.DeploymentStatusRunning || depl.RuntimeHost == "" {
-		return fail(fmt.Sprintf("%s is starting up. Open it in Rill to wake it up, then ask me again in a minute.", projectRef))
-	}
-
-	jwt, err := t.bot.admin.IssueRuntimeTokenForUser(ctx, proj, depl, user.ID, runtimeTokenTTL)
-	if err != nil {
-		if errors.Is(err, admin.ErrNoProdAccess) {
-			return fail(fmt.Sprintf("You don't have access to %s in Rill. Ask an admin of the project to add you.", projectRef))
-		}
-		return failUnexpected(err)
-	}
-	rt, err := client.New(depl.RuntimeHost, jwt)
-	if err != nil {
-		return failUnexpected(err)
-	}
-	defer rt.Close()
-	t.bot.admin.Used.Deployment(depl.ID)
-
-	// Check that AI is enabled for the project before asking, so the user gets a clear reply.
-	instRes, err := rt.GetInstance(ctx, &runtimev1.GetInstanceRequest{InstanceId: depl.RuntimeInstanceID})
-	if err != nil {
-		t.logger.Warn("failed to get instance", zap.String("project_id", proj.ID), zap.Error(err))
-		return fail(fmt.Sprintf("I couldn't reach %s. Please try again in a minute.", projectRef))
-	}
-	if !instRes.Instance.FeatureFlags["chat"] {
-		return fail(fmt.Sprintf("AI answers are turned off for %s.", projectRef))
-	}
-
-	answer, err := t.complete(ctx, rt, depl.RuntimeInstanceID, conversationID, text, placeholderTS)
+	res, err := t.complete(ctx, rt, depl.RuntimeInstanceID, explore, conversationID, text, placeholderTS)
 	if err != nil && *conversationID != "" && status.Code(err) == codes.NotFound {
 		// The conversation is gone, for example because the project was redeployed; start a new one.
 		t.logger.Info("slack thread's conversation not found, starting a new one", zap.String("conversation_id", *conversationID))
 		*conversationID = ""
-		answer, err = t.complete(ctx, rt, depl.RuntimeInstanceID, conversationID, text, placeholderTS)
+		res, err = t.complete(ctx, rt, depl.RuntimeInstanceID, explore, conversationID, text, placeholderTS)
 		if err == nil {
-			answer = "_I couldn't find our earlier conversation, so I started a new one._\n\n" + answer
+			res.answer = "_I couldn't find our earlier conversation, so I started a new one._\n\n" + res.answer
 		}
 	}
+	// The conversation is the user's own, so it is only linked in direct messages.
 	conversationURL := ""
-	if *conversationID != "" {
+	if *conversationID != "" && !t.inChannel() {
 		conversationURL = projectURL + "/-/ai/" + url.PathEscape(*conversationID)
 	}
 	if err != nil {
@@ -235,34 +243,50 @@ func (t *turn) answer(ctx context.Context, org *database.Organization, user *dat
 		return fail(msg)
 	}
 
+	answer := res.answer
+	if t.inChannel() {
+		// Links to the conversation only work for the user who asked, so link to the cited queries instead.
+		answer = openQueryLinks(answer, res.queries)
+	}
 	return t.postAnswer(ctx, placeholderTS, answer, footerText(proj.Name, conversationURL))
+}
+
+// completion is an answer of the analyst agent.
+type completion struct {
+	answer string
+	// queries are the arguments of the analyst's query_metrics_view calls, by the ID of the call's message.
+	queries map[string]string
 }
 
 // complete asks the project's analyst agent and returns its answer.
 // While the agent works, it shows the agent's steps in place of the placeholder message.
-func (t *turn) complete(ctx context.Context, rt *client.Client, instanceID string, conversationID *string, prompt, placeholderTS string) (string, error) {
+func (t *turn) complete(ctx context.Context, rt *client.Client, instanceID, explore string, conversationID *string, prompt, placeholderTS string) (*completion, error) {
 	stream, err := rt.CompleteStreaming(ctx, &runtimev1.CompleteStreamingRequest{
 		InstanceId:     instanceID,
 		ConversationId: *conversationID,
 		UserAgent:      UserAgent,
 		Prompt:         prompt,
 		Agent:          ai.AnalystAgentName,
-		// Slack can't render the analyst's charts, so the answers use text and tables, and link to Rill for visuals.
-		AnalystAgentContext: &runtimev1.AnalystAgentContext{DisableCharts: true},
+		AnalystAgentContext: &runtimev1.AnalystAgentContext{
+			Explore: explore,
+			// Slack can't render the analyst's charts, so the answers use text and tables, and link to Rill for visuals.
+			DisableCharts: true,
+		},
 	})
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 
+	queries := make(map[string]string)
 	var steps []string
 	var lastProgress time.Time
 	for {
 		res, err := stream.Recv()
 		if errors.Is(err, io.EOF) {
-			return "", errors.New("the conversation ended without an answer")
+			return nil, errors.New("the conversation ended without an answer")
 		}
 		if err != nil {
-			return "", err
+			return nil, err
 		}
 		if *conversationID == "" {
 			*conversationID = res.ConversationId
@@ -275,17 +299,20 @@ func (t *turn) complete(ctx context.Context, rt *client.Client, instanceID strin
 		// The result of the top-level call is the answer.
 		if msg.Tool == ai.RouterAgentName && msg.Type == string(ai.MessageTypeResult) {
 			if msg.ContentType == string(ai.MessageContentTypeError) {
-				return "", fmt.Errorf("the analyst failed: %s", msg.ContentData)
+				return nil, fmt.Errorf("the analyst failed: %s", msg.ContentData)
 			}
 			var res ai.RouterAgentResult
 			if err := json.Unmarshal([]byte(msg.ContentData), &res); err != nil {
-				return "", fmt.Errorf("failed to parse the answer: %w", err)
+				return nil, fmt.Errorf("failed to parse the answer: %w", err)
 			}
-			return res.Response, nil
+			return &completion{answer: res.Response, queries: queries}, nil
 		}
 
 		// Show the steps of the analyst, at most once per progressInterval.
 		if msg.Type == string(ai.MessageTypeCall) {
+			if msg.Tool == ai.QueryMetricsViewName {
+				queries[msg.Id] = msg.ContentData
+			}
 			step := progressStep(msg.Tool, msg.ContentData)
 			if step == "" {
 				continue
@@ -325,6 +352,23 @@ func (t *turn) replaceAndPost(ctx context.Context, placeholderTS string, replies
 		}
 	}
 	return nil
+}
+
+// channelProject returns the project that the channel of the message is connected to, and the explore dashboard answers are limited to.
+// If the channel isn't connected, it tells the user how to connect it and returns nil.
+func (t *turn) channelProject(ctx context.Context) (*database.Project, string, error) {
+	ch, err := t.bot.admin.DB.FindSlackChannel(ctx, t.inst.ID, t.msg.ChannelID)
+	if err != nil {
+		if errors.Is(err, database.ErrNotFound) {
+			return nil, "", t.notice(ctx, textReply("This channel isn't connected to a Rill project yet. A project admin can connect it with `/rill connect <project>`."))
+		}
+		return nil, "", err
+	}
+	proj, err := t.bot.admin.DB.FindProject(ctx, ch.ProjectID)
+	if err != nil {
+		return nil, "", err
+	}
+	return proj, ch.Explore, nil
 }
 
 // chooseProject returns the project to answer a user's new thread from.
@@ -397,6 +441,11 @@ func (t *turn) promptConnect(ctx context.Context, org *database.Organization) er
 	})
 }
 
+// inChannel reports whether the message was posted in a channel rather than in a direct message with the app.
+func (t *turn) inChannel() bool {
+	return t.msg.ChannelType != "im"
+}
+
 // post posts a reply in the thread of the message.
 func (t *turn) post(ctx context.Context, r reply) (string, error) {
 	opts := append(r.options(), slack.MsgOptionTS(t.threadTS), slack.MsgOptionDisableLinkUnfurl(), slack.MsgOptionDisableMediaUnfurl())
@@ -407,7 +456,7 @@ func (t *turn) post(ctx context.Context, r reply) (string, error) {
 // notice posts a reply that only concerns the user who sent the message:
 // in a direct message it's a normal reply, and in a channel it is only visible to them.
 func (t *turn) notice(ctx context.Context, r reply) error {
-	if t.msg.ChannelType == "im" {
+	if !t.inChannel() {
 		_, err := t.post(ctx, r)
 		return err
 	}

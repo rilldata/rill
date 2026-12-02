@@ -4,6 +4,8 @@ The Rill app for Slack. People send the app a question in a direct message, and 
 
 The agent loop stays in the runtime: this package is a Slack client of the runtime's chat API (`CompleteStreaming`), like `rill chat` is a terminal client of it.
 
+People can also mention the app in a channel that a project admin connected to a project with `/rill connect <project>`; it answers in a thread under the message, as the user who asked.
+
 ## How a question is answered
 
 1. Slack sends the message to `POST /slack/events` on the admin server (`admin/server/slack.go`), which verifies the request's signature with the app's signing secret and passes it to `Bot.HandleEvent`.
@@ -14,7 +16,12 @@ The agent loop stays in the runtime: this package is a Slack client of the runti
    - Only one message per thread and user is answered at a time: the thread row is leased while an answer is in progress, and other messages in the thread are retried until it's done.
    - The answer runs with a runtime token issued for the Rill user (`admin.Service.IssueRuntimeTokenForUser`), so it has the user's attributes, security policies and resource restrictions, and the conversation is the user's own. The app checks the project's `chat` feature flag first.
    - A "Working on it…" reply is updated with the analyst's steps while it works, then replaced by the answer.
-4. The answer is the analyst's Markdown in Slack `markdown` blocks, which render headings, lists, links and tables. Charts are turned off (`disable_charts`) since Slack can't render them; the analyst's citations link to Explore dashboards, and a footer links to the conversation in Rill. Conversations are recorded with the user agent `rill/slack`.
+   - In a channel, the project is the one the channel is connected to (`slack_channels`), optionally limited to one explore dashboard. Replies that only concern the asker (connect prompts, missing access) are ephemeral, so only they see them.
+4. The answer is the analyst's Markdown in Slack `markdown` blocks, which render headings, lists, links and tables. Charts are turned off (`disable_charts`) since Slack can't render them; the analyst's citations link to Explore dashboards, and a footer links to the conversation in Rill. Conversations are recorded with the user agent `rill/slack`. A conversation can only be opened by its owner, so in channels the citations are rewritten to `/-/open-query` links, which open the cited query with the access of whoever clicks them, and the footer leaves out the conversation link.
+
+## The `/rill` command
+
+`POST /slack/commands` is answered synchronously with a reply only the user sees (`commands.go`): `help`, `status`, `use <project>` (the default project for direct messages), `connect <project> [explore]` (project admins; connects the current channel) and `disconnect` (the channel, or in a direct message the user's Rill account).
 
 ## Installation and settings
 

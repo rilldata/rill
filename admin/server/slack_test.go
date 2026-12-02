@@ -28,6 +28,7 @@ import (
 	"github.com/rilldata/rill/runtime/drivers"
 	"github.com/rilldata/rill/runtime/pkg/ratelimit"
 	"github.com/rilldata/rill/runtime/testruntime"
+	"github.com/slack-go/slack"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -43,7 +44,7 @@ func TestSlackApp(t *testing.T) {
 
 	// The first user becomes a superuser, so the second one owns the org to avoid confounding effects.
 	_, _ = fix.NewUser(t)
-	_, ownerClient := fix.NewUser(t)
+	owner, ownerClient := fix.NewUser(t)
 	viewer, viewerClient := fix.NewUser(t)
 	_, outsiderClient := fix.NewUser(t)
 	org, err := ownerClient.CreateOrganization(ctx, &adminv1.CreateOrganizationRequest{Name: randomName()})
@@ -299,11 +300,86 @@ func TestSlackApp(t *testing.T) {
 		require.True(t, enqueued.Duplicate, "choosing a project should have enqueued answering the question")
 	})
 
+	t.Run("channels are connected with /rill and answer mentions", func(t *testing.T) {
+		// Replies to commands are private. The viewer isn't an admin of the project.
+		reply := slackCommand(t, fix, "U1", "C1", "connect sales")
+		require.Equal(t, slack.ResponseTypeEphemeral, reply.ResponseType)
+		require.Contains(t, reply.Text, "Only admins of *sales*")
+
+		// A Slack user who hasn't connected a Rill account is asked to.
+		reply = slackCommand(t, fix, "U3", "C1", "status")
+		require.Contains(t, reply.Text, "connect your Rill account")
+
+		// The project's admin connects the channel.
+		_, err := fix.Admin.DB.UpsertSlackUserLink(ctx, &database.UpsertSlackUserLinkOptions{InstallationID: inst.ID, SlackUserID: "U2", UserID: owner.ID})
+		require.NoError(t, err)
+		reply = slackCommand(t, fix, "U2", "C1", "connect sales")
+		require.Contains(t, reply.Text, "Connected this channel to *sales*")
+		reply = slackCommand(t, fix, "U1", "C1", "status")
+		require.Contains(t, reply.Text, viewer.Email)
+		require.Contains(t, reply.Text, "This channel: connected to *sales*")
+
+		// A mention is answered in a thread in the channel, as the user who asked.
+		mention := &jobs.SlackMessage{
+			EventID:        "Ev20",
+			InstallationID: inst.ID,
+			ChannelID:      "C1",
+			ChannelType:    "channel",
+			UserID:         "U1",
+			Text:           "What about Denmark?",
+			TS:             "1700000000.002000",
+		}
+		postSlackMentionEvent(t, fix, mention, "<@UBOT> What about Denmark?")
+		enqueued, err := fix.Admin.Jobs.AnswerSlackMessage(ctx, mention)
+		require.NoError(t, err)
+		require.True(t, enqueued.Duplicate, "the event should have enqueued the message without the mention of the app")
+		fix.Slack.Reset()
+		require.NoError(t, bot.HandleMessage(ctx, mention))
+		require.Empty(t, fix.Slack.Calls("chat.postEphemeral"))
+		posts := fix.Slack.Calls("chat.postMessage")
+		require.Len(t, posts, 1)
+		require.Equal(t, "C1", posts[0].Args.Get("channel"))
+		require.Equal(t, mention.TS, posts[0].Args.Get("thread_ts"))
+		updates := fix.Slack.Calls("chat.update")
+		answer := updates[len(updates)-1].Args.Get("blocks")
+		require.Contains(t, answer, "Echo: What about Denmark?")
+		require.Contains(t, answer, "Answered from *sales*")
+		require.NotContains(t, answer, "Continue in Rill", "a conversation link only works for the user who asked")
+
+		// In a channel that isn't connected, only the user who asked is told.
+		other := &jobs.SlackMessage{
+			EventID:        "Ev21",
+			InstallationID: inst.ID,
+			ChannelID:      "C2",
+			ChannelType:    "channel",
+			UserID:         "U1",
+			Text:           "Hello?",
+			TS:             "1700000000.002100",
+		}
+		fix.Slack.Reset()
+		require.NoError(t, bot.HandleMessage(ctx, other))
+		require.Empty(t, fix.Slack.Calls("chat.postMessage"))
+		ephemeral := fix.Slack.Calls("chat.postEphemeral")
+		require.Len(t, ephemeral, 1)
+		require.Equal(t, "U1", ephemeral[0].Args.Get("user"))
+		require.Contains(t, ephemeral[0].Args.Get("text"), "isn't connected to a Rill project")
+
+		// The user chooses the project for direct messages, and the admin disconnects the channel.
+		reply = slackCommand(t, fix, "U1", "D1", "use sales")
+		require.Contains(t, reply.Text, "I'll answer your direct messages from *sales*")
+		reply = slackCommand(t, fix, "U1", "D1", "use other")
+		require.Contains(t, reply.Text, "You can't access a project named `other`")
+		reply = slackCommand(t, fix, "U2", "C1", "disconnect")
+		require.Contains(t, reply.Text, "Disconnected this channel from *sales*")
+		_, err = fix.Admin.DB.FindSlackChannel(ctx, inst.ID, "C1")
+		require.ErrorIs(t, err, database.ErrNotFound)
+	})
+
 	t.Run("a paused app only says so", func(t *testing.T) {
 		res, err := ownerClient.UpdateSlackIntegration(ctx, &adminv1.UpdateSlackIntegrationRequest{Org: orgName, Enabled: new(false)})
 		require.NoError(t, err)
 		require.False(t, res.Installation.Enabled)
-		require.Equal(t, uint32(1), res.Installation.ConnectedUsers)
+		require.Equal(t, uint32(2), res.Installation.ConnectedUsers, "U1 and U2 connected their Rill accounts")
 
 		fix.Slack.Reset()
 		require.NoError(t, bot.HandleMessage(ctx, question))
@@ -425,6 +501,39 @@ func postSlackMessageEvent(t *testing.T, fix *testadmin.Fixture, msg *jobs.Slack
 	require.NoError(t, err)
 	res := slackPost(t, fix, "/slack/events", "application/json", body, time.Now())
 	require.Equal(t, http.StatusOK, res.StatusCode)
+}
+
+// postSlackMentionEvent posts an event for a message that mentions the app in a channel, as Slack would.
+func postSlackMentionEvent(t *testing.T, fix *testadmin.Fixture, msg *jobs.SlackMessage, text string) {
+	body, err := json.Marshal(map[string]any{
+		"token":      "unused",
+		"team_id":    "T1",
+		"api_app_id": "A1",
+		"type":       "event_callback",
+		"event_id":   msg.EventID,
+		"event_time": 1700000000,
+		"event": map[string]any{
+			"type":     "app_mention",
+			"channel":  msg.ChannelID,
+			"user":     msg.UserID,
+			"text":     text,
+			"ts":       msg.TS,
+			"event_ts": msg.TS,
+		},
+	})
+	require.NoError(t, err)
+	res := slackPost(t, fix, "/slack/events", "application/json", body, time.Now())
+	require.Equal(t, http.StatusOK, res.StatusCode)
+}
+
+// slackCommand runs the /rill command as Slack would, and returns the reply.
+func slackCommand(t *testing.T, fix *testadmin.Fixture, userID, channelID, text string) *slack.Msg {
+	form := url.Values{"team_id": {"T1"}, "user_id": {userID}, "channel_id": {channelID}, "command": {"/rill"}, "text": {text}}
+	res := slackPost(t, fix, "/slack/commands", "application/x-www-form-urlencoded", []byte(form.Encode()), time.Now())
+	require.Equal(t, http.StatusOK, res.StatusCode)
+	msg := &slack.Msg{}
+	require.NoError(t, json.NewDecoder(res.Body).Decode(msg))
+	return msg
 }
 
 // slackPost sends a request to an endpoint of the app, signed at the given time with the app's signing secret like Slack signs requests.

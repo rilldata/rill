@@ -22,5 +22,5 @@ func TestManifest(t *testing.T) {
 	require.NoError(t, yaml.Unmarshal(data, &manifest))
 	require.ElementsMatch(t, Scopes, manifest.OAuthConfig.Scopes.Bot)
 	require.Empty(t, MissingScopes(manifest.OAuthConfig.Scopes.Bot))
-	require.Equal(t, []string{"users:read"}, MissingScopes([]string{"chat:write", "im:history"}))
+	require.Equal(t, []string{"commands", "users:read"}, MissingScopes([]string{"app_mentions:read", "chat:write", "im:history"}))
 }

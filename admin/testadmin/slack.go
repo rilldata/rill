@@ -43,7 +43,7 @@ type FakeSlackCall struct {
 
 func newFakeSlack(t *testing.T) *FakeSlack {
 	f := &FakeSlack{
-		Scopes:   "chat:write,im:history,users:read",
+		Scopes:   "app_mentions:read,chat:write,commands,im:history,users:read",
 		messages: make(map[string]string),
 	}
 	srv := httptest.NewServer(http.HandlerFunc(f.handle))

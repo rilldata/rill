@@ -56,3 +56,16 @@ CREATE TABLE slack_threads (
 );
 
 CREATE UNIQUE INDEX slack_threads_thread_user_idx ON slack_threads (installation_id, channel_id, thread_ts, user_id);
+
+-- A Slack channel connected to a project: the app answers mentions in the channel from the project.
+CREATE TABLE slack_channels (
+    installation_id UUID NOT NULL REFERENCES slack_installations (id) ON DELETE CASCADE,
+    channel_id TEXT NOT NULL,
+    project_id UUID NOT NULL REFERENCES projects (id) ON DELETE CASCADE,
+    -- Optional explore dashboard that answers in the channel are limited to
+    explore TEXT NOT NULL DEFAULT '',
+    connected_by_user_id UUID REFERENCES users (id) ON DELETE SET NULL,
+    created_on TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_on TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (installation_id, channel_id)
+);

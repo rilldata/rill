@@ -31,7 +31,7 @@ const (
 )
 
 // Scopes are the bot scopes the app requests when it is installed. Each is documented in manifest.yaml.
-var Scopes = []string{"chat:write", "im:history", "users:read"}
+var Scopes = []string{"app_mentions:read", "chat:write", "commands", "im:history", "users:read"}
 
 // ErrEnterpriseInstall is returned when an admin tries to install the app for a whole Slack Enterprise Grid organization.
 var ErrEnterpriseInstall = errors.New("installing the Rill app for a whole Enterprise Grid organization is not supported; install it into a workspace instead")

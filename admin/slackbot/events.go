@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/go-redis/redis_rate/v10"
 	"github.com/rilldata/rill/admin/database"
@@ -68,6 +69,21 @@ func (b *Bot) handleCallbackEvent(ctx context.Context, eventID string, event *sl
 		}
 		b.logger.Info("slack app's token revoked in slack", zap.String("team_id", inst.TeamID))
 		return b.admin.DB.DeleteSlackInstallation(ctx, inst.ID)
+	case *slackevents.AppMentionEvent:
+		// A mention in a channel the app was added to; messages from bots are ignored.
+		if ev.BotID != "" || ev.User == "" || ev.User == inst.BotUserID {
+			return nil
+		}
+		return b.enqueue(ctx, inst, &jobs.SlackMessage{
+			EventID:        eventID,
+			InstallationID: inst.ID,
+			ChannelID:      ev.Channel,
+			ChannelType:    "channel",
+			UserID:         ev.User,
+			Text:           stripMentions(ev.Text, inst.BotUserID),
+			TS:             ev.TimeStamp,
+			ThreadTS:       ev.ThreadTimeStamp,
+		})
 	case *slackevents.MessageEvent:
 		// Only new messages that people send the app directly are answered; edits, messages from bots and other events are ignored.
 		if ev.ChannelType != "im" || ev.SubType != "" || ev.BotID != "" || ev.User == "" || ev.User == inst.BotUserID {
@@ -88,6 +104,12 @@ func (b *Bot) handleCallbackEvent(ctx context.Context, eventID string, event *sl
 	}
 }
 
+// stripMentions removes the mentions of the app's bot user from a message.
+func stripMentions(text, botUserID string) string {
+	text = strings.ReplaceAll(text, "<@"+botUserID+">", "")
+	return strings.Join(strings.Fields(text), " ")
+}
+
 // enqueue enqueues answering a message, unless its sender or workspace has sent too many messages recently.
 func (b *Bot) enqueue(ctx context.Context, inst *database.SlackInstallation, msg *jobs.SlackMessage) error {
 	err := b.limiter.Limit(ctx, "slack:team:"+inst.TeamID, teamRate)
@@ -102,10 +124,16 @@ func (b *Bot) enqueue(ctx context.Context, inst *database.SlackInstallation, msg
 		if threadTS == "" {
 			threadTS = msg.TS
 		}
-		_, _, err := b.client(inst.BotToken).PostMessageContext(ctx, msg.ChannelID,
+		opts := []slack.MsgOption{
 			slack.MsgOptionText("You're asking faster than I can answer. Please try again in a minute.", false),
 			slack.MsgOptionTS(threadTS),
-		)
+		}
+		api := b.client(inst.BotToken)
+		if msg.ChannelType == "im" {
+			_, _, err = api.PostMessageContext(ctx, msg.ChannelID, opts...)
+		} else {
+			_, err = api.PostEphemeralContext(ctx, msg.ChannelID, msg.UserID, opts...)
+		}
 		return err
 	}
 

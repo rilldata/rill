@@ -27,7 +27,7 @@ import (
 )
 
 // This file implements the admin service's side of the Rill app for Slack (see admin/slackbot):
-// the endpoints Slack calls (events and interactions, verified with the app's signing secret),
+// the endpoints Slack calls (events, interactions and the /rill command, verified with the app's signing secret),
 // the browser flows for installing the app (org admins) and connecting a Slack user to a Rill account (any user),
 // and the RPCs behind the organization's Slack settings.
 
@@ -58,6 +58,7 @@ func (s *Server) registerSlackEndpoints(mux *http.ServeMux) {
 	observability.MuxHandle(inner, "/slack/link", s.authenticator.HTTPMiddleware(http.HandlerFunc(s.slackLink)))
 	observability.MuxHandle(inner, "/slack/events", http.HandlerFunc(s.slackEvents))
 	observability.MuxHandle(inner, "/slack/interactions", http.HandlerFunc(s.slackInteractions))
+	observability.MuxHandle(inner, "/slack/commands", http.HandlerFunc(s.slackCommands))
 	mux.Handle("/slack/", observability.Middleware("admin", s.logger, inner))
 }
 
@@ -374,6 +375,31 @@ func (s *Server) slackInteractions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusOK)
+}
+
+// slackCommands handles the /rill command. The response is the reply, which only the user who ran the command sees.
+func (s *Server) slackCommands(w http.ResponseWriter, r *http.Request) {
+	body, ok := s.verifySlackRequest(w, r)
+	if !ok {
+		return
+	}
+	form, err := url.ParseQuery(string(body))
+	if err != nil {
+		http.Error(w, "invalid request", http.StatusBadRequest)
+		return
+	}
+	msg, err := s.slack.HandleCommand(r.Context(), form)
+	if err != nil {
+		s.logger.Warn("failed to handle slack command", zap.Error(err), observability.ZapCtx(r.Context()))
+		msg = &slack.Msg{ResponseType: slack.ResponseTypeEphemeral, Text: "Something went wrong. Please try again."}
+	}
+	data, err := json.Marshal(msg)
+	if err != nil {
+		http.Error(w, "failed to encode the reply", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write(data)
 }
 
 // verifySlackRequest reads the body of a request from Slack and verifies it was signed with the app's signing secret in the last five minutes.

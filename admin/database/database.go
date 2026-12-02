@@ -408,6 +408,11 @@ type DB interface {
 	UpdateSlackUserLinkDefaultProject(ctx context.Context, installationID, slackUserID string, projectID *string) (*SlackUserLink, error)
 	DeleteSlackUserLink(ctx context.Context, installationID, slackUserID string) error
 
+	FindSlackChannel(ctx context.Context, installationID, channelID string) (*SlackChannel, error)
+	// UpsertSlackChannel connects a channel to a project, or changes the project it's connected to.
+	UpsertSlackChannel(ctx context.Context, opts *UpsertSlackChannelOptions) (*SlackChannel, error)
+	DeleteSlackChannel(ctx context.Context, installationID, channelID string) error
+
 	FindSlackThread(ctx context.Context, installationID, channelID, threadTS, userID string) (*SlackThread, error)
 	// AcquireSlackThread creates a thread for a user, or takes an existing one, and marks it busy until opts.BusyUntil.
 	// It returns ok=false without changes if another answer in the thread is still in progress.
@@ -1489,6 +1494,27 @@ type UpsertSlackUserLinkOptions struct {
 	InstallationID string `validate:"required"`
 	SlackUserID    string `validate:"required"`
 	UserID         string `validate:"required"`
+}
+
+// SlackChannel is a Slack channel connected to a project: the app answers mentions in the channel from the project.
+type SlackChannel struct {
+	InstallationID string `db:"installation_id"`
+	ChannelID      string `db:"channel_id"`
+	ProjectID      string `db:"project_id"`
+	// Explore is an optional explore dashboard that answers in the channel are limited to.
+	Explore           string    `db:"explore"`
+	ConnectedByUserID *string   `db:"connected_by_user_id"`
+	CreatedOn         time.Time `db:"created_on"`
+	UpdatedOn         time.Time `db:"updated_on"`
+}
+
+// UpsertSlackChannelOptions defines options for connecting a Slack channel to a project.
+type UpsertSlackChannelOptions struct {
+	InstallationID    string `validate:"required"`
+	ChannelID         string `validate:"required"`
+	ProjectID         string `validate:"required"`
+	Explore           string
+	ConnectedByUserID *string
 }
 
 // SlackThread is a Slack thread answered for a Rill user, and the Rill conversation that continues in it.

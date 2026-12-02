@@ -4851,6 +4851,42 @@ func (c *connection) DeleteSlackUserLink(ctx context.Context, installationID, sl
 	return checkDeleteRow("slack user link", res, err)
 }
 
+func (c *connection) FindSlackChannel(ctx context.Context, installationID, channelID string) (*database.SlackChannel, error) {
+	res := &database.SlackChannel{}
+	err := c.getDB(ctx).QueryRowxContext(ctx, "SELECT * FROM slack_channels WHERE installation_id=$1 AND channel_id=$2", installationID, channelID).StructScan(res)
+	if err != nil {
+		return nil, parseErr("slack channel", err)
+	}
+	return res, nil
+}
+
+func (c *connection) UpsertSlackChannel(ctx context.Context, opts *database.UpsertSlackChannelOptions) (*database.SlackChannel, error) {
+	if err := database.Validate(opts); err != nil {
+		return nil, err
+	}
+	res := &database.SlackChannel{}
+	err := c.getDB(ctx).QueryRowxContext(ctx, `
+		INSERT INTO slack_channels (installation_id, channel_id, project_id, explore, connected_by_user_id)
+		VALUES ($1, $2, $3, $4, $5)
+		ON CONFLICT (installation_id, channel_id) DO UPDATE SET
+			project_id = EXCLUDED.project_id,
+			explore = EXCLUDED.explore,
+			connected_by_user_id = EXCLUDED.connected_by_user_id,
+			updated_on = now()
+		RETURNING *`,
+		opts.InstallationID, opts.ChannelID, opts.ProjectID, opts.Explore, opts.ConnectedByUserID,
+	).StructScan(res)
+	if err != nil {
+		return nil, parseErr("slack channel", err)
+	}
+	return res, nil
+}
+
+func (c *connection) DeleteSlackChannel(ctx context.Context, installationID, channelID string) error {
+	res, err := c.getDB(ctx).ExecContext(ctx, "DELETE FROM slack_channels WHERE installation_id=$1 AND channel_id=$2", installationID, channelID)
+	return checkDeleteRow("slack channel", res, err)
+}
+
 func (c *connection) FindSlackThread(ctx context.Context, installationID, channelID, threadTS, userID string) (*database.SlackThread, error) {
 	res := &database.SlackThread{}
 	err := c.getDB(ctx).QueryRowxContext(ctx,

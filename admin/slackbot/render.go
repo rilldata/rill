@@ -3,6 +3,8 @@ package slackbot
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 
@@ -90,6 +92,25 @@ func footerText(projectName, conversationURL string) string {
 		footer += fmt.Sprintf(" · <%s|Continue in Rill>", conversationURL)
 	}
 	return footer
+}
+
+// citationURLRegexp matches the links the analyst cites queries with.
+// They open a query of the conversation in Rill (see the runtime's aiMessageOpenURL): <frontend URL>/-/ai/<conversation>/message/<call>/-/open.
+var citationURLRegexp = regexp.MustCompile(`(https?://[^\s()<>]+?)/-/ai/[^/\s()<>]+/message/([^/\s()<>]+)/-/open`)
+
+// openQueryLinks replaces the analyst's citation links with links that open the cited queries without the conversation.
+// A link to a conversation only works for the user who owns it, while an open-query link opens the query as an Explore or pivot
+// with the access of whoever clicks it, so it suits answers that several people see.
+// queries holds the arguments of the cited query_metrics_view calls by the ID of the call's message; other links are kept.
+func openQueryLinks(answer string, queries map[string]string) string {
+	return citationURLRegexp.ReplaceAllStringFunc(answer, func(link string) string {
+		m := citationURLRegexp.FindStringSubmatch(link)
+		args, ok := queries[m[2]]
+		if !ok {
+			return link
+		}
+		return m[1] + "/-/open-query?" + url.Values{"query": {args}}.Encode()
+	})
 }
 
 // progressText describes an answer in progress with the latest steps the analyst took.

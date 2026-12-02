@@ -736,6 +736,22 @@ func testSlack(t *testing.T, db database.DB) {
 	require.NotEqual(t, thread.ID, other.ID)
 	require.Equal(t, proj2.ID, other.ProjectID)
 
+	// A channel is connected to one project at a time
+	_, err = db.FindSlackChannel(ctx, inst.ID, "C1")
+	require.ErrorIs(t, err, database.ErrNotFound)
+	channel, err := db.UpsertSlackChannel(ctx, &database.UpsertSlackChannelOptions{InstallationID: inst.ID, ChannelID: "C1", ProjectID: proj1.ID, Explore: "", ConnectedByUserID: &user1.ID})
+	require.NoError(t, err)
+	require.Equal(t, proj1.ID, channel.ProjectID)
+	channel, err = db.UpsertSlackChannel(ctx, &database.UpsertSlackChannelOptions{InstallationID: inst.ID, ChannelID: "C1", ProjectID: proj2.ID, Explore: "sales", ConnectedByUserID: &user2.ID})
+	require.NoError(t, err)
+	require.Equal(t, proj2.ID, channel.ProjectID)
+	require.Equal(t, "sales", channel.Explore)
+	found2, err := db.FindSlackChannel(ctx, inst.ID, "C1")
+	require.NoError(t, err)
+	require.Equal(t, user2.ID, *found2.ConnectedByUserID)
+	require.NoError(t, db.DeleteSlackChannel(ctx, inst.ID, "C1"))
+	require.ErrorIs(t, db.DeleteSlackChannel(ctx, inst.ID, "C1"), database.ErrNotFound)
+
 	// Installing into another workspace drops the connections and threads of the previous one
 	moved, err := install(org.ID, "T2")
 	require.NoError(t, err)

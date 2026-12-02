@@ -80,3 +80,12 @@ func TestFooterText(t *testing.T) {
 	require.Equal(t, "Answered from *sales* · <https://ui.example.com/org/sales/-/ai/c1|Continue in Rill>", footerText("sales", "https://ui.example.com/org/sales/-/ai/c1"))
 	require.Equal(t, "Answered from *a&amp;b*", footerText("a&b", ""))
 }
+
+func TestOpenQueryLinks(t *testing.T) {
+	answer := "Orders grew [12%](https://ui.example.com/org/sales/-/ai/c1/message/m1/-/open), see also [this](https://ui.example.com/org/sales/-/ai/c1/message/m2/-/open)."
+	got := openQueryLinks(answer, map[string]string{"m1": `{"metrics_view":"orders","measures":[{"name":"total"}]}`})
+	require.Contains(t, got, "[12%](https://ui.example.com/org/sales/-/open-query?query=%7B%22metrics_view%22%3A%22orders%22")
+	require.NotContains(t, got, "/message/m1/")
+	// A citation of a call that isn't known is kept.
+	require.Contains(t, got, "[this](https://ui.example.com/org/sales/-/ai/c1/message/m2/-/open)")
+}
