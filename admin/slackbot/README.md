@@ -1,0 +1,43 @@
+# `admin/slackbot`
+
+The Rill app for Slack. People send the app a question in a direct message, and it answers with the analyst agent of a Rill project, running as the Rill user they connected their Slack account to. Their security policies apply as in Rill Cloud, and every answer links back to Rill.
+
+The agent loop stays in the runtime: this package is a Slack client of the runtime's chat API (`CompleteStreaming`), like `rill chat` is a terminal client of it.
+
+## How a question is answered
+
+1. Slack sends the message to `POST /slack/events` on the admin server (`admin/server/slack.go`), which verifies the request's signature with the app's signing secret and passes it to `Bot.HandleEvent`.
+2. `HandleEvent` finds the installation for the Slack workspace, rate limits the sender, and enqueues a `slack_message` River job (`admin/jobs/river/slack.go`). The job is unique per Slack event ID, so Slack's retries are dropped. The request is acknowledged within Slack's three seconds.
+3. A worker runs `Bot.HandleMessage` (`turn.go`):
+   - The Slack user must have connected a Rill account (`slack_user_links`). If not, the app replies with a link to `/slack/link`, where the person signs in to Rill and confirms the connection; the app then answers the question it was asked.
+   - The thread's project is the one it started with (`slack_threads`). A new thread uses the user's default project, or the only project they can access, or the app asks them to choose with a menu (handled by `Bot.HandleInteraction` from `POST /slack/interactions`).
+   - Only one message per thread and user is answered at a time: the thread row is leased while an answer is in progress, and other messages in the thread are retried until it's done.
+   - The answer runs with a runtime token issued for the Rill user (`admin.Service.IssueRuntimeTokenForUser`), so it has the user's attributes, security policies and resource restrictions, and the conversation is the user's own. The app checks the project's `chat` feature flag first.
+   - A "Working on it…" reply is updated with the analyst's steps while it works, then replaced by the answer.
+4. The answer is the analyst's Markdown in Slack `markdown` blocks, which render headings, lists, links and tables. Charts are turned off (`disable_charts`) since Slack can't render them; the analyst's citations link to Explore dashboards, and a footer links to the conversation in Rill. Conversations are recorded with the user agent `rill/slack`.
+
+## Installation and settings
+
+An org admin installs the app from the organization's settings: `GET /slack/install` redirects to Slack's consent page, and `GET /slack/oauth/callback` stores the installation (`slack_installations`, bot token encrypted with the database keyring). A Slack workspace is connected to one organization. The `GetSlackIntegration`, `UpdateSlackIntegration` (pause) and `DeleteSlackIntegration` (uninstall) RPCs back the settings page. Uninstalling the app in Slack deletes the installation too (`app_uninstalled`, `tokens_revoked` events).
+
+## Configuration
+
+The admin service serves the app if all three are set, from the app's "Basic Information" page in Slack:
+
+- `RILL_ADMIN_SLACK_CLIENT_ID`
+- `RILL_ADMIN_SLACK_CLIENT_SECRET`
+- `RILL_ADMIN_SLACK_SIGNING_SECRET`
+
+`manifest.yaml` is the app's Slack manifest: its scopes, events and URLs. When adding a scope, update `Scopes` too; existing installations show the scope as missing until an admin reinstalls the app.
+
+## Trying it locally
+
+1. Run Rill Cloud locally with `rill devtool start cloud`, with a deployed project.
+2. Expose the admin service: `cloudflared tunnel --url http://localhost:8080`.
+3. Create a Slack app from `manifest.yaml` with the tunnel's URL in place of `https://admin.example.com`, in a workspace where you can install apps.
+4. Set the three variables above and `RILL_ADMIN_EXTERNAL_URL` to the tunnel's URL, and restart the admin service.
+5. Install the app from the organization's Slack settings in Rill, and send the app a direct message in Slack.
+
+## Tests
+
+Slack has no test accounts, so `admin/testadmin` runs a fake of Slack's Web API (`testadmin.FakeSlack`) that records what the app posts. `admin/server/slack_test.go` runs the app end to end against it and a real runtime whose mock AI echoes the question.

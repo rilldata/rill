@@ -18,6 +18,7 @@ import (
 	"github.com/rilldata/rill/admin/database"
 	"github.com/rilldata/rill/admin/server/auth"
 	"github.com/rilldata/rill/admin/server/cookies"
+	"github.com/rilldata/rill/admin/slackbot"
 	adminv1 "github.com/rilldata/rill/proto/gen/rill/admin/v1"
 	"github.com/rilldata/rill/runtime/pkg/activity"
 	"github.com/rilldata/rill/runtime/pkg/graceful"
@@ -83,6 +84,8 @@ type Server struct {
 	limiter       ratelimit.Limiter
 	activity      *activity.Client
 	creditBalance *creditBalanceCache
+	// slack serves the Rill app for Slack. It is nil if the app isn't configured.
+	slack *slackbot.Bot
 }
 
 var _ adminv1.AdminServiceServer = (*Server)(nil)
@@ -131,6 +134,12 @@ func New(logger *zap.Logger, adm *admin.Service, issuer *runtimeauth.Issuer, lim
 		return nil, err
 	}
 
+	// The Rill app for Slack is only served if it's configured.
+	var slackBot *slackbot.Bot
+	if adm.SlackApp.Available() {
+		slackBot = slackbot.New(adm, limiter)
+	}
+
 	return &Server{
 		logger:        logger,
 		admin:         adm,
@@ -141,6 +150,7 @@ func New(logger *zap.Logger, adm *admin.Service, issuer *runtimeauth.Issuer, lim
 		limiter:       limiter,
 		activity:      activityClient,
 		creditBalance: newCreditBalanceCache(creditBalanceTTL),
+		slack:         slackBot,
 	}, nil
 }
 
@@ -268,6 +278,9 @@ func (s *Server) HTTPHandler(ctx context.Context) (http.Handler, error) {
 
 	// Add endpoints for authorizing connectors on behalf of users (regular endpoints on /connectors/oauth/*)
 	s.registerConnectorOAuthEndpoints(mux)
+
+	// Add endpoints of the Rill app for Slack (regular endpoints on /slack/*)
+	s.registerSlackEndpoints(mux)
 
 	// Add project assets endpoint.
 	mux.Handle("/v1/assets/{asset_id}/download", observability.Middleware("assets", s.logger, s.authenticator.HTTPMiddleware(httputil.Handler(s.assetHandler))))
