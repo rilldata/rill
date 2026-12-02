@@ -356,8 +356,6 @@ func (r *Runtime) ResolveCanvas(ctx context.Context, instanceID, canvasName stri
 		securities[name] = rmv.sec
 	}
 
-	// The visual editor gets the full canvas and the paths of the content hidden from the claims:
-	// the elements whose `if` conditions aren't met, and the components the claims can't query.
 	// canvasNames returns the names the canvas uses for the metrics view of a default filter.
 	// Metrics view names are case-insensitive, and the canvas can use several spellings of one:
 	// a metrics_view property keeps its spelling, while queries use the resource name.
@@ -373,6 +371,8 @@ func (r *Runtime) ResolveCanvas(ctx context.Context, instanceID, canvasName stri
 		return namesByResource[rmv.res.Meta.Name.Name]
 	}
 
+	// The visual editor gets the full canvas and the paths of the content hidden from the claims:
+	// the elements whose `if` conditions aren't met, and the components the claims can't query.
 	if includeHidden {
 		// The editor saves the default filters back to the YAML, so it gets them under their keys as written,
 		// and also under the names the canvas uses for their metrics views, which the canvas and the defaults panel look them up by.
