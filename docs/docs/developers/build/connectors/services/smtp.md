@@ -77,6 +77,8 @@ The side panel also shows whether Rill can connect to the server, and whether th
 
 ## Deploy to Rill Cloud
 
+Rill Cloud only connects to SMTP servers on public addresses, so a server on `localhost` or a private network works in Rill Developer but not in Rill Cloud.
+
 Rill Cloud needs the SMTP password too. Push your `.env` with `rill env push`, or set the variable directly:
 
 ```bash

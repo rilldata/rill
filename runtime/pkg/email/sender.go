@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/rilldata/rill/runtime/pkg/safehttp"
 	"go.uber.org/zap"
 )
 
@@ -33,10 +34,13 @@ type Attachment struct {
 }
 
 type SMTPOptions struct {
-	SMTPHost     string
-	SMTPPort     int
-	SMTPUsername string
-	SMTPPassword string
+	SMTPHost string
+	SMTPPort int
+	// RefusePrivateAddresses refuses to connect to SMTP servers on loopback, private or link-local addresses.
+	// Senders configured by projects set it when the runtime doesn't allow host access, so a project can't reach internal services.
+	RefusePrivateAddresses bool
+	SMTPUsername           string
+	SMTPPassword           string
 	// TLSMode sets how the connection to the SMTP server is encrypted.
 	// If empty, the connection is upgraded with STARTTLS when the server supports it.
 	TLSMode   TLSMode
@@ -66,6 +70,8 @@ const (
 )
 
 type smtpSender struct {
+	// ctx stops sending when it's done; see Client.WithSender.
+	ctx  context.Context
 	opts *SMTPOptions
 }
 
@@ -92,7 +98,7 @@ func NewSMTPSender(opts *SMTPOptions) (Sender, error) {
 		}
 	}
 
-	return &smtpSender{opts: opts}, nil
+	return &smtpSender{ctx: context.Background(), opts: opts}, nil
 }
 
 func (s *smtpSender) Send(toEmail, toName, subject, body string, attachments []Attachment) error {
@@ -110,7 +116,12 @@ func (s *smtpSender) Send(toEmail, toName, subject, body string, attachments []A
 		recipients = append(recipients, s.opts.BCC)
 	}
 
-	return sendSMTP(s.opts, from.Address, recipients, message)
+	err = sendSMTP(s.ctx, s.opts, from.Address, recipients, message)
+	if err != nil && s.ctx.Err() != nil {
+		// The connection was closed because ctx is done, which is the error to report.
+		return s.ctx.Err()
+	}
+	return err
 }
 
 // SMTPStep is a step of sending an email over SMTP.
@@ -156,24 +167,24 @@ func (e *SMTPError) Unwrap() error {
 // PingSMTP checks that an SMTP server is reachable, encrypts the connection as configured and accepts the credentials, without sending an email.
 // Errors are returned as *SMTPError.
 func PingSMTP(ctx context.Context, opts *SMTPOptions) error {
-	c, err := dialSMTP(ctx, opts)
+	c, closeConn, err := dialSMTP(ctx, opts)
 	if err != nil {
 		return err
 	}
-	defer c.Close()
+	defer closeConn()
 	_ = c.Quit()
 	return nil
 }
 
 // sendSMTP sends a composed message over SMTP.
-// Unlike smtp.SendMail, it supports implicit TLS, can require STARTTLS, only authenticates when credentials are set, and times out.
+// Unlike smtp.SendMail, it supports implicit TLS, can require STARTTLS, only authenticates when credentials are set, times out, and stops when ctx is done.
 // Errors are returned as *SMTPError.
-func sendSMTP(opts *SMTPOptions, from string, recipients []string, message []byte) error {
-	c, err := dialSMTP(context.Background(), opts)
+func sendSMTP(ctx context.Context, opts *SMTPOptions, from string, recipients []string, message []byte) error {
+	c, closeConn, err := dialSMTP(ctx, opts)
 	if err != nil {
 		return err
 	}
-	defer c.Close()
+	defer closeConn()
 
 	err = c.Mail(from)
 	if err != nil {
@@ -205,22 +216,29 @@ func sendSMTP(opts *SMTPOptions, from string, recipients []string, message []byt
 }
 
 // dialSMTP connects to an SMTP server, encrypts the connection as configured (with TLS or STARTTLS) and logs in if credentials are set.
-// The connection times out after smtpTimeout, or earlier if ctx has an earlier deadline.
-func dialSMTP(ctx context.Context, opts *SMTPOptions) (*smtp.Client, error) {
+// The connection times out after smtpTimeout, or earlier if ctx has an earlier deadline, and is closed when ctx is done.
+// The returned function closes the connection.
+func dialSMTP(ctx context.Context, opts *SMTPOptions) (c *smtp.Client, _ func(), err error) {
 	addr := net.JoinHostPort(opts.SMTPHost, strconv.Itoa(opts.SMTPPort))
 	tlsConfig := &tls.Config{ServerName: opts.SMTPHost, MinVersion: tls.VersionTLS12}
-	dialer := &net.Dialer{Timeout: smtpDialTimeout}
 
-	var conn net.Conn
-	var err error
-	if opts.TLSMode == TLSModeImplicit {
-		conn, err = (&tls.Dialer{NetDialer: dialer, Config: tlsConfig}).DialContext(ctx, "tcp", addr)
-	} else {
-		conn, err = dialer.DialContext(ctx, "tcp", addr)
-	}
+	dial := safehttp.NewDialer(!opts.RefusePrivateAddresses, smtpDialTimeout)
+	conn, err := dial(ctx, "tcp", addr)
 	if err != nil {
-		return nil, &SMTPError{Step: SMTPStepConnect, Err: err}
+		return nil, nil, &SMTPError{Step: SMTPStepConnect, Err: err}
 	}
+
+	// Closing the connection when ctx is done stops a stalled server from holding up a report or alert past its timeout.
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	closeConn := func() {
+		stop()
+		_ = conn.Close()
+	}
+	defer func() {
+		if err != nil {
+			closeConn()
+		}
+	}()
 
 	deadline := time.Now().Add(smtpTimeout)
 	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
@@ -228,42 +246,46 @@ func dialSMTP(ctx context.Context, opts *SMTPOptions) (*smtp.Client, error) {
 	}
 	err = conn.SetDeadline(deadline)
 	if err != nil {
-		conn.Close()
-		return nil, &SMTPError{Step: SMTPStepConnect, Err: err}
+		return nil, nil, &SMTPError{Step: SMTPStepConnect, Err: err}
 	}
 
-	c, err := smtp.NewClient(conn, opts.SMTPHost)
+	smtpConn := conn
+	if opts.TLSMode == TLSModeImplicit {
+		tlsConn := tls.Client(conn, tlsConfig)
+		err = tlsConn.HandshakeContext(ctx)
+		if err != nil {
+			return nil, nil, &SMTPError{Step: SMTPStepConnect, Err: err}
+		}
+		smtpConn = tlsConn
+	}
+
+	c, err = smtp.NewClient(smtpConn, opts.SMTPHost)
 	if err != nil {
-		conn.Close()
-		return nil, &SMTPError{Step: SMTPStepConnect, Err: err}
+		return nil, nil, &SMTPError{Step: SMTPStepConnect, Err: err}
 	}
 
 	if opts.TLSMode != TLSModeImplicit && opts.TLSMode != TLSModeNone {
 		if ok, _ := c.Extension("STARTTLS"); ok {
 			err = c.StartTLS(tlsConfig)
 			if err != nil {
-				c.Close()
-				return nil, &SMTPError{Step: SMTPStepTLS, Err: err}
+				return nil, nil, &SMTPError{Step: SMTPStepTLS, Err: err}
 			}
 		} else if opts.TLSMode == TLSModeStartTLS {
-			c.Close()
-			return nil, &SMTPError{Step: SMTPStepTLS, Err: errors.New("the server doesn't support STARTTLS")}
+			return nil, nil, &SMTPError{Step: SMTPStepTLS, Err: errors.New("the server doesn't support STARTTLS")}
 		}
 	}
 
 	if opts.SMTPUsername != "" || opts.SMTPPassword != "" {
 		if ok, _ := c.Extension("AUTH"); !ok {
-			c.Close()
-			return nil, &SMTPError{Step: SMTPStepAuth, Err: errors.New("the server doesn't support authentication")}
+			return nil, nil, &SMTPError{Step: SMTPStepAuth, Err: errors.New("the server doesn't support authentication")}
 		}
 		err = c.Auth(smtp.PlainAuth("", opts.SMTPUsername, opts.SMTPPassword, opts.SMTPHost))
 		if err != nil {
-			c.Close()
-			return nil, &SMTPError{Step: SMTPStepAuth, Err: err}
+			return nil, nil, &SMTPError{Step: SMTPStepAuth, Err: err}
 		}
 	}
 
-	return c, nil
+	return c, closeConn, nil
 }
 
 // composeMessage builds the raw message for an email with an HTML body.

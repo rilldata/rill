@@ -773,6 +773,11 @@ func (r *ReportReconciler) sendEmailNotification(ctx context.Context, self *runt
 
 	sent := false
 	for _, recipient := range recipients {
+		// Stop when the run times out or is cancelled, instead of sending the remaining emails.
+		if err := ctx.Err(); err != nil {
+			return sent, delivery, err
+		}
+
 		content, ok := notificationsContent[recipient]
 		if !ok {
 			r.C.Logger.Warn("Skipping recipient - failed to get notification content", zap.String("recipient", recipient), zap.String("report", self.Meta.Name.Name), observability.ZapCtx(ctx))

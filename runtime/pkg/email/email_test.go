@@ -2,12 +2,15 @@ package email
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"fmt"
 	"io"
 	"mime"
 	"mime/multipart"
+	"net"
 	"net/mail"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -307,4 +310,49 @@ func TestComposeMessage(t *testing.T) {
 
 	_, err = r.NextPart()
 	require.ErrorIs(t, err, io.EOF)
+}
+
+func TestSMTPSenderConnection(t *testing.T) {
+	// A server that accepts connections but never answers, like a stalled SMTP server.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { ln.Close() })
+	go func() {
+		var conns []net.Conn
+		defer func() {
+			for _, c := range conns {
+				c.Close()
+			}
+		}()
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			conns = append(conns, conn)
+		}
+	}()
+	host, port, err := net.SplitHostPort(ln.Addr().String())
+	require.NoError(t, err)
+	portNum, err := strconv.Atoi(port)
+	require.NoError(t, err)
+	opts := &SMTPOptions{SMTPHost: host, SMTPPort: portNum, TLSMode: TLSModeNone, FromEmail: "reports@example.com"}
+
+	t.Run("stops when the context is done", func(t *testing.T) {
+		sender, err := NewSMTPSender(opts)
+		require.NoError(t, err)
+		ctx, cancel := context.WithCancel(t.Context())
+		time.AfterFunc(100*time.Millisecond, cancel)
+		err = New(NewNoopSender()).WithSender(ctx, sender).SendInformational(&Informational{ToEmail: "jane@example.com", Subject: "Test"})
+		require.ErrorIs(t, err, context.Canceled)
+	})
+
+	t.Run("refuses private addresses", func(t *testing.T) {
+		refusing := *opts
+		refusing.RefusePrivateAddresses = true
+		var smtpErr *SMTPError
+		require.ErrorAs(t, PingSMTP(t.Context(), &refusing), &smtpErr)
+		require.Equal(t, SMTPStepConnect, smtpErr.Step)
+		require.ErrorContains(t, smtpErr, "resolves to a private address")
+	})
 }

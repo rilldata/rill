@@ -10,7 +10,6 @@ import (
 	"github.com/rilldata/rill/runtime/drivers"
 	"github.com/rilldata/rill/runtime/drivers/s3"
 	"github.com/rilldata/rill/runtime/pkg/activity"
-	"github.com/rilldata/rill/runtime/pkg/email"
 	"github.com/rilldata/rill/runtime/pkg/gcputil"
 	"github.com/rilldata/rill/runtime/storage"
 	"go.uber.org/zap"
@@ -290,11 +289,6 @@ func (c *Connection) AsWarehouse() (drivers.Warehouse, bool) {
 
 // AsMCP implements drivers.Handle.
 func (c *Connection) AsMCP() (drivers.MCPService, bool) {
-	return nil, false
-}
-
-// AsEmailSender implements drivers.Handle.
-func (c *Connection) AsEmailSender() (email.Sender, bool) {
 	return nil, false
 }
 

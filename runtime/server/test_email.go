@@ -57,16 +57,19 @@ func (s *Server) SendTestEmail(ctx context.Context, req *runtimev1.SendTestEmail
 		if _, err := s.runtime.Instance(ctx, req.InstanceId); err != nil {
 			return nil, err
 		}
-		h, err := drivers.Open(ctx, "smtp", "", req.InstanceId, req.Properties.AsMap(), nil, s.activity, s.logger)
+		// Host access comes from the runtime, like for saved connectors, so the caller can't use it to reach internal services.
+		props := req.Properties.AsMap()
+		props["allow_host_access"] = s.runtime.AllowHostAccess()
+		h, err := drivers.Open(ctx, "smtp", "", req.InstanceId, props, nil, s.activity, s.logger)
 		if err != nil {
 			return nil, status.Errorf(codes.InvalidArgument, "invalid SMTP connector: %v", err)
 		}
 		defer h.Close()
 		handle = h
 	}
-	sender, ok := handle.AsEmailSender()
-	if !ok {
-		return nil, status.Errorf(codes.InvalidArgument, "connector %q can't send emails: its driver is %q, not \"smtp\"", req.Connector, handle.Driver())
+	sender, err := drivers.EmailSenderFor(req.Connector, handle)
+	if err != nil {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
 	var cfg struct {
 		Host string `mapstructure:"host"`
@@ -79,7 +82,7 @@ func (s *Server) SendTestEmail(ctx context.Context, req *runtimev1.SendTestEmail
 	// Send the test email.
 	res := &runtimev1.SendTestEmailResponse{Host: cfg.Host}
 	start := time.Now()
-	err = s.runtime.Email.WithSender(sender).SendInformational(&email.Informational{
+	err = s.runtime.Email.WithSender(ctx, sender).SendInformational(&email.Informational{
 		ToEmail: to.Address,
 		ToName:  to.Name,
 		Subject: "Test email from Rill",

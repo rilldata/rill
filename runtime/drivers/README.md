@@ -13,4 +13,4 @@ Following interfaces are only available as source connectors. These are always i
 
 Special interfaces. Also instance specific.
 - **Transporter** for transfering data from one infra to other. 
-- **EmailSender** (`AsEmailSender`) for sending report and alert emails through the project's own mail server. The `smtp` driver implements it.
+- **EmailSenderHandle** (`AsEmailSender`) for sending report and alert emails through the project's own mail server. It's optional and not part of `Handle`, since only the `smtp` driver implements it; look it up with `drivers.EmailSenderFor`.

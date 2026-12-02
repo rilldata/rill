@@ -12,7 +12,6 @@ import (
 	aiv1 "github.com/rilldata/rill/proto/gen/rill/ai/v1"
 	"github.com/rilldata/rill/runtime/drivers"
 	"github.com/rilldata/rill/runtime/pkg/activity"
-	"github.com/rilldata/rill/runtime/pkg/email"
 	"github.com/rilldata/rill/runtime/storage"
 	"go.uber.org/zap"
 	"google.golang.org/protobuf/types/known/structpb"
@@ -192,11 +191,6 @@ func (h *handle) AsModelManager(instanceID string) (drivers.ModelManager, error)
 
 // AsMCP implements drivers.Handle.
 func (h *handle) AsMCP() (drivers.MCPService, bool) {
-	return nil, false
-}
-
-// AsEmailSender implements drivers.Handle.
-func (h *handle) AsEmailSender() (email.Sender, bool) {
 	return nil, false
 }
 

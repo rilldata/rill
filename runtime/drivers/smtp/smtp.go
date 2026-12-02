@@ -121,14 +121,16 @@ func (d driver) Open(_ context.Context, _, instanceID string, config map[string]
 	}
 
 	// Rill's internal BCC (RILL_RUNTIME_EMAIL_BCC) is deliberately not set, so emails sent through a customer's server only go to their recipients.
+	// Without host access (as in Rill Cloud), the project can't point the connector at an internal service.
 	opts := &email.SMTPOptions{
-		SMTPHost:     conf.Host,
-		SMTPPort:     port,
-		SMTPUsername: conf.Username,
-		SMTPPassword: conf.Password,
-		TLSMode:      tlsMode,
-		FromEmail:    conf.From,
-		FromName:     fromName,
+		SMTPHost:               conf.Host,
+		SMTPPort:               port,
+		RefusePrivateAddresses: !conf.AllowHostAccess,
+		SMTPUsername:           conf.Username,
+		SMTPPassword:           conf.Password,
+		TLSMode:                tlsMode,
+		FromEmail:              conf.From,
+		FromName:               fromName,
 	}
 	sender, err := email.NewSMTPSender(opts)
 	if err != nil {
@@ -160,6 +162,8 @@ type configProperties struct {
 	TLSMode  string `mapstructure:"tls_mode"`
 	From     string `mapstructure:"from"`
 	FromName string `mapstructure:"from_name"`
+	// AllowHostAccess is set by the runtime, not the project.
+	AllowHostAccess bool `mapstructure:"allow_host_access"`
 }
 
 type handle struct {
@@ -168,7 +172,7 @@ type handle struct {
 	sender email.Sender
 }
 
-var _ drivers.Handle = &handle{}
+var _ drivers.EmailSenderHandle = &handle{}
 
 // Ping implements drivers.Handle.
 // It connects and logs in to the SMTP server without sending an email.
@@ -275,7 +279,7 @@ func (h *handle) AsMCP() (drivers.MCPService, bool) {
 	return nil, false
 }
 
-// AsEmailSender implements drivers.Handle.
-func (h *handle) AsEmailSender() (email.Sender, bool) {
-	return h.sender, true
+// AsEmailSender implements drivers.EmailSenderHandle.
+func (h *handle) AsEmailSender() email.Sender {
+	return h.sender
 }

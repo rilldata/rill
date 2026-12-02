@@ -24,12 +24,14 @@ func TestSMTP(t *testing.T) {
 	open := func(t *testing.T, overrides map[string]any) (drivers.Handle, email.Sender) {
 		config := maps.Clone(cfg)
 		delete(config, "api_url")
+		// Mailpit runs on a local address, which needs host access.
+		config["allow_host_access"] = true
 		maps.Copy(config, overrides)
 		h, err := drivers.Open(context.Background(), "smtp", "acme_smtp", "default", config, storage.MustNew(t.TempDir(), nil), activity.NewNoopClient(), zap.NewNop())
 		require.NoError(t, err)
 		t.Cleanup(func() { require.NoError(t, h.Close()) })
-		sender, ok := h.AsEmailSender()
-		require.True(t, ok)
+		sender, err := drivers.EmailSenderFor("acme_smtp", h)
+		require.NoError(t, err)
 		return h, sender
 	}
 

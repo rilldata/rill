@@ -1000,6 +1000,13 @@ func (r *AlertReconciler) popCurrentExecution(ctx context.Context, self *runtime
 					break
 				}
 				for _, recipient := range recipients {
+					// Stop when the check times out or is cancelled, instead of sending the remaining emails.
+					if err := ctx.Err(); err != nil {
+						release()
+						delivery.ErrorMessage = err.Error()
+						return err
+					}
+
 					opts := &email.AlertStatus{
 						ToEmail:            recipient,
 						DisplayName:        msg.DisplayName,

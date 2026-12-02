@@ -8,7 +8,6 @@ import (
 	"github.com/rilldata/rill/runtime/drivers"
 	"github.com/rilldata/rill/runtime/pkg/activity"
 	rillblob "github.com/rilldata/rill/runtime/pkg/blob"
-	"github.com/rilldata/rill/runtime/pkg/email"
 	"github.com/rilldata/rill/runtime/storage"
 	"go.uber.org/zap"
 	"gocloud.dev/blob"
@@ -166,11 +165,6 @@ func (h *handle) AsWarehouse() (drivers.Warehouse, bool) {
 
 // AsMCP implements drivers.Handle.
 func (h *handle) AsMCP() (drivers.MCPService, bool) {
-	return nil, false
-}
-
-// AsEmailSender implements drivers.Handle.
-func (h *handle) AsEmailSender() (email.Sender, bool) {
 	return nil, false
 }
 

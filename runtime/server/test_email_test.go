@@ -73,6 +73,29 @@ from: reports@example.com
 		require.Len(t, testruntime.MailpitMessages(t, smtpCfg), 1)
 	})
 
+	t.Run("refuses private addresses without host access", func(t *testing.T) {
+		rt, instanceID := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{
+			DisableHostAccess: true,
+			Files:             map[string]string{"rill.yaml": ""},
+		})
+		srv, err := server.NewServer(t.Context(), &server.Options{}, rt, zap.NewNop(), ratelimit.NewNoop(), activity.NewNoopClient())
+		require.NoError(t, err)
+		// The properties can't turn host access on.
+		props, err := structpb.NewStruct(map[string]any{
+			"host":              "127.0.0.1",
+			"port":              25,
+			"tls_mode":          "none",
+			"from":              "reports@example.com",
+			"allow_host_access": true,
+		})
+		require.NoError(t, err)
+		res, err := srv.SendTestEmail(editorCtx, &runtimev1.SendTestEmailRequest{InstanceId: instanceID, Properties: props, To: "jane@example.com"})
+		require.NoError(t, err)
+		require.False(t, res.Accepted)
+		require.Equal(t, "connect", res.FailedStep)
+		require.Contains(t, res.ErrorMessage, "resolves to a private address")
+	})
+
 	t.Run("requires edit access", func(t *testing.T) {
 		viewerCtx := auth.WithClaims(t.Context(), &runtime.SecurityClaims{UserID: "u", Permissions: []runtime.Permission{runtime.ReadObjects}})
 		_, err := srv.SendTestEmail(viewerCtx, &runtimev1.SendTestEmailRequest{InstanceId: instanceID, Connector: "acme_smtp", To: "jane@example.com"})
