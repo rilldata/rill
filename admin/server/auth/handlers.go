@@ -393,7 +393,8 @@ type userProfile struct {
 	email         string
 	emailVerified bool
 	name          string
-	photoURL      string
+	// photoURL is nil when the provider did not send a picture claim, which leaves a returning user's photo alone.
+	photoURL *string
 }
 
 // parseUserProfile reads the user's profile from the ID token claims.
@@ -420,7 +421,10 @@ func parseUserProfile(claims map[string]any) (*userProfile, error) {
 		return nil, errors.New("claim 'name' not found")
 	}
 	// The picture claim is optional: some providers never emit it (e.g. Dex), or only for users who have one (e.g. Keycloak)
-	photoURL, _ := claims["picture"].(string)
+	var photoURL *string
+	if claim, ok := claims["picture"].(string); ok {
+		photoURL = &claim
+	}
 	return &userProfile{
 		email:         email,
 		emailVerified: emailVerified,

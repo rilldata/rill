@@ -128,7 +128,7 @@ func (s *Service) UpdateOrganizationMemberUserRole(ctx context.Context, orgID, u
 
 // CreateOrUpdateUser creates or updates a user with the given email, name, and photo URL.
 // If the user doesn't exist, it creates a new user and simultaneously adds them to any orgs and projects they have been invited to.
-func (s *Service) CreateOrUpdateUser(ctx context.Context, email, name, photoURL string) (*database.User, error) {
+func (s *Service) CreateOrUpdateUser(ctx context.Context, email, name string, photoURL *string) (*database.User, error) {
 	// Validate email address
 	_, err := mail.ParseAddress(email)
 	if err != nil {
@@ -140,7 +140,7 @@ func (s *Service) CreateOrUpdateUser(ctx context.Context, email, name, photoURL 
 	if err == nil {
 		return s.DB.UpdateUser(ctx, user.ID, &database.UpdateUserOptions{
 			DisplayName:          name,
-			PhotoURL:             photoURL,
+			PhotoURL:             photoURLForUpdate(user.PhotoURL, photoURL),
 			GithubUsername:       user.GithubUsername,
 			GithubToken:          user.GithubToken,
 			GithubTokenExpiresOn: user.GithubTokenExpiresOn,
@@ -179,7 +179,7 @@ func (s *Service) CreateOrUpdateUser(ctx context.Context, email, name, photoURL 
 	opts := &database.InsertUserOptions{
 		Email:               email,
 		DisplayName:         name,
-		PhotoURL:            photoURL,
+		PhotoURL:            deref(photoURL, ""),
 		QuotaSingleuserOrgs: deref(s.Biller.DefaultUserQuotas().SingleuserOrgs, -1),
 		QuotaTrialOrgs:      deref(s.Biller.DefaultUserQuotas().TrialOrgs, -1),
 		Superuser:           isFirstUser,
@@ -411,6 +411,15 @@ func (s *Service) prepareOrganization(ctx context.Context, orgID, userID string)
 	}
 
 	return nil
+}
+
+// photoURLForUpdate returns the photo URL to store for a user who already exists.
+// A nil claim means the provider did not send a picture, so the photo already stored is kept.
+func photoURLForUpdate(current string, claim *string) string {
+	if claim == nil {
+		return current
+	}
+	return *claim
 }
 
 func deref[T any](v *T, def T) T {

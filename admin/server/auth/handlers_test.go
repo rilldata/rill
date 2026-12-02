@@ -236,6 +236,7 @@ func mustRSAKey(t *testing.T) *rsa.PrivateKey {
 }
 
 func TestParseUserProfile(t *testing.T) {
+	photo := func(s string) *string { return &s }
 	tests := []struct {
 		name    string
 		claims  map[string]any
@@ -245,17 +246,24 @@ func TestParseUserProfile(t *testing.T) {
 		{
 			name:   "all claims",
 			claims: map[string]any{"email": "a@example.com", "email_verified": true, "name": "A", "picture": "https://example.com/a.png"},
-			want:   &userProfile{email: "a@example.com", emailVerified: true, name: "A", photoURL: "https://example.com/a.png"},
+			want:   &userProfile{email: "a@example.com", emailVerified: true, name: "A", photoURL: photo("https://example.com/a.png")},
 		},
 		{
 			// Dex never emits picture, and Keycloak omits it for users without a picture attribute.
+			// A returning user keeps the photo already stored, so photoURL stays nil here.
 			name:   "without picture",
 			claims: map[string]any{"email": "a@example.com", "email_verified": true, "name": "A"},
 			want:   &userProfile{email: "a@example.com", emailVerified: true, name: "A"},
 		},
 		{
+			// An empty picture is a value the provider sent, so it clears the photo.
+			name:   "with an empty picture",
+			claims: map[string]any{"email": "a@example.com", "email_verified": true, "name": "A", "picture": ""},
+			want:   &userProfile{email: "a@example.com", emailVerified: true, name: "A", photoURL: photo("")},
+		},
+		{
 			name:   "email_verified as a string",
-			claims: map[string]any{"email": "a@example.com", "email_verified": "false", "name": "A", "picture": ""},
+			claims: map[string]any{"email": "a@example.com", "email_verified": "false", "name": "A"},
 			want:   &userProfile{email: "a@example.com", emailVerified: false, name: "A"},
 		},
 		{
