@@ -301,6 +301,50 @@ var Connectors = map[string]ConnectorAcquireFunc{
 
 		return map[string]string{"dsn": dsn}
 	},
+	// mailpit starts a Mailpit test container: an SMTP server that keeps the emails it receives.
+	// It returns config for the smtp driver, plus "api_url", the base URL of Mailpit's HTTP API (https://mailpit.axllent.org/docs/api-v1/).
+	// The API lists received messages and sets chaos triggers that make the server reject a step of the SMTP conversation.
+	// The server has no TLS, so the config sets "tls_mode: none"; it accepts the returned username and password.
+	"mailpit": func(t TestingT) map[string]string {
+		ctx := context.Background()
+		const username = "rill"
+		const password = "mailpit-password"
+		mailpit, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
+			ContainerRequest: testcontainers.ContainerRequest{
+				Image:        "axllent/mailpit:v1.27.11",
+				ExposedPorts: []string{"1025/tcp", "8025/tcp"},
+				Env: map[string]string{
+					"MP_SMTP_AUTH":                username + ":" + password,
+					"MP_SMTP_AUTH_ALLOW_INSECURE": "true",
+					"MP_ENABLE_CHAOS":             "true",
+				},
+				WaitingFor: wait.ForHTTP("/livez").WithPort("8025/tcp"),
+			},
+			Started: true,
+		})
+		t.Cleanup(func() {
+			err := testcontainers.TerminateContainer(mailpit)
+			require.NoError(t, err)
+		})
+		require.NoError(t, err)
+
+		host, err := mailpit.Host(ctx)
+		require.NoError(t, err)
+		smtpPort, err := mailpit.MappedPort(ctx, "1025/tcp")
+		require.NoError(t, err)
+		apiPort, err := mailpit.MappedPort(ctx, "8025/tcp")
+		require.NoError(t, err)
+
+		return map[string]string{
+			"host":     host,
+			"port":     smtpPort.Port(),
+			"username": username,
+			"password": password,
+			"tls_mode": "none",
+			"from":     "reports@example.com",
+			"api_url":  fmt.Sprintf("http://%s:%s/api/v1", host, apiPort.Port()),
+		}
+	},
 	"https": func(t TestingT) map[string]string {
 		_, currentFile, _, _ := goruntime.Caller(0)
 		testdataPath := filepath.Join(currentFile, "..", "testdata")

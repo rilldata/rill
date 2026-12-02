@@ -17,3 +17,11 @@ We currently have just one template:
 1. Add or edit the `.mjml` file in `templates` (we recommend using the [MJML online IDE](https://mjml.io/try-it-live/))
 2. Run `./runtime/pkg/email/templates/generate.sh`
 3. Add a util function in `email.go` for loading and populating the template
+
+## Senders
+
+A `Sender` delivers composed emails. The runtime and admin service send through one SMTP sender configured with `RILL_RUNTIME_EMAIL_SMTP_*` (or a console sender in development).
+Projects can also send report and alert emails through their own SMTP server with an `smtp` connector (`runtime/drivers/smtp`), which uses the same SMTP sender.
+
+`SMTPOptions.TLSMode` sets how the connection is encrypted: required STARTTLS, implicit TLS, none (local test servers only), or STARTTLS when the server offers it (the default, used by Rill's own sender).
+Send errors are returned as `*SMTPError`, which names the step of the SMTP conversation that failed (connect, TLS, login, sender, recipient or data).

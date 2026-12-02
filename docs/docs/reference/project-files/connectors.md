@@ -41,6 +41,7 @@ Connector YAML files define how Rill connects to external data sources and OLAP 
 - [**Gemini**](#gemini) - Gemini connector for chat with your own API key
 - [**Bedrock**](#bedrock) - Amazon Bedrock connector for chat with models in your own AWS account
 - [**Slack**](#slack) - Slack data
+- [**SMTP**](#smtp) - Send report and alert emails through your own SMTP server
 
 ### _Other_
 - [**HTTPS**](#https) - Public files via HTTP/HTTPS
@@ -1485,6 +1486,52 @@ _[string]_ - Bot token used for authenticating Slack API requests _(required)_
 type: connector # Must be `connector` (required)
 driver: slack # Must be `slack` _(required)_
 bot_token: "{{ .env.SLACK_BOT_TOKEN }}" # Bot token used for authenticating Slack API requests
+```
+
+## SMTP
+
+### `driver`
+
+_[string]_ - Refers to the driver type and must be driver `smtp` _(required)_
+
+### `host`
+
+_[string]_ - Host name of the SMTP server _(required)_
+
+### `port`
+
+_[integer]_ - Port of the SMTP server. Port 587 uses STARTTLS and port 465 uses TLS.
+
+### `username`
+
+_[string]_ - Username to log in to the SMTP server with
+
+### `password`
+
+_[string]_ - Password or API key to log in to the SMTP server with. Reference it from `.env`, for example `"{{ .env.acme_smtp_password }}"`.
+
+### `tls_mode`
+
+_[string]_ - How the connection is encrypted. Defaults to `tls` on port 465 and `starttls` otherwise; `none` is only meant for local test servers such as Mailpit.
+
+### `from`
+
+_[string]_ - Email address that emails are sent from _(required)_
+
+### `from_name`
+
+_[string]_ - Name that emails are sent from. Defaults to "Rill".
+
+```yaml
+# Example: SMTP connector for SendGrid
+type: connector # Must be `connector` (required)
+driver: smtp # Must be `smtp` _(required)_
+host: smtp.sendgrid.net # Host name of the SMTP server
+port: 587 # Port 587 uses STARTTLS, 465 uses TLS
+username: apikey # SendGrid always uses `apikey`
+password: "{{ .env.acme_smtp_password }}" # API key or password from .env
+from: reports@acme.com # Address that emails are sent from
+from_name: Acme Analytics # Name that emails are sent from
 ```
 
 ## Snowflake
