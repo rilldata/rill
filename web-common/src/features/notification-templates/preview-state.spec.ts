@@ -1,8 +1,16 @@
 import { NotificationKind } from "@rilldata/web-common/proto/gen/rill/runtime/v1/api_pb";
 import { ExportFormat } from "@rilldata/web-common/proto/gen/rill/runtime/v1/export_format_pb";
-import type { V1Resource } from "@rilldata/web-common/runtime-client";
+import {
+  V1ExportFormat,
+  type V1Resource,
+} from "@rilldata/web-common/runtime-client";
 import { describe, expect, it } from "vitest";
-import { activePreviewTab, previewSample, previewTabs } from "./preview-state";
+import {
+  activePreviewTab,
+  formSample,
+  previewSample,
+  previewTabs,
+} from "./preview-state";
 
 describe("previewTabs", () => {
   it("shows the emails of the kinds the template applies to", () => {
@@ -99,6 +107,44 @@ describe("previewSample", () => {
   it("ignores a resource of the other kind", () => {
     expect(previewSample("alert", report)).toEqual({
       kind: NotificationKind.ALERT_TRIGGERED,
+    });
+  });
+});
+
+describe("formSample", () => {
+  it("renders a report with the dialog's values", () => {
+    expect(
+      formSample("report", {
+        displayName: " Weekly spend ",
+        dashboardName: "Campaigns",
+        exportFormat: V1ExportFormat.EXPORT_FORMAT_XLSX,
+        ai: false,
+        timeZone: "Asia/Kolkata",
+      }),
+    ).toEqual({
+      kind: NotificationKind.REPORT,
+      displayName: "Weekly spend",
+      dashboardName: "Campaigns",
+      exportFormat: ExportFormat.XLSX,
+      ai: false,
+      timeZone: "Asia/Kolkata",
+    });
+  });
+
+  it("leaves out the export format of alerts", () => {
+    expect(
+      formSample("recovered", {
+        displayName: "",
+        dashboardName: "Campaigns",
+        exportFormat: V1ExportFormat.EXPORT_FORMAT_CSV,
+        ai: true,
+        timeZone: "",
+      }),
+    ).toMatchObject({
+      kind: NotificationKind.ALERT_RECOVERED,
+      displayName: "",
+      exportFormat: ExportFormat.UNSPECIFIED,
+      ai: true,
     });
   });
 });

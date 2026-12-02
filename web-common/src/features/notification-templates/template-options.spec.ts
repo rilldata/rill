@@ -1,0 +1,129 @@
+import type {
+  V1NotificationTemplateSpec,
+  V1Resource,
+} from "@rilldata/web-common/runtime-client";
+import { describe, expect, it } from "vitest";
+import { hasTemplatesFor, templateChoice } from "./template-options";
+
+function template(
+  name: string,
+  spec: V1NotificationTemplateSpec | undefined,
+): V1Resource {
+  return {
+    meta: { name: { name } },
+    notificationTemplate: { spec, state: { validSpec: spec } },
+  };
+}
+
+const acme = template("acme", {
+  displayName: "Acme Media",
+  description: "Client-facing design",
+  sender: { fromName: "Acme Analytics" },
+  appliesToReports: true,
+  appliesToAlerts: true,
+});
+const internal = template("internal", {
+  displayName: "Acme Media, internal",
+  appliesToReports: true,
+  appliesToAlerts: true,
+});
+const alertsOnly = template("ops", {
+  displayName: "Ops",
+  appliesToAlerts: true,
+});
+const broken = template("broken", undefined);
+
+function withDefault(r: V1Resource, kind: "report" | "alert"): V1Resource {
+  const spec = {
+    ...r.notificationTemplate?.state?.validSpec,
+    ...(kind === "report"
+      ? { defaultForReports: true }
+      : { defaultForAlerts: true }),
+  };
+  return template(r.meta?.name?.name ?? "", spec);
+}
+
+describe("templateChoice", () => {
+  it("offers Rill's standard design first when there's no default", () => {
+    const choice = templateChoice([internal, acme], "report");
+    expect(choice.defaultTemplate).toBe("");
+    expect(choice.readOnly).toBe(false);
+    expect(choice.options).toEqual([
+      { value: "", label: "Standard design", description: "Rill's design" },
+      {
+        value: "acme",
+        label: "Acme Media",
+        description: "Client-facing design · Acme Analytics",
+      },
+      {
+        value: "internal",
+        label: "Acme Media, internal",
+        description: undefined,
+      },
+    ]);
+  });
+
+  it("puts the default first and doesn't offer the standard design", () => {
+    const choice = templateChoice(
+      [acme, withDefault(internal, "report")],
+      "report",
+    );
+    expect(choice.defaultTemplate).toBe("internal");
+    expect(choice.options.map((o) => [o.value, o.label])).toEqual([
+      ["internal", "Acme Media, internal (project default)"],
+      ["acme", "Acme Media"],
+    ]);
+  });
+
+  it("uses the default for the kind only", () => {
+    const templates = [acme, withDefault(internal, "alert")];
+    expect(templateChoice(templates, "report").defaultTemplate).toBe("");
+    expect(templateChoice(templates, "alert").defaultTemplate).toBe("internal");
+  });
+
+  it("leaves out templates that don't apply or have never been valid", () => {
+    const templates = [acme, alertsOnly, broken];
+    expect(
+      templateChoice(templates, "report").options.map((o) => o.value),
+    ).toEqual(["", "acme"]);
+    expect(
+      templateChoice(templates, "alert").options.map((o) => o.value),
+    ).toEqual(["", "acme", "ops"]);
+  });
+
+  it("is read-only when a single template is also the default", () => {
+    const choice = templateChoice([withDefault(acme, "report")], "report");
+    expect(choice.readOnly).toBe(true);
+    expect(choice.options).toHaveLength(1);
+  });
+
+  it("keeps a current template that no longer applies", () => {
+    const choice = templateChoice([acme], "report", "deleted");
+    expect(choice.options.at(-1)).toEqual({
+      value: "deleted",
+      label: "deleted",
+      description: "This template no longer exists or doesn't apply",
+    });
+    // An empty value is the standard design or the default, so it's never added
+    expect(
+      templateChoice([withDefault(acme, "report")], "report", "").options,
+    ).toHaveLength(1);
+  });
+
+  it("doesn't name Rill in an embed", () => {
+    const [standard] = templateChoice([acme], "report", "", true).options;
+    expect(standard).toEqual({
+      value: "",
+      label: "Standard design",
+      description: undefined,
+    });
+  });
+});
+
+describe("hasTemplatesFor", () => {
+  it("is true only for kinds with a valid template", () => {
+    expect(hasTemplatesFor([alertsOnly, broken], "report")).toBe(false);
+    expect(hasTemplatesFor([alertsOnly, broken], "alert")).toBe(true);
+    expect(hasTemplatesFor([], "alert")).toBe(false);
+  });
+});

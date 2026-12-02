@@ -218,6 +218,8 @@
             isEmbedded && showEmbedOwnerEmail
               ? values.embedOwnerEmail.trim()
               : undefined,
+          notificationTemplate: values.notificationTemplate || undefined,
+          notificationMessage: values.notificationMessage || undefined,
           // Attachments are only sent with emails, and the export options only apply to attachments.
           // An AI alert has no rows to attach.
           ...(values.enableEmailNotification &&

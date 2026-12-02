@@ -5,6 +5,7 @@ import {
 } from "@rilldata/web-common/proto/gen/rill/runtime/v1/api_pb";
 import { ExportFormat } from "@rilldata/web-common/proto/gen/rill/runtime/v1/export_format_pb";
 import type {
+  V1ExportFormat,
   V1NotificationTemplateSpec,
   V1Resource,
 } from "@rilldata/web-common/runtime-client";
@@ -65,22 +66,51 @@ export function previewSample(
     dashboard?.explore?.spec?.displayName ||
     dashboardName;
 
-  const exportFormat =
-    tab === "report"
-      ? ExportFormat[
-          (sample?.report?.spec?.exportFormat ?? "").replace(
-            "EXPORT_FORMAT_",
-            "",
-          ) as keyof typeof ExportFormat
-        ]
-      : undefined;
-
   return {
     kind,
     displayName: spec.displayName || sample?.meta?.name?.name || "",
     dashboardName: dashboardDisplayName,
-    exportFormat: exportFormat ?? ExportFormat.UNSPECIFIED,
+    exportFormat:
+      tab === "report"
+        ? exportFormat(sample?.report?.spec?.exportFormat)
+        : ExportFormat.UNSPECIFIED,
     ai: spec.resolver === "ai",
     timeZone: spec.refreshSchedule?.timeZone ?? "",
   };
+}
+
+/** Values of a report or alert dialog that its email preview uses. */
+export type FormSampleValues = {
+  /** Name of the report or alert; empty uses a sample name. */
+  displayName: string;
+  dashboardName: string;
+  exportFormat?: V1ExportFormat;
+  ai: boolean;
+  timeZone: string;
+};
+
+/** Returns the values a report or alert dialog's preview renders the template with. */
+export function formSample(
+  tab: PreviewTab,
+  values: FormSampleValues,
+): PartialMessage<NotificationSample> {
+  return {
+    kind: tabKinds[tab],
+    displayName: values.displayName.trim(),
+    dashboardName: values.dashboardName,
+    exportFormat:
+      tab === "report"
+        ? exportFormat(values.exportFormat)
+        : ExportFormat.UNSPECIFIED,
+    ai: values.ai,
+    timeZone: values.timeZone,
+  };
+}
+
+function exportFormat(format: V1ExportFormat | undefined): ExportFormat {
+  return (
+    ExportFormat[
+      (format ?? "").replace("EXPORT_FORMAT_", "") as keyof typeof ExportFormat
+    ] ?? ExportFormat.UNSPECIFIED
+  );
 }

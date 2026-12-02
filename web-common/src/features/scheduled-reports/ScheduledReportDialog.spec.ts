@@ -30,11 +30,14 @@ import { pageStateMock } from "@rilldata/web-common/features/dashboards/state-ma
 import ScheduledReportDialogTest from "@rilldata/web-common/features/scheduled-reports/test/ScheduledReportDialogTest.svelte";
 import { queryClient } from "@rilldata/web-common/lib/svelte-query/globalQueryClient";
 import { EmbedStore } from "@rilldata/web-common/features/embeds/embed-store.ts";
+import { ResourceKind } from "@rilldata/web-common/features/entity-management/resource-selectors";
+import { featureFlags } from "@rilldata/web-common/features/feature-flags";
 import { mockAnimationsForComponentTesting } from "@rilldata/web-common/lib/test/mock-animations";
 import {
   V1ExportFormat,
   type V1Expression,
   type V1MetricsViewAggregationRequest,
+  type V1NotificationTemplateSpec,
   type V1ReportSpec,
 } from "@rilldata/web-common/runtime-client";
 import {
@@ -47,6 +50,7 @@ import { act, render, screen, waitFor } from "@testing-library/svelte";
 import { readable } from "svelte/store";
 import {
   afterAll,
+  afterEach,
   beforeAll,
   beforeEach,
   describe,
@@ -65,6 +69,7 @@ const editReport = vi.hoisted(() =>
           queryArgsJson: string;
           exportAttach?: boolean;
           emailRecipients?: string[];
+          notificationTemplate?: string;
         };
       };
     }) => Promise<unknown>
@@ -174,6 +179,13 @@ function getReportSpec(
       explore: AD_BIDS_EXPLORE_NAME,
       web_open_mode: webOpenMode,
     },
+  };
+}
+
+function getTemplate(name: string, spec: V1NotificationTemplateSpec) {
+  return {
+    meta: { name: { kind: ResourceKind.NotificationTemplate, name } },
+    notificationTemplate: { state: { validSpec: spec } },
   };
 }
 
@@ -359,6 +371,66 @@ describe("ScheduledReportDialog", () => {
       isEmbedded.mockRestore();
       getInstance.mockRestore();
     }
+  });
+
+  describe("notification templates", () => {
+    beforeEach(() => {
+      featureFlags.notificationTemplates.set(true);
+      mocks.mockResource(
+        getTemplate("acme", {
+          displayName: "Acme",
+          appliesToReports: true,
+          defaultForReports: true,
+        }),
+      );
+      mocks.mockResource(
+        getTemplate("ops", { displayName: "Ops", appliesToReports: true }),
+      );
+      // Applies to alerts only, so reports don't offer it.
+      mocks.mockResource(
+        getTemplate("pager", { displayName: "Pager", appliesToAlerts: true }),
+      );
+    });
+
+    afterEach(() => {
+      featureFlags.notificationTemplates.resetToDefault();
+    });
+
+    it("keeps the report's template when it is saved", async () => {
+      await openEditDialog({
+        ...getReportSpec(undefined),
+        notifyTemplate: "ops",
+      });
+
+      const field = await screen.findByRole("button", { name: "Template" });
+      expect(field).toHaveTextContent("Ops");
+      expect(field).toBeEnabled();
+
+      expect((await saveAndGetOptions()).notificationTemplate).toBe("ops");
+    });
+
+    it("selects the project's default for a report without a template", async () => {
+      await openEditDialog(getReportSpec(undefined));
+
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "Template" }),
+        ).toHaveTextContent("Acme (project default)"),
+      );
+
+      expect((await saveAndGetOptions()).notificationTemplate).toBe("acme");
+    });
+
+    it("is hidden without the flag, and saving keeps the report's template", async () => {
+      featureFlags.notificationTemplates.set(false);
+      await openEditDialog({
+        ...getReportSpec(undefined),
+        notifyTemplate: "ops",
+      });
+
+      expect(screen.queryByRole("button", { name: "Template" })).toBeNull();
+      expect((await saveAndGetOptions()).notificationTemplate).toBe("ops");
+    });
   });
 
   it("requires the recipients to be project members when the user can list them", async () => {

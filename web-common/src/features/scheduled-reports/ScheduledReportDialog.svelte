@@ -373,6 +373,8 @@
         isEmbedded && showEmbedOwnerEmail
           ? values.embedOwnerEmail.trim()
           : undefined,
+      notificationTemplate: values.notificationTemplate || undefined,
+      notificationMessage: values.notificationMessage || undefined,
       webOpenState,
     };
 

@@ -33,6 +33,7 @@
   import type { ReportFormMetadataProvider } from "@rilldata/web-common/features/scheduled-reports/ReportFormMetadataProvider.ts";
   import type { TimeFilterManager } from "@rilldata/web-common/features/dashboards/time-controls/TimeFilterManager.svelte.ts";
   import type { DashboardConfigProvider } from "@rilldata/web-common/features/dashboards/providers/DashboardConfigProvider.svelte.ts";
+  import NotificationTemplateField from "@rilldata/web-common/features/notification-templates/NotificationTemplateField.svelte";
 
   let {
     formId,
@@ -107,6 +108,12 @@
     canvasName
       ? $canvasQuery.data?.canvas?.state?.validSpec?.timeZones
       : $exploreSpecQuery.data?.explore?.timeZones,
+  );
+
+  const dashboardDisplayName = $derived(
+    canvasName
+      ? $canvasQuery.data?.canvas?.state?.validSpec?.displayName || canvasName
+      : $exploreSpecQuery.data?.explore?.displayName || exploreName,
   );
 
   // Gates the all-tabs option in the canvas PDF variant.
@@ -263,6 +270,20 @@
       />
     {/if}
 
+    <NotificationTemplateField
+      kind="report"
+      bind:value={$data["notificationTemplate"]}
+      sampleValues={{
+        displayName: $data["title"],
+        dashboardName: dashboardDisplayName,
+        exportFormat: canvasName
+          ? V1ExportFormat.EXPORT_FORMAT_PDF
+          : $data["exportFormat"],
+        ai: false,
+        timeZone: $data["timeZone"],
+      }}
+      canSendTest={!!provider.userEmail}
+    />
     <!-- Reports created from an embed run as the creator, so the hint warns that every recipient sees the creator's data. -->
     <MultiInput
       id="emailRecipients"

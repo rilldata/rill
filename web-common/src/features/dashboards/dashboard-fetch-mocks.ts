@@ -61,6 +61,15 @@ export class DashboardFetchMocks {
     } as V1GetResourceResponse);
   }
 
+  /** Adds a resource that ListResources and GetResource serve, for kinds without a dedicated mock. */
+  public mockResource(resource: V1Resource) {
+    const name = resource.meta?.name?.name ?? "";
+    this.resources.set(name, resource);
+    this.responses.set(`resource__${name}`, {
+      resource,
+    } as V1GetResourceResponse);
+  }
+
   public mockMetricsExplore(
     name: string,
     metricsView: V1MetricsViewSpec,

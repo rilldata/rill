@@ -17,23 +17,21 @@
     useFilteredResources,
   } from "@rilldata/web-common/features/entity-management/resource-selectors";
   import { featureFlags } from "@rilldata/web-common/features/feature-flags";
-  import { eventBus } from "@rilldata/web-common/lib/event-bus/event-bus";
-  import { extractErrorMessage } from "@rilldata/web-common/lib/errors";
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
   import type { V1Resource } from "@rilldata/web-common/runtime-client";
   import { useRuntimeClient } from "@rilldata/web-common/runtime-client/v2";
   import {
     createRuntimeServiceRenderNotificationTemplate,
-    createRuntimeServiceSendTestNotificationMutation,
     getRuntimeServiceRenderNotificationTemplateQueryKey,
   } from "@rilldata/web-common/runtime-client/v2/gen/runtime-service";
-  import { AlertTriangle } from "lucide-svelte";
   import {
     activePreviewTab,
     previewSample,
     previewTabs,
     type PreviewTab,
   } from "./preview-state";
+  import RenderedEmail from "./RenderedEmail.svelte";
+  import SendTestButton from "./SendTestButton.svelte";
 
   let {
     templateName,
@@ -114,32 +112,6 @@
       },
     }),
   );
-  let rendered = $derived($renderQuery.data);
-  let renderError = $derived($renderQuery.error);
-
-  const sendTest =
-    createRuntimeServiceSendTestNotificationMutation(runtimeClient);
-
-  async function onSendTest() {
-    try {
-      const res = await $sendTest.mutateAsync({
-        template: templateName,
-        sample,
-      });
-      eventBus.emit("notification", {
-        message: m.notification_template_preview_test_sent({
-          email: res.toEmail,
-        }),
-      });
-    } catch (err) {
-      eventBus.emit("notification", {
-        type: "error",
-        message: m.notification_template_preview_test_failed({
-          error: extractErrorMessage(err),
-        }),
-      });
-    }
-  }
 </script>
 
 <div class="flex flex-col size-full gap-y-2 overflow-hidden">
@@ -157,14 +129,12 @@
       </UnderlineTabsList>
     </Tabs>
     {#if $adminServer}
-      <Button
-        type="secondary"
-        onClick={onSendTest}
-        loading={$sendTest.isPending}
+      <SendTestButton
+        template={templateName}
+        {sample}
+        label={m.notification_template_preview_send_test()}
         disabled={!validSpec}
-      >
-        {m.notification_template_preview_send_test()}
-      </Button>
+      />
     {:else}
       <Tooltip.Root>
         <Tooltip.Trigger>
@@ -198,76 +168,13 @@
     <div class="preview-message">
       {m.notification_template_preview_no_valid_version()}
     </div>
-  {:else if renderError}
-    <div class="preview-message text-red-600">
-      {extractErrorMessage(renderError)}
-    </div>
-  {:else if rendered}
-    <dl class="envelope">
-      <dt>{m.notification_template_preview_from()}</dt>
-      <dd>
-        {rendered.fromName || m.notification_template_preview_default_sender()}
-        {#if rendered.replyTo}
-          <span class="text-fg-secondary">
-            {m.notification_template_preview_reply_to({
-              email: rendered.replyTo,
-            })}
-          </span>
-        {/if}
-      </dd>
-      <dt>{m.notification_template_preview_subject()}</dt>
-      <dd class="font-medium" data-testid="notification-template-subject">
-        {rendered.subject}
-      </dd>
-    </dl>
-    {#if rendered.warnings.length > 0}
-      <ul
-        class="warnings"
-        aria-label={m.notification_template_preview_warnings()}
-      >
-        {#each rendered.warnings as warning (warning)}
-          <li>
-            <AlertTriangle size="14px" class="flex-none mt-0.5" />
-            <span>{warning}</span>
-          </li>
-        {/each}
-      </ul>
-    {/if}
-    <!-- The email's HTML comes from the runtime; the sandbox keeps it from running scripts or navigating the editor. -->
-    <iframe
-      class="email"
-      title={m.notification_template_preview_email_title()}
-      sandbox="allow-popups allow-popups-to-escape-sandbox"
-      srcdoc={rendered.html}
-    ></iframe>
   {:else}
-    <div class="preview-message">{m.common_loading()}</div>
+    <RenderedEmail rendered={$renderQuery.data} error={$renderQuery.error} />
   {/if}
 </div>
 
 <style lang="postcss">
   .preview-message {
     @apply text-sm text-fg-secondary p-4;
-  }
-
-  .envelope {
-    @apply grid gap-x-3 gap-y-1 text-sm;
-    grid-template-columns: max-content 1fr;
-  }
-
-  .envelope dt {
-    @apply text-fg-secondary;
-  }
-
-  .warnings {
-    @apply flex flex-col gap-y-1 text-xs text-yellow-800 bg-yellow-50 border border-yellow-200 rounded-sm p-2;
-  }
-
-  .warnings li {
-    @apply flex gap-x-1.5;
-  }
-
-  .email {
-    @apply w-full flex-1 min-h-0 border rounded-sm bg-white;
   }
 </style>

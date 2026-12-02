@@ -18,3 +18,5 @@ features:
   chat: true
   cloudDataViewer: true
   reports: '{{not (.user.embed)}}'
+  # The report dialog offers notification_templates/acme.yaml; see web-admin/tests/reports.spec.ts.
+  notification_templates: true
