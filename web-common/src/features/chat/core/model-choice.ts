@@ -1,8 +1,8 @@
 import type {
-  V1AIModel,
-  V1ListAIModelsResponse,
-  V1Message,
-} from "@rilldata/web-common/runtime-client";
+  AIModel,
+  ListAIModelsResponse,
+  Message,
+} from "@rilldata/web-common/proto/gen/rill/runtime/v1/api_pb";
 import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
 import { MessageContentType, ToolName } from "./types";
 
@@ -18,7 +18,7 @@ export type ModelChoice = {
  * The model and effort a conversation uses, resolved against the models the AI connector offers.
  */
 export type ResolvedModelChoice = {
-  model: V1AIModel;
+  model: AIModel;
   /** Undefined if the model has no effort setting. */
   effort: string | undefined;
   /** Set if the conversation's model is no longer offered, so the default model is used instead. */
@@ -42,7 +42,7 @@ export const EFFORT_LEVELS = [
  * Returns true if the AI connector offers something to choose: several models, or several effort levels.
  */
 export function hasModelChoice(
-  models: V1ListAIModelsResponse | undefined,
+  models: ListAIModelsResponse | undefined,
 ): boolean {
   const list = models?.models ?? [];
   return list.length > 1 || list.some((m) => (m.efforts?.length ?? 0) > 1);
@@ -54,7 +54,7 @@ export function hasModelChoice(
  * A model that is no longer offered falls back to the default model, and an effort the model doesn't support to the model's default effort.
  */
 export function resolveModelChoice(
-  models: V1ListAIModelsResponse | undefined,
+  models: ListAIModelsResponse | undefined,
   choice: ModelChoice,
   stored: ModelChoice,
 ): ResolvedModelChoice | undefined {
@@ -93,7 +93,7 @@ export function resolveModelChoice(
  * It sends nothing otherwise, so the conversation keeps its stored choice.
  */
 export function modelChoiceForRequest(
-  models: V1ListAIModelsResponse | undefined,
+  models: ListAIModelsResponse | undefined,
   choice: ModelChoice,
   remembered: ModelChoice | undefined,
 ): ModelChoice {
@@ -109,7 +109,7 @@ export function modelChoiceForRequest(
  * Ties go to the lower level, which is faster and cheaper.
  */
 export function effortForModel(
-  model: V1AIModel,
+  model: AIModel,
   current: string | undefined,
 ): string | undefined {
   const efforts = model.efforts ?? [];
@@ -218,7 +218,7 @@ export type AnswerDetails = {
  * Extracts the answer details from a router_agent result. They are missing for Rill's managed AI and older answers.
  */
 export function extractAnswerDetails(
-  message: V1Message,
+  message: Message,
 ): AnswerDetails | undefined {
   if (
     message.tool !== ToolName.ROUTER_AGENT ||

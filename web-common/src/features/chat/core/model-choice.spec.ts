@@ -12,53 +12,60 @@ import {
   MessageContentType,
   ToolName,
 } from "@rilldata/web-common/features/chat/core/types";
-import type {
-  V1AIModel,
-  V1ListAIModelsResponse,
-} from "@rilldata/web-common/runtime-client";
+import {
+  AIModel,
+  ListAIModelsResponse,
+  Message,
+} from "@rilldata/web-common/proto/gen/rill/runtime/v1/api_pb";
 import { afterEach, describe, expect, it } from "vitest";
 
-const opus: V1AIModel = {
+const opus = new AIModel({
   id: "claude-opus-5-5",
   displayName: "Claude Opus 5.5",
   efforts: ["low", "medium", "high", "xhigh", "max"],
   defaultEffort: "medium",
-};
-const sonnet: V1AIModel = {
+});
+const sonnet = new AIModel({
   id: "claude-sonnet-5-5",
   displayName: "Claude Sonnet 5.5",
   efforts: ["low", "medium", "high", "xhigh", "max"],
   defaultEffort: "medium",
-};
-const haiku: V1AIModel = {
+});
+const haiku = new AIModel({
   id: "claude-haiku-4-5",
   displayName: "Claude Haiku 4.5",
   efforts: [],
-};
-const gemini: V1AIModel = {
+});
+const gemini = new AIModel({
   id: "gemini-3.1-pro-preview",
   displayName: "Gemini 3.1 Pro",
   efforts: ["low", "high"],
   defaultEffort: "low",
-};
-const models: V1ListAIModelsResponse = {
+});
+const models = new ListAIModelsResponse({
   models: [opus, sonnet, haiku],
   defaultModel: "claude-sonnet-5-5",
-};
+});
 
 describe("hasModelChoice", () => {
   it("is true for several models or several effort levels", () => {
     expect(hasModelChoice(models)).toBe(true);
-    expect(hasModelChoice({ models: [sonnet] })).toBe(true);
+    expect(hasModelChoice(new ListAIModelsResponse({ models: [sonnet] }))).toBe(
+      true,
+    );
   });
 
   it("is false when there is nothing to choose", () => {
     expect(hasModelChoice(undefined)).toBe(false);
-    expect(hasModelChoice({ models: [] })).toBe(false);
-    expect(hasModelChoice({ models: [haiku] })).toBe(false);
-    expect(hasModelChoice({ models: [{ id: "x", efforts: ["low"] }] })).toBe(
+    expect(hasModelChoice(new ListAIModelsResponse())).toBe(false);
+    expect(hasModelChoice(new ListAIModelsResponse({ models: [haiku] }))).toBe(
       false,
     );
+    expect(
+      hasModelChoice(
+        new ListAIModelsResponse({ models: [{ id: "x", efforts: ["low"] }] }),
+      ),
+    ).toBe(false);
   });
 });
 
@@ -119,7 +126,9 @@ describe("resolveModelChoice", () => {
   });
 
   it("returns nothing when no models are offered", () => {
-    expect(resolveModelChoice({ models: [] }, {}, {})).toBeUndefined();
+    expect(
+      resolveModelChoice(new ListAIModelsResponse(), {}, {}),
+    ).toBeUndefined();
   });
 });
 
@@ -202,11 +211,12 @@ describe("remembered model choice", () => {
 });
 
 describe("answer details", () => {
-  const routerResult = (content: object) => ({
-    tool: ToolName.ROUTER_AGENT,
-    contentType: MessageContentType.JSON,
-    contentData: JSON.stringify(content),
-  });
+  const routerResult = (content: object) =>
+    new Message({
+      tool: ToolName.ROUTER_AGENT,
+      contentType: MessageContentType.JSON,
+      contentData: JSON.stringify(content),
+    });
 
   it("extracts and formats the model, effort and duration", () => {
     const details = extractAnswerDetails(
@@ -248,11 +258,13 @@ describe("answer details", () => {
       extractAnswerDetails(routerResult({ response: "Done.", agent: "a" })),
     ).toBeUndefined();
     expect(
-      extractAnswerDetails({
-        tool: ToolName.ROUTER_AGENT,
-        contentType: MessageContentType.TEXT,
-        contentData: "Done.",
-      }),
+      extractAnswerDetails(
+        new Message({
+          tool: ToolName.ROUTER_AGENT,
+          contentType: MessageContentType.TEXT,
+          contentData: "Done.",
+        }),
+      ),
     ).toBeUndefined();
   });
 });

@@ -197,6 +197,9 @@
     {/each}
   </div>
 
+  <!-- Items that follow the list whatever it holds, such as an action for the whole input. -->
+  <slot name="after" />
+
   {#if allowSelectAll && allowMultiSelect}
     <footer>
       <Button onClick={onToggleSelectAll} type="tertiary">

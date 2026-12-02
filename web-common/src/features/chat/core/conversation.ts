@@ -1,15 +1,18 @@
 import { getToolConfig } from "@rilldata/web-common/features/chat/core/messages/tools/tool-registry.ts";
 import { EventEmitter } from "@rilldata/web-common/lib/event-emitter.ts";
 import { queryClient } from "@rilldata/web-common/lib/svelte-query/globalQueryClient";
+import { Timestamp } from "@bufbuild/protobuf";
+import {
+  CompleteStreamingResponse,
+  GetConversationResponse,
+  Message,
+} from "@rilldata/web-common/proto/gen/rill/runtime/v1/api_pb";
 import {
   getRuntimeServiceGetConversationQueryKey,
   getRuntimeServiceGetConversationQueryOptions,
   getRuntimeServiceListAIModelsQueryOptions,
   runtimeServiceForkConversation,
-  type RuntimeServiceCompleteBody,
-  type V1CompleteStreamingResponse,
-  type V1GetConversationResponse,
-  type V1Message,
+  type RuntimeServiceCompleteStreamingBody,
 } from "@rilldata/web-common/runtime-client";
 import type { ConnectError } from "@connectrpc/connect";
 import type { RuntimeClient } from "@rilldata/web-common/runtime-client/v2";
@@ -51,7 +54,7 @@ type ConversationEvents = {
   "conversation-created": string;
   "conversation-forked": string;
   "stream-start": void;
-  message: V1Message;
+  message: Message;
   "stream-complete": string;
   error: string;
 };
@@ -65,7 +68,7 @@ interface ChatServerError {
 }
 
 type ChatEventMap = {
-  message: V1CompleteStreamingResponse;
+  message: CompleteStreamingResponse;
   error: ChatServerError;
 };
 
@@ -96,10 +99,10 @@ export class Conversation {
   private stream: SSEStream<ChatEventMap> | null = null;
   private hasReceivedFirstMessage = false;
   private readonly conversationQuery: CreateQueryResult<
-    V1GetConversationResponse,
+    GetConversationResponse,
     ConnectError
   >;
-  private readonly messageById = new Map<string, V1Message>();
+  private readonly messageById = new Map<string, Message>();
 
   // Reactive store for conversationId - enables query to auto-update when ID changes
   private readonly conversationIdStore: Writable<string>;
@@ -166,7 +169,7 @@ export class Conversation {
    * The query reacts to conversationId changes (e.g., after fork).
    */
   public getConversationQuery(): CreateQueryResult<
-    V1GetConversationResponse,
+    GetConversationResponse,
     ConnectError
   > {
     return this.conversationQuery;
@@ -207,7 +210,7 @@ export class Conversation {
    *   `beforeFork` is awaited right before a shared conversation is forked, e.g. to switch credentials first.
    */
   public async sendMessage(
-    context: RuntimeServiceCompleteBody,
+    context: RuntimeServiceCompleteStreamingBody,
     options?: {
       onStreamStart?: () => void;
       beforeFork?: () => Promise<void> | void;
@@ -355,7 +358,7 @@ export class Conversation {
    */
   private async startStreaming(request: {
     prompt?: string;
-    context?: RuntimeServiceCompleteBody;
+    context?: RuntimeServiceCompleteStreamingBody;
     feedbackAgentContext?: {
       targetMessageId: string;
       sentiment: FeedbackSentiment;
@@ -458,7 +461,10 @@ export class Conversation {
     // and any cancellation is user-initiated.
     this.stream = createSSEStream<ChatEventMap>({
       decoders: {
-        message: (data) => JSON.parse(data) as V1CompleteStreamingResponse,
+        message: (data) =>
+          CompleteStreamingResponse.fromJsonString(data, {
+            ignoreUnknownFields: true,
+          }),
         error: (data) => {
           try {
             return JSON.parse(data) as ChatServerError;
@@ -516,9 +522,7 @@ export class Conversation {
    * Process streaming response data and update conversation state
    * This handles the business logic for each streaming message
    */
-  private processStreamingResponse(
-    response: V1CompleteStreamingResponse,
-  ): void {
+  private processStreamingResponse(response: CompleteStreamingResponse): void {
     // Handle conversation ID transition for new conversations
     if (
       response.conversationId &&
@@ -591,17 +595,20 @@ export class Conversation {
       { conversationId: forkedConversationId },
     );
     const originalData =
-      queryClient.getQueryData<V1GetConversationResponse>(originalCacheKey);
+      queryClient.getQueryData<GetConversationResponse>(originalCacheKey);
 
     if (originalData) {
-      queryClient.setQueryData<V1GetConversationResponse>(forkedCacheKey, {
-        conversation: {
-          ...originalData.conversation,
-          id: forkedConversationId,
-        },
-        messages: originalData.messages || [],
-        isOwner: true, // User now owns the forked conversation
-      });
+      queryClient.setQueryData<GetConversationResponse>(
+        forkedCacheKey,
+        new GetConversationResponse({
+          conversation: {
+            ...originalData.conversation,
+            id: forkedConversationId,
+          },
+          messages: originalData.messages,
+          isOwner: true, // User now owns the forked conversation
+        }),
+      );
     }
 
     // Invalidate the conversations list to show the new forked conversation
@@ -627,17 +634,21 @@ export class Conversation {
 
     // Get existing data from "new" conversation cache
     const existingData =
-      queryClient.getQueryData<V1GetConversationResponse>(oldCacheKey);
+      queryClient.getQueryData<GetConversationResponse>(oldCacheKey);
 
     if (existingData?.conversation) {
       // Transfer the conversation data and messages to the real conversation ID cache
-      queryClient.setQueryData<V1GetConversationResponse>(newCacheKey, {
-        conversation: {
-          ...existingData.conversation,
-          id: realConversationId,
-        },
-        messages: existingData.messages || [],
-      });
+      queryClient.setQueryData<GetConversationResponse>(
+        newCacheKey,
+        new GetConversationResponse({
+          conversation: {
+            ...existingData.conversation,
+            id: realConversationId,
+          },
+          messages: existingData.messages,
+          isOwner: true, // The creator owns a new conversation
+        }),
+      );
     }
 
     // Clean up the old "new" conversation cache
@@ -655,17 +666,17 @@ export class Conversation {
   /**
    * Add optimistic user message to cache
    */
-  private addOptimisticUserMessage(prompt: string): V1Message {
-    const userMessage: V1Message = {
+  private addOptimisticUserMessage(prompt: string): Message {
+    const userMessage = new Message({
       id: getOptimisticMessageId(),
       role: "user",
       type: MessageType.CALL,
       tool: ToolName.ROUTER_AGENT,
       contentType: MessageContentType.JSON,
       contentData: JSON.stringify({ prompt }),
-      createdOn: new Date().toISOString(),
-      updatedOn: new Date().toISOString(),
-    };
+      createdOn: Timestamp.now(),
+      updatedOn: Timestamp.now(),
+    });
 
     this.addMessageToCache(userMessage);
     return userMessage;
@@ -674,34 +685,32 @@ export class Conversation {
   /**
    * Add message to TanStack Query cache
    */
-  private addMessageToCache(message: V1Message): void {
+  private addMessageToCache(message: Message): void {
     const cacheKey = getRuntimeServiceGetConversationQueryKey(this.instanceId, {
       conversationId: this.conversationId,
     });
-    queryClient.setQueryData<V1GetConversationResponse>(cacheKey, (old) => {
+    queryClient.setQueryData<GetConversationResponse>(cacheKey, (old) => {
       if (!old?.conversation) {
         // Create initial conversation structure if it doesn't exist
-        return {
+        return new GetConversationResponse({
           conversation: {
             id: this.conversationId,
             createdOn: message.createdOn,
-            updatedOn: new Date().toISOString(),
+            updatedOn: Timestamp.now(),
           },
           messages: [message],
-        };
+        });
       }
 
-      const existingMessages = old.messages || [];
-
       // Add new message to the end of the list
-      return {
+      return new GetConversationResponse({
         ...old,
         conversation: {
           ...old.conversation,
-          updatedOn: new Date().toISOString(),
+          updatedOn: Timestamp.now(),
         },
-        messages: [...existingMessages, message],
-      };
+        messages: [...old.messages, message],
+      });
     });
   }
 
@@ -713,17 +722,17 @@ export class Conversation {
       conversationId: this.conversationId,
     });
 
-    queryClient.setQueryData<V1GetConversationResponse>(cacheKey, (old) => {
+    queryClient.setQueryData<GetConversationResponse>(cacheKey, (old) => {
       if (!old?.conversation) return old;
 
-      return {
+      return new GetConversationResponse({
         ...old,
         conversation: {
           ...old.conversation,
-          updatedOn: new Date().toISOString(),
+          updatedOn: Timestamp.now(),
         },
-        messages: old.messages?.filter((m) => m.id !== messageId) || [],
-      };
+        messages: old.messages.filter((m) => m.id !== messageId),
+      });
     });
   }
 
@@ -764,7 +773,7 @@ export class Conversation {
    */
   private handleTransportError(
     error: unknown,
-    userMessage: V1Message,
+    userMessage: Message,
     wasStreaming: boolean,
   ): void {
     // Set error message
@@ -773,7 +782,7 @@ export class Conversation {
     // Only rollback if we hadn't started streaming yet
     if (!wasStreaming) {
       // Message never reached server - remove optimistic update
-      this.removeMessageFromCache(userMessage.id!);
+      this.removeMessageFromCache(userMessage.id);
 
       // Restore draft message so user can easily retry
       const textContent = userMessage.contentData || "";

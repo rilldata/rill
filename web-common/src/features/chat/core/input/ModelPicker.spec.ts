@@ -1,8 +1,6 @@
 import { queryClient } from "@rilldata/web-common/lib/svelte-query/globalQueryClient";
-import {
-  getRuntimeServiceListAIModelsQueryKey,
-  type V1ListAIModelsResponse,
-} from "@rilldata/web-common/runtime-client";
+import { ListAIModelsResponse } from "@rilldata/web-common/proto/gen/rill/runtime/v1/api_pb";
+import { getRuntimeServiceListAIModelsQueryKey } from "@rilldata/web-common/runtime-client";
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { get, readable, writable } from "svelte/store";
@@ -13,7 +11,7 @@ import ModelPicker from "./ModelPicker.svelte";
 
 const INSTANCE_ID = "picker-instance";
 
-const models: V1ListAIModelsResponse = {
+const models = new ListAIModelsResponse({
   models: [
     {
       id: "fast",
@@ -29,7 +27,7 @@ const models: V1ListAIModelsResponse = {
     },
   ],
   defaultModel: "fast",
-};
+});
 
 function renderPicker() {
   queryClient.setQueryData(

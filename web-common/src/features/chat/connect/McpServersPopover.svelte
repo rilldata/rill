@@ -12,6 +12,7 @@
     PopoverTrigger,
   } from "@rilldata/web-common/components/popover";
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
+  import type { MCPServer } from "@rilldata/web-common/proto/gen/rill/runtime/v1/api_pb";
   import { useRuntimeClient } from "@rilldata/web-common/runtime-client/v2";
   import { Plug } from "lucide-svelte";
   import { getMcpConnectContext } from "./mcp-connect-context";
@@ -21,7 +22,6 @@
     invalidateMcpServers,
     mcpServersPopoverOpen,
     openMcpConnectPopup,
-    type McpServer,
   } from "./mcp-servers";
 
   const runtimeClient = useRuntimeClient();
@@ -35,7 +35,7 @@
   $: servers = $serversQuery.data ?? [];
   $: unconnectedCount = servers.filter((s) => s.oauth && !s.connected).length;
 
-  async function connect(server: McpServer) {
+  async function connect(server: MCPServer) {
     if (!connectContext || !server.connector) return;
     connecting = server.connector;
     connectError = null;
@@ -53,7 +53,7 @@
     await invalidateMcpServers(runtimeClient);
   }
 
-  function disconnect(server: McpServer) {
+  function disconnect(server: MCPServer) {
     if (!server.connector) return;
     $disconnectMutation.mutate({ connector: server.connector });
   }
@@ -61,7 +61,7 @@
   // A server is usable only when its tools could be listed for the user. Without OAuth there is nothing
   // the user can do about it, so it shows as unavailable rather than as connected.
   // Authorization is tracked separately: a user who authorized a server that is currently down can still disconnect it.
-  function statusLabel(server: McpServer): string {
+  function statusLabel(server: MCPServer): string {
     if (server.error) return m.chat_mcp_status_error();
     if (!server.connected) {
       return server.oauth
@@ -71,7 +71,7 @@
     return m.chat_mcp_status_connected();
   }
 
-  function isUsable(server: McpServer): boolean {
+  function isUsable(server: MCPServer): boolean {
     return !server.error && !!server.connected;
   }
 </script>

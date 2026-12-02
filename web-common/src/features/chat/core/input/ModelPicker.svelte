@@ -7,10 +7,8 @@
   } from "@rilldata/web-common/components/popover";
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
   import { queryClient } from "@rilldata/web-common/lib/svelte-query/globalQueryClient";
-  import {
-    createRuntimeServiceListAIModels,
-    type V1AIModel,
-  } from "@rilldata/web-common/runtime-client";
+  import type { AIModel } from "@rilldata/web-common/proto/gen/rill/runtime/v1/api_pb";
+  import { createRuntimeServiceListAIModels } from "@rilldata/web-common/runtime-client";
   import { RadioGroup } from "bits-ui";
   import { AlertTriangle, Check, ChevronDown } from "lucide-svelte";
   import type { Conversation } from "../conversation";
@@ -72,7 +70,7 @@
       : "",
   );
 
-  function choose(model: V1AIModel, effort: string | undefined) {
+  function choose(model: AIModel, effort: string | undefined) {
     const choice = { model: model.id, effort };
     conversation.modelChoice.set(choice);
     rememberModelChoice(instanceId, choice);

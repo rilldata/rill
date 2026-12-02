@@ -1,4 +1,4 @@
-import type { V1Message } from "@rilldata/web-common/runtime-client";
+import type { Message } from "@rilldata/web-common/proto/gen/rill/runtime/v1/api_pb";
 import type { FeedbackSentiment } from "../../feedback/feedback-categories";
 
 /**
@@ -8,7 +8,7 @@ import type { FeedbackSentiment } from "../../feedback/feedback-categories";
 export type TextBlock = {
   type: "text";
   id: string;
-  message: V1Message;
+  message: Message;
   feedback?: FeedbackData;
   isError: boolean;
 };
@@ -27,12 +27,12 @@ export interface FeedbackData {
  * Creates a text block from a message.
  */
 export function createTextBlock(
-  message: V1Message,
+  message: Message,
   feedback?: FeedbackData,
 ): TextBlock {
   return {
     type: "text",
-    id: message.id!,
+    id: message.id,
     message,
     feedback,
     isError: message.contentType === "error",

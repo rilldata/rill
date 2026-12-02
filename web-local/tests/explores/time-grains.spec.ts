@@ -50,8 +50,10 @@ test.describe("metrics view time grains", () => {
     expect(new URL(page.url()).searchParams.get("grain")).toBe("10m");
 
     // The grain is restored from the URL.
+    // The range is part of the URL too: without `tr` the rill default range applies,
+    // which is too long for 10-minute buckets.
     await page.goto(
-      `${baseUrl}/explore/AdBids_metrics_grains_explore?grain=10m`,
+      `${baseUrl}/explore/AdBids_metrics_grains_explore?tr=PT24H&grain=10m`,
     );
     await expect(page.getByLabel("Select aggregation grain")).toContainText(
       "by 10 minutes",
