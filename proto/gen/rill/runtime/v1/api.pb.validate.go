@@ -6305,6 +6305,8 @@ func (m *NotificationSample) validate(all bool) error {
 
 	// no validation rules for TimeZone
 
+	// no validation rules for Attached
+
 	if len(errors) > 0 {
 		return NotificationSampleMultiError(errors)
 	}

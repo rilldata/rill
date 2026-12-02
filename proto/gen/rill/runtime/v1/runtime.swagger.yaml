@@ -8285,6 +8285,9 @@ definitions:
       timeZone:
         type: string
         description: Time zone of the run date, such as "America/New_York". Defaults to UTC.
+      attached:
+        type: boolean
+        description: Whether a report's export is attached to the email.
     description: |-
       NotificationSample has the values that a notification template is rendered with for a preview or a test.
       Values left empty use sample values.

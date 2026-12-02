@@ -52,6 +52,7 @@ describe("previewSample", () => {
       spec: {
         displayName: "Weekly spend",
         exportFormat: "EXPORT_FORMAT_XLSX",
+        exportAttach: true,
         refreshSchedule: { timeZone: "America/New_York" },
         annotations: { explore: "campaigns" },
       },
@@ -90,6 +91,7 @@ describe("previewSample", () => {
       exportFormat: ExportFormat.XLSX,
       ai: false,
       timeZone: "America/New_York",
+      attached: true,
     });
   });
 
@@ -101,6 +103,7 @@ describe("previewSample", () => {
       exportFormat: ExportFormat.UNSPECIFIED,
       ai: true,
       timeZone: "",
+      attached: false,
     });
   });
 
@@ -120,6 +123,7 @@ describe("formSample", () => {
         exportFormat: V1ExportFormat.EXPORT_FORMAT_XLSX,
         ai: false,
         timeZone: "Asia/Kolkata",
+        attached: true,
       }),
     ).toEqual({
       kind: NotificationKind.REPORT,
@@ -128,10 +132,11 @@ describe("formSample", () => {
       exportFormat: ExportFormat.XLSX,
       ai: false,
       timeZone: "Asia/Kolkata",
+      attached: true,
     });
   });
 
-  it("leaves out the export format of alerts", () => {
+  it("leaves out the export format and attachment of alerts", () => {
     expect(
       formSample("recovered", {
         displayName: "",
@@ -139,12 +144,14 @@ describe("formSample", () => {
         exportFormat: V1ExportFormat.EXPORT_FORMAT_CSV,
         ai: true,
         timeZone: "",
+        attached: true,
       }),
     ).toMatchObject({
       kind: NotificationKind.ALERT_RECOVERED,
       displayName: "",
       exportFormat: ExportFormat.UNSPECIFIED,
       ai: true,
+      attached: false,
     });
   });
 });

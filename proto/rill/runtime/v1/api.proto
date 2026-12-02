@@ -905,6 +905,8 @@ message NotificationSample {
   bool ai = 5;
   // Time zone of the run date, such as "America/New_York". Defaults to UTC.
   string time_zone = 6;
+  // Whether a report's export is attached to the email.
+  bool attached = 7;
 }
 
 // Request message for RuntimeService.RenderNotificationTemplate

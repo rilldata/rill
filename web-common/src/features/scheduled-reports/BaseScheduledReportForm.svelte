@@ -281,6 +281,7 @@
           : $data["exportFormat"],
         ai: false,
         timeZone: $data["timeZone"],
+        attached: $data["exportAttach"],
       }}
       canSendTest={!!provider.userEmail}
     />

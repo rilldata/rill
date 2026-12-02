@@ -40,7 +40,7 @@ brand:
     primary: "#0F766E"
 report:
   subject: "{{ .report.name }} for {{ .recipient.email }} · {{ .project.name }}"
-  body: Your **{{ .report.name }}** report is ready.
+  body: Your **{{ .report.name }}** report is ready.{{ if .report.attached }} The {{ .report.format }} file is attached.{{ end }}
 alert:
   subject: "{{ if .alert.recovered }}Fixed: {{ end }}{{ .alert.name }}"
 `,
@@ -76,6 +76,16 @@ applies_to: [alerts]
 	require.Contains(t, res.Text, "Download CSV file: ")
 	require.Len(t, res.Warnings, 2) // Guideline warnings of the template
 	require.Contains(t, res.Warnings[0], `Set "brand.logo_alt"`)
+	require.NotContains(t, res.Html, "file is attached")
+
+	// A report whose file is attached says so, without a sample file
+	attached := &runtimev1.NotificationSample{Kind: runtimev1.NotificationKind_NOTIFICATION_KIND_REPORT, DisplayName: "Weekly spend", ExportFormat: runtimev1.ExportFormat_EXPORT_FORMAT_XLSX, Attached: true}
+	res, err = srv.RenderNotificationTemplate(viewer, &runtimev1.RenderNotificationTemplateRequest{InstanceId: instanceID, Template: "acme", Sample: attached})
+	require.NoError(t, err)
+	require.Contains(t, res.Html, "report is ready. The Excel file is attached.")
+	res, err = srv.RenderNotificationTemplate(viewer, &runtimev1.RenderNotificationTemplateRequest{InstanceId: instanceID, Sample: attached})
+	require.NoError(t, err)
+	require.Contains(t, res.Html, "The Excel file is attached.")
 
 	// Alerts use the alert copy for each state
 	res, err = srv.RenderNotificationTemplate(viewer, &runtimev1.RenderNotificationTemplateRequest{
@@ -120,7 +130,7 @@ report:
 	require.Contains(t, res.Warnings[0], `unknown variable ".reprot.name"`)
 
 	// Test emails go to the caller, who must have an email address
-	sent, err := srv.SendTestNotification(viewer, &runtimev1.SendTestNotificationRequest{InstanceId: instanceID, Template: "acme", Sample: report})
+	sent, err := srv.SendTestNotification(viewer, &runtimev1.SendTestNotificationRequest{InstanceId: instanceID, Template: "acme", Sample: attached})
 	require.NoError(t, err)
 	require.Equal(t, "viewer@example.com", sent.ToEmail)
 	emails := rt.Email.Sender.(*email.TestSender).Emails
@@ -131,6 +141,8 @@ report:
 	require.Equal(t, "Weekly spend for viewer@example.com · Acme project", emails[0].Subject)
 	require.Equal(t, "Acme Analytics", emails[0].FromName)
 	require.Len(t, emails[0].InlineImages, 1)
+	require.Contains(t, emails[0].Body, "The Excel file is attached.")
+	require.Empty(t, emails[0].Attachments)
 	_, err = srv.SendTestNotification(noEmail, &runtimev1.SendTestNotificationRequest{InstanceId: instanceID, Template: "acme", Sample: report})
 	require.Equal(t, codes.FailedPrecondition, status.Code(err))
 

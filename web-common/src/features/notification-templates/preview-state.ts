@@ -76,6 +76,7 @@ export function previewSample(
         : ExportFormat.UNSPECIFIED,
     ai: spec.resolver === "ai",
     timeZone: spec.refreshSchedule?.timeZone ?? "",
+    attached: tab === "report" && !!sample?.report?.spec?.exportAttach,
   };
 }
 
@@ -87,6 +88,8 @@ export type FormSampleValues = {
   exportFormat?: V1ExportFormat;
   ai: boolean;
   timeZone: string;
+  /** Whether a report's file is attached to its emails. */
+  attached?: boolean;
 };
 
 /** Returns the values a report or alert dialog's preview renders the template with. */
@@ -104,6 +107,7 @@ export function formSample(
         : ExportFormat.UNSPECIFIED,
     ai: values.ai,
     timeZone: values.timeZone,
+    attached: tab === "report" && !!values.attached,
   };
 }
 

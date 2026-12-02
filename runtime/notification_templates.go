@@ -268,6 +268,10 @@ func (r *Runtime) RenderNotification(ctx context.Context, instanceID string, opt
 		} else {
 			rep.DownloadFormat = format
 			rep.DownloadLink = link
+			if opts.Sample.Attached {
+				data.Report.Attached = true
+				rep.Attachment = &email.Attachment{Filename: "sample"}
+			}
 		}
 		rep.Template, err = renderTemplate()
 		if err != nil {
@@ -277,6 +281,8 @@ func (r *Runtime) RenderNotification(ctx context.Context, instanceID string, opt
 		if err != nil {
 			return nil, nil, err
 		}
+		// The email says that the file is attached, as the report's emails will, but has no sample file.
+		msg.Attachments = nil
 		return msg, warnings, nil
 	}
 

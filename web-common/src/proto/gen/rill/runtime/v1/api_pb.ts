@@ -2670,6 +2670,13 @@ export class NotificationSample extends Message$1<NotificationSample> {
    */
   timeZone = "";
 
+  /**
+   * Whether a report's export is attached to the email.
+   *
+   * @generated from field: bool attached = 7;
+   */
+  attached = false;
+
   constructor(data?: PartialMessage<NotificationSample>) {
     super();
     proto3.util.initPartial(data, this);
@@ -2684,6 +2691,7 @@ export class NotificationSample extends Message$1<NotificationSample> {
     { no: 4, name: "export_format", kind: "enum", T: proto3.getEnumType(ExportFormat) },
     { no: 5, name: "ai", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
     { no: 6, name: "time_zone", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 7, name: "attached", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): NotificationSample {
