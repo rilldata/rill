@@ -168,6 +168,29 @@ func TestIDTokenHint(t *testing.T) {
 		require.Nil(t, save(newAuthenticator(p.URL+"/logout"), strings.Repeat("x", 5000)))
 	})
 
+	t.Run("too large for a cookie expires an earlier hint", func(t *testing.T) {
+		a := newAuthenticator(p.URL + "/logout")
+		stale := save(a, idToken(nil, time.Now().Add(5*time.Minute)))
+		require.NotNil(t, stale)
+
+		// The browser must not keep the earlier hint, or the next logout would send a token for that session.
+		req := httptest.NewRequest(http.MethodGet, "http://localhost:8080/auth/callback", nil)
+		req.AddCookie(stale)
+		w := httptest.NewRecorder()
+		a.saveIDTokenHint(w, req, strings.Repeat("x", 5000))
+		require.Equal(t, http.StatusOK, w.Code)
+
+		var expired *http.Cookie
+		for _, c := range w.Result().Cookies() {
+			if c.Name == idTokenCookieName {
+				expired = c
+			}
+		}
+		require.NotNil(t, expired)
+		require.Less(t, expired.MaxAge, 0)
+		require.Equal(t, stale.Path, expired.Path) // Same path, or it would not replace the one that is there
+	})
+
 	tests := []struct {
 		name     string
 		idToken  string

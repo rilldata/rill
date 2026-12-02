@@ -8,8 +8,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/go-jose/go-jose/v3"
-	"github.com/go-jose/go-jose/v3/jwt"
+	"github.com/go-jose/go-jose/v4"
+	"github.com/go-jose/go-jose/v4/jwt"
 	"github.com/rilldata/rill/admin"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
@@ -56,7 +56,7 @@ func (p *testProvider) signIDToken(t *testing.T, key *rsa.PrivateKey, claims map
 	}
 	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: key}, (&jose.SignerOptions{}).WithHeader("kid", "test"))
 	require.NoError(t, err)
-	raw, err := jwt.Signed(signer).Claims(claims).CompactSerialize()
+	raw, err := jwt.Signed(signer).Claims(claims).Serialize()
 	require.NoError(t, err)
 	return raw
 }

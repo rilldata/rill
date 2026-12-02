@@ -729,6 +729,17 @@ func (a *Authenticator) saveIDTokenHint(w http.ResponseWriter, r *http.Request, 
 	sess.Values[cookieFieldIDToken] = rawIDToken
 	if err := sess.Save(r, w); err != nil {
 		a.logger.Info("not keeping ID token for logout", zap.Error(err), observability.ZapCtx(r.Context()))
+
+		// Nothing was written, so a hint kept at an earlier login would still be in the browser, and the next
+		// logout would send a token for that earlier provider session. Expire it instead. The values have to be
+		// cleared first, because encoding them is what just failed.
+		if _, err := r.Cookie(idTokenCookieName); err == nil {
+			delete(sess.Values, cookieFieldIDToken)
+			sess.Options = a.idTokenCookieOptions(sess.Options, true)
+			if err := sess.Save(r, w); err != nil {
+				a.logger.Info("failed to expire the stale ID token cookie", zap.Error(err), observability.ZapCtx(r.Context()))
+			}
+		}
 	}
 }
 
