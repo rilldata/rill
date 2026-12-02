@@ -31,7 +31,6 @@ import ScheduledReportDialogTest from "@rilldata/web-common/features/scheduled-r
 import { queryClient } from "@rilldata/web-common/lib/svelte-query/globalQueryClient";
 import { EmbedStore } from "@rilldata/web-common/features/embeds/embed-store.ts";
 import { ResourceKind } from "@rilldata/web-common/features/entity-management/resource-selectors";
-import { featureFlags } from "@rilldata/web-common/features/feature-flags";
 import { mockAnimationsForComponentTesting } from "@rilldata/web-common/lib/test/mock-animations";
 import {
   V1ExportFormat,
@@ -375,7 +374,6 @@ describe("ScheduledReportDialog", () => {
 
   describe("notification templates", () => {
     beforeEach(() => {
-      featureFlags.notificationTemplates.set(true);
       mocks.mockResource(
         getTemplate("acme", {
           displayName: "Acme",
@@ -393,7 +391,7 @@ describe("ScheduledReportDialog", () => {
     });
 
     afterEach(() => {
-      featureFlags.notificationTemplates.resetToDefault();
+      for (const name of ["acme", "ops", "pager"]) mocks.unmockResource(name);
     });
 
     it("keeps the report's template when it is saved", async () => {
@@ -419,17 +417,6 @@ describe("ScheduledReportDialog", () => {
       );
 
       expect((await saveAndGetOptions()).notificationTemplate).toBe("acme");
-    });
-
-    it("is hidden without the flag, and saving keeps the report's template", async () => {
-      featureFlags.notificationTemplates.set(false);
-      await openEditDialog({
-        ...getReportSpec(undefined),
-        notifyTemplate: "ops",
-      });
-
-      expect(screen.queryByRole("button", { name: "Template" })).toBeNull();
-      expect((await saveAndGetOptions()).notificationTemplate).toBe("ops");
     });
   });
 

@@ -1,6 +1,6 @@
 <!--
   Template field of the report and alert dialogs, with a preview of the email for the form's values.
-  It's hidden unless the notification_templates flag is on and the project has a template for the kind,
+  It's hidden unless the project has a template for the kind or the report or alert names one,
   so dialogs of projects without templates look as they did before.
 -->
 <script lang="ts">
@@ -16,7 +16,6 @@
     ResourceKind,
     useFilteredResources,
   } from "@rilldata/web-common/features/entity-management/resource-selectors";
-  import { featureFlags } from "@rilldata/web-common/features/feature-flags";
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
   import { useRuntimeClient } from "@rilldata/web-common/runtime-client/v2";
   import { createRuntimeServiceRenderNotificationTemplate } from "@rilldata/web-common/runtime-client/v2/gen/runtime-service";
@@ -51,7 +50,6 @@
   const STANDARD = "__standard_design__";
 
   const runtimeClient = useRuntimeClient();
-  const { notificationTemplates } = featureFlags;
   const templatesQuery = useFilteredResources(
     runtimeClient,
     ResourceKind.NotificationTemplate,
@@ -61,9 +59,7 @@
   let templates = $derived($templatesQuery.data ?? []);
   // Waits for the templates, so an edited report or alert doesn't show its template as missing while they load.
   let visible = $derived(
-    $notificationTemplates &&
-      $templatesQuery.isSuccess &&
-      (hasTemplatesFor(templates, kind) || !!value),
+    $templatesQuery.isSuccess && (hasTemplatesFor(templates, kind) || !!value),
   );
   let choice = $derived(templateChoice(templates, kind, value, embedded));
 

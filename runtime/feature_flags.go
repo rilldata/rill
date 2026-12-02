@@ -85,8 +85,6 @@ var defaultFeatureFlags = map[string]string{
 	"personal_canvases": "false",
 	// Controls whether embed users (embeds with an external user ID) can create personal bookmarks
 	"embedded_bookmarks": "false",
-	// Controls visibility of notification templates: the template editor and the template fields of report and alert dialogs
-	"notification_templates": "false",
 }
 
 // ResolveFeatureFlags resolves feature flags for the given instance and the provided user attributes.

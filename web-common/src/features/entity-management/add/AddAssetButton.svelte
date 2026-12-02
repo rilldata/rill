@@ -61,8 +61,7 @@
   const createFile = createRuntimeServicePutFileMutation(runtimeClient);
   const createFolder =
     createRuntimeServiceCreateDirectoryMutation(runtimeClient);
-  const { developerChat, customComponents, notificationTemplates } =
-    featureFlags;
+  const { developerChat, customComponents } = featureFlags;
 
   $: currentFile = $page.params.file;
   $: currentDirectory = currentFile
@@ -352,22 +351,20 @@
           />
           {m.theme_label()}
         </DropdownMenu.Item>
-        {#if $notificationTemplates}
-          <DropdownMenu.Item
-            class="flex gap-x-2"
-            onclick={() =>
-              createResourceAndNavigate(
-                runtimeClient,
-                ResourceKind.NotificationTemplate,
-              )}
-          >
-            <svelte:component
-              this={resourceIconMapping[ResourceKind.NotificationTemplate]}
-              size="16px"
-            />
-            {m.add_asset_notification_template()}
-          </DropdownMenu.Item>
-        {/if}
+        <DropdownMenu.Item
+          class="flex gap-x-2"
+          onclick={() =>
+            createResourceAndNavigate(
+              runtimeClient,
+              ResourceKind.NotificationTemplate,
+            )}
+        >
+          <svelte:component
+            this={resourceIconMapping[ResourceKind.NotificationTemplate]}
+            size="16px"
+          />
+          {m.add_asset_notification_template()}
+        </DropdownMenu.Item>
         <DropdownMenu.Separator />
         <DropdownMenu.Item class="flex gap-x-2" onclick={handleAddSkill}>
           <GraduationCap size="14px" class="stroke-icon-muted" />

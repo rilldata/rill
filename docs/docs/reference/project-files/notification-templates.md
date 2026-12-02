@@ -21,8 +21,8 @@ They can use these variables:
 | `.alert.ai` | Alerts | True for AI alerts |
 | `.dashboard.name` | Both | Display name of the dashboard the notification opens |
 | `.run_date`, `.run_time` | Both | The run date, such as "December 1, 2026", and the run time for `date`, in the report's or alert's time zone |
-| `.message` | Both | A note from the person who scheduled the report or alert |
-| `.channel` | Both | `email` or `slack` |
+| `.message` | Both | Reserved for a note from the person who scheduled the report or alert; empty for now |
+| `.channel` | Both | `email`, since Slack posts don't use templates yet |
 | `.recipient.email`, `.recipient.name` | Both | The recipient, for emails |
 | `.owner.name`, `.owner.email` | Both | Who created the report or alert |
 | `.project.name` | Both | The project's display name |
@@ -56,7 +56,7 @@ _[array of string]_ - Kinds of notifications the template can be used for. Defau
 
 _[object]_ - Sender of the emails.
 
-  - **`connector`** - _[string]_ - Name of an SMTP connector to send the emails through.
+  - **`connector`** - _[string]_ - Reserved for sending through your own SMTP connector. Not used yet; emails are sent from Rill's address.
 
   - **`from_name`** - _[string]_ - Sender name of the emails.
 
@@ -118,7 +118,7 @@ _[object]_ - Copy for alert emails, for every state (triggered, recovered and er
 
 ### `slack`
 
-_[object]_ - Settings for Slack posts.
+_[object]_ - Reserved for the wording of Slack posts. Not used yet; Slack posts keep Rill's standard format.
 
   - **`username`** - _[string]_ - Name of the poster. Needs the Slack app's `chat:write.customize` scope.
 
@@ -130,7 +130,7 @@ _[object]_ - Settings for Slack posts.
 
 ### `allow_message`
 
-_[boolean]_ - Whether people who schedule a report or alert with the template can add a message. Defaults to `true`.
+_[boolean]_ - Reserved for whether people who schedule a report or alert with the template can add a message. Not used yet. Defaults to `true`.
 
 ## Common Properties
 

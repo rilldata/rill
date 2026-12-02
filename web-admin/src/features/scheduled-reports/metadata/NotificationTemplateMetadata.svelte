@@ -1,13 +1,12 @@
 <!--
   The notification template of a report or alert, for their pages.
-  It's hidden unless the notification_templates flag is on and the report or alert has a template or the project has one for the kind.
+  It's hidden unless the report or alert has a template or the project has one for the kind.
 -->
 <script lang="ts">
   import {
     ResourceKind,
     useFilteredResources,
   } from "@rilldata/web-common/features/entity-management/resource-selectors";
-  import { featureFlags } from "@rilldata/web-common/features/feature-flags";
   import {
     hasTemplatesFor,
     type NotifiedKind,
@@ -26,7 +25,6 @@
     template: string;
   } = $props();
 
-  const { notificationTemplates } = featureFlags;
   const templatesQuery = useFilteredResources(
     useRuntimeClient(),
     ResourceKind.NotificationTemplate,
@@ -51,8 +49,7 @@
       : spec?.displayName || template,
   );
   let visible = $derived(
-    $notificationTemplates &&
-      $templatesQuery.isSuccess &&
+    $templatesQuery.isSuccess &&
       (!!template || hasTemplatesFor(templates, kind)),
   );
 </script>

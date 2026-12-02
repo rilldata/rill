@@ -58,13 +58,13 @@
 
   let resourceKind = $derived($resourceName?.kind as ResourceKind | undefined);
 
-  const { customComponents, notificationTemplates } = featureFlags;
+  const { customComponents } = featureFlags;
 
   let kind = $derived(resourceKind ?? $inferredResourceKind);
   let WorkspaceComponent = $derived(
     kind === ResourceKind.Component && $customComponents
       ? ComponentWorkspace
-      : kind === ResourceKind.NotificationTemplate && $notificationTemplates
+      : kind === ResourceKind.NotificationTemplate
         ? NotificationTemplateWorkspace
         : workspaces.get(kind),
   );

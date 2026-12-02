@@ -5,13 +5,11 @@ import { waitForReconciliation } from "./utils/wait-for-reconciliation";
 
 const TEMPLATE = "/notification_templates/acme.yaml";
 
-// The template editor is behind the notification_templates flag.
 // rill.yaml makes the template the default for reports.
 const RILL_YAML = `compiler: rillv1
 display_name: Notification templates e2e
 features:
   chat: false
-  notification_templates: true
 reports:
   notify:
     template: acme

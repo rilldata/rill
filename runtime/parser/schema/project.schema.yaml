@@ -3685,8 +3685,8 @@ definitions:
       | `.alert.ai` | Alerts | True for AI alerts |
       | `.dashboard.name` | Both | Display name of the dashboard the notification opens |
       | `.run_date`, `.run_time` | Both | The run date, such as "December 1, 2026", and the run time for `date`, in the report's or alert's time zone |
-      | `.message` | Both | A note from the person who scheduled the report or alert |
-      | `.channel` | Both | `email` or `slack` |
+      | `.message` | Both | Reserved for a note from the person who scheduled the report or alert; empty for now |
+      | `.channel` | Both | `email`, since Slack posts don't use templates yet |
       | `.recipient.email`, `.recipient.name` | Both | The recipient, for emails |
       | `.owner.name`, `.owner.email` | Both | Who created the report or alert |
       | `.project.name` | Both | The project's display name |
@@ -3759,7 +3759,7 @@ definitions:
             properties:
               connector:
                 type: string
-                description: Name of an SMTP connector to send the emails through.
+                description: Reserved for sending through your own SMTP connector. Not used yet; emails are sent from Rill's address.
               from_name:
                 type: string
                 description: Sender name of the emails.
@@ -3853,7 +3853,7 @@ definitions:
             additionalProperties: false
           slack:
             type: object
-            description: Settings for Slack posts.
+            description: Reserved for the wording of Slack posts. Not used yet; Slack posts keep Rill's standard format.
             properties:
               username:
                 type: string
@@ -3870,7 +3870,7 @@ definitions:
             additionalProperties: false
           allow_message:
             type: boolean
-            description: Whether people who schedule a report or alert with the template can add a message. Defaults to `true`.
+            description: Reserved for whether people who schedule a report or alert with the template can add a message. Not used yet. Defaults to `true`.
         required:
           - type
       - $ref: '#/definitions/common_properties'
@@ -5249,7 +5249,7 @@ definitions:
         description: Name of the [notification template](notification-templates.md) that sets the design and wording of the notifications. Defaults to `notify.template` under `reports` or `alerts` in `rill.yaml`, and otherwise to Rill's standard design.
       message:
         type: string
-        description: A note shown in the notifications, such as why they're sent. At most 1,000 characters.
+        description: Reserved for a note shown in the notifications, such as why they're sent. Not shown yet. At most 1,000 characters.
         maxLength: 1000
       email:
         type: object

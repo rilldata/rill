@@ -70,6 +70,12 @@ export class DashboardFetchMocks {
     } as V1GetResourceResponse);
   }
 
+  /** Removes a resource added with `mockResource`, since mocks last for every test of a file. */
+  public unmockResource(name: string) {
+    this.resources.delete(name);
+    this.responses.delete(`resource__${name}`);
+  }
+
   public mockMetricsExplore(
     name: string,
     metricsView: V1MetricsViewSpec,

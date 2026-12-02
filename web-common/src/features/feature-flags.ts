@@ -91,8 +91,6 @@ class FeatureFlags {
   disablePersistentDashboardState = new FeatureFlag("user", false);
   personalCanvases = new FeatureFlag("user", false);
   embeddedBookmarks = new FeatureFlag("user", false);
-  // Gates the notification template editor and the template fields of report and alert dialogs.
-  notificationTemplates = new FeatureFlag("user", false);
 
   private flagsUnsub?: () => void;
 

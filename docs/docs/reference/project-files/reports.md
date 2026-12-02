@@ -177,7 +177,7 @@ _[object]_ - Notification configuration for email and Slack delivery
 
   - **`template`** - _[string]_ - Name of the [notification template](notification-templates.md) that sets the design and wording of the notifications. Defaults to `notify.template` under `reports` or `alerts` in `rill.yaml`, and otherwise to Rill's standard design.
 
-  - **`message`** - _[string]_ - A note shown in the notifications, such as why they're sent. At most 1,000 characters.
+  - **`message`** - _[string]_ - Reserved for a note shown in the notifications, such as why they're sent. Not shown yet. At most 1,000 characters.
 
   - **`email`** - _[object]_ - Send notifications via email.
 
