@@ -166,6 +166,160 @@ func (n *NotificationRenderer) EmailTemplate(data *parser.NotificationCopyData) 
 	return t, nil
 }
 
+// RenderNotificationOptions are the values that RenderNotification renders an email with.
+type RenderNotificationOptions struct {
+	Spec           *runtimev1.NotificationTemplateSpec // Valid spec of the template; nil renders Rill's standard email
+	Sample         *runtimev1.NotificationSample       // Values left empty use sample values
+	RecipientEmail string                              // Defaults to a sample address
+	RecipientName  string
+}
+
+// RenderNotification renders a report or alert email with sample values, for previews and test emails.
+// It returns the email and warnings about rendering it, such as a logo that failed to load.
+// If the template's copy fails to render, the email uses Rill's standard design and a warning says why,
+// as it does for the notifications of reports and alerts.
+func (r *Runtime) RenderNotification(ctx context.Context, instanceID string, opts *RenderNotificationOptions) (*email.Message, []string, error) {
+	inst, err := r.Instance(ctx, instanceID)
+	if err != nil {
+		return nil, nil, err
+	}
+	loc := time.UTC
+	if tz := opts.Sample.TimeZone; tz != "" {
+		loc, err = time.LoadLocation(tz)
+		if err != nil {
+			return nil, nil, fmt.Errorf("invalid time zone %q: %w", tz, err)
+		}
+	}
+	now := time.Now().In(loc)
+
+	// The samples are, in order: a report, and an alert that triggered, recovered and failed.
+	samples := NotificationSampleCopyData(inst.ProjectDisplayName, now)
+	var data *parser.NotificationCopyData
+	switch opts.Sample.Kind {
+	case runtimev1.NotificationKind_NOTIFICATION_KIND_REPORT:
+		data = samples[0]
+	case runtimev1.NotificationKind_NOTIFICATION_KIND_ALERT_TRIGGERED:
+		data = samples[1]
+	case runtimev1.NotificationKind_NOTIFICATION_KIND_ALERT_RECOVERED:
+		data = samples[2]
+	case runtimev1.NotificationKind_NOTIFICATION_KIND_ALERT_ERROR:
+		data = samples[3]
+	default:
+		return nil, nil, fmt.Errorf("unknown notification kind %q", opts.Sample.Kind)
+	}
+	data.RunTime = now
+	data.DashboardName = cmp.Or(opts.Sample.DashboardName, data.DashboardName)
+	if opts.RecipientEmail != "" {
+		data.RecipientEmail = opts.RecipientEmail
+		data.RecipientName = opts.RecipientName
+	}
+
+	// Renders the template's copy, or returns nil for Rill's standard email.
+	var warnings []string
+	renderTemplate := func() (*email.Template, error) {
+		if opts.Spec == nil {
+			return nil, nil
+		}
+		renderer, logoWarnings, err := r.NewNotificationRenderer(ctx, instanceID, opts.Spec)
+		if err != nil {
+			return nil, err
+		}
+		warnings = append(warnings, logoWarnings...)
+		t, err := renderer.EmailTemplate(data)
+		if err != nil {
+			warnings = append(warnings, fmt.Sprintf("The copy failed to render, so recipients get Rill's standard email: %v", err))
+			return nil, nil
+		}
+		return t, nil
+	}
+
+	// The links of sample emails open the project.
+	link := cmp.Or(inst.FrontendURL, "https://example.com")
+
+	if data.Kind == parser.NotificationKindReport {
+		format := "CSV"
+		switch opts.Sample.ExportFormat {
+		case runtimev1.ExportFormat_EXPORT_FORMAT_XLSX:
+			format = "Excel"
+		case runtimev1.ExportFormat_EXPORT_FORMAT_PARQUET:
+			format = "Parquet"
+		case runtimev1.ExportFormat_EXPORT_FORMAT_PDF:
+			format = "PDF"
+		}
+		data.Report.Name = cmp.Or(opts.Sample.DisplayName, data.Report.Name)
+		data.Report.Format = format
+		switch {
+		case opts.Sample.Ai:
+			data.Report.Type = "ai"
+			data.Report.Format = ""
+		case format == "PDF":
+			data.Report.Type = "pdf"
+		}
+
+		rep := &email.ScheduledReport{
+			ToEmail:         data.RecipientEmail,
+			ToName:          data.RecipientName,
+			DisplayName:     data.Report.Name,
+			ReportTime:      now,
+			OpenLink:        link,
+			EditLink:        link,
+			UnsubscribeLink: link,
+		}
+		if opts.Sample.Ai {
+			rep.Summary = "Spend rose 12% week over week, led by the Spring sale campaign."
+		} else {
+			rep.DownloadFormat = format
+			rep.DownloadLink = link
+		}
+		rep.Template, err = renderTemplate()
+		if err != nil {
+			return nil, nil, err
+		}
+		msg, err := r.Email.RenderScheduledReport(rep)
+		if err != nil {
+			return nil, nil, err
+		}
+		return msg, warnings, nil
+	}
+
+	data.Alert.Name = cmp.Or(opts.Sample.DisplayName, data.Alert.Name)
+	data.Alert.AI = opts.Sample.Ai
+	alert := &email.AlertStatus{
+		ToEmail:         data.RecipientEmail,
+		ToName:          data.RecipientName,
+		DisplayName:     data.Alert.Name,
+		ExecutionTime:   now,
+		OpenLink:        link,
+		EditLink:        link,
+		UnsubscribeLink: link,
+	}
+	switch {
+	case data.Alert.Triggered:
+		alert.Status = runtimev1.AssertionStatus_ASSERTION_STATUS_FAIL
+		if opts.Sample.Ai {
+			alert.Reason = "Spend rose 32% above the daily budget, driven by the Spring sale campaign."
+		} else {
+			alert.FailColumns = []string{"Campaign", "Spend"}
+			alert.FailRows = [][]string{{"Spring sale", "$12,340"}, {"Holiday promo", "$9,870"}}
+		}
+	case data.Alert.Recovered:
+		alert.Status = runtimev1.AssertionStatus_ASSERTION_STATUS_PASS
+		alert.IsRecover = true
+	default:
+		alert.Status = runtimev1.AssertionStatus_ASSERTION_STATUS_ERROR
+		alert.ExecutionError = "Sample error: the alert's query timed out."
+	}
+	alert.Template, err = renderTemplate()
+	if err != nil {
+		return nil, nil, err
+	}
+	msg, err := r.Email.RenderAlertStatus(alert)
+	if err != nil {
+		return nil, nil, err
+	}
+	return msg, warnings, nil
+}
+
 // NotificationSampleCopyData returns sample values for the variables of notification copy.
 // It returns one set of values for each notification a template renders: a report, and an alert that triggered, recovered or failed.
 // The run time is now, in UTC.

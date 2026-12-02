@@ -2038,6 +2038,72 @@ paths:
                 description: Skip all errored partitions, clearing them from the model's error state.
       tags:
         - RuntimeService
+  /v1/instances/{instanceId}/notification-templates/render:
+    post:
+      summary: |-
+        RenderNotificationTemplate renders an email of a notification template with sample values, for previews.
+        Without a template, it renders Rill's standard email.
+      operationId: RuntimeService_RenderNotificationTemplate
+      responses:
+        "200":
+          description: A successful response.
+          schema:
+            $ref: '#/definitions/v1RenderNotificationTemplateResponse'
+        default:
+          description: An unexpected error response.
+          schema:
+            $ref: '#/definitions/rpcStatus'
+      parameters:
+        - name: instanceId
+          in: path
+          required: true
+          type: string
+        - name: body
+          in: body
+          required: true
+          schema:
+            type: object
+            properties:
+              template:
+                type: string
+                description: Name of the notification template. If empty, Rill's standard email is rendered.
+              sample:
+                $ref: '#/definitions/v1NotificationSample'
+            title: Request message for RuntimeService.RenderNotificationTemplate
+      tags:
+        - RuntimeService
+  /v1/instances/{instanceId}/notification-templates/send-test:
+    post:
+      summary: SendTestNotification sends an email of a notification template with sample values to the calling user.
+      operationId: RuntimeService_SendTestNotification
+      responses:
+        "200":
+          description: A successful response.
+          schema:
+            $ref: '#/definitions/v1SendTestNotificationResponse'
+        default:
+          description: An unexpected error response.
+          schema:
+            $ref: '#/definitions/rpcStatus'
+      parameters:
+        - name: instanceId
+          in: path
+          required: true
+          type: string
+        - name: body
+          in: body
+          required: true
+          schema:
+            type: object
+            properties:
+              template:
+                type: string
+                description: Name of the notification template. If empty, Rill's standard email is sent.
+              sample:
+                $ref: '#/definitions/v1NotificationSample'
+            title: Request message for RuntimeService.SendTestNotification
+      tags:
+        - RuntimeService
   /v1/instances/{instanceId}/queries/canvases/{canvas}/resolve:
     post:
       summary: ResolveCanvas is a convenience API that returns a canvas and all its referenced components and metrics views.
@@ -8189,6 +8255,39 @@ definitions:
         type: string
       resolverProperties:
         type: object
+  v1NotificationKind:
+    type: string
+    enum:
+      - NOTIFICATION_KIND_UNSPECIFIED
+      - NOTIFICATION_KIND_REPORT
+      - NOTIFICATION_KIND_ALERT_TRIGGERED
+      - NOTIFICATION_KIND_ALERT_RECOVERED
+      - NOTIFICATION_KIND_ALERT_ERROR
+    default: NOTIFICATION_KIND_UNSPECIFIED
+    description: NotificationKind is an email that a notification template renders.
+  v1NotificationSample:
+    type: object
+    properties:
+      kind:
+        $ref: '#/definitions/v1NotificationKind'
+      displayName:
+        type: string
+        description: Display name of the report or alert.
+      dashboardName:
+        type: string
+        description: Display name of the dashboard that the notification opens.
+      exportFormat:
+        $ref: '#/definitions/v1ExportFormat'
+        description: Export format of a report. Defaults to CSV.
+      ai:
+        type: boolean
+        description: Whether the report or alert uses AI.
+      timeZone:
+        type: string
+        description: Time zone of the run date, such as "America/New_York". Defaults to UTC.
+    description: |-
+      NotificationSample has the values that a notification template is rendered with for a preview or a test.
+      Values left empty use sample values.
   v1NotificationTemplate:
     type: object
     properties:
@@ -8720,6 +8819,29 @@ definitions:
   v1RenameFileResponse:
     type: object
     title: Response message for RuntimeService.RenameFile
+  v1RenderNotificationTemplateResponse:
+    type: object
+    properties:
+      fromName:
+        type: string
+        description: Sender name of the email; empty for Rill's default.
+      replyTo:
+        type: string
+        description: Address that replies go to; empty for the sender.
+      subject:
+        type: string
+      html:
+        type: string
+        description: HTML of the email. Embedded images are inlined as data URLs.
+      text:
+        type: string
+        description: Plain-text version of the email; empty for Rill's standard emails.
+      warnings:
+        type: array
+        items:
+          type: string
+        description: Guideline problems of the template, and problems rendering it.
+    title: Response message for RuntimeService.RenderNotificationTemplate
   v1Report:
     type: object
     properties:
@@ -9122,6 +9244,13 @@ definitions:
       resource:
         $ref: '#/definitions/v1ResourceName'
         description: this rules resolves to rules that provides access to whatever is needed to access this resource.
+  v1SendTestNotificationResponse:
+    type: object
+    properties:
+      toEmail:
+        type: string
+        description: Address the test was sent to.
+    title: Response message for RuntimeService.SendTestNotification
   v1ShareConversationResponse:
     type: object
     title: Response message for RuntimeService.ShareConversation
