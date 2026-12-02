@@ -27,3 +27,9 @@ It doesn't fall back to the runtime's sender when the connector fails, and `Clie
 
 `SMTPOptions.TLSMode` sets how the connection is encrypted: required STARTTLS, implicit TLS, none (local test servers only), or STARTTLS when the server offers it (the default, used by Rill's own sender).
 Send errors are returned as `*SMTPError`, which names the step of the SMTP conversation that failed (connect, TLS, login, sender, recipient or data).
+
+## Domain checks
+
+`CheckSPF` and `CheckDMARC` look up the SPF and DMARC records of a From domain for the runtime's `SendTestEmail` API.
+`CheckSPF` follows includes and redirects up to the SPF lookup limit to see whether the domain allows the SMTP provider (`ProviderSPFInclude` maps common providers' hosts to their includes).
+DKIM can't be checked because its selector is provider-specific.

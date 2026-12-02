@@ -4,7 +4,7 @@
 // @ts-nocheck
 
 import type { BinaryReadOptions, FieldList, JsonReadOptions, JsonValue, PartialMessage, PlainMessage } from "@bufbuild/protobuf";
-import { Message as Message$1, proto3, Struct, Timestamp } from "@bufbuild/protobuf";
+import { Message as Message$1, proto3, protoInt64, Struct, Timestamp } from "@bufbuild/protobuf";
 import { AIPrompt, MCPTool, RefreshModelTrigger, Resource, ResourceName, SecurityRule } from "./resources_pb.js";
 import { StructType } from "./schema_pb.js";
 import { ContentBlock, Tool } from "../../ai/v1/ai_pb.js";
@@ -4473,6 +4473,295 @@ export class ListNotifierConnectorsResponse extends Message$1<ListNotifierConnec
 
   static equals(a: ListNotifierConnectorsResponse | PlainMessage<ListNotifierConnectorsResponse> | undefined, b: ListNotifierConnectorsResponse | PlainMessage<ListNotifierConnectorsResponse> | undefined): boolean {
     return proto3.util.equals(ListNotifierConnectorsResponse, a, b);
+  }
+}
+
+/**
+ * Request message for RuntimeService.SendTestEmail
+ *
+ * @generated from message rill.runtime.v1.SendTestEmailRequest
+ */
+export class SendTestEmailRequest extends Message$1<SendTestEmailRequest> {
+  /**
+   * @generated from field: string instance_id = 1;
+   */
+  instanceId = "";
+
+  /**
+   * Name of an SMTP connector of the project.
+   * Either connector or properties must be set.
+   *
+   * @generated from field: string connector = 2;
+   */
+  connector = "";
+
+  /**
+   * Properties of an SMTP connector that isn't saved yet.
+   *
+   * @generated from field: google.protobuf.Struct properties = 3;
+   */
+  properties?: Struct;
+
+  /**
+   * Address to send the test email to.
+   *
+   * @generated from field: string to = 4;
+   */
+  to = "";
+
+  constructor(data?: PartialMessage<SendTestEmailRequest>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.SendTestEmailRequest";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "instance_id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "connector", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "properties", kind: "message", T: Struct },
+    { no: 4, name: "to", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): SendTestEmailRequest {
+    return new SendTestEmailRequest().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): SendTestEmailRequest {
+    return new SendTestEmailRequest().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): SendTestEmailRequest {
+    return new SendTestEmailRequest().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: SendTestEmailRequest | PlainMessage<SendTestEmailRequest> | undefined, b: SendTestEmailRequest | PlainMessage<SendTestEmailRequest> | undefined): boolean {
+    return proto3.util.equals(SendTestEmailRequest, a, b);
+  }
+}
+
+/**
+ * Response message for RuntimeService.SendTestEmail
+ *
+ * @generated from message rill.runtime.v1.SendTestEmailResponse
+ */
+export class SendTestEmailResponse extends Message$1<SendTestEmailResponse> {
+  /**
+   * Whether the SMTP server accepted the test email.
+   *
+   * @generated from field: bool accepted = 1;
+   */
+  accepted = false;
+
+  /**
+   * Host of the SMTP server.
+   *
+   * @generated from field: string host = 2;
+   */
+  host = "";
+
+  /**
+   * Time the SMTP server took to accept or reject the email.
+   *
+   * @generated from field: int64 latency_ms = 3;
+   */
+  latencyMs = protoInt64.zero;
+
+  /**
+   * Step of the SMTP conversation that failed: "connect", "tls", "auth", "sender", "recipient" or "data".
+   * Empty if the email was accepted, or if sending failed before connecting.
+   *
+   * @generated from field: string failed_step = 4;
+   */
+  failedStep = "";
+
+  /**
+   * Why the email wasn't accepted, including the server's answer if it gave one.
+   *
+   * @generated from field: string error_message = 5;
+   */
+  errorMessage = "";
+
+  /**
+   * Domain of the connector's From address, which the SPF and DMARC checks are for.
+   *
+   * @generated from field: string from_domain = 6;
+   */
+  fromDomain = "";
+
+  /**
+   * @generated from field: rill.runtime.v1.SPFCheck spf = 7;
+   */
+  spf?: SPFCheck;
+
+  /**
+   * @generated from field: rill.runtime.v1.DMARCCheck dmarc = 8;
+   */
+  dmarc?: DMARCCheck;
+
+  constructor(data?: PartialMessage<SendTestEmailResponse>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.SendTestEmailResponse";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "accepted", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+    { no: 2, name: "host", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "latency_ms", kind: "scalar", T: 3 /* ScalarType.INT64 */ },
+    { no: 4, name: "failed_step", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 5, name: "error_message", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 6, name: "from_domain", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 7, name: "spf", kind: "message", T: SPFCheck },
+    { no: 8, name: "dmarc", kind: "message", T: DMARCCheck },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): SendTestEmailResponse {
+    return new SendTestEmailResponse().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): SendTestEmailResponse {
+    return new SendTestEmailResponse().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): SendTestEmailResponse {
+    return new SendTestEmailResponse().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: SendTestEmailResponse | PlainMessage<SendTestEmailResponse> | undefined, b: SendTestEmailResponse | PlainMessage<SendTestEmailResponse> | undefined): boolean {
+    return proto3.util.equals(SendTestEmailResponse, a, b);
+  }
+}
+
+/**
+ * SPFCheck is the result of checking the SPF record of an email's From domain.
+ *
+ * @generated from message rill.runtime.v1.SPFCheck
+ */
+export class SPFCheck extends Message$1<SPFCheck> {
+  /**
+   * The domain's SPF record. Empty if it has none.
+   *
+   * @generated from field: string record = 1;
+   */
+  record = "";
+
+  /**
+   * SPF include that the SMTP server's provider needs, such as "sendgrid.net".
+   * Empty if the provider isn't known.
+   *
+   * @generated from field: string expected_include = 2;
+   */
+  expectedInclude = "";
+
+  /**
+   * Whether the SPF record includes expected_include, directly or through the records it includes.
+   *
+   * @generated from field: bool includes_expected = 3;
+   */
+  includesExpected = false;
+
+  /**
+   * Error looking up the record. Empty if the lookup succeeded or found no record.
+   *
+   * @generated from field: string error_message = 4;
+   */
+  errorMessage = "";
+
+  constructor(data?: PartialMessage<SPFCheck>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.SPFCheck";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "record", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "expected_include", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "includes_expected", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+    { no: 4, name: "error_message", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): SPFCheck {
+    return new SPFCheck().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): SPFCheck {
+    return new SPFCheck().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): SPFCheck {
+    return new SPFCheck().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: SPFCheck | PlainMessage<SPFCheck> | undefined, b: SPFCheck | PlainMessage<SPFCheck> | undefined): boolean {
+    return proto3.util.equals(SPFCheck, a, b);
+  }
+}
+
+/**
+ * DMARCCheck is the result of checking the DMARC record of an email's From domain.
+ *
+ * @generated from message rill.runtime.v1.DMARCCheck
+ */
+export class DMARCCheck extends Message$1<DMARCCheck> {
+  /**
+   * Domain the DMARC record was found for: the From domain, or its organizational domain if the From domain has none.
+   *
+   * @generated from field: string domain = 1;
+   */
+  domain = "";
+
+  /**
+   * The DMARC record. Empty if there's none.
+   *
+   * @generated from field: string record = 2;
+   */
+  record = "";
+
+  /**
+   * Policy for emails that fail DMARC: "none", "quarantine" or "reject". Empty if there's no record.
+   *
+   * @generated from field: string policy = 3;
+   */
+  policy = "";
+
+  /**
+   * Error looking up the record. Empty if the lookup succeeded or found no record.
+   *
+   * @generated from field: string error_message = 4;
+   */
+  errorMessage = "";
+
+  constructor(data?: PartialMessage<DMARCCheck>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.DMARCCheck";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "domain", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "record", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "policy", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 4, name: "error_message", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): DMARCCheck {
+    return new DMARCCheck().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): DMARCCheck {
+    return new DMARCCheck().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): DMARCCheck {
+    return new DMARCCheck().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: DMARCCheck | PlainMessage<DMARCCheck> | undefined, b: DMARCCheck | PlainMessage<DMARCCheck> | undefined): boolean {
+    return proto3.util.equals(DMARCCheck, a, b);
   }
 }
 

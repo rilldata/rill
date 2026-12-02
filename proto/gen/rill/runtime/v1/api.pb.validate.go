@@ -10545,6 +10545,529 @@ var _ interface {
 	ErrorName() string
 } = ListNotifierConnectorsResponseValidationError{}
 
+// Validate checks the field values on SendTestEmailRequest with the rules
+// defined in the proto definition for this message. If any rules are
+// violated, the first error encountered is returned, or nil if there are no violations.
+func (m *SendTestEmailRequest) Validate() error {
+	return m.validate(false)
+}
+
+// ValidateAll checks the field values on SendTestEmailRequest with the rules
+// defined in the proto definition for this message. If any rules are
+// violated, the result is a list of violation errors wrapped in
+// SendTestEmailRequestMultiError, or nil if none found.
+func (m *SendTestEmailRequest) ValidateAll() error {
+	return m.validate(true)
+}
+
+func (m *SendTestEmailRequest) validate(all bool) error {
+	if m == nil {
+		return nil
+	}
+
+	var errors []error
+
+	// no validation rules for InstanceId
+
+	// no validation rules for Connector
+
+	if all {
+		switch v := interface{}(m.GetProperties()).(type) {
+		case interface{ ValidateAll() error }:
+			if err := v.ValidateAll(); err != nil {
+				errors = append(errors, SendTestEmailRequestValidationError{
+					field:  "Properties",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		case interface{ Validate() error }:
+			if err := v.Validate(); err != nil {
+				errors = append(errors, SendTestEmailRequestValidationError{
+					field:  "Properties",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		}
+	} else if v, ok := interface{}(m.GetProperties()).(interface{ Validate() error }); ok {
+		if err := v.Validate(); err != nil {
+			return SendTestEmailRequestValidationError{
+				field:  "Properties",
+				reason: "embedded message failed validation",
+				cause:  err,
+			}
+		}
+	}
+
+	// no validation rules for To
+
+	if len(errors) > 0 {
+		return SendTestEmailRequestMultiError(errors)
+	}
+
+	return nil
+}
+
+// SendTestEmailRequestMultiError is an error wrapping multiple validation
+// errors returned by SendTestEmailRequest.ValidateAll() if the designated
+// constraints aren't met.
+type SendTestEmailRequestMultiError []error
+
+// Error returns a concatenation of all the error messages it wraps.
+func (m SendTestEmailRequestMultiError) Error() string {
+	var msgs []string
+	for _, err := range m {
+		msgs = append(msgs, err.Error())
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// AllErrors returns a list of validation violation errors.
+func (m SendTestEmailRequestMultiError) AllErrors() []error { return m }
+
+// SendTestEmailRequestValidationError is the validation error returned by
+// SendTestEmailRequest.Validate if the designated constraints aren't met.
+type SendTestEmailRequestValidationError struct {
+	field  string
+	reason string
+	cause  error
+	key    bool
+}
+
+// Field function returns field value.
+func (e SendTestEmailRequestValidationError) Field() string { return e.field }
+
+// Reason function returns reason value.
+func (e SendTestEmailRequestValidationError) Reason() string { return e.reason }
+
+// Cause function returns cause value.
+func (e SendTestEmailRequestValidationError) Cause() error { return e.cause }
+
+// Key function returns key value.
+func (e SendTestEmailRequestValidationError) Key() bool { return e.key }
+
+// ErrorName returns error name.
+func (e SendTestEmailRequestValidationError) ErrorName() string {
+	return "SendTestEmailRequestValidationError"
+}
+
+// Error satisfies the builtin error interface
+func (e SendTestEmailRequestValidationError) Error() string {
+	cause := ""
+	if e.cause != nil {
+		cause = fmt.Sprintf(" | caused by: %v", e.cause)
+	}
+
+	key := ""
+	if e.key {
+		key = "key for "
+	}
+
+	return fmt.Sprintf(
+		"invalid %sSendTestEmailRequest.%s: %s%s",
+		key,
+		e.field,
+		e.reason,
+		cause)
+}
+
+var _ error = SendTestEmailRequestValidationError{}
+
+var _ interface {
+	Field() string
+	Reason() string
+	Key() bool
+	Cause() error
+	ErrorName() string
+} = SendTestEmailRequestValidationError{}
+
+// Validate checks the field values on SendTestEmailResponse with the rules
+// defined in the proto definition for this message. If any rules are
+// violated, the first error encountered is returned, or nil if there are no violations.
+func (m *SendTestEmailResponse) Validate() error {
+	return m.validate(false)
+}
+
+// ValidateAll checks the field values on SendTestEmailResponse with the rules
+// defined in the proto definition for this message. If any rules are
+// violated, the result is a list of violation errors wrapped in
+// SendTestEmailResponseMultiError, or nil if none found.
+func (m *SendTestEmailResponse) ValidateAll() error {
+	return m.validate(true)
+}
+
+func (m *SendTestEmailResponse) validate(all bool) error {
+	if m == nil {
+		return nil
+	}
+
+	var errors []error
+
+	// no validation rules for Accepted
+
+	// no validation rules for Host
+
+	// no validation rules for LatencyMs
+
+	// no validation rules for FailedStep
+
+	// no validation rules for ErrorMessage
+
+	// no validation rules for FromDomain
+
+	if all {
+		switch v := interface{}(m.GetSpf()).(type) {
+		case interface{ ValidateAll() error }:
+			if err := v.ValidateAll(); err != nil {
+				errors = append(errors, SendTestEmailResponseValidationError{
+					field:  "Spf",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		case interface{ Validate() error }:
+			if err := v.Validate(); err != nil {
+				errors = append(errors, SendTestEmailResponseValidationError{
+					field:  "Spf",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		}
+	} else if v, ok := interface{}(m.GetSpf()).(interface{ Validate() error }); ok {
+		if err := v.Validate(); err != nil {
+			return SendTestEmailResponseValidationError{
+				field:  "Spf",
+				reason: "embedded message failed validation",
+				cause:  err,
+			}
+		}
+	}
+
+	if all {
+		switch v := interface{}(m.GetDmarc()).(type) {
+		case interface{ ValidateAll() error }:
+			if err := v.ValidateAll(); err != nil {
+				errors = append(errors, SendTestEmailResponseValidationError{
+					field:  "Dmarc",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		case interface{ Validate() error }:
+			if err := v.Validate(); err != nil {
+				errors = append(errors, SendTestEmailResponseValidationError{
+					field:  "Dmarc",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		}
+	} else if v, ok := interface{}(m.GetDmarc()).(interface{ Validate() error }); ok {
+		if err := v.Validate(); err != nil {
+			return SendTestEmailResponseValidationError{
+				field:  "Dmarc",
+				reason: "embedded message failed validation",
+				cause:  err,
+			}
+		}
+	}
+
+	if len(errors) > 0 {
+		return SendTestEmailResponseMultiError(errors)
+	}
+
+	return nil
+}
+
+// SendTestEmailResponseMultiError is an error wrapping multiple validation
+// errors returned by SendTestEmailResponse.ValidateAll() if the designated
+// constraints aren't met.
+type SendTestEmailResponseMultiError []error
+
+// Error returns a concatenation of all the error messages it wraps.
+func (m SendTestEmailResponseMultiError) Error() string {
+	var msgs []string
+	for _, err := range m {
+		msgs = append(msgs, err.Error())
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// AllErrors returns a list of validation violation errors.
+func (m SendTestEmailResponseMultiError) AllErrors() []error { return m }
+
+// SendTestEmailResponseValidationError is the validation error returned by
+// SendTestEmailResponse.Validate if the designated constraints aren't met.
+type SendTestEmailResponseValidationError struct {
+	field  string
+	reason string
+	cause  error
+	key    bool
+}
+
+// Field function returns field value.
+func (e SendTestEmailResponseValidationError) Field() string { return e.field }
+
+// Reason function returns reason value.
+func (e SendTestEmailResponseValidationError) Reason() string { return e.reason }
+
+// Cause function returns cause value.
+func (e SendTestEmailResponseValidationError) Cause() error { return e.cause }
+
+// Key function returns key value.
+func (e SendTestEmailResponseValidationError) Key() bool { return e.key }
+
+// ErrorName returns error name.
+func (e SendTestEmailResponseValidationError) ErrorName() string {
+	return "SendTestEmailResponseValidationError"
+}
+
+// Error satisfies the builtin error interface
+func (e SendTestEmailResponseValidationError) Error() string {
+	cause := ""
+	if e.cause != nil {
+		cause = fmt.Sprintf(" | caused by: %v", e.cause)
+	}
+
+	key := ""
+	if e.key {
+		key = "key for "
+	}
+
+	return fmt.Sprintf(
+		"invalid %sSendTestEmailResponse.%s: %s%s",
+		key,
+		e.field,
+		e.reason,
+		cause)
+}
+
+var _ error = SendTestEmailResponseValidationError{}
+
+var _ interface {
+	Field() string
+	Reason() string
+	Key() bool
+	Cause() error
+	ErrorName() string
+} = SendTestEmailResponseValidationError{}
+
+// Validate checks the field values on SPFCheck with the rules defined in the
+// proto definition for this message. If any rules are violated, the first
+// error encountered is returned, or nil if there are no violations.
+func (m *SPFCheck) Validate() error {
+	return m.validate(false)
+}
+
+// ValidateAll checks the field values on SPFCheck with the rules defined in
+// the proto definition for this message. If any rules are violated, the
+// result is a list of violation errors wrapped in SPFCheckMultiError, or nil
+// if none found.
+func (m *SPFCheck) ValidateAll() error {
+	return m.validate(true)
+}
+
+func (m *SPFCheck) validate(all bool) error {
+	if m == nil {
+		return nil
+	}
+
+	var errors []error
+
+	// no validation rules for Record
+
+	// no validation rules for ExpectedInclude
+
+	// no validation rules for IncludesExpected
+
+	// no validation rules for ErrorMessage
+
+	if len(errors) > 0 {
+		return SPFCheckMultiError(errors)
+	}
+
+	return nil
+}
+
+// SPFCheckMultiError is an error wrapping multiple validation errors returned
+// by SPFCheck.ValidateAll() if the designated constraints aren't met.
+type SPFCheckMultiError []error
+
+// Error returns a concatenation of all the error messages it wraps.
+func (m SPFCheckMultiError) Error() string {
+	var msgs []string
+	for _, err := range m {
+		msgs = append(msgs, err.Error())
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// AllErrors returns a list of validation violation errors.
+func (m SPFCheckMultiError) AllErrors() []error { return m }
+
+// SPFCheckValidationError is the validation error returned by
+// SPFCheck.Validate if the designated constraints aren't met.
+type SPFCheckValidationError struct {
+	field  string
+	reason string
+	cause  error
+	key    bool
+}
+
+// Field function returns field value.
+func (e SPFCheckValidationError) Field() string { return e.field }
+
+// Reason function returns reason value.
+func (e SPFCheckValidationError) Reason() string { return e.reason }
+
+// Cause function returns cause value.
+func (e SPFCheckValidationError) Cause() error { return e.cause }
+
+// Key function returns key value.
+func (e SPFCheckValidationError) Key() bool { return e.key }
+
+// ErrorName returns error name.
+func (e SPFCheckValidationError) ErrorName() string { return "SPFCheckValidationError" }
+
+// Error satisfies the builtin error interface
+func (e SPFCheckValidationError) Error() string {
+	cause := ""
+	if e.cause != nil {
+		cause = fmt.Sprintf(" | caused by: %v", e.cause)
+	}
+
+	key := ""
+	if e.key {
+		key = "key for "
+	}
+
+	return fmt.Sprintf(
+		"invalid %sSPFCheck.%s: %s%s",
+		key,
+		e.field,
+		e.reason,
+		cause)
+}
+
+var _ error = SPFCheckValidationError{}
+
+var _ interface {
+	Field() string
+	Reason() string
+	Key() bool
+	Cause() error
+	ErrorName() string
+} = SPFCheckValidationError{}
+
+// Validate checks the field values on DMARCCheck with the rules defined in the
+// proto definition for this message. If any rules are violated, the first
+// error encountered is returned, or nil if there are no violations.
+func (m *DMARCCheck) Validate() error {
+	return m.validate(false)
+}
+
+// ValidateAll checks the field values on DMARCCheck with the rules defined in
+// the proto definition for this message. If any rules are violated, the
+// result is a list of violation errors wrapped in DMARCCheckMultiError, or
+// nil if none found.
+func (m *DMARCCheck) ValidateAll() error {
+	return m.validate(true)
+}
+
+func (m *DMARCCheck) validate(all bool) error {
+	if m == nil {
+		return nil
+	}
+
+	var errors []error
+
+	// no validation rules for Domain
+
+	// no validation rules for Record
+
+	// no validation rules for Policy
+
+	// no validation rules for ErrorMessage
+
+	if len(errors) > 0 {
+		return DMARCCheckMultiError(errors)
+	}
+
+	return nil
+}
+
+// DMARCCheckMultiError is an error wrapping multiple validation errors
+// returned by DMARCCheck.ValidateAll() if the designated constraints aren't met.
+type DMARCCheckMultiError []error
+
+// Error returns a concatenation of all the error messages it wraps.
+func (m DMARCCheckMultiError) Error() string {
+	var msgs []string
+	for _, err := range m {
+		msgs = append(msgs, err.Error())
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// AllErrors returns a list of validation violation errors.
+func (m DMARCCheckMultiError) AllErrors() []error { return m }
+
+// DMARCCheckValidationError is the validation error returned by
+// DMARCCheck.Validate if the designated constraints aren't met.
+type DMARCCheckValidationError struct {
+	field  string
+	reason string
+	cause  error
+	key    bool
+}
+
+// Field function returns field value.
+func (e DMARCCheckValidationError) Field() string { return e.field }
+
+// Reason function returns reason value.
+func (e DMARCCheckValidationError) Reason() string { return e.reason }
+
+// Cause function returns cause value.
+func (e DMARCCheckValidationError) Cause() error { return e.cause }
+
+// Key function returns key value.
+func (e DMARCCheckValidationError) Key() bool { return e.key }
+
+// ErrorName returns error name.
+func (e DMARCCheckValidationError) ErrorName() string { return "DMARCCheckValidationError" }
+
+// Error satisfies the builtin error interface
+func (e DMARCCheckValidationError) Error() string {
+	cause := ""
+	if e.cause != nil {
+		cause = fmt.Sprintf(" | caused by: %v", e.cause)
+	}
+
+	key := ""
+	if e.key {
+		key = "key for "
+	}
+
+	return fmt.Sprintf(
+		"invalid %sDMARCCheck.%s: %s%s",
+		key,
+		e.field,
+		e.reason,
+		cause)
+}
+
+var _ error = DMARCCheckValidationError{}
+
+var _ interface {
+	Field() string
+	Reason() string
+	Key() bool
+	Cause() error
+	ErrorName() string
+} = DMARCCheckValidationError{}
+
 // Validate checks the field values on Conversation with the rules defined in
 // the proto definition for this message. If any rules are violated, the first
 // error encountered is returned, or nil if there are no violations.
