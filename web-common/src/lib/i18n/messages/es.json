@@ -895,6 +895,7 @@
   "canvas_text_size_label": "Tamaño del texto",
   "canvas_text_size_large": "Grande",
   "canvas_text_size_medium": "Mediano",
+  "canvas_text_size_medium_default": "Mediano (predeterminado)",
   "canvas_text_size_small": "Pequeño",
   "canvas_text_size_xlarge": "Extragrande",
   "canvas_time_and_filters_tab": "Tiempo y filtros",

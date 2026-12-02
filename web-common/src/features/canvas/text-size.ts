@@ -51,11 +51,20 @@ export function textScaleStyle(scale: number): string | undefined {
 /**
  * The presets as select options, smallest first.
  * Built per call, so that the labels follow the active locale.
+ * With `markDefault`, medium's label says that it is the default,
+ * for the canvas's select. A component's select has "Canvas default" instead.
  */
-export function textSizeOptions(): { value: TextSize; label: string }[] {
+export function textSizeOptions(
+  markDefault = false,
+): { value: TextSize; label: string }[] {
   return [
     { value: "small", label: m.canvas_text_size_small() },
-    { value: "medium", label: m.canvas_text_size_medium() },
+    {
+      value: "medium",
+      label: markDefault
+        ? m.canvas_text_size_medium_default()
+        : m.canvas_text_size_medium(),
+    },
     { value: "large", label: m.canvas_text_size_large() },
     { value: "xlarge", label: m.canvas_text_size_xlarge() },
   ];

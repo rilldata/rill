@@ -895,6 +895,7 @@
   "canvas_text_size_label": "텍스트 크기",
   "canvas_text_size_large": "크게",
   "canvas_text_size_medium": "보통",
+  "canvas_text_size_medium_default": "보통 (기본값)",
   "canvas_text_size_small": "작게",
   "canvas_text_size_xlarge": "매우 크게",
   "canvas_time_and_filters_tab": "시간 및 필터",

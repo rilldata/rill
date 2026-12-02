@@ -227,20 +227,6 @@
         }}
       />
     </div>
-    <div class="page-param">
-      <Select
-        id="canvas-text-size"
-        label={m.canvas_text_size_label()}
-        tooltip={m.canvas_text_size_hint()}
-        options={textSizeOptions()}
-        value={textSize}
-        full
-        size="sm"
-        sameWidth
-        fontSize={12}
-        onChange={updateTextSize}
-      />
-    </div>
     <div class="page-param flex flex-col gap-y-2">
       <div
         class="flex items-center justify-between {showFilterBar ? 'pb-1' : ''}"
@@ -308,7 +294,7 @@
         </div>
       {/if}
     </div>
-    <div class="page-param">
+    <div class="page-param flex flex-col gap-y-3">
       <ThemeInput
         small
         {theme}
@@ -334,6 +320,18 @@
             },
           });
         }}
+      />
+      <Select
+        id="canvas-text-size"
+        label={m.canvas_text_size_label()}
+        tooltip={m.canvas_text_size_hint()}
+        options={textSizeOptions(true)}
+        value={textSize}
+        full
+        size="sm"
+        sameWidth
+        fontSize={12}
+        onChange={updateTextSize}
       />
     </div>
   {:else if currentTab === "defaults"}
