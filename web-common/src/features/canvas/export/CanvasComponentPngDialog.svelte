@@ -9,6 +9,7 @@
     controlText,
   } from "@rilldata/web-common/features/canvas/controls/control-labels";
   import { hideBorder } from "@rilldata/web-common/features/canvas/layout-util";
+  import { textScaleStyle } from "@rilldata/web-common/features/canvas/text-size";
   import ReadonlyFilters from "@rilldata/web-common/features/dashboards/filters/ReadonlyFilters.svelte";
   import ThemeProvider from "@rilldata/web-common/features/dashboards/ThemeProvider.svelte";
   import { EmbedStore } from "@rilldata/web-common/features/embeds/embed-store";
@@ -73,6 +74,7 @@
       .map((c) => c.control.target ?? ""),
   );
   let spec = $derived(component.specStore);
+  let textScale = $derived(component.textScale);
 
   let includeHeader = $state(true);
   let downloading = $state(false);
@@ -197,6 +199,7 @@
                   <article
                     class="size-full flex flex-col bg-surface-card overflow-hidden rounded-sm"
                     class:bordered={allowBorder}
+                    style:--text-scale={textScaleStyle($textScale)}
                   >
                     <component.component {component} editable={false} />
                   </article>

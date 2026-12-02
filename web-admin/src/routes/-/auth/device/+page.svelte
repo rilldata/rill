@@ -1,5 +1,14 @@
 <script lang="ts">
-  import { ADMIN_URL } from "@rilldata/web-admin/client/http-client";
+  import {
+    ADMIN_URL,
+    CANONICAL_ADMIN_URL,
+  } from "@rilldata/web-admin/client/http-client";
+  import {
+    buildDeviceConfirmationURL,
+    getSafeRedirectURL,
+    isValidUserCode,
+  } from "@rilldata/web-admin/features/authentication/auth-flow-utils";
+  import { createDeliberateActionGate } from "@rilldata/web-admin/features/authentication/deliberate-action-gate";
   import CtaButton from "@rilldata/web-common/components/calls-to-action/CTAButton.svelte";
   import CtaContentContainer from "@rilldata/web-common/components/calls-to-action/CTAContentContainer.svelte";
   import CtaLayoutContainer from "@rilldata/web-common/components/calls-to-action/CTALayoutContainer.svelte";
@@ -11,25 +20,43 @@
 
   $: ({ user } = data);
 
+  // Confirm only works once the user has had time to see this page (see createDeliberateActionGate).
+  const canConfirm = createDeliberateActionGate();
+
   let actionTaken = false;
   let successMsg = "";
   let errorMsg = "";
   const urlParams = new URLSearchParams(window.location.search);
-  const redirectURL = urlParams.get("redirect");
-  const userCode = urlParams.get("user_code");
+  const redirectURL = getRedirectURL(urlParams.get("redirect"));
+  // Only act on codes in the format the admin service issues.
+  const rawUserCode = urlParams.get("user_code");
+  const userCode = isValidUserCode(rawUserCode) ? rawUserCode : undefined;
+
+  // Only follow redirects to Rill's own frontend and admin service.
+  function getRedirectURL(redirect: string | null) {
+    if (!redirect) return undefined;
+    try {
+      // Older CLIs encode the redirect before sending it, so it arrives encoded twice.
+      redirect = decodeURIComponent(redirect);
+    } catch {
+      return undefined;
+    }
+    return getSafeRedirectURL(redirect, [
+      window.location.origin,
+      ADMIN_URL,
+      CANONICAL_ADMIN_URL,
+    ]);
+  }
 
   function confirmUserCode() {
-    fetch(
-      ADMIN_URL +
-        `/auth/oauth/device?user_code=${userCode}&code_confirmed=true`,
-      {
-        method: "POST",
-        credentials: "include",
-      },
-    ).then((response) => {
+    if (!userCode) return;
+    fetch(buildDeviceConfirmationURL(ADMIN_URL, userCode, true), {
+      method: "POST",
+      credentials: "include",
+    }).then((response) => {
       if (response.ok) {
-        if (redirectURL && redirectURL !== "") {
-          window.location.href = decodeURIComponent(redirectURL);
+        if (redirectURL) {
+          window.location.href = redirectURL;
         } else {
           successMsg = m.auth_device_code_confirmed();
         }
@@ -48,14 +75,11 @@
   }
 
   function rejectUserCode() {
-    fetch(
-      ADMIN_URL +
-        `/auth/oauth/device?user_code=${userCode}&code_confirmed=false`,
-      {
-        method: "POST",
-        credentials: "include",
-      },
-    ).then((response) => {
+    if (!userCode) return;
+    fetch(buildDeviceConfirmationURL(ADMIN_URL, userCode, false), {
+      method: "POST",
+      credentials: "include",
+    }).then((response) => {
       if (response.ok) {
         errorMsg = m.auth_device_code_rejected();
       } else {
@@ -82,34 +106,41 @@
     <h1 class="text-xl font-normal text-fg-primary">
       {m.auth_authorize_rill_cli()}
     </h1>
-    <p class="text-base text-fg-secondary text-center">
-      {m.auth_authenticating_as({ email: user.email })}<br
-      />{m.auth_confirm_code_displayed()}
-    </p>
-    <div
-      class="px-2 py-1 rounded-sm text-4xl tracking-widest bg-gray-100 text-fg-primary mb-5 font-mono"
-    >
-      {userCode}
-    </div>
+    {#if userCode}
+      <p class="text-base text-fg-secondary text-center">
+        {m.auth_authenticating_as({ email: user.email })}<br
+        />{m.auth_confirm_code_displayed()}
+      </p>
+      <div
+        class="px-2 py-1 rounded-sm text-4xl tracking-widest bg-gray-100 text-fg-primary mb-5 font-mono"
+      >
+        {userCode}
+      </div>
 
-    <div class="flex flex-col gap-y-4 w-[400px]">
-      <CtaButton
-        variant="primary"
-        onClick={() => {
-          actionTaken = true;
-          confirmUserCode();
-        }}
-        disabled={actionTaken}>{m.auth_confirm_code()}</CtaButton
-      >
-      <CtaButton
-        variant="secondary"
-        onClick={() => {
-          actionTaken = true;
-          rejectUserCode();
-        }}
-        disabled={actionTaken}>{m.common_cancel()}</CtaButton
-      >
-    </div>
+      <div class="flex flex-col gap-y-4 w-[400px]">
+        <CtaButton
+          variant="primary"
+          onClick={() => {
+            actionTaken = true;
+            confirmUserCode();
+          }}
+          disabled={actionTaken || !$canConfirm}
+          >{m.auth_confirm_code()}</CtaButton
+        >
+        <CtaButton
+          variant="secondary"
+          onClick={() => {
+            actionTaken = true;
+            rejectUserCode();
+          }}
+          disabled={actionTaken}>{m.common_cancel()}</CtaButton
+        >
+      </div>
+    {:else}
+      <p class="text-base text-fg-secondary text-center">
+        {m.auth_device_code_invalid()}
+      </p>
+    {/if}
 
     {#if successMsg}
       <p class="text-md text-green-700 font-bold mb-6">{successMsg}</p>

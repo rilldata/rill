@@ -490,6 +490,9 @@ export interface V1CanvasSpec {
   gapX?: number;
   /** Vertical gap in pixels of the canvas. */
   gapY?: number;
+  /** Size preset for the text of the canvas's components: "small", "medium", "large" or "xlarge".
+Empty means the default, "medium". A component's own "text_size" renderer property takes precedence. */
+  textSize?: string;
   /** Name of the theme to use. Only one of theme and embedded_theme can be set. */
   theme?: string;
   embeddedTheme?: V1ThemeSpec;
@@ -646,16 +649,6 @@ export interface V1ColumnTopKRequest {
   priority?: number;
 }
 
-export interface V1CompleteResponse {
-  conversationId?: string;
-  messages?: V1Message[];
-}
-
-export interface V1CompleteStreamingResponse {
-  conversationId?: string;
-  message?: V1Message;
-}
-
 export interface V1Component {
   spec?: V1ComponentSpec;
   state?: V1ComponentState;
@@ -745,24 +738,6 @@ export interface V1MCPTool {
 export interface V1ConnectorV2 {
   spec?: V1ConnectorSpec;
   state?: V1ConnectorState;
-}
-
-export interface V1ContentBlock {
-  text?: string;
-  toolCall?: V1ToolCall;
-  toolResult?: V1ToolResult;
-  reasoning?: V1Reasoning;
-}
-
-export interface V1Conversation {
-  id?: string;
-  ownerId?: string;
-  title?: string;
-  userAgent?: string;
-  createdOn?: string;
-  updatedOn?: string;
-  /** NOTE: Deprecated. */
-  messages?: V1Message[];
 }
 
 export interface V1ConvertExpressionToMetricsSQLResponse {
@@ -1096,10 +1071,6 @@ export const V1FileEvent = {
   FILE_EVENT_DELETE: "FILE_EVENT_DELETE",
 } as const;
 
-export interface V1ForkConversationResponse {
-  conversationId?: string;
-}
-
 export interface V1GenerateCanvasFileResponse {
   /** Indicates if AI-based generation succeeded. If it failed, it falls back to the simpler heuristic approach. */
   aiSucceeded?: boolean;
@@ -1126,71 +1097,6 @@ export type V1GenerateResolverResponseResolverProperties = {
 export interface V1GenerateResolverResponse {
   resolver?: string;
   resolverProperties?: V1GenerateResolverResponseResolverProperties;
-}
-
-export interface V1GetAIMessageResponse {
-  message?: V1Message;
-  result?: V1Message;
-}
-
-/** AIMemory is a short preference or fact the AI has learned about the current user in an instance. */
-export interface V1AIMemory {
-  id?: string;
-  content?: string;
-  /** The agent the memory applies to: "analyst_agent" or "developer_agent". Empty when it applies to every agent.
-The AI scopes what it learns to the agent that learned it; the user chooses the agent for memories they add themselves. */
-  agent?: string;
-  /** The conversation the memory was learned from. Empty for memories the user added themselves. */
-  sourceConversationId?: string;
-  createdOn?: string;
-  updatedOn?: string;
-}
-
-export interface V1ListAIMemoriesResponse {
-  memories?: V1AIMemory[];
-}
-
-export type RuntimeServiceCreateAIMemoryBody = {
-  content?: string;
-  /** The agent the memory applies to: "analyst_agent" or "developer_agent". Empty for every agent. */
-  agent?: string;
-};
-
-export interface V1CreateAIMemoryResponse {
-  memory?: V1AIMemory;
-}
-
-export type RuntimeServiceUpdateAIMemoryBody = {
-  content?: string;
-  /** The agent the memory applies to: "analyst_agent" or "developer_agent". Empty for every agent. */
-  agent?: string;
-};
-
-export interface V1UpdateAIMemoryResponse {
-  memory?: V1AIMemory;
-}
-
-export interface V1DeleteAIMemoryResponse {
-  [key: string]: unknown;
-}
-
-export interface V1GetAIMemorySettingsResponse {
-  /** False if the user has turned memory off. Memories are then neither used nor updated, but can still be managed. */
-  enabled?: boolean;
-}
-
-export type RuntimeServiceUpdateAIMemorySettingsBody = {
-  enabled?: boolean;
-};
-
-export interface V1UpdateAIMemorySettingsResponse {
-  [key: string]: unknown;
-}
-
-export interface V1GetConversationResponse {
-  conversation?: V1Conversation;
-  messages?: V1Message[];
-  isOwner?: boolean;
 }
 
 export interface V1GetExploreResponse {
@@ -1334,10 +1240,6 @@ export interface V1ListBucketsResponse {
   buckets?: string[];
 }
 
-export interface V1ListConversationsResponse {
-  conversations?: V1Conversation[];
-}
-
 export interface V1ListDatabaseSchemasResponse {
   databaseSchemas?: V1DatabaseSchemaInfo[];
   nextPageToken?: string;
@@ -1378,10 +1280,6 @@ export interface V1ListTablesResponse {
   nextPageToken?: string;
 }
 
-export interface V1ListToolsResponse {
-  tools?: V1Tool[];
-}
-
 export interface V1Log {
   level?: V1LogLevel;
   time?: string;
@@ -1404,20 +1302,6 @@ export const V1LogLevel = {
 export interface V1MapType {
   keyType?: Runtimev1Type;
   valueType?: Runtimev1Type;
-}
-
-export interface V1Message {
-  id?: string;
-  parentId?: string;
-  createdOn?: string;
-  updatedOn?: string;
-  index?: number;
-  role?: string;
-  type?: string;
-  tool?: string;
-  contentType?: string;
-  contentData?: string;
-  content?: V1ContentBlock[];
 }
 
 export interface V1MetricsView {
@@ -2202,19 +2086,6 @@ export const V1ReconcileStatus = {
   RECONCILE_STATUS_RUNNING: "RECONCILE_STATUS_RUNNING",
 } as const;
 
-/**
- * The model's reasoning before its text or tool calls.
-Some providers (e.g. Claude) require it to be passed back unmodified within a tool call loop.
- */
-export interface V1Reasoning {
-  /** Readable reasoning. Often empty, since providers may omit it or return a summary. */
-  text?: string;
-  /** Opaque provider signature that lets the provider verify the reasoning. */
-  signature?: string;
-  /** Opaque encrypted reasoning, set instead of text and signature when the provider redacts the reasoning. */
-  redactedData?: string;
-}
-
 export interface V1RefreshModelTrigger {
   /** The model to refresh. */
   model?: string;
@@ -2486,10 +2357,6 @@ export interface V1SecurityRuleTransitiveAccess {
   resource?: V1ResourceName;
 }
 
-export interface V1ShareConversationResponse {
-  [key: string]: unknown;
-}
-
 export interface V1Source {
   spec?: V1SourceSpec;
   state?: V1SourceState;
@@ -2741,31 +2608,6 @@ export interface V1TimeSeriesValue {
   records?: V1TimeSeriesValueRecords;
 }
 
-export type V1ToolMeta = { [key: string]: unknown };
-
-export interface V1Tool {
-  name?: string;
-  displayName?: string;
-  description?: string;
-  meta?: V1ToolMeta;
-  inputSchema?: string;
-  outputSchema?: string;
-}
-
-export type V1ToolCallInput = { [key: string]: unknown };
-
-export interface V1ToolCall {
-  id?: string;
-  name?: string;
-  input?: V1ToolCallInput;
-}
-
-export interface V1ToolResult {
-  id?: string;
-  content?: string;
-  isError?: boolean;
-}
-
 /**
  * Trace contains trace spans captured during request execution. Used both in successful responses and as gRPC error details when trace=true and the request fails.
  */
@@ -2838,26 +2680,6 @@ export type RuntimeServiceGetInstanceParams = {
   sensitive?: boolean;
 };
 
-export type RuntimeServiceCompleteBody = {
-  /** Conversation ID to continue. If empty, a new conversation is created. */
-  conversationId?: string;
-  /** The prompt to complete. */
-  prompt?: string;
-  /** Optional agent to use for the completion.
-If not set, it will infer an agent based on the prompt and conversation history. */
-  agent?: string;
-  analystAgentContext?: V1AnalystAgentContext;
-  developerAgentContext?: V1DeveloperAgentContext;
-  feedbackAgentContext?: V1FeedbackAgentContext;
-  /**
-   * Deprecated: no longer read by the server. The agents learn what the user is viewing from the analyst and developer contexts.
-   * @deprecated
-   */
-  uiPagePath?: string;
-  /** Optional visible, enabled, uniquely-addressable browser actions. */
-  uiActions?: V1UIAction[];
-};
-
 export type RuntimeServiceCompleteStreamingBody = {
   /** Conversation ID to continue. If empty, a new conversation is created. */
   conversationId?: string;
@@ -2876,27 +2698,6 @@ If not set, it will infer an agent based on the prompt and conversation history.
   uiPagePath?: string;
   /** Optional visible, enabled, uniquely-addressable browser actions. */
   uiActions?: V1UIAction[];
-};
-
-export type RuntimeServiceCompleteStreaming200 = {
-  result?: V1CompleteStreamingResponse;
-  error?: RpcStatus;
-};
-
-export type RuntimeServiceListConversationsParams = {
-  /**
-   * Optional search pattern for filtering by user agent.
-   */
-  userAgentPattern?: string;
-};
-
-export type RuntimeServiceForkConversationBody = { [key: string]: unknown };
-
-export type RuntimeServiceShareConversationBody = {
-  /** optional message ID up to which to share otherwise share all current messages
-only valid conversation having last message of "result" type from "router" agent till until this message ID will be shared.npm
-It supports a special value of "none" to unshare the conversation. */
-  untilMessageId?: string;
 };
 
 export type ConnectorServiceListBucketsParams = {

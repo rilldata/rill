@@ -3,6 +3,7 @@
   Shows the chart visualization with expandable request/response details.
 -->
 <script lang="ts">
+  import type { Tool } from "@rilldata/web-common/proto/gen/rill/ai/v1/ai_pb";
   import { page } from "$app/stores";
   import { ChartContainer } from "@rilldata/web-common/features/components/charts";
   import {
@@ -15,12 +16,11 @@
   import { createRuntimeServiceGetInstance } from "@rilldata/web-common/runtime-client";
   import { useRuntimeClient } from "@rilldata/web-common/runtime-client/v2";
   import { readable } from "svelte/store";
-  import type { V1Tool } from "../../../../../runtime-client";
   import ToolCall from "../tools/ToolCall.svelte";
   import type { ChartBlock } from "./chart-block";
 
   export let block: ChartBlock;
-  export let tools: V1Tool[] | undefined = undefined;
+  export let tools: Tool[] | undefined = undefined;
 
   const runtimeClient = useRuntimeClient();
 

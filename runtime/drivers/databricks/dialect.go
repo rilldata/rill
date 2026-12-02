@@ -29,6 +29,14 @@ func DatabricksEscapeIdentifier(ident string) string {
 	return fmt.Sprintf("`%s`", strings.ReplaceAll(ident, "`", "``"))
 }
 
+// EscapeStringValue quotes s as a Databricks string literal, which processes backslash escapes.
+// Quotes are backslash escaped since two adjacent quotes end one literal and start another instead of escaping a quote.
+func (d *dialect) EscapeStringValue(s string) string {
+	return "'" + stringValueEscaper.Replace(s) + "'"
+}
+
+var stringValueEscaper = strings.NewReplacer(`\`, `\\`, `'`, `\'`)
+
 func (d *dialect) SafeDivideExpression(numExpr, denExpr string) string {
 	return fmt.Sprintf("TRY_DIVIDE(%s, CAST(%s AS DOUBLE))", numExpr, denExpr)
 }

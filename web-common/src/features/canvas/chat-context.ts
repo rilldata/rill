@@ -3,7 +3,7 @@ import {
   ToolName,
 } from "@rilldata/web-common/features/chat/core/types.ts";
 import type {
-  RuntimeServiceCompleteBody,
+  RuntimeServiceCompleteStreamingBody,
   V1AIPrompt,
   V1AnalystAgentContext,
 } from "@rilldata/web-common/runtime-client";
@@ -70,11 +70,11 @@ function getCanvasSuggestedPrompts(
 
 /**
  * Creates a store that contains the active canvas context sent to the Complete API.
- * It returns RuntimeServiceCompleteBody with V1AnalystAgentContext that is passed to the API.
+ * It returns RuntimeServiceCompleteStreamingBody with V1AnalystAgentContext that is passed to the API.
  */
 function getActiveCanvasContext(
   client: RuntimeClient,
-): Readable<Partial<RuntimeServiceCompleteBody>> {
+): Readable<Partial<RuntimeServiceCompleteStreamingBody>> {
   const instanceId = client.instanceId;
   const canvasNameStore = getCanvasNameStore();
 
