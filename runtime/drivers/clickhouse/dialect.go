@@ -19,9 +19,36 @@ type dialect struct {
 
 var DialectClickhouse drivers.Dialect = func() drivers.Dialect {
 	d := &dialect{}
-	d.BaseDialect = drivers.NewBaseDialect(drivers.DialectNameClickHouse, drivers.DoubleQuotesEscapeIdentifier, drivers.DoubleQuotesEscapeIdentifier)
+	d.BaseDialect = drivers.NewBaseDialect(drivers.DialectNameClickHouse, EscapeIdentifier, EscapeIdentifier)
 	return d
 }()
+
+// EscapeIdentifier quotes an identifier for ClickHouse.
+// Unlike ANSI SQL, ClickHouse processes backslash escapes in quoted identifiers,
+// so backslashes must be escaped too or a trailing backslash would escape the closing quote.
+func EscapeIdentifier(ident string) string {
+	if ident == "" {
+		return ident
+	}
+	return `"` + identifierEscaper.Replace(ident) + `"`
+}
+
+// EscapeStringValue quotes a string literal for ClickHouse.
+// Like EscapeIdentifier, it escapes backslashes since ClickHouse processes backslash escapes in string literals.
+func EscapeStringValue(s string) string {
+	return "'" + stringValueEscaper.Replace(s) + "'"
+}
+
+// Escapers for EscapeIdentifier and EscapeStringValue.
+// They also hex escape '?' and '$' since clickhouse-go substitutes query arguments for '?' and '$1' anywhere in the query text, including inside quotes.
+var (
+	identifierEscaper  = strings.NewReplacer(`\`, `\\`, `"`, `""`, `?`, `\x3F`, `$`, `\x24`)
+	stringValueEscaper = strings.NewReplacer(`\`, `\\`, `'`, `''`, `?`, `\x3F`, `$`, `\x24`)
+)
+
+func (d *dialect) EscapeStringValue(s string) string {
+	return EscapeStringValue(s)
+}
 
 func (d *dialect) GetCastExprForLike() string { return "::Nullable(TEXT)" }
 
@@ -280,10 +307,11 @@ func (d *dialect) LookupSelectExpr(lookupTable, lookupKeyColumn string) (string,
 }
 
 func (d *dialect) LookupExpr(lookupTable, lookupValueColumn, lookupKeyExpr, lookupDefaultExpression string) (string, error) {
+	// dictGet takes the dictionary and attribute names as string literals.
 	if lookupDefaultExpression != "" {
-		return fmt.Sprintf("dictGetOrDefault('%s', '%s', %s, %s)", lookupTable, lookupValueColumn, lookupKeyExpr, lookupDefaultExpression), nil
+		return fmt.Sprintf("dictGetOrDefault(%s, %s, %s, %s)", d.EscapeStringValue(lookupTable), d.EscapeStringValue(lookupValueColumn), lookupKeyExpr, lookupDefaultExpression), nil
 	}
-	return fmt.Sprintf("dictGet('%s', '%s', %s)", lookupTable, lookupValueColumn, lookupKeyExpr), nil
+	return fmt.Sprintf("dictGet(%s, %s, %s)", d.EscapeStringValue(lookupTable), d.EscapeStringValue(lookupValueColumn), lookupKeyExpr), nil
 }
 
 func (d *dialect) SanitizeQueryForLogging(sql string) string {

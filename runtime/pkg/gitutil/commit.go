@@ -82,18 +82,18 @@ func Checkout(repoDir, branch string, force, create bool, startPoint string) err
 
 // CommitAll stages all changes in the working tree and creates a commit with the given message.
 // If pathspec is non-empty, staging and the empty-commit check are scoped to that pathspec.
+// It doesn't stage changes to submodules (see addAll).
 // The commit's author and committer are set to the provided author.
 // Returns the new commit hash, or ErrEmptyCommit if there are no changes to commit.
 func CommitAll(ctx context.Context, path, pathspec, message string, author Signature) (string, error) {
-	addArgs := []string{"add", "--all"}
-	statusArgs := []string{"status", "--porcelain"}
-	if pathspec != "" {
-		addArgs = append(addArgs, "--", pathspec)
-		statusArgs = append(statusArgs, "--", pathspec)
+	err := addAll(ctx, path, pathspec)
+	if err != nil {
+		return "", err
 	}
 
-	if _, err := Run(ctx, path, addArgs...); err != nil {
-		return "", err
+	statusArgs := []string{"status", "--porcelain"}
+	if pathspec != "" {
+		statusArgs = append(statusArgs, "--", pathspec)
 	}
 
 	status, err := Run(ctx, path, statusArgs...)
@@ -228,4 +228,29 @@ func Hash(ctx context.Context, path, ref string) (string, error) {
 		return "", err
 	}
 	return out, nil
+}
+
+// addAll stages all changes, scoped to pathspec if non-empty, excluding submodules:
+// git add runs git status inside each submodule with that submodule's (possibly planted) config, ignoring diff.ignoreSubmodules.
+func addAll(ctx context.Context, path, pathspec string) error {
+	if pathspec == "" {
+		// Add the whole working tree, as `git add --all` without a pathspec does.
+		pathspec = ":/"
+	}
+	args := []string{"add", "--all", "--", pathspec}
+
+	// "top" excludes need root-relative submodule paths, even when path is a subdirectory.
+	out, err := Run(ctx, path, "ls-files", "--stage", "-z", "--full-name", "--", ":/")
+	if err != nil {
+		return err
+	}
+	for entry := range strings.SplitSeq(out, "\x00") {
+		meta, p, ok := strings.Cut(entry, "\t")
+		if ok && strings.HasPrefix(meta, "160000 ") {
+			args = append(args, ":(exclude,literal,top)"+p)
+		}
+	}
+
+	_, err = Run(ctx, path, args...)
+	return err
 }

@@ -1306,9 +1306,9 @@ func (c *connection) InsertUserAuthToken(ctx context.Context, opts *database.Ins
 
 	res := &database.UserAuthToken{}
 	err := c.getDB(ctx).QueryRowxContext(ctx, `
-		INSERT INTO user_auth_tokens (id, secret_hash, user_id, display_name, auth_client_id, representing_user_id, refresh, expires_on)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
-		opts.ID, opts.SecretHash, opts.UserID, opts.DisplayName, opts.AuthClientID, opts.RepresentingUserID, opts.Refresh, opts.ExpiresOn,
+		INSERT INTO user_auth_tokens (id, secret_hash, user_id, display_name, auth_client_id, representing_user_id, refresh, nonce, expires_on)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *`,
+		opts.ID, opts.SecretHash, opts.UserID, opts.DisplayName, opts.AuthClientID, opts.RepresentingUserID, opts.Refresh, opts.Nonce, opts.ExpiresOn,
 	).StructScan(res)
 	if err != nil {
 		return nil, parseErr("auth token", err)
@@ -1975,6 +1975,42 @@ func (c *connection) DeleteAuthorizationCode(ctx context.Context, code string) e
 func (c *connection) DeleteExpiredAuthorizationCodes(ctx context.Context, retention time.Duration) error {
 	_, err := c.getDB(ctx).ExecContext(ctx, "DELETE FROM authorization_codes WHERE expires_on + $1 < now()", retention)
 	return parseErr("authorization code", err)
+}
+
+func (c *connection) FindAuthorizationRequest(ctx context.Context, id string) (*database.AuthorizationRequest, error) {
+	res := &database.AuthorizationRequest{}
+	err := c.getDB(ctx).QueryRowxContext(ctx, "SELECT * FROM authorization_requests WHERE id = $1", id).StructScan(res)
+	if err != nil {
+		return nil, parseErr("authorization request", err)
+	}
+	return res, nil
+}
+
+func (c *connection) InsertAuthorizationRequest(ctx context.Context, opts *database.InsertAuthorizationRequestOptions) (*database.AuthorizationRequest, error) {
+	if err := database.Validate(opts); err != nil {
+		return nil, err
+	}
+
+	res := &database.AuthorizationRequest{}
+	err := c.getDB(ctx).QueryRowxContext(ctx,
+		`INSERT INTO authorization_requests (user_id, client_id, redirect_uri, code_challenge, code_challenge_method, state, expires_on)
+		VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
+		opts.UserID, opts.ClientID, opts.RedirectURI, opts.CodeChallenge, opts.CodeChallengeMethod, opts.State, opts.ExpiresOn,
+	).StructScan(res)
+	if err != nil {
+		return nil, parseErr("authorization request", err)
+	}
+	return res, nil
+}
+
+func (c *connection) DeleteAuthorizationRequest(ctx context.Context, id string) error {
+	res, err := c.getDB(ctx).ExecContext(ctx, "DELETE FROM authorization_requests WHERE id = $1", id)
+	return checkDeleteRow("authorization request", res, err)
+}
+
+func (c *connection) DeleteExpiredAuthorizationRequests(ctx context.Context, retention time.Duration) error {
+	_, err := c.getDB(ctx).ExecContext(ctx, "DELETE FROM authorization_requests WHERE expires_on + $1 < now()", retention)
+	return parseErr("authorization request", err)
 }
 
 func (c *connection) InsertAuthClient(ctx context.Context, displayName, scope string, grantTypes, redirectURIs []string) (*database.AuthClient, error) {
