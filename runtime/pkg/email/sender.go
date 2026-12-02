@@ -125,7 +125,12 @@ func composeMessage(from mail.Address, msg *Message) ([]byte, error) {
 	buf.WriteString("From: " + from.String() + "\r\n")
 	buf.WriteString("To: " + to.String() + "\r\n")
 	if msg.ReplyTo != "" {
-		buf.WriteString("Reply-To: " + (&mail.Address{Address: msg.ReplyTo}).String() + "\r\n")
+		// The address can have a display name, such as "Support <support@example.com>".
+		replyTo, err := mail.ParseAddress(msg.ReplyTo)
+		if err != nil {
+			return nil, fmt.Errorf("invalid reply-to address: %w", err)
+		}
+		buf.WriteString("Reply-To: " + replyTo.String() + "\r\n")
 	}
 	// Q-encoding keeps non-ASCII characters valid and line breaks out of the header.
 	buf.WriteString("Subject: " + mime.QEncoding.Encode("utf-8", msg.Subject) + "\r\n")

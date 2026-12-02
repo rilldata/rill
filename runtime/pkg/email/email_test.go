@@ -381,7 +381,7 @@ func TestComposeMessage(t *testing.T) {
 	// The sender name and reply-to address are set per message, and the subject is encoded
 	raw, err := composeMessage(mail.Address{Name: "Acme Analytics", Address: "noreply@example.com"}, &Message{
 		ToEmail: "jane@example.com",
-		ReplyTo: "support@acme.com",
+		ReplyTo: "Acme Support <support@acme.com>",
 		Subject: "Rapport généré · 1 December\r\nBcc: evil@example.com",
 		HTML:    html,
 	})
@@ -389,7 +389,9 @@ func TestComposeMessage(t *testing.T) {
 	parsed, err := mail.ReadMessage(bytes.NewReader(raw))
 	require.NoError(t, err)
 	require.Equal(t, `"Acme Analytics" <noreply@example.com>`, parsed.Header.Get("From"))
-	require.Equal(t, "<support@acme.com>", parsed.Header.Get("Reply-To"))
+	replyTo, err := mail.ParseAddress(parsed.Header.Get("Reply-To"))
+	require.NoError(t, err)
+	require.Equal(t, &mail.Address{Name: "Acme Support", Address: "support@acme.com"}, replyTo)
 	require.Empty(t, parsed.Header.Get("Bcc"))
 	subject, err := (&mime.WordDecoder{}).DecodeHeader(parsed.Header.Get("Subject"))
 	require.NoError(t, err)
