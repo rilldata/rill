@@ -6,11 +6,13 @@ import { dedupePivotChips } from "@rilldata/web-common/features/dashboards/pivot
 import { fromPivotFormattingParam } from "@rilldata/web-common/features/dashboards/pivot/pivot-formatting-param";
 import { pivotHasSortField } from "@rilldata/web-common/features/dashboards/pivot/pivot-sorting";
 import {
+  PIVOT_TIME_COLUMN_ORDERS,
   PIVOT_TOTALS_ROW_POSITIONS,
   type PivotChipData,
   PivotChipType,
   type PivotState,
   type PivotTableMode,
+  type PivotTimeColumnOrder,
   type PivotTotalsRowPosition,
 } from "@rilldata/web-common/features/dashboards/pivot/types";
 import { SortDirection } from "@rilldata/web-common/features/dashboards/proto-state/derived-types";
@@ -636,6 +638,7 @@ function fromPivotUrlParams(
     showTotalsColumn: true,
     showTotalsRow: true,
     totalsRowPosition: "top",
+    timeColumnOrder: "asc",
     tableMode: "nest",
   };
   const errors: Error[] = [];
@@ -781,6 +784,21 @@ function fromPivotUrlParams(
     } else {
       errors.push(
         getSingleFieldError("pivot totals row position", totalsRowPosition),
+      );
+    }
+  }
+
+  const timeColumnOrder = searchParams.get(
+    ExploreStateURLParams.PivotTimeColumnOrder,
+  );
+  if (timeColumnOrder) {
+    if (
+      PIVOT_TIME_COLUMN_ORDERS.includes(timeColumnOrder as PivotTimeColumnOrder)
+    ) {
+      pivot.timeColumnOrder = timeColumnOrder as PivotTimeColumnOrder;
+    } else {
+      errors.push(
+        getSingleFieldError("pivot time column order", timeColumnOrder),
       );
     }
   }

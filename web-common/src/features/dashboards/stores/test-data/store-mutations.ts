@@ -483,6 +483,10 @@ export const AD_BIDS_PIVOT_TOTALS_ROW_AT_BOTTOM: TestDashboardMutation = () =>
     "bottom",
   );
 
+export const AD_BIDS_PIVOT_TIME_COLUMNS_NEWEST_FIRST: TestDashboardMutation =
+  () =>
+    metricsExplorerStore.setPivotTimeColumnOrder(AD_BIDS_EXPLORE_NAME, "desc");
+
 export const AD_BIDS_FLAT_PIVOT_TABLE: TestDashboardMutation = () =>
   metricsExplorerStore.setPivotTableMode(
     AD_BIDS_EXPLORE_NAME,

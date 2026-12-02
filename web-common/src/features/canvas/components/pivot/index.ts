@@ -16,12 +16,17 @@ import {
   clampColumnWidth,
   type ColumnWidthRole,
 } from "@rilldata/web-common/features/dashboards/pivot/pivot-column-width-utils";
-import { PIVOT_ROW_LIMIT_OPTIONS } from "@rilldata/web-common/features/dashboards/pivot/pivot-constants";
+import {
+  PIVOT_ROW_LIMIT_OPTIONS,
+  pivotTimeColumnOrderOptions,
+} from "@rilldata/web-common/features/dashboards/pivot/pivot-constants";
+import { isTimeDimension } from "@rilldata/web-common/features/dashboards/pivot/pivot-utils";
 import type {
   PivotDataStoreConfig,
   PivotFormatRule,
   PivotMeasureFormatting,
   PivotState,
+  PivotTimeColumnOrder,
   PivotTotalsRowPosition,
 } from "@rilldata/web-common/features/dashboards/pivot/types";
 import type { ExploreState } from "@rilldata/web-common/features/dashboards/stores/explore-state";
@@ -171,6 +176,9 @@ export interface PivotSpec
   hide_totals_row?: boolean;
   hide_totals_col?: boolean;
   totals_row_position?: PivotTotalsRowPosition;
+  // Order of the time values in `col_dimensions`: oldest first (asc, the
+  // default) or newest first (desc). The row sort is set with `sort_by`.
+  time_column_order?: PivotTimeColumnOrder;
   conditional_format?: PivotConditionalFormatSpec[];
   row_limit?: string;
 }
@@ -616,8 +624,13 @@ export class PivotCanvasComponent extends BaseCanvasComponent<
         "measures" in spec ? fieldNames(spec.measures).length : 0;
       const rowDimensionCount =
         "row_dimensions" in spec ? fieldNames(spec.row_dimensions).length : 0;
-      const colDimensionCount =
-        "col_dimensions" in spec ? fieldNames(spec.col_dimensions).length : 0;
+      const colDimensions =
+        "col_dimensions" in spec ? fieldNames(spec.col_dimensions) : [];
+      const colDimensionCount = colDimensions.length;
+      const timeDimension = metricsViewSpec?.timeDimension ?? "";
+      const hasTimeColumns =
+        !!timeDimension &&
+        colDimensions.some((name) => isTimeDimension(name, timeDimension));
 
       // Mirror PivotToolbar: totals only apply when their constituent fields exist.
       const canShowTotalRow = rowDimensionCount > 0 && measureCount > 0;
@@ -646,6 +659,15 @@ export class PivotCanvasComponent extends BaseCanvasComponent<
             type: "multi_fields_format",
             meta: { allowedTypes: ["time", "dimension"] },
             label: m.canvas_column_dimensions_label(),
+          },
+          time_column_order: {
+            type: "select",
+            label: m.canvas_time_column_order_label(),
+            meta: {
+              default: "asc",
+              options: pivotTimeColumnOrderOptions(),
+            },
+            showInUI: hasTimeColumns,
           },
           row_dimensions: {
             type: "multi_fields_format",

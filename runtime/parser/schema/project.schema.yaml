@@ -4089,6 +4089,10 @@ definitions:
         items:
           $ref: '#/definitions/table_field_entry'
         description: Dimensions pivoted into column groups. They span their measure columns, so they take only `name` and `label`; set widths on the measures.
+      time_column_order:
+        type: string
+        enum: ["asc", "desc"]
+        description: Order of the time columns in `col_dimensions`, either "asc" (default, oldest first) or "desc" (newest first). Other column dimensions keep their order by the first measure, and the rows keep their own sort (`sort_by`).
       hide_totals_row:
         type: boolean
         description: Whether to hide the totals row. Defaults to false.

@@ -82,6 +82,7 @@ export function updateExploreSessionStore(
     setIfMissing(ExploreStateURLParams.PivotShowTotalsColumn, "true");
     setIfMissing(ExploreStateURLParams.PivotShowTotalsRow, "true");
     setIfMissing(ExploreStateURLParams.PivotTotalsRowPosition, "top");
+    setIfMissing(ExploreStateURLParams.PivotTimeColumnOrder, "asc");
   }
   // Store the full url for the web view
   setExploreStateForWebView(
