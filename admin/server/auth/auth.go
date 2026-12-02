@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"strings"
 
 	"github.com/coreos/go-oidc/v3/oidc"
@@ -37,6 +38,7 @@ type Authenticator struct {
 	oidc               *oidc.Provider
 	oauth2             oauth2.Config
 	endSessionEndpoint string
+	idTokenCookiePath  string
 }
 
 // NewAuthenticator creates an Authenticator.
@@ -65,6 +67,11 @@ func NewAuthenticator(logger *zap.Logger, adm *admin.Service, cookieStore *cooki
 		Scopes:       []string{oidc.ScopeOpenID, "email", "profile"},
 	}
 
+	idTokenPath, err := idTokenCookiePath(adm.URLs)
+	if err != nil {
+		return nil, err
+	}
+
 	a := &Authenticator{
 		logger:             logger,
 		admin:              adm,
@@ -73,9 +80,21 @@ func NewAuthenticator(logger *zap.Logger, adm *admin.Service, cookieStore *cooki
 		oidc:               oidcProvider,
 		oauth2:             oauth2Config,
 		endSessionEndpoint: claims.EndSessionEndpoint,
+		idTokenCookiePath:  idTokenPath,
 	}
 
 	return a, nil
+}
+
+// idTokenCookiePath returns the path to scope the ID token cookie to: the one authLogoutProvider is served at, so
+// that browsers send the ID token when logging out and not on every other request to the admin service.
+// It is resolved once here, so that a URL we cannot parse fails the startup instead of widening the cookie's scope.
+func idTokenCookiePath(urls *admin.URLs) (string, error) {
+	u, err := url.Parse(urls.AuthLogoutProvider(""))
+	if err != nil {
+		return "", fmt.Errorf("failed to parse the provider logout URL: %w", err)
+	}
+	return u.Path, nil
 }
 
 // issuerURL returns the OIDC issuer for authDomain.

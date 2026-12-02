@@ -31,10 +31,14 @@ func newTestAuthenticator(t *testing.T, authDomain string) *Authenticator {
 	cookieStore.Options.HttpOnly = true
 	cookieStore.Options.SameSite = http.SameSiteLaxMode
 
+	idTokenPath, err := idTokenCookiePath(urls)
+	require.NoError(t, err)
+
 	return &Authenticator{
-		logger:  zap.NewNop(),
-		admin:   &admin.Service{URLs: urls},
-		cookies: cookieStore,
+		logger:            zap.NewNop(),
+		admin:             &admin.Service{URLs: urls},
+		cookies:           cookieStore,
+		idTokenCookiePath: idTokenPath,
 		opts: &AuthenticatorOptions{
 			AuthDomain:   authDomain,
 			AuthClientID: "rill-client",
@@ -174,7 +178,8 @@ func TestIDTokenHint(t *testing.T) {
 
 	// The hint cookie is scoped to the logout path, so what reaches each handler is the browser's decision, not
 	// ours: these two drive the handlers through a cookie jar and let it apply that scope.
-	browser := func(t *testing.T, a *Authenticator) (func(path string), *string) {
+	browser := func(t *testing.T) (login func(rawIDToken string), logout func() string) {
+		a := newAuthenticator(p.URL + "/logout")
 		var token, hint string
 		mux := http.NewServeMux()
 		mux.HandleFunc("/auth/callback", func(w http.ResponseWriter, r *http.Request) {
@@ -188,33 +193,32 @@ func TestIDTokenHint(t *testing.T) {
 		jar, err := cookiejar.New(nil)
 		require.NoError(t, err)
 		client := &http.Client{Jar: jar}
-		return func(path string) {
-			if path == "/auth/callback" {
-				token = idToken(nil, time.Now().Add(5*time.Minute))
-			}
-			if path == "oversized" {
-				token, path = strings.Repeat("x", 5000), "/auth/callback"
-			}
+		get := func(path string) {
 			res, err := client.Get(srv.URL + path)
 			require.NoError(t, err)
 			require.NoError(t, res.Body.Close())
-		}, &hint
+		}
+		return func(rawIDToken string) {
+				token = rawIDToken
+				get("/auth/callback")
+			}, func() string {
+				get("/auth/logout/provider")
+				return hint
+			}
 	}
 
 	t.Run("the browser sends the hint to the logout", func(t *testing.T) {
 		// The positive control: without it, the test below would pass even if the jar never kept a hint at all.
-		get, hint := browser(t, newAuthenticator(p.URL+"/logout"))
-		get("/auth/callback")
-		get("/auth/logout/provider")
-		require.NotEmpty(t, *hint)
+		login, logout := browser(t)
+		login(idToken(nil, time.Now().Add(5*time.Minute)))
+		require.NotEmpty(t, logout())
 	})
 
 	t.Run("a login whose hint does not fit expires the one in the browser", func(t *testing.T) {
-		get, hint := browser(t, newAuthenticator(p.URL+"/logout"))
-		get("/auth/callback") // A login that fits keeps its hint
-		get("oversized")      // A later login whose token does not fit must not leave that hint behind
-		get("/auth/logout/provider")
-		require.Empty(t, *hint, "the logout sent the hint of an earlier provider session")
+		login, logout := browser(t)
+		login(idToken(nil, time.Now().Add(5*time.Minute))) // A login that fits keeps its hint
+		login(strings.Repeat("x", 5000))                   // A later one that does not fit must not leave it behind
+		require.Empty(t, logout(), "the logout sent the hint of an earlier provider session")
 	})
 
 	tests := []struct {

@@ -778,10 +778,7 @@ func (a *Authenticator) takeIDTokenHint(w http.ResponseWriter, r *http.Request) 
 // It copies because cookies.Store.Get may return the store's shared options.
 func (a *Authenticator) idTokenCookieOptions(opts *sessions.Options, expire bool) *sessions.Options {
 	res := *opts
-	res.Path = "/"
-	if u, err := url.Parse(a.admin.URLs.AuthLogoutProvider("")); err == nil {
-		res.Path = u.Path
-	}
+	res.Path = a.idTokenCookiePath
 	if expire {
 		res.MaxAge = -1
 	}
