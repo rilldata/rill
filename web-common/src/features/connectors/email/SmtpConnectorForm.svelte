@@ -14,6 +14,7 @@
   import { EnvEditSession } from "@rilldata/web-common/features/env-management/env-edit-session.ts";
   import { getEnvFileStore } from "@rilldata/web-common/features/env-management/env-file-store.ts";
   import { smtpSchema } from "@rilldata/web-common/features/templates/schemas/smtp";
+  import { navigateToFile } from "@rilldata/web-common/layout/navigation/editor-routing";
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
   import { createRuntimeServiceGetInstance } from "@rilldata/web-common/runtime-client";
   import { useRuntimeClient } from "@rilldata/web-common/runtime-client/v2";
@@ -23,6 +24,7 @@
   import {
     SMTP_PRESETS,
     saveSmtpConnector,
+    setProjectEmailConnector,
     smtpConnectorProperties,
     type SmtpConnectorValues,
     type SmtpPreset,
@@ -63,6 +65,8 @@
   let useForAllEmailsChoice = $state<boolean | null>(null);
   let saving = $state(false);
   let error = $state("");
+  // Set once the connector file is written, so saving again only retries the rill.yaml update.
+  let saved = $state<{ name: string; path: string } | null>(null);
 
   let existingEmailConnector = $derived(
     $instanceQuery.data?.instance?.emailConnector ?? "",
@@ -70,7 +74,7 @@
   let useForAllEmails = $derived(
     useForAllEmailsChoice ?? !existingEmailConnector,
   );
-  let nameError = $derived(validateName(name));
+  let nameError = $derived(saved ? "" : validateName(name));
   let canSave = $derived(
     !nameError &&
       !!values.host.trim() &&
@@ -117,23 +121,33 @@
     saving = true;
     error = "";
     try {
-      // Wait for the first .env pull so the password gets a name that doesn't overwrite an existing secret.
-      await envStore.whenReady();
-      const envEditSession = new EnvEditSession(envStore, name, smtpSchema);
-      await saveSmtpConnector(
-        runtimeClient,
-        queryClient,
-        name,
-        $state.snapshot(values),
-        envEditSession,
-        useForAllEmails,
-      );
-      onClose();
+      if (!saved) {
+        // Wait for the first .env pull so the password gets a name that doesn't overwrite an existing secret.
+        await envStore.whenReady();
+        const envEditSession = new EnvEditSession(envStore, name, smtpSchema);
+        const path = await saveSmtpConnector(
+          runtimeClient,
+          name,
+          $state.snapshot(values),
+          envEditSession,
+        );
+        saved = { name, path };
+      }
+      if (useForAllEmails) {
+        await setProjectEmailConnector(runtimeClient, queryClient, saved.name);
+      }
     } catch (e) {
-      error = e instanceof Error ? e.message : m.smtp_connector_save_failed();
+      const message =
+        e instanceof Error ? e.message : m.smtp_connector_save_failed();
+      error = saved
+        ? m.smtp_connector_default_failed({ name: saved.name, error: message })
+        : message;
+      return;
     } finally {
       saving = false;
     }
+    await navigateToFile(`/${saved.path}`);
+    onClose();
   }
 </script>
 

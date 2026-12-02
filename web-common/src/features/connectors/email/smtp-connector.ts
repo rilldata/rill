@@ -8,7 +8,6 @@ import {
   runtimeServicePutFile,
 } from "../../../runtime-client";
 import type { RuntimeClient } from "../../../runtime-client/v2";
-import { navigateToFile } from "../../../layout/navigation/editor-routing";
 import { getFileAPIPathFromNameAndType } from "../../entity-management/entity-mappers";
 import { EntityType } from "../../entity-management/types";
 
@@ -187,17 +186,15 @@ export function replaceEmailConnectorInYAML(
 }
 
 /**
- * Saves an SMTP connector: writes the password to .env and the connector file,
- * optionally makes it the project's email connector in rill.yaml, and opens the file.
+ * Saves an SMTP connector: writes the password to .env and the connector file.
+ * Returns the path of the connector file.
  */
 export async function saveSmtpConnector(
   client: RuntimeClient,
-  queryClient: QueryClient,
   name: string,
   values: SmtpConnectorValues,
   envEditSession: EnvEditSession,
-  useForAllEmails: boolean,
-): Promise<void> {
+): Promise<string> {
   await maybeInitProject(client);
 
   const yaml = generateSmtpConnectorYAML(values, envEditSession);
@@ -210,23 +207,30 @@ export async function saveSmtpConnector(
     create: true,
     createOnly: true,
   });
+  return path;
+}
 
-  if (useForAllEmails) {
-    const rillYAML = await queryClient.fetchQuery({
-      queryKey: getRuntimeServiceGetFileQueryKey(client.instanceId, {
-        path: "rill.yaml",
-      }),
-      queryFn: () => runtimeServiceGetFile(client, { path: "rill.yaml" }),
-    });
-    await runtimeServicePutFile(client, {
+/**
+ * Makes a connector the project's email connector in rill.yaml, which sends every report and alert email through it.
+ * It's separate from saveSmtpConnector, so it can be retried on its own after the connector is saved.
+ */
+export async function setProjectEmailConnector(
+  client: RuntimeClient,
+  queryClient: QueryClient,
+  name: string,
+): Promise<void> {
+  const rillYAML = await queryClient.fetchQuery({
+    queryKey: getRuntimeServiceGetFileQueryKey(client.instanceId, {
       path: "rill.yaml",
-      blob: replaceEmailConnectorInYAML(rillYAML.blob ?? "", name),
-      create: true,
-      createOnly: false,
-    });
-  }
-
-  await navigateToFile(`/${path}`);
+    }),
+    queryFn: () => runtimeServiceGetFile(client, { path: "rill.yaml" }),
+  });
+  await runtimeServicePutFile(client, {
+    path: "rill.yaml",
+    blob: replaceEmailConnectorInYAML(rillYAML.blob ?? "", name),
+    create: true,
+    createOnly: false,
+  });
 }
 
 /**

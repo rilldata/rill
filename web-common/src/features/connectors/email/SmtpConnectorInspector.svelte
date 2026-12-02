@@ -10,12 +10,13 @@
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
   import {
     createRuntimeServiceGetInstance,
+    V1ReconcileStatus,
     type V1ListResourcesResponse,
     type V1Notifier,
     type V1Resource,
   } from "@rilldata/web-common/runtime-client";
   import { useRuntimeClient } from "@rilldata/web-common/runtime-client/v2";
-  import { AlertCircle, CheckCircle2, Mail } from "lucide-svelte";
+  import { AlertCircle, CheckCircle2, Loader2Icon, Mail } from "lucide-svelte";
   import SmtpSendTest from "./SmtpSendTest.svelte";
 
   let {
@@ -45,6 +46,10 @@
   let fromName = $derived(stringProperty(properties.from_name));
   let host = $derived(stringProperty(properties.host));
   let reconcileError = $derived(resource?.meta?.reconcileError ?? "");
+  // The connection is checked when the connector reconciles, so its result is only known once that's done.
+  let checking = $derived(
+    resource?.meta?.reconcileStatus !== V1ReconcileStatus.RECONCILE_STATUS_IDLE,
+  );
   let { data: reportCount } = $derived($reportsQuery);
   let { data: alertCount } = $derived($alertsQuery);
   let isProjectDefault = $derived(
@@ -89,7 +94,12 @@
 
   <div class="smtp-section">
     <div class="smtp-label">{m.smtp_inspector_status()}</div>
-    {#if reconcileError}
+    {#if checking}
+      <div class="smtp-status">
+        <Loader2Icon size="14px" class="animate-spin text-fg-secondary" />
+        <span>{m.smtp_inspector_status_checking()}</span>
+      </div>
+    {:else if reconcileError}
       <div class="smtp-status error">
         <AlertCircle size="14px" />
         <span>{m.smtp_inspector_status_error()}</span>
