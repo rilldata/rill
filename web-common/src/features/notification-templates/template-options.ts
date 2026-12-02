@@ -99,10 +99,18 @@ export function hasTemplatesFor(
   });
 }
 
-function appliesTo(spec: V1NotificationTemplateSpec, kind: NotifiedKind) {
+/** Returns true if a template can be used for the kind. */
+export function appliesTo(
+  spec: V1NotificationTemplateSpec,
+  kind: NotifiedKind,
+): boolean {
   return kind === "report" ? !!spec.appliesToReports : !!spec.appliesToAlerts;
 }
 
-function isDefaultFor(spec: V1NotificationTemplateSpec, kind: NotifiedKind) {
+/** Returns true if rill.yaml sets the template as the default for the kind. */
+export function isDefaultFor(
+  spec: V1NotificationTemplateSpec,
+  kind: NotifiedKind,
+): boolean {
   return kind === "report" ? !!spec.defaultForReports : !!spec.defaultForAlerts;
 }

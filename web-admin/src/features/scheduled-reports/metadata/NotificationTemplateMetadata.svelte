@@ -8,7 +8,9 @@
     useFilteredResources,
   } from "@rilldata/web-common/features/entity-management/resource-selectors";
   import {
+    appliesTo,
     hasTemplatesFor,
+    isDefaultFor,
     type NotifiedKind,
   } from "@rilldata/web-common/features/notification-templates/template-options";
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
@@ -36,13 +38,8 @@
       ?.state?.validSpec,
   );
   // A template without a valid version, or that doesn't apply to the kind, isn't used, like one that no longer exists.
-  let usable = $derived(
-    !!spec &&
-      (kind === "report" ? !!spec.appliesToReports : !!spec.appliesToAlerts),
-  );
-  let isDefault = $derived(
-    kind === "report" ? !!spec?.defaultForReports : !!spec?.defaultForAlerts,
-  );
+  let usable = $derived(!!spec && appliesTo(spec, kind));
+  let isDefault = $derived(!!spec && isDefaultFor(spec, kind));
   let label = $derived(
     !template
       ? m.notification_template_option_standard()
