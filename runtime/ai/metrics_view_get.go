@@ -2,6 +2,7 @@ package ai
 
 import (
 	"context"
+	"encoding/csv"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -17,42 +18,15 @@ import (
 
 const GetMetricsViewName = "get_metrics_view"
 
-const (
-	// getMetricsViewFullMaxBytes is the size budget for returning a metrics view's full spec.
-	// It is well below the default maximum message size:
-	// agents get the spec in every conversation about the metrics view, so a larger one is returned in a compact form instead.
-	// It does not apply when the caller asks for specific fields.
-	getMetricsViewFullMaxBytes = 64 << 10
-	// getMetricsViewBriefDescriptionLen is the length in characters that descriptions are truncated to at metricsViewDetailBrief.
-	getMetricsViewBriefDescriptionLen = 100
-)
+// getMetricsViewFullMaxBytes is the size budget for returning a metrics view's full spec.
+// It is well below the default maximum message size:
+// agents get the spec in every conversation about the metrics view, so a larger one is returned in a compact form instead.
+// It does not apply when the caller asks for specific fields.
+const getMetricsViewFullMaxBytes = 64 << 10
 
-// metricsViewDetail is a level of detail for a metrics view's spec in a get_metrics_view result.
-// The levels are ordered from most to least detailed, and every level lists all the dimensions and measures.
-type metricsViewDetail int
-
-const (
-	// metricsViewDetailFull is the spec as is.
-	metricsViewDetailFull metricsViewDetail = iota
-	// metricsViewDetailCompact has what an agent needs to choose and query fields, without SQL expressions and other implementation details.
-	metricsViewDetailCompact
-	// metricsViewDetailBrief is metricsViewDetailCompact with long descriptions truncated.
-	metricsViewDetailBrief
-	// metricsViewDetailNames has only the names of the dimensions and measures.
-	metricsViewDetailNames
-)
-
-// metricsViewDetailNotes tell the model what the spec leaves out at each level of detail below metricsViewDetailFull.
-var metricsViewDetailNotes = map[metricsViewDetail]string{
-	metricsViewDetailCompact: "This metrics view is large, so its spec is compact: it lists every dimension and measure, but without SQL expressions and other implementation details." +
-		" Defaults are omitted: a dimension without a 'type' is categorical, and a field without a 'displayName' is displayed as its name in title case." +
-		" A measure that defines an exact expression has 'hasExactExpression'.",
-	metricsViewDetailBrief: "This metrics view is large, so its spec is compact: it lists every dimension and measure, but without SQL expressions and other implementation details, and with long descriptions truncated." +
-		" Defaults are omitted: a dimension without a 'type' is categorical, and a field without a 'displayName' is displayed as its name in title case." +
-		" A measure that defines an exact expression has 'hasExactExpression'.",
-	metricsViewDetailNames: "This metrics view is very large, so its spec is compact: it lists only the names of the dimensions and measures." +
-		" A dimension without a 'type' is categorical.",
-}
+// getMetricsViewDescriptionCuts are the lengths in characters that a compact result cuts descriptions to, tried in order until the result fits.
+// The first one keeps descriptions whole and the last one leaves them out.
+var getMetricsViewDescriptionCuts = []int{-1, 100, 50, 25, 0}
 
 type GetMetricsView struct {
 	Runtime *runtime.Runtime
@@ -66,11 +40,16 @@ type GetMetricsViewArgs struct {
 }
 
 type GetMetricsViewResult struct {
-	// Compact is true if Spec is a compact form of the metrics view's spec, in which case Note describes what it leaves out.
+	// Compact is true if the metrics view is too large to return in full, in which case Note describes the compact form.
 	// They come before Spec so that a model reads them first.
-	Compact bool           `json:"compact,omitempty"`
-	Note    string         `json:"note,omitempty"`
-	Spec    map[string]any `json:"spec"`
+	Compact bool   `json:"compact,omitempty"`
+	Note    string `json:"note,omitempty"`
+	// Spec is the metrics view's spec.
+	// In a compact result, it has no dimensions and measures: they are listed in Dimensions and Measures instead.
+	Spec map[string]any `json:"spec"`
+	// Dimensions and Measures list the metrics view's fields as CSV in a compact result.
+	Dimensions string `json:"dimensions,omitempty"`
+	Measures   string `json:"measures,omitempty"`
 }
 
 func (t *GetMetricsView) Spec() *mcp.Tool {
@@ -78,7 +57,7 @@ func (t *GetMetricsView) Spec() *mcp.Tool {
 		Name:  GetMetricsViewName,
 		Title: "Get Metrics View",
 		Description: "Get the specification for a given metrics view, including available measures and dimensions. " +
-			"A large metrics view is returned in a compact form, marked with 'compact', that lists every dimension and measure but leaves out SQL expressions and other details; " +
+			"A large metrics view is returned in a compact form, marked with 'compact', that lists every dimension and measure as CSV without SQL expressions and other details; " +
 			"pass 'fields' to get the full definition of specific dimensions and measures.",
 		Annotations: &mcp.ToolAnnotations{
 			DestructiveHint: boolPtr(false),
@@ -155,72 +134,75 @@ func (t *GetMetricsView) Handler(ctx context.Context, args *GetMetricsViewArgs) 
 	if err != nil {
 		return nil, err
 	}
+	maxBytes := int(cfg.AIMaxMessageSizeBytes)
 
-	// Return the spec at the highest level of detail that fits the size budget.
-	// The compact forms may take up the maximum message size, but the full spec of the metrics view has a tighter budget (see getMetricsViewFullMaxBytes).
-	for detail := metricsViewDetailFull; detail <= metricsViewDetailNames; detail++ {
-		res := &GetMetricsViewResult{}
-		maxBytes := int(cfg.AIMaxMessageSizeBytes)
-		switch {
-		case detail != metricsViewDetailFull:
-			res.Compact = true
-			res.Note = metricsViewDetailNotes[detail] + " To get the full definition of specific dimensions and measures, call 'get_metrics_view' again with their names in 'fields' (a few dozen at most)."
-		case len(args.Fields) == 0:
-			// The tighter budget is for the spec that agents get in every conversation, not for fields a caller asked for.
-			maxBytes = min(maxBytes, getMetricsViewFullMaxBytes)
-		}
+	// Return the full spec if it fits.
+	// The tighter budget is for the spec that agents get in every conversation, not for fields a caller asked for.
+	res := &GetMetricsViewResult{}
+	res.Spec, err = specToMap(spec)
+	if err != nil {
+		return nil, err
+	}
+	budget := maxBytes
+	if len(args.Fields) == 0 {
+		budget = min(maxBytes, getMetricsViewFullMaxBytes)
+	}
+	fits, err := resultFits(res, budget)
+	if err != nil {
+		return nil, err
+	}
+	if fits {
+		return res, nil
+	}
 
-		specJSON, err := protojson.Marshal(metricsViewSpecAtDetail(spec, detail))
+	// Requested fields are only useful in full, so the caller should ask for fewer of them instead of getting a compact form.
+	if len(args.Fields) > 0 {
+		return nil, fmt.Errorf("the full definitions of the requested fields exceed the maximum result size of %d bytes: request fewer fields at a time", maxBytes)
+	}
+
+	// Otherwise, return the spec without its dimensions and measures,
+	// and list the fields as CSV with the longest descriptions that fit the maximum message size.
+	// The rollups, annotations and security rules are left out as well, since each can list every field again.
+	top := proto.Clone(spec).(*runtimev1.MetricsViewSpec)
+	top.Dimensions, top.Measures, top.Rollups, top.Annotations, top.SecurityRules = nil, nil, nil, nil, nil
+	res.Spec, err = specToMap(top)
+	if err != nil {
+		return nil, err
+	}
+	res.Compact = true
+	for _, cut := range getMetricsViewDescriptionCuts {
+		res.Dimensions, res.Measures, err = metricsViewFieldsCSV(spec, cut)
 		if err != nil {
 			return nil, err
 		}
-		err = json.Unmarshal(specJSON, &res.Spec)
+
+		res.Note = "This metrics view is large, so the result is compact: 'dimensions' and 'measures' list every field as CSV, without SQL expressions and other details."
+		if cut == 0 {
+			res.Note += " Descriptions are left out."
+		} else if cut > 0 {
+			res.Note += fmt.Sprintf(" Descriptions are cut to %d characters.", cut)
+		}
+		res.Note += " A blank display_name means the name in title case, and a blank type means a categorical dimension." +
+			" A query that uses a measure with required_dimensions must group by those dimensions, at the given time grain if any." +
+			" To get the full definition of specific dimensions and measures, call 'get_metrics_view' again with their names in 'fields' (a few dozen at most)."
+
+		fits, err := resultFits(res, maxBytes)
 		if err != nil {
 			return nil, err
 		}
-
-		// A compact spec has no SQL, so it only flags the measures that define an exact expression:
-		// that is what an agent needs to know to decide whether a query can ask for exact values.
-		// The measures are in the same order as in spec.
-		if detail == metricsViewDetailCompact || detail == metricsViewDetailBrief {
-			measures, _ := res.Spec["measures"].([]any)
-			for i, m := range spec.Measures {
-				if m.ExactExpression != "" {
-					measures[i].(map[string]any)["hasExactExpression"] = true
-				}
-			}
-		}
-
-		// Measure the result as the session does when it enforces the maximum message size.
-		resJSON, err := json.Marshal(res)
-		if err != nil {
-			return nil, err
-		}
-		if len(resJSON) <= maxBytes {
+		if fits {
 			return res, nil
 		}
-
-		// Requested fields are only useful in full, so the caller should ask for fewer of them instead of getting a compact form.
-		if len(args.Fields) > 0 {
-			return nil, fmt.Errorf("the full definitions of the requested fields exceed the maximum result size of %d bytes: request fewer fields at a time", maxBytes)
-		}
 	}
 
-	return nil, fmt.Errorf("metrics view %q is too large: even the names of its dimensions and measures exceed the maximum result size of %d bytes", args.MetricsView, cfg.AIMaxMessageSizeBytes)
+	return nil, fmt.Errorf("metrics view %q is too large: even the names of its dimensions and measures exceed the maximum result size of %d bytes", args.MetricsView, maxBytes)
 }
 
-// metricsViewSpecAtDetail returns spec at the given level of detail.
-// Below metricsViewDetailFull, the result is a copy that keeps every dimension and measure, but only with the properties an agent needs to choose and query them.
-// It leaves out SQL expressions, lookups, the data types of measures and properties with default values,
-// as well as the spec's rollups, annotations and security rules, which can each list every field again.
-func metricsViewSpecAtDetail(spec *runtimev1.MetricsViewSpec, detail metricsViewDetail) *runtimev1.MetricsViewSpec {
-	if detail == metricsViewDetailFull {
-		return spec
-	}
-
-	res := proto.Clone(spec).(*runtimev1.MetricsViewSpec)
-	res.Rollups, res.Annotations, res.SecurityRules = nil, nil, nil
-
+// metricsViewFieldsCSV lists the dimensions and measures of a metrics view as CSV,
+// with the properties an agent needs to choose and query them.
+// It cuts descriptions to the given length in characters, unless it is -1.
+// Columns that are blank in every row are left out.
+func metricsViewFieldsCSV(spec *runtimev1.MetricsViewSpec, descriptionCut int) (string, string, error) {
 	// The parser derives a display name from the name when none is set, so such a display name adds nothing.
 	displayName := func(name, s string) string {
 		if s == parser.ToDisplayName(name) {
@@ -229,54 +211,97 @@ func metricsViewSpecAtDetail(spec *runtimev1.MetricsViewSpec, detail metricsView
 		return s
 	}
 	description := func(s string) string {
-		if detail < metricsViewDetailBrief {
-			return s
-		}
+		s = strings.Join(strings.Fields(s), " ")
 		runes := []rune(s)
-		if len(runes) <= getMetricsViewBriefDescriptionLen {
+		if descriptionCut < 0 || len(runes) <= descriptionCut {
 			return s
 		}
-		return string(runes[:getMetricsViewBriefDescriptionLen]) + "..."
+		if descriptionCut == 0 {
+			return ""
+		}
+		return string(runes[:descriptionCut]) + "..."
 	}
 
-	for i, d := range spec.Dimensions {
-		c := &runtimev1.MetricsViewSpec_Dimension{Name: d.Name}
-		// Categorical is the default, so only other types are stated; they matter at every level, since they decide how a dimension can be queried.
-		if d.Type != runtimev1.MetricsViewSpec_DIMENSION_TYPE_CATEGORICAL {
-			c.Type = d.Type
-			c.SmallestTimeGrain = d.SmallestTimeGrain
+	dims := [][]string{{"name", "type", "display_name", "description"}}
+	for _, d := range spec.Dimensions {
+		var typ string
+		if d.Type != runtimev1.MetricsViewSpec_DIMENSION_TYPE_CATEGORICAL && d.Type != runtimev1.MetricsViewSpec_DIMENSION_TYPE_UNSPECIFIED {
+			typ = strings.ToLower(strings.TrimPrefix(d.Type.String(), "DIMENSION_TYPE_"))
 		}
-		if detail < metricsViewDetailNames {
-			c.DisplayName = displayName(d.Name, d.DisplayName)
-			c.Description = description(d.Description)
-			c.Tags = d.Tags
-			c.Unnest = d.Unnest
-			// The data type tells how to write filter values; its code is enough for that.
-			if d.DataType != nil {
-				c.DataType = &runtimev1.Type{Code: d.DataType.Code}
+		dims = append(dims, []string{d.Name, typ, displayName(d.Name, d.DisplayName), description(d.Description)})
+	}
+
+	measures := [][]string{{"name", "display_name", "required_dimensions", "has_exact_expression", "description"}}
+	for _, m := range spec.Measures {
+		required := make([]string, len(m.RequiredDimensions))
+		for i, rd := range m.RequiredDimensions {
+			required[i] = rd.Name
+			if rd.TimeGrain != runtimev1.TimeGrain_TIME_GRAIN_UNSPECIFIED {
+				required[i] += ":" + strings.ToLower(strings.TrimPrefix(rd.TimeGrain.String(), "TIME_GRAIN_"))
 			}
 		}
-		res.Dimensions[i] = c
-	}
-
-	for i, m := range spec.Measures {
-		c := &runtimev1.MetricsViewSpec_Measure{Name: m.Name}
-		if detail < metricsViewDetailNames {
-			c.DisplayName = displayName(m.Name, m.DisplayName)
-			c.Description = description(m.Description)
-			c.Tags = m.Tags
-			// Simple is the default, so only other types are stated.
-			if m.Type != runtimev1.MetricsViewSpec_MEASURE_TYPE_SIMPLE {
-				c.Type = m.Type
-			}
-			c.RequiredDimensions = m.RequiredDimensions
-			c.FormatPreset = m.FormatPreset
-			c.FormatD3 = m.FormatD3
-			c.ValidPercentOfTotal = m.ValidPercentOfTotal
-			c.LowerIsBetter = m.LowerIsBetter
+		var exact string
+		if m.ExactExpression != "" {
+			exact = "true"
 		}
-		res.Measures[i] = c
+		measures = append(measures, []string{m.Name, displayName(m.Name, m.DisplayName), strings.Join(required, " "), exact, description(m.Description)})
 	}
 
-	return res
+	dimsCSV, err := nonBlankColumnsCSV(dims)
+	if err != nil {
+		return "", "", err
+	}
+	measuresCSV, err := nonBlankColumnsCSV(measures)
+	if err != nil {
+		return "", "", err
+	}
+	return dimsCSV, measuresCSV, nil
+}
+
+// nonBlankColumnsCSV renders rows as CSV, where the first row is the header.
+// It leaves out the columns that are blank in every row other than the header.
+func nonBlankColumnsCSV(rows [][]string) (string, error) {
+	var keep []int
+	for col := range rows[0] {
+		if slices.ContainsFunc(rows[1:], func(row []string) bool { return row[col] != "" }) {
+			keep = append(keep, col)
+		}
+	}
+
+	var sb strings.Builder
+	w := csv.NewWriter(&sb)
+	for _, row := range rows {
+		kept := make([]string, len(keep))
+		for i, col := range keep {
+			kept[i] = row[col]
+		}
+		if err := w.Write(kept); err != nil {
+			return "", err
+		}
+	}
+	w.Flush()
+	return sb.String(), w.Error()
+}
+
+// specToMap converts a metrics view spec to a map in its protojson form.
+func specToMap(spec *runtimev1.MetricsViewSpec) (map[string]any, error) {
+	specJSON, err := protojson.Marshal(spec)
+	if err != nil {
+		return nil, err
+	}
+	var res map[string]any
+	err = json.Unmarshal(specJSON, &res)
+	if err != nil {
+		return nil, err
+	}
+	return res, nil
+}
+
+// resultFits reports whether res is within maxBytes, measured as the session does when it enforces the maximum message size.
+func resultFits(res *GetMetricsViewResult, maxBytes int) (bool, error) {
+	resJSON, err := json.Marshal(res)
+	if err != nil {
+		return false, err
+	}
+	return len(resJSON) <= maxBytes, nil
 }

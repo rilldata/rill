@@ -2,6 +2,7 @@ package ai_test
 
 import (
 	"context"
+	"encoding/csv"
 	"encoding/json"
 	"fmt"
 	"strconv"
@@ -47,6 +48,12 @@ func largeMetricsViewFiles() (files map[string]string, dimensions, measures []st
   exact_expression: SUM(CASE WHEN amount > 799 THEN amount ELSE 0 END) / NULLIF(COUNT(*) + 0, 0)
   display_name: Top Segment Revenue
   format_preset: currency_usd
+- name: revenue_rolling_avg
+  expression: AVG(revenue_segment_000)
+  requires: [revenue_segment_000]
+  window:
+    order: event_time
+    frame: RANGE BETWEEN INTERVAL 1 DAY PRECEDING AND CURRENT ROW
 security:
   access: true
   exclude:
@@ -70,7 +77,7 @@ measures:
   expression: SUM(amount)
 `,
 	}
-	return files, dimensions, measures
+	return files, dimensions, append(measures, "revenue_rolling_avg")
 }
 
 func TestGetMetricsView(t *testing.T) {
@@ -109,35 +116,33 @@ func TestGetMetricsView(t *testing.T) {
 		res, content := getMetricsView(t, newSession(t, rt, instanceID), &ai.GetMetricsViewArgs{MetricsView: "orders"})
 		require.True(t, res.Compact)
 		require.Contains(t, res.Note, "'fields'")
+		require.NotContains(t, res.Note, "Descriptions are")
 		require.Less(t, len(content), 64<<10)
 
-		// Every dimension and measure is listed, with what is needed to choose and query them.
-		require.Equal(t, dimensions, specFieldNames(res.Spec, "dimensions"))
-		require.Equal(t, measures, specFieldNames(res.Spec, "measures"))
-		require.Equal(t, map[string]any{
-			"name":              "event_time",
-			"type":              "DIMENSION_TYPE_TIME",
-			"smallestTimeGrain": "TIME_GRAIN_SECOND",
-			"dataType":          map[string]any{"code": "CODE_TIMESTAMP"},
-		}, specField(res.Spec, "dimensions", "event_time"))
-		require.Equal(t, map[string]any{
-			"name":     "customer_attribute_000",
-			"dataType": map[string]any{"code": "CODE_STRING"},
-		}, specField(res.Spec, "dimensions", "customer_attribute_000"))
-		require.Equal(t, map[string]any{
+		// The spec keeps its top-level properties, but the fields are listed as CSV, with what is needed to choose and query them.
+		require.Equal(t, "event_time", res.Spec["timeDimension"])
+		require.NotContains(t, res.Spec, "dimensions")
+		require.NotContains(t, res.Spec, "measures")
+		require.NotContains(t, res.Spec, "securityRules")
+		require.NotContains(t, content, "CASE WHEN")
+
+		dimNames, dims := compactFields(t, res.Dimensions)
+		require.Equal(t, dimensions, dimNames)
+		require.Equal(t, map[string]string{"name": "event_time", "type": "time"}, dims["event_time"])
+		require.Equal(t, map[string]string{"name": "customer_attribute_000"}, dims["customer_attribute_000"])
+
+		measureNames, ms := compactFields(t, res.Measures)
+		require.Equal(t, measures, measureNames)
+		require.Equal(t, map[string]string{
 			"name":        "revenue_segment_000",
 			"description": "Average revenue per order, counting only the orders above the threshold 0. " + strings.TrimSpace(strings.Repeat("More detail. ", 8)),
-		}, specField(res.Spec, "measures", "revenue_segment_000"))
-		// A measure with an exact expression is flagged, without the expression's SQL.
-		require.Equal(t, map[string]any{
-			"name":               "revenue_segment_799",
-			"displayName":        "Top Segment Revenue",
-			"formatPreset":       "currency_usd",
-			"hasExactExpression": true,
-		}, specField(res.Spec, "measures", "revenue_segment_799"))
-		require.NotContains(t, content, "CASE WHEN")
-		require.NotContains(t, content, "securityRules")
-		require.Equal(t, "event_time", res.Spec["timeDimension"])
+		}, ms["revenue_segment_000"])
+		require.Equal(t, map[string]string{
+			"name":                 "revenue_segment_799",
+			"display_name":         "Top Segment Revenue",
+			"has_exact_expression": "true",
+		}, ms["revenue_segment_799"])
+		require.Equal(t, map[string]string{"name": "revenue_rolling_avg", "required_dimensions": "event_time"}, ms["revenue_rolling_avg"])
 	})
 
 	t.Run("FieldsAreReturnedInFull", func(t *testing.T) {
@@ -181,7 +186,7 @@ func TestGetMetricsView(t *testing.T) {
 
 		res, _ := getMetricsView(t, s, &ai.GetMetricsViewArgs{MetricsView: "orders"})
 		require.True(t, res.Compact)
-		names := specFieldNames(res.Spec, "measures")
+		names, _ := compactFields(t, res.Measures)
 		require.Len(t, names, len(measures)-1)
 		require.NotContains(t, names, "revenue_segment_001")
 
@@ -189,9 +194,7 @@ func TestGetMetricsView(t *testing.T) {
 		require.ErrorContains(t, err, "no dimension or measure named: revenue_segment_001")
 	})
 
-	t.Run("FallsBackToLessDetail", func(t *testing.T) {
-		// Each instance allows one byte less than the previous result took, which forces the next lower level of detail.
-		_, content := getMetricsView(t, newSession(t, rt, instanceID), &ai.GetMetricsViewArgs{MetricsView: "orders"})
+	t.Run("FallsBackToShorterDescriptions", func(t *testing.T) {
 		withMaxSize := func(t *testing.T, maxSize int) *ai.Session {
 			rt, instanceID := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{
 				Files:     files,
@@ -201,24 +204,31 @@ func TestGetMetricsView(t *testing.T) {
 			return newSession(t, rt, instanceID)
 		}
 
-		// Long descriptions are truncated first.
-		res, content := getMetricsView(t, withMaxSize(t, len(content)-1), &ai.GetMetricsViewArgs{MetricsView: "orders"})
-		require.True(t, res.Compact)
-		require.Contains(t, res.Note, "descriptions truncated")
-		require.Equal(t, measures, specFieldNames(res.Spec, "measures"))
-		description := specField(res.Spec, "measures", "revenue_segment_000")["description"].(string)
-		require.Len(t, description, 103)
-		require.True(t, strings.HasPrefix(description, "Average revenue per order") && strings.HasSuffix(description, "..."))
+		// Each instance allows one byte less than the previous result took, which forces the next shorter cut of the descriptions.
+		_, content := getMetricsView(t, newSession(t, rt, instanceID), &ai.GetMetricsViewArgs{MetricsView: "orders"})
+		var s *ai.Session
+		for _, cut := range []int{100, 50, 25} {
+			s = withMaxSize(t, len(content)-1)
+			var res *ai.GetMetricsViewResult
+			res, content = getMetricsView(t, s, &ai.GetMetricsViewArgs{MetricsView: "orders"})
+			require.Contains(t, res.Note, fmt.Sprintf("Descriptions are cut to %d characters.", cut))
+			names, ms := compactFields(t, res.Measures)
+			require.Equal(t, measures, names)
+			description := ms["revenue_segment_000"]["description"]
+			require.Len(t, description, cut+3)
+			require.True(t, strings.HasPrefix(description, "Average revenue per order") && strings.HasSuffix(description, "..."))
+		}
 
-		// Then only the names are kept, along with the type of the time dimension.
-		s := withMaxSize(t, len(content)-1)
-		res, content = getMetricsView(t, s, &ai.GetMetricsViewArgs{MetricsView: "orders"})
-		require.True(t, res.Compact)
-		require.Contains(t, res.Note, "only the names")
-		require.Equal(t, dimensions, specFieldNames(res.Spec, "dimensions"))
-		require.Equal(t, measures, specFieldNames(res.Spec, "measures"))
-		require.Equal(t, map[string]any{"name": "revenue_segment_000"}, specField(res.Spec, "measures", "revenue_segment_000"))
-		require.Equal(t, "DIMENSION_TYPE_TIME", specField(res.Spec, "dimensions", "event_time")["type"])
+		// Then descriptions are left out, but every field is still listed.
+		s = withMaxSize(t, len(content)-1)
+		res, content := getMetricsView(t, s, &ai.GetMetricsViewArgs{MetricsView: "orders"})
+		require.Contains(t, res.Note, "Descriptions are left out.")
+		dimNames, dims := compactFields(t, res.Dimensions)
+		require.Equal(t, dimensions, dimNames)
+		require.Equal(t, "time", dims["event_time"]["type"])
+		names, ms := compactFields(t, res.Measures)
+		require.Equal(t, measures, names)
+		require.Equal(t, map[string]string{"name": "revenue_segment_000"}, ms["revenue_segment_000"])
 
 		// The full definition of specific fields is still available.
 		res, _ = getMetricsView(t, s, &ai.GetMetricsViewArgs{MetricsView: "orders", Fields: []string{"revenue_segment_000"}})
@@ -255,7 +265,7 @@ func TestGetMetricsView(t *testing.T) {
 		}
 		require.Len(t, results, 2)
 		require.Contains(t, results[0].Content, `"compact":true`)
-		require.Contains(t, results[0].Content, `"revenue_segment_799"`)
+		require.Contains(t, results[0].Content, `\nrevenue_segment_799,`)
 		require.NotContains(t, results[0].Content, `"expression"`)
 		require.Contains(t, results[1].Content, `"revenue_segment_042"`)
 		require.Contains(t, results[1].Content, `"expression"`)
@@ -268,6 +278,26 @@ func getMetricsView(t *testing.T, s *ai.Session, args *ai.GetMetricsViewArgs) (*
 	call, err := s.CallTool(t.Context(), ai.RoleUser, ai.GetMetricsViewName, &res, args)
 	require.NoError(t, err)
 	return res, call.Result.Content
+}
+
+// compactFields parses the CSV list of dimensions or measures in a compact get_metrics_view result.
+// It returns the fields' names in order and each field's non-blank columns, by field name.
+func compactFields(t *testing.T, s string) ([]string, map[string]map[string]string) {
+	records, err := csv.NewReader(strings.NewReader(s)).ReadAll()
+	require.NoError(t, err)
+	var names []string
+	fields := make(map[string]map[string]string)
+	for _, record := range records[1:] {
+		f := make(map[string]string)
+		for i, col := range records[0] {
+			if record[i] != "" {
+				f[col] = record[i]
+			}
+		}
+		names = append(names, record[0])
+		fields[record[0]] = f
+	}
+	return names, fields
 }
 
 // specFieldNames returns the names of the dimensions or measures in a metrics view spec returned by get_metrics_view.
