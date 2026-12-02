@@ -791,22 +791,43 @@ rows:
         {{ range metrics_sql_rows (printf "SELECT region, target FROM %s" .user.target_metrics_view) }}{{ .region }}{{ end }}
         {{ if .user.legacy }}{{ metrics_sql "SELECT total FROM missing_mv" }} {{ metrics_sql "SELECT total FROM broken_mv" }}{{ end }}
 `,
+			// Weeks start on Sunday, unlike in the other metrics views.
+			"weekly_mv.yaml": `
+type: metrics_view
+version: 1
+model: sales
+timeseries: ts
+first_day_of_week: 7
+measures:
+- name: revenue
+  expression: SUM(revenue)
+`,
+			// The KPI, the Markdown query and the default filter spell sales_mv three ways, since metrics view names are case-insensitive.
+			// Only Markdown queries weekly_mv, so its different week start doesn't fail the canvas.
 			"mixed.yaml": `
 type: canvas
 filters:
   required: [rep]
+defaults:
+  filters:
+    sales_mv: "region = 'West'"
 rows:
 - items:
   - kpi:
       metrics_view: targets_mv
       measure: target
+  - kpi:
+      metrics_view: Sales_MV
+      measure: revenue
   - markdown:
-      content: 'Revenue {{ metrics_sql "SELECT revenue FROM Sales_MV" }}'
+      content: |
+        Revenue {{ metrics_sql "SELECT revenue FROM SALES_MV" }}
+        {{ if .user.admin }}{{ metrics_sql "SELECT revenue FROM weekly_mv" }}{{ end }}
 `,
 		},
 	})
 	// Only broken_mv has an error.
-	testruntime.RequireReconcileState(t, rt, instanceID, 12, 1, 0)
+	testruntime.RequireReconcileState(t, rt, instanceID, 14, 1, 0)
 
 	server, err := server.NewServer(context.Background(), &server.Options{}, rt, zap.NewNop(), ratelimit.NewNoop(), activity.NewNoopClient())
 	require.NoError(t, err)
@@ -850,9 +871,11 @@ rows:
 	res = resolve("scorecard", map[string]any{"admin": true, "target_metrics_view": "targets_mv"}, link)
 	require.ElementsMatch(t, []string{"sales_mv", "restricted_mv", "targets_mv"}, slices.Collect(maps.Keys(res.ReferencedMetricsViews)))
 
-	// On a canvas with other components, the metrics view only Markdown queries is on the canvas too, by its resource name.
-	res = resolve("mixed", nil)
-	require.ElementsMatch(t, []string{"targets_mv", "sales_mv"}, slices.Collect(maps.Keys(res.ReferencedMetricsViews)))
+	// On a canvas with other components, the metrics views that only Markdown queries are on the canvas too, by their resource names.
+	// The KPI keeps its own spelling, and the default filter applies to both spellings.
+	res = resolve("mixed", map[string]any{"admin": true})
+	require.ElementsMatch(t, []string{"targets_mv", "Sales_MV", "sales_mv", "weekly_mv"}, slices.Collect(maps.Keys(res.ReferencedMetricsViews)))
+	require.ElementsMatch(t, []string{"Sales_MV", "sales_mv"}, slices.Collect(maps.Keys(res.Canvas.GetCanvas().State.ValidSpec.DefaultPreset.FilterExpr)))
 }
 
 func TestCanvasWithKPIGridAndMarkdown(t *testing.T) {

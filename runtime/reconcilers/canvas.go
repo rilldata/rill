@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"strings"
 
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 	"github.com/rilldata/rill/runtime"
@@ -114,7 +116,13 @@ func (r *CanvasReconciler) Reconcile(ctx context.Context, n *runtimev1.ResourceN
 	validateErr := checkRefs(ctx, r.C, self.Meta.Refs)
 	metricsViews := r.getReferencedMetricsViews(ctx, components)
 	if validateErr == nil {
-		validateErr = r.validateMetricsViewTimeConsistency(metricsViews)
+		// Markdown components are left out: their queries may only run in a branch most viewers never enter (see ComponentReconciler),
+		// so a metrics view that only Markdown queries doesn't fail the canvas over its time settings.
+		nonMarkdown := maps.Clone(components)
+		maps.DeleteFunc(nonMarkdown, func(_ string, res *runtimev1.Resource) bool {
+			return res.GetComponent().GetSpec().GetRenderer() == "markdown"
+		})
+		validateErr = r.validateMetricsViewTimeConsistency(r.getReferencedMetricsViews(ctx, nonMarkdown))
 	}
 	if validateErr == nil {
 		validateErr = r.validateFilterConfig(ctx, c.Spec, components)
@@ -499,8 +507,15 @@ func (r *CanvasReconciler) validateDefaultFilters(spec *runtimev1.CanvasSpec, me
 	}
 
 	for mv := range spec.DefaultPreset.FilterExpr {
-		_, ok := metricsViews[mv]
-		if !ok {
+		// Metrics view names are case-insensitive, and the components may spell a name differently from the filter.
+		found := false
+		for name := range metricsViews {
+			if strings.EqualFold(name, mv) {
+				found = true
+				break
+			}
+		}
+		if !found {
 			return fmt.Errorf("metrics view %q referenced in default filter does not exist", mv)
 		}
 	}
