@@ -110,11 +110,11 @@ printenv PUBLIC_URL_PASSWORD | rill public-url create <project-name> <explore> -
 
 ## Turning off public URLs
 
-To stop anyone from creating public URLs for a project's dashboards, set the `public_url` [feature flag](/developers/build/project-configuration#feature-flags) to `false` in the project's `rill.yaml`:
+To stop anyone from creating public URLs for a project's dashboards, set the `publicUrl` [feature flag](/developers/build/project-configuration#feature-flags) to `false` in the project's `rill.yaml`:
 
 ```yaml
 features:
-  public_url: false
+  publicUrl: false
 ```
 
 While it is off:
