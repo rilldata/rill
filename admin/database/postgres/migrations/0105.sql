@@ -1,6 +1,4 @@
--- Store project subpaths in their canonical form, as CreateProject and UpdateProject now do (see fileutil.NormalizeRepoSubpath):
--- relative to the repository root, without leading or trailing slashes, and without "." elements.
--- This covers the forms the CLI passed through from --subpath, such as "./sub", "/sub" and "sub/". Paths with ".." elements are left as they are.
-UPDATE projects
-SET subpath = btrim(regexp_replace(regexp_replace('/' || subpath || '/', '/(\./)+', '/', 'g'), '/+', '/', 'g'), '/')
-WHERE subpath <> '';
+-- User-defined labels for organizing projects (e.g. "prod", "sandbox").
+-- Unlike annotations, tags are managed by org users and never propagate to deployments.
+-- Every query on tags is scoped to an org, so they don't need an index.
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS tags TEXT[] NOT NULL DEFAULT '{}'::TEXT[];
