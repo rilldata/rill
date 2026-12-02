@@ -17,6 +17,7 @@
   import ExploreWorkspace from "@rilldata/web-common/features/workspaces/ExploreWorkspace.svelte";
   import MetricsWorkspace from "@rilldata/web-common/features/workspaces/MetricsWorkspace.svelte";
   import ModelWorkspace from "@rilldata/web-common/features/workspaces/ModelWorkspace.svelte";
+  import NotificationTemplateWorkspace from "@rilldata/web-common/features/workspaces/NotificationTemplateWorkspace.svelte";
   import ParquetWorkspace from "@rilldata/web-common/features/workspaces/ParquetWorkspace.svelte";
   import WorkspaceContainer from "@rilldata/web-common/layout/workspace/WorkspaceContainer.svelte";
   import WorkspaceEditorContainer from "@rilldata/web-common/layout/workspace/WorkspaceEditorContainer.svelte";
@@ -57,13 +58,15 @@
 
   let resourceKind = $derived($resourceName?.kind as ResourceKind | undefined);
 
-  const { customComponents } = featureFlags;
+  const { customComponents, notificationTemplates } = featureFlags;
 
+  let kind = $derived(resourceKind ?? $inferredResourceKind);
   let WorkspaceComponent = $derived(
-    (resourceKind ?? $inferredResourceKind) === ResourceKind.Component &&
-      $customComponents
+    kind === ResourceKind.Component && $customComponents
       ? ComponentWorkspace
-      : workspaces.get(resourceKind ?? $inferredResourceKind),
+      : kind === ResourceKind.NotificationTemplate && $notificationTemplates
+        ? NotificationTemplateWorkspace
+        : workspaces.get(kind),
   );
 
   let resourceQuery = $derived(getResource(queryClient));

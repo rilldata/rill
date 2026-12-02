@@ -23,6 +23,7 @@ export const filterableTypes = [
   ResourceKind.Theme,
   ResourceKind.Report,
   ResourceKind.Alert,
+  ResourceKind.NotificationTemplate,
   ResourceKind.API,
   ResourceKind.Connector,
 ];
