@@ -802,7 +802,7 @@ measures:
 - name: revenue
   expression: SUM(revenue)
 `,
-			// The KPI, the Markdown query and the default filter spell sales_mv three ways, since metrics view names are case-insensitive.
+			// The KPI, the Markdown query and the default filter spell sales_mv in different cases, since metrics view names are case-insensitive.
 			// Only Markdown queries weekly_mv, so its different week start doesn't fail the canvas.
 			"mixed.yaml": `
 type: canvas
@@ -810,7 +810,7 @@ filters:
   required: [rep]
 defaults:
   filters:
-    sales_mv: "region = 'West'"
+    Sales_Mv: "region = 'West'"
 rows:
 - items:
   - kpi:
@@ -876,6 +876,11 @@ rows:
 	res = resolve("mixed", map[string]any{"admin": true})
 	require.ElementsMatch(t, []string{"targets_mv", "Sales_MV", "sales_mv", "weekly_mv"}, slices.Collect(maps.Keys(res.ReferencedMetricsViews)))
 	require.ElementsMatch(t, []string{"Sales_MV", "sales_mv"}, slices.Collect(maps.Keys(res.Canvas.GetCanvas().State.ValidSpec.DefaultPreset.FilterExpr)))
+
+	// The editor also gets the default filter under its key as written, which it saves back to the YAML.
+	res, err = server.ResolveCanvas(testCtx(), &runtimev1.ResolveCanvasRequest{InstanceId: instanceID, Canvas: "mixed", IncludeHidden: true})
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{"Sales_Mv", "Sales_MV", "sales_mv"}, slices.Collect(maps.Keys(res.Canvas.GetCanvas().State.ValidSpec.DefaultPreset.FilterExpr)))
 }
 
 func TestCanvasWithKPIGridAndMarkdown(t *testing.T) {

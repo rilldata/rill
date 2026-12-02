@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 	"github.com/rilldata/rill/runtime/canvas"
@@ -357,7 +358,28 @@ func (r *Runtime) ResolveCanvas(ctx context.Context, instanceID, canvasName stri
 
 	// The visual editor gets the full canvas and the paths of the content hidden from the claims:
 	// the elements whose `if` conditions aren't met, and the components the claims can't query.
+	// canvasNames returns the names the canvas uses for the metrics view of a default filter.
+	// Metrics view names are case-insensitive, and the canvas can use several spellings of one:
+	// a metrics_view property keeps its spelling, while queries use the resource name.
+	namesByResource := make(map[string][]string)
+	for name, mv := range referencedMetricsViews {
+		namesByResource[mv.Meta.Name.Name] = append(namesByResource[mv.Meta.Name.Name], name)
+	}
+	canvasNames := func(name string) []string {
+		rmv := resolveMetricsView(ctx, name)
+		if rmv.getErr != nil {
+			return nil
+		}
+		return namesByResource[rmv.res.Meta.Name.Name]
+	}
+
 	if includeHidden {
+		// The editor saves the default filters back to the YAML, so it gets them under their keys as written,
+		// and also under the names the canvas uses for their metrics views, which the canvas and the defaults panel look them up by.
+		res = pruneDefaultFilters(res, func(name string) []string {
+			return append([]string{name}, canvasNames(name)...)
+		})
+
 		removed, _ := inaccessibleComponents(components, referencedMetricsViews, securities, forbiddenComponents, opts.Unsafe)
 		keep := visibility.Keep()
 		itemMet := keep.Item
@@ -380,22 +402,16 @@ func (r *Runtime) ResolveCanvas(ctx context.Context, instanceID, canvasName stri
 	res = pruneInaccessibleContent(res, components, referencedMetricsViews, securities, forbiddenComponents, opts.Unsafe)
 
 	// Key each default filter by the names the canvas uses for its metrics view, and remove the filters for metrics views that are no longer on the canvas for the claims.
-	// Metrics view names are case-insensitive, and the canvas can use several spellings of one:
-	// a metrics_view property keeps its spelling, while queries use the resource name.
 	// If some component's metrics views are unknown, the filters for any metrics view the claims can access are kept, since that component may use them.
-	namesByResource := make(map[string][]string)
-	for name, mv := range referencedMetricsViews {
-		namesByResource[mv.Meta.Name.Name] = append(namesByResource[mv.Meta.Name.Name], name)
-	}
 	res = pruneDefaultFilters(res, func(name string) []string {
-		rmv := resolveMetricsView(ctx, name)
-		if rmv.getErr != nil {
-			return nil
-		}
-		if names := namesByResource[rmv.res.Meta.Name.Name]; len(names) > 0 {
+		if names := canvasNames(name); len(names) > 0 {
 			return names
 		}
-		if unknownReferences && rmv.secErr == nil && rmv.sec.CanAccess() {
+		if !unknownReferences {
+			return nil
+		}
+		rmv := resolveMetricsView(ctx, name)
+		if rmv.getErr == nil && rmv.secErr == nil && rmv.sec.CanAccess() {
 			return []string{name}
 		}
 		return nil
@@ -567,23 +583,24 @@ func inaccessibleItem(item *runtimev1.CanvasItem, components, metricsViews map[s
 
 // pruneDefaultFilters keys each of the canvas's default filters by the names that keys returns for its metrics view,
 // and removes the filters it returns no names for.
-// A filter copied to another spelling of its metrics view doesn't replace the filter given for that spelling itself.
+// A filter copied to another spelling of its metrics view doesn't replace the filter given for that spelling itself,
+// and between two copies, the one from the first key in sorted order wins, so the result doesn't depend on map order.
 func pruneDefaultFilters(canvasRes *runtimev1.Resource, keys func(metricsView string) []string) *runtimev1.Resource {
 	rekey := func(spec *runtimev1.CanvasSpec) map[string]*runtimev1.DefaultMetricsSQLFilter {
 		filters := spec.GetDefaultPreset().GetFilterExpr()
 		res := make(map[string]*runtimev1.DefaultMetricsSQLFilter, len(filters))
-		for mv, filter := range filters {
+		for _, mv := range slices.Sorted(maps.Keys(filters)) {
 			for _, key := range keys(mv) {
 				if _, ok := res[key]; ok && key != mv {
 					continue
 				}
-				res[key] = filter
+				res[key] = filters[mv]
 			}
 		}
 		return res
 	}
 	unchanged := func(spec *runtimev1.CanvasSpec) bool {
-		return maps.EqualFunc(spec.GetDefaultPreset().GetFilterExpr(), rekey(spec), func(a, b *runtimev1.DefaultMetricsSQLFilter) bool { return a == b })
+		return maps.Equal(spec.GetDefaultPreset().GetFilterExpr(), rekey(spec))
 	}
 	c := canvasRes.GetCanvas()
 	if unchanged(c.GetSpec()) && unchanged(c.GetState().GetValidSpec()) {

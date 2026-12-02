@@ -779,6 +779,39 @@ rows:
 	c1 = testruntime.GetResource(t, rt, id, runtime.ResourceKindCanvas, "c1")
 	require.NotNil(t, c1.GetCanvas().State.ValidSpec)
 	require.Empty(t, c1.Meta.ReconcileError)
+
+	// Metrics view names are case-insensitive, so a filter key in another case matches, but two keys for one metrics view are rejected
+	testruntime.PutFiles(t, rt, id, map[string]string{"c1.yaml": `
+type: canvas
+defaults:
+  filters:
+    MV1: "foo = 'foo'"
+rows:
+  - items:
+      - kpi_grid:
+          metrics_view: mv1
+          measures:
+            - x
+`})
+	testruntime.ReconcileParserAndWait(t, rt, id)
+	c1 = testruntime.GetResource(t, rt, id, runtime.ResourceKindCanvas, "c1")
+	require.Empty(t, c1.Meta.ReconcileError)
+	testruntime.PutFiles(t, rt, id, map[string]string{"c1.yaml": `
+type: canvas
+defaults:
+  filters:
+    mv1: "foo = 'foo'"
+    MV1: "foo = 'bar'"
+rows:
+  - items:
+      - kpi_grid:
+          metrics_view: mv1
+          measures:
+            - x
+`})
+	testruntime.ReconcileParserAndWait(t, rt, id)
+	c1 = testruntime.GetResource(t, rt, id, runtime.ResourceKindCanvas, "c1")
+	require.Contains(t, c1.Meta.ReconcileError, `default filters "MV1" and "mv1" are for the same metrics view`)
 }
 
 func TestCanvasValidateFilterConfig(t *testing.T) {
