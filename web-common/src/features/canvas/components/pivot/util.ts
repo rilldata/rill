@@ -22,7 +22,6 @@ import {
   type PivotDashboardContext,
   type PivotDataStoreConfig,
   type PivotState,
-  type PivotTimeConfig,
 } from "@rilldata/web-common/features/dashboards/pivot/types";
 import { createAndExpression } from "@rilldata/web-common/features/dashboards/stores/filter-utils";
 import type { TimeAndFilterStore } from "@rilldata/web-common/features/dashboards/time-controls/time-control-store";
@@ -207,7 +206,7 @@ export function createPivotConfig(
   );
 }
 
-export function processPivot(
+function processPivot(
   $tableSpec: PivotSpec,
   $pivotState: PivotState,
   where: V1Expression | undefined,
@@ -218,30 +217,12 @@ export function processPivot(
   ready: boolean,
   selectedExact: ReadonlySet<string> = new Set(),
 ) {
-  if (!$tableSpec) {
-    return {
-      ready: false,
-      measureNames: [],
-      rowDimensionNames: [],
-      colDimensionNames: [],
-      allMeasures: [],
-      allDimensions: [],
-      whereFilter: where ?? createAndExpression([]),
-      pivot: $pivotState,
-      time: {} as PivotTimeConfig,
-      comparisonTime: undefined,
-      enableComparison: false,
-      searchText: "",
-      isFlat: false,
-    };
-  }
-
   const enableComparison =
     canEnablePivotComparison($pivotState, comparisonTimeRange?.start) &&
     $timeAndFilterStore.showTimeComparison;
   const pivot = withoutStaleComparisonSort($pivotState, enableComparison);
 
-  const ephemeralMeasures = ephemeralSpecsToDefs($tableSpec?.adhoc_measures);
+  const ephemeralMeasures = ephemeralSpecsToDefs($tableSpec.adhoc_measures);
   const ephemeralMeasureNames = ephemeralMeasureNameSet(ephemeralMeasures);
 
   // Per-field label and format overrides are applied to the metrics view
@@ -252,7 +233,7 @@ export function processPivot(
     $tableSpec,
   );
 
-  const baseMeasureNames = fieldNames($tableSpec?.measures);
+  const baseMeasureNames = fieldNames($tableSpec.measures);
   const exactMeasures = canvasExactRequestNames(
     baseMeasureNames,
     selectedExact,
@@ -272,8 +253,8 @@ export function processPivot(
       }
       return group;
     }),
-    rowDimensionNames: fieldNames($tableSpec?.row_dimensions),
-    colDimensionNames: fieldNames($tableSpec?.col_dimensions),
+    rowDimensionNames: fieldNames($tableSpec.row_dimensions),
+    colDimensionNames: fieldNames($tableSpec.col_dimensions),
     allMeasures: fields.measures,
     ephemeralMeasures,
     allDimensions: fields.dimensions,
@@ -297,7 +278,7 @@ export function processPivot(
   return config;
 }
 
-export function processFlat(
+function processFlat(
   $tableSpec: TableSpec,
   $pivotState: PivotState,
   where: V1Expression | undefined,
@@ -308,26 +289,8 @@ export function processFlat(
   ready: boolean,
   selectedExact: ReadonlySet<string> = new Set(),
 ) {
-  if (!$tableSpec) {
-    return {
-      ready: false,
-      measureNames: [],
-      rowDimensionNames: [],
-      colDimensionNames: [],
-      allMeasures: [],
-      allDimensions: [],
-      whereFilter: where ?? createAndExpression([]),
-      pivot: $pivotState,
-      time: {} as PivotTimeConfig,
-      comparisonTime: undefined,
-      enableComparison: false,
-      searchText: "",
-      isFlat: true,
-    };
-  }
-
-  const columns = fieldNames($tableSpec?.columns);
-  const ephemeralMeasures = ephemeralSpecsToDefs($tableSpec?.adhoc_measures);
+  const columns = fieldNames($tableSpec.columns);
+  const ephemeralMeasures = ephemeralSpecsToDefs($tableSpec.adhoc_measures);
   const ephemeralMeasureNames = ephemeralMeasureNameSet(ephemeralMeasures);
   const allMeasureNames = [
     ...(metricsView?.measures?.map((m) => m.name as string) || []),

@@ -1,7 +1,7 @@
 import type { PivotState } from "@rilldata/web-common/features/dashboards/pivot/types";
 import type { TimeAndFilterStore } from "@rilldata/web-common/features/dashboards/time-controls/time-control-store";
 import { get, readable, writable } from "svelte/store";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import type { CanvasEntity } from "../../stores/canvas-entity";
 import type { TableSpec } from "./";
 import { createPivotConfig } from "./util";
@@ -63,7 +63,7 @@ describe("createPivotConfig", () => {
       pivotState,
       timeAndFilter,
     );
-    config.subscribe(() => {});
+    onTestFinished(config.subscribe(() => {}));
     return { pivotState, config };
   }
 
