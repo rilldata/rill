@@ -175,6 +175,19 @@ const TestCases: {
     },
   },
   {
+    title: "Pivot: a flat table lists the fields of both zones as columns",
+    url: "http://localhost/explore/AdBids_explore?view=pivot&rows=impressions,domain&cols=time.day,bid_price&table_mode=flat",
+    errors: [],
+    entity: {
+      activePage: DashboardState_ActivePage.PIVOT,
+      pivot: pivotStateWith(
+        [],
+        [DAY_CHIP, DOMAIN_CHIP, BID_PRICE_CHIP, IMPRESSIONS_CHIP],
+        "flat",
+      ),
+    },
+  },
+  {
     title: "Invalid filter syntax: unknown syntax",
     url: "http://localhost/explore/AdBids_explore?f=abc",
     errors: ["Failed to parse filter: abc"],

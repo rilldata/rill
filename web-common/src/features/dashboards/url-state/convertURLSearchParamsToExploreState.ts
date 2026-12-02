@@ -6,8 +6,8 @@ import { dedupePivotChips } from "@rilldata/web-common/features/dashboards/pivot
 import { fromPivotFormattingParam } from "@rilldata/web-common/features/dashboards/pivot/pivot-formatting-param";
 import { pivotHasSortField } from "@rilldata/web-common/features/dashboards/pivot/pivot-sorting";
 import {
+  flattenPivotChips,
   placePivotRows,
-  splitPivotChips,
 } from "@rilldata/web-common/features/dashboards/pivot/pivot-utils";
 import {
   PIVOT_TIME_COLUMN_ORDERS,
@@ -730,13 +730,13 @@ function fromPivotUrlParams(
     }
   }
 
-  // A flat table has no measure axis: measures that landed in its rows read as
-  // columns. In a nested table a measure in the rows puts the measures on rows,
-  // and the rest of the measures follow it there, as when dragging a chip.
+  // A flat table has no rows: its fields are all columns, in the order that
+  // switching to Flat in the toolbar gives them. In a nested table a measure in
+  // the rows puts the measures on rows, and the rest of the measures follow it
+  // there, as when dragging a chip.
   if (pivot.tableMode === "flat") {
-    const { dimension, measure } = splitPivotChips(uniqueRowChips);
-    pivot.rows = dimension;
-    pivot.columns = [...uniqueColChips, ...measure];
+    pivot.rows = [];
+    pivot.columns = flattenPivotChips(uniqueRowChips, uniqueColChips);
   } else {
     ({ rows: pivot.rows, columns: pivot.columns } = placePivotRows(
       uniqueRowChips,

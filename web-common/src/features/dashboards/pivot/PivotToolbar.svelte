@@ -13,7 +13,10 @@
     PIVOT_ROW_LIMIT_OPTIONS,
     pivotTimeColumnOrderOptions,
   } from "@rilldata/web-common/features/dashboards/pivot/pivot-constants";
-  import { splitPivotChips } from "@rilldata/web-common/features/dashboards/pivot/pivot-utils.ts";
+  import {
+    flattenPivotChips,
+    splitPivotChips,
+  } from "@rilldata/web-common/features/dashboards/pivot/pivot-utils.ts";
   import Spinner from "@rilldata/web-common/features/entity-management/Spinner.svelte";
   import { EntityStatus } from "@rilldata/web-common/features/entity-management/types";
   import { UnfoldHorizontal } from "lucide-svelte";
@@ -129,16 +132,7 @@
       // A flat table has no measure axis: measures on rows become columns, and
       // return to the rows when switching back
       lastNestState.set(rows);
-      setTableMode(
-        "flat",
-        [],
-        [
-          ...splitColumns.dimension,
-          ...splitRows.dimension,
-          ...splitColumns.measure,
-          ...splitRows.measure,
-        ],
-      );
+      setTableMode("flat", [], flattenPivotChips(rows, columns));
       return;
     }
 

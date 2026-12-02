@@ -1035,6 +1035,25 @@ export function getPivotRowLevels(
 }
 
 /**
+ * The columns of a flat table made from a nested table's rows and columns.
+ * A flat table has no rows and no measure axis, so every field becomes a
+ * column: the dimensions of both zones, then their measures.
+ */
+export function flattenPivotChips(
+  rows: PivotChipData[],
+  columns: PivotChipData[],
+): PivotChipData[] {
+  const splitRows = splitPivotChips(rows);
+  const splitColumns = splitPivotChips(columns);
+  return [
+    ...splitColumns.dimension,
+    ...splitRows.dimension,
+    ...splitColumns.measure,
+    ...splitRows.measure,
+  ];
+}
+
+/**
  * The rows and columns after the rows zone changed. Measures are one axis, so
  * a measure placed in the rows pulls every other measure out of the columns,
  * and the measures form one block in front of the row dimensions (the
