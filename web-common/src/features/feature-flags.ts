@@ -69,7 +69,7 @@ class FeatureFlags {
   dimensionSearch = new FeatureFlag("user", false);
   twoTieredNavigation = new FeatureFlag("user", false);
   rillTime = new FeatureFlag("user", true);
-  hidePublicUrl = new FeatureFlag("user", false);
+  publicUrl = new FeatureFlag("user", true);
   exportHeader = new FeatureFlag("user", false);
   canvasExcelExport = new FeatureFlag("user", false);
   // Do not check reports directly to gate UI; use reportsEnabled instead,

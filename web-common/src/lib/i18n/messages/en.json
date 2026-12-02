@@ -2205,6 +2205,7 @@
   "public_url_delete_error_notification": "Error deleting public URL",
   "public_url_delete_title": "Delete this public URL?",
   "public_url_deleted_notification": "Public URL deleted",
+  "public_url_disabled_for_project": "Public URLs are turned off for this project, so new ones can't be created. Existing public URLs keep working until you delete them.",
   "public_url_done_button": "Done",
   "public_url_edit_action": "Edit",
   "public_url_edit_expiration": "Edit expiration date",
