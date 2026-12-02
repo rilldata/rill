@@ -249,6 +249,41 @@ describe("toMeasureRows", () => {
     expect(rows).toEqual(original);
   });
 
+  it("keeps a first row dimension whose name looks like a cell", () => {
+    const named = config({
+      rowDimensionNames: ["m0"],
+      colDimensionNames: ["ts"],
+    });
+    const rows: PivotDataRow[] = [
+      { m0: "US", c0v0m0: 1, c0v0m1: 2 },
+      { m0: "CA", c0v0m0: 3, c0v0m1: 4 },
+    ];
+
+    expect(toMeasureRows(named, rows)).toEqual(
+      [
+        ["US", 1, 2],
+        ["CA", 3, 4],
+      ].map(([value, revenue, orders]) => ({
+        m0: value,
+        [PIVOT_ROW_HEADER_KEY]: value,
+        subRows: [
+          {
+            m0: "revenue",
+            [PIVOT_ROW_HEADER_KEY]: "revenue",
+            [PIVOT_ROW_MEASURE_KEY]: "revenue",
+            c0v0m0: revenue,
+          },
+          {
+            m0: "orders",
+            [PIVOT_ROW_HEADER_KEY]: "orders",
+            [PIVOT_ROW_MEASURE_KEY]: "orders",
+            c0v0m0: orders,
+          },
+        ],
+      })),
+    );
+  });
+
   it("nests the measure rows under the innermost row dimension", () => {
     const nested = config();
     const rows: PivotDataRow[] = [

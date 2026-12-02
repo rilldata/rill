@@ -185,65 +185,67 @@ const SlotSuffixes = ["", COMPARISON_DELTA, COMPARISON_PERCENT];
 export function toMeasureRows(
   config: PivotDataStoreConfig,
   rows: PivotDataRow[],
-  depth = 0,
 ): PivotDataRow[] {
   const [anchor] = config.rowDimensionNames;
-  return rows.map((row) => {
-    const value = row[anchor];
-    if (value === SHOW_MORE_BUTTON || value === LOADING_CELL) {
-      return { ...row, [PIVOT_ROW_HEADER_KEY]: value };
-    }
+  const measures = getBaseMeasureNames(config);
+  const measureNames = new Set(config.measureNames);
 
-    const dimensionRow: PivotDataRow = {};
-    for (const [key, cell] of Object.entries(row)) {
-      if (
-        key === "subRows" ||
-        CellAccessorRegex.test(key) ||
-        config.measureNames.includes(key)
-      ) {
-        continue;
+  // The measure row and value slot of every index of config.measureNames
+  const targetByName = new Map<string, { row: number; slot: number }>();
+  measures.forEach((measure, row) =>
+    SlotSuffixes.forEach((suffix, slot) =>
+      targetByName.set(`${measure}${suffix}`, { row, slot }),
+    ),
+  );
+  const targets = config.measureNames.map((name) => targetByName.get(name));
+
+  const convert = (rows: PivotDataRow[], depth: number): PivotDataRow[] =>
+    rows.map((row) => {
+      const value = row[anchor];
+      if (value === SHOW_MORE_BUTTON || value === LOADING_CELL) {
+        return { ...row, [PIVOT_ROW_HEADER_KEY]: value };
       }
-      dimensionRow[key] = cell;
-    }
-    dimensionRow[PIVOT_ROW_HEADER_KEY] = value;
 
-    if (hasMeasureSubRows(config, depth)) {
-      dimensionRow.subRows = getBaseMeasureNames(config).map((measure) =>
-        getMeasureRow(config, row, measure),
-      );
-    } else if (row.subRows) {
-      dimensionRow.subRows = toMeasureRows(config, row.subRows, depth + 1);
-    }
-    return dimensionRow;
-  });
-}
+      const withMeasureRows = hasMeasureSubRows(config, depth);
+      const measureRows: PivotDataRow[] = withMeasureRows
+        ? measures.map((measure) => ({
+            [anchor]: measure,
+            [PIVOT_ROW_HEADER_KEY]: measure,
+            [PIVOT_ROW_MEASURE_KEY]: measure,
+          }))
+        : [];
+      const dimensionRow: PivotDataRow = { [PIVOT_ROW_HEADER_KEY]: value };
+      for (const [key, cell] of Object.entries(row)) {
+        // The first row dimension's name can look like a cell accessor
+        if (key === anchor) {
+          dimensionRow[key] = cell;
+          continue;
+        }
+        if (key === "subRows" || measureNames.has(key)) continue;
+        const match = CellAccessorRegex.exec(key);
+        if (!match) {
+          dimensionRow[key] = cell;
+          continue;
+        }
+        const target = targets[Number(match[2])];
+        if (withMeasureRows && target) {
+          measureRows[target.row][`${match[1]}${target.slot}`] = cell as
+            | string
+            | number
+            | null;
+        }
+      }
 
-function getMeasureRow(
-  config: PivotDataStoreConfig,
-  row: PivotDataRow,
-  measure: string,
-): PivotDataRow {
-  const measureRow: PivotDataRow = {
-    [config.rowDimensionNames[0]]: measure,
-    [PIVOT_ROW_HEADER_KEY]: measure,
-    [PIVOT_ROW_MEASURE_KEY]: measure,
-  };
+      if (withMeasureRows) {
+        measures.forEach((measure, i) =>
+          applyRowTotals(measureRows[i], config, measure, row),
+        );
+        dimensionRow.subRows = measureRows;
+      } else if (row.subRows) {
+        dimensionRow.subRows = convert(row.subRows, depth + 1);
+      }
+      return dimensionRow;
+    });
 
-  // The measure's cells by their index in config.measureNames, moved to the
-  // index of their slot
-  const slotByIndex = new Map<number, number>();
-  SlotSuffixes.forEach((suffix, slot) => {
-    const index = config.measureNames.indexOf(`${measure}${suffix}`);
-    if (index !== -1) slotByIndex.set(index, slot);
-  });
-  for (const [key, cell] of Object.entries(row)) {
-    const match = CellAccessorRegex.exec(key);
-    const slot = match ? slotByIndex.get(Number(match[2])) : undefined;
-    if (match && slot !== undefined) {
-      measureRow[`${match[1]}${slot}`] = cell as string | number | null;
-    }
-  }
-
-  applyRowTotals(measureRow, config, measure, row);
-  return measureRow;
+  return convert(rows, 0);
 }
