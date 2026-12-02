@@ -58,7 +58,7 @@
 
   let resourceKind = $derived($resourceName?.kind as ResourceKind | undefined);
 
-  const { customComponents, smtpConnectors } = featureFlags;
+  const { customComponents } = featureFlags;
 
   let WorkspaceComponent = $derived(
     (resourceKind ?? $inferredResourceKind) === ResourceKind.Component &&
@@ -92,8 +92,7 @@
 
   // Connector files for SMTP servers get a side panel with what sends through them and a test send
   let isSmtpConnector = $derived(
-    $smtpConnectors &&
-      resourceKind === ResourceKind.Connector &&
+    resourceKind === ResourceKind.Connector &&
       resource?.connector?.spec?.driver === "smtp",
   );
 

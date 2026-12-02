@@ -27,6 +27,14 @@ The default OLAP connector is used as the default `output` for all of your model
 
 
 
+## Email Connector
+
+Report and alert emails come from Rill's address by default. To send them from your own domain, add an [SMTP connector](/developers/build/connectors/services/smtp) and name it in `email_connector`:
+
+```yaml
+email_connector: acme_smtp
+```
+
 ## Model Defaults
 
 Configure default behaviors for all models in your project. These settings control refresh schedules and materialization behavior that apply across all models unless overridden in individual model files.

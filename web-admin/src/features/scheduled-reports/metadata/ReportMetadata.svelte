@@ -44,7 +44,6 @@
   import ReportOwnerBlock from "./ReportOwnerBlock.svelte";
   import RunNowButton from "./RunNowButton.svelte";
   import DeliveryFailureBanner from "@rilldata/web-admin/features/notifications/DeliveryFailureBanner.svelte";
-  import { featureFlags } from "@rilldata/web-common/features/feature-flags";
   import {
     exportFormatToPrettyString,
     formatNextRunOn,
@@ -70,8 +69,6 @@
   $: reportSpec = $reportQuery.data?.resource?.report?.spec;
   $: reportState = $reportQuery.data?.resource?.report?.state;
   $: latestRun = reportState?.executionHistory?.[0];
-
-  const { smtpConnectors } = featureFlags;
   $: isCanvasReport = !!reportSpec?.annotations?.canvas;
   $: isAIReport = !!reportSpec && isAIReportSpec(reportSpec);
 
@@ -264,7 +261,7 @@
           </DropdownMenu.Root>
         {/if}
       </div>
-      {#if $smtpConnectors && latestRun}
+      {#if latestRun}
         <DeliveryFailureBanner
           kind="report"
           runTime={latestRun.reportTime ?? ""}

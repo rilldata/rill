@@ -64,7 +64,7 @@
   const createFile = createRuntimeServicePutFileMutation(runtimeClient);
   const createFolder =
     createRuntimeServiceCreateDirectoryMutation(runtimeClient);
-  const { developerChat, customComponents, smtpConnectors } = featureFlags;
+  const { developerChat, customComponents } = featureFlags;
 
   $: currentFile = $page.params.file;
   $: currentDirectory = currentFile
@@ -342,17 +342,15 @@
           <Bot size="14px" class="stroke-icon-muted" />
           {m.status_label_ai_connector()}
         </DropdownMenu.Item>
-        {#if $smtpConnectors}
-          <DropdownMenu.Item
-            class="flex gap-x-2"
-            onclick={() => {
-              showEmailConnectorDialog = true;
-            }}
-          >
-            <Mail size="14px" class="stroke-icon-muted" />
-            {m.smtp_connector_menu_item()}
-          </DropdownMenu.Item>
-        {/if}
+        <DropdownMenu.Item
+          class="flex gap-x-2"
+          onclick={() => {
+            showEmailConnectorDialog = true;
+          }}
+        >
+          <Mail size="14px" class="stroke-icon-muted" />
+          {m.smtp_connector_menu_item()}
+        </DropdownMenu.Item>
         <DropdownMenu.Separator />
         <DropdownMenu.Item
           class="flex gap-x-2"

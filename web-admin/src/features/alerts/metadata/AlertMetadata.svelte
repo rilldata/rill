@@ -41,7 +41,6 @@
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
   import { EmbedStore } from "@rilldata/web-common/features/embeds/embed-store.ts";
-  import { featureFlags } from "@rilldata/web-common/features/feature-flags";
   import { createMutationFromFactory } from "@rilldata/web-common/features/scheduled-reports/FormMetadataProvider.svelte.ts";
   import { alertDeleteMutationFactory } from "@rilldata/web-common/features/alerts/AlertFormMetadataProvider.ts";
   import { convertStateParamToUrlParams } from "@rilldata/web-common/features/dashboards/url-state/augment-url-params.ts";
@@ -81,8 +80,6 @@
   $: alertSpec = $alertQuery.data?.resource?.alert?.spec;
   $: latestRun =
     $alertQuery.data?.resource?.alert?.state?.executionHistory?.[0];
-
-  const { smtpConnectors } = featureFlags;
 
   // Get human-readable frequency
   $: humanReadableFrequency = alertSpec?.refreshSchedule?.cron
@@ -228,7 +225,7 @@
           </DropdownMenu.Root>
         {/if}
       </div>
-      {#if $smtpConnectors && latestRun}
+      {#if latestRun}
         <DeliveryFailureBanner
           kind="alert"
           runTime={latestRun.executionTime ?? ""}

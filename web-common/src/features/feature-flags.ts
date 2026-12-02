@@ -91,8 +91,6 @@ class FeatureFlags {
   disablePersistentDashboardState = new FeatureFlag("user", false);
   personalCanvases = new FeatureFlag("user", false);
   embeddedBookmarks = new FeatureFlag("user", false);
-  // Gates the SMTP connector form and email delivery failures on report and alert pages.
-  smtpConnectors = new FeatureFlag("user", false);
 
   private flagsUnsub?: () => void;
 

@@ -85,8 +85,6 @@ var defaultFeatureFlags = map[string]string{
 	"personal_canvases": "false",
 	// Controls whether embed users (embeds with an external user ID) can create personal bookmarks
 	"embedded_bookmarks": "false",
-	// Controls visibility of the SMTP connector form and of email delivery failures on report and alert pages
-	"smtp_connectors": "false",
 }
 
 // ResolveFeatureFlags resolves feature flags for the given instance and the provided user attributes.
