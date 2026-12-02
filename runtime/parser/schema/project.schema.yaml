@@ -3687,8 +3687,8 @@ definitions:
       | `.run_date`, `.run_time` | Both | The run date, such as "December 1, 2026", and the run time for `date`, in the report's or alert's time zone |
       | `.message` | Both | Reserved for a note from the person who scheduled the report or alert; empty for now |
       | `.channel` | Both | `email`, since Slack posts don't use templates yet |
-      | `.recipient.email`, `.recipient.name` | Both | The recipient, for emails |
-      | `.owner.name`, `.owner.email` | Both | Who created the report or alert |
+      | `.recipient.email`, `.recipient.name` | Both | The recipient, for emails; the name isn't filled in yet |
+      | `.owner.name`, `.owner.email` | Both | Who created the report or alert; not filled in yet |
       | `.project.name` | Both | The project's display name |
 
       Copy can use the functions `date`, `upper`, `lower`, `title`, `trunc`, `default`, `trim`, `replace` and `contains`, and Go's built-in template functions such as `if`, `eq` and `printf`.

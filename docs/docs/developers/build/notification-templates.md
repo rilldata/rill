@@ -134,8 +134,8 @@ Alerts have no download button, and Rill only shows the buttons that have a link
 | `.dashboard.name` | Both | Display name of the dashboard the email opens |
 | `.run_date` | Both | The run's date, such as "December 1, 2026", in the report's or alert's time zone |
 | `.run_time` | Both | The run's time, for the `date` function |
-| `.recipient.email`, `.recipient.name` | Both | The person the email goes to; the name can be empty |
-| `.owner.name`, `.owner.email` | Both | The person who created the report or alert; can be empty |
+| `.recipient.email`, `.recipient.name` | Both | The person the email goes to. Rill doesn't fill in the name yet, so use it with `default` |
+| `.owner.name`, `.owner.email` | Both | The person who created the report or alert. Rill doesn't fill these in yet, so they're empty |
 | `.project.name` | Both | The project's display name |
 
 An unknown variable is an error. Copy can't read [project variables](/developers/build/project-configuration#variable-management).

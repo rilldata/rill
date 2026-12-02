@@ -115,8 +115,8 @@ Copy is a Go template. Every email has:
 - `.dashboard.name`: display name of the dashboard the report or alert is about
 - `.run_date`: date of the run in the report's or alert's time zone, like "March 3, 2025"
 - `.run_time`: time of the run, for the `date` function
-- `.recipient.email`, `.recipient.name`: the person the email goes to (the name can be empty)
-- `.owner.name`, `.owner.email`: the person who scheduled the report or alert (can be empty; use `default`)
+- `.recipient.email`, `.recipient.name`: the person the email goes to (Rill doesn't fill in the name yet, so always use it with `default`)
+- `.owner.name`, `.owner.email`: the person who scheduled the report or alert (Rill doesn't fill these in yet, so they're empty)
 - `.project.name`: display name of the project
 
 Report emails also have:

@@ -38,8 +38,7 @@ func (s *Server) RenderNotificationTemplate(ctx context.Context, req *runtimev1.
 
 	// The preview is addressed to the caller if we know their email address.
 	recipientEmail, _ := claims.UserAttributes["email"].(string)
-	recipientName, _ := claims.UserAttributes["name"].(string)
-	msg, warnings, err := s.renderNotification(ctx, req.InstanceId, req.Template, req.Sample, recipientEmail, recipientName)
+	msg, warnings, err := s.renderNotification(ctx, req.InstanceId, req.Template, req.Sample, recipientEmail)
 	if err != nil {
 		return nil, err
 	}
@@ -80,7 +79,6 @@ func (s *Server) SendTestNotification(ctx context.Context, req *runtimev1.SendTe
 	if toEmail == "" {
 		return nil, status.Error(codes.FailedPrecondition, "test emails are sent to your email address, but it isn't known")
 	}
-	toName, _ := claims.UserAttributes["name"].(string)
 
 	err := s.limiter.Limit(ctx, ratelimit.AuthLimitKey("SendTestNotification", toEmail), redis_rate.PerMinute(5))
 	if err != nil {
@@ -90,7 +88,7 @@ func (s *Server) SendTestNotification(ctx context.Context, req *runtimev1.SendTe
 		return nil, err
 	}
 
-	msg, _, err := s.renderNotification(ctx, req.InstanceId, req.Template, req.Sample, toEmail, toName)
+	msg, _, err := s.renderNotification(ctx, req.InstanceId, req.Template, req.Sample, toEmail)
 	if err != nil {
 		return nil, err
 	}
@@ -104,7 +102,7 @@ func (s *Server) SendTestNotification(ctx context.Context, req *runtimev1.SendTe
 
 // renderNotification renders an email of a notification template, or Rill's standard email if template is empty, with sample values.
 // It returns the email and warnings about the template and rendering it.
-func (s *Server) renderNotification(ctx context.Context, instanceID, template string, sample *runtimev1.NotificationSample, recipientEmail, recipientName string) (*email.Message, []string, error) {
+func (s *Server) renderNotification(ctx context.Context, instanceID, template string, sample *runtimev1.NotificationSample, recipientEmail string) (*email.Message, []string, error) {
 	if sample.TimeZone != "" {
 		if _, err := time.LoadLocation(sample.TimeZone); err != nil {
 			return nil, nil, status.Errorf(codes.InvalidArgument, "invalid time zone %q", sample.TimeZone)
@@ -147,7 +145,6 @@ func (s *Server) renderNotification(ctx context.Context, instanceID, template st
 		Spec:           spec,
 		Sample:         sample,
 		RecipientEmail: recipientEmail,
-		RecipientName:  recipientName,
 	})
 	if err != nil {
 		return nil, nil, err

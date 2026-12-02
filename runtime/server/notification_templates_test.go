@@ -126,7 +126,8 @@ report:
 	emails := rt.Email.Sender.(*email.TestSender).Emails
 	require.Len(t, emails, 1)
 	require.Equal(t, "viewer@example.com", emails[0].ToEmail)
-	require.Equal(t, "Vera Viewer", emails[0].ToName)
+	// Like the emails of reports and alerts, test emails don't have the recipient's name
+	require.Empty(t, emails[0].ToName)
 	require.Equal(t, "Weekly spend for viewer@example.com · Acme project", emails[0].Subject)
 	require.Equal(t, "Acme Analytics", emails[0].FromName)
 	require.Len(t, emails[0].InlineImages, 1)

@@ -171,7 +171,6 @@ type RenderNotificationOptions struct {
 	Spec           *runtimev1.NotificationTemplateSpec // Valid spec of the template; nil renders Rill's standard email
 	Sample         *runtimev1.NotificationSample       // Values left empty use sample values
 	RecipientEmail string                              // Defaults to a sample address
-	RecipientName  string
 }
 
 // RenderNotification renders a report or alert email with sample values, for previews and test emails.
@@ -211,7 +210,6 @@ func (r *Runtime) RenderNotification(ctx context.Context, instanceID string, opt
 	data.DashboardName = cmp.Or(opts.Sample.DashboardName, data.DashboardName)
 	if opts.RecipientEmail != "" {
 		data.RecipientEmail = opts.RecipientEmail
-		data.RecipientName = opts.RecipientName
 	}
 
 	// Renders the template's copy, or returns nil for Rill's standard email.
@@ -323,6 +321,8 @@ func (r *Runtime) RenderNotification(ctx context.Context, instanceID string, opt
 // NotificationSampleCopyData returns sample values for the variables of notification copy.
 // It returns one set of values for each notification a template renders: a report, and an alert that triggered, recovered or failed.
 // The run time is now, in UTC.
+// The names of the recipient and owner are empty, as they are in the notifications of reports and alerts,
+// so previews show what recipients get.
 func NotificationSampleCopyData(projectName string, now time.Time) []*parser.NotificationCopyData {
 	if projectName == "" {
 		projectName = "My project"
@@ -332,9 +332,6 @@ func NotificationSampleCopyData(projectName string, now time.Time) []*parser.Not
 		RunTime:        now.UTC(),
 		Channel:        "email",
 		RecipientEmail: "jane@example.com",
-		RecipientName:  "Jane Smith",
-		OwnerName:      "Dana Lee",
-		OwnerEmail:     "dana@example.com",
 		ProjectName:    projectName,
 	}
 
