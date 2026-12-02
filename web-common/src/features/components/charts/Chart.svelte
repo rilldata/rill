@@ -29,7 +29,8 @@
   import { discoverTemporalBrushSignal } from "./brush-builder";
   import { clearExternalBrush, setExternalBrush } from "./highlight-controller";
   import type { ChartDataResult, ChartType } from "./types";
-  import { generateSpec, getColorMappingForChart } from "./util";
+  import { generateSpec } from "./config";
+  import { getColorMappingForChart } from "./util";
 
   export let chartType: ChartType;
   export let chartSpec: CanvasChartSpec;
