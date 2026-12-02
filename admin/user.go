@@ -140,7 +140,7 @@ func (s *Service) CreateOrUpdateUser(ctx context.Context, email, name string, ph
 	if err == nil {
 		return s.DB.UpdateUser(ctx, user.ID, &database.UpdateUserOptions{
 			DisplayName:          name,
-			PhotoURL:             photoURLForUpdate(user.PhotoURL, photoURL),
+			PhotoURL:             deref(photoURL, user.PhotoURL),
 			GithubUsername:       user.GithubUsername,
 			GithubToken:          user.GithubToken,
 			GithubTokenExpiresOn: user.GithubTokenExpiresOn,
@@ -411,15 +411,6 @@ func (s *Service) prepareOrganization(ctx context.Context, orgID, userID string)
 	}
 
 	return nil
-}
-
-// photoURLForUpdate returns the photo URL to store for a user who already exists.
-// A nil claim means the provider did not send a picture, so the photo already stored is kept.
-func photoURLForUpdate(current string, claim *string) string {
-	if claim == nil {
-		return current
-	}
-	return *claim
 }
 
 func deref[T any](v *T, def T) T {
