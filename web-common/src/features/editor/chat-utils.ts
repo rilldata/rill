@@ -2,7 +2,7 @@ import {
   type ChatConfig,
   ToolName,
 } from "@rilldata/web-common/features/chat/core/types.ts";
-import type { RuntimeServiceCompleteBody } from "@rilldata/web-common/runtime-client";
+import type { RuntimeServiceCompleteStreamingBody } from "@rilldata/web-common/runtime-client";
 import { derived, type Readable } from "svelte/store";
 import { page } from "$app/stores";
 
@@ -16,17 +16,20 @@ export const developerChatConfig = {
 
 /**
  * Creates a store that contains the active file context sent to the Complete API.
- * It returns the RuntimeServiceCompleteBody with V1DeveloperAgentContext that is passed to the API.
+ * It returns the RuntimeServiceCompleteStreamingBody with V1DeveloperAgentContext that is passed to the API.
  */
-function getActiveFileContext(): Readable<Partial<RuntimeServiceCompleteBody>> {
+function getActiveFileContext(): Readable<
+  Partial<RuntimeServiceCompleteStreamingBody>
+> {
   return derived(page, (pageState) => {
     const filePath = pageState.params?.file;
-    if (!filePath) return {} satisfies Partial<RuntimeServiceCompleteBody>;
+    if (!filePath)
+      return {} satisfies Partial<RuntimeServiceCompleteStreamingBody>;
 
     return {
       developerAgentContext: {
         currentFilePath: filePath,
       },
-    } satisfies Partial<RuntimeServiceCompleteBody>;
+    } satisfies Partial<RuntimeServiceCompleteStreamingBody>;
   });
 }

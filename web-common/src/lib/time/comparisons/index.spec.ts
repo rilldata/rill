@@ -4,7 +4,10 @@ import {
 } from ".";
 import { TimeComparisonOption } from "../types";
 import { describe, it, expect } from "vitest";
-import { getComparisonInterval } from "@rilldata/web-common/lib/time/comparisons";
+import {
+  getComparisonInterval,
+  getComparisonOption,
+} from "@rilldata/web-common/lib/time/comparisons";
 import { DateTime, Interval } from "luxon";
 
 const contiguousAndCustomComparisonRanges = [
@@ -148,10 +151,41 @@ const invalidComparisionTests = [
   },
 ];
 
+// Placeholder dates such as 0001-01-01 put the previous period before the range a protobuf timestamp can represent.
+const timestampBoundsComparisonTests = [
+  {
+    description:
+      "should clamp a previous period that would start before 0001-01-01",
+    input: {
+      start: new Date("0001-01-10T00:00:00.000Z"),
+      end: new Date("0001-01-20T00:00:00.000Z"),
+      comparison: TimeComparisonOption.CONTIGUOUS,
+    },
+    output: {
+      start: new Date("0001-01-01T00:00:00.000Z"),
+      end: new Date("0001-01-10T00:00:00.000Z"),
+    },
+  },
+  {
+    description:
+      "should clamp a previous year that would fall entirely before 0001-01-01",
+    input: {
+      start: new Date("0001-01-01T00:00:00.000Z"),
+      end: new Date("0001-02-01T00:00:00.000Z"),
+      comparison: TimeComparisonOption.YEAR,
+    },
+    output: {
+      start: new Date("0001-01-01T00:00:00.000Z"),
+      end: new Date("0001-01-01T00:00:00.000Z"),
+    },
+  },
+];
+
 const getComparisonIntervalTests = [
   ...contiguousAndCustomComparisonRanges,
   ...periodicComparisonTests,
   ...invalidComparisionTests,
+  ...timestampBoundsComparisonTests,
 ];
 
 describe("getComparisonInterval", () => {
@@ -319,6 +353,36 @@ describe("getAvailableComparisonsForTimeRange", () => {
         "UTC",
       );
       expect(actual).toEqual(test.output);
+    });
+  });
+});
+
+describe("getComparisonOption", () => {
+  const cases = [
+    {
+      comparison: { expression: "MTD as of latest/D offset -1M" },
+      option: TimeComparisonOption.MONTH,
+    },
+    {
+      comparison: { expression: "7D as of latest/D offset -1P" },
+      option: TimeComparisonOption.CONTIGUOUS,
+    },
+    {
+      comparison: { expression: "7D as of latest/D offset -7D" },
+      option: undefined,
+    },
+    {
+      comparison: { isoDuration: "P7D", isoOffset: "P7D" },
+      option: TimeComparisonOption.CONTIGUOUS,
+    },
+    {
+      comparison: { isoDuration: "P7D", isoOffset: TimeComparisonOption.WEEK },
+      option: TimeComparisonOption.WEEK,
+    },
+  ];
+  cases.forEach(({ comparison, option }) => {
+    it(`reads ${JSON.stringify(comparison)} as ${option}`, () => {
+      expect(getComparisonOption(comparison)).toBe(option);
     });
   });
 });

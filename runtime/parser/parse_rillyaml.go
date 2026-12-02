@@ -14,8 +14,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-var _reservedConnectorNames = map[string]bool{"admin": true, "repo": true, "metastore": true}
-
 var ErrRillYAMLNotFound = errors.New("rill.yaml not found")
 
 // RillYAML is the parsed contents of rill.yaml
@@ -112,7 +110,7 @@ type rillYAML struct {
 	PublicPaths []string `yaml:"public_paths"`
 	// Configuration for embedded dashboards
 	Embeds struct {
-		// Base URL for open links in emails from reports created from an embed
+		// Base URL for open links in emails from reports and alerts created from an embed
 		OpenURL string `yaml:"open_url"`
 	} `yaml:"embeds"`
 	// Paths to ignore when watching for changes.
@@ -340,8 +338,8 @@ func (p *Parser) parseRillYAML(ctx context.Context, path string) error {
 	}
 
 	for i, c := range tmp.Connectors {
-		if _reservedConnectorNames[c.Name] {
-			return fmt.Errorf("connector name %q is reserved", c.Name)
+		if err := validateConnectorName(c.Name); err != nil {
+			return err
 		}
 		res.Connectors[i] = &ConnectorDef{
 			Type:     c.Type,

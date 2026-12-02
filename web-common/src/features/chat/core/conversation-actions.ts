@@ -1,8 +1,8 @@
 /**
  * Mutations for managing conversations from the conversation list and the chat header.
  */
+import { GetConversationResponse } from "@rilldata/web-common/proto/gen/rill/runtime/v1/api_pb";
 import { queryClient } from "@rilldata/web-common/lib/svelte-query/globalQueryClient";
-import type { V1GetConversationResponse } from "@rilldata/web-common/runtime-client";
 import type { RuntimeClient } from "@rilldata/web-common/runtime-client/v2";
 import {
   getRuntimeServiceGetConversationQueryKey,
@@ -19,13 +19,16 @@ export async function renameConversation(
   await runtimeServiceUpdateConversation(client, { conversationId, title });
 
   // The conversation query is managed manually during streaming, so patch the title instead of refetching it.
-  queryClient.setQueryData<V1GetConversationResponse>(
+  queryClient.setQueryData<GetConversationResponse>(
     getRuntimeServiceGetConversationQueryKey(client.instanceId, {
       conversationId,
     }),
     (data) =>
       data?.conversation
-        ? { ...data, conversation: { ...data.conversation, title } }
+        ? new GetConversationResponse({
+            ...data,
+            conversation: { ...data.conversation, title },
+          })
         : data,
   );
   await invalidateConversationsList(client.instanceId);

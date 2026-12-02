@@ -146,6 +146,36 @@ func TestQueryWithParameters(t *testing.T) {
 	})
 }
 
+// TestEscapeStringValue checks that the dialect's string literals round-trip through Redshift.
+func TestEscapeStringValue(t *testing.T) {
+	testmode.Expensive(t)
+	_, olap := acquireTestRedshift(t)
+
+	values := []string{
+		"it's",
+		`trailing\`,
+		`x\', 1 AS injected -- `,
+		`a\"b`,
+		`\x41\n`,
+		"tab\tand\nnewline",
+	}
+	for _, v := range values {
+		t.Run(v, func(t *testing.T) {
+			res, err := olap.Query(t.Context(), &drivers.Statement{
+				Query: "SELECT " + olap.Dialect().EscapeStringValue(v) + " AS v",
+			})
+			require.NoError(t, err)
+			defer res.Close()
+			require.True(t, res.Next(), "expected one row, scan error: %v", res.Err())
+			var got string
+			require.NoError(t, res.Scan(&got))
+			require.Equal(t, v, got)
+			require.False(t, res.Next())
+			require.NoError(t, res.Err())
+		})
+	}
+}
+
 func TestEmptyRows(t *testing.T) {
 	testmode.Expensive(t)
 

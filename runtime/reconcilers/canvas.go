@@ -109,13 +109,15 @@ func (r *CanvasReconciler) Reconcile(ctx context.Context, n *runtimev1.ResourceN
 	}
 
 	// Validate refs
+	validSpec := c.Spec
+	var controlsErr error
 	validateErr := checkRefs(ctx, r.C, self.Meta.Refs)
 	metricsViews := r.getReferencedMetricsViews(ctx, components)
 	if validateErr == nil {
 		validateErr = r.validateMetricsViewTimeConsistency(metricsViews)
 	}
 	if validateErr == nil {
-		validateErr = r.validateRequiredFilters(ctx, c.Spec, components)
+		validateErr = r.validateFilterConfig(ctx, c.Spec, components)
 	}
 	if validateErr == nil {
 		validateErr = r.validateItemParamBindings(ctx, c.Spec, components)
@@ -123,10 +125,24 @@ func (r *CanvasReconciler) Reconcile(ctx context.Context, n *runtimev1.ResourceN
 	if validateErr == nil {
 		validateErr = r.validateDefaultFilters(c.Spec, metricsViews)
 	}
+	if validateErr == nil {
+		componentSpecs := make(map[string]*runtimev1.ComponentSpec, len(components))
+		for name, res := range components {
+			if res != nil {
+				componentSpecs[name] = res.GetComponent().Spec
+			}
+		}
+		mvSpecs := make(map[string]*runtimev1.MetricsViewSpec, len(metricsViews))
+		for name, res := range metricsViews {
+			mvSpecs[name] = res.GetMetricsView().State.ValidSpec
+		}
+		// Invalid controls don't fail the canvas: they are left out of its valid spec and reported as the reconcile error.
+		validSpec, controlsErr = canvas.ValidateControls(c.Spec, componentSpecs, mvSpecs)
+	}
 
 	// Capture the valid spec in the state
 	if validateErr == nil {
-		c.State.ValidSpec = c.Spec
+		c.State.ValidSpec = validSpec
 		c.State.DataRefreshedOn = dataRefreshedOn
 	} else if cfg.StageChanges && r.checkAnyComponentHasValidSpec(components) {
 		// When StageChanges is enabled, we want to make a best effort to serve the canvas anyway.
@@ -144,7 +160,7 @@ func (r *CanvasReconciler) Reconcile(ctx context.Context, n *runtimev1.ResourceN
 		return runtime.ReconcileResult{Err: err}
 	}
 
-	return runtime.ReconcileResult{Err: validateErr}
+	return runtime.ReconcileResult{Err: errors.Join(validateErr, controlsErr)}
 }
 
 // checkAnyComponentHasValidSpec returns true if one or more components have a valid spec.
@@ -172,7 +188,7 @@ func (r *CanvasReconciler) ResolveTransitiveAccess(ctx context.Context, claims *
 	return []*runtimev1.SecurityRule{{
 		Rule: &runtimev1.SecurityRule_Access{
 			Access: &runtimev1.SecurityRuleAccess{
-				ConditionKinds:     []string{runtime.ResourceKindTheme},
+				ConditionKinds:     dashboardConditionKinds(claims),
 				ConditionResources: conditionResources,
 				Allow:              true,
 				Exclusive:          true,
@@ -217,7 +233,7 @@ func canvasTransitiveConditionResources(ctx context.Context, c *runtime.Controll
 	}
 	rows, _ := canvas.PruneRows(spec.Rows, visibility.Keep())
 
-	// Collect all items referenced by the canvas (including those nested in tab groups)
+	// Collect all items referenced by the canvas (including those nested in tab groups and containers)
 	var items []*runtimev1.CanvasItem
 	runtime.CollectCanvasItems(rows, &items)
 
@@ -359,20 +375,22 @@ func (r *CanvasReconciler) validateMetricsViewTimeConsistency(metricsViews map[s
 	return nil
 }
 
-// validateRequiredFilters checks that every entry in spec.RequiredFilters is a
-// dimension or measure on at least one of the metrics views referenced by the
-// canvas' components. This catches typos in `filters.required` since the field
-// has no inline UI.
+// validateFilterConfig checks the names in `filters.required` and `filters.single_select`
+// against the metrics views referenced by the canvas' components.
+// A required filter must be a dimension or measure on at least one of them,
+// and a single-select filter must be a dimension on at least one of them.
+// This catches typos, since the fields have no inline UI.
 //
 // If none of the referenced metrics views have a valid spec yet (still
 // reconciling, or all invalid), validation is skipped to avoid spurious
 // failures during initial reconciliation.
-func (r *CanvasReconciler) validateRequiredFilters(ctx context.Context, spec *runtimev1.CanvasSpec, components map[string]*runtimev1.Resource) error {
-	if spec == nil || len(spec.RequiredFilters) == 0 {
+func (r *CanvasReconciler) validateFilterConfig(ctx context.Context, spec *runtimev1.CanvasSpec, components map[string]*runtimev1.Resource) error {
+	if spec == nil || (len(spec.RequiredFilters) == 0 && len(spec.SingleSelectFilters) == 0) {
 		return nil
 	}
 
-	known := make(map[string]bool)
+	dimensions := make(map[string]bool)
+	measures := make(map[string]bool)
 	hasResolvedView := false
 	for _, component := range components {
 		if component == nil {
@@ -392,10 +410,10 @@ func (r *CanvasReconciler) validateRequiredFilters(ctx context.Context, spec *ru
 			}
 			hasResolvedView = true
 			for _, d := range mvSpec.Dimensions {
-				known[d.Name] = true
+				dimensions[d.Name] = true
 			}
 			for _, m := range mvSpec.Measures {
-				known[m.Name] = true
+				measures[m.Name] = true
 			}
 		}
 	}
@@ -405,8 +423,13 @@ func (r *CanvasReconciler) validateRequiredFilters(ctx context.Context, spec *ru
 	}
 
 	for _, name := range spec.RequiredFilters {
-		if !known[name] {
+		if !dimensions[name] && !measures[name] {
 			return fmt.Errorf("required filter %q is not a dimension or measure on any metrics view referenced by this canvas", name)
+		}
+	}
+	for _, name := range spec.SingleSelectFilters {
+		if !dimensions[name] {
+			return fmt.Errorf("single-select filter %q is not a dimension on any metrics view referenced by this canvas", name)
 		}
 	}
 	return nil

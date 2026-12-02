@@ -22,6 +22,7 @@
   } from "@rilldata/web-common/runtime-client";
   import { DateTime, Interval } from "luxon";
   import type { Readable } from "svelte/store";
+  import type { KpiExportValue } from "@rilldata/web-common/features/exports/xlsx/payload";
   import type { KPISpec } from ".";
   import { KPI } from ".";
   import { getCanvasStore } from "../../state-managers/state-managers";
@@ -37,6 +38,11 @@
   // instead of the time comparison. Set by the KPI grid from its
   // `measure_comparisons`; it is not part of the `kpi` component spec.
   export let comparisonMeasureName: string | undefined = undefined;
+  // Reports the values the KPI shows (undefined while loading) for the
+  // workbook export; see KPIGrid.
+  export let onValues:
+    | ((value: KpiExportValue | undefined) => void)
+    | undefined = undefined;
 
   const client = useRuntimeClient();
 
@@ -334,6 +340,48 @@
           },
         };
 
+  // Mirrors the totals KPI.svelte displays (without hover), as plain numbers.
+  $: exportValue = (() => {
+    if (!onValues) return undefined;
+    if (!isValid || !supportsTotal || $totalQuery.isFetching) return undefined;
+    const value = ($totalQuery.data?.data?.[0]?.[measureName] ?? null) as
+      | number
+      | null;
+    const comparisonValue =
+      showComparison && !comparisonTotalResult.isFetching
+        ? ((comparisonTotalResult.data?.data?.[0]?.[measureName] ?? null) as
+            | number
+            | null)
+        : null;
+    const delta =
+      value != null && comparisonValue != null ? value - comparisonValue : null;
+    const deltaPercent =
+      value != null && comparisonValue
+        ? (value - comparisonValue) / comparisonValue
+        : null;
+    const trend =
+      showSparkline && !$primarySparklineQuery.isFetching
+        ? ($primarySparklineQuery.data?.data ?? []).map((point) => ({
+            time: point.ts ?? "",
+            value:
+              (point.records?.[measureName] as number | null | undefined) ??
+              null,
+          }))
+        : undefined;
+    return {
+      measure,
+      label: measure?.displayName || measureName,
+      value,
+      comparisonLabel: showComparison ? comparisonLabel : undefined,
+      comparisonValue,
+      delta,
+      deltaPercent,
+      trend,
+      timeGrain,
+    } satisfies KpiExportValue;
+  })();
+  $: onValues?.(exportValue);
+
   $: interval = Interval.fromDateTimes(
     DateTime.fromISO(start ?? "").setZone(timeZone),
     DateTime.fromISO(end ?? "").setZone(timeZone),
@@ -362,6 +410,7 @@
   {comparisonLabel}
   {interval}
   sparkline={spec.sparkline}
+  size={spec.size}
   {hideTimeRange}
   comparisonOptions={spec.comparison}
   primaryTotalResult={$totalQuery}

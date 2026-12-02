@@ -602,10 +602,11 @@ func changedFileStatusFromCode(code byte) ChangedFileStatus {
 // It cannot use Run for two reasons: `git diff --no-index` exits with code 1 whenever the files
 // differ (the expected case here, not an error), and Run discards stdout on any non-zero exit, so
 // the patch we want would be lost. So we run the command directly, capture stdout, and treat exit
-// code 1 as success.
+// code 1 as success. It uses the same environment and hardening config as Run.
 func diffNoIndex(ctx context.Context, path, file string) (string, error) {
 	var stdout, stderr bytes.Buffer
-	cmd := exec.CommandContext(ctx, "git", "-C", path, "diff", "--no-index", "--no-color", os.DevNull, file)
+	args := append(hardeningArgs(), "-C", path, "diff", "--no-index", "--no-color", os.DevNull, file)
+	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Env = append(os.Environ(), "LC_ALL=C", "GIT_TERMINAL_PROMPT=0")
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr

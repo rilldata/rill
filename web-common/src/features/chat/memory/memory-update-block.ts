@@ -1,4 +1,4 @@
-import type { V1Message } from "@rilldata/web-common/runtime-client";
+import type { Message } from "@rilldata/web-common/proto/gen/rill/runtime/v1/api_pb";
 import { MessageContentType } from "../core/types";
 
 // =============================================================================
@@ -21,8 +21,8 @@ export interface MemoryUpdateResult {
 export type MemoryUpdateBlock = {
   type: "memory-update";
   id: string;
-  message: V1Message;
-  resultMessage: V1Message;
+  message: Message;
+  resultMessage: Message;
   /** The applied operation (never a noop) */
   result: MemoryUpdateResult;
 };
@@ -32,8 +32,8 @@ export type MemoryUpdateBlock = {
  * Returns null while the result is pending, when the call failed, or when nothing changed.
  */
 export function createMemoryUpdateBlock(
-  message: V1Message,
-  resultMessage: V1Message | undefined,
+  message: Message,
+  resultMessage: Message | undefined,
 ): MemoryUpdateBlock | null {
   if (!resultMessage) return null;
   if (resultMessage.contentType === MessageContentType.ERROR) return null;

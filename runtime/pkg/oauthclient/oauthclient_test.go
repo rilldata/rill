@@ -271,6 +271,9 @@ func TestIsLinkableRedirect(t *testing.T) {
 	require.False(t, isLinkableRedirect("data:text/html,hi"))
 	require.False(t, isLinkableRedirect("//evil.com/x"))
 	require.False(t, isLinkableRedirect("ftp://example.com/"))
+	require.False(t, isLinkableRedirect(`/\evil.com`))
+	require.False(t, isLinkableRedirect(`/\/evil.com`))
+	require.False(t, isLinkableRedirect(" //evil.com"))
 }
 
 func TestRefreshKeepsGrantedScopes(t *testing.T) {

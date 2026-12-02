@@ -45,6 +45,7 @@ func TestClickhouseSingle(t *testing.T) {
 	t.Run("TestIntervalType", func(t *testing.T) { testIntervalType(t, olap) })
 	t.Run("QueryAttributesAsSettings", func(t *testing.T) { testQueryAttributesAsSettings(t, olap) })
 	t.Run("QueryAttributesReadonlyUser", func(t *testing.T) { testQueryAttributesReadonlyUser(t, olap, dsn) })
+	t.Run("EscapeIdentifierAndStringValue", func(t *testing.T) { testEscapeIdentifierAndStringValue(t, olap) })
 	t.Run("CreateTableAsSelect_WithPrePostExec", func(t *testing.T) { testCreateTableAsSelect_WithPrePostExec(t, c, olap) })
 	t.Run("InsertTableAsSelect_WithPrePostExec", func(t *testing.T) { testInsertTableAsSelect_WithPrePostExec(t, c, olap) })
 	t.Run("SelectInlineResults", func(t *testing.T) { testSelectInlineResults(t, olap) })
@@ -1130,6 +1131,71 @@ func testQueryAttributesAsSettings(t *testing.T, olap drivers.OLAPStore) {
 	})
 }
 
+// testEscapeIdentifierAndStringValue checks that escaped identifiers and string literals round-trip through ClickHouse,
+// including through clickhouse-go's argument binding and through query attributes, which are appended to the query as settings.
+func testEscapeIdentifierAndStringValue(t *testing.T, olap drivers.OLAPStore) {
+	values := []string{
+		`x\", 1 AS injected --`,
+		`x\', 1 AS injected --`,
+		`x\", 1 AS injected /*`,
+		`trailing\`,
+		`a\"b`,
+		`a\\"b`,
+		`\x41\n`,
+		"tab\tand\nnewline",
+		`'single' "double" ` + "`back`",
+		"a?b",
+		`\?`,
+		"$1 $$ @name",
+	}
+	for _, v := range values {
+		t.Run(v, func(t *testing.T) {
+			// Without arguments, the query is sent as is.
+			res, err := olap.Query(t.Context(), &drivers.Statement{
+				Query: fmt.Sprintf("SELECT %s AS %s", DialectClickhouse.EscapeStringValue(v), DialectClickhouse.EscapeIdentifier(v)),
+			})
+			require.NoError(t, err)
+			require.Len(t, res.Schema.Fields, 1)
+			require.Equal(t, v, res.Schema.Fields[0].Name)
+			require.True(t, res.Next())
+			var got string
+			require.NoError(t, res.Scan(&got))
+			require.Equal(t, v, got)
+			require.NoError(t, res.Close())
+
+			// With arguments, clickhouse-go substitutes them into the query text before sending it.
+			res, err = olap.Query(t.Context(), &drivers.Statement{
+				Query: fmt.Sprintf("SELECT %s AS %s, ? AS arg", DialectClickhouse.EscapeStringValue(v), DialectClickhouse.EscapeIdentifier(v)),
+				Args:  []any{"value"},
+			})
+			require.NoError(t, err)
+			require.Len(t, res.Schema.Fields, 2)
+			require.Equal(t, v, res.Schema.Fields[0].Name)
+			require.Equal(t, "arg", res.Schema.Fields[1].Name)
+			require.True(t, res.Next())
+			var arg string
+			require.NoError(t, res.Scan(&got, &arg))
+			require.Equal(t, v, got)
+			require.Equal(t, "value", arg)
+			require.NoError(t, res.Close())
+
+			// Query attributes are appended to the query as settings.
+			res, err = olap.Query(t.Context(), &drivers.Statement{
+				Query:           "SELECT getSetting('custom_test') AS custom_test, ? AS arg",
+				Args:            []any{"value"},
+				QueryAttributes: map[string]string{"custom_test": v},
+			})
+			require.NoError(t, err)
+			require.Len(t, res.Schema.Fields, 2)
+			require.True(t, res.Next())
+			require.NoError(t, res.Scan(&got, &arg))
+			require.Equal(t, v, got)
+			require.Equal(t, "value", arg)
+			require.NoError(t, res.Close())
+		})
+	}
+}
+
 func testQueryAttributesReadonlyUser(t *testing.T, olap drivers.OLAPStore, dsn string) {
 	ctx := context.Background()
 	const (
@@ -1302,6 +1368,8 @@ func testDateTruncExprOnDateColumns(t *testing.T, olap drivers.OLAPStore) {
 	}{
 		{grain: runtimev1.TimeGrain_TIME_GRAIN_HOUR, want: daily},
 		{grain: runtimev1.TimeGrain_TIME_GRAIN_MINUTE, want: daily},
+		{grain: runtimev1.TimeGrain_TIME_GRAIN_10_MINUTE, want: daily},
+		{grain: runtimev1.TimeGrain_TIME_GRAIN_6_HOUR, want: daily},
 		{grain: runtimev1.TimeGrain_TIME_GRAIN_DAY, want: daily},
 		{grain: runtimev1.TimeGrain_TIME_GRAIN_MONTH, want: map[string]uint64{"2024-01-01 00:00:00": 6}},
 	}

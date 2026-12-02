@@ -4,12 +4,17 @@
  * Common functions used across ConversationManager and Conversation classes to avoid duplication
  * and maintain consistency in ID generation and message content extraction.
  */
+import type { JsonObject } from "@bufbuild/protobuf";
+import {
+  getOneofValue,
+  structToJson,
+} from "@rilldata/web-common/lib/proto-utils";
+import type { Message } from "@rilldata/web-common/proto/gen/rill/runtime/v1/api_pb";
 import { queryClient } from "@rilldata/web-common/lib/svelte-query/globalQueryClient.ts";
 import {
   getRuntimeServiceGetConversationQueryOptions,
   getRuntimeServiceListConversationsQueryKey,
   getRuntimeServiceListConversationsQueryOptions,
-  type V1Message,
 } from "@rilldata/web-common/runtime-client";
 import { MessageContentType, ToolName } from "./types";
 import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
@@ -36,12 +41,21 @@ export function getOptimisticMessageId(): string {
 // =============================================================================
 
 /**
+ * Returns the input of the tool call in a message's first content block as plain JSON,
+ * or undefined if the first block is not a tool call.
+ */
+export function getToolCallInput(message: Message): JsonObject | undefined {
+  const toolCall = getOneofValue(message.content[0], "blockType", "toolCall");
+  return structToJson(toolCall?.input);
+}
+
+/**
  * Extract text content from a message based on content type
  *
  * Handles all three content types (text, json, error) with special parsing
  * for router_agent JSON messages to extract prompt/response fields.
  */
-export function extractMessageText(message: V1Message): string {
+export function extractMessageText(message: Message): string {
   const rawContent = message.contentData || "";
 
   switch (message.contentType) {

@@ -29,10 +29,23 @@ export interface PivotDataState {
   columnDef: ColumnDef<PivotDataRow>[];
   assembled: boolean;
   totalColumns: number; // total columns excluding row and group totals columns
+  // Set when the table leaves out columns that the data has.
+  columnTruncation?: PivotColumnTruncation;
   reachedEndForRowData?: boolean;
   totalsRowData?: PivotDataRow;
   activeCellFilters?: PivotFilter;
   columnDimensionAxes?: Record<string, string[]>;
+}
+
+/**
+ * A nested table with column dimensions renders a limited number of leaf
+ * columns (one per measure under each combination of column values).
+ */
+export interface PivotColumnTruncation {
+  shown: number;
+  // Undefined when the column queries hit their own limits,
+  // so the number of columns the data has is unknown.
+  total: number | undefined;
 }
 
 export type PivotDataStore = Readable<PivotDataState>;
@@ -63,9 +76,12 @@ export interface PivotState {
   showTotalsRow: boolean;
   // Where the grand-totals row is pinned. Undefined means "top".
   totalsRowPosition?: PivotTotalsRowPosition;
+  // Order of the time values pivoted into columns. Undefined means "asc"
+  // (oldest first). Independent of `sorting`, which orders the rows.
+  timeColumnOrder?: PivotTimeColumnOrder;
   rowLimit?: number;
   outermostRowLimit?: number; // Local limit for outermost dimension only
-  nestedRowLimits?: Record<string, number>; // Local per-row limits keyed by expand index (e.g., "0.1.2")
+  nestedRowLimits?: Record<string, number>; // Local per-row limits keyed by value-based row id (see pivot-expand-keys.ts)
   // Per-measure conditional formatting, keyed by measure name. Measures not
   // present here render without any cell formatting.
   measureFormatting?: Record<string, PivotMeasureFormatting>;
@@ -92,6 +108,13 @@ export type PivotTotalsRowPosition = "top" | "bottom";
 export const PIVOT_TOTALS_ROW_POSITIONS: readonly PivotTotalsRowPosition[] = [
   "top",
   "bottom",
+];
+
+// "asc" runs time columns oldest first, "desc" newest first.
+export type PivotTimeColumnOrder = "asc" | "desc";
+export const PIVOT_TIME_COLUMN_ORDERS: readonly PivotTimeColumnOrder[] = [
+  "asc",
+  "desc",
 ];
 
 // Conditional formatting applied to a measure's cells in the pivot table,
