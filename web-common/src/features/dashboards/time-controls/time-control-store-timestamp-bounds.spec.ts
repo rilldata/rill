@@ -22,6 +22,31 @@ const allTimeRange: DashboardTimeControls = {
 };
 
 describe("calculateTimeRangePartial", () => {
+  it("keeps a link's fixed grain while a Rill time range isn't resolved yet", () => {
+    const dataRange: DashboardTimeControls = {
+      name: TimeRangePreset.ALL_TIME,
+      start: new Date("2026-11-01T00:00:00.000Z"),
+      end: new Date("2026-11-30T00:00:00.000Z"),
+    };
+    const grainFor = (name: string) =>
+      calculateTimeRangePartial(
+        dataRange,
+        {
+          name,
+          interval: V1TimeGrain.TIME_GRAIN_WEEK,
+        } as DashboardTimeControls,
+        undefined,
+        "UTC",
+        dataRange,
+        V1TimeGrain.TIME_GRAIN_HOUR,
+      )?.selectedTimeRange?.interval;
+    // Resolved later, so the grain stays as the link set it rather than falling to hours.
+    expect(grainFor("30D as of latest/D+1D")).toBe(V1TimeGrain.TIME_GRAIN_WEEK);
+    // A legacy duration resolves here, and its grain is checked against it.
+    expect(grainFor("P30D")).toBe(V1TimeGrain.TIME_GRAIN_WEEK);
+    expect(grainFor("PT6H")).toBe(V1TimeGrain.TIME_GRAIN_HOUR);
+  });
+
   it("keeps a locally resolved preset within the timestamp bounds", () => {
     const state = calculateTimeRangePartial(
       allTimeRange,

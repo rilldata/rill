@@ -59,12 +59,18 @@ export function createPivotBaseQueryPlan(
 
   const {
     where: measureWhere,
+    sortsByColumnValue,
     sortPivotBy,
     timeRange,
   } = getSortForAccessor(anchorDimension, config, columnDimensionAxesData);
 
   const { sortFilteredMeasureBody, isMeasureSortAccessor, sortAccessor } =
-    getSortFilteredMeasureBody(measureBody, sortPivotBy, measureWhere);
+    getSortFilteredMeasureBody(
+      measureBody,
+      sortPivotBy,
+      measureWhere,
+      sortsByColumnValue,
+    );
 
   const effectiveOutermostLimit =
     config.pivot.outermostRowLimit ?? config.pivot.rowLimit;

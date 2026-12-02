@@ -49,6 +49,11 @@ export enum BehaviourEventAction {
   ImportStarted = "import-started",
   ImportStep = "import-step",
   ImportCanceled = "import-canceled",
+
+  // Canvas viewer controls: a viewer changed or reset controls, or an author added one.
+  CanvasControlChange = "canvas-control-change",
+  CanvasControlReset = "canvas-control-reset",
+  CanvasControlAdd = "canvas-control-add",
 }
 
 export enum BehaviourEventMedium {
@@ -77,6 +82,11 @@ export interface BehaviourEvent
   // page URL already names in plain text.
   resource_type: string;
   resource_name: string;
+  // For canvas control events: the control's kind ("property", "filter", "time_range",
+  // "time_grain") and the level it is declared on ("item", "container", "tab").
+  // Unset for a reset, which covers every changed control of a level.
+  control_kind?: string;
+  control_level?: string;
 }
 
 export interface AddDataBehaviourEventFields {

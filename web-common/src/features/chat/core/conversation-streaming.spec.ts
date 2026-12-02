@@ -1,8 +1,9 @@
-import { queryClient } from "@rilldata/web-common/lib/svelte-query/globalQueryClient";
 import {
-  getRuntimeServiceGetConversationQueryKey,
-  type V1GetConversationResponse,
-} from "@rilldata/web-common/runtime-client";
+  GetConversationResponse,
+  Message,
+} from "@rilldata/web-common/proto/gen/rill/runtime/v1/api_pb";
+import { queryClient } from "@rilldata/web-common/lib/svelte-query/globalQueryClient";
+import { getRuntimeServiceGetConversationQueryKey } from "@rilldata/web-common/runtime-client";
 import type { RuntimeClient } from "@rilldata/web-common/runtime-client/v2";
 import { get, writable } from "svelte/store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -64,6 +65,7 @@ class FakeSSEStream {
 const fakeStreams: FakeSSEStream[] = [];
 let latestCreateOptions:
   | {
+      decoders: { message: (data: string) => unknown };
       subscriber?: {
         onParseError?: (
           err: unknown,
@@ -120,7 +122,7 @@ function latestConnection() {
 }
 
 function getCachedData(conversationId: string) {
-  return queryClient.getQueryData<V1GetConversationResponse>(
+  return queryClient.getQueryData<GetConversationResponse>(
     getRuntimeServiceGetConversationQueryKey(INSTANCE_ID, {
       conversationId,
     }),
@@ -139,11 +141,14 @@ describe("Conversation streaming", () => {
   });
 
   it("routes untagged frames through the 'message' decoder and updates the message cache", async () => {
-    queryClient.setQueryData<V1GetConversationResponse>(
+    queryClient.setQueryData<GetConversationResponse>(
       getRuntimeServiceGetConversationQueryKey(INSTANCE_ID, {
         conversationId: "conv-1",
       }),
-      { conversation: { id: "conv-1" }, messages: [], isOwner: true },
+      new GetConversationResponse({
+        conversation: { id: "conv-1" },
+        isOwner: true,
+      }),
     );
 
     const conversation = new Conversation(mockRuntimeClient, "conv-1");
@@ -161,26 +166,76 @@ describe("Conversation streaming", () => {
 
     const stream = latestConnection();
     expect(stream).toBeDefined();
-    // Untagged frames would route through the "message" decoder — here we
-    // exercise the decoder directly by delivering the decoded payload.
-    stream.deliver("message", {
-      conversationId: "conv-1",
-      message: {
-        id: "assistant-msg-1",
-        role: "assistant",
-        contentData: "hello from the server",
-      },
-    });
+    // Untagged frames route through the "message" decoder;
+    // decode a raw frame with it and deliver the result.
+    stream.deliver(
+      "message",
+      latestCreateOptions?.decoders.message(
+        JSON.stringify({
+          conversationId: "conv-1",
+          message: {
+            id: "assistant-msg-1",
+            role: "assistant",
+            contentData: "hello from the server",
+            createdOn: "2024-01-01T00:00:00Z",
+          },
+        }),
+      ),
+    );
 
     stream.fireConnection("close");
     await sendPromise;
 
+    expect(emittedMessage).toBeInstanceOf(Message);
     expect(emittedMessage).toMatchObject({ id: "assistant-msg-1" });
 
     // Message was added to the cache.
     const cached = getCachedData("conv-1");
     const cachedIds = (cached?.messages ?? []).map((m) => m.id);
     expect(cachedIds).toContain("assistant-msg-1");
+  });
+
+  it("keeps ownership of a new conversation so a follow-up does not fork", async () => {
+    const conversation = new Conversation(mockRuntimeClient, "new");
+    let forked = false;
+    conversation.on("conversation-forked", () => {
+      forked = true;
+    });
+
+    async function send(prompt: string) {
+      conversation.draftMessage.set(prompt);
+      const sendPromise = conversation.sendMessage({});
+      // Let startStreaming register its listeners.
+      await Promise.resolve();
+      await Promise.resolve();
+
+      const stream = latestConnection();
+      stream.deliver(
+        "message",
+        latestCreateOptions?.decoders.message(
+          JSON.stringify({
+            conversationId: "conv-created",
+            message: {
+              id: `assistant-${prompt}`,
+              role: "assistant",
+              contentData: "ok",
+            },
+          }),
+        ),
+      );
+      stream.fireConnection("close");
+      await sendPromise;
+    }
+
+    await send("first");
+    expect(conversation.conversationId).toBe("conv-created");
+    expect(getCachedData("conv-created")?.isOwner).toBe(true);
+
+    await send("second");
+    expect(forked).toBe(false);
+    expect(get(conversation.streamError)).toBeNull();
+    expect(conversation.conversationId).toBe("conv-created");
+    expect(latestConnection().start).toHaveBeenCalledTimes(2);
   });
 
   it("surfaces typed 'error' frames through streamError", async () => {

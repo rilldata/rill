@@ -4881,9 +4881,64 @@ definitions:
         description: |-
           Rows in the container. These are always plain rows;
           a container never holds a tab group or another container.
+      controls:
+        type: array
+        items:
+          type: object
+          $ref: '#/definitions/v1CanvasControl'
+        description: Viewer controls that apply to every item in the container.
+      frame:
+        type: boolean
+        description: If true, viewers see a frame around the container's controls and rows.
     description: |-
-      A named block of rows that viewers see as plain rows.
-      It groups rows so they can be arranged, moved and conditioned together.
+      A named block of rows.
+      It groups rows so they can be arranged, moved and conditioned together, and so viewer controls can apply to all of them.
+      Viewers see its rows as plain rows, unless frame is set.
+  v1CanvasControl:
+    type: object
+    properties:
+      name:
+        type: string
+        description: URL key of the control; unique within the list it is declared in.
+      kind:
+        type: string
+        description: |-
+          Kind of control. One of: "property", "filter", "time_range", "time_grain".
+          Property controls can only be declared on an item.
+      target:
+        type: string
+        description: |-
+          The renderer property path (property) or the dimension name (filter).
+          Empty for time controls.
+      label:
+        type: string
+        description: Label shown next to the control.
+      display:
+        type: string
+        description: |-
+          For a property control with one field: how viewers pick it. One of: "buttons", "dropdown".
+          Empty means buttons for up to four options and a dropdown for more.
+      options:
+        type: array
+        items:
+          type: string
+        description: |-
+          Allowed values. For properties: field names. For time kinds: time ranges or grains.
+          For filters: an optional fixed list; empty means the dimension's values are queried.
+      default:
+        type: array
+        items:
+          type: string
+        description: 'Default values. Empty means: the fields the item sets (property), no filter (filter), or inherit from the canvas (time).'
+      exclude:
+        type: boolean
+        description: 'For filters: if true, the default values are excluded instead of included.'
+      multiple:
+        type: boolean
+        description: Whether several values can be selected.
+    description: |-
+      CanvasControl is a viewer-adjustable setting declared on an item, a container or a tab.
+      It applies to the item it is declared on, or to every item in the container or tab it is declared on.
   v1CanvasItem:
     type: object
     properties:
@@ -4910,6 +4965,25 @@ definitions:
         description: |-
           Templated boolean expression from the item's `if` property.
           The item is only shown to viewers for whom it evaluates to true.
+      name:
+        type: string
+        description: Stable identifier of the item, used for URL state. Required when the item declares controls.
+      controls:
+        type: array
+        items:
+          type: object
+          $ref: '#/definitions/v1CanvasControl'
+        description: Viewer controls that apply to this item only.
+      ignoreAllControls:
+        type: boolean
+        description: If true, the item ignores every control declared on its container or tab.
+      ignoreControls:
+        type: array
+        items:
+          type: string
+        description: |-
+          Names of the controls of its container or tab that the item ignores.
+          A name that matches no control there has no effect.
   v1CanvasPreset:
     type: object
     properties:
@@ -5101,6 +5175,12 @@ definitions:
         description: |-
           Templated boolean expression from the tab's `if` property.
           The tab is only shown to viewers for whom it evaluates to true.
+      controls:
+        type: array
+        items:
+          type: object
+          $ref: '#/definitions/v1CanvasControl'
+        description: Viewer controls that apply to every item in the tab.
   v1CanvasTabGroup:
     type: object
     properties:

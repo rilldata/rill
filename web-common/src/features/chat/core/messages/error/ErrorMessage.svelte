@@ -1,10 +1,10 @@
 <script lang="ts">
-  import type { V1Message } from "@rilldata/web-common/runtime-client";
+  import type { Message } from "@rilldata/web-common/proto/gen/rill/runtime/v1/api_pb";
   import ErrorComponent from "@rilldata/web-common/features/chat/core/messages/Error.svelte";
   import { extractMessageText } from "@rilldata/web-common/features/chat/core/utils.ts";
   import { formatTransportError } from "@rilldata/web-common/features/chat/core/errors.ts";
 
-  let { message }: { message: V1Message } = $props();
+  let { message }: { message: Message } = $props();
   let errorMessage = $derived(extractMessageText(message));
   let headline = $derived(formatTransportError(new Error(errorMessage)));
 </script>

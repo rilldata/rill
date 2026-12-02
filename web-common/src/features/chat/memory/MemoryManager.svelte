@@ -4,6 +4,8 @@
   Shared by the in-chat dialog (Rill Developer and Rill Cloud) and the Cloud project settings page.
 -->
 <script lang="ts">
+  import type { Timestamp } from "@bufbuild/protobuf";
+  import type { AIMemory } from "@rilldata/web-common/proto/gen/rill/runtime/v1/api_pb";
   import Button from "@rilldata/web-common/components/button/Button.svelte";
   import IconButton from "@rilldata/web-common/components/button/IconButton.svelte";
   import * as AlertDialog from "@rilldata/web-common/components/alert-dialog";
@@ -23,7 +25,6 @@
   import DelayedSpinner from "@rilldata/web-common/features/entity-management/DelayedSpinner.svelte";
   import { eventBus } from "@rilldata/web-common/lib/event-bus/event-bus";
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
-  import type { V1AIMemory } from "@rilldata/web-common/runtime-client";
   import { useRuntimeClient } from "@rilldata/web-common/runtime-client/v2";
   import { Pencil, Trash2Icon } from "lucide-svelte";
   import { ToolName } from "../core/types";
@@ -61,7 +62,7 @@
   ];
 
   let editorOpen = false;
-  let editing: V1AIMemory | null = null;
+  let editing: AIMemory | null = null;
   let editorContent = "";
   let editorAgent = ALL_AGENTS;
   let saving = false;
@@ -79,7 +80,7 @@
     editorOpen = true;
   }
 
-  function openEdit(memory: V1AIMemory) {
+  function openEdit(memory: AIMemory) {
     editing = memory;
     editorContent = memory.content ?? "";
     editorAgent = memory.agent || ALL_AGENTS;
@@ -111,7 +112,7 @@
   }
 
   // ----- Delete dialog -----
-  let deleting: V1AIMemory | null = null;
+  let deleting: AIMemory | null = null;
 
   async function confirmDelete() {
     if (!deleting?.id) return;
@@ -154,9 +155,9 @@
     }
   }
 
-  function formatDate(value: string | undefined): string {
+  function formatDate(value: Timestamp | undefined): string {
     if (!value) return "";
-    return new Date(value).toLocaleDateString(undefined, {
+    return value.toDate().toLocaleDateString(undefined, {
       year: "numeric",
       month: "short",
       day: "numeric",

@@ -1,7 +1,7 @@
 /**
  * Block Transformation
  *
- * Transforms raw API messages (V1Message) into UI blocks (Block).
+ * Transforms raw API messages (Message) into UI blocks (Block).
  *
  * This module is the single source of truth for how messages become UI elements.
  * It handles:
@@ -11,8 +11,8 @@
  * - Correlating tool calls with their results
  */
 
+import type { Message } from "@rilldata/web-common/proto/gen/rill/runtime/v1/api_pb";
 import { dedupe } from "@rilldata/web-common/lib/arrayUtils";
-import type { V1Message } from "@rilldata/web-common/runtime-client";
 import { MessageContentType, MessageType, ToolName } from "../types";
 import { type ChartBlock } from "./chart/chart-block";
 import { type FileDiffBlock } from "./file-diff/file-diff-block";
@@ -75,7 +75,7 @@ export type {
  * Transforms raw chat messages into a list of UI blocks.
  */
 export function transformToBlocks(
-  messages: V1Message[],
+  messages: Message[],
   isStreaming: boolean,
   isConversationLoading: boolean,
 ): Block[] {
@@ -93,7 +93,7 @@ export function transformToBlocks(
   const feedbackMap = buildFeedbackMap(uniqueMessages);
 
   // Accumulator for messages going into the current thinking block
-  let thinkingMessages: V1Message[] = [];
+  let thinkingMessages: Message[] = [];
 
   function flushThinking(isComplete: boolean): void {
     if (thinkingMessages.length > 0) {
@@ -118,7 +118,7 @@ export function transformToBlocks(
         flushThinking(true);
         // Attach feedback for assistant messages (router_agent results)
         const feedback =
-          msg.role === "assistant" ? feedbackMap.get(msg.id!) : undefined;
+          msg.role === "assistant" ? feedbackMap.get(msg.id) : undefined;
         blocks.push(createTextBlock(msg, feedback));
         break;
       }
@@ -168,8 +168,8 @@ type BlockRoute =
  * Determines where a message should be routed for rendering.
  */
 function getBlockRoute(
-  msg: V1Message,
-  resultMap: Map<string | undefined, V1Message>,
+  msg: Message,
+  resultMap: Map<string | undefined, Message>,
 ): BlockRoute {
   // Visibility check
   if (shouldHideMessage(msg)) {
@@ -227,7 +227,7 @@ function getBlockRoute(
 // Exception: router_agent results are the AI's text responses and ARE shown
 // as main chat blocks (unless they're feedback-related).
 
-function shouldHideMessage(msg: V1Message): boolean {
+function shouldHideMessage(msg: Message): boolean {
   // Internal tools → rendered in thinking blocks (see tool-registry.ts)
   if (msg.tool !== ToolName.ROUTER_AGENT && isHiddenTool(msg.tool)) {
     return true;
@@ -252,7 +252,7 @@ function shouldHideMessage(msg: V1Message): boolean {
  * Check if a router_agent message is feedback-related.
  * The backend marks these with agent: "feedback_agent" in the content.
  */
-function isFeedbackRouterMessage(msg: V1Message): boolean {
+function isFeedbackRouterMessage(msg: Message): boolean {
   if (!msg.contentData) return false;
   try {
     const content = JSON.parse(msg.contentData);
@@ -268,8 +268,8 @@ function isFeedbackRouterMessage(msg: V1Message): boolean {
  * Build a map from tool call message IDs to their result messages.
  */
 function buildResultMessageMap(
-  messages: V1Message[],
-): Map<string | undefined, V1Message> {
+  messages: Message[],
+): Map<string | undefined, Message> {
   return new Map(
     messages
       .filter(
@@ -294,7 +294,7 @@ interface FeedbackCallContent {
  * Build a map of feedback data keyed by target message ID.
  * Scans for feedback_agent CALL and RESULT messages.
  */
-function buildFeedbackMap(messages: V1Message[]): Map<string, FeedbackData> {
+function buildFeedbackMap(messages: Message[]): Map<string, FeedbackData> {
   const feedbackMap = new Map<string, FeedbackData>();
 
   for (const msg of messages) {
