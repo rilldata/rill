@@ -3,7 +3,9 @@ import { YAMLConfigProvider } from "@rilldata/web-common/features/dashboards/pro
 import {
   createQueryServiceResolveCanvas,
   createRuntimeServiceGetExplore,
+  type V1Resource,
 } from "@rilldata/web-common/runtime-client";
+import { ResourceKind } from "@rilldata/web-common/features/entity-management/resource-selectors";
 import { getResolveCanvasRequest } from "@rilldata/web-common/features/canvas/selector";
 import { RuntimeClient } from "@rilldata/web-common/runtime-client/v2";
 import { normalizeWeekday } from "@rilldata/web-common/features/dashboards/time-controls/new-time-controls.ts";
@@ -91,10 +93,10 @@ export class CanvasDashboardConfigProvider extends DashboardConfigProvider {
       runtimeClient,
       getResolveCanvasRequest(canvasName, allowUnvalidatedSpec),
     );
-    // The lowercased names of the metrics views that widgets name in `metrics_view`.
-    // Markdown queries can reach metrics views whose week settings aren't checked against the rest of the canvas,
-    // so those only set the week start on a canvas without such widgets.
-    let widgetMetricsViews = new Set<string>();
+    // The lowercased names of the metrics views that only Markdown components reference.
+    // Their week settings aren't checked against the rest of the canvas,
+    // so they only set the week start when no other metrics view has a time dimension.
+    let markdownOnlyMetricsViews = new Set<string>();
 
     // TODO: figure out a better way of handling this property
     //       when it's not consistent across all metrics views.
@@ -104,8 +106,8 @@ export class CanvasDashboardConfigProvider extends DashboardConfigProvider {
         const timeSeriesSpecs = this.metricsViewsProvider.metricsViewNames
           .map((name) => [name, this.metricsViewsProvider.specs[name]] as const)
           .filter(([, spec]) => spec?.timeDimension);
-        const firstSpecWithTimeSeries = (timeSeriesSpecs.find(([name]) =>
-          widgetMetricsViews.has(name.toLowerCase()),
+        const firstSpecWithTimeSeries = (timeSeriesSpecs.find(
+          ([name]) => !markdownOnlyMetricsViews.has(name.toLowerCase()),
         ) ?? timeSeriesSpecs[0])?.[1];
         if (!firstSpecWithTimeSeries) return;
 
@@ -123,15 +125,8 @@ export class CanvasDashboardConfigProvider extends DashboardConfigProvider {
           resolveCanvasResp.data?.canvas?.canvas?.state?.validSpec ?? {};
 
         // Set before the names, which can load the specs right away.
-        widgetMetricsViews = new Set(
-          Object.values(resolveCanvasResp.data?.resolvedComponents ?? {})
-            .map((res) => {
-              const spec =
-                res.component?.state?.validSpec ?? res.component?.spec;
-              return spec?.rendererProperties?.metrics_view;
-            })
-            .filter((name): name is string => typeof name === "string")
-            .map((name) => name.toLowerCase()),
+        markdownOnlyMetricsViews = getMarkdownOnlyMetricsViews(
+          resolveCanvasResp.data?.resolvedComponents,
         );
 
         this.metricsViewsProvider.setMetricsViewNames(
@@ -167,4 +162,26 @@ export class CanvasDashboardConfigProvider extends DashboardConfigProvider {
       this.yamlConfigProvider.cleanup?.();
     };
   }
+}
+
+/**
+ * Returns the lowercased names of the metrics views that only Markdown components reference.
+ * Other components reference the metrics views they name in `metrics_view` or bind to a param.
+ * Custom charts that query with `metrics_sql` reference none, so their metrics views are never in the result.
+ */
+export function getMarkdownOnlyMetricsViews(
+  components: Record<string, V1Resource> | undefined,
+): Set<string> {
+  const markdown = new Set<string>();
+  const others = new Set<string>();
+  for (const res of Object.values(components ?? {})) {
+    const spec = res.component?.state?.validSpec ?? res.component?.spec;
+    for (const ref of res.meta?.refs ?? []) {
+      if (ref.kind !== ResourceKind.MetricsView || !ref.name) continue;
+      (spec?.renderer === "markdown" ? markdown : others).add(
+        ref.name.toLowerCase(),
+      );
+    }
+  }
+  return new Set([...markdown].filter((name) => !others.has(name)));
 }

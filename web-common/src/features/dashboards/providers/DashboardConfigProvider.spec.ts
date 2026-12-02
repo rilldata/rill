@@ -159,8 +159,9 @@ describe("ExploreDashboardConfigProvider", () => {
   });
 });
 
-// A canvas whose KPI names a metrics view whose weeks start on Monday, and whose Markdown queries one whose weeks start on Sunday.
+// A canvas whose custom chart queries a metrics view whose weeks start on Monday, and whose Markdown queries one whose weeks start on Sunday.
 // The Sunday one is listed first, as Markdown can put a metrics view anywhere in the canvas's list.
+// A custom chart's `metrics_sql` links no metrics view, so only the Markdown component has a ref.
 const sundayWeeks = {
   ...AD_BIDS_METRICS_INIT_WITH_TIME,
   firstDayOfWeek: 7,
@@ -176,17 +177,20 @@ mocks.mockCanvas(
   { rows: [] },
   { sunday_weeks: sundayWeeks, monday_weeks: mondayWeeks },
   {
-    kpi: {
-      renderer: "kpi",
-      rendererProperties: { metrics_view: "Monday_Weeks" },
+    chart: {
+      renderer: "custom_chart",
+      rendererProperties: {
+        metrics_sql: "SELECT total FROM monday_weeks",
+      },
     },
     markdown: {
       renderer: "markdown",
       rendererProperties: {
-        content: '{{ metrics_sql "SELECT total FROM sunday_weeks" }}',
+        content: '{{ metrics_sql "SELECT total FROM Sunday_Weeks" }}',
       },
     },
   },
+  { markdown: ["Sunday_Weeks"] },
 );
 
 describe("CanvasDashboardConfigProvider", () => {
@@ -195,7 +199,7 @@ describe("CanvasDashboardConfigProvider", () => {
     Settings.defaultWeekSettings = defaultWeekSettings;
   });
 
-  it("takes the week start from a metrics view a widget names, before one only Markdown queries", async () => {
+  it("takes the week start from a metrics view other components use, before one only Markdown queries", async () => {
     const { value: provider, destroy } = renderInRuntimeContext(
       ({ runtimeClient }) =>
         new CanvasDashboardConfigProvider(runtimeClient, "week_start_canvas"),
