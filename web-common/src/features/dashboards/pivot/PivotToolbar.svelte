@@ -9,7 +9,10 @@
   import Column from "@rilldata/web-common/components/icons/Column.svelte";
   import PivotPanel from "@rilldata/web-common/components/icons/PivotPanel.svelte";
   import Row from "@rilldata/web-common/components/icons/Row.svelte";
-  import { PIVOT_ROW_LIMIT_OPTIONS } from "@rilldata/web-common/features/dashboards/pivot/pivot-constants";
+  import {
+    PIVOT_ROW_LIMIT_OPTIONS,
+    pivotTimeColumnOrderOptions,
+  } from "@rilldata/web-common/features/dashboards/pivot/pivot-constants";
   import { splitPivotChips } from "@rilldata/web-common/features/dashboards/pivot/pivot-utils.ts";
   import Spinner from "@rilldata/web-common/features/entity-management/Spinner.svelte";
   import { EntityStatus } from "@rilldata/web-common/features/entity-management/types";
@@ -20,11 +23,13 @@
   import Tooltip from "../../../components/tooltip/Tooltip.svelte";
   import TooltipContent from "../../../components/tooltip/TooltipContent.svelte";
   import TableIcon from "../../canvas/icons/TableIcon.svelte";
-  import type {
-    PivotChipData,
-    PivotState,
-    PivotTableMode,
-    PivotTotalsRowPosition,
+  import {
+    PivotChipType,
+    type PivotChipData,
+    type PivotState,
+    type PivotTableMode,
+    type PivotTimeColumnOrder,
+    type PivotTotalsRowPosition,
   } from "./types";
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
 
@@ -43,6 +48,7 @@
   export let setTotalsRowPosition: (position: PivotTotalsRowPosition) => void;
   // Moves the measures between the columns and the rows (see pivot-row-levels.ts).
   export let setMeasuresOnRows: (onRows: boolean) => void = () => {};
+  export let setTimeColumnOrder: (order: PivotTimeColumnOrder) => void;
   export let collapseAll: () => void;
   export let fitToWidth: () => void;
   export let canFitToWidth = true;
@@ -56,6 +62,7 @@
     showTotalsColumn,
     showTotalsRow,
     totalsRowPosition = "top",
+    timeColumnOrder = "asc",
   } = pivotState);
   $: splitColumns = splitPivotChips(columns);
   $: splitRows = splitPivotChips(rows);
@@ -70,6 +77,10 @@
   // totals row; their rows do get a totals column.
   $: canShowTotalRow =
     !measuresOnRows && rowDimensionCount > 0 && measureCount > 0;
+  // The order applies to every time dimension pivoted into columns.
+  $: hasTimeColumns =
+    !isFlat &&
+    splitColumns.dimension.some((chip) => chip.type === PivotChipType.Time);
   $: canShowTotalColumn =
     !isFlat &&
     (measuresOnRows || rowDimensionCount > 0) &&
@@ -95,6 +106,8 @@
     { value: "top", label: m.dashboard_totals_row_position_top() },
     { value: "bottom", label: m.dashboard_totals_row_position_bottom() },
   ];
+
+  const timeColumnOrderOptions = pivotTimeColumnOrderOptions();
 
   function handleRowLimitChange(value: string) {
     if (value === "all") {
@@ -292,6 +305,22 @@
           size="sm"
           width={80}
           placeholder={m.dashboard_row_limit()}
+        />
+      </div>
+    {/if}
+
+    {#if hasTimeColumns}
+      <div class="flex items-center gap-x-2 pointer-events-auto">
+        <span class="text-fg-secondary pl-2">{m.dashboard_time_columns()}</span>
+        <Select
+          id="pivot-time-column-order"
+          ariaLabel={m.dashboard_time_columns()}
+          value={timeColumnOrder}
+          options={timeColumnOrderOptions}
+          onChange={(value) =>
+            setTimeColumnOrder(value as PivotTimeColumnOrder)}
+          size="sm"
+          width={112}
         />
       </div>
     {/if}

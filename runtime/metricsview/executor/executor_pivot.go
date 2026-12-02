@@ -143,7 +143,7 @@ func (e *Executor) executePivotExport(ctx context.Context, ast *metricsview.AST,
 
 		// Hard-code DuckDB as the connector that executes the pivot
 		pivotConnector = "duckdb"
-		underlyingSQL = fmt.Sprintf("SELECT * FROM '%s'", path)
+		underlyingSQL = fmt.Sprintf("SELECT * FROM %s", duckdb.DialectDuckDB.EscapeStringValue(path))
 		args = nil
 
 		// Check for consistency with rewriteQueryForPivot

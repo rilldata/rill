@@ -497,4 +497,38 @@ describe("sync", () => {
     ]);
     expect(pivot.sorting).toEqual([{ id: "m0", desc: true }]);
   });
+
+  // Reversing the time columns moves every column to another position, so a
+  // sort on one column value (`c0v1m0`) would point at another week.
+  it("drops a sort on one column value when the time columns reverse", () => {
+    metricsExplorerStore.setPivotSort(AD_BIDS_EXPLORE_NAME, [
+      { id: "c0v1m0", desc: true },
+    ]);
+    metricsExplorerStore.setPivotColumnPage(AD_BIDS_EXPLORE_NAME, 2);
+
+    metricsExplorerStore.setPivotTimeColumnOrder(AD_BIDS_EXPLORE_NAME, "desc");
+    let pivot = get(metricsExplorerStore).entities[AD_BIDS_EXPLORE_NAME].pivot;
+    expect(pivot.timeColumnOrder).toBe("desc");
+    expect(pivot.sorting).toEqual([]);
+    expect(pivot.columnPage).toBe(1);
+
+    // Picking the order the columns already have keeps them in place.
+    metricsExplorerStore.setPivotSort(AD_BIDS_EXPLORE_NAME, [
+      { id: "c0v1m0", desc: true },
+    ]);
+    metricsExplorerStore.setPivotColumnPage(AD_BIDS_EXPLORE_NAME, 2);
+    metricsExplorerStore.setPivotTimeColumnOrder(AD_BIDS_EXPLORE_NAME, "desc");
+    pivot = get(metricsExplorerStore).entities[AD_BIDS_EXPLORE_NAME].pivot;
+    expect(pivot.sorting).toEqual([{ id: "c0v1m0", desc: true }]);
+    expect(pivot.columnPage).toBe(2);
+
+    metricsExplorerStore.setPivotSort(AD_BIDS_EXPLORE_NAME, [
+      { id: AD_BIDS_IMPRESSIONS_MEASURE, desc: true },
+    ]);
+    metricsExplorerStore.setPivotTimeColumnOrder(AD_BIDS_EXPLORE_NAME, "asc");
+    pivot = get(metricsExplorerStore).entities[AD_BIDS_EXPLORE_NAME].pivot;
+    expect(pivot.sorting).toEqual([
+      { id: AD_BIDS_IMPRESSIONS_MEASURE, desc: true },
+    ]);
+  });
 });

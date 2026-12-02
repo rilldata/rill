@@ -1462,12 +1462,13 @@ pivot:
 	testruntime.RequireReconcileErrorContains(t, rt, id, runtime.ResourceKindComponent, "c1", "is not a dimension")
 
 	// Valid: encoded time-grain dimensions (the canvas pivot frontend encodes a time
-	// dimension at a chosen grain as "{timeDimension}_rill_{GRAIN}").
+	// dimension at a chosen grain as "{timeDimension}_rill_{GRAIN}"), with the time columns newest first.
 	testruntime.PutFiles(t, rt, id, map[string]string{
 		"c1.yaml": `
 type: component
 pivot:
   metrics_view: mv1
+  time_column_order: desc
   measures:
   - y
   row_dimensions:
@@ -1568,6 +1569,14 @@ pivot:
   row_dimensions: [foo]
   col_dimensions: [bar]
 `, "sort_by"},
+		{"unknown time_column_order", `
+type: component
+pivot:
+  metrics_view: mv1
+  time_column_order: newest
+  measures: [y]
+  col_dimensions: [ts_rill_TIME_GRAIN_MONTH]
+`, "time_column_order"},
 		{"measure width above the maximum", `
 type: component
 pivot:

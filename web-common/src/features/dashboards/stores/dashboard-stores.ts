@@ -44,6 +44,7 @@ import {
   type PivotChipData,
   type PivotMeasureFormatting,
   type PivotTableMode,
+  type PivotTimeColumnOrder,
   type PivotTotalsRowPosition,
 } from "../pivot/types";
 import { isMinimizedAccessor, pivotHasSortField } from "../pivot/pivot-sorting";
@@ -832,6 +833,26 @@ const metricsViewReducers = {
       exploreState.pivot = {
         ...exploreState.pivot,
         totalsRowPosition: position,
+      };
+    });
+  },
+
+  // Reversing the time columns moves every column to another position, so
+  // the state that points at columns by position resets: the column page,
+  // the active cell and a sort on a measure under one column value. Expanded
+  // rows are keyed by row values and stay open.
+  setPivotTimeColumnOrder(name: string, order: PivotTimeColumnOrder) {
+    updateMetricsExplorerByName(name, (exploreState) => {
+      if ((exploreState.pivot.timeColumnOrder ?? "asc") === order) return;
+      exploreState.pivot = {
+        ...exploreState.pivot,
+        timeColumnOrder: order,
+        sorting: exploreState.pivot.sorting.filter(
+          (sort) => !isMinimizedAccessor(sort.id),
+        ),
+        columnPage: 1,
+        rowPage: 1,
+        activeCell: null,
       };
     });
   },

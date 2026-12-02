@@ -76,6 +76,9 @@ export interface PivotState {
   showTotalsRow: boolean;
   // Where the grand-totals row is pinned. Undefined means "top".
   totalsRowPosition?: PivotTotalsRowPosition;
+  // Order of the time values pivoted into columns. Undefined means "asc"
+  // (oldest first). Independent of `sorting`, which orders the rows.
+  timeColumnOrder?: PivotTimeColumnOrder;
   rowLimit?: number;
   outermostRowLimit?: number; // Local limit for outermost dimension only
   nestedRowLimits?: Record<string, number>; // Local per-row limits keyed by value-based row id (see pivot-expand-keys.ts)
@@ -105,6 +108,13 @@ export type PivotTotalsRowPosition = "top" | "bottom";
 export const PIVOT_TOTALS_ROW_POSITIONS: readonly PivotTotalsRowPosition[] = [
   "top",
   "bottom",
+];
+
+// "asc" runs time columns oldest first, "desc" newest first.
+export type PivotTimeColumnOrder = "asc" | "desc";
+export const PIVOT_TIME_COLUMN_ORDERS: readonly PivotTimeColumnOrder[] = [
+  "asc",
+  "desc",
 ];
 
 // Conditional formatting applied to a measure's cells in the pivot table,

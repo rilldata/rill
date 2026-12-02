@@ -39,6 +39,7 @@ import {
   type PivotDashboardContext,
   type PivotDataStoreConfig,
   type PivotQueryError,
+  type PivotTimeColumnOrder,
 } from "./types";
 
 /**
@@ -134,6 +135,8 @@ export function getAxisForDimensions(
   // When true, append URI measures for dimensions that declare a `uri`, so the
   // resolved URL rides along on each row. Used for row (not column) dimensions.
   includeUriMeasures = false,
+  // Order of time dimensions when `sortBy` is empty: oldest first by default.
+  timeOrder: PivotTimeColumnOrder = "asc",
 ): Readable<PivotAxesData | null> {
   if (!dimensions.length) return readable(null);
 
@@ -170,7 +173,7 @@ export function getAxisForDimensions(
       ) {
         sortByForDimension = [
           {
-            desc: false,
+            desc: timeOrder === "desc",
             name: dimension.alias,
           },
         ];

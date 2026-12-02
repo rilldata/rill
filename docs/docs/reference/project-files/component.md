@@ -122,6 +122,8 @@ _[object]_ - (no description)
 
   - **`description`** - _[string]_ - Chart description
 
+  - **`text_size`** - _[string]_ - Size of the component's text. One of `small`, `medium`, `large` or `xlarge`. Defaults to the canvas's `text_size`, which defaults to `medium`. Each size multiplies the sizes that Rill and the theme set.
+
 ### `bar_chart`
 
 _[object]_ - (no description)
@@ -186,6 +188,8 @@ _[object]_ - (no description)
 
   - **`description`** - _[string]_ - Chart description
 
+  - **`text_size`** - _[string]_ - Size of the component's text. One of `small`, `medium`, `large` or `xlarge`. Defaults to the canvas's `text_size`, which defaults to `medium`. Each size multiplies the sizes that Rill and the theme set.
+
 ### `stacked_bar`
 
 _[object]_ - (no description)
@@ -249,6 +253,8 @@ _[object]_ - (no description)
   - **`title`** - _[string]_ - Chart title
 
   - **`description`** - _[string]_ - Chart description
+
+  - **`text_size`** - _[string]_ - Size of the component's text. One of `small`, `medium`, `large` or `xlarge`. Defaults to the canvas's `text_size`, which defaults to `medium`. Each size multiplies the sizes that Rill and the theme set.
 
 ### `stacked_bar_normalized`
 
@@ -464,6 +470,8 @@ _[object]_ - (no description)
 
   - **`measures_on`** - _[string]_ - Where the measures go. "columns" (default) gives every measure a column under each column value; "rows" makes every measure a row, with the row dimensions nested below it and the totals column showing each measure's grand total. A pivot with measures on rows has no totals row.
 
+  - **`time_column_order`** - _[string]_ - Order of the time columns in `col_dimensions`, either "asc" (default, oldest first) or "desc" (newest first). Other column dimensions keep their order by the first measure, and the rows keep their own sort (`sort_by`).
+
   - **`hide_totals_row`** - _[boolean]_ - Whether to hide the totals row. Defaults to false.
 
   - **`hide_totals_col`** - _[boolean]_ - Whether to hide the totals column. Defaults to false.
@@ -496,6 +504,8 @@ _[object]_ - (no description)
 
   - **`description`** - _[string]_ - Table description
 
+  - **`text_size`** - _[string]_ - Size of the component's text. One of `small`, `medium`, `large` or `xlarge`. Defaults to the canvas's `text_size`, which defaults to `medium`. Each size multiplies the sizes that Rill and the theme set.
+
 ### `pivot`
 
 _[object]_ - Pivot table
@@ -523,6 +533,8 @@ _[object]_ - (no description)
   - **`title`** - _[string]_ - Markdown title
 
   - **`description`** - _[string]_ - Markdown description
+
+  - **`text_size`** - _[string]_ - Size of the component's text. One of `small`, `medium`, `large` or `xlarge`. Defaults to the canvas's `text_size`, which defaults to `medium`. Each size multiplies the sizes that Rill and the theme set.
 
 ### `image`
 
@@ -569,6 +581,8 @@ See [Custom Viz](/developers/build/dashboards/canvas-widgets/custom-viz).
   Template values are JSON-escaped, so place placeholders inside JSON strings.
   See [Vega-Lite](/developers/build/dashboards/canvas-widgets/custom-viz/vega-lite).
 
+
+  - **`text_size`** - _[string]_ - Size of the component's text. One of `small`, `medium`, `large` or `xlarge`. Defaults to the canvas's `text_size`, which defaults to `medium`. Each size multiplies the sizes that Rill and the theme set.
 
 ### `map`
 

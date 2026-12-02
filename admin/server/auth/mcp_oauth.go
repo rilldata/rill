@@ -52,7 +52,6 @@ func (a *Authenticator) handleOAuthAuthorizationServerMetadata(w http.ResponseWr
 		},
 		GrantTypesSupported: []string{
 			authorizationCodeGrantType, // Authorization code grant
-			deviceCodeGrantType,        // Device code grant
 			refreshTokenGrantType,      // Refresh token grant
 		},
 		TokenEndpointAuthMethodsSupported: []string{
@@ -152,17 +151,25 @@ func (a *Authenticator) handleOAuthRegister(w http.ResponseWriter, r *http.Reque
 	a.logger.Info("Registered new OAuth client", zap.String("client_id", client.ID), zap.String("client_name", displayName))
 }
 
-// remove extra spaces from space separated scope string
+// sanitizeScope removes extra spaces from a space separated scope string,
+// and drops the long-lived access token scope, which is reserved for Rill's own clients (see isFirstPartyAuthClient).
 func sanitizeScope(scope string) string {
-	return strings.Join(strings.Fields(scope), " ")
+	var res []string
+	for _, s := range strings.Fields(scope) {
+		if s != longLivedAccessTokenScope {
+			res = append(res, s)
+		}
+	}
+	return strings.Join(res, " ")
 }
 
-// trims white spaces
+// sanitizeGrantTypes trims white space from grant types,
+// and drops the device code grant, which is reserved for Rill's own clients (see handleDeviceCodeRequest).
 func sanitizeGrantTypes(grants []string) []string {
 	var sanitized []string
 	for _, grant := range grants {
 		trimmed := strings.TrimSpace(grant)
-		if trimmed != "" {
+		if trimmed != "" && trimmed != deviceCodeGrantType {
 			sanitized = append(sanitized, trimmed)
 		}
 	}

@@ -1,11 +1,13 @@
 import type {
   PivotTableMode,
+  PivotTimeColumnOrder,
   PivotTotalsRowPosition,
 } from "@rilldata/web-common/features/dashboards/pivot/types";
 import { Operation } from "@rilldata/web-common/proto/gen/rill/runtime/v1/expression_pb";
 import { TimeGrain } from "@rilldata/web-common/proto/gen/rill/runtime/v1/time_grain_pb";
 import {
   DashboardState_PivotTableMode,
+  DashboardState_PivotTimeColumnOrder,
   DashboardState_PivotTotalsRowPosition,
 } from "@rilldata/web-common/proto/gen/rill/ui/v1/dashboard_pb";
 import { V1Operation, V1TimeGrain } from "@rilldata/web-common/runtime-client";
@@ -93,4 +95,20 @@ export const FromProtoPivotTotalsRowPositionMap = {} as Record<
 >;
 for (const op in ToProtoPivotTotalsRowPositionMap) {
   FromProtoPivotTotalsRowPositionMap[ToProtoPivotTotalsRowPositionMap[op]] = op;
+}
+
+export const ToProtoPivotTimeColumnOrderMap: Record<
+  PivotTimeColumnOrder,
+  DashboardState_PivotTimeColumnOrder
+> = {
+  asc: DashboardState_PivotTimeColumnOrder.ASC,
+  desc: DashboardState_PivotTimeColumnOrder.DESC,
+};
+
+export const FromProtoPivotTimeColumnOrderMap = {} as Record<
+  DashboardState_PivotTimeColumnOrder,
+  PivotTimeColumnOrder
+>;
+for (const op in ToProtoPivotTimeColumnOrderMap) {
+  FromProtoPivotTimeColumnOrderMap[ToProtoPivotTimeColumnOrderMap[op]] = op;
 }

@@ -61,6 +61,14 @@ As new dimensions are added to the table, the comparison will be aggregated by d
 
 ![Pivot](/img/explore/pivot/pivot.gif)
 
+### Time Column Order
+
+When time is split into columns, the **Time columns** select in the toolbar runs them oldest first (the default) or newest first, so a weekly comparison can start from the latest week. Rows keep their own sort, which you set by clicking a column header.
+
+:::note Downloads
+The order applies to the table on screen. CSV and Excel downloads and scheduled reports of the pivot list the time columns oldest first.
+:::
+
 ## Flat Tables
 
 While Pivot tables are a powerful tool to slice and dice your data into different configurations, sometimes a simple flat table is all you need. By selecting the toggle next to `Columns`, you can swap between pivot and flat tables. Unlike Pivot, which gives you options to add both row and column dimensions, a flat table will only allow you to add columns.

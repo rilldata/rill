@@ -105,6 +105,7 @@ export function getPivotConfigKey(config: PivotDataStoreConfig) {
     tableMode: tableModeKey,
     rowLimit,
     outermostRowLimit,
+    timeColumnOrder = "asc",
   } = pivot;
   const showTotalsColumn = pivot.showTotalsColumn !== false;
   const showTotalsRow = pivot.showTotalsRow !== false;
@@ -126,7 +127,7 @@ export function getPivotConfigKey(config: PivotDataStoreConfig) {
   // with the measures on rows.
   const layoutKey = config.measuresOnRows ? "_measures_on_rows" : "";
 
-  return `${dimsAndMeasures}_${timeKey}_${sortingKey}_${tableModeKey}_${filterKey}_${enableComparison}_${comparisonTimeKey}_${showTotalsColumn}_${showTotalsRow}_${rowLimit ?? "all"}_${outermostRowLimit ?? "none"}_${ephemeralMeasuresKey}_${exactMeasuresKey}${layoutKey}`;
+  return `${dimsAndMeasures}_${timeKey}_${sortingKey}_${timeColumnOrder}_${tableModeKey}_${filterKey}_${enableComparison}_${comparisonTimeKey}_${showTotalsColumn}_${showTotalsRow}_${rowLimit ?? "all"}_${outermostRowLimit ?? "none"}_${ephemeralMeasuresKey}_${exactMeasuresKey}${layoutKey}`;
 }
 
 /**
