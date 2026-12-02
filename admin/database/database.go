@@ -222,6 +222,11 @@ type DB interface {
 	DeleteAuthorizationCode(ctx context.Context, code string) error
 	DeleteExpiredAuthorizationCodes(ctx context.Context, retention time.Duration) error
 
+	FindAuthorizationRequest(ctx context.Context, id string) (*AuthorizationRequest, error)
+	InsertAuthorizationRequest(ctx context.Context, opts *InsertAuthorizationRequestOptions) (*AuthorizationRequest, error)
+	DeleteAuthorizationRequest(ctx context.Context, id string) error
+	DeleteExpiredAuthorizationRequests(ctx context.Context, retention time.Duration) error
+
 	InsertAuthClient(ctx context.Context, displayName, scope string, grantTypes, redirectURIs []string) (*AuthClient, error)
 	FindAuthClient(ctx context.Context, id string) (*AuthClient, error)
 	UpdateAuthClientUsedOn(ctx context.Context, ids []string) error
@@ -816,6 +821,7 @@ type UserAuthToken struct {
 	AuthClientDisplayName *string    `db:"auth_client_display_name"`
 	RepresentingUserID    *string    `db:"representing_user_id"`
 	Refresh               bool       `db:"refresh"`
+	Nonce                 bool       `db:"nonce"`
 	CreatedOn             time.Time  `db:"created_on"`
 	ExpiresOn             *time.Time `db:"expires_on"`
 	UsedOn                time.Time  `db:"used_on"`
@@ -830,6 +836,7 @@ type InsertUserAuthTokenOptions struct {
 	AuthClientID       *string
 	RepresentingUserID *string
 	Refresh            bool // indicates if its refresh token
+	Nonce              bool // indicates if its a login nonce token, which can only be exchanged for a browser session
 	ExpiresOn          *time.Time
 }
 
@@ -997,6 +1004,30 @@ type AuthorizationCode struct {
 	Expiration          time.Time `db:"expires_on"`
 	CreatedOn           time.Time `db:"created_on"`
 	UpdatedOn           time.Time `db:"updated_on"`
+}
+
+// AuthorizationRequest is an OAuth2 authorization request that waits for the user to approve the client before an AuthorizationCode is issued.
+type AuthorizationRequest struct {
+	ID                  string    `db:"id"`
+	UserID              string    `db:"user_id"`
+	ClientID            string    `db:"client_id"`
+	RedirectURI         string    `db:"redirect_uri"`
+	CodeChallenge       string    `db:"code_challenge"`
+	CodeChallengeMethod string    `db:"code_challenge_method"`
+	State               string    `db:"state"`
+	ExpiresOn           time.Time `db:"expires_on"`
+	CreatedOn           time.Time `db:"created_on"`
+}
+
+// InsertAuthorizationRequestOptions defines options for inserting a new AuthorizationRequest.
+type InsertAuthorizationRequestOptions struct {
+	UserID              string
+	ClientID            string
+	RedirectURI         string
+	CodeChallenge       string
+	CodeChallengeMethod string
+	State               string
+	ExpiresOn           time.Time
 }
 
 // Constants for known role names (created in migrations).

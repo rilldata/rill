@@ -114,7 +114,11 @@ func (o *DeployOpts) ValidateAndApplyDefaults(ctx context.Context, ch *cmdutil.H
 	var repoRoot, subpath string
 	if o.SubPath != "" {
 		repoRoot = o.GitPath
-		subpath = o.SubPath
+		// Match the canonical form Rill stores.
+		subpath, err = fileutil.NormalizeRepoSubpath(o.SubPath)
+		if err != nil {
+			return err
+		}
 	} else {
 		// detect subpath
 		repoRoot, subpath, err = gitutil.InferRepoRootAndSubpath(o.GitPath)

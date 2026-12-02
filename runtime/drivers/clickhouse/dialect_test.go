@@ -55,3 +55,14 @@ func TestDateTruncExpr(t *testing.T) {
 		})
 	}
 }
+
+func TestLookupExpr(t *testing.T) {
+	// dictGet takes the dictionary and attribute names as string literals.
+	expr, err := DialectClickhouse.LookupExpr("db.dict", "name", `"key"`, "")
+	require.NoError(t, err)
+	require.Equal(t, `dictGet('db.dict', 'name', "key")`, expr)
+
+	expr, err = DialectClickhouse.LookupExpr("db.dict", "name", `"key"`, "'none'")
+	require.NoError(t, err)
+	require.Equal(t, `dictGetOrDefault('db.dict', 'name', "key", 'none')`, expr)
+}

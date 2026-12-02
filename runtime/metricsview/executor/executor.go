@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -482,7 +483,7 @@ func (e *Executor) Query(ctx context.Context, qry *metricsview.Query, executionT
 
 		// Use DuckDB to read the Parquet file into a *drivers.Result
 		res, err = duck.Query(ctx, &drivers.Statement{
-			Query:            fmt.Sprintf("SELECT * FROM '%s'", path),
+			Query:            fmt.Sprintf("SELECT * FROM %s", duck.Dialect().EscapeStringValue(path)),
 			Priority:         e.priority,
 			ExecutionTimeout: defaultInteractiveTimeout,
 			QueryAttributes:  e.queryAttributes,
@@ -680,8 +681,10 @@ func (e *Executor) Search(ctx context.Context, qry *metricsview.SearchQuery, exe
 		if err != nil {
 			return nil, err
 		}
+		// Each row is labeled with the index of its dimension rather than the dimension's name,
+		// since some dialects cannot write a string literal that keeps its value under every server setting.
 		// The aliases must be escaped: "value" is a reserved keyword in Druid (Calcite) SQL.
-		finalSQL.WriteString(fmt.Sprintf("SELECT %s AS %s, %s AS %s FROM (%s)", drivers.EscapeStringValue(d), e.olap.Dialect().EscapeAlias("dimension"), e.olap.Dialect().EscapeIdentifier(d), e.olap.Dialect().EscapeAlias("value"), sql))
+		finalSQL.WriteString(fmt.Sprintf("SELECT '%d' AS %s, %s AS %s FROM (%s)", i, e.olap.Dialect().EscapeAlias("dimension"), e.olap.Dialect().EscapeIdentifier(d), e.olap.Dialect().EscapeAlias("value"), sql))
 		finalArgs = append(finalArgs, args...)
 	}
 
@@ -701,10 +704,16 @@ func (e *Executor) Search(ctx context.Context, qry *metricsview.SearchQuery, exe
 	}
 	searchResult := make([]metricsview.SearchResult, 0)
 	for res.Next() {
+		var label string
 		var row metricsview.SearchResult
-		if err := res.Scan(&row.Dimension, &row.Value); err != nil {
+		if err := res.Scan(&label, &row.Value); err != nil {
 			return nil, err
 		}
+		i, err := strconv.Atoi(strings.TrimSpace(label))
+		if err != nil || i < 0 || i >= len(qry.Dimensions) {
+			return nil, fmt.Errorf("unexpected search result label %q", label)
+		}
+		row.Dimension = qry.Dimensions[i]
 		searchResult = append(searchResult, row)
 	}
 	err = res.Err()

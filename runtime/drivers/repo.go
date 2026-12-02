@@ -4,11 +4,13 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
 
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
+	"github.com/rilldata/rill/runtime/pkg/fileutil"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -126,21 +128,25 @@ const RepoListLimit = 10000
 var ErrRepoListLimitExceeded = fmt.Errorf("glob exceeded limit of %d matched files", RepoListLimit)
 
 // IsIgnored returns true if the path (and any files in nested directories) should be ignored.
-// It checks ignoredPaths as well as any additional paths specified.
-func IsIgnored(path string, additionalIgnoredPaths []string) bool {
+// It checks ignoredPaths, .git at any depth, and additionalIgnoredPaths, after cleaning the path.
+func IsIgnored(p string, additionalIgnoredPaths []string) bool {
+	p = path.Clean("/" + filepath.ToSlash(p))
+	if fileutil.IsGitMetadataPath(p) {
+		return true
+	}
 	for _, dir := range ignoredPaths {
-		if path == dir {
+		if p == dir {
 			return true
 		}
-		if strings.HasPrefix(path, dir) && path[len(dir)] == '/' {
+		if strings.HasPrefix(p, dir) && p[len(dir)] == '/' {
 			return true
 		}
 	}
 	for _, dir := range additionalIgnoredPaths {
-		if path == dir {
+		if p == dir {
 			return true
 		}
-		if strings.HasPrefix(path, dir) && path[len(dir)] == '/' {
+		if strings.HasPrefix(p, dir) && p[len(dir)] == '/' {
 			return true
 		}
 	}
@@ -148,15 +154,18 @@ func IsIgnored(path string, additionalIgnoredPaths []string) bool {
 }
 
 // ResolveRepoPath resolves a repo-relative path against the given root directory and returns the resulting file system path.
-// It returns an error if the resolved path falls outside the root, which prevents path traversal using ".." segments.
-// Repo drivers must use it instead of joining untrusted paths onto the root directly.
-func ResolveRepoPath(root, path string) (string, error) {
-	root = filepath.Clean(root)
-	fp := filepath.Join(root, path)
-	if fp != root && !strings.HasPrefix(fp, root+string(filepath.Separator)) {
-		return "", fmt.Errorf("path %q is outside the repo root", path)
+// It returns an error if the path escapes root or is inside .git.
+// Repo drivers must use it instead of joining untrusted paths onto the root.
+// It doesn't resolve symlinks; drivers serving untrusted files also need os.Root.
+func ResolveRepoPath(root, p string) (string, error) {
+	p, err := fileutil.NormalizeRepoPath(p)
+	if err != nil {
+		return "", err
 	}
-	return fp, nil
+	if fileutil.IsGitMetadataPath(p) {
+		return "", fmt.Errorf("path %q is inside a Git metadata directory", p)
+	}
+	return filepath.Join(filepath.Clean(root), filepath.FromSlash(p)), nil
 }
 
 type RepoStatus struct {

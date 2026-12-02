@@ -271,8 +271,13 @@ func containsAny(s string, targets []string) bool {
 	return false
 }
 
+// convertToStatementParamsStr returns a DuckDB list literal of the paths.
 func convertToStatementParamsStr(paths []string) string {
-	return fmt.Sprintf("['%s']", strings.Join(paths, "','"))
+	quoted := make([]string, len(paths))
+	for i, p := range paths {
+		quoted[i] = drivers.EscapeStringValue(p)
+	}
+	return fmt.Sprintf("[%s]", strings.Join(quoted, ", "))
 }
 
 func typeFromDuckDBType(typ string) string {

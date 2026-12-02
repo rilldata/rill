@@ -187,7 +187,7 @@ func (s *Server) HTTPHandler(ctx context.Context) (http.Handler, error) {
 	adminv1.RegisterTelemetryServiceServer(grpcServer, s)
 
 	// Prepare CORS config.
-	// We currently only add CORS config on the transcoder and runtime proxy handlers.
+	// We currently only add CORS config on the transcoder, the runtime proxy and the auth endpoints that the frontend calls with fetch.
 	// Other endpoints here don't need CORS config because they should not be used in cross-origin browser requests.
 	transcoderCORSMiddleware := cors.New(newCORSOptions(s.opts.AllowedOrigins, true)).Handler // Allow cookies for calls from ui.rilldata.com to admin.rilldata.com
 	runtimeProxyCORSMiddleware := cors.New(newCORSOptions([]string{"*"}, false)).Handler      // Allow any origin but no cookies. In the longer term, we should add explicit domain allowlisting per org or project.
@@ -259,7 +259,7 @@ func (s *Server) HTTPHandler(ctx context.Context) (http.Handler, error) {
 	}
 
 	// Add auth endpoints (not gRPC handlers, just regular endpoints on /auth/*)
-	s.authenticator.RegisterEndpoints(mux, s.limiter, s.issuer)
+	s.authenticator.RegisterEndpoints(mux, s.limiter, s.issuer, transcoderCORSMiddleware)
 
 	// Add Github-related endpoints (not gRPC handlers, just regular endpoints on /github/*)
 	s.registerGithubEndpoints(mux)

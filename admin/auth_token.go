@@ -19,6 +19,9 @@ const (
 	_authCacheTTL  = 10 * time.Second // How long to cache a token before revalidating
 )
 
+// UserNonceTokenTTL is the lifetime of a login nonce token issued by IssueUserNonceToken.
+const UserNonceTokenTTL = 2 * time.Minute
+
 // AuthToken is the interface package admin uses to provide a consolidated view of a token string and its DB model.
 type AuthToken interface {
 	Token() *authtoken.Token
@@ -66,7 +69,33 @@ func (s *Service) IssueUserAuthToken(ctx context.Context, userID, clientID, disp
 		DisplayName:        displayName,
 		RepresentingUserID: representingUserID,
 		Refresh:            refresh,
+		Nonce:              false,
 		ExpiresOn:          expiresOn,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return &userAuthToken{model: uat, token: tkn}, nil
+}
+
+// IssueUserNonceToken generates and persists a short-lived login nonce token for a user.
+// It is handed to a custom domain at the end of a login, which exchanges it once for a browser session on that domain.
+// It is marked as a nonce, so the exchange can reject every other kind of user token.
+func (s *Service) IssueUserNonceToken(ctx context.Context, userID string) (AuthToken, error) {
+	tkn := authtoken.NewRandom(authtoken.TypeUser)
+	clientID := database.AuthClientIDRillWeb
+	expiresOn := time.Now().Add(UserNonceTokenTTL)
+	uat, err := s.DB.InsertUserAuthToken(ctx, &database.InsertUserAuthTokenOptions{
+		ID:                 tkn.ID.String(),
+		SecretHash:         tkn.SecretHash(),
+		UserID:             userID,
+		DisplayName:        "Nonce Token",
+		AuthClientID:       &clientID,
+		RepresentingUserID: nil,
+		Refresh:            false,
+		Nonce:              true,
+		ExpiresOn:          &expiresOn,
 	})
 	if err != nil {
 		return nil, err
@@ -296,11 +325,16 @@ func (s *Service) ExtendBrowserSessionAuthToken(ctx context.Context, authTok Aut
 }
 
 // RevokeAuthToken removes an auth token from persistent storage.
+// It returns an error that wraps database.ErrNotFound if the token was already removed,
+// which callers that consume single-use tokens rely on to reject a second use.
 func (s *Service) RevokeAuthToken(ctx context.Context, token string) error {
 	parsed, err := authtoken.FromString(token)
 	if err != nil {
 		return err
 	}
+
+	// Stop this process from accepting the token from its validation cache.
+	s.authCache.Remove(authCacheKey(token))
 	switch parsed.Type {
 	case authtoken.TypeUser:
 		return s.DB.DeleteUserAuthToken(ctx, parsed.ID.String())
@@ -322,6 +356,8 @@ func (s *Service) PurgeAuthTokenCache() {
 
 // ValidateAuthToken validates an auth token against persistent storage.
 // It includes a short-term in-memory cache to prevent
+// repeated database lookups, so it may accept a token for a few seconds after it was revoked or expired.
+// Use ValidateAuthTokenUncached for single-use tokens.
 func (s *Service) ValidateAuthToken(ctx context.Context, token string) (AuthToken, error) {
 	// Wrapper type for cache entries
 	type authCacheEntry struct {
@@ -330,9 +366,7 @@ func (s *Service) ValidateAuthToken(ctx context.Context, token string) (AuthToke
 		time  time.Time
 	}
 
-	// Use a secure hash of the token string as the cache key to avoid storing raw tokens in memory.
-	tokenHash := sha256.Sum256([]byte(token))
-	cacheKey := fmt.Sprintf("%x", tokenHash[:])
+	cacheKey := authCacheKey(token)
 
 	// Try cache
 	val, ok := s.authCache.Get(cacheKey)
@@ -345,7 +379,7 @@ func (s *Service) ValidateAuthToken(ctx context.Context, token string) (AuthToke
 	}
 
 	// Not cached or expired, validate
-	authTok, err := s.validateAuthTokenUncached(ctx, token)
+	authTok, err := s.ValidateAuthTokenUncached(ctx, token)
 	if err != nil && errors.Is(err, ctx.Err()) { // Only exit early for context errors
 		return nil, err
 	}
@@ -360,7 +394,10 @@ func (s *Service) ValidateAuthToken(ctx context.Context, token string) (AuthToke
 	return authTok, err
 }
 
-func (s *Service) validateAuthTokenUncached(ctx context.Context, token string) (AuthToken, error) {
+// ValidateAuthTokenUncached validates an auth token against persistent storage without using the validation cache.
+// Single-use exchanges, such as refresh and nonce tokens, must use it together with RevokeAuthToken,
+// since the cache may still hold a token that was exchanged moments ago.
+func (s *Service) ValidateAuthTokenUncached(ctx context.Context, token string) (AuthToken, error) {
 	parsed, err := authtoken.FromString(token)
 	if err != nil {
 		return nil, err
@@ -443,4 +480,11 @@ func (s *Service) validateAuthTokenUncached(ctx context.Context, token string) (
 	default:
 		return nil, fmt.Errorf("unknown auth token type %q", parsed.Type)
 	}
+}
+
+// authCacheKey returns the key for a token in s.authCache.
+// It uses a secure hash of the token string to avoid storing raw tokens in memory.
+func authCacheKey(token string) string {
+	tokenHash := sha256.Sum256([]byte(token))
+	return fmt.Sprintf("%x", tokenHash[:])
 }
