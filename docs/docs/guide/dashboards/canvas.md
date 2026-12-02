@@ -165,7 +165,7 @@ When you edit a canvas in [Rill Developer](/developers/build/dashboards/canvas) 
 
 ![Pin and required controls in a canvas filter dropdown](/img/explore/canvas/pin-required-filter-toggles.png)
 
-These controls change only your current editing session. To write them to the canvas file, click **Save as default** in the canvas editor header. This saves the pinned and required filters to `filters.pinned` and `filters.required`, and also saves the current filter values, time range and comparison setting as the canvas's [`defaults`](/reference/project-files/canvas-dashboards#defaults). Pinning a filter in the editor adds it to the end of `filters.pinned`; to change the order, edit the list in the file.
+These controls change only your current editing session. To write them to the canvas file, click **Save as default** in the canvas editor header. This saves the pinned and required filters to `filters.pinned` and `filters.required`, and also saves the current filter values, time range and comparison setting as the canvas's [`defaults`](/reference/project-files/canvas-dashboards#defaults). Pinning a filter in the editor adds it to the end of `filters.pinned`; to change the order, edit the list in the file. If the canvas has [viewer controls](/developers/build/dashboards/canvas#viewer-controls), their current choices are saved as the controls' defaults too.
 
 ### What Viewers See
 

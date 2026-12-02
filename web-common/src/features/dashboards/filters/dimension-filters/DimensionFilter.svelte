@@ -28,8 +28,8 @@
   import {
     createDimensionSearchCountQuery,
     createDimensionSearchQuery,
+    type DimensionSearchContext,
   } from "./queries.svelte.ts";
-  import type { ExpressionFilterManager } from "../ExpressionFilterManager.svelte.ts";
   import { onMount } from "svelte";
   import type { YAMLConfigProvider } from "@rilldata/web-common/features/dashboards/providers/YAMLConfigProvider.svelte.ts";
   import {
@@ -52,9 +52,17 @@
     side = "bottom",
     isUrlTooLongAfterInListFilter = () => false,
   }: {
-    manager: ExpressionFilterManager;
+    // The filter bar's manager, or what stands in for it where the chip is used on its own.
+    manager: DimensionSearchContext;
     dimensionManager: DimensionFilterManager;
-    yamlConfigProvider: YAMLConfigProvider;
+    yamlConfigProvider: Pick<
+      YAMLConfigProvider,
+      | "editable"
+      | "isPinnedFilter"
+      | "isRequiredFilter"
+      | "togglePinnedFilter"
+      | "toggleRequiredFilter"
+    >;
     openOnMount?: boolean;
     timeStart?: string | undefined;
     timeEnd?: string | undefined;
