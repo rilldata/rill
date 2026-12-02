@@ -142,7 +142,7 @@ func TestGetMetricsView(t *testing.T) {
 			"display_name":         "Top Segment Revenue",
 			"has_exact_expression": "true",
 		}, ms["revenue_segment_799"])
-		require.Equal(t, map[string]string{"name": "revenue_rolling_avg", "required_dimensions": "event_time"}, ms["revenue_rolling_avg"])
+		require.Equal(t, map[string]string{"name": "revenue_rolling_avg", "required_dimensions": `[{"name":"event_time"}]`}, ms["revenue_rolling_avg"])
 	})
 
 	t.Run("FieldsAreReturnedInFull", func(t *testing.T) {
@@ -194,7 +194,7 @@ func TestGetMetricsView(t *testing.T) {
 		require.ErrorContains(t, err, "no dimension or measure named: revenue_segment_001")
 	})
 
-	t.Run("FallsBackToShorterDescriptions", func(t *testing.T) {
+	t.Run("FallsBackToLessDetail", func(t *testing.T) {
 		withMaxSize := func(t *testing.T, maxSize int) *ai.Session {
 			rt, instanceID := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{
 				Files:     files,
@@ -204,7 +204,7 @@ func TestGetMetricsView(t *testing.T) {
 			return newSession(t, rt, instanceID)
 		}
 
-		// Each instance allows one byte less than the previous result took, which forces the next shorter cut of the descriptions.
+		// Each instance allows one byte less than the previous result took, which forces the next lower level of detail.
 		_, content := getMetricsView(t, newSession(t, rt, instanceID), &ai.GetMetricsViewArgs{MetricsView: "orders"})
 		var s *ai.Session
 		for _, cut := range []int{100, 50, 25} {
@@ -223,12 +223,22 @@ func TestGetMetricsView(t *testing.T) {
 		s = withMaxSize(t, len(content)-1)
 		res, content := getMetricsView(t, s, &ai.GetMetricsViewArgs{MetricsView: "orders"})
 		require.Contains(t, res.Note, "Descriptions are left out.")
-		dimNames, dims := compactFields(t, res.Dimensions)
-		require.Equal(t, dimensions, dimNames)
-		require.Equal(t, "time", dims["event_time"]["type"])
 		names, ms := compactFields(t, res.Measures)
 		require.Equal(t, measures, names)
 		require.Equal(t, map[string]string{"name": "revenue_segment_000"}, ms["revenue_segment_000"])
+		require.Equal(t, "Top Segment Revenue", ms["revenue_segment_799"]["display_name"])
+
+		// Then display names are left out too, keeping only what is needed to query the fields.
+		s = withMaxSize(t, len(content)-1)
+		res, content = getMetricsView(t, s, &ai.GetMetricsViewArgs{MetricsView: "orders"})
+		require.Contains(t, res.Note, "Descriptions and display names are left out.")
+		dimNames, dims := compactFields(t, res.Dimensions)
+		require.Equal(t, dimensions, dimNames)
+		require.Equal(t, "time", dims["event_time"]["type"])
+		names, ms = compactFields(t, res.Measures)
+		require.Equal(t, measures, names)
+		require.Equal(t, map[string]string{"name": "revenue_segment_799", "has_exact_expression": "true"}, ms["revenue_segment_799"])
+		require.Equal(t, `[{"name":"event_time"}]`, ms["revenue_rolling_avg"]["required_dimensions"])
 
 		// The full definition of specific fields is still available.
 		res, _ = getMetricsView(t, s, &ai.GetMetricsViewArgs{MetricsView: "orders", Fields: []string{"revenue_segment_000"}})

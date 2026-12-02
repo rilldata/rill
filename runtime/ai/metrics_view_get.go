@@ -24,9 +24,20 @@ const GetMetricsViewName = "get_metrics_view"
 // It does not apply when the caller asks for specific fields.
 const getMetricsViewFullMaxBytes = 64 << 10
 
-// getMetricsViewDescriptionCuts are the lengths in characters that a compact result cuts descriptions to, tried in order until the result fits.
-// The first one keeps descriptions whole and the last one leaves them out.
-var getMetricsViewDescriptionCuts = []int{-1, 100, 50, 25, 0}
+// getMetricsViewCompactLevels are the levels of detail of a compact result, tried in order until the result fits.
+// Each cuts descriptions to a length in characters (-1 keeps them whole and 0 leaves them out),
+// and the last one also leaves out display names, so that only what is needed to query the fields remains.
+var getMetricsViewCompactLevels = []struct {
+	descriptionCut int
+	displayNames   bool
+}{
+	{-1, true},
+	{100, true},
+	{50, true},
+	{25, true},
+	{0, true},
+	{0, false},
+}
 
 type GetMetricsView struct {
 	Runtime *runtime.Runtime
@@ -170,20 +181,25 @@ func (t *GetMetricsView) Handler(ctx context.Context, args *GetMetricsViewArgs) 
 		return nil, err
 	}
 	res.Compact = true
-	for _, cut := range getMetricsViewDescriptionCuts {
-		res.Dimensions, res.Measures, err = metricsViewFieldsCSV(spec, cut)
+	for _, level := range getMetricsViewCompactLevels {
+		res.Dimensions, res.Measures, err = metricsViewFieldsCSV(spec, level.descriptionCut, level.displayNames)
 		if err != nil {
 			return nil, err
 		}
 
 		res.Note = "This metrics view is large, so the result is compact: 'dimensions' and 'measures' list every field as CSV, without SQL expressions and other details."
-		if cut == 0 {
-			res.Note += " Descriptions are left out."
-		} else if cut > 0 {
-			res.Note += fmt.Sprintf(" Descriptions are cut to %d characters.", cut)
+		switch {
+		case !level.displayNames:
+			res.Note += " Descriptions and display names are left out."
+		case level.descriptionCut == 0:
+			res.Note += " Descriptions are left out. A blank display_name means the name in title case."
+		case level.descriptionCut > 0:
+			res.Note += fmt.Sprintf(" Descriptions are cut to %d characters. A blank display_name means the name in title case.", level.descriptionCut)
+		default:
+			res.Note += " A blank display_name means the name in title case."
 		}
-		res.Note += " A blank display_name means the name in title case, and a blank type means a categorical dimension." +
-			" A query that uses a measure with required_dimensions must group by those dimensions, at the given time grain if any." +
+		res.Note += " A blank type means a categorical dimension." +
+			" required_dimensions is a JSON list of the dimensions, with a time grain if any, that a query using the measure must group by." +
 			" To get the full definition of specific dimensions and measures, call 'get_metrics_view' again with their names in 'fields' (a few dozen at most)."
 
 		fits, err := resultFits(res, maxBytes)
@@ -200,24 +216,29 @@ func (t *GetMetricsView) Handler(ctx context.Context, args *GetMetricsViewArgs) 
 
 // metricsViewFieldsCSV lists the dimensions and measures of a metrics view as CSV,
 // with the properties an agent needs to choose and query them.
-// It cuts descriptions to the given length in characters, unless it is -1.
+// It cuts descriptions to the given length in characters (-1 keeps them whole and 0 leaves them out),
+// and leaves out display names unless displayNames is true.
 // Columns that are blank in every row are left out.
-func metricsViewFieldsCSV(spec *runtimev1.MetricsViewSpec, descriptionCut int) (string, string, error) {
+func metricsViewFieldsCSV(spec *runtimev1.MetricsViewSpec, descriptionCut int, displayNames bool) (string, string, error) {
 	// The parser derives a display name from the name when none is set, so such a display name adds nothing.
 	displayName := func(name, s string) string {
-		if s == parser.ToDisplayName(name) {
+		if !displayNames || s == parser.ToDisplayName(name) {
 			return ""
 		}
 		return s
 	}
 	description := func(s string) string {
-		s = strings.Join(strings.Fields(s), " ")
-		runes := []rune(s)
-		if descriptionCut < 0 || len(runes) <= descriptionCut {
-			return s
-		}
 		if descriptionCut == 0 {
 			return ""
+		}
+		s = strings.Join(strings.Fields(s), " ")
+		// A string has at least as many bytes as characters, so only a longer one needs counting.
+		if descriptionCut < 0 || len(s) <= descriptionCut {
+			return s
+		}
+		runes := []rune(s)
+		if len(runes) <= descriptionCut {
+			return s
 		}
 		return string(runes[:descriptionCut]) + "..."
 	}
@@ -233,18 +254,31 @@ func metricsViewFieldsCSV(spec *runtimev1.MetricsViewSpec, descriptionCut int) (
 
 	measures := [][]string{{"name", "display_name", "required_dimensions", "has_exact_expression", "description"}}
 	for _, m := range spec.Measures {
-		required := make([]string, len(m.RequiredDimensions))
-		for i, rd := range m.RequiredDimensions {
-			required[i] = rd.Name
-			if rd.TimeGrain != runtimev1.TimeGrain_TIME_GRAIN_UNSPECIFIED {
-				required[i] += ":" + strings.ToLower(strings.TrimPrefix(rd.TimeGrain.String(), "TIME_GRAIN_"))
+		// Required dimensions are a JSON list, since names may contain spaces and other separators.
+		var required string
+		if len(m.RequiredDimensions) > 0 {
+			type selector struct {
+				Name      string `json:"name"`
+				TimeGrain string `json:"time_grain,omitempty"`
 			}
+			selectors := make([]selector, len(m.RequiredDimensions))
+			for i, rd := range m.RequiredDimensions {
+				selectors[i].Name = rd.Name
+				if rd.TimeGrain != runtimev1.TimeGrain_TIME_GRAIN_UNSPECIFIED {
+					selectors[i].TimeGrain = strings.ToLower(strings.TrimPrefix(rd.TimeGrain.String(), "TIME_GRAIN_"))
+				}
+			}
+			requiredJSON, err := json.Marshal(selectors)
+			if err != nil {
+				return "", "", err
+			}
+			required = string(requiredJSON)
 		}
 		var exact string
 		if m.ExactExpression != "" {
 			exact = "true"
 		}
-		measures = append(measures, []string{m.Name, displayName(m.Name, m.DisplayName), strings.Join(required, " "), exact, description(m.Description)})
+		measures = append(measures, []string{m.Name, displayName(m.Name, m.DisplayName), required, exact, description(m.Description)})
 	}
 
 	dimsCSV, err := nonBlankColumnsCSV(dims)
