@@ -2141,6 +2141,44 @@ notify:
     urls:
       - ftp://example.com/hook
 `,
+		// A port but no hostname
+		`alerts/a2.yaml`: `
+type: alert
+display_name: My Alert
+
+refresh:
+  cron: '0 * * * *'
+
+query:
+  name: MetricsViewToplist
+  args:
+    metrics_view: mv1
+
+notify:
+  webhook:
+    urls:
+      - http://:8080/hooks
+`,
+		`reports/r1.yaml`: `
+type: report
+display_name: My Report
+
+refresh:
+  cron: '0 * * * *'
+
+query:
+  name: MetricsViewToplist
+  args:
+    metrics_view: mv1
+
+export:
+  format: csv
+
+notify:
+  webhook:
+    urls:
+      - http://:8080/hooks
+`,
 	})
 
 	p, err := Parse(ctx, repo, "", "", "duckdb", true)
@@ -2149,6 +2187,14 @@ notify:
 		{
 			Message:  `invalid value "ftp://example.com/hook" for property "notify.webhook.urls"`,
 			FilePath: "/alerts/a1.yaml",
+		},
+		{
+			Message:  `invalid value "http://:8080/hooks" for property "notify.webhook.urls"`,
+			FilePath: "/alerts/a2.yaml",
+		},
+		{
+			Message:  `invalid value "http://:8080/hooks" for property "notify.webhook.urls"`,
+			FilePath: "/reports/r1.yaml",
 		},
 	})
 }
@@ -5057,6 +5103,7 @@ func TestValidateWebhookURLs(t *testing.T) {
 		"/relative/hook":                 false,
 		"https:///hook":                  false, // no host
 		"https:hook.example.com":         false, // opaque, no host
+		"http://:8080/hooks":             false, // a port but no hostname
 	} {
 		err := validateWebhookURLs([]string{u})
 		if valid {
