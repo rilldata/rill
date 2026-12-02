@@ -178,6 +178,8 @@ output:
 			"mv1.yaml": `
 type: metrics_view
 model: m1
+refs:
+  - dict
 dimensions:
   - name: country_name
     column: country
