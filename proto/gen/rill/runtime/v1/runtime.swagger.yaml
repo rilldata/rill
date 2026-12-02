@@ -8183,6 +8183,120 @@ definitions:
         type: string
       resolverProperties:
         type: object
+  v1NotificationTemplate:
+    type: object
+    properties:
+      spec:
+        $ref: '#/definitions/v1NotificationTemplateSpec'
+      state:
+        $ref: '#/definitions/v1NotificationTemplateState'
+  v1NotificationTemplateBrand:
+    type: object
+    properties:
+      logo:
+        type: string
+        description: Path of a PNG, JPG or GIF file in the project, or an https:// URL.
+      logoAlt:
+        type: string
+      logoLink:
+        type: string
+      theme:
+        type: string
+        description: Name of a theme resource whose primary color styles buttons, links and tables.
+      primaryColor:
+        type: string
+        description: Hex colors. In the valid spec, primary_color is resolved from the theme if it isn't set.
+      headerColor:
+        type: string
+      backgroundColor:
+        type: string
+      textColor:
+        type: string
+      footer:
+        type: string
+        description: Footer in the Markdown subset; a template.
+  v1NotificationTemplateCopy:
+    type: object
+    properties:
+      subject:
+        type: string
+      title:
+        type: string
+      body:
+        type: string
+        description: Body in the Markdown subset.
+      openButton:
+        type: string
+      downloadButton:
+        type: string
+        description: Only used for reports.
+    description: NotificationTemplateCopy holds the templated copy for one kind of notification.
+  v1NotificationTemplateSender:
+    type: object
+    properties:
+      connector:
+        type: string
+        description: Name of an SMTP connector to send emails through. Not used yet.
+      fromName:
+        type: string
+        description: Name shown as the sender of emails.
+      replyTo:
+        type: string
+        description: Address that replies go to.
+  v1NotificationTemplateSlack:
+    type: object
+    properties:
+      username:
+        type: string
+      iconUrl:
+        type: string
+      subject:
+        type: string
+      body:
+        type: string
+  v1NotificationTemplateSpec:
+    type: object
+    properties:
+      displayName:
+        type: string
+      description:
+        type: string
+      appliesToReports:
+        type: boolean
+        description: Whether the template can be used for reports and for alerts.
+      appliesToAlerts:
+        type: boolean
+      defaultForReports:
+        type: boolean
+        description: Whether rill.yaml sets the template as the default for reports (`reports.notify.template`) or alerts (`alerts.notify.template`).
+      defaultForAlerts:
+        type: boolean
+      sender:
+        $ref: '#/definitions/v1NotificationTemplateSender'
+      brand:
+        $ref: '#/definitions/v1NotificationTemplateBrand'
+      report:
+        $ref: '#/definitions/v1NotificationTemplateCopy'
+        description: Copy for report and alert notifications. Empty fields fall back to Rill's standard copy.
+      alert:
+        $ref: '#/definitions/v1NotificationTemplateCopy'
+      slack:
+        $ref: '#/definitions/v1NotificationTemplateSlack'
+      allowMessage:
+        type: boolean
+        description: Whether people who schedule a report or alert with the template can add a message.
+    description: |-
+      NotificationTemplateSpec is parsed from a file with `type: notification_template`.
+      It sets the brand, copy and sender of report and alert notifications.
+      Copy fields are Go templates that are resolved for each recipient when a notification is sent.
+  v1NotificationTemplateState:
+    type: object
+    properties:
+      validSpec:
+        $ref: '#/definitions/v1NotificationTemplateSpec'
+        description: |-
+          The last spec that passed validation.
+          Notifications use it, so a template that has errors after an edit keeps sending with its last valid version.
   v1Notifier:
     type: object
     properties:
@@ -8793,6 +8907,8 @@ definitions:
         $ref: '#/definitions/v1ConnectorV2'
       skill:
         $ref: '#/definitions/v1Skill'
+      notificationTemplate:
+        $ref: '#/definitions/v1NotificationTemplate'
   v1ResourceEvent:
     type: string
     enum:

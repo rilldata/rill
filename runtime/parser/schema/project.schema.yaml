@@ -31,6 +31,7 @@ oneOf:
   - $ref: '#/definitions/reports'
   - $ref: '#/definitions/apis'
   - $ref: '#/definitions/themes'
+  - $ref: '#/definitions/notification-templates'
   - $ref: '#/definitions/components'
   # - $ref: '#/definitions/rillyaml' separated due to parsing YAML issues
 
@@ -3658,6 +3659,218 @@ definitions:
                 description: Font weight of the chrome's labels, from 100 to 900. Defaults to each label's own weight.
             additionalProperties: false
 
+        required:
+          - type
+      - $ref: '#/definitions/common_properties'
+
+  notification-templates:
+    title: Notification Template YAML
+    id: notification-templates
+    type: object
+    description: |
+      Notification templates set the design, wording and sender name of report and alert emails, so they carry your brand instead of Rill's.
+      Create a YAML file with `type: notification_template` anywhere in your project; `notification_templates/` is the convention.
+      Reports and alerts pick a template with `notify.template`, and `rill.yaml` can set a default for each with `reports.notify.template` and `alerts.notify.template`.
+
+      Copy keys (`subject`, `title`, `body`, `buttons`, `footer` and `slack`) are Go templates resolved for each recipient when a notification is sent.
+      They can use these variables:
+
+      | Variable | In | Value |
+      |---|---|---|
+      | `.report.name` | Reports | The report's title |
+      | `.report.type` | Reports | `export`, `pdf` or `ai` |
+      | `.report.format`, `.report.attached` | Reports | `CSV`, `Excel`, `Parquet` or `PDF`; whether the file is attached |
+      | `.alert.name` | Alerts | The alert's name |
+      | `.alert.triggered`, `.alert.recovered`, `.alert.failed` | Alerts | Which notification this is |
+      | `.alert.ai` | Alerts | True for AI alerts |
+      | `.dashboard.name` | Both | Display name of the dashboard the notification opens |
+      | `.run_date`, `.run_time` | Both | The run date, such as "December 1, 2026", and the run time for `date`, in the report's or alert's time zone |
+      | `.message` | Both | A note from the person who scheduled the report or alert |
+      | `.channel` | Both | `email` or `slack` |
+      | `.recipient.email`, `.recipient.name` | Both | The recipient, for emails |
+      | `.owner.name`, `.owner.email` | Both | Who created the report or alert |
+      | `.project.name` | Both | The project's display name |
+
+      Copy can use the functions `date`, `upper`, `lower`, `title`, `trunc`, `default`, `trim`, `replace` and `contains`, and Go's built-in template functions such as `if`, `eq` and `printf`.
+      Unknown variables, project variables (`.env`) and the full template data (`.`) are errors.
+      `body` and `footer` support a Markdown subset: `**bold**`, `_italics_`, `[links](https://example.com)`, paragraphs, line breaks and `- ` bullet lists.
+
+      A template with errors keeps sending with its last valid version until the errors are fixed.
+    examples:
+      - # Example: client-facing template for reports and alerts
+        type: notification_template
+        display_name: Acme Media
+        description: Client-facing design
+        sender:
+          from_name: Acme Analytics
+          reply_to: support@acme.com
+        brand:
+          logo: public/acme-logo.png
+          logo_alt: Acme Media
+          logo_link: https://acme.com
+          theme: acme
+          colors:
+            header: "#0F766E"
+          footer: |
+            Acme Media · 500 Market St, San Francisco, CA
+            [Privacy](https://acme.com/privacy) · [Support](mailto:support@acme.com)
+        report:
+          subject: "{{ .report.name }} · {{ .run_date }}"
+          body: |
+            Your **{{ .report.name }}** report for {{ .run_date }} is ready.
+          buttons:
+            open: View in Acme Analytics
+            download: Download {{ .report.format }}
+        alert:
+          subject: "{{ if .alert.recovered }}Resolved: {{ end }}{{ .alert.name }}"
+          buttons:
+            open: Investigate in Acme Analytics
+      - # Example: plain template for internal alerts
+        type: notification_template
+        display_name: Acme Media, internal
+        applies_to: [alerts]
+        brand:
+          theme: acme
+        alert:
+          subject: '[{{ if .alert.recovered }}Resolved{{ else if .alert.failed }}Error{{ else }}Alert{{ end }}] {{ .alert.name }}'
+    allOf:
+      - title: Properties
+        type: object
+        properties:
+          type:
+            type: string
+            const: notification_template
+            description: Refers to the resource type and must be `notification_template`
+          display_name:
+            type: string
+            description: Name of the template shown in the report and alert dialogs. Defaults to a name derived from the file name.
+          description:
+            type: string
+            description: Description shown in the report and alert dialogs.
+          applies_to:
+            type: array
+            description: Kinds of notifications the template can be used for. Defaults to both.
+            items:
+              type: string
+              enum: [reports, alerts]
+          sender:
+            type: object
+            description: Sender of the emails.
+            properties:
+              connector:
+                type: string
+                description: Name of an SMTP connector to send the emails through.
+              from_name:
+                type: string
+                description: Sender name of the emails.
+              reply_to:
+                type: string
+                description: Address that replies go to.
+            additionalProperties: false
+          brand:
+            type: object
+            description: Design of the emails. Slack posts don't use it.
+            properties:
+              logo:
+                type: string
+                description: Logo shown in the email header, as a PNG, JPG or GIF project file of at most 200 KB (embedded in the email), or an https:// URL. It's shown at most 160 × 48 px; supply it at twice that size for sharp screens.
+              logo_alt:
+                type: string
+                description: Alt text of the logo, shown by email clients that block images.
+              logo_link:
+                type: string
+                description: Link opened by clicking the logo.
+              theme:
+                type: string
+                description: Name of a theme whose primary color styles buttons, links and tables.
+              colors:
+                type: object
+                description: Hex colors, such as `"#0F766E"`. They override the theme.
+                properties:
+                  primary:
+                    type: string
+                    description: Color of buttons, links and table headers.
+                  header:
+                    type: string
+                    description: Background color behind the logo.
+                  background:
+                    type: string
+                    description: Background color of the email.
+                  text:
+                    type: string
+                    description: Color of the text.
+                additionalProperties: false
+              footer:
+                type: string
+                description: Footer in the Markdown subset, such as your company's legal name, postal address and support contact. At most 1,000 characters. An unsubscribe line is always added below it.
+            additionalProperties: false
+          report:
+            type: object
+            description: Copy for report emails. Keys you leave out use Rill's standard copy.
+            properties:
+              subject:
+                type: string
+                description: Subject line of report emails. Plain text; the rendered subject is cut at 150 characters (aim for 60).
+              title:
+                type: string
+                description: Heading of report emails. Plain text. Defaults to the report's name.
+              body:
+                type: string
+                description: Body text of report emails, in the Markdown subset. At most 4,000 characters. Defaults to Rill's standard copy.
+              buttons:
+                type: object
+                description: Labels of the buttons. Plain text; at most 40 characters are shown.
+                properties:
+                  open:
+                    type: string
+                    description: Label of the button that opens the report's dashboard.
+                  download:
+                    type: string
+                    description: Label of the button that downloads the report's file.
+                additionalProperties: false
+            additionalProperties: false
+          alert:
+            type: object
+            description: Copy for alert emails, for every state (triggered, recovered and error). Keys you leave out use Rill's standard copy.
+            properties:
+              subject:
+                type: string
+                description: Subject line of alert emails. Plain text; the rendered subject is cut at 150 characters (aim for 60).
+              title:
+                type: string
+                description: Heading of alert emails. Plain text. Defaults to the alert's name.
+              body:
+                type: string
+                description: Body text of alert emails, in the Markdown subset. At most 4,000 characters. Defaults to Rill's standard copy.
+              buttons:
+                type: object
+                description: Labels of the buttons. Plain text; at most 40 characters are shown.
+                properties:
+                  open:
+                    type: string
+                    description: Label of the button that opens the alert's dashboard.
+                additionalProperties: false
+            additionalProperties: false
+          slack:
+            type: object
+            description: Settings for Slack posts.
+            properties:
+              username:
+                type: string
+                description: Name of the poster. Needs the Slack app's `chat:write.customize` scope.
+              icon_url:
+                type: string
+                description: Icon of the poster, as an https:// URL. Needs the Slack app's `chat:write.customize` scope.
+              subject:
+                type: string
+                description: First line of Slack posts.
+              body:
+                type: string
+                description: Text of Slack posts.
+            additionalProperties: false
+          allow_message:
+            type: boolean
+            description: Whether people who schedule a report or alert with the template can add a message. Defaults to `true`.
         required:
           - type
       - $ref: '#/definitions/common_properties'
