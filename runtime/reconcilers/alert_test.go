@@ -591,6 +591,22 @@ notify:
 	require.Len(t, testruntime.MailpitMessages(t, smtpCfg), 1)
 	require.Empty(t, rillSender.Emails)
 	require.EqualValues(t, 2, slackPosts.Load())
+
+	// When the Slack channel can't be set up (here, its connector isn't a notifier), its delivery shows the error instead of being reported as sent
+	testruntime.PutFiles(t, rt, id, map[string]string{
+		"rill.yaml":             "email_connector: acme_smtp\n",
+		"connectors/slack.yaml": smtpConnector(smtpCfg["password"].(string)),
+	})
+	testruntime.ReconcileParserAndWait(t, rt, id)
+	testruntime.RefreshAndWait(t, rt, id, &runtimev1.ResourceName{Kind: runtime.ResourceKindAlert, Name: "a1"})
+	e = lastExecution()
+	require.Equal(t, runtimev1.AssertionStatus_ASSERTION_STATUS_ERROR, e.Result.Status)
+	require.Len(t, e.Deliveries, 2)
+	require.Equal(t, "email", e.Deliveries[0].Channel)
+	require.EqualValues(t, 1, e.Deliveries[0].SentCount)
+	require.Equal(t, "slack", e.Deliveries[1].Channel)
+	require.Contains(t, e.Deliveries[1].ErrorMessage, "not a notifier")
+	require.EqualValues(t, 2, slackPosts.Load())
 }
 
 func TestAlertNotifyRowsColumns(t *testing.T) {

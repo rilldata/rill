@@ -1027,7 +1027,9 @@ func (r *AlertReconciler) popCurrentExecution(ctx context.Context, self *runtime
 						openLink, err := alertOpenLink(recipientURLs.OpenURL, executionTime, aiSessionID)
 						if err != nil {
 							release()
-							return fmt.Errorf("failed to build recipient open url: %w", err)
+							err = fmt.Errorf("failed to build recipient open url: %w", err)
+							delivery.ErrorMessage = err.Error()
+							return err
 						}
 						opts.OpenLink = openLink
 						opts.EditLink = recipientURLs.EditURL
@@ -1091,6 +1093,8 @@ func (r *AlertReconciler) popCurrentExecution(ctx context.Context, self *runtime
 					return nil
 				}()
 				if err != nil {
+					// The channel couldn't be set up. The run is recorded as an error, so its delivery must show the error too.
+					delivery.ErrorMessage = err.Error()
 					return err
 				}
 			}
