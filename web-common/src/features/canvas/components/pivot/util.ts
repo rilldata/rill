@@ -109,8 +109,6 @@ export function clearTableCache(componentName?: string) {
     },
   );
 }
-let lastKey: string | undefined = undefined;
-
 export function createPivotConfig(
   canvas: CanvasEntity,
   // The exact-selection surface of the component; see `canvasExactSurface`.
@@ -121,6 +119,10 @@ export function createPivotConfig(
   selfFilteredDimensions?: Readable<Set<string>>,
 ): Readable<PivotDataStoreConfig> {
   const selfFilteredStore = selfFilteredDimensions ?? readable(null);
+  // The key of the config this component last built. Each component keeps its
+  // own: a key shared by the tables of a canvas would differ on every rebuild
+  // (as on each canvas refresh), resetting the paging of every scrolled table.
+  let lastKey: string | undefined;
 
   return derived(
     [
@@ -162,31 +164,45 @@ export function createPivotConfig(
         queryWhere = excludeOwnDimensionFilters(where, [...$selfFiltered]);
       }
 
-      return "columns" in $tableSpec
-        ? processFlat(
-            $tableSpec,
-            $pivotState,
-            queryWhere,
-            metricsView,
-            $timeAndFilterStore,
-            comparisonTimeRange,
-            pivotState,
-            timeRange,
-            ready,
-            selectedExact,
-          )
-        : processPivot(
-            $tableSpec,
-            $pivotState,
-            queryWhere,
-            metricsView,
-            $timeAndFilterStore,
-            comparisonTimeRange,
-            pivotState,
-            timeRange,
-            ready,
-            selectedExact,
-          );
+      const config =
+        "columns" in $tableSpec
+          ? processFlat(
+              $tableSpec,
+              $pivotState,
+              queryWhere,
+              metricsView,
+              $timeAndFilterStore,
+              comparisonTimeRange,
+              timeRange,
+              ready,
+              selectedExact,
+            )
+          : processPivot(
+              $tableSpec,
+              $pivotState,
+              queryWhere,
+              metricsView,
+              $timeAndFilterStore,
+              comparisonTimeRange,
+              timeRange,
+              ready,
+              selectedExact,
+            );
+
+      // A changed config starts the rows from the first page again.
+      const currentKey = getPivotConfigKey(config);
+      if (lastKey !== currentKey) {
+        lastKey = currentKey;
+        if (config.pivot.rowPage !== 1) {
+          pivotState.update((state) => ({
+            ...state,
+            rowPage: 1,
+          }));
+          config.pivot.rowPage = 1;
+        }
+      }
+
+      return config;
     },
   );
 }
@@ -198,7 +214,6 @@ export function processPivot(
   metricsView: V1MetricsViewSpec | undefined,
   $timeAndFilterStore: TimeAndFilterStore,
   comparisonTimeRange: V1TimeRange | undefined,
-  pivotState: Writable<PivotState>,
   timeRange: V1TimeRange,
   ready: boolean,
   selectedExact: ReadonlySet<string> = new Set(),
@@ -279,20 +294,6 @@ export function processPivot(
     },
   };
 
-  const currentKey = getPivotConfigKey(config);
-
-  if (lastKey !== currentKey) {
-    // Reset rowPage when pivot config changes
-    lastKey = currentKey;
-    if (config.pivot.rowPage !== 1) {
-      pivotState.update((state) => ({
-        ...state,
-        rowPage: 1,
-      }));
-      config.pivot.rowPage = 1;
-    }
-  }
-
   return config;
 }
 
@@ -303,7 +304,6 @@ export function processFlat(
   metricsView: V1MetricsViewSpec | undefined,
   $timeAndFilterStore: TimeAndFilterStore,
   comparisonTimeRange: V1TimeRange | undefined,
-  pivotState: Writable<PivotState>,
   timeRange: V1TimeRange,
   ready: boolean,
   selectedExact: ReadonlySet<string> = new Set(),
@@ -387,20 +387,6 @@ export function processFlat(
       timeDimension: metricsView?.timeDimension || "",
     },
   };
-
-  const currentKey = getPivotConfigKey(config);
-
-  if (lastKey !== currentKey) {
-    // Reset rowPage when pivot config changes
-    lastKey = currentKey;
-    if (config.pivot.rowPage !== 1) {
-      pivotState.update((state) => ({
-        ...state,
-        rowPage: 1,
-      }));
-      config.pivot.rowPage = 1;
-    }
-  }
 
   return config;
 }
