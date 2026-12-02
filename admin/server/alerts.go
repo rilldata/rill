@@ -774,6 +774,9 @@ func (s *Server) yamlForManagedAlert(opts *adminv1.AlertOptions, ownerUserID, em
 		if len(opts.SlackChannels) > 0 || len(opts.SlackUsers) > 0 || len(opts.SlackWebhooks) > 0 {
 			return nil, fmt.Errorf("alerts created from an embed can't be sent to Slack")
 		}
+		if len(opts.WebhookUrls) > 0 {
+			return nil, fmt.Errorf("alerts created from an embed can't be sent to webhooks")
+		}
 		// Embed users can only run metrics queries, which are subject to the same security policies as the embedded dashboard.
 		// Other resolvers, such as "sql", could access data that the embed doesn't expose.
 		if opts.Resolver != "" || opts.QueryName == "" {

@@ -386,6 +386,7 @@
           {provider}
           {showEmbedOwnerEmail}
           slackAllowed={!isCreatedFromEmbed}
+          webhookAllowed={!isCreatedFromEmbed}
         />
       </DialogTabs.Content>
     </div>

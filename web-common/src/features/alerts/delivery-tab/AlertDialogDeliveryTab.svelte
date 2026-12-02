@@ -24,6 +24,7 @@
     provider,
     showEmbedOwnerEmail,
     slackAllowed,
+    webhookAllowed,
   }: {
     superFormInstance: SuperForm<AlertFormValues>;
     exploreName: string;
@@ -32,6 +33,8 @@
     showEmbedOwnerEmail: boolean;
     // False for alerts created from an embed (see AlertForm).
     slackAllowed: boolean;
+    // False for alerts created from an embed (see AlertForm).
+    webhookAllowed: boolean;
   } = $props();
 
   const isEmbedded = EmbedStore.isEmbedded();
@@ -147,7 +150,9 @@
       </svelte:fragment>
     </FormSection>
   {/if}
-  {#if provider.hasWebhookNotifier}
+  {#if !webhookAllowed}
+    <!-- Alerts created from an embed can't be sent to webhooks. -->
+  {:else if provider.hasWebhookNotifier}
     <FormSection
       bind:enabled={$form["enableWebhookNotification"]}
       showSectionToggle
