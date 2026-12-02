@@ -21,3 +21,24 @@ export function getCanvasFilters(
 
   return Object.keys(exprByMv).length > 0 ? exprByMv : undefined;
 }
+
+/**
+ * Keeps one filter per metrics view, in their original order.
+ * Metrics view names are case-insensitive, and a canvas can list one metrics view under several spellings:
+ * a widget's `metrics_view` keeps its own, and Markdown queries use the resource name.
+ * The spellings share their filters, and the canvas rejects default filters for two of them,
+ * so the first spelling in sort order is kept.
+ */
+export function oneFilterPerMetricsView<T>(
+  filters: Record<string, T>,
+): [string, T][] {
+  const kept = new Map<string, string>();
+  for (const name of Object.keys(filters)) {
+    const key = name.toLowerCase();
+    const current = kept.get(key);
+    if (current === undefined || name < current) kept.set(key, name);
+  }
+  return Object.entries(filters).filter(
+    ([name]) => kept.get(name.toLowerCase()) === name,
+  );
+}

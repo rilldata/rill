@@ -54,6 +54,7 @@ import {
   isChartComponentType,
   isTableComponentType,
 } from "../components/util";
+import { oneFilterPerMetricsView } from "../filters/canvas-filter-expressions";
 import { defaultBlockName } from "./block-edit";
 import { Grid } from "./grid";
 import { RowsBlock, type LayoutBlock } from "./layout-blocks";
@@ -405,12 +406,13 @@ export class CanvasEntity {
     const timeRange = this.timeFilterManager.timeRange;
     const comparisonOn = this.timeFilterManager.showComparison;
 
-    const filterNames = Object.keys(
+    const filters = oneFilterPerMetricsView(
       this.expressionFilterManager.topLevelJoiner.expr,
     );
+    const filterNames = filters.map(([name]) => name);
     const filterSQLs = await Promise.all(
-      Object.values(this.expressionFilterManager.topLevelJoiner.expr).map(
-        (expr) => convertExpressionToMetricsSQL(this.client, expr),
+      filters.map(([, expr]) =>
+        convertExpressionToMetricsSQL(this.client, expr),
       ),
     );
 
