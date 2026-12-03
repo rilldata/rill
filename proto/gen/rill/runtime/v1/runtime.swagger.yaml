@@ -445,6 +445,18 @@ paths:
                   type: object
                   $ref: '#/definitions/v1UIAction'
                 description: Optional visible, enabled, uniquely-addressable browser actions.
+              model:
+                type: string
+                description: |-
+                  Optional model to use for this and later messages in the conversation, from the models returned by ListAIModels.
+                  If empty, the conversation keeps its current model. A model the AI connector doesn't offer falls back to the default model.
+              effort:
+                type: string
+                description: |-
+                  Optional effort to use for this and later messages in the conversation, from the efforts of the model returned by ListAIModels.
+                  If both model and effort are empty, the conversation keeps its current choice.
+                  If model is set and effort is empty, the selected model uses its default effort, as it does for an effort it doesn't offer.
+                  Both are ignored if the AI connector doesn't offer a choice.
             title: Request message for RuntimeService.Complete
       tags:
         - RuntimeService
@@ -514,6 +526,18 @@ paths:
                   type: object
                   $ref: '#/definitions/v1UIAction'
                 description: Optional visible, enabled, uniquely-addressable browser actions.
+              model:
+                type: string
+                description: |-
+                  Optional model to use for this and later messages in the conversation, from the models returned by ListAIModels.
+                  If empty, the conversation keeps its current model. A model the AI connector doesn't offer falls back to the default model.
+              effort:
+                type: string
+                description: |-
+                  Optional effort to use for this and later messages in the conversation, from the efforts of the model returned by ListAIModels.
+                  If both model and effort are empty, the conversation keeps its current choice.
+                  If model is set and effort is empty, the selected model uses its default effort, as it does for an effort it doesn't offer.
+                  Both are ignored if the AI connector doesn't offer a choice.
             title: Request message for RuntimeService.CompleteStreaming
       tags:
         - RuntimeService
@@ -929,6 +953,28 @@ paths:
               enabled:
                 type: boolean
             title: Request message for RuntimeService.UpdateAIMemorySettings
+      tags:
+        - RuntimeService
+  /v1/instances/{instanceId}/ai/models:
+    get:
+      summary: |-
+        ListAIModels lists the models and effort levels the AI connector lets people choose from in AI chat.
+        The list is empty if the AI connector doesn't offer a choice, such as Rill's managed AI.
+      operationId: RuntimeService_ListAIModels
+      responses:
+        "200":
+          description: A successful response.
+          schema:
+            $ref: '#/definitions/v1ListAIModelsResponse'
+        default:
+          description: An unexpected error response.
+          schema:
+            $ref: '#/definitions/rpcStatus'
+      parameters:
+        - name: instanceId
+          in: path
+          required: true
+          type: string
       tags:
         - RuntimeService
   /v1/instances/{instanceId}/ai/tools:
@@ -4550,6 +4596,26 @@ definitions:
         type: string
         format: date-time
     description: AIMemory is a short preference or fact the AI has learned about the current user in an instance.
+  v1AIModel:
+    type: object
+    properties:
+      id:
+        type: string
+        description: Model ID, as sent to the provider.
+      displayName:
+        type: string
+        description: Human-friendly name of the model.
+      efforts:
+        type: array
+        items:
+          type: string
+        description: |-
+          Effort levels people can choose for the model, in the order the AI connector lists them.
+          Empty if the AI connector lists none for the model.
+      defaultEffort:
+        type: string
+        description: Effort the model uses when people don't choose one. Empty if no effort is sent, so the provider's default applies.
+    description: AIModel describes a model people can choose in AI chat.
   v1AIPrompt:
     type: object
     properties:
@@ -5792,6 +5858,12 @@ definitions:
         type: string
       userAgent:
         type: string
+      model:
+        type: string
+        description: Model chosen for the conversation. Empty means the AI connector's default model.
+      effort:
+        type: string
+        description: Effort chosen for the conversation. Empty means the model's default effort.
       createdOn:
         type: string
         format: date-time
@@ -6722,6 +6794,19 @@ definitions:
           type: object
           $ref: '#/definitions/v1AIMemory'
     title: Response message for RuntimeService.ListAIMemories
+  v1ListAIModelsResponse:
+    type: object
+    properties:
+      models:
+        type: array
+        items:
+          type: object
+          $ref: '#/definitions/v1AIModel'
+        description: Models people can choose from. Empty if the AI connector doesn't offer a choice.
+      defaultModel:
+        type: string
+        description: ID of the model used when people don't choose one.
+    title: Response message for RuntimeService.ListAIModels
   v1ListBucketsResponse:
     type: object
     properties:
