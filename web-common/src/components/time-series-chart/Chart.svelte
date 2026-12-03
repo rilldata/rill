@@ -333,10 +333,14 @@
             {#if comparisonPoint}
               <!-- The label sits over the hovered bucket and cannot wrap, so a
               long target name would run into whatever is beside the chart. It is
-              cut short here; the tooltip over the points carries it in full. -->
+              cut short here; the tooltip over the points carries it in full. A
+              date is short and is left whole, however narrow the chart is. -->
               <span
-                class="text-fg-muted truncate"
-                style:max-width="{width / 2}px"
+                class="text-fg-muted"
+                class:truncate={!!secondarySeriesLabel}
+                style:max-width={secondarySeriesLabel
+                  ? `${width / 2}px`
+                  : undefined}
               >
                 vs. {secondarySeriesLabel ??
                   formatDate(comparisonPoint.originalDate)}
