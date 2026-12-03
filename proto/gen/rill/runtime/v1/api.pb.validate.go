@@ -14219,20 +14219,7 @@ func (m *CompleteRequest) validate(all bool) error {
 
 	// no validation rules for Model
 
-	if m.GetEffort() != "" {
-
-		if _, ok := _CompleteRequest_Effort_InLookup[m.GetEffort()]; !ok {
-			err := CompleteRequestValidationError{
-				field:  "Effort",
-				reason: "value must be in list [none minimal low medium high xhigh max]",
-			}
-			if !all {
-				return err
-			}
-			errors = append(errors, err)
-		}
-
-	}
+	// no validation rules for Effort
 
 	if len(errors) > 0 {
 		return CompleteRequestMultiError(errors)
@@ -14318,16 +14305,6 @@ var _CompleteRequest_Agent_InLookup = map[string]struct{}{
 	"analyst_agent":   {},
 	"developer_agent": {},
 	"feedback_agent":  {},
-}
-
-var _CompleteRequest_Effort_InLookup = map[string]struct{}{
-	"none":    {},
-	"minimal": {},
-	"low":     {},
-	"medium":  {},
-	"high":    {},
-	"xhigh":   {},
-	"max":     {},
 }
 
 // Validate checks the field values on CompleteResponse with the rules defined
@@ -14643,20 +14620,7 @@ func (m *CompleteStreamingRequest) validate(all bool) error {
 
 	// no validation rules for Model
 
-	if m.GetEffort() != "" {
-
-		if _, ok := _CompleteStreamingRequest_Effort_InLookup[m.GetEffort()]; !ok {
-			err := CompleteStreamingRequestValidationError{
-				field:  "Effort",
-				reason: "value must be in list [none minimal low medium high xhigh max]",
-			}
-			if !all {
-				return err
-			}
-			errors = append(errors, err)
-		}
-
-	}
+	// no validation rules for Effort
 
 	if len(errors) > 0 {
 		return CompleteStreamingRequestMultiError(errors)
@@ -14744,16 +14708,6 @@ var _CompleteStreamingRequest_Agent_InLookup = map[string]struct{}{
 	"analyst_agent":   {},
 	"developer_agent": {},
 	"feedback_agent":  {},
-}
-
-var _CompleteStreamingRequest_Effort_InLookup = map[string]struct{}{
-	"none":    {},
-	"minimal": {},
-	"low":     {},
-	"medium":  {},
-	"high":    {},
-	"xhigh":   {},
-	"max":     {},
 }
 
 // Validate checks the field values on CompleteStreamingResponse with the rules

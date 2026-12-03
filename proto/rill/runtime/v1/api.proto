@@ -1433,7 +1433,7 @@ message CompleteRequest {
   string model = 16;
   // Optional effort to use for this and later messages in the conversation.
   // It must be one of the efforts of the model returned by ListAIModels. If empty, the conversation keeps its current effort.
-  string effort = 17 [(validate.rules).string = {ignore_empty: true, in: ["none", "minimal", "low", "medium", "high", "xhigh", "max"]}];
+  string effort = 17;
 }
 
 // Response message for RuntimeService.Complete
@@ -1471,7 +1471,7 @@ message CompleteStreamingRequest {
   string model = 16;
   // Optional effort to use for this and later messages in the conversation.
   // It must be one of the efforts of the model returned by ListAIModels. If empty, the conversation keeps its current effort.
-  string effort = 17 [(validate.rules).string = {ignore_empty: true, in: ["none", "minimal", "low", "medium", "high", "xhigh", "max"]}];
+  string effort = 17;
 }
 
 // Response message for RuntimeService.CompleteStreaming

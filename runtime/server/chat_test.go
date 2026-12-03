@@ -713,6 +713,8 @@ models:
 	require.Equal(t, codes.InvalidArgument, status.Code(err))
 	_, err = complete(id, "fast", "high")
 	require.Equal(t, codes.InvalidArgument, status.Code(err))
+	_, err = complete(id, "deep", "extreme")
+	require.Equal(t, codes.InvalidArgument, status.Code(err))
 
 	// An AI connector that doesn't offer a choice lists no models and rejects a choice.
 	rt2, instanceID2 := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{
