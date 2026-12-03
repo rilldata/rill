@@ -25,7 +25,6 @@ import {
   DEFAULT_LABELS_FORMAT,
   type LabelsConfig,
   OTHER_SORT_KEY_FIELD,
-  OTHER_VALUE,
   OTHER_VALUE_DOMAIN_KEY,
   PERCENT_OF_TOTAL_FIELD,
   PERCENT_OF_TOTAL_TITLE,
@@ -44,7 +43,13 @@ function getInnerRadius(innerRadiusPercentage: number | undefined) {
   return { expr: `${decimal}*min(width,height)/2` };
 }
 
-function getTotalFontSize(innerRadiusPercentage: number | undefined) {
+// The sizes below that are expressions follow the chart's text scale here:
+// the renderer only multiplies fixed sizes (see `scaleVegaText`).
+
+function getTotalFontSize(
+  innerRadiusPercentage: number | undefined,
+  textScale: number,
+) {
   if (
     !innerRadiusPercentage ||
     innerRadiusPercentage <= 0 ||
@@ -53,8 +58,12 @@ function getTotalFontSize(innerRadiusPercentage: number | undefined) {
     return 16;
   }
 
+  // Sized to the donut's hole. The text scale moves the bounds, but not the
+  // fit, so that a larger total still stays inside the hole.
   const decimal = innerRadiusPercentage / 100;
-  return { expr: `max(11, min(32, ${decimal}*min(width,height)/4))` };
+  return {
+    expr: `max(${11 * textScale}, min(${32 * textScale}, ${decimal}*min(width,height)/4))`,
+  };
 }
 
 function getLabelRadius(innerRadiusPercentage: number | undefined) {
@@ -68,8 +77,9 @@ function getLabelRadius(innerRadiusPercentage: number | undefined) {
   return { expr: `${ratio}*min(width,height)/2` };
 }
 
-function getLabelFontSize() {
-  return { expr: "max(9, min(16, min(width, height) / 22))" };
+function getLabelFontSize(textScale: number) {
+  const fitted = "max(9, min(16, min(width, height) / 22))";
+  return { expr: textScale === 1 ? fitted : `${textScale} * ${fitted}` };
 }
 
 export function generateVLPieChartSpec(
@@ -104,7 +114,8 @@ export function generateVLPieChartSpec(
   const labelsNeedPercent =
     showLabels && (labelsFormat === "percent" || labelsThreshold > 0);
 
-  // Inject the synthetic "Other" row when the provider has set it.
+  // The provider appends the synthetic "Other" row to the chart's dataset when it
+  // has set this; the spec only has to pin that row to the end of the arc order.
   const otherValue = data.domainValues?.[OTHER_VALUE_DOMAIN_KEY]?.[0];
   const hasOther =
     typeof otherValue === "number" &&
@@ -171,18 +182,6 @@ export function generateVLPieChartSpec(
     },
   };
 
-  if (hasOther && config.color?.field && config.measure?.field) {
-    const colorField = config.color.field;
-    const measureField = config.measure.field;
-    const otherRow: Record<string, unknown> = {
-      [colorField]: OTHER_VALUE,
-      [measureField]: otherValue,
-    };
-    arcLayer.data = {
-      values: [...data.data, otherRow],
-    };
-  }
-
   const needsPercentOfTotal =
     (showPercentOfTotal || labelsNeedPercent) && !!config.measure?.field;
   if (needsPercentOfTotal && config.measure?.field) {
@@ -217,7 +216,7 @@ export function generateVLPieChartSpec(
       };
     } else {
       labelEncoding.text = {
-        field: measureFieldRaw,
+        field: sanitizeValueForVega(measureFieldRaw),
         type: "quantitative",
         formatType: sanitizeFieldName(measureFieldRaw),
         ...(measureMetaData &&
@@ -250,7 +249,7 @@ export function generateVLPieChartSpec(
       mark: {
         type: "text",
         radius: getLabelRadius(config.innerRadius),
-        fontSize: getLabelFontSize(),
+        fontSize: getLabelFontSize(data.textScale ?? 1),
         fontWeight: "bold",
         color: {
           expr: `luminance(scale('color', datum['${sanitizeValueForVega(colorFieldRaw)}'])) > 0.45 ? '${darkTextColor}' : '${lightTextColor}'`,
@@ -267,14 +266,9 @@ export function generateVLPieChartSpec(
     const spec = createMultiLayerBaseSpec();
     const layers: Array<LayerSpec<Field> | UnitSpec<Field>> = [arcLayer];
 
-    // When the label layer is present, lift the arc layer's data and
-    // transform to the top-level spec so both layers share the same
-    // dataset
+    // When the label layer is present, lift the arc layer's transform to the
+    // top-level spec so both layers share the same dataset
     if (labelLayer) {
-      if (arcLayer.data) {
-        spec.data = arcLayer.data;
-        delete arcLayer.data;
-      }
       if (arcLayer.transform) {
         spec.transform = arcLayer.transform;
         delete arcLayer.transform;
@@ -293,7 +287,7 @@ export function generateVLPieChartSpec(
           color: data.isDarkMode ? "#eeeeee" : "#353535",
           baseline: "middle",
           fontWeight: "bold",
-          fontSize: getTotalFontSize(config.innerRadius),
+          fontSize: getTotalFontSize(config.innerRadius, data.textScale ?? 1),
         },
         encoding: {
           text: {
@@ -325,9 +319,6 @@ export function generateVLPieChartSpec(
     const spec = createSingleLayerBaseSpec("arc");
     spec.mark = arcLayer.mark;
     spec.encoding = arcLayer.encoding;
-    if (arcLayer.data) {
-      spec.data = arcLayer.data;
-    }
     if (arcLayer.transform) {
       spec.transform = arcLayer.transform;
     }

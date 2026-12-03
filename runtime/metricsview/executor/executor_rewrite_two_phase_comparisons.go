@@ -10,6 +10,8 @@ import (
 )
 
 // rewriteTwoPhaseComparisons rewrites the query to query base time range first and then use the results to query the comparison time range.
+// The base query drops the comparison measures but copies the exact measures resolved for the full query (see rewriteQueryExactMeasures),
+// so a flagged comparison measure makes its base measure exact in both phases.
 func (e *Executor) rewriteTwoPhaseComparisons(ctx context.Context, qry *metricsview.Query, ast *metricsview.AST, ogLimit *int64) (bool, error) {
 	if qry.Limit == nil || (*qry.Limit > e.instanceCfg.MetricsApproxComparisonTwoPhaseLimit) {
 		return false, nil
@@ -50,6 +52,7 @@ func (e *Executor) rewriteTwoPhaseComparisons(ctx context.Context, qry *metricsv
 		Dimensions:          qry.Dimensions,
 		Measures:            bm,
 		PivotOn:             qry.PivotOn,
+		PivotMeasuresOnRows: qry.PivotMeasuresOnRows,
 		Spine:               qry.Spine,
 		Sort:                []metricsview.Sort{sortField},
 		TimeRange:           tr,
@@ -62,6 +65,7 @@ func (e *Executor) rewriteTwoPhaseComparisons(ctx context.Context, qry *metricsv
 		UseDisplayNames:     false,
 		Rows:                false,
 		QueryLimits:         qry.QueryLimits,
+		ExactMeasures:       qry.ExactMeasures,
 		UnusedFields:        nil,
 	} //exhaustruct:enforce
 

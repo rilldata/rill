@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 	"github.com/rilldata/rill/runtime"
@@ -74,8 +75,19 @@ func (r *ComponentReconciler) Reconcile(ctx context.Context, n *runtimev1.Resour
 		return runtime.ReconcileResult{Err: err}
 	}
 
+	// A Markdown component's metrics view refs come from the queries in its content, which may only run in a branch that most viewers never enter.
+	// They order the component after its metrics views and put them on its canvas, but a missing or invalid one doesn't invalidate the component:
+	// a query on it fails when it runs, like it does for a metrics view the parser can't link.
+	markdown := c.Spec.Renderer == "markdown"
+	checkedRefs := self.Meta.Refs
+	if markdown {
+		checkedRefs = slices.DeleteFunc(slices.Clone(checkedRefs), func(ref *runtimev1.ResourceName) bool {
+			return ref.Kind == runtime.ResourceKindMetricsView
+		})
+	}
+
 	// Validate all refs
-	validateErr := checkRefs(ctx, r.C, self.Meta.Refs)
+	validateErr := checkRefs(ctx, r.C, checkedRefs)
 
 	// Get valid metrics view refs.
 	// NOTE: The validateErr may be non-nil if a metrics view has a reconcile error, but the same metrics view may still be returned here if its ValidSpec is non-nil (e.g. it might be serving previously valid state).
@@ -86,8 +98,8 @@ func (r *ComponentReconciler) Reconcile(ctx context.Context, n *runtimev1.Resour
 
 	// Validate the renderer properties (only if all metrics view refs have a ValidSpec).
 	var rendererErr error
-	if allMetricsValid {
-		rendererErr = canvas.ValidateRendererProperties(c.Spec.Renderer, c.Spec.RendererProperties.AsMap(), mvs)
+	if allMetricsValid || markdown {
+		rendererErr = canvas.ValidateRendererProperties(c.Spec.Renderer, c.Spec.RendererProperties.AsMap(), mvs, len(c.Spec.Params) > 0)
 	} else {
 		rendererErr = errors.New("one or more referenced metrics views are invalid")
 	}

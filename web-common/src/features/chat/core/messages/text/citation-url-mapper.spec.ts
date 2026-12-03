@@ -1,11 +1,10 @@
+import { Struct } from "@bufbuild/protobuf";
+import { Message } from "@rilldata/web-common/proto/gen/rill/runtime/v1/api_pb";
 import type { Page } from "@sveltejs/kit";
 import { describe, it, expect, beforeAll } from "vitest";
 import type { MetricsViewAndExploreSpecs } from "@rilldata/web-common/features/entity-management/resource-selectors.ts";
 import { mapMetricsResolverQueryToUrl } from "@rilldata/web-common/features/chat/core/messages/text/citation-url-mapper.ts";
-import {
-  getQueryServiceMetricsViewTimeRangeQueryKey,
-  type V1Message,
-} from "@rilldata/web-common/runtime-client";
+import { getQueryServiceMetricsViewTimeRangeQueryKey } from "@rilldata/web-common/runtime-client";
 import {
   AD_BIDS_EXPLORE_NAME,
   AD_BIDS_EXPLORE_WITH_3_MEASURES_DIMENSIONS,
@@ -61,7 +60,7 @@ describe("mapMetricsResolverQueryToUrlParams", () => {
         "http://localhost:3000/-/open-query?query=" +
         MetricsResolverQueryURLEncoded,
       expectedUrl:
-        "http://localhost:3000/explore/AdBids_explore?view=explore&measures=impressions&dims=publisher&expand_dim=publisher",
+        "http://localhost:3000/explore/AdBids_explore?dims=publisher&measures=impressions&tr=inf&view=explore&expand_dim=publisher",
     },
     {
       title: "Legacy citation url with additional bracket",
@@ -70,7 +69,7 @@ describe("mapMetricsResolverQueryToUrlParams", () => {
         MetricsResolverQueryURLEncoded +
         "%7D",
       expectedUrl:
-        "http://localhost:3000/explore/AdBids_explore?view=explore&measures=impressions&dims=publisher&expand_dim=publisher",
+        "http://localhost:3000/explore/AdBids_explore?dims=publisher&measures=impressions&tr=inf&view=explore&expand_dim=publisher",
     },
 
     {
@@ -93,7 +92,7 @@ describe("mapMetricsResolverQueryToUrlParams", () => {
       title: "Tool call based citation url with the correct call",
       url: "http://localhost:3000/-/ai/sess/message/query_call/-/open",
       expectedUrl:
-        "http://localhost:3000/explore/AdBids_explore?view=explore&measures=impressions&dims=publisher&expand_dim=publisher",
+        "http://localhost:3000/explore/AdBids_explore?dims=publisher&measures=impressions&tr=inf&view=explore&expand_dim=publisher",
     },
   ];
 
@@ -115,26 +114,40 @@ describe("mapMetricsResolverQueryToUrlParams", () => {
     route: {},
   } as Page;
 
-  const Messages: V1Message[] = [
-    { id: "agent_call", type: MessageType.CALL, tool: ToolName.ANALYST_AGENT },
-    {
+  const Messages = [
+    new Message({
+      id: "agent_call",
+      type: MessageType.CALL,
+      tool: ToolName.ANALYST_AGENT,
+    }),
+    new Message({
       id: "query_call",
       type: MessageType.CALL,
       tool: ToolName.QUERY_METRICS_VIEW,
-      content: [{ toolCall: { input: MetricsResolverQuery } }],
-    },
-    {
+      content: [
+        {
+          blockType: {
+            case: "toolCall",
+            value: { input: Struct.fromJson(MetricsResolverQuery) },
+          },
+        },
+      ],
+    }),
+    new Message({
       id: "query_res",
       type: MessageType.RESULT,
       tool: ToolName.QUERY_METRICS_VIEW,
-    },
-    { id: "agent_res", type: MessageType.RESULT, tool: ToolName.ANALYST_AGENT },
+    }),
+    new Message({
+      id: "agent_res",
+      type: MessageType.RESULT,
+      tool: ToolName.ANALYST_AGENT,
+    }),
   ];
 
   for (const { title, url, expectedUrl } of testCases) {
     it(title, () => {
       const result = mapMetricsResolverQueryToUrl(
-        "",
         new URL(url),
         mockPage,
         MockMetricsViewAndExploreSpecs,

@@ -7,7 +7,9 @@
   import { BaseChart } from "@rilldata/web-common/features/canvas/components/charts/BaseChart";
   import VegaSpecInput from "@rilldata/web-common/features/canvas/inspector/chart/VegaSpecInput.svelte";
   import type { BaseCanvasComponent } from "../components/BaseCanvasComponent";
+  import { DEFAULT_MAP_COLOR_RANGE, MapComponent } from "../components/map";
   import MapColorSelector from "../components/map/MapColorSelector.svelte";
+  import MapRegionsSelector from "../components/map/MapRegionsSelector.svelte";
   import { PivotCanvasComponent } from "../components/pivot";
   import type { ComponentSpec } from "../components/types";
   import AIGenerateButton from "./AIGenerateButton.svelte";
@@ -17,9 +19,14 @@
   import MarkSelector from "./chart/MarkSelector.svelte";
   import MetricsSQLInput from "./chart/MetricsSQLInput.svelte";
   import PositionalFieldConfig from "./chart/PositionalFieldConfig.svelte";
+  import type { FieldConfig } from "@rilldata/web-common/features/components/charts/types";
+  import { get } from "svelte/store";
   import ComparisonInput from "./ComparisonInput.svelte";
   import DefaultSortInput from "./DefaultSortInput.svelte";
-  import { ephemeralSpecsToDefs } from "@rilldata/web-common/features/dashboards/ephemeral-measures/canvas";
+  import {
+    ephemeralSpecsToDefs,
+    type EphemeralMeasureSpec,
+  } from "@rilldata/web-common/features/dashboards/ephemeral-measures/canvas";
   import MultiFieldFormatInput from "./fields/MultiFieldFormatInput.svelte";
   import MultiFieldInput from "./fields/MultiFieldInput.svelte";
   import SingleFieldInput from "./fields/SingleFieldInput.svelte";
@@ -28,6 +35,21 @@
   import SparklineInput from "./SparklineInput.svelte";
   import TableTypeSelector from "./TableTypeSelector.svelte";
   import type { AllKeys, ComponentInputParam } from "./types";
+  import { featureFlags } from "@rilldata/web-common/features/feature-flags";
+  import { ComponentRefComponent } from "../components/component-ref";
+  import { propertyFields } from "../controls/apply-fields";
+  import {
+    propertyForInput,
+    readControls,
+    setPropertyControl,
+    type PropertyInput,
+  } from "../controls/control-edit";
+  import { ControlKind } from "../controls/controls";
+  import { trackControlUse } from "../controls/track";
+  import { BehaviourEventAction } from "@rilldata/web-common/metrics/service/BehaviourEventTypes";
+  import { applyCanvasEdit } from "./BlockEditor.svelte";
+  import { openFieldControlOnMount } from "./field-control-open";
+  import FieldControlRow from "./FieldControlRow.svelte";
 
   export let component: BaseCanvasComponent;
 
@@ -39,6 +61,37 @@
 
   function toggleSection(key: string) {
     collapsedSections[key] = !collapsedSections[key];
+  }
+
+  function updatePositionalField(
+    key: AllKeys<ComponentSpec>,
+    updatedConfig: FieldConfig | undefined,
+    metricsView: string,
+  ) {
+    localParamValues[key] = updatedConfig;
+    // A map's geo dimension needs a color measure, which a regions-only map lacks;
+    // set both together so the spec stays valid,
+    // defaulting to the regions' measure or the first measure of the metrics view.
+    if (
+      component instanceof MapComponent &&
+      key === "geo_dimension" &&
+      updatedConfig?.field
+    ) {
+      const mapSpec = get(component.specStore);
+      if (!mapSpec.color?.measure) {
+        const measure =
+          mapSpec.regions?.color?.measure ||
+          get(component.parent.metricsView.getMetricsViewFromName(metricsView))
+            .metricsView?.measures?.[0]?.name ||
+          "";
+        void component.updateProperties({
+          geo_dimension: { ...updatedConfig, type: "nominal" },
+          color: { measure, colorRange: DEFAULT_MAP_COLOR_RANGE },
+        });
+        return;
+      }
+    }
+    component.updateProperty(key, updatedConfig);
   }
 
   $: ({
@@ -56,13 +109,17 @@
       : undefined,
   ).options;
 
-  $: metricsView =
-    "metrics_view" in localParamValues ? localParamValues.metrics_view : null;
+  $: metricsView = (
+    "metrics_view" in localParamValues ? localParamValues.metrics_view : null
+  ) as string | null;
 
+  $: rawComponentEphemeralMeasures =
+    "adhoc_measures" in localParamValues &&
+    Array.isArray(localParamValues.adhoc_measures)
+      ? (localParamValues.adhoc_measures as EphemeralMeasureSpec[])
+      : undefined;
   $: componentEphemeralMeasures = ephemeralSpecsToDefs(
-    "adhoc_measures" in localParamValues
-      ? localParamValues.adhoc_measures
-      : undefined,
+    rawComponentEphemeralMeasures,
   );
 
   // Components that support ephemeral measures declare the param (hidden from
@@ -73,6 +130,57 @@
     AllKeys<ComponentSpec>,
     ComponentInputParam,
   ][];
+
+  // A field input holds either a field or a viewer control. Its menu ends with "Let viewers
+  // pick…", and once viewers pick, a control row takes the input's place (see FieldControlRow).
+  // Widgets that reference a component file don't offer it.
+  const { canvasControls } = featureFlags;
+  $: offersControls =
+    $canvasControls && !(component instanceof ComponentRefComponent);
+  // The properties of this widget whose fields viewers pick, from its controls in the YAML.
+  $: ({ parsedContent } = component.parent);
+  $: controlledProperties = new Set(
+    readControls($parsedContent, component.pathInYAML.slice(0, -1)).map(
+      (control) => control.property,
+    ),
+  );
+
+  // The property behind a field input, if viewers can pick its fields now: the input holds a
+  // field, a time axis stays a time axis, and several measures on one axis are picked together.
+  function fieldProperty(
+    key: string,
+    config: ComponentInputParam,
+    value: unknown,
+  ): PropertyInput | null {
+    const property = propertyForInput(key, config);
+    if (!property) return null;
+    // An axis that draws several measures shows its `fields`, not its one field.
+    if (config.type === "positional") {
+      const field = value as FieldConfig | undefined;
+      if (field?.fields?.length) return null;
+    }
+    return propertyFields(localParamValues, property.target).length
+      ? property
+      : null;
+  }
+
+  // Hands a field input to a viewer control that starts on the fields the input holds, and
+  // opens the control so the fields to offer can be added. A list whose fields stay on chips
+  // (a table's columns) has nothing to add there, so its control stays closed.
+  function letViewersPick(property: PropertyInput, open = true) {
+    const { fileArtifact, name } = component.parent;
+    if (!fileArtifact) return;
+    trackControlUse(BehaviourEventAction.CanvasControlAdd, name, {
+      level: "item",
+      control: { kind: ControlKind.Property },
+    });
+    if (open) openFieldControlOnMount(component.id, property.target);
+    void applyCanvasEdit(fileArtifact, true, (doc) =>
+      setPropertyControl(doc, component.pathInYAML.slice(0, -1), property, {
+        options: propertyFields(localParamValues, property.target),
+      }),
+    );
+  }
 </script>
 
 {#if component instanceof BaseChart}
@@ -86,6 +194,12 @@
 <div>
   {#each entries as [key, config] (`${component.id}-${key}`)}
     {#if config.showInUI !== false}
+      {@const property =
+        offersControls && metricsView
+          ? fieldProperty(key, config, localParamValues[key])
+          : null}
+      {@const controlled =
+        !!property && controlledProperties.has(property.target)}
       <div
         class="component-param"
         class:grouped={config.meta?.layout === "grouped"}
@@ -117,6 +231,18 @@
         {:else if config.type === "metrics"}
           <MetricSelectorDropdown {component} {key} inputParam={config} />
 
+          <!-- A FIELD OR A LIST OF FIELDS THAT VIEWERS PICK -->
+        {:else if metricsView && property && controlled && config.type !== "positional" && config.type !== "multi_fields_format"}
+          <div class="flex flex-col gap-y-2 pt-1">
+            <InputLabel small label={config.label ?? key} id={key} />
+            <FieldControlRow
+              {component}
+              {property}
+              {metricsView}
+              ephemeralMeasures={componentEphemeralMeasures}
+            />
+          </div>
+
           <!-- MEASURE / DIMENSION -->
         {:else if metricsView && (config.type === "measure" || config.type === "dimension")}
           <SingleFieldInput
@@ -125,10 +251,16 @@
             metricName={metricsView}
             id={key}
             type={config.type}
+            includeTime={config.meta?.includeTime ?? false}
+            timeFieldsOnly={config.meta?.timeFieldsOnly ?? false}
+            searchableItems={config.meta?.searchableItems}
             selectedItem={localParamValues[key]}
             ephemeralMeasures={componentEphemeralMeasures}
             component={supportsEphemeralMeasures ? component : undefined}
             isRemovable={config.meta?.isRemovable ?? false}
+            onLetViewersPick={property
+              ? () => letViewersPick(property)
+              : undefined}
             onSelect={(field) => {
               component.updateProperty(key, field);
             }}
@@ -148,6 +280,9 @@
             selectedItems={localParamValues[key]}
             ephemeralMeasures={componentEphemeralMeasures}
             component={supportsEphemeralMeasures ? component : undefined}
+            onLetViewersPick={property
+              ? () => letViewersPick(property)
+              : undefined}
             onMultiSelect={(field) => {
               component.updateProperty(key, field);
             }}
@@ -164,6 +299,11 @@
             types={config.meta?.allowedTypes ?? ["measure", "dimension"]}
             selectedItems={localParamValues[key]}
             ephemeralMeasures={componentEphemeralMeasures}
+            {property}
+            {controlled}
+            onLetViewersPick={property
+              ? () => letViewersPick(property, false)
+              : undefined}
           />
 
           <!-- BOOLEAN SWITCH -->
@@ -172,6 +312,7 @@
             <InputLabel
               small
               label={config.label ?? key}
+              hint={config.description}
               id={key}
               faint={config.meta?.invertBoolean
                 ? ($specStore[key] ?? config.meta?.defaultValue ?? false)
@@ -260,13 +401,22 @@
             id={key}
             label={config.label ?? key}
             options={config.meta?.options ?? []}
-            value={$specStore[key] ?? config.meta?.default}
+            value={config.meta?.numeric || config.meta?.paramType === "number"
+              ? String($specStore[key] ?? config.meta?.default ?? "")
+              : ($specStore[key] ?? config.meta?.default)}
+            placeholder={config.meta?.placeholder ?? ""}
             full={true}
             size="sm"
             sameWidth
             fontSize={12}
             onChange={(newValue) => {
-              component.updateProperty(key, newValue);
+              // Numeric selects store a number in the YAML, not the option string.
+              component.updateProperty(
+                key,
+                config.meta?.numeric || config.meta?.paramType === "number"
+                  ? Number(newValue)
+                  : newValue,
+              );
             }}
           />
 
@@ -284,7 +434,12 @@
               localParamValues[key] ??
               config.meta?.default}
             onChange={(newValue) => {
-              component.updateProperty(key, newValue);
+              component.updateProperty(
+                key,
+                config.meta?.omitDefault && newValue === config.meta?.default
+                  ? undefined
+                  : newValue,
+              );
             }}
           />
 
@@ -346,11 +501,24 @@
             fieldConfig={localParamValues[key] || {}}
             ephemeralMeasures={componentEphemeralMeasures}
             component={supportsEphemeralMeasures ? component : undefined}
-            onChange={(updatedConfig) => {
-              localParamValues[key] = updatedConfig;
-              component.updateProperty(key, updatedConfig);
-            }}
-          />
+            {controlled}
+            onLetViewersPick={property
+              ? () => letViewersPick(property)
+              : undefined}
+            onChange={(updatedConfig) =>
+              updatePositionalField(key, updatedConfig, metricsView)}
+          >
+            <svelte:fragment slot="control">
+              {#if property}
+                <FieldControlRow
+                  {component}
+                  {property}
+                  {metricsView}
+                  ephemeralMeasures={componentEphemeralMeasures}
+                />
+              {/if}
+            </svelte:fragment>
+          </PositionalFieldConfig>
           <!-- COLOR CONFIG -->
         {:else if metricsView && config.type === "mark"}
           <MarkSelector
@@ -373,6 +541,18 @@
             onChange={(updatedConfig) => {
               localParamValues[key] = updatedConfig;
               component.updateProperty(key, updatedConfig);
+            }}
+          />
+          <!-- MAP REGIONS CONFIG -->
+        {:else if metricsView && config.type === "map_regions" && component instanceof MapComponent}
+          <MapRegionsSelector
+            {component}
+            {canvasName}
+            {metricsView}
+            regions={localParamValues[key]}
+            onChange={(updatedConfig) => {
+              localParamValues[key] = updatedConfig;
+              component.updateProperty("regions", updatedConfig);
             }}
           />
         {/if}

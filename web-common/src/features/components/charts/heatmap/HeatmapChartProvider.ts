@@ -28,10 +28,12 @@ import {
 } from "svelte/store";
 import {
   canQueryWithTimeRange,
+  combineChartDataQuery,
   getFilterWithNullHandling,
   vegaSortToAggregationSort,
 } from "../query-util";
 import { withEphemeralMeasures } from "../ephemeral-measures";
+import { NewestQuery } from "../newest-query";
 
 export type HeatmapChartSpec = {
   metrics_view: string;
@@ -61,6 +63,7 @@ export class HeatmapChartProvider {
   customSortYItems: string[] = [];
 
   combinedWhere: Writable<V1Expression | undefined> = writable(undefined);
+  private readonly newestQuery = new NewestQuery();
 
   constructor(
     spec: Readable<HeatmapChartSpec>,
@@ -81,6 +84,7 @@ export class HeatmapChartProvider {
   ): ChartDataQuery {
     const visibleStore = visible ?? readable(true);
     const config = get(this.spec);
+    const isNewest = this.newestQuery.next();
 
     let measures: V1MetricsViewAggregationMeasure[] = [];
 
@@ -214,7 +218,6 @@ export class HeatmapChartProvider {
           }
 
           if (includedXValues.length > 0) {
-            this.customSortXItems = includedXValues;
             const xFilterForTopValues = createInExpression(
               config.x.field,
               includedXValues,
@@ -233,7 +236,6 @@ export class HeatmapChartProvider {
           }
 
           if (includedYValues.length > 0) {
-            this.customSortYItems = includedYValues;
             const yFilterForTopValues = createInExpression(
               config.y.field,
               includedYValues,
@@ -247,8 +249,22 @@ export class HeatmapChartProvider {
           ...(config.y?.field ? [{ name: config.y.field }] : []),
         ];
 
-        // Store combinedWhere for use in BaseChart
-        this.combinedWhere.set(combinedWhere);
+        // What the chart shows, from the newest query only: the axis values in the chart's order,
+        // published once known (right away for explicit values or an axis without top values, and
+        // when the top values arrive, even if there are none), and the filter BaseChart uses.
+        const xTopNPending =
+          config.x?.type === "nominal" &&
+          !Array.isArray(config.x?.sort) &&
+          xTopNData === undefined;
+        const yTopNPending =
+          config.y?.type === "nominal" &&
+          !Array.isArray(config.y?.sort) &&
+          yTopNData === undefined;
+        if (isNewest()) {
+          if (!xTopNPending) this.customSortXItems = includedXValues;
+          if (!yTopNPending) this.customSortYItems = includedYValues;
+          this.combinedWhere.set(combinedWhere);
+        }
 
         // Update dimensions with timeGrain if temporal
         if (timeGrain) {
@@ -287,7 +303,11 @@ export class HeatmapChartProvider {
       },
     );
 
-    return createQuery(queryOptionsStore);
+    return combineChartDataQuery(
+      createQuery(queryOptionsStore),
+      [xAxisQuery, yAxisQuery],
+      visibleStore,
+    );
   }
 
   getChartDomainValues(): ChartDomainValues {

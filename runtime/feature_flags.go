@@ -43,14 +43,15 @@ var defaultFeatureFlags = map[string]string{
 	"two_tiered_navigation": "false",
 	// Controls visibility of the RillTime syntax range picker
 	"rill_time": "true",
-	// Controls visibility of the public URL sharing option in dashboards
-	"hide_public_url": "{{.user.embed}}",
+	// Controls whether public URLs can be created for the project's dashboards.
+	// When false, the Share option is hidden and the admin service refuses new public URLs; existing ones keep working.
+	"public_url": "true",
 	// TODO: more info
 	"export_header": "false",
 	// Controls visibility of alert creation functionality
-	"alerts": "true",
+	"alerts": "{{ not .user.embed }}",
 	// Controls visibility of report creation functionality
-	"reports": "true",
+	"reports": "{{ not .user.embed }}",
 	// Controls visibility of project-level chat functionality
 	"chat": "true",
 	// Controls visibility of dashboard-level chat functionality
@@ -59,6 +60,10 @@ var defaultFeatureFlags = map[string]string{
 	"developer_chat": "true",
 	// Controls whether charts are rendered in AI chats
 	"chat_charts": "true",
+	// Controls whether external MCP clients (such as Claude or ChatGPT) get charts; it only applies where chat_charts is on
+	"mcp_charts": "true",
+	// Controls whether the AI chat learns and uses per-user memories (preferences and clarifications remembered across conversations)
+	"chat_memory": "true",
 	// Controls whether to show/hide deploy related actions.
 	"deploy": "true",
 	// Controls if the developer agent tool is available.
@@ -69,10 +74,17 @@ var defaultFeatureFlags = map[string]string{
 	"disable_persistent_dashboard_state": "false",
 	// Controls visibility of the cloud editing feature (Edit button and edit routes)
 	"cloud_editing": "false",
+	// Controls visibility of viewer controls on canvas dashboards (the control bars and the editor's options for them);
+	// with the flag off, controls in the YAML still parse and their defaults apply
+	"canvas_controls": "false",
 	// Controls visibility of the custom chart option in canvas dashboards
 	"custom_charts": "false",
+	// Controls visibility of standalone custom viz components (creation, canvas references, extraction, examples gallery)
+	"custom_components": "false",
 	// Controls visibility of the personal canvas feature (per-user owner-only canvases stored as virtual files)
 	"personal_canvases": "false",
+	// Controls whether embed users (embeds with an external user ID) can create personal bookmarks
+	"embedded_bookmarks": "false",
 }
 
 // ResolveFeatureFlags resolves feature flags for the given instance and the provided user attributes.
@@ -132,15 +144,29 @@ func ResolveFeatureFlags(inst *drivers.Instance, userAttributes map[string]any, 
 		featureFlags[cloudEditingKey] = false
 	}
 
+	// hide_public_url is the earlier, inverted form of public_url, so a project that sets it keeps public URLs off.
+	hidePublicURLKey := "hide_public_url"
+	publicURLKey := "public_url"
+	if camelCase {
+		hidePublicURLKey = "hidePublicUrl"
+		publicURLKey = "publicUrl"
+	}
+	if featureFlags[hidePublicURLKey] {
+		featureFlags[publicURLKey] = false
+	}
+
 	// Apply feature flag dependencies:
-	// If chat is disabled, dashboard_chat should also be disabled
+	// If chat is disabled, dashboard_chat and chat_memory should also be disabled
 	chatKey := "chat"
 	dashboardChatKey := "dashboard_chat"
+	chatMemoryKey := "chat_memory"
 	if camelCase {
 		dashboardChatKey = "dashboardChat"
+		chatMemoryKey = "chatMemory"
 	}
 	if !featureFlags[chatKey] {
 		featureFlags[dashboardChatKey] = false
+		featureFlags[chatMemoryKey] = false
 	}
 
 	return featureFlags, nil

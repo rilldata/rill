@@ -66,12 +66,11 @@ func Start(t TestingT) StarRocksInfo {
 		ContainerRequest: req,
 		Started:          true,
 	})
-	require.NoError(t, err)
-
 	t.Cleanup(func() {
-		err := container.Terminate(ctx)
+		err := testcontainers.TerminateContainer(container)
 		require.NoError(t, err)
 	})
+	require.NoError(t, err)
 
 	host, err := container.Host(ctx)
 	require.NoError(t, err)

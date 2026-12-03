@@ -29,21 +29,21 @@ type insertColumns struct {
 func applySchemaChange(ctx context.Context, conn *sqlx.Conn, target string, targetColumns, sourceColumns []duckDBColumn, mode drivers.OnSchemaChange, logger *zap.Logger) (*insertColumns, error) {
 	targetByName := make(map[string]duckDBColumn, len(targetColumns))
 	for _, column := range targetColumns {
-		targetByName[strings.ToLower(column.Name)] = column
+		targetByName[duckDBIdentifierKey(column.Name)] = column
 	}
 	sourceByName := make(map[string]duckDBColumn, len(sourceColumns))
 	for _, column := range sourceColumns {
-		sourceByName[strings.ToLower(column.Name)] = column
+		sourceByName[duckDBIdentifierKey(column.Name)] = column
 	}
 
 	var added, removed []duckDBColumn
 	for _, sourceColumn := range sourceColumns {
-		if _, ok := targetByName[strings.ToLower(sourceColumn.Name)]; !ok {
+		if _, ok := targetByName[duckDBIdentifierKey(sourceColumn.Name)]; !ok {
 			added = append(added, sourceColumn)
 		}
 	}
 	for _, targetColumn := range targetColumns {
-		if _, ok := sourceByName[strings.ToLower(targetColumn.Name)]; !ok {
+		if _, ok := sourceByName[duckDBIdentifierKey(targetColumn.Name)]; !ok {
 			removed = append(removed, targetColumn)
 		}
 	}
@@ -69,7 +69,7 @@ func applySchemaChange(ctx context.Context, conn *sqlx.Conn, target string, targ
 			if err != nil {
 				return nil, fmt.Errorf("failed to add column %q: %w", column.Name, err)
 			}
-			targetByName[strings.ToLower(column.Name)] = column
+			targetByName[duckDBIdentifierKey(column.Name)] = column
 		}
 		if len(added) > 0 {
 			logger.Info("Added new columns to the model table",
@@ -88,7 +88,7 @@ func applySchemaChange(ctx context.Context, conn *sqlx.Conn, target string, targ
 	// Source-only columns that were not added to the target are skipped, and target-only columns are left NULL.
 	cols := &insertColumns{}
 	for _, sourceColumn := range sourceColumns {
-		targetColumn, ok := targetByName[strings.ToLower(sourceColumn.Name)]
+		targetColumn, ok := targetByName[duckDBIdentifierKey(sourceColumn.Name)]
 		if !ok {
 			continue
 		}
@@ -118,12 +118,23 @@ func readDuckDBColumns(ctx context.Context, conn *sqlx.Conn, table string) ([]du
 // containsColumn reports whether name is one of columns.
 // The comparison is case-insensitive because DuckDB identifiers are, even when quoted.
 func containsColumn(columns []duckDBColumn, name string) bool {
+	key := duckDBIdentifierKey(name)
 	for _, column := range columns {
-		if strings.EqualFold(column.Name, name) {
+		if duckDBIdentifierKey(column.Name) == key {
 			return true
 		}
 	}
 	return false
+}
+
+// DuckDB folds only ASCII letters when comparing identifiers, including quoted ones.
+func duckDBIdentifierKey(name string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= 'A' && r <= 'Z' {
+			return r + ('a' - 'A')
+		}
+		return r
+	}, name)
 }
 
 func formatDuckDBColumns(columns []duckDBColumn) string {

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"os"
@@ -28,6 +29,9 @@ import (
 )
 
 const embedVersion = "26.5.1.882"
+
+// downloadAttempts is the number of times to try downloading the ClickHouse binary before giving up.
+const downloadAttempts = 4
 
 var (
 	embed             *embedClickHouse
@@ -60,10 +64,8 @@ func newEmbedClickHouse(tcpPort int, dataDir, tempDir string, logger *zap.Logger
 // start installs (depending on OS and platform) and starts ClickHouse server.
 // The destination directory for the ClickHouse binary is .rill/clickhouse.
 // The function returns the DSN for the ClickHouse server and close function.
-//
-// TODO: Since this can be a long-running process, we should accept a `ctx`,
-// but the `drivers.Open` function currently doesn't propagate that.
-func (e *embedClickHouse) start() (*clickhouse.Options, error) {
+// The ctx cancels the install and the wait for the server to become ready.
+func (e *embedClickHouse) start(ctx context.Context) (*clickhouse.Options, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.opts != nil {
@@ -77,7 +79,7 @@ func (e *embedClickHouse) start() (*clickhouse.Options, error) {
 		return nil, err
 	}
 
-	binPath, err := e.install(destDir, e.logger)
+	binPath, err := e.install(ctx, destDir, e.logger)
 	if err != nil {
 		return nil, err
 	}
@@ -95,7 +97,7 @@ func (e *embedClickHouse) start() (*clickhouse.Options, error) {
 	}
 
 	// Start the ClickHouse server
-	stderr, err := e.startClickhouse(binPath, configPath)
+	stderr, err := e.startClickhouse(ctx, binPath, configPath)
 	if err != nil {
 		if !errors.Is(err, errAlreadyRunning) {
 			return nil, err
@@ -105,7 +107,7 @@ func (e *embedClickHouse) start() (*clickhouse.Options, error) {
 		if err != nil {
 			return nil, fmt.Errorf("failed to kill existing ClickHouse process: %w", err)
 		}
-		stderr, err = e.startClickhouse(binPath, configPath)
+		stderr, err = e.startClickhouse(ctx, binPath, configPath)
 		if err != nil {
 			return nil, err
 		}
@@ -164,7 +166,7 @@ func (e *embedClickHouse) start() (*clickhouse.Options, error) {
 	return e.opts, nil
 }
 
-func (e *embedClickHouse) startClickhouse(binPath, configPath string) (io.ReadCloser, error) {
+func (e *embedClickHouse) startClickhouse(ctx context.Context, binPath, configPath string) (io.ReadCloser, error) {
 	e.cmd = exec.Command(binPath, "server", "--config-file", configPath)
 	e.cmd.Stdout = io.Discard
 
@@ -175,7 +177,7 @@ func (e *embedClickHouse) startClickhouse(binPath, configPath string) (io.ReadCl
 
 	ready := make(chan error, 1)
 	go func() {
-		err := e.startAndWaitUntilReady(stderr)
+		err := e.startAndWaitUntilReady(ctx, stderr)
 		ready <- err
 		if err != nil && e.cmd != nil && e.cmd.Process != nil {
 			_ = e.cmd.Process.Kill()
@@ -183,8 +185,18 @@ func (e *embedClickHouse) startClickhouse(binPath, configPath string) (io.ReadCl
 		}
 	}()
 
-	if err := <-ready; err != nil {
-		return nil, err
+	select {
+	case err := <-ready:
+		if err != nil {
+			return nil, err
+		}
+	case <-ctx.Done():
+		// Kill the server so it doesn't outlive the cancelled open.
+		// The goroutine above may also kill it, which is harmless.
+		if e.cmd != nil && e.cmd.Process != nil {
+			_ = e.cmd.Process.Kill()
+		}
+		return nil, ctx.Err()
 	}
 	return stderr, nil
 }
@@ -217,22 +229,31 @@ func (e *embedClickHouse) stop() error {
 	return nil
 }
 
-func (e *embedClickHouse) install(destDir string, logger *zap.Logger) (string, error) {
+func (e *embedClickHouse) install(ctx context.Context, destDir string, logger *zap.Logger) (string, error) {
 	release := "v" + embedVersion + "-stable"
 	destPath := filepath.Join(destDir, embedVersion, "clickhouse")
 
-	if _, err := os.Stat(destDir); os.IsNotExist(err) {
-		err = os.MkdirAll(destDir, os.ModePerm)
-		if err != nil {
-			return "", fmt.Errorf("error creating clickhouse directory: %w", err)
-		}
-	}
-
-	if _, err := os.Stat(destPath); err == nil {
-		// ClickHouse binary already exists
-		// TODO: Check compatibility in case the binary is outdated.
+	// Reuse an installed binary.
+	// Older versions wrote the binary in place and made it executable last,
+	// so a file without execute permission is an interrupted install; the install below replaces it.
+	// TODO: Check compatibility in case the binary is outdated.
+	if info, err := os.Stat(destPath); err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0 {
 		return destPath, nil
 	}
+
+	if err := os.MkdirAll(filepath.Dir(destPath), os.ModePerm); err != nil {
+		return "", fmt.Errorf("error creating clickhouse directory: %w", err)
+	}
+
+	// Download into a new staging directory and move the binary to destPath once it is complete and executable.
+	// Other processes, such as parallel test binaries, may be installing at the same time;
+	// this way they never share files, and none of them sees a partial binary at destPath.
+	stageDir, err := os.MkdirTemp(filepath.Dir(destPath), "install-*")
+	if err != nil {
+		return "", fmt.Errorf("error creating clickhouse staging directory: %w", err)
+	}
+	defer func() { _ = os.RemoveAll(stageDir) }()
+	stagePath := filepath.Join(stageDir, "clickhouse")
 
 	goos := runtime.GOOS
 	goarch := runtime.GOARCH
@@ -252,7 +273,7 @@ func (e *embedClickHouse) install(destDir string, logger *zap.Logger) (string, e
 		}
 		url := "https://github.com/ClickHouse/ClickHouse/releases/download/" + release + "/" + fileName
 		logger.Info("Downloading ClickHouse binary", zap.String("url", url), zap.String("dst", destPath))
-		if err := downloadFile(destPath, url); err != nil {
+		if err := downloadFile(ctx, stagePath, url); err != nil {
 			return "", fmt.Errorf("error downloading ClickHouse: %w", err)
 		}
 	case "linux":
@@ -266,22 +287,24 @@ func (e *embedClickHouse) install(destDir string, logger *zap.Logger) (string, e
 			return "", fmt.Errorf("unsupported architecture %q for embedded Clickhouse", goarch)
 		}
 		url := "https://github.com/ClickHouse/ClickHouse/releases/download/" + release + "/" + fileName
-		destTgzPath := filepath.Join(destDir, release, fileName)
-		logger.Info("Downloading ClickHouse binary", zap.String("url", url), zap.String("dst", destTgzPath))
-		if err := downloadFile(destTgzPath, url); err != nil {
+		tgzPath := filepath.Join(stageDir, fileName)
+		logger.Info("Downloading ClickHouse binary", zap.String("url", url), zap.String("dst", destPath))
+		if err := downloadFile(ctx, tgzPath, url); err != nil {
 			return "", fmt.Errorf("error downloading ClickHouse: %w", err)
 		}
 		fileToExtract := filepath.Join("clickhouse-common-static-"+embedVersion, "usr", "bin", "clickhouse")
-		if err := extractFileFromTgz(destTgzPath, fileToExtract, destPath); err != nil {
+		if err := extractFileFromTgz(tgzPath, fileToExtract, stagePath); err != nil {
 			return "", fmt.Errorf("error extracting ClickHouse: %w", err)
 		}
 	default:
 		return "", fmt.Errorf("unsupported OS %q for embedded Clickhouse", goos)
 	}
 
-	err := os.Chmod(destPath, 0x755)
-	if err != nil {
+	if err := os.Chmod(stagePath, 0o755); err != nil {
 		return "", fmt.Errorf("error setting executable permission: %w", err)
+	}
+	if err := os.Rename(stagePath, destPath); err != nil {
+		return "", fmt.Errorf("error moving ClickHouse into place: %w", err)
 	}
 
 	logger.Info("Successfully downloaded the ClickHouse binary")
@@ -394,7 +417,7 @@ func (e *embedClickHouse) getConfigContent() ([]byte, error) {
 	return config, nil
 }
 
-func (e *embedClickHouse) startAndWaitUntilReady(stderr io.Reader) error {
+func (e *embedClickHouse) startAndWaitUntilReady(ctx context.Context, stderr io.Reader) error {
 	if err := e.cmd.Start(); err != nil {
 		return fmt.Errorf("failed to start clickhouse: %w", err)
 	}
@@ -408,6 +431,8 @@ func (e *embedClickHouse) startAndWaitUntilReady(stderr io.Reader) error {
 		select {
 		case <-timer.C:
 			return fmt.Errorf("clickhouse is not ready: timeout")
+		case <-ctx.Done():
+			return ctx.Err()
 		default:
 			if !scanner.Scan() {
 				if scanner.Err() != nil {
@@ -434,29 +459,60 @@ func (e *embedClickHouse) startAndWaitUntilReady(stderr io.Reader) error {
 	}
 }
 
-func downloadFile(path, url string) error {
-	if err := os.MkdirAll(filepath.Dir(path), os.ModePerm); err != nil {
-		return err
+// downloadFile downloads url to path.
+// It retries server errors and transport errors with a short backoff.
+// A failed download can leave a partial file at path.
+func downloadFile(ctx context.Context, path, url string) error {
+	backoff := time.Second
+	for attempt := 1; ; attempt++ {
+		retryable, err := downloadFileAttempt(ctx, path, url)
+		if err == nil {
+			return nil
+		}
+		if !retryable || attempt == downloadAttempts {
+			return err
+		}
+
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(backoff):
+		}
+		backoff *= 2
+	}
+}
+
+// downloadFileAttempt makes a single attempt at downloading url to path.
+// It reports whether a failure is transient and worth retrying.
+func downloadFileAttempt(ctx context.Context, path, url string) (bool, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, http.NoBody)
+	if err != nil {
+		return false, err
 	}
 
-	out, err := os.Create(path)
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return err
-	}
-	defer out.Close()
-
-	resp, err := http.Get(url)
-	if err != nil {
-		return err
+		return ctx.Err() == nil, err
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("bad status: %s", resp.Status)
+		return resp.StatusCode >= http.StatusInternalServerError, fmt.Errorf("bad status: %s", resp.Status)
 	}
 
-	_, err = io.Copy(out, resp.Body)
-	return err
+	out, err := os.Create(path)
+	if err != nil {
+		return false, err
+	}
+	defer out.Close()
+
+	if _, err := io.Copy(out, resp.Body); err != nil {
+		// Writing the file fails with an *fs.PathError (e.g. when the disk is full), which another attempt won't fix.
+		// Other errors come from reading the response and are worth retrying.
+		var pathErr *fs.PathError
+		return !errors.As(err, &pathErr) && ctx.Err() == nil, err
+	}
+	return false, out.Close()
 }
 
 // extractFileFromTgz extracts a file from a .tgz archive.

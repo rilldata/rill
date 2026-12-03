@@ -3,7 +3,6 @@ package redshift
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/redshiftdata"
@@ -22,7 +21,7 @@ func (c *Connection) ListDatabaseSchemas(ctx context.Context, pageSize uint32, p
 		if err := pagination.UnmarshalPageToken(pageToken, &tokDB, &tokSchema); err != nil {
 			return nil, "", fmt.Errorf("invalid page token: %w", err)
 		}
-		condFilter = fmt.Sprintf(" AND (database_name > %s OR (database_name = %s AND schema_name > %s))", escapeStringValue(tokDB), escapeStringValue(tokDB), escapeStringValue(tokSchema))
+		condFilter = fmt.Sprintf(" AND (database_name > %s OR (database_name = %s AND schema_name > %s))", DialectRedshift.EscapeStringValue(tokDB), DialectRedshift.EscapeStringValue(tokDB), DialectRedshift.EscapeStringValue(tokSchema))
 	}
 	q := fmt.Sprintf(`
 	SELECT 
@@ -86,7 +85,7 @@ func (c *Connection) ListTables(ctx context.Context, database, databaseSchema st
 		if err := pagination.UnmarshalPageToken(pageToken, &startAfter); err != nil {
 			return nil, "", fmt.Errorf("invalid page token: %w", err)
 		}
-		condFilter = fmt.Sprintf("AND table_name > %s", escapeStringValue(startAfter))
+		condFilter = fmt.Sprintf("AND table_name > %s", DialectRedshift.EscapeStringValue(startAfter))
 	}
 	q := fmt.Sprintf(`
 	SELECT
@@ -96,7 +95,7 @@ func (c *Connection) ListTables(ctx context.Context, database, databaseSchema st
 	WHERE database_name = %s AND schema_name = %s %s 
 	ORDER BY table_name
 	LIMIT %d 
-	`, escapeStringValue(database), escapeStringValue(databaseSchema), condFilter, limit+1)
+	`, DialectRedshift.EscapeStringValue(database), DialectRedshift.EscapeStringValue(databaseSchema), condFilter, limit+1)
 
 	client, err := c.getClient(ctx)
 	if err != nil {
@@ -150,7 +149,7 @@ func (c *Connection) Lookup(ctx context.Context, database, databaseSchema, name 
 	ON t.database_name = c.database_name and t.schema_name = c.schema_name AND t.table_name = c.table_name
 	WHERE t.database_name = %s AND t.schema_name = %s AND t.table_name = %s
 	ORDER BY ordinal_position;
-	`, escapeStringValue(database), escapeStringValue(databaseSchema), escapeStringValue(name))
+	`, DialectRedshift.EscapeStringValue(database), DialectRedshift.EscapeStringValue(databaseSchema), DialectRedshift.EscapeStringValue(name))
 
 	client, err := c.getClient(ctx)
 	if err != nil {
@@ -201,10 +200,6 @@ func (c *Connection) Lookup(ctx context.Context, database, databaseSchema, name 
 		UnsupportedCols:   nil,
 		PhysicalSizeBytes: 0,
 	}, nil
-}
-
-func escapeStringValue(s string) string {
-	return fmt.Sprintf("'%s'", strings.ReplaceAll(s, "'", "''"))
 }
 
 // All implements drivers.OLAPInformationSchema.

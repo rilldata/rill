@@ -287,3 +287,32 @@ func parseTestTime(tst *testing.T, t string) time.Time {
 	require.NoError(tst, err)
 	return ts
 }
+
+func TestMetricsViewName(t *testing.T) {
+	tests := []struct {
+		sql     string
+		want    string
+		wantErr string
+	}{
+		{sql: "SELECT total FROM sales", want: "sales"},
+		{sql: `SELECT "region", total FROM "Sales" WHERE "region" = 'West'`, want: "Sales"},
+		{sql: "SELECT rep, total FROM sales WHERE rep IN (SELECT rep FROM sales HAVING total > 10) ORDER BY total DESC LIMIT 5", want: "sales"},
+		{sql: "SELECT total FROM sales s JOIN other o ON s.id = o.id", wantErr: "join is not supported"},
+		{sql: "SELECT 1", wantErr: "need `FROM metrics_view` clause"},
+		{sql: "SELECT total FROM (SELECT total FROM sales) t", wantErr: "only FROM `metrics_view` is supported"},
+		{sql: "DELETE FROM sales", wantErr: "expected a SELECT statement"},
+		{sql: "SELECT total FROM sales; SELECT total FROM other", wantErr: "expected exactly one SQL statement"},
+	}
+	compiler := metricssql.New(nil)
+	for _, tt := range tests {
+		t.Run(tt.sql, func(t *testing.T) {
+			got, err := compiler.MetricsViewName(tt.sql)
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tt.want, got)
+		})
+	}
+}

@@ -89,12 +89,12 @@ func (e *selfToObjectStoreExecutor) export(ctx context.Context, props map[string
 
 	//nolint:gosec // can't pass as query args
 	query := fmt.Sprintf(`
-	COPY INTO '%s'
+	COPY INTO %s
 		FROM (%s) 
 		CREDENTIALS = %s
 		HEADER = TRUE
 		MAX_FILE_SIZE = 536870912 
-		FILE_FORMAT = (TYPE='%s' COMPRESSION = 'SNAPPY')`, outputLocation, srcProps.SQL, creds, string(format))
+		FILE_FORMAT = (TYPE='%s' COMPRESSION = 'SNAPPY')`, DialectSnowflake.EscapeStringValue(outputLocation), srcProps.SQL, creds, string(format))
 	_, err = db.ExecContext(ctx, query)
 	if err != nil {
 		return "", err
@@ -109,7 +109,7 @@ func (e *selfToObjectStoreExecutor) creds() (string, error) {
 		if err := mapstructure.Decode(e.objectStore.Config(), conf); err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("(AWS_KEY_ID='%s' AWS_SECRET_KEY='%s' AWS_TOKEN='%s')", conf.AccessKeyID, conf.SecretAccessKey, conf.SessionToken), nil
+		return fmt.Sprintf("(AWS_KEY_ID=%s AWS_SECRET_KEY=%s AWS_TOKEN=%s)", DialectSnowflake.EscapeStringValue(conf.AccessKeyID), DialectSnowflake.EscapeStringValue(conf.SecretAccessKey), DialectSnowflake.EscapeStringValue(conf.SessionToken)), nil
 	case "gcs":
 		return "", fmt.Errorf("snowflake connector can't export to connector 'gcs'. Use s3 compatibility.")
 	default:

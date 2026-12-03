@@ -1,5 +1,6 @@
 ---
 title: Deploy Dashboards 
+description: Deploy a Rill Developer project to Rill Cloud to share its dashboards
 sidebar_label: Deploy Dashboards 
 sidebar_position: 00
 ---
@@ -174,6 +175,10 @@ Opening project in browser...
 Once completed, you will see the following in the settings page. Note that the GitHub repository is already set up!
 
 ![Cli Upload](/img/deploy/existing-project/cli-upload.png)
+
+:::tip Tag the project
+To label a new project, for example as `prod` or as a `sandbox` for review, pass `--tag` to `rill project deploy` or `rill project connect-github`. See [Project Tags](/guide/administration/project-settings/project-tags).
+:::
 
 
 

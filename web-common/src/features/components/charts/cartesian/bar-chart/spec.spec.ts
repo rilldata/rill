@@ -107,10 +107,14 @@ describe("generateVLBarChartSpec orientation", () => {
     );
 
     expect(at(spec, "layer.1.encoding.xOffset")).toBeUndefined();
+    // The gap between the bars is the offset scale's padding, which keeps the pair centered
+    // on its category; see `centerGroupedBars`.
     expect(at(spec, "layer.1.encoding.yOffset")).toEqual({
       field: MeasureKeyField,
       sort: { field: SortOrderField },
+      scale: { paddingInner: 0.1, paddingOuter: 0.05 },
     });
+    expect(at(spec, "layer.1.mark.height")).toEqual({ band: 1 });
     expect(at(spec, "layer.1.encoding.opacity")).toBeDefined();
   });
 
@@ -191,5 +195,52 @@ describe("generateVLStackedBarChartSpec orientation", () => {
       chartData({ colorValues: ["us", "eu"] }),
     );
     expect(() => compile(spec as TopLevelSpec)).not.toThrow();
+  });
+});
+
+describe("generateVLBarChartSpec with a dotted color dimension", () => {
+  it("escapes the dimension in the hover pivot and the xOffset", () => {
+    // Nested Druid columns surface as dimensions whose names contain dots,
+    // which Vega would otherwise read as a nested field path.
+    const dimension = "query.context.metaData.type";
+    const data = chartData();
+    data.fields[dimension] = { name: dimension, displayName: "Query Type" };
+    data.domainValues = {
+      ...data.domainValues,
+      [dimension]: ["Scheduled Report", "Other"],
+    };
+
+    const spec = generateVLBarChartSpec(
+      { ...base, color: { field: dimension, type: "nominal" } },
+      data,
+    );
+    expect(at(spec, "layer.0.transform.0.pivot")).toBe(
+      "query\\.context\\.metaData\\.type",
+    );
+    expect(at(spec, "layer.1.encoding.xOffset.field")).toBe(
+      "query\\.context\\.metaData\\.type",
+    );
+  });
+});
+
+describe("generateVLBarChartSpec with a dotted x dimension", () => {
+  it("keeps the custom x sort values for a dotted x dimension", () => {
+    // The hover layer looks the sort values up by the raw name.
+    const dimension = "query.context.metaData.type";
+    const data = chartData();
+    data.fields[dimension] = { name: dimension, displayName: "Query Type" };
+    data.domainValues = { [dimension]: ["Other", "Scheduled Report"] };
+
+    const spec = generateVLBarChartSpec(
+      { ...base, x: { field: dimension, type: "nominal", sort: "-y" } },
+      data,
+    );
+    expect(at(spec, "layer.0.encoding.x.field")).toBe(
+      "query\\.context\\.metaData\\.type",
+    );
+    expect(at(spec, "layer.0.encoding.x.sort")).toEqual([
+      "Other",
+      "Scheduled Report",
+    ]);
   });
 });

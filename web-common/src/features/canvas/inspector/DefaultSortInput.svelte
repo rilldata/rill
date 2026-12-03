@@ -17,11 +17,13 @@
 
   $: ({ pivotState, config, pivotDataStore, specStore } = component);
 
-  // The user's current interactive sort on the table (raw TanStack sort id).
-  $: activeSort = $pivotState.sorting[0];
-
   $: storedDefault =
     "default_sort" in $specStore ? $specStore.default_sort : undefined;
+
+  // Field header clicks in the editor also update the initial sort settings.
+  $: activeSort =
+    $pivotState.sorting[0] ??
+    (storedDefault ? undefined : $config.initialSorting?.[0]);
 
   $: columnDimensionAxes = $pivotDataStore?.columnDimensionAxes ?? {};
 
@@ -39,7 +41,12 @@
 
   function makeDefault() {
     if (!activeTarget) return;
-    component.updateProperty("default_sort", activeTarget);
+    void component.updateProperties({
+      default_sort: activeTarget,
+      sort_by: undefined,
+      sort_dir: undefined,
+      sort_comparison: undefined,
+    });
   }
 
   function clearDefault() {

@@ -54,7 +54,7 @@ export function decodePivotSort(
     return { field: sort.id, desc: sort.desc };
   }
 
-  if (config.isFlat) return undefined;
+  if (config.isFlat || config.measuresOnRows) return undefined;
 
   const parsed = parseNestedAccessor(sort.id);
   if (
@@ -95,7 +95,13 @@ export function validatePivotSortTarget(
   config: PivotDataStoreConfig,
   columnDimensionAxes: Record<string, string[]> = {},
 ): PivotSortTarget | undefined {
-  if (!target) return undefined;
+  if (
+    !target ||
+    typeof target !== "object" ||
+    typeof target.desc !== "boolean"
+  ) {
+    return undefined;
+  }
 
   if ("field" in target) {
     const stableFields = config.isFlat
@@ -106,7 +112,9 @@ export function validatePivotSortTarget(
 
   if (
     config.isFlat ||
+    config.measuresOnRows ||
     !config.measureNames.includes(target.measure) ||
+    !Array.isArray(target.column_values) ||
     target.column_values.length !== config.colDimensionNames.length
   ) {
     return undefined;
@@ -123,22 +131,20 @@ export function validatePivotSortTarget(
   return valid ? target : undefined;
 }
 
-/**
- * Interactive state always wins. An invalid legacy interactive ID deliberately
- * resolves to no sort instead of falling through to a Canvas default.
- */
-export function getEffectivePivotSort(
+/** Resolves the sort for both the table headers and the query. */
+export function getPivotSorting(
   config: PivotDataStoreConfig,
   columnDimensionAxes: Record<string, string[]> = {},
-): PivotSortTarget | undefined {
-  if (config.pivot.sorting?.length) {
-    return decodePivotSort(config.pivot.sorting, config, columnDimensionAxes);
-  }
-  return validatePivotSortTarget(
+): SortingState {
+  const sorting = config.pivot?.sorting;
+  if (sorting?.length) return sorting;
+
+  const defaultSorting = encodePivotSort(
     config.defaultSort,
     config,
     columnDimensionAxes,
   );
+  return defaultSorting.length ? defaultSorting : (config.initialSorting ?? []);
 }
 
 /** Converts a stable target back to the current TanStack column ID for display. */

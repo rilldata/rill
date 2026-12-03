@@ -1,6 +1,5 @@
 import { QueryClient } from "@tanstack/svelte-query";
 import {
-  type ConnectorDriverProperty,
   getRuntimeServiceAnalyzeConnectorsQueryKey,
   getRuntimeServiceGetFileQueryKey,
   getRuntimeServiceGetInstanceQueryKey,
@@ -8,8 +7,9 @@ import {
   runtimeServiceGetFile,
   runtimeServiceGetInstance,
   runtimeServicePutFile,
-  type V1ConnectorDriver,
 } from "../../runtime-client";
+import type { PartialMessage } from "@bufbuild/protobuf";
+import type { ConnectorDriver } from "@rilldata/web-common/proto/gen/rill/runtime/v1/api_pb";
 import type { RuntimeClient } from "../../runtime-client/v2";
 import { fileArtifacts } from "@rilldata/web-common/features/entity-management/file-artifacts";
 import { ResourceKind } from "@rilldata/web-common/features/entity-management/resource-selectors";
@@ -31,9 +31,13 @@ import {
 import { filterSchemaValuesForSubmit } from "@rilldata/web-common/features/templates/schema-utils.ts";
 import type { MultiStepFormSchema } from "@rilldata/web-common/features/templates/schemas/types.ts";
 
-function yamlModelTemplate(driverName: string) {
+// Fallback for the header link when the runtime does not report a docs URL for the driver
+const MODELS_DOCS_URL =
+  "https://docs.rilldata.com/reference/project-files/models";
+
+function yamlModelTemplate(docsUrl: string) {
   return `# Model YAML
-# Reference documentation: https://docs.rilldata.com/developers/build/connectors/data-source/${driverName}
+# Reference documentation: ${docsUrl}
 
 type: model
 materialize: true
@@ -170,19 +174,22 @@ export function formatHeadersAsYamlMap(
 }
 
 export function generateYAML(
-  connector: V1ConnectorDriver,
+  connector: PartialMessage<ConnectorDriver>,
   formValues: Record<string, unknown>,
   envEditSession: EnvEditSession,
   options?: {
-    fieldFilter?: (
-      property:
-        | ConnectorDriverProperty
-        | { key?: string; type?: string; secret?: boolean; internal?: boolean },
-    ) => boolean;
-    orderedProperties?: Array<
-      | ConnectorDriverProperty
-      | { key?: string; type?: string; secret?: boolean; internal?: boolean }
-    >;
+    fieldFilter?: (property: {
+      key?: string;
+      type?: string;
+      secret?: boolean;
+      internal?: boolean;
+    }) => boolean;
+    orderedProperties?: Array<{
+      key?: string;
+      type?: string;
+      secret?: boolean;
+      internal?: boolean;
+    }>;
     connectorInstanceName?: string;
     secretKeys?: string[];
     stringKeys?: string[];
@@ -458,7 +465,9 @@ export async function createYamlModelFromTable(
     ? `\n\ndev:\n  sql: ${selectStatement} limit 10000`
     : "";
 
-  const yamlContent = yamlModelTemplate(driverName)
+  const yamlContent = yamlModelTemplate(
+    analyzedConnector.driver?.docsUrl || MODELS_DOCS_URL,
+  )
     .replace("{{ connector }}", connector)
     .replace(/{{ sql }}/g, selectStatement)
     .replace("{{ dev_section }}", devSection)
@@ -524,7 +533,7 @@ export async function createSqlModelFromTable(
   );
 
   // Create model — OLAP models use the same connector for both source and output
-  const topComments = `-- Model SQL\n-- Reference documentation: https://docs.rilldata.com/developers/build/connectors/data-source/${driverName}`;
+  const topComments = `-- Model SQL\n-- Reference documentation: ${analyzedConnector.driver?.docsUrl || MODELS_DOCS_URL}`;
   const connectorLine = `-- @connector: ${connector}`;
   const outputConnectorLine = `-- @output.connector: ${connector}`;
   const selectStatement = isNonStandardIdentifier(

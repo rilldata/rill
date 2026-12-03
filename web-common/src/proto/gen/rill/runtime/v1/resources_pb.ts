@@ -1464,7 +1464,31 @@ export class MetricsViewSpec extends Message<MetricsViewSpec> {
    *
    * @generated from field: rill.runtime.v1.TimeGrain smallest_time_grain = 8;
    */
-  smallestTimeGrain = TimeGrain.UNSPECIFIED;
+  smallestTimeGrain = TimeGrain.TIME_GRAIN_UNSPECIFIED;
+
+  /**
+   * Time grains offered by dashboards for bucketing the time dimension, sorted from fine to coarse.
+   * Empty means the standard grains at or above smallest_time_grain.
+   *
+   * @generated from field: repeated rill.runtime.v1.TimeGrain time_grains = 38;
+   */
+  timeGrains: TimeGrain[] = [];
+
+  /**
+   * Time grain the base table stores time_dimension at: every row's timestamp is on a boundary of this grain in base_time_zone.
+   * Rollup routing uses it to round query time bounds up to the next boundary, since the base table has no rows between the two.
+   * This lets a time range that is not aligned to a rollup's grain use the rollup when the rounded range is aligned.
+   *
+   * @generated from field: rill.runtime.v1.TimeGrain base_time_grain = 40;
+   */
+  baseTimeGrain = TimeGrain.TIME_GRAIN_UNSPECIFIED;
+
+  /**
+   * IANA time zone of base_time_grain's boundaries. Defaults to UTC.
+   *
+   * @generated from field: string base_time_zone = 41;
+   */
+  baseTimeZone = "";
 
   /**
    * Expression to evaluate a watermark for the metrics view. If not set, the watermark defaults to max(time_dimension).
@@ -1494,6 +1518,14 @@ export class MetricsViewSpec extends Message<MetricsViewSpec> {
    * @generated from field: repeated rill.runtime.v1.MetricsViewSpec.Measure measures = 7;
    */
   measures: MetricsViewSpec_Measure[] = [];
+
+  /**
+   * Display order of the tags set on dimensions and measures.
+   * Dashboards list these tags first, in this order, followed by any other tags in the order they first appear on a dimension or measure.
+   *
+   * @generated from field: repeated string tag_order = 39;
+   */
+  tagOrder: string[] = [];
 
   /**
    * Dynamic selector for dimensions from parent metrics view. Will be processed during validation, so it will always be empty in `state.valid_spec`. Can only be used if parent is set.
@@ -1608,10 +1640,14 @@ export class MetricsViewSpec extends Message<MetricsViewSpec> {
     { no: 28, name: "ai_instructions", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 5, name: "time_dimension", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 8, name: "smallest_time_grain", kind: "enum", T: proto3.getEnumType(TimeGrain) },
+    { no: 38, name: "time_grains", kind: "enum", T: proto3.getEnumType(TimeGrain), repeated: true },
+    { no: 40, name: "base_time_grain", kind: "enum", T: proto3.getEnumType(TimeGrain) },
+    { no: 41, name: "base_time_zone", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 20, name: "watermark_expression", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 37, name: "data_time_range", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 6, name: "dimensions", kind: "message", T: MetricsViewSpec_Dimension, repeated: true },
     { no: 7, name: "measures", kind: "message", T: MetricsViewSpec_Measure, repeated: true },
+    { no: 39, name: "tag_order", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
     { no: 31, name: "parent_dimensions", kind: "message", T: FieldSelector },
     { no: 32, name: "parent_measures", kind: "message", T: FieldSelector },
     { no: 29, name: "annotations", kind: "message", T: MetricsViewSpec_Annotation, repeated: true },
@@ -1786,11 +1822,19 @@ export class MetricsViewSpec_Dimension extends Message<MetricsViewSpec_Dimension
   lookupDefaultExpression = "";
 
   /**
+   * If true, queries that group by the dimension group by the lookup key first and resolve the lookup value once per key.
+   * Only for ClickHouse dictionaries with few keys; see the metrics view docs.
+   *
+   * @generated from field: optional bool lookup_group_by_key = 15;
+   */
+  lookupGroupByKey?: boolean;
+
+  /**
    * The smallest time grain for the dimension. Only populated for time dimensions.
    *
    * @generated from field: rill.runtime.v1.TimeGrain smallest_time_grain = 13;
    */
-  smallestTimeGrain = TimeGrain.UNSPECIFIED;
+  smallestTimeGrain = TimeGrain.TIME_GRAIN_UNSPECIFIED;
 
   /**
    * The data type of the dimension. Only populated in ValidSpec.
@@ -1820,6 +1864,7 @@ export class MetricsViewSpec_Dimension extends Message<MetricsViewSpec_Dimension
     { no: 9, name: "lookup_key_column", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 10, name: "lookup_value_column", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 11, name: "lookup_default_expression", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 15, name: "lookup_group_by_key", kind: "scalar", T: 8 /* ScalarType.BOOL */, opt: true },
     { no: 13, name: "smallest_time_grain", kind: "enum", T: proto3.getEnumType(TimeGrain) },
     { no: 12, name: "data_type", kind: "message", T: Type },
   ]);
@@ -1857,7 +1902,7 @@ export class MetricsViewSpec_DimensionSelector extends Message<MetricsViewSpec_D
    *
    * @generated from field: rill.runtime.v1.TimeGrain time_grain = 2;
    */
-  timeGrain = TimeGrain.UNSPECIFIED;
+  timeGrain = TimeGrain.TIME_GRAIN_UNSPECIFIED;
 
   /**
    * Only for when ordering (optional)
@@ -2048,6 +2093,13 @@ export class MetricsViewSpec_Measure extends Message<MetricsViewSpec_Measure> {
    */
   lowerIsBetter = false;
 
+  /**
+   * Optional exact variant of `expression`. When set, `expression` is treated as the approximate default and `exact_expression` is only used when a query explicitly requests exact values for the measure.
+   *
+   * @generated from field: string exact_expression = 18;
+   */
+  exactExpression = "";
+
   constructor(data?: PartialMessage<MetricsViewSpec_Measure>) {
     super();
     proto3.util.initPartial(data, this);
@@ -2073,6 +2125,7 @@ export class MetricsViewSpec_Measure extends Message<MetricsViewSpec_Measure> {
     { no: 14, name: "treat_nulls_as", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 15, name: "data_type", kind: "message", T: Type },
     { no: 17, name: "lower_is_better", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+    { no: 18, name: "exact_expression", kind: "scalar", T: 9 /* ScalarType.STRING */ },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): MetricsViewSpec_Measure {
@@ -2246,7 +2299,7 @@ export class MetricsViewSpec_Rollup extends Message<MetricsViewSpec_Rollup> {
    *
    * @generated from field: rill.runtime.v1.TimeGrain time_grain = 5;
    */
-  timeGrain = TimeGrain.UNSPECIFIED;
+  timeGrain = TimeGrain.TIME_GRAIN_UNSPECIFIED;
 
   /**
    * IANA timezone the rollup was aggregated in; defaults to UTC
@@ -2837,10 +2890,34 @@ export class ExploreSpec extends Message<ExploreSpec> {
 
   /**
    * Preset UI state to show by default.
+   * Its `where` holds the default filter, parsed from `defaults.filters`.
    *
    * @generated from field: rill.runtime.v1.ExplorePreset default_preset = 15;
    */
   defaultPreset?: ExplorePreset;
+
+  /**
+   * Dimension or measure names whose filter chip is always shown in the filter bar.
+   *
+   * @generated from field: repeated string pinned_filters = 24;
+   */
+  pinnedFilters: string[] = [];
+
+  /**
+   * Dimension or measure names that must have a filter value before the explore renders.
+   * Required filters are implicitly pinned.
+   *
+   * @generated from field: repeated string required_filters = 25;
+   */
+  requiredFilters: string[] = [];
+
+  /**
+   * Dimensions whose filter holds at most one value at a time.
+   * Selecting a value replaces the current one, and the filter cannot exclude values or match on text.
+   *
+   * @generated from field: repeated string single_select_filters = 23;
+   */
+  singleSelectFilters: string[] = [];
 
   /**
    * If true, the pivot tab will be hidden when the explore is embedded.
@@ -2912,6 +2989,9 @@ export class ExploreSpec extends Message<ExploreSpec> {
     { no: 9, name: "time_ranges", kind: "message", T: ExploreTimeRange, repeated: true },
     { no: 10, name: "time_zones", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
     { no: 15, name: "default_preset", kind: "message", T: ExplorePreset },
+    { no: 24, name: "pinned_filters", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
+    { no: 25, name: "required_filters", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
+    { no: 23, name: "single_select_filters", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
     { no: 16, name: "embeds_hide_pivot", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
     { no: 12, name: "security_rules", kind: "message", T: SecurityRule, repeated: true },
     { no: 18, name: "banner", kind: "scalar", T: 9 /* ScalarType.STRING */ },
@@ -3771,6 +3851,13 @@ export class ReportSpec extends Message<ReportSpec> {
   exportIncludeHeader = false;
 
   /**
+   * If true, the export is attached to email notifications (only supported for query-based reports run as the creator).
+   *
+   * @generated from field: bool export_attach = 19;
+   */
+  exportAttach = false;
+
+  /**
    * @generated from field: repeated rill.runtime.v1.Notifier notifiers = 11;
    */
   notifiers: Notifier[] = [];
@@ -3821,6 +3908,7 @@ export class ReportSpec extends Message<ReportSpec> {
     { no: 7, name: "export_limit", kind: "scalar", T: 4 /* ScalarType.UINT64 */ },
     { no: 8, name: "export_format", kind: "enum", T: proto3.getEnumType(ExportFormat) },
     { no: 16, name: "export_include_header", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+    { no: 19, name: "export_attach", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
     { no: 11, name: "notifiers", kind: "message", T: Notifier, repeated: true },
     { no: 10, name: "annotations", kind: "map", K: 9 /* ScalarType.STRING */, V: {kind: "scalar", T: 9 /* ScalarType.STRING */} },
     { no: 12, name: "watermark_inherit", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
@@ -4103,6 +4191,30 @@ export class AlertSpec extends Message<AlertSpec> {
   } | { case: undefined; value?: undefined } = { case: undefined };
 
   /**
+   * If true, the query's result is exported and attached to email notifications for failed checks (only supported for query-based alerts).
+   *
+   * @generated from field: bool export_attach = 24;
+   */
+  exportAttach = false;
+
+  /**
+   * Format of the attached export.
+   *
+   * @generated from field: rill.runtime.v1.ExportFormat export_format = 25;
+   */
+  exportFormat = ExportFormat.UNSPECIFIED;
+
+  /**
+   * @generated from field: bool export_include_header = 26;
+   */
+  exportIncludeHeader = false;
+
+  /**
+   * @generated from field: uint64 export_limit = 27;
+   */
+  exportLimit = protoInt64.zero;
+
+  /**
    * @generated from field: bool notify_on_recover = 15;
    */
   notifyOnRecover = false;
@@ -4116,6 +4228,13 @@ export class AlertSpec extends Message<AlertSpec> {
    * @generated from field: bool notify_on_error = 17;
    */
   notifyOnError = false;
+
+  /**
+   * Maximum number of rows that matched the alert criteria to include in notifications for failed checks.
+   *
+   * @generated from field: uint32 notify_rows_limit = 28;
+   */
+  notifyRowsLimit = 0;
 
   /**
    * @generated from field: bool renotify = 18;
@@ -4160,9 +4279,14 @@ export class AlertSpec extends Message<AlertSpec> {
     { no: 11, name: "query_for_user_id", kind: "scalar", T: 9 /* ScalarType.STRING */, oneof: "query_for" },
     { no: 12, name: "query_for_user_email", kind: "scalar", T: 9 /* ScalarType.STRING */, oneof: "query_for" },
     { no: 13, name: "query_for_attributes", kind: "message", T: Struct, oneof: "query_for" },
+    { no: 24, name: "export_attach", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+    { no: 25, name: "export_format", kind: "enum", T: proto3.getEnumType(ExportFormat) },
+    { no: 26, name: "export_include_header", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+    { no: 27, name: "export_limit", kind: "scalar", T: 4 /* ScalarType.UINT64 */ },
     { no: 15, name: "notify_on_recover", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
     { no: 16, name: "notify_on_fail", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
     { no: 17, name: "notify_on_error", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+    { no: 28, name: "notify_rows_limit", kind: "scalar", T: 13 /* ScalarType.UINT32 */ },
     { no: 18, name: "renotify", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
     { no: 19, name: "renotify_after_seconds", kind: "scalar", T: 13 /* ScalarType.UINT32 */ },
     { no: 21, name: "notifiers", kind: "message", T: Notifier, repeated: true },
@@ -4845,6 +4969,20 @@ export class ThemeSpec extends Message<ThemeSpec> {
    */
   dark?: ThemeColors;
 
+  /**
+   * Font for the text of the themed dashboard. Unset means Rill's default font.
+   *
+   * @generated from field: rill.runtime.v1.ThemeFont font = 7;
+   */
+  font?: ThemeFont;
+
+  /**
+   * Border and font tokens for the dashboard's chrome: navigation bar, filter bar, pills and AI panel.
+   *
+   * @generated from field: rill.runtime.v1.ThemeChrome chrome = 8;
+   */
+  chrome?: ThemeChrome;
+
   constructor(data?: PartialMessage<ThemeSpec>) {
     super();
     proto3.util.initPartial(data, this);
@@ -4859,6 +4997,8 @@ export class ThemeSpec extends Message<ThemeSpec> {
     { no: 4, name: "secondary_color_raw", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 5, name: "light", kind: "message", T: ThemeColors, opt: true },
     { no: 6, name: "dark", kind: "message", T: ThemeColors, opt: true },
+    { no: 7, name: "font", kind: "message", T: ThemeFont },
+    { no: 8, name: "chrome", kind: "message", T: ThemeChrome },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): ThemeSpec {
@@ -4959,6 +5099,171 @@ export class ThemeColors extends Message<ThemeColors> {
 }
 
 /**
+ * @generated from message rill.runtime.v1.ThemeFont
+ */
+export class ThemeFont extends Message<ThemeFont> {
+  /**
+   * A single CSS font family name, or a generic family such as "system-ui".
+   *
+   * @generated from field: string family = 1;
+   */
+  family = "";
+
+  /**
+   * Font files that provide the family.
+   * If empty, the family must already be available in the viewer's browser.
+   *
+   * @generated from field: repeated rill.runtime.v1.ThemeFontFile files = 2;
+   */
+  files: ThemeFontFile[] = [];
+
+  constructor(data?: PartialMessage<ThemeFont>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.ThemeFont";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "family", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "files", kind: "message", T: ThemeFontFile, repeated: true },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): ThemeFont {
+    return new ThemeFont().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): ThemeFont {
+    return new ThemeFont().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): ThemeFont {
+    return new ThemeFont().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: ThemeFont | PlainMessage<ThemeFont> | undefined, b: ThemeFont | PlainMessage<ThemeFont> | undefined): boolean {
+    return proto3.util.equals(ThemeFont, a, b);
+  }
+}
+
+/**
+ * @generated from message rill.runtime.v1.ThemeFontFile
+ */
+export class ThemeFontFile extends Message<ThemeFontFile> {
+  /**
+   * Path of the font file relative to the project root. It is inside one of the project's public paths.
+   *
+   * @generated from field: string path = 1;
+   */
+  path = "";
+
+  /**
+   * Lowest and highest font weight the file provides, in the range 1 to 1000.
+   * They are equal for a static font and differ for a variable font.
+   *
+   * @generated from field: uint32 weight_min = 2;
+   */
+  weightMin = 0;
+
+  /**
+   * @generated from field: uint32 weight_max = 3;
+   */
+  weightMax = 0;
+
+  /**
+   * Whether the file provides the italic style instead of the normal style.
+   *
+   * @generated from field: bool italic = 4;
+   */
+  italic = false;
+
+  constructor(data?: PartialMessage<ThemeFontFile>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.ThemeFontFile";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "path", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "weight_min", kind: "scalar", T: 13 /* ScalarType.UINT32 */ },
+    { no: 3, name: "weight_max", kind: "scalar", T: 13 /* ScalarType.UINT32 */ },
+    { no: 4, name: "italic", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): ThemeFontFile {
+    return new ThemeFontFile().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): ThemeFontFile {
+    return new ThemeFontFile().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): ThemeFontFile {
+    return new ThemeFontFile().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: ThemeFontFile | PlainMessage<ThemeFontFile> | undefined, b: ThemeFontFile | PlainMessage<ThemeFontFile> | undefined): boolean {
+    return proto3.util.equals(ThemeFontFile, a, b);
+  }
+}
+
+/**
+ * @generated from message rill.runtime.v1.ThemeChrome
+ */
+export class ThemeChrome extends Message<ThemeChrome> {
+  /**
+   * Width in pixels of the borders of the chrome. Unset means the default width.
+   *
+   * @generated from field: optional uint32 border_width_px = 1;
+   */
+  borderWidthPx?: number;
+
+  /**
+   * Font size in pixels of the chrome's labels. Unset means each label's default size.
+   *
+   * @generated from field: optional uint32 font_size_px = 2;
+   */
+  fontSizePx?: number;
+
+  /**
+   * Font weight of the chrome's labels. Unset means each label's default weight.
+   *
+   * @generated from field: optional uint32 font_weight = 3;
+   */
+  fontWeight?: number;
+
+  constructor(data?: PartialMessage<ThemeChrome>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.ThemeChrome";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "border_width_px", kind: "scalar", T: 13 /* ScalarType.UINT32 */, opt: true },
+    { no: 2, name: "font_size_px", kind: "scalar", T: 13 /* ScalarType.UINT32 */, opt: true },
+    { no: 3, name: "font_weight", kind: "scalar", T: 13 /* ScalarType.UINT32 */, opt: true },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): ThemeChrome {
+    return new ThemeChrome().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): ThemeChrome {
+    return new ThemeChrome().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): ThemeChrome {
+    return new ThemeChrome().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: ThemeChrome | PlainMessage<ThemeChrome> | undefined, b: ThemeChrome | PlainMessage<ThemeChrome> | undefined): boolean {
+    return proto3.util.equals(ThemeChrome, a, b);
+  }
+}
+
+/**
  * @generated from message rill.runtime.v1.Component
  */
 export class Component extends Message<Component> {
@@ -5026,6 +5331,14 @@ export class ComponentSpec extends Message<ComponentSpec> {
   rendererProperties?: Struct;
 
   /**
+   * Declared parameters that canvases can bind values to when referencing this component.
+   * Bound values are available in the renderer properties' templating as {{ .params.<name> }}.
+   *
+   * @generated from field: repeated rill.runtime.v1.ComponentParam params = 10;
+   */
+  params: ComponentParam[] = [];
+
+  /**
    * @generated from field: repeated rill.runtime.v1.ComponentVariable input = 8;
    */
   input: ComponentVariable[] = [];
@@ -5040,6 +5353,14 @@ export class ComponentSpec extends Message<ComponentSpec> {
    */
   definedInCanvas = false;
 
+  /**
+   * For components defined inline in a canvas, the `if` conditions of the item and its ancestors (rows, tabs), ANDed together.
+   * Only viewers for whom it evaluates to true can access the component.
+   *
+   * @generated from field: string condition_expression = 11;
+   */
+  conditionExpression = "";
+
   constructor(data?: PartialMessage<ComponentSpec>) {
     super();
     proto3.util.initPartial(data, this);
@@ -5052,9 +5373,11 @@ export class ComponentSpec extends Message<ComponentSpec> {
     { no: 7, name: "description", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 4, name: "renderer", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 5, name: "renderer_properties", kind: "message", T: Struct },
+    { no: 10, name: "params", kind: "message", T: ComponentParam, repeated: true },
     { no: 8, name: "input", kind: "message", T: ComponentVariable, repeated: true },
     { no: 9, name: "output", kind: "message", T: ComponentVariable },
     { no: 6, name: "defined_in_canvas", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+    { no: 11, name: "condition_expression", kind: "scalar", T: 9 /* ScalarType.STRING */ },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): ComponentSpec {
@@ -5172,6 +5495,97 @@ export class ComponentVariable extends Message<ComponentVariable> {
 }
 
 /**
+ * ComponentParam declares a typed, validated parameter of a component.
+ *
+ * @generated from message rill.runtime.v1.ComponentParam
+ */
+export class ComponentParam extends Message<ComponentParam> {
+  /**
+   * Param name. Must be a valid identifier; referenced in templates as {{ .params.<name> }}.
+   *
+   * @generated from field: string name = 1;
+   */
+  name = "";
+
+  /**
+   * Param type. One of: "string", "number", "boolean", "metrics_view", "measure", "dimension", "time_dimension".
+   *
+   * @generated from field: string type = 2;
+   */
+  type = "";
+
+  /**
+   * Human-facing description of the param.
+   *
+   * @generated from field: string description = 3;
+   */
+  description = "";
+
+  /**
+   * If true, a canvas item referencing this component must bind a value for the param.
+   *
+   * @generated from field: bool required = 4;
+   */
+  required = false;
+
+  /**
+   * Default value used when the param is not bound. Mutually exclusive with required=true.
+   *
+   * @generated from field: google.protobuf.Value default = 5;
+   */
+  default?: Value;
+
+  /**
+   * For "measure", "dimension" and "time_dimension" params:
+   * the name of a sibling param of type "metrics_view" whose bound metrics view the field must belong to.
+   * May be omitted when exactly one "metrics_view" param is declared, in which case the parser fills it in.
+   *
+   * @generated from field: string metrics_view_param = 6;
+   */
+  metricsViewParam = "";
+
+  /**
+   * For scalar params: allowed values. Renders as a select input in visual editors.
+   *
+   * @generated from field: repeated google.protobuf.Value options = 7;
+   */
+  options: Value[] = [];
+
+  constructor(data?: PartialMessage<ComponentParam>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.ComponentParam";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "name", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "type", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "description", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 4, name: "required", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+    { no: 5, name: "default", kind: "message", T: Value },
+    { no: 6, name: "metrics_view_param", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 7, name: "options", kind: "message", T: Value, repeated: true },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): ComponentParam {
+    return new ComponentParam().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): ComponentParam {
+    return new ComponentParam().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): ComponentParam {
+    return new ComponentParam().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: ComponentParam | PlainMessage<ComponentParam> | undefined, b: ComponentParam | PlainMessage<ComponentParam> | undefined): boolean {
+    return proto3.util.equals(ComponentParam, a, b);
+  }
+}
+
+/**
  * @generated from message rill.runtime.v1.Canvas
  */
 export class Canvas extends Message<Canvas> {
@@ -5252,6 +5666,14 @@ export class CanvasSpec extends Message<CanvasSpec> {
    * @generated from field: uint32 gap_y = 10;
    */
   gapY = 0;
+
+  /**
+   * Size preset for the text of the canvas's components: "small", "medium", "large" or "xlarge".
+   * Empty means the default, "medium". A component's own "text_size" renderer property takes precedence.
+   *
+   * @generated from field: string text_size = 23;
+   */
+  textSize = "";
 
   /**
    * Name of the theme to use. Only one of theme and embedded_theme can be set.
@@ -5343,6 +5765,14 @@ export class CanvasSpec extends Message<CanvasSpec> {
   requiredFilters: string[] = [];
 
   /**
+   * Array of dimension names whose filter holds at most one value at a time.
+   * Selecting a value replaces the current one, and the filter cannot exclude values or match on text.
+   *
+   * @generated from field: repeated string single_select_filters = 22;
+   */
+  singleSelectFilters: string[] = [];
+
+  /**
    * Annotations are arbitrary key-value pairs that can be used to attach metadata to the canvas (e.g. used to mark personal canvases created by the admin server).
    *
    * @generated from field: map<string, string> annotations = 20;
@@ -5369,6 +5799,7 @@ export class CanvasSpec extends Message<CanvasSpec> {
     { no: 2, name: "max_width", kind: "scalar", T: 13 /* ScalarType.UINT32 */ },
     { no: 9, name: "gap_x", kind: "scalar", T: 13 /* ScalarType.UINT32 */ },
     { no: 10, name: "gap_y", kind: "scalar", T: 13 /* ScalarType.UINT32 */ },
+    { no: 23, name: "text_size", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 7, name: "theme", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 8, name: "embedded_theme", kind: "message", T: ThemeSpec },
     { no: 11, name: "time_ranges", kind: "message", T: ExploreTimeRange, repeated: true },
@@ -5381,6 +5812,7 @@ export class CanvasSpec extends Message<CanvasSpec> {
     { no: 6, name: "security_rules", kind: "message", T: SecurityRule, repeated: true },
     { no: 16, name: "pinned_filters", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
     { no: 19, name: "required_filters", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
+    { no: 22, name: "single_select_filters", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
     { no: 20, name: "annotations", kind: "map", K: 9 /* ScalarType.STRING */, V: {kind: "scalar", T: 9 /* ScalarType.STRING */} },
     { no: 21, name: "ai_prompts", kind: "message", T: AIPrompt, repeated: true },
   ]);
@@ -5469,7 +5901,7 @@ export class CanvasRow extends Message<CanvasRow> {
   heightUnit = "";
 
   /**
-   * Items to render in the row. Empty when the row is a tab group.
+   * Items to render in the row. Empty when the row is a tab group or a container.
    *
    * @generated from field: repeated rill.runtime.v1.CanvasItem items = 3;
    */
@@ -5477,11 +5909,27 @@ export class CanvasRow extends Message<CanvasRow> {
 
   /**
    * If set, this row renders a tab group instead of items.
-   * A row has either items or a tab_group, never both.
+   * A row has exactly one of items, tab_group or container.
    *
    * @generated from field: rill.runtime.v1.CanvasTabGroup tab_group = 4;
    */
   tabGroup?: CanvasTabGroup;
+
+  /**
+   * If set, this row is a container of rows instead of items.
+   * A row has exactly one of items, tab_group or container.
+   *
+   * @generated from field: rill.runtime.v1.CanvasContainer container = 6;
+   */
+  container?: CanvasContainer;
+
+  /**
+   * Templated boolean expression from the row's `if` property.
+   * The row (or tab group, or container) is only shown to viewers for whom it evaluates to true.
+   *
+   * @generated from field: string condition_expression = 5;
+   */
+  conditionExpression = "";
 
   constructor(data?: PartialMessage<CanvasRow>) {
     super();
@@ -5495,6 +5943,8 @@ export class CanvasRow extends Message<CanvasRow> {
     { no: 2, name: "height_unit", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 3, name: "items", kind: "message", T: CanvasItem, repeated: true },
     { no: 4, name: "tab_group", kind: "message", T: CanvasTabGroup },
+    { no: 6, name: "container", kind: "message", T: CanvasContainer },
+    { no: 5, name: "condition_expression", kind: "scalar", T: 9 /* ScalarType.STRING */ },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): CanvasRow {
@@ -5511,6 +5961,75 @@ export class CanvasRow extends Message<CanvasRow> {
 
   static equals(a: CanvasRow | PlainMessage<CanvasRow> | undefined, b: CanvasRow | PlainMessage<CanvasRow> | undefined): boolean {
     return proto3.util.equals(CanvasRow, a, b);
+  }
+}
+
+/**
+ * A named block of rows.
+ * It groups rows so they can be arranged, moved and conditioned together, and so viewer controls can apply to all of them.
+ * Viewers see its rows as plain rows, unless frame is set.
+ *
+ * @generated from message rill.runtime.v1.CanvasContainer
+ */
+export class CanvasContainer extends Message<CanvasContainer> {
+  /**
+   * Stable identifier of the container.
+   * Defaults to "container-<index>" if not provided in the canvas YAML.
+   *
+   * @generated from field: string name = 1;
+   */
+  name = "";
+
+  /**
+   * Rows in the container. These are always plain rows;
+   * a container never holds a tab group or another container.
+   *
+   * @generated from field: repeated rill.runtime.v1.CanvasRow rows = 2;
+   */
+  rows: CanvasRow[] = [];
+
+  /**
+   * Viewer controls that apply to every item in the container.
+   *
+   * @generated from field: repeated rill.runtime.v1.CanvasControl controls = 3;
+   */
+  controls: CanvasControl[] = [];
+
+  /**
+   * If true, viewers see a frame around the container's controls and rows.
+   *
+   * @generated from field: bool frame = 4;
+   */
+  frame = false;
+
+  constructor(data?: PartialMessage<CanvasContainer>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.CanvasContainer";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "name", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "rows", kind: "message", T: CanvasRow, repeated: true },
+    { no: 3, name: "controls", kind: "message", T: CanvasControl, repeated: true },
+    { no: 4, name: "frame", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): CanvasContainer {
+    return new CanvasContainer().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): CanvasContainer {
+    return new CanvasContainer().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): CanvasContainer {
+    return new CanvasContainer().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: CanvasContainer | PlainMessage<CanvasContainer> | undefined, b: CanvasContainer | PlainMessage<CanvasContainer> | undefined): boolean {
+    return proto3.util.equals(CanvasContainer, a, b);
   }
 }
 
@@ -5588,6 +6107,21 @@ export class CanvasTab extends Message<CanvasTab> {
    */
   rows: CanvasRow[] = [];
 
+  /**
+   * Templated boolean expression from the tab's `if` property.
+   * The tab is only shown to viewers for whom it evaluates to true.
+   *
+   * @generated from field: string condition_expression = 4;
+   */
+  conditionExpression = "";
+
+  /**
+   * Viewer controls that apply to every item in the tab.
+   *
+   * @generated from field: repeated rill.runtime.v1.CanvasControl controls = 5;
+   */
+  controls: CanvasControl[] = [];
+
   constructor(data?: PartialMessage<CanvasTab>) {
     super();
     proto3.util.initPartial(data, this);
@@ -5599,6 +6133,8 @@ export class CanvasTab extends Message<CanvasTab> {
     { no: 1, name: "name", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 2, name: "display_name", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 3, name: "rows", kind: "message", T: CanvasRow, repeated: true },
+    { no: 4, name: "condition_expression", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 5, name: "controls", kind: "message", T: CanvasControl, repeated: true },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): CanvasTab {
@@ -5637,6 +6173,14 @@ export class CanvasItem extends Message<CanvasItem> {
   definedInCanvas = false;
 
   /**
+   * Values bound to the referenced component's declared params.
+   * Only set for items that reference an externally defined component.
+   *
+   * @generated from field: google.protobuf.Struct params = 11;
+   */
+  params?: Struct;
+
+  /**
    * Width of the item. The unit is given in width_unit.
    *
    * @generated from field: optional uint32 width = 9;
@@ -5650,6 +6194,43 @@ export class CanvasItem extends Message<CanvasItem> {
    */
   widthUnit = "";
 
+  /**
+   * Templated boolean expression from the item's `if` property.
+   * The item is only shown to viewers for whom it evaluates to true.
+   *
+   * @generated from field: string condition_expression = 12;
+   */
+  conditionExpression = "";
+
+  /**
+   * Stable identifier of the item, used for URL state. Required when the item declares controls.
+   *
+   * @generated from field: string name = 13;
+   */
+  name = "";
+
+  /**
+   * Viewer controls that apply to this item only.
+   *
+   * @generated from field: repeated rill.runtime.v1.CanvasControl controls = 14;
+   */
+  controls: CanvasControl[] = [];
+
+  /**
+   * If true, the item ignores every control declared on its container or tab.
+   *
+   * @generated from field: bool ignore_all_controls = 15;
+   */
+  ignoreAllControls = false;
+
+  /**
+   * Names of the controls of its container or tab that the item ignores.
+   * A name that matches no control there has no effect.
+   *
+   * @generated from field: repeated string ignore_controls = 16;
+   */
+  ignoreControls: string[] = [];
+
   constructor(data?: PartialMessage<CanvasItem>) {
     super();
     proto3.util.initPartial(data, this);
@@ -5660,8 +6241,14 @@ export class CanvasItem extends Message<CanvasItem> {
   static readonly fields: FieldList = proto3.util.newFieldList(() => [
     { no: 1, name: "component", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 8, name: "defined_in_canvas", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+    { no: 11, name: "params", kind: "message", T: Struct },
     { no: 9, name: "width", kind: "scalar", T: 13 /* ScalarType.UINT32 */, opt: true },
     { no: 10, name: "width_unit", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 12, name: "condition_expression", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 13, name: "name", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 14, name: "controls", kind: "message", T: CanvasControl, repeated: true },
+    { no: 15, name: "ignore_all_controls", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+    { no: 16, name: "ignore_controls", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): CanvasItem {
@@ -5678,6 +6265,116 @@ export class CanvasItem extends Message<CanvasItem> {
 
   static equals(a: CanvasItem | PlainMessage<CanvasItem> | undefined, b: CanvasItem | PlainMessage<CanvasItem> | undefined): boolean {
     return proto3.util.equals(CanvasItem, a, b);
+  }
+}
+
+/**
+ * CanvasControl is a viewer-adjustable setting declared on an item, a container or a tab.
+ * It applies to the item it is declared on, or to every item in the container or tab it is declared on.
+ *
+ * @generated from message rill.runtime.v1.CanvasControl
+ */
+export class CanvasControl extends Message<CanvasControl> {
+  /**
+   * URL key of the control; unique within the list it is declared in.
+   *
+   * @generated from field: string name = 1;
+   */
+  name = "";
+
+  /**
+   * Kind of control. One of: "property", "filter", "time_range", "time_grain".
+   * Property controls can only be declared on an item.
+   *
+   * @generated from field: string kind = 2;
+   */
+  kind = "";
+
+  /**
+   * The renderer property path (property) or the dimension name (filter).
+   * Empty for time controls.
+   *
+   * @generated from field: string target = 3;
+   */
+  target = "";
+
+  /**
+   * Label shown next to the control.
+   *
+   * @generated from field: string label = 4;
+   */
+  label = "";
+
+  /**
+   * For a property control with one field: how viewers pick it. One of: "buttons", "dropdown".
+   * Empty means buttons for up to four options and a dropdown for more.
+   *
+   * @generated from field: string display = 9;
+   */
+  display = "";
+
+  /**
+   * Allowed values. For properties: field names. For time kinds: time ranges or grains.
+   * For filters: an optional fixed list; empty means the dimension's values are queried.
+   *
+   * @generated from field: repeated string options = 5;
+   */
+  options: string[] = [];
+
+  /**
+   * Default values. Empty means: the fields the item sets (property), no filter (filter), or inherit from the canvas (time).
+   *
+   * @generated from field: repeated string default = 6;
+   */
+  default: string[] = [];
+
+  /**
+   * For filters: if true, the default values are excluded instead of included.
+   *
+   * @generated from field: bool exclude = 8;
+   */
+  exclude = false;
+
+  /**
+   * Whether several values can be selected.
+   *
+   * @generated from field: bool multiple = 7;
+   */
+  multiple = false;
+
+  constructor(data?: PartialMessage<CanvasControl>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.CanvasControl";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "name", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "kind", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "target", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 4, name: "label", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 9, name: "display", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 5, name: "options", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
+    { no: 6, name: "default", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
+    { no: 8, name: "exclude", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+    { no: 7, name: "multiple", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): CanvasControl {
+    return new CanvasControl().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): CanvasControl {
+    return new CanvasControl().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): CanvasControl {
+    return new CanvasControl().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: CanvasControl | PlainMessage<CanvasControl> | undefined, b: CanvasControl | PlainMessage<CanvasControl> | undefined): boolean {
+    return proto3.util.equals(CanvasControl, a, b);
   }
 }
 
@@ -6301,6 +6998,21 @@ export class ConnectorSpec extends Message<ConnectorSpec> {
    */
   provisionArgs?: Struct;
 
+  /**
+   * Security rules that control which users may use the connector and, for MCP connectors, which of its tools.
+   * Parsed from the connector's "security" YAML block; currently only the "mcp" driver supports it.
+   *
+   * @generated from field: repeated rill.runtime.v1.SecurityRule security_rules = 8;
+   */
+  securityRules: SecurityRule[] = [];
+
+  /**
+   * AI agents that may use the connector's tools (MCP connectors only). Empty means all agents.
+   *
+   * @generated from field: repeated string agents = 9;
+   */
+  agents: string[] = [];
+
   constructor(data?: PartialMessage<ConnectorSpec>) {
     super();
     proto3.util.initPartial(data, this);
@@ -6314,6 +7026,8 @@ export class ConnectorSpec extends Message<ConnectorSpec> {
     { no: 4, name: "templated_properties", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
     { no: 5, name: "provision", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
     { no: 6, name: "provision_args", kind: "message", T: Struct },
+    { no: 8, name: "security_rules", kind: "message", T: SecurityRule, repeated: true },
+    { no: 9, name: "agents", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): ConnectorSpec {
@@ -6367,6 +7081,51 @@ export class ConnectorState extends Message<ConnectorState> {
 
   static equals(a: ConnectorState | PlainMessage<ConnectorState> | undefined, b: ConnectorState | PlainMessage<ConnectorState> | undefined): boolean {
     return proto3.util.equals(ConnectorState, a, b);
+  }
+}
+
+/**
+ * MCPTool describes a tool exposed by an external MCP server.
+ *
+ * @generated from message rill.runtime.v1.MCPTool
+ */
+export class MCPTool extends Message<MCPTool> {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name = "";
+
+  /**
+   * @generated from field: string description = 2;
+   */
+  description = "";
+
+  constructor(data?: PartialMessage<MCPTool>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.MCPTool";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "name", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "description", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): MCPTool {
+    return new MCPTool().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): MCPTool {
+    return new MCPTool().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): MCPTool {
+    return new MCPTool().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: MCPTool | PlainMessage<MCPTool> | undefined, b: MCPTool | PlainMessage<MCPTool> | undefined): boolean {
+    return proto3.util.equals(MCPTool, a, b);
   }
 }
 

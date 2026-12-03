@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 	"gocloud.dev/blob/fileblob"
+	"gocloud.dev/blob/memblob"
 )
 
 func TestDB(t *testing.T) {
@@ -601,6 +602,27 @@ func TestDiskCleanupOnFailures(t *testing.T) {
 	require.NoError(t, testDB.Close())
 }
 
+func TestWriteHandleClosedOnOpenFailure(t *testing.T) {
+	testDB, _, _ := prepareDB(t)
+	ctx := t.Context()
+
+	// A failing init query makes openDBAndAttach fail after the write handle is opened.
+	// The first failure warms up lazily opened file descriptors.
+	createFailing := func() {
+		_, err := testDB.CreateTableAsSelect(ctx, "test_table", "SELECT 1 AS id", &CreateTableOptions{InitQueries: []string{"SELEC 1"}})
+		require.ErrorContains(t, err, "syntax error")
+	}
+	createFailing()
+
+	fds := countOpenFDs(t)
+	for range 5 {
+		createFailing()
+	}
+	require.Equal(t, fds, countOpenFDs(t), "failed writes leaked file descriptors")
+
+	require.NoError(t, testDB.Close())
+}
+
 func prepareDB(t *testing.T) (db DB, localDir, remoteDir string) {
 	localDir = t.TempDir()
 	ctx := context.Background()
@@ -618,6 +640,15 @@ func prepareDB(t *testing.T) (db DB, localDir, remoteDir string) {
 	})
 	require.NoError(t, err)
 	return
+}
+
+func countOpenFDs(t *testing.T) int {
+	f, err := os.Open("/dev/fd")
+	require.NoError(t, err)
+	defer f.Close()
+	names, err := f.Readdirnames(-1)
+	require.NoError(t, err)
+	return len(names)
 }
 
 func verifyTable(t *testing.T, db DB, query string, data []testData) {
@@ -644,4 +675,101 @@ type testData struct {
 	ID      int    `db:"id"`
 	Country string `db:"country"`
 	City    string `db:"city"`
+}
+
+func TestTableNamesStayInLocalPath(t *testing.T) {
+	ctx := t.Context()
+	parent := t.TempDir()
+	localDir := filepath.Join(parent, "connector")
+	bucket, err := fileblob.OpenBucket(t.TempDir(), nil)
+	require.NoError(t, err)
+	db, err := NewDB(ctx, &DBOptions{
+		LocalPath:      localDir,
+		Remote:         bucket,
+		MemoryLimitGB:  2,
+		CPU:            1,
+		ReadWriteRatio: 0.5,
+		Logger:         zap.NewNop(),
+	})
+	require.NoError(t, err)
+	defer db.Close()
+
+	_, err = db.CreateTableAsSelect(ctx, "source", "SELECT 1 AS id, 'India' AS country", &CreateTableOptions{})
+	require.NoError(t, err)
+	_, err = db.CreateTableAsSelect(ctx, "source_view", "SELECT * FROM source", &CreateTableOptions{View: true})
+	require.NoError(t, err)
+
+	for _, name := range []string{"", ".", "..", "../escape", "../../escape", "a/b", `a\b`} {
+		_, err = db.CreateTableAsSelect(ctx, name, "SELECT 1 AS id", &CreateTableOptions{})
+		require.ErrorContains(t, err, "invalid table name", name)
+		_, err = db.CreateTableAsSelect(ctx, name, "SELECT 1 AS id", &CreateTableOptions{View: true})
+		require.ErrorContains(t, err, "invalid table name", name)
+		require.ErrorContains(t, db.RenameTable(ctx, "source", name), "invalid table name", name)
+		require.ErrorContains(t, db.RenameTable(ctx, "source_view", name), "invalid table name", name)
+		_, err = db.MutateTable(ctx, name, nil, func(ctx context.Context, conn *sqlx.Conn) error { return nil })
+		require.ErrorContains(t, err, "invalid table name", name)
+		require.ErrorContains(t, db.DropTable(ctx, name), "invalid table name", name)
+	}
+
+	// Nothing was written next to the connector's directory.
+	entries, err := os.ReadDir(parent)
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+	require.Equal(t, "connector", entries[0].Name())
+
+	// Table names that are not paths keep working, including ones with dots and spaces.
+	for _, name := range []string{"my model", "my.table", "..hidden", "a..b"} {
+		_, err = db.CreateTableAsSelect(ctx, name, "SELECT * FROM source", &CreateTableOptions{})
+		require.NoError(t, err)
+		verifyTable(t, db, fmt.Sprintf("SELECT id, country FROM %q", name), []testData{{ID: 1, Country: "India"}})
+	}
+	verifyTable(t, db, "SELECT id, country FROM source_view", []testData{{ID: 1, Country: "India"}})
+}
+
+func TestPullFromRemoteSkipsUnsafeTableNames(t *testing.T) {
+	ctx := t.Context()
+	parent := t.TempDir()
+	localDir := filepath.Join(parent, "connector")
+
+	// Object stores may return keys that resolve to parent directories.
+	// For example, GCS keys are unescaped when listed, so a directory named "__0x2e____0x2e__" is listed as "..".
+	bucket := memblob.OpenBucket(nil)
+	defer bucket.Close()
+	opts := &DBOptions{
+		LocalPath:      localDir,
+		Remote:         bucket,
+		MemoryLimitGB:  2,
+		CPU:            1,
+		ReadWriteRatio: 0.5,
+		Logger:         zap.NewNop(),
+	}
+
+	// Push a valid table to the remote, then drop the local copy so it's restored on open.
+	db, err := NewDB(ctx, opts)
+	require.NoError(t, err)
+	_, err = db.CreateTableAsSelect(ctx, "valid", "SELECT 1 AS id, 'India' AS country", &CreateTableOptions{})
+	require.NoError(t, err)
+	require.NoError(t, db.Close())
+	require.NoError(t, os.RemoveAll(localDir))
+
+	require.NoError(t, bucket.WriteAll(ctx, "mismatch/meta.json", []byte(`{"name":"../escape","version":"1","created_version":"1","type":"TABLE"}`), nil))
+	require.NoError(t, bucket.WriteAll(ctx, "mismatch/1/data.db", []byte("planted"), nil))
+	require.NoError(t, bucket.WriteAll(ctx, "../meta.json", []byte(`{"name":"..","version":"1","created_version":"1","type":"TABLE"}`), nil))
+	require.NoError(t, bucket.WriteAll(ctx, "../1/data.db", []byte("planted"), nil))
+	require.NoError(t, bucket.WriteAll(ctx, "ok/meta.json", []byte(`{"name":"ok","version":"../../escape","created_version":"1","type":"TABLE"}`), nil))
+	require.NoError(t, bucket.WriteAll(ctx, "ok/../../escape/data.db", []byte("planted"), nil))
+	require.NoError(t, bucket.WriteAll(ctx, "ok2/meta.json", []byte(`{"name":"ok2","version":"1","created_version":"1","type":"TABLE"}`), nil))
+	require.NoError(t, bucket.WriteAll(ctx, "ok2/1/../../../escape.txt", []byte("planted"), nil))
+
+	// The invalid entries are skipped and the valid table is restored.
+	db, err = NewDB(ctx, opts)
+	require.NoError(t, err)
+	verifyTable(t, db, "SELECT id, country FROM valid", []testData{{ID: 1, Country: "India"}})
+	require.NoError(t, db.Close())
+
+	// Nothing was written next to the connector's directory.
+	entries, err := os.ReadDir(parent)
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+	require.Equal(t, "connector", entries[0].Name())
 }

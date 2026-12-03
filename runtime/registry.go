@@ -395,6 +395,38 @@ func (r *registryCache) edit(ctx context.Context, inst *drivers.Instance, restar
 	return nil
 }
 
+// update applies fn to the instance as it is now and saves the result, all under the lock.
+// fn returns whether to restart the controller.
+// Use it instead of edit to change some fields of an instance:
+// edit saves a whole instance, so passing it a copy read earlier reverts the changes made to the instance since,
+// such as the project config that the project parser applies while a config reload is in flight.
+// fn must not call back into the registry.
+func (r *registryCache) update(ctx context.Context, instanceID string, fn func(inst *drivers.Instance) (restartController bool)) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	iwc, ok := r.instances[instanceID]
+	if !ok {
+		return fmt.Errorf("instance %q: %w", instanceID, drivers.ErrNotFound)
+	}
+
+	// Shallow clone for editing, since readers may hold the cached instance.
+	inst := *iwc.instance
+	restartController := fn(&inst)
+
+	err := r.store.EditInstance(ctx, &inst)
+	if err != nil {
+		return err
+	}
+
+	iwc.instance = &inst
+	if restartController {
+		r.restartController(iwc)
+	}
+
+	return nil
+}
+
 func (r *registryCache) delete(ctx context.Context, instanceID string) (chan struct{}, error) {
 	err := r.store.DeleteInstance(ctx, instanceID)
 	if err != nil {
@@ -464,30 +496,56 @@ func (r *registryCache) restartController(iwc *instanceWithController) {
 			// Start controller
 			iwc.logger.Debug("controller starting")
 			ctrl, err := NewController(iwc.ctx, r.rt, iwc.instanceID, iwc.logger, ac)
+			calledRun := false
 			if err == nil {
 				r.ensureProjectParser(iwc.ctx, iwc.instanceID, ctrl)
 
+				// Stop handing out the controller once it's about to close, so callers wait for its replacement.
+				// Doing it as soon as a restart is requested would deadlock callers on the controller's event loop,
+				// such as a subscriber that resolves security, since the replacement only starts once that loop exits.
+				ctrl.onClose = func() {
+					r.mu.Lock()
+					defer r.mu.Unlock()
+					if iwc.controller == ctrl && iwc.ready {
+						iwc.ready = false
+						iwc.readyCh = make(chan struct{})
+					}
+				}
+
 				r.mu.Lock()
 				iwc.controller = ctrl
-				iwc.ready = true
-				close(iwc.readyCh)
+				// If a restart was requested while the controller was created, its context is already cancelled,
+				// so readyCh stays open for the replacement.
+				if !iwc.reopen {
+					iwc.ready = true
+					close(iwc.readyCh)
+				}
 				r.mu.Unlock()
 
 				iwc.logger.Debug("controller ready")
 
+				// Run even if the context is cancelled, so the controller releases its catalog.
+				calledRun = true
 				err = ctrl.Run(iwc.ctx)
 			}
 
 			iwc.cancel() // Always ensure cleanup
 
 			r.mu.Lock()
-			attrs := []zapcore.Field{zap.Error(err), zap.Bool("reopen", iwc.reopen), zap.Bool("called_run", iwc.ready)}
+			attrs := []zapcore.Field{zap.Error(err), zap.Bool("reopen", iwc.reopen), zap.Bool("called_run", calledRun)}
 			r.mu.Unlock()
 
 			if errors.Is(err, iwc.ctx.Err()) {
 				iwc.logger.Debug("controller stopped", attrs...)
 			} else {
 				iwc.logger.Error("controller failed", attrs...)
+			}
+
+			if errors.Is(err, errReconcileHung) {
+				select {
+				case r.rt.fatalErr <- err:
+				default: // A fatal error is already pending
+				}
 			}
 
 			// When an instance is edited, connector config may have changed.

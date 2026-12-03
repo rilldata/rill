@@ -6,6 +6,7 @@ import {
   MeasureFilterOperation,
   MeasureFilterType,
 } from "@rilldata/web-common/features/dashboards/filters/measure-filters/measure-filter-options.ts";
+import { getMissingRequiredFilters } from "@rilldata/web-common/features/dashboards/filters/utils.ts";
 import { YAMLConfigProvider } from "@rilldata/web-common/features/dashboards/providers/YAMLConfigProvider.svelte.ts";
 import {
   createAndExpression,
@@ -163,7 +164,7 @@ describe("setUrlParams", () => {
   it("builds a dimension chip from a per metrics view param", () => {
     const filterManager = createFilterManager();
 
-    filterManager.setUrlParams(
+    filterManager.storeSync.setUrlParams(
       perMetricsViewParams({
         [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google')`,
       }),
@@ -185,7 +186,7 @@ describe("setUrlParams", () => {
   it("builds a measure chip from a having param", () => {
     const filterManager = createFilterManager();
 
-    filterManager.setUrlParams(
+    filterManager.storeSync.setUrlParams(
       perMetricsViewParams({
         [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} having (${AD_BIDS_IMPRESSIONS_MEASURE} gt 10)`,
       }),
@@ -230,7 +231,7 @@ describe("setUrlParams", () => {
       it(`builds a chip for the base measure from a ${suffix} filter`, () => {
         const filterManager = createFilterManager();
 
-        filterManager.setUrlParams(
+        filterManager.storeSync.setUrlParams(
           perMetricsViewParams({
             [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} having (${AD_BIDS_IMPRESSIONS_MEASURE}${suffix} gt ${paramValue})`,
           }),
@@ -266,7 +267,7 @@ describe("setUrlParams", () => {
       it(`writes a ${suffix} filter back to the param unchanged`, () => {
         const filterManager = createFilterManager();
         const param = `${AD_BIDS_DOMAIN_DIMENSION} having (${AD_BIDS_BID_PRICE_MEASURE}${suffix} GT ${paramValue})`;
-        filterManager.setUrlParams(
+        filterManager.storeSync.setUrlParams(
           perMetricsViewParams({ [AD_BIDS_METRICS_NAME]: param }),
         );
 
@@ -283,7 +284,7 @@ describe("setUrlParams", () => {
   it("reads an in-list filter back as in-list mode", () => {
     const filterManager = createFilterManager();
 
-    filterManager.setUrlParams(
+    filterManager.storeSync.setUrlParams(
       perMetricsViewParams({
         [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} IN LIST ('Google','Facebook')`,
       }),
@@ -300,7 +301,7 @@ describe("setUrlParams", () => {
   it("applies the singular param to every metrics view and shares one manager", () => {
     const filterManager = createFilterManager();
 
-    filterManager.setUrlParams(
+    filterManager.storeSync.setUrlParams(
       sharedParam(`${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google')`),
     );
 
@@ -328,7 +329,7 @@ describe("setUrlParams", () => {
         }).toString(),
       ),
     });
-    filterManager.setUrlParams(compressed);
+    filterManager.storeSync.setUrlParams(compressed);
 
     expect(names(filterManager.sortedFilterManagers.dimensions)).toEqual([
       AD_BIDS_PUBLISHER_DIMENSION,
@@ -348,7 +349,7 @@ describe("setUrlParams", () => {
       `${ExploreStateURLParams.Filters}.${AD_BIDS_MIRROR_METRICS_NAME}`,
       `${AD_BIDS_COUNTRY_DIMENSION} IN ('US')`,
     );
-    filterManager.setUrlParams(searchParams);
+    filterManager.storeSync.setUrlParams(searchParams);
 
     // The mirror reads its own param rather than the singular one. The two are then merged into
     // the one filter the chips edit, and each metrics view gets the part of it that it defines:
@@ -367,11 +368,41 @@ describe("setUrlParams", () => {
     ]);
   });
 
+  it("lets the per metrics view params override the singular one", () => {
+    const filterManager = createFilterManager();
+
+    // An embed host passes the legacy singular param, and the dashboard has since written its own
+    // per metrics view params. The latter are the newer state, so the singular param must not be
+    // ANDed in as a second condition on the same dimension: the chips cannot show that, and the
+    // two value sets together match nothing.
+    const searchParams = sharedParam(
+      `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google')`,
+    );
+    const ownParams = perMetricsViewParams({
+      [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Facebook')`,
+      [AD_BIDS_MIRROR_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Facebook')`,
+    });
+    ownParams.forEach((value, key) => searchParams.set(key, value));
+    filterManager.storeSync.setUrlParams(searchParams);
+
+    expect(filterManager.isComplexFilter).toBe(false);
+    expect(names(filterManager.sortedFilterManagers.dimensions)).toEqual([
+      AD_BIDS_PUBLISHER_DIMENSION,
+    ]);
+    expect(
+      filterManager.sortedFilterManagers.dimensions[0].selectedValues,
+    ).toEqual(["Facebook"]);
+    expect(filterManager.topLevelJoiner.param).toEqual({
+      [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Facebook')`,
+      [AD_BIDS_MIRROR_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Facebook')`,
+    });
+  });
+
   it("drops filters on identifiers the metrics view does not define", () => {
     const filterManager = createFilterManager();
 
     // `country` belongs to the mirror only, so AdBids cannot filter on it.
-    filterManager.setUrlParams(
+    filterManager.storeSync.setUrlParams(
       perMetricsViewParams({
         [AD_BIDS_METRICS_NAME]: `${AD_BIDS_COUNTRY_DIMENSION} IN ('US')`,
       }),
@@ -392,7 +423,7 @@ describe("setUrlParams", () => {
 
     // `domain` is AdBids only and `country` is mirror only, so the merged filter splits back into
     // one condition per metrics view.
-    filterManager.setUrlParams(
+    filterManager.storeSync.setUrlParams(
       perMetricsViewParams({
         [AD_BIDS_METRICS_NAME]: `${AD_BIDS_DOMAIN_DIMENSION} IN ('google.com')`,
         [AD_BIDS_MIRROR_METRICS_NAME]: `${AD_BIDS_COUNTRY_DIMENSION} IN ('US')`,
@@ -421,7 +452,7 @@ describe("setUrlParams", () => {
     const filterManager = createFilterManager();
 
     // `bid_price` on `domain` is AdBids only, `publisher_count` on `country` is mirror only.
-    filterManager.setUrlParams(
+    filterManager.storeSync.setUrlParams(
       perMetricsViewParams({
         [AD_BIDS_METRICS_NAME]: `${AD_BIDS_DOMAIN_DIMENSION} having (${AD_BIDS_BID_PRICE_MEASURE} gt 10)`,
         [AD_BIDS_MIRROR_METRICS_NAME]: `${AD_BIDS_COUNTRY_DIMENSION} having (${AD_BIDS_PUBLISHER_COUNT_MEASURE} lt 5)`,
@@ -447,7 +478,7 @@ describe("setUrlParams", () => {
   it("flags an OR filter as complex", () => {
     const filterManager = createFilterManager();
 
-    filterManager.setUrlParams(
+    filterManager.storeSync.setUrlParams(
       perMetricsViewParams({
         [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google') OR ${AD_BIDS_DOMAIN_DIMENSION} IN ('google.com')`,
       }),
@@ -459,7 +490,7 @@ describe("setUrlParams", () => {
   it("flags two filters on the same dimension as complex", () => {
     const filterManager = createFilterManager();
 
-    filterManager.setUrlParams(
+    filterManager.storeSync.setUrlParams(
       perMetricsViewParams({
         [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google') AND ${AD_BIDS_PUBLISHER_DIMENSION} NIN ('Facebook')`,
       }),
@@ -473,7 +504,7 @@ describe("setUrlParams", () => {
 
     // A single chip can only show one of the two, and editing it would leave the mirror on
     // `Facebook`, so the whole filter falls back to the read only advanced filter.
-    filterManager.setUrlParams(
+    filterManager.storeSync.setUrlParams(
       perMetricsViewParams({
         [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google')`,
         [AD_BIDS_MIRROR_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Facebook')`,
@@ -486,7 +517,7 @@ describe("setUrlParams", () => {
   it("does not flag the same filter in every metrics view as complex", () => {
     const filterManager = createFilterManager();
 
-    filterManager.setUrlParams(
+    filterManager.storeSync.setUrlParams(
       perMetricsViewParams({
         [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google')`,
         [AD_BIDS_MIRROR_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google')`,
@@ -503,7 +534,7 @@ describe("setUrlParams", () => {
     filterManager.addNewFilter(AD_BIDS_DOMAIN_DIMENSION);
     expect(filterManager.temporaryFilterName).toBe(AD_BIDS_DOMAIN_DIMENSION);
 
-    filterManager.setUrlParams(
+    filterManager.storeSync.setUrlParams(
       perMetricsViewParams({
         [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google')`,
       }),
@@ -516,10 +547,555 @@ describe("setUrlParams", () => {
   });
 });
 
+describe("single param form", () => {
+  function createSingleParamFilterManager(
+    yamlConfigProvider: YAMLConfigProvider = new YAMLConfigProvider(),
+  ) {
+    const { value, destroy } = createInEffectRoot(
+      () =>
+        new ExpressionFilterManager(
+          metricsViewsProvider,
+          yamlConfigProvider,
+          true,
+        ),
+    );
+    cleanups.push(destroy);
+    return value;
+  }
+
+  it("ignores per metrics view params", () => {
+    const filterManager = createSingleParamFilterManager();
+
+    // Explore only reads the singular param, so the chips must not pick up anything else.
+    filterManager.storeSync.setUrlParams(
+      perMetricsViewParams({
+        [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google')`,
+      }),
+    );
+
+    expect(filterManager.sortedFilterManagers.dimensions).toEqual([]);
+  });
+
+  it("reads and writes back the singular param", () => {
+    const filterManager = createSingleParamFilterManager();
+    const filter = `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google')`;
+
+    filterManager.storeSync.setUrlParams(sharedParam(filter));
+    expect(names(filterManager.sortedFilterManagers.dimensions)).toEqual([
+      AD_BIDS_PUBLISHER_DIMENSION,
+    ]);
+
+    const searchParams = new URLSearchParams();
+    filterManager.applyFilterToParams(searchParams);
+    expect(searchParams.toString()).toEqual(sharedParam(filter).toString());
+  });
+
+  it("keeps an explore's required and pinned chips through a clear and reports the required filter as missing", () => {
+    const yamlConfigProvider = new YAMLConfigProvider();
+    yamlConfigProvider.update({
+      pinnedFilters: [AD_BIDS_DOMAIN_DIMENSION],
+      requiredFilters: [AD_BIDS_PUBLISHER_DIMENSION],
+    });
+    const filterManager = createSingleParamFilterManager(yamlConfigProvider);
+    const missingRequiredFilters = () =>
+      getMissingRequiredFilters(
+        filterManager,
+        metricsViewsProvider,
+        yamlConfigProvider,
+      );
+
+    // Without a value for the required filter, the explore is not shown.
+    expect(missingRequiredFilters()).toEqual([AD_BIDS_PUBLISHER_DIMENSION]);
+
+    // The explore's default filter arrives through the singular param.
+    filterManager.storeSync.setUrlParams(
+      sharedParam(`${AD_BIDS_PUBLISHER_DIMENSION} IN ('Contoso')`),
+    );
+    expect(names(filterManager.sortedFilterManagers.dimensions)).toEqual([
+      AD_BIDS_PUBLISHER_DIMENSION,
+      AD_BIDS_DOMAIN_DIMENSION,
+    ]);
+    expect(missingRequiredFilters()).toEqual([]);
+
+    filterManager.clear();
+
+    // The chips stay, without a value, and the required filter is missing again.
+    expect(names(filterManager.sortedFilterManagers.dimensions)).toEqual([
+      AD_BIDS_PUBLISHER_DIMENSION,
+      AD_BIDS_DOMAIN_DIMENSION,
+    ]);
+    expect(filterManager.hasSomeFilter).toBe(false);
+    expect(missingRequiredFilters()).toEqual([AD_BIDS_PUBLISHER_DIMENSION]);
+  });
+});
+
+describe("metrics view names change", () => {
+  // These tests change the metrics views, so each gets its own provider.
+  async function createFilterManagerWithOwnProvider(
+    metricsViewNames: string[],
+  ) {
+    const provider = await createTestMetricsViewsProvider(metricsViewNames);
+    const { value, destroy } = createInEffectRoot(
+      () =>
+        new ExpressionFilterManager(provider.value, new YAMLConfigProvider()),
+    );
+    cleanups.push(() => {
+      destroy();
+      provider.value.cleanup();
+      provider.destroy();
+    });
+    return { provider: provider.value, filterManager: value };
+  }
+
+  it("queues params until the specs of the new metrics views load", async () => {
+    const { provider, filterManager } =
+      await createFilterManagerWithOwnProvider([AD_BIDS_METRICS_NAME]);
+    expect(filterManager.ready).toBe(true);
+
+    // A metrics view that is never mocked stays loading.
+    provider.setMetricsViewNames([AD_BIDS_METRICS_NAME, "missing_metrics"]);
+    expect(provider.specsReady).toBe(false);
+    expect(filterManager.ready).toBe(false);
+
+    filterManager.storeSync.setUrlParams(
+      sharedParam(`${AD_BIDS_DOMAIN_DIMENSION} IN ('google.com')`),
+    );
+    expect(filterManager.sortedFilterManagers.dimensions).toEqual([]);
+
+    provider.setMetricsViewNames([AD_BIDS_METRICS_NAME]);
+    expect(filterManager.ready).toBe(true);
+    expect(names(filterManager.sortedFilterManagers.dimensions)).toEqual([
+      AD_BIDS_DOMAIN_DIMENSION,
+    ]);
+  });
+
+  it("drops filters the new metrics views do not define", async () => {
+    const { provider, filterManager } =
+      await createFilterManagerWithOwnProvider([
+        AD_BIDS_METRICS_NAME,
+        AD_BIDS_MIRROR_METRICS_NAME,
+      ]);
+    filterManager.storeSync.setUrlParams(
+      sharedParam(
+        `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google') AND ${AD_BIDS_COUNTRY_DIMENSION} IN ('US')`,
+      ),
+    );
+    expect(names(filterManager.sortedFilterManagers.dimensions)).toEqual([
+      AD_BIDS_COUNTRY_DIMENSION,
+      AD_BIDS_PUBLISHER_DIMENSION,
+    ]);
+
+    const internalChanges: string[] = [];
+    cleanups.push(
+      filterManager.storeSync.on("internal-change", (params) =>
+        internalChanges.push(params.toString()),
+      ),
+    );
+
+    // Only the mirror defines country.
+    provider.setMetricsViewNames([AD_BIDS_METRICS_NAME]);
+    await new Promise<void>((resolve) => queueMicrotask(resolve));
+
+    expect(names(filterManager.sortedFilterManagers.dimensions)).toEqual([
+      AD_BIDS_PUBLISHER_DIMENSION,
+    ]);
+    expect(internalChanges).toEqual([
+      perMetricsViewParams({
+        [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google')`,
+      }).toString(),
+    ]);
+  });
+});
+
+describe("yaml config change", () => {
+  // A canvas applies its metrics views and then its config, both from the same ResolveCanvas
+  // response. When the metrics view specs are already loaded, applying the names parses the
+  // queued params right away, before the config is known.
+  it("adds required and pinned chips when the config lands after the params", async () => {
+    const provider = await createTestMetricsViewsProvider([
+      AD_BIDS_METRICS_NAME,
+    ]);
+    provider.value.setMetricsViewNames([]);
+    const yamlConfigProvider = new YAMLConfigProvider();
+    const { value: filterManager, destroy } = createInEffectRoot(
+      () => new ExpressionFilterManager(provider.value, yamlConfigProvider),
+    );
+    cleanups.push(() => {
+      destroy();
+      provider.value.cleanup();
+      provider.destroy();
+    });
+    expect(filterManager.ready).toBe(false);
+
+    // Queued until the specs are ready, which they are as soon as the names are applied.
+    filterManager.storeSync.setUrlParams(new URLSearchParams());
+    provider.value.setMetricsViewNames([AD_BIDS_METRICS_NAME]);
+    expect(filterManager.ready).toBe(true);
+    expect(filterManager.sortedFilterManagers.dimensions).toEqual([]);
+
+    yamlConfigProvider.update({
+      pinnedFilters: [AD_BIDS_PUBLISHER_DIMENSION, AD_BIDS_IMPRESSIONS_MEASURE],
+      requiredFilters: [AD_BIDS_DOMAIN_DIMENSION],
+    });
+
+    expect(names(filterManager.sortedFilterManagers.dimensions)).toEqual([
+      AD_BIDS_DOMAIN_DIMENSION,
+      AD_BIDS_PUBLISHER_DIMENSION,
+    ]);
+    expect(names(filterManager.sortedFilterManagers.measures)).toEqual([
+      AD_BIDS_IMPRESSIONS_MEASURE,
+    ]);
+    expect(exprOf(filterManager, AD_BIDS_METRICS_NAME)).toBeUndefined();
+  });
+
+  it("keeps the chips it has when the config is applied again", () => {
+    const yamlConfigProvider = new YAMLConfigProvider();
+    yamlConfigProvider.update({
+      pinnedFilters: [AD_BIDS_PUBLISHER_DIMENSION],
+      requiredFilters: [],
+    });
+    const filterManager = createFilterManager(yamlConfigProvider);
+    filterManager.storeSync.setUrlParams(
+      perMetricsViewParams({
+        [AD_BIDS_METRICS_NAME]: `${AD_BIDS_DOMAIN_DIMENSION} IN ('google.com')`,
+      }),
+    );
+    const chipsBefore = filterManager.sortedFilterManagers.dimensions;
+    expect(names(chipsBefore)).toEqual([
+      AD_BIDS_PUBLISHER_DIMENSION,
+      AD_BIDS_DOMAIN_DIMENSION,
+    ]);
+
+    yamlConfigProvider.update({
+      pinnedFilters: [AD_BIDS_PUBLISHER_DIMENSION],
+      requiredFilters: [],
+    });
+
+    const chipsAfter = filterManager.sortedFilterManagers.dimensions;
+    expect(chipsAfter.length).toBe(chipsBefore.length);
+    chipsAfter.forEach((chip, i) => expect(chip).toBe(chipsBefore[i]));
+  });
+
+  it("skips pinned filters the metrics views do not define", () => {
+    const yamlConfigProvider = new YAMLConfigProvider();
+    const filterManager = createFilterManager(yamlConfigProvider);
+
+    yamlConfigProvider.update({
+      pinnedFilters: ["not_a_field"],
+      requiredFilters: [],
+    });
+
+    expect(filterManager.sortedFilterManagers.dimensions).toEqual([]);
+    expect(filterManager.sortedFilterManagers.measures).toEqual([]);
+  });
+});
+
+describe("single-select filters", () => {
+  function createSingleSelectFilterManager() {
+    const yamlConfigProvider = new YAMLConfigProvider();
+    yamlConfigProvider.update({
+      singleSelectFilters: [AD_BIDS_PUBLISHER_DIMENSION],
+    });
+    return createFilterManager(yamlConfigProvider);
+  }
+
+  function publisherParam(filterManager: ExpressionFilterManager) {
+    const searchParams = new URLSearchParams();
+    filterManager.applyFilterToParams(searchParams);
+    return searchParams.get(
+      `${ExploreStateURLParams.Filters}.${AD_BIDS_METRICS_NAME}`,
+    );
+  }
+
+  it("replaces the value when another one is picked", () => {
+    const filterManager = createSingleSelectFilterManager();
+
+    filterManager.dimensionFilterAction(AD_BIDS_PUBLISHER_DIMENSION, (dfm) =>
+      dfm.toggleValue("Google", false),
+    );
+    filterManager.dimensionFilterAction(AD_BIDS_PUBLISHER_DIMENSION, (dfm) =>
+      dfm.toggleValue("Facebook", false),
+    );
+
+    expect(publisherParam(filterManager)).toEqual(
+      `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Facebook')`,
+    );
+  });
+
+  it("keeps one of the values appended at once and reports only that one", () => {
+    const filterManager = createSingleSelectFilterManager();
+
+    const added = filterManager.dimensionFilterAction(
+      AD_BIDS_PUBLISHER_DIMENSION,
+      (dfm) => dfm.appendSelectedValues(["Google", "Facebook"]),
+    );
+
+    expect(added).toEqual(["Facebook"]);
+    expect(publisherParam(filterManager)).toEqual(
+      `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Facebook')`,
+    );
+  });
+
+  it("narrows a param with several values, an exclude or a contains to one included value", () => {
+    const filterManager = createSingleSelectFilterManager();
+
+    filterManager.storeSync.setUrlParams(
+      perMetricsViewParams({
+        [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} NIN ('Google','Facebook')`,
+      }),
+    );
+    const dfm = filterManager.sortedFilterManagers.dimensions[0];
+    expect(dfm.exclude).toBe(false);
+    expect(dfm.selectedValues).toEqual(["Facebook"]);
+
+    filterManager.storeSync.setUrlParams(
+      perMetricsViewParams({
+        [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} LIKE '%oo%'`,
+      }),
+    );
+    expect(exprOf(filterManager, AD_BIDS_METRICS_NAME)).toBeUndefined();
+  });
+
+  it("leaves the other dimensions multi-select", () => {
+    const filterManager = createSingleSelectFilterManager();
+
+    filterManager.dimensionFilterAction(AD_BIDS_DOMAIN_DIMENSION, (dfm) =>
+      dfm.appendSelectedValues(["google.com", "facebook.com"]),
+    );
+
+    expect(
+      (
+        filterManager.filterManagersMap[
+          AD_BIDS_DOMAIN_DIMENSION
+        ] as DimensionFilterManager
+      ).selectedValues,
+    ).toEqual(["google.com", "facebook.com"]);
+  });
+
+  it("narrows the params when the config is loaded before them", () => {
+    const filterManager = createSingleSelectFilterManager();
+    const urlParams = perMetricsViewParams({
+      [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google','Facebook') AND ${AD_BIDS_DOMAIN_DIMENSION} IN ('google.com','facebook.com')`,
+    });
+
+    filterManager.storeSync.setUrlParams(urlParams);
+
+    // The params the next state change is compared against hold the value the chip shows.
+    expect(
+      filterManager.storeSync.searchParams?.get(
+        `${ExploreStateURLParams.Filters}.${AD_BIDS_METRICS_NAME}`,
+      ),
+    ).toEqual(
+      `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Facebook') AND ${AD_BIDS_DOMAIN_DIMENSION} IN ('google.com','facebook.com')`,
+    );
+    expect(
+      (
+        filterManager.filterManagersMap[
+          AD_BIDS_PUBLISHER_DIMENSION
+        ] as DimensionFilterManager
+      ).selectedValues,
+    ).toEqual(["Facebook"]);
+
+    // The same url again normalizes to the current params, so it is not parsed again.
+    const joinerBefore = filterManager.topLevelJoiner;
+    filterManager.storeSync.setUrlParams(urlParams);
+    expect(filterManager.topLevelJoiner).toBe(joinerBefore);
+  });
+
+  it("does not publish a param that already holds a single value", async () => {
+    const filterManager = createSingleSelectFilterManager();
+    const internalChange = vi.fn();
+    cleanups.push(
+      filterManager.storeSync.on("internal-change", internalChange),
+    );
+
+    filterManager.storeSync.setUrlParams(
+      perMetricsViewParams({
+        [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google')`,
+      }),
+    );
+    await Promise.resolve();
+
+    expect(internalChange).not.toHaveBeenCalled();
+  });
+
+  it("applies a config that only changes the single-select filters", () => {
+    const yamlConfigProvider = new YAMLConfigProvider();
+    yamlConfigProvider.update({ singleSelectFilters: [] });
+
+    yamlConfigProvider.update({
+      singleSelectFilters: [AD_BIDS_PUBLISHER_DIMENSION],
+    });
+
+    expect(
+      yamlConfigProvider.isSingleSelectFilter(AD_BIDS_PUBLISHER_DIMENSION),
+    ).toBe(true);
+  });
+
+  it("only treats the listed names as single-select", () => {
+    const yamlConfigProvider = new YAMLConfigProvider();
+    yamlConfigProvider.update({
+      singleSelectFilters: [AD_BIDS_PUBLISHER_DIMENSION],
+    });
+
+    expect(
+      yamlConfigProvider.isSingleSelectFilter(AD_BIDS_PUBLISHER_DIMENSION),
+    ).toBe(true);
+    // Inherited properties of a plain object must not match.
+    expect(yamlConfigProvider.isSingleSelectFilter("constructor")).toBe(false);
+    expect(yamlConfigProvider.isSingleSelectFilter("toString")).toBe(false);
+  });
+
+  it("narrows the filter and writes the param when the config lands after the params", async () => {
+    const yamlConfigProvider = new YAMLConfigProvider();
+    const filterManager = createFilterManager(yamlConfigProvider);
+    filterManager.storeSync.setUrlParams(
+      perMetricsViewParams({
+        [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google','Facebook')`,
+      }),
+    );
+    const notify = vi.fn();
+    const unsub = eventBus.on("notification", notify);
+    cleanups.push(unsub);
+
+    yamlConfigProvider.update({
+      singleSelectFilters: [AD_BIDS_PUBLISHER_DIMENSION],
+    });
+
+    expect(publisherParam(filterManager)).toEqual(
+      `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Facebook')`,
+    );
+    // `stateChanged` writes the param in a microtask.
+    await Promise.resolve();
+    expect(
+      filterManager.storeSync.searchParams?.get(
+        `${ExploreStateURLParams.Filters}.${AD_BIDS_METRICS_NAME}`,
+      ),
+    ).toEqual(`${AD_BIDS_PUBLISHER_DIMENSION} IN ('Facebook')`);
+    expect(notify).not.toHaveBeenCalled();
+  });
+});
+
+describe("exclude mode for a filter without values", () => {
+  function publisherParam(filterManager: ExpressionFilterManager) {
+    const searchParams = new URLSearchParams();
+    filterManager.applyFilterToParams(searchParams);
+    return searchParams.get(
+      `${ExploreStateURLParams.Filters}.${AD_BIDS_METRICS_NAME}`,
+    );
+  }
+
+  function toggleExclude(filterManager: ExpressionFilterManager) {
+    filterManager.dimensionFilterAction(AD_BIDS_PUBLISHER_DIMENSION, (dfm) =>
+      dfm.toggleExclude(),
+    );
+  }
+
+  function toggleValue(filterManager: ExpressionFilterManager, value: string) {
+    filterManager.dimensionFilterAction(AD_BIDS_PUBLISHER_DIMENSION, (dfm) =>
+      dfm.toggleValue(value, false),
+    );
+  }
+
+  it("applies exclude toggled before the first value is picked", () => {
+    const filterManager = createFilterManager();
+    filterManager.keepExcludeModeWhileEmpty(AD_BIDS_PUBLISHER_DIMENSION);
+
+    toggleExclude(filterManager);
+    expect(publisherParam(filterManager)).toBeNull();
+    expect(filterManager.isDimensionExcluded(AD_BIDS_PUBLISHER_DIMENSION)).toBe(
+      true,
+    );
+
+    toggleValue(filterManager, "Google");
+    expect(publisherParam(filterManager)).toEqual(
+      `${AD_BIDS_PUBLISHER_DIMENSION} NIN ('Google')`,
+    );
+  });
+
+  it("keeps exclude after the last value is removed", () => {
+    const filterManager = createFilterManager();
+    filterManager.keepExcludeModeWhileEmpty(AD_BIDS_PUBLISHER_DIMENSION);
+
+    toggleValue(filterManager, "Google");
+    toggleExclude(filterManager);
+    toggleValue(filterManager, "Google");
+    expect(publisherParam(filterManager)).toBeNull();
+    expect(filterManager.isDimensionExcluded(AD_BIDS_PUBLISHER_DIMENSION)).toBe(
+      true,
+    );
+
+    toggleValue(filterManager, "Facebook");
+    expect(publisherParam(filterManager)).toEqual(
+      `${AD_BIDS_PUBLISHER_DIMENSION} NIN ('Facebook')`,
+    );
+  });
+
+  it("starts a chip added from the filter bar in exclude", () => {
+    const filterManager = createFilterManager();
+    filterManager.keepExcludeModeWhileEmpty(AD_BIDS_PUBLISHER_DIMENSION);
+
+    toggleExclude(filterManager);
+    filterManager.addNewFilter(AD_BIDS_PUBLISHER_DIMENSION);
+    expect(filterManager.isDimensionExcluded(AD_BIDS_PUBLISHER_DIMENSION)).toBe(
+      true,
+    );
+
+    // The chip is dismissed without a value, so its empty manager stays until the next change.
+    toggleValue(filterManager, "Facebook");
+    expect(publisherParam(filterManager)).toEqual(
+      `${AD_BIDS_PUBLISHER_DIMENSION} NIN ('Facebook')`,
+    );
+  });
+
+  it("follows the mode committed from the chip", () => {
+    const filterManager = createFilterManager();
+    filterManager.keepExcludeModeWhileEmpty(AD_BIDS_PUBLISHER_DIMENSION);
+
+    toggleExclude(filterManager);
+    filterManager.addNewFilter(AD_BIDS_PUBLISHER_DIMENSION);
+    // The chip edits its manager directly.
+    const chipManager = filterManager.filterManagersMap[
+      AD_BIDS_PUBLISHER_DIMENSION
+    ] as DimensionFilterManager;
+    chipManager.setSelectedValues(["Google"], false);
+    expect(publisherParam(filterManager)).toEqual(
+      `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google')`,
+    );
+    chipManager.clear();
+    expect(filterManager.isDimensionExcluded(AD_BIDS_PUBLISHER_DIMENSION)).toBe(
+      false,
+    );
+
+    toggleValue(filterManager, "Facebook");
+    expect(publisherParam(filterManager)).toEqual(
+      `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Facebook')`,
+    );
+  });
+
+  it("forgets exclude once the view stops tracking it", () => {
+    const filterManager = createFilterManager();
+    const stopTracking = filterManager.keepExcludeModeWhileEmpty(
+      AD_BIDS_PUBLISHER_DIMENSION,
+    );
+
+    toggleExclude(filterManager);
+    stopTracking();
+    expect(filterManager.isDimensionExcluded(AD_BIDS_PUBLISHER_DIMENSION)).toBe(
+      false,
+    );
+
+    toggleValue(filterManager, "Google");
+    expect(publisherParam(filterManager)).toEqual(
+      `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google')`,
+    );
+  });
+});
+
 describe("applyFilterToParams", () => {
   it("writes a param per metrics view and drops the legacy singular one", () => {
     const filterManager = createFilterManager();
-    filterManager.setUrlParams(
+    filterManager.storeSync.setUrlParams(
       sharedParam(`${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google')`),
     );
 
@@ -540,7 +1116,7 @@ describe("applyFilterToParams", () => {
 
   it("leaves nothing behind once the filter is removed", () => {
     const filterManager = createFilterManager();
-    filterManager.setUrlParams(
+    filterManager.storeSync.setUrlParams(
       sharedParam(`${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google')`),
     );
     filterManager.sortedFilterManagers.dimensions[0].clear();
@@ -559,7 +1135,9 @@ describe("applyFilterToParams", () => {
       [AD_BIDS_METRICS_NAME]: `${AD_BIDS_DOMAIN_DIMENSION} IN ('google.com')`,
       [AD_BIDS_MIRROR_METRICS_NAME]: `${AD_BIDS_COUNTRY_DIMENSION} IN ('US')`,
     };
-    filterManager.setUrlParams(perMetricsViewParams(filterByMetricsView));
+    filterManager.storeSync.setUrlParams(
+      perMetricsViewParams(filterByMetricsView),
+    );
 
     const searchParams = new URLSearchParams();
     filterManager.applyFilterToParams(searchParams);
@@ -571,7 +1149,7 @@ describe("applyFilterToParams", () => {
 
   it("writes back a measure filter each metrics view holds on its own", () => {
     const filterManager = createFilterManager();
-    filterManager.setUrlParams(
+    filterManager.storeSync.setUrlParams(
       perMetricsViewParams({
         [AD_BIDS_METRICS_NAME]: `${AD_BIDS_DOMAIN_DIMENSION} having (${AD_BIDS_BID_PRICE_MEASURE} gt 10)`,
         [AD_BIDS_MIRROR_METRICS_NAME]: `${AD_BIDS_COUNTRY_DIMENSION} having (${AD_BIDS_PUBLISHER_COUNT_MEASURE} lt 5)`,
@@ -602,7 +1180,7 @@ describe("dimension params with a binary operator", () => {
   it("reads EQ as a single value selection and writes it back as IN", () => {
     const filterManager = createFilterManager();
 
-    filterManager.setUrlParams(
+    filterManager.storeSync.setUrlParams(
       perMetricsViewParams({
         [AD_BIDS_METRICS_NAME]: `${AD_BIDS_DOMAIN_DIMENSION} EQ 'google.com'`,
       }),
@@ -629,7 +1207,7 @@ describe("dimension params with a binary operator", () => {
   it("reads NEQ as an excluded single value selection and writes it back as NIN", () => {
     const filterManager = createFilterManager();
 
-    filterManager.setUrlParams(
+    filterManager.storeSync.setUrlParams(
       perMetricsViewParams({
         [AD_BIDS_METRICS_NAME]: `${AD_BIDS_DOMAIN_DIMENSION} NEQ 'google.com'`,
       }),
@@ -674,7 +1252,7 @@ describe("dimension params with a binary operator", () => {
       `${AD_BIDS_DOMAIN_DIMENSION} EQ 'google.com' AND ${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google')`,
     );
 
-    filterManager.setUrlParams(
+    filterManager.storeSync.setUrlParams(
       perMetricsViewParams({ [AD_BIDS_METRICS_NAME]: param }),
     );
 
@@ -694,7 +1272,7 @@ describe("dimension params with a binary operator", () => {
   it("keeps an operator the chips cannot show and flags the filter as complex", () => {
     const filterManager = createFilterManager();
 
-    filterManager.setUrlParams(
+    filterManager.storeSync.setUrlParams(
       perMetricsViewParams({
         [AD_BIDS_METRICS_NAME]: `${AD_BIDS_DOMAIN_DIMENSION} GT 'g' AND ${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google')`,
       }),
@@ -722,7 +1300,7 @@ describe("dimension params with a binary operator", () => {
 
   it("keeps the operator through the dropdown clone and drops it once the chip is edited", () => {
     const filterManager = createFilterManager();
-    filterManager.setUrlParams(
+    filterManager.storeSync.setUrlParams(
       perMetricsViewParams({
         [AD_BIDS_METRICS_NAME]: `${AD_BIDS_DOMAIN_DIMENSION} LTE 'g'`,
       }),
@@ -754,7 +1332,7 @@ describe("setExprForMetricsView / setParamForMetricsView", () => {
   it("sets the filter for one metrics view without touching the others", () => {
     const filterManager = createFilterManager();
 
-    filterManager.setUrlParams(
+    filterManager.storeSync.setUrlParams(
       sharedParam(`${AD_BIDS_DOMAIN_DIMENSION} IN ('google.com')`),
     );
     filterManager.setParamForMetricsView(
@@ -838,7 +1416,7 @@ describe("setExprForMetricsView / setParamForMetricsView", () => {
   it("clears the filter for a metrics view when given no expression", () => {
     const filterManager = createFilterManager();
 
-    filterManager.setUrlParams(
+    filterManager.storeSync.setUrlParams(
       perMetricsViewParams({
         [AD_BIDS_METRICS_NAME]: `${AD_BIDS_DOMAIN_DIMENSION} IN ('google.com')`,
         [AD_BIDS_MIRROR_METRICS_NAME]: `${AD_BIDS_COUNTRY_DIMENSION} IN ('US')`,
@@ -854,30 +1432,83 @@ describe("setExprForMetricsView / setParamForMetricsView", () => {
 });
 
 describe("chip order", () => {
-  it("leads with required filters, then pinned, then the param filters by name", () => {
+  it("shows pinned chips in the order of the pinned list, then the param filters by name", () => {
     const yamlConfigProvider = new YAMLConfigProvider();
-    yamlConfigProvider.requiredFilters = { [AD_BIDS_DOMAIN_DIMENSION]: true };
-    yamlConfigProvider.pinnedFilters = { [AD_BIDS_PUBLISHER_DIMENSION]: true };
+    yamlConfigProvider.pinnedFilters = [
+      AD_BIDS_PUBLISHER_DIMENSION,
+      AD_BIDS_DOMAIN_DIMENSION,
+    ];
     const filterManager = createFilterManager(yamlConfigProvider);
 
-    filterManager.setUrlParams(
+    filterManager.storeSync.setUrlParams(
       perMetricsViewParams({
-        [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google') AND ${AD_BIDS_DOMAIN_DIMENSION} IN ('google.com')`,
+        [AD_BIDS_METRICS_NAME]: `${AD_BIDS_DOMAIN_DIMENSION} IN ('google.com')`,
         [AD_BIDS_MIRROR_METRICS_NAME]: `${AD_BIDS_COUNTRY_DIMENSION} IN ('US')`,
       }),
     );
 
     expect(names(filterManager.sortedFilterManagers.dimensions)).toEqual([
+      AD_BIDS_PUBLISHER_DIMENSION,
       AD_BIDS_DOMAIN_DIMENSION,
+      AD_BIDS_COUNTRY_DIMENSION,
+    ]);
+  });
+
+  it("leads with the required filters that are not pinned, in the order of the required list", () => {
+    const yamlConfigProvider = new YAMLConfigProvider();
+    yamlConfigProvider.requiredFilters = [
+      AD_BIDS_PUBLISHER_DIMENSION,
+      AD_BIDS_DOMAIN_DIMENSION,
+    ];
+    yamlConfigProvider.pinnedFilters = [AD_BIDS_COUNTRY_DIMENSION];
+    const filterManager = createFilterManager(yamlConfigProvider);
+
+    expect(names(filterManager.sortedFilterManagers.dimensions)).toEqual([
+      AD_BIDS_PUBLISHER_DIMENSION,
+      AD_BIDS_DOMAIN_DIMENSION,
+      AD_BIDS_COUNTRY_DIMENSION,
+    ]);
+  });
+
+  it("places a filter that is both required and pinned by the pinned list", () => {
+    const yamlConfigProvider = new YAMLConfigProvider();
+    yamlConfigProvider.requiredFilters = [AD_BIDS_DOMAIN_DIMENSION];
+    yamlConfigProvider.pinnedFilters = [
+      AD_BIDS_PUBLISHER_DIMENSION,
+      AD_BIDS_DOMAIN_DIMENSION,
+    ];
+    const filterManager = createFilterManager(yamlConfigProvider);
+
+    expect(names(filterManager.sortedFilterManagers.dimensions)).toEqual([
+      AD_BIDS_PUBLISHER_DIMENSION,
+      AD_BIDS_DOMAIN_DIMENSION,
+    ]);
+  });
+
+  it("moves a filter pinned in the editor after the pinned ones", () => {
+    const yamlConfigProvider = new YAMLConfigProvider();
+    yamlConfigProvider.pinnedFilters = [AD_BIDS_PUBLISHER_DIMENSION];
+    const filterManager = createFilterManager(yamlConfigProvider);
+
+    filterManager.storeSync.setUrlParams(
+      perMetricsViewParams({
+        [AD_BIDS_METRICS_NAME]: `${AD_BIDS_DOMAIN_DIMENSION} IN ('google.com')`,
+        [AD_BIDS_MIRROR_METRICS_NAME]: `${AD_BIDS_COUNTRY_DIMENSION} IN ('US')`,
+      }),
+    );
+    yamlConfigProvider.togglePinnedFilter(AD_BIDS_COUNTRY_DIMENSION);
+
+    expect(names(filterManager.sortedFilterManagers.dimensions)).toEqual([
       AD_BIDS_PUBLISHER_DIMENSION,
       AD_BIDS_COUNTRY_DIMENSION,
+      AD_BIDS_DOMAIN_DIMENSION,
     ]);
   });
 
   it("gives required and pinned filters a chip without a value", () => {
     const yamlConfigProvider = new YAMLConfigProvider();
-    yamlConfigProvider.requiredFilters = { [AD_BIDS_DOMAIN_DIMENSION]: true };
-    yamlConfigProvider.pinnedFilters = { [AD_BIDS_IMPRESSIONS_MEASURE]: true };
+    yamlConfigProvider.requiredFilters = [AD_BIDS_DOMAIN_DIMENSION];
+    yamlConfigProvider.pinnedFilters = [AD_BIDS_IMPRESSIONS_MEASURE];
     const filterManager = createFilterManager(yamlConfigProvider);
 
     expect(names(filterManager.sortedFilterManagers.dimensions)).toEqual([
@@ -894,7 +1525,7 @@ describe("chip order", () => {
 
   it("skips required filters that no metrics view defines", () => {
     const yamlConfigProvider = new YAMLConfigProvider();
-    yamlConfigProvider.requiredFilters = { not_a_field: true };
+    yamlConfigProvider.requiredFilters = ["not_a_field"];
     const filterManager = createFilterManager(yamlConfigProvider);
 
     expect(filterManager.sortedFilterManagers.dimensions).toEqual([]);
@@ -904,7 +1535,7 @@ describe("chip order", () => {
   it("sorts the param measures by name", () => {
     const filterManager = createFilterManager();
 
-    filterManager.setUrlParams(
+    filterManager.storeSync.setUrlParams(
       perMetricsViewParams({
         [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} having (${AD_BIDS_IMPRESSIONS_MEASURE} gt 10) AND ${AD_BIDS_DOMAIN_DIMENSION} having (${AD_BIDS_BID_PRICE_MEASURE} lt 2)`,
       }),
@@ -919,7 +1550,7 @@ describe("chip order", () => {
   it("keys filterManagersMap by chip name", () => {
     const filterManager = createFilterManager();
 
-    filterManager.setUrlParams(
+    filterManager.storeSync.setUrlParams(
       perMetricsViewParams({
         [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google') AND ${AD_BIDS_DOMAIN_DIMENSION} having (${AD_BIDS_BID_PRICE_MEASURE} lt 2)`,
       }),
@@ -977,7 +1608,7 @@ describe("addNewFilter", () => {
   it("does not duplicate a chip the param already covers", () => {
     const filterManager = createFilterManager();
 
-    filterManager.setUrlParams(
+    filterManager.storeSync.setUrlParams(
       perMetricsViewParams({
         [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google')`,
       }),
@@ -1027,7 +1658,7 @@ describe("dimensionFilterAction", () => {
   it("reuses the manager the param created", () => {
     const filterManager = createFilterManager();
 
-    filterManager.setUrlParams(
+    filterManager.storeSync.setUrlParams(
       perMetricsViewParams({
         [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google')`,
       }),
@@ -1049,18 +1680,17 @@ describe("dimensionFilterAction", () => {
   it("returns the callback result", () => {
     const filterManager = createFilterManager();
 
-    // The callback return type is `any`, hence the cast.
     const result = filterManager.dimensionFilterAction(
       AD_BIDS_PUBLISHER_DIMENSION,
       (manager) => manager.selectedValues.length,
-    ) as number;
+    );
 
     expect(result).toBe(0);
   });
 
   it("does nothing for a measure or an unknown name", () => {
     const filterManager = createFilterManager();
-    filterManager.setUrlParams(
+    filterManager.storeSync.setUrlParams(
       perMetricsViewParams({
         [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} having (${AD_BIDS_IMPRESSIONS_MEASURE} gt 10)`,
       }),
@@ -1097,12 +1727,7 @@ describe("dimensionFilterAction", () => {
       AD_BIDS_PUBLISHER_DIMENSION,
       (manager) => manager.toggleValue("Google", false),
     );
-    expect(
-      filterManager.sortedFilterManagers.dimensions[0],
-    ).not.toBeUndefined();
-    expect(
-      filterManager.sortedFilterManagers.dimensions[0].selectedValues,
-    ).toEqual([]);
+    expect(filterManager.sortedFilterManagers.dimensions[0]).toBeUndefined();
 
     filterManager.dimensionFilterAction(
       AD_BIDS_PUBLISHER_DIMENSION,
@@ -1122,7 +1747,7 @@ describe("dimensionFilterAction", () => {
   describe("with a Contains filter applied", () => {
     function createWithContainsFilter() {
       const filterManager = createFilterManager();
-      filterManager.setUrlParams(
+      filterManager.storeSync.setUrlParams(
         perMetricsViewParams({
           [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} LIKE '%oo%'`,
         }),
@@ -1161,7 +1786,7 @@ describe("dimensionFilterAction", () => {
 
     it("toggleValue keeps exclude when converting", () => {
       const filterManager = createFilterManager();
-      filterManager.setUrlParams(
+      filterManager.storeSync.setUrlParams(
         perMetricsViewParams({
           [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} NLIKE '%oo%'`,
         }),
@@ -1219,7 +1844,7 @@ describe("clear", () => {
   it("removes every chip and the temporary filter", () => {
     const filterManager = createFilterManager();
 
-    filterManager.setUrlParams(
+    filterManager.storeSync.setUrlParams(
       perMetricsViewParams({
         [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google')`,
         [AD_BIDS_MIRROR_METRICS_NAME]: `${AD_BIDS_COUNTRY_DIMENSION} IN ('US')`,
@@ -1235,12 +1860,32 @@ describe("clear", () => {
     expect(filterManager.sortedFilterManagers.measures).toEqual([]);
   });
 
+  it("resets the complex flag", () => {
+    const filterManager = createFilterManager();
+
+    // A top level OR has no chip, so the bar shows the read only advanced filter.
+    filterManager.storeSync.setUrlParams(
+      perMetricsViewParams({
+        [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google') OR ${AD_BIDS_DOMAIN_DIMENSION} IN ('google.com')`,
+      }),
+    );
+    expect(filterManager.isComplexFilter).toBe(true);
+
+    filterManager.clear();
+
+    // The navigation after a clear does not parse the params again, so `clear` resets the flag itself.
+    expect(filterManager.isComplexFilter).toBe(false);
+    expect(filterManager.topLevelJoiner.expr).toEqual({});
+    expect(filterManager.sortedFilterManagers.dimensions).toEqual([]);
+    expect(filterManager.sortedFilterManagers.measures).toEqual([]);
+  });
+
   it("keeps the required and pinned chips", () => {
     const yamlConfigProvider = new YAMLConfigProvider();
-    yamlConfigProvider.requiredFilters = { [AD_BIDS_DOMAIN_DIMENSION]: true };
+    yamlConfigProvider.requiredFilters = [AD_BIDS_DOMAIN_DIMENSION];
     const filterManager = createFilterManager(yamlConfigProvider);
 
-    filterManager.setUrlParams(
+    filterManager.storeSync.setUrlParams(
       perMetricsViewParams({
         [AD_BIDS_METRICS_NAME]: `${AD_BIDS_DOMAIN_DIMENSION} IN ('google.com')`,
       }),
@@ -1259,7 +1904,7 @@ describe("clear", () => {
 describe("getOtherDimensionsFilter", () => {
   function setupThreeDimensions() {
     const filterManager = createFilterManager();
-    filterManager.setUrlParams(
+    filterManager.storeSync.setUrlParams(
       perMetricsViewParams({
         [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google') AND ${AD_BIDS_DOMAIN_DIMENSION} IN ('google.com')`,
         [AD_BIDS_MIRROR_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google') AND ${AD_BIDS_COUNTRY_DIMENSION} IN ('US')`,
@@ -1302,7 +1947,7 @@ describe("getOtherDimensionsFilter", () => {
   it("returns undefined when no other dimension is filtered", () => {
     const filterManager = createFilterManager();
 
-    filterManager.setUrlParams(
+    filterManager.storeSync.setUrlParams(
       perMetricsViewParams({
         [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google')`,
       }),
@@ -1320,7 +1965,7 @@ describe("getOtherDimensionsFilter", () => {
 describe("createLocalFilterStore", () => {
   it("scopes a new manager to a single metrics view and shares the yaml config", async () => {
     const yamlConfigProvider = new YAMLConfigProvider();
-    // The local store builds its own MetricsViewsProvider, which calls createQuery,
+    // MetricsViewsProvider calls createQuery,
     // so it has to be created inside a component rather than a bare effect root.
     const rendered = renderInRuntimeContext(({ runtimeClient }) => {
       const provider = new MetricsViewsProvider(runtimeClient, [
@@ -1334,7 +1979,9 @@ describe("createLocalFilterStore", () => {
       return {
         provider,
         filterManager,
-        local: filterManager.createLocalFilterStore(AD_BIDS_METRICS_NAME),
+        local: filterManager.createLocalFilterStore(
+          new MetricsViewsProvider(runtimeClient, [AD_BIDS_METRICS_NAME]),
+        ),
       };
     });
     cleanups.push(() => {
@@ -1354,10 +2001,12 @@ describe("createLocalFilterStore", () => {
     expect(local.yamlConfigProvider).toBe(yamlConfigProvider);
 
     // The mirror-only dimension is out of scope for the local store.
-    local.setUrlParams(sharedParam(`${AD_BIDS_COUNTRY_DIMENSION} IN ('US')`));
+    local.storeSync.setUrlParams(
+      sharedParam(`${AD_BIDS_COUNTRY_DIMENSION} IN ('US')`),
+    );
     expect(local.sortedFilterManagers.dimensions).toEqual([]);
 
-    local.setUrlParams(
+    local.storeSync.setUrlParams(
       sharedParam(`${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google')`),
     );
     expect(names(local.sortedFilterManagers.dimensions)).toEqual([
@@ -1374,7 +2023,7 @@ describe("exprByMetricsView", () => {
   it("builds an expression per metrics view", () => {
     const filterManager = createFilterManager();
 
-    filterManager.setUrlParams(
+    filterManager.storeSync.setUrlParams(
       perMetricsViewParams({
         [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google') AND ${AD_BIDS_DOMAIN_DIMENSION} IN ('google.com')`,
         [AD_BIDS_MIRROR_METRICS_NAME]: `${AD_BIDS_COUNTRY_DIMENSION} IN ('US')`,
@@ -1398,7 +2047,7 @@ describe("exprByMetricsView", () => {
   it("omits metrics views with no filter", () => {
     const filterManager = createFilterManager();
 
-    filterManager.setUrlParams(
+    filterManager.storeSync.setUrlParams(
       perMetricsViewParams({
         [AD_BIDS_METRICS_NAME]: `${AD_BIDS_DOMAIN_DIMENSION} IN ('google.com')`,
       }),
@@ -1438,7 +2087,7 @@ describe("exprByMetricsView", () => {
   it("mirrors exprByMetricsView into the svelte 4 store", () => {
     const filterManager = createFilterManager();
 
-    filterManager.setUrlParams(
+    filterManager.storeSync.setUrlParams(
       perMetricsViewParams({
         [AD_BIDS_METRICS_NAME]: `${AD_BIDS_DOMAIN_DIMENSION} IN ('google.com')`,
       }),
@@ -1465,7 +2114,7 @@ describe("filter-changed", () => {
 
   it("reports a chip edit with no source", () => {
     const filterManager = createFilterManager();
-    filterManager.setUrlParams(
+    filterManager.storeSync.setUrlParams(
       perMetricsViewParams({
         [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google')`,
       }),
@@ -1523,7 +2172,7 @@ describe("filter-changed", () => {
 
   it("reports clear with no source", () => {
     const filterManager = createFilterManager();
-    filterManager.setUrlParams(
+    filterManager.storeSync.setUrlParams(
       perMetricsViewParams({
         [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google')`,
       }),
@@ -1539,7 +2188,7 @@ describe("filter-changed", () => {
     const filterManager = createFilterManager();
     const sources = recordSources(filterManager);
 
-    filterManager.setUrlParams(
+    filterManager.storeSync.setUrlParams(
       perMetricsViewParams({
         [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google') AND ${AD_BIDS_PUBLISHER_DIMENSION} having (${AD_BIDS_IMPRESSIONS_MEASURE} gt 10)`,
       }),

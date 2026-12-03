@@ -5,6 +5,11 @@ import {
 } from "@rilldata/web-common/runtime-client";
 import { getValuesInExpression } from "../stores/filter-utils";
 import {
+  getDimensionEntriesForPath,
+  getRowHeaderKey,
+  getRowLevelKeys,
+} from "./pivot-row-levels";
+import {
   buildPivotFilter,
   getValuesForFlatTable,
   isTimeDimension,
@@ -30,26 +35,22 @@ export interface PivotRowSelectionState {
 }
 
 /**
- * Returns the raw dimension values for a row, including time dimensions.
- * Shared by getDimensionValuesForRow (which filters out time) and
- * getFiltersForRowHeader (which passes entries to buildPivotFilter).
+ * Returns the raw dimension name/value entries for a row, including time
+ * dimensions. Shared by getDimensionValuesForRow (which filters out time) and
+ * getFiltersForRowHeader (which passes entries to buildPivotFilter). The
+ * measure level of a pivot with measures on rows has no dimension and is
+ * left out.
  */
-function getRawRowValues(
+function getRawRowEntries(
   config: PivotDataStoreConfig,
   rowId: string,
   tableData: PivotDataRow[],
-): string[] {
-  const { rowDimensionNames, measureNames, isFlat } = config;
-  const hasTotalsRow =
-    config.pivot?.showTotalsRow !== false && measureNames.length > 0;
-  return isFlat
-    ? getValuesForFlatTable(tableData, rowDimensionNames, rowId, hasTotalsRow)
-    : getValuesForExpandedKey(
-        tableData,
-        rowDimensionNames,
-        rowId,
-        hasTotalsRow,
-      );
+): Array<{ name: string; value: string }> {
+  const { rowDimensionNames, isFlat } = config;
+  const values = isFlat
+    ? getValuesForFlatTable(tableData, rowDimensionNames, rowId)
+    : getValuesForExpandedKey(tableData, getRowLevelKeys(config), rowId);
+  return getDimensionEntriesForPath(config, values);
 }
 
 /**
@@ -62,13 +63,8 @@ export function getDimensionValuesForRow(
   rowId: string,
   tableData: PivotDataRow[],
 ): Array<{ dimensionName: string; value: string }> {
-  const values = getRawRowValues(config, rowId, tableData);
-
-  return values
-    .map((value, index) => ({
-      dimensionName: config.rowDimensionNames[index],
-      value,
-    }))
+  return getRawRowEntries(config, rowId, tableData)
+    .map(({ name, value }) => ({ dimensionName: name, value }))
     .filter(
       ({ dimensionName }) =>
         !isTimeDimension(dimensionName, config.time.timeDimension),
@@ -77,7 +73,7 @@ export function getDimensionValuesForRow(
 
 /**
  * Like getDimensionValuesForRow but reads values directly from a PivotDataRow
- * instead of using positional rowId indexing. Stable across sorting.
+ * instead of resolving a rowId against the table data.
  */
 export function getDimensionValuesFromRowData(
   config: PivotDataStoreConfig,
@@ -180,12 +176,15 @@ export function computePivotRowSelection(
       depth?: number,
       parentRows?: PivotDataRow[],
     ) => {
-      // In nested mode, all rows store their value under rowDimensions[0]
-      // but the actual dimension is rowDimensionNames[depth]. When depth
-      // is provided, use it for correct dimension mapping.
+      // In nested mode, all rows store their value under the row header key
+      // (the first row dimension) but the actual dimension is the one of the
+      // row's depth. When depth is provided, use it for correct dimension
+      // mapping. The measure level of a pivot with measures on rows has no
+      // dimension, so a measure row is never selected.
       if (depth !== undefined && !config.isFlat) {
-        const firstDim = config.rowDimensionNames[0];
+        const firstDim = getRowHeaderKey(config);
         const actualDim = config.rowDimensionNames[depth];
+        if (firstDim === undefined || actualDim === undefined) return false;
         const raw = rowData[firstDim];
         if (raw === undefined) return false;
         const value = raw === null ? null : String(raw);
@@ -235,12 +234,7 @@ export function getFiltersForRowHeader(
   rowId: string,
   tableData: PivotDataRow[],
 ): PivotFilter {
-  const values = getRawRowValues(config, rowId, tableData);
-  const dimEntries = values.map((value, index) => ({
-    name: config.rowDimensionNames[index],
-    value,
-  }));
-  return buildPivotFilter(config, dimEntries);
+  return buildPivotFilter(config, getRawRowEntries(config, rowId, tableData));
 }
 
 /**

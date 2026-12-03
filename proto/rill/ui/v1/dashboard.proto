@@ -65,6 +65,12 @@ message DashboardState {
     PIVOT_TOTALS_ROW_POSITION_BOTTOM = 2;
   }
 
+  enum PivotTimeColumnOrder {
+    PIVOT_TIME_COLUMN_ORDER_UNSPECIFIED = 0;
+    PIVOT_TIME_COLUMN_ORDER_ASC = 1;
+    PIVOT_TIME_COLUMN_ORDER_DESC = 2;
+  }
+
   enum ActivePage {
     ACTIVE_PAGE_UNSPECIFIED = 0;
     ACTIVE_PAGE_DEFAULT = 1;
@@ -159,6 +165,8 @@ message DashboardState {
   optional bool pivot_show_totals_row = 43;
   // Where the totals row is pinned (top by default, or bottom).
   optional PivotTotalsRowPosition pivot_totals_row_position = 46;
+  // Order of the time values pivoted into columns (oldest first by default, or newest first).
+  optional PivotTimeColumnOrder pivot_time_column_order = 47;
 
   // List of all dimensions selected for rows
   repeated PivotElement pivot_row_all_dimensions = 35;
@@ -192,6 +200,8 @@ message PivotElement {
   oneof element {
     rill.runtime.v1.TimeGrain pivot_time_dimension = 1;
     string pivot_dimension = 2;
+    // A measure placed in the pivot rows, which puts the measures on rows.
+    string pivot_measure = 3;
   }
 }
 

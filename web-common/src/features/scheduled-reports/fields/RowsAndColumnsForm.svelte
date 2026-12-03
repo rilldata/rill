@@ -24,6 +24,27 @@
   );
   $: ({ displayMap, allowedRows, allowedColumns } = $fieldsForExplore ?? {});
 
+  // Keep these below the store reads above: Svelte orders `$:` statements by
+  // the variables they assign, and a `$store` read doesn't count, so a
+  // statement reading `displayMap` above them would run before the store is set.
+  // Measures are one axis of the pivot: once a measure is in one zone, the other zone takes none.
+  $: measuresInRows = rows.some((r) => displayMap?.[r]?.type === "measure");
+  $: measuresInColumns = columns.some(
+    (c) => displayMap?.[c]?.type === "measure",
+  );
+  $: allowedRowFields =
+    allowedRows?.filter(
+      (r) =>
+        !selectedFields.has(r) &&
+        !(measuresInColumns && displayMap[r]?.type === "measure"),
+    ) ?? [];
+  $: allowedColumnFields =
+    allowedColumns?.filter(
+      (c) =>
+        !selectedFields.has(c) &&
+        !(measuresInRows && displayMap[c]?.type === "measure"),
+    ) ?? [];
+
   $: hasSomeRow = rows.length > 0;
   // If there are some rows then we need force measures last.
   // So we need to disable drag drop and sort existing columns.
@@ -32,14 +53,18 @@
 
   $: hasColumnErrors = Boolean(columnErrors?._errors?.length);
 
+  // Measures are the innermost level of the pivot, after the dimensions: in
+  // the rows always, and in the columns once there are rows.
+  function withMeasuresLast(fields: string[]) {
+    const isMeasure = (field: string) => displayMap[field]?.type === "measure";
+    return [
+      ...fields.filter((field) => !isMeasure(field)),
+      ...fields.filter(isMeasure),
+    ];
+  }
+
   function sortColumnsMeasuresLast() {
-    const newColumns = [...columns];
-    newColumns.sort((a, b) => {
-      const aIsMeasure = displayMap[a]?.type === "measure";
-      const bIsMeasure = displayMap[b]?.type === "measure";
-      return !aIsMeasure && bIsMeasure ? -1 : 1;
-    });
-    columns = newColumns;
+    columns = withMeasuresLast(columns);
   }
 
   function handleColumnUpdate(newColumns: string[]) {
@@ -51,10 +76,10 @@
 {#if displayMap}
   <FieldList
     bind:fields={rows}
-    allowedFields={allowedRows.filter((r) => !selectedFields.has(r))}
+    allowedFields={allowedRowFields}
     {displayMap}
     label={m.report_form_rows()}
-    onUpdate={(newRows) => (rows = newRows)}
+    onUpdate={(newRows) => (rows = withMeasuresLast(newRows))}
   >
     <div slot="empty-fields" class="text-fg-secondary">
       {m.report_form_no_rows_selected()}
@@ -63,7 +88,7 @@
 
   <FieldList
     bind:fields={columns}
-    allowedFields={allowedColumns.filter((r) => !selectedFields.has(r))}
+    allowedFields={allowedColumnFields}
     {displayMap}
     label={m.report_form_columns()}
     disableDragDrop={disableColumnDragDrop}
@@ -73,7 +98,10 @@
       slot="empty-fields"
       class={hasColumnErrors ? "text-red-600" : "text-fg-secondary"}
     >
-      {m.report_form_must_select_one_column()}
+      <!-- With the measures in the rows, the pivot needs no column. -->
+      {measuresInRows
+        ? m.report_form_no_columns_selected()
+        : m.report_form_must_select_one_column()}
     </div>
   </FieldList>
 {/if}

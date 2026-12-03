@@ -25,8 +25,8 @@ import {
   type MetricsViewSpecMeasure,
   type V1MetricsViewAggregationResponseDataItem,
 } from "@rilldata/web-common/runtime-client";
-import type { CreateQueryResult } from "@tanstack/svelte-query";
 import type { Color } from "chroma-js";
+import type { Readable } from "svelte/store";
 import type { ColorScheme } from "vega";
 import type { TimeUnit } from "vega-lite/types_unstable/timeunit.js";
 
@@ -86,10 +86,15 @@ export type ChartType =
   | "combo_chart"
   | "scatter_plot";
 
-export type ChartDataQuery = CreateQueryResult<
-  V1MetricsViewAggregationResponse,
-  Error
->;
+/**
+ * A chart's data query combined with the queries it waits on; see `combineChartDataQuery`.
+ * `isFetching` stays true until the data query has run, unless the spec keeps it from running.
+ */
+export type ChartDataQuery = Readable<{
+  data: V1MetricsViewAggregationResponse | undefined;
+  isFetching: boolean;
+  error: Error | null;
+}>;
 
 export type ChartFieldsMap = Record<
   string,
@@ -107,6 +112,12 @@ export type ChartDataResult = {
   domainValues?: ChartDomainValues;
   isDarkMode: boolean;
   hasComparison?: boolean;
+  /**
+   * Multiplier for the chart's font sizes. The renderer multiplies the fixed
+   * font sizes in the spec, so builders only need it where they measure text
+   * or write a size as an expression.
+   */
+  textScale?: number;
 };
 
 export interface ChartDomainValues {
@@ -198,6 +209,9 @@ export interface CommonChartProperties {
   // Ad-hoc measures derived from existing measures via an arithmetic
   // expression; measure fields may name them.
   adhoc_measures?: EphemeralMeasureSpec[];
+  // Measures to request with `exact: true`. Not a YAML property: injected by
+  // the surface that renders the chart from the viewer's exact selection.
+  exact_measures?: string[];
   tooltip?: FieldConfig;
   vl_config?: string;
 }

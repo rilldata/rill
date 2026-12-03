@@ -2,17 +2,19 @@ import { getProtoFromDashboardState } from "@rilldata/web-common/features/dashbo
 import { metricsExplorerStore } from "@rilldata/web-common/features/dashboards/stores/dashboard-stores";
 import type { ExploreState } from "@rilldata/web-common/features/dashboards/stores/explore-state";
 import {
+  AD_BIDS_COUNTRY_DIMENSION,
   AD_BIDS_DIMENSION_TABLE_PRESET,
+  AD_BIDS_DOMAIN_DIMENSION,
   AD_BIDS_EXPLORE,
   AD_BIDS_EXPLORE_INIT,
   AD_BIDS_EXPLORE_NAME,
+  AD_BIDS_IMPRESSIONS_MEASURE,
   AD_BIDS_METRICS_3_MEASURES_DIMENSIONS_WITH_TIME,
   AD_BIDS_METRICS_VIEW,
   AD_BIDS_NAME,
   AD_BIDS_PIVOT_PRESET,
   AD_BIDS_PRESET,
   AD_BIDS_PUBLISHER_DIMENSION,
-  AD_BIDS_TIME_DIMENSION_DETAILS_PRESET,
   AD_BIDS_TIME_RANGE_SUMMARY,
 } from "@rilldata/web-common/features/dashboards/stores/test-data/data";
 import { getInitExploreStateForTest } from "@rilldata/web-common/features/dashboards/stores/test-data/helpers";
@@ -32,8 +34,10 @@ import {
   AD_BIDS_OPEN_DOM_DIMENSION_TABLE,
   AD_BIDS_OPEN_DOMAIN_BID_PRICE_PIVOT,
   AD_BIDS_OPEN_IMP_TDD,
+  AD_BIDS_OPEN_MEASURES_ON_ROWS_PIVOT,
   AD_BIDS_OPEN_PIVOT_WITH_ALL_FIELDS,
   AD_BIDS_OPEN_PUB_DIMENSION_TABLE,
+  AD_BIDS_PIVOT_TIME_COLUMNS_NEWEST_FIRST,
   AD_BIDS_PIVOT_TOTALS_ROW_AT_BOTTOM,
   AD_BIDS_SET_ALL_TIME_RANGE_FILTER,
   AD_BIDS_SET_DOMAIN_COMPARE_DIMENSION,
@@ -42,6 +46,7 @@ import {
   AD_BIDS_SET_MINUTE_TIME_GRAIN,
   AD_BIDS_SET_P4W_TIME_RANGE_FILTER,
   AD_BIDS_SET_P7D_TIME_RANGE_FILTER,
+  AD_BIDS_SET_PIVOT_MEASURES_ON_COLUMNS,
   AD_BIDS_SET_PIVOT_ROW_LIMIT_10,
   AD_BIDS_SET_PIVOT_ROW_LIMIT_50,
   AD_BIDS_SET_PIVOT_ROW_LIMIT_UNLIMITED,
@@ -51,6 +56,7 @@ import {
   AD_BIDS_SET_PUBLISHER_COMPARE_DIMENSION,
   AD_BIDS_SET_TIME_DIMENSION_OFFSET,
   AD_BIDS_SET_TIME_DIMENSION_PRIMARY,
+  AD_BIDS_SET_HIGHLIGHTED_TIME_RANGE,
   AD_BIDS_SORT_ASC_BY_BID_PRICE,
   AD_BIDS_SORT_ASC_BY_IMPRESSIONS,
   AD_BIDS_SORT_BY_DELTA_ABS_VALUE,
@@ -77,7 +83,6 @@ import {
 import { getTimeControlState } from "@rilldata/web-common/features/dashboards/time-controls/time-control-store";
 import { getCleanedUrlParamsForGoto } from "@rilldata/web-common/features/dashboards/url-state/convert-partial-explore-state-to-url-params";
 import { getRillDefaultExploreUrlParams } from "@rilldata/web-common/features/dashboards/url-state/get-rill-default-explore-url-params";
-import { getDefaultExplorePreset } from "@rilldata/web-common/features/dashboards/url-state/getDefaultExplorePreset";
 import {
   applyURLToExploreState,
   getCleanMetricsExploreForAssertion,
@@ -95,7 +100,6 @@ import {
 } from "@rilldata/web-common/runtime-client";
 import { get } from "svelte/store";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { convertURLSearchParamsToExploreState } from "./convertURLSearchParamsToExploreState";
 
 vi.stubEnv("TZ", "UTC");
 
@@ -110,7 +114,8 @@ const TestCases: {
   mutations: TestDashboardMutation[];
   preset?: V1ExplorePreset;
   expectedSearch: string;
-  // This is to assert edge case when some state gets populated from timeControlStore
+  // State restored from the legacy protobuf state that differs from the state it was made from.
+  // The legacy state is converted to url params, so it is held to the same validation as a url.
   extraExploreState?: Partial<ExploreState>;
   // Mainly tests that close certain views.
   // Closing view would retain some state of the old view in protobuf state
@@ -139,7 +144,7 @@ const TestCases: {
       AD_BIDS_SET_P4W_TIME_RANGE_FILTER,
       AD_BIDS_SET_KATHMANDU_TIMEZONE,
     ],
-    expectedSearch: "tr=P4W&tz=Asia%2FKathmandu&grain=week",
+    expectedSearch: "tr=P4W&tz=Asia%2FKathmandu",
   },
   {
     title: "Time range with preset and state matching preset",
@@ -149,7 +154,7 @@ const TestCases: {
     ],
     preset: AD_BIDS_PRESET,
     expectedSearch:
-      "tr=P7D&tz=Asia%2FKathmandu&compare_tr=rill-PW&grain=day&measures=impressions&dims=publisher&sort_type=percent&sort_dir=ASC",
+      "tr=P7D&tz=Asia%2FKathmandu&compare_tr=rill-PW&measures=impressions&dims=publisher&sort_type=percent&sort_dir=ASC",
     extraExploreState: {
       selectedComparisonTimeRange: {
         name: "rill-PP",
@@ -161,7 +166,7 @@ const TestCases: {
     mutations: [AD_BIDS_SET_P4W_TIME_RANGE_FILTER, AD_BIDS_SET_LA_TIMEZONE],
     preset: AD_BIDS_PRESET,
     expectedSearch:
-      "tr=P4W&tz=America%2FLos_Angeles&compare_tr=rill-PP&grain=week&measures=impressions&dims=publisher&sort_type=percent&sort_dir=ASC",
+      "tr=P4W&tz=America%2FLos_Angeles&compare_tr=rill-PP&measures=impressions&dims=publisher&sort_type=percent&sort_dir=ASC",
     extraExploreState: {
       selectedComparisonTimeRange: {
         name: "rill-PP",
@@ -173,14 +178,14 @@ const TestCases: {
     mutations: [AD_BIDS_SET_ALL_TIME_RANGE_FILTER],
     preset: AD_BIDS_PRESET,
     expectedSearch:
-      "tr=inf&tz=Asia%2FKathmandu&grain=day&measures=impressions&dims=publisher&sort_type=percent&sort_dir=ASC",
+      "tr=inf&tz=Asia%2FKathmandu&measures=impressions&dims=publisher&sort_type=percent&sort_dir=ASC",
   },
   {
-    title: "Time range with preset and ALL_TIME selected",
+    title: "Time range with preset and rill time comparison",
     mutations: [AD_BIDS_SET_PREVIOUS_WEEK_RILL_TIME_COMPARE_TIME_RANGE_FILTER],
     preset: AD_BIDS_PRESET,
     expectedSearch:
-      "tr=P7D&tz=Asia%2FKathmandu&compare_tr=7D+offset+-7D&grain=day&measures=impressions&dims=publisher&sort_type=percent&sort_dir=ASC",
+      "tr=P7D&tz=Asia%2FKathmandu&compare_tr=-14D+to+-7D&measures=impressions&dims=publisher&sort_type=percent&sort_dir=ASC",
   },
 
   {
@@ -189,7 +194,7 @@ const TestCases: {
       AD_BIDS_SET_P4W_TIME_RANGE_FILTER,
       AD_BIDS_SET_PREVIOUS_WEEK_COMPARE_TIME_RANGE_FILTER,
     ],
-    expectedSearch: "tr=P4W&compare_tr=rill-PW&grain=week",
+    expectedSearch: "tr=P4W&compare_tr=rill-PW",
   },
   {
     title: "Time range comparison with preset and state matching preset",
@@ -199,7 +204,7 @@ const TestCases: {
     ],
     preset: AD_BIDS_PRESET,
     expectedSearch:
-      "tr=P7D&tz=Asia%2FKathmandu&compare_tr=rill-PP&grain=day&measures=impressions&dims=publisher&sort_type=percent&sort_dir=ASC",
+      "tr=P7D&tz=Asia%2FKathmandu&compare_tr=rill-PP&measures=impressions&dims=publisher&sort_type=percent&sort_dir=ASC",
   },
   {
     title: "Time range comparison with preset and state not matching preset",
@@ -209,7 +214,7 @@ const TestCases: {
     ],
     preset: AD_BIDS_PRESET,
     expectedSearch:
-      "tr=P4W&tz=Asia%2FKathmandu&compare_tr=rill-PW&grain=week&measures=impressions&dims=publisher&sort_type=percent&sort_dir=ASC",
+      "tr=P4W&tz=Asia%2FKathmandu&compare_tr=rill-PW&measures=impressions&dims=publisher&sort_type=percent&sort_dir=ASC",
   },
   {
     title: "Time range comparison enable and disable",
@@ -220,7 +225,7 @@ const TestCases: {
     ],
     preset: AD_BIDS_PRESET,
     expectedSearch:
-      "tr=P4W&tz=Asia%2FKathmandu&grain=week&measures=impressions&dims=publisher&sort_type=percent&sort_dir=ASC",
+      "tr=P4W&tz=Asia%2FKathmandu&measures=impressions&dims=publisher&sort_type=percent&sort_dir=ASC",
     legacyNotSupported: true,
   },
   {
@@ -230,7 +235,7 @@ const TestCases: {
       timeRange: "P9D",
       comparisonMode: V1ExploreComparisonMode.EXPLORE_COMPARISON_MODE_TIME,
     },
-    expectedSearch: "tr=P9D&grain=day",
+    expectedSearch: "tr=P9D",
     legacyNotSupported: true,
   },
 
@@ -273,6 +278,13 @@ const TestCases: {
     ],
     expectedSearch:
       "measures=impressions%2Cpublisher_count&dims=publisher%2Ccountry",
+    // A list of dimensions in the url does not take time dimensions.
+    extraExploreState: {
+      visibleDimensions: [
+        AD_BIDS_PUBLISHER_DIMENSION,
+        AD_BIDS_COUNTRY_DIMENSION,
+      ],
+    },
   },
   {
     title:
@@ -286,6 +298,14 @@ const TestCases: {
     ],
     expectedSearch:
       "measures=impressions%2Cpublisher_count%2Cbid_price&dims=publisher%2Ccountry%2Cdomain",
+    // A list of dimensions in the url does not take time dimensions.
+    extraExploreState: {
+      visibleDimensions: [
+        AD_BIDS_PUBLISHER_DIMENSION,
+        AD_BIDS_COUNTRY_DIMENSION,
+        AD_BIDS_DOMAIN_DIMENSION,
+      ],
+    },
   },
   {
     title:
@@ -300,7 +320,7 @@ const TestCases: {
     ],
     preset: AD_BIDS_PRESET,
     expectedSearch:
-      "tr=P7D&tz=Asia%2FKathmandu&compare_tr=rill-PP&grain=day&measures=impressions&dims=publisher&sort_type=percent&sort_dir=ASC",
+      "tr=P7D&tz=Asia%2FKathmandu&compare_tr=rill-PP&measures=impressions&dims=publisher&sort_type=percent&sort_dir=ASC",
   },
   {
     title:
@@ -312,7 +332,7 @@ const TestCases: {
     ],
     preset: AD_BIDS_PRESET,
     expectedSearch:
-      "tr=P7D&tz=Asia%2FKathmandu&compare_tr=rill-PP&grain=day&measures=impressions%2Cbid_price&dims=publisher%2Cdomain&sort_type=percent&sort_dir=ASC",
+      "tr=P7D&tz=Asia%2FKathmandu&compare_tr=rill-PP&measures=impressions%2Cbid_price&dims=publisher%2Cdomain&sort_type=percent&sort_dir=ASC",
   },
   {
     title: "Show and hide measures/dimensions",
@@ -324,6 +344,16 @@ const TestCases: {
     ],
     expectedSearch:
       "measures=bid_price%2Cpublisher_count%2Cimpressions&dims=domain%2Ccountry%2Cpublisher&sort_by=bid_price",
+    extraExploreState: {
+      // The legacy state keeps the leaderboard measure from before the toggle, which the sort is corrected to.
+      leaderboardSortByMeasureName: AD_BIDS_IMPRESSIONS_MEASURE,
+      // A list of dimensions in the url does not take time dimensions.
+      visibleDimensions: [
+        AD_BIDS_DOMAIN_DIMENSION,
+        AD_BIDS_COUNTRY_DIMENSION,
+        AD_BIDS_PUBLISHER_DIMENSION,
+      ],
+    },
   },
 
   {
@@ -345,7 +375,7 @@ const TestCases: {
     mutations: [AD_BIDS_SORT_BY_PERCENT_VALUE, AD_BIDS_SORT_ASC_BY_IMPRESSIONS],
     preset: AD_BIDS_PRESET,
     expectedSearch:
-      "tr=P7D&tz=Asia%2FKathmandu&compare_tr=rill-PP&grain=day&measures=impressions&dims=publisher&sort_type=percent&sort_dir=ASC",
+      "tr=P7D&tz=Asia%2FKathmandu&compare_tr=rill-PP&measures=impressions&dims=publisher&sort_type=percent&sort_dir=ASC",
   },
   {
     title:
@@ -356,7 +386,12 @@ const TestCases: {
     ],
     preset: AD_BIDS_PRESET,
     expectedSearch:
-      "tr=P7D&tz=Asia%2FKathmandu&compare_tr=rill-PP&grain=day&measures=impressions&dims=publisher&sort_by=bid_price&sort_type=delta_abs&leaderboard_measures=bid_price",
+      "tr=P7D&tz=Asia%2FKathmandu&compare_tr=rill-PP&measures=impressions&dims=publisher&sort_by=bid_price&sort_type=delta_abs&leaderboard_measures=bid_price",
+    // The sort measure is hidden, which the url parser drops.
+    extraExploreState: {
+      leaderboardSortByMeasureName: AD_BIDS_IMPRESSIONS_MEASURE,
+      leaderboardMeasureNames: [AD_BIDS_IMPRESSIONS_MEASURE],
+    },
   },
   {
     title: "Leaderboard configs with multiple measures",
@@ -417,22 +452,6 @@ const TestCases: {
     expectedSearch: "",
   },
   {
-    title:
-      "Time dimensional details with preset and has time dimensional details in state same as presets",
-    mutations: [AD_BIDS_OPEN_IMP_TDD],
-    preset: AD_BIDS_TIME_DIMENSION_DETAILS_PRESET,
-    expectedSearch: "view=tdd&measure=impressions&chart_type=stacked_bar",
-  },
-  {
-    title:
-      "Time dimensional details with preset and has time dimensional details in state different than presets",
-    mutations: [AD_BIDS_CLOSE_TDD],
-    preset: AD_BIDS_TIME_DIMENSION_DETAILS_PRESET,
-    expectedSearch: "chart_type=stacked_bar",
-    legacyNotSupported: true,
-  },
-
-  {
     title: "Pivot with no preset and has pivot in state",
     mutations: [
       AD_BIDS_OPEN_PIVOT_WITH_ALL_FIELDS,
@@ -450,6 +469,21 @@ const TestCases: {
     ],
     expectedSearch: "",
     legacyNotSupported: true,
+  },
+  {
+    title: "Pivot with measures on rows",
+    mutations: [AD_BIDS_OPEN_MEASURES_ON_ROWS_PIVOT],
+    expectedSearch:
+      "view=pivot&rows=domain%2Cimpressions%2Cbid_price&cols=time.day&sort_by=&table_mode=nest",
+  },
+  {
+    title: "Pivot with measures moved back to the columns",
+    mutations: [
+      AD_BIDS_OPEN_MEASURES_ON_ROWS_PIVOT,
+      AD_BIDS_SET_PIVOT_MEASURES_ON_COLUMNS,
+    ],
+    expectedSearch:
+      "view=pivot&rows=domain&cols=time.day%2Cimpressions%2Cbid_price&sort_by=&table_mode=nest",
   },
   {
     title: "Pivot with no preset, toggle pivot to flat mode",
@@ -524,6 +558,15 @@ const TestCases: {
     legacyNotSupported: true,
   },
   {
+    title: "Pivot with time columns newest first",
+    mutations: [
+      AD_BIDS_OPEN_PIVOT_WITH_ALL_FIELDS,
+      AD_BIDS_PIVOT_TIME_COLUMNS_NEWEST_FIRST,
+    ],
+    expectedSearch:
+      "view=pivot&rows=publisher%2Ctime.hour&cols=domain%2Ctime.day%2Cimpressions&sort_by=&table_mode=nest&time_column_order=desc",
+  },
+  {
     title: "Pivot with valid row limit in preset",
     mutations: [
       AD_BIDS_OPEN_DOMAIN_BID_PRICE_PIVOT,
@@ -552,6 +595,14 @@ const TestCases: {
       AD_BIDS_SET_TIME_DIMENSION_PRIMARY,
     ],
     expectedSearch: "",
+    legacyNotSupported: true,
+  },
+
+  {
+    title: "Highlighted time range",
+    mutations: [AD_BIDS_SET_HIGHLIGHTED_TIME_RANGE],
+    expectedSearch:
+      "highlighted_tr=2022-03-02T00%3A00%3A00.000Z%2C2022-03-03T00%3A00%3A00.000Z",
     legacyNotSupported: true,
   },
 
@@ -605,11 +656,6 @@ describe("Human readable URL state variations", () => {
           explore,
           AD_BIDS_TIME_RANGE_SUMMARY.timeRangeSummary,
         );
-        const defaultExplorePreset = getDefaultExplorePreset(
-          explore,
-          AD_BIDS_METRICS_VIEW,
-          AD_BIDS_TIME_RANGE_SUMMARY.timeRangeSummary,
-        );
 
         await applyMutationsToDashboard(
           AD_BIDS_EXPLORE_NAME,
@@ -636,8 +682,8 @@ describe("Human readable URL state variations", () => {
         const defaultUrl = new URL("http://localhost");
         const errors = applyURLToExploreState(
           defaultUrl,
+          AD_BIDS_METRICS_VIEW,
           explore,
-          defaultExplorePreset,
           getFilterManager(),
         );
         expect(errors.length).toEqual(0);
@@ -670,12 +716,6 @@ describe("Human readable URL state variations", () => {
             AD_BIDS_TIME_RANGE_SUMMARY,
           ),
         );
-        const defaultExplorePreset = getDefaultExplorePreset(
-          explore,
-          AD_BIDS_METRICS_VIEW,
-          AD_BIDS_TIME_RANGE_SUMMARY.timeRangeSummary,
-        );
-
         const initState = getCleanMetricsExploreForAssertion();
         await applyMutationsToDashboard(
           AD_BIDS_EXPLORE_NAME,
@@ -691,30 +731,40 @@ describe("Human readable URL state variations", () => {
           getProtoFromDashboardState(curState, explore),
         );
         // get back the entity from url params
-        const { partialExploreState: entityFromUrl } =
-          convertURLSearchParamsToExploreState(
-            url.searchParams,
-            AD_BIDS_METRICS_VIEW,
-            explore,
-            defaultExplorePreset,
-          );
-        expect(entityFromUrl).toEqual({
+        applyURLToExploreState(
+          url,
+          AD_BIDS_METRICS_VIEW,
+          explore,
+          getFilterManager(),
+        );
+        const entityFromUrl = getCleanMetricsExploreForAssertion();
+        const expectedEntity = {
           ...curState,
           ...(extraExploreState ?? {}),
-        });
+        };
+        // Adaptive grains are not part of the legacy state. They are re-derived from the range,
+        // which for all-time only happens once the range is resolved.
+        if (
+          curState.adaptiveTimeGrain &&
+          curState.selectedTimeRange?.name === TimeRangePreset.ALL_TIME
+        ) {
+          expectedEntity.selectedTimeRange = {
+            ...curState.selectedTimeRange,
+            interval: undefined,
+          };
+        }
+        expect(entityFromUrl).toEqual(expectedEntity);
 
         // go back to default url
-        const defaultUrl = new URL("http://localhost");
-        const { partialExploreState: entityFromDefaultUrl } =
-          convertURLSearchParamsToExploreState(
-            defaultUrl.searchParams,
-            AD_BIDS_METRICS_VIEW,
-            explore,
-            defaultExplorePreset,
-          );
+        applyURLToExploreState(
+          new URL("http://localhost"),
+          AD_BIDS_METRICS_VIEW,
+          explore,
+          getFilterManager(),
+        );
 
         // assert that the entity we got back matches the original
-        expect(entityFromDefaultUrl).toEqual(initState);
+        expect(getCleanMetricsExploreForAssertion()).toEqual(initState);
       });
     }
   });
@@ -733,12 +783,6 @@ describe("Human readable URL state variations", () => {
       AD_BIDS_EXPLORE,
       AD_BIDS_TIME_RANGE_SUMMARY.timeRangeSummary,
     );
-    const defaultExplorePreset = getDefaultExplorePreset(
-      AD_BIDS_EXPLORE,
-      AD_BIDS_METRICS_VIEW,
-      AD_BIDS_TIME_RANGE_SUMMARY.timeRangeSummary,
-    );
-
     await applyMutationsToDashboard(
       AD_BIDS_EXPLORE_NAME,
       [
@@ -769,15 +813,15 @@ describe("Human readable URL state variations", () => {
     // reset the explore state
     applyURLToExploreState(
       new URL("http://localhost"),
+      AD_BIDS_METRICS_VIEW,
       AD_BIDS_EXPLORE,
-      defaultExplorePreset,
       getFilterManager(),
     );
     // reapply the compressed url
     applyURLToExploreState(
       url,
+      AD_BIDS_METRICS_VIEW,
       AD_BIDS_EXPLORE,
-      defaultExplorePreset,
       getFilterManager(),
     );
 
@@ -810,17 +854,11 @@ describe("Human readable URL state variations", () => {
         explore,
         AD_BIDS_TIME_RANGE_SUMMARY.timeRangeSummary,
       );
-      const defaultExplorePreset = getDefaultExplorePreset(
-        explore,
-        AD_BIDS_METRICS_3_MEASURES_DIMENSIONS_WITH_TIME,
-        AD_BIDS_TIME_RANGE_SUMMARY.timeRangeSummary,
-      );
-      return { explore, defaultExploreUrlSearch, defaultExplorePreset };
+      return { explore, defaultExploreUrlSearch };
     }
 
     it("should preserve time dimension sort (rill format) after URL roundtrip", async () => {
-      const { explore, defaultExploreUrlSearch, defaultExplorePreset } =
-        setupAndRoundtrip();
+      const { explore, defaultExploreUrlSearch } = setupAndRoundtrip();
 
       await applyMutationsToDashboard(AD_BIDS_EXPLORE_NAME, [
         AD_BIDS_OPEN_PIVOT_WITH_ALL_FIELDS,
@@ -851,8 +889,8 @@ describe("Human readable URL state variations", () => {
       url.search = urlParams.toString();
       applyURLToExploreState(
         url,
+        AD_BIDS_METRICS_3_MEASURES_DIMENSIONS_WITH_TIME,
         explore,
-        defaultExplorePreset,
         getFilterManager(),
       );
 
@@ -863,8 +901,7 @@ describe("Human readable URL state variations", () => {
     });
 
     it("should preserve minimized accessor sort after URL roundtrip", async () => {
-      const { explore, defaultExploreUrlSearch, defaultExplorePreset } =
-        setupAndRoundtrip();
+      const { explore, defaultExploreUrlSearch } = setupAndRoundtrip();
 
       await applyMutationsToDashboard(AD_BIDS_EXPLORE_NAME, [
         AD_BIDS_OPEN_PIVOT_WITH_ALL_FIELDS,
@@ -895,8 +932,8 @@ describe("Human readable URL state variations", () => {
       url.search = urlParams.toString();
       applyURLToExploreState(
         url,
+        AD_BIDS_METRICS_3_MEASURES_DIMENSIONS_WITH_TIME,
         explore,
-        defaultExplorePreset,
         getFilterManager(),
       );
 

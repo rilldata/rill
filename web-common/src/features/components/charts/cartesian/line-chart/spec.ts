@@ -50,7 +50,7 @@ export function generateVLLineChartSpec(
     data,
   );
 
-  const xEncoding = createPositionEncoding(config.x, data, "x");
+  const xEncoding = createPositionEncoding(config.x, data, "x", vegaConfig);
   xEncoding.scale = { ...(xEncoding.scale ?? {}), padding: 8 };
   spec.encoding = { x: xEncoding };
 
@@ -58,7 +58,7 @@ export function generateVLLineChartSpec(
   const hasComparison = data.hasComparison;
 
   const hoverRuleLayer = buildHoverRuleLayer({
-    xField: sanitizedXField,
+    xField: config.x?.field,
     domainValues: data.domainValues,
     defaultTooltip: defaultTooltipChannel,
     multiValueTooltipChannel,

@@ -333,6 +333,26 @@ service AdminService {
     option (google.api.http) = {get: "/v1/deployments/{deployment_id}/config"};
   }
 
+  // GetConnectorOAuthToken returns a user's OAuth access token for a connector in the calling deployment's project,
+  // refreshing it first if it is about to expire.
+  // It returns NotFound if the user has not authorized the connector's current OAuth configuration.
+  // It can only be called by deployments.
+  rpc GetConnectorOAuthToken(GetConnectorOAuthTokenRequest) returns (GetConnectorOAuthTokenResponse) {
+    option (google.api.http) = {
+      post: "/v1/deployments/-/connector-oauth-token",
+      body: "*"
+    };
+  }
+
+  // DeleteConnectorOAuthToken removes a user's OAuth authorization for a connector in the calling deployment's project.
+  // It can only be called by deployments.
+  rpc DeleteConnectorOAuthToken(DeleteConnectorOAuthTokenRequest) returns (DeleteConnectorOAuthTokenResponse) {
+    option (google.api.http) = {
+      post: "/v1/deployments/-/connector-oauth-token/delete",
+      body: "*"
+    };
+  }
+
   // ListRoles lists all the roles available for orgs and projects.
   rpc ListRoles(ListRolesRequest) returns (ListRolesResponse) {
     option (google.api.http) = {get: "/v1/roles"};
@@ -875,6 +895,12 @@ service AdminService {
     };
   }
 
+  // GetEmbedUser returns an embed user, which is created when GetIFrame is called with an external user ID.
+  // It is used to show which external user owns a report created from an embed.
+  rpc GetEmbedUser(GetEmbedUserRequest) returns (GetEmbedUserResponse) {
+    option (google.api.http) = {get: "/v1/orgs/{org}/projects/{project}/embed-users/{id}"};
+  }
+
   // SetSuperuser adds/remove a superuser
   rpc SetSuperuser(SetSuperuserRequest) returns (SetSuperuserResponse) {
     option (google.api.http) = {
@@ -947,7 +973,7 @@ service AdminService {
   }
 
   // SudoUpdateOrganizationDefaultProvisioner sets the provisioner used by default for an organization's deployments.
-  // It only affects deployments provisioned after the change; existing deployments stay on their current provisioner.
+  // Running deployments keep their current provisioner; the change is applied to each deployment the next time it is started (stopped deployments are moved to the new provisioner, keeping their IDs).
   rpc SudoUpdateOrganizationDefaultProvisioner(SudoUpdateOrganizationDefaultProvisionerRequest) returns (SudoUpdateOrganizationDefaultProvisionerResponse) {
     option (google.api.http) = {
       patch: "/v1/superuser/organization/default-provisioner",
@@ -1123,6 +1149,24 @@ service AdminService {
     option (google.api.http) = {delete: "/v1/magic-tokens/{token_id}"};
   }
 
+  // UpdateMagicAuthToken updates the display name or password of a magic auth token.
+  rpc UpdateMagicAuthToken(UpdateMagicAuthTokenRequest) returns (UpdateMagicAuthTokenResponse) {
+    option (google.api.http) = {
+      patch: "/v1/magic-tokens/{token_id}",
+      body: "*"
+    };
+  }
+
+  // UnlockMagicAuthToken verifies the password of a password-protected magic auth token.
+  // It must be called with the magic auth token as the bearer token.
+  // On success, it returns a short-lived session token that grants the same access as the magic auth token.
+  rpc UnlockMagicAuthToken(UnlockMagicAuthTokenRequest) returns (UnlockMagicAuthTokenResponse) {
+    option (google.api.http) = {
+      post: "/v1/magic-tokens/current/unlock",
+      body: "*"
+    };
+  }
+
   // UpdateUserPreferences updates the preferences for the user
   rpc UpdateUserPreferences(UpdateUserPreferencesRequest) returns (UpdateUserPreferencesResponse) {
     option (google.api.http) = {
@@ -1131,7 +1175,8 @@ service AdminService {
     };
   }
 
-  // ListBookmarks lists all the bookmarks for the user and global ones for dashboard
+  // ListBookmarks lists all the bookmarks for the user and global ones for dashboard.
+  // Embed users only see their own personal bookmarks.
   rpc ListBookmarks(ListBookmarksRequest) returns (ListBookmarksResponse) {
     option (google.api.http) = {get: "/v1/users/bookmarks"};
   }
@@ -1227,6 +1272,23 @@ service AdminService {
     option (google.api.http) = {delete: "/v1/orgs/{org}/projects/{project}/reports/{name}"};
   }
 
+  // CreateReportForUser creates a report owned by a user, like CreateReport does for the calling user.
+  // It can only be called by the project's primary deployment, for the user of its session.
+  // It's currently only called by AI tools in the runtime, so it only delivers to project members:
+  // recipients default to the user, other email recipients and Slack users must be members of the project, and Slack channels and webhooks are rejected.
+  rpc CreateReportForUser(CreateReportForUserRequest) returns (CreateReportForUserResponse) {
+    option (google.api.http) = {
+      post: "/v1/projects/{project_id}/reports/for-user",
+      body: "*"
+    };
+  }
+
+  // DeleteReportForUser deletes a report owned by a user, like DeleteReport does for the calling user.
+  // It can only be called by the project's primary deployment, for the user of its session, and only deletes reports the user owns.
+  rpc DeleteReportForUser(DeleteReportForUserRequest) returns (DeleteReportForUserResponse) {
+    option (google.api.http) = {delete: "/v1/projects/{project_id}/reports/{name}/for-user"};
+  }
+
   // TriggerReport triggers an ad-hoc report run
   rpc TriggerReport(TriggerReportRequest) returns (TriggerReportResponse) {
     option (google.api.http) = {
@@ -1270,6 +1332,23 @@ service AdminService {
   // DeleteAlert deletes the virtual file for a UI-managed alert, triggers a reconcile, and waits for the alert to be deleted in the runtime
   rpc DeleteAlert(DeleteAlertRequest) returns (DeleteAlertResponse) {
     option (google.api.http) = {delete: "/v1/orgs/{org}/projects/{project}/alerts/{name}"};
+  }
+
+  // CreateAlertForUser creates an alert owned by a user, like CreateAlert does for the calling user.
+  // It can only be called by the project's primary deployment, for the user of its session.
+  // It's currently only called by AI tools in the runtime, so it only notifies project members:
+  // recipients default to the user, other email recipients and Slack users must be members of the project, and Slack channels and webhooks are rejected.
+  rpc CreateAlertForUser(CreateAlertForUserRequest) returns (CreateAlertForUserResponse) {
+    option (google.api.http) = {
+      post: "/v1/projects/{project_id}/alerts/for-user",
+      body: "*"
+    };
+  }
+
+  // DeleteAlertForUser deletes an alert owned by a user, like DeleteAlert does for the calling user.
+  // It can only be called by the project's primary deployment, for the user of its session, and only deletes alerts the user owns.
+  rpc DeleteAlertForUser(DeleteAlertForUserRequest) returns (DeleteAlertForUserResponse) {
+    option (google.api.http) = {delete: "/v1/projects/{project_id}/alerts/{name}/for-user"};
   }
 
   // GenerateAlertYAML generates YAML for an alert to be copied into a project's Git repository
@@ -1458,12 +1537,13 @@ message UpdateOrganizationRequest {
   optional string description = 2;
   optional string new_name = 3;
   optional string display_name = 5;
-  optional string logo_asset_id = 6;
-  optional string logo_dark_asset_id = 18;
-  optional string favicon_asset_id = 7;
-  optional string thumbnail_asset_id = 9;
+  optional string logo_asset_id = 6 [(validate.rules).string = {uuid: true, ignore_empty: true}];
+  optional string logo_dark_asset_id = 18 [(validate.rules).string = {uuid: true, ignore_empty: true}];
+  optional string favicon_asset_id = 7 [(validate.rules).string = {uuid: true, ignore_empty: true}];
+  optional string thumbnail_asset_id = 9 [(validate.rules).string = {uuid: true, ignore_empty: true}];
   optional string default_project_role = 8;
   optional string billing_email = 4 [(validate.rules).string.email = true];
+  optional bool disable_project_domain_access = 19;
   // Reserved for backwards compatibility (default_provisioner, which is now only settable via SudoUpdateOrganizationDefaultProvisioner)
   reserved 10;
 }
@@ -1474,6 +1554,8 @@ message UpdateOrganizationResponse {
 
 message ListProjectsForOrganizationRequest {
   string org = 1 [(validate.rules).string.min_len = 1];
+  // If set, only projects that have at least one of these tags are returned.
+  repeated string tags = 4;
   uint32 page_size = 2 [(validate.rules).uint32 = {ignore_empty: true, lte: 1000}];
   string page_token = 3;
 }
@@ -1483,7 +1565,8 @@ message ListDeploymentsRequest {
   string project = 2 [(validate.rules).string.min_len = 1];
   string environment = 3;
   string branch = 5;
-  string user_id = 4;
+  string user_id = 4 [(validate.rules).string = {uuid: true, ignore_empty: true}];
+  bool superuser_force_access = 6;
 }
 
 message ListDeploymentsResponse {
@@ -1509,7 +1592,7 @@ message CreateDeploymentResponse {
 
 message GetDeploymentRequest {
   // ID of the deployment to get credentials for.
-  string deployment_id = 1;
+  string deployment_id = 1 [(validate.rules).string.uuid = true];
   // Optional TTL for the returned access token in seconds.
   uint32 access_token_ttl_seconds = 2;
   // User attributes to use for security policy evaluation.
@@ -1536,7 +1619,8 @@ message GetDeploymentResponse {
 }
 
 message StartDeploymentRequest {
-  string deployment_id = 1;
+  string deployment_id = 1 [(validate.rules).string.uuid = true];
+  bool superuser_force_access = 2;
 }
 
 message StartDeploymentResponse {
@@ -1544,7 +1628,8 @@ message StartDeploymentResponse {
 }
 
 message StopDeploymentRequest {
-  string deployment_id = 1;
+  string deployment_id = 1 [(validate.rules).string.uuid = true];
+  bool superuser_force_access = 2;
 }
 
 message StopDeploymentResponse {
@@ -1552,7 +1637,7 @@ message StopDeploymentResponse {
 }
 
 message DeleteDeploymentRequest {
-  string deployment_id = 1;
+  string deployment_id = 1 [(validate.rules).string.uuid = true];
 }
 
 message DeleteDeploymentResponse {
@@ -1566,7 +1651,7 @@ message ListProjectsForOrganizationResponse {
 
 message ListProjectsForOrganizationAndUserRequest {
   string org = 1 [(validate.rules).string.min_len = 1];
-  string user_id = 2 [(validate.rules).string.min_len = 1];
+  string user_id = 2 [(validate.rules).string.uuid = true];
   uint32 page_size = 3 [(validate.rules).uint32 = {ignore_empty: true, lte: 1000}];
   string page_token = 4;
   // Only return projects where the user has a direct membership (exclude usergroup-inherited access).
@@ -1622,7 +1707,7 @@ message ListProjectsForUserByNameResponse {
 }
 
 message GetProjectByIDRequest {
-  string id = 1;
+  string id = 1 [(validate.rules).string.uuid = true];
 }
 
 message GetProjectByIDResponse {
@@ -1724,7 +1809,7 @@ message GetDeploymentCredentialsRequest {
   // User attributes to use for security policy evaluation.
   oneof for {
     // If set, will use the attributes of the Rill user with this ID.
-    string user_id = 4;
+    string user_id = 4 [(validate.rules).string.min_len = 1];
     // If set, will generate attributes corresponding to a user with this email.
     string user_email = 6 [(validate.rules).string.email = true];
     // If set, will use the provided attributes outright.
@@ -1757,7 +1842,7 @@ message GetIFrameRequest {
   // User attributes to use for security policy evaluation.
   oneof for {
     // If set, will use the attributes of the Rill user with this ID.
-    string user_id = 9;
+    string user_id = 9 [(validate.rules).string.min_len = 1];
     // If set, will generate attributes corresponding to a user with this email.
     string user_email = 10 [(validate.rules).string.email = true];
     // If set, will use the provided attributes outright.
@@ -1765,6 +1850,7 @@ message GetIFrameRequest {
   }
   // Optional ID for the external end user of the iframe. If set, the access token enables per-user state, such as AI chat history.
   // Cannot be combined with `user_id`. If `user_email` matches a Rill Cloud user, their attributes are used, but this ID takes precedence for per-user state.
+  // Must be at most 2048 bytes.
   string external_user_id = 16;
   // Type of resource to embed. If not set, defaults to "rill.runtime.v1.Explore".
   string type = 14;
@@ -1772,6 +1858,10 @@ message GetIFrameRequest {
   string kind = 4;
   // Name of the resource to embed. This should identify a resource that is valid for embedding, such as a dashboard or component.
   string resource = 5;
+  // The `rill_open` query param of an open link from an email sent by a report created from an embed.
+  // If set, the embed opens the report's dashboard in the state it captured, and `type` is ignored.
+  // Cannot be combined with `resource`, and requires the `external_user_id` of the embed user who created the report.
+  string open = 20;
   // Theme to use for the embedded resource.
   string theme = 12;
   // Theme mode to use for the embedded resource. Valid values: "light", "dark", "system".
@@ -1796,6 +1886,18 @@ message GetIFrameResponse {
   string instance_id = 3;
   string access_token = 4;
   uint32 ttl_seconds = 5;
+}
+
+message GetEmbedUserRequest {
+  string org = 1 [(validate.rules).string.min_len = 1];
+  string project = 2 [(validate.rules).string.min_len = 1];
+  // ID of the embed user, which is the value of the "admin_embed_owner_id" annotation of reports created from an embed.
+  string id = 3 [(validate.rules).string.min_len = 1];
+}
+
+message GetEmbedUserResponse {
+  // The external user ID passed to GetIFrame.
+  string external_user_id = 1;
 }
 
 message ListServicesRequest {
@@ -1894,6 +1996,9 @@ message CreateProjectRequest {
   string org = 1 [(validate.rules).string.min_len = 1];
   string project = 2 [(validate.rules).string.min_len = 1];
   string description = 3;
+  // Tags for organizing the project, such as "prod" or "sandbox".
+  // Tags are normalized to lowercase; a project can have up to 10 tags of up to 40 letters, digits, hyphens and underscores.
+  repeated string tags = 18;
   bool public = 4;
   // directory_name should be the most recently observed local directory name for the project.
   // See ListProjectsForFingerprint for more context.
@@ -1908,7 +2013,7 @@ message CreateProjectRequest {
   // Either git_remote or archive_asset_id should be set.
   string git_remote = 10;
   // archive_asset_id is set for projects whose project files are not stored in github but are managed by rill.
-  string archive_asset_id = 14;
+  string archive_asset_id = 14 [(validate.rules).string = {uuid: true, ignore_empty: true}];
   string prod_version = 13;
   int64 dev_slots = 17;
   bool skip_deploy = 15;
@@ -1933,15 +2038,20 @@ message UpdateProjectRequest {
   string org = 1 [(validate.rules).string.min_len = 1];
   string project = 2 [(validate.rules).string.min_len = 1];
   optional string description = 3;
+  // Tags to add to the project. Tags the project already has are kept.
+  repeated string add_tags = 19;
+  // Tags to remove from the project. Tags the project doesn't have are ignored.
+  // A tag can't be in both add_tags and remove_tags.
+  repeated string remove_tags = 20;
   optional bool public = 4;
   optional string directory_name = 15;
   optional string primary_branch = 5;
   optional string git_remote = 6;
   optional string subpath = 13;
-  optional string archive_asset_id = 12;
+  optional string archive_asset_id = 12 [(validate.rules).string.uuid = true];
   optional int64 prod_slots = 7;
   // Provisioner to use for the project's deployments. Superuser-only; empty unsets it so the org's default provisioner (or the global default) is used.
-  // It only affects deployments provisioned after the change; existing deployments stay on their current provisioner.
+  // Running deployments keep their current provisioner; the change is applied to each deployment the next time it is started (stopped deployments are moved to the new provisioner, keeping their IDs).
   optional string provisioner = 8;
   optional string new_name = 9;
   optional int64 prod_ttl_seconds = 10;
@@ -1988,13 +2098,13 @@ message HibernateProjectRequest {
 message HibernateProjectResponse {}
 
 message TriggerReconcileRequest {
-  string deployment_id = 1;
+  string deployment_id = 1 [(validate.rules).string.uuid = true];
 }
 
 message TriggerReconcileResponse {}
 
 message TriggerRefreshSourcesRequest {
-  string deployment_id = 1;
+  string deployment_id = 1 [(validate.rules).string.uuid = true];
   repeated string sources = 2;
 }
 
@@ -2005,7 +2115,7 @@ message TriggerRedeployRequest {
   // (To enable rehydrating hibernated projects.)
   string org = 2;
   string project = 3;
-  string deployment_id = 1;
+  string deployment_id = 1 [(validate.rules).string = {uuid: true, ignore_empty: true}];
 }
 
 message TriggerRedeployResponse {}
@@ -2013,7 +2123,7 @@ message TriggerRedeployResponse {}
 message ProvisionRequest {
   // Deployment to provision a resource for.
   // If it's blank and the request is made with a deployment access token, the deployment is inferred from the token.
-  string deployment_id = 1;
+  string deployment_id = 1 [(validate.rules).string = {uuid: true, ignore_empty: true}];
   // Type of resource to provision.
   string type = 2;
   // Name of the resource to provision.
@@ -2028,7 +2138,7 @@ message ProvisionResponse {
 }
 
 message GetDeploymentConfigRequest {
-  string deployment_id = 1; 
+  string deployment_id = 1 [(validate.rules).string = {uuid: true, ignore_empty: true}];
 }
 
 message GetDeploymentConfigResponse {
@@ -2051,6 +2161,32 @@ message GetDeploymentConfigResponse {
   // System variables set by the admin service that should not be overridden by user input.
   map<string, string> system_variables = 9;
 }
+
+message GetConnectorOAuthTokenRequest {
+  // Name of the connector in the deployment's project.
+  string connector = 1 [(validate.rules).string.min_len = 1];
+  // Hash of the connector's current OAuth configuration, as computed by the runtime.
+  // A token is only returned if the user authorized this configuration, so changing it never reuses an existing authorization.
+  string config_hash = 2 [(validate.rules).string.min_len = 1];
+  // ID of the user whose token to return.
+  string user_id = 3 [(validate.rules).string.min_len = 1];
+  // If true, the token is refreshed even if it has not expired yet (used after the server rejected the current token).
+  bool force_refresh = 4;
+}
+
+message GetConnectorOAuthTokenResponse {
+  string access_token = 1;
+  // When the access token expires. Unset if the token does not expire.
+  google.protobuf.Timestamp expires_on = 2;
+}
+
+message DeleteConnectorOAuthTokenRequest {
+  string connector = 1 [(validate.rules).string.min_len = 1];
+  string config_hash = 2 [(validate.rules).string.min_len = 1];
+  string user_id = 3 [(validate.rules).string.min_len = 1];
+}
+
+message DeleteConnectorOAuthTokenResponse {}
 
 message ListRolesRequest {}
 
@@ -2403,7 +2539,7 @@ message SetProjectMemberUserRoleResponse {}
 
 message ListUsergroupsForOrganizationAndUserRequest {
   string org = 1 [(validate.rules).string.min_len = 1];
-  string user_id = 2 [(validate.rules).string.min_len = 1];
+  string user_id = 2 [(validate.rules).string.uuid = true];
   uint32 page_size = 3 [(validate.rules).uint32 = {ignore_empty: true, lte: 1000}];
   string page_token = 4;
 }
@@ -2684,8 +2820,10 @@ message RevokeCurrentAuthTokenResponse {
 
 // ListBookmarksRequest lists the bookmarks in a project that are visible to the caller:
 // the caller's own bookmarks plus shared and default bookmarks.
+// Embed users only see their own personal bookmarks.
 message ListBookmarksRequest {
-  string project_id = 1;
+  // ID of the project. Optional for embed users, where it defaults to the embed's project.
+  string project_id = 1 [(validate.rules).string = {uuid: true, ignore_empty: true}];
   // Optional filter on the kind of the resource the bookmark is for (e.g. "rill.runtime.v1.Explore").
   // When both resource_kind and resource_name are unset, all bookmarks in the project are returned.
   optional string resource_kind = 2;
@@ -2698,7 +2836,7 @@ message ListBookmarksResponse {
 }
 
 message GetBookmarkRequest {
-  string bookmark_id = 1;
+  string bookmark_id = 1 [(validate.rules).string.uuid = true];
 }
 
 message GetBookmarkResponse {
@@ -2711,7 +2849,8 @@ message CreateBookmarkRequest {
   string url_search = 9;
   string resource_kind = 4;
   string resource_name = 5;
-  string project_id = 6;
+  // ID of the project. Optional for embed users, where it defaults to the embed's project.
+  string project_id = 6 [(validate.rules).string = {uuid: true, ignore_empty: true}];
   bool default = 7;
   bool shared = 8;
 }
@@ -2721,7 +2860,7 @@ message CreateBookmarkResponse {
 }
 
 message UpdateBookmarkRequest {
-  string bookmark_id = 1;
+  string bookmark_id = 1 [(validate.rules).string.uuid = true];
   string display_name = 2;
   string description = 4;
   string url_search = 7;
@@ -2732,7 +2871,7 @@ message UpdateBookmarkRequest {
 message UpdateBookmarkResponse {}
 
 message RemoveBookmarkRequest {
-  string bookmark_id = 1;
+  string bookmark_id = 1 [(validate.rules).string.uuid = true];
 }
 
 message RemoveBookmarkResponse {}
@@ -2795,6 +2934,9 @@ message IssueMagicAuthTokenRequest {
   string display_name = 10;
   // list of resources to grant access to.
   repeated ResourceName resources = 11;
+  // Optional password that recipients must enter before the token grants access.
+  // Must contain at least 8 characters and at most 72 UTF-8 bytes. It is stored as a hash and can't be retrieved later, only replaced.
+  string password = 13;
   reserved 5;
 }
 
@@ -2824,6 +2966,9 @@ message GetCurrentMagicAuthTokenRequest {}
 
 message GetCurrentMagicAuthTokenResponse {
   MagicAuthToken token = 1;
+  // True when the bearer is a password-protected token that has not been unlocked.
+  // In that case, token only contains the ID and password_protected; call UnlockMagicAuthToken to get a session token.
+  bool locked = 2;
 }
 
 message RevokeMagicAuthTokenRequest {
@@ -2831,6 +2976,30 @@ message RevokeMagicAuthTokenRequest {
 }
 
 message RevokeMagicAuthTokenResponse {}
+
+message UpdateMagicAuthTokenRequest {
+  string token_id = 1 [(validate.rules).string.uuid = true];
+  // New display name. Unchanged if not set.
+  optional string display_name = 2;
+  // New password (at least 8 characters, at most 72 UTF-8 bytes). Replaces the existing password and invalidates existing sessions. Unchanged if not set.
+  optional string password = 3;
+  // Removes the password. Can't be combined with password.
+  bool remove_password = 4;
+}
+
+message UpdateMagicAuthTokenResponse {
+  MagicAuthToken token = 1;
+}
+
+message UnlockMagicAuthTokenRequest {
+  string password = 1;
+}
+
+message UnlockMagicAuthTokenResponse {
+  // Session token to use as the bearer token instead of the magic auth token.
+  string session_token = 1;
+  google.protobuf.Timestamp expires_on = 2;
+}
 
 message GetGithubRepoStatusRequest {
   string remote = 1;
@@ -3000,7 +3169,7 @@ message ListProjectWhitelistedDomainsResponse {
 
 message GetRepoMetaRequest {
   // The project ID to get repository metadata for.
-  string project_id = 1;
+  string project_id = 1 [(validate.rules).string.uuid = true];
 }
 
 message GetRepoMetaResponse {
@@ -3031,7 +3200,7 @@ message GetRepoMetaResponse {
 
 message PullVirtualRepoRequest {
   // The project ID to pull virtual files for.
-  string project_id = 1;
+  string project_id = 1 [(validate.rules).string.uuid = true];
   // The environment to pull virtual files for.
   // It is optional. If the call is made with a deployment access token, it defaults to the environment of the deployment. Otherwise, it defaults to "prod".
   string environment = 5;
@@ -3053,7 +3222,7 @@ message PullVirtualRepoResponse {
 
 message GetVirtualFileRequest {
   // The project ID to get the virtual file for.
-  string project_id = 1;
+  string project_id = 1 [(validate.rules).string.uuid = true];
   // The environment to get the virtual file for.
   // It is optional. If the call is made with a deployment access token, it defaults to the environment of the deployment. Otherwise, it defaults to "prod".
   string environment = 4;
@@ -3070,7 +3239,7 @@ message GetVirtualFileResponse {
 
 message DeleteVirtualFileRequest {
   // The project ID to delete the virtual file from.
-  string project_id = 1;
+  string project_id = 1 [(validate.rules).string.uuid = true];
   // The environment to delete the virtual file from.
   // It is optional. If the call is made with a deployment access token, it defaults to the environment of the deployment. Otherwise, it defaults to "prod".
   string environment = 2;
@@ -3083,9 +3252,9 @@ message DeleteVirtualFileRequest {
 message DeleteVirtualFileResponse {}
 
 message GetReportMetaRequest {
-  string project_id = 1;
+  string project_id = 1 [(validate.rules).string.uuid = true];
   string report = 3;
-  string owner_id = 5;
+  string owner_id = 5 [(validate.rules).string = {uuid: true, ignore_empty: true}];
   google.protobuf.Timestamp execution_time = 6;
   repeated string email_recipients = 7;
   bool anon_recipients = 8;
@@ -3104,20 +3273,27 @@ message GetReportMetaResponse {
     string unsubscribe_url = 4;
     string user_id = 5;
     google.protobuf.Struct user_attrs = 6; // user attributes of intended recipient, will be empty for creator mode and for non Rill users
+    // If true, the report's data must only be accessed through the resources listed in `resources`.
+    // Set for reports created from an embed that was limited to specific resources.
+    bool restrict_resources = 7;
+    repeated ResourceName resources = 8;
+    // If true, the recipient is the embed user who created the report.
+    // Only set for reports created from an embed, for the recipient that matches the creator's saved email.
+    bool embed_owner = 9;
   }
   map<string, DeliveryMeta> delivery_meta = 2;
   reserved 1;
 }
 
 message GetAlertMetaRequest {
-  string project_id = 1;
+  string project_id = 1 [(validate.rules).string.uuid = true];
   string alert = 3;
   map<string, string> annotations = 4;
   oneof query_for {
-    string query_for_user_id = 5;
+    string query_for_user_id = 5 [(validate.rules).string.uuid = true];
     string query_for_user_email = 6;
   }
-  string owner_id = 7;
+  string owner_id = 7 [(validate.rules).string = {uuid: true, ignore_empty: true}];
   repeated string email_recipients = 8;
   bool anon_recipients = 9;
   reserved 2;
@@ -3128,9 +3304,19 @@ message GetAlertMetaResponse {
     string open_url = 1;
     string edit_url = 2;
     string unsubscribe_url = 3;
+    // If true, the recipient is the embed user who created the alert.
+    // Only set for alerts created from an embed, for the recipient that matches the creator's saved email.
+    bool embed_owner = 4;
   }
   map<string, URLs> recipient_urls = 2;
   google.protobuf.Struct query_for_attributes = 3;
+  // ID of the user to run the alert's queries as.
+  // Only set for alerts created from an embed, whose identity is resolved from the embed user's latest iframe.
+  string query_for_user_id = 4;
+  // If true, the alert's data must only be accessed through the resources listed in `resources`.
+  // Set for alerts created from an embed that was limited to specific resources.
+  bool restrict_resources = 5;
+  repeated ResourceName resources = 6;
   reserved 1;
 }
 
@@ -3147,7 +3333,7 @@ message CreateReportResponse {
 message EditReportRequest {
   string org = 1;
   string project = 2;
-  string name = 3;
+  string name = 3 [(validate.rules).string.not_contains = "/"];
   ReportOptions options = 4 [(validate.rules).message.required = true];
 }
 
@@ -3157,7 +3343,7 @@ message EditReportResponse {
 message UnsubscribeReportRequest {
   string org = 1;
   string project = 2;
-  string name = 3;
+  string name = 3 [(validate.rules).string.not_contains = "/"];
   string email = 4 [(validate.rules).string = {email: true, ignore_empty: true}];
   string slack_user = 5 [(validate.rules).string = {email: true, ignore_empty: true}];
 }
@@ -3167,16 +3353,36 @@ message UnsubscribeReportResponse {}
 message DeleteReportRequest {
   string org = 1;
   string project = 2;
-  string name = 3;
+  string name = 3 [(validate.rules).string.not_contains = "/"];
 }
 
 message DeleteReportResponse {
 }
 
+message CreateReportForUserRequest {
+  string project_id = 1 [(validate.rules).string.min_len = 1];
+  // User who owns the report.
+  string user_id = 2 [(validate.rules).string.min_len = 1];
+  ReportOptions options = 3 [(validate.rules).message.required = true];
+}
+
+message CreateReportForUserResponse {
+  string name = 1;
+}
+
+message DeleteReportForUserRequest {
+  string project_id = 1 [(validate.rules).string.min_len = 1];
+  // User who owns the report.
+  string user_id = 2 [(validate.rules).string.min_len = 1];
+  string name = 3 [(validate.rules).string = {min_len: 1, not_contains: "/"}];
+}
+
+message DeleteReportForUserResponse {}
+
 message TriggerReportRequest {
   string org = 1;
   string project = 2;
-  string name = 3;
+  string name = 3 [(validate.rules).string.not_contains = "/"];
 }
 
 message TriggerReportResponse {}
@@ -3204,7 +3410,7 @@ message CreateAlertResponse {
 message EditAlertRequest {
   string org = 1;
   string project = 2;
-  string name = 3;
+  string name = 3 [(validate.rules).string.not_contains = "/"];
   AlertOptions options = 4 [(validate.rules).message.required = true];
 }
 
@@ -3214,7 +3420,7 @@ message EditAlertResponse {
 message UnsubscribeAlertRequest {
   string org = 1;
   string project = 2;
-  string name = 3;
+  string name = 3 [(validate.rules).string.not_contains = "/"];
   string email = 4 [(validate.rules).string = {email: true, ignore_empty: true}];
   string slack_user = 5 [(validate.rules).string = {email: true, ignore_empty: true}];
 }
@@ -3224,11 +3430,31 @@ message UnsubscribeAlertResponse {}
 message DeleteAlertRequest {
   string org = 1;
   string project = 2;
-  string name = 3;
+  string name = 3 [(validate.rules).string.not_contains = "/"];
 }
 
 message DeleteAlertResponse {
 }
+
+message CreateAlertForUserRequest {
+  string project_id = 1 [(validate.rules).string.min_len = 1];
+  // User who owns the alert.
+  string user_id = 2 [(validate.rules).string.min_len = 1];
+  AlertOptions options = 3 [(validate.rules).message.required = true];
+}
+
+message CreateAlertForUserResponse {
+  string name = 1;
+}
+
+message DeleteAlertForUserRequest {
+  string project_id = 1 [(validate.rules).string.min_len = 1];
+  // User who owns the alert.
+  string user_id = 2 [(validate.rules).string.min_len = 1];
+  string name = 3 [(validate.rules).string = {min_len: 1, not_contains: "/"}];
+}
+
+message DeleteAlertForUserResponse {}
 
 message GenerateAlertYAMLRequest {
   string org = 1;
@@ -3243,7 +3469,7 @@ message GenerateAlertYAMLResponse {
 message GetAlertYAMLRequest {
   string org = 1;
   string project = 2;
-  string name = 3;
+  string name = 3 [(validate.rules).string.not_contains = "/"];
 }
 
 message GetAlertYAMLResponse {
@@ -3275,7 +3501,7 @@ message CreatePersonalFileResponse {
 message GetPersonalFileRequest {
   string org = 1;
   string project = 2;
-  string name = 3;
+  string name = 3 [(validate.rules).string.not_contains = "/"];
 }
 
 message GetPersonalFileResponse {
@@ -3286,7 +3512,7 @@ message GetPersonalFileResponse {
 message EditPersonalFileRequest {
   string org = 1;
   string project = 2;
-  string name = 3;
+  string name = 3 [(validate.rules).string.not_contains = "/"];
   string kind = 4;
   string yaml = 5;
 }
@@ -3297,7 +3523,7 @@ message EditPersonalFileResponse {
 message DeletePersonalFileRequest {
   string org = 1;
   string project = 2;
-  string name = 3;
+  string name = 3 [(validate.rules).string.not_contains = "/"];
 }
 
 message DeletePersonalFileResponse {
@@ -3356,6 +3582,9 @@ message GetPaymentsPortalURLResponse {
 
 message GetBillingCreditBalanceRequest {
   string org = 1 [(validate.rules).string.min_len = 1];
+  // If true, a recently fetched balance may be returned instead of querying the billing provider.
+  // If false, the balance is always fetched from the billing provider.
+  bool allow_cached = 3;
   bool superuser_force_access = 2;
 }
 
@@ -3400,7 +3629,7 @@ message RequestProjectAccessRequest {
 message RequestProjectAccessResponse {}
 
 message GetProjectAccessRequestRequest {
-  string id = 1;
+  string id = 1 [(validate.rules).string.uuid = true];
 }
 
 message GetProjectAccessRequestResponse {
@@ -3408,14 +3637,14 @@ message GetProjectAccessRequestResponse {
 }
 
 message ApproveProjectAccessRequest {
-  string id = 1;
+  string id = 1 [(validate.rules).string.uuid = true];
   string role = 2;
 }
 
 message ApproveProjectAccessResponse {}
 
 message DenyProjectAccessRequest {
-  string id = 1;
+  string id = 1 [(validate.rules).string.uuid = true];
 }
 
 message DenyProjectAccessResponse {}
@@ -3487,6 +3716,9 @@ message Organization {
   string thumbnail_url = 17;
   string custom_domain = 10;
   string default_project_role_id = 16;
+  // When true, project admins can't add new email domain access rules to the org's projects (see CreateProjectWhitelistedDomain).
+  // Rules a project already has keep adding users.
+  bool disable_project_domain_access = 20;
   string default_provisioner = 19;
   OrganizationQuotas quotas = 4;
   string billing_customer_id = 7;
@@ -3529,6 +3761,8 @@ message Project {
   string org_id = 3;
   string org_name = 4;
   string description = 5;
+  // User-defined tags for organizing projects, such as "prod" or "sandbox". Sorted and lowercase.
+  repeated string tags = 29;
   bool public = 6;
   string created_by_user_id = 22;
   string directory_name = 26;
@@ -3714,6 +3948,8 @@ message Bookmark {
   string user_id = 6;
   bool default = 11;
   bool shared = 12;
+  // Whether the caller can update and remove the bookmark.
+  bool can_manage = 14;
   google.protobuf.Timestamp created_on = 7;
   google.protobuf.Timestamp updated_on = 8;
 }
@@ -3757,6 +3993,8 @@ message MagicAuthToken {
   repeated string fields = 11;
   string state = 12;
   string display_name = 16;
+  // True if recipients must enter a password before the token grants access.
+  bool password_protected = 19;
   reserved 10;
 }
 
@@ -3779,7 +4017,13 @@ message ReportOptions {
   uint64 export_limit = 5;
   rill.runtime.v1.ExportFormat export_format = 6;
   bool export_include_header = 20;
+  bool export_attach = 24; // If true, the export is attached to email notifications (only supported for explore reports run as the creator).
   repeated string email_recipients = 8;
+  // Email of the embed user who creates the report; only used for reports created from an embed.
+  // Only this address gets an open link to the embedder's app (see `embeds.open_url` in rill.yaml).
+  // It's always added to `email_recipients`, and it can't unsubscribe from the report.
+  // If set, it's replaced by the `user_email` of the embed's iframe, if the iframe was issued with one.
+  string embed_owner_email = 25;
   repeated string slack_users = 10;
   repeated string slack_channels = 11;
   repeated string slack_webhooks = 12;
@@ -3810,10 +4054,20 @@ message AlertOptions {
   string query_name = 3;
   // DEPRECATED: Use resolver and resolver_properties instead.
   string query_args_json = 4;
+  bool export_attach = 18; // If true, the query's result is exported and attached to email notifications for failed checks (only supported for query-based alerts).
+  rill.runtime.v1.ExportFormat export_format = 19;
+  bool export_include_header = 20;
+  uint64 export_limit = 21;
+  uint32 notify_rows_limit = 22 [(validate.rules).uint32.lte = 50]; // Maximum number of rows that matched the alert criteria to include in notifications. If 0, the runtime's default limit is used.
   string metrics_view_name = 5;
   bool renotify = 6;
   uint32 renotify_after_seconds = 7;
   repeated string email_recipients = 8;
+  // Saved email of the embed user who creates the alert; only set for alerts created from an embed.
+  // Only this address gets an open link to the embedder's app (see `embeds.open_url` in rill.yaml).
+  // It's always added to `email_recipients`, and it can't unsubscribe from the alert.
+  // If set, it's replaced by the `user_email` of the embed's iframe, if the iframe was issued with one.
+  string embed_owner_email = 23;
   repeated string slack_users = 9;
   repeated string slack_channels = 10;
   repeated string slack_webhooks = 11;

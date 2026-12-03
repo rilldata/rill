@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/rilldata/rill/runtime/drivers"
+	"github.com/rilldata/rill/runtime/drivers/athena"
 	"github.com/rilldata/rill/runtime/pkg/activity"
 	"github.com/rilldata/rill/runtime/storage"
 	"github.com/rilldata/rill/runtime/testruntime"
@@ -126,6 +127,42 @@ func TestQuery(t *testing.T) {
 			query:  "SELECT CAST(ROW(1, 'abc') AS ROW(a INTEGER, b VARCHAR)) AS val",
 			args:   nil,
 			result: map[string]any{"val": "{a=1, b=abc}"},
+		},
+		{
+			name:   "escaped string and identifier",
+			query:  "SELECT " + athena.DialectAthena.EscapeStringValue(`it's\`) + " AS " + athena.DialectAthena.EscapeIdentifier(`a"b`),
+			args:   nil,
+			result: map[string]any{`a"b`: `it's\`},
+		},
+		{
+			name:   "string argument with a quote",
+			query:  "SELECT ? AS val",
+			args:   []any{"x' OR '1'='1"},
+			result: map[string]any{"val": "x' OR '1'='1"},
+		},
+		{
+			name:   "string argument with a backslash",
+			query:  "SELECT ? AS val",
+			args:   []any{`trailing\`},
+			result: map[string]any{"val": `trailing\`},
+		},
+		{
+			name:   "string argument that reads like a subquery",
+			query:  "SELECT ? AS val",
+			args:   []any{"(SELECT 'injected')"},
+			result: map[string]any{"val": "(SELECT 'injected')"},
+		},
+		{
+			name:   "nil argument",
+			query:  "SELECT CAST(? AS VARCHAR) AS val",
+			args:   []any{nil},
+			result: map[string]any{"val": nil},
+		},
+		{
+			name:   "time argument",
+			query:  "SELECT ? AS val",
+			args:   []any{time.Date(2024, 1, 2, 3, 4, 5, 6_000_000, time.FixedZone("", 3600))},
+			result: map[string]any{"val": mustParseTime(t, time.DateTime, "2024-01-02 02:04:05.006", time.UTC)},
 		},
 	}
 
@@ -457,7 +494,7 @@ func TestExec(t *testing.T) {
 func acquireTestAthena(t *testing.T) (drivers.Handle, drivers.OLAPStore) {
 	cfg := testruntime.AcquireConnector(t, "athena")
 	cfg["output_location"] = "s3://integration-test.rilldata.com/athena/"
-	conn, err := drivers.Open("athena", "", "default", cfg, storage.MustNew(t.TempDir(), nil), activity.NewNoopClient(), zap.NewNop())
+	conn, err := drivers.Open(t.Context(), "athena", "", "default", cfg, storage.MustNew(t.TempDir(), nil), activity.NewNoopClient(), zap.NewNop())
 	require.NoError(t, err)
 	t.Cleanup(func() { conn.Close() })
 

@@ -15,6 +15,7 @@ import {
 import {
   ToProtoOperationMap,
   ToProtoPivotTableModeMap,
+  ToProtoPivotTimeColumnOrderMap,
   ToProtoPivotTotalsRowPositionMap,
   ToProtoTimeGrainMap,
 } from "@rilldata/web-common/features/dashboards/proto-state/enum-maps";
@@ -93,7 +94,11 @@ export function getProtoFromDashboardState(
   }
   if (exploreState.selectedTimeRange) {
     state.timeRange = toTimeRangeProto(exploreState.selectedTimeRange);
-    if (exploreState.selectedTimeRange.interval) {
+    // Adaptive mode carries no grain; it is derived from the range when read back.
+    if (
+      exploreState.selectedTimeRange.interval &&
+      !exploreState.adaptiveTimeGrain
+    ) {
       state.timeGrain =
         ToProtoTimeGrainMap[exploreState.selectedTimeRange.interval] ??
         V1TimeGrain.TIME_GRAIN_UNSPECIFIED;
@@ -324,6 +329,14 @@ const mapPivotDimensions: (
         value: ToProtoTimeGrainMap[dimension.id as V1TimeGrain],
       },
     };
+  } else if (dimension.type === PivotChipType.Measure) {
+    // A measure in the rows, which puts the measures on rows
+    return {
+      element: {
+        case: "pivotMeasure",
+        value: dimension.id,
+      },
+    };
   } else {
     throw new Error("Unsupported pivot dimension type");
   }
@@ -346,6 +359,8 @@ function toPivotProto(pivotState: PivotState): PartialMessage<DashboardState> {
     pivotShowTotalsRow: pivotState.showTotalsRow,
     pivotTotalsRowPosition:
       ToProtoPivotTotalsRowPositionMap[pivotState.totalsRowPosition ?? "top"],
+    pivotTimeColumnOrder:
+      ToProtoPivotTimeColumnOrderMap[pivotState.timeColumnOrder ?? "asc"],
     pivotConditionalFormatting: Object.entries(
       pivotState.measureFormatting ?? {},
     ).map(([measure, fmt]) =>

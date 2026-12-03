@@ -1,6 +1,10 @@
 import { createAndExpression } from "@rilldata/web-common/features/dashboards/stores/filter-utils";
 import { describe, expect, it } from "vitest";
-import { decodePivotSort, encodePivotSort } from "./pivot-sort";
+import {
+  decodePivotSort,
+  encodePivotSort,
+  getPivotSorting,
+} from "./pivot-sort";
 import { getSortForAccessor } from "./pivot-utils";
 import type { PivotDataStoreConfig } from "./types";
 
@@ -72,6 +76,34 @@ describe("pivot sort targets", () => {
       "region",
     );
     expect(result.where?.cond?.exprs?.[0]?.cond?.exprs?.[1]?.val).toBe("EU");
+  });
+
+  it("prefers interactive sorting, then a saved target, then sort_by", () => {
+    const config = makeConfig({
+      colDimensionNames: ["region"],
+      defaultSort: {
+        measure: "revenue",
+        column_values: [{ dimension: "region", value: "EU" }],
+        desc: true,
+      },
+      initialSorting: [{ id: "country", desc: false }],
+    });
+
+    expect(getPivotSorting(config, { region: ["NA", "EU"] })).toEqual([
+      { id: "c0v1m0", desc: true },
+    ]);
+    expect(getPivotSorting(config, { region: ["NA"] })).toEqual([
+      { id: "country", desc: false },
+    ]);
+    expect(
+      getPivotSorting(
+        {
+          ...config,
+          pivot: { ...config.pivot, sorting: [{ id: "revenue", desc: false }] },
+        },
+        { region: ["NA", "EU"] },
+      ),
+    ).toEqual([{ id: "revenue", desc: false }]);
   });
 
   it("ignores a stale legacy accessor without falling back to the default", () => {

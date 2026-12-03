@@ -6,42 +6,40 @@ import {
   upsertIntoEphemeralMeasureLibrary,
 } from "@rilldata/web-common/features/dashboards/ephemeral-measures/library";
 import type { EphemeralMeasureDef } from "@rilldata/web-common/features/dashboards/ephemeral-measures/types";
-import { saveMostRecentPartialExploreState } from "@rilldata/web-common/features/dashboards/state-managers/loaders/most-recent-explore-state";
+import { saveMostRecentExploreUrlParams } from "@rilldata/web-common/features/dashboards/state-managers/loaders/most-recent-explore-state";
 import {
   metricsExplorerStore,
   useExploreState,
 } from "@rilldata/web-common/features/dashboards/stores/dashboard-stores";
 import type { ExploreState } from "@rilldata/web-common/features/dashboards/stores/explore-state";
-import { resolveTimeRanges } from "@rilldata/web-common/features/dashboards/time-controls/rill-time-ranges";
 import {
   createTimeControlStoreFromName,
   type TimeControlStore,
 } from "@rilldata/web-common/features/dashboards/time-controls/time-control-store";
 import { updateExploreSessionStore } from "@rilldata/web-common/features/dashboards/state-managers/loaders/explore-web-view-store";
 import { getCleanedUrlParamsForGoto } from "@rilldata/web-common/features/dashboards/url-state/convert-partial-explore-state-to-url-params";
-import { createRillDefaultExploreUrlParams } from "@rilldata/web-common/features/dashboards/url-state/get-rill-default-explore-url-params";
+import { convertURLSearchParamsToFullExploreState } from "@rilldata/web-common/features/dashboards/url-state/convert-url-params-to-full-explore-state";
 import type { V1ExploreSpec } from "@rilldata/web-common/runtime-client";
 import type { RuntimeClient } from "@rilldata/web-common/runtime-client/v2";
 import type { AfterNavigate } from "@sveltejs/kit";
 import { getContext, setContext } from "svelte";
 import { derived, get, type Readable } from "svelte/store";
-import type { CompoundQueryResult } from "@rilldata/web-common/features/compound-query-result";
 import type { ExpressionFilterManager } from "@rilldata/web-common/features/dashboards/filters/ExpressionFilterManager.svelte.ts";
+
+import { UrlParamsChangeTracker } from "@rilldata/web-common/lib/store-utils/url-params-store-sync.svelte.ts";
+import type { TimeFilterManager } from "@rilldata/web-common/features/dashboards/time-controls/TimeFilterManager.svelte.ts";
 
 export const DASHBOARD_STATE_SYNC_KEY = Symbol("state-sync");
 
 /**
  * Keeps explore state and url in sync.
- * If there is no explore state present initialised the explore state using DashboardStateDataLoader.initExploreState.
+ * If there is no explore state present initialised the explore state using DashboardStateDataLoader.initExploreUrlParams.
  *
  * prevUrl is used to make sure there is no redirect loop.
  */
 export class DashboardStateSync {
   private readonly exploreStore: Readable<ExploreState | undefined>;
   private readonly timeControlStore: TimeControlStore;
-  // Cached url params for a rill opinionated dashboard defaults. Used to remove params from url.
-  // To avoid converting the default explore state to url evey time it is needed we maintain a cached version here.
-  private readonly rillDefaultExploreURLParams: CompoundQueryResult<URLSearchParams>;
 
   private readonly unsubInit: (() => void) | undefined;
   private readonly unsubExploreState: (() => void) | undefined;
@@ -54,6 +52,9 @@ export class DashboardStateSync {
   // So we need a lock to make sure an update doesn't trigger the counterpart code.
   private updating = false;
 
+  private readonly expressionFilterParamsTracker: UrlParamsChangeTracker;
+  private readonly timeFilterParamsTracker: UrlParamsChangeTracker;
+
   public static getFromContext() {
     return getContext<DashboardStateSync>(DASHBOARD_STATE_SYNC_KEY);
   }
@@ -65,6 +66,10 @@ export class DashboardStateSync {
     private readonly extraPrefix: string | undefined,
     private readonly dataLoader: DashboardStateDataLoader,
     private readonly expressionFilterManager: ExpressionFilterManager,
+    private readonly timeFilterManager: TimeFilterManager,
+    // Called once the store holds the initial state and the url matches it.
+    // Url changes made before that are not applied, see handleURLChange.
+    private readonly onInitialized: () => void,
   ) {
     this.exploreStore = useExploreState(exploreName);
     this.timeControlStore = createTimeControlStoreFromName(
@@ -73,23 +78,28 @@ export class DashboardStateSync {
       exploreName,
     );
 
-    this.rillDefaultExploreURLParams = createRillDefaultExploreUrlParams(
-      dataLoader.validSpecQuery,
-      dataLoader.fullTimeRangeQuery,
-    );
+    this.expressionFilterParamsTracker = expressionFilterManager.storeSync;
+    this.timeFilterParamsTracker = timeFilterManager.storeSync;
 
     this.unsubInit = derived(
-      [dataLoader.initExploreState],
+      [dataLoader.initExploreUrlParams, dataLoader.rillDefaultExploreState],
       (states) => states,
-    ).subscribe(([initExploreState]) => {
-      // initExploreState is not ready yet. Either data is still loading or dashboard is not reconciled yet.
+    ).subscribe(([initExploreUrlParams, rillDefaultExploreState]) => {
+      // Re-triggered by a refetch of a dependant query after init. See handleExploreInit.
+      if (this.updating || this.initialized) return;
+      // initExploreUrlParams is not ready yet. Either data is still loading or dashboard is not reconciled yet.
       if (
-        initExploreState.isLoading ||
-        initExploreState.data?.activePage === undefined
+        initExploreUrlParams.isLoading ||
+        !initExploreUrlParams.data ||
+        !rillDefaultExploreState.data
       )
         return;
 
-      void this.handleExploreInit(initExploreState.data);
+      const initExploreState = this.convertUrlParamsToExploreState(
+        initExploreUrlParams.data,
+        rillDefaultExploreState.data,
+      );
+      void this.handleExploreInit(initExploreState);
     });
 
     this.unsubExploreState = this.exploreStore.subscribe((exploreState) => {
@@ -125,13 +135,31 @@ export class DashboardStateSync {
     this.lastEphemeralMeasures = next;
   }
 
+  /**
+   * Converts the merged params from the data loader to the explore state for the store.
+   * Errors are discarded: invalid params are dropped and filled from the rill default state.
+   */
+  private convertUrlParamsToExploreState(
+    urlParams: URLSearchParams,
+    rillDefaultExploreState: ExploreState,
+  ) {
+    const { data: validSpecData } = get(this.dataLoader.validSpecQuery);
+    const { exploreState } = convertURLSearchParamsToFullExploreState(
+      urlParams,
+      validSpecData?.metricsView ?? {},
+      validSpecData?.explore ?? {},
+      rillDefaultExploreState,
+    );
+    return exploreState;
+  }
+
   public getUrlForExploreState(exploreState: ExploreState) {
     const { data: validSpecData } = get(this.dataLoader.validSpecQuery);
     const exploreSpec = validSpecData?.explore ?? {};
     const metricsViewSpec = validSpecData?.metricsView ?? {};
     const pageState = get(page);
     const { data: rillDefaultExploreURLParams } = get(
-      this.rillDefaultExploreURLParams,
+      this.dataLoader.rillDefaultExploreUrlParams,
     );
     // Type-safety
     if (!rillDefaultExploreURLParams) return pageState.url;
@@ -165,33 +193,14 @@ export class DashboardStateSync {
     const metricsViewSpec = validSpecData?.metricsView ?? {};
     const exploreSpec = validSpecData?.explore ?? {};
     const { data: rillDefaultExploreURLParams } = get(
-      this.rillDefaultExploreURLParams,
+      this.dataLoader.rillDefaultExploreUrlParams,
     );
 
     // Ensure dashboard data is loaded before we proceed.
     if (!rillDefaultExploreURLParams) return;
     this.updating = true;
-    this.expressionFilterManager.updating = true;
 
     const pageState = get(page);
-
-    if (metricsViewSpec.timeDimension && !import.meta.env.VITEST) {
-      // Resolve start/end by making a network call.
-      [
-        initExploreState.selectedTimeRange,
-        // initExploreState.selectedComparisonTimeRange,
-      ] = await resolveTimeRanges(
-        this.client,
-        exploreSpec,
-        [
-          initExploreState.selectedTimeRange,
-          // initExploreState.selectedComparisonTimeRange,
-        ],
-        initExploreState.selectedTimezone,
-        undefined,
-        initExploreState.selectedTimeDimension,
-      );
-    }
 
     // Init the store with state we got from dataLoader
     metricsExplorerStore.init(this.exploreName, initExploreState);
@@ -201,7 +210,7 @@ export class DashboardStateSync {
     const redirectUrl = this.getUrlForExploreState(initExploreState);
 
     // Update session storage with the initial state
-    updateExploreSessionStore(
+    const exploreUrlParams = updateExploreSessionStore(
       this.exploreName,
       this.extraPrefix,
       initExploreState,
@@ -211,11 +220,13 @@ export class DashboardStateSync {
     );
     if (!this.dataLoader.disableMostRecentDashboardState) {
       // Update "most recent explore state" with the initial state
-      saveMostRecentPartialExploreState(
-        this.exploreName,
-        this.extraPrefix,
-        initExploreState,
-      );
+      if (exploreUrlParams) {
+        saveMostRecentExploreUrlParams(
+          this.exploreName,
+          this.extraPrefix,
+          exploreUrlParams,
+        );
+      }
       // Definitions from the URL or a bookmark join the library; a missing
       // definition on init is not a deletion, so only upsert here.
       upsertIntoEphemeralMeasureLibrary(
@@ -226,24 +237,30 @@ export class DashboardStateSync {
     }
     this.lastEphemeralMeasures = initExploreState.ephemeralMeasures;
 
-    this.expressionFilterManager.setUrlParams(redirectUrl.searchParams);
-    this.expressionFilterManager.updating = false;
+    this.expressionFilterParamsTracker.setUrlParams(redirectUrl.searchParams);
+    this.timeFilterParamsTracker.setUrlParams(redirectUrl.searchParams);
     // If the current url same as the new url then there is no need to do anything
     if (redirectUrl.search === pageState.url.search) {
       this.initialized = true;
       this.updating = false;
+      this.onInitialized();
       return;
     }
 
     // Else navigate to the new url.
     // using `replaceState` directly messes up the navigation entries,
     // `from` and `to` have the old url before being replaced in `afterNavigate` calls leading to incorrect handling.
-    await goto(redirectUrl, {
-      replaceState: true,
-      state: pageState.state,
-    });
+    try {
+      await goto(redirectUrl, {
+        replaceState: true,
+        state: pageState.state,
+      });
+    } catch {
+      // A failed navigation leaves the url behind the state; the lock below must still be released.
+    }
     this.initialized = true;
     this.updating = false;
+    this.onInitialized();
   }
 
   /**
@@ -262,13 +279,17 @@ export class DashboardStateSync {
     const metricsViewSpec = validSpecData?.metricsView ?? {};
     const exploreSpec = validSpecData?.explore ?? {};
     const { data: rillDefaultExploreURLParams } = get(
-      this.rillDefaultExploreURLParams,
+      this.dataLoader.rillDefaultExploreUrlParams,
+    );
+
+    const { data: rillDefaultExploreState } = get(
+      this.dataLoader.rillDefaultExploreState,
     );
 
     // Type-safety
-    if (!rillDefaultExploreURLParams) return;
+    if (!rillDefaultExploreURLParams || !rillDefaultExploreState) return;
 
-    const partialExplore = this.dataLoader.getExploreStateFromURLParams(
+    const urlParams = this.dataLoader.getExploreUrlParamsFromURL(
       urlSearchParams,
       type,
     );
@@ -276,83 +297,67 @@ export class DashboardStateSync {
     // This can be undefined when one of the queries has not loaded yet.
     // Rest of the code can be indeterminate when queries have not loaded.
     // This shouldn't ideally happen.
-    if (!partialExplore) return;
+    if (!urlParams) return;
+    const partialExplore = this.convertUrlParamsToExploreState(
+      urlParams,
+      rillDefaultExploreState,
+    );
 
     const pageState = get(page);
 
-    // Take the lock only once the guards have passed;
-    // the finally ensures a throw below cannot leave it stuck.
     this.updating = true;
-    this.expressionFilterManager.updating = true;
-    let redirectUrl: URL | undefined = undefined;
-    // TODO: reassess this try-catch. resolveTimeRanges has error handling already.
-    try {
-      if (metricsViewSpec.timeDimension && !import.meta.env.VITEST) {
-        // Resolve start/end by making a network call.
-        [
-          partialExplore.selectedTimeRange,
-          // partialExplore.selectedComparisonTimeRange,
-        ] = await resolveTimeRanges(
-          this.client,
-          exploreSpec,
-          [
-            partialExplore.selectedTimeRange,
-            // partialExplore.selectedComparisonTimeRange,
-          ],
-          partialExplore.selectedTimezone,
-          undefined,
-          partialExplore.selectedTimeDimension,
-        );
-      }
 
-      // Merge the partial state from url into the store
-      metricsExplorerStore.mergePartialExplorerEntity(
-        this.exploreName,
-        partialExplore,
-        this.expressionFilterManager,
-      );
-      // Get time controls state after explore state is updated.
-      const timeControlsState = get(this.timeControlStore);
-      // Get the updated URL, this could be different from the page url if we added extra state.
-      // The extra state could come from session storage, home bookmark or yaml defaults
-      redirectUrl = this.getUrlForExploreState(partialExplore);
+    // Merge the partial state from url into the store.
+    // The partial can carry state the url does not, like filters restored from session storage,
+    // so the filter managers are fed the redirect url below rather than the page url.
+    metricsExplorerStore.mergePartialExplorerEntity(
+      this.exploreName,
+      partialExplore,
+    );
 
-      // Get the full updated state and save to session storage
-      const updatedExploreState =
-        get(metricsExplorerStore).entities[this.exploreName];
-      updateExploreSessionStore(
-        this.exploreName,
-        this.extraPrefix,
-        updatedExploreState,
-        exploreSpec,
-        metricsViewSpec,
-        timeControlsState,
-      );
-      if (!this.dataLoader.disableMostRecentDashboardState) {
-        // Update "most recent explore state" with updated state from url
-        saveMostRecentPartialExploreState(
+    // Get the updated URL, this could be different from the page url if we added extra state.
+    // The extra state could come from session storage, home bookmark or yaml defaults
+    const redirectUrl = this.getUrlForExploreState(partialExplore);
+    this.expressionFilterParamsTracker.setUrlParams(redirectUrl.searchParams);
+    this.timeFilterParamsTracker.setUrlParams(redirectUrl.searchParams);
+    // Pull the state the managers derive, like the inlist dimensions and the resolved time range, back into the store.
+    metricsExplorerStore.mergePartialExplorerEntity(
+      this.exploreName,
+      partialExplore,
+      this.expressionFilterManager,
+      this.timeFilterManager,
+    );
+
+    // Get time controls state after explore state is updated.
+    const timeControlsState = get(this.timeControlStore);
+
+    // Get the full updated state and save to session storage
+    const updatedExploreState =
+      get(metricsExplorerStore).entities[this.exploreName];
+    const exploreUrlParams = updateExploreSessionStore(
+      this.exploreName,
+      this.extraPrefix,
+      updatedExploreState,
+      exploreSpec,
+      metricsViewSpec,
+      timeControlsState,
+    );
+    if (!this.dataLoader.disableMostRecentDashboardState) {
+      // Update "most recent explore state" with updated state from url
+      if (exploreUrlParams) {
+        saveMostRecentExploreUrlParams(
           this.exploreName,
           this.extraPrefix,
-          updatedExploreState,
-        );
-        this.syncEphemeralMeasureLibrary(
-          exploreSpec,
-          updatedExploreState.ephemeralMeasures,
+          exploreUrlParams,
         );
       }
-    } finally {
-      // Release before the goto below: state changes made while the navigation is in flight
-      // must still be picked up by gotoNewState.
-      this.updating = false;
-      if (redirectUrl) {
-        this.expressionFilterManager.setUrlParams(redirectUrl.searchParams);
-      }
-      this.expressionFilterManager.updating = false;
+      this.syncEphemeralMeasureLibrary(
+        exploreSpec,
+        updatedExploreState.ephemeralMeasures,
+      );
     }
-    // Try-finally without a catch. Rest of the code is not run if the above try body throws.
 
-    if (!redirectUrl) return; // type-safety
-
+    this.updating = false;
     // If the url doesn't need to be changed further then we can skip the goto
     if (redirectUrl.search === pageState.url.search) {
       return;
@@ -377,54 +382,55 @@ export class DashboardStateSync {
     // Those methods need to replace the current URL while this does a direct navigation.
     if (this.updating) return;
     this.updating = true;
-    this.expressionFilterManager.updating = true;
 
-    try {
-      const { data: validSpecData } = get(this.dataLoader.validSpecQuery);
-      const exploreSpec = validSpecData?.explore ?? {};
-      const metricsViewSpec = validSpecData?.metricsView ?? {};
-      const timeControlsState = get(this.timeControlStore);
+    const { data: validSpecData } = get(this.dataLoader.validSpecQuery);
+    const exploreSpec = validSpecData?.explore ?? {};
+    const metricsViewSpec = validSpecData?.metricsView ?? {};
+    const timeControlsState = get(this.timeControlStore);
 
-      const pageState = get(page);
+    const pageState = get(page);
 
-      // Get the new url params for the updated state
-      const newUrl = this.getUrlForExploreState(exploreState);
+    // Get the new url params for the updated state
+    const newUrl = this.getUrlForExploreState(exploreState);
 
-      // Update the session storage with the new explore state.
-      updateExploreSessionStore(
-        this.exploreName,
-        this.extraPrefix,
-        exploreState,
-        exploreSpec,
-        metricsViewSpec,
-        timeControlsState,
-      );
-      if (!this.dataLoader.disableMostRecentDashboardState) {
-        // Update "most recent explore state" with updated state.
-        // Since we do not update the state per action we do it here as blanket update.
-        saveMostRecentPartialExploreState(
+    // Update the session storage with the new explore state.
+    const exploreUrlParams = updateExploreSessionStore(
+      this.exploreName,
+      this.extraPrefix,
+      exploreState,
+      exploreSpec,
+      metricsViewSpec,
+      timeControlsState,
+    );
+    if (!this.dataLoader.disableMostRecentDashboardState) {
+      // Update "most recent explore state" with updated state.
+      // Since we do not update the state per action we do it here as blanket update.
+      if (exploreUrlParams) {
+        saveMostRecentExploreUrlParams(
           this.exploreName,
           this.extraPrefix,
-          exploreState,
-        );
-        this.syncEphemeralMeasureLibrary(
-          exploreSpec,
-          exploreState.ephemeralMeasures,
+          exploreUrlParams,
         );
       }
-
-      this.expressionFilterManager.setUrlParams(newUrl.searchParams);
-      // If the state didnt result in a new url then skip goto.
-      // This avoids adding redundant urls to the history.
-      if (newUrl.search === pageState.url.search) {
-        return;
-      }
-
-      // dashboard changed so we should update the url
-      await goto(newUrl);
-    } finally {
-      this.updating = false;
-      this.expressionFilterManager.updating = false;
+      this.syncEphemeralMeasureLibrary(
+        exploreSpec,
+        exploreState.ephemeralMeasures,
+      );
     }
+
+    this.expressionFilterParamsTracker.setUrlParams(newUrl.searchParams);
+    this.timeFilterParamsTracker.setUrlParams(newUrl.searchParams);
+    // If the state didnt result in a new url then skip goto.
+    // This avoids adding redundant urls to the history.
+    if (newUrl.search !== pageState.url.search) {
+      try {
+        // dashboard changed so we should update the url
+        await goto(newUrl);
+      } catch {
+        // A failed navigation leaves the url behind the state; the lock below must still be released.
+      }
+    }
+
+    this.updating = false;
   }
 }

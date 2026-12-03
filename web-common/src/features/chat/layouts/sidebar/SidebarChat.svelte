@@ -59,6 +59,7 @@
 
 <div
   class="chat-sidebar"
+  data-ai-ignore
   style="--sidebar-width: {$sidebarWidth}px;"
   onclick={(e) => {
     e.stopPropagation();
@@ -94,7 +95,7 @@
 
 <style lang="postcss">
   .chat-sidebar {
-    @apply flex flex-col relative h-full bg-surface-background border;
+    @apply flex flex-col relative h-full bg-surface-background chrome-border;
     width: var(--sidebar-width);
   }
 

@@ -6,7 +6,7 @@
   import CheckCircleNew from "@rilldata/web-common/components/icons/CheckCircleNew.svelte";
   import LoadingSpinner from "@rilldata/web-common/components/icons/LoadingSpinner.svelte";
   import { ExploreStateURLParams } from "@rilldata/web-common/features/dashboards/url-state/url-params.ts";
-  import { arrayUnorderedEquals } from "@rilldata/web-common/lib/arrayUtils.ts";
+  import { arrayOrderedEquals } from "@rilldata/web-common/lib/arrayUtils.ts";
   import { page } from "$app/state";
 
   let {
@@ -23,7 +23,7 @@
 
   let {
     canvasEntity: {
-      _rows,
+      layout,
       saveDefaultFilters,
       defaultUrlParamsStore,
       dashboardProvider,
@@ -35,17 +35,17 @@
 
   let viewingDefaults = $derived.by(() => {
     if (
-      !arrayUnorderedEquals(
-        Object.keys(dashboardProvider.yamlConfigProvider.specRequiredFilters),
-        Object.keys(dashboardProvider.yamlConfigProvider.requiredFilters),
+      !arrayOrderedEquals(
+        dashboardProvider.yamlConfigProvider.specRequiredFilters,
+        dashboardProvider.yamlConfigProvider.requiredFilters,
       )
     ) {
       return false;
     }
     if (
-      !arrayUnorderedEquals(
-        Object.keys(dashboardProvider.yamlConfigProvider.specPinnedFilters),
-        Object.keys(dashboardProvider.yamlConfigProvider.pinnedFilters),
+      !arrayOrderedEquals(
+        dashboardProvider.yamlConfigProvider.specPinnedFilters,
+        dashboardProvider.yamlConfigProvider.pinnedFilters,
       )
     ) {
       return false;
@@ -74,8 +74,8 @@
     return true;
   });
 
-  let rows = $derived($_rows);
-  let canvasIsEmpty = $derived(rows.length === 0);
+  // Rows, tab groups and containers all count: a canvas can hold its widgets in blocks only.
+  let canvasIsEmpty = $derived($layout.length === 0);
 </script>
 
 <Button
