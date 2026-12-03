@@ -34,10 +34,11 @@ func Run(ctx context.Context, path string, args ...string) (string, error) {
 	ctx, span := tracer.Start(ctx, "gitutil.Run", oteltrace.WithAttributes(attribute.String("git.command", subcommand)))
 	defer span.End()
 
-	fullArgs := args
+	fullArgs := hardeningArgs()
 	if path != "" {
-		fullArgs = append([]string{"-C", path}, args...)
+		fullArgs = append(fullArgs, "-C", path)
 	}
+	fullArgs = append(fullArgs, args...)
 	var stdout, stderr bytes.Buffer
 	cmd := exec.CommandContext(ctx, "git", fullArgs...)
 	// Force English error messages so stderr substring checks are stable, and disable interactive credential prompts.
@@ -66,6 +67,25 @@ func Run(ctx context.Context, path string, args ...string) (string, error) {
 		return "", err
 	}
 	return strings.TrimSpace(stdout.String()), nil
+}
+
+// hardeningConfig stops a checkout's contents from making git run commands; -c overrides repo config.
+//   - core.fsmonitor: empty disables a repo-configured fsmonitor command on all Git versions.
+//   - submodule settings: don't run git in a planted nested repo, with its own config (e.g. a clean filter or core.sshCommand).
+var hardeningConfig = []string{
+	"core.fsmonitor=",
+	"diff.ignoreSubmodules=all",
+	"submodule.recurse=false",
+	"fetch.recurseSubmodules=false",
+}
+
+// hardeningArgs returns hardeningConfig as git command-line arguments.
+func hardeningArgs() []string {
+	args := make([]string, 0, 2*len(hardeningConfig))
+	for _, kv := range hardeningConfig {
+		args = append(args, "-c", kv)
+	}
+	return args
 }
 
 // urlCredentialsRegexp matches the userinfo component of a URL (e.g. "https://user:token@host").

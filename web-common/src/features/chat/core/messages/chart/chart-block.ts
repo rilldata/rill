@@ -1,5 +1,5 @@
+import type { Message } from "@rilldata/web-common/proto/gen/rill/runtime/v1/api_pb";
 import type { ChartType } from "@rilldata/web-common/features/components/charts";
-import type { V1Message } from "@rilldata/web-common/runtime-client";
 import { MessageContentType } from "../../types";
 
 // =============================================================================
@@ -23,8 +23,8 @@ interface CreateChartCallData {
 export type ChartBlock = {
   type: "chart";
   id: string;
-  message: V1Message;
-  resultMessage: V1Message;
+  message: Message;
+  resultMessage: Message;
   chartType: ChartType;
   chartSpec: unknown;
 };
@@ -34,8 +34,8 @@ export type ChartBlock = {
  * Returns null if the chart data is invalid or the result indicates an error.
  */
 export function createChartBlock(
-  message: V1Message,
-  resultMessage: V1Message | undefined,
+  message: Message,
+  resultMessage: Message | undefined,
 ): ChartBlock | null {
   if (!resultMessage) return null;
   if (resultMessage.contentType === MessageContentType.ERROR) return null;

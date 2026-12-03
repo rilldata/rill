@@ -87,7 +87,7 @@
 
   const runtimeClient = useRuntimeClient();
   const themeBoundaryClass = getThemeBoundaryClass();
-  const { specStore } = untrack(() => component);
+  const { viewSpecStore: specStore } = untrack(() => component);
 
   const regions = $derived(
     ($specStore as Partial<MapSpec> | undefined)?.regions,
@@ -296,9 +296,15 @@
     const beforeId = map
       .getStyle()
       ?.layers?.find((layer) => layer.type === "symbol")?.id;
-    map.addLayer({ id: FILL_LAYER, type: "fill", source: SOURCE_ID }, beforeId);
+    // Hidden until the paint effect first paints them, such as while the rows load;
+    // until then, Mapbox would fill the regions with its default opaque black.
+    const layout = { visibility: "none" } as const;
     map.addLayer(
-      { id: OUTLINE_LAYER, type: "line", source: SOURCE_ID },
+      { id: FILL_LAYER, type: "fill", source: SOURCE_ID, layout },
+      beforeId,
+    );
+    map.addLayer(
+      { id: OUTLINE_LAYER, type: "line", source: SOURCE_ID, layout },
       beforeId,
     );
   }
@@ -393,6 +399,9 @@
       1.5,
       0.5,
     ]);
+    for (const id of [FILL_LAYER, OUTLINE_LAYER]) {
+      map.setLayoutProperty(id, "visibility", "visible");
+    }
 
     const matched = boundaries.features.filter((f) =>
       match.values.has(f.properties?.id as string),

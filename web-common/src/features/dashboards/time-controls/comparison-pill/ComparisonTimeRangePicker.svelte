@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PillGroup from "@rilldata/web-common/features/dashboards/time-controls/super-pill/components/PillGroup.svelte";
   import * as DropdownMenu from "@rilldata/web-common/components/dropdown-menu";
   import Switch from "@rilldata/web-common/components/forms/Switch.svelte";
   import Label from "@rilldata/web-common/components/forms/Label.svelte";
@@ -94,9 +95,10 @@
   }
 </script>
 
-<div
-  class="wrapper"
-  title={disabled && "Comparison not available when viewing all time range"}
+<PillGroup
+  title={disabled
+    ? "Comparison not available when viewing all time range"
+    : undefined}
 >
   <button
     {disabled}
@@ -236,12 +238,4 @@
       }
     </style>
   {/if}
-</div>
-
-<style lang="postcss">
-  .wrapper {
-    @apply flex w-fit;
-    @apply h-[26px] rounded-full;
-    @apply overflow-hidden select-none;
-  }
-</style>
+</PillGroup>

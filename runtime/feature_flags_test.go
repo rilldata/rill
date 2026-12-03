@@ -32,7 +32,7 @@ func Test_ResolveFeatureFlags(t *testing.T) {
 				"dimensionSearch":                 true,
 				"twoTieredNavigation":             false,
 				"rillTime":                        true,
-				"hidePublicUrl":                   false,
+				"publicUrl":                       true,
 				"exportHeader":                    false,
 				"alerts":                          true,
 				"reports":                         true,
@@ -46,6 +46,7 @@ func Test_ResolveFeatureFlags(t *testing.T) {
 				"developerAgent":                  true,
 				"stickyDashboardState":            false,
 				"cloudEditing":                    false,
+				"canvasControls":                  false,
 				"customCharts":                    false,
 				"customComponents":                false,
 				"personalCanvases":                false,
@@ -64,7 +65,7 @@ func Test_ResolveFeatureFlags(t *testing.T) {
 				"dimensionSearch":                 false,
 				"twoTieredNavigation":             false,
 				"rillTime":                        true,
-				"hidePublicUrl":                   false,
+				"publicUrl":                       true,
 				"exportHeader":                    false,
 				"alerts":                          false,
 				"reports":                         true,
@@ -78,6 +79,7 @@ func Test_ResolveFeatureFlags(t *testing.T) {
 				"developerAgent":                  true,
 				"stickyDashboardState":            false,
 				"cloudEditing":                    false,
+				"canvasControls":                  false,
 				"customCharts":                    false,
 				"customComponents":                false,
 				"personalCanvases":                false,
@@ -96,7 +98,7 @@ func Test_ResolveFeatureFlags(t *testing.T) {
 				"dimensionSearch":                 false,
 				"twoTieredNavigation":             false,
 				"rillTime":                        true,
-				"hidePublicUrl":                   false,
+				"publicUrl":                       true,
 				"exportHeader":                    false,
 				"alerts":                          false,
 				"reports":                         false,
@@ -110,6 +112,7 @@ func Test_ResolveFeatureFlags(t *testing.T) {
 				"developerAgent":                  true,
 				"stickyDashboardState":            false,
 				"cloudEditing":                    false,
+				"canvasControls":                  false,
 				"customCharts":                    false,
 				"customComponents":                false,
 				"personalCanvases":                false,
@@ -128,7 +131,7 @@ func Test_ResolveFeatureFlags(t *testing.T) {
 				"dimensionSearch":                 false,
 				"twoTieredNavigation":             false,
 				"rillTime":                        true,
-				"hidePublicUrl":                   true,
+				"publicUrl":                       true,
 				"exportHeader":                    false,
 				"alerts":                          false,
 				"reports":                         false,
@@ -142,6 +145,7 @@ func Test_ResolveFeatureFlags(t *testing.T) {
 				"developerAgent":                  true,
 				"stickyDashboardState":            false,
 				"cloudEditing":                    false,
+				"canvasControls":                  false,
 				"customCharts":                    false,
 				"customComponents":                false,
 				"personalCanvases":                false,
@@ -162,6 +166,37 @@ func Test_ResolveFeatureFlags(t *testing.T) {
 			)
 			require.NoError(t, err)
 			require.Equal(t, test.featureFlags, featureFlags)
+		})
+	}
+}
+
+func Test_ResolveFeatureFlags_PublicURL(t *testing.T) {
+	tests := []struct {
+		name         string
+		featureFlags map[string]string
+		userAttrs    map[string]any
+		expected     bool
+	}{
+		{name: "default", expected: true},
+		{name: "turned off", featureFlags: map[string]string{"public_url": "false"}, expected: false},
+		{name: "templated", featureFlags: map[string]string{"public_url": "{{ .user.admin }}"}, userAttrs: map[string]any{"admin": false}, expected: false},
+		{name: "legacy hide_public_url", featureFlags: map[string]string{"hide_public_url": "true"}, expected: false},
+		{name: "legacy hide_public_url wins", featureFlags: map[string]string{"public_url": "true", "hide_public_url": "true"}, expected: false},
+		{name: "legacy hide_public_url false", featureFlags: map[string]string{"hide_public_url": "false"}, expected: true},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			for _, camelCase := range []bool{false, true} {
+				featureFlags, err := ResolveFeatureFlags(&drivers.Instance{FeatureFlags: test.featureFlags}, test.userAttrs, camelCase)
+				require.NoError(t, err)
+
+				key := "public_url"
+				if camelCase {
+					key = "publicUrl"
+				}
+				require.Equal(t, test.expected, featureFlags[key])
+			}
 		})
 	}
 }

@@ -20,6 +20,8 @@ import {
   AD_BIDS_APPLY_PUB_DIMENSION_FILTER,
   AD_BIDS_OPEN_PIVOT_WITH_ALL_FIELDS,
   AD_BIDS_OPEN_PUB_DIMENSION_TABLE,
+  AD_BIDS_PIVOT_TIME_COLUMNS_NEWEST_FIRST,
+  AD_BIDS_PIVOT_TOTALS_ROW_AT_BOTTOM,
   AD_BIDS_SET_P7D_TIME_RANGE_FILTER,
   AD_BIDS_SET_PREVIOUS_PERIOD_COMPARE_TIME_RANGE_FILTER,
   AD_BIDS_SORT_ASC_BY_IMPRESSIONS,
@@ -118,6 +120,27 @@ const TestCases: {
       ],
       expectedSearch:
         "view=pivot&tr=P7D&compare_tr=rill-PP&f=publisher+IN+%28%27Google%27%29&rows=publisher%2Ctime.hour&cols=domain%2Ctime.day%2Cimpressions&sort_by=time.day&sort_dir=ASC&table_mode=nest",
+    },
+  },
+  {
+    // Pivot-only settings that the explore URL never carries.
+    title:
+      "Explore <=> Pivot with the time column order and totals row position",
+    initView: {
+      view: "explore",
+      mutations: [],
+      expectedSearch:
+        "tr=P7D&compare_tr=rill-PP&f=publisher+IN+%28%27Google%27%29&measures=impressions&dims=publisher&sort_type=percent",
+    },
+    view: {
+      view: "pivot",
+      mutations: [
+        AD_BIDS_OPEN_PIVOT_WITH_ALL_FIELDS,
+        AD_BIDS_PIVOT_TIME_COLUMNS_NEWEST_FIRST,
+        AD_BIDS_PIVOT_TOTALS_ROW_AT_BOTTOM,
+      ],
+      expectedSearch:
+        "view=pivot&tr=P7D&compare_tr=rill-PP&f=publisher+IN+%28%27Google%27%29&rows=publisher%2Ctime.hour&cols=domain%2Ctime.day%2Cimpressions&sort_by=&table_mode=nest&totals_row_position=bottom&time_column_order=desc",
     },
   },
   {

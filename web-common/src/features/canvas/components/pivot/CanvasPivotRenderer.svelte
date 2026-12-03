@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { applyControlFilters } from "@rilldata/web-common/features/canvas/controls/apply-filters";
   import ComponentError from "@rilldata/web-common/features/components/ComponentError.svelte";
   import { splitPivotChips } from "@rilldata/web-common/features/dashboards/pivot/pivot-utils";
   import PivotColumnTruncationNotice from "@rilldata/web-common/features/dashboards/pivot/PivotColumnTruncationNotice.svelte";
@@ -71,14 +72,30 @@
   $: canvasEntity = component.parent;
   $: filterManager = canvasEntity.expressionFilterManager;
 
-  $: spec = component.specStore;
+  $: spec = component.viewSpecStore;
+  $: textScale = component.textScale;
   $: metricsViewName = $spec?.metrics_view;
   $: selfFilteredDimensions = component.selfFilteredDimensions;
 
+  // The filter bar's filter, with the filter controls in effect for this widget applied, so
+  // a selection made through a control shows like one made through the filter bar.
   $: whereFilterStore = derived(
-    filterManager.exprByMetricsViewStore,
-    (filterMap) => {
-      return metricsViewName ? filterMap[metricsViewName] : undefined;
+    [
+      filterManager.exprByMetricsViewStore,
+      component.controls,
+      canvasEntity._metricsViews,
+    ],
+    ([filterMap, controls, metricsViews]) => {
+      if (!metricsViewName) return undefined;
+      const dimensions =
+        metricsViews[metricsViewName]?.state?.validSpec?.dimensions;
+      // Until the metrics view loads, every control applies, with its values as written.
+      return applyControlFilters(
+        filterMap[metricsViewName],
+        controls,
+        (name) =>
+          dimensions ? dimensions.find((d) => d.name === name) : { name },
+      );
     },
   );
 
@@ -94,7 +111,7 @@
       clickToFilter = createPivotClickToFilter({
         pivotConfig,
         pivotDataStore,
-        filterManager,
+        filterManager: component,
         componentId,
         activeComponent: canvasEntity.activeComponent,
         selfFilteredDimensions,
@@ -189,6 +206,7 @@
         fillWidth
         enableClickToFilter={clickToFilterEnabled}
         {columnStyles}
+        textScale={$textScale}
         fitToWidth={$spec?.fit_to_width === true}
         wrapText={$spec?.wrap === true}
         wrapHeaders={$spec?.wrap_headers === true}

@@ -3,7 +3,7 @@ import type {
   V1CanvasItem,
   V1Resource,
 } from "@rilldata/web-common/runtime-client";
-import { get, writable } from "svelte/store";
+import { get, readable, writable } from "svelte/store";
 import { describe, expect, it, vi } from "vitest";
 import { MetricsViewsProvider } from "@rilldata/web-common/features/metrics-views/providers/MetricsViewsProvider.svelte.ts";
 import { ComponentRefComponent } from "./index";
@@ -40,6 +40,16 @@ describe("ComponentRefComponent", () => {
     const parent = {
       allowUnvalidatedSpec: false,
       exportMode: writable(false),
+      textSize: writable(undefined),
+      controls: {
+        forPath: () => writable([]),
+        unsetForPath: () => writable([]),
+        enabled: writable(true),
+      },
+      metricsView: {
+        getMetricsViewFromName: () => writable({ metricsView: undefined }),
+        getTimeDimensionForMetricView: () => readable(undefined),
+      },
       client: {},
       dashboardProvider: { yamlConfigProvider: {} },
       timeFilterManager: {},

@@ -14,6 +14,7 @@
   import { PencilIcon } from "lucide-svelte";
   import { useMetricFieldData } from "../selectors";
   import { canvasEphemeralMeasureEditor } from "./ephemeral-editor-store";
+  import LetViewersPickItem from "./LetViewersPickItem.svelte";
 
   const client = useRuntimeClient();
 
@@ -37,6 +38,8 @@
   export let geoOnly = false;
   export let onSelect: (item: string, displayName: string) => void = () => {};
   export let onRemove: () => void = () => {};
+  // When set, the menu ends with "Let viewers pick…" (see FieldControlRow).
+  export let onLetViewersPick: (() => void) | undefined = undefined;
 
   let open = false;
   let searchValue = "";
@@ -212,6 +215,14 @@
           {/if}
         {/each}
       </div>
+      {#if onLetViewersPick}
+        <LetViewersPickItem
+          onSelect={() => {
+            open = false;
+            onLetViewersPick?.();
+          }}
+        />
+      {/if}
     </DropdownMenu.Content>
   </DropdownMenu.Root>
 </div>

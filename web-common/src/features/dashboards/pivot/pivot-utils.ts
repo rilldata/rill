@@ -9,6 +9,7 @@ import {
   createInExpression,
 } from "@rilldata/web-common/features/dashboards/stores/filter-utils";
 import { TIME_GRAIN } from "@rilldata/web-common/lib/time/config";
+import { grainBucketCount } from "@rilldata/web-common/lib/time/new-grains";
 import { getOffset } from "@rilldata/web-common/lib/time/transforms";
 import {
   TimeOffsetType,
@@ -26,6 +27,7 @@ import type {
 import { connectCodeToHTTPStatus } from "@rilldata/web-common/lib/errors";
 import type { ConnectError } from "@connectrpc/connect";
 import type { QueryObserverResult } from "@tanstack/svelte-query";
+import { DateTime, Interval } from "luxon";
 import type { Column, Row } from "tanstack-table-8-svelte-5";
 import type { PrecisionChipProps } from "@rilldata/web-common/features/dashboards/exact-measures/exact-measures";
 import { getURIRequestMeasure } from "@rilldata/web-common/features/dashboards/dashboard-utils";
@@ -97,6 +99,7 @@ export function getPivotConfigKey(config: PivotDataStoreConfig) {
     tableMode: tableModeKey,
     rowLimit,
     outermostRowLimit,
+    timeColumnOrder = "asc",
   } = pivot;
   const showTotalsColumn = pivot.showTotalsColumn !== false;
   const showTotalsRow = pivot.showTotalsRow !== false;
@@ -114,7 +117,7 @@ export function getPivotConfigKey(config: PivotDataStoreConfig) {
   // refetches instead of serving cached approximate rows.
   const exactMeasuresKey = JSON.stringify(config.exactMeasures ?? []);
 
-  return `${dimsAndMeasures}_${timeKey}_${sortingKey}_${tableModeKey}_${filterKey}_${enableComparison}_${comparisonTimeKey}_${showTotalsColumn}_${showTotalsRow}_${rowLimit ?? "all"}_${outermostRowLimit ?? "none"}_${ephemeralMeasuresKey}_${exactMeasuresKey}`;
+  return `${dimsAndMeasures}_${timeKey}_${sortingKey}_${timeColumnOrder}_${tableModeKey}_${filterKey}_${enableComparison}_${comparisonTimeKey}_${showTotalsColumn}_${showTotalsRow}_${rowLimit ?? "all"}_${outermostRowLimit ?? "none"}_${ephemeralMeasuresKey}_${exactMeasuresKey}`;
 }
 
 /**
@@ -175,6 +178,40 @@ export function getTimeFilterSpanningValues(
     timeEnd: new Date(Math.max(...dates)).toISOString(),
     interval: getTimeGrainFromDimension(dimension),
   };
+}
+
+/**
+ * Splits buckets of a time dimension into groups, in time order, that each
+ * span at most `maxBuckets` buckets from their first bucket through their last.
+ */
+export function groupTimeValuesBySpan(
+  dimension: string,
+  values: string[],
+  timeZone: string,
+  maxBuckets: number,
+): string[][] {
+  const grain = getTimeGrainFromDimension(dimension);
+  const groups: string[][] = [];
+  let groupStart: DateTime | undefined;
+  const sortedValues = [...values].sort(
+    (a, b) => new Date(a).getTime() - new Date(b).getTime(),
+  );
+  for (const value of sortedValues) {
+    const time = DateTime.fromISO(value, { zone: timeZone });
+    if (
+      groupStart &&
+      grainBucketCount(
+        Interval.fromDateTimes(groupStart, time) as Interval<true>,
+        grain,
+      ) < maxBuckets
+    ) {
+      groups[groups.length - 1].push(value);
+    } else {
+      groups.push([value]);
+      groupStart = time;
+    }
+  }
+  return groups;
 }
 
 /**
@@ -461,6 +498,9 @@ export function getSortForAccessor(
   where?: V1Expression;
   sortPivotBy: V1MetricsViewAggregationSort[];
   timeRange: TimeRangeString;
+  // Set when the sort is by a measure under a column value: `where`,
+  // `timeRange` or both then narrow the sort to that column.
+  sortsByColumnValue?: boolean;
 } {
   let sortPivotBy: V1MetricsViewAggregationSort[] = [];
 
@@ -534,6 +574,7 @@ export function getSortForAccessor(
     where: filters,
     sortPivotBy,
     timeRange,
+    sortsByColumnValue: true,
   };
 }
 
@@ -649,16 +690,23 @@ export function pivotShowsData({
   return rowDimensions > 0 && columnDimensions === 0;
 }
 
+/**
+ * A sort by a measure under a column value orders the rows by that measure
+ * alone, narrowed to the column by a filter, a time range or both. Its values
+ * are not the rows' totals, so `isMeasureSortAccessor` tells the caller to
+ * query those separately (see getAxisQueryForMeasureTotals).
+ */
 export function getSortFilteredMeasureBody(
   measureBody: V1MetricsViewAggregationMeasure[],
   sortPivotBy: V1MetricsViewAggregationSort[],
   measureWhere: V1Expression | undefined,
+  sortsByColumnValue: boolean | undefined,
 ) {
   let sortFilteredMeasureBody: V1MetricsViewAggregationMeasure[] = measureBody;
   let isMeasureSortAccessor = false;
   let sortAccessor: string | undefined = undefined;
 
-  if (sortPivotBy.length && measureWhere) {
+  if (sortPivotBy.length && sortsByColumnValue) {
     sortAccessor = sortPivotBy[0]?.name;
 
     isMeasureSortAccessor = measureBody.some((m) => m.name === sortAccessor);

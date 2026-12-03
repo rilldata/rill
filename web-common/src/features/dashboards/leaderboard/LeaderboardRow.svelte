@@ -32,6 +32,9 @@
   export let measuresWithContext: Set<string>;
   export let isValidPercentOfTotal: (measureName: string) => boolean;
   export let dimensionColumnWidth: number;
+  // The value column's width: the widest value, but at least its default
+  // width at the leaderboard's text size.
+  export let valueColumnWidth: number;
   export let maxValues: Record<string, number> = {};
   export let toggleDimensionValueSelection: (
     dimensionName: string,
@@ -99,7 +102,7 @@
 
   // Calculate bar width excluding dimension column
   $: barWidth =
-    $valueColumn +
+    valueColumnWidth +
     (leaderboardMeasureNames.length === 1
       ? dimensionColumnWidth
       : -MEASURES_PADDING);
@@ -128,7 +131,7 @@
   $: measureCellBarLengths = Object.fromEntries(
     Object.entries(barLengths).map(([name, length]) => [
       name,
-      clamp(0, length, $valueColumn),
+      clamp(0, length, valueColumnWidth),
     ]),
   );
 
@@ -342,13 +345,16 @@
 </tr>
 
 <style lang="postcss">
+  /* `--text-scale` is the text size preset of a canvas leaderboard; the row
+     height follows the text. It is unset, so 1, in an Explore dashboard. */
   td {
-    @apply h-[22px] p-0 px-1 truncate text-right;
+    @apply p-0 px-1 truncate text-right;
+    height: calc(22px * var(--text-scale, 1));
   }
 
   tr {
     @apply cursor-pointer;
-    max-height: 22px;
+    max-height: calc(22px * var(--text-scale, 1));
   }
 
   tr:hover {

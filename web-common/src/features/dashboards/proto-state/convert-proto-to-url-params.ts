@@ -2,6 +2,7 @@ import {
   DashboardState,
   DashboardState_ActivePage,
   DashboardState_LeaderboardSortDirection,
+  DashboardState_PivotTimeColumnOrder,
   DashboardState_PivotTotalsRowPosition,
   DashboardTimeRange,
   PivotElement,
@@ -422,6 +423,11 @@ function convertProtoPivotFieldsToUrlParams(dashboard: DashboardState) {
     DashboardState_PivotTotalsRowPosition.BOTTOM
   ) {
     urlParams.set(ExploreStateURLParams.PivotTotalsRowPosition, "bottom");
+  }
+  if (
+    dashboard.pivotTimeColumnOrder === DashboardState_PivotTimeColumnOrder.DESC
+  ) {
+    urlParams.set(ExploreStateURLParams.PivotTimeColumnOrder, "desc");
   }
   if (dashboard.pivotConditionalFormatting.length) {
     urlParams.set(
