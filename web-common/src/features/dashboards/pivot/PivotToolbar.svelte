@@ -176,7 +176,10 @@
     </TooltipContent>
   </Tooltip>
 
-  <div class="flex items-center gap-x-1">
+  <!-- Controls wrap to a second line rather than squeeze their labels or run off the edge. -->
+  <div
+    class="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-1 whitespace-nowrap"
+  >
     <div
       class="flex h-6 shrink-0 overflow-hidden rounded-sm border border-gray-200 bg-input pointer-events-auto"
       role="group"
