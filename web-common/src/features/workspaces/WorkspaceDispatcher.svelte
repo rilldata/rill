@@ -26,6 +26,7 @@
   import { onMount } from "svelte";
   import { getReadonlyNotice } from "@rilldata/web-common/features/entity-management/actions/protected-files.ts";
   import McpConnectorInspector from "@rilldata/web-common/features/connectors/mcp/McpConnectorInspector.svelte";
+  import ReconcileWarningPanel from "@rilldata/web-common/features/entity-management/ReconcileWarningPanel.svelte";
 
   const workspaces = new Map([
     [ResourceKind.Source, ModelWorkspace],
@@ -139,18 +140,22 @@
               {@render notice()}
             </div>
           {:else}
-            <WorkspaceEditorContainer
-              {resource}
-              {parseError}
-              remoteContent={$remoteContent}
-            >
-              <Editor
-                {fileArtifact}
-                {extensions}
-                bind:editor
-                bind:autoSave={$autoSave}
-              />
-            </WorkspaceEditorContainer>
+            <div class="size-full overflow-hidden flex flex-col">
+              <WorkspaceEditorContainer
+                {resource}
+                {parseError}
+                remoteContent={$remoteContent}
+              >
+                <Editor
+                  {fileArtifact}
+                  {extensions}
+                  bind:editor
+                  bind:autoSave={$autoSave}
+                />
+              </WorkspaceEditorContainer>
+              <!-- Such as rill.yaml's warnings about defaults that name missing resources. -->
+              <ReconcileWarningPanel {fileArtifact} />
+            </div>
           {/if}
         </svelte:fragment>
         <svelte:fragment slot="inspector">

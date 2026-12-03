@@ -69,6 +69,7 @@ alerts:
 
 Reports and alerts have separate defaults because they often go to different audiences.
 Without a default, they use Rill's standard design.
+If a default names a template that doesn't exist or doesn't apply to its kind, `rill.yaml` shows a warning and those reports or alerts use Rill's standard design.
 
 Changing a default changes the emails of every report or alert that doesn't pick its own template, so preview each email before you set it.
 

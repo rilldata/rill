@@ -374,5 +374,6 @@ func (p *Parser) parseRillYAML(ctx context.Context, path string) error {
 	}
 
 	p.RillYAML = res
+	p.rillYAMLPath = path
 	return nil
 }

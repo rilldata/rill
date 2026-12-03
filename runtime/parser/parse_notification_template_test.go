@@ -366,6 +366,52 @@ notify:
 	require.True(t, internal.DefaultForAlerts)
 }
 
+func TestDefaultNotificationTemplateWarnings(t *testing.T) {
+	ctx := context.Background()
+	repo := makeRepo(t, map[string]string{
+		`rill.yaml`: `
+reports:
+  notify:
+    template: acme
+alerts:
+  notify:
+    template: reports_only
+`,
+		`notification_templates/reports_only.yaml`: `
+type: notification_template
+applies_to: [reports]
+`,
+	})
+
+	warnings := func(p *Parser) []string {
+		var res []string
+		for _, e := range p.Errors {
+			require.True(t, e.Warning, e.Message)
+			require.Equal(t, "/rill.yaml", e.FilePath)
+			res = append(res, e.Message)
+		}
+		return res
+	}
+	missing := `"reports.notify.template": there's no notification template named "acme", so reports use Rill's standard design`
+	wrongKind := `"alerts.notify.template": notification template "reports_only" doesn't apply to alerts, so alerts use Rill's standard design`
+
+	p, err := Parse(ctx, repo, "", "", "duckdb", true)
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{missing, wrongKind}, warnings(p))
+
+	// Adding the missing template doesn't reparse rill.yaml, but clears its warning
+	putRepo(t, repo, map[string]string{`notification_templates/acme.yaml`: `type: notification_template`})
+	_, err = p.Reparse(ctx, []string{"/notification_templates/acme.yaml"})
+	require.NoError(t, err)
+	require.Equal(t, []string{wrongKind}, warnings(p))
+
+	// Deleting it brings the warning back
+	deleteRepo(t, repo, `notification_templates/acme.yaml`)
+	_, err = p.Reparse(ctx, []string{"/notification_templates/acme.yaml"})
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{missing, wrongKind}, warnings(p))
+}
+
 func TestDefaultNotificationCopy(t *testing.T) {
 	ny, err := time.LoadLocation("America/New_York")
 	require.NoError(t, err)

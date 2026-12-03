@@ -3,6 +3,7 @@ package parser
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -159,6 +160,46 @@ func (p *Parser) defaultNotificationTemplate(kind ResourceKind) string {
 		return ""
 	}
 	return tmp.Notify.Template
+}
+
+// checkDefaultNotificationTemplates adds a warning to rill.yaml for each default notification template that doesn't exist or doesn't apply to its kind.
+// Reports and alerts fall back to Rill's standard design in that case, so it is a warning rather than an error.
+// It replaces the warnings from its previous call, since it runs again after each reparse.
+func (p *Parser) checkDefaultNotificationTemplates() {
+	p.Errors = slices.DeleteFunc(p.Errors, func(e *runtimev1.ParseError) bool {
+		return slices.Contains(p.defaultTemplateWarnings, e)
+	})
+	p.defaultTemplateWarnings = nil
+	if p.RillYAML == nil {
+		return
+	}
+
+	for _, kind := range []ResourceKind{ResourceKindReport, ResourceKindAlert} {
+		name := p.defaultNotificationTemplate(kind)
+		if name == "" {
+			continue
+		}
+		key := "reports"
+		if kind == ResourceKindAlert {
+			key = "alerts"
+		}
+
+		var msg string
+		r, ok := p.Resources[ResourceName{Kind: ResourceKindNotificationTemplate, Name: name}.Normalized()]
+		switch {
+		case !ok:
+			msg = fmt.Sprintf(`"%s.notify.template": there's no notification template named %q, so %s use Rill's standard design`, key, name, key)
+		case kind == ResourceKindReport && !r.NotificationTemplateSpec.AppliesToReports,
+			kind == ResourceKindAlert && !r.NotificationTemplateSpec.AppliesToAlerts:
+			msg = fmt.Sprintf(`"%s.notify.template": notification template %q doesn't apply to %s, so %s use Rill's standard design`, key, name, key, key)
+		default:
+			continue
+		}
+
+		warning := &runtimev1.ParseError{Message: msg, FilePath: p.rillYAMLPath, Warning: true}
+		p.Errors = append(p.Errors, warning)
+		p.defaultTemplateWarnings = append(p.defaultTemplateWarnings, warning)
+	}
 }
 
 // validateNotifyMessage checks the "notify.message" of a report or alert.
