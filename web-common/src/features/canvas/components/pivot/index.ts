@@ -1,4 +1,8 @@
 import {
+  getPivotSorting,
+  parsePivotSortTarget,
+} from "@rilldata/web-common/features/dashboards/pivot/pivot-sort";
+import {
   ephemeralSpecsToDefs,
   type EphemeralMeasureSpec,
 } from "@rilldata/web-common/features/dashboards/ephemeral-measures/canvas";
@@ -25,6 +29,7 @@ import type {
   PivotDataStoreConfig,
   PivotFormatRule,
   PivotMeasureFormatting,
+  PivotSortTarget,
   PivotState,
   PivotTimeColumnOrder,
   PivotTotalsRowPosition,
@@ -137,6 +142,9 @@ export function measureFormattingToConditionalFormatSpec(
   );
 }
 
+/** Stable default sort persisted in canvas YAML. */
+export type DefaultSort = PivotSortTarget;
+
 /**
  * Presentation and interaction properties shared by tables and pivots.
  * Per-column overrides (width, wrap, align, label, number format) live on the
@@ -186,6 +194,7 @@ export interface PivotSpec
   col_dimensions?: PivotFieldEntry[];
   hide_totals_row?: boolean;
   hide_totals_col?: boolean;
+  default_sort?: DefaultSort;
   totals_row_position?: PivotTotalsRowPosition;
   // Order of the time values in `col_dimensions`: oldest first (asc, the
   // default) or newest first (desc). The row sort is set with `sort_by`.
@@ -205,6 +214,7 @@ export interface TableSpec
   adhoc_measures?: EphemeralMeasureSpec[];
   hide_totals_row?: boolean;
   hide_totals_col?: boolean;
+  default_sort?: DefaultSort;
   totals_row_position?: PivotTotalsRowPosition;
   conditional_format?: PivotConditionalFormatSpec[];
 }
@@ -234,6 +244,7 @@ export class PivotCanvasComponent extends BaseCanvasComponent<
     "col_dimensions",
     "conditional_format",
     "adhoc_measures",
+    "default_sort",
     "sort_by",
     "sort_dir",
     "sort_comparison",
@@ -322,7 +333,13 @@ export class PivotCanvasComponent extends BaseCanvasComponent<
 
   getExploreTransformerProperties(): Partial<ExploreState> {
     return {
-      pivot: get(this.pivotState),
+      pivot: {
+        ...get(this.pivotState),
+        sorting: getPivotSorting(
+          get(this.config),
+          get(this.pivotDataStore)?.columnDimensionAxes,
+        ),
+      },
       ephemeralMeasures: ephemeralSpecsToDefs(
         get(this.specStore).adhoc_measures,
       ),
@@ -466,19 +483,6 @@ export class PivotCanvasComponent extends BaseCanvasComponent<
     }
   }
 
-  /** Persist the initial sort; every key is cleared when `sortBy` is undefined. */
-  setSort(
-    sortBy: string | undefined,
-    sortDir: PivotSortDir | undefined,
-    sortComparison: PivotComparison | undefined,
-  ) {
-    this.updateProperties({
-      sort_by: sortBy,
-      sort_dir: sortDir,
-      sort_comparison: sortComparison,
-    });
-  }
-
   private fieldRole(listKey: PivotFieldListKey, name: string): ColumnWidthRole {
     if (listKey === "measures") return "measure";
     if (listKey === "columns" && this.isMeasureName(name)) return "measure";
@@ -531,6 +535,7 @@ export class PivotCanvasComponent extends BaseCanvasComponent<
     const anyFieldWraps = Object.values(fieldConfigs(spec)).some(
       (config) => config.wrap === true,
     );
+    const hasDefaultSort = !!parsePivotSortTarget(spec.default_sort);
     const sortable = sortableFieldNames(spec);
     const sortBy =
       typeof spec.sort_by === "string" && sortable.includes(spec.sort_by)
@@ -578,6 +583,7 @@ export class PivotCanvasComponent extends BaseCanvasComponent<
       },
       sort_by: {
         type: "select",
+        showInUI: !hasDefaultSort,
         label: m.canvas_sort_by_label(),
         meta: {
           default: "",
@@ -607,7 +613,10 @@ export class PivotCanvasComponent extends BaseCanvasComponent<
           ],
         },
         // Comparison columns exist only for the metrics view's own measures.
-        showInUI: sortBy !== "" && comparableMeasureNames.has(sortBy),
+        showInUI:
+          !hasDefaultSort &&
+          sortBy !== "" &&
+          comparableMeasureNames.has(sortBy),
       },
       sort_dir: {
         type: "select",
@@ -619,7 +628,7 @@ export class PivotCanvasComponent extends BaseCanvasComponent<
             { value: "desc", label: m.canvas_sort_descending() },
           ],
         },
-        showInUI: sortBy !== "",
+        showInUI: !hasDefaultSort && sortBy !== "",
       },
     };
   }
@@ -716,6 +725,10 @@ export class PivotCanvasComponent extends BaseCanvasComponent<
             meta: { defaultValue: false },
             showInUI: canShowTotalRow,
           },
+          default_sort: {
+            type: "default_sort",
+            label: m.canvas_default_sort_label(),
+          },
           totals_row_position: {
             type: "select",
             label: m.canvas_totals_row_position_label(),
@@ -777,6 +790,10 @@ export class PivotCanvasComponent extends BaseCanvasComponent<
             label: m.canvas_hide_total_row_label(),
             meta: { defaultValue: false },
             showInUI: canShowTotalRow,
+          },
+          default_sort: {
+            type: "default_sort",
+            label: m.canvas_default_sort_label(),
           },
           totals_row_position: {
             type: "select",

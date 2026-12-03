@@ -6,6 +6,7 @@
   import PivotEmpty from "@rilldata/web-common/features/dashboards/pivot/PivotEmpty.svelte";
   import PivotError from "@rilldata/web-common/features/dashboards/pivot/PivotError.svelte";
   import PivotTable from "@rilldata/web-common/features/dashboards/pivot/PivotTable.svelte";
+  import { getPivotSorting } from "@rilldata/web-common/features/dashboards/pivot/pivot-sort";
   import { EmbedStore } from "@rilldata/web-common/features/embeds/embed-store";
   import type {
     PivotDataStore,
@@ -48,7 +49,7 @@
   // so the loading, empty and error states adapt to its height.
   let contentRect: DOMRectReadOnly | undefined;
 
-  // Column drags and header-click sorts are written back to the YAML only in
+  // Column drags and initial field sorts are written back to YAML only in
   // the editor. Without a file artifact `updateYAML` is a no-op but the spec
   // store would still drift from the file, so both conditions are required.
   $: persistToYaml = editable && !!component.parent.fileArtifact;
@@ -148,6 +149,18 @@
     ? $rowSelectionStateStore
     : undefined;
 
+  // Keep semantic defaults out of the mutable pivot state. The table only
+  // needs a current accessor to render its sort indicator and handle clicks.
+  $: displayPivotState =
+    pivotDataStore && pivotConfig
+      ? derived(
+          [pivotState, pivotDataStore, pivotConfig],
+          ([state, data, config]) => ({
+            ...state,
+            sorting: getPivotSorting(config, data.columnDimensionAxes),
+          }),
+        )
+      : pivotState;
   // Precision chips from the exact selection of this component. Declared
   // after the stores they read (`spec`, `pivotConfig`, `pivotDataStore`): a
   // `$:` block must not read a store above its declaration.
@@ -201,7 +214,7 @@
         rounded={hasHeader}
         {pivotDataStore}
         config={pivotConfig}
-        {pivotState}
+        pivotState={displayPivotState}
         {precisionFor}
         {rowSelectionState}
         {clickSelection}
@@ -229,17 +242,9 @@
             rowPage: 1,
             expanded: {},
           }));
-          if (persistToYaml && $spec) {
-            // A measure under one column-dimension value cannot be expressed
-            // in the YAML; that sort stays local.
+          if (persistToYaml && $spec && !$pivotConfig?.defaultSort) {
             const next = sortingToSpec(sorting, $spec);
-            if (next) {
-              component.setSort(
-                next.sort_by,
-                next.sort_dir,
-                next.sort_comparison,
-              );
-            }
+            if (next) void component.updateProperties(next);
           }
         }}
         setPivotRowPage={(page) => {

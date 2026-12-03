@@ -908,7 +908,21 @@ pivot:
     - average_order_value
   hide_totals_row: false
   hide_totals_col: false
+  default_sort:
+    measure: total_revenue
+    column_values:
+      - dimension: quarter
+        value: Q1
+    desc: true
 ```
+
+For a pivoted measure column, `default_sort` identifies the measure and each
+column dimension by name. The values retain their type (string, number, boolean,
+or null). The sort follows those values when pivot columns change order. Use
+`field` for the outer row dimension or for a measure in a pivot without column
+dimensions. When a saved sort targets a comparison column, it sorts by the
+same measure's current value while that comparison is off. A valid
+`default_sort` takes precedence over `sort_by` and `sort_dir`.
 
 **With column widths, wrapping, and an initial sort:**
 
@@ -968,6 +982,9 @@ table:
     - order_count
     - average_price
   hide_totals_row: false
+  default_sort:
+    field: total_revenue
+    desc: true
 ```
 
 **With column widths, wrapping, and an initial sort:**
