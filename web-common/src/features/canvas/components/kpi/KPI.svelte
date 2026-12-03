@@ -421,9 +421,7 @@
           selectedTimeZone={timeZone}
           yAccessor={measure?.name}
           formatterFunction={measureValueFormatter}
-          secondaryFormatterFunction={comparisonMeasure
-            ? comparisonValueFormatter
-            : undefined}
+          secondaryFormatterFunction={comparisonValueFormatter}
           secondarySeriesLabel={comparisonMeasure ? comparisonLabel : undefined}
         />
       {/if}

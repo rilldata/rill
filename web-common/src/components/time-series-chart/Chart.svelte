@@ -331,7 +331,13 @@
           >
             <RangeDisplay {interval} {timeGrain} />
             {#if comparisonPoint}
-              <span class="text-fg-muted">
+              <!-- The label sits over the hovered bucket and cannot wrap, so a
+              long target name would run into whatever is beside the chart. It is
+              cut short here; the tooltip over the points carries it in full. -->
+              <span
+                class="text-fg-muted truncate"
+                style:max-width="{width / 2}px"
+              >
                 vs. {secondarySeriesLabel ??
                   formatDate(comparisonPoint.originalDate)}
               </span>
