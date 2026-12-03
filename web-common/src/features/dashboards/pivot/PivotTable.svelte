@@ -641,4 +641,14 @@
     @apply overflow-auto h-fit max-h-full max-w-full;
     @apply z-40 select-none;
   }
+
+  /* With `fillWidth` the columns fill the wrapper's client width,
+     which a classic vertical scrollbar narrows when it appears.
+     A table that fits only without scrollbars then loops:
+     the narrowed columns drop the scrollbars, the wider client width widens the columns,
+     and the overflow brings the scrollbars back on the next frame.
+     Reserving the scrollbar's space keeps the client width fixed. */
+  .table-wrapper.w-full {
+    scrollbar-gutter: stable;
+  }
 </style>
