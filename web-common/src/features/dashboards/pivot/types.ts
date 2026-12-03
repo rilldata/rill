@@ -94,6 +94,11 @@ export interface PivotState {
   measureFormatting?: Record<string, PivotMeasureFormatting>;
 }
 
+export interface PivotSortColumnValue {
+  dimension: string;
+  value: string | number | boolean | null;
+}
+
 /**
  * Stable description of a pivot sort. TanStack column IDs for nested pivot
  * leaves are positional (for example, `c0v2m0`), so they must not be persisted
@@ -106,10 +111,7 @@ export type PivotSortTarget =
     }
   | {
       measure: string;
-      column_values: Array<{
-        dimension: string;
-        value: string;
-      }>;
+      column_values: PivotSortColumnValue[];
       desc: boolean;
     };
 

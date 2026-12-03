@@ -9,6 +9,7 @@ import {
   type PivotDataStoreConfig,
   type PivotSortTarget,
 } from "@rilldata/web-common/features/dashboards/pivot/types";
+import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
 import { TIME_GRAIN } from "@rilldata/web-common/lib/time/config";
 import { convertISOStringToJSDateWithSameTimeAsSelectedTimeZone } from "@rilldata/web-common/lib/time/timezone";
 import { timeFormat } from "d3-time-format";
@@ -37,7 +38,14 @@ export function getSortChips(
     ...sort.column_values.map(({ dimension, value }) => {
       const isTime = isTimeDimension(dimension, config.time.timeDimension);
       return {
-        label: isTime ? formatColumnTimeValue(value, dimension, config) : value,
+        label:
+          isTime &&
+          typeof value === "string" &&
+          Number.isFinite(Date.parse(value))
+            ? formatColumnTimeValue(value, dimension, config)
+            : value === null
+              ? m.canvas_control_null()
+              : String(value),
         type: isTime ? ("time" as const) : ("dimension" as const),
       };
     }),
@@ -73,14 +81,16 @@ function formatColumnTimeValue(
     value,
     config.time.timeZone || "UTC",
   );
-  const formatter = timeFormat(grain ? TIME_GRAIN[grain].d3format : "%H:%M");
+  const formatter = timeFormat(TIME_GRAIN[grain]?.d3format ?? "%H:%M");
   return formatter(dt);
 }
 
 function getFieldLabel(field: string, config: PivotDataStoreConfig): string {
   if (isTimeDimension(field, config.time.timeDimension)) {
     const grain = getTimeGrainFromDimension(field);
-    return `Time ${TIME_GRAIN[grain]?.label ?? grain}`;
+    return m.pivot_time_dimension_header({
+      grain: TIME_GRAIN[grain]?.label ?? grain,
+    });
   }
 
   for (const [suffix, modifier] of Object.entries(COMPARISON_MODIFIER)) {

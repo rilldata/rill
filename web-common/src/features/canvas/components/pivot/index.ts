@@ -1,4 +1,7 @@
-import { getPivotSorting } from "@rilldata/web-common/features/dashboards/pivot/pivot-sort";
+import {
+  getPivotSorting,
+  parsePivotSortTarget,
+} from "@rilldata/web-common/features/dashboards/pivot/pivot-sort";
 import {
   ephemeralSpecsToDefs,
   type EphemeralMeasureSpec,
@@ -532,6 +535,7 @@ export class PivotCanvasComponent extends BaseCanvasComponent<
     const anyFieldWraps = Object.values(fieldConfigs(spec)).some(
       (config) => config.wrap === true,
     );
+    const hasDefaultSort = !!parsePivotSortTarget(spec.default_sort);
     const sortable = sortableFieldNames(spec);
     const sortBy =
       typeof spec.sort_by === "string" && sortable.includes(spec.sort_by)
@@ -579,7 +583,7 @@ export class PivotCanvasComponent extends BaseCanvasComponent<
       },
       sort_by: {
         type: "select",
-        showInUI: !spec.default_sort,
+        showInUI: !hasDefaultSort,
         label: m.canvas_sort_by_label(),
         meta: {
           default: "",
@@ -610,7 +614,7 @@ export class PivotCanvasComponent extends BaseCanvasComponent<
         },
         // Comparison columns exist only for the metrics view's own measures.
         showInUI:
-          !spec.default_sort &&
+          !hasDefaultSort &&
           sortBy !== "" &&
           comparableMeasureNames.has(sortBy),
       },
@@ -624,7 +628,7 @@ export class PivotCanvasComponent extends BaseCanvasComponent<
             { value: "desc", label: m.canvas_sort_descending() },
           ],
         },
-        showInUI: !spec.default_sort && sortBy !== "",
+        showInUI: !hasDefaultSort && sortBy !== "",
       },
     };
   }

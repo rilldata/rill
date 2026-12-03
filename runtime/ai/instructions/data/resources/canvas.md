@@ -917,9 +917,10 @@ pivot:
 ```
 
 For a pivoted measure column, `default_sort` identifies the measure and each
-column dimension value by name. These names and values remain stable when the
-order of pivot columns changes. A valid `default_sort` takes precedence over
-`sort_by` and `sort_dir`.
+column dimension by name. The values retain their type (string, number, boolean,
+or null). The sort follows those values when pivot columns change order. Use
+`field` for the outer row dimension or for a measure in a pivot without column
+dimensions. A valid `default_sort` takes precedence over `sort_by` and `sort_dir`.
 
 **With column widths, wrapping, and an initial sort:**
 

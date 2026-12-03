@@ -242,7 +242,7 @@
             rowPage: 1,
             expanded: {},
           }));
-          if (persistToYaml && $spec && !$spec.default_sort) {
+          if (persistToYaml && $spec && !$pivotConfig?.defaultSort) {
             const next = sortingToSpec(sorting, $spec);
             if (next) void component.updateProperties(next);
           }

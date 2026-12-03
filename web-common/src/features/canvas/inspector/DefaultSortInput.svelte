@@ -17,8 +17,8 @@
 
   $: ({ pivotState, config, pivotDataStore, specStore } = component);
 
-  $: storedDefault =
-    "default_sort" in $specStore ? $specStore.default_sort : undefined;
+  $: storedDefault = $config?.defaultSort;
+  $: hasStoredDefault = $specStore?.default_sort !== undefined;
 
   // Field header clicks in the editor also update the initial sort settings.
   $: activeSort =
@@ -79,20 +79,30 @@
         <ArrowDown size="14px" />
       </span>
     </div>
+  {:else if !hasStoredDefault}
+    <span class="text-xs text-fg-disabled">
+      {m.canvas_default_sort_empty()}
+    </span>
+  {/if}
 
+  {#if hasStoredDefault && !storedDefault}
+    <span class="text-xs text-fg-disabled">
+      {m.canvas_default_sort_invalid()}
+    </span>
+  {/if}
+
+  {#if shownSort || hasStoredDefault}
     <div class="flex items-center justify-between">
-      <Button type="text" disabled={!canMakeDefault} onclick={makeDefault}>
-        {m.canvas_default_sort_set()}
-      </Button>
-      {#if storedDefault}
+      {#if shownSort}
+        <Button type="text" disabled={!canMakeDefault} onclick={makeDefault}>
+          {m.canvas_default_sort_set()}
+        </Button>
+      {/if}
+      {#if hasStoredDefault}
         <Button type="text" onclick={clearDefault}
           >{m.canvas_default_sort_clear()}</Button
         >
       {/if}
     </div>
-  {:else}
-    <span class="text-xs text-fg-disabled">
-      {m.canvas_default_sort_empty()}
-    </span>
   {/if}
 </div>

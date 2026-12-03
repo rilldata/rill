@@ -4139,7 +4139,7 @@ definitions:
                     dimension:
                       type: string
                     value:
-                      type: string
+                      type: [string, number, boolean, 'null']
                   required:
                     - dimension
                     - value

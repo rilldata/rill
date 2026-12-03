@@ -1,140 +1,145 @@
 import type { SortingState } from "tanstack-table-8-svelte-5";
-import type { PivotDataStoreConfig, PivotSortTarget } from "./types";
+import { getRowHeaderKey } from "./pivot-row-levels";
+import { isMinimizedAccessor } from "./pivot-sorting";
+import type {
+  PivotDataStoreConfig,
+  PivotSortColumnValue,
+  PivotSortTarget,
+} from "./types";
 
-const NESTED_ACCESSOR_RE = /^(c\d+v\d+)(?:_c\d+v\d+)*m\d+$/;
+type PivotSortAxes = Readonly<Record<string, readonly unknown[]>>;
 
-type NestedAccessor = {
-  columnIndexes: Array<{ dimensionIndex: number; valueIndex: number }>;
-  measureIndex: number;
-};
+function isSortValue(value: unknown): value is PivotSortColumnValue["value"] {
+  return (
+    value === null ||
+    typeof value === "string" ||
+    typeof value === "boolean" ||
+    (typeof value === "number" && Number.isFinite(value))
+  );
+}
 
-function parseNestedAccessor(accessor: string): NestedAccessor | undefined {
-  if (!NESTED_ACCESSOR_RE.test(accessor)) return undefined;
+function isColumnValue(entry: unknown): entry is PivotSortColumnValue {
+  return (
+    typeof entry === "object" &&
+    entry !== null &&
+    "dimension" in entry &&
+    typeof entry.dimension === "string" &&
+    entry.dimension.length > 0 &&
+    "value" in entry &&
+    isSortValue(entry.value) &&
+    Object.keys(entry).length === 2
+  );
+}
 
-  const measureSeparator = accessor.lastIndexOf("m");
-  const columnPart = accessor.slice(0, measureSeparator);
-  const measureIndex = Number(accessor.slice(measureSeparator + 1));
-  const columnIndexes = columnPart.split("_").map((part) => {
-    const match = /^c(\d+)v(\d+)$/.exec(part);
-    return match
-      ? { dimensionIndex: Number(match[1]), valueIndex: Number(match[2]) }
-      : undefined;
-  });
-
+/** Validate the untyped renderer properties before the query or inspector reads them. */
+export function parsePivotSortTarget(
+  value: unknown,
+): PivotSortTarget | undefined {
   if (
-    !Number.isInteger(measureIndex) ||
-    columnIndexes.some((part) => part === undefined)
+    typeof value !== "object" ||
+    value === null ||
+    !("desc" in value) ||
+    typeof value.desc !== "boolean"
   ) {
     return undefined;
   }
 
+  if ("field" in value) {
+    if (
+      typeof value.field === "string" &&
+      value.field &&
+      Object.keys(value).length === 2
+    ) {
+      return { field: value.field, desc: value.desc };
+    }
+    return undefined;
+  }
+
+  if (
+    !("measure" in value) ||
+    typeof value.measure !== "string" ||
+    !value.measure ||
+    !("column_values" in value) ||
+    !Array.isArray(value.column_values) ||
+    !value.column_values.every(isColumnValue) ||
+    Object.keys(value).length !== 3
+  ) {
+    return undefined;
+  }
+
+  const columnValues: PivotSortColumnValue[] = value.column_values;
+  if (
+    new Set(columnValues.map(({ dimension }) => dimension)).size !==
+    columnValues.length
+  ) {
+    return undefined;
+  }
   return {
-    columnIndexes: columnIndexes as NestedAccessor["columnIndexes"],
-    measureIndex,
+    measure: value.measure,
+    column_values: columnValues,
+    desc: value.desc,
   };
 }
 
-/**
- * Converts a current TanStack sort ID into a stable sort target. This is also
- * the compatibility decoder for existing Explore URLs and protobuf state.
- */
+/** Fields that can identify a sortable column without a column-dimension path. */
+function getStablePivotSortFields(config: PivotDataStoreConfig): string[] {
+  const dimensions = config.isFlat
+    ? config.rowDimensionNames
+    : config.rowDimensionNames.slice(0, 1);
+  return [...dimensions, ...config.measureNames];
+}
+
+/** Converts a current TanStack sort ID into a stable sort target. */
 export function decodePivotSort(
   sorting: SortingState | undefined,
   config: PivotDataStoreConfig,
-  columnDimensionAxes: Record<string, string[]> = {},
+  columnDimensionAxes: PivotSortAxes = {},
 ): PivotSortTarget | undefined {
   const sort = sorting?.[0];
   if (!sort) return undefined;
 
-  const stableFields = config.isFlat
-    ? [...config.rowDimensionNames, ...config.measureNames]
-    : [config.rowDimensionNames[0], ...config.measureNames].filter(Boolean);
-
-  if (stableFields.includes(sort.id)) {
-    return { field: sort.id, desc: sort.desc };
+  const rowDimension = config.rowDimensionNames[0];
+  const field =
+    rowDimension && sort.id === getRowHeaderKey(config)
+      ? rowDimension
+      : sort.id;
+  if (getStablePivotSortFields(config).includes(field)) {
+    return { field, desc: sort.desc };
   }
 
-  if (config.isFlat || config.measuresOnRows) return undefined;
-
-  const parsed = parseNestedAccessor(sort.id);
-  if (
-    !parsed ||
-    parsed.columnIndexes.length !== config.colDimensionNames.length
-  ) {
+  if (config.isFlat || config.measuresOnRows || !isMinimizedAccessor(sort.id)) {
     return undefined;
   }
 
-  const measure = config.measureNames[parsed.measureIndex];
+  const measureSeparator = sort.id.lastIndexOf("m");
+  const measure =
+    config.measureNames[Number(sort.id.slice(measureSeparator + 1))];
   if (!measure) return undefined;
 
-  const columnValues: Extract<
-    PivotSortTarget,
-    { measure: string }
-  >["column_values"] = [];
+  const columnIndexes = [...sort.id.matchAll(/c(\d+)v(\d+)/g)];
+  if (columnIndexes.length !== config.colDimensionNames.length)
+    return undefined;
+  if (!columnIndexes.length) return { field: measure, desc: sort.desc };
 
-  for (const [index, part] of parsed.columnIndexes.entries()) {
-    if (part.dimensionIndex !== index) return undefined;
-
-    const dimension = config.colDimensionNames[part.dimensionIndex];
-    const value = columnDimensionAxes[dimension]?.[part.valueIndex];
-    if (dimension === undefined || value === undefined) return undefined;
-
+  const columnValues: PivotSortColumnValue[] = [];
+  for (const [
+    index,
+    [, dimensionIndex, valueIndex],
+  ] of columnIndexes.entries()) {
+    if (Number(dimensionIndex) !== index) return undefined;
+    const dimension = config.colDimensionNames[index];
+    const value = columnDimensionAxes[dimension]?.[Number(valueIndex)];
+    if (!isSortValue(value)) return undefined;
     columnValues.push({ dimension, value });
   }
 
-  return {
-    measure,
-    column_values: columnValues,
-    desc: sort.desc,
-  };
-}
-
-/** Returns the configured default only when it still matches the current table. */
-export function validatePivotSortTarget(
-  target: PivotSortTarget | undefined,
-  config: PivotDataStoreConfig,
-  columnDimensionAxes: Record<string, string[]> = {},
-): PivotSortTarget | undefined {
-  if (
-    !target ||
-    typeof target !== "object" ||
-    typeof target.desc !== "boolean"
-  ) {
-    return undefined;
-  }
-
-  if ("field" in target) {
-    const stableFields = config.isFlat
-      ? [...config.rowDimensionNames, ...config.measureNames]
-      : [config.rowDimensionNames[0], ...config.measureNames].filter(Boolean);
-    return stableFields.includes(target.field) ? target : undefined;
-  }
-
-  if (
-    config.isFlat ||
-    config.measuresOnRows ||
-    !config.measureNames.includes(target.measure) ||
-    !Array.isArray(target.column_values) ||
-    target.column_values.length !== config.colDimensionNames.length
-  ) {
-    return undefined;
-  }
-
-  const valid = target.column_values.every((entry, index) => {
-    const dimension = config.colDimensionNames[index];
-    return (
-      entry.dimension === dimension &&
-      columnDimensionAxes[dimension]?.includes(entry.value)
-    );
-  });
-
-  return valid ? target : undefined;
+  return { measure, column_values: columnValues, desc: sort.desc };
 }
 
 /** Resolves the sort for both the table headers and the query. */
 export function getPivotSorting(
   config: PivotDataStoreConfig,
-  columnDimensionAxes: Record<string, string[]> = {},
+  columnDimensionAxes: PivotSortAxes = {},
 ): SortingState {
   const sorting = config.pivot?.sorting;
   if (sorting?.length) return sorting;
@@ -147,42 +152,55 @@ export function getPivotSorting(
   return defaultSorting.length ? defaultSorting : (config.initialSorting ?? []);
 }
 
-/** Converts a stable target back to the current TanStack column ID for display. */
+/** Resolves a stable target against the table's current fields and column axes. */
 export function encodePivotSort(
   target: PivotSortTarget | undefined,
   config: PivotDataStoreConfig,
-  columnDimensionAxes: Record<string, string[]> = {},
+  columnDimensionAxes: PivotSortAxes = {},
 ): SortingState {
-  const validTarget = validatePivotSortTarget(
-    target,
-    config,
-    columnDimensionAxes,
-  );
-  if (!validTarget) return [];
+  if (!target) return [];
+  const { desc } = target;
 
-  if ("field" in validTarget) {
-    return [{ id: validTarget.field, desc: validTarget.desc }];
+  if ("field" in target) {
+    const { field } = target;
+    if (!getStablePivotSortFields(config).includes(field)) return [];
+    if (config.isFlat) return [{ id: field, desc }];
+
+    const rowHeader = getRowHeaderKey(config);
+    if (field === config.rowDimensionNames[0] && rowHeader) {
+      return [{ id: rowHeader, desc }];
+    }
+
+    // Without column dimensions, a measure renders as a single leaf (m0, m1, ...).
+    const id =
+      config.measuresOnRows || config.colDimensionNames.length
+        ? field
+        : `m${config.measureNames.indexOf(field)}`;
+    return [{ id, desc }];
   }
 
-  const accessorParts: string[] = [];
-  for (let index = 0; index < validTarget.column_values.length; index++) {
-    const entry = validTarget.column_values[index];
-    const valueIndex = columnDimensionAxes[entry.dimension]?.indexOf(
-      entry.value,
-    );
-    if (valueIndex === undefined || valueIndex < 0) return [];
-    accessorParts.push(`c${index}v${valueIndex}`);
+  if (
+    config.isFlat ||
+    config.measuresOnRows ||
+    target.column_values.length !== config.colDimensionNames.length
+  ) {
+    return [];
   }
-
-  const measureIndex = config.measureNames.indexOf(validTarget.measure);
+  const measureIndex = config.measureNames.indexOf(target.measure);
   if (measureIndex < 0) return [];
 
-  return [
-    {
-      id: `${accessorParts.join("_")}m${measureIndex}`,
-      desc: validTarget.desc,
-    },
-  ];
+  const accessorParts: string[] = [];
+  for (const [index, dimension] of config.colDimensionNames.entries()) {
+    const entry = target.column_values.find(
+      (entry) => entry.dimension === dimension,
+    );
+    if (!entry) return [];
+    const valueIndex =
+      columnDimensionAxes[dimension]?.indexOf(entry.value) ?? -1;
+    if (valueIndex < 0) return [];
+    accessorParts.push(`c${index}v${valueIndex}`);
+  }
+  return [{ id: `${accessorParts.join("_")}m${measureIndex}`, desc }];
 }
 
 export function pivotSortTargetsEqual(
@@ -193,15 +211,13 @@ export function pivotSortTargetsEqual(
   if ("field" in left || "field" in right) {
     return "field" in left && "field" in right && left.field === right.field;
   }
-  if (
-    left.measure !== right.measure ||
-    left.column_values.length !== right.column_values.length
-  ) {
-    return false;
-  }
-  return left.column_values.every(
-    (entry, index) =>
-      entry.dimension === right.column_values[index].dimension &&
-      entry.value === right.column_values[index].value,
+  return (
+    left.measure === right.measure &&
+    left.column_values.length === right.column_values.length &&
+    left.column_values.every(({ dimension, value }) =>
+      right.column_values.some(
+        (entry) => entry.dimension === dimension && entry.value === value,
+      ),
+    )
   );
 }

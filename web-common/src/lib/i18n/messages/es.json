@@ -695,6 +695,7 @@
   "canvas_default_sort_clear": "Limpiar",
   "canvas_default_sort_descending": "Descendente",
   "canvas_default_sort_empty": "Ordena una columna de la tabla para establecerla como predeterminada.",
+  "canvas_default_sort_invalid": "El orden predeterminado guardado no es válido.",
   "canvas_default_sort_label": "Orden predeterminado",
   "canvas_default_sort_set": "Establecer como predeterminado",
   "canvas_delete": "Eliminar",
