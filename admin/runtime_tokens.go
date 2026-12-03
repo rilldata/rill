@@ -65,10 +65,6 @@ func (s *Service) IssueRuntimeTokenForUser(ctx context.Context, proj *database.P
 	if err != nil {
 		return "", err
 	}
-	names := make([]*runtimev1.ResourceName, len(resources))
-	for i, r := range resources {
-		names[i] = &runtimev1.ResourceName{Kind: r.Type, Name: r.Name}
-	}
 
 	return s.issuer.NewToken(auth.TokenOptions{
 		AudienceURL: depl.RuntimeAudience,
@@ -78,7 +74,7 @@ func (s *Service) IssueRuntimeTokenForUser(ctx context.Context, proj *database.P
 			depl.RuntimeInstanceID: RuntimeViewerPermissions(),
 		},
 		Attributes:    attr,
-		SecurityRules: runtime.SecurityRulesForResources(restrict, names),
+		SecurityRules: SecurityRulesForResources(restrict, resources),
 	})
 }
 
@@ -148,4 +144,13 @@ func (s *Service) ResourceRestrictionsForUser(ctx context.Context, projID, userI
 	}
 
 	return restrictResources, mergedResources, nil
+}
+
+// SecurityRulesForResources returns security rules that limit access to the given resources, if restricted is true.
+func SecurityRulesForResources(restricted bool, resources []database.ResourceName) []*runtimev1.SecurityRule {
+	names := make([]*runtimev1.ResourceName, len(resources))
+	for i, r := range resources {
+		names[i] = &runtimev1.ResourceName{Kind: r.Type, Name: r.Name}
+	}
+	return runtime.SecurityRulesForResources(restricted, names)
 }

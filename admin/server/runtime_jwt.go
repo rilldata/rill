@@ -142,7 +142,7 @@ func (s *Server) issueRuntimeToken(ctx context.Context, opts *issueRuntimeTokenO
 			return "", err
 		}
 		attr = u.attributes
-		rules = append(rules, securityRulesFromResources(u.restrictResources, u.resources)...)
+		rules = append(rules, admin.SecurityRulesForResources(u.restrictResources, u.resources)...)
 	default:
 		// No principal: no subject, no attributes, no rules.
 	}
@@ -154,7 +154,7 @@ func (s *Server) issueRuntimeToken(ctx context.Context, opts *issueRuntimeTokenO
 
 	// overrideResources replaces any principal-derived resource rules with a fresh allow-list.
 	if len(opts.overrideResources) > 0 {
-		rules = securityRulesFromResources(true, opts.overrideResources)
+		rules = admin.SecurityRulesForResources(true, opts.overrideResources)
 	}
 
 	attr = mergeExtraAttributes(attr, opts.extraAttributes)
@@ -283,7 +283,7 @@ func (s *Server) jwtAttributesAndRulesForUser(ctx context.Context, proj *databas
 	if err != nil {
 		return nil, nil, err
 	}
-	return attr, securityRulesFromResources(restrict, resources), nil
+	return attr, admin.SecurityRulesForResources(restrict, resources), nil
 }
 
 // securityRulesFromMagicAuthToken builds the security rules encoded by a magic auth token:
