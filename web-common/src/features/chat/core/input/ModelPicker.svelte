@@ -96,7 +96,7 @@
         </div>
         <RadioGroup.Root
           value={resolved.model.id}
-          onValueChange={(id) => choose(id)}
+          onValueChange={choose}
           aria-labelledby="model-picker-models"
           class="flex flex-col"
         >

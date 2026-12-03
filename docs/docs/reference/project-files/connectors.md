@@ -735,7 +735,7 @@ _[string]_ - The default OpenAI model (e.g., 'gpt-5.2')
 
 ### `effort`
 
-_[string]_ - Default effort: how much the model reasons before answering. One of `none`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`, depending on what the model supports. It applies to the default model, and to listed models whose `efforts` include it. Without it, no effort is sent and the provider's default applies.
+_[string]_ - Default effort: how much the model reasons before answering. One of `none`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`, depending on what the model supports. A model that lists `efforts` defaults to this effort if it is in its list, and to its first listed effort otherwise, even without this property. A model without `efforts` uses this effort only if it is the default model. When no effort applies, none is sent and the provider's default applies, except that Gemini connectors think at `low`.
 
 ### `models`
 
@@ -803,7 +803,7 @@ _[string]_ - The default Claude model (e.g., 'claude-sonnet-5-5')
 
 ### `effort`
 
-_[string]_ - Default effort: how much the model reasons before answering. One of `none`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`, depending on what the model supports. It applies to the default model, and to listed models whose `efforts` include it. Without it, no effort is sent and the provider's default applies.
+_[string]_ - Default effort: how much the model reasons before answering. One of `none`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`, depending on what the model supports. A model that lists `efforts` defaults to this effort if it is in its list, and to its first listed effort otherwise, even without this property. A model without `efforts` uses this effort only if it is the default model. When no effort applies, none is sent and the provider's default applies, except that Gemini connectors think at `low`.
 
 ### `models`
 
@@ -876,7 +876,7 @@ _[string]_ - The default Gemini model (e.g., 'gemini-3-flash-preview')
 
 ### `effort`
 
-_[string]_ - Default effort: how much the model reasons before answering. One of `none`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`, depending on what the model supports. It applies to the default model, and to listed models whose `efforts` include it. Without it, no effort is sent and the provider's default applies.
+_[string]_ - Default effort: how much the model reasons before answering. One of `none`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`, depending on what the model supports. A model that lists `efforts` defaults to this effort if it is in its list, and to its first listed effort otherwise, even without this property. A model without `efforts` uses this effort only if it is the default model. When no effort applies, none is sent and the provider's default applies, except that Gemini connectors think at `low`.
 
 ### `models`
 

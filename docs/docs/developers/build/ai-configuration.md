@@ -204,10 +204,10 @@ models:                    # Models people can pick in AI Chat
 ```
 
 - **`model`** is the default model. If you list `models`, it must be one of them; if you leave it out, the first listed model is the default.
-- **`effort`** is the default effort: how much the model reasons before answering. Higher effort gives more thorough answers but is slower and uses more tokens. The levels are `none`, `minimal`, `low`, `medium`, `high`, `xhigh` and `max`. It applies to the default model, and to listed models whose `efforts` include it. Without it, Rill sends no effort and the provider's default applies.
+- **`effort`** is the default effort: how much the model reasons before answering. Higher effort gives more thorough answers but is slower and uses more tokens. The levels are `none`, `minimal`, `low`, `medium`, `high`, `xhigh` and `max`. A model that lists `efforts` defaults to this effort if it is in its list, and to its first listed effort otherwise, even when you leave `effort` out. A model without `efforts` uses this effort only if it is the default model. When no effort applies, Rill sends none and the provider's default applies, except that Gemini connectors think at `low`.
 - **`models`** lists the models people can pick. Each entry is a model ID, or an object with an `id`, a display `name` (the ID by default) and the `efforts` people can pick for that model. Without `models`, only `model` is offered.
 
-Only models that list `efforts` get an effort picker. A model's default effort is the connector's `effort` if the model lists it, otherwise its first listed effort, and Rill sends the effort the picker shows. List only the levels your provider supports for each model, since the provider rejects the others.
+Only models that list `efforts` get an effort picker, and Rill sends the effort the picker shows. List only the levels your provider supports for each model, since the provider rejects the others.
 
 The choice applies to AI Chat on dashboards and the project chat, and to the developer agent in Rill Developer; background tasks such as choosing which agent answers use the connector's defaults. Amazon Bedrock connectors support `models` but not an effort setting yet. Projects that use Rill's built-in AI don't show the picker.
 
