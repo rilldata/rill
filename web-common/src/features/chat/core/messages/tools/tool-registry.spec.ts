@@ -1,6 +1,6 @@
 import { eventBus } from "@rilldata/web-common/lib/event-bus/event-bus";
 import { queryClient } from "@rilldata/web-common/lib/svelte-query/globalQueryClient";
-import type { V1Message } from "@rilldata/web-common/runtime-client";
+import { Message } from "@rilldata/web-common/proto/gen/rill/runtime/v1/api_pb";
 import { getRuntimeServiceListResourcesQueryKey } from "@rilldata/web-common/runtime-client/v2/gen/runtime-service";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { MessageContentType, ToolName } from "../../types";
@@ -24,22 +24,22 @@ describe("click_ui tool", () => {
     button.addEventListener("click", onClick);
     document.body.appendChild(button);
 
-    const callMessage: V1Message = {
+    const callMessage = new Message({
       contentData: JSON.stringify({ action_id: "dashboard.start-pivot" }),
-    };
+    });
     const config = getToolConfig(ToolName.CLICK_UI);
 
     expect(config.onCall).toBeUndefined();
     config.onResult?.(
       callMessage,
-      { contentType: MessageContentType.ERROR },
+      new Message({ contentType: MessageContentType.ERROR }),
       "default",
     );
     expect(onClick).not.toHaveBeenCalled();
 
     config.onResult?.(
       callMessage,
-      { contentType: MessageContentType.JSON },
+      new Message({ contentType: MessageContentType.JSON }),
       "default",
     );
     expect(onClick).toHaveBeenCalledOnce();
@@ -67,7 +67,7 @@ describe("develop_personal_canvas tool", () => {
 
     config.onResult?.(
       undefined,
-      { contentType: MessageContentType.ERROR },
+      new Message({ contentType: MessageContentType.ERROR }),
       "default",
     );
     await new Promise((resolve) => setTimeout(resolve));
@@ -76,7 +76,7 @@ describe("develop_personal_canvas tool", () => {
 
     config.onResult?.(
       undefined,
-      { contentType: MessageContentType.JSON },
+      new Message({ contentType: MessageContentType.JSON }),
       "default",
     );
     await vi.waitFor(() => expect(fetchResources).toHaveBeenCalledOnce());

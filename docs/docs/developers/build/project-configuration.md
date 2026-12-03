@@ -228,14 +228,14 @@ For detailed instructions and examples on how to configure AI instructions at bo
 
 ## Embed Configuration
 
-If you [embed dashboards](/developers/embed/iframe) in your application, set `embeds.open_url` to the URL of a page in your application that opens links from emails sent by reports created in an embed:
+If you [embed dashboards](/developers/embed/iframe) in your application, set `embeds.open_url` to the URL of a page in your application that opens links from emails sent by reports and alerts created in an embed:
 
 ```yaml
 embeds:
   open_url: https://app.example.com/analytics/open
 ```
 
-Rill appends a `rill_open` query parameter to this URL. For details on handling it, see [Open links in report emails](/developers/embed/iframe#open-links-in-report-emails).
+Rill appends a `rill_open` query parameter to this URL. For details on handling it, see [Open links in report and alert emails](/developers/embed/iframe#open-links-in-report-and-alert-emails).
 
 ## Testing Security
 
@@ -283,13 +283,14 @@ features:
 - `dimensionSearch`: Enables advanced dimension search functionality (default: `false`)
 - `twoTieredNavigation`: Enables two-tiered navigation interface (default: `false`)
 - `rillTime`: Enables Rill-specific time functionality (default: `false`)
-- `hidePublicUrl`: Hides public URL sharing options (default: `false`)
+- `publicUrl`: Lets project admins and editors create [public URLs](/guide/dashboards/public-urls) for the project's dashboards; set it to `false` to [turn them off](/guide/dashboards/public-urls#turning-off-public-urls) (default: `true`). It replaces `hidePublicUrl`, which still turns public URLs off when set to `true`.
 - `exportHeader`: Enables export header functionality (default: `false`)
 - `alerts`: Enables alerting features (default: `true`)
 - `reports`: Enables reporting functionality (default: `true`)
 - `chat`: Enables chat functionality (default: `true`)
 - `dashboardChat`: Enables chat features within dashboards (default: `false`)
 - `cloud_editing`: Enables [editing the project in Rill Cloud](/developers/deploy/cloud-editing) (default: `false`; included as `true` in new projects)
+- `canvas_controls`: Shows viewer controls on canvas dashboards and the options that add them in the canvas visual editor; with the flag off, `controls` written in YAML keep their default values (default: `false`)
 - `custom_components`: Enables authoring [custom viz](/developers/build/dashboards/canvas-widgets/custom-viz) components in Rill Developer (default: `false`)
 
 **How to enable**: Add the `features` section to your `rill.yaml`

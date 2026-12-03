@@ -14,14 +14,12 @@ import {
   AD_BIDS_EXPLORE_NAME,
   AD_BIDS_IMPRESSIONS_MEASURE,
   AD_BIDS_METRICS_3_MEASURES_DIMENSIONS,
-  AD_BIDS_METRICS_INIT,
   AD_BIDS_METRICS_NAME,
   AD_BIDS_PUBLISHER_DIMENSION,
   AD_BIDS_TIME_RANGE_SUMMARY,
 } from "@rilldata/web-common/features/dashboards/stores/test-data/data";
 import { getInitExploreStateForTest } from "@rilldata/web-common/features/dashboards/stores/test-data/helpers";
 import { convertURLSearchParamsToExploreState } from "@rilldata/web-common/features/dashboards/url-state/convertURLSearchParamsToExploreState";
-import { getDefaultExplorePreset } from "@rilldata/web-common/features/dashboards/url-state/getDefaultExplorePreset";
 import {
   applyURLToExploreState,
   getCleanMetricsExploreForAssertion,
@@ -95,6 +93,7 @@ function pivotStateWith(
     showTotalsColumn: true,
     showTotalsRow: true,
     totalsRowPosition: "top",
+    timeColumnOrder: "asc",
     tableMode,
   };
 }
@@ -262,10 +261,15 @@ Unexpected " ".`,
     errors: [
       `Selected measure: "imps" is not valid.`,
       `Selected dimension: "pub" is not valid.`,
+      // The url has no sort, so the rill default one fills it in, but the url hides that measure.
+      `Selected sort by measure: "impressions" is not valid. It is hidden.`,
     ],
     entity: {
       visibleMeasures: ["bid_price"],
       allMeasuresVisible: false,
+      // Moved off the hidden measure by correctExploreState.
+      leaderboardSortByMeasureName: "bid_price",
+      leaderboardMeasureNames: ["bid_price"],
       visibleDimensions: ["domain"],
       allDimensionsVisible: false,
     },
@@ -300,6 +304,82 @@ Unexpected " ".`,
       selectedDimensionName: "",
     },
   },
+  {
+    title: "Invalid pivot sort: measure not in the pivot",
+    url: "http://localhost/explore/AdBids_explore?view=pivot&rows=publisher&cols=domain,impressions&sort_by=bid_price&sort_dir=DESC&table_mode=nest",
+    errors: [`Selected pivot sort field: "bid_price" is not valid.`],
+    entity: {
+      activePage: DashboardState_ActivePage.PIVOT,
+      pivot: {
+        rows: [
+          {
+            id: "publisher",
+            title: "publisher",
+            type: PivotChipType.Dimension,
+          },
+        ],
+        columns: [
+          { id: "domain", title: "domain", type: PivotChipType.Dimension },
+          {
+            id: "impressions",
+            title: "impressions",
+            type: PivotChipType.Measure,
+          },
+        ],
+        // The sort is dropped since the pivot's queries cannot sort by it.
+        sorting: [],
+        expanded: {},
+        columnPage: 1,
+        rowPage: 1,
+        enableComparison: true,
+        activeCell: null,
+        showTotalsColumn: true,
+        showTotalsRow: true,
+        totalsRowPosition: "top",
+        timeColumnOrder: "asc",
+        tableMode: "nest",
+        rowLimit: undefined,
+        measureFormatting: undefined,
+      },
+    },
+  },
+  {
+    title: "Valid pivot sort: comparison column of a measure in the pivot",
+    url: "http://localhost/explore/AdBids_explore?view=pivot&rows=publisher&cols=impressions&sort_by=impressions__delta_abs&sort_dir=DESC&table_mode=nest",
+    errors: [],
+    entity: {
+      activePage: DashboardState_ActivePage.PIVOT,
+      pivot: {
+        rows: [
+          {
+            id: "publisher",
+            title: "publisher",
+            type: PivotChipType.Dimension,
+          },
+        ],
+        columns: [
+          {
+            id: "impressions",
+            title: "impressions",
+            type: PivotChipType.Measure,
+          },
+        ],
+        sorting: [{ id: "impressions__delta_abs", desc: true }],
+        expanded: {},
+        columnPage: 1,
+        rowPage: 1,
+        enableComparison: true,
+        activeCell: null,
+        showTotalsColumn: true,
+        showTotalsRow: true,
+        totalsRowPosition: "top",
+        timeColumnOrder: "asc",
+        tableMode: "nest",
+        rowLimit: undefined,
+        measureFormatting: undefined,
+      },
+    },
+  },
 ];
 
 /**
@@ -323,16 +403,11 @@ describe("direct convertURLSearchParamsToExploreState variations", () => {
         ),
       );
       const initState = getCleanMetricsExploreForAssertion();
-      const defaultExplorePreset = getDefaultExplorePreset(
-        AD_BIDS_EXPLORE_INIT,
-        AD_BIDS_METRICS_INIT,
-        AD_BIDS_TIME_RANGE_SUMMARY.timeRangeSummary,
-      );
 
       const errorsFromUrl = applyURLToExploreState(
         new URL(url),
+        AD_BIDS_METRICS_3_MEASURES_DIMENSIONS,
         AD_BIDS_EXPLORE_INIT,
-        defaultExplorePreset,
         getFilterManager(),
       );
       expect(errorsFromUrl.map((e) => e.message)).toEqual(errors);
@@ -390,7 +465,6 @@ describe("legacy state url param", () => {
         }),
         AD_BIDS_METRICS_3_MEASURES_DIMENSIONS,
         staleExploreSpec,
-        {},
       );
 
     expect(partialExploreState.whereFilter).toEqual(
@@ -413,6 +487,31 @@ describe("legacy state url param", () => {
       expect.arrayContaining([
         `Selected filter dimension: "stale_dimension" is not valid.`,
         `Selected filter field: "stale_measure" is not valid.`,
+      ]),
+    );
+  });
+});
+
+describe("single-select filters", () => {
+  it("narrows a filter with several values to the last one", () => {
+    const { partialExploreState } = convertURLSearchParamsToExploreState(
+      new URLSearchParams({
+        f: `${AD_BIDS_PUBLISHER_DIMENSION} NIN ('Google','Facebook') AND ${AD_BIDS_DOMAIN_DIMENSION} IN ('google.com','facebook.com')`,
+      }),
+      AD_BIDS_METRICS_3_MEASURES_DIMENSIONS,
+      {
+        ...AD_BIDS_EXPLORE_INIT,
+        singleSelectFilters: [AD_BIDS_PUBLISHER_DIMENSION],
+      },
+    );
+
+    expect(partialExploreState.whereFilter).toEqual(
+      createAndExpression([
+        createInExpression(AD_BIDS_PUBLISHER_DIMENSION, ["Facebook"]),
+        createInExpression(AD_BIDS_DOMAIN_DIMENSION, [
+          "google.com",
+          "facebook.com",
+        ]),
       ]),
     );
   });

@@ -109,3 +109,50 @@ func TestClient_RandomTempDir(t *testing.T) {
 		})
 	}
 }
+
+func TestClient_RejectsUnsafePathSegments(t *testing.T) {
+	root := t.TempDir()
+	dataDir := filepath.Join(root, "data")
+	tempDir := filepath.Join(root, "temp")
+	client := &Client{
+		dataDirPath: dataDir,
+		tempDirPath: tempDir,
+	}
+
+	unsafe := []string{"", ".", "..", "../other", "a/b", `a\b`, "a\x00b"}
+	for _, seg := range unsafe {
+		t.Run("prefix "+seg, func(t *testing.T) {
+			c := client.WithPrefix("instance", seg)
+			_, err := c.DataDir()
+			require.Error(t, err)
+			_, err = c.TempDir()
+			require.Error(t, err)
+			_, err = c.RandomTempDir("x-*")
+			require.Error(t, err)
+			_, _, err = c.OpenBucket(t.Context())
+			require.Error(t, err)
+		})
+		t.Run("elem "+seg, func(t *testing.T) {
+			c := client.WithPrefix("instance")
+			_, err := c.DataDir(seg)
+			require.Error(t, err)
+			_, err = c.TempDir(seg)
+			require.Error(t, err)
+			_, _, err = c.OpenBucket(t.Context(), seg)
+			require.Error(t, err)
+			require.Error(t, client.RemovePrefix(t.Context(), seg))
+		})
+	}
+
+	// Nothing may have been created or removed outside the prefixed directories.
+	entries, err := os.ReadDir(root)
+	require.NoError(t, err)
+	require.Empty(t, entries)
+
+	// Names that are valid connector or instance names today keep working.
+	for _, seg := range []string{"duckdb", "my-s3", "my_conn.v2", "my conn", "ns:conn", "..hidden", "a..b"} {
+		got, err := client.WithPrefix("instance", seg).DataDir()
+		require.NoError(t, err)
+		require.Equal(t, filepath.Join(dataDir, "instance", seg), got)
+	}
+}

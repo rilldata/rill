@@ -16,12 +16,17 @@ import {
   clampColumnWidth,
   type ColumnWidthRole,
 } from "@rilldata/web-common/features/dashboards/pivot/pivot-column-width-utils";
-import { PIVOT_ROW_LIMIT_OPTIONS } from "@rilldata/web-common/features/dashboards/pivot/pivot-constants";
+import {
+  PIVOT_ROW_LIMIT_OPTIONS,
+  pivotTimeColumnOrderOptions,
+} from "@rilldata/web-common/features/dashboards/pivot/pivot-constants";
+import { isTimeDimension } from "@rilldata/web-common/features/dashboards/pivot/pivot-utils";
 import type {
   PivotDataStoreConfig,
   PivotFormatRule,
   PivotMeasureFormatting,
   PivotState,
+  PivotTimeColumnOrder,
   PivotTotalsRowPosition,
 } from "@rilldata/web-common/features/dashboards/pivot/types";
 import type { ExploreState } from "@rilldata/web-common/features/dashboards/stores/explore-state";
@@ -37,6 +42,7 @@ import type {
   CanvasComponentType,
   ComponentCommonProperties,
   ComponentFilterProperties,
+  ComponentTextProperties,
 } from "../types";
 import CanvasPivotDisplay from "./CanvasPivotDisplay.svelte";
 import {
@@ -61,6 +67,7 @@ import {
   splitComparisonColumnId,
 } from "./field-config";
 import { getItemPropertiesExcept } from "../../layout-util";
+import { getTextSizeOption } from "../../text-size";
 import {
   createPivotConfig,
   ROW_LIMIT_ALL_VALUE,
@@ -131,11 +138,14 @@ export function measureFormattingToConditionalFormatSpec(
 }
 
 /**
- * Presentation properties shared by tables and pivots. Per-column overrides
- * (width, wrap, align, label, number format) live on the entries of the field
- * lists themselves; see field-config.ts.
+ * Presentation and interaction properties shared by tables and pivots.
+ * Per-column overrides (width, wrap, align, label, number format) live on the
+ * entries of the field lists themselves; see field-config.ts.
  */
 export interface TablePresentationProperties {
+  // Clicking a cell or header filters the whole canvas by its values.
+  // Defaults to true; false leaves the table read-only.
+  click_to_filter?: boolean;
   // Shrink the columns so the table fits its container instead of scrolling.
   fit_to_width?: boolean;
   // Wrap dimension cells over `wrap_lines` lines instead of truncating them.
@@ -155,6 +165,7 @@ export interface TablePresentationProperties {
 export interface PivotSpec
   extends ComponentCommonProperties,
     ComponentFilterProperties,
+    ComponentTextProperties,
     TablePresentationProperties {
   metrics_view: string;
   measures: PivotFieldEntry[];
@@ -165,6 +176,9 @@ export interface PivotSpec
   hide_totals_row?: boolean;
   hide_totals_col?: boolean;
   totals_row_position?: PivotTotalsRowPosition;
+  // Order of the time values in `col_dimensions`: oldest first (asc, the
+  // default) or newest first (desc). The row sort is set with `sort_by`.
+  time_column_order?: PivotTimeColumnOrder;
   conditional_format?: PivotConditionalFormatSpec[];
   row_limit?: string;
 }
@@ -172,6 +186,7 @@ export interface PivotSpec
 export interface TableSpec
   extends ComponentCommonProperties,
     ComponentFilterProperties,
+    ComponentTextProperties,
     TablePresentationProperties {
   metrics_view: string;
   columns: PivotFieldEntry[];
@@ -260,7 +275,7 @@ export class PivotCanvasComponent extends BaseCanvasComponent<
     this.config = createPivotConfig(
       this.parent,
       this.id,
-      this.specStore,
+      this.viewSpecStore,
       this.pivotState,
       this.timeAndFilterStore,
       this.selfFilteredDimensions,
@@ -268,7 +283,7 @@ export class PivotCanvasComponent extends BaseCanvasComponent<
 
     this.pivotDataStore = usePivotForCanvas(
       this.parent,
-      derived(this.specStore, ($specStore) => $specStore.metrics_view),
+      derived(this.viewSpecStore, ($specStore) => $specStore.metrics_view),
       this.config,
       this.dataEnabled,
     );
@@ -313,7 +328,7 @@ export class PivotCanvasComponent extends BaseCanvasComponent<
    * reject must be avoided here, because the component's spec would then
    * silently revert to the last valid one while the editor shows the new YAML.
    */
-  updateProperties(patch: Partial<PivotSpec | TableSpec>) {
+  updateProperties(patch: Partial<PivotSpec | TableSpec>): Promise<boolean> {
     const current = get(this.specStore);
     const next = { ...current, ...patch } as PivotSpec | TableSpec;
     const normalized = { ...patch } as Partial<PivotSpec> & Partial<TableSpec>;
@@ -357,7 +372,7 @@ export class PivotCanvasComponent extends BaseCanvasComponent<
       normalized.sort_comparison = undefined;
     }
 
-    super.updateProperties(normalized);
+    return super.updateProperties(normalized);
   }
 
   /** Update a single measure's conditional formatting in the YAML; pass null to clear it. */
@@ -515,6 +530,12 @@ export class PivotCanvasComponent extends BaseCanvasComponent<
     );
 
     return {
+      click_to_filter: {
+        type: "boolean",
+        label: m.canvas_click_to_filter_label(),
+        description: m.canvas_click_to_filter_description(),
+        meta: { defaultValue: true },
+      },
       fit_to_width: {
         type: "boolean",
         label: m.canvas_fit_to_width_label(),
@@ -603,8 +624,13 @@ export class PivotCanvasComponent extends BaseCanvasComponent<
         "measures" in spec ? fieldNames(spec.measures).length : 0;
       const rowDimensionCount =
         "row_dimensions" in spec ? fieldNames(spec.row_dimensions).length : 0;
-      const colDimensionCount =
-        "col_dimensions" in spec ? fieldNames(spec.col_dimensions).length : 0;
+      const colDimensions =
+        "col_dimensions" in spec ? fieldNames(spec.col_dimensions) : [];
+      const colDimensionCount = colDimensions.length;
+      const timeDimension = metricsViewSpec?.timeDimension ?? "";
+      const hasTimeColumns =
+        !!timeDimension &&
+        colDimensions.some((name) => isTimeDimension(name, timeDimension));
 
       // Mirror PivotToolbar: totals only apply when their constituent fields exist.
       const canShowTotalRow = rowDimensionCount > 0 && measureCount > 0;
@@ -633,6 +659,15 @@ export class PivotCanvasComponent extends BaseCanvasComponent<
             type: "multi_fields_format",
             meta: { allowedTypes: ["time", "dimension"] },
             label: m.canvas_column_dimensions_label(),
+          },
+          time_column_order: {
+            type: "select",
+            label: m.canvas_time_column_order_label(),
+            meta: {
+              default: "asc",
+              options: pivotTimeColumnOrderOptions(),
+            },
+            showInUI: hasTimeColumns,
           },
           row_dimensions: {
             type: "multi_fields_format",
@@ -676,6 +711,7 @@ export class PivotCanvasComponent extends BaseCanvasComponent<
           },
           ...this.presentationOptions(spec, metricsViewSpec),
           ...getCommonOptions(),
+          text_size: getTextSizeOption(),
         },
         filter: getFilterOptions(true, false),
       };
@@ -723,6 +759,7 @@ export class PivotCanvasComponent extends BaseCanvasComponent<
           },
           ...this.presentationOptions(spec, metricsViewSpec),
           ...getCommonOptions(),
+          text_size: getTextSizeOption(),
         },
         filter: getFilterOptions(true, false),
       };
@@ -747,14 +784,24 @@ export class PivotCanvasComponent extends BaseCanvasComponent<
     };
   }
 
-  updateTableType(newTableType: "pivot" | "table") {
-    if (!this.parent.fileArtifact) return;
-
-    // Clear active component if this pivot was the active one
+  /**
+   * Forget this component's click-to-filter state: it stops being the canvas's
+   * active component and queries its data under every canvas filter again.
+   * The filters it applied stay on the canvas.
+   */
+  releaseClickToFilter() {
     if (get(this.parent.activeComponent) === this.id) {
       this.parent.clearActiveComponent();
     }
-    this.selfFilteredDimensions.set(new Set());
+    if (get(this.selfFilteredDimensions).size > 0) {
+      this.selfFilteredDimensions.set(new Set());
+    }
+  }
+
+  updateTableType(newTableType: "pivot" | "table") {
+    if (!this.parent.fileArtifact) return;
+
+    this.releaseClickToFilter();
 
     this.type = newTableType;
 
@@ -785,6 +832,7 @@ export class PivotCanvasComponent extends BaseCanvasComponent<
     // across the switch.
     const commonProperties: ComponentCommonProperties &
       ComponentFilterProperties &
+      ComponentTextProperties &
       TablePresentationProperties &
       Pick<
         PivotSpec,
@@ -795,12 +843,14 @@ export class PivotCanvasComponent extends BaseCanvasComponent<
       > = {
       title: currentSpec.title,
       description: currentSpec.description,
+      text_size: currentSpec.text_size,
       dimension_filters: currentSpec.dimension_filters,
       time_filters: currentSpec.time_filters,
       hide_totals_row: currentSpec.hide_totals_row,
       hide_totals_col: currentSpec.hide_totals_col,
       totals_row_position: currentSpec.totals_row_position,
       conditional_format: currentSpec.conditional_format,
+      click_to_filter: currentSpec.click_to_filter,
       fit_to_width: currentSpec.fit_to_width,
       wrap: currentSpec.wrap,
       wrap_headers: currentSpec.wrap_headers,

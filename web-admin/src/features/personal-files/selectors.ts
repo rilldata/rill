@@ -1,6 +1,6 @@
 import { RuntimeClient } from "@rilldata/web-common/runtime-client/v2";
 import { derived } from "svelte/store";
-import { createAdminServiceListPersonalFiles } from "@rilldata/web-admin/client";
+import { createListPersonalFilesQuery } from "@rilldata/web-admin/features/personal-files/personal-file-client.ts";
 import { createRuntimeServiceListResources } from "@rilldata/web-common/runtime-client";
 import { ResourceKind } from "@rilldata/web-common/features/entity-management/resource-selectors.ts";
 
@@ -15,9 +15,7 @@ export function getPersonalFilteredResources(
   // default, so coming back would show the cached list.
   return derived(
     [
-      createAdminServiceListPersonalFiles(org, project, {
-        query: { refetchOnMount: true },
-      }),
+      createListPersonalFilesQuery(org, project, { refetchOnMount: true }),
       createRuntimeServiceListResources(
         client,
         {},

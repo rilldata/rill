@@ -11,6 +11,7 @@
   import ComponentError from "@rilldata/web-common/features/components/ComponentError.svelte";
   import {
     COMPARISON_COLUMN_WIDTH,
+    DEFAULT_COLUMN_WIDTH,
     deltaColumn,
     valueColumn,
   } from "@rilldata/web-common/features/dashboards/leaderboard/leaderboard-widths";
@@ -19,8 +20,10 @@
   import { selectedDimensionValues } from "@rilldata/web-common/features/dashboards/state-managers/selectors/dimension-filters";
   import { dedupe } from "@rilldata/web-common/lib/arrayUtils";
   import { createMeasureValueFormatter } from "@rilldata/web-common/lib/number-formatting/format-measure-value";
+  import { V1Operation } from "@rilldata/web-common/runtime-client";
   import { useRuntimeClient } from "@rilldata/web-common/runtime-client/v2";
   import { derived } from "svelte/store";
+  import type { LeaderboardItemData } from "@rilldata/web-common/features/dashboards/leaderboard/leaderboard-utils";
   import ComponentHeader from "../../ComponentHeader.svelte";
   import {
     getDimensionColumnWidth,
@@ -35,11 +38,16 @@
 
   let leaderboardWrapperWidth = $state(0);
 
-  let specStore = $derived(component.specStore);
+  // The rows each dimension's leaderboard shows, for the workbook export; see
+  // BaseCanvasComponent.exportPayload.
+  let exportRows = $state<Record<string, LeaderboardItemData[]>>({});
+
+  let specStore = $derived(component.viewSpecStore);
   let timeAndFilterStore = $derived(component.timeAndFilterStore);
   let leaderboardState = $derived(component.leaderboardState);
   let toggleSort = $derived(component.toggleSort);
   let dataEnabled = $derived(component.dataEnabled);
+  let textScale = $derived(component.textScale);
 
   let leaderboardProperties = $derived($specStore);
 
@@ -68,6 +76,23 @@
   let timeRange = $derived($timeAndFilterStore.timeRange);
 
   let whereFilter = $derived($timeAndFilterStore.where);
+
+  // Whether the filter in charge of a dimension excludes its values: a viewer control that is
+  // set for it replaces the filter bar's filter for this widget.
+  let controls = $derived(component.controls);
+  function excludesValues(dimensionName: string): boolean {
+    const control = $controls.find(
+      (c) => c.control.target === dimensionName && c.filter,
+    );
+    if (control?.filter) {
+      return control.filter.expr.cond?.op === V1Operation.OPERATION_NIN;
+    }
+    return (
+      expressionFilterManager.sortedFilterManagers.dimensions.find(
+        (dfm) => dfm.name === dimensionName,
+      )?.exclude ?? false
+    );
+  }
 
   let allDimensions = $derived(
     metricsViewSelectors.getDimensionsForMetricView(metricsViewName),
@@ -136,13 +161,23 @@
     ),
   );
 
+  // The column widths scale with the text, as in `Leaderboard`: the value and
+  // delta columns are measured from their content, from a scaled default up.
+  let comparisonColumnWidth = $derived(COMPARISON_COLUMN_WIDTH * $textScale);
+  let valueColumnWidth = $derived(
+    Math.max($valueColumn, DEFAULT_COLUMN_WIDTH * $textScale),
+  );
+  let deltaColumnWidth = $derived(
+    Math.max($deltaColumn, comparisonColumnWidth),
+  );
+
   let totalContextWidth = $derived(
     leaderboardMeasureNames.reduce(
       (sum, measureName) =>
         sum +
-        $valueColumn +
-        (showTimeComparison ? $deltaColumn + COMPARISON_COLUMN_WIDTH : 0) +
-        (isValidPercentOfTotal(measureName) ? COMPARISON_COLUMN_WIDTH : 0),
+        valueColumnWidth +
+        (showTimeComparison ? deltaColumnWidth + comparisonColumnWidth : 0) +
+        (isValidPercentOfTotal(measureName) ? comparisonColumnWidth : 0),
       0,
     ),
   );
@@ -165,6 +200,21 @@
   );
   let sortDirection = $derived($leaderboardState.sortDirection);
   let sortType = $derived($leaderboardState.sortType);
+
+  $effect(() => {
+    const tables = visibleDimensions
+      .filter((dimension) => dimension.name && exportRows[dimension.name])
+      .map((dimension) => ({
+        dimension,
+        measures: visibleMeasures,
+        rows: exportRows[dimension.name!],
+      }));
+    component.exportPayload.set(
+      schema.isValid && tables.length === visibleDimensions.length
+        ? { kind: "leaderboard", tables }
+        : undefined,
+    );
+  });
 
   // Reset column widths when the measures change. Uses `$effect.pre` so the reset
   // lands before the DOM update, keeping the width derivations above in sync for
@@ -231,11 +281,10 @@
               {whereFilter}
               tableWidth={dimensionColumnWidth + totalContextWidth}
               {dimensionColumnWidth}
+              textScale={$textScale}
               sortedAscending={sortDirection === SortDirection.ASCENDING}
               {sortType}
-              filterExcludeMode={expressionFilterManager.sortedFilterManagers.dimensions.find(
-                (dfm) => dfm.name === dimension.name,
-              )?.exclude ?? false}
+              filterExcludeMode={excludesValues(dimension.name ?? "")}
               {timeRange}
               comparisonTimeRange={showTimeComparison
                 ? comparisonTimeRange
@@ -255,13 +304,16 @@
               formatters={measureFormatters}
               tooltipFormatters={measureTooltipFormatters}
               {toggleSort}
+              onData={(rows: LeaderboardItemData[]) => {
+                exportRows = { ...exportRows, [dimension.name!]: rows };
+              }}
               toggleDimensionValueSelection={async (
                 _1,
                 value,
                 _2,
                 exclusive,
               ) => {
-                expressionFilterManager.dimensionFilterAction(
+                component.dimensionFilterAction(
                   dimension.name!,
                   (dimensionManager) =>
                     dimensionManager.toggleValue(value, exclusive ?? false),
@@ -286,8 +338,11 @@
     grid-auto-rows: auto;
   }
 
+  /* The leaderboard's text inherits this size, which is the page's base size
+     multiplied by the component's text size preset. */
   .leaderboard-wrapper {
     @apply relative p-4 pr-6 grid outline outline-1 outline-gray-200;
+    font-size: calc(12px * var(--text-scale, 1));
   }
 
   .border-overlay {

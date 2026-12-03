@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	adminv1 "github.com/rilldata/rill/proto/gen/rill/admin/v1"
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 )
 
@@ -27,6 +28,18 @@ type AdminService interface {
 	// DeleteConnectorOAuthToken removes a user's OAuth authorizations for a connector, including those granted for its earlier OAuth configurations.
 	// configHash identifies the current configuration.
 	DeleteConnectorOAuthToken(ctx context.Context, connector, configHash, userID string) error
+	// CreateAlertForUser creates an alert owned by a user, as the alert dialog creates it for them, and returns its name.
+	// Its email and Slack user recipients must be members of the project, it can post to Slack channels but not to direct messages or webhooks,
+	// and it notifies the user if opts has no recipients.
+	CreateAlertForUser(ctx context.Context, userID string, opts *adminv1.AlertOptions) (string, error)
+	// DeleteAlertForUser deletes an alert the user owns.
+	DeleteAlertForUser(ctx context.Context, userID, name string) error
+	// CreateReportForUser creates a report owned by a user, as the report dialog creates it for them, and returns its name.
+	// Its email and Slack user recipients must be members of the project, it can post to Slack channels but not to direct messages or webhooks,
+	// and it is sent to the user if opts has no recipients.
+	CreateReportForUser(ctx context.Context, userID string, opts *adminv1.ReportOptions) (string, error)
+	// DeleteReportForUser deletes a report the user owns.
+	DeleteReportForUser(ctx context.Context, userID, name string) error
 }
 
 // PersonalCanvas identifies a saved personal canvas.
@@ -66,11 +79,21 @@ type AlertURLs struct {
 	OpenURL        string
 	EditURL        string
 	UnsubscribeURL string
+	// EmbedOwner is true if the recipient is the embed user who created the alert.
+	// Only that recipient gets an open link to the embedder's app.
+	EmbedOwner bool
 }
 
 type AlertMetadata struct {
 	RecipientURLs      map[string]AlertURLs
 	QueryForAttributes map[string]any
+	// QueryForUserID is the user ID to run the alert's queries as.
+	// It is only set for alerts created from an embed, whose identity is resolved by the admin service.
+	QueryForUserID string
+	// RestrictResources is true if the alert's data must only be accessed through Resources.
+	// It is set for alerts created from an embed that was limited to specific resources.
+	RestrictResources bool
+	Resources         []*runtimev1.ResourceName
 }
 
 // Config holds configuration returned by the admin service for the runtime instance.

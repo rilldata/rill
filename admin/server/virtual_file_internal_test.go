@@ -45,7 +45,7 @@ annotations:
 	t.Run("the owner comes from the request, not the YAML", func(t *testing.T) {
 		out, err := yamlForPersonalFileOnBehalf(data, false)
 		require.NoError(t, err)
-		final, err := yamlForPersonalFile("", "the-user", "rill.runtime.v1.Canvas", string(out))
+		final, err := yamlForPersonalFile("", &owner{userID: "the-user"}, "rill.runtime.v1.Canvas", string(out))
 		require.NoError(t, err)
 
 		var doc struct {
@@ -78,7 +78,7 @@ func TestYAMLForPersonalFileOnBehalfParsed(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			out, err := yamlForPersonalFileOnBehalf("type: canvas\ndisplay_name: Sales\nrows: []\n"+extra, false)
 			require.NoError(t, err)
-			final, err := yamlForPersonalFile("", "the-user", "rill.runtime.v1.Canvas", string(out))
+			final, err := yamlForPersonalFile("", &owner{userID: "the-user"}, "rill.runtime.v1.Canvas", string(out))
 			require.NoError(t, err)
 
 			// Parse it as the runtime of a project's primary deployment does.

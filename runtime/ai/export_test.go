@@ -17,3 +17,9 @@ func PersonalCanvasStatus(ctx context.Context, rt *runtime.Runtime, path string)
 	resources, parseErr, _, err := (&WriteFile{Runtime: rt}).reconcileAndGetStatus(ctx, path, true)
 	return resources, parseErr, err
 }
+
+// CheckSlackConfigured and ValidExplore expose the checks of the alert and report tools to the external test package.
+var (
+	CheckSlackConfigured = checkSlackConfigured
+	ValidExplore         = validExplore
+)

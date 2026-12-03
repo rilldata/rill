@@ -6,19 +6,20 @@
   - "block": Before output blocks like ChartBlock/FileDiffBlock (always complete)
 -->
 <script lang="ts">
+  import type { Message } from "@rilldata/web-common/proto/gen/rill/runtime/v1/api_pb";
+  import type { Tool } from "@rilldata/web-common/proto/gen/rill/ai/v1/ai_pb";
   import CodeBlock from "../../../../../components/code-block/CodeBlock.svelte";
   import * as Collapsible from "../../../../../components/collapsible";
   import CaretDownIcon from "../../../../../components/icons/CaretDownIcon.svelte";
   import LoadingSpinner from "../../../../../components/icons/LoadingSpinner.svelte";
-  import type { V1Message, V1Tool } from "../../../../../runtime-client";
   import { MessageContentType } from "../../types";
   import { getToolDisplayName } from "./tool-display-names";
   import { getToolIcon } from "./tool-icons";
   import { isHiddenTool } from "./tool-registry";
 
-  export let message: V1Message;
-  export let resultMessage: V1Message | undefined = undefined;
-  export let tools: V1Tool[] | undefined = undefined;
+  export let message: Message;
+  export let resultMessage: Message | undefined = undefined;
+  export let tools: Tool[] | undefined = undefined;
 
   /**
    * Rendering context:
@@ -51,7 +52,7 @@
   $: requestContent = formatContent(message);
   $: responseContent = resultMessage ? formatContent(resultMessage) : "";
 
-  function formatContent(msg: V1Message): string {
+  function formatContent(msg: Message): string {
     const rawContent = msg.contentData || "";
 
     switch (msg.contentType) {

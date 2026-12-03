@@ -108,6 +108,53 @@ func TestWatch(t *testing.T) {
 	require.NotContains(t, files, tmpDir)
 }
 
+func TestWatchIgnoresGitMetadata(t *testing.T) {
+	dir := t.TempDir()
+	for _, d := range []string{".git", filepath.Join("models", ".git")} {
+		require.NoError(t, os.MkdirAll(filepath.Join(dir, d), 0o777))
+	}
+
+	w, err := NewWatcher(dir, nil, zap.NewNop())
+	require.NoError(t, err)
+	defer w.Close()
+	for _, p := range w.watcher.WatchList() {
+		require.NotContains(t, p, ".git")
+	}
+
+	ch := make(chan WatchEvent, 100)
+	go func() {
+		_ = w.Subscribe(t.Context(), func(es []WatchEvent) {
+			for _, e := range es {
+				ch <- e
+			}
+		})
+	}()
+	time.Sleep(time.Second) // Ensure Watcher had time to be initialized
+
+	createFile(t, filepath.Join(dir, ".git", "config"))
+	createFile(t, filepath.Join(dir, "models", ".git", "config"))
+	createFile(t, filepath.Join(dir, ".git-not-metadata"))
+	createFile(t, filepath.Join(dir, "models", "foo.sql"))
+
+	var paths []string
+	timeout := time.After(5 * time.Second)
+	for !slices.Contains(paths, "/models/foo.sql") || !slices.Contains(paths, "/.git-not-metadata") {
+		select {
+		case e := <-ch:
+			paths = append(paths, e.RelPath)
+		case <-timeout:
+			require.FailNow(t, "timed out waiting for events", "got %v", paths)
+		}
+	}
+	time.Sleep(time.Second) // Give any events for the Git metadata time to arrive
+	for len(ch) > 0 {
+		paths = append(paths, (<-ch).RelPath)
+	}
+	for _, p := range paths {
+		require.NotContains(t, p, ".git/", "got event for %q", p)
+	}
+}
+
 func createFile(t *testing.T, fullname string) {
 	f, err := os.Create(fullname)
 	require.NoError(t, err)
