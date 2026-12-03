@@ -1113,6 +1113,7 @@
   "dashboard_expand_levels": "Expand",
   "dashboard_expand_to": "Expand to {dimension}",
   "dashboard_expand_level_first_n": "First {count} per {dimension}",
+  "dashboard_expand_levels_closed_by_budget": "Some groups stay closed to keep the table fast. Open them by hand.",
   "dashboard_expand_levels_tooltip": "Open rows down to the dimension you pick",
   "dashboard_expand_level_top_n": "Top {count} per {dimension}",
   "dashboard_columns": "Columns",

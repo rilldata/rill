@@ -51,6 +51,8 @@
   ) => void;
   export let setTotalsRowPosition: (position: PivotTotalsRowPosition) => void;
   export let setExpandLevel: (level: number) => void;
+  // Whether the expand level's row budget left loaded groups closed.
+  export let closedByBudget = false;
   // Moves the measures between the columns and the rows (see pivot-row-levels.ts).
   export let setMeasuresOnRows: (onRows: boolean) => void = () => {};
   export let collapseAll: () => void;
@@ -279,6 +281,7 @@
         {sorting}
         hasMeasures={measureCount > 0}
         measureRows={measuresOnRows ? splitRows.measure.length : 0}
+        {closedByBudget}
         {setExpandLevel}
       />
     {/if}

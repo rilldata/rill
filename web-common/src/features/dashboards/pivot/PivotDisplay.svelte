@@ -30,6 +30,8 @@
   import { exploreExactSurface } from "../exact-measures/explore-surfaces";
   import { getPivotConfig } from "./pivot-data-config";
   import { usePivotForExplore } from "./pivot-data-store";
+  import { getRowExpansion } from "./pivot-expand-level";
+  import { getMeasureRowCount } from "./pivot-row-levels";
   import PivotColumnTruncationNotice from "./PivotColumnTruncationNotice.svelte";
   import PivotEmpty from "./PivotEmpty.svelte";
   import PivotHeader from "./PivotHeader.svelte";
@@ -84,6 +86,15 @@
   $: pivotConfig = getPivotConfig(stateManagers);
 
   $: ({ isFetching, assembled, columnTruncation } = $pivotDataStore);
+  // Loaded groups the expand level would open but its row budget left closed.
+  $: closedByBudget =
+    !!$pivotConfig.pivot.expandLevel &&
+    getRowExpansion(
+      $pivotConfig.pivot,
+      $pivotConfig.rowDimensionNames,
+      $pivotDataStore.data ?? [],
+      { measureRows: getMeasureRowCount($pivotConfig) },
+    ).closedByBudget;
 
   // Precision chip of a measure column header; undefined when the measure has no exact variant.
   $: precisionFor = (measureName: string): PrecisionChipProps | undefined => {
@@ -257,6 +268,7 @@
           )}
         setExpandLevel={(level) =>
           metricsExplorerStore.setPivotExpandLevel($exploreName, level)}
+        {closedByBudget}
         setMeasuresOnRows={(onRows) =>
           metricsExplorerStore.setPivotMeasuresOnRows($exploreName, onRows)}
         collapseAll={() =>

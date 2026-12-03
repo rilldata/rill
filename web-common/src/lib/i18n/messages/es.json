@@ -1113,6 +1113,7 @@
   "dashboard_expand_levels": "Expandir",
   "dashboard_expand_to": "Expandir hasta {dimension}",
   "dashboard_expand_level_first_n": "Los primeros {count} por {dimension}",
+  "dashboard_expand_levels_closed_by_budget": "Algunos grupos quedan cerrados para que la tabla siga siendo rápida. Ábrelos a mano.",
   "dashboard_expand_levels_tooltip": "Abre las filas hasta la dimensión que elijas",
   "dashboard_expand_level_top_n": "Los {count} principales por {dimension}",
   "dashboard_columns": "Columnas",

@@ -1113,6 +1113,7 @@
   "dashboard_expand_levels": "펼치기",
   "dashboard_expand_to": "{dimension}까지 펼치기",
   "dashboard_expand_level_first_n": "{dimension}별 처음 {count}개",
+  "dashboard_expand_levels_closed_by_budget": "표를 빠르게 유지하기 위해 일부 그룹은 닫혀 있습니다. 직접 열어 주세요.",
   "dashboard_expand_levels_tooltip": "선택한 차원까지 행을 펼칩니다",
   "dashboard_expand_level_top_n": "{dimension}별 상위 {count}개",
   "dashboard_columns": "열",

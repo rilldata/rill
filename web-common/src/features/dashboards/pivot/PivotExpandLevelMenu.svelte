@@ -18,6 +18,7 @@
     sorting,
     hasMeasures,
     measureRows,
+    closedByBudget,
     setExpandLevel,
   }: {
     rows: PivotChipData[];
@@ -27,6 +28,8 @@
     hasMeasures: boolean;
     // The rows each value of the last row dimension lists: one per measure on rows.
     measureRows: number;
+    // Whether the row budget left loaded groups closed that the level would open.
+    closedByBudget: boolean;
     setExpandLevel: (level: number) => void;
   } = $props();
 
@@ -69,7 +72,9 @@
           />
         </Button>
         <TooltipContent slot="tooltip-content" maxWidth="260px">
-          {m.dashboard_expand_levels_tooltip()}
+          {closedByBudget
+            ? m.dashboard_expand_levels_closed_by_budget()
+            : m.dashboard_expand_levels_tooltip()}
         </TooltipContent>
       </Tooltip>
     {/snippet}
@@ -101,5 +106,11 @@
         </div>
       </DropdownMenu.CheckboxItem>
     {/each}
+    {#if closedByBudget}
+      <DropdownMenu.Separator />
+      <p class="px-2 py-1.5 text-xs text-fg-secondary">
+        {m.dashboard_expand_levels_closed_by_budget()}
+      </p>
+    {/if}
   </DropdownMenu.Content>
 </DropdownMenu.Root>

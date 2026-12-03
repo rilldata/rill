@@ -27,11 +27,18 @@ describe("getRowExpansion", () => {
 
   it("opens rows in table order while the rows they add fit", () => {
     const data = [unloaded("US"), unloaded("IN"), unloaded("CA")];
-    const { keys, levelKeys } = getRowExpansion(pivot, dims, data, {
-      budget: 20,
-    });
+    const { keys, levelKeys, closedByBudget } = getRowExpansion(
+      pivot,
+      dims,
+      data,
+      { budget: 20 },
+    );
     expect(keys).toEqual([key("US"), key("IN")]);
     expect([...levelKeys]).toEqual([key("US"), key("IN")]);
+    expect(closedByBudget).toBe(true);
+    expect(
+      getRowExpansion(pivot, dims, data, { budget: 27 }).closedByBudget,
+    ).toBe(false);
   });
 
   it("opens a row partway when only its first rows fit", () => {
