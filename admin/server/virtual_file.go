@@ -436,7 +436,7 @@ func (s *Server) SavePersonalFileForUser(ctx context.Context, req *adminv1.SaveP
 	return &adminv1.SavePersonalFileForUserResponse{
 		Name:     name,
 		Url:      urlutil.MustJoinURL(s.admin.URLs.WithCustomDomain(org.CustomDomain).Project(org.Name, proj.Name), "canvas", name),
-		Revision: personalFileRevision(data),
+		Revision: personalFileAnnotations(data)["admin_nonce"],
 	}, nil
 }
 
@@ -450,11 +450,15 @@ func (s *Server) createPersonalFileForUser(ctx context.Context, proj *database.P
 			return "", nil, fmt.Errorf("failed to list personal files: %w", err)
 		}
 		for _, vf := range files {
-			if !strings.HasPrefix(vf.Path, "personal/") || personalFileAnnotation(vf.Data, "admin_request_id") != req.RequestId {
+			if !strings.HasPrefix(vf.Path, "personal/") {
+				continue
+			}
+			annotations := personalFileAnnotations(vf.Data)
+			if annotations["admin_request_id"] != req.RequestId {
 				continue
 			}
 			name := strings.TrimSuffix(path.Base(vf.Path), ".yaml")
-			data, err := s.editPersonalFileForUser(ctx, proj, userID, req.Kind, name, personalFileRevision(vf.Data), req.DisplayName, req.Yaml)
+			data, err := s.editPersonalFileForUser(ctx, proj, userID, req.Kind, name, annotations["admin_nonce"], req.DisplayName, req.Yaml)
 			return name, data, err
 		}
 		serverAnnotations = map[string]string{"admin_request_id": req.RequestId}
@@ -507,11 +511,13 @@ func (s *Server) editPersonalFileForUser(ctx context.Context, proj *database.Pro
 	if vf.OwnerID == nil || *vf.OwnerID != userID {
 		return nil, status.Error(codes.PermissionDenied, "does not have permission to update file")
 	}
-	if personalFileRevision(vf.Data) != revision {
+	// The revision of a personal file is its admin_nonce annotation: yamlForPersonalFile sets a new one on every save, from the browser or on behalf of the user.
+	annotations := personalFileAnnotations(vf.Data)
+	if annotations["admin_nonce"] != revision {
 		return nil, status.Errorf(codes.Aborted, "personal file %q changed since revision %q", name, revision)
 	}
 
-	yaml, err := yamlForPersonalFileOnBehalf(displayName, userID, kind, data, personalFileKeptAnnotations(vf.Data))
+	yaml, err := yamlForPersonalFileOnBehalf(displayName, userID, kind, data, personalFileKeptAnnotations(annotations))
 	if err != nil {
 		return nil, err
 	}
@@ -558,33 +564,32 @@ func yamlForPersonalFileOnBehalf(displayName, userID, kind, data string, serverA
 
 // personalFileKeptAnnotations returns the server-controlled annotations of a personal file that a save on behalf of its owner keeps:
 // its sharing state, since sharing is the user's decision and not the caller's, and the ID of the request that created it, so a retry finds it.
-func personalFileKeptAnnotations(data []byte) map[string]string {
+func personalFileKeptAnnotations(annotations map[string]string) map[string]string {
 	res := map[string]string{}
-	if personalFileAnnotation(data, "admin_shared") == "true" {
+	if annotations["admin_shared"] == "true" {
 		res["admin_shared"] = "true"
 	}
-	if id := personalFileAnnotation(data, "admin_request_id"); id != "" {
+	if id := annotations["admin_request_id"]; id != "" {
 		res["admin_request_id"] = id
 	}
 	return res
 }
 
-// personalFileRevision returns the revision of a personal file, which is its admin_nonce annotation:
-// yamlForPersonalFile sets a new one on every save, whether from the browser or on behalf of the user.
-func personalFileRevision(data []byte) string {
-	return personalFileAnnotation(data, "admin_nonce")
-}
-
-// personalFileAnnotation returns an annotation of a personal file's YAML, or an empty string if it has none.
-func personalFileAnnotation(data []byte, key string) string {
+// personalFileAnnotations returns the string annotations of a personal file's YAML.
+func personalFileAnnotations(data []byte) map[string]string {
 	var doc struct {
 		Annotations map[string]any `yaml:"annotations"`
 	}
+	res := map[string]string{}
 	if err := yaml.Unmarshal(data, &doc); err != nil {
-		return ""
+		return res
 	}
-	v, _ := doc.Annotations[key].(string)
-	return v
+	for k, v := range doc.Annotations {
+		if s, ok := v.(string); ok {
+			res[k] = s
+		}
+	}
+	return res
 }
 
 // personalFileBlockedKeys are top-level properties that personal files may not set.

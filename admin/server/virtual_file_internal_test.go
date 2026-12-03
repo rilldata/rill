@@ -38,13 +38,13 @@ annotations:
 		require.Equal(t, "Sales", doc.DisplayName)
 		require.Equal(t, "the-user", doc.Annotations["admin_owner_user_id"])
 		require.NotContains(t, doc.Annotations, "admin_shared")
-		require.Empty(t, personalFileAnnotation(out, "admin_shared"))
+		require.Empty(t, personalFileAnnotations(out)["admin_shared"])
 	})
 
 	t.Run("keeps the file's sharing state", func(t *testing.T) {
 		out, err := yamlForPersonalFileOnBehalf("", "the-user", runtime.ResourceKindCanvas, data, map[string]string{"admin_shared": "true"})
 		require.NoError(t, err)
-		require.Equal(t, "true", personalFileAnnotation(out, "admin_shared"))
+		require.Equal(t, "true", personalFileAnnotations(out)["admin_shared"])
 	})
 
 	t.Run("rejects empty or invalid YAML", func(t *testing.T) {
