@@ -54,6 +54,7 @@
   // Same breakpoint as the stacked layout below.
   const isPhone = mediaQueryStore("(max-width: 640px)");
   let drawerOpen = false;
+  $: if (!$isPhone) drawerOpen = false;
   // Picking a conversation sends focus to the composer instead of back to the drawer's trigger.
   let focusInputOnDrawerClose = false;
 
