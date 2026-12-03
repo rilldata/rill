@@ -279,7 +279,7 @@ export function applyReportFiltersToParams(
 export function extractRowsAndColumns(
   aggregationRequest: V1MetricsViewAggregationRequest,
 ) {
-  const { rows, dimensionColumns, measureColumns } =
+  const { rows, dimensionColumns, measures, measuresOnRows } =
     splitDimensionsAndMeasuresAsRowsAndColumns(aggregationRequest);
 
   const rowFields = rows.map((dimension) =>
@@ -290,11 +290,19 @@ export function extractRowsAndColumns(
     getDimensionNameFromAggregationDimension(dimension),
   );
 
-  const columnsFromMeasures = measureColumns.map((measure) => measure.name!);
+  const measureFields = measures.map((measure) => measure.name!);
+
+  // With measures on rows the measures follow the row dimensions: they are the innermost row level of the pivot.
+  if (measuresOnRows) {
+    return {
+      rows: [...rowFields, ...measureFields],
+      columns: columnsFromDimensions,
+    };
+  }
 
   return {
     rows: rowFields,
-    columns: [...columnsFromDimensions, ...columnsFromMeasures],
+    columns: [...columnsFromDimensions, ...measureFields],
   };
 }
 

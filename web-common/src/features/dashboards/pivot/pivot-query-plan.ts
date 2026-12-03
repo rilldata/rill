@@ -83,8 +83,11 @@ export function createPivotBaseQueryPlan(
   return {
     anchorDimension,
     configKey: getPivotConfigKey(config),
+    // A grand total across measures is meaningless, so a pivot with measures
+    // on rows has no totals row.
     displayTotalsRow: Boolean(
-      config.pivot.showTotalsRow !== false &&
+      !config.measuresOnRows &&
+        config.pivot.showTotalsRow !== false &&
         config.rowDimensionNames.length &&
         config.measureNames.length,
     ),

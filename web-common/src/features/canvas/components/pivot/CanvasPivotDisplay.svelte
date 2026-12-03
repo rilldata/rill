@@ -93,6 +93,8 @@
       "col_dimensions" in tableSpec
         ? fieldNames(tableSpec.col_dimensions)
         : null,
+    measuresOn:
+      "measures_on" in tableSpec ? (tableSpec.measures_on ?? null) : null,
     adhocMeasures: tableSpec.adhoc_measures ?? null,
     hideTotalsCol: tableSpec.hide_totals_col ?? null,
     hideTotalsRow: tableSpec.hide_totals_row ?? null,
@@ -155,6 +157,14 @@
         measureFormatting,
       }));
     } else {
+      // Measures on rows: the measure chips follow the row dimensions, as the
+      // innermost row level (see pivot-row-levels.ts)
+      const measureChips = tableFieldMapper(
+        fieldNames(spec.measures),
+        metricsViewSpec,
+        spec.adhoc_measures,
+      );
+      const measuresOnRows = spec.measures_on === "rows";
       pivotState.update((state) => ({
         ...state,
         sorting,
@@ -164,16 +174,12 @@
         rowPage: 1,
         columns: [
           ...tableFieldMapper(fieldNames(spec.col_dimensions), metricsViewSpec),
-          ...tableFieldMapper(
-            fieldNames(spec.measures),
-            metricsViewSpec,
-            spec.adhoc_measures,
-          ),
+          ...(measuresOnRows ? [] : measureChips),
         ],
-        rows: tableFieldMapper(
-          fieldNames(spec.row_dimensions),
-          metricsViewSpec,
-        ),
+        rows: [
+          ...tableFieldMapper(fieldNames(spec.row_dimensions), metricsViewSpec),
+          ...(measuresOnRows ? measureChips : []),
+        ],
         showTotalsColumn: spec.hide_totals_col !== true,
         showTotalsRow: spec.hide_totals_row !== true,
         totalsRowPosition: spec.totals_row_position ?? "top",

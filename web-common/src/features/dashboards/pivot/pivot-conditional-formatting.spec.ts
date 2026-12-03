@@ -9,6 +9,7 @@ import {
   ruleMatches,
   toExportConditionalFormats,
 } from "./pivot-conditional-formatting";
+import { PIVOT_ROW_MEASURE_KEY } from "./pivot-constants";
 import type { PivotFormatRule, PivotMeasureFormatting } from "./types";
 
 describe("computeMeasureDomains", () => {
@@ -65,6 +66,41 @@ describe("computePivotMeasureDomains", () => {
       } as Record<string, PivotMeasureFormatting>,
     );
     expect(domains).toEqual(new Map([["impressions", [-20, 30]]]));
+  });
+
+  it("takes a value column's measure from the row when measures are on rows", () => {
+    const domains = computePivotMeasureDomains(
+      [
+        {
+          [PIVOT_ROW_MEASURE_KEY]: "impressions",
+          c0v0m0: 900,
+          c0v1m0: 800,
+          subRows: [
+            { [PIVOT_ROW_MEASURE_KEY]: "impressions", c0v0m0: 10, c0v1m0: -20 },
+          ],
+        },
+        // A collapsed measure row sets its own domain.
+        { [PIVOT_ROW_MEASURE_KEY]: "bid_price", c0v0m0: 2, c0v1m0: 5 },
+        // Rules need no domain, and a measure without formatting gets none.
+        { [PIVOT_ROW_MEASURE_KEY]: "ctr", c0v0m0: 0.1, c0v1m0: 0.9 },
+        { [PIVOT_ROW_MEASURE_KEY]: "clicks", c0v0m0: 1, c0v1m0: 2 },
+      ],
+      [{ key: "c0v0m0" }, { key: "c0v1m0" }],
+      {
+        impressions: { mode: "data_bar", scheme: "blues" },
+        bid_price: { mode: "heatmap", scheme: "greens" },
+        ctr: {
+          mode: "rules",
+          rules: [{ operator: "gt", value: 0.5, color: "positive" }],
+        },
+      } as Record<string, PivotMeasureFormatting>,
+    );
+    expect(domains).toEqual(
+      new Map([
+        ["impressions", [-20, 10]],
+        ["bid_price", [2, 5]],
+      ]),
+    );
   });
 });
 

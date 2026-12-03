@@ -34,6 +34,7 @@ import {
   AD_BIDS_OPEN_DOM_DIMENSION_TABLE,
   AD_BIDS_OPEN_DOMAIN_BID_PRICE_PIVOT,
   AD_BIDS_OPEN_IMP_TDD,
+  AD_BIDS_OPEN_MEASURES_ON_ROWS_PIVOT,
   AD_BIDS_OPEN_PIVOT_WITH_ALL_FIELDS,
   AD_BIDS_OPEN_PUB_DIMENSION_TABLE,
   AD_BIDS_PIVOT_TIME_COLUMNS_NEWEST_FIRST,
@@ -45,6 +46,7 @@ import {
   AD_BIDS_SET_MINUTE_TIME_GRAIN,
   AD_BIDS_SET_P4W_TIME_RANGE_FILTER,
   AD_BIDS_SET_P7D_TIME_RANGE_FILTER,
+  AD_BIDS_SET_PIVOT_MEASURES_ON_COLUMNS,
   AD_BIDS_SET_PIVOT_ROW_LIMIT_10,
   AD_BIDS_SET_PIVOT_ROW_LIMIT_50,
   AD_BIDS_SET_PIVOT_ROW_LIMIT_UNLIMITED,
@@ -467,6 +469,21 @@ const TestCases: {
     ],
     expectedSearch: "",
     legacyNotSupported: true,
+  },
+  {
+    title: "Pivot with measures on rows",
+    mutations: [AD_BIDS_OPEN_MEASURES_ON_ROWS_PIVOT],
+    expectedSearch:
+      "view=pivot&rows=domain%2Cimpressions%2Cbid_price&cols=time.day&sort_by=&table_mode=nest",
+  },
+  {
+    title: "Pivot with measures moved back to the columns",
+    mutations: [
+      AD_BIDS_OPEN_MEASURES_ON_ROWS_PIVOT,
+      AD_BIDS_SET_PIVOT_MEASURES_ON_COLUMNS,
+    ],
+    expectedSearch:
+      "view=pivot&rows=domain&cols=time.day%2Cimpressions%2Cbid_price&sort_by=&table_mode=nest",
   },
   {
     title: "Pivot with no preset, toggle pivot to flat mode",
