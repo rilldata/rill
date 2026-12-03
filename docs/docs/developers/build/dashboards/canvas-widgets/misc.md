@@ -122,6 +122,8 @@ For more information on Metrics SQL syntax and capabilities, see the [Metrics SQ
 
 Queries in a Markdown widget follow the canvas, like the queries of its other widgets. When a viewer changes the time range, the time zone, or a filter in the [filter bar](/developers/build/dashboards/canvas#filters), Rill runs the queries again and updates the text.
 
+The metrics views that a Markdown widget queries are part of the canvas, like those of its charts and tables. The filter bar offers their dimensions and measures, the time range picker appears when one of them has a time dimension, and [pinned, required and single-select filters](/guide/dashboards/canvas#pin-and-require-filters) and [default filters](/developers/build/dashboards/canvas#default-filters) can name them. A canvas built only from Markdown widgets, such as a scorecard of `metrics_sql` tables, gets a filter bar and time range this way.
+
 - **Time range**: each query is limited to the canvas time range, applied to the primary time dimension of the metrics view it selects from.
 - **Filters**: each query gets the canvas's dimension and measure filters for the metrics view it selects from, including [default filters](/developers/build/dashboards/canvas#default-filters). As for other widgets, a filter applies to every metrics view that has the filtered dimension or measure and to no other. Text that queries two metrics views can therefore show one value filtered and the other unfiltered.
 - **The query's own conditions**: a `WHERE` clause in the query is combined with the canvas time range and filters. It can narrow what the canvas selects, but not reach outside of it.
@@ -149,7 +151,7 @@ A Markdown widget has no **Time & filters** tab in the properties panel. In YAML
 
 Keep these limits in mind:
 
-- **The metrics view needs another widget.** A canvas builds its time range and filter bar from the metrics views of its data, chart and map widgets, not from Markdown. A metrics view that only Markdown queries gets the canvas time range but none of its filters, and `apply_formatting` shows a raw `RILL__FORMAT(...)` placeholder in place of its values. A canvas that has only Markdown widgets has no time range and no filters to choose from, so its queries cover all the data. Adding one widget on the metrics view, such as a KPI, lifts all of these.
+- **Write queries as quoted text.** Rill finds a widget's metrics views in the `FROM` of queries written as quoted text, such as `metrics_sql "SELECT revenue FROM sales_metrics"`, anywhere in the template. A query built while the template runs, such as `metrics_sql (printf "SELECT revenue FROM %s" .user.metrics_view)`, is found for each viewer when the canvas loads, but the canvas can't check its filter settings against that metrics view in advance. To use a user attribute in a query, put it inside the text instead: `metrics_sql "SELECT revenue FROM sales_metrics WHERE rep = '{{ .user.email }}'"`.
 - **No time comparison.** Queries get the canvas time range but not its comparison period, so the text can't show a change against the previous period.
 
 ## Image

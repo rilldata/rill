@@ -134,7 +134,7 @@ defaults:
 
 A link or bookmark that carries several values for a single-select filter opens with only the last of them. Single-select is a dashboard setting, not an access restriction: use [row access policies](/developers/build/metrics-view/security) to limit which data a viewer can query.
 
-Each name in `required` must be a dimension or measure on a metrics view used by the canvas's components, and each name in `single_select` must be a dimension on one. If it is not, the canvas fails to reconcile with an error like:
+Each name in `required` must be a dimension or measure on a metrics view used by the canvas's components, including the metrics views that [Markdown widgets](/developers/build/dashboards/canvas-widgets/misc#canvas-filters-and-time-range) query, and each name in `single_select` must be a dimension on one. If it is not, the canvas fails to reconcile with an error like:
 
 ```
 required filter "auction_type" is not a dimension or measure on any metrics view referenced by this canvas
