@@ -881,6 +881,7 @@ func (r *AlertReconciler) popCurrentExecution(ctx context.Context, self *runtime
 	// It's only missing for alerts created from an embed whose owner couldn't be resolved (see executeAll), and the alert is effectively paused.
 	var msg *drivers.AlertStatus
 	var aiSessionID string
+	var failRowsDataErr error
 	if notify && adminMeta != nil {
 		switch current.Result.Status {
 		case runtimev1.AssertionStatus_ASSERTION_STATUS_PASS:
@@ -923,6 +924,7 @@ func (r *AlertReconciler) popCurrentExecution(ctx context.Context, self *runtime
 				msg.FailRows = failRows.rows
 				msg.FailRowsTruncated = failRows.truncated
 				msg.FailRowsData = failRows.data
+				failRowsDataErr = failRows.dataErr
 			}
 		case runtimev1.AssertionStatus_ASSERTION_STATUS_ERROR:
 			if !a.Spec.NotifyOnError {
@@ -1052,6 +1054,13 @@ func (r *AlertReconciler) popCurrentExecution(ctx context.Context, self *runtime
 					}
 					msg.OpenLink = openLink
 					msg.EditLink = urls.EditURL
+					// Like a failed attachment export, rows that can't be sent don't block the notification, but they're reported.
+					if failRowsDataErr != nil && conn.Driver() == "webhook" {
+						r.C.Logger.Warn("Failed to convert alert fail rows for webhooks", zap.String("name", self.Meta.Name.Name), zap.Time("execution_time", executionTime), zap.Error(failRowsDataErr), observability.ZapCtx(ctx))
+						warning := fmt.Sprintf("The rows that triggered the alert were not sent to webhooks: %s", failRowsDataErr.Error())
+						a.State.CurrentExecution.Result.Warnings = append(a.State.CurrentExecution.Result.Warnings, warning)
+						failRowsDataErr = nil // Report it once, even if the alert sends to several webhook connectors
+					}
 					start := time.Now()
 					defer func() {
 						totalLatency := time.Since(start).Milliseconds()
@@ -1248,12 +1257,14 @@ type alertFailRows struct {
 	rows      [][]string
 	truncated bool
 	data      []map[string]any // The same rows as JSON values, like the rows of a custom API
+	dataErr   error            // Set if the rows couldn't be converted to JSON values, in which case data is nil
 }
 
 // newAlertFailRows formats rows that matched an alert's criteria for inclusion in notifications.
 // It orders the columns like the schema's fields if the schema has a field for every key of the first row,
 // and otherwise by name; a row that lacks a column shows it as null.
 // If there are more than limit rows, it keeps the first limit rows and marks the result as truncated.
+// If the rows can't be converted to JSON values, it sets dataErr instead of data, and the other fields are still set.
 func newAlertFailRows(schema *runtimev1.StructType, rows []map[string]any, limit int) alertFailRows {
 	res := alertFailRows{}
 	if len(rows) > limit {
@@ -1294,17 +1305,17 @@ func newAlertFailRows(schema *runtimev1.StructType, rows []map[string]any, limit
 		}
 	}
 
-	res.data = make([]map[string]any, len(rows))
-	rowType := &runtimev1.Type{Code: runtimev1.Type_CODE_STRUCT, StructType: schema}
-	for i, row := range rows {
-		res.data[i] = row
-		if !describesRows {
-			continue
-		}
-		// Convert the values like a custom API does, so the row marshals to JSON with the schema's types.
-		if v, err := jsonval.ToValue(row, rowType); err == nil {
-			if m, ok := v.(map[string]any); ok {
-				res.data[i] = m
+	res.data = rows
+	if describesRows {
+		// Convert the values like a custom API does, so the rows marshal to JSON with the schema's types.
+		// For a struct, jsonval.ToValue updates the row's map in place.
+		rowType := &runtimev1.Type{Code: runtimev1.Type_CODE_STRUCT, StructType: schema}
+		for _, row := range rows {
+			if _, err := jsonval.ToValue(row, rowType); err != nil {
+				// A row may be left partly converted, so the notifiers that send JSON values get no rows.
+				res.data = nil
+				res.dataErr = err
+				break
 			}
 		}
 	}
