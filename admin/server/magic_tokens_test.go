@@ -2,23 +2,32 @@ package server_test
 
 import (
 	"context"
+	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	adminpkg "github.com/rilldata/rill/admin"
+	"github.com/rilldata/rill/admin/client"
 	"github.com/rilldata/rill/admin/database"
 	"github.com/rilldata/rill/admin/testadmin"
 	adminv1 "github.com/rilldata/rill/proto/gen/rill/admin/v1"
+	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
+	"github.com/rilldata/rill/runtime"
+	"github.com/rilldata/rill/runtime/drivers"
+	"github.com/rilldata/rill/runtime/testruntime"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/structpb"
 )
 
 func TestMagicAuthTokenPassword(t *testing.T) {
 	ctx := context.Background()
-	fix := testadmin.New(t)
+	fix := testadmin.NewWithOptionalRuntime(t, true)
 
 	// Create an admin user with an org and a project.
 	_, admin := fix.NewUser(t)
@@ -31,6 +40,7 @@ func TestMagicAuthTokenPassword(t *testing.T) {
 		SkipDeploy: true,
 	})
 	require.NoError(t, err)
+	deployToTestInstance(t, fix, admin, org.Organization.Name, proj.Project.Name, "")
 	getProjectReq := &adminv1.GetProjectRequest{Org: org.Organization.Name, Project: proj.Project.Name}
 
 	// Passwords that are too short are rejected.
@@ -210,4 +220,122 @@ func TestGetCurrentMagicAuthTokenInternal(t *testing.T) {
 	cur, err = internal.GetCurrentMagicAuthToken(ctx, &adminv1.GetCurrentMagicAuthTokenRequest{})
 	require.NoError(t, err)
 	require.False(t, cur.Locked)
+}
+
+// A project that sets the public_url feature flag to false refuses new public URLs,
+// while the ones it already has keep working until they are revoked.
+func TestMagicAuthTokensPublicURLFlag(t *testing.T) {
+	fix := testadmin.NewWithOptionalRuntime(t, true)
+	ctx := t.Context()
+
+	// The first user becomes a superuser, so the second one owns the org and project.
+	_, _ = fix.NewUser(t)
+	_, admin := fix.NewUser(t)
+	org, err := admin.CreateOrganization(ctx, &adminv1.CreateOrganizationRequest{Name: randomName()})
+	require.NoError(t, err)
+	proj, err := admin.CreateProject(ctx, &adminv1.CreateProjectRequest{
+		Org:        org.Organization.Name,
+		Project:    "proj1",
+		ProdSlots:  1,
+		SkipDeploy: true,
+	})
+	require.NoError(t, err)
+	issueReq := &adminv1.IssueMagicAuthTokenRequest{
+		Org:       org.Organization.Name,
+		Project:   proj.Project.Name,
+		Resources: []*adminv1.ResourceName{{Type: "rill.runtime.v1.Explore", Name: "explore1"}},
+	}
+
+	// A project without a running deployment (here undeployed, as a hibernated one is) has no runtime to read the flag from, so it is refused.
+	_, err = admin.IssueMagicAuthToken(ctx, issueReq)
+	require.Equal(t, codes.FailedPrecondition, status.Code(err))
+
+	// Once deployed with the flag on (the default), a password-protected public URL is created.
+	setRillYAML := deployToTestInstance(t, fix, admin, org.Organization.Name, proj.Project.Name, "")
+	existing, err := admin.IssueMagicAuthToken(ctx, &adminv1.IssueMagicAuthTokenRequest{
+		Org:       issueReq.Org,
+		Project:   issueReq.Project,
+		Resources: issueReq.Resources,
+		Password:  "correct horse",
+	})
+	require.NoError(t, err)
+
+	// With the flag off, new public URLs are refused.
+	setRillYAML("features:\n  public_url: false\n")
+	_, err = admin.IssueMagicAuthToken(ctx, issueReq)
+	require.Equal(t, codes.FailedPrecondition, status.Code(err))
+
+	// The existing public URL still works and is still listed.
+	session, err := fix.NewClient(t, existing.Token).UnlockMagicAuthToken(ctx, &adminv1.UnlockMagicAuthTokenRequest{Password: "correct horse"})
+	require.NoError(t, err)
+	_, err = fix.NewClient(t, session.SessionToken).GetProject(ctx, &adminv1.GetProjectRequest{Org: org.Organization.Name, Project: proj.Project.Name})
+	require.NoError(t, err)
+	listRes, err := admin.ListMagicAuthTokens(ctx, &adminv1.ListMagicAuthTokensRequest{Org: org.Organization.Name, Project: proj.Project.Name})
+	require.NoError(t, err)
+	require.Len(t, listRes.Tokens, 1)
+	tokenID := listRes.Tokens[0].Id
+
+	// It can be renamed and given a new password, but its password can't be removed, which would open it to anyone with the link.
+	_, err = admin.UpdateMagicAuthToken(ctx, &adminv1.UpdateMagicAuthTokenRequest{TokenId: tokenID, DisplayName: proto.String("Renamed"), Password: proto.String("new password")})
+	require.NoError(t, err)
+	_, err = admin.UpdateMagicAuthToken(ctx, &adminv1.UpdateMagicAuthTokenRequest{TokenId: tokenID, RemovePassword: true})
+	require.Equal(t, codes.FailedPrecondition, status.Code(err))
+
+	// Turning the flag back on allows new public URLs again.
+	setRillYAML("features:\n  public_url: true\n")
+	_, err = admin.IssueMagicAuthToken(ctx, issueReq)
+	require.NoError(t, err)
+	_, err = admin.UpdateMagicAuthToken(ctx, &adminv1.UpdateMagicAuthTokenRequest{TokenId: tokenID, RemovePassword: true})
+	require.NoError(t, err)
+}
+
+// deployToTestInstance points a new prod deployment of the project at a runtime instance whose repo has only the given rill.yaml.
+// The instance is not provisioned by the admin service.
+// The returned function rewrites rill.yaml and waits for the runtime to parse it.
+func deployToTestInstance(t *testing.T, fix *testadmin.Fixture, c *client.Client, org, project, rillYAML string) func(rillYAML string) {
+	ctx := t.Context()
+
+	repoDir := t.TempDir()
+	writeRillYAML := func(data string) {
+		require.NoError(t, os.WriteFile(filepath.Join(repoDir, "rill.yaml"), []byte(data), 0o644))
+	}
+	writeRillYAML(rillYAML)
+	inst := &drivers.Instance{
+		Environment:      "prod",
+		OLAPConnector:    "duckdb",
+		RepoConnector:    "repo",
+		CatalogConnector: "catalog",
+		AdminConnector:   "noop_admin",
+		Connectors: []*runtimev1.Connector{
+			{Type: "file", Name: "repo", Config: testruntime.Must(structpb.NewStruct(map[string]any{"dsn": repoDir}))},
+			{Type: "duckdb", Name: "duckdb", Config: testruntime.Must(structpb.NewStruct(map[string]any{"dsn": ":memory:", "mode": "readwrite"}))},
+			{Type: "sqlite", Name: "catalog", Config: testruntime.Must(structpb.NewStruct(map[string]any{"dsn": fmt.Sprintf("file:%s-catalog?mode=memory&cache=shared", t.Name())}))},
+		},
+		Variables: map[string]string{"rill.stage_changes": "false", "rill.watch_repo": "false"},
+	}
+	require.NoError(t, fix.Runtime.CreateInstance(ctx, inst))
+	ctrl, err := fix.Runtime.Controller(ctx, inst.ID)
+	require.NoError(t, err)
+	require.NoError(t, ctrl.WaitUntilIdle(ctx, false))
+
+	depl, err := c.CreateDeployment(ctx, &adminv1.CreateDeploymentRequest{
+		Org:         org,
+		Project:     project,
+		Environment: "prod",
+	})
+	require.NoError(t, err)
+	_, err = fix.Admin.DB.UpdateDeploymentUnsafe(ctx, depl.Deployment.Id, &database.UpdateDeploymentUnsafeOptions{
+		RuntimeHost:       fix.RuntimeURL(),
+		RuntimeInstanceID: inst.ID,
+		RuntimeAudience:   fix.RuntimeURL(),
+		Status:            database.DeploymentStatusRunning,
+		StatusMessage:     "Running",
+	})
+	require.NoError(t, err)
+
+	return func(data string) {
+		writeRillYAML(data)
+		require.NoError(t, ctrl.Reconcile(ctx, runtime.GlobalProjectParserName))
+		require.NoError(t, ctrl.WaitUntilIdle(ctx, false))
+	}
 }
