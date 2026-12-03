@@ -5595,15 +5595,15 @@ export class AIModel extends Message$1<AIModel> {
   displayName = "";
 
   /**
-   * Effort levels people can choose for the model, from the least to the most reasoning.
-   * Empty if the model has no effort setting.
+   * Effort levels people can choose for the model, in the order the AI connector lists them.
+   * Empty if the AI connector lists none for the model.
    *
    * @generated from field: repeated string efforts = 3;
    */
   efforts: string[] = [];
 
   /**
-   * Effort the model uses when people don't choose one. Empty if the model has no effort setting.
+   * Effort the model uses when people don't choose one. Empty if no effort is sent, so the provider's default applies.
    *
    * @generated from field: string default_effort = 4;
    */
@@ -5971,18 +5971,18 @@ export class CompleteRequest extends Message$1<CompleteRequest> {
   uiActions: UIAction[] = [];
 
   /**
-   * Optional model to use for this and later messages in the conversation.
-   * It must be one of the models returned by ListAIModels. If empty, the conversation keeps its current model.
+   * Optional model to use for this and later messages in the conversation, from the models returned by ListAIModels.
+   * If empty, the conversation keeps its current model. A model the AI connector doesn't offer falls back to the default model.
    *
    * @generated from field: string model = 16;
    */
   model = "";
 
   /**
-   * Optional effort to use for this and later messages in the conversation.
-   * It must be one of the efforts of the model returned by ListAIModels.
+   * Optional effort to use for this and later messages in the conversation, from the efforts of the model returned by ListAIModels.
    * If both model and effort are empty, the conversation keeps its current choice.
-   * If model is set and effort is empty, the selected model uses its default effort.
+   * If model is set and effort is empty, the selected model uses its default effort, as it does for an effort it doesn't offer.
+   * Both are ignored if the AI connector doesn't offer a choice.
    *
    * @generated from field: string effort = 17;
    */
@@ -6146,18 +6146,18 @@ export class CompleteStreamingRequest extends Message$1<CompleteStreamingRequest
   uiActions: UIAction[] = [];
 
   /**
-   * Optional model to use for this and later messages in the conversation.
-   * It must be one of the models returned by ListAIModels. If empty, the conversation keeps its current model.
+   * Optional model to use for this and later messages in the conversation, from the models returned by ListAIModels.
+   * If empty, the conversation keeps its current model. A model the AI connector doesn't offer falls back to the default model.
    *
    * @generated from field: string model = 16;
    */
   model = "";
 
   /**
-   * Optional effort to use for this and later messages in the conversation.
-   * It must be one of the efforts of the model returned by ListAIModels.
+   * Optional effort to use for this and later messages in the conversation, from the efforts of the model returned by ListAIModels.
    * If both model and effort are empty, the conversation keeps its current choice.
-   * If model is set and effort is empty, the selected model uses its default effort.
+   * If model is set and effort is empty, the selected model uses its default effort, as it does for an effort it doesn't offer.
+   * Both are ignored if the AI connector doesn't offer a choice.
    *
    * @generated from field: string effort = 17;
    */

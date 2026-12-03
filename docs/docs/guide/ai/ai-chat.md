@@ -91,7 +91,7 @@ When your project uses its own AI connector, the chat input shows the model and 
 - **Model**: one of the models your project offers.
 - **Effort**: how much the model reasons before answering. Higher effort gives more thorough answers to hard questions, but is slower. The levels depend on the model.
 
-The choice applies from your next message and stays with the conversation, so you can switch to a more capable model for a harder follow-up. New conversations start with your last choice. Each answer shows the model and effort that produced it, and how long it took.
+The choice applies from your next message and stays with the conversation, so you can switch to a more capable model for a harder follow-up. A newly picked model starts at its default effort. New conversations start with your last choice.
 
 Project developers decide which models are offered and the defaults; see [Models and Effort](/developers/build/ai-configuration#models-and-effort). Projects that use Rill's built-in AI don't show the picker.
 

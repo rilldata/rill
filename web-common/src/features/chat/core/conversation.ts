@@ -10,7 +10,6 @@ import {
 import {
   getRuntimeServiceGetConversationQueryKey,
   getRuntimeServiceGetConversationQueryOptions,
-  getRuntimeServiceListAIModelsQueryOptions,
   runtimeServiceForkConversation,
   type RuntimeServiceCompleteStreamingBody,
 } from "@rilldata/web-common/runtime-client";
@@ -43,12 +42,7 @@ import {
   NEW_CONVERSATION_ID,
 } from "./utils";
 import { formatTransportError } from "./errors";
-import {
-  hasModelChoice,
-  modelChoiceForRequest,
-  rememberedModelChoice,
-  type ModelChoice,
-} from "./model-choice";
+import { rememberedModelChoice, type ModelChoice } from "./model-choice";
 
 type ConversationEvents = {
   "conversation-created": string;
@@ -366,12 +360,6 @@ export class Conversation {
       comment?: string;
     };
   }): Promise<void> {
-    // Only wait when there is a model choice to resolve, so other requests start right away.
-    const pendingModelChoice = request.prompt
-      ? this.modelChoiceForPrompt()
-      : undefined;
-    const modelChoice = pendingModelChoice ? await pendingModelChoice : {};
-
     this.ensureStream();
     this.stream!.close();
 
@@ -388,7 +376,7 @@ export class Conversation {
         ? ToolName.FEEDBACK_AGENT
         : this.agent,
       feedbackAgentContext: request.feedbackAgentContext,
-      ...modelChoice,
+      ...(request.prompt ? this.modelChoiceForPrompt() : {}),
       ...request.context,
     };
 
@@ -409,40 +397,17 @@ export class Conversation {
   }
 
   /**
-   * Returns the model and effort to send with a prompt (see modelChoiceForRequest), or undefined if there is nothing to send.
-   * It waits for the model picker's query, which can still be loading when a dashboard action starts a new chat.
+   * Returns the model and effort to send with a prompt: the choice picked in this session,
+   * else for a new conversation the last choice made in the project.
+   * The server falls back to the AI connector's defaults for a model or effort it doesn't offer.
    */
-  private modelChoiceForPrompt(): Promise<ModelChoice> | undefined {
-    if (!get(featureFlags.chatModelPicker)) return undefined;
+  private modelChoiceForPrompt(): ModelChoice {
+    if (!get(featureFlags.chatModelPicker)) return {};
     const choice = get(this.modelChoice);
-    const remembered =
-      this.conversationId === NEW_CONVERSATION_ID
-        ? rememberedModelChoice(this.instanceId)
-        : undefined;
-    if (
-      !choice.model &&
-      !choice.effort &&
-      !remembered?.model &&
-      !remembered?.effort
-    ) {
-      return undefined;
-    }
-
-    const { queryKey, queryFn } = getRuntimeServiceListAIModelsQueryOptions(
-      this.client,
-      {},
-    );
-    return (
-      queryClient
-        .ensureQueryData({ queryKey, queryFn })
-        .then((models) =>
-          hasModelChoice(models)
-            ? modelChoiceForRequest(models, choice, remembered)
-            : {},
-        )
-        // Without the models, the conversation keeps its current choice.
-        .catch(() => ({}))
-    );
+    if (choice.model) return choice;
+    return this.conversationId === NEW_CONVERSATION_ID
+      ? rememberedModelChoice(this.instanceId)
+      : {};
   }
 
   /**

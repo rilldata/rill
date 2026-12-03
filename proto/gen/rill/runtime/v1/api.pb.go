@@ -6827,10 +6827,10 @@ type AIModel struct {
 	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	// Human-friendly name of the model.
 	DisplayName string `protobuf:"bytes,2,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
-	// Effort levels people can choose for the model, from the least to the most reasoning.
-	// Empty if the model has no effort setting.
+	// Effort levels people can choose for the model, in the order the AI connector lists them.
+	// Empty if the AI connector lists none for the model.
 	Efforts []string `protobuf:"bytes,3,rep,name=efforts,proto3" json:"efforts,omitempty"`
-	// Effort the model uses when people don't choose one. Empty if the model has no effort setting.
+	// Effort the model uses when people don't choose one. Empty if no effort is sent, so the provider's default applies.
 	DefaultEffort string `protobuf:"bytes,4,opt,name=default_effort,json=defaultEffort,proto3" json:"default_effort,omitempty"`
 }
 
@@ -7230,13 +7230,13 @@ type CompleteRequest struct {
 	UiPagePath string `protobuf:"bytes,14,opt,name=ui_page_path,json=uiPagePath,proto3" json:"ui_page_path,omitempty"`
 	// Optional visible, enabled, uniquely-addressable browser actions.
 	UiActions []*UIAction `protobuf:"bytes,15,rep,name=ui_actions,json=uiActions,proto3" json:"ui_actions,omitempty"`
-	// Optional model to use for this and later messages in the conversation.
-	// It must be one of the models returned by ListAIModels. If empty, the conversation keeps its current model.
+	// Optional model to use for this and later messages in the conversation, from the models returned by ListAIModels.
+	// If empty, the conversation keeps its current model. A model the AI connector doesn't offer falls back to the default model.
 	Model string `protobuf:"bytes,16,opt,name=model,proto3" json:"model,omitempty"`
-	// Optional effort to use for this and later messages in the conversation.
-	// It must be one of the efforts of the model returned by ListAIModels.
+	// Optional effort to use for this and later messages in the conversation, from the efforts of the model returned by ListAIModels.
 	// If both model and effort are empty, the conversation keeps its current choice.
-	// If model is set and effort is empty, the selected model uses its default effort.
+	// If model is set and effort is empty, the selected model uses its default effort, as it does for an effort it doesn't offer.
+	// Both are ignored if the AI connector doesn't offer a choice.
 	Effort string `protobuf:"bytes,17,opt,name=effort,proto3" json:"effort,omitempty"`
 }
 
@@ -7436,13 +7436,13 @@ type CompleteStreamingRequest struct {
 	UiPagePath string `protobuf:"bytes,14,opt,name=ui_page_path,json=uiPagePath,proto3" json:"ui_page_path,omitempty"`
 	// Optional visible, enabled, uniquely-addressable browser actions.
 	UiActions []*UIAction `protobuf:"bytes,15,rep,name=ui_actions,json=uiActions,proto3" json:"ui_actions,omitempty"`
-	// Optional model to use for this and later messages in the conversation.
-	// It must be one of the models returned by ListAIModels. If empty, the conversation keeps its current model.
+	// Optional model to use for this and later messages in the conversation, from the models returned by ListAIModels.
+	// If empty, the conversation keeps its current model. A model the AI connector doesn't offer falls back to the default model.
 	Model string `protobuf:"bytes,16,opt,name=model,proto3" json:"model,omitempty"`
-	// Optional effort to use for this and later messages in the conversation.
-	// It must be one of the efforts of the model returned by ListAIModels.
+	// Optional effort to use for this and later messages in the conversation, from the efforts of the model returned by ListAIModels.
 	// If both model and effort are empty, the conversation keeps its current choice.
-	// If model is set and effort is empty, the selected model uses its default effort.
+	// If model is set and effort is empty, the selected model uses its default effort, as it does for an effort it doesn't offer.
+	// Both are ignored if the AI connector doesn't offer a choice.
 	Effort string `protobuf:"bytes,17,opt,name=effort,proto3" json:"effort,omitempty"`
 }
 

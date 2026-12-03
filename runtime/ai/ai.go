@@ -825,7 +825,7 @@ func (s *BaseSession) ModelChoice() (model, effort string) {
 }
 
 // UpdateModelChoice sets the model and effort chosen for the conversation.
-// Callers should validate them against the AI connector's models first (see drivers.AIModels.Validate).
+// Callers should resolve them against the AI connector's models first (see drivers.AIModels.Resolve).
 func (s *BaseSession) UpdateModelChoice(model, effort string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -835,27 +835,6 @@ func (s *BaseSession) UpdateModelChoice(model, effort string) {
 	s.dto.Model = model
 	s.dto.Effort = effort
 	s.dtoDirty = true
-}
-
-// ResolveModelChoice returns the model and effort that completions with the conversation's choice use (see drivers.AIModels.Resolve),
-// along with the model's display name.
-// All values are empty if the AI connector doesn't let people choose, such as Rill's managed AI.
-func (s *BaseSession) ResolveModelChoice(ctx context.Context) (model, effort, displayName string, err error) {
-	llm, release, err := s.acquireLLM(ctx)
-	if err != nil {
-		return "", "", "", err
-	}
-	defer release()
-	models := llm.Models()
-	if models == nil {
-		return "", "", "", nil
-	}
-	model, effort = models.Resolve(s.ModelChoice())
-	displayName = model
-	if m, ok := models.Model(model); ok {
-		displayName = m.DisplayName
-	}
-	return model, effort, displayName, nil
 }
 
 func (s *BaseSession) UpdateUserAgent(ctx context.Context, userAgent string) error {

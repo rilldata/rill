@@ -183,7 +183,7 @@ Skill contents are provided to every user who can use AI features in the project
 
 ## Models and Effort
 
-When your project uses its own [AI connector](/developers/build/connectors/services) (Claude, OpenAI, Gemini, or Amazon Bedrock), you choose which models people can pick in [AI Chat](/guide/ai/ai-chat#choosing-the-model-and-effort) and how much they reason by default. The settings live on the AI connector:
+When your project uses its own [AI connector](/developers/build/connectors/services) (Claude, OpenAI, Gemini, or Amazon Bedrock), you choose which models people can pick in [AI Chat](/guide/ai/ai-chat#choosing-the-model-and-effort) and which effort levels each one offers. The settings live on the AI connector:
 
 ```yaml
 # connectors/claude.yaml
@@ -194,26 +194,20 @@ api_key: "{{ .env.CLAUDE_API_KEY }}"
 model: claude-sonnet-5-5   # Default model for new conversations
 effort: medium             # Default effort
 models:                    # Models people can pick in AI Chat
-  - claude-opus-5-5
-  - claude-sonnet-5-5
-  - claude-haiku-5-5
+  - id: claude-opus-5-5
+    name: Claude Opus 5.5
+    efforts: [low, medium, high, max]
+  - id: claude-sonnet-5-5
+    name: Claude Sonnet 5.5
+    efforts: [low, medium, high]
+  - claude-haiku-4-5       # No effort setting
 ```
 
 - **`model`** is the default model. If you list `models`, it must be one of them; if you leave it out, the first listed model is the default.
-- **`effort`** is the default effort: how much the model reasons before answering. Higher effort gives more thorough answers but is slower and uses more tokens. The levels are `none`, `minimal`, `low`, `medium`, `high`, `xhigh` and `max`, and each model supports some of them. Leave it out to use each model's own default.
-- **`models`** lists the models people can pick. Without it, only `model` is offered, and people can still change the effort.
-- **`efforts`** optionally limits the effort levels people can pick, for example `efforts: [low, medium, high]` to rule out the slowest and most expensive levels.
+- **`effort`** is the default effort: how much the model reasons before answering. Higher effort gives more thorough answers but is slower and uses more tokens. The levels are `none`, `minimal`, `low`, `medium`, `high`, `xhigh` and `max`. It applies to the default model, and to listed models whose `efforts` include it. Without it, Rill sends no effort and the provider's default applies.
+- **`models`** lists the models people can pick. Each entry is a model ID, or an object with an `id`, a display `name` (the ID by default) and the `efforts` people can pick for that model. Without `models`, only `model` is offered.
 
-Rill knows the display names and effort levels of common Claude, OpenAI and Gemini models. For other models, such as models served through an OpenAI-compatible gateway (`base_url`), declare what each model supports; a model without `efforts` gets no effort setting:
-
-```yaml
-models:
-  - id: analytics-default
-    name: Analytics
-    efforts: [low, medium, high]
-  - id: internal-small
-    name: Internal (fast)
-```
+Only models that list `efforts` get an effort picker. A model's default effort is the connector's `effort` if the model lists it, otherwise its first listed effort, and Rill sends the effort the picker shows. List only the levels your provider supports for each model, since the provider rejects the others.
 
 The choice applies to AI Chat on dashboards and the project chat, and to the developer agent in Rill Developer; background tasks such as choosing which agent answers use the connector's defaults. Amazon Bedrock connectors support `models` but not an effort setting yet. Projects that use Rill's built-in AI don't show the picker.
 

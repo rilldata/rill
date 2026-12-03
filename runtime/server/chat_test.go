@@ -2,7 +2,6 @@ package server_test
 
 import (
 	"context"
-	"encoding/json"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -645,15 +644,16 @@ models:
 	ctx := testCtx()
 
 	// The models and effort levels come from the AI connector.
+	// The default model has no effort setting, but sends the connector's effort.
 	models, err := srv.ListAIModels(ctx, &runtimev1.ListAIModelsRequest{InstanceId: instanceID})
 	require.NoError(t, err)
 	require.Equal(t, "fast", models.DefaultModel)
 	require.Len(t, models.Models, 2)
-	require.True(t, proto.Equal(&runtimev1.AIModel{Id: "fast", DisplayName: "fast", Efforts: []string{"low"}, DefaultEffort: "low"}, models.Models[0]))
+	require.True(t, proto.Equal(&runtimev1.AIModel{Id: "fast", DisplayName: "fast", DefaultEffort: "low"}, models.Models[0]))
 	require.True(t, proto.Equal(&runtimev1.AIModel{Id: "deep", DisplayName: "Deep", Efforts: []string{"low", "high"}, DefaultEffort: "low"}, models.Models[1]))
 
-	complete := func(conversationID, model, effort string) (*runtimev1.CompleteResponse, error) {
-		return srv.Complete(ctx, &runtimev1.CompleteRequest{
+	complete := func(conversationID, model, effort string) string {
+		res, err := srv.Complete(ctx, &runtimev1.CompleteRequest{
 			InstanceId:     instanceID,
 			ConversationId: conversationID,
 			Prompt:         "Hello",
@@ -661,62 +661,35 @@ models:
 			Model:          model,
 			Effort:         effort,
 		})
+		require.NoError(t, err)
+		return res.ConversationId
 	}
-	conversation := func(id string) *runtimev1.Conversation {
+	requireChoice := func(id, model, effort string) {
 		res, err := srv.GetConversation(ctx, &runtimev1.GetConversationRequest{InstanceId: instanceID, ConversationId: id})
 		require.NoError(t, err)
-		return res.Conversation
-	}
-	answer := func(res *runtimev1.CompleteResponse) *ai.RouterAgentResult {
-		for _, m := range res.Messages {
-			if m.Tool == ai.RouterAgentName && m.Type == string(ai.MessageTypeResult) {
-				var r ai.RouterAgentResult
-				require.NoError(t, json.Unmarshal([]byte(m.ContentData), &r))
-				return &r
-			}
-		}
-		t.Fatal("no answer in the response")
-		return nil
+		require.Equal(t, model, res.Conversation.Model)
+		require.Equal(t, effort, res.Conversation.Effort)
 	}
 
-	// A chosen model and effort are stored on the conversation and reported on the answer.
-	res, err := complete("", "deep", "high")
-	require.NoError(t, err)
-	id := res.ConversationId
-	conv := conversation(id)
-	require.Equal(t, "deep", conv.Model)
-	require.Equal(t, "high", conv.Effort)
-	a := answer(res)
-	require.Equal(t, "deep", a.Model)
-	require.Equal(t, "Deep", a.ModelName)
-	require.Equal(t, "high", a.Effort)
+	// A chosen model and effort are stored on the conversation, and later messages without a choice keep it.
+	id := complete("", "deep", "high")
+	requireChoice(id, "deep", "high")
+	complete(id, "", "")
+	requireChoice(id, "deep", "high")
 
-	// Later messages without a choice keep the conversation's choice.
-	res, err = complete(id, "", "")
-	require.NoError(t, err)
-	require.Equal(t, "high", answer(res).Effort)
+	// Choosing a model without an effort resets the effort to the model's default; choosing only an effort keeps the model.
+	complete(id, "deep", "")
+	requireChoice(id, "deep", "low")
+	complete(id, "", "high")
+	requireChoice(id, "deep", "high")
 
-	// Changing only the effort keeps the model; changing the model resets the effort to the model's default.
-	_, err = complete(id, "", "low")
-	require.NoError(t, err)
-	conv = conversation(id)
-	require.Equal(t, "deep", conv.Model)
-	require.Equal(t, "low", conv.Effort)
-	_, err = complete(id, "fast", "")
-	require.NoError(t, err)
-	conv = conversation(id)
-	require.Equal(t, "fast", conv.Model)
-	require.Empty(t, conv.Effort)
+	// A model or effort the connector doesn't offer falls back to its defaults, so a stale choice never fails the request.
+	complete(id, "deep", "extreme")
+	requireChoice(id, "deep", "low")
+	complete(id, "other", "high")
+	requireChoice(id, "fast", "low")
 
-	// Models and efforts the connector doesn't offer are rejected.
-	_, err = complete(id, "other", "")
-	require.Equal(t, codes.InvalidArgument, status.Code(err))
-	_, err = complete(id, "fast", "high")
-	require.Equal(t, codes.InvalidArgument, status.Code(err))
-	_, err = complete(id, "deep", "extreme")
-	require.Equal(t, codes.InvalidArgument, status.Code(err))
-
-	// An AI connector that doesn't offer a choice lists no models and rejects a choice.
+	// An AI connector that doesn't offer a choice lists no models and ignores a choice.
 	rt2, instanceID2 := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{
 		Files: map[string]string{
 			"rill.yaml":           "ai_connector: llm",
@@ -728,6 +701,9 @@ models:
 	models, err = srv2.ListAIModels(ctx, &runtimev1.ListAIModelsRequest{InstanceId: instanceID2})
 	require.NoError(t, err)
 	require.Empty(t, models.Models)
-	_, err = srv2.Complete(ctx, &runtimev1.CompleteRequest{InstanceId: instanceID2, Prompt: "Hello", Agent: ai.AnalystAgentName, Model: "fast"})
-	require.Equal(t, codes.InvalidArgument, status.Code(err))
+	res, err := srv2.Complete(ctx, &runtimev1.CompleteRequest{InstanceId: instanceID2, Prompt: "Hello", Agent: ai.AnalystAgentName, Model: "fast"})
+	require.NoError(t, err)
+	conv, err := srv2.GetConversation(ctx, &runtimev1.GetConversationRequest{InstanceId: instanceID2, ConversationId: res.ConversationId})
+	require.NoError(t, err)
+	require.Empty(t, conv.Conversation.Model)
 }

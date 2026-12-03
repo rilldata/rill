@@ -2,13 +2,11 @@ package ai
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
 	"slices"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/google/jsonschema-go/jsonschema"
@@ -16,7 +14,6 @@ import (
 	aiv1 "github.com/rilldata/rill/proto/gen/rill/ai/v1"
 	"github.com/rilldata/rill/runtime"
 	"github.com/rilldata/rill/runtime/metricsview"
-	"go.uber.org/zap"
 )
 
 const RouterAgentName = "router_agent"
@@ -43,41 +40,6 @@ type RouterAgentResult struct {
 	Agent    string `json:"agent"`
 	// AlertOutcome is the analyst's verdict when it checked an AI alert's condition.
 	AlertOutcome AlertOutcome `json:"alert_outcome,omitempty"`
-	// Model, ModelName and Effort describe the model that answered, so the UI can show it under the answer.
-	// They are empty for Rill's managed AI, which doesn't let people choose.
-	Model     string `json:"model,omitempty"`
-	ModelName string `json:"model_name,omitempty"`
-	Effort    string `json:"effort,omitempty"`
-	// DurationMs is how long the agent took to answer, in milliseconds.
-	DurationMs int64 `json:"duration_ms,omitempty"`
-}
-
-// ToLLM keeps the answer details out of the routing prompt, which only needs the response and the agent that wrote it.
-func (r *RouterAgentResult) ToLLM() *aiv1.ContentBlock {
-	data, err := json.Marshal(struct {
-		Response string `json:"response"`
-		Agent    string `json:"agent"`
-	}{r.Response, r.Agent})
-	if err != nil {
-		data = []byte(r.Response)
-	}
-	return &aiv1.ContentBlock{
-		BlockType: &aiv1.ContentBlock_Text{
-			Text: string(data),
-		},
-	}
-}
-
-// withAnswerDetails adds the model that answered and the time it took to the result.
-// The details are only for display, so failing to resolve the model leaves them out instead of failing the answer.
-func (r *RouterAgentResult) withAnswerDetails(ctx context.Context, s *Session, start time.Time) *RouterAgentResult {
-	var err error
-	r.Model, r.Effort, r.ModelName, err = s.ResolveModelChoice(ctx)
-	if err != nil {
-		s.logger.Warn("failed to resolve the model for the answer details", zap.Error(err))
-	}
-	r.DurationMs = time.Since(start).Milliseconds()
-	return r
 }
 
 func (t *RouterAgent) Spec() *mcp.Tool {
@@ -117,7 +79,6 @@ func (t *RouterAgent) CheckAccess(ctx context.Context) (bool, error) {
 
 func (t *RouterAgent) Handler(ctx context.Context, args *RouterAgentArgs) (*RouterAgentResult, error) {
 	s := GetSession(ctx)
-	start := time.Now()
 
 	// Handle title
 	if s.Title() == "" && args.Prompt != "" {
@@ -210,7 +171,7 @@ func (t *RouterAgent) Handler(ctx context.Context, args *RouterAgentArgs) (*Rout
 		if err != nil {
 			return nil, mapAgentErr(err)
 		}
-		return (&RouterAgentResult{Response: res.Response, Agent: args.Agent, AlertOutcome: res.AlertOutcome}).withAnswerDetails(ctx, s, start), nil
+		return &RouterAgentResult{Response: res.Response, Agent: args.Agent, AlertOutcome: res.AlertOutcome}, nil
 
 	case DeveloperAgentName:
 		developerAgentArgs := args.DeveloperAgentArgs
@@ -229,7 +190,7 @@ func (t *RouterAgent) Handler(ctx context.Context, args *RouterAgentArgs) (*Rout
 		if err != nil {
 			return nil, mapAgentErr(err)
 		}
-		return (&RouterAgentResult{Response: res.Response, Agent: args.Agent}).withAnswerDetails(ctx, s, start), nil
+		return &RouterAgentResult{Response: res.Response, Agent: args.Agent}, nil
 
 	case FeedbackAgentName:
 		var res *FeedbackAgentResult

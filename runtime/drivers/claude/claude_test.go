@@ -219,7 +219,11 @@ func TestModelAndEffort(t *testing.T) {
 	config := map[string]any{
 		"model":  "claude-sonnet-5-5",
 		"effort": "medium",
-		"models": []any{"claude-opus-5-5", "claude-sonnet-5-5", "claude-opus-4-5", "claude-haiku-4-5"},
+		"models": []any{
+			map[string]any{"id": "claude-opus-5-5", "efforts": []any{"low", "medium", "high", "max"}},
+			map[string]any{"id": "claude-sonnet-5-5", "efforts": []any{"low", "medium", "high"}},
+			"claude-haiku-4-5",
+		},
 	}
 	cases := []struct {
 		name          string
@@ -256,13 +260,11 @@ func TestModelAndEffort(t *testing.T) {
 			wantMaxTokens: float64(16000),
 		},
 		{
-			// Claude Opus 4.5 supports effort but not adaptive thinking.
+			// The driver's default model, Claude Opus 4.5, supports effort but not adaptive thinking.
 			name:          "effort without adaptive thinking",
-			config:        config,
-			model:         "claude-opus-4-5",
-			effort:        "low",
-			wantModel:     "claude-opus-4-5",
-			wantEffort:    "low",
+			config:        map[string]any{"effort": "high"},
+			wantModel:     "claude-opus-4-5-20251101",
+			wantEffort:    "high",
 			wantMaxTokens: float64(16000),
 		},
 		{

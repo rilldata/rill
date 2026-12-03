@@ -146,7 +146,6 @@ func (d driver) Open(_ context.Context, _, instanceID string, config map[string]
 		conf.Effort = conf.ReasoningEffort
 	}
 	models, err := drivers.NewAIModels(&drivers.AIModelsOptions{
-		Provider:       "openai",
 		Model:          conf.Model,
 		FallbackModel:  openai.ChatModelGPT5_2,
 		SupportsEffort: true,

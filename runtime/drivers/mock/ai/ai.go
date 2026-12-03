@@ -64,7 +64,6 @@ func (d driver) Open(_ context.Context, _, instanceID string, config map[string]
 	if conf.Model != "" || len(conf.Models) > 0 {
 		var err error
 		models, err = drivers.NewAIModels(&drivers.AIModelsOptions{
-			Provider:       "mock",
 			Model:          conf.Model,
 			SupportsEffort: true,
 			Config:         &conf.AIModelsConfig,

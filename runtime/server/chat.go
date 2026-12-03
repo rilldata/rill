@@ -562,8 +562,10 @@ func (s *Server) CompleteStreaming(req *runtimev1.CompleteStreamingRequest, stre
 	return nil
 }
 
-// updateModelChoice validates a model and effort requested for a conversation and stores them on the session.
+// updateModelChoice stores a model and effort requested for a conversation on the session.
 // An empty model keeps the conversation's model, and an empty effort means the model's default effort.
+// A model or effort the AI connector doesn't offer falls back to its defaults (see drivers.AIModels.Resolve),
+// so a choice remembered by the client never fails the request.
 func (s *Server) updateModelChoice(ctx context.Context, instanceID string, session *ai.Session, model, effort string) error {
 	if model == "" && effort == "" {
 		return nil
@@ -576,21 +578,14 @@ func (s *Server) updateModelChoice(ctx context.Context, instanceID string, sessi
 	defer release()
 	models := llm.Models()
 	if models == nil {
-		return status.Error(codes.InvalidArgument, "the AI connector doesn't offer a choice of model or effort")
+		// The AI connector doesn't offer a choice, such as Rill's managed AI.
+		return nil
 	}
 
-	// Keep the conversation's model if only the effort changes (unless that model is no longer offered).
 	if model == "" {
 		model, _ = session.ModelChoice()
-		if _, ok := models.Model(model); !ok {
-			model = ""
-		}
 	}
-
-	if err := models.Validate(model, effort); err != nil {
-		return status.Error(codes.InvalidArgument, err.Error())
-	}
-	session.UpdateModelChoice(model, effort)
+	session.UpdateModelChoice(models.Resolve(model, effort))
 	return nil
 }
 

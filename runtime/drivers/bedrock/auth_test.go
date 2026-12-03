@@ -212,7 +212,6 @@ func TestChosenModel(t *testing.T) {
 	models := ai.Models()
 	require.Equal(t, "us.anthropic.claude-sonnet-5-5", models.DefaultModel)
 	require.Len(t, models.Models, 2)
-	require.Equal(t, "Claude Opus 5.5", models.Models[1].DisplayName)
 	require.Empty(t, models.Models[1].Efforts)
 
 	// The chosen model is called; a model that isn't offered falls back to the default.

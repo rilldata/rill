@@ -92,15 +92,18 @@ func TestModelAndEffort(t *testing.T) {
 			wantLevel: "MEDIUM",
 		},
 		{
-			// The cap rules out the low fallback, so an untouched chat gets the default shown in AI chat.
-			name:      "capped efforts",
-			config:    map[string]any{"efforts": []any{"medium", "high"}},
+			// A model with listed efforts sends its first one, the default shown in AI chat, instead of the low fallback.
+			name:      "listed efforts",
+			config:    map[string]any{"models": []any{map[string]any{"id": "gemini-3-flash-preview", "efforts": []any{"medium", "high"}}}},
 			wantModel: "gemini-3-flash-preview",
-			wantLevel: "HIGH",
+			wantLevel: "MEDIUM",
 		},
 		{
-			name:      "chosen model and effort",
-			config:    map[string]any{"models": []any{"gemini-3-flash-preview", "gemini-3.1-pro-preview"}},
+			name: "chosen model and effort",
+			config: map[string]any{"models": []any{
+				"gemini-3-flash-preview",
+				map[string]any{"id": "gemini-3.1-pro-preview", "efforts": []any{"low", "high"}},
+			}},
 			model:     "gemini-3.1-pro-preview",
 			effort:    "high",
 			wantModel: "gemini-3.1-pro-preview",

@@ -5,10 +5,6 @@
   import type { Conversation } from "../../conversation";
   import FeedbackButtons from "../../feedback/FeedbackButtons.svelte";
   import { extractMessageText } from "../../utils";
-  import {
-    extractAnswerDetails,
-    formatAnswerDetails,
-  } from "../../model-choice";
   import type { TextBlock } from "./text-block";
 
   export let block: TextBlock;
@@ -23,9 +19,6 @@
     /^```markdown\n([\s\S]*)\n```$/,
     "$1",
   );
-
-  // The model that answered, when the project's AI connector lets people choose it.
-  $: answerDetails = extractAnswerDetails(message);
 </script>
 
 <div class="chat-message">
@@ -39,11 +32,6 @@
       feedback={block.feedback}
       {onDownvote}
     />
-    {#if answerDetails}
-      <span class="answer-details" title={answerDetails.modelId}>
-        {formatAnswerDetails(answerDetails)}
-      </span>
-    {/if}
   </div>
 </div>
 
@@ -59,10 +47,6 @@
   }
 
   .chat-message-actions {
-    @apply flex items-start gap-x-1.5 pb-2;
-  }
-
-  .answer-details {
-    @apply text-xs leading-6 text-fg-muted truncate;
+    @apply pb-2;
   }
 </style>

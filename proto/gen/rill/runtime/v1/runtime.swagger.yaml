@@ -448,15 +448,15 @@ paths:
               model:
                 type: string
                 description: |-
-                  Optional model to use for this and later messages in the conversation.
-                  It must be one of the models returned by ListAIModels. If empty, the conversation keeps its current model.
+                  Optional model to use for this and later messages in the conversation, from the models returned by ListAIModels.
+                  If empty, the conversation keeps its current model. A model the AI connector doesn't offer falls back to the default model.
               effort:
                 type: string
                 description: |-
-                  Optional effort to use for this and later messages in the conversation.
-                  It must be one of the efforts of the model returned by ListAIModels.
+                  Optional effort to use for this and later messages in the conversation, from the efforts of the model returned by ListAIModels.
                   If both model and effort are empty, the conversation keeps its current choice.
-                  If model is set and effort is empty, the selected model uses its default effort.
+                  If model is set and effort is empty, the selected model uses its default effort, as it does for an effort it doesn't offer.
+                  Both are ignored if the AI connector doesn't offer a choice.
             title: Request message for RuntimeService.Complete
       tags:
         - RuntimeService
@@ -529,15 +529,15 @@ paths:
               model:
                 type: string
                 description: |-
-                  Optional model to use for this and later messages in the conversation.
-                  It must be one of the models returned by ListAIModels. If empty, the conversation keeps its current model.
+                  Optional model to use for this and later messages in the conversation, from the models returned by ListAIModels.
+                  If empty, the conversation keeps its current model. A model the AI connector doesn't offer falls back to the default model.
               effort:
                 type: string
                 description: |-
-                  Optional effort to use for this and later messages in the conversation.
-                  It must be one of the efforts of the model returned by ListAIModels.
+                  Optional effort to use for this and later messages in the conversation, from the efforts of the model returned by ListAIModels.
                   If both model and effort are empty, the conversation keeps its current choice.
-                  If model is set and effort is empty, the selected model uses its default effort.
+                  If model is set and effort is empty, the selected model uses its default effort, as it does for an effort it doesn't offer.
+                  Both are ignored if the AI connector doesn't offer a choice.
             title: Request message for RuntimeService.CompleteStreaming
       tags:
         - RuntimeService
@@ -4602,11 +4602,11 @@ definitions:
         items:
           type: string
         description: |-
-          Effort levels people can choose for the model, from the least to the most reasoning.
-          Empty if the model has no effort setting.
+          Effort levels people can choose for the model, in the order the AI connector lists them.
+          Empty if the AI connector lists none for the model.
       defaultEffort:
         type: string
-        description: Effort the model uses when people don't choose one. Empty if the model has no effort setting.
+        description: Effort the model uses when people don't choose one. Empty if no effort is sent, so the provider's default applies.
     description: AIModel describes a model people can choose in AI chat.
   v1AIPrompt:
     type: object

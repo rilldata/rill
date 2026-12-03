@@ -735,25 +735,21 @@ _[string]_ - The default OpenAI model (e.g., 'gpt-5.2')
 
 ### `effort`
 
-_[string]_ - Default effort: how much the model reasons before answering. One of `none`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`, limited to the levels the default model supports. People can change it per conversation in AI chat. Defaults to the model's default.
+_[string]_ - Default effort: how much the model reasons before answering. One of `none`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`, depending on what the model supports. It applies to the default model, and to listed models whose `efforts` include it. Without it, no effort is sent and the provider's default applies.
 
 ### `models`
 
-_[array of oneOf]_ - Models people can choose from in AI chat. Each entry is a model ID, or an object with an `id`, an optional display `name` and the `efforts` the model supports. Rill knows the names and effort levels of common models; list `efforts` for others, such as models behind a proxy, or they get no effort setting. If set, `model` must be one of them; if `model` is not set, the first one is the default. If not set, only `model` is offered.
+_[array of oneOf]_ - Models people can choose from in AI chat. Each entry is a model ID, or an object with an `id`, an optional display `name` and the `efforts` people can choose for the model. Only models that list `efforts` get an effort picker. If set, `model` must be one of them; if `model` is not set, the first one is the default. If not set, only `model` is offered.
 
   - **option 1** - _[string]_ - The model ID.
 
-  - **option 2** - _[object]_ - A model with an explicit name and effort levels.
+  - **option 2** - _[object]_ - A model with a display name and effort levels.
 
     - **`id`** - _[string]_ - The model ID. _(required)_
 
-    - **`name`** - _[string]_ - Name shown in AI chat. Defaults to the name Rill knows for the model, or its ID.
+    - **`name`** - _[string]_ - Name shown in AI chat. Defaults to the model ID.
 
-    - **`efforts`** - _[array of string]_ - Effort levels the model supports. Overrides the levels Rill knows for the model.
-
-### `efforts`
-
-_[array of string]_ - Optional cap on the effort levels people can choose in AI chat, for example to rule out the slowest and most expensive levels. Defaults to every level the selected model supports.
+    - **`efforts`** - _[array of string]_ - Effort levels people can choose for the model, in the order shown in AI chat. The default is the connector's `effort` if listed, else the first one.
 
 ### `max_output_tokens`
 
@@ -807,25 +803,21 @@ _[string]_ - The default Claude model (e.g., 'claude-sonnet-5-5')
 
 ### `effort`
 
-_[string]_ - Default effort: how much the model reasons before answering. One of `none`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`, limited to the levels the default model supports. People can change it per conversation in AI chat. Defaults to the model's default.
+_[string]_ - Default effort: how much the model reasons before answering. One of `none`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`, depending on what the model supports. It applies to the default model, and to listed models whose `efforts` include it. Without it, no effort is sent and the provider's default applies.
 
 ### `models`
 
-_[array of oneOf]_ - Models people can choose from in AI chat. Each entry is a model ID, or an object with an `id`, an optional display `name` and the `efforts` the model supports. Rill knows the names and effort levels of common models; list `efforts` for others, such as models behind a proxy, or they get no effort setting. If set, `model` must be one of them; if `model` is not set, the first one is the default. If not set, only `model` is offered.
+_[array of oneOf]_ - Models people can choose from in AI chat. Each entry is a model ID, or an object with an `id`, an optional display `name` and the `efforts` people can choose for the model. Only models that list `efforts` get an effort picker. If set, `model` must be one of them; if `model` is not set, the first one is the default. If not set, only `model` is offered.
 
   - **option 1** - _[string]_ - The model ID.
 
-  - **option 2** - _[object]_ - A model with an explicit name and effort levels.
+  - **option 2** - _[object]_ - A model with a display name and effort levels.
 
     - **`id`** - _[string]_ - The model ID. _(required)_
 
-    - **`name`** - _[string]_ - Name shown in AI chat. Defaults to the name Rill knows for the model, or its ID.
+    - **`name`** - _[string]_ - Name shown in AI chat. Defaults to the model ID.
 
-    - **`efforts`** - _[array of string]_ - Effort levels the model supports. Overrides the levels Rill knows for the model.
-
-### `efforts`
-
-_[array of string]_ - Optional cap on the effort levels people can choose in AI chat, for example to rule out the slowest and most expensive levels. Defaults to every level the selected model supports.
+    - **`efforts`** - _[array of string]_ - Effort levels people can choose for the model, in the order shown in AI chat. The default is the connector's `effort` if listed, else the first one.
 
 ### `max_tokens`
 
@@ -859,10 +851,13 @@ api_key: "{{ .env.claude_api_key }}"
 model: claude-sonnet-5-5
 effort: medium
 models:
-    - claude-opus-5-5
-    - claude-sonnet-5-5
-    - claude-haiku-5-5
-efforts: [low, medium, high]
+    - id: claude-opus-5-5
+      name: Claude Opus 5.5
+      efforts: [low, medium, high, max]
+    - id: claude-sonnet-5-5
+      name: Claude Sonnet 5.5
+      efforts: [low, medium, high]
+    - claude-haiku-4-5
 ```
 
 ## Gemini
@@ -881,25 +876,21 @@ _[string]_ - The default Gemini model (e.g., 'gemini-3-flash-preview')
 
 ### `effort`
 
-_[string]_ - Default effort: how much the model reasons before answering. One of `none`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`, limited to the levels the default model supports. People can change it per conversation in AI chat. Defaults to the model's default.
+_[string]_ - Default effort: how much the model reasons before answering. One of `none`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`, depending on what the model supports. It applies to the default model, and to listed models whose `efforts` include it. Without it, no effort is sent and the provider's default applies.
 
 ### `models`
 
-_[array of oneOf]_ - Models people can choose from in AI chat. Each entry is a model ID, or an object with an `id`, an optional display `name` and the `efforts` the model supports. Rill knows the names and effort levels of common models; list `efforts` for others, such as models behind a proxy, or they get no effort setting. If set, `model` must be one of them; if `model` is not set, the first one is the default. If not set, only `model` is offered.
+_[array of oneOf]_ - Models people can choose from in AI chat. Each entry is a model ID, or an object with an `id`, an optional display `name` and the `efforts` people can choose for the model. Only models that list `efforts` get an effort picker. If set, `model` must be one of them; if `model` is not set, the first one is the default. If not set, only `model` is offered.
 
   - **option 1** - _[string]_ - The model ID.
 
-  - **option 2** - _[object]_ - A model with an explicit name and effort levels.
+  - **option 2** - _[object]_ - A model with a display name and effort levels.
 
     - **`id`** - _[string]_ - The model ID. _(required)_
 
-    - **`name`** - _[string]_ - Name shown in AI chat. Defaults to the name Rill knows for the model, or its ID.
+    - **`name`** - _[string]_ - Name shown in AI chat. Defaults to the model ID.
 
-    - **`efforts`** - _[array of string]_ - Effort levels the model supports. Overrides the levels Rill knows for the model.
-
-### `efforts`
-
-_[array of string]_ - Optional cap on the effort levels people can choose in AI chat, for example to rule out the slowest and most expensive levels. Defaults to every level the selected model supports.
+    - **`efforts`** - _[array of string]_ - Effort levels people can choose for the model, in the order shown in AI chat. The default is the connector's `effort` if listed, else the first one.
 
 ### `include_thoughts`
 

@@ -140,7 +140,6 @@ func (d driver) Open(ctx context.Context, _, instanceID string, cfgMap map[strin
 	}
 	// Effort isn't supported yet: Claude models need their thinking blocks passed back in tool loops, which the driver drops.
 	models, err := drivers.NewAIModels(&drivers.AIModelsOptions{
-		Provider:       "bedrock",
 		Model:          conf.Model,
 		SupportsEffort: false,
 		Config:         &conf.AIModelsConfig,

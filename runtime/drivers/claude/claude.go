@@ -117,7 +117,6 @@ func (d driver) Open(_ context.Context, _, instanceID string, config map[string]
 	client := anthropic.NewClient(opts...)
 
 	models, err := drivers.NewAIModels(&drivers.AIModelsOptions{
-		Provider:       "claude",
 		Model:          conf.Model,
 		FallbackModel:  string(anthropic.ModelClaudeOpus4_5_20251101),
 		SupportsEffort: true,
@@ -304,7 +303,7 @@ func (h *handle) Complete(ctx context.Context, opts *drivers.CompleteOptions) (*
 
 	// Effort controls how much the model thinks, so it's sent with adaptive thinking.
 	// Thinking is set as raw JSON because the pinned SDK doesn't know the adaptive type yet.
-	// Claude Opus 4.5 supports effort but not adaptive thinking.
+	// Claude Opus 4.5, the driver's default model, supports effort but not adaptive thinking.
 	var reqOpts []option.RequestOption
 	if effort != "" {
 		params.OutputConfig.Effort = anthropic.BetaOutputConfigEffort(effort)

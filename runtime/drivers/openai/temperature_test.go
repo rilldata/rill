@@ -72,7 +72,10 @@ func TestModelAndEffort(t *testing.T) {
 	config := map[string]any{
 		"model":  "gpt-5.2",
 		"effort": "low",
-		"models": []any{"gpt-5.2", "gpt-4.1"},
+		"models": []any{
+			map[string]any{"id": "gpt-5.2", "efforts": []any{"none", "low", "medium", "high", "xhigh"}},
+			"gpt-4.1",
+		},
 	}
 	cases := []struct {
 		name            string

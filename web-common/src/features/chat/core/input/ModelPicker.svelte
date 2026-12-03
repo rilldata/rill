@@ -7,13 +7,11 @@
   } from "@rilldata/web-common/components/popover";
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
   import { queryClient } from "@rilldata/web-common/lib/svelte-query/globalQueryClient";
-  import type { AIModel } from "@rilldata/web-common/proto/gen/rill/runtime/v1/api_pb";
   import { createRuntimeServiceListAIModels } from "@rilldata/web-common/runtime-client";
   import { RadioGroup } from "bits-ui";
-  import { AlertTriangle, Check, ChevronDown } from "lucide-svelte";
+  import { Check, ChevronDown } from "lucide-svelte";
   import type { Conversation } from "../conversation";
   import {
-    effortForModel,
     effortLabel,
     effortShortLabel,
     hasModelChoice,
@@ -33,7 +31,6 @@
 
   let open = $state(false);
 
-  // The conversation reads the same query's data when it sends a message (see Conversation.modelChoiceForPrompt).
   let modelsQuery = $derived(
     createRuntimeServiceListAIModels(
       conversation.runtimeClient,
@@ -61,29 +58,17 @@
 
   let resolved = $derived(resolveModelChoice(models, $choiceStore, stored));
   let efforts = $derived(resolved?.model.efforts ?? []);
-  let unavailableNotice = $derived(
-    resolved?.unavailableModel
-      ? m.chat_model_unavailable({
-          model: resolved.unavailableModel,
-          fallback: resolved.model.displayName || resolved.model.id,
-        })
-      : "",
-  );
 
-  function choose(model: AIModel, effort: string | undefined) {
-    const choice = { model: model.id, effort };
+  // Arrow keys select as they move through a group, so choosing keeps the popover open.
+  // A newly picked model starts at its default effort.
+  function choose(model: string, effort?: string) {
+    const choice = { model, effort };
     conversation.modelChoice.set(choice);
     rememberModelChoice(instanceId, choice);
   }
 
-  // Arrow keys select as they move through a group, so choosing keeps the popover open.
-  function chooseModel(id: string) {
-    const model = models?.models.find((m) => m.id === id);
-    if (model) choose(model, effortForModel(model, resolved?.effort));
-  }
-
   function chooseEffort(effort: string) {
-    if (resolved) choose(resolved.model, effort);
+    if (resolved) choose(resolved.model.id, effort);
   }
 </script>
 
@@ -92,14 +77,9 @@
     <PopoverTrigger
       class="model-picker-trigger"
       aria-label={m.chat_model_picker_label()}
-      title={disabled
-        ? m.chat_model_picker_streaming()
-        : unavailableNotice || undefined}
+      title={disabled ? m.chat_model_picker_streaming() : undefined}
       {disabled}
     >
-      {#if resolved.unavailableModel}
-        <AlertTriangle size="12px" class="text-yellow-600" />
-      {/if}
       <span class="truncate">
         {resolved.model.displayName || resolved.model.id}
       </span>
@@ -110,16 +90,13 @@
       <ChevronDown size="12px" class="shrink-0 text-fg-muted" />
     </PopoverTrigger>
     <PopoverContent align="end" side="top" class="w-60 p-1.5">
-      {#if unavailableNotice}
-        <p class="notice">{unavailableNotice}</p>
-      {/if}
       {#if models.models.length > 1}
         <div class="label" id="model-picker-models">
           {m.chat_model_picker_model()}
         </div>
         <RadioGroup.Root
           value={resolved.model.id}
-          onValueChange={chooseModel}
+          onValueChange={(id) => choose(id)}
           aria-labelledby="model-picker-models"
           class="flex flex-col"
         >
@@ -185,10 +162,6 @@
 
   .label {
     @apply px-2 pt-1 pb-0.5 text-xs font-medium text-fg-secondary;
-  }
-
-  .notice {
-    @apply mx-1 mb-1 px-2 py-1.5 rounded text-xs text-fg-secondary bg-surface-subtle;
   }
 
   .separator {

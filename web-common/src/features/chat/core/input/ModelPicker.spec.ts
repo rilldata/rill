@@ -67,14 +67,14 @@ describe("ModelPicker", () => {
     expect(fast.getAttribute("tabindex")).toBe("0");
     expect(deep.getAttribute("tabindex")).toBe("-1");
 
-    // The arrow keys move to and pick the next model, keeping the closest effort.
+    // The arrow keys move to and pick the next model, which starts at its default effort.
     fast.focus();
     await fireEvent.keyDown(fast, { key: "ArrowDown" });
     await tick();
     expect(document.activeElement).toBe(deep);
-    expect(get(modelChoice)).toEqual({ model: "deep", effort: "low" });
+    expect(get(modelChoice)).toEqual({ model: "deep", effort: undefined });
 
-    // In the horizontal effort group, the right arrow picks the next level.
+    // In the horizontal effort group, the default is checked and the right arrow picks the next level.
     const low = screen.getByRole("radio", { name: "Low" });
     expect(low.getAttribute("tabindex")).toBe("0");
     low.focus();

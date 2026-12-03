@@ -1,13 +1,9 @@
 import {
   GetConversationResponse,
-  ListAIModelsResponse,
   Message,
 } from "@rilldata/web-common/proto/gen/rill/runtime/v1/api_pb";
 import { queryClient } from "@rilldata/web-common/lib/svelte-query/globalQueryClient";
-import {
-  getRuntimeServiceGetConversationQueryKey,
-  getRuntimeServiceListAIModelsQueryKey,
-} from "@rilldata/web-common/runtime-client";
+import { getRuntimeServiceGetConversationQueryKey } from "@rilldata/web-common/runtime-client";
 import type { RuntimeClient } from "@rilldata/web-common/runtime-client/v2";
 import { get, writable } from "svelte/store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -307,21 +303,12 @@ describe("Conversation streaming", () => {
   });
 
   describe("model and effort", () => {
-    const models = new ListAIModelsResponse({
-      models: [
-        { id: "fast", displayName: "Fast", efforts: ["low"] },
-        { id: "deep", displayName: "Deep", efforts: ["low", "high"] },
-      ],
-      defaultModel: "fast",
-    });
-
     afterEach(() => {
       localStorage.clear();
       featureFlags.chatModelPicker.resetToDefault();
     });
 
     // Sends a prompt and returns the request body the stream was started with.
-    // The stream may start a little later when the conversation waits for the models.
     async function send(conversation: Conversation) {
       const streamsBefore = fakeStreams.length;
       conversation.draftMessage.set("hi");
@@ -336,24 +323,7 @@ describe("Conversation streaming", () => {
       return (stream.options as { body: Record<string, unknown> }).body;
     }
 
-    // A runtime client whose ListAIModels call resolves when the test says so.
-    function clientWithModels(response: ListAIModelsResponse) {
-      let release = () => {};
-      const released = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      const listAIModels = vi.fn(async () => {
-        await released;
-        return response;
-      });
-      const client = {
-        ...mockRuntimeClient,
-        runtimeService: { listAIModels },
-      } as unknown as RuntimeClient;
-      return { client, listAIModels, release };
-    }
-
-    function existingConversation(client = mockRuntimeClient) {
+    function existingConversation() {
       queryClient.setQueryData<GetConversationResponse>(
         getRuntimeServiceGetConversationQueryKey(INSTANCE_ID, {
           conversationId: "conv-1",
@@ -363,18 +333,10 @@ describe("Conversation streaming", () => {
           isOwner: true,
         }),
       );
-      return new Conversation(client, "conv-1");
-    }
-
-    function offerModels() {
-      queryClient.setQueryData(
-        getRuntimeServiceListAIModelsQueryKey(INSTANCE_ID, {}),
-        models,
-      );
+      return new Conversation(mockRuntimeClient, "conv-1");
     }
 
     it("sends the picked model and effort with prompts", async () => {
-      offerModels();
       const conversation = existingConversation();
       conversation.modelChoice.set({ model: "deep", effort: "high" });
       const body = await send(conversation);
@@ -382,25 +344,13 @@ describe("Conversation streaming", () => {
     });
 
     it("sends nothing without a pick, so the conversation keeps its choice", async () => {
-      offerModels();
+      rememberModelChoice(INSTANCE_ID, { model: "deep", effort: "high" });
       const body = await send(existingConversation());
       expect(body.model).toBeUndefined();
       expect(body.effort).toBeUndefined();
     });
 
-    it("sends nothing when the AI connector offers no choice", async () => {
-      const { client, release } = clientWithModels(
-        new ListAIModelsResponse({ models: [] }),
-      );
-      release();
-      const conversation = existingConversation(client);
-      conversation.modelChoice.set({ model: "deep", effort: "high" });
-      const body = await send(conversation);
-      expect(body.model).toBeUndefined();
-    });
-
     it("sends nothing when the model picker is turned off", async () => {
-      offerModels();
       featureFlags.chatModelPicker.set(false);
       const conversation = existingConversation();
       conversation.modelChoice.set({ model: "deep", effort: "high" });
@@ -408,23 +358,8 @@ describe("Conversation streaming", () => {
       expect(body.model).toBeUndefined();
     });
 
-    it("waits for the models before sending a remembered choice", async () => {
-      // A dashboard action can send the first message before the picker has loaded the models.
-      rememberModelChoice(INSTANCE_ID, { model: "deep", effort: "high" });
-      const { client, listAIModels, release } = clientWithModels(models);
-      const conversation = new Conversation(client, NEW_CONVERSATION_ID);
-      const bodyPromise = send(conversation);
-      await vi.waitFor(() => expect(listAIModels).toHaveBeenCalledOnce());
-      expect(fakeStreams).toHaveLength(0);
-      release();
-      expect(await bodyPromise).toMatchObject({
-        model: "deep",
-        effort: "high",
-      });
-    });
-
     it("starts a new conversation with the last choice made in the project", async () => {
-      offerModels();
+      // The server falls back to the defaults if the choice is no longer offered, so it is sent without loading the models.
       rememberModelChoice(INSTANCE_ID, { model: "deep", effort: "high" });
       const body = await send(
         new Conversation(mockRuntimeClient, NEW_CONVERSATION_ID),
@@ -433,7 +368,6 @@ describe("Conversation streaming", () => {
     });
 
     it("doesn't send the choice with feedback", async () => {
-      offerModels();
       const conversation = existingConversation();
       conversation.modelChoice.set({ model: "deep", effort: "high" });
       const feedbackPromise = conversation.submitFeedback("msg-1", "positive");

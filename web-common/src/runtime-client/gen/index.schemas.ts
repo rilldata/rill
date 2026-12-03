@@ -2695,13 +2695,13 @@ If not set, it will infer an agent based on the prompt and conversation history.
   uiPagePath?: string;
   /** Optional visible, enabled, uniquely-addressable browser actions. */
   uiActions?: V1UIAction[];
-  /** Optional model to use for this and later messages in the conversation.
-It must be one of the models returned by ListAIModels. If empty, the conversation keeps its current model. */
+  /** Optional model to use for this and later messages in the conversation, from the models returned by ListAIModels.
+If empty, the conversation keeps its current model. A model the AI connector doesn't offer falls back to the default model. */
   model?: string;
-  /** Optional effort to use for this and later messages in the conversation.
-It must be one of the efforts of the model returned by ListAIModels.
+  /** Optional effort to use for this and later messages in the conversation, from the efforts of the model returned by ListAIModels.
 If both model and effort are empty, the conversation keeps its current choice.
-If model is set and effort is empty, the selected model uses its default effort. */
+If model is set and effort is empty, the selected model uses its default effort, as it does for an effort it doesn't offer.
+Both are ignored if the AI connector doesn't offer a choice. */
   effort?: string;
 };
 

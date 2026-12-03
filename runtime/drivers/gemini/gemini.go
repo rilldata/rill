@@ -132,10 +132,8 @@ func (d driver) Open(ctx context.Context, _, instanceID string, config map[strin
 		conf.Effort = strings.ToLower(conf.ThinkingLevel)
 	}
 	models, err := drivers.NewAIModels(&drivers.AIModelsOptions{
-		Provider:       "gemini",
 		Model:          conf.Model,
 		FallbackModel:  defaultModel,
-		FallbackEffort: drivers.AIEffortLow,
 		SupportsEffort: true,
 		Config:         &conf.AIModelsConfig,
 	})
