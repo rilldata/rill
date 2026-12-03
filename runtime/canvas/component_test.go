@@ -1407,6 +1407,23 @@ pivot:
 	testruntime.ReconcileParserAndWait(t, rt, id)
 	testruntime.RequireReconcileState(t, rt, id, 4, 0, 0)
 
+	// Valid: measures on rows, with the row dimensions nested below them.
+	testruntime.PutFiles(t, rt, id, map[string]string{
+		"c1.yaml": `
+type: component
+pivot:
+  metrics_view: mv1
+  measures_on: rows
+  measures:
+  - y
+  row_dimensions:
+  - foo
+  col_dimensions:
+  - bar
+`})
+	testruntime.ReconcileParserAndWait(t, rt, id)
+	testruntime.RequireReconcileState(t, rt, id, 4, 0, 0)
+
 	// Invalid: all arrays empty.
 	testruntime.PutFiles(t, rt, id, map[string]string{
 		"c1.yaml": `
@@ -1587,6 +1604,14 @@ pivot:
   - name: bar
     width: 200
 `, "only the first row dimension renders a column"},
+		{"measures_on outside its options", `
+type: component
+pivot:
+  metrics_view: mv1
+  measures_on: diagonal
+  measures: [y]
+  row_dimensions: [foo]
+`, `"measures_on" must be one of`},
 	}
 	for _, tc := range invalid {
 		t.Run(tc.name, func(t *testing.T) {

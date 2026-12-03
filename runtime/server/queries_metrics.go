@@ -71,6 +71,7 @@ func (s *Server) MetricsViewAggregation(ctx context.Context, req *runtimev1.Metr
 		Limit:               &req.Limit,
 		Offset:              req.Offset,
 		PivotOn:             req.PivotOn,
+		PivotMeasuresOnRows: req.PivotMeasuresOnRows,
 		SecurityClaims:      claims,
 		Aliases:             req.Aliases,
 		FillMissing:         req.FillMissing,
