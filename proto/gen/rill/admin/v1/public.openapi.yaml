@@ -2129,6 +2129,9 @@ components:
             properties:
                 name:
                     type: string
+                revision:
+                    description: Revision of the saved personal file, to pass when editing it again.
+                    type: string
                 url:
                     description: URL where the user can open the personal file.
                     type: string

@@ -44040,6 +44040,8 @@ func (m *SavePersonalFileForUserRequest) validate(all bool) error {
 		errors = append(errors, err)
 	}
 
+	// no validation rules for Revision
+
 	if len(errors) > 0 {
 		return SavePersonalFileForUserRequestMultiError(errors)
 	}
@@ -44146,6 +44148,8 @@ func (m *SavePersonalFileForUserResponse) validate(all bool) error {
 	// no validation rules for Name
 
 	// no validation rules for Url
+
+	// no validation rules for Revision
 
 	if len(errors) > 0 {
 		return SavePersonalFileForUserResponseMultiError(errors)

@@ -174,21 +174,23 @@ func (h *Handle) ListDeployments(ctx context.Context) ([]*drivers.Deployment, er
 	return res, nil
 }
 
-func (h *Handle) SavePersonalCanvas(ctx context.Context, userID, name, displayName, yaml string) (*drivers.PersonalCanvas, error) {
+func (h *Handle) SavePersonalCanvas(ctx context.Context, opts *drivers.SavePersonalCanvasOptions) (*drivers.PersonalCanvas, error) {
 	res, err := h.admin.SavePersonalFileForUser(ctx, &adminv1.SavePersonalFileForUserRequest{
 		ProjectId:   h.config.ProjectID,
-		UserId:      userID,
+		UserId:      opts.UserID,
 		Kind:        runtime.ResourceKindCanvas,
-		Name:        name,
-		DisplayName: displayName,
-		Yaml:        yaml,
+		Name:        opts.Name,
+		DisplayName: opts.DisplayName,
+		Yaml:        opts.YAML,
+		Revision:    opts.Revision,
 	})
 	if err != nil {
 		return nil, err
 	}
 	return &drivers.PersonalCanvas{
-		Name: res.Name,
-		URL:  res.Url,
+		Name:     res.Name,
+		URL:      res.Url,
+		Revision: res.Revision,
 	}, nil
 }
 

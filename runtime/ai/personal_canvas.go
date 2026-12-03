@@ -6,11 +6,15 @@ import (
 	"fmt"
 	"os"
 	"path"
+	"sync"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	aiv1 "github.com/rilldata/rill/proto/gen/rill/ai/v1"
 	"github.com/rilldata/rill/runtime"
 	"github.com/rilldata/rill/runtime/ai/instructions"
+	"github.com/rilldata/rill/runtime/drivers"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"gopkg.in/yaml.v3"
 )
 
@@ -62,14 +66,18 @@ func (t *DevelopPersonalCanvas) Handler(ctx context.Context, args *DevelopPerson
 	s := GetSession(ctx)
 
 	// Load the current YAML of the canvas to edit, after checking the user owns it.
+	// Its revision goes with the draft, so write_personal_canvas fails instead of overwriting a change made after this read.
+	draft := &personalCanvasDraft{name: args.Name}
 	var current string
 	if args.Name != "" {
-		var err error
-		current, err = readPersonalCanvas(ctx, t.Runtime, args.Name)
+		c, err := readPersonalCanvas(ctx, t.Runtime, args.Name)
 		if err != nil {
 			return nil, err
 		}
+		current = c.yaml
+		draft.revision = c.revision
 	}
+	ctx = context.WithValue(ctx, personalCanvasDraftKey{}, draft)
 
 	// Prepare the system prompts
 	canvasInstructions, err := instructions.Load("resources/canvas.md", instructions.Options{})
@@ -143,7 +151,7 @@ You should develop a personal canvas dashboard based on the following task descr
 
 Here is some important context:
 - You are running as a sub-agent of an analyst agent that is talking to a business user. Stay aligned on your specific task and avoid extra discovery.
-- Save the dashboard with 'write_personal_canvas'. It is stored outside the project's files, so there is no file path. {{ if .name }}Pass name "{{ .name }}" to edit it.{{ else }}Leave name empty the first time, then pass the name it returns on every later call so you edit the same dashboard instead of creating another one.{{ end }}
+- Save the dashboard with 'write_personal_canvas'. It is stored outside the project's files, so there is no file path, and it always saves the dashboard of this task. {{ if not .name }}Pass a display_name the first time, which creates the dashboard.{{ end }}
 - Don't set annotations: they are ignored. The dashboard is owned by the user and private to them.
 - Only use the exact measure and dimension names of the metrics views listed below. If a metrics view is not listed, call 'get_metrics_view' BEFORE writing. Never guess field names based on display names or the task description.
 {{ if .get_canvas }}- To start from an existing project dashboard, find its name with 'list_canvases', call 'get_canvas' and reproduce its components in the new dashboard. The project dashboard itself is never changed.
@@ -175,13 +183,12 @@ type WritePersonalCanvas struct {
 var _ Tool[*WritePersonalCanvasArgs, *WritePersonalCanvasResult] = (*WritePersonalCanvas)(nil)
 
 type WritePersonalCanvasArgs struct {
-	Name        string `json:"name,omitempty" jsonschema:"Name of the personal canvas to edit. Leave empty to create a new one."`
-	DisplayName string `json:"display_name,omitempty" jsonschema:"Display name of the dashboard. Required when creating a new one."`
+	DisplayName string `json:"display_name,omitempty" jsonschema:"Display name of the dashboard. Required the first time a new dashboard is saved."`
 	YAML        string `json:"yaml" jsonschema:"The full YAML of the canvas dashboard, with type: canvas."`
 }
 
 type WritePersonalCanvasResult struct {
-	Name          string           `json:"name" jsonschema:"Name of the saved personal canvas. Pass it to edit the same dashboard."`
+	Name          string           `json:"name" jsonschema:"Name of the saved personal canvas."`
 	URL           string           `json:"url" jsonschema:"URL where the user can open the dashboard."`
 	Resources     []map[string]any `json:"resources,omitempty" jsonschema:"Status of the dashboard resource, including any reconcile error."`
 	ParseError    string           `json:"parse_error,omitempty" jsonschema:"Parse error encountered when parsing the YAML, if any."`
@@ -192,7 +199,7 @@ func (t *WritePersonalCanvas) Spec() *mcp.Tool {
 	return &mcp.Tool{
 		Name:        WritePersonalCanvasName,
 		Title:       "Write personal dashboard",
-		Description: "Saves a canvas dashboard as a personal dashboard of the current user, creating it or overwriting one of the user's own. It waits for the dashboard to reconcile and returns its name, URL and any errors encountered.",
+		Description: "Saves the personal dashboard of the current task: it creates it the first time, unless the task edits an existing one, and overwrites it on later calls. It waits for the dashboard to reconcile and returns its name, URL and any errors encountered.",
 		Annotations: &mcp.ToolAnnotations{
 			DestructiveHint: boolPtr(true),
 			IdempotentHint:  true,
@@ -214,8 +221,14 @@ func (t *WritePersonalCanvas) Handler(ctx context.Context, args *WritePersonalCa
 	if args.YAML == "" {
 		return nil, errors.New("invalid input: yaml is required")
 	}
-	if args.Name == "" && args.DisplayName == "" {
-		return nil, errors.New("invalid input: display_name is required when creating a dashboard")
+	draft, ok := ctx.Value(personalCanvasDraftKey{}).(*personalCanvasDraft)
+	if !ok {
+		return nil, fmt.Errorf("%s can only be called by %s", WritePersonalCanvasName, DevelopPersonalCanvasName)
+	}
+	draft.mu.Lock()
+	defer draft.mu.Unlock()
+	if draft.name == "" && args.DisplayName == "" {
+		return nil, errors.New("invalid input: display_name is required the first time a new dashboard is saved")
 	}
 	s := GetSession(ctx)
 
@@ -225,10 +238,21 @@ func (t *WritePersonalCanvas) Handler(ctx context.Context, args *WritePersonalCa
 	}
 	defer release()
 
-	c, err := admin.SavePersonalCanvas(ctx, s.Claims().UserID, args.Name, args.DisplayName, args.YAML)
+	c, err := admin.SavePersonalCanvas(ctx, &drivers.SavePersonalCanvasOptions{
+		UserID:      s.Claims().UserID,
+		Name:        draft.name,
+		DisplayName: args.DisplayName,
+		YAML:        args.YAML,
+		Revision:    draft.revision,
+	})
 	if err != nil {
+		if status.Code(err) == codes.Aborted {
+			return nil, errors.New("the dashboard changed since this task read it, probably because the user edited it: don't save it again, and tell the user that their change was kept and to ask again so the edit starts from the current version")
+		}
 		return nil, fmt.Errorf("failed to save personal canvas: %w", err)
 	}
+	draft.name = c.Name
+	draft.revision = c.Revision
 
 	resources, parseErr, parseWarnings, err := (&WriteFile{Runtime: t.Runtime}).reconcileAndGetStatus(ctx, personalCanvasPath(c.Name), true)
 	if err != nil {
@@ -273,33 +297,56 @@ func checkPersonalCanvasAccess(ctx context.Context, rt *runtime.Runtime) (bool, 
 	return ff["personal_canvases"], nil
 }
 
-// readPersonalCanvas returns the YAML of a personal canvas owned by the session's user.
-func readPersonalCanvas(ctx context.Context, rt *runtime.Runtime, name string) (string, error) {
+// personalCanvasDraft is the personal canvas that a develop_personal_canvas call edits or creates.
+// write_personal_canvas only saves to it, and passes its revision so the save fails instead of overwriting a change made since the canvas was read.
+type personalCanvasDraft struct {
+	mu sync.Mutex
+	// name is empty until a new canvas is saved for the first time.
+	name string
+	// revision is the revision that the next save is derived from: the one read, then the one of the last save.
+	revision string
+}
+
+// personalCanvasDraftKey is the context key of the personalCanvasDraft of a develop_personal_canvas call.
+type personalCanvasDraftKey struct{}
+
+// personalCanvasFile is a personal canvas as read from the runtime's repo.
+type personalCanvasFile struct {
+	yaml     string
+	revision string
+}
+
+// readPersonalCanvas reads a personal canvas owned by the session's user.
+func readPersonalCanvas(ctx context.Context, rt *runtime.Runtime, name string) (*personalCanvasFile, error) {
 	s := GetSession(ctx)
 	repo, release, err := rt.Repo(ctx, s.InstanceID())
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	defer release()
 
 	data, err := repo.Get(ctx, personalCanvasPath(name))
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return "", fmt.Errorf("personal canvas %q not found: call list_canvases for the names of the user's personal canvases", name)
+			return nil, fmt.Errorf("personal canvas %q not found: call list_canvases for the names of the user's personal canvases", name)
 		}
-		return "", err
+		return nil, err
 	}
 
 	var doc struct {
 		Annotations map[string]any `yaml:"annotations"`
 	}
 	if err := yaml.Unmarshal([]byte(data), &doc); err != nil {
-		return "", fmt.Errorf("failed to parse personal canvas %q: %w", name, err)
+		return nil, fmt.Errorf("failed to parse personal canvas %q: %w", name, err)
 	}
 	if doc.Annotations["admin_owner_user_id"] != s.Claims().UserID {
-		return "", fmt.Errorf("personal canvas %q not found: call list_canvases for the names of the user's personal canvases", name)
+		return nil, fmt.Errorf("personal canvas %q not found: call list_canvases for the names of the user's personal canvases", name)
 	}
-	return data, nil
+	revision, _ := doc.Annotations["admin_nonce"].(string)
+	return &personalCanvasFile{
+		yaml:     data,
+		revision: revision,
+	}, nil
 }
 
 // personalCanvasPath returns the path where the runtime's repo presents a personal canvas stored by the admin service.

@@ -1521,6 +1521,8 @@ export interface V1SavePersonalFileForUserResponse {
   name?: string;
   /** URL where the user can open the personal file. */
   url?: string;
+  /** Revision of the saved personal file, to pass when editing it again. */
+  revision?: string;
 }
 
 export interface V1SearchProjectNamesResponse {
@@ -2617,6 +2619,9 @@ export type AdminServiceSavePersonalFileForUserBody = {
   displayName?: string;
   /** YAML body of the personal file. Annotations in it are ignored. */
   yaml?: string;
+  /** Revision of the personal file that the YAML was derived from, as returned by a previous save or read from the file's admin_nonce annotation.
+Required when editing. The save fails with ABORTED if the file changed since, for example because the user edited it in the browser. */
+  revision?: string;
 };
 
 export type AdminServicePullVirtualRepoParams = {

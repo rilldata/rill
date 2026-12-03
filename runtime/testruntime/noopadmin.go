@@ -53,7 +53,7 @@ func (n *noopAdminService) UpdateProjectVariables(ctx context.Context, environme
 	return drivers.ErrNotImplemented
 }
 
-func (n *noopAdminService) SavePersonalCanvas(ctx context.Context, userID, name, displayName, yaml string) (*drivers.PersonalCanvas, error) {
+func (n *noopAdminService) SavePersonalCanvas(ctx context.Context, opts *drivers.SavePersonalCanvasOptions) (*drivers.PersonalCanvas, error) {
 	return nil, drivers.ErrNotImplemented
 }
 

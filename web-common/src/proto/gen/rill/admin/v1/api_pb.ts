@@ -16187,6 +16187,14 @@ export class SavePersonalFileForUserRequest extends Message<SavePersonalFileForU
    */
   yaml = "";
 
+  /**
+   * Revision of the personal file that the YAML was derived from, as returned by a previous save or read from the file's admin_nonce annotation.
+   * Required when editing. The save fails with ABORTED if the file changed since, for example because the user edited it in the browser.
+   *
+   * @generated from field: string revision = 7;
+   */
+  revision = "";
+
   constructor(data?: PartialMessage<SavePersonalFileForUserRequest>) {
     super();
     proto3.util.initPartial(data, this);
@@ -16201,6 +16209,7 @@ export class SavePersonalFileForUserRequest extends Message<SavePersonalFileForU
     { no: 4, name: "name", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 5, name: "display_name", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 6, name: "yaml", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 7, name: "revision", kind: "scalar", T: 9 /* ScalarType.STRING */ },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): SavePersonalFileForUserRequest {
@@ -16236,6 +16245,13 @@ export class SavePersonalFileForUserResponse extends Message<SavePersonalFileFor
    */
   url = "";
 
+  /**
+   * Revision of the saved personal file, to pass when editing it again.
+   *
+   * @generated from field: string revision = 3;
+   */
+  revision = "";
+
   constructor(data?: PartialMessage<SavePersonalFileForUserResponse>) {
     super();
     proto3.util.initPartial(data, this);
@@ -16246,6 +16262,7 @@ export class SavePersonalFileForUserResponse extends Message<SavePersonalFileFor
   static readonly fields: FieldList = proto3.util.newFieldList(() => [
     { no: 1, name: "name", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 2, name: "url", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "revision", kind: "scalar", T: 9 /* ScalarType.STRING */ },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): SavePersonalFileForUserResponse {

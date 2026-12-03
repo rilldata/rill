@@ -2129,6 +2129,9 @@ components:
             properties:
                 name:
                     type: string
+                revision:
+                    description: Revision of the saved personal file, to pass when editing it again.
+                    type: string
                 url:
                     description: URL where the user can open the personal file.
                     type: string
@@ -7682,6 +7685,11 @@ paths:
                                     type: string
                                 name:
                                     description: Name of an existing personal file to edit. If empty, a new personal file is created.
+                                    type: string
+                                revision:
+                                    description: |-
+                                        Revision of the personal file that the YAML was derived from, as returned by a previous save or read from the file's admin_nonce annotation.
+                                        Required when editing. The save fails with ABORTED if the file changed since, for example because the user edited it in the browser.
                                     type: string
                                 userId:
                                     description: User who owns the personal file.

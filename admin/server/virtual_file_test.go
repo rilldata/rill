@@ -84,6 +84,7 @@ func TestSavePersonalFileForUser(t *testing.T) {
 			Kind:        runtime.ResourceKindCanvas,
 			Name:        name,
 			DisplayName: "Sales",
+			Revision:    "some-revision",
 			// The caller tries to take over the file and share it.
 			Yaml: "type: canvas\nrows: []\nannotations:\n  admin_owner_user_id: " + adminUserID + "\n  admin_shared: \"true\"\n",
 		})
@@ -156,6 +157,64 @@ func TestSavePersonalFileForUser(t *testing.T) {
 		require.Equal(t, "Sales", doc.DisplayName)
 		require.Equal(t, viewerUser.ID, doc.Annotations["admin_owner_user_id"])
 		require.NotContains(t, doc.Annotations, "admin_shared")
+		require.NotEmpty(t, res.Revision)
+		require.Equal(t, doc.Annotations["admin_nonce"], res.Revision)
+	})
+
+	t.Run("editing requires the revision the YAML was derived from", func(t *testing.T) {
+		res, err := save(depl, proj.Project.Id, viewerUser.ID, "")
+		require.NoError(t, err)
+		_, err = depl.SavePersonalFileForUser(ctx, &adminv1.SavePersonalFileForUserRequest{
+			ProjectId: proj.Project.Id,
+			UserId:    viewerUser.ID,
+			Kind:      runtime.ResourceKindCanvas,
+			Name:      res.Name,
+			Yaml:      "type: canvas\nrows: []\n",
+		})
+		requireCode(t, codes.InvalidArgument, err)
+	})
+
+	t.Run("editing does not overwrite a change made since the revision", func(t *testing.T) {
+		created, err := save(depl, proj.Project.Id, viewerUser.ID, "")
+		require.NoError(t, err)
+		path := "personal/" + created.Name + ".yaml"
+		edit := func(revision, displayName string) (*adminv1.SavePersonalFileForUserResponse, error) {
+			return depl.SavePersonalFileForUser(ctx, &adminv1.SavePersonalFileForUserRequest{
+				ProjectId: proj.Project.Id,
+				UserId:    viewerUser.ID,
+				Kind:      runtime.ResourceKindCanvas,
+				Name:      created.Name,
+				Yaml:      "type: canvas\ndisplay_name: " + displayName + "\nrows: []\n",
+				Revision:  revision,
+			})
+		}
+
+		// Saving on top of the revision it returned works, and returns a new revision.
+		edited, err := edit(created.Revision, "Sales by campus")
+		require.NoError(t, err)
+		require.NotEmpty(t, edited.Revision)
+		require.NotEqual(t, created.Revision, edited.Revision)
+
+		// Meanwhile, the user edits it in the browser, which saves it with a new nonce.
+		err = fix.Admin.DB.UpsertVirtualFile(ctx, &database.InsertVirtualFileOptions{
+			ProjectID:   proj.Project.Id,
+			Environment: "prod",
+			Path:        path,
+			OwnerID:     &viewerUser.ID,
+			Data:        []byte("type: canvas\ndisplay_name: Edited in the browser\nrows: []\nannotations:\n  admin_owner_user_id: " + viewerUser.ID + "\n  admin_nonce: edited-in-the-browser\n"),
+		})
+		require.NoError(t, err)
+
+		// A save derived from the revision before the browser edit fails and keeps the browser edit.
+		_, err = edit(edited.Revision, "Sales by country")
+		requireCode(t, codes.Aborted, err)
+		vf, err := fix.Admin.DB.FindVirtualFile(ctx, proj.Project.Id, "prod", path)
+		require.NoError(t, err)
+		require.Equal(t, "Edited in the browser", parsePersonalFile(t, vf.Data).DisplayName)
+
+		// A save derived from the browser edit works.
+		_, err = edit("edited-in-the-browser", "Sales by country")
+		require.NoError(t, err)
 	})
 
 	t.Run("editing keeps the sharing state and the owner", func(t *testing.T) {
@@ -169,7 +228,7 @@ func TestSavePersonalFileForUser(t *testing.T) {
 			Environment: "prod",
 			Path:        path,
 			OwnerID:     &viewerUser.ID,
-			Data:        []byte("type: canvas\nrows: []\nannotations:\n  admin_owner_user_id: " + viewerUser.ID + "\n  admin_shared: \"true\"\n"),
+			Data:        []byte("type: canvas\nrows: []\nannotations:\n  admin_owner_user_id: " + viewerUser.ID + "\n  admin_shared: \"true\"\n  admin_nonce: shared-in-the-ui\n"),
 		})
 		require.NoError(t, err)
 
@@ -180,6 +239,7 @@ func TestSavePersonalFileForUser(t *testing.T) {
 			Kind:        runtime.ResourceKindCanvas,
 			Name:        res.Name,
 			DisplayName: "Ignored on edit",
+			Revision:    "shared-in-the-ui",
 			Yaml:        "type: canvas\ndisplay_name: Sales by campus\nrows: []\nannotations:\n  admin_owner_user_id: " + adminUserID + "\n  admin_shared: \"false\"\n",
 		})
 		require.NoError(t, err)

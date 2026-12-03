@@ -4096,6 +4096,11 @@ paths:
               yaml:
                 type: string
                 description: YAML body of the personal file. Annotations in it are ignored.
+              revision:
+                type: string
+                description: |-
+                  Revision of the personal file that the YAML was derived from, as returned by a previous save or read from the file's admin_nonce annotation.
+                  Required when editing. The save fails with ABORTED if the file changed since, for example because the user edited it in the browser.
   /v1/projects/{projectId}/repo/meta:
     get:
       summary: GetRepoMeta returns credentials and other metadata for accessing a project's repo
@@ -7366,6 +7371,9 @@ definitions:
       url:
         type: string
         description: URL where the user can open the personal file.
+      revision:
+        type: string
+        description: Revision of the saved personal file, to pass when editing it again.
   v1SearchProjectNamesResponse:
     type: object
     properties:

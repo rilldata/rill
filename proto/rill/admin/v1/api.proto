@@ -3550,12 +3550,17 @@ message SavePersonalFileForUserRequest {
   string display_name = 5;
   // YAML body of the personal file. Annotations in it are ignored.
   string yaml = 6 [(validate.rules).string.min_len = 1];
+  // Revision of the personal file that the YAML was derived from, as returned by a previous save or read from the file's admin_nonce annotation.
+  // Required when editing. The save fails with ABORTED if the file changed since, for example because the user edited it in the browser.
+  string revision = 7;
 }
 
 message SavePersonalFileForUserResponse {
   string name = 1;
   // URL where the user can open the personal file.
   string url = 2;
+  // Revision of the saved personal file, to pass when editing it again.
+  string revision = 3;
 }
 
 message GetBillingSubscriptionRequest {

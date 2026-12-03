@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/google/uuid"
@@ -14,6 +15,8 @@ import (
 	"github.com/rilldata/rill/runtime/pkg/activity"
 	"github.com/rilldata/rill/runtime/testruntime"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 func TestPersonalCanvasCheckAccess(t *testing.T) {
@@ -259,4 +262,108 @@ func newPersonalCanvasSession(t *testing.T, rt *runtime.Runtime, instanceID, use
 		require.NoError(t, s.Flush(t.Context()))
 	})
 	return s
+}
+
+func TestWritePersonalCanvasSavesTheTaskCanvas(t *testing.T) {
+	owner := uuid.NewString()
+	newSession := func(t *testing.T, admin *personalCanvasAdmin, turns ...turnFunc) *ai.Session {
+		rt, instanceID := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{
+			Environment:  "prod",
+			AdminService: admin,
+			Files: map[string]string{
+				"rill.yaml": "features:\n  personal_canvases: true\n",
+				"__virtual__/personal/sales-1a2b3c4d.yaml": "type: canvas\nrows: []\nannotations:\n  admin_owner_user_id: " + owner + "\n  admin_nonce: rev-read\n",
+			},
+		})
+		s := newPersonalCanvasSession(t, rt, instanceID, owner, map[string]any{"email": "user@example.com"}, runtime.UseAI)
+		llm := &scriptedAIService{turns: turns}
+		s.SetLLM(func(ctx context.Context) (drivers.AIService, func(), error) {
+			return llm, func() {}, nil
+		})
+		return s
+	}
+	write := func(displayName string) turnFunc {
+		args := map[string]any{"yaml": "type: canvas\nrows: []\n"}
+		if displayName != "" {
+			args["display_name"] = displayName
+		}
+		return toolCallTurn(ai.WritePersonalCanvasName, args)
+	}
+	writeResults := func(s *ai.Session) []string {
+		var res []string
+		for _, m := range s.Messages(ai.FilterByType(ai.MessageTypeResult)) {
+			if m.Tool == ai.WritePersonalCanvasName {
+				res = append(res, m.Content)
+			}
+		}
+		return res
+	}
+
+	t.Run("an edit is derived from the revision read, then from the one of each save", func(t *testing.T) {
+		admin := &personalCanvasAdmin{}
+		s := newSession(t, admin, write(""), write(""), textTurn("Done."))
+		_, err := s.CallTool(t.Context(), ai.RoleUser, ai.DevelopPersonalCanvasName, nil, &ai.DevelopPersonalCanvasArgs{
+			Prompt: "Add a chart of revenue by country",
+			Name:   "sales-1a2b3c4d",
+		})
+		require.NoError(t, err)
+		require.Len(t, admin.saves, 2)
+		require.Equal(t, owner, admin.saves[0].UserID)
+		require.Equal(t, "sales-1a2b3c4d", admin.saves[0].Name)
+		require.Equal(t, "rev-read", admin.saves[0].Revision)
+		require.Equal(t, "sales-1a2b3c4d", admin.saves[1].Name)
+		require.Equal(t, "rev-1", admin.saves[1].Revision)
+	})
+
+	t.Run("a new canvas is created once, then edited", func(t *testing.T) {
+		admin := &personalCanvasAdmin{}
+		s := newSession(t, admin, write(""), write("Sales"), write(""), textTurn("Done."))
+		_, err := s.CallTool(t.Context(), ai.RoleUser, ai.DevelopPersonalCanvasName, nil, &ai.DevelopPersonalCanvasArgs{
+			Prompt: "Build a dashboard of revenue by country",
+		})
+		require.NoError(t, err)
+		require.Contains(t, writeResults(s)[0], "display_name is required")
+		require.Len(t, admin.saves, 2)
+		require.Empty(t, admin.saves[0].Name)
+		require.Equal(t, "Sales", admin.saves[0].DisplayName)
+		require.Equal(t, "new-canvas-1a2b3c4d", admin.saves[1].Name)
+		require.Equal(t, "rev-1", admin.saves[1].Revision)
+	})
+
+	t.Run("a canvas changed since it was read is not saved again", func(t *testing.T) {
+		admin := &personalCanvasAdmin{err: status.Error(codes.Aborted, "personal file changed")}
+		s := newSession(t, admin, write(""), textTurn("Done."))
+		_, err := s.CallTool(t.Context(), ai.RoleUser, ai.DevelopPersonalCanvasName, nil, &ai.DevelopPersonalCanvasArgs{
+			Prompt: "Add a chart of revenue by country",
+			Name:   "sales-1a2b3c4d",
+		})
+		require.NoError(t, err)
+		require.Contains(t, writeResults(s)[0], "changed since this task read it")
+	})
+}
+
+// personalCanvasAdmin is an admin service that records the personal canvases saved through it.
+type personalCanvasAdmin struct {
+	drivers.AdminService // Not implemented; calls to methods that are not overridden panic
+	mu                   sync.Mutex
+	saves                []drivers.SavePersonalCanvasOptions
+	err                  error // Returned by every save if set
+}
+
+func (a *personalCanvasAdmin) SavePersonalCanvas(ctx context.Context, opts *drivers.SavePersonalCanvasOptions) (*drivers.PersonalCanvas, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.saves = append(a.saves, *opts)
+	if a.err != nil {
+		return nil, a.err
+	}
+	name := opts.Name
+	if name == "" {
+		name = "new-canvas-1a2b3c4d"
+	}
+	return &drivers.PersonalCanvas{
+		Name:     name,
+		URL:      "https://ui.rilldata.com/org/proj/canvas/" + name,
+		Revision: fmt.Sprintf("rev-%d", len(a.saves)),
+	}, nil
 }
