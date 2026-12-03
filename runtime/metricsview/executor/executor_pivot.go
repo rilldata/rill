@@ -96,7 +96,9 @@ func (e *Executor) rewriteQueryForPivot(qry *metricsview.Query) (*pivotAST, bool
 	if ast.measuresOnRows {
 		// The measures are unpivoted into value slots before the PIVOT, so the slots are what gets pivoted.
 		ast.measureGroups = pivotMeasureGroups(qry.Measures)
-		ast.using = pivotSlots(ast.measureGroups).names()
+		for _, slot := range pivotSlots(ast.measureGroups) {
+			ast.using = append(ast.using, slot.name)
+		}
 	} else {
 		for _, m := range qry.Measures {
 			ast.using = append(ast.using, m.Name)
@@ -403,25 +405,15 @@ type pivotSlot struct {
 	measure func(g pivotMeasureGroup) string
 }
 
-type pivotSlotList []pivotSlot
-
-func (s pivotSlotList) names() []string {
-	names := make([]string, len(s))
-	for i, slot := range s {
-		names[i] = slot.name
-	}
-	return names
-}
-
 // pivotSlots returns the slots the measure groups fill: the value, then the comparison slots at least one group has.
-func pivotSlots(groups []pivotMeasureGroup) pivotSlotList {
-	slots := pivotSlotList{{
+func pivotSlots(groups []pivotMeasureGroup) []pivotSlot {
+	slots := []pivotSlot{{
 		name:     "__value",
 		label:    "Value",
 		rawLabel: "value",
 		measure:  func(g pivotMeasureGroup) string { return g.base },
 	}}
-	optional := pivotSlotList{
+	optional := []pivotSlot{
 		{
 			name:     "__previous",
 			label:    "Previous",
@@ -454,20 +446,11 @@ func pivotSlots(groups []pivotMeasureGroup) pivotSlotList {
 
 // The columns of the unpivoted data that hold the measure of a row when measures are on rows, and keep the rows in the query's measure order.
 // They have internal names, since a dimension can be named "measure" (and DuckDB identifiers are case-insensitive);
-// the final projection names the measure column pivotMeasureColumn, or pivotMeasureDisplayColumn with display names, and drops the order column.
+// the final projection names the measure column for the output (see writeMeasureColumn) and drops the order column.
 const (
-	pivotMeasureKeyColumn     = "__rill_measure"
-	pivotMeasureOrderColumn   = "__rill_measure_order"
-	pivotMeasureColumn        = "measure"
-	pivotMeasureDisplayColumn = "Measure"
+	pivotMeasureKeyColumn   = "__rill_measure"
+	pivotMeasureOrderColumn = "__rill_measure_order"
 )
-
-func (a *pivotAST) measureColumn() string {
-	if a.useDisplayNames {
-		return pivotMeasureDisplayColumn
-	}
-	return pivotMeasureColumn
-}
 
 // slotAlias returns the alias of a slot's column in the output.
 func (a *pivotAST) slotAlias(slot pivotSlot) string {
@@ -567,7 +550,14 @@ func (a *pivotAST) slotCast(slot pivotSlot, types map[string]runtimev1.Type_Code
 	same, numeric := true, true
 	for _, code := range codes {
 		same = same && code == codes[0]
-		numeric = numeric && isNumericTypeCode(code)
+		// Numbers: integers, decimals and floats
+		switch code {
+		case runtimev1.Type_CODE_INT8, runtimev1.Type_CODE_INT16, runtimev1.Type_CODE_INT32, runtimev1.Type_CODE_INT64, runtimev1.Type_CODE_INT128, runtimev1.Type_CODE_INT256,
+			runtimev1.Type_CODE_UINT8, runtimev1.Type_CODE_UINT16, runtimev1.Type_CODE_UINT32, runtimev1.Type_CODE_UINT64, runtimev1.Type_CODE_UINT128, runtimev1.Type_CODE_UINT256,
+			runtimev1.Type_CODE_FLOAT32, runtimev1.Type_CODE_FLOAT64, runtimev1.Type_CODE_DECIMAL:
+		default:
+			numeric = false
+		}
 	}
 	if same || numeric {
 		return ""
@@ -600,22 +590,26 @@ func (a *pivotAST) SQL(underlyingAST *metricsview.AST, underlyingAlias string) (
 		if a.measuresOnRows {
 			excluded = append(excluded, a.dialect.EscapeIdentifier(pivotMeasureKeyColumn), a.dialect.EscapeIdentifier(pivotMeasureOrderColumn))
 		}
+		keepNames := make([]string, 0, len(a.keep))
 		for _, fn := range a.keep {
 			f, ok := findField(fn, underlyingAST.Root.DimFields)
 			if !ok {
 				return "", fmt.Errorf("pivot keep dimension %q not found in underlying query", fn)
 			}
 
+			name := f.Name
 			b.WriteString(a.dialect.EscapeIdentifier(f.Name))
 			if a.useDisplayNames && f.DisplayName != "" {
+				name = a.dialect.SanitizeDisplayName(f.DisplayName)
 				b.WriteString(" AS ")
-				b.WriteString(a.dialect.EscapeAlias(a.dialect.SanitizeDisplayName(f.DisplayName)))
+				b.WriteString(a.dialect.EscapeAlias(name))
 			}
 			b.WriteString(", ")
+			keepNames = append(keepNames, name)
 			excluded = append(excluded, a.dialect.EscapeIdentifier(f.Name))
 		}
 		if a.measuresOnRows {
-			a.writeMeasureColumn(b)
+			a.writeMeasureColumn(b, keepNames)
 			b.WriteString(", ")
 		}
 
@@ -689,19 +683,23 @@ func (a *pivotAST) SQL(underlyingAST *metricsview.AST, underlyingAlias string) (
 func (a *pivotAST) flatSQL(underlyingAST *metricsview.AST, underlyingAlias string) (string, error) {
 	b := &strings.Builder{}
 	b.WriteString("SELECT ")
+	keepNames := make([]string, 0, len(a.keep))
 	for _, fn := range a.keep {
 		f, ok := findField(fn, underlyingAST.Root.DimFields)
 		if !ok {
 			return "", fmt.Errorf("pivot keep dimension %q not found in underlying query", fn)
 		}
+		name := f.Name
 		b.WriteString(a.dialect.EscapeIdentifier(f.Name))
 		if a.useDisplayNames && f.DisplayName != "" {
+			name = a.dialect.SanitizeDisplayName(f.DisplayName)
 			b.WriteString(" AS ")
-			b.WriteString(a.dialect.EscapeAlias(a.dialect.SanitizeDisplayName(f.DisplayName)))
+			b.WriteString(a.dialect.EscapeAlias(name))
 		}
 		b.WriteString(", ")
+		keepNames = append(keepNames, name)
 	}
-	a.writeMeasureColumn(b)
+	a.writeMeasureColumn(b, keepNames)
 	for _, slot := range pivotSlots(a.measureGroups) {
 		b.WriteString(", ")
 		b.WriteString(a.dialect.EscapeIdentifier(slot.name))
@@ -716,16 +714,28 @@ func (a *pivotAST) flatSQL(underlyingAST *metricsview.AST, underlyingAlias strin
 	return b.String(), nil
 }
 
-// writeMeasureColumn writes the measure column of a pivot with measures on rows, named for the output.
-func (a *pivotAST) writeMeasureColumn(b *strings.Builder) {
+// writeMeasureColumn writes the measure column of a pivot with measures on rows, named "measure", or "Measure" with display names.
+// A number is appended to the name while it matches one of the kept dimensions' output names,
+// compared case-insensitively like DuckDB identifiers, so the output never has two columns of the same name.
+func (a *pivotAST) writeMeasureColumn(b *strings.Builder, keepNames []string) {
+	base := "measure"
+	if a.useDisplayNames {
+		base = "Measure"
+	}
+	name := base
+	for i := 2; slices.ContainsFunc(keepNames, func(n string) bool { return strings.EqualFold(n, name) }); i++ {
+		name = fmt.Sprintf("%s_%d", base, i)
+	}
 	b.WriteString(a.dialect.EscapeIdentifier(pivotMeasureKeyColumn))
 	b.WriteString(" AS ")
-	b.WriteString(a.dialect.EscapeAlias(a.measureColumn()))
+	b.WriteString(a.dialect.EscapeAlias(name))
 }
 
 // writeOrderByLimitOffset writes the ORDER BY, LIMIT and OFFSET clauses of the pivot query.
 // With measures on rows the query's sort is followed by every kept dimension and then the measure order,
 // so the rows of one dimension combination stay together, one per measure in the query's measure order.
+// Every combination has a row per measure group, so the limit and offset are scaled by the number of groups:
+// they count dimension combinations, as they do without measures on rows.
 // A non-empty qualifier prefixes the sort fields with that table name.
 func (a *pivotAST) writeOrderByLimitOffset(b *strings.Builder, qualifier string) {
 	orderBy := a.orderBy
@@ -752,14 +762,19 @@ func (a *pivotAST) writeOrderByLimitOffset(b *strings.Builder, qualifier string)
 		}
 	}
 
+	rowsPerCombination := int64(1)
+	if a.measuresOnRows {
+		rowsPerCombination = int64(len(a.measureGroups))
+	}
+
 	if a.limit != nil {
 		b.WriteString(" LIMIT ")
-		b.WriteString(strconv.FormatInt(*a.limit, 10))
+		b.WriteString(strconv.FormatInt(*a.limit*rowsPerCombination, 10))
 	}
 
 	if a.offset != nil {
 		b.WriteString(" OFFSET ")
-		b.WriteString(strconv.FormatInt(*a.offset, 10))
+		b.WriteString(strconv.FormatInt(*a.offset*rowsPerCombination, 10))
 	}
 }
 
@@ -785,18 +800,6 @@ func (a *pivotAST) conditionalFormats(cfs []*runtimev1.MetricsViewAggregationCon
 		})
 	}
 	return res
-}
-
-// isNumericTypeCode returns whether a column of the type holds numbers: integers, decimals or floats.
-func isNumericTypeCode(code runtimev1.Type_Code) bool {
-	switch code {
-	case runtimev1.Type_CODE_INT8, runtimev1.Type_CODE_INT16, runtimev1.Type_CODE_INT32, runtimev1.Type_CODE_INT64, runtimev1.Type_CODE_INT128, runtimev1.Type_CODE_INT256,
-		runtimev1.Type_CODE_UINT8, runtimev1.Type_CODE_UINT16, runtimev1.Type_CODE_UINT32, runtimev1.Type_CODE_UINT64, runtimev1.Type_CODE_UINT128, runtimev1.Type_CODE_UINT256,
-		runtimev1.Type_CODE_FLOAT32, runtimev1.Type_CODE_FLOAT64, runtimev1.Type_CODE_DECIMAL:
-		return true
-	default:
-		return false
-	}
 }
 
 func randomString(prefix string, n int) (string, error) {

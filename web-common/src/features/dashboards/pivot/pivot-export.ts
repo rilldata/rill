@@ -16,6 +16,7 @@ import { requestExactNames } from "../exact-measures/exact-measures";
 import { exploreExactSurface } from "../exact-measures/explore-surfaces";
 import type { StateManagers } from "../state-managers/state-managers";
 import { toExportConditionalFormats } from "./pivot-conditional-formatting";
+import { PIVOT_ROW_HEADER_KEY } from "./pivot-constants";
 import { getPivotConfig } from "./pivot-data-config";
 import {
   pivotShowsData,
@@ -279,11 +280,16 @@ export function getPivotAggregationRequest({
       ];
     }
   } else {
-    // Sort by the dimensions in the pivot's rows
-    sort = rowAggregationDimensions.map((d) => {
+    // Sort by the dimensions in the pivot's rows. With measures on rows the
+    // merged row header's sort belongs to the first row dimension, as in the
+    // table (see getSortForAccessor).
+    sort = rowAggregationDimensions.map((d, i) => {
+      const sortIds =
+        measuresOnRows && i === 0 ? [d.name, PIVOT_ROW_HEADER_KEY] : [d.name];
       return {
         name: d.alias ? d.alias : d.name,
-        desc: pivotState.sorting.find((s) => s.id === d.name)?.desc ?? false,
+        desc:
+          pivotState.sorting.find((s) => sortIds.includes(s.id))?.desc ?? false,
       };
     });
   }

@@ -997,7 +997,8 @@ func TestMetricsViewsAggregation_pivot_export_nolabel_measure(t *testing.T) {
 func TestMetricsViewsAggregation_pivot_measures_on_rows(t *testing.T) {
 	rt, instanceID := testruntime.NewInstanceForProject(t, "ad_bids")
 
-	limit := int64(100)
+	// The limit and offset count publishers, as in the classic pivot, so no publisher loses part of its measures.
+	limit := int64(2)
 	newQuery := func(measuresOnRows bool) *queries.MetricsViewAggregation {
 		return &queries.MetricsViewAggregation{
 			MetricsViewName: "ad_bids_metrics",
@@ -1018,6 +1019,7 @@ func TestMetricsViewsAggregation_pivot_measures_on_rows(t *testing.T) {
 			PivotOn:             []string{"timestamp"},
 			PivotMeasuresOnRows: measuresOnRows,
 			Limit:               &limit,
+			Offset:              1,
 			Exporting:           true,
 			SecurityClaims:      testClaims(),
 		}
@@ -1027,7 +1029,7 @@ func TestMetricsViewsAggregation_pivot_measures_on_rows(t *testing.T) {
 	classic := newQuery(false)
 	err := classic.Resolve(context.Background(), rt, instanceID, 0)
 	require.NoError(t, err)
-	require.NotEmpty(t, classic.Result.Data)
+	require.Len(t, classic.Result.Data, 2)
 
 	q := newQuery(true)
 	err = q.Resolve(context.Background(), rt, instanceID, 0)
@@ -1120,7 +1122,7 @@ func TestMetricsViewsAggregation_pivot_measures_on_rows_comparison(t *testing.T)
 func TestMetricsViewsAggregation_pivot_measures_on_rows_without_pivot_on(t *testing.T) {
 	rt, instanceID := testruntime.NewInstanceForProject(t, "ad_bids")
 
-	limit := int64(100)
+	limit := int64(2)
 	newQuery := func(measuresOnRows bool) *queries.MetricsViewAggregation {
 		return &queries.MetricsViewAggregation{
 			MetricsViewName: "ad_bids_metrics",
@@ -1136,6 +1138,7 @@ func TestMetricsViewsAggregation_pivot_measures_on_rows_without_pivot_on(t *test
 			},
 			PivotMeasuresOnRows: measuresOnRows,
 			Limit:               &limit,
+			Offset:              1,
 			Exporting:           true,
 			SecurityClaims:      testClaims(),
 		}
@@ -1146,7 +1149,7 @@ func TestMetricsViewsAggregation_pivot_measures_on_rows_without_pivot_on(t *test
 	err := flat.Resolve(context.Background(), rt, instanceID, 0)
 	require.NoError(t, err)
 	require.Equal(t, "Publisher,Number of bids,Average bid price", columnNames(flat.Result.Schema.Fields))
-	require.NotEmpty(t, flat.Result.Data)
+	require.Len(t, flat.Result.Data, 2)
 
 	// Without pivoted dimensions the measures still become rows, with a single value column.
 	q := newQuery(true)
@@ -1166,7 +1169,7 @@ func TestMetricsViewsAggregation_pivot_measures_on_rows_without_pivot_on(t *test
 }
 
 func TestMetricsViewsAggregation_pivot_measures_on_rows_export(t *testing.T) {
-	// A dimension named "measure" and an integer beyond 2^53, which a DOUBLE would round.
+	// A dimension named and labeled like the measure column, and an integer beyond 2^53, which a DOUBLE would round.
 	rt, instanceID := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{
 		Files: map[string]string{
 			"rill.yaml": "",
@@ -1183,7 +1186,7 @@ model: events
 timeseries: ts
 dimensions:
   - name: measure
-    display_name: Category
+    display_name: Measure
     column: measure
 measures:
   - name: big_max
@@ -1223,8 +1226,8 @@ measures:
 		return buf.String()
 	}
 
-	// The dimension keeps its own values, the Measure column after it holds the measures, and the integer stays exact.
-	require.Equal(t, `Category,Measure,Value
+	// The dimension keeps its own values and name, the measure column after it takes another name, and the integer stays exact.
+	require.Equal(t, `Measure,Measure_2,Value
 a,Big max,9007199254740993
 a,Records,1
 b,Big max,1
@@ -1234,7 +1237,7 @@ b,Records,1
 	csv := export([]string{"ts"})
 	lines := strings.Split(strings.TrimSpace(csv), "\n")
 	require.Len(t, lines, 5, csv)
-	require.True(t, strings.HasPrefix(lines[0], "Category,Measure,"), csv)
+	require.True(t, strings.HasPrefix(lines[0], "Measure,Measure_2,"), csv)
 	require.Equal(t, []string{"a,Big max,9007199254740993,", "a,Records,1,", "b,Big max,,1", "b,Records,,1"}, lines[1:], csv)
 }
 
