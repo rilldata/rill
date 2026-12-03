@@ -9,7 +9,11 @@ import {
 } from "./pivot-sort";
 import { PIVOT_ROW_HEADER_KEY } from "./pivot-constants";
 import { getSortForAccessor } from "./pivot-utils";
-import type { PivotDataStoreConfig } from "./types";
+import {
+  COMPARISON_DELTA,
+  COMPARISON_PERCENT,
+  type PivotDataStoreConfig,
+} from "./types";
 
 function makeConfig(
   overrides: Partial<PivotDataStoreConfig> = {},
@@ -192,6 +196,54 @@ describe("pivot sort targets", () => {
         { region: ["NA", "EU"] },
       ),
     ).toEqual([{ id: "revenue", desc: false }]);
+  });
+
+  it.each([COMPARISON_DELTA, COMPARISON_PERCENT])(
+    "falls back to the same measure when a saved %s comparison sort disappears",
+    (suffix) => {
+      const comparison = `revenue${suffix}`;
+      const config = makeConfig({
+        isFlat: true,
+        colDimensionNames: [],
+        measureNames: ["spend", "revenue", comparison],
+        defaultSort: { field: comparison, desc: false },
+      });
+      expect(getPivotSorting(config)).toEqual([
+        { id: comparison, desc: false },
+      ]);
+      expect(
+        getPivotSorting({ ...config, measureNames: ["spend", "revenue"] }),
+      ).toEqual([{ id: "revenue", desc: false }]);
+    },
+  );
+
+  it("keeps the selected pivot column value when its comparison is switched off", () => {
+    const config = makeConfig({
+      colDimensionNames: ["region"],
+      measureNames: ["spend", "revenue"],
+      defaultSort: {
+        measure: `revenue${COMPARISON_DELTA}`,
+        column_values: [{ dimension: "region", value: "EU" }],
+        desc: true,
+      },
+    });
+    const axes = { region: ["NA", "EU"] };
+    expect(getPivotSorting(config, axes)).toEqual([
+      { id: "c0v1m1", desc: true },
+    ]);
+    expect(getSortForAccessor("country", config, axes)).toMatchObject({
+      sortPivotBy: [{ name: "revenue", desc: true }],
+      sortsByColumnValue: true,
+    });
+  });
+
+  it("does not fall back from a missing comparison field to a dimension", () => {
+    const config = makeConfig({
+      isFlat: true,
+      rowDimensionNames: ["country"],
+      defaultSort: { field: `country${COMPARISON_DELTA}`, desc: true },
+    });
+    expect(getPivotSorting(config)).toEqual([]);
   });
 
   it("ignores a stale legacy accessor without falling back to the default", () => {

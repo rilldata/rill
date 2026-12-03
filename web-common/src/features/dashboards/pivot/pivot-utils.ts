@@ -45,7 +45,11 @@ import {
   getRowLevelKeys,
 } from "./pivot-row-levels";
 import { getPivotSorting } from "./pivot-sort";
-import { canSortPivotBy, isMinimizedAccessor } from "./pivot-sorting";
+import {
+  canSortPivotBy,
+  parseNestedAccessor,
+  type NestedPivotAccessor,
+} from "./pivot-sorting";
 import type { EphemeralMeasureDef } from "@rilldata/web-common/features/dashboards/ephemeral-measures/types";
 import {
   applyExactMeasures,
@@ -429,38 +433,27 @@ export function sortAcessors(accessors: string[]) {
  */
 function getColumnDimEntriesFromAccessor(
   config: PivotDataStoreConfig,
-  accessor: string,
-  columnDimensionAxes: Record<string, string[]> = {},
+  columns: NestedPivotAccessor["columns"],
+  columnDimensionAxes: Record<string, string[]>,
 ): Array<{ name: string; value: string }> | undefined {
-  const { colDimensionNames } = config;
-  const [accessorWithoutMeasure] = accessor.split("m");
-  const accessorParts = accessorWithoutMeasure.split("_");
-
-  if (accessorParts[0] === "") return [];
-
   const entries: Array<{ name: string; value: string }> = [];
-  for (const part of accessorParts) {
-    const { c, v } = extractNumbers(part);
-    const name = colDimensionNames[c];
-    const value = columnDimensionAxes[name]?.[v];
+  for (const { dimensionIndex, valueIndex } of columns) {
+    const name = config.colDimensionNames[dimensionIndex];
+    const value = columnDimensionAxes[name]?.[valueIndex];
     if (name === undefined || value === undefined) return undefined;
     entries.push({ name, value });
   }
   return entries;
 }
 
-/**
- * Legacy wrapper: returns column filters as V1Expression + timeRange.
- * Still used by sorting and other non-click-to-filter code paths.
- */
-function getColumnFiltersFromMinimizedAccessor(
+function getColumnFiltersForSort(
   config: PivotDataStoreConfig,
-  accessor: string,
-  columnDimensionAxes: Record<string, string[]> = {},
+  columns: NestedPivotAccessor["columns"],
+  columnDimensionAxes: Record<string, string[]>,
 ) {
   const entries = getColumnDimEntriesFromAccessor(
     config,
-    accessor,
+    columns,
     columnDimensionAxes,
   );
   if (!entries) return undefined;
@@ -505,7 +498,12 @@ function getColumnDimEntries(
   ) {
     return [];
   }
-  return getColumnDimEntriesFromAccessor(config, colId, colDimensionAxes) ?? [];
+  const parsed = parseNestedAccessor(colId);
+  if (!parsed) return [];
+  return (
+    getColumnDimEntriesFromAccessor(config, parsed.columns, colDimensionAxes) ??
+    []
+  );
 }
 
 /**
@@ -585,20 +583,17 @@ export function getSortForAccessor(
     };
   }
 
-  if (!isMinimizedAccessor(accessor)) {
-    return { sortPivotBy, timeRange: defaultTimeRange };
-  }
+  const parsed = parseNestedAccessor(accessor);
+  if (!parsed) return { sortPivotBy, timeRange: defaultTimeRange };
 
-  const measureIndex = accessor.split("m")[1];
-  const columnFilters = getColumnFiltersFromMinimizedAccessor(
+  const columnFilters = getColumnFiltersForSort(
     config,
-    accessor,
+    parsed.columns,
     columnDimensionAxes,
   );
-
   if (!columnFilters) return { sortPivotBy, timeRange: defaultTimeRange };
   const { filters, timeRange } = columnFilters;
-  const measureName = measureNames[parseInt(measureIndex)];
+  const measureName = measureNames[parsed.measureIndex];
 
   if (measureName) {
     sortPivotBy = [

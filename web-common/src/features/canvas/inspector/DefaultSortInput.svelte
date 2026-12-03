@@ -31,6 +31,9 @@
     ? decodePivotSort([activeSort], $config, columnDimensionAxes)
     : undefined;
 
+  $: unsupportedActiveSort =
+    $config?.measuresOnRows && !!activeSort && !activeTarget;
+
   // Show the active sort while the user is sorting; otherwise the stored default.
   $: shownSort = activeTarget ?? storedDefault;
 
@@ -79,9 +82,15 @@
         <ArrowDown size="14px" />
       </span>
     </div>
-  {:else if !hasStoredDefault}
+  {:else if !hasStoredDefault && !unsupportedActiveSort}
     <span class="text-xs text-fg-disabled">
       {m.canvas_default_sort_empty()}
+    </span>
+  {/if}
+
+  {#if unsupportedActiveSort}
+    <span class="text-xs text-fg-disabled">
+      {m.canvas_default_sort_measures_on_rows_unsupported()}
     </span>
   {/if}
 

@@ -1,6 +1,6 @@
 import type { SortingState } from "tanstack-table-8-svelte-5";
 import { getRowHeaderKey } from "./pivot-row-levels";
-import { isMinimizedAccessor } from "./pivot-sorting";
+import { parseNestedAccessor, stripComparisonSuffix } from "./pivot-sorting";
 import type {
   PivotDataStoreConfig,
   PivotSortColumnValue,
@@ -107,28 +107,24 @@ export function decodePivotSort(
     return { field, desc: sort.desc };
   }
 
-  if (config.isFlat || config.measuresOnRows || !isMinimizedAccessor(sort.id)) {
+  if (config.isFlat || config.measuresOnRows) return undefined;
+
+  const parsed = parseNestedAccessor(sort.id);
+  if (!parsed || parsed.columns.length !== config.colDimensionNames.length) {
     return undefined;
   }
-
-  const measureSeparator = sort.id.lastIndexOf("m");
-  const measure =
-    config.measureNames[Number(sort.id.slice(measureSeparator + 1))];
+  const measure = config.measureNames[parsed.measureIndex];
   if (!measure) return undefined;
-
-  const columnIndexes = [...sort.id.matchAll(/c(\d+)v(\d+)/g)];
-  if (columnIndexes.length !== config.colDimensionNames.length)
-    return undefined;
-  if (!columnIndexes.length) return { field: measure, desc: sort.desc };
+  if (!parsed.columns.length) return { field: measure, desc: sort.desc };
 
   const columnValues: PivotSortColumnValue[] = [];
   for (const [
     index,
-    [, dimensionIndex, valueIndex],
-  ] of columnIndexes.entries()) {
-    if (Number(dimensionIndex) !== index) return undefined;
+    { dimensionIndex, valueIndex },
+  ] of parsed.columns.entries()) {
+    if (dimensionIndex !== index) return undefined;
     const dimension = config.colDimensionNames[index];
-    const value = columnDimensionAxes[dimension]?.[Number(valueIndex)];
+    const value = columnDimensionAxes[dimension]?.[valueIndex];
     if (!isSortValue(value)) return undefined;
     columnValues.push({ dimension, value });
   }
@@ -162,8 +158,11 @@ export function encodePivotSort(
   const { desc } = target;
 
   if ("field" in target) {
-    const { field } = target;
-    if (!getStablePivotSortFields(config).includes(field)) return [];
+    const stableFields = getStablePivotSortFields(config);
+    const field = stableFields.includes(target.field)
+      ? target.field
+      : resolveSavedMeasure(target.field, config.measureNames);
+    if (!stableFields.includes(field)) return [];
     if (config.isFlat) return [{ id: field, desc }];
 
     const rowHeader = getRowHeaderKey(config);
@@ -186,7 +185,9 @@ export function encodePivotSort(
   ) {
     return [];
   }
-  const measureIndex = config.measureNames.indexOf(target.measure);
+  const measureIndex = config.measureNames.indexOf(
+    resolveSavedMeasure(target.measure, config.measureNames),
+  );
   if (measureIndex < 0) return [];
 
   const accessorParts: string[] = [];
@@ -201,6 +202,14 @@ export function encodePivotSort(
     accessorParts.push(`c${index}v${valueIndex}`);
   }
   return [{ id: `${accessorParts.join("_")}m${measureIndex}`, desc }];
+}
+
+// A comparison column disappears when comparison is off. Keep the same measure
+// and pivot column value until that comparison column becomes available again.
+function resolveSavedMeasure(name: string, measureNames: string[]): string {
+  if (measureNames.includes(name)) return name;
+  const base = stripComparisonSuffix(name);
+  return measureNames.includes(base) ? base : name;
 }
 
 export function pivotSortTargetsEqual(

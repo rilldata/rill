@@ -697,6 +697,7 @@
   "canvas_default_sort_empty": "Ordena una columna de la tabla para establecerla como predeterminada.",
   "canvas_default_sort_invalid": "El orden predeterminado guardado no es válido.",
   "canvas_default_sort_label": "Orden predeterminado",
+  "canvas_default_sort_measures_on_rows_unsupported": "Este orden no se puede guardar como predeterminado cuando las medidas están en las filas.",
   "canvas_default_sort_set": "Establecer como predeterminado",
   "canvas_delete": "Eliminar",
   "canvas_delete_dashboard_desc": "El dashboard \"{name}\" será eliminado permanentemente. Esta acción no se puede deshacer.",

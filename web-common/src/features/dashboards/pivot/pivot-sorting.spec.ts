@@ -1,6 +1,7 @@
 import {
   canSortPivotBy,
   isMinimizedAccessor,
+  parseNestedAccessor,
   pivotHasSortField,
 } from "@rilldata/web-common/features/dashboards/pivot/pivot-sorting";
 import {
@@ -21,6 +22,26 @@ const chip = (type: PivotChipType, id: string): PivotChipData => ({
   id,
   title: id,
   type,
+});
+
+describe("parseNestedAccessor", () => {
+  it("reads leaf-column indexes and the measure index", () => {
+    expect(parseNestedAccessor("c0v21_c1v3m12")).toEqual({
+      columns: [
+        { dimensionIndex: 0, valueIndex: 21 },
+        { dimensionIndex: 1, valueIndex: 3 },
+      ],
+      measureIndex: 12,
+    });
+  });
+
+  it("accepts a pivot with no column dimensions", () => {
+    expect(parseNestedAccessor("m0")).toEqual({ columns: [], measureIndex: 0 });
+  });
+
+  it("rejects a malformed leaf id", () => {
+    expect(parseNestedAccessor("c0v1_c1m0")).toBeUndefined();
+  });
 });
 
 describe("isMinimizedAccessor", () => {
