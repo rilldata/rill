@@ -1390,6 +1390,7 @@ export interface V1MetricsViewAggregationRequest {
   timeStart?: string;
   timeEnd?: string;
   pivotOn?: string[];
+  pivotMeasuresOnRows?: boolean;
   aliases?: V1MetricsViewComparisonMeasureAlias[];
   where?: V1Expression;
   /** Optional. If both where and where_sql are set, both will be applied with an AND between them. */
@@ -2924,6 +2925,7 @@ export type QueryServiceMetricsViewAggregationBody = {
   timeStart?: string;
   timeEnd?: string;
   pivotOn?: string[];
+  pivotMeasuresOnRows?: boolean;
   aliases?: V1MetricsViewComparisonMeasureAlias[];
   where?: V1Expression;
   /** Optional. If both where and where_sql are set, both will be applied with an AND between them. */

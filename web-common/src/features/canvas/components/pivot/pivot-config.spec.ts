@@ -3,7 +3,7 @@ import type { TimeAndFilterStore } from "@rilldata/web-common/features/dashboard
 import { get, readable, writable } from "svelte/store";
 import { describe, expect, it, onTestFinished } from "vitest";
 import type { CanvasEntity } from "../../stores/canvas-entity";
-import type { TableSpec } from "./";
+import type { PivotSpec, TableSpec } from "./";
 import { createPivotConfig } from "./util";
 
 const METRICS_VIEW = "mv1";
@@ -41,7 +41,7 @@ describe("createPivotConfig", () => {
     hasTimeSeries: false,
   });
 
-  function createTable(columns: string[]) {
+  function createComponent(surface: string, spec: TableSpec | PivotSpec) {
     const pivotState = writable<PivotState>({
       columns: [],
       rows: [],
@@ -50,21 +50,27 @@ describe("createPivotConfig", () => {
       columnPage: 1,
       rowPage: 1,
       enableComparison: false,
-      tableMode: "flat",
+      tableMode: "columns" in spec ? "flat" : "nest",
       activeCell: null,
       showTotalsColumn: true,
       showTotalsRow: true,
     });
-    const spec = writable<TableSpec>({ metrics_view: METRICS_VIEW, columns });
     const config = createPivotConfig(
       canvas,
-      columns.join(","),
-      spec,
+      surface,
+      writable(spec),
       pivotState,
       timeAndFilter,
     );
     onTestFinished(config.subscribe(() => {}));
     return { pivotState, config };
+  }
+
+  function createTable(columns: string[]) {
+    return createComponent(columns.join(","), {
+      metrics_view: METRICS_VIEW,
+      columns,
+    });
   }
 
   it("keeps a scrolled table's rows when the other tables on the canvas rebuild their configs", () => {
@@ -90,5 +96,25 @@ describe("createPivotConfig", () => {
 
     expect(get(table.pivotState).rowPage).toBe(1);
     expect(get(table.config).pivot.rowPage).toBe(1);
+  });
+
+  it("puts a pivot's measures on rows with measures_on: rows", () => {
+    const spec: PivotSpec = {
+      metrics_view: METRICS_VIEW,
+      measures: ["total"],
+      row_dimensions: ["country"],
+      col_dimensions: ["city"],
+    };
+    const onColumns = get(createComponent("columns", spec).config);
+    expect(onColumns.measuresOnRows).toBe(false);
+
+    const onRows = get(
+      createComponent("rows", { ...spec, measures_on: "rows" }).config,
+    );
+    expect(onRows.measuresOnRows).toBe(true);
+    // The measures and dimensions of the query are unchanged: only the layout moves
+    expect(onRows.measureNames).toEqual(["total"]);
+    expect(onRows.rowDimensionNames).toEqual(["country"]);
+    expect(onRows.colDimensionNames).toEqual(["city"]);
   });
 });

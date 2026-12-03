@@ -8,7 +8,6 @@
   import PivotAutoArrangeZone from "./PivotAutoArrangeZone.svelte";
   import { lastNestState } from "./PivotToolbar.svelte";
   import {
-    PivotChipType,
     type PivotChipData,
     type PivotMeasureFormatting,
     type PivotState,
@@ -43,11 +42,11 @@
     setColumns(items);
   }
 
+  // Measure chips in the rows put the measures on rows; the store keeps them as
+  // one block after the row dimensions and moves the rest of the measures
+  // along (see placePivotRows).
   function updateRows(items: PivotChipData[]) {
-    const filtered = items.filter(
-      (item) => item.type !== PivotChipType.Measure,
-    );
-    setRows(filtered);
+    setRows(items);
   }
 </script>
 
@@ -60,9 +59,16 @@
       </span>
       <DragList
         zone="rows"
-        placeholder={m.dashboard_drag_dimensions()}
+        {tableMode}
+        placeholder={m.dashboard_drag_dimensions_or_measures()}
         items={rows}
         onUpdate={updateRows}
+        {measureFormatting}
+        {setMeasureFormatting}
+        {lowerIsBetterMap}
+        {ephemeralMeasureNames}
+        {onEditEphemeralMeasure}
+        {onDeleteEphemeralMeasure}
       />
     </div>
     <PivotAutoArrangeZone

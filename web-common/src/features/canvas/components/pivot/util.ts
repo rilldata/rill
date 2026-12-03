@@ -261,6 +261,7 @@ function processPivot(
     whereFilter: where ?? createAndExpression([]),
     searchText: "",
     isFlat: false,
+    measuresOnRows: $tableSpec.measures_on === "rows",
     pivot,
     enableComparison,
     comparisonTime: {

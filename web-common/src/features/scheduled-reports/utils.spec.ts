@@ -1,4 +1,5 @@
 import {
+  extractRowsAndColumns,
   getDashboardNameFromReport,
   getExistingReportInitialFormValues,
   getFilterParamsFromAggregationRequest,
@@ -18,6 +19,37 @@ import {
 } from "@rilldata/web-common/features/dashboards/stores/filter-utils";
 import { TimeComparisonOption } from "@rilldata/web-common/lib/time/types";
 import { describe, expect, it } from "vitest";
+
+describe("extractRowsAndColumns", () => {
+  const request = {
+    dimensions: [
+      { name: "publisher" },
+      { name: "timestamp", timeGrain: V1TimeGrain.TIME_GRAIN_DAY },
+    ],
+    measures: [
+      { name: "impressions" },
+      { name: "impressions__delta_abs" },
+      { name: "bid_price" },
+    ],
+    pivotOn: ["timestamp"],
+  };
+
+  it("lists the measures after the pivoted dimensions in the columns", () => {
+    expect(extractRowsAndColumns(request)).toEqual({
+      rows: ["publisher"],
+      columns: ["timestamp_rill_TIME_GRAIN_DAY", "impressions", "bid_price"],
+    });
+  });
+
+  it("lists the measures after the row dimensions when they are on rows", () => {
+    expect(
+      extractRowsAndColumns({ ...request, pivotMeasuresOnRows: true }),
+    ).toEqual({
+      rows: ["publisher", "impressions", "bid_price"],
+      columns: ["timestamp_rill_TIME_GRAIN_DAY"],
+    });
+  });
+});
 
 describe("getDashboardNameFromReport", () => {
   it("returns the canvas annotation for canvas reports", () => {

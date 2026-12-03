@@ -1,3 +1,4 @@
+import { PIVOT_ROW_HEADER_KEY } from "@rilldata/web-common/features/dashboards/pivot/pivot-constants";
 import {
   canExportPivot,
   getPivotAggregationRequest,
@@ -103,6 +104,50 @@ describe("getPivotAggregationRequest", () => {
       flatRequestSort([{ id: "bid_price", desc: true }], false, timeOnly),
     ).toEqual([{ name: "timestamp_rill_TIME_GRAIN_DAY", desc: false }]);
   });
+
+  it("sorts the first row dimension by the row header when measures are on rows", () => {
+    const rows = [
+      chip(PivotChipType.Dimension, "publisher"),
+      chip(PivotChipType.Dimension, "domain"),
+      chip(PivotChipType.Measure, "impressions"),
+    ];
+    const request = getPivotAggregationRequest({
+      instanceId: "default",
+      metricsViewName: "AdBids_metrics",
+      timeDimension: "timestamp",
+      exploreState: {
+        selectedTimezone: "UTC",
+        whereFilter: createAndExpression([]),
+      } as ExploreState,
+      timeRange: { start: "2024-01-01T00:00:00Z", end: "2024-02-01T00:00:00Z" },
+      rows,
+      columns: {
+        dimension: [chip(PivotChipType.Time, V1TimeGrain.TIME_GRAIN_DAY)],
+        measure: [],
+      },
+      enableComparison: false,
+      comparisonTime: undefined,
+      isFlat: false,
+      pivotState: {
+        rows,
+        columns: [],
+        sorting: [{ id: PIVOT_ROW_HEADER_KEY, desc: true }],
+        expanded: {},
+        columnPage: 1,
+        rowPage: 1,
+        enableComparison: false,
+        tableMode: "nest",
+        activeCell: null,
+        showTotalsColumn: true,
+        showTotalsRow: true,
+      },
+    });
+    expect(request?.pivotMeasuresOnRows).toBe(true);
+    expect(request?.sort).toEqual([
+      { name: "publisher", desc: true },
+      { name: "domain", desc: false },
+    ]);
+  });
 });
 
 describe("canExportPivot", () => {
@@ -126,6 +171,23 @@ describe("canExportPivot", () => {
     ["a flat table of dimensions", [], [dim, time], [], true, true],
     ["a measure alone", [], [], [measure], false, true],
     ["column dimensions with a measure", [], [dim], [measure], false, true],
+    ["a measure on rows alone", [measure], [], [], false, true],
+    [
+      "a measure on rows with column dimensions",
+      [measure],
+      [time],
+      [],
+      false,
+      true,
+    ],
+    [
+      "measures on rows with row and column dimensions",
+      [measure, dim],
+      [time],
+      [],
+      false,
+      true,
+    ],
   ])("%s", (_, rows, dimensions, measures, isFlat, expected) => {
     expect(
       canExportPivot(

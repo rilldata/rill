@@ -2407,6 +2407,14 @@ paths:
                 items:
                   type: string
                 title: Optional. List of dimensions/measures. No pivot is done if ommitted
+              pivotMeasuresOnRows:
+                type: boolean
+                description: |-
+                  Optional. Transposes the measures onto rows: the result has one row per non-pivoted dimension combination and measure,
+                  with the non-pivoted dimensions first, then a "measure" column (labeled "Measure" in exports) holding the measure's name or display name,
+                  then one column per pivoted dimension value (a single "value" column when pivot_on is empty).
+                  The rows of a dimension combination are adjacent, in the order of the measures.
+                  The comparison measures of a measure become extra columns instead of rows of their own.
               aliases:
                 type: array
                 items:
@@ -7136,6 +7144,14 @@ definitions:
         items:
           type: string
         title: Optional. List of dimensions/measures. No pivot is done if ommitted
+      pivotMeasuresOnRows:
+        type: boolean
+        description: |-
+          Optional. Transposes the measures onto rows: the result has one row per non-pivoted dimension combination and measure,
+          with the non-pivoted dimensions first, then a "measure" column (labeled "Measure" in exports) holding the measure's name or display name,
+          then one column per pivoted dimension value (a single "value" column when pivot_on is empty).
+          The rows of a dimension combination are adjacent, in the order of the measures.
+          The comparison measures of a measure become extra columns instead of rows of their own.
       aliases:
         type: array
         items:
