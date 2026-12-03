@@ -511,6 +511,40 @@ export const AD_BIDS_FLAT_PIVOT_TABLE: TestDashboardMutation = () =>
     ],
   );
 
+// Measures in the rows put the measures on rows: one row per measure, with the
+// row dimensions nested below them.
+export const AD_BIDS_OPEN_MEASURES_ON_ROWS_PIVOT: TestDashboardMutation = () =>
+  metricsExplorerStore.createPivot(
+    AD_BIDS_EXPLORE_NAME,
+    [
+      {
+        id: AD_BIDS_DOMAIN_DIMENSION,
+        title: AD_BIDS_DOMAIN_DIMENSION,
+        type: PivotChipType.Dimension,
+      },
+      {
+        id: AD_BIDS_IMPRESSIONS_MEASURE,
+        title: AD_BIDS_IMPRESSIONS_MEASURE,
+        type: PivotChipType.Measure,
+      },
+      {
+        id: AD_BIDS_BID_PRICE_MEASURE,
+        title: AD_BIDS_BID_PRICE_MEASURE,
+        type: PivotChipType.Measure,
+      },
+    ],
+    [
+      {
+        id: V1TimeGrain.TIME_GRAIN_DAY,
+        title: "day",
+        type: PivotChipType.Time,
+      },
+    ],
+  );
+export const AD_BIDS_SET_PIVOT_MEASURES_ON_COLUMNS: TestDashboardMutation =
+  () =>
+    metricsExplorerStore.setPivotMeasuresOnRows(AD_BIDS_EXPLORE_NAME, false);
+
 export const AD_BIDS_OPEN_PUB_IMP_PIVOT: TestDashboardMutation = () =>
   metricsExplorerStore.createPivot(
     AD_BIDS_EXPLORE_NAME,

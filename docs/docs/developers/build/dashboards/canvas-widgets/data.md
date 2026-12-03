@@ -146,6 +146,41 @@ In a pivot, only measures and the first row dimension render a column of their o
 
 In the canvas editor, the widget's sidebar has switches for fitting and wrapping and a sort selector, and each field chip opens a column settings menu with the label, width, wrapping, alignment, and number format. Dragging a column edge in the editor writes the width to the YAML, and clicking a header writes the sort. Viewers of the published dashboard can still resize and re-sort; their changes are not saved.
 
+### Measures on rows
+
+By default every measure is a column under each column value. Set `measures_on: rows` to make every measure a row instead, with time or a dimension across the columns. The simplest case is a monthly trend of several metrics:
+
+```yaml
+- pivot:
+    metrics_view: auction_metrics
+    measures_on: rows
+    measures:
+      - requests
+      - avg_bid_floor
+      - 1d_qps
+    col_dimensions:
+      - timestamp_rill_TIME_GRAIN_MONTH
+```
+
+With `row_dimensions`, the measures come after them: every value of the last row dimension lists the measures below it.
+
+```yaml
+- pivot:
+    metrics_view: auction_metrics
+    measures_on: rows
+    measures:
+      - requests
+      - avg_bid_floor
+    row_dimensions:
+      - pub_name
+    col_dimensions:
+      - timestamp_rill_TIME_GRAIN_MONTH
+```
+
+The totals column shows each row's total of its measure, and `hide_totals_row` has no effect because a total across different measures has no meaning. Time comparison adds the Δ and Δ% columns under every column value. `sort_by` a measure orders the dimension rows by that measure.
+
+In the canvas editor, the widget's sidebar has a **Measures on** control that switches between the two layouts.
+
 ### Height
 
 A table or pivot takes the height of its row. In the canvas editor, drag the bottom edge of the row to resize it. In YAML, set `height` on the row:

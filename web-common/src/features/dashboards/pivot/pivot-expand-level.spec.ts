@@ -23,7 +23,9 @@ describe("getRowExpansion", () => {
 
   it("opens rows in table order while the rows they add fit", () => {
     const data = [unloaded("US"), unloaded("IN"), unloaded("CA")];
-    const { keys, levelKeys } = getRowExpansion(pivot, dims, data, 20);
+    const { keys, levelKeys } = getRowExpansion(pivot, dims, data, {
+      budget: 20,
+    });
     expect(keys).toEqual([key("US"), key("IN")]);
     expect([...levelKeys]).toEqual([key("US"), key("IN")]);
   });
@@ -35,7 +37,7 @@ describe("getRowExpansion", () => {
       unloaded("CA"),
     ];
     // US takes 9 rows; IN takes 2 for its cities and 3 for Mumbai's channels.
-    expect(getRowExpansion(pivot, dims, data, 14).keys).toEqual([
+    expect(getRowExpansion(pivot, dims, data, { budget: 14 }).keys).toEqual([
       key("US"),
       key("IN"),
       key("IN", "Mumbai"),
@@ -44,16 +46,33 @@ describe("getRowExpansion", () => {
 
   it("opens later rows once a row's children load with fewer rows", () => {
     const before = [unloaded("US"), unloaded("IN"), unloaded("CA")];
-    expect(getRowExpansion(pivot, dims, before, 18).keys).toEqual([
+    expect(getRowExpansion(pivot, dims, before, { budget: 18 }).keys).toEqual([
       key("US"),
       key("IN"),
     ]);
 
     const after = [loaded("US", ["Chicago"]), unloaded("IN"), unloaded("CA")];
-    expect(getRowExpansion(pivot, dims, after, 18).keys).toEqual([
+    expect(getRowExpansion(pivot, dims, after, { budget: 18 }).keys).toEqual([
       key("US"),
       key("US", "Chicago"),
       key("IN"),
+      key("CA"),
+    ]);
+  });
+
+  it("counts the measure rows of the last row dimension", () => {
+    // With 2 measures on rows each channel row takes 3 rows,
+    // so an unloaded city takes 2 * 3 + 1 = 7 and an unloaded country 3 + 2 * 7 = 17.
+    // US takes 17, IN 1 and Mumbai 7, which leaves 2: too few for CA's 3 cities.
+    const data = [unloaded("US"), loaded("IN", ["Mumbai"]), unloaded("CA")];
+    expect(
+      getRowExpansion(pivot, dims, data, { measureRows: 2, budget: 27 }).keys,
+    ).toEqual([key("US"), key("IN"), key("IN", "Mumbai")]);
+    // Without measure rows the same budget also opens CA.
+    expect(getRowExpansion(pivot, dims, data, { budget: 27 }).keys).toEqual([
+      key("US"),
+      key("IN"),
+      key("IN", "Mumbai"),
       key("CA"),
     ]);
   });
@@ -66,7 +85,7 @@ describe("getRowExpansion", () => {
       { ...pivot, expanded: { [key("US")]: false, [key("IN")]: true } },
       dims,
       data,
-      9,
+      { budget: 9 },
     );
     expect(keys).toEqual([key("IN")]);
     expect([...levelKeys]).toEqual([key("US")]);

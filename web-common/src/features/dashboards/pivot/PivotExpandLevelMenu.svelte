@@ -7,6 +7,7 @@
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
   import { ListTree } from "lucide-svelte";
   import type { SortingState } from "tanstack-table-8-svelte-5";
+  import { PIVOT_ROW_HEADER_KEY } from "./pivot-constants";
   import { getExpandLevelRowLimit } from "./pivot-expand-level";
   import { PivotChipType, type PivotChipData } from "./types";
 
@@ -38,9 +39,12 @@
   function listsTopRows(dimension: PivotChipData) {
     const sort = sorting[0];
     if (!sort) return hasMeasures && dimension.type !== PivotChipType.Time;
+    // The row header column sorts by name; with measures on rows it has its own id.
     const header = rows[0];
     const sortsByHeader =
-      sort.id === header?.id || sort.id.endsWith(`_rill_${header?.id}`);
+      sort.id === PIVOT_ROW_HEADER_KEY ||
+      sort.id === header?.id ||
+      sort.id.endsWith(`_rill_${header?.id}`);
     return sort.desc && !sortsByHeader;
   }
 </script>

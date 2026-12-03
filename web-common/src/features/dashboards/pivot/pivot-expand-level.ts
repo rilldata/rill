@@ -6,7 +6,8 @@
  *
  * A row the level opens lists the pivot's row limit of children,
  * or DEFAULT_EXPAND_LEVEL_ROW_LIMIT when the pivot shows all rows.
- * The level adds at most EXPAND_LEVEL_ROW_BUDGET rows below the outermost ones;
+ * The level adds at most EXPAND_LEVEL_ROW_BUDGET rows below the outermost ones,
+ * counting the measure rows of the last row dimension when measures are on rows;
  * rows past the budget stay closed until opened by hand.
  */
 import {
@@ -50,6 +51,13 @@ export function isExpandedByLevel(
   );
 }
 
+export interface RowExpansionOptions {
+  // The rows each row of the last row dimension always lists:
+  // one per measure when the measures are on rows (see getMeasureRowCount).
+  measureRows?: number;
+  budget?: number;
+}
+
 export interface PivotRowExpansion {
   // The open rows in the loaded table data, parents before their children.
   keys: string[];
@@ -66,6 +74,7 @@ export interface PivotRowExpansion {
  * A row whose children have loaded takes as many rows as it has;
  * one whose children haven't takes room for a full set of them,
  * and for theirs down to the level.
+ * A row of the last row dimension also takes its measure rows.
  * Loading children can only free room, so a row the level opened stays open.
  * Hand toggles apply on top:
  * a row opened by hand takes no room, and one closed by hand keeps its room.
@@ -74,7 +83,10 @@ export function getRowExpansion(
   pivot: PivotExpansion,
   rowDimensionNames: string[],
   tableData: PivotDataRow[],
-  budget = EXPAND_LEVEL_ROW_BUDGET,
+  {
+    measureRows = 0,
+    budget = EXPAND_LEVEL_ROW_BUDGET,
+  }: RowExpansionOptions = {},
 ): PivotRowExpansion {
   const keys: string[] = [];
   const levelKeys = new Set<string>();
@@ -86,12 +98,23 @@ export function getRowExpansion(
   const limit = getExpandLevelRowLimit(pivot);
   let remaining = budget;
 
+  // The rows a row at `depth` takes: itself and, in the last row dimension,
+  // its measure rows.
+  const rowSize = (depth: number) =>
+    depth === rowDimensionNames.length - 1 ? 1 + measureRows : 1;
+  // The rows `count` unloaded children of a row at `depth` take with a "Show more" row.
+  const childrenSize = (count: number, depth: number) =>
+    count * rowSize(depth + 1) + 1;
+
   // The rows a row at `depth` adds when the level opens it and every row below it,
   // each listing `limit` children and a "Show more" row.
   const fullSize = (depth: number): number =>
     depth >= level
       ? 0
-      : Math.min(budget + 1, limit + 1 + limit * fullSize(depth + 1));
+      : Math.min(
+          budget + 1,
+          childrenSize(limit, depth) + limit * fullSize(depth + 1),
+        );
 
   // Takes room for `count` rows at `depth` whose own rows haven't loaded,
   // opening them in order while they fit.
@@ -101,8 +124,8 @@ export function getRowExpansion(
     const fitting = Math.min(count, Math.floor(remaining / size));
     remaining -= fitting * size;
     // The next row opens partway: it has room for its children but not all of theirs.
-    if (fitting < count && remaining >= limit + 1) {
-      remaining -= limit + 1;
+    if (fitting < count && remaining >= childrenSize(limit, depth)) {
+      remaining -= childrenSize(limit, depth);
       reserveUnloaded(limit, depth + 1);
     }
   };
@@ -130,7 +153,16 @@ export function getRowExpansion(
           !!row.subRows?.length &&
           !row.subRows.some((r) => r[rowDimensionNames[0]] === LOADING_CELL);
         // Children plus a "Show more" row.
-        const size = loaded ? row.subRows!.length : childLimit + 1;
+        const size = loaded
+          ? row.subRows!.reduce(
+              (sum, r) =>
+                sum +
+                (r[rowDimensionNames[0]] === SHOW_MORE_BUTTON
+                  ? 1
+                  : rowSize(depth + 1)),
+              0,
+            )
+          : childrenSize(childLimit, depth);
         if (size <= remaining) {
           remaining -= size;
           openedByLevel = true;
@@ -159,8 +191,9 @@ export function getExpandedRowKeys(
   pivot: PivotExpansion,
   rowDimensionNames: string[],
   tableData: PivotDataRow[],
+  options?: RowExpansionOptions,
 ): string[] {
-  return getRowExpansion(pivot, rowDimensionNames, tableData).keys;
+  return getRowExpansion(pivot, rowDimensionNames, tableData, options).keys;
 }
 
 /**

@@ -2,11 +2,12 @@ import {
   LOADING_CELL,
   SHOW_MORE_BUTTON,
 } from "@rilldata/web-common/features/dashboards/pivot/pivot-constants";
-import {
-  childExpandKey,
-  expandKeyDepth,
-} from "@rilldata/web-common/features/dashboards/pivot/pivot-expand-keys";
+import { childExpandKey } from "@rilldata/web-common/features/dashboards/pivot/pivot-expand-keys";
 import { getExpandedRowKeys } from "@rilldata/web-common/features/dashboards/pivot/pivot-expand-level";
+import {
+  getMeasureRowCount,
+  getRowHeaderKey,
+} from "@rilldata/web-common/features/dashboards/pivot/pivot-row-levels";
 import {
   getTimeGrainFromDimension,
   isTimeDimension,
@@ -55,13 +56,18 @@ interface LeafColumn {
   // dashboard, only a measure's value columns have it, not its comparison
   // columns or the row totals.
   formattedMeasure?: string;
+  // Set on the value columns of a pivot with measures on rows, which show a
+  // different measure in every row: "" for the value, or the comparison suffix.
+  rowMeasureSuffix?: string;
 }
 
 // Turns the pivot's rendered state into a flat table: the leaf columns of the
 // (possibly nested) column definitions, the rows the viewer sees, with expanded
 // rows followed by their sub-rows, and the totals row when the pivot shows one.
 // Nested row headers share one column, so their time values become labels; a
-// flat table's time columns stay typed.
+// flat table's time columns stay typed. With measures on rows that column also
+// holds the measures' names, and the conditional formatting is left out: it
+// colors a measure's columns, and here a measure is a row.
 export function flattenPivotData(
   state: PivotDataState,
   config: PivotDataStoreConfig,
@@ -69,15 +75,13 @@ export function flattenPivotData(
   const leaves = leafColumns(state.columnDef);
   const timeZone = config.time.timeZone || "UTC";
   const timeDimension = config.time.timeDimension;
-  const nestedRowHeader =
-    !config.isFlat && config.rowDimensionNames.length > 0
-      ? config.rowDimensionNames[0]
-      : undefined;
+  const nestedRowHeader = config.isFlat ? undefined : getRowHeaderKey(config);
 
   const visible = visibleRows(
     state.data,
     config.pivot,
     config.rowDimensionNames,
+    getMeasureRowCount(config),
   );
   const columns = leaves.map((leaf) =>
     columnFor(
@@ -153,7 +157,8 @@ function tableConditionalFormats(
 
 // The leaf columns in display order, each with the headers of the groups above
 // it ("US" for a column dimension value, "Total" for the row totals).
-// A group without a header, like the levels under the row-totals label, adds nothing.
+// A group without a header, like the levels under the row-totals label, adds nothing,
+// and neither does a leaf without one below such a group.
 export function leafColumns(
   defs: ColumnDef<PivotDataRow>[],
   groups: string[] = [],
@@ -177,12 +182,25 @@ export function leafColumns(
       meta?.conditionalFormat && !meta.isRowTotal
         ? meta.measureName
         : undefined;
-    return [{ key, groups, header: header || key, measure, formattedMeasure }];
+    return [
+      {
+        key,
+        groups,
+        header: header || (groups.length ? "" : key),
+        measure,
+        formattedMeasure,
+        ...(meta?.rowMeasureSuffix !== undefined && {
+          rowMeasureSuffix: meta.rowMeasureSuffix,
+        }),
+      },
+    ];
   });
 }
 
 // The rows in the order the table shows them: a row, then its sub-rows when it
-// is expanded. Placeholder rows (show more, loading) are skipped.
+// is expanded. Placeholder rows (show more, loading) are skipped. With measures
+// on rows (`measureRows` above 0), the rows of the last row dimension always
+// show their measure rows, as in the table.
 export function visibleRows(
   rows: PivotDataRow[] | undefined,
   pivot: Pick<
@@ -190,18 +208,22 @@ export function visibleRows(
     "expanded" | "expandLevel" | "rowLimit" | "nestedRowLimits"
   >,
   rowDimensionNames: string[],
+  measureRows = 0,
 ): { row: PivotDataRow; depth: number }[] {
   const expanded = new Set(
-    getExpandedRowKeys(pivot, rowDimensionNames, rows ?? []),
+    getExpandedRowKeys(pivot, rowDimensionNames, rows ?? [], { measureRows }),
   );
+  const lastDepth = rowDimensionNames.length - 1;
   const visit = (
     rows: PivotDataRow[] | undefined,
     parentKey: string,
+    depth: number,
   ): { row: PivotDataRow; depth: number }[] => {
     if (!rows) return [];
-    const depth = expandKeyDepth(parentKey);
     return rows.flatMap((row) => {
       if (isPlaceholderRow(row)) return [];
+      // Measure rows have no key and nothing below them.
+      if (depth > lastDepth) return [{ row, depth }];
       // Nested rows store their own value under rowDimensionNames[0] at every
       // depth; the key matches the table's row id (see PivotTable.svelte).
       const key = childExpandKey(
@@ -209,11 +231,13 @@ export function visibleRows(
         rowDimensionNames[depth],
         row[rowDimensionNames[0]],
       );
-      const children = expanded.has(key) ? visit(row.subRows, key) : [];
+      const open =
+        expanded.has(key) || (measureRows > 0 && depth === lastDepth);
+      const children = open ? visit(row.subRows, key, depth + 1) : [];
       return [{ row, depth }, ...children];
     });
   };
-  return visit(rows, "");
+  return visit(rows, "", 0);
 }
 
 // A "show more" or loading row the pivot renders in place of data.
@@ -243,6 +267,20 @@ function columnFor(
   nestedRowHeader: string | undefined,
   values: unknown[],
 ): ExportColumn {
+  // A value column of a pivot with measures on rows has no measure of its own,
+  // so its number format follows its values instead of a measure's format.
+  if (leaf.rowMeasureSuffix !== undefined) {
+    return {
+      name: leaf.key,
+      displayName: displayName(leaf, leaf.header),
+      type: WorkbookColumnType.NUMBER,
+      numberFormat:
+        leaf.rowMeasureSuffix === COMPARISON_PERCENT
+          ? PERCENT_FORMAT
+          : excelNumberFormat(undefined, values),
+    };
+  }
+
   const measureName = leaf.measure ?? leaf.key;
   const base = measureName.replace(ComparisonModifierSuffixRegex, "");
   const measure =
@@ -283,7 +321,7 @@ function columnFor(
 
 // A header with the column's groups folded in: "US / Impressions".
 function displayName(leaf: LeafColumn, header: string): string {
-  return [...leaf.groups, header].join(" / ");
+  return [...leaf.groups, header].filter(Boolean).join(" / ");
 }
 
 // The header of a measure column. A comparison column's own header ("Δ",
@@ -324,9 +362,16 @@ function cellValue(
   ) {
     return localIsoInZone(value, ctx.timeZone);
   }
-  // The row header of a nested pivot holds a different dimension at every depth.
+  // The row header of a nested pivot holds a different dimension at every
+  // depth, and the measure's name below them when measures are on rows.
   if (key === ctx.nestedRowHeader && typeof value === "string") {
     const dimension = ctx.config.rowDimensionNames[depth];
+    if (dimension === undefined) {
+      const measure =
+        ctx.config.allMeasures.find((m) => m.name === value) ??
+        ctx.config.ephemeralMeasures?.find((m) => m.name === value);
+      return measure?.displayName || value;
+    }
     if (isTimeDimension(dimension, ctx.timeDimension)) {
       return formatTimeLabel(
         value,

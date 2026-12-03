@@ -10,7 +10,7 @@ Rill's multi-dimensional pivot provides lightning-fast, Excel-style pivot tables
 
 - Regular reporting: Monthly financial reports, campaign reporting, client reports
 - Time analysis: Dimensions by time columns for daily or weekly comparisons 
-- Data export: Scheduled exports for generating CSVs for external analysis (_coming soon_)
+- Data export: CSV and XLSX downloads, and scheduled reports delivered by email or Slack
 
 
 <div style={{ 
@@ -46,13 +46,19 @@ Pivots can be split by time, measures, and dimensions. You can drag and drop any
 
 ![Pivot Overview](/img/explore/pivot/pivot-overview.png)
 
-:::note Measures as splits
-Measures can only be used as column splits to define which metric is to be used in the table and cannot be added to the rows filter
-:::
+### Measures on rows
+
+Measures start out as column splits: each measure gets a column under every column value. To read several metrics down the page instead, with time or a dimension across the columns, put the measures on rows. Drag a measure into the **Rows** zone, or switch **Measures on** to **Rows** in the toolbar. Measures are one axis, so moving one measure moves them all.
+
+With measures on rows, every measure is a row of its own and its cells are that measure's totals per column. A monthly trend of several metrics is the simplest case: measures in the rows, `Time month` in the columns, no dimensions.
+
+With row dimensions, the measures come after them, as they come after the column dimensions in the columns: every value of the last row dimension lists the measures below it, without being expanded. Rows of the other row dimensions expand as in the default layout. The totals column shows each row's total of its measure; there is no totals row, since a total across different measures has no meaning. Time comparison adds the Δ and Δ % columns under every column value, and conditional formatting colors each measure's cells by that measure's values.
+
+Shared links keep the layout: measure names in the `rows` URL parameter place the measures on rows (see [URL parameters](/reference/url-syntax/url-parameters)). Exports and scheduled reports keep it too: each exported row has the row dimensions, then a **Measure** column, then one column per column value. In the scheduled report form, measures can be added to the rows as well.
 
 As new dimensions are added to the table, the comparison will be aggregated by default and can be expanded as you navigate the table. Pivot tables can then be scrolled through to quickly navigate the row/column combinations. If a given split does not have any valid data, ```no data``` will be displayed in the cell. Select the window button on the top left of the pivot table to expand the view to full screen.
 
-To open nested rows without expanding each one, select **Expand** above the pivot table and pick the row dimension to open down to. Each opened row lists as many values as the **Row limit** (5 when the Row limit is All), followed by **Show more** for the rest. Rows open in the order the table shows them, up to 2,000 rows; open the rest by hand. You can still expand or collapse rows by hand on top of the level you picked. To collapse every expanded row, select **Collapse All**.
+To open nested rows without expanding each one, select **Expand** above the pivot table and pick the row dimension to open down to. Each opened row lists as many values as the **Row limit** (5 when the Row limit is All), followed by **Show more** for the rest. Rows open in the order the table shows them, up to 2,000 rows (measure rows included when measures are on rows); open the rest by hand. You can still expand or collapse rows by hand on top of the level you picked. To collapse every expanded row, select **Collapse All**.
 
 
 ![Pivot](/img/explore/pivot/pivot.gif)
