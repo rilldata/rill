@@ -166,18 +166,6 @@ func (r *Runtime) UpdateInstanceWithRillYAML(ctx context.Context, instanceID str
 	rillYAML := p.RillYAML
 	dotEnv := p.GetDotEnv()
 
-	inst, err := r.Instance(ctx, instanceID)
-	if err != nil {
-		return err
-	}
-
-	// Shallow clone for editing
-	tmp := *inst
-	inst = &tmp
-
-	inst.ProjectDisplayName = rillYAML.DisplayName
-	inst.ProjectOLAPConnector = rillYAML.OLAPConnector
-
 	// Dedupe connectors
 	connMap := make(map[string]*runtimev1.Connector)
 	for _, c := range rillYAML.Connectors {
@@ -208,7 +196,6 @@ func (r *Runtime) UpdateInstanceWithRillYAML(ctx context.Context, instanceID str
 	for _, c := range connMap {
 		conns = append(conns, c)
 	}
-	inst.ProjectConnectors = conns
 
 	vars := make(map[string]string)
 	for _, v := range rillYAML.Variables {
@@ -217,57 +204,57 @@ func (r *Runtime) UpdateInstanceWithRillYAML(ctx context.Context, instanceID str
 	for k, v := range dotEnv {
 		vars[k] = v
 	}
-	inst.ProjectVariables = vars
-	inst.FeatureFlags = rillYAML.FeatureFlags
-	inst.PublicPaths = rillYAML.PublicPaths
-	inst.EmbedOpenURL = rillYAML.EmbedOpenURL
-	inst.AIInstructions = rillYAML.AIInstructions
+
 	// Clone the prompts so the instance doesn't share proto messages with the parser;
 	// marshalling mutates their internal state, which breaks the parser's rill.yaml change detection.
-	inst.AIPrompts = make([]*runtimev1.AIPrompt, len(rillYAML.AIPrompts))
+	prompts := make([]*runtimev1.AIPrompt, len(rillYAML.AIPrompts))
 	for i, p := range rillYAML.AIPrompts {
-		inst.AIPrompts[i] = proto.Clone(p).(*runtimev1.AIPrompt)
+		prompts[i] = proto.Clone(p).(*runtimev1.AIPrompt)
 	}
-	inst.ProjectAIConnector = rillYAML.AIConnector
-	inst.Theme = rillYAML.Theme
 
-	return r.EditInstance(ctx, inst, restartController)
+	// Apply the project config to the instance as it is now,
+	// so a config reload that runs concurrently doesn't lose its changes to the instance.
+	return r.registryCache.update(ctx, instanceID, restartController, func(inst *drivers.Instance) {
+		inst.ProjectDisplayName = rillYAML.DisplayName
+		inst.ProjectOLAPConnector = rillYAML.OLAPConnector
+		inst.ProjectConnectors = conns
+		inst.ProjectVariables = vars
+		inst.FeatureFlags = rillYAML.FeatureFlags
+		inst.PublicPaths = rillYAML.PublicPaths
+		inst.EmbedOpenURL = rillYAML.EmbedOpenURL
+		inst.AIInstructions = rillYAML.AIInstructions
+		inst.AIPrompts = prompts
+		inst.ProjectAIConnector = rillYAML.AIConnector
+		inst.Theme = rillYAML.Theme
+	})
 }
 
 // UpdateInstanceConnector upserts or removes a connector from an instance
 // If connector is nil, the connector is removed and the handle is closed; otherwise, it is upserted
 func (r *Runtime) UpdateInstanceConnector(ctx context.Context, instanceID, name string, connector *runtimev1.ConnectorSpec) error {
-	inst, err := r.Instance(ctx, instanceID)
-	if err != nil {
-		return err
-	}
-
-	// Copy the existing connectors into a new list except the one being updated.
-	projConns := make([]*runtimev1.Connector, 0, len(inst.ProjectConnectors))
-	for _, c := range inst.ProjectConnectors {
-		if c.Name == name {
-			continue
+	// Edit the instance's connectors as they are now, so a concurrent edit to the instance isn't lost.
+	err := r.registryCache.update(ctx, instanceID, false, func(inst *drivers.Instance) {
+		// Copy the existing connectors into a new list except the one being updated.
+		projConns := make([]*runtimev1.Connector, 0, len(inst.ProjectConnectors))
+		for _, c := range inst.ProjectConnectors {
+			if c.Name == name {
+				continue
+			}
+			projConns = append(projConns, c)
 		}
-		projConns = append(projConns, c)
-	}
-	// If not removing, append the new/updated connector.
-	if connector != nil {
-		projConns = append(projConns, &runtimev1.Connector{
-			Name:                name,
-			Type:                connector.Driver,
-			Config:              connector.Properties,
-			TemplatedProperties: connector.TemplatedProperties,
-			Provision:           connector.Provision,
-			ProvisionArgs:       connector.ProvisionArgs,
-		})
-	}
-
-	// Clone for editing
-	tmp := *inst
-	inst = &tmp
-	inst.ProjectConnectors = projConns
-
-	err = r.EditInstance(ctx, inst, false)
+		// If not removing, append the new/updated connector.
+		if connector != nil {
+			projConns = append(projConns, &runtimev1.Connector{
+				Name:                name,
+				Type:                connector.Driver,
+				Config:              connector.Properties,
+				TemplatedProperties: connector.TemplatedProperties,
+				Provision:           connector.Provision,
+				ProvisionArgs:       connector.ProvisionArgs,
+			})
+		}
+		inst.ProjectConnectors = projConns
+	})
 	if err != nil {
 		return err
 	}

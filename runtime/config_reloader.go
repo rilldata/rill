@@ -165,7 +165,16 @@ func (r *configReloader) reloadConfig(ctx context.Context, instanceID string) (v
 		}
 	}
 
-	err = r.rt.EditInstance(ctx, inst, restartController)
+	// Apply the reloaded fields to the instance as it is now rather than saving the copy read above:
+	// the project parser updates the instance's project config concurrently, for example right after the instance is created,
+	// and saving the copy would revert those changes.
+	err = r.rt.registryCache.update(ctx, instanceID, restartController, func(cur *drivers.Instance) {
+		cur.Variables = inst.Variables
+		cur.SystemVariables = inst.SystemVariables
+		cur.Annotations = inst.Annotations
+		cur.Connectors = inst.Connectors
+		cur.FrontendURL = inst.FrontendURL
+	})
 	if err != nil {
 		return 0, false, err
 	}
