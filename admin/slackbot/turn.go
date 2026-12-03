@@ -130,9 +130,13 @@ func (t *turn) run(ctx context.Context) error {
 			return err
 		}
 	case errors.Is(err, database.ErrNotFound):
-		if t.inChannel() {
+		switch {
+		case t.inChannel():
 			proj, explore, err = t.channelProject(ctx)
-		} else {
+		case t.msg.ProjectID != "":
+			// The user chose the project in a menu, which checked their access; answering checks it again.
+			proj, err = t.bot.admin.DB.FindProject(ctx, t.msg.ProjectID)
+		default:
 			proj, err = t.chooseProject(ctx, org, user, link)
 		}
 		if err != nil || proj == nil {

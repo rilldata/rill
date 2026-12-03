@@ -132,6 +132,7 @@ func (b *Bot) handleProjectChoice(ctx context.Context, choice *projectChoice) er
 		UserID:         choice.SlackUserID,
 		TS:             ts,
 		ThreadTS:       threadTS,
+		ProjectID:      proj.ID,
 	})
 	return err
 }

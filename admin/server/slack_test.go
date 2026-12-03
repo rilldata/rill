@@ -295,9 +295,29 @@ func TestSlackApp(t *testing.T) {
 			ChannelType:    "im",
 			UserID:         "U1",
 			TS:             msg.TS,
+			ProjectID:      proj2.ID,
 		})
 		require.NoError(t, err)
-		require.True(t, enqueued.Duplicate, "choosing a project should have enqueued answering the question")
+		require.True(t, enqueued.Duplicate, "choosing a project should have enqueued answering the question from it")
+
+		// The question is answered from the chosen project, even if the user's default changes before the job runs.
+		_, err = fix.Admin.DB.UpdateSlackUserLinkDefaultProject(ctx, inst.ID, "U1", &proj.ID)
+		require.NoError(t, err)
+		fix.Slack.Reset()
+		require.NoError(t, bot.HandleMessage(ctx, &jobs.SlackMessage{
+			EventID:        "project:" + inst.ID + ":D1:" + msg.TS + ":" + proj2.ID,
+			InstallationID: inst.ID,
+			ChannelID:      "D1",
+			ChannelType:    "im",
+			UserID:         "U1",
+			Text:           msg.Text,
+			TS:             msg.TS,
+			ProjectID:      proj2.ID,
+		}))
+		updates = fix.Slack.Calls("chat.update")
+		require.Contains(t, updates[len(updates)-1].Args.Get("blocks"), "Answered from *marketing*")
+		_, err = fix.Admin.DB.UpdateSlackUserLinkDefaultProject(ctx, inst.ID, "U1", &proj2.ID)
+		require.NoError(t, err)
 	})
 
 	t.Run("channels are connected with /rill and answer mentions", func(t *testing.T) {

@@ -68,6 +68,8 @@ type SlackMessage struct {
 	TS string `json:"ts"`
 	// ThreadTS identifies the thread the message was posted in; empty for a message that isn't in a thread.
 	ThreadTS string `json:"thread_ts"`
+	// ProjectID is the project the user chose in a project menu to answer the message from, if any.
+	ProjectID string `json:"project_id,omitempty"`
 }
 
 type InsertResult struct {
