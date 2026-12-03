@@ -281,5 +281,16 @@
     .chat-input-footer :global(button) {
       @apply inline-flex items-center justify-center min-h-[44px] min-w-[44px];
     }
+
+    /* The @ and / glyphs sit at the start of their 44px targets, so @ lines up
+       with the text above; the second one cancels the footer gap so the two
+       glyphs don't drift apart. */
+    .chat-input-footer > button {
+      @apply justify-start;
+    }
+
+    .chat-input-footer > button + button {
+      @apply -ml-2;
+    }
   }
 </style>
