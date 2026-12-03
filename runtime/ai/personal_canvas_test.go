@@ -162,6 +162,7 @@ func TestListCanvases(t *testing.T) {
 	})
 	testruntime.RequireReconcileState(t, rt, instanceID, 6, 0, 0)
 
+	shared := map[string]any{}
 	list := func(userID string, admin bool) map[string]bool {
 		attrs := map[string]any{"id": userID, "email": "user@example.com", "admin": admin}
 		s := newPersonalCanvasSession(t, rt, instanceID, userID, attrs, runtime.ReadObjects, runtime.UseAI)
@@ -171,12 +172,16 @@ func TestListCanvases(t *testing.T) {
 		canvases := map[string]bool{}
 		for _, c := range res.Canvases {
 			canvases[c["name"].(string)] = c["personal"].(bool)
+			shared[c["name"].(string)] = c["shared"]
 		}
 		return canvases
 	}
 
 	// The owner sees the project's canvases and their own personal canvases, shared or not, marked as personal.
 	require.Equal(t, map[string]bool{"overview": false, "mine": true, "mine-shared": true}, list(owner, false))
+
+	// Their personal canvases tell whether they are shared, since changing a shared one is not private.
+	require.Equal(t, map[string]any{"overview": nil, "mine": false, "mine-shared": true}, shared)
 
 	// Other users' personal canvases are never listed, even for project admins who can open them.
 	require.Equal(t, map[string]bool{"overview": false}, list(uuid.NewString(), false))
@@ -371,4 +376,42 @@ func (a *personalCanvasAdmin) SavePersonalCanvas(ctx context.Context, opts *driv
 		URL:      "https://ui.rilldata.com/org/proj/canvas/" + name,
 		Revision: fmt.Sprintf("rev-%d", len(a.saves)),
 	}, nil
+}
+
+func TestDevelopPersonalCanvasPromptSharing(t *testing.T) {
+	owner := uuid.NewString()
+	canvas := func(shared bool) string {
+		return fmt.Sprintf("type: canvas\nrows: []\nannotations:\n  admin_owner_user_id: %s\n  admin_shared: \"%t\"\n", owner, shared)
+	}
+	rt, instanceID := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{
+		Environment: "prod",
+		Files: map[string]string{
+			"rill.yaml": "features:\n  personal_canvases: true\n",
+			"__virtual__/personal/private-1a2b3c4d.yaml": canvas(false),
+			"__virtual__/personal/shared-1a2b3c4d.yaml":  canvas(true),
+		},
+	})
+	prompt := func(name string) string {
+		s := newPersonalCanvasSession(t, rt, instanceID, owner, map[string]any{"email": "user@example.com"}, runtime.UseAI)
+		llm := &capturingAIService{}
+		s.SetLLM(func(ctx context.Context) (drivers.AIService, func(), error) {
+			return llm, func() {}, nil
+		})
+		_, err := s.CallTool(t.Context(), ai.RoleUser, ai.DevelopPersonalCanvasName, nil, &ai.DevelopPersonalCanvasArgs{
+			Prompt: "Add a chart of revenue by country",
+			Name:   name,
+		})
+		require.NoError(t, err)
+		return llm.promptText()
+	}
+
+	// The sub-agent is told who sees its changes: only the user, unless they shared the dashboard.
+	for _, name := range []string{"", "private-1a2b3c4d"} {
+		p := prompt(name)
+		require.Contains(t, p, "private to them")
+		require.NotContains(t, p, "everyone with access to the project")
+	}
+	p := prompt("shared-1a2b3c4d")
+	require.Contains(t, p, "everyone with access to the project sees your changes")
+	require.NotContains(t, p, "private to them")
 }

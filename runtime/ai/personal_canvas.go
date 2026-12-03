@@ -38,11 +38,17 @@ type DevelopPersonalCanvasResult struct {
 	Response string `json:"response" jsonschema:"The developer's response summarizing the dashboard, including its name and URL."`
 }
 
+// developPersonalCanvasDescription is the description of develop_personal_canvas.
+// It has the model confirm with the user before changing a shared dashboard, as the create tools of alerts and reports do (see confirmBeforeCreating).
+const developPersonalCanvasDescription = "Creates a canvas dashboard for the current user, or edits one of the user's own, and saves it as a personal dashboard that only they can see until they share it from the UI. Use it when the user asks to create, build, save or change a dashboard for themselves. It can't share or delete dashboards, nor change the project's dashboards. To edit a dashboard, find its name with list_canvases; if the user asks to change a dashboard you can't find, ask them which one instead of creating a new one. " +
+	"If list_canvases marks the dashboard to edit with shared: true, everyone with access to the project will see the change: before calling this tool, tell the user so, then end your turn and wait for them to confirm. " +
+	"Give the user the dashboard's URL from the response."
+
 func (t *DevelopPersonalCanvas) Spec() *mcp.Tool {
 	return &mcp.Tool{
 		Name:        DevelopPersonalCanvasName,
 		Title:       "Develop personal dashboard",
-		Description: "Creates a canvas dashboard for the current user, or edits one of the user's own, and saves it as a personal dashboard that only they can see until they share it from the UI. Use it when the user asks to create, build, save or change a dashboard for themselves. It can't share or delete dashboards, nor change the project's dashboards. To edit a dashboard, find its name with list_canvases; if the user asks to change a dashboard you can't find, ask them which one instead of creating a new one. Give the user the dashboard's URL from the response.",
+		Description: developPersonalCanvasDescription,
 		Annotations: &mcp.ToolAnnotations{
 			DestructiveHint: boolPtr(false),
 			IdempotentHint:  false,
@@ -73,12 +79,14 @@ func (t *DevelopPersonalCanvas) Handler(ctx context.Context, args *DevelopPerson
 		draft.requestID = uuid.NewString()
 	}
 	var current string
+	var shared bool
 	if args.Name != "" {
 		c, err := readPersonalCanvas(ctx, t.Runtime, args.Name)
 		if err != nil {
 			return nil, err
 		}
 		current = c.yaml
+		shared = c.shared
 		draft.revision = c.revision
 	}
 	ctx = context.WithValue(ctx, personalCanvasDraftKey{}, draft)
@@ -100,7 +108,7 @@ func (t *DevelopPersonalCanvas) Handler(ctx context.Context, args *DevelopPerson
 	}
 
 	// Prepare the user prompt
-	userPrompt, err := t.userPrompt(ctx, args, current, canGetCanvas)
+	userPrompt, err := t.userPrompt(ctx, args, current, shared, canGetCanvas)
 	if err != nil {
 		return nil, err
 	}
@@ -127,7 +135,7 @@ func (t *DevelopPersonalCanvas) Handler(ctx context.Context, args *DevelopPerson
 	}, nil
 }
 
-func (t *DevelopPersonalCanvas) userPrompt(ctx context.Context, args *DevelopPersonalCanvasArgs, current string, canGetCanvas bool) (string, error) {
+func (t *DevelopPersonalCanvas) userPrompt(ctx context.Context, args *DevelopPersonalCanvasArgs, current string, shared, canGetCanvas bool) (string, error) {
 	// Include the exact field names of the project's metrics views, from the same helper as develop_file.
 	metricsViewsInfo, err := (&DevelopFile{Runtime: t.Runtime}).metricsViewsInfo(ctx)
 	if err != nil {
@@ -141,6 +149,7 @@ func (t *DevelopPersonalCanvas) userPrompt(ctx context.Context, args *DevelopPer
 		"name":               args.Name,
 		"prompt":             args.Prompt,
 		"current":            current,
+		"shared":             shared,
 		"get_canvas":         canGetCanvas,
 		"ai_instructions":    session.ProjectInstructions(),
 		"user_memories":      renderUserMemories(session.UserMemories(), AnalystAgentName),
@@ -156,7 +165,7 @@ You should develop a personal canvas dashboard based on the following task descr
 Here is some important context:
 - You are running as a sub-agent of an analyst agent that is talking to a business user. Stay aligned on your specific task and avoid extra discovery.
 - Save the dashboard with 'write_personal_canvas'. It is stored outside the project's files, so there is no file path, and it always saves the dashboard of this task. {{ if not .name }}Pass a display_name the first time, which creates the dashboard.{{ end }}
-- Don't set annotations: they are ignored. The dashboard is owned by the user and private to them.
+- Don't set annotations: they are ignored. {{ if .shared }}The dashboard is owned by the user, who shared it with the project: everyone with access to the project sees your changes.{{ else }}The dashboard is owned by the user and private to them, until they share it.{{ end }}
 - Only use the exact measure and dimension names of the metrics views listed below. If a metrics view is not listed, call 'get_metrics_view' BEFORE writing. Never guess field names based on display names or the task description.
 {{ if .get_canvas }}- To start from an existing project dashboard, find its name with 'list_canvases', call 'get_canvas' and reproduce its components in the new dashboard. The project dashboard itself is never changed.
 {{ end }}- When 'write_personal_canvas' returns a parse or reconcile error, do your best to fix the YAML and save it again.
@@ -322,6 +331,7 @@ type personalCanvasDraftKey struct{}
 type personalCanvasFile struct {
 	yaml     string
 	revision string
+	shared   bool
 }
 
 // readPersonalCanvas reads a personal canvas owned by the session's user.
@@ -354,6 +364,7 @@ func readPersonalCanvas(ctx context.Context, rt *runtime.Runtime, name string) (
 	return &personalCanvasFile{
 		yaml:     data,
 		revision: revision,
+		shared:   doc.Annotations["admin_shared"] == "true",
 	}, nil
 }
 

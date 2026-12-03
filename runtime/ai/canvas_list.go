@@ -29,7 +29,7 @@ func (t *ListCanvases) Spec() *mcp.Tool {
 	return &mcp.Tool{
 		Name:        ListCanvasesName,
 		Title:       "List Canvases",
-		Description: "List the canvas dashboards in the current project that the user can see, including the user's own personal dashboards, which are marked with personal: true",
+		Description: "List the canvas dashboards in the current project that the user can see, including the user's own personal dashboards, which are marked with personal: true, and with shared: true if the user shared them with the project",
 		Annotations: &mcp.ToolAnnotations{
 			DestructiveHint: boolPtr(false),
 			IdempotentHint:  true,
@@ -88,11 +88,16 @@ func (t *ListCanvases) Handler(ctx context.Context, args *ListCanvasesArgs) (*Li
 			continue
 		}
 
-		canvases = append(canvases, map[string]any{
+		canvas := map[string]any{
 			"name":         r.Meta.Name.Name,
 			"display_name": spec.DisplayName,
 			"personal":     personal,
-		})
+		}
+		// Everyone with access to the project sees a shared personal canvas, so changing it is not private to the user.
+		if personal {
+			canvas["shared"], _ = strconv.ParseBool(spec.Annotations["admin_shared"])
+		}
+		canvases = append(canvases, canvas)
 	}
 
 	return &ListCanvasesResult{
