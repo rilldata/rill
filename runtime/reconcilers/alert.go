@@ -5,6 +5,7 @@ import (
 	"crypto/md5"
 	"encoding/binary"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -1264,7 +1265,7 @@ type alertFailRows struct {
 // It orders the columns like the schema's fields if the schema has a field for every key of the first row,
 // and otherwise by name; a row that lacks a column shows it as null.
 // If there are more than limit rows, it keeps the first limit rows and marks the result as truncated.
-// If the rows can't be converted to JSON values, it sets dataErr instead of data, and the other fields are still set.
+// If the rows can't be converted to JSON values or encoded as JSON, it sets dataErr instead of data, and the other fields are still set.
 func newAlertFailRows(schema *runtimev1.StructType, rows []map[string]any, limit int) alertFailRows {
 	res := alertFailRows{}
 	if len(rows) > limit {
@@ -1317,6 +1318,14 @@ func newAlertFailRows(schema *runtimev1.StructType, rows []map[string]any, limit
 				res.dataErr = err
 				break
 			}
+		}
+	}
+	// Some converted values still can't be encoded, such as a timestamp after the year 9999.
+	// Check it here, so the notifiers send without the rows instead of failing to send.
+	if res.data != nil {
+		if _, err := json.Marshal(res.data); err != nil {
+			res.data = nil
+			res.dataErr = err
 		}
 	}
 	return res
