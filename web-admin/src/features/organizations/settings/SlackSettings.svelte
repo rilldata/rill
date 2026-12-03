@@ -92,6 +92,13 @@
 
     {#if $integration.isLoading}
       <DelayedCircleOutlineSpinner isLoading />
+    {:else if $integration.isError}
+      <div class="notice error flex flex-row items-center gap-x-3">
+        <span class="grow">{m.settings_slack_load_error()}</span>
+        <Button type="secondary" onClick={() => $integration.refetch()}>
+          {m.common_retry()}
+        </Button>
+      </div>
     {:else if !available}
       <p>{m.settings_slack_not_available()}</p>
     {:else if installation}

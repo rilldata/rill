@@ -2516,6 +2516,7 @@
   "settings_slack_error_workspace_taken": "Este espacio de trabajo de Slack ya está conectado a otra organización de Rill.",
   "settings_slack_installed_by_label": "Instalada por",
   "settings_slack_installed_notification": "La aplicación de Rill está instalada en Slack. Ya se le pueden enviar mensajes directos.",
+  "settings_slack_load_error": "No se pudo cargar la configuración de Slack.",
   "settings_slack_missing_scopes": "Slack no concedió estos permisos: {scopes}. Reinstala la aplicación para concederlos.",
   "settings_slack_not_available": "La aplicación de Rill para Slack no está disponible en este Rill Cloud.",
   "settings_slack_paused_description": "En pausa: la aplicación solo responde que está en pausa.",

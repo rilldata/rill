@@ -2507,6 +2507,7 @@
   "settings_slack_error_workspace_taken": "이 Slack 워크스페이스는 이미 다른 Rill 조직에 연결되어 있습니다.",
   "settings_slack_installed_by_label": "설치한 사용자",
   "settings_slack_installed_notification": "Rill 앱이 Slack에 설치되었습니다. 이제 앱에 다이렉트 메시지를 보낼 수 있습니다.",
+  "settings_slack_load_error": "Slack 설정을 불러오지 못했습니다.",
   "settings_slack_missing_scopes": "Slack에서 다음 권한을 부여하지 않았습니다: {scopes}. 앱을 다시 설치하여 권한을 부여하세요.",
   "settings_slack_not_available": "이 Rill Cloud에서는 Slack용 Rill 앱을 사용할 수 없습니다.",
   "settings_slack_paused_description": "일시 중지됨: 앱은 일시 중지되었다고만 응답합니다.",

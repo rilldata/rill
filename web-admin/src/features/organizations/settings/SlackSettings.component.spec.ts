@@ -6,6 +6,8 @@ import SlackSettings from "./SlackSettings.svelte";
 
 const mocks = vi.hoisted(() => ({
   integration: undefined as V1GetSlackIntegrationResponse | undefined,
+  integrationError: false,
+  integrationRefetch: vi.fn(),
   update: vi.fn(),
   remove: vi.fn(),
   refetch: vi.fn(),
@@ -14,7 +16,12 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@rilldata/web-admin/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@rilldata/web-admin/client")>()),
   createAdminServiceGetSlackIntegration: () =>
-    writable({ data: mocks.integration, isLoading: false }),
+    writable({
+      data: mocks.integration,
+      isLoading: false,
+      isError: mocks.integrationError,
+      refetch: mocks.integrationRefetch,
+    }),
   createAdminServiceUpdateSlackIntegration: () =>
     writable({ mutateAsync: mocks.update, isPending: false, error: null }),
   createAdminServiceDeleteSlackIntegration: () =>
@@ -28,6 +35,7 @@ const installUrl = "https://admin.example.com/slack/install?org=org";
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.integrationError = false;
   mocks.update.mockResolvedValue({});
   mocks.remove.mockResolvedValue({});
   mocks.refetch.mockResolvedValue(undefined);
@@ -59,6 +67,21 @@ it("says so when the app isn't available on the Rill Cloud", () => {
     ),
   ).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Add to Slack" })).toBeNull();
+});
+
+it("offers to try again when the settings can't be loaded", async () => {
+  mocks.integration = undefined;
+  mocks.integrationError = true;
+  render(SlackSettings, { organization: "org" });
+
+  expect(screen.getByText("Couldn't load the Slack settings.")).toBeTruthy();
+  expect(
+    screen.queryByText(
+      "The Rill app for Slack isn't available on this Rill Cloud.",
+    ),
+  ).toBeNull();
+  await fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(mocks.integrationRefetch).toHaveBeenCalled();
 });
 
 it("shows the installation and the permissions to grant again", () => {
