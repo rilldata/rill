@@ -39,6 +39,7 @@ func TestTruncate(t *testing.T) {
 	halfHourZone := time.FixedZone("IST", 5*3600+1800)
 	quarterHourZone := time.FixedZone("NPT", 5*3600+2700)
 	copenhagen := must(time.LoadLocation("Europe/Copenhagen"))
+	chatham := must(time.LoadLocation("Pacific/Chatham"))
 
 	// Test case structure
 	type testCase struct {
@@ -131,6 +132,17 @@ func TestTruncate(t *testing.T) {
 			firstDayOfWeek:   1,
 			firstMonthOfYear: 1,
 			expectedTime:     time.Date(2023, 10, 29, 1, 0, 0, 0, time.UTC).In(copenhagen),
+		},
+		{
+			// 2024-09-28T14:05Z is 03:50 in Pacific/Chatham; the 03:00 wall time is
+			// inside the spring-forward gap (02:45 -> 03:45), so the boundary is the
+			// first instant after the gap, 03:45 local = 14:00Z.
+			name:             "Truncate to start of hour across spring-forward gap (Chatham)",
+			duration:         StandardDuration{Hour: 1},
+			inputTime:        time.Date(2024, 9, 28, 14, 5, 0, 0, time.UTC).In(chatham),
+			firstDayOfWeek:   1,
+			firstMonthOfYear: 1,
+			expectedTime:     time.Date(2024, 9, 28, 14, 0, 0, 0, time.UTC).In(chatham),
 		},
 		{
 			name:             "Truncate to start of same minute",
