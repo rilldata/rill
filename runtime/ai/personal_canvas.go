@@ -32,6 +32,8 @@ var _ Tool[*DevelopPersonalCanvasArgs, *DevelopPersonalCanvasResult] = (*Develop
 type DevelopPersonalCanvasArgs struct {
 	Prompt string `json:"prompt" jsonschema:"A detailed description of the dashboard to build or the changes to make. Include the metrics, breakdowns, time ranges and filters the user asked for, assuming no prior context. To start from an existing project dashboard, name it here."`
 	Name   string `json:"name,omitempty" jsonschema:"Optional name of one of the user's existing personal canvas dashboards to edit, as listed by list_canvases with personal: true. Leave empty to create a new one."`
+	// ConfirmShared is checked against the dashboard as read, not as listed, since the user can share it in between.
+	ConfirmShared bool `json:"confirm_shared,omitempty" jsonschema:"Set to true only after the user confirmed changing a dashboard that is shared with the project. Editing a shared dashboard fails without it."`
 }
 
 type DevelopPersonalCanvasResult struct {
@@ -41,7 +43,7 @@ type DevelopPersonalCanvasResult struct {
 // developPersonalCanvasDescription is the description of develop_personal_canvas.
 // It has the model confirm with the user before changing a shared dashboard, as the create tools of alerts and reports do (see confirmBeforeCreating).
 const developPersonalCanvasDescription = "Creates a canvas dashboard for the current user, or edits one of the user's own, and saves it as a personal dashboard that only they can see until they share it from the UI. Use it when the user asks to create, build, save or change a dashboard for themselves. It can't share or delete dashboards, nor change the project's dashboards. To edit a dashboard, find its name with list_canvases; if the user asks to change a dashboard you can't find, ask them which one instead of creating a new one. " +
-	"If list_canvases marks the dashboard to edit with shared: true, everyone with access to the project will see the change: before calling this tool, tell the user so, then end your turn and wait for them to confirm. " +
+	"If list_canvases marks the dashboard to edit with shared: true, everyone with access to the project will see the change: before calling this tool, tell the user so, then end your turn and wait for them to confirm, and pass confirm_shared: true. " +
 	"Give the user the dashboard's URL from the response."
 
 func (t *DevelopPersonalCanvas) Spec() *mcp.Tool {
@@ -84,6 +86,9 @@ func (t *DevelopPersonalCanvas) Handler(ctx context.Context, args *DevelopPerson
 		c, err := readPersonalCanvas(ctx, t.Runtime, args.Name)
 		if err != nil {
 			return nil, err
+		}
+		if c.shared && !args.ConfirmShared {
+			return nil, fmt.Errorf("personal canvas %q is shared with the project, so everyone with access to the project will see the change: tell the user so, then end your turn and wait for them to confirm, and call this tool again with confirm_shared: true", args.Name)
 		}
 		current = c.yaml
 		shared = c.shared

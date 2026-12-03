@@ -391,27 +391,34 @@ func TestDevelopPersonalCanvasPromptSharing(t *testing.T) {
 			"__virtual__/personal/shared-1a2b3c4d.yaml":  canvas(true),
 		},
 	})
-	prompt := func(name string) string {
+	develop := func(name string, confirmShared bool) (string, error) {
 		s := newPersonalCanvasSession(t, rt, instanceID, owner, map[string]any{"email": "user@example.com"}, runtime.UseAI)
 		llm := &capturingAIService{}
 		s.SetLLM(func(ctx context.Context) (drivers.AIService, func(), error) {
 			return llm, func() {}, nil
 		})
 		_, err := s.CallTool(t.Context(), ai.RoleUser, ai.DevelopPersonalCanvasName, nil, &ai.DevelopPersonalCanvasArgs{
-			Prompt: "Add a chart of revenue by country",
-			Name:   name,
+			Prompt:        "Add a chart of revenue by country",
+			Name:          name,
+			ConfirmShared: confirmShared,
 		})
-		require.NoError(t, err)
-		return llm.promptText()
+		return llm.promptText(), err
 	}
 
 	// The sub-agent is told who sees its changes: only the user, unless they shared the dashboard.
 	for _, name := range []string{"", "private-1a2b3c4d"} {
-		p := prompt(name)
+		p, err := develop(name, false)
+		require.NoError(t, err)
 		require.Contains(t, p, "private to them")
 		require.NotContains(t, p, "everyone with access to the project")
 	}
-	p := prompt("shared-1a2b3c4d")
+
+	// A shared dashboard is only edited once the user confirmed, whatever list_canvases said when the analyst listed it.
+	p, err := develop("shared-1a2b3c4d", false)
+	require.ErrorContains(t, err, "confirm_shared: true")
+	require.Empty(t, p, "the sub-agent started")
+	p, err = develop("shared-1a2b3c4d", true)
+	require.NoError(t, err)
 	require.Contains(t, p, "everyone with access to the project sees your changes")
 	require.NotContains(t, p, "private to them")
 }
