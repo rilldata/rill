@@ -2,7 +2,6 @@ package slackbot
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -343,27 +342,19 @@ func (t *turn) complete(ctx context.Context, rt *client.Client, instanceID, expl
 
 // savedAnswer reads the answer to the call with the given ID from the saved conversation,
 // for when the stream ended before the runtime sent it.
+// Only the call's last message can be missing from the stream, so the queries collected from it are complete.
 func (t *turn) savedAnswer(ctx context.Context, rt *client.Client, instanceID, conversationID, callID string, queries map[string]string) (*completion, error) {
 	if conversationID == "" || callID == "" {
 		return nil, errors.New("the conversation ended without an answer")
 	}
-	res, err := rt.GetConversation(ctx, &runtimev1.GetConversationRequest{InstanceId: instanceID, ConversationId: conversationID})
+	res, err := rt.GetAIMessage(ctx, &runtimev1.GetAIMessageRequest{InstanceId: instanceID, ConversationId: conversationID, MessageId: callID})
 	if err != nil {
 		return nil, err
 	}
-	var answer *runtimev1.Message
-	for _, msg := range res.Messages {
-		if msg.Tool == ai.QueryMetricsViewName && msg.Type == string(ai.MessageTypeCall) {
-			queries[msg.Id] = msg.ContentData
-		}
-		if msg.ParentId == callID && msg.Tool == ai.RouterAgentName && msg.Type == string(ai.MessageTypeResult) {
-			answer = msg
-		}
-	}
-	if answer == nil {
+	if res.Result == nil {
 		return nil, errors.New("the conversation ended without an answer")
 	}
-	return routerAnswer(answer, queries)
+	return routerAnswer(res.Result, queries)
 }
 
 // postAnswer replaces the placeholder message with the answer, and posts any further parts of a long answer after it.
@@ -603,14 +594,13 @@ func ephemeralThreadOption(threadTS string) []slack.MsgOption {
 	return []slack.MsgOption{slack.MsgOptionTS(threadTS)}
 }
 
-// routerAnswer returns the answer in the result message of a call to the router agent.
+// routerAnswer returns the answer in the result message of a call to the router agent, which the runtime puts in the message's only text block.
 func routerAnswer(msg *runtimev1.Message, queries map[string]string) (*completion, error) {
 	if msg.ContentType == string(ai.MessageContentTypeError) {
 		return nil, fmt.Errorf("the analyst failed: %s", msg.ContentData)
 	}
-	var res ai.RouterAgentResult
-	if err := json.Unmarshal([]byte(msg.ContentData), &res); err != nil {
-		return nil, fmt.Errorf("failed to parse the answer: %w", err)
+	if msg.ContentType != string(ai.MessageContentTypeJSON) || len(msg.Content) != 1 {
+		return nil, errors.New("failed to parse the answer: expected one text block")
 	}
-	return &completion{answer: res.Response, queries: queries}, nil
+	return &completion{answer: msg.Content[0].GetText(), queries: queries}, nil
 }
