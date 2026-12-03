@@ -407,7 +407,7 @@ func (r *registryCache) update(ctx context.Context, instanceID string, fn func(i
 
 	iwc, ok := r.instances[instanceID]
 	if !ok {
-		return fmt.Errorf("instance %q not found", instanceID)
+		return fmt.Errorf("instance %q: %w", instanceID, drivers.ErrNotFound)
 	}
 
 	// Shallow clone for editing, since readers may hold the cached instance.

@@ -106,9 +106,6 @@ func (r *configReloader) reloadConfig(ctx context.Context, instanceID string) (v
 		if err != nil {
 			r.rt.Logger.Error("ReloadConfig: failed to pull repo", zap.String("instance_id", inst.ID), zap.Error(err), observability.ZapCtx(ctx))
 		}
-
-		// Update the last updatedOn time
-		r.updatedOn[instanceID] = cfg.UpdatedOn
 	}
 
 	var varsChanged, restartController bool
@@ -165,6 +162,11 @@ func (r *configReloader) reloadConfig(ctx context.Context, instanceID string) (v
 		if err != nil {
 			return 0, false, fmt.Errorf("failed to trigger parser: %w", err)
 		}
+	}
+
+	// Update the last updatedOn time, once the deployment's changes are applied, so a retry after a failure redoes them
+	if deploymentChanged {
+		r.updatedOn[instanceID] = cfg.UpdatedOn
 	}
 
 	if !(varsChanged && cfg.Editable) {
