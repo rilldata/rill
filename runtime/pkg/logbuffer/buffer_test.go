@@ -111,6 +111,7 @@ func TestBufferWatchLogsCancelDoesNotDeadlockAddEntry(t *testing.T) {
 	b := NewBuffer(100, 64*1024)
 
 	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	inCallback := make(chan struct{})
 	releaseCallback := make(chan struct{})
 	watchDone := make(chan error, 1)
