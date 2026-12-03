@@ -27,6 +27,8 @@ const (
 	runtimeTokenTTL = time.Hour
 	// progressInterval is the minimum time between updates of the progress shown while an answer is in progress.
 	progressInterval = time.Second
+	// failUpdateTimeout bounds replacing the progress with an error, which runs even when the turn's deadline has passed.
+	failUpdateTimeout = 10 * time.Second
 	// maxProjectChoices is the number of projects a user can choose from in Slack (Slack's limit for a menu).
 	maxProjectChoices = 100
 	// selectProjectActionID identifies the project menu in interactions (see handleProjectChoice).
@@ -217,8 +219,11 @@ func (t *turn) answer(ctx context.Context, org *database.Organization, user *dat
 	if err != nil {
 		return fmt.Errorf("failed to post a reply: %w", err)
 	}
-	// The answer isn't retried after the placeholder is posted, so every failure from here on is reported in its place.
+	// The answer isn't retried after the placeholder is posted, so every failure from here on is reported in its place,
+	// including when the turn's deadline has passed.
 	fail := func(mrkdwn string) error {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), failUpdateTimeout)
+		defer cancel()
 		_, _, _, err := t.api.UpdateMessageContext(ctx, t.msg.ChannelID, placeholderTS, textReply(mrkdwn).options()...)
 		return err
 	}
