@@ -61,6 +61,15 @@ test.describe("notification templates", () => {
       page.getByRole("button", { name: "Send test" }),
     ).toBeDisabled();
 
+    // The header's menu makes it the default for alerts too, in rill.yaml
+    await page.getByTestId("notification-template-default").click();
+    await page
+      .getByRole("menuitemcheckbox", { name: "Default for alerts" })
+      .click();
+    await expect(page.getByTestId("notification-template-default")).toHaveText(
+      "Default for reports and alerts",
+    );
+
     // The starter file from the Add menu is a valid template
     await page.getByLabel("Add Asset").click();
     await page.getByRole("menuitem", { name: "More" }).hover();

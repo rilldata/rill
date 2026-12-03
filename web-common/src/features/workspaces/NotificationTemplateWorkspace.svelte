@@ -12,6 +12,7 @@
   import type { FileArtifact } from "@rilldata/web-common/features/entity-management/file-artifact";
   import { ResourceKind } from "@rilldata/web-common/features/entity-management/resource-selectors";
   import NotificationTemplatePreview from "@rilldata/web-common/features/notification-templates/NotificationTemplatePreview.svelte";
+  import ProjectDefaultMenu from "@rilldata/web-common/features/notification-templates/ProjectDefaultMenu.svelte";
   import {
     WorkspaceContainer,
     WorkspaceHeader,
@@ -47,15 +48,6 @@
     resource?.meta?.name?.name ?? getNameFromFile(filePath),
   );
   let spec = $derived(resource?.notificationTemplate?.spec);
-  let defaultLabel = $derived(
-    spec?.defaultForReports && spec?.defaultForAlerts
-      ? m.notification_template_default_for_both()
-      : spec?.defaultForReports
-        ? m.notification_template_default_for_reports()
-        : spec?.defaultForAlerts
-          ? m.notification_template_default_for_alerts()
-          : "",
-  );
 
   let previewVisible = $derived(workspaces.get(filePath).inspector.visible);
 
@@ -81,14 +73,7 @@
     resourceKind={ResourceKind.NotificationTemplate}
   >
     {#snippet cta()}
-      {#if defaultLabel}
-        <span
-          class="text-xs font-medium rounded-full px-2 py-0.5 bg-primary-50 text-primary-700 whitespace-nowrap"
-          data-testid="notification-template-default"
-        >
-          {defaultLabel}
-        </span>
-      {/if}
+      <ProjectDefaultMenu {templateName} {spec} />
     {/snippet}
   </WorkspaceHeader>
 

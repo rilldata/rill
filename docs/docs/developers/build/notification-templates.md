@@ -67,6 +67,8 @@ alerts:
     template: acme_internal
 ```
 
+You can also set them from the template's editor: the button in its header shows what the template is the default for, and its menu saves your choice to `rill.yaml`.
+
 Reports and alerts have separate defaults because they often go to different audiences.
 Without a default, they use Rill's standard design.
 If a default names a template that doesn't exist or doesn't apply to its kind, `rill.yaml` shows a warning and those reports or alerts use Rill's standard design.
