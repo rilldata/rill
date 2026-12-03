@@ -423,6 +423,21 @@ const metricsViewReducers = {
               }),
             );
 
+      // The level follows its dimension when rows move.
+      // If that dimension is gone, a level past the last dimension drops to the last one,
+      // so a dimension added later doesn't open by itself.
+      const expandLevel = exploreState.pivot.expandLevel;
+      if (expandLevel) {
+        const levelChip = previousDimensions[expandLevel];
+        const levelIndex = dimensions.findIndex(
+          (d) => d.id === levelChip?.id && d.type === levelChip?.type,
+        );
+        exploreState.pivot.expandLevel =
+          levelIndex >= 0
+            ? levelIndex
+            : Math.min(expandLevel, Math.max(dimensions.length - 1, 0));
+      }
+
       if (exploreState.pivot.sorting.length) {
         const accessor = exploreState.pivot.sorting[0].id;
         const anchorDimension = dimensions?.[0]?.id;
@@ -537,6 +552,20 @@ const metricsViewReducers = {
     });
   },
 
+  // Opening rows by level starts over: rows toggled by hand and their
+  // "Show more" limits are cleared.
+  setPivotExpandLevel(name: string, expandLevel: number) {
+    updateMetricsExplorerByName(name, (exploreState) => {
+      exploreState.pivot = {
+        ...exploreState.pivot,
+        expandLevel,
+        expanded: {},
+        nestedRowLimits: {},
+        activeCell: null,
+      };
+    });
+  },
+
   setPivotComparison(name: string, enableComparison: boolean) {
     updateMetricsExplorerByName(name, (exploreState) => {
       exploreState.pivot = { ...exploreState.pivot, enableComparison };
@@ -592,6 +621,7 @@ const metricsViewReducers = {
         rows: dedupePivotChips(rows),
         columns: dedupePivotChips(columns),
         expanded: {},
+        expandLevel: undefined,
         sorting: [],
         columnPage: 1,
         rowPage: 1,
@@ -771,6 +801,7 @@ const metricsViewReducers = {
         columns: dedupePivotChips(columns),
         sorting: [],
         expanded: {},
+        expandLevel: undefined,
         activeCell: null,
       };
     });

@@ -9,7 +9,12 @@ import {
   expandKeyDepth,
   expandKeySegments,
 } from "@rilldata/web-common/features/dashboards/pivot/pivot-expand-keys";
+import {
+  getExpandLevelRowLimit,
+  isExpandedByLevel,
+} from "@rilldata/web-common/features/dashboards/pivot/pivot-expand-level";
 import { mergeFilters } from "@rilldata/web-common/features/dashboards/pivot/pivot-merge-filters";
+import { getMeasureRowCount } from "@rilldata/web-common/features/dashboards/pivot/pivot-row-levels";
 import {
   createAndExpression,
   createInExpression,
@@ -23,7 +28,7 @@ import type {
 } from "@rilldata/web-common/runtime-client";
 import type { ConnectError } from "@connectrpc/connect";
 import type { CreateQueryResult } from "@tanstack/svelte-query";
-import { type Readable, derived, readable, writable } from "svelte/store";
+import { type Readable, derived, readable } from "svelte/store";
 import {
   createPivotAggregationRowQuery,
   getAxisForDimensions,
@@ -90,45 +95,6 @@ export function getValuesForExpandedKey(
     rowDimensions,
     expandKeySegments(key),
   ).map((row) => row[rowDimensions[0]] as string);
-}
-
-/**
- * Returns the dimension values along an expanded key's path when the whole
- * path is in the table data and there is a dimension below it to expand into.
- * Otherwise returns undefined: the key is either waiting for its parent's sub
- * rows to load, or stale because its dimensions no longer match the rows.
- */
-function resolveExpandedKey(
-  tableData: PivotDataRow[],
-  rowDimensions: string[],
-  key: string,
-): string[] | undefined {
-  const depth = expandKeyDepth(key);
-  if (depth >= rowDimensions.length) return undefined;
-  const values = getValuesForExpandedKey(tableData, rowDimensions, key);
-  if (
-    values.length !== depth ||
-    values.some((v) => v === undefined || v === LOADING_CELL)
-  ) {
-    return undefined;
-  }
-  return values;
-}
-
-/**
- * Counts the expanded keys that resolve against the table data. Filling in a
- * parent's sub rows can make its expanded children resolvable, which raises
- * the count.
- */
-export function countResolvedExpandedKeys(
-  config: PivotDataStoreConfig,
-  tableData: PivotDataRow[],
-): number {
-  return Object.keys(config.pivot.expanded).filter(
-    (key) =>
-      resolveExpandedKey(tableData, config.rowDimensionNames, key) !==
-      undefined,
-  ).length;
 }
 
 /**
@@ -201,7 +167,7 @@ export function createSubTableCellQuery(
   );
 }
 
-interface ExpandedRowMeasureValues {
+export interface ExpandedRowMeasureValues {
   isFetching: boolean;
   expandIndex: string;
   error?: PivotQueryError[];
@@ -235,12 +201,16 @@ export function queryExpandedRowMeasureValues(
   ctx: PivotDashboardContext,
   config: PivotDataStoreConfig,
   tableData: PivotDataRow[],
+  // Keys of expanded rows in `tableData` (see getExpandedRowKeys).
+  expandedKeys: string[],
   columnDimensionAxesData: Record<string, string[]> | undefined,
   totalsRow: PivotDataRow,
+  // Each row's query by key, reused for a key it holds and filled in for the rest.
+  // Callers share it across calls with the same config so a row keeps its query.
+  rowQueries = new Map<string, Readable<ExpandedRowMeasureValues>>(),
 ): Readable<ExpandedRowMeasureValues[] | null> {
   const { rowDimensionNames } = config;
-  const expanded = config.pivot.expanded;
-  if (!tableData || Object.keys(expanded).length == 0) return readable(null);
+  if (!expandedKeys.length) return readable(null);
 
   const numMeasures = config.measureNames.length;
   let measureBody: V1MetricsViewAggregationMeasure[] = config.measureNames.map(
@@ -253,34 +223,16 @@ export function queryExpandedRowMeasureValues(
     ];
   }
   return derived(
-    Object.keys(expanded)?.map((expandIndex) => {
-      const nestLevel = expandKeyDepth(expandIndex);
+    expandedKeys.map((expandIndex) => {
+      const reused = rowQueries.get(expandIndex);
+      if (reused) return reused;
 
-      if (nestLevel >= rowDimensionNames.length)
-        return readable({
-          isFetching: false,
-          expandIndex,
-          rowDimensionValues: [],
-          data: [],
-          totals: [],
-        });
-      const anchorDimension = rowDimensionNames[nestLevel];
-      const values = resolveExpandedKey(
+      const anchorDimension = rowDimensionNames[expandKeyDepth(expandIndex)];
+      const values = getValuesForExpandedKey(
         tableData,
         rowDimensionNames,
         expandIndex,
       );
-
-      // Don't query with a partial filter. The data store reruns this stage
-      // once a parent's sub rows fill in and make more keys resolvable.
-      if (!values)
-        return readable({
-          isFetching: true,
-          expandIndex,
-          rowDimensionValues: [],
-          data: [],
-          totals: [],
-        });
 
       const rowNestTimeFilters: TimeFilters[] = [];
       const rowNestFilters = values
@@ -337,31 +289,39 @@ export function queryExpandedRowMeasureValues(
         mergeFilters(filterForRowDimensionAxes, config.whereFilter) ??
         createAndExpression([]);
 
-      // Get effective limit (local limit overrides global limit)
-      const localLimit = config.pivot.nestedRowLimits?.[expandIndex];
+      // A "Show more" limit on the row wins; a row the expand level opened
+      // lists the level's row limit; otherwise the pivot's row limit applies.
       const effectiveLimit =
-        localLimit ?? config.pivot.rowLimit ?? MAX_ROW_EXPANSION_LIMIT;
+        config.pivot.nestedRowLimits?.[expandIndex] ??
+        (isExpandedByLevel(config.pivot, expandIndex)
+          ? getExpandLevelRowLimit(
+              config.pivot,
+              expandKeyDepth(expandIndex) === rowDimensionNames.length - 1
+                ? 1 + getMeasureRowCount(config)
+                : 1,
+            )
+          : (config.pivot.rowLimit ?? MAX_ROW_EXPANSION_LIMIT));
 
       // Query for limit+1 to detect if more data is available
       const queryLimit = (effectiveLimit + 1).toString();
 
-      return derived(
-        [
-          writable(expandIndex),
-          getAxisForDimensions(
-            ctx,
-            config,
-            [anchorDimension],
-            sortFilteredMeasureBody,
-            subTableMergedFilters,
-            sortPivotBy,
-            timeRange,
-            queryLimit,
-            "0",
-            true,
-          ),
-        ],
-        ([expandIndex, subRowDimensions], axisSet) => {
+      const rowQuery = derived(
+        getAxisForDimensions(
+          ctx,
+          config,
+          [anchorDimension],
+          sortFilteredMeasureBody,
+          subTableMergedFilters,
+          sortPivotBy,
+          timeRange,
+          queryLimit,
+          "0",
+          true,
+        ),
+        (
+          subRowDimensions,
+          axisSet: (value: ExpandedRowMeasureValues) => void,
+        ) => {
           if (subRowDimensions?.error?.length) {
             return axisSet(
               getExpandedErrorState(subRowDimensions.error, expandIndex),
@@ -501,7 +461,9 @@ export function queryExpandedRowMeasureValues(
           ).subscribe(axisSet);
         },
       );
-    }) ?? [],
+      rowQueries.set(expandIndex, rowQuery);
+      return rowQuery;
+    }),
     (combos: ExpandedRowMeasureValues[]) => {
       return combos;
     },

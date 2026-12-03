@@ -26,6 +26,7 @@
   import Tooltip from "../../../components/tooltip/Tooltip.svelte";
   import TooltipContent from "../../../components/tooltip/TooltipContent.svelte";
   import TableIcon from "../../canvas/icons/TableIcon.svelte";
+  import PivotExpandLevelMenu from "./PivotExpandLevelMenu.svelte";
   import {
     PivotChipType,
     type PivotChipData,
@@ -49,10 +50,13 @@
     totals: Pick<PivotState, "showTotalsColumn" | "showTotalsRow">,
   ) => void;
   export let setTotalsRowPosition: (position: PivotTotalsRowPosition) => void;
+  export let setExpandLevel: (level: number) => void;
+  // Whether the expand level's row budget left loaded groups closed.
+  export let closedByBudget = false;
   // Moves the measures between the columns and the rows (see pivot-row-levels.ts).
   export let setMeasuresOnRows: (onRows: boolean) => void = () => {};
-  export let setTimeColumnOrder: (order: PivotTimeColumnOrder) => void;
   export let collapseAll: () => void;
+  export let setTimeColumnOrder: (order: PivotTimeColumnOrder) => void;
   export let fitToWidth: () => void;
   export let canFitToWidth = true;
 
@@ -61,6 +65,8 @@
     columns,
     tableMode,
     expanded,
+    expandLevel = 0,
+    sorting,
     rowLimit,
     showTotalsColumn,
     showTotalsRow,
@@ -172,9 +178,12 @@
     </TooltipContent>
   </Tooltip>
 
-  <div class="flex items-center gap-x-1">
+  <!-- Controls wrap to a second line rather than squeeze their labels or run off the edge. -->
+  <div
+    class="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-1 whitespace-nowrap"
+  >
     <div
-      class="flex h-6 overflow-hidden rounded-sm border border-gray-200 bg-input pointer-events-auto"
+      class="flex h-6 shrink-0 overflow-hidden rounded-sm border border-gray-200 bg-input pointer-events-auto"
       role="group"
       aria-label={m.dashboard_table_mode()}
     >
@@ -264,10 +273,23 @@
       </div>
     {/if}
 
+    {#if !isFlat && rowDimensionCount > 1}
+      <PivotExpandLevelMenu
+        rows={splitRows.dimension}
+        {expandLevel}
+        {rowLimit}
+        {sorting}
+        hasMeasures={measureCount > 0}
+        measureRows={measuresOnRows ? splitRows.measure.length : 0}
+        {closedByBudget}
+        {setExpandLevel}
+      />
+    {/if}
+
     <Button
       type="toolbar"
       onClick={collapseAll}
-      disabled={Object.keys(expanded).length === 0}
+      disabled={!expandLevel && Object.keys(expanded).length === 0}
     >
       <Collapse size="16px" />
       {m.dashboard_collapse_all()}

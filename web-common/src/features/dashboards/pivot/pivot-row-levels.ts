@@ -113,6 +113,14 @@ export function hasMeasureSubRows(
   );
 }
 
+/**
+ * The measure rows each row of the last row dimension lists:
+ * one per measure when the measures are on rows, else none.
+ */
+export function getMeasureRowCount(config: PivotDataStoreConfig): number {
+  return hasMeasuresOnRows(config) ? getBaseMeasureNames(config).length : 0;
+}
+
 /** The base measure a row belongs to when measures are on rows. */
 export function getRowMeasure(
   row: PivotDataRow | undefined,
