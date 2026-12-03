@@ -115,16 +115,19 @@ func (t *turn) run(ctx context.Context) error {
 	var explore string
 	thread, err := t.bot.admin.DB.FindSlackThread(ctx, t.inst.ID, t.msg.ChannelID, t.threadTS, user.ID)
 	switch {
+	case err == nil && t.inChannel():
+		// A thread in a channel only continues while the channel is still connected to the thread's project.
+		proj, explore, err = t.channelProject(ctx)
+		if err != nil || proj == nil {
+			return err
+		}
+		if proj.ID != thread.ProjectID {
+			return t.notice(ctx, textReply(fmt.Sprintf("This channel is now connected to *%s*. Mention me in a new message, outside this thread, to ask about it.", escapeMrkdwn(proj.Name))))
+		}
 	case err == nil:
 		proj, err = t.bot.admin.DB.FindProject(ctx, thread.ProjectID)
 		if err != nil {
 			return err
-		}
-		if t.inChannel() {
-			ch, err := t.bot.admin.DB.FindSlackChannel(ctx, t.inst.ID, t.msg.ChannelID)
-			if err == nil && ch.ProjectID == proj.ID {
-				explore = ch.Explore
-			}
 		}
 	case errors.Is(err, database.ErrNotFound):
 		if t.inChannel() {

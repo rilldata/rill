@@ -382,6 +382,37 @@ func TestSlackApp(t *testing.T) {
 		require.Contains(t, reply.Text, "Disconnected this channel from *sales*")
 		_, err = fix.Admin.DB.FindSlackChannel(ctx, inst.ID, "C1")
 		require.ErrorIs(t, err, database.ErrNotFound)
+
+		// A thread only continues while the channel is still connected to the thread's project.
+		followUp := &jobs.SlackMessage{
+			EventID:        "Ev22",
+			InstallationID: inst.ID,
+			ChannelID:      "C1",
+			ChannelType:    "channel",
+			UserID:         "U1",
+			Text:           "And Sweden?",
+			TS:             "1700000000.002200",
+			ThreadTS:       mention.TS,
+		}
+		fix.Slack.Reset()
+		require.NoError(t, bot.HandleMessage(ctx, followUp))
+		require.Empty(t, fix.Slack.Calls("chat.postMessage"))
+		notices := fix.Slack.Calls("chat.postEphemeral")
+		require.Len(t, notices, 1)
+		require.Contains(t, notices[0].Args.Get("text"), "isn't connected to a Rill project")
+		require.Equal(t, mention.TS, notices[0].Args.Get("thread_ts"))
+
+		reply = slackCommand(t, fix, "U2", "C1", "connect marketing")
+		require.Contains(t, reply.Text, "Connected this channel to *marketing*")
+		followUp.EventID = "Ev23"
+		fix.Slack.Reset()
+		require.NoError(t, bot.HandleMessage(ctx, followUp))
+		require.Empty(t, fix.Slack.Calls("chat.postMessage"))
+		notices = fix.Slack.Calls("chat.postEphemeral")
+		require.Len(t, notices, 1)
+		require.Contains(t, notices[0].Args.Get("text"), "now connected to *marketing*")
+		reply = slackCommand(t, fix, "U2", "C1", "disconnect")
+		require.Contains(t, reply.Text, "Disconnected this channel from *marketing*")
 	})
 
 	t.Run("a paused app only says so", func(t *testing.T) {
