@@ -105,6 +105,122 @@ func TestBufferWatchLogs(t *testing.T) {
 	}
 }
 
+// TestBufferWatchLogsOverflow verifies that a watcher which falls behind enough
+// for matching entries to be evicted gets ErrWatchLogsOverflow instead of silently skipping them.
+func TestBufferWatchLogsOverflow(t *testing.T) {
+	b := NewBuffer(4, 1024*1024)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	inCallback := make(chan struct{})
+	release := make(chan struct{})
+	watchDone := make(chan error, 1)
+
+	go func() {
+		var once sync.Once
+		watchDone <- b.WatchLogs(ctx, func(item *runtimev1.Log) {
+			once.Do(func() {
+				close(inCallback)
+				<-release
+			})
+		}, runtimev1.LogLevel_LOG_LEVEL_INFO)
+	}()
+
+	require.Eventually(t, func() bool {
+		b.mu.RLock()
+		defer b.mu.RUnlock()
+		return len(b.clients) == 1
+	}, 2*time.Second, 5*time.Millisecond)
+
+	// Block the watcher inside the first callback so its seen cursor stays at 1.
+	require.NoError(t, b.AddEntry(runtimev1.LogLevel_LOG_LEVEL_INFO, time.Now(), "first", "{}"))
+	select {
+	case <-inCallback:
+	case <-time.After(2 * time.Second):
+		close(release)
+		t.Fatal("watcher was not woken")
+	}
+
+	// Overflow the 4-entry buffer with matching entries while the watcher is stuck.
+	for i := 0; i < 10; i++ {
+		require.NoError(t, b.AddEntry(runtimev1.LogLevel_LOG_LEVEL_INFO, time.Now(), "burst", "{}"))
+	}
+
+	close(release)
+
+	select {
+	case err := <-watchDone:
+		require.ErrorIs(t, err, ErrWatchLogsOverflow)
+	case <-time.After(2 * time.Second):
+		t.Fatal("WatchLogs did not return overflow error")
+	}
+}
+
+// TestBufferWatchLogsIgnoresBelowLevelOverflow verifies that evicted entries below
+// the watcher's level do not trigger ErrWatchLogsOverflow.
+func TestBufferWatchLogsIgnoresBelowLevelOverflow(t *testing.T) {
+	b := NewBuffer(4, 1024*1024)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	inCallback := make(chan struct{})
+	release := make(chan struct{})
+	watchDone := make(chan error, 1)
+	var got []string
+	var mu sync.Mutex
+
+	go func() {
+		var once sync.Once
+		watchDone <- b.WatchLogs(ctx, func(item *runtimev1.Log) {
+			once.Do(func() {
+				close(inCallback)
+				<-release
+			})
+			mu.Lock()
+			got = append(got, item.Message)
+			mu.Unlock()
+		}, runtimev1.LogLevel_LOG_LEVEL_ERROR)
+	}()
+
+	require.Eventually(t, func() bool {
+		b.mu.RLock()
+		defer b.mu.RUnlock()
+		return len(b.clients) == 1
+	}, 2*time.Second, 5*time.Millisecond)
+
+	// First callback is an ERROR so the watcher blocks with seen=1.
+	require.NoError(t, b.AddEntry(runtimev1.LogLevel_LOG_LEVEL_ERROR, time.Now(), "first", "{}"))
+	select {
+	case <-inCallback:
+	case <-time.After(2 * time.Second):
+		close(release)
+		t.Fatal("watcher was not woken")
+	}
+
+	// Overflow the buffer entirely with DEBUG entries, none of which match ERROR.
+	for i := 0; i < 10; i++ {
+		require.NoError(t, b.AddEntry(runtimev1.LogLevel_LOG_LEVEL_DEBUG, time.Now(), "debug", "{}"))
+	}
+
+	// A matching ERROR still gets delivered after the burst.
+	require.NoError(t, b.AddEntry(runtimev1.LogLevel_LOG_LEVEL_ERROR, time.Now(), "err-msg", "{}"))
+	close(release)
+
+	require.Eventually(t, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(got) == 2
+	}, 2*time.Second, 5*time.Millisecond)
+
+	cancel()
+	select {
+	case err := <-watchDone:
+		require.ErrorIs(t, err, context.Canceled)
+	case <-time.After(2 * time.Second):
+		t.Fatal("WatchLogs did not exit after context cancellation")
+	}
+}
+
 // TestBufferWatchLogsCancelDoesNotDeadlockAddEntry verifies that cancelling a watcher while AddEntry is broadcasting
 // does not deadlock b.mu or block later AddEntry and GetLogs calls.
 func TestBufferWatchLogsCancelDoesNotDeadlockAddEntry(t *testing.T) {

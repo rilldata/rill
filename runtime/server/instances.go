@@ -2,11 +2,13 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 	"github.com/rilldata/rill/runtime"
 	"github.com/rilldata/rill/runtime/drivers"
+	"github.com/rilldata/rill/runtime/pkg/logbuffer"
 	"github.com/rilldata/rill/runtime/pkg/observability"
 	"github.com/rilldata/rill/runtime/server/auth"
 	"go.opentelemetry.io/otel/attribute"
@@ -272,12 +274,16 @@ func (s *Server) WatchLogs(req *runtimev1.WatchLogsRequest, srv runtimev1.Runtim
 		}
 	}
 
-	return logBuffer.WatchLogs(srv.Context(), func(item *runtimev1.Log) {
+	err = logBuffer.WatchLogs(srv.Context(), func(item *runtimev1.Log) {
 		err := srv.Send(&runtimev1.WatchLogsResponse{Log: item})
 		if err != nil {
 			s.logger.Info("failed to send log event", zap.Error(err), observability.ZapCtx(ctx))
 		}
 	}, lvl)
+	if errors.Is(err, logbuffer.ErrWatchLogsOverflow) {
+		return status.Error(codes.ResourceExhausted, err.Error())
+	}
+	return err
 }
 
 func (s *Server) ReloadConfig(ctx context.Context, req *runtimev1.ReloadConfigRequest) (*runtimev1.ReloadConfigResponse, error) {

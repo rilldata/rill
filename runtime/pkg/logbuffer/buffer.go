@@ -2,6 +2,7 @@ package logbuffer
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 
@@ -11,9 +12,23 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
+// ErrWatchLogsOverflow is returned by WatchLogs when the watcher falls behind
+// and matching log entries are evicted from the buffer before they can be delivered.
+var ErrWatchLogsOverflow = errors.New("log watcher overflow: matching log entries were dropped because the client fell behind; rerun without --follow to retrieve the buffered logs")
+
+// logWatcher tracks a single WatchLogs subscriber. seen is the seq cursor up to
+// which the watcher has copied entries, and missed counts matching entries that
+// were evicted from messages before the watcher could read them.
+type logWatcher struct {
+	wake   chan struct{}
+	minLvl runtimev1.LogLevel
+	seen   uint64
+	missed uint64
+}
+
 type Buffer struct {
 	// clients are wake channels of size 1; watchers read new entries from messages.
-	clients  map[chan struct{}]struct{}
+	clients  map[chan struct{}]*logWatcher
 	mu       sync.RWMutex
 	messages *bufferutil.BoundedCircularBuffer[*runtimev1.Log]
 	// seq counts entries ever added; watchers use it as a cursor into messages.
@@ -24,7 +39,7 @@ type LogCallback func(item *runtimev1.Log)
 
 func NewBuffer(maxMessageCount int, maxBufferSize int64) *Buffer {
 	return &Buffer{
-		clients:  make(map[chan struct{}]struct{}),
+		clients:  make(map[chan struct{}]*logWatcher),
 		mu:       sync.RWMutex{},
 		messages: bufferutil.NewBoundedCircularBuffer[*runtimev1.Log](maxMessageCount, maxBufferSize),
 	}
@@ -41,17 +56,29 @@ func (b *Buffer) AddEntry(lvl runtimev1.LogLevel, t time.Time, msg, payload stri
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
-	b.messages.Push(bufferutil.Item[*runtimev1.Log]{
+	// Retained entries are always the newest messages.Count() seqs, so the
+	// entries evicted by this push are the next dropped items in seq order.
+	preCount := b.messages.Count()
+	evicted := b.messages.Push(bufferutil.Item[*runtimev1.Log]{
 		Value: message,
 		Size:  len(payload) + len(msg) + 8 + 12, // enum size (assuming upper bound for 64 bits system) + proto Timestamp size
 	})
+	firstEvictedSeq := b.seq - uint64(preCount) + 1
+	for i, item := range evicted {
+		evictedSeq := firstEvictedSeq + uint64(i)
+		for _, client := range b.clients {
+			if evictedSeq > client.seen && item.Value.Level >= client.minLvl {
+				client.missed++
+			}
+		}
+	}
 
 	b.seq++
 
 	// Non-blocking: a pending wake already covers this entry.
-	for client := range b.clients {
+	for _, client := range b.clients {
 		select {
-		case client <- struct{}{}:
+		case client.wake <- struct{}{}:
 		default:
 		}
 	}
@@ -61,8 +88,8 @@ func (b *Buffer) AddEntry(lvl runtimev1.LogLevel, t time.Time, msg, payload stri
 func (b *Buffer) WatchLogs(ctx context.Context, fn LogCallback, minLvl runtimev1.LogLevel) error {
 	wake := make(chan struct{}, 1)
 	b.mu.Lock()
-	b.clients[wake] = struct{}{}
-	seen := b.seq
+	client := &logWatcher{wake: wake, minLvl: minLvl, seen: b.seq}
+	b.clients[wake] = client
 	b.mu.Unlock()
 	defer b.removeClient(wake)
 
@@ -76,12 +103,16 @@ func (b *Buffer) WatchLogs(ctx context.Context, fn LogCallback, minLvl runtimev1
 		// Entries evicted from messages before we read them are skipped.
 		var batch []*runtimev1.Log
 		b.mu.RLock()
+		if client.missed > 0 {
+			b.mu.RUnlock()
+			return ErrWatchLogsOverflow
+		}
 		b.messages.Iterate(func(item bufferutil.Item[*runtimev1.Log]) {
 			if item.Value.Level >= minLvl {
 				batch = append(batch, item.Value)
 			}
-		}, min(int(b.seq-seen), b.messages.Count()))
-		seen = b.seq
+		}, min(int(b.seq-client.seen), b.messages.Count()))
+		client.seen = b.seq
 		b.mu.RUnlock()
 
 		// Call fn outside the lock so a slow watcher never blocks AddEntry.
