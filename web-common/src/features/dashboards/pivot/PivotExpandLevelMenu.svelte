@@ -17,6 +17,7 @@
     rowLimit,
     sorting,
     hasMeasures,
+    measureRows,
     setExpandLevel,
   }: {
     rows: PivotChipData[];
@@ -24,6 +25,8 @@
     rowLimit: number | undefined;
     sorting: SortingState;
     hasMeasures: boolean;
+    // The rows each value of the last row dimension lists: one per measure on rows.
+    measureRows: number;
     setExpandLevel: (level: number) => void;
   } = $props();
 
@@ -31,7 +34,11 @@
   // Rows of the last dimension have nothing to open, so a level kept from a
   // deeper pivot stops at the last one.
   let level = $derived(Math.min(expandLevel, rows.length - 1));
-  let count = $derived(getExpandLevelRowLimit({ rowLimit }));
+  // The children each row lists when the level opens down to rows[index].
+  function count(index: number) {
+    const last = index === rows.length - 1;
+    return getExpandLevelRowLimit({ rowLimit }, last ? 1 + measureRows : 1);
+  }
 
   // Whether the rows a level opens are the largest ones.
   // Unsorted, nested rows are ordered by the first measure, largest first,
@@ -83,11 +90,11 @@
           <span class="truncate text-fg-secondary">
             {listsTopRows(row)
               ? m.dashboard_expand_level_top_n({
-                  count,
+                  count: count(i + 1),
                   dimension: rows[i].title,
                 })
               : m.dashboard_expand_level_first_n({
-                  count,
+                  count: count(i + 1),
                   dimension: rows[i].title,
                 })}
           </span>

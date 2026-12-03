@@ -14,6 +14,7 @@ import {
   isExpandedByLevel,
 } from "@rilldata/web-common/features/dashboards/pivot/pivot-expand-level";
 import { mergeFilters } from "@rilldata/web-common/features/dashboards/pivot/pivot-merge-filters";
+import { getMeasureRowCount } from "@rilldata/web-common/features/dashboards/pivot/pivot-row-levels";
 import {
   createAndExpression,
   createInExpression,
@@ -293,7 +294,12 @@ export function queryExpandedRowMeasureValues(
       const effectiveLimit =
         config.pivot.nestedRowLimits?.[expandIndex] ??
         (isExpandedByLevel(config.pivot, expandIndex)
-          ? getExpandLevelRowLimit(config.pivot)
+          ? getExpandLevelRowLimit(
+              config.pivot,
+              expandKeyDepth(expandIndex) === rowDimensionNames.length - 1
+                ? 1 + getMeasureRowCount(config)
+                : 1,
+            )
           : (config.pivot.rowLimit ?? MAX_ROW_EXPANSION_LIMIT));
 
       // Query for limit+1 to detect if more data is available

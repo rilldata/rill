@@ -203,10 +203,7 @@ export function leafColumns(
 // show their measure rows, as in the table.
 export function visibleRows(
   rows: PivotDataRow[] | undefined,
-  pivot: Pick<
-    PivotState,
-    "expanded" | "expandLevel" | "rowLimit" | "nestedRowLimits"
-  >,
+  pivot: Pick<PivotState, "expanded" | "expandLevel" | "rowLimit">,
   rowDimensionNames: string[],
   measureRows = 0,
 ): { row: PivotDataRow; depth: number }[] {

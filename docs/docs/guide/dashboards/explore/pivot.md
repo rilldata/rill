@@ -58,7 +58,7 @@ Shared links keep the layout: measure names in the `rows` URL parameter place th
 
 As new dimensions are added to the table, the comparison will be aggregated by default and can be expanded as you navigate the table. Pivot tables can then be scrolled through to quickly navigate the row/column combinations. If a given split does not have any valid data, ```no data``` will be displayed in the cell. Select the window button on the top left of the pivot table to expand the view to full screen.
 
-To open nested rows without expanding each one, select **Expand** above the pivot table and pick the row dimension to open down to. Each opened row lists as many values as the **Row limit** (5 when the Row limit is All), followed by **Show more** for the rest. Rows open in the order the table shows them, up to 2,000 rows (measure rows included when measures are on rows); open the rest by hand. You can still expand or collapse rows by hand on top of the level you picked. To collapse every expanded row, select **Collapse All**.
+To open nested rows without expanding each one, select **Expand** above the pivot table and pick the row dimension to open down to. Each opened row lists as many values as the **Row limit** (5 when the Row limit is All), followed by **Show more** for the rest; values that **Show more** adds start collapsed. Rows open in the order the table shows them, up to 2,000 rows (measure rows included when measures are on rows); open the rest by hand. You can still expand or collapse rows by hand on top of the level you picked. To collapse every expanded row, select **Collapse All**.
 
 
 ![Pivot](/img/explore/pivot/pivot.gif)

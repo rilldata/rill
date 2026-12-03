@@ -9,6 +9,7 @@
  * The level adds at most EXPAND_LEVEL_ROW_BUDGET rows below the outermost ones,
  * counting the measure rows of the last row dimension when measures are on rows;
  * rows past the budget stay closed until opened by hand.
+ * Rows that "Show more" adds take no room and stay closed until opened by hand.
  */
 import {
   LOADING_CELL,
@@ -24,16 +25,23 @@ import type { PivotDataRow, PivotState } from "./types";
 export const DEFAULT_EXPAND_LEVEL_ROW_LIMIT = 5;
 export const EXPAND_LEVEL_ROW_BUDGET = 2000;
 
-type PivotExpansion = Pick<
-  PivotState,
-  "expanded" | "expandLevel" | "rowLimit" | "nestedRowLimits"
->;
+type PivotExpansion = Pick<PivotState, "expanded" | "expandLevel" | "rowLimit">;
 
-/** The number of children a row the expand level opens lists. */
+/**
+ * The number of children a row the expand level opens lists,
+ * capped so they fit in the budget with their "Show more" row.
+ * `childRowSize` is the rows each child takes:
+ * 1 plus its measure rows when the children are the last row dimension.
+ */
 export function getExpandLevelRowLimit(
   pivot: Pick<PivotState, "rowLimit">,
+  childRowSize = 1,
+  budget = EXPAND_LEVEL_ROW_BUDGET,
 ): number {
-  return pivot.rowLimit ?? DEFAULT_EXPAND_LEVEL_ROW_LIMIT;
+  return Math.min(
+    pivot.rowLimit ?? DEFAULT_EXPAND_LEVEL_ROW_LIMIT,
+    Math.floor((budget - 1) / childRowSize),
+  );
 }
 
 /**
@@ -71,11 +79,13 @@ export interface PivotRowExpansion {
  * The level opens rows in the order the table shows them,
  * a row and all of its rows before the next one,
  * while the rows it adds fit in `budget`.
- * A row whose children have loaded takes as many rows as it has;
+ * A row whose children have loaded takes as many rows as it has, up to the level's count;
  * one whose children haven't takes room for a full set of them,
  * and for theirs down to the level.
  * A row of the last row dimension also takes its measure rows.
  * Loading children can only free room, so a row the level opened stays open.
+ * Children past the level's count, added by "Show more", take no room and the level leaves them closed,
+ * so "Show more" never closes a row.
  * Hand toggles apply on top:
  * a row opened by hand takes no room, and one closed by hand keeps its room.
  */
@@ -95,13 +105,15 @@ export function getRowExpansion(
     pivot.expandLevel ?? 0,
     Math.max(rowDimensionNames.length - 1, 0),
   );
-  const limit = getExpandLevelRowLimit(pivot);
   let remaining = budget;
 
   // The rows a row at `depth` takes: itself and, in the last row dimension,
   // its measure rows.
   const rowSize = (depth: number) =>
     depth === rowDimensionNames.length - 1 ? 1 + measureRows : 1;
+  // The children the level lists under a row at `depth`.
+  const limit = (depth: number) =>
+    getExpandLevelRowLimit(pivot, rowSize(depth + 1), budget);
   // The rows `count` unloaded children of a row at `depth` take with a "Show more" row.
   const childrenSize = (count: number, depth: number) =>
     count * rowSize(depth + 1) + 1;
@@ -113,7 +125,8 @@ export function getRowExpansion(
       ? 0
       : Math.min(
           budget + 1,
-          childrenSize(limit, depth) + limit * fullSize(depth + 1),
+          childrenSize(limit(depth), depth) +
+            limit(depth) * fullSize(depth + 1),
         );
 
   // Takes room for `count` rows at `depth` whose own rows haven't loaded,
@@ -124,22 +137,24 @@ export function getRowExpansion(
     const fitting = Math.min(count, Math.floor(remaining / size));
     remaining -= fitting * size;
     // The next row opens partway: it has room for its children but not all of theirs.
-    if (fitting < count && remaining >= childrenSize(limit, depth)) {
-      remaining -= childrenSize(limit, depth);
-      reserveUnloaded(limit, depth + 1);
+    if (fitting < count && remaining >= childrenSize(limit(depth), depth)) {
+      remaining -= childrenSize(limit(depth), depth);
+      reserveUnloaded(limit(depth), depth + 1);
     }
   };
 
   // Rows under a row closed by hand still take their room, so closing a row
   // doesn't open others; they aren't listed as open since they aren't shown.
+  // The level may open the first `levelCount` of `rows`.
   const visit = (
     rows: PivotDataRow[] | undefined,
     parentKey: string,
     depth: number,
-    levelMayOpen: boolean,
+    levelCount: number,
     shown: boolean,
   ) => {
     if (depth >= rowDimensionNames.length - 1) return;
+    let index = 0;
     for (const row of rows ?? []) {
       // Nested rows store their own value under rowDimensionNames[0] at every depth.
       const value = row[rowDimensionNames[0]];
@@ -147,27 +162,26 @@ export function getRowExpansion(
       const key = childExpandKey(parentKey, rowDimensionNames[depth], value);
 
       let openedByLevel = false;
-      if (levelMayOpen && depth < level) {
-        const childLimit = pivot.nestedRowLimits?.[key] ?? limit;
+      if (index++ < levelCount && depth < level) {
         const loaded =
           !!row.subRows?.length &&
           !row.subRows.some((r) => r[rowDimensionNames[0]] === LOADING_CELL);
-        // Children plus a "Show more" row.
-        const size = loaded
-          ? row.subRows!.reduce(
-              (sum, r) =>
-                sum +
-                (r[rowDimensionNames[0]] === SHOW_MORE_BUTTON
-                  ? 1
-                  : rowSize(depth + 1)),
-              0,
-            )
-          : childrenSize(childLimit, depth);
+        let size = childrenSize(limit(depth), depth);
+        if (loaded) {
+          const children = row.subRows!.filter(
+            (r) => r[rowDimensionNames[0]] !== SHOW_MORE_BUTTON,
+          ).length;
+          // The level's children plus a "Show more" row, if there is one.
+          size =
+            Math.min(children, limit(depth)) * rowSize(depth + 1) +
+            row.subRows!.length -
+            children;
+        }
         if (size <= remaining) {
           remaining -= size;
           openedByLevel = true;
           levelKeys.add(key);
-          if (!loaded) reserveUnloaded(childLimit, depth + 1);
+          if (!loaded) reserveUnloaded(limit(depth), depth + 1);
         }
       }
 
@@ -175,11 +189,17 @@ export function getRowExpansion(
         pivot.expanded === true || (pivot.expanded[key] ?? openedByLevel);
       if (shown && open) keys.push(key);
       if (open || openedByLevel) {
-        visit(row.subRows, key, depth + 1, openedByLevel, shown && open);
+        visit(
+          row.subRows,
+          key,
+          depth + 1,
+          openedByLevel ? limit(depth) : 0,
+          shown && open,
+        );
       }
     }
   };
-  visit(tableData, "", 0, true, true);
+  visit(tableData, "", 0, Infinity, true);
   return { keys, levelKeys };
 }
 

@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { LOADING_CELL } from "./pivot-constants";
 import { buildExpandKey } from "./pivot-expand-keys";
-import { getRowExpansion, toExpandedOverrides } from "./pivot-expand-level";
+import {
+  getExpandLevelRowLimit,
+  getRowExpansion,
+  toExpandedOverrides,
+} from "./pivot-expand-level";
 import type { PivotDataRow } from "./types";
 
 describe("getRowExpansion", () => {
@@ -73,6 +77,36 @@ describe("getRowExpansion", () => {
       key("US"),
       key("IN"),
       key("IN", "Mumbai"),
+      key("CA"),
+    ]);
+  });
+
+  it("lists fewer children when a full set would not fit in the budget", () => {
+    // With 20 measures on rows each device takes 21 rows,
+    // so 100 devices and "Show more" (2,101 rows) would never fit in 2,000.
+    expect(getExpandLevelRowLimit({ rowLimit: 100 }, 21)).toBe(95);
+    const data = [unloaded("US"), unloaded("IN")];
+    expect(
+      getRowExpansion(
+        { expandLevel: 1, rowLimit: 100, expanded: {} },
+        ["country", "device"],
+        data,
+        { measureRows: 20 },
+      ).keys,
+    ).toEqual([key("US")]);
+  });
+
+  it("keeps a row open when Show more lists more children than the level's", () => {
+    // Show more raised US to 4 cities. US still takes 2 rows, and Chicago and Austin 3 each;
+    // Boston and Denver take no room and stay closed, so CA's 9 rows still fit.
+    const data = [
+      loaded("US", ["Chicago", "Austin", "Boston", "Denver"]),
+      unloaded("CA"),
+    ];
+    expect(getRowExpansion(pivot, dims, data, { budget: 17 }).keys).toEqual([
+      key("US"),
+      key("US", "Chicago"),
+      key("US", "Austin"),
       key("CA"),
     ]);
   });

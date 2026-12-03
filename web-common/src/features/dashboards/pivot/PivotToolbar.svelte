@@ -278,6 +278,7 @@
         {rowLimit}
         {sorting}
         hasMeasures={measureCount > 0}
+        measureRows={measuresOnRows ? splitRows.measure.length : 0}
         {setExpandLevel}
       />
     {/if}
