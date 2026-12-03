@@ -410,7 +410,14 @@ func (s *Server) SavePersonalFileForUser(ctx context.Context, req *adminv1.SaveP
 	if err != nil {
 		return nil, err
 	}
+	org, err := s.admin.DB.FindOrganization(ctx, proj.OrganizationID)
+	if err != nil {
+		return nil, err
+	}
 
+	// Nothing that can fail runs after the file is stored, so the caller always learns the name and revision of what it stored.
+	// In particular, the parser is not triggered: the caller is the deployment's runtime, which reconciles its project parser right after,
+	// and that pulls the file and surfaces parse errors in the YAML.
 	name := req.Name
 	var data []byte
 	if name == "" {
@@ -418,17 +425,6 @@ func (s *Server) SavePersonalFileForUser(ctx context.Context, req *adminv1.SaveP
 	} else {
 		data, err = s.editPersonalFileForUser(ctx, proj, user.ID, req.Kind, req.Name, req.Revision, "", req.Yaml)
 	}
-	if err != nil {
-		return nil, err
-	}
-
-	// Don't wait for the resource: the caller polls the runtime itself, which also surfaces parse errors in the YAML.
-	err = s.admin.TriggerParser(ctx, depl)
-	if err != nil {
-		return nil, fmt.Errorf("failed to trigger parser: %w", err)
-	}
-
-	org, err := s.admin.DB.FindOrganization(ctx, proj.OrganizationID)
 	if err != nil {
 		return nil, err
 	}

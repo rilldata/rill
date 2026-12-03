@@ -2623,7 +2623,7 @@ export type AdminServiceSavePersonalFileForUserBody = {
 Required when editing. The save fails with ABORTED if the file changed since, for example because the user edited it in the browser. */
   revision?: string;
   /** Optional ID of a create request, so retrying it doesn't create another personal file.
-If the user has a personal file created with the same request ID, the save overwrites it and triggers the parser again. */
+If the user has a personal file created with the same request ID, the save overwrites it instead. */
   requestId?: string;
 };
 

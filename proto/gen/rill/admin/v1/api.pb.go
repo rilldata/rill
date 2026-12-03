@@ -20197,7 +20197,7 @@ type SavePersonalFileForUserRequest struct {
 	// Required when editing. The save fails with ABORTED if the file changed since, for example because the user edited it in the browser.
 	Revision string `protobuf:"bytes,7,opt,name=revision,proto3" json:"revision,omitempty"`
 	// Optional ID of a create request, so retrying it doesn't create another personal file.
-	// If the user has a personal file created with the same request ID, the save overwrites it and triggers the parser again.
+	// If the user has a personal file created with the same request ID, the save overwrites it instead.
 	RequestId string `protobuf:"bytes,8,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
 }
 

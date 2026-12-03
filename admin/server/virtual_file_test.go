@@ -142,12 +142,10 @@ func TestSavePersonalFileForUser(t *testing.T) {
 	})
 
 	t.Run("creates a private canvas owned by the user", func(t *testing.T) {
-		triggers := rt.triggers.Load()
 		res, err := save(depl, proj.Project.Id, viewerUser.ID, "")
 		require.NoError(t, err)
 		require.Regexp(t, `^sales-[0-9a-f]{8}$`, res.Name)
 		require.Equal(t, fmt.Sprintf("%s/%s/%s/canvas/%s", fix.Admin.URLs.Frontend(), org.Organization.Name, proj.Project.Name, res.Name), res.Url)
-		require.Greater(t, rt.triggers.Load(), triggers, "the parser was not triggered")
 
 		vf, err := fix.Admin.DB.FindVirtualFile(ctx, proj.Project.Id, "prod", "personal/"+res.Name+".yaml")
 		require.NoError(t, err)
@@ -161,7 +159,30 @@ func TestSavePersonalFileForUser(t *testing.T) {
 		require.Equal(t, doc.Annotations["admin_nonce"], res.Revision)
 	})
 
-	t.Run("a retried create overwrites the file of the first attempt and triggers the parser again", func(t *testing.T) {
+	t.Run("a stored save returns its name and revision without depending on the parser", func(t *testing.T) {
+		// The runtime calling the RPC reconciles its project parser itself, so a runtime that can't take triggers doesn't fail the save.
+		rt.failTriggers.Store(true)
+		defer rt.failTriggers.Store(false)
+		triggers := rt.triggers.Load()
+
+		created, err := save(depl, proj.Project.Id, viewerUser.ID, "")
+		require.NoError(t, err)
+		require.NotEmpty(t, created.Name)
+		require.NotEmpty(t, created.Revision)
+		edited, err := depl.SavePersonalFileForUser(ctx, &adminv1.SavePersonalFileForUserRequest{
+			ProjectId: proj.Project.Id,
+			UserId:    viewerUser.ID,
+			Kind:      runtime.ResourceKindCanvas,
+			Name:      created.Name,
+			Yaml:      "type: canvas\nrows: []\n",
+			Revision:  created.Revision,
+		})
+		require.NoError(t, err)
+		require.NotEqual(t, created.Revision, edited.Revision)
+		require.Equal(t, triggers, rt.triggers.Load())
+	})
+
+	t.Run("a retried create overwrites the file of the first attempt", func(t *testing.T) {
 		create := func(requestID, yaml string) (*adminv1.SavePersonalFileForUserResponse, error) {
 			return depl.SavePersonalFileForUser(ctx, &adminv1.SavePersonalFileForUserRequest{
 				ProjectId:   proj.Project.Id,
@@ -179,19 +200,16 @@ func TestSavePersonalFileForUser(t *testing.T) {
 		}
 		before := countFiles()
 
-		// The first attempt saves the file, but fails to trigger the parser, so the caller doesn't get its name.
-		rt.failTriggers.Store(true)
-		_, err := create("request-1", "type: canvas\nrows: []\n")
-		rt.failTriggers.Store(false)
-		require.Error(t, err)
-		require.Equal(t, before+1, countFiles())
-
-		// The retry saves its YAML to the same file and triggers the parser.
-		triggers := rt.triggers.Load()
-		res, err := create("request-1", "type: canvas\nrows: []\nmax_width: 1200\n")
+		// The first attempt saves the file, but the caller doesn't get the response, so it retries.
+		first, err := create("request-1", "type: canvas\nrows: []\n")
 		require.NoError(t, err)
 		require.Equal(t, before+1, countFiles())
-		require.Greater(t, rt.triggers.Load(), triggers, "the parser was not triggered")
+
+		// The retry saves its YAML to the same file.
+		res, err := create("request-1", "type: canvas\nrows: []\nmax_width: 1200\n")
+		require.NoError(t, err)
+		require.Equal(t, first.Name, res.Name)
+		require.Equal(t, before+1, countFiles())
 		vf, err := fix.Admin.DB.FindVirtualFile(ctx, proj.Project.Id, "prod", "personal/"+res.Name+".yaml")
 		require.NoError(t, err)
 		require.Contains(t, string(vf.Data), "max_width: 1200")
