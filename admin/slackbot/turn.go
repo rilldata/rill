@@ -511,9 +511,9 @@ func (b *Bot) ProjectsForUser(ctx context.Context, org *database.Organization, u
 	}
 	var projs []*database.Project
 	if orgPerms.ReadProjects {
-		projs, err = b.admin.DB.FindProjectsForOrganization(ctx, org.ID, "", maxProjectChoices*2)
+		projs, err = b.admin.DB.FindProjectsForOrganization(ctx, org.ID, nil, "", maxProjectChoices*2)
 	} else {
-		projs, err = b.admin.DB.FindProjectsForOrgAndUser(ctx, org.ID, userID, true, true, "", maxProjectChoices*2)
+		projs, err = b.admin.DB.FindProjectsForOrgAndUser(ctx, org.ID, userID, true, true, nil, "", maxProjectChoices*2)
 	}
 	if err != nil {
 		return nil, err
