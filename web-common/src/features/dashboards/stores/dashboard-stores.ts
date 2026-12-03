@@ -405,11 +405,19 @@ const metricsViewReducers = {
               }),
             );
 
-      // A level past the last dimension drops to the last one,
+      // The level follows its dimension when rows move.
+      // If that dimension is gone, a level past the last dimension drops to the last one,
       // so a dimension added later doesn't open by itself.
       const expandLevel = exploreState.pivot.expandLevel;
-      if (expandLevel && expandLevel >= dimensions.length) {
-        exploreState.pivot.expandLevel = Math.max(dimensions.length - 1, 0);
+      if (expandLevel) {
+        const levelChip = previousRows[expandLevel];
+        const levelIndex = dimensions.findIndex(
+          (d) => d.id === levelChip?.id && d.type === levelChip?.type,
+        );
+        exploreState.pivot.expandLevel =
+          levelIndex >= 0
+            ? levelIndex
+            : Math.min(expandLevel, Math.max(dimensions.length - 1, 0));
       }
 
       if (exploreState.pivot.sorting.length) {

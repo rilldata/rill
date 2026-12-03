@@ -27,7 +27,7 @@ import type {
 } from "@rilldata/web-common/runtime-client";
 import type { ConnectError } from "@connectrpc/connect";
 import type { CreateQueryResult } from "@tanstack/svelte-query";
-import { type Readable, derived, readable, writable } from "svelte/store";
+import { type Readable, derived, readable } from "svelte/store";
 import {
   createPivotAggregationRowQuery,
   getAxisForDimensions,
@@ -298,23 +298,20 @@ export function queryExpandedRowMeasureValues(
       const queryLimit = (effectiveLimit + 1).toString();
 
       const rowQuery = derived(
-        [
-          writable(expandIndex),
-          getAxisForDimensions(
-            ctx,
-            config,
-            [anchorDimension],
-            sortFilteredMeasureBody,
-            subTableMergedFilters,
-            sortPivotBy,
-            timeRange,
-            queryLimit,
-            "0",
-            true,
-          ),
-        ],
+        getAxisForDimensions(
+          ctx,
+          config,
+          [anchorDimension],
+          sortFilteredMeasureBody,
+          subTableMergedFilters,
+          sortPivotBy,
+          timeRange,
+          queryLimit,
+          "0",
+          true,
+        ),
         (
-          [expandIndex, subRowDimensions],
+          subRowDimensions,
           axisSet: (value: ExpandedRowMeasureValues) => void,
         ) => {
           if (subRowDimensions?.error?.length) {
