@@ -36,16 +36,17 @@ func (b *Bot) ConnectUser(ctx context.Context, req *LinkRequest, user *database.
 		return nil
 	}
 	api := b.client(inst.BotToken)
-	threadTS := req.ThreadTS
-	if threadTS == "" {
-		threadTS = req.MessageTS
-	}
 
 	// In a channel, the app can only read messages that mention it, so it asks to be mentioned again.
 	if req.ChannelType != "im" {
 		text := fmt.Sprintf("You're connected to Rill as %s. Mention me again with your question.", escapeMrkdwn(user.Email))
-		_, err := api.PostEphemeralContext(ctx, req.ChannelID, req.SlackUserID, slack.MsgOptionText(text, false), slack.MsgOptionTS(threadTS))
+		_, err := api.PostEphemeralContext(ctx, req.ChannelID, req.SlackUserID, append([]slack.MsgOption{slack.MsgOptionText(text, false)}, ephemeralThreadOption(req.ThreadTS)...)...)
 		return err
+	}
+
+	threadTS := req.ThreadTS
+	if threadTS == "" {
+		threadTS = req.MessageTS
 	}
 
 	text := fmt.Sprintf("You're connected to Rill as %s. Let me answer your question.", escapeMrkdwn(user.Email))

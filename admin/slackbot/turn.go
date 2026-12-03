@@ -460,8 +460,7 @@ func (t *turn) notice(ctx context.Context, r reply) error {
 		_, err := t.post(ctx, r)
 		return err
 	}
-	opts := append(r.options(), slack.MsgOptionTS(t.threadTS))
-	_, err := t.api.PostEphemeralContext(ctx, t.msg.ChannelID, t.msg.UserID, opts...)
+	_, err := t.api.PostEphemeralContext(ctx, t.msg.ChannelID, t.msg.UserID, append(r.options(), ephemeralThreadOption(t.msg.ThreadTS)...)...)
 	return err
 }
 
@@ -555,4 +554,14 @@ func orgDisplayName(org *database.Organization) string {
 		return org.DisplayName
 	}
 	return org.Name
+}
+
+// ephemeralThreadOption places a message that only one user sees in a channel:
+// in the thread of a message that was posted in a thread, and otherwise in the channel itself.
+// Slack doesn't show that a thread has replies that only one user sees, so one posted in a new thread would go unnoticed.
+func ephemeralThreadOption(threadTS string) []slack.MsgOption {
+	if threadTS == "" {
+		return nil
+	}
+	return []slack.MsgOption{slack.MsgOptionTS(threadTS)}
 }

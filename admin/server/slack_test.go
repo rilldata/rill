@@ -313,8 +313,13 @@ func TestSlackApp(t *testing.T) {
 		// The project's admin connects the channel.
 		_, err := fix.Admin.DB.UpsertSlackUserLink(ctx, &database.UpsertSlackUserLinkOptions{InstallationID: inst.ID, SlackUserID: "U2", UserID: owner.ID})
 		require.NoError(t, err)
+		reply = slackCommand(t, fix, "U2", "C1", "connect sales missing")
+		require.Contains(t, reply.Text, "There's no explore dashboard named `missing` in *sales*")
+		reply = slackCommand(t, fix, "U2", "C1", "connect sales orders_explore")
+		require.Contains(t, reply.Text, "limited to the explore dashboard `orders_explore`")
 		reply = slackCommand(t, fix, "U2", "C1", "connect sales")
 		require.Contains(t, reply.Text, "Connected this channel to *sales*")
+		require.NotContains(t, reply.Text, "limited to")
 		reply = slackCommand(t, fix, "U1", "C1", "status")
 		require.Contains(t, reply.Text, viewer.Email)
 		require.Contains(t, reply.Text, "This channel: connected to *sales*")
@@ -363,6 +368,7 @@ func TestSlackApp(t *testing.T) {
 		require.Len(t, ephemeral, 1)
 		require.Equal(t, "U1", ephemeral[0].Args.Get("user"))
 		require.Contains(t, ephemeral[0].Args.Get("text"), "isn't connected to a Rill project")
+		require.Empty(t, ephemeral[0].Args.Get("thread_ts"), "Slack doesn't show that a new thread has a reply only one user sees, so it's posted in the channel")
 
 		// The user chooses the project for direct messages, and the admin disconnects the channel.
 		reply = slackCommand(t, fix, "U1", "D1", "use sales")
@@ -426,6 +432,10 @@ dimensions:
 measures:
 - name: orders
   expression: count(*)
+`,
+		"dashboards/orders_explore.yaml": `
+type: explore
+metrics_view: orders
 `,
 	} {
 		abs := filepath.Join(repoDir, path)

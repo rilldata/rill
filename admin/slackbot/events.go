@@ -120,20 +120,17 @@ func (b *Bot) enqueue(ctx context.Context, inst *database.SlackInstallation, msg
 		if !errors.As(err, &ratelimit.QuotaExceededError{}) {
 			return err
 		}
+		text := slack.MsgOptionText("You're asking faster than I can answer. Please try again in a minute.", false)
+		api := b.client(inst.BotToken)
+		if msg.ChannelType != "im" {
+			_, err = api.PostEphemeralContext(ctx, msg.ChannelID, msg.UserID, append([]slack.MsgOption{text}, ephemeralThreadOption(msg.ThreadTS)...)...)
+			return err
+		}
 		threadTS := msg.ThreadTS
 		if threadTS == "" {
 			threadTS = msg.TS
 		}
-		opts := []slack.MsgOption{
-			slack.MsgOptionText("You're asking faster than I can answer. Please try again in a minute.", false),
-			slack.MsgOptionTS(threadTS),
-		}
-		api := b.client(inst.BotToken)
-		if msg.ChannelType == "im" {
-			_, _, err = api.PostMessageContext(ctx, msg.ChannelID, opts...)
-		} else {
-			_, err = api.PostEphemeralContext(ctx, msg.ChannelID, msg.UserID, opts...)
-		}
+		_, _, err = api.PostMessageContext(ctx, msg.ChannelID, text, slack.MsgOptionTS(threadTS))
 		return err
 	}
 

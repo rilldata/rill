@@ -6,10 +6,20 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/rilldata/rill/admin/database"
+	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
+	"github.com/rilldata/rill/runtime"
+	"github.com/rilldata/rill/runtime/client"
 	"github.com/slack-go/slack"
+	"go.uber.org/zap"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
+
+// exploreCheckTimeout bounds checking that an explore dashboard exists when connecting a channel, since Slack expects a reply to a command within three seconds.
+const exploreCheckTimeout = 2 * time.Second
 
 // commandHelp describes the app and the /rill command.
 const commandHelp = `*Ask Rill about your data.* Send me a direct message, or mention @Rill in a channel that is connected to a Rill project. Answers use your own access in Rill.
@@ -196,6 +206,13 @@ func (c *command) connect(ctx context.Context, args []string) (*slack.Msg, error
 	var explore string
 	if len(args) == 2 {
 		explore = args[1]
+		found, err := c.exploreExists(ctx, proj, explore)
+		if err != nil {
+			return nil, err
+		}
+		if !found {
+			return commandReply(fmt.Sprintf("There's no explore dashboard named `%s` in *%s*.", escapeMrkdwn(explore), escapeMrkdwn(proj.Name))), nil
+		}
 	}
 	_, err = c.bot.admin.DB.UpsertSlackChannel(ctx, &database.UpsertSlackChannelOptions{
 		InstallationID:    c.inst.ID,
@@ -214,6 +231,45 @@ func (c *command) connect(ctx context.Context, args []string) (*slack.Msg, error
 	}
 	text += ". Mention @Rill with a question to get an answer in a thread; answers use the access of whoever asks. If Rill isn't in the channel yet, add it with `/invite @Rill`."
 	return commandReply(text), nil
+}
+
+// exploreExists reports whether a project has an explore dashboard with the given name that the user can see.
+// It can only check a running deployment, so while the project is hibernated or unreachable it accepts any name.
+func (c *command) exploreExists(ctx context.Context, proj *database.Project, explore string) (bool, error) {
+	if proj.PrimaryDeploymentID == nil {
+		return true, nil
+	}
+	depl, err := c.bot.admin.DB.FindDeployment(ctx, *proj.PrimaryDeploymentID)
+	if err != nil {
+		return false, err
+	}
+	if depl.Status != database.DeploymentStatusRunning || depl.RuntimeHost == "" {
+		return true, nil
+	}
+	jwt, err := c.bot.admin.IssueRuntimeTokenForUser(ctx, proj, depl, c.user.ID, runtimeTokenTTL)
+	if err != nil {
+		return false, err
+	}
+	rt, err := client.New(depl.RuntimeHost, jwt)
+	if err != nil {
+		return false, err
+	}
+	defer rt.Close()
+	ctx, cancel := context.WithTimeout(ctx, exploreCheckTimeout)
+	defer cancel()
+	_, err = rt.GetResource(ctx, &runtimev1.GetResourceRequest{
+		InstanceId: depl.RuntimeInstanceID,
+		Name:       &runtimev1.ResourceName{Kind: runtime.ResourceKindExplore, Name: explore},
+	})
+	switch status.Code(err) {
+	case codes.OK:
+		return true, nil
+	case codes.NotFound, codes.PermissionDenied:
+		return false, nil
+	default:
+		c.bot.logger.Warn("failed to check slack channel explore", zap.String("project_id", proj.ID), zap.Error(err))
+		return true, nil
+	}
 }
 
 func (c *command) disconnect(ctx context.Context) (*slack.Msg, error) {
