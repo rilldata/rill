@@ -43,8 +43,9 @@ var defaultFeatureFlags = map[string]string{
 	"two_tiered_navigation": "false",
 	// Controls visibility of the RillTime syntax range picker
 	"rill_time": "true",
-	// Controls visibility of the public URL sharing option in dashboards
-	"hide_public_url": "{{.user.embed}}",
+	// Controls whether public URLs can be created for the project's dashboards.
+	// When false, the Share option is hidden and the admin service refuses new public URLs; existing ones keep working.
+	"public_url": "true",
 	// TODO: more info
 	"export_header": "false",
 	// Controls visibility of alert creation functionality
@@ -141,6 +142,17 @@ func ResolveFeatureFlags(inst *drivers.Instance, userAttributes map[string]any, 
 	}
 	if disabled, _ := strconv.ParseBool(inst.Annotations[CloudEditingDisabledAnnotation]); disabled {
 		featureFlags[cloudEditingKey] = false
+	}
+
+	// hide_public_url is the earlier, inverted form of public_url, so a project that sets it keeps public URLs off.
+	hidePublicURLKey := "hide_public_url"
+	publicURLKey := "public_url"
+	if camelCase {
+		hidePublicURLKey = "hidePublicUrl"
+		publicURLKey = "publicUrl"
+	}
+	if featureFlags[hidePublicURLKey] {
+		featureFlags[publicURLKey] = false
 	}
 
 	// Apply feature flag dependencies:

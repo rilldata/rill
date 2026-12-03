@@ -6,6 +6,9 @@ import type {
 import { getColumnDefForPivot } from "@rilldata/web-common/features/dashboards/pivot/pivot-column-definition";
 import {
   LOADING_CELL,
+  PIVOT_ROW_HEADER_KEY,
+  PIVOT_ROW_MEASURE_KEY,
+  PIVOT_ROW_TOTAL_KEY,
   SHOW_MORE_BUTTON,
 } from "@rilldata/web-common/features/dashboards/pivot/pivot-constants";
 import { WorkbookColumnType } from "@rilldata/web-common/proto/gen/rill/runtime/v1/workbook_pb";
@@ -396,6 +399,91 @@ describe("flattenPivotData", () => {
       "Mobile / Impressions",
       "Mobile / CTR",
     ]);
+  });
+
+  it("exports measures on rows with their labels in the row header and number columns", () => {
+    const rowsConfig = config({
+      measuresOnRows: true,
+      colDimensionNames: ["device"],
+      pivot: {
+        expanded: {},
+        measureFormatting: {
+          impressions: { mode: "heatmap", scheme: "greens" },
+        },
+      } as unknown as PivotDataStoreConfig["pivot"],
+    });
+    const measureRow = (
+      measure: string,
+      total: number,
+      cells: [number, number],
+    ): PivotDataRow => ({
+      country: measure,
+      [PIVOT_ROW_HEADER_KEY]: measure,
+      [PIVOT_ROW_MEASURE_KEY]: measure,
+      [PIVOT_ROW_TOTAL_KEY]: total,
+      c0v0m0: cells[0],
+      c0v1m0: cells[1],
+    });
+    const table = flattenPivotData(
+      state(
+        getColumnDefForPivot(
+          rowsConfig,
+          { device: ["Mobile", "Desktop"] },
+          { c0v0m0: 1, c0v1m0: 1 },
+        ),
+        [
+          {
+            country: "US",
+            [PIVOT_ROW_HEADER_KEY]: "US",
+            subRows: [
+              measureRow("impressions", 30, [10, 20]),
+              measureRow("ctr", 0.25, [0.2, 0.3]),
+            ],
+          },
+        ],
+      ),
+      rowsConfig,
+    );
+
+    // The rows of the last row dimension show their measure rows without being expanded, as in the table.
+    // The measure rows show the measures' labels, and the dimension rows above them their values alone.
+    expect(table.rows).toStrictEqual([
+      ["US", null, null, null],
+      ["Impressions", 30, 10, 20],
+      ["CTR", 0.25, 0.2, 0.3],
+    ]);
+    // A value column holds a different measure in every row, so it is a number column without a measure's format.
+    expect(
+      table.columns.map(({ name, displayName, type }) => ({
+        name,
+        displayName,
+        type,
+      })),
+    ).toStrictEqual([
+      {
+        name: PIVOT_ROW_HEADER_KEY,
+        displayName: "Country > Measures",
+        type: WorkbookColumnType.STRING,
+      },
+      {
+        name: PIVOT_ROW_TOTAL_KEY,
+        displayName: "Total",
+        type: WorkbookColumnType.NUMBER,
+      },
+      {
+        name: "c0v0m0",
+        displayName: "Mobile",
+        type: WorkbookColumnType.NUMBER,
+      },
+      {
+        name: "c0v1m0",
+        displayName: "Desktop",
+        type: WorkbookColumnType.NUMBER,
+      },
+    ]);
+    // Conditional formats color a measure's columns, and here the measures are rows.
+    expect(table.conditionalFormats).toEqual([]);
+    expect(table.totals).toBeUndefined();
   });
 
   it("labels nested time row headers and types flat time columns", () => {

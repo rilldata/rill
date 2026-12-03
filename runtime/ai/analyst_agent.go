@@ -205,6 +205,10 @@ func (t *AnalystAgent) Handler(ctx context.Context, args *AnalystAgentArgs) (*An
 	tools := []string{}
 	if args.Explore == "" {
 		tools = append(tools, ListMetricsViewsName, GetMetricsViewName, GetCanvasName)
+	} else {
+		// The definition of the explore's metrics view is pre-loaded above, but a large one comes back in a compact form,
+		// so the agent needs the tool to get the full definition of specific fields.
+		tools = append(tools, GetMetricsViewName)
 	}
 	tools = append(tools, QueryMetricsViewSummaryName, QueryMetricsViewName, ClickUIName)
 	if !args.DisableCharts {

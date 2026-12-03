@@ -6,6 +6,10 @@ import { dedupePivotChips } from "@rilldata/web-common/features/dashboards/pivot
 import { fromPivotFormattingParam } from "@rilldata/web-common/features/dashboards/pivot/pivot-formatting-param";
 import { pivotHasSortField } from "@rilldata/web-common/features/dashboards/pivot/pivot-sorting";
 import {
+  flattenPivotChips,
+  placePivotRows,
+} from "@rilldata/web-common/features/dashboards/pivot/pivot-utils";
+import {
   PIVOT_TIME_COLUMN_ORDERS,
   PIVOT_TOTALS_ROW_POSITIONS,
   type PivotChipData,
@@ -698,10 +702,11 @@ function fromPivotUrlParams(
 
   const isTimeEntry = (entry: string) =>
     Object.hasOwn(FromURLParamTimeDimensionMap, entry);
+  // Measures in the rows put the measures on rows
   const rowChips = getChips(
     ExploreStateURLParams.PivotRows,
     "pivot row",
-    (r) => dimensions.has(r) || isTimeEntry(r),
+    (r) => dimensions.has(r) || measures.has(r) || isTimeEntry(r),
   );
   const colChips = getChips(
     ExploreStateURLParams.PivotColumns,
@@ -710,10 +715,10 @@ function fromPivotUrlParams(
   );
   // A field listed twice, or in both zones, is dropped: the drop zones key
   // their chips by id, so a repeat is a keyed-each error that breaks the view.
-  pivot.rows = dedupePivotChips(rowChips);
-  pivot.columns = dedupePivotChips(
+  const uniqueRowChips = dedupePivotChips(rowChips);
+  const uniqueColChips = dedupePivotChips(
     colChips,
-    pivot.rows.map((chip) => chip.id),
+    uniqueRowChips.map((chip) => chip.id),
   );
 
   const tableMode = searchParams.get(ExploreStateURLParams.PivotTableMode);
@@ -723,6 +728,20 @@ function fromPivotUrlParams(
     } else {
       errors.push(getSingleFieldError("pivot table mode", tableMode));
     }
+  }
+
+  // A flat table has no rows: its fields are all columns, in the order that
+  // switching to Flat in the toolbar gives them. In a nested table a measure in
+  // the rows puts the measures on rows, and the rest of the measures follow it
+  // there, as when dragging a chip.
+  if (pivot.tableMode === "flat") {
+    pivot.rows = [];
+    pivot.columns = flattenPivotChips(uniqueRowChips, uniqueColChips);
+  } else {
+    ({ rows: pivot.rows, columns: pivot.columns } = placePivotRows(
+      uniqueRowChips,
+      uniqueColChips,
+    ));
   }
 
   const sortBy = searchParams.get(ExploreStateURLParams.SortBy);

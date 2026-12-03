@@ -22,7 +22,6 @@ import {
   type PivotDashboardContext,
   type PivotDataStoreConfig,
   type PivotState,
-  type PivotTimeConfig,
 } from "@rilldata/web-common/features/dashboards/pivot/types";
 import { createAndExpression } from "@rilldata/web-common/features/dashboards/stores/filter-utils";
 import type { TimeAndFilterStore } from "@rilldata/web-common/features/dashboards/time-controls/time-control-store";
@@ -109,8 +108,6 @@ export function clearTableCache(componentName?: string) {
     },
   );
 }
-let lastKey: string | undefined = undefined;
-
 export function createPivotConfig(
   canvas: CanvasEntity,
   // The exact-selection surface of the component; see `canvasExactSurface`.
@@ -121,6 +118,10 @@ export function createPivotConfig(
   selfFilteredDimensions?: Readable<Set<string>>,
 ): Readable<PivotDataStoreConfig> {
   const selfFilteredStore = selfFilteredDimensions ?? readable(null);
+  // The key of the config this component last built. Each component keeps its
+  // own: a key shared by the tables of a canvas would differ on every rebuild
+  // (as on each canvas refresh), resetting the paging of every scrolled table.
+  let lastKey: string | undefined;
 
   return derived(
     [
@@ -162,71 +163,66 @@ export function createPivotConfig(
         queryWhere = excludeOwnDimensionFilters(where, [...$selfFiltered]);
       }
 
-      return "columns" in $tableSpec
-        ? processFlat(
-            $tableSpec,
-            $pivotState,
-            queryWhere,
-            metricsView,
-            $timeAndFilterStore,
-            comparisonTimeRange,
-            pivotState,
-            timeRange,
-            ready,
-            selectedExact,
-          )
-        : processPivot(
-            $tableSpec,
-            $pivotState,
-            queryWhere,
-            metricsView,
-            $timeAndFilterStore,
-            comparisonTimeRange,
-            pivotState,
-            timeRange,
-            ready,
-            selectedExact,
-          );
+      const config =
+        "columns" in $tableSpec
+          ? processFlat(
+              $tableSpec,
+              $pivotState,
+              queryWhere,
+              metricsView,
+              $timeAndFilterStore,
+              comparisonTimeRange,
+              timeRange,
+              ready,
+              selectedExact,
+            )
+          : processPivot(
+              $tableSpec,
+              $pivotState,
+              queryWhere,
+              metricsView,
+              $timeAndFilterStore,
+              comparisonTimeRange,
+              timeRange,
+              ready,
+              selectedExact,
+            );
+
+      // A changed config starts the rows from the first page again.
+      const currentKey = getPivotConfigKey(config);
+      if (lastKey !== currentKey) {
+        lastKey = currentKey;
+        if (config.pivot.rowPage !== 1) {
+          pivotState.update((state) => ({
+            ...state,
+            rowPage: 1,
+          }));
+          config.pivot.rowPage = 1;
+        }
+      }
+
+      return config;
     },
   );
 }
 
-export function processPivot(
+function processPivot(
   $tableSpec: PivotSpec,
   $pivotState: PivotState,
   where: V1Expression | undefined,
   metricsView: V1MetricsViewSpec | undefined,
   $timeAndFilterStore: TimeAndFilterStore,
   comparisonTimeRange: V1TimeRange | undefined,
-  pivotState: Writable<PivotState>,
   timeRange: V1TimeRange,
   ready: boolean,
   selectedExact: ReadonlySet<string> = new Set(),
 ) {
-  if (!$tableSpec) {
-    return {
-      ready: false,
-      measureNames: [],
-      rowDimensionNames: [],
-      colDimensionNames: [],
-      allMeasures: [],
-      allDimensions: [],
-      whereFilter: where ?? createAndExpression([]),
-      pivot: $pivotState,
-      time: {} as PivotTimeConfig,
-      comparisonTime: undefined,
-      enableComparison: false,
-      searchText: "",
-      isFlat: false,
-    };
-  }
-
   const enableComparison =
     canEnablePivotComparison($pivotState, comparisonTimeRange?.start) &&
     $timeAndFilterStore.showTimeComparison;
   const pivot = withoutStaleComparisonSort($pivotState, enableComparison);
 
-  const ephemeralMeasures = ephemeralSpecsToDefs($tableSpec?.adhoc_measures);
+  const ephemeralMeasures = ephemeralSpecsToDefs($tableSpec.adhoc_measures);
   const ephemeralMeasureNames = ephemeralMeasureNameSet(ephemeralMeasures);
 
   // Per-field label and format overrides are applied to the metrics view
@@ -237,7 +233,7 @@ export function processPivot(
     $tableSpec,
   );
 
-  const baseMeasureNames = fieldNames($tableSpec?.measures);
+  const baseMeasureNames = fieldNames($tableSpec.measures);
   const exactMeasures = canvasExactRequestNames(
     baseMeasureNames,
     selectedExact,
@@ -257,14 +253,15 @@ export function processPivot(
       }
       return group;
     }),
-    rowDimensionNames: fieldNames($tableSpec?.row_dimensions),
-    colDimensionNames: fieldNames($tableSpec?.col_dimensions),
+    rowDimensionNames: fieldNames($tableSpec.row_dimensions),
+    colDimensionNames: fieldNames($tableSpec.col_dimensions),
     allMeasures: fields.measures,
     ephemeralMeasures,
     allDimensions: fields.dimensions,
     whereFilter: where ?? createAndExpression([]),
     searchText: "",
     isFlat: false,
+    measuresOnRows: $tableSpec.measures_on === "rows",
     pivot,
     enableComparison,
     comparisonTime: {
@@ -279,55 +276,22 @@ export function processPivot(
     },
   };
 
-  const currentKey = getPivotConfigKey(config);
-
-  if (lastKey !== currentKey) {
-    // Reset rowPage when pivot config changes
-    lastKey = currentKey;
-    if (config.pivot.rowPage !== 1) {
-      pivotState.update((state) => ({
-        ...state,
-        rowPage: 1,
-      }));
-      config.pivot.rowPage = 1;
-    }
-  }
-
   return config;
 }
 
-export function processFlat(
+function processFlat(
   $tableSpec: TableSpec,
   $pivotState: PivotState,
   where: V1Expression | undefined,
   metricsView: V1MetricsViewSpec | undefined,
   $timeAndFilterStore: TimeAndFilterStore,
   comparisonTimeRange: V1TimeRange | undefined,
-  pivotState: Writable<PivotState>,
   timeRange: V1TimeRange,
   ready: boolean,
   selectedExact: ReadonlySet<string> = new Set(),
 ) {
-  if (!$tableSpec) {
-    return {
-      ready: false,
-      measureNames: [],
-      rowDimensionNames: [],
-      colDimensionNames: [],
-      allMeasures: [],
-      allDimensions: [],
-      whereFilter: where ?? createAndExpression([]),
-      pivot: $pivotState,
-      time: {} as PivotTimeConfig,
-      comparisonTime: undefined,
-      enableComparison: false,
-      searchText: "",
-      isFlat: true,
-    };
-  }
-
-  const columns = fieldNames($tableSpec?.columns);
-  const ephemeralMeasures = ephemeralSpecsToDefs($tableSpec?.adhoc_measures);
+  const columns = fieldNames($tableSpec.columns);
+  const ephemeralMeasures = ephemeralSpecsToDefs($tableSpec.adhoc_measures);
   const ephemeralMeasureNames = ephemeralMeasureNameSet(ephemeralMeasures);
   const allMeasureNames = [
     ...(metricsView?.measures?.map((m) => m.name as string) || []),
@@ -387,20 +351,6 @@ export function processFlat(
       timeDimension: metricsView?.timeDimension || "",
     },
   };
-
-  const currentKey = getPivotConfigKey(config);
-
-  if (lastKey !== currentKey) {
-    // Reset rowPage when pivot config changes
-    lastKey = currentKey;
-    if (config.pivot.rowPage !== 1) {
-      pivotState.update((state) => ({
-        ...state,
-        rowPage: 1,
-      }));
-      config.pivot.rowPage = 1;
-    }
-  }
 
   return config;
 }
