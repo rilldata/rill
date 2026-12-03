@@ -210,8 +210,29 @@ func (e *Executor) executePivotExport(ctx context.Context, ast *metricsview.AST,
 			alias = unpivotAlias
 		}
 
+		// With measures on rows and pivoted dimensions, the measure column takes a name none of the pivoted columns has.
+		// The pivoted columns are named by the pivoted values, so their names are read from the data first.
+		var pivotedColumns []string
+		if pivot.measuresOnRows && len(pivot.on) > 0 {
+			b := &strings.Builder{}
+			b.WriteString("(")
+			if err := pivot.writePivot(b, ast, alias); err != nil {
+				return err
+			}
+			b.WriteString(")")
+			types, err := e.pivotColumnTypes(wrappedCtx, olap, b.String())
+			if err != nil {
+				return err
+			}
+			for name := range types {
+				if !slices.Contains(pivot.keep, name) && name != pivotMeasureKeyColumn && name != pivotMeasureOrderColumn {
+					pivotedColumns = append(pivotedColumns, name)
+				}
+			}
+		}
+
 		// Build the PIVOT query
-		pivotSQL, err := pivot.SQL(ast, alias)
+		pivotSQL, err := pivot.SQL(ast, alias, pivotedColumns)
 		if err != nil {
 			return err
 		}
@@ -298,10 +319,10 @@ func (e *Executor) checkPivotColumns(ctx context.Context, olap drivers.OLAPStore
 	return nil
 }
 
-// pivotColumnTypes returns the types of the columns of the data staged in tableName, by column name.
-func (e *Executor) pivotColumnTypes(ctx context.Context, olap drivers.OLAPStore, tableName string) (map[string]runtimev1.Type_Code, error) {
+// pivotColumnTypes returns the types of the columns of a staged table, or of a parenthesized query over one, by column name.
+func (e *Executor) pivotColumnTypes(ctx context.Context, olap drivers.OLAPStore, from string) (map[string]runtimev1.Type_Code, error) {
 	res, err := olap.Query(ctx, &drivers.Statement{
-		Query:           fmt.Sprintf("SELECT * FROM %s LIMIT 0", tableName),
+		Query:           fmt.Sprintf("SELECT * FROM %s LIMIT 0", from),
 		QueryAttributes: e.queryAttributes,
 	})
 	if err != nil {
@@ -568,7 +589,8 @@ func (a *pivotAST) slotCast(slot pivotSlot, types map[string]runtimev1.Type_Code
 // SQL generates a query that outputs a pivoted table based on the pivot config and data in the underlying query.
 // The underlyingAlias must be an alias for a table that holds the data produced by underlyingAST.SQL(),
 // or by unpivotSQL when measures are on rows.
-func (a *pivotAST) SQL(underlyingAST *metricsview.AST, underlyingAlias string) (string, error) {
+// With measures on rows, pivotedColumns holds the names of the pivoted columns, which the measure column's name avoids.
+func (a *pivotAST) SQL(underlyingAST *metricsview.AST, underlyingAlias string, pivotedColumns []string) (string, error) {
 	if !a.dialect.CanPivot() {
 		return "", fmt.Errorf("pivot queries not supported for dialect %q", a.dialect.String())
 	}
@@ -586,31 +608,18 @@ func (a *pivotAST) SQL(underlyingAST *metricsview.AST, underlyingAlias string) (
 	wrap := a.measuresOnRows || (a.useDisplayNames && len(a.keep) > 0)
 	if wrap {
 		b.WriteString("SELECT ")
+		keepNames, err := a.writeKeepColumns(b, underlyingAST)
+		if err != nil {
+			return "", err
+		}
 		excluded := make([]string, 0, len(a.keep)+2)
 		if a.measuresOnRows {
+			a.writeMeasureColumn(b, append(keepNames, pivotedColumns...))
+			b.WriteString(", ")
 			excluded = append(excluded, a.dialect.EscapeIdentifier(pivotMeasureKeyColumn), a.dialect.EscapeIdentifier(pivotMeasureOrderColumn))
 		}
-		keepNames := make([]string, 0, len(a.keep))
 		for _, fn := range a.keep {
-			f, ok := findField(fn, underlyingAST.Root.DimFields)
-			if !ok {
-				return "", fmt.Errorf("pivot keep dimension %q not found in underlying query", fn)
-			}
-
-			name := f.Name
-			b.WriteString(a.dialect.EscapeIdentifier(f.Name))
-			if a.useDisplayNames && f.DisplayName != "" {
-				name = a.dialect.SanitizeDisplayName(f.DisplayName)
-				b.WriteString(" AS ")
-				b.WriteString(a.dialect.EscapeAlias(name))
-			}
-			b.WriteString(", ")
-			keepNames = append(keepNames, name)
-			excluded = append(excluded, a.dialect.EscapeIdentifier(f.Name))
-		}
-		if a.measuresOnRows {
-			a.writeMeasureColumn(b, keepNames)
-			b.WriteString(", ")
+			excluded = append(excluded, a.dialect.EscapeIdentifier(fn))
 		}
 
 		b.WriteString("* EXCLUDE (")
@@ -618,7 +627,20 @@ func (a *pivotAST) SQL(underlyingAST *metricsview.AST, underlyingAlias string) (
 		b.WriteString(") FROM (")
 	}
 
-	// Build a PIVOT query like: PIVOT (<underlyingSQL>) ON <dimensions> USING <measures> ORDER BY <sort> LIMIT <limit> OFFSET <offset>
+	if err := a.writePivot(b, underlyingAST, underlyingAlias); err != nil {
+		return "", err
+	}
+	a.writeOrderByLimitOffset(b, "")
+
+	if wrap {
+		b.WriteString(")")
+	}
+
+	return b.String(), nil
+}
+
+// writePivot writes a PIVOT query like: PIVOT <underlyingAlias> ON <dimensions> USING <measures>.
+func (a *pivotAST) writePivot(b *strings.Builder, underlyingAST *metricsview.AST, underlyingAlias string) error {
 	b.WriteString("PIVOT ")
 	b.WriteString(underlyingAlias)
 	b.WriteString(" ON ")
@@ -651,7 +673,7 @@ func (a *pivotAST) SQL(underlyingAST *metricsview.AST, underlyingAlias string) (
 		for i, fn := range a.using {
 			f, ok := findField(fn, underlyingAST.Root.MeasureFields)
 			if !ok {
-				return "", fmt.Errorf("pivot using measure %q not found in underlying query", fn)
+				return fmt.Errorf("pivot using measure %q not found in underlying query", fn)
 			}
 
 			if i > 0 {
@@ -668,43 +690,27 @@ func (a *pivotAST) SQL(underlyingAST *metricsview.AST, underlyingAlias string) (
 			}
 		}
 	}
-
-	a.writeOrderByLimitOffset(b, "")
-
-	if wrap {
-		b.WriteString(")")
-	}
-
-	return b.String(), nil
+	return nil
 }
 
 // flatSQL generates the query for measures on rows without pivoted dimensions, where the unpivoted data is already the result:
 // the kept dimensions, the measure column and the slots as columns, one row per kept dimension values and measure group.
+// The measure and slot columns take names the columns before them don't have.
 func (a *pivotAST) flatSQL(underlyingAST *metricsview.AST, underlyingAlias string) (string, error) {
 	b := &strings.Builder{}
 	b.WriteString("SELECT ")
-	keepNames := make([]string, 0, len(a.keep))
-	for _, fn := range a.keep {
-		f, ok := findField(fn, underlyingAST.Root.DimFields)
-		if !ok {
-			return "", fmt.Errorf("pivot keep dimension %q not found in underlying query", fn)
-		}
-		name := f.Name
-		b.WriteString(a.dialect.EscapeIdentifier(f.Name))
-		if a.useDisplayNames && f.DisplayName != "" {
-			name = a.dialect.SanitizeDisplayName(f.DisplayName)
-			b.WriteString(" AS ")
-			b.WriteString(a.dialect.EscapeAlias(name))
-		}
-		b.WriteString(", ")
-		keepNames = append(keepNames, name)
+	names, err := a.writeKeepColumns(b, underlyingAST)
+	if err != nil {
+		return "", err
 	}
-	a.writeMeasureColumn(b, keepNames)
+	names = append(names, a.writeMeasureColumn(b, names))
 	for _, slot := range pivotSlots(a.measureGroups) {
+		name := uniqueName(a.slotAlias(slot), names)
+		names = append(names, name)
 		b.WriteString(", ")
 		b.WriteString(a.dialect.EscapeIdentifier(slot.name))
 		b.WriteString(" AS ")
-		b.WriteString(a.dialect.EscapeAlias(a.slotAlias(slot)))
+		b.WriteString(a.dialect.EscapeAlias(name))
 	}
 	b.WriteString(" FROM ")
 	b.WriteString(underlyingAlias)
@@ -714,21 +720,40 @@ func (a *pivotAST) flatSQL(underlyingAST *metricsview.AST, underlyingAlias strin
 	return b.String(), nil
 }
 
-// writeMeasureColumn writes the measure column of a pivot with measures on rows, named "measure", or "Measure" with display names.
-// A number is appended to the name while it matches one of the kept dimensions' output names,
-// compared case-insensitively like DuckDB identifiers, so the output never has two columns of the same name.
-func (a *pivotAST) writeMeasureColumn(b *strings.Builder, keepNames []string) {
-	base := "measure"
+// writeKeepColumns writes the kept dimensions, each followed by a comma, and returns their names in the output:
+// the dimension names, or the display names when the pivot uses them.
+func (a *pivotAST) writeKeepColumns(b *strings.Builder, underlyingAST *metricsview.AST) ([]string, error) {
+	names := make([]string, 0, len(a.keep))
+	for _, fn := range a.keep {
+		f, ok := findField(fn, underlyingAST.Root.DimFields)
+		if !ok {
+			return nil, fmt.Errorf("pivot keep dimension %q not found in underlying query", fn)
+		}
+		name := f.Name
+		b.WriteString(a.dialect.EscapeIdentifier(f.Name))
+		if a.useDisplayNames && f.DisplayName != "" {
+			name = a.dialect.SanitizeDisplayName(f.DisplayName)
+			b.WriteString(" AS ")
+			b.WriteString(a.dialect.EscapeAlias(name))
+		}
+		b.WriteString(", ")
+		names = append(names, name)
+	}
+	return names, nil
+}
+
+// writeMeasureColumn writes the measure column of a pivot with measures on rows and returns its name:
+// "measure", or "Measure" with display names, made unique among the taken names (see uniqueName).
+func (a *pivotAST) writeMeasureColumn(b *strings.Builder, taken []string) string {
+	name := "measure"
 	if a.useDisplayNames {
-		base = "Measure"
+		name = "Measure"
 	}
-	name := base
-	for i := 2; slices.ContainsFunc(keepNames, func(n string) bool { return strings.EqualFold(n, name) }); i++ {
-		name = fmt.Sprintf("%s_%d", base, i)
-	}
+	name = uniqueName(name, taken)
 	b.WriteString(a.dialect.EscapeIdentifier(pivotMeasureKeyColumn))
 	b.WriteString(" AS ")
 	b.WriteString(a.dialect.EscapeAlias(name))
+	return name
 }
 
 // writeOrderByLimitOffset writes the ORDER BY, LIMIT and OFFSET clauses of the pivot query.
@@ -818,4 +843,14 @@ func findField(n string, fs []metricsview.FieldNode) (metricsview.FieldNode, boo
 		}
 	}
 	return metricsview.FieldNode{}, false
+}
+
+// uniqueName returns name, with a number appended while it matches one of the taken names.
+// Names are compared case-insensitively, like DuckDB identifiers, so an output never has two columns of the same name.
+func uniqueName(name string, taken []string) string {
+	unique := name
+	for i := 2; slices.ContainsFunc(taken, func(n string) bool { return strings.EqualFold(n, unique) }); i++ {
+		unique = fmt.Sprintf("%s_%d", name, i)
+	}
+	return unique
 }

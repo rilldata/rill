@@ -1169,13 +1169,14 @@ func TestMetricsViewsAggregation_pivot_measures_on_rows_without_pivot_on(t *test
 }
 
 func TestMetricsViewsAggregation_pivot_measures_on_rows_export(t *testing.T) {
-	// A dimension named and labeled like the measure column, and an integer beyond 2^53, which a DOUBLE would round.
+	// Dimensions labeled like the generated Measure and Value columns, a category value named like the Measure column,
+	// an integer beyond 2^53, which a DOUBLE would round, and an interactive row cap.
 	rt, instanceID := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{
 		Files: map[string]string{
 			"rill.yaml": "",
 			"models/events.sql": `
 SELECT * FROM (VALUES
-  ('a', TIMESTAMP '2022-01-01', 9007199254740993::BIGINT),
+  ('Measure', TIMESTAMP '2022-01-01', 9007199254740993::BIGINT),
   ('b', TIMESTAMP '2022-02-01', 1::BIGINT)
 ) t(measure, ts, big)
 `,
@@ -1188,6 +1189,9 @@ dimensions:
   - name: measure
     display_name: Measure
     column: measure
+  - name: value
+    display_name: Value
+    column: measure
 measures:
   - name: big_max
     display_name: Big max
@@ -1197,26 +1201,31 @@ measures:
     expression: COUNT(*)
 `,
 		},
+		Variables: map[string]string{
+			"rill.interactive_sql_row_limit": "3",
+		},
 	})
 	testruntime.RequireReconcileState(t, rt, instanceID, 3, 0, 0)
 
-	export := func(pivotOn []string) string {
-		dims := []*runtimev1.MetricsViewAggregationDimension{{Name: "measure"}}
-		if len(pivotOn) > 0 {
-			dims = append(dims, &runtimev1.MetricsViewAggregationDimension{Name: "ts", TimeGrain: runtimev1.TimeGrain_TIME_GRAIN_MONTH})
-		}
-		q := &queries.MetricsViewAggregation{
+	category := &runtimev1.MetricsViewAggregationDimension{Name: "measure"}
+	label := &runtimev1.MetricsViewAggregationDimension{Name: "value"}
+	month := &runtimev1.MetricsViewAggregationDimension{Name: "ts", TimeGrain: runtimev1.TimeGrain_TIME_GRAIN_MONTH}
+	byCategory := []*runtimev1.MetricsViewAggregationSort{{Name: "measure"}}
+	newQuery := func(dims []*runtimev1.MetricsViewAggregationDimension, pivotOn []string, sort []*runtimev1.MetricsViewAggregationSort) *queries.MetricsViewAggregation {
+		return &queries.MetricsViewAggregation{
 			MetricsViewName: "events_metrics",
 			Dimensions:      dims,
 			Measures: []*runtimev1.MetricsViewAggregationMeasure{
 				{Name: "big_max"},
 				{Name: "records"},
 			},
-			Sort:                []*runtimev1.MetricsViewAggregationSort{{Name: "measure"}},
+			Sort:                sort,
 			PivotOn:             pivotOn,
 			PivotMeasuresOnRows: true,
 			SecurityClaims:      testClaims(),
 		}
+	}
+	export := func(q *queries.MetricsViewAggregation) string {
 		var buf bytes.Buffer
 		err := q.Export(t.Context(), rt, instanceID, &buf, &runtime.ExportOptions{
 			Format:       runtimev1.ExportFormat_EXPORT_FORMAT_CSV,
@@ -1226,19 +1235,34 @@ measures:
 		return buf.String()
 	}
 
-	// The dimension keeps its own values and name, the measure column after it takes another name, and the integer stays exact.
-	require.Equal(t, `Measure,Measure_2,Value
-a,Big max,9007199254740993
-a,Records,1
-b,Big max,1
-b,Records,1
-`, export(nil))
+	// The dimensions keep their values and names, the generated columns after them take others, and the integer stays exact.
+	require.Equal(t, `Measure,Value,Measure_2,Value_2
+Measure,Measure,Big max,9007199254740993
+Measure,Measure,Records,1
+b,b,Big max,1
+b,b,Records,1
+`, export(newQuery([]*runtimev1.MetricsViewAggregationDimension{category, label}, nil, byCategory)))
 
-	csv := export([]string{"ts"})
+	csv := export(newQuery([]*runtimev1.MetricsViewAggregationDimension{category, month}, []string{"ts"}, byCategory))
 	lines := strings.Split(strings.TrimSpace(csv), "\n")
 	require.Len(t, lines, 5, csv)
 	require.True(t, strings.HasPrefix(lines[0], "Measure,Measure_2,"), csv)
-	require.Equal(t, []string{"a,Big max,9007199254740993,", "a,Records,1,", "b,Big max,,1", "b,Records,,1"}, lines[1:], csv)
+	require.Equal(t, []string{"Measure,Big max,9007199254740993,", "Measure,Records,1,", "b,Big max,,1", "b,Records,,1"}, lines[1:], csv)
+
+	// The pivoted columns are named by the category values, and the measure column avoids those names too.
+	require.Equal(t, `Measure_2,Measure,b
+Big max,9007199254740993,1
+Records,1,1
+`, export(newQuery([]*runtimev1.MetricsViewAggregationDimension{category}, []string{"measure"}, nil)))
+
+	// An interactive limit counts categories, each two rows with two measures, against the cap of 3 rows.
+	interactive := func(limit int64) error {
+		q := newQuery([]*runtimev1.MetricsViewAggregationDimension{category}, nil, byCategory)
+		q.Limit = &limit
+		return q.Resolve(t.Context(), rt, instanceID, 0)
+	}
+	require.NoError(t, interactive(1))
+	require.ErrorContains(t, interactive(2), "query limit of 4 rows exceeds the system cap of 3 rows")
 }
 
 func TestMetricsViewsAggregation_pivot_2_measures(t *testing.T) {
