@@ -1600,6 +1600,24 @@ func TestControllerRestartIsNotFatal(t *testing.T) {
 	}
 }
 
+// TestControllerAfterRestart checks that once a restart is requested, the runtime hands out the new controller rather than the one being closed.
+func TestControllerAfterRestart(t *testing.T) {
+	rt, id := testruntime.NewInstance(t)
+	ctx := t.Context()
+
+	inst, err := rt.Instance(ctx, id)
+	require.NoError(t, err)
+	prev, err := rt.Controller(ctx, id)
+	require.NoError(t, err)
+	require.NoError(t, rt.EditInstance(ctx, inst, true))
+
+	ctrl, err := rt.Controller(ctx, id)
+	require.NoError(t, err)
+	require.NotSame(t, prev, ctrl)
+	_, err = ctrl.Get(ctx, runtime.GlobalProjectParserName, false)
+	require.NoError(t, err)
+}
+
 // hangingReconciler wraps a reconciler and makes reconciles for resources named "hang" block forever, ignoring cancellation.
 type hangingReconciler struct {
 	runtime.Reconciler

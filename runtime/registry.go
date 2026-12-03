@@ -452,6 +452,12 @@ func (r *registryCache) restartController(iwc *instanceWithController) {
 	if iwc.running {
 		iwc.reopen = true
 		iwc.cancel()
+		// Callers that get the controller from now on wait for the new one, rather than getting the one being closed.
+		// The goroutine below closes the new readyCh once the new controller is ready.
+		if iwc.ready {
+			iwc.ready = false
+			iwc.readyCh = make(chan struct{})
+		}
 		return
 	}
 
