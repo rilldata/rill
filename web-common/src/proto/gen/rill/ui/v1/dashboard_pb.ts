@@ -275,6 +275,13 @@ export class DashboardState extends Message<DashboardState> {
   pivotTotalsRowPosition?: DashboardState_PivotTotalsRowPosition;
 
   /**
+   * Order of the time values pivoted into columns (oldest first by default, or newest first).
+   *
+   * @generated from field: optional rill.ui.v1.DashboardState.PivotTimeColumnOrder pivot_time_column_order = 47;
+   */
+  pivotTimeColumnOrder?: DashboardState_PivotTimeColumnOrder;
+
+  /**
    * List of all dimensions selected for rows
    *
    * @generated from field: repeated rill.ui.v1.PivotElement pivot_row_all_dimensions = 35;
@@ -351,6 +358,7 @@ export class DashboardState extends Message<DashboardState> {
     { no: 42, name: "pivot_show_totals_column", kind: "scalar", T: 8 /* ScalarType.BOOL */, opt: true },
     { no: 43, name: "pivot_show_totals_row", kind: "scalar", T: 8 /* ScalarType.BOOL */, opt: true },
     { no: 46, name: "pivot_totals_row_position", kind: "enum", T: proto3.getEnumType(DashboardState_PivotTotalsRowPosition), opt: true },
+    { no: 47, name: "pivot_time_column_order", kind: "enum", T: proto3.getEnumType(DashboardState_PivotTimeColumnOrder), opt: true },
     { no: 35, name: "pivot_row_all_dimensions", kind: "message", T: PivotElement, repeated: true },
     { no: 36, name: "pivot_column_all_dimensions", kind: "message", T: PivotElement, repeated: true },
     { no: 44, name: "pivot_conditional_formatting", kind: "message", T: PivotConditionalFormat, repeated: true },
@@ -554,6 +562,32 @@ proto3.util.setEnumType(DashboardState_PivotTotalsRowPosition, "rill.ui.v1.Dashb
   { no: 0, name: "PIVOT_TOTALS_ROW_POSITION_UNSPECIFIED" },
   { no: 1, name: "PIVOT_TOTALS_ROW_POSITION_TOP" },
   { no: 2, name: "PIVOT_TOTALS_ROW_POSITION_BOTTOM" },
+]);
+
+/**
+ * @generated from enum rill.ui.v1.DashboardState.PivotTimeColumnOrder
+ */
+export enum DashboardState_PivotTimeColumnOrder {
+  /**
+   * @generated from enum value: PIVOT_TIME_COLUMN_ORDER_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: PIVOT_TIME_COLUMN_ORDER_ASC = 1;
+   */
+  ASC = 1,
+
+  /**
+   * @generated from enum value: PIVOT_TIME_COLUMN_ORDER_DESC = 2;
+   */
+  DESC = 2,
+}
+// Retrieve enum metadata with: proto3.getEnumType(DashboardState_PivotTimeColumnOrder)
+proto3.util.setEnumType(DashboardState_PivotTimeColumnOrder, "rill.ui.v1.DashboardState.PivotTimeColumnOrder", [
+  { no: 0, name: "PIVOT_TIME_COLUMN_ORDER_UNSPECIFIED" },
+  { no: 1, name: "PIVOT_TIME_COLUMN_ORDER_ASC" },
+  { no: 2, name: "PIVOT_TIME_COLUMN_ORDER_DESC" },
 ]);
 
 /**

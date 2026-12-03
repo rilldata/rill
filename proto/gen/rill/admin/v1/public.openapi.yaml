@@ -504,6 +504,11 @@ components:
                     $ref: '#/components/schemas/v1ToolResult'
             title: Content block within a message
             type: object
+        v1CreateAlertForUserResponse:
+            properties:
+                name:
+                    type: string
+            type: object
         v1CreateAlertResponse:
             properties:
                 name:
@@ -595,6 +600,11 @@ components:
             type: object
         v1CreateProjectWhitelistedDomainResponse:
             type: object
+        v1CreateReportForUserResponse:
+            properties:
+                name:
+                    type: string
+            type: object
         v1CreateReportResponse:
             properties:
                 name:
@@ -611,6 +621,8 @@ components:
                     $ref: '#/components/schemas/v1Usergroup'
             type: object
         v1CreateWhitelistedDomainResponse:
+            type: object
+        v1DeleteAlertForUserResponse:
             type: object
         v1DeleteAlertResponse:
             type: object
@@ -638,6 +650,8 @@ components:
             properties:
                 id:
                     type: string
+            type: object
+        v1DeleteReportForUserResponse:
             type: object
         v1DeleteReportResponse:
             type: object
@@ -1532,6 +1546,11 @@ components:
                     type: string
                 description:
                     type: string
+                disableProjectDomainAccess:
+                    description: |-
+                        When true, project admins can't add new email domain access rules to the org's projects (see CreateProjectWhitelistedDomain).
+                        Rules a project already has keep adding users.
+                    type: boolean
                 displayName:
                     type: string
                 faviconUrl:
@@ -1747,6 +1766,11 @@ components:
                     type: boolean
                 subpath:
                     type: string
+                tags:
+                    description: User-defined tags for organizing projects, such as "prod" or "sandbox". Sorted and lowercase.
+                    items:
+                        type: string
+                    type: array
                 updatedOn:
                     format: date-time
                     type: string
@@ -2910,6 +2934,8 @@ paths:
                                     type: string
                                 description:
                                     type: string
+                                disableProjectDomainAccess:
+                                    type: boolean
                                 displayName:
                                     type: string
                                 faviconAssetId:
@@ -3122,6 +3148,13 @@ paths:
                   required: true
                   schema:
                     type: string
+                - description: If set, only projects that have at least one of these tags are returned.
+                  in: query
+                  name: tags
+                  schema:
+                    items:
+                        type: string
+                    type: array
                 - in: query
                   name: pageSize
                   schema:
@@ -3196,6 +3229,13 @@ paths:
                                     type: boolean
                                 subpath:
                                     type: string
+                                tags:
+                                    description: |-
+                                        Tags for organizing the project, such as "prod" or "sandbox".
+                                        Tags are normalized to lowercase; a project can have up to 10 tags of up to 40 letters, digits, hyphens and underscores.
+                                    items:
+                                        type: string
+                                    type: array
                             type: object
                 required: true
                 x-originalParamName: body
@@ -3308,6 +3348,11 @@ paths:
                     application/json:
                         schema:
                             properties:
+                                addTags:
+                                    description: Tags to add to the project. Tags the project already has are kept.
+                                    items:
+                                        type: string
+                                    type: array
                                 archiveAssetId:
                                     type: string
                                 description:
@@ -3344,6 +3389,13 @@ paths:
                                     type: string
                                 public:
                                     type: boolean
+                                removeTags:
+                                    description: |-
+                                        Tags to remove from the project. Tags the project doesn't have are ignored.
+                                        A tag can't be in both add_tags and remove_tags.
+                                    items:
+                                        type: string
+                                    type: array
                                 subpath:
                                     type: string
                                 superuserForceAccess:
@@ -4194,10 +4246,14 @@ paths:
     /v1/projects-for-fingerprint: {}
     /v1/projects/-/redeploy: {}
     /v1/projects/{id}: {}
+    /v1/projects/{projectId}/alerts/{name}/for-user: {}
+    /v1/projects/{projectId}/alerts/for-user: {}
     /v1/projects/{projectId}/alerts/meta: {}
     /v1/projects/{projectId}/repo/meta: {}
     /v1/projects/{projectId}/repo/virtual: {}
     /v1/projects/{projectId}/repo/virtual/file: {}
+    /v1/projects/{projectId}/reports/{name}/for-user: {}
+    /v1/projects/{projectId}/reports/for-user: {}
     /v1/projects/{projectId}/reports/meta: {}
     /v1/roles: {}
     /v1/services/tokens/{tokenId}: {}

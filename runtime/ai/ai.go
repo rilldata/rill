@@ -65,6 +65,12 @@ func NewRunner(rt *runtime.Runtime, activity *activity.Client) *Runner {
 	RegisterTool(r, &QueryMetricsView{Runtime: rt})
 	RegisterTool(r, &CreateChart{Runtime: rt})
 	RegisterTool(r, &ChartData{Runtime: rt})
+	RegisterTool(r, &CreateAlert{Runtime: rt})
+	RegisterTool(r, &ListAlerts{Runtime: rt})
+	RegisterTool(r, &DeleteAlert{Runtime: rt})
+	RegisterTool(r, &CreateReport{Runtime: rt})
+	RegisterTool(r, &ListReports{Runtime: rt})
+	RegisterTool(r, &DeleteReport{Runtime: rt})
 	RegisterTool(r, &ListSkills{Runtime: rt})
 	RegisterTool(r, &LoadSkill{Runtime: rt})
 	RegisterTool(r, &SearchExternalTools{Runtime: rt})
@@ -959,18 +965,18 @@ func (s *BaseSession) MessagesWithChildren(predicates ...Predicate) []*Message {
 			return res
 		}
 
-		// Find it's children and return them too
-		subMsgs := s.Messages(FilterByParent(m.ID))
-		res = append(res, subMsgs...)
-
-		// For each child that's a call, add its result too
-		for _, sm := range subMsgs {
-			if sm.Type == MessageTypeCall {
-				subResMsg, ok := s.Message(FilterByParent(sm.ID), FilterByType(MessageTypeResult))
-				if ok {
-					res = append(res, subResMsg)
-				}
+		// Find its children and return them too; for each child that's a call, add its result too
+		for _, sm := range s.Messages(FilterByParent(m.ID)) {
+			if sm.Type != MessageTypeCall {
+				res = append(res, sm)
+				continue
 			}
+			subResMsg, ok := s.Message(FilterByParent(sm.ID), FilterByType(MessageTypeResult))
+			if !ok {
+				// Skip the call if there isn't a corresponding result (e.g. it was cancelled).
+				continue
+			}
+			res = append(res, sm, subResMsg)
 		}
 
 		return res

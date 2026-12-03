@@ -172,9 +172,6 @@ var Connectors = map[string]ConnectorAcquireFunc{
 		postgresInitData := filepath.Join(testdataPath, "init_data", "postgres_init_data.sql")
 
 		pgc := pgtestcontainer.New(t.(*testing.T))
-		t.Cleanup(func() {
-			pgc.Terminate(t.(*testing.T))
-		})
 
 		db, err := sql.Open("pgx", pgc.DatabaseURL)
 		require.NoError(t, err)
@@ -205,12 +202,11 @@ var Connectors = map[string]ConnectorAcquireFunc{
 			mysql.WithDatabase("mysql"),
 			mysql.WithScripts(mysqlInitData),
 		)
-		require.NoError(t, err)
-
 		t.Cleanup(func() {
-			err := mysqlContainer.Terminate(ctx)
+			err := testcontainers.TerminateContainer(mysqlContainer)
 			require.NoError(t, err)
 		})
+		require.NoError(t, err)
 
 		host, err := mysqlContainer.Host(ctx)
 		require.NoError(t, err)
@@ -287,11 +283,11 @@ var Connectors = map[string]ConnectorAcquireFunc{
 			},
 			Started: true,
 		})
-		require.NoError(t, err)
 		t.Cleanup(func() {
-			err := pinot.Terminate(ctx)
+			err := testcontainers.TerminateContainer(pinot)
 			require.NoError(t, err)
 		})
+		require.NoError(t, err)
 
 		host, err := pinot.Host(ctx)
 		require.NoError(t, err)

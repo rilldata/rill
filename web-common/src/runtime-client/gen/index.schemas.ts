@@ -19,33 +19,6 @@ export interface ColumnTimeSeriesRequestBasicMeasure {
   sqlName?: string;
 }
 
-export interface ConnectorDriverProperty {
-  key?: string;
-  type?: ConnectorDriverPropertyType;
-  required?: boolean;
-  displayName?: string;
-  description?: string;
-  docsUrl?: string;
-  hint?: string;
-  default?: string;
-  placeholder?: string;
-  secret?: boolean;
-  noPrompt?: boolean;
-}
-
-export type ConnectorDriverPropertyType =
-  (typeof ConnectorDriverPropertyType)[keyof typeof ConnectorDriverPropertyType];
-
-// eslint-disable-next-line @typescript-eslint/no-redeclare
-export const ConnectorDriverPropertyType = {
-  TYPE_UNSPECIFIED: "TYPE_UNSPECIFIED",
-  TYPE_NUMBER: "TYPE_NUMBER",
-  TYPE_BOOLEAN: "TYPE_BOOLEAN",
-  TYPE_STRING: "TYPE_STRING",
-  TYPE_FILE: "TYPE_FILE",
-  TYPE_INFORMATIONAL: "TYPE_INFORMATIONAL",
-} as const;
-
 export interface MetricsViewFilterCond {
   name?: string;
   in?: unknown[];
@@ -350,39 +323,8 @@ Clients that can't render charts (e.g. a chat app) set it so answers stand on th
   disableCharts?: boolean;
 }
 
-export interface V1AnalyzeConnectorsResponse {
-  connectors?: V1AnalyzedConnector[];
-}
-
 export interface V1AnalyzeVariablesResponse {
   variables?: V1AnalyzedVariable[];
-}
-
-export type V1AnalyzedConnectorConfig = { [key: string]: unknown };
-
-export type V1AnalyzedConnectorPresetConfig = { [key: string]: unknown };
-
-export type V1AnalyzedConnectorProjectConfig = { [key: string]: unknown };
-
-export type V1AnalyzedConnectorEnvConfig = { [key: string]: string };
-
-export type V1AnalyzedConnectorProvisionArgs = { [key: string]: unknown };
-
-/**
- * AnalyzedConnector contains information about a connector that is referenced in the project files.
- */
-export interface V1AnalyzedConnector {
-  name?: string;
-  driver?: V1ConnectorDriver;
-  config?: V1AnalyzedConnectorConfig;
-  presetConfig?: V1AnalyzedConnectorPresetConfig;
-  projectConfig?: V1AnalyzedConnectorProjectConfig;
-  envConfig?: V1AnalyzedConnectorEnvConfig;
-  provision?: boolean;
-  provisionArgs?: V1AnalyzedConnectorProvisionArgs;
-  hasAnonymousAccess?: boolean;
-  usedBy?: V1ResourceName[];
-  errorMessage?: string;
 }
 
 export interface V1AnalyzedVariable {
@@ -445,6 +387,34 @@ Only set for items that reference an externally defined component. */
   /** Templated boolean expression from the item's `if` property.
 The item is only shown to viewers for whom it evaluates to true. */
   conditionExpression?: string;
+  /** Stable identifier of the item, used for URL state. Required when the item declares controls. */
+  name?: string;
+  /** Viewer controls that apply to this item only. */
+  controls?: V1CanvasControl[];
+  /** If true, the item ignores every control declared on its container or tab. */
+  ignoreAllControls?: boolean;
+  /** Names of the controls of its container or tab that the item ignores.
+A name that matches no control there has no effect. */
+  ignoreControls?: string[];
+}
+
+/** A viewer-adjustable setting declared on an item, a container or a tab. */
+export interface V1CanvasControl {
+  /** URL key of the control; unique within the list it is declared in. */
+  name?: string;
+  /** One of: "property", "filter", "time_range", "time_grain". Property controls can only be declared on an item. */
+  kind?: string;
+  /** The renderer property path (property) or the dimension name (filter). */
+  target?: string;
+  label?: string;
+  /** For a property control with one field: how viewers pick it. One of: "buttons", "dropdown".
+Empty means buttons for up to four options and a dropdown for more. */
+  display?: string;
+  options?: string[];
+  default?: string[];
+  /** For filters: if true, the default values are excluded instead of included. */
+  exclude?: boolean;
+  multiple?: boolean;
 }
 
 export type V1CanvasPresetFilterExpr = {
@@ -473,6 +443,8 @@ a tab's rows never contain a nested tab_group. */
   /** Templated boolean expression from the tab's `if` property.
 The tab is only shown to viewers for whom it evaluates to true. */
   conditionExpression?: string;
+  /** Viewer controls that apply to every item in the tab. */
+  controls?: V1CanvasControl[];
 }
 
 export interface V1CanvasTabGroup {
@@ -483,16 +455,30 @@ Defaults to "group-<index>" if not provided in the canvas YAML. */
   tabs?: V1CanvasTab[];
 }
 
+export interface V1CanvasContainer {
+  /** Stable identifier of the container.
+Defaults to "container-<index>" if not provided in the canvas YAML. */
+  name?: string;
+  /** Rows in the container. These are always plain rows;
+a container never holds a tab group or another container. */
+  rows?: V1CanvasRow[];
+  /** Viewer controls that apply to every item in the container. */
+  controls?: V1CanvasControl[];
+  /** If true, viewers see a frame around the container's controls and rows. */
+  frame?: boolean;
+}
+
 export interface V1CanvasRow {
   /** Height of the row. The unit is given in height_unit. */
   height?: number;
   /** Unit of the height. Current possible values: "px", empty string. */
   heightUnit?: string;
-  /** Items to render in the row. Empty when the row is a tab group. */
+  /** Items to render in the row. Empty when the row is a tab group or a container. */
   items?: V1CanvasItem[];
   tabGroup?: V1CanvasTabGroup;
+  container?: V1CanvasContainer;
   /** Templated boolean expression from the row's `if` property.
-The row (or tab group) is only shown to viewers for whom it evaluates to true. */
+The row (or tab group, or container) is only shown to viewers for whom it evaluates to true. */
   conditionExpression?: string;
 }
 
@@ -507,6 +493,9 @@ export interface V1CanvasSpec {
   gapX?: number;
   /** Vertical gap in pixels of the canvas. */
   gapY?: number;
+  /** Size preset for the text of the canvas's components: "small", "medium", "large" or "xlarge".
+Empty means the default, "medium". A component's own "text_size" renderer property takes precedence. */
+  textSize?: string;
   /** Name of the theme to use. Only one of theme and embedded_theme can be set. */
   theme?: string;
   embeddedTheme?: V1ThemeSpec;
@@ -663,16 +652,6 @@ export interface V1ColumnTopKRequest {
   priority?: number;
 }
 
-export interface V1CompleteResponse {
-  conversationId?: string;
-  messages?: V1Message[];
-}
-
-export interface V1CompleteStreamingResponse {
-  conversationId?: string;
-  message?: V1Message;
-}
-
 export interface V1Component {
   spec?: V1ComponentSpec;
   state?: V1ComponentState;
@@ -731,43 +710,6 @@ export interface V1Condition {
   exprs?: V1Expression[];
 }
 
-export type V1ConnectorConfig = { [key: string]: unknown };
-
-export type V1ConnectorProvisionArgs = { [key: string]: unknown };
-
-export interface V1Connector {
-  /** Type of the connector. One of the infra driver supported. */
-  type?: string;
-  name?: string;
-  config?: V1ConnectorConfig;
-  templatedProperties?: string[];
-  provision?: boolean;
-  provisionArgs?: V1ConnectorProvisionArgs;
-}
-
-/**
- * ConnectorDriver represents a connector driver available in the runtime.
- */
-export interface V1ConnectorDriver {
-  name?: string;
-  configProperties?: ConnectorDriverProperty[];
-  sourceProperties?: ConnectorDriverProperty[];
-  displayName?: string;
-  description?: string;
-  docsUrl?: string;
-  implementsRegistry?: boolean;
-  implementsCatalog?: boolean;
-  implementsRepo?: boolean;
-  implementsAdmin?: boolean;
-  implementsAi?: boolean;
-  implementsSqlStore?: boolean;
-  implementsOlap?: boolean;
-  implementsObjectStore?: boolean;
-  implementsFileStore?: boolean;
-  implementsNotifier?: boolean;
-  implementsWarehouse?: boolean;
-}
-
 export type V1ConnectorSpecProperties = { [key: string]: unknown };
 
 export type V1ConnectorSpecProvisionArgs = { [key: string]: unknown };
@@ -801,56 +743,9 @@ export interface V1ConnectorV2 {
   state?: V1ConnectorState;
 }
 
-export interface V1ContentBlock {
-  text?: string;
-  toolCall?: V1ToolCall;
-  toolResult?: V1ToolResult;
-  reasoning?: V1Reasoning;
-}
-
-export interface V1Conversation {
-  id?: string;
-  ownerId?: string;
-  title?: string;
-  userAgent?: string;
-  createdOn?: string;
-  updatedOn?: string;
-  /** NOTE: Deprecated. */
-  messages?: V1Message[];
-}
-
 export interface V1ConvertExpressionToMetricsSQLResponse {
   /** The SQL filter string representation of the expression. */
   sql?: string;
-}
-
-export interface V1CreateDirectoryResponse {
-  [key: string]: unknown;
-}
-
-export type V1CreateInstanceRequestVariables = { [key: string]: string };
-
-export type V1CreateInstanceRequestAnnotations = { [key: string]: string };
-
-/**
- * Request message for RuntimeService.CreateInstance.
-See message Instance for field descriptions.
- */
-export interface V1CreateInstanceRequest {
-  instanceId?: string;
-  environment?: string;
-  olapConnector?: string;
-  repoConnector?: string;
-  adminConnector?: string;
-  aiConnector?: string;
-  connectors?: V1Connector[];
-  variables?: V1CreateInstanceRequestVariables;
-  annotations?: V1CreateInstanceRequestAnnotations;
-  frontendUrl?: string;
-}
-
-export interface V1CreateInstanceResponse {
-  instance?: V1Instance;
 }
 
 export interface V1CreateTriggerResponse {
@@ -864,14 +759,6 @@ export interface V1DatabaseSchemaInfo {
 
 export interface V1DefaultMetricsSQLFilter {
   expression?: V1Expression;
-}
-
-export interface V1DeleteFileResponse {
-  [key: string]: unknown;
-}
-
-export interface V1DeleteInstanceResponse {
-  [key: string]: unknown;
 }
 
 /**
@@ -892,15 +779,6 @@ export interface V1UIAction {
   id?: string;
   /** Human-readable accessible label for the action. */
   label?: string;
-}
-
-export interface V1DirEntry {
-  path?: string;
-  isDir?: boolean;
-}
-
-export interface V1EditInstanceResponse {
-  instance?: V1Instance;
 }
 
 /**
@@ -1196,10 +1074,6 @@ export const V1FileEvent = {
   FILE_EVENT_DELETE: "FILE_EVENT_DELETE",
 } as const;
 
-export interface V1ForkConversationResponse {
-  conversationId?: string;
-}
-
 export interface V1GenerateCanvasFileResponse {
   /** Indicates if AI-based generation succeeded. If it failed, it falls back to the simpler heuristic approach. */
   aiSucceeded?: boolean;
@@ -1228,83 +1102,9 @@ export interface V1GenerateResolverResponse {
   resolverProperties?: V1GenerateResolverResponseResolverProperties;
 }
 
-export interface V1GetAIMessageResponse {
-  message?: V1Message;
-  result?: V1Message;
-}
-
-/** AIMemory is a short preference or fact the AI has learned about the current user in an instance. */
-export interface V1AIMemory {
-  id?: string;
-  content?: string;
-  /** The agent the memory applies to: "analyst_agent" or "developer_agent". Empty when it applies to every agent.
-The AI scopes what it learns to the agent that learned it; the user chooses the agent for memories they add themselves. */
-  agent?: string;
-  /** The conversation the memory was learned from. Empty for memories the user added themselves. */
-  sourceConversationId?: string;
-  createdOn?: string;
-  updatedOn?: string;
-}
-
-export interface V1ListAIMemoriesResponse {
-  memories?: V1AIMemory[];
-}
-
-export type RuntimeServiceCreateAIMemoryBody = {
-  content?: string;
-  /** The agent the memory applies to: "analyst_agent" or "developer_agent". Empty for every agent. */
-  agent?: string;
-};
-
-export interface V1CreateAIMemoryResponse {
-  memory?: V1AIMemory;
-}
-
-export type RuntimeServiceUpdateAIMemoryBody = {
-  content?: string;
-  /** The agent the memory applies to: "analyst_agent" or "developer_agent". Empty for every agent. */
-  agent?: string;
-};
-
-export interface V1UpdateAIMemoryResponse {
-  memory?: V1AIMemory;
-}
-
-export interface V1DeleteAIMemoryResponse {
-  [key: string]: unknown;
-}
-
-export interface V1GetAIMemorySettingsResponse {
-  /** False if the user has turned memory off. Memories are then neither used nor updated, but can still be managed. */
-  enabled?: boolean;
-}
-
-export type RuntimeServiceUpdateAIMemorySettingsBody = {
-  enabled?: boolean;
-};
-
-export interface V1UpdateAIMemorySettingsResponse {
-  [key: string]: unknown;
-}
-
-export interface V1GetConversationResponse {
-  conversation?: V1Conversation;
-  messages?: V1Message[];
-  isOwner?: boolean;
-}
-
 export interface V1GetExploreResponse {
   explore?: V1Resource;
   metricsView?: V1Resource;
-}
-
-export interface V1GetFileResponse {
-  blob?: string;
-  updatedOn?: string;
-}
-
-export interface V1GetInstanceResponse {
-  instance?: V1Instance;
 }
 
 export interface V1GetLogsResponse {
@@ -1403,45 +1203,6 @@ export const V1HistogramMethod = {
   HISTOGRAM_METHOD_DIAGNOSTIC: "HISTOGRAM_METHOD_DIAGNOSTIC",
 } as const;
 
-export type V1InstanceVariables = { [key: string]: string };
-
-export type V1InstanceProjectVariables = { [key: string]: string };
-
-export type V1InstanceFeatureFlags = { [key: string]: boolean };
-
-export type V1InstanceAnnotations = { [key: string]: string };
-
-/**
- * Instance represents a single data project, meaning one set of code artifacts,
-one connection to an OLAP datastore (DuckDB, Druid), and one catalog of related
-metadata (such as reconciliation state). Instances are the unit of isolation within
-the runtime. They enable one runtime deployment to serve not only multiple data
-projects, but also multiple tenants. On local, the runtime will usually have
-just a single instance.
- */
-export interface V1Instance {
-  instanceId?: string;
-  environment?: string;
-  projectDisplayName?: string;
-  olapConnector?: string;
-  repoConnector?: string;
-  adminConnector?: string;
-  aiConnector?: string;
-  createdOn?: string;
-  updatedOn?: string;
-  connectors?: V1Connector[];
-  projectConnectors?: V1Connector[];
-  variables?: V1InstanceVariables;
-  projectVariables?: V1InstanceProjectVariables;
-  featureFlags?: V1InstanceFeatureFlags;
-  annotations?: V1InstanceAnnotations;
-  aiInstructions?: string;
-  aiPrompts?: V1AIPrompt[];
-  frontendUrl?: string;
-  theme?: string;
-  embedOpenUrl?: string;
-}
-
 export type V1InstanceHealthMetricsViewErrors = { [key: string]: string };
 
 export interface V1InstanceHealth {
@@ -1482,14 +1243,6 @@ export interface V1ListBucketsResponse {
   buckets?: string[];
 }
 
-export interface V1ListConnectorDriversResponse {
-  connectors?: V1ConnectorDriver[];
-}
-
-export interface V1ListConversationsResponse {
-  conversations?: V1Conversation[];
-}
-
 export interface V1ListDatabaseSchemasResponse {
   databaseSchemas?: V1DatabaseSchemaInfo[];
   nextPageToken?: string;
@@ -1497,10 +1250,6 @@ export interface V1ListDatabaseSchemasResponse {
 
 export interface V1ListExamplesResponse {
   examples?: V1Example[];
-}
-
-export interface V1ListFilesResponse {
-  files?: V1DirEntry[];
 }
 
 export interface V1ListGitBranchesResponse {
@@ -1511,16 +1260,6 @@ export interface V1ListGitBranchesResponse {
 export interface V1ListGitCommitsResponse {
   commits?: V1GitCommit[];
   nextPageToken?: string;
-}
-
-export interface V1ListInstancesResponse {
-  instances?: V1Instance[];
-  nextPageToken?: string;
-}
-
-export interface V1ListNotifierConnectorsResponse {
-  /** Note: In this list, the Connector.config property will always be empty. */
-  connectors?: V1Connector[];
 }
 
 export interface V1ListObjectsResponse {
@@ -1542,10 +1281,6 @@ export interface V1ListResourcesResponse {
 export interface V1ListTablesResponse {
   tables?: V1TableInfo[];
   nextPageToken?: string;
-}
-
-export interface V1ListToolsResponse {
-  tools?: V1Tool[];
 }
 
 export interface V1Log {
@@ -1570,20 +1305,6 @@ export const V1LogLevel = {
 export interface V1MapType {
   keyType?: Runtimev1Type;
   valueType?: Runtimev1Type;
-}
-
-export interface V1Message {
-  id?: string;
-  parentId?: string;
-  createdOn?: string;
-  updatedOn?: string;
-  index?: number;
-  role?: string;
-  type?: string;
-  tool?: string;
-  contentType?: string;
-  contentData?: string;
-  content?: V1ContentBlock[];
 }
 
 export interface V1MetricsView {
@@ -2318,10 +2039,6 @@ export interface V1ProjectParserState {
   watching?: boolean;
 }
 
-export interface V1PutFileResponse {
-  filePath?: string;
-}
-
 export interface V1Query {
   metricsViewAggregationRequest?: V1MetricsViewAggregationRequest;
   metricsViewToplistRequest?: V1MetricsViewToplistRequest;
@@ -2372,19 +2089,6 @@ export const V1ReconcileStatus = {
   RECONCILE_STATUS_RUNNING: "RECONCILE_STATUS_RUNNING",
 } as const;
 
-/**
- * The model's reasoning before its text or tool calls.
-Some providers (e.g. Claude) require it to be passed back unmodified within a tool call loop.
- */
-export interface V1Reasoning {
-  /** Readable reasoning. Often empty, since providers may omit it or return a summary. */
-  text?: string;
-  /** Opaque provider signature that lets the provider verify the reasoning. */
-  signature?: string;
-  /** Opaque encrypted reasoning, set instead of text and signature when the provider redacts the reasoning. */
-  redactedData?: string;
-}
-
 export interface V1RefreshModelTrigger {
   /** The model to refresh. */
   model?: string;
@@ -2417,10 +2121,6 @@ export interface V1RefreshTriggerState {
 }
 
 export interface V1ReloadConfigResponse {
-  [key: string]: unknown;
-}
-
-export interface V1RenameFileResponse {
   [key: string]: unknown;
 }
 
@@ -2660,10 +2360,6 @@ export interface V1SecurityRuleTransitiveAccess {
   resource?: V1ResourceName;
 }
 
-export interface V1ShareConversationResponse {
-  [key: string]: unknown;
-}
-
 export interface V1Source {
   spec?: V1SourceSpec;
   state?: V1SourceState;
@@ -2818,6 +2514,38 @@ export interface V1ThemeSpec {
   secondaryColorRaw?: string;
   light?: V1ThemeColors;
   dark?: V1ThemeColors;
+  /** Font for the text of the themed dashboard. Unset means Rill's default font. */
+  font?: V1ThemeFont;
+  /** Border and font tokens for the dashboard's chrome: navigation bar, filter bar, pills and AI panel. */
+  chrome?: V1ThemeChrome;
+}
+
+export interface V1ThemeFont {
+  /** A single CSS font family name, or a generic family such as "system-ui". */
+  family?: string;
+  /** Font files that provide the family.
+If empty, the family must already be available in the viewer's browser. */
+  files?: V1ThemeFontFile[];
+}
+
+export interface V1ThemeFontFile {
+  /** Path of the font file relative to the project root. It is inside one of the project's public paths. */
+  path?: string;
+  /** Lowest and highest font weight the file provides, in the range 1 to 1000.
+They are equal for a static font and differ for a variable font. */
+  weightMin?: number;
+  weightMax?: number;
+  /** Whether the file provides the italic style instead of the normal style. */
+  italic?: boolean;
+}
+
+export interface V1ThemeChrome {
+  /** Width in pixels of the borders of the chrome. Unset means the default width. */
+  borderWidthPx?: number;
+  /** Font size in pixels of the chrome's labels. Unset means each label's default size. */
+  fontSizePx?: number;
+  /** Font weight of the chrome's labels. Unset means each label's default weight. */
+  fontWeight?: number;
 }
 
 export interface V1ThemeState {
@@ -2881,31 +2609,6 @@ export interface V1TimeSeriesValue {
   ts?: string;
   bin?: number;
   records?: V1TimeSeriesValueRecords;
-}
-
-export type V1ToolMeta = { [key: string]: unknown };
-
-export interface V1Tool {
-  name?: string;
-  displayName?: string;
-  description?: string;
-  meta?: V1ToolMeta;
-  inputSchema?: string;
-  outputSchema?: string;
-}
-
-export type V1ToolCallInput = { [key: string]: unknown };
-
-export interface V1ToolCall {
-  id?: string;
-  name?: string;
-  input?: V1ToolCallInput;
-}
-
-export interface V1ToolResult {
-  id?: string;
-  content?: string;
-  isError?: boolean;
 }
 
 /**
@@ -2980,45 +2683,6 @@ export type RuntimeServiceGetInstanceParams = {
   sensitive?: boolean;
 };
 
-export type RuntimeServiceDeleteInstanceBody = { [key: string]: unknown };
-
-/**
- * Request message for RuntimeService.EditInstance.
-See message Instance for field descriptions.
- */
-export type RuntimeServiceEditInstanceBody = {
-  environment?: string;
-  olapConnector?: string;
-  repoConnector?: string;
-  adminConnector?: string;
-  aiConnector?: string;
-  connectors?: V1Connector[];
-};
-
-export type RuntimeServiceCompleteBody = {
-  /** Conversation ID to continue. If empty, a new conversation is created. */
-  conversationId?: string;
-  /** Optional user agent of the client, recorded on the conversation when it is created (e.g. "rill/slack").
-It must start with "rill/" followed by lowercase letters, digits, ".", "_", "-" or "/".
-If empty, the conversation is recorded as a conversation in Rill's own UI ("rill/<runtime version>"). */
-  userAgent?: string;
-  /** The prompt to complete. */
-  prompt?: string;
-  /** Optional agent to use for the completion.
-If not set, it will infer an agent based on the prompt and conversation history. */
-  agent?: string;
-  analystAgentContext?: V1AnalystAgentContext;
-  developerAgentContext?: V1DeveloperAgentContext;
-  feedbackAgentContext?: V1FeedbackAgentContext;
-  /**
-   * Deprecated: no longer read by the server. The agents learn what the user is viewing from the analyst and developer contexts.
-   * @deprecated
-   */
-  uiPagePath?: string;
-  /** Optional visible, enabled, uniquely-addressable browser actions. */
-  uiActions?: V1UIAction[];
-};
-
 export type RuntimeServiceCompleteStreamingBody = {
   /** Conversation ID to continue. If empty, a new conversation is created. */
   conversationId?: string;
@@ -3043,27 +2707,6 @@ If not set, it will infer an agent based on the prompt and conversation history.
   uiActions?: V1UIAction[];
 };
 
-export type RuntimeServiceCompleteStreaming200 = {
-  result?: V1CompleteStreamingResponse;
-  error?: RpcStatus;
-};
-
-export type RuntimeServiceListConversationsParams = {
-  /**
-   * Optional search pattern for filtering by user agent.
-   */
-  userAgentPattern?: string;
-};
-
-export type RuntimeServiceForkConversationBody = { [key: string]: unknown };
-
-export type RuntimeServiceShareConversationBody = {
-  /** optional message ID up to which to share otherwise share all current messages
-only valid conversation having last message of "result" type from "router" agent till until this message ID will be shared.npm
-It supports a special value of "none" to unshare the conversation. */
-  untilMessageId?: string;
-};
-
 export type ConnectorServiceListBucketsParams = {
   pageSize?: number;
   pageToken?: string;
@@ -3081,32 +2724,6 @@ export type ConnectorServiceListObjectsParams = {
   glob?: string;
   pageSize?: number;
   pageToken?: string;
-};
-
-export type RuntimeServiceListFilesParams = {
-  glob?: string;
-};
-
-export type RuntimeServiceCreateDirectoryBody = {
-  path?: string;
-};
-
-export type RuntimeServiceGetFileParams = {
-  path?: string;
-};
-
-export type RuntimeServiceDeleteFileParams = {
-  path?: string;
-  force?: boolean;
-};
-
-export type RuntimeServicePutFileBody = {
-  path?: string;
-  blob?: string;
-  create?: boolean;
-  /** Will cause the operation to fail if the file already exists.
-It should only be set when create = true. */
-  createOnly?: boolean;
 };
 
 export type RuntimeServiceGenerateCanvasFileBody = {
@@ -3142,11 +2759,6 @@ Otherwise, it falls back to a simpler heuristic approach. */
   useAi?: boolean;
   /** Optional prompt to guide AI generation. */
   prompt?: string;
-};
-
-export type RuntimeServiceRenameFileBody = {
-  fromPath?: string;
-  toPath?: string;
 };
 
 export type RuntimeServiceUnpackEmptyBody = {

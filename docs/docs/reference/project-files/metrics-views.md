@@ -72,6 +72,14 @@ _[string]_ - Refers to the smallest time granularity the user is allowed to view
 
 _[array of string]_ - Time grains offered by dashboards for bucketing the time dimension. Accepts the standard grains (second, minute, hour, day, week, month, quarter, year) and the multiples 5m, 10m, 15m, 30m, 2h, 3h, 4h, 6h, 8h and 12h (also spelled like `10 minutes`). When set, it replaces the default list, which is the standard grains at or above `smallest_time_grain`. Multiples are aligned to the start of the day in the dashboard time zone.
 
+### `base_time_grain`
+
+_[string]_ - Optional time grain the base table stores `timeseries` at, for example `day` for a Druid datasource ingested with a day query granularity. It declares that every row's timestamp is on a boundary of this grain in `base_time_zone`. Rollup routing rounds query time bounds up to the next boundary, so a time range that starts or ends inside a day can still use a day rollup. Rill only checks that the base table's earliest and latest timestamps are on a boundary, and skips that check when `data_time_range` is set; if other rows are not on a boundary, queries routed to a rollup return wrong results. Week boundaries start on `first_day_of_week`. Quarter and year boundaries are calendar quarters and years starting in January, regardless of `first_month_of_year`; for fiscal quarters or years whose boundaries all fall on the first day of a calendar month, use `month`, and otherwise `day` if every timestamp is at local midnight. The valid values are: millisecond, second, minute, hour, day, week, month, quarter, year
+
+### `base_time_zone`
+
+_[string]_ - IANA time zone of the `base_time_grain` boundaries (e.g. America/New_York). Defaults to UTC. Requires `base_time_grain`.
+
 ### `first_day_of_week`
 
 _[integer]_ - Refers to the first day of the week for time grain aggregation (for example, Sunday instead of Monday). The valid values are 1 through 7 where Monday=1 and Sunday=7
@@ -426,7 +434,7 @@ _[object]_ - Defines an optional inline explore view for the metrics view. If no
 
   - **`description`** - _[string]_ - Description for the explore view.
 
-  - **`banner`** - _[string]_ - Custom banner displayed at the header of the explore view.
+  - **`banner`** - _[string]_ - Custom banner displayed at the header of the explore view. Supports inline markdown (bold, italics, strikethrough, inline code and links).
 
   - **`ai_prompts`** - _[array of oneOf]_ - Suggested prompts shown as starters in the AI chat for this dashboard. Each entry is either a prompt string or an object with `label` and `prompt`. If not set, the project-level `ai_prompts` from rill.yaml are shown instead. At most 8 distinct entries.
 
@@ -507,6 +515,26 @@ _[object]_ - Defines an optional inline explore view for the metrics view. If no
         - **`kpi-negative`** - _[string]_ - Color for negative KPI delta values in dark theme. Defaults to red.
 
         - **`variables`** - _[object]_ - CSS variables for the dark theme, as a map from variable name to value. See [Variables](/reference/project-files/themes#variables) for the supported names. A variable can also be set directly in `dark`, next to `primary`; if it is set in both places, the value under `variables` is used.
+
+      - **`font`** - _[object]_ - Font for the text of the dashboard, including its charts, filter bar and AI panel. Rill Cloud's own navigation outside the dashboard keeps Rill's font.
+
+        - **`family`** - _[string]_ - A single font family name such as `Brand Sans`, or a generic family such as `system-ui`. Rill falls back to its default font while the font loads or if it is unavailable. _(required)_
+
+        - **`files`** - _[array of object]_ - Font files that provide the family. Without files, the font must be installed on the viewer's device.
+
+          - **`path`** - _[string]_ - Path of a `.woff2`, `.woff`, `.ttf` or `.otf` file, relative to the project root. It must be inside the project's `public` folder (or another of the `public_paths` in `rill.yaml`). _(required)_
+
+          - **`weight`** - _[string, integer]_ - Font weight the file provides, from 1 to 1000. Use a range such as `100 900` for a variable font. Defaults to `400`.
+
+          - **`style`** - _[string]_ - Font style the file provides. Defaults to `normal`.
+
+      - **`chrome`** - _[object]_ - Border and font tokens for the dashboard's chrome, which is the navigation bar of an embedded dashboard, the filter bar, the filter pills and the AI panel. Their colors are set in `light` and `dark`.
+
+        - **`border_width`** - _[string, integer]_ - Width of the chrome's borders, from `0px` to `8px`. Defaults to `1px`.
+
+        - **`font_size`** - _[string, integer]_ - Font size of the chrome's labels, from `10px` to `20px`. Defaults to each label's own size.
+
+        - **`font_weight`** - _[string, integer]_ - Font weight of the chrome's labels, from 100 to 900. Defaults to each label's own weight.
 
   - **`time_ranges`** - _[array of oneOf]_ - Overrides the list of default time range selections available in the dropdown. It can be a string or an object with a 'range' and optional 'comparison_offsets'.
 

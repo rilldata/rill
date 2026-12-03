@@ -786,6 +786,11 @@ export class UpdateOrganizationRequest extends Message<UpdateOrganizationRequest
    */
   billingEmail?: string;
 
+  /**
+   * @generated from field: optional bool disable_project_domain_access = 19;
+   */
+  disableProjectDomainAccess?: boolean;
+
   constructor(data?: PartialMessage<UpdateOrganizationRequest>) {
     super();
     proto3.util.initPartial(data, this);
@@ -804,6 +809,7 @@ export class UpdateOrganizationRequest extends Message<UpdateOrganizationRequest
     { no: 9, name: "thumbnail_asset_id", kind: "scalar", T: 9 /* ScalarType.STRING */, opt: true },
     { no: 8, name: "default_project_role", kind: "scalar", T: 9 /* ScalarType.STRING */, opt: true },
     { no: 4, name: "billing_email", kind: "scalar", T: 9 /* ScalarType.STRING */, opt: true },
+    { no: 19, name: "disable_project_domain_access", kind: "scalar", T: 8 /* ScalarType.BOOL */, opt: true },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): UpdateOrganizationRequest {
@@ -870,6 +876,13 @@ export class ListProjectsForOrganizationRequest extends Message<ListProjectsForO
   org = "";
 
   /**
+   * If set, only projects that have at least one of these tags are returned.
+   *
+   * @generated from field: repeated string tags = 4;
+   */
+  tags: string[] = [];
+
+  /**
    * @generated from field: uint32 page_size = 2;
    */
   pageSize = 0;
@@ -888,6 +901,7 @@ export class ListProjectsForOrganizationRequest extends Message<ListProjectsForO
   static readonly typeName = "rill.admin.v1.ListProjectsForOrganizationRequest";
   static readonly fields: FieldList = proto3.util.newFieldList(() => [
     { no: 1, name: "org", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 4, name: "tags", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
     { no: 2, name: "page_size", kind: "scalar", T: 13 /* ScalarType.UINT32 */ },
     { no: 3, name: "page_token", kind: "scalar", T: 9 /* ScalarType.STRING */ },
   ]);
@@ -3940,6 +3954,14 @@ export class CreateProjectRequest extends Message<CreateProjectRequest> {
   description = "";
 
   /**
+   * Tags for organizing the project, such as "prod" or "sandbox".
+   * Tags are normalized to lowercase; a project can have up to 10 tags of up to 40 letters, digits, hyphens and underscores.
+   *
+   * @generated from field: repeated string tags = 18;
+   */
+  tags: string[] = [];
+
+  /**
    * @generated from field: bool public = 4;
    */
   public = false;
@@ -4016,6 +4038,7 @@ export class CreateProjectRequest extends Message<CreateProjectRequest> {
     { no: 1, name: "org", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 2, name: "project", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 3, name: "description", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 18, name: "tags", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
     { no: 4, name: "public", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
     { no: 16, name: "directory_name", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 5, name: "provisioner", kind: "scalar", T: 9 /* ScalarType.STRING */ },
@@ -4183,6 +4206,21 @@ export class UpdateProjectRequest extends Message<UpdateProjectRequest> {
   description?: string;
 
   /**
+   * Tags to add to the project. Tags the project already has are kept.
+   *
+   * @generated from field: repeated string add_tags = 19;
+   */
+  addTags: string[] = [];
+
+  /**
+   * Tags to remove from the project. Tags the project doesn't have are ignored.
+   * A tag can't be in both add_tags and remove_tags.
+   *
+   * @generated from field: repeated string remove_tags = 20;
+   */
+  removeTags: string[] = [];
+
+  /**
    * @generated from field: optional bool public = 4;
    */
   public?: boolean;
@@ -4271,6 +4309,8 @@ export class UpdateProjectRequest extends Message<UpdateProjectRequest> {
     { no: 1, name: "org", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 2, name: "project", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 3, name: "description", kind: "scalar", T: 9 /* ScalarType.STRING */, opt: true },
+    { no: 19, name: "add_tags", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
+    { no: 20, name: "remove_tags", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
     { no: 4, name: "public", kind: "scalar", T: 8 /* ScalarType.BOOL */, opt: true },
     { no: 15, name: "directory_name", kind: "scalar", T: 9 /* ScalarType.STRING */, opt: true },
     { no: 5, name: "primary_branch", kind: "scalar", T: 9 /* ScalarType.STRING */, opt: true },
@@ -14883,6 +14923,176 @@ export class DeleteReportResponse extends Message<DeleteReportResponse> {
 }
 
 /**
+ * @generated from message rill.admin.v1.CreateReportForUserRequest
+ */
+export class CreateReportForUserRequest extends Message<CreateReportForUserRequest> {
+  /**
+   * @generated from field: string project_id = 1;
+   */
+  projectId = "";
+
+  /**
+   * User who owns the report.
+   *
+   * @generated from field: string user_id = 2;
+   */
+  userId = "";
+
+  /**
+   * @generated from field: rill.admin.v1.ReportOptions options = 3;
+   */
+  options?: ReportOptions;
+
+  constructor(data?: PartialMessage<CreateReportForUserRequest>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.admin.v1.CreateReportForUserRequest";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "project_id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "user_id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "options", kind: "message", T: ReportOptions },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): CreateReportForUserRequest {
+    return new CreateReportForUserRequest().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): CreateReportForUserRequest {
+    return new CreateReportForUserRequest().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): CreateReportForUserRequest {
+    return new CreateReportForUserRequest().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: CreateReportForUserRequest | PlainMessage<CreateReportForUserRequest> | undefined, b: CreateReportForUserRequest | PlainMessage<CreateReportForUserRequest> | undefined): boolean {
+    return proto3.util.equals(CreateReportForUserRequest, a, b);
+  }
+}
+
+/**
+ * @generated from message rill.admin.v1.CreateReportForUserResponse
+ */
+export class CreateReportForUserResponse extends Message<CreateReportForUserResponse> {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name = "";
+
+  constructor(data?: PartialMessage<CreateReportForUserResponse>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.admin.v1.CreateReportForUserResponse";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "name", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): CreateReportForUserResponse {
+    return new CreateReportForUserResponse().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): CreateReportForUserResponse {
+    return new CreateReportForUserResponse().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): CreateReportForUserResponse {
+    return new CreateReportForUserResponse().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: CreateReportForUserResponse | PlainMessage<CreateReportForUserResponse> | undefined, b: CreateReportForUserResponse | PlainMessage<CreateReportForUserResponse> | undefined): boolean {
+    return proto3.util.equals(CreateReportForUserResponse, a, b);
+  }
+}
+
+/**
+ * @generated from message rill.admin.v1.DeleteReportForUserRequest
+ */
+export class DeleteReportForUserRequest extends Message<DeleteReportForUserRequest> {
+  /**
+   * @generated from field: string project_id = 1;
+   */
+  projectId = "";
+
+  /**
+   * User who owns the report.
+   *
+   * @generated from field: string user_id = 2;
+   */
+  userId = "";
+
+  /**
+   * @generated from field: string name = 3;
+   */
+  name = "";
+
+  constructor(data?: PartialMessage<DeleteReportForUserRequest>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.admin.v1.DeleteReportForUserRequest";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "project_id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "user_id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "name", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): DeleteReportForUserRequest {
+    return new DeleteReportForUserRequest().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): DeleteReportForUserRequest {
+    return new DeleteReportForUserRequest().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): DeleteReportForUserRequest {
+    return new DeleteReportForUserRequest().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: DeleteReportForUserRequest | PlainMessage<DeleteReportForUserRequest> | undefined, b: DeleteReportForUserRequest | PlainMessage<DeleteReportForUserRequest> | undefined): boolean {
+    return proto3.util.equals(DeleteReportForUserRequest, a, b);
+  }
+}
+
+/**
+ * @generated from message rill.admin.v1.DeleteReportForUserResponse
+ */
+export class DeleteReportForUserResponse extends Message<DeleteReportForUserResponse> {
+  constructor(data?: PartialMessage<DeleteReportForUserResponse>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.admin.v1.DeleteReportForUserResponse";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): DeleteReportForUserResponse {
+    return new DeleteReportForUserResponse().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): DeleteReportForUserResponse {
+    return new DeleteReportForUserResponse().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): DeleteReportForUserResponse {
+    return new DeleteReportForUserResponse().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: DeleteReportForUserResponse | PlainMessage<DeleteReportForUserResponse> | undefined, b: DeleteReportForUserResponse | PlainMessage<DeleteReportForUserResponse> | undefined): boolean {
+    return proto3.util.equals(DeleteReportForUserResponse, a, b);
+  }
+}
+
+/**
  * @generated from message rill.admin.v1.TriggerReportRequest
  */
 export class TriggerReportRequest extends Message<TriggerReportRequest> {
@@ -15389,6 +15599,176 @@ export class DeleteAlertResponse extends Message<DeleteAlertResponse> {
 
   static equals(a: DeleteAlertResponse | PlainMessage<DeleteAlertResponse> | undefined, b: DeleteAlertResponse | PlainMessage<DeleteAlertResponse> | undefined): boolean {
     return proto3.util.equals(DeleteAlertResponse, a, b);
+  }
+}
+
+/**
+ * @generated from message rill.admin.v1.CreateAlertForUserRequest
+ */
+export class CreateAlertForUserRequest extends Message<CreateAlertForUserRequest> {
+  /**
+   * @generated from field: string project_id = 1;
+   */
+  projectId = "";
+
+  /**
+   * User who owns the alert.
+   *
+   * @generated from field: string user_id = 2;
+   */
+  userId = "";
+
+  /**
+   * @generated from field: rill.admin.v1.AlertOptions options = 3;
+   */
+  options?: AlertOptions;
+
+  constructor(data?: PartialMessage<CreateAlertForUserRequest>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.admin.v1.CreateAlertForUserRequest";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "project_id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "user_id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "options", kind: "message", T: AlertOptions },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): CreateAlertForUserRequest {
+    return new CreateAlertForUserRequest().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): CreateAlertForUserRequest {
+    return new CreateAlertForUserRequest().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): CreateAlertForUserRequest {
+    return new CreateAlertForUserRequest().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: CreateAlertForUserRequest | PlainMessage<CreateAlertForUserRequest> | undefined, b: CreateAlertForUserRequest | PlainMessage<CreateAlertForUserRequest> | undefined): boolean {
+    return proto3.util.equals(CreateAlertForUserRequest, a, b);
+  }
+}
+
+/**
+ * @generated from message rill.admin.v1.CreateAlertForUserResponse
+ */
+export class CreateAlertForUserResponse extends Message<CreateAlertForUserResponse> {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name = "";
+
+  constructor(data?: PartialMessage<CreateAlertForUserResponse>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.admin.v1.CreateAlertForUserResponse";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "name", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): CreateAlertForUserResponse {
+    return new CreateAlertForUserResponse().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): CreateAlertForUserResponse {
+    return new CreateAlertForUserResponse().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): CreateAlertForUserResponse {
+    return new CreateAlertForUserResponse().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: CreateAlertForUserResponse | PlainMessage<CreateAlertForUserResponse> | undefined, b: CreateAlertForUserResponse | PlainMessage<CreateAlertForUserResponse> | undefined): boolean {
+    return proto3.util.equals(CreateAlertForUserResponse, a, b);
+  }
+}
+
+/**
+ * @generated from message rill.admin.v1.DeleteAlertForUserRequest
+ */
+export class DeleteAlertForUserRequest extends Message<DeleteAlertForUserRequest> {
+  /**
+   * @generated from field: string project_id = 1;
+   */
+  projectId = "";
+
+  /**
+   * User who owns the alert.
+   *
+   * @generated from field: string user_id = 2;
+   */
+  userId = "";
+
+  /**
+   * @generated from field: string name = 3;
+   */
+  name = "";
+
+  constructor(data?: PartialMessage<DeleteAlertForUserRequest>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.admin.v1.DeleteAlertForUserRequest";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "project_id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "user_id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "name", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): DeleteAlertForUserRequest {
+    return new DeleteAlertForUserRequest().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): DeleteAlertForUserRequest {
+    return new DeleteAlertForUserRequest().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): DeleteAlertForUserRequest {
+    return new DeleteAlertForUserRequest().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: DeleteAlertForUserRequest | PlainMessage<DeleteAlertForUserRequest> | undefined, b: DeleteAlertForUserRequest | PlainMessage<DeleteAlertForUserRequest> | undefined): boolean {
+    return proto3.util.equals(DeleteAlertForUserRequest, a, b);
+  }
+}
+
+/**
+ * @generated from message rill.admin.v1.DeleteAlertForUserResponse
+ */
+export class DeleteAlertForUserResponse extends Message<DeleteAlertForUserResponse> {
+  constructor(data?: PartialMessage<DeleteAlertForUserResponse>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.admin.v1.DeleteAlertForUserResponse";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): DeleteAlertForUserResponse {
+    return new DeleteAlertForUserResponse().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): DeleteAlertForUserResponse {
+    return new DeleteAlertForUserResponse().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): DeleteAlertForUserResponse {
+    return new DeleteAlertForUserResponse().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: DeleteAlertForUserResponse | PlainMessage<DeleteAlertForUserResponse> | undefined, b: DeleteAlertForUserResponse | PlainMessage<DeleteAlertForUserResponse> | undefined): boolean {
+    return proto3.util.equals(DeleteAlertForUserResponse, a, b);
   }
 }
 
@@ -17556,6 +17936,14 @@ export class Organization extends Message<Organization> {
   defaultProjectRoleId = "";
 
   /**
+   * When true, project admins can't add new email domain access rules to the org's projects (see CreateProjectWhitelistedDomain).
+   * Rules a project already has keep adding users.
+   *
+   * @generated from field: bool disable_project_domain_access = 20;
+   */
+  disableProjectDomainAccess = false;
+
+  /**
    * @generated from field: string default_provisioner = 19;
    */
   defaultProvisioner = "";
@@ -17618,6 +18006,7 @@ export class Organization extends Message<Organization> {
     { no: 17, name: "thumbnail_url", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 10, name: "custom_domain", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 16, name: "default_project_role_id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 20, name: "disable_project_domain_access", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
     { no: 19, name: "default_provisioner", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 4, name: "quotas", kind: "message", T: OrganizationQuotas },
     { no: 7, name: "billing_customer_id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
@@ -17867,6 +18256,13 @@ export class Project extends Message<Project> {
   description = "";
 
   /**
+   * User-defined tags for organizing projects, such as "prod" or "sandbox". Sorted and lowercase.
+   *
+   * @generated from field: repeated string tags = 29;
+   */
+  tags: string[] = [];
+
+  /**
    * @generated from field: bool public = 6;
    */
   public = false;
@@ -17983,6 +18379,7 @@ export class Project extends Message<Project> {
     { no: 3, name: "org_id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 4, name: "org_name", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 5, name: "description", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 29, name: "tags", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
     { no: 6, name: "public", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
     { no: 22, name: "created_by_user_id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 26, name: "directory_name", kind: "scalar", T: 9 /* ScalarType.STRING */ },

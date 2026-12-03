@@ -78,11 +78,16 @@ type DB interface {
 	FindProjectPathsByPatternAndAnnotations(ctx context.Context, namePattern, afterName string, annotationKeys []string, annotationPairs map[string]string, limit int) ([]string, error)
 	FindProjectsForUser(ctx context.Context, userID string) ([]*Project, error)
 	FindProjectsForUserAndFingerprint(ctx context.Context, userID, directoryName, gitRemote, subpath, rillMgdRemote string) ([]*Project, error)
-	FindProjectsForOrganization(ctx context.Context, orgID, afterProjectName string, limit int) ([]*Project, error)
+	// FindProjectsForOrganization lists the projects in the org.
+	// If tags is not empty, it only lists projects that have at least one of the tags.
+	FindProjectsForOrganization(ctx context.Context, orgID string, tags []string, afterProjectName string, limit int) ([]*Project, error)
 	// FindProjectsForOrgAndUser lists the public projects in the org and the projects where user is added as an external user.
 	// When includeGroups is true, projects accessible through usergroup membership are also included.
-	FindProjectsForOrgAndUser(ctx context.Context, orgID, userID string, includePublic, includeGroups bool, afterProjectName string, limit int) ([]*Project, error)
-	FindPublicProjectsInOrganization(ctx context.Context, orgID, afterProjectName string, limit int) ([]*Project, error)
+	// If tags is not empty, it only lists projects that have at least one of the tags.
+	FindProjectsForOrgAndUser(ctx context.Context, orgID, userID string, includePublic, includeGroups bool, tags []string, afterProjectName string, limit int) ([]*Project, error)
+	// FindPublicProjectsInOrganization lists the public projects in the org.
+	// If tags is not empty, it only lists projects that have at least one of the tags.
+	FindPublicProjectsInOrganization(ctx context.Context, orgID string, tags []string, afterProjectName string, limit int) ([]*Project, error)
 	FindProjectsByGitRemote(ctx context.Context, remote string) ([]*Project, error)
 	FindProjectsByGithubInstallationID(ctx context.Context, id int64) ([]*Project, error)
 	FindProject(ctx context.Context, id string) (*Project, error)
@@ -91,6 +96,10 @@ type DB interface {
 	InsertProject(ctx context.Context, opts *InsertProjectOptions) (*Project, error)
 	DeleteProject(ctx context.Context, id string) error
 	UpdateProject(ctx context.Context, id string, opts *UpdateProjectOptions) (*Project, error)
+	// UpdateProjectTags adds and removes tags on a project; see ApplyProjectTagChanges.
+	// It applies the changes to the tags it reads under a row lock, so concurrent updates don't overwrite each other's changes.
+	// Tags are not part of UpdateProjectOptions, so updates that write the other project fields from a stale copy never revert them.
+	UpdateProjectTags(ctx context.Context, id string, add, remove []string) (*Project, error)
 	CountProjectsForOrganization(ctx context.Context, orgID string) (int, error)
 	CountProjectsQuotaUsage(ctx context.Context, orgID string) (*ProjectsQuotaUsage, error)
 	FindProjectWhitelistedDomain(ctx context.Context, projectID, domain string) (*ProjectWhitelistedDomain, error)
@@ -229,6 +238,11 @@ type DB interface {
 	InsertAuthorizationCode(ctx context.Context, code, userID, clientID, redirectURI, codeChallenge, codeChallengeMethod string, expiration time.Time) (*AuthorizationCode, error)
 	DeleteAuthorizationCode(ctx context.Context, code string) error
 	DeleteExpiredAuthorizationCodes(ctx context.Context, retention time.Duration) error
+
+	FindAuthorizationRequest(ctx context.Context, id string) (*AuthorizationRequest, error)
+	InsertAuthorizationRequest(ctx context.Context, opts *InsertAuthorizationRequestOptions) (*AuthorizationRequest, error)
+	DeleteAuthorizationRequest(ctx context.Context, id string) error
+	DeleteExpiredAuthorizationRequests(ctx context.Context, retention time.Duration) error
 
 	InsertAuthClient(ctx context.Context, displayName, scope string, grantTypes, redirectURIs []string) (*AuthClient, error)
 	FindAuthClient(ctx context.Context, id string) (*AuthClient, error)
@@ -467,6 +481,7 @@ type Organization struct {
 	ThumbnailAssetID                    *string   `db:"thumbnail_asset_id"`
 	CustomDomain                        string    `db:"custom_domain"`
 	DefaultProjectRoleID                *string   `db:"default_project_role_id"`
+	DisableProjectDomainAccess          bool      `db:"disable_project_domain_access"`
 	DefaultProvisioner                  string    `db:"default_provisioner"`
 	CreatedOn                           time.Time `db:"created_on"`
 	UpdatedOn                           time.Time `db:"updated_on"`
@@ -510,7 +525,9 @@ type InsertOrganizationOptions struct {
 	CreatedByUserID                     *string
 }
 
-// UpdateOrganizationOptions defines options for updating an existing org
+// UpdateOrganizationOptions defines options for updating an existing org.
+// Unlike the other fields, DisableProjectDomainAccess is left unchanged when nil,
+// so a caller working from an earlier read of the org can't undo a concurrent change to it.
 type UpdateOrganizationOptions struct {
 	Name                                string `validate:"min=2,max=40,slug"`
 	DisplayName                         string
@@ -521,6 +538,7 @@ type UpdateOrganizationOptions struct {
 	ThumbnailAssetID                    *string
 	CustomDomain                        string `validate:"omitempty,fqdn"`
 	DefaultProjectRoleID                *string
+	DisableProjectDomainAccess          *bool
 	DefaultProvisioner                  string
 	QuotaProjects                       int
 	QuotaDeployments                    int
@@ -547,6 +565,9 @@ type Project struct {
 	Name string
 	// Description is a human-readable description of the project.
 	Description string
+	// Tags are user-defined labels for organizing projects, such as "prod" or "sandbox".
+	// They are normalized (see NormalizeProjectTags) and, unlike Annotations, do not propagate to deployments.
+	Tags []string `db:"tags"`
 	// Public indicates if the project is publicly accessible to anyone with the link.
 	Public bool
 	// CreatedByUserID is the ID of the user that created this project (if any).
@@ -613,6 +634,7 @@ type InsertProjectOptions struct {
 	OrganizationID       string `validate:"required"`
 	Name                 string `validate:"min=1,max=40,slug"`
 	Description          string
+	Tags                 []string
 	Public               bool
 	CreatedByUserID      *string
 	DirectoryName        string
@@ -855,6 +877,7 @@ type UserAuthToken struct {
 	AuthClientDisplayName *string    `db:"auth_client_display_name"`
 	RepresentingUserID    *string    `db:"representing_user_id"`
 	Refresh               bool       `db:"refresh"`
+	Nonce                 bool       `db:"nonce"`
 	CreatedOn             time.Time  `db:"created_on"`
 	ExpiresOn             *time.Time `db:"expires_on"`
 	UsedOn                time.Time  `db:"used_on"`
@@ -869,6 +892,7 @@ type InsertUserAuthTokenOptions struct {
 	AuthClientID       *string
 	RepresentingUserID *string
 	Refresh            bool // indicates if its refresh token
+	Nonce              bool // indicates if its a login nonce token, which can only be exchanged for a browser session
 	ExpiresOn          *time.Time
 }
 
@@ -1063,6 +1087,30 @@ type AuthorizationCode struct {
 	Expiration          time.Time `db:"expires_on"`
 	CreatedOn           time.Time `db:"created_on"`
 	UpdatedOn           time.Time `db:"updated_on"`
+}
+
+// AuthorizationRequest is an OAuth2 authorization request that waits for the user to approve the client before an AuthorizationCode is issued.
+type AuthorizationRequest struct {
+	ID                  string    `db:"id"`
+	UserID              string    `db:"user_id"`
+	ClientID            string    `db:"client_id"`
+	RedirectURI         string    `db:"redirect_uri"`
+	CodeChallenge       string    `db:"code_challenge"`
+	CodeChallengeMethod string    `db:"code_challenge_method"`
+	State               string    `db:"state"`
+	ExpiresOn           time.Time `db:"expires_on"`
+	CreatedOn           time.Time `db:"created_on"`
+}
+
+// InsertAuthorizationRequestOptions defines options for inserting a new AuthorizationRequest.
+type InsertAuthorizationRequestOptions struct {
+	UserID              string
+	ClientID            string
+	RedirectURI         string
+	CodeChallenge       string
+	CodeChallengeMethod string
+	State               string
+	ExpiresOn           time.Time
 }
 
 // Constants for known role names (created in migrations).

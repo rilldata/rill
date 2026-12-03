@@ -1,6 +1,7 @@
 package reconcilers_test
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -9,6 +10,8 @@ import (
 
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 	"github.com/rilldata/rill/runtime"
+	"github.com/rilldata/rill/runtime/ai"
+	"github.com/rilldata/rill/runtime/drivers"
 	"github.com/rilldata/rill/runtime/parser"
 	"github.com/rilldata/rill/runtime/pkg/email"
 	"github.com/rilldata/rill/runtime/testruntime"
@@ -20,7 +23,7 @@ import (
 )
 
 func TestLegacyAlert(t *testing.T) {
-	rt, id := testruntime.NewInstance(t)
+	rt, id := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{AdminService: &alertAdmin{}})
 	testruntime.PutFiles(t, rt, id, map[string]string{
 		"/models/bar.sql": `
 SELECT '2024-01-01T00:00:00Z'::TIMESTAMP as __time, 'Denmark' as country
@@ -181,7 +184,7 @@ SELECT '2024-01-04T00:00:00Z'::TIMESTAMP as __time, 'Denmark' as country
 }
 
 func TestAlert(t *testing.T) {
-	rt, id := testruntime.NewInstance(t)
+	rt, id := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{AdminService: &alertAdmin{}})
 	testruntime.PutFiles(t, rt, id, map[string]string{
 		"/models/bar.sql": `
 SELECT '2024-01-01T00:00:00Z'::TIMESTAMP as __time, 'Denmark' as country
@@ -341,6 +344,7 @@ SELECT '2024-01-04T00:00:00Z'::TIMESTAMP as __time, 'Denmark' as country
 
 func TestAlertNotifyRows(t *testing.T) {
 	rt, id := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{
+		AdminService: &alertAdmin{},
 		Files: map[string]string{
 			"rill.yaml": "",
 			"models/bar.sql": `
@@ -476,6 +480,7 @@ notify:
 
 func TestAlertNotifyRowsColumns(t *testing.T) {
 	rt, id := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{
+		AdminService: &alertAdmin{},
 		Files: map[string]string{
 			"rill.yaml": "",
 			"models/bar.sql": `
@@ -594,7 +599,7 @@ notify:
 }
 
 func TestAlertDataYAMLSQL(t *testing.T) {
-	rt, id := testruntime.NewInstance(t)
+	rt, id := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{AdminService: &alertAdmin{}})
 	testruntime.PutFiles(t, rt, id, map[string]string{
 		"/models/bar.sql": `
 -- @materialize: true
@@ -721,7 +726,7 @@ SELECT '2024-01-04T00:00:00Z'::TIMESTAMP as __time, 'Sweden' as country
 }
 
 func TestAlertDataYAMLMetricsSQL(t *testing.T) {
-	rt, id := testruntime.NewInstance(t)
+	rt, id := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{AdminService: &alertAdmin{}})
 	testruntime.PutFiles(t, rt, id, map[string]string{
 		"/models/bar.sql": `
 SELECT '2024-01-01T00:00:00Z'::TIMESTAMP as __time, 'Denmark' as country
@@ -927,6 +932,7 @@ func must[T any](v T, err error) T {
 
 func TestAlertExportAttach(t *testing.T) {
 	rt, id := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{
+		AdminService: &alertAdmin{},
 		Files: map[string]string{
 			"rill.yaml": "",
 			"models/bar.sql": `
@@ -1078,6 +1084,7 @@ notify:
 
 func TestAlertExportAttachTooLarge(t *testing.T) {
 	rt, id := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{
+		AdminService: &alertAdmin{},
 		Files: map[string]string{
 			"rill.yaml": "",
 			// Exports to a CSV file of more than 10 MB (with fewer rows than the alert check's row cap)
@@ -1133,4 +1140,136 @@ notify:
 	require.Len(t, emails, 1)
 	require.Contains(t, emails[0].Body, "too large to attach to this email")
 	require.Empty(t, emails[0].Attachments)
+}
+
+// TestAlertWithoutAdminSupport checks that alerts don't run if the admin service doesn't support them, like in Rill Developer.
+func TestAlertWithoutAdminSupport(t *testing.T) {
+	rt, id := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{
+		Files: map[string]string{
+			"rill.yaml": "",
+			"alerts/a1.yaml": `
+type: alert
+data:
+  sql: SELECT 'Denmark' AS country
+notify:
+  email:
+    recipients:
+    - somebody@example.com
+`,
+		},
+	})
+	testruntime.RequireReconcileState(t, rt, id, 2, 0, 0)
+
+	a1 := testruntime.GetResource(t, rt, id, runtime.ResourceKindAlert, "a1").GetAlert()
+	require.Empty(t, a1.State.ExecutionHistory)
+	require.Empty(t, rt.Email.Sender.(*email.TestSender).Emails)
+}
+
+func TestAIAlert(t *testing.T) {
+	rt, id := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{
+		Files: map[string]string{
+			"rill.yaml": `ai_connector: mock`,
+			// The mock AI echoes the prompt, which is never a valid verdict.
+			"connectors/mock.yaml": `
+type: connector
+driver: mock_ai
+`,
+			"models/orders.sql": `
+SELECT '2026-10-01T00:00:00Z'::TIMESTAMP AS __time, 'VisibleLand' AS country, 100 AS revenue
+UNION ALL
+SELECT '2026-10-02T00:00:00Z'::TIMESTAMP AS __time, 'HiddenLand' AS country, 900 AS revenue
+`,
+			"metrics/orders_mv.yaml": `
+version: 1
+type: metrics_view
+model: orders
+timeseries: __time
+dimensions:
+- column: country
+measures:
+- name: revenue
+  expression: SUM(revenue)
+security:
+  access: true
+  row_filter: country = '{{ .user.country }}'
+`,
+			"explores/orders.yaml": `
+type: explore
+metrics_view: orders_mv
+`,
+			"alerts/a1.yaml": `
+type: alert
+display_name: Orders from HiddenLand
+refresh:
+  cron: 0 * * * *
+watermark: inherit
+data:
+  ai:
+    prompt: There are orders from HiddenLand
+    explore: orders
+for:
+  user_id: owner-1
+on_error: true
+notify:
+  email:
+    recipients:
+      - somebody@example.com
+`,
+		},
+		AdminService: &alertAdmin{queryForAttributes: map[string]any{"country": "VisibleLand"}},
+	})
+	testruntime.ReconcileParserAndWait(t, rt, id)
+
+	// The check runs at the watermark of the explore's metrics view.
+	// Without a valid verdict, it ends in an error instead of a pass or fail, and the error is notified.
+	a1 := testruntime.GetResource(t, rt, id, runtime.ResourceKindAlert, "a1").GetAlert()
+	require.Len(t, a1.State.ExecutionHistory, 1)
+	require.Equal(t, time.Date(2026, 10, 2, 0, 0, 1, 0, time.UTC), a1.State.ExecutionHistory[0].ExecutionTime.AsTime())
+	res := a1.State.ExecutionHistory[0].Result
+	require.Equal(t, runtimev1.AssertionStatus_ASSERTION_STATUS_ERROR, res.Status)
+	require.Contains(t, res.ErrorMessage, "verdict")
+	emails := rt.Email.Sender.(*email.TestSender).Emails
+	require.Len(t, emails, 1)
+	require.Contains(t, emails[0].Body, "verdict")
+
+	// The analysis ran in a session owned by the alert's "for" user, and only saw that user's rows
+	catalog, release, err := rt.Catalog(t.Context(), id)
+	require.NoError(t, err)
+	defer release()
+	sessions, err := catalog.FindAISessions(t.Context(), "owner-1", "")
+	require.NoError(t, err)
+	require.Len(t, sessions, 1)
+	messages, err := catalog.FindAIMessages(t.Context(), sessions[0].ID)
+	require.NoError(t, err)
+	var summary string
+	for _, m := range messages {
+		if m.Tool == ai.QueryMetricsViewSummaryName && m.Type == string(ai.MessageTypeResult) {
+			summary = m.Content
+		}
+	}
+	require.Contains(t, summary, "VisibleLand")
+	require.NotContains(t, summary, "HiddenLand")
+}
+
+// alertAdmin is an admin service that returns alert metadata the way the admin service does for alerts that aren't created from an embed:
+// email recipients get an open and an unsubscribe link, and anonymous recipients (e.g. Slack) get an open and an edit link.
+// The alert's "for" user resolves to queryForAttributes.
+type alertAdmin struct {
+	drivers.AdminService // Not implemented; calls to methods that are not overridden panic
+	queryForAttributes   map[string]any
+}
+
+func (a *alertAdmin) GetConfig(ctx context.Context) (*drivers.Config, error) {
+	return &drivers.Config{}, nil
+}
+
+func (a *alertAdmin) GetAlertMetadata(ctx context.Context, alertName, ownerID string, emailRecipients []string, anonRecipients bool, annotations map[string]string, queryForUserID, queryForUserEmail string) (*drivers.AlertMetadata, error) {
+	urls := make(map[string]drivers.AlertURLs)
+	for _, recipient := range emailRecipients {
+		urls[recipient] = drivers.AlertURLs{OpenURL: "https://example.com/open", UnsubscribeURL: "https://example.com/unsubscribe"}
+	}
+	if anonRecipients {
+		urls[""] = drivers.AlertURLs{OpenURL: "https://example.com/open", EditURL: "https://example.com/edit"}
+	}
+	return &drivers.AlertMetadata{RecipientURLs: urls, QueryForAttributes: a.queryForAttributes}, nil
 }

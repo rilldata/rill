@@ -20,6 +20,11 @@
     isShowMoreRow,
     splitPivotChips,
   } from "@rilldata/web-common/features/dashboards/pivot/pivot-utils";
+  import {
+    buildExpandKey,
+    childExpandKey,
+    parentExpandKey,
+  } from "@rilldata/web-common/features/dashboards/pivot/pivot-expand-keys";
   import { copyToClipboard } from "@rilldata/web-common/lib/actions/copy-to-clipboard";
   import { createVirtualizer } from "@tanstack/svelte-virtual";
   import { onMount } from "svelte";
@@ -51,11 +56,10 @@
 
   // Distance threshold (in pixels) for triggering data fetch
   const ROW_THRESHOLD = 200;
-  const BASE_ROW_HEIGHT = 24;
-  const BASE_HEADER_HEIGHT = 30;
-  // Wrapped rows and headers keep a uniform height: the text-xs line height
-  // per line plus the cell's vertical padding, so virtualization stays fixed-size.
-  const WRAP_LINE_HEIGHT = 16;
+  // Rows and headers keep a uniform height: the text-xs line height per line
+  // plus the cell's vertical padding, so virtualization stays fixed-size.
+  // That is 24px for a row and 30px for a header of one line.
+  const LINE_HEIGHT = 16;
   const CELL_VERTICAL_PADDING = 8;
   const HEADER_VERTICAL_PADDING = 14;
 
@@ -82,6 +86,9 @@
   export let wrapText = false;
   export let wrapHeaders = false;
   export let wrapLines = 2;
+  // Multiplier for the table's font size, such as a canvas component's text
+  // size preset. Row heights and the column width estimates follow it.
+  export let textScale = 1;
   // Called when the user finishes resizing a column; null means the column was
   // reset to its automatic width.
   export let onColumnResizeEnd:
@@ -114,14 +121,33 @@
   export let clickSelection: PivotClickSelectionState | undefined = undefined;
 
   const options: Readable<TableOptions<PivotDataRow>> = derived(
-    [pivotDataStore, pivotState],
-    ([pivotData, state]) => {
+    [pivotDataStore, pivotState, config],
+    ([pivotData, state, cfg]) => {
+      const rowDims = cfg.rowDimensionNames;
       return {
         // Copy the array: expanded sub-rows are merged into the existing rows
         // in place, and tanstack only rebuilds its row model when the data
         // array identity changes.
         data: [...pivotData.data],
         columns: pivotData.columnDef,
+        // Value-based, hierarchical row ids (parent id + this row's dimension
+        // and value) so expansion survives sorting, adding a field, and data
+        // refreshes.
+        getRowId: (row, _index, parent) => {
+          if (cfg.isFlat) {
+            return buildExpandKey(
+              rowDims,
+              rowDims.map((dim) => row[dim]),
+            );
+          }
+          // Nested rows store their own value under rowDims[0] at every depth.
+          const depth = parent ? parent.depth + 1 : 0;
+          return childExpandKey(
+            parent?.id ?? "",
+            rowDims[depth],
+            row[rowDims[0]],
+          );
+        },
         state: {
           expanded: state.expanded,
           sorting: state.sorting,
@@ -187,12 +213,14 @@
   $: effectiveFitToWidth = fitToWidth && fillWidth;
   $: wrapAnyCells =
     wrapText || Object.values(columnStyles).some((style) => style?.wrap);
-  $: rowHeight = wrapAnyCells
-    ? WRAP_LINE_HEIGHT * wrapLines + CELL_VERTICAL_PADDING
-    : BASE_ROW_HEIGHT;
-  $: headerHeight = wrapHeaders
-    ? WRAP_LINE_HEIGHT * wrapLines + HEADER_VERTICAL_PADDING
-    : BASE_HEADER_HEIGHT;
+  // The line height follows the text scale; the padding does not.
+  $: lineHeight = LINE_HEIGHT * textScale;
+  $: rowHeight = Math.round(
+    lineHeight * (wrapAnyCells ? wrapLines : 1) + CELL_VERTICAL_PADDING,
+  );
+  $: headerHeight = Math.round(
+    lineHeight * (wrapHeaders ? wrapLines : 1) + HEADER_VERTICAL_PADDING,
+  );
 
   $: headerGroups = $table.getHeaderGroups();
   $: totalHeaderHeight = headerGroups.length * headerHeight;
@@ -400,21 +428,20 @@
 
       if (!nextLimit) return;
 
-      // Check if this is the outermost dimension or a nested dimension
-      // Outermost dimension has rowId like "0", "1", etc. (no dots)
-      // Nested dimensions have rowId like "0.1", "0.1.2", etc.
-      const isOutermostDimension = !rowId.includes(".");
+      // The outermost "Show more" row sits at the top level (its parent key
+      // is the root ""); a nested one has a real parent node whose child
+      // limit we raise.
+      const parentKey = parentExpandKey(rowId);
 
-      if (isOutermostDimension) {
+      if (parentKey === "") {
         // Handle outermost dimension "Show more" click
         if (setPivotOutermostRowLimit) {
           setPivotOutermostRowLimit(nextLimit);
         }
       } else {
         // Handle nested dimension "Show more" click
-        const expandIndex = rowId.split(".").slice(0, -1).join(".");
-        if (expandIndex && setPivotRowLimitForExpanded) {
-          setPivotRowLimitForExpanded(expandIndex, nextLimit);
+        if (setPivotRowLimitForExpanded) {
+          setPivotRowLimitForExpanded(parentKey, nextLimit);
         }
       }
       return;
@@ -510,6 +537,7 @@
   style:--header-height="{headerHeight}px"
   style:--total-header-height="{totalHeaderHeight + 1}px"
   style:--wrap-lines={wrapLines}
+  style:--text-scale={textScale === 1 ? undefined : textScale}
   bind:this={containerRefElement}
   bind:clientWidth={containerWidth}
   class:w-full={fillWidth}
@@ -545,6 +573,7 @@
       {fillWidth}
       {containerWidth}
       {headerHeight}
+      {textScale}
       {columnStyles}
       fitToWidth={effectiveFitToWidth}
       {wrapText}
@@ -586,6 +615,7 @@
       {fillWidth}
       {containerWidth}
       {headerHeight}
+      {textScale}
       {columnStyles}
       fitToWidth={effectiveFitToWidth}
       {wrapText}

@@ -197,7 +197,7 @@ rows:
 
 ### Tab groups
 
-A row entry can be a tab group instead of a plain row. A tab group has a `name` (URL key) and a list of `tabs`, each with a `label`, optional `name`, and its own `rows`. Only the active tab loads data. Allowed only at the top level, not nested inside a tab.
+A row entry can be a tab group instead of a plain row. A tab group has a `name` (URL key) and a list of `tabs`, each with a `label`, optional `name`, and its own `rows`. Only the active tab loads data. Allowed only at the top level, not nested inside a tab or a container.
 
 ```yaml
 rows:
@@ -215,9 +215,33 @@ rows:
                 bar_chart: # ...
 ```
 
+### Containers
+
+A row entry can be a container instead of a plain row: a named list of `rows` that keeps related charts together, such as the charts of one story. Viewers see its rows as plain rows; a container has no title, border or other visual element. Allowed only at the top level, and holds plain rows only (no tab groups or other containers). A container's `if` hides everything inside it.
+
+```yaml
+rows:
+  - items: # ... plain row, unchanged
+  - name: revenue_story # container: an entry with `rows`
+    if: '{{ has "finance" .user.groups }}' # everything inside inherits it
+    rows:
+      - items:
+          - kpi_grid:
+              metrics_view: orders
+              measures: [revenue, margin]
+      - height: 320px
+        items:
+          - width: 8
+            line_chart: # ...
+          - width: 4
+            table: # ...
+  - name: deep_dives # tab group, unchanged
+    tabs: # ...
+```
+
 ### Conditional content (`if`)
 
-Rows, tab-group rows, tabs and items accept an optional `if` condition that shows the element only to viewers for whom it's true. It uses the same templating as security policies (`.user` attributes, Sprig functions) and renders to a boolean expression. An element shows only when its own condition and those of its containers are true.
+Rows, tab groups, tabs, containers and items accept an optional `if` condition that shows the element only to viewers for whom it's true. It uses the same templating as security policies (`.user` attributes, Sprig functions) and renders to a boolean expression. An element shows only when its own condition and those of the rows, tab groups, tabs and containers that hold it are true.
 
 ```yaml
 rows:
@@ -310,7 +334,10 @@ kpi_grid:
     - percent_change  # Percentage change
     - previous        # Previous period value
   sparkline: right    # right, bottom, none
+  size: large         # small, medium (default), large, xlarge
 ```
+
+`size` scales each card's value, labels and spacing together. Use `large` or `xlarge` for one to three headline KPIs, and `small` to fit many KPIs into a compact row. Larger sizes fit fewer cards per row.
 
 **With dimension filters:**
 
@@ -1384,6 +1411,24 @@ kpi_grid:
     - total_revenue
   dimension_filters: region IN ('North America')
   hide_local_filters: true
+```
+
+### Text Size
+
+Set `text_size` to make text larger or smaller. On the canvas (top level) it applies to every component; on a component it applies to that component and takes precedence. The values are `small`, `medium` (the default), `large` and `xlarge`. It scales chart axes, legends and data labels, table, pivot and leaderboard text, markdown, and component titles. KPI cards and map legends keep their size. Only set it when the user asks for larger or smaller text:
+
+```yaml
+type: canvas
+text_size: large # every component
+
+rows:
+  - items:
+      - table:
+          metrics_view: sales_metrics
+          text_size: medium # this table keeps the standard size
+          columns:
+            - region
+            - total_revenue
 ```
 
 ### Vega-Lite Configuration

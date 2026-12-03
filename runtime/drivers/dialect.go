@@ -36,6 +36,12 @@ type Dialect interface {
 	CanPivot() bool
 	EscapeIdentifier(ident string) string
 	EscapeAlias(alias string) string
+	// EscapeStringValue quotes s as a string literal.
+	// Use it instead of the ANSI EscapeStringValue function when building a query for the dialect,
+	// since some dialects process backslash escapes in string literals.
+	// Prefer a query argument for a value that must round-trip exactly:
+	// a literal cannot keep its value under every server setting (for example MySQL's NO_BACKSLASH_ESCAPES).
+	EscapeStringValue(s string) string
 	// SanitizeDisplayName returns a sanitized version of the given name so that it conforms to the dialect's identifier rules.
 	SanitizeDisplayName(name string) string
 	EscapeQualifiedIdentifier(name string) string
@@ -133,6 +139,12 @@ func (b *BaseDialect) EscapeIdentifier(ident string) string {
 
 func (b *BaseDialect) EscapeAlias(alias string) string {
 	return b.escapeAlias(alias)
+}
+
+// EscapeStringValue quotes s as an ANSI SQL string literal.
+// Dialects that process backslash escapes in string literals must override it.
+func (b *BaseDialect) EscapeStringValue(s string) string {
+	return EscapeStringValue(s)
 }
 
 func (b *BaseDialect) SanitizeDisplayName(name string) string {
@@ -442,6 +454,10 @@ func (b *BaseDialect) ColumnNumericHistogramBucket(db, dbSchema, table, column s
 	return "", fmt.Errorf("ColumnNumericHistogramBucket not implemented for %s dialect", b.String())
 }
 
+// EscapeStringValue quotes a string literal the ANSI SQL way, by doubling single quotes.
+// It is not safe for dialects that process backslash escapes in string literals, such as ClickHouse, BigQuery, MySQL and Snowflake:
+// in those, a value ending with a backslash escapes the closing quote.
+// When building a query for an OLAP, use the dialect's EscapeStringValue method instead.
 func EscapeStringValue(s string) string {
 	return fmt.Sprintf("'%s'", strings.ReplaceAll(s, "'", "''"))
 }
@@ -465,12 +481,13 @@ func TempName(prefix string) string {
 	return prefix + strings.ReplaceAll(uuid.New().String(), "-", "")
 }
 
+// DoubleQuotesEscapeIdentifier quotes an identifier the ANSI SQL way, with double quotes and by doubling double quotes.
+// It is not safe for dialects that process backslash escapes in quoted identifiers, such as ClickHouse,
+// which must use their own escaper instead.
 func DoubleQuotesEscapeIdentifier(ident string) string {
 	if ident == "" {
 		return ident
 	}
-	// Most other dialects follow ANSI SQL: use double quotes.
-	// Replace any internal double quotes with escaped double quotes.
 	return fmt.Sprintf(`"%s"`, strings.ReplaceAll(ident, `"`, `""`)) // nolint:gocritic
 }
 

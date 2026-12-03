@@ -166,6 +166,17 @@ export const CHART_CONFIG: Record<ChartType, ChartMetadataConfig> = {
   },
 };
 
+// It lives here rather than in util.ts, which the chart providers import:
+// util.ts importing CHART_CONFIG made a cycle that fails depending on which module loads first.
+export function generateSpec(
+  chartType: ChartType,
+  rillChartSpec: ChartSpec,
+  data: ChartDataResult,
+) {
+  if (data.isFetching || data.error) return {};
+  return CHART_CONFIG[chartType]?.generateSpec(rillChartSpec, data);
+}
+
 export const CHART_TYPES = Object.keys(CHART_CONFIG) as ChartType[];
 
 export const VISIBLE_CHART_TYPES = CHART_TYPES.filter(

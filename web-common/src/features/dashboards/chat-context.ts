@@ -15,7 +15,7 @@ import {
   useResource,
 } from "@rilldata/web-common/features/entity-management/resource-selectors.ts";
 import type {
-  RuntimeServiceCompleteBody,
+  RuntimeServiceCompleteStreamingBody,
   V1AIPrompt,
   V1AnalystAgentContext,
 } from "@rilldata/web-common/runtime-client";
@@ -73,11 +73,11 @@ function getExploreSuggestedPrompts(
 
 /**
  * Creates a store that contains the active explore context sent to the Complete API.
- * It returns RuntimeServiceCompleteBody with V1AnalystAgentContext that is passed to the API.
+ * It returns RuntimeServiceCompleteStreamingBody with V1AnalystAgentContext that is passed to the API.
  */
 function getActiveExploreContext(
   client: RuntimeClient,
-): Readable<Partial<RuntimeServiceCompleteBody>> {
+): Readable<Partial<RuntimeServiceCompleteStreamingBody>> {
   const exploreNameStore = getExploreNameStore();
 
   const exploreState = useStableExploreState(exploreNameStore);
@@ -124,7 +124,7 @@ function getActiveExploreContext(
 
       return {
         analystAgentContext,
-      } satisfies Partial<RuntimeServiceCompleteBody>;
+      } satisfies Partial<RuntimeServiceCompleteStreamingBody>;
     },
   );
 }

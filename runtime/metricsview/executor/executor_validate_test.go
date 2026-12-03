@@ -20,6 +20,8 @@ func TestValidateMetricsView(t *testing.T) {
 		TimeDimension: "timestamp",
 		Dimensions: []*runtimev1.MetricsViewSpec_Dimension{
 			{Name: "publisher", Column: "publisher"},
+			// Lookups are not supported on DuckDB.
+			{Name: "publisher_name", Column: "publisher", LookupTable: "publishers", LookupKeyColumn: "id", LookupValueColumn: "name"},
 		},
 		Measures: []*runtimev1.MetricsViewSpec_Measure{
 			{Name: "records", Expression: "count(*)", Type: runtimev1.MetricsViewSpec_MEASURE_TYPE_SIMPLE},
@@ -34,8 +36,11 @@ func TestValidateMetricsView(t *testing.T) {
 	res, err := e.ValidateAndNormalizeMetricsView(context.Background())
 	require.NoError(t, err)
 	require.Empty(t, res.TimeDimensionErr)
-	require.Empty(t, res.DimensionErrs)
 	require.Empty(t, res.OtherErrs)
+
+	require.Len(t, res.DimensionErrs, 1)
+	require.Equal(t, 1, res.DimensionErrs[0].Idx)
+	require.ErrorContains(t, res.DimensionErrs[0].Err, "lookup tables are not supported for duckdb dialect")
 
 	require.Len(t, res.MeasureErrs, 2)
 	require.Equal(t, 1, res.MeasureErrs[0].Idx)

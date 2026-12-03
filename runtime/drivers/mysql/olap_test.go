@@ -1,8 +1,13 @@
 package mysql_test
 
 import (
+	"database/sql"
+	"fmt"
+	"net/url"
 	"strings"
 	"testing"
+
+	gomysql "github.com/go-sql-driver/mysql"
 
 	"github.com/rilldata/rill/runtime/drivers"
 	"github.com/rilldata/rill/runtime/pkg/activity"
@@ -36,6 +41,129 @@ func TestOLAP(t *testing.T) {
 	t.Run("Test LoadDDL", func(t *testing.T) {
 		testLoadDDL(t, olap)
 	})
+	t.Run("Test EscapeStringValue", func(t *testing.T) {
+		testEscapeStringValue(t, olap)
+	})
+}
+
+// testEscapeStringValue checks that the dialect's string literals round-trip through MySQL, with and without query arguments.
+func testEscapeStringValue(t *testing.T, olap drivers.OLAPStore) {
+	values := []string{
+		`trailing\`,
+		`x\', 1 AS injected -- `,
+		"it's",
+		`a\"b`,
+		`\x41\n`,
+		"tab\tand\nnewline",
+		`%_`,
+		"a?b",
+	}
+	for _, v := range values {
+		t.Run(v, func(t *testing.T) {
+			res, err := olap.Query(t.Context(), &drivers.Statement{
+				Query: "SELECT " + olap.Dialect().EscapeStringValue(v) + " AS v",
+			})
+			require.NoError(t, err)
+			require.True(t, res.Next())
+			var got string
+			require.NoError(t, res.Scan(&got))
+			require.Equal(t, v, got)
+			require.False(t, res.Next())
+			require.NoError(t, res.Close())
+
+			res, err = olap.Query(t.Context(), &drivers.Statement{
+				Query: "SELECT " + olap.Dialect().EscapeStringValue(v) + " AS v, ? AS arg",
+				Args:  []any{"value"},
+			})
+			require.NoError(t, err)
+			require.True(t, res.Next())
+			var arg string
+			require.NoError(t, res.Scan(&got, &arg))
+			require.Equal(t, v, got)
+			require.Equal(t, "value", arg)
+			require.NoError(t, res.Close())
+		})
+	}
+}
+
+// TestEscapeStringValueSQLModes checks the dialect's string literals against a live server with and without the NO_BACKSLASH_ESCAPES SQL mode.
+// In both modes the literal must stay closed. Without the mode, the value must round-trip.
+// With it, backslashes are ordinary characters, so the escaped backslashes are kept doubled;
+// callers that need the exact value must pass it as a query argument instead.
+func TestEscapeStringValueSQLModes(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping test in short mode")
+	}
+
+	cfg := testruntime.AcquireConnector(t, "mysql")
+
+	// The test user cannot change the global SQL mode, so connect as root, whose password the test container sets to the user's.
+	u, err := url.Parse(cfg["dsn"].(string))
+	require.NoError(t, err)
+	pass, _ := u.User.Password()
+	rootCfg := gomysql.NewConfig()
+	rootCfg.User = "root"
+	rootCfg.Passwd = pass
+	rootCfg.Net = "tcp"
+	rootCfg.Addr = u.Host
+	root, err := sql.Open("mysql", rootCfg.FormatDSN())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = root.Close() })
+	var defaultMode string
+	require.NoError(t, root.QueryRowContext(t.Context(), "SELECT @@GLOBAL.sql_mode").Scan(&defaultMode))
+
+	values := []string{
+		`trailing\`,
+		`x\', 1 AS injected -- `,
+		"it's",
+		`a\"b`,
+		`\x41\n`,
+		"plain",
+	}
+	for _, noBackslashEscapes := range []bool{false, true} {
+		t.Run(fmt.Sprintf("NO_BACKSLASH_ESCAPES=%v", noBackslashEscapes), func(t *testing.T) {
+			// The global mode applies to connections opened after it is set, so set it before opening the handle.
+			mode := defaultMode
+			if noBackslashEscapes {
+				mode += ",NO_BACKSLASH_ESCAPES"
+			}
+			_, err := root.ExecContext(t.Context(), "SET GLOBAL sql_mode = ?", mode)
+			require.NoError(t, err)
+
+			conn, err := drivers.Open(t.Context(), "mysql", "", "default", cfg, storage.MustNew(t.TempDir(), nil), activity.NewNoopClient(), zap.NewNop())
+			require.NoError(t, err)
+			t.Cleanup(func() { conn.Close() })
+			olap, ok := conn.AsOLAP("default")
+			require.True(t, ok)
+
+			res, err := olap.Query(t.Context(), &drivers.Statement{Query: "SELECT @@SESSION.sql_mode"})
+			require.NoError(t, err)
+			require.True(t, res.Next())
+			var sessionMode string
+			require.NoError(t, res.Scan(&sessionMode))
+			require.NoError(t, res.Close())
+			require.Equal(t, noBackslashEscapes, strings.Contains(sessionMode, "NO_BACKSLASH_ESCAPES"), "session sql_mode is %q", sessionMode)
+
+			for _, v := range values {
+				want := v
+				if noBackslashEscapes {
+					want = strings.ReplaceAll(v, `\`, `\\`)
+				}
+				res, err := olap.Query(t.Context(), &drivers.Statement{
+					Query: "SELECT " + olap.Dialect().EscapeStringValue(v) + " AS v",
+				})
+				require.NoError(t, err)
+				require.Len(t, res.Schema.Fields, 1)
+				require.Equal(t, "v", res.Schema.Fields[0].Name)
+				require.True(t, res.Next())
+				var got string
+				require.NoError(t, res.Scan(&got))
+				require.Equal(t, want, got)
+				require.False(t, res.Next())
+				require.NoError(t, res.Close())
+			}
+		})
+	}
 }
 
 func testMapScan(t *testing.T, olap drivers.OLAPStore) {

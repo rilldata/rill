@@ -1,5 +1,4 @@
 import { LeaderboardContextColumn } from "@rilldata/web-common/features/dashboards/leaderboard-context-column";
-import { getDashboardStateFromUrl } from "@rilldata/web-common/features/dashboards/proto-state/fromProto";
 import {
   getSelectedValuesInFilter,
   getWhereFilterExpressionIndex,
@@ -33,11 +32,13 @@ import {
   SortType,
 } from "web-common/src/features/dashboards/proto-state/derived-types";
 import { dedupePivotChips } from "../pivot/pivot-chip-utils";
+import { expandKeyDepth } from "../pivot/pivot-expand-keys";
 import {
   PivotChipType,
   type PivotChipData,
   type PivotMeasureFormatting,
   type PivotTableMode,
+  type PivotTimeColumnOrder,
   type PivotTotalsRowPosition,
 } from "../pivot/types";
 import { isMinimizedAccessor, pivotHasSortField } from "../pivot/pivot-sorting";
@@ -255,31 +256,6 @@ const metricsViewReducers = {
     });
   },
 
-  syncFromUrl(
-    name: string,
-    urlState: string,
-    metricsView: V1MetricsViewSpec,
-    explore: V1ExploreSpec,
-  ) {
-    if (!urlState || !metricsView) return;
-    // not all data for MetricsExplorerEntity will be filled out here.
-    // Hence, it is a Partial<MetricsExplorerEntity>
-    const partial = getDashboardStateFromUrl(urlState, metricsView, explore);
-    if (!partial) return;
-
-    updateMetricsExplorerByName(name, (exploreState) => {
-      for (const key in partial) {
-        exploreState[key] = partial[key];
-      }
-      // this hack is needed since what is shown for comparison is not a single source
-      // TODO: use an enum and get rid of this
-      if (!partial.showTimeComparison) {
-        exploreState.showTimeComparison = false;
-      }
-      correctExploreState(metricsView, exploreState);
-    });
-  },
-
   mergePartialExplorerEntity(
     name: string,
     partialExploreState: Partial<ExploreState>,
@@ -313,7 +289,7 @@ const metricsViewReducers = {
       if (!partialExploreState.showTimeComparison) {
         exploreState.showTimeComparison = false;
       }
-      // Partial comes from getMergedExploreState and is already corrected
+      // Partial comes from convertURLSearchParamsToFullExploreState and is already corrected
     });
   },
 
@@ -405,6 +381,31 @@ const metricsViewReducers = {
         value.filter((val) => val.type !== PivotChipType.Measure),
       );
 
+      // Only branches in the unchanged dimension prefix can still be open.
+      // Compare chip types as well as ids so time grains and ordinary
+      // dimensions with the same name cannot inherit each other's expansion.
+      const previousRows = exploreState.pivot.rows;
+      let sharedDepth = 0;
+      while (
+        sharedDepth < dimensions.length &&
+        dimensions[sharedDepth].id === previousRows[sharedDepth]?.id &&
+        dimensions[sharedDepth].type === previousRows[sharedDepth]?.type
+      ) {
+        sharedDepth++;
+      }
+      const expanded = exploreState.pivot.expanded;
+      exploreState.pivot.expanded =
+        expanded === true
+          ? sharedDepth === previousRows.length
+            ? true
+            : {}
+          : Object.fromEntries(
+              Object.entries(expanded).filter(([key]) => {
+                const depth = expandKeyDepth(key);
+                return depth <= sharedDepth && depth < dimensions.length;
+              }),
+            );
+
       if (exploreState.pivot.sorting.length) {
         const accessor = exploreState.pivot.sorting[0].id;
         const anchorDimension = dimensions?.[0]?.id;
@@ -413,7 +414,6 @@ const metricsViewReducers = {
         }
       }
 
-      exploreState.pivot.expanded = {};
       exploreState.pivot.rows = dimensions;
     });
   },
@@ -440,7 +440,6 @@ const metricsViewReducers = {
           }
         }
       }
-      exploreState.pivot.expanded = {};
       exploreState.pivot.columns = columns;
     });
   },
@@ -457,7 +456,6 @@ const metricsViewReducers = {
 
       exploreState.pivot.rowPage = 1;
       exploreState.pivot.activeCell = null;
-      exploreState.pivot.expanded = {};
 
       if (value.type === PivotChipType.Measure) {
         exploreState.pivot.columns.push(value);
@@ -489,7 +487,6 @@ const metricsViewReducers = {
         ...exploreState.pivot,
         sorting,
         rowPage: 1,
-        expanded: {},
         activeCell: null,
       };
     });
@@ -755,6 +752,26 @@ const metricsViewReducers = {
       exploreState.pivot = {
         ...exploreState.pivot,
         totalsRowPosition: position,
+      };
+    });
+  },
+
+  // Reversing the time columns moves every column to another position, so
+  // the state that points at columns by position resets: the column page,
+  // the active cell and a sort on a measure under one column value. Expanded
+  // rows are keyed by row values and stay open.
+  setPivotTimeColumnOrder(name: string, order: PivotTimeColumnOrder) {
+    updateMetricsExplorerByName(name, (exploreState) => {
+      if ((exploreState.pivot.timeColumnOrder ?? "asc") === order) return;
+      exploreState.pivot = {
+        ...exploreState.pivot,
+        timeColumnOrder: order,
+        sorting: exploreState.pivot.sorting.filter(
+          (sort) => !isMinimizedAccessor(sort.id),
+        ),
+        columnPage: 1,
+        rowPage: 1,
+        activeCell: null,
       };
     });
   },

@@ -3,9 +3,11 @@ import { derived, writable } from "svelte/store";
 import {
   createRuntimeServiceGetInstance,
   runtimeServiceGetInstance,
-  type V1InstanceFeatureFlags,
 } from "../runtime-client";
 import type { RuntimeClient } from "../runtime-client/v2";
+
+/** `Instance.featureFlags`: flag name to enabled. */
+type InstanceFeatureFlags = Record<string, boolean>;
 
 class FeatureFlag {
   private _internal = false;
@@ -67,7 +69,7 @@ class FeatureFlags {
   dimensionSearch = new FeatureFlag("user", false);
   twoTieredNavigation = new FeatureFlag("user", false);
   rillTime = new FeatureFlag("user", true);
-  hidePublicUrl = new FeatureFlag("user", false);
+  publicUrl = new FeatureFlag("user", true);
   exportHeader = new FeatureFlag("user", false);
   canvasExcelExport = new FeatureFlag("user", false);
   // Do not check reports directly to gate UI; use reportsEnabled instead,
@@ -81,6 +83,9 @@ class FeatureFlags {
   deploy = new FeatureFlag("user", true);
   stickyDashboardState = new FeatureFlag("user", false);
   cloudEditing = new FeatureFlag("user", false);
+  // Gates viewer controls on canvases: the control bars and the editor's options for them.
+  // With the flag off, controls in the YAML stay on their defaults.
+  canvasControls = new FeatureFlag("user", false);
   customCharts = new FeatureFlag("user", false);
   customComponents = new FeatureFlag("user", false);
   disablePersistentDashboardState = new FeatureFlag("user", false);
@@ -117,7 +122,7 @@ class FeatureFlags {
     });
   }
 
-  private updateFlags(userFlags: V1InstanceFeatureFlags) {
+  private updateFlags(userFlags: InstanceFeatureFlags) {
     this._resolveReady();
 
     // First, reset all user flags to their defaults
@@ -177,7 +182,7 @@ export const alertsEnabled = derived(
 
 export async function getFeatureFlags(
   client: RuntimeClient,
-): Promise<V1InstanceFeatureFlags> {
+): Promise<InstanceFeatureFlags> {
   try {
     const data = await runtimeServiceGetInstance(client, {});
     return data.instance?.featureFlags ?? {};
