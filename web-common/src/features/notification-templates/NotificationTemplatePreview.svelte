@@ -62,6 +62,8 @@
   let selectedTab = $state<PreviewTab>("report");
   // Name of the report or alert the preview takes its values from; empty for sample values.
   let sampleName = $state("");
+  // Select shows no label for an empty value, so sample values have their own option value.
+  const SAMPLE_VALUES = "__sample_values__";
 
   let validSpec = $derived(resource?.notificationTemplate?.state?.validSpec);
   let tabs = $derived(
@@ -76,7 +78,10 @@
     ...($canvasesQuery.data ?? []),
   ]);
   let sampleOptions = $derived([
-    { value: "", label: m.notification_template_preview_sample_values() },
+    {
+      value: SAMPLE_VALUES,
+      label: m.notification_template_preview_sample_values(),
+    },
     ...(tab === "report" ? reports : alerts).map((r) => ({
       value: r.meta?.name?.name ?? "",
       label:
@@ -157,11 +162,11 @@
   <Select
     id="notification-template-sample"
     label={m.notification_template_preview_sample()}
-    value={sampleName}
+    value={sampleName || SAMPLE_VALUES}
     options={sampleOptions}
     size="md"
     full
-    onChange={(v) => (sampleName = v)}
+    onChange={(v) => (sampleName = v === SAMPLE_VALUES ? "" : v)}
   />
 
   {#if !validSpec}
