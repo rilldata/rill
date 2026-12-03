@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -19,6 +20,7 @@ import (
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 	"github.com/rilldata/rill/runtime"
 	"github.com/rilldata/rill/runtime/testruntime/testmode"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -225,6 +227,41 @@ func TestSavePersonalFileForUser(t *testing.T) {
 		require.NoError(t, err)
 		require.NotEqual(t, res.Name, other.Name)
 		require.Equal(t, before+2, countFiles())
+	})
+
+	t.Run("attempts of a create that run concurrently create a single file", func(t *testing.T) {
+		files, err := fix.Admin.DB.FindVirtualFilesByOwner(ctx, proj.Project.Id, "prod", viewerUser.ID)
+		require.NoError(t, err)
+		before := len(files)
+
+		const attempts = 8
+		names := make([]string, attempts)
+		var wg sync.WaitGroup
+		for i := range attempts {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				res, err := depl.SavePersonalFileForUser(ctx, &adminv1.SavePersonalFileForUserRequest{
+					ProjectId:   proj.Project.Id,
+					UserId:      viewerUser.ID,
+					Kind:        runtime.ResourceKindCanvas,
+					DisplayName: "Concurrent",
+					Yaml:        "type: canvas\nrows: []\n",
+					RequestId:   "concurrent-request",
+				})
+				if assert.NoError(t, err) {
+					names[i] = res.Name
+				}
+			}()
+		}
+		wg.Wait()
+
+		for _, name := range names {
+			require.Equal(t, names[0], name)
+		}
+		files, err = fix.Admin.DB.FindVirtualFilesByOwner(ctx, proj.Project.Id, "prod", viewerUser.ID)
+		require.NoError(t, err)
+		require.Len(t, files, before+1)
 	})
 
 	t.Run("editing requires the revision the YAML was derived from", func(t *testing.T) {

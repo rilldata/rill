@@ -360,6 +360,10 @@ type DB interface {
 	// UpdateVirtualFileDataIfUnchanged updates the data of a virtual file that is not deleted and was last updated at updatedOn.
 	// It returns ErrNotFound if the file doesn't exist, was deleted, or changed since, so callers don't overwrite a concurrent update.
 	UpdateVirtualFileDataIfUnchanged(ctx context.Context, opts *UpdateVirtualFileDataOptions) error
+	// AcquirePersonalFileRequestLock takes an exclusive lock on a request to create a personal file for an owner in a project until the current transaction ends.
+	// It must be called within a transaction started with NewTx. Creates with a request ID take it before looking for the file of an earlier attempt,
+	// so attempts of the same request that run concurrently create a single file, across all admin processes.
+	AcquirePersonalFileRequestLock(ctx context.Context, projectID, ownerID, requestID string) error
 	DeleteExpiredVirtualFiles(ctx context.Context, retention time.Duration) error
 
 	FindAsset(ctx context.Context, id string) (*Asset, error)

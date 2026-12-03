@@ -439,27 +439,51 @@ func (s *Server) SavePersonalFileForUser(ctx context.Context, req *adminv1.SaveP
 // createPersonalFileForUser creates a personal file owned by userID with a new name, and returns the name and the file's YAML.
 // If the user has a personal file created by a request with the same ID, it overwrites that file instead, so a retried create doesn't create another one.
 func (s *Server) createPersonalFileForUser(ctx context.Context, proj *database.Project, depl *database.Deployment, userID string, req *adminv1.SavePersonalFileForUserRequest) (string, []byte, error) {
-	var serverAnnotations map[string]string
-	if req.RequestId != "" {
-		files, err := s.admin.DB.FindVirtualFilesByOwner(ctx, proj.ID, "prod", userID)
-		if err != nil {
-			return "", nil, fmt.Errorf("failed to list personal files: %w", err)
-		}
-		for _, vf := range files {
-			if !strings.HasPrefix(vf.Path, "personal/") {
-				continue
-			}
-			annotations := personalFileAnnotations(vf.Data)
-			if annotations["admin_request_id"] != req.RequestId {
-				continue
-			}
-			name := strings.TrimSuffix(path.Base(vf.Path), ".yaml")
-			data, err := s.editPersonalFileForUser(ctx, proj, userID, req.Kind, name, annotations["admin_nonce"], req.DisplayName, req.Yaml)
-			return name, data, err
-		}
-		serverAnnotations = map[string]string{"admin_request_id": req.RequestId}
+	if req.RequestId == "" {
+		return s.insertPersonalFileForUser(ctx, proj, depl, userID, req, nil)
 	}
 
+	// Look for the file of an earlier attempt and create it while holding a lock on the request,
+	// so attempts that reach the admin concurrently converge on a single file.
+	ctx, tx, err := s.admin.DB.NewTx(ctx, false)
+	if err != nil {
+		return "", nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	err = s.admin.DB.AcquirePersonalFileRequestLock(ctx, proj.ID, userID, req.RequestId)
+	if err != nil {
+		return "", nil, err
+	}
+
+	files, err := s.admin.DB.FindVirtualFilesByOwner(ctx, proj.ID, "prod", userID)
+	if err != nil {
+		return "", nil, fmt.Errorf("failed to list personal files: %w", err)
+	}
+	var name string
+	var data []byte
+	for _, vf := range files {
+		if !strings.HasPrefix(vf.Path, "personal/") {
+			continue
+		}
+		annotations := personalFileAnnotations(vf.Data)
+		if annotations["admin_request_id"] != req.RequestId {
+			continue
+		}
+		name = strings.TrimSuffix(path.Base(vf.Path), ".yaml")
+		data, err = s.editPersonalFileForUser(ctx, proj, userID, req.Kind, name, annotations["admin_nonce"], req.DisplayName, req.Yaml)
+		break
+	}
+	if name == "" {
+		name, data, err = s.insertPersonalFileForUser(ctx, proj, depl, userID, req, map[string]string{"admin_request_id": req.RequestId})
+	}
+	if err != nil {
+		return "", nil, err
+	}
+	return name, data, tx.Commit()
+}
+
+// insertPersonalFileForUser stores a new personal file owned by userID with a new name, and returns the name and the file's YAML.
+func (s *Server) insertPersonalFileForUser(ctx context.Context, proj *database.Project, depl *database.Deployment, userID string, req *adminv1.SavePersonalFileForUserRequest, serverAnnotations map[string]string) (string, []byte, error) {
 	name, err := s.generateVirtualFileName(ctx, req.DisplayName, func(ctx context.Context, name string) error {
 		_, err := s.admin.LookupCanvas(ctx, depl, name)
 		return err

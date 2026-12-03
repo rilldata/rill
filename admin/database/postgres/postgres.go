@@ -4704,6 +4704,18 @@ func (c *connection) decryptConnectorOAuthClient(res *database.ConnectorOAuthCli
 	return nil
 }
 
+func (c *connection) AcquirePersonalFileRequestLock(ctx context.Context, projectID, ownerID, requestID string) error {
+	if txFromContext(ctx) == nil {
+		return errors.New("postgres: personal file request locks must be acquired within a transaction")
+	}
+	key := "personal_file_requests/" + projectID + "/" + ownerID + "/" + requestID
+	_, err := c.getDB(ctx).ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtext($1))", key)
+	if err != nil {
+		return parseErr("personal file request lock", err)
+	}
+	return nil
+}
+
 func (c *connection) AcquireConnectorOAuthTokenLock(ctx context.Context, oauthClientID, userID string) error {
 	if txFromContext(ctx) == nil {
 		return errors.New("postgres: connector OAuth locks must be acquired within a transaction")
