@@ -7,10 +7,7 @@
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
   import { ListTree } from "lucide-svelte";
   import type { SortingState } from "tanstack-table-8-svelte-5";
-  import {
-    EXPAND_LEVEL_ROW_BUDGET,
-    getExpandLevelRowLimit,
-  } from "./pivot-expand-level";
+  import { getExpandLevelRowLimit } from "./pivot-expand-level";
   import { PivotChipType, type PivotChipData } from "./types";
 
   let {
@@ -93,11 +90,5 @@
         </div>
       </DropdownMenu.CheckboxItem>
     {/each}
-    <DropdownMenu.Separator />
-    <p class="px-2 py-1.5 text-xs text-fg-secondary">
-      {m.dashboard_expand_levels_budget({
-        count: EXPAND_LEVEL_ROW_BUDGET.toLocaleString(),
-      })}
-    </p>
   </DropdownMenu.Content>
 </DropdownMenu.Root>

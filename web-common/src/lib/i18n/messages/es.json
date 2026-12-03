@@ -1111,7 +1111,6 @@
   "dashboard_cmd_click_replace": "Clic para reemplazar",
   "dashboard_collapse_all": "Colapsar todo",
   "dashboard_expand_levels": "Expandir",
-  "dashboard_expand_levels_budget": "Abre hasta {count} filas. Abre el resto a mano.",
   "dashboard_expand_to": "Expandir hasta {dimension}",
   "dashboard_expand_level_first_n": "Los primeros {count} por {dimension}",
   "dashboard_expand_levels_tooltip": "Abre las filas hasta la dimensión que elijas",

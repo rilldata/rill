@@ -1111,7 +1111,6 @@
   "dashboard_cmd_click_replace": "Click to replace",
   "dashboard_collapse_all": "Collapse All",
   "dashboard_expand_levels": "Expand",
-  "dashboard_expand_levels_budget": "Opens up to {count} rows. Open the rest by hand.",
   "dashboard_expand_to": "Expand to {dimension}",
   "dashboard_expand_level_first_n": "First {count} per {dimension}",
   "dashboard_expand_levels_tooltip": "Open rows down to the dimension you pick",
