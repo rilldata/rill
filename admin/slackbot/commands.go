@@ -21,13 +21,6 @@ import (
 // exploreCheckTimeout bounds checking that an explore dashboard exists when connecting a channel, since Slack expects a reply to a command within three seconds.
 const exploreCheckTimeout = 2 * time.Second
 
-// commandHelp describes the app and the /rill command.
-const commandHelp = `*Ask Rill about your data.* Send me a direct message, or mention @Rill in a channel that is connected to a Rill project. Answers use your own access in Rill.
-• ` + "`/rill status`" + ` shows your Rill account, the project I answer your direct messages from, and this channel's project.
-• ` + "`/rill use <project>`" + ` sets the project I answer your direct messages from.
-• ` + "`/rill connect <project> [explore]`" + ` connects this channel to a project, optionally limited to one explore dashboard (project admins).
-• ` + "`/rill disconnect`" + ` disconnects this channel from its project, or in a direct message with me, disconnects your Rill account.`
-
 // HandleCommand handles the /rill command and returns the reply, which only the user who ran the command sees.
 // Slack waits for the reply, so it only does quick work.
 // The caller must have verified the request's signature.
@@ -45,7 +38,7 @@ func (b *Bot) HandleCommand(ctx context.Context, form url.Values) (*slack.Msg, e
 
 	args := strings.Fields(form.Get("text"))
 	if len(args) == 0 || strings.EqualFold(args[0], "help") {
-		return commandReply(commandHelp), nil
+		return commandReply(commandHelp(inst.BotUserID)), nil
 	}
 
 	c := &command{
@@ -67,7 +60,7 @@ func (b *Bot) HandleCommand(ctx context.Context, form url.Values) (*slack.Msg, e
 	case "disconnect":
 		return c.disconnect(ctx)
 	default:
-		return commandReply(fmt.Sprintf("I don't know the command `%s`.\n\n%s", escapeMrkdwn(args[0]), commandHelp)), nil
+		return commandReply(fmt.Sprintf("I don't know the command `%s`.\n\n%s", escapeMrkdwn(args[0]), commandHelp(inst.BotUserID))), nil
 	}
 }
 
@@ -229,7 +222,7 @@ func (c *command) connect(ctx context.Context, args []string) (*slack.Msg, error
 	if explore != "" {
 		text += fmt.Sprintf(", limited to the explore dashboard `%s`", escapeMrkdwn(explore))
 	}
-	text += ". Mention @Rill with a question to get an answer in a thread; answers use the access of whoever asks. If Rill isn't in the channel yet, add it with `/invite @Rill`."
+	text += fmt.Sprintf(". Mention <@%[1]s> with a question to get an answer in a thread; answers use the access of whoever asks. If <@%[1]s> isn't in this channel yet, add it with /invite <@%[1]s>.", c.inst.BotUserID)
 	return commandReply(text), nil
 }
 
@@ -331,4 +324,14 @@ func (c *command) inChannel() bool {
 // commandReply is a reply to a command that only the user who ran it sees.
 func commandReply(mrkdwn string) *slack.Msg {
 	return &slack.Msg{ResponseType: slack.ResponseTypeEphemeral, Text: mrkdwn}
+}
+
+// commandHelp describes the app and the /rill command.
+// It mentions the app by its bot user, so Slack shows the name the app has in the workspace.
+func commandHelp(botUserID string) string {
+	return fmt.Sprintf(`*Ask Rill about your data.* Send me a direct message, or mention <@%s> in a channel that is connected to a Rill project. Answers use your own access in Rill.
+• `+"`/rill status`"+` shows your Rill account, the project I answer your direct messages from, and this channel's project.
+• `+"`/rill use <project>`"+` sets the project I answer your direct messages from.
+• `+"`/rill connect <project> [explore]`"+` connects this channel to a project, optionally limited to one explore dashboard (project admins).
+• `+"`/rill disconnect`"+` disconnects this channel from its project, or in a direct message with me, disconnects your Rill account.`, botUserID)
 }
