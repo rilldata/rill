@@ -396,11 +396,12 @@ func (r *registryCache) edit(ctx context.Context, inst *drivers.Instance, restar
 }
 
 // update applies fn to the instance as it is now and saves the result, all under the lock.
+// fn returns whether to restart the controller.
 // Use it instead of edit to change some fields of an instance:
 // edit saves a whole instance, so passing it a copy read earlier reverts the changes made to the instance since,
 // such as the project config that the project parser applies while a config reload is in flight.
 // fn must not call back into the registry.
-func (r *registryCache) update(ctx context.Context, instanceID string, restartController bool, fn func(inst *drivers.Instance)) error {
+func (r *registryCache) update(ctx context.Context, instanceID string, fn func(inst *drivers.Instance) (restartController bool)) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -411,7 +412,7 @@ func (r *registryCache) update(ctx context.Context, instanceID string, restartCo
 
 	// Shallow clone for editing, since readers may hold the cached instance.
 	inst := *iwc.instance
-	fn(&inst)
+	restartController := fn(&inst)
 
 	err := r.store.EditInstance(ctx, &inst)
 	if err != nil {

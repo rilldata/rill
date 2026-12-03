@@ -212,9 +212,7 @@ func (r *Runtime) UpdateInstanceWithRillYAML(ctx context.Context, instanceID str
 		prompts[i] = proto.Clone(p).(*runtimev1.AIPrompt)
 	}
 
-	// Apply the project config to the instance as it is now,
-	// so a config reload that runs concurrently doesn't lose its changes to the instance.
-	return r.registryCache.update(ctx, instanceID, restartController, func(inst *drivers.Instance) {
+	return r.registryCache.update(ctx, instanceID, func(inst *drivers.Instance) bool {
 		inst.ProjectDisplayName = rillYAML.DisplayName
 		inst.ProjectOLAPConnector = rillYAML.OLAPConnector
 		inst.ProjectConnectors = conns
@@ -226,14 +224,14 @@ func (r *Runtime) UpdateInstanceWithRillYAML(ctx context.Context, instanceID str
 		inst.AIPrompts = prompts
 		inst.ProjectAIConnector = rillYAML.AIConnector
 		inst.Theme = rillYAML.Theme
+		return restartController
 	})
 }
 
 // UpdateInstanceConnector upserts or removes a connector from an instance
 // If connector is nil, the connector is removed and the handle is closed; otherwise, it is upserted
 func (r *Runtime) UpdateInstanceConnector(ctx context.Context, instanceID, name string, connector *runtimev1.ConnectorSpec) error {
-	// Edit the instance's connectors as they are now, so a concurrent edit to the instance isn't lost.
-	err := r.registryCache.update(ctx, instanceID, false, func(inst *drivers.Instance) {
+	err := r.registryCache.update(ctx, instanceID, func(inst *drivers.Instance) bool {
 		// Copy the existing connectors into a new list except the one being updated.
 		projConns := make([]*runtimev1.Connector, 0, len(inst.ProjectConnectors))
 		for _, c := range inst.ProjectConnectors {
@@ -254,6 +252,7 @@ func (r *Runtime) UpdateInstanceConnector(ctx context.Context, instanceID, name 
 			})
 		}
 		inst.ProjectConnectors = projConns
+		return false
 	})
 	if err != nil {
 		return err

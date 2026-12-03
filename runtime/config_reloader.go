@@ -11,6 +11,7 @@ import (
 	"github.com/rilldata/rill/runtime/pkg/ctxsync"
 	"github.com/rilldata/rill/runtime/pkg/observability"
 	"go.uber.org/zap"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
@@ -75,11 +76,6 @@ func (r *configReloader) reloadConfig(ctx context.Context, instanceID string) (v
 		return 0, false, err
 	}
 
-	// Clone for editing
-	tmp := *inst
-	inst = &tmp
-	restartController := false
-
 	// Update variables
 	vars := make(map[string]string)
 	// default first
@@ -90,53 +86,16 @@ func (r *configReloader) reloadConfig(ctx context.Context, instanceID string) (v
 	for k, v := range cfg.Variables[inst.Environment] {
 		vars[k] = v
 	}
-	varsChanged := !maps.Equal(inst.Variables, vars)
-	if varsChanged {
-		if !cfg.Editable { // for editable deployments we will write vars to `.env` which will also trigger controller restart
-			inst.Variables = vars
-			restartController = true
-		}
-	}
-	systemVarsChanged := !maps.Equal(inst.SystemVariables, cfg.SystemVariables)
-	if systemVarsChanged {
-		inst.SystemVariables = cfg.SystemVariables
-		restartController = true
-	}
-	inst.Annotations = cfg.Annotations
 
-	// Create a new connectors slice to avoid modifying cached objects
-	newConnectors := make([]*runtimev1.Connector, 0, len(inst.Connectors))
-	for _, connector := range inst.Connectors {
-		if connector.Type == "duckdb" {
-			currentDuckdbConfig := connector.Config.AsMap()
-			updatedDuckdbConfig := cfg.DuckdbConnectorConfig
-			connectorConfigChanged := !maps.Equal(currentDuckdbConfig, updatedDuckdbConfig)
-			if connectorConfigChanged {
-				duckdbConfig, err := structpb.NewStruct(updatedDuckdbConfig)
-				if err != nil {
-					return 0, false, err
-				}
-				// Create a new Connector with updated config
-				connector = &runtimev1.Connector{
-					Type:                connector.Type,
-					Name:                connector.Name,
-					Config:              duckdbConfig,
-					TemplatedProperties: connector.TemplatedProperties,
-					Provision:           connector.Provision,
-					ProvisionArgs:       connector.ProvisionArgs,
-				}
-				restartController = true
-			}
-		}
-		newConnectors = append(newConnectors, connector)
+	duckdbConfig, err := structpb.NewStruct(cfg.DuckdbConnectorConfig)
+	if err != nil {
+		return 0, false, err
 	}
-	inst.Connectors = newConnectors
-
-	inst.FrontendURL = cfg.FrontendURL
 
 	// Force the repo to refresh its handshake if the deployment has changed
 	updatedOn, ok := r.updatedOn[instanceID]
-	if !ok || cfg.UpdatedOn.After(updatedOn) {
+	deploymentChanged := !ok || cfg.UpdatedOn.After(updatedOn)
+	if deploymentChanged {
 		repo, release, err := r.rt.Repo(ctx, inst.ID)
 		if err != nil {
 			return 0, false, err
@@ -150,34 +109,64 @@ func (r *configReloader) reloadConfig(ctx context.Context, instanceID string) (v
 
 		// Update the last updatedOn time
 		r.updatedOn[instanceID] = cfg.UpdatedOn
-		// changes in archive asset IDs are correctly propogated via repo connection reopen only
-		restartController = restartController || cfg.UsesArchive
-		if !restartController {
-			// retrigger parser to pick up changes
-			ctrl, err := r.rt.Controller(ctx, instanceID)
-			if err != nil {
-				return 0, false, err
-			}
-			err = ctrl.Reconcile(ctx, GlobalProjectParserName)
-			if err != nil {
-				return 0, false, fmt.Errorf("failed to trigger parser: %w", err)
-			}
-		}
 	}
 
-	// Apply the reloaded fields to the instance as it is now rather than saving the copy read above:
-	// the project parser updates the instance's project config concurrently, for example right after the instance is created,
-	// and saving the copy would revert those changes.
-	err = r.rt.registryCache.update(ctx, instanceID, restartController, func(cur *drivers.Instance) {
-		cur.Variables = inst.Variables
-		cur.SystemVariables = inst.SystemVariables
-		cur.Annotations = inst.Annotations
-		cur.Connectors = inst.Connectors
-		cur.FrontendURL = inst.FrontendURL
+	var varsChanged, restartController bool
+	err = r.rt.registryCache.update(ctx, instanceID, func(inst *drivers.Instance) bool {
+		varsChanged = !maps.Equal(inst.Variables, vars)
+		if varsChanged && !cfg.Editable { // for editable deployments we will write vars to `.env` which will also trigger controller restart
+			inst.Variables = vars
+			restartController = true
+		}
+		if !maps.Equal(inst.SystemVariables, cfg.SystemVariables) {
+			inst.SystemVariables = cfg.SystemVariables
+			restartController = true
+		}
+		inst.Annotations = cfg.Annotations
+
+		// Create a new connectors slice to avoid modifying cached objects
+		newConnectors := make([]*runtimev1.Connector, 0, len(inst.Connectors))
+		for _, connector := range inst.Connectors {
+			if connector.Type == "duckdb" && !maps.Equal(connector.Config.AsMap(), cfg.DuckdbConnectorConfig) {
+				// Create a new Connector with updated config
+				connector = &runtimev1.Connector{
+					Type:                connector.Type,
+					Name:                connector.Name,
+					Config:              proto.Clone(duckdbConfig).(*structpb.Struct),
+					TemplatedProperties: connector.TemplatedProperties,
+					Provision:           connector.Provision,
+					ProvisionArgs:       connector.ProvisionArgs,
+				}
+				restartController = true
+			}
+			newConnectors = append(newConnectors, connector)
+		}
+		inst.Connectors = newConnectors
+
+		inst.FrontendURL = cfg.FrontendURL
+
+		// changes in archive asset IDs are correctly propogated via repo connection reopen only
+		if deploymentChanged && cfg.UsesArchive {
+			restartController = true
+		}
+		return restartController
 	})
 	if err != nil {
 		return 0, false, err
 	}
+
+	// retrigger parser to pick up the deployment's changes, unless the restart reparses the project anyway
+	if deploymentChanged && !restartController {
+		ctrl, err := r.rt.Controller(ctx, instanceID)
+		if err != nil {
+			return 0, false, err
+		}
+		err = ctrl.Reconcile(ctx, GlobalProjectParserName)
+		if err != nil {
+			return 0, false, fmt.Errorf("failed to trigger parser: %w", err)
+		}
+	}
+
 	if !(varsChanged && cfg.Editable) {
 		return 0, false, nil
 	}
