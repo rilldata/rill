@@ -52,7 +52,7 @@ Measures can only be used as column splits to define which metric is to be used 
 
 As new dimensions are added to the table, the comparison will be aggregated by default and can be expanded as you navigate the table. Pivot tables can then be scrolled through to quickly navigate the row/column combinations. If a given split does not have any valid data, ```no data``` will be displayed in the cell. Select the window button on the top left of the pivot table to expand the view to full screen.
 
-To open nested rows without expanding each one, select **Expand** above the pivot table and pick the row dimension to open down to. Every row of the outermost dimension opens, and each nested row shows its top 3 values, followed by **Show more** for the rest. You can still expand or collapse rows by hand on top of the level you picked. To collapse all the expanded rows, select the first row dimension in **Expand**.
+To open nested rows without expanding each one, select **Expand** above the pivot table and pick the row dimension to open down to. Each opened row lists as many values as the **Row limit** (5 when the Row limit is All), followed by **Show more** for the rest. Rows open in the order the table shows them, up to 2,000 rows; open the rest by hand. You can still expand or collapse rows by hand on top of the level you picked. To collapse every expanded row, select **Collapse All**.
 
 
 ![Pivot](/img/explore/pivot/pivot.gif)

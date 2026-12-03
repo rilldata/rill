@@ -16,6 +16,7 @@
   import { EntityStatus } from "@rilldata/web-common/features/entity-management/types";
   import { UnfoldHorizontal } from "lucide-svelte";
   import { writable } from "svelte/store";
+  import Collapse from "../../../components/icons/Collapse.svelte";
   import Pivot from "../../../components/icons/Pivot.svelte";
   import Tooltip from "../../../components/tooltip/Tooltip.svelte";
   import TooltipContent from "../../../components/tooltip/TooltipContent.svelte";
@@ -45,6 +46,7 @@
   ) => void;
   export let setTotalsRowPosition: (position: PivotTotalsRowPosition) => void;
   export let setExpandLevel: (level: number) => void;
+  export let collapseAll: () => void;
   export let setTimeColumnOrder: (order: PivotTimeColumnOrder) => void;
   export let fitToWidth: () => void;
   export let canFitToWidth = true;
@@ -53,7 +55,9 @@
     rows,
     columns,
     tableMode,
+    expanded,
     expandLevel = 0,
+    sorting,
     rowLimit,
     showTotalsColumn,
     showTotalsRow,
@@ -205,8 +209,24 @@
     </div>
 
     {#if !isFlat && rows.length > 1}
-      <PivotExpandLevelMenu {rows} {expandLevel} {setExpandLevel} />
+      <PivotExpandLevelMenu
+        {rows}
+        {expandLevel}
+        {rowLimit}
+        {sorting}
+        hasMeasures={measureCount > 0}
+        {setExpandLevel}
+      />
     {/if}
+
+    <Button
+      type="toolbar"
+      onClick={collapseAll}
+      disabled={!expandLevel && Object.keys(expanded).length === 0}
+    >
+      <Collapse size="16px" />
+      {m.dashboard_collapse_all()}
+    </Button>
 
     <Tooltip location="bottom" alignment="start" distance={8}>
       <Button type="toolbar" onClick={fitToWidth} disabled={!canFitToWidth}>

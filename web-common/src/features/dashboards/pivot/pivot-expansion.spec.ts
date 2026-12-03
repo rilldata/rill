@@ -12,7 +12,7 @@ import {
 } from "@rilldata/web-common/features/dashboards/stores/filter-utils";
 import { buildExpandKey } from "./pivot-expand-keys";
 import {
-  EXPAND_LEVEL_CHILD_LIMIT,
+  DEFAULT_EXPAND_LEVEL_ROW_LIMIT,
   getExpandedRowKeys,
 } from "./pivot-expand-level";
 import {
@@ -422,8 +422,21 @@ describe("queryExpandedRowMeasureValues", () => {
     expect(
       vi.mocked(getAxisForDimensions).mock.calls.map((c) => [c[2], c[7]]),
     ).toEqual([
-      [["domain"], String(EXPAND_LEVEL_CHILD_LIMIT + 1)],
-      [["campaign"], String(EXPAND_LEVEL_CHILD_LIMIT + 1)],
+      [["domain"], String(DEFAULT_EXPAND_LEVEL_ROW_LIMIT + 1)],
+      [["campaign"], String(DEFAULT_EXPAND_LEVEL_ROW_LIMIT + 1)],
+    ]);
+  });
+
+  it("lists the pivot's row limit of children under rows the level opens", () => {
+    const config = getConfig(false, rowDimensionNames);
+    config.pivot.expandLevel = 1;
+    config.pivot.rowLimit = 10;
+    queryExpanded(config);
+    expect(
+      vi.mocked(getAxisForDimensions).mock.calls.map((c) => [c[2], c[7]]),
+    ).toEqual([
+      [["domain"], "11"],
+      [["domain"], "11"],
     ]);
   });
 

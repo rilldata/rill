@@ -10,7 +10,7 @@ import {
   expandKeySegments,
 } from "@rilldata/web-common/features/dashboards/pivot/pivot-expand-keys";
 import {
-  EXPAND_LEVEL_CHILD_LIMIT,
+  getExpandLevelRowLimit,
   isExpandedByLevel,
 } from "@rilldata/web-common/features/dashboards/pivot/pivot-expand-level";
 import { mergeFilters } from "@rilldata/web-common/features/dashboards/pivot/pivot-merge-filters";
@@ -289,11 +289,11 @@ export function queryExpandedRowMeasureValues(
         createAndExpression([]);
 
       // A "Show more" limit on the row wins; a row the expand level opened
-      // lists only its top children; otherwise the pivot's row limit applies.
+      // lists the level's row limit; otherwise the pivot's row limit applies.
       const effectiveLimit =
         config.pivot.nestedRowLimits?.[expandIndex] ??
         (isExpandedByLevel(config.pivot, expandIndex)
-          ? EXPAND_LEVEL_CHILD_LIMIT
+          ? getExpandLevelRowLimit(config.pivot)
           : (config.pivot.rowLimit ?? MAX_ROW_EXPANSION_LIMIT));
 
       // Query for limit+1 to detect if more data is available

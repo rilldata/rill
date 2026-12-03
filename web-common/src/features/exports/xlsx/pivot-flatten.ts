@@ -6,7 +6,7 @@ import {
   childExpandKey,
   expandKeyDepth,
 } from "@rilldata/web-common/features/dashboards/pivot/pivot-expand-keys";
-import { isRowExpanded } from "@rilldata/web-common/features/dashboards/pivot/pivot-expand-level";
+import { getExpandedRowKeys } from "@rilldata/web-common/features/dashboards/pivot/pivot-expand-level";
 import {
   getTimeGrainFromDimension,
   isTimeDimension,
@@ -185,26 +185,35 @@ export function leafColumns(
 // is expanded. Placeholder rows (show more, loading) are skipped.
 export function visibleRows(
   rows: PivotDataRow[] | undefined,
-  pivot: Pick<PivotState, "expanded" | "expandLevel">,
+  pivot: Pick<
+    PivotState,
+    "expanded" | "expandLevel" | "rowLimit" | "nestedRowLimits"
+  >,
   rowDimensionNames: string[],
-  parentKey = "",
 ): { row: PivotDataRow; depth: number }[] {
-  if (!rows) return [];
-  const depth = expandKeyDepth(parentKey);
-  return rows.flatMap((row) => {
-    if (isPlaceholderRow(row)) return [];
-    // Nested rows store their own value under rowDimensionNames[0] at every
-    // depth; the key matches the table's row id (see PivotTable.svelte).
-    const key = childExpandKey(
-      parentKey,
-      rowDimensionNames[depth],
-      row[rowDimensionNames[0]],
-    );
-    const children = isRowExpanded(pivot, key)
-      ? visibleRows(row.subRows, pivot, rowDimensionNames, key)
-      : [];
-    return [{ row, depth }, ...children];
-  });
+  const expanded = new Set(
+    getExpandedRowKeys(pivot, rowDimensionNames, rows ?? []),
+  );
+  const visit = (
+    rows: PivotDataRow[] | undefined,
+    parentKey: string,
+  ): { row: PivotDataRow; depth: number }[] => {
+    if (!rows) return [];
+    const depth = expandKeyDepth(parentKey);
+    return rows.flatMap((row) => {
+      if (isPlaceholderRow(row)) return [];
+      // Nested rows store their own value under rowDimensionNames[0] at every
+      // depth; the key matches the table's row id (see PivotTable.svelte).
+      const key = childExpandKey(
+        parentKey,
+        rowDimensionNames[depth],
+        row[rowDimensionNames[0]],
+      );
+      const children = expanded.has(key) ? visit(row.subRows, key) : [];
+      return [{ row, depth }, ...children];
+    });
+  };
+  return visit(rows, "");
 }
 
 // A "show more" or loading row the pivot renders in place of data.

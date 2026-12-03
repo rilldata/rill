@@ -1,11 +1,13 @@
 /**
  * Row expansion in a nested pivot is a rule plus exceptions.
- * The expand level opens every loaded row down to that depth,
+ * The expand level opens loaded rows down to that depth,
  * and `expanded` holds the rows toggled by hand against it:
  * true opens a row the level leaves closed, false closes one it opens.
  *
- * A row the level opens lists only its top EXPAND_LEVEL_CHILD_LIMIT children,
- * so each level adds a bounded number of sub-table queries per parent row.
+ * A row the level opens lists the pivot's row limit of children,
+ * or DEFAULT_EXPAND_LEVEL_ROW_LIMIT when the pivot shows all rows.
+ * The level adds at most EXPAND_LEVEL_ROW_BUDGET rows below the outermost ones;
+ * rows past the budget stay closed until opened by hand.
  */
 import {
   LOADING_CELL,
@@ -18,46 +20,101 @@ import {
 import type { ExpandedState } from "tanstack-table-8-svelte-5";
 import type { PivotDataRow, PivotState } from "./types";
 
-export const EXPAND_LEVEL_CHILD_LIMIT = 3;
+export const DEFAULT_EXPAND_LEVEL_ROW_LIMIT = 5;
+export const EXPAND_LEVEL_ROW_BUDGET = 2000;
 
-type PivotExpansion = Pick<PivotState, "expanded" | "expandLevel">;
+type PivotExpansion = Pick<
+  PivotState,
+  "expanded" | "expandLevel" | "rowLimit" | "nestedRowLimits"
+>;
 
-function isOpenedByLevel(pivot: PivotExpansion, key: string): boolean {
-  return expandKeyDepth(key) <= (pivot.expandLevel ?? 0);
-}
-
-export function isRowExpanded(pivot: PivotExpansion, key: string): boolean {
-  if (pivot.expanded === true) return true;
-  return pivot.expanded[key] ?? isOpenedByLevel(pivot, key);
+/** The number of children a row the expand level opens lists. */
+export function getExpandLevelRowLimit(
+  pivot: Pick<PivotState, "rowLimit">,
+): number {
+  return pivot.rowLimit ?? DEFAULT_EXPAND_LEVEL_ROW_LIMIT;
 }
 
 /**
- * True when the expand level, not a hand toggle, opened the row.
- * Such a row lists only its top EXPAND_LEVEL_CHILD_LIMIT children.
+ * True when the row is open and no hand toggle opened it,
+ * so the expand level did. Such a row lists getExpandLevelRowLimit children.
  */
-export function isExpandedByLevel(pivot: PivotExpansion, key: string): boolean {
+export function isExpandedByLevel(
+  pivot: Pick<PivotState, "expanded" | "expandLevel">,
+  key: string,
+): boolean {
   return (
     pivot.expanded !== true &&
     pivot.expanded[key] === undefined &&
-    isOpenedByLevel(pivot, key)
+    expandKeyDepth(key) <= (pivot.expandLevel ?? 0)
   );
 }
 
+export interface PivotRowExpansion {
+  // The open rows in the loaded table data, parents before their children.
+  keys: string[];
+  // The rows the expand level opens, before hand toggles.
+  levelKeys: Set<string>;
+}
+
 /**
- * Returns the keys of the expanded rows in the loaded table data,
- * parents before their children.
- * Rows of the last row dimension have nothing to expand into.
+ * Decides which loaded rows are open.
+ *
+ * The level opens rows in the order the table shows them,
+ * a row and all of its rows before the next one,
+ * while the rows it adds fit in `budget`.
+ * A row whose children have loaded takes as many rows as it has;
+ * one whose children haven't takes room for a full set of them,
+ * and for theirs down to the level.
+ * Loading children can only free room, so a row the level opened stays open.
+ * Hand toggles apply on top:
+ * a row opened by hand takes no room, and one closed by hand keeps its room.
  */
-export function getExpandedRowKeys(
+export function getRowExpansion(
   pivot: PivotExpansion,
   rowDimensionNames: string[],
   tableData: PivotDataRow[],
-): string[] {
+  budget = EXPAND_LEVEL_ROW_BUDGET,
+): PivotRowExpansion {
   const keys: string[] = [];
+  const levelKeys = new Set<string>();
+  // Rows of the last row dimension have nothing to expand into.
+  const level = Math.min(
+    pivot.expandLevel ?? 0,
+    Math.max(rowDimensionNames.length - 1, 0),
+  );
+  const limit = getExpandLevelRowLimit(pivot);
+  let remaining = budget;
+
+  // The rows a row at `depth` adds when the level opens it and every row below it,
+  // each listing `limit` children and a "Show more" row.
+  const fullSize = (depth: number): number =>
+    depth >= level
+      ? 0
+      : Math.min(budget + 1, limit + 1 + limit * fullSize(depth + 1));
+
+  // Takes room for `count` rows at `depth` whose own rows haven't loaded,
+  // opening them in order while they fit.
+  const reserveUnloaded = (count: number, depth: number) => {
+    const size = fullSize(depth);
+    if (size === 0) return;
+    const fitting = Math.min(count, Math.floor(remaining / size));
+    remaining -= fitting * size;
+    // The next row opens partway: it has room for its children but not all of theirs.
+    if (fitting < count && remaining >= limit + 1) {
+      remaining -= limit + 1;
+      reserveUnloaded(limit, depth + 1);
+    }
+  };
+
+  // Rows under a row closed by hand still take their room, so closing a row
+  // doesn't open others; they aren't listed as open since they aren't shown.
   const visit = (
     rows: PivotDataRow[] | undefined,
     parentKey: string,
     depth: number,
+    levelMayOpen: boolean,
+    shown: boolean,
   ) => {
     if (depth >= rowDimensionNames.length - 1) return;
     for (const row of rows ?? []) {
@@ -65,13 +122,45 @@ export function getExpandedRowKeys(
       const value = row[rowDimensionNames[0]];
       if (value === LOADING_CELL || value === SHOW_MORE_BUTTON) continue;
       const key = childExpandKey(parentKey, rowDimensionNames[depth], value);
-      if (!isRowExpanded(pivot, key)) continue;
-      keys.push(key);
-      visit(row.subRows, key, depth + 1);
+
+      let openedByLevel = false;
+      if (levelMayOpen && depth < level) {
+        const childLimit = pivot.nestedRowLimits?.[key] ?? limit;
+        const loaded =
+          !!row.subRows?.length &&
+          !row.subRows.some((r) => r[rowDimensionNames[0]] === LOADING_CELL);
+        // Children plus a "Show more" row.
+        const size = loaded ? row.subRows!.length : childLimit + 1;
+        if (size <= remaining) {
+          remaining -= size;
+          openedByLevel = true;
+          levelKeys.add(key);
+          if (!loaded) reserveUnloaded(childLimit, depth + 1);
+        }
+      }
+
+      const open =
+        pivot.expanded === true || (pivot.expanded[key] ?? openedByLevel);
+      if (shown && open) keys.push(key);
+      if (open || openedByLevel) {
+        visit(row.subRows, key, depth + 1, openedByLevel, shown && open);
+      }
     }
   };
-  visit(tableData, "", 0);
-  return keys;
+  visit(tableData, "", 0, true, true);
+  return { keys, levelKeys };
+}
+
+/**
+ * Returns the keys of the open rows in the loaded table data,
+ * parents before their children.
+ */
+export function getExpandedRowKeys(
+  pivot: PivotExpansion,
+  rowDimensionNames: string[],
+  tableData: PivotDataRow[],
+): string[] {
+  return getRowExpansion(pivot, rowDimensionNames, tableData).keys;
 }
 
 /**
@@ -79,7 +168,8 @@ export function getExpandedRowKeys(
  * A row whose state changed is recorded only where it differs from the level.
  */
 export function toExpandedOverrides(
-  pivot: PivotExpansion,
+  pivot: Pick<PivotState, "expanded">,
+  levelKeys: Set<string>,
   current: Record<string, boolean>,
   next: ExpandedState,
 ): ExpandedState {
@@ -90,7 +180,7 @@ export function toExpandedOverrides(
   for (const key of new Set([...Object.keys(current), ...Object.keys(next)])) {
     const open = !!next[key];
     if (open === !!current[key]) continue;
-    if (open === isOpenedByLevel(pivot, key)) delete overrides[key];
+    if (open === levelKeys.has(key)) delete overrides[key];
     else overrides[key] = open;
   }
   return overrides;

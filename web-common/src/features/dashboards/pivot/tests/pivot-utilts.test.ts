@@ -2,6 +2,7 @@ import { MAX_PIVOT_COMPARISON_MEASURES } from "@rilldata/web-common/features/das
 import {
   canEnablePivotComparison,
   getSortForAccessor,
+  pluralDimensionLabel,
   sortAcessors,
 } from "@rilldata/web-common/features/dashboards/pivot/pivot-utils";
 import type {
@@ -211,5 +212,26 @@ describe("getSortForAccessor", () => {
         ),
       ).toEqual({ sortPivotBy: [], timeRange });
     }
+  });
+});
+
+describe("pluralDimensionLabel", () => {
+  it.each([
+    ["City", "cities"],
+    ["Country", "countries"],
+    ["Day", "days"],
+    ["Browser", "browsers"],
+    ["Product Category", "product categories"],
+    ["Landing Page URL", "landing page URLs"],
+    ["Status", "statuses"],
+    ["Address", "addresses"],
+    ["Analysis", "analyses"],
+    ["Tags", "tags"],
+    ["OS", "OS"],
+    ["iPhone Model", "iPhone models"],
+    ["day", "days"],
+    ["국가", "국가"],
+  ])("%s gives %s", (label, plural) => {
+    expect(pluralDimensionLabel(label)).toBe(plural);
   });
 });

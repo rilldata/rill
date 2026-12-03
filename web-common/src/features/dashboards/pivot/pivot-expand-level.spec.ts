@@ -1,25 +1,102 @@
 import { describe, expect, it } from "vitest";
+import { LOADING_CELL } from "./pivot-constants";
 import { buildExpandKey } from "./pivot-expand-keys";
-import { toExpandedOverrides } from "./pivot-expand-level";
+import { getRowExpansion, toExpandedOverrides } from "./pivot-expand-level";
+import type { PivotDataRow } from "./types";
+
+describe("getRowExpansion", () => {
+  const dims = ["country", "city", "channel"];
+  const key = (...values: string[]) =>
+    buildExpandKey(dims.slice(0, values.length), values);
+  // Nested rows keep every depth's value under the first row dimension.
+  const unloaded = (value: string): PivotDataRow => ({
+    country: value,
+    subRows: [{ country: LOADING_CELL }],
+  });
+  const loaded = (value: string, children: string[]): PivotDataRow => ({
+    country: value,
+    subRows: children.map(unloaded),
+  });
+  // Opens rows down to channel, 2 children per row: an unloaded country
+  // takes 3 rows for its cities and "Show more", and 3 for each city's.
+  const pivot = { expandLevel: 2, rowLimit: 2, expanded: {} };
+
+  it("opens rows in table order while the rows they add fit", () => {
+    const data = [unloaded("US"), unloaded("IN"), unloaded("CA")];
+    const { keys, levelKeys } = getRowExpansion(pivot, dims, data, 20);
+    expect(keys).toEqual([key("US"), key("IN")]);
+    expect([...levelKeys]).toEqual([key("US"), key("IN")]);
+  });
+
+  it("opens a row partway when only its first rows fit", () => {
+    const data = [
+      unloaded("US"),
+      loaded("IN", ["Mumbai", "Delhi"]),
+      unloaded("CA"),
+    ];
+    // US takes 9 rows; IN takes 2 for its cities and 3 for Mumbai's channels.
+    expect(getRowExpansion(pivot, dims, data, 14).keys).toEqual([
+      key("US"),
+      key("IN"),
+      key("IN", "Mumbai"),
+    ]);
+  });
+
+  it("opens later rows once a row's children load with fewer rows", () => {
+    const before = [unloaded("US"), unloaded("IN"), unloaded("CA")];
+    expect(getRowExpansion(pivot, dims, before, 18).keys).toEqual([
+      key("US"),
+      key("IN"),
+    ]);
+
+    const after = [loaded("US", ["Chicago"]), unloaded("IN"), unloaded("CA")];
+    expect(getRowExpansion(pivot, dims, after, 18).keys).toEqual([
+      key("US"),
+      key("US", "Chicago"),
+      key("IN"),
+      key("CA"),
+    ]);
+  });
+
+  it("applies hand toggles on top, without moving the budget", () => {
+    const data = [unloaded("US"), loaded("IN", ["Mumbai"]), unloaded("CA")];
+    const { keys, levelKeys } = getRowExpansion(
+      // US closed by hand still holds its rows, so CA stays closed;
+      // IN, past the budget, is opened by hand and its city stays closed.
+      { ...pivot, expanded: { [key("US")]: false, [key("IN")]: true } },
+      dims,
+      data,
+      9,
+    );
+    expect(keys).toEqual([key("IN")]);
+    expect([...levelKeys]).toEqual([key("US")]);
+  });
+});
 
 describe("toExpandedOverrides", () => {
   const us = buildExpandKey(["country"], ["US"]);
   const usCa = buildExpandKey(["country", "state"], ["US", "CA"]);
 
   it("stores a toggle only where it differs from the expand level", () => {
-    const pivot = { expandLevel: 1, expanded: {} };
+    const pivot = { expanded: {} };
+    const levelKeys = new Set([us]);
     // Closing a row the level opened is stored as a hand toggle.
-    const closed = toExpandedOverrides(pivot, { [us]: true }, {});
+    const closed = toExpandedOverrides(pivot, levelKeys, { [us]: true }, {});
     expect(closed).toEqual({ [us]: false });
 
     // Reopening it hands it back to the level.
     expect(
-      toExpandedOverrides({ ...pivot, expanded: closed }, {}, { [us]: true }),
+      toExpandedOverrides({ expanded: closed }, levelKeys, {}, { [us]: true }),
     ).toEqual({});
 
-    // Opening a row below the level is stored as a hand toggle.
+    // Opening a row the level leaves closed is stored as a hand toggle.
     expect(
-      toExpandedOverrides(pivot, { [us]: true }, { [us]: true, [usCa]: true }),
+      toExpandedOverrides(
+        pivot,
+        levelKeys,
+        { [us]: true },
+        { [us]: true, [usCa]: true },
+      ),
     ).toEqual({ [usCa]: true });
   });
 
@@ -28,6 +105,7 @@ describe("toExpandedOverrides", () => {
     expect(
       toExpandedOverrides(
         { expanded: true },
+        new Set(),
         { [us]: true, [india]: true },
         { [india]: true },
       ),

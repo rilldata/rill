@@ -14,7 +14,7 @@
     SHOW_MORE_BUTTON,
   } from "@rilldata/web-common/features/dashboards/pivot/pivot-constants";
   import {
-    getExpandedRowKeys,
+    getRowExpansion,
     toExpandedOverrides,
   } from "@rilldata/web-common/features/dashboards/pivot/pivot-expand-level";
   import { NUM_ROWS_PER_PAGE } from "@rilldata/web-common/features/dashboards/pivot/pivot-infinite-scroll";
@@ -130,11 +130,9 @@
       const rowDims = cfg.rowDimensionNames;
       // The table reads every expanded loaded row, whether the expand level
       // or a hand toggle opened it; a toggle is stored as a hand toggle.
+      const expansion = getRowExpansion(state, rowDims, pivotData.data);
       const expanded: Record<string, boolean> = Object.fromEntries(
-        getExpandedRowKeys(state, rowDims, pivotData.data).map((key) => [
-          key,
-          true,
-        ]),
+        expansion.keys.map((key) => [key, true]),
       );
       return {
         // Copy the array: expanded sub-rows are merged into the existing rows
@@ -167,7 +165,9 @@
         onExpandedChange: (updater) => {
           const next =
             typeof updater === "function" ? updater(expanded) : updater;
-          setPivotExpanded(toExpandedOverrides(state, expanded, next));
+          setPivotExpanded(
+            toExpandedOverrides(state, expansion.levelKeys, expanded, next),
+          );
         },
         getSubRows: (row) => row.subRows,
         onSortingChange: (updater) => {

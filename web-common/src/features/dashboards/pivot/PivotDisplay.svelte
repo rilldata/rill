@@ -254,6 +254,8 @@
           )}
         setExpandLevel={(level) =>
           metricsExplorerStore.setPivotExpandLevel($exploreName, level)}
+        collapseAll={() =>
+          metricsExplorerStore.setPivotExpandLevel($exploreName, 0)}
         fitToWidth={() => pivotTable?.fitColumnsToWidth()}
         canFitToWidth={assembled && !!pivotTable}
         {isFetching}
