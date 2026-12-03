@@ -12,7 +12,8 @@ import { DashboardFetchMocks } from "@rilldata/web-common/features/dashboards/da
 import { ExploreDashboardConfigProvider } from "@rilldata/web-common/features/dashboards/providers/DashboardConfigProvider.svelte.ts";
 import { renderInRuntimeContext } from "@rilldata/web-common/features/metrics-views/providers/test/metrics-views-test-utils.svelte.ts";
 import { asyncWait, waitUntil } from "@rilldata/web-common/lib/waitUtils";
-import { describe, expect, it } from "vitest";
+import { queryClient } from "@rilldata/web-common/lib/svelte-query/globalQueryClient";
+import { beforeEach, describe, expect, it } from "vitest";
 
 // Mixed-case resource name, as produced by a file like `AdBids_Mixed_Metrics.yaml`.
 const MIXED_CASE_METRICS_NAME = "AdBids_Mixed_Metrics";
@@ -44,6 +45,9 @@ const FILTERED_EXPLORE: V1ExploreSpec = {
 mocks.mockMetricsView(AD_BIDS_METRICS_NAME, AD_BIDS_METRICS_INIT);
 
 describe("ExploreDashboardConfigProvider", () => {
+  // The provider queries through the global query client, so a test must not see the previous one's responses.
+  beforeEach(() => queryClient.clear());
+
   it("names the metrics view by its resource name rather than the explore's reference", async () => {
     const { value: provider, destroy } = renderInRuntimeContext(
       ({ runtimeClient }) =>
@@ -103,11 +107,7 @@ describe("ExploreDashboardConfigProvider", () => {
       AD_BIDS_METRICS_INIT,
       FILTERED_EXPLORE,
     );
-    const {
-      value: provider,
-      queryClient,
-      destroy,
-    } = renderInRuntimeContext(
+    const { value: provider, destroy } = renderInRuntimeContext(
       ({ runtimeClient }) =>
         new ExploreDashboardConfigProvider(
           runtimeClient,

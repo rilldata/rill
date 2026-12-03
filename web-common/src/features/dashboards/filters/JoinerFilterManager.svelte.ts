@@ -22,6 +22,15 @@ export type DimensionOrMeasureManager =
   | DimensionFilterManager
   | MeasureFilterManager;
 export type AnyManager = DimensionOrMeasureManager | JoinerFilterManager;
+/**
+ * Fields a filter references that the metrics views do not define, collected by `parse`.
+ * Split the way `dropUnknownFieldsFromFilter` reports them:
+ * an IN/NIN condition or a measure filter is certainly on a dimension, anything else could be either.
+ */
+export type UnknownFilterFields = {
+  dimensions: Set<string>;
+  fields: Set<string>;
+};
 export type AllManagers = {
   dimensionManagers: DimensionFilterManager[];
   measureManagers: MeasureFilterManager[];
@@ -105,6 +114,8 @@ export class JoinerFilterManager {
     dimensionsWithInlistFilter: string[],
     yamlConfigProvider: YAMLConfigProvider | undefined,
     events: FilterEventEmitter | undefined,
+    // Collects the fields of conditions dropped for referencing an unknown field.
+    unknownFields?: UnknownFilterFields,
   ): AnyManager | undefined {
     const op = expr?.cond?.op;
     if (op === V1Operation.OPERATION_AND || op === V1Operation.OPERATION_OR) {
@@ -114,6 +125,7 @@ export class JoinerFilterManager {
         dimensionsWithInlistFilter,
         yamlConfigProvider,
         events,
+        unknownFields,
       );
 
       return new JoinerFilterManager(
@@ -125,15 +137,24 @@ export class JoinerFilterManager {
       );
     } else {
       const ident = expr?.cond?.exprs?.[0]?.ident ?? "";
+      const firstValueExpr = expr?.cond?.exprs?.[1];
+
       // Both filter types are keyed off a dimension: a dimension filter by the dimension it filters
       // and a measure filter by the dimension its subquery groups by.
       if (
         !Object.keys(metricsViewsProvider.dimensionSpecs[ident] ?? {}).length
       ) {
+        if (
+          op === V1Operation.OPERATION_IN ||
+          op === V1Operation.OPERATION_NIN ||
+          firstValueExpr?.subquery
+        ) {
+          unknownFields?.dimensions.add(ident);
+        } else if (!metricsViewsProvider.measureSpecs[ident]) {
+          unknownFields?.fields.add(ident);
+        }
         return undefined;
       }
-
-      const firstValueExpr = expr?.cond?.exprs?.[1];
 
       if (firstValueExpr?.subquery) {
         // Having a subquery means this is a measure filter.
@@ -142,11 +163,13 @@ export class JoinerFilterManager {
         // `reconcile` reads the comparison type back from the having expression.
         const measureName = firstValueExpr.subquery.measures?.[0];
         if (!measureName) return undefined;
-        return MeasureFilterManager.createForMetricsViews(
+        const manager = MeasureFilterManager.createForMetricsViews(
           metricsViewsProvider,
           stripMeasureSuffix(measureName),
           { initExpr: firstValueExpr, events },
         );
+        if (!manager) unknownFields?.fields.add(measureName);
+        return manager;
       } else {
         // Everything else is a dimension filter for now.
         return DimensionFilterManager.createForMetricsViews(
@@ -169,6 +192,7 @@ export class JoinerFilterManager {
     dimensionsWithInlistFilter: string[],
     yamlConfigProvider: YAMLConfigProvider | undefined,
     events: FilterEventEmitter | undefined,
+    unknownFields?: UnknownFilterFields,
   ) {
     const dimensionManagers: DimensionFilterManager[] = [];
     const measureManagers: MeasureFilterManager[] = [];
@@ -205,6 +229,7 @@ export class JoinerFilterManager {
         // A condition at this level does, since single-select filters apply to the chips.
         isJoiner ? undefined : yamlConfigProvider,
         events,
+        unknownFields,
       );
       if (!manager) return;
 

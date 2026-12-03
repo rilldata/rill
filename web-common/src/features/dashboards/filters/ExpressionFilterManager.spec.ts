@@ -20,6 +20,7 @@ import {
   AD_BIDS_BID_PRICE_MEASURE,
   AD_BIDS_COUNTRY_DIMENSION,
   AD_BIDS_DOMAIN_DIMENSION,
+  AD_BIDS_EXPLORE_INIT,
   AD_BIDS_IMPRESSIONS_MEASURE,
   AD_BIDS_METRICS_INIT,
   AD_BIDS_METRICS_NAME,
@@ -28,6 +29,7 @@ import {
 } from "@rilldata/web-common/features/dashboards/stores/test-data/data";
 import { compressUrlParams } from "@rilldata/web-common/features/dashboards/url-state/compression.ts";
 import { convertExpressionToFilterParam } from "@rilldata/web-common/features/dashboards/url-state/filters/converters.ts";
+import { convertURLSearchParamsToExploreState } from "@rilldata/web-common/features/dashboards/url-state/convertURLSearchParamsToExploreState.ts";
 import { eventBus } from "@rilldata/web-common/lib/event-bus/event-bus.ts";
 import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
 import { ExploreStateURLParams } from "@rilldata/web-common/features/dashboards/url-state/url-params.ts";
@@ -416,6 +418,101 @@ describe("setUrlParams", () => {
     expect(names(filterManager.sortedFilterManagers.dimensions)).toEqual([
       AD_BIDS_COUNTRY_DIMENSION,
     ]);
+  });
+
+  // The messages match `convertURLSearchParamsToExploreState`, since embedders get them from `buildValidatedExploreUrl`.
+  // Every case uses the singular param, so it is checked against the url parser as well.
+  describe("reports the params it drops", () => {
+    const cases: {
+      title: string;
+      params: URLSearchParams;
+      errors: (string | RegExp)[];
+    }[] = [
+      {
+        title: "nothing for a valid filter",
+        params: sharedParam(`${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google')`),
+        errors: [],
+      },
+      {
+        title: "a filter that does not parse",
+        params: sharedParam(`${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google') ??`),
+        errors: [/^Selected filter is invalid: /],
+      },
+      {
+        title: "an incomplete filter",
+        params: sharedParam(`${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google'`),
+        errors: [
+          `Failed to parse filter: ${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google'`,
+        ],
+      },
+      {
+        title: "unknown dimensions of IN filters, keeping the rest",
+        params: sharedParam(
+          `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google') AND unknown_one IN ('a') AND unknown_two NIN ('b')`,
+        ),
+        errors: [
+          'Selected filter dimensions: "unknown_one,unknown_two" are not valid.',
+        ],
+      },
+      {
+        title: "an unknown field of another condition",
+        params: sharedParam(`unknown_field LIKE '%a%'`),
+        errors: ['Selected filter field: "unknown_field" is not valid.'],
+      },
+      {
+        title: "an unknown measure of a measure filter",
+        params: sharedParam(
+          `${AD_BIDS_PUBLISHER_DIMENSION} having (unknown_measure GT 10)`,
+        ),
+        errors: ['Selected filter field: "unknown_measure" is not valid.'],
+      },
+      {
+        title: "the dimension of a measure filter",
+        params: sharedParam(
+          `unknown_dimension having (${AD_BIDS_IMPRESSIONS_MEASURE} GT 10)`,
+        ),
+        errors: [
+          'Selected filter dimension: "unknown_dimension" is not valid.',
+        ],
+      },
+    ];
+
+    for (const { title, params, errors } of cases) {
+      it(title, () => {
+        const filterManager = createFilterManager();
+
+        const returnedErrors = filterManager.storeSync.setUrlParams(params);
+
+        expect(returnedErrors).toHaveLength(errors.length);
+        errors.forEach((error, i) =>
+          expect(returnedErrors[i].message).toMatch(error),
+        );
+        expect(filterManager.storeSync.errors).toEqual(returnedErrors);
+
+        const { errors: parserErrors } = convertURLSearchParamsToExploreState(
+          params,
+          AD_BIDS_METRICS_INIT,
+          AD_BIDS_EXPLORE_INIT,
+        );
+        expect(returnedErrors.map((e) => e.message)).toEqual(
+          parserErrors.map((e) => e.message),
+        );
+      });
+    }
+
+    it("keeps the valid conditions next to the dropped ones", () => {
+      const filterManager = createFilterManager();
+
+      filterManager.storeSync.setUrlParams(
+        sharedParam(
+          `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google') AND unknown_dimension IN ('a')`,
+        ),
+      );
+
+      expect(names(filterManager.sortedFilterManagers.dimensions)).toEqual([
+        AD_BIDS_PUBLISHER_DIMENSION,
+      ]);
+    });
   });
 
   it("keeps a dimension filter each metrics view defines on its own", () => {

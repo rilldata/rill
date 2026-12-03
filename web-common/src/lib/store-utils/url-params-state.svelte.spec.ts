@@ -4,6 +4,13 @@ import { goto } from "$app/navigation";
 import { page } from "$app/state";
 import { ArrayRuneStore } from "./types.svelte.ts";
 import { UrlParamsState } from "./url-params-state.svelte.ts";
+import {
+  UrlParamsChangeTracker,
+  UrlParamsNotReadyError,
+  type UrlParamsStore,
+} from "./url-params-store-sync.svelte.ts";
+import { EventEmitter } from "@rilldata/web-common/lib/event-emitter.ts";
+import { ExploreStateURLParams } from "@rilldata/web-common/features/dashboards/url-state/url-params.ts";
 
 vi.mock("$app/navigation", () => ({ goto: vi.fn() }));
 vi.mock("$app/state", () => ({ page: { url: new URL("http://localhost/") } }));
@@ -114,5 +121,108 @@ describe("UrlParamsState", () => {
     await tick();
     expect(lastGotoUrl().searchParams.get("status")).toBe("a,b");
     cleanup();
+  });
+});
+
+/** Holds the `value` param, rejecting `invalid`. */
+class ValueStore implements UrlParamsStore {
+  public ready = false;
+  public paramKeys = new Set(["value"]);
+  public value: string | undefined;
+  public parseCount = 0;
+
+  private events = new EventEmitter<{ ready: void }>();
+  public readonly on = this.events.on.bind(
+    this.events,
+  ) as typeof this.events.on;
+
+  public setUrlParams(urlParams: URLSearchParams) {
+    this.parseCount++;
+    const value = urlParams.get("value") ?? undefined;
+    if (value === "invalid") {
+      this.value = undefined;
+      return [new Error(`"${value}" is not valid.`)];
+    }
+    this.value = value;
+    return [];
+  }
+
+  public applyFilterToParams(urlParams: URLSearchParams) {
+    if (this.value) urlParams.set("value", this.value);
+  }
+
+  public normalizeParams(urlParams: URLSearchParams) {
+    return urlParams;
+  }
+
+  public markReady() {
+    this.ready = true;
+    this.events.emit("ready");
+  }
+}
+
+describe("UrlParamsChangeTracker", () => {
+  const invalidParams = new URLSearchParams("value=invalid");
+
+  function createTracker() {
+    const store = new ValueStore();
+    store.ready = true;
+    return { store, tracker: new UrlParamsChangeTracker(store) };
+  }
+
+  function errorMessages(errors: Error[]) {
+    return errors.map((e) => e.message);
+  }
+
+  it("queues the params until the store is ready, and saves their errors once parsed", () => {
+    const store = new ValueStore();
+    const tracker = new UrlParamsChangeTracker(store);
+
+    const errors = tracker.setUrlParams(invalidParams);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toBeInstanceOf(UrlParamsNotReadyError);
+    expect(store.parseCount).toBe(0);
+    expect(tracker.errors).toEqual([]);
+
+    store.markReady();
+    expect(store.parseCount).toBe(1);
+    expect(errorMessages(tracker.errors)).toEqual(['"invalid" is not valid.']);
+  });
+
+  it("returns the saved errors for unchanged params without parsing them again", () => {
+    const { store, tracker } = createTracker();
+
+    expect(errorMessages(tracker.setUrlParams(invalidParams))).toEqual([
+      '"invalid" is not valid.',
+    ]);
+    expect(
+      errorMessages(tracker.setUrlParams(new URLSearchParams(invalidParams))),
+    ).toEqual(['"invalid" is not valid.']);
+    expect(store.parseCount).toBe(1);
+  });
+
+  it("does not save a decompress error, since the params it belongs to are not applied", () => {
+    const { store, tracker } = createTracker();
+    tracker.setUrlParams(invalidParams);
+
+    const errors = tracker.setUrlParams(
+      new URLSearchParams([[ExploreStateURLParams.GzippedParams, "not-gzip"]]),
+    );
+    expect(errors).toHaveLength(1);
+    expect(errors[0].message).toMatch(/^Selected state is invalid: /);
+    expect(store.parseCount).toBe(1);
+    expect(errorMessages(tracker.errors)).toEqual(['"invalid" is not valid.']);
+  });
+
+  it("clears the errors once the state changes internally", async () => {
+    const { store, tracker } = createTracker();
+    tracker.setUrlParams(invalidParams);
+
+    store.value = "valid";
+    tracker.stateChanged();
+    await Promise.resolve();
+
+    expect(tracker.searchParams?.toString()).toBe("value=valid");
+    expect(tracker.errors).toEqual([]);
   });
 });

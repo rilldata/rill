@@ -3,10 +3,12 @@ import { YAMLConfigProvider } from "@rilldata/web-common/features/dashboards/pro
 import {
   createQueryServiceResolveCanvas,
   createRuntimeServiceGetExplore,
+  type V1ExploreSpec,
 } from "@rilldata/web-common/runtime-client";
 import { getResolveCanvasRequest } from "@rilldata/web-common/features/canvas/selector";
 import { RuntimeClient } from "@rilldata/web-common/runtime-client/v2";
 import { normalizeWeekday } from "@rilldata/web-common/features/dashboards/time-controls/new-time-controls.ts";
+import { queryClient } from "@rilldata/web-common/lib/svelte-query/globalQueryClient.ts";
 import { Settings } from "luxon";
 
 /**
@@ -26,17 +28,24 @@ export class DashboardConfigProvider {
 }
 
 export class ExploreDashboardConfigProvider extends DashboardConfigProvider {
+  public exploreSpec = $state.raw<V1ExploreSpec>({});
+
   public constructor(runtimeClient: RuntimeClient, exploreName: string) {
     super(runtimeClient);
 
-    const getExploreQuery = createRuntimeServiceGetExplore(runtimeClient, {
-      name: exploreName,
-    });
+    // Pass the query client explicitly, so the provider can be built outside component initialization.
+    const getExploreQuery = createRuntimeServiceGetExplore(
+      runtimeClient,
+      { name: exploreName },
+      undefined,
+      queryClient,
+    );
     const getExploreUnsub = getExploreQuery.subscribe((getExploreResp) => {
       const metricsViewSpec =
         getExploreResp.data?.metricsView?.metricsView?.state?.validSpec ?? {};
       const exploreSpec =
         getExploreResp.data?.explore?.explore?.state?.validSpec ?? {};
+      this.exploreSpec = exploreSpec;
 
       // Prefer the resource's own name over the explore's reference to it. Resource names are
       // case-insensitive in the runtime, so the two can differ in casing, and the rest of the
@@ -90,6 +99,8 @@ export class CanvasDashboardConfigProvider extends DashboardConfigProvider {
     const resolveCanvasQuery = createQueryServiceResolveCanvas(
       runtimeClient,
       getResolveCanvasRequest(canvasName, allowUnvalidatedSpec),
+      undefined,
+      queryClient,
     );
     // TODO: figure out a better way of handling this property
     //       when it's not consistent across all metrics views.

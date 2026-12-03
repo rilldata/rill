@@ -15,6 +15,7 @@ import { untrack } from "svelte";
 import {
   type DimensionOrMeasureManager,
   JoinerFilterManager,
+  type UnknownFilterFields,
 } from "@rilldata/web-common/features/dashboards/filters/JoinerFilterManager.svelte.ts";
 import { DimensionFilterMode } from "@rilldata/web-common/features/dashboards/filters/dimension-filters/constants.ts";
 import { EventEmitter } from "@rilldata/web-common/lib/event-emitter.ts";
@@ -28,6 +29,7 @@ import {
 } from "@rilldata/web-common/features/dashboards/filters/expr-utils.ts";
 import { getSortFilterManagers } from "@rilldata/web-common/features/dashboards/filters/get-sort-filter-managers.ts";
 import { getMissingRequiredFilters } from "@rilldata/web-common/features/dashboards/filters/utils.ts";
+import { getMultiFieldError } from "@rilldata/web-common/features/dashboards/url-state/error-message-helpers.ts";
 import {
   UrlParamsChangeTracker,
   type UrlParamsStore,
@@ -247,9 +249,18 @@ export class ExpressionFilterManager implements UrlParamsStore {
     return narrowedParams ?? urlParams;
   }
 
-  public setUrlParams(searchParams: URLSearchParams) {
-    const { expr, inList, advanced } = mergeFilterParams(searchParams);
+  /**
+   * Parses the filter params into managers.
+   * A param that fails to parse, and conditions on fields the metrics views do not define, are dropped and returned as errors,
+   * with the messages `convertURLSearchParamsToExploreState` uses.
+   */
+  public setUrlParams(searchParams: URLSearchParams): Error[] {
+    const { expr, inList, advanced, errors } = mergeFilterParams(searchParams);
 
+    const unknownFields: UnknownFilterFields = {
+      dimensions: new Set(),
+      fields: new Set(),
+    };
     this.temporaryFilterName = undefined;
     this.topLevelJoiner = JoinerFilterManager.parse(
       this.metricsViewsProvider,
@@ -257,11 +268,24 @@ export class ExpressionFilterManager implements UrlParamsStore {
       inList,
       this.yamlConfigProvider,
       this.events,
+      unknownFields,
     ) as JoinerFilterManager;
     this.isComplexFilter = advanced;
     // Empty pinned and required filters are rebuilt here, so they take the mode back first.
     this.applyPendingExcludes();
     this.syncPendingExcludes();
+
+    if (unknownFields.dimensions.size) {
+      errors.push(
+        getMultiFieldError("filter dimension", [...unknownFields.dimensions]),
+      );
+    }
+    if (unknownFields.fields.size) {
+      errors.push(
+        getMultiFieldError("filter field", [...unknownFields.fields]),
+      );
+    }
+    return errors;
   }
 
   public setParamForMetricsView(mvName: string, param: string) {

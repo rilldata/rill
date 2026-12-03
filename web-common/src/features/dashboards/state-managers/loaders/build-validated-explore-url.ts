@@ -1,15 +1,19 @@
+import { ExpressionFilterManager } from "@rilldata/web-common/features/dashboards/filters/ExpressionFilterManager.svelte.ts";
+import { ExploreDashboardConfigProvider } from "@rilldata/web-common/features/dashboards/providers/DashboardConfigProvider.svelte.ts";
 import { getRillDefaultExploreState } from "@rilldata/web-common/features/dashboards/stores/get-rill-default-explore-state";
-import { getTimeControlState } from "@rilldata/web-common/features/dashboards/time-controls/time-control-store";
-import { cleanEmbedUrlParams } from "@rilldata/web-common/features/dashboards/url-state/clean-url-params";
-import { convertURLSearchParamsToFullExploreState } from "@rilldata/web-common/features/dashboards/url-state/convert-url-params-to-full-explore-state";
-import { getCleanedUrlParamsForGoto } from "@rilldata/web-common/features/dashboards/url-state/convert-partial-explore-state-to-url-params";
-import { getRillDefaultExploreUrlParams } from "@rilldata/web-common/features/dashboards/url-state/get-rill-default-explore-url-params";
-import { queryClient } from "@rilldata/web-common/lib/svelte-query/globalQueryClient";
+import { TimeFilterManager } from "@rilldata/web-common/features/dashboards/time-controls/TimeFilterManager.svelte.ts";
 import {
-  getQueryServiceMetricsViewTimeRangeQueryOptions,
-  getRuntimeServiceGetExploreQueryOptions,
-  type V1TimeRangeSummary,
-} from "@rilldata/web-common/runtime-client";
+  cleanEmbedUrlParams,
+  cleanUrlParams,
+} from "@rilldata/web-common/features/dashboards/url-state/clean-url-params";
+import { convertURLSearchParamsToFullExploreState } from "@rilldata/web-common/features/dashboards/url-state/convert-url-params-to-full-explore-state";
+import {
+  convertPartialExploreStateToUrlParams,
+  maybeCompressUrlParams,
+} from "@rilldata/web-common/features/dashboards/url-state/convert-partial-explore-state-to-url-params";
+import { normalizeExploreUrlParams } from "@rilldata/web-common/features/dashboards/url-state/merge-explore-url-params";
+import { queryClient } from "@rilldata/web-common/lib/svelte-query/globalQueryClient";
+import { getRuntimeServiceGetExploreQueryOptions } from "@rilldata/web-common/runtime-client";
 import type { RuntimeClient } from "@rilldata/web-common/runtime-client/v2";
 
 export type ValidatedExploreUrl = {
@@ -22,12 +26,13 @@ export type ValidatedExploreUrl = {
 /**
  * Converts a set of url params into the canonical explore url, collecting any validation errors.
  *
- * This reuses the same conversion parts as DashboardStateSync.handleURLChange so that the returned
- * url matches what the dashboard would end up on: url params are validated against the explore and
- * metrics view specs, back-filled with rill opinionated defaults, and then converted back to url
- * params with defaults removed.
+ * The returned url matches what the dashboard would end up on, so that applying it does not change it again.
+ * The filter and time params go through an `ExpressionFilterManager` and a `TimeFilterManager`, like the live dashboard,
+ * including the corrections made once the time range resolves.
+ * The rest of the params are validated against the explore and metrics view specs,
+ * back-filled with rill opinionated defaults, and converted back to url params with defaults removed.
  *
- * Unlike handleURLChange it does not mutate the explore store, touch session storage or navigate.
+ * Unlike DashboardStateSync.handleURLChange it does not mutate the explore store, touch session storage or navigate.
  * It also intentionally skips the session storage, most recent and bookmark sources so that the
  * resulting url is determined solely by the provided params (plus rill defaults), not the viewer's
  * local state.
@@ -46,51 +51,138 @@ export async function buildValidatedExploreUrl(
   const metricsViewSpec =
     exploreResp.metricsView?.metricsView?.state?.validSpec ?? {};
   const exploreSpec = exploreResp.explore?.explore?.state?.validSpec ?? {};
-
-  let timeRangeSummary: V1TimeRangeSummary | undefined;
-  if (metricsViewSpec.timeDimension) {
-    const timeRangeResp = await queryClient.fetchQuery(
-      getQueryServiceMetricsViewTimeRangeQueryOptions(client, {
-        metricsViewName: exploreSpec.metricsView ?? "",
-      }),
-    );
-    timeRangeSummary = timeRangeResp.timeRangeSummary;
+  if (!exploreSpec.metricsView) {
+    return {
+      url: new URLSearchParams(),
+      errors: [new Error(`Explore "${exploreName}" is not valid.`)],
+    };
   }
 
-  // Rill opinionated defaults back-fill fields not present in the url (like time range),
+  const urlParams = normalizeExploreUrlParams(
+    cleanEmbedUrlParams(searchParams),
+  );
+  const filterAndTime = await resolveFilterAndTimeParams(
+    client,
+    exploreName,
+    urlParams,
+  );
+
+  // The managers own the filter and time params, so the parser reads their output rather than the given params.
+  // This keeps their errors from being reported twice,
+  // and the rest of the state follows their corrections, e.g. a delta sort needs the comparison.
+  const parserParams = new URLSearchParams(urlParams);
+  filterAndTime.paramKeys.forEach((key) => parserParams.delete(key));
+  filterAndTime.params.forEach((value, key) => parserParams.set(key, value));
+
+  // Rill opinionated defaults back-fill fields not present in the url,
   // so that they resolve to a complete, valid state.
   const rillDefaultExploreState = getRillDefaultExploreState(
     metricsViewSpec,
     exploreSpec,
-    timeRangeSummary,
+    filterAndTime.timeRangeSummary,
   );
   const { exploreState, errors } = convertURLSearchParamsToFullExploreState(
-    cleanEmbedUrlParams(searchParams),
+    parserParams,
     metricsViewSpec,
     exploreSpec,
     rillDefaultExploreState,
   );
 
-  const timeControlsState = getTimeControlState(
-    metricsViewSpec,
-    exploreSpec,
-    timeRangeSummary,
-    exploreState,
-  );
-  const defaultExploreUrlParams = getRillDefaultExploreUrlParams(
-    metricsViewSpec,
-    exploreSpec,
-    timeRangeSummary,
-  );
-
-  const url = getCleanedUrlParamsForGoto(
+  const stateParams = convertPartialExploreStateToUrlParams(
     exploreSpec,
     metricsViewSpec,
     exploreState,
-    timeControlsState,
-    defaultExploreUrlParams,
+    undefined,
+    filterAndTime.params,
+  );
+  const defaultParams = convertPartialExploreStateToUrlParams(
+    exploreSpec,
+    metricsViewSpec,
+    rillDefaultExploreState,
+    undefined,
+    filterAndTime.defaultParams,
+  );
+  const url = maybeCompressUrlParams(
+    cleanUrlParams(stateParams, defaultParams),
     currentUrl,
   );
 
-  return { url, errors };
+  return { url, errors: [...filterAndTime.errors, ...errors] };
+}
+
+/**
+ * Runs the filter and time params through new managers for the explore, the way the live dashboard applies them.
+ * Returns the params the managers write back once the time range has resolved, the params for no url params,
+ * and the errors for the params they dropped or corrected.
+ *
+ * TODO: share the providers with the live dashboard instead of building new ones.
+ */
+async function resolveFilterAndTimeParams(
+  client: RuntimeClient,
+  exploreName: string,
+  urlParams: URLSearchParams,
+) {
+  const dashboardConfigProvider = new ExploreDashboardConfigProvider(
+    client,
+    exploreName,
+  );
+  const { metricsViewsProvider, yamlConfigProvider } = dashboardConfigProvider;
+  // Configured the same way as the live explore dashboard, see `createStateManagers`.
+  const expressionFilterManager = new ExpressionFilterManager(
+    metricsViewsProvider,
+    yamlConfigProvider,
+    true,
+  );
+  const timeFilterManager = new TimeFilterManager(
+    client,
+    metricsViewsProvider,
+    yamlConfigProvider,
+    {
+      allowCustomTimeRange: true,
+      skipDefaultTimeRange: false,
+      skipTimeGrain: false,
+    },
+  );
+
+  try {
+    // The managers queue params until the specs and time range summaries load.
+    if (!metricsViewsProvider.ready) {
+      await new Promise<void>((resolve) => {
+        const unsub = metricsViewsProvider.on("time-specs-loaded", () => {
+          unsub();
+          resolve();
+        });
+      });
+    }
+
+    const errors = [
+      ...expressionFilterManager.storeSync.setUrlParams(urlParams),
+      ...timeFilterManager.storeSync.setUrlParams(urlParams),
+      ...(await timeFilterManager.resolveIntervals()),
+    ];
+    const params = new URLSearchParams();
+    expressionFilterManager.applyFilterToParams(params);
+    timeFilterManager.applyFilterToParams(params);
+
+    expressionFilterManager.storeSync.setUrlParams(new URLSearchParams());
+    timeFilterManager.storeSync.setUrlParams(new URLSearchParams());
+    const defaultParams = new URLSearchParams();
+    expressionFilterManager.applyFilterToParams(defaultParams);
+    timeFilterManager.applyFilterToParams(defaultParams);
+
+    return {
+      params,
+      defaultParams,
+      paramKeys: new Set([
+        ...expressionFilterManager.paramKeys,
+        ...timeFilterManager.paramKeys,
+      ]),
+      timeRangeSummary: metricsViewsProvider.timeRangeSummary,
+      errors,
+    };
+  } finally {
+    expressionFilterManager.cleanup();
+    timeFilterManager.cleanup();
+    dashboardConfigProvider.cleanup?.();
+  }
 }
