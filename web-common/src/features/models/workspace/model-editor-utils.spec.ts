@@ -52,6 +52,19 @@ describe("getTableNameFromFromClause", () => {
     );
   });
 
+  it("unescapes doubled double-quotes inside a quoted table name", () => {
+    const quotedSchema = {
+      Sales: ["a"],
+      'Sales"2026': ["b"],
+    };
+    expect(
+      getTableNameFromFromClause('SELECT * FROM "Sales""2026"', quotedSchema),
+    ).toBe('Sales"2026');
+    expect(
+      getTableNameFromFromClause('SELECT * FROM "Sales"', quotedSchema),
+    ).toBe("Sales");
+  });
+
   it("returns undefined when the table is not in the schema", () => {
     expect(
       getTableNameFromFromClause('SELECT * FROM "unknown_table"', schema),
