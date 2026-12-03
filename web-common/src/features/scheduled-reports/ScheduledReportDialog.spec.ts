@@ -398,4 +398,44 @@ describe("ScheduledReportDialog", () => {
       "teammate@rilldata.com",
     ]);
   });
+
+  it("shows the saved rows and columns", async () => {
+    await openEditDialog(getReportSpec(undefined));
+
+    await waitFor(() =>
+      expect(screen.getByLabelText("Columns field list")).toHaveTextContent(
+        /domain.*count\(\*\)/,
+      ),
+    );
+    expect(screen.getByLabelText("Rows field list")).toHaveTextContent(
+      "No rows selected",
+    );
+  });
+
+  it("saves a report with the measures on rows and no column", async () => {
+    const reportSpec = getReportSpec(undefined);
+    reportSpec.queryArgsJson = JSON.stringify({
+      ...JSON.parse(reportSpec.queryArgsJson!),
+      pivotMeasuresOnRows: true,
+    });
+    await openEditDialog(reportSpec);
+
+    await waitFor(() =>
+      expect(screen.getByLabelText("Rows field list")).toHaveTextContent(
+        /domain.*count\(\*\)/,
+      ),
+    );
+    expect(screen.getByLabelText("Columns field list")).toHaveTextContent(
+      "No columns selected",
+    );
+
+    const queryArgs = JSON.parse(
+      (await saveAndGetOptions()).queryArgsJson,
+    ) as V1MetricsViewAggregationRequest;
+    expect(queryArgs.pivotMeasuresOnRows).toBe(true);
+    expect(queryArgs.pivotOn).toBeUndefined();
+    expect(queryArgs.measures?.map((measure) => measure.name)).toEqual([
+      AD_BIDS_IMPRESSIONS_MEASURE,
+    ]);
+  });
 });

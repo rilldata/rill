@@ -782,6 +782,14 @@ export class PivotElement extends Message<PivotElement> {
      */
     value: string;
     case: "pivotDimension";
+  } | {
+    /**
+     * A measure placed in the pivot rows, which puts the measures on rows.
+     *
+     * @generated from field: string pivot_measure = 3;
+     */
+    value: string;
+    case: "pivotMeasure";
   } | { case: undefined; value?: undefined } = { case: undefined };
 
   constructor(data?: PartialMessage<PivotElement>) {
@@ -794,6 +802,7 @@ export class PivotElement extends Message<PivotElement> {
   static readonly fields: FieldList = proto3.util.newFieldList(() => [
     { no: 1, name: "pivot_time_dimension", kind: "enum", T: proto3.getEnumType(TimeGrain), oneof: "element" },
     { no: 2, name: "pivot_dimension", kind: "scalar", T: 9 /* ScalarType.STRING */, oneof: "element" },
+    { no: 3, name: "pivot_measure", kind: "scalar", T: 9 /* ScalarType.STRING */, oneof: "element" },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): PivotElement {

@@ -22,6 +22,7 @@ import { getInitExploreStateForTest } from "@rilldata/web-common/features/dashbo
 import {
   AD_BIDS_FLAT_PIVOT_TABLE,
   AD_BIDS_OPEN_IMP_TDD,
+  AD_BIDS_OPEN_MEASURES_ON_ROWS_PIVOT,
   AD_BIDS_OPEN_PIVOT_WITH_ALL_FIELDS,
   AD_BIDS_OPEN_PUB_DIMENSION_TABLE,
   AD_BIDS_SET_DOMAIN_COMPARE_DIMENSION,
@@ -432,6 +433,103 @@ describe("Report rows and columns", () => {
           measures: [{ name: "bid_price" }],
           pivotOn: ["publisher", "Time day"],
           sort: [{ desc: false, name: "domain" }],
+        },
+      },
+
+      {
+        title: "Changing dimension and measure with measures on rows",
+        mutations: [AD_BIDS_OPEN_MEASURES_ON_ROWS_PIVOT],
+        // The measures follow the row dimensions, in the report form too.
+        expectedRows: [
+          AD_BIDS_DOMAIN_DIMENSION,
+          AD_BIDS_IMPRESSIONS_MEASURE,
+          AD_BIDS_BID_PRICE_MEASURE,
+        ],
+        expectedColumns: ["timestamp_rill_TIME_GRAIN_DAY"],
+
+        updatedRows: [AD_BIDS_PUBLISHER_DIMENSION, AD_BIDS_BID_PRICE_MEASURE],
+        updatedColumns: ["timestamp_rill_TIME_GRAIN_DAY"],
+
+        expectedRequest: {
+          dimensions: [
+            { name: "publisher" },
+            {
+              name: "timestamp",
+              timeGrain: "TIME_GRAIN_DAY",
+              timeZone: "UTC",
+              alias: "Time day",
+            },
+          ],
+          measures: [{ name: "bid_price" }],
+          pivotOn: ["Time day"],
+          pivotMeasuresOnRows: true,
+          sort: [{ desc: false, name: "publisher" }],
+        },
+      },
+
+      {
+        title: "Moving the measures back to the columns",
+        mutations: [AD_BIDS_OPEN_MEASURES_ON_ROWS_PIVOT],
+        expectedRows: [
+          AD_BIDS_DOMAIN_DIMENSION,
+          AD_BIDS_IMPRESSIONS_MEASURE,
+          AD_BIDS_BID_PRICE_MEASURE,
+        ],
+        expectedColumns: ["timestamp_rill_TIME_GRAIN_DAY"],
+
+        updatedRows: [AD_BIDS_DOMAIN_DIMENSION],
+        updatedColumns: [
+          "timestamp_rill_TIME_GRAIN_DAY",
+          AD_BIDS_IMPRESSIONS_MEASURE,
+        ],
+
+        expectedRequest: {
+          dimensions: [
+            { name: "domain" },
+            {
+              name: "timestamp",
+              timeGrain: "TIME_GRAIN_DAY",
+              timeZone: "UTC",
+              alias: "Time day",
+            },
+          ],
+          measures: [{ name: "impressions" }],
+          pivotOn: ["Time day"],
+          sort: [{ desc: false, name: "domain" }],
+        },
+      },
+
+      {
+        title: "Adding a measure to the rows of a flat pivot",
+        mutations: [AD_BIDS_FLAT_PIVOT_TABLE],
+        expectedRows: [],
+        expectedColumns: [
+          AD_BIDS_DOMAIN_DIMENSION,
+          "timestamp_rill_TIME_GRAIN_DAY",
+          AD_BIDS_IMPRESSIONS_MEASURE,
+        ],
+
+        updatedRows: [AD_BIDS_IMPRESSIONS_MEASURE],
+        updatedColumns: [
+          AD_BIDS_DOMAIN_DIMENSION,
+          "timestamp_rill_TIME_GRAIN_DAY",
+        ],
+
+        // Every dimension is pivoted, so there is nothing left to sort on.
+        expectedRequest: {
+          dimensions: [
+            { name: "domain" },
+            {
+              name: "timestamp",
+              timeGrain: "TIME_GRAIN_DAY",
+              timeZone: "UTC",
+              alias: "Time day",
+            },
+          ],
+          measures: [{ name: "impressions" }],
+          pivotOn: ["domain", "Time day"],
+          pivotMeasuresOnRows: true,
+          sort: [],
         },
       },
 

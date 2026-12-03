@@ -2458,6 +2458,13 @@ kpi:
   measure: bar
   time_range: P1W
 `,
+		`components/c3.yaml`: `
+type: component
+markdown:
+  content: |
+    Total {{ metrics_sql "SELECT bar FROM foo" }}
+    {{ range metrics_sql_rows (printf "SELECT bar FROM %s" .user.mv) }}{{ .bar }}{{ end }}
+`,
 		`canvases/d1.yaml`: `
 type: canvas
 
@@ -2489,7 +2496,7 @@ rows:
   - component: c2
   - width: 2
     markdown:
-      content: "Foo"
+      content: "Foo {{ metrics_sql \"SELECT bar FROM baz\" }}"
       text_size: small
 `,
 	})
@@ -2516,11 +2523,25 @@ rows:
 			},
 		},
 		{
+			// Markdown links the metrics views of its literal queries; the query built with printf can't be found statically.
+			Name:  ResourceName{Kind: ResourceKindComponent, Name: "c3"},
+			Paths: []string{"/components/c3.yaml"},
+			Refs:  []ResourceName{{Kind: ResourceKindMetricsView, Name: "foo"}},
+			ComponentSpec: &runtimev1.ComponentSpec{
+				DisplayName: "C3",
+				Renderer:    "markdown",
+				RendererProperties: must(structpb.NewStruct(map[string]any{
+					"content": "Total {{ metrics_sql \"SELECT bar FROM foo\" }}\n{{ range metrics_sql_rows (printf \"SELECT bar FROM %s\" .user.mv) }}{{ .bar }}{{ end }}\n",
+				})),
+			},
+		},
+		{
 			Name:  ResourceName{Kind: ResourceKindComponent, Name: "d1--component-1-1"},
 			Paths: []string{"/canvases/d1.yaml"},
+			Refs:  []ResourceName{{Kind: ResourceKindMetricsView, Name: "baz"}},
 			ComponentSpec: &runtimev1.ComponentSpec{
 				Renderer:           "markdown",
-				RendererProperties: must(structpb.NewStruct(map[string]any{"content": "Foo", "text_size": "small"})),
+				RendererProperties: must(structpb.NewStruct(map[string]any{"content": "Foo {{ metrics_sql \"SELECT bar FROM baz\" }}", "text_size": "small"})),
 				DefinedInCanvas:    true,
 			},
 		},

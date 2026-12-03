@@ -35,6 +35,7 @@ type MetricsViewAggregation struct {
 	Limit               *int64                                       `json:"limit,omitempty"`
 	Offset              int64                                        `json:"offset,omitempty"`
 	PivotOn             []string                                     `json:"pivot_on,omitempty"`
+	PivotMeasuresOnRows bool                                         `json:"pivot_measures_on_rows,omitempty"`
 	// ConditionalFormats color the measures' cells in XLSX exports.
 	ConditionalFormats []*runtimev1.MetricsViewAggregationConditionalFormat `json:"conditional_formats,omitempty"`
 	SecurityClaims     *runtime.SecurityClaims                              `json:"security_claims,omitempty"`
@@ -496,6 +497,7 @@ func (q *MetricsViewAggregation) rewriteToMetricsViewQuery(export bool) (*metric
 	if len(q.PivotOn) > 0 {
 		qry.PivotOn = q.PivotOn
 	}
+	qry.PivotMeasuresOnRows = q.PivotMeasuresOnRows
 
 	qry.UseDisplayNames = export
 	qry.Rows = q.Rows

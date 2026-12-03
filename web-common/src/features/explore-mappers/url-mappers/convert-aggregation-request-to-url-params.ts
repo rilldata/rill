@@ -262,7 +262,8 @@ function convertAggregationRequestToPivotUrlParams(
   const {
     rows: reqRows,
     dimensionColumns: reqDimCols,
-    measureColumns: reqMeasureCols,
+    measures: reqMeasures,
+    measuresOnRows,
   } = splitDimensionsAndMeasuresAsRowsAndColumns(req);
 
   const mapReqCol = (
@@ -278,18 +279,20 @@ function convertAggregationRequestToPivotUrlParams(
     return dim.name;
   };
 
-  const rows = reqRows.map(mapReqCol).filter(Boolean) as string[];
+  // Measures are one axis of the pivot: they trail the rows when on rows, the columns otherwise.
+  const rows = [...reqRows, ...(measuresOnRows ? reqMeasures : [])]
+    .map(mapReqCol)
+    .filter(Boolean) as string[];
   searchParams.set(ExploreStateURLParams.PivotRows, rows.join(","));
 
-  const cols = reqDimCols
+  const cols = [...reqDimCols, ...(measuresOnRows ? [] : reqMeasures)]
     .map(mapReqCol)
-    .concat(reqMeasureCols.map(mapReqCol))
     .filter(Boolean) as string[];
   searchParams.set(ExploreStateURLParams.PivotColumns, cols.join(","));
 
   searchParams.set(
     ExploreStateURLParams.PivotTableMode,
-    req.pivotOn?.length ? "nest" : "flat",
+    req.pivotOn?.length || measuresOnRows ? "nest" : "flat",
   );
 
   // Only the first sort is kept; it is dropped during validation if the pivot has no column for it,
