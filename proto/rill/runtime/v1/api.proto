@@ -1432,7 +1432,9 @@ message CompleteRequest {
   // It must be one of the models returned by ListAIModels. If empty, the conversation keeps its current model.
   string model = 16;
   // Optional effort to use for this and later messages in the conversation.
-  // It must be one of the efforts of the model returned by ListAIModels. If empty, the conversation keeps its current effort.
+  // It must be one of the efforts of the model returned by ListAIModels.
+  // If both model and effort are empty, the conversation keeps its current choice.
+  // If model is set and effort is empty, the selected model uses its default effort.
   string effort = 17;
 }
 
@@ -1470,7 +1472,9 @@ message CompleteStreamingRequest {
   // It must be one of the models returned by ListAIModels. If empty, the conversation keeps its current model.
   string model = 16;
   // Optional effort to use for this and later messages in the conversation.
-  // It must be one of the efforts of the model returned by ListAIModels. If empty, the conversation keeps its current effort.
+  // It must be one of the efforts of the model returned by ListAIModels.
+  // If both model and effort are empty, the conversation keeps its current choice.
+  // If model is set and effort is empty, the selected model uses its default effort.
   string effort = 17;
 }
 

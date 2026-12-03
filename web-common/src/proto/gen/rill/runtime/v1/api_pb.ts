@@ -5980,7 +5980,9 @@ export class CompleteRequest extends Message$1<CompleteRequest> {
 
   /**
    * Optional effort to use for this and later messages in the conversation.
-   * It must be one of the efforts of the model returned by ListAIModels. If empty, the conversation keeps its current effort.
+   * It must be one of the efforts of the model returned by ListAIModels.
+   * If both model and effort are empty, the conversation keeps its current choice.
+   * If model is set and effort is empty, the selected model uses its default effort.
    *
    * @generated from field: string effort = 17;
    */
@@ -6153,7 +6155,9 @@ export class CompleteStreamingRequest extends Message$1<CompleteStreamingRequest
 
   /**
    * Optional effort to use for this and later messages in the conversation.
-   * It must be one of the efforts of the model returned by ListAIModels. If empty, the conversation keeps its current effort.
+   * It must be one of the efforts of the model returned by ListAIModels.
+   * If both model and effort are empty, the conversation keeps its current choice.
+   * If model is set and effort is empty, the selected model uses its default effort.
    *
    * @generated from field: string effort = 17;
    */

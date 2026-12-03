@@ -7234,7 +7234,9 @@ type CompleteRequest struct {
 	// It must be one of the models returned by ListAIModels. If empty, the conversation keeps its current model.
 	Model string `protobuf:"bytes,16,opt,name=model,proto3" json:"model,omitempty"`
 	// Optional effort to use for this and later messages in the conversation.
-	// It must be one of the efforts of the model returned by ListAIModels. If empty, the conversation keeps its current effort.
+	// It must be one of the efforts of the model returned by ListAIModels.
+	// If both model and effort are empty, the conversation keeps its current choice.
+	// If model is set and effort is empty, the selected model uses its default effort.
 	Effort string `protobuf:"bytes,17,opt,name=effort,proto3" json:"effort,omitempty"`
 }
 
@@ -7438,7 +7440,9 @@ type CompleteStreamingRequest struct {
 	// It must be one of the models returned by ListAIModels. If empty, the conversation keeps its current model.
 	Model string `protobuf:"bytes,16,opt,name=model,proto3" json:"model,omitempty"`
 	// Optional effort to use for this and later messages in the conversation.
-	// It must be one of the efforts of the model returned by ListAIModels. If empty, the conversation keeps its current effort.
+	// It must be one of the efforts of the model returned by ListAIModels.
+	// If both model and effort are empty, the conversation keeps its current choice.
+	// If model is set and effort is empty, the selected model uses its default effort.
 	Effort string `protobuf:"bytes,17,opt,name=effort,proto3" json:"effort,omitempty"`
 }
 
