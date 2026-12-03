@@ -61,6 +61,8 @@ alert is defined:
   appear in the alert email (for example `"$12.00"`).
 - Alerts defined with `sql` or `metrics_sql` key each row by column name, and send the values
   with the same JSON types as a [custom API](/developers/build/custom-apis).
+  If the rows cannot be converted to JSON, Rill sends the event without
+  `fail_rows` and records a warning on the alert execution.
 
 AI alerts send the analysis's `reason` instead of `fail_rows`. An alert that couldn't be checked
 has `status` set to `ERROR` and an `execution_error`.
