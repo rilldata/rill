@@ -452,12 +452,6 @@ func (r *registryCache) restartController(iwc *instanceWithController) {
 	if iwc.running {
 		iwc.reopen = true
 		iwc.cancel()
-		// Callers that get the controller from now on wait for the new one, rather than getting the one being closed.
-		// The goroutine below closes the new readyCh once the new controller is ready.
-		if iwc.ready {
-			iwc.ready = false
-			iwc.readyCh = make(chan struct{})
-		}
 		return
 	}
 
@@ -501,24 +495,43 @@ func (r *registryCache) restartController(iwc *instanceWithController) {
 			// Start controller
 			iwc.logger.Debug("controller starting")
 			ctrl, err := NewController(iwc.ctx, r.rt, iwc.instanceID, iwc.logger, ac)
+			calledRun := false
 			if err == nil {
 				r.ensureProjectParser(iwc.ctx, iwc.instanceID, ctrl)
 
+				// Stop handing out the controller once it's about to close, so callers wait for its replacement.
+				// Doing it as soon as a restart is requested would deadlock callers on the controller's event loop,
+				// such as a subscriber that resolves security, since the replacement only starts once that loop exits.
+				ctrl.onClose = func() {
+					r.mu.Lock()
+					defer r.mu.Unlock()
+					if iwc.controller == ctrl && iwc.ready {
+						iwc.ready = false
+						iwc.readyCh = make(chan struct{})
+					}
+				}
+
 				r.mu.Lock()
 				iwc.controller = ctrl
-				iwc.ready = true
-				close(iwc.readyCh)
+				// If a restart was requested while the controller was created, its context is already cancelled,
+				// so readyCh stays open for the replacement.
+				if !iwc.reopen {
+					iwc.ready = true
+					close(iwc.readyCh)
+				}
 				r.mu.Unlock()
 
 				iwc.logger.Debug("controller ready")
 
+				// Run even if the context is cancelled, so the controller releases its catalog.
+				calledRun = true
 				err = ctrl.Run(iwc.ctx)
 			}
 
 			iwc.cancel() // Always ensure cleanup
 
 			r.mu.Lock()
-			attrs := []zapcore.Field{zap.Error(err), zap.Bool("reopen", iwc.reopen), zap.Bool("called_run", iwc.ready)}
+			attrs := []zapcore.Field{zap.Error(err), zap.Bool("reopen", iwc.reopen), zap.Bool("called_run", calledRun)}
 			r.mu.Unlock()
 
 			if errors.Is(err, iwc.ctx.Err()) {

@@ -2,6 +2,7 @@ package runtime_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"sync"
@@ -1577,45 +1578,74 @@ func TestReconcileHangIsFatal(t *testing.T) {
 	}
 }
 
-func TestControllerRestartIsNotFatal(t *testing.T) {
+// TestControllerRestart checks which controller the runtime hands out while an instance's controller restarts.
+func TestControllerRestart(t *testing.T) {
 	rt, id := testruntime.NewInstance(t)
 	ctx := t.Context()
 
-	inst, err := rt.Instance(ctx, id)
-	require.NoError(t, err)
 	prev, err := rt.Controller(ctx, id)
 	require.NoError(t, err)
-	require.NoError(t, rt.EditInstance(ctx, inst, true))
 
-	// The new controller starts after the old one has stopped and its error has been handled
+	// A subscriber callback runs on the controller's event loop, so the replacement can't start until it returns.
+	// A lookup there after requesting a restart gets the running controller rather than waiting for the replacement.
+	looked := make(chan error, 1)
+	var once sync.Once
+	subCtx, cancelSub := context.WithCancel(ctx)
+	defer cancelSub()
+	go func() {
+		_ = prev.Subscribe(subCtx, func(e runtimev1.ResourceEvent, n *runtimev1.ResourceName, r *runtimev1.Resource) {
+			once.Do(func() {
+				looked <- func() error {
+					inst, err := rt.Instance(ctx, id)
+					if err != nil {
+						return err
+					}
+					if err := rt.EditInstance(ctx, inst, true); err != nil {
+						return err
+					}
+					lookupCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+					defer cancel()
+					ctrl, err := rt.Controller(lookupCtx, id)
+					if err != nil {
+						return err
+					}
+					if ctrl != prev {
+						return errors.New("got another controller while the event loop runs")
+					}
+					return nil
+				}()
+			})
+		})
+	}()
+	var lookupErr error
 	require.Eventually(t, func() bool {
-		ctrl, err := rt.Controller(ctx, id)
-		return err == nil && ctrl != prev
+		_ = prev.Reconcile(ctx, runtime.GlobalProjectParserName) // Emits an event once the subscriber is registered
+		select {
+		case lookupErr = <-looked:
+			return true
+		default:
+			return false
+		}
+	}, 10*time.Second, 50*time.Millisecond)
+	require.NoError(t, lookupErr)
+
+	// Once the old controller has closed, the lookup gets the replacement.
+	require.Eventually(t, func() bool {
+		_, err := prev.Get(ctx, runtime.GlobalProjectParserName, false)
+		return errors.Is(err, runtime.ErrControllerClosed)
 	}, 10*time.Second, 10*time.Millisecond)
-
-	select {
-	case err := <-rt.Fatal():
-		t.Fatalf("unexpected fatal error: %v", err)
-	default:
-	}
-}
-
-// TestControllerAfterRestart checks that once a restart is requested, the runtime hands out the new controller rather than the one being closed.
-func TestControllerAfterRestart(t *testing.T) {
-	rt, id := testruntime.NewInstance(t)
-	ctx := t.Context()
-
-	inst, err := rt.Instance(ctx, id)
-	require.NoError(t, err)
-	prev, err := rt.Controller(ctx, id)
-	require.NoError(t, err)
-	require.NoError(t, rt.EditInstance(ctx, inst, true))
-
 	ctrl, err := rt.Controller(ctx, id)
 	require.NoError(t, err)
 	require.NotSame(t, prev, ctrl)
 	_, err = ctrl.Get(ctx, runtime.GlobalProjectParserName, false)
 	require.NoError(t, err)
+
+	// The restart isn't a fatal error.
+	select {
+	case err := <-rt.Fatal():
+		t.Fatalf("unexpected fatal error: %v", err)
+	default:
+	}
 }
 
 // hangingReconciler wraps a reconciler and makes reconciles for resources named "hang" block forever, ignoring cancellation.
