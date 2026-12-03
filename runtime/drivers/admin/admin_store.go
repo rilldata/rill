@@ -183,6 +183,7 @@ func (h *Handle) SavePersonalCanvas(ctx context.Context, opts *drivers.SavePerso
 		DisplayName: opts.DisplayName,
 		Yaml:        opts.YAML,
 		Revision:    opts.Revision,
+		RequestId:   opts.RequestID,
 	})
 	if err != nil {
 		return nil, err

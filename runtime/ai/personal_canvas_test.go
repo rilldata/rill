@@ -328,6 +328,11 @@ func TestWritePersonalCanvasSavesTheTaskCanvas(t *testing.T) {
 		require.Equal(t, "Sales", admin.saves[0].DisplayName)
 		require.Equal(t, "new-canvas-1a2b3c4d", admin.saves[1].Name)
 		require.Equal(t, "rev-1", admin.saves[1].Revision)
+
+		// The create is identified by the develop_personal_canvas call, so a retry within it can't create another canvas.
+		call, ok := s.Message(ai.FilterByType(ai.MessageTypeCall), func(m *ai.Message) bool { return m.Tool == ai.DevelopPersonalCanvasName })
+		require.True(t, ok)
+		require.Equal(t, call.ID, admin.saves[0].RequestID)
 	})
 
 	t.Run("a canvas changed since it was read is not saved again", func(t *testing.T) {

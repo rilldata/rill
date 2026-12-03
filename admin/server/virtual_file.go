@@ -416,7 +416,7 @@ func (s *Server) SavePersonalFileForUser(ctx context.Context, req *adminv1.SaveP
 	if name == "" {
 		name, data, err = s.createPersonalFileForUser(ctx, proj, depl, user.ID, req)
 	} else {
-		data, err = s.editPersonalFileForUser(ctx, proj, user.ID, req)
+		data, err = s.editPersonalFileForUser(ctx, proj, user.ID, req.Kind, req.Name, req.Revision, "", req.Yaml)
 	}
 	if err != nil {
 		return nil, err
@@ -441,7 +441,25 @@ func (s *Server) SavePersonalFileForUser(ctx context.Context, req *adminv1.SaveP
 }
 
 // createPersonalFileForUser creates a personal file owned by userID with a new name, and returns the name and the file's YAML.
+// If the user has a personal file created by a request with the same ID, it overwrites that file instead, so a retried create doesn't create another one.
 func (s *Server) createPersonalFileForUser(ctx context.Context, proj *database.Project, depl *database.Deployment, userID string, req *adminv1.SavePersonalFileForUserRequest) (string, []byte, error) {
+	var serverAnnotations map[string]string
+	if req.RequestId != "" {
+		files, err := s.admin.DB.FindVirtualFilesByOwner(ctx, proj.ID, "prod", userID)
+		if err != nil {
+			return "", nil, fmt.Errorf("failed to list personal files: %w", err)
+		}
+		for _, vf := range files {
+			if !strings.HasPrefix(vf.Path, "personal/") || personalFileAnnotation(vf.Data, "admin_request_id") != req.RequestId {
+				continue
+			}
+			name := strings.TrimSuffix(path.Base(vf.Path), ".yaml")
+			data, err := s.editPersonalFileForUser(ctx, proj, userID, req.Kind, name, personalFileRevision(vf.Data), req.DisplayName, req.Yaml)
+			return name, data, err
+		}
+		serverAnnotations = map[string]string{"admin_request_id": req.RequestId}
+	}
+
 	name, err := s.generateVirtualFileName(ctx, req.DisplayName, func(ctx context.Context, name string) error {
 		_, err := s.admin.LookupCanvas(ctx, depl, name)
 		return err
@@ -450,7 +468,7 @@ func (s *Server) createPersonalFileForUser(ctx context.Context, proj *database.P
 		return "", nil, err
 	}
 
-	yaml, err := yamlForPersonalFileOnBehalf(req.DisplayName, userID, req.Kind, req.Yaml, false)
+	yaml, err := yamlForPersonalFileOnBehalf(req.DisplayName, userID, req.Kind, req.Yaml, serverAnnotations)
 	if err != nil {
 		return "", nil, err
 	}
@@ -471,29 +489,29 @@ func (s *Server) createPersonalFileForUser(ctx context.Context, proj *database.P
 // editPersonalFileForUser overwrites a personal file owned by userID.
 // It keeps the file's sharing state, since sharing is the user's decision and not the caller's,
 // and it fails instead of overwriting if the user shared, unshared or deleted the file concurrently.
-// It also fails if the file changed since req.Revision, which the caller derived the YAML from,
+// It also fails if the file changed since revision, which the caller derived the YAML from,
 // so a change made meanwhile, for example in the browser, is not overwritten.
-// The display name comes from the YAML, as in EditPersonalFile. It returns the file's new YAML.
-func (s *Server) editPersonalFileForUser(ctx context.Context, proj *database.Project, userID string, req *adminv1.SavePersonalFileForUserRequest) ([]byte, error) {
-	path := virtualFilePathForPersonalFile(req.Name)
+// The display name comes from the YAML, as in EditPersonalFile, unless displayName is set. It returns the file's new YAML.
+func (s *Server) editPersonalFileForUser(ctx context.Context, proj *database.Project, userID, kind, name, revision, displayName, data string) ([]byte, error) {
+	path := virtualFilePathForPersonalFile(name)
 	vf, err := s.admin.DB.FindVirtualFile(ctx, proj.ID, "prod", path)
 	if err != nil {
 		if errors.Is(err, database.ErrNotFound) {
-			return nil, status.Errorf(codes.NotFound, "personal file %q not found", req.Name)
+			return nil, status.Errorf(codes.NotFound, "personal file %q not found", name)
 		}
 		return nil, fmt.Errorf("failed to get personal file: %w", err)
 	}
 	if vf.Deleted {
-		return nil, status.Errorf(codes.NotFound, "personal file %q not found", req.Name)
+		return nil, status.Errorf(codes.NotFound, "personal file %q not found", name)
 	}
 	if vf.OwnerID == nil || *vf.OwnerID != userID {
 		return nil, status.Error(codes.PermissionDenied, "does not have permission to update file")
 	}
-	if personalFileRevision(vf.Data) != req.Revision {
-		return nil, status.Errorf(codes.Aborted, "personal file %q changed since revision %q", req.Name, req.Revision)
+	if personalFileRevision(vf.Data) != revision {
+		return nil, status.Errorf(codes.Aborted, "personal file %q changed since revision %q", name, revision)
 	}
 
-	yaml, err := yamlForPersonalFileOnBehalf("", userID, req.Kind, req.Yaml, personalFileShared(vf.Data))
+	yaml, err := yamlForPersonalFileOnBehalf(displayName, userID, kind, data, personalFileKeptAnnotations(vf.Data))
 	if err != nil {
 		return nil, err
 	}
@@ -507,7 +525,7 @@ func (s *Server) editPersonalFileForUser(ctx context.Context, proj *database.Pro
 	})
 	if err != nil {
 		if errors.Is(err, database.ErrNotFound) {
-			return nil, status.Errorf(codes.Aborted, "personal file %q changed while it was being saved", req.Name)
+			return nil, status.Errorf(codes.Aborted, "personal file %q changed while it was being saved", name)
 		}
 		return nil, fmt.Errorf("failed to save personal file: %w", err)
 	}
@@ -520,9 +538,9 @@ func (s *Server) editPersonalFileForUser(ctx context.Context, proj *database.Pro
 var personalFileOnBehalfDroppedKeys = []string{"annotations", "environment_overrides", "env", "dev", "prod", "name", "namespace"}
 
 // yamlForPersonalFileOnBehalf builds the YAML stored for a personal file written on behalf of a user, as yamlForPersonalFile does.
-// It first drops the keys in personalFileOnBehalfDroppedKeys, so the caller can neither set the owner nor share the file, nor rename it,
-// and sets admin_shared to the file's current sharing state.
-func yamlForPersonalFileOnBehalf(displayName, userID, kind, data string, shared bool) ([]byte, error) {
+// It first drops the keys in personalFileOnBehalfDroppedKeys, so the caller can neither set the owner nor share the file, nor rename it.
+// Instead, the server sets serverAnnotations, such as admin_shared with the file's current sharing state.
+func yamlForPersonalFileOnBehalf(displayName, userID, kind, data string, serverAnnotations map[string]string) ([]byte, error) {
 	var doc map[string]any
 	if err := yaml.Unmarshal([]byte(data), &doc); err != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "invalid YAML: %s", err.Error())
@@ -534,16 +552,21 @@ func yamlForPersonalFileOnBehalf(displayName, userID, kind, data string, shared 
 	for _, k := range personalFileOnBehalfDroppedKeys {
 		delete(doc, k)
 	}
-	if shared {
-		doc["annotations"] = map[string]any{"admin_shared": "true"}
-	}
 
-	return yamlForPersonalFileDoc(displayName, &owner{userID: userID}, kind, doc)
+	return yamlForPersonalFileDoc(displayName, &owner{userID: userID}, kind, doc, serverAnnotations)
 }
 
-// personalFileShared reports whether a personal file's YAML marks it as shared with the project.
-func personalFileShared(data []byte) bool {
-	return personalFileAnnotation(data, "admin_shared") == "true"
+// personalFileKeptAnnotations returns the server-controlled annotations of a personal file that a save on behalf of its owner keeps:
+// its sharing state, since sharing is the user's decision and not the caller's, and the ID of the request that created it, so a retry finds it.
+func personalFileKeptAnnotations(data []byte) map[string]string {
+	res := map[string]string{}
+	if personalFileAnnotation(data, "admin_shared") == "true" {
+		res["admin_shared"] = "true"
+	}
+	if id := personalFileAnnotation(data, "admin_request_id"); id != "" {
+		res["admin_request_id"] = id
+	}
+	return res
 }
 
 // personalFileRevision returns the revision of a personal file, which is its admin_nonce annotation:
@@ -592,11 +615,12 @@ func yamlForPersonalFile(displayName string, owner *owner, kind, data string) ([
 	if doc == nil {
 		doc = map[string]any{"rows": []any{}}
 	}
-	return yamlForPersonalFileDoc(displayName, owner, kind, doc)
+	return yamlForPersonalFileDoc(displayName, owner, kind, doc, nil)
 }
 
 // yamlForPersonalFileDoc is yamlForPersonalFile for an already decoded document, which it modifies.
-func yamlForPersonalFileDoc(displayName string, owner *owner, kind string, doc map[string]any) ([]byte, error) {
+// It also sets the given server-controlled annotations, which yamlForPersonalFileOnBehalf uses to keep a file's sharing state and request ID.
+func yamlForPersonalFileDoc(displayName string, owner *owner, kind string, doc map[string]any, serverAnnotations map[string]string) ([]byte, error) {
 	if kind != runtime.ResourceKindCanvas {
 		return nil, status.Errorf(codes.InvalidArgument, "unsupported personal file kind: %s", kind)
 	}
@@ -629,6 +653,9 @@ func yamlForPersonalFileDoc(displayName string, owner *owner, kind string, doc m
 			sanitized["admin_shared"] = shared
 		}
 		sanitized["admin_owner_user_id"] = owner.userID
+	}
+	for k, v := range serverAnnotations {
+		sanitized[k] = v
 	}
 	sanitized["admin_managed"] = "true"
 	sanitized["admin_nonce"] = time.Now().Format(time.RFC3339Nano)

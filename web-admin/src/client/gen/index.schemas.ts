@@ -2622,6 +2622,9 @@ export type AdminServiceSavePersonalFileForUserBody = {
   /** Revision of the personal file that the YAML was derived from, as returned by a previous save or read from the file's admin_nonce annotation.
 Required when editing. The save fails with ABORTED if the file changed since, for example because the user edited it in the browser. */
   revision?: string;
+  /** Optional ID of a create request, so retrying it doesn't create another personal file.
+If the user has a personal file created with the same request ID, the save overwrites it and triggers the parser again. */
+  requestId?: string;
 };
 
 export type AdminServicePullVirtualRepoParams = {

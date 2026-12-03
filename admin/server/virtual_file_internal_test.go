@@ -27,7 +27,7 @@ annotations:
 `
 
 	t.Run("the owner comes from the request and the caller's annotations are dropped", func(t *testing.T) {
-		out, err := yamlForPersonalFileOnBehalf("", "the-user", runtime.ResourceKindCanvas, data, false)
+		out, err := yamlForPersonalFileOnBehalf("", "the-user", runtime.ResourceKindCanvas, data, nil)
 		require.NoError(t, err)
 
 		var doc struct {
@@ -38,19 +38,19 @@ annotations:
 		require.Equal(t, "Sales", doc.DisplayName)
 		require.Equal(t, "the-user", doc.Annotations["admin_owner_user_id"])
 		require.NotContains(t, doc.Annotations, "admin_shared")
-		require.False(t, personalFileShared(out))
+		require.Empty(t, personalFileAnnotation(out, "admin_shared"))
 	})
 
 	t.Run("keeps the file's sharing state", func(t *testing.T) {
-		out, err := yamlForPersonalFileOnBehalf("", "the-user", runtime.ResourceKindCanvas, data, true)
+		out, err := yamlForPersonalFileOnBehalf("", "the-user", runtime.ResourceKindCanvas, data, map[string]string{"admin_shared": "true"})
 		require.NoError(t, err)
-		require.True(t, personalFileShared(out))
+		require.Equal(t, "true", personalFileAnnotation(out, "admin_shared"))
 	})
 
 	t.Run("rejects empty or invalid YAML", func(t *testing.T) {
-		_, err := yamlForPersonalFileOnBehalf("", "the-user", runtime.ResourceKindCanvas, "", false)
+		_, err := yamlForPersonalFileOnBehalf("", "the-user", runtime.ResourceKindCanvas, "", nil)
 		require.Error(t, err)
-		_, err = yamlForPersonalFileOnBehalf("", "the-user", runtime.ResourceKindCanvas, "rows: [", false)
+		_, err = yamlForPersonalFileOnBehalf("", "the-user", runtime.ResourceKindCanvas, "rows: [", nil)
 		require.Error(t, err)
 	})
 }
@@ -67,7 +67,7 @@ func TestYAMLForPersonalFileOnBehalfParsed(t *testing.T) {
 	}
 	for name, extra := range cases {
 		t.Run(name, func(t *testing.T) {
-			final, err := yamlForPersonalFileOnBehalf("", "the-user", runtime.ResourceKindCanvas, "type: canvas\ndisplay_name: Sales\nrows: []\n"+extra, false)
+			final, err := yamlForPersonalFileOnBehalf("", "the-user", runtime.ResourceKindCanvas, "type: canvas\ndisplay_name: Sales\nrows: []\n"+extra, nil)
 			require.NoError(t, err)
 
 			// Parse it as the runtime of a project's primary deployment does.

@@ -161,6 +161,54 @@ func TestSavePersonalFileForUser(t *testing.T) {
 		require.Equal(t, doc.Annotations["admin_nonce"], res.Revision)
 	})
 
+	t.Run("a retried create overwrites the file of the first attempt and triggers the parser again", func(t *testing.T) {
+		create := func(requestID, yaml string) (*adminv1.SavePersonalFileForUserResponse, error) {
+			return depl.SavePersonalFileForUser(ctx, &adminv1.SavePersonalFileForUserRequest{
+				ProjectId:   proj.Project.Id,
+				UserId:      viewerUser.ID,
+				Kind:        runtime.ResourceKindCanvas,
+				DisplayName: "Revenue",
+				Yaml:        yaml,
+				RequestId:   requestID,
+			})
+		}
+		countFiles := func() int {
+			files, err := fix.Admin.DB.FindVirtualFilesByOwner(ctx, proj.Project.Id, "prod", viewerUser.ID)
+			require.NoError(t, err)
+			return len(files)
+		}
+		before := countFiles()
+
+		// The first attempt saves the file, but fails to trigger the parser, so the caller doesn't get its name.
+		rt.failTriggers.Store(true)
+		_, err := create("request-1", "type: canvas\nrows: []\n")
+		rt.failTriggers.Store(false)
+		require.Error(t, err)
+		require.Equal(t, before+1, countFiles())
+
+		// The retry saves its YAML to the same file and triggers the parser.
+		triggers := rt.triggers.Load()
+		res, err := create("request-1", "type: canvas\nrows: []\nmax_width: 1200\n")
+		require.NoError(t, err)
+		require.Equal(t, before+1, countFiles())
+		require.Greater(t, rt.triggers.Load(), triggers, "the parser was not triggered")
+		vf, err := fix.Admin.DB.FindVirtualFile(ctx, proj.Project.Id, "prod", "personal/"+res.Name+".yaml")
+		require.NoError(t, err)
+		require.Contains(t, string(vf.Data), "max_width: 1200")
+		doc := parsePersonalFile(t, vf.Data)
+		require.Equal(t, "Revenue", doc.DisplayName)
+		require.Equal(t, res.Revision, doc.Annotations["admin_nonce"])
+
+		// It still finds the file on a further retry, and another request creates another file.
+		again, err := create("request-1", "type: canvas\nrows: []\n")
+		require.NoError(t, err)
+		require.Equal(t, res.Name, again.Name)
+		other, err := create("request-2", "type: canvas\nrows: []\n")
+		require.NoError(t, err)
+		require.NotEqual(t, res.Name, other.Name)
+		require.Equal(t, before+2, countFiles())
+	})
+
 	t.Run("editing requires the revision the YAML was derived from", func(t *testing.T) {
 		res, err := save(depl, proj.Project.Id, viewerUser.ID, "")
 		require.NoError(t, err)
@@ -310,8 +358,9 @@ func TestUpdateVirtualFileDataIfUnchanged(t *testing.T) {
 // it reports that no canvas exists yet, and counts parser triggers.
 type fakeRuntime struct {
 	runtimev1.UnimplementedRuntimeServiceServer
-	host     string
-	triggers atomic.Int64
+	host         string
+	triggers     atomic.Int64
+	failTriggers atomic.Bool // Makes parser triggers fail
 }
 
 func newFakeRuntime(t *testing.T) *fakeRuntime {
@@ -330,6 +379,9 @@ func (r *fakeRuntime) GetResource(ctx context.Context, req *runtimev1.GetResourc
 }
 
 func (r *fakeRuntime) CreateTrigger(ctx context.Context, req *runtimev1.CreateTriggerRequest) (*runtimev1.CreateTriggerResponse, error) {
+	if r.failTriggers.Load() {
+		return nil, status.Error(codes.Internal, "failed to create trigger")
+	}
 	r.triggers.Add(1)
 	return &runtimev1.CreateTriggerResponse{}, nil
 }

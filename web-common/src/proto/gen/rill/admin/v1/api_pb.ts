@@ -16195,6 +16195,14 @@ export class SavePersonalFileForUserRequest extends Message<SavePersonalFileForU
    */
   revision = "";
 
+  /**
+   * Optional ID of a create request, so retrying it doesn't create another personal file.
+   * If the user has a personal file created with the same request ID, the save overwrites it and triggers the parser again.
+   *
+   * @generated from field: string request_id = 8;
+   */
+  requestId = "";
+
   constructor(data?: PartialMessage<SavePersonalFileForUserRequest>) {
     super();
     proto3.util.initPartial(data, this);
@@ -16210,6 +16218,7 @@ export class SavePersonalFileForUserRequest extends Message<SavePersonalFileForU
     { no: 5, name: "display_name", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 6, name: "yaml", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 7, name: "revision", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 8, name: "request_id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): SavePersonalFileForUserRequest {

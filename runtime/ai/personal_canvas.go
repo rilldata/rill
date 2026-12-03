@@ -8,6 +8,7 @@ import (
 	"path"
 	"sync"
 
+	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	aiv1 "github.com/rilldata/rill/proto/gen/rill/ai/v1"
 	"github.com/rilldata/rill/runtime"
@@ -67,7 +68,10 @@ func (t *DevelopPersonalCanvas) Handler(ctx context.Context, args *DevelopPerson
 
 	// Load the current YAML of the canvas to edit, after checking the user owns it.
 	// Its revision goes with the draft, so write_personal_canvas fails instead of overwriting a change made after this read.
-	draft := &personalCanvasDraft{name: args.Name}
+	draft := &personalCanvasDraft{name: args.Name, requestID: s.ParentID}
+	if draft.requestID == "" {
+		draft.requestID = uuid.NewString()
+	}
 	var current string
 	if args.Name != "" {
 		c, err := readPersonalCanvas(ctx, t.Runtime, args.Name)
@@ -244,6 +248,7 @@ func (t *WritePersonalCanvas) Handler(ctx context.Context, args *WritePersonalCa
 		DisplayName: args.DisplayName,
 		YAML:        args.YAML,
 		Revision:    draft.revision,
+		RequestID:   draft.requestID,
 	})
 	if err != nil {
 		if status.Code(err) == codes.Aborted {
@@ -305,6 +310,9 @@ type personalCanvasDraft struct {
 	name string
 	// revision is the revision that the next save is derived from: the one read, then the one of the last save.
 	revision string
+	// requestID identifies the creation of a new canvas, which is the develop_personal_canvas call,
+	// so a save retried after an error that left the canvas created saves to it instead of creating another one.
+	requestID string
 }
 
 // personalCanvasDraftKey is the context key of the personalCanvasDraft of a develop_personal_canvas call.

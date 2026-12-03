@@ -55,6 +55,8 @@ type SavePersonalCanvasOptions struct {
 	// Revision is the revision of the canvas that the YAML was derived from, as returned by a previous save or read from its admin_nonce annotation.
 	// Required when editing: the save fails with codes.Aborted if the canvas changed since.
 	Revision string
+	// RequestID optionally identifies a create, so retrying it saves to the canvas the first attempt created instead of creating another one.
+	RequestID string
 }
 
 // PersonalCanvas identifies a saved personal canvas.
