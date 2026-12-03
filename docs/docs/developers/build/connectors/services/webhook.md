@@ -44,17 +44,25 @@ The payload is a versioned JSON envelope. There are two event types, `alert.stat
       { "region": "south", "sales": 0 },
       { "region": "west", "sales": 12 }
     ],
-    "fail_rows_truncated": false,
+    "fail_rows_truncated": true,
     "open_link": "https://ui.rilldata.com/...",
     "edit_link": "https://ui.rilldata.com/..."
   }
 }
 ```
 
-For a failed alert, `fail_rows` lists the rows that matched the alert criteria, keyed by
-column, with the same JSON values as a [custom API](/developers/build/custom-apis). It has at
-most `notify.rows_limit` rows, and `fail_rows_truncated` is `true` if more rows matched. AI
-alerts send the analysis's `reason` instead of `fail_rows`. An alert that couldn't be checked
+For a failed alert, `fail_rows` lists the rows that matched the alert criteria. It has at
+most `notify.rows_limit` rows, and `fail_rows_truncated` is `true` if more rows matched; a
+missing `fail_rows_truncated` means `false`. The keys and values of a row depend on how the
+alert is defined:
+
+- Alerts created from an Explore dashboard, and alerts defined with `query`, key each row by
+  the dimension and measure display names, and send the values formatted as strings, as they
+  appear in the alert email (for example `"$12.00"`).
+- Alerts defined with `sql` or `metrics_sql` key each row by column name, and send the values
+  with the same JSON types as a [custom API](/developers/build/custom-apis).
+
+AI alerts send the analysis's `reason` instead of `fail_rows`. An alert that couldn't be checked
 has `status` set to `ERROR` and an `execution_error`.
 
 For `report.scheduled` events, `data` contains `display_name`, `report_time`,
