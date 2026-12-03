@@ -292,10 +292,12 @@ func (t *turn) complete(ctx context.Context, rt *client.Client, instanceID, expl
 	queries := make(map[string]string)
 	var steps []string
 	var lastProgress time.Time
+	var callID string
 	for {
 		res, err := stream.Recv()
 		if errors.Is(err, io.EOF) {
-			return nil, errors.New("the conversation ended without an answer")
+			// The runtime can end the stream before it sent the call's last messages, but it saves them first.
+			return t.savedAnswer(ctx, rt, instanceID, *conversationID, callID, queries)
 		}
 		if err != nil {
 			return nil, err
@@ -309,15 +311,13 @@ func (t *turn) complete(ctx context.Context, rt *client.Client, instanceID, expl
 		}
 
 		// The result of the top-level call is the answer.
-		if msg.Tool == ai.RouterAgentName && msg.Type == string(ai.MessageTypeResult) {
-			if msg.ContentType == string(ai.MessageContentTypeError) {
-				return nil, fmt.Errorf("the analyst failed: %s", msg.ContentData)
+		if msg.Tool == ai.RouterAgentName {
+			if msg.Type == string(ai.MessageTypeResult) {
+				return routerAnswer(msg, queries)
 			}
-			var res ai.RouterAgentResult
-			if err := json.Unmarshal([]byte(msg.ContentData), &res); err != nil {
-				return nil, fmt.Errorf("failed to parse the answer: %w", err)
+			if msg.Type == string(ai.MessageTypeCall) && msg.ParentId == "" {
+				callID = msg.Id
 			}
-			return &completion{answer: res.Response, queries: queries}, nil
 		}
 
 		// Show the steps of the analyst, at most once per progressInterval.
@@ -339,6 +339,31 @@ func (t *turn) complete(ctx context.Context, rt *client.Client, instanceID, expl
 			}
 		}
 	}
+}
+
+// savedAnswer reads the answer to the call with the given ID from the saved conversation,
+// for when the stream ended before the runtime sent it.
+func (t *turn) savedAnswer(ctx context.Context, rt *client.Client, instanceID, conversationID, callID string, queries map[string]string) (*completion, error) {
+	if conversationID == "" || callID == "" {
+		return nil, errors.New("the conversation ended without an answer")
+	}
+	res, err := rt.GetConversation(ctx, &runtimev1.GetConversationRequest{InstanceId: instanceID, ConversationId: conversationID})
+	if err != nil {
+		return nil, err
+	}
+	var answer *runtimev1.Message
+	for _, msg := range res.Messages {
+		if msg.Tool == ai.QueryMetricsViewName && msg.Type == string(ai.MessageTypeCall) {
+			queries[msg.Id] = msg.ContentData
+		}
+		if msg.ParentId == callID && msg.Tool == ai.RouterAgentName && msg.Type == string(ai.MessageTypeResult) {
+			answer = msg
+		}
+	}
+	if answer == nil {
+		return nil, errors.New("the conversation ended without an answer")
+	}
+	return routerAnswer(answer, queries)
 }
 
 // postAnswer replaces the placeholder message with the answer, and posts any further parts of a long answer after it.
@@ -576,4 +601,16 @@ func ephemeralThreadOption(threadTS string) []slack.MsgOption {
 		return nil
 	}
 	return []slack.MsgOption{slack.MsgOptionTS(threadTS)}
+}
+
+// routerAnswer returns the answer in the result message of a call to the router agent.
+func routerAnswer(msg *runtimev1.Message, queries map[string]string) (*completion, error) {
+	if msg.ContentType == string(ai.MessageContentTypeError) {
+		return nil, fmt.Errorf("the analyst failed: %s", msg.ContentData)
+	}
+	var res ai.RouterAgentResult
+	if err := json.Unmarshal([]byte(msg.ContentData), &res); err != nil {
+		return nil, fmt.Errorf("failed to parse the answer: %w", err)
+	}
+	return &completion{answer: res.Response, queries: queries}, nil
 }
