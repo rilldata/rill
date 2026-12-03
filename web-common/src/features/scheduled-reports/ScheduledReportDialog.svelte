@@ -239,9 +239,25 @@
       slackChannels: array().of(string()),
       slackUsers: array().of(string().email(m.report_form_invalid_email())),
       exportLimit: getExportLimitSchema(),
+      // An Explore report needs a column, unless a measure is in the rows:
+      // a pivot with the measures on rows needs no column dimension.
       columns: isCanvasReport
         ? array().of(string())
-        : array().of(string()).min(1),
+        : array()
+            .of(string())
+            .test(
+              "at-least-one-column",
+              m.report_form_must_select_one_column(),
+              function (columns) {
+                if (columns?.length) return true;
+                const rows = (this.parent?.rows ?? []) as string[];
+                return rows.some(
+                  (field) =>
+                    exploreSpec.measures?.includes(field) ||
+                    ephemeralMeasures?.some((def) => def.name === field),
+                );
+              },
+            ),
     })
       .test(
         "at-least-one-recipient",

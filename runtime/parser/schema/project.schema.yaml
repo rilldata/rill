@@ -4138,6 +4138,10 @@ definitions:
         items:
           $ref: '#/definitions/table_field_entry'
         description: Dimensions pivoted into column groups. They span their measure columns, so they take only `name` and `label`; set widths on the measures.
+      measures_on:
+        type: string
+        enum: ["columns", "rows"]
+        description: Where the measures go. "columns" (default) gives every measure a column under each column value; "rows" makes every measure a row, listed under each row of the last row dimension, with the totals column showing the row's total of that measure. A pivot with measures on rows has no totals row.
       time_column_order:
         type: string
         enum: ["asc", "desc"]
