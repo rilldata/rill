@@ -2044,6 +2044,8 @@
   "notification_template_default_menu_label": "프로젝트 기본값, rill.yaml에 저장됨",
   "notification_template_default_replaces": "{name} 대체",
   "notification_template_set_default_failed": "rill.yaml을 업데이트할 수 없습니다: {error}",
+  "notification_template_default_overridden": "\"{block}\"은(는) {environments}에서 재정의되므로 해당 위치에서 기본값을 직접 변경하세요",
+  "notification_template_default_shared": "\"{path}\"에서 YAML 앵커 또는 별칭을 사용하므로 기본값을 직접 변경하세요",
   "notification_template_option_standard": "기본 디자인",
   "notification_template_option_standard_description": "Rill 디자인",
   "notification_template_option_project_default": "{name} (프로젝트 기본값)",

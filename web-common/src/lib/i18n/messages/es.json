@@ -2053,6 +2053,8 @@
   "notification_template_default_menu_label": "Predeterminada del proyecto, guardada en rill.yaml",
   "notification_template_default_replaces": "Reemplaza a {name}",
   "notification_template_set_default_failed": "No se pudo actualizar rill.yaml: {error}",
+  "notification_template_default_overridden": "\"{block}\" se sobrescribe para {environments}, así que cambia la predeterminada allí a mano",
+  "notification_template_default_shared": "\"{path}\" usa un ancla o alias de YAML, así que cambia la predeterminada a mano",
   "notification_template_option_standard": "Diseño estándar",
   "notification_template_option_standard_description": "El diseño de Rill",
   "notification_template_option_project_default": "{name} (predeterminada del proyecto)",

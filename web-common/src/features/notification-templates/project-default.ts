@@ -1,5 +1,6 @@
-import { isMap, parseDocument } from "yaml";
+import { isAlias, isMap, isNode, isScalar, parseDocument } from "yaml";
 import { runtimeServicePutFileAndWaitForReconciliation } from "@rilldata/web-common/features/entity-management/actions/actions.ts";
+import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
 import { runtimeServiceGetFile } from "@rilldata/web-common/runtime-client";
 import type { RuntimeClient } from "@rilldata/web-common/runtime-client/v2";
 import type { NotifiedKind } from "./template-options";
@@ -20,6 +21,43 @@ export function setProjectDefault(
   }
 
   const key = kind === "report" ? "reports" : "alerts";
+
+  // An environment's `reports` or `alerts` replaces the whole block in that environment,
+  // so an edit at the root wouldn't apply there.
+  const overridePaths = [["dev"], ["prod"], ["env", "dev"], ["env", "prod"]];
+  const overrides = doc.get("environment_overrides");
+  if (isMap(overrides)) {
+    for (const { key: env } of overrides.items) {
+      overridePaths.push([
+        "environment_overrides",
+        String(isScalar(env) ? env.value : env),
+      ]);
+    }
+  }
+  const environments = overridePaths
+    .filter((path) => doc.hasIn([...path, key]))
+    .map((path) => path[path.length - 1]);
+  if (environments.length > 0) {
+    throw new Error(
+      m.notification_template_default_overridden({
+        block: key,
+        environments: [...new Set(environments)].join(", "),
+      }),
+    );
+  }
+
+  // A node with an anchor or behind an alias is shared with other keys, which an edit would change or drop.
+  const path: string[] = [];
+  for (const segment of [key, "notify", "template"]) {
+    path.push(segment);
+    const node = doc.getIn(path, true);
+    if (isAlias(node) || (isNode(node) && node.anchor)) {
+      throw new Error(
+        m.notification_template_default_shared({ path: path.join(".") }),
+      );
+    }
+  }
+
   if (template) {
     // A key without a map, such as a bare `reports:`, can't hold the setting.
     for (const path of [[key], [key, "notify"]]) {
@@ -47,9 +85,18 @@ export async function saveProjectDefault(
   kind: NotifiedKind,
   template: string,
 ) {
-  const file = await runtimeServiceGetFile(client, { path: "rill.yaml" });
+  // The project's file can also be named rill.yml.
+  let path = "rill.yaml";
+  const file = await runtimeServiceGetFile(client, { path }).catch(
+    (error: unknown) => {
+      path = "rill.yml";
+      return runtimeServiceGetFile(client, { path }).catch(() => {
+        throw error;
+      });
+    },
+  );
   await runtimeServicePutFileAndWaitForReconciliation(client, {
-    path: "rill.yaml",
+    path,
     blob: setProjectDefault(file.blob ?? "", kind, template),
   });
 }

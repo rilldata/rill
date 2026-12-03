@@ -2044,6 +2044,8 @@
   "notification_template_default_menu_label": "Project default, saved in rill.yaml",
   "notification_template_default_replaces": "Replaces {name}",
   "notification_template_set_default_failed": "Couldn't update rill.yaml: {error}",
+  "notification_template_default_overridden": "\"{block}\" is overridden for {environments}, so change the default there by hand",
+  "notification_template_default_shared": "\"{path}\" uses a YAML anchor or alias, so change the default by hand",
   "notification_template_option_standard": "Standard design",
   "notification_template_option_standard_description": "Rill's design",
   "notification_template_option_project_default": "{name} (project default)",
