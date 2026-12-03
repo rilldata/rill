@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/rilldata/rill/runtime"
 	"github.com/rilldata/rill/runtime/drivers"
 	_ "github.com/rilldata/rill/runtime/drivers/file"
 	"github.com/rilldata/rill/runtime/parser"
@@ -25,41 +26,31 @@ annotations:
   admin_shared: "true"
 `
 
-	t.Run("drops the caller's annotations", func(t *testing.T) {
-		out, err := yamlForPersonalFileOnBehalf(data, false)
+	t.Run("the owner comes from the request and the caller's annotations are dropped", func(t *testing.T) {
+		out, err := yamlForPersonalFileOnBehalf("", "the-user", runtime.ResourceKindCanvas, data, false)
 		require.NoError(t, err)
 
-		var doc map[string]any
+		var doc struct {
+			DisplayName string         `yaml:"display_name"`
+			Annotations map[string]any `yaml:"annotations"`
+		}
 		require.NoError(t, yaml.Unmarshal(out, &doc))
-		require.NotContains(t, doc, "annotations")
-		require.Equal(t, "Sales", doc["display_name"])
+		require.Equal(t, "Sales", doc.DisplayName)
+		require.Equal(t, "the-user", doc.Annotations["admin_owner_user_id"])
+		require.NotContains(t, doc.Annotations, "admin_shared")
 		require.False(t, personalFileShared(out))
 	})
 
 	t.Run("keeps the file's sharing state", func(t *testing.T) {
-		out, err := yamlForPersonalFileOnBehalf("type: canvas\nrows: []\n", true)
+		out, err := yamlForPersonalFileOnBehalf("", "the-user", runtime.ResourceKindCanvas, data, true)
 		require.NoError(t, err)
 		require.True(t, personalFileShared(out))
 	})
 
-	t.Run("the owner comes from the request, not the YAML", func(t *testing.T) {
-		out, err := yamlForPersonalFileOnBehalf(data, false)
-		require.NoError(t, err)
-		final, err := yamlForPersonalFile("", &owner{userID: "the-user"}, "rill.runtime.v1.Canvas", string(out))
-		require.NoError(t, err)
-
-		var doc struct {
-			Annotations map[string]any `yaml:"annotations"`
-		}
-		require.NoError(t, yaml.Unmarshal(final, &doc))
-		require.Equal(t, "the-user", doc.Annotations["admin_owner_user_id"])
-		require.NotContains(t, doc.Annotations, "admin_shared")
-	})
-
 	t.Run("rejects empty or invalid YAML", func(t *testing.T) {
-		_, err := yamlForPersonalFileOnBehalf("", false)
+		_, err := yamlForPersonalFileOnBehalf("", "the-user", runtime.ResourceKindCanvas, "", false)
 		require.Error(t, err)
-		_, err = yamlForPersonalFileOnBehalf("rows: [", false)
+		_, err = yamlForPersonalFileOnBehalf("", "the-user", runtime.ResourceKindCanvas, "rows: [", false)
 		require.Error(t, err)
 	})
 }
@@ -76,9 +67,7 @@ func TestYAMLForPersonalFileOnBehalfParsed(t *testing.T) {
 	}
 	for name, extra := range cases {
 		t.Run(name, func(t *testing.T) {
-			out, err := yamlForPersonalFileOnBehalf("type: canvas\ndisplay_name: Sales\nrows: []\n"+extra, false)
-			require.NoError(t, err)
-			final, err := yamlForPersonalFile("", &owner{userID: "the-user"}, "rill.runtime.v1.Canvas", string(out))
+			final, err := yamlForPersonalFileOnBehalf("", "the-user", runtime.ResourceKindCanvas, "type: canvas\ndisplay_name: Sales\nrows: []\n"+extra, false)
 			require.NoError(t, err)
 
 			// Parse it as the runtime of a project's primary deployment does.

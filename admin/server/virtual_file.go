@@ -445,11 +445,7 @@ func (s *Server) createPersonalFileForUser(ctx context.Context, proj *database.P
 		return "", err
 	}
 
-	data, err := yamlForPersonalFileOnBehalf(req.Yaml, false)
-	if err != nil {
-		return "", err
-	}
-	yaml, err := yamlForPersonalFile(req.DisplayName, &owner{userID: userID}, req.Kind, string(data))
+	yaml, err := yamlForPersonalFileOnBehalf(req.DisplayName, userID, req.Kind, req.Yaml, false)
 	if err != nil {
 		return "", err
 	}
@@ -487,11 +483,7 @@ func (s *Server) editPersonalFileForUser(ctx context.Context, proj *database.Pro
 		return status.Error(codes.PermissionDenied, "does not have permission to update file")
 	}
 
-	data, err := yamlForPersonalFileOnBehalf(req.Yaml, personalFileShared(vf.Data))
-	if err != nil {
-		return err
-	}
-	yaml, err := yamlForPersonalFile("", &owner{userID: userID}, req.Kind, string(data))
+	yaml, err := yamlForPersonalFileOnBehalf("", userID, req.Kind, req.Yaml, personalFileShared(vf.Data))
 	if err != nil {
 		return err
 	}
@@ -517,9 +509,10 @@ func (s *Server) editPersonalFileForUser(ctx context.Context, proj *database.Pro
 // and the name and namespace, which would register the canvas under another name than its file's.
 var personalFileOnBehalfDroppedKeys = []string{"annotations", "environment_overrides", "env", "dev", "prod", "name", "namespace"}
 
-// yamlForPersonalFileOnBehalf drops the keys in personalFileOnBehalfDroppedKeys from a personal file written on behalf of a user,
-// so the caller can neither set the owner nor share the file, nor rename it. It sets admin_shared to the file's current sharing state.
-func yamlForPersonalFileOnBehalf(data string, shared bool) ([]byte, error) {
+// yamlForPersonalFileOnBehalf builds the YAML stored for a personal file written on behalf of a user, as yamlForPersonalFile does.
+// It first drops the keys in personalFileOnBehalfDroppedKeys, so the caller can neither set the owner nor share the file, nor rename it,
+// and sets admin_shared to the file's current sharing state.
+func yamlForPersonalFileOnBehalf(displayName, userID, kind, data string, shared bool) ([]byte, error) {
 	var doc map[string]any
 	if err := yaml.Unmarshal([]byte(data), &doc); err != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "invalid YAML: %s", err.Error())
@@ -535,11 +528,7 @@ func yamlForPersonalFileOnBehalf(data string, shared bool) ([]byte, error) {
 		doc["annotations"] = map[string]any{"admin_shared": "true"}
 	}
 
-	out, err := yaml.Marshal(doc)
-	if err != nil {
-		return nil, status.Errorf(codes.Internal, "failed to marshal YAML: %s", err.Error())
-	}
-	return out, nil
+	return yamlForPersonalFileDoc(displayName, &owner{userID: userID}, kind, doc)
 }
 
 // personalFileShared reports whether a personal file's YAML marks it as shared with the project.
@@ -574,16 +563,20 @@ var personalFileBlockedKeys = map[string]bool{
 // If data is empty, it creates a blank file.
 // It strips any client-supplied admin_* annotations and sets the server-controlled ones for the owner.
 func yamlForPersonalFile(displayName string, owner *owner, kind, data string) ([]byte, error) {
-	if kind != runtime.ResourceKindCanvas {
-		return nil, status.Errorf(codes.InvalidArgument, "unsupported personal file kind: %s", kind)
-	}
-
 	var doc map[string]any
 	if err := yaml.Unmarshal([]byte(data), &doc); err != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "invalid YAML: %s", err.Error())
 	}
 	if doc == nil {
 		doc = map[string]any{"rows": []any{}}
+	}
+	return yamlForPersonalFileDoc(displayName, owner, kind, doc)
+}
+
+// yamlForPersonalFileDoc is yamlForPersonalFile for an already decoded document, which it modifies.
+func yamlForPersonalFileDoc(displayName string, owner *owner, kind string, doc map[string]any) ([]byte, error) {
+	if kind != runtime.ResourceKindCanvas {
+		return nil, status.Errorf(codes.InvalidArgument, "unsupported personal file kind: %s", kind)
 	}
 
 	for k := range doc {
