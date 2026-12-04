@@ -6,6 +6,7 @@
     File,
     Folder,
     GraduationCap,
+    Mail,
     PlusCircleIcon,
     Wand,
   } from "lucide-svelte";
@@ -31,6 +32,7 @@
   import ChartTypesDialog from "@rilldata/web-common/features/custom-viz/examples/ChartTypesDialog.svelte";
   import { createResourceAndNavigate, skillFileTemplate } from "./new-files.ts";
   import AddAiConnectorDialog from "../../connectors/ai/AddAiConnectorDialog.svelte";
+  import AddEmailConnectorDialog from "../../connectors/email/AddEmailConnectorDialog.svelte";
   import CreateExploreDialog from "./CreateExploreDialog.svelte";
   import { removeLeadingSlash } from "../entity-mappers.ts";
   import {
@@ -49,6 +51,7 @@
   let showExploreDialog = false;
   let generateDataDialog = false;
   let showAiConnectorDialog = false;
+  let showEmailConnectorDialog = false;
   let showChartTypesDialog = false;
   let addDataModalOpen = false;
   let addDataConnector = "";
@@ -339,6 +342,15 @@
           <Bot size="14px" class="stroke-icon-muted" />
           {m.status_label_ai_connector()}
         </DropdownMenu.Item>
+        <DropdownMenu.Item
+          class="flex gap-x-2"
+          onclick={() => {
+            showEmailConnectorDialog = true;
+          }}
+        >
+          <Mail size="14px" class="stroke-icon-muted" />
+          {m.smtp_connector_menu_item()}
+        </DropdownMenu.Item>
         <DropdownMenu.Separator />
         <DropdownMenu.Item
           class="flex gap-x-2"
@@ -381,6 +393,8 @@
 <CreateExploreDialog bind:open={showExploreDialog} {metricsViews} />
 
 <AddAiConnectorDialog bind:open={showAiConnectorDialog} />
+
+<AddEmailConnectorDialog bind:open={showEmailConnectorDialog} />
 
 <GenerateSampleData type="modal" bind:open={generateDataDialog} />
 

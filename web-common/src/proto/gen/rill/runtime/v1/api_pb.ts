@@ -4,7 +4,7 @@
 // @ts-nocheck
 
 import type { BinaryReadOptions, FieldList, JsonReadOptions, JsonValue, PartialMessage, PlainMessage } from "@bufbuild/protobuf";
-import { Message as Message$1, proto3, Struct, Timestamp } from "@bufbuild/protobuf";
+import { Message as Message$1, proto3, protoInt64, Struct, Timestamp } from "@bufbuild/protobuf";
 import { AIPrompt, MCPTool, RefreshModelTrigger, Resource, ResourceName, SecurityRule } from "./resources_pb.js";
 import { StructType } from "./schema_pb.js";
 import { ContentBlock, Tool } from "../../ai/v1/ai_pb.js";
@@ -470,6 +470,13 @@ export class Instance extends Message$1<Instance> {
   aiConnector = "";
 
   /**
+   * SMTP connector that sends report and alert emails (`email_connector` in rill.yaml). If empty, Rill's sender is used.
+   *
+   * @generated from field: string email_connector = 29;
+   */
+  emailConnector = "";
+
+  /**
    * @generated from field: google.protobuf.Timestamp created_on = 11;
    */
   createdOn?: Timestamp;
@@ -551,6 +558,7 @@ export class Instance extends Message$1<Instance> {
     { no: 4, name: "repo_connector", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 19, name: "admin_connector", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 21, name: "ai_connector", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 29, name: "email_connector", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 11, name: "created_on", kind: "message", T: Timestamp },
     { no: 12, name: "updated_on", kind: "message", T: Timestamp },
     { no: 10, name: "connectors", kind: "message", T: Connector, repeated: true },
@@ -4465,6 +4473,184 @@ export class ListNotifierConnectorsResponse extends Message$1<ListNotifierConnec
 
   static equals(a: ListNotifierConnectorsResponse | PlainMessage<ListNotifierConnectorsResponse> | undefined, b: ListNotifierConnectorsResponse | PlainMessage<ListNotifierConnectorsResponse> | undefined): boolean {
     return proto3.util.equals(ListNotifierConnectorsResponse, a, b);
+  }
+}
+
+/**
+ * Request message for RuntimeService.SendTestEmail
+ *
+ * @generated from message rill.runtime.v1.SendTestEmailRequest
+ */
+export class SendTestEmailRequest extends Message$1<SendTestEmailRequest> {
+  /**
+   * @generated from field: string instance_id = 1;
+   */
+  instanceId = "";
+
+  /**
+   * Name of an SMTP connector of the project.
+   * Either connector or properties must be set.
+   *
+   * @generated from field: string connector = 2;
+   */
+  connector = "";
+
+  /**
+   * Properties of an SMTP connector that isn't saved yet.
+   *
+   * @generated from field: google.protobuf.Struct properties = 3;
+   */
+  properties?: Struct;
+
+  /**
+   * Address to send the test email to.
+   *
+   * @generated from field: string to = 4;
+   */
+  to = "";
+
+  constructor(data?: PartialMessage<SendTestEmailRequest>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.SendTestEmailRequest";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "instance_id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "connector", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "properties", kind: "message", T: Struct },
+    { no: 4, name: "to", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): SendTestEmailRequest {
+    return new SendTestEmailRequest().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): SendTestEmailRequest {
+    return new SendTestEmailRequest().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): SendTestEmailRequest {
+    return new SendTestEmailRequest().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: SendTestEmailRequest | PlainMessage<SendTestEmailRequest> | undefined, b: SendTestEmailRequest | PlainMessage<SendTestEmailRequest> | undefined): boolean {
+    return proto3.util.equals(SendTestEmailRequest, a, b);
+  }
+}
+
+/**
+ * Response message for RuntimeService.SendTestEmail
+ *
+ * @generated from message rill.runtime.v1.SendTestEmailResponse
+ */
+export class SendTestEmailResponse extends Message$1<SendTestEmailResponse> {
+  /**
+   * Whether the SMTP server accepted the test email.
+   *
+   * @generated from field: bool accepted = 1;
+   */
+  accepted = false;
+
+  /**
+   * Host of the SMTP server.
+   *
+   * @generated from field: string host = 2;
+   */
+  host = "";
+
+  /**
+   * Time the SMTP server took to accept or reject the email.
+   *
+   * @generated from field: int64 latency_ms = 3;
+   */
+  latencyMs = protoInt64.zero;
+
+  /**
+   * Step of the SMTP conversation that failed: "connect", "tls", "auth", "sender", "recipient" or "data".
+   * Empty if the email was accepted, or if sending failed before connecting.
+   *
+   * @generated from field: string failed_step = 4;
+   */
+  failedStep = "";
+
+  /**
+   * Why the email wasn't accepted, including the server's answer if it gave one.
+   *
+   * @generated from field: string error_message = 5;
+   */
+  errorMessage = "";
+
+  /**
+   * Domain of the connector's From address, which the DMARC check is for.
+   *
+   * @generated from field: string from_domain = 6;
+   */
+  fromDomain = "";
+
+  /**
+   * Domain the DMARC record was found for: the From domain, or its organizational domain if the From domain has none.
+   *
+   * @generated from field: string dmarc_domain = 7;
+   */
+  dmarcDomain = "";
+
+  /**
+   * The DMARC record. Empty if there's none.
+   *
+   * @generated from field: string dmarc_record = 8;
+   */
+  dmarcRecord = "";
+
+  /**
+   * Policy for emails that fail DMARC: "none", "quarantine" or "reject". Empty if there's no record.
+   *
+   * @generated from field: string dmarc_policy = 9;
+   */
+  dmarcPolicy = "";
+
+  /**
+   * Error looking up the DMARC record. Empty if the lookup succeeded or found no record.
+   *
+   * @generated from field: string dmarc_error_message = 10;
+   */
+  dmarcErrorMessage = "";
+
+  constructor(data?: PartialMessage<SendTestEmailResponse>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.SendTestEmailResponse";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "accepted", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+    { no: 2, name: "host", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "latency_ms", kind: "scalar", T: 3 /* ScalarType.INT64 */ },
+    { no: 4, name: "failed_step", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 5, name: "error_message", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 6, name: "from_domain", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 7, name: "dmarc_domain", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 8, name: "dmarc_record", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 9, name: "dmarc_policy", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 10, name: "dmarc_error_message", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): SendTestEmailResponse {
+    return new SendTestEmailResponse().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): SendTestEmailResponse {
+    return new SendTestEmailResponse().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): SendTestEmailResponse {
+    return new SendTestEmailResponse().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: SendTestEmailResponse | PlainMessage<SendTestEmailResponse> | undefined, b: SendTestEmailResponse | PlainMessage<SendTestEmailResponse> | undefined): boolean {
+    return proto3.util.equals(SendTestEmailResponse, a, b);
   }
 }
 

@@ -392,6 +392,12 @@ func (r *ReportReconciler) executeAll(ctx context.Context, self *runtimev1.Resou
 		return retry, executeErr
 	}
 
+	// Runs that failed while sending are already in the execution history (see executeSingle).
+	var recorded recordedRunError
+	if errors.As(executeErr, &recorded) {
+		return retry, executeErr
+	}
+
 	// There was an execution error. Add it to the execution history.
 	if rep.State.CurrentExecution == nil {
 		// CurrentExecution will only be nil if we never made it to the point of checking the report query.
@@ -488,15 +494,17 @@ func (r *ReportReconciler) executeSingle(ctx context.Context, self *runtimev1.Re
 	dirtyErr, warnings, reportErr := r.sendReport(ctx, self, rep, executionTime)
 
 	// Set execution error and determine whether to retry.
-	// We're only going to retry on non-dirty cancellations.
+	// We're only going to retry on non-dirty cancellations, which whatever cancelled the run reschedules.
+	// A run that hits the report's own timeout fails instead, since nothing would reschedule it.
 	retry := false
 	if reportErr != nil {
 		if errors.Is(reportErr, context.Canceled) || errors.Is(reportErr, context.DeadlineExceeded) {
 			if dirtyErr {
 				rep.State.CurrentExecution.ErrorMessage = "Report run was interrupted after some notifications were sent. The report will not automatically retry."
-			} else {
+			} else if errors.Is(reportErr, context.Canceled) {
 				retry = true
-				rep.State.CurrentExecution.ErrorMessage = "Report run was interrupted. It will automatically retry."
+			} else {
+				rep.State.CurrentExecution.ErrorMessage = fmt.Sprintf("Report run timed out: %v", reportErr.Error())
 			}
 		} else {
 			rep.State.CurrentExecution.ErrorMessage = fmt.Sprintf("Report run failed: %v", reportErr.Error())
@@ -509,6 +517,12 @@ func (r *ReportReconciler) executeSingle(ctx context.Context, self *runtimev1.Re
 		r.C.Logger.Error("Report run failed", zap.Any("report", self.Meta.Name), zap.Any("error", reportErr.Error()), observability.ZapCtx(ctx))
 	}
 
+	// A run that will be retried is discarded (see executeAll).
+	// Saving it would make the retry skip its report time, which would already be the previous watermark.
+	if retry {
+		return true, reportErr
+	}
+
 	// Commit CurrentExecution to history
 	rep.State.CurrentExecution.FinishedOn = timestamppb.Now()
 	rep.State.CurrentExecution.Warnings = warnings
@@ -517,7 +531,10 @@ func (r *ReportReconciler) executeSingle(ctx context.Context, self *runtimev1.Re
 		return false, err
 	}
 
-	return retry, reportErr
+	if reportErr != nil {
+		return false, recordedRunError{err: reportErr}
+	}
+	return false, nil
 }
 
 // sendReport composes and sends the actual report to the configured recipients.
@@ -720,30 +737,58 @@ func (r *ReportReconciler) sendReport(ctx context.Context, self *runtimev1.Resou
 		}
 	}
 
+	// Send through every channel, even if an earlier one failed, and record each channel's result.
+	// A failed channel fails the run; a cancellation stops it.
 	sent := false
+	var errs []error
 	for _, notifier := range rep.Spec.Notifiers {
+		var channelSent bool
+		var delivery *runtimev1.NotificationDelivery
 		switch notifier.Connector {
 		case "email":
 			recipients := pbutil.ToSliceString(notifier.Properties.AsMap()["recipients"])
-			sent, err = r.sendEmailNotification(ctx, self, rep, t, recipients, notificationsContent)
-			if err != nil {
-				return sent, nil, err
-			}
+			channelSent, delivery, err = r.sendEmailNotification(ctx, self, rep, t, recipients, notificationsContent)
 		default:
-			var err error
-			sent, err = r.sendNonEmailNotification(ctx, rep, t, notifier, notificationsContent)
-			if err != nil {
-				return sent, nil, err
-			}
+			channelSent, err = r.sendNonEmailNotification(ctx, rep, t, notifier, notificationsContent)
+			delivery = &runtimev1.NotificationDelivery{Channel: notifier.Connector, Connector: notifier.Connector}
 		}
+		sent = sent || channelSent
+		if err != nil {
+			delivery.ErrorMessage = err.Error()
+		}
+		rep.State.CurrentExecution.Deliveries = append(rep.State.CurrentExecution.Deliveries, delivery)
+		if err != nil {
+			if ctx.Err() != nil {
+				return sent, allWarnings, err
+			}
+			errs = append(errs, err)
+		}
+	}
+	if len(errs) > 0 {
+		return sent, allWarnings, errors.Join(errs...)
 	}
 
 	return false, allWarnings, nil
 }
 
-func (r *ReportReconciler) sendEmailNotification(ctx context.Context, self *runtimev1.Resource, rep *runtimev1.Report, t time.Time, recipients []string, notificationsContent map[string]*notificationData) (bool, error) {
+// sendEmailNotification sends the report's emails through the project's email sender (see runtime.EmailClient).
+// It stops at the first email that fails, and returns the email channel's delivery result.
+func (r *ReportReconciler) sendEmailNotification(ctx context.Context, self *runtimev1.Resource, rep *runtimev1.Report, t time.Time, recipients []string, notificationsContent map[string]*notificationData) (bool, *runtimev1.NotificationDelivery, error) {
+	delivery := &runtimev1.NotificationDelivery{Channel: "email", RecipientCount: uint32(len(recipients))}
+	client, connector, release, err := r.C.Runtime.EmailClient(ctx, r.C.InstanceID)
+	delivery.Connector = connector
+	if err != nil {
+		return false, delivery, err
+	}
+	defer release()
+
 	sent := false
 	for _, recipient := range recipients {
+		// Stop when the run times out or is cancelled, instead of sending the remaining emails.
+		if err := ctx.Err(); err != nil {
+			return sent, delivery, err
+		}
+
 		content, ok := notificationsContent[recipient]
 		if !ok {
 			r.C.Logger.Warn("Skipping recipient - failed to get notification content", zap.String("recipient", recipient), zap.String("report", self.Meta.Name.Name), observability.ZapCtx(ctx))
@@ -764,13 +809,19 @@ func (r *ReportReconciler) sendEmailNotification(ctx context.Context, self *runt
 			Attachment:         content.attachment,
 			AttachmentTooLarge: content.attachmentTooLarge,
 		}
-		if err := r.C.Runtime.Email.SendScheduledReport(opts); err != nil {
-			return true, fmt.Errorf("failed to send AI report email to %q: %w", recipient, err)
+		if err := client.SendScheduledReport(opts); err != nil {
+			// The run is dirty if an email was sent, which includes this one if the server may have received it.
+			dirty := sent || email.MaybeDelivered(err)
+			if connector != "" {
+				return dirty, delivery, fmt.Errorf("failed to send email to %q through %q: %w", recipient, connector, err)
+			}
+			return dirty, delivery, fmt.Errorf("failed to send email to %q: %w", recipient, err)
 		}
 		sent = true
+		delivery.SentCount++
 	}
 
-	return sent, nil
+	return sent, delivery, nil
 }
 
 // sendNonEmailNotification sends report via non-email notifiers (e.g., Slack).
@@ -994,6 +1045,19 @@ func resolverProperties(spec *runtimev1.ReportSpec) map[string]any {
 		props["is_report"] = true
 	}
 	return props
+}
+
+// recordedRunError is the error of a report run that executeSingle has already added to the execution history.
+type recordedRunError struct {
+	err error
+}
+
+func (e recordedRunError) Error() string {
+	return e.err.Error()
+}
+
+func (e recordedRunError) Unwrap() error {
+	return e.err
 }
 
 // calculateReportExecutionTimes calculates the execution times for a report, taking into consideration the report's intervals configuration and previous executions.

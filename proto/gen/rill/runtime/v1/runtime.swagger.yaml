@@ -1123,6 +1123,47 @@ paths:
           type: string
       tags:
         - RuntimeService
+  /v1/instances/{instanceId}/connectors/test-email:
+    post:
+      summary: |-
+        SendTestEmail sends a test email through an SMTP connector and checks the DMARC record of its From domain.
+        It takes a connector of the project, or the properties of one that isn't saved yet, such as the values of the add-connector form.
+        It never sends through Rill's own sender.
+      operationId: RuntimeService_SendTestEmail
+      responses:
+        "200":
+          description: A successful response.
+          schema:
+            $ref: '#/definitions/v1SendTestEmailResponse'
+        default:
+          description: An unexpected error response.
+          schema:
+            $ref: '#/definitions/rpcStatus'
+      parameters:
+        - name: instanceId
+          in: path
+          required: true
+          type: string
+        - name: body
+          in: body
+          required: true
+          schema:
+            type: object
+            properties:
+              connector:
+                type: string
+                description: |-
+                  Name of an SMTP connector of the project.
+                  Either connector or properties must be set.
+              properties:
+                type: object
+                description: Properties of an SMTP connector that isn't saved yet.
+              to:
+                type: string
+                description: Address to send the test email to.
+            title: Request message for RuntimeService.SendTestEmail
+      tags:
+        - RuntimeService
   /v1/instances/{instanceId}/env/push:
     post:
       summary: PushEnv pushes local environment variables to admin service
@@ -4610,6 +4651,12 @@ definitions:
         $ref: '#/definitions/v1AssertionResult'
       sentNotifications:
         type: boolean
+      deliveries:
+        type: array
+        items:
+          type: object
+          $ref: '#/definitions/v1NotificationDelivery'
+        description: Result of sending the alert's notifications through each of its channels, if it sent any.
       executionTime:
         type: string
         format: date-time
@@ -6611,6 +6658,9 @@ definitions:
         type: string
       aiConnector:
         type: string
+      emailConnector:
+        type: string
+        description: SMTP connector that sends report and alert emails (`email_connector` in rill.yaml). If empty, Rill's sender is used.
       createdOn:
         type: string
         format: date-time
@@ -8199,6 +8249,29 @@ definitions:
         type: string
       resolverProperties:
         type: object
+  v1NotificationDelivery:
+    type: object
+    properties:
+      channel:
+        type: string
+        description: 'Channel the notifications were sent through: "email" or "slack".'
+      connector:
+        type: string
+        description: |-
+          Connector the notifications were sent through.
+          For emails, it's the SMTP connector (empty when they were sent with Rill's sender).
+      recipientCount:
+        type: integer
+        format: int64
+        description: Number of recipients the notifications were for. Only set for emails.
+      sentCount:
+        type: integer
+        format: int64
+        description: Number of recipients the notifications were sent to. Only set for emails.
+      errorMessage:
+        type: string
+        description: Error that stopped the notifications from being sent through the channel. Empty if they were sent.
+    description: NotificationDelivery is the result of sending a report's or alert's notifications through one channel.
   v1Notifier:
     type: object
     properties:
@@ -8634,6 +8707,12 @@ definitions:
         type: array
         items:
           type: string
+      deliveries:
+        type: array
+        items:
+          type: object
+          $ref: '#/definitions/v1NotificationDelivery'
+        description: Result of sending the report through each of its channels.
       reportTime:
         type: string
         format: date-time
@@ -9010,6 +9089,43 @@ definitions:
       resource:
         $ref: '#/definitions/v1ResourceName'
         description: this rules resolves to rules that provides access to whatever is needed to access this resource.
+  v1SendTestEmailResponse:
+    type: object
+    properties:
+      accepted:
+        type: boolean
+        description: Whether the SMTP server accepted the test email.
+      host:
+        type: string
+        description: Host of the SMTP server.
+      latencyMs:
+        type: string
+        format: int64
+        description: Time the SMTP server took to accept or reject the email.
+      failedStep:
+        type: string
+        description: |-
+          Step of the SMTP conversation that failed: "connect", "tls", "auth", "sender", "recipient" or "data".
+          Empty if the email was accepted, or if sending failed before connecting.
+      errorMessage:
+        type: string
+        description: Why the email wasn't accepted, including the server's answer if it gave one.
+      fromDomain:
+        type: string
+        description: Domain of the connector's From address, which the DMARC check is for.
+      dmarcDomain:
+        type: string
+        description: 'Domain the DMARC record was found for: the From domain, or its organizational domain if the From domain has none.'
+      dmarcRecord:
+        type: string
+        description: The DMARC record. Empty if there's none.
+      dmarcPolicy:
+        type: string
+        description: 'Policy for emails that fail DMARC: "none", "quarantine" or "reject". Empty if there''s no record.'
+      dmarcErrorMessage:
+        type: string
+        description: Error looking up the DMARC record. Empty if the lookup succeeded or found no record.
+    title: Response message for RuntimeService.SendTestEmail
   v1ShareConversationResponse:
     type: object
     title: Response message for RuntimeService.ShareConversation

@@ -250,6 +250,16 @@ service RuntimeService {
     option (google.api.http) = {get: "/v1/instances/{instance_id}/connectors/notifiers"};
   }
 
+  // SendTestEmail sends a test email through an SMTP connector and checks the DMARC record of its From domain.
+  // It takes a connector of the project, or the properties of one that isn't saved yet, such as the values of the add-connector form.
+  // It never sends through Rill's own sender.
+  rpc SendTestEmail(SendTestEmailRequest) returns (SendTestEmailResponse) {
+    option (google.api.http) = {
+      post: "/v1/instances/{instance_id}/connectors/test-email",
+      body: "*"
+    };
+  }
+
   // AI
 
   // ListConversations lists all AI chat conversations for an instance.
@@ -542,6 +552,8 @@ message Instance {
   string repo_connector = 4;
   string admin_connector = 19;
   string ai_connector = 21;
+  // SMTP connector that sends report and alert emails (`email_connector` in rill.yaml). If empty, Rill's sender is used.
+  string email_connector = 29;
   google.protobuf.Timestamp created_on = 11;
   google.protobuf.Timestamp updated_on = 12;
   repeated Connector connectors = 10;
@@ -1168,6 +1180,43 @@ message ListNotifierConnectorsRequest {
 message ListNotifierConnectorsResponse {
   // Note: In this list, the Connector.config property will always be empty.
   repeated Connector connectors = 1;
+}
+
+// Request message for RuntimeService.SendTestEmail
+message SendTestEmailRequest {
+  string instance_id = 1;
+  // Name of an SMTP connector of the project.
+  // Either connector or properties must be set.
+  string connector = 2;
+  // Properties of an SMTP connector that isn't saved yet.
+  google.protobuf.Struct properties = 3;
+  // Address to send the test email to.
+  string to = 4;
+}
+
+// Response message for RuntimeService.SendTestEmail
+message SendTestEmailResponse {
+  // Whether the SMTP server accepted the test email.
+  bool accepted = 1;
+  // Host of the SMTP server.
+  string host = 2;
+  // Time the SMTP server took to accept or reject the email.
+  int64 latency_ms = 3;
+  // Step of the SMTP conversation that failed: "connect", "tls", "auth", "sender", "recipient" or "data".
+  // Empty if the email was accepted, or if sending failed before connecting.
+  string failed_step = 4;
+  // Why the email wasn't accepted, including the server's answer if it gave one.
+  string error_message = 5;
+  // Domain of the connector's From address, which the DMARC check is for.
+  string from_domain = 6;
+  // Domain the DMARC record was found for: the From domain, or its organizational domain if the From domain has none.
+  string dmarc_domain = 7;
+  // The DMARC record. Empty if there's none.
+  string dmarc_record = 8;
+  // Policy for emails that fail DMARC: "none", "quarantine" or "reject". Empty if there's no record.
+  string dmarc_policy = 9;
+  // Error looking up the DMARC record. Empty if the lookup succeeded or found no record.
+  string dmarc_error_message = 10;
 }
 
 // **********

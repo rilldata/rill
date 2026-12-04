@@ -1,5 +1,5 @@
-// Package safehttp provides HTTP clients for requests to URLs taken from project files.
-// Hosted services must never be steered into internal networks through such URLs (server-side request forgery),
+// Package safehttp provides HTTP clients and dialers for connections to servers taken from project files.
+// Hosted services must never be steered into internal networks through such servers (server-side request forgery),
 // and credentials attached to a request must never follow a redirect to another host.
 package safehttp
 
@@ -28,21 +28,26 @@ func NewHTTPClient(allowPrivate bool, timeout time.Duration) *http.Client {
 // Unless allowPrivate is set, it refuses to dial addresses on loopback, private or link-local networks,
 // which protects hosted services from being pointed at internal services through a connector URL.
 func NewTransport(allowPrivate bool, connectTimeout time.Duration) *http.Transport {
-	dialer := &net.Dialer{Timeout: connectTimeout}
-	t := &http.Transport{
+	return &http.Transport{
 		Proxy:               http.ProxyFromEnvironment,
-		DialContext:         dialer.DialContext,
+		DialContext:         NewDialer(allowPrivate, connectTimeout),
 		TLSHandshakeTimeout: connectTimeout,
 		MaxIdleConnsPerHost: 8,
 		IdleConnTimeout:     90 * time.Second,
 		ForceAttemptHTTP2:   true,
 	}
-	if !allowPrivate {
-		t.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
-			return safeDial(ctx, dialer, network, addr)
-		}
+}
+
+// NewDialer returns a dial function for connecting to servers configured by project files, such as SMTP servers.
+// Unless allowPrivate is set, it refuses to dial addresses on loopback, private or link-local networks.
+func NewDialer(allowPrivate bool, timeout time.Duration) func(ctx context.Context, network, addr string) (net.Conn, error) {
+	dialer := &net.Dialer{Timeout: timeout}
+	if allowPrivate {
+		return dialer.DialContext
 	}
-	return t
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		return safeDial(ctx, dialer, network, addr)
+	}
 }
 
 // CheckSameOriginRedirect is an http.Client redirect policy that follows at most 5 redirects, all within the origin of the original request.

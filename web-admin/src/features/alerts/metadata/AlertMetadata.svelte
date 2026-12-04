@@ -11,6 +11,7 @@
     useAlertDashboardName,
     useIsAlertCreatedByCode,
   } from "@rilldata/web-admin/features/alerts/selectors";
+  import DeliveryFailureBanner from "@rilldata/web-admin/features/notifications/DeliveryFailureBanner.svelte";
   import ProjectAccessControls from "@rilldata/web-admin/features/projects/ProjectAccessControls.svelte";
   import DashboardMetadataValue from "@rilldata/web-admin/features/scheduled-reports/metadata/DashboardMetadataValue.svelte";
   import MetadataLabel from "@rilldata/web-admin/features/scheduled-reports/metadata/MetadataLabel.svelte";
@@ -77,6 +78,8 @@
   );
 
   $: alertSpec = $alertQuery.data?.resource?.alert?.spec;
+  $: latestRun =
+    $alertQuery.data?.resource?.alert?.state?.executionHistory?.[0];
 
   // Get human-readable frequency
   $: humanReadableFrequency = alertSpec?.refreshSchedule?.cron
@@ -222,6 +225,14 @@
           </DropdownMenu.Root>
         {/if}
       </div>
+      {#if latestRun}
+        <DeliveryFailureBanner
+          kind="alert"
+          runTime={latestRun.executionTime ?? ""}
+          timeZone={alertSpec.refreshSchedule?.timeZone ?? ""}
+          deliveries={latestRun.deliveries}
+        />
+      {/if}
     </div>
 
     <!-- Five columns of metadata -->

@@ -4009,6 +4009,13 @@ export class ReportExecution extends Message<ReportExecution> {
   warnings: string[] = [];
 
   /**
+   * Result of sending the report through each of its channels.
+   *
+   * @generated from field: repeated rill.runtime.v1.NotificationDelivery deliveries = 7;
+   */
+  deliveries: NotificationDelivery[] = [];
+
+  /**
    * @generated from field: google.protobuf.Timestamp report_time = 3;
    */
   reportTime?: Timestamp;
@@ -4034,6 +4041,7 @@ export class ReportExecution extends Message<ReportExecution> {
     { no: 1, name: "adhoc", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
     { no: 2, name: "error_message", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 6, name: "warnings", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
+    { no: 7, name: "deliveries", kind: "message", T: NotificationDelivery, repeated: true },
     { no: 3, name: "report_time", kind: "message", T: Timestamp },
     { no: 4, name: "started_on", kind: "message", T: Timestamp },
     { no: 5, name: "finished_on", kind: "message", T: Timestamp },
@@ -4053,6 +4061,80 @@ export class ReportExecution extends Message<ReportExecution> {
 
   static equals(a: ReportExecution | PlainMessage<ReportExecution> | undefined, b: ReportExecution | PlainMessage<ReportExecution> | undefined): boolean {
     return proto3.util.equals(ReportExecution, a, b);
+  }
+}
+
+/**
+ * NotificationDelivery is the result of sending a report's or alert's notifications through one channel.
+ *
+ * @generated from message rill.runtime.v1.NotificationDelivery
+ */
+export class NotificationDelivery extends Message<NotificationDelivery> {
+  /**
+   * Channel the notifications were sent through: "email" or "slack".
+   *
+   * @generated from field: string channel = 1;
+   */
+  channel = "";
+
+  /**
+   * Connector the notifications were sent through.
+   * For emails, it's the SMTP connector (empty when they were sent with Rill's sender).
+   *
+   * @generated from field: string connector = 2;
+   */
+  connector = "";
+
+  /**
+   * Number of recipients the notifications were for. Only set for emails.
+   *
+   * @generated from field: uint32 recipient_count = 3;
+   */
+  recipientCount = 0;
+
+  /**
+   * Number of recipients the notifications were sent to. Only set for emails.
+   *
+   * @generated from field: uint32 sent_count = 4;
+   */
+  sentCount = 0;
+
+  /**
+   * Error that stopped the notifications from being sent through the channel. Empty if they were sent.
+   *
+   * @generated from field: string error_message = 5;
+   */
+  errorMessage = "";
+
+  constructor(data?: PartialMessage<NotificationDelivery>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.NotificationDelivery";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "channel", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "connector", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "recipient_count", kind: "scalar", T: 13 /* ScalarType.UINT32 */ },
+    { no: 4, name: "sent_count", kind: "scalar", T: 13 /* ScalarType.UINT32 */ },
+    { no: 5, name: "error_message", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): NotificationDelivery {
+    return new NotificationDelivery().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): NotificationDelivery {
+    return new NotificationDelivery().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): NotificationDelivery {
+    return new NotificationDelivery().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: NotificationDelivery | PlainMessage<NotificationDelivery> | undefined, b: NotificationDelivery | PlainMessage<NotificationDelivery> | undefined): boolean {
+    return proto3.util.equals(NotificationDelivery, a, b);
   }
 }
 
@@ -4440,6 +4522,13 @@ export class AlertExecution extends Message<AlertExecution> {
   sentNotifications = false;
 
   /**
+   * Result of sending the alert's notifications through each of its channels, if it sent any.
+   *
+   * @generated from field: repeated rill.runtime.v1.NotificationDelivery deliveries = 8;
+   */
+  deliveries: NotificationDelivery[] = [];
+
+  /**
    * @generated from field: google.protobuf.Timestamp execution_time = 4;
    */
   executionTime?: Timestamp;
@@ -4472,6 +4561,7 @@ export class AlertExecution extends Message<AlertExecution> {
     { no: 1, name: "adhoc", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
     { no: 2, name: "result", kind: "message", T: AssertionResult },
     { no: 3, name: "sent_notifications", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+    { no: 8, name: "deliveries", kind: "message", T: NotificationDelivery, repeated: true },
     { no: 4, name: "execution_time", kind: "message", T: Timestamp },
     { no: 5, name: "started_on", kind: "message", T: Timestamp },
     { no: 6, name: "finished_on", kind: "message", T: Timestamp },
