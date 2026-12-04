@@ -5,7 +5,11 @@ import {
   getSequentialColorsAsHex,
 } from "@rilldata/web-common/features/themes/palette-store";
 import { themeManager } from "@rilldata/web-common/features/themes/theme-manager";
+import { chartThemeVegaConfig } from "@rilldata/web-common/features/themes/chart-theme";
+import { namesThemeFont } from "@rilldata/web-common/features/themes/theme-font";
 import { getChroma } from "@rilldata/web-common/features/themes/theme-utils";
+import type { V1ThemeChartStyle } from "@rilldata/web-common/runtime-client";
+import merge from "deepmerge";
 import type { Config } from "vega-lite";
 import { scaleConfigText } from "./text-scale";
 
@@ -48,16 +52,61 @@ export interface RillThemeOptions {
    */
   fontFamily?: string;
   /**
+   * The chart style of the project theme for the current mode (see `resolveChartTheme`). What it
+   * sets overrides the defaults below, and its font family overrides `fontFamily`.
+   */
+  chart?: V1ThemeChartStyle;
+  /**
    * Multiplier for every font size in the config, from a canvas text size preset.
    * Applied last, so it multiplies the sizes set here or by a theme. Defaults to 1.
    */
   textScale?: number;
 }
 
-const baseRillTheme: (
-  isDarkMode: boolean,
+/**
+ * Rill's Vega-Lite config: the defaults, with the project theme's colors and chart style applied,
+ * and `options.textScale` applied to every font size. A spec's own `config` takes precedence over it.
+ */
+export function getRillTheme(
+  isDarkMode = false,
   theme?: Record<string, string>,
   options?: RillThemeOptions,
+): Config {
+  const defaults = getRillDefaults(isDarkMode, theme, {
+    fontFamily: chartStyleFontFamily(options) || options?.fontFamily,
+  });
+  const themed = options?.chart
+    ? merge(defaults, chartThemeVegaConfig(options.chart), {
+        // A dash pattern replaces the default's rather than extending it.
+        arrayMerge: (_, source: unknown[]) => source,
+      })
+    : defaults;
+  return scaleConfigText(themed, options?.textScale ?? 1);
+}
+
+/**
+ * The font family the chart style sets, if any. A family that names the theme's font is drawn with
+ * `fontFamily`, which reaches the font's files: by its name alone it fell back for a viewer without
+ * the font installed.
+ */
+export function chartStyleFontFamily(
+  options: RillThemeOptions | undefined,
+): string | undefined {
+  const family = options?.chart?.fontFamily;
+  if (
+    family &&
+    options?.fontFamily &&
+    namesThemeFont(family, options.fontFamily)
+  ) {
+    return options.fontFamily;
+  }
+  return family || undefined;
+}
+
+const getRillDefaults: (
+  isDarkMode: boolean,
+  theme: Record<string, string> | undefined,
+  options: Pick<RillThemeOptions, "fontFamily">,
 ) => Config = (isDarkMode, theme, options) => {
   const axisFont = options?.fontFamily ?? "Inter, sans-serif";
   const gridColor = isDarkMode ? colors.dark.grid : colors.light.grid;
@@ -284,21 +333,6 @@ const baseRillTheme: (
     customFormatTypes: true,
   };
 };
-
-/**
- * Rill's chart config for Vega-Lite: colors from the theme, Rill's fonts and
- * sizes, and `options.textScale` applied to every font size.
- */
-export function getRillTheme(
-  isDarkMode = false,
-  theme?: Record<string, string>,
-  options?: RillThemeOptions,
-): Config {
-  return scaleConfigText(
-    baseRillTheme(isDarkMode, theme, options),
-    options?.textScale ?? 1,
-  );
-}
 
 /** The project theme's `color-<palette>-<n>` colors, or undefined when it sets none. */
 function themePalette(

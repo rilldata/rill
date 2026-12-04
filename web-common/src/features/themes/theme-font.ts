@@ -113,6 +113,23 @@ export function resolveThemeFont(
 }
 
 /**
+ * Whether a CSS font family names the font a theme resolved to `cssFamily` (see
+ * `resolveThemeFont`): its first family is the theme's own. The theme's files are registered
+ * under a family of their own, which only `cssFamily` reaches.
+ */
+export function namesThemeFont(family: string, cssFamily: string): boolean {
+  if (!cssFamily.endsWith(FALLBACK_FONT_FAMILIES)) return false;
+  const unquote = (name: string) => name.trim().replace(/^["']|["']$/g, "");
+  const own = cssFamily
+    .slice(0, -FALLBACK_FONT_FAMILIES.length)
+    .split(",")
+    .map(unquote)
+    .filter(Boolean)
+    .at(-1);
+  return own?.toLowerCase() === unquote(family.split(",")[0]).toLowerCase();
+}
+
+/**
  * Returns the font that charts inside the current theme boundary should use.
  * It is undefined until the theme's font files have loaded: Vega measures labels when it
  * lays out a chart, so it must not see the family before the browser can draw with it.
