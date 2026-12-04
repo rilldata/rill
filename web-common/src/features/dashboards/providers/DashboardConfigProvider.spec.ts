@@ -16,6 +16,7 @@ import {
 } from "@rilldata/web-common/features/dashboards/providers/DashboardConfigProvider.svelte.ts";
 import { renderInRuntimeContext } from "@rilldata/web-common/features/metrics-views/providers/test/metrics-views-test-utils.svelte.ts";
 import { asyncWait, waitUntil } from "@rilldata/web-common/lib/waitUtils";
+import { queryClient } from "@rilldata/web-common/lib/svelte-query/globalQueryClient";
 import { Settings } from "luxon";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -49,6 +50,9 @@ const FILTERED_EXPLORE: V1ExploreSpec = {
 mocks.mockMetricsView(AD_BIDS_METRICS_NAME, AD_BIDS_METRICS_INIT);
 
 describe("ExploreDashboardConfigProvider", () => {
+  // The provider queries through the global query client, so a test must not see the previous one's responses.
+  beforeEach(() => queryClient.clear());
+
   it("names the metrics view by its resource name rather than the explore's reference", async () => {
     const { value: provider, destroy } = renderInRuntimeContext(
       ({ runtimeClient }) =>
@@ -108,11 +112,7 @@ describe("ExploreDashboardConfigProvider", () => {
       AD_BIDS_METRICS_INIT,
       FILTERED_EXPLORE,
     );
-    const {
-      value: provider,
-      queryClient,
-      destroy,
-    } = renderInRuntimeContext(
+    const { value: provider, destroy } = renderInRuntimeContext(
       ({ runtimeClient }) =>
         new ExploreDashboardConfigProvider(
           runtimeClient,

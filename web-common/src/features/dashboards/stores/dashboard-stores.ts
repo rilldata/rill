@@ -1055,15 +1055,6 @@ export function useExploreState(name: string): Readable<ExploreState> {
   });
 }
 
-export function useStableExploreState(exploreNameStore: Readable<string>) {
-  return derived(
-    [metricsExplorerStore, exploreNameStore],
-    ([$store, $exploreName]) => {
-      return $store.entities[$exploreName];
-    },
-  );
-}
-
 export function sortTypeForContextColumnType(
   contextColumn: LeaderboardContextColumn,
 ): SortType {
