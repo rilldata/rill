@@ -145,6 +145,91 @@ func TestAlertsAndReportsForUser(t *testing.T) {
 		require.Equal(t, codes.PermissionDenied, status.Code(f.adm.DeleteReportForUser(ctx, f.ownerUser.ID, name)))
 		require.NoError(t, f.adm.DeleteReportForUser(ctx, f.viewerUser.ID, name))
 	})
+
+	t.Run("only uses a query or the ai resolver", func(t *testing.T) {
+		// Other resolvers query the project's data without applying its security policies, which would let the user read all of it.
+		rejected := map[string]map[string]any{
+			"glob":    {"path": "file://*.csv", "transform_sql": "SELECT * FROM bar"},
+			"sql":     {"sql": "SELECT * FROM bar"},
+			"metrics": {"metrics_view": "mv1", "measures": []any{"revenue"}},
+			"unknown": {"sql": "SELECT * FROM bar"},
+		}
+		aiProps := map[string]any{"prompt": "Revenue drops unusually", "explore": "e1"}
+
+		alertWith := func(resolver string, props map[string]any) *adminv1.AlertOptions {
+			opts := alertOpts()
+			opts.QueryName, opts.QueryArgsJson = "", ""
+			opts.Resolver, opts.ResolverProperties = resolver, testruntime.Must(structpb.NewStruct(props))
+			opts.RefreshCron = "0 9 * * *"
+			return opts
+		}
+		edited, err := f.viewer.CreateAlert(ctx, &adminv1.CreateAlertRequest{Org: f.org, Project: f.project, Options: alertOpts()})
+		require.NoError(t, err)
+		alertCalls := map[string]func(*adminv1.AlertOptions) error{
+			"CreateAlert": func(opts *adminv1.AlertOptions) error {
+				_, err := f.viewer.CreateAlert(ctx, &adminv1.CreateAlertRequest{Org: f.org, Project: f.project, Options: opts})
+				return err
+			},
+			"EditAlert": func(opts *adminv1.AlertOptions) error {
+				_, err := f.viewer.EditAlert(ctx, &adminv1.EditAlertRequest{Org: f.org, Project: f.project, Name: edited.Name, Options: opts})
+				return err
+			},
+			"CreateAlertForUser": func(opts *adminv1.AlertOptions) error {
+				_, err := f.adm.CreateAlertForUser(ctx, f.viewerUser.ID, opts)
+				return err
+			},
+		}
+		for call, do := range alertCalls {
+			for resolver, props := range rejected {
+				require.Equal(t, codes.InvalidArgument, status.Code(do(alertWith(resolver, props))), "%s with resolver %q", call, resolver)
+			}
+			require.NoError(t, do(alertWith("ai", aiProps)), call)
+			require.NoError(t, do(alertOpts()), call)
+		}
+
+		reportOpts := func() *adminv1.ReportOptions {
+			return &adminv1.ReportOptions{
+				DisplayName:     "Weekly revenue",
+				RefreshCron:     "0 9 * * 1",
+				QueryName:       "MetricsViewAggregation",                                 // nolint:staticcheck // backwards compatibility
+				QueryArgsJson:   `{"metrics_view":"mv1","measures":[{"name":"revenue"}]}`, // nolint:staticcheck // backwards compatibility
+				ExportFormat:    runtimev1.ExportFormat_EXPORT_FORMAT_CSV,
+				Explore:         "e1",
+				WebOpenMode:     "recipient",
+				EmailRecipients: []string{f.viewerUser.Email},
+			}
+		}
+		reportWith := func(resolver string, props map[string]any) *adminv1.ReportOptions {
+			opts := reportOpts()
+			opts.QueryName, opts.QueryArgsJson = "", "" // nolint:staticcheck // backwards compatibility
+			opts.ExportFormat = runtimev1.ExportFormat_EXPORT_FORMAT_UNSPECIFIED
+			opts.Resolver, opts.ResolverProperties = resolver, testruntime.Must(structpb.NewStruct(props))
+			return opts
+		}
+		editedReport, err := f.viewer.CreateReport(ctx, &adminv1.CreateReportRequest{Org: f.org, Project: f.project, Options: reportOpts()})
+		require.NoError(t, err)
+		reportCalls := map[string]func(*adminv1.ReportOptions) error{
+			"CreateReport": func(opts *adminv1.ReportOptions) error {
+				_, err := f.viewer.CreateReport(ctx, &adminv1.CreateReportRequest{Org: f.org, Project: f.project, Options: opts})
+				return err
+			},
+			"EditReport": func(opts *adminv1.ReportOptions) error {
+				_, err := f.viewer.EditReport(ctx, &adminv1.EditReportRequest{Org: f.org, Project: f.project, Name: editedReport.Name, Options: opts})
+				return err
+			},
+			"CreateReportForUser": func(opts *adminv1.ReportOptions) error {
+				_, err := f.adm.CreateReportForUser(ctx, f.viewerUser.ID, opts)
+				return err
+			},
+		}
+		for call, do := range reportCalls {
+			for resolver, props := range rejected {
+				require.Equal(t, codes.InvalidArgument, status.Code(do(reportWith(resolver, props))), "%s with resolver %q", call, resolver)
+			}
+			require.NoError(t, do(reportWith("ai", aiProps)), call)
+			require.NoError(t, do(reportOpts()), call)
+		}
+	})
 }
 
 // forUserFixture is a project with a runtime instance that acts as its primary deployment, and the users of the project.

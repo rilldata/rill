@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"path"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/rilldata/rill/admin"
 	"github.com/rilldata/rill/admin/database"
@@ -763,6 +765,10 @@ func (s *Server) yamlForManagedAlert(opts *adminv1.AlertOptions, ownerUserID, em
 	}
 	res.Intervals.Duration = opts.IntervalDuration
 	if opts.Resolver != "" {
+		err := validateManagedResolver(opts.Resolver, opts.ResolverProperties)
+		if err != nil {
+			return nil, err
+		}
 		res.Data = map[string]any{
 			opts.Resolver: opts.ResolverProperties.AsMap(),
 		}
@@ -889,6 +895,54 @@ func setAlertExportYAML(res *alertYAML, opts *adminv1.AlertOptions) error {
 	res.Export.Format = exportFormatYAML(opts.ExportFormat)
 	res.Export.IncludeHeader = opts.ExportIncludeHeader
 	res.Export.Limit = opts.ExportLimit
+	return nil
+}
+
+// managedAIPromptMaxLength is the maximum length in characters of the prompt of an alert or report created with the "ai" resolver.
+const managedAIPromptMaxLength = 10000
+
+// validateManagedResolver checks the data resolver of an alert or report created through the admin service (by the dialogs, the API or the AI).
+// Besides a metrics query (QueryName and QueryArgsJson), they can only use the "ai" resolver.
+// Both read data through metrics views, which apply the project's security policies.
+// Other resolvers, such as "sql" or "glob", query the project's data without applying its security policies,
+// so they would let anyone who can create alerts or reports read all of its data.
+// Alerts and reports declared in the project's code can use any resolver (see yamlForCommittedAlert and yamlForCommittedReport).
+func validateManagedResolver(resolver string, props *structpb.Struct) error {
+	if resolver != "ai" {
+		return fmt.Errorf(`resolver %q is not supported: use a query or the "ai" resolver`, resolver)
+	}
+
+	// Only the properties that the dialogs and the AI tools set are accepted.
+	// The runtime sets the others, such as "is_alert", when it runs the resolver.
+	m := props.AsMap()
+	for _, k := range slices.Sorted(maps.Keys(m)) {
+		var ok bool
+		switch v := m[k]; k {
+		case "prompt":
+			var s string
+			s, ok = v.(string)
+			if ok && utf8.RuneCountInString(s) > managedAIPromptMaxLength {
+				return fmt.Errorf(`property "prompt" of the "ai" resolver can't be longer than %d characters`, managedAIPromptMaxLength)
+			}
+		case "explore", "time_zone":
+			_, ok = v.(string)
+		case "measures", "dimensions":
+			var items []any
+			items, ok = v.([]any)
+			for _, item := range items {
+				if _, isString := item.(string); !isString {
+					ok = false
+				}
+			}
+		case "where", "time_range", "comparison_time_range":
+			_, ok = v.(map[string]any)
+		default:
+			return fmt.Errorf(`property %q is not supported for the "ai" resolver`, k)
+		}
+		if !ok {
+			return fmt.Errorf(`invalid value for property %q of the "ai" resolver`, k)
+		}
+	}
 	return nil
 }
 
