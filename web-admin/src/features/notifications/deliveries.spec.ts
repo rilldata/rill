@@ -1,6 +1,7 @@
 import {
   deliveryDisplay,
   failedEmailDelivery,
+  runErrorBeyondDeliveries,
 } from "@rilldata/web-admin/features/notifications/deliveries";
 import type { V1NotificationDelivery } from "@rilldata/web-common/runtime-client";
 import { describe, expect, it } from "vitest";
@@ -102,5 +103,42 @@ describe("failedEmailDelivery", () => {
       ]),
     ).toBeUndefined();
     expect(failedEmailDelivery(undefined)).toBeUndefined();
+  });
+});
+
+describe("runErrorBeyondDeliveries", () => {
+  const emailFailed: V1NotificationDelivery = {
+    channel: "email",
+    errorMessage: authError,
+  };
+  const slackSent: V1NotificationDelivery = { channel: "slack" };
+
+  it("hides an error that repeats the channels' errors", () => {
+    expect(
+      runErrorBeyondDeliveries(`Report run failed: ${authError}`, [
+        emailFailed,
+        slackSent,
+      ]),
+    ).toBe("");
+  });
+
+  it("shows an error that says more than the channels' errors", () => {
+    const interrupted =
+      "Report run was interrupted after some notifications were sent. The report will not automatically retry.";
+    expect(
+      runErrorBeyondDeliveries(interrupted, [
+        { channel: "email", errorMessage: "context canceled" },
+      ]),
+    ).toBe(interrupted);
+  });
+
+  it("shows an error when no channel failed", () => {
+    expect(runErrorBeyondDeliveries("export failed", [slackSent])).toBe(
+      "export failed",
+    );
+  });
+
+  it("returns nothing for a run without an error", () => {
+    expect(runErrorBeyondDeliveries("", [slackSent])).toBe("");
   });
 });

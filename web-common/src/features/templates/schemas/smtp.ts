@@ -47,5 +47,5 @@ export const smtpSchema: MultiStepFormSchema = {
       title: "From name",
     },
   },
-  required: ["host", "from"],
+  required: ["host", "from", "from_name"],
 };

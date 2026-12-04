@@ -50,13 +50,12 @@ from_name: "Acme: Analytics"
   it("leaves out empty optional values", async () => {
     const { envEditSession } = await makeTestEnvEditSession("smtp", undefined);
     const yaml = generateSmtpConnectorYAML(
-      { ...values, username: "", password: "", fromName: " ", port: "" },
+      { ...values, username: "", password: "", port: "" },
       envEditSession,
     );
     expect(yaml).toContain("port: 587\n");
     expect(yaml).not.toContain("username:");
     expect(yaml).not.toContain("password:");
-    expect(yaml).not.toContain("from_name:");
   });
 });
 
@@ -88,6 +87,15 @@ describe("replaceEmailConnectorInYAML", () => {
         "acme_smtp",
       ),
     ).toBe("# comment\nolap_connector: duckdb\n\nemail_connector: acme_smtp\n");
+  });
+
+  it("quotes names YAML would read as another type", () => {
+    expect(replaceEmailConnectorInYAML("", "null")).toBe(
+      'email_connector: "null"\n',
+    );
+    expect(
+      replaceEmailConnectorInYAML("email_connector: old_smtp\n", "true"),
+    ).toBe('email_connector: "true"\n');
   });
 
   it("replaces an existing key", () => {

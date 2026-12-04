@@ -410,7 +410,7 @@ export const RuntimeService = {
       kind: MethodKind.Unary,
     },
     /**
-     * SendTestEmail sends a test email through an SMTP connector and checks the SPF and DMARC records of its From domain.
+     * SendTestEmail sends a test email through an SMTP connector and checks the DMARC record of its From domain.
      * It takes a connector of the project, or the properties of one that isn't saved yet, such as the values of the add-connector form.
      * It never sends through Rill's own sender.
      *

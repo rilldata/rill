@@ -43,6 +43,7 @@
   // Example values, which aren't translated.
   const hostPlaceholder = "smtp.example.com";
   const fromPlaceholder = "reports@example.com";
+  const fromNamePlaceholder = "Acme Analytics";
   const docsUrl =
     "https://docs.rilldata.com/developers/build/connectors/services/smtp";
   const encryptionOptions = [
@@ -71,14 +72,21 @@
   let existingEmailConnector = $derived(
     $instanceQuery.data?.instance?.emailConnector ?? "",
   );
+  // Until the project's email connector is known, the option is off by default, so it can't replace one by accident.
   let useForAllEmails = $derived(
-    useForAllEmailsChoice ?? !existingEmailConnector,
+    useForAllEmailsChoice ??
+      ($instanceQuery.isSuccess && !existingEmailConnector),
   );
   let nameError = $derived(saved ? "" : validateName(name));
   let canSave = $derived(
     !nameError &&
       !!values.host.trim() &&
       /^\S+@\S+\.\S+$/.test(values.from.trim()) &&
+      !!values.fromName.trim() &&
+      // The SMTP server can't log in with a username but no password.
+      (!values.username || !!values.password) &&
+      // Setting the project's email connector waits until it's known whether that replaces one.
+      (!useForAllEmails || $instanceQuery.isSuccess) &&
       !saving,
   );
   let testProperties = $derived(smtpConnectorProperties(values));
@@ -171,8 +179,9 @@
           type="button"
           role="radio"
           aria-checked={preset.id === p.id}
+          disabled={!!saved}
           class={[
-            "rounded-[2px] border px-2 py-1 text-xs",
+            "rounded-[2px] border px-2 py-1 text-xs disabled:cursor-not-allowed disabled:opacity-50",
             preset.id === p.id
               ? "border-primary-500 bg-primary-50 text-primary-700"
               : "text-fg-secondary hover:bg-surface-hover",
@@ -191,6 +200,7 @@
   <Input
     id="smtp-connector-name"
     label={m.smtp_connector_name()}
+    disabled={!!saved}
     bind:value={name}
     errors={nameError}
     alwaysShowError
@@ -201,12 +211,14 @@
       id="smtp-connector-host"
       label={m.smtp_connector_host()}
       placeholder={hostPlaceholder}
+      disabled={!!saved}
       bind:value={values.host}
     />
     <Input
       id="smtp-connector-port"
       label={m.smtp_connector_port()}
       inputType="number"
+      disabled={!!saved}
       bind:value={values.port}
     />
   </div>
@@ -216,6 +228,7 @@
     <Radio
       name="smtp-connector-encryption"
       options={encryptionOptions}
+      disabled={!!saved}
       bind:value={values.tlsMode}
     />
   </div>
@@ -225,6 +238,7 @@
     label={m.smtp_connector_username()}
     hint={preset.usernameHint()}
     optional
+    disabled={!!saved}
     bind:value={values.username}
   />
   <Input
@@ -232,20 +246,23 @@
     label={m.smtp_connector_password()}
     hint={`${preset.passwordHint()} ${m.smtp_connector_password_env()}`}
     secret
-    optional
+    optional={!values.username}
+    disabled={!!saved}
     bind:value={values.password}
   />
   <Input
     id="smtp-connector-from"
     label={m.smtp_connector_from()}
     placeholder={fromPlaceholder}
+    disabled={!!saved}
     bind:value={values.from}
   />
   <Input
     id="smtp-connector-from-name"
     label={m.smtp_connector_from_name()}
+    placeholder={fromNamePlaceholder}
     hint={m.smtp_connector_from_name_hint()}
-    optional
+    disabled={!!saved}
     bind:value={values.fromName}
   />
 
@@ -268,7 +285,9 @@
 
   <SmtpSendTest
     properties={testProperties}
-    disabled={!values.host.trim() || !values.from.trim()}
+    disabled={!values.host.trim() ||
+      !values.from.trim() ||
+      !values.fromName.trim()}
   />
 
   {#if error}

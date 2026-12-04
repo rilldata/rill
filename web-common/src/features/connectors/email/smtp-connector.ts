@@ -1,3 +1,4 @@
+import { Code, ConnectError } from "@connectrpc/connect";
 import type { QueryClient } from "@tanstack/query-core";
 import { maybeInitProject } from "@rilldata/web-common/features/add-data/manager/steps/connector.ts";
 import type { EnvEditSession } from "@rilldata/web-common/features/env-management/env-edit-session.ts";
@@ -84,16 +85,6 @@ export const SMTP_PRESETS: SmtpPreset[] = [
     passwordHint: () => m.smtp_connector_hint_password_google(),
   },
   {
-    id: "microsoft",
-    name: "Microsoft 365",
-    host: "smtp.office365.com",
-    port: 587,
-    tlsMode: "starttls",
-    username: "",
-    usernameHint: () => m.smtp_connector_hint_username_mailbox(),
-    passwordHint: () => m.smtp_connector_hint_password_microsoft(),
-  },
-  {
     id: "other",
     name: "",
     host: "",
@@ -163,9 +154,7 @@ export function generateSmtpConnectorYAML(
     lines.push(`password: "{{ .env.${entry.mappedEnvVarName} }}"`);
   }
   lines.push(`from: ${yamlString(values.from.trim())}`);
-  if (values.fromName.trim()) {
-    lines.push(`from_name: ${yamlString(values.fromName.trim())}`);
-  }
+  lines.push(`from_name: ${yamlString(values.fromName.trim())}`);
   return lines.join("\n") + "\n";
 }
 
@@ -177,13 +166,23 @@ export function replaceEmailConnectorInYAML(
   blob: string,
   connector: string,
 ): string {
+  const line = `email_connector: ${yamlString(connector)}`;
   const regex = /^email_connector:.*$/m;
   if (regex.test(blob)) {
-    return blob.replace(regex, `email_connector: ${connector}`);
+    return blob.replace(regex, line);
   }
   const separator = blob === "" ? "" : blob.endsWith("\n") ? "\n" : "\n\n";
-  return `${blob}${separator}email_connector: ${connector}\n`;
+  return `${blob}${separator}${line}\n`;
 }
+
+/** Codes of the errors the runtime returns when it refuses to write a file, so the file wasn't written. */
+const REFUSED_WRITE_CODES = new Set([
+  Code.InvalidArgument,
+  Code.AlreadyExists,
+  Code.FailedPrecondition,
+  Code.PermissionDenied,
+  Code.Unauthenticated,
+]);
 
 /**
  * Saves an SMTP connector: writes the password to .env and the connector file.
@@ -201,12 +200,21 @@ export async function saveSmtpConnector(
   await envEditSession.commit();
 
   const path = getFileAPIPathFromNameAndType(name, EntityType.Connector);
-  await runtimeServicePutFile(client, {
-    path,
-    blob: yaml,
-    create: true,
-    createOnly: true,
-  });
+  try {
+    await runtimeServicePutFile(client, {
+      path,
+      blob: yaml,
+      create: true,
+      createOnly: true,
+    });
+  } catch (e) {
+    // If the runtime refused the write, nothing references the password, so it's removed from .env again.
+    // It's kept if the outcome is unknown, such as when the response was lost, since the file may have been written.
+    if (REFUSED_WRITE_CODES.has(ConnectError.from(e).code)) {
+      await envEditSession.rollback().catch(() => {});
+    }
+    throw e;
+  }
   return path;
 }
 

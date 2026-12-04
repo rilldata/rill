@@ -4583,21 +4583,39 @@ export class SendTestEmailResponse extends Message$1<SendTestEmailResponse> {
   errorMessage = "";
 
   /**
-   * Domain of the connector's From address, which the SPF and DMARC checks are for.
+   * Domain of the connector's From address, which the DMARC check is for.
    *
    * @generated from field: string from_domain = 6;
    */
   fromDomain = "";
 
   /**
-   * @generated from field: rill.runtime.v1.SPFCheck spf = 7;
+   * Domain the DMARC record was found for: the From domain, or its organizational domain if the From domain has none.
+   *
+   * @generated from field: string dmarc_domain = 7;
    */
-  spf?: SPFCheck;
+  dmarcDomain = "";
 
   /**
-   * @generated from field: rill.runtime.v1.DMARCCheck dmarc = 8;
+   * The DMARC record. Empty if there's none.
+   *
+   * @generated from field: string dmarc_record = 8;
    */
-  dmarc?: DMARCCheck;
+  dmarcRecord = "";
+
+  /**
+   * Policy for emails that fail DMARC: "none", "quarantine" or "reject". Empty if there's no record.
+   *
+   * @generated from field: string dmarc_policy = 9;
+   */
+  dmarcPolicy = "";
+
+  /**
+   * Error looking up the DMARC record. Empty if the lookup succeeded or found no record.
+   *
+   * @generated from field: string dmarc_error_message = 10;
+   */
+  dmarcErrorMessage = "";
 
   constructor(data?: PartialMessage<SendTestEmailResponse>) {
     super();
@@ -4613,8 +4631,10 @@ export class SendTestEmailResponse extends Message$1<SendTestEmailResponse> {
     { no: 4, name: "failed_step", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 5, name: "error_message", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 6, name: "from_domain", kind: "scalar", T: 9 /* ScalarType.STRING */ },
-    { no: 7, name: "spf", kind: "message", T: SPFCheck },
-    { no: 8, name: "dmarc", kind: "message", T: DMARCCheck },
+    { no: 7, name: "dmarc_domain", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 8, name: "dmarc_record", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 9, name: "dmarc_policy", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 10, name: "dmarc_error_message", kind: "scalar", T: 9 /* ScalarType.STRING */ },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): SendTestEmailResponse {
@@ -4631,137 +4651,6 @@ export class SendTestEmailResponse extends Message$1<SendTestEmailResponse> {
 
   static equals(a: SendTestEmailResponse | PlainMessage<SendTestEmailResponse> | undefined, b: SendTestEmailResponse | PlainMessage<SendTestEmailResponse> | undefined): boolean {
     return proto3.util.equals(SendTestEmailResponse, a, b);
-  }
-}
-
-/**
- * SPFCheck is the result of checking the SPF record of an email's From domain.
- *
- * @generated from message rill.runtime.v1.SPFCheck
- */
-export class SPFCheck extends Message$1<SPFCheck> {
-  /**
-   * The domain's SPF record. Empty if it has none.
-   *
-   * @generated from field: string record = 1;
-   */
-  record = "";
-
-  /**
-   * SPF include that the SMTP server's provider needs, such as "sendgrid.net".
-   * Empty if the provider isn't known.
-   *
-   * @generated from field: string expected_include = 2;
-   */
-  expectedInclude = "";
-
-  /**
-   * Whether the SPF record includes expected_include, directly or through the records it includes.
-   *
-   * @generated from field: bool includes_expected = 3;
-   */
-  includesExpected = false;
-
-  /**
-   * Error looking up the record. Empty if the lookup succeeded or found no record.
-   *
-   * @generated from field: string error_message = 4;
-   */
-  errorMessage = "";
-
-  constructor(data?: PartialMessage<SPFCheck>) {
-    super();
-    proto3.util.initPartial(data, this);
-  }
-
-  static readonly runtime: typeof proto3 = proto3;
-  static readonly typeName = "rill.runtime.v1.SPFCheck";
-  static readonly fields: FieldList = proto3.util.newFieldList(() => [
-    { no: 1, name: "record", kind: "scalar", T: 9 /* ScalarType.STRING */ },
-    { no: 2, name: "expected_include", kind: "scalar", T: 9 /* ScalarType.STRING */ },
-    { no: 3, name: "includes_expected", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
-    { no: 4, name: "error_message", kind: "scalar", T: 9 /* ScalarType.STRING */ },
-  ]);
-
-  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): SPFCheck {
-    return new SPFCheck().fromBinary(bytes, options);
-  }
-
-  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): SPFCheck {
-    return new SPFCheck().fromJson(jsonValue, options);
-  }
-
-  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): SPFCheck {
-    return new SPFCheck().fromJsonString(jsonString, options);
-  }
-
-  static equals(a: SPFCheck | PlainMessage<SPFCheck> | undefined, b: SPFCheck | PlainMessage<SPFCheck> | undefined): boolean {
-    return proto3.util.equals(SPFCheck, a, b);
-  }
-}
-
-/**
- * DMARCCheck is the result of checking the DMARC record of an email's From domain.
- *
- * @generated from message rill.runtime.v1.DMARCCheck
- */
-export class DMARCCheck extends Message$1<DMARCCheck> {
-  /**
-   * Domain the DMARC record was found for: the From domain, or its organizational domain if the From domain has none.
-   *
-   * @generated from field: string domain = 1;
-   */
-  domain = "";
-
-  /**
-   * The DMARC record. Empty if there's none.
-   *
-   * @generated from field: string record = 2;
-   */
-  record = "";
-
-  /**
-   * Policy for emails that fail DMARC: "none", "quarantine" or "reject". Empty if there's no record.
-   *
-   * @generated from field: string policy = 3;
-   */
-  policy = "";
-
-  /**
-   * Error looking up the record. Empty if the lookup succeeded or found no record.
-   *
-   * @generated from field: string error_message = 4;
-   */
-  errorMessage = "";
-
-  constructor(data?: PartialMessage<DMARCCheck>) {
-    super();
-    proto3.util.initPartial(data, this);
-  }
-
-  static readonly runtime: typeof proto3 = proto3;
-  static readonly typeName = "rill.runtime.v1.DMARCCheck";
-  static readonly fields: FieldList = proto3.util.newFieldList(() => [
-    { no: 1, name: "domain", kind: "scalar", T: 9 /* ScalarType.STRING */ },
-    { no: 2, name: "record", kind: "scalar", T: 9 /* ScalarType.STRING */ },
-    { no: 3, name: "policy", kind: "scalar", T: 9 /* ScalarType.STRING */ },
-    { no: 4, name: "error_message", kind: "scalar", T: 9 /* ScalarType.STRING */ },
-  ]);
-
-  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): DMARCCheck {
-    return new DMARCCheck().fromBinary(bytes, options);
-  }
-
-  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): DMARCCheck {
-    return new DMARCCheck().fromJson(jsonValue, options);
-  }
-
-  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): DMARCCheck {
-    return new DMARCCheck().fromJsonString(jsonString, options);
-  }
-
-  static equals(a: DMARCCheck | PlainMessage<DMARCCheck> | undefined, b: DMARCCheck | PlainMessage<DMARCCheck> | undefined): boolean {
-    return proto3.util.equals(DMARCCheck, a, b);
   }
 }
 

@@ -60,3 +60,23 @@ export function failedEmailDelivery(
 ): V1NotificationDelivery | undefined {
   return deliveries?.find((d) => d.channel === "email" && !!d.errorMessage);
 }
+
+/**
+ * Returns the error of a run that has deliveries if it says more than its channels' errors, or an empty string.
+ * Runs that failed while sending repeat their channels' errors, but an interrupted run says whether it will retry.
+ */
+export function runErrorBeyondDeliveries(
+  errorMessage: string,
+  deliveries: V1NotificationDelivery[],
+): string {
+  const channelErrors = deliveries
+    .map((d) => d.errorMessage ?? "")
+    .filter((e) => e !== "");
+  if (
+    channelErrors.length > 0 &&
+    channelErrors.every((e) => errorMessage.includes(e))
+  ) {
+    return "";
+  }
+  return errorMessage;
+}

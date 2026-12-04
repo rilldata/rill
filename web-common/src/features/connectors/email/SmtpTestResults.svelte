@@ -1,6 +1,6 @@
 <!--
   Results of a test email sent through an SMTP connector:
-  what the server answered, and the SPF and DMARC records of the From domain.
+  what the server answered, and the DMARC policy of the From domain.
 -->
 <script lang="ts">
   import type { PartialMessage } from "@bufbuild/protobuf";
@@ -48,62 +48,30 @@
 
     if (!domain) return rows;
 
-    const spf = res.spf;
-    const include = spf?.expectedInclude ?? "";
-    if (spf?.errorMessage) {
-      rows.push({
-        level: "warn",
-        text: m.smtp_test_spf_lookup_failed({
-          domain,
-          error: spf.errorMessage,
-        }),
-      });
-    } else if (!spf?.record) {
-      rows.push({
-        level: "warn",
-        text: m.smtp_test_spf_missing({ domain }),
-        fix: include ? m.smtp_test_spf_add_record({ domain, include }) : "",
-      });
-    } else if (!include) {
-      rows.push({
-        level: "info",
-        text: m.smtp_test_spf_unknown_provider({ domain, record: spf.record }),
-      });
-    } else if (spf.includesExpected) {
-      rows.push({
-        level: "ok",
-        text: m.smtp_test_spf_includes({ domain, include }),
-      });
-    } else {
-      rows.push({
-        level: "warn",
-        text: m.smtp_test_spf_missing_include({ domain, include }),
-        fix: m.smtp_test_spf_add_include({ domain, include }),
-      });
-    }
-
-    const dmarc = res.dmarc;
-    if (dmarc?.errorMessage) {
+    if (res.dmarcErrorMessage) {
       rows.push({
         level: "warn",
         text: m.smtp_test_dmarc_lookup_failed({
           domain,
-          error: dmarc.errorMessage,
+          error: res.dmarcErrorMessage,
         }),
       });
-    } else if (!dmarc?.record) {
+    } else if (!res.dmarcRecord) {
       rows.push({ level: "warn", text: m.smtp_test_dmarc_missing({ domain }) });
     } else {
       rows.push({
         level: "ok",
         text: m.smtp_test_dmarc_policy({
-          domain: dmarc.domain || domain,
-          policy: dmarc.policy || "none",
+          domain: res.dmarcDomain || domain,
+          policy: res.dmarcPolicy || "none",
         }),
       });
     }
 
-    rows.push({ level: "info", text: m.smtp_test_dkim_info() });
+    // SPF and DKIM are only decided by the receiving server, which reports its verdict in the email.
+    if (res.accepted) {
+      rows.push({ level: "info", text: m.smtp_test_authentication_results() });
+    }
     return rows;
   }
 
