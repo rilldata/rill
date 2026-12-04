@@ -21,7 +21,6 @@
   import PivotExpandLevelMenu from "./PivotExpandLevelMenu.svelte";
   import {
     PivotChipType,
-    type PivotChipData,
     type PivotState,
     type PivotTableMode,
     type PivotTimeColumnOrder,
