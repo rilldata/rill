@@ -1,7 +1,3 @@
-import {
-  type ResourceKind,
-  useResource,
-} from "@rilldata/web-common/features/entity-management/resource-selectors";
 import { queryClient } from "@rilldata/web-common/lib/svelte-query/globalQueryClient";
 import {
   createRuntimeServiceGetInstance,
@@ -41,40 +37,4 @@ export function createProjectPromptsStore(
     queryClient,
   );
   return derived(instanceQuery, ($q) => $q.data?.instance?.aiPrompts);
-}
-
-/**
- * The starter prompts for a dashboard:
- * its configured `ai_prompts`, else the project's `ai_prompts` from rill.yaml. Empty when neither is configured.
- */
-export function createDashboardPromptsStore(
-  client: RuntimeClient,
-  resourceStore: Readable<{ kind: ResourceKind; name: string }>,
-): Readable<V1AIPrompt[]> {
-  const projectPromptsStore = createProjectPromptsStore(client);
-
-  return derived(
-    [resourceStore, projectPromptsStore],
-    ([{ kind, name }, projectPrompts], set) => {
-      // Pass the query client explicitly: this callback re-runs outside component initialization, where getContext is unavailable.
-      const resourceQuery = useResource(
-        client,
-        name,
-        kind,
-        undefined,
-        queryClient,
-      );
-      return resourceQuery.subscribe((res) => {
-        const dashboard = res.data?.explore ?? res.data?.canvas;
-        set(
-          resolveSuggestedPrompts([
-            dashboard?.state?.validSpec?.aiPrompts ??
-              dashboard?.spec?.aiPrompts,
-            projectPrompts,
-          ]),
-        );
-      });
-    },
-    [] as V1AIPrompt[],
-  );
 }

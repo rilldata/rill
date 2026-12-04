@@ -58,9 +58,7 @@
           <CanvasDashboardEmbed {canvasName} />
         </CanvasProvider>
       </div>
-      <DashboardChat
-        resource={{ kind: ResourceKind.Canvas, name: canvasName }}
-      />
+      <DashboardChat kind={ResourceKind.Canvas} />
     </div>
   {/if}
 {/key}

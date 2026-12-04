@@ -58,13 +58,13 @@
 
   $: showDashboardChat = $dashboardChat && !onProjectPage;
   // Resource kind can be metrics view in some cases. But internally to render it will have to have an equivalent explore.
-  $: chatResource = activeResource && {
-    kind:
-      activeResource.kind === ResourceKind.MetricsView
-        ? ResourceKind.Explore
-        : (activeResource.kind as ResourceKind.Explore | ResourceKind.Canvas),
-    name: activeResource.name,
-  };
+  $: correctedKindForChat =
+    activeResource?.kind === ResourceKind.MetricsView
+      ? ResourceKind.Explore
+      : (activeResource?.kind as
+          | ResourceKind.Explore
+          | ResourceKind.Canvas
+          | undefined);
 
   // Suppress browser back/forward
   beforeNavigate((nav) => {
@@ -158,8 +158,8 @@
       <div class="flex-1 overflow-hidden">
         <slot />
       </div>
-      {#if showDashboardChat && chatResource}
-        <DashboardChat resource={chatResource} />
+      {#if showDashboardChat && correctedKindForChat}
+        <DashboardChat kind={correctedKindForChat} />
       {/if}
     </div>
   </RuntimeProvider>

@@ -19,6 +19,6 @@
     <slot />
   </div>
   <ConnectClientProvider>
-    <DashboardChat resource={{ kind: ResourceKind.Canvas, name: dashboard }} />
+    <DashboardChat kind={ResourceKind.Canvas} />
   </ConnectClientProvider>
 </div>

@@ -3,7 +3,6 @@ import { YAMLConfigProvider } from "@rilldata/web-common/features/dashboards/pro
 import {
   createQueryServiceResolveCanvas,
   createRuntimeServiceGetExplore,
-  type V1ExploreSpec,
   type V1Resource,
 } from "@rilldata/web-common/runtime-client";
 import { ResourceKind } from "@rilldata/web-common/features/entity-management/resource-selectors";
@@ -30,8 +29,6 @@ export class DashboardConfigProvider {
 }
 
 export class ExploreDashboardConfigProvider extends DashboardConfigProvider {
-  public exploreSpec = $state.raw<V1ExploreSpec>({});
-
   public constructor(runtimeClient: RuntimeClient, exploreName: string) {
     super(runtimeClient);
 
@@ -47,7 +44,6 @@ export class ExploreDashboardConfigProvider extends DashboardConfigProvider {
         getExploreResp.data?.metricsView?.metricsView?.state?.validSpec ?? {};
       const exploreSpec =
         getExploreResp.data?.explore?.explore?.state?.validSpec ?? {};
-      this.exploreSpec = exploreSpec;
 
       // Prefer the resource's own name over the explore's reference to it. Resource names are
       // case-insensitive in the runtime, so the two can differ in casing, and the rest of the
