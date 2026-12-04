@@ -250,7 +250,7 @@ service RuntimeService {
     option (google.api.http) = {get: "/v1/instances/{instance_id}/connectors/notifiers"};
   }
 
-  // SendTestEmail sends a test email through an SMTP connector and checks the SPF and DMARC records of its From domain.
+  // SendTestEmail sends a test email through an SMTP connector and checks the DMARC record of its From domain.
   // It takes a connector of the project, or the properties of one that isn't saved yet, such as the values of the add-connector form.
   // It never sends through Rill's own sender.
   rpc SendTestEmail(SendTestEmailRequest) returns (SendTestEmailResponse) {
@@ -1207,35 +1207,16 @@ message SendTestEmailResponse {
   string failed_step = 4;
   // Why the email wasn't accepted, including the server's answer if it gave one.
   string error_message = 5;
-  // Domain of the connector's From address, which the SPF and DMARC checks are for.
+  // Domain of the connector's From address, which the DMARC check is for.
   string from_domain = 6;
-  SPFCheck spf = 7;
-  DMARCCheck dmarc = 8;
-}
-
-// SPFCheck is the result of checking the SPF record of an email's From domain.
-message SPFCheck {
-  // The domain's SPF record. Empty if it has none.
-  string record = 1;
-  // SPF include that the SMTP server's provider needs, such as "sendgrid.net".
-  // Empty if the provider isn't known.
-  string expected_include = 2;
-  // Whether the SPF record includes expected_include, directly or through the records it includes.
-  bool includes_expected = 3;
-  // Error looking up the record. Empty if the lookup succeeded or found no record.
-  string error_message = 4;
-}
-
-// DMARCCheck is the result of checking the DMARC record of an email's From domain.
-message DMARCCheck {
   // Domain the DMARC record was found for: the From domain, or its organizational domain if the From domain has none.
-  string domain = 1;
+  string dmarc_domain = 7;
   // The DMARC record. Empty if there's none.
-  string record = 2;
+  string dmarc_record = 8;
   // Policy for emails that fail DMARC: "none", "quarantine" or "reject". Empty if there's no record.
-  string policy = 3;
-  // Error looking up the record. Empty if the lookup succeeded or found no record.
-  string error_message = 4;
+  string dmarc_policy = 9;
+  // Error looking up the DMARC record. Empty if the lookup succeeded or found no record.
+  string dmarc_error_message = 10;
 }
 
 // **********

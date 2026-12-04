@@ -305,7 +305,11 @@ var Connectors = map[string]ConnectorAcquireFunc{
 	// It returns config for the smtp driver, plus "api_url", the base URL of Mailpit's HTTP API (https://mailpit.axllent.org/docs/api-v1/).
 	// The API lists received messages and sets chaos triggers that make the server reject a step of the SMTP conversation.
 	// The server has no TLS, so the config sets "tls_mode: none"; it accepts the returned username and password.
+	// Like the other container tests, it's skipped in short mode, which runs without Docker.
 	"mailpit": func(t TestingT) map[string]string {
+		if testing.Short() {
+			t.SkipNow()
+		}
 		ctx := context.Background()
 		const username = "rill"
 		const password = "mailpit-password"
@@ -336,13 +340,14 @@ var Connectors = map[string]ConnectorAcquireFunc{
 		require.NoError(t, err)
 
 		return map[string]string{
-			"host":     host,
-			"port":     smtpPort.Port(),
-			"username": username,
-			"password": password,
-			"tls_mode": "none",
-			"from":     "reports@example.com",
-			"api_url":  fmt.Sprintf("http://%s:%s/api/v1", host, apiPort.Port()),
+			"host":      host,
+			"port":      smtpPort.Port(),
+			"username":  username,
+			"password":  password,
+			"tls_mode":  "none",
+			"from":      "reports@example.com",
+			"from_name": "Rill Tests",
+			"api_url":   fmt.Sprintf("http://%s:%s/api/v1", host, apiPort.Port()),
 		}
 	},
 	"https": func(t TestingT) map[string]string {

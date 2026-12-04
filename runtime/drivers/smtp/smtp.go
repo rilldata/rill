@@ -55,7 +55,7 @@ var spec = drivers.Spec{
 			Key:         "tls_mode",
 			Type:        drivers.StringPropertyType,
 			DisplayName: "TLS mode",
-			Description: `How the connection is encrypted: "starttls", "tls" or "none" (only for local test servers). Defaults to "tls" on port 465 and "starttls" otherwise.`,
+			Description: `How the connection is encrypted: "starttls", "tls" or "none" (only for local test servers in Rill Developer). Defaults to "tls" on port 465 and "starttls" otherwise.`,
 		},
 		{
 			Key:         "from",
@@ -68,15 +68,13 @@ var spec = drivers.Spec{
 		{
 			Key:         "from_name",
 			Type:        drivers.StringPropertyType,
+			Required:    true,
 			DisplayName: "From name",
-			Description: `Name that emails are sent from. Defaults to "Rill".`,
+			Description: "Name that emails are sent from, such as your company's name.",
+			Placeholder: "Acme Analytics",
 		},
 	},
 }
-
-// defaultFromName is the sender name for connectors that don't set one.
-// It follows the sender name resolution of notification templates: the template's from_name, else the connector's, else "Rill".
-const defaultFromName = "Rill"
 
 type driver struct{}
 
@@ -101,6 +99,10 @@ func (d driver) Open(_ context.Context, _, instanceID string, config map[string]
 	if conf.From == "" {
 		return nil, errors.New(`the "from" property is required`)
 	}
+	// There's no default name, since emails sent from the project's own domain shouldn't say they're from Rill.
+	if conf.FromName == "" {
+		return nil, errors.New(`the "from_name" property is required`)
+	}
 
 	port := conf.Port
 	if port == 0 {
@@ -114,10 +116,9 @@ func (d driver) Open(_ context.Context, _, instanceID string, config map[string]
 			tlsMode = email.TLSModeImplicit
 		}
 	}
-
-	fromName := conf.FromName
-	if fromName == "" {
-		fromName = defaultFromName
+	// Without host access (as in Rill Cloud), emails must be encrypted, since they carry report data and links that log recipients in.
+	if tlsMode == email.TLSModeNone && !conf.AllowHostAccess {
+		return nil, errors.New(`tls_mode "none" is only allowed for local test servers in Rill Developer`)
 	}
 
 	// Rill's internal BCC (RILL_RUNTIME_EMAIL_BCC) is deliberately not set, so emails sent through a customer's server only go to their recipients.
@@ -130,7 +131,7 @@ func (d driver) Open(_ context.Context, _, instanceID string, config map[string]
 		SMTPPassword:           conf.Password,
 		TLSMode:                tlsMode,
 		FromEmail:              conf.From,
-		FromName:               fromName,
+		FromName:               conf.FromName,
 	}
 	sender, err := email.NewSMTPSender(opts)
 	if err != nil {
@@ -172,7 +173,7 @@ type handle struct {
 	sender email.Sender
 }
 
-var _ drivers.EmailSenderHandle = &handle{}
+var _ drivers.Handle = &handle{}
 
 // Ping implements drivers.Handle.
 // It connects and logs in to the SMTP server without sending an email.
@@ -274,12 +275,12 @@ func (h *handle) AsNotifier(properties map[string]any) (drivers.Notifier, error)
 	return nil, drivers.ErrNotNotifier
 }
 
+// AsEmailSender implements drivers.Handle.
+func (h *handle) AsEmailSender() (email.Sender, bool) {
+	return h.sender, true
+}
+
 // AsMCP implements drivers.Handle.
 func (h *handle) AsMCP() (drivers.MCPService, bool) {
 	return nil, false
-}
-
-// AsEmailSender implements drivers.EmailSenderHandle.
-func (h *handle) AsEmailSender() email.Sender {
-	return h.sender
 }

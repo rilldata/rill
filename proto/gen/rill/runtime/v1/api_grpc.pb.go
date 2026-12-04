@@ -175,7 +175,7 @@ type RuntimeServiceClient interface {
 	// ListNotifierConnectors returns the names of all configured connectors that can be used as notifiers.
 	// This API is much faster than AnalyzeConnectors and can be called without admin-level permissions.
 	ListNotifierConnectors(ctx context.Context, in *ListNotifierConnectorsRequest, opts ...grpc.CallOption) (*ListNotifierConnectorsResponse, error)
-	// SendTestEmail sends a test email through an SMTP connector and checks the SPF and DMARC records of its From domain.
+	// SendTestEmail sends a test email through an SMTP connector and checks the DMARC record of its From domain.
 	// It takes a connector of the project, or the properties of one that isn't saved yet, such as the values of the add-connector form.
 	// It never sends through Rill's own sender.
 	SendTestEmail(ctx context.Context, in *SendTestEmailRequest, opts ...grpc.CallOption) (*SendTestEmailResponse, error)
@@ -1063,7 +1063,7 @@ type RuntimeServiceServer interface {
 	// ListNotifierConnectors returns the names of all configured connectors that can be used as notifiers.
 	// This API is much faster than AnalyzeConnectors and can be called without admin-level permissions.
 	ListNotifierConnectors(context.Context, *ListNotifierConnectorsRequest) (*ListNotifierConnectorsResponse, error)
-	// SendTestEmail sends a test email through an SMTP connector and checks the SPF and DMARC records of its From domain.
+	// SendTestEmail sends a test email through an SMTP connector and checks the DMARC record of its From domain.
 	// It takes a connector of the project, or the properties of one that isn't saved yet, such as the values of the add-connector form.
 	// It never sends through Rill's own sender.
 	SendTestEmail(context.Context, *SendTestEmailRequest) (*SendTestEmailResponse, error)

@@ -7,7 +7,7 @@ sidebar_position: 50
 
 <!-- WARNING: There are links to this page in source code. If you move it, find and replace the links and consider adding a redirect in docusaurus.config.js. -->
 
-By default, Rill sends report and alert emails from its own address. An SMTP connector sends them through your own email service instead, such as SendGrid, Amazon SES, Postmark, Mailgun, Google Workspace, Microsoft 365, or any other SMTP server, so recipients see your address and your domain.
+By default, Rill sends report and alert emails from its own address. An SMTP connector sends them through your own email service instead, such as SendGrid, Amazon SES, Postmark, Mailgun, Google Workspace, or any other SMTP server, so recipients see your address and your domain.
 
 ## Create an SMTP connector
 
@@ -25,7 +25,7 @@ username: apikey
 password: "{{ .env.ACME_SMTP_PASSWORD }}"
 
 from: reports@acme.com
-from_name: Acme Analytics # Defaults to "Rill"
+from_name: Acme Analytics # Name that recipients see
 ```
 
 And add the password to your project's `.env` file:
@@ -57,10 +57,8 @@ If the SMTP server doesn't accept an email, Rill does not send it through its ow
 | Postmark | `smtp.postmarkapp.com` | 587 | Server API token | Server API token |
 | Mailgun | `smtp.mailgun.org` | 587 | SMTP login, such as `postmaster@mg.example.com` | Password of the SMTP login |
 | Google Workspace | `smtp.gmail.com` | 587 | Address of the mailbox | App password of the mailbox |
-| Microsoft 365 | `smtp.office365.com` | 587 | Address of the mailbox | Password of the mailbox |
 
 - Amazon SES needs SMTP credentials, which you create in the SES console; AWS access keys don't work.
-- Microsoft 365 needs SMTP AUTH turned on for the mailbox.
 - Port 587 uses STARTTLS and port 465 uses TLS. Set `tls_mode` to `starttls` or `tls` if your server differs.
 
 ## Check deliverability
@@ -68,16 +66,15 @@ If the SMTP server doesn't accept an email, Rill does not send it through its ow
 **Send test**, in the dialog or in the side panel of an SMTP connector file, sends a test email and shows:
 
 - The server's answer and how long it took, or the step that failed: connecting, encrypting the connection, logging in, or a refused sender or recipient address.
-- Whether the SPF record of the From address's domain includes your provider.
-- The DMARC policy of that domain.
+- The DMARC policy of the From address's domain, which tells receivers what to do with emails that fail authentication.
 
-DKIM is set up in your provider's sender authentication, and Rill can't check it. If test emails land in spam, start there.
+Whether an email passes SPF, DKIM and DMARC is decided by the receiving server, so Rill doesn't check them itself. To see the result, open the test email's original message (**Show original** in Gmail) and look at its `Authentication-Results` header. SPF and DKIM are set up in your provider's sender authentication; if test emails land in spam, start there.
 
 The side panel also shows whether Rill can connect to the server, and whether the project sends its report and alert emails through the connector.
 
 ## Deploy to Rill Cloud
 
-Rill Cloud only connects to SMTP servers on public addresses, so a server on `localhost` or a private network works in Rill Developer but not in Rill Cloud.
+Rill Cloud only connects to SMTP servers on public addresses, over an encrypted connection. A server on `localhost` or a private network, or a connector with `tls_mode: none`, works in Rill Developer but not in Rill Cloud.
 
 Rill Cloud needs the SMTP password too. Push your `.env` with `rill env push`, or set the variable directly:
 

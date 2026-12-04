@@ -18,6 +18,38 @@ import (
 	_ "github.com/rilldata/rill/runtime/drivers/smtp"
 )
 
+func TestOpenValidation(t *testing.T) {
+	valid := map[string]any{
+		"host":      "smtp.example.com",
+		"from":      "reports@example.com",
+		"from_name": "Acme Analytics",
+	}
+	cases := []struct {
+		name      string
+		overrides map[string]any
+		wantErr   string
+	}{
+		{name: "valid", overrides: nil},
+		{name: "no from name", overrides: map[string]any{"from_name": ""}, wantErr: `the "from_name" property is required`},
+		{name: "username without password", overrides: map[string]any{"username": "apikey"}, wantErr: "password is required"},
+		{name: "no encryption without host access", overrides: map[string]any{"tls_mode": "none"}, wantErr: `tls_mode "none" is only allowed for local test servers`},
+		{name: "no encryption with host access", overrides: map[string]any{"tls_mode": "none", "allow_host_access": true}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			config := maps.Clone(valid)
+			maps.Copy(config, c.overrides)
+			h, err := drivers.Open(context.Background(), "smtp", "acme_smtp", "default", config, storage.MustNew(t.TempDir(), nil), activity.NewNoopClient(), zap.NewNop())
+			if c.wantErr != "" {
+				require.ErrorContains(t, err, c.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			require.NoError(t, h.Close())
+		})
+	}
+}
+
 func TestSMTP(t *testing.T) {
 	cfg := testruntime.AcquireConnector(t, "mailpit")
 
@@ -30,8 +62,8 @@ func TestSMTP(t *testing.T) {
 		h, err := drivers.Open(context.Background(), "smtp", "acme_smtp", "default", config, storage.MustNew(t.TempDir(), nil), activity.NewNoopClient(), zap.NewNop())
 		require.NoError(t, err)
 		t.Cleanup(func() { require.NoError(t, h.Close()) })
-		sender, err := drivers.EmailSenderFor("acme_smtp", h)
-		require.NoError(t, err)
+		sender, ok := h.AsEmailSender()
+		require.True(t, ok)
 		return h, sender
 	}
 

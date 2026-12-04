@@ -129,20 +129,17 @@ func (r *Runtime) AI(ctx context.Context, instanceID string) (drivers.AIService,
 }
 
 // EmailClient resolves the email client that sends an instance's report and alert emails.
-// They're sent through connector if it's set (the SMTP connector a notification template names),
-// else through the connector set with `email_connector` in rill.yaml, else with the runtime's own sender.
+// They're sent through the connector set with `email_connector` in rill.yaml, else with the runtime's own sender.
 // It also returns the name of the connector the client sends through, which is empty for the runtime's own sender.
 // It doesn't fall back to the runtime's sender when the connector can't be used,
 // since that would send the email from Rill's address instead of the project's.
 // The connector's sends stop when ctx is done.
-func (r *Runtime) EmailClient(ctx context.Context, instanceID, connector string) (*email.Client, string, func(), error) {
-	if connector == "" {
-		inst, err := r.Instance(ctx, instanceID)
-		if err != nil {
-			return nil, "", nil, err
-		}
-		connector = inst.EmailConnector
+func (r *Runtime) EmailClient(ctx context.Context, instanceID string) (*email.Client, string, func(), error) {
+	inst, err := r.Instance(ctx, instanceID)
+	if err != nil {
+		return nil, "", nil, err
 	}
+	connector := inst.EmailConnector
 	if connector == "" {
 		return r.Email, "", func() {}, nil
 	}
@@ -151,10 +148,10 @@ func (r *Runtime) EmailClient(ctx context.Context, instanceID, connector string)
 	if err != nil {
 		return nil, connector, nil, fmt.Errorf("failed to open email connector %q: %w", connector, err)
 	}
-	sender, err := drivers.EmailSenderFor(connector, handle)
-	if err != nil {
+	sender, ok := handle.AsEmailSender()
+	if !ok {
 		release()
-		return nil, connector, nil, err
+		return nil, connector, nil, fmt.Errorf("connector %q can't send emails: its driver is %q, not \"smtp\"", connector, handle.Driver())
 	}
 	return r.Email.WithSender(ctx, sender), connector, release, nil
 }

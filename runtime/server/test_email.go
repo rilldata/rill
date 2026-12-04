@@ -22,7 +22,7 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// testEmailDNSTimeout bounds the SPF and DMARC lookups of SendTestEmail.
+// testEmailDNSTimeout bounds the DMARC lookup of SendTestEmail.
 const testEmailDNSTimeout = 10 * time.Second
 
 // SendTestEmail implements RuntimeService.
@@ -67,9 +67,9 @@ func (s *Server) SendTestEmail(ctx context.Context, req *runtimev1.SendTestEmail
 		defer h.Close()
 		handle = h
 	}
-	sender, err := drivers.EmailSenderFor(req.Connector, handle)
-	if err != nil {
-		return nil, status.Error(codes.InvalidArgument, err.Error())
+	sender, ok := handle.AsEmailSender()
+	if !ok {
+		return nil, status.Errorf(codes.InvalidArgument, "connector %q can't send emails: its driver is %q, not \"smtp\"", req.Connector, handle.Driver())
 	}
 	var cfg struct {
 		Host string `mapstructure:"host"`
@@ -99,7 +99,9 @@ func (s *Server) SendTestEmail(ctx context.Context, req *runtimev1.SendTestEmail
 		res.Accepted = true
 	}
 
-	// Check the DNS records receivers use to authenticate emails from the From domain.
+	// Check the DMARC policy of the From domain, which tells receivers what to do with emails that fail authentication.
+	// SPF and DKIM aren't checked: SPF applies to the envelope sender, which many providers set to their own domain,
+	// and DKIM keys can only be checked against a received email (see its Authentication-Results header).
 	from, err := mail.ParseAddress(cfg.From)
 	if err != nil {
 		return res, nil
@@ -108,24 +110,12 @@ func (s *Server) SendTestEmail(ctx context.Context, req *runtimev1.SendTestEmail
 	ctx, cancel := context.WithTimeout(ctx, testEmailDNSTimeout)
 	defer cancel()
 
-	spf := email.CheckSPF(ctx, net.DefaultResolver.LookupTXT, res.FromDomain, email.ProviderSPFInclude(cfg.Host))
-	res.Spf = &runtimev1.SPFCheck{
-		Record:           spf.Record,
-		ExpectedInclude:  spf.ExpectedInclude,
-		IncludesExpected: spf.IncludesExpected,
-	}
-	if spf.Err != nil {
-		res.Spf.ErrorMessage = spf.Err.Error()
-	}
-
 	dmarc := email.CheckDMARC(ctx, net.DefaultResolver.LookupTXT, res.FromDomain)
-	res.Dmarc = &runtimev1.DMARCCheck{
-		Domain: dmarc.Domain,
-		Record: dmarc.Record,
-		Policy: dmarc.Policy,
-	}
+	res.DmarcDomain = dmarc.Domain
+	res.DmarcRecord = dmarc.Record
+	res.DmarcPolicy = dmarc.Policy
 	if dmarc.Err != nil {
-		res.Dmarc.ErrorMessage = dmarc.Err.Error()
+		res.DmarcErrorMessage = dmarc.Err.Error()
 	}
 
 	return res, nil

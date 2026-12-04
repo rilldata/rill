@@ -502,17 +502,22 @@ func (r *ReportReconciler) executeSingle(ctx context.Context, self *runtimev1.Re
 				rep.State.CurrentExecution.ErrorMessage = "Report run was interrupted after some notifications were sent. The report will not automatically retry."
 			} else {
 				retry = true
-				rep.State.CurrentExecution.ErrorMessage = "Report run was interrupted. It will automatically retry."
 			}
 		} else {
 			rep.State.CurrentExecution.ErrorMessage = fmt.Sprintf("Report run failed: %v", reportErr.Error())
 		}
-		reportErr = recordedRunError{err: fmt.Errorf("last report run failed with error: %v", reportErr.Error())}
+		reportErr = fmt.Errorf("last report run failed with error: %v", reportErr.Error())
 	}
 
 	// Log it
 	if reportErr != nil {
 		r.C.Logger.Error("Report run failed", zap.Any("report", self.Meta.Name), zap.Any("error", reportErr.Error()), observability.ZapCtx(ctx))
+	}
+
+	// A run that will be retried is discarded (see executeAll).
+	// Saving it would make the retry skip its report time, which would already be the previous watermark.
+	if retry {
+		return true, reportErr
 	}
 
 	// Commit CurrentExecution to history
@@ -523,7 +528,10 @@ func (r *ReportReconciler) executeSingle(ctx context.Context, self *runtimev1.Re
 		return false, err
 	}
 
-	return retry, reportErr
+	if reportErr != nil {
+		return false, recordedRunError{err: reportErr}
+	}
+	return false, nil
 }
 
 // sendReport composes and sends the actual report to the configured recipients.
@@ -764,7 +772,7 @@ func (r *ReportReconciler) sendReport(ctx context.Context, self *runtimev1.Resou
 // It stops at the first email that fails, and returns the email channel's delivery result.
 func (r *ReportReconciler) sendEmailNotification(ctx context.Context, self *runtimev1.Resource, rep *runtimev1.Report, t time.Time, recipients []string, notificationsContent map[string]*notificationData) (bool, *runtimev1.NotificationDelivery, error) {
 	delivery := &runtimev1.NotificationDelivery{Channel: "email", RecipientCount: uint32(len(recipients))}
-	client, connector, release, err := r.C.Runtime.EmailClient(ctx, r.C.InstanceID, "")
+	client, connector, release, err := r.C.Runtime.EmailClient(ctx, r.C.InstanceID)
 	delivery.Connector = connector
 	if err != nil {
 		return false, delivery, err
@@ -799,10 +807,12 @@ func (r *ReportReconciler) sendEmailNotification(ctx context.Context, self *runt
 			AttachmentTooLarge: content.attachmentTooLarge,
 		}
 		if err := client.SendScheduledReport(opts); err != nil {
+			// The run is dirty if an email was sent, which includes this one if the server may have received it.
+			dirty := sent || email.MaybeDelivered(err)
 			if connector != "" {
-				return true, delivery, fmt.Errorf("failed to send email to %q through %q: %w", recipient, connector, err)
+				return dirty, delivery, fmt.Errorf("failed to send email to %q through %q: %w", recipient, connector, err)
 			}
-			return true, delivery, fmt.Errorf("failed to send email to %q: %w", recipient, err)
+			return dirty, delivery, fmt.Errorf("failed to send email to %q: %w", recipient, err)
 		}
 		sent = true
 		delivery.SentCount++

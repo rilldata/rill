@@ -495,6 +495,7 @@ username: %s
 password: %s
 tls_mode: none
 from: alerts@acme.com
+from_name: Acme Alerts
 `, smtpCfg["host"], smtpCfg["port"], smtpCfg["username"], password)
 	}
 
@@ -538,6 +539,7 @@ query:
     measures:
     - name: total
 renotify: true
+on_error: true
 notify:
   email:
     recipients:
@@ -570,7 +572,7 @@ notify:
 	require.Empty(t, e.Deliveries[1].ErrorMessage)
 	msgs := testruntime.MailpitMessages(t, smtpCfg)
 	require.Len(t, msgs, 1)
-	require.Equal(t, testruntime.MailpitAddress{Name: "Rill", Address: "alerts@acme.com"}, msgs[0].From)
+	require.Equal(t, testruntime.MailpitAddress{Name: "Acme Alerts", Address: "alerts@acme.com"}, msgs[0].From)
 	require.Equal(t, "user_1@example.com", msgs[0].To[0].Address)
 	require.Empty(t, msgs[0].Bcc)
 	require.Empty(t, rillSender.Emails)
@@ -592,7 +594,8 @@ notify:
 	require.Empty(t, rillSender.Emails)
 	require.EqualValues(t, 2, slackPosts.Load())
 
-	// When the Slack channel can't be set up (here, its connector isn't a notifier), its delivery shows the error instead of being reported as sent
+	// When the Slack channel can't be set up (here, its connector isn't a notifier), its delivery shows the error instead of being reported as sent,
+	// and the check is saved once, so the error notifications don't send the emails again
 	testruntime.PutFiles(t, rt, id, map[string]string{
 		"rill.yaml":             "email_connector: acme_smtp\n",
 		"connectors/slack.yaml": smtpConnector(smtpCfg["password"].(string)),
@@ -607,6 +610,7 @@ notify:
 	require.Equal(t, "slack", e.Deliveries[1].Channel)
 	require.Contains(t, e.Deliveries[1].ErrorMessage, "not a notifier")
 	require.EqualValues(t, 2, slackPosts.Load())
+	require.Len(t, testruntime.MailpitMessages(t, smtpCfg), 2)
 }
 
 func TestAlertNotifyRowsColumns(t *testing.T) {

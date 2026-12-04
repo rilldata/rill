@@ -1512,7 +1512,7 @@ _[string]_ - Password or API key to log in to the SMTP server with. Reference it
 
 ### `tls_mode`
 
-_[string]_ - How the connection is encrypted. Defaults to `tls` on port 465 and `starttls` otherwise; `none` is only meant for local test servers such as Mailpit.
+_[string]_ - How the connection is encrypted. Defaults to `tls` on port 465 and `starttls` otherwise; `none` is only allowed for local test servers such as Mailpit in Rill Developer.
 
 ### `from`
 
@@ -1520,7 +1520,7 @@ _[string]_ - Email address that emails are sent from _(required)_
 
 ### `from_name`
 
-_[string]_ - Name that emails are sent from. Defaults to "Rill".
+_[string]_ - Name that emails are sent from, such as your company's name _(required)_
 
 ```yaml
 # Example: SMTP connector for SendGrid

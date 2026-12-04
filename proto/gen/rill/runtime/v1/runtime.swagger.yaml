@@ -1126,7 +1126,7 @@ paths:
   /v1/instances/{instanceId}/connectors/test-email:
     post:
       summary: |-
-        SendTestEmail sends a test email through an SMTP connector and checks the SPF and DMARC records of its From domain.
+        SendTestEmail sends a test email through an SMTP connector and checks the DMARC record of its From domain.
         It takes a connector of the project, or the properties of one that isn't saved yet, such as the values of the add-connector form.
         It never sends through Rill's own sender.
       operationId: RuntimeService_SendTestEmail
@@ -5914,22 +5914,6 @@ definitions:
     title: Response message for RuntimeService.CreateInstance
   v1CreateTriggerResponse:
     type: object
-  v1DMARCCheck:
-    type: object
-    properties:
-      domain:
-        type: string
-        description: 'Domain the DMARC record was found for: the From domain, or its organizational domain if the From domain has none.'
-      record:
-        type: string
-        description: The DMARC record. Empty if there's none.
-      policy:
-        type: string
-        description: 'Policy for emails that fail DMARC: "none", "quarantine" or "reject". Empty if there''s no record.'
-      errorMessage:
-        type: string
-        description: Error looking up the record. Empty if the lookup succeeded or found no record.
-    description: DMARCCheck is the result of checking the DMARC record of an email's From domain.
   v1DatabaseSchemaInfo:
     type: object
     properties:
@@ -8988,24 +8972,6 @@ definitions:
       newCommitSha:
         type: string
     title: Response message for RuntimeService.RestoreGitCommit
-  v1SPFCheck:
-    type: object
-    properties:
-      record:
-        type: string
-        description: The domain's SPF record. Empty if it has none.
-      expectedInclude:
-        type: string
-        description: |-
-          SPF include that the SMTP server's provider needs, such as "sendgrid.net".
-          Empty if the provider isn't known.
-      includesExpected:
-        type: boolean
-        description: Whether the SPF record includes expected_include, directly or through the records it includes.
-      errorMessage:
-        type: string
-        description: Error looking up the record. Empty if the lookup succeeded or found no record.
-    description: SPFCheck is the result of checking the SPF record of an email's From domain.
   v1Schedule:
     type: object
     properties:
@@ -9146,11 +9112,19 @@ definitions:
         description: Why the email wasn't accepted, including the server's answer if it gave one.
       fromDomain:
         type: string
-        description: Domain of the connector's From address, which the SPF and DMARC checks are for.
-      spf:
-        $ref: '#/definitions/v1SPFCheck'
-      dmarc:
-        $ref: '#/definitions/v1DMARCCheck'
+        description: Domain of the connector's From address, which the DMARC check is for.
+      dmarcDomain:
+        type: string
+        description: 'Domain the DMARC record was found for: the From domain, or its organizational domain if the From domain has none.'
+      dmarcRecord:
+        type: string
+        description: The DMARC record. Empty if there's none.
+      dmarcPolicy:
+        type: string
+        description: 'Policy for emails that fail DMARC: "none", "quarantine" or "reject". Empty if there''s no record.'
+      dmarcErrorMessage:
+        type: string
+        description: Error looking up the DMARC record. Empty if the lookup succeeded or found no record.
     title: Response message for RuntimeService.SendTestEmail
   v1ShareConversationResponse:
     type: object

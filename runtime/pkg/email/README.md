@@ -22,14 +22,15 @@ We currently have just one template:
 
 A `Sender` delivers composed emails. The runtime and admin service send through one SMTP sender configured with `RILL_RUNTIME_EMAIL_SMTP_*` (or a console sender in development).
 Projects can also send report and alert emails through their own SMTP server with an `smtp` connector (`runtime/drivers/smtp`), which uses the same SMTP sender.
-`Runtime.EmailClient` picks the sender for a report or alert: a connector passed by the caller, else the connector named by `email_connector` in rill.yaml, else the runtime's sender.
+`Runtime.EmailClient` picks the sender for a report or alert: the connector named by `email_connector` in rill.yaml, else the runtime's sender.
 It doesn't fall back to the runtime's sender when the connector fails, and `Client.WithSender` reuses the parsed templates for the connector's sender.
 
 `SMTPOptions.TLSMode` sets how the connection is encrypted: required STARTTLS, implicit TLS, none (local test servers only), or STARTTLS when the server offers it (the default, used by Rill's own sender).
 Send errors are returned as `*SMTPError`, which names the step of the SMTP conversation that failed (connect, TLS, login, sender, recipient or data).
+`MaybeDelivered` tells from the step whether a failed email may have reached the server anyway, so a cancelled report or alert isn't retried after it may have sent emails.
 
 ## Domain checks
 
-`CheckSPF` and `CheckDMARC` look up the SPF and DMARC records of a From domain for the runtime's `SendTestEmail` API.
-`CheckSPF` follows includes and redirects up to the SPF lookup limit to see whether the domain allows the SMTP provider (`ProviderSPFInclude` maps common providers' hosts to their includes).
-DKIM can't be checked because its selector is provider-specific.
+`CheckDMARC` looks up the DMARC record of a From domain for the runtime's `SendTestEmail` API.
+SPF and DKIM aren't checked: SPF applies to the envelope sender's domain, which providers such as SES, SendGrid and Postmark set to their own, and DKIM's selector is provider-specific.
+The receiving server's verdict is in the test email's `Authentication-Results` header.

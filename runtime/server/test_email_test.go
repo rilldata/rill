@@ -32,6 +32,7 @@ username: %s
 password: %s
 tls_mode: none
 from: reports@example.com
+from_name: Acme Analytics
 `, smtpCfg["host"], smtpCfg["port"], smtpCfg["username"], smtpCfg["password"]),
 		},
 	})
@@ -46,8 +47,6 @@ from: reports@example.com
 		require.Equal(t, smtpCfg["host"], res.Host)
 		require.Empty(t, res.ErrorMessage)
 		require.Equal(t, "example.com", res.FromDomain)
-		require.NotNil(t, res.Spf)
-		require.NotNil(t, res.Dmarc)
 
 		msgs := testruntime.MailpitMessages(t, smtpCfg)
 		require.Len(t, msgs, 1)
@@ -61,8 +60,9 @@ from: reports@example.com
 			"port":     smtpCfg["port"],
 			"username": smtpCfg["username"],
 			"password": "wrong",
-			"tls_mode": "none",
-			"from":     "reports@example.com",
+			"tls_mode":  "none",
+			"from":      "reports@example.com",
+			"from_name": "Acme Analytics",
 		})
 		require.NoError(t, err)
 		res, err := srv.SendTestEmail(editorCtx, &runtimev1.SendTestEmailRequest{InstanceId: instanceID, Properties: props, To: "jane@example.com"})
@@ -81,19 +81,28 @@ from: reports@example.com
 		srv, err := server.NewServer(t.Context(), &server.Options{}, rt, zap.NewNop(), ratelimit.NewNoop(), activity.NewNoopClient())
 		require.NoError(t, err)
 		// The properties can't turn host access on.
-		props, err := structpb.NewStruct(map[string]any{
+		props := map[string]any{
 			"host":              "127.0.0.1",
 			"port":              25,
-			"tls_mode":          "none",
 			"from":              "reports@example.com",
+			"from_name":         "Acme Analytics",
 			"allow_host_access": true,
-		})
+		}
+		propsStruct, err := structpb.NewStruct(props)
 		require.NoError(t, err)
-		res, err := srv.SendTestEmail(editorCtx, &runtimev1.SendTestEmailRequest{InstanceId: instanceID, Properties: props, To: "jane@example.com"})
+		res, err := srv.SendTestEmail(editorCtx, &runtimev1.SendTestEmailRequest{InstanceId: instanceID, Properties: propsStruct, To: "jane@example.com"})
 		require.NoError(t, err)
 		require.False(t, res.Accepted)
 		require.Equal(t, "connect", res.FailedStep)
 		require.Contains(t, res.ErrorMessage, "resolves to a private address")
+
+		// Nor can they send without encryption.
+		props["tls_mode"] = "none"
+		propsStruct, err = structpb.NewStruct(props)
+		require.NoError(t, err)
+		_, err = srv.SendTestEmail(editorCtx, &runtimev1.SendTestEmailRequest{InstanceId: instanceID, Properties: propsStruct, To: "jane@example.com"})
+		require.Equal(t, codes.InvalidArgument, status.Code(err))
+		require.ErrorContains(t, err, `tls_mode "none" is only allowed for local test servers`)
 	})
 
 	t.Run("requires edit access", func(t *testing.T) {

@@ -146,23 +146,11 @@ type Handle interface {
 	// Examples: email notifier, slack notifier.
 	AsNotifier(properties map[string]any) (Notifier, error)
 
+	// AsEmailSender returns an email sender if the handle can serve as such, otherwise returns false.
+	// An email sender delivers report and alert emails through a mail server the project configures, such as an SMTP server.
+	AsEmailSender() (email.Sender, bool)
+
 	// AsMCP returns an MCPService if the handle can serve as such, otherwise returns false.
 	// An MCP service lets AI agents discover and call tools on an external MCP server.
 	AsMCP() (MCPService, bool)
-}
-
-// EmailSenderHandle is a Handle that can send report and alert emails through a mail server the project configures, such as an SMTP server.
-// Only the smtp driver implements it, so it's not part of Handle; use EmailSenderFor to look it up.
-type EmailSenderHandle interface {
-	Handle
-	AsEmailSender() email.Sender
-}
-
-// EmailSenderFor returns the email sender of a connector's handle, or an error if the connector's driver can't send emails.
-func EmailSenderFor(connector string, h Handle) (email.Sender, error) {
-	s, ok := h.(EmailSenderHandle)
-	if !ok {
-		return nil, fmt.Errorf("connector %q can't send emails: its driver is %q, not \"smtp\"", connector, h.Driver())
-	}
-	return s.AsEmailSender(), nil
 }

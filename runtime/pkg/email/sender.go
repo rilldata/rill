@@ -63,9 +63,10 @@ const (
 )
 
 const (
-	// smtpDialTimeout limits how long connecting to an SMTP server can take.
-	smtpDialTimeout = 30 * time.Second
-	// smtpTimeout limits how long sending one email can take, including its attachments.
+	// smtpConnectTimeout limits how long connecting to an SMTP server, encrypting the connection and logging in can take,
+	// so a wrong port or encryption fails fast instead of waiting for a greeting or handshake that never comes.
+	smtpConnectTimeout = 30 * time.Second
+	// smtpTimeout limits how long sending one email can take after logging in, including its attachments.
 	smtpTimeout = 5 * time.Minute
 )
 
@@ -119,6 +120,11 @@ func (s *smtpSender) Send(toEmail, toName, subject, body string, attachments []A
 	err = sendSMTP(s.ctx, s.opts, from.Address, recipients, message)
 	if err != nil && s.ctx.Err() != nil {
 		// The connection was closed because ctx is done, which is the error to report.
+		// The step is kept, since it tells whether the server may have received the email (see MaybeDelivered).
+		var smtpErr *SMTPError
+		if errors.As(err, &smtpErr) {
+			return &SMTPError{Step: smtpErr.Step, Err: s.ctx.Err()}
+		}
 		return s.ctx.Err()
 	}
 	return err
@@ -162,6 +168,13 @@ func (e *SMTPError) Error() string {
 
 func (e *SMTPError) Unwrap() error {
 	return e.Err
+}
+
+// MaybeDelivered returns true if an email whose sending failed with err may have been delivered anyway.
+// That's only ruled out if sending failed at an SMTP step before the email's content was sent.
+func MaybeDelivered(err error) bool {
+	var smtpErr *SMTPError
+	return !errors.As(err, &smtpErr) || smtpErr.Step == SMTPStepData
 }
 
 // PingSMTP checks that an SMTP server is reachable, encrypts the connection as configured and accepts the credentials, without sending an email.
@@ -216,13 +229,14 @@ func sendSMTP(ctx context.Context, opts *SMTPOptions, from string, recipients []
 }
 
 // dialSMTP connects to an SMTP server, encrypts the connection as configured (with TLS or STARTTLS) and logs in if credentials are set.
-// The connection times out after smtpTimeout, or earlier if ctx has an earlier deadline, and is closed when ctx is done.
+// Until it's logged in, the connection times out after smtpConnectTimeout, and after that, after smtpTimeout.
+// It times out earlier if ctx has an earlier deadline, and is closed when ctx is done.
 // The returned function closes the connection.
 func dialSMTP(ctx context.Context, opts *SMTPOptions) (c *smtp.Client, _ func(), err error) {
 	addr := net.JoinHostPort(opts.SMTPHost, strconv.Itoa(opts.SMTPPort))
 	tlsConfig := &tls.Config{ServerName: opts.SMTPHost, MinVersion: tls.VersionTLS12}
 
-	dial := safehttp.NewDialer(!opts.RefusePrivateAddresses, smtpDialTimeout)
+	dial := safehttp.NewDialer(!opts.RefusePrivateAddresses, smtpConnectTimeout)
 	conn, err := dial(ctx, "tcp", addr)
 	if err != nil {
 		return nil, nil, &SMTPError{Step: SMTPStepConnect, Err: err}
@@ -240,11 +254,14 @@ func dialSMTP(ctx context.Context, opts *SMTPOptions) (c *smtp.Client, _ func(),
 		}
 	}()
 
-	deadline := time.Now().Add(smtpTimeout)
-	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
-		deadline = d
+	setTimeout := func(timeout time.Duration) error {
+		deadline := time.Now().Add(timeout)
+		if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
+			deadline = d
+		}
+		return conn.SetDeadline(deadline)
 	}
-	err = conn.SetDeadline(deadline)
+	err = setTimeout(smtpConnectTimeout)
 	if err != nil {
 		return nil, nil, &SMTPError{Step: SMTPStepConnect, Err: err}
 	}
@@ -254,7 +271,7 @@ func dialSMTP(ctx context.Context, opts *SMTPOptions) (c *smtp.Client, _ func(),
 		tlsConn := tls.Client(conn, tlsConfig)
 		err = tlsConn.HandshakeContext(ctx)
 		if err != nil {
-			return nil, nil, &SMTPError{Step: SMTPStepConnect, Err: err}
+			return nil, nil, &SMTPError{Step: SMTPStepTLS, Err: err}
 		}
 		smtpConn = tlsConn
 	}
@@ -285,6 +302,10 @@ func dialSMTP(ctx context.Context, opts *SMTPOptions) (c *smtp.Client, _ func(),
 		}
 	}
 
+	err = setTimeout(smtpTimeout)
+	if err != nil {
+		return nil, nil, &SMTPError{Step: SMTPStepConnect, Err: err}
+	}
 	return c, closeConn, nil
 }
 
