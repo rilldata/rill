@@ -465,8 +465,6 @@ const metricsViewReducers = {
 
   setPivotColumns(name: string, value: PivotChipData[]) {
     updateMetricsExplorerByName(name, (exploreState) => {
-      // Rearranging a flat table's columns starts the nested table afresh
-      if (exploreState.pivot.tableMode === "flat") lastNestLayouts.delete(name);
       exploreState.pivot.rowPage = 1;
       exploreState.pivot.activeCell = null;
 

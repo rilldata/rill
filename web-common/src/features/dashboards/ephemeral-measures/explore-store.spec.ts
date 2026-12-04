@@ -191,6 +191,28 @@ describe("metricsExplorerStore ephemeral measures", () => {
         expect(pivot().columns).toEqual([domain]);
       });
 
+      it.each([
+        ["on rows", [publisher, profit, impressions], [domain]],
+        ["on columns", [publisher], [domain, profit, impressions]],
+      ])(
+        "keeps the measures %s when a field is added to the flat table",
+        (_, rows, columns) => {
+          metricsExplorerStore.createPivot(AD_BIDS_EXPLORE_NAME, rows, columns);
+          metricsExplorerStore.setPivotFlat(AD_BIDS_EXPLORE_NAME, true);
+          // As the "+" menu and the tag rows add a field to a flat table
+          metricsExplorerStore.setPivotColumns(AD_BIDS_EXPLORE_NAME, [
+            ...pivot().columns,
+            bidPrice,
+          ]);
+          metricsExplorerStore.setPivotFlat(AD_BIDS_EXPLORE_NAME, false);
+          const onRows = rows.length > 1;
+          expect(pivot().rows).toEqual(onRows ? [...rows, bidPrice] : rows);
+          expect(pivot().columns).toEqual(
+            onRows ? columns : [...columns, bidPrice],
+          );
+        },
+      );
+
       it("remembers the nested layout of each Explore", () => {
         const other = `${AD_BIDS_EXPLORE_NAME}_other`;
         metricsExplorerStore.init(
