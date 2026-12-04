@@ -12,6 +12,8 @@ import (
 
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 	"github.com/rilldata/rill/runtime"
+	"github.com/rilldata/rill/runtime/pkg/conditionalformat"
+	"github.com/rilldata/rill/runtime/pkg/driverutil"
 	"github.com/rilldata/rill/runtime/pkg/expressionpb"
 	"github.com/rilldata/rill/runtime/queries"
 	"github.com/rilldata/rill/runtime/testruntime"
@@ -1643,6 +1645,57 @@ func TestMetricsViewsAggregation_export_xlsx_conditional_formats(t *testing.T) {
 		})
 	}
 
+	// A pivot of two measures repeats each measure every other column, so a format on one of them has a range per pivoted value:
+	// 2,136 hours here. The formats of an export get at most driverutil.MaxXLSXFormatRanges ranges between them, in their order,
+	// and the rest are left out: a viewer's 1,000 formats add 46 rules, rather than 1,000 that each cost the square of their ranges.
+	viewer := &runtime.SecurityClaims{UserID: "viewer", Permissions: []runtime.Permission{runtime.ReadMetrics}}
+	wide := func(formats int) ([]byte, time.Duration) {
+		req := &runtimev1.MetricsViewAggregationRequest{
+			InstanceId:  instanceID,
+			MetricsView: "ad_bids_metrics",
+			Dimensions:  []*runtimev1.MetricsViewAggregationDimension{{Name: "pub"}, {Name: "timestamp", TimeGrain: runtimev1.TimeGrain_TIME_GRAIN_HOUR}},
+			Measures:    []*runtimev1.MetricsViewAggregationMeasure{{Name: "measure_0"}, {Name: "measure_1"}},
+			Sort:        []*runtimev1.MetricsViewAggregationSort{{Name: "pub"}},
+			PivotOn:     []string{"timestamp"},
+		}
+		for range formats {
+			req.ConditionalFormats = append(req.ConditionalFormats, &runtimev1.MetricsViewAggregationConditionalFormat{Measure: "measure_0", Format: colorScale})
+		}
+		q, err := queries.ProtoToExportQuery(&runtimev1.Query{Query: &runtimev1.Query_MetricsViewAggregationRequest{MetricsViewAggregationRequest: req}}, viewer, 0, nil)
+		require.NoError(t, err)
+		var buf bytes.Buffer
+		start := time.Now()
+		err = q.Export(t.Context(), rt, instanceID, &buf, &runtime.ExportOptions{
+			Format:       runtimev1.ExportFormat_EXPORT_FORMAT_XLSX,
+			PreWriteHook: func(string) error { return nil },
+		})
+		require.NoError(t, err)
+		return buf.Bytes(), time.Since(start)
+	}
+	// The faster of two runs, so a pause in one of them doesn't decide the outcome.
+	best := func(formats int) ([]byte, time.Duration) {
+		file, first := wide(formats)
+		_, second := wide(formats)
+		return file, min(first, second)
+	}
+	_, one := best(1)
+	file, many := best(conditionalformat.MaxFormats)
+	require.Less(t, many, 4*one, "one format: %s; %d formats: %s", one, conditionalformat.MaxFormats, many)
+	f, err := excelize.OpenReader(bytes.NewReader(file))
+	require.NoError(t, err)
+	rows, err := f.GetRows("Sheet1")
+	require.NoError(t, err)
+	hours := (len(rows[0]) - 1) / 2
+	require.Equal(t, 2136, hours)
+	cfs, err := f.GetConditionalFormats("Sheet1")
+	require.NoError(t, err)
+	require.Len(t, cfs, 1)
+	for sqref, rules := range cfs {
+		require.Equal(t, hours, strings.Count(sqref, " ")+1)
+		require.Len(t, rules, driverutil.MaxXLSXFormatRanges/hours)
+	}
+	require.NoError(t, f.Close())
+
 	// Invalid formats fail an XLSX export before the query runs, and other formats ignore them.
 	q := &queries.MetricsViewAggregation{
 		MetricsViewName: "ad_bids_metrics",
@@ -1654,7 +1707,7 @@ func TestMetricsViewsAggregation_export_xlsx_conditional_formats(t *testing.T) {
 		}},
 		SecurityClaims: testClaims(),
 	}
-	err := q.Export(t.Context(), rt, instanceID, &bytes.Buffer{}, &runtime.ExportOptions{
+	err = q.Export(t.Context(), rt, instanceID, &bytes.Buffer{}, &runtime.ExportOptions{
 		Format:       runtimev1.ExportFormat_EXPORT_FORMAT_XLSX,
 		PreWriteHook: func(string) error { return nil },
 	})

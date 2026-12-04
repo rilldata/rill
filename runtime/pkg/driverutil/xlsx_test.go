@@ -35,7 +35,7 @@ func TestWriteXLSXConditionalFormats(t *testing.T) {
 		defer res.Close()
 		var buf bytes.Buffer
 		start := time.Now()
-		require.NoError(t, driverutil.ResultToFile(res, &buf, drivers.FileFormatXLSX, nil, formats))
+		require.NoError(t, driverutil.ResultToFile(res, &buf, drivers.FileFormatXLSX, nil, formats, zap.NewNop()))
 		return buf.Bytes(), time.Since(start)
 	}
 	scale := &runtimev1.ExportConditionalFormat{Format: &runtimev1.ExportConditionalFormat_ColorScale{ColorScale: &runtimev1.ExportColorScale{MinColor: "#ffffff", MaxColor: "#638ec6"}}}
