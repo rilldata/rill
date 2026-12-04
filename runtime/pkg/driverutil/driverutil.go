@@ -251,7 +251,8 @@ func writeXLSX(res *drivers.Result, fw io.Writer, headers []string, conditionalF
 		if len(formatRuns) < len(conditionalFormats) {
 			logger.Warn("xlsx export: left out conditional formats past the range limit",
 				zap.Int("formats", len(conditionalFormats)),
-				zap.Int("formats_applied", len(formatRuns)),
+				zap.Int("formats_retained", len(formatRuns)),
+				zap.Int("formats_omitted", len(conditionalFormats)-len(formatRuns)),
 				zap.Int("max_ranges", MaxXLSXFormatRanges))
 		}
 		for i, runs := range formatRuns {
