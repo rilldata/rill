@@ -338,9 +338,9 @@ Bound values must be literals: strings, numbers or booleans. Params that have a 
 
 ## Move a Large Chart Out of the Canvas File
 
-Rill doesn't parse a project file larger than 128 KB, and reports it with an error such as `size 136050 bytes exceeds max size of 131072 bytes`. The limit applies to each file on its own. A canvas file reaches it when its widgets carry a lot of YAML, most often inline `custom_chart` widgets with long Vega-Lite specs.
+Rill reports a parse error when a resource YAML or SQL file is larger than 512 KB, with a message such as `size 540672 bytes exceeds max size of 524288 bytes`. The limit applies to each resource file on its own. A canvas file reaches it when its widgets carry a lot of YAML, most often inline `custom_chart` widgets with long Vega-Lite specs.
 
-A component file is the way around it. Moving a chart into its own file takes the chart's YAML out of the canvas file, which keeps only a reference, and the component file has a 128 KB limit of its own.
+A component file is the way around it. Moving a chart into its own file takes the chart's YAML out of the canvas file, which keeps only a reference, and the component file has a 512 KB limit of its own.
 
 Create a file under `viz/` with `type: component`, and move the widget's `custom_chart` block into it unchanged:
 
@@ -401,7 +401,7 @@ A few things to know:
 
 - A component that declares params runs one query. A chart that reads several datasets, such as `query1` and `query2`, has to stay without params.
 - The preview in the component file's editor runs only the first query, so a chart that also reads `query2` looks incomplete there. The canvas draws it in full.
-- A component file that is itself larger than 128 KB fails the same way. Keep data out of the spec: read it from the query rather than inlining `values`.
+- A component file that is itself larger than 512 KB fails the same way. Keep data out of the spec: read it from the query rather than inlining `values`.
 - [Personal canvases](/developers/embed/iframe#personal-canvases-in-embeds) can't reference component files. Every widget on a personal canvas is defined inline.
 
 ## Limits
