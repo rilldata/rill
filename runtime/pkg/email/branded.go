@@ -77,11 +77,28 @@ type brandedLayout struct {
 	TextColor       template.CSS
 	PrimaryColor    template.CSS
 	ButtonTextColor template.CSS
-	Logo            template.HTML
+	Logo            *brandedLogo
 	Title           string
 	Body            template.HTML
 	Footer          template.HTML
-	BottomLine      template.HTML
+	// Kind ("report" or "alert"), ScheduledLine and the links make up the line under the footer.
+	Kind            string
+	ScheduledLine   string
+	UnsubscribeLink string
+	EditLink        string
+}
+
+// brandedLogo is the logo in the header of a branded email, fit in the maximum size.
+type brandedLogo struct {
+	// ContentID is the inline image's content ID. If it's empty, the logo is the image at URL.
+	ContentID string
+	URL       string
+	Alt       string
+	Link      string
+	// Width is zero if the size of the image is unknown, and then only the height is set.
+	Width    int
+	Height   int
+	MaxWidth int
 }
 
 type brandedReportData struct {
@@ -127,36 +144,33 @@ func newBrandedEmail(t *Template, kind, defaultTitle, unsubscribeLink, editLink 
 	e.layout.ButtonTextColor = template.CSS(ButtonTextColor(primary))                              // #nosec G203 // Normalized hex color
 
 	if t.Logo != nil {
-		e.layout.Logo, e.inlineImages = brandedLogo(t.Logo)
+		e.layout.Logo, e.inlineImages = newBrandedLogo(t.Logo)
 	}
 
 	e.layout.Title = truncateChars(cmp.Or(strings.TrimSpace(t.Title), defaultTitle), brandedTitleMaxChars)
 	e.layout.Body, e.bodyText = RenderMarkdown(t.Body, primary)
 	e.layout.Footer, e.footerText = RenderMarkdown(t.Footer, string(e.layout.TextColor))
 
-	var line, text strings.Builder
-	var scheduled string
+	e.layout.Kind = kind
 	if t.ScheduledBy != "" {
 		verb := "scheduled this report"
 		if kind == "alert" {
 			verb = "set up this alert"
 		}
-		scheduled = fmt.Sprintf("%s %s for you.", t.ScheduledBy, verb)
+		e.layout.ScheduledLine = fmt.Sprintf("%s %s for you.", t.ScheduledBy, verb)
 	} else {
-		scheduled = fmt.Sprintf("You're receiving this email because you're subscribed to this %s.", kind)
+		e.layout.ScheduledLine = fmt.Sprintf("You're receiving this email because you're subscribed to this %s.", kind)
 	}
-	line.WriteString(html.EscapeString(scheduled))
-	text.WriteString(scheduled)
-	linkStyle := fmt.Sprintf("color:%s;text-decoration:underline;", e.layout.TextColor)
+	e.layout.UnsubscribeLink = unsubscribeLink
+	e.layout.EditLink = editLink
+	var text strings.Builder
+	text.WriteString(e.layout.ScheduledLine)
 	if unsubscribeLink != "" {
-		fmt.Fprintf(&line, ` <a href="%s" style="%s">Unsubscribe</a>`, html.EscapeString(unsubscribeLink), linkStyle)
 		fmt.Fprintf(&text, "\nUnsubscribe: %s", unsubscribeLink)
 	}
 	if editLink != "" {
-		fmt.Fprintf(&line, ` · <a href="%s" style="%s">Edit this %s</a>`, html.EscapeString(editLink), linkStyle, kind)
 		fmt.Fprintf(&text, "\nEdit this %s: %s", kind, editLink)
 	}
-	e.layout.BottomLine = template.HTML(line.String()) // #nosec G203 // Built from escaped values
 	e.bottomText = text.String()
 	return e
 }
@@ -302,41 +316,27 @@ func (c *Client) sendBrandedAlert(opts *AlertStatus, subject, openLink string) e
 	return c.Sender.Send(msg)
 }
 
-// brandedLogo returns the HTML of the logo, and the inline image to embed in the email if it's a file.
-func brandedLogo(l *Logo) (template.HTML, []InlineImage) {
-	var src string
+// newBrandedLogo returns the logo of the layout, and the inline image to embed in the email if it's a file.
+func newBrandedLogo(l *Logo) (*brandedLogo, []InlineImage) {
+	logo := &brandedLogo{Alt: l.Alt, Link: l.Link, Height: brandedLogoMaxHeight, MaxWidth: brandedLogoMaxWidth}
 	var images []InlineImage
 	switch {
 	case l.Image != nil:
-		src = "cid:" + l.Image.ContentID
+		logo.ContentID = l.Image.ContentID
 		images = append(images, *l.Image)
 	case l.URL != "":
-		src = l.URL
+		logo.URL = l.URL
 	default:
-		return "", nil
+		return nil, nil
 	}
 
-	// Fit the logo in the maximum size, keeping its aspect ratio. If its size is unknown, only its height is set.
-	width, height := 0, brandedLogoMaxHeight
+	// Fit the logo in the maximum size, keeping its aspect ratio.
 	if l.Width > 0 && l.Height > 0 {
 		scale := min(1, float64(brandedLogoMaxWidth)/float64(l.Width), float64(brandedLogoMaxHeight)/float64(l.Height))
-		width = max(1, int(float64(l.Width)*scale))
-		height = max(1, int(float64(l.Height)*scale))
+		logo.Width = max(1, int(float64(l.Width)*scale))
+		logo.Height = max(1, int(float64(l.Height)*scale))
 	}
-	var b strings.Builder
-	if l.Link != "" {
-		fmt.Fprintf(&b, `<a href="%s" style="text-decoration:none;">`, html.EscapeString(l.Link))
-	}
-	fmt.Fprintf(&b, `<img src="%s" alt="%s" height="%d" `, html.EscapeString(src), html.EscapeString(l.Alt), height)
-	if width > 0 {
-		fmt.Fprintf(&b, `width="%d" style="display:block;border:0;outline:none;height:%dpx;width:%dpx;" />`, width, height, width)
-	} else {
-		fmt.Fprintf(&b, `style="display:block;border:0;outline:none;height:%dpx;width:auto;max-width:%dpx;" />`, height, brandedLogoMaxWidth)
-	}
-	if l.Link != "" {
-		b.WriteString("</a>")
-	}
-	return template.HTML(b.String()), images // #nosec G203 // Built from escaped values
+	return logo, images
 }
 
 // brandColor returns the normalized hex color c, or def if c is empty or invalid.

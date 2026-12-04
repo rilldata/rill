@@ -99,7 +99,7 @@
                   <tbody>
                     <tr>
                       <td align="left" style="font-size:0px;padding:0 24px;word-break:break-word;">
-                        <div style="font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-size:16px;line-height:1.5;text-align:left;color:#000000;">{{ .Logo }}</div>
+                        <div style="font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-size:16px;line-height:1.5;text-align:left;color:#000000;">{{ with .Logo }}{{ if .Link }}<a href="{{ .Link }}" style="text-decoration:none;">{{ end }}{{ if .Width }}<img src="{{ if .ContentID }}cid:{{ .ContentID }}{{ else }}{{ .URL }}{{ end }}" alt="{{ .Alt }}" height="{{ .Height }}" width="{{ .Width }}" style="display:block;border:0;outline:none;height:{{ .Height }}px;width:{{ .Width }}px;" />{{ else }}<img src="{{ if .ContentID }}cid:{{ .ContentID }}{{ else }}{{ .URL }}{{ end }}" alt="{{ .Alt }}" height="{{ .Height }}" style="display:block;border:0;outline:none;height:{{ .Height }}px;width:auto;max-width:{{ .MaxWidth }}px;" />{{ end }}{{ if .Link }}</a>{{ end }}{{ end }}</div>
                       </td>
                     </tr>
                   </tbody>
@@ -251,7 +251,7 @@
                     {{ end }}
                     <tr>
                       <td align="left" style="font-size:0px;padding:0 24px;word-break:break-word;">
-                        <div style="font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-size:12px;line-height:1.5;text-align:left;color:{{ .TextColor }};">{{ .BottomLine }}</div>
+                        <div style="font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-size:12px;line-height:1.5;text-align:left;color:{{ .TextColor }};">{{ .ScheduledLine }}{{ if .UnsubscribeLink }} <a href="{{ .UnsubscribeLink }}" style="color:{{ .TextColor }};text-decoration:underline;">Unsubscribe</a>{{ end }}{{ if .EditLink }} · <a href="{{ .EditLink }}" style="color:{{ .TextColor }};text-decoration:underline;">Edit this {{ .Kind }}</a>{{ end }}</div>
                       </td>
                     </tr>
                   </tbody>

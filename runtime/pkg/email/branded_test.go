@@ -111,7 +111,12 @@ func TestBranded(t *testing.T) {
 			UnsubscribeLink: "https://ui.rilldata.com/acme/spend/-/alerts/spend_spike/unsubscribe",
 		},
 		"alert_recovered": {
-			Template:        alertTemplate(),
+			// A logo at a URL, without a link or a known size
+			Template: func() *Template {
+				t := alertTemplate()
+				t.Logo = &Logo{URL: "https://acme.com/logo.png", Alt: "Acme Media"}
+				return t
+			}(),
 			DisplayName:     "Spend spike",
 			ExecutionTime:   runTime,
 			Status:          runtimev1.AssertionStatus_ASSERTION_STATUS_PASS,
@@ -159,7 +164,7 @@ func requireBrandedEmail(t *testing.T, name string, tmpl *Template, got TestEmai
 	if tmpl.Subject != "" {
 		require.Equal(t, tmpl.Subject, got.Subject)
 	}
-	if tmpl.Logo != nil {
+	if tmpl.Logo != nil && tmpl.Logo.Image != nil {
 		require.Equal(t, []InlineImage{*tmpl.Logo.Image}, got.InlineImages)
 	} else {
 		require.Empty(t, got.InlineImages)

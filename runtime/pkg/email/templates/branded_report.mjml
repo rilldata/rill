@@ -14,7 +14,7 @@
     <mj-raw>{{ if .Logo }}</mj-raw>
     <mj-section background-color="{{ .HeaderColor }}" padding="16px 0">
       <mj-column>
-        <mj-text padding="0 24px">{{ .Logo }}</mj-text>
+        <mj-text padding="0 24px">{{ with .Logo }}{{ if .Link }}<a href="{{ .Link }}" style="text-decoration:none;">{{ end }}{{ if .Width }}<img src="{{ if .ContentID }}cid:{{ .ContentID }}{{ else }}{{ .URL }}{{ end }}" alt="{{ .Alt }}" height="{{ .Height }}" width="{{ .Width }}" style="display:block;border:0;outline:none;height:{{ .Height }}px;width:{{ .Width }}px;" />{{ else }}<img src="{{ if .ContentID }}cid:{{ .ContentID }}{{ else }}{{ .URL }}{{ end }}" alt="{{ .Alt }}" height="{{ .Height }}" style="display:block;border:0;outline:none;height:{{ .Height }}px;width:auto;max-width:{{ .MaxWidth }}px;" />{{ end }}{{ if .Link }}</a>{{ end }}{{ end }}</mj-text>
       </mj-column>
     </mj-section>
     <mj-raw>{{ end }}</mj-raw>
@@ -54,7 +54,7 @@
         <mj-raw>{{ if .Footer }}</mj-raw>
         <mj-text color="{{ .TextColor }}" font-size="13px">{{ .Footer }}</mj-text>
         <mj-raw>{{ end }}</mj-raw>
-        <mj-text color="{{ .TextColor }}" font-size="12px">{{ .BottomLine }}</mj-text>
+        <mj-text color="{{ .TextColor }}" font-size="12px">{{ .ScheduledLine }}{{ if .UnsubscribeLink }} <a href="{{ .UnsubscribeLink }}" style="color:{{ .TextColor }};text-decoration:underline;">Unsubscribe</a>{{ end }}{{ if .EditLink }} · <a href="{{ .EditLink }}" style="color:{{ .TextColor }};text-decoration:underline;">Edit this {{ .Kind }}</a>{{ end }}</mj-text>
       </mj-column>
     </mj-section>
   </mj-body>
