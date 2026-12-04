@@ -459,11 +459,11 @@ func (s *Server) EditReport(ctx context.Context, req *adminv1.EditReportRequest)
 		return nil, err
 	}
 
-	spec, err := s.admin.LookupReport(ctx, depl, req.Name)
+	specAnnotations, err := s.managedAnnotations(ctx, proj, depl, runtime.ResourceKindReport, req.Name)
 	if err != nil {
 		return nil, fmt.Errorf("could not get report: %w", err)
 	}
-	annotations := parseReportAnnotations(spec.Annotations)
+	annotations := parseReportAnnotations(specAnnotations)
 
 	if !annotations.AdminManaged {
 		return nil, status.Error(codes.FailedPrecondition, "can't edit report because it was not created from the UI")
@@ -632,7 +632,9 @@ func (s *Server) UnsubscribeReport(ctx context.Context, req *adminv1.Unsubscribe
 		return nil, status.Error(codes.FailedPrecondition, "user is not subscribed to report")
 	}
 
-	if len(report.Notify.Email.Recipients) == 0 && len(report.Notify.Slack.Users) == 0 && len(report.Notify.Slack.Channels) == 0 && len(report.Notify.Slack.Webhooks) == 0 {
+	// Without recipients left, the report is deleted.
+	deleted := len(report.Notify.Email.Recipients) == 0 && len(report.Notify.Slack.Users) == 0 && len(report.Notify.Slack.Channels) == 0 && len(report.Notify.Slack.Webhooks) == 0
+	if deleted {
 		err = s.admin.DB.UpdateVirtualFileDeleted(ctx, proj.ID, "prod", virtualFilePathForManagedReport(req.Name))
 		if err != nil {
 			return nil, fmt.Errorf("failed to update virtual file: %w", err)
@@ -656,7 +658,11 @@ func (s *Server) UnsubscribeReport(ctx context.Context, req *adminv1.Unsubscribe
 		}
 	}
 
-	err = s.admin.TriggerParserAndAwaitResource(ctx, depl, req.Name, runtime.ResourceKindReport)
+	if deleted {
+		err = s.admin.TriggerParserAndAwaitResourceDeleted(ctx, depl, req.Name, runtime.ResourceKindReport)
+	} else {
+		err = s.admin.TriggerParserAndAwaitResource(ctx, depl, req.Name, runtime.ResourceKindReport)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("failed to reconcile report: %w", err)
 	}
@@ -691,11 +697,11 @@ func (s *Server) DeleteReport(ctx context.Context, req *adminv1.DeleteReportRequ
 		return nil, err
 	}
 
-	spec, err := s.admin.LookupReport(ctx, depl, req.Name)
+	specAnnotations, err := s.managedAnnotations(ctx, proj, depl, runtime.ResourceKindReport, req.Name)
 	if err != nil {
 		return nil, fmt.Errorf("could not get report: %w", err)
 	}
-	annotations := parseReportAnnotations(spec.Annotations)
+	annotations := parseReportAnnotations(specAnnotations)
 
 	if !annotations.AdminManaged {
 		return nil, status.Error(codes.FailedPrecondition, "can't edit report because it was not created from the UI")
@@ -745,11 +751,11 @@ func (s *Server) DeleteReportForUser(ctx context.Context, req *adminv1.DeleteRep
 		return nil, err
 	}
 
-	spec, err := s.admin.LookupReport(ctx, depl, req.Name)
+	specAnnotations, err := s.managedAnnotations(ctx, proj, depl, runtime.ResourceKindReport, req.Name)
 	if err != nil {
 		return nil, fmt.Errorf("could not get report: %w", err)
 	}
-	annotations := parseReportAnnotations(spec.Annotations)
+	annotations := parseReportAnnotations(specAnnotations)
 	if !annotations.AdminManaged || annotations.AdminOwnerUserID != user.ID {
 		return nil, status.Error(codes.PermissionDenied, "can only delete reports the user owns")
 	}
@@ -769,7 +775,7 @@ func (s *Server) deleteManagedReport(ctx context.Context, proj *database.Project
 		return fmt.Errorf("failed to delete virtual file: %w", err)
 	}
 
-	err = s.admin.TriggerParserAndAwaitResource(ctx, depl, name, runtime.ResourceKindReport)
+	err = s.admin.TriggerParserAndAwaitResourceDeleted(ctx, depl, name, runtime.ResourceKindReport)
 	if err != nil {
 		return fmt.Errorf("failed to reconcile report: %w", err)
 	}
@@ -1225,6 +1231,58 @@ type embedOwnerInfo struct {
 // isOwnerEmail returns true if the recipient is the creator's saved email.
 func (i *embedOwnerInfo) isOwnerEmail(recipient string) bool {
 	return i.ownerEmail != "" && strings.EqualFold(recipient, i.ownerEmail)
+}
+
+// managedAnnotations returns the annotations of the alert or report with the given kind and name,
+// for the handlers that edit or delete alerts and reports created from the UI, the API or the AI.
+// It reads them from the runtime's catalog.
+// If the catalog doesn't have the resource, it reads them from the virtual file the admin service stored for it,
+// so that its owner can still delete or replace it when the runtime rejected the file
+// (for example, a file stored before this service checked resolvers).
+// It returns the catalog's NotFound error if there is no stored file either.
+func (s *Server) managedAnnotations(ctx context.Context, proj *database.Project, depl *database.Deployment, kind, name string) (map[string]string, error) {
+	var annotations map[string]string
+	var path string
+	var err error
+	switch kind {
+	case runtime.ResourceKindAlert:
+		var spec *runtimev1.AlertSpec
+		spec, err = s.admin.LookupAlert(ctx, depl, name)
+		if err == nil {
+			annotations = spec.Annotations
+		}
+		path = virtualFilePathForManagedAlert(name)
+	case runtime.ResourceKindReport:
+		var spec *runtimev1.ReportSpec
+		spec, err = s.admin.LookupReport(ctx, depl, name)
+		if err == nil {
+			annotations = spec.Annotations
+		}
+		path = virtualFilePathForManagedReport(name)
+	default:
+		return nil, fmt.Errorf("unexpected resource kind %q", kind)
+	}
+	if status.Code(err) != codes.NotFound {
+		return annotations, err
+	}
+
+	vf, vfErr := s.admin.DB.FindVirtualFile(ctx, proj.ID, "prod", path)
+	if vfErr != nil {
+		if errors.Is(vfErr, database.ErrNotFound) {
+			return nil, err
+		}
+		return nil, vfErr
+	}
+	if vf.Deleted {
+		return nil, err
+	}
+	var res struct {
+		Annotations map[string]string `yaml:"annotations"`
+	}
+	if err := yaml.Unmarshal(vf.Data, &res); err != nil {
+		return nil, fmt.Errorf("failed to parse virtual file %q: %w", path, err)
+	}
+	return res.Annotations, nil
 }
 
 // embedCreatedInfo returns info about the admin-managed report or alert in the virtual file at path if it was created from an embed, or nil otherwise.

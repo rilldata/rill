@@ -497,6 +497,17 @@ func (s *Service) TriggerParser(ctx context.Context, depl *database.Deployment) 
 
 // TriggerParserAndAwaitResource triggers the parser and polls the runtime until the given resource's spec version has been updated (or ctx is canceled).
 func (s *Service) TriggerParserAndAwaitResource(ctx context.Context, depl *database.Deployment, name, kind string) error {
+	return s.triggerParserAndAwait(ctx, depl, name, kind, false)
+}
+
+// TriggerParserAndAwaitResourceDeleted triggers the parser and polls the runtime until the given resource no longer exists (or ctx is canceled).
+// It also succeeds when the resource didn't exist to begin with, for example because the runtime rejected its file.
+func (s *Service) TriggerParserAndAwaitResourceDeleted(ctx context.Context, depl *database.Deployment, name, kind string) error {
+	return s.triggerParserAndAwait(ctx, depl, name, kind, true)
+}
+
+// triggerParserAndAwait implements TriggerParserAndAwaitResource and, if deleted is true, TriggerParserAndAwaitResourceDeleted.
+func (s *Service) triggerParserAndAwait(ctx context.Context, depl *database.Deployment, name, kind string, deleted bool) error {
 	rt, err := s.OpenRuntimeClient(depl)
 	if err != nil {
 		return err
@@ -544,11 +555,15 @@ func (s *Service) TriggerParserAndAwaitResource(ctx context.Context, depl *datab
 			if s, ok := status.FromError(err); !ok || s.Code() != codes.NotFound {
 				return fmt.Errorf("failed to poll for resource: %w", err)
 			}
-			if oldSpecVersion != nil {
-				// Success - previously the resource was found, now we cannot find it anymore
+			if deleted || oldSpecVersion != nil {
+				// Success - the resource doesn't exist (anymore)
 				return nil
 			}
 			// Continue polling
+			continue
+		}
+		if deleted {
+			// Continue polling until the parser removes the resource
 			continue
 		}
 		if oldSpecVersion == nil {

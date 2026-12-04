@@ -2,9 +2,12 @@ package server_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -22,6 +25,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/structpb"
+	"gopkg.in/yaml.v3"
 )
 
 // TestAlertsAndReportsForUser tests creating and deleting alerts and reports for a user through a runtime's admin service, as the AI tools do.
@@ -230,6 +234,78 @@ func TestAlertsAndReportsForUser(t *testing.T) {
 			require.NoError(t, do(reportOpts()), call)
 		}
 	})
+	t.Run("deletes or replaces alerts and reports the runtime rejected", func(t *testing.T) {
+		// storeResolver overwrites the stored file of an alert or report with resolver data, keeping its annotations,
+		// like an admin service that didn't check resolvers could store it.
+		storeResolver := func(path string, data map[string]any) {
+			vf, err := f.fix.Admin.DB.FindVirtualFile(ctx, f.proj.ID, "prod", path)
+			require.NoError(t, err)
+			var doc map[string]any
+			require.NoError(t, yaml.Unmarshal(vf.Data, &doc))
+			delete(doc, "query")
+			doc["data"] = data
+			b, err := yaml.Marshal(doc)
+			require.NoError(t, err)
+			require.NoError(t, f.fix.Admin.DB.UpsertVirtualFile(ctx, &database.InsertVirtualFileOptions{ProjectID: f.proj.ID, Environment: "prod", Path: path, Data: b}))
+		}
+		// awaitRejected waits until the runtime rejects the file at path and removes its resource from the catalog.
+		awaitRejected := func(kind, name, path string) {
+			require.Eventually(t, func() bool {
+				ctrl, err := f.fix.Runtime.Controller(ctx, f.instance.ID)
+				if err != nil {
+					return false
+				}
+				if _, err := ctrl.Get(ctx, &runtimev1.ResourceName{Kind: kind, Name: name}, false); !errors.Is(err, drivers.ErrResourceNotFound) {
+					return false
+				}
+				pp, err := ctrl.Get(ctx, runtime.GlobalProjectParserName, false)
+				if err != nil {
+					return false
+				}
+				return slices.ContainsFunc(pp.GetProjectParser().State.ParseErrors, func(pe *runtimev1.ParseError) bool {
+					return pe.FilePath == "/"+drivers.VirtualFilesDir+"/"+path && strings.Contains(pe.Message, `can only use "query" or the "ai" resolver`)
+				})
+			}, 30*time.Second, 100*time.Millisecond)
+		}
+		glob := map[string]any{"glob": map[string]any{"path": "file://*.csv", "transform_sql": "SELECT * FROM bar"}}
+
+		// The owner replaces a rejected alert, then deletes it once it's rejected again.
+		alert, err := f.viewer.CreateAlert(ctx, &adminv1.CreateAlertRequest{Org: f.org, Project: f.project, Options: alertOpts()})
+		require.NoError(t, err)
+		alertPath := "alerts/" + alert.Name + ".yaml"
+		storeResolver(alertPath, glob)
+		awaitRejected(runtime.ResourceKindAlert, alert.Name, alertPath)
+		_, err = f.viewer.EditAlert(ctx, &adminv1.EditAlertRequest{Org: f.org, Project: f.project, Name: alert.Name, Options: alertOpts()})
+		require.NoError(t, err)
+		require.Equal(t, "legacy_metrics", testruntime.GetResource(t, f.fix.Runtime, f.instance.ID, runtime.ResourceKindAlert, alert.Name).GetAlert().Spec.Resolver)
+		storeResolver(alertPath, glob)
+		awaitRejected(runtime.ResourceKindAlert, alert.Name, alertPath)
+		_, err = f.viewer.DeleteAlert(ctx, &adminv1.DeleteAlertRequest{Org: f.org, Project: f.project, Name: alert.Name})
+		require.NoError(t, err)
+		vf, err := f.fix.Admin.DB.FindVirtualFile(ctx, f.proj.ID, "prod", alertPath)
+		require.NoError(t, err)
+		require.True(t, vf.Deleted)
+
+		// Only the owner (or a user who manages reports) can delete a rejected report.
+		report, err := f.viewer.CreateReport(ctx, &adminv1.CreateReportRequest{Org: f.org, Project: f.project, Options: &adminv1.ReportOptions{
+			DisplayName:     "Weekly revenue",
+			RefreshCron:     "0 9 * * 1",
+			QueryName:       "MetricsViewAggregation",                                 // nolint:staticcheck // backwards compatibility
+			QueryArgsJson:   `{"metrics_view":"mv1","measures":[{"name":"revenue"}]}`, // nolint:staticcheck // backwards compatibility
+			ExportFormat:    runtimev1.ExportFormat_EXPORT_FORMAT_CSV,
+			EmailRecipients: []string{f.viewerUser.Email},
+		}})
+		require.NoError(t, err)
+		reportPath := "reports/" + report.Name + ".yaml"
+		storeResolver(reportPath, map[string]any{"sql": "SELECT * FROM bar"})
+		awaitRejected(runtime.ResourceKindReport, report.Name, reportPath)
+		require.Equal(t, codes.PermissionDenied, status.Code(f.adm.DeleteReportForUser(ctx, f.ownerUser.ID, report.Name)))
+		require.NoError(t, f.adm.DeleteReportForUser(ctx, f.viewerUser.ID, report.Name))
+		vf, err = f.fix.Admin.DB.FindVirtualFile(ctx, f.proj.ID, "prod", reportPath)
+		require.NoError(t, err)
+		require.True(t, vf.Deleted)
+	})
+
 }
 
 // forUserFixture is a project with a runtime instance that acts as its primary deployment, and the users of the project.
@@ -359,7 +435,7 @@ func newForUserFixture(t *testing.T) *forUserFixture {
 	}
 }
 
-// mirrorVirtualFiles copies a project's virtual files to a runtime instance's repo directory until ctx is done,
+// mirrorVirtualFiles copies a project's virtual files to the drivers.VirtualFilesDir directory of a runtime instance's repo until ctx is done,
 // like the repo of a deployed runtime syncs them when the admin service triggers its project parser.
 // The copy can lose the race with that trigger, so it triggers the parser itself a second after a change:
 // late enough for the admin service to have looked up the resource it awaits, so it sees the change.
@@ -371,7 +447,7 @@ func mirrorVirtualFiles(ctx context.Context, db database.DB, projectID string, r
 		}
 		changed := false
 		for _, vf := range files {
-			path := filepath.Join(repoDir, vf.Path)
+			path := filepath.Join(repoDir, drivers.VirtualFilesDir, vf.Path)
 			data, err := os.ReadFile(path)
 			exists := err == nil
 			switch {

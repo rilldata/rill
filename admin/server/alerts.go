@@ -344,11 +344,11 @@ func (s *Server) EditAlert(ctx context.Context, req *adminv1.EditAlertRequest) (
 		return nil, err
 	}
 
-	spec, err := s.admin.LookupAlert(ctx, depl, req.Name)
+	specAnnotations, err := s.managedAnnotations(ctx, proj, depl, runtime.ResourceKindAlert, req.Name)
 	if err != nil {
 		return nil, fmt.Errorf("could not get alert: %w", err)
 	}
-	annotations := parseAlertAnnotations(spec.Annotations)
+	annotations := parseAlertAnnotations(specAnnotations)
 
 	if !annotations.AdminManaged {
 		return nil, status.Error(codes.FailedPrecondition, "can't edit alert because it was not created from the UI")
@@ -532,7 +532,9 @@ func (s *Server) UnsubscribeAlert(ctx context.Context, req *adminv1.UnsubscribeA
 		return nil, status.Error(codes.FailedPrecondition, "user is not subscribed to alert")
 	}
 
-	if len(alert.Notify.Email.Recipients) == 0 && len(alert.Notify.Slack.Users) == 0 && len(alert.Notify.Slack.Channels) == 0 && len(alert.Notify.Slack.Webhooks) == 0 {
+	// Without recipients left, the alert is deleted.
+	deleted := len(alert.Notify.Email.Recipients) == 0 && len(alert.Notify.Slack.Users) == 0 && len(alert.Notify.Slack.Channels) == 0 && len(alert.Notify.Slack.Webhooks) == 0
+	if deleted {
 		err = s.admin.DB.UpdateVirtualFileDeleted(ctx, proj.ID, "prod", virtualFilePathForManagedAlert(req.Name))
 		if err != nil {
 			return nil, fmt.Errorf("failed to update virtual file: %w", err)
@@ -556,7 +558,11 @@ func (s *Server) UnsubscribeAlert(ctx context.Context, req *adminv1.UnsubscribeA
 		}
 	}
 
-	err = s.admin.TriggerParserAndAwaitResource(ctx, depl, req.Name, runtime.ResourceKindAlert)
+	if deleted {
+		err = s.admin.TriggerParserAndAwaitResourceDeleted(ctx, depl, req.Name, runtime.ResourceKindAlert)
+	} else {
+		err = s.admin.TriggerParserAndAwaitResource(ctx, depl, req.Name, runtime.ResourceKindAlert)
+	}
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
 			return nil, status.Error(codes.DeadlineExceeded, "timed out waiting for alert to be updated")
@@ -594,11 +600,11 @@ func (s *Server) DeleteAlert(ctx context.Context, req *adminv1.DeleteAlertReques
 		return nil, err
 	}
 
-	spec, err := s.admin.LookupAlert(ctx, depl, req.Name)
+	specAnnotations, err := s.managedAnnotations(ctx, proj, depl, runtime.ResourceKindAlert, req.Name)
 	if err != nil {
 		return nil, fmt.Errorf("could not get alert: %w", err)
 	}
-	annotations := parseAlertAnnotations(spec.Annotations)
+	annotations := parseAlertAnnotations(specAnnotations)
 
 	if !annotations.AdminManaged {
 		return nil, status.Error(codes.FailedPrecondition, "can't edit alert because it was not created from the UI")
@@ -648,11 +654,11 @@ func (s *Server) DeleteAlertForUser(ctx context.Context, req *adminv1.DeleteAler
 		return nil, err
 	}
 
-	spec, err := s.admin.LookupAlert(ctx, depl, req.Name)
+	specAnnotations, err := s.managedAnnotations(ctx, proj, depl, runtime.ResourceKindAlert, req.Name)
 	if err != nil {
 		return nil, fmt.Errorf("could not get alert: %w", err)
 	}
-	annotations := parseAlertAnnotations(spec.Annotations)
+	annotations := parseAlertAnnotations(specAnnotations)
 	if !annotations.AdminManaged || annotations.AdminOwnerUserID != user.ID {
 		return nil, status.Error(codes.PermissionDenied, "can only delete alerts the user owns")
 	}
@@ -672,7 +678,7 @@ func (s *Server) deleteManagedAlert(ctx context.Context, proj *database.Project,
 		return fmt.Errorf("failed to delete virtual file: %w", err)
 	}
 
-	err = s.admin.TriggerParserAndAwaitResource(ctx, depl, name, runtime.ResourceKindAlert)
+	err = s.admin.TriggerParserAndAwaitResourceDeleted(ctx, depl, name, runtime.ResourceKindAlert)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
 			return status.Error(codes.DeadlineExceeded, "timed out waiting for alert to be deleted")
