@@ -24,8 +24,12 @@ import (
 func TestExportWorkbookHandler(t *testing.T) {
 	rt, instanceID := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{
 		Files: map[string]string{
-			"rill.yaml": "",
-			"m1.sql":    "SELECT 'US' AS country",
+			// The flag is templated per user, as a project may do, so the handler must resolve it for the caller.
+			"rill.yaml": `
+features:
+  canvas_excel_export: '{{ not .user.embed }}'
+`,
+			"m1.sql": "SELECT 'US' AS country",
 			"mv1.yaml": `
 type: metrics_view
 version: 1
@@ -107,6 +111,13 @@ rows:
 		v, err := f.GetCellValue("Data - Count by country", "A2")
 		require.NoError(t, err)
 		require.Equal(t, "US", v)
+	})
+
+	t.Run("requires the feature flag", func(t *testing.T) {
+		embed := &runtime.SecurityClaims{Permissions: []runtime.Permission{runtime.ReadMetrics}, UserAttributes: map[string]any{"embed": true}}
+		rec := call(embed, workbookRequest("c1"))
+		require.Equal(t, http.StatusForbidden, rec.Code)
+		require.Contains(t, rec.Body.String(), "not enabled")
 	})
 
 	t.Run("requires the read metrics permission", func(t *testing.T) {

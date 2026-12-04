@@ -30,6 +30,7 @@ import (
 	"github.com/rs/cors"
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"go.uber.org/zap"
+	"golang.org/x/sync/semaphore"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -63,6 +64,8 @@ type Server struct {
 	limiter  ratelimit.Limiter
 	activity *activity.Client
 	ai       *ai.Runner
+	// Slots for the canvas workbook exports being decoded and rendered (see exportWorkbookHandler).
+	workbookExports *semaphore.Weighted
 }
 
 var (
@@ -84,13 +87,14 @@ func NewServer(ctx context.Context, opts *Options, rt *runtime.Runtime, logger *
 	}
 
 	srv := &Server{
-		runtime:  rt,
-		opts:     opts,
-		logger:   logger,
-		codec:    codec,
-		limiter:  limiter,
-		activity: activityClient,
-		ai:       ai.NewRunner(rt, activityClient),
+		runtime:         rt,
+		opts:            opts,
+		logger:          logger,
+		codec:           codec,
+		limiter:         limiter,
+		activity:        activityClient,
+		ai:              ai.NewRunner(rt, activityClient),
+		workbookExports: semaphore.NewWeighted(maxConcurrentWorkbookExports),
 	}
 
 	if opts.AuthEnable {

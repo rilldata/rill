@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -23,13 +24,20 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 )
 
-// maxWorkbookRequestBytes caps the body of a workbook export: the data sheets and PNG snapshots of a large canvas.
-const maxWorkbookRequestBytes = 64 << 20
+const (
+	// maxWorkbookRequestBytes caps the body of a workbook export: the data sheets and PNG snapshots of a large canvas.
+	maxWorkbookRequestBytes = 64 << 20
+	// maxConcurrentWorkbookExports caps the exports the runtime decodes and renders at once; others wait for a slot.
+	maxConcurrentWorkbookExports = 2
+	// workbookExportTimeout bounds an export once its body is read: the wait for a slot, decoding and rendering.
+	workbookExportTimeout = 2 * time.Minute
+)
 
 // exportWorkbookHandler renders a canvas dashboard as an Excel workbook.
 // The body is a protojson-encoded CanvasWorkbookExportRequest (see proto/rill/runtime/v1/workbook.proto)
 // that the browser builds from the data it already displays, so the handler only formats it;
 // it requires the caller to be able to open the canvas, which keeps the endpoint from serving as a generic formatter.
+// The export is behind the canvas_excel_export feature flag, which the handler checks for the caller like the UI does.
 func (s *Server) exportWorkbookHandler(w http.ResponseWriter, req *http.Request) error {
 	ctx := req.Context()
 	instanceID := req.PathValue("instance_id")
@@ -41,6 +49,14 @@ func (s *Server) exportWorkbookHandler(w http.ResponseWriter, req *http.Request)
 		return httputil.Errorf(http.StatusUnauthorized, "action not allowed")
 	}
 
+	flags, err := s.runtime.FeatureFlags(ctx, instanceID, claims)
+	if err != nil {
+		return httputil.Error(http.StatusInternalServerError, err)
+	}
+	if !flags["canvas_excel_export"] {
+		return httputil.Errorf(http.StatusForbidden, "exporting canvases as Excel workbooks is not enabled")
+	}
+
 	body, err := io.ReadAll(http.MaxBytesReader(w, req.Body, maxWorkbookRequestBytes))
 	if err != nil {
 		var tooLarge *http.MaxBytesError
@@ -49,33 +65,22 @@ func (s *Server) exportWorkbookHandler(w http.ResponseWriter, req *http.Request)
 		}
 		return httputil.Errorf(http.StatusBadRequest, "failed to read request: %s", err)
 	}
-	wb := &runtimev1.CanvasWorkbookExportRequest{}
-	// Unknown fields are ignored like on the gRPC-gateway routes, so a UI shipped ahead of the runtime can still export.
-	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(body, wb); err != nil {
-		return httputil.Errorf(http.StatusBadRequest, "failed to parse request: %s", err)
-	}
-	if wb.Canvas == "" {
-		return httputil.Errorf(http.StatusBadRequest, "canvas is required")
-	}
 
-	_, err = s.runtime.ResolveCanvas(ctx, instanceID, wb.Canvas, claims, &runtime.ResolveCanvasOptions{})
+	// The request's context ends when the client goes away; the deadline bounds the rest.
+	ctx, cancel := context.WithTimeout(ctx, workbookExportTimeout)
+	defer cancel()
+	// The slot is taken once the body is read, so a slow upload doesn't hold one,
+	// and given back before the file is sent, so a slow download doesn't either.
+	if err := s.workbookExports.Acquire(ctx, 1); err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			return httputil.Errorf(http.StatusServiceUnavailable, "too many workbook exports are in progress, try again shortly")
+		}
+		return err
+	}
+	wb, buf, err := s.renderWorkbook(ctx, instanceID, claims, body)
+	s.workbookExports.Release(1)
 	if err != nil {
-		if errors.Is(err, runtime.ErrForbidden) {
-			return httputil.Errorf(http.StatusForbidden, "action not allowed")
-		}
-		if errors.Is(err, drivers.ErrResourceNotFound) {
-			return httputil.Errorf(http.StatusNotFound, "canvas %q not found", wb.Canvas)
-		}
-		return httputil.Error(http.StatusInternalServerError, err)
-	}
-
-	// Render into memory before writing the headers, so a failure returns an error status instead of a truncated file.
-	var buf bytes.Buffer
-	if err := workbook.Write(ctx, &buf, wb); err != nil {
-		if workbook.IsValidationError(err) {
-			return httputil.Error(http.StatusBadRequest, err)
-		}
-		return httputil.Error(http.StatusInternalServerError, err)
+		return err
 	}
 
 	w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -84,6 +89,42 @@ func (s *Server) exportWorkbookHandler(w http.ResponseWriter, req *http.Request)
 	w.Header().Set("Content-Length", strconv.Itoa(buf.Len()))
 	_, err = w.Write(buf.Bytes())
 	return err
+}
+
+// renderWorkbook decodes the body of a workbook export, checks that the claims can open its canvas, and renders it.
+// It renders into memory, so a failure returns an error status instead of a truncated file.
+func (s *Server) renderWorkbook(ctx context.Context, instanceID string, claims *runtime.SecurityClaims, body []byte) (*runtimev1.CanvasWorkbookExportRequest, *bytes.Buffer, error) {
+	wb := &runtimev1.CanvasWorkbookExportRequest{}
+	// Unknown fields are ignored like on the gRPC-gateway routes, so a UI shipped ahead of the runtime can still export.
+	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(body, wb); err != nil {
+		return nil, nil, httputil.Errorf(http.StatusBadRequest, "failed to parse request: %s", err)
+	}
+	if wb.Canvas == "" {
+		return nil, nil, httputil.Errorf(http.StatusBadRequest, "canvas is required")
+	}
+
+	_, err := s.runtime.ResolveCanvas(ctx, instanceID, wb.Canvas, claims, &runtime.ResolveCanvasOptions{})
+	if err != nil {
+		if errors.Is(err, runtime.ErrForbidden) {
+			return nil, nil, httputil.Errorf(http.StatusForbidden, "action not allowed")
+		}
+		if errors.Is(err, drivers.ErrResourceNotFound) {
+			return nil, nil, httputil.Errorf(http.StatusNotFound, "canvas %q not found", wb.Canvas)
+		}
+		return nil, nil, httputil.Error(http.StatusInternalServerError, err)
+	}
+
+	buf := &bytes.Buffer{}
+	if err := workbook.Write(ctx, buf, wb); err != nil {
+		if workbook.IsValidationError(err) {
+			return nil, nil, httputil.Error(http.StatusBadRequest, err)
+		}
+		if errors.Is(err, context.DeadlineExceeded) {
+			return nil, nil, httputil.Errorf(http.StatusServiceUnavailable, "the export took longer than %s", workbookExportTimeout)
+		}
+		return nil, nil, httputil.Error(http.StatusInternalServerError, err)
+	}
+	return wb, buf, nil
 }
 
 // workbookFilename derives a header-safe file name from the workbook title (or the canvas name) plus a timestamp,
