@@ -9,6 +9,7 @@ import (
 	"image/png"
 	"io"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -1584,14 +1585,14 @@ func TestWriteBudget(t *testing.T) {
 			}},
 		}
 	}
-	// What a request may allocate (TotalAlloc, which counts garbage collected along the way too):
+	// What a request may allocate (TotalAlloc, which counts garbage collected along the way too),
+	// about 1.5 times the most it was measured to (with -race, which allocates a little more), so a regression fails:
 	// little when it's rejected before the dashboard sheets are written,
-	// and what the sheets take at their budget when it's rejected once they reach it.
+	// and what the sheets take up to their budget when it's rejected once they reach it.
 	// Before the budgets, the first case alone allocated gigabytes.
 	const (
-		mb               = 1 << 20
-		rejectedEarly    = 8 * mb
-		rejectedAtBudget = 256 * mb
+		mb            = 1 << 20
+		rejectedEarly = 3 * mb
 	)
 	cases := []struct {
 		name     string
@@ -1615,7 +1616,7 @@ func TestWriteBudget(t *testing.T) {
 				return []*runtimev1.WorkbookBlock{text(19_990, 0, 100, 100, strings.Repeat("\n", 2_000))}
 			},
 			want:     "would span more than 200000 cells",
-			maxAlloc: rejectedAtBudget,
+			maxAlloc: 25 * mb, // Measured 17 MB.
 		},
 		{
 			name: "a text block past the edge of the sheet",
@@ -1676,13 +1677,13 @@ func TestWriteBudget(t *testing.T) {
 				}}
 			},
 			want:     "would span more than 200000 cells",
-			maxAlloc: rejectedAtBudget,
+			maxAlloc: 110 * mb, // Measured 74 MB.
 		},
 		{
 			name:     "many filter lines",
 			mutate:   func(req *runtimev1.CanvasWorkbookExportRequest) { req.Meta.FilterLines = make([]string, 1_000_000) },
 			want:     "would span more than 200000 cells",
-			maxAlloc: rejectedAtBudget,
+			maxAlloc: 175 * mb, // Measured 118 MB.
 		},
 		{
 			// Blocks placed over each other write the same cells again, which the area they span doesn't count.
@@ -1757,7 +1758,7 @@ func TestWriteBudget(t *testing.T) {
 			require.Error(t, err)
 			require.True(t, IsValidationError(err), "expected a validation error, got %v", err)
 			require.Contains(t, err.Error(), tc.want)
-			t.Logf("allocated %d MB", alloc/mb)
+			t.Logf("allocated %.1f MB", float64(alloc)/mb)
 			require.Less(t, alloc, tc.maxAlloc, "allocated %d MB", alloc/mb)
 		})
 	}
@@ -1771,8 +1772,9 @@ func TestWriteBudget(t *testing.T) {
 		var err error
 		alloc := allocated(func() { err = Write(t.Context(), &buf, req) })
 		require.NoError(t, err)
-		t.Logf("allocated %d MB", alloc/mb)
-		require.Less(t, alloc, uint64(rejectedAtBudget), "allocated %d MB", alloc/mb)
+		t.Logf("allocated %.1f MB", float64(alloc)/mb)
+		// Measured 184 MB.
+		require.Less(t, alloc, uint64(256*mb), "allocated %d MB", alloc/mb)
 		f, err := excelize.OpenReader(bytes.NewReader(buf.Bytes()))
 		require.NoError(t, err)
 		defer f.Close()
@@ -1874,12 +1876,44 @@ func TestWriteNumberFormatBudget(t *testing.T) {
 	require.Zero(t, last)
 }
 
-// TestWriteContext checks that Write stops once its context is done.
+// TestWriteContext checks that Write stops once its context is done, wherever it is:
+// writing the data sheets, the dashboard sheets, or saving the file.
 func TestWriteContext(t *testing.T) {
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	err := Write(ctx, io.Discard, testRequest(t))
-	require.ErrorIs(t, err, context.Canceled)
+	t.Run("done before Write starts", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		err := Write(ctx, io.Discard, testRequest(t))
+		require.ErrorIs(t, err, context.Canceled)
+	})
+
+	// A first run records where Write checks its context; then the deadline passes at the first check of each place.
+	counter := &checkContext{Context: t.Context()}
+	require.NoError(t, Write(counter, io.Discard, testRequest(t)))
+	for _, place := range []string{"(*writer).writeDataSheet", "(*writer).writeDashboardSheet", "(*writer).reserve", "ctxWriter.Write"} {
+		t.Run(place, func(t *testing.T) {
+			n := slices.IndexFunc(counter.checks, func(fn string) bool { return strings.HasSuffix(fn, "workbook."+place) })
+			require.GreaterOrEqual(t, n, 0, "Write doesn't check its context in %s", place)
+			err := Write(&checkContext{Context: t.Context(), deadline: n + 1}, io.Discard, testRequest(t))
+			require.ErrorIs(t, err, context.DeadlineExceeded)
+		})
+	}
+}
+
+// checkContext is a context whose deadline passes at a given check of Err (never if deadline is 0),
+// and which records the function behind every check, so a test can end Write's context at a chosen place.
+type checkContext struct {
+	context.Context
+	deadline int
+	checks   []string
+}
+
+func (c *checkContext) Err() error {
+	pc, _, _, _ := runtime.Caller(1)
+	c.checks = append(c.checks, runtime.FuncForPC(pc).Name())
+	if c.deadline > 0 && len(c.checks) >= c.deadline {
+		return context.DeadlineExceeded
+	}
+	return nil
 }
 
 // TestUnmarshal checks that Unmarshal rejects a body with more values, keys or objects than a request at the caps holds,
