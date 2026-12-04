@@ -2,17 +2,19 @@ import { DashboardFetchMocks } from "@rilldata/web-common/features/dashboards/da
 import { exploreExactSurface } from "./explore-surfaces";
 import {
   AD_BIDS_BID_PRICE_MEASURE,
+  AD_BIDS_DEFAULT_TIME_RANGE,
   AD_BIDS_EXPLORE_INIT,
   AD_BIDS_EXPLORE_NAME,
   AD_BIDS_IMPRESSIONS_MEASURE,
   AD_BIDS_METRICS_INIT_WITH_TIME,
+  AD_BIDS_METRICS_NAME,
   AD_BIDS_NAME,
   AD_BIDS_PUBLISHER_DIMENSION,
 } from "@rilldata/web-common/features/dashboards/stores/test-data/data";
 import { metricsExplorerStore } from "@rilldata/web-common/features/dashboards/stores/dashboard-stores";
 import { initStateManagers } from "@rilldata/web-common/features/dashboards/stores/test-data/helpers";
 import { createTimeSeriesDataStore } from "@rilldata/web-common/features/dashboards/time-series/timeseries-data-store";
-import { asyncWait } from "@rilldata/web-common/lib/waitUtils";
+import { asyncWait, waitUntil } from "@rilldata/web-common/lib/waitUtils";
 import type { V1MetricsViewSpec } from "@rilldata/web-common/runtime-client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -37,6 +39,18 @@ const AD_BIDS_METRICS_WITH_EXACT: V1MetricsViewSpec = {
     },
   ],
 };
+
+// Resolving the time range writes it to the explore state, which resets the exact selection.
+// Select only after that, as a user would.
+async function initResolvedStateManagers() {
+  const result = initStateManagers();
+  await waitUntil(
+    () => !!result.stateManagers.timeFilterManager.interval,
+    2000,
+    10,
+  );
+  return result;
+}
 
 describe("exact measures in explore queries", () => {
   const dashboardFetchMocks = DashboardFetchMocks.useDashboardFetchMocks();
@@ -67,11 +81,22 @@ describe("exact measures in explore queries", () => {
       min: "2022-01-01",
       max: "2022-03-31",
     });
-    dashboardFetchMocks.mockMetricsViewTimeRanges(
-      AD_BIDS_NAME,
-      "2022-01-01T00:00:00Z",
-      "2022-03-31T00:00:00Z",
+    // The time filter manager loads the explore's metrics view from ListResources
+    // and resolves the explore's time range against it.
+    dashboardFetchMocks.mockMetricsView(
+      AD_BIDS_METRICS_NAME,
+      AD_BIDS_METRICS_WITH_EXACT,
     );
+    dashboardFetchMocks.mockTimeRangeSummary(AD_BIDS_METRICS_NAME, {
+      min: "2022-01-01",
+      max: "2022-03-31",
+    });
+    dashboardFetchMocks.mockResolvedRillTimes(AD_BIDS_METRICS_NAME, {
+      [AD_BIDS_DEFAULT_TIME_RANGE.name]: {
+        start: "2022-01-01T00:00:00Z",
+        end: "2022-03-31T00:00:00Z",
+      },
+    });
     dashboardFetchMocks.mockMetricsViewAggregation(
       new RegExp(`"name":"${AD_BIDS_PUBLISHER_DIMENSION}"`),
       {
@@ -82,7 +107,7 @@ describe("exact measures in explore queries", () => {
   });
 
   it("flags only the selected measure and resets after a filter change", async () => {
-    const { stateManagers, destroy } = initStateManagers();
+    const { stateManagers, destroy } = await initResolvedStateManagers();
 
     stateManagers.actions.exactMeasures.toggleExactMeasure(
       exploreExactSurface.measures,
@@ -105,6 +130,11 @@ describe("exact measures in explore queries", () => {
       expect(body).not.toMatch(
         new RegExp(`"name":"${AD_BIDS_IMPRESSIONS_MEASURE}","exact":true`),
       );
+      // The totals cover the resolved range, without padding.
+      expect(JSON.parse(body).timeRange).toEqual({
+        start: "2022-01-01T00:00:00Z",
+        end: "2022-03-31T00:00:00Z",
+      });
     }
 
     const timeSeriesBodies = requestBodies.filter((body) =>
@@ -115,6 +145,12 @@ describe("exact measures in explore queries", () => {
       expect(body).toContain(
         `"exactMeasureNames":["${AD_BIDS_BID_PRICE_MEASURE}"]`,
       );
+      // The resolved range padded by one week on each side and floored to the week, so the chart can extend past both ends.
+      expect(JSON.parse(body)).toMatchObject({
+        timeStart: "2021-12-20T00:00:00Z",
+        timeEnd: "2022-04-04T00:00:00Z",
+        timeGranularity: "TIME_GRAIN_WEEK",
+      });
     }
 
     // A query context change (here: comparing by a dimension) resets the
@@ -139,7 +175,7 @@ describe("exact measures in explore queries", () => {
   });
 
   it("ignores a selection of a derived measure: derived measures have no exact variant", async () => {
-    const { stateManagers, destroy } = initStateManagers();
+    const { stateManagers, destroy } = await initResolvedStateManagers();
 
     // The derived measure is calculated from bid_price, but selecting it must
     // not make bid_price exact: only measures with their own exact expression
@@ -165,7 +201,7 @@ describe("exact measures in explore queries", () => {
   });
 
   it("keeps the time series approximate for a selection made in a leaderboard", async () => {
-    const { stateManagers, destroy } = initStateManagers();
+    const { stateManagers, destroy } = await initResolvedStateManagers();
 
     stateManagers.actions.exactMeasures.toggleExactMeasure(
       exploreExactSurface.leaderboard(AD_BIDS_PUBLISHER_DIMENSION),
