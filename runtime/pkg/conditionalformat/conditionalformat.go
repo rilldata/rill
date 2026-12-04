@@ -83,6 +83,14 @@ func (d *Domain) Add(v float64) {
 	d.Max = math.Max(d.Max, v)
 }
 
+// AddDomain widens the domain to include o. An empty o leaves it as it is.
+func (d *Domain) AddDomain(o Domain) {
+	if o.valid {
+		d.Add(o.Min)
+		d.Add(o.Max)
+	}
+}
+
 // Apply adds a format to a sheet as an Excel conditional format over the cell ranges, like "B2:B10".
 // The ranges must span the same rows and be listed left to right, since a cell rule's formula is written relative to the first cell of the first range.
 // domain sets the ends of a color scale or data bar.
