@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 	"github.com/rilldata/rill/runtime"
@@ -148,5 +149,26 @@ rows:
 		rec := call(reader, []byte(`{"canvas": "c1"}`))
 		require.Equal(t, http.StatusBadRequest, rec.Code)
 		require.Contains(t, rec.Body.String(), "at least one dashboard sheet")
+	})
+
+	t.Run("gives the slots of failed exports back", func(t *testing.T) {
+		for range maxConcurrentWorkbookExports + 1 {
+			rec := call(reader, []byte(`{"canvas": "c1"}`))
+			require.Equal(t, http.StatusBadRequest, rec.Code)
+		}
+		require.True(t, srv.workbookExports.slots.TryAcquire(maxConcurrentWorkbookExports))
+		srv.workbookExports.slots.Release(maxConcurrentWorkbookExports)
+	})
+
+	t.Run("answers 503 while every slot is busy, and exports once one is free", func(t *testing.T) {
+		srv.workbookExports.slotWait = 100 * time.Millisecond
+		defer func() { srv.workbookExports.slotWait = workbookExportSlotWait }()
+		require.True(t, srv.workbookExports.slots.TryAcquire(maxConcurrentWorkbookExports))
+		rec := call(reader, workbookRequest("c1"))
+		require.Equal(t, http.StatusServiceUnavailable, rec.Code)
+		require.Contains(t, rec.Body.String(), "too many workbook exports are in progress")
+		srv.workbookExports.slots.Release(maxConcurrentWorkbookExports)
+		rec = call(reader, workbookRequest("c1"))
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	})
 }
