@@ -191,7 +191,7 @@ filters:
     - advertiser
 ```
 
-The filter for each listed dimension holds one value. Picking a value in the filter bar, a leaderboard or the dimension table replaces the current one, and viewers cannot exclude values or match on text. A link or bookmark with several values opens with only the last of them. Each name must be a dimension shown in the explore, other than a time dimension.
+The filter for each listed dimension holds one value. Picking a value in the filter bar, a leaderboard or the dimension table replaces the current one, and viewers cannot exclude values or match on text. A link or bookmark with several values opens with only the last of them, and one that excludes values, such as an alert or report link, keeps excluding the last of them. Each name must be a dimension shown in the explore, other than a time dimension.
 
 To always show exactly one value, combine it with a [required filter](#pinned-and-required-filters) and a default value:
 
@@ -204,6 +204,8 @@ filters:
 defaults:
   filters: "advertiser = 'Acme'"
 ```
+
+In `defaults.filters`, a single-select dimension takes one value, such as `advertiser = 'Acme'`, or excludes one, such as `advertiser != 'Acme'`. A default filter with several values, or one that matches text, fails to reconcile.
 
 Single-select is a dashboard setting, not an access restriction: use [row access policies](/developers/build/metrics-view/security) to limit which data a viewer can query.
 
