@@ -328,16 +328,29 @@ func validateExploreFilterFields(expr *runtimev1.Expression, spec *runtimev1.Exp
 // validateSingleSelectDefaultFilter checks that a default filter gives each single-select dimension one value,
 // which is all its filter can hold: `dim = 'x'` or `dim IN ('x')`, or `dim != 'x'` or `dim NOT IN ('x')` to exclude it.
 // The frontend narrows anything else on a single-select dimension, so the dashboard would not open with the filter as written.
-// Like that narrowing, it checks the top-level conditions and leaves nested AND/OR conditions alone,
-// as well as measure filters, which are subqueries grouped by a dimension rather than filters on its values.
+//
+// Like the frontend, it flattens nested ANDs, which the parser builds for three or more conditions,
+// and leaves conditions under an OR alone, since they have no chip.
+// It also skips measure filters, which are subqueries grouped by a dimension rather than filters on its values.
 func validateSingleSelectDefaultFilter(where *runtimev1.Expression, singleSelect []string) error {
 	if where == nil || len(singleSelect) == 0 {
 		return nil
 	}
-	conds := []*runtimev1.Expression{where}
-	if where.GetCond().GetOp() == runtimev1.Operation_OPERATION_AND {
-		conds = where.GetCond().Exprs
+
+	var conds []*runtimev1.Expression
+	var flatten func(e *runtimev1.Expression)
+	flatten = func(e *runtimev1.Expression) {
+		if e.GetCond().GetOp() != runtimev1.Operation_OPERATION_AND {
+			conds = append(conds, e)
+			return
+		}
+		for _, c := range e.GetCond().Exprs {
+			flatten(c)
+		}
 	}
+	flatten(where)
+
+	seen := make(map[string]bool)
 	for _, c := range conds {
 		exprs := c.GetCond().GetExprs()
 		if len(exprs) == 0 {
@@ -350,6 +363,10 @@ func validateSingleSelectDefaultFilter(where *runtimev1.Expression, singleSelect
 		if len(exprs) == 2 && exprs[1].GetSubquery() != nil {
 			continue
 		}
+		if seen[dim] {
+			return fmt.Errorf("%q is a single-select filter, which holds one value, so the default filter can only have one condition on it", dim)
+		}
+		seen[dim] = true
 
 		op := c.GetCond().Op
 		selects := op == runtimev1.Operation_OPERATION_EQ || op == runtimev1.Operation_OPERATION_NEQ || op == runtimev1.Operation_OPERATION_IN || op == runtimev1.Operation_OPERATION_NIN

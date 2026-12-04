@@ -9,30 +9,46 @@ import (
 )
 
 func TestValidateSingleSelectDefaultFilter(t *testing.T) {
+	const (
+		oneValue     = `"foo" is a single-select filter, which holds one value, so its condition must be`
+		oneCondition = `"foo" is a single-select filter, which holds one value, so the default filter can only have one condition on it`
+	)
 	for _, tt := range []struct {
 		filter string
-		valid  bool
+		// The start of the error, or empty when the filter is valid.
+		err string
 	}{
-		{filter: "foo = 'a'", valid: true},
-		{filter: "foo IN ('a') AND bar IN ('a', 'b')", valid: true},
-		{filter: "foo != 'a'", valid: true},
-		{filter: "foo NOT IN ('a')", valid: true},
-		{filter: "foo IN (SELECT foo FROM mv1 HAVING x > 1)", valid: true},
-		{filter: "foo = 'a' OR foo = 'b'", valid: true}, // A nested condition is left alone, as the frontend does.
-		{filter: "foo IN ('a', 'b')"},
-		{filter: "bar = 'b' AND foo NOT IN ('a', 'b')"},
-		{filter: "foo LIKE '%a%'"},
-		{filter: "foo > 'a'"},
-		{filter: "foo IS NULL"},
+		{filter: "foo = 'a'"},
+		{filter: "foo IN ('a') AND bar IN ('a', 'b')"},
+		{filter: "foo != 'a'"},
+		{filter: "foo NOT IN ('a')"},
+		{filter: "foo IN (SELECT foo FROM mv1 HAVING x > 1)"},
+		{filter: "foo IN ('a') AND foo IN (SELECT foo FROM mv1 HAVING x > 1)"},
+		// A condition under an OR is left alone, as the frontend does.
+		{filter: "foo = 'a' OR foo = 'b'"},
+		{filter: "(foo IN ('a', 'b') OR bar = 'x') AND baz = 'y'"},
+		{filter: "foo IN ('a', 'b')", err: oneValue},
+		{filter: "bar = 'b' AND foo NOT IN ('a', 'b')", err: oneValue},
+		{filter: "foo LIKE '%a%'", err: oneValue},
+		{filter: "foo > 'a'", err: oneValue},
+		{filter: "foo IS NULL", err: oneValue},
+		// Three or more conditions parse as nested ANDs.
+		{filter: "bar = 'x' AND foo != 'a' AND baz IN ('y', 'z')"},
+		{filter: "foo IN ('a', 'b') AND bar = 'x' AND baz = 'y'", err: oneValue},
+		{filter: "bar = 'x' AND foo NOT IN ('a', 'b') AND baz = 'y'", err: oneValue},
+		{filter: "foo LIKE '%a%' AND bar = 'x' AND baz = 'y'", err: oneValue},
+		// A second condition on the dimension would be a second value.
+		{filter: "foo != 'a' AND foo != 'b'", err: oneCondition},
+		{filter: "foo = 'a' AND bar = 'x' AND foo = 'b'", err: oneCondition},
 	} {
 		t.Run(tt.filter, func(t *testing.T) {
 			expr, err := metricssql.ParseFilter(tt.filter)
 			require.NoError(t, err)
 			err = validateSingleSelectDefaultFilter(metricsview.ExpressionToProto(expr), []string{"foo"})
-			if tt.valid {
+			if tt.err == "" {
 				require.NoError(t, err)
 			} else {
-				require.ErrorContains(t, err, `"foo" is a single-select filter, which holds one value`)
+				require.ErrorContains(t, err, tt.err)
 			}
 		})
 	}
