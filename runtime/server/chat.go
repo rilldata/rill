@@ -617,8 +617,18 @@ func (s *Server) CompleteStreamingHandler(w http.ResponseWriter, req *http.Reque
 	}
 	completeReq.InstanceId = instanceID // Set instance ID from path
 
-	// Start goroutine that calls CompleteStreaming and publishes responses to a channel
+	// Start goroutine that calls CompleteStreaming and publishes responses to a channel.
+	// It stops sending once serveSSEUntilClose returns, which happens early if the client disconnects.
 	events := make(chan *sseEvent)
+	served := make(chan struct{})
+	sendEvent := func(ev *sseEvent) error {
+		select {
+		case events <- ev:
+			return nil
+		case <-served:
+			return errors.New("the client stopped receiving events")
+		}
+	}
 	go func() {
 		// Handle panics (it's a separate goroutine so the middleware won't catch panics)
 		defer func() {
@@ -634,13 +644,7 @@ func (s *Server) CompleteStreamingHandler(w http.ResponseWriter, req *http.Reque
 		shim := &grpcStreamingShim[*runtimev1.CompleteStreamingResponse]{
 			ctx: ctx,
 			fn: func(data []byte) error {
-				// Stop when the request ends, since the SSE handler then no longer reads events.
-				select {
-				case events <- &sseEvent{Data: data}:
-					return nil
-				case <-ctx.Done():
-					return ctx.Err()
-				}
+				return sendEvent(&sseEvent{Data: data})
 			},
 		}
 
@@ -659,16 +663,17 @@ func (s *Server) CompleteStreamingHandler(w http.ResponseWriter, req *http.Reque
 				s.logger.Error("failed to marshal error as json", zap.Error(err))
 			}
 
-			events <- &sseEvent{
+			_ = sendEvent(&sseEvent{
 				Event: "error",
 				Data:  errJSON,
-			}
+			})
 		}
 	}()
 
 	// Serve the SSE stream.
-	// This will only return when the background goroutine calls close(events).
+	// This returns when the background goroutine calls close(events), or when writing to the client fails.
 	serveSSEUntilClose(w, events)
+	close(served)
 }
 
 func (s *Server) GetAIMessage(ctx context.Context, req *runtimev1.GetAIMessageRequest) (*runtimev1.GetAIMessageResponse, error) {
