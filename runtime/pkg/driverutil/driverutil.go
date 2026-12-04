@@ -164,19 +164,9 @@ func writeXLSX(res *drivers.Result, fw io.Writer, headers []string, conditionalF
 	idx++
 	firstDataRow := idx
 
-	// The columns of each conditional format, and the range of the numbers in them, which sets the ends of its color scale or data bar.
-	formatColumns := make([][]int, len(conditionalFormats))
-	domains := make([]conditionalformat.Domain, len(conditionalFormats))
-	for i, cf := range conditionalFormats {
-		step := cf.Stride
-		if step <= 0 {
-			// Only the first column.
-			step = len(res.Schema.Fields)
-		}
-		for col := cf.Column; col < len(res.Schema.Fields); col += step {
-			formatColumns[i] = append(formatColumns[i], col)
-		}
-	}
+	// The columns of each conditional format, and the range of the numbers in each column that sets the ends of a color scale or data bar.
+	formatColumns, domainColumns := xlsxFormatColumns(len(res.Schema.Fields), conditionalFormats)
+	domains := make([]conditionalformat.Domain, len(res.Schema.Fields))
 
 	vals := make([]any, len(res.Schema.Fields))
 	for i := range vals {
@@ -220,20 +210,14 @@ func writeXLSX(res *drivers.Result, fw io.Writer, headers []string, conditionalF
 			}
 			row[i] = s
 		}
-		for i, cols := range formatColumns {
-			if conditionalFormats[i].Format.GetCellRule() != nil {
-				// Apply doesn't read a cell rule's domain.
-				continue
-			}
-			for _, col := range cols {
-				switch v := row[col].(type) {
-				case int64:
-					domains[i].Add(float64(v))
-				case uint64:
-					domains[i].Add(float64(v))
-				case float64:
-					domains[i].Add(v)
-				}
+		for _, col := range domainColumns {
+			switch v := row[col].(type) {
+			case int64:
+				domains[col].Add(float64(v))
+			case uint64:
+				domains[col].Add(float64(v))
+			case float64:
+				domains[col].Add(v)
 			}
 		}
 
@@ -262,7 +246,14 @@ func writeXLSX(res *drivers.Result, fw io.Writer, headers []string, conditionalF
 				}
 				ranges[j] = fmt.Sprintf("%s%d:%s%d", name, firstDataRow, name, lastDataRow)
 			}
-			if err := conditionalformat.Apply(xf, sheet, ranges, domains[i], cf.Format); err != nil {
+			// The ends of a color scale or data bar span the numbers in all of its columns.
+			var domain conditionalformat.Domain
+			if cf.Format.GetCellRule() == nil {
+				for _, col := range formatColumns[i] {
+					domain.AddDomain(domains[col])
+				}
+			}
+			if err := conditionalformat.Apply(xf, sheet, ranges, domain, cf.Format); err != nil {
 				return err
 			}
 		}
@@ -277,6 +268,36 @@ func writeXLSX(res *drivers.Result, fw io.Writer, headers []string, conditionalF
 		return err
 	}
 	return nil
+}
+
+// xlsxFormatColumns returns the 0-based columns of each conditional format of an XLSX file with the given number of columns,
+// and the columns whose numbers set the ends of a color scale or data bar.
+// Each of those is listed once however many formats share it, like overlapping formats on one measure,
+// whose columns a pivot repeats once per pivoted value, so tracking their numbers costs a row one update per column
+// rather than one per format and column.
+func xlsxFormatColumns(columns int, formats []XLSXConditionalFormat) (formatColumns [][]int, domainColumns []int) {
+	formatColumns = make([][]int, len(formats))
+	listed := make([]bool, columns)
+	for i, cf := range formats {
+		if cf.Column < 0 {
+			// It applies to no column of the file.
+			continue
+		}
+		step := cf.Stride
+		if step <= 0 {
+			// Only the first column.
+			step = columns
+		}
+		for col := cf.Column; col < columns; col += step {
+			formatColumns[i] = append(formatColumns[i], col)
+			// Apply doesn't read a cell rule's domain.
+			if cf.Format.GetCellRule() == nil && !listed[col] {
+				listed[col] = true
+				domainColumns = append(domainColumns, col)
+			}
+		}
+	}
+	return formatColumns, domainColumns
 }
 
 func writeParquet(res *drivers.Result, fw io.Writer) error {
