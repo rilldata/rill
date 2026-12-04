@@ -780,6 +780,110 @@ func TestWriteConditionalFormatCost(t *testing.T) {
 		require.Equal(t, 50, links)
 	})
 
+	// planned writes a request with data sheets A (400 color scales on its number column) and B (formats of B's columns
+	// x and y, which follow its label), previewed by the given blocks on "Overview",
+	// and returns the rules on "Overview" and the preview links there, top to bottom.
+	planned := func(t *testing.T, bFormats map[string]int, blocks ...*runtimev1.WorkbookBlock) (int, []string) {
+		req := testRequest(t)
+		scales := func(column string, n int) []*runtimev1.WorkbookConditionalFormat {
+			var res []*runtimev1.WorkbookConditionalFormat
+			for range n {
+				res = append(res, &runtimev1.WorkbookConditionalFormat{
+					Columns: []string{column},
+					Format:  &runtimev1.ExportConditionalFormat{Format: &runtimev1.ExportConditionalFormat_ColorScale{ColorScale: &runtimev1.ExportColorScale{MinColor: "#ffffff", MaxColor: "#638ec6"}}},
+				})
+			}
+			return res
+		}
+		req.DataSheets = append(req.DataSheets,
+			&runtimev1.WorkbookDataSheet{
+				Id:    "a",
+				Title: "A",
+				Columns: []*runtimev1.WorkbookColumn{
+					{Name: "name", Type: runtimev1.WorkbookColumnType_WORKBOOK_COLUMN_TYPE_STRING},
+					{Name: "value", Type: runtimev1.WorkbookColumnType_WORKBOOK_COLUMN_TYPE_NUMBER},
+				},
+				Rows:               []*structpb.ListValue{row(t, "p", 5), row(t, "q", 15), row(t, "r", 25)},
+				ConditionalFormats: scales("value", 400),
+			},
+			&runtimev1.WorkbookDataSheet{
+				Id:    "b",
+				Title: "B",
+				Columns: []*runtimev1.WorkbookColumn{
+					{Name: "name", Type: runtimev1.WorkbookColumnType_WORKBOOK_COLUMN_TYPE_STRING},
+					{Name: "x", Type: runtimev1.WorkbookColumnType_WORKBOOK_COLUMN_TYPE_NUMBER},
+					{Name: "y", Type: runtimev1.WorkbookColumnType_WORKBOOK_COLUMN_TYPE_NUMBER},
+				},
+				Rows:               []*structpb.ListValue{row(t, "s", 1, 10), row(t, "t", 2, 20), row(t, "u", 3, 30)},
+				Totals:             row(t, "Total", 6, 60),
+				ConditionalFormats: append(scales("x", bFormats["x"]), scales("y", bFormats["y"])...),
+			},
+		)
+		req.DashboardSheets[1].Blocks = blocks
+		var buf bytes.Buffer
+		require.NoError(t, Write(&buf, req))
+		overview := sheetXML(t, buf.Bytes(), "sheet2.xml")
+
+		f, err := excelize.OpenReader(bytes.NewReader(buf.Bytes()))
+		require.NoError(t, err)
+		defer f.Close()
+		rows, err := f.GetRows("Overview")
+		require.NoError(t, err)
+		var links []string
+		for _, r := range rows {
+			if len(r) > 0 && strings.Contains(r[0], "Data - ") {
+				links = append(links, r[0])
+			}
+		}
+		return strings.Count(overview, "<conditionalFormatting "), links
+	}
+	// A 300 px table shows a sheet's name and first number column; a 600 px one shows B's three columns.
+	table := func(id string, y, width, height uint32) *runtimev1.WorkbookBlock {
+		return &runtimev1.WorkbookBlock{
+			Component: fmt.Sprintf("table %s %d", id, y),
+			Geometry:  geo(0, y, width, height),
+			Content:   &runtimev1.WorkbookBlock_Table{Table: &runtimev1.WorkbookTableBlock{DataSheetIds: []string{id}}},
+		}
+	}
+
+	t.Run("previews whose rules fit the cap all get them", func(t *testing.T) {
+		// Two previews of A need 400 rules each. B's preview, last, shows x, so it needs B's 100 rules on x
+		// and none of the 200 on y: 900 rules in all.
+		rules, links := planned(t, map[string]int{"x": 100, "y": 200},
+			table("a", 0, 300, 180), table("a", 200, 300, 180), table("b", 400, 300, 180))
+		require.Equal(t, 900, rules)
+		require.Equal(t, []string{
+			"Full data: Data - A (3 rows)",
+			"Full data: Data - A (3 rows)",
+			"Full data: Data - B (3 rows), 1 more column",
+		}, links)
+	})
+
+	t.Run("a data sheet's first preview that needs rules gets them", func(t *testing.T) {
+		// B's 300 rules are all on y. Its first preview needs none of them, because it doesn't show y,
+		// or because its only row holds the totals. Two previews of A follow, then a preview of B that shows y and its rows.
+		for name, c := range map[string]struct {
+			first *runtimev1.WorkbookBlock
+			link  string
+		}{
+			"columns":     {table("b", 0, 300, 180), "Full data: Data - B (3 rows), 1 more column"},
+			"totals only": {table("b", 0, 600, 80), "Full data: Data - B (3 rows)"},
+		} {
+			t.Run(name, func(t *testing.T) {
+				rules, links := planned(t, map[string]int{"y": 300},
+					c.first, table("a", 200, 300, 180), table("a", 400, 300, 180), table("b", 600, 600, 180))
+				// The first preview of A and the last of B get their rules; the repeat of A doesn't fit beside them.
+				require.Equal(t, 400+300, rules)
+				require.Equal(t, []string{
+					c.link,
+					"Full data: Data - A (3 rows)",
+					"Formatting omitted · Full data: Data - A (3 rows)",
+					"Full data: Data - B (3 rows)",
+				}, links)
+			})
+		}
+	})
+
 	t.Run("a later block keeps the link cell it shares with a preview left without its formats", func(t *testing.T) {
 		// Sheet A's 600 color scales fill its first preview. Its repeat doesn't fit beside them,
 		// and B's preview, on top of it, writes its own link in the same cell.

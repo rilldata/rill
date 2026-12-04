@@ -42,7 +42,7 @@ const (
 	textCharsPerCol = 8
 	// Rows a table preview takes besides the table's own: its header and the link to the data sheet.
 	previewExtraRows = 2
-	// Conditional format rules added to table previews across the workbook (see reservePreviewFormats).
+	// Conditional format rules added to table previews across the workbook (see planPreviewFormats).
 	// Every preview repeats its data sheet's formats, and excelize counts the rules already on a sheet to add one,
 	// so the cost of the previews' rules grows with the square of their number.
 	// The cap is the most formats a request's data sheets hold, so the first preview of every data sheet gets its rules.
@@ -377,28 +377,45 @@ func (w *writer) addSparkline(sheet, trendSheetID, column string, col, row, cols
 // share of the width, each followed by a link to the sheet. Text columns span three grid columns and number
 // columns two, numbers are shown compactly, and the header and banded rows match the data sheets' table style.
 func (w *writer) writeTablePreview(sheet string, b *runtimev1.WorkbookBlock, t *runtimev1.WorkbookTableBlock, col, row int, g geometry) error {
-	top := row
-	widthCols := max(previewTextCols, g.width/cellWidthPx)
-	used, err := w.writeHeading(sheet, b, col, row, widthCols)
-	if err != nil {
+	l := tablePreviewLayout(b, t, g)
+	if _, err := w.writeHeading(sheet, b, col, row, l.widthCols); err != nil {
 		return err
 	}
-	if used > 0 {
-		// A blank row separates the heading from the table.
-		used++
-	}
-	row += used
-	// Rows available for data: the block's height minus the heading, the header row and the link row.
-	rows := max(1, g.height/cellHeightPx-(row-top)-previewExtraRows)
-	// Every data sheet gets an equal share of the block's width, with a gap column between them.
-	n := len(t.DataSheetIds)
-	share := max(1, (widthCols-(n-1))/n)
 	for i, id := range t.DataSheetIds {
-		if err := w.writePreviewTable(sheet, id, col+i*(share+1), row, share, rows); err != nil {
+		if err := w.writePreviewTable(sheet, id, col+i*(l.share+1), row+l.headingRows, l.share, l.rows); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// tableLayout is the layout of a table block: its width in grid columns, the rows its heading takes,
+// and the width and rows given to the preview of each of its data sheets.
+type tableLayout struct {
+	widthCols, headingRows int
+	share, rows            int
+}
+
+// tablePreviewLayout lays out a table block of the given geometry.
+// writeTablePreview writes the block this way, and planPreviewFormats plans its previews this way.
+func tablePreviewLayout(b *runtimev1.WorkbookBlock, t *runtimev1.WorkbookTableBlock, g geometry) tableLayout {
+	l := tableLayout{widthCols: max(previewTextCols, g.width/cellWidthPx)}
+	// The title and subtitle take a row each (see writeHeading), and a blank row separates them from the table.
+	if b.Title != "" {
+		l.headingRows++
+	}
+	if b.Subtitle != "" {
+		l.headingRows++
+	}
+	if l.headingRows > 0 {
+		l.headingRows++
+	}
+	// Rows available for data: the block's height minus the heading, the header row and the link row.
+	l.rows = max(1, g.height/cellHeightPx-l.headingRows-previewExtraRows)
+	// Every data sheet gets an equal share of the block's width, with a gap column between them.
+	n := len(t.DataSheetIds)
+	l.share = max(1, (l.widthCols-(n-1))/n)
+	return l
 }
 
 // writePreviewTable writes the preview of one data sheet at col and row: at most rows rows within width grid columns.
@@ -407,27 +424,7 @@ func (w *writer) writePreviewTable(sheet, id string, col, row, width, rows int) 
 	dsName := w.dataSheetNames[id]
 	headers := uniqueHeaders(ds.Columns)
 
-	// The columns that fit the width, with their spans. A column never spans more than the width,
-	// so the first one always fits and a preview never overlaps its neighbour.
-	// When a number column follows the first one (the label) and wouldn't fit beside it at full span,
-	// the label narrows, so a narrow preview still shows a number next to each label.
-	var columns, spans []int
-	used := 0
-	for j, column := range ds.Columns {
-		span := min(previewColumnSpan(column), width)
-		if j == 0 && len(ds.Columns) > 1 && previewColumnSpan(ds.Columns[1]) == previewNumberCols {
-			if rest := width - previewNumberCols; rest >= 1 && rest < span {
-				span = rest
-			}
-		}
-		if used+span > width {
-			break
-		}
-		columns = append(columns, j)
-		spans = append(spans, span)
-		used += span
-	}
-
+	columns, spans := previewColumns(ds, width)
 	c := col
 	for k, j := range columns {
 		if err := w.setMergedCell(sheet, c, row, spans[k], headers[j], w.styles.previewHeader); err != nil {
@@ -443,10 +440,7 @@ func (w *writer) writePreviewTable(sheet, id string, col, row, width, rows int) 
 		isTotals bool
 	}
 	var lines []line
-	dataRows := ds.Rows[:min(len(ds.Rows), rows)]
-	if ds.Totals != nil {
-		dataRows = dataRows[:min(len(dataRows), max(0, rows-1))]
-	}
+	dataRows := ds.Rows[:previewDataRows(ds, rows)]
 	if ds.Totals != nil && !ds.TotalsLast {
 		lines = append(lines, line{values: ds.Totals, index: len(ds.Rows), isTotals: true})
 	}
@@ -488,21 +482,18 @@ func (w *writer) writePreviewTable(sheet, id string, col, row, width, rows int) 
 	if ds.Totals != nil && !ds.TotalsLast {
 		firstDataRow++
 	}
-	// The preview needs the rules of the formats that apply to the columns it shows, the sheet's first len(columns).
-	// It gets them if they fit what is left for previews (see reservePreviewFormats).
+	// Whether the preview gets the rules of the formats on the columns it shows was planned from the same layout
+	// before the dashboard sheets were written (see planPreviewFormats).
+	// A preview that doesn't match its plan leaves its rules out, which keeps the cap.
+	var plan previewPlan
+	if w.previewsWritten < len(w.previewPlans) {
+		plan = w.previewPlans[w.previewsWritten]
+	}
+	w.previewsWritten++
 	sf := w.sheetFormats(ds)
-	if w.unpreviewed[id] {
-		// This is the sheet's first preview, which the rules held back for it make room for.
-		delete(w.unpreviewed, id)
-		w.reservedPreviewFormats -= sf.previewRules[len(ds.Columns)]
-	}
-	rules := 0
-	if len(dataRows) > 0 {
-		rules = sf.previewRules[len(columns)]
-	}
-	formatted := w.previewFormats+rules+w.reservedPreviewFormats <= maxPreviewFormats
+	rules := previewRules(sf, len(columns), len(dataRows))
+	formatted := rules == 0 || (plan.formatted && plan.dataSheetID == id && plan.rules == rules)
 	if formatted && rules > 0 {
-		w.previewFormats += rules
 		if err := w.applyPreviewFormats(sheet, sf, spans, col, firstDataRow, len(dataRows)); err != nil {
 			return err
 		}
@@ -527,32 +518,110 @@ func (w *writer) writePreviewTable(sheet, id string, col, row, width, rows int) 
 	return w.setLink(sheet, col, linkRow, link, target, "Location")
 }
 
-// reservePreviewFormats holds back, from the rules that table previews can add, those that each data sheet's first preview
-// could need, until that preview is written (see writePreviewTable).
-// Every preview repeats its data sheet's formats, so the previews get at most maxPreviewFormats rules between them;
-// holding back each sheet's rules lets repeated previews of one sheet take only what the others' first previews don't need.
-// The rules held back are those of all the sheet's columns, since a preview's width isn't known until it's written,
-// so a repeat can be left out for the sake of a first preview that turns out to show fewer columns.
-// The data sheets hold at most maxPreviewFormats formats between them, so every sheet's first preview gets its rules.
-// Previews get their rules, or leave them out, in workbook order: all of them or none,
-// rather than some rules without the ones that take priority over them.
-func (w *writer) reservePreviewFormats() {
-	w.unpreviewed = make(map[string]bool, len(w.dataSheets))
-	reserve := func(id string) {
-		if !w.unpreviewed[id] {
-			w.unpreviewed[id] = true
-			w.reservedPreviewFormats += w.sheetFormats(w.dataSheets[id]).previewRules[len(w.dataSheets[id].Columns)]
+// previewColumns returns the columns of a data sheet that a preview width grid columns wide shows, with their spans:
+// always the sheet's first ones. A column never spans more than the width,
+// so the first one always fits and a preview never overlaps its neighbour.
+// When a number column follows the first one (the label) and wouldn't fit beside it at full span,
+// the label narrows, so a narrow preview still shows a number next to each label.
+func previewColumns(ds *runtimev1.WorkbookDataSheet, width int) (columns, spans []int) {
+	used := 0
+	for j, column := range ds.Columns {
+		span := min(previewColumnSpan(column), width)
+		if j == 0 && len(ds.Columns) > 1 && previewColumnSpan(ds.Columns[1]) == previewNumberCols {
+			if rest := width - previewNumberCols; rest >= 1 && rest < span {
+				span = rest
+			}
 		}
+		if used+span > width {
+			break
+		}
+		columns = append(columns, j)
+		spans = append(spans, span)
+		used += span
+	}
+	return columns, spans
+}
+
+// previewDataRows returns the number of the data sheet's rows that a preview of the given rows shows:
+// the totals row, if there is one, keeps one of them.
+func previewDataRows(ds *runtimev1.WorkbookDataSheet, rows int) int {
+	n := min(len(ds.Rows), rows)
+	if ds.Totals != nil {
+		n = min(n, max(0, rows-1))
+	}
+	return n
+}
+
+// previewRules returns the rules a preview that shows a data sheet's first columns columns and dataRows of its rows needs.
+func previewRules(sf *dataSheetFormats, columns, dataRows int) int {
+	if dataRows == 0 {
+		return 0
+	}
+	return sf.previewRules[columns]
+}
+
+// previewPlan is whether a table preview gets the rules of its data sheet's formats (see planPreviewFormats).
+type previewPlan struct {
+	dataSheetID string
+	rules       int
+	formatted   bool
+}
+
+// planPreviewFormats decides, before the dashboard sheets are written, which table previews get their data sheets' formats.
+// Every preview repeats its data sheet's formats, so the previews get at most maxPreviewFormats rules between them.
+// It lays out every preview in workbook order as the writers do, to find the rules each one needs:
+// those of the formats on the columns it shows, if it shows any data rows.
+// The first preview of each data sheet that needs rules gets them;
+// the data sheets hold at most maxPreviewFormats formats between them, so those always fit.
+// Then the other previews get what is left, in workbook order,
+// so repeated previews of one sheet can't take the rules of another sheet's first preview.
+// A preview gets all of its rules or none, rather than some rules without the ones that take priority over them.
+func (w *writer) planPreviewFormats() {
+	plan := func(id string, width, rows int) {
+		ds := w.dataSheets[id]
+		columns, _ := previewColumns(ds, width)
+		w.previewPlans = append(w.previewPlans, previewPlan{
+			dataSheetID: id,
+			rules:       previewRules(w.sheetFormats(ds), len(columns), previewDataRows(ds, rows)),
+		})
 	}
 	for _, sheet := range w.req.DashboardSheets {
-		for _, b := range sheet.Blocks {
-			for _, id := range b.GetTable().GetDataSheetIds() {
-				reserve(id)
-			}
-			for _, p := range b.GetText().GetParts() {
-				if id := p.GetDataSheetId(); id != "" {
-					reserve(id)
+		geometries := w.blockGeometries(sheet.Blocks)
+		for i, b := range sheet.Blocks {
+			switch c := b.Content.(type) {
+			case *runtimev1.WorkbookBlock_Table:
+				l := tablePreviewLayout(b, c.Table, geometries[i])
+				for _, id := range c.Table.DataSheetIds {
+					plan(id, l.share, l.rows)
 				}
+			case *runtimev1.WorkbookBlock_Text:
+				// writeText gives a table part the block's width and at least its minimum rows,
+				// which show a data row whenever the sheet has one; more rows add none of the rules.
+				cols := max(1, geometries[i].width/cellWidthPx)
+				for _, p := range w.textParts(c.Text, cols) {
+					if p.dataSheetID != "" {
+						plan(p.dataSheetID, cols, p.minRows-p.extraRows)
+					}
+				}
+			}
+		}
+	}
+
+	// The first preview of each data sheet that needs rules.
+	first := make([]bool, len(w.previewPlans))
+	seen := make(map[string]bool, len(w.dataSheets))
+	for i, p := range w.previewPlans {
+		if p.rules > 0 && !seen[p.dataSheetID] {
+			seen[p.dataSheetID] = true
+			first[i] = true
+		}
+	}
+	used := 0
+	for _, firsts := range []bool{true, false} {
+		for i, p := range w.previewPlans {
+			if p.rules > 0 && first[i] == firsts && used+p.rules <= maxPreviewFormats {
+				w.previewPlans[i].formatted = true
+				used += p.rules
 			}
 		}
 	}
