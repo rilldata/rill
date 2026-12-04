@@ -213,6 +213,18 @@ describe("metricsExplorerStore ephemeral measures", () => {
         },
       );
 
+      it("drops the sorts by the first measure when spec sync removes it from the rows", () => {
+        metricsExplorerStore.setPivotSort(AD_BIDS_EXPLORE_NAME, [
+          { id: PIVOT_ROW_TOTAL_KEY, desc: true },
+        ]);
+        // The explore no longer defines the measure (its chip has no
+        // definition here), so spec sync removes it from the rows, and
+        // Impressions becomes the first measure
+        metricsExplorerStore.sync(AD_BIDS_EXPLORE_NAME, AD_BIDS_EXPLORE_INIT);
+        expect(pivot().rows).toEqual([publisher, impressions]);
+        expect(pivot().sorting).toEqual([]);
+      });
+
       it("remembers the nested layout of each Explore", () => {
         const other = `${AD_BIDS_EXPLORE_NAME}_other`;
         metricsExplorerStore.init(

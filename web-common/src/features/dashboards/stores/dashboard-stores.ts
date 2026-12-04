@@ -226,6 +226,8 @@ function syncDimensions(explore: V1ExploreSpec, exploreState: ExploreState) {
 
   // The rows hold dimensions and time grains, and the measures when measures
   // are on rows
+  const wasOnRows = pivotHasMeasuresOnRows(exploreState.pivot);
+  const rowCount = exploreState.pivot.rows.length;
   exploreState.pivot.rows = exploreState.pivot.rows.filter((chip) => {
     if (chip.type === PivotChipType.Time) return true;
     if (chip.type === PivotChipType.Measure) {
@@ -244,14 +246,19 @@ function syncDimensions(explore: V1ExploreSpec, exploreState: ExploreState) {
   );
   const columnRemoved = exploreState.pivot.columns.length !== columnCount;
 
+  const rowRemoved = exploreState.pivot.rows.length !== rowCount;
+
   // A sort on a field the spec no longer has goes with its chip, as the
   // pivot's queries would fail on it. A sort on a measure under one column
   // value is positional, so it goes once any column chip is removed: its
-  // indexes would point at other fields.
+  // indexes would point at other fields. With measures on rows the totals and
+  // value columns sort by the first measure, so a row chip removed before it
+  // retargets those sorts as well (see removeEphemeralMeasure).
   exploreState.pivot.sorting = exploreState.pivot.sorting.filter(
     (sort) =>
       pivotHasSortField(sort.id, exploreState.pivot) &&
-      !(columnRemoved && isMinimizedAccessor(sort.id)),
+      !(columnRemoved && isMinimizedAccessor(sort.id)) &&
+      !(rowRemoved && sortsByMeasurePosition(sort.id, wasOnRows)),
   );
 
   if (exploreState.allDimensionsVisible) {

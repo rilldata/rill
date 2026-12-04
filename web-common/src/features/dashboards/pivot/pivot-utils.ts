@@ -761,8 +761,9 @@ export function getSortFilteredMeasureBody(
       sortFilteredMeasureBody = [{ name: sortAccessor, filter: measureWhere }];
       // A comparison resolves its base measure from the metrics view or from
       // the same query, so an ad hoc base has to come along. Without a measure
-      // filter (a time column narrows the time range) the query can hold both;
-      // canSortPivotBy rules out the filtered case.
+      // filter (a time column narrows the time range) the query can hold both,
+      // and it takes any base along, which is harmless for a metrics view
+      // measure. canSortPivotBy rules out the filtered case for an ad hoc base.
       const suffix = [COMPARISON_DELTA, COMPARISON_PERCENT].find((suffix) =>
         sortAccessor?.endsWith(suffix),
       );
