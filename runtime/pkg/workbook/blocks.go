@@ -47,6 +47,8 @@ const (
 	// so the cost of the previews' rules grows with the square of their number.
 	// The cap is the most formats a request's data sheets hold, so the first preview of every data sheet gets its rules.
 	maxPreviewFormats = conditionalformat.MaxFormats
+	// The start of the link below a table preview that leaves out its conditional formats.
+	previewFormatsOmitted = "Formatting omitted · "
 	// Rows of a table that a text block always previews, growing if it must.
 	textTableMinRows = 5
 	// Line feeds Excel shows in one cell.
@@ -542,7 +544,8 @@ type previewFormatting struct {
 // those get their rules in workbook order, then the other previews get what is left, also in workbook order,
 // so repeated previews of one sheet can't take the rules of another sheet's only preview.
 // A preview gets all of its rules or none, rather than some rules without the ones that take priority over them.
-// One that gets none says so in its link to the data sheet, which keeps the formats.
+// One that gets none says so at the start of its link to the data sheet, which keeps the formats,
+// and explains why in the link's ScreenTip, which a narrow link cell can't cut off.
 // The rules are added in workbook order, whichever previews get them.
 func (w *writer) applyPreviewFormats() error {
 	isFirst := make([]bool, len(w.previews))
@@ -562,10 +565,11 @@ func (w *writer) applyPreviewFormats() error {
 		}
 	}
 
+	tip := fmt.Sprintf("This preview leaves out its conditional formatting: the table previews of a workbook hold at most %d conditional formats. The data sheet has all of them.", maxPreviewFormats)
 	for i, p := range w.previews {
 		if !admitted[i] {
 			target := quoteSheet(w.dataSheetNames[p.dataSheetID]) + "!A1"
-			if err := w.setLink(p.sheet, p.col, p.linkRow, p.link+"; conditional formatting on the data sheet only", target, "Location"); err != nil {
+			if err := w.setLink(p.sheet, p.col, p.linkRow, previewFormatsOmitted+p.link, target, "Location", excelize.HyperlinkOpts{Tooltip: &tip}); err != nil {
 				return err
 			}
 			continue
@@ -801,7 +805,7 @@ func isNumber(v *structpb.Value) bool {
 	return ok
 }
 
-func (w *writer) setLink(sheet string, col, row int, text, target, linkType string) error {
+func (w *writer) setLink(sheet string, col, row int, text, target, linkType string, opts ...excelize.HyperlinkOpts) error {
 	if err := w.setCell(sheet, col, row, text, w.styles.link); err != nil {
 		return err
 	}
@@ -809,7 +813,7 @@ func (w *writer) setLink(sheet string, col, row int, text, target, linkType stri
 	if err != nil {
 		return err
 	}
-	return w.f.SetCellHyperLink(sheet, cell, target, linkType)
+	return w.f.SetCellHyperLink(sheet, cell, target, linkType, opts...)
 }
 
 // cellTexts splits a text into the texts of successive cells, each within what Excel shows in a cell:
