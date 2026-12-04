@@ -3367,6 +3367,69 @@ paths:
           required: true
           schema:
             type: object
+  /v1/orgs/{org}/slack:
+    get:
+      summary: GetSlackIntegration returns the status of the Rill app for Slack in an organization.
+      operationId: AdminService_GetSlackIntegration
+      responses:
+        "200":
+          description: A successful response.
+          schema:
+            $ref: '#/definitions/v1GetSlackIntegrationResponse'
+        default:
+          description: An unexpected error response.
+          schema:
+            $ref: '#/definitions/rpcStatus'
+      parameters:
+        - name: org
+          in: path
+          required: true
+          type: string
+    delete:
+      summary: |-
+        DeleteSlackIntegration uninstalls the Rill app from an organization's Slack workspace.
+        It deletes the stored credentials, the users' connections and the conversation mappings.
+      operationId: AdminService_DeleteSlackIntegration
+      responses:
+        "200":
+          description: A successful response.
+          schema:
+            $ref: '#/definitions/v1DeleteSlackIntegrationResponse'
+        default:
+          description: An unexpected error response.
+          schema:
+            $ref: '#/definitions/rpcStatus'
+      parameters:
+        - name: org
+          in: path
+          required: true
+          type: string
+    patch:
+      summary: UpdateSlackIntegration pauses or resumes the Rill app for Slack in an organization.
+      operationId: AdminService_UpdateSlackIntegration
+      responses:
+        "200":
+          description: A successful response.
+          schema:
+            $ref: '#/definitions/v1UpdateSlackIntegrationResponse'
+        default:
+          description: An unexpected error response.
+          schema:
+            $ref: '#/definitions/rpcStatus'
+      parameters:
+        - name: org
+          in: path
+          required: true
+          type: string
+        - name: body
+          in: body
+          required: true
+          schema:
+            type: object
+            properties:
+              enabled:
+                type: boolean
+                description: Whether the app answers in the workspace. A paused app only replies that it is paused.
   /v1/orgs/{org}/usergroups:
     get:
       summary: ListOrganizationMemberUsergroups lists the organization's user groups
@@ -5813,6 +5876,8 @@ definitions:
     properties:
       service:
         $ref: '#/definitions/v1Service'
+  v1DeleteSlackIntegrationResponse:
+    type: object
   v1DeleteUserResponse:
     type: object
   v1DeleteUsergroupResponse:
@@ -6282,6 +6347,20 @@ definitions:
           type: object
           $ref: '#/definitions/v1ProjectMemberService'
         title: All projects that the service is a member of
+  v1GetSlackIntegrationResponse:
+    type: object
+    properties:
+      available:
+        type: boolean
+        description: Whether the Rill app for Slack is configured on this Rill Cloud. If false, it can't be installed.
+      installUrl:
+        type: string
+        description: |-
+          URL that installs the Rill app into a Slack workspace for the organization.
+          It must be opened in the browser of an org admin, since it relies on the admin's session.
+      installation:
+        $ref: '#/definitions/v1SlackInstallation'
+        description: The Slack workspace the app is installed in, if any.
   v1GetUserResponse:
     type: object
     properties:
@@ -7399,6 +7478,45 @@ definitions:
         type: boolean
   v1SetSuperuserResponse:
     type: object
+  v1SlackInstallation:
+    type: object
+    properties:
+      teamId:
+        type: string
+        description: Slack's ID of the workspace.
+      teamName:
+        type: string
+        description: Name of the workspace.
+      teamUrl:
+        type: string
+        description: URL of the workspace, e.g. "https://example.slack.com/".
+      installedByUserEmail:
+        type: string
+        description: Email of the Rill user who installed the app, if they still exist.
+      scopes:
+        type: array
+        items:
+          type: string
+        description: Permissions (OAuth scopes) the workspace granted the app.
+      missingScopes:
+        type: array
+        items:
+          type: string
+        description: Permissions the app needs but the workspace didn't grant. If not empty, an org admin should reinstall the app.
+      enabled:
+        type: boolean
+        description: Whether the app answers in the workspace. A paused app only replies that it is paused.
+      connectedUsers:
+        type: integer
+        format: int64
+        description: Number of Slack users who connected their Rill account.
+      createdOn:
+        type: string
+        format: date-time
+      updatedOn:
+        type: string
+        format: date-time
+    description: SlackInstallation is the Rill app for Slack installed in a Slack workspace for an organization.
   v1StartDeploymentResponse:
     type: object
     properties:
@@ -7782,6 +7900,11 @@ definitions:
     properties:
       service:
         $ref: '#/definitions/v1Service'
+  v1UpdateSlackIntegrationResponse:
+    type: object
+    properties:
+      installation:
+        $ref: '#/definitions/v1SlackInstallation'
   v1UpdateUserPreferencesRequest:
     type: object
     properties:

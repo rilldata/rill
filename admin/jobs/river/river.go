@@ -11,7 +11,9 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/rilldata/rill/admin"
 	"github.com/rilldata/rill/admin/jobs"
+	"github.com/rilldata/rill/admin/slackbot"
 	"github.com/rilldata/rill/runtime/pkg/observability"
+	"github.com/rilldata/rill/runtime/pkg/ratelimit"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 	"github.com/riverqueue/river/rivermigrate"
@@ -121,6 +123,10 @@ func New(ctx context.Context, dsn string, adm *admin.Service) (jobs.Client, erro
 	river.AddWorker(workers, &HibernateExpiredDeploymentsWorker{admin: adm, logger: adm.Logger})
 	river.AddWorker(workers, &RunAutoscalerWorker{admin: adm, logger: adm.Logger})
 
+	// slack app workers
+	// Workers don't handle events, so they don't rate limit them.
+	river.AddWorker(workers, &SlackMessageWorker{bot: slackbot.New(adm, ratelimit.NewNoop())})
+
 	jobConfigs := []periodicJobConfig{
 		{&ValidateDeploymentsArgs{}, "*/30 * * * *", true},         // half-hourly
 		{&PaymentFailedGracePeriodCheckArgs{}, "0 1 * * *", true},  // daily at 1am UTC
@@ -180,6 +186,7 @@ func New(ctx context.Context, dsn string, adm *admin.Service) (jobs.Client, erro
 	riverClient, err := river.NewClient(riverpgxv5.New(dbPool), &river.Config{
 		Queues: map[string]river.QueueConfig{
 			river.QueueDefault: {MaxWorkers: 10},
+			slackQueue:         {MaxWorkers: 20},
 		},
 		Workers:      workers,
 		PeriodicJobs: periodicJobs,
@@ -339,6 +346,26 @@ func (c *Client) EnqueueByKind(ctx context.Context, kind string) (*jobs.InsertRe
 }
 
 // NOTE: Add new job trigger functions here
+
+// AnswerSlackMessage enqueues answering a Slack message.
+// A message is only answered once per event ID, so Slack's retries of an event are dropped.
+// It isn't retried after it fails, since a failed answer may already have replied in Slack; problems are reported to the user there.
+func (c *Client) AnswerSlackMessage(ctx context.Context, msg *jobs.SlackMessage) (*jobs.InsertResult, error) {
+	res, err := c.riverClient.Insert(ctx, SlackMessageArgs{Message: *msg}, &river.InsertOpts{
+		Queue:       slackQueue,
+		MaxAttempts: 1,
+		UniqueOpts: river.UniqueOpts{
+			ByArgs: true,
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &jobs.InsertResult{
+		ID:        res.Job.ID,
+		Duplicate: res.UniqueSkippedAsDuplicate,
+	}, nil
+}
 
 func (c *Client) ReconcileDeployment(ctx context.Context, deploymentID string) (*jobs.InsertResult, error) {
 	res, err := c.riverClient.Insert(ctx, ReconcileDeploymentArgs{

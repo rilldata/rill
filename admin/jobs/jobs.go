@@ -46,6 +46,30 @@ type Client interface {
 	DeploymentsHealthCheck(ctx context.Context) (*InsertResult, error)
 	HibernateExpiredDeployments(ctx context.Context) (*InsertResult, error)
 	RunAutoscaler(ctx context.Context) (*InsertResult, error)
+
+	// Slack app jobs
+	AnswerSlackMessage(ctx context.Context, msg *SlackMessage) (*InsertResult, error)
+}
+
+// SlackMessage is a Slack message that the Rill app for Slack should answer (see admin/slackbot).
+type SlackMessage struct {
+	// EventID identifies the event the message was received with. A message is answered once per event ID.
+	EventID        string `json:"event_id"`
+	InstallationID string `json:"installation_id"`
+	// ChannelID is the conversation the message was posted in; for direct messages, the app's conversation with the user.
+	ChannelID string `json:"channel_id"`
+	// ChannelType is the Slack type of the conversation: "im" for direct messages, "channel", "group" or "mpim" otherwise.
+	ChannelType string `json:"channel_type"`
+	// UserID is the Slack user who posted the message.
+	UserID string `json:"user_id"`
+	// Text of the message, without the mention of the app. If empty, it is read from Slack when the message is answered.
+	Text string `json:"text"`
+	// TS identifies the message in the channel.
+	TS string `json:"ts"`
+	// ThreadTS identifies the thread the message was posted in; empty for a message that isn't in a thread.
+	ThreadTS string `json:"thread_ts"`
+	// ProjectID is the project the user chose in a project menu to answer the message from, if any.
+	ProjectID string `json:"project_id,omitempty"`
 }
 
 type InsertResult struct {

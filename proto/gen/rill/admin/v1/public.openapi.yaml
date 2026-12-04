@@ -660,6 +660,8 @@ components:
                 service:
                     $ref: '#/components/schemas/v1Service'
             type: object
+        v1DeleteSlackIntegrationResponse:
+            type: object
         v1DeleteUserResponse:
             type: object
         v1DeleteUsergroupResponse:
@@ -1124,6 +1126,19 @@ components:
                     type: array
                 service:
                     $ref: '#/components/schemas/v1OrganizationMemberService'
+            type: object
+        v1GetSlackIntegrationResponse:
+            properties:
+                available:
+                    description: Whether the Rill app for Slack is configured on this Rill Cloud. If false, it can't be installed.
+                    type: boolean
+                installUrl:
+                    description: |-
+                        URL that installs the Rill app into a Slack workspace for the organization.
+                        It must be opened in the browser of an org admin, since it relies on the admin's session.
+                    type: string
+                installation:
+                    $ref: '#/components/schemas/v1SlackInstallation'
             type: object
         v1GetUserResponse:
             properties:
@@ -2205,6 +2220,45 @@ components:
             type: object
         v1SetSuperuserResponse:
             type: object
+        v1SlackInstallation:
+            description: SlackInstallation is the Rill app for Slack installed in a Slack workspace for an organization.
+            properties:
+                connectedUsers:
+                    description: Number of Slack users who connected their Rill account.
+                    format: int64
+                    type: integer
+                createdOn:
+                    format: date-time
+                    type: string
+                enabled:
+                    description: Whether the app answers in the workspace. A paused app only replies that it is paused.
+                    type: boolean
+                installedByUserEmail:
+                    description: Email of the Rill user who installed the app, if they still exist.
+                    type: string
+                missingScopes:
+                    description: Permissions the app needs but the workspace didn't grant. If not empty, an org admin should reinstall the app.
+                    items:
+                        type: string
+                    type: array
+                scopes:
+                    description: Permissions (OAuth scopes) the workspace granted the app.
+                    items:
+                        type: string
+                    type: array
+                teamId:
+                    description: Slack's ID of the workspace.
+                    type: string
+                teamName:
+                    description: Name of the workspace.
+                    type: string
+                teamUrl:
+                    description: URL of the workspace, e.g. "https://example.slack.com/".
+                    type: string
+                updatedOn:
+                    format: date-time
+                    type: string
+            type: object
         v1StartDeploymentResponse:
             properties:
                 deployment:
@@ -2586,6 +2640,11 @@ components:
             properties:
                 service:
                     $ref: '#/components/schemas/v1Service'
+            type: object
+        v1UpdateSlackIntegrationResponse:
+            properties:
+                installation:
+                    $ref: '#/components/schemas/v1SlackInstallation'
             type: object
         v1UpdateUserPreferencesRequest:
             properties:
@@ -3880,6 +3939,7 @@ paths:
     /v1/orgs/{org}/services/{name}: {}
     /v1/orgs/{org}/services/{name}/role: {}
     /v1/orgs/{org}/services/{serviceName}/tokens: {}
+    /v1/orgs/{org}/slack: {}
     /v1/orgs/{org}/usergroups:
         get:
             operationId: AdminService_ListOrganizationMemberUsergroups

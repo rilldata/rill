@@ -93,6 +93,7 @@ func ChatCmd(ch *cmdutil.Helper) *cobra.Command {
 				stream, err := rt.CompleteStreaming(ctx, &runtimev1.CompleteStreamingRequest{
 					InstanceId:     instanceID,
 					ConversationId: conversationID,
+					UserAgent:      "rill/cli",
 					Prompt:         input,
 				})
 				if err != nil {
