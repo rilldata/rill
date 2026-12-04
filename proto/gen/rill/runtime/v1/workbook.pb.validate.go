@@ -1492,6 +1492,8 @@ func (m *WorkbookKpiValue) validate(all bool) error {
 
 	// no validation rules for TrendColumn
 
+	// no validation rules for ComparisonNumberFormat
+
 	if len(errors) > 0 {
 		return WorkbookKpiValueMultiError(errors)
 	}

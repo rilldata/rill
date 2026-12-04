@@ -18,7 +18,7 @@ import {
   stackRows,
   toDataSheet,
 } from "./collect";
-import type { ExportTable } from "./payload";
+import type { ExportTable, KpiExportValue } from "./payload";
 import {
   V1TimeGrain,
   type V1MetricsView,
@@ -269,6 +269,97 @@ describe("buildWorkbookRequest", () => {
       title: "Spend for Acme, Last 7 Days",
       subtitle: "Not a control: {other}",
     });
+  });
+
+  // A KPI target is a measure of its own, so the workbook formats it with the
+  // target's format rather than the card measure's.
+  it("formats a KPI's target with the target's own number format", async () => {
+    const revenue = {
+      name: "revenue",
+      displayName: "Revenue",
+      formatPreset: "humanize",
+    };
+    const budget = {
+      name: "budget",
+      displayName: "Budget",
+      formatPreset: "currency_usd",
+    };
+    const kpi = (id: string, values: KpiExportValue[]) =>
+      ({
+        id,
+        type: "kpi_grid",
+        exportPayload: readable({ kind: "kpi", values }),
+        specStore: readable({}),
+      }) as unknown as BaseCanvasComponent;
+    const components = new Map([
+      [
+        "kpis",
+        kpi("kpis", [
+          {
+            measure: revenue,
+            label: "Revenue",
+            value: 11640,
+            comparisonLabel: "Budget",
+            comparisonMeasure: budget,
+            comparisonValue: 10800,
+            delta: 840,
+            deltaPercent: 0.0778,
+          },
+          {
+            measure: revenue,
+            label: "Revenue",
+            value: 11640,
+            comparisonLabel: "previous month",
+            comparisonMeasure: undefined,
+            comparisonValue: 9800,
+            delta: 1840,
+            deltaPercent: 0.188,
+          },
+        ]),
+      ],
+    ]);
+    const request = await buildWorkbookRequest({
+      canvasName: "canvas",
+      canvasEntity: {
+        componentsStore: readable(components),
+        layout: readable([]),
+      } as unknown as CanvasEntity,
+      blocks: [block("kpis", 0, 0, 0)],
+      images: new Map(),
+      chartMode: "native",
+      header: {
+        title: "Canvas",
+        timeRangeText: "",
+        comparisonText: "",
+        timeZone: "UTC",
+        filterLines: [],
+      },
+      generatedAt: "",
+      dashboardUrl: "",
+    });
+    const content = request.dashboardSheets[0].blocks[0].content;
+    const values = content.case === "kpi" ? content.value.values : undefined;
+    expect(
+      values?.map((v) => [
+        v.comparisonLabel,
+        v.numberFormat,
+        v.comparisonNumberFormat,
+      ]),
+    ).toStrictEqual([
+      ["Budget", "#,##0", '"$"#,##0.00'],
+      // A period comparison is the same measure, so it has no format of its own.
+      ["previous month", "#,##0", ""],
+    ]);
+    // The column holds a period name or a target's name, so it is not "Comparison period".
+    const kpiSheet = request.dataSheets.find((s) => s.title === "KPIs");
+    expect(kpiSheet?.columns.map((c) => c.displayName)).toStrictEqual([
+      "Measure",
+      "Value",
+      "Compared to",
+      "Comparison value",
+      "Change",
+      "% change",
+    ]);
   });
 });
 
@@ -534,6 +625,7 @@ describe("kpiTrendTable", () => {
           label: "Impressions",
           value: 10,
           comparisonLabel: undefined,
+          comparisonMeasure: undefined,
           comparisonValue: null,
           delta: null,
           deltaPercent: null,
@@ -548,6 +640,7 @@ describe("kpiTrendTable", () => {
           label: "CTR",
           value: null,
           comparisonLabel: undefined,
+          comparisonMeasure: undefined,
           comparisonValue: null,
           delta: null,
           deltaPercent: null,
@@ -561,6 +654,7 @@ describe("kpiTrendTable", () => {
           label: "Spend",
           value: 3,
           comparisonLabel: undefined,
+          comparisonMeasure: undefined,
           comparisonValue: null,
           delta: null,
           deltaPercent: null,
@@ -597,6 +691,7 @@ describe("kpiTrendTable", () => {
             label: "x",
             value: 1,
             comparisonLabel: undefined,
+            comparisonMeasure: undefined,
             comparisonValue: null,
             delta: null,
             deltaPercent: null,

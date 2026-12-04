@@ -15,7 +15,8 @@
 
   export let component: KPIGridComponent;
 
-  let kpis: KPISpec[];
+  // Each card: its KPI spec and the target it compares against, if any.
+  let kpis: { spec: KPISpec; comparisonMeasureName: string | undefined }[];
 
   // The values each KPI reports, by position, for the workbook export; see
   // BaseCanvasComponent.exportPayload.
@@ -38,15 +39,20 @@
 
   // Convert measures to KPI specs
   $: kpis = (kpiGridProperties.measures || []).map((measure) => ({
-    metrics_view: kpiGridProperties.metrics_view,
-    measure,
-    adhoc_measures: kpiGridProperties.adhoc_measures,
-    sparkline: kpiGridProperties.sparkline,
-    size: kpiGridProperties.size,
-    hide_time_range: kpiGridProperties.hide_time_range,
-    comparison: kpiGridProperties.comparison,
-    dimension_filters: kpiGridProperties.dimension_filters,
-    time_filters: kpiGridProperties.time_filters,
+    spec: {
+      metrics_view: kpiGridProperties.metrics_view,
+      measure,
+      adhoc_measures: kpiGridProperties.adhoc_measures,
+      sparkline: kpiGridProperties.sparkline,
+      size: kpiGridProperties.size,
+      hide_time_range: kpiGridProperties.hide_time_range,
+      comparison: kpiGridProperties.comparison,
+      dimension_filters: kpiGridProperties.dimension_filters,
+      time_filters: kpiGridProperties.time_filters,
+    },
+    comparisonMeasureName: kpiGridProperties.measure_comparisons?.find(
+      (comparison) => comparison?.measure === measure,
+    )?.compare_to,
   }));
 
   $: filters = {
@@ -95,11 +101,12 @@
       style:grid-template-columns="repeat({optimalColumns}, minmax(0, 1fr))"
       class="grid-wrapper gap-px overflow-hidden size-full"
     >
-      {#each kpis as kpi, i (i)}
+      {#each kpis as { spec, comparisonMeasureName }, i (i)}
         <div class="kpi-wrapper">
           {#if $timeAndFilterStore}
             <KPIProvider
-              spec={kpi}
+              {spec}
+              {comparisonMeasureName}
               {timeAndFilterStore}
               {canvasName}
               visible={$visible}

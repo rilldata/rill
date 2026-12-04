@@ -48,6 +48,15 @@
   export let yAccessor: string;
   export let hideTimeRange: boolean | undefined = false;
   export let formatterFunction: ReturnType<typeof createMeasureValueFormatter>;
+  // Formats the comparison series when it holds a different measure (e.g. a
+  // KPI target); it is formatted with `formatterFunction` when unset.
+  export let secondaryFormatterFunction:
+    | ReturnType<typeof createMeasureValueFormatter>
+    | undefined = undefined;
+  // Names the comparison series when it holds a different measure. Its points
+  // share the hovered bucket, so the label says what it is instead of
+  // repeating that bucket's date.
+  export let secondarySeriesLabel: string | undefined = undefined;
   export let connectNulls: boolean = true;
   export let hoveredPoints: ChartDataPoint[] = [];
 
@@ -235,16 +244,22 @@
       >
         {#each hoveredPoints as point, i (i)}
           {#if point && point.value !== null && point.value !== undefined}
+            {@const format =
+              i === 0
+                ? formatterFunction
+                : (secondaryFormatterFunction ?? formatterFunction)}
+            {@const caption =
+              i > 0 && secondarySeriesLabel
+                ? secondarySeriesLabel
+                : formatDate(point.originalDate)}
             <div class="flex gap-x-1 items-center">
               <span
                 class="size-[6.5px] rounded-full"
                 style:background-color={getColor(i)}
               ></span>
-              <span>{formatterFunction(point.value)}</span>
+              <span>{format(point.value)}</span>
               {#if hasComparison}
-                <span class="text-fg-muted">
-                  {formatDate(point.originalDate)}
-                </span>
+                <span class="text-fg-muted">{caption}</span>
               {/if}
             </div>
           {/if}
@@ -316,8 +331,19 @@
           >
             <RangeDisplay {interval} {timeGrain} />
             {#if comparisonPoint}
-              <span class="text-fg-muted">
-                vs. {formatDate(comparisonPoint.originalDate)}
+              <!-- The label sits over the hovered bucket and cannot wrap, so a
+              long target name would run into whatever is beside the chart. It is
+              cut short here; the tooltip over the points carries it in full. A
+              date is short and is left whole, however narrow the chart is. -->
+              <span
+                class="text-fg-muted"
+                class:truncate={!!secondarySeriesLabel}
+                style:max-width={secondarySeriesLabel
+                  ? `${width / 2}px`
+                  : undefined}
+              >
+                vs. {secondarySeriesLabel ??
+                  formatDate(comparisonPoint.originalDate)}
               </span>
             {/if}
           </span>

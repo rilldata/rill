@@ -34,6 +34,10 @@
   export let visible: boolean;
   // The exact-selection surface of the KPI (its component); see `canvasExactSurface`.
   export let surface: string;
+  // Measure to compare against over the primary time range (e.g. a target),
+  // instead of the time comparison. Set by the KPI grid from its
+  // `measure_comparisons`; it is not part of the `kpi` component spec.
+  export let comparisonMeasureName: string | undefined = undefined;
   // Reports the values the KPI shows (undefined while loading) for the
   // workbook export; see KPIGrid.
   export let onValues:
@@ -54,6 +58,11 @@
     comparison: comparisonOptions,
     hide_time_range: hideTimeRange,
   } = spec);
+
+  // Compare against another measure over the primary time range, instead of
+  // against the same measure over the comparison range.
+  $: comparisonMeasureKey = comparisonMeasureName ?? "";
+  $: measureComparison = comparisonMeasureKey !== "";
 
   $: ({
     timeGrain,
@@ -84,14 +93,53 @@
   // also wait for it.
   $: supportsTotal = !!measure && measureSupportsTotalsQuery(measure);
 
+  $: comparisonEphemeralDef = ephemeralMeasures?.find(
+    (def) => def.name === comparisonMeasureKey,
+  );
+  $: comparisonMeasureStore = getMeasureForMetricView(
+    comparisonMeasureKey,
+    metricsViewName,
+  );
+  $: comparisonMeasure =
+    $comparisonMeasureStore ??
+    (comparisonEphemeralDef
+      ? ephemeralMeasureToSpecMeasure(comparisonEphemeralDef)
+      : undefined);
+
+  // A comparison measure without a single total has no value to compare
+  // against, so the card shows no comparison at all.
+  $: comparisonSupportsTotal =
+    !!comparisonMeasure && measureSupportsTotalsQuery(comparisonMeasure);
+
+  $: comparisonEnabled = measureComparison
+    ? comparisonSupportsTotal
+    : showTimeComparison;
+
   $: showSparkline = sparkline !== "none" && hasTimeSeries;
 
-  $: showComparison = !!comparisonOptions?.length && showTimeComparison;
+  $: showComparison = !!comparisonOptions?.length && comparisonEnabled;
 
-  $: comparisonLabel =
-    comparisonTimeRangeState?.selectedComparisonTimeRange?.name &&
-    (TIME_COMPARISON[comparisonTimeRangeState?.selectedComparisonTimeRange.name]
-      ?.label as string | undefined);
+  // The range a comparison covers: the comparison interval for a time
+  // comparison, the primary range for a measure comparison. It is the only
+  // thing that differs between the two, so both comparison queries read it
+  // from here.
+  $: comparisonStart = measureComparison ? start : comparisonTimeRange?.start;
+  $: comparisonEnd = measureComparison ? end : comparisonTimeRange?.end;
+  // Without a range a time comparison would cover all time. A metrics view
+  // with no time series has no range at all, and there a measure comparison
+  // still applies: both measures are queried over all of it.
+  $: hasComparisonRange = measureComparison
+    ? !hasTimeSeries || (!!comparisonStart && !!comparisonEnd)
+    : !!comparisonStart && !!comparisonEnd;
+
+  $: comparisonLabel = measureComparison
+    ? (comparisonMeasure?.displayName ?? comparisonMeasureKey)
+    : comparisonTimeRangeState?.selectedComparisonTimeRange?.name &&
+      (
+        TIME_COMPARISON[
+          comparisonTimeRangeState?.selectedComparisonTimeRange.name
+        ]?.label as string | undefined
+      )?.toLowerCase();
 
   // Exact measures: the selection of this KPI's surface.
   $: exactContextStore = canvasExactMeasureContext(
@@ -116,6 +164,34 @@
   );
   $: tsRequestEphemeralMeasures =
     tsEphemeralMeasures && applyExactMeasures(tsEphemeralMeasures, exactNames);
+
+  // The comparison measure is exact when the surface's selection holds it,
+  // so it has the same value as on its own card in the grid.
+  $: comparisonExactNames = measureComparison
+    ? requestExactNames([comparisonMeasureKey], $exactContextStore)
+    : exactNames;
+  $: comparisonQueryMeasures = measureComparison
+    ? applyExactMeasures(
+        mapEphemeralMeasuresForRequest(
+          [{ name: comparisonMeasureKey }],
+          ephemeralMeasures,
+        ),
+        comparisonExactNames,
+      )
+    : queryMeasures;
+  $: ({
+    measureNames: comparisonTsMeasureNames,
+    ephemeralMeasures: comparisonTsEphemeralMeasures,
+  } = measureComparison
+    ? splitTimeSeriesMeasures([comparisonMeasureKey], ephemeralMeasures)
+    : { measureNames: tsMeasureNames, ephemeralMeasures: tsEphemeralMeasures });
+  $: comparisonTsExactMeasureNames = exactTimeSeriesMeasureNames(
+    comparisonTsMeasureNames,
+    comparisonExactNames,
+  );
+  $: comparisonTsRequestEphemeralMeasures =
+    comparisonTsEphemeralMeasures &&
+    applyExactMeasures(comparisonTsEphemeralMeasures, comparisonExactNames);
 
   $: totalQuery = createQueryServiceMetricsViewAggregation(
     client,
@@ -145,26 +221,40 @@
     client,
     {
       metricsView: metricsViewName,
-      measures: queryMeasures,
-      timeRange: comparisonTimeRange,
+      measures: comparisonQueryMeasures,
+      timeRange: { start: comparisonStart, end: comparisonEnd, timeZone },
       where,
       priority: 50,
     },
     {
       query: {
-        // Without a comparison interval the query would cover all time.
         enabled:
-          !!comparisonTimeRange?.start &&
-          !!comparisonTimeRange?.end &&
+          hasComparisonRange &&
           showComparison &&
           isValid &&
           supportsTotal &&
-          !!start &&
-          !!end &&
           visible,
       },
     },
   );
+
+  // KPI.svelte reads comparison values keyed by the primary measure name.
+  // Only rewritten once the data is in: spreading the result while loading or
+  // in error breaks TanStack Query's discriminated union.
+  $: comparisonTotalResult = !measureComparison
+    ? $comparisonTotalQuery
+    : !$comparisonTotalQuery.data
+      ? $comparisonTotalQuery
+      : {
+          ...$comparisonTotalQuery,
+          data: {
+            ...$comparisonTotalQuery.data,
+            data: $comparisonTotalQuery.data.data?.map((row) => ({
+              ...row,
+              [measureName]: row[comparisonMeasureKey],
+            })),
+          },
+        };
 
   $: primarySparklineQuery = createQueryServiceMetricsViewTimeSeries(
     client,
@@ -199,11 +289,11 @@
     client,
     {
       metricsViewName,
-      measureNames: tsMeasureNames,
-      ephemeralMeasures: tsRequestEphemeralMeasures,
-      exactMeasureNames: tsExactMeasureNames,
-      timeStart: comparisonTimeRange?.start,
-      timeEnd: comparisonTimeRange?.end,
+      measureNames: comparisonTsMeasureNames,
+      ephemeralMeasures: comparisonTsRequestEphemeralMeasures,
+      exactMeasureNames: comparisonTsExactMeasureNames,
+      timeStart: comparisonStart,
+      timeEnd: comparisonEnd,
       timeGranularity: timeGrain,
       timeZone,
       where,
@@ -211,10 +301,9 @@
     },
     {
       query: {
-        // Wait for the comparison interval and the grain, as the primary sparkline does.
+        // Wait for the comparison range and the grain, as the primary sparkline does.
         enabled:
-          !!comparisonTimeRange?.start &&
-          !!comparisonTimeRange?.end &&
+          hasComparisonRange &&
           !!timeGrain &&
           isValid &&
           showSparkline &&
@@ -224,6 +313,26 @@
     },
   );
 
+  $: comparisonSparklineResult = !measureComparison
+    ? $comparisonSparklineQuery
+    : !$comparisonSparklineQuery.data
+      ? $comparisonSparklineQuery
+      : {
+          ...$comparisonSparklineQuery,
+          data: {
+            ...$comparisonSparklineQuery.data,
+            data: $comparisonSparklineQuery.data.data?.map((point) => ({
+              ...point,
+              records: point.records && {
+                ...point.records,
+                [measureName]: (point.records as Record<string, unknown>)[
+                  comparisonMeasureKey
+                ],
+              },
+            })),
+          },
+        };
+
   // Mirrors the totals KPI.svelte displays (without hover), as plain numbers.
   $: exportValue = (() => {
     if (!onValues) return undefined;
@@ -232,8 +341,8 @@
       | number
       | null;
     const comparisonValue =
-      showComparison && !$comparisonTotalQuery.isFetching
-        ? (($comparisonTotalQuery.data?.data?.[0]?.[measureName] ?? null) as
+      showComparison && !comparisonTotalResult.isFetching
+        ? ((comparisonTotalResult.data?.data?.[0]?.[measureName] ?? null) as
             | number
             | null)
         : null;
@@ -257,6 +366,7 @@
       label: measure?.displayName || measureName,
       value,
       comparisonLabel: showComparison ? comparisonLabel : undefined,
+      comparisonMeasure: showComparison ? comparisonMeasure : undefined,
       comparisonValue,
       delta,
       deltaPercent,
@@ -286,10 +396,11 @@
 
 <KPI
   {measure}
+  {comparisonMeasure}
   {precision}
   {timeGrain}
   {timeZone}
-  {showTimeComparison}
+  showTimeComparison={comparisonEnabled}
   {hasTimeSeries}
   {comparisonLabel}
   {interval}
@@ -298,7 +409,7 @@
   {hideTimeRange}
   comparisonOptions={spec.comparison}
   primaryTotalResult={$totalQuery}
-  comparisonTotalResult={$comparisonTotalQuery}
+  {comparisonTotalResult}
   primarySparklineResult={$primarySparklineQuery}
-  comparisonSparklineResult={$comparisonSparklineQuery}
+  {comparisonSparklineResult}
 />

@@ -1932,6 +1932,7 @@
   "kpi_no_total": "합계 없음",
   "kpi_no_total_note": "이 측정값은 차원 값별로 계산되므로(예: 이동 평균은 하루에 하나의 값을 만듭니다) 선택한 기간의 단일 합계로 표시할 수 없습니다.",
   "kpi_not_available": "해당 없음",
+  "kpi_target_no_total_note": "목표 {target}은(는) 차원 값별로 계산되므로(예: 이동 평균은 하루에 하나의 값을 만듭니다) 선택한 기간의 단일 합계가 없어 비교가 표시되지 않습니다.",
   "kpi_vs_comparison": "{comparison} 대비",
   "language_en": "English",
   "language_es": "Español",
