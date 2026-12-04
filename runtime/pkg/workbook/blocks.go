@@ -65,13 +65,18 @@ func (w *writer) writeDashboardSheet(name string, sheet *runtimev1.WorkbookDashb
 		return err
 	}
 
+	w.lastCol, w.lastRow, w.sheetArea, w.pendingMerges, w.mergesLeftOut = 0, 0, 0, nil, false
 	bodyRow, err := w.writeHeader(name, sheet)
 	if err != nil {
 		return err
 	}
 
-	geometries := w.blockGeometries(sheet.Blocks)
+	geometries, err := w.blockGeometries(sheet.Blocks)
+	if err != nil {
+		return err
+	}
 	for i, b := range sheet.Blocks {
+		// Charts and images write no cells, so reserve doesn't check the context for them.
 		if err := w.ctx.Err(); err != nil {
 			return err
 		}
@@ -102,6 +107,17 @@ func (w *writer) writeDashboardSheet(name string, sheet *runtimev1.WorkbookDashb
 			return fmt.Errorf("block %q: %w", b.Component, err)
 		}
 	}
+	if w.mergesLeftOut {
+		// The blank row above the blocks, where the note is seen first.
+		note := fmt.Sprintf("Some cells of this sheet aren't merged: a workbook holds at most %d merged ranges.", maxDashboardMerges)
+		if err := w.setCell(name, 1, bodyRow-1, note, w.styles.note); err != nil {
+			return err
+		}
+	}
+	if err := w.applyMerges(name); err != nil {
+		return err
+	}
+	w.area += w.sheetArea
 	return nil
 }
 
@@ -128,7 +144,8 @@ func clampGeometry(g *runtimev1.WorkbookGeometry) geometry {
 // and a block that stopped short of its text would have the blocks below it written over that text.
 // A block moves down as far as the bottom of a block above it moved, so text blocks side by side that both grow
 // move the blocks below them by the larger growth, not by the sum.
-func (w *writer) blockGeometries(blocks []*runtimev1.WorkbookBlock) []geometry {
+// The rows a text block takes, and the text blocks of the request together, are capped (maxTextBlockRows, maxTextRows).
+func (w *writer) blockGeometries(blocks []*runtimev1.WorkbookBlock) ([]geometry, error) {
 	geometries := make([]geometry, len(blocks))
 	grows := make([]int, len(blocks))
 	for i, b := range blocks {
@@ -145,6 +162,13 @@ func (w *writer) blockGeometries(blocks []*runtimev1.WorkbookBlock) []geometry {
 		}
 		for _, p := range w.textParts(b.GetText(), max(1, geometries[i].width/cellWidthPx)) {
 			need += p.minRows
+		}
+		if need > maxTextBlockRows {
+			return nil, validationErrorf("text %q takes %d rows, which exceeds the limit of %d", b.Component, need, maxTextBlockRows)
+		}
+		w.textRows += need
+		if w.textRows > maxTextRows {
+			return nil, validationErrorf("the text blocks take more than %d rows", maxTextRows)
 		}
 		grows[i] = max(0, need*cellHeightPx-geometries[i].height)
 	}
@@ -171,7 +195,7 @@ func (w *writer) blockGeometries(blocks []*runtimev1.WorkbookBlock) []geometry {
 		geometries[i].y += shifts[i]
 		geometries[i].height += grows[i]
 	}
-	return geometries
+	return geometries, nil
 }
 
 // writeHeader writes the title, period, filters, generation time, link and notes at the top of a dashboard sheet.
@@ -346,18 +370,15 @@ func (w *writer) writeKpiComparison(sheet string, v *runtimev1.WorkbookKpiValue,
 func (w *writer) addSparkline(sheet, trendSheetID, column string, col, row, cols, rows int) error {
 	ds := w.dataSheets[trendSheetID]
 	index := columnIndex(ds, column)
-	if index == 0 || len(ds.Rows) == 0 {
+	if index == 0 || len(ds.Rows) == 0 || w.sparklines >= maxSparklines {
 		return nil
+	}
+	w.sparklines++
+	if err := w.mergeCells(gridRange{col: col, row: row, toCol: col + cols - 1, toRow: row + rows - 1}); err != nil {
+		return err
 	}
 	from, err := excelize.CoordinatesToCellName(col, row)
 	if err != nil {
-		return err
-	}
-	to, err := excelize.CoordinatesToCellName(col+cols-1, row+rows-1)
-	if err != nil {
-		return err
-	}
-	if err := w.f.MergeCell(sheet, from, to); err != nil {
 		return err
 	}
 	values, err := columnRange(w.dataSheetNames[trendSheetID], index, len(ds.Rows))
@@ -579,7 +600,10 @@ type previewPlan struct {
 // Then the other previews get what is left, in workbook order,
 // so repeated previews of one sheet can't take the rules of another sheet's first preview.
 // A preview gets all of its rules or none, rather than some rules without the ones that take priority over them.
-func (w *writer) planPreviewFormats() {
+// It fails as writing the sheets would when a block can't be laid out.
+func (w *writer) planPreviewFormats() error {
+	// Laying the blocks out counts their rows of text toward maxTextRows, which writing them counts again.
+	textRows := w.textRows
 	plan := func(id string, width, rows int) {
 		ds := w.dataSheets[id]
 		columns, _ := previewColumns(ds, width)
@@ -589,7 +613,10 @@ func (w *writer) planPreviewFormats() {
 		})
 	}
 	for _, sheet := range w.req.DashboardSheets {
-		geometries := w.blockGeometries(sheet.Blocks)
+		geometries, err := w.blockGeometries(sheet.Blocks)
+		if err != nil {
+			return err
+		}
 		for i, b := range sheet.Blocks {
 			switch c := b.Content.(type) {
 			case *runtimev1.WorkbookBlock_Table:
@@ -628,6 +655,8 @@ func (w *writer) planPreviewFormats() {
 			}
 		}
 	}
+	w.textRows = textRows
+	return nil
 }
 
 // applyPreviewFormats applies a data sheet's conditional formats to its preview, whose data rows start at firstRow.
@@ -708,7 +737,7 @@ func (w *writer) textParts(t *runtimev1.WorkbookTextBlock, cols int) []textPart 
 			// A text longer than a cell holds goes into successive cells, one below the other.
 			for _, text := range cellTexts(p.GetText()) {
 				lines := 0
-				for _, line := range strings.Split(text, "\n") {
+				for line := range strings.SplitSeq(text, "\n") {
 					lines += max(1, (utf8.RuneCountInString(line)+cols*textCharsPerCol-1)/(cols*textCharsPerCol))
 				}
 				res = append(res, textPart{text: text, minRows: lines, maxRows: lines})
@@ -756,23 +785,12 @@ func (w *writer) writeText(sheet string, b *runtimev1.WorkbookBlock, t *runtimev
 			if i == len(parts)-1 {
 				n = max(n, rows)
 			}
-			from, err := excelize.CoordinatesToCellName(col, row)
-			if err != nil {
-				return err
-			}
-			to, err := excelize.CoordinatesToCellName(col+cols-1, row+n-1)
-			if err != nil {
-				return err
-			}
-			if from != to {
-				if err := w.f.MergeCell(sheet, from, to); err != nil {
+			if cols > 1 || n > 1 {
+				if err := w.mergeCells(gridRange{col: col, row: row, toCol: col + cols - 1, toRow: row + n - 1}); err != nil {
 					return err
 				}
 			}
-			if err := w.f.SetCellStr(sheet, from, p.text); err != nil {
-				return err
-			}
-			if err := w.f.SetCellStyle(sheet, from, from, w.styles.wrap); err != nil {
+			if err := w.setCell(sheet, col, row, p.text, w.styles.wrap); err != nil {
 				return err
 			}
 		}
@@ -812,6 +830,9 @@ func (w *writer) writeHeading(sheet string, b *runtimev1.WorkbookBlock, col, row
 
 // setCell writes a value and, when styleID is not 0, its style.
 func (w *writer) setCell(sheet string, col, row int, value any, styleID int) error {
+	if err := w.reserve(col, row, 1); err != nil {
+		return err
+	}
 	cell, err := excelize.CoordinatesToCellName(col, row)
 	if err != nil {
 		return err
@@ -829,11 +850,56 @@ func (w *writer) setCell(sheet string, col, row int, value any, styleID int) err
 // than one grid column show in full.
 func (w *writer) setMergedCell(sheet string, col, row, cols int, value any, styleID int) error {
 	if cols > 1 {
-		from, err := excelize.CoordinatesToCellName(col, row)
+		if err := w.mergeCells(gridRange{col: col, row: row, toCol: col + cols - 1, toRow: row}); err != nil {
+			return err
+		}
+	}
+	return w.setCell(sheet, col, row, value, styleID)
+}
+
+// mergeCells records a range of the dashboard sheet being written to merge once its cells are written (see applyMerges).
+// Excelize writes every cell of a merged range, so the range counts against the budgets like that many cells.
+// Past maxDashboardMerges ranges, the cells are left unmerged, and the sheet gets a note saying so (see writeDashboardSheet).
+func (w *writer) mergeCells(r gridRange) error {
+	if w.merges >= maxDashboardMerges {
+		w.mergesLeftOut = true
+		return nil
+	}
+	if err := w.reserve(r.toCol, r.toRow, (r.toCol-r.col+1)*(r.toRow-r.row+1)); err != nil {
+		return err
+	}
+	w.merges++
+	w.pendingMerges = append(w.pendingMerges, r)
+	return nil
+}
+
+// applyMerges merges the ranges mergeCells recorded for the dashboard sheet being written.
+// They are merged after the sheet's cells are written because excelize looks every cell it writes up among the sheet's merged ranges,
+// which would make writing a sheet take the product of its cells and its ranges.
+// A range that overlaps one merged before it, which only blocks placed over each other produce, is left unmerged:
+// excelize would join the two when it saves the sheet, comparing every pair of the sheet's ranges again for each join.
+func (w *writer) applyMerges(sheet string) error {
+	// The cells of the ranges merged so far, by row. reserve extended the sheet's extent to every range.
+	merged := make([]bool, w.lastCol*w.lastRow)
+next:
+	for _, r := range w.pendingMerges {
+		for row := r.row; row <= r.toRow; row++ {
+			for col := r.col; col <= r.toCol; col++ {
+				if merged[(row-1)*w.lastCol+col-1] {
+					continue next
+				}
+			}
+		}
+		for row := r.row; row <= r.toRow; row++ {
+			for col := r.col; col <= r.toCol; col++ {
+				merged[(row-1)*w.lastCol+col-1] = true
+			}
+		}
+		from, err := excelize.CoordinatesToCellName(r.col, r.row)
 		if err != nil {
 			return err
 		}
-		to, err := excelize.CoordinatesToCellName(col+cols-1, row)
+		to, err := excelize.CoordinatesToCellName(r.toCol, r.toRow)
 		if err != nil {
 			return err
 		}
@@ -841,7 +907,32 @@ func (w *writer) setMergedCell(sheet string, col, row, cols int, value any, styl
 			return err
 		}
 	}
-	return w.setCell(sheet, col, row, value, styleID)
+	return nil
+}
+
+// reserve records that a write to the dashboard sheet being written is about to touch cells cells, reaching col and row.
+// It fails once the request's context is done, or if the write would take the dashboard sheets past the area or the cells written
+// they may have (maxDashboardCells, maxDashboardCellWrites).
+// Excelize keeps a sheet's rows contiguous from the first, fills every written row with cells up to its last written one,
+// and gives each row it adds room for as many cells as the row before it,
+// so a sheet costs about its last row times its last column however few cells are written, and in whatever order.
+// Every write to a dashboard sheet goes through reserve, so these caps bound its memory whatever the request holds.
+func (w *writer) reserve(col, row, cells int) error {
+	if err := w.ctx.Err(); err != nil {
+		return err
+	}
+	w.cellWrites += cells
+	if w.cellWrites > maxDashboardCellWrites {
+		return validationErrorf("the dashboard sheets would have more than %d cells written", maxDashboardCellWrites)
+	}
+	lastCol, lastRow := max(w.lastCol, col), max(w.lastRow, row)
+	// A row costs about as much as a cell, so it counts as one more column.
+	area := lastRow * (lastCol + 1)
+	if w.area+area > maxDashboardCells {
+		return validationErrorf("the dashboard sheets would span more than %d cells", maxDashboardCells)
+	}
+	w.lastCol, w.lastRow, w.sheetArea = lastCol, lastRow, area
+	return nil
 }
 
 // setNumber writes a numeric JSON value, or the placeholder text when there is none.
@@ -888,7 +979,7 @@ func cellTexts(text string) []string {
 		}
 		lines, units = nil, 0
 	}
-	for _, line := range strings.Split(text, "\n") {
+	for line := range strings.SplitSeq(text, "\n") {
 		start, n := 0, 0
 		for i, r := range line {
 			if n += utf16.RuneLen(r); n > excelize.TotalCellChars {

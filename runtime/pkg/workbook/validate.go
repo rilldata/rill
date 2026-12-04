@@ -21,12 +21,41 @@ const (
 	// Cells across all data sheets: the request is parsed into memory before the sheets are streamed out.
 	MaxCells      = 1_000_000
 	MaxImageBytes = 32 << 20
+	// Blocks across all dashboard sheets.
+	maxBlocks = 1_000
 	// Blocks wider or taller than this are clamped so a bad geometry can't produce a huge drawing.
 	maxBlockSidePx = 10_000
-	// How far right and down a block may start: about 1,500 grid columns and 100,000 grid rows, well inside a sheet.
-	// Positions are rejected rather than clamped, since clamping would stack the blocks of a long canvas on top of each other.
-	maxBlockXPx = 100_000
-	maxBlockYPx = 2_000_000
+	// How far right and down a block may start: about 300 grid columns, several times the widest screen,
+	// and 25,000 grid rows. Positions are rejected rather than clamped,
+	// since clamping would stack the blocks of a long canvas on top of each other.
+	maxBlockXPx = 20_000
+	maxBlockYPx = 500_000
+	// Text of the text blocks, which is split into lines and cells to lay a block out before any of it is written.
+	maxTextBytes = 1 << 20
+	// Rows a text block may take, and the text blocks of a request together, once their lines wrap to the blocks' widths.
+	// A text block grows to the rows its text needs (see blockGeometries), so these bound how far text pushes a sheet down.
+	maxTextBlockRows = 10_000
+	maxTextRows      = 20_000
+	// The area the dashboard sheets span: for each sheet, its last written row times its last written column,
+	// plus one cell per row for the row itself, which costs about as much.
+	// Excelize keeps these sheets in memory, fills every written row with cells up to its last written one,
+	// and gives each row it adds room for as many cells as the row before it,
+	// so a sheet's memory follows that area rather than the cells written (see writer.reserve).
+	// A sheet at the cap takes about 60 MB of heap while it's written.
+	maxDashboardCells = 200_000
+	// Cells written to the dashboard sheets, counting every cell of a merged range:
+	// blocks may overlap, so the area they span doesn't bound the work of writing them.
+	maxDashboardCellWrites = 2 * maxDashboardCells
+	// Merged ranges across the dashboard sheets: excelize compares every pair of a sheet's ranges when it saves the sheet.
+	// Ranges past the cap are left unmerged, and the sheet says so.
+	maxDashboardMerges = 10_000
+	// KPI sparklines: excelize adds each one by re-encoding the sheet's earlier ones. KPIs past the cap get no sparkline.
+	maxSparklines = 200
+	// Previews of data sheets in table and text blocks: each links to its data sheet,
+	// and excelize adds a link by looking through the sheet's earlier links.
+	maxTablePreviews = 500
+	// Series of the charts, each a few kilobytes in excelize's chart model; a chart has at most one per column of its data sheet.
+	maxChartSeries = 10_000
 )
 
 var pngMagic = []byte("\x89PNG\r\n\x1a\n")
@@ -132,7 +161,15 @@ func validate(req *runtimev1.CanvasWorkbookExportRequest) error {
 		}
 	}
 
-	var imageBytes int
+	blocks := 0
+	for _, sheet := range req.DashboardSheets {
+		blocks += len(sheet.Blocks)
+	}
+	if blocks > maxBlocks {
+		return validationErrorf("the dashboard has %d blocks, which exceeds the limit of %d", blocks, maxBlocks)
+	}
+
+	var imageBytes, textBytes, previews, series int
 	for _, sheet := range req.DashboardSheets {
 		for _, b := range sheet.Blocks {
 			if b.Geometry == nil || b.Geometry.WidthPx == 0 || b.Geometry.HeightPx == 0 {
@@ -156,6 +193,10 @@ func validate(req *runtimev1.CanvasWorkbookExportRequest) error {
 				if len(c.Chart.Series) == 0 {
 					return validationErrorf("chart %q has no series", b.Component)
 				}
+				if len(c.Chart.Series) > MaxColumnsPerSheet {
+					return validationErrorf("chart %q has %d series, which exceeds the limit of %d", b.Component, len(c.Chart.Series), MaxColumnsPerSheet)
+				}
+				series += len(c.Chart.Series)
 				for _, s := range c.Chart.Series {
 					if columnIndex(ds, s.Column) == 0 {
 						return validationErrorf("chart %q references unknown series column %q", b.Component, s.Column)
@@ -184,6 +225,7 @@ func validate(req *runtimev1.CanvasWorkbookExportRequest) error {
 						return validationErrorf("table %q references unknown data sheet %q", b.Component, id)
 					}
 				}
+				previews += len(c.Table.DataSheetIds)
 			case *runtimev1.WorkbookBlock_Kpi:
 				if c.Kpi.TrendDataSheetId == "" {
 					break
@@ -198,11 +240,16 @@ func validate(req *runtimev1.CanvasWorkbookExportRequest) error {
 					}
 				}
 			case *runtimev1.WorkbookBlock_Text:
+				textBytes += len(c.Text.Text)
 				for _, p := range c.Text.Parts {
-					if id, ok := p.Part.(*runtimev1.WorkbookTextPart_DataSheetId); ok {
-						if _, ok := dataSheets[id.DataSheetId]; !ok {
-							return validationErrorf("text %q references unknown data sheet %q", b.Component, id.DataSheetId)
+					switch part := p.Part.(type) {
+					case *runtimev1.WorkbookTextPart_DataSheetId:
+						if _, ok := dataSheets[part.DataSheetId]; !ok {
+							return validationErrorf("text %q references unknown data sheet %q", b.Component, part.DataSheetId)
 						}
+						previews++
+					case *runtimev1.WorkbookTextPart_Text:
+						textBytes += len(part.Text)
 					}
 				}
 			case *runtimev1.WorkbookBlock_Note:
@@ -210,6 +257,15 @@ func validate(req *runtimev1.CanvasWorkbookExportRequest) error {
 				return validationErrorf("block %q has no content", b.Component)
 			}
 		}
+	}
+	if series > maxChartSeries {
+		return validationErrorf("the charts have more than %d series", maxChartSeries)
+	}
+	if previews > maxTablePreviews {
+		return validationErrorf("the dashboard has %d table previews, which exceeds the limit of %d", previews, maxTablePreviews)
+	}
+	if textBytes > maxTextBytes {
+		return validationErrorf("the text blocks hold more than %d bytes of text", maxTextBytes)
 	}
 	return nil
 }
