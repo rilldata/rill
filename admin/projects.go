@@ -495,7 +495,8 @@ func (s *Service) TriggerParser(ctx context.Context, depl *database.Deployment) 
 	return err
 }
 
-// TriggerParserAndAwaitResource triggers the parser and polls the runtime until the given resource's spec version has been updated (or ctx is canceled).
+// TriggerParserAndAwaitResource triggers the parser and polls the runtime until the given resource has been created or its spec version has been updated (or ctx is canceled).
+// If the resource existed and the parser removes it instead, for example because its new file has errors, it returns a FailedPrecondition error.
 func (s *Service) TriggerParserAndAwaitResource(ctx context.Context, depl *database.Deployment, name, kind string) error {
 	return s.triggerParserAndAwait(ctx, depl, name, kind, false)
 }
@@ -555,9 +556,13 @@ func (s *Service) triggerParserAndAwait(ctx context.Context, depl *database.Depl
 			if s, ok := status.FromError(err); !ok || s.Code() != codes.NotFound {
 				return fmt.Errorf("failed to poll for resource: %w", err)
 			}
-			if deleted || oldSpecVersion != nil {
+			if deleted {
 				// Success - the resource doesn't exist (anymore)
 				return nil
+			}
+			if oldSpecVersion != nil {
+				// Failure - previously the resource was found, but the parser removed it instead of updating it
+				return status.Errorf(codes.FailedPrecondition, "%q was removed instead of updated, probably because its new definition has errors", name)
 			}
 			// Continue polling
 			continue

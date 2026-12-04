@@ -273,7 +273,16 @@ func TestAlertsAndReportsForUser(t *testing.T) {
 		alert, err := f.viewer.CreateAlert(ctx, &adminv1.CreateAlertRequest{Org: f.org, Project: f.project, Options: alertOpts()})
 		require.NoError(t, err)
 		alertPath := "alerts/" + alert.Name + ".yaml"
+		// An admin service that stores the file without checking it, as before this check, learns that its edit removed the alert.
+		// The await records the alert's version before it triggers the parser,
+		// so this waits out the parser run that mirrorVirtualFiles scheduled when the alert was created.
+		depl, err := f.fix.Admin.DB.FindDeployment(ctx, *f.proj.PrimaryDeploymentID)
+		require.NoError(t, err)
+		time.Sleep(1500 * time.Millisecond)
 		storeResolver(alertPath, glob)
+		err = f.fix.Admin.TriggerParserAndAwaitResource(ctx, depl, alert.Name, runtime.ResourceKindAlert)
+		require.Equal(t, codes.FailedPrecondition, status.Code(err))
+		require.ErrorContains(t, err, "was removed instead of updated")
 		awaitRejected(runtime.ResourceKindAlert, alert.Name, alertPath)
 		_, err = f.viewer.EditAlert(ctx, &adminv1.EditAlertRequest{Org: f.org, Project: f.project, Name: alert.Name, Options: alertOpts()})
 		require.NoError(t, err)
