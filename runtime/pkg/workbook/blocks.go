@@ -13,6 +13,8 @@ import (
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 	"github.com/rilldata/rill/runtime/pkg/conditionalformat"
 	"github.com/xuri/excelize/v2"
+	"golang.org/x/text/language"
+	"golang.org/x/text/message"
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
@@ -109,7 +111,7 @@ func (w *writer) writeDashboardSheet(name string, sheet *runtimev1.WorkbookDashb
 	}
 	if w.mergesLeftOut {
 		// The blank row above the blocks, where the note is seen first.
-		note := fmt.Sprintf("Some cells of this sheet aren't merged: a workbook holds at most %d merged ranges.", maxDashboardMerges)
+		note := message.NewPrinter(language.English).Sprintf("Some cells of this sheet aren't merged: the export merges at most %d ranges.", maxDashboardMerges)
 		if err := w.setCell(name, 1, bodyRow-1, note, w.styles.note); err != nil {
 			return err
 		}

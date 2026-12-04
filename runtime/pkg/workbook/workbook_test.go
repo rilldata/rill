@@ -1805,7 +1805,7 @@ func TestWriteMergeBudget(t *testing.T) {
 	// The note goes in the blank row above the blocks.
 	note, err := f.GetCellValue(dashboard, "A7")
 	require.NoError(t, err)
-	require.Contains(t, note, "aren't merged")
+	require.Equal(t, "Some cells of this sheet aren't merged: the export merges at most 10,000 ranges.", note)
 	// The KPIs past the cap still show their labels. The block is 155 columns wide, which fits 77 KPIs a band of 5 rows.
 	last, err := excelize.CoordinatesToCellName(1+(5_999%77)*2, 8+(5_999/77)*5)
 	require.NoError(t, err)
