@@ -21,6 +21,15 @@ const (
 	// Cells across all data sheets: the request is parsed into memory before the sheets are streamed out.
 	MaxCells      = 1_000_000
 	MaxImageBytes = 32 << 20
+	// Values, object keys and objects in the JSON body of a request, which Unmarshal counts before decoding it:
+	// protojson holds a value as a Go struct of about 80 bytes, and an object key as a map entry or a field of about as much,
+	// so a body of tens of megabytes would otherwise decode to gigabytes.
+	// A request at MaxCells holds at most two values per cell, the cell and its row when its sheet has one column,
+	// and far fewer of everything else (columns, blocks, chart series, KPI values, conditional formats) than the headroom.
+	// The browser sends cells as scalars, so objects come only from those other parts.
+	// A body at these caps decodes to about 230 MB of heap at most, and peaks at about 320 MB while it's decoded.
+	maxJSONValues  = 2*MaxCells + 500_000
+	maxJSONObjects = 100_000
 	// Blocks across all dashboard sheets.
 	maxBlocks = 1_000
 	// Blocks wider or taller than this are clamped so a bad geometry can't produce a huge drawing.
@@ -77,6 +86,43 @@ func IsValidationError(err error) bool {
 
 func validationErrorf(format string, args ...any) error {
 	return &ValidationError{msg: fmt.Sprintf(format, args...)}
+}
+
+// checkJSON counts the values, object keys and objects of a JSON body without decoding it,
+// and fails if there are more values and keys than maxJSONValues or more objects than maxJSONObjects.
+// Every value or key but the first follows a comma, a colon or an opening bracket, so those characters bound their number.
+// It skips strings the way a JSON decoder does, so wherever protojson would stop at a malformed body,
+// the count up to there is of the same values protojson decoded.
+func checkJSON(body []byte) error {
+	values, objects := 1, 0
+	inString := false
+	for i := 0; i < len(body); i++ {
+		if inString {
+			switch body[i] {
+			case '\\':
+				i++
+			case '"':
+				inString = false
+			}
+			continue
+		}
+		switch body[i] {
+		case '"':
+			inString = true
+		case ',', ':', '[':
+			values++
+		case '{':
+			values++
+			objects++
+		}
+	}
+	if values > maxJSONValues {
+		return validationErrorf("the request holds more than %d values and keys", maxJSONValues)
+	}
+	if objects > maxJSONObjects {
+		return validationErrorf("the request holds more than %d objects", maxJSONObjects)
+	}
+	return nil
 }
 
 // validate checks the caps and the internal references of a request.

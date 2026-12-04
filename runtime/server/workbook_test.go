@@ -5,6 +5,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
@@ -133,6 +134,14 @@ rows:
 	t.Run("rejects a malformed body", func(t *testing.T) {
 		rec := call(reader, []byte(`{"canvas": `))
 		require.Equal(t, http.StatusBadRequest, rec.Code)
+	})
+
+	t.Run("rejects a body with more values than a request at the caps holds", func(t *testing.T) {
+		// 4 MB of empty rows, which protojson would decode to about 80 MB.
+		rows := strings.TrimSuffix(strings.Repeat("[],", 1_250_001), ",")
+		rec := call(reader, []byte(`{"canvas":"c1","dataSheets":[{"id":"d","rows":[`+rows+`]}]}`))
+		require.Equal(t, http.StatusBadRequest, rec.Code)
+		require.Contains(t, rec.Body.String(), "values and keys")
 	})
 
 	t.Run("rejects a request that fails validation", func(t *testing.T) {

@@ -21,7 +21,6 @@ import (
 	"github.com/rilldata/rill/runtime/pkg/workbook"
 	"github.com/rilldata/rill/runtime/server/auth"
 	"go.opentelemetry.io/otel/attribute"
-	"google.golang.org/protobuf/encoding/protojson"
 )
 
 const (
@@ -94,16 +93,15 @@ func (s *Server) exportWorkbookHandler(w http.ResponseWriter, req *http.Request)
 // renderWorkbook decodes the body of a workbook export, checks that the claims can open its canvas, and renders it.
 // It renders into memory, so a failure returns an error status instead of a truncated file.
 func (s *Server) renderWorkbook(ctx context.Context, instanceID string, claims *runtime.SecurityClaims, body []byte) (*runtimev1.CanvasWorkbookExportRequest, *bytes.Buffer, error) {
-	wb := &runtimev1.CanvasWorkbookExportRequest{}
-	// Unknown fields are ignored like on the gRPC-gateway routes, so a UI shipped ahead of the runtime can still export.
-	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(body, wb); err != nil {
-		return nil, nil, httputil.Errorf(http.StatusBadRequest, "failed to parse request: %s", err)
+	wb, err := workbook.Unmarshal(body)
+	if err != nil {
+		return nil, nil, httputil.Error(http.StatusBadRequest, err)
 	}
 	if wb.Canvas == "" {
 		return nil, nil, httputil.Errorf(http.StatusBadRequest, "canvas is required")
 	}
 
-	_, err := s.runtime.ResolveCanvas(ctx, instanceID, wb.Canvas, claims, &runtime.ResolveCanvasOptions{})
+	_, err = s.runtime.ResolveCanvas(ctx, instanceID, wb.Canvas, claims, &runtime.ResolveCanvasOptions{})
 	if err != nil {
 		if errors.Is(err, runtime.ErrForbidden) {
 			return nil, nil, httputil.Errorf(http.StatusForbidden, "action not allowed")

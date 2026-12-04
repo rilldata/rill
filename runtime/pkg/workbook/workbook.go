@@ -8,7 +8,25 @@ import (
 
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 	"github.com/xuri/excelize/v2"
+	"google.golang.org/protobuf/encoding/protojson"
 )
+
+// Unmarshal decodes a request from its protojson encoding, the body the browser sends.
+// Protojson holds every value of the body as a Go struct of tens of bytes, so a body decodes to many times its size;
+// Unmarshal counts the body's values, object keys and objects first (see checkJSON),
+// and rejects a body with more than a request at the caps holds.
+// It returns a ValidationError for a body it rejects or can't decode.
+func Unmarshal(body []byte) (*runtimev1.CanvasWorkbookExportRequest, error) {
+	if err := checkJSON(body); err != nil {
+		return nil, err
+	}
+	req := &runtimev1.CanvasWorkbookExportRequest{}
+	// Unknown fields are ignored like on the gRPC-gateway routes, so a UI shipped ahead of the runtime can still export.
+	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(body, req); err != nil {
+		return nil, validationErrorf("failed to parse request: %s", err)
+	}
+	return req, nil
+}
 
 // Write validates req and writes it to w as an .xlsx file.
 // It stops with ctx's error once ctx is done: it checks between the rows of the data sheets,

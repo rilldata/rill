@@ -16,6 +16,7 @@ import (
 	"github.com/rilldata/rill/runtime/pkg/conditionalformat"
 	"github.com/stretchr/testify/require"
 	"github.com/xuri/excelize/v2"
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
@@ -1839,4 +1840,77 @@ func TestWriteContext(t *testing.T) {
 	cancel()
 	err := Write(ctx, io.Discard, testRequest(t))
 	require.ErrorIs(t, err, context.Canceled)
+}
+
+// TestUnmarshal checks that Unmarshal rejects a body with more values, keys or objects than a request at the caps holds,
+// before decoding it, and that it counts only what a JSON decoder would.
+func TestUnmarshal(t *testing.T) {
+	list := func(open, item string, n int, close string) []byte {
+		return []byte(open + strings.TrimSuffix(strings.Repeat(item+",", n), ",") + close)
+	}
+	cases := []struct {
+		name string
+		body []byte
+		want string
+	}{
+		{
+			// Before Unmarshal counted, protojson decoded a body like this, of 4 MB, to about 80 MB, and one of 64 MB to about 1.4 GB.
+			name: "empty rows",
+			body: list(`{"canvas":"c","dataSheets":[{"id":"d","rows":[`, "[]", maxJSONValues/2+1, `]}]}`),
+			want: "more than 2500000 values and keys",
+		},
+		{
+			// An object key becomes a map entry or a field, about as large as a value.
+			name: "object keys",
+			body: list(`{"canvas":"c","dataSheets":[{"id":"d","rows":[[{`, `"k":1`, maxJSONValues/2+1, `}]]}]}`),
+			want: "more than 2500000 values and keys",
+		},
+		{
+			name: "objects",
+			body: list(`{"canvas":"c","dataSheets":[`, "{}", maxJSONObjects+1, `]}`),
+			want: "more than 100000 objects",
+		},
+		{
+			name: "a malformed body",
+			body: []byte(`{"canvas": `),
+			want: "failed to parse request",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var err error
+			alloc := allocated(func() { _, err = Unmarshal(tc.body) })
+			require.Error(t, err)
+			require.True(t, IsValidationError(err), "expected a validation error, got %v", err)
+			require.Contains(t, err.Error(), tc.want)
+			require.Less(t, alloc, uint64(1<<20), "allocated %d bytes", alloc)
+		})
+	}
+
+	t.Run("strings", func(t *testing.T) {
+		// Brackets, commas and colons inside a string, with escaped quotes and backslashes, are text:
+		// counted, this one would be past the cap on objects.
+		title := strings.Repeat(`[{,:"\`, maxJSONObjects+1)
+		body, err := protojson.Marshal(&runtimev1.CanvasWorkbookExportRequest{Canvas: "c", Meta: &runtimev1.WorkbookMeta{Title: title}})
+		require.NoError(t, err)
+		req, err := Unmarshal(body)
+		require.NoError(t, err)
+		require.Equal(t, title, req.Meta.Title)
+	})
+
+	t.Run("the largest request the caps allow", func(t *testing.T) {
+		// Rows of one cell take the most values per cell: the cell and its row.
+		var b strings.Builder
+		b.WriteString(`{"canvas":"c","dataSheets":[`)
+		for s := range MaxCells / MaxRowsPerSheet {
+			if s > 0 {
+				b.WriteString(",")
+			}
+			fmt.Fprintf(&b, `{"id":"s%d","title":"Sheet %d","columns":[{"name":"value","type":"WORKBOOK_COLUMN_TYPE_NUMBER"}],"rows":`, s, s)
+			b.Write(list("[", "[12345.678]", MaxRowsPerSheet, "]"))
+			b.WriteString("}")
+		}
+		b.WriteString("]}")
+		require.NoError(t, checkJSON([]byte(b.String())))
+	})
 }
