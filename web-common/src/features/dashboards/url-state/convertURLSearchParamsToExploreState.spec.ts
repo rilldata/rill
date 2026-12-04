@@ -542,6 +542,26 @@ describe("single-select filters", () => {
     expect(parse([AD_BIDS_PUBLISHER_DIMENSION])).toEqual(parse([]));
   });
 
+  it("drops an excluded value when the filter is also required, so it asks for a value", () => {
+    const { partialExploreState } = convertURLSearchParamsToExploreState(
+      new URLSearchParams({
+        f: `${AD_BIDS_PUBLISHER_DIMENSION} NEQ 'Google' AND ${AD_BIDS_DOMAIN_DIMENSION} IN ('google.com')`,
+      }),
+      AD_BIDS_METRICS_3_MEASURES_DIMENSIONS,
+      {
+        ...AD_BIDS_EXPLORE_INIT,
+        requiredFilters: [AD_BIDS_PUBLISHER_DIMENSION],
+        singleSelectFilters: [AD_BIDS_PUBLISHER_DIMENSION],
+      },
+    );
+
+    expect(partialExploreState.whereFilter).toEqual(
+      createAndExpression([
+        createInExpression(AD_BIDS_DOMAIN_DIMENSION, ["google.com"]),
+      ]),
+    );
+  });
+
   it("narrows a filter with several values to the last one, still excluded", () => {
     const { partialExploreState } = convertURLSearchParamsToExploreState(
       new URLSearchParams({

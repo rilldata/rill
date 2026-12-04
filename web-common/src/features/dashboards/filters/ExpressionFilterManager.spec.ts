@@ -906,6 +906,78 @@ describe("single-select filters", () => {
     expect(exprOf(filterManager, AD_BIDS_METRICS_NAME)).toBeUndefined();
   });
 
+  describe("on a dimension whose filter is also required", () => {
+    function missingRequiredFilters(
+      filterManager: ExpressionFilterManager,
+      yamlConfigProvider: YAMLConfigProvider,
+    ) {
+      return getMissingRequiredFilters(
+        filterManager,
+        metricsViewsProvider,
+        yamlConfigProvider,
+      );
+    }
+
+    it("drops an exclude from a link, so the required filter asks for a value", () => {
+      const yamlConfigProvider = new YAMLConfigProvider();
+      yamlConfigProvider.update({
+        requiredFilters: [AD_BIDS_PUBLISHER_DIMENSION],
+        singleSelectFilters: [AD_BIDS_PUBLISHER_DIMENSION],
+      });
+      const filterManager = createFilterManager(yamlConfigProvider);
+
+      filterManager.storeSync.setUrlParams(
+        perMetricsViewParams({
+          [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} NEQ 'Google'`,
+        }),
+      );
+
+      expect(exprOf(filterManager, AD_BIDS_METRICS_NAME)).toBeUndefined();
+      expect(missingRequiredFilters(filterManager, yamlConfigProvider)).toEqual(
+        [AD_BIDS_PUBLISHER_DIMENSION],
+      );
+
+      // Picking a value meets the requirement.
+      filterManager.dimensionFilterAction(AD_BIDS_PUBLISHER_DIMENSION, (dfm) =>
+        dfm.toggleValue("Google", false),
+      );
+      expect(publisherParam(filterManager)).toEqual(
+        `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google')`,
+      );
+      expect(missingRequiredFilters(filterManager, yamlConfigProvider)).toEqual(
+        [],
+      );
+    });
+
+    it("drops the exclude and replaces the url's param when the config lands after the params", async () => {
+      const yamlConfigProvider = new YAMLConfigProvider();
+      const filterManager = createFilterManager(yamlConfigProvider);
+      cleanups.push(filterManager.storeSync.syncToUrl());
+      filterManager.storeSync.setUrlParams(
+        perMetricsViewParams({
+          [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} NIN ('Google')`,
+        }),
+      );
+
+      yamlConfigProvider.update({
+        requiredFilters: [AD_BIDS_PUBLISHER_DIMENSION],
+        singleSelectFilters: [AD_BIDS_PUBLISHER_DIMENSION],
+      });
+
+      expect(exprOf(filterManager, AD_BIDS_METRICS_NAME)).toBeUndefined();
+      expect(missingRequiredFilters(filterManager, yamlConfigProvider)).toEqual(
+        [AD_BIDS_PUBLISHER_DIMENSION],
+      );
+      // `stateChanged` writes the params in a microtask.
+      await Promise.resolve();
+      expect(publisherParam(filterManager)).toBeNull();
+      expect(goto).toHaveBeenCalledOnce();
+      expect(goto).toHaveBeenLastCalledWith(expect.any(String), {
+        replaceState: true,
+      });
+    });
+  });
+
   it("leaves the other dimensions multi-select", () => {
     const filterManager = createSingleSelectFilterManager();
 

@@ -238,8 +238,9 @@ export class ExpressionFilterManager implements UrlParamsStore {
 
     let narrowedParams: URLSearchParams | undefined;
     for (const [key, param] of urlParams) {
-      const narrowedParam = narrowSingleSelectFilterParam(param, (name) =>
-        this.yamlConfigProvider.isSingleSelectFilter(name),
+      const narrowedParam = narrowSingleSelectFilterParam(
+        param,
+        this.yamlConfigProvider,
       );
       if (narrowedParam === undefined) continue;
 

@@ -49,9 +49,11 @@ export class DimensionFilterManager {
     // Emitter shared by every manager under an `ExpressionFilterManager`.
     // A manager built outside one, the ephemeral clone for the dropdown for example, has none.
     private readonly events: FilterEventEmitter | undefined = undefined,
-    // Dashboard config the filter follows. Only `singleSelect` reads it.
+    // Dashboard config the filter follows: whether it is single-select, and whether it is required.
+    // A canvas control has no required filters, so it leaves `isRequiredFilter` out.
     private readonly yamlConfigProvider:
-      | Pick<YAMLConfigProvider, "isSingleSelectFilter">
+      | (Pick<YAMLConfigProvider, "isSingleSelectFilter"> &
+          Partial<Pick<YAMLConfigProvider, "isRequiredFilter">>)
       | undefined = undefined,
   ) {
     this.reconcile(initExpr, isInList ? [name] : []);
@@ -65,9 +67,15 @@ export class DimensionFilterManager {
    *
    * A picked value is included. A filter that excludes values, from a link or a default filter,
    * keeps excluding the last of them: including it instead would show the opposite of the filter.
+   * A required filter drops the exclude instead and asks for a value: the exclude would meet the
+   * requirement while showing every other value, which a required single-select filter exists to prevent.
    */
   public isSingleSelect() {
     return Boolean(this.yamlConfigProvider?.isSingleSelectFilter(this.name));
+  }
+
+  private isRequired() {
+    return Boolean(this.yamlConfigProvider?.isRequiredFilter?.(this.name));
   }
 
   public static createForMetricsViews(
@@ -286,12 +294,11 @@ export class DimensionFilterManager {
 
   /** Whether `commit` leaves a single-select filter as it is. */
   private holdsSingleValue() {
-    return (
-      !this.rawExpr &&
-      this.mode === DimensionFilterMode.Select &&
-      (this.selectedValues.length === 1 ||
-        (this.selectedValues.length === 0 && !this.exclude))
-    );
+    if (this.rawExpr || this.mode !== DimensionFilterMode.Select) return false;
+    if (this.exclude) {
+      return this.selectedValues.length === 1 && !this.isRequired();
+    }
+    return this.selectedValues.length <= 1;
   }
 
   public commit(notify: boolean = true) {
@@ -301,7 +308,8 @@ export class DimensionFilterManager {
       this.mode = DimensionFilterMode.Select;
       this.selectedValues = this.selectedValues.slice(-1);
       this.inputText = "";
-      // An exclude keeps excluding its value, see `isSingleSelect`.
+      // An exclude keeps excluding its value, unless the filter is required. See `isSingleSelect`.
+      if (this.exclude && this.isRequired()) this.selectedValues = [];
       // Without a value there is nothing to exclude, so the chip goes back to picking one.
       if (!this.selectedValues.length) this.exclude = false;
     }

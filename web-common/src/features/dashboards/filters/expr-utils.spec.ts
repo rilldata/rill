@@ -173,7 +173,10 @@ describe("mergeFilterParams", () => {
 });
 
 describe("narrowSingleSelectFilters", () => {
-  const isSingleSelect = (name: string) => name === "country";
+  const config = {
+    isSingleSelectFilter: (name: string) => name === "country",
+    isRequiredFilter: () => false,
+  };
 
   it.each([
     [
@@ -198,7 +201,7 @@ describe("narrowSingleSelectFilters", () => {
       createAndExpression([publisherYahoo]),
     ],
   ])("%s", (_, expr, expected) => {
-    expect(narrowSingleSelectFilters(expr, isSingleSelect)).toEqual(expected);
+    expect(narrowSingleSelectFilters(expr, config)).toEqual(expected);
   });
 
   it.each([
@@ -218,6 +221,50 @@ describe("narrowSingleSelectFilters", () => {
       createAndExpression([createOrExpression([countryUSCA, publisherYahoo])]),
     ],
   ])("leaves %s alone", (_, expr) => {
-    expect(narrowSingleSelectFilters(expr, isSingleSelect)).toBeUndefined();
+    expect(narrowSingleSelectFilters(expr, config)).toBeUndefined();
+  });
+
+  describe("on a dimension whose filter is also required", () => {
+    const required = {
+      ...config,
+      isRequiredFilter: (name: string) => name === "country",
+    };
+
+    it.each([
+      [
+        "drops a single excluded value, so the required filter asks for one",
+        createAndExpression([
+          createInExpression("country", ["US"], true),
+          publisherYahoo,
+        ]),
+        createAndExpression([publisherYahoo]),
+      ],
+      [
+        "drops a single excluded value written as !=",
+        createBinaryExpression("country", V1Operation.OPERATION_NEQ, "US"),
+        createAndExpression([]),
+      ],
+      [
+        "drops a NOT IN of several values",
+        createInExpression("country", ["US", "CA"], true),
+        createAndExpression([]),
+      ],
+      [
+        "keeps the last value of an IN",
+        countryUSCA,
+        createAndExpression([createInExpression("country", ["CA"])]),
+      ],
+    ])("%s", (_, expr, expected) => {
+      expect(narrowSingleSelectFilters(expr, required)).toEqual(expected);
+    });
+
+    it("leaves a single included value alone", () => {
+      expect(
+        narrowSingleSelectFilters(
+          createAndExpression([countryUS, publisherYahoo]),
+          required,
+        ),
+      ).toBeUndefined();
+    });
   });
 });

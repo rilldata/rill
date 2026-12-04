@@ -600,6 +600,24 @@ describe("DashboardStateManager", () => {
       pageMock.assertSearchParams("f=publisher NIN ('Contoso')");
     });
 
+    it("Should drop a link's exclude on a required single-select filter, which then asks for a value", async () => {
+      mocks.mockMetricsExplore(AD_BIDS_EXPLORE_NAME, AD_BIDS_METRICS_INIT, {
+        ...AD_BIDS_EXPLORE_INIT,
+        requiredFilters: [AD_BIDS_PUBLISHER_DIMENSION],
+        singleSelectFilters: [AD_BIDS_PUBLISHER_DIMENSION],
+      });
+      pageMock.gotoSearch(
+        "f=publisher NIN ('Google') AND domain IN ('fabrikam.com')",
+      );
+      renderDashboardStateManager();
+      await waitFor(() => expect(screen.getByText("Dashboard loaded!")));
+
+      expect(getCleanMetricsExploreForAssertion().whereFilter).toEqual(
+        OtherFilter,
+      );
+      pageMock.assertSearchParams("f=domain IN ('fabrikam.com')");
+    });
+
     it("Should replace the url when the config narrows a filter that became single-select", async () => {
       mocks.mockMetricsExplore(
         AD_BIDS_EXPLORE_NAME,
