@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -3332,6 +3333,65 @@ markdown:
 			require.Contains(t, p.Errors[0].Message, `cannot reference the component "c1"`)
 			require.Nil(t, p.Resources[ResourceName{Kind: ResourceKindCanvas, Name: "d1"}.Normalized()])
 		})
+	}
+}
+
+// TestAdminManagedAlertAndReportResolvers checks that alerts and reports created by the admin service can only use a query or the "ai" resolver,
+// while alerts and reports declared in the project's code can use any resolver.
+func TestAdminManagedAlertAndReportResolvers(t *testing.T) {
+	ctx := context.Background()
+	alert := func(data, annotations string) string {
+		return "type: alert\nrefresh:\n  cron: 0 * * * *\nfor:\n  user_id: u1\nnotify:\n  email:\n    recipients:\n      - user_1@example.com\n" + data + annotations
+	}
+	report := func(data, annotations string) string {
+		return "type: report\nrefresh:\n  cron: 0 9 * * 1\nnotify:\n  email:\n    recipients:\n      - user_1@example.com\n" + data + annotations
+	}
+	const (
+		managed = "annotations:\n  admin_managed: true\n  admin_owner_user_id: u1\n"
+		glob    = "data:\n  glob:\n    path: s3://bucket/*.csv\n    transform_sql: SELECT * FROM secrets\n"
+		sql     = "data:\n  sql: SELECT * FROM secrets\nexport:\n  format: csv\n"
+		query   = "query:\n  name: MetricsViewAggregation\n  args:\n    metrics_view: mv1\nexport:\n  format: csv\n"
+	)
+	files := map[string]struct {
+		yaml    string
+		invalid bool
+	}{
+		"/alerts/managed_glob.yaml":       {yaml: alert(glob, managed), invalid: true},
+		"/alerts/owned_sql.yaml":          {yaml: alert(sql, "annotations:\n  admin_owner_user_id: u1\n"), invalid: true},
+		"/alerts/managed_query.yaml":      {yaml: alert(query, managed)},
+		"/alerts/managed_ai.yaml":         {yaml: alert("data:\n  ai:\n    prompt: Revenue dropped\n", managed)},
+		"/alerts/committed_glob.yaml":     {yaml: alert(glob, "")},
+		"/reports/managed_sql.yaml":       {yaml: report(sql, managed), invalid: true},
+		"/reports/embed_metrics.yaml":     {yaml: report("data:\n  metrics:\n    metrics_view: mv1\nexport:\n  format: csv\n", "annotations:\n  admin_embed_owner_id: ext_1\n"), invalid: true},
+		"/reports/managed_query.yaml":     {yaml: report(query, managed)},
+		"/reports/managed_canvas.yaml":    {yaml: report("export:\n  format: pdf\n", "annotations:\n  admin_managed: true\n  canvas: c1\n")},
+		"/reports/committed_sql.yaml":     {yaml: report(sql, "annotations:\n  web_open_mode: creator\n")},
+		"/reports/committed_metrics.yaml": {yaml: report("data:\n  metrics:\n    metrics_view: mv1\nexport:\n  format: csv\n", "")},
+	}
+	repoFiles := map[string]string{`rill.yaml`: ``}
+	for path, f := range files {
+		repoFiles[strings.TrimPrefix(path, "/")] = f.yaml
+	}
+	p, err := Parse(ctx, makeRepo(t, repoFiles), "", "", "duckdb", true)
+	require.NoError(t, err)
+
+	errs := map[string]string{}
+	for _, e := range p.Errors {
+		errs[e.FilePath] = e.Message
+	}
+	for path, f := range files {
+		kind := ResourceKindAlert
+		if strings.HasPrefix(path, "/reports/") {
+			kind = ResourceKindReport
+		}
+		name := ResourceName{Kind: kind, Name: strings.TrimSuffix(filepath.Base(path), ".yaml")}.Normalized()
+		if f.invalid {
+			require.Contains(t, errs[path], "admin-managed alerts and reports can only use", path)
+			require.Nil(t, p.Resources[name], path)
+		} else {
+			require.Empty(t, errs[path], path)
+			require.NotNil(t, p.Resources[name], path)
+		}
 	}
 }
 
