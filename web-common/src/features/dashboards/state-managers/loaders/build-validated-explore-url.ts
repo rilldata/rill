@@ -12,8 +12,12 @@ import {
   maybeCompressUrlParams,
 } from "@rilldata/web-common/features/dashboards/url-state/convert-partial-explore-state-to-url-params";
 import { normalizeExploreUrlParams } from "@rilldata/web-common/features/dashboards/url-state/merge-explore-url-params";
+import { ResourceKind } from "@rilldata/web-common/features/entity-management/resource-selectors";
 import { queryClient } from "@rilldata/web-common/lib/svelte-query/globalQueryClient";
-import { getRuntimeServiceGetExploreQueryOptions } from "@rilldata/web-common/runtime-client";
+import {
+  getRuntimeServiceGetExploreQueryOptions,
+  getRuntimeServiceListResourcesQueryOptions,
+} from "@rilldata/web-common/runtime-client";
 import type { RuntimeClient } from "@rilldata/web-common/runtime-client/v2";
 
 export type ValidatedExploreUrl = {
@@ -58,9 +62,39 @@ export async function buildValidatedExploreUrl(
     };
   }
 
-  const urlParams = normalizeExploreUrlParams(
-    cleanEmbedUrlParams(searchParams),
+  // The managers wait for the metrics view spec from ListResources.
+  // Fetched here so that a failed request rejects and a missing spec returns an error, instead of waiting forever.
+  const resourcesResp = await queryClient.fetchQuery(
+    getRuntimeServiceListResourcesQueryOptions(client, {}),
   );
+  const metricsViewName = (
+    exploreResp.metricsView?.meta?.name?.name ?? exploreSpec.metricsView
+  ).toLowerCase();
+  const hasValidMetricsView = resourcesResp.resources?.some(
+    (resource) =>
+      resource.meta?.name?.kind === ResourceKind.MetricsView &&
+      resource.meta.name.name?.toLowerCase() === metricsViewName &&
+      !!resource.metricsView?.state?.validSpec,
+  );
+  if (!hasValidMetricsView) {
+    return {
+      url: new URLSearchParams(),
+      errors: [
+        new Error(`Metrics view "${exploreSpec.metricsView}" is not valid.`),
+      ],
+    };
+  }
+
+  let urlParams: URLSearchParams;
+  try {
+    urlParams = normalizeExploreUrlParams(cleanEmbedUrlParams(searchParams));
+  } catch (e) {
+    // A compressed state that does not decompress.
+    return {
+      url: new URLSearchParams(),
+      errors: [new Error("Selected state is invalid: " + (e as Error).message)],
+    };
+  }
   const filterAndTime = await resolveFilterAndTimeParams(
     client,
     exploreName,

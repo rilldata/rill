@@ -26,10 +26,12 @@ export type AnyManager = DimensionOrMeasureManager | JoinerFilterManager;
  * Fields a filter references that the metrics views do not define, collected by `parse`.
  * Split the way `dropUnknownFieldsFromFilter` reports them:
  * an IN/NIN condition or a measure filter is certainly on a dimension, anything else could be either.
+ * `unsupportedConditions` counts the conditions on known fields, or on no field, that no filter manager can represent.
  */
 export type UnknownFilterFields = {
   dimensions: Set<string>;
   fields: Set<string>;
+  unsupportedConditions: number;
 };
 export type AllManagers = {
   dimensionManagers: DimensionFilterManager[];
@@ -144,13 +146,16 @@ export class JoinerFilterManager {
       if (
         !Object.keys(metricsViewsProvider.dimensionSpecs[ident] ?? {}).length
       ) {
-        if (
+        // A condition without a field, or on a measure outside a measure filter, has no filter manager.
+        if (!ident || metricsViewsProvider.measureSpecs[ident]) {
+          if (unknownFields) unknownFields.unsupportedConditions++;
+        } else if (
           op === V1Operation.OPERATION_IN ||
           op === V1Operation.OPERATION_NIN ||
           firstValueExpr?.subquery
         ) {
           unknownFields?.dimensions.add(ident);
-        } else if (!metricsViewsProvider.measureSpecs[ident]) {
+        } else {
           unknownFields?.fields.add(ident);
         }
         return undefined;

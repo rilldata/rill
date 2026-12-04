@@ -260,6 +260,7 @@ export class ExpressionFilterManager implements UrlParamsStore {
     const unknownFields: UnknownFilterFields = {
       dimensions: new Set(),
       fields: new Set(),
+      unsupportedConditions: 0,
     };
     this.temporaryFilterName = undefined;
     this.topLevelJoiner = JoinerFilterManager.parse(
@@ -283,6 +284,14 @@ export class ExpressionFilterManager implements UrlParamsStore {
     if (unknownFields.fields.size) {
       errors.push(
         getMultiFieldError("filter field", [...unknownFields.fields]),
+      );
+    }
+    if (unknownFields.unsupportedConditions) {
+      const plural = unknownFields.unsupportedConditions > 1;
+      errors.push(
+        new Error(
+          `Selected filter has ${unknownFields.unsupportedConditions} condition${plural ? "s" : ""} that cannot be applied.`,
+        ),
       );
     }
     return errors;

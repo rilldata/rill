@@ -206,6 +206,9 @@ export class DashboardStateSync {
     metricsExplorerStore.init(this.exploreName, initExploreState);
     // Get the updated url params. If we merged state other than the url we would need to navigate to it.
     const redirectUrl = this.getUrlForExploreState(initExploreState);
+    // Feed the filter managers before saving the session store, since it reads their params.
+    this.expressionFilterParamsTracker.setUrlParams(redirectUrl.searchParams);
+    this.timeFilterParamsTracker.setUrlParams(redirectUrl.searchParams);
 
     // Update session storage with the initial state
     const exploreUrlParams = updateExploreSessionStore({
@@ -236,8 +239,6 @@ export class DashboardStateSync {
     }
     this.lastEphemeralMeasures = initExploreState.ephemeralMeasures;
 
-    this.expressionFilterParamsTracker.setUrlParams(redirectUrl.searchParams);
-    this.timeFilterParamsTracker.setUrlParams(redirectUrl.searchParams);
     // If the current url same as the new url then there is no need to do anything
     if (redirectUrl.search === pageState.url.search) {
       this.initialized = true;
@@ -388,6 +389,9 @@ export class DashboardStateSync {
 
     // Get the new url params for the updated state
     const newUrl = this.getUrlForExploreState(exploreState);
+    // Feed the filter managers before saving the session store, since it reads their params.
+    this.expressionFilterParamsTracker.setUrlParams(newUrl.searchParams);
+    this.timeFilterParamsTracker.setUrlParams(newUrl.searchParams);
 
     // Update the session storage with the new explore state.
     const exploreUrlParams = updateExploreSessionStore({
@@ -415,8 +419,6 @@ export class DashboardStateSync {
       );
     }
 
-    this.expressionFilterParamsTracker.setUrlParams(newUrl.searchParams);
-    this.timeFilterParamsTracker.setUrlParams(newUrl.searchParams);
     // If the state didnt result in a new url then skip goto.
     // This avoids adding redundant urls to the history.
     if (newUrl.search !== pageState.url.search) {
