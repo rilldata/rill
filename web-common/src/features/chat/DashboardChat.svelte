@@ -28,16 +28,21 @@
   const { dashboardChat } = featureFlags;
 
   let chatOpen = $derived($dashboardChat && $dashboardChatOpen);
+  // Callers build `resource` inline, so it is a new object whenever their page state changes.
+  // Derived from its fields so that only a different dashboard rebuilds the context and the prompts.
+  let kind = $derived(resource.kind);
+  let name = $derived(resource.name);
+  let dashboardResource = $derived({ kind, name });
 
   // Built in an effect rather than a `$derived`: the constructor subscribes to queries, which need a teardown,
   // and a cached response writes state synchronously while it is being built.
   let chatContext = $state.raw<DashboardChatContext | undefined>(undefined);
   $effect(() => {
     if (!chatOpen) return;
-    const { kind, name } = resource;
+    const resource = dashboardResource;
     // Only the resource and the open state should rebuild the context, not the state the constructor reads.
     const context = untrack(
-      () => new DashboardChatContext(runtimeClient, { kind, name }),
+      () => new DashboardChatContext(runtimeClient, resource),
     );
     chatContext = context;
     return () => {
@@ -66,7 +71,7 @@
     suggestedPromptsStoreGetter: (client) =>
       createDashboardPromptsStore(
         client,
-        toStore(() => resource),
+        toStore(() => dashboardResource),
       ),
     emptyChatLabel: m.chat_happy_to_explore(),
     placeholder: m.chat_placeholder_analyst(),

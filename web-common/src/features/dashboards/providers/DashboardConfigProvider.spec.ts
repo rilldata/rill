@@ -18,7 +18,7 @@ import { renderInRuntimeContext } from "@rilldata/web-common/features/metrics-vi
 import { asyncWait, waitUntil } from "@rilldata/web-common/lib/waitUtils";
 import { queryClient } from "@rilldata/web-common/lib/svelte-query/globalQueryClient";
 import { Settings } from "luxon";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 // Mixed-case resource name, as produced by a file like `AdBids_Mixed_Metrics.yaml`.
 const MIXED_CASE_METRICS_NAME = "AdBids_Mixed_Metrics";
