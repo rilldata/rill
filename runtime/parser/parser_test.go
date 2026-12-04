@@ -482,6 +482,48 @@ FRO m1
 	requireResourcesAndErrors(t, p, nil, errors)
 }
 
+func TestFileSizeLimits(t *testing.T) {
+	// padTo pads a file with a trailing comment line until it is size bytes long.
+	padTo := func(data string, size int) string {
+		return data + "#" + strings.Repeat("x", size-len(data)-1)
+	}
+	metricsView := `
+type: metrics_view
+model: m
+measures:
+  - expression: count(*)
+`
+	skill := `---
+description: Large skill.
+---
+
+`
+
+	repo := makeRepo(t, map[string]string{
+		`rill.yaml`:                 ``,
+		`metrics/large.yaml`:        padTo(metricsView, 200<<10),
+		`metrics/too_large.yaml`:    padTo(metricsView, 600<<10),
+		`skills/too-large/SKILL.md`: padTo(skill, 200<<10),
+	})
+	p, err := Parse(t.Context(), repo, "", "", "duckdb", true)
+	require.NoError(t, err)
+
+	// Project files can be up to 512 KB
+	require.Contains(t, p.Resources, ResourceName{Kind: ResourceKindMetricsView, Name: "large"}.Normalized())
+	require.NotContains(t, p.Resources, ResourceName{Kind: ResourceKindMetricsView, Name: "too_large"}.Normalized())
+
+	// Skills keep a lower limit of 128 KB since they're loaded into the AI's context
+	require.NotContains(t, p.Resources, ResourceName{Kind: ResourceKindSkill, Name: "too-large"}.Normalized())
+
+	errs := make(map[string]string)
+	for _, e := range p.Errors {
+		errs[e.FilePath] = e.Message
+	}
+	require.Len(t, errs, 2)
+	require.Contains(t, errs["/metrics/too_large.yaml"], "exceeds max size of 524288 bytes")
+	require.Contains(t, errs["/skills/too-large/SKILL.md"], "exceeds max size of 131072 bytes")
+}
+
 func TestReparse(t *testing.T) {
 	// Prepare
 	ctx := context.Background()
