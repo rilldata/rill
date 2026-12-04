@@ -136,6 +136,9 @@ func (s *Server) DeleteSlackIntegration(ctx context.Context, req *adminv1.Delete
 	if err != nil {
 		return nil, err
 	}
+	if s.slack == nil {
+		return nil, status.Error(codes.FailedPrecondition, "the Rill app for Slack is not available")
+	}
 	inst, err := s.admin.DB.FindSlackInstallationForOrg(ctx, org.ID)
 	if err != nil {
 		if errors.Is(err, database.ErrNotFound) {
@@ -143,12 +146,7 @@ func (s *Server) DeleteSlackIntegration(ctx context.Context, req *adminv1.Delete
 		}
 		return nil, err
 	}
-	if s.slack != nil {
-		err = s.slack.Uninstall(ctx, inst)
-	} else {
-		// The app is no longer configured, so it can't be removed from Slack; only forget the installation.
-		err = s.admin.DB.DeleteSlackInstallation(ctx, inst.ID)
-	}
+	err = s.slack.Uninstall(ctx, inst)
 	if err != nil {
 		return nil, err
 	}
@@ -283,8 +281,13 @@ func (s *Server) slackOAuthCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Return to the organization's Slack settings page, on its custom domain if it has one.
+	urls := s.admin.URLs
+	if org.CustomDomain != "" {
+		urls = urls.WithCustomDomain(org.CustomDomain)
+	}
 	redirect := func(key, value string) {
-		u, err := url.Parse(s.slackSettingsURL(org))
+		u, err := url.Parse(urls.Organization(org.Name) + "/-/settings/slack")
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -325,15 +328,6 @@ func (s *Server) slackInstallSession(r *http.Request, state string) *sessions.Se
 	opts.MaxAge = int(slackInstallFlowTTL.Seconds())
 	sess.Options = &opts
 	return sess
-}
-
-// slackSettingsURL returns the URL of an organization's Slack settings page.
-func (s *Server) slackSettingsURL(org *database.Organization) string {
-	urls := s.admin.URLs
-	if org.CustomDomain != "" {
-		urls = urls.WithCustomDomain(org.CustomDomain)
-	}
-	return urls.Organization(org.Name) + "/-/settings/slack"
 }
 
 // slackEvents handles requests from Slack's Events API.

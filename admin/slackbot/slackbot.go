@@ -157,11 +157,3 @@ func (b *Bot) client(token string) *slack.Client {
 	}
 	return slack.New(token, opts...)
 }
-
-// orgURLs returns the URLs to use in messages about an organization, which take its custom domain into account.
-func (b *Bot) orgURLs(org *database.Organization) *admin.URLs {
-	if org.CustomDomain != "" {
-		return b.admin.URLs.WithCustomDomain(org.CustomDomain)
-	}
-	return b.admin.URLs
-}

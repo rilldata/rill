@@ -2,7 +2,6 @@ package slackbot
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/url"
 	"regexp"
 	"strings"
@@ -68,30 +67,6 @@ func answerReplies(answer, footer string) []reply {
 		last.blocks = append(last.blocks, slack.NewContextBlock("", slack.NewTextBlockObject(slack.MarkdownType, footer, false, false)))
 	}
 	return res
-}
-
-// plainAnswerReplies renders an answer as plain text messages.
-// It is the fallback for when Slack rejects the markdown blocks of answerReplies.
-func plainAnswerReplies(answer, footer string) []reply {
-	answer = neutralizeMentions(strings.TrimSpace(answer))
-	parts := splitMarkdown(answer, answerPartChars)
-	res := make([]reply, len(parts))
-	for i, part := range parts {
-		res[i] = reply{text: part}
-	}
-	if footer != "" {
-		res[len(res)-1].text += "\n\n" + footer
-	}
-	return res
-}
-
-// footerText is the line under an answer: the project it came from and a link to continue the conversation in Rill.
-func footerText(projectName, conversationURL string) string {
-	footer := fmt.Sprintf("Answered from *%s*", escapeMrkdwn(projectName))
-	if conversationURL != "" {
-		footer += fmt.Sprintf(" · <%s|Continue in Rill>", conversationURL)
-	}
-	return footer
 }
 
 // citationURLRegexp matches the links the analyst cites queries with.

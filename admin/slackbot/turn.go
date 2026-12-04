@@ -177,7 +177,10 @@ func (t *turn) run(ctx context.Context) error {
 // If explore is set, the answer is limited to that explore dashboard.
 // The ID of the conversation is updated once it is known.
 func (t *turn) answer(ctx context.Context, org *database.Organization, user *database.User, proj *database.Project, explore, text string, conversationID *string) error {
-	urls := t.bot.orgURLs(org)
+	urls := t.bot.admin.URLs
+	if org.CustomDomain != "" {
+		urls = urls.WithCustomDomain(org.CustomDomain)
+	}
 	projectURL := urls.Project(org.Name, proj.Name)
 	projectRef := fmt.Sprintf("<%s|%s>", projectURL, escapeMrkdwn(proj.Name))
 
@@ -259,7 +262,16 @@ func (t *turn) answer(ctx context.Context, org *database.Organization, user *dat
 		// Links to the conversation only work for the user who asked, so link to the cited queries instead.
 		answer = openQueryLinks(answer, res.queries)
 	}
-	return t.postAnswer(ctx, placeholderTS, answer, footerText(proj.Name, conversationURL))
+	footer := fmt.Sprintf("Answered from *%s*", escapeMrkdwn(proj.Name))
+	if conversationURL != "" {
+		footer += fmt.Sprintf(" · <%s|Continue in Rill>", conversationURL)
+	}
+	err = t.replaceAndPost(ctx, placeholderTS, answerReplies(answer, footer))
+	if err != nil {
+		t.logger.Warn("failed to post answer to slack message", zap.String("project_id", proj.ID), zap.Error(err))
+		return fail("Something went wrong while posting the answer.")
+	}
+	return nil
 }
 
 // completion is an answer of the analyst agent.
@@ -291,12 +303,10 @@ func (t *turn) complete(ctx context.Context, rt *client.Client, instanceID, expl
 	queries := make(map[string]string)
 	var steps []string
 	var lastProgress time.Time
-	var callID string
 	for {
 		res, err := stream.Recv()
 		if errors.Is(err, io.EOF) {
-			// The runtime can end the stream before it sent the call's last messages, but it saves them first.
-			return t.savedAnswer(ctx, rt, instanceID, *conversationID, callID, queries)
+			return nil, errors.New("the conversation ended without an answer")
 		}
 		if err != nil {
 			return nil, err
@@ -310,13 +320,8 @@ func (t *turn) complete(ctx context.Context, rt *client.Client, instanceID, expl
 		}
 
 		// The result of the top-level call is the answer.
-		if msg.Tool == ai.RouterAgentName {
-			if msg.Type == string(ai.MessageTypeResult) {
-				return routerAnswer(msg, queries)
-			}
-			if msg.Type == string(ai.MessageTypeCall) && msg.ParentId == "" {
-				callID = msg.Id
-			}
+		if msg.Tool == ai.RouterAgentName && msg.Type == string(ai.MessageTypeResult) {
+			return routerAnswer(msg, queries)
 		}
 
 		// Show the steps of the analyst, at most once per progressInterval.
@@ -340,35 +345,7 @@ func (t *turn) complete(ctx context.Context, rt *client.Client, instanceID, expl
 	}
 }
 
-// savedAnswer reads the answer to the call with the given ID from the saved conversation,
-// for when the stream ended before the runtime sent it.
-// Only the call's last message can be missing from the stream, so the queries collected from it are complete.
-func (t *turn) savedAnswer(ctx context.Context, rt *client.Client, instanceID, conversationID, callID string, queries map[string]string) (*completion, error) {
-	if conversationID == "" || callID == "" {
-		return nil, errors.New("the conversation ended without an answer")
-	}
-	res, err := rt.GetAIMessage(ctx, &runtimev1.GetAIMessageRequest{InstanceId: instanceID, ConversationId: conversationID, MessageId: callID})
-	if err != nil {
-		return nil, err
-	}
-	if res.Result == nil {
-		return nil, errors.New("the conversation ended without an answer")
-	}
-	return routerAnswer(res.Result, queries)
-}
-
-// postAnswer replaces the placeholder message with the answer, and posts any further parts of a long answer after it.
-// If Slack rejects the formatted answer, it posts it as plain text instead.
-func (t *turn) postAnswer(ctx context.Context, placeholderTS, answer, footer string) error {
-	err := t.replaceAndPost(ctx, placeholderTS, answerReplies(answer, footer))
-	var slackErr slack.SlackErrorResponse
-	if errors.As(err, &slackErr) && strings.HasPrefix(slackErr.Err, "invalid_blocks") {
-		t.logger.Warn("slack rejected the formatted answer, posting it as plain text", zap.Error(err))
-		err = t.replaceAndPost(ctx, placeholderTS, plainAnswerReplies(answer, footer))
-	}
-	return err
-}
-
+// replaceAndPost replaces the placeholder message with the first reply, and posts the others after it.
 func (t *turn) replaceAndPost(ctx context.Context, placeholderTS string, replies []reply) error {
 	_, _, _, err := t.api.UpdateMessageContext(ctx, t.msg.ChannelID, placeholderTS, replies[0].options()...)
 	if err != nil {
