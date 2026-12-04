@@ -140,6 +140,32 @@ describe("column paging with measures on rows", () => {
     expect(result.totalColumns).toBe(180);
   });
 
+  it("pages the measure rows alone as the measures on columns do", () => {
+    // Without row dimensions the measure rows come from the totals-row query,
+    // and no cell query needs its columns bounded. Country × Day: the first
+    // country has data for the last 10 days and the second for all 100.
+    const day = "timestamp_rill_TIME_GRAIN_DAY";
+    const measuresOnly: PivotDataStoreConfig = {
+      ...config,
+      rowDimensionNames: [],
+      colDimensionNames: ["country", day],
+    };
+    const days = Array.from({ length: 100 }, (_, i) => `day-${i}`);
+    // The single-slot totals row (see withMeasureGroup)
+    const totalsRow: PivotDataRow = {};
+    for (let d = 90; d < 100; d++) totalsRow[`c0v0_c1v${d}m0`] = 1;
+    for (let d = 0; d < 100; d++) totalsRow[`c0v1_c1v${d}m0`] = 1;
+
+    const result = sliceColumnAxesDataForDef(
+      measuresOnly,
+      { country: ["A", "B"], [day]: days },
+      totalsRow,
+    );
+    expect(result.columnKeys).toBeUndefined();
+    expect(result.shownColumns).toBe(110);
+    expect(result.totalColumns).toBe(110);
+  });
+
   it("ends a page before its query covers more combinations than a page", () => {
     // Country × Day: the first country has data for the last 10 days and the
     // second for all 100

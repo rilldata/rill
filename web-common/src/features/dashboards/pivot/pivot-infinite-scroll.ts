@@ -29,6 +29,17 @@ function getColumnsPerPage(config: PivotDataStoreConfig) {
 }
 
 /**
+ * Whether the column pages hold value-slot columns: measures on rows under
+ * row dimensions, whose cells a cell query fetches for each page. The
+ * measure rows alone come from the totals-row query, whose single-slot totals
+ * row already has one key per column (see pivot-data-store.ts), and page as
+ * the measures on columns do.
+ */
+function pagesValueSlots(config: PivotDataStoreConfig): boolean {
+  return hasMeasuresOnRows(config) && config.rowDimensionNames.length > 0;
+}
+
+/**
  * The leaf columns of the totals row, in column order. The totals row has a
  * cell per measure under each column value; with measures on rows those
  * measures share one column per value slot (see pivot-row-levels.ts), so the
@@ -44,7 +55,7 @@ function getSortedColumnKeys(
   let colHeaderKeys = allColumnKeys.filter(
     (key) => !(measureNames.includes(key) || rowDimensionNames[0] === key),
   );
-  if (hasMeasuresOnRows(config)) {
+  if (pagesValueSlots(config)) {
     colHeaderKeys = [
       ...new Set(
         colHeaderKeys.map((key) => getRowMeasureSlotAccessor(config, key)),
@@ -75,6 +86,28 @@ function getColumnValueIndices(accessor: string) {
  * values times combinations) within its limit. Every page holds a column.
  */
 function getRowMeasureColumnPages(
+  config: PivotDataStoreConfig,
+  totalsRow: PivotDataRow,
+): string[][] {
+  // The page lookups of the table and of every expanded sub-table share the
+  // totals row, so its pages are computed once per layout
+  const layoutKey = [
+    getColumnsPerPage(config),
+    config.rowDimensionNames[0],
+    ...config.measureNames,
+  ].join("|");
+  const cached = columnPagesCache.get(totalsRow)?.get(layoutKey);
+  if (cached) return cached;
+  const pages = computeRowMeasureColumnPages(config, totalsRow);
+  const byLayout = columnPagesCache.get(totalsRow) ?? new Map();
+  byLayout.set(layoutKey, pages);
+  columnPagesCache.set(totalsRow, byLayout);
+  return pages;
+}
+
+const columnPagesCache = new WeakMap<PivotDataRow, Map<string, string[][]>>();
+
+function computeRowMeasureColumnPages(
   config: PivotDataStoreConfig,
   totalsRow: PivotDataRow,
 ): string[][] {
@@ -143,7 +176,7 @@ export function sliceColumnAxesDataForDef(
 
   const sortedColumnKeys = getSortedColumnKeys(config, totalsRow);
 
-  const rowMeasurePages = hasMeasuresOnRows(config)
+  const rowMeasurePages = pagesValueSlots(config)
     ? getRowMeasureColumnPages(config, totalsRow)
     : undefined;
   const columnKeysForPage =
@@ -214,7 +247,7 @@ export function getColumnFiltersForPage(
   const pageStartIndex =
     totalColumnsToBeDisplayed * (colDimensionPageNumber - 1);
 
-  const columnKeysForPage = hasMeasuresOnRows(config)
+  const columnKeysForPage = pagesValueSlots(config)
     ? (getRowMeasureColumnPages(config, totalsRow)[
         colDimensionPageNumber - 1
       ] ?? [])
