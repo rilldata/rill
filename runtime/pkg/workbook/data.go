@@ -153,14 +153,15 @@ type sheetFormat struct {
 
 // dataSheetFormats are the conditional formats of a data sheet, resolved once for the sheet and every preview of it.
 type dataSheetFormats struct {
+	// The formats that add a rule, in order: a color scale or data bar without numbers to color has nothing to add,
+	// so it's left out here rather than skipped by every sheet and preview that repeats it.
 	formats []sheetFormat
 	// previewRules[k] is the number of rules the formats add to a preview that shows the sheet's first k columns:
-	// a format adds one when it applies to one of those columns,
-	// unless it's a color scale or data bar without numbers to color.
+	// a format adds one when it applies to one of those columns.
 	previewRules []int
 }
 
-// sheetFormats returns the conditional formats of a data sheet, resolved once per sheet.
+// sheetFormats returns the conditional formats of a data sheet that add a rule, resolved once per sheet.
 // A color scale or data bar without a domain takes its ends from the numbers in its columns;
 // each column is scanned once, however many formats and previews use it,
 // so resolving the formats costs the sheet's cells once rather than once per format and preview.
@@ -177,10 +178,9 @@ func (w *writer) sheetFormats(ds *runtimev1.WorkbookDataSheet) *dataSheetFormats
 	scanned := make([]bool, len(ds.Columns))
 	applies := make([]bool, len(ds.Columns))
 	res := &dataSheetFormats{
-		formats:      make([]sheetFormat, len(ds.ConditionalFormats)),
 		previewRules: make([]int, len(ds.Columns)+1),
 	}
-	for i, cf := range ds.ConditionalFormats {
+	for _, cf := range ds.ConditionalFormats {
 		// A format may name a column more than once; it applies to it once.
 		clear(applies)
 		for _, name := range cf.Columns {
@@ -216,11 +216,13 @@ func (w *writer) sheetFormats(ds *runtimev1.WorkbookDataSheet) *dataSheetFormats
 				sf.domain.AddDomain(domains[j])
 			}
 		}
-		res.formats[i] = sf
-		// Counted at the format's first column for now, and summed over the columns before each prefix's end below.
-		if len(sf.columns) > 0 && (cf.Format.GetCellRule() != nil || !sf.domain.Empty()) {
-			res.previewRules[sf.columns[0]+1]++
+		if len(sf.columns) == 0 || (cf.Format.GetCellRule() == nil && sf.domain.Empty()) {
+			// conditionalformat.Apply would add no rule for it.
+			continue
 		}
+		res.formats = append(res.formats, sf)
+		// Counted at the format's first column for now, and summed over the columns before each prefix's end below.
+		res.previewRules[sf.columns[0]+1]++
 	}
 	for k := 1; k < len(res.previewRules); k++ {
 		res.previewRules[k] += res.previewRules[k-1]

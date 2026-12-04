@@ -703,6 +703,83 @@ func TestWriteConditionalFormatCost(t *testing.T) {
 		link := "Formatting omitted · Full data: Data - Scaled (3 rows), 1 more column"
 		require.Equal(t, []string{link, "", "", "", "", link}, rows[header+4][:6])
 	})
+
+	t.Run("color scales without numbers cost previews nothing", func(t *testing.T) {
+		// A sparse sheet: one cell rule, and as many color scales as the request has room for (998, beside the line items' data bar)
+		// over 50 columns without numbers, which have nothing to color. 50 previews show all the columns.
+		// Building the scales' ranges for every preview would take 2.5 million ranges, and about 12 million allocations,
+		// for rules that are never added; the previews themselves take about half a million.
+		req := testRequest(t)
+		ds := &runtimev1.WorkbookDataSheet{
+			Id:      "sparse",
+			Title:   "Sparse",
+			Columns: []*runtimev1.WorkbookColumn{{Name: "label", Type: runtimev1.WorkbookColumnType_WORKBOOK_COLUMN_TYPE_STRING}},
+			Rows:    []*structpb.ListValue{row(t, "x"), row(t, "y")},
+		}
+		var empty []string
+		for i := range 50 {
+			name := fmt.Sprintf("n%d", i)
+			ds.Columns = append(ds.Columns, &runtimev1.WorkbookColumn{Name: name, Type: runtimev1.WorkbookColumnType_WORKBOOK_COLUMN_TYPE_NUMBER})
+			empty = append(empty, name)
+		}
+		ds.ConditionalFormats = append(ds.ConditionalFormats, &runtimev1.WorkbookConditionalFormat{
+			Columns: []string{"label"},
+			Format: &runtimev1.ExportConditionalFormat{Format: &runtimev1.ExportConditionalFormat_CellRule{CellRule: &runtimev1.ExportCellRule{
+				Operator:  runtimev1.ExportCellRuleOperator_EXPORT_CELL_RULE_OPERATOR_GREATER_THAN,
+				FillColor: "#c6efce",
+			}}},
+		})
+		for range conditionalformat.MaxFormats - 2 {
+			ds.ConditionalFormats = append(ds.ConditionalFormats, &runtimev1.WorkbookConditionalFormat{
+				Columns: empty,
+				Format:  &runtimev1.ExportConditionalFormat{Format: &runtimev1.ExportConditionalFormat_ColorScale{ColorScale: &runtimev1.ExportColorScale{MinColor: "#ffffff", MaxColor: "#638ec6"}}},
+			})
+		}
+		req.DataSheets = append(req.DataSheets, ds)
+		// 6,700 px is 104 grid columns: three for the label and two for each number column.
+		req.DashboardSheets[1].Blocks = nil
+		for i := range 50 {
+			req.DashboardSheets[1].Blocks = append(req.DashboardSheets[1].Blocks, &runtimev1.WorkbookBlock{
+				Component: fmt.Sprintf("preview %d", i),
+				Geometry:  geo(0, uint32(i)*200, 6700, 180),
+				Content:   &runtimev1.WorkbookBlock_Table{Table: &runtimev1.WorkbookTableBlock{DataSheetIds: []string{"sparse"}}},
+			})
+		}
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		var buf bytes.Buffer
+		require.NoError(t, Write(&buf, req))
+		runtime.ReadMemStats(&after)
+		require.Less(t, after.Mallocs-before.Mallocs, uint64(3_000_000))
+
+		// Every preview shows all the columns and gets the cell rule, and only that.
+		overview := sheetXML(t, buf.Bytes(), "sheet2.xml")
+		require.Equal(t, 50, strings.Count(overview, "<conditionalFormatting "))
+		require.Equal(t, 50, strings.Count(overview, `type="expression"`))
+		require.NotContains(t, overview, "colorScale")
+		data := sheetXML(t, buf.Bytes(), "sheet7.xml")
+		require.Equal(t, 1, strings.Count(data, "<conditionalFormatting "))
+		f, err := excelize.OpenReader(bytes.NewReader(buf.Bytes()))
+		require.NoError(t, err)
+		defer f.Close()
+		rows, err := f.GetRows("Overview")
+		require.NoError(t, err)
+		var headers, links int
+		for _, r := range rows {
+			switch {
+			case len(r) == 0:
+			case r[0] == "label":
+				headers++
+				require.Equal(t, "n49", r[len(r)-1])
+			case strings.Contains(r[0], "Data - "):
+				links++
+				require.Equal(t, "Full data: Data - Sparse (2 rows)", r[0])
+			}
+		}
+		require.Equal(t, 50, headers)
+		require.Equal(t, 50, links)
+	})
+
 }
 
 func TestWriteTotalsAndRowFormats(t *testing.T) {
