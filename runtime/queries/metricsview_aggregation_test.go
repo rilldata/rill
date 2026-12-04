@@ -1535,6 +1535,7 @@ func TestMetricsViewsAggregation_export_xlsx_conditional_formats(t *testing.T) {
 			TextColor: "#006100",
 		},
 	}}
+	bar := &runtimev1.ExportConditionalFormat{Format: &runtimev1.ExportConditionalFormat_DataBar{DataBar: &runtimev1.ExportDataBar{Color: "#638ec6"}}}
 
 	tests := []struct {
 		name          string
@@ -1579,6 +1580,8 @@ func TestMetricsViewsAggregation_export_xlsx_conditional_formats(t *testing.T) {
 					{Measure: "measure_1", Format: rule},
 					// Measures the query doesn't have are skipped.
 					{Measure: "measure_2", Format: colorScale},
+					// A second format on the same measure spans the same numbers, and comes after the first.
+					{Measure: "measure_0", Format: bar},
 				},
 				SecurityClaims: testClaims(),
 			}
@@ -1623,11 +1626,14 @@ func TestMetricsViewsAggregation_export_xlsx_conditional_formats(t *testing.T) {
 			require.NoError(t, err)
 			require.Len(t, formats, 2)
 			scale := formats[fmt.Sprintf(tt.want["measure_0"], lastRow)]
-			require.Len(t, scale, 1)
+			require.Len(t, scale, 2)
 			require.Equal(t, "3_color_scale", scale[0].Type)
 			require.Equal(t, "74C476", scale[0].MidColor)
 			require.Equal(t, strconv.FormatFloat(lowest, 'G', -1, 64), scale[0].MinValue)
 			require.Equal(t, strconv.FormatFloat(highest, 'G', -1, 64), scale[0].MaxValue)
+			require.Equal(t, "data_bar", scale[1].Type)
+			require.Equal(t, "0", scale[1].MinValue)
+			require.Equal(t, strconv.FormatFloat(math.Max(math.Abs(lowest), math.Abs(highest)), 'G', -1, 64), scale[1].MaxValue)
 			cell := strings.SplitN(tt.want["measure_1"], ":", 2)[0]
 			rules := formats[fmt.Sprintf(tt.want["measure_1"], lastRow)]
 			require.Len(t, rules, 1)
