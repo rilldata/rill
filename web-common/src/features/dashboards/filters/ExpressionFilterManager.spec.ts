@@ -52,6 +52,10 @@ import {
   vi,
 } from "vitest";
 
+// `syncToUrl` navigates through SvelteKit, which a unit test does not boot.
+const goto = vi.hoisted(() => vi.fn());
+vi.mock("$app/navigation", () => ({ goto }));
+
 // ---------------------------------------------------------------------------
 // Test metrics views
 //
@@ -992,17 +996,19 @@ describe("single-select filters", () => {
     expect(yamlConfigProvider.isSingleSelectFilter("toString")).toBe(false);
   });
 
-  it("narrows the filter and writes the param when the config lands after the params", async () => {
+  it("narrows the filter and replaces the url's param when the config lands after the params", async () => {
     const yamlConfigProvider = new YAMLConfigProvider();
     const filterManager = createFilterManager(yamlConfigProvider);
+    cleanups.push(filterManager.storeSync.syncToUrl());
     filterManager.storeSync.setUrlParams(
       perMetricsViewParams({
         [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} NIN ('Google','Facebook')`,
       }),
     );
     const notify = vi.fn();
-    const unsub = eventBus.on("notification", notify);
-    cleanups.push(unsub);
+    cleanups.push(eventBus.on("notification", notify));
+    const filterChanged = vi.fn();
+    cleanups.push(filterManager.on("filter-changed", filterChanged));
 
     yamlConfigProvider.update({
       singleSelectFilters: [AD_BIDS_PUBLISHER_DIMENSION],
@@ -1019,6 +1025,21 @@ describe("single-select filters", () => {
       ),
     ).toEqual(`${AD_BIDS_PUBLISHER_DIMENSION} NIN ('Facebook')`);
     expect(notify).not.toHaveBeenCalled();
+    // The viewer didn't change the filter, so the url is replaced instead of adding a history entry.
+    expect(filterChanged).not.toHaveBeenCalled();
+    expect(goto).toHaveBeenCalledOnce();
+    expect(goto).toHaveBeenLastCalledWith(expect.stringContaining("NIN"), {
+      replaceState: true,
+    });
+
+    // A change the viewer makes still adds one.
+    filterManager.dimensionFilterAction(AD_BIDS_PUBLISHER_DIMENSION, (dfm) =>
+      dfm.toggleValue("Yahoo", false),
+    );
+    await Promise.resolve();
+    expect(goto).toHaveBeenLastCalledWith(expect.stringContaining("Yahoo"), {
+      replaceState: false,
+    });
   });
 });
 

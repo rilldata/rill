@@ -48,6 +48,10 @@ export class UrlParamsChangeTracker {
   public searchParams = $state<URLSearchParams | undefined>();
 
   private pendingParams: URLSearchParams | undefined = undefined;
+  // Whether every change waiting for the `stateChanged` microtask asked to replace the url. See `stateChanged`.
+  private pendingReplace: boolean | undefined = undefined;
+  // Whether the "internal-change" being emitted replaces the url, for `syncToUrl`.
+  private replacing = false;
 
   private events = new EventEmitter<UrlParamsChangeTrackerEvents>();
   public readonly on = this.events.on.bind(
@@ -92,8 +96,13 @@ export class UrlParamsChangeTracker {
    * Called by internal store class when its state is directly changed like a user action.
    * Calls `applyFilterToParams` to get the actual url params in a new microtask so that changes are propagated.
    * Fires `change` event so that external sources like navigation can sync.
+   *
+   * `replace` marks a change the user didn't make, like narrowing a filter to what the dashboard config allows.
+   * `syncToUrl` replaces the url's history entry for it instead of pushing a new one.
+   * A user change in the same microtask makes a history entry, so it wins.
    */
-  public stateChanged() {
+  public stateChanged({ replace = false }: { replace?: boolean } = {}) {
+    this.pendingReplace = (this.pendingReplace ?? true) && replace;
     queueMicrotask(() => this.maybeNotifyStateChange());
   }
 
@@ -115,7 +124,7 @@ export class UrlParamsChangeTracker {
 
       let searchToApply = urlParamsToApply.toString();
       if (!searchToApply) searchToApply = emptySearchOverride;
-      void goto("?" + searchToApply);
+      void goto("?" + searchToApply, { replaceState: this.replacing });
     });
   }
 
@@ -149,12 +158,21 @@ export class UrlParamsChangeTracker {
   }
 
   private maybeNotifyStateChange() {
+    const replace = this.pendingReplace ?? false;
+    this.pendingReplace = undefined;
+
     const urlParams = new URLSearchParams();
     this.store.applyFilterToParams(urlParams);
 
     if (this.searchParams?.toString() === urlParams.toString()) return;
     this.searchParams = urlParams;
-    this.events.emit("internal-change", this.searchParams);
+    // The listeners run synchronously, so `syncToUrl` reads it while it is set.
+    this.replacing = replace;
+    try {
+      this.events.emit("internal-change", this.searchParams);
+    } finally {
+      this.replacing = false;
+    }
     this.events.emit("change", this.searchParams);
   }
 }
