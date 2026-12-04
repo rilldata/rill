@@ -225,6 +225,41 @@ describe("metricsExplorerStore ephemeral measures", () => {
         expect(pivot().sorting).toEqual([]);
       });
 
+      it.each([
+        ["on rows", true],
+        ["on columns", false],
+      ])(
+        "keeps a time row whose grain changed while flat, with the measures %s",
+        (_, onRows) => {
+          const day = {
+            id: "TIME_GRAIN_DAY",
+            title: "day",
+            type: PivotChipType.Time,
+          };
+          const month = { ...day, id: "TIME_GRAIN_MONTH", title: "month" };
+          metricsExplorerStore.createPivot(
+            AD_BIDS_EXPLORE_NAME,
+            onRows ? [day, publisher, impressions] : [day, publisher],
+            onRows ? [domain] : [domain, impressions],
+          );
+          metricsExplorerStore.setPivotFlat(AD_BIDS_EXPLORE_NAME, true);
+          // As the time chip's grain menu changes it
+          metricsExplorerStore.setPivotColumns(
+            AD_BIDS_EXPLORE_NAME,
+            pivot().columns.map((chip) =>
+              chip.type === PivotChipType.Time ? month : chip,
+            ),
+          );
+          metricsExplorerStore.setPivotFlat(AD_BIDS_EXPLORE_NAME, false);
+          expect(pivot().rows).toEqual(
+            onRows ? [month, publisher, impressions] : [month, publisher],
+          );
+          expect(pivot().columns).toEqual(
+            onRows ? [domain] : [domain, impressions],
+          );
+        },
+      );
+
       it("remembers the nested layout of each Explore", () => {
         const other = `${AD_BIDS_EXPLORE_NAME}_other`;
         metricsExplorerStore.init(

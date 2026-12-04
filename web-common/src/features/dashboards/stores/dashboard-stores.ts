@@ -820,7 +820,7 @@ const metricsViewReducers = {
       let columns: PivotChipData[];
       if (flat) {
         lastNestLayouts.set(name, {
-          rowIds: pivot.rows.map((chip) => chip.id),
+          rows: pivot.rows.map(({ id, type }) => ({ id, type })),
           measuresOnRows: pivotHasMeasuresOnRows(pivot),
         });
         // A flat table has no measure axis: measures on rows become columns

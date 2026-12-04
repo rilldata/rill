@@ -1073,8 +1073,8 @@ export function flattenPivotChips(
 
 /** What a nested pivot's rows held before it was flattened. */
 export type PivotNestLayout = {
-  // The row chips' ids, in order
-  rowIds: string[];
+  // The row chips, in order
+  rows: Array<Pick<PivotChipData, "id" | "type">>;
   measuresOnRows: boolean;
 };
 
@@ -1093,7 +1093,24 @@ export function unflattenPivotChips(
   const { dimension, measure } = splitPivotChips(columns);
   if (!lastNest) return { rows: dimension, columns: measure };
 
-  const rowOrder = new Map(lastNest.rowIds.map((id, i) => [id, i]));
+  // The saved position of every flat chip that was a row. A time chip's id
+  // is its grain, so a time chip whose grain changed while flat takes the
+  // place of a saved time row that no chip matches any more.
+  const flatIds = new Set(columns.map((chip) => chip.id));
+  const rowOrder = new Map<string, number>();
+  lastNest.rows.forEach((row, i) => {
+    if (flatIds.has(row.id)) rowOrder.set(row.id, i);
+  });
+  const regrainedRows = lastNest.rows
+    .map((row, i) => ({ row, i }))
+    .filter(
+      ({ row }) => row.type === PivotChipType.Time && !rowOrder.has(row.id),
+    );
+  for (const chip of dimension) {
+    if (chip.type !== PivotChipType.Time || rowOrder.has(chip.id)) continue;
+    const saved = regrainedRows.shift();
+    if (saved) rowOrder.set(chip.id, saved.i);
+  }
   const order = (chips: PivotChipData[]) =>
     chips
       .filter((chip) => rowOrder.has(chip.id))
