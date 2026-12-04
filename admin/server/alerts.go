@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"path"
 	"slices"
 	"strconv"
@@ -19,6 +20,7 @@ import (
 	adminv1 "github.com/rilldata/rill/proto/gen/rill/admin/v1"
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 	"github.com/rilldata/rill/runtime"
+	"github.com/rilldata/rill/runtime/metricsview"
 	"github.com/rilldata/rill/runtime/pkg/observability"
 	"go.opentelemetry.io/otel/attribute"
 	"google.golang.org/grpc/codes"
@@ -771,12 +773,12 @@ func (s *Server) yamlForManagedAlert(opts *adminv1.AlertOptions, ownerUserID, em
 	}
 	res.Intervals.Duration = opts.IntervalDuration
 	if opts.Resolver != "" {
-		err := validateManagedResolver(opts.Resolver, opts.ResolverProperties)
+		props, err := managedResolverProperties(opts.Resolver, opts.ResolverProperties)
 		if err != nil {
 			return nil, err
 		}
 		res.Data = map[string]any{
-			opts.Resolver: opts.ResolverProperties.AsMap(),
+			opts.Resolver: props,
 		}
 	}
 	res.Query.Name = opts.QueryName
@@ -907,49 +909,119 @@ func setAlertExportYAML(res *alertYAML, opts *adminv1.AlertOptions) error {
 // managedAIPromptMaxLength is the maximum length in characters of the prompt of an alert or report created with the "ai" resolver.
 const managedAIPromptMaxLength = 10000
 
-// validateManagedResolver checks the data resolver of an alert or report created through the admin service (by the dialogs, the API or the AI).
+// managedResolverProperties checks the data resolver of an alert or report created through the admin service (by the dialogs, the API or the AI),
+// and returns its properties to write to the alert's or report's file.
 // Besides a metrics query (QueryName and QueryArgsJson), they can only use the "ai" resolver.
 // Both read data through metrics views, which apply the project's security policies.
 // Other resolvers, such as "sql" or "glob", query the project's data without applying its security policies,
 // so they would let anyone who can create alerts or reports read all of its data.
 // Alerts and reports declared in the project's code can use any resolver (see yamlForCommittedAlert and yamlForCommittedReport).
-func validateManagedResolver(resolver string, props *structpb.Struct) error {
+func managedResolverProperties(resolver string, props *structpb.Struct) (map[string]any, error) {
 	if resolver != "ai" {
-		return fmt.Errorf(`resolver %q is not supported: use a query or the "ai" resolver`, resolver)
+		return nil, fmt.Errorf(`resolver %q is not supported: use a query or the "ai" resolver`, resolver)
 	}
 
-	// Only the properties that the dialogs and the AI tools set are accepted.
+	// Only the properties that the dialogs and the AI tools set are accepted, in the shapes they set them.
 	// The runtime sets the others, such as "is_alert", when it runs the resolver.
-	m := props.AsMap()
-	for _, k := range slices.Sorted(maps.Keys(m)) {
+	// The checks look at the protobuf values rather than at props.AsMap(), which turns non-finite numbers into strings.
+	for _, k := range slices.Sorted(maps.Keys(props.GetFields())) {
+		v := props.GetFields()[k]
 		var ok bool
-		switch v := m[k]; k {
+		switch k {
 		case "prompt":
-			var s string
-			s, ok = v.(string)
-			if ok && utf8.RuneCountInString(s) > managedAIPromptMaxLength {
-				return fmt.Errorf(`property "prompt" of the "ai" resolver can't be longer than %d characters`, managedAIPromptMaxLength)
+			ok = isStringValue(v)
+			if ok && utf8.RuneCountInString(v.GetStringValue()) > managedAIPromptMaxLength {
+				return nil, fmt.Errorf(`property "prompt" of the "ai" resolver can't be longer than %d characters`, managedAIPromptMaxLength)
 			}
 		case "explore", "time_zone":
-			_, ok = v.(string)
+			ok = isStringValue(v)
 		case "measures", "dimensions":
-			var items []any
-			items, ok = v.([]any)
-			for _, item := range items {
-				if _, isString := item.(string); !isString {
+			ok = isListValueOf(v, isStringValue)
+		case "time_range", "comparison_time_range":
+			// A Rill time expression
+			fields := v.GetStructValue().GetFields()
+			ok = len(fields) == 1 && isStringValue(fields["expression"])
+		case "where":
+			ok = isManagedExpressionValue(v)
+		default:
+			return nil, fmt.Errorf(`property %q is not supported for the "ai" resolver`, k)
+		}
+		if !ok {
+			return nil, fmt.Errorf(`invalid value for property %q of the "ai" resolver`, k)
+		}
+	}
+	return props.AsMap(), nil
+}
+
+// isManagedExpressionValue returns true if v is a metrics view expression (see metricsview.Expression)
+// in the shape that the dialogs and the AI tools write for the "where" property of the "ai" resolver.
+func isManagedExpressionValue(v *structpb.Value) bool {
+	expr := v.GetStructValue()
+	if expr == nil {
+		return false
+	}
+	for k, v := range expr.GetFields() {
+		var ok bool
+		switch k {
+		case "name":
+			ok = isStringValue(v)
+		case "val":
+			ok = isScalarValue(v) || isListValueOf(v, isScalarValue)
+		case "cond":
+			cond := v.GetStructValue().GetFields()
+			ok = isStringValue(cond["op"]) && metricsview.Operator(cond["op"].GetStringValue()).Valid()
+			for ck, cv := range cond {
+				ok = ok && (ck == "op" || ck == "exprs" && isListValueOf(cv, isManagedExpressionValue))
+			}
+		case "subquery":
+			// The subquery of a measure filter, which names its dimension and measures
+			isNamed := func(v *structpb.Value) bool {
+				fields := v.GetStructValue().GetFields()
+				return len(fields) == 1 && isStringValue(fields["name"])
+			}
+			subquery := v.GetStructValue()
+			ok = subquery != nil
+			for sk, sv := range subquery.GetFields() {
+				switch sk {
+				case "dimension":
+					ok = ok && isNamed(sv)
+				case "measures":
+					ok = ok && isListValueOf(sv, isNamed)
+				case "where", "having":
+					ok = ok && isManagedExpressionValue(sv)
+				default:
 					ok = false
 				}
 			}
-		case "where", "time_range", "comparison_time_range":
-			_, ok = v.(map[string]any)
-		default:
-			return fmt.Errorf(`property %q is not supported for the "ai" resolver`, k)
 		}
 		if !ok {
-			return fmt.Errorf(`invalid value for property %q of the "ai" resolver`, k)
+			return false
 		}
 	}
-	return nil
+	return true
+}
+
+func isStringValue(v *structpb.Value) bool {
+	_, ok := v.GetKind().(*structpb.Value_StringValue)
+	return ok
+}
+
+// isScalarValue returns true if v is null, a boolean, a finite number or a string.
+func isScalarValue(v *structpb.Value) bool {
+	switch k := v.GetKind().(type) {
+	case *structpb.Value_NullValue, *structpb.Value_BoolValue, *structpb.Value_StringValue:
+		return true
+	case *structpb.Value_NumberValue:
+		return !math.IsNaN(k.NumberValue) && !math.IsInf(k.NumberValue, 0)
+	default:
+		return false
+	}
+}
+
+// isListValueOf returns true if v is a list whose items all satisfy fn.
+func isListValueOf(v *structpb.Value, fn func(*structpb.Value) bool) bool {
+	list := v.GetListValue()
+	return list != nil && !slices.ContainsFunc(list.GetValues(), func(v *structpb.Value) bool { return !fn(v) })
 }
 
 // alertYAML is derived from runtime/parser.AlertYAML, but adapted for generating (as opposed to parsing) the alert YAML.

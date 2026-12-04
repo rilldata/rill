@@ -874,12 +874,12 @@ func (s *Server) yamlForManagedReport(opts *adminv1.ReportOptions, ownerUserID, 
 	}
 
 	if opts.Resolver != "" {
-		err := validateManagedResolver(opts.Resolver, opts.ResolverProperties)
+		props, err := managedResolverProperties(opts.Resolver, opts.ResolverProperties)
 		if err != nil {
 			return nil, err
 		}
 		res.Data = map[string]any{
-			opts.Resolver: opts.ResolverProperties.AsMap(),
+			opts.Resolver: props,
 		}
 	}
 	res.Query.Name = opts.QueryName         // nolint:staticcheck // backwards compatibility
