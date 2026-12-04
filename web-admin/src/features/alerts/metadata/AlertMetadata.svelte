@@ -100,6 +100,7 @@
 
   $: emailNotifier = extractNotifier(alertSpec?.notifiers, "email");
   $: slackNotifier = extractNotifier(alertSpec?.notifiers, "slack");
+  $: webhookNotifier = extractNotifier(alertSpec?.notifiers, "webhook");
 
   // The alert's request has no notion of in-list filters; the saved dashboard state does.
   $: dimensionsWithInlistFilter = getDimensionsWithInlistFilter(
@@ -334,6 +335,14 @@
       <MetadataList
         data={[...slackNotifier.channels, ...slackNotifier.users]}
         label={m.alert_slack_notifications()}
+      />
+    {/if}
+
+    <!-- Webhook notifications -->
+    {#if webhookNotifier}
+      <MetadataList
+        data={webhookNotifier.urls}
+        label={m.alert_webhook_notifications()}
       />
     {/if}
 

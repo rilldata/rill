@@ -207,6 +207,12 @@ _[object]_ - Notification configuration for email and Slack delivery _(required)
 
     - **`webhooks`** - _[array of string]_ - An array of Slack webhook URLs to send notifications to.
 
+  - **`webhook`** - _[object]_ - Send notifications as JSON payloads to HTTP endpoints.
+
+    - **`urls`** - _[array of string]_ - An array of absolute http or https URLs to send notifications to. _(required)_
+
+    - **`connector`** - _[string]_ - Name of the webhook connector to use. Defaults to `webhook`.
+
   - **`rows_limit`** - _[integer]_ - Maximum number of rows that matched the alert criteria to include in notifications for failed checks, for example one row per dimension value when the alert is split by a dimension. Defaults to 5.
 
 ### `annotations`

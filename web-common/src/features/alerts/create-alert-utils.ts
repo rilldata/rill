@@ -57,6 +57,8 @@ export function getNewAlertInitialFormValues(
     enableSlackNotification: false,
     slackChannels: [""],
     slackUsers: userEmail ? [userEmail, ""] : [""],
+    enableWebhookNotification: false,
+    webhookUrls: [""],
     enableEmailNotification: true,
     // The creator's email is in its own field if it's shown, so it isn't also added to the recipients.
     emailRecipients: showEmbedOwnerEmail || !userEmail ? [""] : [userEmail, ""],

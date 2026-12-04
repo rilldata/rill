@@ -24,6 +24,7 @@
     provider,
     showEmbedOwnerEmail,
     slackAllowed,
+    webhookAllowed,
   }: {
     superFormInstance: SuperForm<AlertFormValues>;
     exploreName: string;
@@ -32,6 +33,8 @@
     showEmbedOwnerEmail: boolean;
     // False for alerts created from an embed (see AlertForm).
     slackAllowed: boolean;
+    // False for alerts created from an embed (see AlertForm).
+    webhookAllowed: boolean;
   } = $props();
 
   const isEmbedded = EmbedStore.isEmbedded();
@@ -142,6 +145,38 @@
           {@html m.alert_form_slack_not_configured({
             docsUrl:
               "https://docs.rilldata.com/guide/alerts#configuring-slack-targets",
+          })}
+        </span>
+      </svelte:fragment>
+    </FormSection>
+  {/if}
+  {#if !webhookAllowed}
+    <!-- Alerts created from an embed can't be sent to webhooks. -->
+  {:else if provider.hasWebhookNotifier}
+    <FormSection
+      bind:enabled={$form["enableWebhookNotification"]}
+      showSectionToggle
+      title={m.alert_form_webhook_title()}
+    >
+      <MultiInput
+        id="webhookUrls"
+        placeholder={m.alert_form_webhook_placeholder()}
+        description={m.alert_form_webhook_urls_desc()}
+        contentClassName="relative"
+        bind:values={$form.webhookUrls}
+        errors={$errors.webhookUrls}
+        singular="URL"
+        plural="URLs"
+        preventFocus={true}
+      />
+    </FormSection>
+  {:else}
+    <FormSection title={m.alert_form_webhook_title()}>
+      <svelte:fragment slot="description">
+        <span class="text-sm text-fg-secondary">
+          {@html m.alert_form_webhook_not_configured({
+            docsUrl:
+              "https://docs.rilldata.com/developers/build/connectors/services/webhook",
           })}
         </span>
       </svelte:fragment>

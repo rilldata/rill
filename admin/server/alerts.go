@@ -507,30 +507,12 @@ func (s *Server) UnsubscribeAlert(ctx context.Context, req *adminv1.UnsubscribeA
 		return nil, status.Error(codes.FailedPrecondition, "the creator of an alert can't unsubscribe from it")
 	}
 
-	found := false
-	// Exclude email recipient
-	for idx, recipient := range alert.Notify.Email.Recipients {
-		if strings.EqualFold(userEmail, recipient) {
-			alert.Notify.Email.Recipients = slices.Delete(alert.Notify.Email.Recipients, idx, idx+1)
-			found = true
-			break
-		}
-	}
-
-	// Exclude slack user
-	for idx, email := range alert.Notify.Slack.Users {
-		if strings.EqualFold(slackEmail, email) {
-			alert.Notify.Slack.Users = slices.Delete(alert.Notify.Slack.Users, idx, idx+1)
-			found = true
-			break
-		}
-	}
-
+	found, remaining := alert.unsubscribe(userEmail, slackEmail)
 	if !found {
 		return nil, status.Error(codes.FailedPrecondition, "user is not subscribed to alert")
 	}
 
-	if len(alert.Notify.Email.Recipients) == 0 && len(alert.Notify.Slack.Users) == 0 && len(alert.Notify.Slack.Channels) == 0 && len(alert.Notify.Slack.Webhooks) == 0 {
+	if !remaining {
 		err = s.admin.DB.UpdateVirtualFileDeleted(ctx, proj.ID, "prod", virtualFilePathForManagedAlert(req.Name))
 		if err != nil {
 			return nil, fmt.Errorf("failed to update virtual file: %w", err)
@@ -783,6 +765,7 @@ func (s *Server) yamlForManagedAlert(opts *adminv1.AlertOptions, ownerUserID, em
 	res.Notify.Slack.Channels = opts.SlackChannels
 	res.Notify.Slack.Users = opts.SlackUsers
 	res.Notify.Slack.Webhooks = opts.SlackWebhooks
+	res.Notify.Webhook.URLs = opts.WebhookUrls
 
 	// Rill users are identified by the owner's user ID, which the alert runs for (to avoid exposing data through alert creation).
 	// Embed users are identified by the embed owner annotation; the admin service resolves it to the identity of the embed user's latest iframe when the alert runs.
@@ -790,6 +773,9 @@ func (s *Server) yamlForManagedAlert(opts *adminv1.AlertOptions, ownerUserID, em
 		// Alerts created from an embed are only delivered by email.
 		if len(opts.SlackChannels) > 0 || len(opts.SlackUsers) > 0 || len(opts.SlackWebhooks) > 0 {
 			return nil, fmt.Errorf("alerts created from an embed can't be sent to Slack")
+		}
+		if len(opts.WebhookUrls) > 0 {
+			return nil, fmt.Errorf("alerts created from an embed can't be sent to webhooks")
 		}
 		// Embed users can only run metrics queries, which are subject to the same security policies as the embedded dashboard.
 		// Other resolvers, such as "sql", could access data that the embed doesn't expose.
@@ -866,6 +852,7 @@ func (s *Server) yamlForCommittedAlert(opts *adminv1.AlertOptions) ([]byte, erro
 	res.Notify.Slack.Channels = opts.SlackChannels
 	res.Notify.Slack.Users = opts.SlackUsers
 	res.Notify.Slack.Webhooks = opts.SlackWebhooks
+	res.Notify.Webhook.URLs = opts.WebhookUrls
 	res.Annotations.WebOpenPath = opts.WebOpenPath
 	res.Annotations.WebOpenState = opts.WebOpenState
 	return yaml.Marshal(res)
@@ -937,8 +924,33 @@ type alertYAML struct {
 			Channels []string `yaml:"channels"`
 			Webhooks []string `yaml:"webhooks"`
 		}
+		Webhook struct {
+			URLs []string `yaml:"urls"`
+		} `yaml:"webhook,omitempty"`
 	}
 	Annotations alertAnnotations `yaml:"annotations,omitempty"`
+}
+
+// unsubscribe removes the email recipient and the Slack user from the alert. It reports whether
+// either was subscribed, and whether the alert still notifies anyone afterwards.
+func (a *alertYAML) unsubscribe(email, slackUser string) (found, remaining bool) {
+	n := &a.Notify
+	for idx, recipient := range n.Email.Recipients {
+		if strings.EqualFold(email, recipient) {
+			n.Email.Recipients = slices.Delete(n.Email.Recipients, idx, idx+1)
+			found = true
+			break
+		}
+	}
+	for idx, user := range n.Slack.Users {
+		if strings.EqualFold(slackUser, user) {
+			n.Slack.Users = slices.Delete(n.Slack.Users, idx, idx+1)
+			found = true
+			break
+		}
+	}
+	remaining = len(n.Email.Recipients) > 0 || len(n.Slack.Users) > 0 || len(n.Slack.Channels) > 0 || len(n.Slack.Webhooks) > 0 || len(n.Webhook.URLs) > 0
+	return found, remaining
 }
 
 type alertAnnotations struct {

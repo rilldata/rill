@@ -54,6 +54,8 @@ export type AlertFormValues = {
   enableSlackNotification: boolean;
   slackChannels: string[];
   slackUsers: string[];
+  enableWebhookNotification: boolean;
+  webhookUrls: string[];
   enableEmailNotification: boolean;
   emailRecipients: string[];
   // Email of the embed user who creates the alert; only shown in an embed if rill.yaml configures `embeds.open_url`.
@@ -246,6 +248,7 @@ export const alertFormValidationSchema = yup(
     criteriaOperation: string().required("Required"),
     snooze: string().required("Required"),
     slackUsers: array(string().email("Invalid email")),
+    webhookUrls: array(string().url("Invalid URL")),
     // Checked on the email recipients rather than the whole form, so the error shows up on the delivery tab.
     emailRecipients: array(string().email("Invalid email")).test(
       "has-notification",
