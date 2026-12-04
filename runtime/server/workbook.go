@@ -3,12 +3,14 @@ package server
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -29,6 +31,9 @@ const (
 	maxWorkbookRequestBytes = 64 << 20
 	// maxConcurrentWorkbookExports caps the exports the runtime decodes and renders at once; others wait for a slot.
 	maxConcurrentWorkbookExports = 2
+	// maxAdmittedWorkbookExports caps the exports admitted at once, rendering or waiting for a slot,
+	// so the bodies held while they wait are bounded too.
+	maxAdmittedWorkbookExports = 4
 	// workbookExportSlotWait is how long an export waits for a slot before the handler answers 503,
 	// so a busy runtime answers quickly rather than once a proxy in front of it gives up.
 	workbookExportSlotWait = 5 * time.Second
@@ -82,11 +87,18 @@ func (s *Server) exportWorkbookHandler(w http.ResponseWriter, req *http.Request)
 	return err
 }
 
-// renderWorkbook waits for a slot, then decodes the body of a workbook export, checks that the claims can open its canvas, and renders it.
+// renderWorkbook admits a workbook export and waits for a slot,
+// then decodes its body, checks that the claims can open its canvas, and renders it.
 // It renders into memory, so a failure returns an error status instead of a truncated file.
-// The slot is taken once the body is read, so a slow upload doesn't hold one,
-// and given back before the file is sent, so a slow download doesn't either.
+// The export is admitted once its body is read, so a slow upload holds neither a place nor a slot,
+// and leaves before the file is sent, so a slow download doesn't either.
 func (s *Server) renderWorkbook(ctx context.Context, instanceID string, claims *runtime.SecurityClaims, body []byte) (*runtimev1.CanvasWorkbookExportRequest, *bytes.Buffer, error) {
+	caller := workbookExportCaller(claims)
+	if err := s.workbookExports.admit(caller); err != nil {
+		return nil, nil, err
+	}
+	defer s.workbookExports.leave(caller)
+
 	// The request's context ends when the client goes away; the deadline bounds the rest.
 	ctx, cancel := context.WithTimeout(ctx, workbookExportTimeout)
 	defer cancel()
@@ -128,18 +140,46 @@ func (s *Server) renderWorkbook(ctx context.Context, instanceID string, claims *
 	return wb, buf, nil
 }
 
-// workbookExportLimiter hands out the slots workbook exports are decoded and rendered in.
+// workbookExportLimiter admits workbook exports and hands out the slots they are decoded and rendered in.
+// A caller has one export admitted at a time, so one caller can't hold every slot,
+// and at most maxAdmittedWorkbookExports are admitted, so few bodies wait for a slot.
 type workbookExportLimiter struct {
 	slots *semaphore.Weighted
 	// How long an export waits for a slot (workbookExportSlotWait, shorter in tests).
 	slotWait time.Duration
+
+	mu sync.Mutex
+	// The callers with an export admitted (see workbookExportCaller).
+	callers map[string]bool
 }
 
 func newWorkbookExportLimiter() *workbookExportLimiter {
 	return &workbookExportLimiter{
 		slots:    semaphore.NewWeighted(maxConcurrentWorkbookExports),
 		slotWait: workbookExportSlotWait,
+		callers:  make(map[string]bool),
 	}
+}
+
+// admit admits an export of caller. It answers 429 at once if the caller has an export admitted,
+// and 503 if maxAdmittedWorkbookExports are. An admitted export calls leave once it's rendered.
+func (l *workbookExportLimiter) admit(caller string) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.callers[caller] {
+		return httputil.Errorf(http.StatusTooManyRequests, "a workbook export of yours is in progress, try again once it's done")
+	}
+	if len(l.callers) >= maxAdmittedWorkbookExports {
+		return httputil.Errorf(http.StatusServiceUnavailable, "too many workbook exports are in progress, try again shortly")
+	}
+	l.callers[caller] = true
+	return nil
+}
+
+func (l *workbookExportLimiter) leave(caller string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	delete(l.callers, caller)
 }
 
 // acquire waits up to slotWait for a slot, and answers 503 if none comes free. The caller releases the slot when it's done.
@@ -153,6 +193,20 @@ func (l *workbookExportLimiter) acquire(ctx context.Context) error {
 		return httputil.Errorf(http.StatusServiceUnavailable, "too many workbook exports are in progress, try again shortly")
 	}
 	return nil
+}
+
+// workbookExportCaller identifies the caller of a workbook export for admission: by user ID,
+// or for callers without one, such as embeds, by their attributes, which callers with the same attributes share.
+func workbookExportCaller(claims *runtime.SecurityClaims) string {
+	if claims.UserID != "" {
+		return "user:" + claims.UserID
+	}
+	// Map keys are marshaled in order, so the same attributes give the same key.
+	data, err := json.Marshal(claims.UserAttributes)
+	if err != nil {
+		return "attributes"
+	}
+	return "attributes:" + string(data)
 }
 
 // workbookFilename derives a header-safe file name from the workbook title (or the canvas name) plus a timestamp,

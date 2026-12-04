@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -151,13 +152,39 @@ rows:
 		require.Contains(t, rec.Body.String(), "at least one dashboard sheet")
 	})
 
-	t.Run("gives the slots of failed exports back", func(t *testing.T) {
+	t.Run("gives the places and slots of failed exports back", func(t *testing.T) {
 		for range maxConcurrentWorkbookExports + 1 {
 			rec := call(reader, []byte(`{"canvas": "c1"}`))
 			require.Equal(t, http.StatusBadRequest, rec.Code)
 		}
+		require.Empty(t, srv.workbookExports.callers)
 		require.True(t, srv.workbookExports.slots.TryAcquire(maxConcurrentWorkbookExports))
 		srv.workbookExports.slots.Release(maxConcurrentWorkbookExports)
+	})
+
+	t.Run("admits one export of a caller at a time", func(t *testing.T) {
+		require.NoError(t, srv.workbookExports.admit(workbookExportCaller(reader)))
+		rec := call(reader, workbookRequest("c1"))
+		require.Equal(t, http.StatusTooManyRequests, rec.Code)
+		require.Contains(t, rec.Body.String(), "a workbook export of yours is in progress")
+		other := &runtime.SecurityClaims{UserID: "u1", Permissions: []runtime.Permission{runtime.ReadMetrics}}
+		rec = call(other, workbookRequest("c1"))
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		srv.workbookExports.leave(workbookExportCaller(reader))
+		rec = call(reader, workbookRequest("c1"))
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	})
+
+	t.Run("answers 503 at once while too many exports are admitted", func(t *testing.T) {
+		for i := range maxAdmittedWorkbookExports {
+			require.NoError(t, srv.workbookExports.admit(fmt.Sprintf("user:u%d", i)))
+			defer srv.workbookExports.leave(fmt.Sprintf("user:u%d", i))
+		}
+		start := time.Now()
+		rec := call(reader, workbookRequest("c1"))
+		require.Equal(t, http.StatusServiceUnavailable, rec.Code)
+		require.Contains(t, rec.Body.String(), "too many workbook exports are in progress")
+		require.Less(t, time.Since(start), workbookExportSlotWait)
 	})
 
 	t.Run("answers 503 while every slot is busy, and exports once one is free", func(t *testing.T) {
