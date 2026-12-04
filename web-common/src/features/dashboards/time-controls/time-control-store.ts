@@ -24,6 +24,7 @@ import { DEFAULT_TIME_RANGES } from "@rilldata/web-common/lib/time/config";
 import { getValidatedTimeGrain } from "@rilldata/web-common/lib/time/grains";
 import {
   allowedGrainsForInterval,
+  getAvailableTimeGrains,
   V1TimeGrainToDateTimeUnit,
 } from "@rilldata/web-common/lib/time/new-grains";
 import {
@@ -31,6 +32,7 @@ import {
   getAdjustedFetchTime,
 } from "@rilldata/web-common/lib/time/ranges";
 import { isoDurationToFullTimeRange } from "@rilldata/web-common/lib/time/ranges/iso-ranges";
+import { clampDateToTimestampBounds } from "@rilldata/web-common/lib/time/timestamp-bounds";
 import {
   type DashboardTimeControls,
   type ScrubRange,
@@ -96,6 +98,8 @@ export type TimeControlState = {
 
   // Computed properties from all time range query
   minTimeGrain?: V1TimeGrain;
+  // The grains the metrics view offers, see getAvailableTimeGrains
+  availableTimeGrains?: V1TimeGrain[];
   allTimeRange?: TimeRange;
   defaultTimeRange?: TimeRange;
   timeDimension?: string;
@@ -184,6 +188,7 @@ export function getTimeControlState(
   const minTimeGrain =
     (metricsViewSpec.smallestTimeGrain as V1TimeGrain) ||
     V1TimeGrain.TIME_GRAIN_UNSPECIFIED;
+  const availableTimeGrains = getAvailableTimeGrains(metricsViewSpec);
 
   const defaultTimeRange = isoDurationToFullTimeRange(
     exploreSpec.defaultPreset?.timeRange,
@@ -194,6 +199,7 @@ export function getTimeControlState(
 
   const {
     selectedTimeRange,
+    adaptiveTimeGrain,
     selectedComparisonTimeRange,
     selectedTimezone,
     lastDefinedScrubRange,
@@ -207,6 +213,8 @@ export function getTimeControlState(
     selectedTimezone,
     defaultTimeRange,
     minTimeGrain,
+    !!adaptiveTimeGrain,
+    availableTimeGrains,
   );
   if (!timeRangeState) {
     return undefined;
@@ -224,6 +232,7 @@ export function getTimeControlState(
 
   return {
     minTimeGrain,
+    availableTimeGrains,
     allTimeRange,
     defaultTimeRange,
     timeDimension,
@@ -313,6 +322,7 @@ export const useTimeControlStore = memoizeMetricsStore<TimeControlStore>(
 /**
  * Calculates time range and grain from all time range and selected time range name.
  * Also adds start, end and their adjusted counterparts as strings ready to use in requests.
+ * In adaptive mode the stored grain is ignored and the grain is derived from the resolved range.
  */
 export function calculateTimeRangePartial(
   allTimeRange: DashboardTimeControls,
@@ -321,6 +331,8 @@ export function calculateTimeRangePartial(
   selectedTimezone: string | undefined,
   defaultTimeRange: DashboardTimeControls,
   minTimeGrain: V1TimeGrain,
+  adaptiveTimeGrain = false,
+  availableTimeGrains?: V1TimeGrain[],
 ): TimeRangeState | undefined {
   if (!currentSelectedTimeRange) return undefined;
 
@@ -356,14 +368,30 @@ export function calculateTimeRangePartial(
 
   const interval = maybeInterval?.isValid ? maybeInterval : undefined;
 
-  const aggregationOptions = allowedGrainsForInterval(interval, minTimeGrain);
-
-  const validatedGrain = getValidatedTimeGrain(
+  const aggregationOptions = allowedGrainsForInterval(
     interval,
     minTimeGrain,
-    currentSelectedTimeRange?.interval,
-    parsed,
+    availableTimeGrains,
   );
+
+  const requestedGrain = adaptiveTimeGrain
+    ? undefined
+    : currentSelectedTimeRange?.interval;
+  // A range in Rill time syntax ("30D", "7D as of latest/D+1D") isn't resolved here and comes
+  // back empty. Checked against an empty interval, any grain falls back to the smallest, so a
+  // link's fixed grain is kept until the range resolves and the grain is checked against it.
+  const unresolved =
+    !!parsed && !!interval && interval.toDuration().toMillis() === 0;
+  const validatedGrain =
+    unresolved && requestedGrain
+      ? requestedGrain
+      : getValidatedTimeGrain(
+          interval,
+          minTimeGrain,
+          requestedGrain,
+          parsed,
+          availableTimeGrains,
+        );
   if (selectedTimeRange && validatedGrain) {
     selectedTimeRange.interval = validatedGrain;
   }
@@ -382,8 +410,8 @@ export function calculateTimeRangePartial(
       lastDefinedScrubRange.start,
       lastDefinedScrubRange.end,
     );
-    timeStart = start;
-    timeEnd = end;
+    timeStart = clampDateToTimestampBounds(start);
+    timeEnd = clampDateToTimestampBounds(end);
   }
 
   return {
@@ -459,6 +487,14 @@ export function calculateComparisonTimeRangePartial(
     comparisonTimeEnd = comparisonRange.end;
   }
 
+  // A custom comparison range, or one shifted along with a scrub, can reach past the bounds of a protobuf timestamp.
+  if (comparisonTimeStart) {
+    comparisonTimeStart = clampDateToTimestampBounds(comparisonTimeStart);
+  }
+  if (comparisonTimeEnd) {
+    comparisonTimeEnd = clampDateToTimestampBounds(comparisonTimeEnd);
+  }
+
   return {
     showTimeComparison: showTimeComparison,
     selectedComparisonTimeRange:
@@ -526,6 +562,11 @@ export function getTimeRange(
       end: defaultTimeRange.end,
     };
   }
+
+  // Presets resolved locally against the dataset bounds can reach past the range of a protobuf timestamp
+  // when the data has placeholder dates such as 0001-01-01. Clamp before anything is derived from the range.
+  timeRange.start = clampDateToTimestampBounds(timeRange.start);
+  timeRange.end = clampDateToTimestampBounds(timeRange.end);
 
   return timeRange;
 }

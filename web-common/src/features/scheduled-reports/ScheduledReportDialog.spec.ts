@@ -26,8 +26,10 @@ import {
   AD_BIDS_PUBLISHER_DIMENSION,
   AD_BIDS_TIME_RANGE_SUMMARY,
 } from "@rilldata/web-common/features/dashboards/stores/test-data/data";
+import { pageStateMock } from "@rilldata/web-common/features/dashboards/state-managers/loaders/test/page-state.mock.svelte";
 import ScheduledReportDialogTest from "@rilldata/web-common/features/scheduled-reports/test/ScheduledReportDialogTest.svelte";
 import { queryClient } from "@rilldata/web-common/lib/svelte-query/globalQueryClient";
+import { EmbedStore } from "@rilldata/web-common/features/embeds/embed-store.ts";
 import { mockAnimationsForComponentTesting } from "@rilldata/web-common/lib/test/mock-animations";
 import {
   V1ExportFormat,
@@ -39,8 +41,10 @@ import {
   RUNTIME_CONTEXT_KEY,
   RuntimeClient,
 } from "@rilldata/web-common/runtime-client/v2";
+import type { V1ProjectPermissions } from "@rilldata/web-admin/client";
 import type { ActionResult } from "@sveltejs/kit";
 import { act, render, screen, waitFor } from "@testing-library/svelte";
+import { readable } from "svelte/store";
 import {
   afterAll,
   beforeAll,
@@ -56,10 +60,18 @@ const hoistedPage: HoistedPageForComponentTests = vi.hoisted(() => ({}) as any);
 const editReport = vi.hoisted(() =>
   vi.fn<
     (request: {
-      data: { options: { queryArgsJson: string } };
+      data: {
+        options: {
+          queryArgsJson: string;
+          exportAttach?: boolean;
+          emailRecipients?: string[];
+        };
+      };
     }) => Promise<unknown>
   >(),
 );
+// The project members, which the dialog only lists for users allowed to read them.
+const listProjectMemberUsers = vi.hoisted(() => vi.fn());
 
 vi.stubEnv("TZ", "UTC");
 
@@ -111,20 +123,39 @@ vi.mock("@rilldata/web-admin/client", async () => {
     getAdminServiceListBookmarksQueryOptions: () => ({}),
     createAdminServiceGetCurrentUser: () =>
       readable({ data: { user: { email: "user@rilldata.com" } } }),
-    createAdminServiceListProjectMemberUsers: () =>
-      readable({ data: { members: [] } }),
+    createAdminServiceListProjectMemberUsers: listProjectMemberUsers,
     createAdminServiceCreateReport: () =>
       readable({ mutateAsync: vi.fn(), error: null }),
     createAdminServiceEditReport: () =>
       readable({ mutateAsync: editReport, error: null }),
+    createAdminServiceDeleteReport: () =>
+      readable({ mutateAsync: vi.fn(), error: null }),
   };
 });
+
+// In an embed, the dialog saves with the embed's admin token instead.
+vi.mock(
+  "@rilldata/web-common/features/scheduled-reports/report-client-using-token.ts",
+  async () => {
+    const { readable } = await import("svelte/store");
+    return {
+      createAdminServiceEditReportUsingToken: () =>
+        readable({ mutateAsync: editReport, error: null }),
+      createAdminServiceDeleteReportUsingToken: () =>
+        readable({ mutateAsync: vi.fn(), error: null }),
+    };
+  },
+);
 
 const PUBLISHER_FILTER = createAndExpression([
   createInExpression(AD_BIDS_PUBLISHER_DIMENSION, ["Facebook", "Google"]),
 ]);
 
-function getReportSpec(where: V1Expression | undefined): V1ReportSpec {
+function getReportSpec(
+  where: V1Expression | undefined,
+  webOpenMode = "creator",
+  recipients = ["user@rilldata.com"],
+): V1ReportSpec {
   const queryArgs: V1MetricsViewAggregationRequest = {
     metricsView: AD_BIDS_METRICS_NAME,
     dimensions: [{ name: AD_BIDS_DOMAIN_DIMENSION }],
@@ -138,12 +169,10 @@ function getReportSpec(where: V1Expression | undefined): V1ReportSpec {
     queryName: "MetricsViewAggregation",
     queryArgsJson: JSON.stringify(queryArgs),
     exportFormat: V1ExportFormat.EXPORT_FORMAT_CSV,
-    notifiers: [
-      { connector: "email", properties: { recipients: ["user@rilldata.com"] } },
-    ],
+    notifiers: [{ connector: "email", properties: { recipients } }],
     annotations: {
       explore: AD_BIDS_EXPLORE_NAME,
-      web_open_mode: "creator",
+      web_open_mode: webOpenMode,
     },
   };
 }
@@ -166,12 +195,21 @@ async function openEditDialog(reportSpec: V1ReportSpec) {
   return rendered;
 }
 
-/** Saves the report and returns the `where` of the query the dialog sent to the admin API. */
-async function saveAndGetWhere() {
+/** Puts the current user's project permissions on the page, the way the root layout does. */
+function setProjectPermissions(projectPermissions: V1ProjectPermissions) {
+  pageStateMock.data = { projectPermissions };
+}
+
+/** Saves the report and returns the options the dialog sent to the admin API. */
+async function saveAndGetOptions() {
   await act(() => screen.getByLabelText("Save report").click());
   await waitFor(() => expect(editReport).toHaveBeenCalledOnce());
+  return editReport.mock.calls[0][0].data.options;
+}
 
-  const { options } = editReport.mock.calls[0][0].data;
+/** Saves the report and returns the `where` of the query the dialog sent to the admin API. */
+async function saveAndGetWhere() {
+  const options = await saveAndGetOptions();
   const queryArgs = JSON.parse(
     options.queryArgsJson,
   ) as V1MetricsViewAggregationRequest;
@@ -196,8 +234,15 @@ describe("ScheduledReportDialog", () => {
 
   beforeEach(() => {
     new PageMockForComponentTests(hoistedPage);
+    // Most tests run as a user who can list the project's members.
+    setProjectPermissions({ readProjectMembers: true });
     editReport.mockReset();
     editReport.mockResolvedValue({});
+    listProjectMemberUsers.mockReset();
+    // The report's recipient is a project member, so the report can also run as the recipient.
+    listProjectMemberUsers.mockReturnValue(
+      readable({ data: { members: [{ userEmail: "user@rilldata.com" }] } }),
+    );
 
     mocks.mockMetricsView(AD_BIDS_METRICS_NAME, AD_BIDS_METRICS_INIT_WITH_TIME);
     mocks.mockMetricsExplore(
@@ -247,5 +292,150 @@ describe("ScheduledReportDialog", () => {
     );
 
     expect(await saveAndGetWhere()).toEqual(PUBLISHER_FILTER);
+  });
+
+  it("keeps attaching the export when the report runs as the creator", async () => {
+    await openEditDialog({ ...getReportSpec(undefined), exportAttach: true });
+
+    const checkbox = screen.getByLabelText("Attach file to emails");
+    expect(checkbox).toBeChecked();
+    expect(checkbox).toBeEnabled();
+
+    expect((await saveAndGetOptions()).exportAttach).toBe(true);
+  });
+
+  it("does not attach the export when the report runs as the recipient", async () => {
+    await openEditDialog({
+      ...getReportSpec(undefined, "recipient"),
+      exportAttach: true,
+    });
+
+    const checkbox = screen.getByLabelText("Attach file to emails");
+    expect(checkbox).not.toBeChecked();
+    expect(checkbox).toBeDisabled();
+
+    expect((await saveAndGetOptions()).exportAttach).toBe(false);
+  });
+
+  it("always attaches the export in an embed", async () => {
+    const isEmbedded = vi.spyOn(EmbedStore, "isEmbedded").mockReturnValue(true);
+    const getInstance = vi.spyOn(EmbedStore, "getInstance").mockReturnValue({
+      userEmail: "user@rilldata.com",
+      adminToken: "token",
+    } as EmbedStore);
+    try {
+      await openEditDialog(getReportSpec(undefined));
+
+      expect(screen.queryByLabelText("Attach file to emails")).toBeNull();
+      expect(
+        screen.getByText(
+          "The file is attached to emails if it is 10 MB or smaller.",
+        ),
+      ).toBeVisible();
+
+      expect((await saveAndGetOptions()).exportAttach).toBe(true);
+    } finally {
+      isEmbedded.mockRestore();
+      getInstance.mockRestore();
+    }
+  });
+
+  it("keeps the existing recipients when editing in an embed", async () => {
+    const isEmbedded = vi.spyOn(EmbedStore, "isEmbedded").mockReturnValue(true);
+    const getInstance = vi.spyOn(EmbedStore, "getInstance").mockReturnValue({
+      userEmail: "embed@rilldata.com",
+      adminToken: "token",
+    } as EmbedStore);
+    try {
+      await openEditDialog(getReportSpec(undefined));
+
+      // Recipients can be any address, so the email input is shown with the existing recipients
+      expect(screen.getByText("user@rilldata.com")).toBeVisible();
+
+      expect((await saveAndGetOptions()).emailRecipients).toEqual([
+        "user@rilldata.com",
+      ]);
+    } finally {
+      isEmbedded.mockRestore();
+      getInstance.mockRestore();
+    }
+  });
+
+  it("requires the recipients to be project members when the user can list them", async () => {
+    await openEditDialog(
+      getReportSpec(undefined, "recipient", [
+        "user@rilldata.com",
+        "teammate@rilldata.com",
+      ]),
+    );
+
+    await act(() => screen.getByLabelText("Save report").click());
+    await waitFor(() =>
+      expect(
+        screen.getByText(
+          "Recipients must be part of the project when running as recipient",
+        ),
+      ).toBeVisible(),
+    );
+    expect(editReport).not.toHaveBeenCalled();
+  });
+
+  it("does not list the project members for a user who cannot read them, and lets them pick any recipients", async () => {
+    // Viewers can create reports but cannot list the project's members.
+    setProjectPermissions({ readProjectMembers: false });
+    await openEditDialog(
+      getReportSpec(undefined, "recipient", [
+        "user@rilldata.com",
+        "teammate@rilldata.com",
+      ]),
+    );
+
+    // Listing the members would be rejected by the admin server.
+    expect(listProjectMemberUsers).not.toHaveBeenCalled();
+    // Without the members, the recipients cannot be checked, so they are not blocked.
+    expect((await saveAndGetOptions()).emailRecipients).toEqual([
+      "user@rilldata.com",
+      "teammate@rilldata.com",
+    ]);
+  });
+
+  it("shows the saved rows and columns", async () => {
+    await openEditDialog(getReportSpec(undefined));
+
+    await waitFor(() =>
+      expect(screen.getByLabelText("Columns field list")).toHaveTextContent(
+        /domain.*count\(\*\)/,
+      ),
+    );
+    expect(screen.getByLabelText("Rows field list")).toHaveTextContent(
+      "No rows selected",
+    );
+  });
+
+  it("saves a report with the measures on rows and no column", async () => {
+    const reportSpec = getReportSpec(undefined);
+    reportSpec.queryArgsJson = JSON.stringify({
+      ...JSON.parse(reportSpec.queryArgsJson!),
+      pivotMeasuresOnRows: true,
+    });
+    await openEditDialog(reportSpec);
+
+    await waitFor(() =>
+      expect(screen.getByLabelText("Rows field list")).toHaveTextContent(
+        /domain.*count\(\*\)/,
+      ),
+    );
+    expect(screen.getByLabelText("Columns field list")).toHaveTextContent(
+      "No columns selected",
+    );
+
+    const queryArgs = JSON.parse(
+      (await saveAndGetOptions()).queryArgsJson,
+    ) as V1MetricsViewAggregationRequest;
+    expect(queryArgs.pivotMeasuresOnRows).toBe(true);
+    expect(queryArgs.pivotOn).toBeUndefined();
+    expect(queryArgs.measures?.map((measure) => measure.name)).toEqual([
+      AD_BIDS_IMPRESSIONS_MEASURE,
+    ]);
   });
 });

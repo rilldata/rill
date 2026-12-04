@@ -52,6 +52,8 @@ const (
 	AdminService_TriggerRedeploy_FullMethodName                          = "/rill.admin.v1.AdminService/TriggerRedeploy"
 	AdminService_Provision_FullMethodName                                = "/rill.admin.v1.AdminService/Provision"
 	AdminService_GetDeploymentConfig_FullMethodName                      = "/rill.admin.v1.AdminService/GetDeploymentConfig"
+	AdminService_GetConnectorOAuthToken_FullMethodName                   = "/rill.admin.v1.AdminService/GetConnectorOAuthToken"
+	AdminService_DeleteConnectorOAuthToken_FullMethodName                = "/rill.admin.v1.AdminService/DeleteConnectorOAuthToken"
 	AdminService_ListRoles_FullMethodName                                = "/rill.admin.v1.AdminService/ListRoles"
 	AdminService_ListOrganizationMemberUsers_FullMethodName              = "/rill.admin.v1.AdminService/ListOrganizationMemberUsers"
 	AdminService_ListOrganizationInvites_FullMethodName                  = "/rill.admin.v1.AdminService/ListOrganizationInvites"
@@ -110,6 +112,7 @@ const (
 	AdminService_ListSuperusers_FullMethodName                           = "/rill.admin.v1.AdminService/ListSuperusers"
 	AdminService_GetDeploymentCredentials_FullMethodName                 = "/rill.admin.v1.AdminService/GetDeploymentCredentials"
 	AdminService_GetIFrame_FullMethodName                                = "/rill.admin.v1.AdminService/GetIFrame"
+	AdminService_GetEmbedUser_FullMethodName                             = "/rill.admin.v1.AdminService/GetEmbedUser"
 	AdminService_SetSuperuser_FullMethodName                             = "/rill.admin.v1.AdminService/SetSuperuser"
 	AdminService_SudoGetResource_FullMethodName                          = "/rill.admin.v1.AdminService/SudoGetResource"
 	AdminService_SudoUpdateUserQuotas_FullMethodName                     = "/rill.admin.v1.AdminService/SudoUpdateUserQuotas"
@@ -146,6 +149,8 @@ const (
 	AdminService_ListMagicAuthTokens_FullMethodName                      = "/rill.admin.v1.AdminService/ListMagicAuthTokens"
 	AdminService_GetCurrentMagicAuthToken_FullMethodName                 = "/rill.admin.v1.AdminService/GetCurrentMagicAuthToken"
 	AdminService_RevokeMagicAuthToken_FullMethodName                     = "/rill.admin.v1.AdminService/RevokeMagicAuthToken"
+	AdminService_UpdateMagicAuthToken_FullMethodName                     = "/rill.admin.v1.AdminService/UpdateMagicAuthToken"
+	AdminService_UnlockMagicAuthToken_FullMethodName                     = "/rill.admin.v1.AdminService/UnlockMagicAuthToken"
 	AdminService_UpdateUserPreferences_FullMethodName                    = "/rill.admin.v1.AdminService/UpdateUserPreferences"
 	AdminService_ListBookmarks_FullMethodName                            = "/rill.admin.v1.AdminService/ListBookmarks"
 	AdminService_GetBookmark_FullMethodName                              = "/rill.admin.v1.AdminService/GetBookmark"
@@ -162,12 +167,16 @@ const (
 	AdminService_EditReport_FullMethodName                               = "/rill.admin.v1.AdminService/EditReport"
 	AdminService_UnsubscribeReport_FullMethodName                        = "/rill.admin.v1.AdminService/UnsubscribeReport"
 	AdminService_DeleteReport_FullMethodName                             = "/rill.admin.v1.AdminService/DeleteReport"
+	AdminService_CreateReportForUser_FullMethodName                      = "/rill.admin.v1.AdminService/CreateReportForUser"
+	AdminService_DeleteReportForUser_FullMethodName                      = "/rill.admin.v1.AdminService/DeleteReportForUser"
 	AdminService_TriggerReport_FullMethodName                            = "/rill.admin.v1.AdminService/TriggerReport"
 	AdminService_GenerateReportYAML_FullMethodName                       = "/rill.admin.v1.AdminService/GenerateReportYAML"
 	AdminService_CreateAlert_FullMethodName                              = "/rill.admin.v1.AdminService/CreateAlert"
 	AdminService_EditAlert_FullMethodName                                = "/rill.admin.v1.AdminService/EditAlert"
 	AdminService_UnsubscribeAlert_FullMethodName                         = "/rill.admin.v1.AdminService/UnsubscribeAlert"
 	AdminService_DeleteAlert_FullMethodName                              = "/rill.admin.v1.AdminService/DeleteAlert"
+	AdminService_CreateAlertForUser_FullMethodName                       = "/rill.admin.v1.AdminService/CreateAlertForUser"
+	AdminService_DeleteAlertForUser_FullMethodName                       = "/rill.admin.v1.AdminService/DeleteAlertForUser"
 	AdminService_GenerateAlertYAML_FullMethodName                        = "/rill.admin.v1.AdminService/GenerateAlertYAML"
 	AdminService_GetAlertYAML_FullMethodName                             = "/rill.admin.v1.AdminService/GetAlertYAML"
 	AdminService_ListPersonalFiles_FullMethodName                        = "/rill.admin.v1.AdminService/ListPersonalFiles"
@@ -271,6 +280,14 @@ type AdminServiceClient interface {
 	// GetDeploymentConfig returns the configuration for a deployment that the runtime should apply.
 	// This is called by the runtime to pull its Variables and Annotations from the admin service.
 	GetDeploymentConfig(ctx context.Context, in *GetDeploymentConfigRequest, opts ...grpc.CallOption) (*GetDeploymentConfigResponse, error)
+	// GetConnectorOAuthToken returns a user's OAuth access token for a connector in the calling deployment's project,
+	// refreshing it first if it is about to expire.
+	// It returns NotFound if the user has not authorized the connector's current OAuth configuration.
+	// It can only be called by deployments.
+	GetConnectorOAuthToken(ctx context.Context, in *GetConnectorOAuthTokenRequest, opts ...grpc.CallOption) (*GetConnectorOAuthTokenResponse, error)
+	// DeleteConnectorOAuthToken removes a user's OAuth authorization for a connector in the calling deployment's project.
+	// It can only be called by deployments.
+	DeleteConnectorOAuthToken(ctx context.Context, in *DeleteConnectorOAuthTokenRequest, opts ...grpc.CallOption) (*DeleteConnectorOAuthTokenResponse, error)
 	// ListRoles lists all the roles available for orgs and projects.
 	ListRoles(ctx context.Context, in *ListRolesRequest, opts ...grpc.CallOption) (*ListRolesResponse, error)
 	// ListOrganizationMemberUsers lists all the org members
@@ -397,6 +414,9 @@ type AdminServiceClient interface {
 	GetDeploymentCredentials(ctx context.Context, in *GetDeploymentCredentialsRequest, opts ...grpc.CallOption) (*GetDeploymentCredentialsResponse, error)
 	// GetIFrame returns the iframe URL for the given project
 	GetIFrame(ctx context.Context, in *GetIFrameRequest, opts ...grpc.CallOption) (*GetIFrameResponse, error)
+	// GetEmbedUser returns an embed user, which is created when GetIFrame is called with an external user ID.
+	// It is used to show which external user owns a report created from an embed.
+	GetEmbedUser(ctx context.Context, in *GetEmbedUserRequest, opts ...grpc.CallOption) (*GetEmbedUserResponse, error)
 	// SetSuperuser adds/remove a superuser
 	SetSuperuser(ctx context.Context, in *SetSuperuserRequest, opts ...grpc.CallOption) (*SetSuperuserResponse, error)
 	// SudoGetResource returns details about a resource by ID lookup
@@ -418,7 +438,7 @@ type AdminServiceClient interface {
 	// The DNS records and ingress TLS must be configured separately.
 	SudoUpdateOrganizationCustomDomain(ctx context.Context, in *SudoUpdateOrganizationCustomDomainRequest, opts ...grpc.CallOption) (*SudoUpdateOrganizationCustomDomainResponse, error)
 	// SudoUpdateOrganizationDefaultProvisioner sets the provisioner used by default for an organization's deployments.
-	// It only affects deployments provisioned after the change; existing deployments stay on their current provisioner.
+	// Running deployments keep their current provisioner; the change is applied to each deployment the next time it is started (stopped deployments are moved to the new provisioner, keeping their IDs).
 	SudoUpdateOrganizationDefaultProvisioner(ctx context.Context, in *SudoUpdateOrganizationDefaultProvisionerRequest, opts ...grpc.CallOption) (*SudoUpdateOrganizationDefaultProvisionerResponse, error)
 	// SudoUpdateAnnotations endpoint for superusers to update project annotations
 	SudoUpdateAnnotations(ctx context.Context, in *SudoUpdateAnnotationsRequest, opts ...grpc.CallOption) (*SudoUpdateAnnotationsResponse, error)
@@ -472,9 +492,16 @@ type AdminServiceClient interface {
 	GetCurrentMagicAuthToken(ctx context.Context, in *GetCurrentMagicAuthTokenRequest, opts ...grpc.CallOption) (*GetCurrentMagicAuthTokenResponse, error)
 	// RevokeMagicAuthToken revokes a magic auth token.
 	RevokeMagicAuthToken(ctx context.Context, in *RevokeMagicAuthTokenRequest, opts ...grpc.CallOption) (*RevokeMagicAuthTokenResponse, error)
+	// UpdateMagicAuthToken updates the display name or password of a magic auth token.
+	UpdateMagicAuthToken(ctx context.Context, in *UpdateMagicAuthTokenRequest, opts ...grpc.CallOption) (*UpdateMagicAuthTokenResponse, error)
+	// UnlockMagicAuthToken verifies the password of a password-protected magic auth token.
+	// It must be called with the magic auth token as the bearer token.
+	// On success, it returns a short-lived session token that grants the same access as the magic auth token.
+	UnlockMagicAuthToken(ctx context.Context, in *UnlockMagicAuthTokenRequest, opts ...grpc.CallOption) (*UnlockMagicAuthTokenResponse, error)
 	// UpdateUserPreferences updates the preferences for the user
 	UpdateUserPreferences(ctx context.Context, in *UpdateUserPreferencesRequest, opts ...grpc.CallOption) (*UpdateUserPreferencesResponse, error)
-	// ListBookmarks lists all the bookmarks for the user and global ones for dashboard
+	// ListBookmarks lists all the bookmarks for the user and global ones for dashboard.
+	// Embed users only see their own personal bookmarks.
 	ListBookmarks(ctx context.Context, in *ListBookmarksRequest, opts ...grpc.CallOption) (*ListBookmarksResponse, error)
 	// GetBookmark returns the bookmark for the given user for the given project
 	GetBookmark(ctx context.Context, in *GetBookmarkRequest, opts ...grpc.CallOption) (*GetBookmarkResponse, error)
@@ -504,6 +531,14 @@ type AdminServiceClient interface {
 	UnsubscribeReport(ctx context.Context, in *UnsubscribeReportRequest, opts ...grpc.CallOption) (*UnsubscribeReportResponse, error)
 	// DeleteReport deletes the virtual file for a UI-managed report, triggers a reconcile, and waits for the report to be deleted in the runtime
 	DeleteReport(ctx context.Context, in *DeleteReportRequest, opts ...grpc.CallOption) (*DeleteReportResponse, error)
+	// CreateReportForUser creates a report owned by a user, like CreateReport does for the calling user.
+	// It can only be called by the project's primary deployment, for the user of its session.
+	// It's currently only called by AI tools in the runtime, so it only delivers to project members:
+	// recipients default to the user, other email recipients and Slack users must be members of the project, and Slack channels and webhooks are rejected.
+	CreateReportForUser(ctx context.Context, in *CreateReportForUserRequest, opts ...grpc.CallOption) (*CreateReportForUserResponse, error)
+	// DeleteReportForUser deletes a report owned by a user, like DeleteReport does for the calling user.
+	// It can only be called by the project's primary deployment, for the user of its session, and only deletes reports the user owns.
+	DeleteReportForUser(ctx context.Context, in *DeleteReportForUserRequest, opts ...grpc.CallOption) (*DeleteReportForUserResponse, error)
 	// TriggerReport triggers an ad-hoc report run
 	TriggerReport(ctx context.Context, in *TriggerReportRequest, opts ...grpc.CallOption) (*TriggerReportResponse, error)
 	// GenerateReportYAML generates YAML for a scheduled report to be copied into a project's Git repository
@@ -516,6 +551,14 @@ type AdminServiceClient interface {
 	UnsubscribeAlert(ctx context.Context, in *UnsubscribeAlertRequest, opts ...grpc.CallOption) (*UnsubscribeAlertResponse, error)
 	// DeleteAlert deletes the virtual file for a UI-managed alert, triggers a reconcile, and waits for the alert to be deleted in the runtime
 	DeleteAlert(ctx context.Context, in *DeleteAlertRequest, opts ...grpc.CallOption) (*DeleteAlertResponse, error)
+	// CreateAlertForUser creates an alert owned by a user, like CreateAlert does for the calling user.
+	// It can only be called by the project's primary deployment, for the user of its session.
+	// It's currently only called by AI tools in the runtime, so it only notifies project members:
+	// recipients default to the user, other email recipients and Slack users must be members of the project, and Slack channels and webhooks are rejected.
+	CreateAlertForUser(ctx context.Context, in *CreateAlertForUserRequest, opts ...grpc.CallOption) (*CreateAlertForUserResponse, error)
+	// DeleteAlertForUser deletes an alert owned by a user, like DeleteAlert does for the calling user.
+	// It can only be called by the project's primary deployment, for the user of its session, and only deletes alerts the user owns.
+	DeleteAlertForUser(ctx context.Context, in *DeleteAlertForUserRequest, opts ...grpc.CallOption) (*DeleteAlertForUserResponse, error)
 	// GenerateAlertYAML generates YAML for an alert to be copied into a project's Git repository
 	GenerateAlertYAML(ctx context.Context, in *GenerateAlertYAMLRequest, opts ...grpc.CallOption) (*GenerateAlertYAMLResponse, error)
 	// GenerateAlertYAML generates YAML for an alert to be copied into a project's Git repository
@@ -886,6 +929,26 @@ func (c *adminServiceClient) GetDeploymentConfig(ctx context.Context, in *GetDep
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(GetDeploymentConfigResponse)
 	err := c.cc.Invoke(ctx, AdminService_GetDeploymentConfig_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *adminServiceClient) GetConnectorOAuthToken(ctx context.Context, in *GetConnectorOAuthTokenRequest, opts ...grpc.CallOption) (*GetConnectorOAuthTokenResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetConnectorOAuthTokenResponse)
+	err := c.cc.Invoke(ctx, AdminService_GetConnectorOAuthToken_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *adminServiceClient) DeleteConnectorOAuthToken(ctx context.Context, in *DeleteConnectorOAuthTokenRequest, opts ...grpc.CallOption) (*DeleteConnectorOAuthTokenResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DeleteConnectorOAuthTokenResponse)
+	err := c.cc.Invoke(ctx, AdminService_DeleteConnectorOAuthToken_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -1472,6 +1535,16 @@ func (c *adminServiceClient) GetIFrame(ctx context.Context, in *GetIFrameRequest
 	return out, nil
 }
 
+func (c *adminServiceClient) GetEmbedUser(ctx context.Context, in *GetEmbedUserRequest, opts ...grpc.CallOption) (*GetEmbedUserResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetEmbedUserResponse)
+	err := c.cc.Invoke(ctx, AdminService_GetEmbedUser_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *adminServiceClient) SetSuperuser(ctx context.Context, in *SetSuperuserRequest, opts ...grpc.CallOption) (*SetSuperuserResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(SetSuperuserResponse)
@@ -1832,6 +1905,26 @@ func (c *adminServiceClient) RevokeMagicAuthToken(ctx context.Context, in *Revok
 	return out, nil
 }
 
+func (c *adminServiceClient) UpdateMagicAuthToken(ctx context.Context, in *UpdateMagicAuthTokenRequest, opts ...grpc.CallOption) (*UpdateMagicAuthTokenResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(UpdateMagicAuthTokenResponse)
+	err := c.cc.Invoke(ctx, AdminService_UpdateMagicAuthToken_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *adminServiceClient) UnlockMagicAuthToken(ctx context.Context, in *UnlockMagicAuthTokenRequest, opts ...grpc.CallOption) (*UnlockMagicAuthTokenResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(UnlockMagicAuthTokenResponse)
+	err := c.cc.Invoke(ctx, AdminService_UnlockMagicAuthToken_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *adminServiceClient) UpdateUserPreferences(ctx context.Context, in *UpdateUserPreferencesRequest, opts ...grpc.CallOption) (*UpdateUserPreferencesResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(UpdateUserPreferencesResponse)
@@ -1992,6 +2085,26 @@ func (c *adminServiceClient) DeleteReport(ctx context.Context, in *DeleteReportR
 	return out, nil
 }
 
+func (c *adminServiceClient) CreateReportForUser(ctx context.Context, in *CreateReportForUserRequest, opts ...grpc.CallOption) (*CreateReportForUserResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CreateReportForUserResponse)
+	err := c.cc.Invoke(ctx, AdminService_CreateReportForUser_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *adminServiceClient) DeleteReportForUser(ctx context.Context, in *DeleteReportForUserRequest, opts ...grpc.CallOption) (*DeleteReportForUserResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DeleteReportForUserResponse)
+	err := c.cc.Invoke(ctx, AdminService_DeleteReportForUser_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *adminServiceClient) TriggerReport(ctx context.Context, in *TriggerReportRequest, opts ...grpc.CallOption) (*TriggerReportResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(TriggerReportResponse)
@@ -2046,6 +2159,26 @@ func (c *adminServiceClient) DeleteAlert(ctx context.Context, in *DeleteAlertReq
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(DeleteAlertResponse)
 	err := c.cc.Invoke(ctx, AdminService_DeleteAlert_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *adminServiceClient) CreateAlertForUser(ctx context.Context, in *CreateAlertForUserRequest, opts ...grpc.CallOption) (*CreateAlertForUserResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CreateAlertForUserResponse)
+	err := c.cc.Invoke(ctx, AdminService_CreateAlertForUser_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *adminServiceClient) DeleteAlertForUser(ctx context.Context, in *DeleteAlertForUserRequest, opts ...grpc.CallOption) (*DeleteAlertForUserResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DeleteAlertForUserResponse)
+	err := c.cc.Invoke(ctx, AdminService_DeleteAlertForUser_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -2333,6 +2466,14 @@ type AdminServiceServer interface {
 	// GetDeploymentConfig returns the configuration for a deployment that the runtime should apply.
 	// This is called by the runtime to pull its Variables and Annotations from the admin service.
 	GetDeploymentConfig(context.Context, *GetDeploymentConfigRequest) (*GetDeploymentConfigResponse, error)
+	// GetConnectorOAuthToken returns a user's OAuth access token for a connector in the calling deployment's project,
+	// refreshing it first if it is about to expire.
+	// It returns NotFound if the user has not authorized the connector's current OAuth configuration.
+	// It can only be called by deployments.
+	GetConnectorOAuthToken(context.Context, *GetConnectorOAuthTokenRequest) (*GetConnectorOAuthTokenResponse, error)
+	// DeleteConnectorOAuthToken removes a user's OAuth authorization for a connector in the calling deployment's project.
+	// It can only be called by deployments.
+	DeleteConnectorOAuthToken(context.Context, *DeleteConnectorOAuthTokenRequest) (*DeleteConnectorOAuthTokenResponse, error)
 	// ListRoles lists all the roles available for orgs and projects.
 	ListRoles(context.Context, *ListRolesRequest) (*ListRolesResponse, error)
 	// ListOrganizationMemberUsers lists all the org members
@@ -2459,6 +2600,9 @@ type AdminServiceServer interface {
 	GetDeploymentCredentials(context.Context, *GetDeploymentCredentialsRequest) (*GetDeploymentCredentialsResponse, error)
 	// GetIFrame returns the iframe URL for the given project
 	GetIFrame(context.Context, *GetIFrameRequest) (*GetIFrameResponse, error)
+	// GetEmbedUser returns an embed user, which is created when GetIFrame is called with an external user ID.
+	// It is used to show which external user owns a report created from an embed.
+	GetEmbedUser(context.Context, *GetEmbedUserRequest) (*GetEmbedUserResponse, error)
 	// SetSuperuser adds/remove a superuser
 	SetSuperuser(context.Context, *SetSuperuserRequest) (*SetSuperuserResponse, error)
 	// SudoGetResource returns details about a resource by ID lookup
@@ -2480,7 +2624,7 @@ type AdminServiceServer interface {
 	// The DNS records and ingress TLS must be configured separately.
 	SudoUpdateOrganizationCustomDomain(context.Context, *SudoUpdateOrganizationCustomDomainRequest) (*SudoUpdateOrganizationCustomDomainResponse, error)
 	// SudoUpdateOrganizationDefaultProvisioner sets the provisioner used by default for an organization's deployments.
-	// It only affects deployments provisioned after the change; existing deployments stay on their current provisioner.
+	// Running deployments keep their current provisioner; the change is applied to each deployment the next time it is started (stopped deployments are moved to the new provisioner, keeping their IDs).
 	SudoUpdateOrganizationDefaultProvisioner(context.Context, *SudoUpdateOrganizationDefaultProvisionerRequest) (*SudoUpdateOrganizationDefaultProvisionerResponse, error)
 	// SudoUpdateAnnotations endpoint for superusers to update project annotations
 	SudoUpdateAnnotations(context.Context, *SudoUpdateAnnotationsRequest) (*SudoUpdateAnnotationsResponse, error)
@@ -2534,9 +2678,16 @@ type AdminServiceServer interface {
 	GetCurrentMagicAuthToken(context.Context, *GetCurrentMagicAuthTokenRequest) (*GetCurrentMagicAuthTokenResponse, error)
 	// RevokeMagicAuthToken revokes a magic auth token.
 	RevokeMagicAuthToken(context.Context, *RevokeMagicAuthTokenRequest) (*RevokeMagicAuthTokenResponse, error)
+	// UpdateMagicAuthToken updates the display name or password of a magic auth token.
+	UpdateMagicAuthToken(context.Context, *UpdateMagicAuthTokenRequest) (*UpdateMagicAuthTokenResponse, error)
+	// UnlockMagicAuthToken verifies the password of a password-protected magic auth token.
+	// It must be called with the magic auth token as the bearer token.
+	// On success, it returns a short-lived session token that grants the same access as the magic auth token.
+	UnlockMagicAuthToken(context.Context, *UnlockMagicAuthTokenRequest) (*UnlockMagicAuthTokenResponse, error)
 	// UpdateUserPreferences updates the preferences for the user
 	UpdateUserPreferences(context.Context, *UpdateUserPreferencesRequest) (*UpdateUserPreferencesResponse, error)
-	// ListBookmarks lists all the bookmarks for the user and global ones for dashboard
+	// ListBookmarks lists all the bookmarks for the user and global ones for dashboard.
+	// Embed users only see their own personal bookmarks.
 	ListBookmarks(context.Context, *ListBookmarksRequest) (*ListBookmarksResponse, error)
 	// GetBookmark returns the bookmark for the given user for the given project
 	GetBookmark(context.Context, *GetBookmarkRequest) (*GetBookmarkResponse, error)
@@ -2566,6 +2717,14 @@ type AdminServiceServer interface {
 	UnsubscribeReport(context.Context, *UnsubscribeReportRequest) (*UnsubscribeReportResponse, error)
 	// DeleteReport deletes the virtual file for a UI-managed report, triggers a reconcile, and waits for the report to be deleted in the runtime
 	DeleteReport(context.Context, *DeleteReportRequest) (*DeleteReportResponse, error)
+	// CreateReportForUser creates a report owned by a user, like CreateReport does for the calling user.
+	// It can only be called by the project's primary deployment, for the user of its session.
+	// It's currently only called by AI tools in the runtime, so it only delivers to project members:
+	// recipients default to the user, other email recipients and Slack users must be members of the project, and Slack channels and webhooks are rejected.
+	CreateReportForUser(context.Context, *CreateReportForUserRequest) (*CreateReportForUserResponse, error)
+	// DeleteReportForUser deletes a report owned by a user, like DeleteReport does for the calling user.
+	// It can only be called by the project's primary deployment, for the user of its session, and only deletes reports the user owns.
+	DeleteReportForUser(context.Context, *DeleteReportForUserRequest) (*DeleteReportForUserResponse, error)
 	// TriggerReport triggers an ad-hoc report run
 	TriggerReport(context.Context, *TriggerReportRequest) (*TriggerReportResponse, error)
 	// GenerateReportYAML generates YAML for a scheduled report to be copied into a project's Git repository
@@ -2578,6 +2737,14 @@ type AdminServiceServer interface {
 	UnsubscribeAlert(context.Context, *UnsubscribeAlertRequest) (*UnsubscribeAlertResponse, error)
 	// DeleteAlert deletes the virtual file for a UI-managed alert, triggers a reconcile, and waits for the alert to be deleted in the runtime
 	DeleteAlert(context.Context, *DeleteAlertRequest) (*DeleteAlertResponse, error)
+	// CreateAlertForUser creates an alert owned by a user, like CreateAlert does for the calling user.
+	// It can only be called by the project's primary deployment, for the user of its session.
+	// It's currently only called by AI tools in the runtime, so it only notifies project members:
+	// recipients default to the user, other email recipients and Slack users must be members of the project, and Slack channels and webhooks are rejected.
+	CreateAlertForUser(context.Context, *CreateAlertForUserRequest) (*CreateAlertForUserResponse, error)
+	// DeleteAlertForUser deletes an alert owned by a user, like DeleteAlert does for the calling user.
+	// It can only be called by the project's primary deployment, for the user of its session, and only deletes alerts the user owns.
+	DeleteAlertForUser(context.Context, *DeleteAlertForUserRequest) (*DeleteAlertForUserResponse, error)
 	// GenerateAlertYAML generates YAML for an alert to be copied into a project's Git repository
 	GenerateAlertYAML(context.Context, *GenerateAlertYAMLRequest) (*GenerateAlertYAMLResponse, error)
 	// GenerateAlertYAML generates YAML for an alert to be copied into a project's Git repository
@@ -2722,6 +2889,12 @@ func (UnimplementedAdminServiceServer) Provision(context.Context, *ProvisionRequ
 }
 func (UnimplementedAdminServiceServer) GetDeploymentConfig(context.Context, *GetDeploymentConfigRequest) (*GetDeploymentConfigResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GetDeploymentConfig not implemented")
+}
+func (UnimplementedAdminServiceServer) GetConnectorOAuthToken(context.Context, *GetConnectorOAuthTokenRequest) (*GetConnectorOAuthTokenResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method GetConnectorOAuthToken not implemented")
+}
+func (UnimplementedAdminServiceServer) DeleteConnectorOAuthToken(context.Context, *DeleteConnectorOAuthTokenRequest) (*DeleteConnectorOAuthTokenResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method DeleteConnectorOAuthToken not implemented")
 }
 func (UnimplementedAdminServiceServer) ListRoles(context.Context, *ListRolesRequest) (*ListRolesResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ListRoles not implemented")
@@ -2897,6 +3070,9 @@ func (UnimplementedAdminServiceServer) GetDeploymentCredentials(context.Context,
 func (UnimplementedAdminServiceServer) GetIFrame(context.Context, *GetIFrameRequest) (*GetIFrameResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GetIFrame not implemented")
 }
+func (UnimplementedAdminServiceServer) GetEmbedUser(context.Context, *GetEmbedUserRequest) (*GetEmbedUserResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method GetEmbedUser not implemented")
+}
 func (UnimplementedAdminServiceServer) SetSuperuser(context.Context, *SetSuperuserRequest) (*SetSuperuserResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method SetSuperuser not implemented")
 }
@@ -3005,6 +3181,12 @@ func (UnimplementedAdminServiceServer) GetCurrentMagicAuthToken(context.Context,
 func (UnimplementedAdminServiceServer) RevokeMagicAuthToken(context.Context, *RevokeMagicAuthTokenRequest) (*RevokeMagicAuthTokenResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method RevokeMagicAuthToken not implemented")
 }
+func (UnimplementedAdminServiceServer) UpdateMagicAuthToken(context.Context, *UpdateMagicAuthTokenRequest) (*UpdateMagicAuthTokenResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method UpdateMagicAuthToken not implemented")
+}
+func (UnimplementedAdminServiceServer) UnlockMagicAuthToken(context.Context, *UnlockMagicAuthTokenRequest) (*UnlockMagicAuthTokenResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method UnlockMagicAuthToken not implemented")
+}
 func (UnimplementedAdminServiceServer) UpdateUserPreferences(context.Context, *UpdateUserPreferencesRequest) (*UpdateUserPreferencesResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method UpdateUserPreferences not implemented")
 }
@@ -3053,6 +3235,12 @@ func (UnimplementedAdminServiceServer) UnsubscribeReport(context.Context, *Unsub
 func (UnimplementedAdminServiceServer) DeleteReport(context.Context, *DeleteReportRequest) (*DeleteReportResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method DeleteReport not implemented")
 }
+func (UnimplementedAdminServiceServer) CreateReportForUser(context.Context, *CreateReportForUserRequest) (*CreateReportForUserResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method CreateReportForUser not implemented")
+}
+func (UnimplementedAdminServiceServer) DeleteReportForUser(context.Context, *DeleteReportForUserRequest) (*DeleteReportForUserResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method DeleteReportForUser not implemented")
+}
 func (UnimplementedAdminServiceServer) TriggerReport(context.Context, *TriggerReportRequest) (*TriggerReportResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method TriggerReport not implemented")
 }
@@ -3070,6 +3258,12 @@ func (UnimplementedAdminServiceServer) UnsubscribeAlert(context.Context, *Unsubs
 }
 func (UnimplementedAdminServiceServer) DeleteAlert(context.Context, *DeleteAlertRequest) (*DeleteAlertResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method DeleteAlert not implemented")
+}
+func (UnimplementedAdminServiceServer) CreateAlertForUser(context.Context, *CreateAlertForUserRequest) (*CreateAlertForUserResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method CreateAlertForUser not implemented")
+}
+func (UnimplementedAdminServiceServer) DeleteAlertForUser(context.Context, *DeleteAlertForUserRequest) (*DeleteAlertForUserResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method DeleteAlertForUser not implemented")
 }
 func (UnimplementedAdminServiceServer) GenerateAlertYAML(context.Context, *GenerateAlertYAMLRequest) (*GenerateAlertYAMLResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GenerateAlertYAML not implemented")
@@ -3742,6 +3936,42 @@ func _AdminService_GetDeploymentConfig_Handler(srv interface{}, ctx context.Cont
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(AdminServiceServer).GetDeploymentConfig(ctx, req.(*GetDeploymentConfigRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AdminService_GetConnectorOAuthToken_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetConnectorOAuthTokenRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AdminServiceServer).GetConnectorOAuthToken(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AdminService_GetConnectorOAuthToken_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AdminServiceServer).GetConnectorOAuthToken(ctx, req.(*GetConnectorOAuthTokenRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AdminService_DeleteConnectorOAuthToken_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeleteConnectorOAuthTokenRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AdminServiceServer).DeleteConnectorOAuthToken(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AdminService_DeleteConnectorOAuthToken_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AdminServiceServer).DeleteConnectorOAuthToken(ctx, req.(*DeleteConnectorOAuthTokenRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -4790,6 +5020,24 @@ func _AdminService_GetIFrame_Handler(srv interface{}, ctx context.Context, dec f
 	return interceptor(ctx, in, info, handler)
 }
 
+func _AdminService_GetEmbedUser_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetEmbedUserRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AdminServiceServer).GetEmbedUser(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AdminService_GetEmbedUser_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AdminServiceServer).GetEmbedUser(ctx, req.(*GetEmbedUserRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _AdminService_SetSuperuser_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(SetSuperuserRequest)
 	if err := dec(in); err != nil {
@@ -5438,6 +5686,42 @@ func _AdminService_RevokeMagicAuthToken_Handler(srv interface{}, ctx context.Con
 	return interceptor(ctx, in, info, handler)
 }
 
+func _AdminService_UpdateMagicAuthToken_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(UpdateMagicAuthTokenRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AdminServiceServer).UpdateMagicAuthToken(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AdminService_UpdateMagicAuthToken_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AdminServiceServer).UpdateMagicAuthToken(ctx, req.(*UpdateMagicAuthTokenRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AdminService_UnlockMagicAuthToken_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(UnlockMagicAuthTokenRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AdminServiceServer).UnlockMagicAuthToken(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AdminService_UnlockMagicAuthToken_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AdminServiceServer).UnlockMagicAuthToken(ctx, req.(*UnlockMagicAuthTokenRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _AdminService_UpdateUserPreferences_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(UpdateUserPreferencesRequest)
 	if err := dec(in); err != nil {
@@ -5726,6 +6010,42 @@ func _AdminService_DeleteReport_Handler(srv interface{}, ctx context.Context, de
 	return interceptor(ctx, in, info, handler)
 }
 
+func _AdminService_CreateReportForUser_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CreateReportForUserRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AdminServiceServer).CreateReportForUser(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AdminService_CreateReportForUser_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AdminServiceServer).CreateReportForUser(ctx, req.(*CreateReportForUserRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AdminService_DeleteReportForUser_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeleteReportForUserRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AdminServiceServer).DeleteReportForUser(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AdminService_DeleteReportForUser_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AdminServiceServer).DeleteReportForUser(ctx, req.(*DeleteReportForUserRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _AdminService_TriggerReport_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(TriggerReportRequest)
 	if err := dec(in); err != nil {
@@ -5830,6 +6150,42 @@ func _AdminService_DeleteAlert_Handler(srv interface{}, ctx context.Context, dec
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(AdminServiceServer).DeleteAlert(ctx, req.(*DeleteAlertRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AdminService_CreateAlertForUser_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CreateAlertForUserRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AdminServiceServer).CreateAlertForUser(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AdminService_CreateAlertForUser_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AdminServiceServer).CreateAlertForUser(ctx, req.(*CreateAlertForUserRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AdminService_DeleteAlertForUser_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeleteAlertForUserRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AdminServiceServer).DeleteAlertForUser(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AdminService_DeleteAlertForUser_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AdminServiceServer).DeleteAlertForUser(ctx, req.(*DeleteAlertForUserRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -6334,6 +6690,14 @@ var AdminService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _AdminService_GetDeploymentConfig_Handler,
 		},
 		{
+			MethodName: "GetConnectorOAuthToken",
+			Handler:    _AdminService_GetConnectorOAuthToken_Handler,
+		},
+		{
+			MethodName: "DeleteConnectorOAuthToken",
+			Handler:    _AdminService_DeleteConnectorOAuthToken_Handler,
+		},
+		{
 			MethodName: "ListRoles",
 			Handler:    _AdminService_ListRoles_Handler,
 		},
@@ -6566,6 +6930,10 @@ var AdminService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _AdminService_GetIFrame_Handler,
 		},
 		{
+			MethodName: "GetEmbedUser",
+			Handler:    _AdminService_GetEmbedUser_Handler,
+		},
+		{
 			MethodName: "SetSuperuser",
 			Handler:    _AdminService_SetSuperuser_Handler,
 		},
@@ -6710,6 +7078,14 @@ var AdminService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _AdminService_RevokeMagicAuthToken_Handler,
 		},
 		{
+			MethodName: "UpdateMagicAuthToken",
+			Handler:    _AdminService_UpdateMagicAuthToken_Handler,
+		},
+		{
+			MethodName: "UnlockMagicAuthToken",
+			Handler:    _AdminService_UnlockMagicAuthToken_Handler,
+		},
+		{
 			MethodName: "UpdateUserPreferences",
 			Handler:    _AdminService_UpdateUserPreferences_Handler,
 		},
@@ -6774,6 +7150,14 @@ var AdminService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _AdminService_DeleteReport_Handler,
 		},
 		{
+			MethodName: "CreateReportForUser",
+			Handler:    _AdminService_CreateReportForUser_Handler,
+		},
+		{
+			MethodName: "DeleteReportForUser",
+			Handler:    _AdminService_DeleteReportForUser_Handler,
+		},
+		{
 			MethodName: "TriggerReport",
 			Handler:    _AdminService_TriggerReport_Handler,
 		},
@@ -6796,6 +7180,14 @@ var AdminService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "DeleteAlert",
 			Handler:    _AdminService_DeleteAlert_Handler,
+		},
+		{
+			MethodName: "CreateAlertForUser",
+			Handler:    _AdminService_CreateAlertForUser_Handler,
+		},
+		{
+			MethodName: "DeleteAlertForUser",
+			Handler:    _AdminService_DeleteAlertForUser_Handler,
 		},
 		{
 			MethodName: "GenerateAlertYAML",

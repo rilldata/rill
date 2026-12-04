@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
@@ -88,6 +89,7 @@ func (b *sqlExprBuilder) writeSubquery(sub *Subquery) error {
 		Dimensions:          []Dimension{sub.Dimension},
 		Measures:            sub.Measures,
 		PivotOn:             nil,
+		PivotMeasuresOnRows: false,
 		Spine:               nil,
 		Sort:                nil,
 		TimeRange:           outer.TimeRange,
@@ -100,10 +102,12 @@ func (b *sqlExprBuilder) writeSubquery(sub *Subquery) error {
 		UseDisplayNames:     false,
 		Rows:                false,
 		QueryLimits:         outer.QueryLimits,
+		ExactMeasures:       b.ast.exactMeasures,
 		UnusedFields:        nil,
 	} //exhaustruct:enforce
 
-	// Generate SQL for the subquery
+	// Generate SQL for the subquery.
+	// The subquery copies the exact measures resolved for the outer query, which already account for the subquery's own flags (see ExactMeasureSet), so both compute a shared measure with the same precision.
 	innerSecurity := b.ast.Security
 	if !b.visible {
 		innerSecurity = skipMetricsViewSecurity{}
@@ -191,6 +195,9 @@ func (b *sqlExprBuilder) writeJoinedExpressions(exprs []*Expression, joiner stri
 		if i > 0 {
 			b.writeString(joiner)
 		}
+		if e != nil && e.Value != nil && reflect.TypeOf(e.Value).Kind() == reflect.Slice {
+			return fmt.Errorf("invalid operand for %q: expected a condition, got a list value", strings.ToLower(strings.TrimSpace(joiner)))
+		}
 		err := b.writeExpression(e)
 		if err != nil {
 			return err
@@ -205,6 +212,10 @@ func (b *sqlExprBuilder) writeJoinedExpressions(exprs []*Expression, joiner stri
 func (b *sqlExprBuilder) writeBinaryCondition(exprs []*Expression, op Operator) error {
 	// Backwards compatibility: For IN and NIN, the right hand side may be a flattened list of values, not a single list.
 	if op == OperatorIn || op == OperatorNin {
+		if len(exprs) == 1 {
+			// A flattened list with no values is just the left hand side; treat it as an empty list.
+			exprs = []*Expression{exprs[0], {Value: []any{}}}
+		}
 		if len(exprs) == 2 {
 			rhs := exprs[1]
 			typ := reflect.TypeOf(rhs.Value)
@@ -224,7 +235,7 @@ func (b *sqlExprBuilder) writeBinaryCondition(exprs []*Expression, op Operator) 
 	}
 
 	if len(exprs) != 2 {
-		return fmt.Errorf("binary condition must have exactly 2 expressions")
+		return fmt.Errorf("binary condition must have exactly 2 expressions: %q condition has %d", op, len(exprs))
 	}
 
 	left := exprs[0]
@@ -235,6 +246,16 @@ func (b *sqlExprBuilder) writeBinaryCondition(exprs []*Expression, op Operator) 
 	right := exprs[1]
 	if right == nil {
 		return fmt.Errorf("right expression is nil")
+	}
+
+	if op == OperatorEq || op == OperatorNeq {
+		if typ := reflect.TypeOf(right.Value); typ != nil && typ.Kind() == reflect.Slice {
+			in := OperatorIn
+			if op == OperatorNeq {
+				in = OperatorNin
+			}
+			return fmt.Errorf("%q takes a single value, got a list; use %q for a list of values", op, in)
+		}
 	}
 
 	// Check there isn't an unnest on the right side
@@ -258,20 +279,7 @@ func (b *sqlExprBuilder) writeBinaryCondition(exprs []*Expression, op Operator) 
 		// If not unnested, write the expression as-is or if its a lookup rewrite as per dialect
 		if !unnest {
 			if lookup != nil {
-				b.writeString(fmt.Sprintf("%s IN ", lookup.keyExpr))
-				b.writeByte('(')
-				ex, err := b.ast.Dialect.LookupSelectExpr(lookup.table, lookup.keyCol)
-				if err != nil {
-					return err
-				}
-				b.writeString(ex)
-				b.writeString(" WHERE ")
-				err = b.writeBinaryConditionInner(nil, right, lookup.valueCol, op)
-				if err != nil {
-					return err
-				}
-				b.writeString(")")
-				return nil
+				return b.writeLookupCondition(left, right, leftExpr, lookup, op)
 			}
 
 			// The left expression is passed along with its rendered SQL so the inner writers can look up the dimension's data type.
@@ -340,6 +348,59 @@ func (b *sqlExprBuilder) writeBinaryCondition(exprs []*Expression, op Operator) 
 
 	// Handle netiher side is a name
 	return b.writeBinaryConditionInner(left, right, "", op)
+}
+
+// writeLookupCondition writes a binary condition whose left side is a lookup dimension.
+// The dimension's value is the lookup table's value for the row's key,
+// so the condition is rewritten to one on the key: "key IN (SELECT key FROM lookup WHERE <condition on value>)".
+// This lets the database use an index on the key column instead of evaluating the lookup for every row.
+//
+// Keys that are absent from the lookup table are not covered by the rewrite.
+// Their value is NULL, or the lookup default expression if one is set,
+// and a condition that matches that value must include those rows as well.
+// The NULL case assumes the lookup table's value column is nullable without a custom default;
+// otherwise absent keys resolve to that column's default value, which this rewrite does not account for.
+func (b *sqlExprBuilder) writeLookupCondition(left, right *Expression, leftExpr string, lookup *lookupMeta, op Operator) error {
+	// Rows whose value is NULL cannot be found through the lookup table, so a condition that matches NULL is applied to the dimension expression itself.
+	// Such conditions (selecting NULL, or excluding values) could not use an index on the key column anyway.
+	if conditionMatchesNull(right, op) {
+		return b.writeBinaryConditionInner(left, right, leftExpr, op)
+	}
+
+	selectKeys, err := b.ast.Dialect.LookupSelectExpr(lookup.table, lookup.keyCol)
+	if err != nil {
+		return err
+	}
+
+	if lookup.defaultExpr != "" {
+		b.writeByte('(')
+	}
+	b.writeString(lookup.keyExpr)
+	b.writeString(" IN (")
+	b.writeString(selectKeys)
+	b.writeString(" WHERE ")
+	err = b.writeBinaryConditionInner(nil, right, lookup.valueCol, op)
+	if err != nil {
+		return err
+	}
+	b.writeByte(')')
+
+	if lookup.defaultExpr != "" {
+		// Absent keys resolve to the default expression, so they match when the condition holds for it.
+		// When the default expression is a constant, the database folds the condition on it: when it is false, only the indexed condition above remains.
+		b.writeString(" OR (")
+		err = b.writeBinaryConditionInner(nil, right, lookup.defaultExpr, op)
+		if err != nil {
+			return err
+		}
+		b.writeString(" AND ")
+		b.writeString(lookup.keyExpr)
+		b.writeString(" NOT IN (")
+		b.writeString(selectKeys)
+		b.writeString(")))")
+	}
+
+	return nil
 }
 
 func (b *sqlExprBuilder) writeBinaryConditionInner(left, right *Expression, leftOverride string, op Operator) error {
@@ -733,6 +794,34 @@ func (b *sqlExprBuilder) writeParenthesizedString(s string) {
 	_ = b.out.WriteByte(')')
 }
 
+// conditionMatchesNull reports whether a binary condition, as written by writeBinaryConditionInner, holds when its left operand is NULL.
+// For IN and NOT IN the right operand is a list of values; for the other operators it is a single value.
+// It returns true when the right operand is not a plain value, since the outcome cannot be determined in that case.
+func conditionMatchesNull(right *Expression, op Operator) bool {
+	if right.Name != "" || right.Condition != nil || right.Subquery != nil {
+		return true
+	}
+	switch op {
+	case OperatorEq:
+		// "dim = NULL" is written as "dim IS NULL"; a comparison with any other value is not true for NULL.
+		return right.Value == nil
+	case OperatorIn:
+		// A NULL in the list is written as "OR dim IS NULL".
+		vals, _ := right.Value.([]any)
+		return slices.Contains(vals, nil)
+	case OperatorNin:
+		// NOT IN is written with "OR dim IS NULL" unless NULL is one of the excluded values, and an empty list is written as TRUE.
+		vals, _ := right.Value.([]any)
+		return !slices.Contains(vals, nil)
+	case OperatorNilike:
+		// NOT ILIKE is written with "OR dim IS NULL".
+		return true
+	default:
+		// "dim != NULL" is written as "dim IS NOT NULL"; the remaining comparisons are never true for NULL.
+		return false
+	}
+}
+
 func (b *sqlExprBuilder) sqlForName(name string) (expr string, unnest bool, lookup *lookupMeta, err error) {
 	// If node is nil, we are evaluating the expression against the underlying table.
 	// In this case, we only allow filters to reference dimension names.
@@ -757,23 +846,8 @@ func (b *sqlExprBuilder) sqlForName(name string) (expr string, unnest bool, look
 			return "", false, nil, fmt.Errorf("invalid dimension reference %q: %w", name, err)
 		}
 
-		var lm *lookupMeta
-		if dim.LookupTable != "" {
-			var keyExpr string
-			if dim.Column != "" {
-				keyExpr = b.ast.Dialect.EscapeIdentifier(dim.Column)
-			} else {
-				keyExpr = dim.Expression
-			}
-			lm = &lookupMeta{
-				table:    dim.LookupTable,
-				keyExpr:  keyExpr,
-				keyCol:   dim.LookupKeyColumn,
-				valueCol: dim.LookupValueColumn,
-			}
-		}
 		// Note: If dim.Unnest is true, we need to unnest it inside of the generated expression (because it's not part of the dimFields and therefore not unnested with a LATERAL JOIN).
-		return ex, dim.Unnest, lm, nil
+		return ex, dim.Unnest, newLookupMeta(b.ast.Dialect, dim), nil
 	}
 
 	// Since node is not nil, we're in the context of a wrapped SELECT.

@@ -4,17 +4,20 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
+	"github.com/rilldata/rill/runtime/canvas"
 	"github.com/rilldata/rill/runtime/metricsview"
 	"github.com/rilldata/rill/runtime/metricsview/metricssql"
 	"github.com/rilldata/rill/runtime/pkg/rilltime"
 	"github.com/rilldata/rill/runtime/pkg/urlutils"
 	"golang.org/x/exp/maps"
+	"google.golang.org/protobuf/types/known/structpb"
 	"gopkg.in/yaml.v3"
 )
 
@@ -26,14 +29,16 @@ type CanvasYAML struct {
 	MaxWidth             uint32                 `yaml:"max_width"`
 	GapX                 uint32                 `yaml:"gap_x"`
 	GapY                 uint32                 `yaml:"gap_y"`
+	TextSize             string                 `yaml:"text_size"`
 	Theme                yaml.Node              `yaml:"theme"` // Name (string) or inline theme definition (map)
 	AllowCustomTimeRange *bool                  `yaml:"allow_custom_time_range"`
 	TimeRanges           []ExploreTimeRangeYAML `yaml:"time_ranges"`
 	TimeZones            []string               `yaml:"time_zones"`
 	Filters              struct {
-		Enable   *bool    `yaml:"enable"`
-		Pinned   []string `yaml:"pinned"`
-		Required []string `yaml:"required"`
+		Enable       *bool    `yaml:"enable"`
+		Pinned       []string `yaml:"pinned"`
+		Required     []string `yaml:"required"`
+		SingleSelect []string `yaml:"single_select"`
 	}
 	Defaults *struct {
 		TimeRange           string            `yaml:"time_range"`
@@ -42,21 +47,34 @@ type CanvasYAML struct {
 		Filters             map[string]string `yaml:"filters"`
 	} `yaml:"defaults"`
 	Variables   []*ComponentVariableYAML `yaml:"variables"`
+	Controls    yaml.Node                `yaml:"controls"` // Not supported on the canvas; only set so it can be rejected with a helpful error
 	Rows        []*canvasRowYAML         `yaml:"rows"`
 	Security    *SecurityPolicyYAML      `yaml:"security"`
 	Annotations map[string]string        `yaml:"annotations"`
 	AIPrompts   []AIPromptYAML           `yaml:"ai_prompts"`
 }
 
-// canvasRowYAML is a single entry in a canvas's (or tab's) rows list.
-// It is either a plain row (items) or a tab group (tabs), never both.
+// canvasTextSizes are the presets that "text_size" accepts, on a canvas and in a component's renderer properties.
+// The frontend maps each preset to a multiplier for the component's font sizes.
+var canvasTextSizes = []string{"small", "medium", "large", "xlarge"}
+
+// canvasRowYAML is a single entry in a canvas's (or tab's, or container's) rows list.
+// It is a plain row (items), a tab group (tabs) or a container (rows), never more than one of them.
 type canvasRowYAML struct {
 	Height *string           `yaml:"height"`
 	Items  []*canvasItemYAML `yaml:"items"`
-	// Name is the stable identifier of a tab group. Only used for tab-group entries.
+	// Name is the stable identifier of a tab group or container. Only used for those entries.
 	Name string `yaml:"name"`
 	// Tabs, when set, makes this entry a tab group instead of a plain row.
 	Tabs []*canvasTabYAML `yaml:"tabs"`
+	// Rows, when set, makes this entry a container of rows instead of a plain row, like tabs makes it a tab group.
+	Rows []*canvasRowYAML `yaml:"rows"`
+	// If is a templated condition; the row (or tab group, or container) is only shown to viewers for whom it's true.
+	If string `yaml:"if"`
+	// Controls are viewer controls that apply to every item in the container. Only allowed for containers.
+	Controls []*canvasControlYAML `yaml:"controls"`
+	// Frame shows viewers a frame around the container's controls and rows. Only allowed for containers.
+	Frame bool `yaml:"frame"`
 }
 
 // canvasTabYAML is a single tab within a tab group. `label` is the display name shown on the
@@ -65,13 +83,41 @@ type canvasTabYAML struct {
 	Name  string           `yaml:"name"`
 	Label string           `yaml:"label"`
 	Rows  []*canvasRowYAML `yaml:"rows"`
+	// If is a templated condition; the tab is only shown to viewers for whom it's true.
+	If string `yaml:"if"`
+	// Controls are viewer controls that apply to every item in the tab.
+	Controls []*canvasControlYAML `yaml:"controls"`
 }
 
 // canvasItemYAML is a single item within a row.
 type canvasItemYAML struct {
-	Width           *string              `yaml:"width"`
-	Component       string               `yaml:"component"` // Name of an externally defined component
-	InlineComponent map[string]yaml.Node `yaml:",inline"`   // Any other properties are considered an inline component definition
+	Width     *string        `yaml:"width"`
+	Component string         `yaml:"component"` // Name of an externally defined component
+	Params    map[string]any `yaml:"params"`    // Values bound to the referenced component's declared params
+	// If is a templated condition; the item is only shown to viewers for whom it's true.
+	If string `yaml:"if"`
+	// Name is the stable identifier of the item, used for URL state. Required when the item declares controls.
+	Name string `yaml:"name"`
+	// Controls are viewer controls that apply to this item only.
+	Controls []*canvasControlYAML `yaml:"controls"`
+	// IgnoreControls is `true` to ignore every control of the item's container or tab, or a list of their names.
+	IgnoreControls  yaml.Node            `yaml:"ignore_controls"`
+	InlineComponent map[string]yaml.Node `yaml:",inline"` // Any other properties are considered an inline component definition
+}
+
+// canvasControlYAML is a viewer control: a setting viewers can change for the item, container or tab it is declared on.
+// Exactly one of Property, Filter and Time must be set.
+type canvasControlYAML struct {
+	Property string    `yaml:"property"` // Renderer property whose field(s) viewers pick; items only
+	Filter   string    `yaml:"filter"`   // Dimension that viewers can filter
+	Time     string    `yaml:"time"`     // "range" or "grain"
+	Name     string    `yaml:"name"`
+	Label    string    `yaml:"label"`
+	Display  string    `yaml:"display"` // Property controls with one field: "buttons" or "dropdown"
+	Options  []string  `yaml:"options"`
+	Default  yaml.Node `yaml:"default"` // Scalar or list
+	Exclude  bool      `yaml:"exclude"` // Filters only: the default values are excluded instead of included
+	Multiple bool      `yaml:"multiple"`
 }
 
 func (p *Parser) parseCanvas(node *Node) error {
@@ -99,6 +145,11 @@ func (p *Parser) parseCanvas(node *Node) error {
 	allowCustomTimeRange := true
 	if tmp.AllowCustomTimeRange != nil {
 		allowCustomTimeRange = *tmp.AllowCustomTimeRange
+	}
+
+	// Validate the text size preset
+	if tmp.TextSize != "" && !slices.Contains(canvasTextSizes, tmp.TextSize) {
+		return fmt.Errorf(`invalid "text_size" %q: must be one of %v`, tmp.TextSize, canvasTextSizes)
 	}
 
 	// Parse theme if present.
@@ -156,11 +207,30 @@ func (p *Parser) parseCanvas(node *Node) error {
 	}
 
 	// Parse rows and items.
-	// Each row entry is either a plain row (items) or a tab group (tabs); tab groups are only allowed at the top level.
+	// Each row entry is a plain row (items), a tab group (tabs) or a container (rows); tab groups and containers are only allowed at the top level.
 	var inlineComponentDefs []*componentDef // Track inline component definitions so we can insert them after we have validated all components
-	rows, err := p.parseCanvasRows(node, tmp.Rows, true, "", &inlineComponentDefs)
+	if !tmp.Controls.IsZero() {
+		return errors.New("'controls' cannot be declared on the canvas: use the filter bar for filters and time ranges that apply to the whole canvas, or declare controls on a container, a tab or an item")
+	}
+	rows, err := p.parseCanvasRows(node, tmp.Rows, true, "", nil, &inlineComponentDefs)
 	if err != nil {
 		return err
+	}
+	if err := validateCanvasControlScopes(rows); err != nil {
+		return err
+	}
+
+	// Admin-managed canvases (e.g. personal canvases) can only use inline components for now.
+	if adminManaged, _ := strconv.ParseBool(tmp.Annotations["admin_managed"]); adminManaged {
+		inlineNames := make(map[string]bool, len(inlineComponentDefs))
+		for _, def := range inlineComponentDefs {
+			inlineNames[def.name] = true
+		}
+		for _, ref := range node.Refs {
+			if ref.Kind == ResourceKindComponent && !inlineNames[ref.Name] {
+				return fmt.Errorf("personal canvases cannot reference the component %q: only inline components are supported", ref.Name)
+			}
+		}
 	}
 
 	// Build and validate presets
@@ -230,6 +300,7 @@ func (p *Parser) parseCanvas(node *Node) error {
 	r.CanvasSpec.MaxWidth = tmp.MaxWidth
 	r.CanvasSpec.GapX = tmp.GapX
 	r.CanvasSpec.GapY = tmp.GapY
+	r.CanvasSpec.TextSize = tmp.TextSize
 	r.CanvasSpec.Theme = themeName
 	r.CanvasSpec.AllowCustomTimeRange = allowCustomTimeRange
 	r.CanvasSpec.TimeRanges = timeRanges
@@ -245,6 +316,7 @@ func (p *Parser) parseCanvas(node *Node) error {
 	r.CanvasSpec.SecurityRules = rules
 	r.CanvasSpec.PinnedFilters = tmp.Filters.Pinned
 	r.CanvasSpec.RequiredFilters = tmp.Filters.Required
+	r.CanvasSpec.SingleSelectFilters = tmp.Filters.SingleSelect
 	r.CanvasSpec.Annotations = tmp.Annotations
 	r.CanvasSpec.AiPrompts = aiPrompts
 
@@ -263,37 +335,71 @@ func (p *Parser) parseCanvas(node *Node) error {
 	return nil
 }
 
-// parseCanvasRows parses a list of canvas row entries. Each entry is either a plain row (items)
-// or a tab group (tabs). Tab groups are only allowed when allowTabs is true (the top level);
-// a tab's own rows are always plain. posPrefix disambiguates inline component names across tabs.
-func (p *Parser) parseCanvasRows(node *Node, rows []*canvasRowYAML, allowTabs bool, posPrefix string, inlineComponentDefs *[]*componentDef) ([]*runtimev1.CanvasRow, error) {
+// parseCanvasRows parses a list of canvas row entries.
+// Each entry is a plain row (items), a tab group (tabs) or a container (rows).
+// Tab groups and containers are only allowed when allowBlocks is true (the top level);
+// the rows of a tab or a container are always plain.
+// posPrefix disambiguates inline component names across tabs and containers.
+// conditions are the `if` conditions of the enclosing tab group and tab, or container, which inline components inherit.
+func (p *Parser) parseCanvasRows(node *Node, rows []*canvasRowYAML, allowBlocks bool, posPrefix string, conditions []string, inlineComponentDefs *[]*componentDef) ([]*runtimev1.CanvasRow, error) {
 	var out []*runtimev1.CanvasRow
-	// seenGroupNames tracks tab group names so each group has a unique URL key. Only populated at the top level.
-	seenGroupNames := make(map[string]bool)
+	// seenBlockNames tracks the names of tab groups and containers, which must be unique; a tab group's name is also its URL key.
+	// Only populated at the top level.
+	seenBlockNames := make(map[string]bool)
 	for i, row := range rows {
 		if row == nil {
 			return nil, fmt.Errorf("row at index %d is empty", i)
 		}
 
-		// Dispatch on whether this entry is a tab group. Presence of the `tabs:` key (even if empty)
-		// marks an entry as a group, so an empty `tabs: []` is rejected rather than silently treated as a row.
+		rowCondition, err := parseCondition(row.If)
+		if err != nil {
+			return nil, fmt.Errorf("invalid 'if' for row %d: %w", i, err)
+		}
+		rowConditions := appendCondition(conditions, rowCondition)
+
+		// Dispatch on the kind of entry. Presence of the `tabs:` or `rows:` key (even if empty) decides it:
+		// an empty `tabs: []` is rejected rather than silently treated as a row, while `rows: []` is an empty container.
+		if (len(row.Items) > 0 && (row.Tabs != nil || row.Rows != nil)) || (row.Tabs != nil && row.Rows != nil) {
+			return nil, fmt.Errorf("row %d cannot define more than one of 'items', 'tabs' and 'rows'", i)
+		}
 		if row.Tabs != nil {
-			if len(row.Items) > 0 {
-				return nil, fmt.Errorf("row %d cannot define both 'items' and 'tabs'", i)
+			if !allowBlocks {
+				return nil, fmt.Errorf("tab groups cannot be nested inside a tab or a container (row %d)", i)
 			}
-			if !allowTabs {
-				return nil, fmt.Errorf("tab groups cannot be nested inside a tab (row %d)", i)
+			if len(row.Controls) > 0 {
+				return nil, fmt.Errorf("tab group at row %d cannot declare 'controls': declare them on its tabs", i)
 			}
-			group, err := p.parseCanvasTabGroup(node, row, i, posPrefix, seenGroupNames, inlineComponentDefs)
+			if row.Frame {
+				return nil, fmt.Errorf("tab group at row %d cannot set 'frame': only containers can", i)
+			}
+			group, err := p.parseCanvasTabGroup(node, row, i, posPrefix, rowConditions, seenBlockNames, inlineComponentDefs)
 			if err != nil {
 				return nil, err
 			}
-			out = append(out, &runtimev1.CanvasRow{TabGroup: group})
+			out = append(out, &runtimev1.CanvasRow{TabGroup: group, ConditionExpression: rowCondition})
+			continue
+		}
+		if row.Rows != nil {
+			if !allowBlocks {
+				return nil, fmt.Errorf("containers cannot be nested inside a tab or another container (row %d)", i)
+			}
+			container, err := p.parseCanvasContainer(node, row, i, posPrefix, rowConditions, seenBlockNames, inlineComponentDefs)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, &runtimev1.CanvasRow{Container: container, ConditionExpression: rowCondition})
 			continue
 		}
 
 		var height *uint32
 		var heightUnit string
+		if len(row.Controls) > 0 {
+			return nil, fmt.Errorf("row %d cannot declare 'controls': declare them on a container, a tab or an item", i)
+		}
+		if row.Frame {
+			return nil, fmt.Errorf("row %d cannot set 'frame': only containers can", i)
+		}
+
 		if row.Height != nil {
 			v, u, err := parseItemSize(*row.Height)
 			if err != nil {
@@ -326,12 +432,60 @@ func (p *Parser) parseCanvasRows(node *Node, rows []*canvasRowYAML, allowTabs bo
 				widthUnit = u
 			}
 
+			itemCondition, err := parseCondition(item.If)
+			if err != nil {
+				return nil, fmt.Errorf("invalid 'if' for item %d in row %d: %w", j, i, err)
+			}
+
+			// Parse the item's name and viewer controls. The name is a segment of its controls' URL keys.
+			if item.Name != "" && !canvasControlNameRegex.MatchString(item.Name) {
+				return nil, fmt.Errorf("invalid name %q for item %d in row %d: must be a valid identifier", item.Name, j, i)
+			}
+			itemControls, err := parseCanvasControls(item.Controls, true)
+			if err != nil {
+				return nil, fmt.Errorf("invalid controls for item %d in row %d: %w", j, i, err)
+			}
+			if len(itemControls) > 0 && item.Name == "" {
+				return nil, fmt.Errorf("item %d in row %d declares controls and needs a 'name'", j, i)
+			}
+			ignoreAll, ignoreNames, err := parseIgnoreControls(&item.IgnoreControls)
+			if err != nil {
+				return nil, fmt.Errorf("invalid item %d in row %d: %w", j, i, err)
+			}
+
 			// Validate that exactly one of Component and InlineComponent are set
 			if item.Component == "" && len(item.InlineComponent) == 0 {
 				return nil, fmt.Errorf("item %d in row %d is missing a component definition", j, i)
 			}
 			if item.Component != "" && len(item.InlineComponent) > 0 {
 				return nil, fmt.Errorf("item %d in row %d has properties incompatible with 'component'", j, i)
+			}
+
+			// Validate and convert param bindings. Bindings are only valid for items that reference
+			// an externally defined component; inline components can hardcode values directly.
+			var params *structpb.Struct
+			if len(item.Params) > 0 {
+				if len(item.InlineComponent) > 0 {
+					return nil, fmt.Errorf("item %d in row %d cannot pass 'params' to an inline component", j, i)
+				}
+				for k, v := range item.Params {
+					if !componentParamNameRegex.MatchString(k) {
+						return nil, fmt.Errorf("invalid param name %q for item %d in row %d", k, j, i)
+					}
+					switch v.(type) {
+					case string, bool, int, int32, int64, uint, uint32, uint64, float32, float64:
+					default:
+						return nil, fmt.Errorf("invalid value for param %q for item %d in row %d: only scalar values are supported", k, j, i)
+					}
+				}
+				for _, name := range canvas.MetricsViewNamesFromBindings(item.Params) {
+					node.Refs = append(node.Refs, ResourceName{Kind: ResourceKindMetricsView, Name: name})
+				}
+				var err error
+				params, err = structpb.NewStruct(item.Params)
+				if err != nil {
+					return nil, fmt.Errorf("invalid params for item %d in row %d: %w", j, i, err)
+				}
 			}
 
 			// Parse inline component definition if present and assign into item.Component
@@ -342,25 +496,35 @@ func (p *Parser) parseCanvasRows(node *Node, rows []*canvasRowYAML, allowTabs bo
 					return nil, fmt.Errorf("invalid component for item %d in row %d: %w", j, i, err)
 				}
 
+				// The component inherits the conditions of the item and its ancestors, so it can't be read by viewers who can't see it.
+				def.spec.ConditionExpression = combineConditions(appendCondition(rowConditions, itemCondition))
+
 				item.Component = name
 				*inlineComponentDefs = append(*inlineComponentDefs, def)
 				definedInCanvs = true
 			}
 
 			items = append(items, &runtimev1.CanvasItem{
-				Component:       item.Component,
-				DefinedInCanvas: definedInCanvs,
-				Width:           width,
-				WidthUnit:       widthUnit,
+				Component:           item.Component,
+				DefinedInCanvas:     definedInCanvs,
+				Params:              params,
+				Width:               width,
+				WidthUnit:           widthUnit,
+				ConditionExpression: itemCondition,
+				Name:                item.Name,
+				Controls:            itemControls,
+				IgnoreAllControls:   ignoreAll,
+				IgnoreControls:      ignoreNames,
 			})
 
 			node.Refs = append(node.Refs, ResourceName{Kind: ResourceKindComponent, Name: item.Component})
 		}
 
 		out = append(out, &runtimev1.CanvasRow{
-			Height:     height,
-			HeightUnit: heightUnit,
-			Items:      items,
+			Height:              height,
+			HeightUnit:          heightUnit,
+			Items:               items,
+			ConditionExpression: rowCondition,
 		})
 	}
 
@@ -368,19 +532,16 @@ func (p *Parser) parseCanvasRows(node *Node, rows []*canvasRowYAML, allowTabs bo
 }
 
 // parseCanvasTabGroup parses a single tab group entry (a row with tabs).
-func (p *Parser) parseCanvasTabGroup(node *Node, row *canvasRowYAML, rowIdx int, posPrefix string, seenGroupNames map[string]bool, inlineComponentDefs *[]*componentDef) (*runtimev1.CanvasTabGroup, error) {
+// conditions are the `if` conditions of the group and its ancestors, which inline components inherit.
+func (p *Parser) parseCanvasTabGroup(node *Node, row *canvasRowYAML, rowIdx int, posPrefix string, conditions []string, seenBlockNames map[string]bool, inlineComponentDefs *[]*componentDef) (*runtimev1.CanvasTabGroup, error) {
 	if len(row.Tabs) == 0 {
 		return nil, fmt.Errorf("tab group at row %d must have at least one tab", rowIdx)
 	}
 
-	groupName := row.Name
-	if groupName == "" {
-		groupName = fmt.Sprintf("group-%d", rowIdx)
+	groupName, err := blockName(row.Name, "group", rowIdx, seenBlockNames)
+	if err != nil {
+		return nil, err
 	}
-	if seenGroupNames[groupName] {
-		return nil, fmt.Errorf("duplicate tab group name %q at row %d", groupName, rowIdx)
-	}
-	seenGroupNames[groupName] = true
 
 	var tabs []*runtimev1.CanvasTab
 	seenNames := make(map[string]bool, len(row.Tabs))
@@ -402,15 +563,27 @@ func (p *Parser) parseCanvasTabGroup(node *Node, row *canvasRowYAML, rowIdx int,
 		tabName := uniqueName(target, fmt.Sprintf("tab-%d", t), seenNames)
 		seenNames[tabName] = true
 
-		tabRows, err := p.parseCanvasRows(node, tab.Rows, false, fmt.Sprintf("%sg%d-t%d-", posPrefix, rowIdx, t), inlineComponentDefs)
+		tabCondition, err := parseCondition(tab.If)
+		if err != nil {
+			return nil, fmt.Errorf("invalid 'if' for tab %q in tab group at row %d: %w", tab.Label, rowIdx, err)
+		}
+
+		tabRows, err := p.parseCanvasRows(node, tab.Rows, false, fmt.Sprintf("%sg%d-t%d-", posPrefix, rowIdx, t), appendCondition(conditions, tabCondition), inlineComponentDefs)
 		if err != nil {
 			return nil, fmt.Errorf("invalid tab %q in tab group at row %d: %w", tab.Label, rowIdx, err)
 		}
 
+		tabControls, err := parseCanvasControls(tab.Controls, false)
+		if err != nil {
+			return nil, fmt.Errorf("invalid controls for tab %q in tab group at row %d: %w", tab.Label, rowIdx, err)
+		}
+
 		tabs = append(tabs, &runtimev1.CanvasTab{
-			Name:        tabName,
-			DisplayName: tab.Label,
-			Rows:        tabRows,
+			Controls:            tabControls,
+			Name:                tabName,
+			DisplayName:         tab.Label,
+			Rows:                tabRows,
+			ConditionExpression: tabCondition,
 		})
 	}
 
@@ -418,6 +591,45 @@ func (p *Parser) parseCanvasTabGroup(node *Node, row *canvasRowYAML, rowIdx int,
 		Name: groupName,
 		Tabs: tabs,
 	}, nil
+}
+
+// parseCanvasContainer parses a single container entry (a row with rows).
+// conditions are the `if` conditions of the container and its ancestors, which the rows inside and their inline components inherit.
+func (p *Parser) parseCanvasContainer(node *Node, row *canvasRowYAML, rowIdx int, posPrefix string, conditions []string, seenBlockNames map[string]bool, inlineComponentDefs *[]*componentDef) (*runtimev1.CanvasContainer, error) {
+	name, err := blockName(row.Name, "container", rowIdx, seenBlockNames)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := p.parseCanvasRows(node, row.Rows, false, fmt.Sprintf("%sc%d-", posPrefix, rowIdx), conditions, inlineComponentDefs)
+	if err != nil {
+		return nil, fmt.Errorf("invalid container %q at row %d: %w", name, rowIdx, err)
+	}
+
+	controls, err := parseCanvasControls(row.Controls, false)
+	if err != nil {
+		return nil, fmt.Errorf("invalid controls for container %q at row %d: %w", name, rowIdx, err)
+	}
+
+	return &runtimev1.CanvasContainer{
+		Name:     name,
+		Rows:     rows,
+		Controls: controls,
+		Frame:    row.Frame,
+	}, nil
+}
+
+// blockName returns the name of the tab group or container at the given row index: its name from the YAML, or "<kind>-<rowIdx>" by default.
+// Tab groups and containers share seen, so a name is unique across both kinds.
+func blockName(name, kind string, rowIdx int, seen map[string]bool) (string, error) {
+	if name == "" {
+		name = fmt.Sprintf("%s-%d", kind, rowIdx)
+	}
+	if seen[name] {
+		return "", fmt.Errorf("duplicate name %q at row %d: tab groups and containers must have unique names", name, rowIdx)
+	}
+	seen[name] = true
+	return name, nil
 }
 
 // uniqueName returns name if it is non-empty and unused, otherwise it derives a unique
@@ -437,8 +649,56 @@ func uniqueName(name, fallback string, seen map[string]bool) string {
 	}
 }
 
+// parseCondition validates the `if` condition of a canvas row, tab or item and returns it trimmed.
+// The condition uses the same templating and expression syntax as a security policy's `access`.
+// Conditions that reference custom user attributes can't be evaluated without a real user,
+// so for those only the template syntax is checked.
+func parseCondition(condition string) (string, error) {
+	condition = strings.TrimSpace(condition)
+	if condition == "" {
+		return "", nil
+	}
+	// Conditions are evaluated for viewers, so they can't reference project variables, which commonly hold secrets.
+	if TemplateReferencesVariables(condition) {
+		return "", errors.New(`"if" conditions can't access project variables (".env") or the full template data ("." or "$"); use ".user" attributes instead`)
+	}
+	resolved, err := ResolveTemplate(condition, validationTemplateData, false)
+	if err != nil {
+		return "", fmt.Errorf("templating is not valid: %w", err)
+	}
+	if strings.Contains(resolved, "<no value>") {
+		return condition, nil
+	}
+	if _, err := EvaluateBoolExpression(resolved); err != nil {
+		return "", fmt.Errorf("expression error: %w", err)
+	}
+	return condition, nil
+}
+
+// appendCondition returns conditions with condition appended, without modifying the provided slice.
+func appendCondition(conditions []string, condition string) []string {
+	if condition == "" {
+		return conditions
+	}
+	res := make([]string, 0, len(conditions)+1)
+	res = append(res, conditions...)
+	return append(res, condition)
+}
+
+// combineConditions combines templated boolean conditions with AND.
+func combineConditions(conditions []string) string {
+	switch len(conditions) {
+	case 0:
+		return ""
+	case 1:
+		return conditions[0]
+	default:
+		return "(" + strings.Join(conditions, ") AND (") + ")"
+	}
+}
+
 // parseCanvasInlineComponent parses an inline component definition in a canvas item.
-// posKey uniquely identifies the item's position in the canvas (including any tab path).
+// posKey uniquely identifies the item's position in the canvas (including any tab or container path).
 func (p *Parser) parseCanvasInlineComponent(canvasName, posKey string, props map[string]yaml.Node) (string, *componentDef, error) {
 	var n yaml.Node
 	err := n.Encode(props)
@@ -452,9 +712,14 @@ func (p *Parser) parseCanvasInlineComponent(canvasName, posKey string, props map
 		return "", nil, err
 	}
 
-	spec, refs, err := p.parseComponentYAML(tmp)
+	spec, refs, err := p.parseComponentYAML(tmp, true)
 	if err != nil {
 		return "", nil, err
+	}
+
+	// Param declarations only make sense on externally defined components, where canvas items can bind values to them.
+	if len(spec.Params) > 0 {
+		return "", nil, errors.New("inline components cannot declare params")
 	}
 
 	spec.DefinedInCanvas = true

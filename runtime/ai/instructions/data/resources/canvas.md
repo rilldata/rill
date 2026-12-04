@@ -36,6 +36,8 @@ filters:
     - product_category
   required:
     - customer_id      # Dashboard refuses to render until this filter has a value
+  single_select:
+    - customer_id      # Filter holds one value at a time
 
 # Optional time range presets
 time_ranges:
@@ -108,6 +110,8 @@ rows:
 - **`required`**: the dashboard refuses to render until every required filter has a value. Set a default value in `defaults.filters` to satisfy a required filter automatically; otherwise the user is prompted to pick one. Required filters are implicitly pinned — do not also list them under `pinned`.
 
 Use `required` for filters that are unsafe or meaningless to omit (e.g. tenant ID, customer scope, region when results would otherwise mix incompatible data).
+
+`filters.single_select` lists dimensions (not measures) whose filter holds one value at a time: picking a value replaces the current one, and the filter cannot exclude values or match on text. Combine it with `required` and a default in `defaults.filters` when the dashboard must always show exactly one value (e.g. one advertiser or one employee, when measures are wrong across several). It is a UI setting, not an access restriction.
 
 #### Default filters
 
@@ -193,7 +197,7 @@ rows:
 
 ### Tab groups
 
-A row entry can be a tab group instead of a plain row. A tab group has a `name` (URL key) and a list of `tabs`, each with a `label`, optional `name`, and its own `rows`. Only the active tab loads data. Allowed only at the top level, not nested inside a tab.
+A row entry can be a tab group instead of a plain row. A tab group has a `name` (URL key) and a list of `tabs`, each with a `label`, optional `name`, and its own `rows`. Only the active tab loads data. Allowed only at the top level, not nested inside a tab or a container.
 
 ```yaml
 rows:
@@ -210,6 +214,54 @@ rows:
               - width: 6
                 bar_chart: # ...
 ```
+
+### Containers
+
+A row entry can be a container instead of a plain row: a named list of `rows` that keeps related charts together, such as the charts of one story. Viewers see its rows as plain rows; a container has no title, border or other visual element. Allowed only at the top level, and holds plain rows only (no tab groups or other containers). A container's `if` hides everything inside it.
+
+```yaml
+rows:
+  - items: # ... plain row, unchanged
+  - name: revenue_story # container: an entry with `rows`
+    if: '{{ has "finance" .user.groups }}' # everything inside inherits it
+    rows:
+      - items:
+          - kpi_grid:
+              metrics_view: orders
+              measures: [revenue, margin]
+      - height: 320px
+        items:
+          - width: 8
+            line_chart: # ...
+          - width: 4
+            table: # ...
+  - name: deep_dives # tab group, unchanged
+    tabs: # ...
+```
+
+### Conditional content (`if`)
+
+Rows, tab groups, tabs, containers and items accept an optional `if` condition that shows the element only to viewers for whom it's true. It uses the same templating as security policies (`.user` attributes, Sprig functions) and renders to a boolean expression. An element shows only when its own condition and those of the rows, tab groups, tabs and containers that hold it are true.
+
+```yaml
+rows:
+  - if: '{{ has "finance" .user.groups }}' # row: finance group only
+    items:
+      - width: 8
+        line_chart: # ...
+      - width: 4
+        if: '{{ .user.admin }}' # item: admins only
+        table: # ...
+  - name: deep_dives
+    tabs:
+      - label: Premium
+        if: '{{ eq .user.plan "premium" }}' # tab: custom attribute, e.g. from an embed
+        rows: # ...
+```
+
+- Prefer comparisons inside the template (`{{ eq .user.plan "premium" }}`, `{{ has "finance" .user.groups }}`) over SQL comparisons of quoted values.
+- Built-in attributes (`name`, `email`, `domain`, `groups`, `admin`, `embed`) always resolve; referencing a missing custom attribute makes the condition false. Use `get .user "plan"` to treat a missing attribute as an empty string.
+- `if` controls what the dashboard shows, not data access. Use the metrics view's `security` to restrict data.
 
 ## Dashboard Composition Best Practices
 
@@ -264,6 +316,7 @@ markdown:
 - Use markdown for dashboard titles, section headers, and explanatory text
 - Add blank lines between markdown elements for proper rendering
 - Use `---` for horizontal rules to separate sections
+- To show live values in text, use `{{ metrics_sql "SELECT <measure> FROM <metrics_view>" }}` for one value, or `{{ range metrics_sql_rows "SELECT ... LIMIT 10" }}...{{ end }}` for rows, with `apply_formatting: true` to format measures. Write the query as a quoted string. Its metrics view becomes part of the canvas, so the filter bar and time range apply to it; never add a hidden widget just to bring a metrics view onto the canvas
 
 ### KPI Grid
 
@@ -282,7 +335,10 @@ kpi_grid:
     - percent_change  # Percentage change
     - previous        # Previous period value
   sparkline: right    # right, bottom, none
+  size: large         # small, medium (default), large, xlarge
 ```
+
+`size` scales each card's value, labels and spacing together. Use `large` or `xlarge` for one to three headline KPIs, and `small` to fit many KPIs into a compact row. Larger sizes fit fewer cards per row.
 
 **With dimension filters:**
 
@@ -854,6 +910,34 @@ pivot:
   hide_totals_col: false
 ```
 
+**With column widths, wrapping, and an initial sort:**
+
+Any entry of `measures`, `row_dimensions`, or `col_dimensions` can be an object with the field `name` plus overrides. In a pivot only measures and the first row dimension render a column of their own: a measure's `width` applies under every column-dimension value (as do `delta: { width }` and `percent_change: { width }` for its comparison columns), and `col_dimensions` entries accept only `name` and `label` (set widths on the measures instead).
+
+```yaml
+pivot:
+  metrics_view: sales_metrics
+  fit_to_width: true          # shrink unconfigured columns to fit instead of scrolling
+  wrap_headers: true          # wrap header labels over `wrap_lines` lines (default 2)
+  sort_by: total_revenue      # a measure (by row total) or a row dimension
+  sort_dir: desc
+  row_dimensions:
+    - name: region
+      width: 220
+      wrap: true
+    - product_category
+  col_dimensions:
+    - name: quarter
+      label: Quarter
+  measures:
+    - name: total_revenue
+      width: 120
+      format_preset: currency_usd
+    - name: order_count
+      format_d3: ".3s"
+      align: center
+```
+
 **Simple pivot (rows only):**
 
 ```yaml
@@ -886,6 +970,32 @@ table:
   hide_totals_row: false
 ```
 
+**With column widths, wrapping, and an initial sort:**
+
+Any entry of `columns` can be an object with the field `name` plus overrides: `width` (pixels; measures 60–300, dimensions 100–600), `wrap` (dimension columns), `align` (`left`, `center`, `right`), `label`, and for measures `format_preset` or `format_d3`, plus `delta: { width }` or `percent_change: { width }` for the comparison columns a metrics view measure gets while a time comparison is shown. Component-level `fit_to_width`, `wrap`, `wrap_headers`, `wrap_lines`, `sort_by`, and `sort_dir` apply to the whole table; `sort_comparison: delta` or `percent_change` sorts on a measure's comparison column while a time comparison is shown.
+
+```yaml
+table:
+  metrics_view: sales_metrics
+  title: "Product Performance"
+  fit_to_width: true
+  wrap: true
+  wrap_lines: 2
+  sort_by: total_revenue
+  sort_dir: desc
+  columns:
+    - name: product_name
+      width: 260
+      label: Product
+    - product_category
+    - name: total_revenue
+      width: 120
+      format_preset: currency_usd
+    - name: order_count
+      format_d3: ".3s"
+      align: center
+```
+
 **With dimension filters:**
 
 ```yaml
@@ -898,6 +1008,8 @@ table:
     - order_count
   dimension_filters: region IN ('North America')
 ```
+
+**Read-only:** clicking a cell or row header in a table or pivot filters the whole canvas by that row. Set `click_to_filter: false` when the table should not filter the other components, for example a detail table under charts that drive the filters.
 
 ### Image
 
@@ -915,6 +1027,19 @@ image:
 ### Custom Chart
 
 Build fully custom visualizations using Metrics SQL queries and Vega-Lite specifications. Use this when the built-in chart types are insufficient and you need complete control over the visualization.
+
+**Prefer a standalone component over an inline block.** Instead of embedding the `custom_chart` block in the canvas, create a `type: component` file under `viz/` that declares typed params, and reference it from the canvas item with `component: <name>` plus a `params:` map. This keeps canvas files small and makes the visualization reusable across dashboards. Note that component files describe charts with a chart spec under `spec` rather than with `vega_spec`, switching to `vega_spec` only when the chart spec cannot express the chart: the format below applies to inline blocks, and to a converted component with the addition of param templating. See the component resource instructions for the file format, param types, and templating conventions. Use an inline `custom_chart` block only for trivial one-off charts. Example reference:
+
+```yaml
+rows:
+  - items:
+      - component: measure_trend
+        params:
+          metrics_view: bids_metrics
+          measure: total_bids
+          time_dim: __time
+        width: 8
+```
 
 Custom charts use `metrics_sql` to query data from metrics views and `vega_spec` to define the Vega-Lite visualization. The data from each query is available in the Vega-Lite spec as named datasets: `query1`, `query2`, etc.
 
@@ -1287,6 +1412,24 @@ kpi_grid:
     - total_revenue
   dimension_filters: region IN ('North America')
   hide_local_filters: true
+```
+
+### Text Size
+
+Set `text_size` to make text larger or smaller. On the canvas (top level) it applies to every component; on a component it applies to that component and takes precedence. The values are `small`, `medium` (the default), `large` and `xlarge`. It scales chart axes, legends and data labels, table, pivot and leaderboard text, markdown, and component titles. KPI cards and map legends keep their size. Only set it when the user asks for larger or smaller text:
+
+```yaml
+type: canvas
+text_size: large # every component
+
+rows:
+  - items:
+      - table:
+          metrics_view: sales_metrics
+          text_size: medium # this table keeps the standard size
+          columns:
+            - region
+            - total_revenue
 ```
 
 ### Vega-Lite Configuration

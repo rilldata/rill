@@ -1,23 +1,62 @@
-import {
-  MAX_ROW_EXPANSION_LIMIT,
-  SHOW_MORE_BUTTON,
-} from "@rilldata/web-common/features/dashboards/pivot/pivot-constants";
+import { SHOW_MORE_BUTTON } from "@rilldata/web-common/features/dashboards/pivot/pivot-constants";
+import { type Readable, writable } from "svelte/store";
 import type { ColumnDef } from "tanstack-table-8-svelte-5";
 import {
   getFiltersForCell,
   getPivotConfigKey,
 } from "@rilldata/web-common/features/dashboards/pivot/pivot-utils";
 import { mergeFilters } from "./pivot-merge-filters";
+import { hasOnlyMeasureRows } from "./pivot-row-levels";
 import { reduceTableCellDataIntoRows } from "./pivot-table-transformations";
-import type { PivotDataRow, PivotDataStoreConfig, PivotFilter } from "./types";
+import type {
+  PivotColumnTruncation,
+  PivotDataRow,
+  PivotDataStoreConfig,
+  PivotFilter,
+} from "./types";
 
 export interface PivotDataCache {
-  expandedTableMap: Record<string, PivotDataRow[]>;
+  // Column truncation of the last assembled table, keyed by its config key.
+  columnTruncationMap: Record<string, PivotColumnTruncation | undefined>;
+  // The last table with its expanded rows filled in,
+  // for the config and row page it was built for.
+  expandedTable:
+    | { configKey: string; rowPage: number; data: PivotDataRow[] }
+    | undefined;
   lastPivotColumnDef: ColumnDef<PivotDataRow>[];
   lastPivotData: PivotDataRow[];
   lastProcessedConfigKey: string;
   lastProcessedRowPage: number;
   lastTotalColumns: number;
+  // The expanded rows the table has shown for the current config. When set,
+  // only these rows' children are queried; otherwise every expanded row's are.
+  shownRows: ShownRowsStore | undefined;
+}
+
+/**
+ * The keys of the expanded rows the table has shown. It notifies only when a
+ * row is shown for the first time, so scrolling over shown rows queries nothing.
+ */
+export interface ShownRowsStore extends Readable<Set<string>> {
+  add(keys: string[]): void;
+  // Forgets every row without notifying.
+  clear(): void;
+}
+
+function createShownRowsStore(): ShownRowsStore {
+  const keys = new Set<string>();
+  const { subscribe, set } = writable(keys);
+  return {
+    subscribe,
+    add(newKeys) {
+      const before = keys.size;
+      newKeys.forEach((key) => keys.add(key));
+      if (keys.size > before) set(keys);
+    },
+    clear() {
+      keys.clear();
+    },
+  };
 }
 
 export interface BasePivotDataResult {
@@ -32,14 +71,18 @@ export interface FinalPivotStateDetails {
   reachedEndForRowData: boolean;
 }
 
-export function createPivotDataCache(): PivotDataCache {
+export function createPivotDataCache(
+  queryShownRowsOnly = false,
+): PivotDataCache {
   return {
-    expandedTableMap: {},
+    columnTruncationMap: {},
+    expandedTable: undefined,
     lastPivotColumnDef: [],
     lastPivotData: [],
     lastProcessedConfigKey: "",
     lastProcessedRowPage: 0,
     lastTotalColumns: 0,
+    shownRows: queryShownRowsOnly ? createShownRowsStore() : undefined,
   };
 }
 
@@ -50,6 +93,9 @@ export function syncPivotCacheToConfig(
   if (configKey === cache.lastProcessedConfigKey) return;
   cache.lastProcessedRowPage = 0;
   cache.lastProcessedConfigKey = configKey;
+  // A new config starts with no rows shown. The table reports the rows in
+  // view again once it renders the new data, which notifies the store.
+  cache.shownRows?.clear();
 }
 
 export function getPivotSkeletonForPage(
@@ -87,16 +133,24 @@ export function assembleBasePivotData(args: {
     rowDimensionValues,
   } = args;
 
-  if (configKey in cache.expandedTableMap) {
+  const expandedTable = getCachedExpandedTable(
+    cache,
+    configKey,
+    config.pivot.rowPage,
+  );
+  if (expandedTable) {
     return {
       isCellDataEmpty: cellData.length === 0,
-      pivotData: cache.expandedTableMap[configKey],
+      pivotData: expandedTable,
       pivotSkeleton,
     };
   }
 
   let tableDataWithCells: PivotDataRow[];
-  if (config.isFlat) {
+  if (hasOnlyMeasureRows(config)) {
+    // The measure rows carry their cells already (see getMeasureRows)
+    tableDataWithCells = pivotSkeleton;
+  } else if (config.isFlat) {
     tableDataWithCells = assembleFlatPivotRows(config, cache, cellData);
   } else {
     tableDataWithCells = reduceTableCellDataIntoRows(
@@ -129,14 +183,31 @@ function assembleFlatPivotRows(
   return cellData;
 }
 
+/**
+ * The cached expanded table, if it was built for this config and row page.
+ * The row page matters as well as the config:
+ * the next page adds top-level rows that a table cached for an earlier page lacks.
+ */
+export function getCachedExpandedTable(
+  cache: PivotDataCache,
+  configKey: string,
+  rowPage: number,
+) {
+  const table = cache.expandedTable;
+  return table?.configKey === configKey && table.rowPage === rowPage
+    ? table.data
+    : undefined;
+}
+
 export function cacheExpandedPivotData(
   cache: PivotDataCache,
   config: PivotDataStoreConfig,
   tableDataExpanded: PivotDataRow[],
 ) {
-  const key = getPivotConfigKey(config);
-  cache.expandedTableMap = {
-    [key]: tableDataExpanded,
+  cache.expandedTable = {
+    configKey: getPivotConfigKey(config),
+    rowPage: config.pivot.rowPage,
+    data: tableDataExpanded,
   };
 }
 
@@ -165,6 +236,7 @@ export function buildFinalPivotStateDetails(args: {
     anchorDimension,
     config.pivot.outermostRowLimit ?? config.pivot.rowLimit,
     hasMoreRows,
+    rowOffset + rowDimensionValues.length,
   );
 
   const activeCellFilters = getActiveCellFilters(
@@ -185,16 +257,23 @@ export function buildFinalPivotStateDetails(args: {
   };
 }
 
+/**
+ * Add a "Show more" row once the rows reach the limit and more are left.
+ * Past the last limit step the row only notes that the rest is left out.
+ * A limit above the page size fills over several pages, and the earlier pages
+ * also report more rows, so the row waits for the limit to be reached.
+ */
 function addOutermostShowMoreRow(
   data: PivotDataRow[],
   anchorDimension: string,
   effectiveOutermostLimit: number | undefined,
   hasMoreRows: boolean,
+  loadedRows: number,
 ) {
   if (
     !hasMoreRows ||
     !effectiveOutermostLimit ||
-    effectiveOutermostLimit >= MAX_ROW_EXPANSION_LIMIT
+    loadedRows < effectiveOutermostLimit
   ) {
     return data;
   }
@@ -241,6 +320,8 @@ function getReachedEndForRowData(
 ) {
   const rowPage = config.pivot.rowPage;
   if (config.isFlat) return isCellDataEmpty && rowPage > 1;
+  // The measure rows are the whole table
+  if (hasOnlyMeasureRows(config)) return true;
 
   const rowLimit = config.pivot.rowLimit;
   if (rowLimit !== undefined) {
@@ -253,6 +334,8 @@ export function updatePivotDataCache(
   cache: PivotDataCache,
   args: {
     columnDef: ColumnDef<PivotDataRow>[];
+    columnTruncation: PivotColumnTruncation | undefined;
+    configKey: string;
     data: PivotDataRow[];
     rowPage: number;
     totalColumns: number;
@@ -261,5 +344,6 @@ export function updatePivotDataCache(
   cache.lastPivotData = args.data;
   cache.lastProcessedRowPage = args.rowPage;
   cache.lastPivotColumnDef = args.columnDef;
+  cache.columnTruncationMap = { [args.configKey]: args.columnTruncation };
   cache.lastTotalColumns = args.totalColumns;
 }

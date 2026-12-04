@@ -7,9 +7,10 @@
  * (the main conversation), not tool call UI.
  */
 
-import type { V1Message } from "@rilldata/web-common/runtime-client";
+import type { Message } from "@rilldata/web-common/proto/gen/rill/runtime/v1/api_pb";
 import { MessageContentType, ToolName } from "../../types";
 import { createChartBlock, type ChartBlock } from "../chart/chart-block";
+import type { McpAuthRequiredBlock } from "../mcp-auth-required/mcp-auth-required-block";
 import {
   createFileDiffBlock,
   type FileDiffBlock,
@@ -25,6 +26,12 @@ import {
   type SimpleToolCall,
 } from "@rilldata/web-common/features/chat/core/messages/simple-tool-call/simple-tool-call.ts";
 import { isCurrentActivePage } from "@rilldata/web-common/features/file-explorer/utils.ts";
+import {
+  createMemoryUpdateBlock,
+  type MemoryUpdateBlock,
+} from "@rilldata/web-common/features/chat/memory/memory-update-block";
+import { invalidateAIMemories } from "@rilldata/web-common/features/chat/memory/memory-store";
+import { clickUIAction } from "../../ui-actions";
 
 // =============================================================================
 // RENDER MODES
@@ -43,7 +50,12 @@ export type ToolRenderMode = "inline" | "block" | "hidden";
 // =============================================================================
 
 /** Block types that can be created by tools */
-export type ToolBlockType = ChartBlock | FileDiffBlock | SimpleToolCall;
+export type ToolBlockType =
+  | ChartBlock
+  | FileDiffBlock
+  | SimpleToolCall
+  | MemoryUpdateBlock
+  | McpAuthRequiredBlock;
 
 /**
  * Configuration for a tool's rendering behavior.
@@ -55,15 +67,16 @@ export interface ToolConfig {
    * Receives the tool call message and its result message (if available).
    */
   createBlock?: (
-    callMessage: V1Message,
-    resultMessage: V1Message | undefined,
+    callMessage: Message,
+    resultMessage: Message | undefined,
   ) => ToolBlockType | null;
 
   /** Used to process any UI action or side effects from tool calls. */
-  onCall?: (callMessage: V1Message) => void;
+  onCall?: (callMessage: Message) => void;
   onResult?: (
-    callMessage: V1Message | undefined,
-    resultMessage: V1Message,
+    callMessage: Message | undefined,
+    resultMessage: Message,
+    instanceId: string,
   ) => void;
 }
 
@@ -111,6 +124,18 @@ const TOOL_CONFIGS: Partial<Record<string, ToolConfig>> = {
     createBlock: createSimpleTooCall,
     onCall: handleNavigateToolCall,
   },
+  [ToolName.CLICK_UI]: {
+    renderMode: "block",
+    createBlock: createSimpleTooCall,
+    onResult: handleClickUIToolResult,
+  },
+
+  // Memory: render as a "Memory updated" notice and refresh the memory list when the call completes
+  [ToolName.UPDATE_MEMORY]: {
+    renderMode: "block",
+    createBlock: createMemoryUpdateBlock,
+    onResult: handleMemoryToolResult,
+  },
 
   // All other tools default to "inline" (shown in thinking blocks)
 };
@@ -135,7 +160,7 @@ export function isHiddenTool(toolName: string | undefined): boolean {
   return getToolConfig(toolName).renderMode === "hidden";
 }
 
-function handleNavigateToolCall(callMessage: V1Message) {
+function handleNavigateToolCall(callMessage: Message) {
   if (!callMessage.contentData) return;
   try {
     const content = JSON.parse(callMessage.contentData);
@@ -149,14 +174,38 @@ function handleNavigateToolCall(callMessage: V1Message) {
   }
 }
 
+function handleClickUIToolResult(
+  callMessage: Message | undefined,
+  resultMessage: Message,
+) {
+  if (
+    !callMessage?.contentData ||
+    resultMessage.contentType === MessageContentType.ERROR
+  )
+    return;
+  try {
+    const content = JSON.parse(callMessage.contentData) as {
+      action_id?: string;
+    };
+    if (!content.action_id) return;
+    if (!clickUIAction(content.action_id)) {
+      console.warn(
+        `[AI UI action] Action is no longer uniquely available: ${content.action_id}`,
+      );
+    }
+  } catch (err) {
+    console.error(err);
+  }
+}
+
 /**
  * If a file is successfully removed and the removed file was the active page, navigate to the home page.
  * @param callMessage
  * @param resultMessage
  */
 function handleWriteFilesToolResult(
-  callMessage: V1Message,
-  resultMessage: V1Message,
+  callMessage: Message,
+  resultMessage: Message,
 ) {
   if (
     !callMessage.contentData ||
@@ -173,4 +222,12 @@ function handleWriteFilesToolResult(
   } catch (err) {
     console.error(err);
   }
+}
+
+function handleMemoryToolResult(
+  _callMessage: Message | undefined,
+  _resultMessage: Message,
+  instanceId: string,
+) {
+  void invalidateAIMemories(instanceId);
 }

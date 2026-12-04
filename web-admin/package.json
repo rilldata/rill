@@ -3,8 +3,8 @@
   "private": true,
   "version": "0.0.0",
   "scripts": {
-    "dev": "vite dev",
-    "build": "npm run generate:sveltekit -w web-common && vite build && cp _redirects build",
+    "dev": "npm run generate:map-boundaries -w web-common && vite dev",
+    "build": "npm run generate:sveltekit -w web-common && npm run generate:map-boundaries -w web-common && vite build && cp _redirects build",
     "preview": "vite preview",
     "test": "playwright test",
     "test:unit": "vitest run",
@@ -12,6 +12,7 @@
     "test:setup": "E2E_NO_TEARDOWN=true playwright test --project=setup",
     "test:dev": "E2E_NO_SETUP_OR_TEARDOWN=true playwright test --project=e2e",
     "test:teardown": "playwright test --project=teardown",
+    "test:embed-host": "tsx tests/embed-host/server.ts",
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
     "check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
     "lint": "prettier --check . && eslint .",

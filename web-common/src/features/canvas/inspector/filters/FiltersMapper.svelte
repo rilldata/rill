@@ -15,22 +15,18 @@
 
   export let component: BaseCanvasComponent;
 
-  $: ({
-    specStore,
-    type,
-    localExpressionFilters,
-    parent: { name: canvasName },
-    timeAndFilterStore,
-  } = component);
+  $: ({ specStore, type, localExpressionFilters, timeAndFilterStore } =
+    component);
 
   $: localParamValues = $specStore;
 
   $: inputParams = component.inputParams().filter;
 
-  $: metricsView =
+  $: metricsView = (
     "metrics_view" in localParamValues
       ? (localParamValues.metrics_view ?? null)
-      : null;
+      : null
+  ) as string | null;
 
   $: excludedDimensions =
     type === "leaderboard"
@@ -69,9 +65,7 @@
       {#if config.type === "time_filters"}
         {#if hasTimeSeries}
           <TimeFiltersInput
-            {canvasName}
             id={key}
-            {metricsView}
             {component}
             showComparison={config?.meta?.hasComparison}
             showGrain={config?.meta?.hasGrain}

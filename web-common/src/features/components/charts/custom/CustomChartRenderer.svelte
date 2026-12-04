@@ -2,11 +2,13 @@
   import type { PartialMessage, Struct } from "@bufbuild/protobuf";
   import FieldSwitcher from "@rilldata/web-common/components/forms/FieldSwitcher.svelte";
   import PreviewTable from "@rilldata/web-common/components/preview-table/PreviewTable.svelte";
+  import { scaleVegaText } from "@rilldata/web-common/components/vega/text-scale";
   import { getRillTheme } from "@rilldata/web-common/components/vega/vega-config";
   import VegaLiteRenderer from "@rilldata/web-common/components/vega/VegaLiteRenderer.svelte";
   import type { VirtualizedTableColumns } from "@rilldata/web-common/components/virtualized-table/types";
   import ComponentError from "@rilldata/web-common/features/components/ComponentError.svelte";
   import ReconcilingSpinner from "@rilldata/web-common/features/entity-management/ReconcilingSpinner.svelte";
+  import { getThemeChartFont } from "@rilldata/web-common/features/themes/theme-font";
   import {
     createRuntimeServiceQueryResolver,
     type V1Expression,
@@ -15,7 +17,8 @@
   import { useRuntimeClient } from "@rilldata/web-common/runtime-client/v2";
   import type { View, VisualizationSpec } from "svelte-vega";
   import { derived, get } from "svelte/store";
-  import { convertV1ExpressionToMapstructure } from "./expression-utils";
+  import { metricsSQLFilterProperties } from "./expression-utils";
+  import type { CustomChartExportResult } from "@rilldata/web-common/features/exports/xlsx/payload";
 
   export let spec: string | undefined = undefined;
   export let metricsSQL: string[] = [];
@@ -24,9 +27,18 @@
   export let timeRange: V1TimeRange | undefined = undefined;
   export let showDataTable = false;
   export let name: string = "Custom Chart";
+  // Multiplier for every font size in the chart, the spec's own included.
+  export let textScale = 1;
   export let onMetaChange:
     | ((meta: Record<string, unknown> | undefined) => void)
     | undefined = undefined;
+  // Reports the rows and schema of every query once they have all loaded
+  // (undefined until then), for the canvas workbook export.
+  export let onResults:
+    | ((results: CustomChartExportResult[] | undefined) => void)
+    | undefined = undefined;
+
+  const chartFont = getThemeChartFont();
 
   const viewOptions = ["Chart", "Data"];
 
@@ -42,8 +54,11 @@
   // Create a unique key that includes whereFilter and timeRange to ensure queries are invalidated when they change
   $: filterKey = JSON.stringify({ whereFilter, timeRange });
 
-  // Only enable queries when the time range has resolved
-  $: hasValidTimeRange = !!timeRange?.start && !!timeRange?.end;
+  // Only enable queries when the time range has resolved. When no timeRange is
+  // provided at all (e.g. standalone component preview, outside a canvas), queries
+  // run unfiltered instead of waiting for one.
+  $: hasValidTimeRange =
+    timeRange === undefined || (!!timeRange?.start && !!timeRange?.end);
 
   // Create queries that are reactive to whereFilter changes
   $: dataQueries = metricsSQL.map((sql, index) =>
@@ -53,13 +68,7 @@
         resolver: "metrics_sql",
         resolverProperties: {
           sql,
-          ...(whereFilter?.cond?.exprs?.length
-            ? {
-                additional_where:
-                  convertV1ExpressionToMapstructure(whereFilter),
-              }
-            : {}),
-          ...(timeRange ? { additional_time_range: timeRange } : {}),
+          ...metricsSQLFilterProperties(whereFilter, timeRange),
         } as unknown as PartialMessage<Struct>,
       },
       {
@@ -120,6 +129,15 @@
 
   $: queryError = $combinedResults.find((r) => r.error)?.error;
 
+  $: onResults?.(
+    $combinedResults.length && $combinedResults.every((r) => r.isSuccess)
+      ? $combinedResults.map((r) => ({
+          data: r.data as Record<string, unknown>[] | undefined,
+          schema: r.tableSchema,
+        }))
+      : undefined,
+  );
+
   $: isLoading = $combinedResults.some((r) => r.isLoading);
 
   // Table data for the selected query
@@ -160,9 +178,12 @@
         {:else if rows && parsedSpec}
           <VegaLiteRenderer
             {renderer}
-            spec={parsedSpec}
+            spec={scaleVegaText(parsedSpec, textScale)}
             canvasDashboard
-            config={getRillTheme(true)}
+            config={getRillTheme(true, undefined, {
+              fontFamily: $chartFont,
+              textScale,
+            })}
             data={vegaData}
             bind:viewVL
           />

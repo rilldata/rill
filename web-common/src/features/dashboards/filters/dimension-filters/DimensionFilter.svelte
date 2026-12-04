@@ -28,8 +28,8 @@
   import {
     createDimensionSearchCountQuery,
     createDimensionSearchQuery,
+    type DimensionSearchContext,
   } from "./queries.svelte.ts";
-  import type { ExpressionFilterManager } from "../ExpressionFilterManager.svelte.ts";
   import { onMount } from "svelte";
   import type { YAMLConfigProvider } from "@rilldata/web-common/features/dashboards/providers/YAMLConfigProvider.svelte.ts";
   import {
@@ -52,9 +52,17 @@
     side = "bottom",
     isUrlTooLongAfterInListFilter = () => false,
   }: {
-    manager: ExpressionFilterManager;
+    // The filter bar's manager, or what stands in for it where the chip is used on its own.
+    manager: DimensionSearchContext;
     dimensionManager: DimensionFilterManager;
-    yamlConfigProvider: YAMLConfigProvider;
+    yamlConfigProvider: Pick<
+      YAMLConfigProvider,
+      | "editable"
+      | "isPinnedFilter"
+      | "isRequiredFilter"
+      | "togglePinnedFilter"
+      | "toggleRequiredFilter"
+    >;
     openOnMount?: boolean;
     timeStart?: string | undefined;
     timeEnd?: string | undefined;
@@ -74,12 +82,14 @@
   const client = useRuntimeClient();
 
   let pinned = $derived(
-    Boolean(yamlConfigProvider.pinnedFilters[dimensionManager.name]),
+    yamlConfigProvider.isPinnedFilter(dimensionManager.name),
   );
   let required = $derived(
-    Boolean(yamlConfigProvider.requiredFilters[dimensionManager.name]),
+    yamlConfigProvider.isRequiredFilter(dimensionManager.name),
   );
   let missingRequired = $derived(Boolean(required && !dimensionManager.expr));
+  // A single-select filter has no modes, exclude or select all: picking a value applies it.
+  let singleSelect = $derived(dimensionManager.isSingleSelect());
 
   // Pinned and required are edited locally and only persisted once the dropdown closes.
   // svelte-ignore state_referenced_locally
@@ -354,7 +364,21 @@
     }
   }
 
+  // Pinned and required chips have no remove button, so the picker is how a viewer clears just this filter.
+  function onClear() {
+    persistPinnedAndRequired();
+    proxyDimensionManager.clear();
+    dimensionManager.clear();
+    open = false;
+  }
+
   function handleItemClick(value: string) {
+    if (singleSelect) {
+      // Picking the applied value again keeps it, since a single-select filter is cleared with the chip's remove button.
+      proxyDimensionManager.setSelectedValues([value], false);
+      onApply();
+      return;
+    }
     proxyDimensionManager.toggleValue(value, false);
   }
 
@@ -432,6 +456,8 @@
             </TooltipTitle>
             {#if missingRequired}
               {m.dashboard_filter_required_set_value()}
+            {:else if singleSelect}
+              {m.filter_single_select_chip_tooltip()}
             {:else}
               {m.filter_dimension_chip_tooltip()}
             {/if}
@@ -468,11 +494,13 @@
         </div>
       {/if}
       <div class="flex flex-row">
-        <DimensionFilterModeSelector
-          bind:mode={proxyDimensionManager.mode}
-          onModeChange={handleModeChange}
-          size="md"
-        />
+        {#if !singleSelect}
+          <DimensionFilterModeSelector
+            bind:mode={proxyDimensionManager.mode}
+            onModeChange={handleModeChange}
+            size="md"
+          />
+        {/if}
         <Search
           bind:value={curSearchText}
           label={m.filter_dimension_search_list_aria({
@@ -482,7 +510,7 @@
           retainValueOnMount
           placeholder={searchPlaceholder}
           onSubmit={onApply}
-          forcedInputStyle="rounded-l-none"
+          forcedInputStyle={singleSelect ? "" : "rounded-l-none"}
           multiline
         />
       </div>
@@ -610,6 +638,9 @@
       onToggleExcludeMode={handleToggleExcludeMode}
       {onToggleSelectAll}
       {onApply}
+      {singleSelect}
+      hasValue={dimensionManager.selectedValues.length > 0}
+      {onClear}
     />
   </DropdownMenu.Content>
 </DropdownMenu.Root>

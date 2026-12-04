@@ -31,6 +31,7 @@ import {
 import { withEphemeralMeasures } from "../ephemeral-measures";
 import {
   canQueryWithTimeRange,
+  combineChartDataQuery,
   getFilterWithNullHandling,
 } from "../query-util";
 import {
@@ -39,6 +40,7 @@ import {
   TOTAL_DOMAIN_KEY,
   type LabelsConfig,
 } from "./constants";
+import { NewestQuery } from "../newest-query";
 
 export type CircularChartSpec = {
   metrics_view: string;
@@ -70,6 +72,7 @@ export class CircularChartProvider {
   otherValue: number | undefined = undefined;
 
   combinedWhere: Writable<V1Expression | undefined> = writable(undefined);
+  private readonly newestQuery = new NewestQuery();
   isTruncated: Writable<boolean> = writable(false);
 
   constructor(
@@ -90,6 +93,7 @@ export class CircularChartProvider {
   ): ChartDataQuery {
     const visibleStore = visible ?? readable(true);
     const config = get(this.spec);
+    const isNewest = this.newestQuery.next();
 
     let measures: V1MetricsViewAggregationMeasure[] = [];
     let dimensions: V1MetricsViewAggregationDimension[] = [];
@@ -266,31 +270,48 @@ export class CircularChartProvider {
 
         let combinedWhere = where;
         let topColorValues: string[] = [];
+        // Whether the chart leaves out values past its limit. Unknown while the top values load.
+        let truncated: boolean | undefined = !colorDimensionName
+          ? false
+          : undefined;
 
         // Apply topN filter for color dimension
         if (Array.isArray(config.color?.sort)) {
           topColorValues = config.color.sort;
-          this.isTruncated.set(false);
+          truncated = false;
         } else if (topNColorData && colorDimensionName) {
           // topN was queried with limit+1; if we got the extra row back,
           // there are more values than the limit and the chart is truncated
-          this.isTruncated.set(topNColorData.length > limit);
+          truncated = topNColorData.length > limit;
           topColorValues = topNColorData
             .slice(0, limit)
             .map((d) => d[colorDimensionName] as string);
         }
 
-        if (colorDimensionName) {
-          this.customColorValues = topColorValues;
-          const filterForTopColorValues = createInExpression(
-            colorDimensionName,
-            topColorValues,
-          );
-          combinedWhere = mergeFilters(where, filterForTopColorValues);
+        // What the chart shows, from the newest query only. A spec without a color field has no
+        // values of one, and nothing truncated.
+        if (isNewest()) {
+          if (truncated !== undefined) this.isTruncated.set(truncated);
+          this.customColorValues = colorDimensionName ? topColorValues : [];
         }
 
-        // Store combinedWhere for use in BaseChart
-        this.combinedWhere.set(combinedWhere);
+        if (colorDimensionName) {
+          if (topColorValues.length > 0) {
+            const filterForTopColorValues = createInExpression(
+              colorDimensionName,
+              topColorValues,
+            );
+            combinedWhere = mergeFilters(where, filterForTopColorValues);
+          } else {
+            // The top-N query found no values to narrow to, so the data query
+            // takes that query's own filter and finds none either. An `IN` with
+            // no values is never sent: the runtime rejects it.
+            combinedWhere = getFilterWithNullHandling(where, config.color);
+          }
+        }
+
+        // Store combinedWhere for use in BaseChart, from the newest query only.
+        if (isNewest()) this.combinedWhere.set(combinedWhere);
 
         const queryOptions = getQueryServiceMetricsViewAggregationQueryOptions(
           client,
@@ -311,18 +332,21 @@ export class CircularChartProvider {
           },
         );
 
-        if (config.measure?.field) {
-          this.totalsValue = $totalQuery?.data?.data?.[0]?.[
-            config.measure?.field
-          ] as number;
+        // The totals, from the newest query only.
+        if (isNewest()) {
+          if (config.measure?.field) {
+            this.totalsValue = $totalQuery?.data?.data?.[0]?.[
+              config.measure?.field
+            ] as number;
 
-          const otherRaw = $otherQuery?.data?.data?.[0]?.[
-            config.measure?.field
-          ] as number | null | undefined;
-          this.otherValue =
-            showOther && typeof otherRaw === "number" ? otherRaw : undefined;
-        } else {
-          this.otherValue = undefined;
+            const otherRaw = $otherQuery?.data?.data?.[0]?.[
+              config.measure?.field
+            ] as number | null | undefined;
+            this.otherValue =
+              showOther && typeof otherRaw === "number" ? otherRaw : undefined;
+          } else {
+            this.otherValue = undefined;
+          }
         }
 
         return queryOptions;
@@ -330,7 +354,39 @@ export class CircularChartProvider {
     );
 
     const query = createQuery(queryOptionsStore);
-    return query;
+    const chartDataQuery = combineChartDataQuery(
+      query,
+      [topNColorQuery],
+      visibleStore,
+    );
+    if (!showOther || !colorDimensionName || !config.measure?.field) {
+      return chartDataQuery;
+    }
+    const measureName = config.measure.field;
+
+    // The "Other" slice is one more row of the chart's dataset. Writing it into
+    // the spec as inline data instead would replace the spec's named
+    // `metrics-view` source, which is how the renderer feeds the view its rows
+    // (see `VegaLiteRenderer`). `otherValue` is set while `queryOptionsStore`
+    // runs, and the query store re-emits on every options change, so this
+    // re-derives once the "Other" query resolves.
+    return derived(chartDataQuery, ($chartDataQuery) => {
+      const rows = $chartDataQuery.data?.data;
+      if (this.otherValue === undefined || !rows) return $chartDataQuery;
+      return {
+        ...$chartDataQuery,
+        data: {
+          ...$chartDataQuery.data,
+          data: [
+            ...rows,
+            {
+              [colorDimensionName]: OTHER_VALUE,
+              [measureName]: this.otherValue,
+            },
+          ],
+        },
+      };
+    });
   }
 
   private getColorSort(

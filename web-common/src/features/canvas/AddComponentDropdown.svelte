@@ -4,12 +4,18 @@
     CHART_CONFIG,
     VISIBLE_CHART_TYPES,
   } from "@rilldata/web-common/features/components/charts/config";
+  import {
+    ResourceKind,
+    useFilteredResources,
+  } from "@rilldata/web-common/features/entity-management/resource-selectors";
   import { featureFlags } from "@rilldata/web-common/features/feature-flags";
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
-  import { Layers, Plus, PlusCircle } from "lucide-svelte";
+  import { useRuntimeClient } from "@rilldata/web-common/runtime-client/v2";
+  import { BoxSelect, Layers, Plus, PlusCircle } from "lucide-svelte";
   import type { ComponentType, SvelteComponent } from "svelte";
   import type { ChartType } from "../components/charts/types";
   import type { CanvasComponentType } from "./components/types";
+  import type { BlockKind } from "./stores/block-edit";
   import BigNumberIcon from "./icons/BigNumberIcon.svelte";
   import ChartIcon from "./icons/ChartIcon.svelte";
   import LeaderboardIcon from "./icons/LeaderboardIcon.svelte";
@@ -42,13 +48,31 @@
   export let rowIndex: number | undefined = undefined;
   export let columnIndex: number | undefined = undefined;
   export let onItemClick: (type: CanvasComponentType) => void;
+  // When provided (and the customComponents flag is on), the menu lists the project's
+  // standalone components (custom viz) so they can be added as references.
+  export let onAddComponentRef: ((componentName: string) => void) | undefined =
+    undefined;
   export let onMouseEnter: () => void = () => {};
   export let onOpenChange: (isOpen: boolean) => void = () => {};
-  // When provided, the menu offers "Tab group" as a final item. Only passed at the
-  // top level (tab groups cannot be nested inside a tab or a column).
-  export let onAddTabGroup: (() => void) | undefined = undefined;
+  // When provided, the menu ends with the blocks that can be added here: "Tab group" and
+  // "Container". Only passed at the top level (blocks cannot be nested inside a tab, a
+  // container or a column).
+  export let onAddBlock: ((kind: BlockKind) => void) | undefined = undefined;
 
-  const { customCharts } = featureFlags;
+  const { customCharts, customComponents } = featureFlags;
+
+  const client = useRuntimeClient();
+
+  $: componentsQuery = useFilteredResources(client, ResourceKind.Component);
+  // Standalone (custom viz) components only: inline canvas components are excluded.
+  $: customVizComponents = ($componentsQuery?.data ?? []).filter(
+    (res) =>
+      !res.component?.spec?.definedInCanvas &&
+      (res.component?.state?.validSpec?.renderer ??
+        res.component?.spec?.renderer) === "custom_chart" &&
+      !!res.meta?.name?.name &&
+      !res.meta.name.name.includes("--component-"),
+  );
 
   const ADD_DROPDOWN_CHART_TYPES = VISIBLE_CHART_TYPES.filter((type) => {
     return type !== "stacked_bar" && type !== "stacked_bar_normalized";
@@ -164,14 +188,46 @@
         {/if}
       {/each}
 
-      {#if onAddTabGroup}
+      {#if $customComponents && onAddComponentRef}
+        <DropdownMenu.Separator />
+        <DropdownMenu.Sub>
+          <DropdownMenu.SubTrigger class="flex flex-row gap-x-2">
+            <ChartIcon />
+            {m.canvas_your_components()}
+          </DropdownMenu.SubTrigger>
+          <DropdownMenu.SubContent class="min-w-[160px]">
+            {#each customVizComponents as res (res.meta?.name?.name)}
+              <DropdownMenu.Item
+                class="flex flex-row gap-x-2 text-fg-primary"
+                onclick={() => onAddComponentRef?.(res.meta?.name?.name ?? "")}
+              >
+                <ChartIcon />
+                {res.component?.spec?.displayName || res.meta?.name?.name}
+              </DropdownMenu.Item>
+            {:else}
+              <div class="px-2 py-1.5 text-xs text-fg-secondary">
+                {m.canvas_no_components_yet()}
+              </div>
+            {/each}
+          </DropdownMenu.SubContent>
+        </DropdownMenu.Sub>
+      {/if}
+
+      {#if onAddBlock}
         <DropdownMenu.Separator />
         <DropdownMenu.Item
           class="flex flex-row gap-x-2 text-fg-primary"
-          onclick={() => onAddTabGroup?.()}
+          onclick={() => onAddBlock?.("tab-group")}
         >
           <Layers size="16px" />
           {m.canvas_tab_group()}
+        </DropdownMenu.Item>
+        <DropdownMenu.Item
+          class="flex flex-row gap-x-2 text-fg-primary"
+          onclick={() => onAddBlock?.("container")}
+        >
+          <BoxSelect size="16px" />
+          {m.canvas_container()}
         </DropdownMenu.Item>
       {/if}
     </div>

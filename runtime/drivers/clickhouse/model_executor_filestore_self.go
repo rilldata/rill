@@ -101,10 +101,11 @@ func (e *fileStoreToSelfExecutor) Execute(ctx context.Context, opts *drivers.Mod
 	}
 
 	// get the fileStore path
-	localPaths, err := from.FilePaths(ctx, inputPropsMap)
+	localPaths, release, err := from.FilePaths(ctx, inputPropsMap)
 	if err != nil {
 		return nil, err
 	}
+	defer release()
 	if len(localPaths) == 0 {
 		return nil, fmt.Errorf("no files to ingest")
 	}
@@ -270,8 +271,13 @@ func containsAny(s string, targets []string) bool {
 	return false
 }
 
+// convertToStatementParamsStr returns a DuckDB list literal of the paths.
 func convertToStatementParamsStr(paths []string) string {
-	return fmt.Sprintf("['%s']", strings.Join(paths, "','"))
+	quoted := make([]string, len(paths))
+	for i, p := range paths {
+		quoted[i] = drivers.EscapeStringValue(p)
+	}
+	return fmt.Sprintf("[%s]", strings.Join(quoted, ", "))
 }
 
 func typeFromDuckDBType(typ string) string {
@@ -296,7 +302,7 @@ func typeFromDuckDBType(typ string) string {
 }
 
 func fileExtToFormat(ext string) (string, error) {
-	switch ext {
+	switch strings.ToLower(ext) {
 	case ".csv":
 		return "CSV", nil
 	case ".tsv":

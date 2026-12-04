@@ -28,6 +28,7 @@ const (
 	rejectMeasureMissing        = "measure_missing"
 	rejectWhereDimensionMissing = "where_dimension_missing"
 	rejectTimestampsUnavailable = "timestamps_unavailable"
+	rejectBaseTimeGrainMismatch = "base_time_grain_mismatch"
 )
 
 // Rollup rejection reasons: coverage phase
@@ -41,6 +42,7 @@ const (
 const (
 	skipRawRows                 = "raw_rows"
 	skipNonPrimaryTimeDimension = "non_primary_time_dimension"
+	skipExactMeasures           = "exact_measures"
 )
 
 // Rollup routing decides whether a metrics query can be served from a
@@ -48,22 +50,27 @@ const (
 //
 // Routing decision:
 //
-//  1. Quick disqualification: raw-row queries and queries referencing a non-primary time dimension are skipped.
+//  1. Quick disqualification: raw-row queries, queries referencing a non-primary time dimension, and queries that compute measures exactly are skipped.
 //
 //  2. Eligibility (per rollup): a rollup is eligible only if all of these hold:
 //     a. Query time grain is derivable from the rollup grain (e.g. month from day).
 //     b. For day+ grains, the query timezone matches the rollup timezone.
 //     c. Both the base and (when present) comparison time range starts are aligned to the rollup grain.
+//        When the metrics view sets base_time_grain, the alignment checks here and in step 3 use bounds rounded up to that grain,
+//        since the base table has no rows between its boundaries.
 //     d. All queried dimensions are present in the rollup.
 //     e. The base and comparison time range time dimensions are available in the rollup.
 //     f. All queried measures are present. Computed measures are rejected except for comparison-derived
 //        computes (ComparisonValue / ComparisonDelta / ComparisonRatio / ComparisonTime), which are
 //        allowed as long as their referenced base measure is in the rollup.
-//     g. All WHERE filter dimensions are present in the rollup.
+//     g. All WHERE filter dimensions are present in the rollup. The primary time dimension never counts as present here,
+//        since the rollup's time column is truncated to its grain; time bounds in the WHERE are moved into the time range earlier by rewriteQueryWhereTimeRange.
 //
 //  3. Time coverage: an eligible rollup must cover both the base and (when present) comparison time ranges.
+//     An open start or end (including a query without a time range) is checked against the base table's min or max.
 //     The query range is clamped to the widest available source: the start to min(baseMin, rollupMin) and
-//     the end to max(baseMax, rollupEffEnd). So a rollup that extends further back (or forward) than the
+//     the end to max(baseMax, rollupEffEnd), where the base data is treated as ending just after its last row (baseMax),
+//     since rollupEffEnd is exclusive. So a rollup that extends further back (or forward) than the
 //     base is preserved here, not rejected. Additionally, if the base table has data beyond the query range's end,
 //     that end must be aligned to the rollup grain (to prevent the last bucket from pulling in extra data).
 //
@@ -121,6 +128,20 @@ func (e *Executor) rewriteQueryForRollup(ctx context.Context, qry *metricsview.Q
 		return nil, nil
 	}
 
+	// Disqualify: queries that compute measures with their exact_expression.
+	// Exact aggregates (e.g. exact distinct counts) cannot be computed from pre-aggregated rows.
+	// This is keyed on the exact measures resolved by rewriteQueryExactMeasures, so an `exact` flag on a measure without an exact_expression keeps the rollup eligible.
+	if len(qry.ExactMeasures) > 0 {
+		_, span := tracer.Start(ctx, "rollup.selection")
+		span.SetAttributes(
+			attribute.Int("rollup.candidate_count", len(e.metricsView.Rollups)),
+			attribute.String("rollup.result", "skipped"),
+			attribute.String("rollup.skip_reason", skipExactMeasures),
+		)
+		span.End()
+		return nil, nil
+	}
+
 	// Extract the time grain from the query (from time floor dimensions)
 	queryGrain := extractQueryTimeGrain(qry)
 
@@ -144,6 +165,25 @@ func (e *Executor) rewriteQueryForRollup(ctx context.Context, qry *metricsview.Q
 	var ts metricsview.TimestampsResult
 	var baseMin, baseMax time.Time
 	tsFetched := false
+
+	// When the base table stores time at base_time_grain, it has no rows between two boundaries of that grain,
+	// so a time bound between two boundaries selects the same rows as the next boundary.
+	// Route on a copy of the query with its bounds rounded up to the next boundary, so the alignment checks below accept them.
+	// The query keeps its own bounds, which select the same rows from the base table and from the selected rollup.
+	baseLoc := time.UTC
+	rounded := false
+	if e.metricsView.BaseTimeGrain != runtimev1.TimeGrain_TIME_GRAIN_UNSPECIFIED {
+		if e.metricsView.BaseTimeZone != "" {
+			loc, err := time.LoadLocation(e.metricsView.BaseTimeZone)
+			if err != nil {
+				return nil, fmt.Errorf("invalid base time zone %q: %w", e.metricsView.BaseTimeZone, err)
+			}
+			baseLoc = loc
+		}
+		roundedQry := roundQueryTimeRanges(qry, e.metricsView.BaseTimeGrain, baseLoc, e.metricsView.FirstDayOfWeek)
+		rounded = roundedQry != qry
+		qry = roundedQry
+	}
 
 	var best *rollupCandidate
 	for i, rollup := range e.metricsView.Rollups {
@@ -191,6 +231,21 @@ func (e *Executor) rewriteQueryForRollup(ctx context.Context, qry *metricsview.Q
 				return nil, err
 			}
 			baseMin, baseMax = ts.Min, ts.Max
+
+			// Rounding returns wrong results if the base table has rows between boundaries.
+			// Checking the base table's min and max timestamps catches some wrong declarations for free; the query then uses the base table.
+			// With a data_time_range, the timestamps are the declared range rather than the table's actual bounds, so there is nothing to check.
+			// It truncates instead of using ceilTime, which also returns a timestamp unchanged when it is next to a DST change.
+			// A zero timestamp means the base table is empty, so there is nothing to check either.
+			baseGrain := timeutil.TimeGrainFromAPI(e.metricsView.BaseTimeGrain)
+			onBaseBoundary := func(t time.Time) bool {
+				return t.IsZero() || timeutil.TruncateTime(t, baseGrain, baseLoc, int(e.metricsView.FirstDayOfWeek), 1).Equal(t)
+			}
+			if rounded && e.metricsView.DataTimeRange == "" && (!onBaseBoundary(baseMin) || !onBaseBoundary(baseMax)) {
+				rejectCandidate(rejectBaseTimeGrainMismatch)
+				selectionSpan.SetAttributes(attribute.String("rollup.result", "none"))
+				return nil, nil
+			}
 		}
 
 		rts, ok := ts.Rollups[rollup.Table]
@@ -215,14 +270,10 @@ func (e *Executor) rewriteQueryForRollup(ctx context.Context, qry *metricsview.Q
 		rollupEffEnd := timeutil.OffsetTime(rollupMax, timeutil.TimeGrainFromAPI(rollup.TimeGrain), 1, rollupLoc)
 
 		// Check coverage for the base time range and the comparison time range when present.
-		// When the query has no time range, use {baseMin, baseMax} for the coverage check so the rollup must still
-		// cover the base table's full data range; otherwise a partial rollup would silently truncate the result.
-		coverageTimeRange := qry.TimeRange
-		if !hasTimeRange {
-			coverageTimeRange = &metricsview.TimeRange{Start: baseMin, End: baseMax}
-		}
+		// An open start or end (including a query without a time range) must be covered up to the edge of the data;
+		// otherwise a partial rollup would silently truncate the result.
 		rangeRejected := false
-		if reason, attrs := checkRangeCoverage(coverageTimeRange, baseMin, baseMax, rollupMin, rollupEffEnd); reason != "" {
+		if reason, attrs := checkRangeCoverage(qry.TimeRange, baseMin, baseMax, rollupMin, rollupEffEnd); reason != "" {
 			rejectCandidate(reason, attrs...)
 			rangeRejected = true
 		}
@@ -319,7 +370,7 @@ func rollupEligible(rollup *runtimev1.MetricsViewSpec_Rollup, qry *metricsview.Q
 
 	// 2. For day+ rollup grains, the query timezone must match the rollup's timezone.
 	// Sub-day grains are timezone-agnostic (hour boundaries are the same everywhere).
-	if rollup.TimeGrain >= runtimev1.TimeGrain_TIME_GRAIN_DAY {
+	if timeutil.TimeGrainFromAPI(rollup.TimeGrain).Compare(timeutil.TimeGrainDay) >= 0 {
 		rollupTZ, err := normalizeTimezone(rollup.TimeZone)
 		if err != nil {
 			return false, "", err
@@ -355,9 +406,14 @@ func rollupEligible(rollup *runtimev1.MetricsViewSpec_Rollup, qry *metricsview.Q
 		}
 	}
 
-	// 4. All query dimensions present in rollup
+	// 4. All query dimensions present in rollup.
+	// The primary time dimension is left out of rollupDims even when the rollup lists it (e.g. with default or '*' dimensions):
+	// the rollup's time column is truncated to its grain, so it can't serve the raw time dimension or filters on it.
 	rollupDims := make(map[string]bool, len(rollup.Dimensions))
 	for _, d := range rollup.Dimensions {
+		if strings.EqualFold(d, primaryTimeDim) {
+			continue
+		}
 		rollupDims[strings.ToLower(d)] = true
 	}
 	// dimInRollup checks if a dimension is available in the rollup: either it's the primary
@@ -472,11 +528,37 @@ func extractQueryTimeGrain(qry *metricsview.Query) runtimev1.TimeGrain {
 		if g == runtimev1.TimeGrain_TIME_GRAIN_UNSPECIFIED {
 			continue
 		}
-		if smallest == runtimev1.TimeGrain_TIME_GRAIN_UNSPECIFIED || grainOrder[g] < grainOrder[smallest] {
+		if smallest == runtimev1.TimeGrain_TIME_GRAIN_UNSPECIFIED || timeutil.TimeGrainFromAPI(g).Compare(timeutil.TimeGrainFromAPI(smallest)) < 0 {
 			smallest = g
 		}
 	}
 	return smallest
+}
+
+// roundQueryTimeRanges returns a shallow copy of qry with the start and end of its time ranges rounded up to boundaries of the given grain.
+// It returns qry itself when every bound is already on a boundary.
+func roundQueryTimeRanges(qry *metricsview.Query, grain runtimev1.TimeGrain, tz *time.Location, firstDayOfWeek uint32) *metricsview.Query {
+	round := func(tr *metricsview.TimeRange) *metricsview.TimeRange {
+		if tr == nil {
+			return nil
+		}
+		start := ceilTime(tr.Start, grain, tz, firstDayOfWeek)
+		end := ceilTime(tr.End, grain, tz, firstDayOfWeek)
+		if start.Equal(tr.Start) && end.Equal(tr.End) {
+			return tr
+		}
+		res := *tr
+		res.Start, res.End = start, end
+		return &res
+	}
+	tr := round(qry.TimeRange)
+	ctr := round(qry.ComparisonTimeRange)
+	if tr == qry.TimeRange && ctr == qry.ComparisonTimeRange {
+		return qry
+	}
+	res := *qry
+	res.TimeRange, res.ComparisonTimeRange = tr, ctr
+	return &res
 }
 
 // collectWhereDimensions recursively collects dimension names referenced in a WHERE expression.
@@ -508,24 +590,31 @@ func collectWhereDimensionsRec(expr *metricsview.Expression, dims map[string]boo
 }
 
 // checkRangeCoverage verifies that the rollup covers the given time range. The query range is clamped to the widest
-// available data range — i.e. min(baseMin, rollupMin) on the start and max(baseMax, rollupEffEnd) on the end
+// available data range — i.e. min(baseMin, rollupMin) on the start and max(baseEnd, rollupEffEnd) on the end
 // so a rollup isn't rejected when the query asks for data outside what either source can serve.
+// A nil range or an open (zero) start or end extends to the edge of that data range.
 // Returns the reject reason and trace attributes, or "" if covered.
 func checkRangeCoverage(tr *metricsview.TimeRange, baseMin, baseMax, rollupMin, rollupEffEnd time.Time) (string, []attribute.KeyValue) {
+	if tr == nil {
+		tr = &metricsview.TimeRange{}
+	}
 	deepestStart := baseMin
 	if rollupMin.Before(baseMin) {
 		deepestStart = rollupMin
 	}
 	effectiveStart := tr.Start
-	if !effectiveStart.IsZero() && deepestStart.After(effectiveStart) {
+	if effectiveStart.IsZero() || deepestStart.After(effectiveStart) {
 		effectiveStart = deepestStart
 	}
-	furthestEnd := baseMax
-	if rollupEffEnd.After(baseMax) {
+	// baseMax is the timestamp of the last row, so it is inclusive, while rollupEffEnd is exclusive.
+	// Treat the base data as ending just after baseMax, so a rollup must end strictly after the last base row to cover it.
+	baseEnd := baseMax.Add(time.Nanosecond)
+	furthestEnd := baseEnd
+	if rollupEffEnd.After(baseEnd) {
 		furthestEnd = rollupEffEnd
 	}
 	effectiveEnd := tr.End
-	if !effectiveEnd.IsZero() && effectiveEnd.After(furthestEnd) {
+	if effectiveEnd.IsZero() || effectiveEnd.After(furthestEnd) {
 		effectiveEnd = furthestEnd
 	}
 	if !effectiveStart.IsZero() && rollupMin.After(effectiveStart) {

@@ -1,15 +1,20 @@
 <script lang="ts">
+  import type { Conversation } from "@rilldata/web-common/proto/gen/rill/runtime/v1/api_pb";
   import * as DropdownMenu from "../../../../components/dropdown-menu";
   import { getRelativeTime } from "../../../../lib/time/relative-time";
-  import type { V1Conversation } from "../../../../runtime-client";
+  import { formatConversationTitle } from "../../core/context/conversation-title";
+  import type { InlineContextMetadata } from "../../core/context/metadata";
 
-  export let conversation: V1Conversation;
+  export let conversation: Conversation;
+  export let contextMetadata: InlineContextMetadata;
   export let isCurrentChat: boolean = false;
   export let showRelativeTime: boolean = false;
-  export let onSelect: (conversation: V1Conversation) => void;
+  export let onSelect: (conversation: Conversation) => void;
 
   $: relativeTime = showRelativeTime
-    ? getRelativeTime(conversation.updatedOn || conversation.createdOn || "")
+    ? getRelativeTime(
+        (conversation.updatedOn ?? conversation.createdOn)?.toDate() ?? "",
+      )
     : "";
 
   function handleClick() {
@@ -23,7 +28,8 @@
 >
   <div class="min-w-0">
     <div class="text-xs text-fg-primary truncate">
-      {conversation.title || "New Conversation"}
+      {formatConversationTitle(conversation.title ?? "", contextMetadata) ||
+        "New Conversation"}
     </div>
   </div>
   <div class="flex items-center gap-2 flex-shrink-0">

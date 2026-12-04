@@ -8,12 +8,15 @@ import {
   type PivotState,
   type PivotTableMode,
 } from "@rilldata/web-common/features/dashboards/pivot/types";
+import { pivotHasSortField } from "@rilldata/web-common/features/dashboards/pivot/pivot-sorting";
 import {
   FromProtoOperationMap,
   FromProtoPivotTableModeMap,
+  FromProtoPivotTimeColumnOrderMap,
   FromProtoPivotTotalsRowPositionMap,
   FromProtoTimeGrainMap,
 } from "@rilldata/web-common/features/dashboards/proto-state/enum-maps";
+import { dedupePivotChips } from "@rilldata/web-common/features/dashboards/pivot/pivot-chip-utils";
 import { convertFilterToExpression } from "@rilldata/web-common/features/dashboards/proto-state/filter-converter";
 import {
   createAndExpression,
@@ -22,6 +25,7 @@ import {
   getAllIdentifiers,
 } from "@rilldata/web-common/features/dashboards/stores/filter-utils";
 import type { ExploreState } from "@rilldata/web-common/features/dashboards/stores/explore-state";
+import { validateAndCleanExploreState } from "@rilldata/web-common/features/dashboards/stores/validate-and-clean-explore-state";
 import { TDDChart } from "@rilldata/web-common/features/dashboards/time-dimension-details/types";
 import { getMapFromArray } from "@rilldata/web-common/lib/arrayUtils";
 import {
@@ -45,6 +49,7 @@ import {
   DashboardState_ActivePage,
   DashboardState_LeaderboardContextColumn,
   DashboardState_PivotTableMode,
+  DashboardState_PivotTimeColumnOrder,
   DashboardState_PivotTotalsRowPosition,
   DashboardTimeRange,
   PivotElement,
@@ -147,6 +152,9 @@ export function getDashboardStateFromProto(
     if (dashboard.timeGrain) {
       entity.selectedTimeRange.interval =
         FromProtoTimeGrainMap[dashboard.timeGrain];
+      entity.adaptiveTimeGrain = false;
+    } else {
+      entity.adaptiveTimeGrain = true;
     }
   }
 
@@ -244,6 +252,10 @@ export function getDashboardStateFromProto(
   }
 
   Object.assign(entity, fromActivePageProto(dashboard));
+
+  // The proto can name measures and dimensions that the metrics view or explore no longer defines,
+  // so drop them before they are queried.
+  validateAndCleanExploreState(metricsView, explore, entity);
 
   return entity;
 }
@@ -403,6 +415,9 @@ function fromPivotProto(
         title: TIME_GRAIN[FromProtoTimeGrainMap[grain]].label,
         type: PivotChipType.Time,
       };
+    } else if (dimension?.element.case === "pivotMeasure") {
+      // A measure in the rows, which puts the measures on rows
+      return mapMeasure(dimension.element.value);
     } else {
       return mapDimension(dimension?.element.value as string);
     }
@@ -454,14 +469,26 @@ function fromPivotProto(
     ];
   }
 
+  // Legacy state can hold a field twice; the pivot header keys chips by field.
+  const rows = dedupePivotChips(rowDimensions);
+  const columns = dedupePivotChips(
+    [...colDimensions, ...dashboard.pivotColumnMeasures.map(mapMeasure)],
+    rows.map((chip) => chip.id),
+  );
+  const tableMode =
+    FromProtoPivotTableModeMap[
+      dashboard.pivotTableMode || DashboardState_PivotTableMode.NEST
+    ];
+
   return {
-    rows: rowDimensions,
-    columns: [
-      ...colDimensions,
-      ...dashboard.pivotColumnMeasures.map(mapMeasure),
-    ],
-    expanded: dashboard.pivotExpanded,
-    sorting: dashboard.pivotSort ?? [],
+    rows,
+    columns,
+    // Expanded rows are runtime-only, not restored from saved dashboard state.
+    expanded: {},
+    // The sorted field may have left the pivot since the state was saved.
+    sorting: (dashboard.pivotSort ?? []).filter((sort) =>
+      pivotHasSortField(sort.id, { rows, columns, tableMode }),
+    ),
     columnPage: dashboard.pivotColumnPage ?? 1,
     rowPage: 1,
     enableComparison: dashboard.pivotEnableComparison ?? true,
@@ -473,10 +500,12 @@ function fromPivotProto(
         dashboard.pivotTotalsRowPosition ||
           DashboardState_PivotTotalsRowPosition.TOP
       ],
-    tableMode:
-      FromProtoPivotTableModeMap[
-        dashboard.pivotTableMode || DashboardState_PivotTableMode.NEST
+    timeColumnOrder:
+      FromProtoPivotTimeColumnOrderMap[
+        dashboard.pivotTimeColumnOrder ||
+          DashboardState_PivotTimeColumnOrder.ASC
       ],
+    tableMode,
     rowLimit: dashboard.pivotRowLimit,
     measureFormatting: fromPivotConditionalFormattingProto(
       dashboard.pivotConditionalFormatting,
@@ -533,6 +562,7 @@ function blankPivotState(): PivotState {
     showTotalsColumn: true,
     showTotalsRow: true,
     totalsRowPosition: "top",
+    timeColumnOrder: "asc",
     tableMode: "nest" as PivotTableMode,
   };
 }

@@ -21,6 +21,7 @@ import (
 	"github.com/XSAM/otelsql"
 	"github.com/duckdb/duckdb-go/v2"
 	"github.com/jmoiron/sqlx"
+	"github.com/rilldata/rill/runtime/pkg/fileutil"
 	"github.com/rilldata/rill/runtime/pkg/observability"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -362,8 +363,13 @@ func (d *db) CreateTableAsSelect(ctx context.Context, name, query string, opts *
 		span.End()
 	}()
 
+	err := validateTableName(name)
+	if err != nil {
+		return nil, fmt.Errorf("create: %w", err)
+	}
+
 	d.logger.Debug("create: create table", zap.String("name", name), zap.Bool("view", opts.View), observability.ZapCtx(ctx))
-	err := d.writeSem.Acquire(ctx, 1)
+	err = d.writeSem.Acquire(ctx, 1)
 	if err != nil {
 		return nil, err
 	}
@@ -487,8 +493,13 @@ func (d *db) MutateTable(ctx context.Context, name string, initQueries []string,
 		span.End()
 	}()
 
+	err := validateTableName(name)
+	if err != nil {
+		return nil, fmt.Errorf("mutate: %w", err)
+	}
+
 	d.logger.Debug("mutate table", zap.String("name", name), observability.ZapCtx(ctx))
-	err := d.writeSem.Acquire(ctx, 1)
+	err = d.writeSem.Acquire(ctx, 1)
 	if err != nil {
 		return nil, err
 	}
@@ -584,8 +595,13 @@ func (d *db) DropTable(ctx context.Context, name string) (resErr error) {
 		span.End()
 	}()
 
+	err := validateTableName(name)
+	if err != nil {
+		return fmt.Errorf("drop: %w", err)
+	}
+
 	d.logger.Debug("drop table", zap.String("name", name), observability.ZapCtx(ctx))
-	err := d.writeSem.Acquire(ctx, 1)
+	err = d.writeSem.Acquire(ctx, 1)
 	if err != nil {
 		return err
 	}
@@ -628,11 +644,16 @@ func (d *db) RenameTable(ctx context.Context, oldName, newName string) (resErr e
 		span.End()
 	}()
 
+	err := errors.Join(validateTableName(oldName), validateTableName(newName))
+	if err != nil {
+		return fmt.Errorf("rename: %w", err)
+	}
+
 	d.logger.Debug("rename table", zap.String("from", oldName), zap.String("to", newName), observability.ZapCtx(ctx))
 	if strings.EqualFold(oldName, newName) {
 		return fmt.Errorf("rename: Table with name %q already exists", newName)
 	}
-	err := d.writeSem.Acquire(ctx, 1)
+	err = d.writeSem.Acquire(ctx, 1)
 	if err != nil {
 		return err
 	}
@@ -874,7 +895,7 @@ func (d *db) acquireWriteConn(ctx context.Context, dsn, table string, initQuerie
 	return conn, release, nil
 }
 
-func (d *db) openDBAndAttach(ctx context.Context, uri, ignoreTable string, initQueries []string, read bool) (db *sqlx.DB, dbErr error) {
+func (d *db) openDBAndAttach(ctx context.Context, uri, ignoreTable string, initQueries []string, read bool) (_ *sqlx.DB, dbErr error) {
 	d.logger.Debug("open db", zap.Bool("read", read), zap.String("uri", uri), observability.ZapCtx(ctx))
 	// open the db
 	var settings map[string]string
@@ -929,11 +950,10 @@ func (d *db) openDBAndAttach(ctx context.Context, uri, ignoreTable string, initQ
 			},
 		}
 	}
-	db = sqlx.NewDb(otelsql.OpenDB(connector, otelsql.WithSpanOptions(spanOptions)), "duckdb")
+	db := sqlx.NewDb(otelsql.OpenDB(connector, otelsql.WithSpanOptions(spanOptions)), "duckdb")
 	defer func() {
 		// there are too many error paths after this so closing the db in a defer seems better
-		// but the dbErr can be non nil even before function reaches this point so need to check for db is non nil
-		if dbErr != nil && db != nil {
+		if dbErr != nil {
 			_ = db.Close()
 		}
 	}()
@@ -1433,6 +1453,15 @@ func renameTable(ctx context.Context, dbFile, old, newName string) error {
 
 func newVersion() string {
 	return strconv.FormatInt(time.Now().UnixMilli(), 10)
+}
+
+// validateTableName returns an error if name can't be used as a table name.
+// Table names are used as directory names in the local path and the remote bucket.
+func validateTableName(name string) error {
+	if !fileutil.IsPathSegment(name) {
+		return fmt.Errorf("invalid table name %q: it must not be empty, %q or %q, or contain slashes", name, ".", "..")
+	}
+	return nil
 }
 
 func dbName(table, version string) string {

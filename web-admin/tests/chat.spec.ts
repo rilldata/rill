@@ -77,4 +77,58 @@ test.describe("Chat", () => {
       adminPage.getByRole("button", { name: "Upvote response" }),
     ).toHaveAttribute("aria-pressed", "true");
   });
+
+  test("should rename and delete a conversation", async ({ adminPage }) => {
+    await adminPage.goto("/e2e/openrtb/-/ai");
+
+    // Find the conversation from the first test by its title, then track it by ID since the rename changes the title
+    const conversationList = adminPage.getByTestId("conversation-list");
+    const conversationId = await conversationList
+      .getByTestId("conversation-item")
+      .filter({ hasText: testMessage })
+      .getAttribute("data-conversation-id");
+    const conversationItem = conversationList.locator(
+      `[data-testid="conversation-item"][data-conversation-id="${conversationId}"]`,
+    );
+
+    // Rename the conversation
+    const newTitle = `Renamed ${testMessage}`;
+    await conversationItem.hover();
+    await conversationItem
+      .getByRole("button", { name: "Rename conversation" })
+      .click();
+    const titleEditor = conversationItem.getByRole("textbox");
+    await titleEditor.fill(newTitle);
+    await titleEditor.press("Enter");
+    await expect(conversationItem.getByTestId("conversation-title")).toHaveText(
+      newTitle,
+    );
+
+    // Assert the new title is persisted
+    await adminPage.reload();
+    await expect(conversationItem.getByTestId("conversation-title")).toHaveText(
+      newTitle,
+    );
+
+    // Delete the conversation
+    await conversationItem.hover();
+    await conversationItem
+      .getByRole("button", { name: "Delete conversation" })
+      .click();
+    await adminPage
+      .getByRole("alertdialog")
+      .getByRole("button", { name: "Delete" })
+      .click();
+    await expect(adminPage.getByText("Conversation deleted")).toBeVisible();
+    await expect(conversationItem).toHaveCount(0);
+
+    // Assert the deletion is persisted, once the list has loaded (it is empty if this was the only conversation)
+    await adminPage.reload();
+    await expect(
+      adminPage
+        .getByTestId("no-conversations")
+        .or(conversationList.getByTestId("conversation-item").first()),
+    ).toBeVisible();
+    await expect(conversationItem).toHaveCount(0);
+  });
 });

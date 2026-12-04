@@ -1,10 +1,12 @@
-import type { V1ConnectorDriver } from "../../../runtime-client";
+import type { PartialMessage } from "@bufbuild/protobuf";
+import type { ConnectorDriver } from "@rilldata/web-common/proto/gen/rill/runtime/v1/api_pb";
 import type {
   ConnectorCategory,
   MultiStepFormSchema,
 } from "../../templates/schemas/types";
 import { athenaSchema } from "../../templates/schemas/athena";
 import { azureSchema } from "../../templates/schemas/azure";
+import { bedrockSchema } from "../../templates/schemas/bedrock";
 import { bigquerySchema } from "../../templates/schemas/bigquery";
 import { claudeSchema } from "../../templates/schemas/claude";
 import { databricksSchema } from "../../templates/schemas/databricks";
@@ -61,6 +63,7 @@ export const multiStepFormSchemas: Record<string, MultiStepFormSchema> = {
   databricks: databricksSchema,
   openai: openaiSchema,
   gemini: geminiSchema,
+  bedrock: bedrockSchema,
 };
 
 /**
@@ -178,11 +181,11 @@ export function getDocsCategory(
 }
 
 /**
- * Build a V1ConnectorDriver-compatible object from a schema name.
+ * Build a `ConnectorDriver`-compatible object from a schema name.
  */
 export function toConnectorDriver(
   schemaName: string,
-): V1ConnectorDriver | null {
+): PartialMessage<ConnectorDriver> | null {
   const schema = getConnectorSchema(schemaName);
   if (!schema) return null;
   const category = schema["x-category"];

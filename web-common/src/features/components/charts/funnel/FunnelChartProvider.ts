@@ -28,9 +28,11 @@ import {
 } from "svelte/store";
 import {
   canQueryWithTimeRange,
+  combineChartDataQuery,
   getFilterWithNullHandling,
 } from "../query-util";
 import { withEphemeralMeasures } from "../ephemeral-measures";
+import { NewestQuery } from "../newest-query";
 
 export type FunnelMode = "width" | "order";
 export type FunnelColorMode = "stage" | "measure" | "name" | "value";
@@ -66,6 +68,7 @@ export class FunnelChartProvider {
   customSortStageItems: string[] = [];
 
   combinedWhere: Writable<V1Expression | undefined> = writable(undefined);
+  private readonly newestQuery = new NewestQuery();
 
   constructor(
     spec: Readable<FunnelChartSpec>,
@@ -94,6 +97,7 @@ export class FunnelChartProvider {
   ): ChartDataQuery {
     const visibleStore = visible ?? readable(true);
     const config = get(this.spec);
+    const isNewest = this.newestQuery.next();
     const isMultiMeasure = config.breakdownMode === "measures";
 
     let measures: V1MetricsViewAggregationMeasure[] = [];
@@ -203,7 +207,12 @@ export class FunnelChartProvider {
           }
 
           if (stageDimensionName) {
-            this.customSortStageItems = includedStageValues;
+            if (isNewest()) this.customSortStageItems = includedStageValues;
+          }
+          // No stage values means the top-N query found none, so there is
+          // nothing to narrow to, and an `IN` with no values is rejected by the
+          // runtime. The base filter above already matches what that query matched.
+          if (stageDimensionName && includedStageValues.length > 0) {
             const filterForTopStageValues = createInExpression(
               stageDimensionName,
               includedStageValues,
@@ -216,7 +225,7 @@ export class FunnelChartProvider {
         }
 
         // Store combinedWhere for use in BaseChart
-        this.combinedWhere.set(combinedWhere);
+        if (isNewest()) this.combinedWhere.set(combinedWhere);
 
         const queryOptions = getQueryServiceMetricsViewAggregationQueryOptions(
           client,
@@ -242,7 +251,7 @@ export class FunnelChartProvider {
     );
 
     const query = createQuery(queryOptionsStore);
-    return query;
+    return combineChartDataQuery(query, [topNStageQuery], visibleStore);
   }
 
   getChartDomainValues() {

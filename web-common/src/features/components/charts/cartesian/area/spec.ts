@@ -45,7 +45,7 @@ export function generateVLAreaChartSpec(
     data,
   );
 
-  const xEncoding = createPositionEncoding(config.x, data, "x");
+  const xEncoding = createPositionEncoding(config.x, data, "x", vegaConfig);
   xEncoding.scale = { ...(xEncoding.scale ?? {}), padding: 8 };
   spec.encoding = { x: xEncoding };
 
@@ -68,7 +68,7 @@ export function generateVLAreaChartSpec(
       layer: inner,
     },
     buildHoverRuleLayer({
-      xField: sanitizedXField,
+      xField: config.x?.field,
       domainValues: data.domainValues,
       defaultTooltip: defaultTooltipChannel,
       multiValueTooltipChannel,
@@ -82,7 +82,7 @@ export function generateVLAreaChartSpec(
         colorField &&
         multiValueTooltipChannel?.length
           ? {
-              field: colorField,
+              field: sanitizeValueForVega(colorField),
               value: sanitizedYField,
               groupby: [sanitizedXField],
             }

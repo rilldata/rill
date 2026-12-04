@@ -3,6 +3,7 @@ import type { CircularCanvasChartSpec } from "@rilldata/web-common/features/canv
 import type { ScatterPlotCanvasChartSpec } from "@rilldata/web-common/features/canvas/components/charts/variants/ScatterPlotChart";
 import type { KPIGridSpec } from "@rilldata/web-common/features/canvas/components/kpi-grid";
 import type { ChartType } from "../../components/charts/types";
+import type { ComponentRefSpec } from "./component-ref";
 import type { CustomChart } from "./charts/custom-chart";
 import type { ImageSpec } from "./image";
 import type { KPISpec } from "./kpi";
@@ -10,6 +11,7 @@ import type { LeaderboardSpec } from "./leaderboard";
 import type { MapSpec } from "./map";
 import type { MarkdownSpec } from "./markdown";
 import type { PivotSpec, TableSpec } from "./pivot";
+import type { TextSize } from "../text-size";
 
 export type ComponentWithMetricsView =
   | CartesianCanvasChartSpec
@@ -23,12 +25,24 @@ export type ComponentWithMetricsView =
   | MapSpec
   | CustomChart;
 
-export type ComponentSpec = ComponentWithMetricsView | ImageSpec | MarkdownSpec;
+export type ComponentSpec =
+  | ComponentWithMetricsView
+  | ImageSpec
+  | MarkdownSpec
+  | ComponentRefSpec;
 
 export interface ComponentCommonProperties {
   title?: string;
   description?: string;
   show_description_as_tooltip?: boolean;
+}
+
+export interface ComponentTextProperties {
+  /**
+   * Size preset for the component's text.
+   * Defaults to the canvas's `text_size`, which defaults to "medium".
+   */
+  text_size?: TextSize;
 }
 
 export type VeriticalAlignment = "top" | "middle" | "bottom";
@@ -69,7 +83,8 @@ export type CanvasComponentType =
   | "table"
   | "leaderboard"
   | "map"
-  | "custom_chart";
+  | "custom_chart"
+  | "component_ref";
 
 interface LineChart {
   line_chart: CartesianCanvasChartSpec;

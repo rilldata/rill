@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -37,6 +38,8 @@ type RouterAgentArgs struct {
 type RouterAgentResult struct {
 	Response string `json:"response"`
 	Agent    string `json:"agent"`
+	// AlertOutcome is the analyst's verdict when it checked an AI alert's condition.
+	AlertOutcome AlertOutcome `json:"alert_outcome,omitempty"`
 }
 
 func (t *RouterAgent) Spec() *mcp.Tool {
@@ -68,7 +71,7 @@ func (t *RouterAgent) CheckAccess(ctx context.Context) (bool, error) {
 	}
 
 	// Only allow for rill user agents since it's not useful in MCP contexts.
-	if !strings.HasPrefix(s.CatalogSession().UserAgent, "rill") {
+	if !isRillUserAgent(s) {
 		return false, nil
 	}
 	return true, nil
@@ -168,7 +171,7 @@ func (t *RouterAgent) Handler(ctx context.Context, args *RouterAgentArgs) (*Rout
 		if err != nil {
 			return nil, mapAgentErr(err)
 		}
-		return &RouterAgentResult{Response: res.Response, Agent: args.Agent}, nil
+		return &RouterAgentResult{Response: res.Response, Agent: args.Agent, AlertOutcome: res.AlertOutcome}, nil
 
 	case DeveloperAgentName:
 		developerAgentArgs := args.DeveloperAgentArgs
@@ -215,6 +218,7 @@ Routing guidelines:
 - If the user's question relates to developing or permanently changing the data model, metrics, or dashboards, you should route to the developer.
 - If the user's question relates to exploring dashboards or retrieving specific business metrics, you should route to the analyst.
 - If the user asks a general question, you should route to the analyst.
+- If the user asks to create, list or delete their own alerts or scheduled reports (for example "alert me if revenue drops below 30k" or "send me the sales by country every Monday"), you should route to the analyst, which creates them for the user. Only route to the developer if the user explicitly asks to put them in the project's code or files.
 - If the user specifically requests an agent by name, you must route to that agent if it's available.
 You must answer with a single agent choice and no further explanation. Pick only from this list of available agents (description in parentheses):
 {{- range .candidates }}
@@ -229,14 +233,34 @@ You must answer with a single agent choice and no further explanation. Pick only
 var whitespaceRegexp = regexp.MustCompile(`\s+`)
 
 // promptToTitle generates a truncated conversation title from a prompt.
+// Chat references are kept as-is so that the UI can render them with up-to-date labels.
 func promptToTitle(message string) string {
 	// Collapse whitespace to single spaces.
 	title := whitespaceRegexp.ReplaceAllString(message, " ")
 	title = strings.TrimSpace(title)
 
-	// Truncate to 50 characters.
-	if len(title) > 50 {
-		title = title[:47] + "..."
+	// Truncate to 50 runes.
+	// A chat reference counts as 10 runes since the UI renders it as a short label.
+	// It is never split, so the UI can still parse it; if it doesn't fit, the cut is placed before it.
+	refs := chatReferenceRegexp.FindAllStringIndex(title, -1)
+	length, cut := 0, -1
+	for i := 0; i < len(title); {
+		end, size := 0, 0
+		if len(refs) > 0 && refs[0][0] == i {
+			end, size = refs[0][1], 10
+			refs = refs[1:]
+		} else {
+			_, n := utf8.DecodeRuneInString(title[i:])
+			end, size = i+n, 1
+		}
+		if cut < 0 && length+size > 47 {
+			cut = i
+		}
+		length += size
+		i = end
+	}
+	if length > 50 {
+		title = strings.TrimRight(title[:cut], " ") + "..."
 	}
 
 	// Fallback title if empty.

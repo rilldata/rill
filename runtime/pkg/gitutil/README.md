@@ -4,7 +4,7 @@ The single git-execution package for the monorepo. All git operations shell out 
 
 ## Invariants
 
-- All git commands go through `Run`, which forces `LC_ALL=C` (so stderr substring checks are stable), sets `GIT_TERMINAL_PROMPT=0` (no interactive credential prompts), and redacts URL-embedded credentials in error messages.
+- All git commands go through `Run` (except `diffNoIndex`, which needs stdout on exit code 1 and applies the same environment and `hardeningArgs`), which forces `LC_ALL=C` (so stderr substring checks are stable), sets `GIT_TERMINAL_PROMPT=0` (no interactive credential prompts), passes `hardeningConfig` (no `core.fsmonitor` command, and no status, diff, checkout or fetch inside nested repositories, so a checkout's contents can't make git run a command), and redacts URL-embedded credentials in error messages. `git add` checks submodules for changes regardless of that config, so `CommitAll` excludes submodules from `git add`.
 - **Credentials must never be persisted to `.git/config`.** `SetRemote` and `CloneWithConfig` store clean URLs only; credential-embedded URLs from `Config.FullyQualifiedRemote()` are passed as command-line arguments per invocation.
 - Minimum supported git version is 2.11 (required by `status --porcelain=v2`). Do not introduce flags that raise the floor (e.g. `git init -b`, which requires 2.28; use `git symbolic-ref HEAD` instead, see `EnsureInit`).
 

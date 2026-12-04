@@ -18,12 +18,41 @@ export const COLUMN_WIDTH_CONSTANTS = {
   MAX_COL_DIMENSION_HEADER_LENGTH: 18,
 };
 
-type ColumnWidthRole = "dimension" | "measure";
+export type ColumnWidthRole = "dimension" | "measure";
+
+/**
+ * The resizer bounds for a column role. Configured widths are clamped into
+ * the same bounds, so a later drag never snaps a configured width back.
+ */
+export function roleWidthBounds(role: ColumnWidthRole): {
+  min: number;
+  max: number;
+} {
+  return role === "measure"
+    ? {
+        min: COLUMN_WIDTH_CONSTANTS.MIN_MEASURE_WIDTH,
+        max: COLUMN_WIDTH_CONSTANTS.MAX_MEASURE_WIDTH,
+      }
+    : {
+        min: COLUMN_WIDTH_CONSTANTS.MIN_COL_WIDTH,
+        max: COLUMN_WIDTH_CONSTANTS.MAX_COL_WIDTH,
+      };
+}
+
+export function clampColumnWidth(role: ColumnWidthRole, width: number) {
+  const { min, max } = roleWidthBounds(role);
+  return clamp(min, Math.round(width), max);
+}
 
 export type FillWidthColumn = {
   width: number;
   role: ColumnWidthRole;
+  // Pinned columns (configured or resized by the user) take no extra width.
+  pinned?: boolean;
 };
+
+// Estimated width of one character of the table's 12px text.
+const CHAR_WIDTH = 7;
 
 const DIMENSION_FILL_WEIGHT = 1.4;
 const MEASURE_FILL_WEIGHT = 1;
@@ -38,14 +67,17 @@ export function distributeColumnWidthsToFillContainer(
 
   if (!columns.length || extraWidth <= 0) return baseWidths;
 
-  const hasDimensions = columns.some(({ role }) => role === "dimension");
-  const hasMeasures = columns.some(({ role }) => role === "measure");
-  const weights = columns.map(({ role }) =>
-    hasDimensions && hasMeasures && role === "dimension"
+  const flexible = columns.filter(({ pinned }) => !pinned);
+  const hasDimensions = flexible.some(({ role }) => role === "dimension");
+  const hasMeasures = flexible.some(({ role }) => role === "measure");
+  const weights = columns.map(({ role, pinned }) => {
+    if (pinned) return 0;
+    return hasDimensions && hasMeasures && role === "dimension"
       ? DIMENSION_FILL_WEIGHT
-      : MEASURE_FILL_WEIGHT,
-  );
+      : MEASURE_FILL_WEIGHT;
+  });
   const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
+  if (totalWeight === 0) return baseWidths;
 
   return baseWidths.map(
     (width, i) => width + (extraWidth * weights[i]) / totalWeight,
@@ -90,16 +122,61 @@ export function fitColumnWidthsToContainer(
   );
 }
 
+export type LayoutColumn = FillWidthColumn;
+
+/**
+ * Display widths for a table. When the base widths overflow the container and
+ * `fit` is on, every unpinned column shrinks proportionally within its role
+ * bounds while pinned columns keep their width; the table still scrolls if the
+ * pinned widths and minimums alone overflow. Otherwise, when `fill` is on, the
+ * extra width is spread over the unpinned columns. Otherwise the base widths
+ * are used as they are.
+ */
+export function layoutColumnWidths(
+  columns: LayoutColumn[],
+  containerWidth: number,
+  options: { fill: boolean; fit: boolean },
+): number[] {
+  if (!columns.length) return [];
+
+  const totalWidth = columns.reduce((sum, { width }) => sum + width, 0);
+  if (options.fit && containerWidth > 0 && totalWidth > containerWidth) {
+    return fitColumnWidthsToContainer(
+      columns.map(({ width, role, pinned }) =>
+        pinned
+          ? { width, min: width, max: width }
+          : { width, ...roleWidthBounds(role) },
+      ),
+      containerWidth,
+    );
+  }
+  if (options.fill) {
+    return distributeColumnWidthsToFillContainer(columns, containerWidth);
+  }
+  return columns.map(({ width }) => width);
+}
+
+/**
+ * Width estimate for a dimension column. Values are sampled by the column id
+ * (the field name the data rows are keyed by), while the header basis uses the
+ * display label, which may differ from the id. `textScale` is the multiplier
+ * of the table's font size, which the text's width grows with.
+ */
 export function calculateColumnWidth(
-  columnName: string,
+  columnId: string,
+  label: string,
   timeDimension: string,
   dataRows: PivotDataRow[],
+  textScale = 1,
 ) {
   // Dates are displayed as shorter values
-  if (isTimeDimension(columnName, timeDimension))
-    return COLUMN_WIDTH_CONSTANTS.MIN_COL_WIDTH;
+  if (isTimeDimension(columnId, timeDimension))
+    return Math.max(
+      COLUMN_WIDTH_CONSTANTS.MIN_COL_WIDTH,
+      Math.round(COLUMN_WIDTH_CONSTANTS.MIN_COL_WIDTH * textScale),
+    );
 
-  const samples = extractSamples(dataRows.map((row) => row[columnName])).filter(
+  const samples = extractSamples(dataRows.map((row) => row[columnId])).filter(
     (v): v is string => typeof v === "string",
   );
 
@@ -107,8 +184,8 @@ export function calculateColumnWidth(
     return Math.max(max, value.length);
   }, 0);
 
-  const finalBasis = Math.max(columnName.length, maxValueLength);
-  const pixelLength = finalBasis * 7;
+  const finalBasis = Math.max(label.length, maxValueLength);
+  const pixelLength = Math.round(finalBasis * CHAR_WIDTH * textScale);
   const final = clamp(
     COLUMN_WIDTH_CONSTANTS.MIN_COL_WIDTH,
     pixelLength + 16,
@@ -133,6 +210,7 @@ export function calculateMeasureWidth(
   totalsRow: PivotDataRow | undefined,
   dataRows: PivotDataRow[],
   columnDimensionHeader?: string,
+  textScale = 1,
 ) {
   let maxValueLength: number;
   if (totalsRow) {
@@ -172,7 +250,7 @@ export function calculateMeasureWidth(
     maxValueLength,
     columnDimensionLength,
   );
-  const pixelLength = finalBasis * 7;
+  const pixelLength = Math.round(finalBasis * CHAR_WIDTH * textScale);
   return clamp(
     COLUMN_WIDTH_CONSTANTS.MIN_MEASURE_WIDTH,
     pixelLength + COLUMN_WIDTH_CONSTANTS.MEASURE_PADDING,
@@ -180,14 +258,30 @@ export function calculateMeasureWidth(
   );
 }
 
+/**
+ * Width estimate for the nested table's row header column. The values are
+ * sampled by the first row dimension's name; the label is the joined label of
+ * all row dimensions. A time dimension is not sampled: it takes the minimum
+ * width, which grows with `textScale` like the estimate does.
+ */
 export function calculateRowDimensionWidth(
-  columnName: string,
+  columnId: string,
+  label: string,
   timeDimension: string,
   dataRows: PivotDataRow[],
+  textScale = 1,
 ) {
-  let width = COLUMN_WIDTH_CONSTANTS.ROW_DIMENSION_MIN_WIDTH;
-  if (!isTimeDimension(columnName, timeDimension)) {
-    width = calculateColumnWidth(columnName, timeDimension, dataRows);
+  let width = Math.round(
+    COLUMN_WIDTH_CONSTANTS.ROW_DIMENSION_MIN_WIDTH * textScale,
+  );
+  if (!isTimeDimension(columnId, timeDimension)) {
+    width = calculateColumnWidth(
+      columnId,
+      label,
+      timeDimension,
+      dataRows,
+      textScale,
+    );
   }
 
   return clamp(

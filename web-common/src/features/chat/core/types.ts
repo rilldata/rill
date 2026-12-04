@@ -4,7 +4,7 @@
  * Shared type constants that correspond to backend enums in runtime/ai/ai.go
  */
 import type {
-  RuntimeServiceCompleteBody,
+  RuntimeServiceCompleteStreamingBody,
   V1AIPrompt,
 } from "@rilldata/web-common/runtime-client";
 import type { RuntimeClient } from "@rilldata/web-common/runtime-client/v2";
@@ -60,8 +60,12 @@ export const ToolName = {
   // Feedback agent
   FEEDBACK_AGENT: "feedback_agent",
 
+  // Memory tool
+  UPDATE_MEMORY: "update_memory",
+
   // Common tools
   NAVIGATE: "navigate",
+  CLICK_UI: "click_ui",
   LIST_SKILLS: "list_skills",
   LOAD_SKILL: "load_skill",
 } as const;
@@ -80,7 +84,7 @@ export type ChatSurface = "developer" | "dashboard";
 export type ChatConfig = {
   agent: string;
   additionalContextStoreGetter: () => Readable<
-    Partial<RuntimeServiceCompleteBody>
+    Partial<RuntimeServiceCompleteStreamingBody>
   >;
   // Starter prompts shown in the empty chat. Picking one sends it as a message.
   suggestedPromptsStoreGetter?: (

@@ -1,17 +1,30 @@
 <script lang="ts">
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
   import VirtualTooltip from "@rilldata/web-common/components/virtualized-table/VirtualTooltip.svelte";
+  import type { PrecisionChipProps } from "@rilldata/web-common/features/dashboards/exact-measures/exact-measures";
   import FlatTable from "@rilldata/web-common/features/dashboards/pivot/FlatTable.svelte";
   import type { PivotClickSelectionState } from "@rilldata/web-common/features/dashboards/pivot/pivot-click-selection";
   import {
     getDimensionColumnProps,
     getMeasureColumnProps,
+    getRowMeasureSlotProps,
   } from "@rilldata/web-common/features/dashboards/pivot/pivot-column-definition";
   import {
     getNextRowLimit,
+    PIVOT_ROW_HEADER_KEY,
     PIVOT_TOTALS_ROW_ID,
     SHOW_MORE_BUTTON,
   } from "@rilldata/web-common/features/dashboards/pivot/pivot-constants";
+  import {
+    getRowExpansion,
+    toExpandedOverrides,
+  } from "@rilldata/web-common/features/dashboards/pivot/pivot-expand-level";
+  import {
+    getMeasureRowCount,
+    getRowLevelKeys,
+    hasMeasureSubRows,
+    hasMeasuresOnRows,
+  } from "@rilldata/web-common/features/dashboards/pivot/pivot-row-levels";
   import { NUM_ROWS_PER_PAGE } from "@rilldata/web-common/features/dashboards/pivot/pivot-infinite-scroll";
   import type { PivotRowSelectionState } from "@rilldata/web-common/features/dashboards/pivot/pivot-row-selection";
   import {
@@ -19,28 +32,35 @@
     isShowMoreRow,
     splitPivotChips,
   } from "@rilldata/web-common/features/dashboards/pivot/pivot-utils";
+  import {
+    buildExpandKey,
+    childExpandKey,
+    parentExpandKey,
+  } from "@rilldata/web-common/features/dashboards/pivot/pivot-expand-keys";
   import { copyToClipboard } from "@rilldata/web-common/lib/actions/copy-to-clipboard";
   import { createVirtualizer } from "@tanstack/svelte-virtual";
   import { onMount } from "svelte";
   import type { Readable } from "svelte/store";
   import { derived } from "svelte/store";
   import {
+    type Column,
     type ExpandedState,
-    type Row,
     type SortingState,
     type TableOptions,
     createRow,
     createSvelteTable,
+    expandRows,
     getCoreRowModel,
-    getExpandedRowModel,
+    memo,
   } from "tanstack-table-8-svelte-5";
   import NestedTable from "./NestedTable.svelte";
   import {
     type CellFormatter,
-    computeMeasureDomains,
+    computePivotMeasureDomains,
     makeCellFormatter,
   } from "./pivot-conditional-formatting";
   import type {
+    PivotColumnStyles,
     PivotDataRow,
     PivotDataStore,
     PivotDataStoreConfig,
@@ -49,18 +69,44 @@
 
   // Distance threshold (in pixels) for triggering data fetch
   const ROW_THRESHOLD = 200;
-  const ROW_HEIGHT = 24;
-  const HEADER_HEIGHT = 30;
+  // Rows and headers keep a uniform height: the text-xs line height per line
+  // plus the cell's vertical padding, so virtualization stays fixed-size.
+  // That is 24px for a row and 30px for a header of one line.
+  const LINE_HEIGHT = 16;
+  const CELL_VERTICAL_PADDING = 8;
+  const HEADER_VERTICAL_PADDING = 14;
 
   export let pivotDataStore: PivotDataStore;
   export let widthScopeKey: string;
   export let config: Readable<PivotDataStoreConfig>;
   export let pivotState: Readable<PivotState>;
+  // Precision chip for a measure column header; undefined when the measure has no exact variant.
+  export let precisionFor:
+    | ((measureName: string) => PrecisionChipProps | undefined)
+    | undefined = undefined;
   export let canShowDataViewer = false;
   export let border = true;
   export let overscan = 20;
   export let rounded = true;
   export let fillWidth = false;
+  // Per-column presentation overrides keyed by column id (see PivotColumnStyles).
+  export let columnStyles: PivotColumnStyles = {};
+  // Shrink the columns so the table fits the container instead of scrolling.
+  // Only applied with fillWidth, since otherwise the wrapper tracks the content
+  // width and a reactive fit would feed back on itself.
+  export let fitToWidth = false;
+  // Wrap dimension cells / header labels over `wrapLines` lines.
+  export let wrapText = false;
+  export let wrapHeaders = false;
+  export let wrapLines = 2;
+  // Multiplier for the table's font size, such as a canvas component's text
+  // size preset. Row heights and the column width estimates follow it.
+  export let textScale = 1;
+  // Called when the user finishes resizing a column; null means the column was
+  // reset to its automatic width.
+  export let onColumnResizeEnd:
+    | ((columnId: string, width: number | null) => void)
+    | undefined = undefined;
   export let setPivotExpanded: (expanded: ExpandedState) => void;
   export let setPivotSort: (sorting: SortingState) => void;
   export let setPivotRowPage: (page: number) => void;
@@ -88,30 +134,77 @@
   export let clickSelection: PivotClickSelectionState | undefined = undefined;
 
   const options: Readable<TableOptions<PivotDataRow>> = derived(
-    [pivotDataStore, pivotState],
-    ([pivotData, state]) => {
+    [pivotDataStore, pivotState, config],
+    ([pivotData, state, cfg]) => {
+      const rowDims = cfg.rowDimensionNames;
+      // The levels of a nested table: the measures come last when they are on rows.
+      const rowLevels = getRowLevelKeys(cfg);
+      // The table reads every expanded loaded row, whether the expand level
+      // or a hand toggle opened it; a toggle is stored as a hand toggle.
+      const expansion = getRowExpansion(state, rowDims, pivotData.data, {
+        measureRows: getMeasureRowCount(cfg),
+      });
+      const expanded: Record<string, boolean> = Object.fromEntries(
+        expansion.keys.map((key) => [key, true]),
+      );
       return {
         // Copy the array: expanded sub-rows are merged into the existing rows
         // in place, and tanstack only rebuilds its row model when the data
         // array identity changes.
         data: [...pivotData.data],
         columns: pivotData.columnDef,
+        // Value-based, hierarchical row ids (parent id + this row's dimension
+        // and value) so expansion survives sorting, adding a field, and data
+        // refreshes.
+        getRowId: (row, _index, parent) => {
+          if (cfg.isFlat) {
+            return buildExpandKey(
+              rowDims,
+              rowDims.map((dim) => row[dim]),
+            );
+          }
+          // Nested rows store their own value under rowLevels[0] at every depth.
+          const depth = parent ? parent.depth + 1 : 0;
+          return childExpandKey(
+            parent?.id ?? "",
+            rowLevels[depth],
+            row[rowLevels[0]],
+          );
+        },
         state: {
-          expanded: state.expanded,
+          expanded,
           sorting: state.sorting,
         },
         onExpandedChange: (updater) => {
-          const expanded =
-            typeof updater === "function" ? updater(state.expanded) : updater;
-          setPivotExpanded(expanded);
+          const next =
+            typeof updater === "function" ? updater(expanded) : updater;
+          setPivotExpanded(
+            toExpandedOverrides(state, expansion.levelKeys, expanded, next),
+          );
         },
         getSubRows: (row) => row.subRows,
+        // With measures on rows, the rows of the last row dimension always
+        // show their measure rows, with no caret to hide them.
+        getIsRowExpanded: (row) =>
+          hasMeasureSubRows(cfg, row.depth) || !!expanded[row.id],
+        getRowCanExpand: (row) =>
+          !hasMeasureSubRows(cfg, row.depth) && !!row.subRows?.length,
         onSortingChange: (updater) => {
           const sorting =
             typeof updater === "function" ? updater(state.sorting) : updater;
           setPivotSort(sorting);
         },
-        getExpandedRowModel: getExpandedRowModel(),
+        // Each row, then its sub-rows when getIsRowExpanded says so. tanstack's
+        // getExpandedRowModel expands nothing while the expanded state is
+        // empty, but the measure rows show whatever the state; and tanstack
+        // keeps the first row model a table is given, so this one has to serve
+        // both layouts.
+        getExpandedRowModel: (table) =>
+          memo(
+            () => [table.getState().expanded, table.getPreExpandedRowModel()],
+            (_expanded, rowModel) => expandRows(rowModel),
+            { key: false },
+          ),
         getCoreRowModel: getCoreRowModel(),
         enableSortingRemoval: false,
         enableExpanding: true,
@@ -141,26 +234,48 @@
   $: isFlat = $config.isFlat;
   $: hasMeasureContextColumns = $config.enableComparison;
 
-  $: measures = getMeasureColumnProps($config);
-  $: rowDimensions = getDimensionColumnProps(
-    $config.rowDimensionNames,
-    $config,
-  );
+  $: measuresOnRows = hasMeasuresOnRows($config);
+  // Every measure's props: the leaf columns of the classic layout, and the
+  // per-row formatting of a pivot with measures on rows.
+  $: measureProps = getMeasureColumnProps($config);
+  // The columns the table lays out as measure columns: the measures, or the
+  // value slots every measure row shares when measures are on rows.
+  $: measures = measuresOnRows
+    ? getRowMeasureSlotProps($config, measureProps)
+    : measureProps;
+  // The row levels: the measures are the last level when they are on rows.
+  $: rowDimensions = [
+    ...getDimensionColumnProps($config.rowDimensionNames, $config),
+    ...(measuresOnRows
+      ? [{ label: m.dashboard_measures(), name: PIVOT_ROW_HEADER_KEY }]
+      : []),
+  ];
 
-  // Per-measure conditional formatting. Domains prefer leaf data cells so
-  // aggregate magnitudes don't dominate the gradient, falling back to nested
-  // parent rows when no leaves are present (e.g. collapsed nested rows). The
-  // row-totals column is always excluded, and the grand-totals row is not part
-  // of the row model. Recomputes when the row model or the formatting config
-  // changes.
+  // Per-measure conditional formatting, with the color domains of
+  // computePivotMeasureDomains. The row-totals column is always excluded, and
+  // the grand-totals row is not part of the data. Recomputes when the data,
+  // the columns or the formatting config changes.
   $: cellFormatters = buildCellFormatters(
-    $table.getRowModel().flatRows,
+    $pivotDataStore.data,
+    $table.getAllLeafColumns(),
     $config.pivot.measureFormatting,
     $config.allMeasures,
   );
 
+  $: effectiveFitToWidth = fitToWidth && fillWidth;
+  $: wrapAnyCells =
+    wrapText || Object.values(columnStyles).some((style) => style?.wrap);
+  // The line height follows the text scale; the padding does not.
+  $: lineHeight = LINE_HEIGHT * textScale;
+  $: rowHeight = Math.round(
+    lineHeight * (wrapAnyCells ? wrapLines : 1) + CELL_VERTICAL_PADDING,
+  );
+  $: headerHeight = Math.round(
+    lineHeight * (wrapHeaders ? wrapLines : 1) + HEADER_VERTICAL_PADDING,
+  );
+
   $: headerGroups = $table.getHeaderGroups();
-  $: totalHeaderHeight = headerGroups.length * HEADER_HEIGHT;
+  $: totalHeaderHeight = headerGroups.length * headerHeight;
 
   $: rows = $table.getRowModel().rows;
 
@@ -181,13 +296,30 @@
   $: virtualizer = createVirtualizer<HTMLDivElement, HTMLTableRowElement>({
     count: rows.length,
     getScrollElement: () => containerRefElement,
-    estimateSize: () => ROW_HEIGHT,
+    estimateSize: () => rowHeight,
     overscan,
     initialOffset: rowScrollOffset,
   });
 
   $: virtualRows = $virtualizer.getVirtualItems();
   $: totalRowSize = $virtualizer.getTotalSize();
+
+  // A store that queries only shown rows loads an expanded row's children once
+  // the row, or one of its children such as their loading row, is in view.
+  // Rows rendered as overscan don't count: before its children load,
+  // an expanded row takes only two rows, so the overscan alone would reach
+  // dozens of them.
+  $: visibleRange = $virtualizer.range;
+  $: $pivotDataStore.showRows?.(
+    visibleRange
+      ? rows
+          .slice(visibleRange.startIndex, visibleRange.endIndex + 1)
+          .flatMap((row) => [
+            ...(row.getIsExpanded() ? [row.id] : []),
+            ...(row.parentId ? [row.parentId] : []),
+          ])
+      : [],
+  );
 
   $: rowScrollOffset = $virtualizer?.scrollOffset || 0;
 
@@ -219,7 +351,8 @@
   }
 
   function buildCellFormatters(
-    flatRows: Row<PivotDataRow>[],
+    rows: PivotDataRow[],
+    leafColumns: Column<PivotDataRow>[],
     measureFormatting: PivotState["measureFormatting"],
     allMeasures: PivotDataStoreConfig["allMeasures"],
   ): Map<string, CellFormatter> {
@@ -228,48 +361,33 @@
       return formatters;
     }
 
-    // Rules formatters don't depend on the value domain, so only scan the row
-    // model when a scale-mode (heatmap/data bar) measure needs one.
-    const needsDomains = Object.values(measureFormatting).some(
-      (fmt) => fmt.mode !== "rules",
-    );
-    // Collect values from leaf rows and, separately, from nested parent rows.
-    // Leaf values are preferred for the domain so aggregate magnitudes don't
-    // dominate the gradient. But nested parent rows also render formatted
-    // measure cells, and when they're collapsed the leaf rows aren't in the row
-    // model at all: without a parent fallback the domain would be empty and no
-    // heatmap/data-bar formatter would be built until the user expands a row.
-    const leafValues: { measureName: string; value: number }[] = [];
-    const parentValues: { measureName: string; value: number }[] = [];
-    if (needsDomains) {
-      for (const row of flatRows) {
-        const target = row.subRows.length > 0 ? parentValues : leafValues;
-        for (const cell of row.getAllCells()) {
-          const meta = cell.column.columnDef.meta;
-          if (
-            !meta?.conditionalFormat ||
-            meta.isRowTotal ||
-            !meta.measureName
-          ) {
-            continue;
-          }
-          const value = cell.getValue();
-          if (typeof value === "number") {
-            target.push({ measureName: meta.measureName, value });
-          }
+    // The columns that show a formatted measure's values: not its comparison
+    // columns, which carry no format, nor the row totals. The value column of
+    // a pivot with measures on rows names no measure: its cells take the
+    // measure of their row.
+    const domains = computePivotMeasureDomains(
+      rows,
+      leafColumns.flatMap(({ columnDef }) => {
+        const meta = columnDef.meta;
+        if (!("accessorKey" in columnDef) || !meta || meta.isRowTotal) {
+          return [];
         }
-      }
-    }
-
-    const leafDomains = computeMeasureDomains(leafValues);
-    const parentDomains = computeMeasureDomains(parentValues);
+        const key = String(columnDef.accessorKey);
+        if (meta.rowMeasureSuffix !== undefined) {
+          return meta.rowMeasureSuffix === "" ? [{ key }] : [];
+        }
+        return meta.conditionalFormat && meta.measureName
+          ? [{ key, measureName: meta.measureName }]
+          : [];
+      }),
+      measureFormatting,
+    );
     for (const [measureName, fmt] of Object.entries(measureFormatting)) {
       if (fmt.mode === "rules") {
         formatters.set(measureName, makeCellFormatter(fmt));
         continue;
       }
-      const domain =
-        leafDomains.get(measureName) ?? parentDomains.get(measureName);
+      const domain = domains.get(measureName);
       if (domain) {
         // Heatmap gradients flip for lower-is-better measures so low values
         // get the "good" end of the scheme.
@@ -380,21 +498,20 @@
 
       if (!nextLimit) return;
 
-      // Check if this is the outermost dimension or a nested dimension
-      // Outermost dimension has rowId like "0", "1", etc. (no dots)
-      // Nested dimensions have rowId like "0.1", "0.1.2", etc.
-      const isOutermostDimension = !rowId.includes(".");
+      // The outermost "Show more" row sits at the top level (its parent key
+      // is the root ""); a nested one has a real parent node whose child
+      // limit we raise.
+      const parentKey = parentExpandKey(rowId);
 
-      if (isOutermostDimension) {
+      if (parentKey === "") {
         // Handle outermost dimension "Show more" click
         if (setPivotOutermostRowLimit) {
           setPivotOutermostRowLimit(nextLimit);
         }
       } else {
         // Handle nested dimension "Show more" click
-        const expandIndex = rowId.split(".").slice(0, -1).join(".");
-        if (expandIndex && setPivotRowLimitForExpanded) {
-          setPivotRowLimitForExpanded(expandIndex, nextLimit);
+        if (setPivotRowLimitForExpanded) {
+          setPivotRowLimitForExpanded(parentKey, nextLimit);
         }
       }
       return;
@@ -486,9 +603,11 @@
   class:border
   class:rounded-sm={rounded}
   class="table-wrapper relative"
-  style:--row-height="{ROW_HEIGHT}px"
-  style:--header-height="{HEADER_HEIGHT}px"
+  style:--row-height="{rowHeight}px"
+  style:--header-height="{headerHeight}px"
   style:--total-header-height="{totalHeaderHeight + 1}px"
+  style:--wrap-lines={wrapLines}
+  style:--text-scale={textScale === 1 ? undefined : textScale}
   bind:this={containerRefElement}
   bind:clientWidth={containerWidth}
   class:w-full={fillWidth}
@@ -516,12 +635,20 @@
       {clickSelection}
       config={$config}
       activeCell={$pivotState.activeCell}
+      {precisionFor}
       {assembled}
       {onMouseMove}
       {onCellClick}
       {onTableLeave}
       {fillWidth}
       {containerWidth}
+      {headerHeight}
+      {textScale}
+      {columnStyles}
+      fitToWidth={effectiveFitToWidth}
+      {wrapText}
+      {wrapHeaders}
+      {onColumnResizeEnd}
       onCellCopy={handleClick}
     />
   {:else}
@@ -541,6 +668,8 @@
       {hasColumnDimension}
       {dataRows}
       {measures}
+      {measureProps}
+      {measuresOnRows}
       {cellFormatters}
       {canShowDataViewer}
       {enableClickToFilter}
@@ -548,6 +677,7 @@
       {clickSelection}
       {onColumnHeaderClick}
       activeCell={$pivotState.activeCell}
+      {precisionFor}
       {assembled}
       {scrollLeft}
       {containerRefElement}
@@ -556,6 +686,13 @@
       {onTableLeave}
       {fillWidth}
       {containerWidth}
+      {headerHeight}
+      {textScale}
+      {columnStyles}
+      fitToWidth={effectiveFitToWidth}
+      {wrapText}
+      {wrapHeaders}
+      {onColumnResizeEnd}
       onCellCopy={handleClick}
     />
   {/if}
@@ -575,5 +712,15 @@
   .table-wrapper {
     @apply overflow-auto h-fit max-h-full max-w-full;
     @apply z-40 select-none;
+  }
+
+  /* With `fillWidth` the columns fill the wrapper's client width,
+     which a classic vertical scrollbar narrows when it appears.
+     A table that fits only without scrollbars then loops:
+     the narrowed columns drop the scrollbars, the wider client width widens the columns,
+     and the overflow brings the scrollbars back on the next frame.
+     Reserving the scrollbar's space keeps the client width fixed. */
+  .table-wrapper.w-full {
+    scrollbar-gutter: stable;
   }
 </style>

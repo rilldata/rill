@@ -1,5 +1,9 @@
 <script lang="ts">
   import { Chip } from "@rilldata/web-common/components/chip";
+  import {
+    columnSettingsCapabilities,
+    type ColumnSettings,
+  } from "@rilldata/web-common/features/canvas/components/pivot/field-config";
   import MeasureFormatChip from "@rilldata/web-common/features/dashboards/pivot/MeasureFormatChip.svelte";
   import PivotPortalItem from "@rilldata/web-common/features/dashboards/pivot/PivotPortalItem.svelte";
   import { swapListener } from "@rilldata/web-common/features/dashboards/pivot/swapListener";
@@ -8,7 +12,10 @@
     type PivotChipData,
     type PivotMeasureFormatting,
   } from "@rilldata/web-common/features/dashboards/pivot/types";
+  import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
+  import { Eye, EyeOff } from "lucide-svelte";
   import { writable } from "svelte/store";
+  import ColumnSettingsChip from "./fields/ColumnSettingsChip.svelte";
   import type { FieldType } from "./types";
 
   const _ghostIndex = writable<number | null>(null);
@@ -26,6 +33,17 @@
     | ((measureName: string, fmt: PivotMeasureFormatting | null) => void)
     | undefined = undefined;
   export let lowerIsBetterMap: Record<string, boolean> = {};
+  // When provided, every chip gets a column settings dropdown (label, width,
+  // wrap, alignment, number format), with the conditional formatting controls
+  // folded in for measures.
+  export let columnSettings: ColumnSettings | undefined = undefined;
+  // When set, the chips are the fields viewers pick from, and this lists the ones that show
+  // at the start. Each chip gets a toggle for it; a field that doesn't show has no settings
+  // of its own until it does.
+  export let shownAtStart: string[] | undefined = undefined;
+  export let onToggleShown: ((item: string) => void) | undefined = undefined;
+  // A control always keeps a field to pick.
+  $: canRemove = !shownAtStart || items.length > 1;
 
   // Distinguish click (open the format dropdown) from drag (reorder): the drag
   // only begins once the pointer moves past this threshold.
@@ -69,7 +87,8 @@
     const target = e.target as HTMLElement;
     if (
       target.closest('[aria-label="Remove"]') ||
-      target.closest(".format-dropdown")
+      target.closest(".format-dropdown") ||
+      target.closest(".shown-toggle")
     )
       return;
 
@@ -187,21 +206,61 @@
         class:!rounded-full={dragData?.type !== PivotChipType.Measure}
       ></div>
     {/if}
+    {@const shown = !shownAtStart || shownAtStart.includes(item)}
     <div
       class="drag-item"
+      class:picked={!!shownAtStart}
       data-index={i}
       role="presentation"
       data-type={displayMap[item]?.type ?? "dimension"}
       onmousedown={(e) => handleMouseDown(e, item, i)}
     >
-      {#if setMeasureFormatting && displayMap[item]?.type === "measure"}
+      {#if !shown}
+        <Chip
+          removable={canRemove}
+          grab
+          fullWidth
+          gray
+          type={displayMap[item]?.type ?? "dimension"}
+          onRemove={() => handleRemove(item)}
+          label={m.canvas_field_chip_aria({ name: item })}
+        >
+          <span class="truncate" slot="body">
+            {displayMap[item]?.label || item}
+          </span>
+        </Chip>
+      {:else if columnSettings}
+        {@const isMeasure = displayMap[item]?.type === "measure"}
+        <ColumnSettingsChip
+          item={toChipData(item)}
+          config={columnSettings.configs[item]}
+          defaultLabel={displayMap[item]?.label || item}
+          capabilities={columnSettingsCapabilities(
+            columnSettings.listKey,
+            shownAtStart ? shownAtStart.indexOf(item) : i,
+            isMeasure,
+            columnSettings.adhocNames.has(item),
+          )}
+          removable={canRemove}
+          grab
+          fullWidth
+          fmt={isMeasure ? measureFormatting?.[item] : undefined}
+          lowerIsBetter={lowerIsBetterMap[item] ?? false}
+          onFormatChange={setMeasureFormatting && isMeasure
+            ? (fmt: PivotMeasureFormatting | null) =>
+                setMeasureFormatting?.(item, fmt)
+            : undefined}
+          onConfigChange={(patch) => columnSettings?.onChange(item, patch)}
+          onRemove={() => handleRemove(item)}
+        />
+      {:else if setMeasureFormatting && displayMap[item]?.type === "measure"}
         <MeasureFormatChip
           item={{
             id: item,
             title: displayMap[item]?.label || item,
             type: PivotChipType.Measure,
           }}
-          removable
+          removable={canRemove}
           grab
           fullWidth
           fmt={measureFormatting?.[item]}
@@ -212,17 +271,34 @@
         />
       {:else}
         <Chip
-          removable
+          removable={canRemove}
           grab
           fullWidth
           type={displayMap[item]?.type ?? "dimension"}
           onRemove={() => handleRemove(item)}
-          label="{item} chip"
+          label={m.canvas_field_chip_aria({ name: item })}
         >
           <span class="font-bold truncate" slot="body">
             {displayMap[item]?.label || item}
           </span>
         </Chip>
+      {/if}
+      {#if shownAtStart}
+        <button
+          type="button"
+          class="shown-toggle"
+          aria-pressed={shown}
+          aria-label={m.canvas_field_control_show_at_start({
+            field: displayMap[item]?.label || item,
+          })}
+          title={shown
+            ? m.canvas_field_control_shown_tooltip()
+            : m.canvas_field_control_hidden_tooltip()}
+          disabled={shown && shownAtStart.length === 1}
+          onclick={() => onToggleShown?.(item)}
+        >
+          {#if shown}<Eye size="14px" />{:else}<EyeOff size="14px" />{/if}
+        </button>
       {/if}
     </div>
   {/each}
@@ -248,5 +324,24 @@
 <style lang="postcss">
   .ghost {
     width: var(--ghost-width);
+  }
+
+  /* A chip with its show-at-start toggle next to it. */
+  .drag-item.picked {
+    @apply flex items-center gap-x-1;
+  }
+
+  .drag-item.picked > :global(:first-child) {
+    @apply min-w-0 flex-1;
+  }
+
+  .shown-toggle {
+    @apply grid size-6 flex-none place-content-center rounded text-fg-secondary;
+    @apply hover:bg-surface-subtle hover:text-fg-primary;
+    @apply disabled:pointer-events-none disabled:opacity-40;
+  }
+
+  .shown-toggle[aria-pressed="true"] {
+    @apply text-primary-600;
   }
 </style>

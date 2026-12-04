@@ -1,5 +1,6 @@
 import { dynamicHeight } from "@rilldata/web-common/layout/layout-settings.ts";
 import { guidGenerator } from "@rilldata/web-common/lib/guid.ts";
+import { writable } from "svelte/store";
 
 /**
  * Stores embed params in-memory so that the components that manipulate url need not be aware of these.
@@ -9,6 +10,8 @@ export class EmbedStore {
   public readonly instanceId: string;
   public readonly runtimeHost: string;
   public readonly accessToken: string;
+  public readonly adminToken: string;
+  public readonly userEmail: string;
   /**
    * Array of missing required params.
    * instance_id, runtime_host and access_token are required params.
@@ -34,6 +37,13 @@ export class EmbedStore {
    */
   public readonly visibleExplores = new Set<string>();
 
+  /**
+   * Set once an explore dashboard has loaded, or has failed to load.
+   * On an explore, the `ready` notification waits for it:
+   * the explore applies its initial state when it loads, which would overwrite a state the host sent before that.
+   */
+  public readonly exploreLoaded = writable(false);
+
   private static _instance: EmbedStore | null = null;
 
   public static init(url: URL) {
@@ -52,6 +62,8 @@ export class EmbedStore {
     this.instanceId = url.searchParams.get("instance_id") ?? "";
     this.runtimeHost = url.searchParams.get("runtime_host") ?? "";
     this.accessToken = url.searchParams.get("access_token") ?? "";
+    this.adminToken = url.searchParams.get("admin_token") ?? "";
+    this.userEmail = url.searchParams.get("user_email") ?? "";
     this.navigationEnabled = url.searchParams.get("navigation") === "true";
     this.navigationBarEnabled =
       this.navigationEnabled &&

@@ -389,6 +389,10 @@ func (d driver) Open(ctx context.Context, connectorName, instanceID string, conf
 
 	c.used()
 	go c.periodicallyEmitStats()
+	if conf.Mode == modeReadWrite {
+		// Only readwrite connections create temporary tables, and dropping them needs DDL privileges.
+		go c.periodicallyDropStaleTempTables()
+	}
 
 	return c, nil
 }
@@ -584,6 +588,11 @@ func (c *Connection) AsWarehouse() (drivers.Warehouse, bool) {
 	return nil, false
 }
 
+// AsMCP implements drivers.Handle.
+func (c *Connection) AsMCP() (drivers.MCPService, bool) {
+	return nil, false
+}
+
 // AsNotifier implements drivers.Handle.
 func (c *Connection) AsNotifier(properties map[string]any) (drivers.Notifier, error) {
 	return nil, drivers.ErrNotNotifier
@@ -699,6 +708,32 @@ func (c *Connection) periodicallyEmitStats() {
 	}
 }
 
+// periodicallyDropStaleTempTables drops the temporary tables that model executions left behind, e.g. because the runtime restarted while they ran.
+// It sweeps once immediately and then at most hourly until the connection is closed.
+func (c *Connection) periodicallyDropStaleTempTables() {
+	// The ticker is more frequent than the sweeps, so that a sweep that is due runs as soon as a database that can scale to zero is in use again.
+	ticker := time.NewTicker(time.Minute)
+	defer ticker.Stop()
+
+	var lastSweep time.Time
+	for {
+		// Skip while the database hasn't been used recently and may be scaled to zero, so that the sweep does not wake it up.
+		if time.Since(lastSweep) >= time.Hour && (!c.config.CanScaleToZero || time.Since(c.lastUsedOn()) < 2*time.Minute) {
+			lastSweep = time.Now()
+			err := c.dropStaleTempTables(c.ctx, tempTableTTL)
+			if err != nil && !errors.Is(err, c.ctx.Err()) {
+				c.logger.Warn("clickhouse: failed to drop stale temp tables", zap.Error(err))
+			}
+		}
+
+		select {
+		case <-ticker.C:
+		case <-c.ctx.Done():
+			return
+		}
+	}
+}
+
 // accessibleTables returns the list of tables that are accessible to the current user.
 func (c *Connection) accessibleTables(ctx context.Context) (map[tableKey]struct{}, error) {
 	rows, err := c.readDB.QueryxContext(ctx, `
@@ -751,7 +786,7 @@ func (c *Connection) estimateSize(ctx context.Context) (int64, error) {
 		return 0, err
 	}
 
-	query := fmt.Sprintf(`SELECT database,table,sum(bytes_on_disk) AS size FROM cluster('%s', system.parts) WHERE (active = 1) AND lower(database) NOT IN ('information_schema', 'system') GROUP BY database, table`, c.config.Cluster)
+	query := fmt.Sprintf(`SELECT database,table,sum(bytes_on_disk) AS size FROM cluster(%s, system.parts) WHERE (active = 1) AND lower(database) NOT IN ('information_schema', 'system') GROUP BY database, table`, safeSQLString(c.config.Cluster))
 	rows, err := c.readDB.QueryxContext(ctx, query)
 	if err != nil {
 		return 0, err
@@ -792,7 +827,7 @@ func (c *Connection) estimatePerTableSize(ctx context.Context) ([]*tableSize, er
 		if err != nil {
 			return nil, err
 		}
-		query = fmt.Sprintf(`SELECT database, table, sum(bytes_on_disk) AS size FROM cluster('%s', system.parts) WHERE (active = 1) AND lower(database) NOT IN ('information_schema', 'system') GROUP BY database, table`, c.config.Cluster)
+		query = fmt.Sprintf(`SELECT database, table, sum(bytes_on_disk) AS size FROM cluster(%s, system.parts) WHERE (active = 1) AND lower(database) NOT IN ('information_schema', 'system') GROUP BY database, table`, safeSQLString(c.config.Cluster))
 	}
 	rows, err := c.readDB.QueryxContext(ctx, query)
 	if err != nil {
@@ -827,7 +862,7 @@ func (c *Connection) latestRCUPerService(ctx context.Context) (map[string]float6
 	if c.config.Cluster == "" {
 		query = "SELECT service as billing_service, anyLast(value) as latest_value from billing.events WHERE event_name = 'rcu' GROUP BY service"
 	} else {
-		query = fmt.Sprintf(`SELECT service as billing_service, sum(value) AS latest_value FROM (SELECT service, anyLast(value) as value FROM clusterAllReplicas('%s', billing.events) WHERE event_name = 'rcu' GROUP BY hostName(), service) GROUP BY billing_service`, c.config.Cluster)
+		query = fmt.Sprintf(`SELECT service as billing_service, sum(value) AS latest_value FROM (SELECT service, anyLast(value) as value FROM clusterAllReplicas(%s, billing.events) WHERE event_name = 'rcu' GROUP BY hostName(), service) GROUP BY billing_service`, safeSQLString(c.config.Cluster))
 	}
 	rows, err := c.readDB.QueryxContext(ctx, query)
 	if err != nil {

@@ -52,6 +52,7 @@ type Runtime struct {
 	queryCache     *queryCache
 	securityEngine *securityEngine
 	configReloader *configReloader
+	fatalErr       chan error
 }
 
 func New(ctx context.Context, opts *Options, logger *zap.Logger, st *storage.Client, ac *activity.Client, emailClient *email.Client) (*Runtime, error) {
@@ -66,6 +67,7 @@ func New(ctx context.Context, opts *Options, logger *zap.Logger, st *storage.Cli
 		storage:    st,
 		activity:   ac,
 		queryCache: newQueryCache(opts.QueryCacheSizeBytes),
+		fatalErr:   make(chan error, 1),
 	}
 	rt.securityEngine = newSecurityEngine(opts.SecurityEngineCacheSize, logger, rt)
 
@@ -92,6 +94,12 @@ func New(ctx context.Context, opts *Options, logger *zap.Logger, st *storage.Cli
 	}
 
 	return rt, nil
+}
+
+// Fatal returns a channel that receives an error the runtime can't recover from in-process.
+// The caller should restart the process when it receives it.
+func (r *Runtime) Fatal() <-chan error {
+	return r.fatalErr
 }
 
 func (r *Runtime) AllowHostAccess() bool {
@@ -127,6 +135,18 @@ func (r *Runtime) ResolveSecurity(ctx context.Context, instanceID string, claims
 	return r.securityEngine.resolveSecurity(ctx, instanceID, inst.Environment, vars, claims, res)
 }
 
+// ResolveConnectorSecurity resolves the security policy declared on an MCP connector for the given claims.
+// tools are the names of the tools the server exposes to the user; the policy's include/exclude rules gate them like fields of a metrics view.
+// Unlike ResolveSecurity, a connector without a security policy is open to every user who can use AI, not just admins.
+func (r *Runtime) ResolveConnectorSecurity(ctx context.Context, instanceID string, claims *SecurityClaims, res *runtimev1.Resource, tools []string) (*ResolvedSecurity, error) {
+	inst, err := r.Instance(ctx, instanceID)
+	if err != nil {
+		return nil, err
+	}
+	vars := inst.ResolveVariables(false)
+	return r.securityEngine.resolveConnectorSecurity(ctx, instanceID, inst.Environment, vars, claims, res, tools)
+}
+
 // GetInstanceAttributes fetches an instance and converts its annotations to attributes
 // nil is returned if an error occurred or instance was not found
 func (r *Runtime) GetInstanceAttributes(ctx context.Context, instanceID string) []attribute.KeyValue {
@@ -145,18 +165,6 @@ func (r *Runtime) UpdateInstanceWithRillYAML(ctx context.Context, instanceID str
 
 	rillYAML := p.RillYAML
 	dotEnv := p.GetDotEnv()
-
-	inst, err := r.Instance(ctx, instanceID)
-	if err != nil {
-		return err
-	}
-
-	// Shallow clone for editing
-	tmp := *inst
-	inst = &tmp
-
-	inst.ProjectDisplayName = rillYAML.DisplayName
-	inst.ProjectOLAPConnector = rillYAML.OLAPConnector
 
 	// Dedupe connectors
 	connMap := make(map[string]*runtimev1.Connector)
@@ -188,7 +196,6 @@ func (r *Runtime) UpdateInstanceWithRillYAML(ctx context.Context, instanceID str
 	for _, c := range connMap {
 		conns = append(conns, c)
 	}
-	inst.ProjectConnectors = conns
 
 	vars := make(map[string]string)
 	for _, v := range rillYAML.Variables {
@@ -197,56 +204,56 @@ func (r *Runtime) UpdateInstanceWithRillYAML(ctx context.Context, instanceID str
 	for k, v := range dotEnv {
 		vars[k] = v
 	}
-	inst.ProjectVariables = vars
-	inst.FeatureFlags = rillYAML.FeatureFlags
-	inst.PublicPaths = rillYAML.PublicPaths
-	inst.AIInstructions = rillYAML.AIInstructions
+
 	// Clone the prompts so the instance doesn't share proto messages with the parser;
 	// marshalling mutates their internal state, which breaks the parser's rill.yaml change detection.
-	inst.AIPrompts = make([]*runtimev1.AIPrompt, len(rillYAML.AIPrompts))
+	prompts := make([]*runtimev1.AIPrompt, len(rillYAML.AIPrompts))
 	for i, p := range rillYAML.AIPrompts {
-		inst.AIPrompts[i] = proto.Clone(p).(*runtimev1.AIPrompt)
+		prompts[i] = proto.Clone(p).(*runtimev1.AIPrompt)
 	}
-	inst.ProjectAIConnector = rillYAML.AIConnector
-	inst.Theme = rillYAML.Theme
 
-	return r.EditInstance(ctx, inst, restartController)
+	return r.registryCache.update(ctx, instanceID, func(inst *drivers.Instance) bool {
+		inst.ProjectDisplayName = rillYAML.DisplayName
+		inst.ProjectOLAPConnector = rillYAML.OLAPConnector
+		inst.ProjectConnectors = conns
+		inst.ProjectVariables = vars
+		inst.FeatureFlags = rillYAML.FeatureFlags
+		inst.PublicPaths = rillYAML.PublicPaths
+		inst.EmbedOpenURL = rillYAML.EmbedOpenURL
+		inst.AIInstructions = rillYAML.AIInstructions
+		inst.AIPrompts = prompts
+		inst.ProjectAIConnector = rillYAML.AIConnector
+		inst.Theme = rillYAML.Theme
+		return restartController
+	})
 }
 
 // UpdateInstanceConnector upserts or removes a connector from an instance
 // If connector is nil, the connector is removed and the handle is closed; otherwise, it is upserted
 func (r *Runtime) UpdateInstanceConnector(ctx context.Context, instanceID, name string, connector *runtimev1.ConnectorSpec) error {
-	inst, err := r.Instance(ctx, instanceID)
-	if err != nil {
-		return err
-	}
-
-	// Copy the existing connectors into a new list except the one being updated.
-	projConns := make([]*runtimev1.Connector, 0, len(inst.ProjectConnectors))
-	for _, c := range inst.ProjectConnectors {
-		if c.Name == name {
-			continue
+	err := r.registryCache.update(ctx, instanceID, func(inst *drivers.Instance) bool {
+		// Copy the existing connectors into a new list except the one being updated.
+		projConns := make([]*runtimev1.Connector, 0, len(inst.ProjectConnectors))
+		for _, c := range inst.ProjectConnectors {
+			if c.Name == name {
+				continue
+			}
+			projConns = append(projConns, c)
 		}
-		projConns = append(projConns, c)
-	}
-	// If not removing, append the new/updated connector.
-	if connector != nil {
-		projConns = append(projConns, &runtimev1.Connector{
-			Name:                name,
-			Type:                connector.Driver,
-			Config:              connector.Properties,
-			TemplatedProperties: connector.TemplatedProperties,
-			Provision:           connector.Provision,
-			ProvisionArgs:       connector.ProvisionArgs,
-		})
-	}
-
-	// Clone for editing
-	tmp := *inst
-	inst = &tmp
-	inst.ProjectConnectors = projConns
-
-	err = r.EditInstance(ctx, inst, false)
+		// If not removing, append the new/updated connector.
+		if connector != nil {
+			projConns = append(projConns, &runtimev1.Connector{
+				Name:                name,
+				Type:                connector.Driver,
+				Config:              connector.Properties,
+				TemplatedProperties: connector.TemplatedProperties,
+				Provision:           connector.Provision,
+				ProvisionArgs:       connector.ProvisionArgs,
+			})
+		}
+		inst.ProjectConnectors = projConns
+		return false
+	})
 	if err != nil {
 		return err
 	}

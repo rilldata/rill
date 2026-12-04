@@ -1,9 +1,10 @@
 <script lang="ts">
+  import type { Conversation } from "@rilldata/web-common/proto/gen/rill/runtime/v1/api_pb";
   import { HistoryIcon } from "lucide-svelte";
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
   import IconButton from "../../../../components/button/IconButton.svelte";
   import * as DropdownMenu from "../../../../components/dropdown-menu";
-  import type { V1Conversation } from "../../../../runtime-client";
+  import type { InlineContextMetadata } from "../../core/context/metadata";
   import ConversationHistoryItem from "./ConversationHistoryItem.svelte";
   import {
     GROUP_ORDER,
@@ -11,9 +12,10 @@
     groupConversationsByDate,
   } from "./conversation-grouping";
 
-  export let conversations: V1Conversation[] = [];
+  export let conversations: Conversation[] = [];
   export let currentConversationId: string | undefined = undefined;
-  export let onSelect: (conversation: V1Conversation) => void;
+  export let contextMetadata: InlineContextMetadata;
+  export let onSelect: (conversation: Conversation) => void;
 
   let currentConversationIdSnapshot: string | undefined = currentConversationId;
   let isOpen = false;
@@ -62,6 +64,7 @@
             {#each groupedConversations[groupKey] as conv}
               <ConversationHistoryItem
                 conversation={conv}
+                {contextMetadata}
                 isCurrentChat={conv.id === currentConversationIdSnapshot}
                 showRelativeTime={groupKey === "Today"}
                 {onSelect}

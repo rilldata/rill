@@ -36,6 +36,12 @@ type Dialect interface {
 	CanPivot() bool
 	EscapeIdentifier(ident string) string
 	EscapeAlias(alias string) string
+	// EscapeStringValue quotes s as a string literal.
+	// Use it instead of the ANSI EscapeStringValue function when building a query for the dialect,
+	// since some dialects process backslash escapes in string literals.
+	// Prefer a query argument for a value that must round-trip exactly:
+	// a literal cannot keep its value under every server setting (for example MySQL's NO_BACKSLASH_ESCAPES).
+	EscapeStringValue(s string) string
 	// SanitizeDisplayName returns a sanitized version of the given name so that it conforms to the dialect's identifier rules.
 	SanitizeDisplayName(name string) string
 	EscapeQualifiedIdentifier(name string) string
@@ -78,15 +84,34 @@ type Dialect interface {
 	DateTruncExpr(dim *runtimev1.MetricsViewSpec_Dimension, grain runtimev1.TimeGrain, tz string, firstDayOfWeek, firstMonthOfYear int) (string, error)
 	DateDiff(grain runtimev1.TimeGrain, t1, t2 time.Time) (string, error)
 	IntervalSubtract(tsExpr, unitExpr string, grain runtimev1.TimeGrain) (string, error)
+	// IntervalSubtractInTimeZone is like IntervalSubtract, but subtracts from the wall-clock time of tsExpr in the time zone tz.
+	// This keeps a local midnight at local midnight when shifting by days or larger units across a DST transition.
+	// ok is false if the dialect has no such expression, in which case IntervalSubtract is used instead.
+	IntervalSubtractInTimeZone(tsExpr, unitExpr string, grain runtimev1.TimeGrain, tz string) (expr string, ok bool)
 	SelectTimeRangeBins(start, end time.Time, grain runtimev1.TimeGrain, alias string, tz *time.Location, firstDay, firstMonth int) (string, []any, error)
 	SelectInlineResults(result *Result) (string, []any, []any, error)
 	LookupSelectExpr(lookupTable, lookupKeyColumn string) (string, error)
+	// LookupExpr returns the expression that resolves the value of lookupKeyExpr in a lookup table,
+	// or lookupDefaultExpression if the key is not found and lookupDefaultExpression is not empty.
+	LookupExpr(lookupTable, lookupValueColumn, lookupKeyExpr, lookupDefaultExpression string) (string, error)
+	// SplitAggregateExpression splits a measure expression into partial aggregates to compute in a sub-select and a final expression that merges them.
+	// measureName seeds the aliases of the partial aggregates; innerAlias is the alias of the sub-select through which the final expression references them.
+	// It returns ok=false if the dialect cannot split the expression safely, in which case the caller must evaluate the expression against the underlying table as usual.
+	SplitAggregateExpression(expr, measureName, innerAlias string) (partials []PartialAggregate, finalExpr string, ok bool)
 	SanitizeQueryForLogging(sql string) string
 	ColumnCardinality(db, dbSchema, table, column string) (string, error)
 	ColumnDescriptiveStatistics(db, dbSchema, table, column string) (string, error)
 	IsNonNullFinite(floatColumn string) string
 	ColumnNullCount(escapeTable, column string) (string, error)
 	ColumnNumericHistogramBucket(db, dbSchema, table, column string) (string, error)
+}
+
+// PartialAggregate is an aggregate call extracted from a measure expression by Dialect.SplitAggregateExpression.
+type PartialAggregate struct {
+	// Alias is the alias of the partial aggregate in the inner SELECT.
+	Alias string
+	// Expr is the SQL that computes the partial aggregate state in the inner SELECT.
+	Expr string
 }
 
 // BaseDialect provides default implementations for the Dialect interface.
@@ -114,6 +139,12 @@ func (b *BaseDialect) EscapeIdentifier(ident string) string {
 
 func (b *BaseDialect) EscapeAlias(alias string) string {
 	return b.escapeAlias(alias)
+}
+
+// EscapeStringValue quotes s as an ANSI SQL string literal.
+// Dialects that process backslash escapes in string literals must override it.
+func (b *BaseDialect) EscapeStringValue(s string) string {
+	return EscapeStringValue(s)
 }
 
 func (b *BaseDialect) SanitizeDisplayName(name string) string {
@@ -331,6 +362,10 @@ func (b *BaseDialect) IntervalSubtract(_, _ string, _ runtimev1.TimeGrain) (stri
 	return "", fmt.Errorf("IntervalSubtract not implemented for %s dialect", b.String())
 }
 
+func (b *BaseDialect) IntervalSubtractInTimeZone(_, _ string, _ runtimev1.TimeGrain, _ string) (string, bool) {
+	return "", false
+}
+
 func (b *BaseDialect) SelectTimeRangeBins(_, _ time.Time, _ runtimev1.TimeGrain, _ string, _ *time.Location, _, _ int) (string, []any, error) {
 	return "", nil, fmt.Errorf("SelectTimeRangeBins not implemented for %s dialect", b.String())
 }
@@ -389,6 +424,14 @@ func (b *BaseDialect) LookupSelectExpr(_, _ string) (string, error) {
 	return "", fmt.Errorf("lookup tables are not supported for %s dialect", b.String())
 }
 
+func (b *BaseDialect) LookupExpr(_, _, _, _ string) (string, error) {
+	return "", fmt.Errorf("lookup tables are not supported for %s dialect", b.String())
+}
+
+func (b *BaseDialect) SplitAggregateExpression(_, _, _ string) ([]PartialAggregate, string, bool) {
+	return nil, "", false
+}
+
 func (b *BaseDialect) SanitizeQueryForLogging(sql string) string { return sql }
 
 func (b *BaseDialect) ColumnCardinality(db, dbSchema, table, column string) (string, error) {
@@ -411,6 +454,10 @@ func (b *BaseDialect) ColumnNumericHistogramBucket(db, dbSchema, table, column s
 	return "", fmt.Errorf("ColumnNumericHistogramBucket not implemented for %s dialect", b.String())
 }
 
+// EscapeStringValue quotes a string literal the ANSI SQL way, by doubling single quotes.
+// It is not safe for dialects that process backslash escapes in string literals, such as ClickHouse, BigQuery, MySQL and Snowflake:
+// in those, a value ending with a backslash escapes the closing quote.
+// When building a query for an OLAP, use the dialect's EscapeStringValue method instead.
 func EscapeStringValue(s string) string {
 	return fmt.Sprintf("'%s'", strings.ReplaceAll(s, "'", "''"))
 }
@@ -434,12 +481,13 @@ func TempName(prefix string) string {
 	return prefix + strings.ReplaceAll(uuid.New().String(), "-", "")
 }
 
+// DoubleQuotesEscapeIdentifier quotes an identifier the ANSI SQL way, with double quotes and by doubling double quotes.
+// It is not safe for dialects that process backslash escapes in quoted identifiers, such as ClickHouse,
+// which must use their own escaper instead.
 func DoubleQuotesEscapeIdentifier(ident string) string {
 	if ident == "" {
 		return ident
 	}
-	// Most other dialects follow ANSI SQL: use double quotes.
-	// Replace any internal double quotes with escaped double quotes.
 	return fmt.Sprintf(`"%s"`, strings.ReplaceAll(ident, `"`, `""`)) // nolint:gocritic
 }
 

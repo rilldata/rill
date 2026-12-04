@@ -78,11 +78,16 @@ type DB interface {
 	FindProjectPathsByPatternAndAnnotations(ctx context.Context, namePattern, afterName string, annotationKeys []string, annotationPairs map[string]string, limit int) ([]string, error)
 	FindProjectsForUser(ctx context.Context, userID string) ([]*Project, error)
 	FindProjectsForUserAndFingerprint(ctx context.Context, userID, directoryName, gitRemote, subpath, rillMgdRemote string) ([]*Project, error)
-	FindProjectsForOrganization(ctx context.Context, orgID, afterProjectName string, limit int) ([]*Project, error)
+	// FindProjectsForOrganization lists the projects in the org.
+	// If tags is not empty, it only lists projects that have at least one of the tags.
+	FindProjectsForOrganization(ctx context.Context, orgID string, tags []string, afterProjectName string, limit int) ([]*Project, error)
 	// FindProjectsForOrgAndUser lists the public projects in the org and the projects where user is added as an external user.
 	// When includeGroups is true, projects accessible through usergroup membership are also included.
-	FindProjectsForOrgAndUser(ctx context.Context, orgID, userID string, includePublic, includeGroups bool, afterProjectName string, limit int) ([]*Project, error)
-	FindPublicProjectsInOrganization(ctx context.Context, orgID, afterProjectName string, limit int) ([]*Project, error)
+	// If tags is not empty, it only lists projects that have at least one of the tags.
+	FindProjectsForOrgAndUser(ctx context.Context, orgID, userID string, includePublic, includeGroups bool, tags []string, afterProjectName string, limit int) ([]*Project, error)
+	// FindPublicProjectsInOrganization lists the public projects in the org.
+	// If tags is not empty, it only lists projects that have at least one of the tags.
+	FindPublicProjectsInOrganization(ctx context.Context, orgID string, tags []string, afterProjectName string, limit int) ([]*Project, error)
 	FindProjectsByGitRemote(ctx context.Context, remote string) ([]*Project, error)
 	FindProjectsByGithubInstallationID(ctx context.Context, id int64) ([]*Project, error)
 	FindProject(ctx context.Context, id string) (*Project, error)
@@ -91,6 +96,10 @@ type DB interface {
 	InsertProject(ctx context.Context, opts *InsertProjectOptions) (*Project, error)
 	DeleteProject(ctx context.Context, id string) error
 	UpdateProject(ctx context.Context, id string, opts *UpdateProjectOptions) (*Project, error)
+	// UpdateProjectTags adds and removes tags on a project; see ApplyProjectTagChanges.
+	// It applies the changes to the tags it reads under a row lock, so concurrent updates don't overwrite each other's changes.
+	// Tags are not part of UpdateProjectOptions, so updates that write the other project fields from a stale copy never revert them.
+	UpdateProjectTags(ctx context.Context, id string, add, remove []string) (*Project, error)
 	CountProjectsForOrganization(ctx context.Context, orgID string) (int, error)
 	CountProjectsQuotaUsage(ctx context.Context, orgID string) (*ProjectsQuotaUsage, error)
 	FindProjectWhitelistedDomain(ctx context.Context, projectID, domain string) (*ProjectWhitelistedDomain, error)
@@ -198,12 +207,20 @@ type DB interface {
 
 	FindMagicAuthTokensWithUser(ctx context.Context, projectID string, createdByUserID *string, afterID string, limit int) ([]*MagicAuthTokenWithUser, error)
 	FindMagicAuthToken(ctx context.Context, id string, withSecret bool) (*MagicAuthToken, error)
+	FindMagicAuthTokenForUpdate(ctx context.Context, id string) (*MagicAuthToken, error)
 	FindMagicAuthTokenWithUser(ctx context.Context, id string) (*MagicAuthTokenWithUser, error)
 	InsertMagicAuthToken(ctx context.Context, opts *InsertMagicAuthTokenOptions) (*MagicAuthToken, error)
+	UpdateMagicAuthToken(ctx context.Context, id string, opts *UpdateMagicAuthTokenOptions) (*MagicAuthToken, error)
 	UpdateMagicAuthTokenUsedOn(ctx context.Context, ids []string) error
 	DeleteMagicAuthToken(ctx context.Context, id string) error
 	DeleteMagicAuthTokens(ctx context.Context, ids []string) error
 	DeleteExpiredMagicAuthTokens(ctx context.Context, retention time.Duration) error
+
+	FindMagicAuthTokenSession(ctx context.Context, id string) (*MagicAuthTokenSession, error)
+	InsertMagicAuthTokenSession(ctx context.Context, opts *InsertMagicAuthTokenSessionOptions) (*MagicAuthTokenSession, error)
+	DeleteMagicAuthTokenSession(ctx context.Context, id string) error
+	DeleteMagicAuthTokenSessionsForToken(ctx context.Context, magicAuthTokenID string) error
+	DeleteExpiredMagicAuthTokenSessions(ctx context.Context, retention time.Duration) error
 
 	FindNotificationTokens(ctx context.Context, resourceKind, resourceName string) ([]*NotificationToken, error)
 	FindNotificationTokensWithSecret(ctx context.Context, resourceKind, resourceName string) ([]*NotificationTokenWithSecret, error)
@@ -221,6 +238,11 @@ type DB interface {
 	InsertAuthorizationCode(ctx context.Context, code, userID, clientID, redirectURI, codeChallenge, codeChallengeMethod string, expiration time.Time) (*AuthorizationCode, error)
 	DeleteAuthorizationCode(ctx context.Context, code string) error
 	DeleteExpiredAuthorizationCodes(ctx context.Context, retention time.Duration) error
+
+	FindAuthorizationRequest(ctx context.Context, id string) (*AuthorizationRequest, error)
+	InsertAuthorizationRequest(ctx context.Context, opts *InsertAuthorizationRequestOptions) (*AuthorizationRequest, error)
+	DeleteAuthorizationRequest(ctx context.Context, id string) error
+	DeleteExpiredAuthorizationRequests(ctx context.Context, retention time.Duration) error
 
 	InsertAuthClient(ctx context.Context, displayName, scope string, grantTypes, redirectURIs []string) (*AuthClient, error)
 	FindAuthClient(ctx context.Context, id string) (*AuthClient, error)
@@ -304,6 +326,12 @@ type DB interface {
 	// FindBookmarks returns the bookmarks in a project that are visible to the user: their own plus shared and default ones.
 	// resourceKind and resourceName are optional filters; when both are empty, all bookmarks in the project are returned.
 	FindBookmarks(ctx context.Context, projectID, resourceKind, resourceName, userID string) ([]*Bookmark, error)
+	// FindBookmarksByEmbedOwner returns the bookmarks in a project owned by the embed user.
+	// Unlike FindBookmarks, it never returns shared or default bookmarks.
+	// resourceKind and resourceName are optional filters; when both are empty, all of the embed user's bookmarks in the project are returned.
+	FindBookmarksByEmbedOwner(ctx context.Context, projectID, resourceKind, resourceName, embedOwnerID string) ([]*Bookmark, error)
+	// CountBookmarksByEmbedOwner returns the number of bookmarks in a project owned by the embed user.
+	CountBookmarksByEmbedOwner(ctx context.Context, projectID, embedOwnerID string) (int, error)
 	FindBookmark(ctx context.Context, bookmarkID string) (*Bookmark, error)
 	FindDefaultBookmark(ctx context.Context, projectID, resourceKind, resourceName string) (*Bookmark, error)
 	InsertBookmark(ctx context.Context, opts *InsertBookmarkOptions) (*Bookmark, error)
@@ -312,10 +340,21 @@ type DB interface {
 
 	SearchProjectUsers(ctx context.Context, projectID, emailQuery string, afterEmail string, limit int) ([]*User, error)
 
+	FindEmbedUser(ctx context.Context, id string) (*EmbedUser, error)
+	// LockEmbedUser locks the embed user's row until the current transaction ends.
+	// It must be called within a transaction started with NewTx.
+	// It serializes quota checks for an embed user across all admin processes, such as counting their bookmarks before inserting one.
+	LockEmbedUser(ctx context.Context, id string) error
+	// UpsertEmbedUser inserts an embed user, or updates it if its email or attributes changed, or if it was last seen more than a day ago.
+	// It doesn't write anything otherwise, since it's called on every embed load.
+	UpsertEmbedUser(ctx context.Context, opts *UpsertEmbedUserOptions) error
+
 	FindVirtualFiles(ctx context.Context, projectID, environment string, afterUpdatedOn time.Time, afterPath string, limit int) ([]*VirtualFile, error)
 	FindVirtualFile(ctx context.Context, projectID, environment, path string) (*VirtualFile, error)
 	// FindVirtualFilesByOwner TODO: pagination
 	FindVirtualFilesByOwner(ctx context.Context, projectID, environment, ownerID string) ([]*VirtualFile, error)
+	// FindVirtualFilesByEmbedOwner TODO: pagination
+	FindVirtualFilesByEmbedOwner(ctx context.Context, projectID, environment, embedOwnerID string) ([]*VirtualFile, error)
 	UpsertVirtualFile(ctx context.Context, opts *InsertVirtualFileOptions) error
 	UpdateVirtualFileDeleted(ctx context.Context, projectID, environment, path string) error
 	DeleteExpiredVirtualFiles(ctx context.Context, retention time.Duration) error
@@ -344,6 +383,26 @@ type DB interface {
 	UpdateBillingIssueOverdueAsProcessed(ctx context.Context, id string) error
 	DeleteBillingIssue(ctx context.Context, id string) error
 	DeleteBillingIssueByTypeForOrg(ctx context.Context, orgID string, errorType BillingIssueType) error
+
+	// FindConnectorOAuthClient returns the client for a connector's OAuth configuration, identified by its hash.
+	FindConnectorOAuthClient(ctx context.Context, projectID, connector, configHash string) (*ConnectorOAuthClient, error)
+	FindConnectorOAuthClientByID(ctx context.Context, id string) (*ConnectorOAuthClient, error)
+	// FindConnectorOAuthClients returns the clients for all OAuth configurations a connector has had, such as before a scope change or on other branches.
+	FindConnectorOAuthClients(ctx context.Context, projectID, connector string) ([]*ConnectorOAuthClient, error)
+	// FindOrInsertConnectorOAuthClient inserts a client, unless a client for the same connector and configuration hash already exists
+	// (for example, because another request inserted one concurrently), in which case it returns the existing client instead.
+	FindOrInsertConnectorOAuthClient(ctx context.Context, opts *InsertConnectorOAuthClientOptions) (*ConnectorOAuthClient, error)
+	// DeleteConnectorOAuthClient deletes a client and the tokens obtained through it.
+	DeleteConnectorOAuthClient(ctx context.Context, id string) error
+	// DeleteConnectorOAuthClientsWithoutTokens deletes a connector's clients that hold no tokens, except the client for keepConfigHash.
+	DeleteConnectorOAuthClientsWithoutTokens(ctx context.Context, projectID, connector, keepConfigHash string) error
+	// AcquireConnectorOAuthTokenLock takes an exclusive lock on a user's token for a client until the current transaction ends.
+	// It must be called within a transaction started with NewTx. Reads and writes of the token (refresh, disconnect, a completed authorization)
+	// take it first, so they are serialized across all admin processes.
+	AcquireConnectorOAuthTokenLock(ctx context.Context, oauthClientID, userID string) error
+	FindConnectorOAuthToken(ctx context.Context, oauthClientID, userID string) (*ConnectorOAuthToken, error)
+	UpsertConnectorOAuthToken(ctx context.Context, opts *UpsertConnectorOAuthTokenOptions) (*ConnectorOAuthToken, error)
+	DeleteConnectorOAuthToken(ctx context.Context, oauthClientID, userID string) error
 
 	FindProjectVariables(ctx context.Context, projectID string, environment *string) ([]*ProjectVariable, error)
 	UpsertProjectVariable(ctx context.Context, projectID, environment string, vars map[string]string, userID string) ([]*ProjectVariable, error)
@@ -391,6 +450,7 @@ type Organization struct {
 	ThumbnailAssetID                    *string   `db:"thumbnail_asset_id"`
 	CustomDomain                        string    `db:"custom_domain"`
 	DefaultProjectRoleID                *string   `db:"default_project_role_id"`
+	DisableProjectDomainAccess          bool      `db:"disable_project_domain_access"`
 	DefaultProvisioner                  string    `db:"default_provisioner"`
 	CreatedOn                           time.Time `db:"created_on"`
 	UpdatedOn                           time.Time `db:"updated_on"`
@@ -434,7 +494,9 @@ type InsertOrganizationOptions struct {
 	CreatedByUserID                     *string
 }
 
-// UpdateOrganizationOptions defines options for updating an existing org
+// UpdateOrganizationOptions defines options for updating an existing org.
+// Unlike the other fields, DisableProjectDomainAccess is left unchanged when nil,
+// so a caller working from an earlier read of the org can't undo a concurrent change to it.
 type UpdateOrganizationOptions struct {
 	Name                                string `validate:"min=2,max=40,slug"`
 	DisplayName                         string
@@ -445,6 +507,7 @@ type UpdateOrganizationOptions struct {
 	ThumbnailAssetID                    *string
 	CustomDomain                        string `validate:"omitempty,fqdn"`
 	DefaultProjectRoleID                *string
+	DisableProjectDomainAccess          *bool
 	DefaultProvisioner                  string
 	QuotaProjects                       int
 	QuotaDeployments                    int
@@ -471,6 +534,9 @@ type Project struct {
 	Name string
 	// Description is a human-readable description of the project.
 	Description string
+	// Tags are user-defined labels for organizing projects, such as "prod" or "sandbox".
+	// They are normalized (see NormalizeProjectTags) and, unlike Annotations, do not propagate to deployments.
+	Tags []string `db:"tags"`
 	// Public indicates if the project is publicly accessible to anyone with the link.
 	Public bool
 	// CreatedByUserID is the ID of the user that created this project (if any).
@@ -537,6 +603,7 @@ type InsertProjectOptions struct {
 	OrganizationID       string `validate:"required"`
 	Name                 string `validate:"min=1,max=40,slug"`
 	Description          string
+	Tags                 []string
 	Public               bool
 	CreatedByUserID      *string
 	DirectoryName        string
@@ -779,6 +846,7 @@ type UserAuthToken struct {
 	AuthClientDisplayName *string    `db:"auth_client_display_name"`
 	RepresentingUserID    *string    `db:"representing_user_id"`
 	Refresh               bool       `db:"refresh"`
+	Nonce                 bool       `db:"nonce"`
 	CreatedOn             time.Time  `db:"created_on"`
 	ExpiresOn             *time.Time `db:"expires_on"`
 	UsedOn                time.Time  `db:"used_on"`
@@ -793,6 +861,7 @@ type InsertUserAuthTokenOptions struct {
 	AuthClientID       *string
 	RepresentingUserID *string
 	Refresh            bool // indicates if its refresh token
+	Nonce              bool // indicates if its a login nonce token, which can only be exchanged for a browser session
 	ExpiresOn          *time.Time
 }
 
@@ -838,6 +907,7 @@ type MagicAuthToken struct {
 	SecretHash             []byte            `db:"secret_hash"`
 	Secret                 []byte            `db:"secret"`
 	SecretEncryptionKeyID  string            `db:"secret_encryption_key_id"`
+	PasswordHash           []byte            `db:"password_hash"` // nil if the token is not password-protected
 	ProjectID              string            `db:"project_id"`
 	CreatedOn              time.Time         `db:"created_on"`
 	ExpiresOn              *time.Time        `db:"expires_on"`
@@ -868,6 +938,7 @@ type InsertMagicAuthTokenOptions struct {
 	ID                     string
 	SecretHash             []byte
 	Secret                 []byte
+	PasswordHash           []byte
 	ProjectID              string `validate:"required"`
 	ExpiresOn              *time.Time
 	CreatedByUserID        *string
@@ -878,6 +949,31 @@ type InsertMagicAuthTokenOptions struct {
 	State                  string
 	DisplayName            string
 	Internal               bool
+}
+
+// UpdateMagicAuthTokenOptions defines options for updating a MagicAuthToken.
+// It replaces all the fields it contains, so callers should populate unchanged fields from the current token.
+type UpdateMagicAuthTokenOptions struct {
+	DisplayName  string
+	PasswordHash []byte
+}
+
+// MagicAuthTokenSession is a short-lived token issued after a password-protected MagicAuthToken has been unlocked with its password.
+// It grants the same access as the MagicAuthToken it belongs to.
+type MagicAuthTokenSession struct {
+	ID               string
+	SecretHash       []byte    `db:"secret_hash"`
+	MagicAuthTokenID string    `db:"magic_auth_token_id"`
+	CreatedOn        time.Time `db:"created_on"`
+	ExpiresOn        time.Time `db:"expires_on"`
+}
+
+// InsertMagicAuthTokenSessionOptions defines options for creating a MagicAuthTokenSession.
+type InsertMagicAuthTokenSessionOptions struct {
+	ID               string
+	SecretHash       []byte
+	MagicAuthTokenID string `validate:"required"`
+	ExpiresOn        time.Time
 }
 
 type NotificationToken struct {
@@ -960,6 +1056,30 @@ type AuthorizationCode struct {
 	Expiration          time.Time `db:"expires_on"`
 	CreatedOn           time.Time `db:"created_on"`
 	UpdatedOn           time.Time `db:"updated_on"`
+}
+
+// AuthorizationRequest is an OAuth2 authorization request that waits for the user to approve the client before an AuthorizationCode is issued.
+type AuthorizationRequest struct {
+	ID                  string    `db:"id"`
+	UserID              string    `db:"user_id"`
+	ClientID            string    `db:"client_id"`
+	RedirectURI         string    `db:"redirect_uri"`
+	CodeChallenge       string    `db:"code_challenge"`
+	CodeChallengeMethod string    `db:"code_challenge_method"`
+	State               string    `db:"state"`
+	ExpiresOn           time.Time `db:"expires_on"`
+	CreatedOn           time.Time `db:"created_on"`
+}
+
+// InsertAuthorizationRequestOptions defines options for inserting a new AuthorizationRequest.
+type InsertAuthorizationRequestOptions struct {
+	UserID              string
+	ClientID            string
+	RedirectURI         string
+	CodeChallenge       string
+	CodeChallengeMethod string
+	State               string
+	ExpiresOn           time.Time
 }
 
 // Constants for known role names (created in migrations).
@@ -1204,6 +1324,8 @@ type InsertProjectAccessRequestOptions struct {
 	ProjectID string `validate:"required"`
 }
 
+// Bookmark is a saved dashboard state.
+// Exactly one of UserID and EmbedOwnerID is set.
 type Bookmark struct {
 	ID           string
 	DisplayName  string    `db:"display_name"`
@@ -1213,7 +1335,8 @@ type Bookmark struct {
 	ResourceKind string    `db:"resource_kind"`
 	ResourceName string    `db:"resource_name"`
 	ProjectID    string    `db:"project_id"`
-	UserID       string    `db:"user_id"`
+	UserID       *string   `db:"user_id"`
+	EmbedOwnerID *string   `db:"embed_owner_id"`
 	Default      bool      `db:"default"`
 	Shared       bool      `db:"shared"`
 	CreatedOn    time.Time `db:"created_on"`
@@ -1222,15 +1345,16 @@ type Bookmark struct {
 
 // InsertBookmarkOptions defines options for inserting a new bookmark
 type InsertBookmarkOptions struct {
-	DisplayName  string `json:"display_name"`
-	URLSearch    string `json:"url_search"`
-	ResourceKind string `json:"resource_kind"`
-	ResourceName string `json:"resource_name"`
-	Description  string `json:"description"`
-	ProjectID    string `json:"project_id"`
-	UserID       string `json:"user_id"`
-	Default      bool   `json:"default"`
-	Shared       bool   `json:"shared"`
+	DisplayName  string  `json:"display_name"`
+	URLSearch    string  `json:"url_search"`
+	ResourceKind string  `json:"resource_kind"`
+	ResourceName string  `json:"resource_name"`
+	Description  string  `json:"description"`
+	ProjectID    string  `json:"project_id"`
+	UserID       *string `json:"user_id"`
+	EmbedOwnerID *string `json:"embed_owner_id"`
+	Default      bool    `json:"default"`
+	Shared       bool    `json:"shared"`
 }
 
 // UpdateBookmarkOptions defines options for updating an existing bookmark
@@ -1242,22 +1366,49 @@ type UpdateBookmarkOptions struct {
 	Shared      bool   `json:"shared"`
 }
 
+// EmbedUser is a user of embedded dashboards, identified by the external user ID passed to GetIFrame.
+// Its ID is the hash of the external user ID and project ID (see subjectForExternalUser in admin/server),
+// which is also the subject of the embed's runtime JWT.
+// The hash is unsalted, so anyone who knows the project ID can recover guessable external user IDs from it.
+// It stores the identity the user had in their latest iframe, which resources owned by the user (such as reports) run as.
+type EmbedUser struct {
+	ID             string         `db:"id"`
+	ProjectID      string         `db:"project_id"`
+	ExternalUserID string         `db:"external_user_id"`
+	Email          *string        `db:"email"`      // Nil if the iframe didn't set an email
+	Attributes     map[string]any `db:"attributes"` // Nil if the iframe didn't set attributes
+	LastSeenOn     time.Time      `db:"last_seen_on"`
+	CreatedOn      time.Time      `db:"created_on"`
+	UpdatedOn      time.Time      `db:"updated_on"`
+}
+
+// UpsertEmbedUserOptions defines options for upserting an EmbedUser.
+type UpsertEmbedUserOptions struct {
+	ID             string `validate:"required"`
+	ProjectID      string `validate:"required"`
+	ExternalUserID string `validate:"required"`
+	Email          *string
+	Attributes     map[string]any // An empty map is stored as NULL
+}
+
 // VirtualFile represents an ad-hoc file for a project (not managed in Git)
 type VirtualFile struct {
-	Path      string    `db:"path"`
-	Data      []byte    `db:"data"`
-	OwnerID   *string   `db:"owner_id"`
-	Deleted   bool      `db:"deleted"`
-	UpdatedOn time.Time `db:"updated_on"`
+	Path         string    `db:"path"`
+	Data         []byte    `db:"data"`
+	OwnerID      *string   `db:"owner_id"`
+	EmbedOwnerID *string   `db:"embed_owner_id"`
+	Deleted      bool      `db:"deleted"`
+	UpdatedOn    time.Time `db:"updated_on"`
 }
 
 // InsertVirtualFileOptions defines options for inserting a VirtualFile
 type InsertVirtualFileOptions struct {
-	ProjectID   string
-	Environment string
-	Path        string  `validate:"required"`
-	OwnerID     *string `db:"owner_id"`
-	Data        []byte  `validate:"max=131072"` // 128kb
+	ProjectID    string
+	Environment  string
+	Path         string  `validate:"required"`
+	OwnerID      *string `db:"owner_id"`
+	EmbedOwnerID *string `db:"embed_owner_id"`
+	Data         []byte  `validate:"max=131072"` // 128kb
 }
 
 // Asset represents a user-uploaded file asset.
@@ -1269,6 +1420,48 @@ type Asset struct {
 	OwnerID        string    `db:"owner_id"`
 	Public         bool      `db:"public"`
 	CreatedOn      time.Time `db:"created_on"`
+}
+
+// ConnectorOAuthClient is an OAuth client Rill uses with a connector's authorization server, shared by the users of a project's connector.
+// ConfigHash identifies the connector's OAuth configuration it was created for; a configuration change leads to a new client.
+// Clients are never modified, because tokens and pending authorizations are bound to them.
+// Client is the JSON encoding of runtime/pkg/oauthclient.Client; it is decrypted when read.
+type ConnectorOAuthClient struct {
+	ID                    string    `db:"id"`
+	ProjectID             string    `db:"project_id"`
+	Connector             string    `db:"connector"`
+	ConfigHash            string    `db:"config_hash"`
+	Client                []byte    `db:"client"`
+	ClientEncryptionKeyID string    `db:"client_encryption_key_id"`
+	CreatedOn             time.Time `db:"created_on"`
+}
+
+// InsertConnectorOAuthClientOptions defines options for creating a ConnectorOAuthClient.
+type InsertConnectorOAuthClientOptions struct {
+	ProjectID  string `validate:"required"`
+	Connector  string `validate:"required"`
+	ConfigHash string `validate:"required"`
+	Client     []byte `validate:"required"`
+}
+
+// ConnectorOAuthToken is a user's OAuth token obtained through a ConnectorOAuthClient. Tokens are never shared between users.
+// The token is only used and refreshed through the client that obtained it.
+// Token is the JSON encoding of golang.org/x/oauth2.Token; it is decrypted when read.
+type ConnectorOAuthToken struct {
+	ID                   string    `db:"id"`
+	OAuthClientID        string    `db:"oauth_client_id"`
+	UserID               string    `db:"user_id"`
+	Token                []byte    `db:"token"`
+	TokenEncryptionKeyID string    `db:"token_encryption_key_id"`
+	CreatedOn            time.Time `db:"created_on"`
+	UpdatedOn            time.Time `db:"updated_on"`
+}
+
+// UpsertConnectorOAuthTokenOptions defines options for creating or replacing a ConnectorOAuthToken.
+type UpsertConnectorOAuthTokenOptions struct {
+	OAuthClientID string `validate:"required"`
+	UserID        string `validate:"required"`
+	Token         []byte `validate:"required"`
 }
 
 // ProjectVariable represents a key-value variable for a project, possible for a specific environment (e.g. production or development).
@@ -1484,6 +1677,7 @@ type InsertProvisionerResourceOptions struct {
 type UpdateProvisionerResourceOptions struct {
 	Status        ProvisionerResourceStatus
 	StatusMessage string
+	Provisioner   string
 	Args          map[string]any
 	State         map[string]any
 	Config        map[string]any

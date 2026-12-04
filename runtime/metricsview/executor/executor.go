@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/rilldata/rill/runtime/drivers/druid"
 	"github.com/rilldata/rill/runtime/metricsview"
 	"github.com/rilldata/rill/runtime/parser"
+	"github.com/rilldata/rill/runtime/pkg/driverutil"
 	"github.com/rilldata/rill/runtime/pkg/jsonval"
 	"github.com/rilldata/rill/runtime/pkg/rilltime"
 )
@@ -275,6 +277,17 @@ func (e *Executor) BindQuery(qry *metricsview.Query, timestamps metricsview.Time
 
 // Schema returns a schema for the metrics view's dimensions and measures.
 func (e *Executor) Schema(ctx context.Context) (*runtimev1.StructType, error) {
+	return e.schema(ctx, false)
+}
+
+// ExactSchema returns a schema for the metrics view's dimensions and measures, computing every measure that has an exact_expression with it.
+// It is used during validation to check the types of exact expressions.
+func (e *Executor) ExactSchema(ctx context.Context) (*runtimev1.StructType, error) {
+	return e.schema(ctx, true)
+}
+
+// schema returns a schema for the metrics view's dimensions and measures. If exact is true, measures with an exact_expression are computed with it.
+func (e *Executor) schema(ctx context.Context, exact bool) (*runtimev1.StructType, error) {
 	if !e.security.CanAccess() {
 		return nil, runtime.ErrForbidden
 	}
@@ -294,7 +307,7 @@ func (e *Executor) Schema(ctx context.Context) (*runtimev1.StructType, error) {
 
 	for _, m := range e.metricsView.Measures {
 		if e.security.CanAccessField(m.Name) {
-			qry.Measures = append(qry.Measures, metricsview.Measure{Name: m.Name})
+			qry.Measures = append(qry.Measures, metricsview.Measure{Name: m.Name, Exact: exact && m.ExactExpression != ""})
 		}
 	}
 
@@ -346,6 +359,10 @@ func (e *Executor) Query(ctx context.Context, qry *metricsview.Query, executionT
 		return nil, err
 	}
 
+	if err := e.rewriteQueryExactMeasures(qry); err != nil {
+		return nil, err
+	}
+
 	// preserve the original limit, required in 2 phase comparison
 	ogLimit := qry.Limit
 
@@ -375,6 +392,9 @@ func (e *Executor) Query(ctx context.Context, qry *metricsview.Query, executionT
 	if err != nil {
 		return nil, err
 	}
+
+	// Move time bounds in the WHERE into the time range, so rollup selection (and the AST) treat them like any other time range
+	e.rewriteQueryWhereTimeRange(qry)
 
 	// Check if a rollup table can satisfy the query; if so, use a synthetic spec pointing to it
 	mvForAST := e.metricsView
@@ -412,6 +432,8 @@ func (e *Executor) Query(ctx context.Context, qry *metricsview.Query, executionT
 	if err != nil {
 		return nil, err
 	}
+
+	e.rewriteLookupGroupByKey(ctx, ast)
 
 	var res *drivers.Result
 	if !pivoting {
@@ -455,14 +477,14 @@ func (e *Executor) Query(ctx context.Context, qry *metricsview.Query, executionT
 		}
 
 		// Execute the pivot export
-		path, err := e.executePivotExport(ctx, ast, pivotAST, "parquet", nil)
+		path, err := e.executePivotExport(ctx, ast, pivotAST, "parquet", nil, nil)
 		if err != nil {
 			return nil, err
 		}
 
 		// Use DuckDB to read the Parquet file into a *drivers.Result
 		res, err = duck.Query(ctx, &drivers.Statement{
-			Query:            fmt.Sprintf("SELECT * FROM '%s'", path),
+			Query:            fmt.Sprintf("SELECT * FROM %s", duck.Dialect().EscapeStringValue(path)),
 			Priority:         e.priority,
 			ExecutionTimeout: defaultInteractiveTimeout,
 			QueryAttributes:  e.queryAttributes,
@@ -489,13 +511,18 @@ func (e *Executor) Query(ctx context.Context, qry *metricsview.Query, executionT
 
 // Export executes and exports the provided query against the metrics view.
 // It returns a path to a temporary file containing the export. The caller is responsible for cleaning up the file.
-func (e *Executor) Export(ctx context.Context, qry *metricsview.Query, executionTime *time.Time, format drivers.FileFormat, headers []string) (string, error) {
+// The conditional formats color the cells of the query's measures in XLSX exports; other formats ignore them.
+func (e *Executor) Export(ctx context.Context, qry *metricsview.Query, executionTime *time.Time, format drivers.FileFormat, headers []string, conditionalFormats []*runtimev1.MetricsViewAggregationConditionalFormat) (string, error) {
 	if !e.security.CanAccess() {
 		return "", runtime.ErrForbidden
 	}
 
 	err := qry.Validate()
 	if err != nil {
+		return "", err
+	}
+
+	if err := e.rewriteQueryExactMeasures(qry); err != nil {
 		return "", err
 	}
 
@@ -520,6 +547,9 @@ func (e *Executor) Export(ctx context.Context, qry *metricsview.Query, execution
 	if err != nil {
 		return "", err
 	}
+
+	// Move time bounds in the WHERE into the time range, so rollup selection (and the AST) treat them like any other time range
+	e.rewriteQueryWhereTimeRange(qry)
 
 	// Check if a rollup table can satisfy the query; if so, use a synthetic spec pointing to it
 	mvForAST := e.metricsView
@@ -553,8 +583,10 @@ func (e *Executor) Export(ctx context.Context, qry *metricsview.Query, execution
 		return "", err
 	}
 
+	e.rewriteLookupGroupByKey(ctx, ast)
+
 	if pivoting {
-		return e.executePivotExport(ctx, ast, pivotAST, format, headers)
+		return e.executePivotExport(ctx, ast, pivotAST, format, headers, conditionalFormats)
 	}
 
 	sql, args, err := ast.SQL()
@@ -562,10 +594,24 @@ func (e *Executor) Export(ctx context.Context, qry *metricsview.Query, execution
 		return "", err
 	}
 
+	// The result has a column per dimension, followed by a column per measure (see writeSelectWithDisplayNames).
+	// The columns are named by display name, which needn't be unique, so the formats find their measures' columns by position.
+	var xlsxFormats []driverutil.XLSXConditionalFormat
+	for _, cf := range conditionalFormats {
+		i := slices.IndexFunc(ast.Root.MeasureFields, func(f metricsview.FieldNode) bool { return f.Name == cf.Measure })
+		if i < 0 {
+			continue
+		}
+		xlsxFormats = append(xlsxFormats, driverutil.XLSXConditionalFormat{
+			Column: len(ast.Root.DimFields) + i,
+			Format: cf.Format,
+		})
+	}
+
 	return e.executeExport(ctx, format, e.metricsView.Connector, map[string]any{
 		"sql":  sql,
 		"args": args,
-	}, headers)
+	}, headers, xlsxFormats)
 }
 
 // Search executes the provided query against the metrics view.
@@ -600,6 +646,7 @@ func (e *Executor) Search(ctx context.Context, qry *metricsview.SearchQuery, exe
 			Dimensions:          []metricsview.Dimension{{Name: d, Compute: nil}},
 			Measures:            nil,
 			PivotOn:             nil,
+			PivotMeasuresOnRows: false,
 			Spine:               nil,
 			Sort:                nil,
 			TimeRange:           qry.TimeRange,
@@ -615,9 +662,14 @@ func (e *Executor) Search(ctx context.Context, qry *metricsview.SearchQuery, exe
 				RequireTimeRange: false,
 				MaxTimeRangeDays: 0, // not enforced
 			},
-			UnusedFields: nil,
+			ExactMeasures: nil, // resolved by rewriteQueryExactMeasures
+			UnusedFields:  nil,
 		} //exhaustruct:enforce
 		q.Where = whereExprForSearch(qry.Where, d, qry.Search)
+
+		if err := e.rewriteQueryExactMeasures(q); err != nil {
+			return nil, err
+		}
 
 		err := e.RewriteQueryTimeRanges(ctx, q, executionTime)
 		if err != nil {
@@ -640,12 +692,16 @@ func (e *Executor) Search(ctx context.Context, qry *metricsview.SearchQuery, exe
 
 		e.rewriteDruidMVDFilteredGroupBy(ast, nil)
 
+		e.rewriteLookupGroupByKey(ctx, ast)
+
 		sql, args, err := ast.SQL()
 		if err != nil {
 			return nil, err
 		}
+		// Each row is labeled with the index of its dimension rather than the dimension's name,
+		// since some dialects cannot write a string literal that keeps its value under every server setting.
 		// The aliases must be escaped: "value" is a reserved keyword in Druid (Calcite) SQL.
-		finalSQL.WriteString(fmt.Sprintf("SELECT %s AS %s, %s AS %s FROM (%s)", drivers.EscapeStringValue(d), e.olap.Dialect().EscapeAlias("dimension"), e.olap.Dialect().EscapeIdentifier(d), e.olap.Dialect().EscapeAlias("value"), sql))
+		finalSQL.WriteString(fmt.Sprintf("SELECT '%d' AS %s, %s AS %s FROM (%s)", i, e.olap.Dialect().EscapeAlias("dimension"), e.olap.Dialect().EscapeIdentifier(d), e.olap.Dialect().EscapeAlias("value"), sql))
 		finalArgs = append(finalArgs, args...)
 	}
 
@@ -665,10 +721,16 @@ func (e *Executor) Search(ctx context.Context, qry *metricsview.SearchQuery, exe
 	}
 	searchResult := make([]metricsview.SearchResult, 0)
 	for res.Next() {
+		var label string
 		var row metricsview.SearchResult
-		if err := res.Scan(&row.Dimension, &row.Value); err != nil {
+		if err := res.Scan(&label, &row.Value); err != nil {
 			return nil, err
 		}
+		i, err := strconv.Atoi(strings.TrimSpace(label))
+		if err != nil || i < 0 || i >= len(qry.Dimensions) {
+			return nil, fmt.Errorf("unexpected search result label %q", label)
+		}
+		row.Dimension = qry.Dimensions[i]
 		searchResult = append(searchResult, row)
 	}
 	err = res.Err()
@@ -749,6 +811,7 @@ func (e *Executor) executeSearchInDruid(ctx context.Context, qry *metricsview.Se
 		Dimensions:          dimensions,
 		Measures:            nil,
 		PivotOn:             nil,
+		PivotMeasuresOnRows: false,
 		Spine:               nil,
 		Sort:                nil,
 		TimeRange:           qry.TimeRange,
@@ -764,10 +827,15 @@ func (e *Executor) executeSearchInDruid(ctx context.Context, qry *metricsview.Se
 			RequireTimeRange: false,
 			MaxTimeRangeDays: 0, // not enforced
 		},
-		UnusedFields: nil,
+		ExactMeasures: nil, // resolved by rewriteQueryExactMeasures
+		UnusedFields:  nil,
 	} //exhaustruct:enforce
 
 	if err := e.RewriteQueryTimeRanges(ctx, q, executionTime); err != nil {
+		return nil, err
+	}
+
+	if err := e.rewriteQueryExactMeasures(q); err != nil {
 		return nil, err
 	}
 
@@ -945,14 +1013,18 @@ END) as __rill_time_grain`)
 	b.WriteString(" FROM ")
 	b.WriteString(dialect.EscapeTable(annotation.Database, annotation.DatabaseSchema, annotation.Table))
 
+	// Select the annotations that overlap the time range.
+	// A point annotation overlaps when its time falls in the range.
+	// A range annotation overlaps when it ends after the range starts and starts before the range ends.
+	// A null time_end denotes a point annotation.
 	b.WriteString(" WHERE ")
-
-	b.WriteString("time >= ? AND time < ?")
-	args := []any{start, end}
-
+	var args []any
 	if annotation.HasTimeEnd {
-		b.WriteString(" AND time_end >= ? AND time_end < ?")
-		args = append(args, start, end)
+		b.WriteString("(time >= ? OR time_end > ?) AND time < ?")
+		args = []any{start, start, end}
+	} else {
+		b.WriteString("time >= ? AND time < ?")
+		args = []any{start, end}
 	}
 
 	if annotation.HasDuration && qry.TimeGrain != metricsview.TimeGrainUnspecified {

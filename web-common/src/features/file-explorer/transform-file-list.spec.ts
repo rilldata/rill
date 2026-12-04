@@ -1,4 +1,3 @@
-import type { V1DirEntry } from "@rilldata/web-common/runtime-client";
 import { describe, expect, it } from "vitest";
 import { transformFileList } from "./transform-file-list";
 
@@ -10,7 +9,7 @@ describe("transformFileList", () => {
         { path: "/file1.yaml", isDir: false },
         { path: "/file2.py", isDir: false },
         { path: "/file3.md", isDir: false },
-      ] as V1DirEntry[],
+      ],
       expectedStructure: {
         name: "",
         path: "/",
@@ -26,7 +25,7 @@ describe("transformFileList", () => {
         { path: "/dir1/dir4", isDir: true },
         { path: "/dir2/dir3", isDir: true },
         { path: "/dir2/dir3/fileAB.sql", isDir: false },
-      ] as V1DirEntry[],
+      ],
       expectedStructure: {
         name: "",
         path: "/",
@@ -61,7 +60,66 @@ describe("transformFileList", () => {
         files: [],
       },
     },
-    // Additional test cases...
+    {
+      description: "lists hidden directories after visible ones at every level",
+      // The input mirrors the explorer's alphabetical sort, where dot-prefixed
+      // entries come first.
+      fileList: [
+        { path: "/.claude/skills/analyst/SKILL.md", isDir: false },
+        { path: "/.env", isDir: false },
+        { path: "/models/.scratch/draft.sql", isDir: false },
+        { path: "/models/events.sql", isDir: false },
+        { path: "/models/staging", isDir: true },
+        { path: "/rill.yaml", isDir: false },
+      ],
+      expectedStructure: {
+        name: "",
+        path: "/",
+        directories: [
+          {
+            name: "models",
+            path: "/models",
+            directories: [
+              {
+                name: "staging",
+                path: "/models/staging",
+                directories: [],
+                files: [],
+              },
+              {
+                name: ".scratch",
+                path: "/models/.scratch",
+                directories: [],
+                files: ["draft.sql"],
+              },
+            ],
+            files: ["events.sql"],
+          },
+          {
+            name: ".claude",
+            path: "/.claude",
+            directories: [
+              {
+                name: "skills",
+                path: "/.claude/skills",
+                directories: [
+                  {
+                    name: "analyst",
+                    path: "/.claude/skills/analyst",
+                    directories: [],
+                    files: ["SKILL.md"],
+                  },
+                ],
+                files: [],
+              },
+            ],
+            files: [],
+          },
+        ],
+        // Only directories are reordered; files keep the caller's order.
+        files: [".env", "rill.yaml"],
+      },
+    },
   ];
 
   testCases.forEach(({ description, fileList, expectedStructure }) => {

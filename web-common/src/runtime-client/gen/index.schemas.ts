@@ -5,11 +5,12 @@
  * you may hand-edit this file (e.g., to add a new field to an existing type).
  *
  * Migration path:
- * - For new endpoints, prefer proto-native types from protobuf-es (PartialMessage<T>).
- *   The code generator uses them automatically when no V1* equivalent exists here.
+ * - Whether a method's hooks use these V1* types or proto-native types from
+ *   protobuf-es is decided per method by `protoMessageMethods` in
+ *   src/runtime-client/v2/codegen/config.ts, not by what this file happens to export.
  * - When a V1* type causes friction (missing fields, no discriminated unions for
- *   oneof), switch consumers to the proto-native type from the corresponding *_pb.ts
- *   file instead.
+ *   oneof), switch its consumers to the proto-native type from the corresponding
+ *   *_pb.ts file and add the method to `protoMessageMethods`.
  * - Once all consumers of a V1* type have migrated, delete the type from this file.
  */
 export interface ColumnTimeSeriesRequestBasicMeasure {
@@ -17,33 +18,6 @@ export interface ColumnTimeSeriesRequestBasicMeasure {
   expression?: string;
   sqlName?: string;
 }
-
-export interface ConnectorDriverProperty {
-  key?: string;
-  type?: ConnectorDriverPropertyType;
-  required?: boolean;
-  displayName?: string;
-  description?: string;
-  docsUrl?: string;
-  hint?: string;
-  default?: string;
-  placeholder?: string;
-  secret?: boolean;
-  noPrompt?: boolean;
-}
-
-export type ConnectorDriverPropertyType =
-  (typeof ConnectorDriverPropertyType)[keyof typeof ConnectorDriverPropertyType];
-
-// eslint-disable-next-line @typescript-eslint/no-redeclare
-export const ConnectorDriverPropertyType = {
-  TYPE_UNSPECIFIED: "TYPE_UNSPECIFIED",
-  TYPE_NUMBER: "TYPE_NUMBER",
-  TYPE_BOOLEAN: "TYPE_BOOLEAN",
-  TYPE_STRING: "TYPE_STRING",
-  TYPE_FILE: "TYPE_FILE",
-  TYPE_INFORMATIONAL: "TYPE_INFORMATIONAL",
-} as const;
 
 export interface MetricsViewFilterCond {
   name?: string;
@@ -70,6 +44,7 @@ export interface MetricsViewSpecDimension {
   lookupKeyColumn?: string;
   lookupValueColumn?: string;
   lookupDefaultExpression?: string;
+  lookupGroupByKey?: boolean;
   smallestTimeGrain?: V1TimeGrain;
   dataType?: Runtimev1Type;
 }
@@ -111,6 +86,8 @@ export interface MetricsViewSpecMeasure {
   treatNullsAs?: string;
   dataType?: Runtimev1Type;
   lowerIsBetter?: boolean;
+  /** Optional exact variant of `expression`. When set, `expression` is the approximate default. */
+  exactExpression?: string;
 }
 
 export type MetricsViewSpecMeasureType =
@@ -292,9 +269,16 @@ export interface V1AlertSpec {
   queryForUserId?: string;
   queryForUserEmail?: string;
   queryForAttributes?: V1AlertSpecQueryForAttributes;
+  /** If true, the query's result is exported and attached to email notifications for failed checks (only supported for query-based alerts). */
+  exportAttach?: boolean;
+  exportFormat?: V1ExportFormat;
+  exportIncludeHeader?: boolean;
+  exportLimit?: string;
   notifyOnRecover?: boolean;
   notifyOnFail?: boolean;
   notifyOnError?: boolean;
+  /** Maximum number of rows that matched the alert criteria to include in notifications for failed checks. */
+  notifyRowsLimit?: number;
   renotify?: boolean;
   renotifyAfterSeconds?: number;
   notifiers?: V1Notifier[];
@@ -336,39 +320,8 @@ export interface V1AnalystAgentContext {
   timeEnd?: string;
 }
 
-export interface V1AnalyzeConnectorsResponse {
-  connectors?: V1AnalyzedConnector[];
-}
-
 export interface V1AnalyzeVariablesResponse {
   variables?: V1AnalyzedVariable[];
-}
-
-export type V1AnalyzedConnectorConfig = { [key: string]: unknown };
-
-export type V1AnalyzedConnectorPresetConfig = { [key: string]: unknown };
-
-export type V1AnalyzedConnectorProjectConfig = { [key: string]: unknown };
-
-export type V1AnalyzedConnectorEnvConfig = { [key: string]: string };
-
-export type V1AnalyzedConnectorProvisionArgs = { [key: string]: unknown };
-
-/**
- * AnalyzedConnector contains information about a connector that is referenced in the project files.
- */
-export interface V1AnalyzedConnector {
-  name?: string;
-  driver?: V1ConnectorDriver;
-  config?: V1AnalyzedConnectorConfig;
-  presetConfig?: V1AnalyzedConnectorPresetConfig;
-  projectConfig?: V1AnalyzedConnectorProjectConfig;
-  envConfig?: V1AnalyzedConnectorEnvConfig;
-  provision?: boolean;
-  provisionArgs?: V1AnalyzedConnectorProvisionArgs;
-  hasAnonymousAccess?: boolean;
-  usedBy?: V1ResourceName[];
-  errorMessage?: string;
 }
 
 export interface V1AnalyzedVariable {
@@ -414,15 +367,51 @@ export interface V1Canvas {
   state?: V1CanvasState;
 }
 
+export type V1CanvasItemParams = { [key: string]: unknown };
+
 export interface V1CanvasItem {
   /** Name of the component to render. */
   component?: string;
   /** Indicates if the component was defined inline as part of the canvas YAML. */
   definedInCanvas?: boolean;
+  /** Values bound to the referenced component's declared params.
+Only set for items that reference an externally defined component. */
+  params?: V1CanvasItemParams;
   /** Width of the item. The unit is given in width_unit. */
   width?: number;
   /** Unit of the width. Current possible values: empty string. */
   widthUnit?: string;
+  /** Templated boolean expression from the item's `if` property.
+The item is only shown to viewers for whom it evaluates to true. */
+  conditionExpression?: string;
+  /** Stable identifier of the item, used for URL state. Required when the item declares controls. */
+  name?: string;
+  /** Viewer controls that apply to this item only. */
+  controls?: V1CanvasControl[];
+  /** If true, the item ignores every control declared on its container or tab. */
+  ignoreAllControls?: boolean;
+  /** Names of the controls of its container or tab that the item ignores.
+A name that matches no control there has no effect. */
+  ignoreControls?: string[];
+}
+
+/** A viewer-adjustable setting declared on an item, a container or a tab. */
+export interface V1CanvasControl {
+  /** URL key of the control; unique within the list it is declared in. */
+  name?: string;
+  /** One of: "property", "filter", "time_range", "time_grain". Property controls can only be declared on an item. */
+  kind?: string;
+  /** The renderer property path (property) or the dimension name (filter). */
+  target?: string;
+  label?: string;
+  /** For a property control with one field: how viewers pick it. One of: "buttons", "dropdown".
+Empty means buttons for up to four options and a dropdown for more. */
+  display?: string;
+  options?: string[];
+  default?: string[];
+  /** For filters: if true, the default values are excluded instead of included. */
+  exclude?: boolean;
+  multiple?: boolean;
 }
 
 export type V1CanvasPresetFilterExpr = {
@@ -448,6 +437,11 @@ export interface V1CanvasTab {
   /** Rows to render when the tab is active. These are always plain rows;
 a tab's rows never contain a nested tab_group. */
   rows?: V1CanvasRow[];
+  /** Templated boolean expression from the tab's `if` property.
+The tab is only shown to viewers for whom it evaluates to true. */
+  conditionExpression?: string;
+  /** Viewer controls that apply to every item in the tab. */
+  controls?: V1CanvasControl[];
 }
 
 export interface V1CanvasTabGroup {
@@ -458,14 +452,31 @@ Defaults to "group-<index>" if not provided in the canvas YAML. */
   tabs?: V1CanvasTab[];
 }
 
+export interface V1CanvasContainer {
+  /** Stable identifier of the container.
+Defaults to "container-<index>" if not provided in the canvas YAML. */
+  name?: string;
+  /** Rows in the container. These are always plain rows;
+a container never holds a tab group or another container. */
+  rows?: V1CanvasRow[];
+  /** Viewer controls that apply to every item in the container. */
+  controls?: V1CanvasControl[];
+  /** If true, viewers see a frame around the container's controls and rows. */
+  frame?: boolean;
+}
+
 export interface V1CanvasRow {
   /** Height of the row. The unit is given in height_unit. */
   height?: number;
   /** Unit of the height. Current possible values: "px", empty string. */
   heightUnit?: string;
-  /** Items to render in the row. Empty when the row is a tab group. */
+  /** Items to render in the row. Empty when the row is a tab group or a container. */
   items?: V1CanvasItem[];
   tabGroup?: V1CanvasTabGroup;
+  container?: V1CanvasContainer;
+  /** Templated boolean expression from the row's `if` property.
+The row (or tab group, or container) is only shown to viewers for whom it evaluates to true. */
+  conditionExpression?: string;
 }
 
 export interface V1CanvasSpec {
@@ -479,6 +490,9 @@ export interface V1CanvasSpec {
   gapX?: number;
   /** Vertical gap in pixels of the canvas. */
   gapY?: number;
+  /** Size preset for the text of the canvas's components: "small", "medium", "large" or "xlarge".
+Empty means the default, "medium". A component's own "text_size" renderer property takes precedence. */
+  textSize?: string;
   /** Name of the theme to use. Only one of theme and embedded_theme can be set. */
   theme?: string;
   embeddedTheme?: V1ThemeSpec;
@@ -501,6 +515,9 @@ The values should be valid IANA location identifiers. */
   securityRules?: V1SecurityRule[];
   pinnedFilters?: string[];
   requiredFilters?: string[];
+  /** Array of dimension names whose filter holds at most one value at a time.
+Selecting a value replaces the current one, and the filter cannot exclude values or match on text. */
+  singleSelectFilters?: string[];
   annotations?: Record<string, string>;
   /** Suggested prompts configured by the project author, shown as starters in the AI chat. */
   aiPrompts?: V1AIPrompt[];
@@ -511,11 +528,6 @@ export interface V1CanvasState {
   /** The last time any underlying metrics view(s)'s data was refreshed.
 This may be empty if the data refresh time is not known, e.g. if the metrics view is based on an externally managed table. */
   dataRefreshedOn?: string;
-}
-
-export interface V1CategoricalSummary {
-  topK?: V1TopK;
-  cardinality?: number;
 }
 
 export interface V1CharLocation {
@@ -539,10 +551,6 @@ export interface V1ColumnCardinalityRequest {
   priority?: number;
 }
 
-export interface V1ColumnCardinalityResponse {
-  categoricalSummary?: V1CategoricalSummary;
-}
-
 export interface V1ColumnDescriptiveStatisticsRequest {
   instanceId?: string;
   connector?: string;
@@ -553,10 +561,6 @@ export interface V1ColumnDescriptiveStatisticsRequest {
   priority?: number;
 }
 
-export interface V1ColumnDescriptiveStatisticsResponse {
-  numericSummary?: V1NumericSummary;
-}
-
 export interface V1ColumnNullCountRequest {
   instanceId?: string;
   connector?: string;
@@ -565,10 +569,6 @@ export interface V1ColumnNullCountRequest {
   tableName?: string;
   columnName?: string;
   priority?: number;
-}
-
-export interface V1ColumnNullCountResponse {
-  count?: number;
 }
 
 export interface V1ColumnNumericHistogramRequest {
@@ -582,10 +582,6 @@ export interface V1ColumnNumericHistogramRequest {
   priority?: number;
 }
 
-export interface V1ColumnNumericHistogramResponse {
-  numericSummary?: V1NumericSummary;
-}
-
 export interface V1ColumnRollupIntervalRequest {
   instanceId?: string;
   connector?: string;
@@ -594,12 +590,6 @@ export interface V1ColumnRollupIntervalRequest {
   tableName?: string;
   columnName?: string;
   priority?: number;
-}
-
-export interface V1ColumnRollupIntervalResponse {
-  start?: string;
-  end?: string;
-  interval?: V1TimeGrain;
 }
 
 export interface V1ColumnRugHistogramRequest {
@@ -612,10 +602,6 @@ export interface V1ColumnRugHistogramRequest {
   priority?: number;
 }
 
-export interface V1ColumnRugHistogramResponse {
-  numericSummary?: V1NumericSummary;
-}
-
 export interface V1ColumnTimeGrainRequest {
   instanceId?: string;
   connector?: string;
@@ -626,10 +612,6 @@ export interface V1ColumnTimeGrainRequest {
   priority?: number;
 }
 
-export interface V1ColumnTimeGrainResponse {
-  timeGrain?: V1TimeGrain;
-}
-
 export interface V1ColumnTimeRangeRequest {
   instanceId?: string;
   connector?: string;
@@ -638,10 +620,6 @@ export interface V1ColumnTimeRangeRequest {
   tableName?: string;
   columnName?: string;
   priority?: number;
-}
-
-export interface V1ColumnTimeRangeResponse {
-  timeRangeSummary?: V1TimeRangeSummary;
 }
 
 export interface V1ColumnTimeSeriesRequest {
@@ -659,10 +637,6 @@ export interface V1ColumnTimeSeriesRequest {
   timeZone?: string;
 }
 
-export interface V1ColumnTimeSeriesResponse {
-  rollup?: V1TimeSeriesResponse;
-}
-
 export interface V1ColumnTopKRequest {
   instanceId?: string;
   connector?: string;
@@ -673,20 +647,6 @@ export interface V1ColumnTopKRequest {
   agg?: string;
   k?: number;
   priority?: number;
-}
-
-export interface V1ColumnTopKResponse {
-  categoricalSummary?: V1CategoricalSummary;
-}
-
-export interface V1CompleteResponse {
-  conversationId?: string;
-  messages?: V1Message[];
-}
-
-export interface V1CompleteStreamingResponse {
-  conversationId?: string;
-  message?: V1Message;
 }
 
 export interface V1Component {
@@ -701,9 +661,32 @@ export interface V1ComponentSpec {
   description?: string;
   renderer?: string;
   rendererProperties?: V1ComponentSpecRendererProperties;
+  /** Declared parameters that canvases can bind values to when referencing this component. */
+  params?: V1ComponentParam[];
   input?: V1ComponentVariable[];
   output?: V1ComponentVariable;
   definedInCanvas?: boolean;
+  /** For components defined inline in a canvas, the `if` conditions of the item and its ancestors (rows, tabs), ANDed together.
+Only viewers for whom it evaluates to true can access the component. */
+  conditionExpression?: string;
+}
+
+/** ComponentParam declares a typed, validated parameter of a component. */
+export interface V1ComponentParam {
+  /** Param name. Must be a valid identifier; referenced in templates as {{ .params.<name> }}. */
+  name?: string;
+  /** Param type. One of: "string", "number", "boolean", "metrics_view", "measure", "dimension", "time_dimension". */
+  type?: string;
+  /** Human-facing description of the param. */
+  description?: string;
+  /** If true, a canvas item referencing this component must bind a value. */
+  required?: boolean;
+  /** Default value used when the param is not bound. Mutually exclusive with required=true. */
+  default?: unknown;
+  /** For field-typed params: the name of a sibling param of type "metrics_view" whose bound metrics view the field must belong to. */
+  metricsViewParam?: string;
+  /** For scalar params: allowed values. Renders as a select input in visual editors. */
+  options?: unknown[];
 }
 
 export interface V1ComponentState {
@@ -724,43 +707,6 @@ export interface V1Condition {
   exprs?: V1Expression[];
 }
 
-export type V1ConnectorConfig = { [key: string]: unknown };
-
-export type V1ConnectorProvisionArgs = { [key: string]: unknown };
-
-export interface V1Connector {
-  /** Type of the connector. One of the infra driver supported. */
-  type?: string;
-  name?: string;
-  config?: V1ConnectorConfig;
-  templatedProperties?: string[];
-  provision?: boolean;
-  provisionArgs?: V1ConnectorProvisionArgs;
-}
-
-/**
- * ConnectorDriver represents a connector driver available in the runtime.
- */
-export interface V1ConnectorDriver {
-  name?: string;
-  configProperties?: ConnectorDriverProperty[];
-  sourceProperties?: ConnectorDriverProperty[];
-  displayName?: string;
-  description?: string;
-  docsUrl?: string;
-  implementsRegistry?: boolean;
-  implementsCatalog?: boolean;
-  implementsRepo?: boolean;
-  implementsAdmin?: boolean;
-  implementsAi?: boolean;
-  implementsSqlStore?: boolean;
-  implementsOlap?: boolean;
-  implementsObjectStore?: boolean;
-  implementsFileStore?: boolean;
-  implementsNotifier?: boolean;
-  implementsWarehouse?: boolean;
-}
-
 export type V1ConnectorSpecProperties = { [key: string]: unknown };
 
 export type V1ConnectorSpecProvisionArgs = { [key: string]: unknown };
@@ -771,10 +717,22 @@ export interface V1ConnectorSpec {
   templatedProperties?: string[];
   provision?: boolean;
   provisionArgs?: V1ConnectorSpecProvisionArgs;
+  /** Security rules that control which users may use the connector and, for MCP connectors, which of its tools. */
+  securityRules?: V1SecurityRule[];
+  /** AI agents that may use the connector's tools (MCP connectors only). Empty means all agents. */
+  agents?: string[];
 }
 
 export interface V1ConnectorState {
   specHash?: string;
+  /** Tools discovered on an external MCP server (MCP connectors only). */
+  mcpTools?: V1MCPTool[];
+}
+
+/** MCPTool describes a tool exposed by an external MCP server. */
+export interface V1MCPTool {
+  name?: string;
+  description?: string;
 }
 
 export interface V1ConnectorV2 {
@@ -782,55 +740,9 @@ export interface V1ConnectorV2 {
   state?: V1ConnectorState;
 }
 
-export interface V1ContentBlock {
-  text?: string;
-  toolCall?: V1ToolCall;
-  toolResult?: V1ToolResult;
-}
-
-export interface V1Conversation {
-  id?: string;
-  ownerId?: string;
-  title?: string;
-  userAgent?: string;
-  createdOn?: string;
-  updatedOn?: string;
-  /** NOTE: Deprecated. */
-  messages?: V1Message[];
-}
-
 export interface V1ConvertExpressionToMetricsSQLResponse {
   /** The SQL filter string representation of the expression. */
   sql?: string;
-}
-
-export interface V1CreateDirectoryResponse {
-  [key: string]: unknown;
-}
-
-export type V1CreateInstanceRequestVariables = { [key: string]: string };
-
-export type V1CreateInstanceRequestAnnotations = { [key: string]: string };
-
-/**
- * Request message for RuntimeService.CreateInstance.
-See message Instance for field descriptions.
- */
-export interface V1CreateInstanceRequest {
-  instanceId?: string;
-  environment?: string;
-  olapConnector?: string;
-  repoConnector?: string;
-  adminConnector?: string;
-  aiConnector?: string;
-  connectors?: V1Connector[];
-  variables?: V1CreateInstanceRequestVariables;
-  annotations?: V1CreateInstanceRequestAnnotations;
-  frontendUrl?: string;
-}
-
-export interface V1CreateInstanceResponse {
-  instance?: V1Instance;
 }
 
 export interface V1CreateTriggerResponse {
@@ -846,14 +758,6 @@ export interface V1DefaultMetricsSQLFilter {
   expression?: V1Expression;
 }
 
-export interface V1DeleteFileResponse {
-  [key: string]: unknown;
-}
-
-export interface V1DeleteInstanceResponse {
-  [key: string]: unknown;
-}
-
 /**
  * Context for prompts handled by the developer_agent.
  */
@@ -866,13 +770,12 @@ This helps the agent understand which file the user is referring to in their req
   currentFilePath?: string;
 }
 
-export interface V1DirEntry {
-  path?: string;
-  isDir?: boolean;
-}
-
-export interface V1EditInstanceResponse {
-  instance?: V1Instance;
+/** A non-destructive UI action explicitly exposed to the AI by the browser. */
+export interface V1UIAction {
+  /** Stable identifier from the element's data-ai-action attribute. */
+  id?: string;
+  /** Human-readable accessible label for the action. */
+  label?: string;
 }
 
 /**
@@ -991,7 +894,17 @@ If the list is empty, a default list should be shown. */
 If the list is empty, a default list should be shown.
 The values should be valid IANA location identifiers. */
   timeZones?: string[];
+  /** Preset UI state to show by default.
+Its `where` holds the default filter, parsed from `defaults.filters`. */
   defaultPreset?: V1ExplorePreset;
+  /** Dimension or measure names whose filter chip is always shown in the filter bar. */
+  pinnedFilters?: string[];
+  /** Dimension or measure names that must have a filter value before the explore renders.
+Required filters are implicitly pinned. */
+  requiredFilters?: string[];
+  /** Dimensions whose filter holds at most one value at a time.
+Selecting a value replaces the current one, and the filter cannot exclude values or match on text. */
+  singleSelectFilters?: string[];
   /** If true, the pivot tab will be hidden when the explore is embedded. */
   embedsHidePivot?: boolean;
   /** Security for the explore dashboard.
@@ -1038,6 +951,55 @@ export const V1ExploreWebView = {
   EXPLORE_WEB_VIEW_PIVOT: "EXPLORE_WEB_VIEW_PIVOT",
   EXPLORE_WEB_VIEW_CANVAS: "EXPLORE_WEB_VIEW_CANVAS",
 } as const;
+
+export interface V1ExportCellRule {
+  operator?: V1ExportCellRuleOperator;
+  value?: number;
+  /** Upper bound of the between operator, inclusive. */
+  upperValue?: number;
+  fillColor?: string;
+  /** Optional. Leaves the text color as it is if empty. */
+  textColor?: string;
+}
+
+export type V1ExportCellRuleOperator =
+  (typeof V1ExportCellRuleOperator)[keyof typeof V1ExportCellRuleOperator];
+
+// eslint-disable-next-line @typescript-eslint/no-redeclare
+export const V1ExportCellRuleOperator = {
+  EXPORT_CELL_RULE_OPERATOR_UNSPECIFIED:
+    "EXPORT_CELL_RULE_OPERATOR_UNSPECIFIED",
+  EXPORT_CELL_RULE_OPERATOR_GREATER_THAN:
+    "EXPORT_CELL_RULE_OPERATOR_GREATER_THAN",
+  EXPORT_CELL_RULE_OPERATOR_GREATER_THAN_OR_EQUAL:
+    "EXPORT_CELL_RULE_OPERATOR_GREATER_THAN_OR_EQUAL",
+  EXPORT_CELL_RULE_OPERATOR_LESS_THAN: "EXPORT_CELL_RULE_OPERATOR_LESS_THAN",
+  EXPORT_CELL_RULE_OPERATOR_LESS_THAN_OR_EQUAL:
+    "EXPORT_CELL_RULE_OPERATOR_LESS_THAN_OR_EQUAL",
+  EXPORT_CELL_RULE_OPERATOR_EQUAL: "EXPORT_CELL_RULE_OPERATOR_EQUAL",
+  EXPORT_CELL_RULE_OPERATOR_BETWEEN: "EXPORT_CELL_RULE_OPERATOR_BETWEEN",
+} as const;
+
+export interface V1ExportColorScale {
+  minColor?: string;
+  /** Color of the midpoint between the lowest and the highest value. Optional; without it the scale has two colors. */
+  midColor?: string;
+  maxColor?: string;
+}
+
+/**
+ * Colors cells of an Excel export the way a pivot or table colors them on its dashboard.
+ * Set one of the fields. Colors are hex RGB strings like "#1a9850".
+ */
+export interface V1ExportConditionalFormat {
+  colorScale?: V1ExportColorScale;
+  dataBar?: V1ExportDataBar;
+  cellRule?: V1ExportCellRule;
+}
+
+export interface V1ExportDataBar {
+  color?: string;
+}
 
 export type V1ExportFormat =
   (typeof V1ExportFormat)[keyof typeof V1ExportFormat];
@@ -1109,10 +1071,6 @@ export const V1FileEvent = {
   FILE_EVENT_DELETE: "FILE_EVENT_DELETE",
 } as const;
 
-export interface V1ForkConversationResponse {
-  conversationId?: string;
-}
-
 export interface V1GenerateCanvasFileResponse {
   /** Indicates if AI-based generation succeeded. If it failed, it falls back to the simpler heuristic approach. */
   aiSucceeded?: boolean;
@@ -1141,29 +1099,9 @@ export interface V1GenerateResolverResponse {
   resolverProperties?: V1GenerateResolverResponseResolverProperties;
 }
 
-export interface V1GetAIMessageResponse {
-  message?: V1Message;
-  result?: V1Message;
-}
-
-export interface V1GetConversationResponse {
-  conversation?: V1Conversation;
-  messages?: V1Message[];
-  isOwner?: boolean;
-}
-
 export interface V1GetExploreResponse {
   explore?: V1Resource;
   metricsView?: V1Resource;
-}
-
-export interface V1GetFileResponse {
-  blob?: string;
-  updatedOn?: string;
-}
-
-export interface V1GetInstanceResponse {
-  instance?: V1Instance;
 }
 
 export interface V1GetLogsResponse {
@@ -1262,44 +1200,6 @@ export const V1HistogramMethod = {
   HISTOGRAM_METHOD_DIAGNOSTIC: "HISTOGRAM_METHOD_DIAGNOSTIC",
 } as const;
 
-export type V1InstanceVariables = { [key: string]: string };
-
-export type V1InstanceProjectVariables = { [key: string]: string };
-
-export type V1InstanceFeatureFlags = { [key: string]: boolean };
-
-export type V1InstanceAnnotations = { [key: string]: string };
-
-/**
- * Instance represents a single data project, meaning one set of code artifacts,
-one connection to an OLAP datastore (DuckDB, Druid), and one catalog of related
-metadata (such as reconciliation state). Instances are the unit of isolation within
-the runtime. They enable one runtime deployment to serve not only multiple data
-projects, but also multiple tenants. On local, the runtime will usually have
-just a single instance.
- */
-export interface V1Instance {
-  instanceId?: string;
-  environment?: string;
-  projectDisplayName?: string;
-  olapConnector?: string;
-  repoConnector?: string;
-  adminConnector?: string;
-  aiConnector?: string;
-  createdOn?: string;
-  updatedOn?: string;
-  connectors?: V1Connector[];
-  projectConnectors?: V1Connector[];
-  variables?: V1InstanceVariables;
-  projectVariables?: V1InstanceProjectVariables;
-  featureFlags?: V1InstanceFeatureFlags;
-  annotations?: V1InstanceAnnotations;
-  aiInstructions?: string;
-  aiPrompts?: V1AIPrompt[];
-  frontendUrl?: string;
-  theme?: string;
-}
-
 export type V1InstanceHealthMetricsViewErrors = { [key: string]: string };
 
 export interface V1InstanceHealth {
@@ -1340,14 +1240,6 @@ export interface V1ListBucketsResponse {
   buckets?: string[];
 }
 
-export interface V1ListConnectorDriversResponse {
-  connectors?: V1ConnectorDriver[];
-}
-
-export interface V1ListConversationsResponse {
-  conversations?: V1Conversation[];
-}
-
 export interface V1ListDatabaseSchemasResponse {
   databaseSchemas?: V1DatabaseSchemaInfo[];
   nextPageToken?: string;
@@ -1355,10 +1247,6 @@ export interface V1ListDatabaseSchemasResponse {
 
 export interface V1ListExamplesResponse {
   examples?: V1Example[];
-}
-
-export interface V1ListFilesResponse {
-  files?: V1DirEntry[];
 }
 
 export interface V1ListGitBranchesResponse {
@@ -1369,16 +1257,6 @@ export interface V1ListGitBranchesResponse {
 export interface V1ListGitCommitsResponse {
   commits?: V1GitCommit[];
   nextPageToken?: string;
-}
-
-export interface V1ListInstancesResponse {
-  instances?: V1Instance[];
-  nextPageToken?: string;
-}
-
-export interface V1ListNotifierConnectorsResponse {
-  /** Note: In this list, the Connector.config property will always be empty. */
-  connectors?: V1Connector[];
 }
 
 export interface V1ListObjectsResponse {
@@ -1400,10 +1278,6 @@ export interface V1ListResourcesResponse {
 export interface V1ListTablesResponse {
   tables?: V1TableInfo[];
   nextPageToken?: string;
-}
-
-export interface V1ListToolsResponse {
-  tools?: V1Tool[];
 }
 
 export interface V1Log {
@@ -1430,23 +1304,15 @@ export interface V1MapType {
   valueType?: Runtimev1Type;
 }
 
-export interface V1Message {
-  id?: string;
-  parentId?: string;
-  createdOn?: string;
-  updatedOn?: string;
-  index?: number;
-  role?: string;
-  type?: string;
-  tool?: string;
-  contentType?: string;
-  contentData?: string;
-  content?: V1ContentBlock[];
-}
-
 export interface V1MetricsView {
   spec?: V1MetricsViewSpec;
   state?: V1MetricsViewState;
+}
+
+export interface V1MetricsViewAggregationConditionalFormat {
+  /** Name of the measure. Under pivot_on, the format spans all of the measure's columns. */
+  measure?: string;
+  format?: V1ExportConditionalFormat;
 }
 
 export interface V1MetricsViewAggregationDimension {
@@ -1470,6 +1336,8 @@ export interface V1MetricsViewAggregationMeasure {
   uri?: V1MetricsViewAggregationMeasureComputeURI;
   comparisonTime?: V1MetricsViewAggregationMeasureComputeComparisonTime;
   expression?: V1MetricsViewAggregationMeasureComputeExpression;
+  /** Optional. Compute the measure with its `exact_expression`. No-op for measures without one. */
+  exact?: boolean;
 }
 
 export interface V1MetricsViewAggregationMeasureComputeComparisonDelta {
@@ -1522,6 +1390,7 @@ export interface V1MetricsViewAggregationRequest {
   timeStart?: string;
   timeEnd?: string;
   pivotOn?: string[];
+  pivotMeasuresOnRows?: boolean;
   aliases?: V1MetricsViewComparisonMeasureAlias[];
   where?: V1Expression;
   /** Optional. If both where and where_sql are set, both will be applied with an AND between them. */
@@ -1531,6 +1400,8 @@ export interface V1MetricsViewAggregationRequest {
   havingSql?: string;
   limit?: string;
   offset?: string;
+  /** Optional. Conditional formats for the measures' cells when the result is exported to Excel, in priority order. */
+  conditionalFormats?: V1MetricsViewAggregationConditionalFormat[];
   priority?: number;
   filter?: V1MetricsViewFilter;
   exact?: boolean;
@@ -1745,10 +1616,15 @@ export interface V1MetricsViewSpec {
   aiInstructions?: string;
   timeDimension?: string;
   smallestTimeGrain?: V1TimeGrain;
+  /** Time grains offered by dashboards for bucketing the time dimension, sorted from fine to coarse. Empty means the standard grains at or above smallest_time_grain. */
+  timeGrains?: V1TimeGrain[];
   /** Expression to evaluate a watermark for the metrics view. If not set, the watermark defaults to max(time_dimension). */
   watermarkExpression?: string;
   dimensions?: MetricsViewSpecDimension[];
   measures?: MetricsViewSpecMeasure[];
+  /** Display order of the tags set on dimensions and measures.
+Dashboards list these tags first, in this order, followed by any other tags in the order they first appear on a dimension or measure. */
+  tagOrder?: string[];
   parentDimensions?: V1FieldSelector;
   parentMeasures?: V1FieldSelector;
   annotations?: V1MetricsViewSpecAnnotation[];
@@ -1831,6 +1707,8 @@ export interface V1MetricsViewTimeSeriesRequest {
   /** Optional ephemeral measures, i.e. measures defined by the query rather than the metrics view.
 Only the `expression` compute is supported for time series. */
   ephemeralMeasures?: V1MetricsViewAggregationMeasure[];
+  /** Optional. Names of measures to compute with their `exact_expression`. */
+  exactMeasureNames?: string[];
   timeStart?: string;
   timeEnd?: string;
   timeGranularity?: V1TimeGrain;
@@ -2059,14 +1937,6 @@ export interface V1Notifier {
   properties?: V1NotifierProperties;
 }
 
-export interface V1NumericHistogramBins {
-  bins?: NumericHistogramBinsBin[];
-}
-
-export interface V1NumericOutliers {
-  outliers?: NumericOutliersOutlier[];
-}
-
 export interface V1NumericStatistics {
   min?: number;
   max?: number;
@@ -2075,12 +1945,6 @@ export interface V1NumericStatistics {
   q50?: number;
   q75?: number;
   sd?: number;
-}
-
-export interface V1NumericSummary {
-  numericHistogramBins?: V1NumericHistogramBins;
-  numericStatistics?: V1NumericStatistics;
-  numericOutliers?: V1NumericOutliers;
 }
 
 export type V1OLAPGetTableResponseUnsupportedColumns = {
@@ -2173,10 +2037,6 @@ export interface V1ProjectParserState {
   watching?: boolean;
 }
 
-export interface V1PutFileResponse {
-  filePath?: string;
-}
-
 export interface V1Query {
   metricsViewAggregationRequest?: V1MetricsViewAggregationRequest;
   metricsViewToplistRequest?: V1MetricsViewToplistRequest;
@@ -2262,10 +2122,6 @@ export interface V1ReloadConfigResponse {
   [key: string]: unknown;
 }
 
-export interface V1RenameFileResponse {
-  [key: string]: unknown;
-}
-
 export interface V1Report {
   spec?: V1ReportSpec;
   state?: V1ReportState;
@@ -2295,6 +2151,8 @@ export interface V1ReportSpec {
   exportLimit?: string;
   exportFormat?: V1ExportFormat;
   exportIncludeHeader?: boolean;
+  /** If true, the export is attached to email notifications (only supported for query-based reports run as the creator). */
+  exportAttach?: boolean;
   notifiers?: V1Notifier[];
   annotations?: V1ReportSpecAnnotations;
   /** If true, will use the lowest watermark of its refs instead of the trigger time. */
@@ -2335,14 +2193,23 @@ The resources state.valid_spec.renderer_properties will have templating resolved
   resolvedComponents?: V1ResolveCanvasResponseResolvedComponents;
   /** All the metrics view resources referenced in the components' renderer_properties.metrics_view field. */
   referencedMetricsViews?: V1ResolveCanvasResponseReferencedMetricsViews;
+  /** Paths of the canvas elements hidden from the caller, such as "rows.1", "rows.0.items.1" or "rows.3.tabs.0".
+The paths follow the canvas YAML. Only set when include_hidden is true. */
+  hiddenPaths?: string[];
 }
 
 export type V1ResolveComponentResponseRendererProperties = {
   [key: string]: unknown;
 };
 
+export type V1ResolveComponentResponseResolvedArgs = {
+  [key: string]: unknown;
+};
+
 export interface V1ResolveComponentResponse {
   rendererProperties?: V1ResolveComponentResponseRendererProperties;
+  /** The effective args used for resolution: the component's declared param defaults merged with the provided args. */
+  resolvedArgs?: V1ResolveComponentResponseResolvedArgs;
 }
 
 export interface V1ResolveTemplatedStringResponse {
@@ -2489,10 +2356,6 @@ It is ORed together with the condition_kinds. */
 
 export interface V1SecurityRuleTransitiveAccess {
   resource?: V1ResourceName;
-}
-
-export interface V1ShareConversationResponse {
-  [key: string]: unknown;
 }
 
 export interface V1Source {
@@ -2649,6 +2512,38 @@ export interface V1ThemeSpec {
   secondaryColorRaw?: string;
   light?: V1ThemeColors;
   dark?: V1ThemeColors;
+  /** Font for the text of the themed dashboard. Unset means Rill's default font. */
+  font?: V1ThemeFont;
+  /** Border and font tokens for the dashboard's chrome: navigation bar, filter bar, pills and AI panel. */
+  chrome?: V1ThemeChrome;
+}
+
+export interface V1ThemeFont {
+  /** A single CSS font family name, or a generic family such as "system-ui". */
+  family?: string;
+  /** Font files that provide the family.
+If empty, the family must already be available in the viewer's browser. */
+  files?: V1ThemeFontFile[];
+}
+
+export interface V1ThemeFontFile {
+  /** Path of the font file relative to the project root. It is inside one of the project's public paths. */
+  path?: string;
+  /** Lowest and highest font weight the file provides, in the range 1 to 1000.
+They are equal for a static font and differ for a variable font. */
+  weightMin?: number;
+  weightMax?: number;
+  /** Whether the file provides the italic style instead of the normal style. */
+  italic?: boolean;
+}
+
+export interface V1ThemeChrome {
+  /** Width in pixels of the borders of the chrome. Unset means the default width. */
+  borderWidthPx?: number;
+  /** Font size in pixels of the chrome's labels. Unset means each label's default size. */
+  fontSizePx?: number;
+  /** Font weight of the chrome's labels. Unset means each label's default weight. */
+  fontWeight?: number;
 }
 
 export interface V1ThemeState {
@@ -2669,6 +2564,16 @@ export const V1TimeGrain = {
   TIME_GRAIN_MONTH: "TIME_GRAIN_MONTH",
   TIME_GRAIN_QUARTER: "TIME_GRAIN_QUARTER",
   TIME_GRAIN_YEAR: "TIME_GRAIN_YEAR",
+  TIME_GRAIN_5_MINUTE: "TIME_GRAIN_5_MINUTE",
+  TIME_GRAIN_10_MINUTE: "TIME_GRAIN_10_MINUTE",
+  TIME_GRAIN_15_MINUTE: "TIME_GRAIN_15_MINUTE",
+  TIME_GRAIN_30_MINUTE: "TIME_GRAIN_30_MINUTE",
+  TIME_GRAIN_2_HOUR: "TIME_GRAIN_2_HOUR",
+  TIME_GRAIN_3_HOUR: "TIME_GRAIN_3_HOUR",
+  TIME_GRAIN_4_HOUR: "TIME_GRAIN_4_HOUR",
+  TIME_GRAIN_6_HOUR: "TIME_GRAIN_6_HOUR",
+  TIME_GRAIN_8_HOUR: "TIME_GRAIN_8_HOUR",
+  TIME_GRAIN_12_HOUR: "TIME_GRAIN_12_HOUR",
 } as const;
 
 export interface V1TimeRange {
@@ -2690,12 +2595,6 @@ export interface V1TimeRangeSummary {
   watermark?: string;
 }
 
-export interface V1TimeSeriesResponse {
-  results?: V1TimeSeriesValue[];
-  spark?: V1TimeSeriesValue[];
-  sampleSize?: number;
-}
-
 export interface V1TimeSeriesTimeRange {
   start?: string;
   end?: string;
@@ -2708,35 +2607,6 @@ export interface V1TimeSeriesValue {
   ts?: string;
   bin?: number;
   records?: V1TimeSeriesValueRecords;
-}
-
-export type V1ToolMeta = { [key: string]: unknown };
-
-export interface V1Tool {
-  name?: string;
-  displayName?: string;
-  description?: string;
-  meta?: V1ToolMeta;
-  inputSchema?: string;
-  outputSchema?: string;
-}
-
-export type V1ToolCallInput = { [key: string]: unknown };
-
-export interface V1ToolCall {
-  id?: string;
-  name?: string;
-  input?: V1ToolCallInput;
-}
-
-export interface V1ToolResult {
-  id?: string;
-  content?: string;
-  isError?: boolean;
-}
-
-export interface V1TopK {
-  entries?: TopKEntry[];
 }
 
 /**
@@ -2811,34 +2681,6 @@ export type RuntimeServiceGetInstanceParams = {
   sensitive?: boolean;
 };
 
-export type RuntimeServiceDeleteInstanceBody = { [key: string]: unknown };
-
-/**
- * Request message for RuntimeService.EditInstance.
-See message Instance for field descriptions.
- */
-export type RuntimeServiceEditInstanceBody = {
-  environment?: string;
-  olapConnector?: string;
-  repoConnector?: string;
-  adminConnector?: string;
-  aiConnector?: string;
-  connectors?: V1Connector[];
-};
-
-export type RuntimeServiceCompleteBody = {
-  /** Conversation ID to continue. If empty, a new conversation is created. */
-  conversationId?: string;
-  /** The prompt to complete. */
-  prompt?: string;
-  /** Optional agent to use for the completion.
-If not set, it will infer an agent based on the prompt and conversation history. */
-  agent?: string;
-  analystAgentContext?: V1AnalystAgentContext;
-  developerAgentContext?: V1DeveloperAgentContext;
-  feedbackAgentContext?: V1FeedbackAgentContext;
-};
-
 export type RuntimeServiceCompleteStreamingBody = {
   /** Conversation ID to continue. If empty, a new conversation is created. */
   conversationId?: string;
@@ -2850,27 +2692,13 @@ If not set, it will infer an agent based on the prompt and conversation history.
   analystAgentContext?: V1AnalystAgentContext;
   developerAgentContext?: V1DeveloperAgentContext;
   feedbackAgentContext?: V1FeedbackAgentContext;
-};
-
-export type RuntimeServiceCompleteStreaming200 = {
-  result?: V1CompleteStreamingResponse;
-  error?: RpcStatus;
-};
-
-export type RuntimeServiceListConversationsParams = {
   /**
-   * Optional search pattern for filtering by user agent.
+   * Deprecated: no longer read by the server. The agents learn what the user is viewing from the analyst and developer contexts.
+   * @deprecated
    */
-  userAgentPattern?: string;
-};
-
-export type RuntimeServiceForkConversationBody = { [key: string]: unknown };
-
-export type RuntimeServiceShareConversationBody = {
-  /** optional message ID up to which to share otherwise share all current messages
-only valid conversation having last message of "result" type from "router" agent till until this message ID will be shared.npm
-It supports a special value of "none" to unshare the conversation. */
-  untilMessageId?: string;
+  uiPagePath?: string;
+  /** Optional visible, enabled, uniquely-addressable browser actions. */
+  uiActions?: V1UIAction[];
 };
 
 export type ConnectorServiceListBucketsParams = {
@@ -2890,32 +2718,6 @@ export type ConnectorServiceListObjectsParams = {
   glob?: string;
   pageSize?: number;
   pageToken?: string;
-};
-
-export type RuntimeServiceListFilesParams = {
-  glob?: string;
-};
-
-export type RuntimeServiceCreateDirectoryBody = {
-  path?: string;
-};
-
-export type RuntimeServiceGetFileParams = {
-  path?: string;
-};
-
-export type RuntimeServiceDeleteFileParams = {
-  path?: string;
-  force?: boolean;
-};
-
-export type RuntimeServicePutFileBody = {
-  path?: string;
-  blob?: string;
-  create?: boolean;
-  /** Will cause the operation to fail if the file already exists.
-It should only be set when create = true. */
-  createOnly?: boolean;
 };
 
 export type RuntimeServiceGenerateCanvasFileBody = {
@@ -2951,11 +2753,6 @@ Otherwise, it falls back to a simpler heuristic approach. */
   useAi?: boolean;
   /** Optional prompt to guide AI generation. */
   prompt?: string;
-};
-
-export type RuntimeServiceRenameFileBody = {
-  fromPath?: string;
-  toPath?: string;
 };
 
 export type RuntimeServiceUnpackEmptyBody = {
@@ -3085,17 +2882,6 @@ export type QueryServiceResolveCanvasBody = {
   args?: QueryServiceResolveCanvasBodyArgs;
 };
 
-export type QueryServiceColumnCardinalityParams = {
-  connector?: string;
-  database?: string;
-  databaseSchema?: string;
-  /**
-   * Required
-   */
-  columnName?: string;
-  priority?: number;
-};
-
 export type QueryServiceTableColumnsParams = {
   connector?: string;
   database?: string;
@@ -3107,17 +2893,6 @@ export type QueryServiceResolveComponentBodyArgs = { [key: string]: unknown };
 
 export type QueryServiceResolveComponentBody = {
   args?: QueryServiceResolveComponentBodyArgs;
-};
-
-export type QueryServiceColumnDescriptiveStatisticsParams = {
-  connector?: string;
-  database?: string;
-  databaseSchema?: string;
-  /**
-   * Required
-   */
-  columnName?: string;
-  priority?: number;
 };
 
 export type QueryServiceExportBody = {
@@ -3150,6 +2925,7 @@ export type QueryServiceMetricsViewAggregationBody = {
   timeStart?: string;
   timeEnd?: string;
   pivotOn?: string[];
+  pivotMeasuresOnRows?: boolean;
   aliases?: V1MetricsViewComparisonMeasureAlias[];
   where?: V1Expression;
   /** Optional. If both where and where_sql are set, both will be applied with an AND between them. */
@@ -3159,6 +2935,8 @@ export type QueryServiceMetricsViewAggregationBody = {
   havingSql?: string;
   limit?: string;
   offset?: string;
+  /** Optional. Conditional formats for the measures' cells when the result is exported to Excel, in priority order. */
+  conditionalFormats?: V1MetricsViewAggregationConditionalFormat[];
   priority?: number;
   filter?: V1MetricsViewFilter;
   exact?: boolean;
@@ -3266,6 +3044,8 @@ export type QueryServiceMetricsViewTimeSeriesBody = {
   /** Optional ephemeral measures, i.e. measures defined by the query rather than the metrics view.
 Only the `expression` compute is supported for time series. */
   ephemeralMeasures?: V1MetricsViewAggregationMeasure[];
+  /** Optional. Names of measures to compute with their `exact_expression`. */
+  exactMeasureNames?: string[];
   timeStart?: string;
   timeEnd?: string;
   timeGranularity?: V1TimeGrain;
@@ -3356,14 +3136,6 @@ export type QueryServiceResolveTemplatedStringBody = {
   additionalTimeRange?: V1TimeRange;
 };
 
-export type QueryServiceColumnRollupIntervalBody = {
-  connector?: string;
-  database?: string;
-  databaseSchema?: string;
-  columnName?: string;
-  priority?: number;
-};
-
 export type QueryServiceTableRowsParams = {
   connector?: string;
   database?: string;
@@ -3372,60 +3144,10 @@ export type QueryServiceTableRowsParams = {
   priority?: number;
 };
 
-export type QueryServiceColumnRugHistogramParams = {
-  connector?: string;
-  database?: string;
-  databaseSchema?: string;
-  columnName?: string;
-  priority?: number;
-};
-
-export type QueryServiceColumnTimeGrainParams = {
-  connector?: string;
-  database?: string;
-  databaseSchema?: string;
-  /**
-   * Required
-   */
-  columnName?: string;
-  priority?: number;
-};
-
 export type QueryServiceTableCardinalityParams = {
   connector?: string;
   database?: string;
   databaseSchema?: string;
-  priority?: number;
-};
-
-export type QueryServiceColumnTimeRangeParams = {
-  connector?: string;
-  database?: string;
-  databaseSchema?: string;
-  columnName?: string;
-  priority?: number;
-};
-
-export type QueryServiceColumnTimeSeriesBody = {
-  connector?: string;
-  database?: string;
-  databaseSchema?: string;
-  measures?: ColumnTimeSeriesRequestBasicMeasure[];
-  timestampColumnName?: string;
-  timeRange?: V1TimeSeriesTimeRange;
-  pixels?: number;
-  sampleSize?: number;
-  priority?: number;
-  timeZone?: string;
-};
-
-export type QueryServiceColumnTopKBody = {
-  connector?: string;
-  database?: string;
-  databaseSchema?: string;
-  columnName?: string;
-  agg?: string;
-  k?: number;
   priority?: number;
 };
 

@@ -1,4 +1,4 @@
-<script lang="ts" context="module">
+<script lang="ts" module>
   export type CreateReportProps = {
     mode: "create";
     query: V1Query;
@@ -21,75 +21,88 @@
   import { ephemeralDefsFromRequestMeasures } from "@rilldata/web-common/features/dashboards/ephemeral-measures/measure-mapping";
   import { useExploreState } from "@rilldata/web-common/features/dashboards/stores/dashboard-stores";
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
-  import { page } from "$app/stores";
-  import {
-    createAdminServiceCreateReport,
-    createAdminServiceEditReport,
-    createAdminServiceGetCurrentUser,
-    createAdminServiceListProjectMemberUsers,
-  } from "@rilldata/web-admin/client";
+  import { page } from "$app/state";
   import * as Dialog from "@rilldata/web-common/components/dialog";
   import {
     aggregationRequestWithRowsAndColumns,
     aggregationRequestWithTimeRange,
     buildAggregationRequest,
   } from "@rilldata/web-common/features/dashboards/aggregation-request-utils.ts";
-  import { useMetricsViewTimeRange } from "@rilldata/web-common/features/dashboards/selectors.ts";
   import { useExploreValidSpec } from "@rilldata/web-common/features/explores/selectors.ts";
+  import { getSpecQuery } from "@rilldata/web-common/features/explore-mappers/utils";
   import {
     getDashboardNameFromReport,
+    createReportFilterManagers,
     getExistingReportInitialFormValues,
-    getFiltersAndTimeControlsFromAggregationRequest,
+    getFilterParamsFromAggregationRequest,
     getNewCanvasReportInitialFormValues,
     getNewReportInitialFormValues,
     getQueryNameFromQuery,
-    parseMetricsViewFiltersAnnotation,
     stripInternalReportParams,
     ReportRunAs,
     type ReportValues,
   } from "@rilldata/web-common/features/scheduled-reports/utils";
   import { eventBus } from "@rilldata/web-common/lib/event-bus/event-bus";
   import { queryClient } from "@rilldata/web-common/lib/svelte-query/globalQueryClient";
-  import { get } from "svelte/store";
   import { defaults, superForm } from "sveltekit-superforms";
   import { yup, type ValidationAdapter } from "sveltekit-superforms/adapters";
   import { array, object, string, boolean } from "yup";
+  import { getExportLimitSchema } from "@rilldata/web-common/features/exports/export-file-options";
   import { Button } from "../../components/button";
   import {
+    createRuntimeServiceGetInstance,
     getRuntimeServiceGetResourceQueryKey,
     getRuntimeServiceListResourcesQueryKey,
     V1ExportFormat,
     type V1MetricsViewAggregationRequest,
     type V1Query,
     type V1ReportSpec,
-    type V1ReportSpecAnnotations,
   } from "../../runtime-client";
   import { useRuntimeClient } from "@rilldata/web-common/runtime-client/v2";
   import { getCanvasFilters } from "../canvas/filters/canvas-filter-expressions";
   import { getCanvasStoreUnguarded } from "../canvas/state-managers/state-managers";
-  import { getStateManagers } from "../dashboards/state-managers/state-managers";
   import { ResourceKind } from "../entity-management/resource-selectors";
   import BaseScheduledReportForm from "./BaseScheduledReportForm.svelte";
   import { convertFormValuesToCronExpression } from "./time-utils";
-  import type { ExpressionFilterManager } from "@rilldata/web-common/features/dashboards/filters/ExpressionFilterManager.svelte.ts";
-  import type { TimeControls } from "@rilldata/web-common/features/dashboards/stores/TimeControls.ts";
-  import { onDestroy } from "svelte";
+  import {
+    CanvasDashboardConfigProvider,
+    ExploreDashboardConfigProvider,
+  } from "@rilldata/web-common/features/dashboards/providers/DashboardConfigProvider.svelte.ts";
+  import { untrack } from "svelte";
+  import { createFormMetadataProvider } from "@rilldata/web-common/features/scheduled-reports/FormMetadataProvider.svelte.ts";
+  import {
+    reportDeleteMutationFactory,
+    getReportMutationFactory,
+  } from "@rilldata/web-common/features/scheduled-reports/ReportFormMetadataProvider.ts";
+  import { EmbedStore } from "@rilldata/web-common/features/embeds/embed-store.ts";
+  import { augmentUrlParams } from "@rilldata/web-common/features/dashboards/url-state/augment-url-params.ts";
 
-  export let open: boolean;
-  export let props:
-    | CreateReportProps
-    | CreateCanvasReportProps
-    | EditReportProps;
+  let {
+    open = $bindable(),
+    props,
+  }: {
+    open: boolean;
+    props: CreateReportProps | CreateCanvasReportProps | EditReportProps;
+  } = $props();
 
-  const user = createAdminServiceGetCurrentUser();
   const FORM_ID = "scheduled-report-form";
 
   const runtimeClient = useRuntimeClient();
+  // svelte-ignore state_referenced_locally
+  const provider = createFormMetadataProvider(
+    runtimeClient,
+    getReportMutationFactory(props.mode === "edit"),
+    reportDeleteMutationFactory,
+    { loadProjectMembers: true },
+  );
+  const { mutation } = provider;
 
   // The dialog is mounted fresh for each report, so deriving these once at init is safe.
+  // svelte-ignore state_referenced_locally
   const isCanvasReport =
     props.mode === "create-canvas" ||
     (props.mode === "edit" && !!props.reportSpec.annotations?.canvas);
+  // svelte-ignore state_referenced_locally
   const canvasName =
     props.mode === "create-canvas"
       ? props.canvasName
@@ -97,18 +110,34 @@
         ? (props.reportSpec.annotations?.canvas ?? "")
         : "";
 
-  $: ({ organization, project, report: reportName } = $page.params);
-  $: ({ instanceId } = runtimeClient);
+  const { instanceId } = runtimeClient;
+  const reportName = $derived(page.params.report);
 
-  $: listProjectMemberUsersQuery = createAdminServiceListProjectMemberUsers(
-    organization,
-    project,
+  // The creator of a report created from an embed has a field for their email, which always gets the report:
+  // in an embed, if rill.yaml configures `embeds.open_url`, since only that email gets the open link to the embedder's app;
+  // and for reports with a saved creator email, which the admin service always keeps as a recipient.
+  // Outside of an embed, the field is read-only, since only the creator can change it.
+  const isEmbedded = EmbedStore.isEmbedded();
+  const embedOpenUrlQuery = createRuntimeServiceGetInstance(
+    runtimeClient,
+    {},
+    {
+      query: {
+        enabled: isEmbedded,
+        select: (data) => data?.instance?.embedOpenUrl ?? "",
+      },
+    },
   );
-  $: projectMembersSet = new Set(
-    $listProjectMemberUsersQuery.data?.members?.map((m) => m.userEmail) ?? [],
+  // svelte-ignore state_referenced_locally
+  const hasSavedEmbedOwnerEmail =
+    props.mode === "edit" &&
+    !!props.reportSpec.annotations?.admin_embed_owner_email;
+  const showEmbedOwnerEmail = $derived(
+    hasSavedEmbedOwnerEmail || (isEmbedded && !!$embedOpenUrlQuery.data),
   );
 
-  $: exploreName = isCanvasReport
+  // svelte-ignore state_referenced_locally
+  const exploreName = isCanvasReport
     ? ""
     : props.mode === "create"
       ? props.exploreName
@@ -116,87 +145,87 @@
         ? getDashboardNameFromReport(props.reportSpec)
         : "";
 
-  $: validExploreSpec = useExploreValidSpec(runtimeClient, exploreName);
-  $: exploreSpec = $validExploreSpec.data?.explore ?? {};
-  $: exploreStateStore = useExploreState(exploreName);
-  $: metricsViewName = exploreSpec.metricsView ?? "";
-
-  $: allTimeRangeResp = useMetricsViewTimeRange(
-    runtimeClient,
-    metricsViewName,
-    undefined,
-    queryClient,
+  const validExploreSpec = $derived(
+    useExploreValidSpec(runtimeClient, exploreName),
   );
+  const exploreSpec = $derived($validExploreSpec.data?.explore ?? {});
+  const exploreStateStore = $derived(useExploreState(exploreName));
 
-  $: mutation =
-    props.mode === "edit"
-      ? createAdminServiceEditReport()
-      : createAdminServiceCreateReport();
-
-  $: queryName =
+  const queryName = $derived(
     props.mode === "create"
       ? getQueryNameFromQuery(props.query)
       : props.mode === "edit"
-        ? ((props.reportSpec.resolverProperties?.query_name as
-            | string
-            | undefined) ?? props.reportSpec.queryName)
-        : undefined;
+        ? getSpecQuery(props.reportSpec).queryName
+        : undefined,
+  );
   // Canvas reports have no query, and their queryArgsJson is an empty string (not undefined),
   // so they must not go through JSON.parse.
-  $: aggregationRequest = (
-    props.mode === "create"
+  const aggregationRequest = $derived(
+    (props.mode === "create"
       ? props.query.metricsViewAggregationRequest
       : props.mode === "edit" && !isCanvasReport
-        ? JSON.parse(
-            (props.reportSpec.resolverProperties?.query_args_json as
-              | string
-              | undefined) ||
-              props.reportSpec.queryArgsJson ||
-              "{}",
-          )
-        : {}
-  ) as V1MetricsViewAggregationRequest;
+        ? JSON.parse(getSpecQuery(props.reportSpec).queryArgsJson || "{}")
+        : {}) as V1MetricsViewAggregationRequest,
+  );
 
   // The explore state only exists on the explore page (create mode);
   // an edited report carries its definitions in the saved request.
-  $: ephemeralMeasures =
+  const ephemeralMeasures = $derived(
     props.mode === "edit"
       ? ephemeralDefsFromRequestMeasures(aggregationRequest.measures)
-      : $exploreStateStore?.ephemeralMeasures;
-
-  let filters: ExpressionFilterManager | undefined;
-  let timeControls: TimeControls | undefined;
-  let cleanup: (() => void) | undefined = undefined;
-  $: {
-    cleanup?.();
-    ({ filters, timeControls, cleanup } = isCanvasReport
-      ? { filters: undefined, timeControls: undefined, cleanup: undefined }
-      : getFiltersAndTimeControlsFromAggregationRequest(
-          runtimeClient,
-          metricsViewName,
-          exploreName,
-          aggregationRequest,
-          $allTimeRangeResp.data?.timeRangeSummary,
-        ));
-  }
-
-  let currentProtobufState: string | undefined = undefined;
-  if (open && props.mode === "create") {
-    const stateManagers = getStateManagers();
-    const { dashboardStore } = stateManagers;
-    currentProtobufState = get(dashboardStore).proto;
-  }
+      : $exploreStateStore?.ephemeralMeasures,
+  );
 
   // Canvas state is URL-param based. In create mode, the canvas page's current URL is the
-  // state to display and save. In edit mode, the report's stored state is applied to the
-  // form's canvas store directly (via urlStateOverride), never through the page URL: the
-  // dialog is on the report page, whose URL must not be rewritten.
-  const canvasStateOverride =
-    props.mode === "edit" && isCanvasReport
-      ? stripInternalReportParams(
-          new URLSearchParams(props.reportSpec.annotations?.web_open_state),
-        ).toString()
-      : undefined;
+  // state to save. In edit mode, it is the report's stored state: the dialog is on the
+  // report page, whose URL carries no canvas state.
+  // svelte-ignore state_referenced_locally
+  const canvasBaseParams = isCanvasReport
+    ? stripInternalReportParams(
+        new URLSearchParams(
+          props.mode === "edit"
+            ? props.reportSpec.annotations?.web_open_state
+            : window.location.search,
+        ),
+      )
+    : undefined;
+
+  // Filters are edited in memory and only saved with the report, so the dashboard is left untouched.
+  const dashboardConfigProvider = isCanvasReport
+    ? new CanvasDashboardConfigProvider(runtimeClient, canvasName)
+    : new ExploreDashboardConfigProvider(runtimeClient, exploreName);
+  const {
+    expressionFilterManager,
+    timeFilterManager,
+    cleanup: cleanupFilterManagers,
+  } = createReportFilterManagers(
+    runtimeClient,
+    dashboardConfigProvider,
+    // Explore urls carry the singular `f` param, canvas urls one per metrics view.
+    !isCanvasReport,
+    untrack(getInitialFilterParams),
+  );
+  $effect(() => () => {
+    cleanupFilterManagers();
+    provider.cleanup();
+  });
+
+  function getInitialFilterParams() {
+    if (!canvasBaseParams) {
+      return getFilterParamsFromAggregationRequest(aggregationRequest);
+    }
+    if (props.mode === "edit") return canvasBaseParams;
+
+    // The canvas page's filter managers already have the defaults applied for an empty URL.
+    const canvasStore = getCanvasStoreUnguarded(canvasName, instanceId);
+    if (!canvasStore) return canvasBaseParams;
+    const params = new URLSearchParams();
+    canvasStore.canvasEntity.expressionFilterManager.applyFilterToParams(
+      params,
+    );
+    canvasStore.canvasEntity.timeFilterManager.applyFilterToParams(params);
+    return params;
+  }
 
   const schema = yup(
     object({
@@ -205,21 +234,41 @@
       emailRecipients: array().of(
         string().email(m.report_form_invalid_email()),
       ),
+      embedOwnerEmail: string().email(m.report_form_invalid_email()),
       enableSlackNotification: boolean(), // Needed to get the type for validation
       slackChannels: array().of(string()),
       slackUsers: array().of(string().email(m.report_form_invalid_email())),
+      exportLimit: getExportLimitSchema(),
+      // An Explore report needs a column, unless a measure is in the rows:
+      // a pivot with the measures on rows needs no column dimension.
       columns: isCanvasReport
         ? array().of(string())
-        : array().of(string()).min(1),
+        : array()
+            .of(string())
+            .test(
+              "at-least-one-column",
+              m.report_form_must_select_one_column(),
+              function (columns) {
+                if (columns?.length) return true;
+                const rows = (this.parent?.rows ?? []) as string[];
+                return rows.some(
+                  (field) =>
+                    exploreSpec.measures?.includes(field) ||
+                    ephemeralMeasures?.some((def) => def.name === field),
+                );
+              },
+            ),
     })
       .test(
         "at-least-one-recipient",
         m.report_email_validation(),
         function (value) {
           // Check if at least one array has non-empty values
-          const hasEmailRecipients = value.emailRecipients
-            ? value.emailRecipients.filter(Boolean).length > 0
-            : false;
+          const hasEmailRecipients =
+            !!value.embedOwnerEmail?.trim() ||
+            (value.emailRecipients
+              ? value.emailRecipients.filter(Boolean).length > 0
+              : false);
           if (!value.enableSlackNotification) return hasEmailRecipients;
 
           const hasSlackUsers = value.slackUsers
@@ -237,32 +286,43 @@
         m.report_form_recipients_must_be_project(),
         function (values) {
           if (values.webOpenMode !== ReportRunAs.Recipient) return true;
+          // The members are unknown to users who cannot list them, so their recipients cannot be checked.
+          const projectMembers = provider.projectMembersSet;
+          if (!projectMembers) return true;
 
           return (
             values.emailRecipients?.every(
-              (recipient) => !recipient || projectMembersSet.has(recipient),
+              (recipient) => !recipient || projectMembers.has(recipient),
             ) ?? true
           );
         },
       ),
   ) as ValidationAdapter<ReportValues>;
 
-  $: initialValues =
+  const initialValues = $derived(
     props.mode === "create"
       ? getNewReportInitialFormValues(
-          $user.data?.user?.email,
+          provider.userEmail,
           aggregationRequest,
+          showEmbedOwnerEmail,
         )
       : props.mode === "create-canvas"
-        ? getNewCanvasReportInitialFormValues($user.data?.user?.email)
+        ? getNewCanvasReportInitialFormValues(provider.userEmail)
         : getExistingReportInitialFormValues(
             props.reportSpec,
-            $user.data?.user?.email,
+            provider.userEmail,
             aggregationRequest,
-          );
+            showEmbedOwnerEmail,
+          ),
+  );
 
-  $: ({ form, errors, enhance, submit, submitting } = superForm(
-    defaults(initialValues, schema),
+  // superForm registers lifecycle hooks, so it must be created once during init.
+  // The initial values can change after init (e.g. the user's email loads), so reset the form to them.
+  const { form, errors, enhance, submit, submitting, reset } = superForm(
+    defaults(
+      untrack(() => initialValues),
+      schema,
+    ),
     {
       id: FORM_ID,
       SPA: true,
@@ -278,11 +338,16 @@
       validationMethod: "auto",
       invalidateAll: false,
     },
-  ));
+  );
+  $effect.pre(() => {
+    const newState = initialValues;
+    untrack(() => reset({ newState }));
+  });
 
-  let localError: string | undefined = undefined;
-  $: generalErrors =
-    $errors._errors?.[0] ?? localError ?? $mutation.error?.message;
+  let localError = $state<string | undefined>(undefined);
+  const generalErrors = $derived(
+    $errors._errors?.[0] ?? localError ?? ($mutation.error as any)?.message,
+  );
 
   function buildReportOptions(values: ReportValues) {
     const refreshCron = convertFormValuesToCronExpression(
@@ -291,6 +356,21 @@
       values.timeOfDay,
       values.dayOfMonth,
     );
+    const webOpenState = augmentUrlParams(
+      isCanvasReport ? "canvas" : "explore",
+      // An edited report keeps its own state, never the current page's url.
+      props.mode === "edit" ? (props.reportSpec.annotations ?? {}) : undefined,
+      expressionFilterManager,
+      timeFilterManager,
+      (urlParams) => {
+        if (!isCanvasReport) return;
+        // The canvas state (filters, time range, tabs) the report will render with,
+        // plus the PDF rendering options, which the export page reads back from this state.
+        urlParams.set("pdf_include_filters", String(values.pdfIncludeFilters));
+        urlParams.set("pdf_all_tabs", String(values.pdfAllTabs));
+      },
+    );
+
     const commonOptions = {
       displayName: values.title,
       refreshCron: refreshCron, // for testing: "* * * * *"
@@ -303,66 +383,49 @@
         ? values.slackUsers.filter(Boolean)
         : undefined,
       webOpenMode: values.webOpenMode,
+      // Only sent if the field is shown, since the creator can't unsubscribe once their email is saved.
+      // The admin service ignores it unless the creator edits the report, so other editors keep the saved email.
+      embedOwnerEmail:
+        isEmbedded && showEmbedOwnerEmail
+          ? values.embedOwnerEmail.trim()
+          : undefined,
+      webOpenState,
     };
 
+    // Until the specs load, the managers hold no filters, so the report would silently drop them.
+    if (!expressionFilterManager.ready || !timeFilterManager.ready) {
+      throw new Error(m.report_form_canvas_loading());
+    }
+
     if (isCanvasReport) {
-      // The canvas state (filters, time range, tabs) the report will render with,
-      // plus the PDF rendering options, which the export page reads back from this state.
-      // Create mode captures the canvas page's URL; edit mode reuses the report's stored
-      // state (the dialog is on the report page, whose URL carries no canvas state).
-      const stateParams = new URLSearchParams(
-        props.mode === "edit"
-          ? (props.reportSpec.annotations?.web_open_state ?? "")
-          : window.location.search,
-      );
-      stateParams.set("pdf_include_filters", String(values.pdfIncludeFilters));
-      stateParams.set("pdf_all_tabs", String(values.pdfAllTabs));
-
-      // The selected filters are also baked into the report's security rules,
-      // so magic-token recipients cannot query data beyond them.
-      // The filter capture must not silently fail open: if the canvas store is
-      // not available, fall back to the report's stored filters in edit mode,
-      // and refuse to submit in create mode.
-      const canvasStore = getCanvasStoreUnguarded(canvasName, instanceId);
-      let metricsViewFilters = canvasStore
-        ? getCanvasFilters(canvasStore.canvasEntity)
-        : undefined;
-      if (!canvasStore) {
-        if (props.mode === "edit") {
-          metricsViewFilters = parseMetricsViewFiltersAnnotation(
-            props.reportSpec.annotations?.metrics_view_filters,
-          );
-        } else {
-          throw new Error(m.report_form_canvas_loading());
-        }
-      }
-
       return {
         ...commonOptions,
         canvas: canvasName,
         exportFormat: V1ExportFormat.EXPORT_FORMAT_PDF,
-        webOpenState: stateParams.toString(),
-        metricsViewFilters,
+        // The selected filters are also baked into the report's security rules,
+        // so magic-token recipients cannot query data beyond them.
+        metricsViewFilters: getCanvasFilters(expressionFilterManager),
       };
     }
 
-    const timeControlsState = timeControls!.toState();
     const updatedAggregationRequest = buildAggregationRequest(
       aggregationRequest,
       [
-        aggregationRequestWithTimeRange(exploreSpec, timeControlsState),
+        aggregationRequestWithTimeRange(timeFilterManager),
         aggregationRequestWithRowsAndColumns({
           exploreSpec,
           rows: values.rows,
           columns: values.columns,
-          showTimeComparison: timeControlsState.showTimeComparison,
-          selectedTimezone: timeControlsState.selectedTimezone,
+          showTimeComparison: timeFilterManager.showComparison,
+          selectedTimezone: timeFilterManager.timeZone,
           ephemeralMeasures,
         }),
       ],
     );
     updatedAggregationRequest.where =
-      filters?.topLevelJoiner.expr[metricsViewName];
+      expressionFilterManager.topLevelJoiner.expr[
+        dashboardConfigProvider.metricsViewsProvider.metricsViewNames[0]
+      ];
     return {
       ...commonOptions,
       explore: exploreName,
@@ -370,15 +433,8 @@
       queryArgsJson: JSON.stringify(updatedAggregationRequest),
       exportLimit: values.exportLimit || undefined,
       exportIncludeHeader: values.exportIncludeHeader || false,
+      exportAttach: values.exportAttach,
       exportFormat: values.exportFormat,
-      webOpenState:
-        props.mode === "create"
-          ? currentProtobufState
-          : props.mode === "edit"
-            ? (props.reportSpec.annotations as V1ReportSpecAnnotations)[
-                "web_open_state"
-              ]
-            : undefined,
     };
   }
 
@@ -393,8 +449,8 @@
     }
     try {
       await $mutation.mutateAsync({
-        org: organization,
-        project,
+        org: provider.organization,
+        project: provider.project,
         name: reportName,
         data: {
           options,
@@ -418,32 +474,36 @@
 
       open = false;
 
+      // Show report link only during create.
+      // There only show when navigation is enabled in embed.
+      const showReportLink =
+        props.mode === "create" &&
+        (!EmbedStore.getInstance() ||
+          EmbedStore.getInstance()?.navigationEnabled);
       eventBus.emit("notification", {
         message:
           props.mode === "edit"
             ? m.report_form_edited_notification()
             : m.report_form_created_notification(),
-        link:
-          props.mode === "edit"
-            ? undefined
-            : {
-                href: `/${organization}/${project}/-/reports`,
-                text: m.report_form_go_to_reports(),
-              },
+        link: showReportLink
+          ? {
+              href: `${provider.pageBasePath}/reports`,
+              text: m.report_form_go_to_reports(),
+            }
+          : undefined,
         type: "success",
       });
     } catch {
       // showing error below
     }
   }
-
-  onDestroy(() => {
-    cleanup?.();
-  });
 </script>
 
 <Dialog.Root bind:open>
-  <Dialog.Content class="min-w-[900px]" escapeKeydownBehavior="ignore">
+  <Dialog.Content
+    class="min-w-[900px] max-h-screen overflow-auto"
+    escapeKeydownBehavior="ignore"
+  >
     <Dialog.Title>{m.report_form_schedule()}</Dialog.Title>
 
     <BaseScheduledReportForm
@@ -452,13 +512,14 @@
       {errors}
       {submit}
       {enhance}
-      metricsViewName={metricsViewName ?? ""}
-      exploreName={exploreName ?? ""}
+      {exploreName}
       {canvasName}
-      {canvasStateOverride}
-      {filters}
-      {timeControls}
+      {dashboardConfigProvider}
+      {expressionFilterManager}
+      {timeFilterManager}
       {ephemeralMeasures}
+      {showEmbedOwnerEmail}
+      {provider}
     />
 
     {#if generalErrors}

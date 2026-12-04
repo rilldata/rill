@@ -46,7 +46,7 @@ Exports are available from:
 
 - Leaderboards: expand a leaderboard in Explore and select Export on the top right
 - Time Dimension Detail: after choosing a comparison, select Export on the time series chart
-- Pivot Tables: _coming soon_ 
+- Pivot Tables: select Export above the pivot table. The file holds every combination of the row dimensions, whether or not those rows are expanded in the table. Excel files keep the pivot's conditional formatting (heatmaps, data bars and rules) as Excel conditional formatting. Rules follow the values in the file. Heatmaps and data bars keep the range of the exported values: if you change a value to one outside that range, that cell gets the color or bar at the end of the range, and the other cells keep theirs. Excel data bars only grow for positive values, so zero and negative values get a short bar of the same length, where the dashboard sizes a negative value's bar by its absolute value.
 
 ## How to Schedule an Email Report
 
@@ -83,6 +83,14 @@ Follow these simple steps to schedule an email report:
 
 
 ![Scheduled](/img/explore/exports/scheduled.png)
+
+### Attaching the File to Emails
+
+Reports that run as the **Creator** can attach the exported CSV, Excel, or Parquet file to the report email, so recipients don't have to download it. Select **Attach file to emails** when you create or edit the report.
+
+- Files larger than 10 MB are not attached. The email says so and still includes the download link.
+- Only emails include the attachment. Slack notifications include the download link.
+- Attachments are not available for reports that run as the recipient, or for canvas dashboard (PDF) reports.
 
 ## Managing Scheduled Reports
 

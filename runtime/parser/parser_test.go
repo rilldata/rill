@@ -59,6 +59,34 @@ mock_users:
 	require.Equal(t, "bar", res.Variables[0].Default)
 }
 
+func TestRillYAMLEmbedOpenURL(t *testing.T) {
+	ctx := context.Background()
+
+	// Not set by default
+	repo := makeRepo(t, map[string]string{`rill.yaml`: ``})
+	res, err := ParseRillYAML(ctx, repo, "")
+	require.NoError(t, err)
+	require.Empty(t, res.EmbedOpenURL)
+
+	repo = makeRepo(t, map[string]string{`rill.yaml`: `
+embeds:
+  open_url: https://app.acme.com/analytics/open?tenant=foo
+`})
+	res, err = ParseRillYAML(ctx, repo, "")
+	require.NoError(t, err)
+	require.Equal(t, "https://app.acme.com/analytics/open?tenant=foo", res.EmbedOpenURL)
+
+	// Must be an absolute http(s) URL
+	repo = makeRepo(t, map[string]string{`rill.yaml`: `
+embeds:
+  open_url: /analytics/open
+`})
+	p, err := Parse(ctx, repo, "", "", "duckdb", false)
+	require.NoError(t, err)
+	require.Len(t, p.Errors, 1)
+	require.Contains(t, p.Errors[0].Message, `invalid property "embeds.open_url"`)
+}
+
 func TestRillYAMLFeatures(t *testing.T) {
 	tt := []struct {
 		yaml    string
@@ -452,6 +480,48 @@ FRO m1
 	p, err := Parse(ctx, repo, "", "", "duckdb", true)
 	require.NoError(t, err)
 	requireResourcesAndErrors(t, p, nil, errors)
+}
+
+func TestFileSizeLimits(t *testing.T) {
+	// padTo pads a file with a trailing comment line until it is size bytes long.
+	padTo := func(data string, size int) string {
+		return data + "#" + strings.Repeat("x", size-len(data)-1)
+	}
+	metricsView := `
+type: metrics_view
+model: m
+measures:
+  - expression: count(*)
+`
+	skill := `---
+description: Large skill.
+---
+
+`
+
+	repo := makeRepo(t, map[string]string{
+		`rill.yaml`:                 ``,
+		`metrics/large.yaml`:        padTo(metricsView, 200<<10),
+		`metrics/too_large.yaml`:    padTo(metricsView, 600<<10),
+		`skills/too-large/SKILL.md`: padTo(skill, 200<<10),
+	})
+	p, err := Parse(t.Context(), repo, "", "", "duckdb", true)
+	require.NoError(t, err)
+
+	// Project files can be up to 512 KB
+	require.Contains(t, p.Resources, ResourceName{Kind: ResourceKindMetricsView, Name: "large"}.Normalized())
+	require.NotContains(t, p.Resources, ResourceName{Kind: ResourceKindMetricsView, Name: "too_large"}.Normalized())
+
+	// Skills keep a lower limit of 128 KB since they're loaded into the AI's context
+	require.NotContains(t, p.Resources, ResourceName{Kind: ResourceKindSkill, Name: "too-large"}.Normalized())
+
+	errs := make(map[string]string)
+	for _, e := range p.Errors {
+		errs[e.FilePath] = e.Message
+	}
+	require.Len(t, errs, 2)
+	require.Contains(t, errs["/metrics/too_large.yaml"], "exceeds max size of 524288 bytes")
+	require.Contains(t, errs["/skills/too-large/SKILL.md"], "exceeds max size of 131072 bytes")
 }
 
 func TestReparse(t *testing.T) {
@@ -923,6 +993,32 @@ driver: duckdb
 	m1Updated := p.Resources[ResourceName{Kind: ResourceKindModel, Name: "m1"}]
 	require.NotNil(t, m1Updated)
 	require.NotContains(t, m1Updated.Refs, ResourceName{Kind: ResourceKindConnector, Name: "duckdb"}, "model should not ref deleted connector")
+}
+
+func TestConnectorTemplatedPropertiesOrder(t *testing.T) {
+	// The project parser compares specs with proto.Equal to detect changes,
+	// so re-parsing an unchanged connector must return its templated properties in the same order.
+	ctx := context.Background()
+	repo := makeRepo(t, map[string]string{
+		`rill.yaml`: ``,
+		`connectors/clickhouse.yaml`: `
+type: connector
+driver: clickhouse
+mode: readwrite
+dsn: "{{ .env.dsn }}"
+write_dsn: "{{ .env.write_dsn }}"
+password: "{{ .env.password }}"
+`,
+	})
+
+	// Parse several times since an unstable order only shows up on some runs
+	for range 20 {
+		p, err := Parse(ctx, repo, "", "", "duckdb", true)
+		require.NoError(t, err)
+		r := p.Resources[ResourceName{Kind: ResourceKindConnector, Name: "clickhouse"}]
+		require.NotNil(t, r)
+		require.Equal(t, []string{"dsn", "password", "write_dsn"}, r.ConnectorSpec.TemplatedProperties)
+	}
 }
 
 func BenchmarkReparse(b *testing.B) {
@@ -1672,6 +1768,143 @@ notify:
 	})
 }
 
+func TestReportAttach(t *testing.T) {
+	ctx := context.Background()
+	repo := makeRepo(t, map[string]string{
+		`rill.yaml`: ``,
+		// Query-based report run as the creator
+		`reports/r1.yaml`: `
+type: report
+query:
+  name: MetricsViewAggregation
+  args:
+    metrics_view: mv1
+export:
+  format: xlsx
+  attach: true
+notify:
+  email:
+    recipients:
+      - user_1@example.com
+annotations:
+  web_open_mode: creator
+`,
+		// Reports without a web open mode are run as the creator
+		`reports/r2.yaml`: `
+type: report
+query:
+  name: MetricsViewAggregation
+  args:
+    metrics_view: mv1
+export:
+  format: csv
+  attach: true
+notify:
+  email:
+    recipients:
+      - user_1@example.com
+`,
+		// Attachments are not supported for reports run as the recipient
+		`reports/r3.yaml`: `
+type: report
+query:
+  name: MetricsViewAggregation
+  args:
+    metrics_view: mv1
+export:
+  format: csv
+  attach: true
+notify:
+  email:
+    recipients:
+      - user_1@example.com
+annotations:
+  web_open_mode: recipient
+`,
+		// Attachments are not supported for canvas PDF reports
+		`reports/r4.yaml`: `
+type: report
+export:
+  format: pdf
+  attach: true
+notify:
+  email:
+    recipients:
+      - user_1@example.com
+annotations:
+  canvas: c1
+`,
+		// Attachments are not supported for AI reports
+		`reports/r5.yaml`: `
+type: report
+data:
+  ai:
+    prompt: Analyze key metrics
+export:
+  attach: true
+notify:
+  email:
+    recipients:
+      - user_1@example.com
+`,
+	})
+
+	resolverProps := must(structpb.NewStruct(map[string]any{
+		"query_name":      "MetricsViewAggregation",
+		"query_args_json": "{\"metrics_view\":\"mv1\"}",
+	}))
+	notifiers := []*runtimev1.Notifier{{
+		Connector:  "email",
+		Properties: must(structpb.NewStruct(map[string]any{"recipients": []any{"user_1@example.com"}})),
+	}}
+	resources := []*Resource{
+		{
+			Name:  ResourceName{Kind: ResourceKindReport, Name: "r1"},
+			Paths: []string{"/reports/r1.yaml"},
+			ReportSpec: &runtimev1.ReportSpec{
+				DisplayName:        "R1",
+				RefreshSchedule:    &runtimev1.Schedule{RefUpdate: true},
+				Resolver:           "legacy_metrics",
+				ResolverProperties: resolverProps,
+				ExportFormat:       runtimev1.ExportFormat_EXPORT_FORMAT_XLSX,
+				ExportAttach:       true,
+				Notifiers:          notifiers,
+				Annotations:        map[string]string{"web_open_mode": "creator"},
+			},
+		},
+		{
+			Name:  ResourceName{Kind: ResourceKindReport, Name: "r2"},
+			Paths: []string{"/reports/r2.yaml"},
+			ReportSpec: &runtimev1.ReportSpec{
+				DisplayName:        "R2",
+				RefreshSchedule:    &runtimev1.Schedule{RefUpdate: true},
+				Resolver:           "legacy_metrics",
+				ResolverProperties: resolverProps,
+				ExportFormat:       runtimev1.ExportFormat_EXPORT_FORMAT_CSV,
+				ExportAttach:       true,
+				Notifiers:          notifiers,
+			},
+		},
+	}
+
+	p, err := Parse(ctx, repo, "", "", "duckdb", true)
+	require.NoError(t, err)
+	requireResourcesAndErrors(t, p, resources, []*runtimev1.ParseError{
+		{
+			Message:  `"export.attach" is not supported for web_open_mode "recipient" (must be "creator")`,
+			FilePath: "/reports/r3.yaml",
+		},
+		{
+			Message:  `"export.attach" requires the "query" property`,
+			FilePath: "/reports/r4.yaml",
+		},
+		{
+			Message:  `"export.attach" requires the "query" property`,
+			FilePath: "/reports/r5.yaml",
+		},
+	})
+}
+
 func TestAlert(t *testing.T) {
 	ctx := context.Background()
 	repo := makeRepo(t, map[string]string{
@@ -1749,6 +1982,7 @@ annotations:
 				QueryFor:             &runtimev1.AlertSpec_QueryForUserEmail{QueryForUserEmail: "benjamin@example.com"},
 				NotifyOnRecover:      true,
 				NotifyOnFail:         true,
+				NotifyRowsLimit:      5,
 				Renotify:             true,
 				RenotifyAfterSeconds: 24 * 60 * 60,
 				Notifiers:            []*runtimev1.Notifier{{Connector: "email", Properties: must(structpb.NewStruct(map[string]any{"recipients": []any{"benjamin@example.com"}}))}},
@@ -1760,6 +1994,321 @@ annotations:
 	p, err := Parse(ctx, repo, "", "", "duckdb", true)
 	require.NoError(t, err)
 	requireResourcesAndErrors(t, p, resources, nil)
+}
+
+func TestAlertAttach(t *testing.T) {
+	ctx := context.Background()
+	repo := makeRepo(t, map[string]string{
+		`rill.yaml`: ``,
+		// Query-based alert with all export options
+		`alerts/a1.yaml`: `
+type: alert
+query:
+  name: MetricsViewAggregation
+  args:
+    metrics_view: mv1
+export:
+  attach: true
+  format: xlsx
+  include_header: true
+  limit: 100
+notify:
+  email:
+    recipients:
+      - user_1@example.com
+`,
+		// Attachments require an export format
+		`alerts/a2.yaml`: `
+type: alert
+query:
+  name: MetricsViewAggregation
+  args:
+    metrics_view: mv1
+export:
+  attach: true
+notify:
+  email:
+    recipients:
+      - user_1@example.com
+`,
+		// Attachments are not supported for alerts using "data"
+		`alerts/a3.yaml`: `
+type: alert
+data:
+  sql: SELECT 1
+export:
+  attach: true
+  format: csv
+notify:
+  email:
+    recipients:
+      - user_1@example.com
+`,
+		// PDF exports are not supported for alerts
+		`alerts/a4.yaml`: `
+type: alert
+query:
+  name: MetricsViewAggregation
+  args:
+    metrics_view: mv1
+export:
+  attach: true
+  format: pdf
+notify:
+  email:
+    recipients:
+      - user_1@example.com
+`,
+		// Attachments require email recipients
+		`alerts/a5.yaml`: `
+type: alert
+query:
+  name: MetricsViewAggregation
+  args:
+    metrics_view: mv1
+export:
+  attach: true
+  format: csv
+notify:
+  slack:
+    channels:
+      - alerts
+`,
+		// Export options are ignored when not attaching
+		`alerts/a6.yaml`: `
+type: alert
+query:
+  name: MetricsViewAggregation
+  args:
+    metrics_view: mv1
+export:
+  format: pdf
+notify:
+  email:
+    recipients:
+      - user_1@example.com
+`,
+	})
+
+	resources := []*Resource{
+		{
+			Name:  ResourceName{Kind: ResourceKindAlert, Name: "a1"},
+			Paths: []string{"/alerts/a1.yaml"},
+			AlertSpec: &runtimev1.AlertSpec{
+				DisplayName:     "A1",
+				RefreshSchedule: &runtimev1.Schedule{RefUpdate: true},
+				Resolver:        "legacy_metrics",
+				ResolverProperties: must(structpb.NewStruct(map[string]any{
+					"query_name":      "MetricsViewAggregation",
+					"query_args_json": `{"metrics_view":"mv1"}`,
+				})),
+				ExportAttach:        true,
+				ExportFormat:        runtimev1.ExportFormat_EXPORT_FORMAT_XLSX,
+				ExportIncludeHeader: true,
+				ExportLimit:         100,
+				NotifyOnFail:        true,
+				NotifyRowsLimit:     5,
+				Notifiers:           []*runtimev1.Notifier{{Connector: "email", Properties: must(structpb.NewStruct(map[string]any{"recipients": []any{"user_1@example.com"}}))}},
+			},
+		},
+		{
+			Name:  ResourceName{Kind: ResourceKindAlert, Name: "a6"},
+			Paths: []string{"/alerts/a6.yaml"},
+			AlertSpec: &runtimev1.AlertSpec{
+				DisplayName:     "A6",
+				RefreshSchedule: &runtimev1.Schedule{RefUpdate: true},
+				Resolver:        "legacy_metrics",
+				ResolverProperties: must(structpb.NewStruct(map[string]any{
+					"query_name":      "MetricsViewAggregation",
+					"query_args_json": `{"metrics_view":"mv1"}`,
+				})),
+				NotifyOnFail:    true,
+				NotifyRowsLimit: 5,
+				Notifiers:       []*runtimev1.Notifier{{Connector: "email", Properties: must(structpb.NewStruct(map[string]any{"recipients": []any{"user_1@example.com"}}))}},
+			},
+		},
+	}
+
+	p, err := Parse(ctx, repo, "", "", "duckdb", true)
+	require.NoError(t, err)
+	requireResourcesAndErrors(t, p, resources, []*runtimev1.ParseError{
+		{
+			Message:  `missing required property "export.format"`,
+			FilePath: "/alerts/a2.yaml",
+		},
+		{
+			Message:  `"export.attach" requires the "query" property`,
+			FilePath: "/alerts/a3.yaml",
+		},
+		{
+			Message:  `export format "pdf" is not supported for alerts`,
+			FilePath: "/alerts/a4.yaml",
+		},
+		{
+			Message:  `"export.attach" requires email recipients`,
+			FilePath: "/alerts/a5.yaml",
+		},
+	})
+}
+
+func TestAlertNotifyRowsLimit(t *testing.T) {
+	ctx := context.Background()
+	repo := makeRepo(t, map[string]string{
+		`rill.yaml`: ``,
+		// Limits the rows listed in notifications
+		`alerts/a1.yaml`: `
+type: alert
+query:
+  name: MetricsViewAggregation
+  args:
+    metrics_view: mv1
+notify:
+  rows_limit: 10
+  slack:
+    channels:
+      - alerts
+`,
+		// The limit can't exceed the maximum
+		`alerts/a2.yaml`: `
+type: alert
+query:
+  name: MetricsViewAggregation
+  args:
+    metrics_view: mv1
+notify:
+  rows_limit: 51
+  email:
+    recipients:
+      - user_1@example.com
+`,
+	})
+
+	resources := []*Resource{
+		{
+			Name:  ResourceName{Kind: ResourceKindAlert, Name: "a1"},
+			Paths: []string{"/alerts/a1.yaml"},
+			AlertSpec: &runtimev1.AlertSpec{
+				DisplayName:     "A1",
+				RefreshSchedule: &runtimev1.Schedule{RefUpdate: true},
+				Resolver:        "legacy_metrics",
+				ResolverProperties: must(structpb.NewStruct(map[string]any{
+					"query_name":      "MetricsViewAggregation",
+					"query_args_json": `{"metrics_view":"mv1"}`,
+				})),
+				NotifyOnFail:    true,
+				NotifyRowsLimit: 10,
+				Notifiers:       []*runtimev1.Notifier{{Connector: "slack", Properties: must(structpb.NewStruct(map[string]any{"users": []any{}, "channels": []any{"alerts"}, "webhooks": []any{}}))}},
+			},
+		},
+	}
+
+	p, err := Parse(ctx, repo, "", "", "duckdb", true)
+	require.NoError(t, err)
+	requireResourcesAndErrors(t, p, resources, []*runtimev1.ParseError{
+		{
+			Message:  `invalid value 51 for property "notify.rows_limit": must be at most 50`,
+			FilePath: "/alerts/a2.yaml",
+		},
+	})
+}
+
+func TestAIAlertSchedule(t *testing.T) {
+	ctx := context.Background()
+	aiAlert := func(extra string) string {
+		return `
+type: alert
+data:
+  ai:
+    prompt: Revenue dropped sharply
+    explore: e1
+notify:
+  email:
+    recipients:
+      - user_1@example.com
+` + extra
+	}
+	repo := makeRepo(t, map[string]string{
+		`rill.yaml`: ``,
+		// Checked hourly
+		`alerts/a1.yaml`: aiAlert(`
+refresh:
+  cron: 5 * * * *
+for:
+  user_id: u1
+`),
+		// Checked on data refreshes
+		`alerts/a2.yaml`: aiAlert(`
+for:
+  user_id: u1
+`),
+		// Checked every 30 minutes
+		`alerts/a3.yaml`: aiAlert(`
+refresh:
+  cron: "*/30 * * * *"
+for:
+  user_id: u1
+`),
+		`alerts/a4.yaml`: aiAlert(`
+refresh:
+  cron: "@every 30m"
+for:
+  user_id: u1
+`),
+		// Checked on data refreshes too
+		`alerts/a5.yaml`: aiAlert(`
+refresh:
+  cron: 0 * * * *
+  ref_update: true
+for:
+  user_id: u1
+`),
+		// Checked for several intervals at once
+		`alerts/a6.yaml`: aiAlert(`
+refresh:
+  cron: 0 * * * *
+intervals:
+  duration: PT1H
+for:
+  user_id: u1
+`),
+		// Without a user to run as
+		`alerts/a7.yaml`: aiAlert(`
+refresh:
+  cron: 0 * * * *
+`),
+	})
+
+	resources := []*Resource{
+		{
+			Name:  ResourceName{Kind: ResourceKindAlert, Name: "a1"},
+			Paths: []string{"/alerts/a1.yaml"},
+			Refs:  []ResourceName{{Kind: ResourceKindExplore, Name: "e1"}},
+			AlertSpec: &runtimev1.AlertSpec{
+				DisplayName:     "A1",
+				RefreshSchedule: &runtimev1.Schedule{Cron: "5 * * * *"},
+				Resolver:        "ai",
+				ResolverProperties: must(structpb.NewStruct(map[string]any{
+					"prompt":  "Revenue dropped sharply",
+					"explore": "e1",
+				})),
+				QueryFor:        &runtimev1.AlertSpec_QueryForUserId{QueryForUserId: "u1"},
+				NotifyOnFail:    true,
+				NotifyRowsLimit: 5,
+				Notifiers:       []*runtimev1.Notifier{{Connector: "email", Properties: must(structpb.NewStruct(map[string]any{"recipients": []any{"user_1@example.com"}}))}},
+			},
+		},
+	}
+
+	p, err := Parse(ctx, repo, "", "", "duckdb", true)
+	require.NoError(t, err)
+	requireResourcesAndErrors(t, p, resources, []*runtimev1.ParseError{
+		{Message: `AI alerts must set "refresh.cron"`, FilePath: "/alerts/a2.yaml"},
+		{Message: `AI alerts can run at most once an hour, but "refresh.cron" "*/30 * * * *" runs more often`, FilePath: "/alerts/a3.yaml"},
+		{Message: `AI alerts can run at most once an hour, but "refresh.cron" "@every 30m" runs more often`, FilePath: "/alerts/a4.yaml"},
+		{Message: `AI alerts can't set "refresh.ref_update"`, FilePath: "/alerts/a5.yaml"},
+		{Message: `AI alerts can't set "intervals", since every interval is a separate AI analysis`, FilePath: "/alerts/a6.yaml"},
+		{Message: `AI alerts must set "for.user_id", the user whose access and AI session the analysis runs with`, FilePath: "/alerts/a7.yaml"},
+	})
 }
 
 func TestMetricsViewAvoidSelfCyclicRef(t *testing.T) {
@@ -1951,12 +2500,20 @@ kpi:
   measure: bar
   time_range: P1W
 `,
+		`components/c3.yaml`: `
+type: component
+markdown:
+  content: |
+    Total {{ metrics_sql "SELECT bar FROM foo" }}
+    {{ range metrics_sql_rows (printf "SELECT bar FROM %s" .user.mv) }}{{ .bar }}{{ end }}
+`,
 		`canvases/d1.yaml`: `
 type: canvas
 
 max_width: 4
 gap_x: 1
 gap_y: 2
+text_size: large
 
 time_ranges:
   - P2W
@@ -1981,7 +2538,8 @@ rows:
   - component: c2
   - width: 2
     markdown:
-      content: "Foo"
+      content: "Foo {{ metrics_sql \"SELECT bar FROM baz\" }}"
+      text_size: small
 `,
 	})
 
@@ -2007,11 +2565,25 @@ rows:
 			},
 		},
 		{
+			// Markdown links the metrics views of its literal queries; the query built with printf can't be found statically.
+			Name:  ResourceName{Kind: ResourceKindComponent, Name: "c3"},
+			Paths: []string{"/components/c3.yaml"},
+			Refs:  []ResourceName{{Kind: ResourceKindMetricsView, Name: "foo"}},
+			ComponentSpec: &runtimev1.ComponentSpec{
+				DisplayName: "C3",
+				Renderer:    "markdown",
+				RendererProperties: must(structpb.NewStruct(map[string]any{
+					"content": "Total {{ metrics_sql \"SELECT bar FROM foo\" }}\n{{ range metrics_sql_rows (printf \"SELECT bar FROM %s\" .user.mv) }}{{ .bar }}{{ end }}\n",
+				})),
+			},
+		},
+		{
 			Name:  ResourceName{Kind: ResourceKindComponent, Name: "d1--component-1-1"},
 			Paths: []string{"/canvases/d1.yaml"},
+			Refs:  []ResourceName{{Kind: ResourceKindMetricsView, Name: "baz"}},
 			ComponentSpec: &runtimev1.ComponentSpec{
 				Renderer:           "markdown",
-				RendererProperties: must(structpb.NewStruct(map[string]any{"content": "Foo"})),
+				RendererProperties: must(structpb.NewStruct(map[string]any{"content": "Foo {{ metrics_sql \"SELECT bar FROM baz\" }}", "text_size": "small"})),
 				DefinedInCanvas:    true,
 			},
 		},
@@ -2028,6 +2600,7 @@ rows:
 				MaxWidth:    4,
 				GapX:        1,
 				GapY:        2,
+				TextSize:    "large",
 				TimeRanges: []*runtimev1.ExploreTimeRange{
 					{Range: "P2W"},
 					{Range: "P4W"},
@@ -2070,6 +2643,71 @@ rows:
 	requireResourcesAndErrors(t, p, resources, nil)
 }
 
+func TestCanvasTextSizeErrors(t *testing.T) {
+	ctx := context.Background()
+
+	cases := []struct {
+		name    string
+		yaml    string
+		wantErr string
+	}{
+		{
+			name: "unknown preset on the canvas",
+			yaml: `
+type: canvas
+text_size: huge
+rows:
+- items:
+  - markdown:
+      content: "x"
+`,
+			wantErr: `invalid "text_size" "huge": must be one of [small medium large xlarge]`,
+		},
+		{
+			name: "unknown preset on a component",
+			yaml: `
+type: canvas
+rows:
+- items:
+  - markdown:
+      content: "x"
+      text_size: 1.5
+`,
+			wantErr: `renderer property "text_size" must be one of [small medium large xlarge]`,
+		},
+		{
+			// Resolved per viewer, so the parser can't check it.
+			name: "templated preset on a component",
+			yaml: `
+type: canvas
+rows:
+- items:
+  - markdown:
+      content: "x"
+      text_size: '{{ if eq .user.domain "example.com" }}large{{ else }}medium{{ end }}'
+`,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := makeRepo(t, map[string]string{
+				`rill.yaml`:        ``,
+				`canvases/d1.yaml`: tc.yaml,
+			})
+			p, err := Parse(ctx, repo, "", "", "duckdb", true)
+			require.NoError(t, err)
+			if tc.wantErr == "" {
+				require.Empty(t, p.Errors)
+				return
+			}
+			require.Len(t, p.Resources, 0)
+			require.Len(t, p.Errors, 1)
+			require.Contains(t, p.Errors[0].Message, tc.wantErr)
+		})
+	}
+}
+
 func TestComponentInputDateValue(t *testing.T) {
 	// Regression test: yaml.v3 decodes a bare date like 2024-01-01 into a time.Time,
 	// which structpb.NewValue rejects and previously caused a panic that aborted the entire parse.
@@ -2105,6 +2743,325 @@ input:
 	p, err := Parse(ctx, repo, "", "", "duckdb", true)
 	require.NoError(t, err)
 	requireResourcesAndErrors(t, p, resources, nil)
+}
+
+func TestComponentParams(t *testing.T) {
+	ctx := context.Background()
+	repo := makeRepo(t, map[string]string{
+		`rill.yaml`: ``,
+		`components/trend.yaml`: `
+type: component
+params:
+  - name: metrics_view
+    type: metrics_view
+    required: true
+  - name: measure
+    type: measure
+    required: true
+  - name: time_dim
+    type: time_dimension
+    required: true
+  - name: limit
+    type: number
+    default: 500
+  - name: shape
+    type: string
+    default: line
+    options: [line, area]
+custom_chart:
+  metrics_sql: "SELECT {{ .params.time_dim }} AS ts, {{ .params.measure }} AS value FROM {{ .params.metrics_view }} LIMIT {{ .params.limit }}"
+  spec:
+    chartType: Line Chart
+    encodings:
+      x: {field: "{{ .params.time_dim }}"}
+      y: {field: "{{ .params.measure }}"}
+`,
+		// Component with a templated metrics_view renderer property: it must not produce a ref.
+		`components/tpl.yaml`: `
+type: component
+params:
+  - name: metrics_view
+    type: metrics_view
+    required: true
+kpi:
+  metrics_view: "{{ .params.metrics_view }}"
+`,
+		// Component with a defaulted metrics_view param: the default must produce a ref,
+		// since the component depends on it even when no canvas binds the param.
+		`components/defaulted.yaml`: `
+type: component
+params:
+  - name: metrics_view
+    type: metrics_view
+    default: mv_default
+kpi:
+  metrics_view: "{{ .params.metrics_view }}"
+`,
+		`canvases/d1.yaml`: `
+type: canvas
+rows:
+- items:
+  - component: trend
+    params:
+      metrics_view: mv1
+      measure: total
+      time_dim: __time
+      limit: 100
+    width: 6
+`,
+	})
+
+	resources := []*Resource{
+		{
+			Name:  ResourceName{Kind: ResourceKindComponent, Name: "trend"},
+			Paths: []string{"/components/trend.yaml"},
+			ComponentSpec: &runtimev1.ComponentSpec{
+				DisplayName: "Trend",
+				Renderer:    "custom_chart",
+				RendererProperties: must(structpb.NewStruct(map[string]any{
+					"metrics_sql": "SELECT {{ .params.time_dim }} AS ts, {{ .params.measure }} AS value FROM {{ .params.metrics_view }} LIMIT {{ .params.limit }}",
+					"spec": map[string]any{
+						"chartType": "Line Chart",
+						"encodings": map[string]any{
+							"x": map[string]any{"field": "{{ .params.time_dim }}"},
+							"y": map[string]any{"field": "{{ .params.measure }}"},
+						},
+					},
+				})),
+				Params: []*runtimev1.ComponentParam{
+					{Name: "metrics_view", Type: "metrics_view", Required: true},
+					{Name: "measure", Type: "measure", Required: true, MetricsViewParam: "metrics_view"},
+					{Name: "time_dim", Type: "time_dimension", Required: true, MetricsViewParam: "metrics_view"},
+					{Name: "limit", Type: "number", Default: structpb.NewNumberValue(500)},
+					{Name: "shape", Type: "string", Default: structpb.NewStringValue("line"), Options: []*structpb.Value{structpb.NewStringValue("line"), structpb.NewStringValue("area")}},
+				},
+			},
+		},
+		{
+			Name:  ResourceName{Kind: ResourceKindComponent, Name: "tpl"},
+			Paths: []string{"/components/tpl.yaml"},
+			ComponentSpec: &runtimev1.ComponentSpec{
+				DisplayName:        "Tpl",
+				Renderer:           "kpi",
+				RendererProperties: must(structpb.NewStruct(map[string]any{"metrics_view": "{{ .params.metrics_view }}"})),
+				Params: []*runtimev1.ComponentParam{
+					{Name: "metrics_view", Type: "metrics_view", Required: true},
+				},
+			},
+		},
+		{
+			Name:  ResourceName{Kind: ResourceKindComponent, Name: "defaulted"},
+			Paths: []string{"/components/defaulted.yaml"},
+			Refs:  []ResourceName{{Kind: ResourceKindMetricsView, Name: "mv_default"}},
+			ComponentSpec: &runtimev1.ComponentSpec{
+				DisplayName:        "Defaulted",
+				Renderer:           "kpi",
+				RendererProperties: must(structpb.NewStruct(map[string]any{"metrics_view": "{{ .params.metrics_view }}"})),
+				Params: []*runtimev1.ComponentParam{
+					{Name: "metrics_view", Type: "metrics_view", Default: structpb.NewStringValue("mv_default")},
+				},
+			},
+		},
+		{
+			Name:  ResourceName{Kind: ResourceKindCanvas, Name: "d1"},
+			Paths: []string{"/canvases/d1.yaml"},
+			Refs: []ResourceName{
+				{Kind: ResourceKindComponent, Name: "trend"},
+				{Kind: ResourceKindMetricsView, Name: "mv1"},
+			},
+			CanvasSpec: &runtimev1.CanvasSpec{
+				DisplayName:          "D1",
+				AllowCustomTimeRange: true,
+				FiltersEnabled:       true,
+				Rows: []*runtimev1.CanvasRow{
+					{
+						Items: []*runtimev1.CanvasItem{
+							{
+								Component: "trend",
+								Params: must(structpb.NewStruct(map[string]any{
+									"metrics_view": "mv1",
+									"measure":      "total",
+									"time_dim":     "__time",
+									"limit":        100,
+								})),
+								Width: asPtr(uint32(6)),
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+
+	p, err := Parse(ctx, repo, "", "", "duckdb", true)
+	require.NoError(t, err)
+	requireResourcesAndErrors(t, p, resources, nil)
+}
+
+func TestComponentParamErrors(t *testing.T) {
+	ctx := context.Background()
+
+	component := func(params string) string {
+		return fmt.Sprintf("type: component\nparams:\n%s\nkpi:\n  metrics_view: foo\n", params)
+	}
+
+	cases := []struct {
+		name    string
+		files   map[string]string
+		wantErr string
+	}{
+		{
+			name:    "duplicate param name",
+			files:   map[string]string{`components/c.yaml`: component("  - name: a\n    type: string\n  - name: a\n    type: number")},
+			wantErr: `duplicate param name "a"`,
+		},
+		{
+			name:    "invalid type",
+			files:   map[string]string{`components/c.yaml`: component("  - name: a\n    type: widget")},
+			wantErr: `invalid type "widget"`,
+		},
+		{
+			name:    "invalid name",
+			files:   map[string]string{`components/c.yaml`: component("  - name: 1a\n    type: string")},
+			wantErr: `invalid param name "1a"`,
+		},
+		{
+			name:    "reserved name",
+			files:   map[string]string{`components/c.yaml`: component("  - name: datum\n    type: string")},
+			wantErr: `param name "datum" is reserved`,
+		},
+		{
+			name:    "required with default",
+			files:   map[string]string{`components/c.yaml`: component("  - name: a\n    type: string\n    required: true\n    default: x")},
+			wantErr: "cannot both be required and have a default",
+		},
+		{
+			name:    "default type mismatch",
+			files:   map[string]string{`components/c.yaml`: component("  - name: a\n    type: number\n    default: x")},
+			wantErr: "expected a number",
+		},
+		{
+			name:    "field param without metrics_view param",
+			files:   map[string]string{`components/c.yaml`: component("  - name: a\n    type: measure")},
+			wantErr: `requires a param of type "metrics_view"`,
+		},
+		{
+			name:    "metrics_view param naming convention",
+			files:   map[string]string{`components/c.yaml`: component("  - name: mv\n    type: metrics_view")},
+			wantErr: `must be named "metrics_view" or end with "_metrics_view"`,
+		},
+		{
+			name:    "metrics_view name reserved for its type",
+			files:   map[string]string{`components/c.yaml`: component("  - name: metrics_view\n    type: string")},
+			wantErr: `must have type "metrics_view"`,
+		},
+		{
+			name:    "back-reference to non-metrics_view param",
+			files:   map[string]string{`components/c.yaml`: component("  - name: metrics_view\n    type: metrics_view\n  - name: a\n    type: string\n  - name: b\n    type: measure\n    metrics_view: a")},
+			wantErr: `not a declared param of type "metrics_view"`,
+		},
+		{
+			name:    "options on field param",
+			files:   map[string]string{`components/c.yaml`: component("  - name: metrics_view\n    type: metrics_view\n  - name: a\n    type: measure\n    options: [x, y]")},
+			wantErr: "options are only supported for scalar types",
+		},
+		{
+			name:    "default not in options",
+			files:   map[string]string{`components/c.yaml`: component("  - name: a\n    type: string\n    default: z\n    options: [x, y]")},
+			wantErr: "not one of its options",
+		},
+		{
+			name: "undeclared param reference in renderer properties",
+			files: map[string]string{`components/c.yaml`: `
+type: component
+params:
+  - name: a
+    type: string
+kpi:
+  metrics_view: foo
+  measure: "{{ .params.b }}"
+`},
+			wantErr: `reference undeclared param "b"`,
+		},
+		{
+			name: "undeclared param reference in a .fields reference",
+			files: map[string]string{`components/c.yaml`: `
+type: component
+params:
+  - name: metrics_view
+    type: metrics_view
+  - name: a
+    type: measure
+custom_chart:
+  vega_spec: '{"title": "{{ .fields.b.display_name }}"}'
+`},
+			wantErr: `reference undeclared param "b"`,
+		},
+		{
+			name: "field metadata reference to a scalar param",
+			files: map[string]string{`components/c.yaml`: `
+type: component
+params:
+  - name: a
+    type: string
+custom_chart:
+  vega_spec: '{"title": "{{ .fields.a.display_name }}"}'
+`},
+			wantErr: `param "a" is not of type measure, dimension, time_dimension`,
+		},
+		{
+			name: "unknown field metadata property",
+			files: map[string]string{`components/c.yaml`: `
+type: component
+params:
+  - name: metrics_view
+    type: metrics_view
+  - name: a
+    type: measure
+custom_chart:
+  vega_spec: '{"title": "{{ .fields.a.displayName }}"}'
+`},
+			wantErr: `".fields.a.displayName", which is not a field property`,
+		},
+		{
+			name: "params on inline component",
+			files: map[string]string{`canvases/d.yaml`: `
+type: canvas
+rows:
+- items:
+  - markdown:
+      content: Foo
+    params:
+      a: 1
+`},
+			wantErr: "cannot pass 'params' to an inline component",
+		},
+		{
+			name: "non-scalar param binding",
+			files: map[string]string{`canvases/d.yaml`: `
+type: canvas
+rows:
+- items:
+  - component: c
+    params:
+      a: [1, 2]
+`},
+			wantErr: "only scalar values are supported",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			files := map[string]string{`rill.yaml`: ``}
+			for k, v := range tc.files {
+				files[k] = v
+			}
+			p, err := Parse(ctx, makeRepo(t, files), "", "", "duckdb", true)
+			require.NoError(t, err)
+			require.Len(t, p.Errors, 1)
+			require.Contains(t, p.Errors[0].Message, tc.wantErr)
+		})
+	}
 }
 
 func TestCanvasTabGroups(t *testing.T) {
@@ -2287,6 +3244,97 @@ rows:
 	}
 }
 
+func TestAdminManagedCanvasComponents(t *testing.T) {
+	ctx := context.Background()
+
+	cases := []struct {
+		name  string
+		yaml  string
+		valid bool
+	}{
+		{
+			name: "inline components",
+			yaml: `
+type: canvas
+annotations:
+  admin_managed: "true"
+rows:
+- items:
+  - markdown:
+      content: "x"
+- tabs:
+  - label: A
+    rows:
+    - items:
+      - markdown:
+          content: "y"
+`,
+			valid: true,
+		},
+		{
+			name: "standalone component",
+			yaml: `
+type: canvas
+annotations:
+  admin_managed: "true"
+rows:
+- items:
+  - markdown:
+      content: "x"
+  - component: c1
+`,
+		},
+		{
+			name: "standalone component in a tab",
+			yaml: `
+type: canvas
+annotations:
+  admin_managed: "true"
+rows:
+- tabs:
+  - label: A
+    rows:
+    - items:
+      - component: c1
+`,
+		},
+		{
+			name: "standalone component in a canvas that is not admin-managed",
+			yaml: `
+type: canvas
+rows:
+- items:
+  - component: c1
+`,
+			valid: true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := makeRepo(t, map[string]string{
+				`rill.yaml`: ``,
+				`components/c1.yaml`: `
+type: component
+markdown:
+  content: "z"
+`,
+				`canvases/d1.yaml`: tc.yaml,
+			})
+			p, err := Parse(ctx, repo, "", "", "duckdb", true)
+			require.NoError(t, err)
+			if tc.valid {
+				require.Empty(t, p.Errors)
+				require.NotNil(t, p.Resources[ResourceName{Kind: ResourceKindCanvas, Name: "d1"}.Normalized()])
+				return
+			}
+			require.Len(t, p.Errors, 1)
+			require.Contains(t, p.Errors[0].Message, `cannot reference the component "c1"`)
+			require.Nil(t, p.Resources[ResourceName{Kind: ResourceKindCanvas, Name: "d1"}.Normalized()])
+		})
+	}
+}
+
 // TestCanvasTabNameUniqueness verifies that tab names are uniquified when labels slugify
 // to the same value, so each tab keeps a distinct URL key.
 func TestCanvasTabNameUniqueness(t *testing.T) {
@@ -2361,6 +3409,327 @@ rows:
 	// Name defaults from the label.
 	require.Equal(t, "deep-dive", tabs[1].Name)
 	require.Equal(t, "Deep Dive", tabs[1].DisplayName)
+}
+
+func TestCanvasConditions(t *testing.T) {
+	ctx := context.Background()
+	repo := makeRepo(t, map[string]string{
+		`rill.yaml`: ``,
+		`components/c1.yaml`: `
+type: component
+kpi:
+  metrics_view: foo
+`,
+		`canvases/d1.yaml`: `
+type: canvas
+rows:
+- if: '{{ has "finance" .user.groups }}'
+  items:
+  - if: '{{ .user.admin }}'
+    markdown:
+      content: "Admins in finance"
+  - component: c1
+    if: false
+- name: deep_dive
+  if: "'{{ .user.domain }}' = 'acme.com'"
+  tabs:
+  - label: Premium
+    if: '{{ eq .user.plan "premium" }}'
+    rows:
+    - items:
+      - markdown:
+          content: "Premium"
+  - label: Region
+    rows:
+    - if: '{{ .user.is_emea }}'
+      items:
+      - markdown:
+          content: "EMEA"
+`,
+	})
+
+	p, err := Parse(ctx, repo, "", "", "duckdb", true)
+	require.NoError(t, err)
+	require.Len(t, p.Errors, 0)
+
+	canvas := p.Resources[ResourceName{Kind: ResourceKindCanvas, Name: "d1"}].CanvasSpec
+	require.Equal(t, `{{ has "finance" .user.groups }}`, canvas.Rows[0].ConditionExpression)
+	require.Equal(t, `{{ .user.admin }}`, canvas.Rows[0].Items[0].ConditionExpression)
+	require.Equal(t, "false", canvas.Rows[0].Items[1].ConditionExpression)
+	require.Equal(t, `'{{ .user.domain }}' = 'acme.com'`, canvas.Rows[1].ConditionExpression)
+	tabs := canvas.Rows[1].TabGroup.Tabs
+	require.Equal(t, `{{ eq .user.plan "premium" }}`, tabs[0].ConditionExpression)
+	require.Equal(t, "", tabs[1].ConditionExpression)
+	// A condition on a custom attribute can't be evaluated at parse time, but its template is valid.
+	require.Equal(t, `{{ .user.is_emea }}`, tabs[1].Rows[0].ConditionExpression)
+
+	// Inline components inherit the conditions of their item and its ancestors.
+	component := func(name string) *runtimev1.ComponentSpec {
+		return p.Resources[ResourceName{Kind: ResourceKindComponent, Name: name}].ComponentSpec
+	}
+	require.Equal(t, `({{ has "finance" .user.groups }}) AND ({{ .user.admin }})`, component("d1--component-0-0").ConditionExpression)
+	require.Equal(t, `('{{ .user.domain }}' = 'acme.com') AND ({{ eq .user.plan "premium" }})`, component("d1--component-g1-t0-0-0").ConditionExpression)
+	require.Equal(t, `('{{ .user.domain }}' = 'acme.com') AND ({{ .user.is_emea }})`, component("d1--component-g1-t1-0-0").ConditionExpression)
+	// Components defined in their own file can be shared by canvases, so they don't inherit a canvas item's condition.
+	require.Equal(t, "", component("c1").ConditionExpression)
+}
+
+func TestCanvasConditionErrors(t *testing.T) {
+	ctx := context.Background()
+
+	cases := []struct {
+		name string
+		yaml string
+	}{
+		{
+			name: "invalid template on a row",
+			yaml: `
+type: canvas
+rows:
+- if: '{{ has "finance" .user.groups'
+  items:
+  - markdown:
+      content: "x"
+`,
+		},
+		{
+			name: "invalid expression on an item",
+			yaml: `
+type: canvas
+rows:
+- items:
+  - if: "'{{ .user.domain }}' = "
+    markdown:
+      content: "x"
+`,
+		},
+		{
+			name: "invalid template on a tab",
+			yaml: `
+type: canvas
+rows:
+- tabs:
+  - label: A
+    if: '{{ .user.plan'
+    rows: []
+`,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := makeRepo(t, map[string]string{
+				`rill.yaml`:        ``,
+				`canvases/d1.yaml`: tc.yaml,
+			})
+			p, err := Parse(ctx, repo, "", "", "duckdb", true)
+			require.NoError(t, err)
+			require.Len(t, p.Resources, 0)
+			require.Len(t, p.Errors, 1)
+			require.Contains(t, p.Errors[0].Message, "invalid 'if'")
+		})
+	}
+}
+
+func TestCanvasContainers(t *testing.T) {
+	ctx := context.Background()
+	repo := makeRepo(t, map[string]string{
+		`rill.yaml`: ``,
+		`components/c1.yaml`: `
+type: component
+kpi:
+  metrics_view: foo
+`,
+		`canvases/d1.yaml`: `
+type: canvas
+rows:
+- items:
+  - markdown:
+      content: "Intro"
+- name: revenue_story
+  if: '{{ has "finance" .user.groups }}'
+  rows:
+  - items:
+    - markdown:
+        content: "Revenue"
+    - component: c1
+  - height: 320px
+    if: '{{ .user.admin }}'
+    items:
+    - width: 8
+      markdown:
+        content: "Margin"
+    - width: 4
+      if: "'{{ .user.domain }}' = 'acme.com'"
+      markdown:
+        content: "Costs"
+- rows:
+  - items:
+    - markdown:
+        content: "Unnamed"
+- name: later
+  rows: []
+`,
+	})
+
+	p, err := Parse(ctx, repo, "", "", "duckdb", true)
+	require.NoError(t, err)
+	require.Len(t, p.Errors, 0)
+
+	res := p.Resources[ResourceName{Kind: ResourceKindCanvas, Name: "d1"}]
+	rows := res.CanvasSpec.Rows
+	require.Len(t, rows, 4)
+
+	// A container keeps its own `if` on its row, like a tab group, and holds plain rows.
+	story := rows[1]
+	require.Equal(t, `{{ has "finance" .user.groups }}`, story.ConditionExpression)
+	require.Empty(t, story.Items)
+	require.Nil(t, story.TabGroup)
+	require.Equal(t, "revenue_story", story.Container.Name)
+	require.Len(t, story.Container.Rows, 2)
+	require.Equal(t, []*runtimev1.CanvasItem{
+		{Component: "d1--component-c1-0-0", DefinedInCanvas: true},
+		{Component: "c1"},
+	}, story.Container.Rows[0].Items)
+	require.Equal(t, uint32(320), story.Container.Rows[1].GetHeight())
+	require.Equal(t, `{{ .user.admin }}`, story.Container.Rows[1].ConditionExpression)
+	require.Equal(t, `'{{ .user.domain }}' = 'acme.com'`, story.Container.Rows[1].Items[1].ConditionExpression)
+
+	// A container's name defaults to "container-<index>", and a container may be empty.
+	require.Equal(t, "container-2", rows[2].Container.Name)
+	require.Equal(t, "d1--component-c2-0-0", rows[2].Container.Rows[0].Items[0].Component)
+	require.Equal(t, "later", rows[3].Container.Name)
+	require.Empty(t, rows[3].Container.Rows)
+
+	// The canvas references the components in its containers.
+	require.Equal(t, []ResourceName{
+		{Kind: ResourceKindComponent, Name: "c1"},
+		{Kind: ResourceKindComponent, Name: "d1--component-0-0"},
+		{Kind: ResourceKindComponent, Name: "d1--component-c1-0-0"},
+		{Kind: ResourceKindComponent, Name: "d1--component-c1-1-0"},
+		{Kind: ResourceKindComponent, Name: "d1--component-c1-1-1"},
+		{Kind: ResourceKindComponent, Name: "d1--component-c2-0-0"},
+	}, res.Refs)
+
+	// Inline components in a container inherit its `if`, along with those of their row and item.
+	component := func(name string) *runtimev1.ComponentSpec {
+		return p.Resources[ResourceName{Kind: ResourceKindComponent, Name: name}].ComponentSpec
+	}
+	require.Equal(t, `{{ has "finance" .user.groups }}`, component("d1--component-c1-0-0").ConditionExpression)
+	require.Equal(t, `({{ has "finance" .user.groups }}) AND ({{ .user.admin }})`, component("d1--component-c1-1-0").ConditionExpression)
+	require.Equal(t, `({{ has "finance" .user.groups }}) AND ({{ .user.admin }}) AND ('{{ .user.domain }}' = 'acme.com')`, component("d1--component-c1-1-1").ConditionExpression)
+	require.Equal(t, "", component("d1--component-c2-0-0").ConditionExpression)
+	// Components defined in their own file don't inherit a container's condition.
+	require.Equal(t, "", component("c1").ConditionExpression)
+}
+
+func TestCanvasContainerErrors(t *testing.T) {
+	ctx := context.Background()
+
+	cases := []struct {
+		name    string
+		yaml    string
+		wantErr string
+	}{
+		{
+			name: "container in a container",
+			yaml: `
+type: canvas
+rows:
+- name: outer
+  rows:
+  - name: inner
+    rows: []
+`,
+			wantErr: "containers cannot be nested",
+		},
+		{
+			name: "items and rows together",
+			yaml: `
+type: canvas
+rows:
+- items:
+  - markdown:
+      content: "x"
+  rows: []
+`,
+			wantErr: "cannot define more than one of 'items', 'tabs' and 'rows'",
+		},
+		{
+			name: "tabs and rows together",
+			yaml: `
+type: canvas
+rows:
+- tabs:
+  - label: A
+    rows: []
+  rows: []
+`,
+			wantErr: "cannot define more than one of 'items', 'tabs' and 'rows'",
+		},
+		{
+			name: "container in a tab",
+			yaml: `
+type: canvas
+rows:
+- tabs:
+  - label: A
+    rows:
+    - rows: []
+`,
+			wantErr: "containers cannot be nested",
+		},
+		{
+			name: "tab group in a container",
+			yaml: `
+type: canvas
+rows:
+- rows:
+  - tabs:
+    - label: A
+      rows: []
+`,
+			wantErr: "tab groups cannot be nested",
+		},
+		{
+			name: "duplicate names across a tab group and a container",
+			yaml: `
+type: canvas
+rows:
+- name: story
+  tabs:
+  - label: A
+    rows: []
+- name: story
+  rows: []
+`,
+			wantErr: `duplicate name "story"`,
+		},
+		{
+			name: "invalid if on a container",
+			yaml: `
+type: canvas
+rows:
+- if: '{{ has "finance" .user.groups'
+  rows: []
+`,
+			wantErr: "invalid 'if' for row 0",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := makeRepo(t, map[string]string{
+				`rill.yaml`:        ``,
+				`canvases/d1.yaml`: tc.yaml,
+			})
+			p, err := Parse(ctx, repo, "", "", "duckdb", true)
+			require.NoError(t, err)
+			require.Len(t, p.Resources, 0)
+			require.Len(t, p.Errors, 1)
+			require.Contains(t, p.Errors[0].Message, tc.wantErr)
+		})
+	}
 }
 
 func TestKindBackwardsCompatibility(t *testing.T) {
@@ -3352,6 +4721,303 @@ light:
 				},
 			},
 		},
+		{
+			name: "variables nested under variables",
+			yaml: `
+type: theme
+light:
+  primary: red
+  variables:
+    surface-background: "#f8fafc"
+    fg-primary: "#0f172a"
+    color-sequential-1: "hsl(211deg 79% 94%)"
+dark:
+  variables:
+    surface-background: "#0f172a"
+`,
+			expectedSpec: &runtimev1.ThemeSpec{
+				Light: &runtimev1.ThemeColors{
+					Primary: "red",
+					Variables: map[string]string{
+						"surface-background": "#f8fafc",
+						"fg-primary":         "#0f172a",
+						"color-sequential-1": "hsl(211deg 79% 94%)",
+					},
+				},
+				Dark: &runtimev1.ThemeColors{
+					Variables: map[string]string{
+						"surface-background": "#0f172a",
+					},
+				},
+			},
+		},
+		{
+			name: "nested and flat variables are merged, nested wins",
+			yaml: `
+type: theme
+light:
+  primary: red
+  secondary: green
+  surface-card: white
+  border: gray
+  variables:
+    primary: blue
+    border: black
+    fg-muted: silver
+`,
+			expectedSpec: &runtimev1.ThemeSpec{
+				Light: &runtimev1.ThemeColors{
+					Primary:   "blue",
+					Secondary: "green",
+					Variables: map[string]string{
+						"surface-card": "white",
+						"border":       "black",
+						"fg-muted":     "silver",
+					},
+				},
+			},
+		},
+		{
+			name: "deprecated names are mapped across nested and flat variables",
+			yaml: `
+type: theme
+light:
+  surface-subtle: white
+  variables:
+    background: blue
+    card: yellow
+`,
+			expectedSpec: &runtimev1.ThemeSpec{
+				Light: &runtimev1.ThemeColors{
+					Variables: map[string]string{
+						"surface-subtle": "white",
+						"surface-card":   "yellow",
+					},
+				},
+			},
+		},
+		{
+			name: "unknown name under variables",
+			yaml: `
+type: theme
+light:
+  variables:
+    surface-background: white
+    unrecognised: blue
+`,
+			expectError: true,
+			errorMsg:    `invalid CSS variable: "unrecognised"`,
+		},
+		{
+			name: "invalid color under variables",
+			yaml: `
+type: theme
+dark:
+  variables:
+    fg-primary: gren
+`,
+			expectError: true,
+			errorMsg:    `invalid dark theme: invalid value "gren" for CSS variable "fg-primary"`,
+		},
+		{
+			name: "radius accepts lengths",
+			yaml: `
+type: theme
+light:
+  radius: 0.5rem
+dark:
+  variables:
+    radius: 0
+`,
+			expectedSpec: &runtimev1.ThemeSpec{
+				Light: &runtimev1.ThemeColors{
+					Variables: map[string]string{"radius": "0.5rem"},
+				},
+				Dark: &runtimev1.ThemeColors{
+					Variables: map[string]string{"radius": "0px"},
+				},
+			},
+		},
+		{
+			name: "radius in pixels",
+			yaml: `
+type: theme
+light:
+  radius: 12PX
+`,
+			expectedSpec: &runtimev1.ThemeSpec{
+				Light: &runtimev1.ThemeColors{
+					Variables: map[string]string{"radius": "12px"},
+				},
+			},
+		},
+		{
+			name: "radius without a unit",
+			yaml: `
+type: theme
+light:
+  radius: 8
+`,
+			expectError: true,
+			errorMsg:    `invalid value "8" for CSS variable "radius": must be a length in px, rem or em`,
+		},
+		{
+			name: "radius as a percentage",
+			yaml: `
+type: theme
+light:
+  variables:
+    radius: 50%
+`,
+			expectError: true,
+			errorMsg:    `invalid value "50%" for CSS variable "radius"`,
+		},
+		{
+			name: "radius as a color",
+			yaml: `
+type: theme
+light:
+  radius: red
+`,
+			expectError: true,
+			errorMsg:    `invalid value "red" for CSS variable "radius"`,
+		},
+		{
+			name: "length for a color variable",
+			yaml: `
+type: theme
+light:
+  border: 1px
+`,
+			expectError: true,
+			errorMsg:    `invalid value "1px" for CSS variable "border"`,
+		},
+		{
+			name: "font with files and chrome tokens",
+			yaml: `
+type: theme
+font:
+  family: Brand Sans
+  files:
+    - path: public/BrandSans-Regular.woff2
+    - path: /public/fonts/BrandSans-Italic.otf
+      weight: 700
+      style: italic
+    - path: public/BrandSans-Variable.ttf
+      weight: 100 900
+chrome:
+  border_width: 0
+  font_size: 13px
+  font_weight: 600
+light:
+  primary: red
+`,
+			expectError: false,
+			expectedSpec: &runtimev1.ThemeSpec{
+				Light: &runtimev1.ThemeColors{
+					Primary:   "red",
+					Variables: map[string]string{},
+				},
+				Font: &runtimev1.ThemeFont{
+					Family: "Brand Sans",
+					Files: []*runtimev1.ThemeFontFile{
+						{Path: "public/BrandSans-Regular.woff2", WeightMin: 400, WeightMax: 400},
+						{Path: "public/fonts/BrandSans-Italic.otf", WeightMin: 700, WeightMax: 700, Italic: true},
+						{Path: "public/BrandSans-Variable.ttf", WeightMin: 100, WeightMax: 900},
+					},
+				},
+				Chrome: &runtimev1.ThemeChrome{
+					BorderWidthPx: asPtr(uint32(0)),
+					FontSizePx:    asPtr(uint32(13)),
+					FontWeight:    asPtr(uint32(600)),
+				},
+			},
+		},
+		{
+			name: "generic font family with legacy colors",
+			yaml: `
+type: theme
+colors:
+  primary: red
+font:
+  family: system-ui
+`,
+			expectError: false,
+			expectedSpec: &runtimev1.ThemeSpec{
+				PrimaryColor:    &runtimev1.Color{Red: 1, Alpha: 1},
+				PrimaryColorRaw: "red",
+				Font:            &runtimev1.ThemeFont{Family: "system-ui"},
+			},
+		},
+		{
+			name: "font family with CSS syntax should fail",
+			yaml: `
+type: theme
+font:
+  family: "Brand Sans, sans-serif; } body { display: none"
+`,
+			expectError: true,
+			errorMsg:    "invalid font: invalid family",
+		},
+		{
+			name: "font file outside a public path should fail",
+			yaml: `
+type: theme
+font:
+  family: Brand Sans
+  files:
+    - path: public/../models/BrandSans.woff2
+`,
+			expectError: true,
+			errorMsg:    `invalid font: files[0]: path "public/../models/BrandSans.woff2" must be inside a public path (public)`,
+		},
+		{
+			name: "font file that is not a font should fail",
+			yaml: `
+type: theme
+font:
+  family: Brand Sans
+  files:
+    - path: public/logo.svg
+`,
+			expectError: true,
+			errorMsg:    "must be a .woff2, .woff, .ttf or .otf file",
+		},
+		{
+			name: "font file with an invalid weight should fail",
+			yaml: `
+type: theme
+font:
+  family: Brand Sans
+  files:
+    - path: public/BrandSans.woff2
+      weight: 900 100
+`,
+			expectError: true,
+			errorMsg:    `invalid font: files[0]: invalid weight "900 100"`,
+		},
+		{
+			name: "files for a generic font family should fail",
+			yaml: `
+type: theme
+font:
+  family: sans-serif
+  files:
+    - path: public/BrandSans.woff2
+`,
+			expectError: true,
+			errorMsg:    `the generic family "sans-serif" is provided by the browser and can't have files`,
+		},
+		{
+			name: "chrome token out of range should fail",
+			yaml: `
+type: theme
+chrome:
+  border_width: 40px
+`,
+			expectError: true,
+			errorMsg:    `invalid chrome: invalid border_width "40px": must be between 0px and 8px`,
+		},
 	}
 
 	for _, tt := range tests {
@@ -3400,4 +5066,127 @@ func must[T any](v T, err error) T {
 		panic(err)
 	}
 	return v
+}
+
+// TestTemplatesRejectProjectVariables verifies that templates whose results are served to viewers or that users write can't reference project variables,
+// which commonly hold secrets, or the full template data that includes them: canvas component properties and `if` conditions, standalone components, alerts, reports and custom APIs.
+// Models, which the server resolves on the project's behalf, may reference them.
+func TestTemplatesRejectProjectVariables(t *testing.T) {
+	ctx := context.Background()
+	repo := makeRepo(t, map[string]string{
+		`rill.yaml`: ``,
+		`canvases/markdown.yaml`: `
+type: canvas
+rows:
+- items:
+  - markdown:
+      content: "Region: {{ .env.region }}"
+`,
+		`canvases/chart.yaml`: `
+type: canvas
+rows:
+- items:
+  - custom_chart:
+      metrics_sql: "SELECT count FROM {{ .env.mv }}"
+      vega_spec: "{}"
+`,
+		`canvases/nested.yaml`: `
+type: canvas
+rows:
+- items:
+  - markdown:
+      content: '{{ metrics_sql "SELECT count FROM {{ .env.mv }}" }}'
+`,
+		`canvases/condition.yaml`: `
+type: canvas
+rows:
+- items:
+  - kpi:
+      metrics_view: mv1
+      measure: count
+    if: '{{ eq .env.secret "guess" }}'
+`,
+		`components/standalone.yaml`: `
+type: component
+markdown:
+  content: '{{ env "secret" }}'
+`,
+		// Uses the full template data without naming the variables; it is rejected too, since the data includes them.
+		`canvases/root.yaml`: `
+type: canvas
+rows:
+- items:
+  - markdown:
+      content: 'Hello {{ index . "user" "email" }}'
+`,
+		`alerts/a.yaml`: `
+type: alert
+display_name: Alert
+refs:
+- type: MetricsView
+  name: mv1
+watermark: inherit
+intervals:
+  duration: P1D
+data:
+  metrics_sql: "SELECT count FROM mv1 WHERE country = '{{ .env.secret }}'"
+notify:
+  email:
+    recipients:
+      - user_1@example.com
+`,
+		`reports/r.yaml`: `
+type: report
+display_name: Report
+refresh:
+  cron: 0 * * * *
+data:
+  sql: "SELECT '{{ .env.secret }}' AS v"
+export:
+  format: csv
+notify:
+  email:
+    recipients:
+      - user_1@example.com
+`,
+		`apis/a.yaml`: `
+type: api
+sql: "SELECT '{{ .env.secret }}' AS v"
+`,
+		// Allowed: user attributes and metrics queries in dashboards, and models the server resolves on the project's behalf.
+		`canvases/ok.yaml`: `
+type: canvas
+rows:
+- items:
+  - markdown:
+      content: 'Hello {{ .user.name }}: {{ metrics_sql "SELECT count FROM mv1" }}'
+    if: '{{ .user.admin }}'
+`,
+		`models/ok.sql`: `SELECT '{{ .env.secret }}' AS v`,
+	})
+
+	p, err := Parse(ctx, repo, "", "", "duckdb", true)
+	require.NoError(t, err)
+
+	wantErrors := map[string]string{
+		"/canvases/markdown.yaml":     `templates in component properties can't access project variables (".env") or the full template data ("." or "$")`,
+		"/canvases/chart.yaml":        `templates in component properties can't access project variables (".env") or the full template data ("." or "$")`,
+		"/canvases/nested.yaml":       `templates in component properties can't access project variables (".env") or the full template data ("." or "$")`,
+		"/canvases/condition.yaml":    `"if" conditions can't access project variables (".env") or the full template data ("." or "$")`,
+		"/components/standalone.yaml": `templates in component properties can't access project variables (".env") or the full template data ("." or "$")`,
+		"/canvases/root.yaml":         `templates in component properties can't access project variables (".env") or the full template data ("." or "$")`,
+		"/alerts/a.yaml":              `templates in alert properties can't access project variables (".env") or the full template data ("." or "$")`,
+		"/reports/r.yaml":             `templates in report properties can't access project variables (".env") or the full template data ("." or "$")`,
+		"/apis/a.yaml":                `templates in API properties can't access project variables (".env") or the full template data ("." or "$")`,
+	}
+	gotErrors := make(map[string]string)
+	for _, e := range p.Errors {
+		gotErrors[e.FilePath] = e.Message
+	}
+	for path, want := range wantErrors {
+		require.Contains(t, gotErrors[path], want, "for path %q", path)
+	}
+	require.NotContains(t, gotErrors, "/canvases/ok.yaml")
+	require.NotContains(t, gotErrors, "/models/ok.sql")
+	require.Len(t, gotErrors, len(wantErrors))
 }

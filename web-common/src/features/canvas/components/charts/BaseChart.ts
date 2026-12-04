@@ -25,7 +25,14 @@ import type {
   V1Resource,
 } from "@rilldata/web-common/runtime-client";
 import { ephemeralSpecsToDefs } from "@rilldata/web-common/features/dashboards/ephemeral-measures/canvas";
-import { get, writable, type Readable, type Writable } from "svelte/store";
+import {
+  derived,
+  get,
+  writable,
+  type Readable,
+  type Writable,
+} from "svelte/store";
+import { canvasExactRequestNames, chartMeasureNames } from "../exact-measures";
 import type {
   ChartDataQuery,
   ChartDomainValues,
@@ -39,10 +46,16 @@ import {
   type CanvasEntity,
   type ComponentPath,
 } from "../../stores/canvas-entity";
-import { namePrefixFromPath } from "../../layout-util";
+import {
+  getItemPropertiesExcept,
+  positionKeyPrefix,
+  rowsPathOfComponent,
+} from "../../layout-util";
+import { getTextSizeOption } from "../../text-size";
 import type {
   ComponentCommonProperties,
   ComponentFilterProperties,
+  ComponentTextProperties,
 } from "../types";
 import Chart from "./CanvasChart.svelte";
 
@@ -51,6 +64,7 @@ import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
 // Base interface for all chart configurations
 export type BaseChartConfig = ComponentFilterProperties &
   ComponentCommonProperties &
+  ComponentTextProperties &
   CommonChartProperties;
 
 export abstract class BaseChart<
@@ -63,6 +77,11 @@ export abstract class BaseChart<
   type: ChartType;
   chartType: Writable<ChartType>;
   component = Chart;
+  // The spec the chart's queries are built from: the YAML spec plus
+  // `exact_measures`, the measures to request exactly given the chart's own
+  // exact selection (the chart is its own surface). Chart providers are
+  // constructed with this store instead of `specStore`.
+  querySpecStore: Readable<TConfig>;
 
   constructor(resource: V1Resource, parent: CanvasEntity, path: ComponentPath) {
     const baseSpec: BaseChartConfig = {
@@ -77,6 +96,23 @@ export abstract class BaseChart<
         ? resource.component?.spec?.renderer
         : undefined)) as ChartType;
     this.chartType = writable(this.type);
+    this.querySpecStore = derived(
+      [this.viewSpecStore, parent.exactMeasures, parent.specStore],
+      ([spec]) => this.withExactMeasures(spec),
+    );
+  }
+
+  private withExactMeasures(spec: TConfig): TConfig {
+    const exactMeasures = canvasExactRequestNames(
+      chartMeasureNames(
+        CANVAS_CHART_CONFIG[this.type]?.component.chartInputParams,
+        spec,
+      ),
+      this.parent.currentExactMeasures(this.id),
+    );
+    return exactMeasures.length
+      ? { ...spec, exact_measures: exactMeasures }
+      : spec;
   }
 
   isValid(spec: TConfig): boolean {
@@ -105,6 +141,7 @@ export abstract class BaseChart<
         vl_config: { type: "config", showInUI: false },
         ...this.getChartSpecificOptions(),
         ...getCommonOptions(),
+        text_size: getTextSizeOption(),
       },
       filter: getFilterOptions(this.supportsComparison()),
     };
@@ -138,7 +175,8 @@ export abstract class BaseChart<
   }
 
   getExploreTransformerProperties(): Partial<ExploreState> {
-    const spec = get(this.specStore);
+    // The spec as viewers see it, with their field controls applied.
+    const spec = get(this.viewSpecStore);
 
     const timeGrain = get(this.timeAndFilterStore)?.timeGrain;
     const tddLink = getLinkStateForTimeDimensionDetail(spec, this.type);
@@ -209,23 +247,26 @@ export abstract class BaseChart<
       metricsViewName: currentSpec.metrics_view,
       metricsViewSpec,
       spec: mergedSpec,
-      namePrefix: namePrefixFromPath(this.pathInYAML),
+      namePrefix: positionKeyPrefix(rowsPathOfComponent(this.pathInYAML)),
     });
 
-    const newComponent = createComponent(
-      newResource,
-      this.parent,
-      this.pathInYAML,
-    );
+    const newComponent = createComponent(newResource, this.parent, [
+      ...parentPath,
+      key,
+    ] as ComponentPath);
 
     this.parent.componentsStore.set(newComponent.id, newComponent);
     this.parent.setSelectedComponent(newComponent.id);
     this.parent._rows.refresh();
 
-    // Preserve the width from the current chart
-    const width = parsedDocument.getIn([...parentPath, "width"]);
+    // Keep the item's other properties, such as its width and `if` condition
+    const itemProperties = getItemPropertiesExcept(
+      parsedDocument,
+      parentPath,
+      this.pathInYAML.at(-1),
+    );
 
-    parsedDocument.setIn(parentPath, { [key]: mergedSpec, width });
+    parsedDocument.setIn(parentPath, { [key]: mergedSpec, ...itemProperties });
 
     updateEditorContent(parsedDocument.toString(), false, true);
 
@@ -255,6 +296,7 @@ export abstract class BaseChart<
       title,
       description,
       vl_config,
+      text_size,
       time_filters,
       dimension_filters,
     } = spec;
@@ -289,6 +331,7 @@ export abstract class BaseChart<
       title,
       description,
       vl_config,
+      ...(text_size ? { text_size } : {}),
       time_filters,
       dimension_filters,
       ...commonPropsObject,
