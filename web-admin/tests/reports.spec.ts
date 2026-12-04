@@ -258,4 +258,65 @@ test.describe.serial("Reports", () => {
       adminPage.getByText("You don't have any reports yet"),
     ).toBeVisible();
   });
+
+  test("Should create a report with a notification template", async ({
+    adminPage,
+  }) => {
+    test.setTimeout(60_000);
+
+    await adminPage.goto("/e2e/openrtb/explore/auction_explore");
+    await adminPage.waitForURL(/tr=P7D/);
+    await adminPage.getByLabel("app_site_domain leaderboard").waitFor();
+    await adminPage.getByText("App Site Domain").click();
+    await adminPage.getByLabel("Dimension Display").waitFor();
+    await adminPage.mouse.move(0, 0);
+    await adminPage.getByLabel("Export dimension table data").click();
+    await adminPage
+      .getByRole("menuitem", { name: "Create scheduled report..." })
+      .click();
+
+    const reportForm = adminPage.locator("form#scheduled-report-form");
+    await reportForm.getByTitle("Report title").fill("Templated report");
+
+    // The project has no default template for reports, so the report starts with Rill's standard design.
+    const templateField = reportForm.getByRole("button", { name: "Template" });
+    await expect(templateField).toHaveText("Standard design");
+    await templateField.click();
+    // Menu content is portaled to document.body, so use page-level scope
+    await adminPage.getByRole("option", { name: /^Acme/ }).click();
+    await expect(templateField).toHaveText("Acme");
+
+    // The preview renders the template with the form's values.
+    await reportForm.getByRole("button", { name: "Preview email" }).click();
+    await expect(
+      reportForm.getByTestId("notification-template-subject"),
+    ).toHaveText("Acme: Templated report");
+
+    await adminPage.getByLabel("Create report").click();
+    await expect(adminPage.getByLabel("Notification")).toHaveText(
+      "Report created Go to scheduled reports",
+    );
+    await adminPage
+      .getByRole("link", { name: "Go to scheduled reports" })
+      .click();
+    await adminPage.getByRole("link", { name: "Templated report" }).click();
+
+    // The report page shows the template.
+    await expect(adminPage.getByTestId("notification-template")).toContainText(
+      "Acme",
+    );
+
+    // The email uses the template's subject.
+    const time = new Date();
+    await adminPage.getByRole("button", { name: "Run now" }).click();
+    const email = await waitForEmail("Acme: Templated report", time);
+    expect(email.Subject).toBe("Acme: Templated report");
+
+    // Delete the report, so the project has no reports again.
+    await adminPage.getByLabel("Report context menu").click();
+    await adminPage.getByRole("menuitem", { name: "Delete Report" }).click();
+    await expect(
+      adminPage.getByText("You don't have any reports yet"),
+    ).toBeVisible();
+  });
 });

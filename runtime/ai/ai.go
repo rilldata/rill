@@ -81,6 +81,7 @@ func NewRunner(rt *runtime.Runtime, activity *activity.Client) *Runner {
 	RegisterTool(r, &ReadFile{Runtime: rt})
 	RegisterTool(r, &WriteFile{Runtime: rt})
 	RegisterTool(r, &ProjectStatus{Runtime: rt})
+	RegisterTool(r, &PreviewNotificationTemplate{Runtime: rt})
 	RegisterTool(r, &QuerySQL{Runtime: rt})
 	RegisterTool(r, &ListTables{Runtime: rt})
 	RegisterTool(r, &ShowTable{Runtime: rt})

@@ -110,6 +110,26 @@ allOf:
             time_ranges:
               - PT24H
               - P7D
+      reports:
+        type: object
+        description: |
+          Defines project-wide default settings for reports. Unless overridden, individual reports will inherit these defaults.
+          Use `notify.template` to set the [notification template](notification-templates.md) of every report that doesn't name one, including reports created in Rill Cloud.
+          When it's set, the report dialog no longer offers Rill's standard design.
+        examples:
+        - reports:
+            notify:
+              template: acme
+      alerts:
+        type: object
+        description: |
+          Defines project-wide default settings for alerts. Unless overridden, individual alerts will inherit these defaults.
+          Use `notify.template` to set the [notification template](notification-templates.md) of every alert that doesn't name one, including alerts created in Rill Cloud.
+          When it's set, the alert dialog no longer offers Rill's standard design.
+        examples:
+        - alerts:
+            notify:
+              template: acme_internal
   - title: Setting variables
     description: |
       Primarily useful for [templating](/developers/build/connectors/templating), variables can be set in the `rill.yaml` file directly. This allows variables to be set for your projects deployed to Rill Cloud while still being able to use different variable values locally if you prefer.

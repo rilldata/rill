@@ -58,6 +58,9 @@ export type AlertFormValues = {
   emailRecipients: string[];
   // Email of the embed user who creates the alert; only shown in an embed if rill.yaml configures `embeds.open_url`.
   embedOwnerEmail: string;
+  // Name of the notification template; empty uses the project's default, which the template field selects when there is one.
+  notificationTemplate: string;
+  notificationMessage: string;
   // Options for attaching the rows that triggered the alert to emails
   exportAttach: boolean;
   exportFormat: V1ExportFormat;

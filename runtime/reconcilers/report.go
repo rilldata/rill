@@ -720,12 +720,17 @@ func (r *ReportReconciler) sendReport(ctx context.Context, self *runtimev1.Resou
 		}
 	}
 
+	emails, err := reportNotificationEmails(ctx, r.C, self, rep, t, notificationsContent)
+	if err != nil {
+		return false, nil, err
+	}
+
 	sent := false
 	for _, notifier := range rep.Spec.Notifiers {
 		switch notifier.Connector {
 		case "email":
 			recipients := pbutil.ToSliceString(notifier.Properties.AsMap()["recipients"])
-			sent, err = r.sendEmailNotification(ctx, self, rep, t, recipients, notificationsContent)
+			sent, err = r.sendEmailNotification(ctx, self, rep, t, recipients, notificationsContent, emails)
 			if err != nil {
 				return sent, nil, err
 			}
@@ -738,10 +743,11 @@ func (r *ReportReconciler) sendReport(ctx context.Context, self *runtimev1.Resou
 		}
 	}
 
+	allWarnings = append(allWarnings, emails.warnings...)
 	return false, allWarnings, nil
 }
 
-func (r *ReportReconciler) sendEmailNotification(ctx context.Context, self *runtimev1.Resource, rep *runtimev1.Report, t time.Time, recipients []string, notificationsContent map[string]*notificationData) (bool, error) {
+func (r *ReportReconciler) sendEmailNotification(ctx context.Context, self *runtimev1.Resource, rep *runtimev1.Report, t time.Time, recipients []string, notificationsContent map[string]*notificationData, emails *notificationEmails) (bool, error) {
 	sent := false
 	for _, recipient := range recipients {
 		content, ok := notificationsContent[recipient]
@@ -753,6 +759,7 @@ func (r *ReportReconciler) sendEmailNotification(ctx context.Context, self *runt
 		opts := &email.ScheduledReport{
 			ToEmail:            recipient,
 			ToName:             "",
+			Template:           emails.template(recipient),
 			DisplayName:        rep.Spec.DisplayName,
 			ReportTime:         t,
 			Summary:            content.summary,

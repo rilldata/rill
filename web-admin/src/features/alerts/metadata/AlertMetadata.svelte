@@ -14,6 +14,7 @@
   import ProjectAccessControls from "@rilldata/web-admin/features/projects/ProjectAccessControls.svelte";
   import DashboardMetadataValue from "@rilldata/web-admin/features/scheduled-reports/metadata/DashboardMetadataValue.svelte";
   import MetadataLabel from "@rilldata/web-admin/features/scheduled-reports/metadata/MetadataLabel.svelte";
+  import NotificationTemplateMetadata from "@rilldata/web-admin/features/scheduled-reports/metadata/NotificationTemplateMetadata.svelte";
   import MetadataList from "@rilldata/web-admin/features/scheduled-reports/metadata/MetadataList.svelte";
   import MetadataValue from "@rilldata/web-admin/features/scheduled-reports/metadata/MetadataValue.svelte";
   import { extractNotifier } from "@rilldata/web-admin/features/scheduled-reports/metadata/notifiers-utils";
@@ -289,6 +290,11 @@
         <MetadataLabel>{m.alert_snooze()}</MetadataLabel>
         <MetadataValue>{snoozeLabel}</MetadataValue>
       </div>
+
+      <NotificationTemplateMetadata
+        kind="alert"
+        template={alertSpec.notifyTemplate ?? ""}
+      />
 
       <!-- Email attachment -->
       {#if alertSpec.exportAttach}

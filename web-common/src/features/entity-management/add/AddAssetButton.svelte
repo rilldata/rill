@@ -351,6 +351,20 @@
           />
           {m.theme_label()}
         </DropdownMenu.Item>
+        <DropdownMenu.Item
+          class="flex gap-x-2"
+          onclick={() =>
+            createResourceAndNavigate(
+              runtimeClient,
+              ResourceKind.NotificationTemplate,
+            )}
+        >
+          <svelte:component
+            this={resourceIconMapping[ResourceKind.NotificationTemplate]}
+            size="16px"
+          />
+          {m.add_asset_notification_template()}
+        </DropdownMenu.Item>
         <DropdownMenu.Separator />
         <DropdownMenu.Item class="flex gap-x-2" onclick={handleAddSkill}>
           <GraduationCap size="14px" class="stroke-icon-muted" />

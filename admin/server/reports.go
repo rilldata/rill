@@ -879,6 +879,8 @@ func (s *Server) yamlForManagedReport(opts *adminv1.ReportOptions, ownerUserID, 
 	res.Export.Limit = uint(opts.ExportLimit)
 	res.Export.Attach = opts.ExportAttach
 
+	res.Notify.Template = opts.NotificationTemplate
+	res.Notify.Message = opts.NotificationMessage
 	res.Notify.Email.Recipients = opts.EmailRecipients
 	res.Notify.Slack.Channels = opts.SlackChannels
 	res.Notify.Slack.Users = opts.SlackUsers
@@ -997,6 +999,8 @@ func (s *Server) yamlForCommittedReport(opts *adminv1.ReportOptions) ([]byte, er
 	res.Export.IncludeHeader = opts.ExportIncludeHeader
 	res.Export.Limit = uint(opts.ExportLimit)
 	res.Export.Attach = opts.ExportAttach
+	res.Notify.Template = opts.NotificationTemplate
+	res.Notify.Message = opts.NotificationMessage
 	res.Notify.Email.Recipients = opts.EmailRecipients
 	res.Notify.Slack.Channels = opts.SlackChannels
 	res.Notify.Slack.Users = opts.SlackUsers
@@ -1446,7 +1450,10 @@ type reportYAML struct {
 		Attach        bool   `yaml:"attach,omitempty"` // Omitted when false, so runtimes that predate it can parse the YAML
 	} `yaml:"export"`
 	Notify struct {
-		Email struct {
+		// Template and message are omitted unless set, so runtimes that predate them can parse the YAML
+		Template string `yaml:"template,omitempty"`
+		Message  string `yaml:"message,omitempty"`
+		Email    struct {
 			Recipients []string `yaml:"recipients"`
 		} `yaml:"email"`
 		Slack struct {
