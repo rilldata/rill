@@ -268,10 +268,9 @@ func (d StandardDuration) Truncate(t time.Time, firstDayOfWeek, firstMonthOfYear
 		res := time.Date(t.Year(), t.Month(), t.Day(), targetHour, 0, 0, 0, t.Location())
 		if !wallClockEquals(res, t.Year(), t.Month(), t.Day(), targetHour, 0, 0, 0) {
 			// The requested wall time does not exist (it falls inside a
-			// spring-forward gap), so time.Date normalized it to a later
-			// instant that can land after t. Use the first instant after
-			// the gap instead.
-			res = firstInstantAfterGap(res, t.Location(), wallTimeKey(time.Date(t.Year(), t.Month(), t.Day(), targetHour, 0, 0, 0, time.UTC)))
+			// spring-forward gap), so time.Date normalized it to a later or
+			// earlier instant. Use the transition instant after the gap instead.
+			res = firstInstantAfterGap(res, wallTimeKey(time.Date(t.Year(), t.Month(), t.Day(), targetHour, 0, 0, 0, time.UTC)))
 		}
 		// During a fall-back DST fold, time.Date picks one occurrence of a repeated
 		// local hour; shift by the offset difference if the other occurrence matches t's offset.
@@ -297,10 +296,10 @@ func (d StandardDuration) Truncate(t time.Time, firstDayOfWeek, firstMonthOfYear
 }
 
 // wallClockEquals reports whether t's wall clock in its location equals the given fields.
-func wallClockEquals(t time.Time, year int, month time.Month, day, hour, min, sec, nsec int) bool {
+func wallClockEquals(t time.Time, year int, month time.Month, day, hour, minute, sec, nsec int) bool {
 	y, m, d := t.Date()
 	h, mi, s := t.Clock()
-	return y == year && m == month && d == day && h == hour && mi == min && s == sec && t.Nanosecond() == nsec
+	return y == year && m == month && d == day && h == hour && mi == minute && s == sec && t.Nanosecond() == nsec
 }
 
 // wallTimeKey returns t's wall clock reading in its location as a UTC time, so
@@ -311,34 +310,18 @@ func wallTimeKey(t time.Time) time.Time {
 	return time.Date(y, m, d, h, mi, s, t.Nanosecond(), time.UTC)
 }
 
-// firstInstantAfterGap finds the first instant whose wall clock in loc is not
-// before target, i.e. the first instant after a DST gap that contains target.
-// res must be an instant at or after that point (time.Date's normalization of a
-// nonexistent wall time satisfies this).
-func firstInstantAfterGap(res time.Time, loc *time.Location, target time.Time) time.Time {
-	lo := res.Add(-7 * 24 * time.Hour)
-	for i := 0; i < 8 && !wallTimeKey(lo.In(loc)).Before(target); i++ {
-		lo = lo.Add(-7 * 24 * time.Hour)
-	}
-	hi := res
-	for i := 0; i < 8 && wallTimeKey(hi.In(loc)).Before(target); i++ {
-		hi = hi.Add(7 * 24 * time.Hour)
-	}
-	if wallTimeKey(hi.In(loc)).Before(target) {
-		return res
-	}
-	for hi.Sub(lo) > time.Nanosecond {
-		mid := lo.Add(hi.Sub(lo) / 2)
-		if mid.Equal(lo) || mid.Equal(hi) {
-			break
+// firstInstantAfterGap returns the DST transition instant for a spring-forward gap
+// when time.Date normalized a nonexistent target wall time to res.
+func firstInstantAfterGap(res, target time.Time) time.Time {
+	start, end := res.ZoneBounds()
+	if wallTimeKey(res).Before(target) {
+		if !end.IsZero() && !wallTimeKey(end).Before(target) {
+			return end
 		}
-		if wallTimeKey(mid.In(loc)).Before(target) {
-			lo = mid
-		} else {
-			hi = mid
-		}
+	} else if !start.IsZero() && !wallTimeKey(start).Before(target) {
+		return start
 	}
-	return hi
+	return res
 }
 
 func (d StandardDuration) EndTime(t time.Time) time.Time {

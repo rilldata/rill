@@ -145,6 +145,18 @@ func TestTruncate(t *testing.T) {
 			expectedTime:     time.Date(2024, 9, 28, 14, 0, 0, 0, time.UTC).In(chatham),
 		},
 		{
+			// 2024-03-10T07:30Z is 03:30 EDT in America/New_York; with PT2H the
+			// target hour 02:00 is inside the spring-forward gap (02:00 -> 03:00),
+			// where time.Date normalizes before the target (01:00 EST). The boundary
+			// is the first instant after the gap, 03:00 EDT = 07:00Z.
+			name:             "Truncate to start of hour across spring-forward gap (New York)",
+			duration:         StandardDuration{Hour: 2},
+			inputTime:        time.Date(2024, 3, 10, 7, 30, 0, 0, time.UTC).In(must(time.LoadLocation("America/New_York"))),
+			firstDayOfWeek:   1,
+			firstMonthOfYear: 1,
+			expectedTime:     time.Date(2024, 3, 10, 7, 0, 0, 0, time.UTC).In(must(time.LoadLocation("America/New_York"))),
+		},
+		{
 			name:             "Truncate to start of same minute",
 			duration:         StandardDuration{Minute: 1},
 			inputTime:        time.Date(2022, 7, 15, 10, 30, 45, 0, time.UTC),
