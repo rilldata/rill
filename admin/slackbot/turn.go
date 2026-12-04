@@ -262,10 +262,22 @@ func (t *turn) answer(ctx context.Context, org *database.Organization, user *dat
 	if conversationURL != "" {
 		footer += fmt.Sprintf(" · <%s|Continue in Rill>", conversationURL)
 	}
-	err = t.replaceAndPost(ctx, placeholderTS, answerReplies(answer, footer))
+	replies := answerReplies(answer, footer)
+	_, _, _, err = t.api.UpdateMessageContext(ctx, t.msg.ChannelID, placeholderTS, replies[0].options()...)
 	if err != nil {
 		t.logger.Warn("failed to post answer to slack message", zap.String("project_id", proj.ID), zap.Error(err))
 		return fail("Something went wrong while posting the answer.")
+	}
+	// A long answer continues in further messages. If one can't be posted, the parts the user already got are kept.
+	for _, r := range replies[1:] {
+		_, err := t.post(ctx, r)
+		if err != nil {
+			t.logger.Warn("failed to post the rest of an answer to slack message", zap.String("project_id", proj.ID), zap.Error(err))
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), failUpdateTimeout)
+			_, err = t.post(ctx, textReply("Something went wrong while posting the rest of the answer."))
+			cancel()
+			return err
+		}
 	}
 	return nil
 }
@@ -339,20 +351,6 @@ func (t *turn) complete(ctx context.Context, rt *client.Client, instanceID, expl
 			}
 		}
 	}
-}
-
-// replaceAndPost replaces the placeholder message with the first reply, and posts the others after it.
-func (t *turn) replaceAndPost(ctx context.Context, placeholderTS string, replies []reply) error {
-	_, _, _, err := t.api.UpdateMessageContext(ctx, t.msg.ChannelID, placeholderTS, replies[0].options()...)
-	if err != nil {
-		return err
-	}
-	for _, r := range replies[1:] {
-		if _, err := t.post(ctx, r); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // channelProject returns the project that the channel of the message is connected to, and the explore dashboard answers are limited to.
