@@ -65,6 +65,33 @@ describe("getTableNameFromFromClause", () => {
     ).toBe("Sales");
   });
 
+  it("ignores FROM inside expressions, comments, and string literals", () => {
+    expect(
+      getTableNameFromFromClause(
+        'SELECT EXTRACT(YEAR FROM "timestamp") FROM my_table',
+        schema,
+      ),
+    ).toBe("my_table");
+    expect(
+      getTableNameFromFromClause(
+        '-- Read FROM "archive"\nSELECT * FROM my_table',
+        schema,
+      ),
+    ).toBe("my_table");
+    expect(
+      getTableNameFromFromClause(
+        '/* FROM "archive" */ SELECT * FROM my_table',
+        schema,
+      ),
+    ).toBe("my_table");
+    expect(
+      getTableNameFromFromClause(
+        "SELECT 'FROM \"archive\"' AS label FROM my_table",
+        schema,
+      ),
+    ).toBe("my_table");
+  });
+
   it("returns undefined when the table is not in the schema", () => {
     expect(
       getTableNameFromFromClause('SELECT * FROM "unknown_table"', schema),
