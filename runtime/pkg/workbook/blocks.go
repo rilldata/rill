@@ -42,6 +42,12 @@ const (
 	textCharsPerCol = 8
 	// Rows a table preview takes besides the table's own: its header and the link to the data sheet.
 	previewExtraRows = 2
+	// Conditional formats applied to table previews across the workbook.
+	// Every preview repeats its data sheet's formats, and excelize counts the rules already on a sheet to add one,
+	// so the cost of the previews' formats grows with the square of their number.
+	// The cap is the most formats a request's data sheets hold, so each data sheet's formats show on one preview of it;
+	// previews beyond the cap show their values without the formats, which their data sheets keep.
+	maxPreviewFormats = conditionalformat.MaxFormats
 	// Rows of a table that a text block always previews, growing if it must.
 	textTableMinRows = 5
 	// Line feeds Excel shows in one cell.
@@ -481,7 +487,8 @@ func (w *writer) writePreviewTable(sheet, id string, col, row, width, rows int) 
 	if ds.Totals != nil && !ds.TotalsLast {
 		firstDataRow++
 	}
-	if err := w.applyPreviewFormats(sheet, ds, columns, spans, col, firstDataRow, len(dataRows)); err != nil {
+	formatsLeftOut, err := w.applyPreviewFormats(sheet, ds, columns, spans, col, firstDataRow, len(dataRows))
+	if err != nil {
 		return err
 	}
 	link := fmt.Sprintf("Full data: %s (%d rows)", dsName, len(ds.Rows))
@@ -494,17 +501,27 @@ func (w *writer) writePreviewTable(sheet, id string, col, row, width, rows int) 
 	case hidden > 1:
 		link += fmt.Sprintf(", %d more columns", hidden)
 	}
+	if formatsLeftOut {
+		link += "; conditional formatting on the data sheet only"
+	}
 	return w.setLink(sheet, col, row+1+len(lines), link, quoteSheet(dsName)+"!A1", "Location")
 }
 
-// applyPreviewFormats applies a data sheet's conditional formats to its preview, whose data rows start at firstRow.
+// applyPreviewFormats applies a data sheet's conditional formats to its preview, whose data rows start at firstRow,
+// and reports whether it left them out.
 // columns are the data sheet columns the preview shows, laid out from grid column col with the given spans.
 // A merged cell takes the format of its first cell. The ends of the color scales and data bars are those of the full
 // data sheet, so the preview's colors match the sheet's.
-func (w *writer) applyPreviewFormats(sheet string, ds *runtimev1.WorkbookDataSheet, columns, spans []int, col, firstRow, rows int) error {
-	if rows == 0 || len(ds.Rows) == 0 {
-		return nil
+// A preview whose formats would take the workbook's previews past maxPreviewFormats gets none of them,
+// rather than some formats without the ones that take priority over them.
+func (w *writer) applyPreviewFormats(sheet string, ds *runtimev1.WorkbookDataSheet, columns, spans []int, col, firstRow, rows int) (bool, error) {
+	if rows == 0 || len(ds.Rows) == 0 || len(ds.ConditionalFormats) == 0 {
+		return false, nil
 	}
+	if w.previewFormats+len(ds.ConditionalFormats) > maxPreviewFormats {
+		return true, nil
+	}
+	w.previewFormats += len(ds.ConditionalFormats)
 	// The grid column of each data sheet column the preview shows, or 0 for the columns it doesn't.
 	gridCols := make([]int, len(ds.Columns))
 	c := col
@@ -520,15 +537,15 @@ func (w *writer) applyPreviewFormats(sheet string, ds *runtimev1.WorkbookDataShe
 			}
 			r, err := cellRange(gridCols[j], firstRow, rows, false)
 			if err != nil {
-				return err
+				return false, err
 			}
 			ranges = append(ranges, r)
 		}
 		if err := conditionalformat.Apply(w.f, sheet, ranges, sf.domain, sf.format); err != nil {
-			return err
+			return false, err
 		}
 	}
-	return nil
+	return false, nil
 }
 
 func previewColumnSpan(column *runtimev1.WorkbookColumn) int {

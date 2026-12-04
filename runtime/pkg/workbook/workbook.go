@@ -61,8 +61,10 @@ type writer struct {
 	// Data sheets and their sheet names by data sheet id.
 	dataSheets     map[string]*runtimev1.WorkbookDataSheet
 	dataSheetNames map[string]string
-	// The conditional formats of each data sheet by data sheet id, resolved once (see sheetFormats).
-	formats map[string][]sheetFormat
+	// The conditional formats of each data sheet by data sheet id, resolved once (see sheetFormats),
+	// and the formats applied to table previews so far (see applyPreviewFormats).
+	formats        map[string][]sheetFormat
+	previewFormats int
 }
 
 // createSheets allocates every sheet up front, dashboard sheets first, so the workbook keeps the canvas order.

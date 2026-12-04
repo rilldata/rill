@@ -503,7 +503,8 @@ func TestWriteTablePreviewLayout(t *testing.T) {
 	require.Contains(t, ranges, "H10:I10")
 }
 
-// TestWriteConditionalFormatCost checks that conditional formats cost their data sheet's cells once, however many formats and previews there are.
+// TestWriteConditionalFormatCost checks that conditional formats cost their data sheet's cells once, however many formats and previews there are,
+// and that the formats repeated on table previews are capped.
 func TestWriteConditionalFormatCost(t *testing.T) {
 	// scaledRequest adds a data sheet of rows rows with formats color scales over its two number columns,
 	// and previews it with tables table blocks on the "Overview" sheet.
@@ -561,6 +562,38 @@ func TestWriteConditionalFormatCost(t *testing.T) {
 		require.Equal(t, conditionalformat.MaxFormats-1, strings.Count(overview, scale))
 	})
 
+	t.Run("previews beyond the cap keep their values without the formats", func(t *testing.T) {
+		// Each preview repeats the sheet's 600 formats: the first fits under the cap, the others don't.
+		req := scaledRequest(t, 3, 600, 3)
+		var buf bytes.Buffer
+		require.NoError(t, Write(&buf, req))
+		require.Equal(t, 600, strings.Count(sheetXML(t, buf.Bytes(), "sheet2.xml"), "<conditionalFormatting "))
+
+		f, err := excelize.OpenReader(bytes.NewReader(buf.Bytes()))
+		require.NoError(t, err)
+		defer f.Close()
+		rows, err := f.GetRows("Overview")
+		require.NoError(t, err)
+		var links []string
+		for _, r := range rows {
+			if len(r) > 0 && strings.HasPrefix(r[0], "Full data: ") {
+				links = append(links, r[0])
+			}
+		}
+		require.Equal(t, []string{
+			"Full data: Data - Scaled (3 rows)",
+			"Full data: Data - Scaled (3 rows); conditional formatting on the data sheet only",
+			"Full data: Data - Scaled (3 rows); conditional formatting on the data sheet only",
+		}, links)
+		// The first preview's formats cover its two number columns.
+		formats, err := f.GetConditionalFormats("Overview")
+		require.NoError(t, err)
+		require.Len(t, formats, 1)
+		for ref, opts := range formats {
+			require.Len(t, opts, 600)
+			require.Regexp(t, `^D\d+:D\d+ F\d+:F\d+$`, ref)
+		}
+	})
 }
 
 func TestWriteTotalsAndRowFormats(t *testing.T) {
