@@ -504,7 +504,7 @@ func TestWriteTablePreviewLayout(t *testing.T) {
 }
 
 // TestWriteConditionalFormatCost checks that conditional formats cost their data sheet's cells once, however many formats and previews there are,
-// and that the formats repeated on table previews are capped.
+// and that the rules repeated on table previews are capped without leaving any data sheet's first preview out.
 func TestWriteConditionalFormatCost(t *testing.T) {
 	// scaledRequest adds a data sheet of rows rows with formats color scales over its two number columns,
 	// and previews it with tables table blocks on the "Overview" sheet.
@@ -562,12 +562,72 @@ func TestWriteConditionalFormatCost(t *testing.T) {
 		require.Equal(t, conditionalformat.MaxFormats-1, strings.Count(overview, scale))
 	})
 
-	t.Run("previews beyond the cap keep their values without the formats", func(t *testing.T) {
-		// Each preview repeats the sheet's 600 formats: the first fits under the cap, the others don't.
-		req := scaledRequest(t, 3, 600, 3)
+	t.Run("each data sheet's first preview gets its rules before repeats", func(t *testing.T) {
+		// Sheet A has 200 scales on a column its narrow previews show and 200 on one they don't.
+		// It's previewed five times, by a table and a text block on the first sheet and three tables on "Overview",
+		// before sheet B's only preview, of its 300 scales, which comes last.
+		req := testRequest(t)
+		scales := func(column string, n int) []*runtimev1.WorkbookConditionalFormat {
+			var res []*runtimev1.WorkbookConditionalFormat
+			for range n {
+				res = append(res, &runtimev1.WorkbookConditionalFormat{
+					Columns: []string{column},
+					Format:  &runtimev1.ExportConditionalFormat{Format: &runtimev1.ExportConditionalFormat_ColorScale{ColorScale: &runtimev1.ExportColorScale{MinColor: "#ffffff", MaxColor: "#638ec6"}}},
+				})
+			}
+			return res
+		}
+		req.DataSheets = append(req.DataSheets,
+			&runtimev1.WorkbookDataSheet{
+				Id:    "a",
+				Title: "A",
+				Columns: []*runtimev1.WorkbookColumn{
+					{Name: "label", Type: runtimev1.WorkbookColumnType_WORKBOOK_COLUMN_TYPE_STRING},
+					{Name: "shown", Type: runtimev1.WorkbookColumnType_WORKBOOK_COLUMN_TYPE_NUMBER},
+					{Name: "note", Type: runtimev1.WorkbookColumnType_WORKBOOK_COLUMN_TYPE_STRING},
+					{Name: "hidden", Type: runtimev1.WorkbookColumnType_WORKBOOK_COLUMN_TYPE_NUMBER},
+				},
+				Rows:               []*structpb.ListValue{row(t, "x", 1, "n", 1), row(t, "y", 2, "n", 2), row(t, "z", 3, "n", 3)},
+				ConditionalFormats: append(scales("shown", 200), scales("hidden", 200)...),
+			},
+			&runtimev1.WorkbookDataSheet{
+				Id:    "b",
+				Title: "B",
+				Columns: []*runtimev1.WorkbookColumn{
+					{Name: "name", Type: runtimev1.WorkbookColumnType_WORKBOOK_COLUMN_TYPE_STRING},
+					{Name: "value", Type: runtimev1.WorkbookColumnType_WORKBOOK_COLUMN_TYPE_NUMBER},
+				},
+				Rows:               []*structpb.ListValue{row(t, "p", 5), row(t, "q", 15), row(t, "r", 25)},
+				ConditionalFormats: scales("value", 300),
+			},
+		)
+		// 300 px blocks show a sheet's first two columns.
+		table := func(id string, y uint32) *runtimev1.WorkbookBlock {
+			return &runtimev1.WorkbookBlock{
+				Component: fmt.Sprintf("table %s %d", id, y),
+				Geometry:  geo(0, y, 300, 180),
+				Content:   &runtimev1.WorkbookBlock_Table{Table: &runtimev1.WorkbookTableBlock{DataSheetIds: []string{id}}},
+			}
+		}
+		req.DashboardSheets[0].Blocks = append(req.DashboardSheets[0].Blocks, table("a", 800), &runtimev1.WorkbookBlock{
+			Component: "markdown",
+			Geometry:  geo(0, 1000, 300, 180),
+			Content: &runtimev1.WorkbookBlock_Text{Text: &runtimev1.WorkbookTextBlock{Parts: []*runtimev1.WorkbookTextPart{
+				{Part: &runtimev1.WorkbookTextPart_DataSheetId{DataSheetId: "a"}},
+			}}},
+		})
+		req.DashboardSheets[1].Blocks = []*runtimev1.WorkbookBlock{table("a", 0), table("a", 200), table("a", 400), table("b", 600)}
 		var buf bytes.Buffer
 		require.NoError(t, Write(&buf, req))
-		require.Equal(t, 600, strings.Count(sheetXML(t, buf.Bytes(), "sheet2.xml"), "<conditionalFormatting "))
+
+		// The first previews of the line items (one data bar), A and B take 501 of the 1,000 rules.
+		// A's repeats get the rest in workbook order: the text block's and the first on "Overview" fit, the last two don't.
+		require.Equal(t, 1+200+200, strings.Count(sheetXML(t, buf.Bytes(), "sheet1.xml"), "<conditionalFormatting "))
+		overview := sheetXML(t, buf.Bytes(), "sheet2.xml")
+		require.Equal(t, 200+300, strings.Count(overview, "<conditionalFormatting "))
+		// The data sheets keep all their formats.
+		require.Equal(t, 400, strings.Count(sheetXML(t, buf.Bytes(), "sheet7.xml"), "<conditionalFormatting "))
+		require.Equal(t, 300, strings.Count(sheetXML(t, buf.Bytes(), "sheet8.xml"), "<conditionalFormatting "))
 
 		f, err := excelize.OpenReader(bytes.NewReader(buf.Bytes()))
 		require.NoError(t, err)
@@ -575,25 +635,40 @@ func TestWriteConditionalFormatCost(t *testing.T) {
 		rows, err := f.GetRows("Overview")
 		require.NoError(t, err)
 		var links []string
-		for _, r := range rows {
-			if len(r) > 0 && strings.HasPrefix(r[0], "Full data: ") {
+		var aHeader, bHeader int
+		for i, r := range rows {
+			switch {
+			case len(r) == 0:
+			case r[0] == "label" && aHeader == 0:
+				aHeader = i + 1
+			case r[0] == "name":
+				bHeader = i + 1
+			case strings.Contains(r[0], "Data - "):
 				links = append(links, r[0])
 			}
 		}
 		require.Equal(t, []string{
-			"Full data: Data - Scaled (3 rows)",
-			"Full data: Data - Scaled (3 rows); conditional formatting on the data sheet only",
-			"Full data: Data - Scaled (3 rows); conditional formatting on the data sheet only",
+			"Full data: Data - A (3 rows), 2 more columns",
+			"Full data: Data - A (3 rows), 2 more columns; conditional formatting on the data sheet only",
+			"Full data: Data - A (3 rows), 2 more columns; conditional formatting on the data sheet only",
+			"Full data: Data - B (3 rows)",
 		}, links)
-		// The first preview's formats cover its two number columns.
+		// B's preview shows its values with all of its rules, spanning B's numbers, added after those of A's preview above it.
+		require.NotZero(t, bHeader)
+		require.Equal(t, []string{"p", "", "5"}, rows[bHeader][:3])
+		require.Equal(t, []string{"r", "", "25"}, rows[bHeader+2][:3])
+		aRange := fmt.Sprintf("C%d:C%d", aHeader+1, aHeader+3)
+		bRange := fmt.Sprintf("C%d:C%d", bHeader+1, bHeader+3)
 		formats, err := f.GetConditionalFormats("Overview")
 		require.NoError(t, err)
-		require.Len(t, formats, 1)
-		for ref, opts := range formats {
-			require.Len(t, opts, 600)
-			require.Regexp(t, `^D\d+:D\d+ F\d+:F\d+$`, ref)
-		}
+		require.Len(t, formats, 2)
+		require.Len(t, formats[aRange], 200)
+		require.Len(t, formats[bRange], 300)
+		require.Equal(t, "5", formats[bRange][0].MinValue)
+		require.Equal(t, "25", formats[bRange][0].MaxValue)
+		require.Less(t, strings.Index(overview, `sqref="`+aRange+`"`), strings.Index(overview, `sqref="`+bRange+`"`))
 	})
+
 }
 
 func TestWriteTotalsAndRowFormats(t *testing.T) {
