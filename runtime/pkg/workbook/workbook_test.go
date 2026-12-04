@@ -780,6 +780,76 @@ func TestWriteConditionalFormatCost(t *testing.T) {
 		require.Equal(t, 50, links)
 	})
 
+	t.Run("a later block keeps the link cell it shares with a preview left without its formats", func(t *testing.T) {
+		// Sheet A's 600 color scales fill its first preview. Its repeat doesn't fit beside them,
+		// and B's preview, on top of it, writes its own link in the same cell.
+		req := testRequest(t)
+		scales := func(n int) []*runtimev1.WorkbookConditionalFormat {
+			var res []*runtimev1.WorkbookConditionalFormat
+			for range n {
+				res = append(res, &runtimev1.WorkbookConditionalFormat{
+					Columns: []string{"value"},
+					Format:  &runtimev1.ExportConditionalFormat{Format: &runtimev1.ExportConditionalFormat_ColorScale{ColorScale: &runtimev1.ExportColorScale{MinColor: "#ffffff", MaxColor: "#638ec6"}}},
+				})
+			}
+			return res
+		}
+		sheet := func(id, title string, formats int) *runtimev1.WorkbookDataSheet {
+			return &runtimev1.WorkbookDataSheet{
+				Id:    id,
+				Title: title,
+				Columns: []*runtimev1.WorkbookColumn{
+					{Name: "name", Type: runtimev1.WorkbookColumnType_WORKBOOK_COLUMN_TYPE_STRING},
+					{Name: "value", Type: runtimev1.WorkbookColumnType_WORKBOOK_COLUMN_TYPE_NUMBER},
+				},
+				Rows:               []*structpb.ListValue{row(t, "p", 5), row(t, "q", 15), row(t, "r", 25)},
+				ConditionalFormats: scales(formats),
+			}
+		}
+		req.DataSheets = append(req.DataSheets, sheet("a", "A", 600), sheet("b", "B", 0))
+		table := func(id string, y uint32) *runtimev1.WorkbookBlock {
+			return &runtimev1.WorkbookBlock{
+				Component: fmt.Sprintf("table %s %d", id, y),
+				Geometry:  geo(0, y, 300, 180),
+				Content:   &runtimev1.WorkbookBlock_Table{Table: &runtimev1.WorkbookTableBlock{DataSheetIds: []string{id}}},
+			}
+		}
+		req.DashboardSheets[1].Blocks = []*runtimev1.WorkbookBlock{table("a", 0), table("a", 200), table("b", 200)}
+		var buf bytes.Buffer
+		require.NoError(t, Write(&buf, req))
+		overview := sheetXML(t, buf.Bytes(), "sheet2.xml")
+		require.Equal(t, 600, strings.Count(overview, "<conditionalFormatting "))
+
+		f, err := excelize.OpenReader(bytes.NewReader(buf.Bytes()))
+		require.NoError(t, err)
+		defer f.Close()
+		rows, err := f.GetRows("Overview")
+		require.NoError(t, err)
+		var links []int
+		for i, r := range rows {
+			if len(r) > 0 && strings.Contains(r[0], "Data - ") {
+				links = append(links, i+1)
+			}
+		}
+		require.Len(t, links, 2)
+		first, err := excelize.CoordinatesToCellName(1, links[0])
+		require.NoError(t, err)
+		shared, err := excelize.CoordinatesToCellName(1, links[1])
+		require.NoError(t, err)
+		for _, c := range []struct{ cell, text, target string }{
+			{first, "Full data: Data - A (3 rows)", "'Data - A'!A1"},
+			{shared, "Full data: Data - B (3 rows)", "'Data - B'!A1"},
+		} {
+			v, err := f.GetCellValue("Overview", c.cell)
+			require.NoError(t, err)
+			require.Equal(t, c.text, v)
+			ok, target, err := f.GetCellHyperLink("Overview", c.cell)
+			require.NoError(t, err)
+			require.True(t, ok)
+			require.Equal(t, c.target, target)
+		}
+		require.NotContains(t, overview, "tooltip=")
+	})
 }
 
 func TestWriteTotalsAndRowFormats(t *testing.T) {

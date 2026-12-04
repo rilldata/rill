@@ -42,7 +42,7 @@ const (
 	textCharsPerCol = 8
 	// Rows a table preview takes besides the table's own: its header and the link to the data sheet.
 	previewExtraRows = 2
-	// Conditional format rules added to table previews across the workbook (see applyPreviewFormats).
+	// Conditional format rules added to table previews across the workbook (see reservePreviewFormats).
 	// Every preview repeats its data sheet's formats, and excelize counts the rules already on a sheet to add one,
 	// so the cost of the previews' rules grows with the square of their number.
 	// The cap is the most formats a request's data sheets hold, so the first preview of every data sheet gets its rules.
@@ -488,6 +488,26 @@ func (w *writer) writePreviewTable(sheet, id string, col, row, width, rows int) 
 	if ds.Totals != nil && !ds.TotalsLast {
 		firstDataRow++
 	}
+	// The preview needs the rules of the formats that apply to the columns it shows, the sheet's first len(columns).
+	// It gets them if they fit what is left for previews (see reservePreviewFormats).
+	sf := w.sheetFormats(ds)
+	if w.unpreviewed[id] {
+		// This is the sheet's first preview, which the rules held back for it make room for.
+		delete(w.unpreviewed, id)
+		w.reservedPreviewFormats -= sf.previewRules[len(ds.Columns)]
+	}
+	rules := 0
+	if len(dataRows) > 0 {
+		rules = sf.previewRules[len(columns)]
+	}
+	formatted := w.previewFormats+rules+w.reservedPreviewFormats <= maxPreviewFormats
+	if formatted && rules > 0 {
+		w.previewFormats += rules
+		if err := w.applyPreviewFormats(sheet, sf, spans, col, firstDataRow, len(dataRows)); err != nil {
+			return err
+		}
+	}
+
 	link := fmt.Sprintf("Full data: %s (%d rows)", dsName, len(ds.Rows))
 	if ds.MoreRows {
 		link = fmt.Sprintf("Data: %s (first %d rows)", dsName, len(ds.Rows))
@@ -498,105 +518,72 @@ func (w *writer) writePreviewTable(sheet, id string, col, row, width, rows int) 
 	case hidden > 1:
 		link += fmt.Sprintf(", %d more columns", hidden)
 	}
-	linkRow := row + 1 + len(lines)
-	if err := w.setLink(sheet, col, linkRow, link, quoteSheet(dsName)+"!A1", "Location"); err != nil {
-		return err
+	linkRow, target := row+1+len(lines), quoteSheet(dsName)+"!A1"
+	if !formatted {
+		// The notice starts the link, where a narrow cell doesn't cut it off, and the ScreenTip explains it.
+		tip := fmt.Sprintf("This preview leaves out its conditional formatting: the table previews of a workbook hold at most %d conditional formats. The data sheet has all of them.", maxPreviewFormats)
+		return w.setLink(sheet, col, linkRow, previewFormatsOmitted+link, target, "Location", excelize.HyperlinkOpts{Tooltip: &tip})
 	}
-	// The columns shown are the sheet's first len(columns), so the rules the preview needs are known now;
-	// whether it gets them waits until every preview is known (see applyPreviewFormats).
-	if rules := w.sheetFormats(ds).previewRules[len(columns)]; rules > 0 && len(dataRows) > 0 {
-		w.previews = append(w.previews, previewFormatting{
-			sheet:       sheet,
-			dataSheetID: id,
-			col:         col,
-			spans:       spans,
-			firstRow:    firstDataRow,
-			rows:        len(dataRows),
-			rules:       rules,
-			linkRow:     linkRow,
-			link:        link,
-		})
-	}
-	return nil
+	return w.setLink(sheet, col, linkRow, link, target, "Location")
 }
 
-// previewFormatting is a table preview that shows conditional formats of its data sheet, and the rules they add to it.
-type previewFormatting struct {
-	sheet       string
-	dataSheetID string
-	// The preview shows the data sheet's first len(spans) columns, from grid column col, each spanning the given grid columns.
-	col   int
-	spans []int
-	// The preview's data rows.
-	firstRow, rows int
-	// The rules the data sheet's formats add to the preview (see dataSheetFormats.previewRules).
-	rules int
-	// The row of the link below the preview to its data sheet, in grid column col, and the link's text.
-	linkRow int
-	link    string
+// reservePreviewFormats holds back, from the rules that table previews can add, those that each data sheet's first preview
+// could need, until that preview is written (see writePreviewTable).
+// Every preview repeats its data sheet's formats, so the previews get at most maxPreviewFormats rules between them;
+// holding back each sheet's rules lets repeated previews of one sheet take only what the others' first previews don't need.
+// The rules held back are those of all the sheet's columns, since a preview's width isn't known until it's written,
+// so a repeat can be left out for the sake of a first preview that turns out to show fewer columns.
+// The data sheets hold at most maxPreviewFormats formats between them, so every sheet's first preview gets its rules.
+// Previews get their rules, or leave them out, in workbook order: all of them or none,
+// rather than some rules without the ones that take priority over them.
+func (w *writer) reservePreviewFormats() {
+	w.unpreviewed = make(map[string]bool, len(w.dataSheets))
+	reserve := func(id string) {
+		if !w.unpreviewed[id] {
+			w.unpreviewed[id] = true
+			w.reservedPreviewFormats += w.sheetFormats(w.dataSheets[id]).previewRules[len(w.dataSheets[id].Columns)]
+		}
+	}
+	for _, sheet := range w.req.DashboardSheets {
+		for _, b := range sheet.Blocks {
+			for _, id := range b.GetTable().GetDataSheetIds() {
+				reserve(id)
+			}
+			for _, p := range b.GetText().GetParts() {
+				if id := p.GetDataSheetId(); id != "" {
+					reserve(id)
+				}
+			}
+		}
+	}
 }
 
-// applyPreviewFormats applies the data sheets' conditional formats to their table previews, once every preview is known.
+// applyPreviewFormats applies a data sheet's conditional formats to its preview, whose data rows start at firstRow.
+// The preview shows the sheet's first len(spans) columns, laid out from grid column col with the given spans.
 // A merged cell takes the format of its first cell. The ends of the color scales and data bars are those of the full
-// data sheet, so a preview's colors match the sheet's.
-// Every preview repeats its data sheet's formats, and excelize counts the rules already on a sheet to add one,
-// so the previews get at most maxPreviewFormats rules between them, and the first preview of each data sheet comes first:
-// those get their rules in workbook order, then the other previews get what is left, also in workbook order,
-// so repeated previews of one sheet can't take the rules of another sheet's only preview.
-// A preview gets all of its rules or none, rather than some rules without the ones that take priority over them.
-// One that gets none says so at the start of its link to the data sheet, which keeps the formats,
-// and explains why in the link's ScreenTip, which a narrow link cell can't cut off.
-// The rules are added in workbook order, whichever previews get them.
-func (w *writer) applyPreviewFormats() error {
-	isFirst := make([]bool, len(w.previews))
-	seen := make(map[string]bool, len(w.dataSheets))
-	for i, p := range w.previews {
-		isFirst[i] = !seen[p.dataSheetID]
-		seen[p.dataSheetID] = true
+// data sheet, so the preview's colors match the sheet's.
+func (w *writer) applyPreviewFormats(sheet string, sf *dataSheetFormats, spans []int, col, firstRow, rows int) error {
+	// The grid column of each data sheet column the preview shows.
+	gridCols := make([]int, len(spans))
+	for k, span := range spans {
+		gridCols[k] = col
+		col += span
 	}
-	admitted := make([]bool, len(w.previews))
-	used := 0
-	for _, firsts := range []bool{true, false} {
-		for i, p := range w.previews {
-			if isFirst[i] == firsts && used+p.rules <= maxPreviewFormats {
-				admitted[i] = true
-				used += p.rules
+	for _, f := range sf.formats {
+		var ranges []string
+		// The format's columns are in order, and the preview shows the first ones of the sheet.
+		for _, j := range f.columns {
+			if j >= len(gridCols) {
+				break
 			}
-		}
-	}
-
-	tip := fmt.Sprintf("This preview leaves out its conditional formatting: the table previews of a workbook hold at most %d conditional formats. The data sheet has all of them.", maxPreviewFormats)
-	for i, p := range w.previews {
-		if !admitted[i] {
-			target := quoteSheet(w.dataSheetNames[p.dataSheetID]) + "!A1"
-			if err := w.setLink(p.sheet, p.col, p.linkRow, previewFormatsOmitted+p.link, target, "Location", excelize.HyperlinkOpts{Tooltip: &tip}); err != nil {
+			r, err := cellRange(gridCols[j], firstRow, rows, false)
+			if err != nil {
 				return err
 			}
-			continue
+			ranges = append(ranges, r)
 		}
-		// The grid column of each data sheet column the preview shows.
-		gridCols := make([]int, len(p.spans))
-		c := p.col
-		for k, span := range p.spans {
-			gridCols[k] = c
-			c += span
-		}
-		for _, sf := range w.sheetFormats(w.dataSheets[p.dataSheetID]).formats {
-			var ranges []string
-			// The format's columns are in order, and the preview shows the first ones of the sheet.
-			for _, j := range sf.columns {
-				if j >= len(gridCols) {
-					break
-				}
-				r, err := cellRange(gridCols[j], p.firstRow, p.rows, false)
-				if err != nil {
-					return err
-				}
-				ranges = append(ranges, r)
-			}
-			if err := conditionalformat.Apply(w.f, p.sheet, ranges, sf.domain, sf.format); err != nil {
-				return err
-			}
+		if err := conditionalformat.Apply(w.f, sheet, ranges, f.domain, f.format); err != nil {
+			return err
 		}
 	}
 	return nil
