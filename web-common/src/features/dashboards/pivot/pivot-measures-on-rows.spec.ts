@@ -5,15 +5,19 @@ import {
   PIVOT_ROW_TOTAL_KEY,
 } from "@rilldata/web-common/features/dashboards/pivot/pivot-constants";
 import { buildExpandKey } from "@rilldata/web-common/features/dashboards/pivot/pivot-expand-keys";
+import { createPivotBaseQueryPlan } from "@rilldata/web-common/features/dashboards/pivot/pivot-query-plan";
+import { pivotHasMeasuresOnRows } from "@rilldata/web-common/features/dashboards/pivot/pivot-row-levels";
+import { toTableSorting } from "@rilldata/web-common/features/dashboards/pivot/pivot-sorting";
 import { getMeasureRows } from "@rilldata/web-common/features/dashboards/pivot/pivot-table-transformations";
 import {
   canEnablePivotComparison,
+  flattenPivotChips,
   getFiltersForCell,
   getPivotConfigKey,
-  flattenPivotChips,
   getSortForAccessor,
   placePivotColumns,
   placePivotRows,
+  splitPivotChips,
   unflattenPivotChips,
 } from "@rilldata/web-common/features/dashboards/pivot/pivot-utils";
 import {
@@ -26,6 +30,17 @@ import {
   type PivotState,
 } from "@rilldata/web-common/features/dashboards/pivot/types";
 import { createAndExpression } from "@rilldata/web-common/features/dashboards/stores/filter-utils";
+import {
+  AD_BIDS_BID_PRICE_MEASURE,
+  AD_BIDS_DOMAIN_DIMENSION,
+  AD_BIDS_EXPLORE_INIT,
+  AD_BIDS_IMPRESSIONS_MEASURE,
+  AD_BIDS_METRICS_3_MEASURES_DIMENSIONS,
+  AD_BIDS_PUBLISHER_DIMENSION,
+} from "@rilldata/web-common/features/dashboards/stores/test-data/data";
+import { convertPartialExploreStateToUrlParams } from "@rilldata/web-common/features/dashboards/url-state/convert-partial-explore-state-to-url-params";
+import { convertURLSearchParamsToExploreState } from "@rilldata/web-common/features/dashboards/url-state/convertURLSearchParamsToExploreState";
+import { DashboardState_ActivePage } from "@rilldata/web-common/proto/gen/rill/ui/v1/dashboard_pb";
 import type {
   MetricsViewSpecMeasure,
   V1Expression,
@@ -373,6 +388,76 @@ describe("measures on rows", () => {
       expect(
         getSortForAccessor("country", sorted, COLUMN_AXES).sortPivotBy,
       ).toEqual([{ desc: false, name: "country" }]);
+    });
+
+    it("sorts by the first row dimension as by the row header", () => {
+      const sorted = config({
+        pivot: {
+          ...config().pivot,
+          sorting: [{ id: "country", desc: false }],
+        },
+      });
+      expect(
+        getSortForAccessor("country", sorted, COLUMN_AXES).sortPivotBy,
+      ).toEqual([{ desc: false, name: "country" }]);
+    });
+  });
+
+  describe("a row-dimension sort through Explore links", () => {
+    // The pivot a canvas `measures_on: rows` pivot carries to Explore with
+    // "Go to Explore": its YAML's `sort_by` names the row dimension.
+    const canvasPivot: PivotState = {
+      ...config().pivot,
+      rows: [
+        dimension(AD_BIDS_PUBLISHER_DIMENSION),
+        measure(AD_BIDS_IMPRESSIONS_MEASURE),
+        measure(AD_BIDS_BID_PRICE_MEASURE),
+      ],
+      columns: [dimension(AD_BIDS_DOMAIN_DIMENSION)],
+      sorting: [{ id: AD_BIDS_PUBLISHER_DIMENSION, desc: false }],
+    };
+
+    it("keeps the sort in the URL and sorts the row header by it", () => {
+      const searchParams = convertPartialExploreStateToUrlParams(
+        AD_BIDS_EXPLORE_INIT,
+        AD_BIDS_METRICS_3_MEASURES_DIMENSIONS,
+        { activePage: DashboardState_ActivePage.PIVOT, pivot: canvasPivot },
+        undefined,
+      );
+      expect(searchParams.get("sort_by")).toBe(AD_BIDS_PUBLISHER_DIMENSION);
+      expect(searchParams.get("sort_dir")).toBe("ASC");
+
+      const { partialExploreState, errors } =
+        convertURLSearchParamsToExploreState(
+          searchParams,
+          AD_BIDS_METRICS_3_MEASURES_DIMENSIONS,
+          AD_BIDS_EXPLORE_INIT,
+        );
+      expect(errors).toEqual([]);
+      const pivot = partialExploreState.pivot as PivotState;
+      expect(pivot.rows.map((chip) => chip.id)).toEqual(
+        canvasPivot.rows.map((chip) => chip.id),
+      );
+      expect(pivot.sorting).toEqual(canvasPivot.sorting);
+
+      // The config Explore builds from the state (see getPivotConfig)
+      const rows = splitPivotChips(pivot.rows);
+      const exploreConfig = config({
+        measureNames: rows.measure.map((chip) => chip.id),
+        rowDimensionNames: rows.dimension.map((chip) => chip.id),
+        colDimensionNames: [AD_BIDS_DOMAIN_DIMENSION],
+        measuresOnRows: pivotHasMeasuresOnRows(pivot),
+        pivot,
+      });
+      expect(
+        createPivotBaseQueryPlan(exploreConfig, {
+          [AD_BIDS_DOMAIN_DIMENSION]: ["google.com"],
+        }).sortPivotBy,
+      ).toEqual([{ desc: false, name: AD_BIDS_PUBLISHER_DIMENSION }]);
+      // The header shows the sort's arrow
+      expect(toTableSorting(pivot.sorting, exploreConfig)).toEqual([
+        { id: PIVOT_ROW_HEADER_KEY, desc: false },
+      ]);
     });
   });
 

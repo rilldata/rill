@@ -1,3 +1,4 @@
+import type { SortingState } from "tanstack-table-8-svelte-5";
 import { PIVOT_ROW_HEADER_KEY, PIVOT_ROW_TOTAL_KEY } from "./pivot-constants";
 import { pivotHasMeasuresOnRows } from "./pivot-row-levels";
 import {
@@ -81,7 +82,9 @@ export function pivotHasSortField(
  * With measures on rows, the rows nested under a measure sort by the merged
  * row header, by the totals column or by a value column, whose measure index
  * is that of a value slot: the value, or a comparison column while a
- * comparison is active (see pivot-row-levels.ts).
+ * comparison is active (see pivot-row-levels.ts). The merged row header is
+ * the first row dimension's column, so a sort on that dimension, as canvas
+ * YAML, Explore links and "Go to Explore" name it, sorts it as well.
  */
 export function canSortPivotBy(
   sortId: string,
@@ -99,6 +102,8 @@ export function canSortPivotBy(
   // A flat table keeps all of its dimensions in rowDimensionNames.
   if (isFlat) return rowDimensionNames.includes(sortId);
 
+  if (rowDimensionNames[0] === sortId) return true;
+
   let measureSlots = measureNames.length;
   if (config.measuresOnRows) {
     if (sortId === PIVOT_ROW_HEADER_KEY) return true;
@@ -110,8 +115,6 @@ export function canSortPivotBy(
       return slotSuffixes.includes(sortId.slice(PIVOT_ROW_TOTAL_KEY.length));
     }
     measureSlots = slotSuffixes.length;
-  } else if (rowDimensionNames[0] === sortId) {
-    return true;
   }
 
   if (!isMinimizedAccessor(sortId)) return false;
@@ -123,6 +126,58 @@ export function canSortPivotBy(
     columnIndexes.every((index) => index < colDimensionNames.length) &&
     measureIndex < measureSlots
   );
+}
+
+/**
+ * The sorting the table shows for the pivot state's sorting. With measures on
+ * rows the first row dimension's column is the merged row header, so a sort on
+ * that dimension shows on the header, which can then toggle it.
+ */
+export function toTableSorting(
+  sorting: SortingState,
+  config: Pick<
+    PivotDataStoreConfig,
+    "rowDimensionNames" | "isFlat" | "measuresOnRows"
+  >,
+): SortingState {
+  const dimension = getRowHeaderSortDimension(config);
+  if (!dimension) return sorting;
+  return sorting.map((sort) =>
+    sort.id === dimension ? { ...sort, id: PIVOT_ROW_HEADER_KEY } : sort,
+  );
+}
+
+/**
+ * The pivot state's sorting for a sorting the table produced. A sort on the
+ * merged row header is kept as a sort on the first row dimension, as in the
+ * classic layout, so it survives adding row dimensions and moving the
+ * measures back to the columns, and canvas can write it to its YAML.
+ */
+export function fromTableSorting(
+  sorting: SortingState,
+  config: Pick<
+    PivotDataStoreConfig,
+    "rowDimensionNames" | "isFlat" | "measuresOnRows"
+  >,
+): SortingState {
+  const dimension = getRowHeaderSortDimension(config);
+  if (!dimension) return sorting;
+  return sorting.map((sort) =>
+    sort.id === PIVOT_ROW_HEADER_KEY ? { ...sort, id: dimension } : sort,
+  );
+}
+
+// The row dimension whose column is the merged row header: the first one, when
+// the measures are on rows.
+function getRowHeaderSortDimension(
+  config: Pick<
+    PivotDataStoreConfig,
+    "rowDimensionNames" | "isFlat" | "measuresOnRows"
+  >,
+): string | undefined {
+  return config.measuresOnRows && !config.isFlat
+    ? config.rowDimensionNames[0]
+    : undefined;
 }
 
 function stripComparisonSuffix(sortId: string) {
