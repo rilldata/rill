@@ -152,43 +152,77 @@ func TestAlertsAndReportsForUser(t *testing.T) {
 
 	t.Run("only uses a query or the ai resolver", func(t *testing.T) {
 		// Other resolvers query the project's data without applying its security policies, which would let the user read all of it.
-		rejected := map[string]map[string]any{
-			"glob":    {"path": "file://*.csv", "transform_sql": "SELECT * FROM bar"},
-			"sql":     {"sql": "SELECT * FROM bar"},
-			"metrics": {"metrics_view": "mv1", "measures": []any{"revenue"}},
-			"unknown": {"sql": "SELECT * FROM bar"},
+		rejected := []struct {
+			resolver string
+			props    map[string]any
+		}{
+			{resolver: "glob", props: map[string]any{"path": "file://*.csv", "transform_sql": "SELECT * FROM bar"}},
+			{resolver: "sql", props: map[string]any{"sql": "SELECT * FROM bar"}},
+			{resolver: "metrics", props: map[string]any{"metrics_view": "mv1", "measures": []any{"revenue"}}},
+			{resolver: "unknown", props: map[string]any{"sql": "SELECT * FROM bar"}},
 		}
 		aiProps := map[string]any{"prompt": "Revenue drops unusually", "explore": "e1"}
+		newStruct := func(props map[string]any) *structpb.Struct {
+			s, err := structpb.NewStruct(props)
+			require.NoError(t, err)
+			return s
+		}
+		// storedFiles returns the data of the project's virtual files by path.
+		storedFiles := func() map[string]string {
+			files, err := f.fix.Admin.DB.FindVirtualFiles(ctx, f.proj.ID, "prod", time.Time{}, "", 1000)
+			require.NoError(t, err)
+			res := map[string]string{}
+			for _, vf := range files {
+				if !vf.Deleted {
+					res[vf.Path] = string(vf.Data)
+				}
+			}
+			return res
+		}
+		// requireRejected checks that do fails for each rejected resolver without changing the stored files:
+		// a rejected create stores no file, and a rejected edit keeps the previous one.
+		requireRejected := func(t *testing.T, do func(resolver string, props *structpb.Struct) error) {
+			for _, r := range rejected {
+				before := storedFiles()
+				err := do(r.resolver, newStruct(r.props))
+				require.Equal(t, codes.InvalidArgument, status.Code(err), r.resolver)
+				require.ErrorContains(t, err, fmt.Sprintf(`resolver %q is not supported: use a query or the "ai" resolver`, r.resolver))
+				require.Equal(t, before, storedFiles(), r.resolver)
+			}
+		}
 
-		alertWith := func(resolver string, props map[string]any) *adminv1.AlertOptions {
+		alertWith := func(resolver string, props *structpb.Struct) *adminv1.AlertOptions {
 			opts := alertOpts()
 			opts.QueryName, opts.QueryArgsJson = "", ""
-			opts.Resolver, opts.ResolverProperties = resolver, testruntime.Must(structpb.NewStruct(props))
+			opts.Resolver, opts.ResolverProperties = resolver, props
 			opts.RefreshCron = "0 9 * * *"
 			return opts
 		}
 		edited, err := f.viewer.CreateAlert(ctx, &adminv1.CreateAlertRequest{Org: f.org, Project: f.project, Options: alertOpts()})
 		require.NoError(t, err)
-		alertCalls := map[string]func(*adminv1.AlertOptions) error{
-			"CreateAlert": func(opts *adminv1.AlertOptions) error {
+		alertCalls := []struct {
+			name string
+			do   func(opts *adminv1.AlertOptions) error
+		}{
+			{name: "CreateAlert", do: func(opts *adminv1.AlertOptions) error {
 				_, err := f.viewer.CreateAlert(ctx, &adminv1.CreateAlertRequest{Org: f.org, Project: f.project, Options: opts})
 				return err
-			},
-			"EditAlert": func(opts *adminv1.AlertOptions) error {
+			}},
+			{name: "EditAlert", do: func(opts *adminv1.AlertOptions) error {
 				_, err := f.viewer.EditAlert(ctx, &adminv1.EditAlertRequest{Org: f.org, Project: f.project, Name: edited.Name, Options: opts})
 				return err
-			},
-			"CreateAlertForUser": func(opts *adminv1.AlertOptions) error {
+			}},
+			{name: "CreateAlertForUser", do: func(opts *adminv1.AlertOptions) error {
 				_, err := f.adm.CreateAlertForUser(ctx, f.viewerUser.ID, opts)
 				return err
-			},
+			}},
 		}
-		for call, do := range alertCalls {
-			for resolver, props := range rejected {
-				require.Equal(t, codes.InvalidArgument, status.Code(do(alertWith(resolver, props))), "%s with resolver %q", call, resolver)
-			}
-			require.NoError(t, do(alertWith("ai", aiProps)), call)
-			require.NoError(t, do(alertOpts()), call)
+		for _, c := range alertCalls {
+			t.Run(c.name, func(t *testing.T) {
+				requireRejected(t, func(resolver string, props *structpb.Struct) error { return c.do(alertWith(resolver, props)) })
+				require.NoError(t, c.do(alertWith("ai", newStruct(aiProps))))
+				require.NoError(t, c.do(alertOpts()))
+			})
 		}
 
 		reportOpts := func() *adminv1.ReportOptions {
@@ -203,35 +237,38 @@ func TestAlertsAndReportsForUser(t *testing.T) {
 				EmailRecipients: []string{f.viewerUser.Email},
 			}
 		}
-		reportWith := func(resolver string, props map[string]any) *adminv1.ReportOptions {
+		reportWith := func(resolver string, props *structpb.Struct) *adminv1.ReportOptions {
 			opts := reportOpts()
 			opts.QueryName, opts.QueryArgsJson = "", "" // nolint:staticcheck // backwards compatibility
 			opts.ExportFormat = runtimev1.ExportFormat_EXPORT_FORMAT_UNSPECIFIED
-			opts.Resolver, opts.ResolverProperties = resolver, testruntime.Must(structpb.NewStruct(props))
+			opts.Resolver, opts.ResolverProperties = resolver, props
 			return opts
 		}
 		editedReport, err := f.viewer.CreateReport(ctx, &adminv1.CreateReportRequest{Org: f.org, Project: f.project, Options: reportOpts()})
 		require.NoError(t, err)
-		reportCalls := map[string]func(*adminv1.ReportOptions) error{
-			"CreateReport": func(opts *adminv1.ReportOptions) error {
+		reportCalls := []struct {
+			name string
+			do   func(opts *adminv1.ReportOptions) error
+		}{
+			{name: "CreateReport", do: func(opts *adminv1.ReportOptions) error {
 				_, err := f.viewer.CreateReport(ctx, &adminv1.CreateReportRequest{Org: f.org, Project: f.project, Options: opts})
 				return err
-			},
-			"EditReport": func(opts *adminv1.ReportOptions) error {
+			}},
+			{name: "EditReport", do: func(opts *adminv1.ReportOptions) error {
 				_, err := f.viewer.EditReport(ctx, &adminv1.EditReportRequest{Org: f.org, Project: f.project, Name: editedReport.Name, Options: opts})
 				return err
-			},
-			"CreateReportForUser": func(opts *adminv1.ReportOptions) error {
+			}},
+			{name: "CreateReportForUser", do: func(opts *adminv1.ReportOptions) error {
 				_, err := f.adm.CreateReportForUser(ctx, f.viewerUser.ID, opts)
 				return err
-			},
+			}},
 		}
-		for call, do := range reportCalls {
-			for resolver, props := range rejected {
-				require.Equal(t, codes.InvalidArgument, status.Code(do(reportWith(resolver, props))), "%s with resolver %q", call, resolver)
-			}
-			require.NoError(t, do(reportWith("ai", aiProps)), call)
-			require.NoError(t, do(reportOpts()), call)
+		for _, c := range reportCalls {
+			t.Run(c.name, func(t *testing.T) {
+				requireRejected(t, func(resolver string, props *structpb.Struct) error { return c.do(reportWith(resolver, props)) })
+				require.NoError(t, c.do(reportWith("ai", newStruct(aiProps))))
+				require.NoError(t, c.do(reportOpts()))
+			})
 		}
 	})
 	t.Run("deletes or replaces alerts and reports the runtime rejected", func(t *testing.T) {
