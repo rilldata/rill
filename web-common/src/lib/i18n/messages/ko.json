@@ -593,6 +593,7 @@
   "canvas_control_dialog_widget_own": "{title} (자체 컨트롤 사용)",
   "canvas_control_dialog_edit_title": "컨트롤 편집",
   "canvas_control_dialog_exclude": "이 값 제외",
+  "canvas_control_dialog_exclude_one_value": "이 컨트롤은 기본값을 제외하지만, 값을 하나만 갖는 컨트롤은 값을 제외할 수 없습니다. 기본값을 지우거나 포함할 값을 선택하세요.",
   "canvas_control_dialog_field_filter": "필터링할 차원",
   "canvas_control_dialog_kind": "뷰어가 선택하는 항목",
   "canvas_control_dialog_label": "레이블",

@@ -76,7 +76,8 @@ const publisher: ControlDraft = {
   name: "",
 };
 
-function open(initial?: ControlDraft) {
+// `singleSelect` lists every dimension under the canvas's `filters.single_select`.
+function open(initial?: ControlDraft, { singleSelect = false } = {}) {
   // The chart as the canvas shows it, with the container's filter set to Acme.
   const bars = {
     pathInYAML: [...BARS, "bar_chart"],
@@ -102,7 +103,10 @@ function open(initial?: ControlDraft) {
   };
   const canvas = {
     dashboardProvider: {
-      yamlConfigProvider: { timeRanges: [], isSingleSelectFilter: () => false },
+      yamlConfigProvider: {
+        timeRanges: [],
+        isSingleSelectFilter: () => singleSelect,
+      },
       metricsViewsProvider: {
         largestMinTimeGrain: V1TimeGrain.TIME_GRAIN_DAY,
         availableTimeGrains: [],
@@ -191,6 +195,51 @@ describe("ControlDialog", () => {
     expect(onSave.mock.lastCall?.[0]).toMatchObject({
       kind: "time_range",
       options: ["7D", "30D", "3M", "12M"],
+    });
+  });
+
+  describe("on a single-select dimension", () => {
+    it("doesn't offer to exclude the default values", () => {
+      open(publisher);
+      expect(
+        screen.getByLabelText("Exclude these values instead"),
+      ).toBeInTheDocument();
+      cleanup();
+
+      open(publisher, { singleSelect: true });
+      expect(
+        screen.queryByLabelText("Exclude these values instead"),
+      ).toBeNull();
+    });
+
+    it("won't save a control that excludes its default as one that includes it", async () => {
+      // A control saved before its dimension became single-select.
+      const onSave = open(
+        { ...publisher, exclude: true },
+        { singleSelect: true },
+      );
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "This control excludes its default values",
+      );
+      const save = screen.getByRole("button", { name: "Save control" });
+      expect(save).toBeDisabled();
+      await fireEvent.click(save);
+      expect(onSave).not.toHaveBeenCalled();
+
+      // Picking the value to include is a choice the builder makes.
+      await fireEvent.keyDown(screen.getByLabelText(/^Default/), {
+        key: "Enter",
+      });
+      await fireEvent.click(
+        await screen.findByRole("menuitemcheckbox", { name: "Disney" }),
+      );
+      expect(screen.queryByRole("alert")).toBeNull();
+      await fireEvent.click(save);
+      expect(onSave).toHaveBeenCalledWith(
+        { ...publisher, default: ["Disney"], multiple: false, exclude: false },
+        STORY.path,
+        expect.anything(),
+      );
     });
   });
 });

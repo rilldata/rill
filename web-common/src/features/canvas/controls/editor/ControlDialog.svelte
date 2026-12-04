@@ -147,7 +147,15 @@
       canvas.dashboardProvider.yamlConfigProvider.isSingleSelectFilter(field),
   );
   let level = $derived(levels[Number(levelIndex)] ?? levels[0]);
+  // Only a control that holds several values offers to exclude them.
   let holdsSeveral = $derived(isFilter && multiple && !singleSelect);
+  // A control that excludes its defaults but now holds one value, e.g. because its dimension became
+  // single-select. Saving it as it stands would include the values it excluded, which shows the
+  // opposite, so it waits until the builder clears the default or picks the value to include.
+  // The runtime rejects such a control too, see `ValidateControls`.
+  let excludesOneValue = $derived(
+    isFilter && !holdsSeveral && exclude && defaultValues.length > 0,
+  );
 
   // Dimensions of the metrics views in play, by name.
   let dimensions = $derived.by(() => {
@@ -317,7 +325,10 @@
       : "",
   );
   let valid = $derived(
-    (!isFilter || !!field) && !optionsError && !levelConflict,
+    (!isFilter || !!field) &&
+      !optionsError &&
+      !levelConflict &&
+      !excludesOneValue,
   );
 
   function setKind(next: string) {
@@ -481,8 +492,19 @@
           choices={allowedValues}
           {timeStart}
           {timeEnd}
-          onChange={(values) => (defaultValues = values)}
+          onChange={(values) => {
+            defaultValues = values;
+            // A control that holds one value includes the value picked, as the filter bar's
+            // single-select filter does.
+            if (!holdsSeveral) exclude = false;
+          }}
         />
+        {#if excludesOneValue}
+          <!-- Saving waits for this, so it reads as an error. -->
+          <span class="text-xs text-destructive" role="alert">
+            {m.canvas_control_dialog_exclude_one_value()}
+          </span>
+        {/if}
         {#if holdsSeveral && defaultValues.length}
           <div class="flex items-center gap-x-2">
             <Switch

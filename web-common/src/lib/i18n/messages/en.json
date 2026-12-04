@@ -593,6 +593,7 @@
   "canvas_control_dialog_widget_own": "{title} (uses its own control)",
   "canvas_control_dialog_edit_title": "Edit control",
   "canvas_control_dialog_exclude": "Exclude these values instead",
+  "canvas_control_dialog_exclude_one_value": "This control excludes its default values, which a control that holds one value can't do. Clear the default, or pick the value to include.",
   "canvas_control_dialog_field_filter": "Dimension to filter",
   "canvas_control_dialog_kind": "Viewers choose",
   "canvas_control_dialog_label": "Label",
