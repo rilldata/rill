@@ -260,6 +260,35 @@ describe("metricsExplorerStore ephemeral measures", () => {
         },
       );
 
+      it.each([
+        ["on columns", [publisher, domain], [impressions], "c0v0m0"],
+        ["on rows", [publisher, domain, impressions], [], PIVOT_ROW_TOTAL_KEY],
+      ])(
+        "keeps the sorts when spec sync removes a row dimension, with the measures %s",
+        (_, rows, columns, sortId) => {
+          const month = {
+            id: "TIME_GRAIN_MONTH",
+            title: "month",
+            type: PivotChipType.Time,
+          };
+          metricsExplorerStore.createPivot(AD_BIDS_EXPLORE_NAME, rows, [
+            month,
+            ...columns,
+          ]);
+          const sorting = [{ id: sortId, desc: true }];
+          metricsExplorerStore.setPivotSort(AD_BIDS_EXPLORE_NAME, sorting);
+          // The explore drops the domain dimension
+          metricsExplorerStore.sync(AD_BIDS_EXPLORE_NAME, {
+            ...AD_BIDS_EXPLORE_INIT,
+            dimensions: (AD_BIDS_EXPLORE_INIT.dimensions ?? []).filter(
+              (name) => name !== domain.id,
+            ),
+          });
+          expect(pivot().rows).toEqual(rows.filter((chip) => chip !== domain));
+          expect(pivot().sorting).toEqual(sorting);
+        },
+      );
+
       it("remembers the nested layout of each Explore", () => {
         const other = `${AD_BIDS_EXPLORE_NAME}_other`;
         metricsExplorerStore.init(

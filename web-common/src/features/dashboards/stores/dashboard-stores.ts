@@ -226,8 +226,11 @@ function syncDimensions(explore: V1ExploreSpec, exploreState: ExploreState) {
 
   // The rows hold dimensions and time grains, and the measures when measures
   // are on rows
-  const wasOnRows = pivotHasMeasuresOnRows(exploreState.pivot);
-  const rowCount = exploreState.pivot.rows.length;
+  const countRowMeasures = () =>
+    exploreState.pivot.rows.filter(
+      (chip) => chip.type === PivotChipType.Measure,
+    ).length;
+  const rowMeasureCount = countRowMeasures();
   exploreState.pivot.rows = exploreState.pivot.rows.filter((chip) => {
     if (chip.type === PivotChipType.Time) return true;
     if (chip.type === PivotChipType.Measure) {
@@ -246,19 +249,20 @@ function syncDimensions(explore: V1ExploreSpec, exploreState: ExploreState) {
   );
   const columnRemoved = exploreState.pivot.columns.length !== columnCount;
 
-  const rowRemoved = exploreState.pivot.rows.length !== rowCount;
+  const rowMeasureRemoved = countRowMeasures() !== rowMeasureCount;
 
   // A sort on a field the spec no longer has goes with its chip, as the
   // pivot's queries would fail on it. A sort on a measure under one column
   // value is positional, so it goes once any column chip is removed: its
   // indexes would point at other fields. With measures on rows the totals and
-  // value columns sort by the first measure, so a row chip removed before it
-  // retargets those sorts as well (see removeEphemeralMeasure).
+  // value columns sort by the first measure, so a measure removed from the
+  // rows retargets those sorts as well (see removeEphemeralMeasure). A row
+  // dimension does not: the sorts name column values and measures only.
   exploreState.pivot.sorting = exploreState.pivot.sorting.filter(
     (sort) =>
       pivotHasSortField(sort.id, exploreState.pivot) &&
       !(columnRemoved && isMinimizedAccessor(sort.id)) &&
-      !(rowRemoved && sortsByMeasurePosition(sort.id, wasOnRows)),
+      !(rowMeasureRemoved && sortsByMeasurePosition(sort.id, true)),
   );
 
   if (exploreState.allDimensionsVisible) {
