@@ -95,7 +95,8 @@ export function canSortPivotBy(
     | "measureNames"
     | "isFlat"
     | "measuresOnRows"
-  >,
+  > &
+    Partial<Pick<PivotDataStoreConfig, "time" | "ephemeralMeasures">>,
 ): boolean {
   const { rowDimensionNames, colDimensionNames, measureNames, isFlat } = config;
   if (measureNames.includes(sortId)) return true;
@@ -124,7 +125,34 @@ export function canSortPivotBy(
   const measureIndex = Number(sortId.slice(sortId.lastIndexOf("m") + 1));
   return (
     columnIndexes.every((index) => index < colDimensionNames.length) &&
-    measureIndex < measureSlots
+    measureIndex < measureSlots &&
+    !needsFilteredAdHocBase(config, columnIndexes, measureNames[measureIndex])
+  );
+}
+
+/**
+ * Whether a sort under a column value would query an ad hoc measure's
+ * comparison under a dimension filter. The comparison needs its base
+ * expression in the same query, and the runtime takes a measure filter only
+ * with a single measure, so the sort cannot run (see getSortFilteredMeasureBody).
+ * A time column narrows the time range instead, which allows both measures.
+ */
+function needsFilteredAdHocBase(
+  config: Pick<PivotDataStoreConfig, "colDimensionNames"> &
+    Partial<Pick<PivotDataStoreConfig, "time" | "ephemeralMeasures">>,
+  columnIndexes: number[],
+  measureName: string | undefined,
+): boolean {
+  const base = measureName && stripComparisonSuffix(measureName);
+  if (!base || base === measureName) return false;
+  if (!config.ephemeralMeasures?.some((def) => def.name === base)) {
+    return false;
+  }
+  const timeDimension = config.time?.timeDimension;
+  return columnIndexes.some(
+    (index) =>
+      !timeDimension ||
+      !config.colDimensionNames[index].startsWith(`${timeDimension}_rill_`),
   );
 }
 

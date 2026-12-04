@@ -741,6 +741,19 @@ export function getSortFilteredMeasureBody(
     isMeasureSortAccessor = measureBody.some((m) => m.name === sortAccessor);
     if (isMeasureSortAccessor && sortAccessor) {
       sortFilteredMeasureBody = [{ name: sortAccessor, filter: measureWhere }];
+      // A comparison resolves its base measure from the metrics view or from
+      // the same query, so an ad hoc base has to come along. Without a measure
+      // filter (a time column narrows the time range) the query can hold both;
+      // canSortPivotBy rules out the filtered case.
+      const suffix = [COMPARISON_DELTA, COMPARISON_PERCENT].find((suffix) =>
+        sortAccessor?.endsWith(suffix),
+      );
+      if (!measureWhere && suffix) {
+        sortFilteredMeasureBody = [
+          { name: sortAccessor.slice(0, -suffix.length) },
+          { name: sortAccessor },
+        ];
+      }
     }
   }
 

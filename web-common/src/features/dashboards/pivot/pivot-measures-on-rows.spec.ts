@@ -7,7 +7,10 @@ import {
 import { buildExpandKey } from "@rilldata/web-common/features/dashboards/pivot/pivot-expand-keys";
 import { createPivotBaseQueryPlan } from "@rilldata/web-common/features/dashboards/pivot/pivot-query-plan";
 import { pivotHasMeasuresOnRows } from "@rilldata/web-common/features/dashboards/pivot/pivot-row-levels";
-import { toTableSorting } from "@rilldata/web-common/features/dashboards/pivot/pivot-sorting";
+import {
+  canSortPivotBy,
+  toTableSorting,
+} from "@rilldata/web-common/features/dashboards/pivot/pivot-sorting";
 import { getMeasureRows } from "@rilldata/web-common/features/dashboards/pivot/pivot-table-transformations";
 import {
   canEnablePivotComparison,
@@ -400,6 +403,79 @@ describe("measures on rows", () => {
       expect(
         getSortForAccessor("country", sorted, COLUMN_AXES).sortPivotBy,
       ).toEqual([{ desc: false, name: "country" }]);
+    });
+  });
+
+  describe("a comparison sort of an ad hoc first measure", () => {
+    // Explore puts a new ad hoc measure first, with its comparison companions,
+    // and every value column with measures on rows sorts by the first measure
+    const delta = `profit${COMPARISON_DELTA}`;
+    const adHocConfig = (colDimension: string) =>
+      config({
+        measureNames: [
+          "profit",
+          delta,
+          `profit${COMPARISON_PERCENT}`,
+          "revenue",
+          `revenue${COMPARISON_DELTA}`,
+          `revenue${COMPARISON_PERCENT}`,
+        ],
+        colDimensionNames: [colDimension],
+        enableComparison: true,
+        ephemeralMeasures: [
+          { name: "profit", displayName: "Profit", expression: "revenue" },
+        ],
+        pivot: {
+          ...config().pivot,
+          enableComparison: true,
+          sorting: [{ id: "c0v1m1", desc: true }],
+        },
+      });
+
+    it("queries the ad hoc base with its comparison under a time column", () => {
+      const plan = createPivotBaseQueryPlan(
+        adHocConfig("ts_rill_TIME_GRAIN_MONTH"),
+        COLUMN_AXES,
+      );
+      expect(plan.sortPivotBy).toEqual([{ desc: true, name: delta }]);
+      // The time column narrows the time range, not the measure
+      expect(plan.timeRange.start).toBe(MONTHS[1]);
+      expect(plan.sortFilteredMeasureBody).toEqual([
+        { name: "profit" },
+        { name: delta },
+      ]);
+    });
+
+    it("cannot sort under a dimension column, whose filter allows one measure", () => {
+      const adHoc = adHocConfig("category");
+      expect(canSortPivotBy("c0v1m1", adHoc)).toBe(false);
+      // A spec measure's comparison resolves from the metrics view
+      expect(
+        canSortPivotBy("c0v1m1", { ...adHoc, ephemeralMeasures: [] }),
+      ).toBe(true);
+      expect(
+        createPivotBaseQueryPlan(adHoc, { category: ["a", "b"] }).sortPivotBy,
+      ).toEqual([]);
+
+      // The Δ column offers no sort, the value column does
+      const totals: PivotDataRow = { c0v0m0: 1, c0v0m1: 1, c0v0m2: 1 };
+      const leaves = getColumnDefForPivot(
+        adHoc,
+        { category: ["a"] },
+        totals,
+      ).flatMap(function leavesOf(
+        def: ColumnDef<PivotDataRow>,
+      ): ColumnDef<PivotDataRow>[] {
+        return "columns" in def && def.columns
+          ? def.columns.flatMap(leavesOf)
+          : [def];
+      });
+      const sortable = (key: string) =>
+        leaves.find(
+          (leaf) => (leaf as { accessorKey?: string }).accessorKey === key,
+        )?.enableSorting;
+      expect(sortable("c0v0m0")).toBeUndefined();
+      expect(sortable("c0v0m1")).toBe(false);
     });
   });
 
