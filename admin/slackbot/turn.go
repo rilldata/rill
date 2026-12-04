@@ -177,11 +177,7 @@ func (t *turn) run(ctx context.Context) error {
 // If explore is set, the answer is limited to that explore dashboard.
 // The ID of the conversation is updated once it is known.
 func (t *turn) answer(ctx context.Context, org *database.Organization, user *database.User, proj *database.Project, explore, text string, conversationID *string) error {
-	urls := t.bot.admin.URLs
-	if org.CustomDomain != "" {
-		urls = urls.WithCustomDomain(org.CustomDomain)
-	}
-	projectURL := urls.Project(org.Name, proj.Name)
+	projectURL := t.bot.admin.URLs.WithCustomDomain(org.CustomDomain).Project(org.Name, proj.Name)
 	projectRef := fmt.Sprintf("<%s|%s>", projectURL, escapeMrkdwn(proj.Name))
 
 	// Check that the project can answer before replying in the thread, so that problems are only shown to the user who asked.

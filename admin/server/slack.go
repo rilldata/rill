@@ -282,12 +282,9 @@ func (s *Server) slackOAuthCallback(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Return to the organization's Slack settings page, on its custom domain if it has one.
-	urls := s.admin.URLs
-	if org.CustomDomain != "" {
-		urls = urls.WithCustomDomain(org.CustomDomain)
-	}
+	settingsURL := s.admin.URLs.WithCustomDomain(org.CustomDomain).Organization(org.Name) + "/-/settings/slack"
 	redirect := func(key, value string) {
-		u, err := url.Parse(urls.Organization(org.Name) + "/-/settings/slack")
+		u, err := url.Parse(settingsURL)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
