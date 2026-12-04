@@ -1,7 +1,18 @@
-import { createAndExpression } from "@rilldata/web-common/features/dashboards/stores/filter-utils";
+import {
+  createAndExpression,
+  createInExpression,
+} from "@rilldata/web-common/features/dashboards/stores/filter-utils";
 import { describe, expect, it } from "vitest";
-import { sliceColumnAxesDataForDef } from "./pivot-infinite-scroll";
-import type { PivotDataRow, PivotDataStoreConfig } from "./types";
+import {
+  getColumnFiltersForPage,
+  sliceColumnAxesDataForDef,
+} from "./pivot-infinite-scroll";
+import {
+  COMPARISON_DELTA,
+  COMPARISON_PERCENT,
+  type PivotDataRow,
+  type PivotDataStoreConfig,
+} from "./types";
 
 function getConfig(measureNames: string[]): PivotDataStoreConfig {
   return {
@@ -75,5 +86,57 @@ describe("sliceColumnAxesDataForDef", () => {
     expect(result.axes.domain).toEqual(domains);
     expect(result.shownColumns).toBe(30);
     expect(result.totalColumns).toBe(30);
+  });
+});
+
+describe("column paging with measures on rows", () => {
+  const measures = ["impressions", "clicks", "spend", "ctr", "cpm"];
+  const config: PivotDataStoreConfig = {
+    ...getConfig(measures),
+    measuresOnRows: true,
+  };
+
+  it("pages the column values, which every measure row shares", () => {
+    // The totals row has a cell per measure under each of the 12 values, but
+    // the measure rows share one column per value, so all 12 fit on the page.
+    const months = Array.from({ length: 12 }, (_, i) => `month-${i}`);
+    const totalsRow = getTotalsRow(12, measures.length);
+
+    const result = sliceColumnAxesDataForDef(
+      config,
+      { domain: months },
+      totalsRow,
+    );
+    expect(result.axes.domain).toEqual(months);
+    expect(result.shownColumns).toBe(12);
+    expect(result.totalColumns).toBe(12);
+
+    // The cell query asks for the same columns
+    expect(
+      getColumnFiltersForPage(config, { domain: months }, totalsRow).filters,
+    ).toEqual([createInExpression("domain", months)]);
+  });
+
+  it("counts a column per value slot while comparing", () => {
+    const comparing: PivotDataStoreConfig = {
+      ...config,
+      enableComparison: true,
+      measureNames: measures.flatMap((name) => [
+        name,
+        `${name}${COMPARISON_DELTA}`,
+        `${name}${COMPARISON_PERCENT}`,
+      ]),
+    };
+    const values = Array.from({ length: 60 }, (_, i) => `domain-${i}`);
+
+    // A page holds 150 leaf columns while comparing: 50 values of 3 slots
+    const result = sliceColumnAxesDataForDef(
+      comparing,
+      { domain: values },
+      getTotalsRow(60, comparing.measureNames.length),
+    );
+    expect(result.axes.domain).toEqual(values.slice(0, 50));
+    expect(result.shownColumns).toBe(150);
+    expect(result.totalColumns).toBe(180);
   });
 });

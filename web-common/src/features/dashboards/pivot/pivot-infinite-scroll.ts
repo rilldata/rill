@@ -5,6 +5,10 @@ import type {
 } from "@rilldata/web-common/features/dashboards/pivot/types";
 import { createInExpression } from "@rilldata/web-common/features/dashboards/stores/filter-utils";
 import {
+  getRowMeasureSlotAccessor,
+  hasMeasuresOnRows,
+} from "./pivot-row-levels";
+import {
   extractNumbers,
   getTimeFilterSpanningValues,
   isTimeDimension,
@@ -24,6 +28,12 @@ function getColumnsPerPage(config: PivotDataStoreConfig) {
     : NUM_COLUMNS_PER_PAGE;
 }
 
+/**
+ * The leaf columns of the totals row, in column order. The totals row has a
+ * cell per measure under each column value; with measures on rows those
+ * measures share one column per value slot (see pivot-row-levels.ts), so the
+ * page counts those columns rather than the cells.
+ */
 function getSortedColumnKeys(
   config: PivotDataStoreConfig,
   totalsRow: PivotDataRow,
@@ -31,9 +41,16 @@ function getSortedColumnKeys(
   const { measureNames, rowDimensionNames } = config;
 
   const allColumnKeys = totalsRow ? Object.keys(totalsRow) : [];
-  const colHeaderKeys = allColumnKeys.filter(
+  let colHeaderKeys = allColumnKeys.filter(
     (key) => !(measureNames.includes(key) || rowDimensionNames[0] === key),
   );
+  if (hasMeasuresOnRows(config)) {
+    colHeaderKeys = [
+      ...new Set(
+        colHeaderKeys.map((key) => getRowMeasureSlotAccessor(config, key)),
+      ),
+    ];
+  }
   return sortAcessors(colHeaderKeys);
 }
 
