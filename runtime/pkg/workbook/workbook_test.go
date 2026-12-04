@@ -1834,6 +1834,46 @@ func TestWriteSparklineBudget(t *testing.T) {
 	require.Equal(t, maxSparklines, strings.Count(sheetXML(t, buf.Bytes(), "sheet1.xml"), "<x14:sparkline>"))
 }
 
+// TestWriteNumberFormatBudget checks that values with number formats past the cap on distinct formats get none,
+// rather than a style each: excelize registers a style by looking through the earlier ones.
+func TestWriteNumberFormatBudget(t *testing.T) {
+	const rows = 3 * maxNumberFormats
+	ds := &runtimev1.WorkbookDataSheet{
+		Id:      "formats",
+		Title:   "Formats",
+		Columns: []*runtimev1.WorkbookColumn{{Name: "value", Type: runtimev1.WorkbookColumnType_WORKBOOK_COLUMN_TYPE_NUMBER}},
+	}
+	for i := range rows {
+		ds.Rows = append(ds.Rows, row(t, float64(i)))
+		ds.RowNumberFormats = append(ds.RowNumberFormats, fmt.Sprintf(`0.00" u%d"`, i))
+	}
+	req := testRequest(t)
+	req.DataSheets = append(req.DataSheets, ds)
+	var buf bytes.Buffer
+	require.NoError(t, Write(t.Context(), &buf, req))
+	f, err := excelize.OpenReader(bytes.NewReader(buf.Bytes()))
+	require.NoError(t, err)
+	defer f.Close()
+
+	styles := map[int]bool{}
+	for i := range rows {
+		style, err := f.GetCellStyle("Data - Formats", fmt.Sprintf("A%d", i+2))
+		require.NoError(t, err)
+		styles[style] = true
+	}
+	require.LessOrEqual(t, len(styles), maxNumberFormats)
+	// The first rows keep their formats; the last are left without one.
+	first, err := f.GetCellStyle("Data - Formats", "A2")
+	require.NoError(t, err)
+	style, err := f.GetStyle(first)
+	require.NoError(t, err)
+	require.NotNil(t, style.CustomNumFmt)
+	require.Equal(t, `0.00" u0"`, *style.CustomNumFmt)
+	last, err := f.GetCellStyle("Data - Formats", fmt.Sprintf("A%d", rows+1))
+	require.NoError(t, err)
+	require.Zero(t, last)
+}
+
 // TestWriteContext checks that Write stops once its context is done.
 func TestWriteContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())

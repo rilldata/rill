@@ -58,6 +58,10 @@ const (
 	// Merged ranges across the dashboard sheets: excelize compares every pair of a sheet's ranges when it saves the sheet.
 	// Ranges past the cap are left unmerged, and the sheet says so.
 	maxDashboardMerges = 10_000
+	// Distinct number formats, the defaults included: excelize looks each new style up among the workbook's existing ones,
+	// and every format gets a style for each place it's used (data cells, totals, KPIs, previews),
+	// so a request's styles would otherwise cost quadratic time. Values with formats past the cap get no number format.
+	maxNumberFormats = 1_000
 	// KPI sparklines: excelize adds each one by re-encoding the sheet's earlier ones. KPIs past the cap get no sparkline.
 	maxSparklines = 200
 	// Previews of data sheets in table and text blocks: each links to its data sheet,
