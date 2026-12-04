@@ -1,3 +1,8 @@
+import type { PivotSpec } from "@rilldata/web-common/features/canvas/components/pivot";
+import { sortingFromSpec } from "@rilldata/web-common/features/canvas/components/pivot/field-config";
+import { pivotChipsFromSpec } from "@rilldata/web-common/features/canvas/components/pivot/util";
+import { getPivotConfig } from "@rilldata/web-common/features/dashboards/pivot/pivot-data-config";
+import type { StateManagers } from "@rilldata/web-common/features/dashboards/state-managers/state-managers";
 import { getColumnDefForPivot } from "@rilldata/web-common/features/dashboards/pivot/pivot-column-definition";
 import {
   PIVOT_ROW_HEADER_KEY,
@@ -12,7 +17,6 @@ import {
 } from "@rilldata/web-common/features/dashboards/pivot/pivot-data-assembly";
 import { sliceColumnAxesDataForDef } from "@rilldata/web-common/features/dashboards/pivot/pivot-infinite-scroll";
 import { createPivotBaseQueryPlan } from "@rilldata/web-common/features/dashboards/pivot/pivot-query-plan";
-import { pivotHasMeasuresOnRows } from "@rilldata/web-common/features/dashboards/pivot/pivot-row-levels";
 import {
   canSortPivotBy,
   toTableSorting,
@@ -26,7 +30,6 @@ import {
   getSortForAccessor,
   placePivotColumns,
   placePivotRows,
-  splitPivotChips,
 } from "@rilldata/web-common/features/dashboards/pivot/pivot-utils";
 import {
   COMPARISON_DELTA,
@@ -45,7 +48,9 @@ import {
   AD_BIDS_IMPRESSIONS_MEASURE,
   AD_BIDS_METRICS_3_MEASURES_DIMENSIONS,
   AD_BIDS_PUBLISHER_DIMENSION,
+  AD_BIDS_TIME_RANGE_SUMMARY,
 } from "@rilldata/web-common/features/dashboards/stores/test-data/data";
+import { getInitExploreStateForTest } from "@rilldata/web-common/features/dashboards/stores/test-data/helpers";
 import { convertPartialExploreStateToUrlParams } from "@rilldata/web-common/features/dashboards/url-state/convert-partial-explore-state-to-url-params";
 import { convertURLSearchParamsToExploreState } from "@rilldata/web-common/features/dashboards/url-state/convertURLSearchParamsToExploreState";
 import { DashboardState_ActivePage } from "@rilldata/web-common/proto/gen/rill/ui/v1/dashboard_pb";
@@ -54,6 +59,7 @@ import type {
   V1Expression,
 } from "@rilldata/web-common/runtime-client";
 import type { ColumnDef } from "tanstack-table-8-svelte-5";
+import { get, readable } from "svelte/store";
 import { describe, expect, it } from "vitest";
 
 const ALL_MEASURES: MetricsViewSpecMeasure[] = [
@@ -584,20 +590,27 @@ describe("measures on rows", () => {
   });
 
   describe("a row-dimension sort through Explore links", () => {
-    // The pivot a canvas `measures_on: rows` pivot carries to Explore with
-    // "Go to Explore": its YAML's `sort_by` names the row dimension.
-    const canvasPivot: PivotState = {
-      ...config().pivot,
-      rows: [
-        dimension(AD_BIDS_PUBLISHER_DIMENSION),
-        measure(AD_BIDS_IMPRESSIONS_MEASURE),
-        measure(AD_BIDS_BID_PRICE_MEASURE),
-      ],
-      columns: [dimension(AD_BIDS_DOMAIN_DIMENSION)],
-      sorting: [{ id: AD_BIDS_PUBLISHER_DIMENSION, desc: false }],
+    // A canvas pivot with measures on rows, sorted by its row dimension
+    const spec: PivotSpec = {
+      metrics_view: "AdBids_metrics",
+      measures: [AD_BIDS_IMPRESSIONS_MEASURE, AD_BIDS_BID_PRICE_MEASURE],
+      row_dimensions: [AD_BIDS_PUBLISHER_DIMENSION],
+      col_dimensions: [AD_BIDS_DOMAIN_DIMENSION],
+      measures_on: "rows",
+      sort_by: AD_BIDS_PUBLISHER_DIMENSION,
+      sort_dir: "asc",
     };
 
-    it("keeps the sort in the URL and sorts the row header by it", () => {
+    it("sorts the Explore table that Go to Explore opens by it", () => {
+      // The pivot state the canvas seeds from its YAML (see
+      // CanvasPivotDisplay), which "Go to Explore" carries as is
+      const canvasPivot: PivotState = {
+        ...config().pivot,
+        ...pivotChipsFromSpec(spec, AD_BIDS_METRICS_3_MEASURES_DIMENSIONS),
+        sorting: sortingFromSpec(spec, (name) =>
+          (spec.measures as string[]).includes(name),
+        ),
+      };
       const searchParams = convertPartialExploreStateToUrlParams(
         AD_BIDS_EXPLORE_INIT,
         AD_BIDS_METRICS_3_MEASURES_DIMENSIONS,
@@ -614,30 +627,45 @@ describe("measures on rows", () => {
           AD_BIDS_EXPLORE_INIT,
         );
       expect(errors).toEqual([]);
-      const pivot = partialExploreState.pivot as PivotState;
-      expect(pivot.rows.map((chip) => chip.id)).toEqual(
-        canvasPivot.rows.map((chip) => chip.id),
-      );
-      expect(pivot.sorting).toEqual(canvasPivot.sorting);
 
-      // The config Explore builds from the state (see getPivotConfig)
-      const rows = splitPivotChips(pivot.rows);
-      const exploreConfig = config({
-        measureNames: rows.measure.map((chip) => chip.id),
-        rowDimensionNames: rows.dimension.map((chip) => chip.id),
-        colDimensionNames: [AD_BIDS_DOMAIN_DIMENSION],
-        measuresOnRows: pivotHasMeasuresOnRows(pivot),
-        pivot,
-      });
+      // The config Explore builds from its state
+      const exploreState = {
+        ...getInitExploreStateForTest(
+          AD_BIDS_METRICS_3_MEASURES_DIMENSIONS,
+          AD_BIDS_EXPLORE_INIT,
+          AD_BIDS_TIME_RANGE_SUMMARY,
+        ),
+        ...partialExploreState,
+      };
+      const exploreConfig = get(
+        getPivotConfig({
+          validSpecStore: readable({
+            data: {
+              metricsView: AD_BIDS_METRICS_3_MEASURES_DIMENSIONS,
+              explore: AD_BIDS_EXPLORE_INIT,
+            },
+          }),
+          timeRangeSummaryStore: readable({
+            isFetching: false,
+            data: AD_BIDS_TIME_RANGE_SUMMARY,
+          }),
+          dashboardStore: readable(exploreState),
+        } as unknown as StateManagers),
+      );
+      expect(exploreConfig.measuresOnRows).toBe(true);
+      expect(exploreConfig.rowDimensionNames).toEqual([
+        AD_BIDS_PUBLISHER_DIMENSION,
+      ]);
+
+      // The rows' query sorts by the publisher, and the header shows it
       expect(
         createPivotBaseQueryPlan(exploreConfig, {
           [AD_BIDS_DOMAIN_DIMENSION]: ["google.com"],
         }).sortPivotBy,
       ).toEqual([{ desc: false, name: AD_BIDS_PUBLISHER_DIMENSION }]);
-      // The header shows the sort's arrow
-      expect(toTableSorting(pivot.sorting, exploreConfig)).toEqual([
-        { id: PIVOT_ROW_HEADER_KEY, desc: false },
-      ]);
+      expect(
+        toTableSorting(exploreConfig.pivot.sorting, exploreConfig),
+      ).toEqual([{ id: PIVOT_ROW_HEADER_KEY, desc: false }]);
     });
   });
 
