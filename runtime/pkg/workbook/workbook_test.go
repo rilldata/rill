@@ -504,7 +504,7 @@ func TestWriteTablePreviewLayout(t *testing.T) {
 }
 
 // TestWriteConditionalFormatCost checks that conditional formats cost their data sheet's cells once, however many formats and previews there are,
-// and that the rules repeated on table previews are capped without leaving any data sheet's first preview out.
+// and that the formats repeated on table previews are capped.
 func TestWriteConditionalFormatCost(t *testing.T) {
 	// scaledRequest adds a data sheet of rows rows with formats color scales over its two number columns,
 	// and previews it with tables table blocks on the "Overview" sheet.
@@ -625,6 +625,7 @@ func TestWriteConditionalFormatCost(t *testing.T) {
 		require.Equal(t, 1+200+200, strings.Count(sheetXML(t, buf.Bytes(), "sheet1.xml"), "<conditionalFormatting "))
 		overview := sheetXML(t, buf.Bytes(), "sheet2.xml")
 		require.Equal(t, 200+300, strings.Count(overview, "<conditionalFormatting "))
+		require.Equal(t, 2, strings.Count(overview, `tooltip="This preview leaves out its conditional formatting`))
 		// The data sheets keep all their formats.
 		require.Equal(t, 400, strings.Count(sheetXML(t, buf.Bytes(), "sheet7.xml"), "<conditionalFormatting "))
 		require.Equal(t, 300, strings.Count(sheetXML(t, buf.Bytes(), "sheet8.xml"), "<conditionalFormatting "))
@@ -649,8 +650,8 @@ func TestWriteConditionalFormatCost(t *testing.T) {
 		}
 		require.Equal(t, []string{
 			"Full data: Data - A (3 rows), 2 more columns",
-			"Full data: Data - A (3 rows), 2 more columns; conditional formatting on the data sheet only",
-			"Full data: Data - A (3 rows), 2 more columns; conditional formatting on the data sheet only",
+			"Formatting omitted · Full data: Data - A (3 rows), 2 more columns",
+			"Formatting omitted · Full data: Data - A (3 rows), 2 more columns",
 			"Full data: Data - B (3 rows)",
 		}, links)
 		// B's preview shows its values with all of its rules, spanning B's numbers, added after those of A's preview above it.
@@ -669,6 +670,39 @@ func TestWriteConditionalFormatCost(t *testing.T) {
 		require.Less(t, strings.Index(overview, `sqref="`+aRange+`"`), strings.Index(overview, `sqref="`+bRange+`"`))
 	})
 
+	t.Run("narrow previews beyond the cap say so at the start of their links", func(t *testing.T) {
+		// A table shows the sheet's 600 formats, then a narrow leaderboard repeats the sheet twice side by side,
+		// where each link cell is cut off by the next one.
+		req := scaledRequest(t, 3, 600, 0)
+		req.DashboardSheets[1].Blocks = []*runtimev1.WorkbookBlock{
+			{Component: "table", Geometry: geo(0, 0, 600, 180), Content: &runtimev1.WorkbookBlock_Table{Table: &runtimev1.WorkbookTableBlock{DataSheetIds: []string{"scaled"}}}},
+			{Component: "leaderboard", Geometry: geo(0, 200, 600, 180), Content: &runtimev1.WorkbookBlock_Table{Table: &runtimev1.WorkbookTableBlock{DataSheetIds: []string{"scaled", "scaled"}}}},
+		}
+		var buf bytes.Buffer
+		require.NoError(t, Write(&buf, req))
+		overview := sheetXML(t, buf.Bytes(), "sheet2.xml")
+		require.Equal(t, 600, strings.Count(overview, "<conditionalFormatting "))
+		require.Equal(t, 2, strings.Count(overview, `tooltip="This preview leaves out its conditional formatting: the table previews of a workbook hold at most 1000 conditional formats. The data sheet has all of them."`))
+
+		f, err := excelize.OpenReader(bytes.NewReader(buf.Bytes()))
+		require.NoError(t, err)
+		defer f.Close()
+		rows, err := f.GetRows("Overview")
+		require.NoError(t, err)
+		// The leaderboard's previews, each four grid columns wide with a gap column between them, keep their values and links.
+		var header int
+		for i, r := range rows {
+			if len(r) > 5 && r[0] == "label" && r[5] == "label" {
+				header = i
+			}
+		}
+		require.NotZero(t, header)
+		require.Equal(t, []string{"label", "", "up", "", "", "label", "", "up"}, rows[header][:8])
+		require.Equal(t, []string{"x", "", "0", "", "", "x", "", "0"}, rows[header+1][:8])
+		require.Equal(t, []string{"x", "", "2", "", "", "x", "", "2"}, rows[header+3][:8])
+		link := "Formatting omitted · Full data: Data - Scaled (3 rows), 1 more column"
+		require.Equal(t, []string{link, "", "", "", "", link}, rows[header+4][:6])
+	})
 }
 
 func TestWriteTotalsAndRowFormats(t *testing.T) {
