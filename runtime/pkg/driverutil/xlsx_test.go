@@ -78,6 +78,38 @@ func TestWriteXLSXConditionalFormats(t *testing.T) {
 		}
 	})
 
+	t.Run("adjacent columns are one range", func(t *testing.T) {
+		// A pivot of one measure over three values: the measure's columns are adjacent, and a format over them is one range.
+		// With two measures, the first measure's columns aren't, and a format over them has a range per column.
+		rule := &runtimev1.ExportConditionalFormat{Format: &runtimev1.ExportConditionalFormat_CellRule{CellRule: &runtimev1.ExportCellRule{
+			Operator:  runtimev1.ExportCellRuleOperator_EXPORT_CELL_RULE_OPERATOR_GREATER_THAN,
+			Value:     3,
+			FillColor: "#c6efce",
+		}}}
+		formats := []driverutil.XLSXConditionalFormat{
+			{Column: 1, Stride: 1, Format: scale},
+			{Column: 1, Stride: 1, Format: rule},
+			{Column: 1, Stride: 2, Format: scale},
+		}
+		file, _ := export(t, "SELECT 'a' AS dim, 1 AS m0, 2 AS m1, 5 AS m2 UNION ALL SELECT 'b', 4, 8, 6", formats)
+		f, err := excelize.OpenReader(bytes.NewReader(file))
+		require.NoError(t, err)
+		defer f.Close()
+		cfs, err := f.GetConditionalFormats("Sheet1")
+		require.NoError(t, err)
+		require.Len(t, cfs, 2)
+		// The rules keep their order, and their ends span all of their columns.
+		require.Len(t, cfs["B2:D3"], 2)
+		require.Equal(t, "2_color_scale", cfs["B2:D3"][0].Type)
+		require.Equal(t, "1", cfs["B2:D3"][0].MinValue)
+		require.Equal(t, "8", cfs["B2:D3"][0].MaxValue)
+		require.Equal(t, "formula", cfs["B2:D3"][1].Type)
+		require.Equal(t, "AND(ISNUMBER(B2),B2>3)", cfs["B2:D3"][1].Criteria)
+		require.Len(t, cfs["B2:B3 D2:D3"], 1)
+		require.Equal(t, "1", cfs["B2:B3 D2:D3"][0].MinValue)
+		require.Equal(t, "6", cfs["B2:B3 D2:D3"][0].MaxValue)
+	})
+
 	t.Run("a stride past the last column applies to the first column only", func(t *testing.T) {
 		formats := []driverutil.XLSXConditionalFormat{{Column: 1, Stride: math.MaxInt, Format: scale}}
 		for _, c := range []struct {
