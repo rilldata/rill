@@ -49,6 +49,7 @@ import {
 import { pivotHasMeasuresOnRows } from "../pivot/pivot-row-levels";
 import {
   isMinimizedAccessor,
+  isSortOnChip,
   pivotHasSortField,
   sortsByMeasurePosition,
 } from "../pivot/pivot-sorting";
@@ -445,8 +446,7 @@ const metricsViewReducers = {
 
       if (exploreState.pivot.sorting.length) {
         const accessor = exploreState.pivot.sorting[0].id;
-        const anchorDimension = dimensions?.[0]?.id;
-        if (accessor !== anchorDimension) {
+        if (!isSortOnChip(accessor, dimensions?.[0])) {
           exploreState.pivot.sorting = [];
         }
       }
@@ -476,11 +476,8 @@ const metricsViewReducers = {
           if (!validAccessors.includes(accessor)) {
             exploreState.pivot.sorting = [];
           }
-        } else {
-          const anchorDimension = rows?.[0]?.id;
-          if (accessor !== anchorDimension) {
-            exploreState.pivot.sorting = [];
-          }
+        } else if (!isSortOnChip(accessor, rows?.[0])) {
+          exploreState.pivot.sorting = [];
         }
       }
       exploreState.pivot.rows = rows;
@@ -527,8 +524,9 @@ const metricsViewReducers = {
   /**
    * Moves the measures between the columns and the rows. On rows they are the
    * innermost row level, after the row dimensions (see pivot-row-levels.ts).
-   * The sort is reset, since its keys differ between the layouts; the
-   * expanded rows stay, since they only name row dimensions.
+   * A sort on the first row dimension stays, since it names the same column
+   * in both layouts; any other sort is reset, since its keys differ between
+   * the layouts. The expanded rows stay, since they only name row dimensions.
    */
   setPivotMeasuresOnRows(name: string, onRows: boolean) {
     updateMetricsExplorerByName(name, (exploreState) => {
@@ -544,7 +542,9 @@ const metricsViewReducers = {
         ...exploreState.pivot,
         rows: onRows ? [...rowDimensions, ...measures] : rowDimensions,
         columns: onRows ? columnDimensions : [...columnDimensions, ...measures],
-        sorting: [],
+        sorting: exploreState.pivot.sorting.filter((sort) =>
+          isSortOnChip(sort.id, rowDimensions[0]),
+        ),
         rowPage: 1,
         activeCell: null,
       };

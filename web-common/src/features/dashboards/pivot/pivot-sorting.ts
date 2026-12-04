@@ -4,6 +4,7 @@ import { pivotHasMeasuresOnRows } from "./pivot-row-levels";
 import {
   COMPARISON_DELTA,
   COMPARISON_PERCENT,
+  type PivotChipData,
   PivotChipType,
   type PivotDataStoreConfig,
   type PivotState,
@@ -35,6 +36,21 @@ export function sortsByMeasurePosition(
   return (
     isMinimizedAccessor(sortId) ||
     (measuresOnRows && sortId.startsWith(PIVOT_ROW_TOTAL_KEY))
+  );
+}
+
+/**
+ * Whether a sort is on a row or column chip's column. A time chip's id is
+ * its grain, while its column, and so its sort, is `<time>_rill_<grain>`.
+ */
+export function isSortOnChip(
+  sortId: string,
+  chip: PivotChipData | undefined,
+): boolean {
+  if (!chip) return false;
+  if (sortId === chip.id) return true;
+  return (
+    chip.type === PivotChipType.Time && sortId.endsWith(`_rill_${chip.id}`)
   );
 }
 
