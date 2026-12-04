@@ -36,11 +36,13 @@ describe("mergeFilterParams", () => {
       expr: createAndExpression([]),
       inList: [],
       advanced: false,
+      errors: [],
     });
     expect(mergeFilterParams(new URLSearchParams("mv1=&mv2="))).toEqual({
       expr: createAndExpression([]),
       inList: [],
       advanced: false,
+      errors: [],
     });
   });
 

@@ -9,7 +9,11 @@ type UrlParamsStoreEvents = {
 };
 
 export interface UrlParamsStore {
-  setUrlParams(urlParams: URLSearchParams): void;
+  /**
+   * Applies the params to the store.
+   * Invalid params are dropped and returned as errors, never applied.
+   */
+  setUrlParams(urlParams: URLSearchParams): Error[];
   applyFilterToParams(urlParams: URLSearchParams): void;
   ready: boolean;
 
@@ -30,10 +34,20 @@ type UrlParamsChangeTrackerEvents = {
    */
   "internal-change": URLSearchParams;
   /**
-   * Fired when
+   * Fired when `searchParams` changes, either from `setUrlParams` or from an internal change.
    */
   change: URLSearchParams;
 };
+
+/**
+ * Returned by `UrlParamsChangeTracker.setUrlParams` while the store is not ready.
+ * The params are queued and applied once it is, so this is not a problem with the params themselves.
+ */
+export class UrlParamsNotReadyError extends Error {
+  public constructor() {
+    super("The params are queued until the store is ready.");
+  }
+}
 
 /**
  * A class that tracks URL search params that splits into multiple stores but backed by a single class.
@@ -46,6 +60,11 @@ export class UrlParamsChangeTracker {
    * Source of truth for the underlying class's state.
    */
   public searchParams = $state<URLSearchParams | undefined>();
+  /**
+   * Errors from parsing `searchParams`.
+   * Kept with the params they belong to, so that unchanged params return them without parsing again.
+   */
+  public errors = $state<Error[]>([]);
 
   private pendingParams: URLSearchParams | undefined = undefined;
 
@@ -61,19 +80,20 @@ export class UrlParamsChangeTracker {
   /**
    * Called by external sources like navigation to sync the search params.
    * Calls `setUrlParams` on the store class.
+   * Returns the errors for the params, or a `UrlParamsNotReadyError` when they are queued.
    */
-  public setUrlParams(urlParams: URLSearchParams) {
+  public setUrlParams(urlParams: URLSearchParams): Error[] {
     if (!this.store.ready) {
       this.pendingParams = urlParams;
-      return;
+      return [new UrlParamsNotReadyError()];
     }
 
     let expandedUrlParams: URLSearchParams;
     try {
       expandedUrlParams = expandCompressedParams(urlParams);
-    } catch {
-      // If we fail to decompress, do not throw here.
-      return;
+    } catch (e) {
+      // Not saved in `errors`: `searchParams` is unchanged and the saved errors belong to it.
+      return [new Error("Selected state is invalid: " + (e as Error).message)];
     }
 
     // Normalized before the comparison: a url that differs from the current params only in what
@@ -81,11 +101,14 @@ export class UrlParamsChangeTracker {
     const relevantParams = this.store.normalizeParams(
       copySubsetParams(expandedUrlParams, this.store.paramKeys),
     );
-    if (this.searchParams?.toString() === relevantParams.toString()) return;
+    if (this.searchParams?.toString() === relevantParams.toString()) {
+      return this.errors;
+    }
 
     this.searchParams = relevantParams;
-    this.store.setUrlParams(this.searchParams);
+    this.errors = this.store.setUrlParams(this.searchParams);
     this.events.emit("change", this.searchParams);
+    return this.errors;
   }
 
   /**
@@ -136,7 +159,7 @@ export class UrlParamsChangeTracker {
    * Parses the current params again once the store is ready after a change in its dependencies.
    * Goes around `setUrlParams` since the params themselves have not changed.
    * Parts the store can no longer represent, like a filter on a dropped dimension, are removed,
-   * and `stateChanged` reports the removal.
+   * reported in `errors`, and `stateChanged` reports the removal.
    */
   private reapplyCurrentParams() {
     if (!this.searchParams) return;
@@ -144,7 +167,7 @@ export class UrlParamsChangeTracker {
     this.searchParams = this.store.normalizeParams(
       copySubsetParams(this.searchParams, this.store.paramKeys),
     );
-    this.store.setUrlParams(this.searchParams);
+    this.errors = this.store.setUrlParams(this.searchParams);
     this.stateChanged();
   }
 
@@ -154,6 +177,8 @@ export class UrlParamsChangeTracker {
 
     if (this.searchParams?.toString() === urlParams.toString()) return;
     this.searchParams = urlParams;
+    // The params now come from the store's state, so they are valid.
+    this.errors = [];
     this.events.emit("internal-change", this.searchParams);
     this.events.emit("change", this.searchParams);
   }

@@ -6,12 +6,10 @@ import {
   getExploreFieldNames,
 } from "@rilldata/web-common/features/dashboards/stores/validate-and-clean-explore-state";
 import type { ExploreState } from "@rilldata/web-common/features/dashboards/stores/explore-state";
-import { getTimeControlState } from "@rilldata/web-common/features/dashboards/time-controls/time-control-store";
 import { getValidComparisonOption } from "@rilldata/web-common/features/dashboards/time-controls/time-range-store";
 import { convertPartialExploreStateToUrlParams } from "@rilldata/web-common/features/dashboards/url-state/convert-partial-explore-state-to-url-params";
 import { getExploreDefaultFilter } from "@rilldata/web-common/features/dashboards/url-state/getDefaultExplorePreset";
 import { ToLegacySortTypeMap } from "@rilldata/web-common/features/dashboards/url-state/legacyMappers";
-import { ExploreStateURLParams } from "@rilldata/web-common/features/dashboards/url-state/url-params";
 import { getExploreValidSpecQueryOptions } from "@rilldata/web-common/features/explores/selectors";
 import type { RuntimeClient } from "@rilldata/web-common/runtime-client/v2";
 import { arrayUnorderedEquals } from "@rilldata/web-common/lib/arrayUtils";
@@ -36,7 +34,50 @@ import {
   TokenToV1TimeGrain,
 } from "@rilldata/web-common/lib/time/new-grains";
 
-export function getExploreStateFromYAMLConfig(
+/**
+ * Url params for the fields the yaml config sets, used to fill in params other sources leave out.
+ */
+export function getExploreUrlParamsFromYAMLConfig(
+  metricsViewSpec: V1MetricsViewSpec,
+  exploreSpec: V1ExploreSpec,
+  timeRangeSummary: V1TimeRangeSummary | undefined,
+) {
+  return convertPartialExploreStateToUrlParams(
+    exploreSpec,
+    metricsViewSpec,
+    getExploreStateFromYAMLConfig(
+      metricsViewSpec,
+      exploreSpec,
+      timeRangeSummary,
+    ),
+  );
+}
+
+export function createUrlForExploreYAMLDefaultState(
+  client: RuntimeClient,
+  exploreNameStore: Readable<string>,
+) {
+  const validSpecQuery = createQuery(
+    getExploreValidSpecQueryOptions(client, exploreNameStore),
+  );
+  const timeRangeQuery = createQuery(
+    getMetricsViewTimeRangeFromExploreQueryOptions(client, exploreNameStore),
+  );
+
+  return derived(
+    [validSpecQuery, timeRangeQuery],
+    ([validSpecResp, timeRangeResp]) => {
+      const urlParams = getExploreUrlParamsFromYAMLConfig(
+        validSpecResp.data?.metricsViewSpec ?? {},
+        validSpecResp.data?.exploreSpec ?? {},
+        timeRangeResp.data?.timeRangeSummary,
+      );
+      return `?${urlParams.toString()}`;
+    },
+  );
+}
+
+function getExploreStateFromYAMLConfig(
   metricsViewSpec: V1MetricsViewSpec,
   exploreSpec: V1ExploreSpec,
   timeRangeSummary: V1TimeRangeSummary | undefined,
@@ -62,81 +103,6 @@ export function getExploreStateFromYAMLConfig(
       exploreFields,
     ),
   };
-}
-
-/**
- * Url params for the fields the yaml config sets, used to fill in params other sources leave out.
- * Unlike {@link createUrlForExploreYAMLDefaultState} it has no time range when the yaml sets none:
- * the time controls resolve one anyway, which would hide the rill default one.
- */
-export function getExploreUrlParamsFromYAMLConfig(
-  metricsViewSpec: V1MetricsViewSpec,
-  exploreSpec: V1ExploreSpec,
-  timeRangeSummary: V1TimeRangeSummary | undefined,
-) {
-  const exploreStateFromYAMLConfig = getExploreStateFromYAMLConfig(
-    metricsViewSpec,
-    exploreSpec,
-    timeRangeSummary,
-  );
-  const timeControlState = getTimeControlState(
-    metricsViewSpec,
-    exploreSpec,
-    timeRangeSummary,
-    exploreStateFromYAMLConfig as ExploreState,
-  );
-  const urlParams = convertPartialExploreStateToUrlParams(
-    exploreSpec,
-    metricsViewSpec,
-    exploreStateFromYAMLConfig,
-    timeControlState,
-  );
-  if (!exploreStateFromYAMLConfig.selectedTimeRange) {
-    urlParams.delete(ExploreStateURLParams.TimeRange);
-  }
-  return urlParams;
-}
-
-export function createUrlForExploreYAMLDefaultState(
-  client: RuntimeClient,
-  exploreNameStore: Readable<string>,
-) {
-  const validSpecQuery = createQuery(
-    getExploreValidSpecQueryOptions(client, exploreNameStore),
-  );
-  const timeRangeQuery = createQuery(
-    getMetricsViewTimeRangeFromExploreQueryOptions(client, exploreNameStore),
-  );
-
-  return derived(
-    [validSpecQuery, timeRangeQuery],
-    ([validSpecResp, timeRangeResp]) => {
-      const metricsViewSpec = validSpecResp.data?.metricsViewSpec ?? {};
-      const exploreSpec = validSpecResp.data?.exploreSpec ?? {};
-      const timeRangeSummary = timeRangeResp.data?.timeRangeSummary;
-
-      const exploreStateFromYAMLConfig = getExploreStateFromYAMLConfig(
-        metricsViewSpec,
-        exploreSpec,
-        timeRangeSummary,
-      );
-
-      const timeControlState = getTimeControlState(
-        metricsViewSpec,
-        exploreSpec,
-        timeRangeSummary,
-        exploreStateFromYAMLConfig as ExploreState,
-      );
-
-      const urlParams = convertPartialExploreStateToUrlParams(
-        exploreSpec,
-        metricsViewSpec,
-        exploreStateFromYAMLConfig,
-        timeControlState,
-      );
-      return `?${urlParams.toString()}`;
-    },
-  );
 }
 
 function getExploreTimeStateFromYAMLConfig(
