@@ -39,13 +39,11 @@ func Write(w io.Writer, req *runtimev1.CanvasWorkbookExportRequest) error {
 			return err
 		}
 	}
+	wr.reservePreviewFormats()
 	for i, sheet := range req.DashboardSheets {
 		if err := wr.writeDashboardSheet(wr.dashboardSheetNames[i], sheet); err != nil {
 			return err
 		}
-	}
-	if err := wr.applyPreviewFormats(); err != nil {
-		return err
 	}
 	f.SetActiveSheet(0)
 	if err := f.SetDocProps(&excelize.DocProperties{Title: req.Meta.GetTitle(), Creator: "Rill"}); err != nil {
@@ -64,10 +62,13 @@ type writer struct {
 	// Data sheets and their sheet names by data sheet id.
 	dataSheets     map[string]*runtimev1.WorkbookDataSheet
 	dataSheetNames map[string]string
-	// The conditional formats of each data sheet by data sheet id, resolved once (see sheetFormats),
-	// and the table previews that show them, in workbook order (see applyPreviewFormats).
-	formats  map[string]*dataSheetFormats
-	previews []previewFormatting
+	// The conditional formats of each data sheet by data sheet id, resolved once (see sheetFormats).
+	formats map[string]*dataSheetFormats
+	// The rules added to table previews so far, the rules held back for the first previews of the data sheets
+	// that the dashboard sheets have yet to preview, and those data sheets (see reservePreviewFormats).
+	previewFormats         int
+	reservedPreviewFormats int
+	unpreviewed            map[string]bool
 }
 
 // createSheets allocates every sheet up front, dashboard sheets first, so the workbook keeps the canvas order.
