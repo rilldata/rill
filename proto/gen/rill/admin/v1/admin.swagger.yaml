@@ -4055,6 +4055,57 @@ paths:
                   type: string
               anonRecipients:
                 type: boolean
+  /v1/projects/{projectId}/personal-files/for-user:
+    post:
+      summary: |-
+        SavePersonalFileForUser creates or edits a personal file on behalf of a user.
+        It can only be called by the project's deployment. It's currently only called by AI tools in the runtime.
+        It triggers the parser but doesn't wait for the resource, so the caller can surface parse errors in the YAML.
+      operationId: AdminService_SavePersonalFileForUser
+      responses:
+        "200":
+          description: A successful response.
+          schema:
+            $ref: '#/definitions/v1SavePersonalFileForUserResponse'
+        default:
+          description: An unexpected error response.
+          schema:
+            $ref: '#/definitions/rpcStatus'
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          type: string
+        - name: body
+          in: body
+          required: true
+          schema:
+            type: object
+            properties:
+              userId:
+                type: string
+                description: User who owns the personal file.
+              kind:
+                type: string
+              name:
+                type: string
+                description: Name of an existing personal file to edit. If empty, a new personal file is created.
+              displayName:
+                type: string
+                description: Display name for a new personal file. Required when name is empty.
+              yaml:
+                type: string
+                description: YAML body of the personal file. Annotations in it are ignored.
+              revision:
+                type: string
+                description: |-
+                  Revision of the personal file that the YAML was derived from, as returned by a previous save or read from the file's admin_nonce annotation.
+                  Required when editing. The save fails with ABORTED if the file changed since, for example because the user edited it in the browser.
+              requestId:
+                type: string
+                description: |-
+                  Optional ID of a create request, so retrying it doesn't create another personal file.
+                  If the user has a personal file created with the same request ID, the save overwrites it instead.
   /v1/projects/{projectId}/repo/meta:
     get:
       summary: GetRepoMeta returns credentials and other metadata for accessing a project's repo
@@ -7317,6 +7368,17 @@ definitions:
     type: object
   v1RevokeUserAuthTokenResponse:
     type: object
+  v1SavePersonalFileForUserResponse:
+    type: object
+    properties:
+      name:
+        type: string
+      url:
+        type: string
+        description: URL where the user can open the personal file.
+      revision:
+        type: string
+        description: Revision of the saved personal file, to pass when editing it again.
   v1SearchProjectNamesResponse:
     type: object
     properties:

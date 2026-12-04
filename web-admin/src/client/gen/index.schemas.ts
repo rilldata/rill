@@ -1517,6 +1517,14 @@ export interface V1RevokeUserAuthTokenResponse {
   [key: string]: unknown;
 }
 
+export interface V1SavePersonalFileForUserResponse {
+  name?: string;
+  /** URL where the user can open the personal file. */
+  url?: string;
+  /** Revision of the saved personal file, to pass when editing it again. */
+  revision?: string;
+}
+
 export interface V1SearchProjectNamesResponse {
   names?: string[];
   nextPageToken?: string;
@@ -2599,6 +2607,24 @@ export type AdminServiceGetAlertMetaBody = {
   ownerId?: string;
   emailRecipients?: string[];
   anonRecipients?: boolean;
+};
+
+export type AdminServiceSavePersonalFileForUserBody = {
+  /** User who owns the personal file. */
+  userId?: string;
+  kind?: string;
+  /** Name of an existing personal file to edit. If empty, a new personal file is created. */
+  name?: string;
+  /** Display name for a new personal file. Required when name is empty. */
+  displayName?: string;
+  /** YAML body of the personal file. Annotations in it are ignored. */
+  yaml?: string;
+  /** Revision of the personal file that the YAML was derived from, as returned by a previous save or read from the file's admin_nonce annotation.
+Required when editing. The save fails with ABORTED if the file changed since, for example because the user edited it in the browser. */
+  revision?: string;
+  /** Optional ID of a create request, so retrying it doesn't create another personal file.
+If the user has a personal file created with the same request ID, the save overwrites it instead. */
+  requestId?: string;
 };
 
 export type AdminServicePullVirtualRepoParams = {

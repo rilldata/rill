@@ -204,7 +204,7 @@ func (t *AnalystAgent) Handler(ctx context.Context, args *AnalystAgentArgs) (*An
 	// Determine tools that can be used
 	tools := []string{}
 	if args.Explore == "" {
-		tools = append(tools, ListMetricsViewsName, GetMetricsViewName, GetCanvasName)
+		tools = append(tools, ListMetricsViewsName, GetMetricsViewName, ListCanvasesName, GetCanvasName)
 	} else {
 		// The definition of the explore's metrics view is pre-loaded above, but a large one comes back in a compact form,
 		// so the agent needs the tool to get the full definition of specific fields.
@@ -214,6 +214,8 @@ func (t *AnalystAgent) Handler(ctx context.Context, args *AnalystAgentArgs) (*An
 	if !args.DisableCharts {
 		tools = append(tools, CreateChartName)
 	}
+	// develop_personal_canvas is dropped automatically by Complete when the user can't have personal canvases (see DevelopPersonalCanvas.CheckAccess).
+	tools = append(tools, DevelopPersonalCanvasName)
 	// The alert and report tools are dropped automatically by Complete when no user is present to confirm what they create (see checkAlertReportAccess).
 	tools = append(tools, CreateAlertName, ListAlertsName, DeleteAlertName, CreateReportName, ListReportsName, DeleteReportName)
 	if len(skills) > 0 {

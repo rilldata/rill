@@ -47,6 +47,7 @@ export const createAdminServiceListPersonalFilesUsingToken = (
   project: string,
   token: string,
   queryClient?: QueryClient,
+  queryOptions?: { refetchOnMount?: boolean },
 ) => {
   return createQuery(
     {
@@ -54,6 +55,7 @@ export const createAdminServiceListPersonalFilesUsingToken = (
       queryFn: ({ signal }) =>
         adminServiceListPersonalFilesUsingToken(org, project, token, signal),
       enabled: !!(org && project),
+      ...queryOptions,
     },
     queryClient,
   );

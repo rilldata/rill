@@ -18,6 +18,9 @@ type AdminService interface {
 	GetConfig(ctx context.Context) (*Config, error)
 	ListDeployments(ctx context.Context) ([]*Deployment, error)
 	UpdateProjectVariables(ctx context.Context, environment string, variables map[string]string) error
+	// SavePersonalCanvas creates a personal canvas owned by a user, or edits one of theirs if opts.Name is not empty.
+	// Annotations in the YAML are ignored: the admin sets the owner and keeps the canvas' sharing state.
+	SavePersonalCanvas(ctx context.Context, opts *SavePersonalCanvasOptions) (*PersonalCanvas, error)
 	// GetConnectorOAuthToken returns a user's OAuth access token for a connector, refreshing it first if it is about to expire.
 	// configHash identifies the connector's current OAuth configuration; a token granted for another configuration is reported as not found.
 	// It returns ErrNotFound if the user has not authorized the connector.
@@ -37,6 +40,31 @@ type AdminService interface {
 	CreateReportForUser(ctx context.Context, userID string, opts *adminv1.ReportOptions) (string, error)
 	// DeleteReportForUser deletes a report the user owns.
 	DeleteReportForUser(ctx context.Context, userID, name string) error
+}
+
+// SavePersonalCanvasOptions are the options for AdminService.SavePersonalCanvas.
+type SavePersonalCanvasOptions struct {
+	// UserID is the user who owns the canvas.
+	UserID string
+	// Name is the name of the canvas to edit. If empty, a new canvas is created.
+	Name string
+	// DisplayName is the display name of a new canvas. Required when Name is empty.
+	DisplayName string
+	// YAML is the canvas' YAML.
+	YAML string
+	// Revision is the revision of the canvas that the YAML was derived from, as returned by a previous save or read from its admin_nonce annotation.
+	// Required when editing: the save fails with codes.Aborted if the canvas changed since.
+	Revision string
+	// RequestID optionally identifies a create, so retrying it saves to the canvas the first attempt created instead of creating another one.
+	RequestID string
+}
+
+// PersonalCanvas identifies a saved personal canvas.
+type PersonalCanvas struct {
+	Name string
+	URL  string
+	// Revision is the revision of the saved canvas, to pass when editing it again.
+	Revision string
 }
 
 // MCPOAuthToken is a user's OAuth access token for an external MCP connector.

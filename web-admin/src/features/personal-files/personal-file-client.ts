@@ -41,11 +41,23 @@ export const personalFileDeleteMutationFactory: MutationFactory<
  * Creates a query listing the current user's personal files.
  * It must be called during component initialization, like any query creator.
  */
-export function createListPersonalFilesQuery(org: string, project: string) {
+export function createListPersonalFilesQuery(
+  org: string,
+  project: string,
+  queryOptions?: { refetchOnMount?: boolean },
+) {
   const adminToken = EmbedStore.getInstance()?.adminToken;
   return adminToken
-    ? createAdminServiceListPersonalFilesUsingToken(org, project, adminToken)
-    : createAdminServiceListPersonalFiles(org, project);
+    ? createAdminServiceListPersonalFilesUsingToken(
+        org,
+        project,
+        adminToken,
+        undefined,
+        queryOptions,
+      )
+    : createAdminServiceListPersonalFiles(org, project, {
+        query: queryOptions,
+      });
 }
 
 /**
