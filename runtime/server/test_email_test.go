@@ -56,10 +56,10 @@ from_name: Acme Analytics
 
 	t.Run("reports the failed step for unsaved properties", func(t *testing.T) {
 		props, err := structpb.NewStruct(map[string]any{
-			"host":     smtpCfg["host"],
-			"port":     smtpCfg["port"],
-			"username": smtpCfg["username"],
-			"password": "wrong",
+			"host":      smtpCfg["host"],
+			"port":      smtpCfg["port"],
+			"username":  smtpCfg["username"],
+			"password":  "wrong",
 			"tls_mode":  "none",
 			"from":      "reports@example.com",
 			"from_name": "Acme Analytics",
