@@ -5,7 +5,7 @@ import type {
 import { describe, expect, it } from "vitest";
 import {
   hasTemplatesFor,
-  templateChoice,
+  makeTemplateValidOptions,
   templateToSave,
 } from "./template-options";
 
@@ -47,12 +47,12 @@ function withDefault(r: V1Resource, kind: "report" | "alert"): V1Resource {
   return template(r.meta?.name?.name ?? "", spec);
 }
 
-describe("templateChoice", () => {
+describe("makeTemplateValidOptions", () => {
   it("offers Rill's standard design first when there's no default", () => {
-    const choice = templateChoice([internal, acme], "report");
-    expect(choice.defaultTemplate).toBe("");
-    expect(choice.readOnly).toBe(false);
-    expect(choice.options).toEqual([
+    const validOptions = makeTemplateValidOptions([internal, acme], "report");
+    expect(validOptions.defaultTemplate).toBe("");
+    expect(validOptions.readOnly).toBe(false);
+    expect(validOptions.options).toEqual([
       { value: "", label: "Standard design", description: "Rill's design" },
       {
         value: "acme",
@@ -68,18 +68,18 @@ describe("templateChoice", () => {
   });
 
   it("puts the default first as an empty value and doesn't offer the standard design", () => {
-    const choice = templateChoice(
+    const validOptions = makeTemplateValidOptions(
       [acme, withDefault(internal, "report")],
       "report",
     );
-    expect(choice.defaultTemplate).toBe("internal");
-    expect(choice.options.map((o) => [o.value, o.label])).toEqual([
+    expect(validOptions.defaultTemplate).toBe("internal");
+    expect(validOptions.options.map((o) => [o.value, o.label])).toEqual([
       ["", "Acme Media, internal (project default)"],
       ["acme", "Acme Media"],
     ]);
     // A spec names the default when it inherits it
     expect(
-      templateChoice(
+      makeTemplateValidOptions(
         [acme, withDefault(internal, "report")],
         "report",
         "internal",
@@ -89,41 +89,54 @@ describe("templateChoice", () => {
 
   it("uses the default for the kind only", () => {
     const templates = [acme, withDefault(internal, "alert")];
-    expect(templateChoice(templates, "report").defaultTemplate).toBe("");
-    expect(templateChoice(templates, "alert").defaultTemplate).toBe("internal");
+    expect(makeTemplateValidOptions(templates, "report").defaultTemplate).toBe(
+      "",
+    );
+    expect(makeTemplateValidOptions(templates, "alert").defaultTemplate).toBe(
+      "internal",
+    );
   });
 
   it("leaves out templates that don't apply or have never been valid", () => {
     const templates = [acme, alertsOnly, broken];
     expect(
-      templateChoice(templates, "report").options.map((o) => o.value),
+      makeTemplateValidOptions(templates, "report").options.map((o) => o.value),
     ).toEqual(["", "acme"]);
     expect(
-      templateChoice(templates, "alert").options.map((o) => o.value),
+      makeTemplateValidOptions(templates, "alert").options.map((o) => o.value),
     ).toEqual(["", "acme", "ops"]);
   });
 
   it("is read-only when a single template is also the default", () => {
-    const choice = templateChoice([withDefault(acme, "report")], "report");
-    expect(choice.readOnly).toBe(true);
-    expect(choice.options).toHaveLength(1);
+    const validOptions = makeTemplateValidOptions(
+      [withDefault(acme, "report")],
+      "report",
+    );
+    expect(validOptions.readOnly).toBe(true);
+    expect(validOptions.options).toHaveLength(1);
   });
 
   it("keeps a current template that no longer applies", () => {
-    const choice = templateChoice([acme], "report", "deleted");
-    expect(choice.options.at(-1)).toEqual({
+    const validOptions = makeTemplateValidOptions([acme], "report", "deleted");
+    expect(validOptions.options.at(-1)).toEqual({
       value: "deleted",
       label: "deleted",
       description: "This template no longer exists or doesn't apply",
     });
     // An empty value is the standard design or the default, so it's never added
     expect(
-      templateChoice([withDefault(acme, "report")], "report", "").options,
+      makeTemplateValidOptions([withDefault(acme, "report")], "report", "")
+        .options,
     ).toHaveLength(1);
   });
 
   it("doesn't name Rill in an embed", () => {
-    const [standard] = templateChoice([acme], "report", "", true).options;
+    const [standard] = makeTemplateValidOptions(
+      [acme],
+      "report",
+      "",
+      true,
+    ).options;
     expect(standard).toEqual({
       value: "",
       label: "Standard design",

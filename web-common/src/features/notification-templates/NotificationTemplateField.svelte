@@ -20,7 +20,7 @@
   import { useRuntimeClient } from "@rilldata/web-common/runtime-client/v2";
   import { createRuntimeServiceRenderNotificationTemplate } from "@rilldata/web-common/runtime-client/v2/gen/runtime-service";
   import {
-    formSample,
+    makeFormSample,
     type FormSampleValues,
     type PreviewTab,
   } from "./preview-state";
@@ -28,7 +28,7 @@
   import SendTestButton from "./SendTestButton.svelte";
   import {
     hasTemplatesFor,
-    templateChoice,
+    makeTemplateValidOptions,
     type NotifiedKind,
   } from "./template-options";
 
@@ -64,9 +64,11 @@
   let visible = $derived(
     $templatesQuery.isSuccess && (hasTemplatesFor(templates, kind) || !!value),
   );
-  let choice = $derived(templateChoice(templates, kind, value, embedded));
+  let validOptions = $derived(
+    makeTemplateValidOptions(templates, kind, value, embedded),
+  );
   // The template that the emails use, which the preview and test emails render
-  let template = $derived(value || choice.defaultTemplate);
+  let template = $derived(value || validOptions.defaultTemplate);
 
   const alertTabs: { value: PreviewTab; label: () => string }[] = [
     { value: "alert", label: m.notification_template_preview_tab_alert },
@@ -79,7 +81,7 @@
   let previewOpen = $state(false);
   let alertTab = $state<PreviewTab>("alert");
   let sample = $derived(
-    formSample(kind === "report" ? "report" : alertTab, sampleValues),
+    makeFormSample(kind === "report" ? "report" : alertTab, sampleValues),
   );
 
   let renderQuery = $derived(
@@ -97,12 +99,12 @@
       id="notificationTemplate"
       label={m.notification_template_field_label()}
       tooltip={m.notification_template_field_hint()}
-      value={value && value !== choice.defaultTemplate ? value : EMPTY}
-      options={choice.options.map((o) => ({
+      value={value && value !== validOptions.defaultTemplate ? value : EMPTY}
+      options={validOptions.options.map((o) => ({
         ...o,
         value: o.value || EMPTY,
       }))}
-      disabled={choice.readOnly}
+      disabled={validOptions.readOnly}
       onChange={(v) => (value = v === EMPTY ? "" : v)}
       dropdownWidth="w-[400px]"
     />

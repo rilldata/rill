@@ -7,8 +7,8 @@ import {
 import { describe, expect, it } from "vitest";
 import {
   activePreviewTab,
-  formSample,
-  previewSample,
+  makeFormSample,
+  makePreviewSample,
   previewTabs,
 } from "./preview-state";
 
@@ -45,7 +45,7 @@ describe("activePreviewTab", () => {
   });
 });
 
-describe("previewSample", () => {
+describe("makePreviewSample", () => {
   const report: V1Resource = {
     meta: { name: { name: "weekly_spend" } },
     report: {
@@ -75,16 +75,16 @@ describe("previewSample", () => {
   ];
 
   it("uses only the kind for sample values", () => {
-    expect(previewSample("report", undefined)).toEqual({
+    expect(makePreviewSample("report", undefined)).toEqual({
       kind: NotificationKind.REPORT,
     });
-    expect(previewSample("recovered", undefined)).toEqual({
+    expect(makePreviewSample("recovered", undefined)).toEqual({
       kind: NotificationKind.ALERT_RECOVERED,
     });
   });
 
   it("takes the values of a report", () => {
-    expect(previewSample("report", report, dashboards)).toEqual({
+    expect(makePreviewSample("report", report, dashboards)).toEqual({
       kind: NotificationKind.REPORT,
       displayName: "Weekly spend",
       dashboardName: "Campaign performance",
@@ -96,7 +96,7 @@ describe("previewSample", () => {
   });
 
   it("takes the values of an alert, with names when display names are missing", () => {
-    expect(previewSample("error", alert, dashboards)).toEqual({
+    expect(makePreviewSample("error", alert, dashboards)).toEqual({
       kind: NotificationKind.ALERT_ERROR,
       displayName: "spend_spike",
       dashboardName: "overview",
@@ -108,16 +108,16 @@ describe("previewSample", () => {
   });
 
   it("ignores a resource of the other kind", () => {
-    expect(previewSample("alert", report)).toEqual({
+    expect(makePreviewSample("alert", report)).toEqual({
       kind: NotificationKind.ALERT_TRIGGERED,
     });
   });
 });
 
-describe("formSample", () => {
+describe("makeFormSample", () => {
   it("renders a report with the dialog's values", () => {
     expect(
-      formSample("report", {
+      makeFormSample("report", {
         displayName: " Weekly spend ",
         dashboardName: "Campaigns",
         exportFormat: V1ExportFormat.EXPORT_FORMAT_XLSX,
@@ -138,7 +138,7 @@ describe("formSample", () => {
 
   it("leaves out the export format and attachment of alerts", () => {
     expect(
-      formSample("recovered", {
+      makeFormSample("recovered", {
         displayName: "",
         dashboardName: "Campaigns",
         exportFormat: V1ExportFormat.EXPORT_FORMAT_CSV,

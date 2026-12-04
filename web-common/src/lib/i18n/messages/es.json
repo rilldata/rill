@@ -2083,6 +2083,7 @@
   "notification_template_preview_send_test": "Enviar prueba",
   "notification_template_preview_send_test_cloud_only": "Los correos de prueba se pueden enviar desde Rill Cloud.",
   "notification_template_preview_test_sent": "Correo de prueba enviado a {email}",
+  "notification_template_test_sent_button": "Prueba enviada",
   "notification_template_preview_test_failed": "No se pudo enviar el correo de prueba: {error}",
   "org_check_out_projects": "Explora tus proyectos a continuación.",
   "org_new_project": "+ Nuevo proyecto",

@@ -14,7 +14,7 @@ export type TemplateOption = {
   description?: string;
 };
 
-export type TemplateChoice = {
+export type TemplateValidOptions = {
   options: TemplateOption[];
   /** Name of the template that rill.yaml sets as the default for the kind, or empty if there's none. */
   defaultTemplate: string;
@@ -30,12 +30,12 @@ export type TemplateChoice = {
  * The current value stays an option even if its template no longer applies, so editing doesn't drop it without notice.
  * In an embed, the standard design is described without naming Rill.
  */
-export function templateChoice(
+export function makeTemplateValidOptions(
   templates: V1Resource[],
   kind: NotifiedKind,
   current = "",
   embedded = false,
-): TemplateChoice {
+): TemplateValidOptions {
   const applicable = templates
     .map((r) => ({
       name: r.meta?.name?.name ?? "",

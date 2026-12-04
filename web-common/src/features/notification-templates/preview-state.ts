@@ -47,7 +47,7 @@ export function activePreviewTab(
  * or only the email's kind for the API's sample values.
  * The dashboard's display name comes from the dashboards of the project.
  */
-export function previewSample(
+export function makePreviewSample(
   tab: PreviewTab,
   sample: V1Resource | undefined,
   dashboards: V1Resource[] = [],
@@ -93,7 +93,7 @@ export type FormSampleValues = {
 };
 
 /** Returns the values a report or alert dialog's preview renders the template with. */
-export function formSample(
+export function makeFormSample(
   tab: PreviewTab,
   values: FormSampleValues,
 ): PartialMessage<NotificationSample> {

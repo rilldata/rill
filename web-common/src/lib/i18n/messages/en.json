@@ -2074,6 +2074,7 @@
   "notification_template_preview_send_test": "Send test",
   "notification_template_preview_send_test_cloud_only": "Test emails can be sent from Rill Cloud.",
   "notification_template_preview_test_sent": "Test email sent to {email}",
+  "notification_template_test_sent_button": "Test sent",
   "notification_template_preview_test_failed": "Couldn't send the test email: {error}",
   "org_check_out_projects": "Check out your projects below.",
   "org_new_project": "+ New project",

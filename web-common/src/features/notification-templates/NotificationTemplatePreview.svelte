@@ -26,7 +26,7 @@
   } from "@rilldata/web-common/runtime-client/v2/gen/runtime-service";
   import {
     activePreviewTab,
-    previewSample,
+    makePreviewSample,
     previewTabs,
     type PreviewTab,
   } from "./preview-state";
@@ -98,7 +98,7 @@
       (r) => r.meta?.name?.name === sampleName,
     ),
   );
-  let sample = $derived(previewSample(tab, sampleResource, dashboards));
+  let sample = $derived(makePreviewSample(tab, sampleResource, dashboards));
 
   // The key includes the template's state version, so the preview renders again after each reconcile.
   let request = $derived({ template: templateName, sample });
@@ -138,6 +138,7 @@
         template={templateName}
         {sample}
         label={m.notification_template_preview_send_test()}
+        version={resource?.meta?.stateVersion}
         disabled={!validSpec}
       />
     {:else}

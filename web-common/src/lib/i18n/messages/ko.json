@@ -2074,6 +2074,7 @@
   "notification_template_preview_send_test": "테스트 보내기",
   "notification_template_preview_send_test_cloud_only": "테스트 이메일은 Rill Cloud에서 보낼 수 있습니다.",
   "notification_template_preview_test_sent": "{email}(으)로 테스트 이메일을 보냈습니다",
+  "notification_template_test_sent_button": "테스트 보냄",
   "notification_template_preview_test_failed": "테스트 이메일을 보내지 못했습니다: {error}",
   "org_check_out_projects": "아래에서 프로젝트를 확인해 보세요.",
   "org_new_project": "+ 새 프로젝트",
