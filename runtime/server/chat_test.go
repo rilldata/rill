@@ -19,6 +19,7 @@ import (
 	"github.com/rilldata/rill/runtime/testruntime/testmode"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -620,6 +621,47 @@ func TestListConversationsInvalidUTF8Title(t *testing.T) {
 	require.NoError(t, err)
 	_, err = protojson.Marshal(list)
 	require.NoError(t, err)
+}
+
+func TestCompleteStreamingSendsResult(t *testing.T) {
+	rt, instanceID := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{
+		Files: map[string]string{
+			"rill.yaml": `ai_connector: mock`,
+			"connectors/mock.yaml": `
+type: connector
+driver: mock_ai
+`,
+		},
+	})
+	testruntime.RequireReconcileState(t, rt, instanceID, 2, 0, 0)
+	srv, err := server.NewServer(context.Background(), &server.Options{}, rt, zap.NewNop(), ratelimit.NewNoop(), activity.NewNoopClient())
+	require.NoError(t, err)
+
+	// The stream ends when CompleteStreaming returns, so a client that is slow to receive must still get the call's result last.
+	stream := &slowCompleteStream{ctx: testCtx()}
+	err = srv.CompleteStreaming(&runtimev1.CompleteStreamingRequest{InstanceId: instanceID, Prompt: "hi", Agent: ai.AnalystAgentName}, stream)
+	require.NoError(t, err)
+	require.NotEmpty(t, stream.msgs)
+	last := stream.msgs[len(stream.msgs)-1]
+	require.Equal(t, ai.RouterAgentName, last.Tool)
+	require.Equal(t, string(ai.MessageTypeResult), last.Type)
+}
+
+// slowCompleteStream is a CompleteStreaming stream that takes a while to send each message.
+type slowCompleteStream struct {
+	grpc.ServerStream
+	ctx  context.Context
+	msgs []*runtimev1.Message
+}
+
+func (s *slowCompleteStream) Context() context.Context {
+	return s.ctx
+}
+
+func (s *slowCompleteStream) Send(res *runtimev1.CompleteStreamingResponse) error {
+	time.Sleep(10 * time.Millisecond)
+	s.msgs = append(s.msgs, res.Message)
+	return nil
 }
 
 func TestCompleteUserAgent(t *testing.T) {

@@ -402,10 +402,17 @@ func (s *Server) CompleteStreaming(req *runtimev1.CompleteStreamingRequest, stre
 		}
 	}()
 
-	// Open subscription for session messages and stream them to the client in the background
+	// Open subscription for session messages and stream them to the client in the background.
+	// Before returning, which ends the stream, wait for it to send the messages it received, such as the call's result.
 	subCh := session.Subscribe()
-	defer session.Unsubscribe(subCh)
+	sent := make(chan struct{})
+	defer func() {
+		session.Unsubscribe(subCh)
+		<-sent
+	}()
 	go func() {
+		defer close(sent)
+
 		// Handle panics (it's a separate goroutine so the middleware won't catch panics)
 		defer func() {
 			if r := recover(); r != nil {
@@ -627,8 +634,13 @@ func (s *Server) CompleteStreamingHandler(w http.ResponseWriter, req *http.Reque
 		shim := &grpcStreamingShim[*runtimev1.CompleteStreamingResponse]{
 			ctx: ctx,
 			fn: func(data []byte) error {
-				events <- &sseEvent{Data: data}
-				return nil
+				// Stop when the request ends, since the SSE handler then no longer reads events.
+				select {
+				case events <- &sseEvent{Data: data}:
+					return nil
+				case <-ctx.Done():
+					return ctx.Err()
+				}
 			},
 		}
 
