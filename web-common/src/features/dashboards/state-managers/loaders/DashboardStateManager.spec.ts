@@ -599,6 +599,36 @@ describe("DashboardStateManager", () => {
       );
       pageMock.assertSearchParams("f=publisher NIN ('Contoso')");
     });
+
+    it("Should replace the url when the config narrows a filter that became single-select", async () => {
+      mocks.mockMetricsExplore(
+        AD_BIDS_EXPLORE_NAME,
+        AD_BIDS_METRICS_INIT,
+        AD_BIDS_EXPLORE_INIT,
+      );
+      pageMock.gotoSearch("f=publisher NIN ('Google','Facebook')");
+      renderDashboardStateManager();
+      await waitFor(() => expect(screen.getByText("Dashboard loaded!")));
+      pageMock.assertSearchParams("f=publisher NIN ('Google','Facebook')");
+      const history = [...pageMock.urlSearchHistory];
+
+      // The project lists the dimension under `filters.single_select` while the dashboard is open.
+      mocks.mockMetricsExplore(AD_BIDS_EXPLORE_NAME, AD_BIDS_METRICS_INIT, {
+        ...AD_BIDS_EXPLORE_INIT,
+        singleSelectFilters: [AD_BIDS_PUBLISHER_DIMENSION],
+      });
+      await queryClient.refetchQueries();
+
+      await waitFor(() =>
+        pageMock.assertSearchParams("f=publisher NIN ('Facebook')"),
+      );
+      // The viewer didn't change the filter, so Back leaves the dashboard
+      // instead of going to the filter the config narrowed.
+      pageMock.assertSearchHistory([
+        ...history.slice(0, -1),
+        "f=publisher NIN ('Facebook')",
+      ]);
+    });
   });
 
   describe("Dashboards without timeseries", () => {

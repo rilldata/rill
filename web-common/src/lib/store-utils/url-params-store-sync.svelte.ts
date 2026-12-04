@@ -50,7 +50,7 @@ export class UrlParamsChangeTracker {
   private pendingParams: URLSearchParams | undefined = undefined;
   // Whether every change waiting for the `stateChanged` microtask asked to replace the url. See `stateChanged`.
   private pendingReplace: boolean | undefined = undefined;
-  // Whether the "internal-change" being emitted replaces the url, for `syncToUrl`.
+  // Whether the "internal-change" being emitted replaces the url. See `isReplacing`.
   private replacing = false;
 
   private events = new EventEmitter<UrlParamsChangeTrackerEvents>();
@@ -104,6 +104,15 @@ export class UrlParamsChangeTracker {
   public stateChanged({ replace = false }: { replace?: boolean } = {}) {
     this.pendingReplace = (this.pendingReplace ?? true) && replace;
     queueMicrotask(() => this.maybeNotifyStateChange());
+  }
+
+  /**
+   * Whether the "internal-change" being emitted replaces the url instead of adding a history entry.
+   * Listeners run synchronously, so one that navigates, itself or through a store it updates, reads it while it is set.
+   * `syncToUrl` does, and so does explore's `DashboardStateSync`.
+   */
+  public get isReplacing() {
+    return this.replacing;
   }
 
   /**
