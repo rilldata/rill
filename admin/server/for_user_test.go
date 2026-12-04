@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -311,11 +312,9 @@ func TestAlertsAndReportsForUser(t *testing.T) {
 		require.NoError(t, err)
 		alertPath := "alerts/" + alert.Name + ".yaml"
 		// An admin service that stores the file without checking it, as before this check, learns that its edit removed the alert.
-		// The await records the alert's version before it triggers the parser,
-		// so this waits out the parser run that mirrorVirtualFiles scheduled when the alert was created.
 		depl, err := f.fix.Admin.DB.FindDeployment(ctx, *f.proj.PrimaryDeploymentID)
 		require.NoError(t, err)
-		time.Sleep(1500 * time.Millisecond)
+		f.awaitMirror(t)
 		storeResolver(alertPath, glob)
 		err = f.fix.Admin.TriggerParserAndAwaitResource(ctx, depl, alert.Name, runtime.ResourceKindAlert)
 		require.Equal(t, codes.FailedPrecondition, status.Code(err))
@@ -360,6 +359,8 @@ type forUserFixture struct {
 	org, project string
 	proj         *database.Project
 	instance     *drivers.Instance
+	// parsesPending counts the parser runs that mirrorVirtualFiles has scheduled and not yet triggered.
+	parsesPending atomic.Int32
 	// adm is the instance's admin service, which is this admin service.
 	adm          drivers.AdminService
 	ownerUser    *database.User
@@ -460,13 +461,12 @@ func newForUserFixture(t *testing.T) *forUserFixture {
 		return err == nil && len(rs) == 5
 	}, 30*time.Second, 100*time.Millisecond)
 	testruntime.RequireReconcileState(t, fix.Runtime, inst.ID, 5, 0, 0)
-	go mirrorVirtualFiles(ctx, fix.Admin.DB, proj.ID, fix.Runtime, inst.ID, repoDir)
 
 	adm, release, err := fix.Runtime.Admin(ctx, inst.ID)
 	require.NoError(t, err)
 	t.Cleanup(release)
 
-	return &forUserFixture{
+	f := &forUserFixture{
 		fix:          fix,
 		org:          org.Organization.Name,
 		project:      project.Project.Name,
@@ -479,15 +479,17 @@ func newForUserFixture(t *testing.T) *forUserFixture {
 		viewer:       viewer,
 		outsiderUser: outsiderUser,
 	}
+	go f.mirrorVirtualFiles(ctx, repoDir)
+	return f
 }
 
-// mirrorVirtualFiles copies a project's virtual files to the drivers.VirtualFilesDir directory of a runtime instance's repo until ctx is done,
+// mirrorVirtualFiles copies the project's virtual files to the drivers.VirtualFilesDir directory of the instance's repo until ctx is done,
 // like the repo of a deployed runtime syncs them when the admin service triggers its project parser.
 // The copy can lose the race with that trigger, so it triggers the parser itself a second after a change:
 // late enough for the admin service to have looked up the resource it awaits, so it sees the change.
-func mirrorVirtualFiles(ctx context.Context, db database.DB, projectID string, rt *runtime.Runtime, instanceID, repoDir string) {
+func (f *forUserFixture) mirrorVirtualFiles(ctx context.Context, repoDir string) {
 	for {
-		files, err := db.FindVirtualFiles(ctx, projectID, "prod", time.Time{}, "", 1000)
+		files, err := f.fix.Admin.DB.FindVirtualFiles(ctx, f.proj.ID, "prod", time.Time{}, "", 1000)
 		if err != nil {
 			return
 		}
@@ -507,8 +509,10 @@ func mirrorVirtualFiles(ctx context.Context, db database.DB, projectID string, r
 			}
 		}
 		if changed {
+			f.parsesPending.Add(1)
 			time.AfterFunc(time.Second, func() {
-				if ctrl, err := rt.Controller(ctx, instanceID); err == nil {
+				defer f.parsesPending.Add(-1)
+				if ctrl, err := f.fix.Runtime.Controller(ctx, f.instance.ID); err == nil {
 					_ = ctrl.Reconcile(ctx, runtime.GlobalProjectParserName)
 				}
 			})
@@ -519,4 +523,22 @@ func mirrorVirtualFiles(ctx context.Context, db database.DB, projectID string, r
 		case <-time.After(20 * time.Millisecond):
 		}
 	}
+}
+
+// awaitMirror waits until the parser runs that mirrorVirtualFiles scheduled have been triggered and the instance is idle.
+// A test that changes a stored file and then awaits the change calls it first:
+// otherwise a parser run scheduled for an earlier change can pick up the new file before the await looks up the resource.
+func (f *forUserFixture) awaitMirror(t *testing.T) {
+	require.Eventually(t, func() bool {
+		if f.parsesPending.Load() > 0 {
+			return false
+		}
+		ctrl, err := f.fix.Runtime.Controller(t.Context(), f.instance.ID)
+		if err != nil {
+			return false
+		}
+		waitCtx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		return ctrl.WaitUntilIdle(waitCtx, false) == nil
+	}, 30*time.Second, 100*time.Millisecond)
 }

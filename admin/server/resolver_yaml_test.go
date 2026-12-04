@@ -65,7 +65,7 @@ func TestYAMLForResolverProperties(t *testing.T) {
 	}
 }
 
-// TestValidateManagedResolver checks that alerts and reports created through the admin service only use the "ai" resolver,
+// TestManagedResolverProperties checks that alerts and reports created through the admin service only use the "ai" resolver,
 // with the properties the dialogs and the AI tools set.
 func TestManagedResolverProperties(t *testing.T) {
 	// The AI tools write their filters like this (see runtime/ai's alert and report tools).
