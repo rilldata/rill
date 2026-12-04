@@ -191,7 +191,7 @@ filters:
     - advertiser
 ```
 
-The filter for each listed dimension holds one value. Picking a value in the filter bar, a leaderboard or the dimension table replaces the current one, and viewers cannot exclude values or match on text. A link or bookmark with several values opens with only the last of them, and one that excludes values, such as an alert or report link, keeps excluding the last of them. Each name must be a dimension shown in the explore, other than a time dimension.
+The filter for each listed dimension holds one value. Picking a value in the filter bar, a leaderboard or the dimension table replaces the current one, and viewers cannot exclude values or match on text. A link or bookmark with several values opens with only the last of them, and one that excludes values, such as an alert or report link, keeps excluding the last of them, unless the filter is also required (see below). Each name must be a dimension shown in the explore, other than a time dimension.
 
 To always show exactly one value, combine it with a [required filter](#pinned-and-required-filters) and a default value:
 
@@ -205,7 +205,9 @@ defaults:
   filters: "advertiser = 'Acme'"
 ```
 
-In `defaults.filters`, a single-select dimension takes one value, such as `advertiser = 'Acme'`, or excludes one, such as `advertiser != 'Acme'`. A default filter with several values, or one that matches text, fails to reconcile.
+A required single-select filter always includes its one value, since excluding a value would show all the others. A link or bookmark that excludes a value for it opens without that filter, so the dashboard asks for a value.
+
+In `defaults.filters`, a single-select dimension takes one condition with one value, such as `advertiser = 'Acme'`. If it isn't required, it can exclude one value instead, such as `advertiser != 'Acme'`. Any other default filter on a single-select dimension fails to reconcile: several values, a second condition on the dimension, a text match, or an exclude on a required one.
 
 Single-select is a dashboard setting, not an access restriction: use [row access policies](/developers/build/metrics-view/security) to limit which data a viewer can query.
 
