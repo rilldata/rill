@@ -71,7 +71,7 @@ func (s *Server) exportWorkbookHandler(w http.ResponseWriter, req *http.Request)
 
 	// Render into memory before writing the headers, so a failure returns an error status instead of a truncated file.
 	var buf bytes.Buffer
-	if err := workbook.Write(&buf, wb); err != nil {
+	if err := workbook.Write(ctx, &buf, wb); err != nil {
 		if workbook.IsValidationError(err) {
 			return httputil.Error(http.StatusBadRequest, err)
 		}

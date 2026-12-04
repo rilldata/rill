@@ -2,6 +2,8 @@
 package workbook
 
 import (
+	"archive/zip"
+	"context"
 	"io"
 
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
@@ -9,7 +11,9 @@ import (
 )
 
 // Write validates req and writes it to w as an .xlsx file.
-func Write(w io.Writer, req *runtimev1.CanvasWorkbookExportRequest) error {
+// It stops with ctx's error once ctx is done: it checks between the rows of the data sheets,
+// between the blocks of the dashboard sheets, and while it writes the file out.
+func Write(ctx context.Context, w io.Writer, req *runtimev1.CanvasWorkbookExportRequest) error {
 	if err := validate(req); err != nil {
 		return err
 	}
@@ -22,6 +26,7 @@ func Write(w io.Writer, req *runtimev1.CanvasWorkbookExportRequest) error {
 		return err
 	}
 	wr := &writer{
+		ctx:            ctx,
 		f:              f,
 		req:            req,
 		styles:         styles,
@@ -49,10 +54,15 @@ func Write(w io.Writer, req *runtimev1.CanvasWorkbookExportRequest) error {
 	if err := f.SetDocProps(&excelize.DocProperties{Title: req.Meta.GetTitle(), Creator: "Rill"}); err != nil {
 		return err
 	}
+	// Excelize compresses the file into a buffer before copying it to w, so the context is checked under the compression.
+	f.SetZipWriter(func(w io.Writer) excelize.ZipWriter { return zip.NewWriter(ctxWriter{ctx: ctx, w: w}) })
 	return f.Write(w)
 }
 
+// writer holds the state of one call to Write.
 type writer struct {
+	// The context of the call to Write.
+	ctx    context.Context
 	f      *excelize.File
 	req    *runtimev1.CanvasWorkbookExportRequest
 	styles *styleSet
@@ -101,4 +111,17 @@ func (w *writer) createSheets() error {
 		w.dataSheetNames[ds.Id] = name
 	}
 	return nil
+}
+
+// ctxWriter fails its writes once its context is done, which stops excelize while it compresses the workbook.
+type ctxWriter struct {
+	ctx context.Context
+	w   io.Writer
+}
+
+func (c ctxWriter) Write(p []byte) (int, error) {
+	if err := c.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return c.w.Write(p)
 }

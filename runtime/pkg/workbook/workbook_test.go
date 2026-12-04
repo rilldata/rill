@@ -172,7 +172,7 @@ func testRequest(t *testing.T) *runtimev1.CanvasWorkbookExportRequest {
 
 func TestWrite(t *testing.T) {
 	var buf bytes.Buffer
-	require.NoError(t, Write(&buf, testRequest(t)))
+	require.NoError(t, Write(t.Context(), &buf, testRequest(t)))
 
 	f, err := excelize.OpenReader(bytes.NewReader(buf.Bytes()))
 	require.NoError(t, err)
@@ -429,7 +429,7 @@ func TestWriteSupportsEveryChartType(t *testing.T) {
 				}},
 			}}
 			var buf bytes.Buffer
-			require.NoError(t, Write(&buf, req), "%s stacked=%v", typ, stacked)
+			require.NoError(t, Write(t.Context(), &buf, req), "%s stacked=%v", typ, stacked)
 			require.Len(t, chartParts(t, buf.Bytes()), 1)
 		}
 	}
@@ -449,7 +449,7 @@ func TestWriteChartOptions(t *testing.T) {
 		}},
 	}}
 	var buf bytes.Buffer
-	require.NoError(t, Write(&buf, req))
+	require.NoError(t, Write(t.Context(), &buf, req))
 	charts := chartParts(t, buf.Bytes())
 	require.Len(t, charts, 1)
 	require.Contains(t, charts[0], `<orientation val="maxMin">`)
@@ -468,7 +468,7 @@ func TestWriteTablePreviewLayout(t *testing.T) {
 		Content: &runtimev1.WorkbookBlock_Table{Table: &runtimev1.WorkbookTableBlock{DataSheetIds: []string{"lines", "trend"}}},
 	}}
 	var buf bytes.Buffer
-	require.NoError(t, Write(&buf, req))
+	require.NoError(t, Write(t.Context(), &buf, req))
 	f, err := excelize.OpenReader(bytes.NewReader(buf.Bytes()))
 	require.NoError(t, err)
 	defer f.Close()
@@ -548,7 +548,7 @@ func TestWriteConditionalFormatCost(t *testing.T) {
 		var before, after runtime.MemStats
 		runtime.ReadMemStats(&before)
 		var buf bytes.Buffer
-		require.NoError(t, Write(&buf, req))
+		require.NoError(t, Write(t.Context(), &buf, req))
 		runtime.ReadMemStats(&after)
 		require.Less(t, after.Mallocs-before.Mallocs, uint64(8_000_000))
 
@@ -618,7 +618,7 @@ func TestWriteConditionalFormatCost(t *testing.T) {
 		})
 		req.DashboardSheets[1].Blocks = []*runtimev1.WorkbookBlock{table("a", 0), table("a", 200), table("a", 400), table("b", 600)}
 		var buf bytes.Buffer
-		require.NoError(t, Write(&buf, req))
+		require.NoError(t, Write(t.Context(), &buf, req))
 
 		// The first previews of the line items (one data bar), A and B take 501 of the 1,000 rules.
 		// A's repeats get the rest in workbook order: the text block's and the first on "Overview" fit, the last two don't.
@@ -679,7 +679,7 @@ func TestWriteConditionalFormatCost(t *testing.T) {
 			{Component: "leaderboard", Geometry: geo(0, 200, 600, 180), Content: &runtimev1.WorkbookBlock_Table{Table: &runtimev1.WorkbookTableBlock{DataSheetIds: []string{"scaled", "scaled"}}}},
 		}
 		var buf bytes.Buffer
-		require.NoError(t, Write(&buf, req))
+		require.NoError(t, Write(t.Context(), &buf, req))
 		overview := sheetXML(t, buf.Bytes(), "sheet2.xml")
 		require.Equal(t, 600, strings.Count(overview, "<conditionalFormatting "))
 		require.Equal(t, 2, strings.Count(overview, `tooltip="This preview leaves out its conditional formatting: the table previews of a workbook hold at most 1000 conditional formats. The data sheet has all of them."`))
@@ -748,7 +748,7 @@ func TestWriteConditionalFormatCost(t *testing.T) {
 		var before, after runtime.MemStats
 		runtime.ReadMemStats(&before)
 		var buf bytes.Buffer
-		require.NoError(t, Write(&buf, req))
+		require.NoError(t, Write(t.Context(), &buf, req))
 		runtime.ReadMemStats(&after)
 		require.Less(t, after.Mallocs-before.Mallocs, uint64(3_000_000))
 
@@ -821,7 +821,7 @@ func TestWriteConditionalFormatCost(t *testing.T) {
 		)
 		req.DashboardSheets[1].Blocks = blocks
 		var buf bytes.Buffer
-		require.NoError(t, Write(&buf, req))
+		require.NoError(t, Write(t.Context(), &buf, req))
 		overview := sheetXML(t, buf.Bytes(), "sheet2.xml")
 
 		f, err := excelize.OpenReader(bytes.NewReader(buf.Bytes()))
@@ -920,7 +920,7 @@ func TestWriteConditionalFormatCost(t *testing.T) {
 		}
 		req.DashboardSheets[1].Blocks = []*runtimev1.WorkbookBlock{table("a", 0), table("a", 200), table("b", 200)}
 		var buf bytes.Buffer
-		require.NoError(t, Write(&buf, req))
+		require.NoError(t, Write(t.Context(), &buf, req))
 		overview := sheetXML(t, buf.Bytes(), "sheet2.xml")
 		require.Equal(t, 600, strings.Count(overview, "<conditionalFormatting "))
 
@@ -982,7 +982,7 @@ func TestWriteTotalsAndRowFormats(t *testing.T) {
 		Content: &runtimev1.WorkbookBlock_Table{Table: &runtimev1.WorkbookTableBlock{DataSheetIds: []string{"lines"}}},
 	}}
 	var buf bytes.Buffer
-	require.NoError(t, Write(&buf, req))
+	require.NoError(t, Write(t.Context(), &buf, req))
 	f, err := excelize.OpenReader(bytes.NewReader(buf.Bytes()))
 	require.NoError(t, err)
 	defer f.Close()
@@ -1073,7 +1073,7 @@ func TestWritePreviewTotalsLastAndTextColumns(t *testing.T) {
 		},
 	}
 	var buf bytes.Buffer
-	require.NoError(t, Write(&buf, req))
+	require.NoError(t, Write(t.Context(), &buf, req))
 	f, err := excelize.OpenReader(bytes.NewReader(buf.Bytes()))
 	require.NoError(t, err)
 	defer f.Close()
@@ -1127,7 +1127,7 @@ func TestWriteScatterMarkers(t *testing.T) {
 		}},
 	}}
 	var buf bytes.Buffer
-	require.NoError(t, Write(&buf, req))
+	require.NoError(t, Write(t.Context(), &buf, req))
 	charts := chartParts(t, buf.Bytes())
 	require.Len(t, charts, 1)
 	marker := charts[0][strings.Index(charts[0], "<marker>"):strings.Index(charts[0], "</marker>")]
@@ -1144,7 +1144,7 @@ func TestWriteNarrowBlocks(t *testing.T) {
 	note.Geometry = geo(0, 220, 600, 60)
 	req.DashboardSheets[0].Blocks = []*runtimev1.WorkbookBlock{kpi, note}
 	var buf bytes.Buffer
-	require.NoError(t, Write(&buf, req))
+	require.NoError(t, Write(t.Context(), &buf, req))
 	f, err := excelize.OpenReader(bytes.NewReader(buf.Bytes()))
 	require.NoError(t, err)
 	defer f.Close()
@@ -1246,7 +1246,7 @@ func TestWriteTextParts(t *testing.T) {
 		},
 	}
 	var buf bytes.Buffer
-	require.NoError(t, Write(&buf, req))
+	require.NoError(t, Write(t.Context(), &buf, req))
 	f, err := excelize.OpenReader(bytes.NewReader(buf.Bytes()))
 	require.NoError(t, err)
 	defer f.Close()
@@ -1365,7 +1365,7 @@ func TestWriteLongCanvas(t *testing.T) {
 	}
 	req.DashboardSheets[0].Blocks = blocks
 	var buf bytes.Buffer
-	require.NoError(t, Write(&buf, req))
+	require.NoError(t, Write(t.Context(), &buf, req))
 	f, err := excelize.OpenReader(bytes.NewReader(buf.Bytes()))
 	require.NoError(t, err)
 	defer f.Close()
@@ -1534,7 +1534,7 @@ func TestValidate(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			req := testRequest(t)
 			tc.mutate(req)
-			err := Write(io.Discard, req)
+			err := Write(t.Context(), io.Discard, req)
 			require.Error(t, err)
 			require.True(t, IsValidationError(err), "expected a validation error, got %v", err)
 			require.Contains(t, err.Error(), tc.want)

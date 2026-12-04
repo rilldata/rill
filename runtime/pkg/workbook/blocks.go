@@ -72,6 +72,9 @@ func (w *writer) writeDashboardSheet(name string, sheet *runtimev1.WorkbookDashb
 
 	geometries := w.blockGeometries(sheet.Blocks)
 	for i, b := range sheet.Blocks {
+		if err := w.ctx.Err(); err != nil {
+			return err
+		}
 		g := geometries[i]
 		col := g.x/cellWidthPx + 1
 		row := bodyRow + g.y/cellHeightPx
