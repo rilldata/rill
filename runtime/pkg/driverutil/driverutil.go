@@ -238,13 +238,25 @@ func writeXLSX(res *drivers.Result, fw io.Writer, headers []string, conditionalF
 	// The stream writer writes the sheet's conditional formats when it is flushed.
 	if lastDataRow := idx - 1; lastDataRow >= firstDataRow {
 		for i, cf := range conditionalFormats {
-			ranges := make([]string, len(formatColumns[i]))
-			for j, col := range formatColumns[i] {
-				name, err := excelize.ColumnNumberToName(col + 1)
+			// A run of adjacent columns, like those of the measure of a pivot of one measure, is one range:
+			// excelize rebuilds the list of a rule's ranges at each range it adds, so many ranges cost it their square.
+			var ranges []string
+			cols := formatColumns[i]
+			for j := 0; j < len(cols); {
+				k := j + 1
+				for k < len(cols) && cols[k] == cols[k-1]+1 {
+					k++
+				}
+				from, err := excelize.ColumnNumberToName(cols[j] + 1)
 				if err != nil {
 					return err
 				}
-				ranges[j] = fmt.Sprintf("%s%d:%s%d", name, firstDataRow, name, lastDataRow)
+				to, err := excelize.ColumnNumberToName(cols[k-1] + 1)
+				if err != nil {
+					return err
+				}
+				ranges = append(ranges, fmt.Sprintf("%s%d:%s%d", from, firstDataRow, to, lastDataRow))
+				j = k
 			}
 			// The ends of a color scale or data bar span the numbers in all of its columns.
 			var domain conditionalformat.Domain
