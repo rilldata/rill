@@ -178,23 +178,16 @@ func (t *DevelopFile) userPrompt(ctx context.Context, args *DevelopFileArgs) (st
 	}
 
 	// For file types that may reference a metrics view, include the exact field names of the project's metrics views.
-	var metricsViewsInfo string
+	// For notification templates and rill.yaml, which sets the default templates, include which reports and alerts use each template.
+	var metricsViewsInfo, notificationTemplatesInfo string
 	switch args.Type {
 	case "", "explore", "canvas", "api", "alert", "report":
 		metricsViewsInfo, err = t.metricsViewsInfo(ctx)
-		if err != nil {
-			return "", err
-		}
-	}
-
-	// For notification templates and rill.yaml, which sets the default templates, include which reports and alerts use each template.
-	var notificationTemplatesInfo string
-	switch args.Type {
 	case "notification_template", "rill.yaml":
 		notificationTemplatesInfo, err = t.notificationTemplatesInfo(ctx)
-		if err != nil {
-			return "", err
-		}
+	}
+	if err != nil {
+		return "", err
 	}
 
 	// Prepare template data.
