@@ -9,8 +9,10 @@ import {
   COMPARISON_DELTA,
   COMPARISON_PERCENT,
   ComparisonModifierSuffixRegex,
+  PivotChipType,
   type PivotDataRow,
   type PivotDataStoreConfig,
+  type PivotState,
 } from "./types";
 
 /**
@@ -34,6 +36,19 @@ import {
 /** Whether the measures are rows of the table. */
 export function hasMeasuresOnRows(config: PivotDataStoreConfig): boolean {
   return config.measuresOnRows === true && !config.isFlat;
+}
+
+/**
+ * Whether a pivot state puts the measures on rows: a nested table with a
+ * measure chip in the rows, as getPivotConfig reads it.
+ */
+export function pivotHasMeasuresOnRows(
+  pivot: Pick<PivotState, "rows" | "tableMode">,
+): boolean {
+  return (
+    pivot.tableMode !== "flat" &&
+    pivot.rows.some((chip) => chip.type === PivotChipType.Measure)
+  );
 }
 
 /**

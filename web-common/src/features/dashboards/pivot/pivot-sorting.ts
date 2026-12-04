@@ -1,4 +1,5 @@
 import { PIVOT_ROW_HEADER_KEY, PIVOT_ROW_TOTAL_KEY } from "./pivot-constants";
+import { pivotHasMeasuresOnRows } from "./pivot-row-levels";
 import {
   COMPARISON_DELTA,
   COMPARISON_PERCENT,
@@ -21,6 +22,22 @@ export function isMinimizedAccessor(sortId: string): boolean {
 }
 
 /**
+ * Whether a sort names its measure by position, so a measure added or removed
+ * before it points it at another measure: a measure under one column value,
+ * and with measures on rows the totals column too, as every value column
+ * then sorts by the first measure (see getSortForAccessor).
+ */
+export function sortsByMeasurePosition(
+  sortId: string,
+  measuresOnRows: boolean,
+): boolean {
+  return (
+    isMinimizedAccessor(sortId) ||
+    (measuresOnRows && sortId.startsWith(PIVOT_ROW_TOTAL_KEY))
+  );
+}
+
+/**
  * Whether the pivot still holds the field a sort refers to. A sort id is a
  * table column id: a dimension or measure name, a measure's comparison column
  * (`<measure>__delta_abs`), a time column (`<time dimension>_rill_<grain>`,
@@ -40,11 +57,8 @@ export function pivotHasSortField(
     return true;
   }
   const field = stripComparisonSuffix(sortId);
-  const measuresOnRows =
-    pivot.tableMode !== "flat" &&
-    pivot.rows.some((chip) => chip.type === PivotChipType.Measure);
   if (
-    measuresOnRows &&
+    pivotHasMeasuresOnRows(pivot) &&
     (sortId === PIVOT_ROW_HEADER_KEY || field === PIVOT_ROW_TOTAL_KEY)
   ) {
     return true;

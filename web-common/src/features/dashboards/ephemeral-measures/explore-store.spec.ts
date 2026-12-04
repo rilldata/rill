@@ -1,3 +1,8 @@
+import { PIVOT_ROW_TOTAL_KEY } from "@rilldata/web-common/features/dashboards/pivot/pivot-constants";
+import {
+  type PivotChipData,
+  PivotChipType,
+} from "@rilldata/web-common/features/dashboards/pivot/types";
 import { metricsExplorerStore } from "@rilldata/web-common/features/dashboards/stores/dashboard-stores";
 import {
   AD_BIDS_EXPLORE_INIT,
@@ -76,5 +81,70 @@ describe("metricsExplorerStore ephemeral measures", () => {
 
     expect(state().visibleMeasures).not.toContain("profit");
     expect(notifications).toEqual([]);
+  });
+
+  describe("in a pivot with measures on rows", () => {
+    const chip = (id: string, type: PivotChipType): PivotChipData => ({
+      id,
+      title: id,
+      type,
+    });
+    const publisher = chip("publisher", PivotChipType.Dimension);
+    const domain = chip("domain", PivotChipType.Dimension);
+    const impressions = chip("impressions", PivotChipType.Measure);
+    const bidPrice = chip("bid_price", PivotChipType.Measure);
+    const pivot = () =>
+      get(metricsExplorerStore).entities[AD_BIDS_EXPLORE_NAME].pivot;
+
+    beforeEach(() => {
+      metricsExplorerStore.createPivot(
+        AD_BIDS_EXPLORE_NAME,
+        [publisher, impressions, bidPrice],
+        [domain],
+      );
+    });
+
+    it("adds a new measure to the rows, first among the measures", () => {
+      // The totals column sorts by the first measure, which the new one becomes
+      metricsExplorerStore.setPivotSort(AD_BIDS_EXPLORE_NAME, [
+        { id: PIVOT_ROW_TOTAL_KEY, desc: true },
+      ]);
+      metricsExplorerStore.addEphemeralMeasure(AD_BIDS_EXPLORE_NAME, PROFIT);
+
+      expect(pivot().rows).toEqual([
+        publisher,
+        { id: "profit", title: "Profit", type: PivotChipType.Measure },
+        impressions,
+        bidPrice,
+      ]);
+      expect(pivot().columns).toEqual([domain]);
+      expect(pivot().sorting).toEqual([]);
+    });
+
+    it("renames and removes the measure's chip in the rows", () => {
+      metricsExplorerStore.addEphemeralMeasure(AD_BIDS_EXPLORE_NAME, PROFIT);
+      metricsExplorerStore.updateEphemeralMeasure(AD_BIDS_EXPLORE_NAME, {
+        ...PROFIT,
+        displayName: "Net profit",
+      });
+      expect(pivot().rows[1]).toEqual({
+        id: "profit",
+        title: "Net profit",
+        type: PivotChipType.Measure,
+      });
+
+      metricsExplorerStore.setPivotSort(AD_BIDS_EXPLORE_NAME, [
+        { id: "publisher", desc: false },
+      ]);
+      metricsExplorerStore.removeEphemeralMeasure(
+        AD_BIDS_EXPLORE_NAME,
+        "profit",
+        AD_BIDS_EXPLORE_INIT,
+      );
+      expect(pivot().rows).toEqual([publisher, impressions, bidPrice]);
+      expect(pivot().columns).toEqual([domain]);
+      // The row header's sort does not depend on the measures
+      expect(pivot().sorting).toEqual([{ id: "publisher", desc: false }]);
+    });
   });
 });
