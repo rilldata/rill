@@ -5,6 +5,11 @@ import {
   PIVOT_ROW_TOTAL_KEY,
 } from "@rilldata/web-common/features/dashboards/pivot/pivot-constants";
 import { buildExpandKey } from "@rilldata/web-common/features/dashboards/pivot/pivot-expand-keys";
+import {
+  createPivotDataCache,
+  getRowsForMeasureRows,
+  updatePivotDataCache,
+} from "@rilldata/web-common/features/dashboards/pivot/pivot-data-assembly";
 import { sliceColumnAxesDataForDef } from "@rilldata/web-common/features/dashboards/pivot/pivot-infinite-scroll";
 import { createPivotBaseQueryPlan } from "@rilldata/web-common/features/dashboards/pivot/pivot-query-plan";
 import { pivotHasMeasuresOnRows } from "@rilldata/web-common/features/dashboards/pivot/pivot-row-levels";
@@ -476,6 +481,33 @@ describe("measures on rows", () => {
         expect.objectContaining({ timeStart: days[0], timeEnd: days[1] }),
       );
     });
+  });
+
+  it("shows no cells of the last table under a new measure order", () => {
+    const cache = createPivotDataCache();
+    const rows: PivotDataRow[] = [{ country: "US", c0v0m0: 10, c0v0m1: 20 }];
+    updatePivotDataCache(cache, {
+      columnDef: [],
+      columnTruncation: undefined,
+      configKey: "revenue,orders",
+      data: rows,
+      measureNames: ["revenue", "orders"],
+      rowPage: 1,
+      totalColumns: 1,
+    });
+
+    // While a new table loads, the store passes on the last table's rows
+    expect(
+      getRowsForMeasureRows(cache, ["revenue", "orders"], cache.lastPivotData),
+    ).toBe(rows);
+    // A measure added first would put the revenue cells in its own row
+    const added = ["profit", "revenue", "orders"];
+    expect(getRowsForMeasureRows(cache, added, cache.lastPivotData)).toEqual(
+      [],
+    );
+    // Rows built for the new table are its own
+    const fresh = [...rows];
+    expect(getRowsForMeasureRows(cache, added, fresh)).toBe(fresh);
   });
 
   describe("a comparison sort of an ad hoc first measure", () => {

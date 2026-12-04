@@ -25,6 +25,8 @@ export interface PivotDataCache {
     | undefined;
   lastPivotColumnDef: ColumnDef<PivotDataRow>[];
   lastPivotData: PivotDataRow[];
+  // The measures, in order, whose cells lastPivotData holds
+  lastPivotMeasureNames: string[];
   lastProcessedConfigKey: string;
   lastProcessedRowPage: number;
   lastTotalColumns: number;
@@ -79,6 +81,7 @@ export function createPivotDataCache(
     expandedTable: undefined,
     lastPivotColumnDef: [],
     lastPivotData: [],
+    lastPivotMeasureNames: [],
     lastProcessedConfigKey: "",
     lastProcessedRowPage: 0,
     lastTotalColumns: 0,
@@ -337,13 +340,33 @@ export function updatePivotDataCache(
     columnTruncation: PivotColumnTruncation | undefined;
     configKey: string;
     data: PivotDataRow[];
+    measureNames: string[];
     rowPage: number;
     totalColumns: number;
   },
 ) {
   cache.lastPivotData = args.data;
+  cache.lastPivotMeasureNames = args.measureNames;
   cache.lastProcessedRowPage = args.rowPage;
   cache.lastPivotColumnDef = args.columnDef;
   cache.columnTruncationMap = { [args.configKey]: args.columnTruncation };
   cache.lastTotalColumns = args.totalColumns;
+}
+
+/**
+ * The classic rows to build the measure rows from (see toMeasureRows). While
+ * a new table loads, the rows of the last one stay, with their cells for that
+ * table's measures in its order. Under another order they would show one
+ * measure's values in another's row, so they give way to the loading state.
+ */
+export function getRowsForMeasureRows(
+  cache: Pick<PivotDataCache, "lastPivotData" | "lastPivotMeasureNames">,
+  measureNames: string[],
+  rows: PivotDataRow[],
+): PivotDataRow[] {
+  if (rows !== cache.lastPivotData) return rows;
+  const sameMeasures =
+    cache.lastPivotMeasureNames.length === measureNames.length &&
+    cache.lastPivotMeasureNames.every((name, i) => name === measureNames[i]);
+  return sameMeasures ? rows : [];
 }

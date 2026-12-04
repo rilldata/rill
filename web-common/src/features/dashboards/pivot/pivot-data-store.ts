@@ -25,6 +25,7 @@ import {
   createPivotDataCache,
   getCachedExpandedTable,
   getPivotSkeletonForPage,
+  getRowsForMeasureRows,
   syncPivotCacheToConfig,
   updatePivotDataCache,
 } from "./pivot-data-assembly";
@@ -195,7 +196,10 @@ export function createPivotDataStore(
     }
     return derived(pivotData, (state) => ({
       ...state,
-      data: toMeasureRows(config, state.data ?? []),
+      data: toMeasureRows(
+        config,
+        getRowsForMeasureRows(cache, config.measureNames, state.data ?? []),
+      ),
     }));
   });
 
@@ -730,6 +734,7 @@ function createExpandedRowsStage(
         columnTruncation,
         configKey: plan.configKey,
         data,
+        measureNames: config.measureNames,
         rowPage: plan.rowPage,
         totalColumns,
       });
