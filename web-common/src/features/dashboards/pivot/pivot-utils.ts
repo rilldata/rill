@@ -1040,6 +1040,30 @@ export function flattenPivotChips(
 }
 
 /**
+ * The rows and columns of a nested table made from a flat table's columns,
+ * which hold every field. The rows the nested table had before it was
+ * flattened (`lastNestRows`) come back, less the fields removed meanwhile, and
+ * the other fields go to the columns. The measures stay one axis: when the
+ * restored rows hold measures, a measure added while flat joins them there.
+ * Without earlier rows, the dimensions become the rows.
+ */
+export function unflattenPivotChips(
+  columns: PivotChipData[],
+  lastNestRows: PivotChipData[] | null,
+): { rows: PivotChipData[]; columns: PivotChipData[] } {
+  const { dimension, measure } = splitPivotChips(columns);
+  if (!lastNestRows) return { rows: dimension, columns: measure };
+
+  const fieldIds = new Set(columns.map((chip) => chip.id));
+  const rows = lastNestRows.filter((chip) => fieldIds.has(chip.id));
+  const rowIds = new Set(rows.map((chip) => chip.id));
+  return placePivotRows(
+    rows,
+    [...dimension, ...measure].filter((chip) => !rowIds.has(chip.id)),
+  );
+}
+
+/**
  * The rows and columns after the rows zone changed. Measures are one axis, so
  * a measure placed in the rows pulls every other measure out of the columns,
  * and the measures follow the row dimensions as one block: they are the

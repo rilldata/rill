@@ -16,6 +16,7 @@
   import {
     flattenPivotChips,
     splitPivotChips,
+    unflattenPivotChips,
   } from "@rilldata/web-common/features/dashboards/pivot/pivot-utils.ts";
   import Spinner from "@rilldata/web-common/features/entity-management/Spinner.svelte";
   import { EntityStatus } from "@rilldata/web-common/features/entity-management/types";
@@ -142,16 +143,8 @@
       return;
     }
 
-    // Handle nest state
-    const updatedRows = $lastNestState ?? splitColumns.dimension;
-    const rowIds = new Set(updatedRows.map((d) => d.id));
-
-    setTableMode("nest", updatedRows, [
-      ...($lastNestState
-        ? splitColumns.dimension.filter((d) => !rowIds.has(d.id))
-        : []),
-      ...splitColumns.measure.filter((m) => !rowIds.has(m.id)),
-    ]);
+    const nested = unflattenPivotChips(columns, $lastNestState);
+    setTableMode("nest", nested.rows, nested.columns);
   }
 
   function blurCurrentTarget(e: MouseEvent) {
