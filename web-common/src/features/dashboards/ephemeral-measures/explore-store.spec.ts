@@ -121,30 +121,94 @@ describe("metricsExplorerStore ephemeral measures", () => {
       expect(pivot().sorting).toEqual([]);
     });
 
-    it("renames and removes the measure's chip in the rows", () => {
-      metricsExplorerStore.addEphemeralMeasure(AD_BIDS_EXPLORE_NAME, PROFIT);
-      metricsExplorerStore.updateEphemeralMeasure(AD_BIDS_EXPLORE_NAME, {
-        ...PROFIT,
-        displayName: "Net profit",
-      });
-      expect(pivot().rows[1]).toEqual({
+    describe("with the ad hoc measure placed in the rows", () => {
+      const profit = {
         id: "profit",
-        title: "Net profit",
+        title: "Profit",
         type: PivotChipType.Measure,
+      };
+      const renamed = { ...profit, title: "Net profit" };
+      const rename = () =>
+        metricsExplorerStore.updateEphemeralMeasure(AD_BIDS_EXPLORE_NAME, {
+          ...PROFIT,
+          displayName: "Net profit",
+        });
+      const remove = () =>
+        metricsExplorerStore.removeEphemeralMeasure(
+          AD_BIDS_EXPLORE_NAME,
+          "profit",
+          AD_BIDS_EXPLORE_INIT,
+        );
+
+      beforeEach(() => {
+        metricsExplorerStore.createPivot(
+          AD_BIDS_EXPLORE_NAME,
+          [publisher, profit, impressions],
+          [domain],
+        );
       });
 
-      metricsExplorerStore.setPivotSort(AD_BIDS_EXPLORE_NAME, [
-        { id: "publisher", desc: false },
-      ]);
-      metricsExplorerStore.removeEphemeralMeasure(
-        AD_BIDS_EXPLORE_NAME,
-        "profit",
-        AD_BIDS_EXPLORE_INIT,
-      );
-      expect(pivot().rows).toEqual([publisher, impressions, bidPrice]);
-      expect(pivot().columns).toEqual([domain]);
-      // The row header's sort does not depend on the measures
-      expect(pivot().sorting).toEqual([{ id: "publisher", desc: false }]);
+      it("renames the measure's chip in the rows", () => {
+        rename();
+        expect(pivot().rows).toEqual([publisher, renamed, impressions]);
+      });
+
+      it("removes the measure's chip from the rows", () => {
+        metricsExplorerStore.setPivotSort(AD_BIDS_EXPLORE_NAME, [
+          { id: "publisher", desc: false },
+        ]);
+        remove();
+        expect(pivot().rows).toEqual([publisher, impressions]);
+        expect(pivot().columns).toEqual([domain]);
+        // The row header's sort does not depend on the measures
+        expect(pivot().sorting).toEqual([{ id: "publisher", desc: false }]);
+      });
+
+      it("switches back from a flat table with the current chips", () => {
+        metricsExplorerStore.setPivotFlat(AD_BIDS_EXPLORE_NAME, true);
+        expect(pivot().rows).toEqual([]);
+        rename();
+        metricsExplorerStore.setPivotFlat(AD_BIDS_EXPLORE_NAME, false);
+        expect(pivot().tableMode).toBe("nest");
+        expect(pivot().rows).toEqual([publisher, renamed, impressions]);
+        expect(pivot().columns).toEqual([domain]);
+      });
+
+      it("keeps the measures on rows when all of them changed while flat", () => {
+        metricsExplorerStore.setPivotRows(AD_BIDS_EXPLORE_NAME, [
+          publisher,
+          profit,
+        ]);
+        metricsExplorerStore.setPivotFlat(AD_BIDS_EXPLORE_NAME, true);
+        remove();
+        metricsExplorerStore.addPivotField(
+          AD_BIDS_EXPLORE_NAME,
+          bidPrice,
+          false,
+        );
+        metricsExplorerStore.setPivotFlat(AD_BIDS_EXPLORE_NAME, false);
+        expect(pivot().rows).toEqual([publisher, bidPrice]);
+        expect(pivot().columns).toEqual([domain]);
+      });
+
+      it("remembers the nested layout of each Explore", () => {
+        const other = `${AD_BIDS_EXPLORE_NAME}_other`;
+        metricsExplorerStore.init(
+          other,
+          getInitExploreStateForTest(
+            AD_BIDS_METRICS_3_MEASURES_DIMENSIONS,
+            AD_BIDS_EXPLORE_INIT,
+            AD_BIDS_TIME_RANGE_SUMMARY,
+          ),
+        );
+        metricsExplorerStore.createPivot(other, [domain], [impressions]);
+
+        metricsExplorerStore.setPivotFlat(AD_BIDS_EXPLORE_NAME, true);
+        metricsExplorerStore.setPivotFlat(other, true);
+        metricsExplorerStore.setPivotFlat(AD_BIDS_EXPLORE_NAME, false);
+        expect(pivot().rows).toEqual([publisher, profit, impressions]);
+        metricsExplorerStore.remove(other);
+      });
     });
   });
 });

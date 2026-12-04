@@ -1070,28 +1070,51 @@ export function flattenPivotChips(
   ];
 }
 
+/** What a nested pivot's rows held before it was flattened. */
+export type PivotNestLayout = {
+  // The row chips' ids, in order
+  rowIds: string[];
+  measuresOnRows: boolean;
+};
+
 /**
  * The rows and columns of a nested table made from a flat table's columns,
- * which hold every field. The rows the nested table had before it was
- * flattened (`lastNestRows`) come back, less the fields removed meanwhile, and
- * the other fields go to the columns. The measures stay one axis: when the
- * restored rows hold measures, a measure added while flat joins them there.
- * Without earlier rows, the dimensions become the rows.
+ * which hold every field. The current chips are placed as the nested table
+ * had them before it was flattened (`lastNest`): its row dimensions that are
+ * still there come back to the rows, in their order, and the measures go to
+ * the axis they were on, with any added meanwhile. Without an earlier layout,
+ * the dimensions become the rows.
  */
 export function unflattenPivotChips(
   columns: PivotChipData[],
-  lastNestRows: PivotChipData[] | null,
+  lastNest: PivotNestLayout | null,
 ): { rows: PivotChipData[]; columns: PivotChipData[] } {
   const { dimension, measure } = splitPivotChips(columns);
-  if (!lastNestRows) return { rows: dimension, columns: measure };
+  if (!lastNest) return { rows: dimension, columns: measure };
 
-  const fieldIds = new Set(columns.map((chip) => chip.id));
-  const rows = lastNestRows.filter((chip) => fieldIds.has(chip.id));
-  const rowIds = new Set(rows.map((chip) => chip.id));
-  return placePivotRows(
-    rows,
-    [...dimension, ...measure].filter((chip) => !rowIds.has(chip.id)),
-  );
+  const rowOrder = new Map(lastNest.rowIds.map((id, i) => [id, i]));
+  const order = (chips: PivotChipData[]) =>
+    chips
+      .filter((chip) => rowOrder.has(chip.id))
+      .sort((a, b) => rowOrder.get(a.id)! - rowOrder.get(b.id)!);
+  const rowDimensions = order(dimension);
+  const columnDimensions = dimension.filter((chip) => !rowOrder.has(chip.id));
+  if (!lastNest.measuresOnRows) {
+    return {
+      rows: rowDimensions,
+      columns: [...columnDimensions, ...measure],
+    };
+  }
+  // The measures on rows keep their order, after the row dimensions, and
+  // measures added while flat follow them
+  return {
+    rows: [
+      ...rowDimensions,
+      ...order(measure),
+      ...measure.filter((chip) => !rowOrder.has(chip.id)),
+    ],
+    columns: columnDimensions,
+  };
 }
 
 /**

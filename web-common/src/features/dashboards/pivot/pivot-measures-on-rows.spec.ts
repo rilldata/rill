@@ -15,7 +15,6 @@ import {
 import { getMeasureRows } from "@rilldata/web-common/features/dashboards/pivot/pivot-table-transformations";
 import {
   canEnablePivotComparison,
-  flattenPivotChips,
   getFilterForPivotTable,
   getFiltersForCell,
   getPivotConfigKey,
@@ -23,7 +22,6 @@ import {
   placePivotColumns,
   placePivotRows,
   splitPivotChips,
-  unflattenPivotChips,
 } from "@rilldata/web-common/features/dashboards/pivot/pivot-utils";
 import {
   COMPARISON_DELTA,
@@ -643,44 +641,6 @@ describe("measures on rows", () => {
         "revenue",
       ]);
       expect(placed.rows.map((c) => c.id)).toEqual(["country"]);
-    });
-
-    it("restores the measures on rows after a flat table, with the measures added meanwhile", () => {
-      const nestedRows = [
-        dimension("country"),
-        measure("revenue"),
-        measure("orders"),
-      ];
-      const flat = flattenPivotChips(nestedRows, [dimension("month")]);
-      // While flat, "margin" is added and "orders" removed
-      const flatColumns = [
-        ...flat.filter((chip) => chip.id !== "orders"),
-        measure("margin"),
-      ];
-
-      expect(unflattenPivotChips(flatColumns, nestedRows)).toEqual({
-        rows: [dimension("country"), measure("revenue"), measure("margin")],
-        columns: [dimension("month")],
-      });
-    });
-
-    it("restores the measures on columns after a flat table", () => {
-      const flatColumns = [
-        ...flattenPivotChips(
-          [dimension("country")],
-          [dimension("month"), measure("revenue")],
-        ),
-        measure("margin"),
-      ];
-      expect(unflattenPivotChips(flatColumns, [dimension("country")])).toEqual({
-        rows: [dimension("country")],
-        columns: [dimension("month"), measure("revenue"), measure("margin")],
-      });
-      // Without an earlier nested table, the dimensions become the rows
-      expect(unflattenPivotChips(flatColumns, null)).toEqual({
-        rows: [dimension("month"), dimension("country")],
-        columns: [measure("revenue"), measure("margin")],
-      });
     });
 
     it("counts the measures of both zones for the comparison limit", () => {
