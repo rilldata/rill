@@ -28,6 +28,7 @@ func Write(w io.Writer, req *runtimev1.CanvasWorkbookExportRequest) error {
 		names:          newNamer(),
 		dataSheets:     make(map[string]*runtimev1.WorkbookDataSheet, len(req.DataSheets)),
 		dataSheetNames: make(map[string]string, len(req.DataSheets)),
+		formats:        make(map[string][]sheetFormat, len(req.DataSheets)),
 	}
 	if err := wr.createSheets(); err != nil {
 		return err
@@ -60,6 +61,8 @@ type writer struct {
 	// Data sheets and their sheet names by data sheet id.
 	dataSheets     map[string]*runtimev1.WorkbookDataSheet
 	dataSheetNames map[string]string
+	// The conditional formats of each data sheet by data sheet id, resolved once (see sheetFormats).
+	formats map[string][]sheetFormat
 }
 
 // createSheets allocates every sheet up front, dashboard sheets first, so the workbook keeps the canvas order.

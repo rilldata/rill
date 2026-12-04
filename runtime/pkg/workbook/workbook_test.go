@@ -7,10 +7,12 @@ import (
 	"image"
 	"image/png"
 	"io"
+	"runtime"
 	"strings"
 	"testing"
 
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
+	"github.com/rilldata/rill/runtime/pkg/conditionalformat"
 	"github.com/stretchr/testify/require"
 	"github.com/xuri/excelize/v2"
 	"google.golang.org/protobuf/types/known/structpb"
@@ -499,6 +501,66 @@ func TestWriteTablePreviewLayout(t *testing.T) {
 	require.Contains(t, ranges, "C10:D10")
 	require.Contains(t, ranges, "F10:G10")
 	require.Contains(t, ranges, "H10:I10")
+}
+
+// TestWriteConditionalFormatCost checks that conditional formats cost their data sheet's cells once, however many formats and previews there are.
+func TestWriteConditionalFormatCost(t *testing.T) {
+	// scaledRequest adds a data sheet of rows rows with formats color scales over its two number columns,
+	// and previews it with tables table blocks on the "Overview" sheet.
+	// The scales have no domain, so their ends come from the numbers in their columns.
+	scaledRequest := func(t *testing.T, rows, formats, tables int) *runtimev1.CanvasWorkbookExportRequest {
+		req := testRequest(t)
+		ds := &runtimev1.WorkbookDataSheet{
+			Id:    "scaled",
+			Title: "Scaled",
+			Columns: []*runtimev1.WorkbookColumn{
+				{Name: "label", Type: runtimev1.WorkbookColumnType_WORKBOOK_COLUMN_TYPE_STRING},
+				{Name: "up", Type: runtimev1.WorkbookColumnType_WORKBOOK_COLUMN_TYPE_NUMBER},
+				{Name: "down", Type: runtimev1.WorkbookColumnType_WORKBOOK_COLUMN_TYPE_NUMBER},
+			},
+		}
+		for i := range rows {
+			ds.Rows = append(ds.Rows, row(t, "x", float64(i), float64(-i)))
+		}
+		for range formats {
+			ds.ConditionalFormats = append(ds.ConditionalFormats, &runtimev1.WorkbookConditionalFormat{
+				Columns: []string{"up", "down"},
+				Format:  &runtimev1.ExportConditionalFormat{Format: &runtimev1.ExportConditionalFormat_ColorScale{ColorScale: &runtimev1.ExportColorScale{MinColor: "#ffffff", MaxColor: "#638ec6"}}},
+			})
+		}
+		req.DataSheets = append(req.DataSheets, ds)
+		for i := range tables {
+			req.DashboardSheets[1].Blocks = append(req.DashboardSheets[1].Blocks, &runtimev1.WorkbookBlock{
+				Component: fmt.Sprintf("preview %d", i),
+				Geometry:  geo(0, uint32(i)*200, 600, 180),
+				Content:   &runtimev1.WorkbookBlock_Table{Table: &runtimev1.WorkbookTableBlock{DataSheetIds: []string{"scaled"}}},
+			})
+		}
+		return req
+	}
+
+	t.Run("each column is scanned once", func(t *testing.T) {
+		// Scanning the columns for every format and preview would take an allocation per number each time:
+		// 999 formats × 20,000 numbers × 2 (the data sheet and its preview), about 40 million.
+		// Scanning each column once leaves the allocations of writing the sheets, about 1.5 million.
+		req := scaledRequest(t, 10_000, conditionalformat.MaxFormats-1, 1)
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		var buf bytes.Buffer
+		require.NoError(t, Write(&buf, req))
+		runtime.ReadMemStats(&after)
+		require.Less(t, after.Mallocs-before.Mallocs, uint64(8_000_000))
+
+		// The scales span the numbers of both columns, on the data sheet and on the preview.
+		scale := `<cfvo type="num" val="-9999"></cfvo><cfvo type="num" val="9999"></cfvo>`
+		data := sheetXML(t, buf.Bytes(), "sheet7.xml")
+		require.Equal(t, conditionalformat.MaxFormats-1, strings.Count(data, `<conditionalFormatting sqref="B2:B10001 C2:C10001">`))
+		require.Equal(t, conditionalformat.MaxFormats-1, strings.Count(data, scale))
+		overview := sheetXML(t, buf.Bytes(), "sheet2.xml")
+		require.Equal(t, conditionalformat.MaxFormats-1, strings.Count(overview, "<conditionalFormatting "))
+		require.Equal(t, conditionalformat.MaxFormats-1, strings.Count(overview, scale))
+	})
+
 }
 
 func TestWriteTotalsAndRowFormats(t *testing.T) {

@@ -505,24 +505,26 @@ func (w *writer) applyPreviewFormats(sheet string, ds *runtimev1.WorkbookDataShe
 	if rows == 0 || len(ds.Rows) == 0 {
 		return nil
 	}
-	for _, cf := range ds.ConditionalFormats {
+	// The grid column of each data sheet column the preview shows, or 0 for the columns it doesn't.
+	gridCols := make([]int, len(ds.Columns))
+	c := col
+	for k, j := range columns {
+		gridCols[j] = c
+		c += spans[k]
+	}
+	for _, sf := range w.sheetFormats(ds) {
 		var ranges []string
-		formatted := formatColumns(ds, cf)
-		for _, j := range formatted {
-			c := col
-			for k, shown := range columns {
-				if shown == j {
-					r, err := cellRange(c, firstRow, rows, false)
-					if err != nil {
-						return err
-					}
-					ranges = append(ranges, r)
-					break
-				}
-				c += spans[k]
+		for _, j := range sf.columns {
+			if gridCols[j] == 0 {
+				continue
 			}
+			r, err := cellRange(gridCols[j], firstRow, rows, false)
+			if err != nil {
+				return err
+			}
+			ranges = append(ranges, r)
 		}
-		if err := conditionalformat.Apply(w.f, sheet, ranges, formatDomain(ds, cf, formatted), cf.Format); err != nil {
+		if err := conditionalformat.Apply(w.f, sheet, ranges, sf.domain, sf.format); err != nil {
 			return err
 		}
 	}
