@@ -39,6 +39,9 @@ const (
 	workbookExportSlotWait = 5 * time.Second
 	// workbookExportTimeout bounds an export once its body is read: the wait for a slot, decoding and rendering.
 	workbookExportTimeout = 2 * time.Minute
+	// statusClientClosedRequest is the status of an export whose client went away (nginx's 499),
+	// which the gRPC gateway answers for a cancelled call too.
+	statusClientClosedRequest = 499
 )
 
 // exportWorkbookHandler renders a canvas dashboard as an Excel workbook.
@@ -59,7 +62,7 @@ func (s *Server) exportWorkbookHandler(w http.ResponseWriter, req *http.Request)
 
 	flags, err := s.runtime.FeatureFlags(ctx, instanceID, claims)
 	if err != nil {
-		return httputil.Error(http.StatusInternalServerError, err)
+		return workbookExportError(http.StatusInternalServerError, err)
 	}
 	if !flags["canvas_excel_export"] {
 		return httputil.Errorf(http.StatusForbidden, "exporting canvases as Excel workbooks is not enabled")
@@ -124,7 +127,7 @@ func (s *Server) renderWorkbook(ctx context.Context, instanceID string, claims *
 		if errors.Is(err, drivers.ErrResourceNotFound) {
 			return nil, nil, httputil.Errorf(http.StatusNotFound, "canvas %q not found", wb.Canvas)
 		}
-		return nil, nil, httputil.Error(http.StatusInternalServerError, err)
+		return nil, nil, workbookExportError(http.StatusInternalServerError, err)
 	}
 
 	buf := &bytes.Buffer{}
@@ -132,10 +135,7 @@ func (s *Server) renderWorkbook(ctx context.Context, instanceID string, claims *
 		if workbook.IsValidationError(err) {
 			return nil, nil, httputil.Error(http.StatusBadRequest, err)
 		}
-		if errors.Is(err, context.DeadlineExceeded) {
-			return nil, nil, httputil.Errorf(http.StatusServiceUnavailable, "the export took longer than %s", workbookExportTimeout)
-		}
-		return nil, nil, httputil.Error(http.StatusInternalServerError, err)
+		return nil, nil, workbookExportError(http.StatusInternalServerError, err)
 	}
 	return wb, buf, nil
 }
@@ -188,11 +188,25 @@ func (l *workbookExportLimiter) acquire(ctx context.Context) error {
 	defer cancel()
 	if err := l.slots.Acquire(waitCtx, 1); err != nil {
 		if ctx.Err() != nil {
-			return ctx.Err()
+			return workbookExportError(http.StatusServiceUnavailable, ctx.Err())
 		}
 		return httputil.Errorf(http.StatusServiceUnavailable, "too many workbook exports are in progress, try again shortly")
 	}
 	return nil
+}
+
+// workbookExportError returns err with status, unless the export's context caused it:
+// then the status is 499 once the client has gone away, and 503 once the export's deadline has passed,
+// so neither shows up as a server error.
+func workbookExportError(status int, err error) error {
+	switch {
+	case errors.Is(err, context.Canceled):
+		return httputil.Error(statusClientClosedRequest, err)
+	case errors.Is(err, context.DeadlineExceeded):
+		return httputil.Errorf(http.StatusServiceUnavailable, "the export took longer than %s", workbookExportTimeout)
+	default:
+		return httputil.Error(status, err)
+	}
 }
 
 // workbookExportCaller identifies the caller of a workbook export for admission: by user ID,

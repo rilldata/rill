@@ -58,12 +58,15 @@ rows:
 	srv, err := NewServer(context.Background(), &Options{}, rt, zap.NewNop(), ratelimit.NewNoop(), activity.NewNoopClient())
 	require.NoError(t, err)
 
-	call := func(claims *runtime.SecurityClaims, body []byte) *httptest.ResponseRecorder {
+	callWithContext := func(ctx context.Context, claims *runtime.SecurityClaims, body []byte) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
-		req := httptest.NewRequest(http.MethodPost, "/", bytes.NewReader(body)).WithContext(auth.WithClaims(context.Background(), claims))
+		req := httptest.NewRequest(http.MethodPost, "/", bytes.NewReader(body)).WithContext(auth.WithClaims(ctx, claims))
 		req.SetPathValue("instance_id", instanceID)
 		httputil.Handler(srv.exportWorkbookHandler).ServeHTTP(rec, req)
 		return rec
+	}
+	call := func(claims *runtime.SecurityClaims, body []byte) *httptest.ResponseRecorder {
+		return callWithContext(context.Background(), claims, body)
 	}
 
 	workbookRequest := func(canvas string) []byte {
@@ -150,6 +153,17 @@ rows:
 		rec := call(reader, []byte(`{"canvas": "c1"}`))
 		require.Equal(t, http.StatusBadRequest, rec.Code)
 		require.Contains(t, rec.Body.String(), "at least one dashboard sheet")
+	})
+
+	t.Run("answers 499 once the client has gone away, and 503 once the deadline has passed", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		rec := callWithContext(ctx, reader, workbookRequest("c1"))
+		require.Equal(t, statusClientClosedRequest, rec.Code, rec.Body.String())
+		ctx, cancel = context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+		defer cancel()
+		rec = callWithContext(ctx, reader, workbookRequest("c1"))
+		require.Equal(t, http.StatusServiceUnavailable, rec.Code, rec.Body.String())
 	})
 
 	t.Run("gives the places and slots of failed exports back", func(t *testing.T) {
