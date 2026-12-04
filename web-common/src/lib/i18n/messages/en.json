@@ -1440,6 +1440,9 @@
   "edit_continue_editing": "Continue editing",
   "edit_create_and_edit": "Create & edit",
   "edit_describe_changes": "Describe your changes...",
+  "edit_desktop_only_back_link": "Back to project",
+  "edit_desktop_only_message": "Switch to a larger screen to edit this project.",
+  "edit_desktop_only_title": "Editing is available on desktop",
   "edit_env_manage_in_settings": "Manage environment variables in",
   "edit_env_settings_link": "Settings →",
   "edit_existing_branch": "Existing branch",
@@ -2072,6 +2075,8 @@
   "pivot_collapse_row": "Collapse row",
   "pivot_columns_truncated": "Showing the first {shown} of {total} columns. Add filters or narrow the time range to see the rest.",
   "pivot_columns_truncated_unknown_total": "Showing the first {shown} columns. Add filters or narrow the time range to see the rest.",
+  "pivot_desktop_only_message": "Switch to a larger screen to use the pivot view.",
+  "pivot_desktop_only_title": "Pivot is available on desktop",
   "pivot_dim_label": [
     {
       "declarations": ["input count", "local countPlural = count: plural"],
