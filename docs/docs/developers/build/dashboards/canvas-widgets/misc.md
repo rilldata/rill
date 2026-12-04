@@ -241,4 +241,4 @@ To reuse one chart with different metrics views and fields, define it as a [cust
   width: 6
 ```
 
-A component file also keeps a large widget out of the canvas file. Rill doesn't parse a project file larger than 128 KB, and the limit applies to each file on its own, so a chart with a long Vega-Lite spec is better kept in its own file than inline. See [Move a Large Chart Out of the Canvas File](/developers/build/dashboards/canvas-widgets/custom-viz#move-a-large-chart-out-of-the-canvas-file).
+A component file also keeps a large widget out of the canvas file. Rill doesn't parse a resource YAML or SQL file larger than 512 KB, and the limit applies to each file on its own, so a chart with a long Vega-Lite spec is better kept in its own file than inline. See [Move a Large Chart Out of the Canvas File](/developers/build/dashboards/canvas-widgets/custom-viz#move-a-large-chart-out-of-the-canvas-file).
