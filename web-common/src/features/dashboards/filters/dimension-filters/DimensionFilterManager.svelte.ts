@@ -58,10 +58,13 @@ export class DimensionFilterManager {
   }
 
   /**
-   * A single-select filter holds at most one value, in Select mode and not excluded.
+   * A single-select filter holds at most one value, in Select mode.
    * `commit` narrows any other state to that, so every way of changing the filter respects it:
    * picking a value from a chart, leaderboard or table replaces the current one,
    * and a URL or bookmark with several values keeps the last one.
+   *
+   * A picked value is included. A filter that excludes values, from a link or a default filter,
+   * keeps excluding the last of them: including it instead would show the opposite of the filter.
    */
   public isSingleSelect() {
     return Boolean(this.yamlConfigProvider?.isSingleSelectFilter(this.name));
@@ -178,6 +181,8 @@ export class DimensionFilterManager {
     const inIdx = this.selectedValues.findIndex((v) => v === dimensionValue);
 
     if (inIdx === -1) {
+      // A single-select filter includes the value picked, even while it excludes one from a link.
+      if (this.isSingleSelect()) this.exclude = false;
       if (isExclusiveFilter) {
         this.selectedValues = [dimensionValue];
       } else {
@@ -195,6 +200,8 @@ export class DimensionFilterManager {
     const newValues = dimensionValues.filter(
       (v) => !this.selectedValues.includes(v),
     );
+    // A single-select filter includes the value picked, as in `toggleValue`.
+    if (newValues.length && this.isSingleSelect()) this.exclude = false;
     this.selectedValues = [...this.selectedValues, ...newValues];
     this.commit();
     // A single-select filter keeps only one of them.
@@ -276,12 +283,13 @@ export class DimensionFilterManager {
     this.commit();
   }
 
+  /** Whether `commit` leaves a single-select filter as it is. */
   private holdsSingleValue() {
     return (
       !this.rawExpr &&
       this.mode === DimensionFilterMode.Select &&
-      !this.exclude &&
-      this.selectedValues.length <= 1
+      (this.selectedValues.length === 1 ||
+        (this.selectedValues.length === 0 && !this.exclude))
     );
   }
 
@@ -292,7 +300,9 @@ export class DimensionFilterManager {
       this.mode = DimensionFilterMode.Select;
       this.selectedValues = this.selectedValues.slice(-1);
       this.inputText = "";
-      this.exclude = false;
+      // An exclude keeps excluding its value, see `isSingleSelect`.
+      // Without a value there is nothing to exclude, so the chip goes back to picking one.
+      if (!this.selectedValues.length) this.exclude = false;
     }
 
     switch (this.mode) {

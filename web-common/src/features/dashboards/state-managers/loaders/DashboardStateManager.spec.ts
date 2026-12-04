@@ -575,6 +575,30 @@ describe("DashboardStateManager", () => {
       );
       pageMock.assertSearchParams("f=domain IN ('fabrikam.com')");
     });
+
+    it("Should keep a default filter that excludes the value of a single-select filter", async () => {
+      mocks.mockMetricsExplore(AD_BIDS_EXPLORE_NAME, AD_BIDS_METRICS_INIT, {
+        ...AD_BIDS_EXPLORE_INIT,
+        singleSelectFilters: [AD_BIDS_PUBLISHER_DIMENSION],
+        defaultPreset: {
+          // What the runtime parses from `defaults.filters: publisher != 'Contoso'`.
+          where: createBinaryExpression(
+            AD_BIDS_PUBLISHER_DIMENSION,
+            V1Operation.OPERATION_NEQ,
+            "Contoso",
+          ),
+        },
+      });
+      renderDashboardStateManager();
+      await waitFor(() => expect(screen.getByText("Dashboard loaded!")));
+
+      expect(getCleanMetricsExploreForAssertion().whereFilter).toEqual(
+        createAndExpression([
+          createInExpression(AD_BIDS_PUBLISHER_DIMENSION, ["Contoso"], true),
+        ]),
+      );
+      pageMock.assertSearchParams("f=publisher NIN ('Contoso')");
+    });
   });
 
   describe("Dashboards without timeseries", () => {

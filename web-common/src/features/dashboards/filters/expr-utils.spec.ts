@@ -185,14 +185,9 @@ describe("narrowSingleSelectFilters", () => {
       ]),
     ],
     [
-      "includes the last value of a NOT IN",
+      "keeps excluding the last value of a NOT IN",
       createInExpression("country", ["US", "CA"], true),
-      createAndExpression([createInExpression("country", ["CA"])]),
-    ],
-    [
-      "includes the value of a !=",
-      createBinaryExpression("country", V1Operation.OPERATION_NEQ, "US"),
-      createAndExpression([countryUS]),
+      createAndExpression([createInExpression("country", ["CA"], true)]),
     ],
     [
       "drops a contains",
@@ -211,6 +206,11 @@ describe("narrowSingleSelectFilters", () => {
     [
       "a single value written as =",
       createBinaryExpression("country", V1Operation.OPERATION_EQ, "US"),
+    ],
+    ["a single excluded value", createInExpression("country", ["US"], true)],
+    [
+      "a single excluded value written as !=",
+      createBinaryExpression("country", V1Operation.OPERATION_NEQ, "US"),
     ],
     ["a measure filter grouped by the dimension", impressionsGt10],
     [

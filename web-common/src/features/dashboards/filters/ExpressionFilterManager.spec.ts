@@ -836,7 +836,7 @@ describe("single-select filters", () => {
     );
   });
 
-  it("narrows a param with several values, an exclude or a contains to one included value", () => {
+  it("narrows a param with several values to the last one, still excluded if they were, and drops a contains", () => {
     const filterManager = createSingleSelectFilterManager();
 
     filterManager.storeSync.setUrlParams(
@@ -845,13 +845,59 @@ describe("single-select filters", () => {
       }),
     );
     const dfm = filterManager.sortedFilterManagers.dimensions[0];
-    expect(dfm.exclude).toBe(false);
+    expect(dfm.exclude).toBe(true);
     expect(dfm.selectedValues).toEqual(["Facebook"]);
+    expect(publisherParam(filterManager)).toEqual(
+      `${AD_BIDS_PUBLISHER_DIMENSION} NIN ('Facebook')`,
+    );
 
     filterManager.storeSync.setUrlParams(
       perMetricsViewParams({
         [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} LIKE '%oo%'`,
       }),
+    );
+    expect(exprOf(filterManager, AD_BIDS_METRICS_NAME)).toBeUndefined();
+  });
+
+  it("keeps a single excluded value, and includes a value picked after it", async () => {
+    const filterManager = createSingleSelectFilterManager();
+    const internalChange = vi.fn();
+    cleanups.push(
+      filterManager.storeSync.on("internal-change", internalChange),
+    );
+
+    // An alert or report link that excludes one value; `NEQ` is the url form of `!=`.
+    filterManager.storeSync.setUrlParams(
+      perMetricsViewParams({
+        [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} NEQ 'Google'`,
+      }),
+    );
+    await Promise.resolve();
+    const dfm = filterManager.filterManagersMap[
+      AD_BIDS_PUBLISHER_DIMENSION
+    ] as DimensionFilterManager;
+    expect(dfm.exclude).toBe(true);
+    expect(dfm.selectedValues).toEqual(["Google"]);
+    expect(publisherParam(filterManager)).toEqual(
+      `${AD_BIDS_PUBLISHER_DIMENSION} NIN ('Google')`,
+    );
+    expect(internalChange).not.toHaveBeenCalled();
+
+    filterManager.dimensionFilterAction(AD_BIDS_PUBLISHER_DIMENSION, (dfm) =>
+      dfm.toggleValue("Facebook", false),
+    );
+    expect(publisherParam(filterManager)).toEqual(
+      `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Facebook')`,
+    );
+
+    // Clicking the excluded value in a leaderboard removes it, as for any other filter.
+    filterManager.storeSync.setUrlParams(
+      perMetricsViewParams({
+        [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} NIN ('Google')`,
+      }),
+    );
+    filterManager.dimensionFilterAction(AD_BIDS_PUBLISHER_DIMENSION, (dfm) =>
+      dfm.toggleValue("Google", false),
     );
     expect(exprOf(filterManager, AD_BIDS_METRICS_NAME)).toBeUndefined();
   });
@@ -951,7 +997,7 @@ describe("single-select filters", () => {
     const filterManager = createFilterManager(yamlConfigProvider);
     filterManager.storeSync.setUrlParams(
       perMetricsViewParams({
-        [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google','Facebook')`,
+        [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} NIN ('Google','Facebook')`,
       }),
     );
     const notify = vi.fn();
@@ -963,7 +1009,7 @@ describe("single-select filters", () => {
     });
 
     expect(publisherParam(filterManager)).toEqual(
-      `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Facebook')`,
+      `${AD_BIDS_PUBLISHER_DIMENSION} NIN ('Facebook')`,
     );
     // `stateChanged` writes the param in a microtask.
     await Promise.resolve();
@@ -971,7 +1017,7 @@ describe("single-select filters", () => {
       filterManager.storeSync.searchParams?.get(
         `${ExploreStateURLParams.Filters}.${AD_BIDS_METRICS_NAME}`,
       ),
-    ).toEqual(`${AD_BIDS_PUBLISHER_DIMENSION} IN ('Facebook')`);
+    ).toEqual(`${AD_BIDS_PUBLISHER_DIMENSION} NIN ('Facebook')`);
     expect(notify).not.toHaveBeenCalled();
   });
 });
