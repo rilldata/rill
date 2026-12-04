@@ -31,8 +31,8 @@ const (
 	maxWorkbookRequestBytes = 64 << 20
 	// maxConcurrentWorkbookExports caps the exports the runtime decodes and renders at once; others wait for a slot.
 	maxConcurrentWorkbookExports = 2
-	// maxAdmittedWorkbookExports caps the exports admitted at once, rendering or waiting for a slot,
-	// so the bodies held while they wait are bounded too.
+	// maxAdmittedWorkbookExports caps the exports admitted at once, reading their bodies, waiting for a slot or rendering,
+	// so the bodies the runtime holds are bounded too.
 	maxAdmittedWorkbookExports = 4
 	// workbookExportSlotWait is how long an export waits for a slot before the handler answers 503,
 	// so a busy runtime answers quickly rather than once a proxy in front of it gives up.
@@ -43,6 +43,10 @@ const (
 	// which the gRPC gateway answers for a cancelled call too.
 	statusClientClosedRequest = 499
 )
+
+// errTooManyWorkbookExports turns an export away while the runtime is busy with others.
+// The handler answers it with 503 and a Retry-After header.
+var errTooManyWorkbookExports = errors.New("too many workbook exports are in progress, try again shortly")
 
 // exportWorkbookHandler renders a canvas dashboard as an Excel workbook.
 // The body is a protojson-encoded CanvasWorkbookExportRequest (see proto/rill/runtime/v1/workbook.proto)
@@ -68,17 +72,12 @@ func (s *Server) exportWorkbookHandler(w http.ResponseWriter, req *http.Request)
 		return httputil.Errorf(http.StatusForbidden, "exporting canvases as Excel workbooks is not enabled")
 	}
 
-	body, err := io.ReadAll(http.MaxBytesReader(w, req.Body, maxWorkbookRequestBytes))
+	wb, buf, err := s.renderWorkbook(ctx, instanceID, claims, http.MaxBytesReader(w, req.Body, maxWorkbookRequestBytes))
 	if err != nil {
-		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
-			return httputil.Errorf(http.StatusRequestEntityTooLarge, "the export is larger than the limit of %d bytes", maxWorkbookRequestBytes)
+		if errors.Is(err, errTooManyWorkbookExports) {
+			// A slot is likely to come free within the time an export waits for one.
+			w.Header().Set("Retry-After", strconv.Itoa(int(workbookExportSlotWait/time.Second)))
 		}
-		return httputil.Errorf(http.StatusBadRequest, "failed to read request: %s", err)
-	}
-
-	wb, buf, err := s.renderWorkbook(ctx, instanceID, claims, body)
-	if err != nil {
 		return err
 	}
 
@@ -90,17 +89,27 @@ func (s *Server) exportWorkbookHandler(w http.ResponseWriter, req *http.Request)
 	return err
 }
 
-// renderWorkbook admits a workbook export and waits for a slot,
-// then decodes its body, checks that the claims can open its canvas, and renders it.
+// renderWorkbook admits a workbook export, reads its body and waits for a slot,
+// then decodes the body, checks that the claims can open its canvas, and renders it.
 // It renders into memory, so a failure returns an error status instead of a truncated file.
-// The export is admitted once its body is read, so a slow upload holds neither a place nor a slot,
-// and leaves before the file is sent, so a slow download doesn't either.
-func (s *Server) renderWorkbook(ctx context.Context, instanceID string, claims *runtime.SecurityClaims, body []byte) (*runtimev1.CanvasWorkbookExportRequest, *bytes.Buffer, error) {
+// The export is admitted before its body is read, so a caller makes the runtime hold one body at a time;
+// it takes a slot once the body is read, so a slow upload holds its caller's place but no slot;
+// and it gives both back before the file is sent, so a slow download holds neither.
+func (s *Server) renderWorkbook(ctx context.Context, instanceID string, claims *runtime.SecurityClaims, body io.Reader) (*runtimev1.CanvasWorkbookExportRequest, *bytes.Buffer, error) {
 	caller := workbookExportCaller(claims)
 	if err := s.workbookExports.admit(caller); err != nil {
 		return nil, nil, err
 	}
 	defer s.workbookExports.leave(caller)
+
+	data, err := io.ReadAll(body)
+	if err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			return nil, nil, httputil.Errorf(http.StatusRequestEntityTooLarge, "the export is larger than the limit of %d bytes", maxWorkbookRequestBytes)
+		}
+		return nil, nil, httputil.Errorf(http.StatusBadRequest, "failed to read request: %s", err)
+	}
 
 	// The request's context ends when the client goes away; the deadline bounds the rest.
 	ctx, cancel := context.WithTimeout(ctx, workbookExportTimeout)
@@ -111,7 +120,7 @@ func (s *Server) renderWorkbook(ctx context.Context, instanceID string, claims *
 	// Deferred, so an export that panics (and is recovered by the logging middleware) gives its slot back too.
 	defer s.workbookExports.slots.Release(1)
 
-	wb, err := workbook.Unmarshal(body)
+	wb, err := workbook.Unmarshal(data)
 	if err != nil {
 		return nil, nil, httputil.Error(http.StatusBadRequest, err)
 	}
@@ -142,7 +151,7 @@ func (s *Server) renderWorkbook(ctx context.Context, instanceID string, claims *
 
 // workbookExportLimiter admits workbook exports and hands out the slots they are decoded and rendered in.
 // A caller has one export admitted at a time, so one caller can't hold every slot,
-// and at most maxAdmittedWorkbookExports are admitted, so few bodies wait for a slot.
+// and at most maxAdmittedWorkbookExports are admitted, so the runtime holds few bodies at once.
 type workbookExportLimiter struct {
 	slots *semaphore.Weighted
 	// How long an export waits for a slot (workbookExportSlotWait, shorter in tests).
@@ -170,7 +179,7 @@ func (l *workbookExportLimiter) admit(caller string) error {
 		return httputil.Errorf(http.StatusTooManyRequests, "a workbook export of yours is in progress, try again once it's done")
 	}
 	if len(l.callers) >= maxAdmittedWorkbookExports {
-		return httputil.Errorf(http.StatusServiceUnavailable, "too many workbook exports are in progress, try again shortly")
+		return httputil.Error(http.StatusServiceUnavailable, errTooManyWorkbookExports)
 	}
 	l.callers[caller] = true
 	return nil
@@ -190,7 +199,7 @@ func (l *workbookExportLimiter) acquire(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return workbookExportError(http.StatusServiceUnavailable, ctx.Err())
 		}
-		return httputil.Errorf(http.StatusServiceUnavailable, "too many workbook exports are in progress, try again shortly")
+		return httputil.Error(http.StatusServiceUnavailable, errTooManyWorkbookExports)
 	}
 	return nil
 }

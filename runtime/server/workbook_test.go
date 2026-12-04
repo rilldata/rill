@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -58,15 +61,15 @@ rows:
 	srv, err := NewServer(context.Background(), &Options{}, rt, zap.NewNop(), ratelimit.NewNoop(), activity.NewNoopClient())
 	require.NoError(t, err)
 
-	callWithContext := func(ctx context.Context, claims *runtime.SecurityClaims, body []byte) *httptest.ResponseRecorder {
+	serve := func(ctx context.Context, claims *runtime.SecurityClaims, body io.Reader) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
-		req := httptest.NewRequest(http.MethodPost, "/", bytes.NewReader(body)).WithContext(auth.WithClaims(ctx, claims))
+		req := httptest.NewRequest(http.MethodPost, "/", body).WithContext(auth.WithClaims(ctx, claims))
 		req.SetPathValue("instance_id", instanceID)
 		httputil.Handler(srv.exportWorkbookHandler).ServeHTTP(rec, req)
 		return rec
 	}
 	call := func(claims *runtime.SecurityClaims, body []byte) *httptest.ResponseRecorder {
-		return callWithContext(context.Background(), claims, body)
+		return serve(context.Background(), claims, bytes.NewReader(body))
 	}
 
 	workbookRequest := func(canvas string) []byte {
@@ -158,11 +161,11 @@ rows:
 	t.Run("answers 499 once the client has gone away, and 503 once the deadline has passed", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
-		rec := callWithContext(ctx, reader, workbookRequest("c1"))
+		rec := serve(ctx, reader, bytes.NewReader(workbookRequest("c1")))
 		require.Equal(t, statusClientClosedRequest, rec.Code, rec.Body.String())
 		ctx, cancel = context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
 		defer cancel()
-		rec = callWithContext(ctx, reader, workbookRequest("c1"))
+		rec = serve(ctx, reader, bytes.NewReader(workbookRequest("c1")))
 		require.Equal(t, http.StatusServiceUnavailable, rec.Code, rec.Body.String())
 	})
 
@@ -176,16 +179,41 @@ rows:
 		srv.workbookExports.slots.Release(maxConcurrentWorkbookExports)
 	})
 
-	t.Run("admits one export of a caller at a time", func(t *testing.T) {
-		require.NoError(t, srv.workbookExports.admit(workbookExportCaller(reader)))
-		rec := call(reader, workbookRequest("c1"))
-		require.Equal(t, http.StatusTooManyRequests, rec.Code)
-		require.Contains(t, rec.Body.String(), "a workbook export of yours is in progress")
+	t.Run("admits one export of a caller at a time, before reading its body", func(t *testing.T) {
+		// The caller's first export is admitted and holds its place while its body arrives.
+		body, upload := io.Pipe()
+		defer upload.Close()
+		first := make(chan *httptest.ResponseRecorder, 1)
+		go func() { first <- serve(context.Background(), reader, body) }()
+		require.Eventually(t, func() bool {
+			srv.workbookExports.mu.Lock()
+			defer srv.workbookExports.mu.Unlock()
+			return srv.workbookExports.callers[workbookExportCaller(reader)]
+		}, 10*time.Second, 10*time.Millisecond)
+
+		// The caller's concurrent exports get 429 without their bodies being read.
+		bodies := make([]*trackedBody, 3)
+		recs := make([]*httptest.ResponseRecorder, len(bodies))
+		var wg sync.WaitGroup
+		for i := range bodies {
+			bodies[i] = &trackedBody{Reader: bytes.NewReader(workbookRequest("c1"))}
+			wg.Go(func() { recs[i] = serve(context.Background(), reader, bodies[i]) })
+		}
+		wg.Wait()
+		for i, rec := range recs {
+			require.Equal(t, http.StatusTooManyRequests, rec.Code, rec.Body.String())
+			require.Contains(t, rec.Body.String(), "a workbook export of yours is in progress")
+			require.False(t, bodies[i].read.Load())
+		}
+
+		// Other callers still export, and the first export renders once its body has arrived.
 		other := &runtime.SecurityClaims{UserID: "u1", Permissions: []runtime.Permission{runtime.ReadMetrics}}
-		rec = call(other, workbookRequest("c1"))
+		rec := call(other, workbookRequest("c1"))
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-		srv.workbookExports.leave(workbookExportCaller(reader))
-		rec = call(reader, workbookRequest("c1"))
+		_, err := upload.Write(workbookRequest("c1"))
+		require.NoError(t, err)
+		require.NoError(t, upload.Close())
+		rec = <-first
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	})
 
@@ -195,10 +223,13 @@ rows:
 			defer srv.workbookExports.leave(fmt.Sprintf("user:u%d", i))
 		}
 		start := time.Now()
-		rec := call(reader, workbookRequest("c1"))
+		body := &trackedBody{Reader: bytes.NewReader(workbookRequest("c1"))}
+		rec := serve(context.Background(), reader, body)
 		require.Equal(t, http.StatusServiceUnavailable, rec.Code)
 		require.Contains(t, rec.Body.String(), "too many workbook exports are in progress")
+		require.Equal(t, "5", rec.Header().Get("Retry-After"))
 		require.Less(t, time.Since(start), workbookExportSlotWait)
+		require.False(t, body.read.Load())
 	})
 
 	t.Run("answers 503 while every slot is busy, and exports once one is free", func(t *testing.T) {
@@ -208,8 +239,20 @@ rows:
 		rec := call(reader, workbookRequest("c1"))
 		require.Equal(t, http.StatusServiceUnavailable, rec.Code)
 		require.Contains(t, rec.Body.String(), "too many workbook exports are in progress")
+		require.Equal(t, "5", rec.Header().Get("Retry-After"))
 		srv.workbookExports.slots.Release(maxConcurrentWorkbookExports)
 		rec = call(reader, workbookRequest("c1"))
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	})
+}
+
+// trackedBody is a request body that records whether the handler read it.
+type trackedBody struct {
+	io.Reader
+	read atomic.Bool
+}
+
+func (b *trackedBody) Read(p []byte) (int, error) {
+	b.read.Store(true)
+	return b.Reader.Read(p)
 }
