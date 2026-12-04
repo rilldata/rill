@@ -34,7 +34,7 @@ func TestPublicProjectArchive(t *testing.T) {
 	require.Equal(t, assetID, proj.Project.ArchiveAssetId)
 
 	// An outside user with a valid session
-	outsider, err := fix.Admin.CreateOrUpdateUser(t.Context(), "outsider@example.com", "Outsider", "")
+	outsider, err := fix.Admin.CreateOrUpdateUser(t.Context(), "outsider@example.com", "Outsider", nil)
 	require.NoError(t, err)
 	outsiderToken, err := fix.Admin.IssueUserAuthToken(t.Context(), outsider.ID, database.AuthClientIDRillWeb, "Test session", nil, nil, false)
 	require.NoError(t, err)
