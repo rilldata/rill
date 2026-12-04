@@ -528,7 +528,7 @@ func (r *CanvasReconciler) validateDefaultFilters(spec *runtimev1.CanvasSpec, me
 			return fmt.Errorf("metrics view %q referenced in default filter does not exist", mv)
 		}
 
-		err := validateSingleSelectDefaultFilter(spec.DefaultPreset.FilterExpr[mv].GetExpression(), spec.SingleSelectFilters)
+		err := validateSingleSelectDefaultFilter(spec.DefaultPreset.FilterExpr[mv].GetExpression(), spec.SingleSelectFilters, spec.RequiredFilters)
 		if err != nil {
 			return fmt.Errorf("invalid default filter for metrics view %q: %w", mv, err)
 		}

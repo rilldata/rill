@@ -325,7 +325,7 @@ filters:
   single_select: [foo, internal]
 defaults:
   filters: >
-    foo IN ('a') AND internal != 'c'
+    foo IN ('a') AND internal = 'c'
     AND bar IN (SELECT bar FROM mv1 HAVING x > 1)
     AND bar IN (SELECT bar FROM mv1 HAVING y > 1)
 `,
@@ -413,6 +413,10 @@ defaults:
 		{
 			yaml:    "filters:\n  single_select: [foo]\ndefaults:\n  filters: foo IN ('a', 'b')",
 			wantErr: `invalid default filter: "foo" is a single-select filter, which holds one value, so its condition must be "foo = '<value>'", or "foo != '<value>'" to exclude one`,
+		},
+		{
+			yaml:    "filters:\n  required: [foo]\n  single_select: [foo]\ndefaults:\n  filters: foo != 'a'",
+			wantErr: `invalid default filter: "foo" is a required single-select filter, which holds one included value, so its condition must be "foo = '<value>'": excluding a value would show all the others`,
 		},
 	}
 	for _, tt := range invalid {

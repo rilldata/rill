@@ -266,7 +266,7 @@ func (r *ExploreReconciler) validateAndRewrite(ctx context.Context, self *runtim
 		if err != nil {
 			return nil, nil, fmt.Errorf("invalid default filter: %w", err)
 		}
-		err = validateSingleSelectDefaultFilter(p.Where, spec.SingleSelectFilters)
+		err = validateSingleSelectDefaultFilter(p.Where, spec.SingleSelectFilters, spec.RequiredFilters)
 		if err != nil {
 			return nil, nil, fmt.Errorf("invalid default filter: %w", err)
 		}
@@ -328,11 +328,13 @@ func validateExploreFilterFields(expr *runtimev1.Expression, spec *runtimev1.Exp
 // validateSingleSelectDefaultFilter checks that a default filter gives each single-select dimension one value,
 // which is all its filter can hold: `dim = 'x'` or `dim IN ('x')`, or `dim != 'x'` or `dim NOT IN ('x')` to exclude it.
 // The frontend narrows anything else on a single-select dimension, so the dashboard would not open with the filter as written.
+// A dimension that is also under `filters.required` can't exclude its value:
+// the exclude would meet the requirement while showing every other value, which the frontend prevents by dropping it.
 //
 // Like the frontend, it flattens nested ANDs, which the parser builds for three or more conditions,
 // and leaves conditions under an OR alone, since they have no chip.
 // It also skips measure filters, which are subqueries grouped by a dimension rather than filters on its values.
-func validateSingleSelectDefaultFilter(where *runtimev1.Expression, singleSelect []string) error {
+func validateSingleSelectDefaultFilter(where *runtimev1.Expression, singleSelect, required []string) error {
 	if where == nil || len(singleSelect) == 0 {
 		return nil
 	}
@@ -369,7 +371,8 @@ func validateSingleSelectDefaultFilter(where *runtimev1.Expression, singleSelect
 		seen[dim] = true
 
 		op := c.GetCond().Op
-		selects := op == runtimev1.Operation_OPERATION_EQ || op == runtimev1.Operation_OPERATION_NEQ || op == runtimev1.Operation_OPERATION_IN || op == runtimev1.Operation_OPERATION_NIN
+		excludes := op == runtimev1.Operation_OPERATION_NEQ || op == runtimev1.Operation_OPERATION_NIN
+		selects := excludes || op == runtimev1.Operation_OPERATION_EQ || op == runtimev1.Operation_OPERATION_IN
 		// Count the values; an IN holds its values as a single list.
 		values := 0
 		for _, e := range exprs[1:] {
@@ -382,6 +385,12 @@ func validateSingleSelectDefaultFilter(where *runtimev1.Expression, singleSelect
 				// Not a value: a field, an expression or a NULL.
 				selects = false
 			}
+		}
+		if slices.Contains(required, dim) {
+			if selects && values == 1 && !excludes {
+				continue
+			}
+			return fmt.Errorf("%q is a required single-select filter, which holds one included value, so its condition must be \"%s = '<value>'\": excluding a value would show all the others", dim, dim)
 		}
 		if selects && values == 1 {
 			continue
