@@ -18,9 +18,18 @@ import (
 	"github.com/rilldata/rill/runtime/pkg/conditionalformat"
 	"github.com/rilldata/rill/runtime/pkg/jsonval"
 	"github.com/xuri/excelize/v2"
+	"go.uber.org/zap"
 )
 
 const maxParquetRowGroupSize = 512 * int64(datasize.MB)
+
+// MaxXLSXFormatRanges caps the cell ranges of an XLSX file's conditional formats, across all of them.
+// A format on a measure of a pivot of several measures has a range per pivoted value,
+// and excelize rebuilds a rule's list of ranges at each range it adds, so a rule costs the square of its ranges:
+// about 0.2 seconds for a rule over 7,500 pivoted values, which a pivot of two measures reaches at the default column limit.
+// The cap holds the rules of a file to the cost of about 13 such rules.
+// Normal exports are far below it: two formats on each of two measures across 7,500 pivoted values take 30,000 ranges.
+const MaxXLSXFormatRanges = 100_000
 
 // XLSXConditionalFormat is a conditional format that an XLSX file applies to the data cells of some of its columns.
 type XLSXConditionalFormat struct {
@@ -34,7 +43,8 @@ type XLSXConditionalFormat struct {
 
 // ResultToFile writes a result to fw in the given format.
 // headers are lines written above the result in CSV and XLSX files; conditionalFormats only apply to XLSX files.
-func ResultToFile(res *drivers.Result, fw io.Writer, format drivers.FileFormat, headers []string, conditionalFormats []XLSXConditionalFormat) error {
+// An XLSX file leaves out the formats past MaxXLSXFormatRanges, and logs that it did.
+func ResultToFile(res *drivers.Result, fw io.Writer, format drivers.FileFormat, headers []string, conditionalFormats []XLSXConditionalFormat, logger *zap.Logger) error {
 	switch format {
 	case drivers.FileFormatParquet:
 		return writeParquet(res, fw)
@@ -43,7 +53,7 @@ func ResultToFile(res *drivers.Result, fw io.Writer, format drivers.FileFormat, 
 	case drivers.FileFormatJSON:
 		return errors.New("json file output not currently supported")
 	case drivers.FileFormatXLSX:
-		return writeXLSX(res, fw, headers, conditionalFormats)
+		return writeXLSX(res, fw, headers, conditionalFormats, logger)
 	default:
 		return fmt.Errorf("unsupported output format %q", format)
 	}
@@ -126,7 +136,7 @@ func writeCSV(res *drivers.Result, fw io.Writer, headers []string) error {
 	return nil
 }
 
-func writeXLSX(res *drivers.Result, fw io.Writer, headers []string, conditionalFormats []XLSXConditionalFormat) error {
+func writeXLSX(res *drivers.Result, fw io.Writer, headers []string, conditionalFormats []XLSXConditionalFormat, logger *zap.Logger) error {
 	xf := excelize.NewFile()
 	defer func() { _ = xf.Close() }()
 
@@ -164,8 +174,9 @@ func writeXLSX(res *drivers.Result, fw io.Writer, headers []string, conditionalF
 	idx++
 	firstDataRow := idx
 
-	// The columns of each conditional format, and the range of the numbers in each column that sets the ends of a color scale or data bar.
-	formatColumns, domainColumns := xlsxFormatColumns(len(res.Schema.Fields), conditionalFormats)
+	// The column runs of each conditional format that fits MaxXLSXFormatRanges,
+	// and the range of the numbers in each column that sets the ends of a color scale or data bar.
+	formatRuns, domainColumns := xlsxFormatRuns(len(res.Schema.Fields), conditionalFormats)
 	domains := make([]conditionalformat.Domain, len(res.Schema.Fields))
 
 	vals := make([]any, len(res.Schema.Fields))
@@ -237,32 +248,33 @@ func writeXLSX(res *drivers.Result, fw io.Writer, headers []string, conditionalF
 
 	// The stream writer writes the sheet's conditional formats when it is flushed.
 	if lastDataRow := idx - 1; lastDataRow >= firstDataRow {
-		for i, cf := range conditionalFormats {
-			// A run of adjacent columns, like those of the measure of a pivot of one measure, is one range:
-			// excelize rebuilds the list of a rule's ranges at each range it adds, so many ranges cost it their square.
-			var ranges []string
-			cols := formatColumns[i]
-			for j := 0; j < len(cols); {
-				k := j + 1
-				for k < len(cols) && cols[k] == cols[k-1]+1 {
-					k++
-				}
-				from, err := excelize.ColumnNumberToName(cols[j] + 1)
+		if len(formatRuns) < len(conditionalFormats) {
+			logger.Warn("xlsx export: left out conditional formats past the range limit",
+				zap.Int("formats", len(conditionalFormats)),
+				zap.Int("formats_applied", len(formatRuns)),
+				zap.Int("max_ranges", MaxXLSXFormatRanges))
+		}
+		for i, runs := range formatRuns {
+			cf := conditionalFormats[i]
+			ranges := make([]string, len(runs))
+			for j, r := range runs {
+				from, err := excelize.ColumnNumberToName(r.from + 1)
 				if err != nil {
 					return err
 				}
-				to, err := excelize.ColumnNumberToName(cols[k-1] + 1)
+				to, err := excelize.ColumnNumberToName(r.to + 1)
 				if err != nil {
 					return err
 				}
-				ranges = append(ranges, fmt.Sprintf("%s%d:%s%d", from, firstDataRow, to, lastDataRow))
-				j = k
+				ranges[j] = fmt.Sprintf("%s%d:%s%d", from, firstDataRow, to, lastDataRow)
 			}
 			// The ends of a color scale or data bar span the numbers in all of its columns.
 			var domain conditionalformat.Domain
 			if cf.Format.GetCellRule() == nil {
-				for _, col := range formatColumns[i] {
-					domain.AddDomain(domains[col])
+				for _, r := range runs {
+					for col := r.from; col <= r.to; col++ {
+						domain.AddDomain(domains[col])
+					}
 				}
 			}
 			if err := conditionalformat.Apply(xf, sheet, ranges, domain, cf.Format); err != nil {
@@ -282,25 +294,31 @@ func writeXLSX(res *drivers.Result, fw io.Writer, headers []string, conditionalF
 	return nil
 }
 
-// xlsxFormatColumns returns the 0-based columns of each conditional format of an XLSX file with the given number of columns,
-// and the columns whose numbers set the ends of a color scale or data bar.
-// Each of those is listed once however many formats share it, like overlapping formats on one measure,
-// whose columns a pivot repeats once per pivoted value, so tracking their numbers costs a row one update per column
-// rather than one per format and column.
-func xlsxFormatColumns(columns int, formats []XLSXConditionalFormat) (formatColumns [][]int, domainColumns []int) {
-	formatColumns = make([][]int, len(formats))
+// A columnRun is a run of adjacent 0-based columns, from the first to the last, that a conditional format applies to as one range.
+// The columns of the measure of a pivot of one measure are one run;
+// excelize rebuilds the list of a rule's ranges at each range it adds, so many ranges cost it their square.
+type columnRun struct {
+	from, to int
+}
+
+// xlsxFormatRuns returns the column runs of the conditional formats of an XLSX file with the given number of columns,
+// and the 0-based columns whose numbers set the ends of a color scale or data bar.
+// The formats keep their order, and stop before the first one that would take their runs past MaxXLSXFormatRanges:
+// formats that take priority over the ones left out are kept.
+// A column whose numbers set the ends of a color scale or data bar is listed once however many formats share it,
+// like overlapping formats on one measure, whose columns a pivot repeats once per pivoted value,
+// so tracking their numbers costs a row one update per column rather than one per format and column.
+func xlsxFormatRuns(columns int, formats []XLSXConditionalFormat) (formatRuns [][]columnRun, domainColumns []int) {
 	listed := make([]bool, columns)
-	for i, cf := range formats {
-		if cf.Column < 0 {
-			// It applies to no column of the file.
-			continue
-		}
-		for col := cf.Column; col < columns; col += cf.Stride {
-			formatColumns[i] = append(formatColumns[i], col)
-			// Apply doesn't read a cell rule's domain.
-			if cf.Format.GetCellRule() == nil && !listed[col] {
-				listed[col] = true
-				domainColumns = append(domainColumns, col)
+	ranges := 0
+	for _, cf := range formats {
+		var runs []columnRun
+		// A negative column applies to no column of the file.
+		for col := cf.Column; col >= 0 && col < columns; col += cf.Stride {
+			if n := len(runs); n > 0 && runs[n-1].to == col-1 {
+				runs[n-1].to = col
+			} else {
+				runs = append(runs, columnRun{from: col, to: col})
 			}
 			// Without a stride, the format applies to its first column only.
 			// Stopping before the next column passes the last one also keeps col + cf.Stride from overflowing.
@@ -308,8 +326,25 @@ func xlsxFormatColumns(columns int, formats []XLSXConditionalFormat) (formatColu
 				break
 			}
 		}
+		ranges += len(runs)
+		if ranges > MaxXLSXFormatRanges {
+			break
+		}
+		formatRuns = append(formatRuns, runs)
+		// Apply doesn't read a cell rule's domain.
+		if cf.Format.GetCellRule() != nil {
+			continue
+		}
+		for _, r := range runs {
+			for col := r.from; col <= r.to; col++ {
+				if !listed[col] {
+					listed[col] = true
+					domainColumns = append(domainColumns, col)
+				}
+			}
+		}
 	}
-	return formatColumns, domainColumns
+	return formatRuns, domainColumns
 }
 
 func writeParquet(res *drivers.Result, fw io.Writer) error {
