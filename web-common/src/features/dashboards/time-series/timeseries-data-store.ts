@@ -9,7 +9,6 @@ import { exploreExactSurface } from "@rilldata/web-common/features/dashboards/ex
 import { filterOutSomeAdvancedMeasures } from "@rilldata/web-common/features/dashboards/state-managers/selectors/measures";
 import type { StateManagers } from "@rilldata/web-common/features/dashboards/state-managers/state-managers";
 import { sanitiseExpression } from "@rilldata/web-common/features/dashboards/stores/filter-utils";
-import { useTimeControlStore } from "@rilldata/web-common/features/dashboards/time-controls/time-control-store";
 import {
   createTotalsForMeasure,
   createUnfilteredTotalsForMeasure,
@@ -68,11 +67,14 @@ export function createMetricsViewTimeSeries(
     [
       ctx.metricsViewName,
       ctx.dashboardStore,
-      useTimeControlStore(ctx),
+      ctx.timeFilterManager.getTimeControlStore(),
       ctx.selectors.exactMeasures.exactMeasureContext,
     ],
     ([metricsViewName, dashboardStore, timeControls, exactContext], set) => {
-      const timeGrain = timeControls.selectedTimeRange?.interval;
+      const interval = isComparison
+        ? timeControls.adjustedComparisonInterval
+        : timeControls.adjustedInterval;
+      const timeStart = interval?.start.toUTC().toISO();
 
       // Ephemeral measures travel in `measures` with their expression;
       // regular measures stay in `measureNames`.
@@ -96,23 +98,19 @@ export function createMetricsViewTimeSeries(
             exactNames,
           ),
           where: sanitiseExpression(dashboardStore.whereFilter, undefined),
-          timeStart: isComparison
-            ? timeControls.comparisonAdjustedStart
-            : timeControls.adjustedStart,
-          timeEnd: isComparison
-            ? timeControls.comparisonAdjustedEnd
-            : timeControls.adjustedEnd,
-          timeGranularity: timeGrain,
-          timeZone: dashboardStore.selectedTimezone,
-          timeDimension: dashboardStore.selectedTimeDimension,
+          timeStart,
+          timeEnd: interval?.end.toUTC().toISO(),
+          timeGranularity: timeControls.timeGrain,
+          timeZone: timeControls.timeZone,
+          timeDimension: timeControls.timeDimension,
         },
         {
           query: {
             enabled:
-              !!timeControls.ready &&
-              !!ctx.dashboardStore &&
-              // in case of comparison, we need to wait for the comparison start time to be available
-              (!isComparison || !!timeControls.comparisonAdjustedStart),
+              timeControls.ready &&
+              // Without a time dimension the series is fetched without a time range,
+              // otherwise it waits for the (comparison) interval to resolve.
+              (timeControls.hasTimeSeries === false || !!timeStart),
 
             placeholderData: keepPreviousData,
             refetchOnMount: false,
@@ -128,9 +126,18 @@ export function createTimeSeriesDataStore(
   ctx: StateManagers,
 ): TimeSeriesDataStore {
   return derived(
-    [ctx.validSpecStore, useTimeControlStore(ctx), ctx.dashboardStore],
+    [
+      ctx.validSpecStore,
+      ctx.timeFilterManager.getTimeControlStore(),
+      ctx.dashboardStore,
+    ],
     ([validSpec, timeControls, dashboardStore], set) => {
-      if (!validSpec.data || !timeControls.ready || timeControls.isFetching) {
+      if (
+        !validSpec.data ||
+        !timeControls.ready ||
+        // Without a time dimension there is no range to wait for.
+        (timeControls.hasTimeSeries !== false && !timeControls.interval)
+      ) {
         set({
           isFetching: true,
           isError: false,
@@ -139,9 +146,7 @@ export function createTimeSeriesDataStore(
         return;
       }
 
-      const showComparison = timeControls.showTimeComparison;
-
-      const timeGrain = timeControls.selectedTimeRange?.interval;
+      const { showComparison, timeGrain, timeZone } = timeControls;
 
       const { metricsView, explore } = validSpec.data;
 
@@ -278,7 +283,7 @@ export function createTimeSeriesDataStore(
               primary?.data?.data || [],
               comparison?.data?.data || [],
               intervalDuration,
-              dashboardStore.selectedTimezone,
+              timeZone,
             );
           }
 

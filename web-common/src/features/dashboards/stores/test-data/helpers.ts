@@ -16,6 +16,7 @@ import { getExploreUrlParamsFromYAMLConfig } from "@rilldata/web-common/features
 import { getRillDefaultExploreState } from "@rilldata/web-common/features/dashboards/stores/get-rill-default-explore-state";
 import { convertURLSearchParamsToFullExploreState } from "@rilldata/web-common/features/dashboards/url-state/convert-url-params-to-full-explore-state";
 import { getRillDefaultExploreUrlParams } from "@rilldata/web-common/features/dashboards/url-state/get-rill-default-explore-url-params";
+import { ExploreStateURLParams } from "@rilldata/web-common/features/dashboards/url-state/url-params";
 import {
   mergeExploreUrlParams,
   normalizeExploreUrlParams,
@@ -163,6 +164,22 @@ export function initStateManagers(metricsViewName = AD_BIDS_NAME) {
       runtimeClient,
     }),
   );
+
+  // Explore hands the url to the time filter manager through DashboardStateSync, which is not mounted here.
+  // Seed it with the store's time range, so queries that read the manager have a range to resolve.
+  const { selectedTimeRange } = get(metricsExplorerStore).entities[exploreName];
+  if (selectedTimeRange?.name) {
+    const urlParams = new URLSearchParams({
+      [ExploreStateURLParams.TimeRange]: selectedTimeRange.name,
+    });
+    if (selectedTimeRange.interval) {
+      urlParams.set(
+        ExploreStateURLParams.TimeGrain,
+        selectedTimeRange.interval,
+      );
+    }
+    stateManagers.timeFilterManager.storeSync.setUrlParams(urlParams);
+  }
 
   return { stateManagers, queryClient, destroy };
 }

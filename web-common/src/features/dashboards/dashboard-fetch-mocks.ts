@@ -194,20 +194,6 @@ export class DashboardFetchMocks {
     this.aggregationRequestMocks.push({ regex, response });
   }
 
-  public mockMetricsViewTimeRanges(
-    metricsViewName: string,
-    start: string,
-    end: string,
-  ) {
-    this.responses.set(
-      `queries__metrics-views__time-ranges__${metricsViewName}`,
-      {
-        timeRanges: [{ start, end }],
-        resolvedTimeRanges: [{ expression: "PT6H", start, end }],
-      },
-    );
-  }
-
   public mockResolvedRillTimes(
     metricsViewName: string,
     resolvedRillTimes: Record<string, V1ResolvedTimeRange>,
