@@ -266,6 +266,10 @@ func (r *ExploreReconciler) validateAndRewrite(ctx context.Context, self *runtim
 		if err != nil {
 			return nil, nil, fmt.Errorf("invalid default filter: %w", err)
 		}
+		err = validateSingleSelectDefaultFilter(p.Where, spec.SingleSelectFilters)
+		if err != nil {
+			return nil, nil, fmt.Errorf("invalid default filter: %w", err)
+		}
 	}
 
 	// Done with rewriting
@@ -317,6 +321,55 @@ func validateExploreFilterFields(expr *runtimev1.Expression, spec *runtimev1.Exp
 			return err
 		}
 		return validateExploreFilterFields(e.Subquery.Having, spec, timeDims, true)
+	}
+	return nil
+}
+
+// validateSingleSelectDefaultFilter checks that a default filter gives each single-select dimension one value,
+// which is all its filter can hold: `dim = 'x'` or `dim IN ('x')`, or `dim != 'x'` or `dim NOT IN ('x')` to exclude it.
+// The frontend narrows anything else on a single-select dimension, so the dashboard would not open with the filter as written.
+// Like that narrowing, it checks the top-level conditions and leaves nested AND/OR conditions alone,
+// as well as measure filters, which are subqueries grouped by a dimension rather than filters on its values.
+func validateSingleSelectDefaultFilter(where *runtimev1.Expression, singleSelect []string) error {
+	if where == nil || len(singleSelect) == 0 {
+		return nil
+	}
+	conds := []*runtimev1.Expression{where}
+	if where.GetCond().GetOp() == runtimev1.Operation_OPERATION_AND {
+		conds = where.GetCond().Exprs
+	}
+	for _, c := range conds {
+		exprs := c.GetCond().GetExprs()
+		if len(exprs) == 0 {
+			continue
+		}
+		dim := exprs[0].GetIdent()
+		if !slices.Contains(singleSelect, dim) {
+			continue
+		}
+		if len(exprs) == 2 && exprs[1].GetSubquery() != nil {
+			continue
+		}
+
+		op := c.GetCond().Op
+		selects := op == runtimev1.Operation_OPERATION_EQ || op == runtimev1.Operation_OPERATION_NEQ || op == runtimev1.Operation_OPERATION_IN || op == runtimev1.Operation_OPERATION_NIN
+		// Count the values; an IN holds its values as a single list.
+		values := 0
+		for _, e := range exprs[1:] {
+			switch {
+			case e.GetVal().GetListValue() != nil:
+				values += len(e.GetVal().GetListValue().Values)
+			case e.GetVal() != nil:
+				values++
+			default:
+				// Not a value: a field, an expression or a NULL.
+				selects = false
+			}
+		}
+		if selects && values == 1 {
+			continue
+		}
+		return fmt.Errorf("%q is a single-select filter, which holds one value, so its condition must be \"%s = '<value>'\", or \"%s != '<value>'\" to exclude one", dim, dim, dim)
 	}
 	return nil
 }

@@ -33,7 +33,8 @@ func ControlTargetKey(c *runtimev1.CanvasControl) string {
 // A property control fails when the item doesn't set its property, when it doesn't match the property (one field or a list),
 // when its chart axis shows several measures, when its options leave out a field the item shows by default,
 // or when an option doesn't work in the item.
-// A filter control fails when none of the canvas's metrics views has its dimension.
+// A filter control fails when none of the canvas's metrics views has its dimension,
+// or when it excludes its default values on a dimension under `filters.single_select`, whose filter holds one included value.
 // An item's ignore_controls is not checked: a name that matches no control of its container or tab is ignored,
 // so moving an item out of a container, or removing a control, never breaks the canvas.
 //
@@ -64,7 +65,16 @@ func ValidateControls(spec *runtimev1.CanvasSpec, components map[string]*runtime
 	})
 	validateFilters := func(controls []*runtimev1.CanvasControl) {
 		for _, c := range controls {
-			if c.Kind != ControlKindFilter || !knownDimensions {
+			if c.Kind != ControlKindFilter {
+				continue
+			}
+			// A control on a single-select dimension holds one included value, so it can't exclude its defaults;
+			// the frontend drops them, since including them would show the opposite (see followSingleSelect in controls.ts).
+			if c.Exclude && slices.Contains(spec.SingleSelectFilters, c.Target) {
+				fail(c, fmt.Errorf("control %q excludes its default values, but %q is listed under `filters.single_select`, so the control holds one included value: remove `exclude`, or remove %q from `filters.single_select`", c.Name, c.Target, c.Target))
+				continue
+			}
+			if !knownDimensions {
 				continue
 			}
 			found := false
