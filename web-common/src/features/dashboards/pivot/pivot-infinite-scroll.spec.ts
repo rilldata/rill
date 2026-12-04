@@ -139,4 +139,53 @@ describe("column paging with measures on rows", () => {
     expect(result.shownColumns).toBe(150);
     expect(result.totalColumns).toBe(180);
   });
+
+  it("ends a page before its query covers more combinations than a page", () => {
+    // Country × Day: the first country has data for the last 10 days and the
+    // second for all 100
+    const day = "timestamp_rill_TIME_GRAIN_DAY";
+    const days = Array.from({ length: 100 }, (_, i) =>
+      new Date(Date.UTC(2024, 0, 1 + i)).toISOString(),
+    );
+    const countryByDay: PivotDataStoreConfig = {
+      ...config,
+      colDimensionNames: ["country", day],
+    };
+    const axes = { country: ["A", "B"], [day]: days };
+    const totalsRow: PivotDataRow = {};
+    const add = (country: number, d: number) =>
+      measures.forEach((_, m) => {
+        totalsRow[`c0v${country}_c1v${d}m${m}`] = 1;
+      });
+    for (let d = 90; d < 100; d++) add(0, d);
+    for (let d = 0; d < 100; d++) add(1, d);
+    const onPage = (columnPage: number) => ({
+      ...countryByDay,
+      pivot: { ...countryByDay.pivot, columnPage },
+    });
+
+    // The second country's first day would widen the query to both
+    // countries over all 100 days: 110 combinations
+    const first = sliceColumnAxesDataForDef(onPage(1), axes, totalsRow);
+    expect(first.columnKeys).toHaveLength(10);
+    expect(first.shownColumns).toBe(10);
+    expect(first.totalColumns).toBe(110);
+    const firstQuery = getColumnFiltersForPage(onPage(1), axes, totalsRow);
+    expect(firstQuery.filters).toEqual([createInExpression("country", ["A"])]);
+    expect(firstQuery.timeFilters[0]).toMatchObject({
+      timeStart: days[90],
+      timeEnd: days[99],
+    });
+
+    // The next pages hold 50 days of the second country each
+    expect(
+      sliceColumnAxesDataForDef(onPage(2), axes, totalsRow).shownColumns,
+    ).toBe(60);
+    const secondQuery = getColumnFiltersForPage(onPage(2), axes, totalsRow);
+    expect(secondQuery.filters).toEqual([createInExpression("country", ["B"])]);
+    expect(secondQuery.timeFilters[0]).toMatchObject({
+      timeStart: days[0],
+      timeEnd: days[49],
+    });
+  });
 });

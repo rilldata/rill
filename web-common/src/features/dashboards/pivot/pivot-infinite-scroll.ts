@@ -65,6 +65,54 @@ function getColumnValueIndices(accessor: string) {
 }
 
 /**
+ * The column pages of a pivot with measures on rows: its value-slot columns
+ * (see getSortedColumnKeys) in column order, at most a page's worth each.
+ * A page's cell query narrows every column dimension to the range of values
+ * its columns hold (see getColumnFiltersForPage), so it also returns the
+ * combinations inside those ranges that the page leaves out, as days a
+ * country has no data for. A page ends before those ranges cover more than
+ * NUM_COLUMNS_PER_PAGE combinations, which keeps the cell query's rows (row
+ * values times combinations) within its limit. Every page holds a column.
+ */
+function getRowMeasureColumnPages(
+  config: PivotDataStoreConfig,
+  totalsRow: PivotDataRow,
+): string[][] {
+  const keys = getSortedColumnKeys(config, totalsRow);
+  const combinations = [
+    ...new Set(keys.map((key) => key.slice(0, key.lastIndexOf("m")))),
+  ].map((prefix) => getColumnValueIndices(`${prefix}m`));
+
+  const pages: string[][] = [];
+  let page: string[] = [];
+  let ranges: Array<[number, number]> = [];
+  for (const key of keys) {
+    const widened = [...ranges];
+    getColumnValueIndices(key).forEach(({ c, v }) => {
+      const [min, max] = widened[c] ?? [v, v];
+      widened[c] = [Math.min(min, v), Math.max(max, v)];
+    });
+    const covered = combinations.filter((combination) =>
+      combination.every(({ c, v }) => v >= widened[c][0] && v <= widened[c][1]),
+    ).length;
+    if (
+      page.length &&
+      (page.length >= getColumnsPerPage(config) ||
+        covered > NUM_COLUMNS_PER_PAGE)
+    ) {
+      pages.push(page);
+      page = [];
+      ranges = getColumnValueIndices(key).map(({ v }) => [v, v]);
+    } else {
+      ranges = widened;
+    }
+    page.push(key);
+  }
+  if (page.length) pages.push(page);
+  return pages;
+}
+
+/**
  * Slice column axes data based on page
  * number. This is used for column definition in pivot table.
  * Also counts the leaf columns the sliced axes render,
@@ -78,6 +126,9 @@ export function sliceColumnAxesDataForDef(
   axes: Record<string, string[]>;
   shownColumns: number;
   totalColumns: number;
+  // With measures on rows, the value-slot columns the pages so far hold,
+  // which are the columns the table renders
+  columnKeys?: string[];
 } {
   const { colDimensionNames } = config;
   const colDimensionPageNumber = config.pivot.columnPage;
@@ -92,10 +143,12 @@ export function sliceColumnAxesDataForDef(
 
   const sortedColumnKeys = getSortedColumnKeys(config, totalsRow);
 
-  const columnKeysForPage = sortedColumnKeys.slice(
-    0,
-    totalColumnsToBeDisplayed,
-  );
+  const rowMeasurePages = hasMeasuresOnRows(config)
+    ? getRowMeasureColumnPages(config, totalsRow)
+    : undefined;
+  const columnKeysForPage =
+    rowMeasurePages?.slice(0, colDimensionPageNumber).flat() ??
+    sortedColumnKeys.slice(0, totalColumnsToBeDisplayed);
 
   columnKeysForPage.forEach((accessor) => {
     getColumnValueIndices(accessor).forEach(({ c, v }) => {
@@ -117,6 +170,15 @@ export function sliceColumnAxesDataForDef(
       );
     }
   });
+
+  if (rowMeasurePages) {
+    return {
+      axes: slicedAxesData,
+      shownColumns: columnKeysForPage.length,
+      totalColumns: sortedColumnKeys.length,
+      columnKeys: columnKeysForPage,
+    };
+  }
 
   // The column definition renders every combination of the sliced values
   // that the totals row has, which can be a few more than the page holds.
@@ -152,12 +214,14 @@ export function getColumnFiltersForPage(
   const pageStartIndex =
     totalColumnsToBeDisplayed * (colDimensionPageNumber - 1);
 
-  const sortedColumnKeys = getSortedColumnKeys(config, totalsRow);
-
-  const columnKeysForPage = sortedColumnKeys.slice(
-    pageStartIndex,
-    pageStartIndex + totalColumnsToBeDisplayed,
-  );
+  const columnKeysForPage = hasMeasuresOnRows(config)
+    ? (getRowMeasureColumnPages(config, totalsRow)[
+        colDimensionPageNumber - 1
+      ] ?? [])
+    : getSortedColumnKeys(config, totalsRow).slice(
+        pageStartIndex,
+        pageStartIndex + totalColumnsToBeDisplayed,
+      );
 
   const minIndexVisible: Record<string, number> = {};
   const maxIndexVisible: Record<string, number> = {};

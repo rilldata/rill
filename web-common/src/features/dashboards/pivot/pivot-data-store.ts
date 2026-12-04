@@ -470,7 +470,16 @@ function createCellDataStage(
       totalsRowData,
     );
 
-    columnDef = getColumnDefForPivot(config, slicedColumns.axes, totalsRowData);
+    // With measures on rows the table renders the value-slot columns the
+    // pages hold, and no other combination of their values
+    const columnDefTotals = slicedColumns.columnKeys
+      ? Object.fromEntries(slicedColumns.columnKeys.map((key) => [key, null]))
+      : totalsRowData;
+    columnDef = getColumnDefForPivot(
+      config,
+      slicedColumns.axes,
+      columnDefTotals,
+    );
 
     // Capped column queries leave columns out even when every column they
     // returned is shown, as when a time dimension has more buckets than the

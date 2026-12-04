@@ -325,6 +325,24 @@ export function getFilterForPivotTable(
     colDimensionAxes,
     totalsRow,
   );
+  // A time anchor has no row filter, and its cell query would scan the whole
+  // time range from the oldest bucket. With measures on rows the column page
+  // is as wide as the single-measure layout's (see getColumnFiltersForPage),
+  // so the query covers the rows' buckets only, to stay within its limit.
+  if (
+    anchorDimension &&
+    config.measuresOnRows &&
+    !isFlat &&
+    rowDimensionValues.length &&
+    isTimeDimension(anchorDimension, time.timeDimension)
+  ) {
+    timeFilters.push(
+      getTimeFilterSpanningValues(
+        anchorDimension,
+        rowDimensionValues.slice(0, yLimit),
+      ),
+    );
+  }
 
   const filters = createAndExpression([
     ...colFiltersForPage,

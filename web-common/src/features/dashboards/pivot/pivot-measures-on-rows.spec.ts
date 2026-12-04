@@ -5,6 +5,7 @@ import {
   PIVOT_ROW_TOTAL_KEY,
 } from "@rilldata/web-common/features/dashboards/pivot/pivot-constants";
 import { buildExpandKey } from "@rilldata/web-common/features/dashboards/pivot/pivot-expand-keys";
+import { sliceColumnAxesDataForDef } from "@rilldata/web-common/features/dashboards/pivot/pivot-infinite-scroll";
 import { createPivotBaseQueryPlan } from "@rilldata/web-common/features/dashboards/pivot/pivot-query-plan";
 import { pivotHasMeasuresOnRows } from "@rilldata/web-common/features/dashboards/pivot/pivot-row-levels";
 import {
@@ -15,6 +16,7 @@ import { getMeasureRows } from "@rilldata/web-common/features/dashboards/pivot/p
 import {
   canEnablePivotComparison,
   flattenPivotChips,
+  getFilterForPivotTable,
   getFiltersForCell,
   getPivotConfigKey,
   getSortForAccessor,
@@ -403,6 +405,78 @@ describe("measures on rows", () => {
       expect(
         getSortForAccessor("country", sorted, COLUMN_AXES).sortPivotBy,
       ).toEqual([{ desc: false, name: "country" }]);
+    });
+  });
+
+  describe("value-slot columns of a page", () => {
+    const columnDefsForPage = (pageConfig: PivotDataStoreConfig) => {
+      const measureCount = pageConfig.measureNames.length;
+      const totals: PivotDataRow = {};
+      MONTHS.forEach((_, v) => {
+        for (let m = 0; m < measureCount; m++) totals[`c0v${v}m${m}`] = 1;
+      });
+      const page = sliceColumnAxesDataForDef(pageConfig, COLUMN_AXES, totals);
+      // As the data store renders them: the slot columns the pages hold
+      const defs = getColumnDefForPivot(
+        pageConfig,
+        page.axes,
+        Object.fromEntries((page.columnKeys ?? []).map((key) => [key, null])),
+      );
+      return { page, leaves: leafAccessorKeys(defs) };
+    };
+
+    it("renders no comparison slots for measures without companions", () => {
+      // Canvas requests no comparison companions for ad hoc measures, so the
+      // totals' second and third cells under a month are other measures
+      const { page, leaves } = columnDefsForPage(
+        config({ enableComparison: true }),
+      );
+      expect(page.shownColumns).toBe(2);
+      expect(page.totalColumns).toBe(2);
+      expect(leaves.filter((key) => key.startsWith("c0v"))).toEqual([
+        "c0v0m0",
+        "c0v1m0",
+      ]);
+    });
+
+    it("renders every slot when the first measure has companions", () => {
+      const { page, leaves } = columnDefsForPage(
+        config({
+          enableComparison: true,
+          measureNames: [
+            "revenue",
+            `revenue${COMPARISON_DELTA}`,
+            `revenue${COMPARISON_PERCENT}`,
+            "orders",
+          ],
+        }),
+      );
+      expect(page.shownColumns).toBe(6);
+      expect(leaves.filter((key) => key.startsWith("c0v"))).toEqual([
+        "c0v0m0",
+        "c0v0m1",
+        "c0v0m2",
+        "c0v1m0",
+        "c0v1m1",
+        "c0v1m2",
+      ]);
+    });
+
+    it("narrows a time anchor's cell query to the rows' buckets", () => {
+      const days = ["2024-01-03T00:00:00.000Z", "2024-01-05T00:00:00.000Z"];
+      const { timeFilters } = getFilterForPivotTable(
+        config({
+          rowDimensionNames: ["ts_rill_TIME_GRAIN_DAY"],
+          colDimensionNames: ["country"],
+        }),
+        { country: ["US"] },
+        { c0v0m0: 1, c0v0m1: 1 },
+        days,
+        "ts_rill_TIME_GRAIN_DAY",
+      );
+      expect(timeFilters).toContainEqual(
+        expect.objectContaining({ timeStart: days[0], timeEnd: days[1] }),
+      );
     });
   });
 
