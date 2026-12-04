@@ -3351,26 +3351,57 @@ func TestAdminManagedAlertAndReportResolvers(t *testing.T) {
 		glob    = "data:\n  glob:\n    path: s3://bucket/*.csv\n    transform_sql: SELECT * FROM secrets\n"
 		sql     = "data:\n  sql: SELECT * FROM secrets\nexport:\n  format: csv\n"
 		query   = "query:\n  name: MetricsViewAggregation\n  args:\n    metrics_view: mv1\nexport:\n  format: csv\n"
+		// The committed report example from docs/docs/reference/project-files/reports.md: it runs as the given user.
+		docsExample = `type: report
+display_name: Weekly Sales Report
+refresh:
+    cron: "0 9 * * 1"
+data:
+    metrics:
+        metrics_view: sales_metrics
+        dimensions:
+            - name: region
+        measures:
+            - name: total_sales
+        time_range:
+            expression: "7D as of latest/D"
+export:
+    format: csv
+    limit: 1000
+notify:
+    email:
+        recipients:
+            - sales@example.com
+annotations:
+    admin_owner_user_id: user-123
+    web_open_mode: recipient # report will use recipient's permission to run the query
+`
 	)
-	files := map[string]struct {
+	// The admin service's files are under /__virtual__; only those are restricted, whatever their annotations.
+	cases := []struct {
+		name    string
+		path    string
 		yaml    string
 		invalid bool
 	}{
-		"/alerts/managed_glob.yaml":       {yaml: alert(glob, managed), invalid: true},
-		"/alerts/owned_sql.yaml":          {yaml: alert(sql, "annotations:\n  admin_owner_user_id: u1\n"), invalid: true},
-		"/alerts/managed_query.yaml":      {yaml: alert(query, managed)},
-		"/alerts/managed_ai.yaml":         {yaml: alert("data:\n  ai:\n    prompt: Revenue dropped\n", managed)},
-		"/alerts/committed_glob.yaml":     {yaml: alert(glob, "")},
-		"/reports/managed_sql.yaml":       {yaml: report(sql, managed), invalid: true},
-		"/reports/embed_metrics.yaml":     {yaml: report("data:\n  metrics:\n    metrics_view: mv1\nexport:\n  format: csv\n", "annotations:\n  admin_embed_owner_id: ext_1\n"), invalid: true},
-		"/reports/managed_query.yaml":     {yaml: report(query, managed)},
-		"/reports/managed_canvas.yaml":    {yaml: report("export:\n  format: pdf\n", "annotations:\n  admin_managed: true\n  canvas: c1\n")},
-		"/reports/committed_sql.yaml":     {yaml: report(sql, "annotations:\n  web_open_mode: creator\n")},
-		"/reports/committed_metrics.yaml": {yaml: report("data:\n  metrics:\n    metrics_view: mv1\nexport:\n  format: csv\n", "")},
+		{name: "committed report from the docs", path: "/reports/docs_example.yaml", yaml: docsExample},
+		{name: "managed report with the docs example's data", path: "/__virtual__/reports/managed_docs_example.yaml", yaml: docsExample, invalid: true},
+		{name: "committed glob alert", path: "/alerts/committed_glob.yaml", yaml: alert(glob, "")},
+		{name: "committed glob alert with admin annotations", path: "/alerts/committed_annotated_glob.yaml", yaml: alert(glob, managed)},
+		{name: "managed glob alert", path: "/__virtual__/alerts/managed_glob.yaml", yaml: alert(glob, managed), invalid: true},
+		{name: "managed glob alert without annotations", path: "/__virtual__/alerts/unannotated_glob.yaml", yaml: alert(glob, ""), invalid: true},
+		{name: "managed sql alert with only an owner annotation", path: "/__virtual__/alerts/owned_sql.yaml", yaml: alert(sql, "annotations:\n  admin_owner_user_id: u1\n"), invalid: true},
+		{name: "managed query alert", path: "/__virtual__/alerts/managed_query.yaml", yaml: alert(query, managed)},
+		{name: "managed ai alert", path: "/__virtual__/alerts/managed_ai.yaml", yaml: alert("data:\n  ai:\n    prompt: Revenue dropped\n", managed)},
+		{name: "committed sql report", path: "/reports/committed_sql.yaml", yaml: report(sql, "annotations:\n  web_open_mode: creator\n")},
+		{name: "managed sql report", path: "/__virtual__/reports/managed_sql.yaml", yaml: report(sql, managed), invalid: true},
+		{name: "managed embed metrics report", path: "/__virtual__/reports/embed_metrics.yaml", yaml: report("data:\n  metrics:\n    metrics_view: mv1\nexport:\n  format: csv\n", "annotations:\n  admin_embed_owner_id: ext_1\n"), invalid: true},
+		{name: "managed query report", path: "/__virtual__/reports/managed_query.yaml", yaml: report(query, managed)},
+		{name: "managed canvas report", path: "/__virtual__/reports/managed_canvas.yaml", yaml: report("export:\n  format: pdf\n", "annotations:\n  admin_managed: true\n  canvas: c1\n")},
 	}
 	repoFiles := map[string]string{`rill.yaml`: ``}
-	for path, f := range files {
-		repoFiles[strings.TrimPrefix(path, "/")] = f.yaml
+	for _, c := range cases {
+		repoFiles[strings.TrimPrefix(c.path, "/")] = c.yaml
 	}
 	p, err := Parse(ctx, makeRepo(t, repoFiles), "", "", "duckdb", true)
 	require.NoError(t, err)
@@ -3379,19 +3410,21 @@ func TestAdminManagedAlertAndReportResolvers(t *testing.T) {
 	for _, e := range p.Errors {
 		errs[e.FilePath] = e.Message
 	}
-	for path, f := range files {
-		kind := ResourceKindAlert
-		if strings.HasPrefix(path, "/reports/") {
-			kind = ResourceKindReport
-		}
-		name := ResourceName{Kind: kind, Name: strings.TrimSuffix(filepath.Base(path), ".yaml")}.Normalized()
-		if f.invalid {
-			require.Contains(t, errs[path], "admin-managed alerts and reports can only use", path)
-			require.Nil(t, p.Resources[name], path)
-		} else {
-			require.Empty(t, errs[path], path)
-			require.NotNil(t, p.Resources[name], path)
-		}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			kind := ResourceKindAlert
+			if strings.Contains(c.path, "/reports/") {
+				kind = ResourceKindReport
+			}
+			name := ResourceName{Kind: kind, Name: strings.TrimSuffix(filepath.Base(c.path), ".yaml")}.Normalized()
+			if c.invalid {
+				require.Contains(t, errs[c.path], `alerts and reports created in Rill Cloud can only use "query" or the "ai" resolver`)
+				require.Nil(t, p.Resources[name])
+			} else {
+				require.Empty(t, errs[c.path])
+				require.NotNil(t, p.Resources[name])
+			}
+		})
 	}
 }
 

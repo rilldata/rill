@@ -249,7 +249,7 @@ func (p *Parser) parseAlert(node *Node) error {
 			return fmt.Errorf("encountered invalid property type: %w", err)
 		}
 	}
-	err = checkAdminManagedResolver(tmp.Annotations, resolver)
+	err = checkAdminManagedResolver(node.Paths, resolver)
 	if err != nil {
 		return err
 	}

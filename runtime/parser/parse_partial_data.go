@@ -2,8 +2,10 @@ package parser
 
 import (
 	"fmt"
-	"strconv"
+	"slices"
+	"strings"
 
+	"github.com/rilldata/rill/runtime/drivers"
 	"golang.org/x/exp/maps"
 	"google.golang.org/protobuf/types/known/structpb"
 	"gopkg.in/yaml.v3"
@@ -160,21 +162,25 @@ func (p *Parser) parseDataYAML(paths []string, raw *DataYAML, contextualConnecto
 	return resolver, resolverPropsPB, refs, nil
 }
 
-// checkAdminManagedResolver checks the resolver of an alert or report that the admin service created (from the dialogs, the API or the AI).
+// checkAdminManagedResolver checks the resolver of an alert or report stored by the admin service, which creates them from the dialogs, the API or the AI.
+// The admin service presents those files under drivers.VirtualFilesDir, so the check keys on the file paths rather than on annotations,
+// which project code can also set (for example, admin_owner_user_id selects who a committed report runs as).
 // Their authors may not have access to the project's code or to all of its data,
 // so they can only use a metrics query (the "legacy_metrics" resolver) or the "ai" resolver, which read data through metrics views and their security policies.
 // Reports can also have no resolver, when they render a dashboard.
-// The admin service checks this too; checking it here keeps a bug there from letting other resolvers run.
+// The admin service checks this too; checking it here keeps a bug there, or a file it stored before it checked, from running other resolvers.
 // Alerts and reports declared in the project's code can use any resolver.
-func checkAdminManagedResolver(annotations map[string]string, resolver string) error {
-	managed, _ := strconv.ParseBool(annotations["admin_managed"])
-	if !managed && annotations["admin_owner_user_id"] == "" && annotations["admin_embed_owner_id"] == "" {
+func checkAdminManagedResolver(paths []string, resolver string) error {
+	managed := slices.ContainsFunc(paths, func(p string) bool {
+		return strings.HasPrefix(p, "/"+drivers.VirtualFilesDir+"/")
+	})
+	if !managed {
 		return nil
 	}
 	switch resolver {
 	case "", "legacy_metrics", "ai":
 		return nil
 	default:
-		return fmt.Errorf(`admin-managed alerts and reports can only use "query" or the "ai" resolver, not %q`, resolver)
+		return fmt.Errorf(`alerts and reports created in Rill Cloud can only use "query" or the "ai" resolver, not %q`, resolver)
 	}
 }
