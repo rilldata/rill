@@ -494,14 +494,17 @@ func (r *ReportReconciler) executeSingle(ctx context.Context, self *runtimev1.Re
 	dirtyErr, warnings, reportErr := r.sendReport(ctx, self, rep, executionTime)
 
 	// Set execution error and determine whether to retry.
-	// We're only going to retry on non-dirty cancellations.
+	// We're only going to retry on non-dirty cancellations, which whatever cancelled the run reschedules.
+	// A run that hits the report's own timeout fails instead, since nothing would reschedule it.
 	retry := false
 	if reportErr != nil {
 		if errors.Is(reportErr, context.Canceled) || errors.Is(reportErr, context.DeadlineExceeded) {
 			if dirtyErr {
 				rep.State.CurrentExecution.ErrorMessage = "Report run was interrupted after some notifications were sent. The report will not automatically retry."
-			} else {
+			} else if errors.Is(reportErr, context.Canceled) {
 				retry = true
+			} else {
+				rep.State.CurrentExecution.ErrorMessage = fmt.Sprintf("Report run timed out: %v", reportErr.Error())
 			}
 		} else {
 			rep.State.CurrentExecution.ErrorMessage = fmt.Sprintf("Report run failed: %v", reportErr.Error())

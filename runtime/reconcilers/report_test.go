@@ -970,6 +970,66 @@ annotations:
 	require.Len(t, testruntime.MailpitMessages(t, smtpCfg), 2)
 }
 
+// TestReportTimeout checks that a run that hits the report's timeout before sending anything is saved as failed.
+// Unlike a run the controller cancels, nothing would reschedule a retry.
+func TestReportTimeout(t *testing.T) {
+	rt, id := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{
+		AdminService: &slowReportAdmin{},
+		Files: map[string]string{
+			"models/bar.sql": `SELECT 'US' AS country`,
+			"metrics/mv1.yaml": `
+version: 1
+type: metrics_view
+model: bar
+dimensions:
+- column: country
+measures:
+- name: total
+  expression: count(*)
+`,
+			"reports/r1.yaml": `
+type: report
+display_name: Slow report
+timeout: 1s
+query:
+  name: MetricsViewAggregation
+  args:
+    metrics_view: mv1
+    measures:
+    - name: total
+export:
+  format: csv
+notify:
+  email:
+    recipients:
+    - user_1@example.com
+`,
+		},
+	})
+	testruntime.RequireReconcileState(t, rt, id, 4, 0, 0)
+
+	testruntime.RefreshAndWait(t, rt, id, &runtimev1.ResourceName{Kind: runtime.ResourceKindReport, Name: "r1"})
+	r1 := testruntime.GetResource(t, rt, id, runtime.ResourceKindReport, "r1").GetReport()
+	require.False(t, r1.Spec.Trigger)
+	require.Len(t, r1.State.ExecutionHistory, 1)
+	require.Contains(t, r1.State.ExecutionHistory[0].ErrorMessage, "Report run timed out")
+	require.Empty(t, rt.Email.Sender.(*email.TestSender).Emails)
+}
+
+// slowReportAdmin is an admin service whose report metadata lookups take until the report run times out.
+type slowReportAdmin struct {
+	drivers.AdminService // Not implemented; calls to methods that are not overridden panic
+}
+
+func (a *slowReportAdmin) GetConfig(ctx context.Context) (*drivers.Config, error) {
+	return &drivers.Config{}, nil
+}
+
+func (a *slowReportAdmin) GetReportMetadata(ctx context.Context, reportName, ownerID, webOpenMode string, emailRecipients []string, anonRecipients bool, executionTime time.Time) (*drivers.ReportMetadata, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
 // creatorModeAdmin is an admin service that returns report metadata the way the admin service does for reports run as the creator:
 // every recipient's delivery has the user ID and attributes of the report owner,
 // or for reports created from an embed, the attributes of the embed user marked as an embed user's.
