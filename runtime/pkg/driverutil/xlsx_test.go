@@ -3,6 +3,9 @@ package driverutil_test
 import (
 	"bytes"
 	"fmt"
+	"maps"
+	"math"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -72,6 +75,29 @@ func TestWriteXLSXConditionalFormats(t *testing.T) {
 			require.Len(t, rules, 1000)
 			require.Equal(t, "1", rules[999].MinValue)
 			require.Equal(t, "10007", rules[999].MaxValue)
+		}
+	})
+
+	t.Run("a stride past the last column applies to the first column only", func(t *testing.T) {
+		formats := []driverutil.XLSXConditionalFormat{{Column: 1, Stride: math.MaxInt, Format: scale}}
+		for _, c := range []struct {
+			query  string
+			ranges []string
+		}{
+			// An empty result has the header row and no data cells to format.
+			{"SELECT 'a' AS dim, 5 AS m WHERE false", nil},
+			{"SELECT 'a' AS dim, 5 AS m", []string{"B2:B2"}},
+		} {
+			file, _ := export(t, c.query, formats)
+			f, err := excelize.OpenReader(bytes.NewReader(file))
+			require.NoError(t, err)
+			rows, err := f.GetRows("Sheet1")
+			require.NoError(t, err)
+			require.Equal(t, []string{"dim", "m"}, rows[0])
+			cfs, err := f.GetConditionalFormats("Sheet1")
+			require.NoError(t, err)
+			require.Equal(t, c.ranges, slices.Collect(maps.Keys(cfs)))
+			require.NoError(t, f.Close())
 		}
 	})
 }

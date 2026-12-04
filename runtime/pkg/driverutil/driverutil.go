@@ -283,17 +283,17 @@ func xlsxFormatColumns(columns int, formats []XLSXConditionalFormat) (formatColu
 			// It applies to no column of the file.
 			continue
 		}
-		step := cf.Stride
-		if step <= 0 {
-			// Only the first column.
-			step = columns
-		}
-		for col := cf.Column; col < columns; col += step {
+		for col := cf.Column; col < columns; col += cf.Stride {
 			formatColumns[i] = append(formatColumns[i], col)
 			// Apply doesn't read a cell rule's domain.
 			if cf.Format.GetCellRule() == nil && !listed[col] {
 				listed[col] = true
 				domainColumns = append(domainColumns, col)
+			}
+			// Without a stride, the format applies to its first column only.
+			// Stopping before the next column passes the last one also keeps col + cf.Stride from overflowing.
+			if cf.Stride <= 0 || cf.Stride >= columns-col {
+				break
 			}
 		}
 	}
