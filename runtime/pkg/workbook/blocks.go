@@ -971,16 +971,19 @@ func (w *writer) setLink(sheet string, col, row int, text, target, linkType stri
 // cellTexts splits a text into the texts of successive cells, each within what Excel shows in a cell:
 // excelize.TotalCellChars UTF-16 units (excelize cuts off the rest) and maxCellLineFeeds line feeds.
 // It splits at line feeds, which then fall between two cells, and within a line only when the line alone is too long.
+// The texts are parts of text rather than copies, since a request's text may run to tens of megabytes.
 func cellTexts(text string) []string {
-	var cells, lines []string
-	// UTF-16 units of the lines, with the line feeds between them.
-	units := 0
+	var cells []string
+	// The lines of the cell being filled, text[from:to]: how many there are, and their UTF-16 units with the line feeds between them.
+	from, to, lines, units := 0, 0, 0, 0
 	flush := func() {
-		if len(lines) > 0 {
-			cells = append(cells, strings.Join(lines, "\n"))
+		if lines > 0 {
+			cells = append(cells, text[from:to])
 		}
-		lines, units = nil, 0
+		lines, units = 0, 0
 	}
+	// Where the line starts in text.
+	offset := 0
 	for line := range strings.SplitSeq(text, "\n") {
 		start, n := 0, 0
 		for i, r := range line {
@@ -990,14 +993,18 @@ func cellTexts(text string) []string {
 				start, n = i, utf16.RuneLen(r)
 			}
 		}
-		if len(lines) > maxCellLineFeeds || len(lines) > 0 && units+1+n > excelize.TotalCellChars {
+		if lines > maxCellLineFeeds || lines > 0 && units+1+n > excelize.TotalCellChars {
 			flush()
 		}
-		if len(lines) > 0 {
+		if lines == 0 {
+			from = offset + start
+		} else {
 			units++
 		}
-		lines = append(lines, line[start:])
+		lines++
+		to = offset + len(line)
 		units += n
+		offset += len(line) + 1
 	}
 	flush()
 	return cells
