@@ -56,6 +56,9 @@ func Write(ctx context.Context, w io.Writer, req *runtimev1.CanvasWorkbookExport
 	if err := wr.createSheets(); err != nil {
 		return err
 	}
+	// Selecting the first sheet reads every sheet, so it's done while they're empty:
+	// once a sheet is streamed, reading it would decode what the stream holds of it.
+	f.SetActiveSheet(0)
 	// Data sheets go first so the charts on the dashboard sheets reference cells that exist.
 	for _, ds := range req.DataSheets {
 		if err := wr.writeDataSheet(wr.dataSheetNames[ds.Id], ds); err != nil {
@@ -70,7 +73,6 @@ func Write(ctx context.Context, w io.Writer, req *runtimev1.CanvasWorkbookExport
 			return err
 		}
 	}
-	f.SetActiveSheet(0)
 	if err := f.SetDocProps(&excelize.DocProperties{Title: req.Meta.GetTitle(), Creator: "Rill"}); err != nil {
 		return err
 	}
