@@ -455,3 +455,7 @@ replace github.com/golang-jwt/jwt v3.2.2+incompatible => github.com/golang-jwt/j
 
 // till fix for startFrom https://github.com/Azure/azure-sdk-for-go/pull/26243 is not merged
 replace github.com/Azure/azure-sdk-for-go/sdk/storage/azblob => github.com/NamanMahor/azure-sdk-for-go/sdk/storage/azblob v0.0.0-20260313191855-ecc1443e1e8a
+
+// v2.11.1 with the fix for StreamWriter.Flush dropping a worksheet's extLst (https://github.com/qax-os/excelize/issues/2535):
+// the streamed dashboard sheets keep their sparklines in it. Drop once an excelize release has the fix.
+replace github.com/xuri/excelize/v2 => github.com/nishantmonu51/excelize/v2 v2.0.0-20261205171101-1589e29e2816
