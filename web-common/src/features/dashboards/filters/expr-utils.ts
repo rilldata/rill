@@ -84,8 +84,9 @@ export function mergeFilterParams(
 
 /**
  * Narrows the top level conditions on single-select dimensions to the one value each can hold,
- * the last value of an IN or NOT IN, included. A condition without such a value, a contains or a
- * comparison for example, is dropped. Nested AND/ORs are left alone, since they have no chips.
+ * the last value of an IN. Any other condition is dropped: a single-select filter can't exclude
+ * values, and including the excluded value would show the opposite, so a NOT IN is dropped
+ * along with a contains or a comparison. Nested AND/ORs are left alone, since they have no chips.
  *
  * `DimensionFilterManager` narrows its own state the same way. This is for filters read before a
  * manager holds them, so that the stored params and the explore state match the chips.
@@ -137,14 +138,11 @@ function narrowSingleSelectCondition(
     return condition;
   }
 
-  // `=` and `!=` are a single value selection and its exclude form.
+  // `=` is a single value selection.
   const inExpr = maybeConvertEqualityToInExpressions(condition);
-  const op = inExpr.cond?.op;
-  if (op !== V1Operation.OPERATION_IN && op !== V1Operation.OPERATION_NIN) {
-    return undefined;
-  }
+  if (inExpr.cond?.op !== V1Operation.OPERATION_IN) return undefined;
   const values = getValuesInExpression(inExpr);
-  if (op === V1Operation.OPERATION_IN && values.length === 1) return condition;
+  if (values.length === 1) return condition;
   return values.length
     ? createInExpression(ident, values.slice(-1))
     : undefined;

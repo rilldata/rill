@@ -118,7 +118,13 @@ export class ExpressionFilterManager implements UrlParamsStore {
     // The config can land after the params were parsed. See `addRequiredAndPinnedFilters`.
     const unsubYamlConfig = yamlConfigProvider.on("update", () => {
       this.topLevelJoiner.addRequiredAndPinnedFilters();
-      this.topLevelJoiner.enforceSingleSelectFilters();
+      // Narrowing is not a filter change the viewer made: it reports no "filter-changed",
+      // and the narrowed param replaces the url's instead of adding a history entry.
+      if (this.topLevelJoiner.enforceSingleSelectFilters()) {
+        this.syncPendingExcludes();
+        this.topLevelJoiner.removeEmptyManagers();
+        this.storeSync.stateChanged({ replace: true });
+      }
       this.applyPendingExcludes();
     });
     this.unsubscribers = [unsubUpdate, unsubSpecsLoaded, unsubYamlConfig];
@@ -221,8 +227,8 @@ export class ExpressionFilterManager implements UrlParamsStore {
   }
 
   /**
-   * A url or bookmark can hold several values for a single-select filter, so the params are
-   * narrowed the way the chip narrows its value. See `narrowSingleSelectFilters`.
+   * A url or bookmark can hold several values for a single-select filter, or exclude them, so the
+   * params are narrowed the way the chip narrows its value. See `narrowSingleSelectFilters`.
    * A filter that only becomes single-select once the config loads is narrowed by `enforceSingleSelectFilters`.
    */
   private narrowSingleSelectParams(urlParams: URLSearchParams) {
