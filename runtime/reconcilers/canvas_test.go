@@ -885,30 +885,10 @@ rows:
 	c1 = testruntime.GetResource(t, rt, id, runtime.ResourceKindCanvas, "c1")
 	require.Contains(t, c1.Meta.ReconcileError, `required filter "doesnt_exist" is not a dimension or measure on any metrics view referenced by this canvas`)
 
-	// A default filter can give a single-select dimension one value, not several
+	// A default filter can give a single-select dimension one included value, not exclude it
 	testruntime.PutFiles(t, rt, id, map[string]string{"c1.yaml": `
 type: canvas
 filters:
-  single_select: [foo]
-defaults:
-  filters:
-    mv1: "foo IN ('a', 'b')"
-rows:
-  - items:
-      - kpi_grid:
-          metrics_view: mv1
-          measures:
-            - x
-`})
-	testruntime.ReconcileParserAndWait(t, rt, id)
-	c1 = testruntime.GetResource(t, rt, id, runtime.ResourceKindCanvas, "c1")
-	require.Contains(t, c1.Meta.ReconcileError, `invalid default filter for metrics view "mv1": "foo" is a single-select filter, which holds one value`)
-
-	// A required single-select filter must include its value
-	testruntime.PutFiles(t, rt, id, map[string]string{"c1.yaml": `
-type: canvas
-filters:
-  required: [foo]
   single_select: [foo]
 defaults:
   filters:
@@ -922,7 +902,7 @@ rows:
 `})
 	testruntime.ReconcileParserAndWait(t, rt, id)
 	c1 = testruntime.GetResource(t, rt, id, runtime.ResourceKindCanvas, "c1")
-	require.Contains(t, c1.Meta.ReconcileError, `invalid default filter for metrics view "mv1": "foo" is a required single-select filter, which holds one included value`)
+	require.Contains(t, c1.Meta.ReconcileError, `invalid default filter for metrics view "mv1": "foo" is a single-select filter, which holds one included value`)
 }
 
 func TestCanvasAIPrompts(t *testing.T) {
