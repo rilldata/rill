@@ -308,14 +308,20 @@ func (c *Controller) Run(ctx context.Context) error {
 			c.catalog.resetEvents()
 			c.mu.Unlock()
 
-			// Need a read lock to prevent c.subscribers from being modified while we're iterating over it.
+			// Snapshot subscribers under read lock, then release before invoking callbacks
+			// to avoid recursive RLock deadlocks if a subscriber acquires c.mu.
 			c.mu.RLock()
+			subscribers := make([]SubscribeCallback, 0, len(c.subscribers))
 			for _, fn := range c.subscribers {
+				subscribers = append(subscribers, fn)
+			}
+			c.mu.RUnlock()
+
+			for _, fn := range subscribers {
 				for _, e := range events {
 					fn(e.event, e.name, e.resource)
 				}
 			}
-			c.mu.RUnlock()
 		case <-ctx.Done(): // We've been asked to stop
 			stop = true
 		}
