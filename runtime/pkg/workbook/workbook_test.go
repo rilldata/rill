@@ -2107,7 +2107,7 @@ func TestUnmarshal(t *testing.T) {
 			name:     "objects",
 			body:     list(`{"canvas":"c","dataSheets":[`, "{}", maxJSONObjects+1, `]}`),
 			want:     "the request holds more than 100000 objects",
-			maxAlloc: 32 << 20,
+			maxAlloc: 16 * mb, // Measured 10.4 MB.
 		},
 		{
 			name:     "a malformed body",
@@ -2140,15 +2140,17 @@ func TestUnmarshal(t *testing.T) {
 	})
 
 	// The largest data sheets validate accepts, in rows of one cell and of ten.
-	// Protojson decoded them to about 140 MB and 90 MB.
+	// Protojson decoded them to about 150 MB and 100 MB.
 	largest := []struct {
 		name     string
 		columns  int
 		row      string
 		maxAlloc uint64
 	}{
-		{name: "the largest request, in rows of one cell", columns: 1, row: "[12345.678]", maxAlloc: 40 * mb},
-		{name: "the largest request, in rows of ten cells", columns: 10, row: `["Some dimension value",12345.678,0.123,987654,"2026-01-01T00:00:00Z",1.5,2.5,3.5,4.5,null]`, maxAlloc: 40 * mb},
+		// Measured 12.5 MB for an 11.4 MB body.
+		{name: "the largest request, in rows of one cell", columns: 1, row: "[12345.678]", maxAlloc: 19 * mb},
+		// Measured 10.6 MB for an 8.8 MB body.
+		{name: "the largest request, in rows of ten cells", columns: 10, row: `["Some dimension value",12345.678,0.123,987654,"2026-01-01T00:00:00Z",1.5,2.5,3.5,4.5,null]`, maxAlloc: 16 * mb},
 	}
 	for _, tc := range largest {
 		t.Run(tc.name, func(t *testing.T) {

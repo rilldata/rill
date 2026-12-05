@@ -279,7 +279,7 @@ func (d *decoder) cell(sheet, index int, b *strings.Builder) (int, error) {
 		if err != nil {
 			return 0, d.syntaxError(err.Error())
 		}
-		t := writeTag(b, tagString, n)
+		t := writeStringTag(b, n)
 		if b != nil {
 			_, _, _ = decodeString(in, b)
 		}
@@ -290,18 +290,16 @@ func (d *decoder) cell(sheet, index int, b *strings.Builder) (int, error) {
 		if !ok {
 			return 0, d.syntaxError("invalid number")
 		}
-		t := writeTag(b, tagNumber, n)
 		if b != nil {
-			b.Write(in[:n])
 			// Protojson rejects a number that doesn't parse as a float64, like 1e400.
-			// It's parsed here, from b, rather than when the rows are measured, so it needn't be copied to a string.
-			all := b.String()
-			if _, err := strconv.ParseFloat(all[len(all)-n:], 64); err != nil {
-				return 0, d.syntaxError("invalid number " + all[len(all)-n:])
+			f, err := strconv.ParseFloat(string(in[:n]), 64)
+			if err != nil {
+				return 0, d.syntaxError("invalid number " + string(in[:n]))
 			}
+			writeNumber(b, f)
 		}
 		d.pos += n
-		return t + n, nil
+		return numberSize, nil
 	case c == 'n' && matchLiteral(in, "null"):
 		return d.literal(b, tagNull, len("null")), nil
 	case c == 't' && matchLiteral(in, "true"):

@@ -1,21 +1,23 @@
 package workbook
 
 import (
-	"strconv"
+	"encoding/binary"
+	"math"
 	"strings"
 )
 
 // dataRow holds the cells of a row of a data sheet, encoded back to back.
-// A cell is a tag byte, which holds its kind and, if it fits, its length, followed by its bytes:
-// a string's bytes, or a number's JSON text, which is parsed when the cell is read.
-// So a row takes no more memory than its JSON in the body, give or take a few bytes for long values,
-// where protojson's structpb values take tens of bytes per cell.
-// The rows of a data sheet are substrings of one string (see decoder.dataRows).
+// A cell is a tag byte, which holds its kind, followed by its value:
+// nothing for a null or a bool, the 8 bytes of a number's float64, or a string's length, if it doesn't fit the tag, and bytes.
+// So a row takes about as much memory as its JSON in the body, where protojson's structpb values take tens of bytes per cell,
+// and its numbers are parsed once, when the body is decoded.
+// The rows of a data sheet are substrings of one string (see dataSheet).
 type dataRow string
 
 // Tags of the cells of a row. The two high bits hold the kind.
-// The six low bits hold a null's or a bool's literal, or the length of a number or a string below tagLongLength;
-// for longer ones, four bytes after the tag hold the length, little-endian.
+// The six low bits hold a null's or a bool's literal, or the length of a string below tagLongLength;
+// for a longer one, four bytes after the tag hold the length, little-endian.
+// A number's tag is followed by its float64 bits, little-endian.
 const (
 	tagNull       = 0x00
 	tagFalse      = 0x01
@@ -87,12 +89,10 @@ func (r dataRow) at(i int) (cell, int) {
 	tag := r[i]
 	switch tag & tagKindMask {
 	case tagNumber:
-		start, end := r.value(i)
-		// The decoder checked that the number parses.
-		f, _ := strconv.ParseFloat(string(r[start:end]), 64)
-		return cell{kind: cellNumber, number: f}, end
+		bits := binary.LittleEndian.Uint64([]byte(r[i+1 : i+numberSize]))
+		return cell{kind: cellNumber, number: math.Float64frombits(bits)}, i + numberSize
 	case tagString:
-		start, end := r.value(i)
+		start, end := r.str(i)
 		return cell{kind: cellString, str: string(r[start:end])}, end
 	}
 	switch tag {
@@ -107,44 +107,52 @@ func (r dataRow) at(i int) (cell, int) {
 
 // next returns the offset of the cell after the one that starts at byte i of the row.
 func (r dataRow) next(i int) int {
-	if r[i]&tagKindMask == 0 {
+	switch r[i] & tagKindMask {
+	case tagNumber:
+		return i + numberSize
+	case tagString:
+		_, end := r.str(i)
+		return end
+	default:
 		return i + 1
 	}
-	_, end := r.value(i)
-	return end
 }
 
-// value returns the bytes of the number or string whose tag is at byte i of the row.
-func (r dataRow) value(i int) (start, end int) {
+// str returns the bytes of the string whose tag is at byte i of the row.
+func (r dataRow) str(i int) (start, end int) {
 	n := int(r[i] &^ tagKindMask)
 	if n < tagLongLength {
 		return i + 1, i + 1 + n
 	}
-	n = int(r[i+1]) | int(r[i+2])<<8 | int(r[i+3])<<16 | int(r[i+4])<<24
+	n = int(binary.LittleEndian.Uint32([]byte(r[i+1 : i+5])))
 	return i + 5, i + 5 + n
 }
 
-// writeTag writes the tag of a number or string of n bytes to b, and returns the bytes it wrote.
-func writeTag(b *strings.Builder, kind byte, n int) int {
-	if b == nil {
-		return tagSize(n)
-	}
-	if n < tagLongLength {
-		b.WriteByte(kind | byte(n))
-		return 1
-	}
-	b.WriteByte(kind | tagLongLength)
-	b.WriteByte(byte(n))
-	b.WriteByte(byte(n >> 8))
-	b.WriteByte(byte(n >> 16))
-	b.WriteByte(byte(n >> 24))
-	return 5
+// numberSize is the size of a number cell: its tag and its float64 bits.
+const numberSize = 9
+
+// writeNumber writes a number cell to b.
+func writeNumber(b *strings.Builder, f float64) {
+	var buf [numberSize]byte
+	buf[0] = tagNumber
+	binary.LittleEndian.PutUint64(buf[1:], math.Float64bits(f))
+	b.Write(buf[:])
 }
 
-// tagSize returns the size of the tag of a number or string of n bytes.
-func tagSize(n int) int {
+// writeStringTag writes the tag of a string cell of n bytes to b, unless b is nil, and returns the tag's size.
+func writeStringTag(b *strings.Builder, n int) int {
 	if n < tagLongLength {
+		if b != nil {
+			b.WriteByte(tagString | byte(n))
+		}
 		return 1
+	}
+	if b != nil {
+		var buf [5]byte
+		buf[0] = tagString | tagLongLength
+		// The body is under 4 GB, so the string is too.
+		binary.LittleEndian.PutUint32(buf[1:], uint32(n))
+		b.Write(buf[:])
 	}
 	return 5
 }
