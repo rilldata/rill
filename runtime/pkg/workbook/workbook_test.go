@@ -1565,7 +1565,8 @@ func allocated(fn func()) uint64 {
 }
 
 // TestWriteBudget checks that requests a few kilobytes long can't make a workbook take more memory than its budgets allow:
-// each is rejected, and what it allocates before it is stays bounded.
+// a request past a budget is rejected, and what it allocates before it is stays bounded,
+// and one within them renders in memory that follows the cells it writes, wherever they are on the sheet.
 func TestWriteBudget(t *testing.T) {
 	text := func(x, y, width, height uint32, s string) *runtimev1.WorkbookBlock {
 		return &runtimev1.WorkbookBlock{
@@ -1586,38 +1587,22 @@ func TestWriteBudget(t *testing.T) {
 		}
 	}
 	// What a request may allocate (TotalAlloc, which counts garbage collected along the way too),
-	// about 1.5 times the most it was measured to (with -race, which allocates a little more), so a regression fails:
+	// about 1.5 times the most it was measured to (with -race, which allocates more, by about 10 MB for even a small sheet), so a regression fails:
 	// little when it's rejected before the dashboard sheets are written,
 	// and what the sheets take up to their budget when it's rejected once they reach it.
-	// Before the budgets, the first case alone allocated gigabytes.
+	// The requests that render were rejected while the dashboard sheets were kept in memory, which took about their last row times their last column.
 	const (
 		mb            = 1 << 20
 		rejectedEarly = 3 * mb
 	)
 	cases := []struct {
-		name     string
-		blocks   func() []*runtimev1.WorkbookBlock
-		mutate   func(req *runtimev1.CanvasWorkbookExportRequest)
+		name   string
+		blocks func() []*runtimev1.WorkbookBlock
+		mutate func(req *runtimev1.CanvasWorkbookExportRequest)
+		// The error, or nothing for a request that renders.
 		want     string
 		maxAlloc uint64
 	}{
-		{
-			// Every line feed of a text block takes a row, and every row of a wide block about 160 cells.
-			name: "line feeds in a wide text block",
-			blocks: func() []*runtimev1.WorkbookBlock {
-				return []*runtimev1.WorkbookBlock{text(0, 0, 10_000, 100, strings.Repeat("\n", 9_000))}
-			},
-			want:     "would span more than 200000 cells",
-			maxAlloc: rejectedEarly,
-		},
-		{
-			name: "line feeds in a text block far to the right",
-			blocks: func() []*runtimev1.WorkbookBlock {
-				return []*runtimev1.WorkbookBlock{text(19_990, 0, 100, 100, strings.Repeat("\n", 2_000))}
-			},
-			want:     "would span more than 200000 cells",
-			maxAlloc: 25 * mb, // Measured 17 MB.
-		},
 		{
 			name: "a text block past the edge of the sheet",
 			blocks: func() []*runtimev1.WorkbookBlock {
@@ -1627,76 +1612,19 @@ func TestWriteBudget(t *testing.T) {
 			maxAlloc: rejectedEarly,
 		},
 		{
-			name: "more rows than a text block may take",
+			// Every line feed of a text block takes a row.
+			name: "a text block taller than a sheet",
 			blocks: func() []*runtimev1.WorkbookBlock {
-				return []*runtimev1.WorkbookBlock{text(0, 0, 100, 100, strings.Repeat("\n", 20_000))}
+				return []*runtimev1.WorkbookBlock{text(0, 0, 100, 100, strings.Repeat("\n", excelize.TotalRows))}
 			},
-			want:     "takes 20001 rows, which exceeds the limit of 10000",
+			want:     "past column 16384 or row 1048576, the edge of an Excel sheet",
 			maxAlloc: rejectedEarly,
-		},
-		{
-			// A long line wraps to the block's width: 8 characters a row in a block one column wide.
-			name: "a long line in a narrow text block",
-			blocks: func() []*runtimev1.WorkbookBlock {
-				return []*runtimev1.WorkbookBlock{text(0, 0, 84, 100, strings.Repeat("a", 100_000))}
-			},
-			want:     "takes 12501 rows, which exceeds the limit of 10000",
-			maxAlloc: rejectedEarly,
-		},
-		{
-			name: "more rows than the text blocks may take",
-			blocks: func() []*runtimev1.WorkbookBlock {
-				var blocks []*runtimev1.WorkbookBlock
-				for i := range 3 {
-					blocks = append(blocks, text(uint32(i)*200, 0, 100, 100, strings.Repeat("\n", 8_000)))
-				}
-				return blocks
-			},
-			want:     "the text blocks take more than 20000 rows",
-			maxAlloc: rejectedEarly,
-		},
-		{
-			name: "more text than the text blocks may hold",
-			blocks: func() []*runtimev1.WorkbookBlock {
-				return []*runtimev1.WorkbookBlock{text(0, 0, 100, 100, strings.Repeat("a", maxTextBytes)), text(200, 0, 100, 100, "b")}
-			},
-			want:     "more than 1048576 bytes of text",
-			maxAlloc: rejectedEarly,
-		},
-		{
-			// KPI values wrap into bands below the block, as many as there are values.
-			name: "many KPI values",
-			blocks: func() []*runtimev1.WorkbookBlock {
-				values := make([]*runtimev1.WorkbookKpiValue, 100_000)
-				for i := range values {
-					values[i] = &runtimev1.WorkbookKpiValue{}
-				}
-				return []*runtimev1.WorkbookBlock{{
-					Component: "kpis", Geometry: geo(0, 0, 300, 100),
-					Content: &runtimev1.WorkbookBlock_Kpi{Kpi: &runtimev1.WorkbookKpiBlock{Values: values}},
-				}}
-			},
-			want:     "would span more than 200000 cells",
-			maxAlloc: 110 * mb, // Measured 74 MB.
 		},
 		{
 			name:     "many filter lines",
 			mutate:   func(req *runtimev1.CanvasWorkbookExportRequest) { req.Meta.FilterLines = make([]string, 1_000_000) },
-			want:     "would span more than 200000 cells",
-			maxAlloc: 175 * mb, // Measured 118 MB.
-		},
-		{
-			// Blocks placed over each other write the same cells again, which the area they span doesn't count.
-			name: "text blocks over each other",
-			blocks: func() []*runtimev1.WorkbookBlock {
-				var blocks []*runtimev1.WorkbookBlock
-				for range 500 {
-					blocks = append(blocks, text(0, 0, 10_000, 10_000, "a"))
-				}
-				return blocks
-			},
-			want:     "would have more than 400000 cells written",
-			maxAlloc: rejectedEarly,
+			want:     "would have more than 1000000 cells written",
+			maxAlloc: 310 * mb, // Measured 206 MB.
 		},
 		{
 			name: "too many blocks",
@@ -1743,6 +1671,99 @@ func TestWriteBudget(t *testing.T) {
 			want:     "the charts have more than 10000 series",
 			maxAlloc: rejectedEarly,
 		},
+		{
+			// Every row of a wide block spanned about 160 cells.
+			name: "line feeds in a wide text block",
+			blocks: func() []*runtimev1.WorkbookBlock {
+				return []*runtimev1.WorkbookBlock{text(0, 0, 10_000, 100, strings.Repeat("\n", 9_000))}
+			},
+			maxAlloc: 18 * mb, // Measured 10 MB.
+		},
+		{
+			// Every row spanned the columns to the block's left.
+			name: "line feeds in a text block far to the right",
+			blocks: func() []*runtimev1.WorkbookBlock {
+				return []*runtimev1.WorkbookBlock{text(maxBlockXPx, 0, 100, 100, strings.Repeat("\n", 2_000))}
+			},
+			maxAlloc: 18 * mb, // Measured 10 MB.
+		},
+		{
+			// Every row above the block was filled up to its column.
+			name: "a text block far down",
+			blocks: func() []*runtimev1.WorkbookBlock {
+				return []*runtimev1.WorkbookBlock{text(maxBlockXPx, maxBlockYPx, 100, 100, "a")}
+			},
+			maxAlloc: 18 * mb, // Measured 12 MB.
+		},
+		{
+			name: "more rows than a text block could take",
+			blocks: func() []*runtimev1.WorkbookBlock {
+				return []*runtimev1.WorkbookBlock{text(0, 0, 100, 100, strings.Repeat("\n", 20_000))}
+			},
+			maxAlloc: 18 * mb, // Measured 11 MB.
+		},
+		{
+			// A long line wraps to the block's width: 8 characters a row in a block one column wide.
+			name: "a long line in a narrow text block",
+			blocks: func() []*runtimev1.WorkbookBlock {
+				return []*runtimev1.WorkbookBlock{text(0, 0, 84, 100, strings.Repeat("a", 100_000))}
+			},
+			maxAlloc: 18 * mb, // Measured 10 MB.
+		},
+		{
+			name: "more rows than the text blocks could take",
+			blocks: func() []*runtimev1.WorkbookBlock {
+				var blocks []*runtimev1.WorkbookBlock
+				for i := range 3 {
+					blocks = append(blocks, text(uint32(i)*200, 0, 100, 100, strings.Repeat("\n", 8_000)))
+				}
+				return blocks
+			},
+			maxAlloc: 18 * mb, // Measured 11 MB.
+		},
+		{
+			name: "more text than the text blocks could hold",
+			blocks: func() []*runtimev1.WorkbookBlock {
+				return []*runtimev1.WorkbookBlock{text(0, 0, 100, 100, strings.Repeat("a", 1<<20)), text(200, 0, 100, 100, "b")}
+			},
+			maxAlloc: 60 * mb, // Measured 39 MB.
+		},
+		{
+			// KPI values wrap into bands below the block, as many as there are values.
+			name: "many KPI values",
+			blocks: func() []*runtimev1.WorkbookBlock {
+				values := make([]*runtimev1.WorkbookKpiValue, 20_000)
+				for i := range values {
+					values[i] = &runtimev1.WorkbookKpiValue{}
+				}
+				return []*runtimev1.WorkbookBlock{{
+					Component: "kpis", Geometry: geo(0, 0, 300, 100),
+					Content: &runtimev1.WorkbookBlock_Kpi{Kpi: &runtimev1.WorkbookKpiBlock{Values: values}},
+				}}
+			},
+			maxAlloc: 385 * mb, // Measured 254 MB.
+		},
+		{
+			// Blocks placed over each other write the same cells again. Their merged ranges overlap, and only the first is merged.
+			name: "text blocks over each other",
+			blocks: func() []*runtimev1.WorkbookBlock {
+				var blocks []*runtimev1.WorkbookBlock
+				for range maxBlocks {
+					blocks = append(blocks, text(0, 0, 10_000, 10_000, "a"))
+				}
+				return blocks
+			},
+			maxAlloc: 18 * mb, // Measured 12 MB.
+		},
+		{
+			// A wide block's text takes a merged range of a row per line, which counts as a cell each:
+			// with its cells and the header's, 990,000 line feeds come within 7,000 cells of the budget.
+			name: "line feeds up to the budget",
+			blocks: func() []*runtimev1.WorkbookBlock {
+				return []*runtimev1.WorkbookBlock{text(0, 0, 10_000, 100, strings.Repeat("\n", 990_000))}
+			},
+			maxAlloc: 380 * mb, // Measured 252 MB.
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1755,38 +1776,23 @@ func TestWriteBudget(t *testing.T) {
 			}
 			var err error
 			alloc := allocated(func() { err = Write(t.Context(), io.Discard, req) })
-			require.Error(t, err)
-			require.True(t, IsValidationError(err), "expected a validation error, got %v", err)
-			require.Contains(t, err.Error(), tc.want)
+			if tc.want == "" {
+				require.NoError(t, err)
+			} else {
+				require.Error(t, err)
+				require.True(t, IsValidationError(err), "expected a validation error, got %v", err)
+				require.Contains(t, err.Error(), tc.want)
+			}
 			t.Logf("allocated %.1f MB", float64(alloc)/mb)
 			require.Less(t, alloc, tc.maxAlloc, "allocated %d MB", alloc/mb)
 		})
 	}
-
-	t.Run("a text block at the edge of the budget", func(t *testing.T) {
-		// A block 156 columns wide and 1,200 rows tall spans nearly all of the area the dashboard sheets may.
-		req := testRequest(t)
-		req.DashboardSheets = req.DashboardSheets[:1]
-		req.DashboardSheets[0].Blocks = []*runtimev1.WorkbookBlock{text(0, 0, 10_000, 100, strings.Repeat("Line\n", 1_200))}
-		var buf bytes.Buffer
-		var err error
-		alloc := allocated(func() { err = Write(t.Context(), &buf, req) })
-		require.NoError(t, err)
-		t.Logf("allocated %.1f MB", float64(alloc)/mb)
-		// Measured 184 MB.
-		require.Less(t, alloc, uint64(256*mb), "allocated %d MB", alloc/mb)
-		f, err := excelize.OpenReader(bytes.NewReader(buf.Bytes()))
-		require.NoError(t, err)
-		defer f.Close()
-		v, err := f.GetCellValue("Campaign report", "A8")
-		require.NoError(t, err)
-		require.True(t, strings.HasPrefix(v, "Line\nLine"))
-	})
 }
 
-// TestWriteMergeBudget checks that cells past the cap on merged ranges are written unmerged, with a note, rather than failing.
-func TestWriteMergeBudget(t *testing.T) {
-	// Every KPI merges its label and its value across its columns: 6,000 KPIs want 12,000 merged ranges.
+// TestWriteManyMerges checks that every merged range is written, however many a sheet has:
+// the stream adds a range to the sheet without comparing it to the others.
+func TestWriteManyMerges(t *testing.T) {
+	// Every KPI merges its label and its value across its columns: 6,000 KPIs merge 12,000 ranges.
 	values := make([]*runtimev1.WorkbookKpiValue, 6_000)
 	for i := range values {
 		values[i] = &runtimev1.WorkbookKpiValue{Label: fmt.Sprintf("KPI %d", i+1), Value: num(float64(i))}
@@ -1798,31 +1804,26 @@ func TestWriteMergeBudget(t *testing.T) {
 	}}
 	var buf bytes.Buffer
 	require.NoError(t, Write(t.Context(), &buf, req))
-	require.Equal(t, maxDashboardMerges, strings.Count(sheetXML(t, buf.Bytes(), "sheet1.xml"), "<mergeCell "))
 	f, err := excelize.OpenReader(bytes.NewReader(buf.Bytes()))
 	require.NoError(t, err)
 	defer f.Close()
 
 	const dashboard = "Campaign report"
-	// The note goes in the blank row above the blocks.
-	note, err := f.GetCellValue(dashboard, "A7")
+	merged, err := f.GetMergeCells(dashboard)
 	require.NoError(t, err)
-	require.Equal(t, "Some cells of this sheet aren't merged: the export merges at most 10,000 ranges.", note)
-	// The KPIs past the cap still show their labels. The block is 155 columns wide, which fits 77 KPIs a band of 5 rows.
+	require.Len(t, merged, 12_000)
+	// The block is 155 columns wide, which fits 77 KPIs a band of 5 rows: the last KPI is merged too.
 	last, err := excelize.CoordinatesToCellName(1+(5_999%77)*2, 8+(5_999/77)*5)
 	require.NoError(t, err)
 	label, err := f.GetCellValue(dashboard, last)
 	require.NoError(t, err)
 	require.Equal(t, "KPI 6000", label)
-	// The other dashboard sheet has no unmerged cells, so no note.
-	note, err = f.GetCellValue("Overview", "A7")
-	require.NoError(t, err)
-	require.Empty(t, note)
 }
 
-// TestWriteSparklineBudget checks that KPIs past the cap on sparklines get none, rather than making the export quadratic.
-func TestWriteSparklineBudget(t *testing.T) {
-	values := make([]*runtimev1.WorkbookKpiValue, maxSparklines+50)
+// TestWriteManySparklines checks that every KPI with a trend gets a sparkline, however many there are:
+// a sheet's sparklines are added in one call, since excelize adds sparklines by re-encoding the sheet's earlier ones.
+func TestWriteManySparklines(t *testing.T) {
+	values := make([]*runtimev1.WorkbookKpiValue, 250)
 	for i := range values {
 		values[i] = &runtimev1.WorkbookKpiValue{Label: "Impressions", Value: num(1), TrendColumn: "kpi_0"}
 	}
@@ -1833,7 +1834,9 @@ func TestWriteSparklineBudget(t *testing.T) {
 	}}
 	var buf bytes.Buffer
 	require.NoError(t, Write(t.Context(), &buf, req))
-	require.Equal(t, maxSparklines, strings.Count(sheetXML(t, buf.Bytes(), "sheet1.xml"), "<x14:sparkline>"))
+	sheet := sheetXML(t, buf.Bytes(), "sheet1.xml")
+	require.Equal(t, 250, strings.Count(sheet, "<x14:sparkline>"))
+	require.Equal(t, 1, strings.Count(sheet, "<x14:sparklineGroup "))
 }
 
 // TestWriteNumberFormatBudget checks that values with number formats past the cap on distinct formats get none,

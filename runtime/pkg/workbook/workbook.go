@@ -30,7 +30,8 @@ func Unmarshal(body []byte) (*runtimev1.CanvasWorkbookExportRequest, error) {
 
 // Write validates req and writes it to w as an .xlsx file.
 // It stops with ctx's error once ctx is done: it checks between the rows of the data sheets,
-// between the blocks of the dashboard sheets and before every write to them, and while it writes the file out.
+// between the blocks of the dashboard sheets, before every write to them and between the rows it streams to them,
+// and while it writes the file out.
 func Write(ctx context.Context, w io.Writer, req *runtimev1.CanvasWorkbookExportRequest) error {
 	if err := validate(req); err != nil {
 		return err
@@ -101,16 +102,10 @@ type writer struct {
 	previewPlans    []previewPlan
 	previewsWritten int
 
-	// What the dashboard sheets have used of the request's budgets (see validate.go):
-	// the area of the sheets written before the current one, the cells written,
-	// the merged ranges and sparklines added, and the rows of text laid out.
-	area, cellWrites, merges, sparklines, textRows int
-	// The dashboard sheet being written: the last column and row written to it and its area (see reserve),
-	// the ranges to merge once its cells are written (see applyMerges),
-	// and whether ranges past maxDashboardMerges were left unmerged.
-	lastCol, lastRow, sheetArea int
-	pendingMerges               []gridRange
-	mergesLeftOut               bool
+	// Cells written to the dashboard sheets, counting a row of each merged range as a cell (see reserve).
+	cells int
+	// The dashboard sheet being written.
+	sheet dashboardSheet
 }
 
 // gridRange is a range of cells of a dashboard sheet, from its first cell to its last (1-based).
