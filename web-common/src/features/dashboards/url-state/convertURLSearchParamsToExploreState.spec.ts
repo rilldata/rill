@@ -519,50 +519,7 @@ describe("legacy state url param", () => {
 });
 
 describe("single-select filters", () => {
-  it("keeps a single excluded value as it is written", () => {
-    // An alert or report link that excludes one value.
-    const parse = (singleSelectFilters: string[]) =>
-      convertURLSearchParamsToExploreState(
-        new URLSearchParams({
-          f: `${AD_BIDS_PUBLISHER_DIMENSION} NEQ 'Google'`,
-        }),
-        AD_BIDS_METRICS_3_MEASURES_DIMENSIONS,
-        { ...AD_BIDS_EXPLORE_INIT, singleSelectFilters },
-      ).partialExploreState.whereFilter;
-
-    expect(parse([AD_BIDS_PUBLISHER_DIMENSION])).toEqual(
-      createAndExpression([
-        createBinaryExpression(
-          AD_BIDS_PUBLISHER_DIMENSION,
-          V1Operation.OPERATION_NEQ,
-          "Google",
-        ),
-      ]),
-    );
-    expect(parse([AD_BIDS_PUBLISHER_DIMENSION])).toEqual(parse([]));
-  });
-
-  it("drops an excluded value when the filter is also required, so it asks for a value", () => {
-    const { partialExploreState } = convertURLSearchParamsToExploreState(
-      new URLSearchParams({
-        f: `${AD_BIDS_PUBLISHER_DIMENSION} NEQ 'Google' AND ${AD_BIDS_DOMAIN_DIMENSION} IN ('google.com')`,
-      }),
-      AD_BIDS_METRICS_3_MEASURES_DIMENSIONS,
-      {
-        ...AD_BIDS_EXPLORE_INIT,
-        requiredFilters: [AD_BIDS_PUBLISHER_DIMENSION],
-        singleSelectFilters: [AD_BIDS_PUBLISHER_DIMENSION],
-      },
-    );
-
-    expect(partialExploreState.whereFilter).toEqual(
-      createAndExpression([
-        createInExpression(AD_BIDS_DOMAIN_DIMENSION, ["google.com"]),
-      ]),
-    );
-  });
-
-  it("narrows a filter with several values to the last one, still excluded", () => {
+  it("drops a filter that excludes values, and narrows one with several values to the last one", () => {
     const { partialExploreState } = convertURLSearchParamsToExploreState(
       new URLSearchParams({
         f: `${AD_BIDS_PUBLISHER_DIMENSION} NIN ('Google','Facebook') AND ${AD_BIDS_DOMAIN_DIMENSION} IN ('google.com','facebook.com')`,
@@ -570,17 +527,17 @@ describe("single-select filters", () => {
       AD_BIDS_METRICS_3_MEASURES_DIMENSIONS,
       {
         ...AD_BIDS_EXPLORE_INIT,
-        singleSelectFilters: [AD_BIDS_PUBLISHER_DIMENSION],
+        singleSelectFilters: [
+          AD_BIDS_PUBLISHER_DIMENSION,
+          AD_BIDS_DOMAIN_DIMENSION,
+        ],
       },
     );
 
+    // Including the excluded value instead would show the opposite.
     expect(partialExploreState.whereFilter).toEqual(
       createAndExpression([
-        createInExpression(AD_BIDS_PUBLISHER_DIMENSION, ["Facebook"], true),
-        createInExpression(AD_BIDS_DOMAIN_DIMENSION, [
-          "google.com",
-          "facebook.com",
-        ]),
+        createInExpression(AD_BIDS_DOMAIN_DIMENSION, ["facebook.com"]),
       ]),
     );
   });

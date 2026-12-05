@@ -49,33 +49,24 @@ export class DimensionFilterManager {
     // Emitter shared by every manager under an `ExpressionFilterManager`.
     // A manager built outside one, the ephemeral clone for the dropdown for example, has none.
     private readonly events: FilterEventEmitter | undefined = undefined,
-    // Dashboard config the filter follows: whether it is single-select, and whether it is required.
-    // A canvas control has no required filters, so it leaves `isRequiredFilter` out.
+    // Dashboard config the filter follows. Only `singleSelect` reads it.
     private readonly yamlConfigProvider:
-      | (Pick<YAMLConfigProvider, "isSingleSelectFilter"> &
-          Partial<Pick<YAMLConfigProvider, "isRequiredFilter">>)
+      | Pick<YAMLConfigProvider, "isSingleSelectFilter">
       | undefined = undefined,
   ) {
     this.reconcile(initExpr, isInList ? [name] : []);
   }
 
   /**
-   * A single-select filter holds at most one value, in Select mode.
+   * A single-select filter holds at most one value, in Select mode and not excluded.
    * `commit` narrows any other state to that, so every way of changing the filter respects it:
    * picking a value from a chart, leaderboard or table replaces the current one,
    * and a URL or bookmark with several values keeps the last one.
-   *
-   * A picked value is included. A filter that excludes values, from a link or a default filter,
-   * keeps excluding the last of them: including it instead would show the opposite of the filter.
-   * A required filter drops the exclude instead and asks for a value: the exclude would meet the
-   * requirement while showing every other value, which a required single-select filter exists to prevent.
+   * A filter that excludes values, from a URL or bookmark for example, is dropped:
+   * including the excluded value instead would show the opposite.
    */
   public isSingleSelect() {
     return Boolean(this.yamlConfigProvider?.isSingleSelectFilter(this.name));
-  }
-
-  private isRequired() {
-    return Boolean(this.yamlConfigProvider?.isRequiredFilter?.(this.name));
   }
 
   public static createForMetricsViews(
@@ -189,8 +180,6 @@ export class DimensionFilterManager {
     const inIdx = this.selectedValues.findIndex((v) => v === dimensionValue);
 
     if (inIdx === -1) {
-      // A single-select filter includes the value picked, even while it excludes one from a link.
-      if (this.isSingleSelect()) this.exclude = false;
       if (isExclusiveFilter) {
         this.selectedValues = [dimensionValue];
       } else {
@@ -208,8 +197,6 @@ export class DimensionFilterManager {
     const newValues = dimensionValues.filter(
       (v) => !this.selectedValues.includes(v),
     );
-    // A single-select filter includes the value picked, as in `toggleValue`.
-    if (newValues.length && this.isSingleSelect()) this.exclude = false;
     this.selectedValues = [...this.selectedValues, ...newValues];
     this.commit();
     // A single-select filter keeps only one of them.
@@ -292,13 +279,13 @@ export class DimensionFilterManager {
     return true;
   }
 
-  /** Whether `commit` leaves a single-select filter as it is. */
   private holdsSingleValue() {
-    if (this.rawExpr || this.mode !== DimensionFilterMode.Select) return false;
-    if (this.exclude) {
-      return this.selectedValues.length === 1 && !this.isRequired();
-    }
-    return this.selectedValues.length <= 1;
+    return (
+      !this.rawExpr &&
+      this.mode === DimensionFilterMode.Select &&
+      !this.exclude &&
+      this.selectedValues.length <= 1
+    );
   }
 
   public commit(notify: boolean = true) {
@@ -306,12 +293,10 @@ export class DimensionFilterManager {
       // The value picked last wins: click to filter appends the clicked value.
       this.rawExpr = undefined;
       this.mode = DimensionFilterMode.Select;
-      this.selectedValues = this.selectedValues.slice(-1);
+      // An exclude is dropped. See `isSingleSelect`.
+      this.selectedValues = this.exclude ? [] : this.selectedValues.slice(-1);
       this.inputText = "";
-      // An exclude keeps excluding its value, unless the filter is required. See `isSingleSelect`.
-      if (this.exclude && this.isRequired()) this.selectedValues = [];
-      // Without a value there is nothing to exclude, so the chip goes back to picking one.
-      if (!this.selectedValues.length) this.exclude = false;
+      this.exclude = false;
     }
 
     switch (this.mode) {

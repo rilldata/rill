@@ -576,34 +576,9 @@ describe("DashboardStateManager", () => {
       pageMock.assertSearchParams("f=domain IN ('fabrikam.com')");
     });
 
-    it("Should keep a default filter that excludes the value of a single-select filter", async () => {
+    it("Should drop a link's exclude on a single-select filter", async () => {
       mocks.mockMetricsExplore(AD_BIDS_EXPLORE_NAME, AD_BIDS_METRICS_INIT, {
         ...AD_BIDS_EXPLORE_INIT,
-        singleSelectFilters: [AD_BIDS_PUBLISHER_DIMENSION],
-        defaultPreset: {
-          // What the runtime parses from `defaults.filters: publisher != 'Contoso'`.
-          where: createBinaryExpression(
-            AD_BIDS_PUBLISHER_DIMENSION,
-            V1Operation.OPERATION_NEQ,
-            "Contoso",
-          ),
-        },
-      });
-      renderDashboardStateManager();
-      await waitFor(() => expect(screen.getByText("Dashboard loaded!")));
-
-      expect(getCleanMetricsExploreForAssertion().whereFilter).toEqual(
-        createAndExpression([
-          createInExpression(AD_BIDS_PUBLISHER_DIMENSION, ["Contoso"], true),
-        ]),
-      );
-      pageMock.assertSearchParams("f=publisher NIN ('Contoso')");
-    });
-
-    it("Should drop a link's exclude on a required single-select filter, which then asks for a value", async () => {
-      mocks.mockMetricsExplore(AD_BIDS_EXPLORE_NAME, AD_BIDS_METRICS_INIT, {
-        ...AD_BIDS_EXPLORE_INIT,
-        requiredFilters: [AD_BIDS_PUBLISHER_DIMENSION],
         singleSelectFilters: [AD_BIDS_PUBLISHER_DIMENSION],
       });
       pageMock.gotoSearch(
@@ -624,10 +599,10 @@ describe("DashboardStateManager", () => {
         AD_BIDS_METRICS_INIT,
         AD_BIDS_EXPLORE_INIT,
       );
-      pageMock.gotoSearch("f=publisher NIN ('Google','Facebook')");
+      pageMock.gotoSearch("f=publisher IN ('Google','Facebook')");
       renderDashboardStateManager();
       await waitFor(() => expect(screen.getByText("Dashboard loaded!")));
-      pageMock.assertSearchParams("f=publisher NIN ('Google','Facebook')");
+      pageMock.assertSearchParams("f=publisher IN ('Google','Facebook')");
       const history = [...pageMock.urlSearchHistory];
 
       // The project lists the dimension under `filters.single_select` while the dashboard is open.
@@ -638,13 +613,13 @@ describe("DashboardStateManager", () => {
       await queryClient.refetchQueries();
 
       await waitFor(() =>
-        pageMock.assertSearchParams("f=publisher NIN ('Facebook')"),
+        pageMock.assertSearchParams("f=publisher IN ('Facebook')"),
       );
       // The viewer didn't change the filter, so Back leaves the dashboard
       // instead of going to the filter the config narrowed.
       pageMock.assertSearchHistory([
         ...history.slice(0, -1),
-        "f=publisher NIN ('Facebook')",
+        "f=publisher IN ('Facebook')",
       ]);
     });
   });

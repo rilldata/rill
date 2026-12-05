@@ -161,14 +161,10 @@ export function convertURLSearchParamsToExploreState(
     // A link or bookmark can hold several values for a single-select filter. Narrow them here,
     // so the explore state and the url it is written back to match the chip.
     const singleSelectFilters = new Set(explore.singleSelectFilters ?? []);
-    const requiredFilters = new Set(explore.requiredFilters ?? []);
     const isSingleSelect = (name: string) => singleSelectFilters.has(name);
     if (expr) {
       partialExploreState.whereFilter = singleSelectFilters.size
-        ? (narrowSingleSelectFilters(expr, {
-            isSingleSelectFilter: isSingleSelect,
-            isRequiredFilter: (name) => requiredFilters.has(name),
-          }) ?? expr)
+        ? (narrowSingleSelectFilters(expr, isSingleSelect) ?? expr)
         : expr;
       partialExploreState.dimensionThresholdFilters = [];
     }

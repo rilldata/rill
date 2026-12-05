@@ -147,14 +147,11 @@
       canvas.dashboardProvider.yamlConfigProvider.isSingleSelectFilter(field),
   );
   let level = $derived(levels[Number(levelIndex)] ?? levels[0]);
-  // Only a control that holds several values offers to exclude them.
   let holdsSeveral = $derived(isFilter && multiple && !singleSelect);
-  // A control that excludes its defaults but now holds one value, e.g. because its dimension became
-  // single-select. Saving it as it stands would include the values it excluded, which shows the
-  // opposite, so it waits until the builder clears the default or picks the value to include.
-  // The runtime rejects such a control too, see `ValidateControls`.
-  let excludesOneValue = $derived(
-    isFilter && !holdsSeveral && exclude && defaultValues.length > 0,
+  // A control that holds one value includes it, so it drops the defaults it excluded,
+  // as the canvas does (see `followSingleSelect`): including them would show the opposite.
+  let filterDefaults = $derived(
+    holdsSeveral ? defaultValues : exclude ? [] : defaultValues.slice(0, 1),
   );
 
   // Dimensions of the metrics views in play, by name.
@@ -325,10 +322,7 @@
       : "",
   );
   let valid = $derived(
-    (!isFilter || !!field) &&
-      !optionsError &&
-      !levelConflict &&
-      !excludesOneValue,
+    (!isFilter || !!field) && !optionsError && !levelConflict,
   );
 
   function setKind(next: string) {
@@ -372,13 +366,7 @@
         kind,
         field: isFilter ? field : "",
         options: resolvedOptions,
-        default: isFilter
-          ? holdsSeveral
-            ? defaultValues
-            : defaultValues.slice(0, 1)
-          : defaultValue
-            ? [defaultValue]
-            : [],
+        default: isFilter ? filterDefaults : defaultValue ? [defaultValue] : [],
         multiple: holdsSeveral,
         exclude: holdsSeveral && exclude && defaultValues.length > 0,
         label: label.trim(),
@@ -485,7 +473,7 @@
           label={m.canvas_control_dialog_default()}
           hint={m.canvas_control_dialog_default_filter_hint()}
           placeholder={m.canvas_control_dialog_default_none()}
-          values={holdsSeveral ? defaultValues : defaultValues.slice(0, 1)}
+          values={filterDefaults}
           multiple={holdsSeveral}
           dimension={field}
           metricsViewNames={valueViews}
@@ -494,17 +482,10 @@
           {timeEnd}
           onChange={(values) => {
             defaultValues = values;
-            // A control that holds one value includes the value picked, as the filter bar's
-            // single-select filter does.
+            // A control that holds one value includes the value picked.
             if (!holdsSeveral) exclude = false;
           }}
         />
-        {#if excludesOneValue}
-          <!-- Saving waits for this, so it reads as an error. -->
-          <span class="text-xs text-destructive" role="alert">
-            {m.canvas_control_dialog_exclude_one_value()}
-          </span>
-        {/if}
         {#if holdsSeveral && defaultValues.length}
           <div class="flex items-center gap-x-2">
             <Switch

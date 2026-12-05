@@ -173,10 +173,7 @@ describe("mergeFilterParams", () => {
 });
 
 describe("narrowSingleSelectFilters", () => {
-  const config = {
-    isSingleSelectFilter: (name: string) => name === "country",
-    isRequiredFilter: () => false,
-  };
+  const isSingleSelect = (name: string) => name === "country";
 
   it.each([
     [
@@ -188,9 +185,17 @@ describe("narrowSingleSelectFilters", () => {
       ]),
     ],
     [
-      "keeps excluding the last value of a NOT IN",
-      createInExpression("country", ["US", "CA"], true),
-      createAndExpression([createInExpression("country", ["CA"], true)]),
+      "drops a NOT IN",
+      createAndExpression([
+        createInExpression("country", ["US"], true),
+        publisherYahoo,
+      ]),
+      createAndExpression([publisherYahoo]),
+    ],
+    [
+      "drops a !=",
+      createBinaryExpression("country", V1Operation.OPERATION_NEQ, "US"),
+      createAndExpression([]),
     ],
     [
       "drops a contains",
@@ -201,7 +206,7 @@ describe("narrowSingleSelectFilters", () => {
       createAndExpression([publisherYahoo]),
     ],
   ])("%s", (_, expr, expected) => {
-    expect(narrowSingleSelectFilters(expr, config)).toEqual(expected);
+    expect(narrowSingleSelectFilters(expr, isSingleSelect)).toEqual(expected);
   });
 
   it.each([
@@ -210,61 +215,12 @@ describe("narrowSingleSelectFilters", () => {
       "a single value written as =",
       createBinaryExpression("country", V1Operation.OPERATION_EQ, "US"),
     ],
-    ["a single excluded value", createInExpression("country", ["US"], true)],
-    [
-      "a single excluded value written as !=",
-      createBinaryExpression("country", V1Operation.OPERATION_NEQ, "US"),
-    ],
     ["a measure filter grouped by the dimension", impressionsGt10],
     [
       "a nested OR",
       createAndExpression([createOrExpression([countryUSCA, publisherYahoo])]),
     ],
   ])("leaves %s alone", (_, expr) => {
-    expect(narrowSingleSelectFilters(expr, config)).toBeUndefined();
-  });
-
-  describe("on a dimension whose filter is also required", () => {
-    const required = {
-      ...config,
-      isRequiredFilter: (name: string) => name === "country",
-    };
-
-    it.each([
-      [
-        "drops a single excluded value, so the required filter asks for one",
-        createAndExpression([
-          createInExpression("country", ["US"], true),
-          publisherYahoo,
-        ]),
-        createAndExpression([publisherYahoo]),
-      ],
-      [
-        "drops a single excluded value written as !=",
-        createBinaryExpression("country", V1Operation.OPERATION_NEQ, "US"),
-        createAndExpression([]),
-      ],
-      [
-        "drops a NOT IN of several values",
-        createInExpression("country", ["US", "CA"], true),
-        createAndExpression([]),
-      ],
-      [
-        "keeps the last value of an IN",
-        countryUSCA,
-        createAndExpression([createInExpression("country", ["CA"])]),
-      ],
-    ])("%s", (_, expr, expected) => {
-      expect(narrowSingleSelectFilters(expr, required)).toEqual(expected);
-    });
-
-    it("leaves a single included value alone", () => {
-      expect(
-        narrowSingleSelectFilters(
-          createAndExpression([countryUS, publisherYahoo]),
-          required,
-        ),
-      ).toBeUndefined();
-    });
+    expect(narrowSingleSelectFilters(expr, isSingleSelect)).toBeUndefined();
   });
 });

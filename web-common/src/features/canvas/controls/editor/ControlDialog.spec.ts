@@ -198,48 +198,32 @@ describe("ControlDialog", () => {
     });
   });
 
-  describe("on a single-select dimension", () => {
-    it("doesn't offer to exclude the default values", () => {
-      open(publisher);
-      expect(
-        screen.getByLabelText("Exclude these values instead"),
-      ).toBeInTheDocument();
-      cleanup();
+  it("drops the defaults an exclude control holds once its dimension is single-select, instead of including them", async () => {
+    // A control saved before its dimension became single-select.
+    const onSave = open(
+      { ...publisher, exclude: true },
+      { singleSelect: true },
+    );
+    const save = screen.getByRole("button", { name: "Save control" });
+    await fireEvent.click(save);
+    expect(onSave).toHaveBeenLastCalledWith(
+      { ...publisher, default: [], multiple: false, exclude: false },
+      STORY.path,
+      expect.anything(),
+    );
 
-      open(publisher, { singleSelect: true });
-      expect(
-        screen.queryByLabelText("Exclude these values instead"),
-      ).toBeNull();
+    // A value the builder picks is included.
+    await fireEvent.keyDown(screen.getByLabelText(/^Default/), {
+      key: "Enter",
     });
-
-    it("won't save a control that excludes its default as one that includes it", async () => {
-      // A control saved before its dimension became single-select.
-      const onSave = open(
-        { ...publisher, exclude: true },
-        { singleSelect: true },
-      );
-      expect(screen.getByRole("alert")).toHaveTextContent(
-        "This control excludes its default values",
-      );
-      const save = screen.getByRole("button", { name: "Save control" });
-      expect(save).toBeDisabled();
-      await fireEvent.click(save);
-      expect(onSave).not.toHaveBeenCalled();
-
-      // Picking the value to include is a choice the builder makes.
-      await fireEvent.keyDown(screen.getByLabelText(/^Default/), {
-        key: "Enter",
-      });
-      await fireEvent.click(
-        await screen.findByRole("menuitemcheckbox", { name: "Disney" }),
-      );
-      expect(screen.queryByRole("alert")).toBeNull();
-      await fireEvent.click(save);
-      expect(onSave).toHaveBeenCalledWith(
-        { ...publisher, default: ["Disney"], multiple: false, exclude: false },
-        STORY.path,
-        expect.anything(),
-      );
-    });
+    await fireEvent.click(
+      await screen.findByRole("menuitemcheckbox", { name: "Disney" }),
+    );
+    await fireEvent.click(save);
+    expect(onSave).toHaveBeenLastCalledWith(
+      { ...publisher, default: ["Disney"], multiple: false, exclude: false },
+      STORY.path,
+      expect.anything(),
+    );
   });
 });

@@ -840,141 +840,53 @@ describe("single-select filters", () => {
     );
   });
 
-  it("narrows a param with several values to the last one, still excluded if they were, and drops a contains", () => {
+  it("narrows a param with several values to the last one, and drops an exclude or a contains", () => {
     const filterManager = createSingleSelectFilterManager();
 
     filterManager.storeSync.setUrlParams(
       perMetricsViewParams({
-        [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} NIN ('Google','Facebook')`,
+        [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google','Facebook')`,
       }),
-    );
-    const dfm = filterManager.sortedFilterManagers.dimensions[0];
-    expect(dfm.exclude).toBe(true);
-    expect(dfm.selectedValues).toEqual(["Facebook"]);
-    expect(publisherParam(filterManager)).toEqual(
-      `${AD_BIDS_PUBLISHER_DIMENSION} NIN ('Facebook')`,
-    );
-
-    filterManager.storeSync.setUrlParams(
-      perMetricsViewParams({
-        [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} LIKE '%oo%'`,
-      }),
-    );
-    expect(exprOf(filterManager, AD_BIDS_METRICS_NAME)).toBeUndefined();
-  });
-
-  it("keeps a single excluded value, and includes a value picked after it", async () => {
-    const filterManager = createSingleSelectFilterManager();
-    const internalChange = vi.fn();
-    cleanups.push(
-      filterManager.storeSync.on("internal-change", internalChange),
-    );
-
-    // An alert or report link that excludes one value; `NEQ` is the url form of `!=`.
-    filterManager.storeSync.setUrlParams(
-      perMetricsViewParams({
-        [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} NEQ 'Google'`,
-      }),
-    );
-    await Promise.resolve();
-    const dfm = filterManager.filterManagersMap[
-      AD_BIDS_PUBLISHER_DIMENSION
-    ] as DimensionFilterManager;
-    expect(dfm.exclude).toBe(true);
-    expect(dfm.selectedValues).toEqual(["Google"]);
-    expect(publisherParam(filterManager)).toEqual(
-      `${AD_BIDS_PUBLISHER_DIMENSION} NIN ('Google')`,
-    );
-    expect(internalChange).not.toHaveBeenCalled();
-
-    filterManager.dimensionFilterAction(AD_BIDS_PUBLISHER_DIMENSION, (dfm) =>
-      dfm.toggleValue("Facebook", false),
     );
     expect(publisherParam(filterManager)).toEqual(
       `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Facebook')`,
     );
 
-    // Clicking the excluded value in a leaderboard removes it, as for any other filter.
+    // Including an excluded value instead would show the opposite.
+    // `NEQ` is the url form of `!=`, which alert and report links write for one excluded value.
+    for (const param of [
+      `${AD_BIDS_PUBLISHER_DIMENSION} NEQ 'Google'`,
+      `${AD_BIDS_PUBLISHER_DIMENSION} NIN ('Google','Facebook')`,
+      `${AD_BIDS_PUBLISHER_DIMENSION} LIKE '%oo%'`,
+    ]) {
+      filterManager.storeSync.setUrlParams(
+        perMetricsViewParams({ [AD_BIDS_METRICS_NAME]: param }),
+      );
+      expect(exprOf(filterManager, AD_BIDS_METRICS_NAME)).toBeUndefined();
+    }
+  });
+
+  it("drops an exclude and replaces the url's param when the config lands after the params", async () => {
+    const yamlConfigProvider = new YAMLConfigProvider();
+    const filterManager = createFilterManager(yamlConfigProvider);
+    cleanups.push(filterManager.storeSync.syncToUrl());
     filterManager.storeSync.setUrlParams(
       perMetricsViewParams({
         [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} NIN ('Google')`,
       }),
     );
-    filterManager.dimensionFilterAction(AD_BIDS_PUBLISHER_DIMENSION, (dfm) =>
-      dfm.toggleValue("Google", false),
-    );
-    expect(exprOf(filterManager, AD_BIDS_METRICS_NAME)).toBeUndefined();
-  });
 
-  describe("on a dimension whose filter is also required", () => {
-    function missingRequiredFilters(
-      filterManager: ExpressionFilterManager,
-      yamlConfigProvider: YAMLConfigProvider,
-    ) {
-      return getMissingRequiredFilters(
-        filterManager,
-        metricsViewsProvider,
-        yamlConfigProvider,
-      );
-    }
-
-    it("drops an exclude from a link, so the required filter asks for a value", () => {
-      const yamlConfigProvider = new YAMLConfigProvider();
-      yamlConfigProvider.update({
-        requiredFilters: [AD_BIDS_PUBLISHER_DIMENSION],
-        singleSelectFilters: [AD_BIDS_PUBLISHER_DIMENSION],
-      });
-      const filterManager = createFilterManager(yamlConfigProvider);
-
-      filterManager.storeSync.setUrlParams(
-        perMetricsViewParams({
-          [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} NEQ 'Google'`,
-        }),
-      );
-
-      expect(exprOf(filterManager, AD_BIDS_METRICS_NAME)).toBeUndefined();
-      expect(missingRequiredFilters(filterManager, yamlConfigProvider)).toEqual(
-        [AD_BIDS_PUBLISHER_DIMENSION],
-      );
-
-      // Picking a value meets the requirement.
-      filterManager.dimensionFilterAction(AD_BIDS_PUBLISHER_DIMENSION, (dfm) =>
-        dfm.toggleValue("Google", false),
-      );
-      expect(publisherParam(filterManager)).toEqual(
-        `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google')`,
-      );
-      expect(missingRequiredFilters(filterManager, yamlConfigProvider)).toEqual(
-        [],
-      );
+    yamlConfigProvider.update({
+      singleSelectFilters: [AD_BIDS_PUBLISHER_DIMENSION],
     });
 
-    it("drops the exclude and replaces the url's param when the config lands after the params", async () => {
-      const yamlConfigProvider = new YAMLConfigProvider();
-      const filterManager = createFilterManager(yamlConfigProvider);
-      cleanups.push(filterManager.storeSync.syncToUrl());
-      filterManager.storeSync.setUrlParams(
-        perMetricsViewParams({
-          [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} NIN ('Google')`,
-        }),
-      );
-
-      yamlConfigProvider.update({
-        requiredFilters: [AD_BIDS_PUBLISHER_DIMENSION],
-        singleSelectFilters: [AD_BIDS_PUBLISHER_DIMENSION],
-      });
-
-      expect(exprOf(filterManager, AD_BIDS_METRICS_NAME)).toBeUndefined();
-      expect(missingRequiredFilters(filterManager, yamlConfigProvider)).toEqual(
-        [AD_BIDS_PUBLISHER_DIMENSION],
-      );
-      // `stateChanged` writes the params in a microtask.
-      await Promise.resolve();
-      expect(publisherParam(filterManager)).toBeNull();
-      expect(goto).toHaveBeenCalledOnce();
-      expect(goto).toHaveBeenLastCalledWith(expect.any(String), {
-        replaceState: true,
-      });
+    expect(exprOf(filterManager, AD_BIDS_METRICS_NAME)).toBeUndefined();
+    // `stateChanged` writes the params in a microtask.
+    await Promise.resolve();
+    expect(publisherParam(filterManager)).toBeNull();
+    expect(goto).toHaveBeenCalledOnce();
+    expect(goto).toHaveBeenLastCalledWith(expect.any(String), {
+      replaceState: true,
     });
   });
 
@@ -1074,7 +986,7 @@ describe("single-select filters", () => {
     cleanups.push(filterManager.storeSync.syncToUrl());
     filterManager.storeSync.setUrlParams(
       perMetricsViewParams({
-        [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} NIN ('Google','Facebook')`,
+        [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google','Facebook')`,
       }),
     );
     const notify = vi.fn();
@@ -1087,7 +999,7 @@ describe("single-select filters", () => {
     });
 
     expect(publisherParam(filterManager)).toEqual(
-      `${AD_BIDS_PUBLISHER_DIMENSION} NIN ('Facebook')`,
+      `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Facebook')`,
     );
     // `stateChanged` writes the param in a microtask.
     await Promise.resolve();
@@ -1095,12 +1007,12 @@ describe("single-select filters", () => {
       filterManager.storeSync.searchParams?.get(
         `${ExploreStateURLParams.Filters}.${AD_BIDS_METRICS_NAME}`,
       ),
-    ).toEqual(`${AD_BIDS_PUBLISHER_DIMENSION} NIN ('Facebook')`);
+    ).toEqual(`${AD_BIDS_PUBLISHER_DIMENSION} IN ('Facebook')`);
     expect(notify).not.toHaveBeenCalled();
     // The viewer didn't change the filter, so the url is replaced instead of adding a history entry.
     expect(filterChanged).not.toHaveBeenCalled();
     expect(goto).toHaveBeenCalledOnce();
-    expect(goto).toHaveBeenLastCalledWith(expect.stringContaining("NIN"), {
+    expect(goto).toHaveBeenLastCalledWith(expect.stringContaining("Facebook"), {
       replaceState: true,
     });
 
