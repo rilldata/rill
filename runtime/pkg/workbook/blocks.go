@@ -552,7 +552,7 @@ func (w *writer) writePreviewTable(sheet, id string, col, row, width, rows int) 
 	}
 	// The totals row keeps one of the preview's rows, before or after the data rows as the dashboard shows it.
 	type line struct {
-		values *structpb.ListValue
+		values dataRow
 		// The row's place on the data sheet, which its number format may depend on.
 		index    int
 		isTotals bool
@@ -560,25 +560,23 @@ func (w *writer) writePreviewTable(sheet, id string, col, row, width, rows int) 
 	var lines []line
 	dataRows := ds.Rows[:previewDataRows(ds, rows)]
 	if ds.Totals != nil && !ds.TotalsLast {
-		lines = append(lines, line{values: ds.Totals, index: len(ds.Rows), isTotals: true})
+		lines = append(lines, line{values: *ds.Totals, index: len(ds.Rows), isTotals: true})
 	}
-	for i, r := range dataRows {
-		lines = append(lines, line{values: r, index: i})
+	for i := range dataRows {
+		lines = append(lines, line{values: ds.row(i), index: i})
 	}
 	if ds.Totals != nil && ds.TotalsLast {
-		lines = append(lines, line{values: ds.Totals, index: len(ds.Rows), isTotals: true})
+		lines = append(lines, line{values: *ds.Totals, index: len(ds.Rows), isTotals: true})
 	}
 	banded := true
 	for i, l := range lines {
 		c := col
 		for k, j := range columns {
 			column := ds.Columns[j]
-			value, err := cellValue(column, rowValue(l.values, j))
-			if err != nil {
-				return err
-			}
+			value := cellValue(column, rowValue(l.values, j))
 			format := cellFormat(ds, column, l.index)
 			var style int
+			var err error
 			if l.isTotals {
 				style, err = w.styles.previewTotalsStyle(format)
 			} else {
@@ -641,7 +639,7 @@ func (w *writer) writePreviewTable(sheet, id string, col, row, width, rows int) 
 // so the first one always fits and a preview never overlaps its neighbour.
 // When a number column follows the first one (the label) and wouldn't fit beside it at full span,
 // the label narrows, so a narrow preview still shows a number next to each label.
-func previewColumns(ds *runtimev1.WorkbookDataSheet, width int) (columns, spans []int) {
+func previewColumns(ds *dataSheet, width int) (columns, spans []int) {
 	used := 0
 	for j, column := range ds.Columns {
 		span := min(previewColumnSpan(column), width)
@@ -662,7 +660,7 @@ func previewColumns(ds *runtimev1.WorkbookDataSheet, width int) (columns, spans 
 
 // previewDataRows returns the number of the data sheet's rows that a preview of the given rows shows:
 // the totals row, if there is one, keeps one of them.
-func previewDataRows(ds *runtimev1.WorkbookDataSheet, rows int) int {
+func previewDataRows(ds *dataSheet, rows int) int {
 	n := min(len(ds.Rows), rows)
 	if ds.Totals != nil {
 		n = min(n, max(0, rows-1))

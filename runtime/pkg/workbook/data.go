@@ -1,9 +1,9 @@
 package workbook
 
 import (
-	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"time"
 	"unicode/utf8"
@@ -11,7 +11,6 @@ import (
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 	"github.com/rilldata/rill/runtime/pkg/conditionalformat"
 	"github.com/xuri/excelize/v2"
-	"google.golang.org/protobuf/types/known/structpb"
 )
 
 // Column widths of data sheets, in characters.
@@ -25,11 +24,18 @@ const (
 // The totals row, if any, goes directly below the table, so sorting and formulas over the table leave it out.
 // The rows are streamed to a temporary file rather than held in excelize's in-memory sheet model,
 // so a large table doesn't multiply the runtime's memory use.
-func (w *writer) writeDataSheet(name string, ds *runtimev1.WorkbookDataSheet) error {
+func (w *writer) writeDataSheet(name string, ds *dataSheet) error {
 	headers := uniqueHeaders(ds.Columns)
-	rows := ds.Rows
+	// The rows to write, with the totals row last.
+	rows := len(ds.Rows)
 	if ds.Totals != nil {
-		rows = append(rows[:len(rows):len(rows)], ds.Totals)
+		rows++
+	}
+	row := func(i int) dataRow {
+		if i == len(ds.Rows) {
+			return *ds.Totals
+		}
+		return ds.row(i)
 	}
 	// The stream writer needs the column widths before the first row,
 	// so the values are converted twice: once to size the columns and once to write them.
@@ -37,16 +43,14 @@ func (w *writer) writeDataSheet(name string, ds *runtimev1.WorkbookDataSheet) er
 	for i, h := range headers {
 		widths[i] = utf8.RuneCountInString(h)
 	}
-	for i, r := range rows {
+	var cells []cell
+	for i := range rows {
 		if err := w.ctx.Err(); err != nil {
 			return err
 		}
+		cells = row(i).cells(cells[:0], len(ds.Columns))
 		for j, col := range ds.Columns {
-			cell, err := cellValue(col, rowValue(r, j))
-			if err != nil {
-				return validationErrorf("data sheet %q, row %d, column %q: %v", ds.Title, i+1, col.Name, err)
-			}
-			if l := cellWidth(cell); l > widths[j] {
+			if l := cellWidth(cellValue(col, cells[j])); l > widths[j] {
 				widths[j] = l
 			}
 		}
@@ -66,21 +70,21 @@ func (w *writer) writeDataSheet(name string, ds *runtimev1.WorkbookDataSheet) er
 		return err
 	}
 
-	row := make([]any, len(ds.Columns))
+	values := make([]any, len(ds.Columns))
 	for j, h := range headers {
-		row[j] = excelize.Cell{StyleID: w.styles.header, Value: h}
+		values[j] = excelize.Cell{StyleID: w.styles.header, Value: h}
 	}
-	if err := sw.SetRow("A1", row); err != nil {
+	if err := sw.SetRow("A1", values); err != nil {
 		return err
 	}
-	for i, r := range rows {
+	for i := range rows {
 		if err := w.ctx.Err(); err != nil {
 			return err
 		}
 		isTotals := i == len(ds.Rows)
+		cells = row(i).cells(cells[:0], len(ds.Columns))
 		for j, col := range ds.Columns {
-			// Validated by the sizing pass above.
-			cell, _ := cellValue(col, rowValue(r, j))
+			cell := cellValue(col, cells[j])
 			format := cellFormat(ds, col, i)
 			var style int
 			if isTotals {
@@ -93,18 +97,18 @@ func (w *writer) writeDataSheet(name string, ds *runtimev1.WorkbookDataSheet) er
 			}
 			switch {
 			case cell == nil && !isTotals:
-				row[j] = nil
+				values[j] = nil
 			case style != 0:
-				row[j] = excelize.Cell{StyleID: style, Value: cell}
+				values[j] = excelize.Cell{StyleID: style, Value: cell}
 			default:
-				row[j] = cell
+				values[j] = cell
 			}
 		}
 		ref, err := excelize.CoordinatesToCellName(1, i+2)
 		if err != nil {
 			return err
 		}
-		if err := sw.SetRow(ref, row); err != nil {
+		if err := sw.SetRow(ref, values); err != nil {
 			return err
 		}
 	}
@@ -169,9 +173,9 @@ type dataSheetFormats struct {
 
 // sheetFormats returns the conditional formats of a data sheet that add a rule, resolved once per sheet.
 // A color scale or data bar without a domain takes its ends from the numbers in its columns;
-// each column is scanned once, however many formats and previews use it,
+// the rows are read once for all of those columns, however many formats and previews use them,
 // so resolving the formats costs the sheet's cells once rather than once per format and preview.
-func (w *writer) sheetFormats(ds *runtimev1.WorkbookDataSheet) *dataSheetFormats {
+func (w *writer) sheetFormats(ds *dataSheet) *dataSheetFormats {
 	if res, ok := w.formats[ds.Id]; ok {
 		return res
 	}
@@ -179,14 +183,11 @@ func (w *writer) sheetFormats(ds *runtimev1.WorkbookDataSheet) *dataSheetFormats
 	for j, c := range ds.Columns {
 		index[c.Name] = j
 	}
-	// The lowest and highest numbers of the columns scanned so far.
-	domains := make([]conditionalformat.Domain, len(ds.Columns))
-	scanned := make([]bool, len(ds.Columns))
+	// The columns of each format, and whether each column's numbers set the ends of a color scale or data bar.
+	columns := make([][]int, len(ds.ConditionalFormats))
+	scan := make([]bool, len(ds.Columns))
 	applies := make([]bool, len(ds.Columns))
-	res := &dataSheetFormats{
-		previewRules: make([]int, len(ds.Columns)+1),
-	}
-	for _, cf := range ds.ConditionalFormats {
+	for i, cf := range ds.ConditionalFormats {
 		// A format may name a column more than once; it applies to it once.
 		clear(applies)
 		for _, name := range cf.Columns {
@@ -194,12 +195,35 @@ func (w *writer) sheetFormats(ds *runtimev1.WorkbookDataSheet) *dataSheetFormats
 				applies[j] = true
 			}
 		}
-		sf := sheetFormat{format: cf.Format}
 		for j, ok := range applies {
 			if ok {
-				sf.columns = append(sf.columns, j)
+				columns[i] = append(columns[i], j)
+				scan[j] = scan[j] || (cf.Format.GetCellRule() == nil && cf.Domain == nil)
 			}
 		}
+	}
+	// The lowest and highest numbers of each column scanned.
+	domains := make([]conditionalformat.Domain, len(ds.Columns))
+	if slices.Contains(scan, true) {
+		var cells []cell
+		for i := range ds.Rows {
+			cells = ds.row(i).cells(cells[:0], len(ds.Columns))
+			for j, ok := range scan {
+				if !ok {
+					continue
+				}
+				// The value as the sheet stores it, so values that aren't written as numbers don't count.
+				if n, ok := cellValue(ds.Columns[j], cells[j]).(float64); ok {
+					domains[j].Add(n)
+				}
+			}
+		}
+	}
+	res := &dataSheetFormats{
+		previewRules: make([]int, len(ds.Columns)+1),
+	}
+	for i, cf := range ds.ConditionalFormats {
+		sf := sheetFormat{format: cf.Format, columns: columns[i]}
 		switch {
 		case cf.Format.GetCellRule() != nil:
 			// Apply doesn't read a cell rule's domain.
@@ -208,17 +232,6 @@ func (w *writer) sheetFormats(ds *runtimev1.WorkbookDataSheet) *dataSheetFormats
 			sf.domain.Add(cf.Domain.Max)
 		default:
 			for _, j := range sf.columns {
-				if !scanned[j] {
-					for _, r := range ds.Rows {
-						// The value as the sheet stores it, so values that aren't written as numbers don't count.
-						if v, err := cellValue(ds.Columns[j], rowValue(r, j)); err == nil {
-							if n, ok := v.(float64); ok {
-								domains[j].Add(n)
-							}
-						}
-					}
-					scanned[j] = true
-				}
 				sf.domain.AddDomain(domains[j])
 			}
 		}
@@ -251,14 +264,6 @@ func cellRange(col, firstRow, rows int, abs bool) (string, error) {
 	return from + ":" + to, nil
 }
 
-// rowValue returns the value of a row in the given column, or nil when the row is shorter.
-func rowValue(r *structpb.ListValue, j int) *structpb.Value {
-	if r == nil || j >= len(r.Values) {
-		return nil
-	}
-	return r.Values[j]
-}
-
 // uniqueHeaders returns the display names of the columns, made unique and non-empty: Excel table headers must be both.
 func uniqueHeaders(columns []*runtimev1.WorkbookColumn) []string {
 	headers := make([]string, len(columns))
@@ -281,68 +286,54 @@ func uniqueHeaders(columns []*runtimev1.WorkbookColumn) []string {
 	return headers
 }
 
-// cellValue converts a JSON value to the Go value excelize writes for a column of the given type.
+// cellValue converts a cell to the Go value excelize writes for a column of the given type.
 // Null and missing values become empty cells. Values that don't fit the column type are written as text rather than rejected,
 // since the data comes from the browser's own rendering of the dashboard.
-func cellValue(col *runtimev1.WorkbookColumn, v *structpb.Value) (any, error) {
-	if v == nil {
-		return nil, nil
-	}
-	switch k := v.Kind.(type) {
-	case *structpb.Value_NullValue:
-		return nil, nil
-	case *structpb.Value_NumberValue:
-		if math.IsNaN(k.NumberValue) || math.IsInf(k.NumberValue, 0) {
-			return nil, nil
-		}
+func cellValue(col *runtimev1.WorkbookColumn, v cell) any {
+	switch v.kind {
+	case cellNumber:
 		switch col.Type {
 		case runtimev1.WorkbookColumnType_WORKBOOK_COLUMN_TYPE_STRING:
-			return strconv.FormatFloat(k.NumberValue, 'f', -1, 64), nil
+			return strconv.FormatFloat(v.number, 'f', -1, 64)
 		case runtimev1.WorkbookColumnType_WORKBOOK_COLUMN_TYPE_BOOL:
-			return k.NumberValue != 0, nil
+			return v.number != 0
 		default:
-			return k.NumberValue, nil
+			return v.number
 		}
-	case *structpb.Value_BoolValue:
+	case cellBool:
 		switch col.Type {
 		case runtimev1.WorkbookColumnType_WORKBOOK_COLUMN_TYPE_NUMBER:
-			if k.BoolValue {
-				return 1.0, nil
+			if v.boolean {
+				return 1.0
 			}
-			return 0.0, nil
+			return 0.0
 		case runtimev1.WorkbookColumnType_WORKBOOK_COLUMN_TYPE_STRING:
-			return strconv.FormatBool(k.BoolValue), nil
+			return strconv.FormatBool(v.boolean)
 		default:
-			return k.BoolValue, nil
+			return v.boolean
 		}
-	case *structpb.Value_StringValue:
+	case cellString:
 		switch col.Type {
 		case runtimev1.WorkbookColumnType_WORKBOOK_COLUMN_TYPE_NUMBER:
-			if f, err := strconv.ParseFloat(k.StringValue, 64); err == nil && !math.IsNaN(f) && !math.IsInf(f, 0) {
-				return f, nil
+			if f, err := strconv.ParseFloat(v.str, 64); err == nil && !math.IsNaN(f) && !math.IsInf(f, 0) {
+				return f
 			}
-			return k.StringValue, nil
+			return v.str
 		case runtimev1.WorkbookColumnType_WORKBOOK_COLUMN_TYPE_BOOL:
-			if b, err := strconv.ParseBool(k.StringValue); err == nil {
-				return b, nil
+			if b, err := strconv.ParseBool(v.str); err == nil {
+				return b
 			}
-			return k.StringValue, nil
+			return v.str
 		case runtimev1.WorkbookColumnType_WORKBOOK_COLUMN_TYPE_DATE, runtimev1.WorkbookColumnType_WORKBOOK_COLUMN_TYPE_TIMESTAMP:
-			if t, ok := parseTime(k.StringValue); ok {
-				return t, nil
+			if t, ok := parseTime(v.str); ok {
+				return t
 			}
-			return k.StringValue, nil
+			return v.str
 		default:
-			return k.StringValue, nil
+			return v.str
 		}
-	case *structpb.Value_ListValue, *structpb.Value_StructValue:
-		data, err := json.Marshal(v.AsInterface())
-		if err != nil {
-			return nil, err
-		}
-		return string(data), nil
 	default:
-		return nil, fmt.Errorf("unsupported value %T", v.Kind)
+		return nil
 	}
 }
 

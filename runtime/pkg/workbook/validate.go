@@ -21,14 +21,13 @@ const (
 	// Cells across all data sheets: the request is parsed into memory before the sheets are streamed out.
 	MaxCells      = 1_000_000
 	MaxImageBytes = 32 << 20
-	// Values, object keys and objects in the JSON body of a request, which Unmarshal counts before decoding it:
-	// protojson holds a value as a Go struct of about 80 bytes, and an object key as a map entry or a field of about as much,
-	// so a body of tens of megabytes would otherwise decode to gigabytes.
-	// A request at MaxCells holds at most two values per cell, the cell and its row when its sheet has one column,
-	// and far fewer of everything else (columns, blocks, chart series, KPI values, conditional formats) than the headroom.
-	// The browser sends cells as scalars, so objects come only from those other parts.
-	// A body at these caps decodes to about 230 MB of heap at most, and peaks at about 320 MB while it's decoded.
-	maxJSONValues  = 2*MaxCells + 500_000
+	// Values, object keys and objects in the JSON body of a request outside its data rows, totals and row number formats,
+	// which Unmarshal counts as it decodes the rows (see Unmarshal):
+	// protojson decodes those parts, and holds a value as a Go struct of about 80 bytes,
+	// and an object key as a map entry or a field of about as much,
+	// so a body of tens of megabytes of them would otherwise decode to gigabytes.
+	// A request holds far fewer of them (columns, blocks, chart series, KPI values, conditional formats) than these caps.
+	maxJSONValues  = 500_000
 	maxJSONObjects = 100_000
 	// Blocks across all dashboard sheets.
 	maxBlocks = 1_000
@@ -77,59 +76,22 @@ func validationErrorf(format string, args ...any) error {
 	return &ValidationError{msg: fmt.Sprintf(format, args...)}
 }
 
-// checkJSON counts the values, object keys and objects of a JSON body without decoding it,
-// and fails if there are more values and keys than maxJSONValues or more objects than maxJSONObjects.
-// Every value or key but the first follows a comma, a colon or an opening bracket, so those characters bound their number.
-// It skips strings the way a JSON decoder does, so wherever protojson would stop at a malformed body,
-// the count up to there is of the same values protojson decoded.
-func checkJSON(body []byte) error {
-	values, objects := 1, 0
-	inString := false
-	for i := 0; i < len(body); i++ {
-		if inString {
-			switch body[i] {
-			case '\\':
-				i++
-			case '"':
-				inString = false
-			}
-			continue
-		}
-		switch body[i] {
-		case '"':
-			inString = true
-		case ',', ':', '[':
-			values++
-		case '{':
-			values++
-			objects++
-		}
-	}
-	if values > maxJSONValues {
-		return validationErrorf("the request holds more than %d values and keys", maxJSONValues)
-	}
-	if objects > maxJSONObjects {
-		return validationErrorf("the request holds more than %d objects", maxJSONObjects)
-	}
-	return nil
-}
-
 // validate checks the caps and the internal references of a request.
-func validate(req *runtimev1.CanvasWorkbookExportRequest) error {
+func validate(req *Request) error {
 	if req == nil {
 		return validationErrorf("request is empty")
 	}
 	if len(req.DashboardSheets) == 0 {
 		return validationErrorf("the workbook needs at least one dashboard sheet")
 	}
-	if n := len(req.DashboardSheets) + len(req.DataSheets); n > MaxSheets {
+	if n := len(req.DashboardSheets) + len(req.dataSheets); n > MaxSheets {
 		return validationErrorf("the workbook has %d sheets, which exceeds the limit of %d", n, MaxSheets)
 	}
 
-	dataSheets := make(map[string]*runtimev1.WorkbookDataSheet, len(req.DataSheets))
+	dataSheets := make(map[string]*dataSheet, len(req.dataSheets))
 	cells := 0
 	conditionalFormats := 0
-	for _, ds := range req.DataSheets {
+	for _, ds := range req.dataSheets {
 		if ds.Id == "" {
 			return validationErrorf("data sheet %q has no id", ds.Title)
 		}
@@ -156,13 +118,15 @@ func validate(req *runtimev1.CanvasWorkbookExportRequest) error {
 		if len(ds.Rows) > MaxRowsPerSheet {
 			return validationErrorf("data sheet %q has %d rows, which exceeds the limit of %d", ds.Title, len(ds.Rows), MaxRowsPerSheet)
 		}
-		for i, r := range ds.Rows {
-			if r != nil && len(r.Values) > len(ds.Columns) {
-				return validationErrorf("row %d of data sheet %q has %d values but the sheet has %d columns", i+1, ds.Title, len(r.Values), len(ds.Columns))
+		for i := range ds.Rows {
+			if n := ds.row(i).cellCount(); n > len(ds.Columns) {
+				return validationErrorf("row %d of data sheet %q has %d values but the sheet has %d columns", i+1, ds.Title, n, len(ds.Columns))
 			}
 		}
-		if ds.Totals != nil && len(ds.Totals.Values) > len(ds.Columns) {
-			return validationErrorf("the totals row of data sheet %q has %d values but the sheet has %d columns", ds.Title, len(ds.Totals.Values), len(ds.Columns))
+		if ds.Totals != nil {
+			if n := ds.Totals.cellCount(); n > len(ds.Columns) {
+				return validationErrorf("the totals row of data sheet %q has %d values but the sheet has %d columns", ds.Title, n, len(ds.Columns))
+			}
 		}
 		if len(ds.RowNumberFormats) > len(ds.Rows) {
 			return validationErrorf("data sheet %q has %d row number formats but %d rows", ds.Title, len(ds.RowNumberFormats), len(ds.Rows))
@@ -299,7 +263,7 @@ func validate(req *runtimev1.CanvasWorkbookExportRequest) error {
 }
 
 // columnIndex returns the 1-based index of the named column, or 0 if the sheet has no such column.
-func columnIndex(ds *runtimev1.WorkbookDataSheet, name string) int {
+func columnIndex(ds *dataSheet, name string) int {
 	for i, c := range ds.Columns {
 		if c.Name == name {
 			return i + 1
