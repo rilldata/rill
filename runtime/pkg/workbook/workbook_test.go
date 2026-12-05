@@ -8,6 +8,7 @@ import (
 	"image"
 	"image/png"
 	"io"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -370,12 +371,90 @@ func TestWrite(t *testing.T) {
 	})
 }
 
+// TestWriteRoundTrip checks that what excelize adds to a dashboard sheet besides its cells survives the sheet being streamed,
+// and that excelize reads the file back, saves it and reads it again with all of it:
+// the charts and the snapshot keep the anchors the blocks' places give them,
+// and the merged ranges, links, conditional formats, picture and sparklines (which the sheet keeps in its extLst) are there.
+// Every row keeps the grid's height, too: Excel fits a row without one to its largest font, which would push the blocks below it down.
+func TestWriteRoundTrip(t *testing.T) {
+	var buf bytes.Buffer
+	require.NoError(t, Write(t.Context(), &buf, testRequest(t)))
+	f, err := excelize.OpenReader(bytes.NewReader(buf.Bytes()))
+	require.NoError(t, err)
+	defer f.Close()
+	saved, err := f.WriteToBuffer()
+	require.NoError(t, err)
+	g, err := excelize.OpenReader(bytes.NewReader(saved.Bytes()))
+	require.NoError(t, err)
+	defer g.Close()
+
+	const dashboard = "Campaign report"
+	for _, tc := range []struct {
+		name string
+		data []byte
+		file *excelize.File
+	}{{"written", buf.Bytes(), f}, {"saved again", saved.Bytes(), g}} {
+		t.Run(tc.name, func(t *testing.T) {
+			// From and to cells (counted from zero) with offsets in EMUs, 9,525 a pixel:
+			// the body starts on the eighth row, and the blocks are inset by 10 px.
+			drawing := packagePart(t, tc.data, "xl/drawings/drawing1.xml")
+			for _, anchor := range []string{
+				// The combo chart, 600 by 300 px at the top left of the body, and the pie chart beside it.
+				"<xdr:from><xdr:col>0</xdr:col><xdr:colOff>95250</xdr:colOff><xdr:row>7</xdr:row><xdr:rowOff>95250</xdr:rowOff></xdr:from>" +
+					"<xdr:to><xdr:col>8</xdr:col><xdr:colOff>514350</xdr:colOff><xdr:row>23</xdr:row><xdr:rowOff>19050</xdr:rowOff></xdr:to>",
+				"<xdr:from><xdr:col>9</xdr:col><xdr:colOff>514350</xdr:colOff><xdr:row>7</xdr:row><xdr:rowOff>95250</xdr:rowOff></xdr:from>" +
+					"<xdr:to><xdr:col>15</xdr:col><xdr:colOff>304800</xdr:colOff><xdr:row>23</xdr:row><xdr:rowOff>19050</xdr:rowOff></xdr:to>",
+				// The snapshot below the combo chart.
+				"<xdr:from><xdr:col>0</xdr:col><xdr:colOff>95250</xdr:colOff><xdr:row>23</xdr:row><xdr:rowOff>95250</xdr:rowOff></xdr:from>" +
+					"<xdr:to><xdr:col>5</xdr:col><xdr:colOff>523875</xdr:colOff><xdr:row>33</xdr:row><xdr:rowOff>95250</xdr:rowOff></xdr:to>",
+			} {
+				require.Contains(t, drawing, anchor)
+			}
+			require.Len(t, chartParts(t, tc.data), 2)
+			sheet := packagePart(t, tc.data, "xl/worksheets/sheet1.xml")
+			require.Contains(t, sheet, "<x14:sparkline><xm:f>&#39;Data - Overall trend&#39;!$B$2:$B$4</xm:f><xm:sqref>G30</xm:sqref></x14:sparkline>")
+			rows := regexp.MustCompile(`<row r="(\d+)"[^>]*>`).FindAllStringSubmatch(sheet, -1)
+			require.NotEmpty(t, rows)
+			for _, row := range rows {
+				height := `ht="15"`
+				if row[1] == "1" {
+					height = `ht="24"`
+				}
+				require.Contains(t, row[0], height)
+			}
+
+			merged, err := tc.file.GetMergeCells(dashboard)
+			require.NoError(t, err)
+			require.Len(t, merged, strings.Count(sheetXML(t, buf.Bytes(), "sheet1.xml"), "<mergeCell "))
+			require.Contains(t, merged, excelize.MergeCell{"G30:J32", ""})
+			for cell, target := range map[string]string{"A5": "https://ui.rilldata.com/org/proj/canvas/campaign", "A40": "'Data - Line items'!A1"} {
+				ok, link, err := tc.file.GetCellHyperLink(dashboard, cell)
+				require.NoError(t, err)
+				require.True(t, ok)
+				require.Equal(t, target, link)
+			}
+			formats, err := tc.file.GetConditionalFormats(dashboard)
+			require.NoError(t, err)
+			require.Len(t, formats["D38:D39"], 1)
+			require.Equal(t, "data_bar", formats["D38:D39"][0].Type)
+			pictures, err := tc.file.GetPictures(dashboard, "A24")
+			require.NoError(t, err)
+			require.Len(t, pictures, 1)
+		})
+	}
+}
+
 // sheetXML returns the XML of one worksheet part of the workbook.
 func sheetXML(t *testing.T, data []byte, name string) string {
+	return packagePart(t, data, "xl/worksheets/"+name)
+}
+
+// packagePart returns one part of the workbook's package.
+func packagePart(t *testing.T, data []byte, name string) string {
 	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	require.NoError(t, err)
 	for _, file := range zr.File {
-		if file.Name != "xl/worksheets/"+name {
+		if file.Name != name {
 			continue
 		}
 		rc, err := file.Open()
@@ -385,7 +464,7 @@ func sheetXML(t *testing.T, data []byte, name string) string {
 		require.NoError(t, rc.Close())
 		return string(content)
 	}
-	t.Fatalf("worksheet %q not found", name)
+	t.Fatalf("part %q not found", name)
 	return ""
 }
 
@@ -1892,7 +1971,7 @@ func TestWriteContext(t *testing.T) {
 	// A first run records where Write checks its context; then the deadline passes at the first check of each place.
 	counter := &checkContext{Context: t.Context()}
 	require.NoError(t, Write(counter, io.Discard, testRequest(t)))
-	for _, place := range []string{"(*writer).writeDataSheet", "(*writer).writeDashboardSheet", "(*writer).reserve", "ctxWriter.Write"} {
+	for _, place := range []string{"(*writer).writeDataSheet", "(*writer).writeDashboardSheet", "(*writer).reserve", "(*writer).streamDashboardSheet", "ctxWriter.Write"} {
 		t.Run(place, func(t *testing.T) {
 			n := slices.IndexFunc(counter.checks, func(fn string) bool { return strings.HasSuffix(fn, "workbook."+place) })
 			require.GreaterOrEqual(t, n, 0, "Write doesn't check its context in %s", place)
