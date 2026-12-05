@@ -1868,6 +1868,30 @@ func TestWriteBudget(t *testing.T) {
 	}
 }
 
+// TestWriteDataSheetAllocation checks that a data sheet small enough for excelize to keep its stream in memory isn't read back:
+// selecting the workbook's first sheet reads every sheet, which would decode the sheet from what the stream holds.
+func TestWriteDataSheetAllocation(t *testing.T) {
+	ds := &runtimev1.WorkbookDataSheet{Id: "numbers", Title: "Numbers"}
+	for i := range 10 {
+		ds.Columns = append(ds.Columns, &runtimev1.WorkbookColumn{Name: fmt.Sprintf("c%d", i), Type: runtimev1.WorkbookColumnType_WORKBOOK_COLUMN_TYPE_NUMBER})
+	}
+	for r := range 40_000 {
+		values := make([]any, len(ds.Columns))
+		for i := range values {
+			values[i] = float64(r * i)
+		}
+		ds.Rows = append(ds.Rows, row(t, values...))
+	}
+	req := testRequest(t)
+	req.DataSheets = append(req.DataSheets, ds)
+	var err error
+	alloc := allocated(func() { err = Write(t.Context(), io.Discard, req) })
+	require.NoError(t, err)
+	t.Logf("allocated %.1f MB", float64(alloc)/(1<<20))
+	// Measured 156 MB; selecting the first sheet once the data sheets were written allocated 770 MB.
+	require.Less(t, alloc, uint64(235<<20), "allocated %d MB", alloc>>20)
+}
+
 // TestWriteManyMerges checks that every merged range is written, however many a sheet has:
 // the stream adds a range to the sheet without comparing it to the others.
 func TestWriteManyMerges(t *testing.T) {
