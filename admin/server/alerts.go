@@ -5,11 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"math"
 	"path"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/rilldata/rill/admin"
 	"github.com/rilldata/rill/admin/database"
@@ -17,6 +20,7 @@ import (
 	adminv1 "github.com/rilldata/rill/proto/gen/rill/admin/v1"
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 	"github.com/rilldata/rill/runtime"
+	"github.com/rilldata/rill/runtime/metricsview"
 	"github.com/rilldata/rill/runtime/pkg/observability"
 	"go.opentelemetry.io/otel/attribute"
 	"google.golang.org/grpc/codes"
@@ -342,11 +346,11 @@ func (s *Server) EditAlert(ctx context.Context, req *adminv1.EditAlertRequest) (
 		return nil, err
 	}
 
-	spec, err := s.admin.LookupAlert(ctx, depl, req.Name)
+	specAnnotations, err := s.managedAnnotations(ctx, proj, depl, runtime.ResourceKindAlert, req.Name)
 	if err != nil {
 		return nil, fmt.Errorf("could not get alert: %w", err)
 	}
-	annotations := parseAlertAnnotations(spec.Annotations)
+	annotations := parseAlertAnnotations(specAnnotations)
 
 	if !annotations.AdminManaged {
 		return nil, status.Error(codes.FailedPrecondition, "can't edit alert because it was not created from the UI")
@@ -530,7 +534,9 @@ func (s *Server) UnsubscribeAlert(ctx context.Context, req *adminv1.UnsubscribeA
 		return nil, status.Error(codes.FailedPrecondition, "user is not subscribed to alert")
 	}
 
-	if len(alert.Notify.Email.Recipients) == 0 && len(alert.Notify.Slack.Users) == 0 && len(alert.Notify.Slack.Channels) == 0 && len(alert.Notify.Slack.Webhooks) == 0 {
+	// Without recipients left, the alert is deleted.
+	deleted := len(alert.Notify.Email.Recipients) == 0 && len(alert.Notify.Slack.Users) == 0 && len(alert.Notify.Slack.Channels) == 0 && len(alert.Notify.Slack.Webhooks) == 0
+	if deleted {
 		err = s.admin.DB.UpdateVirtualFileDeleted(ctx, proj.ID, "prod", virtualFilePathForManagedAlert(req.Name))
 		if err != nil {
 			return nil, fmt.Errorf("failed to update virtual file: %w", err)
@@ -554,7 +560,11 @@ func (s *Server) UnsubscribeAlert(ctx context.Context, req *adminv1.UnsubscribeA
 		}
 	}
 
-	err = s.admin.TriggerParserAndAwaitResource(ctx, depl, req.Name, runtime.ResourceKindAlert)
+	if deleted {
+		err = s.admin.TriggerParserAndAwaitResourceDeleted(ctx, depl, req.Name, runtime.ResourceKindAlert)
+	} else {
+		err = s.admin.TriggerParserAndAwaitResource(ctx, depl, req.Name, runtime.ResourceKindAlert)
+	}
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
 			return nil, status.Error(codes.DeadlineExceeded, "timed out waiting for alert to be updated")
@@ -592,11 +602,11 @@ func (s *Server) DeleteAlert(ctx context.Context, req *adminv1.DeleteAlertReques
 		return nil, err
 	}
 
-	spec, err := s.admin.LookupAlert(ctx, depl, req.Name)
+	specAnnotations, err := s.managedAnnotations(ctx, proj, depl, runtime.ResourceKindAlert, req.Name)
 	if err != nil {
 		return nil, fmt.Errorf("could not get alert: %w", err)
 	}
-	annotations := parseAlertAnnotations(spec.Annotations)
+	annotations := parseAlertAnnotations(specAnnotations)
 
 	if !annotations.AdminManaged {
 		return nil, status.Error(codes.FailedPrecondition, "can't edit alert because it was not created from the UI")
@@ -646,11 +656,11 @@ func (s *Server) DeleteAlertForUser(ctx context.Context, req *adminv1.DeleteAler
 		return nil, err
 	}
 
-	spec, err := s.admin.LookupAlert(ctx, depl, req.Name)
+	specAnnotations, err := s.managedAnnotations(ctx, proj, depl, runtime.ResourceKindAlert, req.Name)
 	if err != nil {
 		return nil, fmt.Errorf("could not get alert: %w", err)
 	}
-	annotations := parseAlertAnnotations(spec.Annotations)
+	annotations := parseAlertAnnotations(specAnnotations)
 	if !annotations.AdminManaged || annotations.AdminOwnerUserID != user.ID {
 		return nil, status.Error(codes.PermissionDenied, "can only delete alerts the user owns")
 	}
@@ -670,7 +680,7 @@ func (s *Server) deleteManagedAlert(ctx context.Context, proj *database.Project,
 		return fmt.Errorf("failed to delete virtual file: %w", err)
 	}
 
-	err = s.admin.TriggerParserAndAwaitResource(ctx, depl, name, runtime.ResourceKindAlert)
+	err = s.admin.TriggerParserAndAwaitResourceDeleted(ctx, depl, name, runtime.ResourceKindAlert)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
 			return status.Error(codes.DeadlineExceeded, "timed out waiting for alert to be deleted")
@@ -763,8 +773,12 @@ func (s *Server) yamlForManagedAlert(opts *adminv1.AlertOptions, ownerUserID, em
 	}
 	res.Intervals.Duration = opts.IntervalDuration
 	if opts.Resolver != "" {
+		props, err := managedResolverProperties(opts.Resolver, opts.ResolverProperties)
+		if err != nil {
+			return nil, err
+		}
 		res.Data = map[string]any{
-			opts.Resolver: opts.ResolverProperties.AsMap(),
+			opts.Resolver: props,
 		}
 	}
 	res.Query.Name = opts.QueryName
@@ -890,6 +904,124 @@ func setAlertExportYAML(res *alertYAML, opts *adminv1.AlertOptions) error {
 	res.Export.IncludeHeader = opts.ExportIncludeHeader
 	res.Export.Limit = opts.ExportLimit
 	return nil
+}
+
+// managedAIPromptMaxLength is the maximum length in characters of the prompt of an alert or report created with the "ai" resolver.
+const managedAIPromptMaxLength = 10000
+
+// managedResolverProperties checks the data resolver of an alert or report created through the admin service (by the dialogs, the API or the AI),
+// and returns its properties to write to the alert's or report's file.
+// Besides a metrics query (QueryName and QueryArgsJson), they can only use the "ai" resolver.
+// Both read data through metrics views, which apply the project's security policies.
+// Other resolvers, such as "sql" or "glob", query the project's data without applying its security policies,
+// so they would let anyone who can create alerts or reports read all of its data.
+// Alerts and reports declared in the project's code can use any resolver (see yamlForCommittedAlert and yamlForCommittedReport).
+func managedResolverProperties(resolver string, props *structpb.Struct) (map[string]any, error) {
+	if resolver != "ai" {
+		return nil, fmt.Errorf(`resolver %q is not supported: use a query or the "ai" resolver`, resolver)
+	}
+
+	// Only the properties that the dialogs and the AI tools set are accepted, in the shapes they set them.
+	// The runtime sets the others, such as "is_alert", when it runs the resolver.
+	// The checks look at the protobuf values rather than at props.AsMap(), which turns non-finite numbers into strings.
+	for _, k := range slices.Sorted(maps.Keys(props.GetFields())) {
+		v := props.GetFields()[k]
+		var ok bool
+		switch k {
+		case "prompt":
+			ok = isStringValue(v)
+			if ok && utf8.RuneCountInString(v.GetStringValue()) > managedAIPromptMaxLength {
+				return nil, fmt.Errorf(`property "prompt" of the "ai" resolver can't be longer than %d characters`, managedAIPromptMaxLength)
+			}
+		case "explore", "time_zone":
+			ok = isStringValue(v)
+		case "measures", "dimensions":
+			ok = isListValueOf(v, isStringValue)
+		case "time_range", "comparison_time_range":
+			// A Rill time expression
+			fields := v.GetStructValue().GetFields()
+			ok = len(fields) == 1 && isStringValue(fields["expression"])
+		case "where":
+			ok = isManagedExpressionValue(v)
+		default:
+			return nil, fmt.Errorf(`property %q is not supported for the "ai" resolver`, k)
+		}
+		if !ok {
+			return nil, fmt.Errorf(`invalid value for property %q of the "ai" resolver`, k)
+		}
+	}
+	return props.AsMap(), nil
+}
+
+// isManagedExpressionValue returns true if v is a metrics view expression (see metricsview.Expression)
+// in the shape that the dialogs and the AI tools write for the "where" property of the "ai" resolver.
+func isManagedExpressionValue(v *structpb.Value) bool {
+	expr := v.GetStructValue()
+	if expr == nil {
+		return false
+	}
+	for k, v := range expr.GetFields() {
+		var ok bool
+		switch k {
+		case "name":
+			ok = isStringValue(v)
+		case "val":
+			ok = isScalarValue(v) || isListValueOf(v, isScalarValue)
+		case "cond":
+			cond := v.GetStructValue().GetFields()
+			ok = isStringValue(cond["op"]) && metricsview.Operator(cond["op"].GetStringValue()).Valid()
+			for ck, cv := range cond {
+				ok = ok && (ck == "op" || ck == "exprs" && isListValueOf(cv, isManagedExpressionValue))
+			}
+		case "subquery":
+			// The subquery of a measure filter, which names its dimension and measures
+			isNamed := func(v *structpb.Value) bool {
+				fields := v.GetStructValue().GetFields()
+				return len(fields) == 1 && isStringValue(fields["name"])
+			}
+			subquery := v.GetStructValue()
+			ok = subquery != nil
+			for sk, sv := range subquery.GetFields() {
+				switch sk {
+				case "dimension":
+					ok = ok && isNamed(sv)
+				case "measures":
+					ok = ok && isListValueOf(sv, isNamed)
+				case "where", "having":
+					ok = ok && isManagedExpressionValue(sv)
+				default:
+					ok = false
+				}
+			}
+		}
+		if !ok {
+			return false
+		}
+	}
+	return true
+}
+
+func isStringValue(v *structpb.Value) bool {
+	_, ok := v.GetKind().(*structpb.Value_StringValue)
+	return ok
+}
+
+// isScalarValue returns true if v is null, a boolean, a finite number or a string.
+func isScalarValue(v *structpb.Value) bool {
+	switch k := v.GetKind().(type) {
+	case *structpb.Value_NullValue, *structpb.Value_BoolValue, *structpb.Value_StringValue:
+		return true
+	case *structpb.Value_NumberValue:
+		return !math.IsNaN(k.NumberValue) && !math.IsInf(k.NumberValue, 0)
+	default:
+		return false
+	}
+}
+
+// isListValueOf returns true if v is a list whose items all satisfy fn.
+func isListValueOf(v *structpb.Value, fn func(*structpb.Value) bool) bool {
+	list := v.GetListValue()
+	return list != nil && !slices.ContainsFunc(list.GetValues(), func(v *structpb.Value) bool { return !fn(v) })
 }
 
 // alertYAML is derived from runtime/parser.AlertYAML, but adapted for generating (as opposed to parsing) the alert YAML.

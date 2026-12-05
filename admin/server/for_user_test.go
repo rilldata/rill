@@ -2,9 +2,13 @@ package server_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -22,6 +26,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/structpb"
+	"gopkg.in/yaml.v3"
 )
 
 // TestAlertsAndReportsForUser tests creating and deleting alerts and reports for a user through a runtime's admin service, as the AI tools do.
@@ -145,6 +150,207 @@ func TestAlertsAndReportsForUser(t *testing.T) {
 		require.Equal(t, codes.PermissionDenied, status.Code(f.adm.DeleteReportForUser(ctx, f.ownerUser.ID, name)))
 		require.NoError(t, f.adm.DeleteReportForUser(ctx, f.viewerUser.ID, name))
 	})
+
+	t.Run("only uses a query or the ai resolver", func(t *testing.T) {
+		// Other resolvers query the project's data without applying its security policies, which would let the user read all of it.
+		rejected := []struct {
+			resolver string
+			props    map[string]any
+		}{
+			{resolver: "glob", props: map[string]any{"path": "file://*.csv", "transform_sql": "SELECT * FROM bar"}},
+			{resolver: "sql", props: map[string]any{"sql": "SELECT * FROM bar"}},
+			{resolver: "metrics", props: map[string]any{"metrics_view": "mv1", "measures": []any{"revenue"}}},
+			{resolver: "unknown", props: map[string]any{"sql": "SELECT * FROM bar"}},
+		}
+		aiProps := map[string]any{"prompt": "Revenue drops unusually", "explore": "e1"}
+		newStruct := func(props map[string]any) *structpb.Struct {
+			s, err := structpb.NewStruct(props)
+			require.NoError(t, err)
+			return s
+		}
+		// storedFiles returns the data of the project's virtual files by path.
+		storedFiles := func() map[string]string {
+			files, err := f.fix.Admin.DB.FindVirtualFiles(ctx, f.proj.ID, "prod", time.Time{}, "", 1000)
+			require.NoError(t, err)
+			res := map[string]string{}
+			for _, vf := range files {
+				if !vf.Deleted {
+					res[vf.Path] = string(vf.Data)
+				}
+			}
+			return res
+		}
+		// requireRejected checks that do fails for each rejected resolver without changing the stored files:
+		// a rejected create stores no file, and a rejected edit keeps the previous one.
+		requireRejected := func(t *testing.T, do func(resolver string, props *structpb.Struct) error) {
+			for _, r := range rejected {
+				before := storedFiles()
+				err := do(r.resolver, newStruct(r.props))
+				require.Equal(t, codes.InvalidArgument, status.Code(err), r.resolver)
+				require.ErrorContains(t, err, fmt.Sprintf(`resolver %q is not supported: use a query or the "ai" resolver`, r.resolver))
+				require.Equal(t, before, storedFiles(), r.resolver)
+			}
+		}
+
+		alertWith := func(resolver string, props *structpb.Struct) *adminv1.AlertOptions {
+			opts := alertOpts()
+			opts.QueryName, opts.QueryArgsJson = "", ""
+			opts.Resolver, opts.ResolverProperties = resolver, props
+			opts.RefreshCron = "0 9 * * *"
+			return opts
+		}
+		edited, err := f.viewer.CreateAlert(ctx, &adminv1.CreateAlertRequest{Org: f.org, Project: f.project, Options: alertOpts()})
+		require.NoError(t, err)
+		alertCalls := []struct {
+			name string
+			do   func(opts *adminv1.AlertOptions) error
+		}{
+			{name: "CreateAlert", do: func(opts *adminv1.AlertOptions) error {
+				_, err := f.viewer.CreateAlert(ctx, &adminv1.CreateAlertRequest{Org: f.org, Project: f.project, Options: opts})
+				return err
+			}},
+			{name: "EditAlert", do: func(opts *adminv1.AlertOptions) error {
+				_, err := f.viewer.EditAlert(ctx, &adminv1.EditAlertRequest{Org: f.org, Project: f.project, Name: edited.Name, Options: opts})
+				return err
+			}},
+			{name: "CreateAlertForUser", do: func(opts *adminv1.AlertOptions) error {
+				_, err := f.adm.CreateAlertForUser(ctx, f.viewerUser.ID, opts)
+				return err
+			}},
+		}
+		for _, c := range alertCalls {
+			t.Run(c.name, func(t *testing.T) {
+				requireRejected(t, func(resolver string, props *structpb.Struct) error { return c.do(alertWith(resolver, props)) })
+				require.NoError(t, c.do(alertWith("ai", newStruct(aiProps))))
+				require.NoError(t, c.do(alertOpts()))
+			})
+		}
+
+		reportOpts := func() *adminv1.ReportOptions {
+			return &adminv1.ReportOptions{
+				DisplayName:     "Weekly revenue",
+				RefreshCron:     "0 9 * * 1",
+				QueryName:       "MetricsViewAggregation",                                 // nolint:staticcheck // backwards compatibility
+				QueryArgsJson:   `{"metrics_view":"mv1","measures":[{"name":"revenue"}]}`, // nolint:staticcheck // backwards compatibility
+				ExportFormat:    runtimev1.ExportFormat_EXPORT_FORMAT_CSV,
+				Explore:         "e1",
+				WebOpenMode:     "recipient",
+				EmailRecipients: []string{f.viewerUser.Email},
+			}
+		}
+		reportWith := func(resolver string, props *structpb.Struct) *adminv1.ReportOptions {
+			opts := reportOpts()
+			opts.QueryName, opts.QueryArgsJson = "", "" // nolint:staticcheck // backwards compatibility
+			opts.ExportFormat = runtimev1.ExportFormat_EXPORT_FORMAT_UNSPECIFIED
+			opts.Resolver, opts.ResolverProperties = resolver, props
+			return opts
+		}
+		editedReport, err := f.viewer.CreateReport(ctx, &adminv1.CreateReportRequest{Org: f.org, Project: f.project, Options: reportOpts()})
+		require.NoError(t, err)
+		reportCalls := []struct {
+			name string
+			do   func(opts *adminv1.ReportOptions) error
+		}{
+			{name: "CreateReport", do: func(opts *adminv1.ReportOptions) error {
+				_, err := f.viewer.CreateReport(ctx, &adminv1.CreateReportRequest{Org: f.org, Project: f.project, Options: opts})
+				return err
+			}},
+			{name: "EditReport", do: func(opts *adminv1.ReportOptions) error {
+				_, err := f.viewer.EditReport(ctx, &adminv1.EditReportRequest{Org: f.org, Project: f.project, Name: editedReport.Name, Options: opts})
+				return err
+			}},
+			{name: "CreateReportForUser", do: func(opts *adminv1.ReportOptions) error {
+				_, err := f.adm.CreateReportForUser(ctx, f.viewerUser.ID, opts)
+				return err
+			}},
+		}
+		for _, c := range reportCalls {
+			t.Run(c.name, func(t *testing.T) {
+				requireRejected(t, func(resolver string, props *structpb.Struct) error { return c.do(reportWith(resolver, props)) })
+				require.NoError(t, c.do(reportWith("ai", newStruct(aiProps))))
+				require.NoError(t, c.do(reportOpts()))
+			})
+		}
+	})
+	t.Run("deletes or replaces alerts and reports the runtime rejected", func(t *testing.T) {
+		// storeResolver overwrites the stored file of an alert or report with resolver data, keeping its annotations,
+		// like an admin service that didn't check resolvers could store it.
+		storeResolver := func(path string, data map[string]any) {
+			vf, err := f.fix.Admin.DB.FindVirtualFile(ctx, f.proj.ID, "prod", path)
+			require.NoError(t, err)
+			var doc map[string]any
+			require.NoError(t, yaml.Unmarshal(vf.Data, &doc))
+			delete(doc, "query")
+			doc["data"] = data
+			b, err := yaml.Marshal(doc)
+			require.NoError(t, err)
+			require.NoError(t, f.fix.Admin.DB.UpsertVirtualFile(ctx, &database.InsertVirtualFileOptions{ProjectID: f.proj.ID, Environment: "prod", Path: path, Data: b}))
+		}
+		// awaitRejected waits until the runtime rejects the file at path and removes its resource from the catalog.
+		awaitRejected := func(kind, name, path string) {
+			require.Eventually(t, func() bool {
+				ctrl, err := f.fix.Runtime.Controller(ctx, f.instance.ID)
+				if err != nil {
+					return false
+				}
+				if _, err := ctrl.Get(ctx, &runtimev1.ResourceName{Kind: kind, Name: name}, false); !errors.Is(err, drivers.ErrResourceNotFound) {
+					return false
+				}
+				pp, err := ctrl.Get(ctx, runtime.GlobalProjectParserName, false)
+				if err != nil {
+					return false
+				}
+				return slices.ContainsFunc(pp.GetProjectParser().State.ParseErrors, func(pe *runtimev1.ParseError) bool {
+					return pe.FilePath == "/"+drivers.VirtualFilesDir+"/"+path && strings.Contains(pe.Message, `can only use "query" or the "ai" resolver`)
+				})
+			}, 30*time.Second, 100*time.Millisecond)
+		}
+		glob := map[string]any{"glob": map[string]any{"path": "file://*.csv", "transform_sql": "SELECT * FROM bar"}}
+
+		// The owner replaces a rejected alert, then deletes it once it's rejected again.
+		alert, err := f.viewer.CreateAlert(ctx, &adminv1.CreateAlertRequest{Org: f.org, Project: f.project, Options: alertOpts()})
+		require.NoError(t, err)
+		alertPath := "alerts/" + alert.Name + ".yaml"
+		// An admin service that stores the file without checking it, as before this check, learns that its edit removed the alert.
+		depl, err := f.fix.Admin.DB.FindDeployment(ctx, *f.proj.PrimaryDeploymentID)
+		require.NoError(t, err)
+		f.awaitMirror(t)
+		storeResolver(alertPath, glob)
+		err = f.fix.Admin.TriggerParserAndAwaitResource(ctx, depl, alert.Name, runtime.ResourceKindAlert)
+		require.Equal(t, codes.FailedPrecondition, status.Code(err))
+		require.ErrorContains(t, err, "was removed instead of updated")
+		awaitRejected(runtime.ResourceKindAlert, alert.Name, alertPath)
+		_, err = f.viewer.EditAlert(ctx, &adminv1.EditAlertRequest{Org: f.org, Project: f.project, Name: alert.Name, Options: alertOpts()})
+		require.NoError(t, err)
+		require.Equal(t, "legacy_metrics", testruntime.GetResource(t, f.fix.Runtime, f.instance.ID, runtime.ResourceKindAlert, alert.Name).GetAlert().Spec.Resolver)
+		storeResolver(alertPath, glob)
+		awaitRejected(runtime.ResourceKindAlert, alert.Name, alertPath)
+		_, err = f.viewer.DeleteAlert(ctx, &adminv1.DeleteAlertRequest{Org: f.org, Project: f.project, Name: alert.Name})
+		require.NoError(t, err)
+		vf, err := f.fix.Admin.DB.FindVirtualFile(ctx, f.proj.ID, "prod", alertPath)
+		require.NoError(t, err)
+		require.True(t, vf.Deleted)
+
+		// Only the owner (or a user who manages reports) can delete a rejected report.
+		report, err := f.viewer.CreateReport(ctx, &adminv1.CreateReportRequest{Org: f.org, Project: f.project, Options: &adminv1.ReportOptions{
+			DisplayName:     "Weekly revenue",
+			RefreshCron:     "0 9 * * 1",
+			QueryName:       "MetricsViewAggregation",                                 // nolint:staticcheck // backwards compatibility
+			QueryArgsJson:   `{"metrics_view":"mv1","measures":[{"name":"revenue"}]}`, // nolint:staticcheck // backwards compatibility
+			ExportFormat:    runtimev1.ExportFormat_EXPORT_FORMAT_CSV,
+			EmailRecipients: []string{f.viewerUser.Email},
+		}})
+		require.NoError(t, err)
+		reportPath := "reports/" + report.Name + ".yaml"
+		storeResolver(reportPath, map[string]any{"sql": "SELECT * FROM bar"})
+		awaitRejected(runtime.ResourceKindReport, report.Name, reportPath)
+		require.Equal(t, codes.PermissionDenied, status.Code(f.adm.DeleteReportForUser(ctx, f.ownerUser.ID, report.Name)))
+		require.NoError(t, f.adm.DeleteReportForUser(ctx, f.viewerUser.ID, report.Name))
+		vf, err = f.fix.Admin.DB.FindVirtualFile(ctx, f.proj.ID, "prod", reportPath)
+		require.NoError(t, err)
+		require.True(t, vf.Deleted)
+	})
+
 }
 
 // forUserFixture is a project with a runtime instance that acts as its primary deployment, and the users of the project.
@@ -153,6 +359,8 @@ type forUserFixture struct {
 	org, project string
 	proj         *database.Project
 	instance     *drivers.Instance
+	// parsesPending counts the parser runs that mirrorVirtualFiles has scheduled and not yet triggered.
+	parsesPending atomic.Int32
 	// adm is the instance's admin service, which is this admin service.
 	adm          drivers.AdminService
 	ownerUser    *database.User
@@ -253,13 +461,12 @@ func newForUserFixture(t *testing.T) *forUserFixture {
 		return err == nil && len(rs) == 5
 	}, 30*time.Second, 100*time.Millisecond)
 	testruntime.RequireReconcileState(t, fix.Runtime, inst.ID, 5, 0, 0)
-	go mirrorVirtualFiles(ctx, fix.Admin.DB, proj.ID, fix.Runtime, inst.ID, repoDir)
 
 	adm, release, err := fix.Runtime.Admin(ctx, inst.ID)
 	require.NoError(t, err)
 	t.Cleanup(release)
 
-	return &forUserFixture{
+	f := &forUserFixture{
 		fix:          fix,
 		org:          org.Organization.Name,
 		project:      project.Project.Name,
@@ -272,21 +479,23 @@ func newForUserFixture(t *testing.T) *forUserFixture {
 		viewer:       viewer,
 		outsiderUser: outsiderUser,
 	}
+	go f.mirrorVirtualFiles(ctx, repoDir)
+	return f
 }
 
-// mirrorVirtualFiles copies a project's virtual files to a runtime instance's repo directory until ctx is done,
+// mirrorVirtualFiles copies the project's virtual files to the drivers.VirtualFilesDir directory of the instance's repo until ctx is done,
 // like the repo of a deployed runtime syncs them when the admin service triggers its project parser.
 // The copy can lose the race with that trigger, so it triggers the parser itself a second after a change:
 // late enough for the admin service to have looked up the resource it awaits, so it sees the change.
-func mirrorVirtualFiles(ctx context.Context, db database.DB, projectID string, rt *runtime.Runtime, instanceID, repoDir string) {
+func (f *forUserFixture) mirrorVirtualFiles(ctx context.Context, repoDir string) {
 	for {
-		files, err := db.FindVirtualFiles(ctx, projectID, "prod", time.Time{}, "", 1000)
+		files, err := f.fix.Admin.DB.FindVirtualFiles(ctx, f.proj.ID, "prod", time.Time{}, "", 1000)
 		if err != nil {
 			return
 		}
 		changed := false
 		for _, vf := range files {
-			path := filepath.Join(repoDir, vf.Path)
+			path := filepath.Join(repoDir, drivers.VirtualFilesDir, vf.Path)
 			data, err := os.ReadFile(path)
 			exists := err == nil
 			switch {
@@ -300,8 +509,10 @@ func mirrorVirtualFiles(ctx context.Context, db database.DB, projectID string, r
 			}
 		}
 		if changed {
+			f.parsesPending.Add(1)
 			time.AfterFunc(time.Second, func() {
-				if ctrl, err := rt.Controller(ctx, instanceID); err == nil {
+				defer f.parsesPending.Add(-1)
+				if ctrl, err := f.fix.Runtime.Controller(ctx, f.instance.ID); err == nil {
 					_ = ctrl.Reconcile(ctx, runtime.GlobalProjectParserName)
 				}
 			})
@@ -312,4 +523,22 @@ func mirrorVirtualFiles(ctx context.Context, db database.DB, projectID string, r
 		case <-time.After(20 * time.Millisecond):
 		}
 	}
+}
+
+// awaitMirror waits until the parser runs that mirrorVirtualFiles scheduled have been triggered and the instance is idle.
+// A test that changes a stored file and then awaits the change calls it first:
+// otherwise a parser run scheduled for an earlier change can pick up the new file before the await looks up the resource.
+func (f *forUserFixture) awaitMirror(t *testing.T) {
+	require.Eventually(t, func() bool {
+		if f.parsesPending.Load() > 0 {
+			return false
+		}
+		ctrl, err := f.fix.Runtime.Controller(t.Context(), f.instance.ID)
+		if err != nil {
+			return false
+		}
+		waitCtx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		return ctrl.WaitUntilIdle(waitCtx, false) == nil
+	}, 30*time.Second, 100*time.Millisecond)
 }
