@@ -133,10 +133,12 @@ func (d *decoder) dataSheets() error {
 				ds.Totals, err = d.totals(index)
 			case (string(key) == "rowNumberFormats" || string(key) == "row_number_formats") && d.peek() == '[':
 				// Every row may have a number format, so the formats are counted with the rows rather than the other values.
-				err = d.array(&d.rowNumberFormats, func(int) error { return d.skip() })
-				if err == nil && d.rowNumberFormats > MaxCells {
-					err = validationErrorf("the data sheets have more than %d row number formats", MaxCells)
-				}
+				err = d.array(&d.rowNumberFormats, func(int) error {
+					if d.rowNumberFormats > MaxCells {
+						return validationErrorf("the data sheets have more than %d row number formats", MaxCells)
+					}
+					return d.skip()
+				})
 			default:
 				// Protojson rejects rows or totals that aren't arrays or null.
 				err = d.skip()
@@ -172,18 +174,15 @@ func (d *decoder) dataRows(sheet int) (string, []uint32, error) {
 // totals decodes the totals row at d.pos for the data sheet at index sheet, like dataRows.
 func (d *decoder) totals(sheet int) (*dataRow, error) {
 	start := d.pos
-	cells, size, err := d.row(sheet, -1, nil)
+	cells, size, err := d.row(sheet, -1, nil, MaxCells-d.cells)
 	if err != nil {
 		return nil, err
-	}
-	if d.cells+cells > MaxCells {
-		return nil, errTooManyCells()
 	}
 	end := d.pos
 	d.pos = start
 	var b strings.Builder
 	b.Grow(size)
-	if _, _, err := d.row(sheet, -1, &b); err != nil {
+	if _, _, err := d.row(sheet, -1, &b, MaxCells); err != nil {
 		return nil, err
 	}
 	d.cells += cells
@@ -207,7 +206,7 @@ func (d *decoder) scanRows(sheet int, b *strings.Builder, ends *[]uint32) (n, ce
 		if d.peek() != '[' {
 			return 0, 0, 0, d.syntaxError("a data row must be an array")
 		}
-		c, s, err := d.row(sheet, n, b)
+		c, s, err := d.row(sheet, n, b, MaxCells-d.cells-cells)
 		if err != nil {
 			return 0, 0, 0, err
 		}
@@ -237,7 +236,8 @@ func (d *decoder) scanRows(sheet int, b *strings.Builder, ends *[]uint32) (n, ce
 
 // row decodes the row at d.pos, the index-th of the data sheet at index sheet (-1 for its totals),
 // and returns its number of cells and the size of their encoding. With b non-nil, it writes the cells to b.
-func (d *decoder) row(sheet, index int, b *strings.Builder) (cells, size int, err error) {
+// It stops at the first cell past maxCells.
+func (d *decoder) row(sheet, index int, b *strings.Builder, maxCells int) (cells, size int, err error) {
 	d.pos++ // [
 	d.space()
 	if d.peek() == ']' {
@@ -251,6 +251,9 @@ func (d *decoder) row(sheet, index int, b *strings.Builder) (cells, size int, er
 		}
 		cells++
 		size += s
+		if cells > maxCells {
+			return 0, 0, errTooManyCells()
+		}
 		d.space()
 		switch d.peek() {
 		case ',':
@@ -460,6 +463,9 @@ func (d *decoder) skip() error {
 			}
 		case ',', ':':
 			d.values++
+		}
+		if d.values > maxJSONValues || d.objects > maxJSONObjects {
+			return d.checkCounts()
 		}
 		d.pos++
 	}
