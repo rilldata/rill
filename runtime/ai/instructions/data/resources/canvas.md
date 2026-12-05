@@ -111,7 +111,7 @@ rows:
 
 Use `required` for filters that are unsafe or meaningless to omit (e.g. tenant ID, customer scope, region when results would otherwise mix incompatible data).
 
-`filters.single_select` lists dimensions (not measures) whose filter holds one value at a time: picking a value replaces the current one, and the filter cannot exclude values or match on text. Combine it with `required` and a default in `defaults.filters` when the dashboard must always show exactly one value (e.g. one advertiser or one employee, when measures are wrong across several). It is a UI setting, not an access restriction.
+`filters.single_select` lists dimensions (not measures) whose filter holds one value at a time: picking a value replaces the current one, and the filter cannot exclude values or match on text. Combine it with `required` and a default in `defaults.filters` when the dashboard must always show exactly one value (e.g. one advertiser or one employee, when measures are wrong across several). In `defaults.filters`, give a single-select dimension one condition that includes one value, such as `advertiser = 'Acme'`; an exclude, several values, a second condition on the dimension, or a text match fail to reconcile. It is a UI setting, not an access restriction.
 
 #### Default filters
 
