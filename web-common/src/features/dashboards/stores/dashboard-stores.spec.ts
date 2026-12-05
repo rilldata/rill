@@ -248,8 +248,8 @@ describe("pivot field reducers", () => {
     expect(pivot().rows).toEqual([dim("publisher"), dim("domain")]);
     expect(pivot().expanded).toEqual({ [publisherKey]: true });
 
-    // The toolbar control moves them back in their column order; it resets
-    // the sort only
+    // The toolbar control moves them back in their column order. A sort on
+    // the first row dimension names the same column in both layouts and stays
     metricsExplorerStore.setPivotSort(AD_BIDS_EXPLORE_NAME, [
       { id: "publisher", desc: true },
     ]);
@@ -262,8 +262,17 @@ describe("pivot field reducers", () => {
       measure("bid_price"),
     ]);
     expect(pivot().columns).toEqual([]);
-    expect(pivot().sorting).toEqual([]);
+    expect(pivot().sorting).toEqual([{ id: "publisher", desc: true }]);
     expect(pivot().expanded).toEqual({ [publisherKey]: true });
+
+    // A sort by a measure's position is reset, since the layouts number the
+    // measures differently
+    metricsExplorerStore.setPivotSort(AD_BIDS_EXPLORE_NAME, [
+      { id: "m0", desc: true },
+    ]);
+    metricsExplorerStore.setPivotMeasuresOnRows(AD_BIDS_EXPLORE_NAME, false);
+    expect(pivot().sorting).toEqual([]);
+    metricsExplorerStore.setPivotMeasuresOnRows(AD_BIDS_EXPLORE_NAME, true);
 
     // Already on rows: nothing changes
     metricsExplorerStore.setPivotSort(AD_BIDS_EXPLORE_NAME, [
@@ -340,11 +349,26 @@ describe("pivot field reducers", () => {
     ]);
     expect(Object.keys(pivot().expanded)).toHaveLength(1);
 
+    // A sort on the month names its column, `<time>_rill_<grain>`, and stays
+    // while the month leads the rows
+    const monthSort = [{ id: "timestamp_rill_month", desc: true }];
+    metricsExplorerStore.setPivotSort(AD_BIDS_EXPLORE_NAME, monthSort);
+    metricsExplorerStore.setPivotRows(AD_BIDS_EXPLORE_NAME, [
+      month,
+      dim("publisher"),
+    ]);
+    expect(pivot().sorting).toEqual(monthSort);
+    metricsExplorerStore.setPivotColumns(AD_BIDS_EXPLORE_NAME, [
+      measure("impressions"),
+    ]);
+    expect(pivot().sorting).toEqual(monthSort);
+
     metricsExplorerStore.setPivotRows(AD_BIDS_EXPLORE_NAME, [
       dim("month"),
       dim("publisher"),
     ]);
     expect(pivot().expanded).toEqual({});
+    expect(pivot().sorting).toEqual([]);
   });
 
   it("setPivotRows lowers an expand level past the last dimension", () => {

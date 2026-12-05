@@ -1,7 +1,10 @@
+import type { SortingState } from "tanstack-table-8-svelte-5";
 import { PIVOT_ROW_HEADER_KEY, PIVOT_ROW_TOTAL_KEY } from "./pivot-constants";
+import { pivotHasMeasuresOnRows } from "./pivot-row-levels";
 import {
   COMPARISON_DELTA,
   COMPARISON_PERCENT,
+  type PivotChipData,
   PivotChipType,
   type PivotDataStoreConfig,
   type PivotState,
@@ -18,6 +21,37 @@ const MinimizedAccessorRegex = /^(?:c\d+v\d+(?:_c\d+v\d+)*)?m\d+$/;
  */
 export function isMinimizedAccessor(sortId: string): boolean {
   return MinimizedAccessorRegex.test(sortId);
+}
+
+/**
+ * Whether a sort names its measure by position, so a measure added or removed
+ * before it points it at another measure: a measure under one column value,
+ * and with measures on rows the totals column too, as every value column
+ * then sorts by the first measure (see getSortForAccessor).
+ */
+export function sortsByMeasurePosition(
+  sortId: string,
+  measuresOnRows: boolean,
+): boolean {
+  return (
+    isMinimizedAccessor(sortId) ||
+    (measuresOnRows && sortId.startsWith(PIVOT_ROW_TOTAL_KEY))
+  );
+}
+
+/**
+ * Whether a sort is on a row or column chip's column. A time chip's id is
+ * its grain, while its column, and so its sort, is `<time>_rill_<grain>`.
+ */
+export function isSortOnChip(
+  sortId: string,
+  chip: PivotChipData | undefined,
+): boolean {
+  if (!chip) return false;
+  if (sortId === chip.id) return true;
+  return (
+    chip.type === PivotChipType.Time && sortId.endsWith(`_rill_${chip.id}`)
+  );
 }
 
 /**
@@ -40,11 +74,8 @@ export function pivotHasSortField(
     return true;
   }
   const field = stripComparisonSuffix(sortId);
-  const measuresOnRows =
-    pivot.tableMode !== "flat" &&
-    pivot.rows.some((chip) => chip.type === PivotChipType.Measure);
   if (
-    measuresOnRows &&
+    pivotHasMeasuresOnRows(pivot) &&
     (sortId === PIVOT_ROW_HEADER_KEY || field === PIVOT_ROW_TOTAL_KEY)
   ) {
     return true;
@@ -67,7 +98,9 @@ export function pivotHasSortField(
  * With measures on rows, the rows nested under a measure sort by the merged
  * row header, by the totals column or by a value column, whose measure index
  * is that of a value slot: the value, or a comparison column while a
- * comparison is active (see pivot-row-levels.ts).
+ * comparison is active (see pivot-row-levels.ts). The merged row header is
+ * the first row dimension's column, so a sort on that dimension, as canvas
+ * YAML, Explore links and "Go to Explore" name it, sorts it as well.
  */
 export function canSortPivotBy(
   sortId: string,
@@ -78,12 +111,15 @@ export function canSortPivotBy(
     | "measureNames"
     | "isFlat"
     | "measuresOnRows"
-  >,
+  > &
+    Partial<Pick<PivotDataStoreConfig, "time" | "ephemeralMeasures">>,
 ): boolean {
   const { rowDimensionNames, colDimensionNames, measureNames, isFlat } = config;
   if (measureNames.includes(sortId)) return true;
   // A flat table keeps all of its dimensions in rowDimensionNames.
   if (isFlat) return rowDimensionNames.includes(sortId);
+
+  if (rowDimensionNames[0] === sortId) return true;
 
   let measureSlots = measureNames.length;
   if (config.measuresOnRows) {
@@ -96,8 +132,6 @@ export function canSortPivotBy(
       return slotSuffixes.includes(sortId.slice(PIVOT_ROW_TOTAL_KEY.length));
     }
     measureSlots = slotSuffixes.length;
-  } else if (rowDimensionNames[0] === sortId) {
-    return true;
   }
 
   if (!isMinimizedAccessor(sortId)) return false;
@@ -107,8 +141,87 @@ export function canSortPivotBy(
   const measureIndex = Number(sortId.slice(sortId.lastIndexOf("m") + 1));
   return (
     columnIndexes.every((index) => index < colDimensionNames.length) &&
-    measureIndex < measureSlots
+    measureIndex < measureSlots &&
+    !needsFilteredAdHocBase(config, columnIndexes, measureNames[measureIndex])
   );
+}
+
+/**
+ * Whether a sort under a column value would query an ad hoc measure's
+ * comparison under a dimension filter. The comparison needs its base
+ * expression in the same query, and the runtime takes a measure filter only
+ * with a single measure, so the sort cannot run (see getSortFilteredMeasureBody).
+ * A time column narrows the time range instead, which allows both measures.
+ */
+function needsFilteredAdHocBase(
+  config: Pick<PivotDataStoreConfig, "colDimensionNames"> &
+    Partial<Pick<PivotDataStoreConfig, "time" | "ephemeralMeasures">>,
+  columnIndexes: number[],
+  measureName: string | undefined,
+): boolean {
+  const base = measureName && stripComparisonSuffix(measureName);
+  if (!base || base === measureName) return false;
+  if (!config.ephemeralMeasures?.some((def) => def.name === base)) {
+    return false;
+  }
+  const timeDimension = config.time?.timeDimension;
+  return columnIndexes.some(
+    (index) =>
+      !timeDimension ||
+      !config.colDimensionNames[index].startsWith(`${timeDimension}_rill_`),
+  );
+}
+
+/**
+ * The sorting the table shows for the pivot state's sorting. With measures on
+ * rows the first row dimension's column is the merged row header, so a sort on
+ * that dimension shows on the header, which can then toggle it.
+ */
+export function toTableSorting(
+  sorting: SortingState,
+  config: Pick<
+    PivotDataStoreConfig,
+    "rowDimensionNames" | "isFlat" | "measuresOnRows"
+  >,
+): SortingState {
+  const dimension = getRowHeaderSortDimension(config);
+  if (!dimension) return sorting;
+  return sorting.map((sort) =>
+    sort.id === dimension ? { ...sort, id: PIVOT_ROW_HEADER_KEY } : sort,
+  );
+}
+
+/**
+ * The pivot state's sorting for a sorting the table produced. A sort on the
+ * merged row header is kept as a sort on the first row dimension, as in the
+ * classic layout, so it survives adding row dimensions and moving the
+ * measures back to the columns, and canvas can write it to its YAML.
+ */
+export function fromTableSorting(
+  sorting: SortingState,
+  config: Pick<
+    PivotDataStoreConfig,
+    "rowDimensionNames" | "isFlat" | "measuresOnRows"
+  >,
+): SortingState {
+  const dimension = getRowHeaderSortDimension(config);
+  if (!dimension) return sorting;
+  return sorting.map((sort) =>
+    sort.id === PIVOT_ROW_HEADER_KEY ? { ...sort, id: dimension } : sort,
+  );
+}
+
+// The row dimension whose column is the merged row header: the first one, when
+// the measures are on rows.
+function getRowHeaderSortDimension(
+  config: Pick<
+    PivotDataStoreConfig,
+    "rowDimensionNames" | "isFlat" | "measuresOnRows"
+  >,
+): string | undefined {
+  return config.measuresOnRows && !config.isFlat
+    ? config.rowDimensionNames[0]
+    : undefined;
 }
 
 function stripComparisonSuffix(sortId: string) {

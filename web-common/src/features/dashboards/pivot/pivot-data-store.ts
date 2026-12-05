@@ -25,6 +25,7 @@ import {
   createPivotDataCache,
   getCachedExpandedTable,
   getPivotSkeletonForPage,
+  getRowsForMeasureRows,
   syncPivotCacheToConfig,
   updatePivotDataCache,
 } from "./pivot-data-assembly";
@@ -195,7 +196,10 @@ export function createPivotDataStore(
     }
     return derived(pivotData, (state) => ({
       ...state,
-      data: toMeasureRows(config, state.data ?? []),
+      data: toMeasureRows(
+        config,
+        getRowsForMeasureRows(cache, config.measureNames, state.data ?? []),
+      ),
     }));
   });
 
@@ -470,7 +474,16 @@ function createCellDataStage(
       totalsRowData,
     );
 
-    columnDef = getColumnDefForPivot(config, slicedColumns.axes, totalsRowData);
+    // With measures on rows the table renders the value-slot columns the
+    // pages hold, and no other combination of their values
+    const columnDefTotals = slicedColumns.columnKeys
+      ? Object.fromEntries(slicedColumns.columnKeys.map((key) => [key, null]))
+      : totalsRowData;
+    columnDef = getColumnDefForPivot(
+      config,
+      slicedColumns.axes,
+      columnDefTotals,
+    );
 
     // Capped column queries leave columns out even when every column they
     // returned is shown, as when a time dimension has more buckets than the
@@ -721,6 +734,7 @@ function createExpandedRowsStage(
         columnTruncation,
         configKey: plan.configKey,
         data,
+        measureNames: config.measureNames,
         rowPage: plan.rowPage,
         totalColumns,
       });
