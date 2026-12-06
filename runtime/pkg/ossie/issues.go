@@ -89,16 +89,28 @@ const (
 	CodeSourceRefused Code = "SOURCE_REFUSED"
 	// CodeExpressionDialectMissing: an expression has no variant usable for the target engine.
 	CodeExpressionDialectMissing Code = "EXPRESSION_DIALECT_MISSING"
-	// CodeReferenceUnresolved: an expression references a field or metric that does not exist.
+	// CodeExpressionUnsupported: an expression uses a construct the target cannot represent, such as a window function.
+	CodeExpressionUnsupported Code = "EXPRESSION_UNSUPPORTED"
+	// CodeReferenceUnresolved: an expression references a field or metric that does not exist or was not carried over.
 	CodeReferenceUnresolved Code = "REFERENCE_UNRESOLVED"
+	// CodeFieldInlined: a field without dimension metadata is used by metrics, so it is inlined into their expressions instead of becoming a dimension.
+	CodeFieldInlined Code = "FIELD_INLINED"
 	// CodeRelationshipNotApplied: a relationship (join) is not applied.
 	CodeRelationshipNotApplied Code = "RELATIONSHIP_NOT_APPLIED"
 	// CodeCrossDatasetMetric: a metric combines several datasets.
 	CodeCrossDatasetMetric Code = "CROSS_DATASET_METRIC"
+	// CodeMetricUnplaced: a model-scoped metric references no dataset, and the model has several, so it has no home.
+	CodeMetricUnplaced Code = "METRIC_UNPLACED"
+	// CodeNoMeasures: a dataset has no metrics, and the target needs at least one measure per dataset.
+	CodeNoMeasures Code = "NO_MEASURES"
+	// CodeTimeseriesNotSet: a dataset has several time dimensions and none was selected as the primary one.
+	CodeTimeseriesNotSet Code = "TIMESERIES_NOT_SET"
 	// CodeNameConflict: two elements map to the same name.
 	CodeNameConflict Code = "NAME_CONFLICT"
 	// CodeMetadataNotApplied: descriptive metadata has no counterpart in the target.
 	CodeMetadataNotApplied Code = "METADATA_NOT_APPLIED"
+	// CodeMetadataApproximated: descriptive metadata was carried over in another form, such as synonyms appended to a description.
+	CodeMetadataApproximated Code = "METADATA_APPROXIMATED"
 	// CodeExtensionUnreadable: an extension's data cannot be read.
 	CodeExtensionUnreadable Code = "EXTENSION_UNREADABLE"
 	// CodeExtensionPreserved: a foreign nonportable extension is carried along without being interpreted.

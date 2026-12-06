@@ -186,7 +186,7 @@ func SplitSource(source string) ([]string, error) {
 				return nil, fmt.Errorf("empty identifier")
 			}
 			// Engines such as DuckDB read files when a quoted table name looks like a path or URL, so refuse names that could be one.
-			if strings.ContainsFunc(name, func(r rune) bool { return strings.ContainsRune(`./\:*?'"`+"`{}", r) || unicode.IsControl(r) }) {
+			if strings.ContainsFunc(name, func(r rune) bool { return strings.ContainsRune(`/\:*?'"`+"`{}", r) || unicode.IsControl(r) }) {
 				return nil, fmt.Errorf("identifier %q contains characters that are not allowed in a table reference", name)
 			}
 			parts = append(parts, name)
@@ -202,6 +202,10 @@ func SplitSource(source string) ([]string, error) {
 	}
 	if len(parts) > 3 {
 		return nil, fmt.Errorf("too many parts: only table references of the form [database.][schema.]table are supported")
+	}
+	// Database and schema names may contain dots, but a table name with a dot could name a file, such as "orders.csv".
+	if table := parts[len(parts)-1]; strings.Contains(table, ".") {
+		return nil, fmt.Errorf("table name %q contains a dot, which is not allowed because it could name a file", table)
 	}
 	return parts, nil
 }
