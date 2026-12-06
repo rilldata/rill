@@ -3,9 +3,15 @@ package server
 import (
 	"bytes"
 	"context"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 	"github.com/rilldata/rill/runtime"
@@ -24,8 +30,12 @@ import (
 func TestExportWorkbookHandler(t *testing.T) {
 	rt, instanceID := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{
 		Files: map[string]string{
-			"rill.yaml": "",
-			"m1.sql":    "SELECT 'US' AS country",
+			// The flag is templated per user, as a project may do, so the handler must resolve it for the caller.
+			"rill.yaml": `
+features:
+  canvas_excel_export: '{{ not .user.embed }}'
+`,
+			"m1.sql": "SELECT 'US' AS country",
 			"mv1.yaml": `
 type: metrics_view
 version: 1
@@ -51,12 +61,15 @@ rows:
 	srv, err := NewServer(context.Background(), &Options{}, rt, zap.NewNop(), ratelimit.NewNoop(), activity.NewNoopClient())
 	require.NoError(t, err)
 
-	call := func(claims *runtime.SecurityClaims, body []byte) *httptest.ResponseRecorder {
+	serve := func(ctx context.Context, claims *runtime.SecurityClaims, body io.Reader) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
-		req := httptest.NewRequest(http.MethodPost, "/", bytes.NewReader(body)).WithContext(auth.WithClaims(context.Background(), claims))
+		req := httptest.NewRequest(http.MethodPost, "/", body).WithContext(auth.WithClaims(ctx, claims))
 		req.SetPathValue("instance_id", instanceID)
 		httputil.Handler(srv.exportWorkbookHandler).ServeHTTP(rec, req)
 		return rec
+	}
+	call := func(claims *runtime.SecurityClaims, body []byte) *httptest.ResponseRecorder {
+		return serve(context.Background(), claims, bytes.NewReader(body))
 	}
 
 	workbookRequest := func(canvas string) []byte {
@@ -109,6 +122,13 @@ rows:
 		require.Equal(t, "US", v)
 	})
 
+	t.Run("requires the feature flag", func(t *testing.T) {
+		embed := &runtime.SecurityClaims{Permissions: []runtime.Permission{runtime.ReadMetrics}, UserAttributes: map[string]any{"embed": true}}
+		rec := call(embed, workbookRequest("c1"))
+		require.Equal(t, http.StatusForbidden, rec.Code)
+		require.Contains(t, rec.Body.String(), "not enabled")
+	})
+
 	t.Run("requires the read metrics permission", func(t *testing.T) {
 		rec := call(&runtime.SecurityClaims{Permissions: []runtime.Permission{runtime.ReadAPI}}, workbookRequest("c1"))
 		require.Equal(t, http.StatusUnauthorized, rec.Code)
@@ -124,9 +144,163 @@ rows:
 		require.Equal(t, http.StatusBadRequest, rec.Code)
 	})
 
+	t.Run("rejects a body with more values than a request at the caps holds", func(t *testing.T) {
+		// 4 MB of empty rows, which protojson would decode to about 80 MB.
+		rows := strings.TrimSuffix(strings.Repeat("[],", 1_250_001), ",")
+		rec := call(reader, []byte(`{"canvas":"c1","dataSheets":[{"id":"d","rows":[`+rows+`]}]}`))
+		require.Equal(t, http.StatusBadRequest, rec.Code)
+		require.Contains(t, rec.Body.String(), "values and keys")
+	})
+
 	t.Run("rejects a request that fails validation", func(t *testing.T) {
 		rec := call(reader, []byte(`{"canvas": "c1"}`))
 		require.Equal(t, http.StatusBadRequest, rec.Code)
 		require.Contains(t, rec.Body.String(), "at least one dashboard sheet")
 	})
+
+	t.Run("answers 499 once the client has gone away, and 503 once the deadline has passed", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		rec := serve(ctx, reader, bytes.NewReader(workbookRequest("c1")))
+		require.Equal(t, statusClientClosedRequest, rec.Code, rec.Body.String())
+		ctx, cancel = context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+		defer cancel()
+		rec = serve(ctx, reader, bytes.NewReader(workbookRequest("c1")))
+		require.Equal(t, http.StatusServiceUnavailable, rec.Code, rec.Body.String())
+	})
+
+	t.Run("gives the places and slots of failed exports back", func(t *testing.T) {
+		for range maxConcurrentWorkbookExports + 1 {
+			rec := call(reader, []byte(`{"canvas": "c1"}`))
+			require.Equal(t, http.StatusBadRequest, rec.Code)
+		}
+		require.Empty(t, srv.workbookExports.callers)
+		require.True(t, srv.workbookExports.slots.TryAcquire(maxConcurrentWorkbookExports))
+		srv.workbookExports.slots.Release(maxConcurrentWorkbookExports)
+	})
+
+	t.Run("admits one export of a caller at a time, before reading its body", func(t *testing.T) {
+		// The caller's first export is admitted and holds its place while its body arrives.
+		body, upload := io.Pipe()
+		defer upload.Close()
+		first := make(chan *httptest.ResponseRecorder, 1)
+		go func() { first <- serve(context.Background(), reader, body) }()
+		require.Eventually(t, func() bool {
+			srv.workbookExports.mu.Lock()
+			defer srv.workbookExports.mu.Unlock()
+			return srv.workbookExports.callers[workbookExportCaller(reader)]
+		}, 10*time.Second, 10*time.Millisecond)
+
+		// The caller's concurrent exports get 429 without their bodies being read.
+		bodies := make([]*trackedBody, 3)
+		recs := make([]*httptest.ResponseRecorder, len(bodies))
+		var wg sync.WaitGroup
+		for i := range bodies {
+			bodies[i] = &trackedBody{Reader: bytes.NewReader(workbookRequest("c1"))}
+			wg.Go(func() { recs[i] = serve(context.Background(), reader, bodies[i]) })
+		}
+		wg.Wait()
+		for i, rec := range recs {
+			require.Equal(t, http.StatusTooManyRequests, rec.Code, rec.Body.String())
+			require.Contains(t, rec.Body.String(), "a workbook export of yours is in progress")
+			require.False(t, bodies[i].read.Load())
+		}
+
+		// Other callers still export, and the first export renders once its body has arrived.
+		other := &runtime.SecurityClaims{UserID: "u1", Permissions: []runtime.Permission{runtime.ReadMetrics}}
+		rec := call(other, workbookRequest("c1"))
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		_, err := upload.Write(workbookRequest("c1"))
+		require.NoError(t, err)
+		require.NoError(t, upload.Close())
+		rec = <-first
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	})
+
+	t.Run("answers 503 at once while too many exports are admitted", func(t *testing.T) {
+		for i := range maxAdmittedWorkbookExports {
+			require.NoError(t, srv.workbookExports.admit(fmt.Sprintf("user:u%d", i)))
+			defer srv.workbookExports.leave(fmt.Sprintf("user:u%d", i))
+		}
+		start := time.Now()
+		body := &trackedBody{Reader: bytes.NewReader(workbookRequest("c1"))}
+		rec := serve(context.Background(), reader, body)
+		require.Equal(t, http.StatusServiceUnavailable, rec.Code)
+		require.Contains(t, rec.Body.String(), "too many workbook exports are in progress")
+		require.Equal(t, "5", rec.Header().Get("Retry-After"))
+		require.Less(t, time.Since(start), workbookExportSlotWait)
+		require.False(t, body.read.Load())
+	})
+
+	t.Run("answers 503 while every slot is busy, and exports once one is free", func(t *testing.T) {
+		srv.workbookExports.slotWait = 100 * time.Millisecond
+		defer func() { srv.workbookExports.slotWait = workbookExportSlotWait }()
+		require.True(t, srv.workbookExports.slots.TryAcquire(maxConcurrentWorkbookExports))
+		rec := call(reader, workbookRequest("c1"))
+		require.Equal(t, http.StatusServiceUnavailable, rec.Code)
+		require.Contains(t, rec.Body.String(), "too many workbook exports are in progress")
+		require.Equal(t, "5", rec.Header().Get("Retry-After"))
+		srv.workbookExports.slots.Release(maxConcurrentWorkbookExports)
+		rec = call(reader, workbookRequest("c1"))
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	})
+
+	t.Run("answers 408 and gives the place back once an upload stalls, but not once the body has arrived", func(t *testing.T) {
+		srv.workbookExports.uploadTimeout = 300 * time.Millisecond
+		defer func() { srv.workbookExports.uploadTimeout = workbookUploadTimeout }()
+		// The deadline is set through the middlewares the route is served with, so it needs a real server.
+		handler, err := srv.HTTPHandler(context.Background(), nil, false)
+		require.NoError(t, err)
+		ts := httptest.NewUnstartedServer(handler)
+		ts.Config.Protocols = new(http.Protocols)
+		ts.Config.Protocols.SetHTTP1(true)
+		ts.Config.Protocols.SetUnencryptedHTTP2(true)
+		ts.Start()
+		defer ts.Close()
+		url := fmt.Sprintf("%s/v1/instances/%s/exports/workbook", ts.URL, instanceID)
+
+		for _, http2 := range []bool{false, true} {
+			protocols := new(http.Protocols)
+			protocols.SetHTTP1(!http2)
+			protocols.SetUnencryptedHTTP2(http2)
+			client := &http.Client{Transport: &http.Transport{Protocols: protocols}}
+
+			// The upload stalls after its first bytes.
+			// It ends after 10 s in case the deadline doesn't, so the export gets a 400 instead.
+			body, upload := io.Pipe()
+			go func() { _, _ = upload.Write([]byte(`{"canvas": "c1"`)) }()
+			time.AfterFunc(10*time.Second, func() { upload.Close() })
+			res, err := client.Post(url, "application/json", body)
+			require.NoError(t, err)
+			msg, err := io.ReadAll(res.Body)
+			require.NoError(t, err)
+			res.Body.Close()
+			upload.Close()
+			require.Equal(t, http.StatusRequestTimeout, res.StatusCode, string(msg))
+			require.Contains(t, string(msg), "the upload took longer than 300ms")
+			require.Empty(t, srv.workbookExports.callers)
+
+			// An export that waits for a slot past the upload's deadline still renders.
+			require.True(t, srv.workbookExports.slots.TryAcquire(maxConcurrentWorkbookExports))
+			time.AfterFunc(time.Second, func() { srv.workbookExports.slots.Release(maxConcurrentWorkbookExports) })
+			res, err = client.Post(url, "application/json", bytes.NewReader(workbookRequest("c1")))
+			require.NoError(t, err)
+			msg, err = io.ReadAll(res.Body)
+			require.NoError(t, err)
+			res.Body.Close()
+			require.Equal(t, http.StatusOK, res.StatusCode, string(msg))
+			require.Equal(t, http2, res.ProtoMajor == 2)
+		}
+	})
+}
+
+// trackedBody is a request body that records whether the handler read it.
+type trackedBody struct {
+	io.Reader
+	read atomic.Bool
+}
+
+func (b *trackedBody) Read(p []byte) (int, error) {
+	b.read.Store(true)
+	return b.Reader.Read(p)
 }

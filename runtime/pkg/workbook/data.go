@@ -38,6 +38,9 @@ func (w *writer) writeDataSheet(name string, ds *runtimev1.WorkbookDataSheet) er
 		widths[i] = utf8.RuneCountInString(h)
 	}
 	for i, r := range rows {
+		if err := w.ctx.Err(); err != nil {
+			return err
+		}
 		for j, col := range ds.Columns {
 			cell, err := cellValue(col, rowValue(r, j))
 			if err != nil {
@@ -71,6 +74,9 @@ func (w *writer) writeDataSheet(name string, ds *runtimev1.WorkbookDataSheet) er
 		return err
 	}
 	for i, r := range rows {
+		if err := w.ctx.Err(); err != nil {
+			return err
+		}
 		isTotals := i == len(ds.Rows)
 		for j, col := range ds.Columns {
 			// Validated by the sizing pass above.

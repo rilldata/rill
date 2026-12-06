@@ -21,12 +21,39 @@ const (
 	// Cells across all data sheets: the request is parsed into memory before the sheets are streamed out.
 	MaxCells      = 1_000_000
 	MaxImageBytes = 32 << 20
+	// Values, object keys and objects in the JSON body of a request, which Unmarshal counts before decoding it:
+	// protojson holds a value as a Go struct of about 80 bytes, and an object key as a map entry or a field of about as much,
+	// so a body of tens of megabytes would otherwise decode to gigabytes.
+	// A request at MaxCells holds at most two values per cell, the cell and its row when its sheet has one column,
+	// and far fewer of everything else (columns, blocks, chart series, KPI values, conditional formats) than the headroom.
+	// The browser sends cells as scalars, so objects come only from those other parts.
+	// A body at these caps decodes to about 230 MB of heap at most, and peaks at about 320 MB while it's decoded.
+	maxJSONValues  = 2*MaxCells + 500_000
+	maxJSONObjects = 100_000
+	// Blocks across all dashboard sheets.
+	maxBlocks = 1_000
 	// Blocks wider or taller than this are clamped so a bad geometry can't produce a huge drawing.
 	maxBlockSidePx = 10_000
-	// How far right and down a block may start: about 1,500 grid columns and 100,000 grid rows, well inside a sheet.
+	// How far right and down a block may start: about 1,560 grid columns and 100,000 grid rows.
 	// Positions are rejected rather than clamped, since clamping would stack the blocks of a long canvas on top of each other.
+	// The dashboard sheets are streamed, so a block far out costs no more than one near the top left,
+	// but the stream takes a row's cells from its first to its last, so how wide a row may be still counts.
 	maxBlockXPx = 100_000
 	maxBlockYPx = 2_000_000
+	// Cells written to the dashboard sheets, as many as the data sheets may hold, counting a row of each merged range as a cell.
+	// The sheets are streamed, so their memory follows the cells written:
+	// each is held until its sheet is streamed, since the stream takes rows in order and blocks aren't (see streamDashboardSheet),
+	// and a merged range is kept by row to find overlaps (see mergeCells).
+	maxDashboardCells = MaxCells
+	// Distinct number formats, the defaults included: excelize looks each new style up among the workbook's existing ones,
+	// and every format gets a style for each place it's used (data cells, totals, KPIs, previews),
+	// so a request's styles would otherwise cost quadratic time. Values with formats past the cap get no number format.
+	maxNumberFormats = 1_000
+	// Previews of data sheets in table and text blocks: each links to its data sheet,
+	// and excelize adds a link by looking through the sheet's earlier links.
+	maxTablePreviews = 500
+	// Series of the charts, each a few kilobytes in excelize's chart model; a chart has at most one per column of its data sheet.
+	maxChartSeries = 10_000
 )
 
 var pngMagic = []byte("\x89PNG\r\n\x1a\n")
@@ -48,6 +75,43 @@ func IsValidationError(err error) bool {
 
 func validationErrorf(format string, args ...any) error {
 	return &ValidationError{msg: fmt.Sprintf(format, args...)}
+}
+
+// checkJSON counts the values, object keys and objects of a JSON body without decoding it,
+// and fails if there are more values and keys than maxJSONValues or more objects than maxJSONObjects.
+// Every value or key but the first follows a comma, a colon or an opening bracket, so those characters bound their number.
+// It skips strings the way a JSON decoder does, so wherever protojson would stop at a malformed body,
+// the count up to there is of the same values protojson decoded.
+func checkJSON(body []byte) error {
+	values, objects := 1, 0
+	inString := false
+	for i := 0; i < len(body); i++ {
+		if inString {
+			switch body[i] {
+			case '\\':
+				i++
+			case '"':
+				inString = false
+			}
+			continue
+		}
+		switch body[i] {
+		case '"':
+			inString = true
+		case ',', ':', '[':
+			values++
+		case '{':
+			values++
+			objects++
+		}
+	}
+	if values > maxJSONValues {
+		return validationErrorf("the request holds more than %d values and keys", maxJSONValues)
+	}
+	if objects > maxJSONObjects {
+		return validationErrorf("the request holds more than %d objects", maxJSONObjects)
+	}
+	return nil
 }
 
 // validate checks the caps and the internal references of a request.
@@ -132,7 +196,15 @@ func validate(req *runtimev1.CanvasWorkbookExportRequest) error {
 		}
 	}
 
-	var imageBytes int
+	blocks := 0
+	for _, sheet := range req.DashboardSheets {
+		blocks += len(sheet.Blocks)
+	}
+	if blocks > maxBlocks {
+		return validationErrorf("the dashboard has %d blocks, which exceeds the limit of %d", blocks, maxBlocks)
+	}
+
+	var imageBytes, previews, series int
 	for _, sheet := range req.DashboardSheets {
 		for _, b := range sheet.Blocks {
 			if b.Geometry == nil || b.Geometry.WidthPx == 0 || b.Geometry.HeightPx == 0 {
@@ -156,6 +228,10 @@ func validate(req *runtimev1.CanvasWorkbookExportRequest) error {
 				if len(c.Chart.Series) == 0 {
 					return validationErrorf("chart %q has no series", b.Component)
 				}
+				if len(c.Chart.Series) > MaxColumnsPerSheet {
+					return validationErrorf("chart %q has %d series, which exceeds the limit of %d", b.Component, len(c.Chart.Series), MaxColumnsPerSheet)
+				}
+				series += len(c.Chart.Series)
 				for _, s := range c.Chart.Series {
 					if columnIndex(ds, s.Column) == 0 {
 						return validationErrorf("chart %q references unknown series column %q", b.Component, s.Column)
@@ -184,6 +260,7 @@ func validate(req *runtimev1.CanvasWorkbookExportRequest) error {
 						return validationErrorf("table %q references unknown data sheet %q", b.Component, id)
 					}
 				}
+				previews += len(c.Table.DataSheetIds)
 			case *runtimev1.WorkbookBlock_Kpi:
 				if c.Kpi.TrendDataSheetId == "" {
 					break
@@ -199,10 +276,11 @@ func validate(req *runtimev1.CanvasWorkbookExportRequest) error {
 				}
 			case *runtimev1.WorkbookBlock_Text:
 				for _, p := range c.Text.Parts {
-					if id, ok := p.Part.(*runtimev1.WorkbookTextPart_DataSheetId); ok {
-						if _, ok := dataSheets[id.DataSheetId]; !ok {
-							return validationErrorf("text %q references unknown data sheet %q", b.Component, id.DataSheetId)
+					if part, ok := p.Part.(*runtimev1.WorkbookTextPart_DataSheetId); ok {
+						if _, ok := dataSheets[part.DataSheetId]; !ok {
+							return validationErrorf("text %q references unknown data sheet %q", b.Component, part.DataSheetId)
 						}
+						previews++
 					}
 				}
 			case *runtimev1.WorkbookBlock_Note:
@@ -210,6 +288,12 @@ func validate(req *runtimev1.CanvasWorkbookExportRequest) error {
 				return validationErrorf("block %q has no content", b.Component)
 			}
 		}
+	}
+	if series > maxChartSeries {
+		return validationErrorf("the charts have more than %d series", maxChartSeries)
+	}
+	if previews > maxTablePreviews {
+		return validationErrorf("the dashboard has %d table previews, which exceeds the limit of %d", previews, maxTablePreviews)
 	}
 	return nil
 }
