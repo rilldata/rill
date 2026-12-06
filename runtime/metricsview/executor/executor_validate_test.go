@@ -677,6 +677,8 @@ version: 1
 type: metrics_view
 model: model
 timeseries: ts
+smallest_time_grain: hour
+ai_instructions: Amounts are in US dollars.
 dimensions:
 - column: country
   description: ISO country code
@@ -703,6 +705,7 @@ version: 1
 type: metrics_view
 parent: parent
 parent_dimensions: [country]
+smallest_time_grain: day
 dimensions:
 # The time dimension is always selected, so it can be overridden too.
 - name: ts
@@ -794,6 +797,11 @@ tag_order: [geo]
 
 	// The inherited tag order only keeps the tags set after the overrides.
 	require.Equal(t, []string{"revenue"}, child.TagOrder)
+
+	// Time settings and AI instructions are inherited or set as before.
+	require.Equal(t, "ts", child.TimeDimension)
+	require.Equal(t, runtimev1.TimeGrain_TIME_GRAIN_DAY, child.SmallestTimeGrain)
+	require.Equal(t, "Amounts are in US dollars.", child.AiInstructions)
 
 	// The parent's own fields are left as they were.
 	parent := testruntime.GetResource(t, rt, id, runtime.ResourceKindMetricsView, "parent").GetMetricsView().State.ValidSpec
