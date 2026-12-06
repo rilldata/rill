@@ -473,7 +473,7 @@ describe("measures on rows", () => {
 
     it("narrows a time anchor's cell query to the rows' buckets", () => {
       const days = ["2024-01-03T00:00:00.000Z", "2024-01-05T00:00:00.000Z"];
-      const { timeFilters } = getFilterForPivotTable(
+      const { queryTimeFilters } = getFilterForPivotTable(
         config({
           rowDimensionNames: ["ts_rill_TIME_GRAIN_DAY"],
           colDimensionNames: ["country"],
@@ -483,9 +483,9 @@ describe("measures on rows", () => {
         days,
         "ts_rill_TIME_GRAIN_DAY",
       );
-      expect(timeFilters).toContainEqual(
-        expect.objectContaining({ timeStart: days[0], timeEnd: days[1] }),
-      );
+      expect(queryTimeFilters).toEqual([
+        [expect.objectContaining({ timeStart: days[0], timeEnd: days[1] })],
+      ]);
     });
   });
 

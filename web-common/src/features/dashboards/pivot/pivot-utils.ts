@@ -38,7 +38,10 @@ import {
   PIVOT_TOTALS_ROW_ID,
   SHOW_MORE_BUTTON,
 } from "./pivot-constants";
-import { getColumnFiltersForPage } from "./pivot-infinite-scroll";
+import {
+  getColumnFiltersForPage,
+  NUM_COLUMNS_PER_PAGE,
+} from "./pivot-infinite-scroll";
 import { mergeFilters } from "./pivot-merge-filters";
 import {
   getDimensionEntriesForPath,
@@ -296,7 +299,9 @@ export function getTotalColumnCount(totalsRow: PivotDataRow) {
 }
 
 /***
- * Get filter to be applied on aggregrate query for table cells
+ * Get filter to be applied on aggregrate query for table cells.
+ * The cells take one query, or one per group of time rows (see below);
+ * `queryTimeFilters` holds the time filters of each.
  */
 export function getFilterForPivotTable(
   config: PivotDataStoreConfig,
@@ -328,7 +333,11 @@ export function getFilterForPivotTable(
   // A time anchor has no row filter, and its cell query would scan the whole
   // time range from the oldest bucket. With measures on rows the column page
   // is as wide as the single-measure layout's (see getColumnFiltersForPage),
-  // so the query covers the rows' buckets only, to stay within its limit.
+  // so the queries cover the rows' buckets only, to stay within their limit.
+  // A page covers at most NUM_COLUMNS_PER_PAGE column combinations, so a
+  // query spans at most 5,000 / NUM_COLUMNS_PER_PAGE buckets. Rows sorted by a
+  // measure can be scattered far apart, so they are queried in groups.
+  let queryTimeFilters = [timeFilters];
   if (
     anchorDimension &&
     config.measuresOnRows &&
@@ -336,12 +345,15 @@ export function getFilterForPivotTable(
     rowDimensionValues.length &&
     isTimeDimension(anchorDimension, time.timeDimension)
   ) {
-    timeFilters.push(
-      getTimeFilterSpanningValues(
-        anchorDimension,
-        rowDimensionValues.slice(0, yLimit),
-      ),
-    );
+    queryTimeFilters = groupTimeValuesBySpan(
+      anchorDimension,
+      rowDimensionValues.slice(0, yLimit),
+      time.timeZone,
+      Math.floor(5000 / NUM_COLUMNS_PER_PAGE),
+    ).map((values) => [
+      ...timeFilters,
+      getTimeFilterSpanningValues(anchorDimension, values),
+    ]);
   }
 
   const filters = createAndExpression([
@@ -349,7 +361,7 @@ export function getFilterForPivotTable(
     ...(rowFilters ? [rowFilters] : []),
   ]);
 
-  return { filters, timeFilters };
+  return { filters, queryTimeFilters };
 }
 
 /**

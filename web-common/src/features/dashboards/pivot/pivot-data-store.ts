@@ -3,7 +3,6 @@ import { mergeFilters } from "@rilldata/web-common/features/dashboards/pivot/piv
 import { memoizeMetricsStore } from "@rilldata/web-common/features/dashboards/state-managers/memoize-metrics-store";
 import type { StateManagers } from "@rilldata/web-common/features/dashboards/state-managers/state-managers";
 import { createAndExpression } from "@rilldata/web-common/features/dashboards/stores/filter-utils";
-import type { TimeRangeString } from "@rilldata/web-common/lib/time/types";
 import type {
   V1MetricsViewAggregationMeasure,
   V1MetricsViewAggregationResponse,
@@ -42,6 +41,7 @@ import {
   sliceColumnAxesDataForDef,
 } from "./pivot-infinite-scroll";
 import {
+  concatAggregationQueries,
   createPivotAggregationRowQuery,
   getAxisForDimensions,
   getAxisQueryForMeasureTotals,
@@ -813,7 +813,7 @@ export function createTableCellQuery(
     measureBody.push(...getUriMeasuresForDimensions(rowDimensionNames, config));
   }
 
-  const { filters: filterForInitialTable, timeFilters } =
+  const { filters: filterForInitialTable, queryTimeFilters } =
     getFilterForPivotTable(
       config,
       columnDimensionAxesData,
@@ -821,8 +821,6 @@ export function createTableCellQuery(
       rowDimensionValues,
       anchorDimension,
     );
-
-  const timeRange: TimeRangeString = getTimeForQuery(time, timeFilters);
 
   const mergedFilter =
     mergeFilters(filterForInitialTable, whereFilter) ?? createAndExpression([]);
@@ -859,16 +857,20 @@ export function createTableCellQuery(
     ];
   }
 
-  return createPivotAggregationRowQuery(
-    ctx,
-    config,
-    measureBody,
-    dimensionBody,
-    mergedFilter,
-    sortBy,
-    limit,
-    offset,
-    timeRange,
+  return concatAggregationQueries(
+    queryTimeFilters.map((timeFilters) =>
+      createPivotAggregationRowQuery(
+        ctx,
+        config,
+        measureBody,
+        dimensionBody,
+        mergedFilter,
+        sortBy,
+        limit,
+        offset,
+        getTimeForQuery(time, timeFilters),
+      ),
+    ),
   );
 }
 
