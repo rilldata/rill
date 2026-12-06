@@ -504,8 +504,11 @@ func (f *forUserFixture) mirrorVirtualFiles(ctx context.Context, repoDir string)
 				_ = os.Remove(path)
 				changed = true
 			case !vf.Deleted && (!exists || string(data) != string(vf.Data)):
+				// Write a temporary file that the parser ignores and rename it, so a parser run never reads a partly written file.
 				_ = os.MkdirAll(filepath.Dir(path), os.ModePerm)
-				_ = os.WriteFile(path, vf.Data, 0o644)
+				if os.WriteFile(path+".tmp", vf.Data, 0o644) == nil {
+					_ = os.Rename(path+".tmp", path)
+				}
 				changed = true
 			}
 		}
