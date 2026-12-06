@@ -229,9 +229,10 @@ semantic_model:
 		CodeUnguardedDivision:      {"metrics[average_amount]"},
 	}, codes)
 
-	// Naming the source dialect relabels the expressions and silences the label warning.
+	// Naming the source dialect relabels the expressions and silences the label warning; the document is still dbt's.
 	doc = Parse([]byte(native), &ParseOptions{SourceDialect: DialectSnowflake})
 	require.Equal(t, DialectSnowflake, doc.Model.Datasets[0].Fields[0].Expression.NonportableDialects[0].Dialect)
+	require.Equal(t, ProducerDBT, doc.Producer)
 	for _, i := range doc.Issues {
 		require.NotEqual(t, CodeDialectLabelUnreliable, i.Code)
 	}

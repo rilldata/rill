@@ -7,7 +7,8 @@ import (
 )
 
 // detectProducer recognizes the tool that produced a model.
-func detectProducer(m *Model, family string) Producer {
+// sourceDialect is the dialect that ANSI_SQL labels were relabelled to (ParseOptions.SourceDialect), or "".
+func detectProducer(m *Model, family, sourceDialect string) Producer {
 	// The dbt converter in apache/ossie-converters writes DBT extensions with these keys.
 	// Rill's export carries DBT extensions over from imported documents, so documents with RILL extensions are not dbt's.
 	hasDBTExtension, hasRillExtension := false, false
@@ -32,6 +33,7 @@ func detectProducer(m *Model, family string) Producer {
 	}
 
 	// dbt-core's own export writes 0.1.x, names the model "semantic_model", and labels every expression ANSI_SQL.
+	// Relabelling with --source-dialect does not hide it: that is what the option is for.
 	if family != "0.1" || m.Name != "semantic_model" {
 		return ProducerUnknown
 	}
@@ -41,7 +43,7 @@ func detectProducer(m *Model, family string) Producer {
 			allANSI = false
 		}
 		for _, d := range e.NonportableDialects {
-			if !strings.EqualFold(d.Dialect, DialectANSISQL) {
+			if !strings.EqualFold(d.Dialect, DialectANSISQL) && (sourceDialect == "" || !strings.EqualFold(d.Dialect, sourceDialect)) {
 				allANSI = false
 			}
 		}

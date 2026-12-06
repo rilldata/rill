@@ -604,6 +604,18 @@ func (c *converter) addDimensions(ds *dataset) {
 		if f.sql == "" {
 			continue // Refused, and reported
 		}
+		// dbt's own export marks every dimension, writes each measure as a field without dimension metadata,
+		// and repeats the measure's expression in its metrics; so only key fields (entities) without the metadata are dimensions.
+		if f.src.Dimension == nil && c.doc.Producer == ossie.ProducerDBT && !c.isKeyField(ds, f) {
+			ds.issues = append(ds.issues, ossie.Issue{
+				Code:     ossie.CodeFieldInlined,
+				Severity: ossie.SeverityInfo,
+				Path:     f.path,
+				Action:   ossie.ActionKept,
+				Message:  "dbt exports measures as fields without dimension metadata and repeats their expressions in metrics, so the field is not a dimension",
+			})
+			continue
+		}
 		if f.src.Dimension == nil && f.used && !dimensionLike(f.src.DataType) {
 			ds.issues = append(ds.issues, ossie.Issue{
 				Code:     ossie.CodeFieldInlined,
@@ -1060,7 +1072,18 @@ func (c *converter) lookupBare(scope *dataset, t ossie.Token) (*field, *metric) 
 	if len(c.datasets) == 1 {
 		return nil, lookup(c.datasets[0].metrics, metricName, t)
 	}
-	return nil, nil
+	// Producers such as dbt leave field names unqualified in model metrics.
+	// A name that only one dataset's fields have is resolved to that field; an ambiguous one is left unresolved.
+	var found *field
+	for _, ds := range c.datasets {
+		if f := lookup(ds.fields, fieldName, t); f != nil {
+			if found != nil {
+				return nil, nil
+			}
+			found = f
+		}
+	}
+	return found, nil
 }
 
 func (c *converter) modelMetricList() []*metric {
@@ -1254,6 +1277,26 @@ func hasTemplate(v any) bool {
 }
 
 // dimensionLike reports whether values of a data type are typically grouped by rather than aggregated.
+// isKeyField reports whether a field is a column of a key of its dataset or of a relationship that joins it.
+func (c *converter) isKeyField(ds *dataset, f *field) bool {
+	is := func(col string) bool { return col == f.src.Name || (f.column != "" && col == f.column) }
+	if slices.ContainsFunc(ds.src.PrimaryKey, is) {
+		return true
+	}
+	for _, key := range ds.src.UniqueKeys {
+		if slices.ContainsFunc(key, is) {
+			return true
+		}
+	}
+	for i := range c.m.Relationships {
+		r := &c.m.Relationships[i]
+		if (r.From == ds.src.Name && slices.ContainsFunc(r.FromColumns, is)) || (r.To == ds.src.Name && slices.ContainsFunc(r.ToColumns, is)) {
+			return true
+		}
+	}
+	return false
+}
+
 func dimensionLike(t ossie.DataType) bool {
 	return t == ossie.DataTypeString || t == ossie.DataTypeBoolean || t.IsTemporal()
 }

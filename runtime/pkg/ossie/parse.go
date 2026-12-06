@@ -160,7 +160,7 @@ func Parse(data []byte, opts *ParseOptions) *Document {
 	}
 	doc.Model = &m
 
-	doc.Producer = detectProducer(&m, family)
+	doc.Producer = detectProducer(&m, family, opts.SourceDialect)
 	doc.Issues = append(doc.Issues, checkProducer(&m, doc.Producer, opts.SourceDialect != "")...)
 	return doc
 }

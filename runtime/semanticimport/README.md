@@ -58,10 +58,11 @@ Codes in `--allow` never fail it.
 
 ## Tests
 
-- `TestGolden` imports every vendored document and the synthetic documents in `testdata/ossie/`, and compares the files and issue report with `testdata/golden/`.
+- `TestGolden` imports every vendored document, the synthetic documents in `testdata/ossie/` and the dbt output in `testdata/dbt/`, and compares the files and issue report with `testdata/golden/`.
   Run `go test ./runtime/semanticimport/ -run TestGolden -update-golden` to rewrite them, then review the diff.
 - `TestGoldenFilesParse` checks that every golden file parses as a metrics view.
 - `TestReconcile` imports `testdata/ossie/sales.ossie.yaml`, reconciles it on DuckDB and checks measure values.
 - `TestPlanAndApply` covers the file plan and the conflict policies.
 
 `testdata/ossie-converters/` holds documents copied from apache/ossie-converters (Apache-2.0); see its `NOTICE`.
+`testdata/dbt/shop/` holds a document that dbt 1.12 wrote for a synthetic project; its `README.md` says how to regenerate it.
