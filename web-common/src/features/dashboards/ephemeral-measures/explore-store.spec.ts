@@ -296,6 +296,32 @@ describe("metricsExplorerStore ephemeral measures", () => {
         expect(pivot().rows).toEqual([publisher, profit, impressions]);
         metricsExplorerStore.remove(other);
       });
+
+      it("forgets the nested layout when the Explore is reset", () => {
+        metricsExplorerStore.setPivotFlat(AD_BIDS_EXPLORE_NAME, true);
+        // As saving the Explore's YAML resets it
+        metricsExplorerStore.remove(AD_BIDS_EXPLORE_NAME);
+        metricsExplorerStore.init(
+          AD_BIDS_EXPLORE_NAME,
+          getInitExploreStateForTest(
+            AD_BIDS_METRICS_3_MEASURES_DIMENSIONS,
+            AD_BIDS_EXPLORE_INIT,
+            AD_BIDS_TIME_RANGE_SUMMARY,
+          ),
+        );
+        // As a URL opens a flat table
+        metricsExplorerStore.mergePartialExplorerEntity(AD_BIDS_EXPLORE_NAME, {
+          pivot: {
+            ...pivot(),
+            tableMode: "flat",
+            rows: [],
+            columns: [domain, publisher, impressions],
+          },
+        });
+        metricsExplorerStore.setPivotFlat(AD_BIDS_EXPLORE_NAME, false);
+        expect(pivot().rows).toEqual([domain, publisher]);
+        expect(pivot().columns).toEqual([impressions]);
+      });
     });
   });
 });

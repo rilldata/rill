@@ -804,6 +804,7 @@ const metricsViewReducers = {
   },
 
   remove(name: string) {
+    lastNestLayouts.delete(name);
     update((state) => {
       delete state.entities[name];
       return state;
