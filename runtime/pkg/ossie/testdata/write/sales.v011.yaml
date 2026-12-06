@@ -1,0 +1,116 @@
+version: 0.1.1
+semantic_model:
+  - name: sales
+    datasets:
+      - name: orders
+        source: ANALYTICS.PUBLIC.ORDERS
+        description: One row per order.
+        ai_context:
+          instructions: Revenue excludes refunds.
+        fields:
+          - name: order_date
+            expression:
+              dialects:
+                - dialect: ANSI_SQL
+                  expression: ORDER_DATE
+            dimension:
+              is_time: true
+          - name: ship_date
+            expression:
+              dialects:
+                - dialect: ANSI_SQL
+                  expression: SHIP_DATE
+            dimension:
+              is_time: false
+          - name: country
+            expression:
+              dialects:
+                - dialect: ANSI_SQL
+                  expression: COUNTRY
+            dimension: {}
+            custom_extensions:
+              - vendor_name: DBT
+                data: '{"meta":{"owner":"finance"}}'
+          - name: region
+            expression:
+              dialects:
+                - dialect: SNOWFLAKE
+                  expression: UPPER(REGION_CODE)
+            dimension: {}
+          - name: amount
+            expression:
+              dialects:
+                - dialect: SNOWFLAKE
+                  expression: FLOOR(AMOUNT / 100) * 100
+            dimension: {}
+          - name: ORDER_ID
+            expression:
+              dialects:
+                - dialect: ANSI_SQL
+                  expression: ORDER_ID
+          - name: STATUS
+            expression:
+              dialects:
+                - dialect: ANSI_SQL
+                  expression: STATUS
+          - name: REVENUE__column
+            expression:
+              dialects:
+                - dialect: ANSI_SQL
+                  expression: REVENUE
+          - name: AMOUNT__column
+            expression:
+              dialects:
+                - dialect: ANSI_SQL
+                  expression: AMOUNT
+        custom_extensions:
+          - vendor_name: SNOWFLAKE
+            data: '{"synonyms":["sales orders"]}'
+      - name: returns
+        source: returns
+        fields:
+          - name: reason
+            expression:
+              dialects:
+                - dialect: ANSI_SQL
+                  expression: reason
+            dimension: {}
+          - name: refund
+            expression:
+              dialects:
+                - dialect: ANSI_SQL
+                  expression: refund
+    metrics:
+      - name: orders__aov
+        expression:
+          dialects:
+            - dialect: SNOWFLAKE
+              expression: SUM(orders.REVENUE__column) / NULLIF(COUNT(DISTINCT orders.ORDER_ID), 0)
+      - name: net_aov
+        expression:
+          dialects:
+            - dialect: SNOWFLAKE
+              expression: (SUM(orders.REVENUE__column) / NULLIF(COUNT(DISTINCT orders.ORDER_ID), 0)) - SUM(CASE WHEN orders.STATUS = 'refunded' THEN orders.REVENUE__column END) / NULLIF(COUNT(DISTINCT orders.ORDER_ID), 0)
+      - name: revenue
+        expression:
+          dialects:
+            - dialect: SNOWFLAKE
+              expression: SUM(orders.REVENUE__column)
+      - name: total_amount
+        expression:
+          dialects:
+            - dialect: SNOWFLAKE
+              expression: SUM(orders.AMOUNT__column)
+      - name: orders
+        expression:
+          dialects:
+            - dialect: SNOWFLAKE
+              expression: COUNT(DISTINCT orders.ORDER_ID)
+      - name: refunds
+        expression:
+          dialects:
+            - dialect: SNOWFLAKE
+              expression: SUM(CASE WHEN orders.STATUS = 'refunded' THEN orders.REVENUE__column END)
+    custom_extensions:
+      - vendor_name: SNOWFLAKE
+        data: '{"warehouse":"REPORTING"}'
