@@ -1,0 +1,6 @@
+info lost METADATA_NOT_APPLIED (document): the model's description is not applied: there is no model-level object in Rill
+warning lost NO_MEASURES datasets[customers]: the dataset has no metrics that could be imported, and a metrics view needs at least one measure, so it is not imported (fields: 1)
+warning lost NO_MEASURES datasets[orders]: the dataset has no metrics that could be imported, and a metrics view needs at least one measure, so it is not imported (fields: 1)
+warning refused EXPRESSION_DIALECT_MISSING metrics[total_order_amount]: the expression has no variant for DUCKDB and no portable one (it has THOUGHTSPOT)
+info kept EXTENSION_PRESERVED relationships[orders_to_customers]: the THOUGHTSPOT extension is not interpreted; it stays in the source document named by metadata.ossie_source
+warning lost RELATIONSHIP_NOT_APPLIED relationships[orders_to_customers]: the join from orders to customers is not applied: a metrics view reads one table, so fields of customers cannot be used with metrics of orders

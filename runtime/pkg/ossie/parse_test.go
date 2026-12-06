@@ -267,6 +267,8 @@ func TestSplitSource(t *testing.T) {
 		{source: "orders", want: []string{"orders"}},
 		{source: "sales.public.orders", want: []string{"sales", "public", "orders"}},
 		{source: `"My DB"."Sales"."Order Lines"`, want: []string{"My DB", "Sales", "Order Lines"}},
+		{source: "`analytics.prod`.`sales.area`.`Orders`", want: []string{"analytics.prod", "sales.area", "Orders"}},
+		{source: "`analytics`.`orders.parquet`", err: true},
 		{source: `"Order ""Lines"""`, err: true},
 		{source: "`proj`.`ds`.`tbl`", want: []string{"proj", "ds", "tbl"}},
 		{source: " db . schema . t ", want: []string{"db", "schema", "t"}},

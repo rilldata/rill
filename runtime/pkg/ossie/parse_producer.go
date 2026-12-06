@@ -9,8 +9,12 @@ import (
 // detectProducer recognizes the tool that produced a model.
 func detectProducer(m *Model, family string) Producer {
 	// The dbt converter in apache/ossie-converters writes DBT extensions with these keys.
-	hasDBTExtension := false
+	// Rill's export carries DBT extensions over from imported documents, so documents with RILL extensions are not dbt's.
+	hasDBTExtension, hasRillExtension := false, false
 	visitExtensions(m, func(_ string, e NonportableExtension) {
+		if strings.EqualFold(e.VendorName, VendorRill) {
+			hasRillExtension = true
+		}
 		if !strings.EqualFold(e.VendorName, VendorDBT) {
 			return
 		}
@@ -20,6 +24,9 @@ func detectProducer(m *Model, family string) Producer {
 			}
 		}
 	})
+	if hasRillExtension {
+		return ProducerUnknown
+	}
 	if hasDBTExtension {
 		return ProducerDBTConverter
 	}

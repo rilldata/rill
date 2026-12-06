@@ -1165,7 +1165,13 @@ func pathIsIgnored(p string) bool {
 			return true
 		}
 	}
-	return pathIsSkillSupportFile(p)
+	return pathIsSkillSupportFile(p) || pathIsOssieDocument(p)
+}
+
+// pathIsOssieDocument returns true for Apache Ossie semantic model documents (`*.ossie.yaml` or `*.ossie.yml`).
+// `rill import ossie` generates metrics views from them, so they can live in the project without being parsed as resources.
+func pathIsOssieDocument(p string) bool {
+	return strings.HasSuffix(p, ".ossie.yaml") || strings.HasSuffix(p, ".ossie.yml")
 }
 
 // normalizePath normalizes a user-provided path to the format returned from ListGlob.
