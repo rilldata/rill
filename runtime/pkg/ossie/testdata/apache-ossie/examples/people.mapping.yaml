@@ -1,0 +1,105 @@
+# yaml-language-server: $schema=../ontology/mapping.json
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+version: "0.3.0.dev0"
+name: people_mapping
+description: >
+  Populates the people ontology from the HR semantic model. Employee.reports_to
+  is fed from EMPLOYEE.MANAGER_ID, filtered to rows that have a manager, and the
+  derived Employee.reports_up_to is left unmapped because the ontology derives it.
+ontology_ref:
+  name: people
+  iri: ./people.ontology.yaml
+semantic_model_ref:
+  name: people_hr
+  iri: ./people.semantic_model.yaml
+concept_mappings:
+
+  - concept: Department
+    object_mappings:
+      - referent_mappings:
+          - relationship: code
+            expression: "DEPARTMENT.DEPARTMENT_CODE"
+    link_mappings:
+      - object_mapping:
+          referent_mappings:
+            - relationship: code
+              expression: "DEPARTMENT.DEPARTMENT_CODE"
+        children:
+          - relationship: name
+            object_mapping:
+              concept: DepartmentName
+              expression: "DEPARTMENT.DEPARTMENT_NAME"
+
+  - concept: Employee
+    object_mappings:
+      - referent_mappings:
+          - relationship: nr
+            expression: "EMPLOYEE.EMPLOYEE_ID"
+    link_mappings:
+      - object_mapping:
+          referent_mappings:
+            - relationship: nr
+              expression: "EMPLOYEE.EMPLOYEE_ID"
+        children:
+          - relationship: status
+            object_mapping:
+              concept: EmploymentStatus
+              expression: "EMPLOYEE.STATUS"
+          - relationship: works_in
+            object_mapping:
+              concept: Department
+              referent_mappings:
+                - relationship: code
+                  expression: "EMPLOYEE.DEPARTMENT_CODE"
+      # The ring relationship: the manager is another Employee, referenced
+      # through the same identifier. Rows without a manager are filtered out,
+      # so the top of the organization has no reports_to link.
+      - object_mapping:
+          referent_mappings:
+            - relationship: nr
+              expression: "EMPLOYEE.EMPLOYEE_ID WHERE ( EMPLOYEE.MANAGER_ID IS NOT NULL )"
+        children:
+          - relationship: reports_to
+            object_mapping:
+              concept: Employee
+              referent_mappings:
+                - relationship: nr
+                  expression: "EMPLOYEE.MANAGER_ID WHERE ( EMPLOYEE.MANAGER_ID IS NOT NULL )"
+
+  - concept: ExitEvent
+    object_mappings:
+      - referent_mappings:
+          - relationship: employee
+            referent_mappings:
+              - relationship: nr
+                expression: "EMPLOYEE_EXIT.EMPLOYEE_ID"
+          - relationship: exit_date
+            expression: "EMPLOYEE_EXIT.EXIT_DATE"
+    link_mappings:
+      # `regrettable` is a unary flag: it holds only for exits where
+      # REGRETTABLE is TRUE, so both parts of the identifier carry that filter.
+      - object_mapping:
+          referent_mappings:
+            - relationship: employee
+              referent_mappings:
+                - relationship: nr
+                  expression: "EMPLOYEE_EXIT.EMPLOYEE_ID WHERE ( EMPLOYEE_EXIT.REGRETTABLE == TRUE )"
+            - relationship: exit_date
+              expression: "EMPLOYEE_EXIT.EXIT_DATE WHERE ( EMPLOYEE_EXIT.REGRETTABLE == TRUE )"
+        relationship: regrettable
