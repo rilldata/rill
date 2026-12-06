@@ -31,6 +31,9 @@ func TestValidateSingleSelectDefaultFilter(t *testing.T) {
 		{filter: "foo LIKE '%a%'", err: oneValue},
 		{filter: "foo > 'a'", err: oneValue},
 		{filter: "foo IS NULL", err: oneValue},
+		// The frontend reads the dimension from the first operand, so it has no chip for a reversed condition.
+		{filter: "'a' = foo", err: oneValue},
+		{filter: "'a' != foo", err: oneValue},
 		// Three or more conditions parse as nested ANDs.
 		{filter: "bar = 'x' AND foo IN ('a') AND baz IN ('y', 'z')"},
 		{filter: "foo IN ('a', 'b') AND bar = 'x' AND baz = 'y'", err: oneValue},

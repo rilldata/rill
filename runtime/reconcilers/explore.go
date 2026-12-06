@@ -333,6 +333,8 @@ func validateExploreFilterFields(expr *runtimev1.Expression, spec *runtimev1.Exp
 // Like the frontend, it flattens nested ANDs, which the parser builds for three or more conditions,
 // and leaves conditions under an OR alone, since they have no chip.
 // It also skips measure filters, which are subqueries grouped by a dimension rather than filters on its values.
+// The frontend reads the dimension from the first operand and drops a reversed condition such as `'x' = dim`,
+// so one with a single-select dimension on either side is rejected.
 func validateSingleSelectDefaultFilter(where *runtimev1.Expression, singleSelect []string) error {
 	if where == nil || len(singleSelect) == 0 {
 		return nil
@@ -354,14 +356,14 @@ func validateSingleSelectDefaultFilter(where *runtimev1.Expression, singleSelect
 	seen := make(map[string]bool)
 	for _, c := range conds {
 		exprs := c.GetCond().GetExprs()
-		if len(exprs) == 0 {
+		i := slices.IndexFunc(exprs, func(e *runtimev1.Expression) bool {
+			return slices.Contains(singleSelect, e.GetIdent())
+		})
+		if i < 0 {
 			continue
 		}
-		dim := exprs[0].GetIdent()
-		if !slices.Contains(singleSelect, dim) {
-			continue
-		}
-		if len(exprs) == 2 && exprs[1].GetSubquery() != nil {
+		dim := exprs[i].GetIdent()
+		if i == 0 && len(exprs) == 2 && exprs[1].GetSubquery() != nil {
 			continue
 		}
 		if seen[dim] {
@@ -370,7 +372,7 @@ func validateSingleSelectDefaultFilter(where *runtimev1.Expression, singleSelect
 		seen[dim] = true
 
 		op := c.GetCond().Op
-		selects := op == runtimev1.Operation_OPERATION_EQ || op == runtimev1.Operation_OPERATION_IN
+		selects := i == 0 && (op == runtimev1.Operation_OPERATION_EQ || op == runtimev1.Operation_OPERATION_IN)
 		// Count the values; an IN holds its values as a single list.
 		values := 0
 		for _, e := range exprs[1:] {
