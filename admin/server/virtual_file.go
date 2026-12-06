@@ -14,6 +14,7 @@ import (
 	"github.com/rilldata/rill/admin/server/auth"
 	adminv1 "github.com/rilldata/rill/proto/gen/rill/admin/v1"
 	"github.com/rilldata/rill/runtime"
+	"github.com/rilldata/rill/runtime/drivers"
 	"github.com/rilldata/rill/runtime/pkg/fileutil"
 	"github.com/rilldata/rill/runtime/pkg/observability"
 	"go.opentelemetry.io/otel/attribute"
@@ -175,7 +176,7 @@ func (s *Server) GetPersonalFile(ctx context.Context, req *adminv1.GetPersonalFi
 	}
 
 	return &adminv1.GetPersonalFileResponse{
-		Path: path.Join("__virtual__", virtualPath),
+		Path: path.Join(drivers.VirtualFilesDir, virtualPath),
 		Yaml: string(vf.Data),
 	}, nil
 }
