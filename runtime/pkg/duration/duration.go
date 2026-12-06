@@ -270,7 +270,7 @@ func (d StandardDuration) Truncate(t time.Time, firstDayOfWeek, firstMonthOfYear
 			// The requested wall time does not exist (it falls inside a
 			// spring-forward gap), so time.Date normalized it to a later or
 			// earlier instant. Use the transition instant after the gap instead.
-			res = firstInstantAfterGap(res, wallTimeKey(time.Date(t.Year(), t.Month(), t.Day(), targetHour, 0, 0, 0, time.UTC)))
+			res = firstInstantAfterGap(res, time.Date(t.Year(), t.Month(), t.Day(), targetHour, 0, 0, 0, time.UTC))
 		}
 		// During a fall-back DST fold, time.Date picks one occurrence of a repeated
 		// local hour; shift by the offset difference if the other occurrence matches t's offset.
