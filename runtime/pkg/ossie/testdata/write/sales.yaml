@@ -134,6 +134,14 @@ datasets:
                 - revenue
                 - revenue_7d
               type: derived
+            - display_name: Country revenue
+              expression: revenue
+              name: country_revenue
+              per:
+                - country
+              requires:
+                - revenue
+              type: derived
           smallest_time_grain: day
       - vendor_name: SNOWFLAKE
         data:

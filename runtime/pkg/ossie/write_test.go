@@ -196,6 +196,8 @@ func exportTestViews() []*MetricsViewExport {
 				},
 			},
 			{Name: "revenue_share_7d", DisplayName: "Share of 7-day revenue", Expression: "revenue / revenue_7d", Type: derived, ReferencedMeasures: []string{"revenue", "revenue_7d"}},
+			// Computed per country whatever the query groups by, which Ossie cannot express.
+			{Name: "country_revenue", DisplayName: "Country revenue", Expression: "revenue", Type: derived, ReferencedMeasures: []string{"revenue"}, PerDimensions: []*runtimev1.MetricsViewSpec_DimensionSelector{{Name: "country"}}},
 			// References a measure that a security policy hides, so it is left out without naming it.
 			{Name: "margin", DisplayName: "Margin", Expression: "revenue - cost", Type: derived, ReferencedMeasures: []string{"revenue", "cost"}},
 		},

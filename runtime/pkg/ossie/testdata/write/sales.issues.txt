@@ -22,6 +22,7 @@ info MAPPED datasets[orders].metrics[revenue] kept: the simple measure maps to a
 warning NOT_PORTABLE datasets[orders].metrics[revenue] kept: `format_preset` has no Ossie counterpart and is kept only in the RILL extension
 info MAPPED datasets[orders].metrics[total_amount] kept: the simple measure maps to a dataset-scoped metric; its expression is engine SQL, written under SNOWFLAKE only
 warning NOT_PORTABLE datasets[orders].nonportable_extensions[RILL].dimensions[tag] kept: the dimension unnests its values into one row per element; Ossie cannot express it with the same values, so it is kept only in the RILL extension
+warning NOT_PORTABLE datasets[orders].nonportable_extensions[RILL].measures[country_revenue] kept: the measure is computed per dimension (`per`); Ossie cannot express it with the same values, so it is kept only in the RILL extension
 warning NOT_PORTABLE datasets[orders].nonportable_extensions[RILL].measures[revenue_7d] kept: the measure is computed over a window; Ossie cannot express it with the same values, so it is kept only in the RILL extension
 warning NOT_PORTABLE datasets[orders].nonportable_extensions[RILL].measures[revenue_share_7d] kept: the measure is derived from measure "revenue_7d", which is not exported as a metric; Ossie cannot express it with the same values, so it is kept only in the RILL extension
 info MAPPED datasets[returns] kept: the metrics view maps to a dataset over returns
