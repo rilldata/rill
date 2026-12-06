@@ -569,11 +569,13 @@ func (w *writer) writePreviewTable(sheet, id string, col, row, width, rows int) 
 		lines = append(lines, line{values: *ds.Totals, index: len(ds.Rows), isTotals: true})
 	}
 	banded := true
+	var cells []cell
 	for i, l := range lines {
+		cells = l.values.cells(cells[:0], len(spans))
 		c := col
 		for j, span := range spans {
 			column := ds.Columns[j]
-			value := cellValue(column, rowValue(l.values, j))
+			value := cellValue(column, cells[j])
 			format := cellFormat(ds, column, l.index)
 			var style int
 			var err error

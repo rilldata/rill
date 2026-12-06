@@ -48,20 +48,6 @@ type cell struct {
 	str     string
 }
 
-// rowValue returns the cell of a row in the given column, or a missing cell when the row is shorter.
-// It walks the row's earlier cells; to read every cell of a row, use dataRow.cells.
-func rowValue(r dataRow, j int) cell {
-	i := 0
-	for ; j > 0 && i < len(r); j-- {
-		i = r.next(i)
-	}
-	if i >= len(r) {
-		return cell{}
-	}
-	c, _ := r.at(i)
-	return c
-}
-
 // cells appends the row's first n cells to dst, with missing cells past the end of the row.
 func (r dataRow) cells(dst []cell, n int) []cell {
 	for i := 0; i < len(r) && n > 0; n-- {

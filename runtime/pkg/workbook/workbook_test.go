@@ -2194,7 +2194,7 @@ func TestUnmarshal(t *testing.T) {
 			require.Len(t, req.dataSheets, sheets)
 			last := req.dataSheets[sheets-1]
 			require.Len(t, last.Rows, MaxCells/sheets/tc.columns)
-			require.Equal(t, 12345.678, rowValue(last.row(len(last.Rows)-1), tc.columns/10).number)
+			require.Equal(t, 12345.678, last.row(len(last.Rows)-1).cells(nil, tc.columns/10+1)[tc.columns/10].number)
 		})
 	}
 }
