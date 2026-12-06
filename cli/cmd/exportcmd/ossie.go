@@ -52,6 +52,10 @@ func OssieCmd(ch *cmdutil.Helper) *cobra.Command {
   # Export one metrics view of a locally running project as Ossie 0.1.1, for Snowflake
   rill export ossie --local --metrics-view orders --ossie-version 0.1.1 -o orders.ossie.yaml`,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			// Stdout only carries the document, so that it can be piped or redirected to a file.
+			// Messages go to stderr, including the error the root command prints when this returns one.
+			ch.Printer.OverrideHumanOutput(cmd.ErrOrStderr())
+
 			format := ossie.FormatYAML
 			if strings.EqualFold(filepath.Ext(output), ".json") {
 				format = ossie.FormatJSON
