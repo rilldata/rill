@@ -16,7 +16,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 	"github.com/rilldata/rill/runtime"
 	"github.com/rilldata/rill/runtime/drivers"
 	"github.com/rilldata/rill/runtime/pkg/httputil"
@@ -99,7 +98,7 @@ func (s *Server) exportWorkbookHandler(w http.ResponseWriter, req *http.Request)
 // it takes a slot once the body is read, so a slow upload holds its caller's place but no slot;
 // and it gives both back before the file is sent, so a slow download holds neither.
 // The body is read under rc's read deadline, so an upload that stalls gives its caller's place back too.
-func (s *Server) renderWorkbook(ctx context.Context, instanceID string, claims *runtime.SecurityClaims, rc *http.ResponseController, body io.Reader) (*runtimev1.CanvasWorkbookExportRequest, *bytes.Buffer, error) {
+func (s *Server) renderWorkbook(ctx context.Context, instanceID string, claims *runtime.SecurityClaims, rc *http.ResponseController, body io.Reader) (*workbook.Request, *bytes.Buffer, error) {
 	caller := workbookExportCaller(claims)
 	if err := s.workbookExports.admit(caller); err != nil {
 		return nil, nil, err
@@ -248,7 +247,7 @@ func workbookExportCaller(claims *runtime.SecurityClaims) string {
 
 // workbookFilename derives a header-safe file name from the workbook title (or the canvas name) plus a timestamp,
 // like the query export downloads.
-func workbookFilename(wb *runtimev1.CanvasWorkbookExportRequest) string {
+func workbookFilename(wb *workbook.Request) string {
 	name := strings.TrimSpace(wb.Meta.GetTitle())
 	if name == "" {
 		name = wb.Canvas
