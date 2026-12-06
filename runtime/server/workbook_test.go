@@ -244,6 +244,54 @@ rows:
 		rec = call(reader, workbookRequest("c1"))
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	})
+
+	t.Run("answers 408 and gives the place back once an upload stalls, but not once the body has arrived", func(t *testing.T) {
+		srv.workbookExports.uploadTimeout = 300 * time.Millisecond
+		defer func() { srv.workbookExports.uploadTimeout = workbookUploadTimeout }()
+		// The deadline is set through the middlewares the route is served with, so it needs a real server.
+		handler, err := srv.HTTPHandler(context.Background(), nil, false)
+		require.NoError(t, err)
+		ts := httptest.NewUnstartedServer(handler)
+		ts.Config.Protocols = new(http.Protocols)
+		ts.Config.Protocols.SetHTTP1(true)
+		ts.Config.Protocols.SetUnencryptedHTTP2(true)
+		ts.Start()
+		defer ts.Close()
+		url := fmt.Sprintf("%s/v1/instances/%s/exports/workbook", ts.URL, instanceID)
+
+		for _, http2 := range []bool{false, true} {
+			protocols := new(http.Protocols)
+			protocols.SetHTTP1(!http2)
+			protocols.SetUnencryptedHTTP2(http2)
+			client := &http.Client{Transport: &http.Transport{Protocols: protocols}}
+
+			// The upload stalls after its first bytes.
+			// It ends after 10 s in case the deadline doesn't, so the export gets a 400 instead.
+			body, upload := io.Pipe()
+			go func() { _, _ = upload.Write([]byte(`{"canvas": "c1"`)) }()
+			time.AfterFunc(10*time.Second, func() { upload.Close() })
+			res, err := client.Post(url, "application/json", body)
+			require.NoError(t, err)
+			msg, err := io.ReadAll(res.Body)
+			require.NoError(t, err)
+			res.Body.Close()
+			upload.Close()
+			require.Equal(t, http.StatusRequestTimeout, res.StatusCode, string(msg))
+			require.Contains(t, string(msg), "the upload took longer than 300ms")
+			require.Empty(t, srv.workbookExports.callers)
+
+			// An export that waits for a slot past the upload's deadline still renders.
+			require.True(t, srv.workbookExports.slots.TryAcquire(maxConcurrentWorkbookExports))
+			time.AfterFunc(time.Second, func() { srv.workbookExports.slots.Release(maxConcurrentWorkbookExports) })
+			res, err = client.Post(url, "application/json", bytes.NewReader(workbookRequest("c1")))
+			require.NoError(t, err)
+			msg, err = io.ReadAll(res.Body)
+			require.NoError(t, err)
+			res.Body.Close()
+			require.Equal(t, http.StatusOK, res.StatusCode, string(msg))
+			require.Equal(t, http2, res.ProtoMajor == 2)
+		}
+	})
 }
 
 // trackedBody is a request body that records whether the handler read it.

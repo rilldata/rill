@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -36,6 +37,8 @@ const (
 	// workbookExportSlotWait is how long an export waits for a slot before the handler answers 503,
 	// so a busy runtime answers quickly rather than once a proxy in front of it gives up.
 	workbookExportSlotWait = 5 * time.Second
+	// workbookUploadTimeout bounds reading an export's body, so an upload that stalls gives its place back.
+	workbookUploadTimeout = 2 * time.Minute
 	// workbookExportTimeout bounds an export once its body is read: the wait for a slot, decoding and rendering.
 	workbookExportTimeout = 2 * time.Minute
 	// statusClientClosedRequest is the status of an export whose client went away (nginx's 499),
@@ -71,7 +74,7 @@ func (s *Server) exportWorkbookHandler(w http.ResponseWriter, req *http.Request)
 		return httputil.Errorf(http.StatusForbidden, "exporting canvases as Excel workbooks is not enabled")
 	}
 
-	wb, buf, err := s.renderWorkbook(ctx, instanceID, claims, http.MaxBytesReader(w, req.Body, maxWorkbookRequestBytes))
+	wb, buf, err := s.renderWorkbook(ctx, instanceID, claims, http.NewResponseController(w), http.MaxBytesReader(w, req.Body, maxWorkbookRequestBytes))
 	if err != nil {
 		if errors.Is(err, errTooManyWorkbookExports) {
 			// A slot is likely to come free within the time an export waits for one.
@@ -94,18 +97,26 @@ func (s *Server) exportWorkbookHandler(w http.ResponseWriter, req *http.Request)
 // The export is admitted before its body is read, so a caller makes the runtime hold one body at a time;
 // it takes a slot once the body is read, so a slow upload holds its caller's place but no slot;
 // and it gives both back before the file is sent, so a slow download holds neither.
-func (s *Server) renderWorkbook(ctx context.Context, instanceID string, claims *runtime.SecurityClaims, body io.Reader) (*workbook.Request, *bytes.Buffer, error) {
+// The body is read under rc's read deadline, so an upload that stalls gives its caller's place back too.
+func (s *Server) renderWorkbook(ctx context.Context, instanceID string, claims *runtime.SecurityClaims, rc *http.ResponseController, body io.Reader) (*workbook.Request, *bytes.Buffer, error) {
 	caller := workbookExportCaller(claims)
 	if err := s.workbookExports.admit(caller); err != nil {
 		return nil, nil, err
 	}
 	defer s.workbookExports.leave(caller)
 
+	// The server sets no read timeout, and the request's context lasts until the client goes away.
+	// net/http lifts the deadline once the body has been read, so it doesn't bound the rest of the export.
+	// A writer that can't set it (such as a test's recorder) reads the body without one.
+	_ = rc.SetReadDeadline(time.Now().Add(s.workbookExports.uploadTimeout))
 	data, err := io.ReadAll(body)
 	if err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
 			return nil, nil, httputil.Errorf(http.StatusRequestEntityTooLarge, "the export is larger than the limit of %d bytes", maxWorkbookRequestBytes)
+		}
+		if errors.Is(err, os.ErrDeadlineExceeded) {
+			return nil, nil, httputil.Errorf(http.StatusRequestTimeout, "the upload took longer than %s", s.workbookExports.uploadTimeout)
 		}
 		return nil, nil, httputil.Errorf(http.StatusBadRequest, "failed to read request: %s", err)
 	}
@@ -155,6 +166,8 @@ type workbookExportLimiter struct {
 	slots *semaphore.Weighted
 	// How long an export waits for a slot (workbookExportSlotWait, shorter in tests).
 	slotWait time.Duration
+	// How long an export's body takes to arrive (workbookUploadTimeout, shorter in tests).
+	uploadTimeout time.Duration
 
 	mu sync.Mutex
 	// The callers with an export admitted (see workbookExportCaller).
@@ -163,9 +176,10 @@ type workbookExportLimiter struct {
 
 func newWorkbookExportLimiter() *workbookExportLimiter {
 	return &workbookExportLimiter{
-		slots:    semaphore.NewWeighted(maxConcurrentWorkbookExports),
-		slotWait: workbookExportSlotWait,
-		callers:  make(map[string]bool),
+		slots:         semaphore.NewWeighted(maxConcurrentWorkbookExports),
+		slotWait:      workbookExportSlotWait,
+		uploadTimeout: workbookUploadTimeout,
+		callers:       make(map[string]bool),
 	}
 }
 
@@ -211,7 +225,7 @@ func workbookExportError(status int, err error) error {
 	case errors.Is(err, context.Canceled):
 		return httputil.Error(statusClientClosedRequest, err)
 	case errors.Is(err, context.DeadlineExceeded):
-		return httputil.Errorf(http.StatusServiceUnavailable, "the export took longer than %s", workbookExportTimeout)
+		return httputil.Errorf(http.StatusServiceUnavailable, "the export took longer than %s. Try exporting fewer tabs at a time", workbookExportTimeout)
 	default:
 		return httputil.Error(status, err)
 	}
