@@ -424,7 +424,7 @@ func (s *Server) createManagedReport(ctx context.Context, proj *database.Project
 		return "", fmt.Errorf("failed to insert virtual file: %w", err)
 	}
 
-	err = s.admin.TriggerParserAndAwaitResource(ctx, depl, name, runtime.ResourceKindReport)
+	err = s.admin.TriggerParserAndAwaitResource(ctx, depl, name, runtime.ResourceKindReport, virtualFilePathForManagedReport(name))
 	if err != nil {
 		return "", fmt.Errorf("failed to reconcile report: %w", err)
 	}
@@ -514,7 +514,7 @@ func (s *Server) EditReport(ctx context.Context, req *adminv1.EditReportRequest)
 		return nil, fmt.Errorf("failed to update virtual file: %w", err)
 	}
 
-	err = s.admin.TriggerParserAndAwaitResource(ctx, depl, req.Name, runtime.ResourceKindReport)
+	err = s.admin.TriggerParserAndAwaitResource(ctx, depl, req.Name, runtime.ResourceKindReport, virtualFilePathForManagedReport(req.Name))
 	if err != nil {
 		return nil, fmt.Errorf("failed to reconcile report: %w", err)
 	}
@@ -661,7 +661,7 @@ func (s *Server) UnsubscribeReport(ctx context.Context, req *adminv1.Unsubscribe
 	if deleted {
 		err = s.admin.TriggerParserAndAwaitResourceDeleted(ctx, depl, req.Name, runtime.ResourceKindReport)
 	} else {
-		err = s.admin.TriggerParserAndAwaitResource(ctx, depl, req.Name, runtime.ResourceKindReport)
+		err = s.admin.TriggerParserAndAwaitResource(ctx, depl, req.Name, runtime.ResourceKindReport, virtualFilePathForManagedReport(req.Name))
 	}
 	if err != nil {
 		return nil, fmt.Errorf("failed to reconcile report: %w", err)

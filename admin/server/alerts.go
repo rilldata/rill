@@ -308,7 +308,7 @@ func (s *Server) createManagedAlert(ctx context.Context, proj *database.Project,
 		return "", fmt.Errorf("failed to insert virtual file: %w", err)
 	}
 
-	err = s.admin.TriggerParserAndAwaitResource(ctx, depl, name, runtime.ResourceKindAlert)
+	err = s.admin.TriggerParserAndAwaitResource(ctx, depl, name, runtime.ResourceKindAlert, virtualFilePathForManagedAlert(name))
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
 			return "", status.Error(codes.DeadlineExceeded, "timed out waiting for alert to be created")
@@ -402,7 +402,7 @@ func (s *Server) EditAlert(ctx context.Context, req *adminv1.EditAlertRequest) (
 		return nil, fmt.Errorf("failed to update virtual file: %w", err)
 	}
 
-	err = s.admin.TriggerParserAndAwaitResource(ctx, depl, req.Name, runtime.ResourceKindAlert)
+	err = s.admin.TriggerParserAndAwaitResource(ctx, depl, req.Name, runtime.ResourceKindAlert, virtualFilePathForManagedAlert(req.Name))
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
 			return nil, status.Error(codes.DeadlineExceeded, "timed out waiting for alert to be updated")
@@ -563,7 +563,7 @@ func (s *Server) UnsubscribeAlert(ctx context.Context, req *adminv1.UnsubscribeA
 	if deleted {
 		err = s.admin.TriggerParserAndAwaitResourceDeleted(ctx, depl, req.Name, runtime.ResourceKindAlert)
 	} else {
-		err = s.admin.TriggerParserAndAwaitResource(ctx, depl, req.Name, runtime.ResourceKindAlert)
+		err = s.admin.TriggerParserAndAwaitResource(ctx, depl, req.Name, runtime.ResourceKindAlert, virtualFilePathForManagedAlert(req.Name))
 	}
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
