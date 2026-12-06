@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"time"
 
 	"github.com/apache/arrow-go/v18/arrow"
@@ -43,7 +44,7 @@ type XLSXConditionalFormat struct {
 
 // ResultToFile writes a result to fw in the given format.
 // headers are lines written above the result in CSV and XLSX files; conditionalFormats only apply to XLSX files.
-// An XLSX file leaves out the formats past MaxXLSXFormatRanges, and logs that it did.
+// An XLSX file leaves out the formats past MaxXLSXFormatRanges, says so in a line above the result, and logs it.
 func ResultToFile(res *drivers.Result, fw io.Writer, format drivers.FileFormat, headers []string, conditionalFormats []XLSXConditionalFormat, logger *zap.Logger) error {
 	switch format {
 	case drivers.FileFormatParquet:
@@ -147,6 +148,20 @@ func writeXLSX(res *drivers.Result, fw io.Writer, headers []string, conditionalF
 	}
 	idx := 1
 
+	// The column runs of each conditional format that fits MaxXLSXFormatRanges,
+	// and the range of the numbers in each column that sets the ends of a color scale or data bar.
+	formatRuns, domainColumns := xlsxFormatRuns(len(res.Schema.Fields), conditionalFormats)
+	if len(formatRuns) < len(conditionalFormats) {
+		logger.Warn("xlsx export: left out conditional formats past the range limit",
+			zap.Int("formats", len(conditionalFormats)),
+			zap.Int("formats_retained", len(formatRuns)),
+			zap.Int("formats_omitted", len(conditionalFormats)-len(formatRuns)),
+			zap.Int("max_ranges", MaxXLSXFormatRanges))
+		// A cell left without its format would look like one that met no rule, so a line above the table says formats were left out.
+		notice := fmt.Sprintf("Formatting omitted: this file has the first %d of %d conditional formats. An Excel export holds at most %d formatted cell ranges.", len(formatRuns), len(conditionalFormats), MaxXLSXFormatRanges)
+		headers = slices.Concat(headers, []string{notice})
+	}
+
 	// Write headers first if they're provided
 	for _, line := range headers {
 		row := []any{line} // Each line is a separate row
@@ -174,9 +189,6 @@ func writeXLSX(res *drivers.Result, fw io.Writer, headers []string, conditionalF
 	idx++
 	firstDataRow := idx
 
-	// The column runs of each conditional format that fits MaxXLSXFormatRanges,
-	// and the range of the numbers in each column that sets the ends of a color scale or data bar.
-	formatRuns, domainColumns := xlsxFormatRuns(len(res.Schema.Fields), conditionalFormats)
 	domains := make([]conditionalformat.Domain, len(res.Schema.Fields))
 
 	vals := make([]any, len(res.Schema.Fields))
@@ -248,13 +260,6 @@ func writeXLSX(res *drivers.Result, fw io.Writer, headers []string, conditionalF
 
 	// The stream writer writes the sheet's conditional formats when it is flushed.
 	if lastDataRow := idx - 1; lastDataRow >= firstDataRow {
-		if len(formatRuns) < len(conditionalFormats) {
-			logger.Warn("xlsx export: left out conditional formats past the range limit",
-				zap.Int("formats", len(conditionalFormats)),
-				zap.Int("formats_retained", len(formatRuns)),
-				zap.Int("formats_omitted", len(conditionalFormats)-len(formatRuns)),
-				zap.Int("max_ranges", MaxXLSXFormatRanges))
-		}
 		for i, runs := range formatRuns {
 			cf := conditionalFormats[i]
 			ranges := make([]string, len(runs))
