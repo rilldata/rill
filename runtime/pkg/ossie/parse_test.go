@@ -124,6 +124,7 @@ metrics:
 	require.Nil(t, doc.Model)
 	require.Equal(t, CodeModelNotSelected, doc.Issues[0].Code)
 	require.Contains(t, doc.Issues[0].Message, "other, sales")
+	require.NotContains(t, doc.Issues[0].Message, "--", "messages must not name CLI flags: project files reach the importer too")
 	doc = Parse([]byte(twoModels), &ParseOptions{Model: "sales"})
 	require.Equal(t, want.Model, doc.Model)
 	require.Equal(t, CodeModelSkipped, doc.Issues[0].Code)

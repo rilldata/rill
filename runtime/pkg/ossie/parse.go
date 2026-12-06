@@ -237,7 +237,7 @@ func (n *normalizer) unwrap(raw map[string]any, selected string) (map[string]any
 			return refuse(CodeModelNotSelected, "the document has no model named %q (models: %s)", selected, strings.Join(names, ", "))
 		}
 	} else if len(models) > 1 {
-		return refuse(CodeModelNotSelected, "the document has %d models (%s); select one with --model", len(models), strings.Join(names, ", "))
+		return refuse(CodeModelNotSelected, "the document has %d models (%s); select one of them by name", len(models), strings.Join(names, ", "))
 	}
 	for i, name := range names {
 		if i != idx {

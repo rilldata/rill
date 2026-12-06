@@ -1,4 +1,4 @@
-warning approximated DIALECT_LABEL_UNRELIABLE (document): 16 expressions are labelled ANSI_SQL, but dbt writes them in the warehouse's dialect; they are used as written. Pass --source-dialect to name the dialect
+warning approximated DIALECT_LABEL_UNRELIABLE (document): 16 expressions are labelled ANSI_SQL, but dbt writes them in the warehouse's dialect; they are used as written; set the source dialect to label them with the warehouse's dialect
 info kept PRODUCER_DETECTED (document): the document looks like the output of dbt's own Ossie export (osi_document.json), so its checks apply
 info kept VERSION_CONVERTED (document): read version 0.1.1 as 0.3.0.dev0: dropped the top-level dialects list, which only enumerated allowed tokens; renamed expression dialects to nonportable_dialects (16); unwrapped the semantic_model array
 warning lost NO_MEASURES datasets[customers]: the dataset has no metrics that could be imported, and a metrics view needs at least one measure, so it is not imported (fields: 2)

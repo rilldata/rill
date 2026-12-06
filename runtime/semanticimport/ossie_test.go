@@ -99,6 +99,11 @@ func TestGolden(t *testing.T) {
 			require.Equal(t, files, again)
 			require.Equal(t, issues, againIssues)
 
+			// Project files reach the importer too, so messages must not name CLI flags.
+			for _, is := range issues {
+				require.NotContains(t, is.Message, " --", is.Path)
+			}
+
 			dir := filepath.Join("testdata", "golden", tc.name)
 			want := map[string][]byte{"issues.txt": []byte(formatIssues(issues))}
 			for _, f := range files {

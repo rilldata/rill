@@ -1,5 +1,5 @@
 info kept MAPPED datasets[sales]: metrics view "sales" over samples.sales.orders
-info approximated TIMESERIES_NOT_SET datasets[sales]: the dataset has several time dimensions (order_date, ship_date, order_month_start), so none is the primary one; pass --timeseries to choose
+info approximated TIMESERIES_NOT_SET datasets[sales]: the dataset has several time dimensions (order_date, ship_date, order_month_start), so none is the primary one unless the timeseries is set
 info kept MAPPED datasets[sales].fields[order_date]: dimension "order_date" with column "order_date" (expression from ANSI_SQL)
 info kept MAPPED datasets[sales].fields[order_month_start]: dimension "order_month_start" with expression (expression from ANSI_SQL)
 info kept MAPPED datasets[sales].fields[order_year]: dimension "order_year" with expression (expression from ANSI_SQL)

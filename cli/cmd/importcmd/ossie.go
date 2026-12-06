@@ -443,12 +443,14 @@ func printOssieReport(ch *cmdutil.Helper, rep *ossieReport, out string, opts *os
 	ch.PrintfBold("Ossie %s document %s%s\n\n", rep.OssieVersion, rep.Document, model)
 
 	shown := 0
+	modelHint := false
 	for i := range rep.Issues {
 		is := &rep.Issues[i]
 		if is.Severity == ossie.SeverityInfo {
 			continue
 		}
 		shown++
+		modelHint = modelHint || is.Code == ossie.CodeModelNotSelected
 		p := is.Path
 		if p == "" {
 			p = "(document)"
@@ -462,6 +464,9 @@ func printOssieReport(ch *cmdutil.Helper, rep *ossieReport, out string, opts *os
 		default:
 			ch.PrintfWarn("%s\n", line)
 		}
+	}
+	if modelHint {
+		ch.Println("  Select a model with --model.")
 	}
 	if shown > 0 {
 		ch.Println()

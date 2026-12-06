@@ -79,7 +79,7 @@ func checkProducer(m *Model, p Producer, relabelled bool) []Issue {
 				Code:     CodeDialectLabelUnreliable,
 				Severity: SeverityWarning,
 				Action:   ActionApproximated,
-				Message:  fmt.Sprintf("%d expressions are labelled ANSI_SQL, but dbt writes them in the warehouse's dialect; they are used as written. Pass --source-dialect to name the dialect", ansi),
+				Message:  fmt.Sprintf("%d expressions are labelled ANSI_SQL, but dbt writes them in the warehouse's dialect; they are used as written; set the source dialect to label them with the warehouse's dialect", ansi),
 			})
 		}
 	}

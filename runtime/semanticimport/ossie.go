@@ -200,7 +200,7 @@ func (c *converter) convert() *Model {
 			Code:     ossie.CodeTimeseriesNotSet,
 			Severity: ossie.SeverityWarning,
 			Action:   ossie.ActionLost,
-			Message:  fmt.Sprintf("--timeseries %q does not name a dimension of any dataset", c.opts.Timeseries),
+			Message:  fmt.Sprintf("the timeseries %q does not name a dimension of any dataset", c.opts.Timeseries),
 		})
 	}
 	c.reportModel()
@@ -299,7 +299,7 @@ func (c *converter) addDataset(src *ossie.Dataset) {
 				Severity: ossie.SeverityInfo,
 				Path:     ds.path,
 				Action:   ossie.ActionLost,
-				Message:  fmt.Sprintf("the RILL extension's connector %q is replaced by --connector %q", conn, c.opts.Connector),
+				Message:  fmt.Sprintf("the RILL extension's connector %q is replaced by the import's connector %q", conn, c.opts.Connector),
 			})
 		} else {
 			view.Connector = conn
@@ -749,7 +749,7 @@ func (c *converter) setTimeseries(ds *dataset) {
 			Severity: ossie.SeverityInfo,
 			Path:     ds.path,
 			Action:   ossie.ActionApproximated,
-			Message:  fmt.Sprintf("the dataset has several time dimensions (%s), so none is the primary one; pass --timeseries to choose", strings.Join(times, ", ")),
+			Message:  fmt.Sprintf("the dataset has several time dimensions (%s), so none is the primary one unless the timeseries is set", strings.Join(times, ", ")),
 		})
 	}
 }

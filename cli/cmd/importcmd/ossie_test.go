@@ -169,6 +169,12 @@ func TestImportOssieExitPolicy(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(out[:strings.LastIndex(out, "}")+1]), &rep))
 	require.True(t, rep.Failed)
 
+	// A document with several models names them, and the CLI says how to select one.
+	code, out = importDoc("version: 0.1.1\nsemantic_model:\n  - name: a\n    datasets: [{name: x, source: x}]\n  - name: b\n    datasets: [{name: y, source: y}]\n")
+	require.Equal(t, 1, code, out)
+	require.Contains(t, out, "the document has 2 models (a, b); select one of them by name")
+	require.Contains(t, out, "Select a model with --model.")
+
 	// A document that cannot be read writes nothing and fails.
 	code, out = importDoc("version: [")
 	require.Equal(t, 1, code, out)
