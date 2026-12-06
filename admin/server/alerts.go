@@ -907,6 +907,7 @@ func setAlertExportYAML(res *alertYAML, opts *adminv1.AlertOptions) error {
 }
 
 // managedAIPromptMaxLength is the maximum length in characters of the prompt of an alert or report created with the "ai" resolver.
+// Keep in sync with AIConditionMaxLength in web-common/src/features/alerts/form-utils.ts.
 const managedAIPromptMaxLength = 10000
 
 // managedResolverProperties checks the data resolver of an alert or report created through the admin service (by the dialogs, the API or the AI),
