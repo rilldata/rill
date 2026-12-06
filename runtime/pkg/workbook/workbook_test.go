@@ -2128,6 +2128,17 @@ func TestUnmarshal(t *testing.T) {
 		})
 	}
 
+	t.Run("error positions", func(t *testing.T) {
+		// Pretty-printed rows and totals keep their line breaks when they're taken out,
+		// so an error after them is reported at the line and column protojson gives.
+		body := []byte("{\n  \"dataSheets\": [{\n    \"rows\": [\n      [1, \"a\"],\n      [2, \"b\"]\n    ],\n    \"totals\": [\n      3\n    ]\n  }],\n  \"canvas\": 1\n}\n")
+		want := protojson.UnmarshalOptions{DiscardUnknown: true}.Unmarshal(body, &runtimev1.CanvasWorkbookExportRequest{})
+		require.Error(t, want)
+		require.Contains(t, want.Error(), "line 11:")
+		_, err := Unmarshal(body)
+		require.EqualError(t, err, "failed to parse request: "+want.Error())
+	})
+
 	t.Run("strings", func(t *testing.T) {
 		// Brackets, commas and colons inside a string, with escaped quotes and backslashes, are text:
 		// counted, this one would be past the cap on objects.

@@ -484,11 +484,10 @@ func (d *decoder) checkCounts() error {
 }
 
 // remainder returns the body with the rows and totals the decoder took out each left as an empty array.
-// It blanks them in place, keeping their line breaks, so protojson's errors give positions in the body.
+// It blanks what is between their brackets in place, keeping the line breaks, so protojson's errors give positions in the body.
 func (d *decoder) remainder() []byte {
 	for _, s := range d.spans {
-		d.body[s.start], d.body[s.start+1] = '[', ']'
-		for i := s.start + 2; i < s.end; i++ {
+		for i := s.start + 1; i < s.end-1; i++ {
 			if d.body[i] != '\n' {
 				d.body[i] = ' '
 			}
