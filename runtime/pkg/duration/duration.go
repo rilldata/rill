@@ -262,7 +262,27 @@ func (d StandardDuration) Truncate(t time.Time, firstDayOfWeek, firstMonthOfYear
 	}
 	if d.Hour != 0 {
 		n := t.Hour() % d.Hour
-		return t.Truncate(time.Hour).Add(-time.Duration(n) * time.Hour)
+		targetHour := t.Hour() - n
+		// Build the boundary from local clock fields: time.Truncate aligns to UTC
+		// hour boundaries, which are not on the hour in zones with a fractional offset.
+		res := time.Date(t.Year(), t.Month(), t.Day(), targetHour, 0, 0, 0, t.Location())
+		if !wallClockEquals(res, t.Year(), t.Month(), t.Day(), targetHour, 0, 0, 0) {
+			// The requested wall time does not exist (it falls inside a
+			// spring-forward gap), so time.Date normalized it to a later or
+			// earlier instant. Use the transition instant after the gap instead.
+			res = firstInstantAfterGap(res, time.Date(t.Year(), t.Month(), t.Day(), targetHour, 0, 0, 0, time.UTC))
+		}
+		// During a fall-back DST fold, time.Date picks one occurrence of a repeated
+		// local hour; shift by the offset difference if the other occurrence matches t's offset.
+		_, tOff := t.Zone()
+		if _, rOff := res.Zone(); tOff != rOff {
+			if cand := res.Add(time.Duration(rOff-tOff) * time.Second); cand.Year() == t.Year() && cand.Month() == t.Month() && cand.Day() == t.Day() && cand.Hour() == targetHour {
+				if _, cOff := cand.Zone(); cOff == tOff {
+					return cand
+				}
+			}
+		}
+		return res
 	}
 	if d.Minute != 0 {
 		n := t.Minute() % d.Minute
@@ -273,6 +293,35 @@ func (d StandardDuration) Truncate(t time.Time, firstDayOfWeek, firstMonthOfYear
 		return t.Truncate(time.Second).Add(-time.Duration(n) * time.Second)
 	}
 	return t
+}
+
+// wallClockEquals reports whether t's wall clock in its location equals the given fields.
+func wallClockEquals(t time.Time, year int, month time.Month, day, hour, minute, sec, nsec int) bool {
+	y, m, d := t.Date()
+	h, mi, s := t.Clock()
+	return y == year && m == month && d == day && h == hour && mi == minute && s == sec && t.Nanosecond() == nsec
+}
+
+// wallTimeKey returns t's wall clock reading in its location as a UTC time, so
+// wall clocks can be compared across DST transitions.
+func wallTimeKey(t time.Time) time.Time {
+	y, m, d := t.Date()
+	h, mi, s := t.Clock()
+	return time.Date(y, m, d, h, mi, s, t.Nanosecond(), time.UTC)
+}
+
+// firstInstantAfterGap returns the DST transition instant for a spring-forward gap
+// when time.Date normalized a nonexistent target wall time to res.
+func firstInstantAfterGap(res, target time.Time) time.Time {
+	start, end := res.ZoneBounds()
+	if wallTimeKey(res).Before(target) {
+		if !end.IsZero() && !wallTimeKey(end).Before(target) {
+			return end
+		}
+	} else if !start.IsZero() && !wallTimeKey(start).Before(target) {
+		return start
+	}
+	return res
 }
 
 func (d StandardDuration) EndTime(t time.Time) time.Time {
