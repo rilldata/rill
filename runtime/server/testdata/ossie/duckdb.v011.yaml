@@ -1,0 +1,56 @@
+version: 0.1.1
+semantic_model:
+  - name: orders_metrics
+    datasets:
+      - name: orders_metrics
+        source: orders
+        description: One row per order.
+        ai_context:
+          instructions: Amounts are in USD.
+        fields:
+          - name: created_at
+            expression:
+              dialects:
+                - dialect: ANSI_SQL
+                  expression: created_at
+            dimension:
+              is_time: true
+          - name: country
+            expression:
+              dialects:
+                - dialect: ANSI_SQL
+                  expression: country
+            dimension: {}
+            custom_extensions:
+              - vendor_name: DBT
+                data: '{"config":{"meta":{"owner":"growth"}}}'
+          - name: ship_date
+            expression:
+              dialects:
+                - dialect: ANSI_SQL
+                  expression: ship_date
+            dimension:
+              is_time: false
+          - name: amount
+            expression:
+              dialects:
+                - dialect: ANSI_SQL
+                  expression: amount
+          - name: cost
+            expression:
+              dialects:
+                - dialect: ANSI_SQL
+                  expression: cost
+          - name: user_id
+            expression:
+              dialects:
+                - dialect: ANSI_SQL
+                  expression: user_id
+          - name: status
+            expression:
+              dialects:
+                - dialect: ANSI_SQL
+                  expression: status
+        custom_extensions:
+          - vendor_name: SNOWFLAKE
+            data: '{"synonyms":["sales orders"]}'

@@ -3295,6 +3295,208 @@ export class GetExploreResponse extends Message$1<GetExploreResponse> {
 }
 
 /**
+ * Request message for RuntimeService.ExportMetricsViewsOssie
+ *
+ * @generated from message rill.runtime.v1.ExportMetricsViewsOssieRequest
+ */
+export class ExportMetricsViewsOssieRequest extends Message$1<ExportMetricsViewsOssieRequest> {
+  /**
+   * @generated from field: string instance_id = 1;
+   */
+  instanceId = "";
+
+  /**
+   * Names of the metrics views to export, each as one dataset of the document.
+   * When empty, every valid metrics view the caller can access is exported.
+   *
+   * @generated from field: repeated string metrics_views = 2;
+   */
+  metricsViews: string[] = [];
+
+  /**
+   * Ossie version of the document: "0.3.0.dev0" (the default) or "0.1.1".
+   *
+   * @generated from field: string ossie_version = 3;
+   */
+  ossieVersion = "";
+
+  /**
+   * Name of the semantic model.
+   * Defaults to the metrics view's name when metrics_views names one metrics view, and to the project's name otherwise.
+   *
+   * @generated from field: string model_name = 4;
+   */
+  modelName = "";
+
+  /**
+   * Encoding of the document: "yaml" (the default) or "json".
+   *
+   * @generated from field: string format = 5;
+   */
+  format = "";
+
+  /**
+   * If true, warnings are reported as errors, including settings that only a Rill extension can carry.
+   *
+   * @generated from field: bool strict = 6;
+   */
+  strict = false;
+
+  constructor(data?: PartialMessage<ExportMetricsViewsOssieRequest>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.ExportMetricsViewsOssieRequest";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "instance_id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "metrics_views", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
+    { no: 3, name: "ossie_version", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 4, name: "model_name", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 5, name: "format", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 6, name: "strict", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): ExportMetricsViewsOssieRequest {
+    return new ExportMetricsViewsOssieRequest().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): ExportMetricsViewsOssieRequest {
+    return new ExportMetricsViewsOssieRequest().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): ExportMetricsViewsOssieRequest {
+    return new ExportMetricsViewsOssieRequest().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: ExportMetricsViewsOssieRequest | PlainMessage<ExportMetricsViewsOssieRequest> | undefined, b: ExportMetricsViewsOssieRequest | PlainMessage<ExportMetricsViewsOssieRequest> | undefined): boolean {
+    return proto3.util.equals(ExportMetricsViewsOssieRequest, a, b);
+  }
+}
+
+/**
+ * Response message for RuntimeService.ExportMetricsViewsOssie
+ *
+ * @generated from message rill.runtime.v1.ExportMetricsViewsOssieResponse
+ */
+export class ExportMetricsViewsOssieResponse extends Message$1<ExportMetricsViewsOssieResponse> {
+  /**
+   * The Ossie document, encoded as requested.
+   *
+   * @generated from field: string document = 1;
+   */
+  document = "";
+
+  /**
+   * What happened to each element of the exported metrics views, sorted by path.
+   * The export is incomplete or not portable when an issue has severity "error".
+   *
+   * @generated from field: repeated rill.runtime.v1.OssieIssue issues = 2;
+   */
+  issues: OssieIssue[] = [];
+
+  constructor(data?: PartialMessage<ExportMetricsViewsOssieResponse>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.ExportMetricsViewsOssieResponse";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "document", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "issues", kind: "message", T: OssieIssue, repeated: true },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): ExportMetricsViewsOssieResponse {
+    return new ExportMetricsViewsOssieResponse().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): ExportMetricsViewsOssieResponse {
+    return new ExportMetricsViewsOssieResponse().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): ExportMetricsViewsOssieResponse {
+    return new ExportMetricsViewsOssieResponse().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: ExportMetricsViewsOssieResponse | PlainMessage<ExportMetricsViewsOssieResponse> | undefined, b: ExportMetricsViewsOssieResponse | PlainMessage<ExportMetricsViewsOssieResponse> | undefined): boolean {
+    return proto3.util.equals(ExportMetricsViewsOssieResponse, a, b);
+  }
+}
+
+/**
+ * One finding about one element of an Apache Ossie (Incubating) document.
+ *
+ * @generated from message rill.runtime.v1.OssieIssue
+ */
+export class OssieIssue extends Message$1<OssieIssue> {
+  /**
+   * Stable code of the finding, such as "NOT_PORTABLE".
+   *
+   * @generated from field: string code = 1;
+   */
+  code = "";
+
+  /**
+   * "info", "warning" or "error".
+   *
+   * @generated from field: string severity = 2;
+   */
+  severity = "";
+
+  /**
+   * Location of the element in the document, such as "datasets[orders].metrics[revenue]".
+   *
+   * @generated from field: string path = 3;
+   */
+  path = "";
+
+  /**
+   * What happened to the element: "kept", "approximated", "lost" or "refused".
+   *
+   * @generated from field: string action = 4;
+   */
+  action = "";
+
+  /**
+   * @generated from field: string message = 5;
+   */
+  message = "";
+
+  constructor(data?: PartialMessage<OssieIssue>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.OssieIssue";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "code", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "severity", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "path", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 4, name: "action", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 5, name: "message", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): OssieIssue {
+    return new OssieIssue().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): OssieIssue {
+    return new OssieIssue().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): OssieIssue {
+    return new OssieIssue().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: OssieIssue | PlainMessage<OssieIssue> | undefined, b: OssieIssue | PlainMessage<OssieIssue> | undefined): boolean {
+    return proto3.util.equals(OssieIssue, a, b);
+  }
+}
+
+/**
  * @generated from message rill.runtime.v1.GetModelPartitionsRequest
  */
 export class GetModelPartitionsRequest extends Message$1<GetModelPartitionsRequest> {

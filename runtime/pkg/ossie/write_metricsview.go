@@ -48,6 +48,9 @@ type ExportOptions struct {
 	WriteOptions
 	// Strict reports warnings as errors, including every setting that only a RILL extension can carry.
 	Strict bool
+	// Issues are issues the caller found while collecting the metrics views, such as metrics views it could not export.
+	// They are reported along with the export's own issues.
+	Issues []Issue
 }
 
 // ExportMetricsViews exports metrics views as an Ossie document: it maps them to a model (see ModelFromMetricsViews) and writes it (see Write).
@@ -63,6 +66,7 @@ func ExportMetricsViews(views []*MetricsViewExport, opts ExportOptions) ([]byte,
 		return nil, nil, err
 	}
 	issues = append(issues, wi...)
+	issues = append(issues, opts.Issues...)
 	// 0.1.1 cannot carry the RILL extension (see toV011), so what NOT_PORTABLE reports as kept there is lost.
 	if opts.Version == Version011 {
 		for i := range issues {
