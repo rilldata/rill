@@ -178,6 +178,7 @@ func TestImportOssieExitPolicy(t *testing.T) {
 	// A document that cannot be read writes nothing and fails.
 	code, out = importDoc("version: [")
 	require.Equal(t, 1, code, out)
+	require.Contains(t, out, "Ossie document shop.ossie.yaml")
 	require.Contains(t, out, "DOCUMENT_UNREADABLE")
 }
 

@@ -440,7 +440,11 @@ func printOssieReport(ch *cmdutil.Helper, rep *ossieReport, out string, opts *os
 	if rep.Model != "" {
 		model = fmt.Sprintf(", model %q", rep.Model)
 	}
-	ch.PrintfBold("Ossie %s document %s%s\n\n", rep.OssieVersion, rep.Document, model)
+	version := ""
+	if rep.OssieVersion != "" {
+		version = " " + rep.OssieVersion
+	}
+	ch.PrintfBold("Ossie%s document %s%s\n\n", version, rep.Document, model)
 
 	shown := 0
 	modelHint := false
