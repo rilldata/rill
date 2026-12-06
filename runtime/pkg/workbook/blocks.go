@@ -542,13 +542,13 @@ func (w *writer) writePreviewTable(sheet, id string, col, row, width, rows int) 
 	dsName := w.dataSheetNames[id]
 	headers := uniqueHeaders(ds.Columns)
 
-	columns, spans := previewColumns(ds, width)
+	spans := previewColumns(ds, width)
 	c := col
-	for k, j := range columns {
-		if err := w.setMergedCell(c, row, spans[k], headers[j], w.styles.previewHeader); err != nil {
+	for j, span := range spans {
+		if err := w.setMergedCell(c, row, span, headers[j], w.styles.previewHeader); err != nil {
 			return err
 		}
-		c += spans[k]
+		c += span
 	}
 	// The totals row keeps one of the preview's rows, before or after the data rows as the dashboard shows it.
 	type line struct {
@@ -571,7 +571,7 @@ func (w *writer) writePreviewTable(sheet, id string, col, row, width, rows int) 
 	banded := true
 	for i, l := range lines {
 		c := col
-		for k, j := range columns {
+		for j, span := range spans {
 			column := ds.Columns[j]
 			value := cellValue(column, rowValue(l.values, j))
 			format := cellFormat(ds, column, l.index)
@@ -585,10 +585,10 @@ func (w *writer) writePreviewTable(sheet, id string, col, row, width, rows int) 
 			if err != nil {
 				return err
 			}
-			if err := w.setMergedCell(c, row+1+i, spans[k], value, style); err != nil {
+			if err := w.setMergedCell(c, row+1+i, span, value, style); err != nil {
 				return err
 			}
-			c += spans[k]
+			c += span
 		}
 		if !l.isTotals {
 			banded = !banded
@@ -607,7 +607,7 @@ func (w *writer) writePreviewTable(sheet, id string, col, row, width, rows int) 
 	}
 	w.previewsWritten++
 	sf := w.sheetFormats(ds)
-	rules := previewRules(sf, len(columns), len(dataRows))
+	rules := previewRules(sf, len(spans), len(dataRows))
 	formatted := rules == 0 || (plan.formatted && plan.dataSheetID == id && plan.rules == rules)
 	if formatted && rules > 0 {
 		if err := w.applyPreviewFormats(sheet, sf, spans, col, firstDataRow, len(dataRows)); err != nil {
@@ -619,7 +619,7 @@ func (w *writer) writePreviewTable(sheet, id string, col, row, width, rows int) 
 	if ds.MoreRows {
 		link = fmt.Sprintf("Data: %s (first %d rows)", dsName, len(ds.Rows))
 	}
-	switch hidden := len(ds.Columns) - len(columns); {
+	switch hidden := len(ds.Columns) - len(spans); {
 	case hidden == 1:
 		link += ", 1 more column"
 	case hidden > 1:
@@ -634,12 +634,12 @@ func (w *writer) writePreviewTable(sheet, id string, col, row, width, rows int) 
 	return w.setLink(sheet, col, linkRow, link, target, "Location")
 }
 
-// previewColumns returns the columns of a data sheet that a preview width grid columns wide shows, with their spans:
-// always the sheet's first ones. A column never spans more than the width,
+// previewColumns returns the spans of the columns of a data sheet that a preview width grid columns wide shows:
+// always the sheet's first ones, so spans[j] is column j's. A column never spans more than the width,
 // so the first one always fits and a preview never overlaps its neighbour.
 // When a number column follows the first one (the label) and wouldn't fit beside it at full span,
 // the label narrows, so a narrow preview still shows a number next to each label.
-func previewColumns(ds *dataSheet, width int) (columns, spans []int) {
+func previewColumns(ds *dataSheet, width int) (spans []int) {
 	used := 0
 	for j, column := range ds.Columns {
 		span := min(previewColumnSpan(column), width)
@@ -651,11 +651,10 @@ func previewColumns(ds *dataSheet, width int) (columns, spans []int) {
 		if used+span > width {
 			break
 		}
-		columns = append(columns, j)
 		spans = append(spans, span)
 		used += span
 	}
-	return columns, spans
+	return spans
 }
 
 // previewDataRows returns the number of the data sheet's rows that a preview of the given rows shows:
@@ -696,10 +695,9 @@ type previewPlan struct {
 func (w *writer) planPreviewFormats() error {
 	plan := func(id string, width, rows int) {
 		ds := w.dataSheets[id]
-		columns, _ := previewColumns(ds, width)
 		w.previewPlans = append(w.previewPlans, previewPlan{
 			dataSheetID: id,
-			rules:       previewRules(w.sheetFormats(ds), len(columns), previewDataRows(ds, rows)),
+			rules:       previewRules(w.sheetFormats(ds), len(previewColumns(ds, width)), previewDataRows(ds, rows)),
 		})
 	}
 	for _, sheet := range w.req.DashboardSheets {
