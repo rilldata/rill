@@ -120,6 +120,15 @@ func TestImportOssieExitPolicy(t *testing.T) {
 	require.Contains(t, string(data), "connector: snowflake")
 	require.Contains(t, string(data), "name: warehouse_revenue")
 
+	// Connectors declared in rill.yaml are found like connector files.
+	require.NoError(t, os.WriteFile(filepath.Join(project, "rill.yaml"), []byte("compiler: rillv1\nconnectors:\n  - type: snowflake\n    name: warehouse\n"), 0o644))
+	code, out = importDoc(snowflakeOnly, "--connector", "warehouse")
+	require.Equal(t, 0, code, out)
+	data, err = os.ReadFile(filepath.Join(project, "metrics", "ossie", "shop", "orders.yaml"))
+	require.NoError(t, err)
+	require.Contains(t, string(data), "connector: warehouse")
+	require.Contains(t, string(data), "name: warehouse_revenue")
+
 	// A name conflict is an approximation, which fails only with --strict.
 	conflict := strings.Replace(shopDocument, "      - name: amount", "      - name: Region\n        expression: {sql: region}\n        dimension: {}\n      - name: amount", 1)
 	code, out = importDoc(conflict)

@@ -352,7 +352,13 @@ func connectorDrivers(ctx context.Context, projectDir string) (func(string) (str
 	if err != nil {
 		return nil, "", fmt.Errorf("failed to parse the project: %w", err)
 	}
+	// Connectors are declared in rill.yaml or in connector files; files take precedence, as in the runtime.
 	defined := make(map[string]string)
+	if p.RillYAML != nil {
+		for _, c := range p.RillYAML.Connectors {
+			defined[c.Name] = c.Type
+		}
+	}
 	for n, r := range p.Resources {
 		if n.Kind == parser.ResourceKindConnector && r.ConnectorSpec != nil {
 			defined[n.Name] = r.ConnectorSpec.Driver
