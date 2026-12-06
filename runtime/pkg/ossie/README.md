@@ -19,13 +19,15 @@ Shared foundation, used by import and export:
 
 Import (`rill import ossie`):
 
-- `parse*.go`: reading YAML or JSON documents of any supported version and normalizing them into `Model`, with size limits and producer detection.
+- `parse.go`: `Parse` reads YAML or JSON documents of any supported version (0.1.x, 0.2.0.dev0, 0.3.x) and normalizes them into `Model`, with size limits.
+- `parse_producer.go`: detects the producer (dbt's own export, the dbt converter) and flags its known defects.
+- `sqltoken.go`: a minimal quote-aware SQL lexer (`Tokenize`) and `SplitSource`, which only accepts plain table references.
 
 Export (`rill export ossie`):
 
-- `write*.go`: encoding `Model` as `0.3.0.dev0` or `0.1.1` documents.
+- `write*.go`: encoding `Model` as `0.3.0.dev0` or `0.1.1` documents, and mapping Rill metrics views to it.
 
-The conversion between Ossie and Rill metrics views lives elsewhere: import in `runtime/semanticimport`, export next to the runtime API that serves it.
+The import conversion from Ossie to Rill metrics views lives in `runtime/semanticimport`.
 
 ## Issues
 

@@ -47,6 +47,10 @@ type Code string
 
 // Document-level codes.
 const (
+	// CodeDocumentUnreadable: the document is not a YAML or JSON object, or does not have the shape of a semantic model.
+	CodeDocumentUnreadable Code = "DOCUMENT_UNREADABLE"
+	// CodeNotSemanticModel: the document is an Ossie ontology or mapping document, not a semantic model.
+	CodeNotSemanticModel Code = "NOT_A_SEMANTIC_MODEL"
 	// CodeSchemaViolation: the document does not conform to the Ossie JSON schema.
 	CodeSchemaViolation Code = "SCHEMA_VIOLATION"
 	// CodeVersionUnsupported: the document declares a version the reader does not support.
@@ -61,6 +65,18 @@ const (
 	CodeModelSkipped Code = "MODEL_SKIPPED"
 	// CodeUnknownProperty: a property is not part of the document's spec version.
 	CodeUnknownProperty Code = "UNKNOWN_PROPERTY"
+	// CodeProducerDetected: the tool that produced the document was recognized, and its checks apply.
+	CodeProducerDetected Code = "PRODUCER_DETECTED"
+)
+
+// Producer check codes. They flag known defects in the output of specific producers.
+const (
+	// CodeDialectLabelUnreliable: expressions are labelled ANSI_SQL by a producer that labels all warehouse SQL that way.
+	CodeDialectLabelUnreliable Code = "DIALECT_LABEL_UNRELIABLE"
+	// CodeFanoutRelationship: a relationship joins on columns that are not a key of its `to` dataset, so following it duplicates rows.
+	CodeFanoutRelationship Code = "FANOUT_RELATIONSHIP"
+	// CodeUnguardedDivision: a metric divides without guarding against a zero denominator (no NULLIF).
+	CodeUnguardedDivision Code = "UNGUARDED_DIVISION"
 )
 
 // Element-level codes.
@@ -83,6 +99,8 @@ const (
 	CodeNameConflict Code = "NAME_CONFLICT"
 	// CodeMetadataNotApplied: descriptive metadata has no counterpart in the target.
 	CodeMetadataNotApplied Code = "METADATA_NOT_APPLIED"
+	// CodeExtensionUnreadable: an extension's data cannot be read.
+	CodeExtensionUnreadable Code = "EXTENSION_UNREADABLE"
 	// CodeExtensionPreserved: a foreign nonportable extension is carried along without being interpreted.
 	CodeExtensionPreserved Code = "EXTENSION_PRESERVED"
 	// CodeNotPortable: a setting has no portable Ossie counterpart and is only kept in a vendor extension.
