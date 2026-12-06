@@ -3,7 +3,6 @@ import { mergeFilters } from "@rilldata/web-common/features/dashboards/pivot/piv
 import { memoizeMetricsStore } from "@rilldata/web-common/features/dashboards/state-managers/memoize-metrics-store";
 import type { StateManagers } from "@rilldata/web-common/features/dashboards/state-managers/state-managers";
 import { createAndExpression } from "@rilldata/web-common/features/dashboards/stores/filter-utils";
-import type { TimeRangeString } from "@rilldata/web-common/lib/time/types";
 import type {
   V1MetricsViewAggregationMeasure,
   V1MetricsViewAggregationResponse,
@@ -25,6 +24,7 @@ import {
   createPivotDataCache,
   getCachedExpandedTable,
   getPivotSkeletonForPage,
+  getRowsForMeasureRows,
   syncPivotCacheToConfig,
   updatePivotDataCache,
 } from "./pivot-data-assembly";
@@ -41,6 +41,7 @@ import {
   sliceColumnAxesDataForDef,
 } from "./pivot-infinite-scroll";
 import {
+  concatAggregationQueries,
   createPivotAggregationRowQuery,
   getAxisForDimensions,
   getAxisQueryForMeasureTotals,
@@ -195,7 +196,10 @@ export function createPivotDataStore(
     }
     return derived(pivotData, (state) => ({
       ...state,
-      data: toMeasureRows(config, state.data ?? []),
+      data: toMeasureRows(
+        config,
+        getRowsForMeasureRows(cache, config.measureNames, state.data ?? []),
+      ),
     }));
   });
 
@@ -470,7 +474,16 @@ function createCellDataStage(
       totalsRowData,
     );
 
-    columnDef = getColumnDefForPivot(config, slicedColumns.axes, totalsRowData);
+    // With measures on rows the table renders the value-slot columns the
+    // pages hold, and no other combination of their values
+    const columnDefTotals = slicedColumns.columnKeys
+      ? Object.fromEntries(slicedColumns.columnKeys.map((key) => [key, null]))
+      : totalsRowData;
+    columnDef = getColumnDefForPivot(
+      config,
+      slicedColumns.axes,
+      columnDefTotals,
+    );
 
     // Capped column queries leave columns out even when every column they
     // returned is shown, as when a time dimension has more buckets than the
@@ -721,6 +734,7 @@ function createExpandedRowsStage(
         columnTruncation,
         configKey: plan.configKey,
         data,
+        measureNames: config.measureNames,
         rowPage: plan.rowPage,
         totalColumns,
       });
@@ -799,7 +813,7 @@ export function createTableCellQuery(
     measureBody.push(...getUriMeasuresForDimensions(rowDimensionNames, config));
   }
 
-  const { filters: filterForInitialTable, timeFilters } =
+  const { filters: filterForInitialTable, queryTimeFilters } =
     getFilterForPivotTable(
       config,
       columnDimensionAxesData,
@@ -807,8 +821,6 @@ export function createTableCellQuery(
       rowDimensionValues,
       anchorDimension,
     );
-
-  const timeRange: TimeRangeString = getTimeForQuery(time, timeFilters);
 
   const mergedFilter =
     mergeFilters(filterForInitialTable, whereFilter) ?? createAndExpression([]);
@@ -845,16 +857,20 @@ export function createTableCellQuery(
     ];
   }
 
-  return createPivotAggregationRowQuery(
-    ctx,
-    config,
-    measureBody,
-    dimensionBody,
-    mergedFilter,
-    sortBy,
-    limit,
-    offset,
-    timeRange,
+  return concatAggregationQueries(
+    queryTimeFilters.map((timeFilters) =>
+      createPivotAggregationRowQuery(
+        ctx,
+        config,
+        measureBody,
+        dimensionBody,
+        mergedFilter,
+        sortBy,
+        limit,
+        offset,
+        getTimeForQuery(time, timeFilters),
+      ),
+    ),
   );
 }
 

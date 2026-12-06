@@ -16,6 +16,8 @@ import {
 } from "@rilldata/web-common/runtime-client";
 import {
   type CreateQueryResult,
+  type QueryObserverResult,
+  type QueryObserverSuccessResult,
   keepPreviousData,
 } from "@tanstack/svelte-query";
 import { type Readable, derived, readable } from "svelte/store";
@@ -117,6 +119,51 @@ export function createPivotAggregationRowQuery(
         ctx.queryClient,
       ).subscribe(set),
   );
+}
+
+type AggregationResult = QueryObserverResult<
+  V1MetricsViewAggregationResponse,
+  ConnectError
+>;
+
+function isSettled(
+  result: AggregationResult,
+): result is QueryObserverSuccessResult<
+  V1MetricsViewAggregationResponse,
+  ConnectError
+> {
+  // Both are read: a query store notifies only of changes to what was read
+  const { status, isFetching } = result;
+  return status === "success" && !isFetching;
+}
+
+/**
+ * Concatenates the rows of aggregation queries, in query order. Until every
+ * query has settled, it gives the first that failed, or else one that loads.
+ */
+export function concatAggregationQueries(
+  queries: CreateQueryResult<V1MetricsViewAggregationResponse, ConnectError>[],
+): CreateQueryResult<V1MetricsViewAggregationResponse, ConnectError> {
+  if (queries.length === 1) return queries[0];
+  return derived(queries, (results) => {
+    // Check every query, not only up to the first unsettled one, so that
+    // each one notifies of its next change
+    const settled = results.filter(isSettled);
+    if (settled.length === results.length) {
+      return {
+        ...settled[0],
+        data: {
+          ...settled[0].data,
+          data: settled.flatMap((result) => result.data.data ?? []),
+        },
+      };
+    }
+    return (
+      results.find((result) => result.status === "error") ??
+      results.find((result) => !isSettled(result)) ??
+      results[0]
+    );
+  });
 }
 
 /***
