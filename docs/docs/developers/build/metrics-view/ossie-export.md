@@ -68,7 +68,10 @@ nonportable_extensions:
           unnest: true
 ```
 
-`rill import ossie` reads the RILL extension back. Annotations and rollups are not applied on import yet.
+`rill import ossie` reads the RILL extension back, so exporting a metrics view and importing the document again gives the same dimensions and measures. Two things change on the way:
+
+- Derived measures come back after the simple measures, because Ossie lists them separately as model metrics.
+- Annotations and rollups are not applied on import yet.
 
 ### What is never exported
 
