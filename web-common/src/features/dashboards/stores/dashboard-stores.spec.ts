@@ -440,14 +440,14 @@ describe("pivot field reducers", () => {
   });
 
   it("switching to a flat table keeps a field in both zones once", () => {
-    // The columns a nest to flat switch builds: column dimensions, then row
-    // dimensions, then measures. A dimension in both zones appears twice.
-    metricsExplorerStore.setPivotTableMode(
+    // The flat columns are the column dimensions, then the row dimensions,
+    // then the measures, so a dimension in both zones would appear twice
+    metricsExplorerStore.createPivot(
       AD_BIDS_EXPLORE_NAME,
-      "flat",
-      [],
-      [dim("publisher"), dim("publisher"), measure("impressions")],
+      [dim("publisher")],
+      [dim("publisher"), measure("impressions")],
     );
+    metricsExplorerStore.setPivotFlat(AD_BIDS_EXPLORE_NAME, true);
     expect(pivot().tableMode).toEqual("flat");
     expect(pivot().columns).toEqual([dim("publisher"), measure("impressions")]);
   });

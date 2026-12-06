@@ -45,7 +45,6 @@ import {
   PivotChipType,
   type PivotChipData,
   type PivotMeasureFormatting,
-  type PivotTableMode,
   type PivotTimeColumnOrder,
   type PivotTotalsRowPosition,
 } from "../pivot/types";
@@ -839,26 +838,6 @@ const metricsViewReducers = {
       exploreState.pivot = {
         ...pivot,
         tableMode: flat ? "flat" : "nest",
-        rows: dedupePivotChips(rows),
-        columns: dedupePivotChips(columns),
-        sorting: [],
-        expanded: {},
-        expandLevel: undefined,
-        activeCell: null,
-      };
-    });
-  },
-
-  setPivotTableMode(
-    name: string,
-    tableMode: PivotTableMode,
-    rows: PivotChipData[],
-    columns: PivotChipData[],
-  ) {
-    updateMetricsExplorerByName(name, (exploreState) => {
-      exploreState.pivot = {
-        ...exploreState.pivot,
-        tableMode,
         rows: dedupePivotChips(rows),
         columns: dedupePivotChips(columns),
         sorting: [],
