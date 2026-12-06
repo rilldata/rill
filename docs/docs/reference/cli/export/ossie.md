@@ -1,0 +1,63 @@
+---
+note: GENERATED. DO NOT EDIT.
+title: rill export ossie
+---
+## rill export ossie
+
+Export metrics views as an Ossie semantic model (preview)
+
+### Synopsis
+
+Export metrics views as an Apache Ossie (Incubating) semantic model document (preview).
+
+Each metrics view becomes one dataset of the document.
+Settings that Ossie cannot express are kept in a versioned RILL extension, and security policies are never exported.
+Every export is validated against the Ossie schema of the requested version.
+
+The command reports what it could not map exactly and exits with an error if anything is reported as an error.
+Use --strict to treat warnings as errors, and --report to save the full report as JSON.
+
+
+```
+rill export ossie [<project>] [flags]
+```
+
+### Examples
+
+```
+  # Export every metrics view of a Rill Cloud project
+  rill export ossie my-project -o sales.ossie.yaml
+
+  # Export one metrics view of a locally running project as Ossie 0.1.1, for Snowflake
+  rill export ossie --local --metrics-view orders --ossie-version 0.1.1 -o orders.ossie.yaml
+```
+
+### Flags
+
+```
+      --branch string          Target deployment by Git branch (default: primary deployment)
+      --local                  Target local runtime instead of Rill Cloud
+      --metrics-view strings   Metrics view to export; repeat for several (default: all valid metrics views)
+      --name string            Name of the semantic model (default: the metrics view's name when --metrics-view names one, the project's name otherwise)
+      --org string             Organization Name
+      --ossie-version string   Ossie version of the document: 0.3.0.dev0 or 0.1.1 (default "0.3.0.dev0")
+  -o, --output string          File to write the document to, as JSON if it ends in .json (default: YAML on stdout)
+      --path string            Project directory (default ".")
+      --project string         Project name
+      --report string          File to write the full issue report to, as JSON
+      --strict                 Treat warnings as errors, including settings that only the RILL extension can carry
+```
+
+### Global flags
+
+```
+      --api-token string   Token for authenticating with the cloud API
+      --format string      Output format (options: "human", "json", "csv") (default "human")
+  -h, --help               Print usage
+      --interactive        Prompt for missing required parameters (default true)
+```
+
+### SEE ALSO
+
+* [rill export](export.md)	 - Export project resources in other formats
+
