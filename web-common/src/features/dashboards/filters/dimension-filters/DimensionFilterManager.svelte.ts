@@ -62,6 +62,8 @@ export class DimensionFilterManager {
    * `commit` narrows any other state to that, so every way of changing the filter respects it:
    * picking a value from a chart, leaderboard or table replaces the current one,
    * and a URL or bookmark with several values keeps the last one.
+   * A filter that excludes values, from a URL or bookmark for example, is dropped:
+   * including the excluded value instead would show the opposite.
    */
   public isSingleSelect() {
     return Boolean(this.yamlConfigProvider?.isSingleSelectFilter(this.name));
@@ -267,13 +269,14 @@ export class DimensionFilterManager {
   }
 
   /**
-   * Narrows a single-select filter the config arrived for after it was parsed, and reports the change.
+   * Narrows a single-select filter the config arrived for after it was parsed.
+   * The viewer didn't change the filter, so this reports nothing; it returns whether the filter changed,
+   * and the caller writes the narrowed filter in place of the one in the url.
    */
   public enforceSingleSelect() {
-    if (!this.isSingleSelect() || this.holdsSingleValue()) return;
-    // This happens when the dashboard config loads, so keep it quiet.
-    this.oldMode = DimensionFilterMode.Select;
-    this.commit();
+    if (!this.isSingleSelect() || this.holdsSingleValue()) return false;
+    this.commit(false);
+    return true;
   }
 
   private holdsSingleValue() {
@@ -290,7 +293,8 @@ export class DimensionFilterManager {
       // The value picked last wins: click to filter appends the clicked value.
       this.rawExpr = undefined;
       this.mode = DimensionFilterMode.Select;
-      this.selectedValues = this.selectedValues.slice(-1);
+      // An exclude is dropped. See `isSingleSelect`.
+      this.selectedValues = this.exclude ? [] : this.selectedValues.slice(-1);
       this.inputText = "";
       this.exclude = false;
     }

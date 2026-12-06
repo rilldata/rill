@@ -76,7 +76,8 @@ const publisher: ControlDraft = {
   name: "",
 };
 
-function open(initial?: ControlDraft) {
+// `singleSelect` lists every dimension under the canvas's `filters.single_select`.
+function open(initial?: ControlDraft, { singleSelect = false } = {}) {
   // The chart as the canvas shows it, with the container's filter set to Acme.
   const bars = {
     pathInYAML: [...BARS, "bar_chart"],
@@ -102,7 +103,10 @@ function open(initial?: ControlDraft) {
   };
   const canvas = {
     dashboardProvider: {
-      yamlConfigProvider: { timeRanges: [], isSingleSelectFilter: () => false },
+      yamlConfigProvider: {
+        timeRanges: [],
+        isSingleSelectFilter: () => singleSelect,
+      },
       metricsViewsProvider: {
         largestMinTimeGrain: V1TimeGrain.TIME_GRAIN_DAY,
         availableTimeGrains: [],
@@ -192,5 +196,34 @@ describe("ControlDialog", () => {
       kind: "time_range",
       options: ["7D", "30D", "3M", "12M"],
     });
+  });
+
+  it("drops the defaults an exclude control holds once its dimension is single-select, instead of including them", async () => {
+    // A control saved before its dimension became single-select.
+    const onSave = open(
+      { ...publisher, exclude: true },
+      { singleSelect: true },
+    );
+    const save = screen.getByRole("button", { name: "Save control" });
+    await fireEvent.click(save);
+    expect(onSave).toHaveBeenLastCalledWith(
+      { ...publisher, default: [], multiple: false, exclude: false },
+      STORY.path,
+      expect.anything(),
+    );
+
+    // A value the builder picks is included.
+    await fireEvent.keyDown(screen.getByLabelText(/^Default/), {
+      key: "Enter",
+    });
+    await fireEvent.click(
+      await screen.findByRole("menuitemcheckbox", { name: "Disney" }),
+    );
+    await fireEvent.click(save);
+    expect(onSave).toHaveBeenLastCalledWith(
+      { ...publisher, default: ["Disney"], multiple: false, exclude: false },
+      STORY.path,
+      expect.anything(),
+    );
   });
 });

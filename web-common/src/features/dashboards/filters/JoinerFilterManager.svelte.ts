@@ -306,9 +306,16 @@ export class JoinerFilterManager {
       });
   }
 
-  /** Narrows the filters that became single-select after the param was parsed. */
+  /**
+   * Narrows the filters that became single-select after the param was parsed.
+   * Returns whether any of them changed. See `DimensionFilterManager.enforceSingleSelect`.
+   */
   public enforceSingleSelectFilters() {
-    this.managers.dimensionManagers.forEach((dfm) => dfm.enforceSingleSelect());
+    let changed = false;
+    for (const dfm of this.managers.dimensionManagers) {
+      if (dfm.enforceSingleSelect()) changed = true;
+    }
+    return changed;
   }
 
   public removeEmptyManagers() {
