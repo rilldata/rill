@@ -65,6 +65,40 @@ describe("getTableNameFromFromClause", () => {
     ).toBe("Sales");
   });
 
+  it("unescapes doubled backticks and brackets inside a quoted table name", () => {
+    const quotedSchema = {
+      "Sales`2026": ["a"],
+      "Sales]2026": ["b"],
+    };
+    expect(
+      getTableNameFromFromClause("SELECT * FROM `Sales``2026`", quotedSchema),
+    ).toBe("Sales`2026");
+    expect(
+      getTableNameFromFromClause("SELECT * FROM [Sales]]2026]", quotedSchema),
+    ).toBe("Sales]2026");
+  });
+
+  it("finds the table name in a parenthesized SELECT", () => {
+    expect(
+      getTableNameFromFromClause('(SELECT * FROM "my_table")', schema),
+    ).toBe("my_table");
+    expect(getTableNameFromFromClause("(SELECT * FROM my_table)", schema)).toBe(
+      "my_table",
+    );
+    expect(
+      getTableNameFromFromClause("((SELECT * FROM `my_table`))", schema),
+    ).toBe("my_table");
+    expect(
+      getTableNameFromFromClause("(SELECT * FROM [My Table])", schema),
+    ).toBe("My Table");
+    expect(
+      getTableNameFromFromClause(
+        '(SELECT EXTRACT(YEAR FROM "timestamp") FROM "my_table")',
+        schema,
+      ),
+    ).toBe("my_table");
+  });
+
   it("ignores FROM inside expressions, comments, and string literals", () => {
     expect(
       getTableNameFromFromClause(
