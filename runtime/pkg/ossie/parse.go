@@ -156,6 +156,10 @@ func Parse(data []byte, opts *ParseOptions) *Document {
 	}
 	var m Model
 	if err := json.Unmarshal(buf, &m); err != nil {
+		// The schema violations already say why the document has the wrong shape; the decoder's error would only repeat them in Go terms.
+		if len(schemaIssues) > 0 {
+			return doc
+		}
 		return fatal(CodeDocumentUnreadable, "the document does not have the shape of a semantic model: %v", err)
 	}
 	doc.Model = &m

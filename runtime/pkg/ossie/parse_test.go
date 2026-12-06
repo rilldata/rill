@@ -151,7 +151,8 @@ func TestParseRefusals(t *testing.T) {
 		{"not yaml", "version: [", CodeDocumentUnreadable},
 		{"not an object", "- a\n- b", CodeDocumentUnreadable},
 		{"duplicate keys", `{"version": "0.3.0.dev0", "name": "a", "name": "b", "datasets": []}`, CodeDocumentUnreadable},
-		{"wrong shape", `{version: 0.3.0.dev0, name: m, datasets: {orders: x}}`, CodeDocumentUnreadable},
+		{"wrong shape", `{version: 0.3.0.dev0, name: m, datasets: {orders: x}}`, CodeSchemaViolation},
+		{"wrong expression shape", `{version: 0.3.0.dev0, name: m, datasets: [{name: d, source: d, fields: [{name: f, expression: x}]}]}`, CodeSchemaViolation},
 		{"long name", `{version: 0.3.0.dev0, name: ` + strings.Repeat("n", 300) + `, datasets: [{name: d, source: d}]}`, CodeLimitExceeded},
 		{"model not found", `{version: 0.3.0.dev0, name: m, datasets: [{name: d, source: d}]}`, CodeModelNotSelected},
 	}
@@ -165,6 +166,12 @@ func TestParseRefusals(t *testing.T) {
 			require.Nil(t, doc.Model)
 			require.NotEmpty(t, doc.Issues)
 			require.Equal(t, tt.code, doc.Issues[len(doc.Issues)-1].Code, "%+v", doc.Issues)
+			if tt.code == CodeSchemaViolation {
+				// The schema violations explain a document of the wrong shape; no decoder error repeats them.
+				for _, is := range doc.Issues {
+					require.NotEqual(t, CodeDocumentUnreadable, is.Code, is.Message)
+				}
+			}
 		})
 	}
 
