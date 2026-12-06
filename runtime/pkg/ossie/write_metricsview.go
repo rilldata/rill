@@ -63,12 +63,24 @@ func ExportMetricsViews(views []*MetricsViewExport, opts ExportOptions) ([]byte,
 		return nil, nil, err
 	}
 	issues = append(issues, wi...)
+	// 0.1.1 cannot carry the RILL extension (see toV011), so what NOT_PORTABLE reports as kept there is lost.
+	if opts.Version == Version011 {
+		for i := range issues {
+			if issues[i].Code == CodeNotPortable && issues[i].Action == ActionKept {
+				issues[i].Action = ActionLost
+				issues[i].Message = strings.Replace(issues[i].Message, keptInRillExtension, "is lost: 0.1.1 cannot carry the RILL extension", 1)
+			}
+		}
+	}
 	if opts.Strict {
 		promoteWarnings(issues)
 	}
 	SortIssues(issues)
 	return data, issues, nil
 }
+
+// keptInRillExtension ends the message of every CodeNotPortable issue whose setting goes into a RILL extension.
+const keptInRillExtension = "is kept only in the RILL extension"
 
 // ModelFromMetricsViews maps metrics views to an Ossie model of SpecVersion, with one dataset per metrics view.
 //
@@ -572,7 +584,7 @@ func (x *viewExporter) exportViewSettings() {
 	// The display name only changes presentation, so it is not worth failing a strict export over.
 	if spec.DisplayName != "" {
 		x.rill["display_name"] = spec.DisplayName
-		x.issues = append(x.issues, Issue{Code: CodeNotPortable, Severity: SeverityInfo, Path: path, Action: ActionKept, Message: "datasets have no display name, so `display_name` is kept only in the RILL extension"})
+		x.issues = append(x.issues, Issue{Code: CodeNotPortable, Severity: SeverityInfo, Path: path, Action: ActionKept, Message: "datasets have no display name, so `display_name` " + keptInRillExtension})
 	}
 	if spec.Connector != "" && spec.Connector != x.v.DefaultConnector {
 		x.setting(x.rill, path, "connector", spec.Connector)
@@ -697,13 +709,13 @@ func (x *viewExporter) rillElement(list, name string, def map[string]any, reason
 	items, _ := x.rill[list].([]any)
 	x.rill[list] = append(items, def)
 	path := DatasetPath(x.v.Name) + ".nonportable_extensions[" + VendorRill + "]." + list + "[" + name + "]"
-	x.issues = append(x.issues, Issue{Code: CodeNotPortable, Severity: SeverityWarning, Path: path, Action: ActionKept, Message: fmt.Sprintf("the %s %s; Ossie cannot express it with the same values, so it is kept only in the RILL extension", strings.TrimSuffix(list, "s"), reason)})
+	x.issues = append(x.issues, Issue{Code: CodeNotPortable, Severity: SeverityWarning, Path: path, Action: ActionKept, Message: fmt.Sprintf("the %s %s; Ossie cannot express it with the same values, so it %s", strings.TrimSuffix(list, "s"), reason, keptInRillExtension)})
 }
 
 // setting records a Rill-only setting in an element's RILL extension data and reports it as not portable.
 func (x *viewExporter) setting(data map[string]any, path, key string, val any) {
 	data[key] = val
-	x.issues = append(x.issues, Issue{Code: CodeNotPortable, Severity: SeverityWarning, Path: path, Action: ActionKept, Message: fmt.Sprintf("`%s` has no Ossie counterpart and is kept only in the RILL extension", key)})
+	x.issues = append(x.issues, Issue{Code: CodeNotPortable, Severity: SeverityWarning, Path: path, Action: ActionKept, Message: fmt.Sprintf("`%s` has no Ossie counterpart and %s", key, keptInRillExtension)})
 }
 
 // extensions returns an element's nonportable extensions: its RILL extension, if it has data,

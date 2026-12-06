@@ -2,10 +2,10 @@ info EXTENSION_PRESERVED  kept: the SNOWFLAKE extension of the source document's
 info EXTENSION_PRESERVED datasets[orders] kept: the SNOWFLAKE extension of the source document is exported again unchanged
 info MAPPED datasets[orders] kept: the metrics view maps to a dataset over ANALYTICS.PUBLIC.ORDERS
 warning NOT_IN_VERSION datasets[orders] lost: the RILL extension is left out: 0.1.1 only allows the vendors COMMON, SNOWFLAKE, SALESFORCE, DBT, DATABRICKS, GOODDATA
-warning NOT_PORTABLE datasets[orders] kept: `connector` has no Ossie counterpart and is kept only in the RILL extension
-warning NOT_PORTABLE datasets[orders] kept: `first_day_of_week` has no Ossie counterpart and is kept only in the RILL extension
-warning NOT_PORTABLE datasets[orders] kept: `smallest_time_grain` has no Ossie counterpart and is kept only in the RILL extension
-info NOT_PORTABLE datasets[orders] kept: datasets have no display name, so `display_name` is kept only in the RILL extension
+warning NOT_PORTABLE datasets[orders] lost: `connector` has no Ossie counterpart and is lost: 0.1.1 cannot carry the RILL extension
+warning NOT_PORTABLE datasets[orders] lost: `first_day_of_week` has no Ossie counterpart and is lost: 0.1.1 cannot carry the RILL extension
+warning NOT_PORTABLE datasets[orders] lost: `smallest_time_grain` has no Ossie counterpart and is lost: 0.1.1 cannot carry the RILL extension
+info NOT_PORTABLE datasets[orders] lost: datasets have no display name, so `display_name` is lost: 0.1.1 cannot carry the RILL extension
 info SECURITY_NOT_EXPORTED datasets[orders] lost: the metrics view's security policy is not exported; attach one to the importing project
 warning SETTING_NOT_EXPORTED datasets[orders] lost: `query_attributes` are not exported: they are templated with the querying user's attributes and can act as access policies
 info NOT_IN_VERSION datasets[orders].fields[AMOUNT__column] kept: 0.1.1 metrics cannot read source columns directly, so column "AMOUNT" is declared as a field without a dimension
@@ -22,7 +22,7 @@ info NOT_IN_VERSION datasets[orders].fields[order_date] lost: 0.1.1 has no `disp
 info MAPPED datasets[orders].fields[region] kept: the dimension maps to a field; its expression is engine SQL, written under SNOWFLAKE only
 info NOT_IN_VERSION datasets[orders].fields[region] lost: 0.1.1 has no `display_name` or `datatype`, so they are left out
 warning NOT_IN_VERSION datasets[orders].fields[region] lost: the RILL extension is left out: 0.1.1 only allows the vendors COMMON, SNOWFLAKE, SALESFORCE, DBT, DATABRICKS, GOODDATA
-warning NOT_PORTABLE datasets[orders].fields[region] kept: `uri` has no Ossie counterpart and is kept only in the RILL extension
+warning NOT_PORTABLE datasets[orders].fields[region] lost: `uri` has no Ossie counterpart and is lost: 0.1.1 cannot carry the RILL extension
 info MAPPED datasets[orders].fields[ship_date] kept: the dimension maps to a field over column "SHIP_DATE"
 info NOT_IN_VERSION datasets[orders].fields[ship_date] lost: 0.1.1 has no `display_name` or `datatype`, so they are left out
 info MAPPED datasets[orders].metrics[orders] kept: the simple measure maps to a dataset-scoped metric; its expression is engine SQL, written under SNOWFLAKE only
@@ -32,15 +32,15 @@ info NOT_IN_VERSION datasets[orders].metrics[refunds] lost: 0.1.1 has no `displa
 info MAPPED datasets[orders].metrics[revenue] kept: the simple measure maps to a dataset-scoped metric; its expression is engine SQL, written under SNOWFLAKE only
 info NOT_IN_VERSION datasets[orders].metrics[revenue] lost: 0.1.1 has no `display_name` or `datatype`, so they are left out
 warning NOT_IN_VERSION datasets[orders].metrics[revenue] lost: the RILL extension is left out: 0.1.1 only allows the vendors COMMON, SNOWFLAKE, SALESFORCE, DBT, DATABRICKS, GOODDATA
-warning NOT_PORTABLE datasets[orders].metrics[revenue] kept: `format_preset` has no Ossie counterpart and is kept only in the RILL extension
+warning NOT_PORTABLE datasets[orders].metrics[revenue] lost: `format_preset` has no Ossie counterpart and is lost: 0.1.1 cannot carry the RILL extension
 info MAPPED datasets[orders].metrics[total_amount] kept: the simple measure maps to a dataset-scoped metric; its expression is engine SQL, written under SNOWFLAKE only
 info NOT_IN_VERSION datasets[orders].metrics[total_amount] lost: 0.1.1 has no `display_name` or `datatype`, so they are left out
-warning NOT_PORTABLE datasets[orders].nonportable_extensions[RILL].dimensions[tag] kept: the dimension unnests its values into one row per element; Ossie cannot express it with the same values, so it is kept only in the RILL extension
-warning NOT_PORTABLE datasets[orders].nonportable_extensions[RILL].measures[revenue_7d] kept: the measure is computed over a window; Ossie cannot express it with the same values, so it is kept only in the RILL extension
-warning NOT_PORTABLE datasets[orders].nonportable_extensions[RILL].measures[revenue_share_7d] kept: the measure is derived from measure "revenue_7d", which is not exported as a metric; Ossie cannot express it with the same values, so it is kept only in the RILL extension
+warning NOT_PORTABLE datasets[orders].nonportable_extensions[RILL].dimensions[tag] lost: the dimension unnests its values into one row per element; Ossie cannot express it with the same values, so it is lost: 0.1.1 cannot carry the RILL extension
+warning NOT_PORTABLE datasets[orders].nonportable_extensions[RILL].measures[revenue_7d] lost: the measure is computed over a window; Ossie cannot express it with the same values, so it is lost: 0.1.1 cannot carry the RILL extension
+warning NOT_PORTABLE datasets[orders].nonportable_extensions[RILL].measures[revenue_share_7d] lost: the measure is derived from measure "revenue_7d", which is not exported as a metric; Ossie cannot express it with the same values, so it is lost: 0.1.1 cannot carry the RILL extension
 info MAPPED datasets[returns] kept: the metrics view maps to a dataset over returns
 warning NOT_IN_VERSION datasets[returns] lost: the RILL extension is left out: 0.1.1 only allows the vendors COMMON, SNOWFLAKE, SALESFORCE, DBT, DATABRICKS, GOODDATA
-info NOT_PORTABLE datasets[returns] kept: datasets have no display name, so `display_name` is kept only in the RILL extension
+info NOT_PORTABLE datasets[returns] lost: datasets have no display name, so `display_name` is lost: 0.1.1 cannot carry the RILL extension
 info MAPPED datasets[returns].fields[reason] kept: the dimension maps to a field over column "reason"
 info NOT_IN_VERSION datasets[returns].fields[reason] lost: 0.1.1 has no `display_name` or `datatype`, so they are left out
 info MAPPED datasets[returns].fields[refund] kept: column "refund", which measures read, is declared as a field without a dimension
