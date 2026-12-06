@@ -226,7 +226,7 @@ func workbookExportError(status int, err error) error {
 	case errors.Is(err, context.Canceled):
 		return httputil.Error(statusClientClosedRequest, err)
 	case errors.Is(err, context.DeadlineExceeded):
-		return httputil.Errorf(http.StatusServiceUnavailable, "the export took longer than %s", workbookExportTimeout)
+		return httputil.Errorf(http.StatusServiceUnavailable, "the export took longer than %s. Try exporting fewer tabs at a time", workbookExportTimeout)
 	default:
 		return httputil.Error(status, err)
 	}
