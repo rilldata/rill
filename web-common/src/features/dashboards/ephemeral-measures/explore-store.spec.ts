@@ -93,6 +93,12 @@ describe("metricsExplorerStore ephemeral measures", () => {
     const domain = chip("domain", PivotChipType.Dimension);
     const impressions = chip("impressions", PivotChipType.Measure);
     const bidPrice = chip("bid_price", PivotChipType.Measure);
+    // The chip the store places for the ad hoc measure
+    const profit: PivotChipData = {
+      id: PROFIT.name,
+      title: PROFIT.displayName,
+      type: PivotChipType.Measure,
+    };
     const pivot = () =>
       get(metricsExplorerStore).entities[AD_BIDS_EXPLORE_NAME].pivot;
 
@@ -111,28 +117,19 @@ describe("metricsExplorerStore ephemeral measures", () => {
       ]);
       metricsExplorerStore.addEphemeralMeasure(AD_BIDS_EXPLORE_NAME, PROFIT);
 
-      expect(pivot().rows).toEqual([
-        publisher,
-        { id: "profit", title: "Profit", type: PivotChipType.Measure },
-        impressions,
-        bidPrice,
-      ]);
+      expect(pivot().rows).toEqual([publisher, profit, impressions, bidPrice]);
       expect(pivot().columns).toEqual([domain]);
       expect(pivot().sorting).toEqual([]);
     });
 
     describe("with the ad hoc measure placed in the rows", () => {
-      const profit = {
-        id: "profit",
-        title: "Profit",
-        type: PivotChipType.Measure,
-      };
-      const renamed = { ...profit, title: "Net profit" };
+      const netProfit = { ...PROFIT, displayName: "Net profit" };
+      const renamed = { ...profit, title: netProfit.displayName };
       const rename = () =>
-        metricsExplorerStore.updateEphemeralMeasure(AD_BIDS_EXPLORE_NAME, {
-          ...PROFIT,
-          displayName: "Net profit",
-        });
+        metricsExplorerStore.updateEphemeralMeasure(
+          AD_BIDS_EXPLORE_NAME,
+          netProfit,
+        );
       const remove = () =>
         metricsExplorerStore.removeEphemeralMeasure(
           AD_BIDS_EXPLORE_NAME,
@@ -231,12 +228,8 @@ describe("metricsExplorerStore ephemeral measures", () => {
       ])(
         "keeps a time row whose grain changed while flat, with the measures %s",
         (_, onRows) => {
-          const day = {
-            id: "TIME_GRAIN_DAY",
-            title: "day",
-            type: PivotChipType.Time,
-          };
-          const month = { ...day, id: "TIME_GRAIN_MONTH", title: "month" };
+          const day = chip("TIME_GRAIN_DAY", PivotChipType.Time);
+          const month = chip("TIME_GRAIN_MONTH", PivotChipType.Time);
           metricsExplorerStore.createPivot(
             AD_BIDS_EXPLORE_NAME,
             onRows ? [day, publisher, impressions] : [day, publisher],
@@ -266,11 +259,7 @@ describe("metricsExplorerStore ephemeral measures", () => {
       ])(
         "keeps the sorts when spec sync removes a row dimension, with the measures %s",
         (_, rows, columns, sortId) => {
-          const month = {
-            id: "TIME_GRAIN_MONTH",
-            title: "month",
-            type: PivotChipType.Time,
-          };
+          const month = chip("TIME_GRAIN_MONTH", PivotChipType.Time);
           metricsExplorerStore.createPivot(AD_BIDS_EXPLORE_NAME, rows, [
             month,
             ...columns,
