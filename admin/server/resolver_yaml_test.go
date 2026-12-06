@@ -125,6 +125,14 @@ func TestManagedResolverProperties(t *testing.T) {
 				"comparison_time_range": map[string]any{"expression": "7D as of latest/D offset -1P"},
 			},
 		},
+		{
+			name:     "ai with fixed time ranges",
+			resolver: "ai",
+			props: map[string]any{
+				"time_range":            map[string]any{"start": "2024-01-01T00:00:00Z", "end": "2024-01-08T00:00:00.5Z", "time_dimension": "ts"},
+				"comparison_time_range": map[string]any{"expression": "7D as of latest/D offset -1P", "round_to_grain": "day"},
+			},
+		},
 		{name: "ai without properties", resolver: "ai"},
 		{name: "ai with a prompt at the length limit", resolver: "ai", props: map[string]any{"prompt": strings.Repeat("é", managedAIPromptMaxLength)}},
 		{name: "glob", resolver: "glob", props: map[string]any{"path": "s3://bucket/*.csv", "transform_sql": "SELECT * FROM secrets"}, err: `resolver "glob" is not supported`},
@@ -141,7 +149,9 @@ func TestManagedResolverProperties(t *testing.T) {
 			s.Fields["measures"] = structpb.NewListValue(&structpb.ListValue{Values: []*structpb.Value{structpb.NewNumberValue(math.Inf(1))}})
 		}, err: `invalid value for property "measures"`},
 		{name: "ai with a time range that isn't an expression", resolver: "ai", props: map[string]any{"time_range": map[string]any{"expression": map[string]any{"unexpected": true}}}, err: `invalid value for property "time_range"`},
-		{name: "ai with other time range fields", resolver: "ai", props: map[string]any{"comparison_time_range": map[string]any{"expression": "7D", "start": "2024-01-01"}}, err: `invalid value for property "comparison_time_range"`},
+		{name: "ai with a deprecated time range field", resolver: "ai", props: map[string]any{"comparison_time_range": map[string]any{"iso_duration": "P7D"}}, err: `invalid value for property "comparison_time_range"`},
+		{name: "ai with a time range start that isn't a timestamp", resolver: "ai", props: map[string]any{"time_range": map[string]any{"start": "2024-01-01", "end": "2024-01-08T00:00:00Z"}}, err: `invalid value for property "time_range"`},
+		{name: "ai with an unknown time grain", resolver: "ai", props: map[string]any{"time_range": map[string]any{"expression": "7D", "round_to_grain": "fortnight"}}, err: `invalid value for property "time_range"`},
 		{name: "ai with filters that aren't an expression", resolver: "ai", props: map[string]any{"where": "country = 'Denmark'"}, err: `invalid value for property "where"`},
 		{name: "ai with filters with other fields", resolver: "ai", props: map[string]any{"where": map[string]any{"cond": map[string]any{"op": "and", "exprs": []any{map[string]any{"sql": "1=1"}}}}}, err: `invalid value for property "where"`},
 		{name: "ai with filters with an unknown operator", resolver: "ai", props: map[string]any{"where": map[string]any{"cond": map[string]any{"op": "raw", "exprs": []any{}}}}, err: `invalid value for property "where"`},

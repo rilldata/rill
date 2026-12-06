@@ -921,7 +921,7 @@ func managedResolverProperties(resolver string, props *structpb.Struct) (map[str
 		return nil, fmt.Errorf(`resolver %q is not supported: use a query or the "ai" resolver`, resolver)
 	}
 
-	// Only the properties that the dialogs and the AI tools set are accepted, in the shapes they set them.
+	// Only the properties that the dialogs and the AI tools set are accepted.
 	// The runtime sets the others, such as "is_alert", when it runs the resolver.
 	// The checks look at the protobuf values rather than at props.AsMap(), which turns non-finite numbers into strings.
 	for _, k := range slices.Sorted(maps.Keys(props.GetFields())) {
@@ -938,9 +938,22 @@ func managedResolverProperties(resolver string, props *structpb.Struct) (map[str
 		case "measures", "dimensions":
 			ok = isListValueOf(v, isStringValue)
 		case "time_range", "comparison_time_range":
-			// A Rill time expression
-			fields := v.GetStructValue().GetFields()
-			ok = len(fields) == 1 && isStringValue(fields["expression"])
+			// A time range (see metricsview.TimeRange): a Rill time expression or a fixed start and end.
+			// Its deprecated iso_duration and iso_offset fields aren't accepted; the "ai" resolver rejects them too.
+			ok = v.GetStructValue() != nil
+			for tk, tv := range v.GetStructValue().GetFields() {
+				switch tk {
+				case "expression", "time_dimension":
+					ok = ok && isStringValue(tv)
+				case "round_to_grain":
+					ok = ok && isStringValue(tv) && metricsview.TimeGrain(tv.GetStringValue()).Valid()
+				case "start", "end":
+					_, err := time.Parse(time.RFC3339Nano, tv.GetStringValue())
+					ok = ok && isStringValue(tv) && err == nil
+				default:
+					ok = false
+				}
+			}
 		case "where":
 			ok = isManagedExpressionValue(v)
 		default:
