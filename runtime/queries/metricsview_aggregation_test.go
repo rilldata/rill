@@ -1685,12 +1685,15 @@ func TestMetricsViewsAggregation_export_xlsx_conditional_formats(t *testing.T) {
 	require.NoError(t, err)
 	rows, err := f.GetRows("Sheet1")
 	require.NoError(t, err)
-	hours := (len(rows[0]) - 1) / 2
+	// A line above the table says that the file leaves formats out, and the formats follow the table down a row.
+	hours := (len(rows[1]) - 1) / 2
 	require.Equal(t, 2136, hours)
+	require.True(t, strings.HasPrefix(rows[0][0], fmt.Sprintf("Formatting omitted: this file has the first %d of %d conditional formats.", driverutil.MaxXLSXFormatRanges/hours, conditionalformat.MaxFormats)), rows[0][0])
 	cfs, err := f.GetConditionalFormats("Sheet1")
 	require.NoError(t, err)
 	require.Len(t, cfs, 1)
 	for sqref, rules := range cfs {
+		require.True(t, strings.HasPrefix(sqref, "B3:B"), sqref)
 		require.Equal(t, hours, strings.Count(sqref, " ")+1)
 		require.Len(t, rules, driverutil.MaxXLSXFormatRanges/hours)
 	}
