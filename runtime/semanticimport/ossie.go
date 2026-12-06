@@ -3,6 +3,7 @@ package semanticimport
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"regexp"
@@ -279,12 +280,16 @@ func (c *converter) addDataset(src *ossie.Dataset) {
 	}
 	parts, err := ossie.SplitSource(src.Source)
 	if err != nil {
+		msg := fmt.Sprintf("source %q is not a table reference (%v), so the dataset is not imported", truncate(src.Source, 80), err)
+		if errors.Is(err, ossie.ErrSourceIsQuery) {
+			msg = "source is a SQL query, which Rill can't import as a table: only table references of the form [database.][schema.]table are supported, so the dataset is not imported"
+		}
 		c.issues = append(c.issues, ossie.Issue{
 			Code:     ossie.CodeSourceRefused,
 			Severity: ossie.SeverityError,
 			Path:     ds.path,
 			Action:   ossie.ActionRefused,
-			Message:  fmt.Sprintf("source %q is not a table reference (%v), so the dataset is not imported (fields: %d, metrics: %d)", truncate(src.Source, 80), err, len(src.Fields), len(src.Metrics)),
+			Message:  fmt.Sprintf("%s (fields: %d, metrics: %d)", msg, len(src.Fields), len(src.Metrics)),
 		})
 		return
 	}

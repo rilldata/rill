@@ -1,6 +1,7 @@
 package ossie
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -272,6 +273,7 @@ func TestSplitSource(t *testing.T) {
 		source string
 		want   []string
 		err    bool
+		query  bool
 	}{
 		{source: "orders", want: []string{"orders"}},
 		{source: "sales.public.orders", want: []string{"sales", "public", "orders"}},
@@ -282,8 +284,15 @@ func TestSplitSource(t *testing.T) {
 		{source: "`proj`.`ds`.`tbl`", want: []string{"proj", "ds", "tbl"}},
 		{source: " db . schema . t ", want: []string{"db", "schema", "t"}},
 		{source: "a.b.c.d", err: true},
-		{source: "SELECT * FROM orders", err: true},
-		{source: "(SELECT 1)", err: true},
+		{source: "SELECT * FROM orders", err: true, query: true},
+		{source: "(SELECT 1)", err: true, query: true},
+		{source: " \n\tselect*from orders", err: true, query: true},
+		{source: "With t AS (SELECT 1) SELECT * FROM t", err: true, query: true},
+		{source: "( (with t as (select 1) select * from t))", err: true, query: true},
+		{source: "selection", want: []string{"selection"}},
+		{source: "with_tax.orders", want: []string{"with_tax", "orders"}},
+		{source: "select", want: []string{"select"}},
+		{source: `"SELECT x"`, want: []string{"SELECT x"}},
 		{source: "read_parquet('s3://bucket/orders.parquet')", err: true},
 		{source: "s3://bucket/orders.parquet", err: true},
 		{source: "/data/orders.csv", err: true},
@@ -297,6 +306,7 @@ func TestSplitSource(t *testing.T) {
 	}
 	for _, tt := range tests {
 		got, err := SplitSource(tt.source)
+		require.Equal(t, tt.query, errors.Is(err, ErrSourceIsQuery), tt.source)
 		if tt.err {
 			require.Error(t, err, tt.source)
 			continue

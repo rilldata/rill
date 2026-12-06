@@ -1,2 +1,2 @@
-error refused SOURCE_REFUSED datasets[customer_totals]: source "SELECT o_custkey, SUM(o_totalprice) AS total\nFROM main.raw.orders\nGROUP BY o_..." is not a table reference (unexpected "o_custkey": only table references of the form [database.][schema.]table are supported), so the dataset is not imported (fields: 1, metrics: 1)
+error refused SOURCE_REFUSED datasets[customer_totals]: source is a SQL query, which Rill can't import as a table: only table references of the form [database.][schema.]table are supported, so the dataset is not imported (fields: 1, metrics: 1)
 warning lost NO_MEASURES datasets[orders]: the dataset has no metrics that could be imported, and a metrics view needs at least one measure, so it is not imported (fields: 1)
