@@ -374,6 +374,7 @@ measures:
 // TestExportMetricsViewsOssieSnowflake checks that Snowflake accepts a 0.1.1 export of a Snowflake metrics view.
 // SYSTEM$CREATE_SEMANTIC_VIEW_FROM_OSSIE_YAML has no verify-only mode, so the test creates a uniquely named semantic view and drops it.
 func TestExportMetricsViewsOssieSnowflake(t *testing.T) {
+	t.Skip("skipping due to inactive Snowflake account")
 	testmode.Expensive(t)
 
 	rt, instanceID := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{
