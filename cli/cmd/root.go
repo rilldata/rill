@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/rilldata/rill/cli/cmd/devtool"
 	"github.com/rilldata/rill/cli/cmd/docs"
 	"github.com/rilldata/rill/cli/cmd/env"
+	"github.com/rilldata/rill/cli/cmd/importcmd"
 	"github.com/rilldata/rill/cli/cmd/initialize"
 	"github.com/rilldata/rill/cli/cmd/org"
 	"github.com/rilldata/rill/cli/cmd/project"
@@ -145,6 +147,7 @@ func RootCmd(ch *cmdutil.Helper) *cobra.Command {
 		project.ProjectCmd(ch),
 		chat.ChatCmd(ch),
 		query.QueryCmd(ch),
+		importcmd.ImportCmd(ch),
 		publicurl.PublicURLCmd(ch),
 		env.EnvCmd(ch),
 	)
@@ -214,5 +217,10 @@ func HandleExecuteError(ch *cmdutil.Helper, err error) int {
 		}
 	}
 
+	// Commands can choose the exit code, for example to tell usage errors from failures.
+	var coder interface{ ExitCode() int }
+	if errors.As(err, &coder) {
+		return coder.ExitCode()
+	}
 	return 1
 }
