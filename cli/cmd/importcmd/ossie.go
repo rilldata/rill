@@ -27,7 +27,7 @@ const ossieLong = `Generate Rill metrics views from an Apache Ossie semantic mod
 Ossie 0.1.x, 0.2.0.dev0 and 0.3.x documents are supported.
 This command is in preview until Ossie 0.3.0 is released.
 
-Each dataset becomes one metrics view in --out (relative to the project; default metrics/ossie/<model>).
+Each dataset becomes one metrics view in --out, a directory relative to the project (by default metrics/ossie/ followed by the model's name).
 Every element of the document is reported as kept, approximated, lost or refused; --report writes the full report as JSON.
 The command runs offline. Run "rill validate" afterwards to check the generated expressions against your data.
 
