@@ -265,7 +265,9 @@ func NewDB(ctx context.Context, opts *DBOptions) (DB, error) {
 	// Matches file names instead of using filepath.Glob since table names may contain glob metacharacters.
 	dbPaths := []string{filepath.Join(db.localPath, "main.db")}
 	for _, t := range tables {
-		dbPaths = append(dbPaths, db.localDBPath(t.Name, t.Version))
+		if t.Type != "VIEW" {
+			dbPaths = append(dbPaths, db.localDBPath(t.Name, t.Version))
+		}
 	}
 	for _, dbPath := range dbPaths {
 		entries, _ := os.ReadDir(filepath.Dir(dbPath))
