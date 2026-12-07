@@ -21,6 +21,8 @@ import {
   AD_BIDS_COUNTRY_DIMENSION,
   AD_BIDS_DOMAIN_DIMENSION,
   AD_BIDS_EXPLORE_INIT,
+  AD_BIDS_EXPLORE_WITH_DELETED_DIMENSION,
+  AD_BIDS_EXPLORE_WITH_DELETED_MEASURE,
   AD_BIDS_IMPRESSIONS_MEASURE,
   AD_BIDS_METRICS_INIT,
   AD_BIDS_METRICS_NAME,
@@ -34,7 +36,10 @@ import { eventBus } from "@rilldata/web-common/lib/event-bus/event-bus.ts";
 import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
 import { ExploreStateURLParams } from "@rilldata/web-common/features/dashboards/url-state/url-params.ts";
 import { MetricsViewsProvider } from "@rilldata/web-common/features/metrics-views/providers/MetricsViewsProvider.svelte.ts";
-import { V1Operation } from "@rilldata/web-common/runtime-client";
+import {
+  type V1ExploreSpec,
+  V1Operation,
+} from "@rilldata/web-common/runtime-client";
 import {
   createInEffectRoot,
   createTestMetricsViewsProvider,
@@ -427,6 +432,8 @@ describe("setUrlParams", () => {
       title: string;
       params: URLSearchParams;
       errors: (string | RegExp)[];
+      // The explore whose dimensions and measures restrict the filter fields.
+      explore?: V1ExploreSpec;
     }[] = [
       {
         title: "nothing for a valid filter",
@@ -475,11 +482,41 @@ describe("setUrlParams", () => {
           'Selected filter dimension: "unknown_dimension" is not valid.',
         ],
       },
+      {
+        title: "a dimension of the metrics view the explore does not expose",
+        params: sharedParam(
+          `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google') AND ${AD_BIDS_DOMAIN_DIMENSION} IN ('google.com')`,
+        ),
+        errors: [
+          `Selected filter dimension: "${AD_BIDS_DOMAIN_DIMENSION}" is not valid.`,
+        ],
+        explore: AD_BIDS_EXPLORE_WITH_DELETED_DIMENSION,
+      },
+      {
+        title: "a measure of the metrics view the explore does not expose",
+        params: sharedParam(
+          `${AD_BIDS_PUBLISHER_DIMENSION} having (${AD_BIDS_BID_PRICE_MEASURE} GT 10)`,
+        ),
+        errors: [
+          `Selected filter field: "${AD_BIDS_BID_PRICE_MEASURE}" is not valid.`,
+        ],
+        explore: AD_BIDS_EXPLORE_WITH_DELETED_MEASURE,
+      },
     ];
 
-    for (const { title, params, errors } of cases) {
+    for (const {
+      title,
+      params,
+      errors,
+      explore = AD_BIDS_EXPLORE_INIT,
+    } of cases) {
       it(title, () => {
-        const filterManager = createFilterManager();
+        const yamlConfigProvider = new YAMLConfigProvider();
+        yamlConfigProvider.update({
+          restrictedDimensions: explore.dimensions,
+          restrictedMeasures: explore.measures,
+        });
+        const filterManager = createFilterManager(yamlConfigProvider);
 
         const returnedErrors = filterManager.storeSync.setUrlParams(params);
 
@@ -492,7 +529,7 @@ describe("setUrlParams", () => {
         const { errors: parserErrors } = convertURLSearchParamsToExploreState(
           params,
           AD_BIDS_METRICS_INIT,
-          AD_BIDS_EXPLORE_INIT,
+          explore,
         );
         expect(returnedErrors.map((e) => e.message)).toEqual(
           parserErrors.map((e) => e.message),

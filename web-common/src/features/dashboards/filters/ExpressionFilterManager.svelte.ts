@@ -15,7 +15,7 @@ import { untrack } from "svelte";
 import {
   type DimensionOrMeasureManager,
   JoinerFilterManager,
-  type UnknownFilterFields,
+  type FilterFieldValidation,
 } from "@rilldata/web-common/features/dashboards/filters/JoinerFilterManager.svelte.ts";
 import { DimensionFilterMode } from "@rilldata/web-common/features/dashboards/filters/dimension-filters/constants.ts";
 import { EventEmitter } from "@rilldata/web-common/lib/event-emitter.ts";
@@ -257,9 +257,11 @@ export class ExpressionFilterManager implements UrlParamsStore {
   public setUrlParams(searchParams: URLSearchParams): Error[] {
     const { expr, inList, advanced, errors } = mergeFilterParams(searchParams);
 
-    const unknownFields: UnknownFilterFields = {
-      dimensions: new Set(),
-      fields: new Set(),
+    const validation: FilterFieldValidation = {
+      restrictedDimensions: this.yamlConfigProvider.restrictedDimensions,
+      restrictedMeasures: this.yamlConfigProvider.restrictedMeasures,
+      unknownDimensions: new Set(),
+      unknownFields: new Set(),
       unsupportedConditions: 0,
     };
     this.temporaryFilterName = undefined;
@@ -269,28 +271,30 @@ export class ExpressionFilterManager implements UrlParamsStore {
       inList,
       this.yamlConfigProvider,
       this.events,
-      unknownFields,
+      validation,
     ) as JoinerFilterManager;
     this.isComplexFilter = advanced;
     // Empty pinned and required filters are rebuilt here, so they take the mode back first.
     this.applyPendingExcludes();
     this.syncPendingExcludes();
 
-    if (unknownFields.dimensions.size) {
+    if (validation.unknownDimensions.size) {
       errors.push(
-        getMultiFieldError("filter dimension", [...unknownFields.dimensions]),
+        getMultiFieldError("filter dimension", [
+          ...validation.unknownDimensions,
+        ]),
       );
     }
-    if (unknownFields.fields.size) {
+    if (validation.unknownFields.size) {
       errors.push(
-        getMultiFieldError("filter field", [...unknownFields.fields]),
+        getMultiFieldError("filter field", [...validation.unknownFields]),
       );
     }
-    if (unknownFields.unsupportedConditions) {
-      const plural = unknownFields.unsupportedConditions > 1;
+    if (validation.unsupportedConditions) {
+      const plural = validation.unsupportedConditions > 1;
       errors.push(
         new Error(
-          `Selected filter has ${unknownFields.unsupportedConditions} condition${plural ? "s" : ""} that cannot be applied.`,
+          `Selected filter has ${validation.unsupportedConditions} condition${plural ? "s" : ""} that cannot be applied.`,
         ),
       );
     }

@@ -22,6 +22,7 @@ import {
   getTimeRangesQueryOptions,
   toDerivedInterval,
 } from "@rilldata/web-common/features/dashboards/time-controls/rill-time-ranges.ts";
+import { getTimeDimensionOptions } from "@rilldata/web-common/features/dashboards/time-controls/time-range-utils.ts";
 import { queryClient } from "@rilldata/web-common/lib/svelte-query/globalQueryClient.ts";
 import { arrayOrderedEquals } from "@rilldata/web-common/lib/arrayUtils.ts";
 import { createQueries } from "@tanstack/svelte-query";
@@ -609,9 +610,15 @@ export class TimeFilterManager implements UrlParamsStore {
 
     // Dropped before resolving the interval, since the runtime rejects an unknown time dimension.
     // A link to a renamed dimension then falls back to the primary time dimension.
+    // Validated against the options the time range picker shows,
+    // so a time dimension of the metrics view that the explore does not expose is dropped as well.
     const timeDimension = urlParams.get(ExploreStateURLParams.TimeDimension);
     this.timeDimension =
-      timeDimension && this.metricsViewsProvider.dimensionSpecs[timeDimension]
+      timeDimension &&
+      getTimeDimensionOptions(
+        this.metricsViewsProvider.dimensions,
+        this.yamlConfigProvider.restrictedDimensions,
+      ).some((option) => option.value === timeDimension)
         ? timeDimension
         : undefined;
 

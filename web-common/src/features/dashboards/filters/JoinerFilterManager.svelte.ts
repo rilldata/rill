@@ -23,14 +23,20 @@ export type DimensionOrMeasureManager =
   | MeasureFilterManager;
 export type AnyManager = DimensionOrMeasureManager | JoinerFilterManager;
 /**
- * Fields a filter references that the metrics views do not define, collected by `parse`.
- * Split the way `dropUnknownFieldsFromFilter` reports them:
+ * Validates the fields a filter references, for `parse`.
+ * A field is unknown when the metrics views do not define it,
+ * or the dashboard does not expose it through `restrictedDimensions` or `restrictedMeasures` (see `YAMLConfigProvider`).
+ * The restrictions are passed here rather than read from the config, since a nested joiner is parsed without it.
+ *
+ * Unknown fields are collected split the way `dropUnknownFieldsFromFilter` reports them:
  * an IN/NIN condition or a measure filter is certainly on a dimension, anything else could be either.
  * `unsupportedConditions` counts the conditions on known fields, or on no field, that no filter manager can represent.
  */
-export type UnknownFilterFields = {
-  dimensions: Set<string>;
-  fields: Set<string>;
+export type FilterFieldValidation = {
+  restrictedDimensions: string[] | undefined;
+  restrictedMeasures: string[] | undefined;
+  unknownDimensions: Set<string>;
+  unknownFields: Set<string>;
   unsupportedConditions: number;
 };
 export type AllManagers = {
@@ -116,8 +122,8 @@ export class JoinerFilterManager {
     dimensionsWithInlistFilter: string[],
     yamlConfigProvider: YAMLConfigProvider | undefined,
     events: FilterEventEmitter | undefined,
-    // Collects the fields of conditions dropped for referencing an unknown field.
-    unknownFields?: UnknownFilterFields,
+    // Drops the conditions on unknown fields, and collects those fields.
+    validation?: FilterFieldValidation,
   ): AnyManager | undefined {
     const op = expr?.cond?.op;
     if (op === V1Operation.OPERATION_AND || op === V1Operation.OPERATION_OR) {
@@ -127,7 +133,7 @@ export class JoinerFilterManager {
         dimensionsWithInlistFilter,
         yamlConfigProvider,
         events,
-        unknownFields,
+        validation,
       );
 
       return new JoinerFilterManager(
@@ -144,19 +150,24 @@ export class JoinerFilterManager {
       // Both filter types are keyed off a dimension: a dimension filter by the dimension it filters
       // and a measure filter by the dimension its subquery groups by.
       if (
-        !Object.keys(metricsViewsProvider.dimensionSpecs[ident] ?? {}).length
+        !Object.keys(metricsViewsProvider.dimensionSpecs[ident] ?? {}).length ||
+        !isExposed(validation?.restrictedDimensions, ident)
       ) {
         // A condition without a field, or on a measure outside a measure filter, has no filter manager.
-        if (!ident || metricsViewsProvider.measureSpecs[ident]) {
-          if (unknownFields) unknownFields.unsupportedConditions++;
+        if (
+          !ident ||
+          (metricsViewsProvider.measureSpecs[ident] &&
+            isExposed(validation?.restrictedMeasures, ident))
+        ) {
+          if (validation) validation.unsupportedConditions++;
         } else if (
           op === V1Operation.OPERATION_IN ||
           op === V1Operation.OPERATION_NIN ||
           firstValueExpr?.subquery
         ) {
-          unknownFields?.dimensions.add(ident);
+          validation?.unknownDimensions.add(ident);
         } else {
-          unknownFields?.fields.add(ident);
+          validation?.unknownFields.add(ident);
         }
         return undefined;
       }
@@ -168,12 +179,18 @@ export class JoinerFilterManager {
         // `reconcile` reads the comparison type back from the having expression.
         const measureName = firstValueExpr.subquery.measures?.[0];
         if (!measureName) return undefined;
-        const manager = MeasureFilterManager.createForMetricsViews(
-          metricsViewsProvider,
-          stripMeasureSuffix(measureName),
-          { initExpr: firstValueExpr, events },
-        );
-        if (!manager) unknownFields?.fields.add(measureName);
+        const baseMeasureName = stripMeasureSuffix(measureName);
+        const manager = isExposed(
+          validation?.restrictedMeasures,
+          baseMeasureName,
+        )
+          ? MeasureFilterManager.createForMetricsViews(
+              metricsViewsProvider,
+              baseMeasureName,
+              { initExpr: firstValueExpr, events },
+            )
+          : undefined;
+        if (!manager) validation?.unknownFields.add(measureName);
         return manager;
       } else {
         // Everything else is a dimension filter for now.
@@ -197,7 +214,7 @@ export class JoinerFilterManager {
     dimensionsWithInlistFilter: string[],
     yamlConfigProvider: YAMLConfigProvider | undefined,
     events: FilterEventEmitter | undefined,
-    unknownFields?: UnknownFilterFields,
+    validation?: FilterFieldValidation,
   ) {
     const dimensionManagers: DimensionFilterManager[] = [];
     const measureManagers: MeasureFilterManager[] = [];
@@ -234,7 +251,7 @@ export class JoinerFilterManager {
         // A condition at this level does, since single-select filters apply to the chips.
         isJoiner ? undefined : yamlConfigProvider,
         events,
-        unknownFields,
+        validation,
       );
       if (!manager) return;
 
@@ -455,4 +472,9 @@ export class JoinerFilterManager {
     });
     return lookup;
   }
+}
+
+// Whether a dashboard restricted to `names` exposes the field `name`; without a restriction every field is exposed.
+function isExposed(names: string[] | undefined, name: string) {
+  return !names || names.includes(name);
 }

@@ -4,6 +4,10 @@ import {
   AD_BIDS_METRICS_INIT,
   AD_BIDS_METRICS_INIT_WITH_TIME,
   AD_BIDS_METRICS_NAME,
+  AD_BIDS_METRICS_VIEW,
+  AD_BIDS_OFFSET_TIMESTAMP_DIMENSION,
+  AD_BIDS_PUBLISHER_DIMENSION,
+  AD_BIDS_TIMESTAMP_DIMENSION,
 } from "@rilldata/web-common/features/dashboards/stores/test-data/data";
 import { INHERIT_TIME_RANGE_ALIAS } from "@rilldata/web-common/features/dashboards/time-controls/new-time-controls.ts";
 import { TimeFilterManager } from "@rilldata/web-common/features/dashboards/time-controls/TimeFilterManager.svelte.ts";
@@ -45,6 +49,8 @@ const OTHER_TIME_RANGE = "7D as of latest/D";
 // What getDefaultTimeRange picks for the 3 months of TIME_RANGE_SUMMARY.
 const RILL_DEFAULT_TIME_RANGE = TimeRangePreset.QUARTER_TO_DATE;
 const NO_TIME_METRICS_NAME = "AdBids_no_time";
+// Lists both of its time dimensions under `dimensions`, as the runtime does.
+const TWO_TIME_DIMENSIONS_METRICS_NAME = "AdBids_two_time_dimensions";
 const FAILED_TIME_RANGE_METRICS_NAME = "AdBids_failed_time_range";
 const TIME_RANGE_ERROR = "failed to query the time range";
 // The field is left out rather than set to undefined, which the response decoder rejects.
@@ -54,6 +60,7 @@ const { timeDimension: _, ...NO_TIME_METRICS_SPEC } = AD_BIDS_METRICS_INIT;
 const mocks = useMetricsViewMocks({
   [AD_BIDS_METRICS_NAME]: AD_BIDS_METRICS_INIT_WITH_TIME,
   [NO_TIME_METRICS_NAME]: NO_TIME_METRICS_SPEC,
+  [TWO_TIME_DIMENSIONS_METRICS_NAME]: AD_BIDS_METRICS_VIEW,
   [FAILED_TIME_RANGE_METRICS_NAME]: AD_BIDS_METRICS_INIT_WITH_TIME,
 });
 mocks.mockTimeRangeError(FAILED_TIME_RANGE_METRICS_NAME, TIME_RANGE_ERROR);
@@ -774,6 +781,44 @@ describe("TimeFilterManager", () => {
         }
       });
     }
+
+    // Explores sharing a metrics view can expose different time dimensions.
+    it("drops a time dimension the explore does not expose", async () => {
+      mocks.mockTimeRangeSummary(
+        TWO_TIME_DIMENSIONS_METRICS_NAME,
+        TIME_RANGE_SUMMARY,
+      );
+      const explore = {
+        ...AD_BIDS_EXPLORE_INIT,
+        metricsView: TWO_TIME_DIMENSIONS_METRICS_NAME,
+        dimensions: [AD_BIDS_PUBLISHER_DIMENSION, AD_BIDS_TIMESTAMP_DIMENSION],
+      };
+      const yamlConfigProvider = new YAMLConfigProvider();
+      yamlConfigProvider.update({ restrictedDimensions: explore.dimensions });
+      const { manager } = createManager(undefined, yamlConfigProvider, {}, [
+        TWO_TIME_DIMENSIONS_METRICS_NAME,
+      ]);
+      await waitFor(() => expect(manager.ready).toBe(true));
+
+      for (const [timeDimension, expected] of [
+        [AD_BIDS_OFFSET_TIMESTAMP_DIMENSION, undefined],
+        [AD_BIDS_TIMESTAMP_DIMENSION, AD_BIDS_TIMESTAMP_DIMENSION],
+      ]) {
+        const searchParams = new URLSearchParams({
+          tr: DEFAULT_TIME_RANGE,
+          td: timeDimension!,
+        });
+        manager.storeSync.setUrlParams(searchParams);
+        expect(manager.timeDimension).toEqual(expected);
+
+        const { partialExploreState } = convertURLSearchParamsToExploreState(
+          searchParams,
+          AD_BIDS_METRICS_VIEW,
+          explore,
+        );
+        expect(partialExploreState.selectedTimeDimension).toEqual(expected);
+      }
+    });
 
     it("corrects a disallowed grain the way the time control store does", async () => {
       const yearRange = "2023-01-01T00:00:00Z to 2024-01-01T00:00:00Z";
