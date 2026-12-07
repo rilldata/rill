@@ -51,12 +51,6 @@
     name: $page.params.name,
   };
 
-  // The chat only has a dashboard to talk about on dashboard pages, not on the project, alerts or reports pages.
-  $: chatResource = activeDashboard && {
-    kind: activeDashboard.kind,
-    name: activeDashboard.name,
-  };
-
   // Suppress browser back/forward
   beforeNavigate((nav) => {
     if (!navigationEnabled) {
@@ -149,8 +143,9 @@
       <div class="flex-1 overflow-hidden">
         <slot />
       </div>
-      {#if $dashboardChat && chatResource}
-        <DashboardChat resource={chatResource} />
+      <!-- The chat only has a dashboard to talk about on dashboard pages, not on the project, alerts or reports pages. -->
+      {#if $dashboardChat && activeDashboard}
+        <DashboardChat resource={activeDashboard} />
       {/if}
     </div>
   </RuntimeProvider>
