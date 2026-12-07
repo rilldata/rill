@@ -366,16 +366,24 @@
     @apply hover:bg-surface-hover;
   }
 
-  .tag-row:focus-within {
-    @apply bg-surface-hover ring-2 ring-inset ring-theme-500;
-  }
-
   .tag-row.selected {
     @apply bg-popover-accent;
   }
 
-  .tag-row.selected:hover {
-    @apply bg-popover-accent;
+  .tag-row:has(:global(:focus-visible)) {
+    background-color: color-mix(
+      in oklab,
+      var(--popover-accent),
+      var(--fg-primary) 12%
+    );
+  }
+
+  .tag-row button:focus-visible {
+    @apply bg-fg-primary text-fg-inverse outline-none;
+  }
+
+  .tag-row button:focus-visible :global(svg path[fill="#6B7280"]) {
+    fill: currentColor;
   }
 
   .tag-row:active {
