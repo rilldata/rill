@@ -17,6 +17,7 @@
   import ExploreWorkspace from "@rilldata/web-common/features/workspaces/ExploreWorkspace.svelte";
   import MetricsWorkspace from "@rilldata/web-common/features/workspaces/MetricsWorkspace.svelte";
   import ModelWorkspace from "@rilldata/web-common/features/workspaces/ModelWorkspace.svelte";
+  import NotificationTemplateWorkspace from "@rilldata/web-common/features/workspaces/NotificationTemplateWorkspace.svelte";
   import ParquetWorkspace from "@rilldata/web-common/features/workspaces/ParquetWorkspace.svelte";
   import WorkspaceContainer from "@rilldata/web-common/layout/workspace/WorkspaceContainer.svelte";
   import WorkspaceEditorContainer from "@rilldata/web-common/layout/workspace/WorkspaceEditorContainer.svelte";
@@ -25,6 +26,7 @@
   import { onMount } from "svelte";
   import { getReadonlyNotice } from "@rilldata/web-common/features/entity-management/actions/protected-files.ts";
   import McpConnectorInspector from "@rilldata/web-common/features/connectors/mcp/McpConnectorInspector.svelte";
+  import ReconcileWarningPanel from "@rilldata/web-common/features/entity-management/ReconcileWarningPanel.svelte";
 
   const workspaces = new Map([
     [ResourceKind.Source, ModelWorkspace],
@@ -59,11 +61,13 @@
 
   const { customComponents } = featureFlags;
 
+  let kind = $derived(resourceKind ?? $inferredResourceKind);
   let WorkspaceComponent = $derived(
-    (resourceKind ?? $inferredResourceKind) === ResourceKind.Component &&
-      $customComponents
+    kind === ResourceKind.Component && $customComponents
       ? ComponentWorkspace
-      : workspaces.get(resourceKind ?? $inferredResourceKind),
+      : kind === ResourceKind.NotificationTemplate
+        ? NotificationTemplateWorkspace
+        : workspaces.get(kind),
   );
 
   let resourceQuery = $derived(getResource(queryClient));
@@ -136,18 +140,22 @@
               {@render notice()}
             </div>
           {:else}
-            <WorkspaceEditorContainer
-              {resource}
-              {parseError}
-              remoteContent={$remoteContent}
-            >
-              <Editor
-                {fileArtifact}
-                {extensions}
-                bind:editor
-                bind:autoSave={$autoSave}
-              />
-            </WorkspaceEditorContainer>
+            <div class="size-full overflow-hidden flex flex-col">
+              <WorkspaceEditorContainer
+                {resource}
+                {parseError}
+                remoteContent={$remoteContent}
+              >
+                <Editor
+                  {fileArtifact}
+                  {extensions}
+                  bind:editor
+                  bind:autoSave={$autoSave}
+                />
+              </WorkspaceEditorContainer>
+              <!-- Such as rill.yaml's warnings about defaults that name missing resources. -->
+              <ReconcileWarningPanel {fileArtifact} />
+            </div>
           {/if}
         </svelte:fragment>
         <svelte:fragment slot="inspector">

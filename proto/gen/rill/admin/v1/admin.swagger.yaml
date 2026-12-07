@@ -5341,6 +5341,12 @@ definitions:
         type: array
         items:
           type: string
+      notificationTemplate:
+        type: string
+        description: Name of the notification template for the alert's emails; empty uses the project's default for alerts.
+      notificationMessage:
+        type: string
+        description: Message from the person who set up the alert, shown in its notifications (at most 1,000 characters).
       webOpenPath:
         type: string
         description: Annotation for the subpath of <UI host>/org/project to open for the report.
@@ -7266,6 +7272,12 @@ definitions:
         type: array
         items:
           type: string
+      notificationTemplate:
+        type: string
+        description: Name of the notification template for the report's emails; empty uses the project's default for reports.
+      notificationMessage:
+        type: string
+        description: Message from the person who scheduled the report, shown in its notifications (at most 1,000 characters).
       webOpenPath:
         type: string
         description: Annotation for the subpath of <UI host>/org/project to open for the report.

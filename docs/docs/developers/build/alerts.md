@@ -194,6 +194,18 @@ notify:
       - "#alerts"
 ```
 
+### Email Design
+
+Alert emails use the project's default [notification template](/developers/build/notification-templates), set with `alerts.notify.template` in `rill.yaml`, or Rill's standard design. To pick a template for one alert, set `notify.template`:
+
+```yaml
+notify:
+  template: acme_internal
+  email:
+    recipients:
+      - ops@example.com
+```
+
 ## Alert Behavior
 
 ### Recovery Notifications

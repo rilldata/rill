@@ -100,7 +100,11 @@ import {
   ReloadConfigRequest,
   RenameFileRequest,
   RenameFileResponse,
+  RenderNotificationTemplateRequest,
+  RenderNotificationTemplateResponse,
   RestoreGitCommitRequest,
+  SendTestNotificationRequest,
+  SendTestNotificationResponse,
   ShareConversationRequest,
   ShareConversationResponse,
   SkipModelPartitionsRequest,
@@ -770,6 +774,107 @@ export function createRuntimeServiceQueryResolver<
   queryClient?: QueryClient,
 ): CreateQueryResult<TData, ConnectError> {
   const queryOptions = getRuntimeServiceQueryResolverQueryOptions(
+    client,
+    request,
+    options,
+  );
+  return createQuery(queryOptions, queryClient);
+}
+
+/**
+ * Raw RPC call: RuntimeService.RenderNotificationTemplate
+ */
+export async function runtimeServiceRenderNotificationTemplate(
+  client: RuntimeClient,
+  request: Omit<
+    PartialMessage<RenderNotificationTemplateRequest>,
+    "instanceId"
+  >,
+  options?: { signal?: AbortSignal },
+): Promise<RenderNotificationTemplateResponse> {
+  const r = await client.runtimeService.renderNotificationTemplate(
+    { instanceId: client.instanceId, ...request },
+    { signal: options?.signal },
+  );
+  return r;
+}
+
+export function getRuntimeServiceRenderNotificationTemplateQueryKey(
+  instanceId: string,
+  request?: Omit<
+    PartialMessage<RenderNotificationTemplateRequest>,
+    "instanceId"
+  >,
+): QueryKey {
+  return [
+    "RuntimeService",
+    "renderNotificationTemplate",
+    instanceId,
+    request ?? {},
+  ] as const;
+}
+
+export function getRuntimeServiceRenderNotificationTemplateQueryOptions<
+  TData = RenderNotificationTemplateResponse,
+>(
+  client: RuntimeClient,
+  request: Omit<
+    PartialMessage<RenderNotificationTemplateRequest>,
+    "instanceId"
+  >,
+  options?: {
+    query?: Partial<
+      CreateQueryOptions<
+        RenderNotificationTemplateResponse,
+        ConnectError,
+        TData
+      >
+    >;
+  },
+): CreateQueryOptions<
+  RenderNotificationTemplateResponse,
+  ConnectError,
+  TData
+> & { queryKey: QueryKey } {
+  const queryKey = getRuntimeServiceRenderNotificationTemplateQueryKey(
+    client.instanceId,
+    request,
+  );
+  const queryFn: QueryFunction<RenderNotificationTemplateResponse> = ({
+    signal,
+  }) => runtimeServiceRenderNotificationTemplate(client, request, { signal });
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!client.instanceId,
+    ...options?.query,
+  } as CreateQueryOptions<
+    RenderNotificationTemplateResponse,
+    ConnectError,
+    TData
+  > & { queryKey: QueryKey };
+}
+
+export function createRuntimeServiceRenderNotificationTemplate<
+  TData = RenderNotificationTemplateResponse,
+>(
+  client: RuntimeClient,
+  request: Omit<
+    PartialMessage<RenderNotificationTemplateRequest>,
+    "instanceId"
+  >,
+  options?: {
+    query?: Partial<
+      CreateQueryOptions<
+        RenderNotificationTemplateResponse,
+        ConnectError,
+        TData
+      >
+    >;
+  },
+  queryClient?: QueryClient,
+): CreateQueryResult<TData, ConnectError> {
+  const queryOptions = getRuntimeServiceRenderNotificationTemplateQueryOptions(
     client,
     request,
     options,
@@ -3410,6 +3515,64 @@ export function createRuntimeServiceGenerateCanvasFileMutation(
   Omit<PartialMessage<GenerateCanvasFileRequest>, "instanceId">
 > {
   const mutationOptions = getRuntimeServiceGenerateCanvasFileMutationOptions(
+    client,
+    options,
+  );
+  return createMutation(mutationOptions, queryClient);
+}
+
+/**
+ * Raw RPC call: RuntimeService.SendTestNotification
+ */
+export async function runtimeServiceSendTestNotification(
+  client: RuntimeClient,
+  request: Omit<PartialMessage<SendTestNotificationRequest>, "instanceId">,
+  options?: { signal?: AbortSignal },
+): Promise<SendTestNotificationResponse> {
+  const r = await client.runtimeService.sendTestNotification(
+    { instanceId: client.instanceId, ...request },
+    { signal: options?.signal },
+  );
+  return r;
+}
+
+export function getRuntimeServiceSendTestNotificationMutationOptions(
+  client: RuntimeClient,
+  options?: Partial<
+    CreateMutationOptions<
+      SendTestNotificationResponse,
+      unknown,
+      Omit<PartialMessage<SendTestNotificationRequest>, "instanceId">
+    >
+  >,
+): CreateMutationOptions<
+  SendTestNotificationResponse,
+  unknown,
+  Omit<PartialMessage<SendTestNotificationRequest>, "instanceId">
+> {
+  return {
+    mutationFn: (request) =>
+      runtimeServiceSendTestNotification(client, request),
+    ...options,
+  };
+}
+
+export function createRuntimeServiceSendTestNotificationMutation(
+  client: RuntimeClient,
+  options?: Partial<
+    CreateMutationOptions<
+      SendTestNotificationResponse,
+      unknown,
+      Omit<PartialMessage<SendTestNotificationRequest>, "instanceId">
+    >
+  >,
+  queryClient?: QueryClient,
+): CreateMutationResult<
+  SendTestNotificationResponse,
+  unknown,
+  Omit<PartialMessage<SendTestNotificationRequest>, "instanceId">
+> {
+  const mutationOptions = getRuntimeServiceSendTestNotificationMutationOptions(
     client,
     options,
   );

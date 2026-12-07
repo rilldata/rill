@@ -38,6 +38,7 @@ export const methodOverrides: Record<
     analyzeConnectors: "query",
     analyzeVariables: "query",
     queryResolver: "query",
+    renderNotificationTemplate: "query",
   },
   ConnectorService: {
     // All methods are queries (no overrides needed)
@@ -133,6 +134,8 @@ export const protoMessageMethods: Record<string, string[]> = {
     "listTools",
     "putFile",
     "renameFile",
+    "renderNotificationTemplate",
+    "sendTestNotification",
     "shareConversation",
     "updateAIMemory",
     "updateAIMemorySettings",

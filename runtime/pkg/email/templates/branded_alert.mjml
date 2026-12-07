@@ -1,0 +1,74 @@
+<mjml>
+  <mj-head>
+    <mj-raw>
+      <meta name="color-scheme" content="light" />
+      <meta name="supported-color-schemes" content="light" />
+    </mj-raw>
+    <mj-attributes>
+      <mj-all font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" />
+      <mj-text font-size="16px" line-height="1.5" padding="0 24px" />
+    </mj-attributes>
+  </mj-head>
+  <mj-body background-color="{{ .BackgroundColor }}" width="600px">
+    <!-- Header: the logo on the header color -->
+    <mj-raw>{{ if .Logo }}</mj-raw>
+    <mj-section background-color="{{ .HeaderColor }}" padding="16px 0">
+      <mj-column>
+        <mj-text padding="0 24px">{{ with .Logo }}{{ if .Link }}<a href="{{ .Link }}" style="text-decoration:none;">{{ end }}{{ if .Width }}<img src="{{ if .ContentID }}cid:{{ .ContentID }}{{ else }}{{ .URL }}{{ end }}" alt="{{ .Alt }}" height="{{ .Height }}" width="{{ .Width }}" style="display:block;border:0;outline:none;height:{{ .Height }}px;width:{{ .Width }}px;" />{{ else }}<img src="{{ if .ContentID }}cid:{{ .ContentID }}{{ else }}{{ .URL }}{{ end }}" alt="{{ .Alt }}" height="{{ .Height }}" style="display:block;border:0;outline:none;height:{{ .Height }}px;width:auto;max-width:{{ .MaxWidth }}px;" />{{ end }}{{ if .Link }}</a>{{ end }}{{ end }}</mj-text>
+      </mj-column>
+    </mj-section>
+    <mj-raw>{{ end }}</mj-raw>
+
+    <!-- Title, body and content blocks -->
+    <mj-section padding="24px 0 8px 0">
+      <mj-column>
+        <mj-text color="{{ .TextColor }}" font-size="22px" font-weight="bold" line-height="1.3" padding="0 24px 16px 24px">{{ .Title }}</mj-text>
+        <mj-text color="{{ .TextColor }}">{{ .Body }}</mj-text>
+        <mj-raw>{{ if .Reason }}</mj-raw>
+        <mj-text color="{{ .TextColor }}" padding="0 24px 16px 24px">
+          <div style="background-color:#F5F5F5;color:#333333;font-size:14px;padding:16px;border-radius:4px;">{{ .Reason }}</div>
+        </mj-text>
+        <mj-raw>{{ else if eq (len .FailRows) 1 }}</mj-raw>
+        <mj-text color="{{ .TextColor }}" padding="0 24px 16px 24px">
+          {{ $row := index .FailRows 0 }}{{ range $i, $column := .FailColumns }}<b>{{ $column }}</b>: {{ index $row $i }}<br />{{ end }}
+        </mj-text>
+        <mj-raw>{{ else if .FailRows }}</mj-raw>
+        <mj-table color="{{ .TextColor }}" font-size="14px" line-height="1.25" padding="0 24px 16px 24px">
+          <tr style="text-align:left;">
+            {{ range .FailColumns }}<th style="padding:6px 12px 6px 0;border-bottom:2px solid {{ $.PrimaryColor }};">{{ . }}</th>{{ end }}
+          </tr>
+          {{ range .FailRows }}<tr>{{ range . }}<td style="padding:6px 12px 6px 0;border-bottom:1px solid #E5E7EB;">{{ . }}</td>{{ end }}</tr>{{ end }}
+        </mj-table>
+        <mj-raw>{{ end }}</mj-raw>
+        <mj-raw>{{ if .ErrorMessage }}</mj-raw>
+        <mj-text color="{{ .TextColor }}" padding="0 24px 16px 24px">
+          <div style="background-color:#F5F5F5;color:#333333;font-size:14px;padding:16px;border-radius:4px;">{{ .ErrorMessage }}</div>
+        </mj-text>
+        <mj-raw>{{ end }}</mj-raw>
+        <mj-raw>{{ range .Notes }}</mj-raw>
+        <mj-text color="{{ $.TextColor }}" padding="0 24px 16px 24px">{{ . }}</mj-text>
+        <mj-raw>{{ end }}</mj-raw>
+      </mj-column>
+    </mj-section>
+
+    <!-- Buttons with a link for this recipient -->
+    <mj-raw>{{ if .OpenLink }}</mj-raw>
+    <mj-section padding="0 0 16px 0">
+      <mj-column>
+        <mj-button align="left" background-color="{{ .PrimaryColor }}" color="{{ .ButtonTextColor }}" font-size="15px" font-weight="bold" border-radius="6px" inner-padding="12px 20px" padding="0 24px 12px 24px" href="{{ .OpenLink }}">{{ .OpenLabel }}</mj-button>
+      </mj-column>
+    </mj-section>
+    <mj-raw>{{ end }}</mj-raw>
+
+    <!-- Footer and the unsubscribe line -->
+    <mj-section padding="0 0 24px 0">
+      <mj-column>
+        <mj-divider border-color="#E5E7EB" border-width="1px" padding="0 24px 16px 24px" />
+        <mj-raw>{{ if .Footer }}</mj-raw>
+        <mj-text color="{{ .TextColor }}" font-size="13px">{{ .Footer }}</mj-text>
+        <mj-raw>{{ end }}</mj-raw>
+        <mj-text color="{{ .TextColor }}" font-size="12px">{{ .ScheduledLine }}{{ if .UnsubscribeLink }} <a href="{{ .UnsubscribeLink }}" style="color:{{ .TextColor }};text-decoration:underline;">Unsubscribe</a>{{ end }}{{ if .EditLink }} · <a href="{{ .EditLink }}" style="color:{{ .TextColor }};text-decoration:underline;">Edit this {{ .Kind }}</a>{{ end }}</mj-text>
+      </mj-column>
+    </mj-section>
+  </mj-body>
+</mjml>

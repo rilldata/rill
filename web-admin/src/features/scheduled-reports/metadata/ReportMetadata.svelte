@@ -41,6 +41,7 @@
   import DashboardMetadataValue from "./DashboardMetadataValue.svelte";
   import MetadataLabel from "./MetadataLabel.svelte";
   import MetadataValue from "./MetadataValue.svelte";
+  import NotificationTemplateMetadata from "./NotificationTemplateMetadata.svelte";
   import ReportOwnerBlock from "./ReportOwnerBlock.svelte";
   import RunNowButton from "./RunNowButton.svelte";
   import {
@@ -310,6 +311,11 @@
           )}
         </MetadataValue>
       </div>
+
+      <NotificationTemplateMetadata
+        kind="report"
+        template={reportSpec?.notifyTemplate ?? ""}
+      />
     </div>
     <!-- Slack recipients -->
     {#if slackNotifier}

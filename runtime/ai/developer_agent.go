@@ -120,6 +120,7 @@ func (t *DeveloperAgent) Handler(ctx context.Context, args *DeveloperAgentArgs) 
 		ShowTableName,
 		QuerySQLName,
 		DevelopFileName,
+		PreviewNotificationTemplateName,
 		NavigateName,
 		ClickUIName,
 		UpdateMemoryName,        // dropped automatically when memory is not available
