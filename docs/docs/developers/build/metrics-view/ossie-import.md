@@ -147,7 +147,7 @@ rill import ossie sales.ossie.yaml --check --report ossie-report.json
 
 | Flag | Description |
 | --- | --- |
-| `--project` | Project directory (default: the current directory). |
+| `--path` | Project directory (default: the current directory). |
 | `--connector` | Connector of the generated metrics views (default: the project's OLAP connector). |
 | `--model` | Semantic model to import, when a document has several. |
 | `--out` | Output directory, relative to the project (default: `metrics/ossie/<semantic model>`). |

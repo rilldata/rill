@@ -53,8 +53,8 @@ rill import ossie <file> [flags]
       --model string            Semantic model to import, when the document has several
       --on-conflict string      What to do with existing files that were not generated from this semantic model: fail, replace or skip (default "fail")
       --out string              Output directory, relative to the project (default: metrics/ossie/<semantic model>)
+      --path string             Project directory (default ".")
       --prefix string           Prefix for the names of the generated metrics views
-      --project string          Project directory (default ".")
       --report string           Write the full issue report as JSON to this file ("-" for stdout, with the summary on stderr)
       --source-dialect string   Dialect of expressions labelled ANSI_SQL, for producers that mislabel warehouse SQL (e.g. SNOWFLAKE)
       --strict                  Fail on any warning

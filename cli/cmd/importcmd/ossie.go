@@ -61,7 +61,7 @@ var (
 
 // ossieOptions are the flags of `rill import ossie`.
 type ossieOptions struct {
-	project       string
+	path          string
 	connector     string
 	model         string
 	out           string
@@ -98,7 +98,7 @@ func OssieCmd(ch *cmdutil.Helper) *cobra.Command {
 	})
 
 	flags := ossieCmd.Flags()
-	flags.StringVar(&opts.project, "project", ".", "Project directory")
+	flags.StringVar(&opts.path, "path", ".", "Project directory")
 	flags.StringVar(&opts.connector, "connector", "", "Connector of the generated metrics views (default: the project's OLAP connector)")
 	flags.StringVar(&opts.model, "model", "", "Semantic model to import, when the document has several")
 	flags.StringVar(&opts.out, "out", "", "Output directory, relative to the project (default: metrics/ossie/<semantic model>)")
@@ -174,12 +174,12 @@ func runOssie(ctx context.Context, ch *cmdutil.Helper, file string, opts *ossieO
 		ch.Printer.OverrideHumanOutput(os.Stderr)
 	}
 
-	projectDir, err := filepath.Abs(opts.project)
+	projectDir, err := filepath.Abs(opts.path)
 	if err != nil {
-		return usageError("invalid --project: %w", err)
+		return usageError("invalid --path: %w", err)
 	}
 	if !cmdutil.HasRillProject(projectDir) {
-		return usageError("%s is not a Rill project (it has no rill.yaml); pass the project directory with --project", opts.project)
+		return usageError("%s is not a Rill project (it has no rill.yaml); pass the project directory with --path", opts.path)
 	}
 
 	// Read the document. Its path relative to the project is recorded in every generated file.
