@@ -83,6 +83,28 @@ func TestPlanAndApply(t *testing.T) {
 	}
 }
 
+// TestPlanCaseRename renames a metrics view by case only, which keeps one file on any file system.
+// On a case-insensitive one, the old and new names are the same file, which must not be deleted after it is written.
+func TestPlanCaseRename(t *testing.T) {
+	p := Provenance{Command: OssieCommand, Source: "ossie/sales.ossie.yaml", SHA256: strings.Repeat("b", 64)}
+	dir := t.TempDir()
+	full := filepath.Join(dir, "metrics", "ossie", "sales")
+	require.NoError(t, os.MkdirAll(full, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(full, "orders.yaml"), []byte(p.Header()+"\n\nold: 1\n"), 0o644))
+
+	generated := []*File{{Path: "metrics/ossie/sales/Orders.yaml", Data: []byte(p.Header() + "\n\nnew: 1\n")}}
+	changes, err := Plan(dir, "metrics/ossie/sales", p, generated, ConflictFail)
+	require.NoError(t, err)
+	require.NoError(t, Apply(dir, generated, changes))
+
+	data, err := os.ReadFile(filepath.Join(full, "Orders.yaml"))
+	require.NoError(t, err)
+	require.Equal(t, string(generated[0].Data), string(data))
+	entries, err := os.ReadDir(full)
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+}
+
 // plan returns the expected changes for TestPlanAndApply, with the actions for the hand-written file and the file of another document.
 func plan(handWritten, otherDocument ChangeAction) []Change {
 	return []Change{

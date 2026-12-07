@@ -83,9 +83,11 @@ func (c Change) Drift() bool {
 func Plan(projectDir, dir string, p Provenance, files []*File, policy ConflictPolicy) ([]Change, error) {
 	var res []Change
 	generated := make(map[string]bool, len(files))
+	var existingFiles []fs.FileInfo
 	for _, f := range files {
 		generated[f.Path] = true
-		existing, err := os.ReadFile(filepath.Join(projectDir, filepath.FromSlash(f.Path)))
+		full := filepath.Join(projectDir, filepath.FromSlash(f.Path))
+		existing, err := os.ReadFile(full)
 		if errors.Is(err, fs.ErrNotExist) {
 			res = append(res, Change{Path: f.Path, Action: ChangeCreate})
 			continue
@@ -93,6 +95,11 @@ func Plan(projectDir, dir string, p Provenance, files []*File, policy ConflictPo
 		if err != nil {
 			return nil, err
 		}
+		info, err := os.Stat(full)
+		if err != nil {
+			return nil, err
+		}
+		existingFiles = append(existingFiles, info)
 		action := ChangeUpdate
 		switch {
 		case bytes.Equal(existing, f.Data):
@@ -121,7 +128,16 @@ func Plan(projectDir, dir string, p Provenance, files []*File, policy ConflictPo
 		if e.IsDir() || (ext != ".yaml" && ext != ".yml") || generated[rel] {
 			continue
 		}
-		data, err := os.ReadFile(filepath.Join(projectDir, filepath.FromSlash(rel)))
+		full := filepath.Join(projectDir, filepath.FromSlash(rel))
+		info, err := os.Stat(full)
+		if err != nil {
+			return nil, err
+		}
+		// On a case-insensitive file system, a generated path that differs only in case names the same file.
+		if slices.ContainsFunc(existingFiles, func(fi fs.FileInfo) bool { return os.SameFile(fi, info) }) {
+			continue
+		}
+		data, err := os.ReadFile(full)
 		if err != nil {
 			return nil, err
 		}
