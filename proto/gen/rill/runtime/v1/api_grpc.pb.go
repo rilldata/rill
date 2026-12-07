@@ -62,6 +62,7 @@ const (
 	RuntimeService_ShareConversation_FullMethodName       = "/rill.runtime.v1.RuntimeService/ShareConversation"
 	RuntimeService_ForkConversation_FullMethodName        = "/rill.runtime.v1.RuntimeService/ForkConversation"
 	RuntimeService_ListTools_FullMethodName               = "/rill.runtime.v1.RuntimeService/ListTools"
+	RuntimeService_ListAIModels_FullMethodName            = "/rill.runtime.v1.RuntimeService/ListAIModels"
 	RuntimeService_Complete_FullMethodName                = "/rill.runtime.v1.RuntimeService/Complete"
 	RuntimeService_CompleteStreaming_FullMethodName       = "/rill.runtime.v1.RuntimeService/CompleteStreaming"
 	RuntimeService_GetAIMessage_FullMethodName            = "/rill.runtime.v1.RuntimeService/GetAIMessage"
@@ -195,6 +196,9 @@ type RuntimeServiceClient interface {
 	// ListTools lists metadata about all AI tools that calls to Complete(Streaming) may invoke.
 	// Note that it covers all registered tools, but the current user may not have access to all of them.
 	ListTools(ctx context.Context, in *ListToolsRequest, opts ...grpc.CallOption) (*ListToolsResponse, error)
+	// ListAIModels lists the models and effort levels the AI connector lets people choose from in AI chat.
+	// The list is empty if the AI connector doesn't offer a choice, such as Rill's managed AI.
+	ListAIModels(ctx context.Context, in *ListAIModelsRequest, opts ...grpc.CallOption) (*ListAIModelsResponse, error)
 	// Complete runs a language model completion (LLM chat) using the configured AI connector.
 	Complete(ctx context.Context, in *CompleteRequest, opts ...grpc.CallOption) (*CompleteResponse, error)
 	// CompleteStreaming runs an AI-powered chat completion, optionally invoking agents or tool calls available in Rill.
@@ -718,6 +722,16 @@ func (c *runtimeServiceClient) ListTools(ctx context.Context, in *ListToolsReque
 	return out, nil
 }
 
+func (c *runtimeServiceClient) ListAIModels(ctx context.Context, in *ListAIModelsRequest, opts ...grpc.CallOption) (*ListAIModelsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListAIModelsResponse)
+	err := c.cc.Invoke(ctx, RuntimeService_ListAIModels_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *runtimeServiceClient) Complete(ctx context.Context, in *CompleteRequest, opts ...grpc.CallOption) (*CompleteResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(CompleteResponse)
@@ -1083,6 +1097,9 @@ type RuntimeServiceServer interface {
 	// ListTools lists metadata about all AI tools that calls to Complete(Streaming) may invoke.
 	// Note that it covers all registered tools, but the current user may not have access to all of them.
 	ListTools(context.Context, *ListToolsRequest) (*ListToolsResponse, error)
+	// ListAIModels lists the models and effort levels the AI connector lets people choose from in AI chat.
+	// The list is empty if the AI connector doesn't offer a choice, such as Rill's managed AI.
+	ListAIModels(context.Context, *ListAIModelsRequest) (*ListAIModelsResponse, error)
 	// Complete runs a language model completion (LLM chat) using the configured AI connector.
 	Complete(context.Context, *CompleteRequest) (*CompleteResponse, error)
 	// CompleteStreaming runs an AI-powered chat completion, optionally invoking agents or tool calls available in Rill.
@@ -1277,6 +1294,9 @@ func (UnimplementedRuntimeServiceServer) ForkConversation(context.Context, *Fork
 }
 func (UnimplementedRuntimeServiceServer) ListTools(context.Context, *ListToolsRequest) (*ListToolsResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ListTools not implemented")
+}
+func (UnimplementedRuntimeServiceServer) ListAIModels(context.Context, *ListAIModelsRequest) (*ListAIModelsResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ListAIModels not implemented")
 }
 func (UnimplementedRuntimeServiceServer) Complete(context.Context, *CompleteRequest) (*CompleteResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method Complete not implemented")
@@ -2127,6 +2147,24 @@ func _RuntimeService_ListTools_Handler(srv interface{}, ctx context.Context, dec
 	return interceptor(ctx, in, info, handler)
 }
 
+func _RuntimeService_ListAIModels_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListAIModelsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(RuntimeServiceServer).ListAIModels(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: RuntimeService_ListAIModels_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(RuntimeServiceServer).ListAIModels(ctx, req.(*ListAIModelsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _RuntimeService_Complete_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(CompleteRequest)
 	if err := dec(in); err != nil {
@@ -2736,6 +2774,10 @@ var RuntimeService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListTools",
 			Handler:    _RuntimeService_ListTools_Handler,
+		},
+		{
+			MethodName: "ListAIModels",
+			Handler:    _RuntimeService_ListAIModels_Handler,
 		},
 		{
 			MethodName: "Complete",

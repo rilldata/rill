@@ -23,14 +23,16 @@ import {
   buildFinalPivotStateDetails,
   cacheExpandedPivotData,
   createPivotDataCache,
+  getCachedExpandedTable,
   getPivotSkeletonForPage,
   syncPivotCacheToConfig,
   updatePivotDataCache,
 } from "./pivot-data-assembly";
 import { getPivotConfig } from "./pivot-data-config";
+import { getExpandedRowKeys } from "./pivot-expand-level";
 import {
   addExpandedDataToPivot,
-  countResolvedExpandedKeys,
+  type ExpandedRowMeasureValues,
   getExpandedQueryErrors,
   queryExpandedRowMeasureValues,
 } from "./pivot-expansion";
@@ -53,6 +55,7 @@ import {
 import { canSortPivotBy } from "./pivot-sorting";
 import {
   getBaseMeasureNames,
+  getMeasureRowCount,
   hasMeasuresOnRows,
   hasOnlyMeasureRows,
   toMeasureRows,
@@ -157,10 +160,11 @@ interface ExpandedDataStageArgs extends CellDataStageArgs {
 export function createPivotDataStore(
   ctx: PivotDashboardContext,
   configStore: Readable<PivotDataStoreConfig>,
+  { queryShownRowsOnly = false } = {},
 ): PivotDataStore {
-  const cache = createPivotDataCache();
+  const cache = createPivotDataCache(queryShownRowsOnly);
 
-  return derivedSwitch(configStore, (config) => {
+  const store = derivedSwitch(configStore, (config) => {
     const { rowDimensionNames, colDimensionNames, measureNames } = config;
 
     if (config.ready === false) {
@@ -194,6 +198,10 @@ export function createPivotDataStore(
       data: toMeasureRows(config, state.data ?? []),
     }));
   });
+
+  if (!cache.shownRows) return store;
+  const showRows = cache.shownRows.add;
+  return derived(store, (state) => ({ ...state, showRows }));
 }
 
 /**
@@ -541,7 +549,11 @@ function createCellDataStage(
       let cellData = pivotSkeleton;
       // When cached expanded data exists for this config, keep showing it
       // instead of a loading state while the cell query refetches
-      const hasCachedExpandedData = plan.configKey in cache.expandedTableMap;
+      const hasCachedExpandedData = !!getCachedExpandedTable(
+        cache,
+        plan.configKey,
+        plan.rowPage,
+      );
       if (!hasCachedExpandedData && tableCellResponse !== null) {
         if (tableCellResponse.isFetching) {
           return {
@@ -583,9 +595,42 @@ function createCellDataStage(
 /**
  * Stage 4: query measure values for each expanded row, then assemble the
  * final table data and column definitions.
+ * When the store queries only the rows the table has shown,
+ * the stage runs again each time the table shows a new expanded row.
  */
 function createExpandedDataStage(
   args: ExpandedDataStageArgs,
+): Readable<PivotDataState> {
+  // Each expanded row's query, kept for the stage's life,
+  // so a row shown or filled in later doesn't rebuild the queries before it.
+  const rowQueries = new Map<string, Readable<ExpandedRowMeasureValues>>();
+  const shownRows = args.cache.shownRows;
+  if (!shownRows) return createExpandedRowsStage(args, undefined, rowQueries);
+
+  // Unlike derivedSwitch, this subscribes to the next stage before leaving the last,
+  // so the queries both share keep an observer and aren't cancelled in flight.
+  return readable<PivotDataState>(undefined, (set) => {
+    let unsubscribeStage = () => {};
+    const unsubscribeRows = shownRows.subscribe((rows) => {
+      const unsubscribeLast = unsubscribeStage;
+      unsubscribeStage = createExpandedRowsStage(
+        args,
+        rows,
+        rowQueries,
+      ).subscribe(set);
+      unsubscribeLast();
+    });
+    return () => {
+      unsubscribeRows();
+      unsubscribeStage();
+    };
+  });
+}
+
+function createExpandedRowsStage(
+  args: ExpandedDataStageArgs,
+  shownRows: Set<string> | undefined,
+  rowQueries: Map<string, Readable<ExpandedRowMeasureValues>>,
 ): Readable<PivotDataState> {
   const {
     ctx,
@@ -602,16 +647,23 @@ function createExpandedDataStage(
     isCellDataEmpty,
   } = args;
 
-  // A key nested under a row whose sub rows haven't loaded yet can't resolve
-  // against this data, so it isn't queried in this pass.
-  const resolvedKeyCount = countResolvedExpandedKeys(config, pivotData);
+  // The expanded rows in the data whose children can be queried.
+  // A row nested under one whose sub rows haven't loaded yet isn't in the data.
+  const getKeysToQuery = (data: PivotDataRow[]) =>
+    getExpandedRowKeys(config.pivot, config.rowDimensionNames, data, {
+      measureRows: getMeasureRowCount(config),
+    }).filter((key) => !shownRows || shownRows.has(key));
+  const queriedKeys = getKeysToQuery(pivotData);
+  const queriedKeySet = new Set(queriedKeys);
 
   const expandedRowMeasureValuesQuery = queryExpandedRowMeasureValues(
     ctx,
     config,
     pivotData,
+    queriedKeys,
     columnDimensionAxes,
     totalsRowData,
+    rowQueries,
   );
 
   return derivedSwitch(
@@ -633,19 +685,22 @@ function createExpandedDataStage(
 
         cacheExpandedPivotData(cache, config, tableDataExpanded);
 
-        // The sub rows just filled in can make deeper expanded keys resolvable,
-        // e.g. after the row dimensions change and the table is rebuilt from
-        // its top level. Run the stage again on the filled data to query them.
-        // Each rerun resolves more keys, so this ends after at most one pass per
-        // expanded key.
+        // The sub rows just filled in can hold expanded rows this pass didn't
+        // query: children the expand level opens, rows expanded by hand before
+        // the table was rebuilt from its top level, or rows a refresh put in
+        // place of queried ones. Run the stage again on the filled data to
+        // query them. The rerun queries every expanded row it finds, so this
+        // ends once the filled data holds no new ones.
         if (
-          countResolvedExpandedKeys(config, tableDataExpanded) >
-          resolvedKeyCount
+          getKeysToQuery(tableDataExpanded).some(
+            (key) => !queriedKeySet.has(key),
+          )
         ) {
-          return createExpandedDataStage({
-            ...args,
-            pivotData: tableDataExpanded,
-          });
+          return createExpandedRowsStage(
+            { ...args, pivotData: tableDataExpanded },
+            shownRows,
+            rowQueries,
+          );
         }
       }
 
@@ -859,6 +914,8 @@ export const usePivotForExplore = memoizeMetricsStore<PivotDataStore>(
       queryClient: ctx.queryClient,
       enabled: readable(!!ctx.dashboardStore),
     };
-    return createPivotDataStore(pivotDashboardContext, pivotConfig);
+    return createPivotDataStore(pivotDashboardContext, pivotConfig, {
+      queryShownRowsOnly: true,
+    });
   },
 );

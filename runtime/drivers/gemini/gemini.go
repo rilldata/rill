@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/mitchellh/mapstructure"
 	aiv1 "github.com/rilldata/rill/proto/gen/rill/ai/v1"
@@ -53,11 +54,18 @@ var spec = drivers.Spec{
 			Description: "Whether to include model's thoughts in the output.",
 		},
 		{
+			Key:         "effort",
+			Type:        drivers.StringPropertyType,
+			Required:    false,
+			DisplayName: "Effort",
+			Description: "How much the model thinks before answering: 'minimal', 'low', 'medium' or 'high', depending on the model. Default is 'low'.",
+		},
+		{
 			Key:         "thinking_level",
 			Type:        drivers.StringPropertyType,
 			Required:    false,
 			DisplayName: "Thinking Level",
-			Description: "Level of 'thinking' for the model's response (e.g., 'MINIMAL', 'LOW', 'MEDIUM', 'HIGH'). Default is 'LOW'.",
+			Description: "Deprecated: use 'effort' instead. Level of 'thinking' for the model's response (e.g., 'MINIMAL', 'LOW', 'MEDIUM', 'HIGH'). Default is 'LOW'.",
 			Placeholder: "",
 		},
 		{
@@ -120,9 +128,24 @@ func (d driver) Open(ctx context.Context, _, instanceID string, config map[strin
 		return nil, fmt.Errorf("failed to create Gemini client: %w", err)
 	}
 
+	// thinking_level is the older name of effort.
+	if conf.Effort == "" {
+		conf.Effort = strings.ToLower(conf.ThinkingLevel)
+	}
+	models, err := drivers.NewAIModels(&drivers.AIModelsOptions{
+		Model:          conf.Model,
+		FallbackModel:  defaultModel,
+		SupportsEffort: true,
+		Config:         &conf.AIModelsConfig,
+	})
+	if err != nil {
+		return nil, err
+	}
+
 	return &handle{
 		client: client,
 		config: conf,
+		models: models,
 	}, nil
 }
 
@@ -145,22 +168,22 @@ type configProperties struct {
 	Temperature     *float64 `mapstructure:"temperature"`
 	TopP            float64  `mapstructure:"top_p"`
 	TopK            float64  `mapstructure:"top_k"`
+	// AIModelsConfig holds the effort and the models offered in AI chat.
+	drivers.AIModelsConfig `mapstructure:",squash"`
 }
 
-func (c *configProperties) getModel() string {
-	if c.Model != "" {
-		return c.Model
-	}
-	return "gemini-3-flash-preview"
-}
+// defaultModel is the model used when the connector doesn't configure one.
+const defaultModel = "gemini-3-flash-preview"
 
-func (c *configProperties) getThinkingConfig() *genai.ThinkingConfig {
+// getThinkingConfig returns the thinking config for a request with the given effort.
+// Without an effort, it thinks at a low level: IMO it's loony at higher levels.
+func (c *configProperties) getThinkingConfig(effort string) *genai.ThinkingConfig {
 	res := &genai.ThinkingConfig{
 		IncludeThoughts: c.IncludeThoughts,
-		ThinkingLevel:   genai.ThinkingLevelLow, // IMO it's loony at higher levels.
+		ThinkingLevel:   genai.ThinkingLevelLow,
 	}
-	if c.ThinkingLevel != "" {
-		res.ThinkingLevel = genai.ThinkingLevel(c.ThinkingLevel)
+	if effort != "" {
+		res.ThinkingLevel = genai.ThinkingLevel(strings.ToUpper(effort))
 	}
 	return res
 }
@@ -168,6 +191,7 @@ func (c *configProperties) getThinkingConfig() *genai.ThinkingConfig {
 type handle struct {
 	client *genai.Client
 	config *configProperties
+	models *drivers.AIModels
 }
 
 var _ drivers.AIService = (*handle)(nil)
@@ -279,6 +303,11 @@ func (h *handle) Ping(ctx context.Context) error {
 	return nil
 }
 
+// Models implements drivers.AIService.
+func (h *handle) Models() *drivers.AIModels {
+	return h.models
+}
+
 // Complete implements drivers.AIService.
 func (h *handle) Complete(ctx context.Context, opts *drivers.CompleteOptions) (*drivers.CompleteResult, error) {
 	// Convert Rill messages to Gemini format, extracting system instruction separately
@@ -288,10 +317,11 @@ func (h *handle) Complete(ctx context.Context, opts *drivers.CompleteOptions) (*
 	}
 
 	// Build generation config
+	model, effort := h.models.Resolve(opts.Model, opts.Effort)
 	genConfig := &genai.GenerateContentConfig{
 		MaxOutputTokens:   int32(h.config.MaxOutputTokens),
 		SystemInstruction: systemInstructions,
-		ThinkingConfig:    h.config.getThinkingConfig(),
+		ThinkingConfig:    h.config.getThinkingConfig(effort),
 	}
 	// Only set temperature if configured, since Google warns that lowering it on Gemini 3 models can cause looping and degraded performance.
 	if h.config.Temperature != nil {
@@ -320,7 +350,7 @@ func (h *handle) Complete(ctx context.Context, opts *drivers.CompleteOptions) (*
 	}
 
 	// Call Gemini API
-	res, err := h.client.Models.GenerateContent(ctx, h.config.getModel(), contents, genConfig)
+	res, err := h.client.Models.GenerateContent(ctx, model, contents, genConfig)
 	if err != nil {
 		return nil, err
 	}

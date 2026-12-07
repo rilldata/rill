@@ -732,7 +732,25 @@ _[string]_ - API key for connecting to OpenAI _(required)_
 
 ### `model`
 
-_[string]_ - The OpenAI model to use (e.g., 'gpt-4o')
+_[string]_ - The default OpenAI model (e.g., 'gpt-5.2')
+
+### `effort`
+
+_[string]_ - Default effort: how much the model reasons before answering. One of `none`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`, depending on what the model supports. A model that lists `efforts` defaults to this effort if it is in its list, and to its first listed effort otherwise, even without this property. A model without `efforts` uses this effort only if it is the default model. When no effort applies, none is sent and the provider's default applies, except that Gemini connectors think at `low`.
+
+### `models`
+
+_[array of oneOf]_ - Models people can choose from in AI chat. Each entry is a model ID, or an object with an `id`, an optional display `name` and the `efforts` people can choose for the model. Only models that list `efforts` get an effort picker. If set, `model` must be one of them; if `model` is not set, the first one is the default. If not set, only `model` is offered.
+
+  - **option 1** - _[string]_ - The model ID.
+
+  - **option 2** - _[object]_ - A model with a display name and effort levels.
+
+    - **`id`** - _[string]_ - The model ID. _(required)_
+
+    - **`name`** - _[string]_ - Name shown in AI chat. Defaults to the model ID.
+
+    - **`efforts`** - _[array of string]_ - Effort levels people can choose for the model, in the order shown in AI chat. The default is the connector's `effort` if listed, else the first one.
 
 ### `max_output_tokens`
 
@@ -740,7 +758,7 @@ _[number]_ - Maximum number of tokens to generate in the completion (default: 81
 
 ### `reasoning_effort`
 
-_[string]_ - Constrains effort on reasoning for reasoning models (e.g., 'low', 'medium', 'high'). Set this when using a model that reasons by default, since Rill otherwise sends a temperature of 0.1, which reasoning models reject.
+_[string]_ - Deprecated: use `effort` instead. Constrains effort on reasoning for reasoning models (e.g., 'low', 'medium', 'high'). Set an effort when using a model that reasons by default, since Rill otherwise sends a temperature of 0.1, which reasoning models reject.
 
 ### `base_url`
 
@@ -759,9 +777,12 @@ _[string]_ - The version of the OpenAI API to use (e.g., '2023-05-15'). Required
 type: connector # Must be `connector` (required)
 driver: openai # Must be `openai` _(required)_
 api_key: "{{ .env.OPENAI_API_KEY }}" # API key for connecting to OpenAI
-model: "gpt-4o" # The OpenAI model to use (e.g., 'gpt-4o')
+model: "gpt-5.2" # The default OpenAI model
+effort: "low" # The default effort (e.g., 'low', 'medium', 'high')
+models: # Models people can choose from in AI chat
+    - "gpt-5.2"
+    - "gpt-5-mini"
 max_output_tokens: 8192 # Maximum number of tokens to generate in the completion (default: 8192)
-reasoning_effort: "medium" # Constrains effort on reasoning for reasoning models (e.g., 'low', 'medium', 'high')
 base_url: "https://api.openai.com/v1" # The base URL for the OpenAI API (e.g., 'https://api.openai.com/v1')
 api_type: "openai" # The type of OpenAI API to use
 api_version: "2023-05-15" # The version of the OpenAI API to use (e.g., '2023-05-15'). Required when API Type is AZURE or AZURE_AD
@@ -779,11 +800,29 @@ _[string]_ - API key for connecting to Claude _(required)_
 
 ### `model`
 
-_[string]_ - The Claude model to use (e.g., 'claude-opus-4-5')
+_[string]_ - The default Claude model (e.g., 'claude-sonnet-5-5')
+
+### `effort`
+
+_[string]_ - Default effort: how much the model reasons before answering. One of `none`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`, depending on what the model supports. A model that lists `efforts` defaults to this effort if it is in its list, and to its first listed effort otherwise, even without this property. A model without `efforts` uses this effort only if it is the default model. When no effort applies, none is sent and the provider's default applies, except that Gemini connectors think at `low`.
+
+### `models`
+
+_[array of oneOf]_ - Models people can choose from in AI chat. Each entry is a model ID, or an object with an `id`, an optional display `name` and the `efforts` people can choose for the model. Only models that list `efforts` get an effort picker. If set, `model` must be one of them; if `model` is not set, the first one is the default. If not set, only `model` is offered.
+
+  - **option 1** - _[string]_ - The model ID.
+
+  - **option 2** - _[object]_ - A model with a display name and effort levels.
+
+    - **`id`** - _[string]_ - The model ID. _(required)_
+
+    - **`name`** - _[string]_ - Name shown in AI chat. Defaults to the model ID.
+
+    - **`efforts`** - _[array of string]_ - Effort levels people can choose for the model, in the order shown in AI chat. The default is the connector's `effort` if listed, else the first one.
 
 ### `max_tokens`
 
-_[number]_ - Maximum number of tokens in the response (e.g., 8192)
+_[number]_ - Maximum number of tokens in the response, including thinking (default 8192, or 16000 when an effort is set)
 
 ### `temperature`
 
@@ -805,6 +844,23 @@ api_key: "{{ .env.claude_api_key }}"
 model: claude-opus-4-5
 ```
 
+```yaml
+# Example: Claude connector that lets people choose the model and effort in AI chat
+type: connector
+driver: claude
+api_key: "{{ .env.claude_api_key }}"
+model: claude-sonnet-5-5
+effort: medium
+models:
+    - id: claude-opus-5-5
+      name: Claude Opus 5.5
+      efforts: [low, medium, high, max]
+    - id: claude-sonnet-5-5
+      name: Claude Sonnet 5.5
+      efforts: [low, medium, high]
+    - claude-haiku-4-5
+```
+
 ## Gemini
 
 ### `driver`
@@ -817,7 +873,25 @@ _[string]_ - API key for connecting to Gemini _(required)_
 
 ### `model`
 
-_[string]_ - The Gemini model to use (e.g., 'gemini-2.5-pro-preview-05-06')
+_[string]_ - The default Gemini model (e.g., 'gemini-3-flash-preview')
+
+### `effort`
+
+_[string]_ - Default effort: how much the model reasons before answering. One of `none`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`, depending on what the model supports. A model that lists `efforts` defaults to this effort if it is in its list, and to its first listed effort otherwise, even without this property. A model without `efforts` uses this effort only if it is the default model. When no effort applies, none is sent and the provider's default applies, except that Gemini connectors think at `low`.
+
+### `models`
+
+_[array of oneOf]_ - Models people can choose from in AI chat. Each entry is a model ID, or an object with an `id`, an optional display `name` and the `efforts` people can choose for the model. Only models that list `efforts` get an effort picker. If set, `model` must be one of them; if `model` is not set, the first one is the default. If not set, only `model` is offered.
+
+  - **option 1** - _[string]_ - The model ID.
+
+  - **option 2** - _[object]_ - A model with a display name and effort levels.
+
+    - **`id`** - _[string]_ - The model ID. _(required)_
+
+    - **`name`** - _[string]_ - Name shown in AI chat. Defaults to the model ID.
+
+    - **`efforts`** - _[array of string]_ - Effort levels people can choose for the model, in the order shown in AI chat. The default is the connector's `effort` if listed, else the first one.
 
 ### `include_thoughts`
 
@@ -825,7 +899,7 @@ _[boolean]_ - Whether to include thinking/reasoning in the response
 
 ### `thinking_level`
 
-_[string]_ - Level of 'thinking' for the model's response (e.g., 'MINIMAL', 'LOW', 'MEDIUM', 'HIGH'). Default is 'LOW'.
+_[string]_ - Deprecated: use `effort` instead. Level of 'thinking' for the model's response (e.g., 'MINIMAL', 'LOW', 'MEDIUM', 'HIGH'). Default is 'LOW'.
 
 ### `max_output_tokens`
 
@@ -859,7 +933,19 @@ _[string]_ - The driver type, must be set to "bedrock" _(required)_
 
 ### `model`
 
-_[string]_ - The Bedrock model ID, inference profile ID, or ARN to use (e.g., 'us.anthropic.claude-sonnet-4-5-20250929-v1:0'). The model must support tool use and structured outputs in the Bedrock Converse API. _(required)_
+_[string]_ - The default Bedrock model ID, inference profile ID, or ARN (e.g., 'us.anthropic.claude-sonnet-4-5-20250929-v1:0'). The model must support tool use and structured outputs in the Bedrock Converse API. Required unless `models` is set.
+
+### `models`
+
+_[array of oneOf]_ - Model IDs, inference profile IDs, or ARNs people can choose from in AI chat. Each entry is an ID, or an object with an `id` and an optional display `name`. Bedrock connectors don't support an effort setting yet. If set, `model` must be one of them; if `model` is not set, the first one is the default.
+
+  - **option 1** - _[string]_ - The model ID.
+
+  - **option 2** - _[object]_ - (no description)
+
+    - **`id`** - _[string]_ - The model ID. _(required)_
+
+    - **`name`** - _[string]_ - Name shown in AI chat.
 
 ### `region`
 

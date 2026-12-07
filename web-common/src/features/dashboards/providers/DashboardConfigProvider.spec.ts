@@ -3,16 +3,21 @@ import {
   AD_BIDS_EXPLORE_INIT,
   AD_BIDS_EXPLORE_NAME,
   AD_BIDS_METRICS_INIT,
+  AD_BIDS_METRICS_INIT_WITH_TIME,
   AD_BIDS_METRICS_NAME,
   AD_BIDS_PUBLISHER_DIMENSION,
 } from "@rilldata/web-common/features/dashboards/stores/test-data/data";
 import { createInExpression } from "@rilldata/web-common/features/dashboards/stores/filter-utils";
 import type { V1ExploreSpec } from "@rilldata/web-common/runtime-client";
 import { DashboardFetchMocks } from "@rilldata/web-common/features/dashboards/dashboard-fetch-mocks";
-import { ExploreDashboardConfigProvider } from "@rilldata/web-common/features/dashboards/providers/DashboardConfigProvider.svelte.ts";
+import {
+  CanvasDashboardConfigProvider,
+  ExploreDashboardConfigProvider,
+} from "@rilldata/web-common/features/dashboards/providers/DashboardConfigProvider.svelte.ts";
 import { renderInRuntimeContext } from "@rilldata/web-common/features/metrics-views/providers/test/metrics-views-test-utils.svelte.ts";
 import { asyncWait, waitUntil } from "@rilldata/web-common/lib/waitUtils";
-import { describe, expect, it } from "vitest";
+import { Settings } from "luxon";
+import { afterEach, describe, expect, it } from "vitest";
 
 // Mixed-case resource name, as produced by a file like `AdBids_Mixed_Metrics.yaml`.
 const MIXED_CASE_METRICS_NAME = "AdBids_Mixed_Metrics";
@@ -148,6 +153,60 @@ describe("ExploreDashboardConfigProvider", () => {
     await asyncWait(10);
     expect(yamlConfigProvider.pinnedFilters).toEqual([]);
     expect(yamlConfigProvider.requiredFilters).toEqual([]);
+
+    destroy();
+    provider.cleanup?.();
+  });
+});
+
+// A canvas whose custom chart queries a metrics view whose weeks start on Monday, and whose Markdown queries one whose weeks start on Sunday.
+// The Sunday one is listed first, as Markdown can put a metrics view anywhere in the canvas's list.
+// A custom chart's `metrics_sql` links no metrics view, so only the Markdown component has a ref.
+const sundayWeeks = {
+  ...AD_BIDS_METRICS_INIT_WITH_TIME,
+  firstDayOfWeek: 7,
+};
+const mondayWeeks = {
+  ...AD_BIDS_METRICS_INIT_WITH_TIME,
+  firstDayOfWeek: 1,
+};
+mocks.mockMetricsView("sunday_weeks", sundayWeeks);
+mocks.mockMetricsView("monday_weeks", mondayWeeks);
+mocks.mockCanvas(
+  "week_start_canvas",
+  { rows: [] },
+  { sunday_weeks: sundayWeeks, monday_weeks: mondayWeeks },
+  {
+    chart: {
+      renderer: "custom_chart",
+      rendererProperties: {
+        metrics_sql: "SELECT total FROM monday_weeks",
+      },
+    },
+    markdown: {
+      renderer: "markdown",
+      rendererProperties: {
+        content: '{{ metrics_sql "SELECT total FROM Sunday_Weeks" }}',
+      },
+    },
+  },
+  { markdown: ["Sunday_Weeks"] },
+);
+
+describe("CanvasDashboardConfigProvider", () => {
+  const defaultWeekSettings = Settings.defaultWeekSettings;
+  afterEach(() => {
+    Settings.defaultWeekSettings = defaultWeekSettings;
+  });
+
+  it("takes the week start from a metrics view other components use, before one only Markdown queries", async () => {
+    const { value: provider, destroy } = renderInRuntimeContext(
+      ({ runtimeClient }) =>
+        new CanvasDashboardConfigProvider(runtimeClient, "week_start_canvas"),
+    );
+
+    await waitUntil(() => provider.metricsViewsProvider.specsReady, 3000);
+    expect(Settings.defaultWeekSettings?.firstDay).toBe(1);
 
     destroy();
     provider.cleanup?.();

@@ -150,12 +150,15 @@ func (t *DevelopFile) Handler(ctx context.Context, args *DevelopFileArgs) (*Deve
 		tools = append(tools, ListSkillsName, LoadSkillName)
 	}
 
-	// Run an LLM tool call loop
+	// Run an LLM tool call loop with the model and effort chosen for the conversation
+	model, effort := s.ModelChoice()
 	var response string
 	err = s.Complete(ctx, "File developer loop", &response, &CompleteOptions{
 		Messages:      messages,
 		Tools:         tools,
 		MaxIterations: 10,
+		Model:         model,
+		Effort:        effort,
 		UnwrapCall:    true,
 	})
 	if err != nil {

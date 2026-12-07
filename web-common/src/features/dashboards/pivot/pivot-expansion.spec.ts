@@ -12,6 +12,10 @@ import {
 } from "@rilldata/web-common/features/dashboards/stores/filter-utils";
 import { buildExpandKey } from "./pivot-expand-keys";
 import {
+  DEFAULT_EXPAND_LEVEL_ROW_LIMIT,
+  getExpandedRowKeys,
+} from "./pivot-expand-level";
+import {
   addExpandedDataToPivot,
   createSubTableCellQuery,
   getValuesForExpandedKey,
@@ -368,16 +372,22 @@ describe("queryExpandedRowMeasureValues", () => {
     { publisher: "", subRows: [{ publisher: "example.com" }] },
   ];
 
-  function query(expandedKey: string) {
-    const config = getConfig(false, rowDimensionNames);
-    config.pivot.expanded = { [expandedKey]: true };
+  // Queries the expanded rows the data store would: those in the table data.
+  function queryExpanded(config: PivotDataStoreConfig) {
     return queryExpandedRowMeasureValues(
       {} as PivotDashboardContext,
       config,
       tableData,
+      getExpandedRowKeys(config.pivot, rowDimensionNames, tableData),
       {},
       {},
     );
+  }
+
+  function query(expandedKey: string) {
+    const config = getConfig(false, rowDimensionNames);
+    config.pivot.expanded = { [expandedKey]: true };
+    return queryExpanded(config);
   }
 
   beforeEach(() => {
@@ -397,6 +407,36 @@ describe("queryExpandedRowMeasureValues", () => {
     expect(getAxisForDimensions).toHaveBeenCalledTimes(1);
     expect(vi.mocked(getAxisForDimensions).mock.calls[0][2]).toEqual([
       "domain",
+    ]);
+  });
+
+  it("opens rows down to the expand level, listing their top children", () => {
+    const config = getConfig(false, rowDimensionNames);
+    config.pivot.expandLevel = 2;
+    // Closed by hand, so neither it nor its child is queried.
+    config.pivot.expanded = {
+      [buildExpandKey(["publisher"], [""])]: false,
+    };
+    queryExpanded(config);
+    // Each query asks for one row past the limit to detect "Show more".
+    expect(
+      vi.mocked(getAxisForDimensions).mock.calls.map((c) => [c[2], c[7]]),
+    ).toEqual([
+      [["domain"], String(DEFAULT_EXPAND_LEVEL_ROW_LIMIT + 1)],
+      [["campaign"], String(DEFAULT_EXPAND_LEVEL_ROW_LIMIT + 1)],
+    ]);
+  });
+
+  it("lists the pivot's row limit of children under rows the level opens", () => {
+    const config = getConfig(false, rowDimensionNames);
+    config.pivot.expandLevel = 1;
+    config.pivot.rowLimit = 10;
+    queryExpanded(config);
+    expect(
+      vi.mocked(getAxisForDimensions).mock.calls.map((c) => [c[2], c[7]]),
+    ).toEqual([
+      [["domain"], "11"],
+      [["domain"], "11"],
     ]);
   });
 

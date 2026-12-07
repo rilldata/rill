@@ -316,6 +316,7 @@ markdown:
 - Use markdown for dashboard titles, section headers, and explanatory text
 - Add blank lines between markdown elements for proper rendering
 - Use `---` for horizontal rules to separate sections
+- To show live values in text, use `{{ metrics_sql "SELECT <measure> FROM <metrics_view>" }}` for one value, or `{{ range metrics_sql_rows "SELECT ... LIMIT 10" }}...{{ end }}` for rows, with `apply_formatting: true` to format measures. Write the query as a quoted string. Its metrics view becomes part of the canvas, so the filter bar and time range apply to it; never add a hidden widget just to bring a metrics view onto the canvas
 
 ### KPI Grid
 

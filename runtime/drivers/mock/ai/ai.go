@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/mitchellh/mapstructure"
 	aiv1 "github.com/rilldata/rill/proto/gen/rill/ai/v1"
 	rillai "github.com/rilldata/rill/runtime/ai"
 	"github.com/rilldata/rill/runtime/drivers"
@@ -52,10 +53,32 @@ func (d driver) TertiarySourceConnectors(ctx context.Context, srcProps map[strin
 func (d driver) Open(_ context.Context, _, instanceID string, config map[string]any, st *storage.Client, ac *activity.Client, logger *zap.Logger) (drivers.Handle, error) {
 	toolCallingEnabled, _ := config["enable_tool_calling"].(bool)
 
+	// Models are only offered if configured, so that tests can exercise the model and effort picker.
+	var conf struct {
+		Model                  string `mapstructure:"model"`
+		drivers.AIModelsConfig `mapstructure:",squash"`
+	}
+	if err := mapstructure.WeakDecode(config, &conf); err != nil {
+		return nil, err
+	}
+	var models *drivers.AIModels
+	if conf.Model != "" || len(conf.Models) > 0 {
+		var err error
+		models, err = drivers.NewAIModels(&drivers.AIModelsOptions{
+			Model:          conf.Model,
+			SupportsEffort: true,
+			Config:         &conf.AIModelsConfig,
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	return &connection{
 		config:          config,
 		logger:          logger,
 		toolCallingMode: toolCallingEnabled,
+		models:          models,
 	}, nil
 }
 
@@ -63,6 +86,7 @@ type connection struct {
 	config          map[string]any
 	logger          *zap.Logger
 	toolCallingMode bool
+	models          *drivers.AIModels
 }
 
 var _ drivers.Handle = &connection{}
@@ -170,6 +194,11 @@ func (c *connection) AsEmailSender() (email.Sender, bool) {
 // AsNotifier implements drivers.Handle.
 func (c *connection) AsNotifier(properties map[string]any) (drivers.Notifier, error) {
 	return nil, drivers.ErrNotNotifier
+}
+
+// Models implements drivers.AIService.
+func (c *connection) Models() *drivers.AIModels {
+	return c.models
 }
 
 // Complete implements drivers.AIService.
