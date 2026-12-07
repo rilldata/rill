@@ -197,11 +197,16 @@ func TestImportOssieUsageErrors(t *testing.T) {
 		{"import", "ossie", doc, "--project", project, "--allow", "not a code"},
 		{"import", "ossie", filepath.Join(project, "missing.ossie.yaml"), "--project", project},
 		{"import", "ossie", doc, "--project", t.TempDir()},
+		{"import", "ossie", doc, "--project", project, "--check", "--report", doc},
+		{"import", "ossie", doc, "--project", project, "--report", filepath.Join(project, "metrics", "ossie", "shop", "orders.yaml")},
 	} {
 		code, out := run(args...)
 		require.Equal(t, 2, code, "%v: %s", args[3:], out)
 	}
 	require.NoDirExists(t, filepath.Join(project, "metrics"))
+	data, err := os.ReadFile(doc)
+	require.NoError(t, err)
+	require.Equal(t, shopDocument, string(data))
 }
 
 // newProject creates an empty Rill project and returns a function that runs the CLI with a scratch home directory.

@@ -194,6 +194,29 @@ func runOssie(ctx context.Context, ch *cmdutil.Helper, file string, opts *ossieO
 		return usageError("the document's path may not contain line breaks or {{")
 	}
 
+	// The report is written last, also under --check, so it must not overwrite the document or a file the import plans.
+	var reportFile string
+	if opts.report != "" && opts.report != "-" {
+		reportFile, err = filepath.Abs(opts.report)
+		if err != nil {
+			return usageError("invalid --report: %w", err)
+		}
+	}
+	overwrittenByReport := func(file string) bool {
+		if reportFile == "" {
+			return false
+		}
+		if file == reportFile {
+			return true
+		}
+		a, errA := os.Stat(file)
+		b, errB := os.Stat(reportFile)
+		return errA == nil && errB == nil && os.SameFile(a, b)
+	}
+	if overwrittenByReport(absFile) {
+		return usageError("--report would overwrite the document; write the report to another file")
+	}
+
 	// Resolve the target engine's dialect from the connector's driver.
 	resolveDriver, olapConnector, err := connectorDrivers(ctx, projectDir)
 	if err != nil {
@@ -264,6 +287,11 @@ func runOssie(ctx context.Context, ch *cmdutil.Helper, file string, opts *ossieO
 		}
 		if changes != nil {
 			rep.Files = changes
+		}
+		for _, c := range rep.Files {
+			if overwrittenByReport(filepath.Join(projectDir, filepath.FromSlash(c.Path))) {
+				return usageError("--report would overwrite %s, which the import writes; write the report to another file", c.Path)
+			}
 		}
 		for _, c := range rep.Files {
 			if c.Action == semanticimport.ChangeConflict {
