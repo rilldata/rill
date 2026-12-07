@@ -17,6 +17,8 @@ rill chat [<project-name>] [flags]
       --path string      Project directory (default ".")
       --branch string    Target deployment by Git branch (default: primary deployment)
       --local            Target locally running Rill
+      --model string     Model to answer with, from the models the project's AI connector offers (default: the connector's model)
+      --effort string    How much the model reasons before answering: none, minimal, low, medium, high, xhigh or max, depending on the model (default: the model's default)
 ```
 
 ### Global flags

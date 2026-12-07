@@ -4495,6 +4495,20 @@ export class Conversation extends Message$1<Conversation> {
   userAgent = "";
 
   /**
+   * Model chosen for the conversation. Empty means the AI connector's default model.
+   *
+   * @generated from field: string model = 8;
+   */
+  model = "";
+
+  /**
+   * Effort chosen for the conversation. Empty means the model's default effort.
+   *
+   * @generated from field: string effort = 9;
+   */
+  effort = "";
+
+  /**
    * @generated from field: google.protobuf.Timestamp created_on = 4;
    */
   createdOn?: Timestamp;
@@ -4523,6 +4537,8 @@ export class Conversation extends Message$1<Conversation> {
     { no: 2, name: "owner_id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 3, name: "title", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 6, name: "user_agent", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 8, name: "model", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 9, name: "effort", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 4, name: "created_on", kind: "message", T: Timestamp },
     { no: 5, name: "updated_on", kind: "message", T: Timestamp },
     { no: 7, name: "messages", kind: "message", T: Message, repeated: true },
@@ -5471,6 +5487,160 @@ export class ListToolsResponse extends Message$1<ListToolsResponse> {
 }
 
 /**
+ * Request message for RuntimeService.ListAIModels
+ *
+ * @generated from message rill.runtime.v1.ListAIModelsRequest
+ */
+export class ListAIModelsRequest extends Message$1<ListAIModelsRequest> {
+  /**
+   * @generated from field: string instance_id = 1;
+   */
+  instanceId = "";
+
+  constructor(data?: PartialMessage<ListAIModelsRequest>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.ListAIModelsRequest";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "instance_id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): ListAIModelsRequest {
+    return new ListAIModelsRequest().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): ListAIModelsRequest {
+    return new ListAIModelsRequest().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): ListAIModelsRequest {
+    return new ListAIModelsRequest().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: ListAIModelsRequest | PlainMessage<ListAIModelsRequest> | undefined, b: ListAIModelsRequest | PlainMessage<ListAIModelsRequest> | undefined): boolean {
+    return proto3.util.equals(ListAIModelsRequest, a, b);
+  }
+}
+
+/**
+ * Response message for RuntimeService.ListAIModels
+ *
+ * @generated from message rill.runtime.v1.ListAIModelsResponse
+ */
+export class ListAIModelsResponse extends Message$1<ListAIModelsResponse> {
+  /**
+   * Models people can choose from. Empty if the AI connector doesn't offer a choice.
+   *
+   * @generated from field: repeated rill.runtime.v1.AIModel models = 1;
+   */
+  models: AIModel[] = [];
+
+  /**
+   * ID of the model used when people don't choose one.
+   *
+   * @generated from field: string default_model = 2;
+   */
+  defaultModel = "";
+
+  constructor(data?: PartialMessage<ListAIModelsResponse>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.ListAIModelsResponse";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "models", kind: "message", T: AIModel, repeated: true },
+    { no: 2, name: "default_model", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): ListAIModelsResponse {
+    return new ListAIModelsResponse().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): ListAIModelsResponse {
+    return new ListAIModelsResponse().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): ListAIModelsResponse {
+    return new ListAIModelsResponse().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: ListAIModelsResponse | PlainMessage<ListAIModelsResponse> | undefined, b: ListAIModelsResponse | PlainMessage<ListAIModelsResponse> | undefined): boolean {
+    return proto3.util.equals(ListAIModelsResponse, a, b);
+  }
+}
+
+/**
+ * AIModel describes a model people can choose in AI chat.
+ *
+ * @generated from message rill.runtime.v1.AIModel
+ */
+export class AIModel extends Message$1<AIModel> {
+  /**
+   * Model ID, as sent to the provider.
+   *
+   * @generated from field: string id = 1;
+   */
+  id = "";
+
+  /**
+   * Human-friendly name of the model.
+   *
+   * @generated from field: string display_name = 2;
+   */
+  displayName = "";
+
+  /**
+   * Effort levels people can choose for the model, in the order the AI connector lists them.
+   * Empty if the AI connector lists none for the model.
+   *
+   * @generated from field: repeated string efforts = 3;
+   */
+  efforts: string[] = [];
+
+  /**
+   * Effort the model uses when people don't choose one. Empty if no effort is sent, so the provider's default applies.
+   *
+   * @generated from field: string default_effort = 4;
+   */
+  defaultEffort = "";
+
+  constructor(data?: PartialMessage<AIModel>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.AIModel";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "display_name", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "efforts", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
+    { no: 4, name: "default_effort", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): AIModel {
+    return new AIModel().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): AIModel {
+    return new AIModel().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): AIModel {
+    return new AIModel().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: AIModel | PlainMessage<AIModel> | undefined, b: AIModel | PlainMessage<AIModel> | undefined): boolean {
+    return proto3.util.equals(AIModel, a, b);
+  }
+}
+
+/**
  * Request message for RuntimeService.ListMCPServers
  *
  * @generated from message rill.runtime.v1.ListMCPServersRequest
@@ -5800,6 +5970,24 @@ export class CompleteRequest extends Message$1<CompleteRequest> {
    */
   uiActions: UIAction[] = [];
 
+  /**
+   * Optional model to use for this and later messages in the conversation, from the models returned by ListAIModels.
+   * If empty, the conversation keeps its current model. A model the AI connector doesn't offer falls back to the default model.
+   *
+   * @generated from field: string model = 16;
+   */
+  model = "";
+
+  /**
+   * Optional effort to use for this and later messages in the conversation, from the efforts of the model returned by ListAIModels.
+   * If both model and effort are empty, the conversation keeps its current choice.
+   * If model is set and effort is empty, the selected model uses its default effort, as it does for an effort it doesn't offer.
+   * Both are ignored if the AI connector doesn't offer a choice.
+   *
+   * @generated from field: string effort = 17;
+   */
+  effort = "";
+
   constructor(data?: PartialMessage<CompleteRequest>) {
     super();
     proto3.util.initPartial(data, this);
@@ -5817,6 +6005,8 @@ export class CompleteRequest extends Message$1<CompleteRequest> {
     { no: 13, name: "feedback_agent_context", kind: "message", T: FeedbackAgentContext },
     { no: 14, name: "ui_page_path", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 15, name: "ui_actions", kind: "message", T: UIAction, repeated: true },
+    { no: 16, name: "model", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 17, name: "effort", kind: "scalar", T: 9 /* ScalarType.STRING */ },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): CompleteRequest {
@@ -5955,6 +6145,24 @@ export class CompleteStreamingRequest extends Message$1<CompleteStreamingRequest
    */
   uiActions: UIAction[] = [];
 
+  /**
+   * Optional model to use for this and later messages in the conversation, from the models returned by ListAIModels.
+   * If empty, the conversation keeps its current model. A model the AI connector doesn't offer falls back to the default model.
+   *
+   * @generated from field: string model = 16;
+   */
+  model = "";
+
+  /**
+   * Optional effort to use for this and later messages in the conversation, from the efforts of the model returned by ListAIModels.
+   * If both model and effort are empty, the conversation keeps its current choice.
+   * If model is set and effort is empty, the selected model uses its default effort, as it does for an effort it doesn't offer.
+   * Both are ignored if the AI connector doesn't offer a choice.
+   *
+   * @generated from field: string effort = 17;
+   */
+  effort = "";
+
   constructor(data?: PartialMessage<CompleteStreamingRequest>) {
     super();
     proto3.util.initPartial(data, this);
@@ -5972,6 +6180,8 @@ export class CompleteStreamingRequest extends Message$1<CompleteStreamingRequest
     { no: 13, name: "feedback_agent_context", kind: "message", T: FeedbackAgentContext },
     { no: 14, name: "ui_page_path", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 15, name: "ui_actions", kind: "message", T: UIAction, repeated: true },
+    { no: 16, name: "model", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 17, name: "effort", kind: "scalar", T: 9 /* ScalarType.STRING */ },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): CompleteStreamingRequest {

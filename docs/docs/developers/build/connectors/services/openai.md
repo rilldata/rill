@@ -46,19 +46,21 @@ For details on managing credentials across environments, see [Configure Local Cr
 
 ## Configuration Options
 
-For additional configuration options (model, base URL, API type, etc.), see the [OpenAI connector reference](/reference/project-files/connectors#openai).
+For additional configuration options (model, base URL, API type, etc.), see the [OpenAI connector reference](/reference/project-files/connectors#openai). To let people pick the model and effort in AI Chat, see [Models and Effort](/developers/build/ai-configuration#models-and-effort).
 
 :::note Reasoning models
 
-Rill sends a `temperature` of `0.1` unless you set `reasoning_effort`. OpenAI's reasoning models reject `temperature` unless reasoning effort is `none`, so if you use a model that reasons by default, set `reasoning_effort` (e.g., `medium`) in the connector:
+Rill sends a `temperature` of `0.1` unless an effort is set. OpenAI's reasoning models reject `temperature` unless the effort is `none`, so if you use a model that reasons by default, set `effort` (e.g., `medium`) in the connector:
 
 ```yaml
 type: connector
 driver: openai
 api_key: "{{ .env.openai_api_key }}"
 model: gpt-5.6
-reasoning_effort: medium
+effort: medium
 ```
+
+`effort` replaces `reasoning_effort`, which still works.
 
 :::
 

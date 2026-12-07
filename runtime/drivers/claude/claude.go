@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/anthropics/anthropic-sdk-go"
 	"github.com/anthropics/anthropic-sdk-go/option"
@@ -42,6 +43,13 @@ var spec = drivers.Spec{
 			DisplayName: "Model",
 			Description: "The Claude model to use (e.g., 'claude-opus-4-5-20251101').",
 			Placeholder: "",
+		},
+		{
+			Key:         "effort",
+			Type:        drivers.StringPropertyType,
+			Required:    false,
+			DisplayName: "Effort",
+			Description: "How much the model reasons before answering: 'low', 'medium', 'high', 'xhigh' or 'max', depending on the model. Defaults to the model's default.",
 		},
 		{
 			Key:         "max_tokens",
@@ -108,9 +116,20 @@ func (d driver) Open(_ context.Context, _, instanceID string, config map[string]
 
 	client := anthropic.NewClient(opts...)
 
+	models, err := drivers.NewAIModels(&drivers.AIModelsOptions{
+		Model:          conf.Model,
+		FallbackModel:  string(anthropic.ModelClaudeOpus4_5_20251101),
+		SupportsEffort: true,
+		Config:         &conf.AIModelsConfig,
+	})
+	if err != nil {
+		return nil, err
+	}
+
 	return &handle{
 		client: client,
 		config: conf,
+		models: models,
 	}, nil
 }
 
@@ -131,25 +150,26 @@ type configProperties struct {
 	Temperature   *float64 `mapstructure:"temperature"`
 	BaseURL       string   `mapstructure:"base_url"`
 	PromptCaching bool     `mapstructure:"prompt_caching"`
+	// AIModelsConfig holds the effort and the models offered in AI chat.
+	drivers.AIModelsConfig `mapstructure:",squash"`
 }
 
-func (c *configProperties) getModel() string {
-	if c.Model != "" {
-		return c.Model
-	}
-	return string(anthropic.ModelClaudeOpus4_5_20251101)
-}
-
-func (c *configProperties) getMaxTokens() int {
+// getMaxTokens returns the max tokens for a request.
+// Thinking counts toward max tokens, so requests that set an effort get more room by default.
+func (c *configProperties) getMaxTokens(effort string) int {
 	if c.MaxTokens > 0 {
 		return c.MaxTokens
 	}
-	return 8192 // Default max tokens
+	if effort != "" {
+		return 16000
+	}
+	return 8192
 }
 
 type handle struct {
 	client anthropic.Client
 	config *configProperties
+	models *drivers.AIModels
 }
 
 var _ drivers.AIService = (*handle)(nil)
@@ -256,6 +276,11 @@ func (h *handle) Ping(ctx context.Context) error {
 	return nil
 }
 
+// Models implements drivers.AIService.
+func (h *handle) Models() *drivers.AIModels {
+	return h.models
+}
+
 // Complete implements drivers.AIService.
 func (h *handle) Complete(ctx context.Context, opts *drivers.CompleteOptions) (*drivers.CompleteResult, error) {
 	system, msgs, err := convertMessages(opts.Messages, len(opts.Tools) > 0)
@@ -268,11 +293,23 @@ func (h *handle) Complete(ctx context.Context, opts *drivers.CompleteOptions) (*
 		return nil, fmt.Errorf("failed to convert tools: %w", err)
 	}
 
+	model, effort := h.models.Resolve(opts.Model, opts.Effort)
 	params := anthropic.BetaMessageNewParams{
-		Model:     anthropic.Model(h.config.getModel()),
-		MaxTokens: int64(h.config.getMaxTokens()),
+		Model:     anthropic.Model(model),
+		MaxTokens: int64(h.config.getMaxTokens(effort)),
 		Messages:  msgs,
 		System:    system,
+	}
+
+	// Effort controls how much the model thinks, so it's sent with adaptive thinking.
+	// Thinking is set as raw JSON because the pinned SDK doesn't know the adaptive type yet.
+	// Claude Opus 4.5, the driver's default model, supports effort but not adaptive thinking.
+	var reqOpts []option.RequestOption
+	if effort != "" {
+		params.OutputConfig.Effort = anthropic.BetaOutputConfigEffort(effort)
+		if !strings.HasPrefix(model, "claude-opus-4-5") {
+			reqOpts = append(reqOpts, option.WithJSONSet("thinking", map[string]any{"type": "adaptive"}))
+		}
 	}
 	// Only set temperature if configured, since current models reject it (or reject non-default values).
 	if h.config.Temperature != nil {
@@ -319,7 +356,7 @@ func (h *handle) Complete(ctx context.Context, opts *drivers.CompleteOptions) (*
 		}
 	}
 
-	res, err := h.client.Beta.Messages.New(ctx, params)
+	res, err := h.client.Beta.Messages.New(ctx, params, reqOpts...)
 	if err != nil {
 		return nil, err
 	}
