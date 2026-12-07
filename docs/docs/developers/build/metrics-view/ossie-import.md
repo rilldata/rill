@@ -40,7 +40,7 @@ Rill skips these files when it parses the project.
 
 ## What gets generated
 
-Each Ossie dataset becomes a metrics view in `metrics/ossie/<model>/`, named after the dataset:
+Each Ossie dataset becomes a metrics view in `metrics/ossie/<semantic model>/`, named after the dataset:
 
 | Ossie | Rill |
 | --- | --- |
@@ -149,8 +149,8 @@ rill import ossie sales.ossie.yaml --check --report ossie-report.json
 | --- | --- |
 | `--project` | Project directory (default: the current directory). |
 | `--connector` | Connector of the generated metrics views (default: the project's OLAP connector). |
-| `--model` | Model to import, when a document has several. |
-| `--out` | Output directory, relative to the project (default: `metrics/ossie/<model>`). |
+| `--model` | Semantic model to import, when a document has several. |
+| `--out` | Output directory, relative to the project (default: `metrics/ossie/<semantic model>`). |
 | `--prefix` | Prefix for the names of the generated metrics views. |
 | `--source-dialect` | Dialect of expressions labelled `ANSI_SQL`. |
 | `--timeseries` | Field to use as the time dimension. |

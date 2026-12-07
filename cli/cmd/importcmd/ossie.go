@@ -28,7 +28,7 @@ const ossieLong = `Generate Rill metrics views from an Apache Ossie semantic mod
 Ossie 0.1.x, 0.2.0.dev0 and 0.3.x documents are supported.
 This command is in preview until Ossie 0.3.0 is released.
 
-Each dataset becomes one metrics view in --out, a directory relative to the project (by default metrics/ossie/ followed by the model's name).
+Each dataset becomes one metrics view in --out, a directory relative to the project (by default metrics/ossie/ followed by the semantic model's name).
 Every element of the document is reported as kept, approximated, lost or refused; --report writes the full report as JSON.
 The command runs offline. Run "rill validate" afterwards to check the generated expressions against your data.
 
@@ -43,7 +43,7 @@ Exit codes:
      conflicts, or, with --check, generated files that differ from the project. Files are still written unless --check is set or there are conflicts.
   2  Usage errors, such as an unknown flag, a missing document or an unknown connector.`
 
-const ossieExample = `  # Generate metrics views in metrics/ossie/<model>/
+const ossieExample = `  # Generate metrics views in metrics/ossie/<semantic model>/
   rill import ossie sales.ossie.yaml
 
   # Target a Snowflake connector and keep the full report
@@ -100,8 +100,8 @@ func OssieCmd(ch *cmdutil.Helper) *cobra.Command {
 	flags := ossieCmd.Flags()
 	flags.StringVar(&opts.project, "project", ".", "Project directory")
 	flags.StringVar(&opts.connector, "connector", "", "Connector of the generated metrics views (default: the project's OLAP connector)")
-	flags.StringVar(&opts.model, "model", "", "Model to import, when the document has several")
-	flags.StringVar(&opts.out, "out", "", "Output directory, relative to the project (default: metrics/ossie/<model>)")
+	flags.StringVar(&opts.model, "model", "", "Semantic model to import, when the document has several")
+	flags.StringVar(&opts.out, "out", "", "Output directory, relative to the project (default: metrics/ossie/<semantic model>)")
 	flags.StringVar(&opts.prefix, "prefix", "", "Prefix for the names of the generated metrics views")
 	flags.StringVar(&opts.sourceDialect, "source-dialect", "", "Dialect of expressions labelled ANSI_SQL, for producers that mislabel warehouse SQL (e.g. SNOWFLAKE)")
 	flags.StringVar(&opts.timeseries, "timeseries", "", "Field to use as the time dimension of every metrics view that has it")
