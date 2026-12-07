@@ -8,6 +8,6 @@ Dashboard sheets are streamed too, so their memory follows the cells written rat
 
 The streamed sheets depend on a fork of excelize v2.11.1 (see the `replace` in `go.mod`): the stock stream writer drops a worksheet's `extLst`, which holds the KPI sparklines. Drop the `replace` once an excelize release has the fix (https://github.com/qax-os/excelize/issues/2535); `TestWrite`, `TestWriteRoundTrip` and `TestWriteManySparklines` fail without it.
 
-`Unmarshal` decodes a request from the JSON body the browser sends. Protojson holds every JSON value as a Go struct of tens of bytes, so a body decodes to many times its size; `Unmarshal` first counts the body's values, object keys and objects without decoding it, and rejects a body with more than a request at the caps holds (`maxJSONValues`, `maxJSONObjects`).
+`Unmarshal` decodes a request from the JSON body the browser sends. Protojson holds every JSON value as a Go struct of tens of bytes, so a body decodes to many times its size; `Unmarshal` first counts the body's values, object keys and objects without decoding it, and rejects a body with more than a request at the caps holds (`maxJSONValues`, `maxJSONObjects`), row number formats aside.
 
 `Write` renders a request. It stops once its context is done. Both return a `ValidationError` for requests that can't be rendered (malformed bodies, unknown references, caps exceeded, bad images), which callers map to a client error; see `runtime/server/workbook.go`.

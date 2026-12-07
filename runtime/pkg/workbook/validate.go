@@ -27,6 +27,9 @@ const (
 	// A request at MaxCells holds at most two values per cell, the cell and its row when its sheet has one column,
 	// and far fewer of everything else (columns, blocks, chart series, KPI values, conditional formats) than the headroom.
 	// The browser sends cells as scalars, so objects come only from those other parts.
+	// Row number formats aren't counted: a sheet may have one per row, but the browser sends them only for the KPI sheet and markdown tables,
+	// which have few rows, so a request with one on every row of one-column sheets at MaxCells is rejected here, though validate accepts it.
+	// Counting them would let every body hold 40% more values.
 	// A body at these caps decodes to about 230 MB of heap at most, and peaks at about 320 MB while it's decoded.
 	maxJSONValues  = 2*MaxCells + 500_000
 	maxJSONObjects = 100_000
