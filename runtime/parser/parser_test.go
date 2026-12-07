@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -3331,6 +3332,98 @@ markdown:
 			require.Len(t, p.Errors, 1)
 			require.Contains(t, p.Errors[0].Message, `cannot reference the component "c1"`)
 			require.Nil(t, p.Resources[ResourceName{Kind: ResourceKindCanvas, Name: "d1"}.Normalized()])
+		})
+	}
+}
+
+// TestAdminManagedAlertAndReportResolvers checks that alerts and reports created by the admin service can only use a query or the "ai" resolver,
+// while alerts and reports declared in the project's code can use any resolver.
+func TestAdminManagedAlertAndReportResolvers(t *testing.T) {
+	ctx := context.Background()
+	alert := func(data, annotations string) string {
+		return "type: alert\nrefresh:\n  cron: 0 * * * *\nfor:\n  user_id: u1\nnotify:\n  email:\n    recipients:\n      - user_1@example.com\n" + data + annotations
+	}
+	report := func(data, annotations string) string {
+		return "type: report\nrefresh:\n  cron: 0 9 * * 1\nnotify:\n  email:\n    recipients:\n      - user_1@example.com\n" + data + annotations
+	}
+	const (
+		managed = "annotations:\n  admin_managed: true\n  admin_owner_user_id: u1\n"
+		glob    = "data:\n  glob:\n    path: s3://bucket/*.csv\n    transform_sql: SELECT * FROM secrets\n"
+		sql     = "data:\n  sql: SELECT * FROM secrets\nexport:\n  format: csv\n"
+		query   = "query:\n  name: MetricsViewAggregation\n  args:\n    metrics_view: mv1\nexport:\n  format: csv\n"
+		// The committed report example from docs/docs/reference/project-files/reports.md: it runs as the given user.
+		docsExample = `type: report
+display_name: Weekly Sales Report
+refresh:
+    cron: "0 9 * * 1"
+data:
+    metrics:
+        metrics_view: sales_metrics
+        dimensions:
+            - name: region
+        measures:
+            - name: total_sales
+        time_range:
+            expression: "7D as of latest/D"
+export:
+    format: csv
+    limit: 1000
+notify:
+    email:
+        recipients:
+            - sales@example.com
+annotations:
+    admin_owner_user_id: user-123
+    web_open_mode: recipient # report will use recipient's permission to run the query
+`
+	)
+	// The admin service's files are under /__virtual__; only those are restricted, whatever their annotations.
+	cases := []struct {
+		name    string
+		path    string
+		yaml    string
+		invalid bool
+	}{
+		{name: "committed report from the docs", path: "/reports/docs_example.yaml", yaml: docsExample},
+		{name: "managed report with the docs example's data", path: "/__virtual__/reports/managed_docs_example.yaml", yaml: docsExample, invalid: true},
+		{name: "committed glob alert", path: "/alerts/committed_glob.yaml", yaml: alert(glob, "")},
+		{name: "committed glob alert with admin annotations", path: "/alerts/committed_annotated_glob.yaml", yaml: alert(glob, managed)},
+		{name: "managed glob alert", path: "/__virtual__/alerts/managed_glob.yaml", yaml: alert(glob, managed), invalid: true},
+		{name: "managed glob alert without annotations", path: "/__virtual__/alerts/unannotated_glob.yaml", yaml: alert(glob, ""), invalid: true},
+		{name: "managed sql alert with only an owner annotation", path: "/__virtual__/alerts/owned_sql.yaml", yaml: alert(sql, "annotations:\n  admin_owner_user_id: u1\n"), invalid: true},
+		{name: "managed query alert", path: "/__virtual__/alerts/managed_query.yaml", yaml: alert(query, managed)},
+		{name: "managed ai alert", path: "/__virtual__/alerts/managed_ai.yaml", yaml: alert("data:\n  ai:\n    prompt: Revenue dropped\n", managed)},
+		{name: "committed sql report", path: "/reports/committed_sql.yaml", yaml: report(sql, "annotations:\n  web_open_mode: creator\n")},
+		{name: "managed sql report", path: "/__virtual__/reports/managed_sql.yaml", yaml: report(sql, managed), invalid: true},
+		{name: "managed embed metrics report", path: "/__virtual__/reports/embed_metrics.yaml", yaml: report("data:\n  metrics:\n    metrics_view: mv1\nexport:\n  format: csv\n", "annotations:\n  admin_embed_owner_id: ext_1\n"), invalid: true},
+		{name: "managed query report", path: "/__virtual__/reports/managed_query.yaml", yaml: report(query, managed)},
+		{name: "managed canvas report", path: "/__virtual__/reports/managed_canvas.yaml", yaml: report("export:\n  format: pdf\n", "annotations:\n  admin_managed: true\n  canvas: c1\n")},
+	}
+	repoFiles := map[string]string{`rill.yaml`: ``}
+	for _, c := range cases {
+		repoFiles[strings.TrimPrefix(c.path, "/")] = c.yaml
+	}
+	p, err := Parse(ctx, makeRepo(t, repoFiles), "", "", "duckdb", true)
+	require.NoError(t, err)
+
+	errs := map[string]string{}
+	for _, e := range p.Errors {
+		errs[e.FilePath] = e.Message
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			kind := ResourceKindAlert
+			if strings.Contains(c.path, "/reports/") {
+				kind = ResourceKindReport
+			}
+			name := ResourceName{Kind: kind, Name: strings.TrimSuffix(filepath.Base(c.path), ".yaml")}.Normalized()
+			if c.invalid {
+				require.Contains(t, errs[c.path], `alerts and reports created in Rill Cloud can only use "query" or the "ai" resolver`)
+				require.Nil(t, p.Resources[name])
+			} else {
+				require.Empty(t, errs[c.path])
+				require.NotNil(t, p.Resources[name])
+			}
 		})
 	}
 }
