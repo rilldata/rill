@@ -142,21 +142,35 @@
     const target = event.target;
     if (!(target instanceof HTMLElement)) return;
     const search = getSearchInput();
-    const mode = searchControls?.querySelector<HTMLElement>(
-      '[id="dimension-filter-mode-selector"]',
-    );
-    if (
-      mode &&
-      event.key === "Tab" &&
-      ((target === search && event.shiftKey) ||
-        (target === mode && !event.shiftKey))
-    ) {
-      event.preventDefault();
-      event.stopPropagation();
-      (target === search ? mode : search)?.focus();
+    const item = target.closest<HTMLElement>("[data-filter-value]");
+    if (event.key === "Tab") {
+      const menu = target.closest('[role="menu"]');
+      const controls = Array.from(
+        menu?.querySelectorAll<HTMLElement>(
+          "[data-filter-header] :is(button, input, textarea), footer button",
+        ) ?? [],
+      ).filter(
+        (control) =>
+          control.tabIndex >= 0 &&
+          !control.matches(
+            ':disabled, [aria-disabled="true"], [data-disabled]',
+          ),
+      );
+      // Arrow keys handle results. Tab moves between the header and footer.
+      const index = controls.indexOf(item ? (search ?? target) : target);
+      const next =
+        item && event.shiftKey
+          ? search
+          : index >= 0
+            ? controls[index + (event.shiftKey ? -1 : 1)]
+            : undefined;
+      if (next) {
+        event.preventDefault();
+        event.stopPropagation();
+        next.focus();
+      }
       return;
     }
-    const item = target.closest<HTMLElement>("[data-filter-value]");
     if (!item || item.hasAttribute("data-disabled")) return;
     const items = getValueItems();
     const index = items.indexOf(item);
@@ -498,7 +512,13 @@
 
 <svelte:window
   onkeydown={(e) => {
-    if (!e.defaultPrevented && open && e.key === "Enter") onApply();
+    if (
+      !e.defaultPrevented &&
+      open &&
+      e.key === "Enter" &&
+      !(e.target instanceof HTMLButtonElement)
+    )
+      onApply();
   }}
 />
 
@@ -583,7 +603,7 @@
     {side}
     class="flex flex-col max-h-96 w-[400px] overflow-hidden p-0"
   >
-    <div class="flex flex-col px-3 pt-3">
+    <div class="flex flex-col px-3 pt-3" data-filter-header>
       {#if yamlConfigProvider.editable}
         <div
           class="flex flex-row items-center justify-between mb-2 pointer-events-auto"

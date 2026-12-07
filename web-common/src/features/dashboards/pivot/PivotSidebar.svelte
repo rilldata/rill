@@ -357,6 +357,7 @@
   <button
     class="sr-only"
     type="button"
+    tabindex="-1"
     data-dashboard-shortcut={DashboardShortcutAction.FocusPivotSearch}
     aria-label={m.dashboard_shortcut_focus_pivot_search()}
     onclick={() =>

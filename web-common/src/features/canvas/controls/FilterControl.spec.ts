@@ -117,9 +117,17 @@ describe("FilterControl", () => {
     });
 
     await fireEvent.click(chip());
-    await fireEvent.click(
-      await screen.findByRole("button", { name: "Clear selection" }),
-    );
+    const search = screen.getByRole("textbox", {
+      name: "publisher search list",
+    });
+    const clear = await screen.findByRole("button", {
+      name: "Clear selection",
+    });
+    await fireEvent.keyDown(search, { key: "Tab" });
+    expect(clear).toHaveFocus();
+    await fireEvent.keyDown(clear, { key: "Tab", shiftKey: true });
+    expect(search).toHaveFocus();
+    await fireEvent.click(clear);
     expect(onChange).toHaveBeenLastCalledWith(undefined);
   });
 

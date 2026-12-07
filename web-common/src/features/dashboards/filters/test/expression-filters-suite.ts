@@ -48,7 +48,7 @@ import {
   V1Operation,
 } from "@rilldata/web-common/runtime-client";
 import { act, fireEvent, screen, waitFor } from "@testing-library/svelte";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { ExpressionFilterManager } from "../ExpressionFilterManager.svelte.ts";
 
 /**
@@ -264,23 +264,26 @@ export function testDimensionFilters(variant: ExpressionFiltersVariant) {
       expect(search).toHaveFocus();
     });
 
-    it.each([false, true])(
-      "preserves native Tab traversal out of the search controls (reverse: %s)",
-      async (shiftKey) => {
-        await variant.render();
-        await addFilter(AD_BIDS_PUBLISHER_DIMENSION);
-        const target = shiftKey
-          ? document.getElementById("dimension-filter-mode-selector")
-          : screen.getByLabelText(`${AD_BIDS_PUBLISHER_DIMENSION} search list`);
-        if (!target) throw new Error("Missing filter control");
-        const reachedControl = vi.fn((event: KeyboardEvent) =>
-          expect(event.defaultPrevented).toBe(false),
-        );
-        target.addEventListener("keydown", reachedControl);
-        await fireEvent.keyDown(target, { key: "Tab", shiftKey });
-        expect(reachedControl).toHaveBeenCalledOnce();
-      },
-    );
+    it("tabs through the footer and back to search", async () => {
+      await variant.render();
+      await addFilter(AD_BIDS_PUBLISHER_DIMENSION);
+      const search = screen.getByLabelText(
+        `${AD_BIDS_PUBLISHER_DIMENSION} search list`,
+      );
+      await waitFor(() => expect(search).toHaveFocus());
+      const exclude = screen.getByRole("switch", { name: /include.*exclude/i });
+      const selectAll = screen.getByRole("button", { name: "Select all" });
+
+      await fireEvent.keyDown(search, { key: "Tab" });
+      expect(exclude).toHaveFocus();
+      await fireEvent.keyDown(exclude, { key: "Tab" });
+      expect(selectAll).toHaveFocus();
+      await fireEvent.keyDown(selectAll, { key: "Tab", shiftKey: true });
+      expect(exclude).toHaveFocus();
+      await fireEvent.keyDown(exclude, { key: "Tab", shiftKey: true });
+      expect(search).toHaveFocus();
+      expect(screen.getByRole("menu")).toBeVisible();
+    });
 
     it("enters searched values with Down and toggles them with Enter and Space", async () => {
       await variant.render();

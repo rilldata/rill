@@ -8,15 +8,16 @@
   import { Search } from "../search";
 
   const voidFn = () => {};
-  let searchContainer: HTMLDivElement | null = null;
 
   function handleSearchKeydown(event: KeyboardEvent) {
     if (event.key === "Escape" || event.key === "Tab") return;
     event.stopPropagation();
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    const target = event.target;
+    if (!(target instanceof Element)) return;
     event.preventDefault();
-    const items = searchContainer
-      ?.closest('[role="menu"]')
+    const items = target
+      .closest('[role="menu"]')
       ?.querySelectorAll<HTMLElement>(
         '[role="menuitem"]:not([data-disabled]), [role="menuitemcheckbox"]:not([data-disabled])',
       );
@@ -89,10 +90,7 @@
   class="flex flex-col max-h-96 w-72 overflow-hidden p-0"
 >
   <!-- Wraps so an action's full-width note can sit below the search. -->
-  <div
-    class="flex flex-wrap items-center gap-2 px-3 pt-3 pb-1"
-    bind:this={searchContainer}
-  >
+  <div class="flex flex-wrap items-center gap-2 px-3 pt-3 pb-1">
     <div class="flex-1 min-w-[140px]">
       <Search
         onKeyDown={handleSearchKeydown}

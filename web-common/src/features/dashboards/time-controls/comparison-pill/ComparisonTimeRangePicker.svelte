@@ -28,10 +28,12 @@
     timeFilterManager,
     metricsViewsProvider,
     config,
+    enableComparisonShortcut = false,
   }: {
     timeFilterManager: TimeFilterManager;
     metricsViewsProvider: MetricsViewsProvider;
     config: TimeFiltersConfig;
+    enableComparisonShortcut?: boolean;
   } = $props();
   let {
     showFullRange = true,
@@ -104,7 +106,9 @@
   <button
     {disabled}
     class="flex gap-x-1.5 cursor-pointer"
-    data-dashboard-shortcut={DashboardShortcutAction.ToggleComparison}
+    data-dashboard-shortcut={enableComparisonShortcut
+      ? DashboardShortcutAction.ToggleComparison
+      : undefined}
     onclick={() => timeFilterManager.onToggleShowComparison()}
     type="button"
     aria-label={m.dashboard_toggle_time_comparison_aria()}
