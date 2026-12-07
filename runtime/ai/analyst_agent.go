@@ -43,6 +43,7 @@ type AnalystAgentArgs struct {
 	ComparisonTimeEnd   time.Time               `json:"comparison_time_end" yaml:"comparison_time_end" jsonschema:"Optional comparison period end time."`
 	DisableCharts       bool                    `json:"disable_charts" yaml:"disable_charts" jsonschema:"Flag indicating whether to disable chart creation in the analysis."`
 	IsReport            bool                    `json:"is_report" yaml:"is_report" jsonschema:"Flag indicating this is an automated report."`
+	IsAlert             bool                    `json:"is_alert" yaml:"is_alert" jsonschema:"Flag indicating this checks an AI alert's condition, which is the prompt. The result then includes a verdict."`
 }
 
 func (a *AnalystAgentArgs) ToLLM() *aiv1.ContentBlock {
@@ -55,7 +56,18 @@ func (a *AnalystAgentArgs) ToLLM() *aiv1.ContentBlock {
 
 type AnalystAgentResult struct {
 	Response string `json:"response"`
+	// AlertOutcome is the verdict on an AI alert's condition (see AnalystAgentArgs.IsAlert).
+	AlertOutcome AlertOutcome `json:"alert_outcome,omitempty"`
 }
+
+// AlertOutcome is the analyst's verdict on whether an AI alert's condition holds.
+type AlertOutcome string
+
+const (
+	AlertOutcomeMet             AlertOutcome = "met"
+	AlertOutcomeNotMet          AlertOutcome = "not_met"
+	AlertOutcomeCannotDetermine AlertOutcome = "cannot_determine"
+)
 
 func (r *AnalystAgentResult) ToLLM() *aiv1.ContentBlock {
 	return &aiv1.ContentBlock{
@@ -94,7 +106,7 @@ func (t *AnalystAgent) CheckAccess(ctx context.Context) (bool, error) {
 	}
 
 	// Only allow for rill user agents since it's not useful in MCP contexts.
-	if !strings.HasPrefix(s.CatalogSession().UserAgent, "rill") {
+	if !isRillUserAgent(s) {
 		return false, nil
 	}
 
@@ -193,11 +205,17 @@ func (t *AnalystAgent) Handler(ctx context.Context, args *AnalystAgentArgs) (*An
 	tools := []string{}
 	if args.Explore == "" {
 		tools = append(tools, ListMetricsViewsName, GetMetricsViewName, GetCanvasName)
+	} else {
+		// The definition of the explore's metrics view is pre-loaded above, but a large one comes back in a compact form,
+		// so the agent needs the tool to get the full definition of specific fields.
+		tools = append(tools, GetMetricsViewName)
 	}
 	tools = append(tools, QueryMetricsViewSummaryName, QueryMetricsViewName, ClickUIName)
 	if !args.DisableCharts {
 		tools = append(tools, CreateChartName)
 	}
+	// The alert and report tools are dropped automatically by Complete when no user is present to confirm what they create (see checkAlertReportAccess).
+	tools = append(tools, CreateAlertName, ListAlertsName, DeleteAlertName, CreateReportName, ListReportsName, DeleteReportName)
 	if len(skills) > 0 {
 		tools = append(tools, ListSkillsName, LoadSkillName)
 	}
@@ -238,19 +256,58 @@ func (t *AnalystAgent) Handler(ctx context.Context, args *AnalystAgentArgs) (*An
 	}
 	ctx = WithDashboardFilters(ctx, dashboardFilters)
 
-	// Run an LLM tool call loop
+	// Run an LLM tool call loop.
+	// The prompt forbids manual calculations, but models still do them and get them wrong,
+	// so the numbers in the response are also checked against the tool results.
 	var response string
 	err = s.Complete(ctx, "Analyst loop", &response, &CompleteOptions{
 		Messages:      messages,
 		Tools:         tools,
 		MaxIterations: 20,
+		CheckResponse: checkNumbersGrounded,
 		UnwrapCall:    true,
 	})
 	if err != nil {
 		return nil, err
 	}
 
+	// An AI alert's analysis ends with a verdict on its condition.
+	// The verdict is a separate call without tools, since some providers (e.g. Gemini) reject requests that combine tools with an output schema.
+	if args.IsAlert {
+		outcome, err := alertOutcome(ctx, s, args.Prompt, response)
+		if err != nil {
+			return nil, err
+		}
+		return &AnalystAgentResult{Response: response, AlertOutcome: outcome}, nil
+	}
+
 	return &AnalystAgentResult{Response: response}, nil
+}
+
+// alertOutcome classifies the analysis of an AI alert's condition as met, not met, or not answerable from the data.
+func alertOutcome(ctx context.Context, s *Session, condition, analysis string) (AlertOutcome, error) {
+	var verdict struct {
+		Outcome AlertOutcome `json:"outcome" jsonschema:"One of \"met\", \"not_met\" or \"cannot_determine\"."`
+	}
+	// UnwrapCall keeps the verdict out of the session's messages, so the user can continue the conversation:
+	// a wrapped call would be replayed as a tool call named "Alert verdict", which providers reject.
+	err := s.Complete(ctx, "Alert verdict", &verdict, &CompleteOptions{
+		UnwrapCall: true,
+		Messages: []*aiv1.CompletionMessage{
+			NewTextCompletionMessage(RoleSystem, `You read an analysis that checked whether an alert's condition holds, and give the analysis's verdict.
+The outcome is "met" if the analysis shows that the condition holds, "not_met" if it shows that the condition does not hold,
+and "cannot_determine" if the analysis could not tell, for example because the data has no measure or dimension that the condition refers to.`),
+			NewTextCompletionMessage(RoleUser, fmt.Sprintf("The alert's condition:\n%s\n\nThe analysis:\n%s", condition, analysis)),
+		},
+	})
+	if err != nil {
+		return "", fmt.Errorf("failed to get a verdict on the alert's condition: %w", err)
+	}
+	switch verdict.Outcome {
+	case AlertOutcomeMet, AlertOutcomeNotMet, AlertOutcomeCannotDetermine:
+		return verdict.Outcome, nil
+	}
+	return "", fmt.Errorf("invalid verdict on the alert's condition: %q", verdict.Outcome)
 }
 
 func (t *AnalystAgent) systemPrompt(ctx context.Context) (string, error) {
@@ -304,6 +361,7 @@ func (t *AnalystAgent) userPrompt(ctx context.Context, metricsViewNames []string
 		"measures":         strings.Join(measuresQuoted, ", "),
 		"forked":           session.Forked(),
 		"is_report":        args.IsReport,
+		"is_alert":         args.IsAlert,
 		"now":              time.Now(),
 		"max_query_limit":  instanceCfg.AIMaxQueryLimit,
 		"external_servers": session.ExternalServerPromptData(ctx, "analyst"),
@@ -346,9 +404,19 @@ You are operating in an automated scheduled insight report mode where you will c
 {{ if .is_prompt }}The user has provided a custom prompt for this scheduled insight report. Tailor your analysis to address this prompt specifically.{{ end }}
 {{ end }}
 
+{{ if .is_alert }}
+You are checking the condition of an automated alert, without additional user input.
+The condition is the user's request at the end of this message: a statement about the data that either holds or does not.
+Query the data to decide whether it holds. Do not ask questions, since nobody will answer them.
+If the data can't tell whether the condition holds, for example because it refers to a measure or dimension that doesn't exist, say so instead of guessing.
+Relative expressions in the condition, such as "this month", "today" or "compared with the previous period", refer to {{ if (and .time_start .time_end) }}the time range start={{.time_start}}, end={{.time_end}}{{ else }}the latest data available{{ end }}, not to today's date.
+Begin your final response with a summary wrapped in <summary></summary> tags: one to three plain sentences that say whether the condition holds and give the figures it rests on, without citation links.
+The summary is shown as plain text in notifications, so don't use Markdown in it, such as backticks, bold or lists.
+{{ end }}
+
 {{ if .explore }}
 Your goal is to analyze the contents of the dashboard "{{ .explore }}", which is powered by the metrics view(s) {{ .metrics_views }}.
-{{ if not .is_report }}The user is actively viewing this dashboard, and it's what they refer to if they use expressions like "this dashboard", "the current view", etc. {{ end }}
+{{ if not (or .is_report .is_alert) }}The user is actively viewing this dashboard, and it's what they refer to if they use expressions like "this dashboard", "the current view", etc. {{ end }}
 The metrics view's definition and time range of available data has been provided in your tool calls.
 
 Here is an overview of the settings applied to the dashboard:

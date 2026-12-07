@@ -6,7 +6,7 @@
 import type { BinaryReadOptions, FieldList, JsonReadOptions, JsonValue, PartialMessage, PlainMessage } from "@bufbuild/protobuf";
 import { Message, proto3, protoInt64, Struct, Timestamp, Value } from "@bufbuild/protobuf";
 import { StructType } from "./schema_pb.js";
-import { ExportFormat } from "./export_format_pb.js";
+import { ExportConditionalFormat, ExportFormat } from "./export_format_pb.js";
 import { Resource, ResourceName } from "./resources_pb.js";
 import { Expression } from "./expression_pb.js";
 import { TimeGrain } from "./time_grain_pb.js";
@@ -1038,6 +1038,17 @@ export class MetricsViewAggregationRequest extends Message<MetricsViewAggregatio
   pivotOn: string[] = [];
 
   /**
+   * Optional. Transposes the measures onto rows: the result has one row per non-pivoted dimension combination and measure,
+   * with the non-pivoted dimensions first, then a "measure" column (labeled "Measure" in exports) holding the measure's name or display name,
+   * then one column per pivoted dimension value (a single "value" column when pivot_on is empty).
+   * The rows of a dimension combination are adjacent, in the order of the measures.
+   * The comparison measures of a measure become extra columns instead of rows of their own.
+   *
+   * @generated from field: bool pivot_measures_on_rows = 25;
+   */
+  pivotMeasuresOnRows = false;
+
+  /**
    * Optional
    *
    * @generated from field: repeated rill.runtime.v1.MetricsViewComparisonMeasureAlias aliases = 18;
@@ -1085,6 +1096,14 @@ export class MetricsViewAggregationRequest extends Message<MetricsViewAggregatio
    * @generated from field: int64 offset = 10;
    */
   offset = protoInt64.zero;
+
+  /**
+   * Optional. Conditional formats for the measures' cells when the result is exported to Excel, in priority order.
+   * Ignored by queries and by other export formats.
+   *
+   * @generated from field: repeated rill.runtime.v1.MetricsViewAggregationConditionalFormat conditional_formats = 24;
+   */
+  conditionalFormats: MetricsViewAggregationConditionalFormat[] = [];
 
   /**
    * Optional
@@ -1149,6 +1168,7 @@ export class MetricsViewAggregationRequest extends Message<MetricsViewAggregatio
     { no: 6, name: "time_start", kind: "message", T: Timestamp },
     { no: 7, name: "time_end", kind: "message", T: Timestamp },
     { no: 15, name: "pivot_on", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
+    { no: 25, name: "pivot_measures_on_rows", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
     { no: 18, name: "aliases", kind: "message", T: MetricsViewComparisonMeasureAlias, repeated: true },
     { no: 8, name: "where", kind: "message", T: Expression },
     { no: 19, name: "where_sql", kind: "scalar", T: 9 /* ScalarType.STRING */ },
@@ -1156,6 +1176,7 @@ export class MetricsViewAggregationRequest extends Message<MetricsViewAggregatio
     { no: 20, name: "having_sql", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 9, name: "limit", kind: "scalar", T: 3 /* ScalarType.INT64 */ },
     { no: 10, name: "offset", kind: "scalar", T: 3 /* ScalarType.INT64 */ },
+    { no: 24, name: "conditional_formats", kind: "message", T: MetricsViewAggregationConditionalFormat, repeated: true },
     { no: 11, name: "priority", kind: "scalar", T: 5 /* ScalarType.INT32 */ },
     { no: 14, name: "filter", kind: "message", T: MetricsViewFilter },
     { no: 17, name: "exact", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
@@ -1178,6 +1199,54 @@ export class MetricsViewAggregationRequest extends Message<MetricsViewAggregatio
 
   static equals(a: MetricsViewAggregationRequest | PlainMessage<MetricsViewAggregationRequest> | undefined, b: MetricsViewAggregationRequest | PlainMessage<MetricsViewAggregationRequest> | undefined): boolean {
     return proto3.util.equals(MetricsViewAggregationRequest, a, b);
+  }
+}
+
+/**
+ * MetricsViewAggregationConditionalFormat colors a measure's cells when the result is exported to Excel.
+ *
+ * @generated from message rill.runtime.v1.MetricsViewAggregationConditionalFormat
+ */
+export class MetricsViewAggregationConditionalFormat extends Message<MetricsViewAggregationConditionalFormat> {
+  /**
+   * Name of the measure. Under pivot_on, the format spans all of the measure's columns,
+   * so a color scale or data bar compares the values across them.
+   *
+   * @generated from field: string measure = 1;
+   */
+  measure = "";
+
+  /**
+   * @generated from field: rill.runtime.v1.ExportConditionalFormat format = 2;
+   */
+  format?: ExportConditionalFormat;
+
+  constructor(data?: PartialMessage<MetricsViewAggregationConditionalFormat>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.MetricsViewAggregationConditionalFormat";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "measure", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "format", kind: "message", T: ExportConditionalFormat },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): MetricsViewAggregationConditionalFormat {
+    return new MetricsViewAggregationConditionalFormat().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): MetricsViewAggregationConditionalFormat {
+    return new MetricsViewAggregationConditionalFormat().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): MetricsViewAggregationConditionalFormat {
+    return new MetricsViewAggregationConditionalFormat().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: MetricsViewAggregationConditionalFormat | PlainMessage<MetricsViewAggregationConditionalFormat> | undefined, b: MetricsViewAggregationConditionalFormat | PlainMessage<MetricsViewAggregationConditionalFormat> | undefined): boolean {
+    return proto3.util.equals(MetricsViewAggregationConditionalFormat, a, b);
   }
 }
 
@@ -1252,7 +1321,7 @@ export class MetricsViewAggregationDimension extends Message<MetricsViewAggregat
    *
    * @generated from field: rill.runtime.v1.TimeGrain time_grain = 2;
    */
-  timeGrain = TimeGrain.UNSPECIFIED;
+  timeGrain = TimeGrain.TIME_GRAIN_UNSPECIFIED;
 
   /**
    * Optional. IANA format, ie Europe/Copenhagen. Defaults to UTC
@@ -2287,7 +2356,7 @@ export class TimeRange extends Message<TimeRange> {
   /**
    * @generated from field: rill.runtime.v1.TimeGrain round_to_grain = 5;
    */
-  roundToGrain = TimeGrain.UNSPECIFIED;
+  roundToGrain = TimeGrain.TIME_GRAIN_UNSPECIFIED;
 
   /**
    * Optional. IANA format, ie Europe/Copenhagen. Defaults to UTC
@@ -2631,7 +2700,7 @@ export class MetricsViewTimeSeriesRequest extends Message<MetricsViewTimeSeriesR
    *
    * @generated from field: rill.runtime.v1.TimeGrain time_granularity = 6;
    */
-  timeGranularity = TimeGrain.UNSPECIFIED;
+  timeGranularity = TimeGrain.TIME_GRAIN_UNSPECIFIED;
 
   /**
    * Optional
@@ -2992,7 +3061,7 @@ export class MetricsViewRowsRequest extends Message<MetricsViewRowsRequest> {
    *
    * @generated from field: rill.runtime.v1.TimeGrain time_granularity = 10;
    */
-  timeGranularity = TimeGrain.UNSPECIFIED;
+  timeGranularity = TimeGrain.TIME_GRAIN_UNSPECIFIED;
 
   /**
    * Optional
@@ -3991,7 +4060,7 @@ export class ResolvedTimeRange extends Message<ResolvedTimeRange> {
    *
    * @generated from field: rill.runtime.v1.TimeGrain grain = 3;
    */
-  grain = TimeGrain.UNSPECIFIED;
+  grain = TimeGrain.TIME_GRAIN_UNSPECIFIED;
 
   /**
    * The time dimension that was used to resolve the time range.
@@ -4081,7 +4150,7 @@ export class MetricsViewAnnotationsRequest extends Message<MetricsViewAnnotation
    *
    * @generated from field: rill.runtime.v1.TimeGrain time_grain = 6;
    */
-  timeGrain = TimeGrain.UNSPECIFIED;
+  timeGrain = TimeGrain.TIME_GRAIN_UNSPECIFIED;
 
   /**
    * Optional
@@ -4457,7 +4526,7 @@ export class ResolveCanvasResponse extends Message<ResolveCanvasResponse> {
   referencedMetricsViews: { [key: string]: Resource } = {};
 
   /**
-   * Paths of the canvas elements hidden from the caller, such as "rows.1", "rows.0.items.1" or "rows.3.tabs.0".
+   * Paths of the canvas elements hidden from the caller, such as "rows.1", "rows.0.items.1", "rows.3.tabs.0" or "rows.2.rows.1".
    * The paths follow the canvas YAML. Only set when include_hidden is true.
    *
    * @generated from field: repeated string hidden_paths = 4;
@@ -4803,7 +4872,7 @@ export class ColumnRollupIntervalResponse extends Message<ColumnRollupIntervalRe
    *
    * @generated from field: rill.runtime.v1.TimeGrain interval = 3;
    */
-  interval = TimeGrain.UNSPECIFIED;
+  interval = TimeGrain.TIME_GRAIN_UNSPECIFIED;
 
   constructor(data?: PartialMessage<ColumnRollupIntervalResponse>) {
     super();
@@ -5747,7 +5816,7 @@ export class ColumnTimeGrainResponse extends Message<ColumnTimeGrainResponse> {
   /**
    * @generated from field: rill.runtime.v1.TimeGrain time_grain = 1;
    */
-  timeGrain = TimeGrain.UNSPECIFIED;
+  timeGrain = TimeGrain.TIME_GRAIN_UNSPECIFIED;
 
   constructor(data?: PartialMessage<ColumnTimeGrainResponse>) {
     super();
@@ -6520,7 +6589,7 @@ export class TimeSeriesTimeRange extends Message<TimeSeriesTimeRange> {
    *
    * @generated from field: rill.runtime.v1.TimeGrain interval = 4;
    */
-  interval = TimeGrain.UNSPECIFIED;
+  interval = TimeGrain.TIME_GRAIN_UNSPECIFIED;
 
   constructor(data?: PartialMessage<TimeSeriesTimeRange>) {
     super();

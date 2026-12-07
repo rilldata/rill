@@ -11,6 +11,7 @@ import { mockAnimationsForComponentTesting } from "@rilldata/web-common/lib/test
 import { metricsExplorerStore } from "../stores/dashboard-stores";
 import { AD_BIDS_EXPLORE_NAME } from "../stores/test-data/data";
 import { ephemeralMeasureDialog } from "../ephemeral-measures/dialog-store";
+import DashboardShortcuts from "../shortcuts/DashboardShortcuts.svelte";
 import PivotSidebarHarness from "./__fixtures__/PivotSidebarHarness.svelte";
 
 function state() {
@@ -53,7 +54,11 @@ describe("Pivot sidebar keyboard navigation", () => {
     await key("ArrowRight");
     expect(remove).toHaveFocus();
     await key("ArrowRight");
+    expect(focused()).toHaveAttribute("data-pivot-placement", "rows");
+    await key("ArrowRight");
     expect(addColumn).toHaveFocus();
+    await key("ArrowLeft");
+    expect(focused()).toHaveAttribute("data-pivot-placement", "rows");
     await key("ArrowLeft");
     expect(remove).toHaveFocus();
     await key("ArrowLeft");
@@ -75,6 +80,19 @@ describe("Pivot sidebar keyboard navigation", () => {
       },
     );
     HTMLElement.prototype.scrollIntoView ??= () => {};
+  });
+
+  it("returns from controls outside the sidebar to search with F", async () => {
+    render(PivotSidebarHarness);
+    render(DashboardShortcuts, { view: "pivot" });
+    const outside = document.createElement("button");
+    document.body.append(outside);
+    outside.focus();
+    await fireEvent.keyDown(outside, { key: "f" });
+    expect(screen.getByRole("textbox")).toHaveFocus();
+    await key("ArrowDown");
+    expect(focused()?.getAttribute("aria-label")).toContain("Time");
+    outside.remove();
   });
 
   it("enters Time from search, cycles sections, and returns to search", async () => {
@@ -135,6 +153,17 @@ describe("Pivot sidebar keyboard navigation", () => {
       expect(state()[zone][0]?.id).not.toBe("time");
     },
   );
+
+  it("keeps measures-on-rows available from the keyboard", async () => {
+    render(PivotSidebarHarness);
+    await start();
+    await key("Tab");
+    await key("ArrowRight");
+    expect(focused()).toHaveAttribute("data-pivot-placement", "rows");
+    await key("Enter");
+    expect(state().rows.map((item) => item.id)).toEqual(["requests"]);
+    expect(state().columns).toEqual([]);
+  });
 
   it("cancels the placement choice without adding a dimension", async () => {
     render(PivotSidebarHarness);

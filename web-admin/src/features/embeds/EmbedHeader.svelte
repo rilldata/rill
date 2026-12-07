@@ -1,8 +1,13 @@
 <script lang="ts">
+  import { page } from "$app/stores";
   import { isErrorStoreEmpty } from "@rilldata/web-admin/components/errors/error-store";
   import EmbeddedDashboardNavigation from "@rilldata/web-common/features/embeds/EmbeddedDashboardNavigation.svelte";
   import { useValidDashboards } from "@rilldata/web-common/features/dashboards/selectors";
-  import { featureFlags } from "@rilldata/web-common/features/feature-flags";
+  import {
+    alertsEnabled,
+    featureFlags,
+    reportsEnabled,
+  } from "@rilldata/web-common/features/feature-flags";
   import LastRefreshedDate from "@rilldata/web-admin/features/dashboards/listing/LastRefreshedDate.svelte";
   import ChatToggle from "@rilldata/web-common/features/chat/layouts/sidebar/ChatToggle.svelte";
   import {
@@ -15,18 +20,31 @@
   } from "@rilldata/web-common/runtime-client";
   import { useRuntimeClient } from "@rilldata/web-common/runtime-client/v2";
   import EmbedReportButton from "@rilldata/web-admin/features/embeds/EmbedReportButton.svelte";
+  import EmbedAlertButton from "@rilldata/web-admin/features/embeds/EmbedAlertButton.svelte";
+  import EmbedPersonalCanvasButton from "@rilldata/web-admin/features/embeds/EmbedPersonalCanvasButton.svelte";
+  import EmbedBookmarks from "@rilldata/web-admin/features/bookmarks/EmbedBookmarks.svelte";
+  import { getDashboardFromEmbedRoute } from "@rilldata/web-admin/features/embeds/embed-route-utils.ts";
+  import {
+    embedBookmarksEnabled,
+    getEmbedBookmarkResource,
+  } from "@rilldata/web-admin/features/embeds/embed-bookmarks.ts";
+  import {
+    getEmbedAlertExploreName,
+    getEmbedCreateAlertState,
+  } from "@rilldata/web-admin/features/embeds/embed-alerts.ts";
+  import { EmbedStore } from "@rilldata/web-common/features/embeds/embed-store.ts";
+  import { embedPersonalCanvasesEnabled } from "@rilldata/web-admin/features/embeds/embed-personal-canvases.ts";
+  import { getPersonalFilteredResourceByName } from "@rilldata/web-admin/features/personal-files/selectors.ts";
 
   export let activeResource: V1ResourceName;
   export let navigationBarEnabled: boolean = true;
-  export let navigationEnabled: boolean = navigationBarEnabled;
 
   const runtimeClient = useRuntimeClient();
+  const navigationEnabled = !!EmbedStore.getInstance()?.navigationEnabled;
   const { twoTieredNavigation, dashboardChat } = featureFlags;
 
   $: onProjectPage = !activeResource;
   $: showDashboardChat = $dashboardChat && !onProjectPage;
-
-  $: shouldRender = navigationEnabled || showDashboardChat;
 
   // Dashboard breadcrumb
   $: dashboardsQuery = useValidDashboards(runtimeClient);
@@ -36,6 +54,39 @@
     (listing) => listing.meta.name.name === activeResource?.name,
   );
   $: currentResourceName = currentResource?.meta?.name?.name;
+
+  // Personal canvases aren't valid dashboards for the breadcrumb, so we show their display name instead.
+  $: onPersonalCanvasPage = !!getDashboardFromEmbedRoute(
+    $page.route.id,
+    $page.params,
+  )?.personal;
+  $: personalCanvasQuery = getPersonalFilteredResourceByName(
+    runtimeClient,
+    activeResource?.name ?? "",
+  );
+  $: personalCanvasDisplayName =
+    $personalCanvasQuery.data?.canvas?.spec?.displayName ||
+    activeResource?.name;
+
+  $: bookmarkResource = getEmbedBookmarkResource($page.route.id, $page.params);
+
+  // Without navigation, only the actions that don't link to other embed pages are shown.
+  $: alertExploreName = getEmbedAlertExploreName($page.route.id, $page.params);
+  $: createAlertState = getEmbedCreateAlertState(
+    runtimeClient,
+    alertExploreName,
+  );
+  $: showAlerts =
+    $alertsEnabled && (navigationEnabled || $createAlertState.canCreate);
+  $: showReports = $reportsEnabled && navigationEnabled;
+  $: showActions =
+    $embedPersonalCanvasesEnabled ||
+    showDashboardChat ||
+    ($embedBookmarksEnabled && !!bookmarkResource) ||
+    showAlerts ||
+    showReports;
+
+  $: shouldRender = navigationEnabled || navigationBarEnabled || showActions;
 
   $: breadcrumbOptions = {
     options: dashboards?.reduce((map, { meta, explore, canvas }) => {
@@ -53,25 +104,48 @@
   };
 </script>
 
-{#if $isErrorStoreEmpty && shouldRender}
-  <div class="flex items-center w-full">
-    <EmbeddedDashboardNavigation
-      {navigationEnabled}
-      {navigationBarEnabled}
-      {onProjectPage}
-      {currentResourceName}
-      {breadcrumbOptions}
-      twoTiered={$twoTieredNavigation}
-    />
+{#if shouldRender}
+  <div
+    class="flex items-center w-full pr-4 py-1 min-h-[2.5rem] bg-surface-subtle"
+    class:chrome-border-b={!onProjectPage}
+    class:sr-only={!navigationBarEnabled && !showActions}
+  >
+    {#if $isErrorStoreEmpty}
+      <EmbeddedDashboardNavigation
+        {navigationEnabled}
+        {navigationBarEnabled}
+        {onProjectPage}
+        {currentResourceName}
+        {breadcrumbOptions}
+        currentResourceLabel={onPersonalCanvasPage
+          ? personalCanvasDisplayName
+          : undefined}
+        twoTiered={$twoTieredNavigation}
+      />
 
-    <EmbedReportButton />
-    {#if showDashboardChat}
-      <div class="flex gap-x-4 items-center">
-        <LastRefreshedDate dashboard={activeResource?.name} />
-        <ChatToggle open={dashboardChatOpen} actions={dashboardChatActions} />
+      <div class="flex gap-x-2 items-center">
+        <!-- The last refreshed date is shown alongside the actions, so it is only shown when at least one action is. -->
+        {#if showActions && activeResource?.name}
+          <LastRefreshedDate dashboard={activeResource.name} />
+        {/if}
+        {#if $embedPersonalCanvasesEnabled}
+          <EmbedPersonalCanvasButton />
+        {/if}
+        {#if showDashboardChat}
+          <ChatToggle open={dashboardChatOpen} actions={dashboardChatActions} />
+        {/if}
+        {#if $embedBookmarksEnabled && bookmarkResource}
+          {#key `${bookmarkResource.kind}:${bookmarkResource.name}`}
+            <EmbedBookmarks resource={bookmarkResource} />
+          {/key}
+        {/if}
+        {#if showAlerts}
+          <EmbedAlertButton />
+        {/if}
+        {#if showReports}
+          <EmbedReportButton />
+        {/if}
       </div>
     {/if}
   </div>
-{:else}
-  <div></div>
 {/if}

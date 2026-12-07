@@ -48,6 +48,7 @@
   $: allTimeGrains = getAllowedTimeGrains(
     new Date($timeControlsStore.timeStart!),
     new Date($timeControlsStore.timeEnd!),
+    $timeControlsStore.availableTimeGrains,
   ).map((tgo) => {
     return {
       id: tgo.grain,
@@ -63,9 +64,9 @@
       !isGrainBigger($timeControlsStore.minTimeGrain, tgo.id),
   );
 
-  // Tag rows count items that are routable for the current zone: rows can
-  // only accept dimensions, so a tag of pure measures has nothing to add
-  // there and is hidden.
+  // Tag rows count items that are routable for the current zone: a tag adds
+  // only its dimensions to the rows, so a tag of pure measures has nothing to
+  // add there and is hidden.
   $: tagGroupItems = $combinedTagIndex.tags
     .map((t) => {
       const dimCount = $dimensionTagIndex.itemsByTag.get(t.name)?.length ?? 0;
@@ -93,7 +94,7 @@
           },
         ]
       : []),
-    ...(zone === "columns"
+    ...(zone === "columns" || zone === "rows"
       ? [
           <SearchableFilterSelectableGroup>{
             name: m.dashboard_measures_label(),
@@ -201,6 +202,7 @@
     >
       <CreateEphemeralMeasureButton
         slot="action"
+        count={ephemeralDefsByName.size}
         onOpen={() => (open = false)}
       />
     </SearchableMenuContent>

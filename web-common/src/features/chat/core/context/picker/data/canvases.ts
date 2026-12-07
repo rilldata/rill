@@ -14,7 +14,10 @@ import {
   InlineContextType,
 } from "@rilldata/web-common/features/chat/core/context/inline-context.ts";
 import { ContextPickerUIState } from "@rilldata/web-common/features/chat/core/context/picker/ui-state.ts";
-import { getLatestConversationQueryOptions } from "@rilldata/web-common/features/chat/core/utils.ts";
+import {
+  getLatestConversationQueryOptions,
+  getToolCallInput,
+} from "@rilldata/web-common/features/chat/core/utils.ts";
 import { MessageType } from "@rilldata/web-common/features/chat/core/types.ts";
 import type { RuntimeClient } from "@rilldata/web-common/runtime-client/v2";
 
@@ -143,9 +146,9 @@ function getLastUsedCanvasNameStore(client: RuntimeClient) {
 
     for (const message of latestConversation.data.messages) {
       if (message.type === MessageType.CALL) continue;
-      const content = message.content?.[0];
-      if (content?.toolCall?.input?.canvas) {
-        return content.toolCall.input.canvas as string;
+      const canvas = getToolCallInput(message)?.canvas;
+      if (canvas) {
+        return canvas as string;
       }
     }
 

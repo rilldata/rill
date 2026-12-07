@@ -19,7 +19,7 @@
     PivotSidebarSection,
     PivotState,
   } from "web-common/src/features/dashboards/pivot/types.ts";
-  import Add from "@rilldata/web-common/components/icons/Add.svelte";
+  import CreateEphemeralMeasureButton from "../ephemeral-measures/CreateEphemeralMeasureButton.svelte";
   import { ephemeralMeasureDialog } from "../ephemeral-measures/dialog-store";
   import PivotDrag from "./PivotDrag.svelte";
   import PivotTagRow from "./PivotTagRow.svelte";
@@ -27,7 +27,10 @@
   import type { PivotChipData } from "./types";
   import { PivotChipType } from "./types";
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
-  import { hasOpenDashboardModal } from "@rilldata/web-common/features/dashboards/shortcuts/dashboard-shortcuts";
+  import {
+    DashboardShortcutAction,
+    hasOpenDashboardModal,
+  } from "@rilldata/web-common/features/dashboards/shortcuts/dashboard-shortcuts";
 
   export let pivotState: PivotState;
   export let measures: PivotChipData[];
@@ -39,7 +42,7 @@
   export let setColumns: (items: PivotChipData[]) => void;
   export let timeControlsForPillActions: Pick<
     TimeControlState,
-    "timeStart" | "timeEnd" | "minTimeGrain"
+    "timeStart" | "timeEnd" | "minTimeGrain" | "availableTimeGrains"
   >;
 
   const { exploreName, dashboardStore, validSpecStore } = getStateManagers();
@@ -89,6 +92,7 @@
       timeControlsForPillActions.timeStart,
       timeControlsForPillActions.timeEnd,
       timeControlsForPillActions.minTimeGrain,
+      timeControlsForPillActions.availableTimeGrains,
     );
   }
 
@@ -275,7 +279,11 @@
       const placements = Array.from(
         row.querySelectorAll<HTMLButtonElement>("[data-pivot-placement]"),
       );
-      if (!action && placements.length > 1) {
+      if (
+        !action &&
+        placements.length > 1 &&
+        row.dataset.pivotSection !== MEASURES_ZONE
+      ) {
         focusTarget(placements[0]);
         return;
       }
@@ -286,7 +294,13 @@
         rowsBefore[index - 1] ??
         fieldRows().find((candidate) => candidate !== row);
       const nextId = nextRow?.dataset.pivotField;
-      const activated = action ?? placements[0];
+      const activated =
+        action ??
+        (row.dataset.pivotSection === MEASURES_ZONE
+          ? placements.find(
+              (placement) => placement.dataset.pivotPlacement === "columns",
+            )
+          : placements[0]);
       const hadOpenModal = hasOpenDashboardModal();
       activated?.click();
       await tick();
@@ -340,6 +354,16 @@
   role="presentation"
   onkeydown={handleSidebarKeydown}
 >
+  <button
+    class="sr-only"
+    type="button"
+    data-dashboard-shortcut={DashboardShortcutAction.FocusPivotSearch}
+    aria-label={m.dashboard_shortcut_focus_pivot_search()}
+    onclick={() =>
+      sidebarElement
+        .querySelector<HTMLInputElement>('input[role="textbox"]')
+        ?.focus()}
+  ></button>
   <div class="input-wrapper sticky top-0 z-10 bg-surface-background">
     <Search
       theme
@@ -415,20 +439,17 @@
         title={MEASURES_ZONE}
         label={m.dashboard_measures()}
         items={filteredMeasures}
+        {tableMode}
         {ephemeralMeasureNames}
         onEditEphemeralMeasure={editEphemeralMeasure}
         onDeleteEphemeralMeasure={deleteEphemeralMeasure}
       >
-        <button
-          slot="header-action"
-          class="ml-auto text-fg-secondary hover:text-fg-primary"
-          type="button"
-          aria-label={m.dashboard_pivot_ephemeral_create()}
-          title={m.dashboard_pivot_ephemeral_create()}
-          onclick={() => ephemeralMeasureDialog.set({})}
-        >
-          <Add size="14px" />
-        </button>
+        <div slot="header-action" class="ml-auto flex">
+          <CreateEphemeralMeasureButton
+            variant="icon"
+            count={$dashboardStore.ephemeralMeasures?.length ?? 0}
+          />
+        </div>
       </PivotDrag>
       <PivotDrag
         title={DIMENSIONS_ZONE}

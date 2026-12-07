@@ -7,7 +7,7 @@
  * (the main conversation), not tool call UI.
  */
 
-import type { V1Message } from "@rilldata/web-common/runtime-client";
+import type { Message } from "@rilldata/web-common/proto/gen/rill/runtime/v1/api_pb";
 import { MessageContentType, ToolName } from "../../types";
 import { createChartBlock, type ChartBlock } from "../chart/chart-block";
 import type { McpAuthRequiredBlock } from "../mcp-auth-required/mcp-auth-required-block";
@@ -67,15 +67,15 @@ export interface ToolConfig {
    * Receives the tool call message and its result message (if available).
    */
   createBlock?: (
-    callMessage: V1Message,
-    resultMessage: V1Message | undefined,
+    callMessage: Message,
+    resultMessage: Message | undefined,
   ) => ToolBlockType | null;
 
   /** Used to process any UI action or side effects from tool calls. */
-  onCall?: (callMessage: V1Message) => void;
+  onCall?: (callMessage: Message) => void;
   onResult?: (
-    callMessage: V1Message | undefined,
-    resultMessage: V1Message,
+    callMessage: Message | undefined,
+    resultMessage: Message,
     instanceId: string,
   ) => void;
 }
@@ -160,7 +160,7 @@ export function isHiddenTool(toolName: string | undefined): boolean {
   return getToolConfig(toolName).renderMode === "hidden";
 }
 
-function handleNavigateToolCall(callMessage: V1Message) {
+function handleNavigateToolCall(callMessage: Message) {
   if (!callMessage.contentData) return;
   try {
     const content = JSON.parse(callMessage.contentData);
@@ -175,8 +175,8 @@ function handleNavigateToolCall(callMessage: V1Message) {
 }
 
 function handleClickUIToolResult(
-  callMessage: V1Message | undefined,
-  resultMessage: V1Message,
+  callMessage: Message | undefined,
+  resultMessage: Message,
 ) {
   if (
     !callMessage?.contentData ||
@@ -204,8 +204,8 @@ function handleClickUIToolResult(
  * @param resultMessage
  */
 function handleWriteFilesToolResult(
-  callMessage: V1Message,
-  resultMessage: V1Message,
+  callMessage: Message,
+  resultMessage: Message,
 ) {
   if (
     !callMessage.contentData ||
@@ -225,8 +225,8 @@ function handleWriteFilesToolResult(
 }
 
 function handleMemoryToolResult(
-  _callMessage: V1Message | undefined,
-  _resultMessage: V1Message,
+  _callMessage: Message | undefined,
+  _resultMessage: Message,
   instanceId: string,
 ) {
   void invalidateAIMemories(instanceId);

@@ -249,24 +249,38 @@ export function testDimensionFilters(variant: ExpressionFiltersVariant) {
       expect(search).toHaveFocus();
     });
 
-    it("starts in value search and cycles between search and Select with Tab", async () => {
+    it("moves between search and Select in document order", async () => {
       await variant.render();
       await addFilter(AD_BIDS_PUBLISHER_DIMENSION);
       const search = screen.getByLabelText(
         `${AD_BIDS_PUBLISHER_DIMENSION} search list`,
       );
       await waitFor(() => expect(search).toHaveFocus());
-      await fireEvent.keyDown(search, { key: "Tab" });
+      await fireEvent.keyDown(search, { key: "Tab", shiftKey: true });
       const mode = document.getElementById("dimension-filter-mode-selector");
       expect(mode).toHaveFocus();
       if (!mode) throw new Error("Missing dimension filter mode selector");
       await fireEvent.keyDown(mode, { key: "Tab" });
       expect(search).toHaveFocus();
-      await fireEvent.keyDown(search, { key: "Tab", shiftKey: true });
-      expect(mode).toHaveFocus();
-      await fireEvent.keyDown(mode, { key: "Tab", shiftKey: true });
-      expect(search).toHaveFocus();
     });
+
+    it.each([false, true])(
+      "preserves native Tab traversal out of the search controls (reverse: %s)",
+      async (shiftKey) => {
+        await variant.render();
+        await addFilter(AD_BIDS_PUBLISHER_DIMENSION);
+        const target = shiftKey
+          ? document.getElementById("dimension-filter-mode-selector")
+          : screen.getByLabelText(`${AD_BIDS_PUBLISHER_DIMENSION} search list`);
+        if (!target) throw new Error("Missing filter control");
+        const reachedControl = vi.fn((event: KeyboardEvent) =>
+          expect(event.defaultPrevented).toBe(false),
+        );
+        target.addEventListener("keydown", reachedControl);
+        await fireEvent.keyDown(target, { key: "Tab", shiftKey });
+        expect(reachedControl).toHaveBeenCalledOnce();
+      },
+    );
 
     it("enters searched values with Down and toggles them with Enter and Space", async () => {
       await variant.render();

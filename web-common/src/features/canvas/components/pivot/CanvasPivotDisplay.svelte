@@ -3,6 +3,10 @@
     conditionalFormatSpecToMeasureFormatting,
     type PivotCanvasComponent,
   } from "@rilldata/web-common/features/canvas/components/pivot";
+  import {
+    PIVOT_TIME_COLUMN_ORDERS,
+    type PivotTimeColumnOrder,
+  } from "@rilldata/web-common/features/dashboards/pivot/types";
   import ComponentHeader from "../../ComponentHeader.svelte";
   import CanvasPivotRenderer from "./CanvasPivotRenderer.svelte";
   import { fieldNames, sortingFromSpec } from "./field-config";
@@ -17,7 +21,7 @@
     parent: {
       metricsView: { getMetricsViewFromName },
     },
-    specStore,
+    viewSpecStore: specStore,
     config,
     pivotState,
     pivotDataStore,
@@ -34,6 +38,18 @@
   } = tableSpec);
 
   $: hasHeader = !!title || !!description;
+
+  // The rendered table for the workbook export; see BaseCanvasComponent.exportPayload.
+  $: component.exportPayload.set(
+    $pivotDataStore?.error?.length
+      ? {
+          kind: "error",
+          message: $pivotDataStore.error[0]?.message ?? "Failed to load",
+        }
+      : $pivotDataStore?.assembled && !$pivotDataStore.isFetching && $config
+        ? { kind: "table", state: $pivotDataStore, config: $config }
+        : undefined,
+  );
 
   $: filters = {
     time_filters,
@@ -77,10 +93,18 @@
       "col_dimensions" in tableSpec
         ? fieldNames(tableSpec.col_dimensions)
         : null,
+    measuresOn:
+      "measures_on" in tableSpec ? (tableSpec.measures_on ?? null) : null,
     adhocMeasures: tableSpec.adhoc_measures ?? null,
     hideTotalsCol: tableSpec.hide_totals_col ?? null,
     hideTotalsRow: tableSpec.hide_totals_row ?? null,
     totalsRowPosition: tableSpec.totals_row_position ?? null,
+    // Reversing the time columns moves every column, and a viewer's sort on
+    // one column value and the active cell refer to columns by position.
+    timeColumnOrder:
+      "time_column_order" in tableSpec
+        ? (tableSpec.time_column_order ?? null)
+        : null,
     rowLimit: "row_limit" in tableSpec ? (tableSpec.row_limit ?? null) : null,
     sortBy: tableSpec.sort_by ?? null,
     sortDir: tableSpec.sort_dir ?? null,
@@ -133,6 +157,14 @@
         measureFormatting,
       }));
     } else {
+      // Measures on rows: the measure chips follow the row dimensions, as the
+      // innermost row level (see pivot-row-levels.ts)
+      const measureChips = tableFieldMapper(
+        fieldNames(spec.measures),
+        metricsViewSpec,
+        spec.adhoc_measures,
+      );
+      const measuresOnRows = spec.measures_on === "rows";
       pivotState.update((state) => ({
         ...state,
         sorting,
@@ -142,19 +174,20 @@
         rowPage: 1,
         columns: [
           ...tableFieldMapper(fieldNames(spec.col_dimensions), metricsViewSpec),
-          ...tableFieldMapper(
-            fieldNames(spec.measures),
-            metricsViewSpec,
-            spec.adhoc_measures,
-          ),
+          ...(measuresOnRows ? [] : measureChips),
         ],
-        rows: tableFieldMapper(
-          fieldNames(spec.row_dimensions),
-          metricsViewSpec,
-        ),
+        rows: [
+          ...tableFieldMapper(fieldNames(spec.row_dimensions), metricsViewSpec),
+          ...(measuresOnRows ? measureChips : []),
+        ],
         showTotalsColumn: spec.hide_totals_col !== true,
         showTotalsRow: spec.hide_totals_row !== true,
         totalsRowPosition: spec.totals_row_position ?? "top",
+        timeColumnOrder: PIVOT_TIME_COLUMN_ORDERS.includes(
+          spec.time_column_order as PivotTimeColumnOrder,
+        )
+          ? spec.time_column_order
+          : "asc",
         measureFormatting,
         rowLimit: normalizeRowLimit(spec.row_limit),
         outermostRowLimit: undefined,

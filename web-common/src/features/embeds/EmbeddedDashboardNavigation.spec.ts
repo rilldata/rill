@@ -53,6 +53,18 @@ describe("embedded dashboard navigation shortcuts", () => {
     },
   );
 
+  it("shows the personal canvas name without adding a dashboard switcher", () => {
+    render(EmbeddedDashboardNavigation, {
+      breadcrumbOptions,
+      currentResourceName: "personal-canvas",
+      currentResourceLabel: "My analysis",
+    });
+    expect(screen.getByText("My analysis")).toBeVisible();
+    expect(
+      performDashboardShortcut(DashboardShortcutAction.OpenDashboardList),
+    ).toBe(false);
+  });
+
   it("keeps home navigation inside the embed", async () => {
     render(EmbeddedDashboardNavigation, {
       breadcrumbOptions,

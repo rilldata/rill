@@ -71,6 +71,7 @@ func (s *Server) MetricsViewAggregation(ctx context.Context, req *runtimev1.Metr
 		Limit:               &req.Limit,
 		Offset:              req.Offset,
 		PivotOn:             req.PivotOn,
+		PivotMeasuresOnRows: req.PivotMeasuresOnRows,
 		SecurityClaims:      claims,
 		Aliases:             req.Aliases,
 		FillMissing:         req.FillMissing,
@@ -563,8 +564,8 @@ func (s *Server) MetricsViewTimeRanges(ctx context.Context, req *runtimev1.Metri
 		})
 
 		timeRanges[i] = &runtimev1.ResolvedTimeRange{
-			Start:         timestamppb.New(start),
-			End:           timestamppb.New(end),
+			Start:         pbutil.ClampedTimestamp(start),
+			End:           pbutil.ClampedTimestamp(end),
 			Grain:         timeutil.TimeGrainToAPI(grain),
 			TimeDimension: timeDimension,
 			TimeZone:      req.TimeZone,
@@ -783,5 +784,5 @@ func valOrNullTime(v time.Time) *timestamppb.Timestamp {
 	if v.IsZero() {
 		return nil
 	}
-	return timestamppb.New(v)
+	return pbutil.ClampedTimestamp(v)
 }

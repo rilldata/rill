@@ -9,6 +9,7 @@ export enum DashboardShortcutAction {
   ToggleView = "toggle-view",
   OpenDashboardList = "open-dashboard-list",
   GoHome = "go-home",
+  FocusPivotSearch = "focus-pivot-search",
 }
 
 export type DashboardShortcutView = "canvas" | "explore" | "pivot";
@@ -145,6 +146,12 @@ export function getDashboardShortcuts({
       description: m.dashboard_shortcut_explain(),
     },
     {
+      id: DashboardShortcutAction.FocusPivotSearch,
+      views: ["pivot"],
+      keys: ["F"],
+      description: m.dashboard_shortcut_focus_pivot_search(),
+    },
+    {
       id: "pivot-navigate",
       views: ["pivot"],
       keys: ["↑ / ↓"],
@@ -187,9 +194,8 @@ export function getDashboardShortcuts({
       case DashboardShortcutAction.ToggleView:
       case DashboardShortcutAction.OpenDashboardList:
       case DashboardShortcutAction.GoHome:
-        return !!root.querySelector(
-          `[data-dashboard-shortcut="${shortcut.id}"]:not(:disabled):not([aria-disabled="true"])`,
-        );
+      case DashboardShortcutAction.FocusPivotSearch:
+        return !!getDashboardShortcutTarget(shortcut.id, root);
       case "pivot-navigate":
       case "pivot-sections":
       case "pivot-tags":
@@ -224,6 +230,7 @@ const KEY_ACTIONS = new Map([
   ["p", DashboardShortcutAction.ToggleView],
   ["d", DashboardShortcutAction.OpenDashboardList],
   ["h", DashboardShortcutAction.GoHome],
+  ["f", DashboardShortcutAction.FocusPivotSearch],
 ]);
 
 function isEditableTarget(target: EventTarget | null): boolean {
@@ -274,13 +281,17 @@ export function getDashboardShortcutAction(
   return action;
 }
 
+function getDashboardShortcutTarget(action: string, root: ParentNode) {
+  return root.querySelector<HTMLElement>(
+    `[data-dashboard-shortcut="${action}"]:not(:disabled):not([aria-disabled="true"])`,
+  );
+}
+
 export function performDashboardShortcut(
   action: DashboardShortcutAction,
   root: ParentNode = document,
 ): boolean {
-  const target = root.querySelector<HTMLElement>(
-    `[data-dashboard-shortcut="${action}"]:not(:disabled):not([aria-disabled="true"])`,
-  );
+  const target = getDashboardShortcutTarget(action, root);
   if (!target) return false;
 
   target.click();

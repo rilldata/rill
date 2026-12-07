@@ -11,16 +11,27 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/c2h5oh/datasize"
 	"github.com/rilldata/rill/runtime/drivers"
+	"github.com/rilldata/rill/runtime/pkg/fileutil"
 )
 
 var ignoreFileList = []string{
 	"/.env",
 	"/.git",
 }
+
+// Extraction limits against decompression bombs; vars so tests can override them.
+// Deploy uploads are capped at 100 MB and drivers.RepoListLimit entries.
+var (
+	// maxExtractedFileSize is the maximum size of a single extracted file.
+	maxExtractedFileSize = int64(datasize.GB)
+	// maxExtractedSize allows a 50x compression ratio for the largest uploads.
+	maxExtractedSize = int64(5 * datasize.GB)
+	// maxEntries is the maximum number of entries in an archive.
+	maxEntries = drivers.RepoListLimit
+)
 
 func Download(ctx context.Context, downloadURL, downloadDst, projPath string, clean, ignorePaths bool) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, downloadURL, http.NoBody)
@@ -57,7 +68,7 @@ func Download(ctx context.Context, downloadURL, downloadDst, projPath string, cl
 	}
 
 	// untar to the project path
-	err = untar(downloadDst, filepath.Clean(projPath), ignorePaths)
+	err = untar(ctx, downloadDst, filepath.Clean(projPath), ignorePaths)
 	if err != nil {
 		return err
 	}
@@ -148,7 +159,10 @@ func createTar(writer io.Writer, files []drivers.DirEntry, root string) error {
 	return nil
 }
 
-func untar(src, dest string, ignorePaths bool) error {
+// untar extracts the gzipped tarball at src into dest.
+// It rejects links, entries outside dest, and archives over the limits.
+// If ignorePaths is true, it skips drivers.IsIgnored entries, including .git.
+func untar(ctx context.Context, src, dest string, ignorePaths bool) error {
 	file, err := os.Open(src)
 	if err != nil {
 		return err
@@ -161,7 +175,13 @@ func untar(src, dest string, ignorePaths bool) error {
 	}
 	defer gz.Close()
 	tarReader := tar.NewReader(gz)
+	var entries int
+	var totalSize int64
 	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+
 		header, err := tarReader.Next()
 		if err != nil {
 			if errors.Is(err, io.EOF) {
@@ -170,16 +190,28 @@ func untar(src, dest string, ignorePaths bool) error {
 			return err
 		}
 
-		// Determine the proper path for the item
-		target, err := sanitizeArchivePath(dest, header.Name)
-		if err != nil {
-			return err
+		entries++
+		if entries > maxEntries {
+			return fmt.Errorf("archive has more than %d entries", maxEntries)
+		}
+		if header.Size > maxExtractedFileSize {
+			return fmt.Errorf("archive entry %q is larger than %s", header.Name, datasize.ByteSize(maxExtractedFileSize).HR())
+		}
+		// Count skipped entries too; skipping still decompresses them.
+		totalSize += header.Size
+		if totalSize > maxExtractedSize {
+			return fmt.Errorf("archive is larger than %s when extracted", datasize.ByteSize(maxExtractedSize).HR())
 		}
 
-		// nolint:gosec // sanitizeArchivePath checks for GSC-G305 and throws error but linter cannot know this
-		if ignorePaths && drivers.IsIgnored(filepath.Join(string(filepath.Separator), header.Name), nil) {
+		// Normalize so the ignore check and the target agree; rejects ".." escapes.
+		p, err := fileutil.NormalizeRepoPath(header.Name)
+		if err != nil {
+			return fmt.Errorf("invalid archive entry: %w", err)
+		}
+		if ignorePaths && drivers.IsIgnored(p, nil) {
 			continue
 		}
+		target := filepath.Join(dest, filepath.FromSlash(p))
 
 		switch header.Typeflag {
 		case tar.TypeDir:
@@ -189,35 +221,26 @@ func untar(src, dest string, ignorePaths bool) error {
 			}
 		case tar.TypeReg:
 			// Handle regular file
-			if err := os.MkdirAll(filepath.Dir(target), header.FileInfo().Mode()); err != nil {
+			if err := os.MkdirAll(filepath.Dir(target), os.ModePerm); err != nil {
 				return err
 			}
 			outFile, err := os.Create(target)
 			if err != nil {
 				return err
 			}
-			// Setting a limit of 1GB to avoid G110: Potential DoS vulnerability via decompression bomb
-			// The max file size allowed via upload path is 100MB. Assume that 100MB tar file can't be decompressed to more than 1GB.
-			_, err = io.CopyN(outFile, tarReader, int64(datasize.GB))
-			if err != nil && !errors.Is(err, io.EOF) {
+			// The tar reader returns exactly header.Size bytes, which was checked above.
+			_, err = io.CopyN(outFile, tarReader, header.Size)
+			if err != nil {
 				outFile.Close()
 				return err
 			}
 			outFile.Close()
 		default:
+			// Includes symlinks and hard links.
 			return fmt.Errorf("unsupported header type: %c", header.Typeflag)
 		}
 	}
 	return nil
-}
-
-func sanitizeArchivePath(dest, tarPath string) (v string, err error) {
-	v = filepath.Join(dest, tarPath)
-	if strings.HasPrefix(v, dest) {
-		return v, nil
-	}
-
-	return "", fmt.Errorf("%s: %s", "content filepath is tainted", tarPath)
 }
 
 func uploadTarBall(ctx context.Context, url string, body io.Reader, headers map[string]string) error {

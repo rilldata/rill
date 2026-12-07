@@ -108,14 +108,9 @@
     (i) => i.type !== PivotChipType.Measure,
   );
 
-  $: isTagDrag = !!dragData?.tagPayload;
-
-  $: isValidDropZone =
-    isDropLocation &&
-    dragData &&
-    (isTagDrag ||
-      zone === "columns" ||
-      dragChip?.type !== PivotChipType.Measure);
+  // Both zones take every chip type. A measure dropped in the rows puts the
+  // measures on rows: the store moves the whole measure axis there (see placePivotRows).
+  $: isValidDropZone = isDropLocation && dragData;
 
   // Get available grains from the store
   const availableGrainsStore = timePillSelectors.getAvailableGrains("time");
@@ -480,7 +475,7 @@
               </Tooltip>
             {/if}
           {/if}
-          {#if (zone === "Time" || zone === "Dimensions") && tableMode === "nest"}
+          {#if (zone === "Time" || zone === "Dimensions" || zone === "Measures") && tableMode === "nest"}
             <Tooltip distance={8} location="top" alignment="start">
               <button
                 class="icon-wrapper"

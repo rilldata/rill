@@ -133,7 +133,7 @@ describe("dashboard shortcuts", () => {
     ).toBe("Mostrar u ocultar el inspector de celdas");
   });
   it("blocks picker shortcuts while help is open", () => {
-    for (const key of ["/", ",", ".", "c", "p", "d", "h"]) {
+    for (const key of ["/", ",", ".", "c", "p", "d", "h", "f"]) {
       expect(
         getDashboardShortcutAction(keyboardEvent(key), { helpOpen: true }),
       ).toBeUndefined();
@@ -151,7 +151,7 @@ describe("dashboard shortcuts", () => {
       modal.setAttribute("role", role);
       modal.setAttribute("aria-modal", "true");
       root.append(modal);
-      for (const key of ["?", "/", ",", ".", "c", "p", "d", "h"]) {
+      for (const key of ["?", "/", ",", ".", "c", "p", "d", "h", "f"]) {
         expect(
           getDashboardShortcutAction(keyboardEvent(key), { root }),
         ).toBeUndefined();
@@ -167,6 +167,23 @@ describe("dashboard shortcuts", () => {
     );
   });
 
+  it("maps F to returning to Pivot search", () => {
+    expect(getDashboardShortcutAction(keyboardEvent("f"))).toBe(
+      "focus-pivot-search",
+    );
+    expect(getDashboardShortcutAction(keyboardEvent("F"))).toBe(
+      "focus-pivot-search",
+    );
+    expect(
+      getDashboardShortcutAction(keyboardEvent("f"), { helpOpen: true }),
+    ).toBeUndefined();
+    expect(
+      getDashboardShortcutAction(
+        keyboardEvent("f", {}, document.createElement("input")),
+      ),
+    ).toBeUndefined();
+  });
+
   it("defines the dashboard menu shortcuts", () => {
     const root = document.createElement("div");
     for (const action of Object.values(DashboardShortcutAction)) {
@@ -176,7 +193,13 @@ describe("dashboard shortcuts", () => {
     }
     expect(
       getDashboardShortcuts({ root }).map((shortcut) => shortcut.id),
-    ).toEqual(expect.arrayContaining(Object.values(DashboardShortcutAction)));
+    ).toEqual(
+      expect.arrayContaining(
+        Object.values(DashboardShortcutAction).filter(
+          (action) => action !== DashboardShortcutAction.FocusPivotSearch,
+        ),
+      ),
+    );
     expect(getDashboardShortcuts({ root }).slice(0, 4)).toEqual(
       [
         {

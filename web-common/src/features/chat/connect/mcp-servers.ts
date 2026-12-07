@@ -6,8 +6,6 @@
  * which posts a message back to the opener when it completes.
  */
 
-import type { PartialMessage } from "@bufbuild/protobuf";
-import type { MCPServer } from "@rilldata/web-common/proto/gen/rill/runtime/v1/api_pb";
 import { queryClient } from "@rilldata/web-common/lib/svelte-query/globalQueryClient";
 import type { RuntimeClient } from "@rilldata/web-common/runtime-client/v2";
 import {
@@ -17,8 +15,6 @@ import {
 } from "@rilldata/web-common/runtime-client/v2/gen/runtime-service";
 import { createMutation, createQuery } from "@tanstack/svelte-query";
 import { writable } from "svelte/store";
-
-export type McpServer = PartialMessage<MCPServer>;
 
 /** Prefix of tool names contributed by external MCP servers (matches runtime/ai.ExternalToolPrefix). */
 export const MCP_TOOL_PREFIX = "mcp__";
@@ -98,7 +94,7 @@ export function createMcpServersQuery(client: RuntimeClient) {
         query: {
           staleTime: 30_000,
           refetchOnWindowFocus: true,
-          select: (data) => data.servers ?? [],
+          select: (data) => data.servers,
         },
       },
     ),

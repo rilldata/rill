@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Conversation } from "@rilldata/web-common/proto/gen/rill/runtime/v1/api_pb";
   import { page } from "$app/stores";
   import IconButton from "../../../../components/button/IconButton.svelte";
   import Close from "../../../../components/icons/Close.svelte";
@@ -14,7 +15,6 @@
   import { featureFlags } from "@rilldata/web-common/features/feature-flags";
   import { eventBus } from "@rilldata/web-common/lib/event-bus/event-bus";
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
-  import { type V1Conversation } from "../../../../runtime-client";
   import ConnectClientPopover from "../../connect/ConnectClientPopover.svelte";
   import MemoryButton from "../../memory/MemoryButton.svelte";
   import McpServersPopover from "../../connect/McpServersPopover.svelte";
@@ -54,8 +54,8 @@
     onNewConversation();
   }
 
-  function handleSelectConversation(conversation: V1Conversation) {
-    conversationManager.selectConversation(conversation.id!);
+  function handleSelectConversation(conversation: Conversation) {
+    conversationManager.selectConversation(conversation.id);
   }
 
   async function handleRename(newTitle: string) {
@@ -148,13 +148,17 @@
     align-items: center;
     justify-content: space-between;
     padding: 1rem;
-    font-weight: 500;
-    font-size: 0.875rem;
+    /* The AI panel is part of the dashboard chrome, which a theme can restyle. */
+    font-weight: var(--chrome-font-weight, 500);
+    font-size: var(--chrome-font-size, 0.875rem);
     min-height: 1.5rem;
   }
 
   .chatbot-title {
-    @apply flex min-w-0 max-w-80 text-fg-secondary text-sm font-semibold;
+    @apply flex min-w-0 max-w-80 text-fg-secondary;
+    font-weight: var(--chrome-font-weight, 600);
+    font-size: var(--chrome-font-size, 0.875rem);
+    line-height: 1.25rem;
   }
 
   .chatbot-title-editor {

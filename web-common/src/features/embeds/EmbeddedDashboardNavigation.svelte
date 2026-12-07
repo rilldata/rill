@@ -11,6 +11,7 @@
   export let currentResourceName: string | undefined = undefined;
   export let breadcrumbOptions: PathOptions;
   export let twoTiered = false;
+  export let currentResourceLabel: string | undefined = undefined;
 
   $: pathOptions = {
     ...breadcrumbOptions,
@@ -19,7 +20,10 @@
 </script>
 
 {#if navigationEnabled}
-  <nav class="flex-1" class:sr-only={!navigationBarEnabled}>
+  <nav
+    class="flex-1 text-[length:var(--chrome-font-size,inherit)]"
+    class:sr-only={!navigationBarEnabled}
+  >
     <ol class="flex items-center pl-4">
       {#if !onProjectPage}
         <div class="flex gap-x-2">
@@ -33,7 +37,11 @@
           <span class="text-fg-muted">/</span>
         </div>
       {/if}
-      {#if currentResourceName}
+      {#if currentResourceLabel}
+        <span class="text-fg-primary font-medium truncate"
+          >{currentResourceLabel}</span
+        >
+      {:else if currentResourceName}
         {#if twoTiered}
           <TwoTieredBreadcrumbItem
             {pathOptions}
@@ -45,7 +53,6 @@
             {pathOptions}
             current={currentResourceName}
             isCurrentPage
-            isEmbedded
           />
         {/if}
       {/if}

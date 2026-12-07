@@ -82,7 +82,7 @@ func TestOAuthAuthorizationServerMetadata(t *testing.T) {
 	require.Contains(t, metadata.ResponseTypesSupported, "code")
 	require.Contains(t, metadata.GrantTypesSupported, authorizationCodeGrantType)
 	require.Contains(t, metadata.GrantTypesSupported, refreshTokenGrantType)
-	require.Contains(t, metadata.GrantTypesSupported, deviceCodeGrantType)
+	require.NotContains(t, metadata.GrantTypesSupported, deviceCodeGrantType)
 	require.Contains(t, metadata.CodeChallengeMethodsSupported, "S256")
 	require.Contains(t, metadata.TokenEndpointAuthMethodsSupported, "none")
 }

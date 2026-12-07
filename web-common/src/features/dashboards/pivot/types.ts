@@ -29,10 +29,27 @@ export interface PivotDataState {
   columnDef: ColumnDef<PivotDataRow>[];
   assembled: boolean;
   totalColumns: number; // total columns excluding row and group totals columns
+  // Set when the table leaves out columns that the data has.
+  columnTruncation?: PivotColumnTruncation;
   reachedEndForRowData?: boolean;
   totalsRowData?: PivotDataRow;
   activeCellFilters?: PivotFilter;
   columnDimensionAxes?: Record<string, string[]>;
+  // Set when the store queries the children of only the expanded rows the
+  // table has shown; the table reports the expanded rows in view. It rides on
+  // the state so it survives stores that wrap this one, such as memoized ones.
+  showRows?: (keys: string[]) => void;
+}
+
+/**
+ * A nested table with column dimensions renders a limited number of leaf
+ * columns (one per measure under each combination of column values).
+ */
+export interface PivotColumnTruncation {
+  shown: number;
+  // Undefined when the column queries hit their own limits,
+  // so the number of columns the data has is unknown.
+  total: number | undefined;
 }
 
 export type PivotDataStore = Readable<PivotDataState>;
@@ -52,7 +69,10 @@ export interface PivotDashboardContext {
 export interface PivotState {
   columns: PivotChipData[];
   rows: PivotChipData[];
+  // Rows toggled by hand against the expand level (see pivot-expand-level.ts).
   expanded: ExpandedState;
+  // How many row dimension levels are open below the top. Undefined means 0.
+  expandLevel?: number;
   sorting: SortingState;
   columnPage: number;
   rowPage: number;
@@ -63,9 +83,12 @@ export interface PivotState {
   showTotalsRow: boolean;
   // Where the grand-totals row is pinned. Undefined means "top".
   totalsRowPosition?: PivotTotalsRowPosition;
+  // Order of the time values pivoted into columns. Undefined means "asc"
+  // (oldest first). Independent of `sorting`, which orders the rows.
+  timeColumnOrder?: PivotTimeColumnOrder;
   rowLimit?: number;
   outermostRowLimit?: number; // Local limit for outermost dimension only
-  nestedRowLimits?: Record<string, number>; // Local per-row limits keyed by expand index (e.g., "0.1.2")
+  nestedRowLimits?: Record<string, number>; // Local per-row limits keyed by value-based row id (see pivot-expand-keys.ts)
   // Per-measure conditional formatting, keyed by measure name. Measures not
   // present here render without any cell formatting.
   measureFormatting?: Record<string, PivotMeasureFormatting>;
@@ -92,6 +115,13 @@ export type PivotTotalsRowPosition = "top" | "bottom";
 export const PIVOT_TOTALS_ROW_POSITIONS: readonly PivotTotalsRowPosition[] = [
   "top",
   "bottom",
+];
+
+// "asc" runs time columns oldest first, "desc" newest first.
+export type PivotTimeColumnOrder = "asc" | "desc";
+export const PIVOT_TIME_COLUMN_ORDERS: readonly PivotTimeColumnOrder[] = [
+  "asc",
+  "desc",
 ];
 
 // Conditional formatting applied to a measure's cells in the pivot table,
@@ -179,6 +209,10 @@ export interface PivotDataStoreConfig {
   comparisonTime: TimeRangeString | undefined;
   searchText: string | undefined;
   isFlat: boolean;
+  // The measures are the innermost row level instead of the leaf columns:
+  // every row of the last row dimension lists one row per measure. Only for
+  // nested tables; see pivot-row-levels.ts.
+  measuresOnRows?: boolean;
   // ephemeral measure definitions available to this pivot.
   // Sourced from the explore state in explore dashboards, and from the
   // component spec in canvas table/pivot components.
