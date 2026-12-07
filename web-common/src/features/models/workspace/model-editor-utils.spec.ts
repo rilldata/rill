@@ -99,6 +99,19 @@ describe("getTableNameFromFromClause", () => {
     ).toBe("my_table");
   });
 
+  it("prefers the outermost SELECT's FROM over a scalar subquery", () => {
+    const subquerySchema = {
+      payments: ["payment_amount"],
+      orders: ["order_id"],
+    };
+    expect(
+      getTableNameFromFromClause(
+        'SELECT (SELECT SUM(payment_amount) FROM payments) AS total, order_id FROM "orders"',
+        subquerySchema,
+      ),
+    ).toBe("orders");
+  });
+
   it("ignores FROM inside expressions, comments, and string literals", () => {
     expect(
       getTableNameFromFromClause(

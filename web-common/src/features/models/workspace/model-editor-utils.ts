@@ -61,11 +61,10 @@ function readNextIdentifier(sql: string, startIdx: number): string | undefined {
   const len = sql.length;
   if (i >= len) return undefined;
 
-  const ch = sql[i];
-  if (ch === '"' || ch === "`" || ch === "[") {
-    return readQuotedIdentifier(sql, i)?.value || undefined;
-  }
+  const quoted = readQuotedIdentifier(sql, i);
+  if (quoted) return quoted.value || undefined;
 
+  const ch = sql[i];
   if (/[A-Za-z0-9_]/.test(ch)) {
     const start = i;
     let end = i;
@@ -88,6 +87,10 @@ export function getTableNameFromFromClause(
   // function call such as EXTRACT(YEAR FROM ...) is skipped while the FROM in
   // a parenthesized SELECT such as (SELECT * FROM t) is matched.
   const selectScopes = [false];
+  // First FROM table name (or undefined when no identifier follows) per
+  // parenthesis depth. Resolved after the scan so the shallowest depth
+  // wins; see the outermost-depth selection below.
+  const tableNameByDepth = new Map<number, string | undefined>();
   let prevKeyword = "";
   let i = 0;
   const len = sql.length;
@@ -151,14 +154,10 @@ export function getTableNameFromFromClause(
         selectScopes[selectScopes.length - 1] &&
         prevKeyword !== "DISTINCT"
       ) {
-        const tableName = readNextIdentifier(sql, i);
-        if (tableName) {
-          const upperTarget = tableName.toUpperCase();
-          return Object.keys(schema).find(
-            (schemaTableName) => schemaTableName.toUpperCase() === upperTarget,
-          );
+        const depth = selectScopes.length - 1;
+        if (!tableNameByDepth.has(depth)) {
+          tableNameByDepth.set(depth, readNextIdentifier(sql, i));
         }
-        return undefined;
       }
 
       prevKeyword = word;
@@ -169,5 +168,17 @@ export function getTableNameFromFromClause(
     i++;
   }
 
-  return undefined;
+  if (tableNameByDepth.size === 0) return undefined;
+
+  // Prefer the outermost SELECT's FROM: a scalar subquery in the select
+  // list is scanned before the outer FROM, so its table is only used when
+  // no shallower FROM exists (e.g. the whole statement is parenthesized).
+  const outermostDepth = Math.min(...tableNameByDepth.keys());
+  const tableName = tableNameByDepth.get(outermostDepth);
+  if (!tableName) return undefined;
+
+  const upperTarget = tableName.toUpperCase();
+  return Object.keys(schema).find(
+    (schemaTableName) => schemaTableName.toUpperCase() === upperTarget,
+  );
 }
