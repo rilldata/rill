@@ -61,26 +61,13 @@ func OssieCmd(ch *cmdutil.Helper) *cobra.Command {
 				format = ossie.FormatJSON
 			}
 
-			// Determine the project like `rill query` does.
 			if len(args) > 0 {
 				project = args[0]
 			}
-			if !local && project == "" {
-				if !ch.Interactive {
-					return fmt.Errorf("set --project to target a Rill Cloud project, or use --local to target a locally running Rill project")
-				}
-				if cmdutil.IsLocalRillRunning(cmd.Context()) {
-					local = true
-				} else {
-					var err error
-					project, err = ch.InferProjectName(cmd.Context(), path, "set --project to target a Rill Cloud project, or use --local to target a locally running Rill project")
-					if err != nil {
-						return err
-					}
-				}
-			}
-			if local && !cmdutil.IsLocalRillRunning(cmd.Context()) {
-				return fmt.Errorf("could not connect to a local Rill project on http://localhost:9009 (run `rill start` to start the project, then retry the export)")
+			var err error
+			project, local, err = ch.ResolveRuntimeTarget(cmd.Context(), project, path, local)
+			if err != nil {
+				return err
 			}
 
 			rt, instanceID, err := ch.OpenRuntimeClient(cmd.Context(), ch.Org, project, branch, local)
