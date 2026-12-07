@@ -81,6 +81,7 @@
   "alert_form_ai_condition_description": "Describe in a sentence when the alert should fire. On each check, the AI analyst queries the data with your permissions, decides whether the condition holds, and explains why.",
   "alert_form_ai_condition_placeholder": "Revenue dropped unusually against the previous weeks",
   "alert_form_ai_condition_title": "Condition",
+  "alert_form_ai_condition_too_long": "Must be at most {max} characters",
   "alert_form_attach_rows": "Attach matching rows to emails",
   "alert_form_attach_rows_hint": "Emails include a file with the rows that triggered the alert if it is 10 MB or smaller.",
   "alert_form_attach_rows_warning": "All matching rows are exported with your data access and sent to every recipient, including people outside this project.",

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	adminv1 "github.com/rilldata/rill/proto/gen/rill/admin/v1"
+	"github.com/rilldata/rill/runtime/drivers"
 	"github.com/rilldata/rill/runtime/pkg/fileutil"
 	"github.com/rilldata/rill/runtime/pkg/observability"
 	"go.uber.org/zap"
@@ -16,7 +17,6 @@ import (
 )
 
 const (
-	virtualDir       = "__virtual__"
 	virtualRetryN    = 3
 	virtualRetryWait = 2 * time.Second
 	virtualPageSize  = 100
@@ -84,7 +84,7 @@ func (r *virtualRepo) syncInner(ctx context.Context) error {
 				r.h.logger.Warn("skipping virtual file with invalid path", zap.String("path", vf.Path), observability.ZapCtx(ctx))
 				continue
 			}
-			path := filepath.Join(virtualDir, rootRelPath(p))
+			path := filepath.Join(drivers.VirtualFilesDir, rootRelPath(p))
 
 			if vf.Deleted {
 				err = root.Remove(path)
