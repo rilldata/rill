@@ -125,21 +125,21 @@ type AggregationResult = QueryObserverResult<
   V1MetricsViewAggregationResponse,
   ConnectError
 >;
-
-function isSettled(
-  result: AggregationResult,
-): result is QueryObserverSuccessResult<
+type AggregationSuccess = QueryObserverSuccessResult<
   V1MetricsViewAggregationResponse,
   ConnectError
-> {
+>;
+
+function isSettled(result: AggregationResult): result is AggregationSuccess {
   // Both are read: a query store notifies only of changes to what was read
   const { status, isFetching } = result;
   return status === "success" && !isFetching;
 }
 
 /**
- * Concatenates the rows of aggregation queries, in query order. Until every
- * query has settled, it gives the first that failed, or else one that loads.
+ * Concatenates the rows of aggregation queries, in query order. It gives the
+ * first query that failed, if any. While others load, it is fetching with the
+ * rows every query holds so far, as a single query keeps its previous rows.
  */
 export function concatAggregationQueries(
   queries: CreateQueryResult<V1MetricsViewAggregationResponse, ConnectError>[],
@@ -148,21 +148,21 @@ export function concatAggregationQueries(
   return derived(queries, (results) => {
     // Check every query, not only up to the first unsettled one, so that
     // each one notifies of its next change
-    const settled = results.filter(isSettled);
-    if (settled.length === results.length) {
-      return {
-        ...settled[0],
-        data: {
-          ...settled[0].data,
-          data: settled.flatMap((result) => result.data.data ?? []),
-        },
-      };
-    }
-    return (
-      results.find((result) => result.status === "error") ??
-      results.find((result) => !isSettled(result)) ??
-      results[0]
+    const unsettled = results.filter((result) => !isSettled(result));
+    const failed = unsettled.find((result) => result.status === "error");
+    if (failed) return failed;
+    const withRows = results.find(
+      (result): result is AggregationSuccess => result.status === "success",
     );
+    if (!withRows) return unsettled[0] ?? results[0];
+    return {
+      ...withRows,
+      isFetching: unsettled.length > 0,
+      data: {
+        ...withRows.data,
+        data: results.flatMap((result) => result.data?.data ?? []),
+      },
+    };
   });
 }
 
