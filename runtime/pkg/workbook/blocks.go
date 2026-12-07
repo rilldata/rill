@@ -163,7 +163,8 @@ type mergedSpan struct {
 // streamDashboardSheet streams the cells collected for the dashboard sheet being written, row by row, and ends the stream.
 // A cell written more than once takes its last value, and its last style other than 0.
 // A cell that a merged range covers, other than the range's first, keeps only its style,
-// as excelize's in-memory sheet left it once the range was merged.
+// as excelize's in-memory sheet left it once the range was merged:
+// a value written there before the range was merged is dropped, and one written after it went to the range's first cell (see setCell).
 func (w *writer) streamDashboardSheet() error {
 	s := &w.sheet
 	slices.SortStableFunc(s.cells, func(a, b dashboardCell) int {
@@ -187,7 +188,7 @@ func (w *writer) streamDashboardSheet() error {
 				style = prev.StyleID
 			}
 			value := c.value
-			if s.mergedOver(c.col, c.row) {
+			if _, ok := s.mergedOver(c.col, c.row); ok {
 				value = nil
 			}
 			values[c.col-first] = nil
@@ -217,14 +218,17 @@ func (w *writer) streamDashboardSheet() error {
 	return s.sw.Flush()
 }
 
-// mergedOver reports whether a merged range covers the cell at col and row other than as its first cell.
-func (s *dashboardSheet) mergedOver(col, row int) bool {
+// mergedOver returns the span of the merged range that covers the cell at col and row other than as its first cell, if one does.
+func (s *dashboardSheet) mergedOver(col, row int) (mergedSpan, bool) {
 	if row > len(s.merged) {
-		return false
+		return mergedSpan{}, false
 	}
 	spans := s.merged[row-1]
 	i, _ := slices.BinarySearchFunc(spans, col, func(sp mergedSpan, col int) int { return cmp.Compare(sp.toCol, col) })
-	return i < len(spans) && spans[i].col <= col && (spans[i].col != col || spans[i].top != row)
+	if i < len(spans) && spans[i].col <= col && (spans[i].col != col || spans[i].top != row) {
+		return spans[i], true
+	}
+	return mergedSpan{}, false
 }
 
 type geometry struct {
@@ -919,9 +923,18 @@ func (w *writer) writeHeading(b *runtimev1.WorkbookBlock, col, row, cols int) (i
 
 // setCell writes a value and, when styleID is not 0, its style to the dashboard sheet being written.
 // The cell is streamed with the sheet's others once its blocks are written (see streamDashboardSheet).
+// A value written into a cell that a merged range covers goes to the range's first cell, as excelize's in-memory sheet put it,
+// and the style stays on the cell: only a block placed over another one writes there, and its values show in place of the other's.
 func (w *writer) setCell(col, row int, value any, styleID int) error {
 	if err := w.reserve(col, row, 1); err != nil {
 		return err
+	}
+	if span, ok := w.sheet.mergedOver(col, row); ok {
+		if err := w.reserve(span.col, span.top, 1); err != nil {
+			return err
+		}
+		w.sheet.cells = append(w.sheet.cells, dashboardCell{row: span.top, col: span.col, value: value})
+		value = nil
 	}
 	w.sheet.cells = append(w.sheet.cells, dashboardCell{row: row, col: col, value: value, style: styleID})
 	return nil
@@ -1027,9 +1040,13 @@ func isNumber(v *structpb.Value) bool {
 }
 
 // setLink writes a link. Excelize keeps a sheet's links apart from its cells, so the link is added to the sheet as usual.
+// It goes where setCell put the text, as excelize's in-memory sheet put both.
 func (w *writer) setLink(sheet string, col, row int, text, target, linkType string, opts ...excelize.HyperlinkOpts) error {
 	if err := w.setCell(col, row, text, w.styles.link); err != nil {
 		return err
+	}
+	if span, ok := w.sheet.mergedOver(col, row); ok {
+		col, row = span.col, span.top
 	}
 	cell, err := excelize.CoordinatesToCellName(col, row)
 	if err != nil {

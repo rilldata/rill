@@ -37,6 +37,9 @@ import type { TimeFilterManager } from "@rilldata/web-common/features/dashboards
 export const AlertNotifyRowsLimitDefault = 5;
 // Keep in sync with alertNotifyRowsLimitMax in runtime/parser/parse_alert.go.
 export const AlertNotifyRowsLimitMax = 50;
+// The maximum length in characters of an AI alert's condition.
+// Keep in sync with managedAIPromptMaxLength in admin/server/alerts.go.
+export const AIConditionMaxLength = 10000;
 
 export type AlertFormValues = {
   name: string;
@@ -161,7 +164,16 @@ export const alertFormValidationSchema = yup(
     aiCondition: string().when("conditionType", {
       is: AIConditionType,
       then: (schema) =>
-        schema.test("required", "Required", (value) => !!value?.trim()),
+        schema
+          .test("required", "Required", (value) => !!value?.trim())
+          // The condition is saved trimmed, and the admin service counts its characters (code points), not UTF-16 units.
+          .test(
+            "max-length",
+            () =>
+              m.alert_form_ai_condition_too_long({ max: AIConditionMaxLength }),
+            (value) =>
+              [...(value?.trim() ?? "")].length <= AIConditionMaxLength,
+          ),
     }),
     // An AI alert's measure only narrows what the AI looks at, so it is optional.
     measure: string().when("conditionType", {

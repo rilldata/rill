@@ -1268,6 +1268,43 @@ func TestWriteNarrowBlocks(t *testing.T) {
 	require.Contains(t, ranges, "A19:I19")
 }
 
+// TestWriteBlocksOverEachOther checks that a block placed over another one shows what it writes into the other's merged ranges:
+// the text and the link go to the range's first cell, as excelize's in-memory sheet put them.
+func TestWriteBlocksOverEachOther(t *testing.T) {
+	req := testRequest(t)
+	note := req.DashboardSheets[0].Blocks[6]
+	note.Title = "Funnel of bids to clicks, by stage"
+	// The note's title is merged across A40:I40, which covers the table's link in D40.
+	note.Geometry = geo(0, 630, 600, 60)
+	table := req.DashboardSheets[0].Blocks[4]
+	table.Geometry = geo(200, 540, 800, 160)
+	req.DashboardSheets[0].Blocks = []*runtimev1.WorkbookBlock{note, table}
+	var buf bytes.Buffer
+	require.NoError(t, Write(t.Context(), &buf, newRequest(t, req)))
+	f, err := excelize.OpenReader(bytes.NewReader(buf.Bytes()))
+	require.NoError(t, err)
+	defer f.Close()
+
+	const dashboard = "Campaign report"
+	merged, err := f.GetMergeCells(dashboard)
+	require.NoError(t, err)
+	var ranges []string
+	for _, m := range merged {
+		ranges = append(ranges, m.GetStartAxis()+":"+m.GetEndAxis())
+	}
+	require.Contains(t, ranges, "A40:I40")
+	v, err := f.GetCellValue(dashboard, "A40")
+	require.NoError(t, err)
+	require.Equal(t, "Full data: Data - Line items (2 rows)", v)
+	ok, target, err := f.GetCellHyperLink(dashboard, "A40")
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.Equal(t, "'Data - Line items'!A1", target)
+	ok, _, err = f.GetCellHyperLink(dashboard, "D40")
+	require.NoError(t, err)
+	require.False(t, ok)
+}
+
 func TestWriteTextParts(t *testing.T) {
 	// A markdown component's text and tables are laid out in reading order within its block,
 	// and a table whose rows hold different measures takes each row's number format.

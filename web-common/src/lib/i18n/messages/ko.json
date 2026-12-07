@@ -81,6 +81,7 @@
   "alert_form_ai_condition_description": "알림이 실행되어야 하는 시점을 한 문장으로 설명하세요. 확인할 때마다 AI 분석가가 사용자의 권한으로 데이터를 조회하고, 조건이 충족되는지 판단한 뒤 그 이유를 설명합니다.",
   "alert_form_ai_condition_placeholder": "이전 몇 주에 비해 매출이 비정상적으로 감소함",
   "alert_form_ai_condition_title": "조건",
+  "alert_form_ai_condition_too_long": "최대 {max}자까지 입력할 수 있습니다",
   "alert_form_attach_rows": "일치하는 행을 이메일에 첨부",
   "alert_form_attach_rows_hint": "파일 크기가 10MB 이하이면 알림을 발생시킨 행이 담긴 파일이 이메일에 포함됩니다.",
   "alert_form_attach_rows_warning": "일치하는 모든 행은 내 데이터 접근 권한으로 내보내지며, 이 프로젝트 외부 사용자를 포함한 모든 수신자에게 전송됩니다.",
