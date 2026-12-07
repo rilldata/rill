@@ -4,7 +4,7 @@ Package `ossie` reads, validates and models [Apache Ossie (Incubating)](https://
 Ossie is an open standard for semantic models: datasets, fields, dimensions, metrics and relationships.
 Rill imports Ossie documents into metrics views (`rill import ossie`) and exports metrics views as Ossie documents (`rill export ossie`).
 
-The spec is not released yet. The model follows the development version `0.3.0.dev0` at apache/ossie commit `9ae04f7554e9` (see `SpecVersion` and `SchemaCommit`).
+The spec is not released yet. The model follows the development version in `SpecVersion`, at the apache/ossie commit in `SchemaCommit`.
 Older documents (0.1.x, 0.2.0.dev0) are normalized into that shape when they are read.
 
 ## Files
