@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -174,30 +175,37 @@ rows:
 			rec := call(reader, []byte(`{"canvas": "c1"}`))
 			require.Equal(t, http.StatusBadRequest, rec.Code)
 		}
-		require.Empty(t, srv.workbookExports.callers)
+		require.Zero(t, srv.workbookExports.admitted)
 		require.True(t, srv.workbookExports.slots.TryAcquire(maxConcurrentWorkbookExports))
 		srv.workbookExports.slots.Release(maxConcurrentWorkbookExports)
 	})
 
-	t.Run("admits one export of a caller at a time, before reading its body", func(t *testing.T) {
-		// The caller's first export is admitted and holds its place while its body arrives.
-		body, upload := io.Pipe()
-		defer upload.Close()
-		first := make(chan *httptest.ResponseRecorder, 1)
-		go func() { first <- serve(context.Background(), reader, body) }()
+	t.Run("admits one export of a user at a time, before reading its body", func(t *testing.T) {
+		// The user's first export, and one without a user ID, are admitted and hold their places while their bodies arrive.
+		user := &runtime.SecurityClaims{UserID: "u0", Permissions: []runtime.Permission{runtime.ReadMetrics}}
+		var uploads []*io.PipeWriter
+		var firsts []chan *httptest.ResponseRecorder
+		for _, claims := range []*runtime.SecurityClaims{user, reader} {
+			body, upload := io.Pipe()
+			defer upload.Close()
+			first := make(chan *httptest.ResponseRecorder, 1)
+			go func() { first <- serve(context.Background(), claims, body) }()
+			uploads = append(uploads, upload)
+			firsts = append(firsts, first)
+		}
 		require.Eventually(t, func() bool {
 			srv.workbookExports.mu.Lock()
 			defer srv.workbookExports.mu.Unlock()
-			return srv.workbookExports.callers[workbookExportCaller(reader)]
+			return srv.workbookExports.admitted == 2
 		}, 10*time.Second, 10*time.Millisecond)
 
-		// The caller's concurrent exports get 429 without their bodies being read.
+		// The user's concurrent exports get 429 without their bodies being read.
 		bodies := make([]*trackedBody, 3)
 		recs := make([]*httptest.ResponseRecorder, len(bodies))
 		var wg sync.WaitGroup
 		for i := range bodies {
 			bodies[i] = &trackedBody{Reader: bytes.NewReader(workbookRequest("c1"))}
-			wg.Go(func() { recs[i] = serve(context.Background(), reader, bodies[i]) })
+			wg.Go(func() { recs[i] = serve(context.Background(), user, bodies[i]) })
 		}
 		wg.Wait()
 		for i, rec := range recs {
@@ -206,21 +214,26 @@ rows:
 			require.False(t, bodies[i].read.Load())
 		}
 
-		// Other callers still export, and the first export renders once its body has arrived.
+		// Other users still export, and so do other callers without a user ID, which can't be told apart.
+		// The first exports render once their bodies have arrived.
 		other := &runtime.SecurityClaims{UserID: "u1", Permissions: []runtime.Permission{runtime.ReadMetrics}}
-		rec := call(other, workbookRequest("c1"))
-		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-		_, err := upload.Write(workbookRequest("c1"))
-		require.NoError(t, err)
-		require.NoError(t, upload.Close())
-		rec = <-first
-		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		for _, claims := range []*runtime.SecurityClaims{other, reader} {
+			rec := call(claims, workbookRequest("c1"))
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		}
+		for i, upload := range uploads {
+			_, err := upload.Write(workbookRequest("c1"))
+			require.NoError(t, err)
+			require.NoError(t, upload.Close())
+			rec := <-firsts[i]
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		}
 	})
 
 	t.Run("answers 503 at once while too many exports are admitted", func(t *testing.T) {
 		for i := range maxAdmittedWorkbookExports {
-			require.NoError(t, srv.workbookExports.admit(fmt.Sprintf("user:u%d", i)))
-			defer srv.workbookExports.leave(fmt.Sprintf("user:u%d", i))
+			require.NoError(t, srv.workbookExports.admit(fmt.Sprintf("u%d", i)))
+			defer srv.workbookExports.leave(fmt.Sprintf("u%d", i))
 		}
 		start := time.Now()
 		body := &trackedBody{Reader: bytes.NewReader(workbookRequest("c1"))}
@@ -245,9 +258,9 @@ rows:
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	})
 
-	t.Run("answers 408 and gives the place back once an upload stalls, but not once the body has arrived", func(t *testing.T) {
-		srv.workbookExports.uploadTimeout = 300 * time.Millisecond
-		defer func() { srv.workbookExports.uploadTimeout = workbookUploadTimeout }()
+	t.Run("answers 408 and gives the place back once an upload stalls, but not while it keeps arriving or once it has", func(t *testing.T) {
+		srv.workbookExports.uploadIdleTimeout = 300 * time.Millisecond
+		defer func() { srv.workbookExports.uploadIdleTimeout = workbookUploadIdleTimeout }()
 		// The deadline is set through the middlewares the route is served with, so it needs a real server.
 		handler, err := srv.HTTPHandler(context.Background(), nil, false)
 		require.NoError(t, err)
@@ -277,8 +290,29 @@ rows:
 			res.Body.Close()
 			upload.Close()
 			require.Equal(t, http.StatusRequestTimeout, res.StatusCode, string(msg))
-			require.Contains(t, string(msg), "the upload took longer than 300ms")
-			require.Empty(t, srv.workbookExports.callers)
+			require.Contains(t, string(msg), "the upload stalled for longer than 300ms")
+			require.Zero(t, srv.workbookExports.admitted)
+
+			// An upload that takes longer than the deadline but keeps arriving renders: 20 parts, 60 ms apart.
+			slow, slowUpload := io.Pipe()
+			data := workbookRequest("c1")
+			go func() {
+				defer slowUpload.Close()
+				for chunk := range slices.Chunk(data, len(data)/20+1) {
+					time.Sleep(60 * time.Millisecond)
+					if _, err := slowUpload.Write(chunk); err != nil {
+						return
+					}
+				}
+			}()
+			start := time.Now()
+			res, err = client.Post(url, "application/json", slow)
+			require.NoError(t, err)
+			msg, err = io.ReadAll(res.Body)
+			require.NoError(t, err)
+			res.Body.Close()
+			require.Equal(t, http.StatusOK, res.StatusCode, string(msg))
+			require.Greater(t, time.Since(start), 3*srv.workbookExports.uploadIdleTimeout)
 
 			// An export that waits for a slot past the upload's deadline still renders.
 			require.True(t, srv.workbookExports.slots.TryAcquire(maxConcurrentWorkbookExports))

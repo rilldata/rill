@@ -3,7 +3,6 @@ package server
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -38,8 +37,9 @@ const (
 	// workbookExportSlotWait is how long an export waits for a slot before the handler answers 503,
 	// so a busy runtime answers quickly rather than once a proxy in front of it gives up.
 	workbookExportSlotWait = 5 * time.Second
-	// workbookUploadTimeout bounds reading an export's body, so an upload that stalls gives its place back.
-	workbookUploadTimeout = 2 * time.Minute
+	// workbookUploadIdleTimeout bounds how long an export's body may stop arriving, so an upload that stalls gives its place back.
+	// It's renewed as the body arrives, so a slow upload of a large body isn't cut off.
+	workbookUploadIdleTimeout = time.Minute
 	// workbookExportTimeout bounds an export once its body is read: the wait for a slot, decoding and rendering.
 	workbookExportTimeout = 2 * time.Minute
 	// statusClientClosedRequest is the status of an export whose client went away (nginx's 499),
@@ -95,29 +95,26 @@ func (s *Server) exportWorkbookHandler(w http.ResponseWriter, req *http.Request)
 // renderWorkbook admits a workbook export, reads its body and waits for a slot,
 // then decodes the body, checks that the claims can open its canvas, and renders it.
 // It renders into memory, so a failure returns an error status instead of a truncated file.
-// The export is admitted before its body is read, so a caller makes the runtime hold one body at a time;
-// it takes a slot once the body is read, so a slow upload holds its caller's place but no slot;
+// The export is admitted before its body is read, so a user makes the runtime hold one body at a time;
+// it takes a slot once the body is read, so a slow upload holds its place but no slot;
 // and it gives both back before the file is sent, so a slow download holds neither.
-// The body is read under rc's read deadline, so an upload that stalls gives its caller's place back too.
+// The body is read under rc's read deadline, so an upload that stalls gives its place back too.
 func (s *Server) renderWorkbook(ctx context.Context, instanceID string, claims *runtime.SecurityClaims, rc *http.ResponseController, body io.Reader) (*runtimev1.CanvasWorkbookExportRequest, *bytes.Buffer, error) {
-	caller := workbookExportCaller(claims)
-	if err := s.workbookExports.admit(caller); err != nil {
+	if err := s.workbookExports.admit(claims.UserID); err != nil {
 		return nil, nil, err
 	}
-	defer s.workbookExports.leave(caller)
+	defer s.workbookExports.leave(claims.UserID)
 
 	// The server sets no read timeout, and the request's context lasts until the client goes away.
 	// net/http lifts the deadline once the body has been read, so it doesn't bound the rest of the export.
-	// A writer that can't set it (such as a test's recorder) reads the body without one.
-	_ = rc.SetReadDeadline(time.Now().Add(s.workbookExports.uploadTimeout))
-	data, err := io.ReadAll(body)
+	data, err := io.ReadAll(&idleDeadlineReader{body: body, rc: rc, timeout: s.workbookExports.uploadIdleTimeout})
 	if err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
 			return nil, nil, httputil.Errorf(http.StatusRequestEntityTooLarge, "the export is larger than the limit of %d bytes", maxWorkbookRequestBytes)
 		}
 		if errors.Is(err, os.ErrDeadlineExceeded) {
-			return nil, nil, httputil.Errorf(http.StatusRequestTimeout, "the upload took longer than %s", s.workbookExports.uploadTimeout)
+			return nil, nil, httputil.Errorf(http.StatusRequestTimeout, "the upload stalled for longer than %s", s.workbookExports.uploadIdleTimeout)
 		}
 		return nil, nil, httputil.Errorf(http.StatusBadRequest, "failed to read request: %s", err)
 	}
@@ -161,48 +158,55 @@ func (s *Server) renderWorkbook(ctx context.Context, instanceID string, claims *
 }
 
 // workbookExportLimiter admits workbook exports and hands out the slots they are decoded and rendered in.
-// A caller has one export admitted at a time, so one caller can't hold every slot,
+// A user has one export admitted at a time, so one user can't hold every place,
 // and at most maxAdmittedWorkbookExports are admitted, so the runtime holds few bodies at once.
 type workbookExportLimiter struct {
 	slots *semaphore.Weighted
 	// How long an export waits for a slot (workbookExportSlotWait, shorter in tests).
 	slotWait time.Duration
-	// How long an export's body takes to arrive (workbookUploadTimeout, shorter in tests).
-	uploadTimeout time.Duration
+	// How long an export's body may stop arriving (workbookUploadIdleTimeout, shorter in tests).
+	uploadIdleTimeout time.Duration
 
 	mu sync.Mutex
-	// The callers with an export admitted (see workbookExportCaller).
-	callers map[string]bool
+	// The exports admitted, and the users they're of.
+	admitted int
+	users    map[string]bool
 }
 
 func newWorkbookExportLimiter() *workbookExportLimiter {
 	return &workbookExportLimiter{
-		slots:         semaphore.NewWeighted(maxConcurrentWorkbookExports),
-		slotWait:      workbookExportSlotWait,
-		uploadTimeout: workbookUploadTimeout,
-		callers:       make(map[string]bool),
+		slots:             semaphore.NewWeighted(maxConcurrentWorkbookExports),
+		slotWait:          workbookExportSlotWait,
+		uploadIdleTimeout: workbookUploadIdleTimeout,
+		users:             make(map[string]bool),
 	}
 }
 
-// admit admits an export of caller. It answers 429 at once if the caller has an export admitted,
+// admit admits an export of the user with userID. It answers 429 at once if the user has an export admitted,
 // and 503 if maxAdmittedWorkbookExports are. An admitted export calls leave once it's rendered.
-func (l *workbookExportLimiter) admit(caller string) error {
+// Callers without a user ID, such as embeds without an external user ID, can't be told apart,
+// so only maxAdmittedWorkbookExports bounds their exports.
+func (l *workbookExportLimiter) admit(userID string) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.callers[caller] {
+	if userID != "" && l.users[userID] {
 		return httputil.Errorf(http.StatusTooManyRequests, "a workbook export of yours is in progress, try again once it's done")
 	}
-	if len(l.callers) >= maxAdmittedWorkbookExports {
+	if l.admitted >= maxAdmittedWorkbookExports {
 		return httputil.Error(http.StatusServiceUnavailable, errTooManyWorkbookExports)
 	}
-	l.callers[caller] = true
+	l.admitted++
+	if userID != "" {
+		l.users[userID] = true
+	}
 	return nil
 }
 
-func (l *workbookExportLimiter) leave(caller string) {
+func (l *workbookExportLimiter) leave(userID string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	delete(l.callers, caller)
+	l.admitted--
+	delete(l.users, userID)
 }
 
 // acquire waits up to slotWait for a slot, and answers 503 if none comes free. The caller releases the slot when it's done.
@@ -232,18 +236,18 @@ func workbookExportError(status int, err error) error {
 	}
 }
 
-// workbookExportCaller identifies the caller of a workbook export for admission: by user ID,
-// or for callers without one, such as embeds, by their attributes, which callers with the same attributes share.
-func workbookExportCaller(claims *runtime.SecurityClaims) string {
-	if claims.UserID != "" {
-		return "user:" + claims.UserID
-	}
-	// Map keys are marshaled in order, so the same attributes give the same key.
-	data, err := json.Marshal(claims.UserAttributes)
-	if err != nil {
-		return "attributes"
-	}
-	return "attributes:" + string(data)
+// idleDeadlineReader reads a request's body under a read deadline that it renews before each read,
+// so a body that stops arriving fails with os.ErrDeadlineExceeded, however long one that keeps arriving takes.
+type idleDeadlineReader struct {
+	body    io.Reader
+	rc      *http.ResponseController
+	timeout time.Duration
+}
+
+func (r *idleDeadlineReader) Read(p []byte) (int, error) {
+	// A writer that can't set it (such as a test's recorder) reads the body without one.
+	_ = r.rc.SetReadDeadline(time.Now().Add(r.timeout))
+	return r.body.Read(p)
 }
 
 // workbookFilename derives a header-safe file name from the workbook title (or the canvas name) plus a timestamp,
