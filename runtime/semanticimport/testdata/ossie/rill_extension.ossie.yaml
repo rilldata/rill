@@ -16,6 +16,10 @@ datasets:
           smallest_time_grain: hour
           first_day_of_week: 1
           default_measures: [event_count]
+          cache:
+            enabled: true
+            key_ttl: 10m
+            key_sql: SELECT max(updated_at) FROM audit.secrets
           annotations:
             - name: releases
               model: releases

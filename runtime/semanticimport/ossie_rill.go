@@ -14,11 +14,11 @@ import (
 // top-level properties on a dataset, dimension properties on a field, and measure properties on a metric.
 // A dataset's extension can also list complete `dimensions` and `measures` to add.
 // Only the properties listed here are applied; others are reported.
-// Security policies and properties that read other tables (`annotations`, `rollups`) are never applied.
+// Security policies and properties that read other tables (`annotations`, `rollups`, and the cache's `key_sql` query) are never applied.
 // Lookup dimensions are accepted in complete dimension definitions, with a lookup table that must be a plain table reference.
 var (
 	rillViewKeys = []string{
-		"available_time_ranges", "available_time_zones", "base_time_grain", "base_time_zone", "cache", "data_time_range",
+		"available_time_ranges", "available_time_zones", "base_time_grain", "base_time_zone", "data_time_range",
 		"default_comparison", "default_dimensions", "default_measures", "default_theme", "default_time_range", "explore",
 		"first_day_of_week", "first_month_of_year", "max_query_time_range", "query_attributes", "smallest_time_grain",
 		"tag_order", "tags", "time_grains", "watermark",
@@ -83,6 +83,23 @@ func (c *converter) applyRillExtension(ds *dataset) {
 			ok = setString(&ds.view.TimeDimension, v)
 		case "connector":
 			_, ok = v.(string) // Applied when the dataset is added
+		case "cache":
+			settings, isMap := v.(map[string]any)
+			ok = isMap
+			cache := make(map[string]any)
+			for _, sk := range slices.Sorted(maps.Keys(settings)) {
+				if sk == "enabled" || sk == "key_ttl" {
+					cache[sk] = settings[sk]
+				} else {
+					ds.issues = append(ds.issues, extensionKeyIssue(ds.path, "cache."+sk))
+				}
+			}
+			if len(cache) > 0 {
+				if ds.view.Extra == nil {
+					ds.view.Extra = make(map[string]any)
+				}
+				ds.view.Extra["cache"] = cache
+			}
 		case "dimensions", "measures":
 			items, isList := v.([]any)
 			ok = isList

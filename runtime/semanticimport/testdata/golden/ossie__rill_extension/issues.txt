@@ -4,6 +4,7 @@ info kept MAPPED datasets[events]: measure "event_count_7d" from the RILL extens
 info kept MAPPED datasets[events]: measure "users_per_country" from the RILL extension
 info kept MAPPED datasets[events]: metrics view "events" over analytics.events
 warning lost METADATA_NOT_APPLIED datasets[events]: RILL extension property "annotations" is not supported here, or has the wrong type, so it is not applied
+warning lost METADATA_NOT_APPLIED datasets[events]: RILL extension property "cache.key_sql" is not supported here, or has the wrong type, so it is not applied
 warning lost METADATA_NOT_APPLIED datasets[events]: the RILL extension's dimension "bad_lookup" is not added: its lookup table "s3://bucket/countries.parquet" is not a table reference
 info kept MAPPED datasets[events].fields[country_code]: dimension "country_code" with column "country_code" (expression from portable sql)
 info kept MAPPED datasets[events].fields[event_time]: dimension "event_time" with column "event_time" (expression from portable sql)
