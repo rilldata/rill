@@ -16,7 +16,6 @@ import (
 	"github.com/rilldata/rill/runtime/pkg/fieldselectorpb"
 	"github.com/rilldata/rill/runtime/pkg/timeutil"
 	"golang.org/x/sync/errgroup"
-	"google.golang.org/protobuf/proto"
 )
 
 const validateConcurrencyLimit = 10
@@ -396,11 +395,11 @@ func (e *Executor) resolveParentMetricsView(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("failed to get controller: %w", err)
 	}
-	// deep copy of parent metrics view that will be modified
+	// Get a copy of the parent, since validating the derived metrics view modifies the fields it inherits.
 	res, err := ctrl.Get(ctx, &runtimev1.ResourceName{
 		Name: e.metricsView.Parent,
 		Kind: runtime.ResourceKindMetricsView,
-	}, false)
+	}, true)
 	if err != nil {
 		return fmt.Errorf("failed to get parent metrics view %q: %w", e.metricsView.Parent, err)
 	}
@@ -454,8 +453,7 @@ func (e *Executor) resolveParentMetricsView(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		// Clone the parent's dimension since it belongs to the parent's state.
-		d := proto.Clone(filteredDims[i]).(*runtimev1.MetricsViewSpec_Dimension)
+		d := filteredDims[i]
 		if o.DisplayName != "" {
 			d.DisplayName = o.DisplayName
 		}
@@ -465,7 +463,6 @@ func (e *Executor) resolveParentMetricsView(ctx context.Context) error {
 		if len(o.Tags) > 0 {
 			d.Tags = o.Tags
 		}
-		filteredDims[i] = d
 	}
 	e.metricsView.Dimensions = filteredDims
 
@@ -489,8 +486,7 @@ func (e *Executor) resolveParentMetricsView(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		// Clone the parent's measure since it belongs to the parent's state.
-		m := proto.Clone(filteredMeasures[i]).(*runtimev1.MetricsViewSpec_Measure)
+		m := filteredMeasures[i]
 		if o.DisplayName != "" {
 			m.DisplayName = o.DisplayName
 		}
@@ -519,7 +515,6 @@ func (e *Executor) resolveParentMetricsView(ctx context.Context) error {
 		// The parser only accepts true for these flags, so an override can turn them on but not off.
 		m.LowerIsBetter = m.LowerIsBetter || o.LowerIsBetter
 		m.ValidPercentOfTotal = m.ValidPercentOfTotal || o.ValidPercentOfTotal
-		filteredMeasures[i] = m
 	}
 	e.metricsView.Measures = filteredMeasures
 
