@@ -1,3 +1,4 @@
+import { mockFilterMenuLayout } from "@rilldata/web-common/features/dashboards/filters/test/filter-test-utils";
 import {
   createAndExpression,
   createInExpression,
@@ -94,6 +95,8 @@ const chip = () =>
   screen.getByRole("button", { name: "Open publisher filter" });
 
 describe("FilterControl", () => {
+  mockFilterMenuLayout();
+
   it("shows the control as a filter chip with its label and what it is set to", () => {
     show(
       publisher(createInExpression("publisher", ["Acme", "Globex"], true), {

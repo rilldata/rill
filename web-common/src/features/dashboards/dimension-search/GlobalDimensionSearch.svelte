@@ -6,6 +6,7 @@
   import GlobalDimensionSearchResults from "@rilldata/web-common/features/dashboards/dimension-search/GlobalDimensionSearchResults.svelte";
   import { DashboardShortcutAction } from "../shortcuts/dashboard-shortcuts";
   import { slideRight } from "@rilldata/web-common/lib/transitions";
+  import { tick } from "svelte";
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
 
   const shortcutDataAttributes = {
@@ -13,8 +14,15 @@
       DashboardShortcutAction.OpenGlobalDimensionSearch,
   };
 
+  let searchField: HTMLDivElement;
   let searchBarOpen = false;
   let searchText = "";
+
+  async function openSearch() {
+    searchBarOpen = true;
+    await tick();
+    if (searchBarOpen) searchField?.querySelector("input")?.focus();
+  }
 
   function reset() {
     searchBarOpen = false;
@@ -31,6 +39,7 @@
 <div class="relative flex flex-row">
   {#if searchBarOpen}
     <div
+      bind:this={searchField}
       transition:slideRight={{}}
       class="flex items-center gap-x-2 pr-2 w-60 bg-surface-background border border-primary-300"
     >
@@ -40,20 +49,25 @@
         placeholder={m.dashboard_search_dimensions()}
         label={m.dashboard_search_dimensions()}
         focusButtonDataAttributes={shortcutDataAttributes}
-        autofocus
+        autofocus={false}
         border={false}
         background={false}
       />
-      <button class="text-fg-secondary" onclick={reset}>
+      <button
+        type="button"
+        class="text-fg-secondary"
+        aria-label={m.common_close()}
+        onclick={reset}
+      >
         <Cancel size="16px" />
       </button>
     </div>
   {:else}
     <Button
       class="flex items-center gap-x-2 p-1.5 text-fg-primary"
-      aria-label={m.dashboard_shortcut_open_global_dimension_search()}
+      label={m.dashboard_shortcut_open_global_dimension_search()}
       dataAttributes={shortcutDataAttributes}
-      onClick={() => (searchBarOpen = true)}
+      onClick={openSearch}
       type="secondary"
       compact
     >

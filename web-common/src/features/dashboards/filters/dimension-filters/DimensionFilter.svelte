@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tabbable } from "tabbable";
   import { fly } from "svelte/transition";
   import { Chip } from "@rilldata/web-common/components/chip";
   import * as DropdownMenu from "@rilldata/web-common/components/dropdown-menu";
@@ -144,17 +145,13 @@
     const search = getSearchInput();
     const item = target.closest<HTMLElement>("[data-filter-value]");
     if (event.key === "Tab") {
-      const menu = target.closest('[role="menu"]');
-      const controls = Array.from(
-        menu?.querySelectorAll<HTMLElement>(
-          "[data-filter-header] :is(button, input, textarea), footer button",
-        ) ?? [],
-      ).filter(
+      const menu = target.closest<HTMLElement>('[role="menu"]');
+      if (!menu) return;
+      const controls = tabbable(menu).filter(
         (control) =>
-          control.tabIndex >= 0 &&
-          !control.matches(
-            ':disabled, [aria-disabled="true"], [data-disabled]',
-          ),
+          !!control.closest("[data-filter-header], footer") &&
+          control.closest('[role="menu"]') === menu &&
+          !control.matches('[aria-disabled="true"], [data-disabled]'),
       );
       // Arrow keys handle results. Tab moves between the header and footer.
       const index = controls.indexOf(item ? (search ?? target) : target);

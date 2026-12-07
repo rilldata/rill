@@ -12,6 +12,7 @@ import {
   getMeasureFilterChip,
   getSelectAllButton,
   isMeasureFilterFormOpen,
+  mockFilterMenuLayout,
   pressEnter,
   removeAdvancedFilter,
   removeDimensionFilter,
@@ -48,7 +49,7 @@ import {
   V1Operation,
 } from "@rilldata/web-common/runtime-client";
 import { act, fireEvent, screen, waitFor } from "@testing-library/svelte";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ExpressionFilterManager } from "../ExpressionFilterManager.svelte.ts";
 
 /**
@@ -142,6 +143,8 @@ export function testDimensionFilters(variant: ExpressionFiltersVariant) {
   } = variantAssertions(variant);
 
   describe("Dimension filters", () => {
+    mockFilterMenuLayout();
+
     it("cancels an empty new dimension pill with Escape", async () => {
       await variant.render();
       await addFilter(AD_BIDS_PUBLISHER_DIMENSION);
@@ -283,6 +286,21 @@ export function testDimensionFilters(variant: ExpressionFiltersVariant) {
       await fireEvent.keyDown(exclude, { key: "Tab", shiftKey: true });
       expect(search).toHaveFocus();
       expect(screen.getByRole("menu")).toBeVisible();
+    });
+
+    it("skips footer controls hidden by an ancestor", async () => {
+      await variant.render();
+      await addFilter(AD_BIDS_PUBLISHER_DIMENSION);
+      const search = screen.getByLabelText(
+        `${AD_BIDS_PUBLISHER_DIMENSION} search list`,
+      );
+      await waitFor(() => expect(search).toHaveFocus());
+      const exclude = screen.getByRole("switch", { name: /include.*exclude/i });
+      const selectAll = screen.getByRole("button", { name: "Select all" });
+      exclude.parentElement?.setAttribute("hidden", "");
+
+      await fireEvent.keyDown(search, { key: "Tab" });
+      expect(selectAll).toHaveFocus();
     });
 
     it("enters searched values with Down and toggles them with Enter and Space", async () => {

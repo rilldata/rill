@@ -290,6 +290,39 @@ describe("dashboard shortcuts", () => {
     ).toBe(DashboardShortcutAction.ToggleHelp);
   });
 
+  it.each(["inert", "hidden"])(
+    "skips a shortcut target inside a %s subtree",
+    (attribute) => {
+      const root = document.createElement("div");
+      const inactive = document.createElement("section");
+      inactive.setAttribute(attribute, "");
+      const action = DashboardShortcutAction.OpenGlobalDimensionSearch;
+      const target = document.createElement("button");
+      target.dataset.dashboardShortcut = action;
+      const inactiveClick = vi.fn();
+      target.addEventListener("click", inactiveClick);
+      inactive.append(target);
+      root.append(inactive);
+
+      expect(performDashboardShortcut(action, root)).toBe(false);
+      expect(getDashboardShortcuts({ root }).map(({ id }) => id)).not.toContain(
+        action,
+      );
+
+      const replacement = target.cloneNode() as HTMLButtonElement;
+      const replacementClick = vi.fn();
+      replacement.addEventListener("click", replacementClick);
+      root.append(replacement);
+
+      expect(performDashboardShortcut(action, root)).toBe(true);
+      expect(replacementClick).toHaveBeenCalledOnce();
+      expect(inactiveClick).not.toHaveBeenCalled();
+      expect(getDashboardShortcuts({ root }).map(({ id }) => id)).toContain(
+        action,
+      );
+    },
+  );
+
   it.each(["disabled", "aria-disabled"])(
     "does not activate a %s comparison control",
     (attribute) => {

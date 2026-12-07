@@ -291,8 +291,11 @@ export function getDashboardShortcutAction(
 }
 
 function getDashboardShortcutTarget(action: string, root: ParentNode) {
-  return root.querySelector<HTMLElement>(
+  const targets = root.querySelectorAll<HTMLElement>(
     `[data-dashboard-shortcut="${action}"]:not(:disabled):not([aria-disabled="true"])`,
+  );
+  return Array.from(targets).find(
+    (target) => !target.closest("[inert], [hidden]"),
   );
 }
 
