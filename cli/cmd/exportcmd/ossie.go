@@ -71,7 +71,7 @@ func OssieCmd(ch *cmdutil.Helper) *cobra.Command {
 					}
 				}
 				if same {
-					return fmt.Errorf("--output and --report must be different files")
+					return fmt.Errorf("--report would overwrite the document; write the report to another file")
 				}
 			}
 

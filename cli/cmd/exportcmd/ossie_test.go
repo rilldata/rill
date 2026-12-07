@@ -30,7 +30,7 @@ func TestOssieErrorsGoToStderr(t *testing.T) {
 	}{
 		{"no project", nil, "set --project to target a Rill Cloud project, or use --local to target a locally running Rill project"},
 		{"extra arguments", []string{"sales", "returns"}, "accepts at most one project, received 2 arguments"},
-		{"report replaces the document", []string{"sales", "-o", filepath.Join(dir, "doc.json"), "--report", filepath.Join(dir, "sub", "..", "doc.json")}, "--output and --report must be different files"},
+		{"report replaces the document", []string{"sales", "-o", filepath.Join(dir, "doc.json"), "--report", filepath.Join(dir, "sub", "..", "doc.json")}, "--report would overwrite the document; write the report to another file"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
