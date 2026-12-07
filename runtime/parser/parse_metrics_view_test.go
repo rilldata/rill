@@ -1161,8 +1161,8 @@ type: metrics_view
 parent: mv1
 timeseries: ts
 dimensions:
-- name: country
-  display_name: Market
+# A YAML merge key works like inline keys.
+- <<: {name: country, display_name: Market}
   tags: [geo]
 measures:
 - name: revenue
@@ -1289,6 +1289,11 @@ func TestMetricsViewDerivedOverrideErrors(t *testing.T) {
 			name:    "overridden twice",
 			yaml:    "dimensions:\n- name: country\n  display_name: Market\n- name: Country\n  description: Country code",
 			wantErr: `dimension "Country" is overridden more than once`,
+		},
+		{
+			name:    "merged key",
+			yaml:    "measures:\n- <<: {name: revenue, expression: SUM(revenue)}",
+			wantErr: `measure "revenue": cannot set "expression"`,
 		},
 		{
 			name:    "environment override",

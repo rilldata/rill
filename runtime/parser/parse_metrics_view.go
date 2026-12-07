@@ -3,6 +3,7 @@ package parser
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -1102,9 +1103,10 @@ func (p *Parser) parseMetricsViewOverrides(node *Node, tmp *MetricsViewYAML) ([]
 	// Decode the YAML again to find the keys each override sets, through the same layers (rill.yaml defaults, environment overrides) as tmp.
 	// The partial proto messages can't tell an unset key from a zero value,
 	// so a key set to an empty value or to false must be rejected here rather than silently ignored.
+	// Decoding each entry into a map resolves YAML merge keys and aliases, so they get the same checks as inline keys.
 	keys := &struct {
-		Dimensions []yaml.Node `yaml:"dimensions"`
-		Measures   []yaml.Node `yaml:"measures"`
+		Dimensions []map[string]yaml.Node `yaml:"dimensions"`
+		Measures   []map[string]yaml.Node `yaml:"measures"`
 	}{}
 	err := p.decodeNodeYAML(node, false, keys)
 	if err != nil {
@@ -1115,16 +1117,16 @@ func (p *Parser) parseMetricsViewOverrides(node *Node, tmp *MetricsViewYAML) ([]
 	}
 
 	// checkKeys checks that an override only sets keys it can override, and that it doesn't set them to a zero value.
-	checkKeys := func(kind, name string, n yaml.Node, allowed []string, zero map[string]bool) error {
-		for i := 0; i+1 < len(n.Content); i += 2 {
-			key := n.Content[i].Value
+	// It checks the keys in sorted order, so an entry with several invalid keys always reports the same one.
+	checkKeys := func(kind, name string, entry map[string]yaml.Node, allowed []string, zero map[string]bool) error {
+		for _, key := range slices.Sorted(maps.Keys(entry)) {
 			switch {
 			case key == "name":
 			case !slices.Contains(allowed, key):
 				return fmt.Errorf("%s %q: cannot set %q in a derived metrics view, which can only override these keys of its parent's %ss: %s", kind, name, key, kind, strings.Join(allowed, ", "))
 			case zero[key]:
 				value := "an empty value"
-				if n.Content[i+1].Tag == "!!bool" {
+				if entry[key].Tag == "!!bool" {
 					value = "false"
 				}
 				return fmt.Errorf("%s %q: cannot set %q to %s in a derived metrics view, which can override a value set by its parent but not clear it", kind, name, key, value)
