@@ -357,7 +357,7 @@ func runOssie(ctx context.Context, ch *cmdutil.Helper, file string, opts *ossieO
 		reasons = append(reasons, "the document could not be imported")
 	}
 	if conflicts > 0 {
-		reasons = append(reasons, plural(conflicts, "file was", "files were")+ not generated from this semantic model; nothing was written (see --on-conflict)")
+		reasons = append(reasons, plural(conflicts, "file was", "files were")+" not generated from this semantic model; nothing was written (see --on-conflict)")
 	}
 	if len(taken) > 0 {
 		reasons = append(reasons, fmt.Sprintf("%s already used by another file (%s); nothing was written (choose other names with --prefix)", plural(len(taken), "metrics view name is", "metrics view names are"), strings.Join(taken, ", ")))
