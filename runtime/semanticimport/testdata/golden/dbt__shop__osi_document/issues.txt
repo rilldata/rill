@@ -1,0 +1,23 @@
+warning approximated DIALECT_LABEL_UNRELIABLE (document): 16 expressions are labelled ANSI_SQL, but dbt writes them in the warehouse's dialect; they are used as written; set the source dialect to label them with the warehouse's dialect
+info kept PRODUCER_DETECTED (document): the document looks like the output of dbt's own Ossie export (osi_document.json), so its checks apply
+info kept VERSION_CONVERTED (document): read version 0.1.1 as 0.3.0.dev0: dropped the top-level dialects list, which only enumerated allowed tokens; renamed expression dialects to nonportable_dialects (16); unwrapped the semantic_model array
+warning lost NO_MEASURES datasets[customers]: the dataset has no metrics that could be imported, and a metrics view needs at least one measure, so it is not imported (fields: 2)
+info kept MAPPED datasets[orders]: metrics view "orders" over "shop"."main"."orders"
+info lost METADATA_NOT_APPLIED datasets[orders]: primary and unique keys are not applied: metrics views do not declare keys
+info kept MAPPED datasets[orders].fields[customer]: dimension "customer" with column "customer_id" (expression from ANSI_SQL)
+info kept FIELD_INLINED datasets[orders].fields[food_order_count]: dbt exports measures as fields without dimension metadata and repeats their expressions in metrics, so the field is not a dimension
+info kept MAPPED datasets[orders].fields[is_food_order]: dimension "is_food_order" with column "is_food_order" (expression from ANSI_SQL)
+info kept FIELD_INLINED datasets[orders].fields[order_count]: dbt exports measures as fields without dimension metadata and repeats their expressions in metrics, so the field is not a dimension
+info kept MAPPED datasets[orders].fields[order_id]: dimension "order_id" with column "order_id" (expression from ANSI_SQL)
+info kept FIELD_INLINED datasets[orders].fields[order_total]: dbt exports measures as fields without dimension metadata and repeats their expressions in metrics, so the field is not a dimension
+info kept MAPPED datasets[orders].fields[ordered_at]: dimension "ordered_at" with column "ordered_at" (expression from ANSI_SQL)
+info kept MAPPED datasets[orders].fields[region]: dimension "region" with column "region" (expression from ANSI_SQL)
+info kept MAPPED metrics[average_order_value]: measure "average_order_value" in metrics view "orders" (expression from ANSI_SQL)
+warning kept UNGUARDED_DIVISION metrics[average_order_value]: the metric divides without NULLIF, as dbt writes ratio metrics; a zero denominator makes the query fail or return infinity on some engines
+warning refused REFERENCE_UNRESOLVED metrics[east_revenue]: the expression references order_id__region, which the model does not define
+info kept MAPPED metrics[food_order_share]: measure "food_order_share" in metrics view "orders" (expression from ANSI_SQL)
+warning kept UNGUARDED_DIVISION metrics[food_order_share]: the metric divides without NULLIF, as dbt writes ratio metrics; a zero denominator makes the query fail or return infinity on some engines
+info kept MAPPED metrics[food_orders]: measure "food_orders" in metrics view "orders" (expression from ANSI_SQL)
+warning lost METRIC_UNPLACED metrics[order_count]: the metric references no dataset, and the model has several, so it has no metrics view to belong to
+info kept MAPPED metrics[revenue]: measure "revenue" in metrics view "orders" (expression from ANSI_SQL)
+warning lost RELATIONSHIP_NOT_APPLIED relationships[orders__customers__customer]: the join from orders to customers is not applied: a metrics view reads one table, so fields of customers cannot be used with metrics of orders

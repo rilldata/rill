@@ -156,11 +156,15 @@ func Parse(data []byte, opts *ParseOptions) *Document {
 	}
 	var m Model
 	if err := json.Unmarshal(buf, &m); err != nil {
+		// The schema violations already say why the document has the wrong shape; the decoder's error would only repeat them in Go terms.
+		if len(schemaIssues) > 0 {
+			return doc
+		}
 		return fatal(CodeDocumentUnreadable, "the document does not have the shape of a semantic model: %v", err)
 	}
 	doc.Model = &m
 
-	doc.Producer = detectProducer(&m, family)
+	doc.Producer = detectProducer(&m, family, opts.SourceDialect)
 	doc.Issues = append(doc.Issues, checkProducer(&m, doc.Producer, opts.SourceDialect != "")...)
 	return doc
 }
@@ -237,7 +241,7 @@ func (n *normalizer) unwrap(raw map[string]any, selected string) (map[string]any
 			return refuse(CodeModelNotSelected, "the document has no model named %q (models: %s)", selected, strings.Join(names, ", "))
 		}
 	} else if len(models) > 1 {
-		return refuse(CodeModelNotSelected, "the document has %d models (%s); select one with --model", len(models), strings.Join(names, ", "))
+		return refuse(CodeModelNotSelected, "the document has %d models (%s); select one of them by name", len(models), strings.Join(names, ", "))
 	}
 	for i, name := range names {
 		if i != idx {

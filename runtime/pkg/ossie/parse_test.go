@@ -1,6 +1,7 @@
 package ossie
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -124,6 +125,7 @@ metrics:
 	require.Nil(t, doc.Model)
 	require.Equal(t, CodeModelNotSelected, doc.Issues[0].Code)
 	require.Contains(t, doc.Issues[0].Message, "other, sales")
+	require.NotContains(t, doc.Issues[0].Message, "--", "messages must not name CLI flags: project files reach the importer too")
 	doc = Parse([]byte(twoModels), &ParseOptions{Model: "sales"})
 	require.Equal(t, want.Model, doc.Model)
 	require.Equal(t, CodeModelSkipped, doc.Issues[0].Code)
@@ -150,7 +152,8 @@ func TestParseRefusals(t *testing.T) {
 		{"not yaml", "version: [", CodeDocumentUnreadable},
 		{"not an object", "- a\n- b", CodeDocumentUnreadable},
 		{"duplicate keys", `{"version": "0.3.0.dev0", "name": "a", "name": "b", "datasets": []}`, CodeDocumentUnreadable},
-		{"wrong shape", `{version: 0.3.0.dev0, name: m, datasets: {orders: x}}`, CodeDocumentUnreadable},
+		{"wrong shape", `{version: 0.3.0.dev0, name: m, datasets: {orders: x}}`, CodeSchemaViolation},
+		{"wrong expression shape", `{version: 0.3.0.dev0, name: m, datasets: [{name: d, source: d, fields: [{name: f, expression: x}]}]}`, CodeSchemaViolation},
 		{"long name", `{version: 0.3.0.dev0, name: ` + strings.Repeat("n", 300) + `, datasets: [{name: d, source: d}]}`, CodeLimitExceeded},
 		{"model not found", `{version: 0.3.0.dev0, name: m, datasets: [{name: d, source: d}]}`, CodeModelNotSelected},
 	}
@@ -164,6 +167,12 @@ func TestParseRefusals(t *testing.T) {
 			require.Nil(t, doc.Model)
 			require.NotEmpty(t, doc.Issues)
 			require.Equal(t, tt.code, doc.Issues[len(doc.Issues)-1].Code, "%+v", doc.Issues)
+			if tt.code == CodeSchemaViolation {
+				// The schema violations explain a document of the wrong shape; no decoder error repeats them.
+				for _, is := range doc.Issues {
+					require.NotEqual(t, CodeDocumentUnreadable, is.Code, is.Message)
+				}
+			}
 		})
 	}
 
@@ -229,9 +238,10 @@ semantic_model:
 		CodeUnguardedDivision:      {"metrics[average_amount]"},
 	}, codes)
 
-	// Naming the source dialect relabels the expressions and silences the label warning.
+	// Naming the source dialect relabels the expressions and silences the label warning; the document is still dbt's.
 	doc = Parse([]byte(native), &ParseOptions{SourceDialect: DialectSnowflake})
 	require.Equal(t, DialectSnowflake, doc.Model.Datasets[0].Fields[0].Expression.NonportableDialects[0].Dialect)
+	require.Equal(t, ProducerDBT, doc.Producer)
 	for _, i := range doc.Issues {
 		require.NotEqual(t, CodeDialectLabelUnreliable, i.Code)
 	}
@@ -263,6 +273,7 @@ func TestSplitSource(t *testing.T) {
 		source string
 		want   []string
 		err    bool
+		query  bool
 	}{
 		{source: "orders", want: []string{"orders"}},
 		{source: "sales.public.orders", want: []string{"sales", "public", "orders"}},
@@ -273,8 +284,15 @@ func TestSplitSource(t *testing.T) {
 		{source: "`proj`.`ds`.`tbl`", want: []string{"proj", "ds", "tbl"}},
 		{source: " db . schema . t ", want: []string{"db", "schema", "t"}},
 		{source: "a.b.c.d", err: true},
-		{source: "SELECT * FROM orders", err: true},
-		{source: "(SELECT 1)", err: true},
+		{source: "SELECT * FROM orders", err: true, query: true},
+		{source: "(SELECT 1)", err: true, query: true},
+		{source: " \n\tselect*from orders", err: true, query: true},
+		{source: "With t AS (SELECT 1) SELECT * FROM t", err: true, query: true},
+		{source: "( (with t as (select 1) select * from t))", err: true, query: true},
+		{source: "selection", want: []string{"selection"}},
+		{source: "with_tax.orders", want: []string{"with_tax", "orders"}},
+		{source: "select", want: []string{"select"}},
+		{source: `"SELECT x"`, want: []string{"SELECT x"}},
 		{source: "read_parquet('s3://bucket/orders.parquet')", err: true},
 		{source: "s3://bucket/orders.parquet", err: true},
 		{source: "/data/orders.csv", err: true},
@@ -288,6 +306,7 @@ func TestSplitSource(t *testing.T) {
 	}
 	for _, tt := range tests {
 		got, err := SplitSource(tt.source)
+		require.Equal(t, tt.query, errors.Is(err, ErrSourceIsQuery), tt.source)
 		if tt.err {
 			require.Error(t, err, tt.source)
 			continue

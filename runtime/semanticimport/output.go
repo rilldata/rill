@@ -1,7 +1,6 @@
 package semanticimport
 
 import (
-	"bufio"
 	"bytes"
 	"errors"
 	"fmt"
@@ -168,7 +167,7 @@ func Apply(projectDir string, files []*File, changes []Change) error {
 // generatedFrom reports whether a file's first line is the header of a file generated from the same document by the same command.
 // The document's hash is ignored: a file generated from an earlier version of the document is still owned by it.
 func generatedFrom(data []byte, p Provenance) bool {
-	line, _, _ := bufio.NewReader(bytes.NewReader(data)).ReadLine()
+	line, _, _ := bytes.Cut(data, []byte{'\n'})
 	h, ok := ParseHeader(string(line))
 	return ok && h.Command == p.Command && h.Source == p.Source
 }

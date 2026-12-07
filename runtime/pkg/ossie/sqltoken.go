@@ -1,6 +1,7 @@
 package ossie
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"unicode"
@@ -165,11 +166,26 @@ func isDigit(r rune) bool {
 	return r >= '0' && r <= '9'
 }
 
+// ErrSourceIsQuery is the error SplitSource returns for a source that is a SQL query.
+var ErrSourceIsQuery = errors.New("the source is a SQL query")
+
 // SplitSource splits a dataset source into its dot-separated identifier parts, such as ["sales", "public", "orders"].
 // Parts may be quoted with double quotes or backticks; quotes are removed.
 // A source that is anything else than one to three identifiers separated by dots, such as a query, a table function,
 // a file path or a URL, is an error: imported documents may only reference tables.
+// A source that starts with SELECT or WITH (ignoring case, leading whitespace and opening parentheses) is ErrSourceIsQuery.
 func SplitSource(source string) ([]string, error) {
+	start := strings.TrimLeftFunc(source, func(r rune) bool { return unicode.IsSpace(r) || r == '(' })
+	for _, kw := range []string{"select", "with"} {
+		if len(start) > len(kw) && strings.EqualFold(start[:len(kw)], kw) {
+			// The keyword must end there: "selection" and "with_tax" are table names, and so is "select" alone.
+			r, _ := utf8.DecodeRuneInString(start[len(kw):])
+			if r != '_' && r != '$' && r != '.' && !unicode.IsLetter(r) && !unicode.IsDigit(r) {
+				return nil, ErrSourceIsQuery
+			}
+		}
+	}
+
 	toks, err := Tokenize(strings.TrimSpace(source))
 	if err != nil {
 		return nil, err

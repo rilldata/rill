@@ -21,9 +21,10 @@ var update = flag.Bool("update-golden", false, "update golden files")
 
 // goldenCase is an Ossie document imported with some options.
 type goldenCase struct {
-	name string
-	file string
-	opts OssieOptions
+	name  string
+	file  string
+	parse ossie.ParseOptions
+	opts  OssieOptions
 }
 
 // goldenCases lists every vendored semantic model document, imported for DuckDB, and a few documents imported for other engines.
@@ -36,6 +37,7 @@ func goldenCases(t *testing.T) []goldenCase {
 		"testdata/ossie-converters/*/*/*/*/*.yaml",
 		"testdata/ossie-converters/*/*/*/*/*/*.yaml",
 		"testdata/ossie/*.yaml",
+		"testdata/dbt/*/osi_document.json",
 	} {
 		files, err := filepath.Glob(pattern)
 		require.NoError(t, err)
@@ -59,6 +61,12 @@ func goldenCases(t *testing.T) []goldenCase {
 			file: "testdata/ossie-converters/databricks/tests/fixtures/databricks_first.ossie.yaml",
 			opts: OssieOptions{Dialect: ossie.DialectDatabricks, Connector: "databricks", Prefix: "dbx_"},
 		},
+		goldenCase{
+			name:  "dbt__shop__osi_document_source_dialect_duckdb",
+			file:  "testdata/dbt/shop/osi_document.json",
+			parse: ossie.ParseOptions{SourceDialect: ossie.DialectDuckDB},
+			opts:  OssieOptions{Dialect: ossie.DialectDuckDB},
+		},
 	)
 	return res
 }
@@ -66,7 +74,7 @@ func goldenCases(t *testing.T) []goldenCase {
 func caseName(file string) string {
 	file = strings.TrimPrefix(file, "../pkg/ossie/testdata/")
 	file = strings.TrimPrefix(file, "testdata/")
-	file = strings.TrimSuffix(strings.TrimSuffix(file, ".yaml"), ".ossie")
+	file = strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(file, ".json"), ".yaml"), ".ossie")
 	for _, s := range []string{"/tests/fixtures/", "/fixtures/", "/compliance/portability/"} {
 		file = strings.Replace(file, s, "/", 1)
 	}
@@ -84,12 +92,17 @@ func TestGolden(t *testing.T) {
 	for _, tc := range cases {
 		names = append(names, tc.name)
 		t.Run(tc.name, func(t *testing.T) {
-			files, issues := importFile(t, tc.file, &tc.opts)
+			files, issues := importFile(t, tc.file, &tc.parse, &tc.opts)
 
 			// Generation is deterministic.
-			again, againIssues := importFile(t, tc.file, &tc.opts)
+			again, againIssues := importFile(t, tc.file, &tc.parse, &tc.opts)
 			require.Equal(t, files, again)
 			require.Equal(t, issues, againIssues)
+
+			// Project files reach the importer too, so messages must not name CLI flags.
+			for _, is := range issues {
+				require.NotContains(t, is.Message, " --", is.Path)
+			}
 
 			dir := filepath.Join("testdata", "golden", tc.name)
 			want := map[string][]byte{"issues.txt": []byte(formatIssues(issues))}
@@ -130,7 +143,7 @@ func TestGolden(t *testing.T) {
 }
 
 // importFile imports a document the way the CLI does, with a fixed source path and generator version.
-func importFile(t *testing.T, file string, opts *OssieOptions) ([]*File, []ossie.Issue) {
+func importFile(t *testing.T, file string, parse *ossie.ParseOptions, opts *OssieOptions) ([]*File, []ossie.Issue) {
 	data, err := os.ReadFile(file)
 	require.NoError(t, err)
 	sum := sha256.Sum256(data)
@@ -141,7 +154,7 @@ func importFile(t *testing.T, file string, opts *OssieOptions) ([]*File, []ossie
 	// Connectors named by RILL extensions are read as driver names, as the CLI does for connectors the project does not define.
 	o.ConnectorDialect = DialectForDriver
 
-	doc := ossie.Parse(data, nil)
+	doc := ossie.Parse(data, parse)
 	m, issues := FromOssie(doc, &o)
 	if m == nil {
 		return nil, issues

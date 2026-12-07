@@ -3,6 +3,7 @@ package semanticimport
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"regexp"
@@ -200,7 +201,7 @@ func (c *converter) convert() *Model {
 			Code:     ossie.CodeTimeseriesNotSet,
 			Severity: ossie.SeverityWarning,
 			Action:   ossie.ActionLost,
-			Message:  fmt.Sprintf("--timeseries %q does not name a dimension of any dataset", c.opts.Timeseries),
+			Message:  fmt.Sprintf("the timeseries %q does not name a dimension of any dataset", c.opts.Timeseries),
 		})
 	}
 	c.reportModel()
@@ -279,12 +280,16 @@ func (c *converter) addDataset(src *ossie.Dataset) {
 	}
 	parts, err := ossie.SplitSource(src.Source)
 	if err != nil {
+		msg := fmt.Sprintf("source %q is not a table reference (%v), so the dataset is not imported", truncate(src.Source, 80), err)
+		if errors.Is(err, ossie.ErrSourceIsQuery) {
+			msg = "source is a SQL query, which Rill can't import as a table: only table references of the form [database.][schema.]table are supported, so the dataset is not imported"
+		}
 		c.issues = append(c.issues, ossie.Issue{
 			Code:     ossie.CodeSourceRefused,
 			Severity: ossie.SeverityError,
 			Path:     ds.path,
 			Action:   ossie.ActionRefused,
-			Message:  fmt.Sprintf("source %q is not a table reference (%v), so the dataset is not imported (fields: %d, metrics: %d)", truncate(src.Source, 80), err, len(src.Fields), len(src.Metrics)),
+			Message:  fmt.Sprintf("%s (fields: %d, metrics: %d)", msg, len(src.Fields), len(src.Metrics)),
 		})
 		return
 	}
@@ -299,7 +304,7 @@ func (c *converter) addDataset(src *ossie.Dataset) {
 				Severity: ossie.SeverityInfo,
 				Path:     ds.path,
 				Action:   ossie.ActionLost,
-				Message:  fmt.Sprintf("the RILL extension's connector %q is replaced by --connector %q", conn, c.opts.Connector),
+				Message:  fmt.Sprintf("the RILL extension's connector %q is replaced by the import's connector %q", conn, c.opts.Connector),
 			})
 		} else {
 			view.Connector = conn
@@ -604,6 +609,18 @@ func (c *converter) addDimensions(ds *dataset) {
 		if f.sql == "" {
 			continue // Refused, and reported
 		}
+		// dbt's own export marks every dimension, writes each measure as a field without dimension metadata,
+		// and repeats the measure's expression in its metrics; so only key fields (entities) without the metadata are dimensions.
+		if f.src.Dimension == nil && c.doc.Producer == ossie.ProducerDBT && !c.isKeyField(ds, f) {
+			ds.issues = append(ds.issues, ossie.Issue{
+				Code:     ossie.CodeFieldInlined,
+				Severity: ossie.SeverityInfo,
+				Path:     f.path,
+				Action:   ossie.ActionKept,
+				Message:  "dbt exports measures as fields without dimension metadata and repeats their expressions in metrics, so the field is not a dimension",
+			})
+			continue
+		}
 		if f.src.Dimension == nil && f.used && !dimensionLike(f.src.DataType) {
 			ds.issues = append(ds.issues, ossie.Issue{
 				Code:     ossie.CodeFieldInlined,
@@ -737,7 +754,7 @@ func (c *converter) setTimeseries(ds *dataset) {
 			Severity: ossie.SeverityInfo,
 			Path:     ds.path,
 			Action:   ossie.ActionApproximated,
-			Message:  fmt.Sprintf("the dataset has several time dimensions (%s), so none is the primary one; pass --timeseries to choose", strings.Join(times, ", ")),
+			Message:  fmt.Sprintf("the dataset has several time dimensions (%s), so none is the primary one unless the timeseries is set", strings.Join(times, ", ")),
 		})
 	}
 }
@@ -1060,7 +1077,18 @@ func (c *converter) lookupBare(scope *dataset, t ossie.Token) (*field, *metric) 
 	if len(c.datasets) == 1 {
 		return nil, lookup(c.datasets[0].metrics, metricName, t)
 	}
-	return nil, nil
+	// Producers such as dbt leave field names unqualified in model metrics.
+	// A name that only one dataset's fields have is resolved to that field; an ambiguous one is left unresolved.
+	var found *field
+	for _, ds := range c.datasets {
+		if f := lookup(ds.fields, fieldName, t); f != nil {
+			if found != nil {
+				return nil, nil
+			}
+			found = f
+		}
+	}
+	return found, nil
 }
 
 func (c *converter) modelMetricList() []*metric {
@@ -1254,6 +1282,26 @@ func hasTemplate(v any) bool {
 }
 
 // dimensionLike reports whether values of a data type are typically grouped by rather than aggregated.
+// isKeyField reports whether a field is a column of a key of its dataset or of a relationship that joins it.
+func (c *converter) isKeyField(ds *dataset, f *field) bool {
+	is := func(col string) bool { return col == f.src.Name || (f.column != "" && col == f.column) }
+	if slices.ContainsFunc(ds.src.PrimaryKey, is) {
+		return true
+	}
+	for _, key := range ds.src.UniqueKeys {
+		if slices.ContainsFunc(key, is) {
+			return true
+		}
+	}
+	for i := range c.m.Relationships {
+		r := &c.m.Relationships[i]
+		if (r.From == ds.src.Name && slices.ContainsFunc(r.FromColumns, is)) || (r.To == ds.src.Name && slices.ContainsFunc(r.ToColumns, is)) {
+			return true
+		}
+	}
+	return false
+}
+
 func dimensionLike(t ossie.DataType) bool {
 	return t == ossie.DataTypeString || t == ossie.DataTypeBoolean || t.IsTemporal()
 }
