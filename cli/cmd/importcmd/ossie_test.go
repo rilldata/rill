@@ -201,7 +201,7 @@ func TestImportOssieExitPolicy(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(project, "metrics", "legacy", "orders.yaml"), []byte("type: metrics_view\nmodel: orders\nmeasures:\n  - name: n\n    expression: COUNT(*)\n"), 0o644))
 	code, out = importDoc(shopDocument + "      - name: order_count\n        expression: {sql: COUNT(*)}\n")
 	require.Equal(t, 1, code, out)
-	require.Contains(t, out, `1 metrics view name is already used by another file ("orders" in metrics/legacy/orders.yaml); nothing was written (choose other names with --prefix)`)
+	require.Contains(t, out, `1 name is already used by another file (metrics view "orders" in metrics/legacy/orders.yaml); nothing was written (choose other names with --prefix)`)
 	data, err = os.ReadFile(generated)
 	require.NoError(t, err)
 	require.Equal(t, string(before), string(data))
@@ -209,6 +209,12 @@ func TestImportOssieExitPolicy(t *testing.T) {
 	require.Equal(t, 0, code, out)
 	require.FileExists(t, filepath.Join(project, "metrics", "ossie", "shop", "shop_orders.yaml"))
 	require.NoFileExists(t, generated)
+
+	// The same goes for an explore that the RILL extension defines inline: the legacy metrics view has an explore named orders.
+	withExplore := strings.Replace(shopDocument, "    source: orders\n", "    source: orders\n    nonportable_extensions:\n      - vendor_name: RILL\n        data: {_v: 1, explore: {name: orders}}\n", 1)
+	code, out = importDoc(withExplore, "--prefix", "shop_")
+	require.Equal(t, 1, code, out)
+	require.Contains(t, out, `1 name is already used by another file (explore "orders" in metrics/legacy/orders.yaml)`)
 }
 
 func TestImportOssieUsageErrors(t *testing.T) {

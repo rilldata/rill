@@ -307,16 +307,30 @@ func runOssie(ctx context.Context, ch *cmdutil.Helper, file string, opts *ossieO
 				return usageError("--report would overwrite %s, which the import writes; write the report to another file", c.Path)
 			}
 		}
-		// Metrics view names are unique across the project,
-		// so a generated view may not take the name of one defined in a file that the import does not write.
+		// Metrics view and explore names are unique across the project,
+		// so a generated view, or the explore that the RILL extension defines inline, may not take the name of one defined in a file that the import does not write.
 		planned := make(map[string]bool, len(rep.Files))
 		for _, c := range rep.Files {
 			planned["/"+c.Path] = true
 		}
 		for _, mv := range m.MetricsViews {
-			r, ok := proj.Resources[parser.ResourceName{Kind: parser.ResourceKindMetricsView, Name: mv.Name}.Normalized()]
-			if ok && !slices.ContainsFunc(r.Paths, func(p string) bool { return planned[p] }) {
-				taken = append(taken, fmt.Sprintf("%q in %s", mv.Name, strings.TrimPrefix(r.Paths[0], "/")))
+			names := []parser.ResourceName{{Kind: parser.ResourceKindMetricsView, Name: mv.Name}}
+			if e, ok := mv.Extra["explore"].(map[string]any); ok && e["skip"] != true {
+				name, _ := e["name"].(string)
+				if name == "" {
+					name = mv.Name
+				}
+				names = append(names, parser.ResourceName{Kind: parser.ResourceKindExplore, Name: name})
+			}
+			for _, n := range names {
+				r, ok := proj.Resources[n.Normalized()]
+				if ok && !slices.ContainsFunc(r.Paths, func(p string) bool { return planned[p] }) {
+					kind := "metrics view"
+					if n.Kind == parser.ResourceKindExplore {
+						kind = "explore"
+					}
+					taken = append(taken, fmt.Sprintf("%s %q in %s", kind, n.Name, strings.TrimPrefix(r.Paths[0], "/")))
+				}
 			}
 		}
 		for _, c := range rep.Files {
@@ -360,7 +374,7 @@ func runOssie(ctx context.Context, ch *cmdutil.Helper, file string, opts *ossieO
 		reasons = append(reasons, plural(conflicts, "file was", "files were")+" not generated from this semantic model; nothing was written (see --on-conflict)")
 	}
 	if len(taken) > 0 {
-		reasons = append(reasons, fmt.Sprintf("%s already used by another file (%s); nothing was written (choose other names with --prefix)", plural(len(taken), "metrics view name is", "metrics view names are"), strings.Join(taken, ", ")))
+		reasons = append(reasons, fmt.Sprintf("%s already used by another file (%s); nothing was written (choose other names with --prefix)", plural(len(taken), "name is", "names are"), strings.Join(taken, ", ")))
 	}
 	if opts.check && drift > 0 {
 		reasons = append(reasons, plural(drift, "generated file differs", "generated files differ")+" from the project; run without --check to update")

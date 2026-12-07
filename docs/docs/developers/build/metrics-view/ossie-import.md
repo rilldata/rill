@@ -106,7 +106,7 @@ The output is deterministic, so unchanged definitions produce identical files.
 
 If a file that was not generated from the same semantic model already exists at a generated path, the import writes nothing and fails.
 Use `--on-conflict replace` to overwrite such files, or `--on-conflict skip` to keep them.
-Metrics view names are unique across the project, so the import also writes nothing and fails when another file already defines a metrics view with a generated name.
+Metrics view and explore names are unique across the project, so the import also writes nothing and fails when another file already defines a metrics view with a generated name, or an explore with the name of one that the `RILL` extension defines.
 Use `--prefix` to give the generated metrics views other names.
 
 ## Review the report
