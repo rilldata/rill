@@ -173,7 +173,9 @@ export async function buildWorkbookRequest(
           },
           {
             name: "comparison",
-            displayName: "Comparison period",
+            // A KPI compares against an earlier period or against a target
+            // measure, so the column names what it compared against.
+            displayName: "Compared to",
             type: WorkbookColumnType.STRING,
           },
           {
@@ -388,11 +390,7 @@ async function blockFor(
           value.deltaPercent,
         ]);
         kpis.formats.push(
-          excelNumberFormat(value.measure, [
-            value.value,
-            value.comparisonValue,
-            value.delta,
-          ]),
+          excelNumberFormat(value.measure, kpiFormatSamples(value)),
         );
       }
       const trend = kpiTrendTable(payload.values, timeZone);
@@ -533,17 +531,27 @@ function kpiValue(
   return new WorkbookKpiValue({
     label: value.label,
     value: Value.fromJson(jsonCell(value.value)),
-    numberFormat: excelNumberFormat(value.measure, [
-      value.value,
-      value.comparisonValue,
-      value.delta,
-    ]),
+    numberFormat: excelNumberFormat(value.measure, kpiFormatSamples(value)),
     comparisonLabel: value.comparisonLabel ?? "",
+    // A target is a measure of its own, so the comparison cell takes its
+    // format; the change below stays on the card measure's.
+    comparisonNumberFormat: value.comparisonMeasure
+      ? excelNumberFormat(value.comparisonMeasure, [value.comparisonValue])
+      : "",
     comparisonValue: Value.fromJson(jsonCell(value.comparisonValue)),
     delta: Value.fromJson(jsonCell(value.delta)),
     deltaPercent: Value.fromJson(jsonCell(value.deltaPercent)),
     trendColumn,
   });
+}
+
+// The values a KPI's own number format is sized from, e.g. how many decimals a
+// percentage needs. A target is left out: it has a format of its own, and a
+// target in another unit would otherwise size the card measure's format.
+function kpiFormatSamples(value: KpiExportValue): (number | null)[] {
+  return value.comparisonMeasure
+    ? [value.value, value.delta]
+    : [value.value, value.comparisonValue, value.delta];
 }
 
 function kpiTrendColumn(index: number): string {

@@ -57,6 +57,26 @@ The aggregation grain works the same way with `grain`. Time-series charts and KP
     time_filters: grain=week
 ```
 
+To compare a measure against a target instead of against an earlier period, add
+`measure_comparisons`. The comparison is made over the selected time range.
+`compare_to` can be a measure of the same metrics view or one of the grid's
+`adhoc_measures`. Each measure takes at most one entry and must target a
+different measure. If the target has `required_dimensions`, it has no single
+total. The card shows no comparison and explains why in its tooltip:
+
+```yaml
+- kpi_grid:
+    metrics_view: auction_metrics
+    measures:
+      - requests
+    measure_comparisons:
+      - measure: requests
+        compare_to: target_requests
+    comparison:
+      - previous
+      - percent_change
+```
+
 ## Leaderboard
 
 Leaderboards show ranked data with the top performers highlighted.

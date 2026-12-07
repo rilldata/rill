@@ -308,22 +308,35 @@ func (w *writer) writeKpiComparison(sheet string, v *runtimev1.WorkbookKpiValue,
 	if err != nil {
 		return err
 	}
+	// A target is a measure of its own and carries its own format; the change below stays on the KPI's.
+	comparisonStyle := numStyle
+	if v.ComparisonNumberFormat != "" {
+		comparisonStyle, err = w.styles.kpiNumberStyle(compactNumberFormat(v.ComparisonNumberFormat))
+		if err != nil {
+			return err
+		}
+	}
 	pctStyle, err := w.styles.kpiNumberStyle(percentFormat)
 	if err != nil {
 		return err
 	}
 	// The labels share the KPI's width with the numbers, which take its last column.
 	// A comparison period named at length ("Previous quarter") becomes "Previous" when it wouldn't fit.
+	// A target is named by its measure instead, which "Previous" would misreport, so a long one is cut short.
 	comparisonLabel := v.ComparisonLabel
-	if comparisonLabel == "" || utf8.RuneCountInString(comparisonLabel) > (cols-1)*labelCharsPerCol {
-		comparisonLabel = "Previous"
+	if budget := (cols - 1) * labelCharsPerCol; comparisonLabel == "" || utf8.RuneCountInString(comparisonLabel) > budget {
+		if v.ComparisonNumberFormat != "" && comparisonLabel != "" {
+			comparisonLabel = truncateRunes(comparisonLabel, budget-1) + "…"
+		} else {
+			comparisonLabel = "Previous"
+		}
 	}
 	rows := []struct {
 		label string
 		value *structpb.Value
 		style int
 	}{
-		{comparisonLabel, v.ComparisonValue, numStyle},
+		{comparisonLabel, v.ComparisonValue, comparisonStyle},
 		{"Change", v.Delta, numStyle},
 		{"% change", v.DeltaPercent, pctStyle},
 	}

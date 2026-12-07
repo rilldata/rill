@@ -1946,6 +1946,7 @@
   "kpi_no_total": "no total",
   "kpi_no_total_note": "This measure is computed per dimension value (for example, a rolling average produces one value per day), so it can't be shown as a single total for the selected range.",
   "kpi_not_available": "n/a",
+  "kpi_target_no_total_note": "The target {target} is computed per dimension value (for example, a rolling average produces one value per day), so it has no single total for the selected range and no comparison is shown.",
   "kpi_vs_comparison": "vs {comparison}",
   "language_en": "English",
   "language_es": "Español",

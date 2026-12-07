@@ -1955,6 +1955,7 @@
   "kpi_no_total": "sin total",
   "kpi_no_total_note": "Esta medida se calcula por valor de dimensión (por ejemplo, un promedio móvil produce un valor por día), por lo que no puede mostrarse como un total único para el rango seleccionado.",
   "kpi_not_available": "n/d",
+  "kpi_target_no_total_note": "El objetivo {target} se calcula por valor de dimensión (por ejemplo, un promedio móvil produce un valor por día), por lo que no tiene un total único para el rango seleccionado y no se muestra ninguna comparación.",
   "kpi_vs_comparison": "vs {comparison}",
   "language_en": "English",
   "language_es": "Español",

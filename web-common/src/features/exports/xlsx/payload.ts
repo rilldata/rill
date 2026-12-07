@@ -45,6 +45,9 @@ export interface KpiExportValue {
   label: string;
   value: number | null;
   comparisonLabel: string | undefined;
+  // The measure the comparison value holds when it is a target rather than the
+  // card's own measure over an earlier period. It carries its own format.
+  comparisonMeasure: MetricsViewSpecMeasure | undefined;
   comparisonValue: number | null;
   delta: number | null;
   deltaPercent: number | null;

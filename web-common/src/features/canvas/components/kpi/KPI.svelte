@@ -37,6 +37,9 @@
   export let primarySparklineResult: TimeSeriesQuery;
   export let comparisonSparklineResult: TimeSeriesQuery;
   export let measure: MetricsViewSpecMeasure | undefined;
+  // The measure the card compares against, when that is a target rather than
+  // the same measure over the comparison range. It carries its own format.
+  export let comparisonMeasure: MetricsViewSpecMeasure | undefined = undefined;
   export let timeGrain: V1TimeGrain | undefined;
   export let timeZone: string | undefined;
   export let interval: Interval;
@@ -74,6 +77,26 @@
   $: measureValueFormatterUnabridged = measure
     ? createMeasureValueFormatter<null>(measure, "unabridged")
     : () => "no data";
+
+  // A target is a measure of its own, so its value is formatted with its own
+  // format. The delta and the percentage stay on the card measure's format: a
+  // difference is in its unit. Without a target the comparison is the card's
+  // measure over another range, and the card's formatters already fit it.
+  $: comparisonValueFormatter = comparisonMeasure
+    ? createMeasureValueFormatter<null>(comparisonMeasure, "big-number")
+    : measureValueFormatter;
+  $: comparisonValueFormatterTooltip = comparisonMeasure
+    ? createMeasureValueFormatter<null>(comparisonMeasure, "tooltip")
+    : measureValueFormatterTooltip;
+
+  // A target computed per dimension value has no single total to compare
+  // against, so the card shows no comparison at all; the tooltip says why.
+  $: comparisonNote =
+    comparisonMeasure && !measureSupportsTotalsQuery(comparisonMeasure)
+      ? m.kpi_target_no_total_note({
+          target: comparisonMeasure.displayName || comparisonMeasure.name || "",
+        })
+      : undefined;
 
   $: showSparkline = hasTimeSeries && sparkline !== "none";
   $: isSparkRight = sparkline === "right";
@@ -168,7 +191,9 @@
           ? numberPartsToString(
               formatMeasurePercentageDifference(computedValues.percent),
             )
-          : (measureValueFormatterTooltip(value) ?? null);
+          : type === "comparison"
+            ? (comparisonValueFormatterTooltip(value) ?? null)
+            : (measureValueFormatterTooltip(value) ?? null);
       cellInspectorStore.updateValue(value.toString(), formatted);
     }
   }
@@ -188,9 +213,12 @@
         formatMeasurePercentageDifference(computedValues.percent),
       );
     }
-    return activeValue !== null && activeValue !== undefined
-      ? measureValueFormatterTooltip(activeValue)
-      : "no data";
+    if (activeValue === null || activeValue === undefined) {
+      return "no data";
+    }
+    return hoveredValue === "comparison"
+      ? comparisonValueFormatterTooltip(activeValue)
+      : measureValueFormatterTooltip(activeValue);
   })();
 
   $: copyValue =
@@ -290,7 +318,7 @@
                     onfocus={() => handleHoverOrFocus("comparison")}
                     onblur={handleLeaveOrBlur}
                   >
-                    {measureValueFormatter(computedValues.comparison)}
+                    {comparisonValueFormatter(computedValues.comparison)}
                   </span>
                 {/if}
 
@@ -346,9 +374,7 @@
 
             {#if comparisonLabel}
               <p class="text-sm text-fg-secondary break-words">
-                {m.kpi_vs_comparison({
-                  comparison: comparisonLabel?.toLowerCase() ?? "",
-                })}
+                {m.kpi_vs_comparison({ comparison: comparisonLabel ?? "" })}
               </p>
             {/if}
           {/if}
@@ -367,7 +393,7 @@
         <BigNumberTooltipContent
           {measure}
           value={tooltipValue ?? "no data"}
-          note={supportsTotal ? undefined : m.kpi_no_total_note()}
+          note={supportsTotal ? comparisonNote : m.kpi_no_total_note()}
         />
       </Tooltip.Content>
     {/if}
@@ -395,6 +421,8 @@
           selectedTimeZone={timeZone}
           yAccessor={measure?.name}
           formatterFunction={measureValueFormatter}
+          secondaryFormatterFunction={comparisonValueFormatter}
+          secondarySeriesLabel={comparisonMeasure ? comparisonLabel : undefined}
         />
       {/if}
     </div>
