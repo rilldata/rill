@@ -94,7 +94,7 @@ func OssieCmd(ch *cmdutil.Helper) *cobra.Command {
 		},
 	}
 	ossieCmd.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
-		return &exitError{code: 2, err: err}
+		return &cmdutil.ExitCodeError{Code: 2, Err: err}
 	})
 
 	flags := ossieCmd.Flags()
@@ -391,7 +391,7 @@ func runOssie(ctx context.Context, ch *cmdutil.Helper, file string, opts *ossieO
 		printOssieReport(ch, rep, out, opts, allow)
 	}
 	if rep.Failed {
-		return &exitError{code: 1, err: errors.New(strings.Join(reasons, "; "))}
+		return &cmdutil.ExitCodeError{Code: 1, Err: errors.New(strings.Join(reasons, "; "))}
 	}
 	return nil
 }
@@ -558,7 +558,7 @@ func printOssieReport(ch *cmdutil.Helper, rep *ossieReport, out string, opts *os
 }
 
 func usageError(format string, args ...any) error {
-	return &exitError{code: 2, err: fmt.Errorf(format, args...)}
+	return &cmdutil.ExitCodeError{Code: 2, Err: fmt.Errorf(format, args...)}
 }
 
 func plural(n int, one, many string) string {

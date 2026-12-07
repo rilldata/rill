@@ -218,9 +218,10 @@ func HandleExecuteError(ch *cmdutil.Helper, err error) int {
 	}
 
 	// Commands can choose the exit code, for example to tell usage errors from failures.
-	var coder interface{ ExitCode() int }
-	if errors.As(err, &coder) {
-		return coder.ExitCode()
+	// Only their own error type counts: errors from subprocesses also have exit codes, which are not the CLI's.
+	var exitErr *cmdutil.ExitCodeError
+	if errors.As(err, &exitErr) {
+		return exitErr.Code
 	}
 	return 1
 }
