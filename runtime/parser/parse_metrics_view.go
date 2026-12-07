@@ -1135,7 +1135,7 @@ func (p *Parser) parseMetricsViewOverrides(node *Node, tmp *MetricsViewYAML) ([]
 		return nil
 	}
 
-	names := make(map[string]bool)
+	dimensionNames := make(map[string]bool)
 	dimensions := make([]*runtimev1.MetricsViewSpec_Dimension, 0, len(tmp.Dimensions))
 	for i, dim := range tmp.Dimensions {
 		if dim == nil {
@@ -1144,10 +1144,10 @@ func (p *Parser) parseMetricsViewOverrides(node *Node, tmp *MetricsViewYAML) ([]
 		if dim.Name == "" {
 			return nil, nil, fmt.Errorf(`dimensions[%d]: must set "name" to the parent dimension it overrides`, i)
 		}
-		if names[strings.ToLower(dim.Name)] {
+		if dimensionNames[strings.ToLower(dim.Name)] {
 			return nil, nil, fmt.Errorf("dimension %q is overridden more than once", dim.Name)
 		}
-		names[strings.ToLower(dim.Name)] = true
+		dimensionNames[strings.ToLower(dim.Name)] = true
 
 		err := checkKeys("dimension", dim.Name, keys.Dimensions[i], dimensionOverrideKeys, map[string]bool{
 			"display_name": dim.DisplayName == "",
@@ -1166,6 +1166,7 @@ func (p *Parser) parseMetricsViewOverrides(node *Node, tmp *MetricsViewYAML) ([]
 		})
 	}
 
+	measureNames := make(map[string]bool)
 	measures := make([]*runtimev1.MetricsViewSpec_Measure, 0, len(tmp.Measures))
 	for i, measure := range tmp.Measures {
 		if measure == nil {
@@ -1174,10 +1175,10 @@ func (p *Parser) parseMetricsViewOverrides(node *Node, tmp *MetricsViewYAML) ([]
 		if measure.Name == "" {
 			return nil, nil, fmt.Errorf(`measures[%d]: must set "name" to the parent measure it overrides`, i)
 		}
-		if names[strings.ToLower(measure.Name)] {
+		if measureNames[strings.ToLower(measure.Name)] {
 			return nil, nil, fmt.Errorf("measure %q is overridden more than once", measure.Name)
 		}
-		names[strings.ToLower(measure.Name)] = true
+		measureNames[strings.ToLower(measure.Name)] = true
 
 		err := checkKeys("measure", measure.Name, keys.Measures[i], measureOverrideKeys, map[string]bool{
 			"display_name":           measure.DisplayName == "",
@@ -1185,15 +1186,19 @@ func (p *Parser) parseMetricsViewOverrides(node *Node, tmp *MetricsViewYAML) ([]
 			"tags":                   len(measure.Tags) == 0,
 			"format_preset":          measure.FormatPreset == "",
 			"format_d3":              measure.FormatD3 == "",
-			"format_d3_locale":       measure.FormatD3Locale == nil,
+			"format_d3_locale":       len(measure.FormatD3Locale) == 0,
 			"lower_is_better":        !measure.LowerIsBetter,
 			"valid_percent_of_total": !measure.ValidPercentOfTotal,
 		})
 		if err != nil {
 			return nil, nil, err
 		}
+		// A format preset replaces the parent's d3 format and its locale, so it can't be combined with either.
 		if measure.FormatPreset != "" && measure.FormatD3 != "" {
 			return nil, nil, fmt.Errorf(`measure %q: cannot set both "format_preset" and "format_d3"`, measure.Name)
+		}
+		if measure.FormatPreset != "" && measure.FormatD3Locale != nil {
+			return nil, nil, fmt.Errorf(`measure %q: cannot set both "format_preset" and "format_d3_locale"`, measure.Name)
 		}
 
 		var formatD3Locale *structpb.Struct

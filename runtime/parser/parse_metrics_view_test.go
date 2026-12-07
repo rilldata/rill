@@ -1271,6 +1271,11 @@ func TestMetricsViewDerivedOverrideErrors(t *testing.T) {
 			wantErr: `dimension "country": cannot set "description" to an empty value`,
 		},
 		{
+			name:    "empty locale",
+			yaml:    "measures:\n- name: revenue\n  format_d3_locale: {}",
+			wantErr: `measure "revenue": cannot set "format_d3_locale" to an empty value`,
+		},
+		{
 			name:    "empty tags",
 			yaml:    "measures:\n- name: revenue\n  tags: []",
 			wantErr: `measure "revenue": cannot set "tags" to an empty value`,
@@ -1279,6 +1284,11 @@ func TestMetricsViewDerivedOverrideErrors(t *testing.T) {
 			name:    "both formats",
 			yaml:    "measures:\n- name: revenue\n  format_preset: humanize\n  format_d3: ',.2f'",
 			wantErr: `measure "revenue": cannot set both "format_preset" and "format_d3"`,
+		},
+		{
+			name:    "preset with a locale",
+			yaml:    "measures:\n- name: revenue\n  format_preset: humanize\n  format_d3_locale: {decimal: ','}",
+			wantErr: `measure "revenue": cannot set both "format_preset" and "format_d3_locale"`,
 		},
 		{
 			name:    "missing name",
