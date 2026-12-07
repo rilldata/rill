@@ -6,6 +6,7 @@ import {
 } from "@rilldata/web-common/features/dashboards/time-dimension-details/types";
 import { formatMeasurePercentageDifference } from "@rilldata/web-common/lib/number-formatting/percentage-formatter";
 import { numberPartsToString } from "@rilldata/web-common/lib/number-formatting/utils/number-parts-utils";
+import type { MetricsViewSpecMeasure } from "@rilldata/web-common/runtime-client";
 import {
   MainAreaColorGradientDark,
   MainAreaColorGradientLight,
@@ -90,11 +91,22 @@ export function determineMode(
   return data.length >= LINE_MODE_MIN_POINTS ? "line" : "bar";
 }
 
+/**
+ * In adaptive mode, a dimension comparison is stacked only when the dimension values add up to the measure's total,
+ * which the metrics view declares with `valid_percent_of_total`.
+ * Stacking a measure that doesn't add up, such as a rate or an average, would draw a total that doesn't exist,
+ * so those measures keep the adaptive chart: a line, or bars when there are few points.
+ */
 export function resolveEffectiveChartType(
   chartType: TDDChart,
   hasDimensionComparison: boolean,
+  measure: MetricsViewSpecMeasure,
 ): TDDChart {
-  if (isAdaptiveChartType(chartType) && hasDimensionComparison) {
+  if (
+    isAdaptiveChartType(chartType) &&
+    hasDimensionComparison &&
+    measure.validPercentOfTotal
+  ) {
     return TDDChart.STACKED_BAR;
   }
   return chartType;

@@ -1,5 +1,7 @@
+import { TDDChart } from "@rilldata/web-common/features/dashboards/time-dimension-details/types";
+import type { MetricsViewSpecMeasure } from "@rilldata/web-common/runtime-client";
 import { describe, expect, it } from "vitest";
-import { buildChartSeries } from "./chart-series";
+import { buildChartSeries, resolveEffectiveChartType } from "./chart-series";
 import type { DimensionSeriesData } from "./types";
 
 function dimensionSeries(dimensionValue: string | null): DimensionSeriesData {
@@ -20,6 +22,42 @@ describe("buildChartSeries", () => {
       );
       expect(ids).toHaveLength(showComparison ? 12 : 6);
       expect(new Set(ids).size).toBe(ids.length);
+    }
+  });
+});
+
+describe("resolveEffectiveChartType", () => {
+  const revenue: MetricsViewSpecMeasure = {
+    name: "revenue",
+    validPercentOfTotal: true,
+  };
+  const conversionRate: MetricsViewSpecMeasure = { name: "conversion_rate" };
+
+  it("stacks a dimension comparison in adaptive mode only for a measure that adds up across dimension values", () => {
+    expect(resolveEffectiveChartType(TDDChart.DEFAULT, true, revenue)).toBe(
+      TDDChart.STACKED_BAR,
+    );
+    // Stacked rates would draw a total that doesn't exist, so the adaptive line stays.
+    expect(
+      resolveEffectiveChartType(TDDChart.DEFAULT, true, conversionRate),
+    ).toBe(TDDChart.DEFAULT);
+    expect(resolveEffectiveChartType(TDDChart.DEFAULT, false, revenue)).toBe(
+      TDDChart.DEFAULT,
+    );
+  });
+
+  it("keeps a chart type the viewer picked", () => {
+    for (const chartType of [
+      TDDChart.LINE,
+      TDDChart.GROUPED_BAR,
+      TDDChart.STACKED_AREA,
+      TDDChart.STACKED_BAR,
+    ]) {
+      for (const measure of [revenue, conversionRate]) {
+        expect(resolveEffectiveChartType(chartType, true, measure)).toBe(
+          chartType,
+        );
+      }
     }
   });
 });

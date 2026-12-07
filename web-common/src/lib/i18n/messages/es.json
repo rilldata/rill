@@ -936,7 +936,7 @@
   "canvas_y_axis_label": "Eje Y",
   "canvas_zero_based_origin": "Origen en cero",
   "chart_adaptive": "Adaptativo",
-  "chart_adaptive_tooltip": "Adaptativo: Gráfico de línea por defecto. Cambia a barras con pocos datos, y barras apiladas al comparar dimensiones",
+  "chart_adaptive_tooltip": "Adaptativo: Gráfico de línea por defecto. Cambia a barras con pocos datos, y barras apiladas al comparar valores de dimensión de una medida sumable",
   "chart_add_comparison_to_use": "Agrega valores de comparación para usar gráfico de {chartType}",
   "chart_bar": "Barras",
   "chart_copy_to_clipboard": "Copiar",

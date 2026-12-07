@@ -151,7 +151,7 @@
   );
 
   let effectiveChartType = $derived(
-    resolveEffectiveChartType(tddChartType, hasDimensionComparison),
+    resolveEffectiveChartType(tddChartType, hasDimensionComparison, measure),
   );
   let usesVegaChart = $derived(usesVegaRenderer(effectiveChartType));
 

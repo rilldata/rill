@@ -936,7 +936,7 @@
   "canvas_y_axis_label": "Y-axis",
   "canvas_zero_based_origin": "Zero based origin",
   "chart_adaptive": "Adaptive",
-  "chart_adaptive_tooltip": "Adaptive: Line chart by default. Switches to bar when there are few data points, and stacked bar when comparing dimension",
+  "chart_adaptive_tooltip": "Adaptive: Line chart by default. Switches to bar when there are few data points, and stacked bar when comparing dimension values of a summable measure",
   "chart_add_comparison_to_use": "Add comparison values to use {chartType} chart",
   "chart_bar": "Bar",
   "chart_copy_to_clipboard": "Copy",
