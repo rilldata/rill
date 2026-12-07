@@ -41,7 +41,7 @@ func init() {
 }
 
 // ossieDuckDBFiles is a DuckDB project with a metrics view of every kind of element, a security policy,
-// an Ossie source document with foreign extensions, and a metrics view with errors.
+// an Ossie source document with several models and foreign extensions, and a metrics view with errors.
 var ossieDuckDBFiles = map[string]string{
 	"rill.yaml": "display_name: Acme Sales\n",
 	"orders.sql": `
@@ -62,6 +62,7 @@ timeseries: created_at
 smallest_time_grain: hour
 metadata:
   ossie_source: ossie/sales.ossie.json
+  ossie_model: sales
   ossie_dataset: orders
 dimensions:
   - name: country
@@ -110,15 +111,24 @@ security:
     - if: "'{{ .user.domain }}' != 'example.com'"
       names: [cost_total]
 `,
+	// A 0.1.1 document with several models: the metrics view's provenance names the one it was imported from.
 	"ossie/sales.ossie.json": `{
-  "version": "0.3.0.dev0",
-  "name": "sales",
-  "datasets": [{
-    "name": "orders",
-    "source": "orders",
-    "fields": [{"name": "country", "expression": {"sql": "country"}, "nonportable_extensions": [{"vendor_name": "DBT", "data": {"config": {"meta": {"owner": "growth"}}}}]}],
-    "nonportable_extensions": [{"vendor_name": "SNOWFLAKE", "data": {"synonyms": ["sales orders"]}}]
-  }]
+  "version": "0.1.1",
+  "semantic_model": [
+    {
+      "name": "inventory",
+      "datasets": [{"name": "stock", "source": "stock", "fields": [{"name": "sku", "expression": {"dialects": [{"dialect": "ANSI_SQL", "expression": "sku"}]}}]}]
+    },
+    {
+      "name": "sales",
+      "datasets": [{
+        "name": "orders",
+        "source": "orders",
+        "fields": [{"name": "country", "expression": {"dialects": [{"dialect": "ANSI_SQL", "expression": "country"}]}, "custom_extensions": [{"vendor_name": "DBT", "data": "{\"config\": {\"meta\": {\"owner\": \"growth\"}}}"}]}],
+        "custom_extensions": [{"vendor_name": "SNOWFLAKE", "data": "{\"synonyms\": [\"sales orders\"]}"}]
+      }]
+    }
+  ]
 }
 `,
 	"broken_metrics.yaml": `

@@ -24,7 +24,9 @@ import (
 const (
 	// ossieSourceMetadataKey is the path of the Ossie document a metrics view was generated from, relative to the project root.
 	ossieSourceMetadataKey = "ossie_source"
-	// ossieDatasetMetadataKey is the name of the dataset in that document.
+	// ossieModelMetadataKey is the name of the model in that document, which selects it when the document has several.
+	ossieModelMetadataKey = "ossie_model"
+	// ossieDatasetMetadataKey is the name of the dataset in that model.
 	ossieDatasetMetadataKey = "ossie_dataset"
 )
 
@@ -202,7 +204,7 @@ func (s *Server) ossieMetricsView(ctx context.Context, inst *drivers.Instance, c
 	if dataset == "" {
 		dataset = name
 	}
-	model, err := s.readOssieSource(ctx, inst.ID, src)
+	model, err := s.readOssieSource(ctx, inst.ID, src, r.Meta.Metadata[ossieModelMetadataKey])
 	if err != nil {
 		*issues = append(*issues, ossie.Issue{Code: ossie.CodeDocumentUnreadable, Severity: ossie.SeverityWarning, Path: ossie.DatasetPath(name), Action: ossie.ActionLost, Message: fmt.Sprintf("the metrics view was imported from %q, which cannot be read, so its foreign extensions are not exported again: %v", src, err)})
 		return v, nil
@@ -211,8 +213,9 @@ func (s *Server) ossieMetricsView(ctx context.Context, inst *drivers.Instance, c
 	return v, nil
 }
 
-// readOssieSource reads the Ossie document at a path in the project.
-func (s *Server) readOssieSource(ctx context.Context, instanceID, p string) (*ossie.Model, error) {
+// readOssieSource reads a model of the Ossie document at a path in the project.
+// The model name selects the model in a document that has several; it may be empty for a document with one.
+func (s *Server) readOssieSource(ctx context.Context, instanceID, p, model string) (*ossie.Model, error) {
 	p = path.Clean("/" + p)
 	repo, release, err := s.runtime.Repo(ctx, instanceID)
 	if err != nil {
@@ -223,7 +226,7 @@ func (s *Server) readOssieSource(ctx context.Context, instanceID, p string) (*os
 	if err != nil {
 		return nil, err
 	}
-	doc := ossie.Parse([]byte(data), nil)
+	doc := ossie.Parse([]byte(data), &ossie.ParseOptions{Model: model})
 	if doc.Model == nil {
 		var msgs []string
 		for _, is := range doc.Issues {
