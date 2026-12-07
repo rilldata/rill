@@ -4,6 +4,12 @@ import {
   pivotHasSortField,
 } from "@rilldata/web-common/features/dashboards/pivot/pivot-sorting";
 import {
+  PIVOT_ROW_HEADER_KEY,
+  PIVOT_ROW_TOTAL_KEY,
+} from "@rilldata/web-common/features/dashboards/pivot/pivot-constants";
+import {
+  COMPARISON_DELTA,
+  COMPARISON_PERCENT,
   type PivotChipData,
   PivotChipType,
   type PivotTableMode,
@@ -73,6 +79,30 @@ describe("pivotHasSortField", () => {
     expect(pivotHasSortField("c0v2m0", pivot("flat"))).toBe(false);
   });
 
+  it("accepts the row header and totals keys only with measures on rows", () => {
+    const measuresOnRows = (tableMode: PivotTableMode) => ({
+      tableMode,
+      rows: [
+        chip(PivotChipType.Measure, "impressions"),
+        chip(PivotChipType.Dimension, "publisher"),
+      ],
+      columns: [chip(PivotChipType.Dimension, "domain")],
+    });
+    const totalsDelta = `${PIVOT_ROW_TOTAL_KEY}${COMPARISON_DELTA}`;
+    expect(
+      pivotHasSortField(PIVOT_ROW_HEADER_KEY, measuresOnRows("nest")),
+    ).toBe(true);
+    expect(pivotHasSortField(PIVOT_ROW_TOTAL_KEY, measuresOnRows("nest"))).toBe(
+      true,
+    );
+    expect(pivotHasSortField(totalsDelta, measuresOnRows("nest"))).toBe(true);
+    expect(pivotHasSortField("impressions", measuresOnRows("nest"))).toBe(true);
+
+    expect(pivotHasSortField(PIVOT_ROW_HEADER_KEY, pivot("nest"))).toBe(false);
+    expect(pivotHasSortField(PIVOT_ROW_TOTAL_KEY, pivot("nest"))).toBe(false);
+    expect(pivotHasSortField(totalsDelta, pivot("nest"))).toBe(false);
+  });
+
   it("rejects a field that is not in the pivot", () => {
     expect(pivotHasSortField("bid_price", pivot("nest"))).toBe(false);
     expect(pivotHasSortField("timestamp", pivot("flat"))).toBe(false);
@@ -129,5 +159,53 @@ describe("canSortPivotBy", () => {
     };
     expect(canSortPivotBy("m0", config)).toBe(true);
     expect(canSortPivotBy("m1", config)).toBe(false);
+  });
+
+  it("accepts the row header, the totals column and a value column with measures on rows", () => {
+    const config = {
+      isFlat: false,
+      measuresOnRows: true,
+      rowDimensionNames: ["publisher"],
+      colDimensionNames: ["country"],
+      measureNames: ["impressions", "bid_price"],
+    };
+    expect(canSortPivotBy(PIVOT_ROW_HEADER_KEY, config)).toBe(true);
+    expect(canSortPivotBy(PIVOT_ROW_TOTAL_KEY, config)).toBe(true);
+    expect(canSortPivotBy("c0v2m0", config)).toBe(true);
+    // The rows of a measure sort by that measure.
+    expect(canSortPivotBy("bid_price", config)).toBe(true);
+    // The row dimensions share the row header column.
+    expect(canSortPivotBy("publisher", config)).toBe(false);
+    // Every measure row shares the one value slot, whatever the number of measures.
+    expect(canSortPivotBy("c0v2m1", config)).toBe(false);
+    // The comparison slots exist only while comparing.
+    expect(
+      canSortPivotBy(`${PIVOT_ROW_TOTAL_KEY}${COMPARISON_DELTA}`, config),
+    ).toBe(false);
+
+    const comparing = {
+      ...config,
+      measureNames: [
+        "impressions",
+        `impressions${COMPARISON_DELTA}`,
+        `impressions${COMPARISON_PERCENT}`,
+      ],
+    };
+    expect(
+      canSortPivotBy(`${PIVOT_ROW_TOTAL_KEY}${COMPARISON_DELTA}`, comparing),
+    ).toBe(true);
+    expect(canSortPivotBy("c0v2m2", comparing)).toBe(true);
+    expect(canSortPivotBy("c0v2m3", comparing)).toBe(false);
+  });
+
+  it("rejects the measures-on-rows column keys in the default layout", () => {
+    const config = {
+      isFlat: false,
+      rowDimensionNames: ["publisher"],
+      colDimensionNames: ["country"],
+      measureNames: ["impressions"],
+    };
+    expect(canSortPivotBy(PIVOT_ROW_HEADER_KEY, config)).toBe(false);
+    expect(canSortPivotBy(PIVOT_ROW_TOTAL_KEY, config)).toBe(false);
   });
 });

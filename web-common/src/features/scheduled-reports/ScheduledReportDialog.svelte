@@ -61,7 +61,11 @@
   import { useRuntimeClient } from "@rilldata/web-common/runtime-client/v2";
   import { getCanvasFilters } from "../canvas/filters/canvas-filter-expressions";
   import { getCanvasStoreUnguarded } from "../canvas/state-managers/state-managers";
-  import { ResourceKind } from "../entity-management/resource-selectors";
+  import {
+    ResourceKind,
+    useFilteredResources,
+  } from "../entity-management/resource-selectors";
+  import { templateToSave } from "../notification-templates/template-options";
   import BaseScheduledReportForm from "./BaseScheduledReportForm.svelte";
   import { convertFormValuesToCronExpression } from "./time-utils";
   import {
@@ -88,6 +92,10 @@
   const FORM_ID = "scheduled-report-form";
 
   const runtimeClient = useRuntimeClient();
+  const templatesQuery = useFilteredResources(
+    runtimeClient,
+    ResourceKind.NotificationTemplate,
+  );
   // svelte-ignore state_referenced_locally
   const provider = createFormMetadataProvider(
     runtimeClient,
@@ -239,9 +247,25 @@
       slackChannels: array().of(string()),
       slackUsers: array().of(string().email(m.report_form_invalid_email())),
       exportLimit: getExportLimitSchema(),
+      // An Explore report needs a column, unless a measure is in the rows:
+      // a pivot with the measures on rows needs no column dimension.
       columns: isCanvasReport
         ? array().of(string())
-        : array().of(string()).min(1),
+        : array()
+            .of(string())
+            .test(
+              "at-least-one-column",
+              m.report_form_must_select_one_column(),
+              function (columns) {
+                if (columns?.length) return true;
+                const rows = (this.parent?.rows ?? []) as string[];
+                return rows.some(
+                  (field) =>
+                    exploreSpec.measures?.includes(field) ||
+                    ephemeralMeasures?.some((def) => def.name === field),
+                );
+              },
+            ),
     })
       .test(
         "at-least-one-recipient",
@@ -373,6 +397,13 @@
         isEmbedded && showEmbedOwnerEmail
           ? values.embedOwnerEmail.trim()
           : undefined,
+      notificationTemplate:
+        templateToSave(
+          $templatesQuery.data ?? [],
+          "report",
+          values.notificationTemplate,
+        ) || undefined,
+      notificationMessage: values.notificationMessage || undefined,
       webOpenState,
     };
 

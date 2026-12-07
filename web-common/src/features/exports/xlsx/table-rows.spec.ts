@@ -109,7 +109,7 @@ describe("tableExportTable", () => {
     rowDimensionNames: ["country"],
     colDimensionNames: [],
     time: { timeZone: "UTC", timeDimension: "" },
-    pivot: {},
+    pivot: { expanded: {} },
   } as unknown as PivotDataStoreConfig;
   // One page on screen, with more to scroll to.
   const onScreen = state(rows(50), false);

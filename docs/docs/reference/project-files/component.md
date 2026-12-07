@@ -1,7 +1,7 @@
 ---
 note: GENERATED. DO NOT EDIT.
 title: Component YAML
-sidebar_position: 41
+sidebar_position: 42
 ---
 
 Defines a reusable dashboard component that can be embedded in canvas dashboards
@@ -467,6 +467,8 @@ _[object]_ - (no description)
       - **`percent_change`** - _[object]_ - Overrides for a measure's comparison column, the Δ (`delta`) or Δ% (`percent_change`) column shown next to the measure while the component shows a time comparison. Only on measures of the metrics view; adhoc measures have no comparison columns.
 
         - **`width`** - _[integer]_ - Column width in pixels, 60–300. The column keeps this width under stretch and `fit_to_width`.
+
+  - **`measures_on`** - _[string]_ - Where the measures go. "columns" (default) gives every measure a column under each column value; "rows" makes every measure a row, listed under each row of the last row dimension, with the totals column showing the row's total of that measure. A pivot with measures on rows has no totals row.
 
   - **`time_column_order`** - _[string]_ - Order of the time columns in `col_dimensions`, either "asc" (default, oldest first) or "desc" (newest first). Other column dimensions keep their order by the first measure, and the rows keep their own sort (`sort_by`).
 

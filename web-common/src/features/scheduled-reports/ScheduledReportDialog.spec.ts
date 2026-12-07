@@ -30,11 +30,13 @@ import { pageStateMock } from "@rilldata/web-common/features/dashboards/state-ma
 import ScheduledReportDialogTest from "@rilldata/web-common/features/scheduled-reports/test/ScheduledReportDialogTest.svelte";
 import { queryClient } from "@rilldata/web-common/lib/svelte-query/globalQueryClient";
 import { EmbedStore } from "@rilldata/web-common/features/embeds/embed-store.ts";
+import { ResourceKind } from "@rilldata/web-common/features/entity-management/resource-selectors";
 import { mockAnimationsForComponentTesting } from "@rilldata/web-common/lib/test/mock-animations";
 import {
   V1ExportFormat,
   type V1Expression,
   type V1MetricsViewAggregationRequest,
+  type V1NotificationTemplateSpec,
   type V1ReportSpec,
 } from "@rilldata/web-common/runtime-client";
 import {
@@ -47,6 +49,7 @@ import { act, render, screen, waitFor } from "@testing-library/svelte";
 import { readable } from "svelte/store";
 import {
   afterAll,
+  afterEach,
   beforeAll,
   beforeEach,
   describe,
@@ -65,6 +68,7 @@ const editReport = vi.hoisted(() =>
           queryArgsJson: string;
           exportAttach?: boolean;
           emailRecipients?: string[];
+          notificationTemplate?: string;
         };
       };
     }) => Promise<unknown>
@@ -174,6 +178,13 @@ function getReportSpec(
       explore: AD_BIDS_EXPLORE_NAME,
       web_open_mode: webOpenMode,
     },
+  };
+}
+
+function getTemplate(name: string, spec: V1NotificationTemplateSpec) {
+  return {
+    meta: { name: { kind: ResourceKind.NotificationTemplate, name } },
+    notificationTemplate: { spec, state: { validSpec: spec } },
   };
 }
 
@@ -361,6 +372,70 @@ describe("ScheduledReportDialog", () => {
     }
   });
 
+  describe("notification templates", () => {
+    beforeEach(() => {
+      mocks.mockResource(
+        getTemplate("acme", {
+          displayName: "Acme",
+          appliesToReports: true,
+          defaultForReports: true,
+        }),
+      );
+      mocks.mockResource(
+        getTemplate("ops", { displayName: "Ops", appliesToReports: true }),
+      );
+      // Applies to alerts only, so reports don't offer it.
+      mocks.mockResource(
+        getTemplate("pager", { displayName: "Pager", appliesToAlerts: true }),
+      );
+    });
+
+    afterEach(() => {
+      for (const name of ["acme", "ops", "pager"]) mocks.unmockResource(name);
+    });
+
+    it("keeps the report's template when it is saved", async () => {
+      await openEditDialog({
+        ...getReportSpec(undefined),
+        notifyTemplate: "ops",
+      });
+
+      const field = await screen.findByRole("button", { name: "Template" });
+      expect(field).toHaveTextContent("Ops");
+      expect(field).toBeEnabled();
+
+      expect((await saveAndGetOptions()).notificationTemplate).toBe("ops");
+    });
+
+    it("shows the project's default for a report without a template, and keeps following it", async () => {
+      await openEditDialog(getReportSpec(undefined));
+
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "Template" }),
+        ).toHaveTextContent("Acme (project default)"),
+      );
+
+      expect((await saveAndGetOptions()).notificationTemplate).toBeUndefined();
+    });
+
+    it("keeps following the default for a report that inherits it", async () => {
+      // The spec of a report without a template names the rill.yaml default.
+      await openEditDialog({
+        ...getReportSpec(undefined),
+        notifyTemplate: "acme",
+      });
+
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "Template" }),
+        ).toHaveTextContent("Acme (project default)"),
+      );
+
+      expect((await saveAndGetOptions()).notificationTemplate).toBeUndefined();
+    });
+  });
+
   it("requires the recipients to be project members when the user can list them", async () => {
     await openEditDialog(
       getReportSpec(undefined, "recipient", [
@@ -396,6 +471,46 @@ describe("ScheduledReportDialog", () => {
     expect((await saveAndGetOptions()).emailRecipients).toEqual([
       "user@rilldata.com",
       "teammate@rilldata.com",
+    ]);
+  });
+
+  it("shows the saved rows and columns", async () => {
+    await openEditDialog(getReportSpec(undefined));
+
+    await waitFor(() =>
+      expect(screen.getByLabelText("Columns field list")).toHaveTextContent(
+        /domain.*count\(\*\)/,
+      ),
+    );
+    expect(screen.getByLabelText("Rows field list")).toHaveTextContent(
+      "No rows selected",
+    );
+  });
+
+  it("saves a report with the measures on rows and no column", async () => {
+    const reportSpec = getReportSpec(undefined);
+    reportSpec.queryArgsJson = JSON.stringify({
+      ...JSON.parse(reportSpec.queryArgsJson!),
+      pivotMeasuresOnRows: true,
+    });
+    await openEditDialog(reportSpec);
+
+    await waitFor(() =>
+      expect(screen.getByLabelText("Rows field list")).toHaveTextContent(
+        /domain.*count\(\*\)/,
+      ),
+    );
+    expect(screen.getByLabelText("Columns field list")).toHaveTextContent(
+      "No columns selected",
+    );
+
+    const queryArgs = JSON.parse(
+      (await saveAndGetOptions()).queryArgsJson,
+    ) as V1MetricsViewAggregationRequest;
+    expect(queryArgs.pivotMeasuresOnRows).toBe(true);
+    expect(queryArgs.pivotOn).toBeUndefined();
+    expect(queryArgs.measures?.map((measure) => measure.name)).toEqual([
+      AD_BIDS_IMPRESSIONS_MEASURE,
     ]);
   });
 });

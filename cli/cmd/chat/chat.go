@@ -22,7 +22,7 @@ import (
 )
 
 func ChatCmd(ch *cmdutil.Helper) *cobra.Command {
-	var project, path, branch string
+	var project, path, branch, model, effort string
 	var local bool
 
 	chatCmd := &cobra.Command{
@@ -95,6 +95,8 @@ func ChatCmd(ch *cmdutil.Helper) *cobra.Command {
 					ConversationId: conversationID,
 					UserAgent:      "rill/cli",
 					Prompt:         input,
+					Model:          model,
+					Effort:         effort,
 				})
 				if err != nil {
 					if errors.Is(err, ctx.Err()) {
@@ -150,6 +152,8 @@ func ChatCmd(ch *cmdutil.Helper) *cobra.Command {
 	chatCmd.Flags().StringVar(&path, "path", ".", "Project directory")
 	chatCmd.Flags().StringVar(&branch, "branch", "", "Target deployment by Git branch (default: primary deployment)")
 	chatCmd.Flags().BoolVar(&local, "local", false, "Target locally running Rill")
+	chatCmd.Flags().StringVar(&model, "model", "", "Model to answer with, from the models the project's AI connector offers (default: the connector's model)")
+	chatCmd.Flags().StringVar(&effort, "effort", "", "How much the model reasons before answering: none, minimal, low, medium, high, xhigh or max, depending on the model (default: the model's default)")
 
 	return chatCmd
 }

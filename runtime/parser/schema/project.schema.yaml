@@ -31,6 +31,7 @@ oneOf:
   - $ref: '#/definitions/reports'
   - $ref: '#/definitions/apis'
   - $ref: '#/definitions/themes'
+  - $ref: '#/definitions/notification-templates'
   - $ref: '#/definitions/components'
   # - $ref: '#/definitions/rillyaml' separated due to parsing YAML issues
 
@@ -78,6 +79,7 @@ definitions:
       - [**Gemini**](#gemini) - Gemini connector for chat with your own API key
       - [**Bedrock**](#bedrock) - Amazon Bedrock connector for chat with models in your own AWS account
       - [**Slack**](#slack) - Slack data
+      - [**SMTP**](#smtp) - Send report and alert emails through your own SMTP server
 
       ### _Other_
       - [**HTTPS**](#https) - Public files via HTTP/HTTPS
@@ -698,13 +700,17 @@ definitions:
               description: API key for connecting to OpenAI
             model:
               type: string
-              description: The OpenAI model to use (e.g., 'gpt-4o')
+              description: The default OpenAI model (e.g., 'gpt-5.2')
+            effort:
+              $ref: '#/definitions/ai_effort_properties'
+            models:
+              $ref: '#/definitions/ai_models_properties'
             max_output_tokens:
               type: number
               description: "Maximum number of tokens to generate in the completion (default: 8192)"
             reasoning_effort:
               type: string
-              description: "Constrains effort on reasoning for reasoning models (e.g., 'low', 'medium', 'high'). Set this when using a model that reasons by default, since Rill otherwise sends a temperature of 0.1, which reasoning models reject."
+              description: "Deprecated: use `effort` instead. Constrains effort on reasoning for reasoning models (e.g., 'low', 'medium', 'high'). Set an effort when using a model that reasons by default, since Rill otherwise sends a temperature of 0.1, which reasoning models reject."
             base_url:
               type: string
               description: The base URL for the OpenAI API (e.g., 'https://api.openai.com/v1')
@@ -720,9 +726,12 @@ definitions:
               driver: openai                                   # Must be `openai` _(required)_
 
               api_key: "{{ .env.OPENAI_API_KEY }}"            # API key for connecting to OpenAI
-              model: "gpt-4o"                                  # The OpenAI model to use (e.g., 'gpt-4o')
+              model: "gpt-5.2"                                 # The default OpenAI model
+              effort: "low"                                    # The default effort (e.g., 'low', 'medium', 'high')
+              models:                                          # Models people can choose from in AI chat
+                - "gpt-5.2"
+                - "gpt-5-mini"
               max_output_tokens: 8192                           # Maximum number of tokens to generate in the completion (default: 8192)
-              reasoning_effort: "medium"                        # Constrains effort on reasoning for reasoning models (e.g., 'low', 'medium', 'high')
               base_url: "https://api.openai.com/v1"            # The base URL for the OpenAI API (e.g., 'https://api.openai.com/v1')
               api_type: "openai"                               # The type of OpenAI API to use
               api_version: "2023-05-15"                        # The version of the OpenAI API to use (e.g., '2023-05-15'). Required when API Type is AZURE or AZURE_AD
@@ -740,10 +749,14 @@ definitions:
               description: API key for connecting to Claude
             model:
               type: string
-              description: The Claude model to use (e.g., 'claude-opus-4-5')
+              description: The default Claude model (e.g., 'claude-sonnet-5-5')
+            effort:
+              $ref: '#/definitions/ai_effort_properties'
+            models:
+              $ref: '#/definitions/ai_models_properties'
             max_tokens:
               type: number
-              description: Maximum number of tokens in the response (e.g., 8192)
+              description: Maximum number of tokens in the response, including thinking (default 8192, or 16000 when an effort is set)
             temperature:
               type: number
               description: Sampling temperature to use (e.g., 0.0). Defaults to the model's default. Leave unset for models that don't support it, such as Claude Opus 4.7 and later.
@@ -760,6 +773,21 @@ definitions:
 
               api_key: "{{ .env.claude_api_key }}"
               model: claude-opus-4-5
+            - # Example: Claude connector that lets people choose the model and effort in AI chat
+              type: connector
+              driver: claude
+
+              api_key: "{{ .env.claude_api_key }}"
+              model: claude-sonnet-5-5
+              effort: medium
+              models:
+                - id: claude-opus-5-5
+                  name: Claude Opus 5.5
+                  efforts: [low, medium, high, max]
+                - id: claude-sonnet-5-5
+                  name: Claude Sonnet 5.5
+                  efforts: [low, medium, high]
+                - claude-haiku-4-5
           required:
             - api_key
         - type: object
@@ -773,13 +801,17 @@ definitions:
               description: API key for connecting to Gemini
             model:
               type: string
-              description: The Gemini model to use (e.g., 'gemini-2.5-pro-preview-05-06')
+              description: The default Gemini model (e.g., 'gemini-3-flash-preview')
+            effort:
+              $ref: '#/definitions/ai_effort_properties'
+            models:
+              $ref: '#/definitions/ai_models_properties'
             include_thoughts:
               type: boolean
               description: Whether to include thinking/reasoning in the response
             thinking_level:
               type: string
-              description: Level of 'thinking' for the model's response (e.g., 'MINIMAL', 'LOW', 'MEDIUM', 'HIGH'). Default is 'LOW'.
+              description: "Deprecated: use `effort` instead. Level of 'thinking' for the model's response (e.g., 'MINIMAL', 'LOW', 'MEDIUM', 'HIGH'). Default is 'LOW'."
             max_output_tokens:
               type: number
               description: Maximum number of tokens in the response (e.g., 8192)
@@ -810,7 +842,25 @@ definitions:
               const: bedrock
             model:
               type: string
-              description: The Bedrock model ID, inference profile ID, or ARN to use (e.g., 'us.anthropic.claude-sonnet-4-5-20250929-v1:0'). The model must support tool use and structured outputs in the Bedrock Converse API.
+              description: The default Bedrock model ID, inference profile ID, or ARN (e.g., 'us.anthropic.claude-sonnet-4-5-20250929-v1:0'). The model must support tool use and structured outputs in the Bedrock Converse API. Required unless `models` is set.
+            models:
+              type: array
+              description: "Model IDs, inference profile IDs, or ARNs people can choose from in AI chat. Each entry is an ID, or an object with an `id` and an optional display `name`. Bedrock connectors don't support an effort setting yet. If set, `model` must be one of them; if `model` is not set, the first one is the default."
+              items:
+                oneOf:
+                  - type: string
+                    description: The model ID.
+                  - type: object
+                    properties:
+                      id:
+                        type: string
+                        description: The model ID.
+                      name:
+                        type: string
+                        description: Name shown in AI chat.
+                    required:
+                      - id
+                    additionalProperties: false
             region:
               type: string
               description: Optional AWS region to call Bedrock in (e.g., us-east-1). Defaults to 'us-east-1' if not specified. When using a long-term API key, this must be the region the key was generated in.
@@ -859,7 +909,6 @@ definitions:
               api_key: "{{ .env.BEDROCK_API_KEY }}"
           required:
             - driver
-            - model
         - type: object
           title: Pinot
           properties:
@@ -1389,6 +1438,55 @@ definitions:
           required:
             - driver
             - bot_token
+        - type: object
+          title: SMTP
+          properties:
+            driver:
+              type: string
+              description: Refers to the driver type and must be driver `smtp`
+              const: smtp
+            host:
+              type: string
+              description: Host name of the SMTP server
+            port:
+              type: integer
+              description: Port of the SMTP server. Port 587 uses STARTTLS and port 465 uses TLS.
+              default: 587
+            username:
+              type: string
+              description: Username to log in to the SMTP server with
+            password:
+              type: string
+              description: Password or API key to log in to the SMTP server with. Reference it from `.env`, for example `"{{ .env.acme_smtp_password }}"`.
+            tls_mode:
+              type: string
+              description: How the connection is encrypted. Defaults to `tls` on port 465 and `starttls` otherwise; `none` is only allowed for local test servers such as Mailpit in Rill Developer.
+              enum:
+                - starttls
+                - tls
+                - none
+            from:
+              type: string
+              description: Email address that emails are sent from
+            from_name:
+              type: string
+              description: Name that emails are sent from, such as your company's name
+          examples:
+            - # Example: SMTP connector for SendGrid
+              type: connector                                  # Must be `connector` (required)
+              driver: smtp                                     # Must be `smtp` _(required)_
+
+              host: smtp.sendgrid.net                          # Host name of the SMTP server
+              port: 587                                        # Port 587 uses STARTTLS, 465 uses TLS
+              username: apikey                                 # SendGrid always uses `apikey`
+              password: "{{ .env.acme_smtp_password }}"        # API key or password from .env
+              from: reports@acme.com                           # Address that emails are sent from
+              from_name: Acme Analytics                        # Name that emails are sent from
+          required:
+            - driver
+            - host
+            - from
+            - from_name
         - type: object
           title: Snowflake
           properties:
@@ -2675,7 +2773,7 @@ definitions:
                         type: string
                         description: |
                           Name of a component defined in its own file (`type: component`), such as a [custom viz](/developers/build/dashboards/canvas-widgets/custom-viz). Bind its declared params with `params`.
-                          Each project file is limited to 128 KB, so keeping a large chart in a component file also keeps the canvas file small; see [Move a Large Chart Out of the Canvas File](/developers/build/dashboards/canvas-widgets/custom-viz#move-a-large-chart-out-of-the-canvas-file).
+                          Each resource file is limited to 512 KB, so keeping a large chart in a component file also keeps the canvas file small; see [Move a Large Chart Out of the Canvas File](/developers/build/dashboards/canvas-widgets/custom-viz#move-a-large-chart-out-of-the-canvas-file).
                           To define a widget inline instead, leave out `component` and add a key named after the component type, with the widget's properties as its value. Each component type has its own set of properties.
                           Available component types:
 
@@ -3662,6 +3760,218 @@ definitions:
           - type
       - $ref: '#/definitions/common_properties'
 
+  notification-templates:
+    title: Notification Template YAML
+    id: notification-templates
+    type: object
+    description: |
+      Notification templates set the design, wording and sender name of report and alert emails, so they carry your brand instead of Rill's.
+      Create a YAML file with `type: notification_template` anywhere in your project; `notification_templates/` is the convention.
+      Reports and alerts pick a template with `notify.template`, and `rill.yaml` can set a default for each with `reports.notify.template` and `alerts.notify.template`.
+
+      Copy keys (`subject`, `title`, `body`, `buttons`, `footer` and `slack`) are Go templates resolved for each recipient when a notification is sent.
+      They can use these variables:
+
+      | Variable | In | Value |
+      |---|---|---|
+      | `.report.name` | Reports | The report's title |
+      | `.report.type` | Reports | `export`, `pdf` or `ai` |
+      | `.report.format`, `.report.attached` | Reports | `CSV`, `Excel`, `Parquet` or `PDF`; whether the file is attached |
+      | `.alert.name` | Alerts | The alert's name |
+      | `.alert.triggered`, `.alert.recovered`, `.alert.failed` | Alerts | Which notification this is |
+      | `.alert.ai` | Alerts | True for AI alerts |
+      | `.dashboard.name` | Both | Display name of the dashboard the notification opens |
+      | `.run_date`, `.run_time` | Both | The run date, such as "December 1, 2026", and the run time for `date`, in the report's or alert's time zone |
+      | `.message` | Both | Reserved for a note from the person who scheduled the report or alert; empty for now |
+      | `.channel` | Both | `email`, since Slack posts don't use templates yet |
+      | `.recipient.email`, `.recipient.name` | Both | The recipient, for emails; the name isn't filled in yet |
+      | `.owner.name`, `.owner.email` | Both | Who created the report or alert; not filled in yet |
+      | `.project.name` | Both | The project's display name |
+
+      Copy can use the functions `date`, `upper`, `lower`, `title`, `trunc`, `default`, `trim`, `replace` and `contains`, and Go's built-in template functions such as `if`, `eq` and `printf`.
+      Unknown variables, project variables (`.env`) and the full template data (`.`) are errors.
+      `body` and `footer` support a Markdown subset: `**bold**`, `_italics_`, `[links](https://example.com)`, paragraphs, line breaks and `- ` bullet lists.
+
+      A template with errors keeps sending with its last valid version until the errors are fixed.
+    examples:
+      - # Example: client-facing template for reports and alerts
+        type: notification_template
+        display_name: Acme Media
+        description: Client-facing design
+        sender:
+          from_name: Acme Analytics
+          reply_to: support@acme.com
+        brand:
+          logo: public/acme-logo.png
+          logo_alt: Acme Media
+          logo_link: https://acme.com
+          theme: acme
+          colors:
+            header: "#0F766E"
+          footer: |
+            Acme Media · 500 Market St, San Francisco, CA
+            [Privacy](https://acme.com/privacy) · [Support](mailto:support@acme.com)
+        report:
+          subject: "{{ .report.name }} · {{ .run_date }}"
+          body: |
+            Your **{{ .report.name }}** report for {{ .run_date }} is ready.
+          buttons:
+            open: View in Acme Analytics
+            download: Download {{ .report.format }}
+        alert:
+          subject: "{{ if .alert.recovered }}Resolved: {{ end }}{{ .alert.name }}"
+          buttons:
+            open: Investigate in Acme Analytics
+      - # Example: plain template for internal alerts
+        type: notification_template
+        display_name: Acme Media, internal
+        applies_to: [alerts]
+        brand:
+          theme: acme
+        alert:
+          subject: '[{{ if .alert.recovered }}Resolved{{ else if .alert.failed }}Error{{ else }}Alert{{ end }}] {{ .alert.name }}'
+    allOf:
+      - title: Properties
+        type: object
+        properties:
+          type:
+            type: string
+            const: notification_template
+            description: Refers to the resource type and must be `notification_template`
+          display_name:
+            type: string
+            description: Name of the template shown in the report and alert dialogs. Defaults to a name derived from the file name.
+          description:
+            type: string
+            description: Description shown in the report and alert dialogs.
+          applies_to:
+            type: array
+            description: Kinds of notifications the template can be used for. Defaults to both.
+            items:
+              type: string
+              enum: [reports, alerts]
+          sender:
+            type: object
+            description: Sender of the emails.
+            properties:
+              connector:
+                type: string
+                description: Reserved for choosing an SMTP connector per template. Not used yet; emails are sent through the `email_connector` set in rill.yaml, or else from Rill's address.
+              from_name:
+                type: string
+                description: Sender name of the emails.
+              reply_to:
+                type: string
+                description: Address that replies go to.
+            additionalProperties: false
+          brand:
+            type: object
+            description: Design of the emails. Slack posts don't use it.
+            properties:
+              logo:
+                type: string
+                description: Logo shown in the email header, as a PNG, JPG or GIF project file of at most 200 KB (embedded in the email), or an https:// URL. It's shown at most 160 × 48 px; supply it at twice that size for sharp screens.
+              logo_alt:
+                type: string
+                description: Alt text of the logo, shown by email clients that block images.
+              logo_link:
+                type: string
+                description: Link opened by clicking the logo.
+              theme:
+                type: string
+                description: Name of a theme whose primary color styles buttons, links and tables.
+              colors:
+                type: object
+                description: Hex colors, such as `"#0F766E"`. They override the theme.
+                properties:
+                  primary:
+                    type: string
+                    description: Color of buttons, links and table headers.
+                  header:
+                    type: string
+                    description: Background color behind the logo.
+                  background:
+                    type: string
+                    description: Background color of the email.
+                  text:
+                    type: string
+                    description: Color of the text.
+                additionalProperties: false
+              footer:
+                type: string
+                description: Footer in the Markdown subset, such as your company's legal name, postal address and support contact. At most 1,000 characters. An unsubscribe line is always added below it.
+            additionalProperties: false
+          report:
+            type: object
+            description: Copy for report emails. Keys you leave out use Rill's standard copy.
+            properties:
+              subject:
+                type: string
+                description: Subject line of report emails. Plain text; the rendered subject is cut at 150 characters (aim for 60).
+              title:
+                type: string
+                description: Heading of report emails. Plain text. Defaults to the report's name.
+              body:
+                type: string
+                description: Body text of report emails, in the Markdown subset. At most 4,000 characters. Defaults to Rill's standard copy.
+              buttons:
+                type: object
+                description: Labels of the buttons. Plain text; at most 40 characters are shown.
+                properties:
+                  open:
+                    type: string
+                    description: Label of the button that opens the report's dashboard.
+                  download:
+                    type: string
+                    description: Label of the button that downloads the report's file.
+                additionalProperties: false
+            additionalProperties: false
+          alert:
+            type: object
+            description: Copy for alert emails, for every state (triggered, recovered and error). Keys you leave out use Rill's standard copy.
+            properties:
+              subject:
+                type: string
+                description: Subject line of alert emails. Plain text; the rendered subject is cut at 150 characters (aim for 60).
+              title:
+                type: string
+                description: Heading of alert emails. Plain text. Defaults to the alert's name.
+              body:
+                type: string
+                description: Body text of alert emails, in the Markdown subset. At most 4,000 characters. Defaults to Rill's standard copy.
+              buttons:
+                type: object
+                description: Labels of the buttons. Plain text; at most 40 characters are shown.
+                properties:
+                  open:
+                    type: string
+                    description: Label of the button that opens the alert's dashboard.
+                additionalProperties: false
+            additionalProperties: false
+          slack:
+            type: object
+            description: Reserved for the wording of Slack posts. Not used yet; Slack posts keep Rill's standard format.
+            properties:
+              username:
+                type: string
+                description: Name of the poster. Needs the Slack app's `chat:write.customize` scope.
+              icon_url:
+                type: string
+                description: Icon of the poster, as an https:// URL. Needs the Slack app's `chat:write.customize` scope.
+              subject:
+                type: string
+                description: First line of Slack posts.
+              body:
+                type: string
+                description: Text of Slack posts.
+            additionalProperties: false
+          allow_message:
+            type: boolean
+            description: Reserved for whether people who schedule a report or alert with the template can add a message. Not used yet. Defaults to `true`.
+        required:
+          - type
+      - $ref: '#/definitions/common_properties'
+
   # Components
   components:
     type: object
@@ -4089,6 +4399,10 @@ definitions:
         items:
           $ref: '#/definitions/table_field_entry'
         description: Dimensions pivoted into column groups. They span their measure columns, so they take only `name` and `label`; set widths on the measures.
+      measures_on:
+        type: string
+        enum: ["columns", "rows"]
+        description: Where the measures go. "columns" (default) gives every measure a column under each column value; "rows" makes every measure a row, listed under each row of the last row dimension, with the totals column showing the row's total of that measure. A pivot with measures on rows has no totals row.
       time_column_order:
         type: string
         enum: ["asc", "desc"]
@@ -4998,6 +5312,35 @@ definitions:
       - - Which campaigns drove the biggest change in impressions this week?
         - label: CTR outliers
           prompt: Which publishers have a click-through rate far above or below the average?
+  ai_effort_properties:
+    type: string
+    description: "Default effort: how much the model reasons before answering. One of `none`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`, depending on what the model supports. A model that lists `efforts` defaults to this effort if it is in its list, and to its first listed effort otherwise, even without this property. A model without `efforts` uses this effort only if it is the default model. When no effort applies, none is sent and the provider's default applies, except that Gemini connectors think at `low`."
+    enum: [none, minimal, low, medium, high, xhigh, max]
+  ai_models_properties:
+    type: array
+    description: "Models people can choose from in AI chat. Each entry is a model ID, or an object with an `id`, an optional display `name` and the `efforts` people can choose for the model. Only models that list `efforts` get an effort picker. If set, `model` must be one of them; if `model` is not set, the first one is the default. If not set, only `model` is offered."
+    items:
+      oneOf:
+        - type: string
+          description: The model ID.
+        - type: object
+          description: A model with a display name and effort levels.
+          properties:
+            id:
+              type: string
+              description: The model ID.
+            name:
+              type: string
+              description: Name shown in AI chat. Defaults to the model ID.
+            efforts:
+              type: array
+              description: Effort levels people can choose for the model, in the order shown in AI chat. The default is the connector's `effort` if listed, else the first one.
+              items:
+                type: string
+                enum: [none, minimal, low, medium, high, xhigh, max]
+          required:
+            - id
+          additionalProperties: false
   explore_time_range_properties:
     oneOf:
       - type: string
@@ -5031,6 +5374,13 @@ definitions:
   notify_properties:
     type: object
     properties:
+      template:
+        type: string
+        description: Name of the [notification template](notification-templates.md) that sets the design and wording of the notifications. Defaults to `notify.template` under `reports` or `alerts` in `rill.yaml`, and otherwise to Rill's standard design.
+      message:
+        type: string
+        description: Reserved for a note shown in the notifications, such as why they're sent. Not shown yet. At most 1,000 characters.
+        maxLength: 1000
       email:
         type: object
         description: Send notifications via email.

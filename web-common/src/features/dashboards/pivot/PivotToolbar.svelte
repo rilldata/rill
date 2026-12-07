@@ -6,12 +6,17 @@
   import Button from "@rilldata/web-common/components/button/Button.svelte";
   import Checkbox from "@rilldata/web-common/components/forms/Checkbox.svelte";
   import Select from "@rilldata/web-common/components/forms/Select.svelte";
+  import Column from "@rilldata/web-common/components/icons/Column.svelte";
   import PivotPanel from "@rilldata/web-common/components/icons/PivotPanel.svelte";
+  import Row from "@rilldata/web-common/components/icons/Row.svelte";
   import {
     PIVOT_ROW_LIMIT_OPTIONS,
     pivotTimeColumnOrderOptions,
   } from "@rilldata/web-common/features/dashboards/pivot/pivot-constants";
-  import { splitPivotChips } from "@rilldata/web-common/features/dashboards/pivot/pivot-utils.ts";
+  import {
+    flattenPivotChips,
+    splitPivotChips,
+  } from "@rilldata/web-common/features/dashboards/pivot/pivot-utils.ts";
   import Spinner from "@rilldata/web-common/features/entity-management/Spinner.svelte";
   import { EntityStatus } from "@rilldata/web-common/features/entity-management/types";
   import { UnfoldHorizontal } from "lucide-svelte";
@@ -21,6 +26,7 @@
   import Tooltip from "../../../components/tooltip/Tooltip.svelte";
   import TooltipContent from "../../../components/tooltip/TooltipContent.svelte";
   import TableIcon from "../../canvas/icons/TableIcon.svelte";
+  import PivotExpandLevelMenu from "./PivotExpandLevelMenu.svelte";
   import {
     PivotChipType,
     type PivotChipData,
@@ -44,8 +50,13 @@
     totals: Pick<PivotState, "showTotalsColumn" | "showTotalsRow">,
   ) => void;
   export let setTotalsRowPosition: (position: PivotTotalsRowPosition) => void;
-  export let setTimeColumnOrder: (order: PivotTimeColumnOrder) => void;
+  export let setExpandLevel: (level: number) => void;
+  // Whether the expand level's row budget left loaded groups closed.
+  export let closedByBudget = false;
+  // Moves the measures between the columns and the rows (see pivot-row-levels.ts).
+  export let setMeasuresOnRows: (onRows: boolean) => void = () => {};
   export let collapseAll: () => void;
+  export let setTimeColumnOrder: (order: PivotTimeColumnOrder) => void;
   export let fitToWidth: () => void;
   export let canFitToWidth = true;
 
@@ -54,6 +65,8 @@
     columns,
     tableMode,
     expanded,
+    expandLevel = 0,
+    sorting,
     rowLimit,
     showTotalsColumn,
     showTotalsRow,
@@ -61,18 +74,25 @@
     timeColumnOrder = "asc",
   } = pivotState);
   $: splitColumns = splitPivotChips(columns);
+  $: splitRows = splitPivotChips(rows);
   $: isFlat = tableMode === "flat";
-  $: rowDimensionCount = isFlat ? splitColumns.dimension.length : rows.length;
+  $: measuresOnRows = !isFlat && splitRows.measure.length > 0;
+  $: rowDimensionCount = isFlat
+    ? splitColumns.dimension.length
+    : splitRows.dimension.length;
   $: colDimensionCount = isFlat ? 0 : splitColumns.dimension.length;
-  $: measureCount = splitColumns.measure.length;
-  $: canShowTotalRow = rowDimensionCount > 0 && measureCount > 0;
+  $: measureCount = splitColumns.measure.length + splitRows.measure.length;
+  // A grand total across measures is meaningless, so measures on rows have no
+  // totals row; their rows do get a totals column.
+  $: canShowTotalRow =
+    !measuresOnRows && rowDimensionCount > 0 && measureCount > 0;
   // The order applies to every time dimension pivoted into columns.
   $: hasTimeColumns =
     !isFlat &&
     splitColumns.dimension.some((chip) => chip.type === PivotChipType.Time);
   $: canShowTotalColumn =
     !isFlat &&
-    rowDimensionCount > 0 &&
+    (measuresOnRows || rowDimensionCount > 0) &&
     colDimensionCount > 0 &&
     measureCount > 0;
 
@@ -115,24 +135,22 @@
     if (newJoinState === tableMode) return;
 
     if (newJoinState === "flat") {
+      // A flat table has no measure axis: measures on rows become columns, and
+      // return to the rows when switching back
       lastNestState.set(rows);
-      setTableMode(
-        "flat",
-        [],
-        [...splitColumns.dimension, ...rows, ...splitColumns.measure],
-      );
+      setTableMode("flat", [], flattenPivotChips(rows, columns));
       return;
     }
 
     // Handle nest state
     const updatedRows = $lastNestState ?? splitColumns.dimension;
-    const rowDimensionIds = new Set(updatedRows.map((d) => d.id));
+    const rowIds = new Set(updatedRows.map((d) => d.id));
 
     setTableMode("nest", updatedRows, [
       ...($lastNestState
-        ? splitColumns.dimension.filter((d) => !rowDimensionIds.has(d.id))
+        ? splitColumns.dimension.filter((d) => !rowIds.has(d.id))
         : []),
-      ...splitColumns.measure,
+      ...splitColumns.measure.filter((m) => !rowIds.has(m.id)),
     ]);
   }
 
@@ -160,9 +178,12 @@
     </TooltipContent>
   </Tooltip>
 
-  <div class="flex items-center gap-x-1">
+  <!-- Controls wrap to a second line rather than squeeze their labels or run off the edge. -->
+  <div
+    class="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-1 whitespace-nowrap"
+  >
     <div
-      class="flex h-6 overflow-hidden rounded-sm border border-gray-200 bg-input pointer-events-auto"
+      class="flex h-6 shrink-0 overflow-hidden rounded-sm border border-gray-200 bg-input pointer-events-auto"
       role="group"
       aria-label={m.dashboard_table_mode()}
     >
@@ -204,10 +225,71 @@
       </Tooltip>
     </div>
 
+    {#if !isFlat && measureCount > 0}
+      <div class="flex items-center gap-x-2 pointer-events-auto">
+        <span class="text-fg-secondary pl-2">{m.dashboard_measures_on()}</span>
+        <div
+          class="flex h-6 overflow-hidden rounded-sm border border-gray-200 bg-input"
+          role="group"
+          aria-label={m.dashboard_measures_on()}
+        >
+          <Tooltip location="bottom" alignment="start" distance={8}>
+            <button
+              type="button"
+              class="pivot-mode-button"
+              class:selected={!measuresOnRows}
+              aria-pressed={!measuresOnRows}
+              onclick={(e) => {
+                setMeasuresOnRows(false);
+                blurCurrentTarget(e);
+              }}
+            >
+              <Column size="16px" />
+              <span>{m.dashboard_columns()}</span>
+            </button>
+            <TooltipContent slot="tooltip-content">
+              {m.dashboard_measures_on_columns_tooltip()}
+            </TooltipContent>
+          </Tooltip>
+          <Tooltip location="bottom" alignment="start" distance={8}>
+            <button
+              type="button"
+              class="pivot-mode-button border-l border-gray-200"
+              class:selected={measuresOnRows}
+              aria-pressed={measuresOnRows}
+              onclick={(e) => {
+                setMeasuresOnRows(true);
+                blurCurrentTarget(e);
+              }}
+            >
+              <Row size="16px" />
+              <span>{m.dashboard_rows()}</span>
+            </button>
+            <TooltipContent slot="tooltip-content">
+              {m.dashboard_measures_on_rows_tooltip()}
+            </TooltipContent>
+          </Tooltip>
+        </div>
+      </div>
+    {/if}
+
+    {#if !isFlat && rowDimensionCount > 1}
+      <PivotExpandLevelMenu
+        rows={splitRows.dimension}
+        {expandLevel}
+        {rowLimit}
+        {sorting}
+        hasMeasures={measureCount > 0}
+        measureRows={measuresOnRows ? splitRows.measure.length : 0}
+        {closedByBudget}
+        {setExpandLevel}
+      />
+    {/if}
+
     <Button
       type="toolbar"
       onClick={collapseAll}
-      disabled={Object.keys(expanded).length === 0}
+      disabled={!expandLevel && Object.keys(expanded).length === 0}
     >
       <Collapse size="16px" />
       {m.dashboard_collapse_all()}

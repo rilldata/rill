@@ -4098,6 +4098,10 @@ message ReportOptions {
   repeated string slack_users = 10;
   repeated string slack_channels = 11;
   repeated string slack_webhooks = 12;
+  // Name of the notification template for the report's emails; empty uses the project's default for reports.
+  string notification_template = 26;
+  // Message from the person who scheduled the report, shown in its notifications (at most 1,000 characters).
+  string notification_message = 27 [(validate.rules).string.max_len = 1000];
   string web_open_path = 15; // Annotation for the subpath of <UI host>/org/project to open for the report.
   string web_open_state = 14; // Annotation for the base64-encoded UI state to open for the report.
   string explore = 16; // either canvas or explore should be set
@@ -4142,6 +4146,10 @@ message AlertOptions {
   repeated string slack_users = 9;
   repeated string slack_channels = 10;
   repeated string slack_webhooks = 11;
+  // Name of the notification template for the alert's emails; empty uses the project's default for alerts.
+  string notification_template = 24;
+  // Message from the person who set up the alert, shown in its notifications (at most 1,000 characters).
+  string notification_message = 25 [(validate.rules).string.max_len = 1000];
   string web_open_path = 15; // Annotation for the subpath of <UI host>/org/project to open for the report.
   string web_open_state = 12; // Annotation for the base64-encoded UI state to open for the report.
 }

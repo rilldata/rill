@@ -329,6 +329,14 @@ const mapPivotDimensions: (
         value: ToProtoTimeGrainMap[dimension.id as V1TimeGrain],
       },
     };
+  } else if (dimension.type === PivotChipType.Measure) {
+    // A measure in the rows, which puts the measures on rows
+    return {
+      element: {
+        case: "pivotMeasure",
+        value: dimension.id,
+      },
+    };
   } else {
     throw new Error("Unsupported pivot dimension type");
   }

@@ -7,12 +7,34 @@ import {
   type V1ExportConditionalFormat,
 } from "@rilldata/web-common/runtime-client";
 import chroma from "chroma-js";
+import type { ColumnMeta } from "tanstack-table-8-svelte-5";
+import { getRowMeasure } from "./pivot-row-levels";
 import type {
   PivotDataRow,
   PivotFormatRule,
   PivotFormatRuleOperator,
   PivotMeasureFormatting,
 } from "./types";
+
+/**
+ * The measure whose conditional formatting may apply to a cell, or undefined
+ * when the cell is never formatted: the row-totals column and the comparison
+ * columns. A value column of the classic layout names its measure in the
+ * column meta; the value slot of a pivot with measures on rows takes it from
+ * the row. Callers check whether that measure has formatting configured.
+ */
+export function getFormattedMeasureForCell(
+  meta: ColumnMeta<PivotDataRow, unknown> | undefined,
+  rowData: PivotDataRow,
+): string | undefined {
+  if (!meta || meta.isRowTotal) return undefined;
+  if (meta.rowMeasureSuffix !== undefined) {
+    return meta.rowMeasureSuffix === "" ? getRowMeasure(rowData) : undefined;
+  }
+  return meta.conditionalFormat && meta.measureName
+    ? meta.measureName
+    : undefined;
+}
 
 /**
  * Conditional formatting color schemes available per measure. Theme-aware
@@ -94,28 +116,36 @@ export function computeMeasureDomains(
 /**
  * The color domains of the measures with a heatmap or data bar, by measure
  * name. `columns` lists the columns that show a formatted measure's values, by
- * accessor key; a measure's domain spans all of its columns. The leaf rows set
- * it, so the subtotals of expanded rows don't stretch the colors; when no leaf
- * row has a value, as when every nested row is collapsed, the parent rows do.
- * The loaded rows under collapsed rows count too. The pivot table and its Excel
- * export share it, so their colors match.
+ * accessor key; a measure's domain spans all of its columns. A column without
+ * a measure is a value column of a pivot with measures on rows, whose cells
+ * take the measure of their row. The leaf rows set the domain, so the
+ * subtotals of expanded rows don't stretch the colors; when no leaf row has a
+ * value, as when every nested row is collapsed, the parent rows do. The loaded
+ * rows under collapsed rows count too. The pivot table and its Excel export
+ * share it, so their colors match.
  */
 export function computePivotMeasureDomains(
   rows: PivotDataRow[] | undefined,
-  columns: { key: string; measureName: string }[],
+  columns: { key: string; measureName?: string }[],
   measureFormatting: Record<string, PivotMeasureFormatting> | undefined,
 ): Map<string, [number, number]> {
   // Rules don't depend on the domain, so only scales and bars need the scan.
-  const scaled = columns.filter(({ measureName }) => {
+  const isScaled = (measureName: string | undefined): measureName is string => {
+    if (measureName === undefined) return false;
     const mode = measureFormatting?.[measureName]?.mode;
     return mode !== undefined && mode !== "rules";
-  });
+  };
+  const scaled = columns.filter(
+    ({ measureName }) => measureName === undefined || isScaled(measureName),
+  );
   const leafValues: { measureName: string; value: number }[] = [];
   const parentValues: { measureName: string; value: number }[] = [];
   const visit = (rows: PivotDataRow[] | undefined) => {
     for (const row of rows ?? []) {
       const target = row.subRows?.length ? parentValues : leafValues;
-      for (const { key, measureName } of scaled) {
+      const rowMeasure = getRowMeasure(row);
+      for (const { key, measureName = rowMeasure } of scaled) {
+        if (!isScaled(measureName)) continue;
         const value = row[key];
         if (typeof value === "number") target.push({ measureName, value });
       }

@@ -26,6 +26,7 @@
   let proj = $derived(createAdminServiceGetProject(organization, project));
   let primaryBranch = $derived($proj.data?.project?.primaryBranch);
   let tags = $derived($proj.data?.project?.tags ?? []);
+  let permissions = $derived($proj.data?.projectPermissions);
   let hiddenTags = $derived(tags.slice(VISIBLE_TAGS));
 
   let hovering = $state(false);
@@ -67,7 +68,7 @@
   });
 
   let canEditProject = $derived(
-    !!$cloudEditingQuery.data && !!$proj.data?.projectPermissions?.manageDev,
+    !!$cloudEditingQuery.data && !!permissions?.manageDev,
   );
 
   $effect(() => {
@@ -96,6 +97,8 @@
           {project}
           bind:open={actionsOpen}
           canEdit={canEditProject}
+          canManage={!!permissions?.manageProject}
+          canShare={!!permissions?.manageProjectMembers}
           onEdit={() => (editProjectOpen = true)}
           onRename={() => (renameProjectOpen = true)}
           onDelete={() => (deleteProjectOpen = true)}

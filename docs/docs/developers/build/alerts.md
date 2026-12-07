@@ -164,6 +164,8 @@ notify:
       - data-team@example.com
 ```
 
+Emails come from Rill's address unless the project sends them through an [SMTP connector](/developers/build/connectors/services/smtp).
+
 ### Slack Notifications
 
 Before using Slack notifications, you must [configure the Slack integration](/developers/build/connectors/services/slack) for your project.
@@ -192,6 +194,18 @@ notify:
   slack:
     channels:
       - "#alerts"
+```
+
+### Email Design
+
+Alert emails use the project's default [notification template](/developers/build/notification-templates), set with `alerts.notify.template` in `rill.yaml`, or Rill's standard design. To pick a template for one alert, set `notify.template`:
+
+```yaml
+notify:
+  template: acme_internal
+  email:
+    recipients:
+      - ops@example.com
 ```
 
 ## Alert Behavior

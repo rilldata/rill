@@ -48,3 +48,28 @@ func TestDeleteAISession(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, msgs)
 }
+
+func TestAISessionModelChoice(t *testing.T) {
+	ctx := t.Context()
+	c := openTestConnection(t)
+	catalog, ok := c.AsCatalogStore("inst")
+	require.True(t, ok)
+	now := time.Now().UTC()
+
+	// A new session stores the chosen model and effort.
+	require.NoError(t, catalog.InsertAISession(ctx, &drivers.AISession{ID: "s1", InstanceID: "inst", OwnerID: "a", Model: "claude-sonnet-5-5", Effort: "medium", CreatedOn: now, UpdatedOn: now}))
+	s, err := catalog.FindAISession(ctx, "s1")
+	require.NoError(t, err)
+	require.Equal(t, "claude-sonnet-5-5", s.Model)
+	require.Equal(t, "medium", s.Effort)
+
+	// Updates change the choice, and listing returns it.
+	s.Model = "claude-opus-5-5"
+	s.Effort = "max"
+	require.NoError(t, catalog.UpdateAISession(ctx, s))
+	ss, err := catalog.FindAISessions(ctx, "a", "")
+	require.NoError(t, err)
+	require.Len(t, ss, 1)
+	require.Equal(t, "claude-opus-5-5", ss[0].Model)
+	require.Equal(t, "max", ss[0].Effort)
+}

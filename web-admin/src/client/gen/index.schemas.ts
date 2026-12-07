@@ -153,6 +153,10 @@ If set, it's replaced by the `user_email` of the embed's iframe, if the iframe w
   slackUsers?: string[];
   slackChannels?: string[];
   slackWebhooks?: string[];
+  /** Name of the notification template for the alert's emails; empty uses the project's default for alerts. */
+  notificationTemplate?: string;
+  /** Message from the person who set up the alert, shown in its notifications (at most 1,000 characters). */
+  notificationMessage?: string;
   /** Annotation for the subpath of <UI host>/org/project to open for the report. */
   webOpenPath?: string;
   /** Annotation for the base64-encoded UI state to open for the report. */
@@ -1484,6 +1488,10 @@ If set, it's replaced by the `user_email` of the embed's iframe, if the iframe w
   slackUsers?: string[];
   slackChannels?: string[];
   slackWebhooks?: string[];
+  /** Name of the notification template for the report's emails; empty uses the project's default for reports. */
+  notificationTemplate?: string;
+  /** Message from the person who scheduled the report, shown in its notifications (at most 1,000 characters). */
+  notificationMessage?: string;
   /** Annotation for the subpath of <UI host>/org/project to open for the report. */
   webOpenPath?: string;
   /** Annotation for the base64-encoded UI state to open for the report. */

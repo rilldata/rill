@@ -68,6 +68,9 @@ export function getNewReportInitialFormValues(
     // In an embed, only the creator's email gets an open link to the embedder's app.
     // The embed's `user_email` is used if set; otherwise the creator can enter it.
     embedOwnerEmail: showEmbedOwnerEmail ? (userEmail ?? "") : "",
+    // Empty uses the project's default template, which the template field selects when there is one.
+    notificationTemplate: "",
+    notificationMessage: "",
     ...extractRowsAndColumns(aggregationRequest),
   };
 }
@@ -120,6 +123,9 @@ export function getExistingReportInitialFormValues(
     embedOwnerEmail: showEmbedOwnerEmail
       ? (EmbedStore.isEmbedded() ? userEmail : "") || savedOwnerEmail
       : "",
+    // An edited report keeps its template and message, even if the project's default changes later.
+    notificationTemplate: reportSpec.notifyTemplate ?? "",
+    notificationMessage: reportSpec.notifyMessage ?? "",
     ...extractRowsAndColumns(aggregationRequest),
   };
 }
@@ -273,7 +279,7 @@ export function applyReportFiltersToParams(
 export function extractRowsAndColumns(
   aggregationRequest: V1MetricsViewAggregationRequest,
 ) {
-  const { rows, dimensionColumns, measureColumns } =
+  const { rows, dimensionColumns, measures, measuresOnRows } =
     splitDimensionsAndMeasuresAsRowsAndColumns(aggregationRequest);
 
   const rowFields = rows.map((dimension) =>
@@ -284,11 +290,19 @@ export function extractRowsAndColumns(
     getDimensionNameFromAggregationDimension(dimension),
   );
 
-  const columnsFromMeasures = measureColumns.map((measure) => measure.name!);
+  const measureFields = measures.map((measure) => measure.name!);
+
+  // With measures on rows the measures follow the row dimensions: they are the innermost row level of the pivot.
+  if (measuresOnRows) {
+    return {
+      rows: [...rowFields, ...measureFields],
+      columns: columnsFromDimensions,
+    };
+  }
 
   return {
     rows: rowFields,
-    columns: [...columnsFromDimensions, ...columnsFromMeasures],
+    columns: [...columnsFromDimensions, ...measureFields],
   };
 }
 

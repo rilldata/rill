@@ -153,7 +153,8 @@ export type ConnectorCategory =
   | "objectStore"
   | "fileStore"
   | "warehouse"
-  | "ai";
+  | "ai"
+  | "email";
 
 export type ButtonLabels = {
   idle: string;

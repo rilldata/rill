@@ -14,6 +14,7 @@ import (
 	"github.com/rilldata/rill/admin/server/auth"
 	adminv1 "github.com/rilldata/rill/proto/gen/rill/admin/v1"
 	"github.com/rilldata/rill/runtime"
+	"github.com/rilldata/rill/runtime/drivers"
 	"github.com/rilldata/rill/runtime/pkg/fileutil"
 	"github.com/rilldata/rill/runtime/pkg/observability"
 	"go.opentelemetry.io/otel/attribute"
@@ -130,7 +131,7 @@ func (s *Server) CreatePersonalFile(ctx context.Context, req *adminv1.CreatePers
 		return nil, fmt.Errorf("failed to create personal file: %w", err)
 	}
 
-	err = s.admin.TriggerParserAndAwaitResource(ctx, depl, name, req.Kind)
+	err = s.admin.TriggerParserAndAwaitResource(ctx, depl, name, req.Kind, virtualPath)
 	if err != nil {
 		return nil, fmt.Errorf("failed to trigger parser: %w", err)
 	}
@@ -175,7 +176,7 @@ func (s *Server) GetPersonalFile(ctx context.Context, req *adminv1.GetPersonalFi
 	}
 
 	return &adminv1.GetPersonalFileResponse{
-		Path: path.Join("__virtual__", virtualPath),
+		Path: path.Join(drivers.VirtualFilesDir, virtualPath),
 		Yaml: string(vf.Data),
 	}, nil
 }
@@ -243,7 +244,7 @@ func (s *Server) EditPersonalFile(ctx context.Context, req *adminv1.EditPersonal
 		return nil, fmt.Errorf("failed to create personal file: %w", err)
 	}
 
-	err = s.admin.TriggerParserAndAwaitResource(ctx, depl, req.Name, req.Kind)
+	err = s.admin.TriggerParserAndAwaitResource(ctx, depl, req.Name, req.Kind, virtualPath)
 	if err != nil {
 		return nil, fmt.Errorf("failed to trigger parser: %w", err)
 	}

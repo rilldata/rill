@@ -685,3 +685,89 @@ func TestCompleteUserAgent(t *testing.T) {
 	require.Equal(t, "rill/slack", res.Conversations[0].UserAgent)
 	require.Equal(t, "alice", res.Conversations[0].OwnerId)
 }
+
+func TestAIModelChoice(t *testing.T) {
+	rt, instanceID := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{
+		Files: map[string]string{
+			"rill.yaml": "ai_connector: llm",
+			"connectors/llm.yaml": `
+type: connector
+driver: mock_ai
+model: fast
+effort: low
+models:
+  - fast
+  - id: deep
+    name: Deep
+    efforts: [low, high]
+`,
+		},
+	})
+	srv, err := server.NewServer(context.Background(), &server.Options{}, rt, zap.NewNop(), ratelimit.NewNoop(), activity.NewNoopClient())
+	require.NoError(t, err)
+	ctx := testCtx()
+
+	// The models and effort levels come from the AI connector.
+	// The default model has no effort setting, but sends the connector's effort.
+	models, err := srv.ListAIModels(ctx, &runtimev1.ListAIModelsRequest{InstanceId: instanceID})
+	require.NoError(t, err)
+	require.Equal(t, "fast", models.DefaultModel)
+	require.Len(t, models.Models, 2)
+	require.True(t, proto.Equal(&runtimev1.AIModel{Id: "fast", DisplayName: "fast", DefaultEffort: "low"}, models.Models[0]))
+	require.True(t, proto.Equal(&runtimev1.AIModel{Id: "deep", DisplayName: "Deep", Efforts: []string{"low", "high"}, DefaultEffort: "low"}, models.Models[1]))
+
+	complete := func(conversationID, model, effort string) string {
+		res, err := srv.Complete(ctx, &runtimev1.CompleteRequest{
+			InstanceId:     instanceID,
+			ConversationId: conversationID,
+			Prompt:         "Hello",
+			Agent:          ai.AnalystAgentName,
+			Model:          model,
+			Effort:         effort,
+		})
+		require.NoError(t, err)
+		return res.ConversationId
+	}
+	requireChoice := func(id, model, effort string) {
+		res, err := srv.GetConversation(ctx, &runtimev1.GetConversationRequest{InstanceId: instanceID, ConversationId: id})
+		require.NoError(t, err)
+		require.Equal(t, model, res.Conversation.Model)
+		require.Equal(t, effort, res.Conversation.Effort)
+	}
+
+	// A chosen model and effort are stored on the conversation, and later messages without a choice keep it.
+	id := complete("", "deep", "high")
+	requireChoice(id, "deep", "high")
+	complete(id, "", "")
+	requireChoice(id, "deep", "high")
+
+	// Choosing a model without an effort resets the effort to the model's default; choosing only an effort keeps the model.
+	complete(id, "deep", "")
+	requireChoice(id, "deep", "low")
+	complete(id, "", "high")
+	requireChoice(id, "deep", "high")
+
+	// A model or effort the connector doesn't offer falls back to its defaults, so a stale choice never fails the request.
+	complete(id, "deep", "extreme")
+	requireChoice(id, "deep", "low")
+	complete(id, "other", "high")
+	requireChoice(id, "fast", "low")
+
+	// An AI connector that doesn't offer a choice lists no models and ignores a choice.
+	rt2, instanceID2 := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{
+		Files: map[string]string{
+			"rill.yaml":           "ai_connector: llm",
+			"connectors/llm.yaml": "type: connector\ndriver: mock_ai\n",
+		},
+	})
+	srv2, err := server.NewServer(context.Background(), &server.Options{}, rt2, zap.NewNop(), ratelimit.NewNoop(), activity.NewNoopClient())
+	require.NoError(t, err)
+	models, err = srv2.ListAIModels(ctx, &runtimev1.ListAIModelsRequest{InstanceId: instanceID2})
+	require.NoError(t, err)
+	require.Empty(t, models.Models)
+	res, err := srv2.Complete(ctx, &runtimev1.CompleteRequest{InstanceId: instanceID2, Prompt: "Hello", Agent: ai.AnalystAgentName, Model: "fast"})
+	require.NoError(t, err)
+	conv, err := srv2.GetConversation(ctx, &runtimev1.GetConversationRequest{InstanceId: instanceID2, ConversationId: res.ConversationId})
+	require.NoError(t, err)
+	require.Empty(t, conv.Conversation.Model)
+}
