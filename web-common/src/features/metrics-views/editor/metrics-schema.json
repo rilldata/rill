@@ -627,8 +627,8 @@
                 "format_preset": {},
                 "format_d3": {},
                 "format_d3_locale": {},
-                "lower_is_better": {},
-                "valid_percent_of_total": {}
+                "lower_is_better": { "const": true },
+                "valid_percent_of_total": { "const": true }
               },
               "required": ["name"],
               "additionalProperties": false

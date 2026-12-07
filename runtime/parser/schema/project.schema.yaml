@@ -2689,9 +2689,11 @@ definitions:
                     description: Replaces the measure's d3 locale. The measure must have a `format_d3`, set by the parent or by the override
                   lower_is_better:
                     type: boolean
+                    const: true
                     description: Set to `true` to mark decreases in the measure as favorable
                   valid_percent_of_total:
                     type: boolean
+                    const: true
                     description: Set to `true` to render percent-of-total values for the measure
                 required:
                   - name
