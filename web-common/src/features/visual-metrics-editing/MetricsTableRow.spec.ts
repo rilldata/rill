@@ -5,7 +5,7 @@ import { YAMLDimension, YAMLMeasure } from "./lib";
 import MetricsTableRow from "./MetricsTableRow.svelte";
 
 function yamlMap(yaml: string) {
-  return parseDocument(yaml).contents as YAMLMap<string, string>;
+  return parseDocument<YAMLMap<string, string>>(yaml).contents ?? undefined;
 }
 
 function expressionCell(item: YAMLDimension | YAMLMeasure) {
