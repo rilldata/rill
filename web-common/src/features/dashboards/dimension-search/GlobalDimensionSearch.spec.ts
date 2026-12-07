@@ -21,6 +21,22 @@ describe("Global dimension search shortcut", () => {
     expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument();
   });
 
+  it("returns focus to the collapsed magnifier after activating Close", async () => {
+    render(GlobalDimensionSearch);
+    render(DashboardShortcuts, { view: "explore" });
+    const help = screen.getByRole("button", { name: /keyboard shortcuts/i });
+    await fireEvent.keyDown(help, { key: "g" });
+
+    const close = screen.getByRole("button", { name: "Close" });
+    close.focus();
+    // The browser dispatches a click with detail 0 for keyboard activation.
+    await fireEvent.click(close, { detail: 0 });
+
+    expect(
+      screen.getByRole("button", { name: "Open Global Dimension Search" }),
+    ).toHaveFocus();
+  });
+
   it("reopens and focuses search during its closing transition", async () => {
     render(GlobalDimensionSearch);
     render(DashboardShortcuts, { view: "pivot" });

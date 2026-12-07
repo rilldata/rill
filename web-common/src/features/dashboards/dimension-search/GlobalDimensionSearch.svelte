@@ -14,6 +14,7 @@
       DashboardShortcutAction.OpenGlobalDimensionSearch,
   };
 
+  let searchContainer: HTMLDivElement;
   let searchField: HTMLDivElement;
   let searchBarOpen = false;
   let searchText = "";
@@ -28,6 +29,18 @@
     searchBarOpen = false;
   }
 
+  async function closeSearch() {
+    reset();
+    await tick();
+    if (!searchBarOpen) {
+      searchContainer
+        ?.querySelector<HTMLButtonElement>(
+          ":scope > button[data-dashboard-shortcut]",
+        )
+        ?.focus();
+    }
+  }
+
   let submittedSearchText = "";
   let searchResultsOpen = false;
   function onSubmit() {
@@ -36,7 +49,7 @@
   }
 </script>
 
-<div class="relative flex flex-row">
+<div bind:this={searchContainer} class="relative flex flex-row">
   {#if searchBarOpen}
     <div
       bind:this={searchField}
@@ -57,7 +70,7 @@
         type="button"
         class="text-fg-secondary"
         aria-label={m.common_close()}
-        onclick={reset}
+        onclick={closeSearch}
       >
         <Cancel size="16px" />
       </button>
