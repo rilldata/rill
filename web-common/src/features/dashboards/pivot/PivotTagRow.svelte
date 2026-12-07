@@ -371,18 +371,9 @@
     @apply bg-popover-accent;
   }
 
-  [data-pivot-tag]:focus-visible {
-    @apply outline-none underline decoration-2 underline-offset-2;
-  }
-
+  [data-pivot-tag]:focus-visible,
   .tag-row button:focus-visible {
-    @apply relative outline-none;
-  }
-
-  .tag-row button:focus-visible::after {
-    content: "";
-    @apply absolute bottom-0 left-1/2 h-0.5 w-2 -translate-x-1/2 rounded-full;
-    background-color: currentColor;
+    @apply rounded-sm outline-none ring-1 ring-primary-400;
   }
 
   .tag-row:active {

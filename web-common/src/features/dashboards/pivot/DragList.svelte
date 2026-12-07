@@ -597,21 +597,19 @@
     @apply flex;
   }
 
-  .item-wrapper.aligned .drag-item :global(button:focus-visible) {
-    @apply outline-none underline decoration-2 underline-offset-2;
+  .item-wrapper.aligned .drag-item :global(.chip:has(> button:focus-visible)) {
+    @apply ring-1 ring-inset ring-primary-400;
   }
 
-  .icon-wrapper {
-    @apply relative inline-flex items-center justify-center cursor-pointer p-0.5;
-  }
-
-  .icon-wrapper:focus-visible {
+  .item-wrapper.aligned .drag-item :global(.chip > button:focus-visible) {
     @apply outline-none;
   }
 
-  .icon-wrapper:focus-visible::after {
-    content: "";
-    @apply absolute bottom-0 left-1/2 h-0.5 w-2 -translate-x-1/2 rounded-full;
-    background-color: currentColor;
+  .icon-wrapper {
+    @apply inline-flex items-center justify-center cursor-pointer rounded-sm p-0.5;
+  }
+
+  .icon-wrapper:focus-visible {
+    @apply outline-none ring-1 ring-primary-400;
   }
 </style>
