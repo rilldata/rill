@@ -597,28 +597,21 @@
     @apply flex;
   }
 
-  .item-wrapper.aligned:has(:global(:focus-visible)) {
-    @apply rounded-md;
-    background-color: color-mix(
-      in oklab,
-      var(--popover-accent),
-      var(--fg-primary) 12%
-    );
-  }
-
   .item-wrapper.aligned .drag-item :global(button:focus-visible) {
-    @apply outline-none;
+    @apply outline-none underline decoration-2 underline-offset-2;
   }
 
   .icon-wrapper {
-    @apply inline-flex items-center justify-center cursor-pointer rounded-sm p-0.5;
+    @apply relative inline-flex items-center justify-center cursor-pointer p-0.5;
   }
 
   .icon-wrapper:focus-visible {
-    @apply bg-fg-primary text-fg-inverse outline-none;
+    @apply outline-none;
   }
 
-  .icon-wrapper:focus-visible :global(svg path[fill="#6B7280"]) {
-    fill: currentColor;
+  .icon-wrapper:focus-visible::after {
+    content: "";
+    @apply absolute bottom-0 left-1/2 h-0.5 w-2 -translate-x-1/2 rounded-full;
+    background-color: currentColor;
   }
 </style>

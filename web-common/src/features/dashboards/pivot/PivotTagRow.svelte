@@ -209,7 +209,7 @@
           onclick={(event) => {
             if (event.detail === 0) onSelect();
           }}
-          class="truncate flex-1 min-w-0 text-left text-fg-primary focus-visible:outline-none"
+          class="truncate flex-1 min-w-0 text-left text-fg-primary"
           use:detectOverflow={(v) => (isTruncated = v)}
         >
           {tag.name}
@@ -366,24 +366,23 @@
     @apply hover:bg-surface-hover;
   }
 
-  .tag-row.selected {
+  .tag-row.selected,
+  .tag-row.selected:hover {
     @apply bg-popover-accent;
   }
 
-  .tag-row:has(:global(:focus-visible)) {
-    background-color: color-mix(
-      in oklab,
-      var(--popover-accent),
-      var(--fg-primary) 12%
-    );
+  [data-pivot-tag]:focus-visible {
+    @apply outline-none underline decoration-2 underline-offset-2;
   }
 
   .tag-row button:focus-visible {
-    @apply bg-fg-primary text-fg-inverse outline-none;
+    @apply relative outline-none;
   }
 
-  .tag-row button:focus-visible :global(svg path[fill="#6B7280"]) {
-    fill: currentColor;
+  .tag-row button:focus-visible::after {
+    content: "";
+    @apply absolute bottom-0 left-1/2 h-0.5 w-2 -translate-x-1/2 rounded-full;
+    background-color: currentColor;
   }
 
   .tag-row:active {
