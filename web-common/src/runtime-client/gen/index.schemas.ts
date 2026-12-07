@@ -240,6 +240,8 @@ export interface V1AlertExecution {
   adhoc?: boolean;
   result?: V1AssertionResult;
   sentNotifications?: boolean;
+  /** Result of sending the alert's notifications through each of its channels, if it sent any. */
+  deliveries?: V1NotificationDelivery[];
   executionTime?: string;
   startedOn?: string;
   finishedOn?: string;
@@ -1936,6 +1938,23 @@ export interface V1ModelTest {
 
 export type V1NotifierProperties = { [key: string]: unknown };
 
+/**
+ * NotificationDelivery is the result of sending a report's or alert's notifications through one channel.
+ */
+export interface V1NotificationDelivery {
+  /** Channel the notifications were sent through: "email" or "slack". */
+  channel?: string;
+  /** Connector the notifications were sent through.
+For emails, it's the SMTP connector (empty when they were sent with Rill's sender). */
+  connector?: string;
+  /** Number of recipients the notifications were for. Only set for emails. */
+  recipientCount?: number;
+  /** Number of recipients the notifications were sent to. Only set for emails. */
+  sentCount?: number;
+  /** Error that stopped the notifications from being sent through the channel. Empty if they were sent. */
+  errorMessage?: string;
+}
+
 export interface V1NotificationTemplate {
   spec?: V1NotificationTemplateSpec;
   state?: V1NotificationTemplateState;
@@ -2205,6 +2224,8 @@ export interface V1Report {
 export interface V1ReportExecution {
   adhoc?: boolean;
   errorMessage?: string;
+  /** Result of sending the report through each of its channels. */
+  deliveries?: V1NotificationDelivery[];
   reportTime?: string;
   startedOn?: string;
   finishedOn?: string;

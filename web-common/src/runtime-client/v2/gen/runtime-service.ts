@@ -103,6 +103,8 @@ import {
   RenderNotificationTemplateRequest,
   RenderNotificationTemplateResponse,
   RestoreGitCommitRequest,
+  SendTestEmailRequest,
+  SendTestEmailResponse,
   SendTestNotificationRequest,
   SendTestNotificationResponse,
   ShareConversationRequest,
@@ -3701,6 +3703,70 @@ export function createRuntimeServiceCreateTriggerMutation(
   Omit<PartialMessage<CreateTriggerRequest>, "instanceId">
 > {
   const mutationOptions = getRuntimeServiceCreateTriggerMutationOptions(
+    client,
+    options,
+  );
+  return createMutation(mutationOptions, queryClient);
+}
+
+/**
+ * Raw RPC call: RuntimeService.SendTestEmail
+ */
+export async function runtimeServiceSendTestEmail(
+  client: RuntimeClient,
+  request: Omit<PartialMessage<SendTestEmailRequest>, "instanceId">,
+  options?: { signal?: AbortSignal },
+): Promise<PartialMessage<SendTestEmailResponse>> {
+  const r = await client.runtimeService.sendTestEmail(
+    SendTestEmailRequest.fromJson(
+      stripUndefined({
+        instanceId: client.instanceId,
+        ...request,
+      }) as unknown as JsonValue,
+    ),
+    { signal: options?.signal },
+  );
+  return r.toJson({
+    emitDefaultValues: true,
+  }) as unknown as PartialMessage<SendTestEmailResponse>;
+}
+
+export function getRuntimeServiceSendTestEmailMutationOptions(
+  client: RuntimeClient,
+  options?: Partial<
+    CreateMutationOptions<
+      PartialMessage<SendTestEmailResponse>,
+      unknown,
+      Omit<PartialMessage<SendTestEmailRequest>, "instanceId">
+    >
+  >,
+): CreateMutationOptions<
+  PartialMessage<SendTestEmailResponse>,
+  unknown,
+  Omit<PartialMessage<SendTestEmailRequest>, "instanceId">
+> {
+  return {
+    mutationFn: (request) => runtimeServiceSendTestEmail(client, request),
+    ...options,
+  };
+}
+
+export function createRuntimeServiceSendTestEmailMutation(
+  client: RuntimeClient,
+  options?: Partial<
+    CreateMutationOptions<
+      PartialMessage<SendTestEmailResponse>,
+      unknown,
+      Omit<PartialMessage<SendTestEmailRequest>, "instanceId">
+    >
+  >,
+  queryClient?: QueryClient,
+): CreateMutationResult<
+  PartialMessage<SendTestEmailResponse>,
+  unknown,
+  Omit<PartialMessage<SendTestEmailRequest>, "instanceId">
+> {
+  const mutationOptions = getRuntimeServiceSendTestEmailMutationOptions(
     client,
     options,
   );

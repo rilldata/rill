@@ -9,6 +9,7 @@ import (
 	adminv1 "github.com/rilldata/rill/proto/gen/rill/admin/v1"
 	"github.com/rilldata/rill/runtime/drivers"
 	"github.com/rilldata/rill/runtime/pkg/activity"
+	"github.com/rilldata/rill/runtime/pkg/email"
 	"github.com/rilldata/rill/runtime/storage"
 	"go.uber.org/zap"
 )
@@ -251,6 +252,11 @@ func (l *localAdminService) AsModelManager(instanceID string) (drivers.ModelMana
 
 // AsMCP implements drivers.Handle.
 func (l *localAdminService) AsMCP() (drivers.MCPService, bool) {
+	return nil, false
+}
+
+// AsEmailSender implements drivers.Handle.
+func (l *localAdminService) AsEmailSender() (email.Sender, bool) {
 	return nil, false
 }
 

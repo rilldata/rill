@@ -2,6 +2,7 @@ package email
 
 import (
 	"bytes"
+	"context"
 	"embed"
 	"fmt"
 	"html/template"
@@ -29,6 +30,18 @@ func New(sender Sender) *Client {
 	return &Client{
 		Sender:    sender,
 		templates: template.Must(template.New("").Funcs(templateFuncs).ParseFS(templatesFS, "templates/gen/*.html")),
+	}
+}
+
+// WithSender returns a client that sends emails with the given sender instead of the client's own.
+// An SMTP sender stops sending when ctx is done, so a stalled server can't hold up a report or alert past its timeout.
+func (c *Client) WithSender(ctx context.Context, sender Sender) *Client {
+	if s, ok := sender.(*smtpSender); ok {
+		sender = &smtpSender{ctx: ctx, opts: s.opts}
+	}
+	return &Client{
+		Sender:    sender,
+		templates: c.templates,
 	}
 }
 

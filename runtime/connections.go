@@ -11,6 +11,7 @@ import (
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 	"github.com/rilldata/rill/runtime/drivers"
 	"github.com/rilldata/rill/runtime/parser"
+	"github.com/rilldata/rill/runtime/pkg/email"
 )
 
 var ErrAINotConfigured = fmt.Errorf("an AI service is not configured for this instance")
@@ -125,6 +126,34 @@ func (r *Runtime) AI(ctx context.Context, instanceID string) (drivers.AIService,
 	}
 
 	return ai, release, nil
+}
+
+// EmailClient resolves the email client that sends an instance's report and alert emails.
+// They're sent through the connector set with `email_connector` in rill.yaml, else with the runtime's own sender.
+// It also returns the name of the connector the client sends through, which is empty for the runtime's own sender.
+// It doesn't fall back to the runtime's sender when the connector can't be used,
+// since that would send the email from Rill's address instead of the project's.
+// The connector's sends stop when ctx is done.
+func (r *Runtime) EmailClient(ctx context.Context, instanceID string) (*email.Client, string, func(), error) {
+	inst, err := r.Instance(ctx, instanceID)
+	if err != nil {
+		return nil, "", nil, err
+	}
+	connector := inst.EmailConnector
+	if connector == "" {
+		return r.Email, "", func() {}, nil
+	}
+
+	handle, release, err := r.AcquireHandle(ctx, instanceID, connector)
+	if err != nil {
+		return nil, connector, nil, fmt.Errorf("failed to open email connector %q: %w", connector, err)
+	}
+	sender, ok := handle.AsEmailSender()
+	if !ok {
+		release()
+		return nil, connector, nil, fmt.Errorf("connector %q can't send emails: its driver is %q, not \"smtp\"", connector, handle.Driver())
+	}
+	return r.Email.WithSender(ctx, sender), connector, release, nil
 }
 
 // OLAP returns a handle for an OLAP data store.

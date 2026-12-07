@@ -164,6 +164,8 @@ notify:
       - data-team@example.com
 ```
 
+Emails come from Rill's address unless the project sends them through an [SMTP connector](/developers/build/connectors/services/smtp).
+
 ### Slack Notifications
 
 Before using Slack notifications, you must [configure the Slack integration](/developers/build/connectors/services/slack) for your project.

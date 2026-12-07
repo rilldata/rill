@@ -56,6 +56,7 @@ const (
 	RuntimeService_AnalyzeConnectors_FullMethodName          = "/rill.runtime.v1.RuntimeService/AnalyzeConnectors"
 	RuntimeService_GetConnectorOAuthConfig_FullMethodName    = "/rill.runtime.v1.RuntimeService/GetConnectorOAuthConfig"
 	RuntimeService_ListNotifierConnectors_FullMethodName     = "/rill.runtime.v1.RuntimeService/ListNotifierConnectors"
+	RuntimeService_SendTestEmail_FullMethodName              = "/rill.runtime.v1.RuntimeService/SendTestEmail"
 	RuntimeService_ListConversations_FullMethodName          = "/rill.runtime.v1.RuntimeService/ListConversations"
 	RuntimeService_GetConversation_FullMethodName            = "/rill.runtime.v1.RuntimeService/GetConversation"
 	RuntimeService_UpdateConversation_FullMethodName         = "/rill.runtime.v1.RuntimeService/UpdateConversation"
@@ -182,6 +183,10 @@ type RuntimeServiceClient interface {
 	// ListNotifierConnectors returns the names of all configured connectors that can be used as notifiers.
 	// This API is much faster than AnalyzeConnectors and can be called without admin-level permissions.
 	ListNotifierConnectors(ctx context.Context, in *ListNotifierConnectorsRequest, opts ...grpc.CallOption) (*ListNotifierConnectorsResponse, error)
+	// SendTestEmail sends a test email through an SMTP connector and checks the DMARC record of its From domain.
+	// It takes a connector of the project, or the properties of one that isn't saved yet, such as the values of the add-connector form.
+	// It never sends through Rill's own sender.
+	SendTestEmail(ctx context.Context, in *SendTestEmailRequest, opts ...grpc.CallOption) (*SendTestEmailResponse, error)
 	// ListConversations lists all AI chat conversations for an instance.
 	ListConversations(ctx context.Context, in *ListConversationsRequest, opts ...grpc.CallOption) (*ListConversationsResponse, error)
 	// GetConversation returns a specific AI chat conversation.
@@ -664,6 +669,16 @@ func (c *runtimeServiceClient) ListNotifierConnectors(ctx context.Context, in *L
 	return out, nil
 }
 
+func (c *runtimeServiceClient) SendTestEmail(ctx context.Context, in *SendTestEmailRequest, opts ...grpc.CallOption) (*SendTestEmailResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SendTestEmailResponse)
+	err := c.cc.Invoke(ctx, RuntimeService_SendTestEmail_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *runtimeServiceClient) ListConversations(ctx context.Context, in *ListConversationsRequest, opts ...grpc.CallOption) (*ListConversationsResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ListConversationsResponse)
@@ -1094,6 +1109,10 @@ type RuntimeServiceServer interface {
 	// ListNotifierConnectors returns the names of all configured connectors that can be used as notifiers.
 	// This API is much faster than AnalyzeConnectors and can be called without admin-level permissions.
 	ListNotifierConnectors(context.Context, *ListNotifierConnectorsRequest) (*ListNotifierConnectorsResponse, error)
+	// SendTestEmail sends a test email through an SMTP connector and checks the DMARC record of its From domain.
+	// It takes a connector of the project, or the properties of one that isn't saved yet, such as the values of the add-connector form.
+	// It never sends through Rill's own sender.
+	SendTestEmail(context.Context, *SendTestEmailRequest) (*SendTestEmailResponse, error)
 	// ListConversations lists all AI chat conversations for an instance.
 	ListConversations(context.Context, *ListConversationsRequest) (*ListConversationsResponse, error)
 	// GetConversation returns a specific AI chat conversation.
@@ -1289,6 +1308,9 @@ func (UnimplementedRuntimeServiceServer) GetConnectorOAuthConfig(context.Context
 }
 func (UnimplementedRuntimeServiceServer) ListNotifierConnectors(context.Context, *ListNotifierConnectorsRequest) (*ListNotifierConnectorsResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ListNotifierConnectors not implemented")
+}
+func (UnimplementedRuntimeServiceServer) SendTestEmail(context.Context, *SendTestEmailRequest) (*SendTestEmailResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method SendTestEmail not implemented")
 }
 func (UnimplementedRuntimeServiceServer) ListConversations(context.Context, *ListConversationsRequest) (*ListConversationsResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ListConversations not implemented")
@@ -2055,6 +2077,24 @@ func _RuntimeService_ListNotifierConnectors_Handler(srv interface{}, ctx context
 	return interceptor(ctx, in, info, handler)
 }
 
+func _RuntimeService_SendTestEmail_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SendTestEmailRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(RuntimeServiceServer).SendTestEmail(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: RuntimeService_SendTestEmail_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(RuntimeServiceServer).SendTestEmail(ctx, req.(*SendTestEmailRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _RuntimeService_ListConversations_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ListConversationsRequest)
 	if err := dec(in); err != nil {
@@ -2784,6 +2824,10 @@ var RuntimeService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListNotifierConnectors",
 			Handler:    _RuntimeService_ListNotifierConnectors_Handler,
+		},
+		{
+			MethodName: "SendTestEmail",
+			Handler:    _RuntimeService_SendTestEmail_Handler,
 		},
 		{
 			MethodName: "ListConversations",

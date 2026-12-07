@@ -988,54 +988,82 @@ func (r *AlertReconciler) popCurrentExecution(ctx context.Context, self *runtime
 			return err
 		}
 
+		// Notifications are sent through every channel, even if an earlier one failed.
+		// sent is true once a notification may have reached anyone.
+		sent := false
 		for _, notifier := range a.Spec.Notifiers {
+			var delivery *runtimev1.NotificationDelivery
+			var err error
 			switch notifier.Connector {
 			// TODO: transform email client to notifier
 			case "email":
 				recipients := pbutil.ToSliceString(notifier.Properties.AsMap()["recipients"])
-				for _, recipient := range recipients {
-					opts := &email.AlertStatus{
-						ToEmail:            recipient,
-						Template:           emails.template(recipient),
-						DisplayName:        msg.DisplayName,
-						ExecutionTime:      msg.ExecutionTime,
-						Status:             msg.Status,
-						IsRecover:          msg.IsRecover,
-						FailColumns:        msg.FailColumns,
-						FailRows:           msg.FailRows,
-						FailRowsTruncated:  msg.FailRowsTruncated,
-						Reason:             msg.Reason,
-						ExecutionError:     msg.ExecutionError,
-						Attachment:         attachment,
-						AttachmentTooLarge: attachmentTooLarge,
-					}
-
-					// Set recipient-specific URLs from admin metadata.
-					// If the admin service sent no links for this recipient, we leave the links blank (no clickthrough available).
-					if recipientURLs, ok := adminMeta.RecipientURLs[recipient]; ok && embedCreated {
-						if recipientURLs.EmbedOwner {
-							opts.OpenLink = embedLink
-						}
-						opts.UnsubscribeLink = recipientURLs.UnsubscribeURL
-					} else if ok {
-						// Use recipient-specific URLs (with magic token)
-						openLink, err := alertOpenLink(recipientURLs.OpenURL, executionTime, aiSessionID)
-						if err != nil {
-							return fmt.Errorf("failed to build recipient open url: %w", err)
-						}
-						opts.OpenLink = openLink
-						opts.EditLink = recipientURLs.EditURL
-						opts.UnsubscribeLink = recipientURLs.UnsubscribeURL
-					}
-
-					err := r.C.Runtime.Email.SendAlertStatus(opts)
+				delivery = &runtimev1.NotificationDelivery{Channel: "email", RecipientCount: uint32(len(recipients))}
+				err = func() error {
+					// Emails go through the project's email sender (see runtime.EmailClient), with no fallback to Rill's sender if it fails.
+					client, connector, release, err := r.C.Runtime.EmailClient(ctx, r.C.InstanceID)
+					delivery.Connector = connector
 					if err != nil {
-						notificationErr = fmt.Errorf("failed to send email to %q: %w", recipient, err)
-						break
+						return fmt.Errorf("failed to send email: %w", err)
 					}
-				}
+					defer release()
+
+					for _, recipient := range recipients {
+						// Stop when the check times out or is cancelled, instead of sending the remaining emails.
+						if err := ctx.Err(); err != nil {
+							return err
+						}
+
+						opts := &email.AlertStatus{
+							ToEmail:            recipient,
+							Template:           emails.template(recipient),
+							DisplayName:        msg.DisplayName,
+							ExecutionTime:      msg.ExecutionTime,
+							Status:             msg.Status,
+							IsRecover:          msg.IsRecover,
+							FailColumns:        msg.FailColumns,
+							FailRows:           msg.FailRows,
+							FailRowsTruncated:  msg.FailRowsTruncated,
+							Reason:             msg.Reason,
+							ExecutionError:     msg.ExecutionError,
+							Attachment:         attachment,
+							AttachmentTooLarge: attachmentTooLarge,
+						}
+
+						// Set recipient-specific URLs from admin metadata.
+						// If the admin service sent no links for this recipient, we leave the links blank (no clickthrough available).
+						if recipientURLs, ok := adminMeta.RecipientURLs[recipient]; ok && embedCreated {
+							if recipientURLs.EmbedOwner {
+								opts.OpenLink = embedLink
+							}
+							opts.UnsubscribeLink = recipientURLs.UnsubscribeURL
+						} else if ok {
+							// Use recipient-specific URLs (with magic token)
+							openLink, err := alertOpenLink(recipientURLs.OpenURL, executionTime, aiSessionID)
+							if err != nil {
+								return fmt.Errorf("failed to build recipient open url: %w", err)
+							}
+							opts.OpenLink = openLink
+							opts.EditLink = recipientURLs.EditURL
+							opts.UnsubscribeLink = recipientURLs.UnsubscribeURL
+						}
+
+						err := client.SendAlertStatus(opts)
+						if err != nil {
+							sent = sent || email.MaybeDelivered(err)
+							if connector != "" {
+								return fmt.Errorf("failed to send email to %q through %q: %w", recipient, connector, err)
+							}
+							return fmt.Errorf("failed to send email to %q: %w", recipient, err)
+						}
+						delivery.SentCount++
+						sent = true
+					}
+					return nil
+				}()
 			default:
-				err := func() (outErr error) {
+				delivery = &runtimev1.NotificationDelivery{Channel: notifier.Connector, Connector: notifier.Connector}
+				err = func() (outErr error) {
 					conn, release, err := r.C.Runtime.AcquireHandle(ctx, r.C.InstanceID, notifier.Connector)
 					if err != nil {
 						return err
@@ -1070,13 +1098,21 @@ func (r *AlertReconciler) popCurrentExecution(ctx context.Context, self *runtime
 					}()
 					err = n.SendAlertStatus(msg)
 					if err != nil {
-						notificationErr = fmt.Errorf("failed to send %s notification: %w", notifier.Connector, err)
+						return fmt.Errorf("failed to send %s notification: %w", notifier.Connector, err)
 					}
+					sent = true
 					return nil
 				}()
-				if err != nil {
+			}
+			current.Deliveries = append(current.Deliveries, delivery)
+			if err != nil {
+				// A check cancelled before anything was sent is discarded (see executeAll), so the next check sends the notifications.
+				// Otherwise the check is saved with the error, so the next check doesn't send them again.
+				if errors.Is(err, context.Canceled) && !sent {
 					return err
 				}
+				notificationErr = err
+				delivery.ErrorMessage = err.Error()
 			}
 		}
 		a.State.CurrentExecution.Result.Warnings = append(a.State.CurrentExecution.Result.Warnings, emails.warnings...)
