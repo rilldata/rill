@@ -543,6 +543,10 @@ func (p *securityEngine) resolveRules(claims *SecurityClaims, rules []*runtimev1
 	// Everyone can access a theme.
 	case ResourceKindTheme:
 		rules = append(rules, allowAccessRule)
+	// Everyone can access a notification template, since people who schedule reports and alerts pick one.
+	// This means templates must never contain secrets: copy can't read project variables.
+	case ResourceKindNotificationTemplate:
+		rules = append(rules, allowAccessRule)
 	// Everyone who can use AI features can access a skill, since skills are instructions served to the AI on their behalf.
 	// This means skills must never contain secrets: they are visible to viewers, not just editors.
 	case ResourceKindSkill:

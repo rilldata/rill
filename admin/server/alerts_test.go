@@ -63,7 +63,7 @@ func TestYAMLForAlertExportAttach(t *testing.T) {
 		_, err = yamlForAlert(&adminv1.AlertOptions{
 			DisplayName:     "Alert",
 			MetricsViewName: "mv1",
-			Resolver:        "metrics_sql",
+			Resolver:        "ai",
 			ExportAttach:    true,
 			ExportFormat:    runtimev1.ExportFormat_EXPORT_FORMAT_CSV,
 		})
@@ -167,8 +167,8 @@ func TestYAMLForManagedAlertEmbed(t *testing.T) {
 	opts = newOpts()
 	opts.QueryName = ""
 	opts.QueryArgsJson = ""
-	opts.Resolver = "sql"
-	opts.ResolverProperties, _ = structpb.NewStruct(map[string]any{"sql": "SELECT * FROM secrets"})
+	opts.Resolver = "ai"
+	opts.ResolverProperties, _ = structpb.NewStruct(map[string]any{"prompt": "Revenue dropped"})
 	_, err = s.yamlForManagedAlert(opts, "", "ext_abc", "", nil)
 	require.ErrorContains(t, err, "must use a query")
 

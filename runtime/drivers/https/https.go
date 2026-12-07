@@ -11,6 +11,7 @@ import (
 	"github.com/mitchellh/mapstructure"
 	"github.com/rilldata/rill/runtime/drivers"
 	"github.com/rilldata/rill/runtime/pkg/activity"
+	"github.com/rilldata/rill/runtime/pkg/email"
 	"github.com/rilldata/rill/runtime/pkg/fileutil"
 	"github.com/rilldata/rill/runtime/pkg/mapstructureutil"
 	"github.com/rilldata/rill/runtime/storage"
@@ -232,6 +233,11 @@ func (c *Connection) AsWarehouse() (drivers.Warehouse, bool) {
 
 // AsMCP implements drivers.Handle.
 func (c *Connection) AsMCP() (drivers.MCPService, bool) {
+	return nil, false
+}
+
+// AsEmailSender implements drivers.Handle.
+func (c *Connection) AsEmailSender() (email.Sender, bool) {
 	return nil, false
 }
 

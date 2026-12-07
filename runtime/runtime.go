@@ -223,6 +223,7 @@ func (r *Runtime) UpdateInstanceWithRillYAML(ctx context.Context, instanceID str
 		inst.AIInstructions = rillYAML.AIInstructions
 		inst.AIPrompts = prompts
 		inst.ProjectAIConnector = rillYAML.AIConnector
+		inst.EmailConnector = rillYAML.EmailConnector
 		inst.Theme = rillYAML.Theme
 		return restartController
 	})

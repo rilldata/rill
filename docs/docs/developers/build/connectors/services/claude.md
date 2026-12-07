@@ -47,7 +47,7 @@ For details on managing credentials across environments, see [Configure Local Cr
 
 ## Configuration Options
 
-For additional configuration options (model, temperature, token limits, etc.), see the [Claude connector reference](/reference/project-files/connectors#claude).
+For additional configuration options (model, temperature, token limits, etc.), see the [Claude connector reference](/reference/project-files/connectors#claude). To let people pick the model and effort in AI Chat, see [Models and Effort](/developers/build/ai-configuration#models-and-effort).
 
 ### Prompt caching
 
