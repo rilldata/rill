@@ -169,6 +169,15 @@ func TestImportOssieExitPolicy(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(out[:strings.LastIndex(out, "}")+1]), &rep))
 	require.True(t, rep.Failed)
 
+	// "--report -" prints the report alone on stdout, also together with --format json; the summary goes to stderr.
+	for _, args := range [][]string{{"--report", "-"}, {"--report", "-", "--format", "json"}} {
+		code, out = importDoc(template, args...)
+		require.Equal(t, 1, code, out)
+		rep.Failed = false
+		require.NoError(t, json.Unmarshal([]byte(out), &rep), out)
+		require.True(t, rep.Failed)
+	}
+
 	// A document with several models names them, and the CLI says how to select one.
 	code, out = importDoc("version: 0.1.1\nsemantic_model:\n  - name: a\n    datasets: [{name: x, source: x}]\n  - name: b\n    datasets: [{name: y, source: y}]\n")
 	require.Equal(t, 1, code, out)

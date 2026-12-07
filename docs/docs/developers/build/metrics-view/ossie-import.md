@@ -155,7 +155,7 @@ rill import ossie sales.ossie.yaml --check --report ossie-report.json
 | `--source-dialect` | Dialect of expressions labelled `ANSI_SQL`. |
 | `--timeseries` | Field to use as the time dimension. |
 | `--check` | Write nothing; fail if any generated file would change or be deleted. |
-| `--report` | Write the full report as JSON to a file (`-` for stdout). |
+| `--report` | Write the full report as JSON to a file (`-` for stdout, with the summary on stderr). |
 | `--strict` | Fail on any warning. |
 | `--allow` | Issue codes that never fail the import. |
 | `--on-conflict` | `fail` (default), `replace` or `skip` for existing files that the document did not generate. |

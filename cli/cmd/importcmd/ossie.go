@@ -106,7 +106,7 @@ func OssieCmd(ch *cmdutil.Helper) *cobra.Command {
 	flags.StringVar(&opts.sourceDialect, "source-dialect", "", "Dialect of expressions labelled ANSI_SQL, for producers that mislabel warehouse SQL (e.g. SNOWFLAKE)")
 	flags.StringVar(&opts.timeseries, "timeseries", "", "Field to use as the time dimension of every metrics view that has it")
 	flags.BoolVar(&opts.check, "check", false, "Write nothing; exit 1 if any generated file would change or be deleted")
-	flags.StringVar(&opts.report, "report", "", `Write the full issue report as JSON to this file ("-" for stdout)`)
+	flags.StringVar(&opts.report, "report", "", `Write the full issue report as JSON to this file ("-" for stdout, with the summary on stderr)`)
 	flags.BoolVar(&opts.strict, "strict", false, "Fail on any warning")
 	flags.StringSliceVar(&opts.allow, "allow", nil, "Issue codes that never fail the import (comma-separated)")
 	flags.StringVar(&opts.onConflict, "on-conflict", string(semanticimport.ConflictFail), "What to do with existing files that were not generated from this document: fail, replace or skip")
@@ -167,6 +167,11 @@ func runOssie(ctx context.Context, ch *cmdutil.Helper, file string, opts *ossieO
 	}
 	if ch.Printer.Format != printer.FormatHuman && ch.Printer.Format != printer.FormatJSON {
 		return usageError("--format %s is not supported; use human or json", ch.Printer.Format)
+	}
+	// "--report -" prints the report on stdout as --format json does, so the summary for people goes to stderr.
+	if opts.report == "-" {
+		ch.Printer.Format = printer.FormatJSON
+		ch.Printer.OverrideHumanOutput(os.Stderr)
 	}
 
 	projectDir, err := filepath.Abs(opts.project)
@@ -367,7 +372,8 @@ func runOssie(ctx context.Context, ch *cmdutil.Helper, file string, opts *ossieO
 	}
 	if ch.Printer.Format == printer.FormatJSON {
 		ch.Printer.PrintData(rep)
-	} else {
+	}
+	if ch.Printer.Format == printer.FormatHuman || opts.report == "-" {
 		printOssieReport(ch, rep, out, opts, allow)
 	}
 	if rep.Failed {
@@ -456,9 +462,9 @@ func fails(i *ossie.Issue, strict bool, allow map[ossie.Code]bool) bool {
 	return false
 }
 
-// writeReport writes the JSON report to file, or to stdout for "-".
+// writeReport writes the JSON report to file. The report for "-" is printed on stdout with the command's data instead.
 func writeReport(ch *cmdutil.Helper, file string, rep *ossieReport) error {
-	if file == "" {
+	if file == "" || file == "-" {
 		return nil
 	}
 	data, err := json.MarshalIndent(rep, "", "  ")
@@ -466,10 +472,6 @@ func writeReport(ch *cmdutil.Helper, file string, rep *ossieReport) error {
 		return err
 	}
 	data = append(data, '\n')
-	if file == "-" {
-		_, err = os.Stdout.Write(data)
-		return err
-	}
 	if err := os.WriteFile(file, data, 0o644); err != nil {
 		return fmt.Errorf("failed to write the report: %w", err)
 	}

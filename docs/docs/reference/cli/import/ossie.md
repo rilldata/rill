@@ -55,7 +55,7 @@ rill import ossie <file> [flags]
       --out string              Output directory, relative to the project (default: metrics/ossie/<model>)
       --prefix string           Prefix for the names of the generated metrics views
       --project string          Project directory (default ".")
-      --report string           Write the full issue report as JSON to this file ("-" for stdout)
+      --report string           Write the full issue report as JSON to this file ("-" for stdout, with the summary on stderr)
       --source-dialect string   Dialect of expressions labelled ANSI_SQL, for producers that mislabel warehouse SQL (e.g. SNOWFLAKE)
       --strict                  Fail on any warning
       --timeseries string       Field to use as the time dimension of every metrics view that has it
