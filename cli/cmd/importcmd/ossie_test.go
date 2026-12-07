@@ -180,6 +180,26 @@ func TestImportOssieExitPolicy(t *testing.T) {
 	require.Equal(t, 1, code, out)
 	require.Contains(t, out, "Ossie document shop.ossie.yaml")
 	require.Contains(t, out, "DOCUMENT_UNREADABLE")
+
+	// Metrics view names are unique across the project: when another file already defines one with a generated view's name,
+	// nothing is written and the CLI suggests a prefix, which makes the names unique.
+	code, out = importDoc(shopDocument)
+	require.Equal(t, 0, code, out)
+	generated := filepath.Join(project, "metrics", "ossie", "shop", "orders.yaml")
+	before, err := os.ReadFile(generated)
+	require.NoError(t, err)
+	require.NoError(t, os.MkdirAll(filepath.Join(project, "metrics", "legacy"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(project, "metrics", "legacy", "orders.yaml"), []byte("type: metrics_view\nmodel: orders\nmeasures:\n  - name: n\n    expression: COUNT(*)\n"), 0o644))
+	code, out = importDoc(shopDocument + "      - name: order_count\n        expression: {sql: COUNT(*)}\n")
+	require.Equal(t, 1, code, out)
+	require.Contains(t, out, `1 metrics view name is already used by another file ("orders" in metrics/legacy/orders.yaml); nothing was written (choose other names with --prefix)`)
+	data, err = os.ReadFile(generated)
+	require.NoError(t, err)
+	require.Equal(t, string(before), string(data))
+	code, out = importDoc(shopDocument, "--prefix", "shop_")
+	require.Equal(t, 0, code, out)
+	require.FileExists(t, filepath.Join(project, "metrics", "ossie", "shop", "shop_orders.yaml"))
+	require.NoFileExists(t, generated)
 }
 
 func TestImportOssieUsageErrors(t *testing.T) {

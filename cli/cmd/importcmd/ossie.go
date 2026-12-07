@@ -12,6 +12,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/rilldata/rill/cli/pkg/cmdutil"
@@ -217,11 +218,18 @@ func runOssie(ctx context.Context, ch *cmdutil.Helper, file string, opts *ossieO
 		return usageError("--report would overwrite the document; write the report to another file")
 	}
 
-	// Resolve the target engine's dialect from the connector's driver.
-	resolveDriver, olapConnector, err := connectorDrivers(ctx, projectDir)
+	// Parse the project offline: its connectors decide the target dialect, and its metrics views hold names the import may not reuse.
+	repo, instanceID, err := cmdutil.RepoForProjectPath(projectDir)
 	if err != nil {
 		return err
 	}
+	proj, err := parser.Parse(ctx, repo, instanceID, "dev", "duckdb", false)
+	if err != nil {
+		return fmt.Errorf("failed to parse the project: %w", err)
+	}
+
+	// Resolve the target engine's dialect from the connector's driver.
+	resolveDriver, olapConnector := connectorDrivers(proj)
 	target := opts.connector
 	if target == "" {
 		target = olapConnector
@@ -271,6 +279,7 @@ func runOssie(ctx context.Context, ch *cmdutil.Helper, file string, opts *ossieO
 	// Nothing is planned for an unreadable document, so its earlier output is left alone.
 	var out string
 	var conflicts, drift int
+	var taken []string
 	if m != nil {
 		out, err = outputDir(projectDir, opts.out, m.Name)
 		if err != nil {
@@ -293,6 +302,18 @@ func runOssie(ctx context.Context, ch *cmdutil.Helper, file string, opts *ossieO
 				return usageError("--report would overwrite %s, which the import writes; write the report to another file", c.Path)
 			}
 		}
+		// Metrics view names are unique across the project,
+		// so a generated view may not take the name of one defined in a file that the import does not write.
+		planned := make(map[string]bool, len(rep.Files))
+		for _, c := range rep.Files {
+			planned["/"+c.Path] = true
+		}
+		for _, mv := range m.MetricsViews {
+			r, ok := proj.Resources[parser.ResourceName{Kind: parser.ResourceKindMetricsView, Name: mv.Name}.Normalized()]
+			if ok && !slices.ContainsFunc(r.Paths, func(p string) bool { return planned[p] }) {
+				taken = append(taken, fmt.Sprintf("%q in %s", mv.Name, strings.TrimPrefix(r.Paths[0], "/")))
+			}
+		}
 		for _, c := range rep.Files {
 			if c.Action == semanticimport.ChangeConflict {
 				conflicts++
@@ -301,7 +322,7 @@ func runOssie(ctx context.Context, ch *cmdutil.Helper, file string, opts *ossieO
 				drift++
 			}
 		}
-		if !opts.check && conflicts == 0 {
+		if !opts.check && conflicts == 0 && len(taken) == 0 {
 			if err := semanticimport.Apply(projectDir, files, rep.Files); err != nil {
 				return err
 			}
@@ -332,6 +353,9 @@ func runOssie(ctx context.Context, ch *cmdutil.Helper, file string, opts *ossieO
 	}
 	if conflicts > 0 {
 		reasons = append(reasons, plural(conflicts, "file was", "files were")+" not generated from this document; nothing was written (see --on-conflict)")
+	}
+	if len(taken) > 0 {
+		reasons = append(reasons, fmt.Sprintf("%s already used by another file (%s); nothing was written (choose other names with --prefix)", plural(len(taken), "metrics view name is", "metrics view names are"), strings.Join(taken, ", ")))
 	}
 	if opts.check && drift > 0 {
 		reasons = append(reasons, plural(drift, "generated file differs", "generated files differ")+" from the project; run without --check to update")
@@ -369,17 +393,9 @@ func readDocument(file string) ([]byte, error) {
 	return data, nil
 }
 
-// connectorDrivers parses the project offline and returns a function that resolves a connector name to its driver, and the project's OLAP connector.
+// connectorDrivers returns a function that resolves a connector name to its driver in a parsed project, and the project's OLAP connector.
 // A name that the project does not define resolves to itself when it is a driver name, as in Rill projects.
-func connectorDrivers(ctx context.Context, projectDir string) (func(string) (string, bool), string, error) {
-	repo, instanceID, err := cmdutil.RepoForProjectPath(projectDir)
-	if err != nil {
-		return nil, "", err
-	}
-	p, err := parser.Parse(ctx, repo, instanceID, "dev", "duckdb", false)
-	if err != nil {
-		return nil, "", fmt.Errorf("failed to parse the project: %w", err)
-	}
+func connectorDrivers(p *parser.Parser) (func(string) (string, bool), string) {
 	// Connectors are declared in rill.yaml or in connector files; files take precedence, as in the runtime.
 	defined := make(map[string]string)
 	if p.RillYAML != nil {
@@ -405,7 +421,7 @@ func connectorDrivers(ctx context.Context, projectDir string) (func(string) (str
 		}
 		return "", false
 	}
-	return resolve, olap, nil
+	return resolve, olap
 }
 
 // outputDir returns the output directory relative to the project, with forward slashes.

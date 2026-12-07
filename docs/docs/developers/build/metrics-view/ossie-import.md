@@ -106,6 +106,8 @@ The output is deterministic, so unchanged definitions produce identical files.
 
 If a file that was not generated from the same document already exists at a generated path, the import writes nothing and fails.
 Use `--on-conflict replace` to overwrite such files, or `--on-conflict skip` to keep them.
+Metrics view names are unique across the project, so the import also writes nothing and fails when another file already defines a metrics view with a generated name.
+Use `--prefix` to give the generated metrics views other names.
 
 ## Review the report
 
@@ -126,7 +128,7 @@ Pass `--report report.json` to write every issue, the planned file changes and a
 | Code | Meaning |
 | --- | --- |
 | `0` | The import is clean. |
-| `1` | The document has errors; a warning lost or refused an element; a file conflicts; or, with `--check`, the generated files are out of date. Files are still written unless `--check` is set or a file conflicts. |
+| `1` | The document has errors; a warning lost or refused an element; a file or a metrics view name conflicts; or, with `--check`, the generated files are out of date. Files are still written unless `--check` is set or something conflicts. |
 | `2` | Usage error, such as an unknown flag, a missing document or an unknown connector. |
 
 Use `--allow` to accept known losses by issue code, and `--strict` to fail on any warning:
