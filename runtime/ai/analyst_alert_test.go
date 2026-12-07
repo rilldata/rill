@@ -133,7 +133,7 @@ metrics_view: orders
 `,
 		},
 	})
-	testruntime.RequireReconcileState(t, rt, instanceID, 3, 0, 0)
+	testruntime.RequireReconcileState(t, rt, instanceID, 4, 0, 0)
 
 	cases := []struct {
 		condition string

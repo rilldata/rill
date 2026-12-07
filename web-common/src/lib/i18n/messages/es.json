@@ -81,6 +81,7 @@
   "alert_form_ai_condition_description": "Describe en una frase cuándo debe activarse la alerta. En cada revisión, el analista de IA consulta los datos con tus permisos, decide si la condición se cumple y explica por qué.",
   "alert_form_ai_condition_placeholder": "Los ingresos cayeron de forma inusual respecto a las semanas anteriores",
   "alert_form_ai_condition_title": "Condición",
+  "alert_form_ai_condition_too_long": "Debe tener como máximo {max} caracteres",
   "alert_form_attach_rows": "Adjuntar las filas coincidentes a los correos",
   "alert_form_attach_rows_hint": "Los correos incluyen un archivo con las filas que activaron la alerta si ocupa 10 MB o menos.",
   "alert_form_attach_rows_warning": "Todas las filas coincidentes se exportan con tu acceso a los datos y se envían a todos los destinatarios, incluidas personas ajenas a este proyecto.",
