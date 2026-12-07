@@ -258,9 +258,13 @@ rows:
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	})
 
-	t.Run("answers 408 and gives the place back once an upload stalls, but not while it keeps arriving or once it has", func(t *testing.T) {
+	t.Run("answers 408 and gives the place back once an upload stalls or takes too long, but not while it keeps arriving or once it has", func(t *testing.T) {
 		srv.workbookExports.uploadIdleTimeout = 300 * time.Millisecond
-		defer func() { srv.workbookExports.uploadIdleTimeout = workbookUploadIdleTimeout }()
+		srv.workbookExports.uploadTimeout = 2500 * time.Millisecond
+		defer func() {
+			srv.workbookExports.uploadIdleTimeout = workbookUploadIdleTimeout
+			srv.workbookExports.uploadTimeout = workbookUploadTimeout
+		}()
 		// The deadline is set through the middlewares the route is served with, so it needs a real server.
 		handler, err := srv.HTTPHandler(context.Background(), nil, false)
 		require.NoError(t, err)
@@ -293,6 +297,33 @@ rows:
 			require.Contains(t, string(msg), "the upload stalled for longer than 300ms")
 			require.Zero(t, srv.workbookExports.admitted)
 
+			// An upload that keeps arriving, a byte every 60 ms, but for longer than the total deadline gets 408 too.
+			// It ends after 10 s in case the deadline doesn't, so the export gets a 400 instead.
+			trickle, trickleUpload := io.Pipe()
+			time.AfterFunc(10*time.Second, func() { trickleUpload.Close() })
+			go func() {
+				if _, err := trickleUpload.Write([]byte(`{"canvas": "c1"`)); err != nil {
+					return
+				}
+				for {
+					time.Sleep(60 * time.Millisecond)
+					if _, err := trickleUpload.Write([]byte(" ")); err != nil {
+						return
+					}
+				}
+			}()
+			start := time.Now()
+			res, err = client.Post(url, "application/json", trickle)
+			require.NoError(t, err)
+			msg, err = io.ReadAll(res.Body)
+			require.NoError(t, err)
+			res.Body.Close()
+			trickleUpload.Close()
+			require.Equal(t, http.StatusRequestTimeout, res.StatusCode, string(msg))
+			require.Contains(t, string(msg), "the upload took longer than 2.5s")
+			require.GreaterOrEqual(t, time.Since(start), srv.workbookExports.uploadTimeout)
+			require.Zero(t, srv.workbookExports.admitted)
+
 			// An upload that takes longer than the deadline but keeps arriving renders: 20 parts, 60 ms apart.
 			slow, slowUpload := io.Pipe()
 			data := workbookRequest("c1")
@@ -305,7 +336,7 @@ rows:
 					}
 				}
 			}()
-			start := time.Now()
+			start = time.Now()
 			res, err = client.Post(url, "application/json", slow)
 			require.NoError(t, err)
 			msg, err = io.ReadAll(res.Body)

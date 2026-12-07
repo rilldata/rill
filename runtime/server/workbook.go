@@ -40,6 +40,9 @@ const (
 	// workbookUploadIdleTimeout bounds how long an export's body may stop arriving, so an upload that stalls gives its place back.
 	// It's renewed as the body arrives, so a slow upload of a large body isn't cut off.
 	workbookUploadIdleTimeout = time.Minute
+	// workbookUploadTimeout bounds how long an export's body may take to arrive in all, so an upload that trickles in gives its place back too.
+	// A body at the size limit takes about 9 minutes at 1 Mbps.
+	workbookUploadTimeout = 10 * time.Minute
 	// workbookExportTimeout bounds an export once its body is read: the wait for a slot, decoding and rendering.
 	workbookExportTimeout = 2 * time.Minute
 	// statusClientClosedRequest is the status of an export whose client went away (nginx's 499),
@@ -98,7 +101,7 @@ func (s *Server) exportWorkbookHandler(w http.ResponseWriter, req *http.Request)
 // The export is admitted before its body is read, so a user makes the runtime hold one body at a time;
 // it takes a slot once the body is read, so a slow upload holds its place but no slot;
 // and it gives both back before the file is sent, so a slow download holds neither.
-// The body is read under rc's read deadline, so an upload that stalls gives its place back too.
+// The body is read under rc's read deadline, so an upload that stalls or takes too long in all gives its place back too.
 func (s *Server) renderWorkbook(ctx context.Context, instanceID string, claims *runtime.SecurityClaims, rc *http.ResponseController, body io.Reader) (*runtimev1.CanvasWorkbookExportRequest, *bytes.Buffer, error) {
 	if err := s.workbookExports.admit(claims.UserID); err != nil {
 		return nil, nil, err
@@ -107,13 +110,17 @@ func (s *Server) renderWorkbook(ctx context.Context, instanceID string, claims *
 
 	// The server sets no read timeout, and the request's context lasts until the client goes away.
 	// net/http lifts the deadline once the body has been read, so it doesn't bound the rest of the export.
-	data, err := io.ReadAll(&idleDeadlineReader{body: body, rc: rc, timeout: s.workbookExports.uploadIdleTimeout})
+	upload := &uploadDeadlineReader{body: body, rc: rc, idle: s.workbookExports.uploadIdleTimeout, end: time.Now().Add(s.workbookExports.uploadTimeout)}
+	data, err := io.ReadAll(upload)
 	if err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
 			return nil, nil, httputil.Errorf(http.StatusRequestEntityTooLarge, "the export is larger than the limit of %d bytes", maxWorkbookRequestBytes)
 		}
 		if errors.Is(err, os.ErrDeadlineExceeded) {
+			if !time.Now().Before(upload.end) {
+				return nil, nil, httputil.Errorf(http.StatusRequestTimeout, "the upload took longer than %s", s.workbookExports.uploadTimeout)
+			}
 			return nil, nil, httputil.Errorf(http.StatusRequestTimeout, "the upload stalled for longer than %s", s.workbookExports.uploadIdleTimeout)
 		}
 		return nil, nil, httputil.Errorf(http.StatusBadRequest, "failed to read request: %s", err)
@@ -164,8 +171,8 @@ type workbookExportLimiter struct {
 	slots *semaphore.Weighted
 	// How long an export waits for a slot (workbookExportSlotWait, shorter in tests).
 	slotWait time.Duration
-	// How long an export's body may stop arriving (workbookUploadIdleTimeout, shorter in tests).
-	uploadIdleTimeout time.Duration
+	// How long an export's body may stop arriving, and take in all (workbookUploadIdleTimeout and workbookUploadTimeout, shorter in tests).
+	uploadIdleTimeout, uploadTimeout time.Duration
 
 	mu sync.Mutex
 	// The exports admitted, and the users they're of.
@@ -178,6 +185,7 @@ func newWorkbookExportLimiter() *workbookExportLimiter {
 		slots:             semaphore.NewWeighted(maxConcurrentWorkbookExports),
 		slotWait:          workbookExportSlotWait,
 		uploadIdleTimeout: workbookUploadIdleTimeout,
+		uploadTimeout:     workbookUploadTimeout,
 		users:             make(map[string]bool),
 	}
 }
@@ -236,17 +244,22 @@ func workbookExportError(status int, err error) error {
 	}
 }
 
-// idleDeadlineReader reads a request's body under a read deadline that it renews before each read,
-// so a body that stops arriving fails with os.ErrDeadlineExceeded, however long one that keeps arriving takes.
-type idleDeadlineReader struct {
-	body    io.Reader
-	rc      *http.ResponseController
-	timeout time.Duration
+// uploadDeadlineReader reads a request's body under a read deadline that it renews before each read, up to end,
+// so a body that stops arriving for idle, or is still arriving at end, fails with os.ErrDeadlineExceeded.
+type uploadDeadlineReader struct {
+	body io.Reader
+	rc   *http.ResponseController
+	idle time.Duration
+	end  time.Time
 }
 
-func (r *idleDeadlineReader) Read(p []byte) (int, error) {
+func (r *uploadDeadlineReader) Read(p []byte) (int, error) {
+	deadline := time.Now().Add(r.idle)
+	if deadline.After(r.end) {
+		deadline = r.end
+	}
 	// A writer that can't set it (such as a test's recorder) reads the body without one.
-	_ = r.rc.SetReadDeadline(time.Now().Add(r.timeout))
+	_ = r.rc.SetReadDeadline(deadline)
 	return r.body.Read(p)
 }
 
