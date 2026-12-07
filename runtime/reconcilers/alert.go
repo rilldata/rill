@@ -983,6 +983,11 @@ func (r *AlertReconciler) popCurrentExecution(ctx context.Context, self *runtime
 			}
 		}
 
+		emails, err := alertNotificationEmails(ctx, r.C, self, a, msg, executionTime)
+		if err != nil {
+			return err
+		}
+
 		// Notifications are sent through every channel, even if an earlier one failed.
 		// sent is true once a notification may have reached anyone.
 		sent := false
@@ -1011,6 +1016,7 @@ func (r *AlertReconciler) popCurrentExecution(ctx context.Context, self *runtime
 
 						opts := &email.AlertStatus{
 							ToEmail:            recipient,
+							Template:           emails.template(recipient),
 							DisplayName:        msg.DisplayName,
 							ExecutionTime:      msg.ExecutionTime,
 							Status:             msg.Status,
@@ -1109,6 +1115,7 @@ func (r *AlertReconciler) popCurrentExecution(ctx context.Context, self *runtime
 				delivery.ErrorMessage = err.Error()
 			}
 		}
+		a.State.CurrentExecution.Result.Warnings = append(a.State.CurrentExecution.Result.Warnings, emails.warnings...)
 		sentNotifications = true
 	}
 

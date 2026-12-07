@@ -175,6 +175,19 @@ Rill YAML settings < Dashboard YAML < Bookmarks in Rill Cloud < User Last State
 Defaults are most useful for new users accessing a dashboard for the first time or when viewing in Rill Developer.
 :::
 
+## Report and Alert Defaults
+
+Set the [notification template](/developers/build/notification-templates) that designs the emails of reports and alerts. Reports and alerts that don't pick their own template with `notify.template` use it, including the ones created in Rill Cloud:
+
+```yaml
+reports:
+  notify:
+    template: acme
+alerts:
+  notify:
+    template: acme_internal
+```
+
 ## Environment Configuration
 
 ### Differentiating Dev and Prod Environments

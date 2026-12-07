@@ -1,7 +1,7 @@
 ---
 note: GENERATED. DO NOT EDIT.
 title: Project YAML
-sidebar_position: 42
+sidebar_position: 43
 ---
 
 The `rill.yaml` file contains metadata about your project.
@@ -121,6 +121,32 @@ canvases:
     time_ranges:
         - PT24H
         - P7D
+```
+
+### `reports`
+
+_[object]_ - Defines project-wide default settings for reports. Unless overridden, individual reports will inherit these defaults.
+Use `notify.template` to set the [notification template](notification-templates.md) of every report that doesn't name one, including reports created in Rill Cloud.
+When it's set, the report dialog no longer offers Rill's standard design.
+
+
+```yaml
+reports:
+    notify:
+        template: acme
+```
+
+### `alerts`
+
+_[object]_ - Defines project-wide default settings for alerts. Unless overridden, individual alerts will inherit these defaults.
+Use `notify.template` to set the [notification template](notification-templates.md) of every alert that doesn't name one, including alerts created in Rill Cloud.
+When it's set, the alert dialog no longer offers Rill's standard design.
+
+
+```yaml
+alerts:
+    notify:
+        template: acme_internal
 ```
 
 ## Setting variables

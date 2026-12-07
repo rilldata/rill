@@ -71,7 +71,7 @@ func TestSMTP(t *testing.T) {
 		h, sender := open(t, map[string]any{"from_name": "Acme Analytics"})
 		require.NoError(t, h.Ping(context.Background()))
 
-		err := sender.Send("client@example.com", "Client", "Weekly spend", "<p>Hello</p>", []email.Attachment{{Filename: "spend.csv", ContentType: "text/csv", Data: []byte("a,b\n1,2\n")}})
+		err := sender.Send(&email.Message{ToEmail: "client@example.com", ToName: "Client", Subject: "Weekly spend", HTML: "<p>Hello</p>", Attachments: []email.Attachment{{Filename: "spend.csv", ContentType: "text/csv", Data: []byte("a,b\n1,2\n")}}})
 		require.NoError(t, err)
 
 		msgs := testruntime.MailpitMessages(t, cfg)
@@ -90,7 +90,7 @@ func TestSMTP(t *testing.T) {
 		require.ErrorAs(t, h.Ping(context.Background()), &smtpErr)
 		require.Equal(t, email.SMTPStepAuth, smtpErr.Step)
 
-		err := sender.Send("client@example.com", "", "Weekly spend", "<p>Hello</p>", nil)
+		err := sender.Send(&email.Message{ToEmail: "client@example.com", Subject: "Weekly spend", HTML: "<p>Hello</p>"})
 		require.ErrorAs(t, err, &smtpErr)
 		require.Equal(t, email.SMTPStepAuth, smtpErr.Step)
 		var protoErr *textproto.Error
@@ -102,7 +102,7 @@ func TestSMTP(t *testing.T) {
 		_, sender := open(t, map[string]any{"tls_mode": "starttls"})
 
 		var smtpErr *email.SMTPError
-		require.ErrorAs(t, sender.Send("client@example.com", "", "Weekly spend", "<p>Hello</p>", nil), &smtpErr)
+		require.ErrorAs(t, sender.Send(&email.Message{ToEmail: "client@example.com", Subject: "Weekly spend", HTML: "<p>Hello</p>"}), &smtpErr)
 		require.Equal(t, email.SMTPStepTLS, smtpErr.Step)
 	})
 
@@ -111,7 +111,7 @@ func TestSMTP(t *testing.T) {
 		_, sender := open(t, nil)
 		testruntime.MailpitReject(t, cfg, "Sender", 550)
 
-		err := sender.Send("client@example.com", "", "Weekly spend", "<p>Hello</p>", nil)
+		err := sender.Send(&email.Message{ToEmail: "client@example.com", Subject: "Weekly spend", HTML: "<p>Hello</p>"})
 		var smtpErr *email.SMTPError
 		require.ErrorAs(t, err, &smtpErr)
 		require.Equal(t, email.SMTPStepSender, smtpErr.Step)

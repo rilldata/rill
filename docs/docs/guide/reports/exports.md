@@ -92,6 +92,10 @@ Reports that run as the **Creator** can attach the exported CSV, Excel, or Parqu
 - Only emails include the attachment. Slack notifications include the download link.
 - Attachments are not available for reports that run as the recipient, or for canvas dashboard (PDF) reports.
 
+### Choosing the Email's Design
+
+If your project has [notification templates](/developers/build/notification-templates), the report dialog has a **Template** field that sets the design, wording and sender name of the report's emails. The project's default template is selected for you. Select **Preview email** to see the email with the report's name and format, and **Send me a test** to get it in your inbox.
+
 ## Managing Scheduled Reports
 
 Reports are managed from your home screen. To navigate to the report admin page, select the Home button on the top left and the Reports tab from your homepage.

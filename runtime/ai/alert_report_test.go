@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/rilldata/rill/runtime/ai"
+	"github.com/rilldata/rill/runtime/parser"
 	"github.com/rilldata/rill/runtime/testruntime"
 	"github.com/stretchr/testify/require"
 )
@@ -27,6 +28,31 @@ func TestValidExploreListsValidExplores(t *testing.T) {
 	// An explore that exists keeps its own error
 	_, err = ai.ValidExplore(ctx, rt, "broken")
 	require.ErrorContains(t, err, `explore "broken" is not valid`)
+}
+
+func TestCheckNotificationTemplate(t *testing.T) {
+	rt, instanceID := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{
+		Files: map[string]string{
+			"notification_templates/acme.yaml":   "type: notification_template\ndisplay_name: Acme Media\n",
+			"notification_templates/ops.yaml":    "type: notification_template\napplies_to: [alerts]\n",
+			"notification_templates/broken.yaml": "type: notification_template\nreport:\n  subject: \"{{ .report.title }}\"\n",
+		},
+	})
+	testruntime.RequireReconcileState(t, rt, instanceID, 4, 1, 0)
+	ctx := ai.WithSession(t.Context(), newSession(t, rt, instanceID))
+
+	require.NoError(t, ai.CheckNotificationTemplate(ctx, rt, "acme", parser.NotificationKindReport))
+	require.NoError(t, ai.CheckNotificationTemplate(ctx, rt, "ops", parser.NotificationKindAlert))
+
+	// The errors list the templates the kind can use, so the model can pick one
+	err := ai.CheckNotificationTemplate(ctx, rt, "ops", parser.NotificationKindReport)
+	require.EqualError(t, err, `notification template "ops" doesn't apply to reports`)
+	err = ai.CheckNotificationTemplate(ctx, rt, "Acme Media", parser.NotificationKindReport)
+	require.EqualError(t, err, `notification template "Acme Media" not found: pass the name of one of the project's templates for reports: acme (Acme Media)`)
+	err = ai.CheckNotificationTemplate(ctx, rt, "acme_alerts", parser.NotificationKindAlert)
+	require.EqualError(t, err, `notification template "acme_alerts" not found: pass the name of one of the project's templates for alerts: acme (Acme Media), ops (Ops)`)
+	err = ai.CheckNotificationTemplate(ctx, rt, "broken", parser.NotificationKindReport)
+	require.ErrorContains(t, err, `notification template "broken" has errors: `)
 }
 
 func TestCheckSlackConfigured(t *testing.T) {

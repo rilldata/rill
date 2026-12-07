@@ -737,6 +737,11 @@ func (r *ReportReconciler) sendReport(ctx context.Context, self *runtimev1.Resou
 		}
 	}
 
+	emails, err := reportNotificationEmails(ctx, r.C, self, rep, t, notificationsContent)
+	if err != nil {
+		return false, nil, err
+	}
+
 	// Send through every channel, even if an earlier one failed, and record each channel's result.
 	// A failed channel fails the run; a cancellation stops it.
 	sent := false
@@ -747,7 +752,7 @@ func (r *ReportReconciler) sendReport(ctx context.Context, self *runtimev1.Resou
 		switch notifier.Connector {
 		case "email":
 			recipients := pbutil.ToSliceString(notifier.Properties.AsMap()["recipients"])
-			channelSent, delivery, err = r.sendEmailNotification(ctx, self, rep, t, recipients, notificationsContent)
+			channelSent, delivery, err = r.sendEmailNotification(ctx, self, rep, t, recipients, notificationsContent, emails)
 		default:
 			channelSent, err = r.sendNonEmailNotification(ctx, rep, t, notifier, notificationsContent)
 			delivery = &runtimev1.NotificationDelivery{Channel: notifier.Connector, Connector: notifier.Connector}
@@ -759,21 +764,22 @@ func (r *ReportReconciler) sendReport(ctx context.Context, self *runtimev1.Resou
 		rep.State.CurrentExecution.Deliveries = append(rep.State.CurrentExecution.Deliveries, delivery)
 		if err != nil {
 			if ctx.Err() != nil {
-				return sent, allWarnings, err
+				return sent, append(allWarnings, emails.warnings...), err
 			}
 			errs = append(errs, err)
 		}
 	}
+	allWarnings = append(allWarnings, emails.warnings...)
 	if len(errs) > 0 {
 		return sent, allWarnings, errors.Join(errs...)
 	}
-
 	return false, allWarnings, nil
 }
 
-// sendEmailNotification sends the report's emails through the project's email sender (see runtime.EmailClient).
+// sendEmailNotification sends the report's emails through the project's email sender (see runtime.EmailClient),
+// with the report's notification template if it has one.
 // It stops at the first email that fails, and returns the email channel's delivery result.
-func (r *ReportReconciler) sendEmailNotification(ctx context.Context, self *runtimev1.Resource, rep *runtimev1.Report, t time.Time, recipients []string, notificationsContent map[string]*notificationData) (bool, *runtimev1.NotificationDelivery, error) {
+func (r *ReportReconciler) sendEmailNotification(ctx context.Context, self *runtimev1.Resource, rep *runtimev1.Report, t time.Time, recipients []string, notificationsContent map[string]*notificationData, emails *notificationEmails) (bool, *runtimev1.NotificationDelivery, error) {
 	delivery := &runtimev1.NotificationDelivery{Channel: "email", RecipientCount: uint32(len(recipients))}
 	client, connector, release, err := r.C.Runtime.EmailClient(ctx, r.C.InstanceID)
 	delivery.Connector = connector
@@ -798,6 +804,7 @@ func (r *ReportReconciler) sendEmailNotification(ctx context.Context, self *runt
 		opts := &email.ScheduledReport{
 			ToEmail:            recipient,
 			ToName:             "",
+			Template:           emails.template(recipient),
 			DisplayName:        rep.Spec.DisplayName,
 			ReportTime:         t,
 			Summary:            content.summary,

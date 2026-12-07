@@ -19705,6 +19705,20 @@ export class ReportOptions extends Message<ReportOptions> {
   slackWebhooks: string[] = [];
 
   /**
+   * Name of the notification template for the report's emails; empty uses the project's default for reports.
+   *
+   * @generated from field: string notification_template = 26;
+   */
+  notificationTemplate = "";
+
+  /**
+   * Message from the person who scheduled the report, shown in its notifications (at most 1,000 characters).
+   *
+   * @generated from field: string notification_message = 27;
+   */
+  notificationMessage = "";
+
+  /**
    * Annotation for the subpath of <UI host>/org/project to open for the report.
    *
    * @generated from field: string web_open_path = 15;
@@ -19773,6 +19787,8 @@ export class ReportOptions extends Message<ReportOptions> {
     { no: 10, name: "slack_users", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
     { no: 11, name: "slack_channels", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
     { no: 12, name: "slack_webhooks", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
+    { no: 26, name: "notification_template", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 27, name: "notification_message", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 15, name: "web_open_path", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 14, name: "web_open_state", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 16, name: "explore", kind: "scalar", T: 9 /* ScalarType.STRING */ },
@@ -19921,6 +19937,20 @@ export class AlertOptions extends Message<AlertOptions> {
   slackWebhooks: string[] = [];
 
   /**
+   * Name of the notification template for the alert's emails; empty uses the project's default for alerts.
+   *
+   * @generated from field: string notification_template = 24;
+   */
+  notificationTemplate = "";
+
+  /**
+   * Message from the person who set up the alert, shown in its notifications (at most 1,000 characters).
+   *
+   * @generated from field: string notification_message = 25;
+   */
+  notificationMessage = "";
+
+  /**
    * Annotation for the subpath of <UI host>/org/project to open for the report.
    *
    * @generated from field: string web_open_path = 15;
@@ -19963,6 +19993,8 @@ export class AlertOptions extends Message<AlertOptions> {
     { no: 9, name: "slack_users", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
     { no: 10, name: "slack_channels", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
     { no: 11, name: "slack_webhooks", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
+    { no: 24, name: "notification_template", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 25, name: "notification_message", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 15, name: "web_open_path", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 12, name: "web_open_state", kind: "scalar", T: 9 /* ScalarType.STRING */ },
   ]);

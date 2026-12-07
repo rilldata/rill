@@ -4,12 +4,15 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"mime"
 	"mime/multipart"
+	"mime/quotedprintable"
 	"net"
 	"net/mail"
+	"net/textproto"
 	"strconv"
 	"strings"
 	"testing"
@@ -30,12 +33,12 @@ type mockSender struct {
 	attachments []Attachment
 }
 
-func (m *mockSender) Send(toEmail, toName, subject, body string, attachments []Attachment) error {
-	m.toEmail = toEmail
-	m.toName = toName
-	m.subject = subject
-	m.body = body
-	m.attachments = attachments
+func (m *mockSender) Send(msg *Message) error {
+	m.toEmail = msg.ToEmail
+	m.toName = msg.ToName
+	m.subject = msg.Subject
+	m.body = msg.HTML
+	m.attachments = msg.Attachments
 	return nil
 }
 
@@ -257,59 +260,145 @@ func TestScheduledReport(t *testing.T) {
 
 func TestComposeMessage(t *testing.T) {
 	from := mail.Address{Name: "Rill", Address: "noreply@example.com"}
-	to := mail.Address{Name: "Jane", Address: "jane@example.com"}
 	// A long line with non-ASCII characters, which must be encoded to keep lines within the SMTP line length limit
-	body := "<html><body>" + strings.Repeat("Rapport généré ", 100) + "</body></html>"
-
-	// Without attachments, the message has a single HTML part
-	msg, err := composeMessage(from, to, "Foobar", body, nil)
-	require.NoError(t, err)
-	parsed, err := mail.ReadMessage(bytes.NewReader(msg))
-	require.NoError(t, err)
-	require.Equal(t, "text/html; charset=utf-8", parsed.Header.Get("Content-Type"))
-	data, err := io.ReadAll(parsed.Body)
-	require.NoError(t, err)
-	require.Equal(t, body+"\r\n", string(data))
-
-	// With an attachment, the message is multipart with the HTML body as the first part
+	html := `<html><body><img src="cid:logo">` + strings.Repeat("Rapport généré ", 100) + "</body></html>"
+	text := strings.Repeat("Rapport généré ", 100)
+	logo := InlineImage{ContentID: "logo", Filename: "logo.png", ContentType: "image/png", Data: []byte("\x89PNG fake image data")}
 	attachment := Attachment{Filename: "rapport_généré.csv", ContentType: "text/csv", Data: make([]byte, 1000)}
 	for i := range attachment.Data {
 		attachment.Data[i] = byte(i)
 	}
-	msg, err = composeMessage(from, to, "Foobar", body, []Attachment{attachment})
-	require.NoError(t, err)
-	for _, line := range strings.Split(string(msg), "\r\n") {
-		require.LessOrEqual(t, len(line), 998)
+
+	// part is the expected structure of a MIME part: a leaf's media type and decoded data, or a container's media type and parts.
+	type part struct {
+		mediaType   string
+		data        string
+		filename    string
+		contentID   string
+		disposition string
+		parts       []part
+	}
+	htmlPart := part{mediaType: "text/html", data: html}
+	textPart := part{mediaType: "text/plain", data: text}
+	logoPart := part{mediaType: "image/png", data: string(logo.Data), filename: "logo.png", contentID: "<logo>", disposition: "inline"}
+	attachmentPart := part{mediaType: "text/csv", data: string(attachment.Data), filename: attachment.Filename, disposition: "attachment"}
+
+	cases := []struct {
+		name string
+		msg  *Message
+		want part
+	}{
+		{
+			name: "html",
+			msg:  &Message{HTML: html},
+			want: htmlPart,
+		},
+		{
+			name: "html and text",
+			msg:  &Message{HTML: html, Text: text},
+			want: part{mediaType: "multipart/alternative", parts: []part{textPart, htmlPart}},
+		},
+		{
+			name: "inline image",
+			msg:  &Message{HTML: html, InlineImages: []InlineImage{logo}},
+			want: part{mediaType: "multipart/related", parts: []part{htmlPart, logoPart}},
+		},
+		{
+			name: "attachment",
+			msg:  &Message{HTML: html, Attachments: []Attachment{attachment}},
+			want: part{mediaType: "multipart/mixed", parts: []part{htmlPart, attachmentPart}},
+		},
+		{
+			name: "everything",
+			msg:  &Message{HTML: html, Text: text, InlineImages: []InlineImage{logo}, Attachments: []Attachment{attachment}},
+			want: part{mediaType: "multipart/mixed", parts: []part{
+				{mediaType: "multipart/alternative", parts: []part{
+					textPart,
+					{mediaType: "multipart/related", parts: []part{htmlPart, logoPart}},
+				}},
+				attachmentPart,
+			}},
+		},
 	}
 
-	parsed, err = mail.ReadMessage(bytes.NewReader(msg))
-	require.NoError(t, err)
-	require.Equal(t, "Foobar", parsed.Header.Get("Subject"))
-	mediaType, params, err := mime.ParseMediaType(parsed.Header.Get("Content-Type"))
-	require.NoError(t, err)
-	require.Equal(t, "multipart/mixed", mediaType)
-	r := multipart.NewReader(parsed.Body, params["boundary"])
+	// readPart reads a MIME part with the given header and body into the part structure.
+	var readPart func(header textproto.MIMEHeader, body io.Reader) part
+	readPart = func(header textproto.MIMEHeader, body io.Reader) part {
+		mediaType, params, err := mime.ParseMediaType(header.Get("Content-Type"))
+		require.NoError(t, err)
+		got := part{mediaType: mediaType, contentID: header.Get("Content-Id")}
+		if d := header.Get("Content-Disposition"); d != "" {
+			disposition, dparams, err := mime.ParseMediaType(d)
+			require.NoError(t, err)
+			got.disposition = disposition
+			got.filename = dparams["filename"]
+		}
+		if strings.HasPrefix(mediaType, "multipart/") {
+			r := multipart.NewReader(body, params["boundary"])
+			for {
+				p, err := r.NextRawPart()
+				if errors.Is(err, io.EOF) {
+					break
+				}
+				require.NoError(t, err)
+				got.parts = append(got.parts, readPart(p.Header, p))
+			}
+			return got
+		}
+		switch header.Get("Content-Transfer-Encoding") {
+		case "quoted-printable":
+			body = quotedprintable.NewReader(body)
+		case "base64":
+			body = base64.NewDecoder(base64.StdEncoding, body)
+		default:
+			t.Fatalf("unexpected Content-Transfer-Encoding %q", header.Get("Content-Transfer-Encoding"))
+		}
+		data, err := io.ReadAll(body)
+		require.NoError(t, err)
+		got.data = strings.ReplaceAll(string(data), "\r\n", "\n")
+		return got
+	}
 
-	part, err := r.NextPart()
-	require.NoError(t, err)
-	require.Equal(t, "text/html; charset=utf-8", part.Header.Get("Content-Type"))
-	data, err = io.ReadAll(part) // The reader transparently decodes quoted-printable parts
-	require.NoError(t, err)
-	require.Equal(t, body, string(data))
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.msg.ToEmail = "jane@example.com"
+			tc.msg.ToName = "Jane"
+			tc.msg.Subject = "Foobar"
+			raw, err := composeMessage(from, tc.msg)
+			require.NoError(t, err)
+			for _, line := range strings.Split(string(raw), "\r\n") {
+				require.LessOrEqual(t, len(line), 998)
+			}
 
-	part, err = r.NextPart()
-	require.NoError(t, err)
-	require.Equal(t, attachment.Filename, part.FileName())
-	mediaType, _, err = mime.ParseMediaType(part.Header.Get("Content-Type"))
-	require.NoError(t, err)
-	require.Equal(t, attachment.ContentType, mediaType)
-	require.Equal(t, "base64", part.Header.Get("Content-Transfer-Encoding"))
-	data, err = io.ReadAll(base64.NewDecoder(base64.StdEncoding, part))
-	require.NoError(t, err)
-	require.Equal(t, attachment.Data, data)
+			parsed, err := mail.ReadMessage(bytes.NewReader(raw))
+			require.NoError(t, err)
+			require.Equal(t, `"Rill" <noreply@example.com>`, parsed.Header.Get("From"))
+			require.Equal(t, `"Jane" <jane@example.com>`, parsed.Header.Get("To"))
+			require.Equal(t, "Foobar", parsed.Header.Get("Subject"))
+			require.Equal(t, "1.0", parsed.Header.Get("MIME-Version"))
+			require.Empty(t, parsed.Header.Get("Reply-To"))
+			require.Equal(t, tc.want, readPart(textproto.MIMEHeader(parsed.Header), parsed.Body))
+		})
+	}
 
-	_, err = r.NextPart()
-	require.ErrorIs(t, err, io.EOF)
+	// The sender name and reply-to address are set per message, and the subject is encoded
+	raw, err := composeMessage(mail.Address{Name: "Acme Analytics", Address: "noreply@example.com"}, &Message{
+		ToEmail: "jane@example.com",
+		ReplyTo: "Acme Support <support@acme.com>",
+		Subject: "Rapport généré · 1 December\r\nBcc: evil@example.com",
+		HTML:    html,
+	})
+	require.NoError(t, err)
+	parsed, err := mail.ReadMessage(bytes.NewReader(raw))
+	require.NoError(t, err)
+	require.Equal(t, `"Acme Analytics" <noreply@example.com>`, parsed.Header.Get("From"))
+	replyTo, err := mail.ParseAddress(parsed.Header.Get("Reply-To"))
+	require.NoError(t, err)
+	require.Equal(t, &mail.Address{Name: "Acme Support", Address: "support@acme.com"}, replyTo)
+	require.Empty(t, parsed.Header.Get("Bcc"))
+	subject, err := (&mime.WordDecoder{}).DecodeHeader(parsed.Header.Get("Subject"))
+	require.NoError(t, err)
+	require.Equal(t, "Rapport généré · 1 December\r\nBcc: evil@example.com", subject)
 }
 
 func TestSMTPSenderConnection(t *testing.T) {

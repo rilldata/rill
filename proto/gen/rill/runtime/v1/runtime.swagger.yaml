@@ -2125,6 +2125,72 @@ paths:
                 description: Skip all errored partitions, clearing them from the model's error state.
       tags:
         - RuntimeService
+  /v1/instances/{instanceId}/notification-templates/render:
+    post:
+      summary: |-
+        RenderNotificationTemplate renders an email of a notification template with sample values, for previews.
+        Without a template, it renders Rill's standard email.
+      operationId: RuntimeService_RenderNotificationTemplate
+      responses:
+        "200":
+          description: A successful response.
+          schema:
+            $ref: '#/definitions/v1RenderNotificationTemplateResponse'
+        default:
+          description: An unexpected error response.
+          schema:
+            $ref: '#/definitions/rpcStatus'
+      parameters:
+        - name: instanceId
+          in: path
+          required: true
+          type: string
+        - name: body
+          in: body
+          required: true
+          schema:
+            type: object
+            properties:
+              template:
+                type: string
+                description: Name of the notification template. If empty, Rill's standard email is rendered.
+              sample:
+                $ref: '#/definitions/v1NotificationSample'
+            title: Request message for RuntimeService.RenderNotificationTemplate
+      tags:
+        - RuntimeService
+  /v1/instances/{instanceId}/notification-templates/send-test:
+    post:
+      summary: SendTestNotification sends an email of a notification template with sample values to the calling user.
+      operationId: RuntimeService_SendTestNotification
+      responses:
+        "200":
+          description: A successful response.
+          schema:
+            $ref: '#/definitions/v1SendTestNotificationResponse'
+        default:
+          description: An unexpected error response.
+          schema:
+            $ref: '#/definitions/rpcStatus'
+      parameters:
+        - name: instanceId
+          in: path
+          required: true
+          type: string
+        - name: body
+          in: body
+          required: true
+          schema:
+            type: object
+            properties:
+              template:
+                type: string
+                description: Name of the notification template. If empty, Rill's standard email is sent.
+              sample:
+                $ref: '#/definitions/v1NotificationSample'
+            title: Request message for RuntimeService.SendTestNotification
+      tags:
+        - RuntimeService
   /v1/instances/{instanceId}/queries/canvases/{canvas}/resolve:
     post:
       summary: ResolveCanvas is a convenience API that returns a canvas and all its referenced components and metrics views.
@@ -4794,6 +4860,12 @@ definitions:
         type: integer
         format: int64
         description: Maximum number of rows that matched the alert criteria to include in notifications for failed checks.
+      notifyTemplate:
+        type: string
+        description: Name of the notification template for the alert's notifications, from `notify.template` or the rill.yaml default for alerts.
+      notifyMessage:
+        type: string
+        description: Note from the person who set up the alert, shown in its notifications.
       renotify:
         type: boolean
       renotifyAfterSeconds:
@@ -8357,6 +8429,156 @@ definitions:
         type: string
         description: Error that stopped the notifications from being sent through the channel. Empty if they were sent.
     description: NotificationDelivery is the result of sending a report's or alert's notifications through one channel.
+  v1NotificationKind:
+    type: string
+    enum:
+      - NOTIFICATION_KIND_UNSPECIFIED
+      - NOTIFICATION_KIND_REPORT
+      - NOTIFICATION_KIND_ALERT_TRIGGERED
+      - NOTIFICATION_KIND_ALERT_RECOVERED
+      - NOTIFICATION_KIND_ALERT_ERROR
+    default: NOTIFICATION_KIND_UNSPECIFIED
+    description: NotificationKind is an email that a notification template renders.
+  v1NotificationSample:
+    type: object
+    properties:
+      kind:
+        $ref: '#/definitions/v1NotificationKind'
+      displayName:
+        type: string
+        description: Display name of the report or alert.
+      dashboardName:
+        type: string
+        description: Display name of the dashboard that the notification opens.
+      exportFormat:
+        $ref: '#/definitions/v1ExportFormat'
+        description: Export format of a report. Defaults to CSV.
+      ai:
+        type: boolean
+        description: Whether the report or alert uses AI.
+      timeZone:
+        type: string
+        description: Time zone of the run date, such as "America/New_York". Defaults to UTC.
+      attached:
+        type: boolean
+        description: Whether a report's export is attached to the email.
+    description: |-
+      NotificationSample has the values that a notification template is rendered with for a preview or a test.
+      Values left empty use sample values.
+  v1NotificationTemplate:
+    type: object
+    properties:
+      spec:
+        $ref: '#/definitions/v1NotificationTemplateSpec'
+      state:
+        $ref: '#/definitions/v1NotificationTemplateState'
+  v1NotificationTemplateBrand:
+    type: object
+    properties:
+      logo:
+        type: string
+        description: Path of a PNG, JPG or GIF file in the project, or an https:// URL.
+      logoAlt:
+        type: string
+      logoLink:
+        type: string
+      theme:
+        type: string
+        description: Name of a theme resource whose primary color styles buttons, links and tables.
+      primaryColor:
+        type: string
+        description: Hex colors. In the valid spec, primary_color is resolved from the theme if it isn't set.
+      headerColor:
+        type: string
+      backgroundColor:
+        type: string
+      textColor:
+        type: string
+      footer:
+        type: string
+        description: Footer in the Markdown subset; a template.
+  v1NotificationTemplateCopy:
+    type: object
+    properties:
+      subject:
+        type: string
+      title:
+        type: string
+      body:
+        type: string
+        description: Body in the Markdown subset.
+      openButton:
+        type: string
+      downloadButton:
+        type: string
+        description: Only used for reports.
+    description: NotificationTemplateCopy holds the templated copy for one kind of notification.
+  v1NotificationTemplateSender:
+    type: object
+    properties:
+      connector:
+        type: string
+        description: Name of an SMTP connector to send emails through. Not used yet.
+      fromName:
+        type: string
+        description: Name shown as the sender of emails.
+      replyTo:
+        type: string
+        description: Address that replies go to.
+  v1NotificationTemplateSlack:
+    type: object
+    properties:
+      username:
+        type: string
+      iconUrl:
+        type: string
+      subject:
+        type: string
+      body:
+        type: string
+  v1NotificationTemplateSpec:
+    type: object
+    properties:
+      displayName:
+        type: string
+      description:
+        type: string
+      appliesToReports:
+        type: boolean
+        description: Whether the template can be used for reports and for alerts.
+      appliesToAlerts:
+        type: boolean
+      defaultForReports:
+        type: boolean
+        description: Whether rill.yaml sets the template as the default for reports (`reports.notify.template`) or alerts (`alerts.notify.template`).
+      defaultForAlerts:
+        type: boolean
+      sender:
+        $ref: '#/definitions/v1NotificationTemplateSender'
+      brand:
+        $ref: '#/definitions/v1NotificationTemplateBrand'
+      report:
+        $ref: '#/definitions/v1NotificationTemplateCopy'
+        description: Copy for report and alert notifications. Empty fields fall back to Rill's standard copy.
+      alert:
+        $ref: '#/definitions/v1NotificationTemplateCopy'
+      slack:
+        $ref: '#/definitions/v1NotificationTemplateSlack'
+      allowMessage:
+        type: boolean
+        description: Whether people who schedule a report or alert with the template can add a message.
+    description: |-
+      NotificationTemplateSpec is parsed from a file with `type: notification_template`.
+      It sets the brand, copy and sender of report and alert notifications.
+      Copy fields are Go templates that are resolved for each recipient when a notification is sent.
+  v1NotificationTemplateState:
+    type: object
+    properties:
+      validSpec:
+        $ref: '#/definitions/v1NotificationTemplateSpec'
+        description: |-
+          The last spec that passed validation.
+          Notifications use it, so a template that has errors after an edit keeps sending with its last valid version.
   v1Notifier:
     type: object
     properties:
@@ -8774,6 +8996,29 @@ definitions:
   v1RenameFileResponse:
     type: object
     title: Response message for RuntimeService.RenameFile
+  v1RenderNotificationTemplateResponse:
+    type: object
+    properties:
+      fromName:
+        type: string
+        description: Sender name of the email; empty for Rill's default.
+      replyTo:
+        type: string
+        description: Address that replies go to; empty for the sender.
+      subject:
+        type: string
+      html:
+        type: string
+        description: HTML of the email. Embedded images are inlined as data URLs.
+      text:
+        type: string
+        description: Plain-text version of the email; empty for Rill's standard emails.
+      warnings:
+        type: array
+        items:
+          type: string
+        description: Guideline problems of the template, and problems rendering it.
+    title: Response message for RuntimeService.RenderNotificationTemplate
   v1Report:
     type: object
     properties:
@@ -8844,6 +9089,12 @@ definitions:
         items:
           type: object
           $ref: '#/definitions/v1Notifier'
+      notifyTemplate:
+        type: string
+        description: Name of the notification template for the report's notifications, from `notify.template` or the rill.yaml default for reports.
+      notifyMessage:
+        type: string
+        description: Note from the person who scheduled the report, shown in its notifications.
       annotations:
         type: object
         additionalProperties:
@@ -8973,6 +9224,8 @@ definitions:
         $ref: '#/definitions/v1ConnectorV2'
       skill:
         $ref: '#/definitions/v1Skill'
+      notificationTemplate:
+        $ref: '#/definitions/v1NotificationTemplate'
   v1ResourceEvent:
     type: string
     enum:
@@ -9211,6 +9464,13 @@ definitions:
         type: string
         description: Error looking up the DMARC record. Empty if the lookup succeeded or found no record.
     title: Response message for RuntimeService.SendTestEmail
+  v1SendTestNotificationResponse:
+    type: object
+    properties:
+      toEmail:
+        type: string
+        description: Address the test was sent to.
+    title: Response message for RuntimeService.SendTestNotification
   v1ShareConversationResponse:
     type: object
     title: Response message for RuntimeService.ShareConversation

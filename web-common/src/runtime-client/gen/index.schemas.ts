@@ -281,6 +281,10 @@ export interface V1AlertSpec {
   notifyOnError?: boolean;
   /** Maximum number of rows that matched the alert criteria to include in notifications for failed checks. */
   notifyRowsLimit?: number;
+  /** Name of the notification template for the alert's notifications, from `notify.template` or the rill.yaml default for alerts. */
+  notifyTemplate?: string;
+  /** Note from the person who set up the alert, shown in its notifications. */
+  notifyMessage?: string;
   renotify?: boolean;
   renotifyAfterSeconds?: number;
   notifiers?: V1Notifier[];
@@ -1951,6 +1955,77 @@ For emails, it's the SMTP connector (empty when they were sent with Rill's sende
   errorMessage?: string;
 }
 
+export interface V1NotificationTemplate {
+  spec?: V1NotificationTemplateSpec;
+  state?: V1NotificationTemplateState;
+}
+
+export interface V1NotificationTemplateSpec {
+  displayName?: string;
+  description?: string;
+  /** Whether the template can be used for reports and for alerts. */
+  appliesToReports?: boolean;
+  appliesToAlerts?: boolean;
+  /** Whether rill.yaml sets the template as the default for reports (`reports.notify.template`) or alerts (`alerts.notify.template`). */
+  defaultForReports?: boolean;
+  defaultForAlerts?: boolean;
+  sender?: V1NotificationTemplateSender;
+  brand?: V1NotificationTemplateBrand;
+  /** Copy for report and alert notifications. Empty fields fall back to Rill's standard copy. */
+  report?: V1NotificationTemplateCopy;
+  alert?: V1NotificationTemplateCopy;
+  slack?: V1NotificationTemplateSlack;
+  /** Whether people who schedule a report or alert with the template can add a message. */
+  allowMessage?: boolean;
+}
+
+export interface V1NotificationTemplateSender {
+  /** Name of an SMTP connector to send emails through. Not used yet. */
+  connector?: string;
+  /** Name shown as the sender of emails. */
+  fromName?: string;
+  /** Address that replies go to. */
+  replyTo?: string;
+}
+
+export interface V1NotificationTemplateBrand {
+  /** Path of a PNG, JPG or GIF file in the project, or an https:// URL. */
+  logo?: string;
+  logoAlt?: string;
+  logoLink?: string;
+  /** Name of a theme resource whose primary color styles buttons, links and tables. */
+  theme?: string;
+  /** Hex colors. In the valid spec, primaryColor is resolved from the theme if it isn't set. */
+  primaryColor?: string;
+  headerColor?: string;
+  backgroundColor?: string;
+  textColor?: string;
+  /** Footer in the Markdown subset; a template. */
+  footer?: string;
+}
+
+export interface V1NotificationTemplateCopy {
+  subject?: string;
+  title?: string;
+  /** Body in the Markdown subset. */
+  body?: string;
+  openButton?: string;
+  /** Only used for reports. */
+  downloadButton?: string;
+}
+
+export interface V1NotificationTemplateSlack {
+  username?: string;
+  iconUrl?: string;
+  subject?: string;
+  body?: string;
+}
+
+export interface V1NotificationTemplateState {
+  /** The last spec that passed validation. Notifications use it, so a template that has errors after an edit keeps sending with its last valid version. */
+  validSpec?: V1NotificationTemplateSpec;
+}
+
 export interface V1Notifier {
   connector?: string;
   properties?: V1NotifierProperties;
@@ -2175,6 +2250,10 @@ export interface V1ReportSpec {
   /** If true, the export is attached to email notifications (only supported for query-based reports run as the creator). */
   exportAttach?: boolean;
   notifiers?: V1Notifier[];
+  /** Name of the notification template for the report's notifications, from `notify.template` or the rill.yaml default for reports. */
+  notifyTemplate?: string;
+  /** Note from the person who scheduled the report, shown in its notifications. */
+  notifyMessage?: string;
   annotations?: V1ReportSpecAnnotations;
   /** If true, will use the lowest watermark of its refs instead of the trigger time. */
   watermarkInherit?: boolean;
@@ -2268,6 +2347,7 @@ export interface V1Resource {
   api?: V1API;
   connector?: V1ConnectorV2;
   skill?: V1Skill;
+  notificationTemplate?: V1NotificationTemplate;
 }
 
 export type V1ResourceEvent =

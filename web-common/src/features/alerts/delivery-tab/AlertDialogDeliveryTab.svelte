@@ -17,6 +17,7 @@
   import type { SuperForm } from "sveltekit-superforms/client";
   import type { AlertFormMetadataProvider } from "@rilldata/web-common/features/alerts/AlertFormMetadataProvider.ts";
   import { EmbedStore } from "@rilldata/web-common/features/embeds/embed-store.ts";
+  import NotificationTemplateField from "@rilldata/web-common/features/notification-templates/NotificationTemplateField.svelte";
 
   let {
     superFormInstance,
@@ -180,6 +181,18 @@
     showSectionToggle
     title={m.alert_form_email_title()}
   >
+    <NotificationTemplateField
+      kind="alert"
+      bind:value={$form["notificationTemplate"]}
+      sampleValues={{
+        displayName: $form["name"],
+        dashboardName:
+          $exploreSpecQuery.data?.explore?.displayName || exploreName,
+        ai: isAIAlert,
+        timeZone: $form["timeZone"],
+      }}
+      canSendTest={!!provider.userEmail}
+    />
     <MultiInput
       id="emailRecipients"
       placeholder={m.alert_form_email_placeholder()}
