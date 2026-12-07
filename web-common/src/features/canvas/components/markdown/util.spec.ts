@@ -2,7 +2,8 @@ import type { MarkdownCanvasComponent } from "@rilldata/web-common/features/canv
 import { getResolveTemplatedStringQueryOptions } from "@rilldata/web-common/features/canvas/components/markdown/util";
 import type { V1Expression } from "@rilldata/web-common/runtime-client";
 import { RuntimeClient } from "@rilldata/web-common/runtime-client/v2";
-import { writable } from "svelte/store";
+import { DateTime, Interval } from "luxon";
+import { get, writable } from "svelte/store";
 import { describe, expect, it } from "vitest";
 
 describe("getResolveTemplatedStringQueryOptions", () => {
@@ -50,5 +51,62 @@ describe("getResolveTemplatedStringQueryOptions", () => {
 
     unsubscribe();
     expect(parentSpecSubscribers).toBe(0);
+  });
+
+  // A Markdown component on a canvas whose time controls are the given store.
+  function markdownOnCanvas(
+    metricsViews: Record<string, object>,
+    timeControls: ReturnType<typeof writable>,
+  ) {
+    const component = {
+      specStore: writable({
+        content: '{{ metrics_sql "SELECT total FROM mv" }}',
+      }),
+      parent: {
+        specStore: writable({ data: { metricsViews } }),
+        expressionFilterManager: {
+          exprByMetricsViewStore: writable({}),
+        },
+        timeFilterManager: {
+          getTimeControlStore: () => timeControls,
+        },
+      },
+    } as unknown as MarkdownCanvasComponent;
+    return getResolveTemplatedStringQueryOptions(
+      component,
+      new RuntimeClient({ host: "http://localhost", instanceId: "test" }),
+    );
+  }
+
+  it("Should resolve on a canvas without metrics views, whose time controls never resolve", () => {
+    const optionsStore = markdownOnCanvas(
+      {},
+      writable({ hasTimeSeries: undefined, interval: undefined }),
+    );
+    expect(get(optionsStore).enabled).toBe(true);
+  });
+
+  it("Should wait for the time range on a canvas with metrics views", () => {
+    const timeControls = writable<{
+      hasTimeSeries: boolean | undefined;
+      interval: Interval | undefined;
+      timeZone?: string;
+    }>({ hasTimeSeries: undefined, interval: undefined });
+    const optionsStore = markdownOnCanvas({ mv: {} }, timeControls);
+    expect(get(optionsStore).enabled).toBe(false);
+
+    timeControls.set({
+      hasTimeSeries: true,
+      interval: Interval.fromDateTimes(
+        DateTime.fromISO("2026-10-01T00:00:00Z"),
+        DateTime.fromISO("2026-11-01T00:00:00Z"),
+      ),
+      timeZone: "UTC",
+    });
+    const options = get(optionsStore);
+    expect(options.enabled).toBe(true);
+    expect(JSON.stringify(options.queryKey)).toContain(
+      "2026-10-01T00:00:00.000Z",
+    );
   });
 });

@@ -54,6 +54,7 @@ import {
   isChartComponentType,
   isTableComponentType,
 } from "../components/util";
+import { oneFilterPerMetricsView } from "../filters/canvas-filter-expressions";
 import { defaultBlockName } from "./block-edit";
 import { Grid } from "./grid";
 import { RowsBlock, type LayoutBlock } from "./layout-blocks";
@@ -405,23 +406,31 @@ export class CanvasEntity {
     const timeRange = this.timeFilterManager.timeRange;
     const comparisonOn = this.timeFilterManager.showComparison;
 
-    const filterNames = Object.keys(
+    // The keys the YAML already has keep their spelling, so saving doesn't rename them.
+    const savedFilters: unknown = get(this.parsedContent).getIn([
+      "defaults",
+      "filters",
+    ]);
+    const filters = oneFilterPerMetricsView(
       this.expressionFilterManager.topLevelJoiner.expr,
+      isMap(savedFilters)
+        ? savedFilters.items.map((item) => String(item.key))
+        : [],
     );
     const filterSQLs = await Promise.all(
-      Object.values(this.expressionFilterManager.topLevelJoiner.expr).map(
-        (expr) => convertExpressionToMetricsSQL(this.client, expr),
+      filters.map(
+        async ([name, expr]) =>
+          [
+            name,
+            await convertExpressionToMetricsSQL(this.client, expr),
+          ] as const,
       ),
     );
 
     const filterMap = new YAMLMap();
-    filterSQLs.forEach((sql, index) => {
-      if (!sql) return;
-      filterMap.add({
-        key: filterNames[index],
-        value: sql,
-      });
-    });
+    for (const [name, sql] of filterSQLs) {
+      if (sql) filterMap.add({ key: name, value: sql });
+    }
 
     // Read the YAML document AFTER the async work so any component edits
     // that landed in editorContent during the await are preserved. Reading

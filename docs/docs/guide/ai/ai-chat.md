@@ -84,6 +84,17 @@ When the AI uses a skill, whether you picked it or the AI chose it, the response
 Skills are files in your project. To create or change one, see [Skills](/developers/build/ai-configuration#skills) in the AI Configuration guide.
 :::
 
+## Choosing the Model and Effort
+
+When your project uses its own AI connector, the chat input shows the model and effort it will answer with, such as **Claude Sonnet 5.5 · Medium**, next to the send button. Click it to pick:
+
+- **Model**: one of the models your project offers.
+- **Effort**: how much the model reasons before answering. Higher effort gives more thorough answers to hard questions, but is slower. The levels depend on the model.
+
+The choice applies from your next message and stays with the conversation, so you can switch to a more capable model for a harder follow-up. A newly picked model starts at its default effort. New conversations start with your last choice.
+
+Project developers decide which models are offered and the defaults; see [Models and Effort](/developers/build/ai-configuration#models-and-effort). Projects that use Rill's built-in AI don't show the picker.
+
 ## Understanding Responses
 
 AI Chat provides rich, multi-layered responses to help you understand your data quickly while maintaining easy access to deeper exploration:

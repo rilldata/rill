@@ -81,6 +81,7 @@ func NewRunner(rt *runtime.Runtime, activity *activity.Client) *Runner {
 	RegisterTool(r, &ReadFile{Runtime: rt})
 	RegisterTool(r, &WriteFile{Runtime: rt})
 	RegisterTool(r, &ProjectStatus{Runtime: rt})
+	RegisterTool(r, &PreviewNotificationTemplate{Runtime: rt})
 	RegisterTool(r, &QuerySQL{Runtime: rt})
 	RegisterTool(r, &ListTables{Runtime: rt})
 	RegisterTool(r, &ShowTable{Runtime: rt})
@@ -290,6 +291,8 @@ func (r *Runner) ForkSession(ctx context.Context, opts *SessionOptions) (string,
 		Title:               session.CatalogSession().Title + " (forked)",
 		UserAgent:           opts.UserAgent,
 		ForkedFromSessionID: session.ID(),
+		Model:               session.CatalogSession().Model,
+		Effort:              session.CatalogSession().Effort,
 		CreatedOn:           time.Now(),
 		UpdatedOn:           time.Now(),
 	}
@@ -812,6 +815,27 @@ func (s *BaseSession) UpdateTitle(ctx context.Context, title string) error {
 	s.dto.Title = title
 	s.dtoDirty = true
 	return nil
+}
+
+// ModelChoice returns the model and effort chosen for the conversation.
+// Empty values mean the AI connector's defaults.
+func (s *BaseSession) ModelChoice() (model, effort string) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.dto.Model, s.dto.Effort
+}
+
+// UpdateModelChoice sets the model and effort chosen for the conversation.
+// Callers should resolve them against the AI connector's models first (see drivers.AIModels.Resolve).
+func (s *BaseSession) UpdateModelChoice(model, effort string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.dto.Model == model && s.dto.Effort == effort {
+		return
+	}
+	s.dto.Model = model
+	s.dto.Effort = effort
+	s.dtoDirty = true
 }
 
 func (s *BaseSession) UpdateUserAgent(ctx context.Context, userAgent string) error {
@@ -1345,6 +1369,10 @@ type CompleteOptions struct {
 	// the rejected response is not added to the session, so the user never sees it.
 	// This happens at most once per completion and not on the last iteration, so a revision is returned even if it also fails.
 	CheckResponse func(response string, messages []*aiv1.CompletionMessage) string
+	// Model and Effort override the AI connector's default model and effort, usually with the conversation's choice (see ModelChoice).
+	// The AI connector resolves a model it doesn't offer, or an effort the model doesn't support, to its defaults.
+	Model  string
+	Effort string
 	// The complete loop will add intermediate messages for LLM thinking and tool calls to session under the current call.
 	// In some cases, it's desirable to capture these intermediate messages in the parent call's context, in other cases it's better to isolate them and only expose the final result to the parent context.
 	// When UnwrapCall is true, we run the completion loop within the current call, otherwise we wrap the complete loop in a new call to isolate internal messages.
@@ -1451,6 +1479,10 @@ func (s *Session) Complete(ctx context.Context, name string, out any, opts *Comp
 		// Telemetry
 		var iterations, truncations, inputTokens, outputTokens, cachedInputTokens, cacheWriteInputTokens int
 		var provider string
+		var model, effort string
+		if models := llm.Models(); models != nil {
+			model, effort = models.Resolve(opts.Model, opts.Effort)
+		}
 		var responseChecked, responseRejected bool
 		s.logger.Debug("completion started",
 			zap.Int("initial_messages", len(messages)),
@@ -1487,6 +1519,8 @@ func (s *Session) Complete(ctx context.Context, name string, out any, opts *Comp
 				attribute.Int("cached_input_tokens", cachedInputTokens),
 				attribute.Int("cache_write_input_tokens", cacheWriteInputTokens),
 				attribute.String("provider", provider),
+				attribute.String("model", model),
+				attribute.String("effort", effort),
 				attribute.Bool("response_rejected", responseRejected),
 			)
 
@@ -1542,6 +1576,8 @@ func (s *Session) Complete(ctx context.Context, name string, out any, opts *Comp
 				Messages:     truncMessages,
 				Tools:        tools,
 				OutputSchema: outputSchema,
+				Model:        opts.Model,
+				Effort:       opts.Effort,
 			})
 			llmCancel()
 

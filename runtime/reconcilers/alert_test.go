@@ -3,8 +3,11 @@ package reconcilers_test
 import (
 	"context"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -171,6 +174,7 @@ SELECT '2024-01-04T00:00:00Z'::TIMESTAMP as __time, 'Denmark' as country
 				})),
 			},
 			SentNotifications: true,
+			Deliveries:        []*runtimev1.NotificationDelivery{{Channel: "email", RecipientCount: 1, SentCount: 1}},
 			ExecutionTime:     timestamppb.New(time.Date(2024, 1, 4, 0, 0, 0, 0, time.UTC)),
 		},
 	)
@@ -330,6 +334,7 @@ SELECT '2024-01-04T00:00:00Z'::TIMESTAMP as __time, 'Denmark' as country
 				})),
 			},
 			SentNotifications: true,
+			Deliveries:        []*runtimev1.NotificationDelivery{{Channel: "email", RecipientCount: 1, SentCount: 1}},
 			ExecutionTime:     timestamppb.New(time.Date(2024, 1, 4, 0, 0, 0, 0, time.UTC)),
 		},
 	)
@@ -476,6 +481,136 @@ notify:
 			require.Fail(t, "unexpected email", e.Subject)
 		}
 	}
+}
+
+func TestAlertEmailConnector(t *testing.T) {
+	smtpCfg := testruntime.AcquireConnector(t, "mailpit")
+	smtpConnector := func(password string) string {
+		return fmt.Sprintf(`
+type: connector
+driver: smtp
+host: %s
+port: %s
+username: %s
+password: %s
+tls_mode: none
+from: alerts@acme.com
+from_name: Acme Alerts
+`, smtpCfg["host"], smtpCfg["port"], smtpCfg["username"], password)
+	}
+
+	// Slack posts go to a webhook on a local server, so the test can check that they still go out when emails fail
+	var slackPosts atomic.Int32
+	webhook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		slackPosts.Add(1)
+	}))
+	t.Cleanup(webhook.Close)
+
+	rt, id := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{
+		AdminService: &alertAdmin{},
+		Files: map[string]string{
+			"rill.yaml":                   "email_connector: acme_smtp\n",
+			"connectors/acme_smtp.yaml":   smtpConnector(smtpCfg["password"].(string)),
+			"connectors/broken_smtp.yaml": smtpConnector("wrong"),
+			"models/bar.sql":              "SELECT '2024-01-01T00:00:00Z'::TIMESTAMP AS __time, 'Denmark' AS country",
+			"metrics/mv1.yaml": `
+version: 1
+type: metrics_view
+model: bar
+timeseries: __time
+dimensions:
+- column: country
+measures:
+- name: total
+  expression: count(*)
+`,
+			"alerts/a1.yaml": fmt.Sprintf(`
+type: alert
+display_name: Spend alert
+refs:
+- type: MetricsView
+  name: mv1
+query:
+  name: MetricsViewAggregation
+  args:
+    metrics_view: mv1
+    dimensions:
+    - name: country
+    measures:
+    - name: total
+renotify: true
+on_error: true
+notify:
+  email:
+    recipients:
+    - user_1@example.com
+  slack:
+    webhooks:
+    - %s
+`, webhook.URL),
+		},
+	})
+	// The broken connector fails its connection check
+	testruntime.RequireReconcileState(t, rt, id, 6, 1, 0)
+
+	rillSender := rt.Email.Sender.(*email.TestSender)
+	lastExecution := func() *runtimev1.AlertExecution {
+		a := testruntime.GetResource(t, rt, id, runtime.ResourceKindAlert, "a1")
+		return a.GetAlert().State.ExecutionHistory[0]
+	}
+
+	// Emails go through the connector set as email_connector, without Rill's BCC
+	e := lastExecution()
+	require.Equal(t, runtimev1.AssertionStatus_ASSERTION_STATUS_FAIL, e.Result.Status)
+	require.True(t, e.SentNotifications)
+	require.Len(t, e.Deliveries, 2)
+	require.Equal(t, "email", e.Deliveries[0].Channel)
+	require.Equal(t, "acme_smtp", e.Deliveries[0].Connector)
+	require.EqualValues(t, 1, e.Deliveries[0].SentCount)
+	require.Empty(t, e.Deliveries[0].ErrorMessage)
+	require.Equal(t, "slack", e.Deliveries[1].Channel)
+	require.Empty(t, e.Deliveries[1].ErrorMessage)
+	msgs := testruntime.MailpitMessages(t, smtpCfg)
+	require.Len(t, msgs, 1)
+	require.Equal(t, testruntime.MailpitAddress{Name: "Acme Alerts", Address: "alerts@acme.com"}, msgs[0].From)
+	require.Equal(t, "user_1@example.com", msgs[0].To[0].Address)
+	require.Empty(t, msgs[0].Bcc)
+	require.Empty(t, rillSender.Emails)
+	require.EqualValues(t, 1, slackPosts.Load())
+
+	// When the connector fails, the check errors without falling back to Rill's sender, and Slack still gets the alert
+	testruntime.PutFiles(t, rt, id, map[string]string{"rill.yaml": "email_connector: broken_smtp\n"})
+	testruntime.ReconcileParserAndWait(t, rt, id)
+	testruntime.RefreshAndWait(t, rt, id, &runtimev1.ResourceName{Kind: runtime.ResourceKindAlert, Name: "a1"})
+	e = lastExecution()
+	require.Equal(t, runtimev1.AssertionStatus_ASSERTION_STATUS_ERROR, e.Result.Status)
+	require.Contains(t, e.Result.ErrorMessage, `failed to send email to "user_1@example.com" through "broken_smtp": the SMTP server rejected the login`)
+	require.Len(t, e.Deliveries, 2)
+	require.Equal(t, "broken_smtp", e.Deliveries[0].Connector)
+	require.EqualValues(t, 0, e.Deliveries[0].SentCount)
+	require.Contains(t, e.Deliveries[0].ErrorMessage, "the SMTP server rejected the login")
+	require.Empty(t, e.Deliveries[1].ErrorMessage)
+	require.Len(t, testruntime.MailpitMessages(t, smtpCfg), 1)
+	require.Empty(t, rillSender.Emails)
+	require.EqualValues(t, 2, slackPosts.Load())
+
+	// When the Slack channel can't be set up (here, its connector isn't a notifier), its delivery shows the error instead of being reported as sent,
+	// and the check is saved once, so the error notifications don't send the emails again
+	testruntime.PutFiles(t, rt, id, map[string]string{
+		"rill.yaml":             "email_connector: acme_smtp\n",
+		"connectors/slack.yaml": smtpConnector(smtpCfg["password"].(string)),
+	})
+	testruntime.ReconcileParserAndWait(t, rt, id)
+	testruntime.RefreshAndWait(t, rt, id, &runtimev1.ResourceName{Kind: runtime.ResourceKindAlert, Name: "a1"})
+	e = lastExecution()
+	require.Equal(t, runtimev1.AssertionStatus_ASSERTION_STATUS_ERROR, e.Result.Status)
+	require.Len(t, e.Deliveries, 2)
+	require.Equal(t, "email", e.Deliveries[0].Channel)
+	require.EqualValues(t, 1, e.Deliveries[0].SentCount)
+	require.Equal(t, "slack", e.Deliveries[1].Channel)
+	require.Contains(t, e.Deliveries[1].ErrorMessage, "not a notifier")
+	require.EqualValues(t, 2, slackPosts.Load())
+	require.Len(t, testruntime.MailpitMessages(t, smtpCfg), 2)
 }
 
 func TestAlertNotifyRowsColumns(t *testing.T) {
@@ -713,6 +848,7 @@ SELECT '2024-01-04T00:00:00Z'::TIMESTAMP as __time, 'Sweden' as country
 				})),
 			},
 			SentNotifications: true,
+			Deliveries:        []*runtimev1.NotificationDelivery{{Channel: "email", RecipientCount: 1, SentCount: 1}},
 			ExecutionTime:     nil,
 		},
 	)
@@ -825,6 +961,7 @@ SELECT '2024-01-02T00:00:00Z'::TIMESTAMP as __time, 'Sweden' as country
 				})),
 			},
 			SentNotifications: true,
+			Deliveries:        []*runtimev1.NotificationDelivery{{Channel: "email", RecipientCount: 1, SentCount: 1}},
 			ExecutionTime:     timestamppb.New(time.Date(2024, 1, 2, 0, 0, 0, 0, time.UTC)),
 		},
 	)

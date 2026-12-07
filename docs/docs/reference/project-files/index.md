@@ -38,5 +38,6 @@ For more information about using Git or cloning projects locally, please see our
 - [Report YAML](reports.md)
 - [API YAML](apis.md)
 - [Theme YAML](themes.md)
+- [Notification Template YAML](notification-templates.md)
 - [Component YAML](component.md)
 - [Project YAML](rill-yaml.md)

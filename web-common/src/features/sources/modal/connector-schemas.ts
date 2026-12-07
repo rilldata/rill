@@ -30,6 +30,7 @@ import { motherduckSchema } from "../../templates/schemas/motherduck";
 import { druidSchema } from "../../templates/schemas/druid";
 import { pinotSchema } from "../../templates/schemas/pinot";
 import { s3Schema } from "../../templates/schemas/s3";
+import { smtpSchema } from "../../templates/schemas/smtp";
 import { starrocksSchema } from "../../templates/schemas/starrocks";
 import { supabaseSchema } from "../../templates/schemas/supabase";
 import { SOURCES, OLAP_ENGINES, AI_CONNECTORS } from "./constants";
@@ -64,6 +65,7 @@ export const multiStepFormSchemas: Record<string, MultiStepFormSchema> = {
   openai: openaiSchema,
   gemini: geminiSchema,
   bedrock: bedrockSchema,
+  smtp: smtpSchema,
 };
 
 /**
@@ -175,7 +177,7 @@ export function hasExplorerStep(schema: MultiStepFormSchema | null): boolean {
 export function getDocsCategory(
   category: ConnectorCategory | undefined,
 ): string {
-  if (category === "ai") return "services";
+  if (category === "ai" || category === "email") return "services";
   if (category === "olap") return "olap";
   return "data-source";
 }

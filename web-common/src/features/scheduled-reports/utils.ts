@@ -68,6 +68,9 @@ export function getNewReportInitialFormValues(
     // In an embed, only the creator's email gets an open link to the embedder's app.
     // The embed's `user_email` is used if set; otherwise the creator can enter it.
     embedOwnerEmail: showEmbedOwnerEmail ? (userEmail ?? "") : "",
+    // Empty uses the project's default template, which the template field selects when there is one.
+    notificationTemplate: "",
+    notificationMessage: "",
     ...extractRowsAndColumns(aggregationRequest),
   };
 }
@@ -120,6 +123,9 @@ export function getExistingReportInitialFormValues(
     embedOwnerEmail: showEmbedOwnerEmail
       ? (EmbedStore.isEmbedded() ? userEmail : "") || savedOwnerEmail
       : "",
+    // An edited report keeps its template and message, even if the project's default changes later.
+    notificationTemplate: reportSpec.notifyTemplate ?? "",
+    notificationMessage: reportSpec.notifyMessage ?? "",
     ...extractRowsAndColumns(aggregationRequest),
   };
 }

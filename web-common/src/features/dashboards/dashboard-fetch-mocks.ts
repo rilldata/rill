@@ -61,6 +61,21 @@ export class DashboardFetchMocks {
     } as V1GetResourceResponse);
   }
 
+  /** Adds a resource that ListResources and GetResource serve, for kinds without a dedicated mock. */
+  public mockResource(resource: V1Resource) {
+    const name = resource.meta?.name?.name ?? "";
+    this.resources.set(name, resource);
+    this.responses.set(`resource__${name}`, {
+      resource,
+    } as V1GetResourceResponse);
+  }
+
+  /** Removes a resource added with `mockResource`, since mocks last for every test of a file. */
+  public unmockResource(name: string) {
+    this.resources.delete(name);
+    this.responses.delete(`resource__${name}`);
+  }
+
   public mockMetricsExplore(
     name: string,
     metricsView: V1MetricsViewSpec,
@@ -101,13 +116,15 @@ export class DashboardFetchMocks {
   /**
    * Mocks the ResolveCanvas response, which is the single request a canvas dashboard loads from.
    * `metricsViews` are the metrics views the canvas references, which reach the canvas as
-   * resources rather than through GetResource. `components` are the components its rows render.
+   * resources rather than through GetResource. `components` are the components its rows render,
+   * and `metricsViewRefs` the metrics views each of them references, as the parser links them.
    */
   public mockCanvas(
     name: string,
     canvas: V1CanvasSpec,
     metricsViews: Record<string, V1MetricsViewSpec>,
     components: Record<string, V1ComponentSpec> = {},
+    metricsViewRefs: Record<string, string[]> = {},
   ) {
     this.responses.set(`canvas__${name}`, {
       canvas: {
@@ -132,6 +149,12 @@ export class DashboardFetchMocks {
                 kind: ResourceKind.Component,
                 name: componentName,
               },
+              refs: (metricsViewRefs[componentName] ?? []).map(
+                (metricsViewName) => ({
+                  kind: ResourceKind.MetricsView,
+                  name: metricsViewName,
+                }),
+              ),
             },
             component: {
               state: {
