@@ -56,6 +56,25 @@ func OssieCmd(ch *cmdutil.Helper) *cobra.Command {
 			// Messages go to stderr, including the error the root command prints when this returns one.
 			ch.Printer.OverrideHumanOutput(cmd.ErrOrStderr())
 
+			// Validate the inputs before exporting anything.
+			// The argument count is checked here rather than with cobra.Args, which runs before the override above.
+			if len(args) > 1 {
+				return fmt.Errorf("accepts at most one project, received %d arguments", len(args))
+			}
+			if output != "" && report != "" {
+				o, errO := filepath.Abs(output)
+				r, errR := filepath.Abs(report)
+				same := errO == nil && errR == nil && o == r
+				if fo, err := os.Stat(output); err == nil {
+					if fr, err := os.Stat(report); err == nil && os.SameFile(fo, fr) {
+						same = true
+					}
+				}
+				if same {
+					return fmt.Errorf("--output and --report must be different files")
+				}
+			}
+
 			format := ossie.FormatYAML
 			if strings.EqualFold(filepath.Ext(output), ".json") {
 				format = ossie.FormatJSON
