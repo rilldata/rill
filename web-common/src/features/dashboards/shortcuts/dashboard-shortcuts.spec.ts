@@ -97,6 +97,7 @@ describe("dashboard shortcuts", () => {
     }).map((s) => s.id);
     for (const id of [
       "go-home",
+      DashboardShortcutAction.OpenGlobalDimensionSearch,
       "open-filter",
       "open-metric-picker",
       "open-dimension-picker",
@@ -133,7 +134,7 @@ describe("dashboard shortcuts", () => {
     ).toBe("Mostrar u ocultar el inspector de celdas");
   });
   it("blocks picker shortcuts while help is open", () => {
-    for (const key of ["/", ",", ".", "c", "p", "d", "h", "f"]) {
+    for (const key of ["/", ",", ".", "c", "p", "d", "h", "g", "f"]) {
       expect(
         getDashboardShortcutAction(keyboardEvent(key), { helpOpen: true }),
       ).toBeUndefined();
@@ -151,7 +152,7 @@ describe("dashboard shortcuts", () => {
       modal.setAttribute("role", role);
       modal.setAttribute("aria-modal", "true");
       root.append(modal);
-      for (const key of ["?", "/", ",", ".", "c", "p", "d", "h", "f"]) {
+      for (const key of ["?", "/", ",", ".", "c", "p", "d", "h", "g", "f"]) {
         expect(
           getDashboardShortcutAction(keyboardEvent(key), { root }),
         ).toBeUndefined();
@@ -238,6 +239,8 @@ describe("dashboard shortcuts", () => {
     ["C", "toggle-comparison"],
     ["p", "toggle-view"],
     ["P", "toggle-view"],
+    ["g", DashboardShortcutAction.OpenGlobalDimensionSearch],
+    ["G", DashboardShortcutAction.OpenGlobalDimensionSearch],
     ["d", "open-dashboard-list"],
     ["D", "open-dashboard-list"],
     ["h", "go-home"],
@@ -252,7 +255,7 @@ describe("dashboard shortcuts", () => {
       document.createElement("textarea"),
       document.createElement("select"),
     ]) {
-      for (const key of ["/", "c", "p", "d", "h"]) {
+      for (const key of ["/", "c", "p", "d", "h", "g"]) {
         expect(
           getDashboardShortcutAction(keyboardEvent(key, {}, target)),
         ).toBeUndefined();

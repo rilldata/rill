@@ -3284,6 +3284,7 @@
   "dashboard_shortcut_pan_right_context": "Requiere datos posteriores fuera del intervalo seleccionado.",
   "dashboard_shortcut_select_all": "Seleccionar o deseleccionar todos los valores de dimensión",
   "dashboard_shortcut_select_all_context": "Abre primero la tabla de detalle de una dimensión. Solo fuera de los campos de texto.",
+  "dashboard_shortcut_open_global_dimension_search": "Abrir la búsqueda global de dimensiones",
   "dashboard_shortcut_open_dashboard_list": "Abrir la lista de paneles",
   "dashboard_shortcut_toggle_comparison": "Activar o desactivar la comparación temporal",
   "dashboard_shortcut_toggle_view": "Alternar entre Explorar y tabla dinámica",

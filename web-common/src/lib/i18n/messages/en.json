@@ -3275,6 +3275,7 @@
   "dashboard_shortcut_pan_right_context": "Requires later data outside the selected time range.",
   "dashboard_shortcut_select_all": "Select/deselect all dimension values",
   "dashboard_shortcut_select_all_context": "Open a dimension detail table first. Outside text fields only.",
+  "dashboard_shortcut_open_global_dimension_search": "Open Global Dimension Search",
   "dashboard_shortcut_open_dashboard_list": "Open the dashboard list",
   "dashboard_shortcut_toggle_comparison": "Enable/disable time comparison",
   "dashboard_shortcut_toggle_view": "Switch between Explore and Pivot",

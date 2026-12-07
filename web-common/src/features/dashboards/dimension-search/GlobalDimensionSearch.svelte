@@ -4,8 +4,14 @@
   import SearchIcon from "@rilldata/web-common/components/icons/Search.svelte";
   import { Search } from "@rilldata/web-common/components/search";
   import GlobalDimensionSearchResults from "@rilldata/web-common/features/dashboards/dimension-search/GlobalDimensionSearchResults.svelte";
+  import { DashboardShortcutAction } from "../shortcuts/dashboard-shortcuts";
   import { slideRight } from "@rilldata/web-common/lib/transitions";
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
+
+  const shortcutDataAttributes = {
+    "data-dashboard-shortcut":
+      DashboardShortcutAction.OpenGlobalDimensionSearch,
+  };
 
   let searchBarOpen = false;
   let searchText = "";
@@ -32,6 +38,8 @@
         bind:value={searchText}
         {onSubmit}
         placeholder={m.dashboard_search_dimensions()}
+        label={m.dashboard_search_dimensions()}
+        focusButtonDataAttributes={shortcutDataAttributes}
         autofocus
         border={false}
         background={false}
@@ -43,7 +51,9 @@
   {:else}
     <Button
       class="flex items-center gap-x-2 p-1.5 text-fg-primary"
-      onClick={() => (searchBarOpen = !searchBarOpen)}
+      aria-label={m.dashboard_shortcut_open_global_dimension_search()}
+      dataAttributes={shortcutDataAttributes}
+      onClick={() => (searchBarOpen = true)}
       type="secondary"
       compact
     >

@@ -3275,6 +3275,7 @@
   "dashboard_shortcut_pan_right_context": "선택한 시간 범위보다 이후의 데이터가 필요합니다.",
   "dashboard_shortcut_select_all": "모든 차원 값 선택/선택 해제",
   "dashboard_shortcut_select_all_context": "먼저 차원 상세 테이블을 여세요. 텍스트 입력란 밖에서만 작동합니다.",
+  "dashboard_shortcut_open_global_dimension_search": "전역 차원 검색 열기",
   "dashboard_shortcut_open_dashboard_list": "대시보드 목록 열기",
   "dashboard_shortcut_toggle_comparison": "시간 비교 활성화/비활성화",
   "dashboard_shortcut_toggle_view": "탐색과 피벗 간 전환",

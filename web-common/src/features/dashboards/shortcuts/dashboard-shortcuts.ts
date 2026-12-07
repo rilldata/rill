@@ -7,6 +7,7 @@ export enum DashboardShortcutAction {
   OpenDimensionPicker = "open-dimension-picker",
   ToggleComparison = "toggle-comparison",
   ToggleView = "toggle-view",
+  OpenGlobalDimensionSearch = "open-global-dimension-search",
   OpenDashboardList = "open-dashboard-list",
   GoHome = "go-home",
   FocusPivotSearch = "focus-pivot-search",
@@ -75,6 +76,12 @@ export function getDashboardShortcuts({
       views: ["explore", "pivot"],
       keys: ["P"],
       description: m.dashboard_shortcut_toggle_view(),
+    },
+    {
+      id: DashboardShortcutAction.OpenGlobalDimensionSearch,
+      views: DASHBOARD_SHORTCUT_VIEWS,
+      keys: ["G"],
+      description: m.dashboard_shortcut_open_global_dimension_search(),
     },
     {
       id: "open-dashboard-list",
@@ -192,6 +199,7 @@ export function getDashboardShortcuts({
       case DashboardShortcutAction.OpenDimensionPicker:
       case DashboardShortcutAction.ToggleComparison:
       case DashboardShortcutAction.ToggleView:
+      case DashboardShortcutAction.OpenGlobalDimensionSearch:
       case DashboardShortcutAction.OpenDashboardList:
       case DashboardShortcutAction.GoHome:
       case DashboardShortcutAction.FocusPivotSearch:
@@ -228,6 +236,7 @@ const KEY_ACTIONS = new Map([
   [".", DashboardShortcutAction.OpenDimensionPicker],
   ["c", DashboardShortcutAction.ToggleComparison],
   ["p", DashboardShortcutAction.ToggleView],
+  ["g", DashboardShortcutAction.OpenGlobalDimensionSearch],
   ["d", DashboardShortcutAction.OpenDashboardList],
   ["h", DashboardShortcutAction.GoHome],
   ["f", DashboardShortcutAction.FocusPivotSearch],

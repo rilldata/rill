@@ -21,6 +21,7 @@
   export let theme = false;
   export let rounded: "sm" | "md" | "lg" = "sm";
   export let onKeyDown: (event: KeyboardEvent) => void = () => {};
+  export let focusButtonDataAttributes: Record<`data-${string}`, string> = {};
   export let onSubmit: () => void = () => {};
 
   $: resolvedLabel = label ?? m.common_search();
@@ -74,6 +75,7 @@
   <button
     type="button"
     tabindex="-1"
+    {...focusButtonDataAttributes}
     class="flex absolute inset-y-0 items-center pl-2 text-fg-secondary"
     onclick={() => {
       ref?.focus();
