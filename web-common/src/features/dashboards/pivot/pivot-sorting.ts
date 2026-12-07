@@ -81,9 +81,7 @@ export function pivotHasSortField(
     return true;
   }
   return [...pivot.rows, ...pivot.columns].some((chip) =>
-    chip.type === PivotChipType.Time
-      ? sortId === chip.id || sortId.endsWith(`_rill_${chip.id}`)
-      : chip.id === field,
+    isSortOnChip(field, chip),
   );
 }
 
