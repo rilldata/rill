@@ -211,6 +211,16 @@ func NewDB(ctx context.Context, opts *DBOptions) (DB, error) {
 	if err != nil {
 		return nil, fmt.Errorf("unable to create local path: %w", err)
 	}
+	start := time.Now()
+
+	// Large WALs left by an unclean shutdown are replayed on open, which can be slow.
+	wals, _ := filepath.Glob(filepath.Join(db.localPath, "*.wal*"))
+	tableWALs, _ := filepath.Glob(filepath.Join(db.localPath, "*", "*", "*.wal*"))
+	for _, path := range append(wals, tableWALs...) {
+		if fi, err := os.Stat(path); err == nil {
+			db.logger.Info("found WAL file on open", zap.String("path", path), zap.Int64("size_bytes", fi.Size()), observability.ZapCtx(ctx))
+		}
+	}
 
 	// migrate db from old storage structure to new
 	err = db.migrateDB()
@@ -282,7 +292,15 @@ func NewDB(ctx context.Context, opts *DBOptions) (DB, error) {
 		opts.Logger,
 	)
 
+	openStart := time.Now()
 	db.dbHandle, err = db.openDBAndAttach(ctx, filepath.Join(db.localPath, "main.db"), "", nil, true)
+	db.logger.Info("db open finished",
+		zap.Int("tables", len(tables)),
+		zap.Duration("prepare_duration", openStart.Sub(start)),
+		zap.Duration("attach_duration", time.Since(openStart)),
+		zap.Error(err),
+		observability.ZapCtx(ctx),
+	)
 	if err != nil {
 		if strings.Contains(err.Error(), "Symbol not found") {
 			fmt.Printf("Your version of macOS is not supported. Please upgrade to the latest major release of macOS. See this link for details: https://support.apple.com/en-in/macos/upgrade")
@@ -890,6 +908,8 @@ func (d *db) acquireWriteConn(ctx context.Context, dsn, table string, initQuerie
 		if err != nil {
 			return err
 		}
+		// Checkpoint explicitly: a failed checkpoint on close is silent and leaves a WAL that every read-only attach replays.
+		_, err = conn.ExecContext(ctx, "CHECKPOINT")
 		return err
 	}
 	return conn, release, nil
@@ -1054,7 +1074,11 @@ func (d *db) attachTables(ctx context.Context, conn *sqlx.Conn, tables []*tableM
 			continue
 		}
 		safeDBName := safeSQLName(dbName(table.Name, table.Version))
+		attachStart := time.Now()
 		_, err := conn.ExecContext(ctx, fmt.Sprintf("ATTACH IF NOT EXISTS %s AS %s (READ_ONLY)", safeSQLString(d.localDBPath(table.Name, table.Version)), safeDBName))
+		if time.Since(attachStart) > 10*time.Second {
+			d.logger.Warn("slow table attach", zap.String("table", table.Name), zap.Duration("duration", time.Since(attachStart)), zap.Error(err), observability.ZapCtx(ctx))
+		}
 		if err != nil {
 			return fmt.Errorf("failed to attach table %q: %w", table.Name, err)
 		}
