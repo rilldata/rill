@@ -26,6 +26,7 @@
   import { useRuntimeClient } from "@rilldata/web-common/runtime-client/v2";
   import ExplainAndFixErrorButton from "@rilldata/web-common/features/chat/ExplainAndFixErrorButton.svelte";
   import { Code2Icon } from "lucide-svelte";
+  import { parseDocument } from "yaml";
   import {
     useIsModelingSupportedForConnectorOLAP as useIsModelingSupportedForConnector,
     useIsModelingSupportedForDefaultOlapDriverOLAP as useIsModelingSupportedForDefaultOlapDriver,
@@ -85,6 +86,15 @@
   } = parseInlineExploreState($editorContent ?? $remoteContent));
   $: inlineExploreName = exploreNameOverride ?? metricsViewName;
 
+  // A derived metrics view (one that sets `parent`) can only override the presentation of its parent's fields,
+  // which the visual metrics editor can't edit, so it is left out for derived views.
+  $: isDerived = Boolean(
+    parseDocument($editorContent ?? $remoteContent ?? "").get("parent"),
+  );
+  $: codeToggleViews = isDerived
+    ? threeWayViews.filter(({ view }) => view !== "viz")
+    : threeWayViews;
+
   $: connector = resource?.metricsView?.state?.validSpec?.connector ?? "";
   $: database = resource?.metricsView?.state?.validSpec?.database ?? "";
   $: databaseSchema =
@@ -104,9 +114,12 @@
   $: selectedView = workspace.view;
 
   // Fall back to the visual metrics editor if the inline explore is disabled while
-  // the explore view is selected (e.g. the block was deleted, or stale localStorage).
-  $: effectiveView =
+  // the explore view is selected (e.g. the block was deleted, or stale localStorage),
+  // and from the visual metrics editor to the code editor for a derived view.
+  $: exploreFallbackView =
     $selectedView === "explore" && !exploreEnabled ? "viz" : $selectedView;
+  $: effectiveView =
+    exploreFallbackView === "viz" && isDerived ? "code" : exploreFallbackView;
 
   // Parse error for the editor gutter and banner
   $: parseErrorQuery = fileArtifact.getParseError(queryClient);
@@ -157,8 +170,8 @@
       showInspectorToggle={(effectiveView === "code" && isModelingSupported) ||
         effectiveView === "explore"}
       slot="header"
-      codeToggle={!hideCodeToggle}
-      codeToggleViews={exploreEnabled ? threeWayViews : undefined}
+      codeToggle={!hideCodeToggle && (exploreEnabled || !isDerived)}
+      codeToggleViews={exploreEnabled ? codeToggleViews : undefined}
       titleInput={fileName}
     >
       {#snippet cta()}
