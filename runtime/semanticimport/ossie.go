@@ -233,7 +233,7 @@ func (c *converter) convert() *Model {
 			"ossie_source":      c.opts.Source,
 			"ossie_sha256":      c.opts.SHA256,
 			"ossie_version":     c.doc.DeclaredVersion,
-			"ossie_model":       c.m.Name,
+			modelMetadataKey:    c.m.Name,
 			"ossie_dataset":     ds.src.Name,
 			"generator_version": c.opts.GeneratorVersion,
 		}

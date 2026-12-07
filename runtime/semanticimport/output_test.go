@@ -10,11 +10,12 @@ import (
 )
 
 func TestPlanAndApply(t *testing.T) {
-	p := Provenance{Command: OssieCommand, Source: "ossie/sales.ossie.yaml", SHA256: strings.Repeat("b", 64)}
-	old := Provenance{Command: OssieCommand, Source: "ossie/sales.ossie.yaml", SHA256: strings.Repeat("a", 64)}
-	other := Provenance{Command: OssieCommand, Source: "ossie/other.ossie.yaml", SHA256: strings.Repeat("c", 64)}
+	p := Provenance{Command: OssieCommand, Source: "ossie/sales.ossie.yaml", SHA256: strings.Repeat("b", 64), Model: "sales"}
+	old := Provenance{Command: OssieCommand, Source: "ossie/sales.ossie.yaml", SHA256: strings.Repeat("a", 64), Model: "sales"}
+	other := Provenance{Command: OssieCommand, Source: "ossie/other.ossie.yaml", SHA256: strings.Repeat("c", 64), Model: "sales"}
+	otherModel := Provenance{Command: OssieCommand, Source: "ossie/sales.ossie.yaml", SHA256: strings.Repeat("b", 64), Model: "returns"}
 	file := func(name string, p Provenance, body string) *File {
-		return &File{Path: "metrics/ossie/sales/" + name, Data: []byte(p.Header() + "\n\n" + body)}
+		return &File{Path: "metrics/ossie/sales/" + name, Data: []byte(p.Header() + "\n\nmetadata:\n  ossie_model: " + p.Model + "\n" + body)}
 	}
 	generated := []*File{
 		file("a.yaml", p, "a: 1\n"),
@@ -29,11 +30,12 @@ func TestPlanAndApply(t *testing.T) {
 		"metrics/ossie/sales/c.yaml": string(file("c.yaml", old, "c: 0\n").Data),
 		"metrics/ossie/sales/d.yaml": "type: metrics_view\n",
 		"metrics/ossie/sales/e.yaml": string(file("e.yaml", other, "e: 0\n").Data),
-		// stale was generated from the document but is no longer; mine and other are not the document's to delete.
-		"metrics/ossie/sales/stale.yaml": string(file("stale.yaml", old, "s: 0\n").Data),
-		"metrics/ossie/sales/mine.yaml":  "type: metrics_view\n",
-		"metrics/ossie/sales/other.yaml": string(file("other.yaml", other, "o: 0\n").Data),
-		"metrics/ossie/sales/notes.md":   p.Header() + "\n",
+		// stale was generated from the document but is no longer; mine, other and returns are not the model's to delete.
+		"metrics/ossie/sales/stale.yaml":   string(file("stale.yaml", old, "s: 0\n").Data),
+		"metrics/ossie/sales/mine.yaml":    "type: metrics_view\n",
+		"metrics/ossie/sales/other.yaml":   string(file("other.yaml", other, "o: 0\n").Data),
+		"metrics/ossie/sales/returns.yaml": string(file("returns.yaml", otherModel, "r: 0\n").Data),
+		"metrics/ossie/sales/notes.md":     p.Header() + "\n",
 	}
 
 	tests := []struct {
@@ -70,7 +72,7 @@ func TestPlanAndApply(t *testing.T) {
 			// After applying, the project matches the generated files, and planning again finds no drift.
 			_, err = os.Stat(filepath.Join(dir, "metrics/ossie/sales/stale.yaml"))
 			require.ErrorIs(t, err, os.ErrNotExist)
-			for _, name := range []string{"mine.yaml", "other.yaml", "notes.md"} {
+			for _, name := range []string{"mine.yaml", "other.yaml", "returns.yaml", "notes.md"} {
 				_, err := os.Stat(filepath.Join(dir, "metrics/ossie/sales", name))
 				require.NoError(t, err, name)
 			}

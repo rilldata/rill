@@ -33,7 +33,7 @@ Every element of the document is reported as kept, approximated, lost or refused
 The command runs offline. Run "rill validate" afterwards to check the generated expressions against your data.
 
 Generated files start with a "Code generated" header.
-Running the command again updates them and deletes the ones the document no longer generates.
+Running the command again updates them and deletes the ones the semantic model no longer generates.
 Other files at the same paths are conflicts, handled by --on-conflict.
 Name the document *.ossie.yaml to keep it in the project: the parser skips such files.
 
@@ -109,7 +109,7 @@ func OssieCmd(ch *cmdutil.Helper) *cobra.Command {
 	flags.StringVar(&opts.report, "report", "", `Write the full issue report as JSON to this file ("-" for stdout, with the summary on stderr)`)
 	flags.BoolVar(&opts.strict, "strict", false, "Fail on any warning")
 	flags.StringSliceVar(&opts.allow, "allow", nil, "Issue codes that never fail the import (comma-separated)")
-	flags.StringVar(&opts.onConflict, "on-conflict", string(semanticimport.ConflictFail), "What to do with existing files that were not generated from this document: fail, replace or skip")
+	flags.StringVar(&opts.onConflict, "on-conflict", string(semanticimport.ConflictFail), "What to do with existing files that were not generated from this semantic model: fail, replace or skip")
 
 	return ossieCmd
 }
@@ -290,7 +290,7 @@ func runOssie(ctx context.Context, ch *cmdutil.Helper, file string, opts *ossieO
 		if err != nil {
 			return err
 		}
-		p := semanticimport.Provenance{Command: semanticimport.OssieCommand, Source: source, SHA256: hash}
+		p := semanticimport.Provenance{Command: semanticimport.OssieCommand, Source: source, SHA256: hash, Model: m.Name}
 		files, err := semanticimport.Files(m, out, p)
 		if err != nil {
 			return err
@@ -357,7 +357,7 @@ func runOssie(ctx context.Context, ch *cmdutil.Helper, file string, opts *ossieO
 		reasons = append(reasons, "the document could not be imported")
 	}
 	if conflicts > 0 {
-		reasons = append(reasons, plural(conflicts, "file was", "files were")+" not generated from this document; nothing was written (see --on-conflict)")
+		reasons = append(reasons, plural(conflicts, "file was", "files were")+ not generated from this semantic model; nothing was written (see --on-conflict)")
 	}
 	if len(taken) > 0 {
 		reasons = append(reasons, fmt.Sprintf("%s already used by another file (%s); nothing was written (choose other names with --prefix)", plural(len(taken), "metrics view name is", "metrics view names are"), strings.Join(taken, ", ")))

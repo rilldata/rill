@@ -10,7 +10,12 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"gopkg.in/yaml.v3"
 )
+
+// modelMetadataKey is the metadata key in which a generated metrics view records its semantic model.
+const modelMetadataKey = "ossie_model"
 
 // File is a generated file.
 type File struct {
@@ -180,10 +185,23 @@ func Apply(projectDir string, files []*File, changes []Change) error {
 	return nil
 }
 
-// generatedFrom reports whether a file's first line is the header of a file generated from the same document by the same command.
+// generatedFrom reports whether a file's first line is the header of a file generated from the same document by the same command,
+// and, if the provenance names a model, whether the file's metadata names the same model.
 // The document's hash is ignored: a file generated from an earlier version of the document is still owned by it.
 func generatedFrom(data []byte, p Provenance) bool {
 	line, _, _ := bytes.Cut(data, []byte{'\n'})
 	h, ok := ParseHeader(string(line))
-	return ok && h.Command == p.Command && h.Source == p.Source
+	if !ok || h.Command != p.Command || h.Source != p.Source {
+		return false
+	}
+	if p.Model == "" {
+		return true
+	}
+	var mv struct {
+		Metadata map[string]any `yaml:"metadata"`
+	}
+	if err := yaml.Unmarshal(data, &mv); err != nil {
+		return false
+	}
+	return mv.Metadata[modelMetadataKey] == p.Model
 }

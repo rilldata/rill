@@ -17,7 +17,7 @@ Every element of the document is reported as kept, approximated, lost or refused
 The command runs offline. Run "rill validate" afterwards to check the generated expressions against your data.
 
 Generated files start with a "Code generated" header.
-Running the command again updates them and deletes the ones the document no longer generates.
+Running the command again updates them and deletes the ones the semantic model no longer generates.
 Other files at the same paths are conflicts, handled by --on-conflict.
 Name the document *.ossie.yaml to keep it in the project: the parser skips such files.
 
@@ -51,7 +51,7 @@ rill import ossie <file> [flags]
       --check                   Write nothing; exit 1 if any generated file would change or be deleted
       --connector string        Connector of the generated metrics views (default: the project's OLAP connector)
       --model string            Model to import, when the document has several
-      --on-conflict string      What to do with existing files that were not generated from this document: fail, replace or skip (default "fail")
+      --on-conflict string      What to do with existing files that were not generated from this semantic model: fail, replace or skip (default "fail")
       --out string              Output directory, relative to the project (default: metrics/ossie/<model>)
       --prefix string           Prefix for the names of the generated metrics views
       --project string          Project directory (default ".")

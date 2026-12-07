@@ -101,10 +101,10 @@ metadata:
   ossie_version: 0.3.0.dev0
 ```
 
-Edit the Ossie document rather than the generated files, and run the import again: it updates the files it generated and deletes the ones the document no longer produces.
+Edit the Ossie document rather than the generated files, and run the import again: it updates the files it generated and deletes the ones the semantic model no longer produces.
 The output is deterministic, so unchanged definitions produce identical files.
 
-If a file that was not generated from the same document already exists at a generated path, the import writes nothing and fails.
+If a file that was not generated from the same semantic model already exists at a generated path, the import writes nothing and fails.
 Use `--on-conflict replace` to overwrite such files, or `--on-conflict skip` to keep them.
 Metrics view names are unique across the project, so the import also writes nothing and fails when another file already defines a metrics view with a generated name.
 Use `--prefix` to give the generated metrics views other names.
