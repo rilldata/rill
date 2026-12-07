@@ -213,15 +213,6 @@ func NewDB(ctx context.Context, opts *DBOptions) (DB, error) {
 	}
 	start := time.Now()
 
-	// Large WALs left by an unclean shutdown are replayed on open, which can be slow.
-	wals, _ := filepath.Glob(filepath.Join(db.localPath, "*.wal*"))
-	tableWALs, _ := filepath.Glob(filepath.Join(db.localPath, "*", "*", "*.wal*"))
-	for _, path := range append(wals, tableWALs...) {
-		if fi, err := os.Stat(path); err == nil {
-			db.logger.Info("found WAL file on open", zap.String("path", path), zap.Int64("size_bytes", fi.Size()), observability.ZapCtx(ctx))
-		}
-	}
-
 	// migrate db from old storage structure to new
 	err = db.migrateDB()
 	if err != nil && !errors.Is(err, context.Canceled) {
@@ -270,6 +261,20 @@ func NewDB(ctx context.Context, opts *DBOptions) (DB, error) {
 		return nil
 	})
 
+	// Large WALs left by an unclean shutdown are replayed on open, which can be slow.
+	walPatterns := []string{filepath.Join(db.localPath, "main.db.wal*")}
+	for _, t := range tables {
+		walPatterns = append(walPatterns, db.localDBPath(t.Name, t.Version)+".wal*")
+	}
+	for _, pattern := range walPatterns {
+		matches, _ := filepath.Glob(pattern)
+		for _, path := range matches {
+			if fi, err := os.Stat(path); err == nil {
+				db.logger.Info("found WAL file on open", zap.String("path", path), zap.Int64("size_bytes", fi.Size()), observability.ZapCtx(ctx))
+			}
+		}
+	}
+
 	// catalog
 	db.catalog = newCatalog(
 		func(name, version string) {
@@ -297,7 +302,7 @@ func NewDB(ctx context.Context, opts *DBOptions) (DB, error) {
 	db.logger.Info("db open finished",
 		zap.Int("tables", len(tables)),
 		zap.Duration("prepare_duration", openStart.Sub(start)),
-		zap.Duration("attach_duration", time.Since(openStart)),
+		zap.Duration("open_duration", time.Since(openStart)),
 		zap.Error(err),
 		observability.ZapCtx(ctx),
 	)
@@ -1472,6 +1477,12 @@ func renameTable(ctx context.Context, dbFile, old, newName string) error {
 	}
 
 	_, err = db.ExecContext(ctx, fmt.Sprintf("ALTER TABLE %s RENAME TO %s", safeSQLName(old), safeSQLName(newName)))
+	if err != nil {
+		return err
+	}
+
+	// See note on CHECKPOINT in acquireWriteConn.
+	_, err = db.ExecContext(ctx, "CHECKPOINT")
 	return err
 }
 
