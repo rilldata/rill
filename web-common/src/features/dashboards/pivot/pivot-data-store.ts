@@ -52,6 +52,7 @@ import {
   applyOutermostRowLimit,
   createPivotBaseQueryPlan,
 } from "./pivot-query-plan";
+import { getPivotSorting } from "./pivot-sort";
 import { canSortPivotBy } from "./pivot-sorting";
 import {
   getBaseMeasureNames,
@@ -815,7 +816,7 @@ export function createTableCellQuery(
 
   let sortBy: V1MetricsViewAggregationSort[] = [];
   if (isFlat) {
-    const sortConfig = config.pivot.sorting?.[0];
+    const sortConfig = getPivotSorting(config, columnDimensionAxesData)[0];
     // For flat tables, the sort id is directly the measure or dimension name.
     // A sort whose field left the pivot (it outlives the field in URLs,
     // bookmarks and reports) falls back to the default sort, since the

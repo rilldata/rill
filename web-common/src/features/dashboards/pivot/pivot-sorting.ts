@@ -10,7 +10,31 @@ import {
 // A measure under one column value in a nested table, as getAccessorForCell
 // builds it: `c<column>v<value>` per column dimension joined by `_`, then
 // `m<measure>`; just `m<measure>` when there are no column dimensions.
-const MinimizedAccessorRegex = /^(?:c\d+v\d+(?:_c\d+v\d+)*)?m\d+$/;
+const MinimizedAccessorRegex = /^((?:c\d+v\d+(?:_c\d+v\d+)*)?)m(\d+)$/;
+
+export interface NestedPivotAccessor {
+  columns: Array<{ dimensionIndex: number; valueIndex: number }>;
+  measureIndex: number;
+}
+
+export function parseNestedAccessor(
+  accessor: string,
+): NestedPivotAccessor | undefined {
+  const match = MinimizedAccessorRegex.exec(accessor);
+  if (!match) return undefined;
+
+  const [, columnPath, measureIndex] = match;
+  return {
+    columns: Array.from(
+      columnPath.matchAll(/c(\d+)v(\d+)/g),
+      ([, dimensionIndex, valueIndex]) => ({
+        dimensionIndex: Number(dimensionIndex),
+        valueIndex: Number(valueIndex),
+      }),
+    ),
+    measureIndex: Number(measureIndex),
+  };
+}
 
 /**
  * Whether a sort id is a minimized accessor, which points at its column
@@ -100,18 +124,17 @@ export function canSortPivotBy(
     return true;
   }
 
-  if (!isMinimizedAccessor(sortId)) return false;
-  const columnIndexes = [...sortId.matchAll(/c(\d+)v/g)].map((match) =>
-    Number(match[1]),
-  );
-  const measureIndex = Number(sortId.slice(sortId.lastIndexOf("m") + 1));
+  const parsed = parseNestedAccessor(sortId);
   return (
-    columnIndexes.every((index) => index < colDimensionNames.length) &&
-    measureIndex < measureSlots
+    !!parsed &&
+    parsed.columns.every(
+      ({ dimensionIndex }) => dimensionIndex < colDimensionNames.length,
+    ) &&
+    parsed.measureIndex < measureSlots
   );
 }
 
-function stripComparisonSuffix(sortId: string) {
+export function stripComparisonSuffix(sortId: string) {
   for (const suffix of [COMPARISON_DELTA, COMPARISON_PERCENT]) {
     if (sortId.endsWith(suffix)) return sortId.slice(0, -suffix.length);
   }
