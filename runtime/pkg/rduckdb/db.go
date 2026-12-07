@@ -262,15 +262,19 @@ func NewDB(ctx context.Context, opts *DBOptions) (DB, error) {
 	})
 
 	// Large WALs left by an unclean shutdown are replayed on open, which can be slow.
-	walPatterns := []string{filepath.Join(db.localPath, "main.db.wal*")}
+	// Matches file names instead of using filepath.Glob since table names may contain glob metacharacters.
+	dbPaths := []string{filepath.Join(db.localPath, "main.db")}
 	for _, t := range tables {
-		walPatterns = append(walPatterns, db.localDBPath(t.Name, t.Version)+".wal*")
+		dbPaths = append(dbPaths, db.localDBPath(t.Name, t.Version))
 	}
-	for _, pattern := range walPatterns {
-		matches, _ := filepath.Glob(pattern)
-		for _, path := range matches {
-			if fi, err := os.Stat(path); err == nil {
-				db.logger.Info("found WAL file on open", zap.String("path", path), zap.Int64("size_bytes", fi.Size()), observability.ZapCtx(ctx))
+	for _, dbPath := range dbPaths {
+		entries, _ := os.ReadDir(filepath.Dir(dbPath))
+		for _, e := range entries {
+			if !strings.HasPrefix(e.Name(), filepath.Base(dbPath)+".wal") {
+				continue
+			}
+			if fi, err := e.Info(); err == nil {
+				db.logger.Info("found WAL file on open", zap.String("path", filepath.Join(filepath.Dir(dbPath), e.Name())), zap.Int64("size_bytes", fi.Size()), observability.ZapCtx(ctx))
 			}
 		}
 	}
