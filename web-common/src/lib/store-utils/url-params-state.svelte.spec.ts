@@ -201,6 +201,20 @@ describe("UrlParamsChangeTracker", () => {
     expect(store.parseCount).toBe(1);
   });
 
+  it("returns no errors for params with ignore_errors, whether they are parsed again or not", () => {
+    const { tracker } = createTracker();
+    const ignoredParams = new URLSearchParams(invalidParams);
+    ignoredParams.set(ExploreStateURLParams.IgnoreErrors, "true");
+
+    expect(tracker.setUrlParams(ignoredParams)).toEqual([]);
+    expect(errorMessages(tracker.errors)).toEqual(['"invalid" is not valid.']);
+    // Unchanged params return the saved errors once the flag is gone.
+    expect(errorMessages(tracker.setUrlParams(invalidParams))).toEqual([
+      '"invalid" is not valid.',
+    ]);
+    expect(tracker.setUrlParams(ignoredParams)).toEqual([]);
+  });
+
   it("does not save a decompress error, since the params it belongs to are not applied", () => {
     const { store, tracker } = createTracker();
     tracker.setUrlParams(invalidParams);

@@ -1,5 +1,6 @@
 import { EventEmitter } from "@rilldata/web-common/lib/event-emitter.ts";
 import { expandCompressedParams } from "@rilldata/web-common/features/dashboards/url-state/compression.ts";
+import { ExploreStateURLParams } from "@rilldata/web-common/features/dashboards/url-state/url-params.ts";
 import { copySubsetParams } from "@rilldata/web-common/lib/url-utils.ts";
 import { goto } from "$app/navigation";
 import { page } from "$app/state";
@@ -65,6 +66,11 @@ export class UrlParamsChangeTracker {
    * Kept with the params they belong to, so that unchanged params return them without parsing again.
    */
   public errors = $state<Error[]>([]);
+  /**
+   * Whether the params last passed to `setUrlParams` had `ignore_errors`.
+   * `setUrlParams` then returns no errors, while `errors` still holds them.
+   */
+  public ignoreErrors = false;
 
   private pendingParams: URLSearchParams | undefined = undefined;
 
@@ -80,7 +86,8 @@ export class UrlParamsChangeTracker {
   /**
    * Called by external sources like navigation to sync the search params.
    * Calls `setUrlParams` on the store class.
-   * Returns the errors for the params, or a `UrlParamsNotReadyError` when they are queued.
+   * Returns the errors for the params, none when they have `ignore_errors`,
+   * or a `UrlParamsNotReadyError` when they are queued.
    */
   public setUrlParams(urlParams: URLSearchParams): Error[] {
     if (!this.store.ready) {
@@ -95,20 +102,23 @@ export class UrlParamsChangeTracker {
       // Not saved in `errors`: `searchParams` is unchanged and the saved errors belong to it.
       return [new Error("Selected state is invalid: " + (e as Error).message)];
     }
+    // Read before the params are trimmed to the store's, since no store owns it.
+    // Checked on the given params too, since it is set next to a compressed state, see BreadcrumbItem.
+    this.ignoreErrors =
+      urlParams.has(ExploreStateURLParams.IgnoreErrors) ||
+      expandedUrlParams.has(ExploreStateURLParams.IgnoreErrors);
 
     // Normalized before the comparison: a url that differs from the current params only in what
     // normalizing changes, a legacy param for example, matches them and is not parsed again.
     const relevantParams = this.store.normalizeParams(
       copySubsetParams(expandedUrlParams, this.store.paramKeys),
     );
-    if (this.searchParams?.toString() === relevantParams.toString()) {
-      return this.errors;
+    if (this.searchParams?.toString() !== relevantParams.toString()) {
+      this.searchParams = relevantParams;
+      this.errors = this.store.setUrlParams(this.searchParams);
+      this.events.emit("change", this.searchParams);
     }
-
-    this.searchParams = relevantParams;
-    this.errors = this.store.setUrlParams(this.searchParams);
-    this.events.emit("change", this.searchParams);
-    return this.errors;
+    return this.ignoreErrors ? [] : this.errors;
   }
 
   /**

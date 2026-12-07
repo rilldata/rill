@@ -607,8 +607,13 @@ export class TimeFilterManager implements UrlParamsStore {
         ? undefined
         : this.rillDefaultConfigProvider.defaultTimeZone);
 
+    // Dropped before resolving the interval, since the runtime rejects an unknown time dimension.
+    // A link to a renamed dimension then falls back to the primary time dimension.
+    const timeDimension = urlParams.get(ExploreStateURLParams.TimeDimension);
     this.timeDimension =
-      urlParams.get(ExploreStateURLParams.TimeDimension) ?? undefined;
+      timeDimension && this.metricsViewsProvider.dimensionSpecs[timeDimension]
+        ? timeDimension
+        : undefined;
 
     let comparisonTimeRange = urlParams.get(
       ExploreStateURLParams.ComparisonTimeRange,
@@ -963,6 +968,7 @@ export class TimeFilterManager implements UrlParamsStore {
    * Resolves the interval for the current params, fetching it when it is not cached.
    * Returns the corrections made to the params last set by `setUrlParams` once the interval resolved,
    * see `commitResolvedIntervals`, and an error when no metrics view could resolve the range.
+   * Returns none when those params had `ignore_errors`, as `setUrlParams` does.
    * `applyFilterToParams` then gives the params the dashboard ends up on.
    */
   public async resolveIntervals(): Promise<Error[]> {
@@ -973,6 +979,7 @@ export class TimeFilterManager implements UrlParamsStore {
       ),
     );
     this.commitResolvedIntervals(true);
+    if (this.storeSync.ignoreErrors) return [];
 
     const errors = [...this.correctionErrors];
     if (

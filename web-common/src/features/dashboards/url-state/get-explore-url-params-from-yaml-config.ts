@@ -1,6 +1,5 @@
 import { SortDirection } from "@rilldata/web-common/features/dashboards/proto-state/derived-types";
 import { getMetricsViewTimeRangeFromExploreQueryOptions } from "@rilldata/web-common/features/dashboards/selectors.ts";
-import { getGrainForRange } from "@rilldata/web-common/features/dashboards/stores/get-rill-default-explore-state";
 import {
   type ExploreFieldNames,
   getExploreFieldNames,
@@ -22,17 +21,13 @@ import {
 import { DashboardState_ActivePage } from "@rilldata/web-common/proto/gen/rill/ui/v1/dashboard_pb";
 import {
   V1ExploreComparisonMode,
-  V1TimeGrain,
   type V1ExploreSpec,
   type V1MetricsViewSpec,
   type V1TimeRangeSummary,
 } from "@rilldata/web-common/runtime-client";
 import { createQuery } from "@tanstack/svelte-query";
 import { derived, type Readable } from "svelte/store";
-import {
-  getAvailableTimeGrains,
-  TokenToV1TimeGrain,
-} from "@rilldata/web-common/lib/time/new-grains";
+import { TokenToV1TimeGrain } from "@rilldata/web-common/lib/time/new-grains";
 
 /**
  * Url params for the fields the yaml config sets, used to fill in params other sources leave out.
@@ -93,8 +88,6 @@ function getExploreStateFromYAMLConfig(
       exploreSpec,
       exploreFields,
       timeRangeSummary,
-      metricsViewSpec.smallestTimeGrain,
-      metricsViewSpec.timeGrains,
     ),
     ...getExploreViewStateFromYAMLConfig(exploreSpec, exploreFields),
     ...getExploreFilterStateFromYAMLConfig(
@@ -109,8 +102,6 @@ function getExploreTimeStateFromYAMLConfig(
   exploreSpec: V1ExploreSpec,
   exploreFields: ExploreFieldNames,
   timeRangeSummary: V1TimeRangeSummary | undefined,
-  smallestTimeGrain: V1TimeGrain | undefined,
-  timeGrains: V1TimeGrain[] | undefined,
 ): Partial<ExploreState> {
   const exploreTimeState: Partial<ExploreState> = {};
   if (!exploreSpec.defaultPreset || !timeRangeSummary) {
@@ -123,27 +114,11 @@ function getExploreTimeStateFromYAMLConfig(
       name: defaultPreset.timeRange,
     } as DashboardTimeControls;
 
+    // Without a fixed grain the url leaves it out, and `TimeFilterManager` derives it from the range.
     if (defaultPreset.timeGrain) {
       exploreTimeState.selectedTimeRange.interval =
         TokenToV1TimeGrain[defaultPreset.timeGrain];
       exploreTimeState.adaptiveTimeGrain = false;
-    } else {
-      const grainForRange = getGrainForRange(
-        defaultPreset.timeRange,
-        defaultPreset.timezone,
-        timeRangeSummary,
-      );
-
-      const availableTimeGrains = getAvailableTimeGrains({
-        smallestTimeGrain,
-        timeGrains,
-      });
-      const interval =
-        grainForRange && availableTimeGrains.includes(grainForRange)
-          ? grainForRange
-          : (availableTimeGrains[0] ?? smallestTimeGrain);
-
-      exploreTimeState.selectedTimeRange.interval = interval;
     }
   }
 

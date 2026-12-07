@@ -678,6 +678,12 @@ describe("TimeFilterManager", () => {
         expectedParams: { grain: null },
       },
       {
+        title: "drops an unknown time dimension",
+        params: { tr: DEFAULT_TIME_RANGE, td: "renamed_timestamp" },
+        errors: [],
+        expectedParams: { tr: DEFAULT_TIME_RANGE, td: null },
+      },
+      {
         title: "drops an invalid comparison",
         params: { tr: DEFAULT_TIME_RANGE, compare_tr: "not a comparison" },
         errors: [

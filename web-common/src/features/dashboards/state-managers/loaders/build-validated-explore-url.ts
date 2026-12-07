@@ -194,15 +194,16 @@ async function resolveFilterAndTimeParams(
       ...timeFilterManager.storeSync.setUrlParams(urlParams),
       ...(await timeFilterManager.resolveIntervals()),
     ];
+    // Time params first, in the order `convertPartialExploreStateToUrlParams` writes them.
     const params = new URLSearchParams();
-    expressionFilterManager.applyFilterToParams(params);
     timeFilterManager.applyFilterToParams(params);
+    expressionFilterManager.applyFilterToParams(params);
 
     expressionFilterManager.storeSync.setUrlParams(new URLSearchParams());
     timeFilterManager.storeSync.setUrlParams(new URLSearchParams());
     const defaultParams = new URLSearchParams();
-    expressionFilterManager.applyFilterToParams(defaultParams);
     timeFilterManager.applyFilterToParams(defaultParams);
+    expressionFilterManager.applyFilterToParams(defaultParams);
 
     return {
       params,
