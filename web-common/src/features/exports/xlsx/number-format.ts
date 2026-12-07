@@ -5,6 +5,9 @@ export const PERCENT_FORMAT = "0.0%";
 const INTEGER_FORMAT = "#,##0";
 const DECIMAL_FORMAT = "#,##0.00";
 
+// Keep in sync with runtime/pkg/driverutil/xlsx_number_format.go, which ports
+// these rules to the XLSX exports written by the runtime.
+
 // The Excel number format for a measure's cells. Presets map directly; d3
 // format strings are translated where Excel has an equivalent; anything else
 // falls back to a grouped integer or two-decimal format depending on the values.
@@ -78,7 +81,10 @@ export function d3ToExcelFormat(
   const match = D3_SPECIFIER.exec(spec.trim());
   if (!match) return undefined;
   const [, , , , symbol, , , comma, precision, , type] = match;
-  const digits = precision ? Number(precision.slice(1)) : undefined;
+  // d3 clamps the precision to 20, as the Go port does.
+  const digits = precision
+    ? Math.min(Number(precision.slice(1)), 20)
+    : undefined;
   const grouped = comma ? "#,##0" : "0";
   const decimals = (count: number) =>
     count > 0 ? "." + "0".repeat(count) : "";
@@ -94,14 +100,22 @@ export function d3ToExcelFormat(
     case "f":
       format = grouped + decimals(digits ?? 2);
       break;
-    case "s":
     case "e":
+      // The precision counts decimals, as in toExponential, and defaults to
+      // six as in d3. The comma is ignored: d3 groups only the single integer
+      // digit, and a "#" before the exponent would make Excel round it to a
+      // multiple of the digits.
+      format = "0" + decimals(digits ?? 6) + "E+00";
+      break;
+    case "s":
     case "g":
     case "r":
     case undefined:
-      // SI prefixes and significant digits have no Excel equivalent; keep the
-      // grouping and show decimals only when the values need them.
-      format = grouped + decimals(digits ?? (allIntegers(values) ? 0 : 2));
+      // These types' precision counts significant digits, and their SI
+      // prefixes have no Excel equivalent, so the precision is ignored: the
+      // number is shown in full, grouped, with decimals only when the values
+      // need them.
+      format = allIntegers(values) ? INTEGER_FORMAT : DECIMAL_FORMAT;
       break;
     default:
       return undefined;
