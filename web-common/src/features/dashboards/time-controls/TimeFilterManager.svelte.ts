@@ -60,7 +60,7 @@ import { clampDateToTimestampBounds } from "@rilldata/web-common/lib/time/timest
 import { ExploreStateURLParams } from "@rilldata/web-common/features/dashboards/url-state/url-params.ts";
 import { getDurationObjectFromMS } from "@rilldata/web-common/lib/time/transforms";
 import { getOrderedStartEndDateTime } from "@rilldata/web-common/features/dashboards/time-series/utils.ts";
-import { toStore } from "svelte/store";
+import { type Readable, toStore } from "svelte/store";
 import { UrlParamsChangeTracker } from "@rilldata/web-common/lib/store-utils/url-params-store-sync.svelte.ts";
 import { EventEmitter } from "@rilldata/web-common/lib/event-emitter.ts";
 import type { TimeFiltersConfig } from "@rilldata/web-common/features/dashboards/time-controls/time-filters-config.ts";
@@ -107,6 +107,10 @@ export type TimeControlState = {
   comparisonInterval: Interval<true> | undefined;
   adjustedComparisonInterval: Interval<true> | undefined;
   apiComparisonTimeRange: V1TimeRange | undefined;
+
+  // Set when every metrics view failed to resolve the requested range.
+  // The previous interval is kept, so it is the only signal when there is none to fall back to.
+  error: string | undefined;
 
   // Undefined until the metrics view specs resolve. Consumers that gate queries on a time range
   // need to tell "this dashboard has no time dimension" apart from "we do not know yet".
@@ -212,6 +216,8 @@ export class TimeFilterManager implements UrlParamsStore {
   public comparisonTimeStart: string | undefined;
   public comparisonTimeEnd: string | undefined;
   public apiComparisonTimeRange: V1TimeRange | undefined;
+  // See `TimeControlState.error`.
+  public intervalError = $state<string | undefined>(undefined);
 
   // RillTime related values
   public parsedTime: RillTime | undefined;
@@ -239,6 +245,8 @@ export class TimeFilterManager implements UrlParamsStore {
   public readonly cleanup: () => void;
   // Responses behind the current interval, used to skip notifications that bring no new data.
   private committedResponses: V1MetricsViewTimeRangesResponse[] = [];
+  // Shared by every subscriber, so they read one snapshot through one effect.
+  private timeControlStore: Readable<TimeControlState> | undefined;
   // Intervals last resolved by the runtime, one per metrics view.
   // `timeRange`, `interval`, `adjustedInterval` and `timeGrain` derive from it,
   // so they keep their values while the next range is being resolved, and on error.
@@ -885,7 +893,7 @@ export class TimeFilterManager implements UrlParamsStore {
   }
 
   public getTimeControlStore() {
-    return toStore<TimeControlState>(() => ({
+    this.timeControlStore ??= toStore<TimeControlState>(() => ({
       timeRange: this.timeRange,
       timeGrain: this.timeGrain,
       timeZone: this.timeZone,
@@ -906,9 +914,12 @@ export class TimeFilterManager implements UrlParamsStore {
         ? this.apiComparisonTimeRange
         : undefined,
 
+      error: this.intervalError,
+
       hasTimeSeries: this.hasTimeSeries,
       ready: this.ready,
     }));
+    return this.timeControlStore;
   }
 
   /**
@@ -981,15 +992,24 @@ export class TimeFilterManager implements UrlParamsStore {
       if (!expression || !queryOptions.length) return;
 
       const responses: V1MetricsViewTimeRangesResponse[] = [];
+      let error: string | undefined;
       for (const { queryKey } of queryOptions) {
         const state =
           queryClient.getQueryState<V1MetricsViewTimeRangesResponse>(queryKey);
-        if (state?.fetchStatus !== "idle") return;
+        if (state?.fetchStatus !== "idle") {
+          // Consumers show the range as loading again rather than the previous failure.
+          this.intervalError = undefined;
+          return;
+        }
         // A metrics view that failed to resolve the range is left out,
         // so it does not hold back the others.
         if (state.status === "success") responses.push(state.data!);
-        else if (state.status !== "error") return;
+        else if (state.status === "error")
+          error ??= state.error?.message ?? "Failed to resolve the time range";
+        else return;
       }
+      // Reported before the check below, since repeated failures leave the responses unchanged.
+      this.intervalError = responses.length ? undefined : error;
       if (!force && arrayOrderedEquals(responses, this.committedResponses))
         return;
       this.committedResponses = responses;

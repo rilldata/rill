@@ -132,6 +132,15 @@ export function createTimeSeriesDataStore(
       ctx.dashboardStore,
     ],
     ([validSpec, timeControls, dashboardStore], set) => {
+      // Without an interval to fall back to, the queries below would wait for it indefinitely.
+      if (timeControls.error && !timeControls.interval) {
+        set({
+          isFetching: false,
+          isError: true,
+          error: { timeRange: timeControls.error },
+        });
+        return;
+      }
       if (
         !validSpec.data ||
         !timeControls.ready ||

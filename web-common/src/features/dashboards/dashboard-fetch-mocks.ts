@@ -22,6 +22,8 @@ export class DashboardFetchMocks {
   private resources = new Map<string, V1Resource>();
   // Error message per metrics view whose time range summary request fails.
   private timeRangeErrors = new Map<string, string>();
+  // Error message per metrics view whose `MetricsViewTimeRanges` request alone fails.
+  private resolvedRillTimesErrors = new Map<string, string>();
   private aggregationRequestMocks: {
     regex: RegExp;
     response: V1MetricsViewAggregationResponse;
@@ -187,6 +189,12 @@ export class DashboardFetchMocks {
     this.timeRangeErrors.set(metricsViewName, message);
   }
 
+  /** Fails only `MetricsViewTimeRanges` for the metrics view, so its summary still loads. Pass no message to stop failing. */
+  public mockResolvedRillTimesError(metricsViewName: string, message?: string) {
+    if (message) this.resolvedRillTimesErrors.set(metricsViewName, message);
+    else this.resolvedRillTimesErrors.delete(metricsViewName);
+  }
+
   public mockMetricsViewAggregation(
     regex: RegExp,
     response: V1MetricsViewAggregationResponse,
@@ -308,6 +316,18 @@ export class DashboardFetchMocks {
         {
           code: "internal",
           message: this.timeRangeErrors.get(parsed.metricsViewName),
+        },
+        { status: 500 },
+      );
+    } else if (
+      service === "QueryService" &&
+      method === "MetricsViewTimeRanges" &&
+      this.resolvedRillTimesErrors.has(parsed.metricsViewName)
+    ) {
+      return Response.json(
+        {
+          code: "internal",
+          message: this.resolvedRillTimesErrors.get(parsed.metricsViewName),
         },
         { status: 500 },
       );

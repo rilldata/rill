@@ -17,6 +17,7 @@ import { getRillDefaultExploreState } from "@rilldata/web-common/features/dashbo
 import { convertURLSearchParamsToFullExploreState } from "@rilldata/web-common/features/dashboards/url-state/convert-url-params-to-full-explore-state";
 import { getRillDefaultExploreUrlParams } from "@rilldata/web-common/features/dashboards/url-state/get-rill-default-explore-url-params";
 import { ExploreStateURLParams } from "@rilldata/web-common/features/dashboards/url-state/url-params";
+import { V1TimeGrainToToken } from "@rilldata/web-common/lib/time/new-grains";
 import {
   mergeExploreUrlParams,
   normalizeExploreUrlParams,
@@ -27,6 +28,7 @@ import {
   type V1Expression,
   type V1MetricsViewSpec,
   type V1MetricsViewTimeRangeResponse,
+  type V1TimeGrain,
   type V1TimeRangeSummary,
 } from "@rilldata/web-common/runtime-client";
 import { deepClone } from "@vitest/utils/helpers";
@@ -146,7 +148,11 @@ export function assertMetricsViewRaw(
  * component initialisation. renderInRuntimeContext mounts a harness that supplies the
  * QueryClient context and an effect owner. Callers own the returned `destroy`.
  */
-export function initStateManagers(metricsViewName = AD_BIDS_NAME) {
+export function initStateManagers(
+  metricsViewName = AD_BIDS_NAME,
+  // Overrides the grain of the store's time range.
+  timeGrain?: V1TimeGrain,
+) {
   const exploreName = metricsViewName + "_explore";
 
   metricsExplorerStore.remove(AD_BIDS_EXPLORE_NAME);
@@ -172,11 +178,9 @@ export function initStateManagers(metricsViewName = AD_BIDS_NAME) {
     const urlParams = new URLSearchParams({
       [ExploreStateURLParams.TimeRange]: selectedTimeRange.name,
     });
-    if (selectedTimeRange.interval) {
-      urlParams.set(
-        ExploreStateURLParams.TimeGrain,
-        selectedTimeRange.interval,
-      );
+    const grain = timeGrain ?? selectedTimeRange.interval;
+    if (grain) {
+      urlParams.set(ExploreStateURLParams.TimeGrain, V1TimeGrainToToken[grain]);
     }
     stateManagers.timeFilterManager.storeSync.setUrlParams(urlParams);
   }
