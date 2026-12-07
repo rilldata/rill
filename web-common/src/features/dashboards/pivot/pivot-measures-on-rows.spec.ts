@@ -49,6 +49,7 @@ import {
   AD_BIDS_METRICS_3_MEASURES_DIMENSIONS,
   AD_BIDS_PUBLISHER_DIMENSION,
   AD_BIDS_TIME_RANGE_SUMMARY,
+  AD_BIDS_TIMESTAMP_DIMENSION,
 } from "@rilldata/web-common/features/dashboards/stores/test-data/data";
 import { getInitExploreStateForTest } from "@rilldata/web-common/features/dashboards/stores/test-data/helpers";
 import { convertPartialExploreStateToUrlParams } from "@rilldata/web-common/features/dashboards/url-state/convert-partial-explore-state-to-url-params";
@@ -672,6 +673,31 @@ describe("measures on rows", () => {
         toTableSorting(exploreConfig.pivot.sorting, exploreConfig),
       ).toEqual([{ id: PIVOT_ROW_HEADER_KEY, desc: false }]);
     });
+
+    it.each([
+      [AD_BIDS_PUBLISHER_DIMENSION, AD_BIDS_PUBLISHER_DIMENSION],
+      ["time.day", `${AD_BIDS_TIMESTAMP_DIMENSION}_rill_TIME_GRAIN_DAY`],
+    ])(
+      "keeps an older URL's row header sort under the first row %s",
+      (row, sortId) => {
+        const { partialExploreState, errors } =
+          convertURLSearchParamsToExploreState(
+            new URLSearchParams({
+              view: "pivot",
+              rows: `${row},${AD_BIDS_IMPRESSIONS_MEASURE}`,
+              cols: AD_BIDS_DOMAIN_DIMENSION,
+              sort_by: PIVOT_ROW_HEADER_KEY,
+              sort_dir: "ASC",
+            }),
+            AD_BIDS_METRICS_3_MEASURES_DIMENSIONS,
+            AD_BIDS_EXPLORE_INIT,
+          );
+        expect(errors).toEqual([]);
+        expect(partialExploreState.pivot?.sorting).toEqual([
+          { id: sortId, desc: false },
+        ]);
+      },
+    );
   });
 
   describe("state helpers", () => {
