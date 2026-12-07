@@ -13,3 +13,4 @@ info kept MAPPED datasets[events].fields[user_id]: dimension "user_id" with colu
 info kept MAPPED datasets[events].metrics[active_users]: measure "active_users" in metrics view "events" (expression from CLICKHOUSE)
 info kept MAPPED datasets[events].metrics[event_count]: measure "event_count" in metrics view "events" (expression from portable sql)
 warning lost METADATA_NOT_APPLIED datasets[events].metrics[event_count]: RILL extension property "unknown_key" is not supported here, or has the wrong type, so it is not applied
+info kept MAPPED metrics[distinct_users]: measure "distinct_users" in metrics view "events" (expression from CLICKHOUSE)

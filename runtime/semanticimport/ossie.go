@@ -424,69 +424,32 @@ func (c *converter) resolve(m *metric) {
 		c.issues = append(c.issues, dialectIssue(m.path, &m.src.Expression, targets[0]))
 		return
 	}
-	r, err := c.rewrite(sql, m.scope)
-	if err != nil {
-		c.fail(m, ossie.CodeExpressionUnsupported, ossie.ActionRefused, fmt.Sprintf("the expression cannot be read: %v", err))
+	r, home, ok := c.place(m, sql)
+	if !ok {
 		return
 	}
-	if r.window {
-		c.fail(m, ossie.CodeExpressionUnsupported, ossie.ActionRefused, "window functions (OVER) are not supported in measures")
-		return
-	}
-	if len(r.unresolved) > 0 {
-		c.fail(m, ossie.CodeReferenceUnresolved, ossie.ActionRefused, fmt.Sprintf("the expression references %s, which the model does not define", strings.Join(r.unresolved, ", ")))
-		return
-	}
-
-	var touched []*dataset
-	touch := func(ds *dataset) {
-		if !slices.Contains(touched, ds) {
-			touched = append(touched, ds)
-		}
-	}
-	if m.scope != nil {
-		touch(m.scope)
-	}
-	for _, f := range r.fields {
-		if f.ds.view == nil || f.sql == "" {
-			c.fail(m, ossie.CodeReferenceUnresolved, ossie.ActionLost, fmt.Sprintf("the metric uses %s, which is not imported", f.path))
+	// A model-scoped metric's expression was picked before its dataset was known,
+	// and the dataset can be on a connector with another dialect, so use the expression for that dialect.
+	if m.scope == nil {
+		homeSQL, homeDialect, found := pickExpression(&m.src.Expression, home.dialect)
+		if !found {
+			m.failed = true
+			c.issues = append(c.issues, dialectIssue(m.path, &m.src.Expression, home.dialect))
 			return
 		}
-		touch(f.ds)
-	}
-	for _, ref := range r.metrics {
-		if ref.state == resolving {
-			c.fail(m, ossie.CodeReferenceUnresolved, ossie.ActionRefused, fmt.Sprintf("the metric has a circular reference through %s", ref.path))
-			return
+		if homeSQL != sql {
+			var again *dataset
+			if r, again, ok = c.place(m, homeSQL); !ok {
+				return
+			}
+			if again != home {
+				c.fail(m, ossie.CodeExpressionUnsupported, ossie.ActionRefused, fmt.Sprintf("the metric's expression for %s uses another dataset than the one it was placed on", homeDialect))
+				return
+			}
 		}
-		c.resolve(ref)
-		if ref.failed {
-			c.fail(m, ossie.CodeReferenceUnresolved, ossie.ActionLost, fmt.Sprintf("the metric uses %s, which is not imported", ref.path))
-			return
-		}
-		touch(ref.home)
+		dialect = homeDialect
 	}
-
-	switch {
-	case len(touched) > 1:
-		names := make([]string, len(touched))
-		for i, ds := range touched {
-			names[i] = ds.src.Name
-		}
-		c.fail(m, ossie.CodeCrossDatasetMetric, ossie.ActionLost, fmt.Sprintf("the metric combines datasets %s; a metrics view reads one table, and relationships are not applied", strings.Join(names, ", ")))
-		return
-	case len(touched) == 1:
-		m.home = touched[0]
-	case len(c.datasets) == 1:
-		m.home = c.datasets[0]
-	default:
-		c.fail(m, ossie.CodeMetricUnplaced, ossie.ActionLost, "the metric references no dataset, and the model has several, so it has no metrics view to belong to")
-		return
-	}
-	if m.home.view == nil {
-		c.fail(m, ossie.CodeReferenceUnresolved, ossie.ActionLost, fmt.Sprintf("the metric belongs to %s, which is not imported", m.home.path))
-		return
-	}
+	m.home = home
 
 	if len(r.metrics) > 0 {
 		if len(r.fields) == 0 && !r.columns {
@@ -505,6 +468,76 @@ func (c *converter) resolve(m *metric) {
 	for _, f := range r.fields {
 		f.used = true
 	}
+}
+
+// place rewrites a metric's expression and finds the dataset whose metrics view the metric belongs to.
+// It reports why the metric cannot be imported and returns false if there is none.
+func (c *converter) place(m *metric, sql string) (*rewritten, *dataset, bool) {
+	r, err := c.rewrite(sql, m.scope)
+	if err != nil {
+		c.fail(m, ossie.CodeExpressionUnsupported, ossie.ActionRefused, fmt.Sprintf("the expression cannot be read: %v", err))
+		return nil, nil, false
+	}
+	if r.window {
+		c.fail(m, ossie.CodeExpressionUnsupported, ossie.ActionRefused, "window functions (OVER) are not supported in measures")
+		return nil, nil, false
+	}
+	if len(r.unresolved) > 0 {
+		c.fail(m, ossie.CodeReferenceUnresolved, ossie.ActionRefused, fmt.Sprintf("the expression references %s, which the model does not define", strings.Join(r.unresolved, ", ")))
+		return nil, nil, false
+	}
+
+	var home *dataset
+	var touched []*dataset
+	touch := func(ds *dataset) {
+		if !slices.Contains(touched, ds) {
+			touched = append(touched, ds)
+		}
+	}
+	if m.scope != nil {
+		touch(m.scope)
+	}
+	for _, f := range r.fields {
+		if f.ds.view == nil || f.sql == "" {
+			c.fail(m, ossie.CodeReferenceUnresolved, ossie.ActionLost, fmt.Sprintf("the metric uses %s, which is not imported", f.path))
+			return nil, nil, false
+		}
+		touch(f.ds)
+	}
+	for _, ref := range r.metrics {
+		if ref.state == resolving {
+			c.fail(m, ossie.CodeReferenceUnresolved, ossie.ActionRefused, fmt.Sprintf("the metric has a circular reference through %s", ref.path))
+			return nil, nil, false
+		}
+		c.resolve(ref)
+		if ref.failed {
+			c.fail(m, ossie.CodeReferenceUnresolved, ossie.ActionLost, fmt.Sprintf("the metric uses %s, which is not imported", ref.path))
+			return nil, nil, false
+		}
+		touch(ref.home)
+	}
+
+	switch {
+	case len(touched) > 1:
+		names := make([]string, len(touched))
+		for i, ds := range touched {
+			names[i] = ds.src.Name
+		}
+		c.fail(m, ossie.CodeCrossDatasetMetric, ossie.ActionLost, fmt.Sprintf("the metric combines datasets %s; a metrics view reads one table, and relationships are not applied", strings.Join(names, ", ")))
+		return nil, nil, false
+	case len(touched) == 1:
+		home = touched[0]
+	case len(c.datasets) == 1:
+		home = c.datasets[0]
+	default:
+		c.fail(m, ossie.CodeMetricUnplaced, ossie.ActionLost, "the metric references no dataset, and the model has several, so it has no metrics view to belong to")
+		return nil, nil, false
+	}
+	if home.view == nil {
+		c.fail(m, ossie.CodeReferenceUnresolved, ossie.ActionLost, fmt.Sprintf("the metric belongs to %s, which is not imported", home.path))
+		return nil, nil, false
+	}
+	return r, home, true
 }
 
 func (c *converter) fail(m *metric, code ossie.Code, action ossie.Action, msg string) {
