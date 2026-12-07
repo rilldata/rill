@@ -12,5 +12,6 @@ error refused SOURCE_REFUSED datasets[files]: source "'s3://bucket/orders.parque
 info kept MAPPED datasets[shipments]: metrics view "shipments" over shipments
 info kept MAPPED datasets[shipments].fields[carrier]: dimension "carrier" with column "carrier" (expression from portable sql)
 info kept MAPPED datasets[shipments].metrics[shipment_count]: measure "shipment_count" in metrics view "shipments" (expression from portable sql)
+info kept MAPPED datasets[shipments].metrics[shipments_per_kilo]: measure "shipments_per_kilo" in metrics view "shipments" (expression from portable sql)
 warning lost METRIC_UNPLACED metrics[constant]: the metric references no dataset, and the model has several, so it has no metrics view to belong to
 warning refused REFERENCE_UNRESOLVED metrics[unknown_ref]: the expression references order_lines.quantity, which the model does not define

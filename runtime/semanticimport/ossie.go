@@ -921,7 +921,7 @@ func (r *rewritten) metric(m *metric) {
 // Dataset-scoped metrics reference fields and metrics by bare name, and source columns as `source.column`.
 // Model-scoped metrics reference them as `dataset.name`, and other model-scoped metrics by bare name.
 // `AGG(x)` and `MEASURE(x)` reference metrics.
-// Other identifiers, such as function names and columns, are kept as they are.
+// Other identifiers, such as function names and columns, are kept as they are; columns are noted, because a derived measure cannot read them.
 func (c *converter) rewrite(sql string, scope *dataset) (*rewritten, error) {
 	toks, err := ossie.Tokenize(sql)
 	if err != nil {
@@ -1031,6 +1031,8 @@ func (c *converter) rewrite(sql string, scope *dataset) (*rewritten, error) {
 			if c.doc.Producer == ossie.ProducerDBT && strings.Contains(t.Name(), "__") {
 				r.unresolved = append(r.unresolved, t.Text)
 			}
+			// Any other name that is not a keyword or a function is a column of the source.
+			r.columns = true
 			r.text(t.Text)
 		}
 	}

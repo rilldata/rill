@@ -1,6 +1,7 @@
 # A synthetic document with cases the importer reports instead of converting:
 # names that collide after normalization, a metric that reads no dataset, a source that is a file path,
 # an extension of an unsupported version, and a field without an expression for the target dialect.
+# It also has a metric that combines a metric reference with a column that is not a declared field.
 version: "0.3.0.dev0"
 name: edge cases
 datasets:
@@ -60,6 +61,9 @@ datasets:
       - name: shipment_count
         expression:
           sql: COUNT(*)
+      - name: shipments_per_kilo
+        expression:
+          sql: AGG(shipment_count) / SUM(weight)
 metrics:
   - name: constant
     expression:
