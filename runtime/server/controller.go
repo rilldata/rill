@@ -34,6 +34,7 @@ func (s *Server) ListResources(ctx context.Context, req *runtimev1.ListResources
 		attribute.String("args.kind", req.Kind),
 		attribute.Bool("args.skip_security_checks", req.SkipSecurityChecks),
 		attribute.Int64("args.page_size", int64(req.PageSize)),
+		attribute.String("args.locale", req.Locale),
 	)
 
 	claims := auth.GetClaims(ctx, req.InstanceId)
@@ -84,31 +85,39 @@ func (s *Server) ListResources(ctx context.Context, req *runtimev1.ListResources
 		return strings.Compare(an.Name, bn.Name)
 	})
 
-	if req.PageSize == 0 {
-		return &runtimev1.ListResourcesResponse{Resources: rs, Initializing: initializing}, nil
-	}
+	page := rs
+	var nextPageToken string
+	if req.PageSize > 0 {
+		var afterKind, afterName string
+		if req.PageToken != "" {
+			if err := pagination.UnmarshalPageToken(req.PageToken, &afterKind, &afterName); err != nil {
+				return nil, status.Errorf(codes.InvalidArgument, "failed to parse page token: %v", err)
+			}
+		}
 
-	var afterKind, afterName string
-	if req.PageToken != "" {
-		if err := pagination.UnmarshalPageToken(req.PageToken, &afterKind, &afterName); err != nil {
-			return nil, status.Errorf(codes.InvalidArgument, "failed to parse page token: %v", err)
+		start := sort.Search(len(rs), func(i int) bool {
+			n := rs[i].Meta.Name
+			return n.Kind > afterKind || (n.Kind == afterKind && n.Name > afterName)
+		})
+		end := min(start+int(req.PageSize), len(rs))
+		page = rs[start:end]
+
+		if end < len(rs) {
+			last := rs[end-1].Meta.Name
+			nextPageToken = pagination.MarshalPageToken(last.Kind, last.Name)
 		}
 	}
 
-	start := sort.Search(len(rs), func(i int) bool {
-		n := rs[i].Meta.Name
-		return n.Kind > afterKind || (n.Kind == afterKind && n.Name > afterName)
-	})
-	end := min(start+int(req.PageSize), len(rs))
-
-	var nextPageToken string
-	if end < len(rs) {
-		last := rs[end-1].Meta.Name
-		nextPageToken = pagination.MarshalPageToken(last.Kind, last.Name)
+	// Localize only the returned page, after security has been applied
+	for i, r := range page {
+		page[i], err = s.runtime.LocalizeResource(ctx, req.InstanceId, req.Locale, r)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	return &runtimev1.ListResourcesResponse{
-		Resources:     rs[start:end],
+		Resources:     page,
 		NextPageToken: nextPageToken,
 		Initializing:  initializing,
 	}, nil
@@ -119,6 +128,7 @@ func (s *Server) WatchResources(req *runtimev1.WatchResourcesRequest, ss runtime
 	observability.AddRequestAttributes(ss.Context(),
 		attribute.String("args.instance_id", req.InstanceId),
 		attribute.String("args.kind", req.Kind),
+		attribute.String("args.locale", req.Locale),
 	)
 
 	claims := auth.GetClaims(ss.Context(), req.InstanceId)
@@ -145,6 +155,10 @@ func (s *Server) WatchResources(req *runtimev1.WatchResourcesRequest, ss runtime
 			if !access {
 				continue
 			}
+			r, err = s.runtime.LocalizeResource(ss.Context(), req.InstanceId, req.Locale, r)
+			if err != nil {
+				return err
+			}
 
 			err = ss.Send(&runtimev1.WatchResourcesResponse{
 				Event:    runtimev1.ResourceEvent_RESOURCE_EVENT_WRITE,
@@ -168,6 +182,11 @@ func (s *Server) WatchResources(req *runtimev1.WatchResourcesRequest, ss runtime
 			if !access {
 				return
 			}
+			r, err = s.runtime.LocalizeResource(ss.Context(), req.InstanceId, req.Locale, r)
+			if err != nil {
+				s.logger.Info("failed to localize resource", zap.String("name", n.Name), zap.Error(err))
+				return
+			}
 		}
 
 		err = ss.Send(&runtimev1.WatchResourcesResponse{
@@ -189,6 +208,7 @@ func (s *Server) GetResource(ctx context.Context, req *runtimev1.GetResourceRequ
 		attribute.String("args.name.kind", req.Name.Kind),
 		attribute.String("args.name.name", req.Name.Name),
 		attribute.Bool("args.skip_security_checks", req.SkipSecurityChecks),
+		attribute.String("args.locale", req.Locale),
 	)
 
 	claims := auth.GetClaims(ctx, req.InstanceId)
@@ -210,15 +230,20 @@ func (s *Server) GetResource(ctx context.Context, req *runtimev1.GetResourceRequ
 		if !claims.Can(runtime.ReadInstance) {
 			return nil, ErrForbidden
 		}
-		return &runtimev1.GetResourceResponse{Resource: r}, nil
+	} else {
+		var access bool
+		r, access, err = s.runtime.ApplySecurityPolicy(ctx, req.InstanceId, claims, r)
+		if err != nil {
+			return nil, mapGRPCErrorWithFallback(err, codes.InvalidArgument)
+		}
+		if !access {
+			return nil, ErrForbidden
+		}
 	}
 
-	r, access, err := s.runtime.ApplySecurityPolicy(ctx, req.InstanceId, claims, r)
+	r, err = s.runtime.LocalizeResource(ctx, req.InstanceId, req.Locale, r)
 	if err != nil {
-		return nil, mapGRPCErrorWithFallback(err, codes.InvalidArgument)
-	}
-	if !access {
-		return nil, ErrForbidden
+		return nil, err
 	}
 
 	return &runtimev1.GetResourceResponse{Resource: r}, nil
@@ -230,6 +255,7 @@ func (s *Server) GetExplore(ctx context.Context, req *runtimev1.GetExploreReques
 	observability.AddRequestAttributes(ctx,
 		attribute.String("args.instance_id", req.InstanceId),
 		attribute.String("args.name", req.Name),
+		attribute.String("args.locale", req.Locale),
 	)
 
 	claims := auth.GetClaims(ctx, req.InstanceId)
@@ -256,6 +282,11 @@ func (s *Server) GetExplore(ctx context.Context, req *runtimev1.GetExploreReques
 		return nil, ErrForbidden
 	}
 
+	e, err = s.runtime.LocalizeResource(ctx, req.InstanceId, req.Locale, e)
+	if err != nil {
+		return nil, err
+	}
+
 	validSpec := e.GetExplore().State.ValidSpec
 	if validSpec == nil {
 		return &runtimev1.GetExploreResponse{
@@ -278,6 +309,11 @@ func (s *Server) GetExplore(ctx context.Context, req *runtimev1.GetExploreReques
 	}
 	if !access {
 		return nil, ErrForbidden
+	}
+
+	m, err = s.runtime.LocalizeResource(ctx, req.InstanceId, req.Locale, m)
+	if err != nil {
+		return nil, err
 	}
 
 	return &runtimev1.GetExploreResponse{

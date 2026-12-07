@@ -2940,6 +2940,14 @@ export class ListResourcesRequest extends Message$1<ListResourcesRequest> {
    */
   pageToken = "";
 
+  /**
+   * Optional locale, such as "es" or "pt-BR", to localize display names and descriptions with the project's translations.
+   * If empty, they are returned with the defaults from their templates.
+   *
+   * @generated from field: string locale = 7;
+   */
+  locale = "";
+
   constructor(data?: PartialMessage<ListResourcesRequest>) {
     super();
     proto3.util.initPartial(data, this);
@@ -2954,6 +2962,7 @@ export class ListResourcesRequest extends Message$1<ListResourcesRequest> {
     { no: 4, name: "skip_security_checks", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
     { no: 5, name: "page_size", kind: "scalar", T: 13 /* ScalarType.UINT32 */ },
     { no: 6, name: "page_token", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 7, name: "locale", kind: "scalar", T: 9 /* ScalarType.STRING */ },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): ListResourcesRequest {
@@ -3043,6 +3052,14 @@ export class WatchResourcesRequest extends Message$1<WatchResourcesRequest> {
    */
   replay = false;
 
+  /**
+   * Optional locale, such as "es" or "pt-BR", to localize display names and descriptions with the project's translations.
+   * If empty, they are returned with the defaults from their templates.
+   *
+   * @generated from field: string locale = 4;
+   */
+  locale = "";
+
   constructor(data?: PartialMessage<WatchResourcesRequest>) {
     super();
     proto3.util.initPartial(data, this);
@@ -3054,6 +3071,7 @@ export class WatchResourcesRequest extends Message$1<WatchResourcesRequest> {
     { no: 1, name: "instance_id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 2, name: "kind", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 3, name: "replay", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+    { no: 4, name: "locale", kind: "scalar", T: 9 /* ScalarType.STRING */ },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): WatchResourcesRequest {
@@ -3141,6 +3159,14 @@ export class GetResourceRequest extends Message$1<GetResourceRequest> {
    */
   skipSecurityChecks = false;
 
+  /**
+   * Optional locale, such as "es" or "pt-BR", to localize display names and descriptions with the project's translations.
+   * If empty, they are returned with the defaults from their templates.
+   *
+   * @generated from field: string locale = 4;
+   */
+  locale = "";
+
   constructor(data?: PartialMessage<GetResourceRequest>) {
     super();
     proto3.util.initPartial(data, this);
@@ -3152,6 +3178,7 @@ export class GetResourceRequest extends Message$1<GetResourceRequest> {
     { no: 1, name: "instance_id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 2, name: "name", kind: "message", T: ResourceName },
     { no: 3, name: "skip_security_checks", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+    { no: 4, name: "locale", kind: "scalar", T: 9 /* ScalarType.STRING */ },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): GetResourceRequest {
@@ -3222,6 +3249,14 @@ export class GetExploreRequest extends Message$1<GetExploreRequest> {
    */
   name = "";
 
+  /**
+   * Optional locale, such as "es" or "pt-BR", to localize display names and descriptions with the project's translations.
+   * If empty, they are returned with the defaults from their templates.
+   *
+   * @generated from field: string locale = 3;
+   */
+  locale = "";
+
   constructor(data?: PartialMessage<GetExploreRequest>) {
     super();
     proto3.util.initPartial(data, this);
@@ -3232,6 +3267,7 @@ export class GetExploreRequest extends Message$1<GetExploreRequest> {
   static readonly fields: FieldList = proto3.util.newFieldList(() => [
     { no: 1, name: "instance_id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 2, name: "name", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "locale", kind: "scalar", T: 9 /* ScalarType.STRING */ },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): GetExploreRequest {
@@ -5800,6 +5836,14 @@ export class CompleteRequest extends Message$1<CompleteRequest> {
    */
   uiActions: UIAction[] = [];
 
+  /**
+   * Optional locale, such as "es" or "pt-BR", of the user.
+   * The analyst agent uses it to localize display names and descriptions with the project's translations.
+   *
+   * @generated from field: string locale = 16;
+   */
+  locale = "";
+
   constructor(data?: PartialMessage<CompleteRequest>) {
     super();
     proto3.util.initPartial(data, this);
@@ -5817,6 +5861,7 @@ export class CompleteRequest extends Message$1<CompleteRequest> {
     { no: 13, name: "feedback_agent_context", kind: "message", T: FeedbackAgentContext },
     { no: 14, name: "ui_page_path", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 15, name: "ui_actions", kind: "message", T: UIAction, repeated: true },
+    { no: 16, name: "locale", kind: "scalar", T: 9 /* ScalarType.STRING */ },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): CompleteRequest {
@@ -5955,6 +6000,14 @@ export class CompleteStreamingRequest extends Message$1<CompleteStreamingRequest
    */
   uiActions: UIAction[] = [];
 
+  /**
+   * Optional locale, such as "es" or "pt-BR", of the user.
+   * The analyst agent uses it to localize display names and descriptions with the project's translations.
+   *
+   * @generated from field: string locale = 16;
+   */
+  locale = "";
+
   constructor(data?: PartialMessage<CompleteStreamingRequest>) {
     super();
     proto3.util.initPartial(data, this);
@@ -5972,6 +6025,7 @@ export class CompleteStreamingRequest extends Message$1<CompleteStreamingRequest
     { no: 13, name: "feedback_agent_context", kind: "message", T: FeedbackAgentContext },
     { no: 14, name: "ui_page_path", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 15, name: "ui_actions", kind: "message", T: UIAction, repeated: true },
+    { no: 16, name: "locale", kind: "scalar", T: 9 /* ScalarType.STRING */ },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): CompleteStreamingRequest {

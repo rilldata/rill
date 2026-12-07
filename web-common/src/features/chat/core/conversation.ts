@@ -2,6 +2,7 @@ import { getToolConfig } from "@rilldata/web-common/features/chat/core/messages/
 import { EventEmitter } from "@rilldata/web-common/lib/event-emitter.ts";
 import { queryClient } from "@rilldata/web-common/lib/svelte-query/globalQueryClient";
 import { Timestamp } from "@bufbuild/protobuf";
+import { getLocale } from "@rilldata/web-common/lib/i18n/gen/runtime";
 import {
   CompleteStreamingResponse,
   GetConversationResponse,
@@ -372,6 +373,8 @@ export class Conversation {
         ? ToolName.FEEDBACK_AGENT
         : this.agent,
       feedbackAgentContext: request.feedbackAgentContext,
+      // Lets the analyst agent localize display names and descriptions with the project's translations
+      locale: getLocale(),
       ...request.context,
     };
 

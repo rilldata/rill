@@ -90,6 +90,10 @@ func (t *ListMetricsViews) Handler(ctx context.Context, args *ListMetricsViewsAr
 			rs = rs[:len(rs)-1]
 			continue
 		}
+		r, err = t.Runtime.LocalizeResource(ctx, session.InstanceID(), LocaleFromContext(ctx), r)
+		if err != nil {
+			return nil, err
+		}
 		rs[i] = r
 		i++
 	}

@@ -47,6 +47,7 @@ const (
 // - files_replay: maps to WatchFilesRequest.Replay
 // - resources_kind: maps to WatchResourcesRequest.Kind
 // - resources_replay: maps to WatchResourcesRequest.Replay
+// - resources_locale: maps to WatchResourcesRequest.Locale
 // - logs_replay: maps to WatchLogsRequest.Replay
 // - logs_replay_limit: maps to WatchLogsRequest.ReplayLimit
 // - logs_level: maps to WatchLogsRequest.Level
@@ -159,6 +160,7 @@ func (s *Server) SSEHandler(w http.ResponseWriter, req *http.Request) {
 					InstanceId: instanceID,
 					Kind:       kind,
 					Replay:     replay,
+					Locale:     req.URL.Query().Get("resources_locale"),
 				}
 
 				ss := &grpcStreamingShim[*runtimev1.WatchResourcesResponse]{

@@ -28,6 +28,7 @@ const (
 	ResourceKindAPI            string = "rill.runtime.v1.API"
 	ResourceKindConnector      string = "rill.runtime.v1.Connector"
 	ResourceKindSkill          string = "rill.runtime.v1.Skill"
+	ResourceKindTranslation    string = "rill.runtime.v1.Translation"
 )
 
 // ResourceKindFromPretty converts a user-friendly resource kind to a runtime resource kind.
@@ -64,6 +65,8 @@ func ResourceKindFromShorthand(kind string) string {
 		return ResourceKindConnector
 	case "skill":
 		return ResourceKindSkill
+	case "translation":
+		return ResourceKindTranslation
 	default:
 		return kind
 	}
@@ -85,7 +88,8 @@ func IsKnownResourceKind(kind string) bool {
 		ResourceKindCanvas,
 		ResourceKindAPI,
 		ResourceKindConnector,
-		ResourceKindSkill:
+		ResourceKindSkill,
+		ResourceKindTranslation:
 		return true
 	default:
 		return false
@@ -121,6 +125,8 @@ func ResourceKindFromParser(kind parser.ResourceKind) string {
 		return ResourceKindConnector
 	case parser.ResourceKindSkill:
 		return ResourceKindSkill
+	case parser.ResourceKindTranslation:
+		return ResourceKindTranslation
 	default:
 		panic(fmt.Errorf("unknown parser resource type %q", kind))
 	}
@@ -155,6 +161,8 @@ func ResourceKindToParser(kind string) parser.ResourceKind {
 		return parser.ResourceKindConnector
 	case ResourceKindSkill:
 		return parser.ResourceKindSkill
+	case ResourceKindTranslation:
+		return parser.ResourceKindTranslation
 	case ResourceKindProjectParser, ResourceKindRefreshTrigger:
 		panic(fmt.Errorf("unsupported resource type %q", kind))
 	default:

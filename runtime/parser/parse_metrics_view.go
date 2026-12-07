@@ -3,6 +3,7 @@ package parser
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -281,6 +282,11 @@ func (p *Parser) parseMetricsView(node *Node) error {
 		tmp.DisplayName = tmp.Title
 	}
 
+	translationTemplates, err := resolveTranslationTemplates(&tmp.DisplayName, &tmp.Description)
+	if err != nil {
+		return err
+	}
+
 	if tmp.Table != "" && tmp.Model != "" {
 		return fmt.Errorf(`cannot set both the "model" field and the "table" field`)
 	}
@@ -398,6 +404,11 @@ func (p *Parser) parseMetricsView(node *Node) error {
 			dim.DisplayName = ToDisplayName(dim.Name)
 		}
 
+		dimTranslationTemplates, err := resolveTranslationTemplates(&dim.DisplayName, &dim.Description)
+		if err != nil {
+			return fmt.Errorf("dimension %q: %w", dim.Name, err)
+		}
+
 		// The "column" and "expression" properties are mutually exclusive
 		if (dim.Column == "" && dim.Expression == "") || (dim.Column != "" && dim.Expression != "") {
 			return fmt.Errorf("exactly one of column or expression should be set for dimension: %q", dim.Name)
@@ -463,6 +474,7 @@ func (p *Parser) parseMetricsView(node *Node) error {
 			Name:                    dim.Name,
 			DisplayName:             dim.DisplayName,
 			Description:             dim.Description,
+			TranslationTemplates:    dimTranslationTemplates,
 			Column:                  dim.Column,
 			Expression:              dim.Expression,
 			Type:                    typ,
@@ -502,6 +514,11 @@ func (p *Parser) parseMetricsView(node *Node) error {
 
 		if measure.DisplayName == "" {
 			measure.DisplayName = ToDisplayName(measure.Name)
+		}
+
+		measureTranslationTemplates, err := resolveTranslationTemplates(&measure.DisplayName, &measure.Description)
+		if err != nil {
+			return fmt.Errorf("measure %q: %w", measure.Name, err)
 		}
 
 		lower := strings.ToLower(measure.Name)
@@ -633,23 +650,24 @@ func (p *Parser) parseMetricsView(node *Node) error {
 		}
 
 		measures = append(measures, &runtimev1.MetricsViewSpec_Measure{
-			Name:                measure.Name,
-			DisplayName:         measure.DisplayName,
-			Description:         measure.Description,
-			Expression:          measure.Expression,
-			ExactExpression:     measure.ExactExpression,
-			Type:                typ,
-			Window:              window,
-			PerDimensions:       perDimensions,
-			RequiredDimensions:  requiredDimensions,
-			ReferencedMeasures:  referencedMeasures,
-			FormatPreset:        measure.FormatPreset,
-			FormatD3:            measure.FormatD3,
-			FormatD3Locale:      formatD3Locale,
-			ValidPercentOfTotal: measure.ValidPercentOfTotal,
-			TreatNullsAs:        measure.TreatNullsAs,
-			LowerIsBetter:       measure.LowerIsBetter,
-			Tags:                measure.Tags,
+			Name:                 measure.Name,
+			DisplayName:          measure.DisplayName,
+			Description:          measure.Description,
+			TranslationTemplates: measureTranslationTemplates,
+			Expression:           measure.Expression,
+			ExactExpression:      measure.ExactExpression,
+			Type:                 typ,
+			Window:               window,
+			PerDimensions:        perDimensions,
+			RequiredDimensions:   requiredDimensions,
+			ReferencedMeasures:   referencedMeasures,
+			FormatPreset:         measure.FormatPreset,
+			FormatD3:             measure.FormatD3,
+			FormatD3Locale:       formatD3Locale,
+			ValidPercentOfTotal:  measure.ValidPercentOfTotal,
+			TreatNullsAs:         measure.TreatNullsAs,
+			LowerIsBetter:        measure.LowerIsBetter,
+			Tags:                 measure.Tags,
 		})
 	}
 	if len(measures) == 0 && tmp.Parent == "" {
@@ -932,6 +950,7 @@ func (p *Parser) parseMetricsView(node *Node) error {
 		spec.DisplayName = ToDisplayName(node.Name)
 	}
 	spec.Description = tmp.Description
+	spec.TranslationTemplates = translationTemplates
 	spec.AiInstructions = tmp.AIInstructions
 	spec.TimeDimension = tmp.TimeDimension
 	spec.WatermarkExpression = tmp.Watermark
@@ -1017,6 +1036,7 @@ func (p *Parser) parseMetricsView(node *Node) error {
 
 	e.ExploreSpec.DisplayName = spec.DisplayName
 	e.ExploreSpec.Description = spec.Description
+	e.ExploreSpec.TranslationTemplates = maps.Clone(spec.TranslationTemplates)
 	e.ExploreSpec.MetricsView = node.Name
 	for _, dim := range spec.Dimensions {
 		e.ExploreSpec.Dimensions = append(e.ExploreSpec.Dimensions, dim.Name)

@@ -4,6 +4,8 @@
   import DragHandle from "@rilldata/web-common/components/icons/DragHandle.svelte";
   import Checkbox from "./Checkbox.svelte";
   import { YAMLDimension, YAMLMeasure, ROW_HEIGHT } from "./lib";
+  import { Languages } from "lucide-svelte";
+  import { defaultText, isTemplated } from "./translation-template";
 
   export let item: YAMLDimension | YAMLMeasure;
   export let i: number;
@@ -40,7 +42,12 @@
   let row: HTMLTableRowElement;
   let hovered = false;
 
-  $: ({ name, display_name, expression, description } = item);
+  $: ({ name, expression } = item);
+  // Translated fields are shown with their defaults instead of the raw template
+  $: display_name = defaultText(item.display_name);
+  $: description = defaultText(item.description);
+  $: translated =
+    isTemplated(item.display_name) || isTemplated(item.description);
 
   $: id = name || display_name || "";
 
@@ -98,7 +105,7 @@
     {/if}
   </td>
   <td onclick={onCellClick} aria-label="Display name">
-    <div class="text-[12px] pr-4">
+    <div class="text-[12px] pr-4 flex items-center gap-x-1">
       <Chip
         slideDuration={0}
         type={type === "dimensions" ? "dimension" : "measure"}
@@ -108,6 +115,11 @@
           {display_name || name}
         </div>
       </Chip>
+      {#if translated}
+        <span class="text-fg-muted flex-none" title="Translated">
+          <Languages size="12px" />
+        </span>
+      {/if}
     </div>
   </td>
 

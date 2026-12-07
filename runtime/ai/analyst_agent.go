@@ -31,6 +31,7 @@ type AnalystAgentArgs struct {
 	Explore    string   `json:"explore,omitempty" yaml:"explore" jsonschema:"Optional explore dashboard name. If provided, the exploration will be limited to this dashboard."`
 	Dimensions []string `json:"dimensions,omitempty" yaml:"dimensions" jsonschema:"Optional list of dimensions for queries. If provided, the queries will be limited to these dimensions."`
 	Measures   []string `json:"measures,omitempty" yaml:"measures" jsonschema:"Optional list of measures for queries. If provided, the queries will be limited to these measures."`
+	Locale     string   `json:"locale,omitempty" yaml:"locale" jsonschema:"Optional locale of the user, such as es or pt-BR. If provided, display names and descriptions of dashboards, dimensions and measures are localized with the project's translations."`
 
 	Canvas              string                             `json:"canvas,omitempty" yaml:"canvas" jsonschema:"Optional canvas name. If provided, the exploration will be limited to this canvas."`
 	CanvasComponent     string                             `json:"canvas_component,omitempty" yaml:"canvas_component" jsonschema:"Optional canvas component name. If provided, the exploration will be limited to this canvas component."`
@@ -115,6 +116,9 @@ func (t *AnalystAgent) CheckAccess(ctx context.Context) (bool, error) {
 
 func (t *AnalystAgent) Handler(ctx context.Context, args *AnalystAgentArgs) (*AnalystAgentResult, error) {
 	s := GetSession(ctx)
+
+	// Set the locale before any tool calls, including the pre-invoked ones below, so the tools localize the resources they return.
+	ctx = WithLocale(ctx, args.Locale)
 
 	// Determine if it's the first invocation of the agent in this session.
 	first := len(s.Messages(FilterByType(MessageTypeCall), FilterByTool(AnalystAgentName))) == 1
@@ -586,6 +590,24 @@ func (t *AnalystAgent) getValidCanvasAndMetricsViews(ctx context.Context, canvas
 	}
 
 	return resolvedCanvas.Canvas, metricsViews, nil
+}
+
+// localeKey is the context key for the locale of the user.
+type localeKey struct{}
+
+// WithLocale records the locale of the user, such as "es" or "pt-BR".
+// The analyst agent sets it for its tool calls so that tools localize the resources they return (see runtime.LocalizeResource).
+func WithLocale(ctx context.Context, locale string) context.Context {
+	if locale == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, localeKey{}, locale)
+}
+
+// LocaleFromContext returns the locale of the user, or an empty string if it's unknown.
+func LocaleFromContext(ctx context.Context) string {
+	locale, _ := ctx.Value(localeKey{}).(string)
+	return locale
 }
 
 // dashboardFiltersKey is the context key for the filters applied to the dashboard being analyzed.

@@ -34,6 +34,7 @@ export enum ResourceKind {
   RefreshTrigger = "rill.runtime.v1.RefreshTrigger",
   Migration = "rill.runtime.v1.Migration",
   Skill = "rill.runtime.v1.Skill",
+  Translation = "rill.runtime.v1.Translation",
 }
 
 export function displayResourceKind(kind: ResourceKind | undefined) {
@@ -66,6 +67,8 @@ export function displayResourceKind(kind: ResourceKind | undefined) {
       return "refresh trigger";
     case ResourceKind.Skill:
       return "AI skill";
+    case ResourceKind.Translation:
+      return "translation";
     default:
       return undefined;
   }
@@ -107,6 +110,8 @@ export type UserFacingResourceKinds = Exclude<
   | ResourceKind.Migration
   // Skills are user-facing but follow a dedicated creation flow (skills/<name>/SKILL.md), so they are excluded from the generic resource-file machinery.
   | ResourceKind.Skill
+  // Translations are user-facing but live at a fixed path (locales/<locale>.json), so they are excluded from the generic resource-file machinery.
+  | ResourceKind.Translation
 >;
 
 export const SingletonProjectParserName = "parser";

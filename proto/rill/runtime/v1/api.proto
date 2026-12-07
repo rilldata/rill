@@ -929,6 +929,9 @@ message ListResourcesRequest {
   uint32 page_size = 5 [(validate.rules).uint32 = {ignore_empty: true, lte: 10000}];
   // Page token returned by a previous ListResources call.
   string page_token = 6;
+  // Optional locale, such as "es" or "pt-BR", to localize display names and descriptions with the project's translations.
+  // If empty, they are returned with the defaults from their templates.
+  string locale = 7 [(validate.rules).string = {ignore_empty: true, max_len: 35}];
 }
 
 message ListResourcesResponse {
@@ -942,6 +945,9 @@ message WatchResourcesRequest {
   string instance_id = 1;
   string kind = 2;
   bool replay = 3;
+  // Optional locale, such as "es" or "pt-BR", to localize display names and descriptions with the project's translations.
+  // If empty, they are returned with the defaults from their templates.
+  string locale = 4 [(validate.rules).string = {ignore_empty: true, max_len: 35}];
 }
 
 message WatchResourcesResponse {
@@ -954,6 +960,9 @@ message GetResourceRequest {
   string instance_id = 1;
   ResourceName name = 2 [(validate.rules).message.required = true];
   bool skip_security_checks = 3;
+  // Optional locale, such as "es" or "pt-BR", to localize display names and descriptions with the project's translations.
+  // If empty, they are returned with the defaults from their templates.
+  string locale = 4 [(validate.rules).string = {ignore_empty: true, max_len: 35}];
 }
 
 message GetResourceResponse {
@@ -963,6 +972,9 @@ message GetResourceResponse {
 message GetExploreRequest {
   string instance_id = 1;
   string name = 2;
+  // Optional locale, such as "es" or "pt-BR", to localize display names and descriptions with the project's translations.
+  // If empty, they are returned with the defaults from their templates.
+  string locale = 3 [(validate.rules).string = {ignore_empty: true, max_len: 35}];
 }
 
 message GetExploreResponse {
@@ -1392,6 +1404,9 @@ message CompleteRequest {
   string ui_page_path = 14 [deprecated = true];
   // Optional visible, enabled, uniquely-addressable browser actions.
   repeated UIAction ui_actions = 15;
+  // Optional locale, such as "es" or "pt-BR", of the user.
+  // The analyst agent uses it to localize display names and descriptions with the project's translations.
+  string locale = 16 [(validate.rules).string = {ignore_empty: true, max_len: 35}];
 }
 
 // Response message for RuntimeService.Complete
@@ -1424,6 +1439,9 @@ message CompleteStreamingRequest {
   string ui_page_path = 14 [deprecated = true];
   // Optional visible, enabled, uniquely-addressable browser actions.
   repeated UIAction ui_actions = 15;
+  // Optional locale, such as "es" or "pt-BR", of the user.
+  // The analyst agent uses it to localize display names and descriptions with the project's translations.
+  string locale = 16 [(validate.rules).string = {ignore_empty: true, max_len: 35}];
 }
 
 // Response message for RuntimeService.CompleteStreaming

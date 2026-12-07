@@ -326,6 +326,13 @@ func (s *Server) Complete(ctx context.Context, req *runtimev1.CompleteRequest) (
 			TimeEnd:             req.AnalystAgentContext.TimeEnd.AsTime(),
 		}
 	}
+	// The locale is passed even without an analyst context, since the router would otherwise invoke the analyst agent without it.
+	if req.Locale != "" {
+		if analystAgentArgs == nil {
+			analystAgentArgs = &ai.AnalystAgentArgs{}
+		}
+		analystAgentArgs.Locale = req.Locale
+	}
 	var developerAgentArgs *ai.DeveloperAgentArgs
 	if req.DeveloperAgentContext != nil {
 		developerAgentArgs = &ai.DeveloperAgentArgs{
@@ -479,6 +486,13 @@ func (s *Server) CompleteStreaming(req *runtimev1.CompleteStreamingRequest, stre
 			TimeStart:           req.AnalystAgentContext.TimeStart.AsTime(),
 			TimeEnd:             req.AnalystAgentContext.TimeEnd.AsTime(),
 		}
+	}
+	// The locale is passed even without an analyst context, since the router would otherwise invoke the analyst agent without it.
+	if req.Locale != "" {
+		if analystAgentArgs == nil {
+			analystAgentArgs = &ai.AnalystAgentArgs{}
+		}
+		analystAgentArgs.Locale = req.Locale
 	}
 	var developerAgentArgs *ai.DeveloperAgentArgs
 	if req.DeveloperAgentContext != nil {

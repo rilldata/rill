@@ -325,6 +325,12 @@ export class Resource extends Message<Resource> {
      */
     value: Skill;
     case: "skill";
+  } | {
+    /**
+     * @generated from field: rill.runtime.v1.Translation translation = 19;
+     */
+    value: Translation;
+    case: "translation";
   } | { case: undefined; value?: undefined } = { case: undefined };
 
   constructor(data?: PartialMessage<Resource>) {
@@ -351,6 +357,7 @@ export class Resource extends Message<Resource> {
     { no: 15, name: "api", kind: "message", T: API, oneof: "resource" },
     { no: 16, name: "connector", kind: "message", T: ConnectorV2, oneof: "resource" },
     { no: 18, name: "skill", kind: "message", T: Skill, oneof: "resource" },
+    { no: 19, name: "translation", kind: "message", T: Translation, oneof: "resource" },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): Resource {
@@ -1445,6 +1452,14 @@ export class MetricsViewSpec extends Message<MetricsViewSpec> {
   description = "";
 
   /**
+   * Unresolved templates of display_name and description if they use templating, such as `{{ t "key" "Default" }}`, keyed by field name.
+   * The fields themselves hold the templates resolved with their defaults.
+   *
+   * @generated from field: map<string, string> translation_templates = 42;
+   */
+  translationTemplates: { [key: string]: string } = {};
+
+  /**
    * Extra context for LLM/AI features. Used to guide natural language question answering and routing.
    *
    * @generated from field: string ai_instructions = 28;
@@ -1637,6 +1652,7 @@ export class MetricsViewSpec extends Message<MetricsViewSpec> {
     { no: 24, name: "model", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 3, name: "display_name", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 4, name: "description", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 42, name: "translation_templates", kind: "map", K: 9 /* ScalarType.STRING */, V: {kind: "scalar", T: 9 /* ScalarType.STRING */} },
     { no: 28, name: "ai_instructions", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 5, name: "time_dimension", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 8, name: "smallest_time_grain", kind: "enum", T: proto3.getEnumType(TimeGrain) },
@@ -1775,6 +1791,14 @@ export class MetricsViewSpec_Dimension extends Message<MetricsViewSpec_Dimension
   description = "";
 
   /**
+   * Unresolved templates of display_name and description if they use templating, such as `{{ t "key" "Default" }}`, keyed by field name.
+   * The fields themselves hold the templates resolved with their defaults.
+   *
+   * @generated from field: map<string, string> translation_templates = 17;
+   */
+  translationTemplates: { [key: string]: string } = {};
+
+  /**
    * @generated from field: repeated string tags = 16;
    */
   tags: string[] = [];
@@ -1855,6 +1879,7 @@ export class MetricsViewSpec_Dimension extends Message<MetricsViewSpec_Dimension
     { no: 14, name: "type", kind: "enum", T: proto3.getEnumType(MetricsViewSpec_DimensionType) },
     { no: 3, name: "display_name", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 4, name: "description", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 17, name: "translation_templates", kind: "map", K: 9 /* ScalarType.STRING */, V: {kind: "scalar", T: 9 /* ScalarType.STRING */} },
     { no: 16, name: "tags", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
     { no: 2, name: "column", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 6, name: "expression", kind: "scalar", T: 9 /* ScalarType.STRING */ },
@@ -2020,6 +2045,14 @@ export class MetricsViewSpec_Measure extends Message<MetricsViewSpec_Measure> {
   description = "";
 
   /**
+   * Unresolved templates of display_name and description if they use templating, such as `{{ t "key" "Default" }}`, keyed by field name.
+   * The fields themselves hold the templates resolved with their defaults.
+   *
+   * @generated from field: map<string, string> translation_templates = 19;
+   */
+  translationTemplates: { [key: string]: string } = {};
+
+  /**
    * @generated from field: repeated string tags = 16;
    */
   tags: string[] = [];
@@ -2111,6 +2144,7 @@ export class MetricsViewSpec_Measure extends Message<MetricsViewSpec_Measure> {
     { no: 1, name: "name", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 3, name: "display_name", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 4, name: "description", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 19, name: "translation_templates", kind: "map", K: 9 /* ScalarType.STRING */, V: {kind: "scalar", T: 9 /* ScalarType.STRING */} },
     { no: 16, name: "tags", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
     { no: 2, name: "expression", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 8, name: "type", kind: "enum", T: proto3.getEnumType(MetricsViewSpec_MeasureType) },
@@ -2825,6 +2859,14 @@ export class ExploreSpec extends Message<ExploreSpec> {
   description = "";
 
   /**
+   * Unresolved templates of display_name and description if they use templating, such as `{{ t "key" "Default" }}`, keyed by field name.
+   * The fields themselves hold the templates resolved with their defaults.
+   *
+   * @generated from field: map<string, string> translation_templates = 26;
+   */
+  translationTemplates: { [key: string]: string } = {};
+
+  /**
    * The metrics view the explore is based on
    *
    * @generated from field: string metrics_view = 3;
@@ -2979,6 +3021,7 @@ export class ExploreSpec extends Message<ExploreSpec> {
   static readonly fields: FieldList = proto3.util.newFieldList(() => [
     { no: 1, name: "display_name", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 2, name: "description", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 26, name: "translation_templates", kind: "map", K: 9 /* ScalarType.STRING */, V: {kind: "scalar", T: 9 /* ScalarType.STRING */} },
     { no: 3, name: "metrics_view", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 4, name: "dimensions", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
     { no: 13, name: "dimensions_selector", kind: "message", T: FieldSelector },
@@ -4893,6 +4936,122 @@ export class SkillState extends Message<SkillState> {
 }
 
 /**
+ * @generated from message rill.runtime.v1.Translation
+ */
+export class Translation extends Message<Translation> {
+  /**
+   * @generated from field: rill.runtime.v1.TranslationSpec spec = 1;
+   */
+  spec?: TranslationSpec;
+
+  /**
+   * @generated from field: rill.runtime.v1.TranslationState state = 2;
+   */
+  state?: TranslationState;
+
+  constructor(data?: PartialMessage<Translation>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.Translation";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "spec", kind: "message", T: TranslationSpec },
+    { no: 2, name: "state", kind: "message", T: TranslationState },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): Translation {
+    return new Translation().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): Translation {
+    return new Translation().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): Translation {
+    return new Translation().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: Translation | PlainMessage<Translation> | undefined, b: Translation | PlainMessage<Translation> | undefined): boolean {
+    return proto3.util.equals(Translation, a, b);
+  }
+}
+
+/**
+ * TranslationSpec is parsed from a JSON file at `locales/<locale>.json`.
+ * The resource name is the locale, such as "es" or "pt-BR".
+ *
+ * @generated from message rill.runtime.v1.TranslationSpec
+ */
+export class TranslationSpec extends Message<TranslationSpec> {
+  /**
+   * Translated messages keyed by message key, such as "adtech_avg_bid_floor" => "Precio mínimo medio".
+   *
+   * @generated from field: map<string, string> messages = 1;
+   */
+  messages: { [key: string]: string } = {};
+
+  constructor(data?: PartialMessage<TranslationSpec>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.TranslationSpec";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "messages", kind: "map", K: 9 /* ScalarType.STRING */, V: {kind: "scalar", T: 9 /* ScalarType.STRING */} },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): TranslationSpec {
+    return new TranslationSpec().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): TranslationSpec {
+    return new TranslationSpec().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): TranslationSpec {
+    return new TranslationSpec().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: TranslationSpec | PlainMessage<TranslationSpec> | undefined, b: TranslationSpec | PlainMessage<TranslationSpec> | undefined): boolean {
+    return proto3.util.equals(TranslationSpec, a, b);
+  }
+}
+
+/**
+ * @generated from message rill.runtime.v1.TranslationState
+ */
+export class TranslationState extends Message<TranslationState> {
+  constructor(data?: PartialMessage<TranslationState>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.TranslationState";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): TranslationState {
+    return new TranslationState().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): TranslationState {
+    return new TranslationState().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): TranslationState {
+    return new TranslationState().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: TranslationState | PlainMessage<TranslationState> | undefined, b: TranslationState | PlainMessage<TranslationState> | undefined): boolean {
+    return proto3.util.equals(TranslationState, a, b);
+  }
+}
+
+/**
  * @generated from message rill.runtime.v1.Theme
  */
 export class Theme extends Message<Theme> {
@@ -5640,6 +5799,14 @@ export class CanvasSpec extends Message<CanvasSpec> {
   displayName = "";
 
   /**
+   * Unresolved template of display_name if it uses templating, such as `{{ t "key" "Default" }}`, keyed by field name.
+   * The field itself holds the template resolved with its defaults.
+   *
+   * @generated from field: map<string, string> translation_templates = 24;
+   */
+  translationTemplates: { [key: string]: string } = {};
+
+  /**
    * Banner text that can be displayed in Rill Cloud.
    *
    * @generated from field: string banner = 17;
@@ -5795,6 +5962,7 @@ export class CanvasSpec extends Message<CanvasSpec> {
   static readonly typeName = "rill.runtime.v1.CanvasSpec";
   static readonly fields: FieldList = proto3.util.newFieldList(() => [
     { no: 1, name: "display_name", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 24, name: "translation_templates", kind: "map", K: 9 /* ScalarType.STRING */, V: {kind: "scalar", T: 9 /* ScalarType.STRING */} },
     { no: 17, name: "banner", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 2, name: "max_width", kind: "scalar", T: 13 /* ScalarType.UINT32 */ },
     { no: 9, name: "gap_x", kind: "scalar", T: 13 /* ScalarType.UINT32 */ },

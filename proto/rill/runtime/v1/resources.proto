@@ -35,6 +35,7 @@ message Resource {
     API api = 15;
     ConnectorV2 connector = 16;
     Skill skill = 18;
+    Translation translation = 19;
   }
 }
 
@@ -215,6 +216,9 @@ message MetricsViewSpec {
     DimensionType type = 14;
     string display_name = 3;
     string description = 4;
+    // Unresolved templates of display_name and description if they use templating, such as `{{ t "key" "Default" }}`, keyed by field name.
+    // The fields themselves hold the templates resolved with their defaults.
+    map<string, string> translation_templates = 17;
     repeated string tags = 16;
     string column = 2;
     string expression = 6;
@@ -266,6 +270,9 @@ message MetricsViewSpec {
     string name = 1;
     string display_name = 3;
     string description = 4;
+    // Unresolved templates of display_name and description if they use templating, such as `{{ t "key" "Default" }}`, keyed by field name.
+    // The fields themselves hold the templates resolved with their defaults.
+    map<string, string> translation_templates = 19;
     repeated string tags = 16;
     string expression = 2;
     MeasureType type = 8;
@@ -349,6 +356,9 @@ message MetricsViewSpec {
   string display_name = 3;
   // User-facing description
   string description = 4;
+  // Unresolved templates of display_name and description if they use templating, such as `{{ t "key" "Default" }}`, keyed by field name.
+  // The fields themselves hold the templates resolved with their defaults.
+  map<string, string> translation_templates = 42;
   // Extra context for LLM/AI features. Used to guide natural language question answering and routing.
   string ai_instructions = 28;
   // Name of the primary time dimension, used for rendering time series
@@ -487,6 +497,9 @@ message ExploreSpec {
   string display_name = 1;
   // User-facing description
   string description = 2;
+  // Unresolved templates of display_name and description if they use templating, such as `{{ t "key" "Default" }}`, keyed by field name.
+  // The fields themselves hold the templates resolved with their defaults.
+  map<string, string> translation_templates = 26;
   // The metrics view the explore is based on
   string metrics_view = 3;
   // Dimensions to show. If `dimensions_selector` is set, this will only be set in `state.valid_spec`.
@@ -868,6 +881,20 @@ message SkillSpec {
 
 message SkillState {}
 
+message Translation {
+  TranslationSpec spec = 1;
+  TranslationState state = 2;
+}
+
+// TranslationSpec is parsed from a JSON file at `locales/<locale>.json`.
+// The resource name is the locale, such as "es" or "pt-BR".
+message TranslationSpec {
+  // Translated messages keyed by message key, such as "adtech_avg_bid_floor" => "Precio mínimo medio".
+  map<string, string> messages = 1;
+}
+
+message TranslationState {}
+
 message Theme {
   ThemeSpec spec = 1;
   ThemeState state = 2;
@@ -985,6 +1012,9 @@ message Canvas {
 message CanvasSpec {
   // Display name for the canvas.
   string display_name = 1;
+  // Unresolved template of display_name if it uses templating, such as `{{ t "key" "Default" }}`, keyed by field name.
+  // The field itself holds the template resolved with its defaults.
+  map<string, string> translation_templates = 24;
   // Banner text that can be displayed in Rill Cloud.
   string banner = 17; 
   // Max width in pixels of the canvas.
