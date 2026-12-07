@@ -271,11 +271,6 @@ func (p *KubernetesProvisioner) Provision(ctx context.Context, r *provisioner.Re
 		return nil, err
 	}
 
-	_, err = p.clientset.AppsV1().Deployments(p.Spec.Namespace).Apply(ctx, depl.WithName(names.Deployment).WithLabels(labels).WithAnnotations(annotations), applyOptions)
-	if err != nil {
-		return nil, err
-	}
-
 	_, err = p.clientset.CoreV1().Services(p.Spec.Namespace).Apply(ctx, svc.WithName(names.Service).WithLabels(labels).WithAnnotations(annotations), applyOptions)
 	if err != nil {
 		return nil, err
@@ -287,6 +282,17 @@ func (p *KubernetesProvisioner) Provision(ctx context.Context, r *provisioner.Re
 	}
 
 	_, err = p.clientset.NetworkingV1().Ingresses(p.Spec.Namespace).Apply(ctx, grpcIng.WithName(names.GRPCIngress).WithLabels(labels).WithAnnotations(annotations), applyOptions)
+	if err != nil {
+		return nil, err
+	}
+
+	// Apply the deployment last, since its annotations record the values CheckResource compares against.
+	// If an earlier apply fails, the annotations keep their old values, so the next check retries.
+	deplAnnotations := map[string]string{
+		"organization_plan":          opts.Annotations["organization_plan"],
+		"organization_custom_domain": opts.Annotations["organization_custom_domain"],
+	}
+	_, err = p.clientset.AppsV1().Deployments(p.Spec.Namespace).Apply(ctx, depl.WithName(names.Deployment).WithLabels(labels).WithAnnotations(annotations).WithAnnotations(deplAnnotations), applyOptions)
 	if err != nil {
 		return nil, err
 	}
