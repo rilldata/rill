@@ -14,7 +14,7 @@ One template covers every kind of report (data exports, PDFs of canvas dashboard
 Rill always adds the content itself, such as the attached file, the AI's summary or the alert's rows, and an unsubscribe line below your footer.
 
 :::note Sender address
-Emails are sent from Rill's address. A template changes the sender's display name and where replies go, not the address itself.
+Emails are sent from Rill's address, or from the [SMTP connector](/developers/build/connectors/services/smtp) named by `email_connector` in rill.yaml. A template changes the sender's display name and where replies go, not the address itself.
 :::
 
 ## Create a template

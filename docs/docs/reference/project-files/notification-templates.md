@@ -56,7 +56,7 @@ _[array of string]_ - Kinds of notifications the template can be used for. Defau
 
 _[object]_ - Sender of the emails.
 
-  - **`connector`** - _[string]_ - Reserved for sending through your own SMTP connector. Not used yet; emails are sent from Rill's address.
+  - **`connector`** - _[string]_ - Reserved for choosing an SMTP connector per template. Not used yet; emails are sent through the `email_connector` set in rill.yaml, or else from Rill's address.
 
   - **`from_name`** - _[string]_ - Sender name of the emails.
 

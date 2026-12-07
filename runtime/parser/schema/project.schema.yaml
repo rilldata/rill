@@ -3856,7 +3856,7 @@ definitions:
             properties:
               connector:
                 type: string
-                description: Reserved for sending through your own SMTP connector. Not used yet; emails are sent from Rill's address.
+                description: Reserved for choosing an SMTP connector per template. Not used yet; emails are sent through the `email_connector` set in rill.yaml, or else from Rill's address.
               from_name:
                 type: string
                 description: Sender name of the emails.
