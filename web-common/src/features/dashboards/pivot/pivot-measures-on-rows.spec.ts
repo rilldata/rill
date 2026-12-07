@@ -12,7 +12,7 @@ import {
 import { buildExpandKey } from "@rilldata/web-common/features/dashboards/pivot/pivot-expand-keys";
 import {
   createPivotDataCache,
-  getRowsForMeasureRows,
+  toShownMeasureRows,
   updatePivotDataCache,
 } from "@rilldata/web-common/features/dashboards/pivot/pivot-data-assembly";
 import { sliceColumnAxesDataForDef } from "@rilldata/web-common/features/dashboards/pivot/pivot-infinite-scroll";
@@ -489,31 +489,36 @@ describe("measures on rows", () => {
     });
   });
 
-  it("shows no cells of the last table under a new measure order", () => {
+  it("keeps the last table as it was while a new measure order loads", () => {
     const cache = createPivotDataCache();
     const rows: PivotDataRow[] = [{ country: "US", c0v0m0: 10, c0v0m1: 20 }];
     updatePivotDataCache(cache, {
       columnDef: [],
       columnTruncation: undefined,
+      config: config(),
       configKey: "revenue,orders",
       data: rows,
-      measureNames: ["revenue", "orders"],
       rowPage: 1,
       totalColumns: 1,
     });
+    const measureCells = (data: PivotDataRow[]) =>
+      data[0].subRows?.map((row) => [row[PIVOT_ROW_MEASURE_KEY], row.c0v0m0]);
 
-    // While a new table loads, the store passes on the last table's rows
+    // While the table of a measure added first loads, the store passes on the
+    // last table's rows, whose first measure cells are the revenue's
+    const added = config({ measureNames: ["profit", "revenue", "orders"] });
     expect(
-      getRowsForMeasureRows(cache, ["revenue", "orders"], cache.lastPivotData),
-    ).toBe(rows);
-    // A measure added first would put the revenue cells in its own row
-    const added = ["profit", "revenue", "orders"];
-    expect(getRowsForMeasureRows(cache, added, cache.lastPivotData)).toEqual(
-      [],
-    );
-    // Rows built for the new table are its own
-    const fresh = [...rows];
-    expect(getRowsForMeasureRows(cache, added, fresh)).toBe(fresh);
+      measureCells(toShownMeasureRows(cache, added, cache.lastPivotData)),
+    ).toEqual([
+      ["revenue", 10],
+      ["orders", 20],
+    ]);
+    // Rows built for the new table hold its own measures' cells
+    expect(measureCells(toShownMeasureRows(cache, added, [...rows]))).toEqual([
+      ["profit", 10],
+      ["revenue", 20],
+      ["orders", undefined],
+    ]);
   });
 
   describe("a comparison sort of an ad hoc first measure", () => {

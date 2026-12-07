@@ -155,9 +155,9 @@ describe("pivot data assembly helpers", () => {
     updatePivotDataCache(cache, {
       columnDef: [],
       columnTruncation: { shown: 50, total: 120 },
+      config: config(),
       configKey: "domain-columns",
       data: [],
-      measureNames: [],
       rowPage: 1,
       totalColumns: 120,
     });

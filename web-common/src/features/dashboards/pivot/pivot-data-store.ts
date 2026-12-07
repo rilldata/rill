@@ -24,8 +24,8 @@ import {
   createPivotDataCache,
   getCachedExpandedTable,
   getPivotSkeletonForPage,
-  getRowsForMeasureRows,
   syncPivotCacheToConfig,
+  toShownMeasureRows,
   updatePivotDataCache,
 } from "./pivot-data-assembly";
 import { getPivotConfig } from "./pivot-data-config";
@@ -59,7 +59,6 @@ import {
   getMeasureRowCount,
   hasMeasuresOnRows,
   hasOnlyMeasureRows,
-  toMeasureRows,
   withMeasureGroup,
 } from "./pivot-row-levels";
 import {
@@ -190,16 +189,13 @@ export function createPivotDataStore(
     const pivotData = createColumnAxesStage(ctx, config, cache);
     // With measures on rows under row dimensions the stages build the classic
     // rows, and the measure rows are added to what the table shows (see
-    // toMeasureRows)
+    // toShownMeasureRows)
     if (!hasMeasuresOnRows(config) || hasOnlyMeasureRows(config)) {
       return pivotData;
     }
     return derived(pivotData, (state) => ({
       ...state,
-      data: toMeasureRows(
-        config,
-        getRowsForMeasureRows(cache, config.measureNames, state.data ?? []),
-      ),
+      data: toShownMeasureRows(cache, config, state.data ?? []),
     }));
   });
 
@@ -734,7 +730,7 @@ function createExpandedRowsStage(
         columnTruncation,
         configKey: plan.configKey,
         data,
-        measureNames: config.measureNames,
+        config,
         rowPage: plan.rowPage,
         totalColumns,
       });
