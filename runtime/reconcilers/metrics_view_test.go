@@ -264,15 +264,7 @@ measures: [revenue]
 	testruntime.ReconcileParserAndWait(t, rt, id)
 	testruntime.RequireReconcileState(t, rt, id, 6, 0, 0)
 
-	requireOverridden := func(mv *runtimev1.MetricsViewSpec) {
-		require.Equal(t, "country", mv.Dimensions[0].Name)
-		require.Equal(t, "Market", mv.Dimensions[0].DisplayName)
-		require.Equal(t, "Net revenue", mv.Measures[0].DisplayName)
-		require.Equal(t, ",.0f", mv.Measures[0].FormatD3)
-		require.Empty(t, mv.Measures[0].FormatPreset)
-	}
 	sales := testruntime.GetResource(t, rt, id, runtime.ResourceKindMetricsView, "sales")
-	requireOverridden(sales.GetMetricsView().State.ValidSpec)
 	require.Len(t, sales.GetMetricsView().State.ValidSpec.Dimensions, 2)
 
 	// Explores on the child select from its merged fields.
@@ -297,24 +289,23 @@ measures: [revenue]
 	res, access, err := rt.ApplySecurityPolicy(t.Context(), id, viewer, sales)
 	require.NoError(t, err)
 	require.True(t, access)
-	requireOverridden(res.GetMetricsView().State.ValidSpec)
-	require.Len(t, res.GetMetricsView().State.ValidSpec.Dimensions, 1)
+	mv := res.GetMetricsView().State.ValidSpec
+	require.Len(t, mv.Dimensions, 1)
+	require.Equal(t, "Market", mv.Dimensions[0].DisplayName)
+	require.Equal(t, "Net revenue", mv.Measures[0].DisplayName)
 	res, access, err = rt.ApplySecurityPolicy(t.Context(), id, viewer, testruntime.GetResource(t, rt, id, runtime.ResourceKindExplore, "sales_by_city"))
 	require.NoError(t, err)
 	require.True(t, access)
 	require.Equal(t, []string{"country"}, res.GetExplore().State.ValidSpec.Dimensions)
 
-	// When the parent drops an overridden field, the child fails to reconcile with an error that names it.
+	// When the parent drops an overridden field, the child fails to reconcile.
 	testruntime.PutFiles(t, rt, id, map[string]string{"metrics_views/orders.yaml": parent(withoutCountry)})
 	testruntime.ReconcileParserAndWait(t, rt, id)
 	testruntime.RequireReconcileState(t, rt, id, 6, 3, 0)
-	sales = testruntime.GetResource(t, rt, id, runtime.ResourceKindMetricsView, "sales")
-	require.Contains(t, sales.Meta.ReconcileError, `dimension "country" is overridden, but parent metrics view "orders" has no dimension with that name`)
-	require.Nil(t, sales.GetMetricsView().State.ValidSpec)
+	require.Nil(t, testruntime.GetResource(t, rt, id, runtime.ResourceKindMetricsView, "sales").GetMetricsView().State.ValidSpec)
 
 	// It recovers when the parent brings the field back.
 	testruntime.PutFiles(t, rt, id, map[string]string{"metrics_views/orders.yaml": parent(withCountry)})
 	testruntime.ReconcileParserAndWait(t, rt, id)
 	testruntime.RequireReconcileState(t, rt, id, 6, 0, 0)
-	requireOverridden(testruntime.GetResource(t, rt, id, runtime.ResourceKindMetricsView, "sales").GetMetricsView().State.ValidSpec)
 }

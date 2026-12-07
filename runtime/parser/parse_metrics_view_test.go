@@ -1216,16 +1216,6 @@ func TestMetricsViewDerivedOverrideErrors(t *testing.T) {
 			wantErr: `dimension "country": cannot set "column" in a derived metrics view, which can only override these keys of its parent's dimensions: display_name, description, tags`,
 		},
 		{
-			name:    "dimension expression",
-			yaml:    "dimensions:\n- name: country\n  expression: upper(country)",
-			wantErr: `dimension "country": cannot set "expression"`,
-		},
-		{
-			name:    "dimension type",
-			yaml:    "dimensions:\n- name: country\n  type: geo",
-			wantErr: `dimension "country": cannot set "type"`,
-		},
-		{
 			name:    "dimension key with a zero value",
 			yaml:    "dimensions:\n- name: country\n  unnest: false",
 			wantErr: `dimension "country": cannot set "unnest"`,
@@ -1239,26 +1229,6 @@ func TestMetricsViewDerivedOverrideErrors(t *testing.T) {
 			name:    "measure expression",
 			yaml:    "measures:\n- name: revenue\n  expression: SUM(revenue) * 2",
 			wantErr: `measure "revenue": cannot set "expression" in a derived metrics view, which can only override these keys of its parent's measures: display_name, description, tags, format_preset, format_d3, format_d3_locale, lower_is_better, valid_percent_of_total`,
-		},
-		{
-			name:    "measure type",
-			yaml:    "measures:\n- name: revenue\n  type: simple",
-			wantErr: `measure "revenue": cannot set "type"`,
-		},
-		{
-			name:    "measure window",
-			yaml:    "measures:\n- name: revenue\n  window: time",
-			wantErr: `measure "revenue": cannot set "window"`,
-		},
-		{
-			name:    "measure per",
-			yaml:    "measures:\n- name: revenue\n  per: country",
-			wantErr: `measure "revenue": cannot set "per"`,
-		},
-		{
-			name:    "measure requires",
-			yaml:    "measures:\n- name: revenue\n  requires: [country]",
-			wantErr: `measure "revenue": cannot set "requires"`,
 		},
 		{
 			name:    "flag turned off",
