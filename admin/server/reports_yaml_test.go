@@ -274,8 +274,8 @@ func TestYAMLForManagedReportEmbed(t *testing.T) {
 
 	// Data resolvers are not supported, since they could access data the embed doesn't expose
 	opts = newOpts()
-	opts.Resolver = "sql"
-	opts.ResolverProperties, _ = structpb.NewStruct(map[string]any{"sql": "SELECT * FROM secrets"})
+	opts.Resolver = "ai"
+	opts.ResolverProperties, _ = structpb.NewStruct(map[string]any{"prompt": "Summarize revenue"})
 	_, err = s.yamlForManagedReport(opts, "", "ext_abc", "", nil)
 	require.ErrorContains(t, err, "must use a query")
 

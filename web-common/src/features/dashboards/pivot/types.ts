@@ -35,6 +35,10 @@ export interface PivotDataState {
   totalsRowData?: PivotDataRow;
   activeCellFilters?: PivotFilter;
   columnDimensionAxes?: Record<string, string[]>;
+  // Set when the store queries the children of only the expanded rows the
+  // table has shown; the table reports the expanded rows in view. It rides on
+  // the state so it survives stores that wrap this one, such as memoized ones.
+  showRows?: (keys: string[]) => void;
 }
 
 /**
@@ -65,7 +69,10 @@ export interface PivotDashboardContext {
 export interface PivotState {
   columns: PivotChipData[];
   rows: PivotChipData[];
+  // Rows toggled by hand against the expand level (see pivot-expand-level.ts).
   expanded: ExpandedState;
+  // How many row dimension levels are open below the top. Undefined means 0.
+  expandLevel?: number;
   sorting: SortingState;
   columnPage: number;
   rowPage: number;

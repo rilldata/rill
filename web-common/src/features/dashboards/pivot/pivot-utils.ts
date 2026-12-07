@@ -1082,3 +1082,36 @@ export function placePivotColumns(
     columns: [...columns, ...rowMeasures.filter((m) => !placed.has(m.id))],
   };
 }
+
+/**
+ * Names the values of a dimension in English, for copy such as "Show more cities":
+ * the last word of the label is pluralized and words in title case are lowercased.
+ * Acronyms keep their case ("Landing Page URL" gives "landing page URLs"),
+ * and a label that already ends in a plural is kept ("Tags" gives "tags").
+ * Labels that don't end in a Latin letter come back unchanged.
+ */
+export function pluralDimensionLabel(label: string): string {
+  const words = label.trim().split(/\s+/);
+  const last = words.pop() ?? "";
+  if (!/[a-z]$/i.test(last)) return label;
+
+  const caps = last === last.toUpperCase();
+  const suffix = (s: string) => (caps ? s.toUpperCase() : s);
+  let plural: string;
+  if (/[^aeiou]y$/i.test(last)) {
+    plural = last.slice(0, -1) + suffix("ies");
+  } else if (/is$/i.test(last) && !caps) {
+    plural = last.slice(0, -2) + "es";
+  } else if (/(ss|us|x|z|ch|sh)$/i.test(last) && !caps) {
+    plural = last + "es";
+  } else if (/s$/i.test(last)) {
+    plural = last;
+  } else {
+    plural = last + "s";
+  }
+
+  // Title-case words read as common nouns in a sentence; acronyms keep their case.
+  const lower = (word: string) =>
+    /^[A-Z][a-z]/.test(word) ? word.toLowerCase() : word;
+  return [...words, plural].map(lower).join(" ");
+}

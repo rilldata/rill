@@ -26,9 +26,9 @@ import (
 // required keys must be present, values must have the right types, and enum-valued and non-templated
 // field properties are validated as usual.
 //
-// Note: metrics views referenced through markdown content cannot be validated here.
-// This is because the upstream parser can't extract refs from templates, so the metrics views cannot be passed through to here.
-// Warning: if you try to fix this, note that the refs must be added in the parser, not looked up dynamically here;
+// Note: the queries in markdown content are not validated here, like the metrics_sql of a custom chart; they're checked when they run.
+// The parser links the metrics views of markdown queries written as string literals (see parser.MetricsSQLMetricsViews), so they're in metricsViews.
+// Warning: refs must be added in the parser, not looked up dynamically here;
 // a dynamic lookup will have a race condition where the metrics view may not have been reconciled yet.
 func ValidateRendererProperties(renderer string, props map[string]any, metricsViews map[string]*runtimev1.MetricsViewSpec, allowTemplated bool) error {
 	v := rendererValidator{

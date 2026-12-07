@@ -164,6 +164,10 @@ func (p *Parser) parseReport(node *Node) error {
 			return fmt.Errorf("encountered invalid property type: %w", err)
 		}
 	}
+	err = checkAdminManagedResolver(node.Paths, resolver)
+	if err != nil {
+		return err
+	}
 
 	// Parse export format
 	exportFormat, err := ParseExportFormat(tmp.Export.Format)

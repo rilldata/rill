@@ -318,6 +318,12 @@ service RuntimeService {
     option (google.api.http) = {get: "/v1/instances/{instance_id}/ai/tools"};
   }
 
+  // ListAIModels lists the models and effort levels the AI connector lets people choose from in AI chat.
+  // The list is empty if the AI connector doesn't offer a choice, such as Rill's managed AI.
+  rpc ListAIModels(ListAIModelsRequest) returns (ListAIModelsResponse) {
+    option (google.api.http) = {get: "/v1/instances/{instance_id}/ai/models"};
+  }
+
   // Complete runs a language model completion (LLM chat) using the configured AI connector.
   rpc Complete(CompleteRequest) returns (CompleteResponse) {
     option (google.api.http) = {
@@ -1268,6 +1274,10 @@ message Conversation {
   string owner_id = 2;
   string title = 3;
   string user_agent = 6;
+  // Model chosen for the conversation. Empty means the AI connector's default model.
+  string model = 8;
+  // Effort chosen for the conversation. Empty means the model's default effort.
+  string effort = 9;
   google.protobuf.Timestamp created_on = 4;
   google.protobuf.Timestamp updated_on = 5;
   repeated Message messages = 7; // NOTE: Deprecated.
@@ -1414,6 +1424,32 @@ message ListToolsResponse {
   repeated rill.ai.v1.Tool tools = 1;
 }
 
+// Request message for RuntimeService.ListAIModels
+message ListAIModelsRequest {
+  string instance_id = 1;
+}
+
+// Response message for RuntimeService.ListAIModels
+message ListAIModelsResponse {
+  // Models people can choose from. Empty if the AI connector doesn't offer a choice.
+  repeated AIModel models = 1;
+  // ID of the model used when people don't choose one.
+  string default_model = 2;
+}
+
+// AIModel describes a model people can choose in AI chat.
+message AIModel {
+  // Model ID, as sent to the provider.
+  string id = 1;
+  // Human-friendly name of the model.
+  string display_name = 2;
+  // Effort levels people can choose for the model, in the order the AI connector lists them.
+  // Empty if the AI connector lists none for the model.
+  repeated string efforts = 3;
+  // Effort the model uses when people don't choose one. Empty if no effort is sent, so the provider's default applies.
+  string default_effort = 4;
+}
+
 // Request message for RuntimeService.ListMCPServers
 message ListMCPServersRequest {
   string instance_id = 1;
@@ -1480,6 +1516,14 @@ message CompleteRequest {
   string ui_page_path = 14 [deprecated = true];
   // Optional visible, enabled, uniquely-addressable browser actions.
   repeated UIAction ui_actions = 15;
+  // Optional model to use for this and later messages in the conversation, from the models returned by ListAIModels.
+  // If empty, the conversation keeps its current model. A model the AI connector doesn't offer falls back to the default model.
+  string model = 16;
+  // Optional effort to use for this and later messages in the conversation, from the efforts of the model returned by ListAIModels.
+  // If both model and effort are empty, the conversation keeps its current choice.
+  // If model is set and effort is empty, the selected model uses its default effort, as it does for an effort it doesn't offer.
+  // Both are ignored if the AI connector doesn't offer a choice.
+  string effort = 17;
 }
 
 // Response message for RuntimeService.Complete
@@ -1512,6 +1556,14 @@ message CompleteStreamingRequest {
   string ui_page_path = 14 [deprecated = true];
   // Optional visible, enabled, uniquely-addressable browser actions.
   repeated UIAction ui_actions = 15;
+  // Optional model to use for this and later messages in the conversation, from the models returned by ListAIModels.
+  // If empty, the conversation keeps its current model. A model the AI connector doesn't offer falls back to the default model.
+  string model = 16;
+  // Optional effort to use for this and later messages in the conversation, from the efforts of the model returned by ListAIModels.
+  // If both model and effort are empty, the conversation keeps its current choice.
+  // If model is set and effort is empty, the selected model uses its default effort, as it does for an effort it doesn't offer.
+  // Both are ignored if the AI connector doesn't offer a choice.
+  string effort = 17;
 }
 
 // Response message for RuntimeService.CompleteStreaming

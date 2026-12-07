@@ -16,6 +16,11 @@
     SHOW_MORE_BUTTON,
   } from "@rilldata/web-common/features/dashboards/pivot/pivot-constants";
   import {
+    getRowExpansion,
+    toExpandedOverrides,
+  } from "@rilldata/web-common/features/dashboards/pivot/pivot-expand-level";
+  import {
+    getMeasureRowCount,
     getRowLevelKeys,
     hasMeasureSubRows,
     hasMeasuresOnRows,
@@ -134,7 +139,14 @@
       const rowDims = cfg.rowDimensionNames;
       // The levels of a nested table: the measures come last when they are on rows.
       const rowLevels = getRowLevelKeys(cfg);
-      const expanded = state.expanded;
+      // The table reads every expanded loaded row, whether the expand level
+      // or a hand toggle opened it; a toggle is stored as a hand toggle.
+      const expansion = getRowExpansion(state, rowDims, pivotData.data, {
+        measureRows: getMeasureRowCount(cfg),
+      });
+      const expanded: Record<string, boolean> = Object.fromEntries(
+        expansion.keys.map((key) => [key, true]),
+      );
       return {
         // Copy the array: expanded sub-rows are merged into the existing rows
         // in place, and tanstack only rebuilds its row model when the data
@@ -160,21 +172,21 @@
           );
         },
         state: {
-          expanded: state.expanded,
+          expanded,
           sorting: state.sorting,
         },
         onExpandedChange: (updater) => {
-          const expanded =
-            typeof updater === "function" ? updater(state.expanded) : updater;
-          setPivotExpanded(expanded);
+          const next =
+            typeof updater === "function" ? updater(expanded) : updater;
+          setPivotExpanded(
+            toExpandedOverrides(state, expansion.levelKeys, expanded, next),
+          );
         },
         getSubRows: (row) => row.subRows,
         // With measures on rows, the rows of the last row dimension always
         // show their measure rows, with no caret to hide them.
         getIsRowExpanded: (row) =>
-          hasMeasureSubRows(cfg, row.depth) ||
-          expanded === true ||
-          !!expanded[row.id],
+          hasMeasureSubRows(cfg, row.depth) || !!expanded[row.id],
         getRowCanExpand: (row) =>
           !hasMeasureSubRows(cfg, row.depth) && !!row.subRows?.length,
         onSortingChange: (updater) => {
@@ -291,6 +303,23 @@
 
   $: virtualRows = $virtualizer.getVirtualItems();
   $: totalRowSize = $virtualizer.getTotalSize();
+
+  // A store that queries only shown rows loads an expanded row's children once
+  // the row, or one of its children such as their loading row, is in view.
+  // Rows rendered as overscan don't count: before its children load,
+  // an expanded row takes only two rows, so the overscan alone would reach
+  // dozens of them.
+  $: visibleRange = $virtualizer.range;
+  $: $pivotDataStore.showRows?.(
+    visibleRange
+      ? rows
+          .slice(visibleRange.startIndex, visibleRange.endIndex + 1)
+          .flatMap((row) => [
+            ...(row.getIsExpanded() ? [row.id] : []),
+            ...(row.parentId ? [row.parentId] : []),
+          ])
+      : [],
+  );
 
   $: rowScrollOffset = $virtualizer?.scrollOffset || 0;
 

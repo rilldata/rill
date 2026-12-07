@@ -20,7 +20,9 @@ import (
 // Built-in parser limits
 const (
 	maxFiles    = 10000
-	maxFileSize = 1 << 17 // 128kb
+	maxFileSize = 1 << 19 // 512kb
+	// maxSkillFileSize is lower than maxFileSize because skills are loaded into the AI's context.
+	maxSkillFileSize = 1 << 17 // 128kb
 )
 
 // ignorePathPrefixes are prefixes of paths that should be ignored by the parser.

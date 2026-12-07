@@ -124,6 +124,7 @@ export const protoMessageMethods: Record<string, string[]> = {
     "getFile",
     "getInstance",
     "listAIMemories",
+    "listAIModels",
     "listConnectorDrivers",
     "listConversations",
     "listFiles",

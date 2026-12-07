@@ -11251,6 +11251,10 @@ func (m *Conversation) validate(all bool) error {
 
 	// no validation rules for UserAgent
 
+	// no validation rules for Model
+
+	// no validation rules for Effort
+
 	if all {
 		switch v := interface{}(m.GetCreatedOn()).(type) {
 		case interface{ ValidateAll() error }:
@@ -13776,6 +13780,352 @@ var _ interface {
 	ErrorName() string
 } = ListToolsResponseValidationError{}
 
+// Validate checks the field values on ListAIModelsRequest with the rules
+// defined in the proto definition for this message. If any rules are
+// violated, the first error encountered is returned, or nil if there are no violations.
+func (m *ListAIModelsRequest) Validate() error {
+	return m.validate(false)
+}
+
+// ValidateAll checks the field values on ListAIModelsRequest with the rules
+// defined in the proto definition for this message. If any rules are
+// violated, the result is a list of violation errors wrapped in
+// ListAIModelsRequestMultiError, or nil if none found.
+func (m *ListAIModelsRequest) ValidateAll() error {
+	return m.validate(true)
+}
+
+func (m *ListAIModelsRequest) validate(all bool) error {
+	if m == nil {
+		return nil
+	}
+
+	var errors []error
+
+	// no validation rules for InstanceId
+
+	if len(errors) > 0 {
+		return ListAIModelsRequestMultiError(errors)
+	}
+
+	return nil
+}
+
+// ListAIModelsRequestMultiError is an error wrapping multiple validation
+// errors returned by ListAIModelsRequest.ValidateAll() if the designated
+// constraints aren't met.
+type ListAIModelsRequestMultiError []error
+
+// Error returns a concatenation of all the error messages it wraps.
+func (m ListAIModelsRequestMultiError) Error() string {
+	var msgs []string
+	for _, err := range m {
+		msgs = append(msgs, err.Error())
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// AllErrors returns a list of validation violation errors.
+func (m ListAIModelsRequestMultiError) AllErrors() []error { return m }
+
+// ListAIModelsRequestValidationError is the validation error returned by
+// ListAIModelsRequest.Validate if the designated constraints aren't met.
+type ListAIModelsRequestValidationError struct {
+	field  string
+	reason string
+	cause  error
+	key    bool
+}
+
+// Field function returns field value.
+func (e ListAIModelsRequestValidationError) Field() string { return e.field }
+
+// Reason function returns reason value.
+func (e ListAIModelsRequestValidationError) Reason() string { return e.reason }
+
+// Cause function returns cause value.
+func (e ListAIModelsRequestValidationError) Cause() error { return e.cause }
+
+// Key function returns key value.
+func (e ListAIModelsRequestValidationError) Key() bool { return e.key }
+
+// ErrorName returns error name.
+func (e ListAIModelsRequestValidationError) ErrorName() string {
+	return "ListAIModelsRequestValidationError"
+}
+
+// Error satisfies the builtin error interface
+func (e ListAIModelsRequestValidationError) Error() string {
+	cause := ""
+	if e.cause != nil {
+		cause = fmt.Sprintf(" | caused by: %v", e.cause)
+	}
+
+	key := ""
+	if e.key {
+		key = "key for "
+	}
+
+	return fmt.Sprintf(
+		"invalid %sListAIModelsRequest.%s: %s%s",
+		key,
+		e.field,
+		e.reason,
+		cause)
+}
+
+var _ error = ListAIModelsRequestValidationError{}
+
+var _ interface {
+	Field() string
+	Reason() string
+	Key() bool
+	Cause() error
+	ErrorName() string
+} = ListAIModelsRequestValidationError{}
+
+// Validate checks the field values on ListAIModelsResponse with the rules
+// defined in the proto definition for this message. If any rules are
+// violated, the first error encountered is returned, or nil if there are no violations.
+func (m *ListAIModelsResponse) Validate() error {
+	return m.validate(false)
+}
+
+// ValidateAll checks the field values on ListAIModelsResponse with the rules
+// defined in the proto definition for this message. If any rules are
+// violated, the result is a list of violation errors wrapped in
+// ListAIModelsResponseMultiError, or nil if none found.
+func (m *ListAIModelsResponse) ValidateAll() error {
+	return m.validate(true)
+}
+
+func (m *ListAIModelsResponse) validate(all bool) error {
+	if m == nil {
+		return nil
+	}
+
+	var errors []error
+
+	for idx, item := range m.GetModels() {
+		_, _ = idx, item
+
+		if all {
+			switch v := interface{}(item).(type) {
+			case interface{ ValidateAll() error }:
+				if err := v.ValidateAll(); err != nil {
+					errors = append(errors, ListAIModelsResponseValidationError{
+						field:  fmt.Sprintf("Models[%v]", idx),
+						reason: "embedded message failed validation",
+						cause:  err,
+					})
+				}
+			case interface{ Validate() error }:
+				if err := v.Validate(); err != nil {
+					errors = append(errors, ListAIModelsResponseValidationError{
+						field:  fmt.Sprintf("Models[%v]", idx),
+						reason: "embedded message failed validation",
+						cause:  err,
+					})
+				}
+			}
+		} else if v, ok := interface{}(item).(interface{ Validate() error }); ok {
+			if err := v.Validate(); err != nil {
+				return ListAIModelsResponseValidationError{
+					field:  fmt.Sprintf("Models[%v]", idx),
+					reason: "embedded message failed validation",
+					cause:  err,
+				}
+			}
+		}
+
+	}
+
+	// no validation rules for DefaultModel
+
+	if len(errors) > 0 {
+		return ListAIModelsResponseMultiError(errors)
+	}
+
+	return nil
+}
+
+// ListAIModelsResponseMultiError is an error wrapping multiple validation
+// errors returned by ListAIModelsResponse.ValidateAll() if the designated
+// constraints aren't met.
+type ListAIModelsResponseMultiError []error
+
+// Error returns a concatenation of all the error messages it wraps.
+func (m ListAIModelsResponseMultiError) Error() string {
+	var msgs []string
+	for _, err := range m {
+		msgs = append(msgs, err.Error())
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// AllErrors returns a list of validation violation errors.
+func (m ListAIModelsResponseMultiError) AllErrors() []error { return m }
+
+// ListAIModelsResponseValidationError is the validation error returned by
+// ListAIModelsResponse.Validate if the designated constraints aren't met.
+type ListAIModelsResponseValidationError struct {
+	field  string
+	reason string
+	cause  error
+	key    bool
+}
+
+// Field function returns field value.
+func (e ListAIModelsResponseValidationError) Field() string { return e.field }
+
+// Reason function returns reason value.
+func (e ListAIModelsResponseValidationError) Reason() string { return e.reason }
+
+// Cause function returns cause value.
+func (e ListAIModelsResponseValidationError) Cause() error { return e.cause }
+
+// Key function returns key value.
+func (e ListAIModelsResponseValidationError) Key() bool { return e.key }
+
+// ErrorName returns error name.
+func (e ListAIModelsResponseValidationError) ErrorName() string {
+	return "ListAIModelsResponseValidationError"
+}
+
+// Error satisfies the builtin error interface
+func (e ListAIModelsResponseValidationError) Error() string {
+	cause := ""
+	if e.cause != nil {
+		cause = fmt.Sprintf(" | caused by: %v", e.cause)
+	}
+
+	key := ""
+	if e.key {
+		key = "key for "
+	}
+
+	return fmt.Sprintf(
+		"invalid %sListAIModelsResponse.%s: %s%s",
+		key,
+		e.field,
+		e.reason,
+		cause)
+}
+
+var _ error = ListAIModelsResponseValidationError{}
+
+var _ interface {
+	Field() string
+	Reason() string
+	Key() bool
+	Cause() error
+	ErrorName() string
+} = ListAIModelsResponseValidationError{}
+
+// Validate checks the field values on AIModel with the rules defined in the
+// proto definition for this message. If any rules are violated, the first
+// error encountered is returned, or nil if there are no violations.
+func (m *AIModel) Validate() error {
+	return m.validate(false)
+}
+
+// ValidateAll checks the field values on AIModel with the rules defined in the
+// proto definition for this message. If any rules are violated, the result is
+// a list of violation errors wrapped in AIModelMultiError, or nil if none found.
+func (m *AIModel) ValidateAll() error {
+	return m.validate(true)
+}
+
+func (m *AIModel) validate(all bool) error {
+	if m == nil {
+		return nil
+	}
+
+	var errors []error
+
+	// no validation rules for Id
+
+	// no validation rules for DisplayName
+
+	// no validation rules for DefaultEffort
+
+	if len(errors) > 0 {
+		return AIModelMultiError(errors)
+	}
+
+	return nil
+}
+
+// AIModelMultiError is an error wrapping multiple validation errors returned
+// by AIModel.ValidateAll() if the designated constraints aren't met.
+type AIModelMultiError []error
+
+// Error returns a concatenation of all the error messages it wraps.
+func (m AIModelMultiError) Error() string {
+	var msgs []string
+	for _, err := range m {
+		msgs = append(msgs, err.Error())
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// AllErrors returns a list of validation violation errors.
+func (m AIModelMultiError) AllErrors() []error { return m }
+
+// AIModelValidationError is the validation error returned by AIModel.Validate
+// if the designated constraints aren't met.
+type AIModelValidationError struct {
+	field  string
+	reason string
+	cause  error
+	key    bool
+}
+
+// Field function returns field value.
+func (e AIModelValidationError) Field() string { return e.field }
+
+// Reason function returns reason value.
+func (e AIModelValidationError) Reason() string { return e.reason }
+
+// Cause function returns cause value.
+func (e AIModelValidationError) Cause() error { return e.cause }
+
+// Key function returns key value.
+func (e AIModelValidationError) Key() bool { return e.key }
+
+// ErrorName returns error name.
+func (e AIModelValidationError) ErrorName() string { return "AIModelValidationError" }
+
+// Error satisfies the builtin error interface
+func (e AIModelValidationError) Error() string {
+	cause := ""
+	if e.cause != nil {
+		cause = fmt.Sprintf(" | caused by: %v", e.cause)
+	}
+
+	key := ""
+	if e.key {
+		key = "key for "
+	}
+
+	return fmt.Sprintf(
+		"invalid %sAIModel.%s: %s%s",
+		key,
+		e.field,
+		e.reason,
+		cause)
+}
+
+var _ error = AIModelValidationError{}
+
+var _ interface {
+	Field() string
+	Reason() string
+	Key() bool
+	Cause() error
+	ErrorName() string
+} = AIModelValidationError{}
+
 // Validate checks the field values on ListMCPServersRequest with the rules
 // defined in the proto definition for this message. If any rules are
 // violated, the first error encountered is returned, or nil if there are no violations.
@@ -14545,6 +14895,10 @@ func (m *CompleteRequest) validate(all bool) error {
 
 	}
 
+	// no validation rules for Model
+
+	// no validation rules for Effort
+
 	if len(errors) > 0 {
 		return CompleteRequestMultiError(errors)
 	}
@@ -14941,6 +15295,10 @@ func (m *CompleteStreamingRequest) validate(all bool) error {
 		}
 
 	}
+
+	// no validation rules for Model
+
+	// no validation rules for Effort
 
 	if len(errors) > 0 {
 		return CompleteStreamingRequestMultiError(errors)

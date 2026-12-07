@@ -2,9 +2,11 @@ import {
   LOADING_CELL,
   SHOW_MORE_BUTTON,
 } from "@rilldata/web-common/features/dashboards/pivot/pivot-constants";
+import { childExpandKey } from "@rilldata/web-common/features/dashboards/pivot/pivot-expand-keys";
+import { getExpandedRowKeys } from "@rilldata/web-common/features/dashboards/pivot/pivot-expand-level";
 import {
+  getMeasureRowCount,
   getRowHeaderKey,
-  hasMeasureSubRows,
 } from "@rilldata/web-common/features/dashboards/pivot/pivot-row-levels";
 import {
   getTimeGrainFromDimension,
@@ -18,6 +20,7 @@ import {
   type PivotDataRow,
   type PivotDataState,
   type PivotDataStoreConfig,
+  type PivotState,
 } from "@rilldata/web-common/features/dashboards/pivot/types";
 import {
   computePivotMeasureDomains,
@@ -25,7 +28,7 @@ import {
 } from "@rilldata/web-common/features/dashboards/pivot/pivot-conditional-formatting";
 import { WorkbookColumnType } from "@rilldata/web-common/proto/gen/rill/runtime/v1/workbook_pb";
 import type { V1TimeGrain } from "@rilldata/web-common/runtime-client";
-import type { ColumnDef, ExpandedState } from "tanstack-table-8-svelte-5";
+import type { ColumnDef } from "tanstack-table-8-svelte-5";
 import { excelNumberFormat, PERCENT_FORMAT } from "./number-format";
 import {
   excelDateFormat,
@@ -74,8 +77,11 @@ export function flattenPivotData(
   const timeDimension = config.time.timeDimension;
   const nestedRowHeader = config.isFlat ? undefined : getRowHeaderKey(config);
 
-  const visible = visibleRows(state.data, config.pivot.expanded, [], (depth) =>
-    hasMeasureSubRows(config, depth),
+  const visible = visibleRows(
+    state.data,
+    config.pivot,
+    config.rowDimensionNames,
+    getMeasureRowCount(config),
   );
   const columns = leaves.map((leaf) =>
     columnFor(
@@ -192,28 +198,43 @@ export function leafColumns(
 }
 
 // The rows in the order the table shows them: a row, then its sub-rows when it
-// is expanded. Placeholder rows (show more, loading) are skipped. The rows of a
-// depth that alwaysExpanded returns true for always show their sub-rows, as the
-// rows above the measure rows do when the measures are last.
+// is expanded. Placeholder rows (show more, loading) are skipped. With measures
+// on rows (`measureRows` above 0), the rows of the last row dimension always
+// show their measure rows, as in the table.
 export function visibleRows(
   rows: PivotDataRow[] | undefined,
-  expanded: ExpandedState,
-  path: string[] = [],
-  alwaysExpanded: (depth: number) => boolean = () => false,
+  pivot: Pick<PivotState, "expanded" | "expandLevel" | "rowLimit">,
+  rowDimensionNames: string[],
+  measureRows = 0,
 ): { row: PivotDataRow; depth: number }[] {
-  if (!rows) return [];
-  return rows.flatMap((row, index) => {
-    if (isPlaceholderRow(row)) return [];
-    const id = [...path, String(index)];
-    const isExpanded =
-      alwaysExpanded(path.length) ||
-      expanded === true ||
-      (typeof expanded === "object" && !!expanded[id.join(".")]);
-    const children = isExpanded
-      ? visibleRows(row.subRows, expanded, id, alwaysExpanded)
-      : [];
-    return [{ row, depth: path.length }, ...children];
-  });
+  const expanded = new Set(
+    getExpandedRowKeys(pivot, rowDimensionNames, rows ?? [], { measureRows }),
+  );
+  const lastDepth = rowDimensionNames.length - 1;
+  const visit = (
+    rows: PivotDataRow[] | undefined,
+    parentKey: string,
+    depth: number,
+  ): { row: PivotDataRow; depth: number }[] => {
+    if (!rows) return [];
+    return rows.flatMap((row) => {
+      if (isPlaceholderRow(row)) return [];
+      // Measure rows have no key and nothing below them.
+      if (depth > lastDepth) return [{ row, depth }];
+      // Nested rows store their own value under rowDimensionNames[0] at every
+      // depth; the key matches the table's row id (see PivotTable.svelte).
+      const key = childExpandKey(
+        parentKey,
+        rowDimensionNames[depth],
+        row[rowDimensionNames[0]],
+      );
+      const open =
+        expanded.has(key) || (measureRows > 0 && depth === lastDepth);
+      const children = open ? visit(row.subRows, key, depth + 1) : [];
+      return [{ row, depth }, ...children];
+    });
+  };
+  return visit(rows, "", 0);
 }
 
 // A "show more" or loading row the pivot renders in place of data.

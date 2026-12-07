@@ -251,6 +251,10 @@ func (p *Parser) parseAlert(node *Node) error {
 			return fmt.Errorf("encountered invalid property type: %w", err)
 		}
 	}
+	err = checkAdminManagedResolver(node.Paths, resolver)
+	if err != nil {
+		return err
+	}
 
 	// Every check of an AI alert runs an AI analysis, so AI alerts are checked on a schedule of at most once an hour.
 	if resolver == "ai" {

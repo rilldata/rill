@@ -157,6 +157,10 @@ export function getResolveTemplatedStringQueryOptions(
           const needsTemplating = hasTemplatingSyntax(content);
 
           const metricsViews = parentSpec?.data?.metricsViews ?? {};
+          // The canvas lists the metrics views its Markdown queries. Without any, there is no time range to wait for:
+          // the time controls never resolve, and the queries the runtime couldn't attribute run over all the data.
+          const canvasHasNoMetricsViews =
+            !!parentSpec?.data && Object.keys(metricsViews).length === 0;
 
           const requestBody = buildRequestBody({
             content,
@@ -178,7 +182,7 @@ export function getResolveTemplatedStringQueryOptions(
             !!client.instanceId &&
             !!requestBody &&
             // `hasTimeSeries` is undefined until the specs resolve, which must not fire the query early.
-            (hasTimeSeries === false || !!interval);
+            (canvasHasNoMetricsViews || hasTimeSeries === false || !!interval);
 
           const body: QueryServiceResolveTemplatedStringBody =
             !enabled || !requestBody
