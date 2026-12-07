@@ -517,12 +517,8 @@ func (e *Executor) resolveParentMetricsView(ctx context.Context) error {
 			m.FormatD3Locale = o.FormatD3Locale
 		}
 		// The parser only accepts true for these flags, so an override can turn them on but not off.
-		if o.LowerIsBetter {
-			m.LowerIsBetter = true
-		}
-		if o.ValidPercentOfTotal {
-			m.ValidPercentOfTotal = true
-		}
+		m.LowerIsBetter = m.LowerIsBetter || o.LowerIsBetter
+		m.ValidPercentOfTotal = m.ValidPercentOfTotal || o.ValidPercentOfTotal
 		filteredMeasures[i] = m
 	}
 	e.metricsView.Measures = filteredMeasures
