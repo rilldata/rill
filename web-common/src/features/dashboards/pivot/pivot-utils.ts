@@ -62,6 +62,7 @@ import {
   type PivotDataState,
   type PivotDataStoreConfig,
   type PivotFilter,
+  type PivotNestLayout,
   type PivotQueryError,
   type PivotState,
   type PivotTimeConfig,
@@ -1082,13 +1083,6 @@ export function flattenPivotChips(
     ...splitRows.measure,
   ];
 }
-
-/** What a nested pivot's rows held before it was flattened. */
-export type PivotNestLayout = {
-  // The row chips, in order
-  rows: Array<Pick<PivotChipData, "id" | "type">>;
-  measuresOnRows: boolean;
-};
 
 /**
  * The rows and columns of a nested table made from a flat table's columns,

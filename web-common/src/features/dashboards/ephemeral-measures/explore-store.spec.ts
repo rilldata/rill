@@ -23,20 +23,20 @@ const PROFIT = {
   expression: "impressions * 2",
 };
 
+const initState = () =>
+  getInitExploreStateForTest(
+    AD_BIDS_METRICS_3_MEASURES_DIMENSIONS,
+    AD_BIDS_EXPLORE_INIT,
+    AD_BIDS_TIME_RANGE_SUMMARY,
+  );
+
 describe("metricsExplorerStore ephemeral measures", () => {
   let notifications: NotificationMessage[];
   let unsubscribe: () => void;
 
   beforeEach(() => {
     metricsExplorerStore.remove(AD_BIDS_EXPLORE_NAME);
-    metricsExplorerStore.init(
-      AD_BIDS_EXPLORE_NAME,
-      getInitExploreStateForTest(
-        AD_BIDS_METRICS_3_MEASURES_DIMENSIONS,
-        AD_BIDS_EXPLORE_INIT,
-        AD_BIDS_TIME_RANGE_SUMMARY,
-      ),
-    );
+    metricsExplorerStore.init(AD_BIDS_EXPLORE_NAME, initState());
     notifications = [];
     unsubscribe = eventBus.on("notification", (n) => notifications.push(n));
   });
@@ -280,14 +280,7 @@ describe("metricsExplorerStore ephemeral measures", () => {
 
       it("remembers the nested layout of each Explore", () => {
         const other = `${AD_BIDS_EXPLORE_NAME}_other`;
-        metricsExplorerStore.init(
-          other,
-          getInitExploreStateForTest(
-            AD_BIDS_METRICS_3_MEASURES_DIMENSIONS,
-            AD_BIDS_EXPLORE_INIT,
-            AD_BIDS_TIME_RANGE_SUMMARY,
-          ),
-        );
+        metricsExplorerStore.init(other, initState());
         metricsExplorerStore.createPivot(other, [domain], [impressions]);
 
         metricsExplorerStore.setPivotFlat(AD_BIDS_EXPLORE_NAME, true);
@@ -297,22 +290,23 @@ describe("metricsExplorerStore ephemeral measures", () => {
         metricsExplorerStore.remove(other);
       });
 
-      it("forgets the nested layout when the Explore is reset", () => {
+      it.each([
+        ["a URL or bookmark loads a flat table", () => {}],
+        [
+          "the Explore is reset",
+          () => {
+            // As saving the Explore's YAML does
+            metricsExplorerStore.remove(AD_BIDS_EXPLORE_NAME);
+            metricsExplorerStore.init(AD_BIDS_EXPLORE_NAME, initState());
+          },
+        ],
+      ])("forgets the nested layout when %s", (_, reset) => {
         metricsExplorerStore.setPivotFlat(AD_BIDS_EXPLORE_NAME, true);
-        // As saving the Explore's YAML resets it
-        metricsExplorerStore.remove(AD_BIDS_EXPLORE_NAME);
-        metricsExplorerStore.init(
-          AD_BIDS_EXPLORE_NAME,
-          getInitExploreStateForTest(
-            AD_BIDS_METRICS_3_MEASURES_DIMENSIONS,
-            AD_BIDS_EXPLORE_INIT,
-            AD_BIDS_TIME_RANGE_SUMMARY,
-          ),
-        );
-        // As a URL opens a flat table
+        reset();
+        // As a URL or bookmark opens a flat table, with a pivot of its own
         metricsExplorerStore.mergePartialExplorerEntity(AD_BIDS_EXPLORE_NAME, {
           pivot: {
-            ...pivot(),
+            ...initState().pivot,
             tableMode: "flat",
             rows: [],
             columns: [domain, publisher, impressions],

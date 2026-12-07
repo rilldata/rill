@@ -37,7 +37,6 @@ import {
   flattenPivotChips,
   placePivotColumns,
   placePivotRows,
-  type PivotNestLayout,
   splitPivotChips,
   unflattenPivotChips,
 } from "../pivot/pivot-utils";
@@ -45,6 +44,7 @@ import {
   PivotChipType,
   type PivotChipData,
   type PivotMeasureFormatting,
+  type PivotNestLayout,
   type PivotTimeColumnOrder,
   type PivotTotalsRowPosition,
 } from "../pivot/types";
@@ -274,10 +274,6 @@ function syncDimensions(explore: V1ExploreSpec, exploreState: ExploreState) {
       : [];
   }
 }
-
-// The rows each Explore's nested pivot had before it was flattened, for the
-// session only (see setPivotFlat)
-const lastNestLayouts = new Map<string, PivotNestLayout>();
 
 const metricsViewReducers = {
   init(name: string, initState: ExploreState) {
@@ -803,7 +799,6 @@ const metricsViewReducers = {
   },
 
   remove(name: string) {
-    lastNestLayouts.delete(name);
     update((state) => {
       delete state.entities[name];
       return state;
@@ -812,9 +807,8 @@ const metricsViewReducers = {
 
   /**
    * Switches the pivot between the nested and the flat table, as the toolbar
-   * does. Going flat remembers the nested rows for that Explore, and going
-   * back places the flat table's fields that way again (see
-   * unflattenPivotChips).
+   * does. Going flat keeps the nested rows in the pivot state, and going back
+   * places the flat table's fields that way again (see unflattenPivotChips).
    */
   setPivotFlat(name: string, flat: boolean) {
     updateMetricsExplorerByName(name, (exploreState) => {
@@ -822,22 +816,24 @@ const metricsViewReducers = {
       if ((pivot.tableMode === "flat") === flat) return;
       let rows: PivotChipData[] = [];
       let columns: PivotChipData[];
+      let nestLayout: PivotNestLayout | undefined;
       if (flat) {
-        lastNestLayouts.set(name, {
+        nestLayout = {
           rows: pivot.rows.map(({ id, type }) => ({ id, type })),
           measuresOnRows: pivotHasMeasuresOnRows(pivot),
-        });
+        };
         // A flat table has no measure axis: measures on rows become columns
         columns = flattenPivotChips(pivot.rows, pivot.columns);
       } else {
         ({ rows, columns } = unflattenPivotChips(
           pivot.columns,
-          lastNestLayouts.get(name) ?? null,
+          pivot.nestLayout ?? null,
         ));
       }
       exploreState.pivot = {
         ...pivot,
         tableMode: flat ? "flat" : "nest",
+        nestLayout,
         rows: dedupePivotChips(rows),
         columns: dedupePivotChips(columns),
         sorting: [],
