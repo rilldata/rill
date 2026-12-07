@@ -116,7 +116,7 @@ The action is `kept`, `approximated`, `lost` or `refused`. Codes you may see:
 | `MAPPED` | The element maps to Ossie |
 | `NOT_PORTABLE` | A setting or element only the RILL extension carries |
 | `NOT_IN_VERSION` | The requested Ossie version cannot hold the element or property |
-| `NAME_CONFLICT` | Derived measures of several metrics views share a name, so one is renamed `<dataset>__<name>`; the RILL extension keeps the original name |
+| `NAME_CONFLICT` | Metrics that would share a name, such as derived measures of the same name in several metrics views, are renamed `<dataset>__<name>`, with a numeric suffix such as `_2` if that name is taken too. In 0.3.0.dev0, the RILL extension keeps the original name |
 | `REFERENCE_UNRESOLVED` | A measure depends on a dimension or measure hidden from you, so it is left out |
 | `EXTENSION_PRESERVED` | An extension of the source document is exported again |
 | `SECURITY_NOT_EXPORTED`, `SETTING_NOT_EXPORTED` | Security policies and query attributes, which are never exported |

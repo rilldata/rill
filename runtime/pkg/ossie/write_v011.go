@@ -90,6 +90,7 @@ func toV011(m *Model) (*v011Document, []Issue) {
 	}
 
 	// Model-scoped metrics keep their names; dataset-scoped metrics moving up are renamed if they clash.
+	// The names that stay unchanged are reserved first, so that a generated name never takes the name of another metric.
 	// Pass-through fields added for source columns avoid all metric names, since engines such as Snowflake share one namespace per table.
 	taken := make(map[string]bool)
 	metricNames := make(map[string]bool)
@@ -97,9 +98,16 @@ func toV011(m *Model) (*v011Document, []Issue) {
 		taken[strings.ToLower(m.Metrics[i].Name)] = true
 		metricNames[strings.ToLower(m.Metrics[i].Name)] = true
 	}
+	renamed := make(map[*Metric]bool)
 	for i := range m.Datasets {
 		for j := range m.Datasets[i].Metrics {
-			metricNames[strings.ToLower(m.Datasets[i].Metrics[j].Name)] = true
+			mt := &m.Datasets[i].Metrics[j]
+			metricNames[strings.ToLower(mt.Name)] = true
+			if taken[strings.ToLower(mt.Name)] {
+				renamed[mt] = true
+			} else {
+				taken[strings.ToLower(mt.Name)] = true
+			}
 		}
 	}
 
@@ -161,11 +169,10 @@ func toV011(m *Model) (*v011Document, []Issue) {
 			datasetMetrics[strings.ToLower(ds.Name+"."+mt.Name)] = qualified
 
 			name := mt.Name
-			if taken[strings.ToLower(name)] {
-				name = ds.Name + "__" + mt.Name
+			if renamed[mt] {
+				name = claimName(taken, ds.Name+"__"+mt.Name)
 				w.issues = append(w.issues, Issue{Code: CodeNameConflict, Severity: SeverityWarning, Path: path, Action: ActionApproximated, Message: fmt.Sprintf("0.1.1 has no dataset-scoped metrics, and another metric is named %q, so this one is written as model-scoped metric %q", mt.Name, name)})
 			}
-			taken[strings.ToLower(name)] = true
 			w.lostProperties(path, mt.DisplayName != "", mt.DataType != "", mt.ExtendedMetadata != nil)
 			promoted = append(promoted, v011Metric{
 				Name:             name,

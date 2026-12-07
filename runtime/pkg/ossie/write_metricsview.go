@@ -126,16 +126,23 @@ func ModelFromMetricsViews(name string, views []*MetricsViewExport) (*Model, []I
 	}
 
 	// Model-scoped metrics share one namespace, so derived measures of the same name in several metrics views are renamed.
+	// Unique names are reserved first, so that a generated name never takes the name of another metric.
 	counts := make(map[string]int)
 	for i := range pending {
 		counts[strings.ToLower(pending[i].metric.Name)]++
+	}
+	taken := make(map[string]bool)
+	for i := range pending {
+		if counts[strings.ToLower(pending[i].metric.Name)] == 1 {
+			taken[strings.ToLower(pending[i].metric.Name)] = true
+		}
 	}
 	for i := range pending {
 		p := &pending[i]
 		mt := p.metric
 		if counts[strings.ToLower(mt.Name)] > 1 {
 			rillName := mt.Name
-			mt.Name = p.dataset + "__" + rillName
+			mt.Name = claimName(taken, p.dataset+"__"+rillName)
 			mt.NonportableExtensions = setRillData(mt.NonportableExtensions, "name", rillName)
 			issues = append(issues, Issue{Code: CodeNameConflict, Severity: SeverityWarning, Path: MetricPath(mt.Name), Action: ActionApproximated, Message: fmt.Sprintf("several metrics views have a derived measure named %q, so the one of %q is exported as %q; the RILL extension keeps its name", rillName, p.dataset, mt.Name)})
 		}
@@ -1110,4 +1117,16 @@ func stringsToAny(ss []string) []any {
 
 func ptr[T any](v T) *T {
 	return &v
+}
+
+// claimName marks name as taken and returns it.
+// If the name is taken already, it claims the name with the first free numeric suffix instead.
+// Names are compared case-insensitively.
+func claimName(taken map[string]bool, name string) string {
+	res := name
+	for i := 2; taken[strings.ToLower(res)]; i++ {
+		res = fmt.Sprintf("%s_%d", name, i)
+	}
+	taken[strings.ToLower(res)] = true
+	return res
 }

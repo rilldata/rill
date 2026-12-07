@@ -93,6 +93,58 @@ func TestExportStrict(t *testing.T) {
 	require.Positive(t, warnings)
 }
 
+// TestExportNameConflicts checks that renamed metrics never take the name of another metric,
+// both when derived measures move to the model and when 0.1.1 flattens dataset metrics.
+func TestExportNameConflicts(t *testing.T) {
+	simple := runtimev1.MetricsViewSpec_MEASURE_TYPE_SIMPLE
+	derived := runtimev1.MetricsViewSpec_MEASURE_TYPE_DERIVED
+	view := func(name string, measures ...*runtimev1.MetricsViewSpec_Measure) *MetricsViewExport {
+		return &MetricsViewExport{
+			Name:             name,
+			Spec:             &runtimev1.MetricsViewSpec{Connector: "snowflake", Table: name, Measures: measures},
+			Dialect:          DialectSnowflake,
+			DefaultConnector: "duckdb",
+			Columns:          []string{"amount"},
+		}
+	}
+	views := []*MetricsViewExport{
+		view("shipments",
+			&runtimev1.MetricsViewSpec_Measure{Name: "Orders__Total", Expression: "SUM(amount)", Type: simple},
+			&runtimev1.MetricsViewSpec_Measure{Name: "orders__rate", Expression: "Orders__Total * 2", Type: derived, ReferencedMeasures: []string{"Orders__Total"}},
+		),
+		view("orders",
+			&runtimev1.MetricsViewSpec_Measure{Name: "total", Expression: "SUM(amount)", Type: simple},
+			&runtimev1.MetricsViewSpec_Measure{Name: "n", Expression: "COUNT(*)", Type: simple},
+			&runtimev1.MetricsViewSpec_Measure{Name: "rate", Expression: "total / n", Type: derived, ReferencedMeasures: []string{"total", "n"}},
+		),
+		view("returns",
+			&runtimev1.MetricsViewSpec_Measure{Name: "n", Expression: "COUNT(*)", Type: simple},
+			&runtimev1.MetricsViewSpec_Measure{Name: "rate", Expression: "n / 2", Type: derived, ReferencedMeasures: []string{"n"}},
+			&runtimev1.MetricsViewSpec_Measure{Name: "TOTAL", Expression: "n * 2", Type: derived, ReferencedMeasures: []string{"n"}},
+		),
+	}
+
+	m, issues := ModelFromMetricsViews("sales", views)
+	for _, is := range issues {
+		require.NotEqual(t, SeverityError, is.Severity, is.Message)
+	}
+	var names []string
+	for _, mt := range m.Metrics {
+		names = append(names, mt.Name)
+	}
+	require.Equal(t, []string{"orders__rate", "orders__rate_2", "returns__rate", "TOTAL"}, names)
+
+	doc, issues := toV011(m)
+	for _, is := range issues {
+		require.NotEqual(t, SeverityError, is.Severity, is.Message)
+	}
+	names = nil
+	for _, mt := range doc.SemanticModel[0].Metrics {
+		names = append(names, mt.Name)
+	}
+	require.Equal(t, []string{"orders__rate", "orders__rate_2", "returns__rate", "TOTAL", "Orders__Total", "orders__total_2", "n", "returns__n"}, names)
+}
+
 func TestIsReference(t *testing.T) {
 	cases := []struct {
 		expr string
