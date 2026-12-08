@@ -49,4 +49,20 @@ describe("EmbedStore", () => {
       expect(embedStore.navigationBarEnabled).toBe(false);
     });
   });
+
+  describe("dashboardTags", () => {
+    it("reads the comma-separated tags", () => {
+      expect(
+        initEmbedStore("navigation=true&dashboard_tags=sales%2Cmarketing")
+          .dashboardTags,
+      ).toEqual(["sales", "marketing"]);
+    });
+
+    it("ignores empty tags", () => {
+      expect(
+        initEmbedStore("dashboard_tags=sales%2C%2C").dashboardTags,
+      ).toEqual(["sales"]);
+      expect(initEmbedStore("dashboard_tags=").dashboardTags).toEqual([]);
+    });
+  });
 });

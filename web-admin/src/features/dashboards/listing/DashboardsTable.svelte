@@ -26,6 +26,7 @@
   import { TableToolbar } from "@rilldata/web-common/components/table-toolbar";
   import { dedupe } from "@rilldata/web-common/lib/arrayUtils.ts";
   import { resourceTableGetRowId } from "@rilldata/web-common/features/resources/overview-utils.ts";
+  import { EmbedStore } from "@rilldata/web-common/features/embeds/embed-store.ts";
 
   type DashboardRow = V1Resource & { lastUsed: number };
 
@@ -71,9 +72,19 @@
   let initialBuild = useIsInitialBuild(runtimeClient);
   let isBuilding = $derived($initialBuild.data === true);
 
-  let allDashboards = $derived(dashboardsData ?? []);
+  // An embed can limit the dashboards it lists to tags, and then hides the tag filter.
+  // svelte-ignore state_referenced_locally
+  const embedDashboardTags = isEmbedded
+    ? (EmbedStore.getInstance()?.dashboardTags ?? [])
+    : [];
+
+  let allDashboards = $derived(
+    filterResources(dashboardsData ?? [], [], "", [], embedDashboardTags),
+  );
   let availableTags = $derived(getAllTagsForResources(allDashboards));
-  let hasSomeTag = $derived(availableTags.length > 0);
+  let showTagFilter = $derived(
+    embedDashboardTags.length === 0 && availableTags.length > 0,
+  );
 
   let filteredDashboards = $derived(
     filterResources(
@@ -215,7 +226,7 @@
     {/if}
 
     <div class="flex flex-row flex-1 w-full gap-x-2 overflow-hidden">
-      {#if hasSomeTag && !isPreview}
+      {#if showTagFilter && !isPreview}
         <ResizableSidebar
           id="dashboards-tag-sidebar"
           minWidth={200}

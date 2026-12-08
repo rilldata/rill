@@ -828,6 +828,11 @@ func (s *Server) GetIFrame(ctx context.Context, req *adminv1.GetIFrameRequest) (
 		iframeQuery["hide_navigation_bar"] = "true"
 	}
 
+	// The request validation rejects tags with commas, so the list can be joined with them.
+	if len(req.DashboardTags) > 0 {
+		iframeQuery["dashboard_tags"] = strings.Join(req.DashboardTags, ",")
+	}
+
 	if req.State != "" {
 		iframeQuery["state"] = req.State
 	}

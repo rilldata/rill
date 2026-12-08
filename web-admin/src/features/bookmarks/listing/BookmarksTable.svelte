@@ -30,10 +30,12 @@
   import { AlertDialogConfirmation } from "@rilldata/web-common/components/alert-dialog";
   import BookmarkOutline from "@rilldata/web-common/components/icons/BookmarkOutline.svelte";
   import { TableToolbar } from "@rilldata/web-common/components/table-toolbar";
+  import { EmbedStore } from "@rilldata/web-common/features/embeds/embed-store.ts";
   import { getOrgAndProjectForEmbed } from "@rilldata/web-common/features/embeds/selectors.ts";
   import { createMutationFromFactory } from "@rilldata/web-common/features/scheduled-reports/FormMetadataProvider.svelte.ts";
   import DelayedSpinner from "@rilldata/web-common/features/entity-management/DelayedSpinner.svelte";
   import ResourceError from "@rilldata/web-common/features/resources/ResourceError.svelte";
+  import { filterResources } from "@rilldata/web-common/features/resources/resource-filter-utils.ts";
   import { eventBus } from "@rilldata/web-common/lib/event-bus/event-bus.ts";
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
   import { type RuneStore } from "@rilldata/web-common/lib/store-utils/types.svelte.ts";
@@ -129,13 +131,26 @@
   // Anonymous viewers have no bookmarks, so only wait on the bookmarks query when there is a user.
   let isLoading = $derived(isUserPending || (hasUser && isBookmarksPending));
 
+  // An embed can limit the dashboards it lists to tags, and then only lists the bookmarks of those dashboards.
+  // svelte-ignore state_referenced_locally
+  const embedDashboardTags = isEmbedded
+    ? (EmbedStore.getInstance()?.dashboardTags ?? [])
+    : [];
+
   let rows = $derived(
     buildBookmarkRows({
       bookmarks: bookmarksData?.bookmarks ?? [],
-      dashboards: dashboardsData ?? [],
+      dashboards: filterResources(
+        dashboardsData ?? [],
+        [],
+        "",
+        [],
+        embedDashboardTags,
+      ),
       organization,
       project,
       isEmbedded,
+      onlyListedDashboards: embedDashboardTags.length > 0,
       recentlyUsed: recentlyUsedBookmarks.recentlyUsed.value,
     }),
   );

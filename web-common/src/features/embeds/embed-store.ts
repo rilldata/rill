@@ -25,6 +25,13 @@ export class EmbedStore {
    * in-dashboard navigation such as the canvas drill-through to an explore dashboard intact.
    */
   public readonly navigationBarEnabled: boolean;
+  /**
+   * Tags that limit the dashboards the embed lists, from the comma-separated `dashboard_tags` param.
+   * When set, the home page, the dashboard switcher and the bookmarks list only show dashboards with any of these tags,
+   * and the tag filter is hidden.
+   * It decides which dashboards the embed lists, not which ones the user can access.
+   */
+  public readonly dashboardTags: string[];
   public readonly theme: string | null;
   public readonly themeMode: string | null;
   public readonly externalUserId: string | null;
@@ -68,6 +75,11 @@ export class EmbedStore {
     this.navigationBarEnabled =
       this.navigationEnabled &&
       url.searchParams.get("hide_navigation_bar") !== "true";
+    this.dashboardTags =
+      url.searchParams
+        .get("dashboard_tags")
+        ?.split(",")
+        .filter((tag) => tag !== "") ?? [];
     this.theme = url.searchParams.get("theme");
     this.themeMode = url.searchParams.get("theme_mode");
     this.externalUserId = url.searchParams.get("external_user_id");

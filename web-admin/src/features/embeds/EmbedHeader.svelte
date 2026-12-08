@@ -43,6 +43,7 @@
 
   const runtimeClient = useRuntimeClient();
   const navigationEnabled = !!EmbedStore.getInstance()?.navigationEnabled;
+  const embedDashboardTags = EmbedStore.getInstance()?.dashboardTags ?? [];
   const { twoTieredNavigation, dashboardChat } = featureFlags;
 
   $: onProjectPage = !activeResource;
@@ -90,8 +91,18 @@
 
   $: shouldRender = navigationBarEnabled || showActions;
 
+  // An embed can limit the dashboards it lists to tags.
+  // The current dashboard is always listed, since it can be outside of them, such as an explore dashboard that a canvas drilled through to.
+  $: listedDashboards = embedDashboardTags.length
+    ? dashboards?.filter(
+        (dashboard) =>
+          dashboard === currentResource ||
+          dashboard.meta?.tags?.some((tag) => embedDashboardTags.includes(tag)),
+      )
+    : dashboards;
+
   $: breadcrumbOptions = {
-    options: dashboards?.reduce((map, { meta, explore, canvas }) => {
+    options: listedDashboards?.reduce((map, { meta, explore, canvas }) => {
       const name = meta.name.name;
       const isExplore = !!explore;
       return map.set(name.toLowerCase(), {

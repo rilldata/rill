@@ -6849,6 +6849,33 @@ func (m *GetIFrameRequest) validate(all bool) error {
 
 	// no validation rules for HideNavigationBar
 
+	for idx, item := range m.GetDashboardTags() {
+		_, _ = idx, item
+
+		if utf8.RuneCountInString(item) < 1 {
+			err := GetIFrameRequestValidationError{
+				field:  fmt.Sprintf("DashboardTags[%v]", idx),
+				reason: "value length must be at least 1 runes",
+			}
+			if !all {
+				return err
+			}
+			errors = append(errors, err)
+		}
+
+		if strings.Contains(item, ",") {
+			err := GetIFrameRequestValidationError{
+				field:  fmt.Sprintf("DashboardTags[%v]", idx),
+				reason: "value contains substring \",\"",
+			}
+			if !all {
+				return err
+			}
+			errors = append(errors, err)
+		}
+
+	}
+
 	// no validation rules for State
 
 	// no validation rules for Query
