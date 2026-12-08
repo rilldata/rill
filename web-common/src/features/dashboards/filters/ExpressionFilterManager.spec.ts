@@ -28,6 +28,7 @@ import {
   AD_BIDS_METRICS_NAME,
   AD_BIDS_PUBLISHER_COUNT_MEASURE,
   AD_BIDS_PUBLISHER_DIMENSION,
+  AD_BIDS_TIMESTAMP_DIMENSION,
 } from "@rilldata/web-common/features/dashboards/stores/test-data/data";
 import { compressUrlParams } from "@rilldata/web-common/features/dashboards/url-state/compression.ts";
 import { convertExpressionToFilterParam } from "@rilldata/web-common/features/dashboards/url-state/filters/converters.ts";
@@ -37,7 +38,9 @@ import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
 import { ExploreStateURLParams } from "@rilldata/web-common/features/dashboards/url-state/url-params.ts";
 import { MetricsViewsProvider } from "@rilldata/web-common/features/metrics-views/providers/MetricsViewsProvider.svelte.ts";
 import {
+  MetricsViewSpecDimensionType,
   type V1ExploreSpec,
+  type V1MetricsViewSpec,
   V1Operation,
 } from "@rilldata/web-common/runtime-client";
 import {
@@ -74,8 +77,20 @@ import {
 
 const AD_BIDS_MIRROR_METRICS_NAME = "AdBids_mirror_metrics";
 
+// AdBids also has a time dimension, which explores do not take in filters.
+const AD_BIDS_METRICS_WITH_TIME_DIMENSION: V1MetricsViewSpec = {
+  ...AD_BIDS_METRICS_INIT,
+  dimensions: [
+    ...AD_BIDS_METRICS_INIT.dimensions!,
+    {
+      name: AD_BIDS_TIMESTAMP_DIMENSION,
+      type: MetricsViewSpecDimensionType.DIMENSION_TYPE_TIME,
+    },
+  ],
+};
+
 useMetricsViewMocks({
-  [AD_BIDS_METRICS_NAME]: AD_BIDS_METRICS_INIT,
+  [AD_BIDS_METRICS_NAME]: AD_BIDS_METRICS_WITH_TIME_DIMENSION,
   [AD_BIDS_MIRROR_METRICS_NAME]: {
     ...AD_BIDS_METRICS_INIT,
     dimensions: [
@@ -502,6 +517,22 @@ describe("setUrlParams", () => {
         ],
         explore: AD_BIDS_EXPLORE_WITH_DELETED_MEASURE,
       },
+      {
+        title: "a time dimension the explore exposes",
+        params: sharedParam(
+          `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google') AND ${AD_BIDS_TIMESTAMP_DIMENSION} IN ('2026-12-07')`,
+        ),
+        errors: [
+          `Selected filter dimension: "${AD_BIDS_TIMESTAMP_DIMENSION}" is not valid.`,
+        ],
+        explore: {
+          ...AD_BIDS_EXPLORE_INIT,
+          dimensions: [
+            ...AD_BIDS_EXPLORE_INIT.dimensions!,
+            AD_BIDS_TIMESTAMP_DIMENSION,
+          ],
+        },
+      },
     ];
 
     for (const {
@@ -528,7 +559,7 @@ describe("setUrlParams", () => {
 
         const { errors: parserErrors } = convertURLSearchParamsToExploreState(
           params,
-          AD_BIDS_METRICS_INIT,
+          AD_BIDS_METRICS_WITH_TIME_DIMENSION,
           explore,
         );
         expect(returnedErrors.map((e) => e.message)).toEqual(

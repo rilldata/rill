@@ -1,5 +1,8 @@
 import { DimensionFilterManager } from "@rilldata/web-common/features/dashboards/filters/dimension-filters/DimensionFilterManager.svelte.ts";
-import { type V1Expression } from "@rilldata/web-common/runtime-client";
+import {
+  MetricsViewSpecDimensionType,
+  type V1Expression,
+} from "@rilldata/web-common/runtime-client";
 import { convertExpressionToFilterParam } from "@rilldata/web-common/features/dashboards/url-state/filters/converters.ts";
 import {
   createAndExpression,
@@ -258,7 +261,18 @@ export class ExpressionFilterManager implements UrlParamsStore {
     const { expr, inList, advanced, errors } = mergeFilterParams(searchParams);
 
     const validation: FilterFieldValidation = {
-      restrictedDimensions: this.yamlConfigProvider.restrictedDimensions,
+      // Filters do not take time dimensions, so an explore drops them like the dimensions it does not expose.
+      // A canvas has no restriction and keeps them.
+      restrictedDimensions:
+        this.yamlConfigProvider.restrictedDimensions?.filter(
+          (name) =>
+            !Object.values(
+              this.metricsViewsProvider.dimensionSpecs[name] ?? {},
+            ).some(
+              (spec) =>
+                spec.type === MetricsViewSpecDimensionType.DIMENSION_TYPE_TIME,
+            ),
+        ),
       restrictedMeasures: this.yamlConfigProvider.restrictedMeasures,
       unknownDimensions: new Set(),
       unknownFields: new Set(),
