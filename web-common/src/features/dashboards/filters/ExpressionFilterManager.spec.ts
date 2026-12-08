@@ -441,7 +441,8 @@ describe("setUrlParams", () => {
   });
 
   // The messages match `convertURLSearchParamsToExploreState`, since embedders get them from `buildValidatedExploreUrl`.
-  // Every case uses the singular param, so it is checked against the url parser as well.
+  // Every case uses the singular param, so it is checked against the url parser as well,
+  // except where the url parser groups several fields into one error.
   describe("reports the params it drops", () => {
     const cases: {
       title: string;
@@ -449,6 +450,8 @@ describe("setUrlParams", () => {
       errors: (string | RegExp)[];
       // The explore whose dimensions and measures restrict the filter fields.
       explore?: V1ExploreSpec;
+      // Whether the url parser reports the same errors.
+      matchesUrlParser?: boolean;
     }[] = [
       {
         title: "nothing for a valid filter",
@@ -473,8 +476,17 @@ describe("setUrlParams", () => {
           `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google') AND unknown_one IN ('a') AND unknown_two NIN ('b')`,
         ),
         errors: [
-          'Selected filter dimensions: "unknown_one,unknown_two" are not valid.',
+          'Selected filter dimension: "unknown_one" is not valid.',
+          'Selected filter dimension: "unknown_two" is not valid.',
         ],
+        matchesUrlParser: false,
+      },
+      {
+        title: "an unknown dimension of several conditions once",
+        params: sharedParam(
+          `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google') AND (unknown_one IN ('a') OR unknown_one IN ('b'))`,
+        ),
+        errors: ['Selected filter dimension: "unknown_one" is not valid.'],
       },
       {
         title: "an unknown field of another condition",
@@ -533,6 +545,14 @@ describe("setUrlParams", () => {
           ],
         },
       },
+      {
+        title: "a dimension of an explore that exposes none",
+        params: sharedParam(`${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google')`),
+        errors: [
+          `Selected filter dimension: "${AD_BIDS_PUBLISHER_DIMENSION}" is not valid.`,
+        ],
+        explore: { ...AD_BIDS_EXPLORE_INIT, dimensions: [] },
+      },
     ];
 
     for (const {
@@ -540,6 +560,7 @@ describe("setUrlParams", () => {
       params,
       errors,
       explore = AD_BIDS_EXPLORE_INIT,
+      matchesUrlParser = true,
     } of cases) {
       it(title, () => {
         const yamlConfigProvider = new YAMLConfigProvider();
@@ -557,6 +578,7 @@ describe("setUrlParams", () => {
         );
         expect(filterManager.storeSync.errors).toEqual(returnedErrors);
 
+        if (!matchesUrlParser) return;
         const { errors: parserErrors } = convertURLSearchParamsToExploreState(
           params,
           AD_BIDS_METRICS_WITH_TIME_DIMENSION,

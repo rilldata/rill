@@ -1,8 +1,5 @@
 import { DimensionFilterManager } from "@rilldata/web-common/features/dashboards/filters/dimension-filters/DimensionFilterManager.svelte.ts";
-import {
-  MetricsViewSpecDimensionType,
-  type V1Expression,
-} from "@rilldata/web-common/runtime-client";
+import { type V1Expression } from "@rilldata/web-common/runtime-client";
 import { convertExpressionToFilterParam } from "@rilldata/web-common/features/dashboards/url-state/filters/converters.ts";
 import {
   createAndExpression,
@@ -18,7 +15,6 @@ import { untrack } from "svelte";
 import {
   type DimensionOrMeasureManager,
   JoinerFilterManager,
-  type FilterFieldValidation,
 } from "@rilldata/web-common/features/dashboards/filters/JoinerFilterManager.svelte.ts";
 import { DimensionFilterMode } from "@rilldata/web-common/features/dashboards/filters/dimension-filters/constants.ts";
 import { EventEmitter } from "@rilldata/web-common/lib/event-emitter.ts";
@@ -32,7 +28,6 @@ import {
 } from "@rilldata/web-common/features/dashboards/filters/expr-utils.ts";
 import { getSortFilterManagers } from "@rilldata/web-common/features/dashboards/filters/get-sort-filter-managers.ts";
 import { getMissingRequiredFilters } from "@rilldata/web-common/features/dashboards/filters/utils.ts";
-import { getMultiFieldError } from "@rilldata/web-common/features/dashboards/url-state/error-message-helpers.ts";
 import {
   UrlParamsChangeTracker,
   type UrlParamsStore,
@@ -135,7 +130,7 @@ export class ExpressionFilterManager implements UrlParamsStore {
         [],
         this.yamlConfigProvider,
         this.events,
-      ) as JoinerFilterManager,
+      ).manager as JoinerFilterManager,
     );
     this.on("filter-changed", () => {
       // A chip edits its manager directly, so this is where a mode chosen in the filter bar is seen.
@@ -254,65 +249,27 @@ export class ExpressionFilterManager implements UrlParamsStore {
 
   /**
    * Parses the filter params into managers.
-   * A param that fails to parse, and conditions on fields the metrics views do not define, are dropped and returned as errors,
+   * A param that fails to parse, and conditions on fields the dashboard does not expose, are dropped and returned as errors,
    * with the messages `convertURLSearchParamsToExploreState` uses.
    */
   public setUrlParams(searchParams: URLSearchParams): Error[] {
     const { expr, inList, advanced, errors } = mergeFilterParams(searchParams);
 
-    const validation: FilterFieldValidation = {
-      // Filters do not take time dimensions, so an explore drops them like the dimensions it does not expose.
-      // A canvas has no restriction and keeps them.
-      restrictedDimensions:
-        this.yamlConfigProvider.restrictedDimensions?.filter(
-          (name) =>
-            !Object.values(
-              this.metricsViewsProvider.dimensionSpecs[name] ?? {},
-            ).some(
-              (spec) =>
-                spec.type === MetricsViewSpecDimensionType.DIMENSION_TYPE_TIME,
-            ),
-        ),
-      restrictedMeasures: this.yamlConfigProvider.restrictedMeasures,
-      unknownDimensions: new Set(),
-      unknownFields: new Set(),
-      unsupportedConditions: 0,
-    };
     this.temporaryFilterName = undefined;
-    this.topLevelJoiner = JoinerFilterManager.parse(
+    const { manager, errors: parseErrors } = JoinerFilterManager.parse(
       this.metricsViewsProvider,
       maybeWrapAndExpression(expr) ?? createAndExpression([]),
       inList,
       this.yamlConfigProvider,
       this.events,
-      validation,
-    ) as JoinerFilterManager;
+    );
+    this.topLevelJoiner = manager as JoinerFilterManager;
     this.isComplexFilter = advanced;
     // Empty pinned and required filters are rebuilt here, so they take the mode back first.
     this.applyPendingExcludes();
     this.syncPendingExcludes();
 
-    if (validation.unknownDimensions.size) {
-      errors.push(
-        getMultiFieldError("filter dimension", [
-          ...validation.unknownDimensions,
-        ]),
-      );
-    }
-    if (validation.unknownFields.size) {
-      errors.push(
-        getMultiFieldError("filter field", [...validation.unknownFields]),
-      );
-    }
-    if (validation.unsupportedConditions) {
-      const plural = validation.unsupportedConditions > 1;
-      errors.push(
-        new Error(
-          `Selected filter has ${validation.unsupportedConditions} condition${plural ? "s" : ""} that cannot be applied.`,
-        ),
-      );
-    }
-    return errors;
+    return [...errors, ...parseErrors];
   }
 
   public setParamForMetricsView(mvName: string, param: string) {

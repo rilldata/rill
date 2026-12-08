@@ -1,4 +1,5 @@
 import {
+  MetricsViewSpecDimensionType,
   type V1Expression,
   V1Operation,
 } from "@rilldata/web-common/runtime-client";
@@ -17,28 +18,12 @@ import {
 import { convertExpressionToFilterParam } from "@rilldata/web-common/features/dashboards/url-state/filters/converters.ts";
 import type { YAMLConfigProvider } from "@rilldata/web-common/features/dashboards/providers/YAMLConfigProvider.svelte.ts";
 import type { FilterEventEmitter } from "@rilldata/web-common/features/dashboards/filters/filter-events.ts";
+import { getSingleFieldError } from "@rilldata/web-common/features/dashboards/url-state/error-message-helpers.ts";
 
 export type DimensionOrMeasureManager =
   | DimensionFilterManager
   | MeasureFilterManager;
 export type AnyManager = DimensionOrMeasureManager | JoinerFilterManager;
-/**
- * Validates the fields a filter references, for `parse`.
- * A field is unknown when the metrics views do not define it,
- * or the dashboard does not expose it through `restrictedDimensions` or `restrictedMeasures` (see `YAMLConfigProvider`).
- * The restrictions are passed here rather than read from the config, since a nested joiner is parsed without it.
- *
- * Unknown fields are collected split the way `dropUnknownFieldsFromFilter` reports them:
- * an IN/NIN condition or a measure filter is certainly on a dimension, anything else could be either.
- * `unsupportedConditions` counts the conditions on known fields, or on no field, that no filter manager can represent.
- */
-export type FilterFieldValidation = {
-  restrictedDimensions: string[] | undefined;
-  restrictedMeasures: string[] | undefined;
-  unknownDimensions: Set<string>;
-  unknownFields: Set<string>;
-  unsupportedConditions: number;
-};
 export type AllManagers = {
   dimensionManagers: DimensionFilterManager[];
   measureManagers: MeasureFilterManager[];
@@ -116,96 +101,117 @@ export class JoinerFilterManager {
     );
   }
 
+  /**
+   * Parses an expression into managers.
+   * Conditions on fields the metrics views do not define, or the dashboard does not expose, are dropped and returned as errors,
+   * with the messages `convertURLSearchParamsToExploreState` uses.
+   * `depth` is that of `expr` in the top level expression: only the top level joiner adds the required and pinned filters.
+   */
   public static parse(
     metricsViewsProvider: MetricsViewsProvider,
     expr: V1Expression | undefined,
     dimensionsWithInlistFilter: string[],
     yamlConfigProvider: YAMLConfigProvider | undefined,
     events: FilterEventEmitter | undefined,
-    // Drops the conditions on unknown fields, and collects those fields.
-    validation?: FilterFieldValidation,
-  ): AnyManager | undefined {
+    depth = 0,
+  ): { manager: AnyManager | undefined; errors: Error[] } {
     const op = expr?.cond?.op;
     if (op === V1Operation.OPERATION_AND || op === V1Operation.OPERATION_OR) {
-      const managers = this.parseJoinerExpressionManagers(
+      const { managers, errors } = this.parseJoinerExpressionManagers(
         metricsViewsProvider,
         expr,
         dimensionsWithInlistFilter,
         yamlConfigProvider,
         events,
-        validation,
+        depth,
       );
+      return {
+        manager: new JoinerFilterManager(
+          metricsViewsProvider,
+          depth === 0 ? yamlConfigProvider : undefined,
+          op,
+          managers,
+          events,
+        ),
+        // A field can be dropped from several conditions, but is reported once.
+        errors:
+          depth === 0
+            ? [...new Map(errors.map((e) => [e.message, e])).values()]
+            : errors,
+      };
+    }
 
-      return new JoinerFilterManager(
-        metricsViewsProvider,
-        yamlConfigProvider,
-        op,
-        managers,
-        events,
-      );
-    } else {
-      const ident = expr?.cond?.exprs?.[0]?.ident ?? "";
-      const firstValueExpr = expr?.cond?.exprs?.[1];
+    const ident = expr?.cond?.exprs?.[0]?.ident ?? "";
+    const firstValueExpr = expr?.cond?.exprs?.[1];
 
-      // Both filter types are keyed off a dimension: a dimension filter by the dimension it filters
-      // and a measure filter by the dimension its subquery groups by.
+    // Both filter types are keyed off a dimension: a dimension filter by the dimension it filters
+    // and a measure filter by the dimension its subquery groups by.
+    if (!isDimensionExposed(metricsViewsProvider, yamlConfigProvider, ident)) {
+      // Split the way `dropUnknownFieldsFromFilter` reports them:
+      // an IN/NIN condition or a measure filter is certainly on a dimension, anything else could be either.
+      let error: Error;
       if (
-        !Object.keys(metricsViewsProvider.dimensionSpecs[ident] ?? {}).length ||
-        !isExposed(validation?.restrictedDimensions, ident)
+        !ident ||
+        isMeasureExposed(metricsViewsProvider, yamlConfigProvider, ident)
       ) {
         // A condition without a field, or on a measure outside a measure filter, has no filter manager.
-        if (
-          !ident ||
-          (metricsViewsProvider.measureSpecs[ident] &&
-            isExposed(validation?.restrictedMeasures, ident))
-        ) {
-          if (validation) validation.unsupportedConditions++;
-        } else if (
-          op === V1Operation.OPERATION_IN ||
-          op === V1Operation.OPERATION_NIN ||
-          firstValueExpr?.subquery
-        ) {
-          validation?.unknownDimensions.add(ident);
-        } else {
-          validation?.unknownFields.add(ident);
-        }
-        return undefined;
-      }
-
-      if (firstValueExpr?.subquery) {
-        // Having a subquery means this is a measure filter.
-        // A comparison filter references a suffixed accessor like `<measure>_delta`,
-        // which is not itself a measure. The manager is keyed by the base measure;
-        // `reconcile` reads the comparison type back from the having expression.
-        const measureName = firstValueExpr.subquery.measures?.[0];
-        if (!measureName) return undefined;
-        const baseMeasureName = stripMeasureSuffix(measureName);
-        const manager = isExposed(
-          validation?.restrictedMeasures,
-          baseMeasureName,
-        )
-          ? MeasureFilterManager.createForMetricsViews(
-              metricsViewsProvider,
-              baseMeasureName,
-              { initExpr: firstValueExpr, events },
-            )
-          : undefined;
-        if (!manager) validation?.unknownFields.add(measureName);
-        return manager;
-      } else {
-        // Everything else is a dimension filter for now.
-        return DimensionFilterManager.createForMetricsViews(
-          metricsViewsProvider,
-          ident,
-          {
-            initExpr: expr,
-            isInList: dimensionsWithInlistFilter.includes(ident),
-            events,
-            yamlConfigProvider,
-          },
+        error = new Error(
+          "Selected filter has a condition that cannot be applied.",
         );
+      } else if (
+        op === V1Operation.OPERATION_IN ||
+        op === V1Operation.OPERATION_NIN ||
+        firstValueExpr?.subquery
+      ) {
+        error = getSingleFieldError("filter dimension", ident);
+      } else {
+        error = getSingleFieldError("filter field", ident);
       }
+      return { manager: undefined, errors: [error] };
     }
+
+    if (firstValueExpr?.subquery) {
+      // Having a subquery means this is a measure filter.
+      // A comparison filter references a suffixed accessor like `<measure>_delta`,
+      // which is not itself a measure. The manager is keyed by the base measure;
+      // `reconcile` reads the comparison type back from the having expression.
+      const measureName = firstValueExpr.subquery.measures?.[0];
+      if (!measureName) return { manager: undefined, errors: [] };
+      const baseMeasureName = stripMeasureSuffix(measureName);
+      const manager = isMeasureExposed(
+        metricsViewsProvider,
+        yamlConfigProvider,
+        baseMeasureName,
+      )
+        ? MeasureFilterManager.createForMetricsViews(
+            metricsViewsProvider,
+            baseMeasureName,
+            { initExpr: firstValueExpr, events },
+          )
+        : undefined;
+      return {
+        manager,
+        errors: manager
+          ? []
+          : [getSingleFieldError("filter field", measureName)],
+      };
+    }
+
+    // Everything else is a dimension filter for now.
+    return {
+      manager: DimensionFilterManager.createForMetricsViews(
+        metricsViewsProvider,
+        ident,
+        {
+          initExpr: expr,
+          isInList: dimensionsWithInlistFilter.includes(ident),
+          events,
+          // Single-select filters apply to the chips, which are the conditions of the top level joiner.
+          yamlConfigProvider: depth <= 1 ? yamlConfigProvider : undefined,
+        },
+      ),
+      errors: [],
+    };
   }
 
   private static parseJoinerExpressionManagers(
@@ -214,11 +220,12 @@ export class JoinerFilterManager {
     dimensionsWithInlistFilter: string[],
     yamlConfigProvider: YAMLConfigProvider | undefined,
     events: FilterEventEmitter | undefined,
-    validation?: FilterFieldValidation,
-  ) {
+    depth: number,
+  ): { managers: AllManagers; errors: Error[] } {
     const dimensionManagers: DimensionFilterManager[] = [];
     const measureManagers: MeasureFilterManager[] = [];
     const joinerManagers: JoinerFilterManager[] = [];
+    const errors: Error[] = [];
     const added = new Set<string>();
 
     const add = (manager: AnyManager, force: boolean) => {
@@ -240,28 +247,21 @@ export class JoinerFilterManager {
     };
 
     expr?.cond?.exprs?.forEach((e) => {
-      const op = e.cond?.op;
-      const isJoiner =
-        op === V1Operation.OPERATION_AND || op === V1Operation.OPERATION_OR;
-      const manager = JoinerFilterManager.parse(
+      const { manager, errors: exprErrors } = JoinerFilterManager.parse(
         metricsViewsProvider,
         e,
         dimensionsWithInlistFilter,
-        // A nested joiner should not add required/pinned filters, so it gets no config.
-        // A condition at this level does, since single-select filters apply to the chips.
-        isJoiner ? undefined : yamlConfigProvider,
+        yamlConfigProvider,
         events,
-        validation,
+        depth + 1,
       );
-      if (!manager) return;
-
-      add(manager, true);
+      errors.push(...exprErrors);
+      if (manager) add(manager, true);
     });
 
-    // Add required and pinned filters when yamlConfigProvider is provided.
-    // yamlConfigProvider is only provided for the top level manager.
+    // Add required and pinned filters to the top level manager.
     // TODO: handle advanced filters
-    if (yamlConfigProvider) {
+    if (yamlConfigProvider && depth === 0) {
       yamlConfigProvider.requiredFilters
         .concat(yamlConfigProvider.pinnedFilters)
         .forEach((requiredFilter) => {
@@ -281,9 +281,8 @@ export class JoinerFilterManager {
     }
 
     return {
-      dimensionManagers,
-      measureManagers,
-      joinerManagers,
+      managers: { dimensionManagers, measureManagers, joinerManagers },
+      errors,
     };
   }
 
@@ -381,7 +380,8 @@ export class JoinerFilterManager {
       [],
       this.yamlConfigProvider,
       this.events,
-    );
+      0,
+    ).managers;
   }
 
   private buildExpression(
@@ -474,7 +474,38 @@ export class JoinerFilterManager {
   }
 }
 
-// Whether a dashboard restricted to `names` exposes the field `name`; without a restriction every field is exposed.
-function isExposed(names: string[] | undefined, name: string) {
-  return !names || names.includes(name);
+/**
+ * Whether the dashboard exposes a dimension to filters.
+ * An explore exposes the dimensions it lists, except time dimensions, which filters do not take.
+ * A canvas has no restriction, so it exposes every dimension the metrics views define, time dimensions included.
+ */
+function isDimensionExposed(
+  metricsViewsProvider: MetricsViewsProvider,
+  yamlConfigProvider: YAMLConfigProvider | undefined,
+  name: string,
+) {
+  const specs = Object.values(metricsViewsProvider.dimensionSpecs[name] ?? {});
+  if (!specs.length) return false;
+
+  const restrictedDimensions = yamlConfigProvider?.restrictedDimensions;
+  if (!restrictedDimensions) return true;
+  return (
+    restrictedDimensions.includes(name) &&
+    !specs.some(
+      (spec) => spec.type === MetricsViewSpecDimensionType.DIMENSION_TYPE_TIME,
+    )
+  );
+}
+
+/** Whether the dashboard exposes a measure to filters: an explore exposes the measures it lists, a canvas every measure. */
+function isMeasureExposed(
+  metricsViewsProvider: MetricsViewsProvider,
+  yamlConfigProvider: YAMLConfigProvider | undefined,
+  name: string,
+) {
+  const restrictedMeasures = yamlConfigProvider?.restrictedMeasures;
+  return (
+    !!metricsViewsProvider.measureSpecs[name] &&
+    (!restrictedMeasures || restrictedMeasures.includes(name))
+  );
 }
