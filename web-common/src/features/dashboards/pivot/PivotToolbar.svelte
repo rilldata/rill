@@ -75,14 +75,16 @@
           ? m.dashboard_total_row_needs_fields_flat()
           : m.dashboard_total_row_needs_fields(),
   );
+  // The totals column sums across the column dimension, so it needs a row
+  // axis: a row dimension, or the measures on rows.
   let totalColumnUnavailable = $derived(
     isFlat
       ? m.dashboard_total_column_flat()
-      : (measuresOnRows || rowDimensionCount > 0) &&
-          colDimensionCount > 0 &&
-          measureCount > 0
-        ? undefined
-        : m.dashboard_total_column_needs_fields(),
+      : colDimensionCount === 0 || measureCount === 0
+        ? m.dashboard_total_column_needs_fields()
+        : measuresOnRows || rowDimensionCount > 0
+          ? undefined
+          : m.dashboard_total_column_needs_row_axis(),
   );
 
   // The store remembers the nested layout when going flat and restores it

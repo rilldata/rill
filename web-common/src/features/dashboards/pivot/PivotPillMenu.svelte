@@ -14,6 +14,7 @@
   import type { AvailableTimeGrain } from "@rilldata/web-common/lib/time/types";
   import type { V1TimeGrain } from "@rilldata/web-common/runtime-client";
   import { Palette, Pencil, Trash2 } from "lucide-svelte";
+  import { capitalizeFirstChar } from "@rilldata/web-common/features/dashboards/url-state/time-ranges/RillTime";
   import MeasureFormattingControls from "./MeasureFormattingControls.svelte";
   import { pivotTimeColumnOrderOptions } from "./pivot-constants";
   import PivotChip from "./PivotChip.svelte";
@@ -68,6 +69,8 @@
   } = $props();
 
   let open = $state(false);
+  // The whole pill, which the menu lines up with; its body button is the trigger.
+  let anchor = $state<HTMLElement | null>(null);
   let isMeasure = $derived(item.type === PivotChipType.Measure);
   let isTime = $derived(item.type === PivotChipType.Time);
   let formattable = $derived(isMeasure && !!onFormatChange);
@@ -81,7 +84,7 @@
         const label = translateGrainName(
           TIME_GRAIN[grain as AvailableTimeGrain]?.label ?? grain,
         );
-        return { value: grain, label: capitalize(label) };
+        return { value: grain, label: capitalizeFirstChar(label) };
       }),
   );
   const timeColumnOrderOptions = pivotTimeColumnOrderOptions();
@@ -110,18 +113,14 @@
       : m.dashboard_pivot_move_measures_to_rows(),
   );
 
-  function capitalize(text: string) {
-    return text.charAt(0).toUpperCase() + text.slice(1);
-  }
-
   function close(then?: () => void) {
     open = false;
     then?.();
   }
 </script>
 
-{#snippet pill(props: Record<string, unknown> = {})}
-  <div {...props}>
+{#snippet pill(triggerProps?: Record<string, unknown>)}
+  <div bind:this={anchor}>
     <PivotChip
       {item}
       grab
@@ -130,6 +129,7 @@
       active={open}
       {onmousedown}
       {onRemove}
+      {triggerProps}
     >
       <div class="flex items-center gap-x-1" slot="body">
         {#if ephemeral}
@@ -151,6 +151,7 @@
       {/snippet}
     </PopoverTrigger>
     <PopoverContent
+      customAnchor={anchor}
       align="start"
       side="bottom"
       class="{formattable ? 'w-[340px]' : 'w-60'} p-0"

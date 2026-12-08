@@ -23,6 +23,8 @@
   export let onRemove: () => void = () => {};
   export let onmousedown: ((e: MouseEvent) => void) | undefined = undefined;
   export let onclick: ((e: MouseEvent) => void) | undefined = undefined;
+  // Makes the chip's body button the trigger of its menu (see Chip).
+  export let triggerProps: Record<string, unknown> | undefined = undefined;
 
   $: activeTimeGrainLabel =
     item.type === PivotChipType.Time && item.id
@@ -59,6 +61,7 @@
     {onmousedown}
     {onclick}
     {onRemove}
+    {triggerProps}
   >
     <div
       slot="body"

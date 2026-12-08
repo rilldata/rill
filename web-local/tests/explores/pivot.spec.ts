@@ -627,8 +627,9 @@ test.describe("pivot run through", () => {
     await expect(page.locator(".status.running")).toHaveCount(0);
     await validateTableContents(page, "table", expectedOneMeasureOneDim);
 
-    // Pin the totals row to the bottom: it moves into a sticky footer and the
-    // URL records the position. Then move it back to the top.
+    // Turn the totals row off, then back on at the bottom in one step:
+    // it moves into a sticky footer and the URL records the position.
+    // Then move it back to the top.
     const setTotalRow = async (position: string) => {
       await page.getByRole("button", { name: /^Totals/ }).click();
       await page
@@ -637,6 +638,7 @@ test.describe("pivot run through", () => {
         .click();
       await page.keyboard.press("Escape");
     };
+    await setTotalRow("Off");
     await setTotalRow("Bottom");
     await expect(page.locator("table > tfoot > tr > td").first()).toHaveText(
       "Total",

@@ -1379,6 +1379,7 @@
   "dashboard_total_column": "Columna de totales",
   "dashboard_total_column_flat": "No disponible en una tabla plana",
   "dashboard_total_column_needs_fields": "Agrega primero una dimensión de columna y una medida",
+  "dashboard_total_column_needs_row_axis": "Agrega una dimensión de fila o mueve las medidas a Filas",
   "dashboard_total_row": "Fila de totales",
   "dashboard_total_row_measures_on_rows": "No disponible con las medidas en filas",
   "dashboard_total_row_needs_fields": "Agrega primero una dimensión de fila y una medida",

@@ -1370,6 +1370,7 @@
   "dashboard_total_column": "Total column",
   "dashboard_total_column_flat": "Not available in a flat table",
   "dashboard_total_column_needs_fields": "Add a column dimension and a measure first",
+  "dashboard_total_column_needs_row_axis": "Add a row dimension or move measures to Rows",
   "dashboard_total_row": "Total row",
   "dashboard_total_row_measures_on_rows": "Not available with measures on rows",
   "dashboard_total_row_needs_fields": "Add a row dimension and a measure first",

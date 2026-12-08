@@ -1370,6 +1370,7 @@
   "dashboard_total_column": "합계 열",
   "dashboard_total_column_flat": "플랫 테이블에서는 사용할 수 없습니다",
   "dashboard_total_column_needs_fields": "먼저 열 차원과 측정값을 추가하세요",
+  "dashboard_total_column_needs_row_axis": "행 차원을 추가하거나 측정값을 행으로 이동하세요",
   "dashboard_total_row": "합계 행",
   "dashboard_total_row_measures_on_rows": "측정값이 행에 있으면 사용할 수 없습니다",
   "dashboard_total_row_needs_fields": "먼저 행 차원과 측정값을 추가하세요",
