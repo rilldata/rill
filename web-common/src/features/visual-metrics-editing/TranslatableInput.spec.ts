@@ -9,7 +9,7 @@ describe("TranslatableInput", () => {
     });
 
     const input = screen.getByDisplayValue("Avg Bid");
-    expect(screen.getByText("avg_bid")).toBeTruthy();
+    expect(screen.getByPlaceholderText("avg_bid")).toBeTruthy();
 
     await fireEvent.input(input, { target: { value: "Average Bid" } });
     expect(screen.getByTestId("raw-value").textContent).toBe(
@@ -31,12 +31,23 @@ describe("TranslatableInput", () => {
     );
   });
 
-  it("previews templates that combine translations with other text", () => {
+  it("only edits raw templates that combine translations with other text", async () => {
     render(TranslatableInputHarness, {
       value: `{{ t "rev" "Revenue" }} (USD)`,
     });
 
-    const input = screen.getByDisplayValue("Revenue (USD)");
-    expect((input as HTMLInputElement).disabled).toBe(true);
+    const toggle = screen.getByRole("switch");
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    expect((toggle as HTMLButtonElement).disabled).toBe(true);
+
+    const input = screen.getByDisplayValue(`{{ t "rev" "Revenue" }} (USD)`);
+    await fireEvent.input(input, {
+      target: { value: `{{ t "rev" "Revenue" }}` },
+    });
+    expect(screen.getByTestId("raw-value").textContent).toBe(
+      `{{ t "rev" "Revenue" }}`,
+    );
+    // Stays raw rather than swapping the input mid-edit
+    expect(screen.getByDisplayValue(`{{ t "rev" "Revenue" }}`)).toBe(input);
   });
 });
