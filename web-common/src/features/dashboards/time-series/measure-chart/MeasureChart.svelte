@@ -7,7 +7,7 @@
   import type { EphemeralMeasureDef } from "@rilldata/web-common/features/dashboards/ephemeral-measures/types";
   import InlineErrorIndicator from "@rilldata/web-common/features/dashboards/errors/InlineErrorIndicator.svelte";
   import TDDMeasureChart from "@rilldata/web-common/features/dashboards/time-dimension-details/charts/TDDChart.svelte";
-  import { TDDChart } from "@rilldata/web-common/features/dashboards/time-dimension-details/types";
+  import type { TDDChart } from "@rilldata/web-common/features/dashboards/time-dimension-details/types";
   import Spinner from "@rilldata/web-common/features/entity-management/Spinner.svelte";
   import { EntityStatus } from "@rilldata/web-common/features/entity-management/types";
   import {
@@ -52,7 +52,7 @@
     annotationsEnabled = false,
     timeDimension,
     showTimeDimensionDetail = false,
-    tddChartType = TDDChart.DEFAULT,
+    tddChartType,
     scrubController = undefined,
     connectNulls = true,
     dynamicYAxis = false,
@@ -70,7 +70,7 @@
     timeDimension: string;
     showTimeDimensionDetail?: boolean;
     // The explore resolves adaptive stacking for all of its charts at once (see `resolveEffectiveChartType`).
-    tddChartType?: TDDChart;
+    tddChartType: TDDChart;
     scrubController?: ScrubController | undefined;
     connectNulls?: boolean;
     dynamicYAxis?: boolean;
