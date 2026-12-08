@@ -1,3 +1,4 @@
+import { canSortPivotBy } from "./pivot-sorting";
 import PercentageChange from "@rilldata/web-common/components/data-types/PercentageChange.svelte";
 import { makeDimensionHref } from "@rilldata/web-common/features/dashboards/dashboard-utils";
 import DeltaChange from "@rilldata/web-common/features/dashboards/dimension-table/DeltaChange.svelte";
@@ -95,6 +96,10 @@ function createColumnDefinitionForDimensions(
         ...leaf,
         // Change accessor key to match the nested column structure
         accessorKey: accessors[i],
+        // A column whose sort cannot be queried shows no sort control
+        ...(canSortPivotBy(accessors[i], config)
+          ? {}
+          : { enableSorting: false }),
       }));
 
       if (!filterColumns) {

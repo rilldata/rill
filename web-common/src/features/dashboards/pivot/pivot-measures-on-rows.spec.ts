@@ -1,3 +1,8 @@
+import type { PivotSpec } from "@rilldata/web-common/features/canvas/components/pivot";
+import { sortingFromSpec } from "@rilldata/web-common/features/canvas/components/pivot/field-config";
+import { pivotChipsFromSpec } from "@rilldata/web-common/features/canvas/components/pivot/util";
+import { getPivotConfig } from "@rilldata/web-common/features/dashboards/pivot/pivot-data-config";
+import type { StateManagers } from "@rilldata/web-common/features/dashboards/state-managers/state-managers";
 import { getColumnDefForPivot } from "@rilldata/web-common/features/dashboards/pivot/pivot-column-definition";
 import {
   PIVOT_ROW_HEADER_KEY,
@@ -5,9 +10,21 @@ import {
   PIVOT_ROW_TOTAL_KEY,
 } from "@rilldata/web-common/features/dashboards/pivot/pivot-constants";
 import { buildExpandKey } from "@rilldata/web-common/features/dashboards/pivot/pivot-expand-keys";
+import {
+  createPivotDataCache,
+  toShownMeasureRows,
+  updatePivotDataCache,
+} from "@rilldata/web-common/features/dashboards/pivot/pivot-data-assembly";
+import { sliceColumnAxesDataForDef } from "@rilldata/web-common/features/dashboards/pivot/pivot-infinite-scroll";
+import { createPivotBaseQueryPlan } from "@rilldata/web-common/features/dashboards/pivot/pivot-query-plan";
+import {
+  canSortPivotBy,
+  toTableSorting,
+} from "@rilldata/web-common/features/dashboards/pivot/pivot-sorting";
 import { getMeasureRows } from "@rilldata/web-common/features/dashboards/pivot/pivot-table-transformations";
 import {
   canEnablePivotComparison,
+  getFilterForPivotTable,
   getFiltersForCell,
   getPivotConfigKey,
   getSortForAccessor,
@@ -24,11 +41,26 @@ import {
   type PivotState,
 } from "@rilldata/web-common/features/dashboards/pivot/types";
 import { createAndExpression } from "@rilldata/web-common/features/dashboards/stores/filter-utils";
+import {
+  AD_BIDS_BID_PRICE_MEASURE,
+  AD_BIDS_DOMAIN_DIMENSION,
+  AD_BIDS_EXPLORE_INIT,
+  AD_BIDS_IMPRESSIONS_MEASURE,
+  AD_BIDS_METRICS_3_MEASURES_DIMENSIONS,
+  AD_BIDS_PUBLISHER_DIMENSION,
+  AD_BIDS_TIME_RANGE_SUMMARY,
+  AD_BIDS_TIMESTAMP_DIMENSION,
+} from "@rilldata/web-common/features/dashboards/stores/test-data/data";
+import { getInitExploreStateForTest } from "@rilldata/web-common/features/dashboards/stores/test-data/helpers";
+import { convertPartialExploreStateToUrlParams } from "@rilldata/web-common/features/dashboards/url-state/convert-partial-explore-state-to-url-params";
+import { convertURLSearchParamsToExploreState } from "@rilldata/web-common/features/dashboards/url-state/convertURLSearchParamsToExploreState";
+import { DashboardState_ActivePage } from "@rilldata/web-common/proto/gen/rill/ui/v1/dashboard_pb";
 import type {
   MetricsViewSpecMeasure,
   V1Expression,
 } from "@rilldata/web-common/runtime-client";
 import type { ColumnDef } from "tanstack-table-8-svelte-5";
+import { get, readable } from "svelte/store";
 import { describe, expect, it } from "vitest";
 
 const ALL_MEASURES: MetricsViewSpecMeasure[] = [
@@ -372,6 +404,303 @@ describe("measures on rows", () => {
         getSortForAccessor("country", sorted, COLUMN_AXES).sortPivotBy,
       ).toEqual([{ desc: false, name: "country" }]);
     });
+
+    it("sorts by the first row dimension as by the row header", () => {
+      const sorted = config({
+        pivot: {
+          ...config().pivot,
+          sorting: [{ id: "country", desc: false }],
+        },
+      });
+      expect(
+        getSortForAccessor("country", sorted, COLUMN_AXES).sortPivotBy,
+      ).toEqual([{ desc: false, name: "country" }]);
+    });
+  });
+
+  describe("value-slot columns of a page", () => {
+    const columnDefsForPage = (pageConfig: PivotDataStoreConfig) => {
+      const measureCount = pageConfig.measureNames.length;
+      const totals: PivotDataRow = {};
+      MONTHS.forEach((_, v) => {
+        for (let m = 0; m < measureCount; m++) totals[`c0v${v}m${m}`] = 1;
+      });
+      const page = sliceColumnAxesDataForDef(pageConfig, COLUMN_AXES, totals);
+      // As the data store renders them: the slot columns the pages hold
+      const defs = getColumnDefForPivot(
+        pageConfig,
+        page.axes,
+        Object.fromEntries((page.columnKeys ?? []).map((key) => [key, null])),
+      );
+      return { page, leaves: leafAccessorKeys(defs) };
+    };
+
+    it("renders no comparison slots for measures without companions", () => {
+      // Canvas requests no comparison companions for ad hoc measures, so the
+      // totals' second and third cells under a month are other measures
+      const { page, leaves } = columnDefsForPage(
+        config({ enableComparison: true }),
+      );
+      expect(page.shownColumns).toBe(2);
+      expect(page.totalColumns).toBe(2);
+      expect(leaves.filter((key) => key.startsWith("c0v"))).toEqual([
+        "c0v0m0",
+        "c0v1m0",
+      ]);
+    });
+
+    it("renders every slot when the first measure has companions", () => {
+      const { page, leaves } = columnDefsForPage(
+        config({
+          enableComparison: true,
+          measureNames: [
+            "revenue",
+            `revenue${COMPARISON_DELTA}`,
+            `revenue${COMPARISON_PERCENT}`,
+            "orders",
+          ],
+        }),
+      );
+      expect(page.shownColumns).toBe(6);
+      expect(leaves.filter((key) => key.startsWith("c0v"))).toEqual([
+        "c0v0m0",
+        "c0v0m1",
+        "c0v0m2",
+        "c0v1m0",
+        "c0v1m1",
+        "c0v1m2",
+      ]);
+    });
+
+    it("narrows a time anchor's cell query to the rows' buckets", () => {
+      const days = ["2024-01-03T00:00:00.000Z", "2024-01-05T00:00:00.000Z"];
+      const { queryTimeFilters } = getFilterForPivotTable(
+        config({
+          rowDimensionNames: ["ts_rill_TIME_GRAIN_DAY"],
+          colDimensionNames: ["country"],
+        }),
+        { country: ["US"] },
+        { c0v0m0: 1, c0v0m1: 1 },
+        days,
+        "ts_rill_TIME_GRAIN_DAY",
+      );
+      expect(queryTimeFilters).toEqual([
+        [expect.objectContaining({ timeStart: days[0], timeEnd: days[1] })],
+      ]);
+    });
+  });
+
+  it("keeps the last table as it was while a new measure order loads", () => {
+    const cache = createPivotDataCache();
+    const rows: PivotDataRow[] = [{ country: "US", c0v0m0: 10, c0v0m1: 20 }];
+    updatePivotDataCache(cache, {
+      columnDef: [],
+      columnTruncation: undefined,
+      config: config(),
+      configKey: "revenue,orders",
+      data: rows,
+      rowPage: 1,
+      totalColumns: 1,
+    });
+    const measureCells = (data: PivotDataRow[]) =>
+      data[0].subRows?.map((row) => [row[PIVOT_ROW_MEASURE_KEY], row.c0v0m0]);
+
+    // While the table of a measure added first loads, the store passes on the
+    // last table's rows, whose first measure cells are the revenue's
+    const added = config({ measureNames: ["profit", "revenue", "orders"] });
+    const lastTable = {
+      data: cache.lastPivotData,
+      columnDef: cache.lastPivotColumnDef,
+    };
+    expect(measureCells(toShownMeasureRows(cache, added, lastTable))).toEqual([
+      ["revenue", 10],
+      ["orders", 20],
+    ]);
+    // Rows built for the new table hold its own measures' cells
+    const newTable = { data: [...rows], columnDef: [] };
+    expect(measureCells(toShownMeasureRows(cache, added, newTable))).toEqual([
+      ["profit", 10],
+      ["revenue", 20],
+      ["orders", undefined],
+    ]);
+  });
+
+  describe("a comparison sort of an ad hoc first measure", () => {
+    // Explore puts a new ad hoc measure first, with its comparison companions,
+    // and every value column with measures on rows sorts by the first measure
+    const delta = `profit${COMPARISON_DELTA}`;
+    const adHocConfig = (colDimension: string) =>
+      config({
+        measureNames: [
+          "profit",
+          delta,
+          `profit${COMPARISON_PERCENT}`,
+          "revenue",
+          `revenue${COMPARISON_DELTA}`,
+          `revenue${COMPARISON_PERCENT}`,
+        ],
+        colDimensionNames: [colDimension],
+        enableComparison: true,
+        ephemeralMeasures: [
+          { name: "profit", displayName: "Profit", expression: "revenue" },
+        ],
+        pivot: {
+          ...config().pivot,
+          enableComparison: true,
+          sorting: [{ id: "c0v1m1", desc: true }],
+        },
+      });
+
+    it("queries the ad hoc base with its comparison under a time column", () => {
+      const plan = createPivotBaseQueryPlan(
+        adHocConfig("ts_rill_TIME_GRAIN_MONTH"),
+        COLUMN_AXES,
+      );
+      expect(plan.sortPivotBy).toEqual([{ desc: true, name: delta }]);
+      // The time column narrows the time range, not the measure
+      expect(plan.timeRange.start).toBe(MONTHS[1]);
+      expect(plan.sortFilteredMeasureBody).toEqual([
+        { name: "profit" },
+        { name: delta },
+      ]);
+    });
+
+    it("cannot sort under a dimension column, whose filter allows one measure", () => {
+      const adHoc = adHocConfig("category");
+      expect(canSortPivotBy("c0v1m1", adHoc)).toBe(false);
+      // A spec measure's comparison resolves from the metrics view
+      expect(
+        canSortPivotBy("c0v1m1", { ...adHoc, ephemeralMeasures: [] }),
+      ).toBe(true);
+      expect(
+        createPivotBaseQueryPlan(adHoc, { category: ["a", "b"] }).sortPivotBy,
+      ).toEqual([]);
+
+      // The Δ column offers no sort, the value column does
+      const totals: PivotDataRow = { c0v0m0: 1, c0v0m1: 1, c0v0m2: 1 };
+      const leaves = getColumnDefForPivot(
+        adHoc,
+        { category: ["a"] },
+        totals,
+      ).flatMap(function leavesOf(
+        def: ColumnDef<PivotDataRow>,
+      ): ColumnDef<PivotDataRow>[] {
+        return "columns" in def && def.columns
+          ? def.columns.flatMap(leavesOf)
+          : [def];
+      });
+      const sortable = (key: string) =>
+        leaves.find(
+          (leaf) => (leaf as { accessorKey?: string }).accessorKey === key,
+        )?.enableSorting;
+      expect(sortable("c0v0m0")).toBeUndefined();
+      expect(sortable("c0v0m1")).toBe(false);
+    });
+  });
+
+  describe("a row-dimension sort through Explore links", () => {
+    // A canvas pivot with measures on rows, sorted by its row dimension
+    const spec: PivotSpec = {
+      metrics_view: "AdBids_metrics",
+      measures: [AD_BIDS_IMPRESSIONS_MEASURE, AD_BIDS_BID_PRICE_MEASURE],
+      row_dimensions: [AD_BIDS_PUBLISHER_DIMENSION],
+      col_dimensions: [AD_BIDS_DOMAIN_DIMENSION],
+      measures_on: "rows",
+      sort_by: AD_BIDS_PUBLISHER_DIMENSION,
+      sort_dir: "asc",
+    };
+
+    it("sorts the Explore table that Go to Explore opens by it", () => {
+      // The pivot state the canvas seeds from its YAML (see
+      // CanvasPivotDisplay), which "Go to Explore" carries as is
+      const canvasPivot: PivotState = {
+        ...config().pivot,
+        ...pivotChipsFromSpec(spec, AD_BIDS_METRICS_3_MEASURES_DIMENSIONS),
+        sorting: sortingFromSpec(spec, (name) =>
+          (spec.measures as string[]).includes(name),
+        ),
+      };
+      const searchParams = convertPartialExploreStateToUrlParams(
+        AD_BIDS_EXPLORE_INIT,
+        AD_BIDS_METRICS_3_MEASURES_DIMENSIONS,
+        { activePage: DashboardState_ActivePage.PIVOT, pivot: canvasPivot },
+        undefined,
+      );
+      expect(searchParams.get("sort_by")).toBe(AD_BIDS_PUBLISHER_DIMENSION);
+      expect(searchParams.get("sort_dir")).toBe("ASC");
+
+      const { partialExploreState, errors } =
+        convertURLSearchParamsToExploreState(
+          searchParams,
+          AD_BIDS_METRICS_3_MEASURES_DIMENSIONS,
+          AD_BIDS_EXPLORE_INIT,
+        );
+      expect(errors).toEqual([]);
+
+      // The config Explore builds from its state
+      const exploreState = {
+        ...getInitExploreStateForTest(
+          AD_BIDS_METRICS_3_MEASURES_DIMENSIONS,
+          AD_BIDS_EXPLORE_INIT,
+          AD_BIDS_TIME_RANGE_SUMMARY,
+        ),
+        ...partialExploreState,
+      };
+      const exploreConfig = get(
+        getPivotConfig({
+          validSpecStore: readable({
+            data: {
+              metricsView: AD_BIDS_METRICS_3_MEASURES_DIMENSIONS,
+              explore: AD_BIDS_EXPLORE_INIT,
+            },
+          }),
+          timeRangeSummaryStore: readable({
+            isFetching: false,
+            data: AD_BIDS_TIME_RANGE_SUMMARY,
+          }),
+          dashboardStore: readable(exploreState),
+        } as unknown as StateManagers),
+      );
+      expect(exploreConfig.measuresOnRows).toBe(true);
+      expect(exploreConfig.rowDimensionNames).toEqual([
+        AD_BIDS_PUBLISHER_DIMENSION,
+      ]);
+
+      // The rows' query sorts by the publisher, and the header shows it
+      expect(
+        createPivotBaseQueryPlan(exploreConfig, {
+          [AD_BIDS_DOMAIN_DIMENSION]: ["google.com"],
+        }).sortPivotBy,
+      ).toEqual([{ desc: false, name: AD_BIDS_PUBLISHER_DIMENSION }]);
+      expect(
+        toTableSorting(exploreConfig.pivot.sorting, exploreConfig),
+      ).toEqual([{ id: PIVOT_ROW_HEADER_KEY, desc: false }]);
+    });
+
+    it.each([
+      [AD_BIDS_PUBLISHER_DIMENSION, AD_BIDS_PUBLISHER_DIMENSION],
+      ["time.day", `${AD_BIDS_TIMESTAMP_DIMENSION}_rill_TIME_GRAIN_DAY`],
+    ])(
+      "keeps an older URL's row header sort under the first row %s",
+      (row, sortId) => {
+        const { partialExploreState, errors } =
+          convertURLSearchParamsToExploreState(
+            new URLSearchParams({
+              view: "pivot",
+              rows: `${row},${AD_BIDS_IMPRESSIONS_MEASURE}`,
+              cols: AD_BIDS_DOMAIN_DIMENSION,
+              sort_by: PIVOT_ROW_HEADER_KEY,
+              sort_dir: "ASC",
+            }),
+            AD_BIDS_METRICS_3_MEASURES_DIMENSIONS,
+            AD_BIDS_EXPLORE_INIT,
+          );
+        expect(errors).toEqual([]);
+        expect(partialExploreState.pivot?.sorting).toEqual([
+          { id: sortId, desc: false },
+        ]);
+      },
+    );
   });
 
   describe("state helpers", () => {

@@ -1,7 +1,3 @@
-<script context="module" lang="ts">
-  export const lastNestState = writable<PivotChipData[] | null>(null);
-</script>
-
 <script lang="ts">
   import Button from "@rilldata/web-common/components/button/Button.svelte";
   import Checkbox from "@rilldata/web-common/components/forms/Checkbox.svelte";
@@ -13,14 +9,10 @@
     PIVOT_ROW_LIMIT_OPTIONS,
     pivotTimeColumnOrderOptions,
   } from "@rilldata/web-common/features/dashboards/pivot/pivot-constants";
-  import {
-    flattenPivotChips,
-    splitPivotChips,
-  } from "@rilldata/web-common/features/dashboards/pivot/pivot-utils.ts";
+  import { splitPivotChips } from "@rilldata/web-common/features/dashboards/pivot/pivot-utils.ts";
   import Spinner from "@rilldata/web-common/features/entity-management/Spinner.svelte";
   import { EntityStatus } from "@rilldata/web-common/features/entity-management/types";
   import { UnfoldHorizontal } from "lucide-svelte";
-  import { writable } from "svelte/store";
   import Collapse from "../../../components/icons/Collapse.svelte";
   import Pivot from "../../../components/icons/Pivot.svelte";
   import Tooltip from "../../../components/tooltip/Tooltip.svelte";
@@ -29,7 +21,6 @@
   import PivotExpandLevelMenu from "./PivotExpandLevelMenu.svelte";
   import {
     PivotChipType,
-    type PivotChipData,
     type PivotState,
     type PivotTableMode,
     type PivotTimeColumnOrder,
@@ -40,11 +31,7 @@
   export let pivotState: PivotState;
   export let showPanels = true;
   export let isFetching = false;
-  export let setTableMode: (
-    tableMode: PivotTableMode,
-    rows: PivotChipData[],
-    columns: PivotChipData[],
-  ) => void;
+  export let setTableMode: (tableMode: PivotTableMode) => void;
   export let setRowLimit: (limit: number | undefined) => void;
   export let setShowTotals: (
     totals: Pick<PivotState, "showTotalsColumn" | "showTotalsRow">,
@@ -127,31 +114,11 @@
     }
   }
 
-  /**
-   * This method stores the previous nest state and passes it to
-   * dashboard store when toggling back from `flat` to `nest`
-   */
+  // The store remembers the nested layout when going flat and restores it
+  // when going back (see setPivotFlat)
   function togglePivotType(newJoinState: PivotTableMode) {
     if (newJoinState === tableMode) return;
-
-    if (newJoinState === "flat") {
-      // A flat table has no measure axis: measures on rows become columns, and
-      // return to the rows when switching back
-      lastNestState.set(rows);
-      setTableMode("flat", [], flattenPivotChips(rows, columns));
-      return;
-    }
-
-    // Handle nest state
-    const updatedRows = $lastNestState ?? splitColumns.dimension;
-    const rowIds = new Set(updatedRows.map((d) => d.id));
-
-    setTableMode("nest", updatedRows, [
-      ...($lastNestState
-        ? splitColumns.dimension.filter((d) => !rowIds.has(d.id))
-        : []),
-      ...splitColumns.measure.filter((m) => !rowIds.has(m.id)),
-    ]);
+    setTableMode(newJoinState);
   }
 
   function blurCurrentTarget(e: MouseEvent) {

@@ -3,7 +3,6 @@ import { mergeFilters } from "@rilldata/web-common/features/dashboards/pivot/piv
 import { memoizeMetricsStore } from "@rilldata/web-common/features/dashboards/state-managers/memoize-metrics-store";
 import type { StateManagers } from "@rilldata/web-common/features/dashboards/state-managers/state-managers";
 import { createAndExpression } from "@rilldata/web-common/features/dashboards/stores/filter-utils";
-import type { TimeRangeString } from "@rilldata/web-common/lib/time/types";
 import type {
   V1MetricsViewAggregationMeasure,
   V1MetricsViewAggregationResponse,
@@ -26,6 +25,7 @@ import {
   getCachedExpandedTable,
   getPivotSkeletonForPage,
   syncPivotCacheToConfig,
+  toShownMeasureRows,
   updatePivotDataCache,
 } from "./pivot-data-assembly";
 import { getPivotConfig } from "./pivot-data-config";
@@ -41,6 +41,7 @@ import {
   sliceColumnAxesDataForDef,
 } from "./pivot-infinite-scroll";
 import {
+  concatAggregationQueries,
   createPivotAggregationRowQuery,
   getAxisForDimensions,
   getAxisQueryForMeasureTotals,
@@ -56,9 +57,7 @@ import { canSortPivotBy } from "./pivot-sorting";
 import {
   getBaseMeasureNames,
   getMeasureRowCount,
-  hasMeasuresOnRows,
   hasOnlyMeasureRows,
-  toMeasureRows,
   withMeasureGroup,
 } from "./pivot-row-levels";
 import {
@@ -186,16 +185,13 @@ export function createPivotDataStore(
       return getEmptyState(isFetching);
     }
 
-    const pivotData = createColumnAxesStage(ctx, config, cache);
     // With measures on rows under row dimensions the stages build the classic
-    // rows, and the measure rows are added to what the table shows (see
-    // toMeasureRows)
-    if (!hasMeasuresOnRows(config) || hasOnlyMeasureRows(config)) {
-      return pivotData;
-    }
-    return derived(pivotData, (state) => ({
+    // rows, and the measure rows are added to what the table shows. The last
+    // table, shown while a new one loads, can have them when the new one
+    // doesn't (see toShownMeasureRows).
+    return derived(createColumnAxesStage(ctx, config, cache), (state) => ({
       ...state,
-      data: toMeasureRows(config, state.data ?? []),
+      data: toShownMeasureRows(cache, config, state),
     }));
   });
 
@@ -470,7 +466,16 @@ function createCellDataStage(
       totalsRowData,
     );
 
-    columnDef = getColumnDefForPivot(config, slicedColumns.axes, totalsRowData);
+    // With measures on rows the table renders the value-slot columns the
+    // pages hold, and no other combination of their values
+    const columnDefTotals = slicedColumns.columnKeys
+      ? Object.fromEntries(slicedColumns.columnKeys.map((key) => [key, null]))
+      : totalsRowData;
+    columnDef = getColumnDefForPivot(
+      config,
+      slicedColumns.axes,
+      columnDefTotals,
+    );
 
     // Capped column queries leave columns out even when every column they
     // returned is shown, as when a time dimension has more buckets than the
@@ -721,6 +726,7 @@ function createExpandedRowsStage(
         columnTruncation,
         configKey: plan.configKey,
         data,
+        config,
         rowPage: plan.rowPage,
         totalColumns,
       });
@@ -799,7 +805,7 @@ export function createTableCellQuery(
     measureBody.push(...getUriMeasuresForDimensions(rowDimensionNames, config));
   }
 
-  const { filters: filterForInitialTable, timeFilters } =
+  const { filters: filterForInitialTable, queryTimeFilters } =
     getFilterForPivotTable(
       config,
       columnDimensionAxesData,
@@ -807,8 +813,6 @@ export function createTableCellQuery(
       rowDimensionValues,
       anchorDimension,
     );
-
-  const timeRange: TimeRangeString = getTimeForQuery(time, timeFilters);
 
   const mergedFilter =
     mergeFilters(filterForInitialTable, whereFilter) ?? createAndExpression([]);
@@ -845,16 +849,20 @@ export function createTableCellQuery(
     ];
   }
 
-  return createPivotAggregationRowQuery(
-    ctx,
-    config,
-    measureBody,
-    dimensionBody,
-    mergedFilter,
-    sortBy,
-    limit,
-    offset,
-    timeRange,
+  return concatAggregationQueries(
+    queryTimeFilters.map((timeFilters) =>
+      createPivotAggregationRowQuery(
+        ctx,
+        config,
+        measureBody,
+        dimensionBody,
+        mergedFilter,
+        sortBy,
+        limit,
+        offset,
+        getTimeForQuery(time, timeFilters),
+      ),
+    ),
   );
 }
 
