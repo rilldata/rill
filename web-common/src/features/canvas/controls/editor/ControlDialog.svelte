@@ -148,10 +148,10 @@
   );
   let level = $derived(levels[Number(levelIndex)] ?? levels[0]);
   let holdsSeveral = $derived(isFilter && multiple && !singleSelect);
-  // A control that holds one value includes it, so it drops the defaults it excluded,
+  // A control that holds one value keeps the last default, and drops the defaults it excluded,
   // as the canvas does (see `followSingleSelect`): including them would show the opposite.
   let filterDefaults = $derived(
-    holdsSeveral ? defaultValues : exclude ? [] : defaultValues.slice(0, 1),
+    holdsSeveral ? defaultValues : exclude ? [] : defaultValues.slice(-1),
   );
 
   // Dimensions of the metrics views in play, by name.

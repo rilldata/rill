@@ -198,6 +198,19 @@ describe("ControlDialog", () => {
     });
   });
 
+  it("keeps the last default of a control whose dimension is single-select, as the canvas does", async () => {
+    const onSave = open(
+      { ...publisher, default: ["Pluto, Inc.", "Disney"] },
+      { singleSelect: true },
+    );
+    await fireEvent.click(screen.getByRole("button", { name: "Save control" }));
+    expect(onSave).toHaveBeenLastCalledWith(
+      { ...publisher, default: ["Disney"], multiple: false },
+      STORY.path,
+      expect.anything(),
+    );
+  });
+
   it("drops the defaults an exclude control holds once its dimension is single-select, instead of including them", async () => {
     // A control saved before its dimension became single-select.
     const onSave = open(
