@@ -151,22 +151,27 @@ describe("ephemeral measures in explore queries", () => {
 });
 
 /**
- * A request is broken if it names the ephemeral measure but carries neither the
- * `expression` compute (aggregation requests) nor an `ephemeralMeasures` entry
- * (time series requests): the runtime then resolves the name against the metrics
- * view and fails with `measure "..." not found`.
+ * A request is broken if it names the ephemeral measure in `measureNames`,
+ * or lists it in `measures` (aggregation requests) or `ephemeralMeasures` (time series requests)
+ * without its `expression` compute:
+ * the runtime then resolves the name against the metrics view and fails with `measure "..." not found`.
  */
 function expectEveryReferenceCarriesTheDefinition(
   dashboardFetchMocks: DashboardFetchMocks,
 ) {
-  const bodies = dashboardFetchMocks
-    .getRequests()
-    .map((body) => JSON.stringify(body));
-  const referencing = bodies.filter((body) =>
-    body.includes(EPHEMERAL_MEASURE.name),
-  );
-  expect(referencing.length).toBeGreaterThan(0);
-  expect(
-    referencing.filter((body) => !body.includes(EPHEMERAL_MEASURE.expression)),
-  ).toEqual([]);
+  const requests = dashboardFetchMocks.getRequests();
+  for (const request of requests) {
+    expect(request.measureNames ?? []).not.toContain(EPHEMERAL_MEASURE.name);
+  }
+
+  const ephemeralEntries = requests
+    .flatMap((request) => [
+      ...(request.measures ?? []),
+      ...(request.ephemeralMeasures ?? []),
+    ])
+    .filter((measure) => measure.name === EPHEMERAL_MEASURE.name);
+  expect(ephemeralEntries.length).toBeGreaterThan(0);
+  for (const measure of ephemeralEntries) {
+    expect(measure.expression?.expression).toBe(EPHEMERAL_MEASURE.expression);
+  }
 }

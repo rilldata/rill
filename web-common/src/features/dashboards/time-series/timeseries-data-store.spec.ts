@@ -70,9 +70,9 @@ describe("time series data store", () => {
       2000,
       10,
     );
-    for (const request of dashboardFetchMocks.getRequests(
-      "MetricsViewTimeSeries",
-    )) {
+    const requests = dashboardFetchMocks.getRequests("MetricsViewTimeSeries");
+    expect(requests.length).toBeGreaterThan(0);
+    for (const request of requests) {
       // The resolved range padded by one day on each side.
       expect(request).toMatchObject({
         timeStart: "2021-12-31T00:00:00Z",
