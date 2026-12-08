@@ -3,12 +3,14 @@ package ossie
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 
-	"github.com/rilldata/rill/runtime/pkg/jsonschemautil"
+	"github.com/santhosh-tekuri/jsonschema/v5"
 
 	_ "embed"
 )
@@ -18,22 +20,33 @@ import (
 //go:embed schema/ossie-schema.json
 var schemaJSON string
 
-var schemaValidator = sync.OnceValues(func() (*jsonschemautil.Validator, error) {
-	return jsonschemautil.NewValidator(schemaJSON)
+// schema is the compiled schemaJSON. It is self-contained: its references only point inside it.
+var schema = sync.OnceValues(func() (*jsonschema.Schema, error) {
+	c := jsonschema.NewCompiler()
+	c.Draft = jsonschema.Draft2020
+	if err := c.AddResource("schema.json", strings.NewReader(schemaJSON)); err != nil {
+		return nil, fmt.Errorf("failed to load JSON schema: %w", err)
+	}
+	s, err := c.Compile("schema.json")
+	if err != nil {
+		return nil, fmt.Errorf("failed to compile JSON schema: %w", err)
+	}
+	return s, nil
 })
 
 // Validate checks a document against the embedded JSON schema of SpecVersion.
 // The document is a *Model, or a document decoded into generic values (maps with string keys, slices, strings, numbers and booleans).
 // Each violation is an error issue with code CodeSchemaViolation and action ActionRefused,
 // with a path that names elements by their `name` where they have one.
+// Only the most specific violations are reported, sorted by their location in the document.
 // The error is non-nil only if the document cannot be represented as JSON.
 func Validate(doc any) ([]Issue, error) {
-	v, err := schemaValidator()
+	s, err := schema()
 	if err != nil {
 		return nil, err
 	}
 
-	// Normalize the document to generic JSON values, which both the validator and the path naming need.
+	// Normalize the document to generic JSON values, which both the schema and the path naming need.
 	data, err := json.Marshal(doc)
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal document to JSON: %w", err)
@@ -45,18 +58,43 @@ func Validate(doc any) ([]Issue, error) {
 		return nil, fmt.Errorf("failed to decode document as JSON: %w", err)
 	}
 
-	verrs, err := v.Validate(generic)
-	if err != nil {
+	issues := []Issue{}
+	err = s.Validate(generic)
+	if err == nil {
+		return issues, nil
+	}
+	var verr *jsonschema.ValidationError
+	if !errors.As(err, &verr) {
 		return nil, err
 	}
-	issues := make([]Issue, 0, len(verrs))
-	for _, e := range verrs {
+
+	// Report the leaves of the error tree: the inner nodes only say that a subschema failed.
+	type violation struct{ pointer, message string }
+	var violations []violation
+	var walk func(e *jsonschema.ValidationError)
+	walk = func(e *jsonschema.ValidationError) {
+		if len(e.Causes) == 0 {
+			violations = append(violations, violation{e.InstanceLocation, e.Message})
+			return
+		}
+		for _, c := range e.Causes {
+			walk(c)
+		}
+	}
+	walk(verr)
+	slices.SortStableFunc(violations, func(a, b violation) int {
+		if c := strings.Compare(a.pointer, b.pointer); c != 0 {
+			return c
+		}
+		return strings.Compare(a.message, b.message)
+	})
+	for _, v := range slices.Compact(violations) {
 		issues = append(issues, Issue{
 			Code:     CodeSchemaViolation,
 			Severity: SeverityError,
-			Path:     namedPath(generic, e.Pointer),
+			Path:     namedPath(generic, v.pointer),
 			Action:   ActionRefused,
-			Message:  e.Message,
+			Message:  v.message,
 		})
 	}
 	return issues, nil

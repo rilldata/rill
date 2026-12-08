@@ -159,6 +159,16 @@ describe("getExistingReportInitialFormValues", () => {
     expect(values.pdfIncludeFilters).toBe(true);
     expect(values.pdfAllTabs).toBe(true);
   });
+
+  it("keeps the notification template and message", () => {
+    const values = getExistingReportInitialFormValues(
+      { notifyTemplate: "acme", notifyMessage: "Numbers are final." },
+      "user@example.com",
+      {},
+    );
+    expect(values.notificationTemplate).toBe("acme");
+    expect(values.notificationMessage).toBe("Numbers are final.");
+  });
 });
 
 describe("embed owner email", () => {

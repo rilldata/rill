@@ -234,8 +234,6 @@ semantic_model:
 		CodeVersionConverted:       {""},
 		CodeProducerDetected:       {""},
 		CodeDialectLabelUnreliable: {""},
-		CodeFanoutRelationship:     {"relationships[orders__payments__customer]"},
-		CodeUnguardedDivision:      {"metrics[average_amount]"},
 	}, codes)
 
 	// Naming the source dialect relabels the expressions and silences the label warning; the document is still dbt's.

@@ -73,10 +73,6 @@ const (
 const (
 	// CodeDialectLabelUnreliable: expressions are labelled ANSI_SQL by a producer that labels all warehouse SQL that way.
 	CodeDialectLabelUnreliable Code = "DIALECT_LABEL_UNRELIABLE"
-	// CodeFanoutRelationship: a relationship joins on columns that are not a key of its `to` dataset, so following it duplicates rows.
-	CodeFanoutRelationship Code = "FANOUT_RELATIONSHIP"
-	// CodeUnguardedDivision: a metric divides without guarding against a zero denominator (no NULLIF).
-	CodeUnguardedDivision Code = "UNGUARDED_DIVISION"
 )
 
 // Element-level codes.

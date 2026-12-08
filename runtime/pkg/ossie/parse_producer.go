@@ -2,7 +2,6 @@ package ossie
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 )
 
@@ -84,58 +83,6 @@ func checkProducer(m *Model, p Producer, relabelled bool) []Issue {
 		}
 	}
 
-	if p != ProducerDBT {
-		return issues
-	}
-
-	// dbt-core joins every pair of datasets that share an entity name, including two foreign keys, which fans out.
-	datasets := make(map[string]*Dataset, len(m.Datasets))
-	for i := range m.Datasets {
-		datasets[m.Datasets[i].Name] = &m.Datasets[i]
-	}
-	for i := range m.Relationships {
-		r := &m.Relationships[i]
-		to, ok := datasets[r.To]
-		if !ok || isKey(to, r.ToColumns) {
-			continue
-		}
-		issues = append(issues, Issue{
-			Code:     CodeFanoutRelationship,
-			Severity: SeverityWarning,
-			Path:     RelationshipPath(r.Name),
-			Action:   ActionKept,
-			Message:  fmt.Sprintf("the relationship joins on %s, which is not a declared key of %q; dbt emits such joins between two foreign keys, and following one duplicates rows", strings.Join(r.ToColumns, ", "), r.To),
-		})
-	}
-
-	// dbt-core divides ratio metrics without NULLIF.
-	visitMetrics(m, func(path string, mt *Metric) {
-		for _, text := range expressionTexts(&mt.Expression) {
-			toks, err := Tokenize(text)
-			if err != nil {
-				continue
-			}
-			divides, guarded := false, false
-			for _, t := range toks {
-				if t.Kind == TokenPunct && t.Text == "/" {
-					divides = true
-				}
-				if t.Kind == TokenIdent && strings.EqualFold(t.Text, "NULLIF") {
-					guarded = true
-				}
-			}
-			if divides && !guarded {
-				issues = append(issues, Issue{
-					Code:     CodeUnguardedDivision,
-					Severity: SeverityWarning,
-					Path:     path,
-					Action:   ActionKept,
-					Message:  "the metric divides without NULLIF, as dbt writes ratio metrics; a zero denominator makes the query fail or return infinity on some engines",
-				})
-				return
-			}
-		}
-	})
 	return issues
 }
 
@@ -149,38 +96,6 @@ func producerDescription(p Producer) string {
 	return string(p)
 }
 
-// isKey reports whether columns are exactly the dataset's primary key or one of its unique keys, in any order.
-func isKey(d *Dataset, columns []string) bool {
-	same := func(key []string) bool {
-		if len(key) == 0 || len(key) != len(columns) {
-			return false
-		}
-		for _, c := range columns {
-			if !slices.Contains(key, c) {
-				return false
-			}
-		}
-		return true
-	}
-	if same(d.PrimaryKey) {
-		return true
-	}
-	return slices.ContainsFunc(d.UniqueKeys, same)
-}
-
-// visitMetrics calls fn for every dataset-scoped and model-scoped metric, with its issue path.
-func visitMetrics(m *Model, fn func(path string, mt *Metric)) {
-	for i := range m.Datasets {
-		d := &m.Datasets[i]
-		for j := range d.Metrics {
-			fn(DatasetMetricPath(d.Name, d.Metrics[j].Name), &d.Metrics[j])
-		}
-	}
-	for i := range m.Metrics {
-		fn(MetricPath(m.Metrics[i].Name), &m.Metrics[i])
-	}
-}
-
 // visitExpressions calls fn for every field and metric expression, with the issue path of its element.
 func visitExpressions(m *Model, fn func(path string, e *Expression)) {
 	for i := range m.Datasets {
@@ -189,9 +104,15 @@ func visitExpressions(m *Model, fn func(path string, e *Expression)) {
 			fn(FieldPath(d.Name, d.Fields[j].Name), &d.Fields[j].Expression)
 		}
 	}
-	visitMetrics(m, func(path string, mt *Metric) {
-		fn(path, &mt.Expression)
-	})
+	for i := range m.Datasets {
+		d := &m.Datasets[i]
+		for j := range d.Metrics {
+			fn(DatasetMetricPath(d.Name, d.Metrics[j].Name), &d.Metrics[j].Expression)
+		}
+	}
+	for i := range m.Metrics {
+		fn(MetricPath(m.Metrics[i].Name), &m.Metrics[i].Expression)
+	}
 }
 
 // visitExtensions calls fn for every nonportable extension in the model, with the issue path of its element.
@@ -218,16 +139,4 @@ func visitExtensions(m *Model, fn func(path string, e NonportableExtension)) {
 	for i := range m.Relationships {
 		visit(RelationshipPath(m.Relationships[i].Name), m.Relationships[i].NonportableExtensions)
 	}
-}
-
-// expressionTexts returns the portable SQL and every dialect variant of an expression.
-func expressionTexts(e *Expression) []string {
-	var res []string
-	if e.SQL != "" {
-		res = append(res, e.SQL)
-	}
-	for _, d := range e.NonportableDialects {
-		res = append(res, d.Expression)
-	}
-	return res
 }

@@ -40,7 +40,7 @@ Rill skips these files when it parses the project.
 
 ## What gets generated
 
-Each Ossie dataset becomes a metrics view in `metrics/ossie/<model>/`, named after the dataset:
+Each Ossie dataset becomes a metrics view in `metrics/ossie/<semantic model>/`, named after the dataset:
 
 | Ossie | Rill |
 | --- | --- |
@@ -101,12 +101,12 @@ metadata:
   ossie_version: 0.3.0.dev0
 ```
 
-Edit the Ossie document rather than the generated files, and run the import again: it updates the files it generated and deletes the ones the document no longer produces.
+Edit the Ossie document rather than the generated files, and run the import again: it updates the files it generated and deletes the ones the semantic model no longer produces.
 The output is deterministic, so unchanged definitions produce identical files.
 
-If a file that was not generated from the same document already exists at a generated path, the import writes nothing and fails.
+If a file that was not generated from the same semantic model already exists at a generated path, the import writes nothing and fails.
 Use `--on-conflict replace` to overwrite such files, or `--on-conflict skip` to keep them.
-Metrics view names are unique across the project, so the import also writes nothing and fails when another file already defines a metrics view with a generated name.
+Metrics view and explore names are unique across the project, so the import also writes nothing and fails when another file already defines a metrics view with a generated name, or an explore with the name of one that the `RILL` extension defines.
 Use `--prefix` to give the generated metrics views other names.
 
 ## Review the report
@@ -121,7 +121,7 @@ The import accounts for every element of the document with an action:
 | `refused` | Not imported, because it is unsafe or cannot be read. |
 
 The command prints errors and warnings.
-Pass `--report report.json` to write every issue, the planned file changes and a summary as JSON, or `--format json` to print it.
+Pass `--format json` to print every issue, the planned file changes and a summary as JSON instead.
 
 ## Exit codes and CI
 
@@ -129,7 +129,6 @@ Pass `--report report.json` to write every issue, the planned file changes and a
 | --- | --- |
 | `0` | The import is clean. |
 | `1` | The document has errors; a warning lost or refused an element; a file or a metrics view name conflicts; or, with `--check`, the generated files are out of date. Files are still written unless `--check` is set or something conflicts. |
-| `2` | Usage error, such as an unknown flag, a missing document or an unknown connector. |
 
 Use `--allow` to accept known losses by issue code, and `--strict` to fail on any warning:
 
@@ -140,24 +139,23 @@ rill import ossie sales.ossie.yaml --allow RELATIONSHIP_NOT_APPLIED,CROSS_DATASE
 In CI, `--check` writes nothing and fails when the committed files differ from what the document generates:
 
 ```bash
-rill import ossie sales.ossie.yaml --check --report ossie-report.json
+rill import ossie sales.ossie.yaml --check
 ```
 
 ## Options
 
 | Flag | Description |
 | --- | --- |
-| `--project` | Project directory (default: the current directory). |
+| `--path` | Project directory (default: the current directory). |
 | `--connector` | Connector of the generated metrics views (default: the project's OLAP connector). |
-| `--model` | Model to import, when a document has several. |
-| `--out` | Output directory, relative to the project (default: `metrics/ossie/<model>`). |
+| `--model` | Semantic model to import, when a document has several. |
+| `--out` | Output directory, relative to the project (default: `metrics/ossie/<semantic model>`). |
 | `--prefix` | Prefix for the names of the generated metrics views. |
 | `--source-dialect` | Dialect of expressions labelled `ANSI_SQL`. |
 | `--timeseries` | Field to use as the time dimension. |
 | `--check` | Write nothing; fail if any generated file would change or be deleted. |
-| `--report` | Write the full report as JSON to a file (`-` for stdout, with the summary on stderr). |
 | `--strict` | Fail on any warning. |
 | `--allow` | Issue codes that never fail the import. |
-| `--on-conflict` | `fail` (default), `replace` or `skip` for existing files that the document did not generate. |
+| `--on-conflict` | `fail` (default), `replace` or `skip` for existing files that the semantic model did not generate. |
 
 See the [CLI reference](/reference/cli/import/ossie) for details.

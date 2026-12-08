@@ -10,7 +10,12 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"gopkg.in/yaml.v3"
 )
+
+// modelMetadataKey is the metadata key in which a generated metrics view records its semantic model.
+const modelMetadataKey = "ossie_model"
 
 // File is a generated file.
 type File struct {
@@ -83,9 +88,11 @@ func (c Change) Drift() bool {
 func Plan(projectDir, dir string, p Provenance, files []*File, policy ConflictPolicy) ([]Change, error) {
 	var res []Change
 	generated := make(map[string]bool, len(files))
+	var existingFiles []fs.FileInfo
 	for _, f := range files {
 		generated[f.Path] = true
-		existing, err := os.ReadFile(filepath.Join(projectDir, filepath.FromSlash(f.Path)))
+		full := filepath.Join(projectDir, filepath.FromSlash(f.Path))
+		existing, err := os.ReadFile(full)
 		if errors.Is(err, fs.ErrNotExist) {
 			res = append(res, Change{Path: f.Path, Action: ChangeCreate})
 			continue
@@ -93,6 +100,11 @@ func Plan(projectDir, dir string, p Provenance, files []*File, policy ConflictPo
 		if err != nil {
 			return nil, err
 		}
+		info, err := os.Stat(full)
+		if err != nil {
+			return nil, err
+		}
+		existingFiles = append(existingFiles, info)
 		action := ChangeUpdate
 		switch {
 		case bytes.Equal(existing, f.Data):
@@ -121,7 +133,16 @@ func Plan(projectDir, dir string, p Provenance, files []*File, policy ConflictPo
 		if e.IsDir() || (ext != ".yaml" && ext != ".yml") || generated[rel] {
 			continue
 		}
-		data, err := os.ReadFile(filepath.Join(projectDir, filepath.FromSlash(rel)))
+		full := filepath.Join(projectDir, filepath.FromSlash(rel))
+		info, err := os.Stat(full)
+		if err != nil {
+			return nil, err
+		}
+		// On a case-insensitive file system, a generated path that differs only in case names the same file.
+		if slices.ContainsFunc(existingFiles, func(fi fs.FileInfo) bool { return os.SameFile(fi, info) }) {
+			continue
+		}
+		data, err := os.ReadFile(full)
 		if err != nil {
 			return nil, err
 		}
@@ -164,10 +185,23 @@ func Apply(projectDir string, files []*File, changes []Change) error {
 	return nil
 }
 
-// generatedFrom reports whether a file's first line is the header of a file generated from the same document by the same command.
+// generatedFrom reports whether a file's first line is the header of a file generated from the same document by the same command,
+// and, if the provenance names a model, whether the file's metadata names the same model.
 // The document's hash is ignored: a file generated from an earlier version of the document is still owned by it.
 func generatedFrom(data []byte, p Provenance) bool {
 	line, _, _ := bytes.Cut(data, []byte{'\n'})
 	h, ok := ParseHeader(string(line))
-	return ok && h.Command == p.Command && h.Source == p.Source
+	if !ok || h.Command != p.Command || h.Source != p.Source {
+		return false
+	}
+	if p.Model == "" {
+		return true
+	}
+	var mv struct {
+		Metadata map[string]any `yaml:"metadata"`
+	}
+	if err := yaml.Unmarshal(data, &mv); err != nil {
+		return false
+	}
+	return mv.Metadata[modelMetadataKey] == p.Model
 }

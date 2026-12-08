@@ -28,7 +28,9 @@ The metrics view's `metadata` repeats this (`ossie_source`, `ossie_sha256`) with
 When Rill names differ from Ossie names, `ossie_names` maps them as a JSON object.
 
 A file belongs to a document when its header names the same command and source; the hash is ignored, so regenerating after the document changes updates its files.
-`Plan` updates and deletes only files that belong to the document.
+When the provenance names a semantic model, the file also belongs to that model only if its `ossie_model` metadata names it,
+so two models of one document can share an output directory.
+`Plan` updates and deletes only files that belong to the document and model.
 Any other file at a generated path is a conflict, which the caller resolves with a `ConflictPolicy` (`fail`, `replace` or `skip`).
 
 ## Ossie mapping

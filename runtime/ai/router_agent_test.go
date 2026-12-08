@@ -1,9 +1,11 @@
 package ai_test
 
 import (
+	"context"
 	"testing"
 
 	"github.com/rilldata/rill/runtime/ai"
+	"github.com/rilldata/rill/runtime/drivers"
 	"github.com/rilldata/rill/runtime/testruntime"
 	"github.com/stretchr/testify/require"
 )
@@ -71,4 +73,35 @@ func TestRouterAgent(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, c.agent, res.Agent, "prompt: %q", c.prompt)
 	}
+}
+
+// TestRouterAgentModelChoice verifies that the analyst answers with the model and effort chosen for the conversation.
+func TestRouterAgentModelChoice(t *testing.T) {
+	rt, instanceID := testruntime.NewInstance(t)
+	s := newSession(t, rt, instanceID)
+	llm := &capturingAIService{}
+	s.SetLLM(func(ctx context.Context) (drivers.AIService, func(), error) {
+		return llm, func() {}, nil
+	})
+
+	ask := func() *drivers.CompleteOptions {
+		var res *ai.RouterAgentResult
+		_, err := s.CallTool(t.Context(), ai.RoleUser, ai.RouterAgentName, &res, ai.RouterAgentArgs{
+			Prompt: "What is the total revenue?",
+			Agent:  ai.AnalystAgentName,
+		})
+		require.NoError(t, err)
+		return llm.calls[len(llm.calls)-1]
+	}
+
+	// Without a choice, the AI connector's defaults apply.
+	last := ask()
+	require.Empty(t, last.Model)
+	require.Empty(t, last.Effort)
+
+	// With a choice, the analyst loop passes it to the LLM.
+	s.UpdateModelChoice("claude-opus-5-5", "max")
+	last = ask()
+	require.Equal(t, "claude-opus-5-5", last.Model)
+	require.Equal(t, "max", last.Effort)
 }

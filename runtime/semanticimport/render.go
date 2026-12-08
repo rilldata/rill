@@ -21,6 +21,10 @@ type Provenance struct {
 	Source string
 	// SHA256 is the hex SHA-256 of the document's bytes.
 	SHA256 string
+	// Model is the name of the document's semantic model that the files are generated from, if set.
+	// It is not written in the header: generated metrics views record it in their metadata,
+	// so that two models of one document can share an output directory without taking each other's files.
+	Model string
 }
 
 // Header returns the first line of a file generated from the document, without the trailing newline.

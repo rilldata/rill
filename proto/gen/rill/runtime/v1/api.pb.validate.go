@@ -921,6 +921,8 @@ func (m *Instance) validate(all bool) error {
 
 	// no validation rules for AiConnector
 
+	// no validation rules for EmailConnector
+
 	if all {
 		switch v := interface{}(m.GetCreatedOn()).(type) {
 		case interface{ ValidateAll() error }:
@@ -6251,6 +6253,684 @@ var _ interface {
 	ErrorName() string
 } = QueryResolverResponseValidationError{}
 
+// Validate checks the field values on NotificationSample with the rules
+// defined in the proto definition for this message. If any rules are
+// violated, the first error encountered is returned, or nil if there are no violations.
+func (m *NotificationSample) Validate() error {
+	return m.validate(false)
+}
+
+// ValidateAll checks the field values on NotificationSample with the rules
+// defined in the proto definition for this message. If any rules are
+// violated, the result is a list of violation errors wrapped in
+// NotificationSampleMultiError, or nil if none found.
+func (m *NotificationSample) ValidateAll() error {
+	return m.validate(true)
+}
+
+func (m *NotificationSample) validate(all bool) error {
+	if m == nil {
+		return nil
+	}
+
+	var errors []error
+
+	if _, ok := _NotificationSample_Kind_NotInLookup[m.GetKind()]; ok {
+		err := NotificationSampleValidationError{
+			field:  "Kind",
+			reason: "value must not be in list [NOTIFICATION_KIND_UNSPECIFIED]",
+		}
+		if !all {
+			return err
+		}
+		errors = append(errors, err)
+	}
+
+	if _, ok := NotificationKind_name[int32(m.GetKind())]; !ok {
+		err := NotificationSampleValidationError{
+			field:  "Kind",
+			reason: "value must be one of the defined enum values",
+		}
+		if !all {
+			return err
+		}
+		errors = append(errors, err)
+	}
+
+	// no validation rules for DisplayName
+
+	// no validation rules for DashboardName
+
+	// no validation rules for ExportFormat
+
+	// no validation rules for Ai
+
+	// no validation rules for TimeZone
+
+	// no validation rules for Attached
+
+	if len(errors) > 0 {
+		return NotificationSampleMultiError(errors)
+	}
+
+	return nil
+}
+
+// NotificationSampleMultiError is an error wrapping multiple validation errors
+// returned by NotificationSample.ValidateAll() if the designated constraints
+// aren't met.
+type NotificationSampleMultiError []error
+
+// Error returns a concatenation of all the error messages it wraps.
+func (m NotificationSampleMultiError) Error() string {
+	var msgs []string
+	for _, err := range m {
+		msgs = append(msgs, err.Error())
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// AllErrors returns a list of validation violation errors.
+func (m NotificationSampleMultiError) AllErrors() []error { return m }
+
+// NotificationSampleValidationError is the validation error returned by
+// NotificationSample.Validate if the designated constraints aren't met.
+type NotificationSampleValidationError struct {
+	field  string
+	reason string
+	cause  error
+	key    bool
+}
+
+// Field function returns field value.
+func (e NotificationSampleValidationError) Field() string { return e.field }
+
+// Reason function returns reason value.
+func (e NotificationSampleValidationError) Reason() string { return e.reason }
+
+// Cause function returns cause value.
+func (e NotificationSampleValidationError) Cause() error { return e.cause }
+
+// Key function returns key value.
+func (e NotificationSampleValidationError) Key() bool { return e.key }
+
+// ErrorName returns error name.
+func (e NotificationSampleValidationError) ErrorName() string {
+	return "NotificationSampleValidationError"
+}
+
+// Error satisfies the builtin error interface
+func (e NotificationSampleValidationError) Error() string {
+	cause := ""
+	if e.cause != nil {
+		cause = fmt.Sprintf(" | caused by: %v", e.cause)
+	}
+
+	key := ""
+	if e.key {
+		key = "key for "
+	}
+
+	return fmt.Sprintf(
+		"invalid %sNotificationSample.%s: %s%s",
+		key,
+		e.field,
+		e.reason,
+		cause)
+}
+
+var _ error = NotificationSampleValidationError{}
+
+var _ interface {
+	Field() string
+	Reason() string
+	Key() bool
+	Cause() error
+	ErrorName() string
+} = NotificationSampleValidationError{}
+
+var _NotificationSample_Kind_NotInLookup = map[NotificationKind]struct{}{
+	0: {},
+}
+
+// Validate checks the field values on RenderNotificationTemplateRequest with
+// the rules defined in the proto definition for this message. If any rules
+// are violated, the first error encountered is returned, or nil if there are
+// no violations.
+func (m *RenderNotificationTemplateRequest) Validate() error {
+	return m.validate(false)
+}
+
+// ValidateAll checks the field values on RenderNotificationTemplateRequest
+// with the rules defined in the proto definition for this message. If any
+// rules are violated, the result is a list of violation errors wrapped in
+// RenderNotificationTemplateRequestMultiError, or nil if none found.
+func (m *RenderNotificationTemplateRequest) ValidateAll() error {
+	return m.validate(true)
+}
+
+func (m *RenderNotificationTemplateRequest) validate(all bool) error {
+	if m == nil {
+		return nil
+	}
+
+	var errors []error
+
+	if !_RenderNotificationTemplateRequest_InstanceId_Pattern.MatchString(m.GetInstanceId()) {
+		err := RenderNotificationTemplateRequestValidationError{
+			field:  "InstanceId",
+			reason: "value does not match regex pattern \"^[_\\\\-a-zA-Z0-9]+$\"",
+		}
+		if !all {
+			return err
+		}
+		errors = append(errors, err)
+	}
+
+	// no validation rules for Template
+
+	if m.GetSample() == nil {
+		err := RenderNotificationTemplateRequestValidationError{
+			field:  "Sample",
+			reason: "value is required",
+		}
+		if !all {
+			return err
+		}
+		errors = append(errors, err)
+	}
+
+	if all {
+		switch v := interface{}(m.GetSample()).(type) {
+		case interface{ ValidateAll() error }:
+			if err := v.ValidateAll(); err != nil {
+				errors = append(errors, RenderNotificationTemplateRequestValidationError{
+					field:  "Sample",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		case interface{ Validate() error }:
+			if err := v.Validate(); err != nil {
+				errors = append(errors, RenderNotificationTemplateRequestValidationError{
+					field:  "Sample",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		}
+	} else if v, ok := interface{}(m.GetSample()).(interface{ Validate() error }); ok {
+		if err := v.Validate(); err != nil {
+			return RenderNotificationTemplateRequestValidationError{
+				field:  "Sample",
+				reason: "embedded message failed validation",
+				cause:  err,
+			}
+		}
+	}
+
+	if len(errors) > 0 {
+		return RenderNotificationTemplateRequestMultiError(errors)
+	}
+
+	return nil
+}
+
+// RenderNotificationTemplateRequestMultiError is an error wrapping multiple
+// validation errors returned by
+// RenderNotificationTemplateRequest.ValidateAll() if the designated
+// constraints aren't met.
+type RenderNotificationTemplateRequestMultiError []error
+
+// Error returns a concatenation of all the error messages it wraps.
+func (m RenderNotificationTemplateRequestMultiError) Error() string {
+	var msgs []string
+	for _, err := range m {
+		msgs = append(msgs, err.Error())
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// AllErrors returns a list of validation violation errors.
+func (m RenderNotificationTemplateRequestMultiError) AllErrors() []error { return m }
+
+// RenderNotificationTemplateRequestValidationError is the validation error
+// returned by RenderNotificationTemplateRequest.Validate if the designated
+// constraints aren't met.
+type RenderNotificationTemplateRequestValidationError struct {
+	field  string
+	reason string
+	cause  error
+	key    bool
+}
+
+// Field function returns field value.
+func (e RenderNotificationTemplateRequestValidationError) Field() string { return e.field }
+
+// Reason function returns reason value.
+func (e RenderNotificationTemplateRequestValidationError) Reason() string { return e.reason }
+
+// Cause function returns cause value.
+func (e RenderNotificationTemplateRequestValidationError) Cause() error { return e.cause }
+
+// Key function returns key value.
+func (e RenderNotificationTemplateRequestValidationError) Key() bool { return e.key }
+
+// ErrorName returns error name.
+func (e RenderNotificationTemplateRequestValidationError) ErrorName() string {
+	return "RenderNotificationTemplateRequestValidationError"
+}
+
+// Error satisfies the builtin error interface
+func (e RenderNotificationTemplateRequestValidationError) Error() string {
+	cause := ""
+	if e.cause != nil {
+		cause = fmt.Sprintf(" | caused by: %v", e.cause)
+	}
+
+	key := ""
+	if e.key {
+		key = "key for "
+	}
+
+	return fmt.Sprintf(
+		"invalid %sRenderNotificationTemplateRequest.%s: %s%s",
+		key,
+		e.field,
+		e.reason,
+		cause)
+}
+
+var _ error = RenderNotificationTemplateRequestValidationError{}
+
+var _ interface {
+	Field() string
+	Reason() string
+	Key() bool
+	Cause() error
+	ErrorName() string
+} = RenderNotificationTemplateRequestValidationError{}
+
+var _RenderNotificationTemplateRequest_InstanceId_Pattern = regexp.MustCompile("^[_\\-a-zA-Z0-9]+$")
+
+// Validate checks the field values on RenderNotificationTemplateResponse with
+// the rules defined in the proto definition for this message. If any rules
+// are violated, the first error encountered is returned, or nil if there are
+// no violations.
+func (m *RenderNotificationTemplateResponse) Validate() error {
+	return m.validate(false)
+}
+
+// ValidateAll checks the field values on RenderNotificationTemplateResponse
+// with the rules defined in the proto definition for this message. If any
+// rules are violated, the result is a list of violation errors wrapped in
+// RenderNotificationTemplateResponseMultiError, or nil if none found.
+func (m *RenderNotificationTemplateResponse) ValidateAll() error {
+	return m.validate(true)
+}
+
+func (m *RenderNotificationTemplateResponse) validate(all bool) error {
+	if m == nil {
+		return nil
+	}
+
+	var errors []error
+
+	// no validation rules for FromName
+
+	// no validation rules for ReplyTo
+
+	// no validation rules for Subject
+
+	// no validation rules for Html
+
+	// no validation rules for Text
+
+	if len(errors) > 0 {
+		return RenderNotificationTemplateResponseMultiError(errors)
+	}
+
+	return nil
+}
+
+// RenderNotificationTemplateResponseMultiError is an error wrapping multiple
+// validation errors returned by
+// RenderNotificationTemplateResponse.ValidateAll() if the designated
+// constraints aren't met.
+type RenderNotificationTemplateResponseMultiError []error
+
+// Error returns a concatenation of all the error messages it wraps.
+func (m RenderNotificationTemplateResponseMultiError) Error() string {
+	var msgs []string
+	for _, err := range m {
+		msgs = append(msgs, err.Error())
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// AllErrors returns a list of validation violation errors.
+func (m RenderNotificationTemplateResponseMultiError) AllErrors() []error { return m }
+
+// RenderNotificationTemplateResponseValidationError is the validation error
+// returned by RenderNotificationTemplateResponse.Validate if the designated
+// constraints aren't met.
+type RenderNotificationTemplateResponseValidationError struct {
+	field  string
+	reason string
+	cause  error
+	key    bool
+}
+
+// Field function returns field value.
+func (e RenderNotificationTemplateResponseValidationError) Field() string { return e.field }
+
+// Reason function returns reason value.
+func (e RenderNotificationTemplateResponseValidationError) Reason() string { return e.reason }
+
+// Cause function returns cause value.
+func (e RenderNotificationTemplateResponseValidationError) Cause() error { return e.cause }
+
+// Key function returns key value.
+func (e RenderNotificationTemplateResponseValidationError) Key() bool { return e.key }
+
+// ErrorName returns error name.
+func (e RenderNotificationTemplateResponseValidationError) ErrorName() string {
+	return "RenderNotificationTemplateResponseValidationError"
+}
+
+// Error satisfies the builtin error interface
+func (e RenderNotificationTemplateResponseValidationError) Error() string {
+	cause := ""
+	if e.cause != nil {
+		cause = fmt.Sprintf(" | caused by: %v", e.cause)
+	}
+
+	key := ""
+	if e.key {
+		key = "key for "
+	}
+
+	return fmt.Sprintf(
+		"invalid %sRenderNotificationTemplateResponse.%s: %s%s",
+		key,
+		e.field,
+		e.reason,
+		cause)
+}
+
+var _ error = RenderNotificationTemplateResponseValidationError{}
+
+var _ interface {
+	Field() string
+	Reason() string
+	Key() bool
+	Cause() error
+	ErrorName() string
+} = RenderNotificationTemplateResponseValidationError{}
+
+// Validate checks the field values on SendTestNotificationRequest with the
+// rules defined in the proto definition for this message. If any rules are
+// violated, the first error encountered is returned, or nil if there are no violations.
+func (m *SendTestNotificationRequest) Validate() error {
+	return m.validate(false)
+}
+
+// ValidateAll checks the field values on SendTestNotificationRequest with the
+// rules defined in the proto definition for this message. If any rules are
+// violated, the result is a list of violation errors wrapped in
+// SendTestNotificationRequestMultiError, or nil if none found.
+func (m *SendTestNotificationRequest) ValidateAll() error {
+	return m.validate(true)
+}
+
+func (m *SendTestNotificationRequest) validate(all bool) error {
+	if m == nil {
+		return nil
+	}
+
+	var errors []error
+
+	if !_SendTestNotificationRequest_InstanceId_Pattern.MatchString(m.GetInstanceId()) {
+		err := SendTestNotificationRequestValidationError{
+			field:  "InstanceId",
+			reason: "value does not match regex pattern \"^[_\\\\-a-zA-Z0-9]+$\"",
+		}
+		if !all {
+			return err
+		}
+		errors = append(errors, err)
+	}
+
+	// no validation rules for Template
+
+	if m.GetSample() == nil {
+		err := SendTestNotificationRequestValidationError{
+			field:  "Sample",
+			reason: "value is required",
+		}
+		if !all {
+			return err
+		}
+		errors = append(errors, err)
+	}
+
+	if all {
+		switch v := interface{}(m.GetSample()).(type) {
+		case interface{ ValidateAll() error }:
+			if err := v.ValidateAll(); err != nil {
+				errors = append(errors, SendTestNotificationRequestValidationError{
+					field:  "Sample",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		case interface{ Validate() error }:
+			if err := v.Validate(); err != nil {
+				errors = append(errors, SendTestNotificationRequestValidationError{
+					field:  "Sample",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		}
+	} else if v, ok := interface{}(m.GetSample()).(interface{ Validate() error }); ok {
+		if err := v.Validate(); err != nil {
+			return SendTestNotificationRequestValidationError{
+				field:  "Sample",
+				reason: "embedded message failed validation",
+				cause:  err,
+			}
+		}
+	}
+
+	if len(errors) > 0 {
+		return SendTestNotificationRequestMultiError(errors)
+	}
+
+	return nil
+}
+
+// SendTestNotificationRequestMultiError is an error wrapping multiple
+// validation errors returned by SendTestNotificationRequest.ValidateAll() if
+// the designated constraints aren't met.
+type SendTestNotificationRequestMultiError []error
+
+// Error returns a concatenation of all the error messages it wraps.
+func (m SendTestNotificationRequestMultiError) Error() string {
+	var msgs []string
+	for _, err := range m {
+		msgs = append(msgs, err.Error())
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// AllErrors returns a list of validation violation errors.
+func (m SendTestNotificationRequestMultiError) AllErrors() []error { return m }
+
+// SendTestNotificationRequestValidationError is the validation error returned
+// by SendTestNotificationRequest.Validate if the designated constraints
+// aren't met.
+type SendTestNotificationRequestValidationError struct {
+	field  string
+	reason string
+	cause  error
+	key    bool
+}
+
+// Field function returns field value.
+func (e SendTestNotificationRequestValidationError) Field() string { return e.field }
+
+// Reason function returns reason value.
+func (e SendTestNotificationRequestValidationError) Reason() string { return e.reason }
+
+// Cause function returns cause value.
+func (e SendTestNotificationRequestValidationError) Cause() error { return e.cause }
+
+// Key function returns key value.
+func (e SendTestNotificationRequestValidationError) Key() bool { return e.key }
+
+// ErrorName returns error name.
+func (e SendTestNotificationRequestValidationError) ErrorName() string {
+	return "SendTestNotificationRequestValidationError"
+}
+
+// Error satisfies the builtin error interface
+func (e SendTestNotificationRequestValidationError) Error() string {
+	cause := ""
+	if e.cause != nil {
+		cause = fmt.Sprintf(" | caused by: %v", e.cause)
+	}
+
+	key := ""
+	if e.key {
+		key = "key for "
+	}
+
+	return fmt.Sprintf(
+		"invalid %sSendTestNotificationRequest.%s: %s%s",
+		key,
+		e.field,
+		e.reason,
+		cause)
+}
+
+var _ error = SendTestNotificationRequestValidationError{}
+
+var _ interface {
+	Field() string
+	Reason() string
+	Key() bool
+	Cause() error
+	ErrorName() string
+} = SendTestNotificationRequestValidationError{}
+
+var _SendTestNotificationRequest_InstanceId_Pattern = regexp.MustCompile("^[_\\-a-zA-Z0-9]+$")
+
+// Validate checks the field values on SendTestNotificationResponse with the
+// rules defined in the proto definition for this message. If any rules are
+// violated, the first error encountered is returned, or nil if there are no violations.
+func (m *SendTestNotificationResponse) Validate() error {
+	return m.validate(false)
+}
+
+// ValidateAll checks the field values on SendTestNotificationResponse with the
+// rules defined in the proto definition for this message. If any rules are
+// violated, the result is a list of violation errors wrapped in
+// SendTestNotificationResponseMultiError, or nil if none found.
+func (m *SendTestNotificationResponse) ValidateAll() error {
+	return m.validate(true)
+}
+
+func (m *SendTestNotificationResponse) validate(all bool) error {
+	if m == nil {
+		return nil
+	}
+
+	var errors []error
+
+	// no validation rules for ToEmail
+
+	if len(errors) > 0 {
+		return SendTestNotificationResponseMultiError(errors)
+	}
+
+	return nil
+}
+
+// SendTestNotificationResponseMultiError is an error wrapping multiple
+// validation errors returned by SendTestNotificationResponse.ValidateAll() if
+// the designated constraints aren't met.
+type SendTestNotificationResponseMultiError []error
+
+// Error returns a concatenation of all the error messages it wraps.
+func (m SendTestNotificationResponseMultiError) Error() string {
+	var msgs []string
+	for _, err := range m {
+		msgs = append(msgs, err.Error())
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// AllErrors returns a list of validation violation errors.
+func (m SendTestNotificationResponseMultiError) AllErrors() []error { return m }
+
+// SendTestNotificationResponseValidationError is the validation error returned
+// by SendTestNotificationResponse.Validate if the designated constraints
+// aren't met.
+type SendTestNotificationResponseValidationError struct {
+	field  string
+	reason string
+	cause  error
+	key    bool
+}
+
+// Field function returns field value.
+func (e SendTestNotificationResponseValidationError) Field() string { return e.field }
+
+// Reason function returns reason value.
+func (e SendTestNotificationResponseValidationError) Reason() string { return e.reason }
+
+// Cause function returns cause value.
+func (e SendTestNotificationResponseValidationError) Cause() error { return e.cause }
+
+// Key function returns key value.
+func (e SendTestNotificationResponseValidationError) Key() bool { return e.key }
+
+// ErrorName returns error name.
+func (e SendTestNotificationResponseValidationError) ErrorName() string {
+	return "SendTestNotificationResponseValidationError"
+}
+
+// Error satisfies the builtin error interface
+func (e SendTestNotificationResponseValidationError) Error() string {
+	cause := ""
+	if e.cause != nil {
+		cause = fmt.Sprintf(" | caused by: %v", e.cause)
+	}
+
+	key := ""
+	if e.key {
+		key = "key for "
+	}
+
+	return fmt.Sprintf(
+		"invalid %sSendTestNotificationResponse.%s: %s%s",
+		key,
+		e.field,
+		e.reason,
+		cause)
+}
+
+var _ error = SendTestNotificationResponseValidationError{}
+
+var _ interface {
+	Field() string
+	Reason() string
+	Key() bool
+	Cause() error
+	ErrorName() string
+} = SendTestNotificationResponseValidationError{}
+
 // Validate checks the field values on Log with the rules defined in the proto
 // definition for this message. If any rules are violated, the first error
 // encountered is returned, or nil if there are no violations.
@@ -10904,6 +11584,265 @@ var _ interface {
 	ErrorName() string
 } = ListNotifierConnectorsResponseValidationError{}
 
+// Validate checks the field values on SendTestEmailRequest with the rules
+// defined in the proto definition for this message. If any rules are
+// violated, the first error encountered is returned, or nil if there are no violations.
+func (m *SendTestEmailRequest) Validate() error {
+	return m.validate(false)
+}
+
+// ValidateAll checks the field values on SendTestEmailRequest with the rules
+// defined in the proto definition for this message. If any rules are
+// violated, the result is a list of violation errors wrapped in
+// SendTestEmailRequestMultiError, or nil if none found.
+func (m *SendTestEmailRequest) ValidateAll() error {
+	return m.validate(true)
+}
+
+func (m *SendTestEmailRequest) validate(all bool) error {
+	if m == nil {
+		return nil
+	}
+
+	var errors []error
+
+	// no validation rules for InstanceId
+
+	// no validation rules for Connector
+
+	if all {
+		switch v := interface{}(m.GetProperties()).(type) {
+		case interface{ ValidateAll() error }:
+			if err := v.ValidateAll(); err != nil {
+				errors = append(errors, SendTestEmailRequestValidationError{
+					field:  "Properties",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		case interface{ Validate() error }:
+			if err := v.Validate(); err != nil {
+				errors = append(errors, SendTestEmailRequestValidationError{
+					field:  "Properties",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		}
+	} else if v, ok := interface{}(m.GetProperties()).(interface{ Validate() error }); ok {
+		if err := v.Validate(); err != nil {
+			return SendTestEmailRequestValidationError{
+				field:  "Properties",
+				reason: "embedded message failed validation",
+				cause:  err,
+			}
+		}
+	}
+
+	// no validation rules for To
+
+	if len(errors) > 0 {
+		return SendTestEmailRequestMultiError(errors)
+	}
+
+	return nil
+}
+
+// SendTestEmailRequestMultiError is an error wrapping multiple validation
+// errors returned by SendTestEmailRequest.ValidateAll() if the designated
+// constraints aren't met.
+type SendTestEmailRequestMultiError []error
+
+// Error returns a concatenation of all the error messages it wraps.
+func (m SendTestEmailRequestMultiError) Error() string {
+	var msgs []string
+	for _, err := range m {
+		msgs = append(msgs, err.Error())
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// AllErrors returns a list of validation violation errors.
+func (m SendTestEmailRequestMultiError) AllErrors() []error { return m }
+
+// SendTestEmailRequestValidationError is the validation error returned by
+// SendTestEmailRequest.Validate if the designated constraints aren't met.
+type SendTestEmailRequestValidationError struct {
+	field  string
+	reason string
+	cause  error
+	key    bool
+}
+
+// Field function returns field value.
+func (e SendTestEmailRequestValidationError) Field() string { return e.field }
+
+// Reason function returns reason value.
+func (e SendTestEmailRequestValidationError) Reason() string { return e.reason }
+
+// Cause function returns cause value.
+func (e SendTestEmailRequestValidationError) Cause() error { return e.cause }
+
+// Key function returns key value.
+func (e SendTestEmailRequestValidationError) Key() bool { return e.key }
+
+// ErrorName returns error name.
+func (e SendTestEmailRequestValidationError) ErrorName() string {
+	return "SendTestEmailRequestValidationError"
+}
+
+// Error satisfies the builtin error interface
+func (e SendTestEmailRequestValidationError) Error() string {
+	cause := ""
+	if e.cause != nil {
+		cause = fmt.Sprintf(" | caused by: %v", e.cause)
+	}
+
+	key := ""
+	if e.key {
+		key = "key for "
+	}
+
+	return fmt.Sprintf(
+		"invalid %sSendTestEmailRequest.%s: %s%s",
+		key,
+		e.field,
+		e.reason,
+		cause)
+}
+
+var _ error = SendTestEmailRequestValidationError{}
+
+var _ interface {
+	Field() string
+	Reason() string
+	Key() bool
+	Cause() error
+	ErrorName() string
+} = SendTestEmailRequestValidationError{}
+
+// Validate checks the field values on SendTestEmailResponse with the rules
+// defined in the proto definition for this message. If any rules are
+// violated, the first error encountered is returned, or nil if there are no violations.
+func (m *SendTestEmailResponse) Validate() error {
+	return m.validate(false)
+}
+
+// ValidateAll checks the field values on SendTestEmailResponse with the rules
+// defined in the proto definition for this message. If any rules are
+// violated, the result is a list of violation errors wrapped in
+// SendTestEmailResponseMultiError, or nil if none found.
+func (m *SendTestEmailResponse) ValidateAll() error {
+	return m.validate(true)
+}
+
+func (m *SendTestEmailResponse) validate(all bool) error {
+	if m == nil {
+		return nil
+	}
+
+	var errors []error
+
+	// no validation rules for Accepted
+
+	// no validation rules for Host
+
+	// no validation rules for LatencyMs
+
+	// no validation rules for FailedStep
+
+	// no validation rules for ErrorMessage
+
+	// no validation rules for FromDomain
+
+	// no validation rules for DmarcDomain
+
+	// no validation rules for DmarcRecord
+
+	// no validation rules for DmarcPolicy
+
+	// no validation rules for DmarcErrorMessage
+
+	if len(errors) > 0 {
+		return SendTestEmailResponseMultiError(errors)
+	}
+
+	return nil
+}
+
+// SendTestEmailResponseMultiError is an error wrapping multiple validation
+// errors returned by SendTestEmailResponse.ValidateAll() if the designated
+// constraints aren't met.
+type SendTestEmailResponseMultiError []error
+
+// Error returns a concatenation of all the error messages it wraps.
+func (m SendTestEmailResponseMultiError) Error() string {
+	var msgs []string
+	for _, err := range m {
+		msgs = append(msgs, err.Error())
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// AllErrors returns a list of validation violation errors.
+func (m SendTestEmailResponseMultiError) AllErrors() []error { return m }
+
+// SendTestEmailResponseValidationError is the validation error returned by
+// SendTestEmailResponse.Validate if the designated constraints aren't met.
+type SendTestEmailResponseValidationError struct {
+	field  string
+	reason string
+	cause  error
+	key    bool
+}
+
+// Field function returns field value.
+func (e SendTestEmailResponseValidationError) Field() string { return e.field }
+
+// Reason function returns reason value.
+func (e SendTestEmailResponseValidationError) Reason() string { return e.reason }
+
+// Cause function returns cause value.
+func (e SendTestEmailResponseValidationError) Cause() error { return e.cause }
+
+// Key function returns key value.
+func (e SendTestEmailResponseValidationError) Key() bool { return e.key }
+
+// ErrorName returns error name.
+func (e SendTestEmailResponseValidationError) ErrorName() string {
+	return "SendTestEmailResponseValidationError"
+}
+
+// Error satisfies the builtin error interface
+func (e SendTestEmailResponseValidationError) Error() string {
+	cause := ""
+	if e.cause != nil {
+		cause = fmt.Sprintf(" | caused by: %v", e.cause)
+	}
+
+	key := ""
+	if e.key {
+		key = "key for "
+	}
+
+	return fmt.Sprintf(
+		"invalid %sSendTestEmailResponse.%s: %s%s",
+		key,
+		e.field,
+		e.reason,
+		cause)
+}
+
+var _ error = SendTestEmailResponseValidationError{}
+
+var _ interface {
+	Field() string
+	Reason() string
+	Key() bool
+	Cause() error
+	ErrorName() string
+} = SendTestEmailResponseValidationError{}
+
 // Validate checks the field values on Conversation with the rules defined in
 // the proto definition for this message. If any rules are violated, the first
 // error encountered is returned, or nil if there are no violations.
@@ -10933,6 +11872,10 @@ func (m *Conversation) validate(all bool) error {
 	// no validation rules for Title
 
 	// no validation rules for UserAgent
+
+	// no validation rules for Model
+
+	// no validation rules for Effort
 
 	if all {
 		switch v := interface{}(m.GetCreatedOn()).(type) {
@@ -13459,6 +14402,352 @@ var _ interface {
 	ErrorName() string
 } = ListToolsResponseValidationError{}
 
+// Validate checks the field values on ListAIModelsRequest with the rules
+// defined in the proto definition for this message. If any rules are
+// violated, the first error encountered is returned, or nil if there are no violations.
+func (m *ListAIModelsRequest) Validate() error {
+	return m.validate(false)
+}
+
+// ValidateAll checks the field values on ListAIModelsRequest with the rules
+// defined in the proto definition for this message. If any rules are
+// violated, the result is a list of violation errors wrapped in
+// ListAIModelsRequestMultiError, or nil if none found.
+func (m *ListAIModelsRequest) ValidateAll() error {
+	return m.validate(true)
+}
+
+func (m *ListAIModelsRequest) validate(all bool) error {
+	if m == nil {
+		return nil
+	}
+
+	var errors []error
+
+	// no validation rules for InstanceId
+
+	if len(errors) > 0 {
+		return ListAIModelsRequestMultiError(errors)
+	}
+
+	return nil
+}
+
+// ListAIModelsRequestMultiError is an error wrapping multiple validation
+// errors returned by ListAIModelsRequest.ValidateAll() if the designated
+// constraints aren't met.
+type ListAIModelsRequestMultiError []error
+
+// Error returns a concatenation of all the error messages it wraps.
+func (m ListAIModelsRequestMultiError) Error() string {
+	var msgs []string
+	for _, err := range m {
+		msgs = append(msgs, err.Error())
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// AllErrors returns a list of validation violation errors.
+func (m ListAIModelsRequestMultiError) AllErrors() []error { return m }
+
+// ListAIModelsRequestValidationError is the validation error returned by
+// ListAIModelsRequest.Validate if the designated constraints aren't met.
+type ListAIModelsRequestValidationError struct {
+	field  string
+	reason string
+	cause  error
+	key    bool
+}
+
+// Field function returns field value.
+func (e ListAIModelsRequestValidationError) Field() string { return e.field }
+
+// Reason function returns reason value.
+func (e ListAIModelsRequestValidationError) Reason() string { return e.reason }
+
+// Cause function returns cause value.
+func (e ListAIModelsRequestValidationError) Cause() error { return e.cause }
+
+// Key function returns key value.
+func (e ListAIModelsRequestValidationError) Key() bool { return e.key }
+
+// ErrorName returns error name.
+func (e ListAIModelsRequestValidationError) ErrorName() string {
+	return "ListAIModelsRequestValidationError"
+}
+
+// Error satisfies the builtin error interface
+func (e ListAIModelsRequestValidationError) Error() string {
+	cause := ""
+	if e.cause != nil {
+		cause = fmt.Sprintf(" | caused by: %v", e.cause)
+	}
+
+	key := ""
+	if e.key {
+		key = "key for "
+	}
+
+	return fmt.Sprintf(
+		"invalid %sListAIModelsRequest.%s: %s%s",
+		key,
+		e.field,
+		e.reason,
+		cause)
+}
+
+var _ error = ListAIModelsRequestValidationError{}
+
+var _ interface {
+	Field() string
+	Reason() string
+	Key() bool
+	Cause() error
+	ErrorName() string
+} = ListAIModelsRequestValidationError{}
+
+// Validate checks the field values on ListAIModelsResponse with the rules
+// defined in the proto definition for this message. If any rules are
+// violated, the first error encountered is returned, or nil if there are no violations.
+func (m *ListAIModelsResponse) Validate() error {
+	return m.validate(false)
+}
+
+// ValidateAll checks the field values on ListAIModelsResponse with the rules
+// defined in the proto definition for this message. If any rules are
+// violated, the result is a list of violation errors wrapped in
+// ListAIModelsResponseMultiError, or nil if none found.
+func (m *ListAIModelsResponse) ValidateAll() error {
+	return m.validate(true)
+}
+
+func (m *ListAIModelsResponse) validate(all bool) error {
+	if m == nil {
+		return nil
+	}
+
+	var errors []error
+
+	for idx, item := range m.GetModels() {
+		_, _ = idx, item
+
+		if all {
+			switch v := interface{}(item).(type) {
+			case interface{ ValidateAll() error }:
+				if err := v.ValidateAll(); err != nil {
+					errors = append(errors, ListAIModelsResponseValidationError{
+						field:  fmt.Sprintf("Models[%v]", idx),
+						reason: "embedded message failed validation",
+						cause:  err,
+					})
+				}
+			case interface{ Validate() error }:
+				if err := v.Validate(); err != nil {
+					errors = append(errors, ListAIModelsResponseValidationError{
+						field:  fmt.Sprintf("Models[%v]", idx),
+						reason: "embedded message failed validation",
+						cause:  err,
+					})
+				}
+			}
+		} else if v, ok := interface{}(item).(interface{ Validate() error }); ok {
+			if err := v.Validate(); err != nil {
+				return ListAIModelsResponseValidationError{
+					field:  fmt.Sprintf("Models[%v]", idx),
+					reason: "embedded message failed validation",
+					cause:  err,
+				}
+			}
+		}
+
+	}
+
+	// no validation rules for DefaultModel
+
+	if len(errors) > 0 {
+		return ListAIModelsResponseMultiError(errors)
+	}
+
+	return nil
+}
+
+// ListAIModelsResponseMultiError is an error wrapping multiple validation
+// errors returned by ListAIModelsResponse.ValidateAll() if the designated
+// constraints aren't met.
+type ListAIModelsResponseMultiError []error
+
+// Error returns a concatenation of all the error messages it wraps.
+func (m ListAIModelsResponseMultiError) Error() string {
+	var msgs []string
+	for _, err := range m {
+		msgs = append(msgs, err.Error())
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// AllErrors returns a list of validation violation errors.
+func (m ListAIModelsResponseMultiError) AllErrors() []error { return m }
+
+// ListAIModelsResponseValidationError is the validation error returned by
+// ListAIModelsResponse.Validate if the designated constraints aren't met.
+type ListAIModelsResponseValidationError struct {
+	field  string
+	reason string
+	cause  error
+	key    bool
+}
+
+// Field function returns field value.
+func (e ListAIModelsResponseValidationError) Field() string { return e.field }
+
+// Reason function returns reason value.
+func (e ListAIModelsResponseValidationError) Reason() string { return e.reason }
+
+// Cause function returns cause value.
+func (e ListAIModelsResponseValidationError) Cause() error { return e.cause }
+
+// Key function returns key value.
+func (e ListAIModelsResponseValidationError) Key() bool { return e.key }
+
+// ErrorName returns error name.
+func (e ListAIModelsResponseValidationError) ErrorName() string {
+	return "ListAIModelsResponseValidationError"
+}
+
+// Error satisfies the builtin error interface
+func (e ListAIModelsResponseValidationError) Error() string {
+	cause := ""
+	if e.cause != nil {
+		cause = fmt.Sprintf(" | caused by: %v", e.cause)
+	}
+
+	key := ""
+	if e.key {
+		key = "key for "
+	}
+
+	return fmt.Sprintf(
+		"invalid %sListAIModelsResponse.%s: %s%s",
+		key,
+		e.field,
+		e.reason,
+		cause)
+}
+
+var _ error = ListAIModelsResponseValidationError{}
+
+var _ interface {
+	Field() string
+	Reason() string
+	Key() bool
+	Cause() error
+	ErrorName() string
+} = ListAIModelsResponseValidationError{}
+
+// Validate checks the field values on AIModel with the rules defined in the
+// proto definition for this message. If any rules are violated, the first
+// error encountered is returned, or nil if there are no violations.
+func (m *AIModel) Validate() error {
+	return m.validate(false)
+}
+
+// ValidateAll checks the field values on AIModel with the rules defined in the
+// proto definition for this message. If any rules are violated, the result is
+// a list of violation errors wrapped in AIModelMultiError, or nil if none found.
+func (m *AIModel) ValidateAll() error {
+	return m.validate(true)
+}
+
+func (m *AIModel) validate(all bool) error {
+	if m == nil {
+		return nil
+	}
+
+	var errors []error
+
+	// no validation rules for Id
+
+	// no validation rules for DisplayName
+
+	// no validation rules for DefaultEffort
+
+	if len(errors) > 0 {
+		return AIModelMultiError(errors)
+	}
+
+	return nil
+}
+
+// AIModelMultiError is an error wrapping multiple validation errors returned
+// by AIModel.ValidateAll() if the designated constraints aren't met.
+type AIModelMultiError []error
+
+// Error returns a concatenation of all the error messages it wraps.
+func (m AIModelMultiError) Error() string {
+	var msgs []string
+	for _, err := range m {
+		msgs = append(msgs, err.Error())
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// AllErrors returns a list of validation violation errors.
+func (m AIModelMultiError) AllErrors() []error { return m }
+
+// AIModelValidationError is the validation error returned by AIModel.Validate
+// if the designated constraints aren't met.
+type AIModelValidationError struct {
+	field  string
+	reason string
+	cause  error
+	key    bool
+}
+
+// Field function returns field value.
+func (e AIModelValidationError) Field() string { return e.field }
+
+// Reason function returns reason value.
+func (e AIModelValidationError) Reason() string { return e.reason }
+
+// Cause function returns cause value.
+func (e AIModelValidationError) Cause() error { return e.cause }
+
+// Key function returns key value.
+func (e AIModelValidationError) Key() bool { return e.key }
+
+// ErrorName returns error name.
+func (e AIModelValidationError) ErrorName() string { return "AIModelValidationError" }
+
+// Error satisfies the builtin error interface
+func (e AIModelValidationError) Error() string {
+	cause := ""
+	if e.cause != nil {
+		cause = fmt.Sprintf(" | caused by: %v", e.cause)
+	}
+
+	key := ""
+	if e.key {
+		key = "key for "
+	}
+
+	return fmt.Sprintf(
+		"invalid %sAIModel.%s: %s%s",
+		key,
+		e.field,
+		e.reason,
+		cause)
+}
+
+var _ error = AIModelValidationError{}
+
+var _ interface {
+	Field() string
+	Reason() string
+	Key() bool
+	Cause() error
+	ErrorName() string
+} = AIModelValidationError{}
+
 // Validate checks the field values on ListMCPServersRequest with the rules
 // defined in the proto definition for this message. If any rules are
 // violated, the first error encountered is returned, or nil if there are no violations.
@@ -14228,6 +15517,10 @@ func (m *CompleteRequest) validate(all bool) error {
 
 	}
 
+	// no validation rules for Model
+
+	// no validation rules for Effort
+
 	if len(errors) > 0 {
 		return CompleteRequestMultiError(errors)
 	}
@@ -14624,6 +15917,10 @@ func (m *CompleteStreamingRequest) validate(all bool) error {
 		}
 
 	}
+
+	// no validation rules for Model
+
+	// no validation rules for Effort
 
 	if len(errors) > 0 {
 		return CompleteStreamingRequestMultiError(errors)

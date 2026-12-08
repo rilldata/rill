@@ -16,6 +16,10 @@ datasets:
           smallest_time_grain: hour
           first_day_of_week: 1
           default_measures: [event_count]
+          cache:
+            enabled: true
+            key_ttl: 10m
+            key_sql: SELECT max(updated_at) FROM audit.secrets
           annotations:
             - name: releases
               model: releases
@@ -92,3 +96,13 @@ datasets:
               expression: uniqExact(user_id)
             - dialect: DUCKDB
               expression: COUNT(DISTINCT user_id)
+# A model-scoped metric on the dataset that the RILL extension puts on ClickHouse uses its ClickHouse expression,
+# although the import's default dialect is DuckDB.
+metrics:
+  - name: distinct_users
+    expression:
+      nonportable_dialects:
+        - dialect: DUCKDB
+          expression: COUNT(DISTINCT events.user_id)
+        - dialect: CLICKHOUSE
+          expression: uniqExact(events.user_id)

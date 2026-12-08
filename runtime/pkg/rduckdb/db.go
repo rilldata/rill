@@ -211,6 +211,7 @@ func NewDB(ctx context.Context, opts *DBOptions) (DB, error) {
 	if err != nil {
 		return nil, fmt.Errorf("unable to create local path: %w", err)
 	}
+	start := time.Now()
 
 	// migrate db from old storage structure to new
 	err = db.migrateDB()
@@ -260,6 +261,26 @@ func NewDB(ctx context.Context, opts *DBOptions) (DB, error) {
 		return nil
 	})
 
+	// Large WALs left by an unclean shutdown are replayed on open, which can be slow.
+	// Matches file names instead of using filepath.Glob since table names may contain glob metacharacters.
+	dbPaths := []string{filepath.Join(db.localPath, "main.db")}
+	for _, t := range tables {
+		if t.Type != "VIEW" {
+			dbPaths = append(dbPaths, db.localDBPath(t.Name, t.Version))
+		}
+	}
+	for _, dbPath := range dbPaths {
+		entries, _ := os.ReadDir(filepath.Dir(dbPath))
+		for _, e := range entries {
+			if !strings.HasPrefix(e.Name(), filepath.Base(dbPath)+".wal") {
+				continue
+			}
+			if fi, err := e.Info(); err == nil {
+				db.logger.Info("found WAL file on open", zap.String("path", filepath.Join(filepath.Dir(dbPath), e.Name())), zap.Int64("size_bytes", fi.Size()), observability.ZapCtx(ctx))
+			}
+		}
+	}
+
 	// catalog
 	db.catalog = newCatalog(
 		func(name, version string) {
@@ -282,7 +303,15 @@ func NewDB(ctx context.Context, opts *DBOptions) (DB, error) {
 		opts.Logger,
 	)
 
+	openStart := time.Now()
 	db.dbHandle, err = db.openDBAndAttach(ctx, filepath.Join(db.localPath, "main.db"), "", nil, true)
+	db.logger.Info("db open finished",
+		zap.Int("tables", len(tables)),
+		zap.Duration("prepare_duration", openStart.Sub(start)),
+		zap.Duration("open_duration", time.Since(openStart)),
+		zap.Error(err),
+		observability.ZapCtx(ctx),
+	)
 	if err != nil {
 		if strings.Contains(err.Error(), "Symbol not found") {
 			fmt.Printf("Your version of macOS is not supported. Please upgrade to the latest major release of macOS. See this link for details: https://support.apple.com/en-in/macos/upgrade")
@@ -890,6 +919,8 @@ func (d *db) acquireWriteConn(ctx context.Context, dsn, table string, initQuerie
 		if err != nil {
 			return err
 		}
+		// Checkpoint explicitly: a failed checkpoint on close is silent and leaves a WAL that every read-only attach replays.
+		_, err = conn.ExecContext(ctx, "CHECKPOINT")
 		return err
 	}
 	return conn, release, nil
@@ -1054,7 +1085,11 @@ func (d *db) attachTables(ctx context.Context, conn *sqlx.Conn, tables []*tableM
 			continue
 		}
 		safeDBName := safeSQLName(dbName(table.Name, table.Version))
+		attachStart := time.Now()
 		_, err := conn.ExecContext(ctx, fmt.Sprintf("ATTACH IF NOT EXISTS %s AS %s (READ_ONLY)", safeSQLString(d.localDBPath(table.Name, table.Version)), safeDBName))
+		if time.Since(attachStart) > 10*time.Second {
+			d.logger.Warn("slow table attach", zap.String("table", table.Name), zap.Duration("duration", time.Since(attachStart)), zap.Error(err), observability.ZapCtx(ctx))
+		}
 		if err != nil {
 			return fmt.Errorf("failed to attach table %q: %w", table.Name, err)
 		}
@@ -1448,6 +1483,12 @@ func renameTable(ctx context.Context, dbFile, old, newName string) error {
 	}
 
 	_, err = db.ExecContext(ctx, fmt.Sprintf("ALTER TABLE %s RENAME TO %s", safeSQLName(old), safeSQLName(newName)))
+	if err != nil {
+		return err
+	}
+
+	// See note on CHECKPOINT in acquireWriteConn.
+	_, err = db.ExecContext(ctx, "CHECKPOINT")
 	return err
 }
 

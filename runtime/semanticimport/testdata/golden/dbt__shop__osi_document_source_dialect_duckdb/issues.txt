@@ -12,10 +12,8 @@ info kept FIELD_INLINED datasets[orders].fields[order_total]: dbt exports measur
 info kept MAPPED datasets[orders].fields[ordered_at]: dimension "ordered_at" with column "ordered_at" (expression from DUCKDB)
 info kept MAPPED datasets[orders].fields[region]: dimension "region" with column "region" (expression from DUCKDB)
 info kept MAPPED metrics[average_order_value]: measure "average_order_value" in metrics view "orders" (expression from DUCKDB)
-warning kept UNGUARDED_DIVISION metrics[average_order_value]: the metric divides without NULLIF, as dbt writes ratio metrics; a zero denominator makes the query fail or return infinity on some engines
 warning refused REFERENCE_UNRESOLVED metrics[east_revenue]: the expression references order_id__region, which the model does not define
 info kept MAPPED metrics[food_order_share]: measure "food_order_share" in metrics view "orders" (expression from DUCKDB)
-warning kept UNGUARDED_DIVISION metrics[food_order_share]: the metric divides without NULLIF, as dbt writes ratio metrics; a zero denominator makes the query fail or return infinity on some engines
 info kept MAPPED metrics[food_orders]: measure "food_orders" in metrics view "orders" (expression from DUCKDB)
 warning lost METRIC_UNPLACED metrics[order_count]: the metric references no dataset, and the model has several, so it has no metrics view to belong to
 info kept MAPPED metrics[revenue]: measure "revenue" in metrics view "orders" (expression from DUCKDB)
