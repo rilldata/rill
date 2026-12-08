@@ -25,7 +25,6 @@ Exit codes:
   0  The import is clean.
   1  The document has errors, lost or refused elements whose codes are not in --allow (any warning with --strict),
      conflicts, or, with --check, generated files that differ from the project. Files are still written unless --check is set or there are conflicts.
-  2  Usage errors, such as an unknown flag, a missing document or an unknown connector.
 
 ```
 rill import ossie <file> [flags]

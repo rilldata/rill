@@ -129,7 +129,6 @@ Pass `--format json` to print every issue, the planned file changes and a summar
 | --- | --- |
 | `0` | The import is clean. |
 | `1` | The document has errors; a warning lost or refused an element; a file or a metrics view name conflicts; or, with `--check`, the generated files are out of date. Files are still written unless `--check` is set or something conflicts. |
-| `2` | Usage error, such as an unknown flag, a missing document or an unknown connector. |
 
 Use `--allow` to accept known losses by issue code, and `--strict` to fail on any warning:
 

@@ -39,8 +39,7 @@ Name the document *.ossie.yaml to keep it in the project: the parser skips such 
 Exit codes:
   0  The import is clean.
   1  The document has errors, lost or refused elements whose codes are not in --allow (any warning with --strict),
-     conflicts, or, with --check, generated files that differ from the project. Files are still written unless --check is set or there are conflicts.
-  2  Usage errors, such as an unknown flag, a missing document or an unknown connector.`
+     conflicts, or, with --check, generated files that differ from the project. Files are still written unless --check is set or there are conflicts.`
 
 const ossieExample = `  # Generate metrics views in metrics/ossie/<semantic model>/
   rill import ossie sales.ossie.yaml
@@ -83,7 +82,7 @@ func OssieCmd(ch *cmdutil.Helper) *cobra.Command {
 		Example: ossieExample,
 		Args: func(_ *cobra.Command, args []string) error {
 			if len(args) != 1 {
-				return usageError("expected one Ossie document, got %d arguments", len(args))
+				return fmt.Errorf("expected one Ossie document, got %d arguments", len(args))
 			}
 			return nil
 		},
@@ -91,9 +90,6 @@ func OssieCmd(ch *cmdutil.Helper) *cobra.Command {
 			return runOssie(cmd.Context(), ch, args[0], opts)
 		},
 	}
-	ossieCmd.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
-		return &cmdutil.ExitCodeError{Code: 2, Err: err}
-	})
 
 	flags := ossieCmd.Flags()
 	flags.StringVar(&opts.path, "path", ".", "Project directory")
@@ -142,14 +138,14 @@ func runOssie(ctx context.Context, ch *cmdutil.Helper, file string, opts *ossieO
 	switch policy {
 	case semanticimport.ConflictFail, semanticimport.ConflictReplace, semanticimport.ConflictSkip:
 	default:
-		return usageError("--on-conflict must be fail, replace or skip, not %q", opts.onConflict)
+		return fmt.Errorf("--on-conflict must be fail, replace or skip, not %q", opts.onConflict)
 	}
 	if !prefixRegex.MatchString(opts.prefix) {
-		return usageError("--prefix may only contain letters, digits and underscores")
+		return fmt.Errorf("--prefix may only contain letters, digits and underscores")
 	}
 	sourceDialect := strings.ToUpper(opts.sourceDialect)
 	if sourceDialect != "" && !tokenRegex.MatchString(sourceDialect) {
-		return usageError("--source-dialect must be a dialect token such as SNOWFLAKE, not %q", opts.sourceDialect)
+		return fmt.Errorf("--source-dialect must be a dialect token such as SNOWFLAKE, not %q", opts.sourceDialect)
 	}
 	allow := make(map[ossie.Code]bool)
 	for _, code := range opts.allow {
@@ -158,38 +154,38 @@ func runOssie(ctx context.Context, ch *cmdutil.Helper, file string, opts *ossieO
 			continue
 		}
 		if !tokenRegex.MatchString(code) {
-			return usageError("--allow takes issue codes such as RELATIONSHIP_NOT_APPLIED, not %q", code)
+			return fmt.Errorf("--allow takes issue codes such as RELATIONSHIP_NOT_APPLIED, not %q", code)
 		}
 		allow[ossie.Code(code)] = true
 	}
 	if ch.Printer.Format != printer.FormatHuman && ch.Printer.Format != printer.FormatJSON {
-		return usageError("--format %s is not supported; use human or json", ch.Printer.Format)
+		return fmt.Errorf("--format %s is not supported; use human or json", ch.Printer.Format)
 	}
 
 	projectDir, err := filepath.Abs(opts.path)
 	if err != nil {
-		return usageError("invalid --path: %w", err)
+		return fmt.Errorf("invalid --path: %w", err)
 	}
 	if !cmdutil.HasRillProject(projectDir) {
-		return usageError("%s is not a Rill project (it has no rill.yaml); pass the project directory with --path", opts.path)
+		return fmt.Errorf("%s is not a Rill project (it has no rill.yaml); pass the project directory with --path", opts.path)
 	}
 
 	// Read the document. Its path relative to the project is recorded in every generated file.
 	absFile, err := filepath.Abs(file)
 	if err != nil {
-		return usageError("invalid document path: %w", err)
+		return fmt.Errorf("invalid document path: %w", err)
 	}
 	data, err := readDocument(absFile)
 	if err != nil {
-		return usageError("%w", err)
+		return err
 	}
 	source, err := filepath.Rel(projectDir, absFile)
 	if err != nil {
-		return usageError("invalid document path: %w", err)
+		return fmt.Errorf("invalid document path: %w", err)
 	}
 	source = filepath.ToSlash(source)
 	if strings.ContainsAny(source, "\r\n") || strings.Contains(source, "{{") {
-		return usageError("the document's path may not contain line breaks or {{")
+		return fmt.Errorf("the document's path may not contain line breaks or {{")
 	}
 
 	// Parse the project offline: its connectors decide the target dialect, and its metrics views hold names the import may not reuse.
@@ -210,7 +206,7 @@ func runOssie(ctx context.Context, ch *cmdutil.Helper, file string, opts *ossieO
 	}
 	driver, ok := resolveDriver(target)
 	if !ok && opts.connector != "" {
-		return usageError("unknown connector %q: define it in the project or pass a driver name such as duckdb or snowflake", opts.connector)
+		return fmt.Errorf("unknown connector %q: define it in the project or pass a driver name such as duckdb or snowflake", opts.connector)
 	}
 
 	sum := sha256.Sum256(data)
@@ -351,7 +347,7 @@ func runOssie(ctx context.Context, ch *cmdutil.Helper, file string, opts *ossieO
 		printOssieReport(ch, rep, out, opts, allow)
 	}
 	if rep.Failed {
-		return &cmdutil.ExitCodeError{Code: 1, Err: errors.New(strings.Join(reasons, "; "))}
+		return errors.New(strings.Join(reasons, "; "))
 	}
 	return nil
 }
@@ -415,7 +411,7 @@ func outputDir(projectDir, out, model string) (string, error) {
 	}
 	rel, err := filepath.Rel(projectDir, filepath.Clean(abs))
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return "", usageError("--out must be a directory inside the project")
+		return "", fmt.Errorf("--out must be a directory inside the project")
 	}
 	return filepath.ToSlash(rel), nil
 }
@@ -498,10 +494,6 @@ func printOssieReport(ch *cmdutil.Helper, rep *ossieReport, out string, opts *os
 	if !rep.Failed {
 		ch.PrintfSuccess("Import is clean.\n")
 	}
-}
-
-func usageError(format string, args ...any) error {
-	return &cmdutil.ExitCodeError{Code: 2, Err: fmt.Errorf(format, args...)}
 }
 
 func plural(n int, one, many string) string {

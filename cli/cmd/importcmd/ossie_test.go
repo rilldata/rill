@@ -186,19 +186,23 @@ func TestImportOssieUsageErrors(t *testing.T) {
 	doc := filepath.Join(project, "shop.ossie.yaml")
 	require.NoError(t, os.WriteFile(doc, []byte(shopDocument), 0o644))
 
-	for _, args := range [][]string{
-		{"import", "ossie", "--path", project},
-		{"import", "ossie", doc, "--path", project, "--bogus"},
-		{"import", "ossie", doc, "--path", project, "--on-conflict", "overwrite"},
-		{"import", "ossie", doc, "--path", project, "--prefix", "a-b"},
-		{"import", "ossie", doc, "--path", project, "--out", "../elsewhere"},
-		{"import", "ossie", doc, "--path", project, "--connector", "nope"},
-		{"import", "ossie", doc, "--path", project, "--allow", "not a code"},
-		{"import", "ossie", filepath.Join(project, "missing.ossie.yaml"), "--path", project},
-		{"import", "ossie", doc, "--path", t.TempDir()},
+	for _, tt := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--path", project}, "expected one Ossie document, got 0 arguments"},
+		{[]string{doc, "--path", project, "--bogus"}, "unknown flag: --bogus"},
+		{[]string{doc, "--path", project, "--on-conflict", "overwrite"}, "--on-conflict must be fail, replace or skip"},
+		{[]string{doc, "--path", project, "--prefix", "a-b"}, "--prefix may only contain letters, digits and underscores"},
+		{[]string{doc, "--path", project, "--out", "../elsewhere"}, "--out must be a directory inside the project"},
+		{[]string{doc, "--path", project, "--connector", "nope"}, `unknown connector "nope"`},
+		{[]string{doc, "--path", project, "--allow", "not a code"}, "--allow takes issue codes"},
+		{[]string{filepath.Join(project, "missing.ossie.yaml"), "--path", project}, "missing.ossie.yaml"},
+		{[]string{doc, "--path", t.TempDir()}, "is not a Rill project"},
 	} {
-		code, out := run(args...)
-		require.Equal(t, 2, code, "%v: %s", args[3:], out)
+		code, out := run(append([]string{"import", "ossie"}, tt.args...)...)
+		require.Equal(t, 1, code, "%v: %s", tt.args, out)
+		require.Contains(t, out, tt.want, tt.args)
 	}
 	require.NoDirExists(t, filepath.Join(project, "metrics"))
 	data, err := os.ReadFile(doc)

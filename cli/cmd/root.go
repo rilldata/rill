@@ -2,7 +2,6 @@ package cmd
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -217,11 +216,5 @@ func HandleExecuteError(ch *cmdutil.Helper, err error) int {
 		}
 	}
 
-	// Commands can choose the exit code, for example to tell usage errors from failures.
-	// Only their own error type counts: errors from subprocesses also have exit codes, which are not the CLI's.
-	var exitErr *cmdutil.ExitCodeError
-	if errors.As(err, &exitErr) {
-		return exitErr.Code
-	}
 	return 1
 }
