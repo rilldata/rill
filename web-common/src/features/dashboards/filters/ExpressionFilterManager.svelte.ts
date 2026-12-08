@@ -221,8 +221,8 @@ export class ExpressionFilterManager implements UrlParamsStore {
   }
 
   /**
-   * A url or bookmark can hold several values for a single-select filter, so the params are
-   * narrowed the way the chip narrows its value. See `narrowSingleSelectFilters`.
+   * A url or bookmark can hold several values for a single-select filter, or exclude them, so the
+   * params are narrowed the way the chip narrows its value. See `narrowSingleSelectFilters`.
    * A filter that only becomes single-select once the config loads is narrowed by `enforceSingleSelectFilters`.
    */
   private narrowSingleSelectParams(urlParams: URLSearchParams) {

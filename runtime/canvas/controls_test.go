@@ -52,6 +52,9 @@ func TestValidateControls(t *testing.T) {
 	filter := func(dimension string) *runtimev1.CanvasControl {
 		return &runtimev1.CanvasControl{Kind: ControlKindFilter, Target: dimension, Name: dimension}
 	}
+	excludeFilter := func(dimension string) *runtimev1.CanvasControl {
+		return &runtimev1.CanvasControl{Kind: ControlKindFilter, Target: dimension, Name: dimension, Multiple: true, Exclude: true, Default: []string{"Unknown"}}
+	}
 
 	for _, tt := range []struct {
 		name      string
@@ -78,6 +81,9 @@ func TestValidateControls(t *testing.T) {
 		{name: "filter", component: "chart", control: filter("country")},
 		{name: "filter on a dimension of another metrics view", component: "chart", control: filter("team")},
 		{name: "filter on a missing dimension", component: "chart", control: filter("region"), err: `control "region" filters on "region", which is not a dimension of any metrics view of the canvas`},
+		{name: "filter excluding its defaults", component: "chart", control: excludeFilter("device")},
+		{name: "filter on a single-select dimension", component: "chart", control: &runtimev1.CanvasControl{Kind: ControlKindFilter, Target: "country", Name: "country", Multiple: true, Default: []string{"US", "CA"}}},
+		{name: "filter excluding its defaults on a single-select dimension", component: "chart", control: excludeFilter("country"), err: `control "country" excludes its default values, but "country" is listed under ` + "`filters.single_select`"},
 		{name: "ignored control", component: "chart", ignore: []string{"time_grain"}},
 		{name: "ignored control that doesn't exist", component: "chart", ignore: []string{"time_grian"}},
 	} {
@@ -87,7 +93,7 @@ func TestValidateControls(t *testing.T) {
 			if tt.control != nil {
 				item.Controls = []*runtimev1.CanvasControl{tt.control}
 			}
-			spec := &runtimev1.CanvasSpec{Rows: []*runtimev1.CanvasRow{{Container: &runtimev1.CanvasContainer{
+			spec := &runtimev1.CanvasSpec{SingleSelectFilters: []string{"country"}, Rows: []*runtimev1.CanvasRow{{Container: &runtimev1.CanvasContainer{
 				Name:     "section",
 				Controls: []*runtimev1.CanvasControl{{Kind: ControlKindTimeGrain, Name: "time_grain", Options: []string{"day"}}},
 				Rows:     []*runtimev1.CanvasRow{{Items: []*runtimev1.CanvasItem{item}}},
