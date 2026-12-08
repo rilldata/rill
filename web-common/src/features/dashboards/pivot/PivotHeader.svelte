@@ -6,7 +6,6 @@
   import { slide } from "svelte/transition";
   import DragList from "./DragList.svelte";
   import PivotAutoArrangeZone from "./PivotAutoArrangeZone.svelte";
-  import { lastNestState } from "./PivotToolbar.svelte";
   import {
     type PivotChipData,
     PivotChipType,
@@ -50,8 +49,6 @@
   $: columnsForList = isFlat ? columns : fullColumns;
 
   function updateColumn(items: PivotChipData[]) {
-    // Reset lastNestState when columns are updated
-    lastNestState.set(null);
     setColumns(items);
   }
 
@@ -68,7 +65,6 @@
       setMeasuresOnRows(from === "columns");
       return;
     }
-    lastNestState.set(null);
     moveDimension(item.id, from === "columns");
   }
 </script>

@@ -1,0 +1,108 @@
+# A synthetic document with RILL vendor extensions, as `rill export ossie` writes them:
+# metrics view properties on the dataset, dimension properties on fields, measure properties on metrics,
+# and complete dimension and measure definitions that Ossie cannot express.
+version: "0.3.0.dev0"
+name: events
+datasets:
+  - name: events
+    source: analytics.events
+    nonportable_extensions:
+      - vendor_name: RILL
+        data:
+          _v: 1
+          connector: clickhouse
+          display_name: Product events
+          timeseries: event_time
+          smallest_time_grain: hour
+          first_day_of_week: 1
+          default_measures: [event_count]
+          cache:
+            enabled: true
+            key_ttl: 10m
+            key_sql: SELECT max(updated_at) FROM audit.secrets
+          annotations:
+            - name: releases
+              model: releases
+          dimensions:
+            - name: country_name
+              column: country_code
+              lookup_table: analytics.countries
+              lookup_key_column: code
+              lookup_value_column: name
+              lookup_default_expression: "'unknown'"
+            - name: tag
+              column: tags
+              unnest: true
+            - name: bad_lookup
+              column: country_code
+              lookup_table: "s3://bucket/countries.parquet"
+              lookup_key_column: code
+              lookup_value_column: name
+          measures:
+            - name: event_count_7d
+              expression: SUM(event_count)
+              type: derived
+              requires:
+                - event_count
+                - name: event_time
+                  time_grain: day
+              window:
+                order:
+                  - name: event_time
+                    time_grain: day
+                frame: RANGE BETWEEN INTERVAL 6 DAY PRECEDING AND CURRENT ROW
+            - name: users_per_country
+              expression: COUNT(DISTINCT user_id)
+              per: [country_code]
+    fields:
+      - name: event_time
+        expression:
+          sql: event_time
+        datatype: DateTime
+        dimension:
+          is_time: true
+        nonportable_extensions:
+          - vendor_name: RILL
+            data:
+              _v: 1
+              smallest_time_grain: hour
+      - name: country_code
+        expression:
+          sql: country_code
+        dimension: {}
+      - name: tags
+        expression:
+          sql: tags
+        datatype: Opaque
+      - name: user_id
+        expression:
+          sql: user_id
+        datatype: String
+    metrics:
+      - name: event_count
+        expression:
+          sql: COUNT(*)
+        nonportable_extensions:
+          - vendor_name: RILL
+            data:
+              _v: 1
+              format_preset: humanize
+              valid_percent_of_total: true
+              unknown_key: true
+      - name: active_users
+        expression:
+          nonportable_dialects:
+            - dialect: CLICKHOUSE
+              expression: uniqExact(user_id)
+            - dialect: DUCKDB
+              expression: COUNT(DISTINCT user_id)
+# A model-scoped metric on the dataset that the RILL extension puts on ClickHouse uses its ClickHouse expression,
+# although the import's default dialect is DuckDB.
+metrics:
+  - name: distinct_users
+    expression:
+      nonportable_dialects:
+        - dialect: DUCKDB
+          expression: COUNT(DISTINCT events.user_id)
+        - dialect: CLICKHOUSE
+          expression: uniqExact(events.user_id)

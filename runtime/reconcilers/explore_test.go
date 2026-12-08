@@ -325,7 +325,7 @@ filters:
   single_select: [foo, internal]
 defaults:
   filters: >
-    foo IN ('a', 'b') AND internal = 'c'
+    foo IN ('a') AND internal = 'c'
     AND bar IN (SELECT bar FROM mv1 HAVING x > 1)
     AND bar IN (SELECT bar FROM mv1 HAVING y > 1)
 `,
@@ -359,7 +359,7 @@ defaults:
 	where = metricsview.NewExpressionFromProto(res.GetExplore().State.ValidSpec.DefaultPreset.Where)
 	sql, err := metricsview.ExpressionToSQL(where)
 	require.NoError(t, err)
-	require.Equal(t, `(((foo IN ('a', 'b'))) AND (bar IN (SELECT bar FROM metrics_view HAVING x > 1)))`, sql)
+	require.Equal(t, `(((foo IN ('a'))) AND (bar IN (SELECT bar FROM metrics_view HAVING x > 1)))`, sql)
 
 	// The stored resource is left as is.
 	e1 = testruntime.GetResource(t, rt, id, runtime.ResourceKindExplore, "e1")
@@ -409,6 +409,10 @@ defaults:
 		{
 			yaml:    "defaults:\n  filters: t2 = '2025-11-20'",
 			wantErr: `invalid default filter: "t2" is a time dimension, which can't be filtered`,
+		},
+		{
+			yaml:    "filters:\n  single_select: [foo]\ndefaults:\n  filters: foo != 'a'",
+			wantErr: `invalid default filter: "foo" is a single-select filter, which holds one included value, so its condition must be "foo = '<value>'"`,
 		},
 	}
 	for _, tt := range invalid {

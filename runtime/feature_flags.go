@@ -87,6 +87,8 @@ var defaultFeatureFlags = map[string]string{
 	"personal_canvases": "false",
 	// Controls whether embed users (embeds with an external user ID) can create personal bookmarks
 	"embedded_bookmarks": "false",
+	// Controls whether canvas dashboards can be exported as Excel workbooks; the runtime's export route checks it too
+	"canvas_excel_export": "false",
 }
 
 // ResolveFeatureFlags resolves feature flags for the given instance and the provided user attributes.

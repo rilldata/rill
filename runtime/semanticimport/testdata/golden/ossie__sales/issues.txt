@@ -1,0 +1,27 @@
+info approximated METADATA_APPROXIMATED (document): the model's AI instructions are added to the ai_instructions of every metrics view
+info lost METADATA_NOT_APPLIED (document): the model's description is not applied: there is no model-level object in Rill
+info kept MAPPED datasets[orders]: metrics view "orders" over orders
+info approximated METADATA_APPROXIMATED datasets[orders]: AI context synonyms are appended to the description
+info lost METADATA_NOT_APPLIED datasets[orders]: primary and unique keys are not applied: metrics views do not declare keys
+info kept MAPPED datasets[orders].fields[Order Channel]: dimension "order_channel" with column "channel" (expression from portable sql)
+info kept FIELD_INLINED datasets[orders].fields[amount]: the field has no dimension metadata and metrics use it, so it is inlined into their expressions instead of becoming a dimension
+info kept FIELD_INLINED datasets[orders].fields[net_amount]: the field has no dimension metadata and metrics use it, so it is inlined into their expressions instead of becoming a dimension
+info kept MAPPED datasets[orders].fields[order_date]: dimension "order_date" with column "order_date" (expression from portable sql)
+info kept FIELD_INLINED datasets[orders].fields[order_id]: the field has no dimension metadata and metrics use it, so it is inlined into their expressions instead of becoming a dimension
+info kept MAPPED datasets[orders].fields[region]: dimension "region" with column "region" (expression from portable sql)
+info kept MAPPED datasets[orders].fields[status]: dimension "status" with column "status" (expression from portable sql)
+info kept MAPPED datasets[orders].metrics[completed_revenue]: measure "completed_revenue" in metrics view "orders" (expression from portable sql)
+info kept MAPPED datasets[orders].metrics[median_amount]: measure "median_amount" in metrics view "orders" (expression from DUCKDB)
+info kept MAPPED datasets[orders].metrics[order_count]: measure "order_count" in metrics view "orders" (expression from portable sql)
+info kept MAPPED datasets[orders].metrics[revenue]: measure "revenue" in metrics view "orders" (expression from portable sql)
+info kept MAPPED datasets[refunds]: metrics view "refunds" over main.refunds
+info kept MAPPED datasets[refunds].fields[order_id]: dimension "order_id" with column "order_id" (expression from portable sql)
+info kept FIELD_INLINED datasets[refunds].fields[refund_amount]: the field has no dimension metadata and metrics use it, so it is inlined into their expressions instead of becoming a dimension
+info kept MAPPED datasets[refunds].fields[refund_id]: dimension "refund_id" with column "refund_id" (expression from portable sql)
+info kept MAPPED datasets[refunds].metrics[refund_total]: measure "refund_total" in metrics view "refunds" (expression from portable sql)
+info kept MAPPED metrics[average_order_value]: measure "average_order_value" in metrics view "orders", derived from revenue, order_count (expression from portable sql)
+info kept MAPPED metrics[east_share]: measure "east_share" in metrics view "orders" (expression from portable sql)
+info kept MAPPED metrics[net_revenue]: measure "net_revenue" in metrics view "orders" (expression from portable sql)
+warning lost CROSS_DATASET_METRIC metrics[revenue_after_refunds]: the metric combines datasets orders, refunds; a metrics view reads one table, and relationships are not applied
+error refused TEMPLATE_REFUSED metrics[scaled_revenue]: the metric contains template syntax ({{), which imported documents may not use
+warning lost RELATIONSHIP_NOT_APPLIED relationships[refunds_to_orders]: the join from refunds to orders is not applied: a metrics view reads one table, so fields of orders cannot be used with metrics of refunds

@@ -250,13 +250,8 @@
     >
       <PivotToolbar
         pivotState={enrichedPivotState}
-        setTableMode={(tableMode, rows, columns) =>
-          metricsExplorerStore.setPivotTableMode(
-            $exploreName,
-            tableMode,
-            rows,
-            columns,
-          )}
+        setTableMode={(tableMode) =>
+          metricsExplorerStore.setPivotFlat($exploreName, tableMode === "flat")}
         setRowLimit={(limit) =>
           metricsExplorerStore.setPivotRowLimit($exploreName, limit)}
         setShowTotals={(totals) =>

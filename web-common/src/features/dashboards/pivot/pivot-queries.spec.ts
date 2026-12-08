@@ -2,15 +2,18 @@ import {
   createAndExpression,
   createInExpression,
 } from "@rilldata/web-common/features/dashboards/stores/filter-utils";
+import type { ConnectError } from "@connectrpc/connect";
 import {
   type V1MetricsViewAggregationRequest,
+  type V1MetricsViewAggregationResponse,
   createQueryServiceMetricsViewAggregation,
 } from "@rilldata/web-common/runtime-client";
 import type { RuntimeClient } from "@rilldata/web-common/runtime-client/v2";
-import type { QueryClient } from "@tanstack/svelte-query";
+import type { CreateQueryResult, QueryClient } from "@tanstack/svelte-query";
 import { get, readable } from "svelte/store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  concatAggregationQueries,
   getAxisForDimensions,
   getAxisQueryForMeasureTotals,
   getTotalsRowQuery,
@@ -291,5 +294,37 @@ describe("getTotalsRowQuery", () => {
     });
     // One past the limit, to tell a capped result from an exact one.
     expect(request.limit).toBe("301");
+  });
+});
+
+describe("concatAggregationQueries", () => {
+  const query = (
+    status: "pending" | "success",
+    isFetching: boolean,
+    rows?: { day: string }[],
+  ) =>
+    readable({
+      status,
+      isFetching,
+      data: rows && { data: rows },
+    }) as unknown as CreateQueryResult<
+      V1MetricsViewAggregationResponse,
+      ConnectError
+    >;
+
+  it("keeps the rows every query holds while others load", () => {
+    const merged = get(
+      concatAggregationQueries([
+        query("success", false, [{ day: "2024-01-01" }]),
+        query("pending", true),
+        // Refetching after a filter change, with its earlier rows
+        query("success", true, [{ day: "2024-06-01" }]),
+      ]),
+    );
+    expect(merged.isFetching).toBe(true);
+    expect(merged.data?.data).toEqual([
+      { day: "2024-01-01" },
+      { day: "2024-06-01" },
+    ]);
   });
 });

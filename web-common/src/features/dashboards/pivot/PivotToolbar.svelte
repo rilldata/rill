@@ -1,23 +1,12 @@
-<script module lang="ts">
-  import { writable } from "svelte/store";
-  import type { PivotChipData } from "./types";
-
-  export const lastNestState = writable<PivotChipData[] | null>(null);
-</script>
-
 <script lang="ts">
   import Button from "@rilldata/web-common/components/button/Button.svelte";
   import PivotPanel from "@rilldata/web-common/components/icons/PivotPanel.svelte";
-  import {
-    flattenPivotChips,
-    splitPivotChips,
-  } from "@rilldata/web-common/features/dashboards/pivot/pivot-utils.ts";
+  import { splitPivotChips } from "@rilldata/web-common/features/dashboards/pivot/pivot-utils.ts";
   import Spinner from "@rilldata/web-common/features/entity-management/Spinner.svelte";
   import { EntityStatus } from "@rilldata/web-common/features/entity-management/types";
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
   import { UnfoldHorizontal } from "lucide-svelte";
   import type { Snippet } from "svelte";
-  import { get } from "svelte/store";
   import Pivot from "../../../components/icons/Pivot.svelte";
   import Tooltip from "../../../components/tooltip/Tooltip.svelte";
   import TooltipContent from "../../../components/tooltip/TooltipContent.svelte";
@@ -48,11 +37,7 @@
     pivotState: PivotState;
     showPanels?: boolean;
     isFetching?: boolean;
-    setTableMode: (
-      tableMode: PivotTableMode,
-      rows: PivotChipData[],
-      columns: PivotChipData[],
-    ) => void;
+    setTableMode: (tableMode: PivotTableMode) => void;
     setRowLimit: (limit: number | undefined) => void;
     setShowTotals: (
       totals: Pick<PivotState, "showTotalsColumn" | "showTotalsRow"> &
@@ -100,35 +85,11 @@
         : m.dashboard_total_column_needs_fields(),
   );
 
-  /**
-   * Stores the nested rows when switching to `flat`
-   * and restores them when switching back to `nest`.
-   */
+  // The store remembers the nested layout when going flat and restores it
+  // when going back (see setPivotFlat)
   function togglePivotType(newJoinState: PivotTableMode) {
     if (newJoinState === pivotState.tableMode) return;
-
-    if (newJoinState === "flat") {
-      // A flat table has no measure axis: measures on rows become columns, and
-      // return to the rows when switching back
-      lastNestState.set(pivotState.rows);
-      setTableMode(
-        "flat",
-        [],
-        flattenPivotChips(pivotState.rows, pivotState.columns),
-      );
-      return;
-    }
-
-    const lastRows = get(lastNestState);
-    const updatedRows = lastRows ?? splitColumns.dimension;
-    const rowIds = new Set(updatedRows.map((d) => d.id));
-
-    setTableMode("nest", updatedRows, [
-      ...(lastRows
-        ? splitColumns.dimension.filter((d) => !rowIds.has(d.id))
-        : []),
-      ...splitColumns.measure.filter((m) => !rowIds.has(m.id)),
-    ]);
+    setTableMode(newJoinState);
   }
 
   function blurCurrentTarget(e: MouseEvent) {

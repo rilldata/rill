@@ -6,11 +6,16 @@ import {
   getPivotConfigKey,
 } from "@rilldata/web-common/features/dashboards/pivot/pivot-utils";
 import { mergeFilters } from "./pivot-merge-filters";
-import { hasOnlyMeasureRows } from "./pivot-row-levels";
+import {
+  hasMeasuresOnRows,
+  hasOnlyMeasureRows,
+  toMeasureRows,
+} from "./pivot-row-levels";
 import { reduceTableCellDataIntoRows } from "./pivot-table-transformations";
 import type {
   PivotColumnTruncation,
   PivotDataRow,
+  PivotDataState,
   PivotDataStoreConfig,
   PivotFilter,
 } from "./types";
@@ -25,6 +30,8 @@ export interface PivotDataCache {
     | undefined;
   lastPivotColumnDef: ColumnDef<PivotDataRow>[];
   lastPivotData: PivotDataRow[];
+  // The config lastPivotData was built for
+  lastPivotConfig: PivotDataStoreConfig | undefined;
   lastProcessedConfigKey: string;
   lastProcessedRowPage: number;
   lastTotalColumns: number;
@@ -79,6 +86,7 @@ export function createPivotDataCache(
     expandedTable: undefined,
     lastPivotColumnDef: [],
     lastPivotData: [],
+    lastPivotConfig: undefined,
     lastProcessedConfigKey: "",
     lastProcessedRowPage: 0,
     lastTotalColumns: 0,
@@ -335,6 +343,7 @@ export function updatePivotDataCache(
   args: {
     columnDef: ColumnDef<PivotDataRow>[];
     columnTruncation: PivotColumnTruncation | undefined;
+    config: PivotDataStoreConfig;
     configKey: string;
     data: PivotDataRow[];
     rowPage: number;
@@ -342,8 +351,40 @@ export function updatePivotDataCache(
   },
 ) {
   cache.lastPivotData = args.data;
+  cache.lastPivotConfig = args.config;
   cache.lastProcessedRowPage = args.rowPage;
   cache.lastPivotColumnDef = args.columnDef;
   cache.columnTruncationMap = { [args.configKey]: args.columnTruncation };
   cache.lastTotalColumns = args.totalColumns;
+}
+
+/**
+ * The rows a pivot with measures on rows shows, from the classic rows the
+ * stages build (see toMeasureRows). While a new table loads, the stages pass
+ * on the last table's rows, with its column definitions or the new table's.
+ * Those rows hold the cells of its own measures, in its order and under its
+ * row dimensions, so they are converted with its config. They get measure rows
+ * only when the column definitions they are shown with read them, so the last
+ * table stays as it was in either direction of a switch between layouts.
+ */
+export function toShownMeasureRows(
+  cache: Pick<
+    PivotDataCache,
+    "lastPivotColumnDef" | "lastPivotData" | "lastPivotConfig"
+  >,
+  config: PivotDataStoreConfig,
+  { data, columnDef }: Pick<PivotDataState, "data" | "columnDef">,
+): PivotDataRow[] {
+  const lastConfig = cache.lastPivotConfig ?? config;
+  const rowsConfig = data === cache.lastPivotData ? lastConfig : config;
+  const columnsConfig =
+    columnDef === cache.lastPivotColumnDef ? lastConfig : config;
+  // The stages build the measure rows of a table with no row dimension, and a
+  // table with the measures on columns has none
+  const addsMeasureRows = (tableConfig: PivotDataStoreConfig) =>
+    hasMeasuresOnRows(tableConfig) && !hasOnlyMeasureRows(tableConfig);
+  if (!addsMeasureRows(rowsConfig) || !addsMeasureRows(columnsConfig)) {
+    return data;
+  }
+  return toMeasureRows(rowsConfig, data);
 }
