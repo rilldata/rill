@@ -15,6 +15,7 @@ import { reduceTableCellDataIntoRows } from "./pivot-table-transformations";
 import type {
   PivotColumnTruncation,
   PivotDataRow,
+  PivotDataState,
   PivotDataStoreConfig,
   PivotFilter,
 } from "./types";
@@ -360,21 +361,30 @@ export function updatePivotDataCache(
 /**
  * The rows a pivot with measures on rows shows, from the classic rows the
  * stages build (see toMeasureRows). While a new table loads, the stages pass
- * on the last table's rows with its column definitions. Those rows hold the
- * cells of its own measures, in its order and under its row dimensions, so
- * they are converted with its config, and the last table stays as it was.
+ * on the last table's rows, with its column definitions or the new table's.
+ * Those rows hold the cells of its own measures, in its order and under its
+ * row dimensions, so they are converted with its config. They get measure rows
+ * only when the column definitions they are shown with read them, so the last
+ * table stays as it was in either direction of a switch between layouts.
  */
 export function toShownMeasureRows(
-  cache: Pick<PivotDataCache, "lastPivotData" | "lastPivotConfig">,
+  cache: Pick<
+    PivotDataCache,
+    "lastPivotColumnDef" | "lastPivotData" | "lastPivotConfig"
+  >,
   config: PivotDataStoreConfig,
-  rows: PivotDataRow[],
+  { data, columnDef }: Pick<PivotDataState, "data" | "columnDef">,
 ): PivotDataRow[] {
-  const rowsConfig =
-    rows === cache.lastPivotData ? (cache.lastPivotConfig ?? config) : config;
+  const lastConfig = cache.lastPivotConfig ?? config;
+  const rowsConfig = data === cache.lastPivotData ? lastConfig : config;
+  const columnsConfig =
+    columnDef === cache.lastPivotColumnDef ? lastConfig : config;
   // The stages build the measure rows of a table with no row dimension, and a
   // table with the measures on columns has none
-  if (!hasMeasuresOnRows(rowsConfig) || hasOnlyMeasureRows(rowsConfig)) {
-    return rows;
+  const addsMeasureRows = (tableConfig: PivotDataStoreConfig) =>
+    hasMeasuresOnRows(tableConfig) && !hasOnlyMeasureRows(tableConfig);
+  if (!addsMeasureRows(rowsConfig) || !addsMeasureRows(columnsConfig)) {
+    return data;
   }
-  return toMeasureRows(rowsConfig, rows);
+  return toMeasureRows(rowsConfig, data);
 }

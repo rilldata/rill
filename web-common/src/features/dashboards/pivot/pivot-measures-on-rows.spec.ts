@@ -508,14 +508,17 @@ describe("measures on rows", () => {
     // While the table of a measure added first loads, the store passes on the
     // last table's rows, whose first measure cells are the revenue's
     const added = config({ measureNames: ["profit", "revenue", "orders"] });
-    expect(
-      measureCells(toShownMeasureRows(cache, added, cache.lastPivotData)),
-    ).toEqual([
+    const lastTable = {
+      data: cache.lastPivotData,
+      columnDef: cache.lastPivotColumnDef,
+    };
+    expect(measureCells(toShownMeasureRows(cache, added, lastTable))).toEqual([
       ["revenue", 10],
       ["orders", 20],
     ]);
     // Rows built for the new table hold its own measures' cells
-    expect(measureCells(toShownMeasureRows(cache, added, [...rows]))).toEqual([
+    const newTable = { data: [...rows], columnDef: [] };
+    expect(measureCells(toShownMeasureRows(cache, added, newTable))).toEqual([
       ["profit", 10],
       ["revenue", 20],
       ["orders", undefined],

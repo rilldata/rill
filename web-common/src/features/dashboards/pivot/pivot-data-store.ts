@@ -57,7 +57,6 @@ import { canSortPivotBy } from "./pivot-sorting";
 import {
   getBaseMeasureNames,
   getMeasureRowCount,
-  hasMeasuresOnRows,
   hasOnlyMeasureRows,
   withMeasureGroup,
 } from "./pivot-row-levels";
@@ -186,16 +185,13 @@ export function createPivotDataStore(
       return getEmptyState(isFetching);
     }
 
-    const pivotData = createColumnAxesStage(ctx, config, cache);
     // With measures on rows under row dimensions the stages build the classic
-    // rows, and the measure rows are added to what the table shows (see
-    // toShownMeasureRows)
-    if (!hasMeasuresOnRows(config) || hasOnlyMeasureRows(config)) {
-      return pivotData;
-    }
-    return derived(pivotData, (state) => ({
+    // rows, and the measure rows are added to what the table shows. The last
+    // table, shown while a new one loads, can have them when the new one
+    // doesn't (see toShownMeasureRows).
+    return derived(createColumnAxesStage(ctx, config, cache), (state) => ({
       ...state,
-      data: toShownMeasureRows(cache, config, state.data ?? []),
+      data: toShownMeasureRows(cache, config, state),
     }));
   });
 
