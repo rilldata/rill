@@ -35,6 +35,7 @@
     getEmbedCreateAlertState,
   } from "@rilldata/web-admin/features/embeds/embed-alerts.ts";
   import { EmbedStore } from "@rilldata/web-common/features/embeds/embed-store.ts";
+  import { matchesTags } from "@rilldata/web-common/features/resources/resource-filter-utils.ts";
   import { embedPersonalCanvasesEnabled } from "@rilldata/web-admin/features/embeds/embed-personal-canvases.ts";
   import { getPersonalFilteredResourceByName } from "@rilldata/web-admin/features/personal-files/selectors.ts";
 
@@ -93,13 +94,11 @@
 
   // An embed can limit the dashboards it lists to tags.
   // The current dashboard is always listed, since it can be outside of them, such as an explore dashboard that a canvas drilled through to.
-  $: listedDashboards = embedDashboardTags.length
-    ? dashboards?.filter(
-        (dashboard) =>
-          dashboard === currentResource ||
-          dashboard.meta?.tags?.some((tag) => embedDashboardTags.includes(tag)),
-      )
-    : dashboards;
+  $: listedDashboards = dashboards?.filter(
+    (dashboard) =>
+      dashboard === currentResource ||
+      matchesTags(dashboard, embedDashboardTags),
+  );
 
   $: breadcrumbOptions = {
     options: listedDashboards?.reduce((map, { meta, explore, canvas }) => {

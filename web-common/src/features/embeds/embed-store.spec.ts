@@ -51,18 +51,27 @@ describe("EmbedStore", () => {
   });
 
   describe("dashboardTags", () => {
-    it("reads the comma-separated tags", () => {
-      expect(
-        initEmbedStore("navigation=true&dashboard_tags=sales%2Cmarketing")
-          .dashboardTags,
-      ).toEqual(["sales", "marketing"]);
+    function dashboardTagsOf(param: string) {
+      return initEmbedStore(`dashboard_tags=${encodeURIComponent(param)}`)
+        .dashboardTags;
+    }
+
+    it("reads the tags from a JSON array", () => {
+      expect(dashboardTagsOf('["Sales, EMEA","marketing"]')).toEqual([
+        "Sales, EMEA",
+        "marketing",
+      ]);
     });
 
     it("ignores empty tags", () => {
-      expect(
-        initEmbedStore("dashboard_tags=sales%2C%2C").dashboardTags,
-      ).toEqual(["sales"]);
-      expect(initEmbedStore("dashboard_tags=").dashboardTags).toEqual([]);
+      expect(dashboardTagsOf('["sales",""]')).toEqual(["sales"]);
+      expect(dashboardTagsOf("")).toEqual([]);
+    });
+
+    it("ignores a param that isn't a JSON array of tags", () => {
+      expect(dashboardTagsOf("sales,marketing")).toEqual([]);
+      expect(dashboardTagsOf('{"tags":["sales"]}')).toEqual([]);
+      expect(dashboardTagsOf('["sales",1]')).toEqual(["sales"]);
     });
   });
 });

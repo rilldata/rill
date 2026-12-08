@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -828,9 +829,13 @@ func (s *Server) GetIFrame(ctx context.Context, req *adminv1.GetIFrameRequest) (
 		iframeQuery["hide_navigation_bar"] = "true"
 	}
 
-	// The request validation rejects tags with commas, so the list can be joined with them.
+	// The tags are passed as a JSON array, since they can contain commas.
 	if len(req.DashboardTags) > 0 {
-		iframeQuery["dashboard_tags"] = strings.Join(req.DashboardTags, ",")
+		tags, err := json.Marshal(req.DashboardTags)
+		if err != nil {
+			return nil, err
+		}
+		iframeQuery["dashboard_tags"] = string(tags)
 	}
 
 	if req.State != "" {

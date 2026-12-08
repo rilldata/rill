@@ -77,22 +77,25 @@
   const embedDashboardTags = isEmbedded
     ? (EmbedStore.getInstance()?.dashboardTags ?? [])
     : [];
+  const hasEmbedDashboardTags = embedDashboardTags.length > 0;
 
   let allDashboards = $derived(
     filterResources(dashboardsData ?? [], [], "", [], embedDashboardTags),
   );
   let availableTags = $derived(getAllTagsForResources(allDashboards));
   let showTagFilter = $derived(
-    embedDashboardTags.length === 0 && availableTags.length > 0,
+    !hasEmbedDashboardTags && availableTags.length > 0,
   );
 
+  // The embed's tags replace the tags selected in the URL, such as from state a host app applies,
+  // since viewers can't clear those without the tag filter.
   let filteredDashboards = $derived(
     filterResources(
       allDashboards,
       [],
       searchTextStore.value,
       [],
-      selectedTagsState.value,
+      hasEmbedDashboardTags ? [] : selectedTagsState.value,
     ),
   );
 
@@ -255,17 +258,25 @@
           getRowId={resourceTableGetRowId}
           minWidth={400}
         >
-          <ResourceListEmptyState
-            slot="empty"
-            icon={ExploreIcon}
-            message={m.dashboard_list_empty()}
-          >
-            <span slot="action">
-              {@html m.dashboard_list_create_to_start({
-                link: `<a href="https://docs.rilldata.com/developers/build/dashboards" target="_blank" rel="noopener noreferrer">${escapeHtml(m.dashboard_list_create())}</a>`,
-              })}
-            </span>
-          </ResourceListEmptyState>
+          <svelte:fragment slot="empty">
+            {#if hasEmbedDashboardTags}
+              <ResourceListEmptyState
+                icon={ExploreIcon}
+                message={m.dashboard_list_no_tag_matches()}
+              />
+            {:else}
+              <ResourceListEmptyState
+                icon={ExploreIcon}
+                message={m.dashboard_list_empty()}
+              >
+                <span slot="action">
+                  {@html m.dashboard_list_create_to_start({
+                    link: `<a href="https://docs.rilldata.com/developers/build/dashboards" target="_blank" rel="noopener noreferrer">${escapeHtml(m.dashboard_list_create())}</a>`,
+                  })}
+                </span>
+              </ResourceListEmptyState>
+            {/if}
+          </svelte:fragment>
         </ListTable>
 
         {#if hasMoreDashboards}

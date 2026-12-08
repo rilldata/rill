@@ -1876,7 +1876,7 @@ message GetIFrameRequest {
   // It applies to the home page, the dashboard switcher in the navigation bar and the bookmarks list.
   // It is only meaningful when `navigation` is true.
   // It decides which dashboards the embed lists, not which ones the user can access; use security policies for that.
-  repeated string dashboard_tags = 21 [(validate.rules).repeated.items.string = {min_len: 1, not_contains: ","}];
+  repeated string dashboard_tags = 21 [(validate.rules).repeated.items.string.min_len = 1];
   // Blob containing UI state for rendering the initial embed. Not currently supported.
   string state = 7;
   // DEPRECATED: Additional parameters to set outright in the generated URL query.

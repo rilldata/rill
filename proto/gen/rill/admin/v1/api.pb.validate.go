@@ -6863,17 +6863,6 @@ func (m *GetIFrameRequest) validate(all bool) error {
 			errors = append(errors, err)
 		}
 
-		if strings.Contains(item, ",") {
-			err := GetIFrameRequestValidationError{
-				field:  fmt.Sprintf("DashboardTags[%v]", idx),
-				reason: "value contains substring \",\"",
-			}
-			if !all {
-				return err
-			}
-			errors = append(errors, err)
-		}
-
 	}
 
 	// no validation rules for State
