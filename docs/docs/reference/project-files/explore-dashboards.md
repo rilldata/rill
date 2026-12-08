@@ -58,7 +58,7 @@ _[oneOf]_ - List of dimension names. Use '*' to select all dimensions (default)
 
     - **`regex`** - _[string]_ - Select fields using a regular expression
 
-    - **`expr`** - _[string]_ - DuckDB SQL expression to select fields based on custom logic, such as `COLUMNS(lambda c: c LIKE 'total_%')`.
+    - **`expr`** - _[string]_ - DuckDB SQL expression to select fields based on custom logic
 
     - **`exclude`** - _[object]_ - Select all fields except those listed here
 
@@ -93,7 +93,7 @@ _[oneOf]_ - List of measure names. Use '*' to select all measures (default)
 
     - **`regex`** - _[string]_ - Select fields using a regular expression
 
-    - **`expr`** - _[string]_ - DuckDB SQL expression to select fields based on custom logic, such as `COLUMNS(lambda c: c LIKE 'total_%')`.
+    - **`expr`** - _[string]_ - DuckDB SQL expression to select fields based on custom logic
 
     - **`exclude`** - _[object]_ - Select all fields except those listed here
 
@@ -114,12 +114,6 @@ measures:
 # Example: Select all measures that match a regex
 measures:
     regex: "^public_.*$"
-```
-
-```yaml
-# Example: Select all measures that match a DuckDB expression
-measures:
-    expr: "COLUMNS(lambda c: c LIKE 'total_%')"
 ```
 
 ### `theme`
@@ -252,7 +246,7 @@ _[object]_ - Defines the defaults YAML struct.
 
       - **`regex`** - _[string]_ - Select fields using a regular expression
 
-      - **`expr`** - _[string]_ - DuckDB SQL expression to select fields based on custom logic, such as `COLUMNS(lambda c: c LIKE 'total_%')`.
+      - **`expr`** - _[string]_ - DuckDB SQL expression to select fields based on custom logic
 
       - **`exclude`** - _[object]_ - Select all fields except those listed here
 
@@ -266,7 +260,7 @@ _[object]_ - Defines the defaults YAML struct.
 
       - **`regex`** - _[string]_ - Select fields using a regular expression
 
-      - **`expr`** - _[string]_ - DuckDB SQL expression to select fields based on custom logic, such as `COLUMNS(lambda c: c LIKE 'total_%')`.
+      - **`expr`** - _[string]_ - DuckDB SQL expression to select fields based on custom logic
 
       - **`exclude`** - _[object]_ - Select all fields except those listed here
 

@@ -43,14 +43,6 @@ defaults:
     - season
     - program_name
 ```
-
-For custom logic, `expr` accepts a DuckDB [`COLUMNS`](https://duckdb.org/docs/current/sql/expressions/star) expression:
-
-```yaml
-measures:
-  expr: "COLUMNS(lambda c: c LIKE 'total_%')"
-```
-
 :::tip Customize default time ranges
 Set project-wide default time ranges and available options for all explore dashboards.
 [Learn more about dashboard defaults →](/developers/build/project-configuration#explore-defaults)

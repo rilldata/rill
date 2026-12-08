@@ -3056,10 +3056,6 @@ definitions:
               - # Example: Select all measures that match a regex
                 measures:
                   regex: "^public_.*$"
-
-              - # Example: Select all measures that match a DuckDB expression
-                measures:
-                  expr: "COLUMNS(lambda c: c LIKE 'total_%')"
               
           theme:
             oneOf:
@@ -5618,7 +5614,7 @@ definitions:
             description: Select fields using a regular expression
           expr:
             type: string
-            description: "DuckDB SQL expression to select fields based on custom logic, such as `COLUMNS(lambda c: c LIKE 'total_%')`."
+            description: DuckDB SQL expression to select fields based on custom logic
           exclude:
             type: object
             description: Select all fields except those listed here
