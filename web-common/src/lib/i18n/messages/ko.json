@@ -936,7 +936,7 @@
   "canvas_y_axis_label": "Y축",
   "canvas_zero_based_origin": "0 기준 원점",
   "chart_adaptive": "적응형",
-  "chart_adaptive_tooltip": "적응형: 기본적으로 선 차트를 사용합니다. 데이터 포인트가 적으면 막대 차트로, 차원 값을 비교할 때 대시보드의 모든 측정값이 합산 가능하면 누적 막대 차트로 전환됩니다",
+  "chart_adaptive_tooltip": "적응형은 선 차트를 사용하고, 데이터 포인트가 적으면 막대 차트를 사용합니다. 숨겨진 측정값을 포함한 모든 측정값이 차원 값 간에 합산되도록 구성된 경우에만 차원 비교를 누적합니다.",
   "chart_add_comparison_to_use": "{chartType} 차트를 사용하려면 비교 값을 추가하세요",
   "chart_bar": "막대",
   "chart_copy_to_clipboard": "복사",
