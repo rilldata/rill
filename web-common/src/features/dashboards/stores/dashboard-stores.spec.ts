@@ -373,6 +373,47 @@ describe("pivot field reducers", () => {
     expect(pivot().expandLevel).toBe(0);
   });
 
+  it("movePivotDimension moves a dimension after the other zone's dimensions", () => {
+    metricsExplorerStore.createPivot(
+      AD_BIDS_EXPLORE_NAME,
+      [dim("publisher"), dim("domain"), measure("impressions")],
+      [dim("device")],
+    );
+
+    metricsExplorerStore.movePivotDimension(
+      AD_BIDS_EXPLORE_NAME,
+      "device",
+      true,
+    );
+    expect(pivot().rows).toEqual([
+      dim("publisher"),
+      dim("domain"),
+      dim("device"),
+      measure("impressions"),
+    ]);
+    expect(pivot().columns).toEqual([]);
+
+    metricsExplorerStore.movePivotDimension(
+      AD_BIDS_EXPLORE_NAME,
+      "publisher",
+      false,
+    );
+    expect(pivot().rows).toEqual([
+      dim("domain"),
+      dim("device"),
+      measure("impressions"),
+    ]);
+    expect(pivot().columns).toEqual([dim("publisher")]);
+
+    // Measures move as one block, through setPivotMeasuresOnRows
+    metricsExplorerStore.movePivotDimension(
+      AD_BIDS_EXPLORE_NAME,
+      "impressions",
+      false,
+    );
+    expect(pivot().columns).toEqual([dim("publisher")]);
+  });
+
   it("setPivotColumns keeps a repeated field once", () => {
     metricsExplorerStore.setPivotColumns(AD_BIDS_EXPLORE_NAME, [
       dim("domain"),

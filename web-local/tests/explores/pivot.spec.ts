@@ -629,9 +629,15 @@ test.describe("pivot run through", () => {
 
     // Pin the totals row to the bottom: it moves into a sticky footer and the
     // URL records the position. Then move it back to the top.
-    const totalsRowPosition = page.getByLabel("Totals row position");
-    await totalsRowPosition.click();
-    await page.getByRole("option", { name: "Bottom" }).click();
+    const setTotalRow = async (position: string) => {
+      await page.getByRole("button", { name: /^Totals/ }).click();
+      await page
+        .getByRole("group", { name: "Total row" })
+        .getByRole("menuitemradio", { name: position })
+        .click();
+      await page.keyboard.press("Escape");
+    };
+    await setTotalRow("Bottom");
     await expect(page.locator("table > tfoot > tr > td").first()).toHaveText(
       "Total",
     );
@@ -641,8 +647,7 @@ test.describe("pivot run through", () => {
       expectedOneMeasureOneDimTotalsAtBottom,
     );
     expect(page.url()).toContain("totals_row_position=bottom");
-    await totalsRowPosition.click();
-    await page.getByRole("option", { name: "Top" }).click();
+    await setTotalRow("Top");
     await expect(page.locator("table > tfoot")).toHaveCount(0);
     await validateTableContents(page, "table", expectedOneMeasureOneDim);
     expect(page.url()).not.toContain("totals_row_position");
@@ -946,10 +951,10 @@ test.describe("pivot with measures on rows", () => {
       7,
     );
 
-    // The toolbar control moves the measures back into the columns
+    // A measure pill's menu moves the measures back into the columns
+    await totalRecords.click();
     await page
-      .getByRole("group", { name: "Measures on" })
-      .getByRole("button", { name: "Columns" })
+      .getByRole("button", { name: "Move all measures to Columns" })
       .click();
     await expect(page.locator(".status.running")).toHaveCount(0);
     await expect(columnZone).toHaveText(/Total records\s*Sum of Bid Price/);

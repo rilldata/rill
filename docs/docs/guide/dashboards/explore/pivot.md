@@ -46,9 +46,15 @@ Pivots can be split by time, measures, and dimensions. You can drag and drop any
 
 ![Pivot Overview](/img/explore/pivot/pivot-overview.png)
 
+### Pills
+
+Click a pill in **Rows** or **Columns** to change it. A time pill sets its grain, and in **Columns** the order of the time columns. A measure pill sets its conditional formatting. In **Pivot** mode, a pill can also move to the other zone. Drag a pill to reorder it, and select its **×** to remove it.
+
+Settings for the whole table are in the toolbar above it: **Pivot** or **Flat**, **Expand**, **Totals**, **Fit to width** and **Export**.
+
 ### Measures on rows
 
-Measures start out as column splits: each measure gets a column under every column value. To read several metrics down the page instead, with time or a dimension across the columns, put the measures on rows. Drag a measure into the **Rows** zone, or switch **Measures on** to **Rows** in the toolbar. Measures are one axis, so moving one measure moves them all.
+Measures start out as column splits: each measure gets a column under every column value. To read several metrics down the page instead, with time or a dimension across the columns, put the measures on rows. Drag a measure into the **Rows** zone, or click a measure's pill and select **Move all measures to Rows**. Measures are one axis, so moving one measure moves them all.
 
 With measures on rows, every measure is a row of its own and its cells are that measure's totals per column. A monthly trend of several metrics is the simplest case: measures in the rows, `Time month` in the columns, no dimensions.
 
@@ -58,14 +64,18 @@ Shared links keep the layout: measure names in the `rows` URL parameter place th
 
 As new dimensions are added to the table, the comparison will be aggregated by default and can be expanded as you navigate the table. Pivot tables can then be scrolled through to quickly navigate the row/column combinations. If a given split does not have any valid data, ```no data``` will be displayed in the cell. Select the window button on the top left of the pivot table to expand the view to full screen.
 
-To open nested rows without expanding each one, select **Expand** above the pivot table and pick the row dimension to open down to. Each opened row lists as many values as the **Row limit** (5 when the Row limit is All), followed by **Show more** for the rest; values that **Show more** adds start collapsed. Rows open in the order the table shows them, up to 2,000 rows (measure rows included when measures are on rows); open the rest by hand. You can still expand or collapse rows by hand on top of the level you picked. To collapse every expanded row, select **Collapse All**.
+To open nested rows without expanding each one, select **Expand** above the pivot table and pick the row dimension to open down to. Each opened row lists as many values as the **Row limit** in the same menu (5 when the Row limit is All), followed by **Show more** for the rest; values that **Show more** adds start collapsed. Rows open in the order the table shows them, up to 2,000 rows (measure rows included when measures are on rows); open the rest by hand. You can still expand or collapse rows by hand on top of the level you picked; the button then reads **Expand: custom**. To collapse every row, pick the first row dimension, such as **Publisher only**.
+
+### Totals
+
+Select **Totals** above the pivot table to show a totals row, at the top or the bottom, and a totals column. The button lists the totals that are on.
 
 
 ![Pivot](/img/explore/pivot/pivot.gif)
 
 ### Time Column Order
 
-When time is split into columns, the **Time columns** select in the toolbar runs them oldest first (the default) or newest first, so a weekly comparison can start from the latest week. Rows keep their own sort, which you set by clicking a column header.
+When time is split into columns, click the time pill in **Columns** and set **Column order** to run them oldest first (the default) or newest first, so a weekly comparison can start from the latest week. Rows keep their own sort, which you set by clicking a column header.
 
 :::note Downloads
 The order applies to the table on screen. CSV and Excel downloads and scheduled reports of the pivot list the time columns oldest first.
@@ -73,6 +83,6 @@ The order applies to the table on screen. CSV and Excel downloads and scheduled 
 
 ## Flat Tables
 
-While Pivot tables are a powerful tool to slice and dice your data into different configurations, sometimes a simple flat table is all you need. By selecting the toggle next to `Columns`, you can swap between pivot and flat tables. Unlike Pivot, which gives you options to add both row and column dimensions, a flat table will only allow you to add columns.
+While Pivot tables are a powerful tool to slice and dice your data into different configurations, sometimes a simple flat table is all you need. Select **Pivot** or **Flat** in the toolbar to swap between pivot and flat tables. Unlike Pivot, which gives you options to add both row and column dimensions, a flat table will only allow you to add columns.
 
 ![Flat Table](/img/explore/pivot/flat-table.png)

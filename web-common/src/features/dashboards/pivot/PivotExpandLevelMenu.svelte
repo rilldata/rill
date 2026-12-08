@@ -6,44 +6,73 @@
   import TooltipContent from "@rilldata/web-common/components/tooltip/TooltipContent.svelte";
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
   import { ListTree } from "lucide-svelte";
-  import type { SortingState } from "tanstack-table-8-svelte-5";
-  import { PIVOT_ROW_HEADER_KEY } from "./pivot-constants";
-  import { getExpandLevelRowLimit } from "./pivot-expand-level";
+  import type { ExpandedState, SortingState } from "tanstack-table-8-svelte-5";
+  import {
+    PIVOT_ROW_HEADER_KEY,
+    PIVOT_ROW_LIMIT_OPTIONS,
+  } from "./pivot-constants";
+  import PivotMenuSegments from "./PivotMenuSegments.svelte";
   import { PivotChipType, type PivotChipData } from "./types";
 
+  // How far the row dimensions open, and how many rows each level lists.
   let {
     rows,
     expandLevel,
+    expanded,
     rowLimit,
     sorting,
     hasMeasures,
-    measureRows,
     closedByBudget,
     setExpandLevel,
+    setRowLimit,
   }: {
+    // The row dimensions.
     rows: PivotChipData[];
     expandLevel: number;
+    // Rows toggled by hand against the level.
+    expanded: ExpandedState;
     rowLimit: number | undefined;
     sorting: SortingState;
     hasMeasures: boolean;
-    // The rows each value of the last row dimension lists: one per measure on rows.
-    measureRows: number;
     // Whether the row budget left loaded groups closed that the level would open.
     closedByBudget: boolean;
     setExpandLevel: (level: number) => void;
+    setRowLimit: (limit: number | undefined) => void;
   } = $props();
 
   let open = $state(false);
   // Rows of the last dimension have nothing to open, so a level kept from a
   // deeper pivot stops at the last one.
-  let level = $derived(Math.min(expandLevel, rows.length - 1));
-  // The children each row lists when the level opens down to rows[index].
-  function count(index: number) {
-    const last = index === rows.length - 1;
-    return getExpandLevelRowLimit({ rowLimit }, last ? 1 + measureRows : 1);
-  }
+  let level = $derived(Math.min(expandLevel, Math.max(rows.length - 1, 0)));
+  // Rows opened or closed by hand leave no level fully in effect.
+  let custom = $derived(
+    expanded === true || Object.keys(expanded ?? {}).length > 0,
+  );
 
-  // Whether the rows a level opens are the largest ones.
+  let label = $derived(
+    custom
+      ? m.dashboard_expand_custom()
+      : level > 0
+        ? m.dashboard_expanded_to({ dimension: rows[level].title })
+        : m.dashboard_expand_levels(),
+  );
+  let limitLabel = $derived(
+    rowLimit === undefined || !rows.length
+      ? undefined
+      : listsTopRows(rows[0])
+        ? m.dashboard_row_limit_top_n({ count: rowLimit })
+        : m.dashboard_row_limit_first_n({ count: rowLimit }),
+  );
+
+  const rowLimitOptions = [
+    ...PIVOT_ROW_LIMIT_OPTIONS.map((limit) => ({
+      value: String(limit),
+      label: String(limit),
+    })),
+    { value: "all", label: m.dashboard_all() },
+  ];
+
+  // Whether the rows of the dimension are the largest ones.
   // Unsorted, nested rows are ordered by the first measure, largest first,
   // except time, which runs oldest first.
   function listsTopRows(dimension: PivotChipData) {
@@ -60,57 +89,77 @@
 </script>
 
 <DropdownMenu.Root bind:open>
-  <DropdownMenu.Trigger>
+  <DropdownMenu.Trigger disabled={!rows.length}>
     {#snippet child({ props })}
-      <Tooltip location="bottom" alignment="start" distance={8} suppress={open}>
-        <Button {...props} type="toolbar">
-          <ListTree size="16px" />
-          {m.dashboard_expand_levels()}
+      <Tooltip
+        location="bottom"
+        alignment="end"
+        distance={8}
+        suppress={open || (rows.length > 0 && !closedByBudget)}
+      >
+        <!-- The only control whose label grows, so it is the one that truncates. -->
+        <Button
+          {...props}
+          type="toolbar"
+          class="!min-w-0 !shrink"
+          disabled={!rows.length}
+          label={limitLabel ? `${label} · ${limitLabel}` : label}
+        >
+          <ListTree size="16px" class="shrink-0" />
+          <span class="toolbar-label max-w-48 truncate">{label}</span>
+          {#if limitLabel}
+            <span class="toolbar-label shrink-0 text-fg-muted">
+              · {limitLabel}
+            </span>
+          {/if}
           <CaretDownIcon
-            className="transition-transform {open && '-rotate-180'}"
+            className="shrink-0 transition-transform {open && '-rotate-180'}"
             size="10px"
           />
         </Button>
         <TooltipContent slot="tooltip-content" maxWidth="260px">
-          {closedByBudget
+          {rows.length
             ? m.dashboard_expand_levels_closed_by_budget()
-            : m.dashboard_expand_levels_tooltip()}
+            : m.dashboard_expand_needs_row_dimension()}
         </TooltipContent>
       </Tooltip>
     {/snippet}
   </DropdownMenu.Trigger>
 
-  <DropdownMenu.Content align="start" class="min-w-56 max-w-80">
-    {#each rows.slice(1) as row, i (row.id)}
-      <!-- Picking the checked level again also clears rows toggled by hand
-           and "Show more" limits since it was picked. -->
-      <DropdownMenu.CheckboxItem
-        checked={level === i + 1}
-        onSelect={() => setExpandLevel(i + 1)}
-      >
-        <div class="flex min-w-0 flex-col">
-          <span class="truncate">
-            {m.dashboard_expand_to({ dimension: row.title })}
-          </span>
-          <span class="truncate text-fg-secondary">
-            {listsTopRows(row)
-              ? m.dashboard_expand_level_top_n({
-                  count: count(i + 1),
-                  dimension: rows[i].title,
-                })
-              : m.dashboard_expand_level_first_n({
-                  count: count(i + 1),
-                  dimension: rows[i].title,
-                })}
-          </span>
-        </div>
-      </DropdownMenu.CheckboxItem>
-    {/each}
-    {#if closedByBudget}
+  <DropdownMenu.Content align="end" class="w-80">
+    {#if rows.length > 1}
+      <DropdownMenu.Group>
+        <DropdownMenu.Label
+          >{m.dashboard_expand_open_rows_to()}</DropdownMenu.Label
+        >
+        <!-- Level 0 collapses every row. Picking the checked level again also
+             clears rows toggled by hand and "Show more" limits since it was picked. -->
+        {#each rows as row, i (row.id)}
+          <DropdownMenu.CheckboxItem
+            checked={!custom && level === i}
+            onSelect={() => setExpandLevel(i)}
+          >
+            <span class="truncate">
+              {i === 0
+                ? m.dashboard_expand_level_only({ dimension: row.title })
+                : m.dashboard_expand_to({ dimension: row.title })}
+            </span>
+          </DropdownMenu.CheckboxItem>
+        {/each}
+      </DropdownMenu.Group>
+      {#if closedByBudget}
+        <p class="px-2 py-1.5 text-xs text-fg-secondary">
+          {m.dashboard_expand_levels_closed_by_budget()}
+        </p>
+      {/if}
       <DropdownMenu.Separator />
-      <p class="px-2 py-1.5 text-xs text-fg-secondary">
-        {m.dashboard_expand_levels_closed_by_budget()}
-      </p>
     {/if}
+    <PivotMenuSegments
+      label={m.dashboard_row_limit()}
+      value={rowLimit === undefined ? "all" : String(rowLimit)}
+      options={rowLimitOptions}
+      onChange={(value) =>
+        setRowLimit(value === "all" ? undefined : Number(value))}
+    />
   </DropdownMenu.Content>
 </DropdownMenu.Root>
