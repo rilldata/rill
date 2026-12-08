@@ -146,7 +146,7 @@ security:
 
 Use `required` for filters that are unsafe or meaningless to omit (for example a tenant or customer scope), and pair it with a value in `defaults.filters` when the dashboard should open without prompting. These settings shape the dashboard only; use security policies on the metrics view to restrict the data a user can access.
 
-`filters.single_select` lists dimensions (not measures or time dimensions) whose filter holds one value at a time: picking a value replaces the current one, and the filter cannot exclude values or match on text. Combine it with `required` and a value in `defaults.filters` when the dashboard must always show exactly one value (for example one advertiser, when measures are wrong across several). In `defaults.filters`, give a single-select dimension one condition that includes one value, such as `advertiser = 'Acme'`; an exclude, several values, a second condition on the dimension, or a text match fail to reconcile.
+`filters.single_select` lists dimensions (not measures or time dimensions) whose filter holds one value at a time: picking a value replaces the current one, and the filter cannot exclude values or match on text. Combine it with `required` and a value in `defaults.filters` when the dashboard must always show exactly one value (for example one advertiser, when measures are wrong across several). In `defaults.filters`, give a single-select dimension one condition that includes one value, such as `advertiser = 'Acme'`; an exclude, several values, a second condition on the dimension, a condition under an `OR`, or a text match fail to reconcile.
 
 All three also work in a metrics view's inline `explore:` block.
 

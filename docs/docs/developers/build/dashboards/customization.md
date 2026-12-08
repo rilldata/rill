@@ -205,7 +205,7 @@ defaults:
   filters: "advertiser = 'Acme'"
 ```
 
-In `defaults.filters`, a single-select dimension takes one condition that includes one value, such as `advertiser = 'Acme'`. Any other default filter on it fails to reconcile: an exclude, several values, a second condition on the dimension, or a text match.
+In `defaults.filters`, a single-select dimension takes one condition that includes one value, such as `advertiser = 'Acme'`. Any other default filter on it fails to reconcile: an exclude, several values, a second condition on the dimension, a condition under an `OR`, or a text match.
 
 Single-select is a dashboard setting, not an access restriction: use [row access policies](/developers/build/metrics-view/security) to limit which data a viewer can query.
 
