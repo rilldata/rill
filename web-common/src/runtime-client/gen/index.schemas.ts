@@ -2362,11 +2362,8 @@ export interface V1Resource {
   api?: V1API;
   connector?: V1ConnectorV2;
   skill?: V1Skill;
-<<<<<<< HEAD
-  translation?: V1Translation;
-=======
   notificationTemplate?: V1NotificationTemplate;
->>>>>>> main
+  translation?: V1Translation;
 }
 
 export type V1ResourceEvent =
@@ -2837,11 +2834,6 @@ If not set, it will infer an agent based on the prompt and conversation history.
   uiPagePath?: string;
   /** Optional visible, enabled, uniquely-addressable browser actions. */
   uiActions?: V1UIAction[];
-<<<<<<< HEAD
-  /** Optional locale, such as "es" or "pt-BR", of the user.
-The analyst agent uses it to localize display names and descriptions with the project's translations. */
-  locale?: string;
-=======
   /** Optional model to use for this and later messages in the conversation, from the models returned by ListAIModels.
 If empty, the conversation keeps its current model. A model the AI connector doesn't offer falls back to the default model. */
   model?: string;
@@ -2850,7 +2842,9 @@ If both model and effort are empty, the conversation keeps its current choice.
 If model is set and effort is empty, the selected model uses its default effort, as it does for an effort it doesn't offer.
 Both are ignored if the AI connector doesn't offer a choice. */
   effort?: string;
->>>>>>> main
+  /** Optional locale, such as "es" or "pt-BR", of the user.
+   The analyst agent uses it to localize display names and descriptions with the project's translations. */
+  locale?: string;
 };
 
 export type ConnectorServiceListBucketsParams = {

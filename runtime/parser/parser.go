@@ -133,6 +133,8 @@ func ParseResourceKind(kind string) (ResourceKind, error) {
 		return ResourceKindConnector, nil
 	case "notificationtemplate", "notification_template":
 		return ResourceKindNotificationTemplate, nil
+	case "translation":
+		return ResourceKindTranslation, nil
 	default:
 		return ResourceKindUnspecified, fmt.Errorf("invalid resource type %q", kind)
 	}
