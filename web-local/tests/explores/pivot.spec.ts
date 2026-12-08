@@ -631,7 +631,11 @@ test.describe("pivot run through", () => {
     // URL records the position. Then move it back to the top.
     const setTotalRow = async (position: string) => {
       await page.getByRole("button", { name: /^Totals/ }).click();
-      await page.getByRole("menuitemcheckbox", { name: position }).click();
+      await page
+        .getByRole("group", { name: "Total row" })
+        .getByRole("menuitemradio", { name: position })
+        .click();
+      await page.keyboard.press("Escape");
     };
     await setTotalRow("Bottom");
     await expect(page.locator("table > tfoot > tr > td").first()).toHaveText(

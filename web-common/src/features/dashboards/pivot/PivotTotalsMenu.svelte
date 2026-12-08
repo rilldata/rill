@@ -4,7 +4,10 @@
   import CaretDownIcon from "@rilldata/web-common/components/icons/CaretDownIcon.svelte";
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
   import { Sigma } from "lucide-svelte";
+  import PivotMenuSegments from "./PivotMenuSegments.svelte";
   import type { PivotState, PivotTotalsRowPosition } from "./types";
+
+  type TotalRow = "off" | PivotTotalsRowPosition;
 
   // The grand totals of the table: a totals row at the top or the bottom, and a totals column.
   let {
@@ -22,51 +25,56 @@
     totalsRowPosition: PivotTotalsRowPosition;
     totalRowUnavailable: string | undefined;
     totalColumnUnavailable: string | undefined;
+    // A position given with the totals places the totals row in the same update.
     setShowTotals: (
-      totals: Pick<PivotState, "showTotalsColumn" | "showTotalsRow">,
+      totals: Pick<PivotState, "showTotalsColumn" | "showTotalsRow"> &
+        Pick<Partial<PivotState>, "totalsRowPosition">,
     ) => void;
     setTotalsRowPosition: (position: PivotTotalsRowPosition) => void;
   } = $props();
 
   let open = $state(false);
-  let totalRow = $derived(!totalRowUnavailable && showTotalsRow);
-  let totalColumn = $derived(!totalColumnUnavailable && showTotalsColumn);
+  let totalRow: TotalRow = $derived(
+    totalRowUnavailable || !showTotalsRow ? "off" : totalsRowPosition,
+  );
+  let totalColumn = $derived(
+    !totalColumnUnavailable && showTotalsColumn ? "on" : "off",
+  );
   let summary = $derived(
     [
-      totalRow && m.dashboard_totals_summary_row(),
-      totalColumn && m.dashboard_totals_summary_column(),
+      totalRow !== "off" && m.dashboard_totals_summary_row(),
+      totalColumn === "on" && m.dashboard_totals_summary_column(),
     ]
       .filter(Boolean)
       .join(", ") || m.dashboard_totals_off(),
   );
 
-  const positionOptions: { value: PivotTotalsRowPosition; label: string }[] = [
+  const totalRowOptions: { value: TotalRow; label: string }[] = [
+    { value: "off", label: m.dashboard_totals_off() },
     { value: "top", label: m.dashboard_totals_row_position_top() },
     { value: "bottom", label: m.dashboard_totals_row_position_bottom() },
   ];
-</script>
+  const totalColumnOptions: { value: "off" | "on"; label: string }[] = [
+    { value: "off", label: m.dashboard_totals_off() },
+    { value: "on", label: m.dashboard_totals_on() },
+  ];
 
-{#snippet totalItem(
-  label: string,
-  checked: boolean,
-  unavailable: string | undefined,
-  onCheckedChange: (checked: boolean) => void,
-)}
-  <!-- Stays open, so turning the totals row on shows its position below. -->
-  <DropdownMenu.CheckboxItem
-    {checked}
-    disabled={!!unavailable}
-    closeOnSelect={false}
-    {onCheckedChange}
-  >
-    <div class="flex min-w-0 flex-col">
-      <span>{label}</span>
-      {#if unavailable}
-        <span class="text-fg-secondary">{unavailable}</span>
-      {/if}
-    </div>
-  </DropdownMenu.CheckboxItem>
-{/snippet}
+  function setTotalRow(value: TotalRow) {
+    if (value === "off") {
+      setShowTotals({ showTotalsRow: false, showTotalsColumn });
+      return;
+    }
+    if (showTotalsRow) {
+      setTotalsRowPosition(value);
+    } else {
+      setShowTotals({
+        showTotalsRow: true,
+        showTotalsColumn,
+        totalsRowPosition: value,
+      });
+    }
+  }
+</script>
 
 <DropdownMenu.Root bind:open>
   <DropdownMenu.Trigger>
@@ -83,34 +91,23 @@
     {/snippet}
   </DropdownMenu.Trigger>
 
-  <DropdownMenu.Content align="end" class="min-w-52 max-w-72">
-    {@render totalItem(
-      m.dashboard_total_row(),
-      totalRow,
-      totalRowUnavailable,
-      (checked) => setShowTotals({ showTotalsRow: checked, showTotalsColumn }),
-    )}
-    {@render totalItem(
-      m.dashboard_total_column(),
-      totalColumn,
-      totalColumnUnavailable,
-      (checked) => setShowTotals({ showTotalsRow, showTotalsColumn: checked }),
-    )}
-    {#if totalRow}
-      <DropdownMenu.Separator />
-      <DropdownMenu.Group>
-        <DropdownMenu.Label>
-          {m.dashboard_totals_row_position()}
-        </DropdownMenu.Label>
-        {#each positionOptions as option (option.value)}
-          <DropdownMenu.CheckboxItem
-            checked={option.value === totalsRowPosition}
-            onSelect={() => setTotalsRowPosition(option.value)}
-          >
-            {option.label}
-          </DropdownMenu.CheckboxItem>
-        {/each}
-      </DropdownMenu.Group>
-    {/if}
+  <DropdownMenu.Content align="end" class="w-64">
+    <PivotMenuSegments
+      label={m.dashboard_total_row()}
+      value={totalRow}
+      options={totalRowOptions}
+      disabled={!!totalRowUnavailable}
+      reason={totalRowUnavailable}
+      onChange={(value) => setTotalRow(value as TotalRow)}
+    />
+    <PivotMenuSegments
+      label={m.dashboard_total_column()}
+      value={totalColumn}
+      options={totalColumnOptions}
+      disabled={!!totalColumnUnavailable}
+      reason={totalColumnUnavailable}
+      onChange={(value) =>
+        setShowTotals({ showTotalsRow, showTotalsColumn: value === "on" })}
+    />
   </DropdownMenu.Content>
 </DropdownMenu.Root>

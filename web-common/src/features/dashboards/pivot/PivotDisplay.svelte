@@ -257,6 +257,7 @@
             $exploreName,
             totals.showTotalsColumn,
             totals.showTotalsRow,
+            totals.totalsRowPosition,
           )}
         setTotalsRowPosition={(position) =>
           metricsExplorerStore.setPivotTotalsRowPosition(

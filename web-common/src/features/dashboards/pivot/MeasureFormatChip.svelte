@@ -26,8 +26,6 @@
     ephemeral?: boolean;
     onEditEphemeral?: () => void;
     onDeleteEphemeral?: () => void;
-    // Moves every measure to the other zone of the pivot, such as "Move all measures to Rows".
-    moveMeasures?: { label: string; onMove: () => void };
   };
 
   let {
@@ -43,7 +41,6 @@
     ephemeral = false,
     onEditEphemeral = undefined,
     onDeleteEphemeral = undefined,
-    moveMeasures = undefined,
   }: Props = $props();
 
   let open = $state(false);
@@ -129,20 +126,5 @@
         onChange={onFormatChange}
       />
     </div>
-    {#if moveMeasures}
-      <hr class="border-gray-200" />
-      <div class="px-3.5 py-2.5">
-        <button
-          class="text-xs font-medium text-primary-600 hover:underline"
-          type="button"
-          onclick={() => {
-            open = false;
-            moveMeasures?.onMove();
-          }}
-        >
-          {moveMeasures.label}
-        </button>
-      </div>
-    {/if}
   </PopoverContent>
 </Popover>
