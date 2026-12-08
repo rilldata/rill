@@ -66,7 +66,7 @@ Adhoc measures are marked with an **ƒx** icon. To change one:
 
 - In the **All Measures** menu, select the pencil icon next to the measure to open **Edit adhoc measure**.
 - In the leaderboard's **Showing** menu, select the pencil icon next to the measure.
-- In the pivot view, click the measure's pill and select **Edit measure** or **Delete measure**.
+- In the pivot view, click the measure's chip and select **Edit** or **Delete**.
 - In [Time Dimension Detail](/guide/dashboards/explore/tdd), use the edit action next to the measure in the measure selector.
 
 ![The All Measures menu, with the edit icon next to an adhoc measure](/img/explore/adhoc-measures/measures-menu.png)

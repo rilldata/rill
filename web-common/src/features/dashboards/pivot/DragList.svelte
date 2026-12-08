@@ -10,11 +10,12 @@
   import { getStateManagers } from "../state-managers/state-managers";
   import { metricsExplorerStore } from "../stores/dashboard-stores";
   import AddField from "./AddField.svelte";
+  import MeasureFormatChip from "./MeasureFormatChip.svelte";
   import PivotChip from "./PivotChip.svelte";
-  import PivotPillMenu from "./PivotPillMenu.svelte";
   import PivotPortalItem from "./PivotPortalItem.svelte";
   import { insertPivotChipAt } from "./pivot-chip-utils";
   import { swapListener } from "./swapListener";
+  import TimeDropdownChip from "./TimeDropdownChip.svelte";
   import {
     type PivotChipData,
     PivotChipType,
@@ -82,10 +83,9 @@
     undefined;
   export let onDeleteEphemeralMeasure: ((id: string) => void) | undefined =
     undefined;
-  // Moves a chip of the rows or the columns to the other zone,
-  // and every measure with a measure. Unset in a flat table, which has no rows.
-  export let onMoveToOtherZone: ((item: PivotChipData) => void) | undefined =
-    undefined;
+  // Moves every measure to the other zone, from a measure chip's menu.
+  // Unset in a flat table, which has no rows.
+  export let onMoveMeasures: (() => void) | undefined = undefined;
   // The order of the time columns, set from the time chips in the columns.
   export let timeColumnOrder: PivotTimeColumnOrder = "asc";
   export let setTimeColumnOrder:
@@ -138,6 +138,14 @@
   };
 
   function handleMouseDown(e: MouseEvent, item: PivotChipData) {
+    const target = e.target as HTMLElement;
+    if (
+      target.closest(".grain-dropdown") ||
+      target.closest(".grain-label") ||
+      target.closest(".format-dropdown")
+    )
+      return;
+
     if (e.button !== 0) return;
 
     e.preventDefault();
@@ -337,11 +345,6 @@
     items = updatedItems;
     onUpdate(updatedItems);
   }
-
-  function removeItem(item: PivotChipData) {
-    items = items.filter((i) => i.id !== item.id);
-    onUpdate(items);
-  }
 </script>
 
 <div
@@ -387,37 +390,68 @@
         class:hidden={dragChip?.id === item.id && zoneStartedDrag}
         class:rounded-full={item.type !== PivotChipType.Measure}
       >
-        {#if isDropLocation}
-          <PivotPillMenu
+        {#if isDropLocation && item.type === PivotChipType.Time}
+          <TimeDropdownChip
             {item}
-            zone={zone === "rows" ? "rows" : "columns"}
-            onmousedown={(e) => handleMouseDown(e, item)}
-            onRemove={() => removeItem(item)}
-            onMoveToOtherZone={onMoveToOtherZone
-              ? () => onMoveToOtherZone?.(item)
-              : undefined}
-            timeGrains={availableTimeGrains}
+            grab
+            removable
+            availableGrains={availableTimeGrains}
             onTimeGrainSelect={(timeGrain) =>
               handleTimeGrainSelect(item, timeGrain)}
             timeColumnOrder={zone === "columns" && tableMode === "nest"
               ? timeColumnOrder
               : undefined}
             {setTimeColumnOrder}
+            onmousedown={(e) => handleMouseDown(e, item)}
+            onRemove={() => {
+              items = items.filter((i) => i.id !== item.id);
+              onUpdate(items);
+            }}
+          />
+        {:else if isDropLocation && item.type === PivotChipType.Measure && setMeasureFormatting}
+          <MeasureFormatChip
+            {item}
+            grab
+            removable
             fmt={measureFormatting?.[item.id]}
             lowerIsBetter={lowerIsBetterMap[item.id] ?? false}
-            onFormatChange={setMeasureFormatting
-              ? (fmt) => setMeasureFormatting?.(item.id, fmt)
-              : undefined}
             ephemeral={ephemeralMeasureNames.has(item.id)}
-            onEditEphemeral={onEditEphemeralMeasure
+            onEditEphemeral={ephemeralMeasureNames.has(item.id) &&
+            onEditEphemeralMeasure
               ? () => onEditEphemeralMeasure?.(item.id)
               : undefined}
-            onDeleteEphemeral={onDeleteEphemeralMeasure
+            onDeleteEphemeral={ephemeralMeasureNames.has(item.id) &&
+            onDeleteEphemeralMeasure
               ? () => onDeleteEphemeralMeasure?.(item.id)
               : undefined}
+            onFormatChange={(fmt: PivotMeasureFormatting | null) =>
+              setMeasureFormatting?.(item.id, fmt)}
+            moveMeasures={onMoveMeasures
+              ? {
+                  label:
+                    zone === "rows"
+                      ? m.dashboard_pivot_move_measures_to_columns()
+                      : m.dashboard_pivot_move_measures_to_rows(),
+                  onMove: onMoveMeasures,
+                }
+              : undefined}
+            onmousedown={(e: MouseEvent) => handleMouseDown(e, item)}
+            onRemove={() => {
+              items = items.filter((i) => i.id !== item.id);
+              onUpdate(items);
+            }}
           />
         {:else}
-          <PivotChip {item} grab onmousedown={(e) => handleMouseDown(e, item)}>
+          <PivotChip
+            {item}
+            grab
+            removable={isDropLocation}
+            onmousedown={(e) => handleMouseDown(e, item)}
+            onRemove={() => {
+              items = items.filter((i) => i.id !== item.id);
+              onUpdate(items);
+            }}
+          >
             <svelte:fragment slot="body">
               {#if ephemeralMeasureNames.has(item.id)}
                 <span class="text-[10px] font-semibold italic">ƒx</span>

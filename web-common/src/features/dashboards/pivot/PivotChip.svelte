@@ -18,8 +18,6 @@
   export let slideDuration = 150;
   export let active = false;
   export let fullWidth = false;
-  // Shows that a click opens a menu.
-  export let caret = false;
   export let onRemove: () => void = () => {};
   export let onmousedown: ((e: MouseEvent) => void) | undefined = undefined;
   export let onclick: ((e: MouseEvent) => void) | undefined = undefined;
@@ -49,7 +47,7 @@
     theme
     type={item.type}
     label={m.pivot_chip_aria({ title: item.title })}
-    {caret}
+    caret={false}
     {grab}
     {active}
     {slideDuration}

@@ -8,7 +8,6 @@
   import PivotAutoArrangeZone from "./PivotAutoArrangeZone.svelte";
   import {
     type PivotChipData,
-    PivotChipType,
     type PivotMeasureFormatting,
     type PivotState,
     type PivotTimeColumnOrder,
@@ -20,8 +19,6 @@
   export let setColumns: (items: PivotChipData[]) => void;
   // Moves the measures between the columns and the rows (see pivot-row-levels.ts).
   export let setMeasuresOnRows: (onRows: boolean) => void;
-  // Moves a dimension between the rows and the columns in one update.
-  export let moveDimension: (id: string, toRows: boolean) => void;
   export let setTimeColumnOrder: (order: PivotTimeColumnOrder) => void;
   export let setMeasureFormatting:
     | ((measureName: string, fmt: PivotMeasureFormatting | null) => void)
@@ -58,15 +55,6 @@
   function updateRows(items: PivotChipData[]) {
     setRows(items);
   }
-
-  // The measures are one axis, so a measure takes the rest with it.
-  function moveToOtherZone(item: PivotChipData, from: "rows" | "columns") {
-    if (item.type === PivotChipType.Measure) {
-      setMeasuresOnRows(from === "columns");
-      return;
-    }
-    moveDimension(item.id, from === "columns");
-  }
 </script>
 
 <div class="header" transition:slide>
@@ -88,7 +76,7 @@
         {ephemeralMeasureNames}
         {onEditEphemeralMeasure}
         {onDeleteEphemeralMeasure}
-        onMoveToOtherZone={(item) => moveToOtherZone(item, "rows")}
+        onMoveMeasures={() => setMeasuresOnRows(false)}
       />
     </div>
     <PivotAutoArrangeZone
@@ -116,9 +104,7 @@
       {ephemeralMeasureNames}
       {onEditEphemeralMeasure}
       {onDeleteEphemeralMeasure}
-      onMoveToOtherZone={isFlat
-        ? undefined
-        : (item) => moveToOtherZone(item, "columns")}
+      onMoveMeasures={isFlat ? undefined : () => setMeasuresOnRows(true)}
       {timeColumnOrder}
       {setTimeColumnOrder}
     />

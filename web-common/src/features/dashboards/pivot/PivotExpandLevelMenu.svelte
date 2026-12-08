@@ -11,7 +11,6 @@
     PIVOT_ROW_HEADER_KEY,
     PIVOT_ROW_LIMIT_OPTIONS,
   } from "./pivot-constants";
-  import PivotMenuSegments from "./PivotMenuSegments.svelte";
   import { PivotChipType, type PivotChipData } from "./types";
 
   // How far the row dimensions open, and how many rows each level lists.
@@ -64,12 +63,12 @@
         : m.dashboard_row_limit_first_n({ count: rowLimit }),
   );
 
-  const rowLimitOptions = [
+  const rowLimitOptions: { value: number | undefined; label: string }[] = [
     ...PIVOT_ROW_LIMIT_OPTIONS.map((limit) => ({
-      value: String(limit),
+      value: limit,
       label: String(limit),
     })),
-    { value: "all", label: m.dashboard_all() },
+    { value: undefined, label: m.dashboard_all() },
   ];
 
   // Whether the rows of the dimension are the largest ones.
@@ -126,7 +125,7 @@
     {/snippet}
   </DropdownMenu.Trigger>
 
-  <DropdownMenu.Content align="end" class="w-80">
+  <DropdownMenu.Content align="end" class="min-w-56 max-w-80">
     {#if rows.length > 1}
       <DropdownMenu.Group>
         <DropdownMenu.Label
@@ -154,12 +153,23 @@
       {/if}
       <DropdownMenu.Separator />
     {/if}
-    <PivotMenuSegments
-      label={m.dashboard_row_limit()}
-      value={rowLimit === undefined ? "all" : String(rowLimit)}
-      options={rowLimitOptions}
-      onChange={(value) =>
-        setRowLimit(value === "all" ? undefined : Number(value))}
-    />
+    <DropdownMenu.Sub>
+      <DropdownMenu.SubTrigger class="gap-x-2">
+        <span class="flex flex-1 justify-between gap-x-4">
+          {m.dashboard_row_limit()}
+          <span class="text-fg-secondary">{rowLimit ?? m.dashboard_all()}</span>
+        </span>
+      </DropdownMenu.SubTrigger>
+      <DropdownMenu.SubContent class="min-w-24">
+        {#each rowLimitOptions as option (option.label)}
+          <DropdownMenu.CheckboxItem
+            checked={option.value === rowLimit}
+            onSelect={() => setRowLimit(option.value)}
+          >
+            {option.label}
+          </DropdownMenu.CheckboxItem>
+        {/each}
+      </DropdownMenu.SubContent>
+    </DropdownMenu.Sub>
   </DropdownMenu.Content>
 </DropdownMenu.Root>

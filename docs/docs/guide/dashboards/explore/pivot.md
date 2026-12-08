@@ -48,7 +48,7 @@ Pivots can be split by time, measures, and dimensions. You can drag and drop any
 
 ### Pills
 
-Click a pill in **Rows** or **Columns** to change it. A time pill sets its grain, and in **Columns** the order of the time columns. A measure pill sets its conditional formatting. In **Pivot** mode, a pill can also move to the other zone. Drag a pill to reorder it, and select its **×** to remove it.
+Click a time or measure pill in **Rows** or **Columns** to change it. A time pill sets its grain, and in **Columns** the order of the time columns. A measure pill sets its conditional formatting, and in **Pivot** mode moves all measures to the other zone. Drag a pill to move or reorder it, and select its **×** to remove it.
 
 Settings for the whole table are in the toolbar above it: **Pivot** or **Flat**, **Expand**, **Totals**, **Fit to width** and **Export**.
 
@@ -68,14 +68,14 @@ To open nested rows without expanding each one, select **Expand** above the pivo
 
 ### Totals
 
-Select **Totals** above the pivot table to show a totals row, at the top or the bottom, and a totals column. The button lists the totals that are on.
+Select **Totals** above the pivot table to show a totals row and a totals column. With the totals row on, the same menu places it at the top or the bottom. The button lists the totals that are on.
 
 
 ![Pivot](/img/explore/pivot/pivot.gif)
 
 ### Time Column Order
 
-When time is split into columns, click the time pill in **Columns** and set **Column order** to run them oldest first (the default) or newest first, so a weekly comparison can start from the latest week. Rows keep their own sort, which you set by clicking a column header.
+When time is split into columns, click the time pill in **Columns** and pick **Oldest first** (the default) or **Newest first** under **Column order**, so a weekly comparison can start from the latest week. Rows keep their own sort, which you set by clicking a column header.
 
 :::note Downloads
 The order applies to the table on screen. CSV and Excel downloads and scheduled reports of the pivot list the time columns oldest first.

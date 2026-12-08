@@ -19,7 +19,7 @@
     PivotTotalsRowPosition,
   } from "./types";
 
-  // Settings of the whole table. Settings of one field live in its pill (see PivotPillMenu).
+  // Settings of the whole table. Settings of one field live in its pill (see DragList).
   let {
     pivotState,
     showPanels = $bindable(true),
@@ -40,8 +40,7 @@
     setTableMode: (tableMode: PivotTableMode) => void;
     setRowLimit: (limit: number | undefined) => void;
     setShowTotals: (
-      totals: Pick<PivotState, "showTotalsColumn" | "showTotalsRow"> &
-        Pick<Partial<PivotState>, "totalsRowPosition">,
+      totals: Pick<PivotState, "showTotalsColumn" | "showTotalsRow">,
     ) => void;
     setTotalsRowPosition: (position: PivotTotalsRowPosition) => void;
     setExpandLevel: (level: number) => void;

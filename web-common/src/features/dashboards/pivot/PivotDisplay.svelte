@@ -214,8 +214,6 @@
           metricsExplorerStore.setPivotColumns($exploreName, columns)}
         setMeasuresOnRows={(onRows) =>
           metricsExplorerStore.setPivotMeasuresOnRows($exploreName, onRows)}
-        moveDimension={(id, toRows) =>
-          metricsExplorerStore.movePivotDimension($exploreName, id, toRows)}
         setTimeColumnOrder={(order) =>
           metricsExplorerStore.setPivotTimeColumnOrder($exploreName, order)}
         setMeasureFormatting={(measureName, fmt) =>
@@ -259,7 +257,6 @@
             $exploreName,
             totals.showTotalsColumn,
             totals.showTotalsRow,
-            totals.totalsRowPosition,
           )}
         setTotalsRowPosition={(position) =>
           metricsExplorerStore.setPivotTotalsRowPosition(
