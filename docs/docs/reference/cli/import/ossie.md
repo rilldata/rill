@@ -13,7 +13,7 @@ Ossie 0.1.x, 0.2.0.dev0 and 0.3.x documents are supported.
 This command is in preview until Ossie 0.3.0 is released.
 
 Each dataset becomes one metrics view in --out, a directory relative to the project (by default metrics/ossie/ followed by the semantic model's name).
-Every element of the document is reported as kept, approximated, lost or refused; --report writes the full report as JSON.
+Every element of the document is reported as kept, approximated, lost or refused; --format json prints the full report as JSON.
 The command runs offline. Run "rill validate" afterwards to check the generated expressions against your data.
 
 Generated files start with a "Code generated" header.
@@ -38,7 +38,7 @@ rill import ossie <file> [flags]
   rill import ossie sales.ossie.yaml
 
   # Target a Snowflake connector and keep the full report
-  rill import ossie sales.ossie.yaml --connector snowflake --report ossie-report.json
+  rill import ossie sales.ossie.yaml --connector snowflake --format json > ossie-report.json
 
   # In CI: fail if the generated files are out of date
   rill import ossie sales.ossie.yaml --check
@@ -55,7 +55,6 @@ rill import ossie <file> [flags]
       --out string              Output directory, relative to the project (default: metrics/ossie/<semantic model>)
       --path string             Project directory (default ".")
       --prefix string           Prefix for the names of the generated metrics views
-      --report string           Write the full issue report as JSON to this file ("-" for stdout, with the summary on stderr)
       --source-dialect string   Dialect of expressions labelled ANSI_SQL, for producers that mislabel warehouse SQL (e.g. SNOWFLAKE)
       --strict                  Fail on any warning
       --timeseries string       Field to use as the time dimension of every metrics view that has it

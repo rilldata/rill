@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -29,7 +28,7 @@ Ossie 0.1.x, 0.2.0.dev0 and 0.3.x documents are supported.
 This command is in preview until Ossie 0.3.0 is released.
 
 Each dataset becomes one metrics view in --out, a directory relative to the project (by default metrics/ossie/ followed by the semantic model's name).
-Every element of the document is reported as kept, approximated, lost or refused; --report writes the full report as JSON.
+Every element of the document is reported as kept, approximated, lost or refused; --format json prints the full report as JSON.
 The command runs offline. Run "rill validate" afterwards to check the generated expressions against your data.
 
 Generated files start with a "Code generated" header.
@@ -47,7 +46,7 @@ const ossieExample = `  # Generate metrics views in metrics/ossie/<semantic mode
   rill import ossie sales.ossie.yaml
 
   # Target a Snowflake connector and keep the full report
-  rill import ossie sales.ossie.yaml --connector snowflake --report ossie-report.json
+  rill import ossie sales.ossie.yaml --connector snowflake --format json > ossie-report.json
 
   # In CI: fail if the generated files are out of date
   rill import ossie sales.ossie.yaml --check`
@@ -69,7 +68,6 @@ type ossieOptions struct {
 	sourceDialect string
 	timeseries    string
 	check         bool
-	report        string
 	strict        bool
 	allow         []string
 	onConflict    string
@@ -106,7 +104,6 @@ func OssieCmd(ch *cmdutil.Helper) *cobra.Command {
 	flags.StringVar(&opts.sourceDialect, "source-dialect", "", "Dialect of expressions labelled ANSI_SQL, for producers that mislabel warehouse SQL (e.g. SNOWFLAKE)")
 	flags.StringVar(&opts.timeseries, "timeseries", "", "Field to use as the time dimension of every metrics view that has it")
 	flags.BoolVar(&opts.check, "check", false, "Write nothing; exit 1 if any generated file would change or be deleted")
-	flags.StringVar(&opts.report, "report", "", `Write the full issue report as JSON to this file ("-" for stdout, with the summary on stderr)`)
 	flags.BoolVar(&opts.strict, "strict", false, "Fail on any warning")
 	flags.StringSliceVar(&opts.allow, "allow", nil, "Issue codes that never fail the import (comma-separated)")
 	flags.StringVar(&opts.onConflict, "on-conflict", string(semanticimport.ConflictFail), "What to do with existing files that were not generated from this semantic model: fail, replace or skip")
@@ -168,11 +165,6 @@ func runOssie(ctx context.Context, ch *cmdutil.Helper, file string, opts *ossieO
 	if ch.Printer.Format != printer.FormatHuman && ch.Printer.Format != printer.FormatJSON {
 		return usageError("--format %s is not supported; use human or json", ch.Printer.Format)
 	}
-	// "--report -" prints the report on stdout as --format json does, so the summary for people goes to stderr.
-	if opts.report == "-" {
-		ch.Printer.Format = printer.FormatJSON
-		ch.Printer.OverrideHumanOutput(os.Stderr)
-	}
 
 	projectDir, err := filepath.Abs(opts.path)
 	if err != nil {
@@ -198,29 +190,6 @@ func runOssie(ctx context.Context, ch *cmdutil.Helper, file string, opts *ossieO
 	source = filepath.ToSlash(source)
 	if strings.ContainsAny(source, "\r\n") || strings.Contains(source, "{{") {
 		return usageError("the document's path may not contain line breaks or {{")
-	}
-
-	// The report is written last, also under --check, so it must not overwrite the document or a file the import plans.
-	var reportFile string
-	if opts.report != "" && opts.report != "-" {
-		reportFile, err = filepath.Abs(opts.report)
-		if err != nil {
-			return usageError("invalid --report: %w", err)
-		}
-	}
-	overwrittenByReport := func(file string) bool {
-		if reportFile == "" {
-			return false
-		}
-		if file == reportFile {
-			return true
-		}
-		a, errA := os.Stat(file)
-		b, errB := os.Stat(reportFile)
-		return errA == nil && errB == nil && os.SameFile(a, b)
-	}
-	if overwrittenByReport(absFile) {
-		return usageError("--report would overwrite the document; write the report to another file")
 	}
 
 	// Parse the project offline: its connectors decide the target dialect, and its metrics views hold names the import may not reuse.
@@ -302,11 +271,6 @@ func runOssie(ctx context.Context, ch *cmdutil.Helper, file string, opts *ossieO
 		if changes != nil {
 			rep.Files = changes
 		}
-		for _, c := range rep.Files {
-			if overwrittenByReport(filepath.Join(projectDir, filepath.FromSlash(c.Path))) {
-				return usageError("--report would overwrite %s, which the import writes; write the report to another file", c.Path)
-			}
-		}
 		// Metrics view and explore names are unique across the project,
 		// so a generated view, or the explore that the RILL extension defines inline, may not take the name of one defined in a file that the import does not write.
 		planned := make(map[string]bool, len(rep.Files))
@@ -381,13 +345,9 @@ func runOssie(ctx context.Context, ch *cmdutil.Helper, file string, opts *ossieO
 	}
 	rep.Failed = len(reasons) > 0
 
-	if err := writeReport(ch, opts.report, rep); err != nil {
-		return err
-	}
 	if ch.Printer.Format == printer.FormatJSON {
 		ch.Printer.PrintData(rep)
-	}
-	if ch.Printer.Format == printer.FormatHuman || opts.report == "-" {
+	} else {
 		printOssieReport(ch, rep, out, opts, allow)
 	}
 	if rep.Failed {
@@ -474,23 +434,6 @@ func fails(i *ossie.Issue, strict bool, allow map[ossie.Code]bool) bool {
 		return strict || i.Action == ossie.ActionLost || i.Action == ossie.ActionRefused
 	}
 	return false
-}
-
-// writeReport writes the JSON report to file. The report for "-" is printed on stdout with the command's data instead.
-func writeReport(ch *cmdutil.Helper, file string, rep *ossieReport) error {
-	if file == "" || file == "-" {
-		return nil
-	}
-	data, err := json.MarshalIndent(rep, "", "  ")
-	if err != nil {
-		return err
-	}
-	data = append(data, '\n')
-	if err := os.WriteFile(file, data, 0o644); err != nil {
-		return fmt.Errorf("failed to write the report: %w", err)
-	}
-	ch.Printf("Wrote the report to %s\n", file)
-	return nil
 }
 
 // printOssieReport prints errors, warnings and file changes for people.

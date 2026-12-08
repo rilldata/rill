@@ -121,7 +121,7 @@ The import accounts for every element of the document with an action:
 | `refused` | Not imported, because it is unsafe or cannot be read. |
 
 The command prints errors and warnings.
-Pass `--report report.json` to write every issue, the planned file changes and a summary as JSON, or `--format json` to print it.
+Pass `--format json` to print every issue, the planned file changes and a summary as JSON instead.
 
 ## Exit codes and CI
 
@@ -140,7 +140,7 @@ rill import ossie sales.ossie.yaml --allow RELATIONSHIP_NOT_APPLIED,CROSS_DATASE
 In CI, `--check` writes nothing and fails when the committed files differ from what the document generates:
 
 ```bash
-rill import ossie sales.ossie.yaml --check --report ossie-report.json
+rill import ossie sales.ossie.yaml --check
 ```
 
 ## Options
@@ -155,9 +155,8 @@ rill import ossie sales.ossie.yaml --check --report ossie-report.json
 | `--source-dialect` | Dialect of expressions labelled `ANSI_SQL`. |
 | `--timeseries` | Field to use as the time dimension. |
 | `--check` | Write nothing; fail if any generated file would change or be deleted. |
-| `--report` | Write the full report as JSON to a file (`-` for stdout, with the summary on stderr). |
 | `--strict` | Fail on any warning. |
 | `--allow` | Issue codes that never fail the import. |
-| `--on-conflict` | `fail` (default), `replace` or `skip` for existing files that the document did not generate. |
+| `--on-conflict` | `fail` (default), `replace` or `skip` for existing files that the semantic model did not generate. |
 
 See the [CLI reference](/reference/cli/import/ossie) for details.

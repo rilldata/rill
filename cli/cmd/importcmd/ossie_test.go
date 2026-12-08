@@ -116,13 +116,11 @@ func TestImportOssieExitPolicy(t *testing.T) {
 	require.Equal(t, 1, code, out)
 	require.Contains(t, out, "NAME_CONFLICT")
 
-	// Template syntax is refused; the report lists every issue and the failure, and --format json prints it.
+	// Template syntax is refused; with --format json, the report lists every issue and the failure.
 	template := strings.Replace(shopDocument, "{sql: SUM(amount)}", `{sql: "SUM(amount) * {{ .env.rate }}"}`, 1)
-	reportFile := filepath.Join(t.TempDir(), "report.json")
-	code, out = importDoc(template, "--report", reportFile)
+	code, out = importDoc(template, "--format", "json")
 	require.Equal(t, 1, code, out)
-	data, err = os.ReadFile(reportFile)
-	require.NoError(t, err)
+	data = []byte(out[:strings.LastIndex(out, "}")+1])
 	var rep struct {
 		Document     string `json:"document"`
 		OssieVersion string `json:"ossie_version"`
@@ -143,19 +141,6 @@ func TestImportOssieExitPolicy(t *testing.T) {
 	require.True(t, rep.Failed)
 	require.Equal(t, 1, rep.Summary["error"])
 	require.Contains(t, string(data), `"code": "TEMPLATE_REFUSED"`)
-	code, out = importDoc(template, "--format", "json")
-	require.Equal(t, 1, code, out)
-	require.NoError(t, json.Unmarshal([]byte(out[:strings.LastIndex(out, "}")+1]), &rep))
-	require.True(t, rep.Failed)
-
-	// "--report -" prints the report alone on stdout, also together with --format json; the summary goes to stderr.
-	for _, args := range [][]string{{"--report", "-"}, {"--report", "-", "--format", "json"}} {
-		code, out = importDoc(template, args...)
-		require.Equal(t, 1, code, out)
-		rep.Failed = false
-		require.NoError(t, json.Unmarshal([]byte(out), &rep), out)
-		require.True(t, rep.Failed)
-	}
 
 	// A document with several models names them, and the CLI says how to select one.
 	code, out = importDoc("version: 0.1.1\nsemantic_model:\n  - name: a\n    datasets: [{name: x, source: x}]\n  - name: b\n    datasets: [{name: y, source: y}]\n")
@@ -211,8 +196,6 @@ func TestImportOssieUsageErrors(t *testing.T) {
 		{"import", "ossie", doc, "--path", project, "--allow", "not a code"},
 		{"import", "ossie", filepath.Join(project, "missing.ossie.yaml"), "--path", project},
 		{"import", "ossie", doc, "--path", t.TempDir()},
-		{"import", "ossie", doc, "--path", project, "--check", "--report", doc},
-		{"import", "ossie", doc, "--path", project, "--report", filepath.Join(project, "metrics", "ossie", "shop", "orders.yaml")},
 	} {
 		code, out := run(args...)
 		require.Equal(t, 2, code, "%v: %s", args[3:], out)
