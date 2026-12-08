@@ -81,6 +81,11 @@ func validate(req *Request) error {
 	if req == nil {
 		return validationErrorf("request is empty")
 	}
+	// Unmarshal holds the data sheets with their rows apart from the proto's (see Request),
+	// so a request made any other way would be written without its data sheets.
+	if req.CanvasWorkbookExportRequest == nil || len(req.dataSheets) != len(req.DataSheets) {
+		return errors.New("workbook: the request wasn't decoded by Unmarshal")
+	}
 	if len(req.DashboardSheets) == 0 {
 		return validationErrorf("the workbook needs at least one dashboard sheet")
 	}

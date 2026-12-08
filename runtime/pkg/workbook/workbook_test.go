@@ -1676,6 +1676,13 @@ func TestValidate(t *testing.T) {
 			require.Contains(t, err.Error(), tc.want)
 		})
 	}
+
+	t.Run("a request not decoded by Unmarshal", func(t *testing.T) {
+		// It would have no data sheets: a programming error, not the client's.
+		err := Write(t.Context(), io.Discard, &Request{CanvasWorkbookExportRequest: testRequest(t)})
+		require.EqualError(t, err, "workbook: the request wasn't decoded by Unmarshal")
+		require.False(t, IsValidationError(err))
+	})
 }
 
 func TestCompactNumberFormat(t *testing.T) {
@@ -2141,6 +2148,20 @@ func TestUnmarshal(t *testing.T) {
 			maxAlloc: 1 << 20,
 		},
 		{
+			// The decoder keeps the span of every rows key, and a dataRow for every totals key,
+			// so repeating them must stop at the cap rather than at the end of the body.
+			name:     "64 MB of repeated empty rows",
+			body:     list(`{"canvas":"c","dataSheets":[{"id":"d",`, `"rows":[]`, 64<<20/10, `}]}`),
+			want:     "the request holds more than 500000 values and keys besides its data rows",
+			maxAlloc: 32 * mb, // Measured 21.6 MB, against 630 MB before the decoder checked the caps at every key.
+		},
+		{
+			name:     "64 MB of repeated empty totals",
+			body:     list(`{"canvas":"c","dataSheets":[{"id":"d",`, `"totals":[]`, 64<<20/12, `}]}`),
+			want:     "the request holds more than 500000 values and keys besides its data rows",
+			maxAlloc: 32 * mb, // Measured 25.4 MB, against 590 MB.
+		},
+		{
 			name:     "objects",
 			body:     list(`{"canvas":"c","dataSheets":[`, "{}", maxJSONObjects+1, `]}`),
 			want:     "the request holds more than 100000 objects",
@@ -2174,6 +2195,13 @@ func TestUnmarshal(t *testing.T) {
 		require.Contains(t, want.Error(), "line 11:")
 		_, err := Unmarshal(body)
 		require.EqualError(t, err, "failed to parse request: "+want.Error())
+
+		// An error in the rows, which the decoder finds itself, is reported at the line and column protojson gives too.
+		body = []byte("{\n  \"dataSheets\": [{\n    \"rows\": [\n      [1, \"é\", x]\n    ]\n  }]\n}\n")
+		want = protojson.UnmarshalOptions{DiscardUnknown: true}.Unmarshal(body, &runtimev1.CanvasWorkbookExportRequest{})
+		require.ErrorContains(t, want, "syntax error (line 4:16)")
+		_, err = Unmarshal(body)
+		require.ErrorContains(t, err, "failed to parse request: syntax error (line 4:16)")
 	})
 
 	t.Run("strings", func(t *testing.T) {

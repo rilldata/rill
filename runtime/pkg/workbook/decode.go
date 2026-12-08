@@ -13,6 +13,7 @@ import (
 )
 
 // Request is a workbook export request, decoded from the body the browser sends (see Unmarshal).
+// Write rejects a Request that Unmarshal didn't make, since its data sheets would be missing.
 type Request struct {
 	*runtimev1.CanvasWorkbookExportRequest
 	// The request's data sheets, in order, with their rows and totals, which the proto's data sheets don't hold.
@@ -329,6 +330,8 @@ func (d *decoder) literal(b *strings.Builder, tag byte, n int) int {
 
 // object walks the object at d.pos, calling member with each key once d.pos is at its value.
 // member must leave d.pos after the value.
+// It checks the counts before each member, so a key repeated over the body, like an empty "rows" or "totals",
+// can't grow what the decoder holds past what the caps allow.
 func (d *decoder) object(member func(key []byte) error) error {
 	if d.peek() != '{' {
 		return d.syntaxError("expected an object")
@@ -353,6 +356,9 @@ func (d *decoder) object(member func(key []byte) error) error {
 		d.pos++
 		d.values++
 		d.space()
+		if err := d.checkCounts(); err != nil {
+			return err
+		}
 		if err := member(key); err != nil {
 			return err
 		}
@@ -422,10 +428,9 @@ func (d *decoder) key() ([]byte, error) {
 // skip skips the value at d.pos, counting the values, keys and objects in it.
 // It follows strings and brackets, which is all it takes to find the end of a valid value; protojson checks the rest.
 func (d *decoder) skip() error {
-	in := d.body
 	switch c := d.peek(); c {
 	case '"':
-		end := skipString(in, d.pos)
+		end := skipString(d.body, d.pos)
 		if end < 0 {
 			return d.syntaxError("unterminated string")
 		}
@@ -433,17 +438,20 @@ func (d *decoder) skip() error {
 		return nil
 	case '[', '{':
 	default:
-		// A number or a literal.
-		for d.pos < len(in) && !isStructural(in[d.pos]) {
-			d.pos++
+		// A number or a literal, which ends at a structural character or whitespace.
+		for ; d.pos < len(d.body); d.pos++ {
+			switch d.body[d.pos] {
+			case ',', ':', '[', ']', '{', '}', '"', ' ', '\t', '\n', '\r':
+				return nil
+			}
 		}
 		return nil
 	}
 	depth := 0
-	for d.pos < len(in) {
-		switch c := in[d.pos]; c {
+	for d.pos < len(d.body) {
+		switch c := d.body[d.pos]; c {
 		case '"':
-			end := skipString(in, d.pos)
+			end := skipString(d.body, d.pos)
 			if end < 0 {
 				return d.syntaxError("unterminated string")
 			}
@@ -515,8 +523,14 @@ func (d *decoder) space() {
 	}
 }
 
+// syntaxError reports an error at d.pos by line and column, as protojson reports its own, counting columns in runes.
 func (d *decoder) syntaxError(msg string) error {
-	return validationErrorf("failed to parse request: invalid JSON at byte %d: %s", d.pos, msg)
+	b := d.body[:min(d.pos, len(d.body))]
+	line := bytes.Count(b, []byte{'\n'}) + 1
+	if i := bytes.LastIndexByte(b, '\n'); i >= 0 {
+		b = b[i+1:]
+	}
+	return validationErrorf("failed to parse request: syntax error (line %d:%d): %s", line, utf8.RuneCount(b)+1, msg)
 }
 
 func errTooManyCells() error {
@@ -687,15 +701,6 @@ func matchLiteral(in []byte, lit string) bool {
 // isNotDelim reports whether c may continue a number or a literal, as protojson's JSON decoder has it.
 func isNotDelim(c byte) bool {
 	return c == '-' || c == '+' || c == '.' || c == '_' || 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9'
-}
-
-// isStructural reports whether c ends a number or a literal that skip skips.
-func isStructural(c byte) bool {
-	switch c {
-	case ',', ':', '[', ']', '{', '}', '"', ' ', '\t', '\n', '\r':
-		return true
-	}
-	return false
 }
 
 // skipString returns the offset after the JSON string that starts at in[i], or -1 if it doesn't end.
