@@ -48,8 +48,8 @@ func newRequest(t *testing.T, req *runtimev1.CanvasWorkbookExportRequest) *Reque
 	wb, err := Unmarshal(body)
 	require.NoError(t, err)
 	rest := proto.Clone(req).(*runtimev1.CanvasWorkbookExportRequest)
-	rest.DataSheets = wb.DataSheets
-	wb.CanvasWorkbookExportRequest = rest
+	rest.DataSheets = wb.pb.DataSheets
+	wb.pb = rest
 	return wb
 }
 
@@ -1678,8 +1678,8 @@ func TestValidate(t *testing.T) {
 	}
 
 	t.Run("a request not decoded by Unmarshal", func(t *testing.T) {
-		// It would have no data sheets: a programming error, not the client's.
-		err := Write(t.Context(), io.Discard, &Request{CanvasWorkbookExportRequest: testRequest(t)})
+		// Outside the package, the only other Request is an empty one: a programming error, not the client's.
+		err := Write(t.Context(), io.Discard, &Request{})
 		require.EqualError(t, err, "workbook: the request wasn't decoded by Unmarshal")
 		require.False(t, IsValidationError(err))
 	})
@@ -2202,6 +2202,14 @@ func TestUnmarshal(t *testing.T) {
 		require.ErrorContains(t, want, "syntax error (line 4:16)")
 		_, err = Unmarshal(body)
 		require.ErrorContains(t, err, "failed to parse request: syntax error (line 4:16)")
+
+		// Each character taken out is blanked with one space, so an error after one on the same line
+		// is reported at the column protojson gives, which counts characters.
+		body = []byte(`{"dataSheets":[{"rows":[["東京"]],"totals":["é"]}],"canvas":x}`)
+		want = protojson.UnmarshalOptions{DiscardUnknown: true}.Unmarshal(body, &runtimev1.CanvasWorkbookExportRequest{})
+		require.ErrorContains(t, want, "(line 1:")
+		_, err = Unmarshal(body)
+		require.EqualError(t, err, "failed to parse request: "+want.Error())
 	})
 
 	t.Run("strings", func(t *testing.T) {
@@ -2212,7 +2220,7 @@ func TestUnmarshal(t *testing.T) {
 		require.NoError(t, err)
 		req, err := Unmarshal(body)
 		require.NoError(t, err)
-		require.Equal(t, title, req.Meta.Title)
+		require.Equal(t, title, req.Title())
 	})
 
 	// The largest data sheets validate accepts, in rows of one cell and of ten.

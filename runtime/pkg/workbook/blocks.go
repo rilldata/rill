@@ -307,7 +307,7 @@ func (w *writer) blockGeometries(blocks []*runtimev1.WorkbookBlock) ([]geometry,
 // writeHeader writes the title, period, filters, generation time, link and notes at the top of a dashboard sheet.
 // It returns the first row of the body, which follows a blank row.
 func (w *writer) writeHeader(name string, sheet *runtimev1.WorkbookDashboardSheet) (int, error) {
-	meta := w.req.Meta
+	meta := w.req.pb.Meta
 	if meta == nil {
 		meta = &runtimev1.WorkbookMeta{}
 	}
@@ -706,7 +706,7 @@ func (w *writer) planPreviewFormats() error {
 			rules:       previewRules(w.sheetFormats(ds), len(previewColumns(ds, width)), previewDataRows(ds, rows)),
 		})
 	}
-	for _, sheet := range w.req.DashboardSheets {
+	for _, sheet := range w.req.pb.DashboardSheets {
 		geometries, err := w.blockGeometries(sheet.Blocks)
 		if err != nil {
 			return err

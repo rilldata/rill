@@ -13,11 +13,22 @@ import (
 )
 
 // Request is a workbook export request, decoded from the body the browser sends (see Unmarshal).
-// Write rejects a Request that Unmarshal didn't make, since its data sheets would be missing.
+// It keeps the proto to itself, so its data sheets stay the ones Unmarshal decoded the rows of.
+// Write rejects a Request that Unmarshal didn't make.
 type Request struct {
-	*runtimev1.CanvasWorkbookExportRequest
+	pb *runtimev1.CanvasWorkbookExportRequest
 	// The request's data sheets, in order, with their rows and totals, which the proto's data sheets don't hold.
 	dataSheets []*dataSheet
+}
+
+// Canvas returns the name of the canvas the request exports.
+func (r *Request) Canvas() string {
+	return r.pb.GetCanvas()
+}
+
+// Title returns the title of the workbook, which can be empty.
+func (r *Request) Title() string {
+	return r.pb.GetMeta().GetTitle()
 }
 
 // dataSheet is a data sheet of a request with its rows and totals.
@@ -64,7 +75,7 @@ func Unmarshal(body []byte) (*Request, error) {
 	if len(pb.DataSheets) != len(d.sheets) {
 		return nil, validationErrorf("failed to parse request: found %d data sheets, decoded the rows of %d", len(pb.DataSheets), len(d.sheets))
 	}
-	req := &Request{CanvasWorkbookExportRequest: pb, dataSheets: d.sheets}
+	req := &Request{pb: pb, dataSheets: d.sheets}
 	for i, ds := range pb.DataSheets {
 		// The totals were left as an empty array.
 		ds.Totals = nil
@@ -492,16 +503,29 @@ func (d *decoder) checkCounts() error {
 }
 
 // remainder returns the body with the rows and totals the decoder took out each left as an empty array.
-// It blanks what is between their brackets in place, keeping the line breaks, so protojson's errors give positions in the body.
+// It blanks what is between their brackets in place with a space for each character, keeping the line breaks,
+// so protojson's errors give the lines and columns of the body, which count characters.
 func (d *decoder) remainder() []byte {
+	// The body only shrinks, so it is written in place behind where it is read.
+	w, r := 0, 0
 	for _, s := range d.spans {
-		for i := s.start + 1; i < s.end-1; i++ {
-			if d.body[i] != '\n' {
-				d.body[i] = ' '
+		w += copy(d.body[w:], d.body[r:s.start+1])
+		for _, c := range d.body[s.start+1 : s.end-1] {
+			switch {
+			case c == '\n':
+				d.body[w] = '\n'
+			case c&0xC0 == 0x80:
+				// A UTF-8 continuation byte, of a character already blanked: the decoder checked the rows are UTF-8.
+				continue
+			default:
+				d.body[w] = ' '
 			}
+			w++
 		}
+		r = s.end - 1
 	}
-	return d.body
+	w += copy(d.body[w:], d.body[r:])
+	return d.body[:w]
 }
 
 func (d *decoder) peek() byte {

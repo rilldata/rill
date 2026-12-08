@@ -166,7 +166,7 @@ func checkParity(t *testing.T, body []byte) {
 	require.Len(t, got.dataSheets, len(want.DataSheets))
 	for i, ds := range want.DataSheets {
 		g := got.dataSheets[i]
-		require.Same(t, got.DataSheets[i], g.WorkbookDataSheet)
+		require.Same(t, got.pb.DataSheets[i], g.WorkbookDataSheet)
 		require.Len(t, g.Rows, len(ds.Rows), "rows of data sheet %d", i)
 		for j, r := range ds.Rows {
 			requireRow(t, r, g.row(j))
@@ -183,7 +183,7 @@ func checkParity(t *testing.T, body []byte) {
 		ds.Rows = nil
 		ds.Totals = nil
 	}
-	require.True(t, proto.Equal(rest, got.CanvasWorkbookExportRequest), "want %v\ngot %v", rest, got.CanvasWorkbookExportRequest)
+	require.True(t, proto.Equal(rest, got.pb), "want %v\ngot %v", rest, got.pb)
 }
 
 // requireRow checks that a decoded row holds the values protojson decodes, cell by cell.

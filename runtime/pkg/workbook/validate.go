@@ -81,15 +81,14 @@ func validate(req *Request) error {
 	if req == nil {
 		return validationErrorf("request is empty")
 	}
-	// Unmarshal holds the data sheets with their rows apart from the proto's (see Request),
-	// so a request made any other way would be written without its data sheets.
-	if req.CanvasWorkbookExportRequest == nil || len(req.dataSheets) != len(req.DataSheets) {
+	// Only Unmarshal sets the proto, with the data sheets it decoded the rows of (see Request).
+	if req.pb == nil {
 		return errors.New("workbook: the request wasn't decoded by Unmarshal")
 	}
-	if len(req.DashboardSheets) == 0 {
+	if len(req.pb.DashboardSheets) == 0 {
 		return validationErrorf("the workbook needs at least one dashboard sheet")
 	}
-	if n := len(req.DashboardSheets) + len(req.dataSheets); n > MaxSheets {
+	if n := len(req.pb.DashboardSheets) + len(req.dataSheets); n > MaxSheets {
 		return validationErrorf("the workbook has %d sheets, which exceeds the limit of %d", n, MaxSheets)
 	}
 
@@ -166,7 +165,7 @@ func validate(req *Request) error {
 	}
 
 	blocks := 0
-	for _, sheet := range req.DashboardSheets {
+	for _, sheet := range req.pb.DashboardSheets {
 		blocks += len(sheet.Blocks)
 	}
 	if blocks > maxBlocks {
@@ -174,7 +173,7 @@ func validate(req *Request) error {
 	}
 
 	var imageBytes, previews, series int
-	for _, sheet := range req.DashboardSheets {
+	for _, sheet := range req.pb.DashboardSheets {
 		for _, b := range sheet.Blocks {
 			if b.Geometry == nil || b.Geometry.WidthPx == 0 || b.Geometry.HeightPx == 0 {
 				return validationErrorf("block %q has no size", b.Component)

@@ -50,12 +50,12 @@ func Write(ctx context.Context, w io.Writer, req *Request) error {
 	if err := wr.planPreviewFormats(); err != nil {
 		return err
 	}
-	for i, sheet := range req.DashboardSheets {
+	for i, sheet := range req.pb.DashboardSheets {
 		if err := wr.writeDashboardSheet(wr.dashboardSheetNames[i], sheet); err != nil {
 			return err
 		}
 	}
-	if err := f.SetDocProps(&excelize.DocProperties{Title: req.Meta.GetTitle(), Creator: "Rill"}); err != nil {
+	if err := f.SetDocProps(&excelize.DocProperties{Title: req.Title(), Creator: "Rill"}); err != nil {
 		return err
 	}
 	// Excelize compresses the file into a buffer before copying it to w, so the context is checked under the compression.
@@ -71,7 +71,7 @@ type writer struct {
 	req    *Request
 	styles *styleSet
 	names  *namer
-	// Sheet names in the order of req.DashboardSheets.
+	// Sheet names in the order of the request's dashboard sheets.
 	dashboardSheetNames []string
 	// Data sheets and their sheet names by data sheet id.
 	dataSheets     map[string]*dataSheet
@@ -96,7 +96,7 @@ type gridRange struct {
 
 // createSheets allocates every sheet up front, dashboard sheets first, so the workbook keeps the canvas order.
 func (w *writer) createSheets() error {
-	for i, sheet := range w.req.DashboardSheets {
+	for i, sheet := range w.req.pb.DashboardSheets {
 		title := sheet.Title
 		if title == "" {
 			title = "Dashboard"

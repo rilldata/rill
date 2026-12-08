@@ -138,17 +138,17 @@ func (s *Server) renderWorkbook(ctx context.Context, instanceID string, claims *
 	if err != nil {
 		return nil, nil, httputil.Error(http.StatusBadRequest, err)
 	}
-	if wb.Canvas == "" {
+	if wb.Canvas() == "" {
 		return nil, nil, httputil.Errorf(http.StatusBadRequest, "canvas is required")
 	}
 
-	_, err = s.runtime.ResolveCanvas(ctx, instanceID, wb.Canvas, claims, &runtime.ResolveCanvasOptions{})
+	_, err = s.runtime.ResolveCanvas(ctx, instanceID, wb.Canvas(), claims, &runtime.ResolveCanvasOptions{})
 	if err != nil {
 		if errors.Is(err, runtime.ErrForbidden) {
 			return nil, nil, httputil.Errorf(http.StatusForbidden, "action not allowed")
 		}
 		if errors.Is(err, drivers.ErrResourceNotFound) {
-			return nil, nil, httputil.Errorf(http.StatusNotFound, "canvas %q not found", wb.Canvas)
+			return nil, nil, httputil.Errorf(http.StatusNotFound, "canvas %q not found", wb.Canvas())
 		}
 		return nil, nil, workbookExportError(http.StatusInternalServerError, err)
 	}
@@ -265,9 +265,9 @@ func (r *uploadDeadlineReader) Read(p []byte) (int, error) {
 // workbookFilename derives a header-safe file name from the workbook title (or the canvas name) plus a timestamp,
 // like the query export downloads.
 func workbookFilename(wb *workbook.Request) string {
-	name := strings.TrimSpace(wb.Meta.GetTitle())
+	name := strings.TrimSpace(wb.Title())
 	if name == "" {
-		name = wb.Canvas
+		name = wb.Canvas()
 	}
 	name = strings.Map(func(r rune) rune {
 		if r < utf8.RuneSelf && (unicode.IsLetter(r) || unicode.IsDigit(r)) {
