@@ -63,8 +63,8 @@ export class ExploreDashboardConfigProvider extends DashboardConfigProvider {
         requiredFilters: exploreSpec.requiredFilters ?? [],
         singleSelectFilters: exploreSpec.singleSelectFilters ?? [],
 
-        // The runtime resolves the selectors into these lists, but an empty list is omitted from the response.
-        // Defaulting it keeps an explore that exposes no fields from exposing all of them.
+        // The runtime resolves the selectors into these lists.
+        // An undefined list means no restriction, so default to an empty one to keep an explore that exposes no fields from exposing all of them.
         restrictedDimensions: exploreSpec.dimensions ?? [],
         primaryTimeDimension: metricsViewSpec.timeDimension,
         restrictedMeasures: exploreSpec.measures ?? [],
