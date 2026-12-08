@@ -30,7 +30,7 @@ export function buildChartSeries(
     // Keyed by position rather than by value: the selection can hold a value twice or two values
     // that stringify alike (null and the index, 9304 and "9304"), and the renderers key on the id.
     const currentSeries: ChartSeries[] = dimData.map((dim, i) => ({
-      id: `dim-${i}`,
+      id: dimensionSeriesId(i),
       values: dim.data.map((pt) => pt.value),
       color: dim.color || COMPARISON_COLORS[i % COMPARISON_COLORS.length],
       opacity: dim.isFetching ? 0.5 : 1,
@@ -42,7 +42,7 @@ export function buildChartSeries(
     // Previous-period lines: same hue as the current-period series,
     // faded to the same opacity as comparison marks in the Vega charts.
     const comparisonSeries: ChartSeries[] = dimData.map((dim, i) => ({
-      id: `dim-${i}-comparison`,
+      id: `${dimensionSeriesId(i)}-comparison`,
       values: dim.data.map((pt) => pt.comparisonValue ?? null),
       color: dim.color || COMPARISON_COLORS[i % COMPARISON_COLORS.length],
       opacity: dim.isFetching ? 0.2 : ComparisonMarkOpacity,
@@ -79,6 +79,11 @@ export function buildChartSeries(
   }
 
   return result;
+}
+
+// The bar tooltip finds a dimension value's bar by this id.
+export function dimensionSeriesId(index: number): string {
+  return `dim-${index}`;
 }
 
 export function determineMode(
