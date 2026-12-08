@@ -34,6 +34,7 @@ export enum ResourceKind {
   RefreshTrigger = "rill.runtime.v1.RefreshTrigger",
   Migration = "rill.runtime.v1.Migration",
   Skill = "rill.runtime.v1.Skill",
+  NotificationTemplate = "rill.runtime.v1.NotificationTemplate",
   Translation = "rill.runtime.v1.Translation",
 }
 
@@ -67,6 +68,8 @@ export function displayResourceKind(kind: ResourceKind | undefined) {
       return "refresh trigger";
     case ResourceKind.Skill:
       return "AI skill";
+    case ResourceKind.NotificationTemplate:
+      return "notification template";
     case ResourceKind.Translation:
       return "translation";
     default:
@@ -91,6 +94,7 @@ export function resourceKindStyleName(kind: ResourceKind | undefined) {
     case ResourceKind.Explore:
       return "bg-Explore/15 text-Explore";
     case ResourceKind.Theme:
+    case ResourceKind.NotificationTemplate:
       return "bg-Theme/15 text-Theme";
     case ResourceKind.Component:
       return "bg-Component/15 text-Component";

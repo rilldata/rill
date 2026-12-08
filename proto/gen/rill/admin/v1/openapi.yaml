@@ -158,6 +158,12 @@ components:
                     type: string
                 metricsViewName:
                     type: string
+                notificationMessage:
+                    description: Message from the person who set up the alert, shown in its notifications (at most 1,000 characters).
+                    type: string
+                notificationTemplate:
+                    description: Name of the notification template for the alert's emails; empty uses the project's default for alerts.
+                    type: string
                 notifyRowsLimit:
                     description: Maximum number of rows that matched the alert criteria to include in notifications. If 0, the runtime's default limit is used.
                     format: int64
@@ -2059,6 +2065,12 @@ components:
                         Per-metrics-view filters of the canvas at scheduling time (canvas PDF reports only).
                         Baked into the report's security rules so magic-token recipients cannot query unfiltered data.
                     type: object
+                notificationMessage:
+                    description: Message from the person who scheduled the report, shown in its notifications (at most 1,000 characters).
+                    type: string
+                notificationTemplate:
+                    description: Name of the notification template for the report's emails; empty uses the project's default for reports.
+                    type: string
                 queryArgsJson:
                     title: use resolver/resolver_properties instead
                     type: string

@@ -14,7 +14,7 @@ import File from "@rilldata/web-common/components/icons/File.svelte";
 import SettingsIcon from "@rilldata/web-common/components/icons/SettingsIcon.svelte";
 import { isEnvFile } from "@rilldata/web-common/features/entity-management/actions/protected-files.ts";
 import { extractFileExtension } from "@rilldata/web-common/features/entity-management/file-path-utils";
-import { GraduationCap, Languages, Sheet } from "lucide-svelte";
+import { GraduationCap, Languages, Mail, Sheet } from "lucide-svelte";
 
 export const resourceIconMapping = {
   [ResourceKind.Source]: TableIcon,
@@ -29,6 +29,7 @@ export const resourceIconMapping = {
   [ResourceKind.Report]: ReportIcon,
   [ResourceKind.Alert]: AlertIcon,
   [ResourceKind.Skill]: GraduationCap,
+  [ResourceKind.NotificationTemplate]: Mail,
   [ResourceKind.Translation]: Languages,
 };
 
@@ -45,6 +46,7 @@ export const resourceLabelMapping = {
   [ResourceKind.Report]: "Report",
   [ResourceKind.Alert]: "Alert",
   [ResourceKind.Skill]: "AI Skill",
+  [ResourceKind.NotificationTemplate]: "Notification Template",
   [ResourceKind.Translation]: "Translation",
 };
 
@@ -61,6 +63,7 @@ export const resourceShorthandMapping = {
   [ResourceKind.Report]: "report",
   [ResourceKind.Alert]: "alert",
   [ResourceKind.Skill]: "skill",
+  [ResourceKind.NotificationTemplate]: "notification template",
   [ResourceKind.Translation]: "translation",
 };
 

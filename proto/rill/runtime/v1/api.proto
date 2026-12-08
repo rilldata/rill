@@ -7,6 +7,7 @@ import "google/protobuf/struct.proto";
 import "rill/ai/v1/ai.proto";
 import "rill/runtime/v1/schema.proto";
 import "rill/runtime/v1/resources.proto";
+import "rill/runtime/v1/export_format.proto";
 import "rill/runtime/v1/expression.proto";
 import "validate/validate.proto";
 
@@ -165,6 +166,25 @@ service RuntimeService {
     };
   }
 
+  // Notification templates
+
+  // RenderNotificationTemplate renders an email of a notification template with sample values, for previews.
+  // Without a template, it renders Rill's standard email.
+  rpc RenderNotificationTemplate(RenderNotificationTemplateRequest) returns (RenderNotificationTemplateResponse) {
+    option (google.api.http) = {
+      post: "/v1/instances/{instance_id}/notification-templates/render",
+      body: "*"
+    };
+  }
+
+  // SendTestNotification sends an email of a notification template with sample values to the calling user.
+  rpc SendTestNotification(SendTestNotificationRequest) returns (SendTestNotificationResponse) {
+    option (google.api.http) = {
+      post: "/v1/instances/{instance_id}/notification-templates/send-test",
+      body: "*"
+    };
+  }
+
   // Controller
   
   // GetLogs returns recent logs from a controller
@@ -250,6 +270,16 @@ service RuntimeService {
     option (google.api.http) = {get: "/v1/instances/{instance_id}/connectors/notifiers"};
   }
 
+  // SendTestEmail sends a test email through an SMTP connector and checks the DMARC record of its From domain.
+  // It takes a connector of the project, or the properties of one that isn't saved yet, such as the values of the add-connector form.
+  // It never sends through Rill's own sender.
+  rpc SendTestEmail(SendTestEmailRequest) returns (SendTestEmailResponse) {
+    option (google.api.http) = {
+      post: "/v1/instances/{instance_id}/connectors/test-email",
+      body: "*"
+    };
+  }
+
   // AI
 
   // ListConversations lists all AI chat conversations for an instance.
@@ -296,6 +326,12 @@ service RuntimeService {
   // Note that it covers all registered tools, but the current user may not have access to all of them.
   rpc ListTools(ListToolsRequest) returns (ListToolsResponse) {
     option (google.api.http) = {get: "/v1/instances/{instance_id}/ai/tools"};
+  }
+
+  // ListAIModels lists the models and effort levels the AI connector lets people choose from in AI chat.
+  // The list is empty if the AI connector doesn't offer a choice, such as Rill's managed AI.
+  rpc ListAIModels(ListAIModelsRequest) returns (ListAIModelsResponse) {
+    option (google.api.http) = {get: "/v1/instances/{instance_id}/ai/models"};
   }
 
   // Complete runs a language model completion (LLM chat) using the configured AI connector.
@@ -542,6 +578,8 @@ message Instance {
   string repo_connector = 4;
   string admin_connector = 19;
   string ai_connector = 21;
+  // SMTP connector that sends report and alert emails (`email_connector` in rill.yaml). If empty, Rill's sender is used.
+  string email_connector = 29;
   google.protobuf.Timestamp created_on = 11;
   google.protobuf.Timestamp updated_on = 12;
   repeated Connector connectors = 10;
@@ -856,6 +894,74 @@ message QueryResolverResponse {
   google.protobuf.Struct meta = 3;
   StructType schema = 1;
   repeated google.protobuf.Struct data = 2;
+}
+
+// **********
+// Notification templates
+// **********
+
+// NotificationKind is an email that a notification template renders.
+enum NotificationKind {
+  NOTIFICATION_KIND_UNSPECIFIED = 0;
+  NOTIFICATION_KIND_REPORT = 1;
+  NOTIFICATION_KIND_ALERT_TRIGGERED = 2;
+  NOTIFICATION_KIND_ALERT_RECOVERED = 3;
+  NOTIFICATION_KIND_ALERT_ERROR = 4;
+}
+
+// NotificationSample has the values that a notification template is rendered with for a preview or a test.
+// Values left empty use sample values.
+message NotificationSample {
+  NotificationKind kind = 1 [(validate.rules).enum = {defined_only: true, not_in: [0]}];
+  // Display name of the report or alert.
+  string display_name = 2;
+  // Display name of the dashboard that the notification opens.
+  string dashboard_name = 3;
+  // Export format of a report. Defaults to CSV.
+  ExportFormat export_format = 4;
+  // Whether the report or alert uses AI.
+  bool ai = 5;
+  // Time zone of the run date, such as "America/New_York". Defaults to UTC.
+  string time_zone = 6;
+  // Whether a report's export is attached to the email.
+  bool attached = 7;
+}
+
+// Request message for RuntimeService.RenderNotificationTemplate
+message RenderNotificationTemplateRequest {
+  string instance_id = 1 [(validate.rules).string = {pattern: "^[_\\-a-zA-Z0-9]+$"}];
+  // Name of the notification template. If empty, Rill's standard email is rendered.
+  string template = 2;
+  NotificationSample sample = 3 [(validate.rules).message.required = true];
+}
+
+// Response message for RuntimeService.RenderNotificationTemplate
+message RenderNotificationTemplateResponse {
+  // Sender name of the email; empty for Rill's default.
+  string from_name = 1;
+  // Address that replies go to; empty for the sender.
+  string reply_to = 2;
+  string subject = 3;
+  // HTML of the email. Embedded images are inlined as data URLs.
+  string html = 4;
+  // Plain-text version of the email; empty for Rill's standard emails.
+  string text = 5;
+  // Guideline problems of the template, and problems rendering it.
+  repeated string warnings = 6;
+}
+
+// Request message for RuntimeService.SendTestNotification
+message SendTestNotificationRequest {
+  string instance_id = 1 [(validate.rules).string = {pattern: "^[_\\-a-zA-Z0-9]+$"}];
+  // Name of the notification template. If empty, Rill's standard email is sent.
+  string template = 2;
+  NotificationSample sample = 3 [(validate.rules).message.required = true];
+}
+
+// Response message for RuntimeService.SendTestNotification
+message SendTestNotificationResponse {
+  // Address the test was sent to.
+  string to_email = 1;
 }
 
 // **********
@@ -1182,6 +1288,43 @@ message ListNotifierConnectorsResponse {
   repeated Connector connectors = 1;
 }
 
+// Request message for RuntimeService.SendTestEmail
+message SendTestEmailRequest {
+  string instance_id = 1;
+  // Name of an SMTP connector of the project.
+  // Either connector or properties must be set.
+  string connector = 2;
+  // Properties of an SMTP connector that isn't saved yet.
+  google.protobuf.Struct properties = 3;
+  // Address to send the test email to.
+  string to = 4;
+}
+
+// Response message for RuntimeService.SendTestEmail
+message SendTestEmailResponse {
+  // Whether the SMTP server accepted the test email.
+  bool accepted = 1;
+  // Host of the SMTP server.
+  string host = 2;
+  // Time the SMTP server took to accept or reject the email.
+  int64 latency_ms = 3;
+  // Step of the SMTP conversation that failed: "connect", "tls", "auth", "sender", "recipient" or "data".
+  // Empty if the email was accepted, or if sending failed before connecting.
+  string failed_step = 4;
+  // Why the email wasn't accepted, including the server's answer if it gave one.
+  string error_message = 5;
+  // Domain of the connector's From address, which the DMARC check is for.
+  string from_domain = 6;
+  // Domain the DMARC record was found for: the From domain, or its organizational domain if the From domain has none.
+  string dmarc_domain = 7;
+  // The DMARC record. Empty if there's none.
+  string dmarc_record = 8;
+  // Policy for emails that fail DMARC: "none", "quarantine" or "reject". Empty if there's no record.
+  string dmarc_policy = 9;
+  // Error looking up the DMARC record. Empty if the lookup succeeded or found no record.
+  string dmarc_error_message = 10;
+}
+
 // **********
 // AI
 // **********
@@ -1192,6 +1335,10 @@ message Conversation {
   string owner_id = 2;
   string title = 3;
   string user_agent = 6;
+  // Model chosen for the conversation. Empty means the AI connector's default model.
+  string model = 8;
+  // Effort chosen for the conversation. Empty means the model's default effort.
+  string effort = 9;
   google.protobuf.Timestamp created_on = 4;
   google.protobuf.Timestamp updated_on = 5;
   repeated Message messages = 7; // NOTE: Deprecated.
@@ -1338,6 +1485,32 @@ message ListToolsResponse {
   repeated rill.ai.v1.Tool tools = 1;
 }
 
+// Request message for RuntimeService.ListAIModels
+message ListAIModelsRequest {
+  string instance_id = 1;
+}
+
+// Response message for RuntimeService.ListAIModels
+message ListAIModelsResponse {
+  // Models people can choose from. Empty if the AI connector doesn't offer a choice.
+  repeated AIModel models = 1;
+  // ID of the model used when people don't choose one.
+  string default_model = 2;
+}
+
+// AIModel describes a model people can choose in AI chat.
+message AIModel {
+  // Model ID, as sent to the provider.
+  string id = 1;
+  // Human-friendly name of the model.
+  string display_name = 2;
+  // Effort levels people can choose for the model, in the order the AI connector lists them.
+  // Empty if the AI connector lists none for the model.
+  repeated string efforts = 3;
+  // Effort the model uses when people don't choose one. Empty if no effort is sent, so the provider's default applies.
+  string default_effort = 4;
+}
+
 // Request message for RuntimeService.ListMCPServers
 message ListMCPServersRequest {
   string instance_id = 1;
@@ -1404,9 +1577,17 @@ message CompleteRequest {
   string ui_page_path = 14 [deprecated = true];
   // Optional visible, enabled, uniquely-addressable browser actions.
   repeated UIAction ui_actions = 15;
+  // Optional model to use for this and later messages in the conversation, from the models returned by ListAIModels.
+  // If empty, the conversation keeps its current model. A model the AI connector doesn't offer falls back to the default model.
+  string model = 16;
+  // Optional effort to use for this and later messages in the conversation, from the efforts of the model returned by ListAIModels.
+  // If both model and effort are empty, the conversation keeps its current choice.
+  // If model is set and effort is empty, the selected model uses its default effort, as it does for an effort it doesn't offer.
+  // Both are ignored if the AI connector doesn't offer a choice.
+  string effort = 17;
   // Optional locale, such as "es" or "pt-BR", of the user.
   // The analyst agent uses it to localize display names and descriptions with the project's translations.
-  string locale = 16 [(validate.rules).string = {ignore_empty: true, max_len: 35}];
+  string locale = 18 [(validate.rules).string = {ignore_empty: true, max_len: 35}];
 }
 
 // Response message for RuntimeService.Complete
@@ -1439,9 +1620,17 @@ message CompleteStreamingRequest {
   string ui_page_path = 14 [deprecated = true];
   // Optional visible, enabled, uniquely-addressable browser actions.
   repeated UIAction ui_actions = 15;
+  // Optional model to use for this and later messages in the conversation, from the models returned by ListAIModels.
+  // If empty, the conversation keeps its current model. A model the AI connector doesn't offer falls back to the default model.
+  string model = 16;
+  // Optional effort to use for this and later messages in the conversation, from the efforts of the model returned by ListAIModels.
+  // If both model and effort are empty, the conversation keeps its current choice.
+  // If model is set and effort is empty, the selected model uses its default effort, as it does for an effort it doesn't offer.
+  // Both are ignored if the AI connector doesn't offer a choice.
+  string effort = 17;
   // Optional locale, such as "es" or "pt-BR", of the user.
   // The analyst agent uses it to localize display names and descriptions with the project's translations.
-  string locale = 16 [(validate.rules).string = {ignore_empty: true, max_len: 35}];
+  string locale = 18 [(validate.rules).string = {ignore_empty: true, max_len: 35}];
 }
 
 // Response message for RuntimeService.CompleteStreaming

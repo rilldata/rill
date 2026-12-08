@@ -246,6 +246,8 @@ export interface V1AlertExecution {
   adhoc?: boolean;
   result?: V1AssertionResult;
   sentNotifications?: boolean;
+  /** Result of sending the alert's notifications through each of its channels, if it sent any. */
+  deliveries?: V1NotificationDelivery[];
   executionTime?: string;
   startedOn?: string;
   finishedOn?: string;
@@ -285,6 +287,10 @@ export interface V1AlertSpec {
   notifyOnError?: boolean;
   /** Maximum number of rows that matched the alert criteria to include in notifications for failed checks. */
   notifyRowsLimit?: number;
+  /** Name of the notification template for the alert's notifications, from `notify.template` or the rill.yaml default for alerts. */
+  notifyTemplate?: string;
+  /** Note from the person who set up the alert, shown in its notifications. */
+  notifyMessage?: string;
   renotify?: boolean;
   renotifyAfterSeconds?: number;
   notifiers?: V1Notifier[];
@@ -1947,6 +1953,94 @@ export interface V1ModelTest {
 
 export type V1NotifierProperties = { [key: string]: unknown };
 
+/**
+ * NotificationDelivery is the result of sending a report's or alert's notifications through one channel.
+ */
+export interface V1NotificationDelivery {
+  /** Channel the notifications were sent through: "email" or "slack". */
+  channel?: string;
+  /** Connector the notifications were sent through.
+For emails, it's the SMTP connector (empty when they were sent with Rill's sender). */
+  connector?: string;
+  /** Number of recipients the notifications were for. Only set for emails. */
+  recipientCount?: number;
+  /** Number of recipients the notifications were sent to. Only set for emails. */
+  sentCount?: number;
+  /** Error that stopped the notifications from being sent through the channel. Empty if they were sent. */
+  errorMessage?: string;
+}
+
+export interface V1NotificationTemplate {
+  spec?: V1NotificationTemplateSpec;
+  state?: V1NotificationTemplateState;
+}
+
+export interface V1NotificationTemplateSpec {
+  displayName?: string;
+  description?: string;
+  /** Whether the template can be used for reports and for alerts. */
+  appliesToReports?: boolean;
+  appliesToAlerts?: boolean;
+  /** Whether rill.yaml sets the template as the default for reports (`reports.notify.template`) or alerts (`alerts.notify.template`). */
+  defaultForReports?: boolean;
+  defaultForAlerts?: boolean;
+  sender?: V1NotificationTemplateSender;
+  brand?: V1NotificationTemplateBrand;
+  /** Copy for report and alert notifications. Empty fields fall back to Rill's standard copy. */
+  report?: V1NotificationTemplateCopy;
+  alert?: V1NotificationTemplateCopy;
+  slack?: V1NotificationTemplateSlack;
+  /** Whether people who schedule a report or alert with the template can add a message. */
+  allowMessage?: boolean;
+}
+
+export interface V1NotificationTemplateSender {
+  /** Name of an SMTP connector to send emails through. Not used yet. */
+  connector?: string;
+  /** Name shown as the sender of emails. */
+  fromName?: string;
+  /** Address that replies go to. */
+  replyTo?: string;
+}
+
+export interface V1NotificationTemplateBrand {
+  /** Path of a PNG, JPG or GIF file in the project, or an https:// URL. */
+  logo?: string;
+  logoAlt?: string;
+  logoLink?: string;
+  /** Name of a theme resource whose primary color styles buttons, links and tables. */
+  theme?: string;
+  /** Hex colors. In the valid spec, primaryColor is resolved from the theme if it isn't set. */
+  primaryColor?: string;
+  headerColor?: string;
+  backgroundColor?: string;
+  textColor?: string;
+  /** Footer in the Markdown subset; a template. */
+  footer?: string;
+}
+
+export interface V1NotificationTemplateCopy {
+  subject?: string;
+  title?: string;
+  /** Body in the Markdown subset. */
+  body?: string;
+  openButton?: string;
+  /** Only used for reports. */
+  downloadButton?: string;
+}
+
+export interface V1NotificationTemplateSlack {
+  username?: string;
+  iconUrl?: string;
+  subject?: string;
+  body?: string;
+}
+
+export interface V1NotificationTemplateState {
+  /** The last spec that passed validation. Notifications use it, so a template that has errors after an edit keeps sending with its last valid version. */
+  validSpec?: V1NotificationTemplateSpec;
+}
+
 export interface V1Notifier {
   connector?: string;
   properties?: V1NotifierProperties;
@@ -2145,6 +2239,8 @@ export interface V1Report {
 export interface V1ReportExecution {
   adhoc?: boolean;
   errorMessage?: string;
+  /** Result of sending the report through each of its channels. */
+  deliveries?: V1NotificationDelivery[];
   reportTime?: string;
   startedOn?: string;
   finishedOn?: string;
@@ -2169,6 +2265,10 @@ export interface V1ReportSpec {
   /** If true, the export is attached to email notifications (only supported for query-based reports run as the creator). */
   exportAttach?: boolean;
   notifiers?: V1Notifier[];
+  /** Name of the notification template for the report's notifications, from `notify.template` or the rill.yaml default for reports. */
+  notifyTemplate?: string;
+  /** Note from the person who scheduled the report, shown in its notifications. */
+  notifyMessage?: string;
   annotations?: V1ReportSpecAnnotations;
   /** If true, will use the lowest watermark of its refs instead of the trigger time. */
   watermarkInherit?: boolean;
@@ -2262,7 +2362,11 @@ export interface V1Resource {
   api?: V1API;
   connector?: V1ConnectorV2;
   skill?: V1Skill;
+<<<<<<< HEAD
   translation?: V1Translation;
+=======
+  notificationTemplate?: V1NotificationTemplate;
+>>>>>>> main
 }
 
 export type V1ResourceEvent =
@@ -2733,9 +2837,20 @@ If not set, it will infer an agent based on the prompt and conversation history.
   uiPagePath?: string;
   /** Optional visible, enabled, uniquely-addressable browser actions. */
   uiActions?: V1UIAction[];
+<<<<<<< HEAD
   /** Optional locale, such as "es" or "pt-BR", of the user.
 The analyst agent uses it to localize display names and descriptions with the project's translations. */
   locale?: string;
+=======
+  /** Optional model to use for this and later messages in the conversation, from the models returned by ListAIModels.
+If empty, the conversation keeps its current model. A model the AI connector doesn't offer falls back to the default model. */
+  model?: string;
+  /** Optional effort to use for this and later messages in the conversation, from the efforts of the model returned by ListAIModels.
+If both model and effort are empty, the conversation keeps its current choice.
+If model is set and effort is empty, the selected model uses its default effort, as it does for an effort it doesn't offer.
+Both are ignored if the AI connector doesn't offer a choice. */
+  effort?: string;
+>>>>>>> main
 };
 
 export type ConnectorServiceListBucketsParams = {

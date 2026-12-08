@@ -52043,6 +52043,19 @@ func (m *ReportOptions) validate(all bool) error {
 
 	// no validation rules for EmbedOwnerEmail
 
+	// no validation rules for NotificationTemplate
+
+	if utf8.RuneCountInString(m.GetNotificationMessage()) > 1000 {
+		err := ReportOptionsValidationError{
+			field:  "NotificationMessage",
+			reason: "value length must be at most 1000 runes",
+		}
+		if !all {
+			return err
+		}
+		errors = append(errors, err)
+	}
+
 	// no validation rules for WebOpenPath
 
 	// no validation rules for WebOpenState
@@ -52268,6 +52281,19 @@ func (m *AlertOptions) validate(all bool) error {
 	// no validation rules for RenotifyAfterSeconds
 
 	// no validation rules for EmbedOwnerEmail
+
+	// no validation rules for NotificationTemplate
+
+	if utf8.RuneCountInString(m.GetNotificationMessage()) > 1000 {
+		err := AlertOptionsValidationError{
+			field:  "NotificationMessage",
+			reason: "value length must be at most 1000 runes",
+		}
+		if !all {
+			return err
+		}
+		errors = append(errors, err)
+	}
 
 	// no validation rules for WebOpenPath
 

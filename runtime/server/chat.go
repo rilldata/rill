@@ -258,6 +258,43 @@ func (s *Server) ListTools(ctx context.Context, req *runtimev1.ListToolsRequest)
 	}, nil
 }
 
+// ListAIModels implements RuntimeService.
+func (s *Server) ListAIModels(ctx context.Context, req *runtimev1.ListAIModelsRequest) (*runtimev1.ListAIModelsResponse, error) {
+	claims := auth.GetClaims(ctx, req.InstanceId)
+	if !claims.Can(runtime.UseAI) {
+		return nil, ErrForbidden
+	}
+
+	llm, release, err := s.runtime.AI(ctx, req.InstanceId)
+	if err != nil {
+		if errors.Is(err, runtime.ErrAINotConfigured) {
+			return &runtimev1.ListAIModelsResponse{}, nil
+		}
+		return nil, err
+	}
+	defer release()
+
+	// The AI connector may not offer a choice, such as Rill's managed AI.
+	models := llm.Models()
+	if models == nil {
+		return &runtimev1.ListAIModelsResponse{}, nil
+	}
+
+	pbs := make([]*runtimev1.AIModel, 0, len(models.Models))
+	for _, m := range models.Models {
+		pbs = append(pbs, &runtimev1.AIModel{
+			Id:            m.ID,
+			DisplayName:   m.DisplayName,
+			Efforts:       m.Efforts,
+			DefaultEffort: m.DefaultEffort,
+		})
+	}
+	return &runtimev1.ListAIModelsResponse{
+		Models:       pbs,
+		DefaultModel: models.DefaultModel,
+	}, nil
+}
+
 // Complete runs a conversational AI completion with tool calling support.
 func (s *Server) Complete(ctx context.Context, req *runtimev1.CompleteRequest) (resp *runtimev1.CompleteResponse, resErr error) {
 	// Access check
@@ -305,6 +342,12 @@ func (s *Server) Complete(ctx context.Context, req *runtimev1.CompleteRequest) (
 			resErr = errors.Join(resErr, err)
 		}
 	}()
+
+	// Apply the model and effort chosen for the conversation, if any
+	err = s.updateModelChoice(ctx, req.InstanceId, session, req.Model, req.Effort)
+	if err != nil {
+		return nil, err
+	}
 
 	// Prepare agent args if provided
 	var analystAgentArgs *ai.AnalystAgentArgs
@@ -431,6 +474,12 @@ func (s *Server) CompleteStreaming(req *runtimev1.CompleteStreamingRequest, stre
 		}
 	}()
 
+	// Apply the model and effort chosen for the conversation, if any
+	err = s.updateModelChoice(ctx, req.InstanceId, session, req.Model, req.Effort)
+	if err != nil {
+		return err
+	}
+
 	// Open subscription for session messages and stream them to the client in the background
 	subCh := session.Subscribe()
 	defer session.Unsubscribe(subCh)
@@ -524,6 +573,33 @@ func (s *Server) CompleteStreaming(req *runtimev1.CompleteStreamingRequest, stre
 		// We only return errors when msg == nil. When msg != nil, the error was a tool call error, which will be captured in the messages.
 		return err
 	}
+	return nil
+}
+
+// updateModelChoice stores a model and effort requested for a conversation on the session.
+// An empty model keeps the conversation's model, and an empty effort means the model's default effort.
+// A model or effort the AI connector doesn't offer falls back to its defaults (see drivers.AIModels.Resolve),
+// so a choice remembered by the client never fails the request.
+func (s *Server) updateModelChoice(ctx context.Context, instanceID string, session *ai.Session, model, effort string) error {
+	if model == "" && effort == "" {
+		return nil
+	}
+
+	llm, release, err := s.runtime.AI(ctx, instanceID)
+	if err != nil {
+		return err
+	}
+	defer release()
+	models := llm.Models()
+	if models == nil {
+		// The AI connector doesn't offer a choice, such as Rill's managed AI.
+		return nil
+	}
+
+	if model == "" {
+		model, _ = session.ModelChoice()
+	}
+	session.UpdateModelChoice(models.Resolve(model, effort))
 	return nil
 }
 
@@ -724,6 +800,8 @@ func sessionToPB(s *drivers.AISession, messages []*runtimev1.Message) *runtimev1
 		OwnerId:   s.OwnerID,
 		Title:     strings.ToValidUTF8(s.Title, "\uFFFD"),
 		UserAgent: s.UserAgent,
+		Model:     s.Model,
+		Effort:    s.Effort,
 		CreatedOn: timestamppb.New(s.CreatedOn),
 		UpdatedOn: timestamppb.New(s.UpdatedOn),
 		Messages:  messages,

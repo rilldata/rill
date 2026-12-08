@@ -24,6 +24,7 @@ type RillYAML struct {
 	AIPrompts      []*runtimev1.AIPrompt
 	OLAPConnector  string
 	AIConnector    string
+	EmailConnector string
 	Theme          string
 	Connectors     []*ConnectorDef
 	Variables      []*VariableDef
@@ -66,6 +67,8 @@ type rillYAML struct {
 	AIPrompts []AIPromptYAML `yaml:"ai_prompts"`
 	// Connector to use for the AI service
 	AIConnector string `yaml:"ai_connector"`
+	// SMTP connector to send report and alert emails through
+	EmailConnector string `yaml:"email_connector"`
 	// Theme resource name to use for AI-generated charts
 	Theme string `yaml:"theme"`
 	// The project's default OLAP connector to use (can be overridden in the individual resources)
@@ -104,6 +107,10 @@ type rillYAML struct {
 	APIs yaml.Node `yaml:"apis"`
 	// Default YAML values for migrations
 	Migrations yaml.Node `yaml:"migrations"`
+	// Default YAML values for reports
+	Reports yaml.Node `yaml:"reports"`
+	// Default YAML values for alerts
+	Alerts yaml.Node `yaml:"alerts"`
 	// Feature flags (preferably a map[string]bool, but can also be a []string for backwards compatibility)
 	Features yaml.Node `yaml:"features"`
 	// Paths to expose over HTTP (defaults to ./public)
@@ -255,6 +262,16 @@ func (p *Parser) parseRillYAML(ctx context.Context, path string) error {
 			return newYAMLError(err)
 		}
 	}
+	if !tmp.Reports.IsZero() {
+		if err := tmp.Reports.Decode(&ReportYAML{}); err != nil {
+			return newYAMLError(err)
+		}
+	}
+	if !tmp.Alerts.IsZero() {
+		if err := tmp.Alerts.Decode(&AlertYAML{}); err != nil {
+			return newYAMLError(err)
+		}
+	}
 
 	// For backwards compatibility, we allow "features" to be either a map of strings (preferred) or a sequence of strings.
 	var featureFlags map[string]string
@@ -311,6 +328,8 @@ func (p *Parser) parseRillYAML(ctx context.Context, path string) error {
 		ResourceKindMigration:   tmp.Migrations,
 		ResourceKindCanvas:      tmp.Canvases,
 		ResourceKindAPI:         tmp.APIs,
+		ResourceKindReport:      tmp.Reports,
+		ResourceKindAlert:       tmp.Alerts,
 	}
 	if !tmp.MetricsViewsLegacy.IsZero() {
 		defaults[ResourceKindMetricsView] = tmp.MetricsViewsLegacy
@@ -327,6 +346,7 @@ func (p *Parser) parseRillYAML(ctx context.Context, path string) error {
 		AIInstructions: tmp.AIInstructions,
 		AIPrompts:      aiPrompts,
 		AIConnector:    tmp.AIConnector,
+		EmailConnector: tmp.EmailConnector,
 		Theme:          tmp.Theme,
 		OLAPConnector:  tmp.OLAPConnector,
 		Connectors:     make([]*ConnectorDef, len(tmp.Connectors)),
@@ -358,5 +378,6 @@ func (p *Parser) parseRillYAML(ctx context.Context, path string) error {
 	}
 
 	p.RillYAML = res
+	p.rillYAMLPath = path
 	return nil
 }

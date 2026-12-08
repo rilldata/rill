@@ -543,6 +543,10 @@ func (p *securityEngine) resolveRules(claims *SecurityClaims, rules []*runtimev1
 	// Everyone can access a theme.
 	case ResourceKindTheme:
 		rules = append(rules, allowAccessRule)
+	// Everyone can access a notification template, since people who schedule reports and alerts pick one.
+	// This means templates must never contain secrets: copy can't read project variables.
+	case ResourceKindNotificationTemplate:
+		rules = append(rules, allowAccessRule)
 	// Everyone can access a translation, since translations are needed to render dashboards in the viewer's locale.
 	// This means translations must never contain secrets.
 	case ResourceKindTranslation:

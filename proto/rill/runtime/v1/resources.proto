@@ -35,7 +35,8 @@ message Resource {
     API api = 15;
     ConnectorV2 connector = 16;
     Skill skill = 18;
-    Translation translation = 19;
+    NotificationTemplate notification_template = 19;
+    Translation translation = 20;
   }
 }
 
@@ -730,6 +731,10 @@ message ReportSpec {
   bool export_include_header = 16;
   bool export_attach = 19; // If true, the export is attached to email notifications (only supported for query-based reports run as the creator).
   repeated Notifier notifiers = 11;
+  // Name of the notification template for the report's notifications, from `notify.template` or the rill.yaml default for reports.
+  string notify_template = 20;
+  // Note from the person who scheduled the report, shown in its notifications.
+  string notify_message = 21;
   map<string, string> annotations = 10;
   bool watermark_inherit = 12; // If true, will use the lowest watermark of its refs instead of the trigger time.
   string intervals_iso_duration = 13;
@@ -748,9 +753,26 @@ message ReportExecution {
   bool adhoc = 1;
   string error_message = 2;
   repeated string warnings = 6;
+  // Result of sending the report through each of its channels.
+  repeated NotificationDelivery deliveries = 7;
   google.protobuf.Timestamp report_time = 3;
   google.protobuf.Timestamp started_on = 4;
   google.protobuf.Timestamp finished_on = 5;
+}
+
+// NotificationDelivery is the result of sending a report's or alert's notifications through one channel.
+message NotificationDelivery {
+  // Channel the notifications were sent through: "email" or "slack".
+  string channel = 1;
+  // Connector the notifications were sent through.
+  // For emails, it's the SMTP connector (empty when they were sent with Rill's sender).
+  string connector = 2;
+  // Number of recipients the notifications were for. Only set for emails.
+  uint32 recipient_count = 3;
+  // Number of recipients the notifications were sent to. Only set for emails.
+  uint32 sent_count = 4;
+  // Error that stopped the notifications from being sent through the channel. Empty if they were sent.
+  string error_message = 5;
 }
 
 message Alert {
@@ -785,6 +807,10 @@ message AlertSpec {
   bool notify_on_fail = 16;
   bool notify_on_error = 17;
   uint32 notify_rows_limit = 28; // Maximum number of rows that matched the alert criteria to include in notifications for failed checks.
+  // Name of the notification template for the alert's notifications, from `notify.template` or the rill.yaml default for alerts.
+  string notify_template = 29;
+  // Note from the person who set up the alert, shown in its notifications.
+  string notify_message = 30;
   bool renotify = 18;
   uint32 renotify_after_seconds = 19;
   repeated Notifier notifiers = 21;
@@ -809,6 +835,8 @@ message AlertExecution {
   bool adhoc = 1;
   AssertionResult result = 2;
   bool sent_notifications = 3;
+  // Result of sending the alert's notifications through each of its channels, if it sent any.
+  repeated NotificationDelivery deliveries = 8;
   google.protobuf.Timestamp execution_time = 4;
   google.protobuf.Timestamp started_on = 5;
   google.protobuf.Timestamp finished_on = 6;
@@ -880,6 +908,82 @@ message SkillSpec {
 }
 
 message SkillState {}
+
+message NotificationTemplate {
+  NotificationTemplateSpec spec = 1;
+  NotificationTemplateState state = 2;
+}
+
+// NotificationTemplateSpec is parsed from a file with `type: notification_template`.
+// It sets the brand, copy and sender of report and alert notifications.
+// Copy fields are Go templates that are resolved for each recipient when a notification is sent.
+message NotificationTemplateSpec {
+  string display_name = 1;
+  string description = 2;
+  // Whether the template can be used for reports and for alerts.
+  bool applies_to_reports = 3;
+  bool applies_to_alerts = 4;
+  // Whether rill.yaml sets the template as the default for reports (`reports.notify.template`) or alerts (`alerts.notify.template`).
+  bool default_for_reports = 5;
+  bool default_for_alerts = 6;
+  NotificationTemplateSender sender = 7;
+  NotificationTemplateBrand brand = 8;
+  // Copy for report and alert notifications. Empty fields fall back to Rill's standard copy.
+  NotificationTemplateCopy report = 9;
+  NotificationTemplateCopy alert = 10;
+  NotificationTemplateSlack slack = 11;
+  // Whether people who schedule a report or alert with the template can add a message.
+  bool allow_message = 12;
+}
+
+message NotificationTemplateSender {
+  // Name of an SMTP connector to send emails through. Not used yet.
+  string connector = 1;
+  // Name shown as the sender of emails.
+  string from_name = 2;
+  // Address that replies go to.
+  string reply_to = 3;
+}
+
+message NotificationTemplateBrand {
+  // Path of a PNG, JPG or GIF file in the project, or an https:// URL.
+  string logo = 1;
+  string logo_alt = 2;
+  string logo_link = 3;
+  // Name of a theme resource whose primary color styles buttons, links and tables.
+  string theme = 4;
+  // Hex colors. In the valid spec, primary_color is resolved from the theme if it isn't set.
+  string primary_color = 5;
+  string header_color = 6;
+  string background_color = 7;
+  string text_color = 8;
+  // Footer in the Markdown subset; a template.
+  string footer = 9;
+}
+
+// NotificationTemplateCopy holds the templated copy for one kind of notification.
+message NotificationTemplateCopy {
+  string subject = 1;
+  string title = 2;
+  // Body in the Markdown subset.
+  string body = 3;
+  string open_button = 4;
+  // Only used for reports.
+  string download_button = 5;
+}
+
+message NotificationTemplateSlack {
+  string username = 1;
+  string icon_url = 2;
+  string subject = 3;
+  string body = 4;
+}
+
+message NotificationTemplateState {
+  // The last spec that passed validation.
+  // Notifications use it, so a template that has errors after an edit keeps sending with its last valid version.
+  NotificationTemplateSpec valid_spec = 1;
+}
 
 message Translation {
   TranslationSpec spec = 1;

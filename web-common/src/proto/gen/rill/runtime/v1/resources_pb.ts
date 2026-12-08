@@ -327,7 +327,13 @@ export class Resource extends Message<Resource> {
     case: "skill";
   } | {
     /**
-     * @generated from field: rill.runtime.v1.Translation translation = 19;
+     * @generated from field: rill.runtime.v1.NotificationTemplate notification_template = 19;
+     */
+    value: NotificationTemplate;
+    case: "notificationTemplate";
+  } | {
+    /**
+     * @generated from field: rill.runtime.v1.Translation translation = 20;
      */
     value: Translation;
     case: "translation";
@@ -357,7 +363,8 @@ export class Resource extends Message<Resource> {
     { no: 15, name: "api", kind: "message", T: API, oneof: "resource" },
     { no: 16, name: "connector", kind: "message", T: ConnectorV2, oneof: "resource" },
     { no: 18, name: "skill", kind: "message", T: Skill, oneof: "resource" },
-    { no: 19, name: "translation", kind: "message", T: Translation, oneof: "resource" },
+    { no: 19, name: "notification_template", kind: "message", T: NotificationTemplate, oneof: "resource" },
+    { no: 20, name: "translation", kind: "message", T: Translation, oneof: "resource" },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): Resource {
@@ -3906,6 +3913,20 @@ export class ReportSpec extends Message<ReportSpec> {
   notifiers: Notifier[] = [];
 
   /**
+   * Name of the notification template for the report's notifications, from `notify.template` or the rill.yaml default for reports.
+   *
+   * @generated from field: string notify_template = 20;
+   */
+  notifyTemplate = "";
+
+  /**
+   * Note from the person who scheduled the report, shown in its notifications.
+   *
+   * @generated from field: string notify_message = 21;
+   */
+  notifyMessage = "";
+
+  /**
    * @generated from field: map<string, string> annotations = 10;
    */
   annotations: { [key: string]: string } = {};
@@ -3953,6 +3974,8 @@ export class ReportSpec extends Message<ReportSpec> {
     { no: 16, name: "export_include_header", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
     { no: 19, name: "export_attach", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
     { no: 11, name: "notifiers", kind: "message", T: Notifier, repeated: true },
+    { no: 20, name: "notify_template", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 21, name: "notify_message", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 10, name: "annotations", kind: "map", K: 9 /* ScalarType.STRING */, V: {kind: "scalar", T: 9 /* ScalarType.STRING */} },
     { no: 12, name: "watermark_inherit", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
     { no: 13, name: "intervals_iso_duration", kind: "scalar", T: 9 /* ScalarType.STRING */ },
@@ -4052,6 +4075,13 @@ export class ReportExecution extends Message<ReportExecution> {
   warnings: string[] = [];
 
   /**
+   * Result of sending the report through each of its channels.
+   *
+   * @generated from field: repeated rill.runtime.v1.NotificationDelivery deliveries = 7;
+   */
+  deliveries: NotificationDelivery[] = [];
+
+  /**
    * @generated from field: google.protobuf.Timestamp report_time = 3;
    */
   reportTime?: Timestamp;
@@ -4077,6 +4107,7 @@ export class ReportExecution extends Message<ReportExecution> {
     { no: 1, name: "adhoc", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
     { no: 2, name: "error_message", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 6, name: "warnings", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
+    { no: 7, name: "deliveries", kind: "message", T: NotificationDelivery, repeated: true },
     { no: 3, name: "report_time", kind: "message", T: Timestamp },
     { no: 4, name: "started_on", kind: "message", T: Timestamp },
     { no: 5, name: "finished_on", kind: "message", T: Timestamp },
@@ -4096,6 +4127,80 @@ export class ReportExecution extends Message<ReportExecution> {
 
   static equals(a: ReportExecution | PlainMessage<ReportExecution> | undefined, b: ReportExecution | PlainMessage<ReportExecution> | undefined): boolean {
     return proto3.util.equals(ReportExecution, a, b);
+  }
+}
+
+/**
+ * NotificationDelivery is the result of sending a report's or alert's notifications through one channel.
+ *
+ * @generated from message rill.runtime.v1.NotificationDelivery
+ */
+export class NotificationDelivery extends Message<NotificationDelivery> {
+  /**
+   * Channel the notifications were sent through: "email" or "slack".
+   *
+   * @generated from field: string channel = 1;
+   */
+  channel = "";
+
+  /**
+   * Connector the notifications were sent through.
+   * For emails, it's the SMTP connector (empty when they were sent with Rill's sender).
+   *
+   * @generated from field: string connector = 2;
+   */
+  connector = "";
+
+  /**
+   * Number of recipients the notifications were for. Only set for emails.
+   *
+   * @generated from field: uint32 recipient_count = 3;
+   */
+  recipientCount = 0;
+
+  /**
+   * Number of recipients the notifications were sent to. Only set for emails.
+   *
+   * @generated from field: uint32 sent_count = 4;
+   */
+  sentCount = 0;
+
+  /**
+   * Error that stopped the notifications from being sent through the channel. Empty if they were sent.
+   *
+   * @generated from field: string error_message = 5;
+   */
+  errorMessage = "";
+
+  constructor(data?: PartialMessage<NotificationDelivery>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.NotificationDelivery";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "channel", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "connector", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "recipient_count", kind: "scalar", T: 13 /* ScalarType.UINT32 */ },
+    { no: 4, name: "sent_count", kind: "scalar", T: 13 /* ScalarType.UINT32 */ },
+    { no: 5, name: "error_message", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): NotificationDelivery {
+    return new NotificationDelivery().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): NotificationDelivery {
+    return new NotificationDelivery().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): NotificationDelivery {
+    return new NotificationDelivery().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: NotificationDelivery | PlainMessage<NotificationDelivery> | undefined, b: NotificationDelivery | PlainMessage<NotificationDelivery> | undefined): boolean {
+    return proto3.util.equals(NotificationDelivery, a, b);
   }
 }
 
@@ -4280,6 +4385,20 @@ export class AlertSpec extends Message<AlertSpec> {
   notifyRowsLimit = 0;
 
   /**
+   * Name of the notification template for the alert's notifications, from `notify.template` or the rill.yaml default for alerts.
+   *
+   * @generated from field: string notify_template = 29;
+   */
+  notifyTemplate = "";
+
+  /**
+   * Note from the person who set up the alert, shown in its notifications.
+   *
+   * @generated from field: string notify_message = 30;
+   */
+  notifyMessage = "";
+
+  /**
    * @generated from field: bool renotify = 18;
    */
   renotify = false;
@@ -4330,6 +4449,8 @@ export class AlertSpec extends Message<AlertSpec> {
     { no: 16, name: "notify_on_fail", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
     { no: 17, name: "notify_on_error", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
     { no: 28, name: "notify_rows_limit", kind: "scalar", T: 13 /* ScalarType.UINT32 */ },
+    { no: 29, name: "notify_template", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 30, name: "notify_message", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 18, name: "renotify", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
     { no: 19, name: "renotify_after_seconds", kind: "scalar", T: 13 /* ScalarType.UINT32 */ },
     { no: 21, name: "notifiers", kind: "message", T: Notifier, repeated: true },
@@ -4483,6 +4604,13 @@ export class AlertExecution extends Message<AlertExecution> {
   sentNotifications = false;
 
   /**
+   * Result of sending the alert's notifications through each of its channels, if it sent any.
+   *
+   * @generated from field: repeated rill.runtime.v1.NotificationDelivery deliveries = 8;
+   */
+  deliveries: NotificationDelivery[] = [];
+
+  /**
    * @generated from field: google.protobuf.Timestamp execution_time = 4;
    */
   executionTime?: Timestamp;
@@ -4515,6 +4643,7 @@ export class AlertExecution extends Message<AlertExecution> {
     { no: 1, name: "adhoc", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
     { no: 2, name: "result", kind: "message", T: AssertionResult },
     { no: 3, name: "sent_notifications", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+    { no: 8, name: "deliveries", kind: "message", T: NotificationDelivery, repeated: true },
     { no: 4, name: "execution_time", kind: "message", T: Timestamp },
     { no: 5, name: "started_on", kind: "message", T: Timestamp },
     { no: 6, name: "finished_on", kind: "message", T: Timestamp },
@@ -4932,6 +5061,474 @@ export class SkillState extends Message<SkillState> {
 
   static equals(a: SkillState | PlainMessage<SkillState> | undefined, b: SkillState | PlainMessage<SkillState> | undefined): boolean {
     return proto3.util.equals(SkillState, a, b);
+  }
+}
+
+/**
+ * @generated from message rill.runtime.v1.NotificationTemplate
+ */
+export class NotificationTemplate extends Message<NotificationTemplate> {
+  /**
+   * @generated from field: rill.runtime.v1.NotificationTemplateSpec spec = 1;
+   */
+  spec?: NotificationTemplateSpec;
+
+  /**
+   * @generated from field: rill.runtime.v1.NotificationTemplateState state = 2;
+   */
+  state?: NotificationTemplateState;
+
+  constructor(data?: PartialMessage<NotificationTemplate>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.NotificationTemplate";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "spec", kind: "message", T: NotificationTemplateSpec },
+    { no: 2, name: "state", kind: "message", T: NotificationTemplateState },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): NotificationTemplate {
+    return new NotificationTemplate().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): NotificationTemplate {
+    return new NotificationTemplate().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): NotificationTemplate {
+    return new NotificationTemplate().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: NotificationTemplate | PlainMessage<NotificationTemplate> | undefined, b: NotificationTemplate | PlainMessage<NotificationTemplate> | undefined): boolean {
+    return proto3.util.equals(NotificationTemplate, a, b);
+  }
+}
+
+/**
+ * NotificationTemplateSpec is parsed from a file with `type: notification_template`.
+ * It sets the brand, copy and sender of report and alert notifications.
+ * Copy fields are Go templates that are resolved for each recipient when a notification is sent.
+ *
+ * @generated from message rill.runtime.v1.NotificationTemplateSpec
+ */
+export class NotificationTemplateSpec extends Message<NotificationTemplateSpec> {
+  /**
+   * @generated from field: string display_name = 1;
+   */
+  displayName = "";
+
+  /**
+   * @generated from field: string description = 2;
+   */
+  description = "";
+
+  /**
+   * Whether the template can be used for reports and for alerts.
+   *
+   * @generated from field: bool applies_to_reports = 3;
+   */
+  appliesToReports = false;
+
+  /**
+   * @generated from field: bool applies_to_alerts = 4;
+   */
+  appliesToAlerts = false;
+
+  /**
+   * Whether rill.yaml sets the template as the default for reports (`reports.notify.template`) or alerts (`alerts.notify.template`).
+   *
+   * @generated from field: bool default_for_reports = 5;
+   */
+  defaultForReports = false;
+
+  /**
+   * @generated from field: bool default_for_alerts = 6;
+   */
+  defaultForAlerts = false;
+
+  /**
+   * @generated from field: rill.runtime.v1.NotificationTemplateSender sender = 7;
+   */
+  sender?: NotificationTemplateSender;
+
+  /**
+   * @generated from field: rill.runtime.v1.NotificationTemplateBrand brand = 8;
+   */
+  brand?: NotificationTemplateBrand;
+
+  /**
+   * Copy for report and alert notifications. Empty fields fall back to Rill's standard copy.
+   *
+   * @generated from field: rill.runtime.v1.NotificationTemplateCopy report = 9;
+   */
+  report?: NotificationTemplateCopy;
+
+  /**
+   * @generated from field: rill.runtime.v1.NotificationTemplateCopy alert = 10;
+   */
+  alert?: NotificationTemplateCopy;
+
+  /**
+   * @generated from field: rill.runtime.v1.NotificationTemplateSlack slack = 11;
+   */
+  slack?: NotificationTemplateSlack;
+
+  /**
+   * Whether people who schedule a report or alert with the template can add a message.
+   *
+   * @generated from field: bool allow_message = 12;
+   */
+  allowMessage = false;
+
+  constructor(data?: PartialMessage<NotificationTemplateSpec>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.NotificationTemplateSpec";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "display_name", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "description", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "applies_to_reports", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+    { no: 4, name: "applies_to_alerts", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+    { no: 5, name: "default_for_reports", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+    { no: 6, name: "default_for_alerts", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+    { no: 7, name: "sender", kind: "message", T: NotificationTemplateSender },
+    { no: 8, name: "brand", kind: "message", T: NotificationTemplateBrand },
+    { no: 9, name: "report", kind: "message", T: NotificationTemplateCopy },
+    { no: 10, name: "alert", kind: "message", T: NotificationTemplateCopy },
+    { no: 11, name: "slack", kind: "message", T: NotificationTemplateSlack },
+    { no: 12, name: "allow_message", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): NotificationTemplateSpec {
+    return new NotificationTemplateSpec().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): NotificationTemplateSpec {
+    return new NotificationTemplateSpec().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): NotificationTemplateSpec {
+    return new NotificationTemplateSpec().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: NotificationTemplateSpec | PlainMessage<NotificationTemplateSpec> | undefined, b: NotificationTemplateSpec | PlainMessage<NotificationTemplateSpec> | undefined): boolean {
+    return proto3.util.equals(NotificationTemplateSpec, a, b);
+  }
+}
+
+/**
+ * @generated from message rill.runtime.v1.NotificationTemplateSender
+ */
+export class NotificationTemplateSender extends Message<NotificationTemplateSender> {
+  /**
+   * Name of an SMTP connector to send emails through. Not used yet.
+   *
+   * @generated from field: string connector = 1;
+   */
+  connector = "";
+
+  /**
+   * Name shown as the sender of emails.
+   *
+   * @generated from field: string from_name = 2;
+   */
+  fromName = "";
+
+  /**
+   * Address that replies go to.
+   *
+   * @generated from field: string reply_to = 3;
+   */
+  replyTo = "";
+
+  constructor(data?: PartialMessage<NotificationTemplateSender>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.NotificationTemplateSender";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "connector", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "from_name", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "reply_to", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): NotificationTemplateSender {
+    return new NotificationTemplateSender().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): NotificationTemplateSender {
+    return new NotificationTemplateSender().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): NotificationTemplateSender {
+    return new NotificationTemplateSender().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: NotificationTemplateSender | PlainMessage<NotificationTemplateSender> | undefined, b: NotificationTemplateSender | PlainMessage<NotificationTemplateSender> | undefined): boolean {
+    return proto3.util.equals(NotificationTemplateSender, a, b);
+  }
+}
+
+/**
+ * @generated from message rill.runtime.v1.NotificationTemplateBrand
+ */
+export class NotificationTemplateBrand extends Message<NotificationTemplateBrand> {
+  /**
+   * Path of a PNG, JPG or GIF file in the project, or an https:// URL.
+   *
+   * @generated from field: string logo = 1;
+   */
+  logo = "";
+
+  /**
+   * @generated from field: string logo_alt = 2;
+   */
+  logoAlt = "";
+
+  /**
+   * @generated from field: string logo_link = 3;
+   */
+  logoLink = "";
+
+  /**
+   * Name of a theme resource whose primary color styles buttons, links and tables.
+   *
+   * @generated from field: string theme = 4;
+   */
+  theme = "";
+
+  /**
+   * Hex colors. In the valid spec, primary_color is resolved from the theme if it isn't set.
+   *
+   * @generated from field: string primary_color = 5;
+   */
+  primaryColor = "";
+
+  /**
+   * @generated from field: string header_color = 6;
+   */
+  headerColor = "";
+
+  /**
+   * @generated from field: string background_color = 7;
+   */
+  backgroundColor = "";
+
+  /**
+   * @generated from field: string text_color = 8;
+   */
+  textColor = "";
+
+  /**
+   * Footer in the Markdown subset; a template.
+   *
+   * @generated from field: string footer = 9;
+   */
+  footer = "";
+
+  constructor(data?: PartialMessage<NotificationTemplateBrand>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.NotificationTemplateBrand";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "logo", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "logo_alt", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "logo_link", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 4, name: "theme", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 5, name: "primary_color", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 6, name: "header_color", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 7, name: "background_color", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 8, name: "text_color", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 9, name: "footer", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): NotificationTemplateBrand {
+    return new NotificationTemplateBrand().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): NotificationTemplateBrand {
+    return new NotificationTemplateBrand().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): NotificationTemplateBrand {
+    return new NotificationTemplateBrand().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: NotificationTemplateBrand | PlainMessage<NotificationTemplateBrand> | undefined, b: NotificationTemplateBrand | PlainMessage<NotificationTemplateBrand> | undefined): boolean {
+    return proto3.util.equals(NotificationTemplateBrand, a, b);
+  }
+}
+
+/**
+ * NotificationTemplateCopy holds the templated copy for one kind of notification.
+ *
+ * @generated from message rill.runtime.v1.NotificationTemplateCopy
+ */
+export class NotificationTemplateCopy extends Message<NotificationTemplateCopy> {
+  /**
+   * @generated from field: string subject = 1;
+   */
+  subject = "";
+
+  /**
+   * @generated from field: string title = 2;
+   */
+  title = "";
+
+  /**
+   * Body in the Markdown subset.
+   *
+   * @generated from field: string body = 3;
+   */
+  body = "";
+
+  /**
+   * @generated from field: string open_button = 4;
+   */
+  openButton = "";
+
+  /**
+   * Only used for reports.
+   *
+   * @generated from field: string download_button = 5;
+   */
+  downloadButton = "";
+
+  constructor(data?: PartialMessage<NotificationTemplateCopy>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.NotificationTemplateCopy";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "subject", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "title", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "body", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 4, name: "open_button", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 5, name: "download_button", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): NotificationTemplateCopy {
+    return new NotificationTemplateCopy().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): NotificationTemplateCopy {
+    return new NotificationTemplateCopy().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): NotificationTemplateCopy {
+    return new NotificationTemplateCopy().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: NotificationTemplateCopy | PlainMessage<NotificationTemplateCopy> | undefined, b: NotificationTemplateCopy | PlainMessage<NotificationTemplateCopy> | undefined): boolean {
+    return proto3.util.equals(NotificationTemplateCopy, a, b);
+  }
+}
+
+/**
+ * @generated from message rill.runtime.v1.NotificationTemplateSlack
+ */
+export class NotificationTemplateSlack extends Message<NotificationTemplateSlack> {
+  /**
+   * @generated from field: string username = 1;
+   */
+  username = "";
+
+  /**
+   * @generated from field: string icon_url = 2;
+   */
+  iconUrl = "";
+
+  /**
+   * @generated from field: string subject = 3;
+   */
+  subject = "";
+
+  /**
+   * @generated from field: string body = 4;
+   */
+  body = "";
+
+  constructor(data?: PartialMessage<NotificationTemplateSlack>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.NotificationTemplateSlack";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "username", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "icon_url", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "subject", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 4, name: "body", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): NotificationTemplateSlack {
+    return new NotificationTemplateSlack().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): NotificationTemplateSlack {
+    return new NotificationTemplateSlack().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): NotificationTemplateSlack {
+    return new NotificationTemplateSlack().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: NotificationTemplateSlack | PlainMessage<NotificationTemplateSlack> | undefined, b: NotificationTemplateSlack | PlainMessage<NotificationTemplateSlack> | undefined): boolean {
+    return proto3.util.equals(NotificationTemplateSlack, a, b);
+  }
+}
+
+/**
+ * @generated from message rill.runtime.v1.NotificationTemplateState
+ */
+export class NotificationTemplateState extends Message<NotificationTemplateState> {
+  /**
+   * The last spec that passed validation.
+   * Notifications use it, so a template that has errors after an edit keeps sending with its last valid version.
+   *
+   * @generated from field: rill.runtime.v1.NotificationTemplateSpec valid_spec = 1;
+   */
+  validSpec?: NotificationTemplateSpec;
+
+  constructor(data?: PartialMessage<NotificationTemplateState>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.NotificationTemplateState";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "valid_spec", kind: "message", T: NotificationTemplateSpec },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): NotificationTemplateState {
+    return new NotificationTemplateState().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): NotificationTemplateState {
+    return new NotificationTemplateState().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): NotificationTemplateState {
+    return new NotificationTemplateState().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: NotificationTemplateState | PlainMessage<NotificationTemplateState> | undefined, b: NotificationTemplateState | PlainMessage<NotificationTemplateState> | undefined): boolean {
+    return proto3.util.equals(NotificationTemplateState, a, b);
   }
 }
 

@@ -13,6 +13,7 @@ import (
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 	"github.com/rilldata/rill/runtime"
 	"github.com/rilldata/rill/runtime/drivers"
+	"github.com/rilldata/rill/runtime/parser"
 	"github.com/rilldata/rill/runtime/pkg/expressionpb"
 	"github.com/rilldata/rill/runtime/pkg/rilltime"
 )
@@ -84,6 +85,46 @@ func checkAlertReportAccess(ctx context.Context, rt *runtime.Runtime) (bool, err
 		return false, err
 	}
 	return inst.Environment == "prod", nil
+}
+
+// checkNotificationTemplate checks that a notification template exists, has a valid version and applies to the kind of notification.
+// Otherwise, the error lists the templates that can be used, so the model can pick one or ask the user.
+// Templates are visible to everyone who can see the project, so there's no security policy to apply.
+func checkNotificationTemplate(ctx context.Context, rt *runtime.Runtime, name string, kind parser.NotificationKind) error {
+	ctrl, err := rt.Controller(ctx, GetSession(ctx).InstanceID())
+	if err != nil {
+		return err
+	}
+	all, err := ctrl.List(ctx, runtime.ResourceKindNotificationTemplate, "", false)
+	if err != nil {
+		return err
+	}
+	var usable []string
+	for _, r := range all {
+		spec := r.GetNotificationTemplate().State.ValidSpec
+		applies := spec != nil && ((kind == parser.NotificationKindReport && spec.AppliesToReports) || (kind == parser.NotificationKindAlert && spec.AppliesToAlerts))
+		if r.Meta.Name.Name == name {
+			if spec == nil {
+				return fmt.Errorf("notification template %q has errors: %s", name, r.Meta.ReconcileError)
+			}
+			if !applies {
+				return fmt.Errorf("notification template %q doesn't apply to %ss", name, kind)
+			}
+			return nil
+		}
+		if applies {
+			if spec.DisplayName != "" {
+				usable = append(usable, fmt.Sprintf("%s (%s)", r.Meta.Name.Name, spec.DisplayName))
+			} else {
+				usable = append(usable, r.Meta.Name.Name)
+			}
+		}
+	}
+	if len(usable) == 0 {
+		return fmt.Errorf("notification template %q not found: the project has no templates for %ss, so leave template empty", name, kind)
+	}
+	slices.Sort(usable)
+	return fmt.Errorf("notification template %q not found: pass the name of one of the project's templates for %ss: %s", name, kind, strings.Join(usable, ", "))
 }
 
 // validExplore returns the valid spec of an explore the user can access.

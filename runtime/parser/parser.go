@@ -45,20 +45,21 @@ type Resource struct {
 	rawRefs  []ResourceName    // Populated during parsing (may contain ResourceKindUnspecified)
 
 	// Only one of these will be non-nil
-	SourceSpec      *runtimev1.SourceSpec
-	ModelSpec       *runtimev1.ModelSpec
-	MetricsViewSpec *runtimev1.MetricsViewSpec
-	ExploreSpec     *runtimev1.ExploreSpec
-	MigrationSpec   *runtimev1.MigrationSpec
-	ReportSpec      *runtimev1.ReportSpec
-	AlertSpec       *runtimev1.AlertSpec
-	ThemeSpec       *runtimev1.ThemeSpec
-	ComponentSpec   *runtimev1.ComponentSpec
-	CanvasSpec      *runtimev1.CanvasSpec
-	APISpec         *runtimev1.APISpec
-	ConnectorSpec   *runtimev1.ConnectorSpec
-	SkillSpec       *runtimev1.SkillSpec
-	TranslationSpec *runtimev1.TranslationSpec
+	SourceSpec               *runtimev1.SourceSpec
+	ModelSpec                *runtimev1.ModelSpec
+	MetricsViewSpec          *runtimev1.MetricsViewSpec
+	ExploreSpec              *runtimev1.ExploreSpec
+	MigrationSpec            *runtimev1.MigrationSpec
+	ReportSpec               *runtimev1.ReportSpec
+	AlertSpec                *runtimev1.AlertSpec
+	ThemeSpec                *runtimev1.ThemeSpec
+	ComponentSpec            *runtimev1.ComponentSpec
+	CanvasSpec               *runtimev1.CanvasSpec
+	APISpec                  *runtimev1.APISpec
+	ConnectorSpec            *runtimev1.ConnectorSpec
+	SkillSpec                *runtimev1.SkillSpec
+	NotificationTemplateSpec *runtimev1.NotificationTemplateSpec
+	TranslationSpec          *runtimev1.TranslationSpec
 }
 
 // ResourceName is a unique identifier for a resource
@@ -96,6 +97,7 @@ const (
 	ResourceKindAPI
 	ResourceKindConnector
 	ResourceKindSkill
+	ResourceKindNotificationTemplate
 	ResourceKindTranslation
 )
 
@@ -129,6 +131,8 @@ func ParseResourceKind(kind string) (ResourceKind, error) {
 		return ResourceKindAPI, nil
 	case "connector":
 		return ResourceKindConnector, nil
+	case "notificationtemplate", "notification_template":
+		return ResourceKindNotificationTemplate, nil
 	default:
 		return ResourceKindUnspecified, fmt.Errorf("invalid resource type %q", kind)
 	}
@@ -164,6 +168,8 @@ func (k ResourceKind) String() string {
 		return "Connector"
 	case ResourceKindSkill:
 		return "Skill"
+	case ResourceKindNotificationTemplate:
+		return "NotificationTemplate"
 	case ResourceKindTranslation:
 		return "Translation"
 	default:
@@ -199,9 +205,11 @@ type Parser struct {
 	Errors    []*runtimev1.ParseError
 
 	// Internal state
+	rillYAMLPath              string                       // Path of rill.yaml (or rill.yml)
 	resourcesForPath          map[string][]*Resource       // Reverse index of Resource.Paths
 	resourcesForAmbiguousRef  map[ResourceName][]*Resource // Reverse index of Resource.rawRefs where refs are not explicit. Refer to ambiguousRef for such refs.
 	resourceNamesForDataPaths map[string][]ResourceName    // Index of local data files to resources that depend on them
+	defaultTemplateWarnings   []*runtimev1.ParseError      // Warnings that checkDefaultNotificationTemplates added to Errors
 	insertedResources         []*Resource
 	updatedResources          []*Resource
 	deletedResources          []*Resource
@@ -376,6 +384,7 @@ func (p *Parser) reload(ctx context.Context) error {
 	p.DotEnv = make(map[string]map[string]string)
 	p.Resources = make(map[ResourceName]*Resource)
 	p.Errors = nil
+	p.defaultTemplateWarnings = nil
 	p.resourceNamesForDataPaths = make(map[string][]ResourceName)
 	p.resourcesForPath = make(map[string][]*Resource)
 	p.resourcesForAmbiguousRef = make(map[ResourceName][]*Resource)
@@ -426,6 +435,8 @@ func (p *Parser) reload(ctx context.Context) error {
 	for _, r := range p.insertedResources {
 		p.inferAmbiguousRefs(r)
 	}
+
+	p.checkDefaultNotificationTemplates()
 
 	return nil
 }
@@ -602,6 +613,9 @@ func (p *Parser) reparseExceptRillYAML(ctx context.Context, paths []string) (*Di
 	for _, r1 := range p.insertedResources {
 		reinferFor(r1)
 	}
+
+	// Adding or removing a notification template doesn't reparse rill.yaml, so check its defaults again.
+	p.checkDefaultNotificationTemplates()
 
 	// Phase 3: Build the diff using p.insertedResources, p.updatedResources and p.deletedResources
 	diff := &Diff{
@@ -963,6 +977,8 @@ func (p *Parser) insertResource(kind ResourceKind, name string, paths, tags []st
 		r.ConnectorSpec = &runtimev1.ConnectorSpec{}
 	case ResourceKindSkill:
 		r.SkillSpec = &runtimev1.SkillSpec{}
+	case ResourceKindNotificationTemplate:
+		r.NotificationTemplateSpec = &runtimev1.NotificationTemplateSpec{}
 	case ResourceKindTranslation:
 		r.TranslationSpec = &runtimev1.TranslationSpec{}
 	default:

@@ -30,6 +30,7 @@ import {
   type Writable,
 } from "svelte/store";
 import { extractErrorMessage } from "../../../lib/errors";
+import { featureFlags } from "../../feature-flags";
 import type {
   FeedbackCategory,
   FeedbackSentiment,
@@ -42,6 +43,7 @@ import {
   NEW_CONVERSATION_ID,
 } from "./utils";
 import { formatTransportError } from "./errors";
+import { rememberedModelChoice, type ModelChoice } from "./model-choice";
 
 type ConversationEvents = {
   "conversation-created": string;
@@ -76,6 +78,8 @@ export class Conversation {
   public readonly draftMessage = writable<string>("");
   public readonly isStreaming = writable(false);
   public readonly streamError = writable<string | null>(null);
+  /** The model and effort picked for the conversation in this session. Empty until the user picks one. */
+  public readonly modelChoice = writable<ModelChoice>({});
 
   // Events
   private readonly events = new EventEmitter<ConversationEvents>();
@@ -373,6 +377,7 @@ export class Conversation {
         ? ToolName.FEEDBACK_AGENT
         : this.agent,
       feedbackAgentContext: request.feedbackAgentContext,
+      ...(request.prompt ? this.modelChoiceForPrompt() : {}),
       // Lets the analyst agent localize display names and descriptions with the project's translations
       locale: getLocale(),
       ...request.context,
@@ -392,6 +397,20 @@ export class Conversation {
         resolve();
       });
     });
+  }
+
+  /**
+   * Returns the model and effort to send with a prompt: the choice picked in this session,
+   * else for a new conversation the last choice made in the project.
+   * The server falls back to the AI connector's defaults for a model or effort it doesn't offer.
+   */
+  private modelChoiceForPrompt(): ModelChoice {
+    if (!get(featureFlags.chatModelPicker)) return {};
+    const choice = get(this.modelChoice);
+    if (choice.model) return choice;
+    return this.conversationId === NEW_CONVERSATION_ID
+      ? rememberedModelChoice(this.instanceId)
+      : {};
   }
 
   /**

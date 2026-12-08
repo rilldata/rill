@@ -107,7 +107,10 @@ vi.mock("@rilldata/web-common/runtime-client/sse", () => {
 
 import { SSEHttpError as MockedSSEHttpError } from "@rilldata/web-common/runtime-client/sse";
 
+import { featureFlags } from "../../feature-flags";
 import { Conversation } from "./conversation";
+import { rememberModelChoice } from "./model-choice";
+import { NEW_CONVERSATION_ID } from "./utils";
 
 const INSTANCE_ID = "test-instance";
 
@@ -297,5 +300,84 @@ describe("Conversation streaming", () => {
     expect(get(conversation.streamError)).toBe(
       "Failed to process server response",
     );
+  });
+
+  describe("model and effort", () => {
+    afterEach(() => {
+      localStorage.clear();
+      featureFlags.chatModelPicker.resetToDefault();
+    });
+
+    // Sends a prompt and returns the request body the stream was started with.
+    async function send(conversation: Conversation) {
+      const streamsBefore = fakeStreams.length;
+      conversation.draftMessage.set("hi");
+      const sendPromise = conversation.sendMessage({}).catch(() => {});
+      await vi.waitFor(() => {
+        expect(fakeStreams.length).toBeGreaterThan(streamsBefore);
+        expect(latestConnection().start).toHaveBeenCalled();
+      });
+      const stream = latestConnection();
+      stream.fireConnection("close");
+      await sendPromise;
+      return (stream.options as { body: Record<string, unknown> }).body;
+    }
+
+    function existingConversation() {
+      queryClient.setQueryData<GetConversationResponse>(
+        getRuntimeServiceGetConversationQueryKey(INSTANCE_ID, {
+          conversationId: "conv-1",
+        }),
+        new GetConversationResponse({
+          conversation: { id: "conv-1" },
+          isOwner: true,
+        }),
+      );
+      return new Conversation(mockRuntimeClient, "conv-1");
+    }
+
+    it("sends the picked model and effort with prompts", async () => {
+      const conversation = existingConversation();
+      conversation.modelChoice.set({ model: "deep", effort: "high" });
+      const body = await send(conversation);
+      expect(body).toMatchObject({ model: "deep", effort: "high" });
+    });
+
+    it("sends nothing without a pick, so the conversation keeps its choice", async () => {
+      rememberModelChoice(INSTANCE_ID, { model: "deep", effort: "high" });
+      const body = await send(existingConversation());
+      expect(body.model).toBeUndefined();
+      expect(body.effort).toBeUndefined();
+    });
+
+    it("sends nothing when the model picker is turned off", async () => {
+      featureFlags.chatModelPicker.set(false);
+      const conversation = existingConversation();
+      conversation.modelChoice.set({ model: "deep", effort: "high" });
+      const body = await send(conversation);
+      expect(body.model).toBeUndefined();
+    });
+
+    it("starts a new conversation with the last choice made in the project", async () => {
+      // The server falls back to the defaults if the choice is no longer offered, so it is sent without loading the models.
+      rememberModelChoice(INSTANCE_ID, { model: "deep", effort: "high" });
+      const body = await send(
+        new Conversation(mockRuntimeClient, NEW_CONVERSATION_ID),
+      );
+      expect(body).toMatchObject({ model: "deep", effort: "high" });
+    });
+
+    it("doesn't send the choice with feedback", async () => {
+      const conversation = existingConversation();
+      conversation.modelChoice.set({ model: "deep", effort: "high" });
+      const feedbackPromise = conversation.submitFeedback("msg-1", "positive");
+      await Promise.resolve();
+      const stream = latestConnection();
+      stream.fireConnection("close");
+      await feedbackPromise;
+      const body = (stream.options as { body: Record<string, unknown> }).body;
+      expect(body.feedbackAgentContext).toBeDefined();
+      expect(body.model).toBeUndefined();
+    });
   });
 });
