@@ -91,6 +91,7 @@
     canPanLeft,
     canPanRight,
 
+    intervalError,
     ready,
   } = $derived(timeFilterManager);
   let timeGranularity = $derived(timeGrain ?? MinSupportedGrain);
@@ -245,8 +246,11 @@
         ),
   );
 
-  let isError = $derived($timeSeriesQuery.isError);
-  let error = $derived($timeSeriesQuery.error?.message);
+  // Without an interval to fall back to, the queries above stay disabled,
+  // so the range error is the only one to show.
+  let rangeError = $derived(interval ? undefined : intervalError);
+  let isError = $derived(!!rangeError || $timeSeriesQuery.isError);
+  let error = $derived(rangeError ?? $timeSeriesQuery.error?.message);
 
   let dimAggQuery = $derived(
     hasDimensionComparison

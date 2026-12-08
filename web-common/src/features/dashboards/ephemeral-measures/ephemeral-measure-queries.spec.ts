@@ -19,7 +19,7 @@ import {
 import { createTimeDimensionDataStore } from "@rilldata/web-common/features/dashboards/time-dimension-details/time-dimension-data-store";
 import { createTimeSeriesDataStore } from "@rilldata/web-common/features/dashboards/time-series/timeseries-data-store";
 import { asyncWait } from "@rilldata/web-common/lib/waitUtils";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 const EPHEMERAL_MEASURE = {
   name: "bid_price_per_impression",
@@ -30,23 +30,7 @@ const EPHEMERAL_MEASURE = {
 describe("ephemeral measures in explore queries", () => {
   const dashboardFetchMocks = DashboardFetchMocks.useDashboardFetchMocks();
 
-  let requestBodies: string[] = [];
-
   beforeEach(() => {
-    requestBodies = [];
-    const inner = globalThis.fetch;
-    vi.stubGlobal("fetch", (url: any, opts: any) => {
-      const body = opts?.body;
-      if (body) {
-        requestBodies.push(
-          typeof body === "string"
-            ? body
-            : new TextDecoder().decode(body as ArrayBufferView),
-        );
-      }
-      return inner(url, opts);
-    });
-
     dashboardFetchMocks.mockMetricsExplore(
       AD_BIDS_EXPLORE_NAME,
       AD_BIDS_METRICS_INIT_WITH_TIME,
@@ -86,14 +70,14 @@ describe("ephemeral measures in explore queries", () => {
 
   it("keeps the definition attached in the TDD dimension comparison", async () => {
     await runScenario({ expandEphemeralMeasureInTdd: true });
-    expectEveryReferenceCarriesTheDefinition(requestBodies);
+    expectEveryReferenceCarriesTheDefinition(dashboardFetchMocks);
   });
 
   it("queries the TDD dimension comparison over the resolved time range", async () => {
     await runScenario({ expandEphemeralMeasureInTdd: true });
 
-    const dimensionRequests = requestBodies
-      .map((body) => JSON.parse(body))
+    const dimensionRequests = dashboardFetchMocks
+      .getRequests("MetricsViewAggregation")
       .filter(
         (body) => body.dimensions?.[0]?.name === AD_BIDS_PUBLISHER_DIMENSION,
       );
@@ -123,7 +107,7 @@ describe("ephemeral measures in explore queries", () => {
 
   it("keeps the definition attached in the explore dimension comparison", async () => {
     await runScenario({ expandEphemeralMeasureInTdd: false });
-    expectEveryReferenceCarriesTheDefinition(requestBodies);
+    expectEveryReferenceCarriesTheDefinition(dashboardFetchMocks);
   });
 
   async function runScenario({
@@ -172,7 +156,12 @@ describe("ephemeral measures in explore queries", () => {
  * (time series requests): the runtime then resolves the name against the metrics
  * view and fails with `measure "..." not found`.
  */
-function expectEveryReferenceCarriesTheDefinition(bodies: string[]) {
+function expectEveryReferenceCarriesTheDefinition(
+  dashboardFetchMocks: DashboardFetchMocks,
+) {
+  const bodies = dashboardFetchMocks
+    .getRequests()
+    .map((body) => JSON.stringify(body));
   const referencing = bodies.filter((body) =>
     body.includes(EPHEMERAL_MEASURE.name),
   );

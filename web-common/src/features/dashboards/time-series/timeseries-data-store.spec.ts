@@ -15,31 +15,16 @@ import {
 import { queryClient } from "@rilldata/web-common/lib/svelte-query/globalQueryClient";
 import { waitUntil } from "@rilldata/web-common/lib/waitUtils";
 import { V1TimeGrain } from "@rilldata/web-common/runtime-client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 const TIME_RANGE_ERROR = "failed to resolve the time range";
 
 describe("time series data store", () => {
   const dashboardFetchMocks = DashboardFetchMocks.useDashboardFetchMocks();
 
-  let requestBodies: string[] = [];
-
   beforeEach(() => {
     // The time filter manager resolves ranges through the global client.
     queryClient.clear();
-    requestBodies = [];
-    const inner = globalThis.fetch;
-    vi.stubGlobal("fetch", (url: any, opts: any) => {
-      const body = opts?.body;
-      if (body) {
-        requestBodies.push(
-          typeof body === "string"
-            ? body
-            : new TextDecoder().decode(body as ArrayBufferView),
-        );
-      }
-      return inner(url, opts);
-    });
 
     dashboardFetchMocks.mockMetricsExplore(
       AD_BIDS_EXPLORE_NAME,
@@ -81,16 +66,15 @@ describe("time series data store", () => {
     const unsub = createTimeSeriesDataStore(stateManagers).subscribe(() => {});
 
     await waitUntil(
-      () => requestBodies.some((body) => body.includes("timeGranularity")),
+      () => dashboardFetchMocks.getRequests("MetricsViewTimeSeries").length > 0,
       2000,
       10,
     );
-    const timeSeriesBodies = requestBodies
-      .filter((body) => body.includes("timeGranularity"))
-      .map((body) => JSON.parse(body));
-    for (const body of timeSeriesBodies) {
+    for (const request of dashboardFetchMocks.getRequests(
+      "MetricsViewTimeSeries",
+    )) {
       // The resolved range padded by one day on each side.
-      expect(body).toMatchObject({
+      expect(request).toMatchObject({
         timeStart: "2021-12-31T00:00:00Z",
         timeEnd: "2022-04-01T00:00:00Z",
         timeGranularity: V1TimeGrain.TIME_GRAIN_DAY,

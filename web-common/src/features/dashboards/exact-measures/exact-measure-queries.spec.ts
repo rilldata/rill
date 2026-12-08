@@ -16,7 +16,7 @@ import { initStateManagers } from "@rilldata/web-common/features/dashboards/stor
 import { createTimeSeriesDataStore } from "@rilldata/web-common/features/dashboards/time-series/timeseries-data-store";
 import { asyncWait, waitUntil } from "@rilldata/web-common/lib/waitUtils";
 import type { V1MetricsViewSpec } from "@rilldata/web-common/runtime-client";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 // The bid price measure gets an exact variant; impressions stays single-precision.
 // `bid_price_per_impression` is calculated from both; the explore does not show it.
@@ -55,23 +55,23 @@ async function initResolvedStateManagers() {
 describe("exact measures in explore queries", () => {
   const dashboardFetchMocks = DashboardFetchMocks.useDashboardFetchMocks();
 
-  let requestBodies: string[] = [];
+  function expectNoExactQueries() {
+    const aggregationBodies = dashboardFetchMocks.getRequests(
+      "MetricsViewAggregation",
+    );
+    const timeSeriesBodies = dashboardFetchMocks.getRequests(
+      "MetricsViewTimeSeries",
+    );
+    expect(aggregationBodies.length + timeSeriesBodies.length).toBeGreaterThan(
+      0,
+    );
+    expect(aggregationBodies.flatMap(exactMeasureNamesIn)).toEqual([]);
+    expect(
+      timeSeriesBodies.flatMap((body) => body.exactMeasureNames ?? []),
+    ).toEqual([]);
+  }
 
   beforeEach(() => {
-    requestBodies = [];
-    const inner = globalThis.fetch;
-    vi.stubGlobal("fetch", (url: any, opts: any) => {
-      const body = opts?.body;
-      if (body) {
-        requestBodies.push(
-          typeof body === "string"
-            ? body
-            : new TextDecoder().decode(body as ArrayBufferView),
-        );
-      }
-      return inner(url, opts);
-    });
-
     dashboardFetchMocks.mockMetricsExplore(
       AD_BIDS_EXPLORE_NAME,
       AD_BIDS_METRICS_WITH_EXACT,
@@ -117,36 +117,31 @@ describe("exact measures in explore queries", () => {
     const unsub = createTimeSeriesDataStore(stateManagers).subscribe(() => {});
     await asyncWait(500);
 
-    const aggregationBodies = requestBodies.filter(
-      (body) =>
-        body.includes(`"name":"${AD_BIDS_BID_PRICE_MEASURE}"`) &&
-        !body.includes("measureNames"),
-    );
+    const aggregationBodies = dashboardFetchMocks
+      .getRequests("MetricsViewAggregation")
+      .filter((body) =>
+        body.measures?.some(
+          (measure) => measure.name === AD_BIDS_BID_PRICE_MEASURE,
+        ),
+      );
     expect(aggregationBodies.length).toBeGreaterThan(0);
     for (const body of aggregationBodies) {
-      expect(body).toMatch(
-        new RegExp(`"name":"${AD_BIDS_BID_PRICE_MEASURE}","exact":true`),
-      );
-      expect(body).not.toMatch(
-        new RegExp(`"name":"${AD_BIDS_IMPRESSIONS_MEASURE}","exact":true`),
-      );
+      expect(exactMeasureNamesIn(body)).toEqual([AD_BIDS_BID_PRICE_MEASURE]);
       // The totals cover the resolved range, without padding.
-      expect(JSON.parse(body).timeRange).toEqual({
+      expect(body.timeRange).toEqual({
         start: "2022-01-01T00:00:00Z",
         end: "2022-03-31T00:00:00Z",
       });
     }
 
-    const timeSeriesBodies = requestBodies.filter((body) =>
-      body.includes("measureNames"),
+    const timeSeriesBodies = dashboardFetchMocks.getRequests(
+      "MetricsViewTimeSeries",
     );
     expect(timeSeriesBodies.length).toBeGreaterThan(0);
     for (const body of timeSeriesBodies) {
-      expect(body).toContain(
-        `"exactMeasureNames":["${AD_BIDS_BID_PRICE_MEASURE}"]`,
-      );
       // The resolved range padded by one week on each side and floored to the week, so the chart can extend past both ends.
-      expect(JSON.parse(body)).toMatchObject({
+      expect(body).toMatchObject({
+        exactMeasureNames: [AD_BIDS_BID_PRICE_MEASURE],
         timeStart: "2021-12-20T00:00:00Z",
         timeEnd: "2022-04-04T00:00:00Z",
         timeGranularity: "TIME_GRAIN_WEEK",
@@ -155,20 +150,14 @@ describe("exact measures in explore queries", () => {
 
     // A query context change (here: comparing by a dimension) resets the
     // selection: the next queries are approximate.
-    requestBodies = [];
+    dashboardFetchMocks.clearRequests();
     metricsExplorerStore.setComparisonDimension(
       AD_BIDS_EXPLORE_NAME,
       AD_BIDS_PUBLISHER_DIMENSION,
     );
     await asyncWait(500);
 
-    expect(requestBodies.length).toBeGreaterThan(0);
-    expect(
-      requestBodies.filter((body) => body.includes('"exact":true')),
-    ).toEqual([]);
-    expect(
-      requestBodies.filter((body) => body.includes("exactMeasureNames")),
-    ).toEqual([]);
+    expectNoExactQueries();
 
     unsub();
     destroy();
@@ -188,13 +177,7 @@ describe("exact measures in explore queries", () => {
     const unsub = createTimeSeriesDataStore(stateManagers).subscribe(() => {});
     await asyncWait(500);
 
-    expect(requestBodies.length).toBeGreaterThan(0);
-    expect(
-      requestBodies.filter((body) => body.includes('"exact":true')),
-    ).toEqual([]);
-    expect(
-      requestBodies.filter((body) => body.includes("exactMeasureNames")),
-    ).toEqual([]);
+    expectNoExactQueries();
 
     unsub();
     destroy();
@@ -211,15 +194,15 @@ describe("exact measures in explore queries", () => {
     const unsub = createTimeSeriesDataStore(stateManagers).subscribe(() => {});
     await asyncWait(500);
 
-    expect(requestBodies.length).toBeGreaterThan(0);
-    expect(
-      requestBodies.filter((body) => body.includes('"exact":true')),
-    ).toEqual([]);
-    expect(
-      requestBodies.filter((body) => body.includes("exactMeasureNames")),
-    ).toEqual([]);
+    expectNoExactQueries();
 
     unsub();
     destroy();
   });
 });
+
+function exactMeasureNamesIn(aggregationBody: any): string[] {
+  return (aggregationBody.measures ?? [])
+    .filter((measure) => measure.exact)
+    .map((measure) => measure.name);
+}

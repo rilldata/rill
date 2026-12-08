@@ -12,7 +12,7 @@ import type {
   V1Resource,
   V1TimeRangeSummary,
 } from "@rilldata/web-common/runtime-client";
-import { afterAll, beforeAll, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, vi } from "vitest";
 import { asyncWait } from "../../lib/waitUtils";
 
 export class DashboardFetchMocks {
@@ -28,12 +28,18 @@ export class DashboardFetchMocks {
     regex: RegExp;
     response: V1MetricsViewAggregationResponse;
   }[] = [];
+  // Parsed bodies of the Connect requests received since the current test started.
+  private requests: { method: string; body: any }[] = [];
 
   public static useDashboardFetchMocks(): DashboardFetchMocks {
     const mock = new DashboardFetchMocks();
 
     beforeAll(() => {
       vi.stubGlobal("fetch", (url, { body }) => mock.fetchMock(url, body));
+    });
+
+    beforeEach(() => {
+      mock.clearRequests();
     });
 
     afterAll(() => {
@@ -215,6 +221,20 @@ export class DashboardFetchMocks {
     );
   }
 
+  /**
+   * Parsed bodies of the Connect requests received since the current test started or `clearRequests` was called,
+   * limited to those for `method` if given.
+   */
+  public getRequests(method?: string): any[] {
+    return this.requests
+      .filter((request) => !method || request.method === method)
+      .map((request) => request.body);
+  }
+
+  public clearRequests() {
+    this.requests = [];
+  }
+
   private async fetchMock(url: string, body: string | Uint8Array | undefined) {
     const u = new URL(url);
 
@@ -292,6 +312,7 @@ export class DashboardFetchMocks {
       bodyStr = "";
     }
     const parsed = bodyStr ? JSON.parse(bodyStr) : {};
+    this.requests.push({ method, body: parsed });
     let responseData: unknown;
 
     if (service === "RuntimeService" && method === "GetExplore") {
