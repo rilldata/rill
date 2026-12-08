@@ -2,7 +2,6 @@ package cmd
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -219,10 +218,5 @@ func HandleExecuteError(ch *cmdutil.Helper, err error) int {
 		}
 	}
 
-	// Commands can choose the exit code, for example to tell usage errors from failures.
-	var coder interface{ ExitCode() int }
-	if errors.As(err, &coder) {
-		return coder.ExitCode()
-	}
 	return 1
 }
