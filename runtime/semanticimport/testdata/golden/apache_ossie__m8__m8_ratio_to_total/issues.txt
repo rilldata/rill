@@ -1,0 +1,3 @@
+warning lost NO_MEASURES datasets[sales]: the dataset has no metrics that could be imported, and a metrics view needs at least one measure, so it is not imported (fields: 4)
+warning refused EXPRESSION_UNSUPPORTED datasets[sales].fields[pct_of_region]: window functions (OVER) are not supported in dimensions
+warning refused EXPRESSION_UNSUPPORTED datasets[sales].fields[pct_of_total]: window functions (OVER) are not supported in dimensions

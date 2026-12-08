@@ -4572,6 +4572,19 @@ measures:
 	requireResourcesAndErrors(t, p, resources, parseErrors)
 }
 
+func TestOssieDocumentsSkipped(t *testing.T) {
+	// Ossie documents are inputs of `rill import ossie`, not resources, so they are neither parsed nor reported.
+	ctx := context.Background()
+	repo := makeRepo(t, map[string]string{
+		`rill.yaml`:              ``,
+		`ossie/sales.ossie.yaml`: "version: 0.3.0.dev0\nname: sales\ndatasets: []\n",
+		`sales.ossie.yml`:        "version: 0.1.1\nsemantic_model: []\n",
+	})
+	p, err := Parse(ctx, repo, "", "", "duckdb", false)
+	require.NoError(t, err)
+	requireResourcesAndErrors(t, p, nil, nil)
+}
+
 func requireResourcesAndErrors(t testing.TB, p *Parser, wantResources []*Resource, wantErrors []*runtimev1.ParseError) {
 	// Check errors
 	// NOTE: Assumes there's at most one parse error per file path

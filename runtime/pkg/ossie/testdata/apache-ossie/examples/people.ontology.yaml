@@ -1,0 +1,168 @@
+# yaml-language-server: $schema=../ontology/ontology.json
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+# People — Ontology Layer Example
+#
+# A small HR model: employees, the departments they work in, who they report
+# to, and the record of an employee leaving.
+#
+# What this example demonstrates:
+#   - a ring relationship, where Employee plays both roles and the second role
+#     is told apart by a role name (`manager`)
+#   - a `requires` rule on that relationship (nobody reports to themselves)
+#   - a recursive derived relationship (the management chain) built from the
+#     ring relationship, in the same base-case / recursive-case shape as
+#     `ancestor_of` in ontology.md
+#   - an event modeled as an entity type (ExitEvent) whose identity is the
+#     employee who left plus the date they left
+#   - a standalone mapping (`people.mapping.yaml`) to a semantic model
+#     (`people.semantic_model.yaml`), including the ring relationship and a
+#     unary flag populated through filtered referent expressions
+
+version: "0.3.0.dev0"
+name: people
+description: >
+  Employees, departments, reporting lines, and employee exits.
+
+ontology:
+
+  # ---- Value types --------------------------------------------------------
+
+  - concept: EmployeeNumber
+    type: ValueType
+    description: "Identifier of an employee, assigned by the HR system."
+    extends: [ String ]
+
+  - concept: EmploymentStatus
+    type: ValueType
+    description: "Where an employee is in their employment lifecycle."
+    extends: [ String ]
+    requires:
+      - "EmploymentStatus == 'ACTIVE' OR EmploymentStatus == 'ON_LEAVE' OR EmploymentStatus == 'TERMINATED'"
+
+  - concept: DepartmentCode
+    type: ValueType
+    description: "Identifier of a department."
+    extends: [ String ]
+
+  - concept: DepartmentName
+    type: ValueType
+    extends: [ String ]
+
+  # ---- Entity types -------------------------------------------------------
+
+  - concept: Department
+    type: EntityType
+    identify_by: [ code ]
+    relationships:
+      - name: code
+        roles:
+          - concept: DepartmentCode
+        multiplicity: OneToOne
+        verbalizes:
+          - "{Department} is identified by {DepartmentCode}"
+      - name: name
+        roles:
+          - concept: DepartmentName
+        multiplicity: ManyToOne
+        verbalizes:
+          - "{Department} is named {DepartmentName}"
+
+  - concept: Employee
+    type: EntityType
+    description: "A person employed by the company, current or former."
+    identify_by: [ nr ]
+    relationships:
+      - name: nr
+        roles:
+          - concept: EmployeeNumber
+        multiplicity: OneToOne
+        verbalizes:
+          - "{Employee} is identified by {EmployeeNumber}"
+      - name: status
+        roles:
+          - concept: EmploymentStatus
+        multiplicity: ManyToOne
+        verbalizes:
+          - "{Employee} has employment status {EmploymentStatus}"
+      - name: works_in
+        roles:
+          - concept: Department
+        multiplicity: ManyToOne
+        verbalizes:
+          - "{Employee} works in {Department}"
+          - "{Department} employs {Employee}"
+      - name: reports_to
+        description: >
+          Direct reporting line. Employee plays both roles, so the second role
+          is named `manager`; expressions refer to the two roles as `Employee`
+          and `manager`.
+        roles:
+          - concept: Employee
+            name: manager
+        multiplicity: ManyToOne
+        verbalizes:
+          - "{Employee} reports to {Employee:manager}"
+          - "{Employee:manager} manages {Employee}"
+        requires:
+          - "Employee <> manager"
+      - name: reports_up_to
+        description: >
+          The management chain: the direct manager, that manager's manager, and
+          so on up to the top of the organization. Derived, not mapped.
+        roles:
+          - concept: Employee
+            name: leader
+        verbalizes:
+          - "{Employee} reports up to {Employee:leader}"
+        derived_by:
+          - "Employee.reports_to(leader)"
+          - "Employee.reports_to.reports_up_to(leader)"
+
+  - concept: ExitEvent
+    type: EntityType
+    description: >
+      The record that an employee left the company. Identified by who left and
+      when, so an employee who leaves, is rehired, and leaves again has two
+      exit events.
+    identify_by: [ employee, exit_date ]
+    requires:
+      - "ExitEvent.employee"
+      - "ExitEvent.exit_date"
+    relationships:
+      - name: employee
+        roles:
+          - concept: Employee
+        multiplicity: ManyToOne
+        verbalizes:
+          - "{ExitEvent} records the exit of {Employee}"
+          - "{Employee} left in {ExitEvent}"
+      - name: exit_date
+        description: "Last day of employment."
+        roles:
+          - concept: Date
+        multiplicity: ManyToOne
+        verbalizes:
+          - "{ExitEvent} took effect on {Date}"
+      - name: regrettable
+        description: >
+          Unary flag: holds for exits the company would have preferred to
+          avoid. Populated by a filtered referent expression in
+          people.mapping.yaml.
+        verbalizes:
+          - "{ExitEvent} is a regrettable exit"

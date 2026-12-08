@@ -1,0 +1,4 @@
+info kept MAPPED datasets[orders]: metrics view "orders" over sales.public.orders
+info lost METADATA_NOT_APPLIED datasets[orders]: primary and unique keys are not applied: metrics views do not declare keys
+info kept FIELD_INLINED datasets[orders].fields[order_id]: the field has no dimension metadata and metrics use it, so it is inlined into their expressions instead of becoming a dimension
+info kept MAPPED metrics[order_count]: measure "order_count" in metrics view "orders" (expression from portable sql)
