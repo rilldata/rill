@@ -5,6 +5,7 @@
   import Tooltip from "@rilldata/web-common/components/tooltip/Tooltip.svelte";
   import TooltipContent from "@rilldata/web-common/components/tooltip/TooltipContent.svelte";
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
+  import { DropdownMenu as DropdownMenuPrimitive } from "bits-ui";
   import { ListTree } from "lucide-svelte";
   import type { ExpandedState, SortingState } from "tanstack-table-8-svelte-5";
   import {
@@ -22,7 +23,6 @@
     rowLimit,
     sorting,
     hasMeasures,
-    closedByBudget,
     setExpandLevel,
     setRowLimit,
   }: {
@@ -34,8 +34,6 @@
     rowLimit: number | undefined;
     sorting: SortingState;
     hasMeasures: boolean;
-    // Whether the row budget left loaded groups closed that the level would open.
-    closedByBudget: boolean;
     setExpandLevel: (level: number) => void;
     setRowLimit: (limit: number | undefined) => void;
   } = $props();
@@ -43,7 +41,8 @@
   let open = $state(false);
   // Rows of the last dimension have nothing to open, so a level kept from a
   // deeper pivot stops at the last one.
-  let level = $derived(Math.min(expandLevel, Math.max(rows.length - 1, 0)));
+  let deepest = $derived(Math.max(rows.length - 1, 0));
+  let level = $derived(Math.min(expandLevel, deepest));
   // Rows opened or closed by hand leave no level fully in effect.
   let custom = $derived(
     expanded === true || Object.keys(expanded ?? {}).length > 0,
@@ -63,6 +62,10 @@
         ? m.dashboard_row_limit_top_n({ count: rowLimit })
         : m.dashboard_row_limit_first_n({ count: rowLimit }),
   );
+
+  // Drawn as links, like Show all and Hide all in the explore field pickers.
+  const linkClass =
+    "cursor-pointer select-none rounded-sm text-xs font-medium text-theme-500 outline-none hover:text-theme-600 hover:underline data-[highlighted]:text-theme-600 data-[highlighted]:underline data-[disabled]:cursor-default data-[disabled]:text-fg-muted data-[disabled]:no-underline";
 
   const rowLimitOptions = [
     ...PIVOT_ROW_LIMIT_OPTIONS.map((limit) => ({
@@ -95,7 +98,7 @@
         location="bottom"
         alignment="end"
         distance={8}
-        suppress={open || (rows.length > 0 && !closedByBudget)}
+        suppress={open || rows.length > 0}
       >
         <!-- The only control whose label grows, so it is the one that truncates. -->
         <Button
@@ -118,9 +121,7 @@
           />
         </Button>
         <TooltipContent slot="tooltip-content" maxWidth="260px">
-          {rows.length
-            ? m.dashboard_expand_levels_closed_by_budget()
-            : m.dashboard_expand_needs_row_dimension()}
+          {m.dashboard_expand_needs_row_dimension()}
         </TooltipContent>
       </Tooltip>
     {/snippet}
@@ -128,29 +129,39 @@
 
   <DropdownMenu.Content align="end" class="w-80">
     {#if rows.length > 1}
-      <DropdownMenu.Group>
-        <DropdownMenu.Label
-          >{m.dashboard_expand_open_rows_to()}</DropdownMenu.Label
+      <!-- Links for the two ends: level 0 and the last row dimension.
+           Each stays available while rows toggled by hand differ from it. -->
+      <div class="flex items-center gap-x-4 px-2 py-1.5">
+        <DropdownMenuPrimitive.Item
+          class={linkClass}
+          disabled={!custom && level === 0}
+          onSelect={() => setExpandLevel(0)}
         >
-        <!-- Level 0 collapses every row. Picking the checked level again also
-             clears rows toggled by hand and "Show more" limits since it was picked. -->
-        {#each rows as row, i (row.id)}
-          <DropdownMenu.CheckboxItem
-            checked={!custom && level === i}
-            onSelect={() => setExpandLevel(i)}
-          >
-            <span class="truncate">
-              {i === 0
-                ? m.dashboard_expand_level_only({ dimension: row.title })
-                : m.dashboard_expand_to({ dimension: row.title })}
-            </span>
-          </DropdownMenu.CheckboxItem>
-        {/each}
-      </DropdownMenu.Group>
-      {#if closedByBudget}
-        <p class="px-2 py-1.5 text-xs text-fg-secondary">
-          {m.dashboard_expand_levels_closed_by_budget()}
-        </p>
+          {m.dashboard_collapse_all()}
+        </DropdownMenuPrimitive.Item>
+        <DropdownMenuPrimitive.Item
+          class={linkClass}
+          disabled={!custom && level === deepest}
+          onSelect={() => setExpandLevel(deepest)}
+        >
+          {m.dashboard_expand_all()}
+        </DropdownMenuPrimitive.Item>
+      </div>
+      {#if rows.length > 2}
+        <DropdownMenu.Separator />
+        <DropdownMenu.Group>
+          <DropdownMenu.Label>{m.dashboard_expand_to()}</DropdownMenu.Label>
+          <!-- The levels between the two ends. Picking the checked level again also
+               clears rows toggled by hand and "Show more" limits since it was picked. -->
+          {#each rows.slice(1, -1) as row, i (row.id)}
+            <DropdownMenu.CheckboxItem
+              checked={!custom && level === i + 1}
+              onSelect={() => setExpandLevel(i + 1)}
+            >
+              <span class="truncate">{row.title}</span>
+            </DropdownMenu.CheckboxItem>
+          {/each}
+        </DropdownMenu.Group>
       {/if}
       <DropdownMenu.Separator />
     {/if}

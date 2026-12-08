@@ -29,7 +29,6 @@
     setShowTotals,
     setTotalsRowPosition,
     setExpandLevel,
-    closedByBudget = false,
     fitToWidth,
     canFitToWidth = true,
     exportMenu,
@@ -45,8 +44,6 @@
     ) => void;
     setTotalsRowPosition: (position: PivotTotalsRowPosition) => void;
     setExpandLevel: (level: number) => void;
-    // Whether the expand level's row budget left loaded groups closed.
-    closedByBudget?: boolean;
     fitToWidth: () => void;
     canFitToWidth?: boolean;
     exportMenu?: Snippet;
@@ -182,7 +179,6 @@
         rowLimit={pivotState.rowLimit}
         sorting={pivotState.sorting}
         hasMeasures={measureCount > 0}
-        {closedByBudget}
         {setExpandLevel}
         {setRowLimit}
       />
