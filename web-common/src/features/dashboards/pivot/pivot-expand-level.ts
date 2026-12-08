@@ -84,6 +84,8 @@ export interface PivotRowExpansion {
   keys: string[];
   // The rows the expand level opens, before hand toggles.
   levelKeys: Set<string>;
+  // Whether the budget left a loaded row closed that the level would open.
+  closedByBudget: boolean;
 }
 
 /**
@@ -113,6 +115,7 @@ export function getRowExpansion(
 ): PivotRowExpansion {
   const keys: string[] = [];
   const levelKeys = new Set<string>();
+  let closedByBudget = false;
   const level = Math.min(
     pivot.expandLevel ?? 0,
     getDeepestExpandLevel(rowDimensionNames.length),
@@ -194,6 +197,8 @@ export function getRowExpansion(
           openedByLevel = true;
           levelKeys.add(key);
           if (!loaded) reserveUnloaded(limit(depth), depth + 1);
+        } else {
+          closedByBudget = true;
         }
       }
 
@@ -212,7 +217,7 @@ export function getRowExpansion(
     }
   };
   visit(tableData, "", 0, Infinity, true);
-  return { keys, levelKeys };
+  return { keys, levelKeys, closedByBudget };
 }
 
 /**

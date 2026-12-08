@@ -1125,6 +1125,7 @@
   "dashboard_cmd_click_replace": "클릭하여 교체",
   "dashboard_expand_levels": "펼치기",
   "dashboard_expand_custom": "펼치기: 사용자 지정",
+  "dashboard_expand_levels_closed_by_budget": "표를 빠르게 유지하기 위해 일부 그룹은 닫혀 있습니다. 직접 열어 주세요.",
   "dashboard_expanded_levels": "펼침 ({count})",
   "dashboard_collapse_all": "전체 접기",
   "dashboard_expand_all": "전체 펼치기",

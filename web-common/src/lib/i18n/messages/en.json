@@ -1125,6 +1125,7 @@
   "dashboard_cmd_click_replace": "Click to replace",
   "dashboard_expand_levels": "Expand",
   "dashboard_expand_custom": "Expand: custom",
+  "dashboard_expand_levels_closed_by_budget": "Some groups stay closed to keep the table fast. Open them by hand.",
   "dashboard_expanded_levels": "Expanded ({count})",
   "dashboard_collapse_all": "Collapse all",
   "dashboard_expand_all": "Expand all",

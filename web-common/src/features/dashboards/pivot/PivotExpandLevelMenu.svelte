@@ -18,7 +18,9 @@
     rows,
     expandLevel,
     expanded,
+    nestedRowLimits,
     rowLimit,
+    closedByBudget,
     setExpandLevel,
     setRowLimit,
   }: {
@@ -27,7 +29,11 @@
     expandLevel: number;
     // Rows toggled by hand against the level.
     expanded: ExpandedState;
+    // "Show more" limits of rows the level opened.
+    nestedRowLimits: Record<string, number> | undefined;
     rowLimit: number | undefined;
+    // Whether the row budget left loaded groups closed that the level would open.
+    closedByBudget: boolean;
     setExpandLevel: (level: number) => void;
     setRowLimit: (limit: number | undefined) => void;
   } = $props();
@@ -44,6 +50,11 @@
   // Rows opened or closed by hand leave no level fully in effect.
   let custom = $derived(
     expanded === true || Object.keys(expanded ?? {}).length > 0,
+  );
+  // Picking a level clears hand toggles and "Show more" limits,
+  // so the links stay available while either is set.
+  let changed = $derived(
+    custom || Object.keys(nestedRowLimits ?? {}).length > 0,
   );
   // The level the tree shows as open: hand toggles keep the level's,
   // except when every row is open by hand.
@@ -128,19 +139,19 @@
 
   <DropdownMenu.Content align="end" class="w-80">
     <!-- Links for the two ends, level 0 and the deepest level, then the rows each level lists.
-         Each link stays available while rows toggled by hand differ from it. -->
+         Each link stays available while rows toggled by hand or "Show more" differ from it. -->
     <div class="flex items-center gap-x-4 px-2 py-0.5">
       {#if deepest > 0}
         <DropdownMenuPrimitive.Item
           class={linkClass}
-          disabled={!custom && level === 0}
+          disabled={!changed && level === 0}
           onSelect={() => setExpandLevel(0)}
         >
           {m.dashboard_collapse_all()}
         </DropdownMenuPrimitive.Item>
         <DropdownMenuPrimitive.Item
           class={linkClass}
-          disabled={!custom && level === deepest}
+          disabled={!changed && level === deepest}
           onSelect={() => setExpandLevel(deepest)}
         >
           {m.dashboard_expand_all()}
@@ -263,6 +274,12 @@
           </DropdownMenu.CheckboxItem>
         {/each}
       </DropdownMenu.Group>
+    {/if}
+    {#if closedByBudget}
+      <DropdownMenu.Separator />
+      <p class="px-2 py-1.5 text-xs text-fg-secondary">
+        {m.dashboard_expand_levels_closed_by_budget()}
+      </p>
     {/if}
   </DropdownMenu.Content>
 </DropdownMenu.Root>

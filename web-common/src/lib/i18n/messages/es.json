@@ -1125,6 +1125,7 @@
   "dashboard_cmd_click_replace": "Clic para reemplazar",
   "dashboard_expand_levels": "Expandir",
   "dashboard_expand_custom": "Expandir: personalizado",
+  "dashboard_expand_levels_closed_by_budget": "Algunos grupos quedan cerrados para que la tabla siga siendo rápida. Ábrelos a mano.",
   "dashboard_expanded_levels": "Expandido ({count})",
   "dashboard_collapse_all": "Colapsar todo",
   "dashboard_expand_all": "Expandir todo",
