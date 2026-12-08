@@ -20,26 +20,32 @@ import (
 //go:embed schema/ossie-schema.json
 var schemaJSON string
 
+// schema is the compiled schemaJSON. It is self-contained: its references only point inside it.
 var schema = sync.OnceValues(func() (*jsonschema.Schema, error) {
-	return compileSchema(schemaJSON)
+	c := jsonschema.NewCompiler()
+	c.Draft = jsonschema.Draft2020
+	if err := c.AddResource("schema.json", strings.NewReader(schemaJSON)); err != nil {
+		return nil, fmt.Errorf("failed to load JSON schema: %w", err)
+	}
+	s, err := c.Compile("schema.json")
+	if err != nil {
+		return nil, fmt.Errorf("failed to compile JSON schema: %w", err)
+	}
+	return s, nil
 })
 
 // Validate checks a document against the embedded JSON schema of SpecVersion.
 // The document is a *Model, or a document decoded into generic values (maps with string keys, slices, strings, numbers and booleans).
 // Each violation is an error issue with code CodeSchemaViolation and action ActionRefused,
 // with a path that names elements by their `name` where they have one.
+// Only the most specific violations are reported, sorted by their location in the document.
 // The error is non-nil only if the document cannot be represented as JSON.
 func Validate(doc any) ([]Issue, error) {
 	s, err := schema()
 	if err != nil {
 		return nil, err
 	}
-	return validateAgainst(s, doc)
-}
 
-// validateAgainst checks a document against a compiled JSON schema, as Validate describes.
-// Only the most specific violations are reported, sorted by their location in the document.
-func validateAgainst(s *jsonschema.Schema, doc any) ([]Issue, error) {
 	// Normalize the document to generic JSON values, which both the schema and the path naming need.
 	data, err := json.Marshal(doc)
 	if err != nil {
@@ -92,21 +98,6 @@ func validateAgainst(s *jsonschema.Schema, doc any) ([]Issue, error) {
 		})
 	}
 	return issues, nil
-}
-
-// compileSchema compiles a JSON schema (draft 2020-12 or earlier).
-// The schema must be self-contained: references can only point inside it.
-func compileSchema(schemaJSON string) (*jsonschema.Schema, error) {
-	c := jsonschema.NewCompiler()
-	c.Draft = jsonschema.Draft2020
-	if err := c.AddResource("schema.json", strings.NewReader(schemaJSON)); err != nil {
-		return nil, fmt.Errorf("failed to load JSON schema: %w", err)
-	}
-	s, err := c.Compile("schema.json")
-	if err != nil {
-		return nil, fmt.Errorf("failed to compile JSON schema: %w", err)
-	}
-	return s, nil
 }
 
 // namedPath converts a JSON pointer into doc to an issue path.
