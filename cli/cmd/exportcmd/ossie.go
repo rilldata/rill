@@ -24,7 +24,7 @@ Use --strict to treat warnings as errors, and --report to save the full report a
 `
 
 // ossieReport is the JSON written by --report.
-// Its keys mean the same as in the report of `rill import ossie`, so one reader works for both.
+// Its document, ossie_version, issues, summary and failed keys are shared with the report of `rill import ossie --format json`.
 type ossieReport struct {
 	// Document is the path of the written document, or "-" for stdout.
 	Document     string        `json:"document"`

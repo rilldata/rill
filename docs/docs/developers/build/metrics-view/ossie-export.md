@@ -123,7 +123,7 @@ The action is `kept`, `approximated`, `lost` or `refused`. Codes you may see:
 | `METRICS_VIEW_INVALID` | A metrics view with errors, left out of an export of all metrics views |
 | `SCHEMA_VIOLATION` | The document does not conform to the Ossie schema |
 
-`--report <file>` saves every issue as JSON, in the same shape as the report of `rill import ossie`:
+`--report <file>` saves every issue as JSON. It shares the `document`, `ossie_version`, `issues`, `summary` and `failed` fields with `rill import ossie --format json`.
 
 ```json
 {
