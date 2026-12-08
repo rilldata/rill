@@ -149,11 +149,13 @@ export function assertMetricsViewRaw(
  * QueryClient context and an effect owner. Callers own the returned `destroy`.
  */
 export function initStateManagers(
+  // Filters are keyed by the explore spec's metrics view, `AD_BIDS_METRICS_NAME`,
+  // so tests that apply filters need to pass that.
   metricsViewName = AD_BIDS_NAME,
   // Overrides the grain of the store's time range.
   timeGrain?: V1TimeGrain,
 ) {
-  const exploreName = metricsViewName + "_explore";
+  const exploreName = AD_BIDS_EXPLORE_NAME;
 
   metricsExplorerStore.remove(AD_BIDS_EXPLORE_NAME);
   initAdBidsInStore();

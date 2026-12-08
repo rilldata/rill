@@ -18,7 +18,7 @@ import {
 } from "@rilldata/web-common/features/dashboards/stores/test-data/store-mutations";
 import { createTimeDimensionDataStore } from "@rilldata/web-common/features/dashboards/time-dimension-details/time-dimension-data-store";
 import { createTimeSeriesDataStore } from "@rilldata/web-common/features/dashboards/time-series/timeseries-data-store";
-import { asyncWait } from "@rilldata/web-common/lib/waitUtils";
+import { asyncWait, waitUntil } from "@rilldata/web-common/lib/waitUtils";
 import { beforeEach, describe, expect, it } from "vitest";
 
 const EPHEMERAL_MEASURE = {
@@ -71,6 +71,7 @@ describe("ephemeral measures in explore queries", () => {
   it("keeps the definition attached in the TDD dimension comparison", async () => {
     await runScenario({ expandEphemeralMeasureInTdd: true });
     expectEveryReferenceCarriesTheDefinition(dashboardFetchMocks);
+    expectDimensionTimeSeriesCarriesTheDefinition(dashboardFetchMocks);
   });
 
   it("queries the TDD dimension comparison over the resolved time range", async () => {
@@ -108,6 +109,7 @@ describe("ephemeral measures in explore queries", () => {
   it("keeps the definition attached in the explore dimension comparison", async () => {
     await runScenario({ expandEphemeralMeasureInTdd: false });
     expectEveryReferenceCarriesTheDefinition(dashboardFetchMocks);
+    expectDimensionTimeSeriesCarriesTheDefinition(dashboardFetchMocks);
   });
 
   async function runScenario({
@@ -115,7 +117,7 @@ describe("ephemeral measures in explore queries", () => {
   }: {
     expandEphemeralMeasureInTdd: boolean;
   }) {
-    const { stateManagers, destroy } = initStateManagers();
+    const { stateManagers, destroy } = initStateManagers(AD_BIDS_METRICS_NAME);
 
     metricsExplorerStore.addEphemeralMeasure(
       AD_BIDS_EXPLORE_NAME,
@@ -133,6 +135,13 @@ describe("ephemeral measures in explore queries", () => {
     } else {
       // The explore chart reads its comparison values from the dimension
       // filter, so one has to be applied for those queries to run.
+      // The filter manager ignores filters until its metrics views have loaded.
+      await waitUntil(
+        () =>
+          stateManagers.expressionFilterManager.metricsViewsProvider.specsReady,
+        1000,
+        10,
+      );
       await applyMutationsToDashboard(
         AD_BIDS_EXPLORE_NAME,
         [AD_BIDS_APPLY_PUB_DIMENSION_FILTER],
@@ -173,5 +182,33 @@ function expectEveryReferenceCarriesTheDefinition(
   expect(ephemeralEntries.length).toBeGreaterThan(0);
   for (const measure of ephemeralEntries) {
     expect(measure.expression?.expression).toBe(EPHEMERAL_MEASURE.expression);
+  }
+}
+
+/**
+ * The primary time series request also carries the definition,
+ * so `expectEveryReferenceCarriesTheDefinition` passes even if the dimension comparison never queries.
+ * This asserts the dimension comparison's time series (grouped by the comparison dimension and time) ran with it.
+ */
+function expectDimensionTimeSeriesCarriesTheDefinition(
+  dashboardFetchMocks: DashboardFetchMocks,
+) {
+  const dimensionTimeSeriesRequests = dashboardFetchMocks
+    .getRequests("MetricsViewAggregation")
+    .filter(
+      (body) =>
+        body.dimensions?.length === 2 &&
+        body.dimensions[0].name === AD_BIDS_PUBLISHER_DIMENSION,
+    );
+  expect(dimensionTimeSeriesRequests.length).toBeGreaterThan(0);
+  for (const body of dimensionTimeSeriesRequests) {
+    expect(body.measures).toContainEqual(
+      expect.objectContaining({
+        name: EPHEMERAL_MEASURE.name,
+        expression: expect.objectContaining({
+          expression: EPHEMERAL_MEASURE.expression,
+        }),
+      }),
+    );
   }
 }
