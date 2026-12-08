@@ -3038,7 +3038,7 @@ definitions:
 
               - # Example: Select all dimensions that match a regex
                 dimensions:
-                  expr: "^public_.*$"
+                  regex: "^public_.*$"
               
           measures:
             description: List of measure names. Use '*' to select all measures (default)
@@ -3055,7 +3055,11 @@ definitions:
 
               - # Example: Select all measures that match a regex
                 measures:
-                  expr: "^public_.*$"
+                  regex: "^public_.*$"
+
+              - # Example: Select all measures that match a DuckDB expression
+                measures:
+                  expr: "COLUMNS(lambda c: c LIKE 'total_%')"
               
           theme:
             oneOf:
@@ -5614,7 +5618,7 @@ definitions:
             description: Select fields using a regular expression
           expr:
             type: string
-            description: DuckDB SQL expression to select fields based on custom logic
+            description: "DuckDB SQL expression to select fields based on custom logic, such as `COLUMNS(lambda c: c LIKE 'total_%')`."
           exclude:
             type: object
             description: Select all fields except those listed here

@@ -255,7 +255,7 @@ _[oneOf]_ - Optional field selectors for dimensions to inherit from the parent m
 
     - **`regex`** - _[string]_ - Select fields using a regular expression
 
-    - **`expr`** - _[string]_ - DuckDB SQL expression to select fields based on custom logic
+    - **`expr`** - _[string]_ - DuckDB SQL expression to select fields based on custom logic, such as `COLUMNS(lambda c: c LIKE 'total_%')`.
 
     - **`exclude`** - _[object]_ - Select all fields except those listed here
 
@@ -271,7 +271,7 @@ _[oneOf]_ - Optional field selectors for measures to inherit from the parent met
 
     - **`regex`** - _[string]_ - Select fields using a regular expression
 
-    - **`expr`** - _[string]_ - DuckDB SQL expression to select fields based on custom logic
+    - **`expr`** - _[string]_ - DuckDB SQL expression to select fields based on custom logic, such as `COLUMNS(lambda c: c LIKE 'total_%')`.
 
     - **`exclude`** - _[object]_ - Select all fields except those listed here
 
@@ -301,7 +301,7 @@ _[array of object]_ - Used to define annotations that can be displayed on charts
 
       - **`regex`** - _[string]_ - Select fields using a regular expression
 
-      - **`expr`** - _[string]_ - DuckDB SQL expression to select fields based on custom logic
+      - **`expr`** - _[string]_ - DuckDB SQL expression to select fields based on custom logic, such as `COLUMNS(lambda c: c LIKE 'total_%')`.
 
       - **`exclude`** - _[object]_ - Select all fields except those listed here
 
@@ -329,7 +329,7 @@ _[array of object]_ - Pre-aggregated rollup tables that can be used to accelerat
 
       - **`regex`** - _[string]_ - Select fields using a regular expression
 
-      - **`expr`** - _[string]_ - DuckDB SQL expression to select fields based on custom logic
+      - **`expr`** - _[string]_ - DuckDB SQL expression to select fields based on custom logic, such as `COLUMNS(lambda c: c LIKE 'total_%')`.
 
       - **`exclude`** - _[object]_ - Select all fields except those listed here
 
@@ -343,7 +343,7 @@ _[array of object]_ - Pre-aggregated rollup tables that can be used to accelerat
 
       - **`regex`** - _[string]_ - Select fields using a regular expression
 
-      - **`expr`** - _[string]_ - DuckDB SQL expression to select fields based on custom logic
+      - **`expr`** - _[string]_ - DuckDB SQL expression to select fields based on custom logic, such as `COLUMNS(lambda c: c LIKE 'total_%')`.
 
       - **`exclude`** - _[object]_ - Select all fields except those listed here
 
@@ -462,7 +462,7 @@ _[object]_ - Defines an optional inline explore view for the metrics view. If no
 
       - **`regex`** - _[string]_ - Select fields using a regular expression
 
-      - **`expr`** - _[string]_ - DuckDB SQL expression to select fields based on custom logic
+      - **`expr`** - _[string]_ - DuckDB SQL expression to select fields based on custom logic, such as `COLUMNS(lambda c: c LIKE 'total_%')`.
 
       - **`exclude`** - _[object]_ - Select all fields except those listed here
 
@@ -476,7 +476,7 @@ _[object]_ - Defines an optional inline explore view for the metrics view. If no
 
       - **`regex`** - _[string]_ - Select fields using a regular expression
 
-      - **`expr`** - _[string]_ - DuckDB SQL expression to select fields based on custom logic
+      - **`expr`** - _[string]_ - DuckDB SQL expression to select fields based on custom logic, such as `COLUMNS(lambda c: c LIKE 'total_%')`.
 
       - **`exclude`** - _[object]_ - Select all fields except those listed here
 
@@ -572,7 +572,7 @@ _[object]_ - Defines an optional inline explore view for the metrics view. If no
 
         - **`regex`** - _[string]_ - Select fields using a regular expression
 
-        - **`expr`** - _[string]_ - DuckDB SQL expression to select fields based on custom logic
+        - **`expr`** - _[string]_ - DuckDB SQL expression to select fields based on custom logic, such as `COLUMNS(lambda c: c LIKE 'total_%')`.
 
         - **`exclude`** - _[object]_ - Select all fields except those listed here
 
@@ -586,7 +586,7 @@ _[object]_ - Defines an optional inline explore view for the metrics view. If no
 
         - **`regex`** - _[string]_ - Select fields using a regular expression
 
-        - **`expr`** - _[string]_ - DuckDB SQL expression to select fields based on custom logic
+        - **`expr`** - _[string]_ - DuckDB SQL expression to select fields based on custom logic, such as `COLUMNS(lambda c: c LIKE 'total_%')`.
 
         - **`exclude`** - _[object]_ - Select all fields except those listed here
 
