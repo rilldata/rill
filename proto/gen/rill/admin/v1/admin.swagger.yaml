@@ -1763,6 +1763,42 @@ paths:
                 description: |-
                   Whether the deployment is editable and the edited changes are persisted back to the git repo.
                   Can't be set for `prod` deployments.
+  /v1/orgs/{org}/projects/{project}/embed-users:
+    get:
+      summary: ListEmbedUsers lists the embed users of a project, ordered by external user ID.
+      operationId: AdminService_ListEmbedUsers
+      responses:
+        "200":
+          description: A successful response.
+          schema:
+            $ref: '#/definitions/v1ListEmbedUsersResponse'
+        default:
+          description: An unexpected error response.
+          schema:
+            $ref: '#/definitions/rpcStatus'
+      parameters:
+        - name: org
+          in: path
+          required: true
+          type: string
+        - name: project
+          in: path
+          required: true
+          type: string
+        - name: pageSize
+          in: query
+          required: false
+          type: integer
+          format: int64
+        - name: pageToken
+          in: query
+          required: false
+          type: string
+        - name: searchPattern
+          description: Optional ILIKE pattern to filter users by external user ID or email.
+          in: query
+          required: false
+          type: string
   /v1/orgs/{org}/projects/{project}/embed-users/{id}:
     get:
       summary: |-
@@ -1789,6 +1825,61 @@ paths:
           type: string
         - name: id
           description: ID of the embed user, which is the value of the "admin_embed_owner_id" annotation of reports created from an embed.
+          in: path
+          required: true
+          type: string
+    delete:
+      summary: |-
+        DeleteEmbedUser deletes an embed user and the resources they created.
+        It marks the user as deleting, which stops their reports and alerts and rejects their embed tokens,
+        and deletes the resources and the user in the background.
+        The user is created again if GetIFrame is later called with the same external user ID.
+      operationId: AdminService_DeleteEmbedUser
+      responses:
+        "200":
+          description: A successful response.
+          schema:
+            $ref: '#/definitions/v1DeleteEmbedUserResponse'
+        default:
+          description: An unexpected error response.
+          schema:
+            $ref: '#/definitions/rpcStatus'
+      parameters:
+        - name: org
+          in: path
+          required: true
+          type: string
+        - name: project
+          in: path
+          required: true
+          type: string
+        - name: id
+          in: path
+          required: true
+          type: string
+  /v1/orgs/{org}/projects/{project}/embed-users/{id}/resources:
+    get:
+      summary: ListEmbedUserResources lists the reports, alerts, canvases and bookmarks created by an embed user.
+      operationId: AdminService_ListEmbedUserResources
+      responses:
+        "200":
+          description: A successful response.
+          schema:
+            $ref: '#/definitions/v1ListEmbedUserResourcesResponse'
+        default:
+          description: An unexpected error response.
+          schema:
+            $ref: '#/definitions/rpcStatus'
+      parameters:
+        - name: org
+          in: path
+          required: true
+          type: string
+        - name: project
+          in: path
+          required: true
+          type: string
+        - name: id
           in: path
           required: true
           type: string
@@ -5801,6 +5892,8 @@ definitions:
     properties:
       deploymentId:
         type: string
+  v1DeleteEmbedUserResponse:
+    type: object
   v1DeleteOrganizationResponse:
     type: object
   v1DeletePersonalFileResponse:
@@ -5878,6 +5971,56 @@ definitions:
     type: object
   v1EditReportResponse:
     type: object
+  v1EmbedUser:
+    type: object
+    properties:
+      id:
+        type: string
+      externalUserId:
+        type: string
+        description: The external user ID passed to GetIFrame.
+      email:
+        type: string
+        description: Email and attributes passed to the user's latest GetIFrame call.
+      attributes:
+        type: object
+      reportsCount:
+        type: integer
+        format: int64
+        description: Counts of the resources created by the user.
+      alertsCount:
+        type: integer
+        format: int64
+      canvasesCount:
+        type: integer
+        format: int64
+      bookmarksCount:
+        type: integer
+        format: int64
+      deleting:
+        type: boolean
+        description: True while the user and their resources are deleted in the background.
+      lastSeenOn:
+        type: string
+        format: date-time
+      createdOn:
+        type: string
+        format: date-time
+    description: EmbedUser is a user of embedded dashboards, created when GetIFrame is called with an external user ID.
+  v1EmbedUserResource:
+    type: object
+    properties:
+      kind:
+        type: string
+        description: Resource kind, such as "rill.runtime.v1.Report".
+      name:
+        type: string
+      displayName:
+        type: string
+      updatedOn:
+        type: string
+        format: date-time
+    description: EmbedUserResource is a runtime resource created by an embed user.
   v1ExportFormat:
     type: string
     enum:
@@ -6364,6 +6507,30 @@ definitions:
         items:
           type: object
           $ref: '#/definitions/v1Deployment'
+  v1ListEmbedUserResourcesResponse:
+    type: object
+    properties:
+      resources:
+        type: array
+        items:
+          type: object
+          $ref: '#/definitions/v1EmbedUserResource'
+        description: Reports, alerts and canvases created by the embed user.
+      bookmarks:
+        type: array
+        items:
+          type: object
+          $ref: '#/definitions/v1Bookmark'
+  v1ListEmbedUsersResponse:
+    type: object
+    properties:
+      users:
+        type: array
+        items:
+          type: object
+          $ref: '#/definitions/v1EmbedUser'
+      nextPageToken:
+        type: string
   v1ListGithubUserReposResponse:
     type: object
     properties:

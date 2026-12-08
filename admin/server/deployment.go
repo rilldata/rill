@@ -865,39 +865,6 @@ func (s *Server) GetIFrame(ctx context.Context, req *adminv1.GetIFrameRequest) (
 	}, nil
 }
 
-// GetEmbedUser returns the external user ID of an embed user.
-// It is only available to users who can manage reports, since it shows who created reports from an embed.
-func (s *Server) GetEmbedUser(ctx context.Context, req *adminv1.GetEmbedUserRequest) (*adminv1.GetEmbedUserResponse, error) {
-	observability.AddRequestAttributes(ctx,
-		attribute.String("args.organization", req.Org),
-		attribute.String("args.project", req.Project),
-		attribute.String("args.id", req.Id),
-	)
-
-	proj, err := s.admin.DB.FindProjectByName(ctx, req.Org, req.Project)
-	if err != nil {
-		return nil, err
-	}
-
-	claims := auth.GetClaims(ctx)
-	permissions := claims.ProjectPermissions(ctx, proj.OrganizationID, proj.ID)
-	if !permissions.ManageReports {
-		return nil, status.Error(codes.PermissionDenied, "does not have permission to read embed users")
-	}
-
-	embedUser, err := s.admin.DB.FindEmbedUser(ctx, req.Id)
-	if err != nil {
-		return nil, err
-	}
-	if embedUser.ProjectID != proj.ID {
-		return nil, status.Error(codes.NotFound, "embed user not found")
-	}
-
-	return &adminv1.GetEmbedUserResponse{
-		ExternalUserId: embedUser.ExternalUserID,
-	}, nil
-}
-
 func (s *Server) GetDeploymentConfig(ctx context.Context, req *adminv1.GetDeploymentConfigRequest) (*adminv1.GetDeploymentConfigResponse, error) {
 	// If the deployment ID is not provided, attempt to infer it from the access token.
 	claims := auth.GetClaims(ctx)

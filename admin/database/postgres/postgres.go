@@ -3170,7 +3170,59 @@ func (c *connection) DeleteBookmark(ctx context.Context, bookmarkID string) erro
 	return checkDeleteRow("bookmarks", res, err)
 }
 
+func (c *connection) FindEmbedUsers(ctx context.Context, projectID, searchPattern, afterExternalUserID string, limit int) ([]*database.EmbedUserWithCounts, error) {
+	// The counts cover the prod environment, which is the only one embed users create virtual files in.
+	// The path prefixes match the virtual file paths of reports, alerts and personal canvases in admin/server.
+	args := []any{projectID, afterExternalUserID, limit}
+	var qry strings.Builder
+	qry.WriteString(`
+		SELECT e.*, vf.reports_count, vf.alerts_count, vf.canvases_count, b.bookmarks_count
+		FROM embed_users e
+		CROSS JOIN LATERAL (
+			SELECT
+				COUNT(*) FILTER (WHERE v.path LIKE 'reports/%') AS reports_count,
+				COUNT(*) FILTER (WHERE v.path LIKE 'alerts/%') AS alerts_count,
+				COUNT(*) FILTER (WHERE v.path LIKE 'personal/%') AS canvases_count
+			FROM virtual_files v
+			WHERE v.project_id = e.project_id AND v.environment = 'prod' AND v.embed_owner_id = e.id AND NOT v.deleted
+		) vf
+		CROSS JOIN LATERAL (
+			SELECT COUNT(*) AS bookmarks_count FROM bookmarks bm WHERE bm.embed_owner_id = e.id
+		) b
+		WHERE e.project_id = $1 AND e.external_user_id > $2
+	`)
+	if searchPattern != "" {
+		qry.WriteString(" AND (e.external_user_id ILIKE $4 OR e.email ILIKE $4)")
+		args = append(args, searchPattern)
+	}
+	qry.WriteString(" ORDER BY e.external_user_id LIMIT $3")
+
+	var dtos []*embedUserWithCountsDTO
+	err := c.getDB(ctx).SelectContext(ctx, &dtos, qry.String(), args...)
+	if err != nil {
+		return nil, parseErr("embed users", err)
+	}
+	res := make([]*database.EmbedUserWithCounts, len(dtos))
+	for i, dto := range dtos {
+		err := dto.Attributes.AssignTo(&dto.EmbedUser.Attributes)
+		if err != nil {
+			return nil, err
+		}
+		res[i] = dto.EmbedUserWithCounts
+	}
+	return res, nil
+}
+
 func (c *connection) FindEmbedUser(ctx context.Context, id string) (*database.EmbedUser, error) {
+	res := &embedUserDTO{}
+	err := c.getDB(ctx).QueryRowxContext(ctx, "SELECT * FROM embed_users WHERE id=$1 AND deleted_on IS NULL", id).StructScan(res)
+	if err != nil {
+		return nil, parseErr("embed user", err)
+	}
+	return res.embedUserFromDTO()
+}
+
+func (c *connection) FindEmbedUserIncludingDeleted(ctx context.Context, id string) (*database.EmbedUser, error) {
 	res := &embedUserDTO{}
 	err := c.getDB(ctx).QueryRowxContext(ctx, "SELECT * FROM embed_users WHERE id=$1", id).StructScan(res)
 	if err != nil {
@@ -3212,7 +3264,7 @@ func (c *connection) UpsertEmbedUser(ctx context.Context, opts *database.UpsertE
 	// Instead, we update the row if it exists and changed, and otherwise insert it if it doesn't exist.
 	res, err := c.getDB(ctx).ExecContext(ctx, `
 		UPDATE embed_users SET email=$2, attributes=$3::JSONB, last_seen_on=now(), updated_on=now()
-		WHERE id=$1 AND (email IS DISTINCT FROM $2 OR attributes IS DISTINCT FROM $3::JSONB OR last_seen_on < now() - INTERVAL '1 day')
+		WHERE id=$1 AND deleted_on IS NULL AND (email IS DISTINCT FROM $2 OR attributes IS DISTINCT FROM $3::JSONB OR last_seen_on < now() - INTERVAL '1 day')
 	`, opts.ID, opts.Email, attrs)
 	if err != nil {
 		return parseErr("embed user", err)
@@ -3230,6 +3282,7 @@ func (c *connection) UpsertEmbedUser(ctx context.Context, opts *database.UpsertE
 	// with only one of them as the target, a conflict on the other one fails with a unique violation.
 	// If those calls carry different identities, the first insert wins and the others are dropped, as if they ran just before it.
 	// So the row still has the identity of one of the concurrent iframes, until the user's next iframe updates it.
+	// It also does nothing for a user that is being deleted, which the update above skipped.
 	_, err = c.getDB(ctx).ExecContext(ctx, `
 		INSERT INTO embed_users (id, project_id, external_user_id, email, attributes)
 		VALUES ($1, $2, $3, $4, $5::JSONB)
@@ -3239,6 +3292,16 @@ func (c *connection) UpsertEmbedUser(ctx context.Context, opts *database.UpsertE
 		return parseErr("embed user", err)
 	}
 	return nil
+}
+
+func (c *connection) UpdateEmbedUserDeleted(ctx context.Context, id string) error {
+	res, err := c.getDB(ctx).ExecContext(ctx, "UPDATE embed_users SET deleted_on=COALESCE(deleted_on, now()) WHERE id=$1", id)
+	return checkUpdateRow("embed user", res, err)
+}
+
+func (c *connection) DeleteEmbedUser(ctx context.Context, id string) error {
+	res, err := c.getDB(ctx).ExecContext(ctx, "DELETE FROM embed_users WHERE id=$1 AND deleted_on IS NOT NULL", id)
+	return checkDeleteRow("embed user", res, err)
 }
 
 func (c *connection) FindVirtualFiles(ctx context.Context, projectID, environment string, afterUpdatedOn time.Time, afterPath string, limit int) ([]*database.VirtualFile, error) {
@@ -3285,10 +3348,10 @@ func (c *connection) FindVirtualFilesByOwner(ctx context.Context, projectID, env
 func (c *connection) FindVirtualFilesByEmbedOwner(ctx context.Context, projectID, environment, embedOwnerID string) ([]*database.VirtualFile, error) {
 	var res []*database.VirtualFile
 	err := c.getDB(ctx).SelectContext(ctx, &res, `
-		SELECT path, data, owner_id, embed_owner_id, deleted, updated_on
+		SELECT environment, path, data, owner_id, embed_owner_id, deleted, updated_on
 		FROM virtual_files
-		WHERE project_id=$1 AND environment=$2 AND deleted=FALSE AND embed_owner_id=$3
-		ORDER BY path
+		WHERE project_id=$1 AND ($2='' OR environment=$2) AND deleted=FALSE AND embed_owner_id=$3
+		ORDER BY environment, path
 	`, projectID, environment, embedOwnerID)
 	if err != nil {
 		return nil, parseErr("virtual files", err)
@@ -3935,6 +3998,12 @@ func (dto *embedUserDTO) embedUserFromDTO() (*database.EmbedUser, error) {
 		return nil, err
 	}
 	return dto.EmbedUser, nil
+}
+
+// embedUserWithCountsDTO wraps database.EmbedUserWithCounts, using jsonColumn to read its JSONB attributes.
+type embedUserWithCountsDTO struct {
+	*database.EmbedUserWithCounts
+	Attributes jsonColumn `db:"attributes"`
 }
 
 // magicAuthTokenDTO wraps database.MagicAuthToken, using jsonColumn and textArrayColumn to read the columns that database/sql can't scan into their native Go types.

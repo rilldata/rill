@@ -648,6 +648,8 @@ components:
                 deploymentId:
                     type: string
             type: object
+        v1DeleteEmbedUserResponse:
+            type: object
         v1DeleteOrganizationResponse:
             type: object
         v1DeletePersonalFileResponse:
@@ -724,6 +726,56 @@ components:
         v1EditPersonalFileResponse:
             type: object
         v1EditReportResponse:
+            type: object
+        v1EmbedUser:
+            description: EmbedUser is a user of embedded dashboards, created when GetIFrame is called with an external user ID.
+            properties:
+                alertsCount:
+                    format: int64
+                    type: integer
+                attributes:
+                    type: object
+                bookmarksCount:
+                    format: int64
+                    type: integer
+                canvasesCount:
+                    format: int64
+                    type: integer
+                createdOn:
+                    format: date-time
+                    type: string
+                deleting:
+                    description: True while the user and their resources are deleted in the background.
+                    type: boolean
+                email:
+                    description: Email and attributes passed to the user's latest GetIFrame call.
+                    type: string
+                externalUserId:
+                    description: The external user ID passed to GetIFrame.
+                    type: string
+                id:
+                    type: string
+                lastSeenOn:
+                    format: date-time
+                    type: string
+                reportsCount:
+                    description: Counts of the resources created by the user.
+                    format: int64
+                    type: integer
+            type: object
+        v1EmbedUserResource:
+            description: EmbedUserResource is a runtime resource created by an embed user.
+            properties:
+                displayName:
+                    type: string
+                kind:
+                    description: Resource kind, such as "rill.runtime.v1.Report".
+                    type: string
+                name:
+                    type: string
+                updatedOn:
+                    format: date-time
+                    type: string
             type: object
         v1ExportFormat:
             default: EXPORT_FORMAT_UNSPECIFIED
@@ -1202,6 +1254,27 @@ components:
                 deployments:
                     items:
                         $ref: '#/components/schemas/v1Deployment'
+                    type: array
+            type: object
+        v1ListEmbedUserResourcesResponse:
+            properties:
+                bookmarks:
+                    items:
+                        $ref: '#/components/schemas/v1Bookmark'
+                    type: array
+                resources:
+                    description: Reports, alerts and canvases created by the embed user.
+                    items:
+                        $ref: '#/components/schemas/v1EmbedUserResource'
+                    type: array
+            type: object
+        v1ListEmbedUsersResponse:
+            properties:
+                nextPageToken:
+                    type: string
+                users:
+                    items:
+                        $ref: '#/components/schemas/v1EmbedUser'
                     type: array
             type: object
         v1ListGithubUserReposResponse:
@@ -3380,7 +3453,9 @@ paths:
     /v1/orgs/{org}/projects/{project}/connect-to-github: {}
     /v1/orgs/{org}/projects/{project}/credentials: {}
     /v1/orgs/{org}/projects/{project}/deployments: {}
+    /v1/orgs/{org}/projects/{project}/embed-users: {}
     /v1/orgs/{org}/projects/{project}/embed-users/{id}: {}
+    /v1/orgs/{org}/projects/{project}/embed-users/{id}/resources: {}
     /v1/orgs/{org}/projects/{project}/github/pr: {}
     /v1/orgs/{org}/projects/{project}/github/pr/{branch}: {}
     /v1/orgs/{org}/projects/{project}/hibernate: {}

@@ -340,20 +340,37 @@ type DB interface {
 
 	SearchProjectUsers(ctx context.Context, projectID, emailQuery string, afterEmail string, limit int) ([]*User, error)
 
+	// FindEmbedUsers returns a page of a project's embed users, ordered by external user ID, with counts of the resources they created.
+	// searchPattern is an optional ILIKE pattern matched against the external user ID and email.
+	// Unlike FindEmbedUser, it includes embed users that are being deleted.
+	FindEmbedUsers(ctx context.Context, projectID, searchPattern, afterExternalUserID string, limit int) ([]*EmbedUserWithCounts, error)
+	// FindEmbedUser returns an embed user.
+	// It returns ErrNotFound for embed users that are being deleted, so they are treated as gone.
 	FindEmbedUser(ctx context.Context, id string) (*EmbedUser, error)
+	// FindEmbedUserIncludingDeleted returns an embed user, including one that is being deleted.
+	FindEmbedUserIncludingDeleted(ctx context.Context, id string) (*EmbedUser, error)
 	// LockEmbedUser locks the embed user's row until the current transaction ends.
 	// It must be called within a transaction started with NewTx.
 	// It serializes quota checks for an embed user across all admin processes, such as counting their bookmarks before inserting one.
 	LockEmbedUser(ctx context.Context, id string) error
 	// UpsertEmbedUser inserts an embed user, or updates it if its email or attributes changed, or if it was last seen more than a day ago.
 	// It doesn't write anything otherwise, since it's called on every embed load.
+	// It doesn't update embed users that are being deleted.
 	UpsertEmbedUser(ctx context.Context, opts *UpsertEmbedUserOptions) error
+	// UpdateEmbedUserDeleted marks an embed user as being deleted.
+	// It keeps the original time if the embed user is already being deleted.
+	UpdateEmbedUserDeleted(ctx context.Context, id string) error
+	// DeleteEmbedUser deletes an embed user that was marked with UpdateEmbedUserDeleted.
+	// It fails if the embed user still owns virtual files.
+	DeleteEmbedUser(ctx context.Context, id string) error
 
 	FindVirtualFiles(ctx context.Context, projectID, environment string, afterUpdatedOn time.Time, afterPath string, limit int) ([]*VirtualFile, error)
 	FindVirtualFile(ctx context.Context, projectID, environment, path string) (*VirtualFile, error)
 	// FindVirtualFilesByOwner TODO: pagination
 	FindVirtualFilesByOwner(ctx context.Context, projectID, environment, ownerID string) ([]*VirtualFile, error)
-	// FindVirtualFilesByEmbedOwner TODO: pagination
+	// FindVirtualFilesByEmbedOwner returns the embed user's live virtual files.
+	// If environment is empty, it returns the files in all environments.
+	// TODO: pagination
 	FindVirtualFilesByEmbedOwner(ctx context.Context, projectID, environment, embedOwnerID string) ([]*VirtualFile, error)
 	UpsertVirtualFile(ctx context.Context, opts *InsertVirtualFileOptions) error
 	UpdateVirtualFileDeleted(ctx context.Context, projectID, environment, path string) error
@@ -1378,8 +1395,18 @@ type EmbedUser struct {
 	Email          *string        `db:"email"`      // Nil if the iframe didn't set an email
 	Attributes     map[string]any `db:"attributes"` // Nil if the iframe didn't set attributes
 	LastSeenOn     time.Time      `db:"last_seen_on"`
+	DeletedOn      *time.Time     `db:"deleted_on"` // Set while the user's resources are deleted in the background
 	CreatedOn      time.Time      `db:"created_on"`
 	UpdatedOn      time.Time      `db:"updated_on"`
+}
+
+// EmbedUserWithCounts is an EmbedUser with counts of the resources they created.
+type EmbedUserWithCounts struct {
+	*EmbedUser
+	ReportsCount   int `db:"reports_count"`
+	AlertsCount    int `db:"alerts_count"`
+	CanvasesCount  int `db:"canvases_count"`
+	BookmarksCount int `db:"bookmarks_count"`
 }
 
 // UpsertEmbedUserOptions defines options for upserting an EmbedUser.
@@ -1393,6 +1420,7 @@ type UpsertEmbedUserOptions struct {
 
 // VirtualFile represents an ad-hoc file for a project (not managed in Git)
 type VirtualFile struct {
+	Environment  string    `db:"environment"`
 	Path         string    `db:"path"`
 	Data         []byte    `db:"data"`
 	OwnerID      *string   `db:"owner_id"`

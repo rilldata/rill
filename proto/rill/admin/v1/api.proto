@@ -901,6 +901,24 @@ service AdminService {
     option (google.api.http) = {get: "/v1/orgs/{org}/projects/{project}/embed-users/{id}"};
   }
 
+  // ListEmbedUsers lists the embed users of a project, ordered by external user ID.
+  rpc ListEmbedUsers(ListEmbedUsersRequest) returns (ListEmbedUsersResponse) {
+    option (google.api.http) = {get: "/v1/orgs/{org}/projects/{project}/embed-users"};
+  }
+
+  // ListEmbedUserResources lists the reports, alerts, canvases and bookmarks created by an embed user.
+  rpc ListEmbedUserResources(ListEmbedUserResourcesRequest) returns (ListEmbedUserResourcesResponse) {
+    option (google.api.http) = {get: "/v1/orgs/{org}/projects/{project}/embed-users/{id}/resources"};
+  }
+
+  // DeleteEmbedUser deletes an embed user and the resources they created.
+  // It marks the user as deleting, which stops their reports and alerts and rejects their embed tokens,
+  // and deletes the resources and the user in the background.
+  // The user is created again if GetIFrame is later called with the same external user ID.
+  rpc DeleteEmbedUser(DeleteEmbedUserRequest) returns (DeleteEmbedUserResponse) {
+    option (google.api.http) = {delete: "/v1/orgs/{org}/projects/{project}/embed-users/{id}"};
+  }
+
   // SetSuperuser adds/remove a superuser
   rpc SetSuperuser(SetSuperuserRequest) returns (SetSuperuserResponse) {
     option (google.api.http) = {
@@ -1899,6 +1917,40 @@ message GetEmbedUserResponse {
   // The external user ID passed to GetIFrame.
   string external_user_id = 1;
 }
+
+message ListEmbedUsersRequest {
+  string org = 1 [(validate.rules).string.min_len = 1];
+  string project = 2 [(validate.rules).string.min_len = 1];
+  uint32 page_size = 3 [(validate.rules).uint32 = {ignore_empty: true, lte: 1000}];
+  string page_token = 4;
+  // Optional ILIKE pattern to filter users by external user ID or email.
+  string search_pattern = 5;
+}
+
+message ListEmbedUsersResponse {
+  repeated EmbedUser users = 1;
+  string next_page_token = 2;
+}
+
+message ListEmbedUserResourcesRequest {
+  string org = 1 [(validate.rules).string.min_len = 1];
+  string project = 2 [(validate.rules).string.min_len = 1];
+  string id = 3 [(validate.rules).string.min_len = 1];
+}
+
+message ListEmbedUserResourcesResponse {
+  // Reports, alerts and canvases created by the embed user.
+  repeated EmbedUserResource resources = 1;
+  repeated Bookmark bookmarks = 2;
+}
+
+message DeleteEmbedUserRequest {
+  string org = 1 [(validate.rules).string.min_len = 1];
+  string project = 2 [(validate.rules).string.min_len = 1];
+  string id = 3 [(validate.rules).string.min_len = 1];
+}
+
+message DeleteEmbedUserResponse {}
 
 message ListServicesRequest {
   string org = 1 [(validate.rules).string.min_len = 1];
@@ -3952,6 +4004,34 @@ message Bookmark {
   bool can_manage = 14;
   google.protobuf.Timestamp created_on = 7;
   google.protobuf.Timestamp updated_on = 8;
+}
+
+// EmbedUser is a user of embedded dashboards, created when GetIFrame is called with an external user ID.
+message EmbedUser {
+  string id = 1;
+  // The external user ID passed to GetIFrame.
+  string external_user_id = 2;
+  // Email and attributes passed to the user's latest GetIFrame call.
+  string email = 3;
+  google.protobuf.Struct attributes = 4;
+  // Counts of the resources created by the user.
+  uint32 reports_count = 5;
+  uint32 alerts_count = 6;
+  uint32 canvases_count = 7;
+  uint32 bookmarks_count = 8;
+  // True while the user and their resources are deleted in the background.
+  bool deleting = 11;
+  google.protobuf.Timestamp last_seen_on = 9;
+  google.protobuf.Timestamp created_on = 10;
+}
+
+// EmbedUserResource is a runtime resource created by an embed user.
+message EmbedUserResource {
+  // Resource kind, such as "rill.runtime.v1.Report".
+  string kind = 1;
+  string name = 2;
+  string display_name = 3;
+  google.protobuf.Timestamp updated_on = 4;
 }
 
 message ServiceToken {

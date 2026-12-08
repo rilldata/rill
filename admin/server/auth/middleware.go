@@ -9,6 +9,7 @@ import (
 
 	grpc_middleware "github.com/grpc-ecosystem/go-grpc-middleware"
 	"github.com/grpc-ecosystem/go-grpc-middleware/util/metautils"
+	"github.com/rilldata/rill/admin/database"
 	"github.com/rilldata/rill/admin/pkg/authtoken"
 	adminv1 "github.com/rilldata/rill/proto/gen/rill/admin/v1"
 	"github.com/rilldata/rill/runtime/pkg/observability"
@@ -229,6 +230,15 @@ func (a *Authenticator) parseClaimsFromToken(ctx context.Context, token string) 
 	if !strings.HasPrefix(token, authtoken.Prefix+"_") {
 		embedToken, err := a.admin.ValidateEmbedToken(token)
 		if err != nil {
+			return nil, err
+		}
+		// Embed tokens are stateless, so check that the embed user still exists and isn't being deleted.
+		// This stops a deleted user from creating new resources with a token issued before the deletion.
+		_, err = a.admin.DB.FindEmbedUser(ctx, embedToken.EmbedUserID)
+		if err != nil {
+			if errors.Is(err, database.ErrNotFound) {
+				return nil, errors.New("embed user not found")
+			}
 			return nil, err
 		}
 		return WithClaims(ctx, &embedClaims{token: embedToken, admin: a.admin}), nil

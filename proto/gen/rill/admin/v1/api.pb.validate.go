@@ -7433,6 +7433,831 @@ var _ interface {
 	ErrorName() string
 } = GetEmbedUserResponseValidationError{}
 
+// Validate checks the field values on ListEmbedUsersRequest with the rules
+// defined in the proto definition for this message. If any rules are
+// violated, the first error encountered is returned, or nil if there are no violations.
+func (m *ListEmbedUsersRequest) Validate() error {
+	return m.validate(false)
+}
+
+// ValidateAll checks the field values on ListEmbedUsersRequest with the rules
+// defined in the proto definition for this message. If any rules are
+// violated, the result is a list of violation errors wrapped in
+// ListEmbedUsersRequestMultiError, or nil if none found.
+func (m *ListEmbedUsersRequest) ValidateAll() error {
+	return m.validate(true)
+}
+
+func (m *ListEmbedUsersRequest) validate(all bool) error {
+	if m == nil {
+		return nil
+	}
+
+	var errors []error
+
+	if utf8.RuneCountInString(m.GetOrg()) < 1 {
+		err := ListEmbedUsersRequestValidationError{
+			field:  "Org",
+			reason: "value length must be at least 1 runes",
+		}
+		if !all {
+			return err
+		}
+		errors = append(errors, err)
+	}
+
+	if utf8.RuneCountInString(m.GetProject()) < 1 {
+		err := ListEmbedUsersRequestValidationError{
+			field:  "Project",
+			reason: "value length must be at least 1 runes",
+		}
+		if !all {
+			return err
+		}
+		errors = append(errors, err)
+	}
+
+	if m.GetPageSize() != 0 {
+
+		if m.GetPageSize() > 1000 {
+			err := ListEmbedUsersRequestValidationError{
+				field:  "PageSize",
+				reason: "value must be less than or equal to 1000",
+			}
+			if !all {
+				return err
+			}
+			errors = append(errors, err)
+		}
+
+	}
+
+	// no validation rules for PageToken
+
+	// no validation rules for SearchPattern
+
+	if len(errors) > 0 {
+		return ListEmbedUsersRequestMultiError(errors)
+	}
+
+	return nil
+}
+
+// ListEmbedUsersRequestMultiError is an error wrapping multiple validation
+// errors returned by ListEmbedUsersRequest.ValidateAll() if the designated
+// constraints aren't met.
+type ListEmbedUsersRequestMultiError []error
+
+// Error returns a concatenation of all the error messages it wraps.
+func (m ListEmbedUsersRequestMultiError) Error() string {
+	var msgs []string
+	for _, err := range m {
+		msgs = append(msgs, err.Error())
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// AllErrors returns a list of validation violation errors.
+func (m ListEmbedUsersRequestMultiError) AllErrors() []error { return m }
+
+// ListEmbedUsersRequestValidationError is the validation error returned by
+// ListEmbedUsersRequest.Validate if the designated constraints aren't met.
+type ListEmbedUsersRequestValidationError struct {
+	field  string
+	reason string
+	cause  error
+	key    bool
+}
+
+// Field function returns field value.
+func (e ListEmbedUsersRequestValidationError) Field() string { return e.field }
+
+// Reason function returns reason value.
+func (e ListEmbedUsersRequestValidationError) Reason() string { return e.reason }
+
+// Cause function returns cause value.
+func (e ListEmbedUsersRequestValidationError) Cause() error { return e.cause }
+
+// Key function returns key value.
+func (e ListEmbedUsersRequestValidationError) Key() bool { return e.key }
+
+// ErrorName returns error name.
+func (e ListEmbedUsersRequestValidationError) ErrorName() string {
+	return "ListEmbedUsersRequestValidationError"
+}
+
+// Error satisfies the builtin error interface
+func (e ListEmbedUsersRequestValidationError) Error() string {
+	cause := ""
+	if e.cause != nil {
+		cause = fmt.Sprintf(" | caused by: %v", e.cause)
+	}
+
+	key := ""
+	if e.key {
+		key = "key for "
+	}
+
+	return fmt.Sprintf(
+		"invalid %sListEmbedUsersRequest.%s: %s%s",
+		key,
+		e.field,
+		e.reason,
+		cause)
+}
+
+var _ error = ListEmbedUsersRequestValidationError{}
+
+var _ interface {
+	Field() string
+	Reason() string
+	Key() bool
+	Cause() error
+	ErrorName() string
+} = ListEmbedUsersRequestValidationError{}
+
+// Validate checks the field values on ListEmbedUsersResponse with the rules
+// defined in the proto definition for this message. If any rules are
+// violated, the first error encountered is returned, or nil if there are no violations.
+func (m *ListEmbedUsersResponse) Validate() error {
+	return m.validate(false)
+}
+
+// ValidateAll checks the field values on ListEmbedUsersResponse with the rules
+// defined in the proto definition for this message. If any rules are
+// violated, the result is a list of violation errors wrapped in
+// ListEmbedUsersResponseMultiError, or nil if none found.
+func (m *ListEmbedUsersResponse) ValidateAll() error {
+	return m.validate(true)
+}
+
+func (m *ListEmbedUsersResponse) validate(all bool) error {
+	if m == nil {
+		return nil
+	}
+
+	var errors []error
+
+	for idx, item := range m.GetUsers() {
+		_, _ = idx, item
+
+		if all {
+			switch v := interface{}(item).(type) {
+			case interface{ ValidateAll() error }:
+				if err := v.ValidateAll(); err != nil {
+					errors = append(errors, ListEmbedUsersResponseValidationError{
+						field:  fmt.Sprintf("Users[%v]", idx),
+						reason: "embedded message failed validation",
+						cause:  err,
+					})
+				}
+			case interface{ Validate() error }:
+				if err := v.Validate(); err != nil {
+					errors = append(errors, ListEmbedUsersResponseValidationError{
+						field:  fmt.Sprintf("Users[%v]", idx),
+						reason: "embedded message failed validation",
+						cause:  err,
+					})
+				}
+			}
+		} else if v, ok := interface{}(item).(interface{ Validate() error }); ok {
+			if err := v.Validate(); err != nil {
+				return ListEmbedUsersResponseValidationError{
+					field:  fmt.Sprintf("Users[%v]", idx),
+					reason: "embedded message failed validation",
+					cause:  err,
+				}
+			}
+		}
+
+	}
+
+	// no validation rules for NextPageToken
+
+	if len(errors) > 0 {
+		return ListEmbedUsersResponseMultiError(errors)
+	}
+
+	return nil
+}
+
+// ListEmbedUsersResponseMultiError is an error wrapping multiple validation
+// errors returned by ListEmbedUsersResponse.ValidateAll() if the designated
+// constraints aren't met.
+type ListEmbedUsersResponseMultiError []error
+
+// Error returns a concatenation of all the error messages it wraps.
+func (m ListEmbedUsersResponseMultiError) Error() string {
+	var msgs []string
+	for _, err := range m {
+		msgs = append(msgs, err.Error())
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// AllErrors returns a list of validation violation errors.
+func (m ListEmbedUsersResponseMultiError) AllErrors() []error { return m }
+
+// ListEmbedUsersResponseValidationError is the validation error returned by
+// ListEmbedUsersResponse.Validate if the designated constraints aren't met.
+type ListEmbedUsersResponseValidationError struct {
+	field  string
+	reason string
+	cause  error
+	key    bool
+}
+
+// Field function returns field value.
+func (e ListEmbedUsersResponseValidationError) Field() string { return e.field }
+
+// Reason function returns reason value.
+func (e ListEmbedUsersResponseValidationError) Reason() string { return e.reason }
+
+// Cause function returns cause value.
+func (e ListEmbedUsersResponseValidationError) Cause() error { return e.cause }
+
+// Key function returns key value.
+func (e ListEmbedUsersResponseValidationError) Key() bool { return e.key }
+
+// ErrorName returns error name.
+func (e ListEmbedUsersResponseValidationError) ErrorName() string {
+	return "ListEmbedUsersResponseValidationError"
+}
+
+// Error satisfies the builtin error interface
+func (e ListEmbedUsersResponseValidationError) Error() string {
+	cause := ""
+	if e.cause != nil {
+		cause = fmt.Sprintf(" | caused by: %v", e.cause)
+	}
+
+	key := ""
+	if e.key {
+		key = "key for "
+	}
+
+	return fmt.Sprintf(
+		"invalid %sListEmbedUsersResponse.%s: %s%s",
+		key,
+		e.field,
+		e.reason,
+		cause)
+}
+
+var _ error = ListEmbedUsersResponseValidationError{}
+
+var _ interface {
+	Field() string
+	Reason() string
+	Key() bool
+	Cause() error
+	ErrorName() string
+} = ListEmbedUsersResponseValidationError{}
+
+// Validate checks the field values on ListEmbedUserResourcesRequest with the
+// rules defined in the proto definition for this message. If any rules are
+// violated, the first error encountered is returned, or nil if there are no violations.
+func (m *ListEmbedUserResourcesRequest) Validate() error {
+	return m.validate(false)
+}
+
+// ValidateAll checks the field values on ListEmbedUserResourcesRequest with
+// the rules defined in the proto definition for this message. If any rules
+// are violated, the result is a list of violation errors wrapped in
+// ListEmbedUserResourcesRequestMultiError, or nil if none found.
+func (m *ListEmbedUserResourcesRequest) ValidateAll() error {
+	return m.validate(true)
+}
+
+func (m *ListEmbedUserResourcesRequest) validate(all bool) error {
+	if m == nil {
+		return nil
+	}
+
+	var errors []error
+
+	if utf8.RuneCountInString(m.GetOrg()) < 1 {
+		err := ListEmbedUserResourcesRequestValidationError{
+			field:  "Org",
+			reason: "value length must be at least 1 runes",
+		}
+		if !all {
+			return err
+		}
+		errors = append(errors, err)
+	}
+
+	if utf8.RuneCountInString(m.GetProject()) < 1 {
+		err := ListEmbedUserResourcesRequestValidationError{
+			field:  "Project",
+			reason: "value length must be at least 1 runes",
+		}
+		if !all {
+			return err
+		}
+		errors = append(errors, err)
+	}
+
+	if utf8.RuneCountInString(m.GetId()) < 1 {
+		err := ListEmbedUserResourcesRequestValidationError{
+			field:  "Id",
+			reason: "value length must be at least 1 runes",
+		}
+		if !all {
+			return err
+		}
+		errors = append(errors, err)
+	}
+
+	if len(errors) > 0 {
+		return ListEmbedUserResourcesRequestMultiError(errors)
+	}
+
+	return nil
+}
+
+// ListEmbedUserResourcesRequestMultiError is an error wrapping multiple
+// validation errors returned by ListEmbedUserResourcesRequest.ValidateAll()
+// if the designated constraints aren't met.
+type ListEmbedUserResourcesRequestMultiError []error
+
+// Error returns a concatenation of all the error messages it wraps.
+func (m ListEmbedUserResourcesRequestMultiError) Error() string {
+	var msgs []string
+	for _, err := range m {
+		msgs = append(msgs, err.Error())
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// AllErrors returns a list of validation violation errors.
+func (m ListEmbedUserResourcesRequestMultiError) AllErrors() []error { return m }
+
+// ListEmbedUserResourcesRequestValidationError is the validation error
+// returned by ListEmbedUserResourcesRequest.Validate if the designated
+// constraints aren't met.
+type ListEmbedUserResourcesRequestValidationError struct {
+	field  string
+	reason string
+	cause  error
+	key    bool
+}
+
+// Field function returns field value.
+func (e ListEmbedUserResourcesRequestValidationError) Field() string { return e.field }
+
+// Reason function returns reason value.
+func (e ListEmbedUserResourcesRequestValidationError) Reason() string { return e.reason }
+
+// Cause function returns cause value.
+func (e ListEmbedUserResourcesRequestValidationError) Cause() error { return e.cause }
+
+// Key function returns key value.
+func (e ListEmbedUserResourcesRequestValidationError) Key() bool { return e.key }
+
+// ErrorName returns error name.
+func (e ListEmbedUserResourcesRequestValidationError) ErrorName() string {
+	return "ListEmbedUserResourcesRequestValidationError"
+}
+
+// Error satisfies the builtin error interface
+func (e ListEmbedUserResourcesRequestValidationError) Error() string {
+	cause := ""
+	if e.cause != nil {
+		cause = fmt.Sprintf(" | caused by: %v", e.cause)
+	}
+
+	key := ""
+	if e.key {
+		key = "key for "
+	}
+
+	return fmt.Sprintf(
+		"invalid %sListEmbedUserResourcesRequest.%s: %s%s",
+		key,
+		e.field,
+		e.reason,
+		cause)
+}
+
+var _ error = ListEmbedUserResourcesRequestValidationError{}
+
+var _ interface {
+	Field() string
+	Reason() string
+	Key() bool
+	Cause() error
+	ErrorName() string
+} = ListEmbedUserResourcesRequestValidationError{}
+
+// Validate checks the field values on ListEmbedUserResourcesResponse with the
+// rules defined in the proto definition for this message. If any rules are
+// violated, the first error encountered is returned, or nil if there are no violations.
+func (m *ListEmbedUserResourcesResponse) Validate() error {
+	return m.validate(false)
+}
+
+// ValidateAll checks the field values on ListEmbedUserResourcesResponse with
+// the rules defined in the proto definition for this message. If any rules
+// are violated, the result is a list of violation errors wrapped in
+// ListEmbedUserResourcesResponseMultiError, or nil if none found.
+func (m *ListEmbedUserResourcesResponse) ValidateAll() error {
+	return m.validate(true)
+}
+
+func (m *ListEmbedUserResourcesResponse) validate(all bool) error {
+	if m == nil {
+		return nil
+	}
+
+	var errors []error
+
+	for idx, item := range m.GetResources() {
+		_, _ = idx, item
+
+		if all {
+			switch v := interface{}(item).(type) {
+			case interface{ ValidateAll() error }:
+				if err := v.ValidateAll(); err != nil {
+					errors = append(errors, ListEmbedUserResourcesResponseValidationError{
+						field:  fmt.Sprintf("Resources[%v]", idx),
+						reason: "embedded message failed validation",
+						cause:  err,
+					})
+				}
+			case interface{ Validate() error }:
+				if err := v.Validate(); err != nil {
+					errors = append(errors, ListEmbedUserResourcesResponseValidationError{
+						field:  fmt.Sprintf("Resources[%v]", idx),
+						reason: "embedded message failed validation",
+						cause:  err,
+					})
+				}
+			}
+		} else if v, ok := interface{}(item).(interface{ Validate() error }); ok {
+			if err := v.Validate(); err != nil {
+				return ListEmbedUserResourcesResponseValidationError{
+					field:  fmt.Sprintf("Resources[%v]", idx),
+					reason: "embedded message failed validation",
+					cause:  err,
+				}
+			}
+		}
+
+	}
+
+	for idx, item := range m.GetBookmarks() {
+		_, _ = idx, item
+
+		if all {
+			switch v := interface{}(item).(type) {
+			case interface{ ValidateAll() error }:
+				if err := v.ValidateAll(); err != nil {
+					errors = append(errors, ListEmbedUserResourcesResponseValidationError{
+						field:  fmt.Sprintf("Bookmarks[%v]", idx),
+						reason: "embedded message failed validation",
+						cause:  err,
+					})
+				}
+			case interface{ Validate() error }:
+				if err := v.Validate(); err != nil {
+					errors = append(errors, ListEmbedUserResourcesResponseValidationError{
+						field:  fmt.Sprintf("Bookmarks[%v]", idx),
+						reason: "embedded message failed validation",
+						cause:  err,
+					})
+				}
+			}
+		} else if v, ok := interface{}(item).(interface{ Validate() error }); ok {
+			if err := v.Validate(); err != nil {
+				return ListEmbedUserResourcesResponseValidationError{
+					field:  fmt.Sprintf("Bookmarks[%v]", idx),
+					reason: "embedded message failed validation",
+					cause:  err,
+				}
+			}
+		}
+
+	}
+
+	if len(errors) > 0 {
+		return ListEmbedUserResourcesResponseMultiError(errors)
+	}
+
+	return nil
+}
+
+// ListEmbedUserResourcesResponseMultiError is an error wrapping multiple
+// validation errors returned by ListEmbedUserResourcesResponse.ValidateAll()
+// if the designated constraints aren't met.
+type ListEmbedUserResourcesResponseMultiError []error
+
+// Error returns a concatenation of all the error messages it wraps.
+func (m ListEmbedUserResourcesResponseMultiError) Error() string {
+	var msgs []string
+	for _, err := range m {
+		msgs = append(msgs, err.Error())
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// AllErrors returns a list of validation violation errors.
+func (m ListEmbedUserResourcesResponseMultiError) AllErrors() []error { return m }
+
+// ListEmbedUserResourcesResponseValidationError is the validation error
+// returned by ListEmbedUserResourcesResponse.Validate if the designated
+// constraints aren't met.
+type ListEmbedUserResourcesResponseValidationError struct {
+	field  string
+	reason string
+	cause  error
+	key    bool
+}
+
+// Field function returns field value.
+func (e ListEmbedUserResourcesResponseValidationError) Field() string { return e.field }
+
+// Reason function returns reason value.
+func (e ListEmbedUserResourcesResponseValidationError) Reason() string { return e.reason }
+
+// Cause function returns cause value.
+func (e ListEmbedUserResourcesResponseValidationError) Cause() error { return e.cause }
+
+// Key function returns key value.
+func (e ListEmbedUserResourcesResponseValidationError) Key() bool { return e.key }
+
+// ErrorName returns error name.
+func (e ListEmbedUserResourcesResponseValidationError) ErrorName() string {
+	return "ListEmbedUserResourcesResponseValidationError"
+}
+
+// Error satisfies the builtin error interface
+func (e ListEmbedUserResourcesResponseValidationError) Error() string {
+	cause := ""
+	if e.cause != nil {
+		cause = fmt.Sprintf(" | caused by: %v", e.cause)
+	}
+
+	key := ""
+	if e.key {
+		key = "key for "
+	}
+
+	return fmt.Sprintf(
+		"invalid %sListEmbedUserResourcesResponse.%s: %s%s",
+		key,
+		e.field,
+		e.reason,
+		cause)
+}
+
+var _ error = ListEmbedUserResourcesResponseValidationError{}
+
+var _ interface {
+	Field() string
+	Reason() string
+	Key() bool
+	Cause() error
+	ErrorName() string
+} = ListEmbedUserResourcesResponseValidationError{}
+
+// Validate checks the field values on DeleteEmbedUserRequest with the rules
+// defined in the proto definition for this message. If any rules are
+// violated, the first error encountered is returned, or nil if there are no violations.
+func (m *DeleteEmbedUserRequest) Validate() error {
+	return m.validate(false)
+}
+
+// ValidateAll checks the field values on DeleteEmbedUserRequest with the rules
+// defined in the proto definition for this message. If any rules are
+// violated, the result is a list of violation errors wrapped in
+// DeleteEmbedUserRequestMultiError, or nil if none found.
+func (m *DeleteEmbedUserRequest) ValidateAll() error {
+	return m.validate(true)
+}
+
+func (m *DeleteEmbedUserRequest) validate(all bool) error {
+	if m == nil {
+		return nil
+	}
+
+	var errors []error
+
+	if utf8.RuneCountInString(m.GetOrg()) < 1 {
+		err := DeleteEmbedUserRequestValidationError{
+			field:  "Org",
+			reason: "value length must be at least 1 runes",
+		}
+		if !all {
+			return err
+		}
+		errors = append(errors, err)
+	}
+
+	if utf8.RuneCountInString(m.GetProject()) < 1 {
+		err := DeleteEmbedUserRequestValidationError{
+			field:  "Project",
+			reason: "value length must be at least 1 runes",
+		}
+		if !all {
+			return err
+		}
+		errors = append(errors, err)
+	}
+
+	if utf8.RuneCountInString(m.GetId()) < 1 {
+		err := DeleteEmbedUserRequestValidationError{
+			field:  "Id",
+			reason: "value length must be at least 1 runes",
+		}
+		if !all {
+			return err
+		}
+		errors = append(errors, err)
+	}
+
+	if len(errors) > 0 {
+		return DeleteEmbedUserRequestMultiError(errors)
+	}
+
+	return nil
+}
+
+// DeleteEmbedUserRequestMultiError is an error wrapping multiple validation
+// errors returned by DeleteEmbedUserRequest.ValidateAll() if the designated
+// constraints aren't met.
+type DeleteEmbedUserRequestMultiError []error
+
+// Error returns a concatenation of all the error messages it wraps.
+func (m DeleteEmbedUserRequestMultiError) Error() string {
+	var msgs []string
+	for _, err := range m {
+		msgs = append(msgs, err.Error())
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// AllErrors returns a list of validation violation errors.
+func (m DeleteEmbedUserRequestMultiError) AllErrors() []error { return m }
+
+// DeleteEmbedUserRequestValidationError is the validation error returned by
+// DeleteEmbedUserRequest.Validate if the designated constraints aren't met.
+type DeleteEmbedUserRequestValidationError struct {
+	field  string
+	reason string
+	cause  error
+	key    bool
+}
+
+// Field function returns field value.
+func (e DeleteEmbedUserRequestValidationError) Field() string { return e.field }
+
+// Reason function returns reason value.
+func (e DeleteEmbedUserRequestValidationError) Reason() string { return e.reason }
+
+// Cause function returns cause value.
+func (e DeleteEmbedUserRequestValidationError) Cause() error { return e.cause }
+
+// Key function returns key value.
+func (e DeleteEmbedUserRequestValidationError) Key() bool { return e.key }
+
+// ErrorName returns error name.
+func (e DeleteEmbedUserRequestValidationError) ErrorName() string {
+	return "DeleteEmbedUserRequestValidationError"
+}
+
+// Error satisfies the builtin error interface
+func (e DeleteEmbedUserRequestValidationError) Error() string {
+	cause := ""
+	if e.cause != nil {
+		cause = fmt.Sprintf(" | caused by: %v", e.cause)
+	}
+
+	key := ""
+	if e.key {
+		key = "key for "
+	}
+
+	return fmt.Sprintf(
+		"invalid %sDeleteEmbedUserRequest.%s: %s%s",
+		key,
+		e.field,
+		e.reason,
+		cause)
+}
+
+var _ error = DeleteEmbedUserRequestValidationError{}
+
+var _ interface {
+	Field() string
+	Reason() string
+	Key() bool
+	Cause() error
+	ErrorName() string
+} = DeleteEmbedUserRequestValidationError{}
+
+// Validate checks the field values on DeleteEmbedUserResponse with the rules
+// defined in the proto definition for this message. If any rules are
+// violated, the first error encountered is returned, or nil if there are no violations.
+func (m *DeleteEmbedUserResponse) Validate() error {
+	return m.validate(false)
+}
+
+// ValidateAll checks the field values on DeleteEmbedUserResponse with the
+// rules defined in the proto definition for this message. If any rules are
+// violated, the result is a list of violation errors wrapped in
+// DeleteEmbedUserResponseMultiError, or nil if none found.
+func (m *DeleteEmbedUserResponse) ValidateAll() error {
+	return m.validate(true)
+}
+
+func (m *DeleteEmbedUserResponse) validate(all bool) error {
+	if m == nil {
+		return nil
+	}
+
+	var errors []error
+
+	if len(errors) > 0 {
+		return DeleteEmbedUserResponseMultiError(errors)
+	}
+
+	return nil
+}
+
+// DeleteEmbedUserResponseMultiError is an error wrapping multiple validation
+// errors returned by DeleteEmbedUserResponse.ValidateAll() if the designated
+// constraints aren't met.
+type DeleteEmbedUserResponseMultiError []error
+
+// Error returns a concatenation of all the error messages it wraps.
+func (m DeleteEmbedUserResponseMultiError) Error() string {
+	var msgs []string
+	for _, err := range m {
+		msgs = append(msgs, err.Error())
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// AllErrors returns a list of validation violation errors.
+func (m DeleteEmbedUserResponseMultiError) AllErrors() []error { return m }
+
+// DeleteEmbedUserResponseValidationError is the validation error returned by
+// DeleteEmbedUserResponse.Validate if the designated constraints aren't met.
+type DeleteEmbedUserResponseValidationError struct {
+	field  string
+	reason string
+	cause  error
+	key    bool
+}
+
+// Field function returns field value.
+func (e DeleteEmbedUserResponseValidationError) Field() string { return e.field }
+
+// Reason function returns reason value.
+func (e DeleteEmbedUserResponseValidationError) Reason() string { return e.reason }
+
+// Cause function returns cause value.
+func (e DeleteEmbedUserResponseValidationError) Cause() error { return e.cause }
+
+// Key function returns key value.
+func (e DeleteEmbedUserResponseValidationError) Key() bool { return e.key }
+
+// ErrorName returns error name.
+func (e DeleteEmbedUserResponseValidationError) ErrorName() string {
+	return "DeleteEmbedUserResponseValidationError"
+}
+
+// Error satisfies the builtin error interface
+func (e DeleteEmbedUserResponseValidationError) Error() string {
+	cause := ""
+	if e.cause != nil {
+		cause = fmt.Sprintf(" | caused by: %v", e.cause)
+	}
+
+	key := ""
+	if e.key {
+		key = "key for "
+	}
+
+	return fmt.Sprintf(
+		"invalid %sDeleteEmbedUserResponse.%s: %s%s",
+		key,
+		e.field,
+		e.reason,
+		cause)
+}
+
+var _ error = DeleteEmbedUserResponseValidationError{}
+
+var _ interface {
+	Field() string
+	Reason() string
+	Key() bool
+	Cause() error
+	ErrorName() string
+} = DeleteEmbedUserResponseValidationError{}
+
 // Validate checks the field values on ListServicesRequest with the rules
 // defined in the proto definition for this message. If any rules are
 // violated, the first error encountered is returned, or nil if there are no violations.
@@ -51124,6 +51949,345 @@ var _ interface {
 	Cause() error
 	ErrorName() string
 } = BookmarkValidationError{}
+
+// Validate checks the field values on EmbedUser with the rules defined in the
+// proto definition for this message. If any rules are violated, the first
+// error encountered is returned, or nil if there are no violations.
+func (m *EmbedUser) Validate() error {
+	return m.validate(false)
+}
+
+// ValidateAll checks the field values on EmbedUser with the rules defined in
+// the proto definition for this message. If any rules are violated, the
+// result is a list of violation errors wrapped in EmbedUserMultiError, or nil
+// if none found.
+func (m *EmbedUser) ValidateAll() error {
+	return m.validate(true)
+}
+
+func (m *EmbedUser) validate(all bool) error {
+	if m == nil {
+		return nil
+	}
+
+	var errors []error
+
+	// no validation rules for Id
+
+	// no validation rules for ExternalUserId
+
+	// no validation rules for Email
+
+	if all {
+		switch v := interface{}(m.GetAttributes()).(type) {
+		case interface{ ValidateAll() error }:
+			if err := v.ValidateAll(); err != nil {
+				errors = append(errors, EmbedUserValidationError{
+					field:  "Attributes",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		case interface{ Validate() error }:
+			if err := v.Validate(); err != nil {
+				errors = append(errors, EmbedUserValidationError{
+					field:  "Attributes",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		}
+	} else if v, ok := interface{}(m.GetAttributes()).(interface{ Validate() error }); ok {
+		if err := v.Validate(); err != nil {
+			return EmbedUserValidationError{
+				field:  "Attributes",
+				reason: "embedded message failed validation",
+				cause:  err,
+			}
+		}
+	}
+
+	// no validation rules for ReportsCount
+
+	// no validation rules for AlertsCount
+
+	// no validation rules for CanvasesCount
+
+	// no validation rules for BookmarksCount
+
+	// no validation rules for Deleting
+
+	if all {
+		switch v := interface{}(m.GetLastSeenOn()).(type) {
+		case interface{ ValidateAll() error }:
+			if err := v.ValidateAll(); err != nil {
+				errors = append(errors, EmbedUserValidationError{
+					field:  "LastSeenOn",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		case interface{ Validate() error }:
+			if err := v.Validate(); err != nil {
+				errors = append(errors, EmbedUserValidationError{
+					field:  "LastSeenOn",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		}
+	} else if v, ok := interface{}(m.GetLastSeenOn()).(interface{ Validate() error }); ok {
+		if err := v.Validate(); err != nil {
+			return EmbedUserValidationError{
+				field:  "LastSeenOn",
+				reason: "embedded message failed validation",
+				cause:  err,
+			}
+		}
+	}
+
+	if all {
+		switch v := interface{}(m.GetCreatedOn()).(type) {
+		case interface{ ValidateAll() error }:
+			if err := v.ValidateAll(); err != nil {
+				errors = append(errors, EmbedUserValidationError{
+					field:  "CreatedOn",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		case interface{ Validate() error }:
+			if err := v.Validate(); err != nil {
+				errors = append(errors, EmbedUserValidationError{
+					field:  "CreatedOn",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		}
+	} else if v, ok := interface{}(m.GetCreatedOn()).(interface{ Validate() error }); ok {
+		if err := v.Validate(); err != nil {
+			return EmbedUserValidationError{
+				field:  "CreatedOn",
+				reason: "embedded message failed validation",
+				cause:  err,
+			}
+		}
+	}
+
+	if len(errors) > 0 {
+		return EmbedUserMultiError(errors)
+	}
+
+	return nil
+}
+
+// EmbedUserMultiError is an error wrapping multiple validation errors returned
+// by EmbedUser.ValidateAll() if the designated constraints aren't met.
+type EmbedUserMultiError []error
+
+// Error returns a concatenation of all the error messages it wraps.
+func (m EmbedUserMultiError) Error() string {
+	var msgs []string
+	for _, err := range m {
+		msgs = append(msgs, err.Error())
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// AllErrors returns a list of validation violation errors.
+func (m EmbedUserMultiError) AllErrors() []error { return m }
+
+// EmbedUserValidationError is the validation error returned by
+// EmbedUser.Validate if the designated constraints aren't met.
+type EmbedUserValidationError struct {
+	field  string
+	reason string
+	cause  error
+	key    bool
+}
+
+// Field function returns field value.
+func (e EmbedUserValidationError) Field() string { return e.field }
+
+// Reason function returns reason value.
+func (e EmbedUserValidationError) Reason() string { return e.reason }
+
+// Cause function returns cause value.
+func (e EmbedUserValidationError) Cause() error { return e.cause }
+
+// Key function returns key value.
+func (e EmbedUserValidationError) Key() bool { return e.key }
+
+// ErrorName returns error name.
+func (e EmbedUserValidationError) ErrorName() string { return "EmbedUserValidationError" }
+
+// Error satisfies the builtin error interface
+func (e EmbedUserValidationError) Error() string {
+	cause := ""
+	if e.cause != nil {
+		cause = fmt.Sprintf(" | caused by: %v", e.cause)
+	}
+
+	key := ""
+	if e.key {
+		key = "key for "
+	}
+
+	return fmt.Sprintf(
+		"invalid %sEmbedUser.%s: %s%s",
+		key,
+		e.field,
+		e.reason,
+		cause)
+}
+
+var _ error = EmbedUserValidationError{}
+
+var _ interface {
+	Field() string
+	Reason() string
+	Key() bool
+	Cause() error
+	ErrorName() string
+} = EmbedUserValidationError{}
+
+// Validate checks the field values on EmbedUserResource with the rules defined
+// in the proto definition for this message. If any rules are violated, the
+// first error encountered is returned, or nil if there are no violations.
+func (m *EmbedUserResource) Validate() error {
+	return m.validate(false)
+}
+
+// ValidateAll checks the field values on EmbedUserResource with the rules
+// defined in the proto definition for this message. If any rules are
+// violated, the result is a list of violation errors wrapped in
+// EmbedUserResourceMultiError, or nil if none found.
+func (m *EmbedUserResource) ValidateAll() error {
+	return m.validate(true)
+}
+
+func (m *EmbedUserResource) validate(all bool) error {
+	if m == nil {
+		return nil
+	}
+
+	var errors []error
+
+	// no validation rules for Kind
+
+	// no validation rules for Name
+
+	// no validation rules for DisplayName
+
+	if all {
+		switch v := interface{}(m.GetUpdatedOn()).(type) {
+		case interface{ ValidateAll() error }:
+			if err := v.ValidateAll(); err != nil {
+				errors = append(errors, EmbedUserResourceValidationError{
+					field:  "UpdatedOn",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		case interface{ Validate() error }:
+			if err := v.Validate(); err != nil {
+				errors = append(errors, EmbedUserResourceValidationError{
+					field:  "UpdatedOn",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		}
+	} else if v, ok := interface{}(m.GetUpdatedOn()).(interface{ Validate() error }); ok {
+		if err := v.Validate(); err != nil {
+			return EmbedUserResourceValidationError{
+				field:  "UpdatedOn",
+				reason: "embedded message failed validation",
+				cause:  err,
+			}
+		}
+	}
+
+	if len(errors) > 0 {
+		return EmbedUserResourceMultiError(errors)
+	}
+
+	return nil
+}
+
+// EmbedUserResourceMultiError is an error wrapping multiple validation errors
+// returned by EmbedUserResource.ValidateAll() if the designated constraints
+// aren't met.
+type EmbedUserResourceMultiError []error
+
+// Error returns a concatenation of all the error messages it wraps.
+func (m EmbedUserResourceMultiError) Error() string {
+	var msgs []string
+	for _, err := range m {
+		msgs = append(msgs, err.Error())
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// AllErrors returns a list of validation violation errors.
+func (m EmbedUserResourceMultiError) AllErrors() []error { return m }
+
+// EmbedUserResourceValidationError is the validation error returned by
+// EmbedUserResource.Validate if the designated constraints aren't met.
+type EmbedUserResourceValidationError struct {
+	field  string
+	reason string
+	cause  error
+	key    bool
+}
+
+// Field function returns field value.
+func (e EmbedUserResourceValidationError) Field() string { return e.field }
+
+// Reason function returns reason value.
+func (e EmbedUserResourceValidationError) Reason() string { return e.reason }
+
+// Cause function returns cause value.
+func (e EmbedUserResourceValidationError) Cause() error { return e.cause }
+
+// Key function returns key value.
+func (e EmbedUserResourceValidationError) Key() bool { return e.key }
+
+// ErrorName returns error name.
+func (e EmbedUserResourceValidationError) ErrorName() string {
+	return "EmbedUserResourceValidationError"
+}
+
+// Error satisfies the builtin error interface
+func (e EmbedUserResourceValidationError) Error() string {
+	cause := ""
+	if e.cause != nil {
+		cause = fmt.Sprintf(" | caused by: %v", e.cause)
+	}
+
+	key := ""
+	if e.key {
+		key = "key for "
+	}
+
+	return fmt.Sprintf(
+		"invalid %sEmbedUserResource.%s: %s%s",
+		key,
+		e.field,
+		e.reason,
+		cause)
+}
+
+var _ error = EmbedUserResourceValidationError{}
+
+var _ interface {
+	Field() string
+	Reason() string
+	Key() bool
+	Cause() error
+	ErrorName() string
+} = EmbedUserResourceValidationError{}
 
 // Validate checks the field values on ServiceToken with the rules defined in
 // the proto definition for this message. If any rules are violated, the first

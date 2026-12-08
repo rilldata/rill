@@ -103,6 +103,9 @@ func New(ctx context.Context, dsn string, adm *admin.Service) (jobs.Client, erro
 	river.AddWorker(workers, &DeleteOrgWorker{admin: adm, logger: billingLogger})
 	river.AddWorker(workers, &HibernateInactiveOrgsWorker{admin: adm, logger: billingLogger})
 
+	// embed user related workers
+	river.AddWorker(workers, &DeleteEmbedUserWorker{admin: adm})
+
 	// managed github repo cleanup
 	river.AddWorker(workers, &deleteUnusedGithubReposWorker{admin: adm, logger: adm.Logger})
 
@@ -641,6 +644,31 @@ func (c *Client) DeleteOrg(ctx context.Context, orgID string) (*jobs.InsertResul
 		return nil, err
 	}
 
+	return &jobs.InsertResult{
+		ID:        res.Job.ID,
+		Duplicate: res.UniqueSkippedAsDuplicate,
+	}, nil
+}
+
+func (c *Client) DeleteEmbedUser(ctx context.Context, embedUserID string) (*jobs.InsertResult, error) {
+	res, err := c.riverClient.Insert(ctx, DeleteEmbedUserArgs{
+		EmbedUserID: embedUserID,
+	}, &river.InsertOpts{
+		// Completed jobs are excluded, so the user can be deleted again after GetIFrame recreates them.
+		UniqueOpts: river.UniqueOpts{
+			ByArgs: true,
+			ByState: []rivertype.JobState{
+				rivertype.JobStateAvailable,
+				rivertype.JobStatePending,
+				rivertype.JobStateRetryable,
+				rivertype.JobStateRunning,
+				rivertype.JobStateScheduled,
+			},
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
 	return &jobs.InsertResult{
 		ID:        res.Job.ID,
 		Duplicate: res.UniqueSkippedAsDuplicate,

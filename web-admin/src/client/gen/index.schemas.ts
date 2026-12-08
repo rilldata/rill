@@ -486,6 +486,10 @@ export interface V1DeleteDeploymentResponse {
   deploymentId?: string;
 }
 
+export interface V1DeleteEmbedUserResponse {
+  [key: string]: unknown;
+}
+
 export interface V1DeleteOrganizationResponse {
   [key: string]: unknown;
 }
@@ -568,6 +572,40 @@ export interface V1EditPersonalFileResponse {
 
 export interface V1EditReportResponse {
   [key: string]: unknown;
+}
+
+export type V1EmbedUserAttributes = { [key: string]: unknown };
+
+/**
+ * EmbedUser is a user of embedded dashboards, created when GetIFrame is called with an external user ID.
+ */
+export interface V1EmbedUser {
+  id?: string;
+  /** The external user ID passed to GetIFrame. */
+  externalUserId?: string;
+  /** Email and attributes passed to the user's latest GetIFrame call. */
+  email?: string;
+  attributes?: V1EmbedUserAttributes;
+  /** Counts of the resources created by the user. */
+  reportsCount?: number;
+  alertsCount?: number;
+  canvasesCount?: number;
+  bookmarksCount?: number;
+  /** True while the user and their resources are deleted in the background. */
+  deleting?: boolean;
+  lastSeenOn?: string;
+  createdOn?: string;
+}
+
+/**
+ * EmbedUserResource is a runtime resource created by an embed user.
+ */
+export interface V1EmbedUserResource {
+  /** Resource kind, such as "rill.runtime.v1.Report". */
+  kind?: string;
+  name?: string;
+  displayName?: string;
+  updatedOn?: string;
 }
 
 export type V1ExportFormat =
@@ -936,6 +974,17 @@ export interface V1ListBookmarksResponse {
 
 export interface V1ListDeploymentsResponse {
   deployments?: V1Deployment[];
+}
+
+export interface V1ListEmbedUserResourcesResponse {
+  /** Reports, alerts and canvases created by the embed user. */
+  resources?: V1EmbedUserResource[];
+  bookmarks?: V1Bookmark[];
+}
+
+export interface V1ListEmbedUsersResponse {
+  users?: V1EmbedUser[];
+  nextPageToken?: string;
 }
 
 export interface V1ListGithubUserReposResponse {
@@ -2303,6 +2352,15 @@ Optional for `dev` deployments. */
   /** Whether the deployment is editable and the edited changes are persisted back to the git repo.
 Can't be set for `prod` deployments. */
   editable?: boolean;
+};
+
+export type AdminServiceListEmbedUsersParams = {
+  pageSize?: number;
+  pageToken?: string;
+  /**
+   * Optional ILIKE pattern to filter users by external user ID or email.
+   */
+  searchPattern?: string;
 };
 
 export type AdminServiceCreateGithubPullRequestBody = {

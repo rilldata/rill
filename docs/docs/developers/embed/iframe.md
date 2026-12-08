@@ -345,7 +345,7 @@ Reports created from an embed work as follows:
 - **They require `external_user_id`.** Each report is owned by the external user who created it, so iframes without an `external_user_id` don't show the option to create reports.
 - **They run as the owner's latest identity.** Every time you request an iframe for an external user, Rill saves the `user_email` or `attributes` you passed. All of the user's reports run with the saved identity; for example, if you change a user's `attributes`, their reports use the new attributes from their next run onwards. If the iframe a report was created from was limited to one dashboard, the report is limited to that dashboard too. Otherwise, if the saved `user_email` belongs to a project member who can only access some dashboards, the report has the same restriction.
 - **They are sent by email with the export attached.** Recipients can be any email address; if you pass `user_email`, it is the default recipient. Every recipient receives the data the owner can see. The emails don't link back to Rill, so the export is always attached (up to 10 MB). Every recipient also gets a link to unsubscribe, and the owner can get a link to open the report in your application (see [Open links in report and alert emails](#open-links-in-report-and-alert-emails)); in that case, the owner always gets the report and can't unsubscribe from it, so they stop it by deleting the report.
-- **They pause after 90 days of inactivity.** If you don't request an iframe for the owner for 90 days, their reports stop running. They resume the next time you request an iframe for the owner. To stop a user's reports right away, for example when you remove the user from your app, delete the reports in Rill Cloud.
+- **They pause after 90 days of inactivity.** If you don't request an iframe for the owner for 90 days, their reports stop running. They resume the next time you request an iframe for the owner. To stop a user's reports right away, for example when you remove the user from your app, delete the reports in Rill Cloud, or [delete the embed user](#managing-embed-users).
 - **Only the owner can manage them in the embed.** Embed users whose attributes include `admin: true` can also see other users' reports, but can't edit them. Project admins can manage all reports in Rill Cloud, where reports created from an embed are shown with the owner's `external_user_id`.
 
 ## Alerts in embeds
@@ -389,6 +389,17 @@ Bookmarks created from an embed work as follows:
 - **They follow the iframe's dashboards.** If the iframe is limited to one dashboard with `resource`, the embed user can only create and see bookmarks for that dashboard.
 - **They respect security policies.** A bookmark only stores the dashboard state; opening it shows the data the viewer can access through [security policies](/developers/build/metrics-view/security).
 - **They are limited to 100 per external user** in a project.
+
+## Managing embed users
+
+Rill adds an embed user the first time you request an iframe with a new `external_user_id`. Project admins can see the embed users of a project, and the reports, alerts, personal canvases and bookmarks each one created, under **Settings** > **Embed Users** in Rill Cloud. The `ListEmbedUsers` and `ListEmbedUserResources` APIs return the same information.
+
+Deleting an embed user, in the settings page or with the `DeleteEmbedUser` API, deletes the user and everything they created:
+- **It takes effect right away.** The user's reports and alerts stop sending, and the user can no longer create or manage their resources in open embeds.
+- **The resources are deleted in the background.** The user is listed as deleting until this finishes.
+- **The user comes back if they return.** If you request an iframe for the same `external_user_id` afterwards, Rill adds them again as a new user without their old resources. Requesting an iframe while the user is being deleted doesn't stop the deletion.
+
+AI chat history isn't deleted with the user.
 
 ## Embedding the project vs embedding an individual dashboard
 

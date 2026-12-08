@@ -880,6 +880,45 @@ func testEmbedUsers(t *testing.T, db database.DB) {
 	u, err = db.FindEmbedUser(ctx, "ext_2")
 	require.NoError(t, err)
 	require.Equal(t, externalUserID, u.ExternalUserID)
+
+	// Only users marked as deleting can be deleted
+	require.ErrorIs(t, db.DeleteEmbedUser(ctx, "ext_2"), database.ErrNotFound)
+
+	// A user marked as deleting is hidden from FindEmbedUser, and upserts don't undo the mark or update the user
+	require.NoError(t, db.UpdateEmbedUserDeleted(ctx, "ext_2"))
+	_, err = db.FindEmbedUser(ctx, "ext_2")
+	require.ErrorIs(t, err, database.ErrNotFound)
+	err = db.UpsertEmbedUser(ctx, &database.UpsertEmbedUserOptions{
+		ID:             "ext_2",
+		ProjectID:      projectID,
+		ExternalUserID: externalUserID,
+		Email:          &email,
+	})
+	require.NoError(t, err)
+	u, err = db.FindEmbedUserIncludingDeleted(ctx, "ext_2")
+	require.NoError(t, err)
+	require.NotNil(t, u.DeletedOn)
+	require.Nil(t, u.Email)
+
+	// Deleting fails while the user owns a virtual file in any environment, until the file is soft-deleted
+	ownerID = "ext_2"
+	err = db.UpsertVirtualFile(ctx, &database.InsertVirtualFileOptions{
+		ProjectID:    projectID,
+		Environment:  "dev",
+		Path:         "personal/c1.yaml",
+		Data:         []byte("type: canvas"),
+		EmbedOwnerID: &ownerID,
+	})
+	require.NoError(t, err)
+	require.Error(t, db.DeleteEmbedUser(ctx, "ext_2"))
+	files, err := db.FindVirtualFilesByEmbedOwner(ctx, projectID, "", "ext_2")
+	require.NoError(t, err)
+	require.Len(t, files, 1)
+	require.Equal(t, "dev", files[0].Environment)
+	require.NoError(t, db.UpdateVirtualFileDeleted(ctx, projectID, "dev", "personal/c1.yaml"))
+	require.NoError(t, db.DeleteEmbedUser(ctx, "ext_2"))
+	_, err = db.FindEmbedUserIncludingDeleted(ctx, "ext_2")
+	require.ErrorIs(t, err, database.ErrNotFound)
 }
 
 // testEmbedUsersConcurrentUpsert tests that concurrent first upserts of the same embed user all succeed and store one row.

@@ -3091,6 +3091,286 @@ export class GetEmbedUserResponse extends Message<GetEmbedUserResponse> {
 }
 
 /**
+ * @generated from message rill.admin.v1.ListEmbedUsersRequest
+ */
+export class ListEmbedUsersRequest extends Message<ListEmbedUsersRequest> {
+  /**
+   * @generated from field: string org = 1;
+   */
+  org = "";
+
+  /**
+   * @generated from field: string project = 2;
+   */
+  project = "";
+
+  /**
+   * @generated from field: uint32 page_size = 3;
+   */
+  pageSize = 0;
+
+  /**
+   * @generated from field: string page_token = 4;
+   */
+  pageToken = "";
+
+  /**
+   * Optional ILIKE pattern to filter users by external user ID or email.
+   *
+   * @generated from field: string search_pattern = 5;
+   */
+  searchPattern = "";
+
+  constructor(data?: PartialMessage<ListEmbedUsersRequest>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.admin.v1.ListEmbedUsersRequest";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "org", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "project", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "page_size", kind: "scalar", T: 13 /* ScalarType.UINT32 */ },
+    { no: 4, name: "page_token", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 5, name: "search_pattern", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): ListEmbedUsersRequest {
+    return new ListEmbedUsersRequest().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): ListEmbedUsersRequest {
+    return new ListEmbedUsersRequest().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): ListEmbedUsersRequest {
+    return new ListEmbedUsersRequest().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: ListEmbedUsersRequest | PlainMessage<ListEmbedUsersRequest> | undefined, b: ListEmbedUsersRequest | PlainMessage<ListEmbedUsersRequest> | undefined): boolean {
+    return proto3.util.equals(ListEmbedUsersRequest, a, b);
+  }
+}
+
+/**
+ * @generated from message rill.admin.v1.ListEmbedUsersResponse
+ */
+export class ListEmbedUsersResponse extends Message<ListEmbedUsersResponse> {
+  /**
+   * @generated from field: repeated rill.admin.v1.EmbedUser users = 1;
+   */
+  users: EmbedUser[] = [];
+
+  /**
+   * @generated from field: string next_page_token = 2;
+   */
+  nextPageToken = "";
+
+  constructor(data?: PartialMessage<ListEmbedUsersResponse>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.admin.v1.ListEmbedUsersResponse";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "users", kind: "message", T: EmbedUser, repeated: true },
+    { no: 2, name: "next_page_token", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): ListEmbedUsersResponse {
+    return new ListEmbedUsersResponse().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): ListEmbedUsersResponse {
+    return new ListEmbedUsersResponse().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): ListEmbedUsersResponse {
+    return new ListEmbedUsersResponse().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: ListEmbedUsersResponse | PlainMessage<ListEmbedUsersResponse> | undefined, b: ListEmbedUsersResponse | PlainMessage<ListEmbedUsersResponse> | undefined): boolean {
+    return proto3.util.equals(ListEmbedUsersResponse, a, b);
+  }
+}
+
+/**
+ * @generated from message rill.admin.v1.ListEmbedUserResourcesRequest
+ */
+export class ListEmbedUserResourcesRequest extends Message<ListEmbedUserResourcesRequest> {
+  /**
+   * @generated from field: string org = 1;
+   */
+  org = "";
+
+  /**
+   * @generated from field: string project = 2;
+   */
+  project = "";
+
+  /**
+   * @generated from field: string id = 3;
+   */
+  id = "";
+
+  constructor(data?: PartialMessage<ListEmbedUserResourcesRequest>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.admin.v1.ListEmbedUserResourcesRequest";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "org", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "project", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): ListEmbedUserResourcesRequest {
+    return new ListEmbedUserResourcesRequest().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): ListEmbedUserResourcesRequest {
+    return new ListEmbedUserResourcesRequest().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): ListEmbedUserResourcesRequest {
+    return new ListEmbedUserResourcesRequest().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: ListEmbedUserResourcesRequest | PlainMessage<ListEmbedUserResourcesRequest> | undefined, b: ListEmbedUserResourcesRequest | PlainMessage<ListEmbedUserResourcesRequest> | undefined): boolean {
+    return proto3.util.equals(ListEmbedUserResourcesRequest, a, b);
+  }
+}
+
+/**
+ * @generated from message rill.admin.v1.ListEmbedUserResourcesResponse
+ */
+export class ListEmbedUserResourcesResponse extends Message<ListEmbedUserResourcesResponse> {
+  /**
+   * Reports, alerts and canvases created by the embed user.
+   *
+   * @generated from field: repeated rill.admin.v1.EmbedUserResource resources = 1;
+   */
+  resources: EmbedUserResource[] = [];
+
+  /**
+   * @generated from field: repeated rill.admin.v1.Bookmark bookmarks = 2;
+   */
+  bookmarks: Bookmark[] = [];
+
+  constructor(data?: PartialMessage<ListEmbedUserResourcesResponse>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.admin.v1.ListEmbedUserResourcesResponse";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "resources", kind: "message", T: EmbedUserResource, repeated: true },
+    { no: 2, name: "bookmarks", kind: "message", T: Bookmark, repeated: true },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): ListEmbedUserResourcesResponse {
+    return new ListEmbedUserResourcesResponse().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): ListEmbedUserResourcesResponse {
+    return new ListEmbedUserResourcesResponse().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): ListEmbedUserResourcesResponse {
+    return new ListEmbedUserResourcesResponse().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: ListEmbedUserResourcesResponse | PlainMessage<ListEmbedUserResourcesResponse> | undefined, b: ListEmbedUserResourcesResponse | PlainMessage<ListEmbedUserResourcesResponse> | undefined): boolean {
+    return proto3.util.equals(ListEmbedUserResourcesResponse, a, b);
+  }
+}
+
+/**
+ * @generated from message rill.admin.v1.DeleteEmbedUserRequest
+ */
+export class DeleteEmbedUserRequest extends Message<DeleteEmbedUserRequest> {
+  /**
+   * @generated from field: string org = 1;
+   */
+  org = "";
+
+  /**
+   * @generated from field: string project = 2;
+   */
+  project = "";
+
+  /**
+   * @generated from field: string id = 3;
+   */
+  id = "";
+
+  constructor(data?: PartialMessage<DeleteEmbedUserRequest>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.admin.v1.DeleteEmbedUserRequest";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "org", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "project", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): DeleteEmbedUserRequest {
+    return new DeleteEmbedUserRequest().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): DeleteEmbedUserRequest {
+    return new DeleteEmbedUserRequest().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): DeleteEmbedUserRequest {
+    return new DeleteEmbedUserRequest().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: DeleteEmbedUserRequest | PlainMessage<DeleteEmbedUserRequest> | undefined, b: DeleteEmbedUserRequest | PlainMessage<DeleteEmbedUserRequest> | undefined): boolean {
+    return proto3.util.equals(DeleteEmbedUserRequest, a, b);
+  }
+}
+
+/**
+ * @generated from message rill.admin.v1.DeleteEmbedUserResponse
+ */
+export class DeleteEmbedUserResponse extends Message<DeleteEmbedUserResponse> {
+  constructor(data?: PartialMessage<DeleteEmbedUserResponse>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.admin.v1.DeleteEmbedUserResponse";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): DeleteEmbedUserResponse {
+    return new DeleteEmbedUserResponse().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): DeleteEmbedUserResponse {
+    return new DeleteEmbedUserResponse().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): DeleteEmbedUserResponse {
+    return new DeleteEmbedUserResponse().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: DeleteEmbedUserResponse | PlainMessage<DeleteEmbedUserResponse> | undefined, b: DeleteEmbedUserResponse | PlainMessage<DeleteEmbedUserResponse> | undefined): boolean {
+    return proto3.util.equals(DeleteEmbedUserResponse, a, b);
+  }
+}
+
+/**
  * @generated from message rill.admin.v1.ListServicesRequest
  */
 export class ListServicesRequest extends Message<ListServicesRequest> {
@@ -19249,6 +19529,172 @@ export class Bookmark extends Message<Bookmark> {
 
   static equals(a: Bookmark | PlainMessage<Bookmark> | undefined, b: Bookmark | PlainMessage<Bookmark> | undefined): boolean {
     return proto3.util.equals(Bookmark, a, b);
+  }
+}
+
+/**
+ * EmbedUser is a user of embedded dashboards, created when GetIFrame is called with an external user ID.
+ *
+ * @generated from message rill.admin.v1.EmbedUser
+ */
+export class EmbedUser extends Message<EmbedUser> {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id = "";
+
+  /**
+   * The external user ID passed to GetIFrame.
+   *
+   * @generated from field: string external_user_id = 2;
+   */
+  externalUserId = "";
+
+  /**
+   * Email and attributes passed to the user's latest GetIFrame call.
+   *
+   * @generated from field: string email = 3;
+   */
+  email = "";
+
+  /**
+   * @generated from field: google.protobuf.Struct attributes = 4;
+   */
+  attributes?: Struct;
+
+  /**
+   * Counts of the resources created by the user.
+   *
+   * @generated from field: uint32 reports_count = 5;
+   */
+  reportsCount = 0;
+
+  /**
+   * @generated from field: uint32 alerts_count = 6;
+   */
+  alertsCount = 0;
+
+  /**
+   * @generated from field: uint32 canvases_count = 7;
+   */
+  canvasesCount = 0;
+
+  /**
+   * @generated from field: uint32 bookmarks_count = 8;
+   */
+  bookmarksCount = 0;
+
+  /**
+   * True while the user and their resources are deleted in the background.
+   *
+   * @generated from field: bool deleting = 11;
+   */
+  deleting = false;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp last_seen_on = 9;
+   */
+  lastSeenOn?: Timestamp;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp created_on = 10;
+   */
+  createdOn?: Timestamp;
+
+  constructor(data?: PartialMessage<EmbedUser>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.admin.v1.EmbedUser";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "external_user_id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "email", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 4, name: "attributes", kind: "message", T: Struct },
+    { no: 5, name: "reports_count", kind: "scalar", T: 13 /* ScalarType.UINT32 */ },
+    { no: 6, name: "alerts_count", kind: "scalar", T: 13 /* ScalarType.UINT32 */ },
+    { no: 7, name: "canvases_count", kind: "scalar", T: 13 /* ScalarType.UINT32 */ },
+    { no: 8, name: "bookmarks_count", kind: "scalar", T: 13 /* ScalarType.UINT32 */ },
+    { no: 11, name: "deleting", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+    { no: 9, name: "last_seen_on", kind: "message", T: Timestamp },
+    { no: 10, name: "created_on", kind: "message", T: Timestamp },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): EmbedUser {
+    return new EmbedUser().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): EmbedUser {
+    return new EmbedUser().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): EmbedUser {
+    return new EmbedUser().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: EmbedUser | PlainMessage<EmbedUser> | undefined, b: EmbedUser | PlainMessage<EmbedUser> | undefined): boolean {
+    return proto3.util.equals(EmbedUser, a, b);
+  }
+}
+
+/**
+ * EmbedUserResource is a runtime resource created by an embed user.
+ *
+ * @generated from message rill.admin.v1.EmbedUserResource
+ */
+export class EmbedUserResource extends Message<EmbedUserResource> {
+  /**
+   * Resource kind, such as "rill.runtime.v1.Report".
+   *
+   * @generated from field: string kind = 1;
+   */
+  kind = "";
+
+  /**
+   * @generated from field: string name = 2;
+   */
+  name = "";
+
+  /**
+   * @generated from field: string display_name = 3;
+   */
+  displayName = "";
+
+  /**
+   * @generated from field: google.protobuf.Timestamp updated_on = 4;
+   */
+  updatedOn?: Timestamp;
+
+  constructor(data?: PartialMessage<EmbedUserResource>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.admin.v1.EmbedUserResource";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "kind", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "name", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "display_name", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 4, name: "updated_on", kind: "message", T: Timestamp },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): EmbedUserResource {
+    return new EmbedUserResource().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): EmbedUserResource {
+    return new EmbedUserResource().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): EmbedUserResource {
+    return new EmbedUserResource().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: EmbedUserResource | PlainMessage<EmbedUserResource> | undefined, b: EmbedUserResource | PlainMessage<EmbedUserResource> | undefined): boolean {
+    return proto3.util.equals(EmbedUserResource, a, b);
   }
 }
 
