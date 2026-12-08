@@ -836,24 +836,53 @@ describe("single-select filters", () => {
     );
   });
 
-  it("narrows a param with several values, an exclude or a contains to one included value", () => {
+  it("narrows a param with several values to the last one, and drops an exclude or a contains", () => {
     const filterManager = createSingleSelectFilterManager();
 
     filterManager.storeSync.setUrlParams(
       perMetricsViewParams({
-        [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} NIN ('Google','Facebook')`,
+        [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google','Facebook')`,
       }),
     );
-    const dfm = filterManager.sortedFilterManagers.dimensions[0];
-    expect(dfm.exclude).toBe(false);
-    expect(dfm.selectedValues).toEqual(["Facebook"]);
+    expect(publisherParam(filterManager)).toEqual(
+      `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Facebook')`,
+    );
 
+    // Including an excluded value instead would show the opposite.
+    // `NEQ` is the url form of `!=`, which alert and report links write for one excluded value.
+    for (const param of [
+      `${AD_BIDS_PUBLISHER_DIMENSION} NEQ 'Google'`,
+      `${AD_BIDS_PUBLISHER_DIMENSION} NIN ('Google','Facebook')`,
+      `${AD_BIDS_PUBLISHER_DIMENSION} LIKE '%oo%'`,
+    ]) {
+      filterManager.storeSync.setUrlParams(
+        perMetricsViewParams({ [AD_BIDS_METRICS_NAME]: param }),
+      );
+      expect(exprOf(filterManager, AD_BIDS_METRICS_NAME)).toBeUndefined();
+    }
+  });
+
+  it("drops an exclude when the config lands after the params", async () => {
+    const yamlConfigProvider = new YAMLConfigProvider();
+    const filterManager = createFilterManager(yamlConfigProvider);
     filterManager.storeSync.setUrlParams(
       perMetricsViewParams({
-        [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} LIKE '%oo%'`,
+        [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} NIN ('Google')`,
       }),
     );
+
+    yamlConfigProvider.update({
+      singleSelectFilters: [AD_BIDS_PUBLISHER_DIMENSION],
+    });
+
     expect(exprOf(filterManager, AD_BIDS_METRICS_NAME)).toBeUndefined();
+    // `stateChanged` writes the params in a microtask.
+    await Promise.resolve();
+    expect(
+      filterManager.storeSync.searchParams?.get(
+        `${ExploreStateURLParams.Filters}.${AD_BIDS_METRICS_NAME}`,
+      ),
+    ).toBeNull();
   });
 
   it("leaves the other dimensions multi-select", () => {

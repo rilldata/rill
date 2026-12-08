@@ -185,14 +185,17 @@ describe("narrowSingleSelectFilters", () => {
       ]),
     ],
     [
-      "includes the last value of a NOT IN",
-      createInExpression("country", ["US", "CA"], true),
-      createAndExpression([createInExpression("country", ["CA"])]),
+      "drops a NOT IN",
+      createAndExpression([
+        createInExpression("country", ["US"], true),
+        publisherYahoo,
+      ]),
+      createAndExpression([publisherYahoo]),
     ],
     [
-      "includes the value of a !=",
+      "drops a !=",
       createBinaryExpression("country", V1Operation.OPERATION_NEQ, "US"),
-      createAndExpression([countryUS]),
+      createAndExpression([]),
     ],
     [
       "drops a contains",
