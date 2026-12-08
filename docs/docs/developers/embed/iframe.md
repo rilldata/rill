@@ -514,6 +514,28 @@ You can combine `open` with other parameters such as `navigation`, `theme`, and 
 Treat the `rill_open` value as opaque and forward it to Rill unchanged. Its format may change over time.
 :::
 
+## Brand report and alert emails
+
+By default, emails from reports and alerts created in an embed use Rill's standard design, with "Rill" as the sender's name.
+To send them in your brand, so your users don't see Rill's name:
+
+1. **Create a [notification template](/developers/build/notification-templates)** with your logo, colors and footer, and set `sender.from_name` to your product's name. Use the same theme as the `theme` you pass to the iframe, so emails match the dashboards.
+2. **Add your company's details to the footer:** your legal name, postal address and a support contact. Set `sender.reply_to` to an address your team reads.
+3. **Make it the default for reports and alerts** in `rill.yaml`, so every report and alert your users create uses it:
+   ```yaml
+   reports:
+     notify:
+       template: acme
+   alerts:
+     notify:
+       template: acme
+   ```
+   The report and alert dialogs preselect the default. When it's the only template for a kind, users can't pick another design.
+4. **Set [`embeds.open_url`](#configure-the-open-url)**, so the open button of the creator's emails leads to your application.
+5. **Preview every email** in the template's editor (report, alert, recovered and error), and send tests to a Gmail and an Outlook address.
+
+Emails are still sent from Rill's address; the template sets the sender's display name and the reply-to address.
+
 ## Appendix
 
 ### React Example

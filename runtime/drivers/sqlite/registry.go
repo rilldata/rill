@@ -59,7 +59,8 @@ func (c *connection) findInstances(_ context.Context, whereClause string, args .
 			ai_instructions,
 			ai_prompts,
 			frontend_url,
-			theme
+			theme,
+			email_connector
 		FROM instances %s ORDER BY id
 	`, whereClause)
 
@@ -100,6 +101,7 @@ func (c *connection) findInstances(_ context.Context, whereClause string, args .
 			&aiPrompts,
 			&i.FrontendURL,
 			&i.Theme,
+			&i.EmailConnector,
 		)
 		if err != nil {
 			return nil, err
@@ -257,9 +259,10 @@ func (c *connection) CreateInstance(_ context.Context, inst *drivers.Instance) e
 			ai_instructions,
 			ai_prompts,
 			frontend_url,
-			theme
+			theme,
+			email_connector
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26)
 		`,
 		inst.ID,
 		inst.Environment,
@@ -286,6 +289,7 @@ func (c *connection) CreateInstance(_ context.Context, inst *drivers.Instance) e
 		aiPrompts,
 		inst.FrontendURL,
 		inst.Theme,
+		inst.EmailConnector,
 	)
 	if err != nil {
 		return err
@@ -375,7 +379,8 @@ func (c *connection) EditInstance(_ context.Context, inst *drivers.Instance) err
 			ai_instructions = $21,
 			ai_prompts = $22,
 			frontend_url = $23,
-			theme = $24
+			theme = $24,
+			email_connector = $25
 		WHERE id = $1
 		`,
 		inst.ID,
@@ -402,6 +407,7 @@ func (c *connection) EditInstance(_ context.Context, inst *drivers.Instance) err
 		aiPrompts,
 		inst.FrontendURL,
 		inst.Theme,
+		inst.EmailConnector,
 	)
 	if err != nil {
 		return err

@@ -4,9 +4,10 @@
 // @ts-nocheck
 
 import type { BinaryReadOptions, FieldList, JsonReadOptions, JsonValue, PartialMessage, PlainMessage } from "@bufbuild/protobuf";
-import { Message as Message$1, proto3, Struct, Timestamp } from "@bufbuild/protobuf";
+import { Message as Message$1, proto3, protoInt64, Struct, Timestamp } from "@bufbuild/protobuf";
 import { AIPrompt, MCPTool, RefreshModelTrigger, Resource, ResourceName, SecurityRule } from "./resources_pb.js";
 import { StructType } from "./schema_pb.js";
+import { ExportFormat } from "./export_format_pb.js";
 import { ContentBlock, Tool } from "../../ai/v1/ai_pb.js";
 import { Expression } from "./expression_pb.js";
 
@@ -36,6 +37,46 @@ proto3.util.setEnumType(FileEvent, "rill.runtime.v1.FileEvent", [
   { no: 0, name: "FILE_EVENT_UNSPECIFIED" },
   { no: 1, name: "FILE_EVENT_WRITE" },
   { no: 2, name: "FILE_EVENT_DELETE" },
+]);
+
+/**
+ * NotificationKind is an email that a notification template renders.
+ *
+ * @generated from enum rill.runtime.v1.NotificationKind
+ */
+export enum NotificationKind {
+  /**
+   * @generated from enum value: NOTIFICATION_KIND_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: NOTIFICATION_KIND_REPORT = 1;
+   */
+  REPORT = 1,
+
+  /**
+   * @generated from enum value: NOTIFICATION_KIND_ALERT_TRIGGERED = 2;
+   */
+  ALERT_TRIGGERED = 2,
+
+  /**
+   * @generated from enum value: NOTIFICATION_KIND_ALERT_RECOVERED = 3;
+   */
+  ALERT_RECOVERED = 3,
+
+  /**
+   * @generated from enum value: NOTIFICATION_KIND_ALERT_ERROR = 4;
+   */
+  ALERT_ERROR = 4,
+}
+// Retrieve enum metadata with: proto3.getEnumType(NotificationKind)
+proto3.util.setEnumType(NotificationKind, "rill.runtime.v1.NotificationKind", [
+  { no: 0, name: "NOTIFICATION_KIND_UNSPECIFIED" },
+  { no: 1, name: "NOTIFICATION_KIND_REPORT" },
+  { no: 2, name: "NOTIFICATION_KIND_ALERT_TRIGGERED" },
+  { no: 3, name: "NOTIFICATION_KIND_ALERT_RECOVERED" },
+  { no: 4, name: "NOTIFICATION_KIND_ALERT_ERROR" },
 ]);
 
 /**
@@ -470,6 +511,13 @@ export class Instance extends Message$1<Instance> {
   aiConnector = "";
 
   /**
+   * SMTP connector that sends report and alert emails (`email_connector` in rill.yaml). If empty, Rill's sender is used.
+   *
+   * @generated from field: string email_connector = 29;
+   */
+  emailConnector = "";
+
+  /**
    * @generated from field: google.protobuf.Timestamp created_on = 11;
    */
   createdOn?: Timestamp;
@@ -551,6 +599,7 @@ export class Instance extends Message$1<Instance> {
     { no: 4, name: "repo_connector", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 19, name: "admin_connector", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 21, name: "ai_connector", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 29, name: "email_connector", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 11, name: "created_on", kind: "message", T: Timestamp },
     { no: 12, name: "updated_on", kind: "message", T: Timestamp },
     { no: 10, name: "connectors", kind: "message", T: Connector, repeated: true },
@@ -2583,6 +2632,320 @@ export class QueryResolverResponse extends Message$1<QueryResolverResponse> {
 }
 
 /**
+ * NotificationSample has the values that a notification template is rendered with for a preview or a test.
+ * Values left empty use sample values.
+ *
+ * @generated from message rill.runtime.v1.NotificationSample
+ */
+export class NotificationSample extends Message$1<NotificationSample> {
+  /**
+   * @generated from field: rill.runtime.v1.NotificationKind kind = 1;
+   */
+  kind = NotificationKind.UNSPECIFIED;
+
+  /**
+   * Display name of the report or alert.
+   *
+   * @generated from field: string display_name = 2;
+   */
+  displayName = "";
+
+  /**
+   * Display name of the dashboard that the notification opens.
+   *
+   * @generated from field: string dashboard_name = 3;
+   */
+  dashboardName = "";
+
+  /**
+   * Export format of a report. Defaults to CSV.
+   *
+   * @generated from field: rill.runtime.v1.ExportFormat export_format = 4;
+   */
+  exportFormat = ExportFormat.UNSPECIFIED;
+
+  /**
+   * Whether the report or alert uses AI.
+   *
+   * @generated from field: bool ai = 5;
+   */
+  ai = false;
+
+  /**
+   * Time zone of the run date, such as "America/New_York". Defaults to UTC.
+   *
+   * @generated from field: string time_zone = 6;
+   */
+  timeZone = "";
+
+  /**
+   * Whether a report's export is attached to the email.
+   *
+   * @generated from field: bool attached = 7;
+   */
+  attached = false;
+
+  constructor(data?: PartialMessage<NotificationSample>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.NotificationSample";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "kind", kind: "enum", T: proto3.getEnumType(NotificationKind) },
+    { no: 2, name: "display_name", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "dashboard_name", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 4, name: "export_format", kind: "enum", T: proto3.getEnumType(ExportFormat) },
+    { no: 5, name: "ai", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+    { no: 6, name: "time_zone", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 7, name: "attached", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): NotificationSample {
+    return new NotificationSample().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): NotificationSample {
+    return new NotificationSample().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): NotificationSample {
+    return new NotificationSample().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: NotificationSample | PlainMessage<NotificationSample> | undefined, b: NotificationSample | PlainMessage<NotificationSample> | undefined): boolean {
+    return proto3.util.equals(NotificationSample, a, b);
+  }
+}
+
+/**
+ * Request message for RuntimeService.RenderNotificationTemplate
+ *
+ * @generated from message rill.runtime.v1.RenderNotificationTemplateRequest
+ */
+export class RenderNotificationTemplateRequest extends Message$1<RenderNotificationTemplateRequest> {
+  /**
+   * @generated from field: string instance_id = 1;
+   */
+  instanceId = "";
+
+  /**
+   * Name of the notification template. If empty, Rill's standard email is rendered.
+   *
+   * @generated from field: string template = 2;
+   */
+  template = "";
+
+  /**
+   * @generated from field: rill.runtime.v1.NotificationSample sample = 3;
+   */
+  sample?: NotificationSample;
+
+  constructor(data?: PartialMessage<RenderNotificationTemplateRequest>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.RenderNotificationTemplateRequest";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "instance_id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "template", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "sample", kind: "message", T: NotificationSample },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): RenderNotificationTemplateRequest {
+    return new RenderNotificationTemplateRequest().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): RenderNotificationTemplateRequest {
+    return new RenderNotificationTemplateRequest().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): RenderNotificationTemplateRequest {
+    return new RenderNotificationTemplateRequest().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: RenderNotificationTemplateRequest | PlainMessage<RenderNotificationTemplateRequest> | undefined, b: RenderNotificationTemplateRequest | PlainMessage<RenderNotificationTemplateRequest> | undefined): boolean {
+    return proto3.util.equals(RenderNotificationTemplateRequest, a, b);
+  }
+}
+
+/**
+ * Response message for RuntimeService.RenderNotificationTemplate
+ *
+ * @generated from message rill.runtime.v1.RenderNotificationTemplateResponse
+ */
+export class RenderNotificationTemplateResponse extends Message$1<RenderNotificationTemplateResponse> {
+  /**
+   * Sender name of the email; empty for Rill's default.
+   *
+   * @generated from field: string from_name = 1;
+   */
+  fromName = "";
+
+  /**
+   * Address that replies go to; empty for the sender.
+   *
+   * @generated from field: string reply_to = 2;
+   */
+  replyTo = "";
+
+  /**
+   * @generated from field: string subject = 3;
+   */
+  subject = "";
+
+  /**
+   * HTML of the email. Embedded images are inlined as data URLs.
+   *
+   * @generated from field: string html = 4;
+   */
+  html = "";
+
+  /**
+   * Plain-text version of the email; empty for Rill's standard emails.
+   *
+   * @generated from field: string text = 5;
+   */
+  text = "";
+
+  /**
+   * Guideline problems of the template, and problems rendering it.
+   *
+   * @generated from field: repeated string warnings = 6;
+   */
+  warnings: string[] = [];
+
+  constructor(data?: PartialMessage<RenderNotificationTemplateResponse>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.RenderNotificationTemplateResponse";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "from_name", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "reply_to", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "subject", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 4, name: "html", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 5, name: "text", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 6, name: "warnings", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): RenderNotificationTemplateResponse {
+    return new RenderNotificationTemplateResponse().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): RenderNotificationTemplateResponse {
+    return new RenderNotificationTemplateResponse().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): RenderNotificationTemplateResponse {
+    return new RenderNotificationTemplateResponse().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: RenderNotificationTemplateResponse | PlainMessage<RenderNotificationTemplateResponse> | undefined, b: RenderNotificationTemplateResponse | PlainMessage<RenderNotificationTemplateResponse> | undefined): boolean {
+    return proto3.util.equals(RenderNotificationTemplateResponse, a, b);
+  }
+}
+
+/**
+ * Request message for RuntimeService.SendTestNotification
+ *
+ * @generated from message rill.runtime.v1.SendTestNotificationRequest
+ */
+export class SendTestNotificationRequest extends Message$1<SendTestNotificationRequest> {
+  /**
+   * @generated from field: string instance_id = 1;
+   */
+  instanceId = "";
+
+  /**
+   * Name of the notification template. If empty, Rill's standard email is sent.
+   *
+   * @generated from field: string template = 2;
+   */
+  template = "";
+
+  /**
+   * @generated from field: rill.runtime.v1.NotificationSample sample = 3;
+   */
+  sample?: NotificationSample;
+
+  constructor(data?: PartialMessage<SendTestNotificationRequest>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.SendTestNotificationRequest";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "instance_id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "template", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "sample", kind: "message", T: NotificationSample },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): SendTestNotificationRequest {
+    return new SendTestNotificationRequest().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): SendTestNotificationRequest {
+    return new SendTestNotificationRequest().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): SendTestNotificationRequest {
+    return new SendTestNotificationRequest().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: SendTestNotificationRequest | PlainMessage<SendTestNotificationRequest> | undefined, b: SendTestNotificationRequest | PlainMessage<SendTestNotificationRequest> | undefined): boolean {
+    return proto3.util.equals(SendTestNotificationRequest, a, b);
+  }
+}
+
+/**
+ * Response message for RuntimeService.SendTestNotification
+ *
+ * @generated from message rill.runtime.v1.SendTestNotificationResponse
+ */
+export class SendTestNotificationResponse extends Message$1<SendTestNotificationResponse> {
+  /**
+   * Address the test was sent to.
+   *
+   * @generated from field: string to_email = 1;
+   */
+  toEmail = "";
+
+  constructor(data?: PartialMessage<SendTestNotificationResponse>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.SendTestNotificationResponse";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "to_email", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): SendTestNotificationResponse {
+    return new SendTestNotificationResponse().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): SendTestNotificationResponse {
+    return new SendTestNotificationResponse().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): SendTestNotificationResponse {
+    return new SendTestNotificationResponse().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: SendTestNotificationResponse | PlainMessage<SendTestNotificationResponse> | undefined, b: SendTestNotificationResponse | PlainMessage<SendTestNotificationResponse> | undefined): boolean {
+    return proto3.util.equals(SendTestNotificationResponse, a, b);
+  }
+}
+
+/**
  * @generated from message rill.runtime.v1.Log
  */
 export class Log extends Message$1<Log> {
@@ -4469,6 +4832,184 @@ export class ListNotifierConnectorsResponse extends Message$1<ListNotifierConnec
 }
 
 /**
+ * Request message for RuntimeService.SendTestEmail
+ *
+ * @generated from message rill.runtime.v1.SendTestEmailRequest
+ */
+export class SendTestEmailRequest extends Message$1<SendTestEmailRequest> {
+  /**
+   * @generated from field: string instance_id = 1;
+   */
+  instanceId = "";
+
+  /**
+   * Name of an SMTP connector of the project.
+   * Either connector or properties must be set.
+   *
+   * @generated from field: string connector = 2;
+   */
+  connector = "";
+
+  /**
+   * Properties of an SMTP connector that isn't saved yet.
+   *
+   * @generated from field: google.protobuf.Struct properties = 3;
+   */
+  properties?: Struct;
+
+  /**
+   * Address to send the test email to.
+   *
+   * @generated from field: string to = 4;
+   */
+  to = "";
+
+  constructor(data?: PartialMessage<SendTestEmailRequest>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.SendTestEmailRequest";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "instance_id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "connector", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "properties", kind: "message", T: Struct },
+    { no: 4, name: "to", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): SendTestEmailRequest {
+    return new SendTestEmailRequest().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): SendTestEmailRequest {
+    return new SendTestEmailRequest().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): SendTestEmailRequest {
+    return new SendTestEmailRequest().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: SendTestEmailRequest | PlainMessage<SendTestEmailRequest> | undefined, b: SendTestEmailRequest | PlainMessage<SendTestEmailRequest> | undefined): boolean {
+    return proto3.util.equals(SendTestEmailRequest, a, b);
+  }
+}
+
+/**
+ * Response message for RuntimeService.SendTestEmail
+ *
+ * @generated from message rill.runtime.v1.SendTestEmailResponse
+ */
+export class SendTestEmailResponse extends Message$1<SendTestEmailResponse> {
+  /**
+   * Whether the SMTP server accepted the test email.
+   *
+   * @generated from field: bool accepted = 1;
+   */
+  accepted = false;
+
+  /**
+   * Host of the SMTP server.
+   *
+   * @generated from field: string host = 2;
+   */
+  host = "";
+
+  /**
+   * Time the SMTP server took to accept or reject the email.
+   *
+   * @generated from field: int64 latency_ms = 3;
+   */
+  latencyMs = protoInt64.zero;
+
+  /**
+   * Step of the SMTP conversation that failed: "connect", "tls", "auth", "sender", "recipient" or "data".
+   * Empty if the email was accepted, or if sending failed before connecting.
+   *
+   * @generated from field: string failed_step = 4;
+   */
+  failedStep = "";
+
+  /**
+   * Why the email wasn't accepted, including the server's answer if it gave one.
+   *
+   * @generated from field: string error_message = 5;
+   */
+  errorMessage = "";
+
+  /**
+   * Domain of the connector's From address, which the DMARC check is for.
+   *
+   * @generated from field: string from_domain = 6;
+   */
+  fromDomain = "";
+
+  /**
+   * Domain the DMARC record was found for: the From domain, or its organizational domain if the From domain has none.
+   *
+   * @generated from field: string dmarc_domain = 7;
+   */
+  dmarcDomain = "";
+
+  /**
+   * The DMARC record. Empty if there's none.
+   *
+   * @generated from field: string dmarc_record = 8;
+   */
+  dmarcRecord = "";
+
+  /**
+   * Policy for emails that fail DMARC: "none", "quarantine" or "reject". Empty if there's no record.
+   *
+   * @generated from field: string dmarc_policy = 9;
+   */
+  dmarcPolicy = "";
+
+  /**
+   * Error looking up the DMARC record. Empty if the lookup succeeded or found no record.
+   *
+   * @generated from field: string dmarc_error_message = 10;
+   */
+  dmarcErrorMessage = "";
+
+  constructor(data?: PartialMessage<SendTestEmailResponse>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.SendTestEmailResponse";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "accepted", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+    { no: 2, name: "host", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "latency_ms", kind: "scalar", T: 3 /* ScalarType.INT64 */ },
+    { no: 4, name: "failed_step", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 5, name: "error_message", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 6, name: "from_domain", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 7, name: "dmarc_domain", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 8, name: "dmarc_record", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 9, name: "dmarc_policy", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 10, name: "dmarc_error_message", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): SendTestEmailResponse {
+    return new SendTestEmailResponse().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): SendTestEmailResponse {
+    return new SendTestEmailResponse().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): SendTestEmailResponse {
+    return new SendTestEmailResponse().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: SendTestEmailResponse | PlainMessage<SendTestEmailResponse> | undefined, b: SendTestEmailResponse | PlainMessage<SendTestEmailResponse> | undefined): boolean {
+    return proto3.util.equals(SendTestEmailResponse, a, b);
+  }
+}
+
+/**
  * Conversation metadata and messages
  *
  * @generated from message rill.runtime.v1.Conversation
@@ -4493,6 +5034,20 @@ export class Conversation extends Message$1<Conversation> {
    * @generated from field: string user_agent = 6;
    */
   userAgent = "";
+
+  /**
+   * Model chosen for the conversation. Empty means the AI connector's default model.
+   *
+   * @generated from field: string model = 8;
+   */
+  model = "";
+
+  /**
+   * Effort chosen for the conversation. Empty means the model's default effort.
+   *
+   * @generated from field: string effort = 9;
+   */
+  effort = "";
 
   /**
    * @generated from field: google.protobuf.Timestamp created_on = 4;
@@ -4523,6 +5078,8 @@ export class Conversation extends Message$1<Conversation> {
     { no: 2, name: "owner_id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 3, name: "title", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 6, name: "user_agent", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 8, name: "model", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 9, name: "effort", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 4, name: "created_on", kind: "message", T: Timestamp },
     { no: 5, name: "updated_on", kind: "message", T: Timestamp },
     { no: 7, name: "messages", kind: "message", T: Message, repeated: true },
@@ -5471,6 +6028,160 @@ export class ListToolsResponse extends Message$1<ListToolsResponse> {
 }
 
 /**
+ * Request message for RuntimeService.ListAIModels
+ *
+ * @generated from message rill.runtime.v1.ListAIModelsRequest
+ */
+export class ListAIModelsRequest extends Message$1<ListAIModelsRequest> {
+  /**
+   * @generated from field: string instance_id = 1;
+   */
+  instanceId = "";
+
+  constructor(data?: PartialMessage<ListAIModelsRequest>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.ListAIModelsRequest";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "instance_id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): ListAIModelsRequest {
+    return new ListAIModelsRequest().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): ListAIModelsRequest {
+    return new ListAIModelsRequest().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): ListAIModelsRequest {
+    return new ListAIModelsRequest().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: ListAIModelsRequest | PlainMessage<ListAIModelsRequest> | undefined, b: ListAIModelsRequest | PlainMessage<ListAIModelsRequest> | undefined): boolean {
+    return proto3.util.equals(ListAIModelsRequest, a, b);
+  }
+}
+
+/**
+ * Response message for RuntimeService.ListAIModels
+ *
+ * @generated from message rill.runtime.v1.ListAIModelsResponse
+ */
+export class ListAIModelsResponse extends Message$1<ListAIModelsResponse> {
+  /**
+   * Models people can choose from. Empty if the AI connector doesn't offer a choice.
+   *
+   * @generated from field: repeated rill.runtime.v1.AIModel models = 1;
+   */
+  models: AIModel[] = [];
+
+  /**
+   * ID of the model used when people don't choose one.
+   *
+   * @generated from field: string default_model = 2;
+   */
+  defaultModel = "";
+
+  constructor(data?: PartialMessage<ListAIModelsResponse>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.ListAIModelsResponse";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "models", kind: "message", T: AIModel, repeated: true },
+    { no: 2, name: "default_model", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): ListAIModelsResponse {
+    return new ListAIModelsResponse().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): ListAIModelsResponse {
+    return new ListAIModelsResponse().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): ListAIModelsResponse {
+    return new ListAIModelsResponse().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: ListAIModelsResponse | PlainMessage<ListAIModelsResponse> | undefined, b: ListAIModelsResponse | PlainMessage<ListAIModelsResponse> | undefined): boolean {
+    return proto3.util.equals(ListAIModelsResponse, a, b);
+  }
+}
+
+/**
+ * AIModel describes a model people can choose in AI chat.
+ *
+ * @generated from message rill.runtime.v1.AIModel
+ */
+export class AIModel extends Message$1<AIModel> {
+  /**
+   * Model ID, as sent to the provider.
+   *
+   * @generated from field: string id = 1;
+   */
+  id = "";
+
+  /**
+   * Human-friendly name of the model.
+   *
+   * @generated from field: string display_name = 2;
+   */
+  displayName = "";
+
+  /**
+   * Effort levels people can choose for the model, in the order the AI connector lists them.
+   * Empty if the AI connector lists none for the model.
+   *
+   * @generated from field: repeated string efforts = 3;
+   */
+  efforts: string[] = [];
+
+  /**
+   * Effort the model uses when people don't choose one. Empty if no effort is sent, so the provider's default applies.
+   *
+   * @generated from field: string default_effort = 4;
+   */
+  defaultEffort = "";
+
+  constructor(data?: PartialMessage<AIModel>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.AIModel";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "display_name", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "efforts", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
+    { no: 4, name: "default_effort", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): AIModel {
+    return new AIModel().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): AIModel {
+    return new AIModel().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): AIModel {
+    return new AIModel().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: AIModel | PlainMessage<AIModel> | undefined, b: AIModel | PlainMessage<AIModel> | undefined): boolean {
+    return proto3.util.equals(AIModel, a, b);
+  }
+}
+
+/**
  * Request message for RuntimeService.ListMCPServers
  *
  * @generated from message rill.runtime.v1.ListMCPServersRequest
@@ -5800,6 +6511,24 @@ export class CompleteRequest extends Message$1<CompleteRequest> {
    */
   uiActions: UIAction[] = [];
 
+  /**
+   * Optional model to use for this and later messages in the conversation, from the models returned by ListAIModels.
+   * If empty, the conversation keeps its current model. A model the AI connector doesn't offer falls back to the default model.
+   *
+   * @generated from field: string model = 16;
+   */
+  model = "";
+
+  /**
+   * Optional effort to use for this and later messages in the conversation, from the efforts of the model returned by ListAIModels.
+   * If both model and effort are empty, the conversation keeps its current choice.
+   * If model is set and effort is empty, the selected model uses its default effort, as it does for an effort it doesn't offer.
+   * Both are ignored if the AI connector doesn't offer a choice.
+   *
+   * @generated from field: string effort = 17;
+   */
+  effort = "";
+
   constructor(data?: PartialMessage<CompleteRequest>) {
     super();
     proto3.util.initPartial(data, this);
@@ -5817,6 +6546,8 @@ export class CompleteRequest extends Message$1<CompleteRequest> {
     { no: 13, name: "feedback_agent_context", kind: "message", T: FeedbackAgentContext },
     { no: 14, name: "ui_page_path", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 15, name: "ui_actions", kind: "message", T: UIAction, repeated: true },
+    { no: 16, name: "model", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 17, name: "effort", kind: "scalar", T: 9 /* ScalarType.STRING */ },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): CompleteRequest {
@@ -5955,6 +6686,24 @@ export class CompleteStreamingRequest extends Message$1<CompleteStreamingRequest
    */
   uiActions: UIAction[] = [];
 
+  /**
+   * Optional model to use for this and later messages in the conversation, from the models returned by ListAIModels.
+   * If empty, the conversation keeps its current model. A model the AI connector doesn't offer falls back to the default model.
+   *
+   * @generated from field: string model = 16;
+   */
+  model = "";
+
+  /**
+   * Optional effort to use for this and later messages in the conversation, from the efforts of the model returned by ListAIModels.
+   * If both model and effort are empty, the conversation keeps its current choice.
+   * If model is set and effort is empty, the selected model uses its default effort, as it does for an effort it doesn't offer.
+   * Both are ignored if the AI connector doesn't offer a choice.
+   *
+   * @generated from field: string effort = 17;
+   */
+  effort = "";
+
   constructor(data?: PartialMessage<CompleteStreamingRequest>) {
     super();
     proto3.util.initPartial(data, this);
@@ -5972,6 +6721,8 @@ export class CompleteStreamingRequest extends Message$1<CompleteStreamingRequest
     { no: 13, name: "feedback_agent_context", kind: "message", T: FeedbackAgentContext },
     { no: 14, name: "ui_page_path", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 15, name: "ui_actions", kind: "message", T: UIAction, repeated: true },
+    { no: 16, name: "model", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 17, name: "effort", kind: "scalar", T: 9 /* ScalarType.STRING */ },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): CompleteStreamingRequest {

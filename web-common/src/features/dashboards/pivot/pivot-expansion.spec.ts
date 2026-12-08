@@ -449,18 +449,24 @@ describe("queryExpandedRowMeasureValues", () => {
 });
 
 describe("createSubTableCellQuery", () => {
-  // An expanded row whose sub rows query came back empty, for example after
-  // the filter or time range changed. There are no cells to fetch, and the row
-  // filter would be an `IN` with no values, which the runtime rejects.
-  it("skips the query for a row with no sub rows", () => {
-    const requests: unknown[] = [];
-    const ctx: PivotDashboardContext = {
+  type AggregationRequest = { timeRange?: { start?: string; end?: string } };
+
+  // A context whose runtime records each aggregation request and answers it
+  // with the rows `respond` gives
+  function context(
+    requests: AggregationRequest[],
+    respond: (request: AggregationRequest) => unknown[] = () => [],
+  ): PivotDashboardContext {
+    return {
       runtimeClient: {
         instanceId: "default",
         queryService: {
-          metricsViewAggregation: (request: unknown) => {
+          metricsViewAggregation: (message: { toJson(): unknown }) => {
+            const request = message.toJson() as AggregationRequest;
             requests.push(request);
-            return Promise.resolve({ toJson: () => ({ data: [] }) });
+            return Promise.resolve({
+              toJson: () => ({ data: respond(request) }),
+            });
           },
         },
       } as unknown as RuntimeClient,
@@ -470,10 +476,17 @@ describe("createSubTableCellQuery", () => {
       }),
       enabled: readable(true),
     };
+  }
+
+  // An expanded row whose sub rows query came back empty, for example after
+  // the filter or time range changed. There are no cells to fetch, and the row
+  // filter would be an `IN` with no values, which the runtime rejects.
+  it("skips the query for a row with no sub rows", () => {
+    const requests: AggregationRequest[] = [];
     const config = { ...getConfig(false), colDimensionNames: ["country"] };
 
     const query = createSubTableCellQuery(
-      ctx,
+      context(requests),
       config,
       "campaign",
       { country: ["US"] },
@@ -485,5 +498,61 @@ describe("createSubTableCellQuery", () => {
 
     expect(get(query)).toBeNull();
     expect(requests).toHaveLength(0);
+  });
+
+  it("queries time rows far apart in groups that fit in the cell limit", async () => {
+    // Days sorted by a measure, months apart: one query spanning them all
+    // would return more cells than its limit with a full column page
+    const day = "timestamp_rill_TIME_GRAIN_DAY";
+    const days = [
+      "2024-06-01T00:00:00.000Z",
+      "2024-01-01T00:00:00.000Z",
+      "2024-01-20T00:00:00.000Z",
+    ];
+    const requests: AggregationRequest[] = [];
+    const ctx = context(requests, (request) => [
+      { [day]: request.timeRange?.start, country: "US", impressions: 1 },
+    ]);
+    const config = {
+      ...getConfig(false, ["publisher", day]),
+      colDimensionNames: ["country"],
+      measuresOnRows: true,
+      time: {
+        timeStart: "2024-01-01T00:00:00.000Z",
+        timeEnd: "2025-01-01T00:00:00.000Z",
+        timeZone: "UTC",
+        timeDimension: "timestamp",
+      },
+    };
+
+    const query = createSubTableCellQuery(
+      ctx,
+      config,
+      day,
+      { country: ["US"] },
+      { c0v0m0: 10, impressions: 10 },
+      days,
+      createAndExpression([createInExpression("publisher", ["A"])]),
+      [],
+    );
+    // Keep the queries subscribed while they fetch
+    const unsubscribe = query.subscribe(() => {});
+    await vi.waitFor(() => expect(get(query)?.data?.data).toHaveLength(2));
+    const rows = get(query)?.data?.data;
+    unsubscribe();
+
+    expect(
+      requests
+        .map(({ timeRange }) => [timeRange?.start, timeRange?.end])
+        .sort(),
+    ).toEqual([
+      ["2024-01-01T00:00:00Z", "2024-01-21T00:00:00Z"],
+      ["2024-06-01T00:00:00Z", "2024-06-02T00:00:00Z"],
+    ]);
+    // The cells of both groups, in time order
+    expect(rows?.map((row) => row[day])).toEqual([
+      "2024-01-01T00:00:00Z",
+      "2024-06-01T00:00:00Z",
+    ]);
   });
 });

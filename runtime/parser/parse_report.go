@@ -46,7 +46,9 @@ type ReportYAML struct {
 		Recipients []string `yaml:"recipients"`
 	} `yaml:"email"`
 	Notify struct {
-		Email struct {
+		Template string `yaml:"template"`
+		Message  string `yaml:"message"`
+		Email    struct {
 			Recipients []string `yaml:"recipients"`
 		} `yaml:"email"`
 		Slack struct {
@@ -204,6 +206,10 @@ func (p *Parser) parseReport(node *Node) error {
 		return errors.New(`cannot set both "email.recipients" and "notify.email.recipients"`)
 	}
 
+	if err := validateNotifyMessage(tmp.Notify.Message); err != nil {
+		return err
+	}
+
 	isLegacySyntax := len(tmp.Email.Recipients) > 0
 
 	// Validate recipients
@@ -262,6 +268,8 @@ func (p *Parser) parseReport(node *Node) error {
 	r.ReportSpec.ExportFormat = exportFormat
 	r.ReportSpec.ExportIncludeHeader = tmp.Export.IncludeHeader
 	r.ReportSpec.ExportAttach = tmp.Export.Attach
+	r.ReportSpec.NotifyTemplate = tmp.Notify.Template
+	r.ReportSpec.NotifyMessage = tmp.Notify.Message
 
 	if isLegacySyntax {
 		// Backwards compatibility

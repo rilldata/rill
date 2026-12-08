@@ -27,6 +27,14 @@ The default OLAP connector is used as the default `output` for all of your model
 
 
 
+## Email Connector
+
+Report and alert emails come from Rill's address by default. To send them from your own domain, add an [SMTP connector](/developers/build/connectors/services/smtp) and name it in `email_connector`:
+
+```yaml
+email_connector: acme_smtp
+```
+
 ## Model Defaults
 
 Configure default behaviors for all models in your project. These settings control refresh schedules and materialization behavior that apply across all models unless overridden in individual model files.
@@ -166,6 +174,19 @@ Rill YAML settings < Dashboard YAML < Bookmarks in Rill Cloud < User Last State
 
 Defaults are most useful for new users accessing a dashboard for the first time or when viewing in Rill Developer.
 :::
+
+## Report and Alert Defaults
+
+Set the [notification template](/developers/build/notification-templates) that designs the emails of reports and alerts. Reports and alerts that don't pick their own template with `notify.template` use it, including the ones created in Rill Cloud:
+
+```yaml
+reports:
+  notify:
+    template: acme
+alerts:
+  notify:
+    template: acme_internal
+```
 
 ## Environment Configuration
 
