@@ -269,14 +269,13 @@ export class DimensionFilterManager {
   }
 
   /**
-   * Narrows a single-select filter the config arrived for after it was parsed.
-   * The viewer didn't change the filter, so this reports nothing; it returns whether the filter changed,
-   * and the caller writes the narrowed filter in place of the one in the url.
+   * Narrows a single-select filter the config arrived for after it was parsed, and reports the change.
    */
   public enforceSingleSelect() {
-    if (!this.isSingleSelect() || this.holdsSingleValue()) return false;
-    this.commit(false);
-    return true;
+    if (!this.isSingleSelect() || this.holdsSingleValue()) return;
+    // This happens when the dashboard config loads, so keep it quiet.
+    this.oldMode = DimensionFilterMode.Select;
+    this.commit();
   }
 
   private holdsSingleValue() {

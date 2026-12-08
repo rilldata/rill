@@ -382,10 +382,6 @@ export class DashboardStateSync {
     // Those methods need to replace the current URL while this does a direct navigation.
     if (this.updating) return;
     this.updating = true;
-    // A filter narrowed to what the dashboard config allows is not a change the viewer made, so it
-    // replaces the url instead of adding a history entry. The filter manager's "internal-change"
-    // updates this state synchronously, so the flag is still set here.
-    const replaceState = this.expressionFilterParamsTracker.isReplacing;
 
     const { data: validSpecData } = get(this.dataLoader.validSpecQuery);
     const exploreSpec = validSpecData?.explore ?? {};
@@ -429,7 +425,7 @@ export class DashboardStateSync {
     if (newUrl.search !== pageState.url.search) {
       try {
         // dashboard changed so we should update the url
-        await goto(newUrl, { replaceState });
+        await goto(newUrl);
       } catch {
         // A failed navigation leaves the url behind the state; the lock below must still be released.
       }

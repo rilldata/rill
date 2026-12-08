@@ -52,10 +52,6 @@ import {
   vi,
 } from "vitest";
 
-// `syncToUrl` navigates through SvelteKit, which a unit test does not boot.
-const goto = vi.hoisted(() => vi.fn());
-vi.mock("$app/navigation", () => ({ goto }));
-
 // ---------------------------------------------------------------------------
 // Test metrics views
 //
@@ -866,10 +862,9 @@ describe("single-select filters", () => {
     }
   });
 
-  it("drops an exclude and replaces the url's param when the config lands after the params", async () => {
+  it("drops an exclude when the config lands after the params", async () => {
     const yamlConfigProvider = new YAMLConfigProvider();
     const filterManager = createFilterManager(yamlConfigProvider);
-    cleanups.push(filterManager.storeSync.syncToUrl());
     filterManager.storeSync.setUrlParams(
       perMetricsViewParams({
         [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} NIN ('Google')`,
@@ -883,11 +878,11 @@ describe("single-select filters", () => {
     expect(exprOf(filterManager, AD_BIDS_METRICS_NAME)).toBeUndefined();
     // `stateChanged` writes the params in a microtask.
     await Promise.resolve();
-    expect(publisherParam(filterManager)).toBeNull();
-    expect(goto).toHaveBeenCalledOnce();
-    expect(goto).toHaveBeenLastCalledWith(expect.any(String), {
-      replaceState: true,
-    });
+    expect(
+      filterManager.storeSync.searchParams?.get(
+        `${ExploreStateURLParams.Filters}.${AD_BIDS_METRICS_NAME}`,
+      ),
+    ).toBeNull();
   });
 
   it("leaves the other dimensions multi-select", () => {
@@ -980,19 +975,17 @@ describe("single-select filters", () => {
     expect(yamlConfigProvider.isSingleSelectFilter("toString")).toBe(false);
   });
 
-  it("narrows the filter and replaces the url's param when the config lands after the params", async () => {
+  it("narrows the filter and writes the param when the config lands after the params", async () => {
     const yamlConfigProvider = new YAMLConfigProvider();
     const filterManager = createFilterManager(yamlConfigProvider);
-    cleanups.push(filterManager.storeSync.syncToUrl());
     filterManager.storeSync.setUrlParams(
       perMetricsViewParams({
         [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google','Facebook')`,
       }),
     );
     const notify = vi.fn();
-    cleanups.push(eventBus.on("notification", notify));
-    const filterChanged = vi.fn();
-    cleanups.push(filterManager.on("filter-changed", filterChanged));
+    const unsub = eventBus.on("notification", notify);
+    cleanups.push(unsub);
 
     yamlConfigProvider.update({
       singleSelectFilters: [AD_BIDS_PUBLISHER_DIMENSION],
@@ -1009,21 +1002,6 @@ describe("single-select filters", () => {
       ),
     ).toEqual(`${AD_BIDS_PUBLISHER_DIMENSION} IN ('Facebook')`);
     expect(notify).not.toHaveBeenCalled();
-    // The viewer didn't change the filter, so the url is replaced instead of adding a history entry.
-    expect(filterChanged).not.toHaveBeenCalled();
-    expect(goto).toHaveBeenCalledOnce();
-    expect(goto).toHaveBeenLastCalledWith(expect.stringContaining("Facebook"), {
-      replaceState: true,
-    });
-
-    // A change the viewer makes still adds one.
-    filterManager.dimensionFilterAction(AD_BIDS_PUBLISHER_DIMENSION, (dfm) =>
-      dfm.toggleValue("Yahoo", false),
-    );
-    await Promise.resolve();
-    expect(goto).toHaveBeenLastCalledWith(expect.stringContaining("Yahoo"), {
-      replaceState: false,
-    });
   });
 });
 

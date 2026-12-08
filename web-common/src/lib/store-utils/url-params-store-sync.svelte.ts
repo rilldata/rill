@@ -48,10 +48,6 @@ export class UrlParamsChangeTracker {
   public searchParams = $state<URLSearchParams | undefined>();
 
   private pendingParams: URLSearchParams | undefined = undefined;
-  // Whether every change waiting for the `stateChanged` microtask asked to replace the url. See `stateChanged`.
-  private pendingReplace: boolean | undefined = undefined;
-  // Whether the "internal-change" being emitted replaces the url. See `isReplacing`.
-  private replacing = false;
 
   private events = new EventEmitter<UrlParamsChangeTrackerEvents>();
   public readonly on = this.events.on.bind(
@@ -96,23 +92,9 @@ export class UrlParamsChangeTracker {
    * Called by internal store class when its state is directly changed like a user action.
    * Calls `applyFilterToParams` to get the actual url params in a new microtask so that changes are propagated.
    * Fires `change` event so that external sources like navigation can sync.
-   *
-   * `replace` marks a change the user didn't make, like narrowing a filter to what the dashboard config allows.
-   * `syncToUrl` replaces the url's history entry for it instead of pushing a new one.
-   * A user change in the same microtask makes a history entry, so it wins.
    */
-  public stateChanged({ replace = false }: { replace?: boolean } = {}) {
-    this.pendingReplace = (this.pendingReplace ?? true) && replace;
+  public stateChanged() {
     queueMicrotask(() => this.maybeNotifyStateChange());
-  }
-
-  /**
-   * Whether the "internal-change" being emitted replaces the url instead of adding a history entry.
-   * Listeners run synchronously, so one that navigates, itself or through a store it updates, reads it while it is set.
-   * `syncToUrl` does, and so does explore's `DashboardStateSync`.
-   */
-  public get isReplacing() {
-    return this.replacing;
   }
 
   /**
@@ -133,7 +115,7 @@ export class UrlParamsChangeTracker {
 
       let searchToApply = urlParamsToApply.toString();
       if (!searchToApply) searchToApply = emptySearchOverride;
-      void goto("?" + searchToApply, { replaceState: this.replacing });
+      void goto("?" + searchToApply);
     });
   }
 
@@ -167,21 +149,12 @@ export class UrlParamsChangeTracker {
   }
 
   private maybeNotifyStateChange() {
-    const replace = this.pendingReplace ?? false;
-    this.pendingReplace = undefined;
-
     const urlParams = new URLSearchParams();
     this.store.applyFilterToParams(urlParams);
 
     if (this.searchParams?.toString() === urlParams.toString()) return;
     this.searchParams = urlParams;
-    // The listeners run synchronously, so `syncToUrl` reads it while it is set.
-    this.replacing = replace;
-    try {
-      this.events.emit("internal-change", this.searchParams);
-    } finally {
-      this.replacing = false;
-    }
+    this.events.emit("internal-change", this.searchParams);
     this.events.emit("change", this.searchParams);
   }
 }
