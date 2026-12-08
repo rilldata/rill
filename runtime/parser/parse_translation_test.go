@@ -101,10 +101,14 @@ dimensions:
   display_name: '{{ t "publisher" }}'
   description: '{{ t "publisher_description" "The publisher" }} (raw)'
 - column: domain
+  description: 'Literal {{ braces }} without "t"'
 measures:
 - name: avg_bid_floor
   expression: AVG(bid_floor)
   display_name: '{{ t "avg_bid_floor" "Avg Bid Floor" }}'
+- name: bids
+  expression: COUNT(*)
+  display_name: '{{ t "bids" "{}" | mustFromJson | len }} bids'
 `,
 		// A metrics view without a version emits an explore that copies its display name and description.
 		`metrics/mv2.yaml`: `
@@ -135,7 +139,7 @@ display_name: '{{ t }}'
 		`explores/e3.yaml`: `
 type: explore
 metrics_view: mv1
-display_name: '{{ env "name" }}'
+display_name: '{{ env "name" | t }}'
 `,
 	})
 
@@ -161,7 +165,9 @@ display_name: '{{ env "name" }}'
 		"display_name": `{{ t "publisher" }}`,
 		"description":  `{{ t "publisher_description" "The publisher" }} (raw)`,
 	}, mv.Dimensions[0].TranslationTemplates)
+	// Values that don't call "t" are literal text, even if they contain "{{".
 	require.Equal(t, "Domain", mv.Dimensions[1].DisplayName)
+	require.Equal(t, `Literal {{ braces }} without "t"`, mv.Dimensions[1].Description)
 	require.Nil(t, mv.Dimensions[1].TranslationTemplates)
 	require.Equal(t, "Avg Bid Floor", mv.Measures[0].DisplayName)
 	require.Equal(t, map[string]string{"display_name": `{{ t "avg_bid_floor" "Avg Bid Floor" }}`}, mv.Measures[0].TranslationTemplates)
@@ -180,16 +186,17 @@ display_name: '{{ env "name" }}'
 	require.Equal(t, map[string]string{"display_name": `{{ t "c1" "Canvas" }}`}, c1.TranslationTemplates)
 
 	// Localizing re-resolves the templates with the messages, falling back to the defaults, or to the keys.
-	err = LocalizeSpec(mv, map[string]string{"mv_display_name": "Pujas", "publisher_description": "El editor"})
-	require.NoError(t, err)
+	// A field whose template fails with its message keeps its default.
+	require.Equal(t, "0 bids", mv.Measures[1].DisplayName)
+	LocalizeSpec(mv, map[string]string{"mv_display_name": "Pujas", "publisher_description": "El editor", "bids": "not json"})
 	require.Equal(t, "Pujas", mv.DisplayName)
 	require.Equal(t, "Not templated", mv.Description)
 	require.Equal(t, "publisher", mv.Dimensions[0].DisplayName)
 	require.Equal(t, "El editor (raw)", mv.Dimensions[0].Description)
 	require.Equal(t, "Domain", mv.Dimensions[1].DisplayName)
 	require.Equal(t, "Avg Bid Floor", mv.Measures[0].DisplayName)
+	require.Equal(t, "0 bids", mv.Measures[1].DisplayName)
 
-	err = LocalizeSpec(c1, map[string]string{"c1": "Lienzo"})
-	require.NoError(t, err)
+	LocalizeSpec(c1, map[string]string{"c1": "Lienzo"})
 	require.Equal(t, "Lienzo", c1.DisplayName)
 }

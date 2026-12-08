@@ -198,6 +198,10 @@ async function dispatchWrite(
       void invalidateComponentData(queryClient, event.name!.name!, failed);
       return;
 
+    case ResourceKind.Translation:
+      invalidateLocalizedResources(queryClient, instanceId);
+      return;
+
     default:
       return;
   }
@@ -237,8 +241,30 @@ function dispatchDelete(
       );
       return;
 
+    case ResourceKind.Translation:
+      invalidateLocalizedResources(queryClient, instanceId);
+      return;
+
     default:
       return;
+  }
+}
+
+/**
+ * The resource APIs localize display names and descriptions with the project's translations (see createLocaleInterceptor),
+ * but the runtime doesn't re-send resources when a translation changes, since their state is unchanged.
+ * So when a translation changes, refetch every cached resource to pick up the new messages.
+ */
+function invalidateLocalizedResources(
+  queryClient: QueryClient,
+  instanceId: string,
+): void {
+  for (const queryKey of [
+    getRuntimeServiceGetResourceQueryKey(instanceId),
+    getRuntimeServiceListResourcesQueryKey(instanceId),
+    getRuntimeServiceGetExploreQueryKey(instanceId),
+  ]) {
+    void queryClient.invalidateQueries({ queryKey });
   }
 }
 

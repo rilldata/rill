@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildTranslation,
-  isTemplated,
+  isTranslationTemplate,
   parseTranslation,
   resolveTranslationDefaults,
 } from "./translation-template";
@@ -55,16 +55,34 @@ describe("translation-template", () => {
     ).toBe("Revenue (usd)");
   });
 
-  it("can't resolve other templating", () => {
-    expect(resolveTranslationDefaults(`{{ upper "rev" }}`)).toBeUndefined();
+  it("can't resolve other templating alongside t calls", () => {
+    expect(
+      resolveTranslationDefaults(`{{ upper (t "rev" "Revenue") }}`),
+    ).toBeUndefined();
     expect(
       resolveTranslationDefaults(`{{ t "rev" "Revenue" }} {{ now }}`),
     ).toBeUndefined();
   });
 
-  it("detects templating", () => {
-    expect(isTemplated(`{{ t "a" }}`)).toBe(true);
-    expect(isTemplated("Avg Bid")).toBe(false);
-    expect(isTemplated(undefined)).toBe(false);
+  it("detects templates that call t", () => {
+    expect(isTranslationTemplate(`{{ t "a" }}`)).toBe(true);
+    expect(isTranslationTemplate(`{{t "a"}}`)).toBe(true);
+    expect(isTranslationTemplate(`{{- t "a" -}}`)).toBe(true);
+    expect(isTranslationTemplate(`{{ upper (t "a") }}`)).toBe(true);
+    expect(isTranslationTemplate(`{{ "a" | t }}`)).toBe(true);
+    expect(isTranslationTemplate("Avg Bid")).toBe(false);
+    expect(isTranslationTemplate(undefined)).toBe(false);
+  });
+
+  it("treats values with braces that don't call t as literal text", () => {
+    for (const value of [
+      "Computed as {{ revenue }} / {{ users }}",
+      `{{ upper "rev" }}`,
+      "{{ .t }}",
+      "{{ total }}",
+    ]) {
+      expect(isTranslationTemplate(value)).toBe(false);
+      expect(resolveTranslationDefaults(value)).toBe(value);
+    }
   });
 });

@@ -508,6 +508,8 @@ display_name: '{{ t "bids_explore" "Bids Explore" }}'
 		{"es", []string{"Pujas", "País", "Precio mínimo medio"}},
 		// A regional locale falls back to the base language for keys it doesn't have.
 		{"pt-BR", []string{"Lances (BR)", "País (pt)", "Avg Bid Floor"}},
+		// A locale with more subtags falls back through each of its prefixes.
+		{"pt-BR-x1", []string{"Lances (BR)", "País (pt)", "Avg Bid Floor"}},
 	}
 	for _, tc := range tt {
 		t.Run(tc.locale, func(t *testing.T) {

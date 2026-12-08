@@ -109,10 +109,11 @@ func (t *GetMetricsView) Handler(ctx context.Context, args *GetMetricsViewArgs) 
 		return nil, fmt.Errorf("resource not found")
 	}
 
-	r, err = t.Runtime.LocalizeResource(ctx, session.InstanceID(), LocaleFromContext(ctx), r)
+	messages, err := t.Runtime.TranslationMessages(ctx, session.InstanceID(), LocaleFromContext(ctx))
 	if err != nil {
 		return nil, err
 	}
+	r = runtime.LocalizeResource(r, messages)
 
 	spec := r.GetMetricsView().State.ValidSpec
 	if spec == nil {

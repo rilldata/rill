@@ -3,7 +3,6 @@ package runtime
 import (
 	"context"
 	"errors"
-	"fmt"
 	"maps"
 	"strings"
 
@@ -13,77 +12,104 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// LocalizeResource localizes the translatable fields of a metrics view, explore or canvas,
-// such as display names and descriptions, using the project's translation for the locale (see parser.LocalizeSpec).
-// It returns the resource as is if the locale is empty or the project has no translation for it,
-// in which case the fields hold the defaults from their templates.
-// The input resource is not modified in-place.
+// TranslationMessages returns the messages of the project's translations for a locale, or nil if the locale is empty or the project has none.
+// See MergeTranslationMessages for how translations for less specific locales are used as fallbacks.
 //
-// Callers should apply it after ApplySecurityPolicy, so it only localizes fields the caller can access.
-func (r *Runtime) LocalizeResource(ctx context.Context, instanceID, locale string, res *runtimev1.Resource) (*runtimev1.Resource, error) {
-	if locale == "" {
-		return res, nil
-	}
-	switch res.Resource.(type) {
-	case *runtimev1.Resource_MetricsView, *runtimev1.Resource_Explore, *runtimev1.Resource_Canvas:
-	default:
-		return res, nil
-	}
-
-	messages, err := r.translationMessages(ctx, instanceID, locale)
+// Callers that localize several resources should look up the messages once and pass them to LocalizeResource for each resource.
+func (r *Runtime) TranslationMessages(ctx context.Context, instanceID, locale string) (map[string]string, error) {
+	specs, err := r.TranslationSpecs(ctx, instanceID, locale)
 	if err != nil {
 		return nil, err
 	}
-	if messages == nil {
-		return res, nil
-	}
-
-	res = proto.Clone(res).(*runtimev1.Resource)
-	var specs []any
-	switch rr := res.Resource.(type) {
-	case *runtimev1.Resource_MetricsView:
-		specs = []any{rr.MetricsView.Spec, rr.MetricsView.State.GetValidSpec()}
-	case *runtimev1.Resource_Explore:
-		specs = []any{rr.Explore.Spec, rr.Explore.State.GetValidSpec()}
-	case *runtimev1.Resource_Canvas:
-		specs = []any{rr.Canvas.Spec, rr.Canvas.State.GetValidSpec()}
-	}
-	for _, spec := range specs {
-		err := parser.LocalizeSpec(spec, messages)
-		if err != nil {
-			return nil, fmt.Errorf("failed to localize %s %q: %w", res.Meta.Name.Kind, res.Meta.Name.Name, err)
-		}
-	}
-	return res, nil
+	return MergeTranslationMessages(locale, specs), nil
 }
 
-// translationMessages returns the messages of the project's translation for a locale, or nil if the project has none.
-// For a regional locale such as "pt-BR", it falls back to the messages of the base language ("pt") for keys the regional translation doesn't have.
-func (r *Runtime) translationMessages(ctx context.Context, instanceID, locale string) (map[string]string, error) {
+// TranslationSpecs returns the specs of the project's translations that apply to a locale (see TranslationLocales), keyed by their lowercased locale.
+func (r *Runtime) TranslationSpecs(ctx context.Context, instanceID, locale string) (map[string]*runtimev1.TranslationSpec, error) {
+	if locale == "" {
+		return nil, nil
+	}
+
 	ctrl, err := r.Controller(ctx, instanceID)
 	if err != nil {
 		return nil, err
 	}
 
-	// Look up the base language first, so the regional translation's messages take precedence when merged.
-	names := []string{locale}
-	if base, _, ok := strings.Cut(locale, "-"); ok {
-		names = []string{base, locale}
-	}
-
-	var messages map[string]string
-	for _, name := range names {
-		res, err := ctrl.Get(ctx, &runtimev1.ResourceName{Kind: ResourceKindTranslation, Name: name}, false)
+	specs := make(map[string]*runtimev1.TranslationSpec)
+	for _, l := range TranslationLocales(locale) {
+		res, err := ctrl.Get(ctx, &runtimev1.ResourceName{Kind: ResourceKindTranslation, Name: l}, false)
 		if err != nil {
 			if errors.Is(err, drivers.ErrResourceNotFound) {
 				continue
 			}
 			return nil, err
 		}
+		specs[strings.ToLower(l)] = res.GetTranslation().Spec
+	}
+	return specs, nil
+}
+
+// TranslationLocales returns the locales whose translations apply to a locale, from least to most specific.
+// For example, for "zh-Hant-TW" it returns "zh", "zh-Hant" and "zh-Hant-TW".
+func TranslationLocales(locale string) []string {
+	if locale == "" {
+		return nil
+	}
+	var res []string
+	for i, c := range locale {
+		if c == '-' {
+			res = append(res, locale[:i])
+		}
+	}
+	return append(res, locale)
+}
+
+// MergeTranslationMessages merges the messages of the translations that apply to a locale (see TranslationLocales).
+// The specs are keyed by their lowercased locale, as returned by TranslationSpecs.
+// Messages from more specific translations take precedence, so a regional translation such as "pt-BR" only needs the keys that differ from "pt".
+// It returns nil if none of the specs apply to the locale.
+func MergeTranslationMessages(locale string, specs map[string]*runtimev1.TranslationSpec) map[string]string {
+	var messages map[string]string
+	for _, l := range TranslationLocales(locale) {
+		spec, ok := specs[strings.ToLower(l)]
+		if !ok || spec == nil {
+			continue
+		}
 		if messages == nil {
 			messages = make(map[string]string)
 		}
-		maps.Copy(messages, res.GetTranslation().Spec.Messages)
+		maps.Copy(messages, spec.Messages)
 	}
-	return messages, nil
+	return messages
+}
+
+// LocalizeResource localizes the translatable fields of a metrics view, explore or canvas,
+// such as display names and descriptions, using translation messages from TranslationMessages (see parser.LocalizeSpec).
+// It returns the resource as is if the messages are nil, in which case the fields hold the defaults from their templates.
+// The input resource is not modified in-place.
+//
+// Callers should apply it after ApplySecurityPolicy, so it only localizes fields the caller can access.
+func LocalizeResource(res *runtimev1.Resource, messages map[string]string) *runtimev1.Resource {
+	if messages == nil {
+		return res
+	}
+	switch res.Resource.(type) {
+	case *runtimev1.Resource_MetricsView, *runtimev1.Resource_Explore, *runtimev1.Resource_Canvas:
+	default:
+		return res
+	}
+
+	res = proto.Clone(res).(*runtimev1.Resource)
+	switch rr := res.Resource.(type) {
+	case *runtimev1.Resource_MetricsView:
+		parser.LocalizeSpec(rr.MetricsView.Spec, messages)
+		parser.LocalizeSpec(rr.MetricsView.State.GetValidSpec(), messages)
+	case *runtimev1.Resource_Explore:
+		parser.LocalizeSpec(rr.Explore.Spec, messages)
+		parser.LocalizeSpec(rr.Explore.State.GetValidSpec(), messages)
+	case *runtimev1.Resource_Canvas:
+		parser.LocalizeSpec(rr.Canvas.Spec, messages)
+		parser.LocalizeSpec(rr.Canvas.State.GetValidSpec(), messages)
+	}
+	return res
 }

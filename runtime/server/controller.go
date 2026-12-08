@@ -109,11 +109,12 @@ func (s *Server) ListResources(ctx context.Context, req *runtimev1.ListResources
 	}
 
 	// Localize only the returned page, after security has been applied
+	messages, err := s.runtime.TranslationMessages(ctx, req.InstanceId, req.Locale)
+	if err != nil {
+		return nil, err
+	}
 	for i, r := range page {
-		page[i], err = s.runtime.LocalizeResource(ctx, req.InstanceId, req.Locale, r)
-		if err != nil {
-			return nil, err
-		}
+		page[i] = runtime.LocalizeResource(r, messages)
 	}
 
 	return &runtimev1.ListResourcesResponse{
@@ -141,6 +142,14 @@ func (s *Server) WatchResources(req *runtimev1.WatchResourcesRequest, ss runtime
 		return err
 	}
 
+	// The subscriber callback must not call the controller, so the stream keeps the translations for the locale up to date from the events.
+	// It looks them up before the replay, so the replayed resources are localized with them too.
+	translations, err := s.runtime.TranslationSpecs(ss.Context(), req.InstanceId, req.Locale)
+	if err != nil {
+		return err
+	}
+	messages := runtime.MergeTranslationMessages(req.Locale, translations)
+
 	if req.Replay {
 		rs, err := ctrl.List(ss.Context(), req.Kind, "", false)
 		if err != nil {
@@ -155,10 +164,7 @@ func (s *Server) WatchResources(req *runtimev1.WatchResourcesRequest, ss runtime
 			if !access {
 				continue
 			}
-			r, err = s.runtime.LocalizeResource(ss.Context(), req.InstanceId, req.Locale, r)
-			if err != nil {
-				return err
-			}
+			r = runtime.LocalizeResource(r, messages)
 
 			err = ss.Send(&runtimev1.WatchResourcesResponse{
 				Event:    runtimev1.ResourceEvent_RESOURCE_EVENT_WRITE,
@@ -171,6 +177,20 @@ func (s *Server) WatchResources(req *runtimev1.WatchResourcesRequest, ss runtime
 	}
 
 	return ctrl.Subscribe(ss.Context(), func(e runtimev1.ResourceEvent, n *runtimev1.ResourceName, r *runtimev1.Resource) {
+		// Keep the translations up to date; the callback is never invoked concurrently, so no lock is needed.
+		// Resources that are already localized are not re-sent when a translation changes; clients should refetch them on translation events.
+		if n.Kind == runtime.ResourceKindTranslation && slices.ContainsFunc(runtime.TranslationLocales(req.Locale), func(l string) bool { return strings.EqualFold(l, n.Name) }) {
+			if translations == nil {
+				translations = make(map[string]*runtimev1.TranslationSpec)
+			}
+			if e == runtimev1.ResourceEvent_RESOURCE_EVENT_DELETE || r == nil {
+				delete(translations, strings.ToLower(n.Name))
+			} else {
+				translations[strings.ToLower(n.Name)] = r.GetTranslation().Spec
+			}
+			messages = runtime.MergeTranslationMessages(req.Locale, translations)
+		}
+
 		if r != nil { // r is nil for deletion events
 			var access bool
 			var err error
@@ -182,11 +202,7 @@ func (s *Server) WatchResources(req *runtimev1.WatchResourcesRequest, ss runtime
 			if !access {
 				return
 			}
-			r, err = s.runtime.LocalizeResource(ss.Context(), req.InstanceId, req.Locale, r)
-			if err != nil {
-				s.logger.Info("failed to localize resource", zap.String("name", n.Name), zap.Error(err))
-				return
-			}
+			r = runtime.LocalizeResource(r, messages)
 		}
 
 		err = ss.Send(&runtimev1.WatchResourcesResponse{
@@ -241,10 +257,11 @@ func (s *Server) GetResource(ctx context.Context, req *runtimev1.GetResourceRequ
 		}
 	}
 
-	r, err = s.runtime.LocalizeResource(ctx, req.InstanceId, req.Locale, r)
+	messages, err := s.runtime.TranslationMessages(ctx, req.InstanceId, req.Locale)
 	if err != nil {
 		return nil, err
 	}
+	r = runtime.LocalizeResource(r, messages)
 
 	return &runtimev1.GetResourceResponse{Resource: r}, nil
 }
@@ -282,10 +299,11 @@ func (s *Server) GetExplore(ctx context.Context, req *runtimev1.GetExploreReques
 		return nil, ErrForbidden
 	}
 
-	e, err = s.runtime.LocalizeResource(ctx, req.InstanceId, req.Locale, e)
+	messages, err := s.runtime.TranslationMessages(ctx, req.InstanceId, req.Locale)
 	if err != nil {
 		return nil, err
 	}
+	e = runtime.LocalizeResource(e, messages)
 
 	validSpec := e.GetExplore().State.ValidSpec
 	if validSpec == nil {
@@ -311,10 +329,7 @@ func (s *Server) GetExplore(ctx context.Context, req *runtimev1.GetExploreReques
 		return nil, ErrForbidden
 	}
 
-	m, err = s.runtime.LocalizeResource(ctx, req.InstanceId, req.Locale, m)
-	if err != nil {
-		return nil, err
-	}
+	m = runtime.LocalizeResource(m, messages)
 
 	return &runtimev1.GetExploreResponse{
 		Explore:     e,

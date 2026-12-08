@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"strings"
 	"text/template"
+	"text/template/parse"
 
+	"github.com/Masterminds/sprig/v3"
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 )
 
@@ -15,7 +17,8 @@ import (
 //
 // The "t" function takes a message key and an optional default.
 // It returns the message for the key in the request's locale, falling back to the default, or to the key if there is no default.
-// Apart from "t", translatable fields support the Sprig functions, but not the resource or environment functions of other templates.
+// A field is a template only if it calls "t"; other values, including ones with "{{", are literal text.
+// Apart from "t", translatable fields support the deterministic Sprig functions, but not the resource or environment functions of other templates.
 //
 // The parser resolves the templates with their defaults, so the specs are usable as is by every consumer,
 // and keeps the unresolved templates in the specs' translation_templates, keyed by field name.
@@ -34,63 +37,120 @@ const (
 // The description may be nil for specs without a translatable description.
 func resolveTranslationTemplates(displayName, description *string) (map[string]string, error) {
 	var templates map[string]string
-	for field, val := range map[string]*string{translatableFieldDisplayName: displayName, translatableFieldDescription: description} {
-		if val == nil || !strings.Contains(*val, "{{") {
+	fields := []struct {
+		name string
+		val  *string
+	}{
+		{translatableFieldDisplayName, displayName},
+		{translatableFieldDescription, description},
+	}
+	for _, f := range fields {
+		if f.val == nil || !isTranslationTemplate(*f.val) {
 			continue
 		}
-		resolved, err := resolveTranslationTemplate(*val, nil)
+		resolved, err := resolveTranslationTemplate(*f.val, nil)
 		if err != nil {
-			return nil, fmt.Errorf("invalid template in %q: %w", field, err)
+			return nil, fmt.Errorf("invalid template in %q: %w", f.name, err)
 		}
 		if templates == nil {
 			templates = make(map[string]string)
 		}
-		templates[field] = *val
-		*val = resolved
+		templates[f.name] = *f.val
+		*f.val = resolved
 	}
 	return templates, nil
 }
 
+// isTranslationTemplate returns true if a translatable field's value is a template that calls the "t" function.
+// Other values, including ones with "{{" that don't call "t", are literal text,
+// which keeps display names and descriptions written before translations were supported working as is.
+func isTranslationTemplate(val string) bool {
+	if !strings.Contains(val, "{{") {
+		return false
+	}
+	tree := parse.New("")
+	tree.Mode = parse.SkipFuncCheck
+	_, err := tree.Parse(val, "", "", make(map[string]*parse.Tree))
+	if err != nil {
+		return false
+	}
+	return callsTranslationFunc(tree.Root)
+}
+
+// callsTranslationFunc returns true if the template node or any of its children reference the "t" function.
+func callsTranslationFunc(node parse.Node) bool {
+	switch n := node.(type) {
+	case *parse.IdentifierNode:
+		return n.Ident == "t"
+	case *parse.ListNode:
+		if n == nil {
+			return false
+		}
+		for _, c := range n.Nodes {
+			if callsTranslationFunc(c) {
+				return true
+			}
+		}
+	case *parse.ActionNode:
+		return callsTranslationFunc(n.Pipe)
+	case *parse.PipeNode:
+		if n == nil {
+			return false
+		}
+		for _, c := range n.Cmds {
+			if callsTranslationFunc(c) {
+				return true
+			}
+		}
+	case *parse.CommandNode:
+		for _, c := range n.Args {
+			if callsTranslationFunc(c) {
+				return true
+			}
+		}
+	case *parse.IfNode:
+		return callsTranslationFunc(n.Pipe) || callsTranslationFunc(n.List) || callsTranslationFunc(n.ElseList)
+	case *parse.RangeNode:
+		return callsTranslationFunc(n.Pipe) || callsTranslationFunc(n.List) || callsTranslationFunc(n.ElseList)
+	case *parse.WithNode:
+		return callsTranslationFunc(n.Pipe) || callsTranslationFunc(n.List) || callsTranslationFunc(n.ElseList)
+	}
+	return false
+}
+
 // LocalizeSpec re-resolves the translation templates in a metrics view, explore or canvas spec using the provided messages, in-place.
 // Other specs are left as is.
-func LocalizeSpec(spec any, messages map[string]string) error {
+// A field whose template fails to resolve with the messages keeps its default,
+// so a bad message only affects the field that uses it.
+func LocalizeSpec(spec any, messages map[string]string) {
 	switch spec := spec.(type) {
 	case *runtimev1.MetricsViewSpec:
 		if spec == nil {
-			return nil
+			return
 		}
-		err := localizeFields(spec.TranslationTemplates, messages, &spec.DisplayName, &spec.Description)
-		if err != nil {
-			return err
-		}
+		localizeFields(spec.TranslationTemplates, messages, &spec.DisplayName, &spec.Description)
 		for _, d := range spec.Dimensions {
-			err := localizeFields(d.TranslationTemplates, messages, &d.DisplayName, &d.Description)
-			if err != nil {
-				return fmt.Errorf("dimension %q: %w", d.Name, err)
-			}
+			localizeFields(d.TranslationTemplates, messages, &d.DisplayName, &d.Description)
 		}
 		for _, m := range spec.Measures {
-			err := localizeFields(m.TranslationTemplates, messages, &m.DisplayName, &m.Description)
-			if err != nil {
-				return fmt.Errorf("measure %q: %w", m.Name, err)
-			}
+			localizeFields(m.TranslationTemplates, messages, &m.DisplayName, &m.Description)
 		}
 	case *runtimev1.ExploreSpec:
 		if spec == nil {
-			return nil
+			return
 		}
-		return localizeFields(spec.TranslationTemplates, messages, &spec.DisplayName, &spec.Description)
+		localizeFields(spec.TranslationTemplates, messages, &spec.DisplayName, &spec.Description)
 	case *runtimev1.CanvasSpec:
 		if spec == nil {
-			return nil
+			return
 		}
-		return localizeFields(spec.TranslationTemplates, messages, &spec.DisplayName, nil)
+		localizeFields(spec.TranslationTemplates, messages, &spec.DisplayName, nil)
 	}
-	return nil
 }
 
 // localizeFields re-resolves the templates of the provided translatable fields using the provided messages.
-func localizeFields(templates, messages map[string]string, displayName, description *string) error {
+// Fields whose template fails to resolve keep their current value.
+func localizeFields(templates, messages map[string]string, displayName, description *string) {
 	for field, tmpl := range templates {
 		var dst *string
 		switch field {
@@ -104,16 +164,15 @@ func localizeFields(templates, messages map[string]string, displayName, descript
 		}
 		resolved, err := resolveTranslationTemplate(tmpl, messages)
 		if err != nil {
-			return fmt.Errorf("failed to localize %q: %w", field, err)
+			continue
 		}
 		*dst = resolved
 	}
-	return nil
 }
 
 // resolveTranslationTemplate resolves a template in a translatable field using the provided messages.
 func resolveTranslationTemplate(tmpl string, messages map[string]string) (string, error) {
-	funcMap := newFuncMap("", nil)
+	funcMap := translationFuncMap()
 	funcMap["t"] = func(key string, def ...string) (string, error) {
 		if key == "" {
 			return "", errors.New(`"t" requires a message key`)
@@ -140,4 +199,21 @@ func resolveTranslationTemplate(tmpl string, messages map[string]string) (string
 		return "", err
 	}
 	return res.String(), nil
+}
+
+// translationFuncMap returns the functions available in translatable fields apart from "t":
+// the Sprig functions, without the ones that depend on the host, environment, state, time or randomness,
+// since templates are resolved with their defaults once at parse time.
+func translationFuncMap() template.FuncMap {
+	funcMap := sprig.TxtFuncMap()
+	for _, name := range []string{
+		"env", "expandenv",
+		"now", "ago",
+		"randAlpha", "randAlphaNum", "randAscii", "randNumeric", "randInt", "randBytes",
+		"uuidv4", "genPrivateKey", "genCA", "genCAWithKey", "genSelfSignedCert", "genSelfSignedCertWithKey", "genSignedCert", "genSignedCertWithKey",
+		"getHostByName", "shuffle",
+	} {
+		delete(funcMap, name)
+	}
+	return funcMap
 }

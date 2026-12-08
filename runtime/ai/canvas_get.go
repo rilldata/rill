@@ -73,11 +73,11 @@ func (t *GetCanvas) Handler(ctx context.Context, args *GetCanvasArgs) (*GetCanva
 	if resolvedCanvas == nil || resolvedCanvas.Canvas == nil {
 		return nil, fmt.Errorf("canvas %q not found", args.Canvas)
 	}
-	locale := LocaleFromContext(ctx)
-	canvas, err := t.Runtime.LocalizeResource(ctx, session.InstanceID(), locale, resolvedCanvas.Canvas)
+	messages, err := t.Runtime.TranslationMessages(ctx, session.InstanceID(), LocaleFromContext(ctx))
 	if err != nil {
 		return nil, err
 	}
+	canvas := runtime.LocalizeResource(resolvedCanvas.Canvas, messages)
 	canvasSpec := canvas.GetCanvas().State.ValidSpec
 	if canvasSpec == nil {
 		return nil, fmt.Errorf("canvas %q is not valid", args.Canvas)
@@ -96,11 +96,7 @@ func (t *GetCanvas) Handler(ctx context.Context, args *GetCanvasArgs) (*GetCanva
 	}
 
 	for name, res := range resolvedCanvas.ReferencedMetricsViews {
-		res, err := t.Runtime.LocalizeResource(ctx, session.InstanceID(), locale, res)
-		if err != nil {
-			return nil, err
-		}
-		metricsView := res.GetMetricsView()
+		metricsView := runtime.LocalizeResource(res, messages).GetMetricsView()
 		if metricsView == nil || metricsView.State.ValidSpec == nil {
 			continue
 		}

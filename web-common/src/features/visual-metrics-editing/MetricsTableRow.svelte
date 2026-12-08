@@ -5,7 +5,7 @@
   import Checkbox from "./Checkbox.svelte";
   import { YAMLDimension, YAMLMeasure, ROW_HEIGHT } from "./lib";
   import { Languages } from "lucide-svelte";
-  import { defaultText, isTemplated } from "./translation-template";
+  import { defaultText, isTranslationTemplate } from "./translation-template";
 
   export let item: YAMLDimension | YAMLMeasure;
   export let i: number;
@@ -47,7 +47,8 @@
   $: display_name = defaultText(item.display_name);
   $: description = defaultText(item.description);
   $: translated =
-    isTemplated(item.display_name) || isTemplated(item.description);
+    isTranslationTemplate(item.display_name) ||
+    isTranslationTemplate(item.description);
 
   $: id = name || display_name || "";
 

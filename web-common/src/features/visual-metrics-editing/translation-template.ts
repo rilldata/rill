@@ -14,14 +14,21 @@ const T_CALL = String.raw`\{\{\s*t\s+(${STRING_LITERAL})(?:\s+(${STRING_LITERAL}
 const T_CALL_GLOBAL_REGEX = new RegExp(T_CALL, "g");
 const SINGLE_T_CALL_REGEX = new RegExp(`^\\s*${T_CALL}\\s*$`);
 
+// An action that references the "t" function anywhere, such as `{{ t "key" }}` or `{{ upper (t "key") }}`.
+// It approximates the runtime's check, which parses the template (see isTranslationTemplate in runtime/parser/template_translations.go).
+const T_REFERENCE_REGEX = /\{\{-?\s*(?:[^}]*?[\s(|])?t(?=[\s)]|-?\}\})/;
+
 export type Translation = {
   key: string;
   defaultValue?: string;
 };
 
-/** Whether a field's raw value uses templating, and so may be translated. */
-export function isTemplated(value: string | undefined): boolean {
-  return !!value?.includes("{{");
+/**
+ * Whether a field's raw value is a template that calls `t`, and so may be translated.
+ * Other values, including ones with "{{" that don't call `t`, are literal text.
+ */
+export function isTranslationTemplate(value: string | undefined): boolean {
+  return !!value && T_REFERENCE_REGEX.test(value);
 }
 
 /**
@@ -47,11 +54,11 @@ export function buildTranslation({ key, defaultValue }: Translation): string {
 
 /**
  * Resolves the `t` calls in a raw value with their defaults, which is what viewers without a translation for their locale see.
- * Returns the value as is if it doesn't use templating,
+ * Returns the value as is if it doesn't call `t`,
  * or undefined if it uses templating beyond `t` calls with string literal arguments.
  */
 export function resolveTranslationDefaults(value: string): string | undefined {
-  if (!isTemplated(value)) return value;
+  if (!isTranslationTemplate(value)) return value;
   let unresolvable = false;
   const resolved = value.replace(
     T_CALL_GLOBAL_REGEX,
@@ -61,7 +68,7 @@ export function resolveTranslationDefaults(value: string): string | undefined {
       return res ?? "";
     },
   );
-  if (unresolvable || isTemplated(resolved)) return undefined;
+  if (unresolvable || resolved.includes("{{")) return undefined;
   return resolved;
 }
 
