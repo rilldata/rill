@@ -40,14 +40,6 @@
   let totalColumn = $derived(
     !totalColumnUnavailable && showTotalsColumn ? "on" : "off",
   );
-  let summary = $derived(
-    [
-      totalRow !== "off" && m.dashboard_totals_summary_row(),
-      totalColumn === "on" && m.dashboard_totals_summary_column(),
-    ]
-      .filter(Boolean)
-      .join(", ") || m.dashboard_totals_off(),
-  );
 
   const totalRowOptions: { value: TotalRow; label: string }[] = [
     { value: "off", label: m.dashboard_totals_off() },
@@ -82,7 +74,6 @@
       <Button {...props} type="toolbar" label={m.dashboard_totals()}>
         <Sigma size="14px" />
         <span class="toolbar-label">{m.dashboard_totals()}</span>
-        <span class="totals-summary text-fg-muted">{summary}</span>
         <CaretDownIcon
           className="transition-transform {open && '-rotate-180'}"
           size="10px"

@@ -50,7 +50,7 @@ Pivots can be split by time, measures, and dimensions. You can drag and drop any
 
 Click a time or measure pill in **Rows** or **Columns** to change it. A time pill sets its grain, and in **Columns** the order of the time columns. A measure pill sets its conditional formatting, and in **Pivot** mode moves all measures to the other zone. Drag a pill to move or reorder it, and select its **×** to remove it.
 
-Settings for the whole table are in the toolbar above it: **Pivot** or **Flat**, **Expand**, **Totals**, **Fit to width** and **Export**.
+Settings for the whole table are in the toolbar above it: **Pivot** or **Flat**, **Expand**, **Totals**, **Fit** and **Export**.
 
 ### Measures on rows
 
@@ -64,7 +64,7 @@ Shared links keep the layout: measure names in the `rows` URL parameter place th
 
 As new dimensions are added to the table, the comparison will be aggregated by default and can be expanded as you navigate the table. Pivot tables can then be scrolled through to quickly navigate the row/column combinations. If a given split does not have any valid data, ```no data``` will be displayed in the cell. Select the window button on the top left of the pivot table to expand the view to full screen.
 
-To open nested rows without expanding each one, select **Expand** above the pivot table, then **Expand all** to open every row dimension, or a row dimension under **Expand to** to open down to it. Each opened row lists as many values as the **Row limit per level** in the same menu (5 when it is All), followed by **Show more** for the rest; values that **Show more** adds start collapsed. Rows open in the order the table shows them, up to 2,000 rows (measure rows included when measures are on rows); open the rest by hand. You can still expand or collapse rows by hand on top of the level you picked; the button then reads **Expand: custom**. **Collapse all** closes every row.
+To open nested rows without expanding each one, select **Expand** above the pivot table, then **Expand all** to open every row dimension, or a row dimension under **Expand to level** to open down to it. Expand reaches the first 10 row dimensions; open deeper ones by hand. Each opened row lists as many values as **Rows** in the same menu (5 when it is All), followed by **Show more** for the rest; values that **Show more** adds start collapsed. Rows open in the order the table shows them, up to 2,000 rows (measure rows included when measures are on rows); open the rest by hand. You can still expand or collapse rows by hand on top of the level you picked; the button then reads **Expand: custom**. **Collapse all** closes every row.
 
 ### Totals
 

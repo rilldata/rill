@@ -2,18 +2,16 @@
   import Button from "@rilldata/web-common/components/button/Button.svelte";
   import * as DropdownMenu from "@rilldata/web-common/components/dropdown-menu";
   import CaretDownIcon from "@rilldata/web-common/components/icons/CaretDownIcon.svelte";
+  import ChevronRight from "@rilldata/web-common/components/icons/ChevronRight.svelte";
   import Tooltip from "@rilldata/web-common/components/tooltip/Tooltip.svelte";
   import TooltipContent from "@rilldata/web-common/components/tooltip/TooltipContent.svelte";
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
   import { DropdownMenu as DropdownMenuPrimitive } from "bits-ui";
-  import { ListTree } from "lucide-svelte";
-  import type { ExpandedState, SortingState } from "tanstack-table-8-svelte-5";
-  import {
-    PIVOT_ROW_HEADER_KEY,
-    PIVOT_ROW_LIMIT_OPTIONS,
-  } from "./pivot-constants";
-  import PivotMenuSegments from "./PivotMenuSegments.svelte";
-  import { PivotChipType, type PivotChipData } from "./types";
+  import { Check, ListTree } from "lucide-svelte";
+  import type { ExpandedState } from "tanstack-table-8-svelte-5";
+  import { PIVOT_ROW_LIMIT_OPTIONS } from "./pivot-constants";
+  import { getDeepestExpandLevel } from "./pivot-expand-level";
+  import type { PivotChipData } from "./types";
 
   // How far the row dimensions open, and how many rows each level lists.
   let {
@@ -21,8 +19,6 @@
     expandLevel,
     expanded,
     rowLimit,
-    sorting,
-    hasMeasures,
     setExpandLevel,
     setRowLimit,
   }: {
@@ -32,40 +28,47 @@
     // Rows toggled by hand against the level.
     expanded: ExpandedState;
     rowLimit: number | undefined;
-    sorting: SortingState;
-    hasMeasures: boolean;
     setExpandLevel: (level: number) => void;
     setRowLimit: (limit: number | undefined) => void;
   } = $props();
 
   let open = $state(false);
+  let limitOpen = $state(false);
+  let limitTrigger = $state<HTMLElement | null>(null);
+  let limitBox = $state<HTMLElement | null>(null);
+  let limitList = $state<HTMLElement | null>(null);
   // Rows of the last dimension have nothing to open, so a level kept from a
-  // deeper pivot stops at the last one.
-  let deepest = $derived(Math.max(rows.length - 1, 0));
+  // deeper pivot stops at the last one; past MAX_EXPAND_LEVELS, rows open by hand.
+  let deepest = $derived(getDeepestExpandLevel(rows.length));
   let level = $derived(Math.min(expandLevel, deepest));
   // Rows opened or closed by hand leave no level fully in effect.
   let custom = $derived(
     expanded === true || Object.keys(expanded ?? {}).length > 0,
   );
+  // The level the tree shows as open: hand toggles keep the level's,
+  // except when every row is open by hand.
+  let openLevel = $derived(expanded === true ? Infinity : level);
 
+  // A level shows as its place in the tree: dimension names can be long.
   let label = $derived(
     custom
       ? m.dashboard_expand_custom()
       : level > 0
-        ? m.dashboard_expanded_to({ dimension: rows[level].title })
+        ? m.dashboard_expanded_levels({ count: level + 1 })
         : m.dashboard_expand_levels(),
   );
   let limitLabel = $derived(
-    rowLimit === undefined || !rows.length
+    rowLimit === undefined
       ? undefined
-      : listsTopRows(rows[0])
-        ? m.dashboard_row_limit_top_n({ count: rowLimit })
-        : m.dashboard_row_limit_first_n({ count: rowLimit }),
+      : m.dashboard_row_limit_n({ count: rowLimit }),
   );
 
   // Drawn as links, like Show all and Hide all in the explore field pickers.
   const linkClass =
     "cursor-pointer select-none rounded-sm text-xs font-medium text-theme-500 outline-none hover:text-theme-600 hover:underline data-[highlighted]:text-theme-600 data-[highlighted]:underline data-[disabled]:cursor-default data-[disabled]:text-fg-muted data-[disabled]:no-underline";
+
+  // Each level sits further in by the indent of nested rows in the table.
+  const TREE_INDENT = 14;
 
   const rowLimitOptions = [
     ...PIVOT_ROW_LIMIT_OPTIONS.map((limit) => ({
@@ -74,20 +77,16 @@
     })),
     { value: "all", label: m.dashboard_all() },
   ];
+  let limitValue = $derived(rowLimit === undefined ? "all" : String(rowLimit));
 
-  // Whether the rows of the dimension are the largest ones.
-  // Unsorted, nested rows are ordered by the first measure, largest first,
-  // except time, which runs oldest first.
-  function listsTopRows(dimension: PivotChipData) {
-    const sort = sorting[0];
-    if (!sort) return hasMeasures && dimension.type !== PivotChipType.Time;
-    // The row header column sorts by name; with measures on rows it has its own id.
-    const header = rows[0];
-    const sortsByHeader =
-      sort.id === PIVOT_ROW_HEADER_KEY ||
-      sort.id === header?.id ||
-      sort.id.endsWith(`_rill_${header?.id}`);
-    return sort.desc && !sortsByHeader;
+  function pickRowLimit(value: string) {
+    // Close only the list, and put focus back on its row; bits-ui leaves it on the body.
+    limitOpen = false;
+    limitTrigger?.focus();
+    // Setting the limit closes rows opened by hand, so picking the current one does nothing.
+    if (value !== limitValue) {
+      setRowLimit(value === "all" ? undefined : Number(value));
+    }
   }
 </script>
 
@@ -128,10 +127,10 @@
   </DropdownMenu.Trigger>
 
   <DropdownMenu.Content align="end" class="w-80">
-    {#if rows.length > 1}
-      <!-- Links for the two ends: level 0 and the last row dimension.
-           Each stays available while rows toggled by hand differ from it. -->
-      <div class="flex items-center gap-x-4 px-2 py-1.5">
+    <!-- Links for the two ends, level 0 and the deepest level, then the rows each level lists.
+         Each link stays available while rows toggled by hand differ from it. -->
+    <div class="flex items-center gap-x-4 px-2 py-0.5">
+      {#if deepest > 0}
         <DropdownMenuPrimitive.Item
           class={linkClass}
           disabled={!custom && level === 0}
@@ -146,31 +145,124 @@
         >
           {m.dashboard_expand_all()}
         </DropdownMenuPrimitive.Item>
-      </div>
-      {#if rows.length > 2}
-        <DropdownMenu.Separator />
-        <DropdownMenu.Group>
-          <DropdownMenu.Label>{m.dashboard_expand_to()}</DropdownMenu.Label>
-          <!-- The levels between the two ends. Picking the checked level again also
-               clears rows toggled by hand and "Show more" limits since it was picked. -->
-          {#each rows.slice(1, -1) as row, i (row.id)}
-            <DropdownMenu.CheckboxItem
-              checked={!custom && level === i + 1}
-              onSelect={() => setExpandLevel(i + 1)}
-            >
-              <span class="truncate">{row.title}</span>
-            </DropdownMenu.CheckboxItem>
-          {/each}
-        </DropdownMenu.Group>
       {/if}
+      <!-- A submenu drawn as a select, so the menu's arrow keys reach it. -->
+      <DropdownMenu.Sub bind:open={limitOpen}>
+        <!-- Opens on click and closes on a second one, like a select:
+             opening on hover would drop the list over the levels below. -->
+        <DropdownMenuPrimitive.SubTrigger
+          bind:ref={limitTrigger}
+          class="group ml-auto flex cursor-pointer select-none items-center gap-x-2 rounded-sm text-xs text-fg-primary outline-none"
+          onpointermove={(e) => {
+            e.preventDefault();
+            if (!limitOpen) e.currentTarget.focus();
+          }}
+          onclick={(e) => {
+            if (!limitOpen) return;
+            e.preventDefault();
+            limitOpen = false;
+          }}
+        >
+          {m.dashboard_row_limit()}
+          <span
+            bind:this={limitBox}
+            class="flex h-6 w-20 items-center justify-between rounded-[2px] border bg-input px-2 group-data-[highlighted]:border-primary-400 group-data-[state=open]:border-primary-400"
+          >
+            {rowLimitOptions.find((option) => option.value === limitValue)
+              ?.label}
+            <CaretDownIcon
+              className="transition-transform {limitOpen && '-rotate-180'}"
+              size="10px"
+            />
+          </span>
+        </DropdownMenuPrimitive.SubTrigger>
+        <!-- Opens on the current value, like a select, however it opened;
+             after bits-ui's own focus, which takes the first item from the keyboard. -->
+        <DropdownMenu.SubContent
+          customAnchor={limitBox}
+          side="bottom"
+          align="end"
+          class="min-w-20"
+          onOpenAutoFocus={(e: Event) => {
+            e.preventDefault();
+            requestAnimationFrame(() =>
+              limitList
+                ?.querySelector<HTMLElement>('[data-state="checked"]')
+                ?.focus(),
+            );
+          }}
+        >
+          <DropdownMenuPrimitive.RadioGroup
+            bind:ref={limitList}
+            value={limitValue}
+          >
+            {#each rowLimitOptions as option (option.value)}
+              <!-- Ticked like the levels above, rather than the shared radio item's dot. -->
+              <DropdownMenuPrimitive.RadioItem
+                value={option.value}
+                closeOnSelect={false}
+                class="flex cursor-pointer select-none items-center gap-x-2 rounded-sm px-2 py-1.5 text-xs text-fg-primary outline-none data-[highlighted]:bg-popover-accent data-[highlighted]:text-fg-accent"
+                onSelect={() => pickRowLimit(option.value)}
+              >
+                {#snippet children({ checked })}
+                  <span
+                    class="flex h-3.5 w-3.5 flex-none items-center justify-center"
+                  >
+                    {#if checked}
+                      <Check class="h-4 w-4 text-fg-primary" />
+                    {/if}
+                  </span>
+                  {option.label}
+                {/snippet}
+              </DropdownMenuPrimitive.RadioItem>
+            {/each}
+          </DropdownMenuPrimitive.RadioGroup>
+        </DropdownMenu.SubContent>
+      </DropdownMenu.Sub>
+    </div>
+    {#if deepest > 1}
       <DropdownMenu.Separator />
+      <DropdownMenu.Group>
+        <DropdownMenu.Label>{m.dashboard_expand_to()}</DropdownMenu.Label>
+        <!-- The levels, drawn as a tree; the first and last match the links.
+             Picking the checked level again also clears rows toggled by hand
+             and "Show more" limits since it was picked. -->
+        {#each rows.slice(0, deepest + 1) as row, i (row.id)}
+          <DropdownMenu.CheckboxItem
+            class="group"
+            checked={!custom && level === i}
+            onSelect={() => setExpandLevel(i)}
+          >
+            <span
+              class="flex min-w-0 items-center"
+              style:padding-left="{i * TREE_INDENT}px"
+            >
+              <!-- The table's row chevron: turned down where the level opens the rows;
+                   rows of the last dimension have nothing to open. -->
+              <span
+                class={[
+                  "flex w-3.5 flex-none text-gray-400 transition-transform",
+                  i < openLevel && "rotate-90",
+                ]}
+              >
+                {#if i < rows.length - 1}
+                  <ChevronRight size="14px" />
+                {/if}
+              </span>
+              <!-- Greyed where the table doesn't show the dimension. -->
+              <span
+                class={[
+                  "ml-1 truncate",
+                  i > openLevel &&
+                    "text-fg-muted group-data-[highlighted]:text-fg-accent",
+                ]}
+              >
+                {row.title}
+              </span>
+            </span>
+          </DropdownMenu.CheckboxItem>
+        {/each}
+      </DropdownMenu.Group>
     {/if}
-    <PivotMenuSegments
-      label={m.dashboard_row_limit()}
-      value={rowLimit === undefined ? "all" : String(rowLimit)}
-      options={rowLimitOptions}
-      onChange={(value) =>
-        setRowLimit(value === "all" ? undefined : Number(value))}
-    />
   </DropdownMenu.Content>
 </DropdownMenu.Root>

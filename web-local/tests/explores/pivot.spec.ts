@@ -658,12 +658,12 @@ test.describe("pivot run through", () => {
     await dragPivotChip(page, domain, columnZone);
     await expect(page.locator(".status.running")).toHaveCount(0);
 
-    // Fit to width shrinks every column once so no horizontal scroll remains
+    // Fit shrinks every column once so no horizontal scroll remains
     const tableWrapper = page.locator(".table-wrapper");
     const horizontalOverflow = () =>
       tableWrapper.evaluate((el) => el.scrollWidth - el.clientWidth);
     await expect.poll(horizontalOverflow).toBeGreaterThan(0);
-    await page.getByRole("button", { name: "Fit to width" }).click();
+    await page.getByRole("button", { name: "Fit", exact: true }).click();
     await expect.poll(horizontalOverflow).toBeLessThanOrEqual(0);
 
     // add second measure using menu

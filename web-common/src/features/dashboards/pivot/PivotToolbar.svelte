@@ -177,8 +177,6 @@
         expandLevel={pivotState.expandLevel ?? 0}
         expanded={pivotState.expanded}
         rowLimit={pivotState.rowLimit}
-        sorting={pivotState.sorting}
-        hasMeasures={measureCount > 0}
         {setExpandLevel}
         {setRowLimit}
       />
@@ -236,12 +234,6 @@
 
   @container pivot-toolbar (max-width: 760px) {
     .fit-label {
-      @apply hidden;
-    }
-  }
-
-  @container pivot-toolbar (max-width: 700px) {
-    .pivot-toolbar :global(.totals-summary) {
       @apply hidden;
     }
   }
