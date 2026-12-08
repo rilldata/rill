@@ -31,17 +31,25 @@ describe("resolveEffectiveChartType", () => {
     name: "revenue",
     validPercentOfTotal: true,
   };
+  const orders: MetricsViewSpecMeasure = {
+    name: "orders",
+    validPercentOfTotal: true,
+  };
   const conversionRate: MetricsViewSpecMeasure = { name: "conversion_rate" };
 
-  it("stacks a dimension comparison in adaptive mode only for a measure that adds up across dimension values", () => {
-    expect(resolveEffectiveChartType(TDDChart.DEFAULT, true, revenue)).toBe(
-      TDDChart.STACKED_BAR,
-    );
-    // Stacked rates would draw a total that doesn't exist, so the adaptive line stays.
+  it("stacks a dimension comparison in adaptive mode only when every measure adds up across dimension values", () => {
     expect(
-      resolveEffectiveChartType(TDDChart.DEFAULT, true, conversionRate),
+      resolveEffectiveChartType(TDDChart.DEFAULT, true, [revenue, orders]),
+    ).toBe(TDDChart.STACKED_BAR);
+    // A stacked rate would draw a total that doesn't exist,
+    // and the charts share one type, so a single rate keeps them all adaptive.
+    expect(
+      resolveEffectiveChartType(TDDChart.DEFAULT, true, [
+        revenue,
+        conversionRate,
+      ]),
     ).toBe(TDDChart.DEFAULT);
-    expect(resolveEffectiveChartType(TDDChart.DEFAULT, false, revenue)).toBe(
+    expect(resolveEffectiveChartType(TDDChart.DEFAULT, false, [revenue])).toBe(
       TDDChart.DEFAULT,
     );
   });
@@ -53,8 +61,8 @@ describe("resolveEffectiveChartType", () => {
       TDDChart.STACKED_AREA,
       TDDChart.STACKED_BAR,
     ]) {
-      for (const measure of [revenue, conversionRate]) {
-        expect(resolveEffectiveChartType(chartType, true, measure)).toBe(
+      for (const measures of [[revenue], [revenue, conversionRate]]) {
+        expect(resolveEffectiveChartType(chartType, true, measures)).toBe(
           chartType,
         );
       }

@@ -39,6 +39,7 @@
   import Spinner from "../../entity-management/Spinner.svelte";
   import MeasureBigNumber from "../big-number/MeasureBigNumber.svelte";
   import ChartInteractions from "./ChartInteractions.svelte";
+  import { resolveEffectiveChartType } from "./measure-chart/chart-series";
   import MeasureChart from "./measure-chart/MeasureChart.svelte";
   import MeasureChartXAxis from "./measure-chart/MeasureChartXAxis.svelte";
   import { ScrubController } from "./measure-chart/ScrubController";
@@ -186,6 +187,15 @@
     showTimeDimensionDetail && expandedMeasure
       ? [expandedMeasure]
       : $visibleMeasures,
+  );
+  // Adaptive resolves once from all of the explore's measures, not only the visible ones,
+  // so every chart shares one type whichever measures are shown, on the Time Dimension Detail page too.
+  let effectiveChartType = $derived(
+    resolveEffectiveChartType(
+      tddChartType ?? TDDChart.DEFAULT,
+      !!comparisonDimension && chartDimensionValues.length > 0,
+      $allMeasures,
+    ),
   );
 
   let visibleMeasureNames = $derived(
@@ -400,7 +410,7 @@
               {exact}
               {scrubController}
               {connectNulls}
-              tddChartType={tddChartType ?? TDDChart.DEFAULT}
+              tddChartType={effectiveChartType}
               metricsViewName={chartMetricsViewName}
               {timeDimension}
               {comparisonDimension}
@@ -450,7 +460,7 @@
     metricsViewName={chartMetricsViewName}
     {expressionFilterManager}
     {timeFilterManager}
-    tddChartType={tddChartType ?? TDDChart.DEFAULT}
+    tddChartType={effectiveChartType}
     {timeDimension}
     {comparisonDimension}
     dimensionValues={chartDimensionValues}

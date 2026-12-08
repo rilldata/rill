@@ -23,7 +23,7 @@
   import { onDestroy, onMount } from "svelte";
   import { createAnnotationsQuery } from "../annotations-selectors";
   import { adjustTimeInterval, localToTimeZoneOffset } from "../utils";
-  import { resolveEffectiveChartType, usesVegaRenderer } from "./chart-series";
+  import { usesVegaRenderer } from "./chart-series";
   import { chartBrushStore, chartHoverStore, hoverIndex } from "./hover-index";
   import { createVisibilityObserver } from "./interactions";
   import MeasureChartBody from "./MeasureChartBody.svelte";
@@ -69,6 +69,7 @@
     annotationsEnabled?: boolean;
     timeDimension: string;
     showTimeDimensionDetail?: boolean;
+    // The explore resolves adaptive stacking for all of its charts at once (see `resolveEffectiveChartType`).
     tddChartType?: TDDChart;
     scrubController?: ScrubController | undefined;
     connectNulls?: boolean;
@@ -150,10 +151,7 @@
     !!comparisonDimension && dimensionValues.length > 0 && !!timeDimension,
   );
 
-  let effectiveChartType = $derived(
-    resolveEffectiveChartType(tddChartType, hasDimensionComparison, measure),
-  );
-  let usesVegaChart = $derived(usesVegaRenderer(effectiveChartType));
+  let usesVegaChart = $derived(usesVegaRenderer(tddChartType));
 
   // Seed the shared brush store from the persisted scrub interval so TDD Vega
   // charts can render the brush on mount, chart-type switch, or page refresh.
@@ -404,7 +402,7 @@
   {:else if usesVegaChart && data.length > 0}
     <div class="w-full" style:height="{height}px">
       <TDDMeasureChart
-        chartType={effectiveChartType}
+        chartType={tddChartType}
         {metricsViewName}
         {measure}
         {ephemeralMeasures}
