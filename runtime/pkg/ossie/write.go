@@ -44,7 +44,11 @@ func Write(m *Model, opts WriteOptions) ([]byte, []Issue, error) {
 		issues = vi
 	case Version011:
 		d, di := toV011(m)
-		vi, err := validateV011(d)
+		s, err := v011Schema()
+		if err != nil {
+			return nil, nil, err
+		}
+		vi, err := validateAgainst(s, d)
 		if err != nil {
 			return nil, nil, err
 		}

@@ -74,6 +74,8 @@ func TestValidateInvalidDocuments(t *testing.T) {
 		doc     string
 		path    string
 		message string
+		// v011 validates against the 0.1.1 schema, as Write does for 0.1.1 documents.
+		v011 bool
 	}{
 		{
 			name:    "missing version",
@@ -111,12 +113,27 @@ func TestValidateInvalidDocuments(t *testing.T) {
 			path:    "datasets[orders].primary_key",
 			message: "items at index 0 and 1 are equal",
 		},
+		{
+			name:    "0.1.1 dataset without source",
+			doc:     `{version: "0.1.1", semantic_model: [{name: m, datasets: [{name: orders}]}]}`,
+			path:    "semantic_model[m].datasets[orders]",
+			message: "missing properties: 'source'",
+			v011:    true,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var generic any
 			require.NoError(t, yaml.Unmarshal([]byte(tt.doc), &generic))
-			issues, err := Validate(generic)
+			var issues []Issue
+			var err error
+			if tt.v011 {
+				s, serr := v011Schema()
+				require.NoError(t, serr)
+				issues, err = validateAgainst(s, generic)
+			} else {
+				issues, err = Validate(generic)
+			}
 			require.NoError(t, err)
 			require.NotEmpty(t, issues)
 

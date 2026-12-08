@@ -8,7 +8,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/rilldata/rill/runtime/pkg/jsonschemautil"
+	"github.com/santhosh-tekuri/jsonschema/v5"
 )
 
 // v011Document is an Ossie 0.1.1 document, which wraps its models in a `semantic_model` array.
@@ -422,33 +422,7 @@ func ansiExpression(e v011Expression) string {
 	return ""
 }
 
-var v011SchemaValidator = sync.OnceValues(func() (*jsonschemautil.Validator, error) {
-	return jsonschemautil.NewValidator(v011SchemaJSON)
+// v011Schema is the compiled v011SchemaJSON.
+var v011Schema = sync.OnceValues(func() (*jsonschema.Schema, error) {
+	return compileSchema(v011SchemaJSON)
 })
-
-// validateV011 checks a 0.1.1 document against the 0.1.1 JSON schema, like Validate does for SpecVersion documents.
-func validateV011(doc *v011Document) ([]Issue, error) {
-	v, err := v011SchemaValidator()
-	if err != nil {
-		return nil, err
-	}
-	data, err := json.Marshal(doc)
-	if err != nil {
-		return nil, fmt.Errorf("failed to marshal document to JSON: %w", err)
-	}
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.UseNumber()
-	var generic any
-	if err := dec.Decode(&generic); err != nil {
-		return nil, fmt.Errorf("failed to decode document as JSON: %w", err)
-	}
-	verrs, err := v.Validate(generic)
-	if err != nil {
-		return nil, err
-	}
-	issues := make([]Issue, 0, len(verrs))
-	for _, e := range verrs {
-		issues = append(issues, Issue{Code: CodeSchemaViolation, Severity: SeverityError, Path: namedPath(generic, e.Pointer), Action: ActionRefused, Message: e.Message})
-	}
-	return issues, nil
-}
