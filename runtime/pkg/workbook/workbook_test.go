@@ -7,10 +7,12 @@ import (
 	"image"
 	"image/png"
 	"io"
+	"runtime"
 	"strings"
 	"testing"
 
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
+	"github.com/rilldata/rill/runtime/pkg/conditionalformat"
 	"github.com/stretchr/testify/require"
 	"github.com/xuri/excelize/v2"
 	"google.golang.org/protobuf/types/known/structpb"
@@ -81,6 +83,10 @@ func testRequest(t *testing.T) *runtimev1.CanvasWorkbookExportRequest {
 					row(t, "Display", 43196497, true, "2026-03-31T13:31:01Z"),
 					row(t, "Video", "1641148", "false", "2026-03-30T00:00:00"),
 				},
+				ConditionalFormats: []*runtimev1.WorkbookConditionalFormat{{
+					Columns: []string{"impressions"},
+					Format:  &runtimev1.ExportConditionalFormat{Format: &runtimev1.ExportConditionalFormat_DataBar{DataBar: &runtimev1.ExportDataBar{Color: "#638ec6"}}},
+				}},
 			},
 			{
 				Id:      "empty",
@@ -220,6 +226,16 @@ func TestWrite(t *testing.T) {
 		require.Equal(t, "FALSE", cell(lines, "C3"))
 		require.Equal(t, "2026-03-30 00:00:00", cell(lines, "D3"))
 
+		// The conditional format covers the column's data rows.
+		formats, err := f.GetConditionalFormats(lines)
+		require.NoError(t, err)
+		require.Len(t, formats["B2:B3"], 1)
+		require.Equal(t, "data_bar", formats["B2:B3"][0].Type)
+		require.Equal(t, "638EC6", formats["B2:B3"][0].BarColor)
+		// The bars run from zero to the largest value in the column, written as numbers.
+		require.Equal(t, "0", formats["B2:B3"][0].MinValue)
+		require.Equal(t, "4.3196497E+07", formats["B2:B3"][0].MaxValue)
+
 		// A sheet without rows keeps its header but gets no table.
 		require.Equal(t, "a", cell("Data - Empty", "A1"))
 		tables, err = f.GetTables("Data - Empty")
@@ -289,6 +305,12 @@ func TestWrite(t *testing.T) {
 		banded, err := f.GetStyle(first)
 		require.NoError(t, err)
 		require.Equal(t, []string{"D9E1F2"}, banded.Fill.Color)
+		// The preview's numbers get the data sheet's conditional format, scaled to the full sheet.
+		formats, err := f.GetConditionalFormats(dashboard)
+		require.NoError(t, err)
+		require.Len(t, formats["D38:D39"], 1)
+		require.Equal(t, "data_bar", formats["D38:D39"][0].Type)
+		require.Equal(t, "4.3196497E+07", formats["D38:D39"][0].MaxValue)
 		require.Equal(t, "Full data: Data - Line items (2 rows)", cell(dashboard, "A40"))
 		ok, link, err := f.GetCellHyperLink(dashboard, "A40")
 		require.NoError(t, err)
@@ -481,10 +503,465 @@ func TestWriteTablePreviewLayout(t *testing.T) {
 	require.Contains(t, ranges, "H10:I10")
 }
 
+// TestWriteConditionalFormatCost checks that conditional formats cost their data sheet's cells once, however many formats and previews there are,
+// and that the formats repeated on table previews are capped.
+func TestWriteConditionalFormatCost(t *testing.T) {
+	// scaledRequest adds a data sheet of rows rows with formats color scales over its two number columns,
+	// and previews it with tables table blocks on the "Overview" sheet.
+	// The scales have no domain, so their ends come from the numbers in their columns.
+	scaledRequest := func(t *testing.T, rows, formats, tables int) *runtimev1.CanvasWorkbookExportRequest {
+		req := testRequest(t)
+		ds := &runtimev1.WorkbookDataSheet{
+			Id:    "scaled",
+			Title: "Scaled",
+			Columns: []*runtimev1.WorkbookColumn{
+				{Name: "label", Type: runtimev1.WorkbookColumnType_WORKBOOK_COLUMN_TYPE_STRING},
+				{Name: "up", Type: runtimev1.WorkbookColumnType_WORKBOOK_COLUMN_TYPE_NUMBER},
+				{Name: "down", Type: runtimev1.WorkbookColumnType_WORKBOOK_COLUMN_TYPE_NUMBER},
+			},
+		}
+		for i := range rows {
+			ds.Rows = append(ds.Rows, row(t, "x", float64(i), float64(-i)))
+		}
+		for range formats {
+			ds.ConditionalFormats = append(ds.ConditionalFormats, &runtimev1.WorkbookConditionalFormat{
+				Columns: []string{"up", "down"},
+				Format:  &runtimev1.ExportConditionalFormat{Format: &runtimev1.ExportConditionalFormat_ColorScale{ColorScale: &runtimev1.ExportColorScale{MinColor: "#ffffff", MaxColor: "#638ec6"}}},
+			})
+		}
+		req.DataSheets = append(req.DataSheets, ds)
+		for i := range tables {
+			req.DashboardSheets[1].Blocks = append(req.DashboardSheets[1].Blocks, &runtimev1.WorkbookBlock{
+				Component: fmt.Sprintf("preview %d", i),
+				Geometry:  geo(0, uint32(i)*200, 600, 180),
+				Content:   &runtimev1.WorkbookBlock_Table{Table: &runtimev1.WorkbookTableBlock{DataSheetIds: []string{"scaled"}}},
+			})
+		}
+		return req
+	}
+
+	t.Run("each column is scanned once", func(t *testing.T) {
+		// Scanning the columns for every format and preview would take an allocation per number each time:
+		// 999 formats × 20,000 numbers × 2 (the data sheet and its preview), about 40 million.
+		// Scanning each column once leaves the allocations of writing the sheets, about 1.5 million.
+		req := scaledRequest(t, 10_000, conditionalformat.MaxFormats-1, 1)
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		var buf bytes.Buffer
+		require.NoError(t, Write(&buf, req))
+		runtime.ReadMemStats(&after)
+		require.Less(t, after.Mallocs-before.Mallocs, uint64(8_000_000))
+
+		// The scales span the numbers of both columns, on the data sheet and on the preview.
+		scale := `<cfvo type="num" val="-9999"></cfvo><cfvo type="num" val="9999"></cfvo>`
+		data := sheetXML(t, buf.Bytes(), "sheet7.xml")
+		require.Equal(t, conditionalformat.MaxFormats-1, strings.Count(data, `<conditionalFormatting sqref="B2:B10001 C2:C10001">`))
+		require.Equal(t, conditionalformat.MaxFormats-1, strings.Count(data, scale))
+		overview := sheetXML(t, buf.Bytes(), "sheet2.xml")
+		require.Equal(t, conditionalformat.MaxFormats-1, strings.Count(overview, "<conditionalFormatting "))
+		require.Equal(t, conditionalformat.MaxFormats-1, strings.Count(overview, scale))
+	})
+
+	t.Run("each data sheet's first preview gets its rules before repeats", func(t *testing.T) {
+		// Sheet A has 200 scales on a column its narrow previews show and 200 on one they don't.
+		// It's previewed five times, by a table and a text block on the first sheet and three tables on "Overview",
+		// before sheet B's only preview, of its 300 scales, which comes last.
+		req := testRequest(t)
+		scales := func(column string, n int) []*runtimev1.WorkbookConditionalFormat {
+			var res []*runtimev1.WorkbookConditionalFormat
+			for range n {
+				res = append(res, &runtimev1.WorkbookConditionalFormat{
+					Columns: []string{column},
+					Format:  &runtimev1.ExportConditionalFormat{Format: &runtimev1.ExportConditionalFormat_ColorScale{ColorScale: &runtimev1.ExportColorScale{MinColor: "#ffffff", MaxColor: "#638ec6"}}},
+				})
+			}
+			return res
+		}
+		req.DataSheets = append(req.DataSheets,
+			&runtimev1.WorkbookDataSheet{
+				Id:    "a",
+				Title: "A",
+				Columns: []*runtimev1.WorkbookColumn{
+					{Name: "label", Type: runtimev1.WorkbookColumnType_WORKBOOK_COLUMN_TYPE_STRING},
+					{Name: "shown", Type: runtimev1.WorkbookColumnType_WORKBOOK_COLUMN_TYPE_NUMBER},
+					{Name: "note", Type: runtimev1.WorkbookColumnType_WORKBOOK_COLUMN_TYPE_STRING},
+					{Name: "hidden", Type: runtimev1.WorkbookColumnType_WORKBOOK_COLUMN_TYPE_NUMBER},
+				},
+				Rows:               []*structpb.ListValue{row(t, "x", 1, "n", 1), row(t, "y", 2, "n", 2), row(t, "z", 3, "n", 3)},
+				ConditionalFormats: append(scales("shown", 200), scales("hidden", 200)...),
+			},
+			&runtimev1.WorkbookDataSheet{
+				Id:    "b",
+				Title: "B",
+				Columns: []*runtimev1.WorkbookColumn{
+					{Name: "name", Type: runtimev1.WorkbookColumnType_WORKBOOK_COLUMN_TYPE_STRING},
+					{Name: "value", Type: runtimev1.WorkbookColumnType_WORKBOOK_COLUMN_TYPE_NUMBER},
+				},
+				Rows:               []*structpb.ListValue{row(t, "p", 5), row(t, "q", 15), row(t, "r", 25)},
+				ConditionalFormats: scales("value", 300),
+			},
+		)
+		// 300 px blocks show a sheet's first two columns.
+		table := func(id string, y uint32) *runtimev1.WorkbookBlock {
+			return &runtimev1.WorkbookBlock{
+				Component: fmt.Sprintf("table %s %d", id, y),
+				Geometry:  geo(0, y, 300, 180),
+				Content:   &runtimev1.WorkbookBlock_Table{Table: &runtimev1.WorkbookTableBlock{DataSheetIds: []string{id}}},
+			}
+		}
+		req.DashboardSheets[0].Blocks = append(req.DashboardSheets[0].Blocks, table("a", 800), &runtimev1.WorkbookBlock{
+			Component: "markdown",
+			Geometry:  geo(0, 1000, 300, 180),
+			Content: &runtimev1.WorkbookBlock_Text{Text: &runtimev1.WorkbookTextBlock{Parts: []*runtimev1.WorkbookTextPart{
+				{Part: &runtimev1.WorkbookTextPart_DataSheetId{DataSheetId: "a"}},
+			}}},
+		})
+		req.DashboardSheets[1].Blocks = []*runtimev1.WorkbookBlock{table("a", 0), table("a", 200), table("a", 400), table("b", 600)}
+		var buf bytes.Buffer
+		require.NoError(t, Write(&buf, req))
+
+		// The first previews of the line items (one data bar), A and B take 501 of the 1,000 rules.
+		// A's repeats get the rest in workbook order: the text block's and the first on "Overview" fit, the last two don't.
+		require.Equal(t, 1+200+200, strings.Count(sheetXML(t, buf.Bytes(), "sheet1.xml"), "<conditionalFormatting "))
+		overview := sheetXML(t, buf.Bytes(), "sheet2.xml")
+		require.Equal(t, 200+300, strings.Count(overview, "<conditionalFormatting "))
+		require.Equal(t, 2, strings.Count(overview, `tooltip="This preview leaves out its conditional formatting`))
+		// The data sheets keep all their formats.
+		require.Equal(t, 400, strings.Count(sheetXML(t, buf.Bytes(), "sheet7.xml"), "<conditionalFormatting "))
+		require.Equal(t, 300, strings.Count(sheetXML(t, buf.Bytes(), "sheet8.xml"), "<conditionalFormatting "))
+
+		f, err := excelize.OpenReader(bytes.NewReader(buf.Bytes()))
+		require.NoError(t, err)
+		defer f.Close()
+		rows, err := f.GetRows("Overview")
+		require.NoError(t, err)
+		var links []string
+		var aHeader, bHeader int
+		for i, r := range rows {
+			switch {
+			case len(r) == 0:
+			case r[0] == "label" && aHeader == 0:
+				aHeader = i + 1
+			case r[0] == "name":
+				bHeader = i + 1
+			case strings.Contains(r[0], "Data - "):
+				links = append(links, r[0])
+			}
+		}
+		require.Equal(t, []string{
+			"Full data: Data - A (3 rows), 2 more columns",
+			"Formatting omitted · Full data: Data - A (3 rows), 2 more columns",
+			"Formatting omitted · Full data: Data - A (3 rows), 2 more columns",
+			"Full data: Data - B (3 rows)",
+		}, links)
+		// B's preview shows its values with all of its rules, spanning B's numbers, added after those of A's preview above it.
+		require.NotZero(t, bHeader)
+		require.Equal(t, []string{"p", "", "5"}, rows[bHeader][:3])
+		require.Equal(t, []string{"r", "", "25"}, rows[bHeader+2][:3])
+		aRange := fmt.Sprintf("C%d:C%d", aHeader+1, aHeader+3)
+		bRange := fmt.Sprintf("C%d:C%d", bHeader+1, bHeader+3)
+		formats, err := f.GetConditionalFormats("Overview")
+		require.NoError(t, err)
+		require.Len(t, formats, 2)
+		require.Len(t, formats[aRange], 200)
+		require.Len(t, formats[bRange], 300)
+		require.Equal(t, "5", formats[bRange][0].MinValue)
+		require.Equal(t, "25", formats[bRange][0].MaxValue)
+		require.Less(t, strings.Index(overview, `sqref="`+aRange+`"`), strings.Index(overview, `sqref="`+bRange+`"`))
+	})
+
+	t.Run("narrow previews beyond the cap say so at the start of their links", func(t *testing.T) {
+		// A table shows the sheet's 600 formats, then a narrow leaderboard repeats the sheet twice side by side,
+		// where each link cell is cut off by the next one.
+		req := scaledRequest(t, 3, 600, 0)
+		req.DashboardSheets[1].Blocks = []*runtimev1.WorkbookBlock{
+			{Component: "table", Geometry: geo(0, 0, 600, 180), Content: &runtimev1.WorkbookBlock_Table{Table: &runtimev1.WorkbookTableBlock{DataSheetIds: []string{"scaled"}}}},
+			{Component: "leaderboard", Geometry: geo(0, 200, 600, 180), Content: &runtimev1.WorkbookBlock_Table{Table: &runtimev1.WorkbookTableBlock{DataSheetIds: []string{"scaled", "scaled"}}}},
+		}
+		var buf bytes.Buffer
+		require.NoError(t, Write(&buf, req))
+		overview := sheetXML(t, buf.Bytes(), "sheet2.xml")
+		require.Equal(t, 600, strings.Count(overview, "<conditionalFormatting "))
+		require.Equal(t, 2, strings.Count(overview, `tooltip="This preview leaves out its conditional formatting: the table previews of a workbook hold at most 1000 conditional formats. The data sheet has all of them."`))
+
+		f, err := excelize.OpenReader(bytes.NewReader(buf.Bytes()))
+		require.NoError(t, err)
+		defer f.Close()
+		rows, err := f.GetRows("Overview")
+		require.NoError(t, err)
+		// The leaderboard's previews, each four grid columns wide with a gap column between them, keep their values and links.
+		var header int
+		for i, r := range rows {
+			if len(r) > 5 && r[0] == "label" && r[5] == "label" {
+				header = i
+			}
+		}
+		require.NotZero(t, header)
+		require.Equal(t, []string{"label", "", "up", "", "", "label", "", "up"}, rows[header][:8])
+		require.Equal(t, []string{"x", "", "0", "", "", "x", "", "0"}, rows[header+1][:8])
+		require.Equal(t, []string{"x", "", "2", "", "", "x", "", "2"}, rows[header+3][:8])
+		link := "Formatting omitted · Full data: Data - Scaled (3 rows), 1 more column"
+		require.Equal(t, []string{link, "", "", "", "", link}, rows[header+4][:6])
+	})
+
+	t.Run("color scales without numbers cost previews nothing", func(t *testing.T) {
+		// A sparse sheet: one cell rule, and as many color scales as the request has room for (998, beside the line items' data bar)
+		// over 50 columns without numbers, which have nothing to color. 50 previews show all the columns.
+		// Building the scales' ranges for every preview would take 2.5 million ranges, and about 12 million allocations,
+		// for rules that are never added; the previews themselves take about half a million.
+		req := testRequest(t)
+		ds := &runtimev1.WorkbookDataSheet{
+			Id:      "sparse",
+			Title:   "Sparse",
+			Columns: []*runtimev1.WorkbookColumn{{Name: "label", Type: runtimev1.WorkbookColumnType_WORKBOOK_COLUMN_TYPE_STRING}},
+			Rows:    []*structpb.ListValue{row(t, "x"), row(t, "y")},
+		}
+		var empty []string
+		for i := range 50 {
+			name := fmt.Sprintf("n%d", i)
+			ds.Columns = append(ds.Columns, &runtimev1.WorkbookColumn{Name: name, Type: runtimev1.WorkbookColumnType_WORKBOOK_COLUMN_TYPE_NUMBER})
+			empty = append(empty, name)
+		}
+		ds.ConditionalFormats = append(ds.ConditionalFormats, &runtimev1.WorkbookConditionalFormat{
+			Columns: []string{"label"},
+			Format: &runtimev1.ExportConditionalFormat{Format: &runtimev1.ExportConditionalFormat_CellRule{CellRule: &runtimev1.ExportCellRule{
+				Operator:  runtimev1.ExportCellRuleOperator_EXPORT_CELL_RULE_OPERATOR_GREATER_THAN,
+				FillColor: "#c6efce",
+			}}},
+		})
+		for range conditionalformat.MaxFormats - 2 {
+			ds.ConditionalFormats = append(ds.ConditionalFormats, &runtimev1.WorkbookConditionalFormat{
+				Columns: empty,
+				Format:  &runtimev1.ExportConditionalFormat{Format: &runtimev1.ExportConditionalFormat_ColorScale{ColorScale: &runtimev1.ExportColorScale{MinColor: "#ffffff", MaxColor: "#638ec6"}}},
+			})
+		}
+		req.DataSheets = append(req.DataSheets, ds)
+		// 6,700 px is 104 grid columns: three for the label and two for each number column.
+		req.DashboardSheets[1].Blocks = nil
+		for i := range 50 {
+			req.DashboardSheets[1].Blocks = append(req.DashboardSheets[1].Blocks, &runtimev1.WorkbookBlock{
+				Component: fmt.Sprintf("preview %d", i),
+				Geometry:  geo(0, uint32(i)*200, 6700, 180),
+				Content:   &runtimev1.WorkbookBlock_Table{Table: &runtimev1.WorkbookTableBlock{DataSheetIds: []string{"sparse"}}},
+			})
+		}
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		var buf bytes.Buffer
+		require.NoError(t, Write(&buf, req))
+		runtime.ReadMemStats(&after)
+		require.Less(t, after.Mallocs-before.Mallocs, uint64(3_000_000))
+
+		// Every preview shows all the columns and gets the cell rule, and only that.
+		overview := sheetXML(t, buf.Bytes(), "sheet2.xml")
+		require.Equal(t, 50, strings.Count(overview, "<conditionalFormatting "))
+		require.Equal(t, 50, strings.Count(overview, `type="expression"`))
+		require.NotContains(t, overview, "colorScale")
+		data := sheetXML(t, buf.Bytes(), "sheet7.xml")
+		require.Equal(t, 1, strings.Count(data, "<conditionalFormatting "))
+		f, err := excelize.OpenReader(bytes.NewReader(buf.Bytes()))
+		require.NoError(t, err)
+		defer f.Close()
+		rows, err := f.GetRows("Overview")
+		require.NoError(t, err)
+		var headers, links int
+		for _, r := range rows {
+			switch {
+			case len(r) == 0:
+			case r[0] == "label":
+				headers++
+				require.Equal(t, "n49", r[len(r)-1])
+			case strings.Contains(r[0], "Data - "):
+				links++
+				require.Equal(t, "Full data: Data - Sparse (2 rows)", r[0])
+			}
+		}
+		require.Equal(t, 50, headers)
+		require.Equal(t, 50, links)
+	})
+
+	// planned writes a request with data sheets A (400 color scales on its number column) and B (formats of B's columns
+	// x and y, which follow its label), previewed by the given blocks on "Overview",
+	// and returns the rules on "Overview" and the preview links there, top to bottom.
+	planned := func(t *testing.T, bFormats map[string]int, blocks ...*runtimev1.WorkbookBlock) (int, []string) {
+		req := testRequest(t)
+		scales := func(column string, n int) []*runtimev1.WorkbookConditionalFormat {
+			var res []*runtimev1.WorkbookConditionalFormat
+			for range n {
+				res = append(res, &runtimev1.WorkbookConditionalFormat{
+					Columns: []string{column},
+					Format:  &runtimev1.ExportConditionalFormat{Format: &runtimev1.ExportConditionalFormat_ColorScale{ColorScale: &runtimev1.ExportColorScale{MinColor: "#ffffff", MaxColor: "#638ec6"}}},
+				})
+			}
+			return res
+		}
+		req.DataSheets = append(req.DataSheets,
+			&runtimev1.WorkbookDataSheet{
+				Id:    "a",
+				Title: "A",
+				Columns: []*runtimev1.WorkbookColumn{
+					{Name: "name", Type: runtimev1.WorkbookColumnType_WORKBOOK_COLUMN_TYPE_STRING},
+					{Name: "value", Type: runtimev1.WorkbookColumnType_WORKBOOK_COLUMN_TYPE_NUMBER},
+				},
+				Rows:               []*structpb.ListValue{row(t, "p", 5), row(t, "q", 15), row(t, "r", 25)},
+				ConditionalFormats: scales("value", 400),
+			},
+			&runtimev1.WorkbookDataSheet{
+				Id:    "b",
+				Title: "B",
+				Columns: []*runtimev1.WorkbookColumn{
+					{Name: "name", Type: runtimev1.WorkbookColumnType_WORKBOOK_COLUMN_TYPE_STRING},
+					{Name: "x", Type: runtimev1.WorkbookColumnType_WORKBOOK_COLUMN_TYPE_NUMBER},
+					{Name: "y", Type: runtimev1.WorkbookColumnType_WORKBOOK_COLUMN_TYPE_NUMBER},
+				},
+				Rows:               []*structpb.ListValue{row(t, "s", 1, 10), row(t, "t", 2, 20), row(t, "u", 3, 30)},
+				Totals:             row(t, "Total", 6, 60),
+				ConditionalFormats: append(scales("x", bFormats["x"]), scales("y", bFormats["y"])...),
+			},
+		)
+		req.DashboardSheets[1].Blocks = blocks
+		var buf bytes.Buffer
+		require.NoError(t, Write(&buf, req))
+		overview := sheetXML(t, buf.Bytes(), "sheet2.xml")
+
+		f, err := excelize.OpenReader(bytes.NewReader(buf.Bytes()))
+		require.NoError(t, err)
+		defer f.Close()
+		rows, err := f.GetRows("Overview")
+		require.NoError(t, err)
+		var links []string
+		for _, r := range rows {
+			if len(r) > 0 && strings.Contains(r[0], "Data - ") {
+				links = append(links, r[0])
+			}
+		}
+		return strings.Count(overview, "<conditionalFormatting "), links
+	}
+	// A 300 px table shows a sheet's name and first number column; a 600 px one shows B's three columns.
+	table := func(id string, y, width, height uint32) *runtimev1.WorkbookBlock {
+		return &runtimev1.WorkbookBlock{
+			Component: fmt.Sprintf("table %s %d", id, y),
+			Geometry:  geo(0, y, width, height),
+			Content:   &runtimev1.WorkbookBlock_Table{Table: &runtimev1.WorkbookTableBlock{DataSheetIds: []string{id}}},
+		}
+	}
+
+	t.Run("previews whose rules fit the cap all get them", func(t *testing.T) {
+		// Two previews of A need 400 rules each. B's preview, last, shows x, so it needs B's 100 rules on x
+		// and none of the 200 on y: 900 rules in all.
+		rules, links := planned(t, map[string]int{"x": 100, "y": 200},
+			table("a", 0, 300, 180), table("a", 200, 300, 180), table("b", 400, 300, 180))
+		require.Equal(t, 900, rules)
+		require.Equal(t, []string{
+			"Full data: Data - A (3 rows)",
+			"Full data: Data - A (3 rows)",
+			"Full data: Data - B (3 rows), 1 more column",
+		}, links)
+	})
+
+	t.Run("a data sheet's first preview that needs rules gets them", func(t *testing.T) {
+		// B's 300 rules are all on y. Its first preview needs none of them, because it doesn't show y,
+		// or because its only row holds the totals. Two previews of A follow, then a preview of B that shows y and its rows.
+		for name, c := range map[string]struct {
+			first *runtimev1.WorkbookBlock
+			link  string
+		}{
+			"columns":     {table("b", 0, 300, 180), "Full data: Data - B (3 rows), 1 more column"},
+			"totals only": {table("b", 0, 600, 80), "Full data: Data - B (3 rows)"},
+		} {
+			t.Run(name, func(t *testing.T) {
+				rules, links := planned(t, map[string]int{"y": 300},
+					c.first, table("a", 200, 300, 180), table("a", 400, 300, 180), table("b", 600, 600, 180))
+				// The first preview of A and the last of B get their rules; the repeat of A doesn't fit beside them.
+				require.Equal(t, 400+300, rules)
+				require.Equal(t, []string{
+					c.link,
+					"Full data: Data - A (3 rows)",
+					"Formatting omitted · Full data: Data - A (3 rows)",
+					"Full data: Data - B (3 rows)",
+				}, links)
+			})
+		}
+	})
+
+	t.Run("a later block keeps the link cell it shares with a preview left without its formats", func(t *testing.T) {
+		// Sheet A's 600 color scales fill its first preview. Its repeat doesn't fit beside them,
+		// and B's preview, on top of it, writes its own link in the same cell.
+		req := testRequest(t)
+		scales := func(n int) []*runtimev1.WorkbookConditionalFormat {
+			var res []*runtimev1.WorkbookConditionalFormat
+			for range n {
+				res = append(res, &runtimev1.WorkbookConditionalFormat{
+					Columns: []string{"value"},
+					Format:  &runtimev1.ExportConditionalFormat{Format: &runtimev1.ExportConditionalFormat_ColorScale{ColorScale: &runtimev1.ExportColorScale{MinColor: "#ffffff", MaxColor: "#638ec6"}}},
+				})
+			}
+			return res
+		}
+		sheet := func(id, title string, formats int) *runtimev1.WorkbookDataSheet {
+			return &runtimev1.WorkbookDataSheet{
+				Id:    id,
+				Title: title,
+				Columns: []*runtimev1.WorkbookColumn{
+					{Name: "name", Type: runtimev1.WorkbookColumnType_WORKBOOK_COLUMN_TYPE_STRING},
+					{Name: "value", Type: runtimev1.WorkbookColumnType_WORKBOOK_COLUMN_TYPE_NUMBER},
+				},
+				Rows:               []*structpb.ListValue{row(t, "p", 5), row(t, "q", 15), row(t, "r", 25)},
+				ConditionalFormats: scales(formats),
+			}
+		}
+		req.DataSheets = append(req.DataSheets, sheet("a", "A", 600), sheet("b", "B", 0))
+		table := func(id string, y uint32) *runtimev1.WorkbookBlock {
+			return &runtimev1.WorkbookBlock{
+				Component: fmt.Sprintf("table %s %d", id, y),
+				Geometry:  geo(0, y, 300, 180),
+				Content:   &runtimev1.WorkbookBlock_Table{Table: &runtimev1.WorkbookTableBlock{DataSheetIds: []string{id}}},
+			}
+		}
+		req.DashboardSheets[1].Blocks = []*runtimev1.WorkbookBlock{table("a", 0), table("a", 200), table("b", 200)}
+		var buf bytes.Buffer
+		require.NoError(t, Write(&buf, req))
+		overview := sheetXML(t, buf.Bytes(), "sheet2.xml")
+		require.Equal(t, 600, strings.Count(overview, "<conditionalFormatting "))
+
+		f, err := excelize.OpenReader(bytes.NewReader(buf.Bytes()))
+		require.NoError(t, err)
+		defer f.Close()
+		rows, err := f.GetRows("Overview")
+		require.NoError(t, err)
+		var links []int
+		for i, r := range rows {
+			if len(r) > 0 && strings.Contains(r[0], "Data - ") {
+				links = append(links, i+1)
+			}
+		}
+		require.Len(t, links, 2)
+		first, err := excelize.CoordinatesToCellName(1, links[0])
+		require.NoError(t, err)
+		shared, err := excelize.CoordinatesToCellName(1, links[1])
+		require.NoError(t, err)
+		for _, c := range []struct{ cell, text, target string }{
+			{first, "Full data: Data - A (3 rows)", "'Data - A'!A1"},
+			{shared, "Full data: Data - B (3 rows)", "'Data - B'!A1"},
+		} {
+			v, err := f.GetCellValue("Overview", c.cell)
+			require.NoError(t, err)
+			require.Equal(t, c.text, v)
+			ok, target, err := f.GetCellHyperLink("Overview", c.cell)
+			require.NoError(t, err)
+			require.True(t, ok)
+			require.Equal(t, c.target, target)
+		}
+		require.NotContains(t, overview, "tooltip=")
+	})
+}
+
 func TestWriteTotalsAndRowFormats(t *testing.T) {
 	req := testRequest(t)
 	// The line items carry a totals row; a KPIs-like sheet holds a different measure on each row.
 	req.DataSheets[1].Totals = row(t, "Total", 44837645, nil, nil)
+	// A nested pivot sends the domain of its innermost rows, which the formats use instead of the column's numbers.
+	req.DataSheets[1].ConditionalFormats[0].Domain = &runtimev1.WorkbookValueRange{Min: 1000, Max: 50000000}
 	req.DataSheets = append(req.DataSheets, &runtimev1.WorkbookDataSheet{
 		Id:    "kpis",
 		Title: "KPIs",
@@ -543,6 +1020,16 @@ func TestWriteTotalsAndRowFormats(t *testing.T) {
 	require.Equal(t, "Display", cell(dashboard, "A12"))
 	require.Equal(t, "Full data: Data - Line items (2 rows)", cell(dashboard, "A14"))
 
+	// Conditional formats leave the totals row out, on the data sheet and in the preview, and use the given domain.
+	formats, err := f.GetConditionalFormats(lines)
+	require.NoError(t, err)
+	require.Len(t, formats["B2:B3"], 1)
+	require.Equal(t, "5E+07", formats["B2:B3"][0].MaxValue)
+	formats, err = f.GetConditionalFormats(dashboard)
+	require.NoError(t, err)
+	require.Len(t, formats["D12:D13"], 1)
+	require.Equal(t, "5E+07", formats["D12:D13"][0].MaxValue)
+
 	// A row's format applies to number columns without a format of their own; the rest keep theirs.
 	const kpis = "Data - KPIs"
 	require.Equal(t, "$1,234.50", cell(kpis, "B2"))
@@ -556,6 +1043,8 @@ func TestWritePreviewTotalsLastAndTextColumns(t *testing.T) {
 	req := testRequest(t)
 	// Totals shown after the rows, as a pivot with its totals at the bottom does.
 	req.DataSheets[1].Totals = row(t, "Total", 44837645, nil, nil)
+	// A nested pivot sends the domain of its innermost rows, which the formats use instead of the column's numbers.
+	req.DataSheets[1].ConditionalFormats[0].Domain = &runtimev1.WorkbookValueRange{Min: 1000, Max: 50000000}
 	req.DataSheets[1].TotalsLast = true
 	// Two text columns before the first number: the label keeps its span rather than narrowing for a text column.
 	req.DataSheets = append(req.DataSheets, &runtimev1.WorkbookDataSheet{
@@ -680,6 +1169,189 @@ func TestWriteNarrowBlocks(t *testing.T) {
 	require.Contains(t, ranges, "A19:I19")
 }
 
+func TestWriteTextParts(t *testing.T) {
+	// A markdown component's text and tables are laid out in reading order within its block,
+	// and a table whose rows hold different measures takes each row's number format.
+	textPart := func(text string) *runtimev1.WorkbookTextPart {
+		return &runtimev1.WorkbookTextPart{Part: &runtimev1.WorkbookTextPart_Text{Text: text}}
+	}
+	tablePart := func(id string) *runtimev1.WorkbookTextPart {
+		return &runtimev1.WorkbookTextPart{Part: &runtimev1.WorkbookTextPart_DataSheetId{DataSheetId: id}}
+	}
+	req := testRequest(t)
+	req.DataSheets = append(req.DataSheets, &runtimev1.WorkbookDataSheet{
+		Id:    "scorecard",
+		Title: "Scorecard",
+		Columns: []*runtimev1.WorkbookColumn{
+			{Name: "col_1", DisplayName: "Metric", Type: runtimev1.WorkbookColumnType_WORKBOOK_COLUMN_TYPE_STRING},
+			{Name: "col_2", DisplayName: "Actual", Type: runtimev1.WorkbookColumnType_WORKBOOK_COLUMN_TYPE_NUMBER},
+			{Name: "col_3", DisplayName: "Progress", Type: runtimev1.WorkbookColumnType_WORKBOOK_COLUMN_TYPE_NUMBER, NumberFormat: "0.0%"},
+		},
+		Rows: []*structpb.ListValue{
+			row(t, "Spend", 1234567.891, 0.833),
+			row(t, "Deals", 12, 0.8),
+			row(t, "Win rate", 0.25, "n/a"),
+		},
+		RowNumberFormats: []string{`"$"#,##0.00`, "#,##0", "0.0%"},
+	})
+	req.DashboardSheets[0].Blocks = []*runtimev1.WorkbookBlock{
+		{
+			Component: "scorecard", Geometry: geo(0, 0, 600, 300),
+			Content: &runtimev1.WorkbookBlock_Text{Text: &runtimev1.WorkbookTextBlock{Parts: []*runtimev1.WorkbookTextPart{
+				textPart("Scorecard\nFiscal year 2026"),
+				tablePart("scorecard"),
+				textPart("Targets are set per quarter."),
+			}}},
+		},
+		{
+			// Shorter than its table's preview.
+			Component: "short", Geometry: geo(620, 0, 300, 80),
+			Content: &runtimev1.WorkbookBlock_Text{Text: &runtimev1.WorkbookTextBlock{Parts: []*runtimev1.WorkbookTextPart{tablePart("lines")}}},
+		},
+		{
+			// Cards that sit side by side on the dashboard read as more lines than the component is tall.
+			Component: "cards", Geometry: geo(0, 320, 400, 60),
+			Content: &runtimev1.WorkbookBlock_Text{Text: &runtimev1.WorkbookTextBlock{Text: "Revenue\n$1.1M\nDeals\n140\nWin rate\n30%"}},
+		},
+		{
+			// Beside it, more cards that need more rows still.
+			Component: "more-cards", Geometry: geo(840, 320, 400, 60),
+			Content: &runtimev1.WorkbookBlock_Text{Text: &runtimev1.WorkbookTextBlock{Text: "Spend\n$40K\nClicks\n9.1K\nCPC\n$4.40\nCTR\n1.2%"}},
+		},
+		{
+			Component: "styles-only", Geometry: geo(420, 320, 400, 100),
+			Content: &runtimev1.WorkbookBlock_Text{Text: &runtimev1.WorkbookTextBlock{}},
+		},
+		{
+			Component: "below", Title: "Below", Geometry: geo(0, 400, 400, 60),
+			Content: &runtimev1.WorkbookBlock_Note{Note: &runtimev1.WorkbookNoteBlock{Text: "No data"}},
+		},
+		{
+			// More lines than the 500 rows the cap on a block's side would give.
+			Component: "long", Geometry: geo(0, 480, 400, 60),
+			Content: &runtimev1.WorkbookBlock_Text{Text: &runtimev1.WorkbookTextBlock{Text: strings.Repeat("Line\n", 519) + "Last line"}},
+		},
+		{
+			Component: "after", Title: "After", Geometry: geo(0, 560, 400, 60),
+			Content: &runtimev1.WorkbookBlock_Note{Note: &runtimev1.WorkbookNoteBlock{Text: "No data"}},
+		},
+		{
+			// More text than a cell holds.
+			Component: "huge", Geometry: geo(0, 640, 400, 60),
+			Content: &runtimev1.WorkbookBlock_Text{Text: &runtimev1.WorkbookTextBlock{Text: strings.Repeat("Line\n", 7000)}},
+		},
+		{
+			Component: "end", Title: "End", Geometry: geo(0, 720, 400, 60),
+			Content: &runtimev1.WorkbookBlock_Note{Note: &runtimev1.WorkbookNoteBlock{Text: "No data"}},
+		},
+	}
+	var buf bytes.Buffer
+	require.NoError(t, Write(&buf, req))
+	f, err := excelize.OpenReader(bytes.NewReader(buf.Bytes()))
+	require.NoError(t, err)
+	defer f.Close()
+
+	const dashboard = "Campaign report"
+	cell := func(sheet, ref string) string {
+		v, err := f.GetCellValue(sheet, ref)
+		require.NoError(t, err)
+		return v
+	}
+	merged, err := f.GetMergeCells(dashboard)
+	require.NoError(t, err)
+	var ranges []string
+	for _, m := range merged {
+		ranges = append(ranges, m.GetStartAxis()+":"+m.GetEndAxis())
+	}
+
+	// The 600 by 300 px block spans nine columns and fourteen rows from row 8.
+	// The text above the table takes a row per line.
+	require.Equal(t, "Scorecard\nFiscal year 2026", cell(dashboard, "A8"))
+	require.Contains(t, ranges, "A8:I9")
+	// The table takes its header, its three rows and the link, with compact numbers in each row's format.
+	require.Equal(t, "Metric", cell(dashboard, "A10"))
+	require.Equal(t, "Actual", cell(dashboard, "D10"))
+	require.Equal(t, "Progress", cell(dashboard, "F10"))
+	require.Equal(t, "Spend", cell(dashboard, "A11"))
+	require.Equal(t, "$1.2M", cell(dashboard, "D11"))
+	require.Equal(t, "83.3%", cell(dashboard, "F11"))
+	require.Equal(t, "25.0%", cell(dashboard, "D13"))
+	// Text in a number column stays text.
+	require.Equal(t, "n/a", cell(dashboard, "F13"))
+	require.Equal(t, "Full data: Data - Scorecard (3 rows)", cell(dashboard, "A14"))
+	ok, link, err := f.GetCellHyperLink(dashboard, "A14")
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.Equal(t, "'Data - Scorecard'!A1", link)
+	// A blank row, then the text below the table fills the rest of the block.
+	require.Equal(t, "", cell(dashboard, "A15"))
+	require.Equal(t, "Targets are set per quarter.", cell(dashboard, "A16"))
+	require.Contains(t, ranges, "A16:I21")
+
+	// A text block grows to fit its content instead of cutting it off, and pushes the blocks below it down.
+	// The 80 px block has three rows where its table's preview needs four, so the blocks below start a row later.
+	require.Equal(t, "Line Item", cell(dashboard, "J8"))
+	require.Equal(t, "Display", cell(dashboard, "J9"))
+	require.Equal(t, "43.2M", cell(dashboard, "L9"))
+	require.Equal(t, "Video", cell(dashboard, "J10"))
+	require.Equal(t, "Full data: Data - Line items (2 rows), 2 more columns", cell(dashboard, "J11"))
+	// The 60 px blocks have two rows each, for six and eight lines. They grow four and six rows,
+	// and the block 80 px below their tops moves by the larger growth, so it starts six more rows later.
+	require.Equal(t, "Revenue\n$1.1M\nDeals\n140\nWin rate\n30%", cell(dashboard, "A25"))
+	require.Contains(t, ranges, "A25:E30")
+	require.Equal(t, "Spend\n$40K\nClicks\n9.1K\nCPC\n$4.40\nCTR\n1.2%", cell(dashboard, "N25"))
+	require.Contains(t, ranges, "N25:R32")
+	require.Equal(t, "Below", cell(dashboard, "A35"))
+	// A long text keeps every one of its 520 rows, and the block below it starts after the last of them.
+	// It has more line feeds than a cell shows, so it fills cells of 254 lines, one below the other.
+	require.Contains(t, ranges, "A39:E292")
+	require.Contains(t, ranges, "A293:E546")
+	require.Equal(t, strings.Repeat("Line\n", 11)+"Last line", cell(dashboard, "A547"))
+	require.Contains(t, ranges, "A547:E558")
+	require.Equal(t, "After", cell(dashboard, "A561"))
+	// A text longer still fills more such cells and moves the blocks below it as far.
+	require.Equal(t, strings.Repeat("Line\n", 253)+"Line", cell(dashboard, "A565"))
+	require.Contains(t, ranges, "A565:E818")
+	require.Equal(t, strings.Repeat("Line\n", 253)+"Line", cell(dashboard, "A819"))
+	require.Equal(t, strings.Repeat("Line\n", 142), cell(dashboard, "A7423"))
+	require.Contains(t, ranges, "A7423:E7565")
+	require.Equal(t, "End", cell(dashboard, "A7568"))
+
+	// A block without text or tables leaves its cells alone instead of merging them into one empty cell.
+	require.Equal(t, "", cell(dashboard, "G25"))
+	for _, r := range ranges {
+		require.False(t, strings.HasPrefix(r, "G25:"), "unexpected merge %s", r)
+	}
+
+	const data = "Data - Scorecard"
+	require.Equal(t, "$1,234,567.89", cell(data, "B2"))
+	require.Equal(t, "12", cell(data, "B3"))
+	require.Equal(t, "25.0%", cell(data, "B4"))
+	require.Equal(t, "83.3%", cell(data, "C2"))
+	require.Equal(t, "n/a", cell(data, "C4"))
+}
+
+func TestCellTexts(t *testing.T) {
+	long := strings.Repeat("x", excelize.TotalCellChars)
+	tests := []struct {
+		name string
+		text string
+		want []string
+	}{
+		{"fits", "a\nb", []string{"a\nb"}},
+		{"line feeds", strings.Repeat("a\n", 300), []string{strings.Repeat("a\n", 253) + "a", strings.Repeat("a\n", 46)}},
+		{"characters", long[:20_000] + "\n" + long[:20_000], []string{long[:20_000], long[:20_000]}},
+		{"long line", "a\n" + long + "yz\nb", []string{"a", long, "yz\nb"}},
+		// A character outside the Basic Multilingual Plane takes two UTF-16 units and is never split.
+		{"surrogate pair", long[1:] + "😀", []string{long[1:], "😀"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			require.Equal(t, tt.want, cellTexts(tt.text))
+		})
+	}
+}
+
 func TestWriteLongCanvas(t *testing.T) {
 	// Blocks far down a long canvas keep their own position instead of piling up at a cap.
 	req := testRequest(t)
@@ -730,6 +1402,27 @@ func TestValidate(t *testing.T) {
 				req.DashboardSheets[0].Blocks[0].Geometry.YPx = maxBlockYPx + 1
 			},
 			want: "beyond the edge of the sheet",
+		},
+		{
+			name: "conditional format of an unknown column",
+			mutate: func(req *runtimev1.CanvasWorkbookExportRequest) {
+				req.DataSheets[1].ConditionalFormats[0].Columns = []string{"clicks"}
+			},
+			want: `references unknown column "clicks"`,
+		},
+		{
+			name: "conditional format with a bad color",
+			mutate: func(req *runtimev1.CanvasWorkbookExportRequest) {
+				req.DataSheets[1].ConditionalFormats[0].Format.GetDataBar().Color = "blue"
+			},
+			want: `color "blue" is not a hex RGB color`,
+		},
+		{
+			name: "conditional format with a domain out of order",
+			mutate: func(req *runtimev1.CanvasWorkbookExportRequest) {
+				req.DataSheets[1].ConditionalFormats[0].Domain = &runtimev1.WorkbookValueRange{Min: 2, Max: 1}
+			},
+			want: "has an invalid domain",
 		},
 		{
 			name:   "duplicate data sheet id",
@@ -805,6 +1498,15 @@ func TestValidate(t *testing.T) {
 				req.DashboardSheets[0].Blocks[4].GetTable().DataSheetIds = []string{"nope"}
 			},
 			want: `unknown data sheet "nope"`,
+		},
+		{
+			name: "text references unknown sheet",
+			mutate: func(req *runtimev1.CanvasWorkbookExportRequest) {
+				req.DashboardSheets[0].Blocks[5].GetText().Parts = []*runtimev1.WorkbookTextPart{
+					{Part: &runtimev1.WorkbookTextPart_DataSheetId{DataSheetId: "nope"}},
+				}
+			},
+			want: `text "md" references unknown data sheet "nope"`,
 		},
 		{
 			name: "kpi trend column unknown",

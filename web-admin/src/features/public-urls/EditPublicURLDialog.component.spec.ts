@@ -6,6 +6,7 @@ import {
   waitFor,
 } from "@testing-library/svelte";
 import { getAdminServiceListMagicAuthTokensInfiniteQueryKey } from "@rilldata/web-admin/client";
+import { featureFlags } from "@rilldata/web-common/features/feature-flags";
 import { QueryClient, type QueryFilters } from "@tanstack/query-core";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { writable } from "svelte/store";
@@ -25,7 +26,8 @@ vi.mock("@rilldata/web-admin/client", async (importOriginal) => ({
   createAdminServiceUpdateMagicAuthToken: () =>
     writable({ mutateAsync: mocks.update, isPending: false }),
 }));
-vi.mock("@tanstack/svelte-query", () => ({
+vi.mock("@tanstack/svelte-query", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tanstack/svelte-query")>()),
   useQueryClient: () => ({ invalidateQueries: mocks.invalidate }),
 }));
 
@@ -46,6 +48,7 @@ afterEach(async () => {
   // Let it fire while the jsdom environment still exists, or the last test's timer
   // throws "document is not defined" after teardown and fails the whole run.
   await new Promise((resolve) => setTimeout(resolve, 50));
+  featureFlags.publicUrl.resetToDefault();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -100,6 +103,46 @@ it("removes a password and discards a replacement entered earlier", async () => 
   expect(mocks.update).toHaveBeenCalledWith({
     tokenId: "token",
     data: { removePassword: true },
+  });
+});
+
+it("doesn't offer to remove the password while the project has public URLs turned off", async () => {
+  featureFlags.set(false, "publicUrl");
+  open(true);
+  expect(screen.queryByRole("switch", { name: "Remove password" })).toBeNull();
+  // A new password can still be set.
+  await fireEvent.input(screen.getByPlaceholderText("Set a new password"), {
+    target: { value: "new password" },
+  });
+  await save();
+  expect(mocks.update).toHaveBeenCalledWith({
+    tokenId: "token",
+    data: { password: "new password" },
+  });
+});
+
+it("drops a password removal once public URLs are turned off", async () => {
+  open(true);
+  await fireEvent.click(
+    screen.getByRole("switch", { name: "Remove password" }),
+  );
+  featureFlags.set(false, "publicUrl");
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("switch", { name: "Remove password" }),
+    ).toBeNull(),
+  );
+  expect(
+    screen.getByPlaceholderText("Set a new password").hasAttribute("disabled"),
+  ).toBe(false);
+
+  await fireEvent.input(screen.getByLabelText("Label"), {
+    target: { value: "Renamed" },
+  });
+  await save();
+  expect(mocks.update).toHaveBeenCalledWith({
+    tokenId: "token",
+    data: { displayName: "Renamed" },
   });
 });
 

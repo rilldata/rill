@@ -1,6 +1,10 @@
 <script lang="ts">
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
-  import { getPivotExportQuery } from "@rilldata/web-common/features/dashboards/pivot/pivot-export.ts";
+  import {
+    canExportPivot,
+    getPivotExportQuery,
+  } from "@rilldata/web-common/features/dashboards/pivot/pivot-export.ts";
+  import { splitPivotChips } from "@rilldata/web-common/features/dashboards/pivot/pivot-utils.ts";
   import PivotError from "@rilldata/web-common/features/dashboards/pivot/PivotError.svelte";
   import { getStateManagers } from "@rilldata/web-common/features/dashboards/state-managers/state-managers";
   import { metricsExplorerStore } from "@rilldata/web-common/features/dashboards/stores/dashboard-stores";
@@ -26,6 +30,8 @@
   import { exploreExactSurface } from "../exact-measures/explore-surfaces";
   import { getPivotConfig } from "./pivot-data-config";
   import { usePivotForExplore } from "./pivot-data-store";
+  import { getRowExpansion } from "./pivot-expand-level";
+  import { getMeasureRowCount } from "./pivot-row-levels";
   import PivotColumnTruncationNotice from "./PivotColumnTruncationNotice.svelte";
   import PivotEmpty from "./PivotEmpty.svelte";
   import PivotHeader from "./PivotHeader.svelte";
@@ -42,7 +48,7 @@
     dashboardStore,
     validSpecStore,
     selectors: {
-      pivot: { columns, measures, dimensions },
+      pivot: { rows, columns, isFlat, measures, dimensions },
       tags: { combinedTagIndex, dimensionTagIndex, measureTagIndex },
       measures: { measureLabel },
       exactMeasures: { exactMeasureContext },
@@ -80,6 +86,15 @@
   $: pivotConfig = getPivotConfig(stateManagers);
 
   $: ({ isFetching, assembled, columnTruncation } = $pivotDataStore);
+  // Loaded groups the expand level would open but its row budget left closed.
+  $: closedByBudget =
+    !!$pivotConfig.pivot.expandLevel &&
+    getRowExpansion(
+      $pivotConfig.pivot,
+      $pivotConfig.rowDimensionNames,
+      $pivotDataStore.data ?? [],
+      { measureRows: getMeasureRowCount($pivotConfig) },
+    ).closedByBudget;
 
   // Precision chip of a measure column header; undefined when the measure has no exact variant.
   $: precisionFor = (measureName: string): PrecisionChipProps | undefined => {
@@ -131,7 +146,11 @@
   };
 
   $: hasColumnAndNoMeasure =
-    $columns.dimension.length > 0 && $columns.measure.length === 0;
+    $columns.dimension.length > 0 &&
+    $columns.measure.length === 0 &&
+    splitPivotChips($rows).measure.length === 0;
+
+  $: canExport = canExportPivot($rows, $columns, $isFlat);
 
   function removeActiveCell() {
     if (!$dashboardStore.pivot.activeCell) return;
@@ -240,13 +259,20 @@
             totals.showTotalsColumn,
             totals.showTotalsRow,
           )}
+        setTimeColumnOrder={(order) =>
+          metricsExplorerStore.setPivotTimeColumnOrder($exploreName, order)}
         setTotalsRowPosition={(position) =>
           metricsExplorerStore.setPivotTotalsRowPosition(
             $exploreName,
             position,
           )}
+        setExpandLevel={(level) =>
+          metricsExplorerStore.setPivotExpandLevel($exploreName, level)}
+        {closedByBudget}
+        setMeasuresOnRows={(onRows) =>
+          metricsExplorerStore.setPivotMeasuresOnRows($exploreName, onRows)}
         collapseAll={() =>
-          metricsExplorerStore.setPivotExpanded($exploreName, {})}
+          metricsExplorerStore.setPivotExpandLevel($exploreName, 0)}
         fitToWidth={() => pivotTable?.fitColumnsToWidth()}
         canFitToWidth={assembled && !!pivotTable}
         {isFetching}
@@ -256,6 +282,7 @@
           {#if $exports}
             <ExportMenu
               label={m.dashboard_export_pivot_data()}
+              disabled={!canExport}
               includeScheduledReport={exploreHasTimeDimension}
               getQuery={(isScheduled) =>
                 getPivotExportQuery(stateManagers, isScheduled)}

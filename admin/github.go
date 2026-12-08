@@ -127,12 +127,9 @@ func (g *githubClient) InstallationClient(installationID int64, repoID *int64) *
 	// create transport for the installation from the app transport
 	itr := ghinstallation.NewFromAppsTransport(g.appTransport, installationID)
 	if repoID != nil {
-		// set the repository ID in the transport options
-		opts := itr.InstallationTokenOptions
-		if opts == nil {
-			opts = &github.InstallationTokenOptions{}
-		}
-		opts.RepositoryIDs = []int64{*repoID}
+		// Restrict the tokens issued by the transport to the repository.
+		// Without this, the token covers every repository in the installation (e.g. all managed repos of all orgs).
+		itr.InstallationTokenOptions = &github.InstallationTokenOptions{RepositoryIDs: []int64{*repoID}}
 	}
 	// create the installation client
 	installationClient := github.NewClient(&http.Client{Transport: itr})

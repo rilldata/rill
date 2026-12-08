@@ -11,6 +11,12 @@ Alerts in Rill allow you to monitor your data and receive notifications when spe
 
 When you create an alert via a YAML file, it appears in the UI marked as `Created through code`.
 
+:::note Alerts run in Rill Cloud
+
+Alerts defined in YAML run after you deploy the project to [Rill Cloud](/developers/deploy/deploy-dashboard). Rill Developer doesn't run them or send their notifications, and `refresh.run_in_dev: true` doesn't change that.
+
+:::
+
 :::tip Using live connectors?
 
 If you're using [live connectors](/developers/build/connectors/olap) (ClickHouse, Druid, Pinot, StarRocks, etc.), **alerts are your primary tool for data quality monitoring**. Since live connectors don't create local models, [data quality tests](/developers/build/models/data-quality-tests) won't run. Use alerts instead to validate your data on a schedule.
@@ -158,6 +164,8 @@ notify:
       - data-team@example.com
 ```
 
+Emails come from Rill's address unless the project sends them through an [SMTP connector](/developers/build/connectors/services/smtp).
+
 ### Slack Notifications
 
 Before using Slack notifications, you must [configure the Slack integration](/developers/build/connectors/services/slack) for your project.
@@ -186,6 +194,18 @@ notify:
   slack:
     channels:
       - "#alerts"
+```
+
+### Email Design
+
+Alert emails use the project's default [notification template](/developers/build/notification-templates), set with `alerts.notify.template` in `rill.yaml`, or Rill's standard design. To pick a template for one alert, set `notify.template`:
+
+```yaml
+notify:
+  template: acme_internal
+  email:
+    recipients:
+      - ops@example.com
 ```
 
 ## Alert Behavior

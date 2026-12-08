@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
+	"github.com/rilldata/rill/runtime/pkg/conditionalformat"
 	"github.com/xuri/excelize/v2"
 	"google.golang.org/protobuf/types/known/structpb"
 )
@@ -74,10 +75,7 @@ func (w *writer) writeDataSheet(name string, ds *runtimev1.WorkbookDataSheet) er
 		for j, col := range ds.Columns {
 			// Validated by the sizing pass above.
 			cell, _ := cellValue(col, rowValue(r, j))
-			format := columnFormat(col)
-			if format == "" && col.Type == runtimev1.WorkbookColumnType_WORKBOOK_COLUMN_TYPE_NUMBER && i < len(ds.RowNumberFormats) {
-				format = ds.RowNumberFormats[i]
-			}
+			format := cellFormat(ds, col, i)
 			var style int
 			if isTotals {
 				style, err = w.styles.totalsStyle(format)
@@ -105,6 +103,25 @@ func (w *writer) writeDataSheet(name string, ds *runtimev1.WorkbookDataSheet) er
 		}
 	}
 
+	// The stream writer writes the sheet's conditional formats when it is flushed.
+	// They cover the data rows, below the header and above the totals row.
+	for _, sf := range w.sheetFormats(ds).formats {
+		if len(ds.Rows) == 0 {
+			break
+		}
+		ranges := make([]string, len(sf.columns))
+		for i, j := range sf.columns {
+			r, err := cellRange(j+1, 2, len(ds.Rows), false)
+			if err != nil {
+				return err
+			}
+			ranges[i] = r
+		}
+		if err := conditionalformat.Apply(w.f, name, ranges, sf.domain, sf.format); err != nil {
+			return err
+		}
+	}
+
 	// An Excel table needs at least one data row.
 	if n := len(ds.Rows); n > 0 {
 		lastCell, err := excelize.CoordinatesToCellName(len(ds.Columns), n+1)
@@ -122,6 +139,110 @@ func (w *writer) writeDataSheet(name string, ds *runtimev1.WorkbookDataSheet) er
 		}
 	}
 	return sw.Flush()
+}
+
+// sheetFormat is a conditional format of a data sheet, resolved for the sheet and every preview of it.
+type sheetFormat struct {
+	format *runtimev1.ExportConditionalFormat
+	// The 0-based indexes of the columns the format applies to, left to right.
+	columns []int
+	// The values at the ends of a color scale or data bar:
+	// the format's domain if it has one, or else the lowest and highest numbers in its columns.
+	domain conditionalformat.Domain
+}
+
+// dataSheetFormats are the conditional formats of a data sheet, resolved once for the sheet and every preview of it.
+type dataSheetFormats struct {
+	// The formats that add a rule, in order: a color scale or data bar without numbers to color has nothing to add,
+	// so it's left out here rather than skipped by every sheet and preview that repeats it.
+	formats []sheetFormat
+	// previewRules[k] is the number of rules the formats add to a preview that shows the sheet's first k columns:
+	// a format adds one when it applies to one of those columns.
+	previewRules []int
+}
+
+// sheetFormats returns the conditional formats of a data sheet that add a rule, resolved once per sheet.
+// A color scale or data bar without a domain takes its ends from the numbers in its columns;
+// each column is scanned once, however many formats and previews use it,
+// so resolving the formats costs the sheet's cells once rather than once per format and preview.
+func (w *writer) sheetFormats(ds *runtimev1.WorkbookDataSheet) *dataSheetFormats {
+	if res, ok := w.formats[ds.Id]; ok {
+		return res
+	}
+	index := make(map[string]int, len(ds.Columns))
+	for j, c := range ds.Columns {
+		index[c.Name] = j
+	}
+	// The lowest and highest numbers of the columns scanned so far.
+	domains := make([]conditionalformat.Domain, len(ds.Columns))
+	scanned := make([]bool, len(ds.Columns))
+	applies := make([]bool, len(ds.Columns))
+	res := &dataSheetFormats{
+		previewRules: make([]int, len(ds.Columns)+1),
+	}
+	for _, cf := range ds.ConditionalFormats {
+		// A format may name a column more than once; it applies to it once.
+		clear(applies)
+		for _, name := range cf.Columns {
+			if j, ok := index[name]; ok {
+				applies[j] = true
+			}
+		}
+		sf := sheetFormat{format: cf.Format}
+		for j, ok := range applies {
+			if ok {
+				sf.columns = append(sf.columns, j)
+			}
+		}
+		switch {
+		case cf.Format.GetCellRule() != nil:
+			// Apply doesn't read a cell rule's domain.
+		case cf.Domain != nil:
+			sf.domain.Add(cf.Domain.Min)
+			sf.domain.Add(cf.Domain.Max)
+		default:
+			for _, j := range sf.columns {
+				if !scanned[j] {
+					for _, r := range ds.Rows {
+						// The value as the sheet stores it, so values that aren't written as numbers don't count.
+						if v, err := cellValue(ds.Columns[j], rowValue(r, j)); err == nil {
+							if n, ok := v.(float64); ok {
+								domains[j].Add(n)
+							}
+						}
+					}
+					scanned[j] = true
+				}
+				sf.domain.AddDomain(domains[j])
+			}
+		}
+		if len(sf.columns) == 0 || (cf.Format.GetCellRule() == nil && sf.domain.Empty()) {
+			// conditionalformat.Apply would add no rule for it.
+			continue
+		}
+		res.formats = append(res.formats, sf)
+		// Counted at the format's first column for now, and summed over the columns before each prefix's end below.
+		res.previewRules[sf.columns[0]+1]++
+	}
+	for k := 1; k < len(res.previewRules); k++ {
+		res.previewRules[k] += res.previewRules[k-1]
+	}
+	w.formats[ds.Id] = res
+	return res
+}
+
+// cellRange returns the range of rows cells down a grid column (1-based) from firstRow, like "B2:B10",
+// or like "$B$2:$B$10" when abs is set.
+func cellRange(col, firstRow, rows int, abs bool) (string, error) {
+	from, err := excelize.CoordinatesToCellName(col, firstRow, abs)
+	if err != nil {
+		return "", err
+	}
+	to, err := excelize.CoordinatesToCellName(col, firstRow+rows-1, abs)
+	if err != nil {
+		return "", err
+	}
+	return from + ":" + to, nil
 }
 
 // rowValue returns the value of a row in the given column, or nil when the row is shorter.

@@ -21,6 +21,7 @@ import (
 	"github.com/rilldata/rill/runtime/drivers"
 	"github.com/rilldata/rill/runtime/pkg/activity"
 	"github.com/rilldata/rill/runtime/pkg/awsutil"
+	"github.com/rilldata/rill/runtime/pkg/email"
 	"github.com/rilldata/rill/runtime/storage"
 	"go.uber.org/zap"
 	"google.golang.org/protobuf/types/known/structpb"
@@ -135,8 +136,17 @@ func (d driver) Open(ctx context.Context, _, instanceID string, cfgMap map[strin
 		return nil, err
 	}
 
-	if conf.Model == "" {
+	if conf.Model == "" && len(conf.Models) == 0 {
 		return nil, errors.New("model is required")
+	}
+	// Effort isn't supported yet: Claude models need their thinking blocks passed back in tool loops, which the driver drops.
+	models, err := drivers.NewAIModels(&drivers.AIModelsOptions{
+		Model:          conf.Model,
+		SupportsEffort: false,
+		Config:         &conf.AIModelsConfig,
+	})
+	if err != nil {
+		return nil, err
 	}
 
 	awsConfig, err := conf.awsConfig(ctx, logger)
@@ -162,6 +172,7 @@ func (d driver) Open(ctx context.Context, _, instanceID string, cfgMap map[strin
 		client:    client,
 		awsConfig: awsConfig,
 		config:    conf,
+		models:    models,
 	}, nil
 }
 
@@ -188,6 +199,8 @@ type configProperties struct {
 	MaxTokens       int      `mapstructure:"max_tokens"`
 	Temperature     *float64 `mapstructure:"temperature"`
 	AllowHostAccess bool     `mapstructure:"allow_host_access"`
+	// AIModelsConfig holds the models offered in AI chat.
+	drivers.AIModelsConfig `mapstructure:",squash"`
 }
 
 // hasAWSCredentials returns true if AWS credentials or a role to assume are configured explicitly.
@@ -244,6 +257,7 @@ type handle struct {
 	client    *bedrockruntime.Client
 	awsConfig aws.Config
 	config    *configProperties
+	models    *drivers.AIModels
 }
 
 var _ drivers.AIService = (*handle)(nil)
@@ -285,6 +299,11 @@ func (h *handle) AsModelManager(instanceID string) (drivers.ModelManager, error)
 
 // AsMCP implements drivers.Handle.
 func (h *handle) AsMCP() (drivers.MCPService, bool) {
+	return nil, false
+}
+
+// AsEmailSender implements drivers.Handle.
+func (h *handle) AsEmailSender() (email.Sender, bool) {
 	return nil, false
 }
 
@@ -360,6 +379,11 @@ func (h *handle) Ping(ctx context.Context) error {
 	return nil
 }
 
+// Models implements drivers.AIService.
+func (h *handle) Models() *drivers.AIModels {
+	return h.models
+}
+
 // Complete implements drivers.AIService.
 func (h *handle) Complete(ctx context.Context, opts *drivers.CompleteOptions) (*drivers.CompleteResult, error) {
 	system, msgs, err := convertMessages(opts.Messages, len(opts.Tools) > 0)
@@ -367,8 +391,9 @@ func (h *handle) Complete(ctx context.Context, opts *drivers.CompleteOptions) (*
 		return nil, fmt.Errorf("failed to convert messages: %w", err)
 	}
 
+	model, _ := h.models.Resolve(opts.Model, "")
 	input := &bedrockruntime.ConverseInput{
-		ModelId:  aws.String(h.config.Model),
+		ModelId:  aws.String(model),
 		Messages: msgs,
 		System:   system,
 	}

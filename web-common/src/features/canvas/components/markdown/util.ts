@@ -147,21 +147,31 @@ export function getResolveTemplatedStringQueryOptions(
       return derived(
         [
           component.specStore,
-          component.timeAndFilterStore,
           component.parent?.specStore ?? null,
-          component.parent.timeManager.hasTimeSeriesStore,
+          // A markdown component has no metrics view of its own, so it follows the canvas time filters.
+          component.parent.timeFilterManager.getTimeControlStore(),
         ],
-        ([spec, timeAndFilters, parentSpec, hasTimeSeries]) => {
+        ([spec, parentSpec, { hasTimeSeries, interval, timeZone }]) => {
           const content = spec?.content ?? "";
           const applyFormatting = spec?.apply_formatting === true;
           const needsTemplating = hasTemplatingSyntax(content);
 
           const metricsViews = parentSpec?.data?.metricsViews ?? {};
+          // The canvas lists the metrics views its Markdown queries. Without any, there is no time range to wait for:
+          // the time controls never resolve, and the queries the runtime couldn't attribute run over all the data.
+          const canvasHasNoMetricsViews =
+            !!parentSpec?.data && Object.keys(metricsViews).length === 0;
 
           const requestBody = buildRequestBody({
             content,
             applyFormatting,
-            timeRange: timeAndFilters?.timeRange,
+            timeRange: interval
+              ? {
+                  start: interval.start.toUTC().toISO(),
+                  end: interval.end.toUTC().toISO(),
+                  timeZone,
+                }
+              : undefined,
             exprByMetricsView,
             metricsViews,
           });
@@ -171,7 +181,8 @@ export function getResolveTemplatedStringQueryOptions(
             !!content &&
             !!client.instanceId &&
             !!requestBody &&
-            (!hasTimeSeries || !!timeAndFilters?.timeRange);
+            // `hasTimeSeries` is undefined until the specs resolve, which must not fire the query early.
+            (canvasHasNoMetricsViews || hasTimeSeries === false || !!interval);
 
           const body: QueryServiceResolveTemplatedStringBody =
             !enabled || !requestBody

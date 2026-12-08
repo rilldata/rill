@@ -37,6 +37,7 @@
       }
     ],
     "pivot_on": null,
+    "pivot_measures_on_rows": false,
     "spine": null,
     "sort": [
       {

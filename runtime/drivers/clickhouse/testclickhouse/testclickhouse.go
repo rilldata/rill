@@ -45,12 +45,11 @@ func Start(t TestingT) string {
 			return nil
 		}),
 	)
-	require.NoError(t, err)
-
 	t.Cleanup(func() {
-		err := clickHouseContainer.Terminate(ctx)
+		err := testcontainers.TerminateContainer(clickHouseContainer)
 		require.NoError(t, err)
 	})
+	require.NoError(t, err)
 
 	host, err := clickHouseContainer.Host(ctx)
 	require.NoError(t, err)
@@ -71,7 +70,7 @@ func StartCluster(t TestingT) (string, string) {
 	require.NoError(t, err, "NewDockerComposeAPI()")
 
 	t.Cleanup(func() {
-		require.NoError(t, compose.Down(context.Background(), tc.RemoveOrphans(true), tc.RemoveImagesLocal), "compose.Down()")
+		require.NoError(t, compose.Down(context.Background(), tc.RemoveOrphans(true), tc.RemoveVolumes(true), tc.RemoveImagesLocal), "compose.Down()")
 	})
 
 	ctx, cancel := context.WithCancel(context.Background())

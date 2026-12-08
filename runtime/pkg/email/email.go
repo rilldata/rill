@@ -2,6 +2,7 @@ package email
 
 import (
 	"bytes"
+	"context"
 	"embed"
 	"fmt"
 	"html/template"
@@ -32,9 +33,22 @@ func New(sender Sender) *Client {
 	}
 }
 
+// WithSender returns a client that sends emails with the given sender instead of the client's own.
+// An SMTP sender stops sending when ctx is done, so a stalled server can't hold up a report or alert past its timeout.
+func (c *Client) WithSender(ctx context.Context, sender Sender) *Client {
+	if s, ok := sender.(*smtpSender); ok {
+		sender = &smtpSender{ctx: ctx, opts: s.opts}
+	}
+	return &Client{
+		Sender:    sender,
+		templates: c.templates,
+	}
+}
+
 type ScheduledReport struct {
 	ToEmail            string
 	ToName             string
+	Template           *Template // If set, the email uses the branded report layout with this template's brand and copy
 	DisplayName        string
 	ReportTime         time.Time
 	DownloadFormat     string
@@ -78,6 +92,10 @@ func (c *Client) SendScheduledReport(opts *ScheduledReport) error {
 	// Build subject
 	subject := fmt.Sprintf("%s (%s)", opts.DisplayName, data.ReportTimeString)
 
+	if opts.Template != nil {
+		return c.sendBrandedReport(opts, data, subject)
+	}
+
 	var err error
 	// Resolve template
 	buf := new(bytes.Buffer)
@@ -91,12 +109,13 @@ func (c *Client) SendScheduledReport(opts *ScheduledReport) error {
 	if opts.Attachment != nil {
 		attachments = []Attachment{*opts.Attachment}
 	}
-	return c.Sender.Send(opts.ToEmail, opts.ToName, subject, html, attachments)
+	return c.Sender.Send(&Message{ToEmail: opts.ToEmail, ToName: opts.ToName, Subject: subject, HTML: html, Attachments: attachments})
 }
 
 type AlertStatus struct {
 	ToEmail            string
 	ToName             string
+	Template           *Template // If set, the email uses the branded alert layout with this template's brand and copy
 	DisplayName        string
 	ExecutionTime      time.Time
 	Status             runtimev1.AssertionStatus
@@ -104,6 +123,7 @@ type AlertStatus struct {
 	FailColumns        []string   // Column names of FailRows, in the order of the alert query's result
 	FailRows           [][]string // Display values of the rows that matched the alert criteria
 	FailRowsTruncated  bool       // True if more rows matched the alert criteria than FailRows contains
+	Reason             string     // The AI analysis's reason when an AI alert fires; it's shown instead of the fail rows
 	ExecutionError     string
 	OpenLink           string
 	EditLink           string
@@ -113,6 +133,23 @@ type AlertStatus struct {
 }
 
 func (c *Client) SendAlertStatus(opts *AlertStatus) error {
+	if opts.Template != nil {
+		subject := fmt.Sprintf("%s (%s)", opts.DisplayName, opts.ExecutionTime.Format(time.RFC1123))
+		switch opts.Status {
+		case runtimev1.AssertionStatus_ASSERTION_STATUS_PASS:
+			if opts.IsRecover {
+				subject = "Recovered: " + subject
+			}
+			return c.sendBrandedAlert(opts, subject, opts.OpenLink)
+		case runtimev1.AssertionStatus_ASSERTION_STATUS_FAIL:
+			return c.sendBrandedAlert(opts, subject, opts.OpenLink)
+		case runtimev1.AssertionStatus_ASSERTION_STATUS_ERROR:
+			return c.sendBrandedAlert(opts, subject, opts.EditLink) // Errors open the alert itself, as in the standard email
+		default:
+			return fmt.Errorf("unknown assertion status: %v", opts.Status)
+		}
+	}
+
 	switch opts.Status {
 	case runtimev1.AssertionStatus_ASSERTION_STATUS_PASS:
 		return c.sendAlertStatus(opts, &alertStatusData{
@@ -131,6 +168,7 @@ func (c *Client) SendAlertStatus(opts *AlertStatus) error {
 			FailColumns:         opts.FailColumns,
 			FailRows:            opts.FailRows,
 			FailRowsTruncated:   opts.FailRowsTruncated,
+			Reason:              opts.Reason,
 			OpenLink:            template.URL(opts.OpenLink),
 			EditLink:            template.URL(opts.EditLink),
 			UnsubscribeLink:     template.URL(opts.UnsubscribeLink),
@@ -158,6 +196,7 @@ type alertFailData struct {
 	FailColumns         []string
 	FailRows            [][]string
 	FailRowsTruncated   bool
+	Reason              string
 	OpenLink            template.URL
 	EditLink            template.URL
 	UnsubscribeLink     template.URL
@@ -179,7 +218,7 @@ func (c *Client) sendAlertFail(opts *AlertStatus, data *alertFailData) error {
 	if opts.Attachment != nil {
 		attachments = []Attachment{*opts.Attachment}
 	}
-	return c.Sender.Send(opts.ToEmail, opts.ToName, subject, html, attachments)
+	return c.Sender.Send(&Message{ToEmail: opts.ToEmail, ToName: opts.ToName, Subject: subject, HTML: html, Attachments: attachments})
 }
 
 type alertStatusData struct {
@@ -207,7 +246,7 @@ func (c *Client) sendAlertStatus(opts *AlertStatus, data *alertStatusData) error
 	}
 	html := buf.String()
 
-	return c.Sender.Send(opts.ToEmail, opts.ToName, subject, html, nil)
+	return c.Sender.Send(&Message{ToEmail: opts.ToEmail, ToName: opts.ToName, Subject: subject, HTML: html})
 }
 
 type CallToAction struct {
@@ -228,7 +267,7 @@ func (c *Client) SendCallToAction(opts *CallToAction) error {
 		return fmt.Errorf("email template error: %w", err)
 	}
 	html := buf.String()
-	return c.Sender.Send(opts.ToEmail, opts.ToName, opts.Subject, html, nil)
+	return c.Sender.Send(&Message{ToEmail: opts.ToEmail, ToName: opts.ToName, Subject: opts.Subject, HTML: html})
 }
 
 type Informational struct {
@@ -246,7 +285,7 @@ func (c *Client) SendInformational(opts *Informational) error {
 		return fmt.Errorf("email template error: %w", err)
 	}
 	html := buf.String()
-	return c.Sender.Send(opts.ToEmail, opts.ToName, opts.Subject, html, nil)
+	return c.Sender.Send(&Message{ToEmail: opts.ToEmail, ToName: opts.ToName, Subject: opts.Subject, HTML: html})
 }
 
 type Welcome struct {
@@ -264,7 +303,7 @@ func (c *Client) SendWelcomeToTrial(opts *Welcome) error {
 		return fmt.Errorf("email template error: %w", err)
 	}
 	html := buf.String()
-	return c.Sender.Send(opts.ToEmail, opts.ToName, opts.Subject, html, nil)
+	return c.Sender.Send(&Message{ToEmail: opts.ToEmail, ToName: opts.ToName, Subject: opts.Subject, HTML: html})
 }
 
 func (c *Client) SendWelcomeToTeam(opts *Welcome) error {
@@ -274,7 +313,7 @@ func (c *Client) SendWelcomeToTeam(opts *Welcome) error {
 		return fmt.Errorf("email template error: %w", err)
 	}
 	html := buf.String()
-	return c.Sender.Send(opts.ToEmail, opts.ToName, opts.Subject, html, nil)
+	return c.Sender.Send(&Message{ToEmail: opts.ToEmail, ToName: opts.ToName, Subject: opts.Subject, HTML: html})
 }
 
 type OrganizationInvite struct {
@@ -410,7 +449,7 @@ func (c *Client) SendProjectAccessRequest(opts *ProjectAccessRequest) error {
 		return fmt.Errorf("email template error: %w", err)
 	}
 	html := buf.String()
-	return c.Sender.Send(opts.ToEmail, opts.ToName, subject, html, nil)
+	return c.Sender.Send(&Message{ToEmail: opts.ToEmail, ToName: opts.ToName, Subject: subject, HTML: html})
 }
 
 type ProjectAccessGranted struct {

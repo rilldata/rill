@@ -139,4 +139,23 @@ export class BehaviourEventHandler {
       addDataFields,
     ]);
   }
+
+  /**
+   * A viewer changed or reset viewer controls of a canvas, or an author added one.
+   * The canvas name is sent unhashed, like the resource of a page view.
+   */
+  public fireCanvasControlEvent(
+    action: BehaviourEventAction,
+    canvas_name: string,
+    control_kind?: string,
+    control_level?: string,
+  ) {
+    return this.metricsService.dispatch("canvasControlEvent", [
+      this.commonUserMetrics,
+      action,
+      canvas_name,
+      control_kind,
+      control_level,
+    ]);
+  }
 }

@@ -6,8 +6,10 @@ import (
 	"sync"
 	"time"
 
+	adminv1 "github.com/rilldata/rill/proto/gen/rill/admin/v1"
 	"github.com/rilldata/rill/runtime/drivers"
 	"github.com/rilldata/rill/runtime/pkg/activity"
+	"github.com/rilldata/rill/runtime/pkg/email"
 	"github.com/rilldata/rill/runtime/storage"
 	"go.uber.org/zap"
 )
@@ -59,6 +61,22 @@ func (n *noopAdminService) GetConnectorOAuthToken(ctx context.Context, connector
 
 func (n *noopAdminService) DeleteConnectorOAuthToken(ctx context.Context, connector, configHash, userID string) error {
 	return nil
+}
+
+func (n *noopAdminService) CreateAlertForUser(ctx context.Context, userID string, opts *adminv1.AlertOptions) (string, error) {
+	return "", drivers.ErrNotImplemented
+}
+
+func (n *noopAdminService) DeleteAlertForUser(ctx context.Context, userID, name string) error {
+	return drivers.ErrNotImplemented
+}
+
+func (n *noopAdminService) CreateReportForUser(ctx context.Context, userID string, opts *adminv1.ReportOptions) (string, error) {
+	return "", drivers.ErrNotImplemented
+}
+
+func (n *noopAdminService) DeleteReportForUser(ctx context.Context, userID, name string) error {
+	return drivers.ErrNotImplemented
 }
 
 // HasAnonymousSourceAccess implements [drivers.Driver].
@@ -127,6 +145,11 @@ func (n *noopAdminService) AsModelManager(instanceID string) (drivers.ModelManag
 
 // AsMCP implements drivers.Handle.
 func (n *noopAdminService) AsMCP() (drivers.MCPService, bool) {
+	return nil, false
+}
+
+// AsEmailSender implements drivers.Handle.
+func (n *noopAdminService) AsEmailSender() (email.Sender, bool) {
 	return nil, false
 }
 

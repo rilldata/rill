@@ -325,6 +325,12 @@ export class Resource extends Message<Resource> {
      */
     value: Skill;
     case: "skill";
+  } | {
+    /**
+     * @generated from field: rill.runtime.v1.NotificationTemplate notification_template = 19;
+     */
+    value: NotificationTemplate;
+    case: "notificationTemplate";
   } | { case: undefined; value?: undefined } = { case: undefined };
 
   constructor(data?: PartialMessage<Resource>) {
@@ -351,6 +357,7 @@ export class Resource extends Message<Resource> {
     { no: 15, name: "api", kind: "message", T: API, oneof: "resource" },
     { no: 16, name: "connector", kind: "message", T: ConnectorV2, oneof: "resource" },
     { no: 18, name: "skill", kind: "message", T: Skill, oneof: "resource" },
+    { no: 19, name: "notification_template", kind: "message", T: NotificationTemplate, oneof: "resource" },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): Resource {
@@ -1475,6 +1482,22 @@ export class MetricsViewSpec extends Message<MetricsViewSpec> {
   timeGrains: TimeGrain[] = [];
 
   /**
+   * Time grain the base table stores time_dimension at: every row's timestamp is on a boundary of this grain in base_time_zone.
+   * Rollup routing uses it to round query time bounds up to the next boundary, since the base table has no rows between the two.
+   * This lets a time range that is not aligned to a rollup's grain use the rollup when the rounded range is aligned.
+   *
+   * @generated from field: rill.runtime.v1.TimeGrain base_time_grain = 40;
+   */
+  baseTimeGrain = TimeGrain.TIME_GRAIN_UNSPECIFIED;
+
+  /**
+   * IANA time zone of base_time_grain's boundaries. Defaults to UTC.
+   *
+   * @generated from field: string base_time_zone = 41;
+   */
+  baseTimeZone = "";
+
+  /**
    * Expression to evaluate a watermark for the metrics view. If not set, the watermark defaults to max(time_dimension).
    *
    * @generated from field: string watermark_expression = 20;
@@ -1625,6 +1648,8 @@ export class MetricsViewSpec extends Message<MetricsViewSpec> {
     { no: 5, name: "time_dimension", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 8, name: "smallest_time_grain", kind: "enum", T: proto3.getEnumType(TimeGrain) },
     { no: 38, name: "time_grains", kind: "enum", T: proto3.getEnumType(TimeGrain), repeated: true },
+    { no: 40, name: "base_time_grain", kind: "enum", T: proto3.getEnumType(TimeGrain) },
+    { no: 41, name: "base_time_zone", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 20, name: "watermark_expression", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 37, name: "data_time_range", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 6, name: "dimensions", kind: "message", T: MetricsViewSpec_Dimension, repeated: true },
@@ -3845,6 +3870,20 @@ export class ReportSpec extends Message<ReportSpec> {
   notifiers: Notifier[] = [];
 
   /**
+   * Name of the notification template for the report's notifications, from `notify.template` or the rill.yaml default for reports.
+   *
+   * @generated from field: string notify_template = 20;
+   */
+  notifyTemplate = "";
+
+  /**
+   * Note from the person who scheduled the report, shown in its notifications.
+   *
+   * @generated from field: string notify_message = 21;
+   */
+  notifyMessage = "";
+
+  /**
    * @generated from field: map<string, string> annotations = 10;
    */
   annotations: { [key: string]: string } = {};
@@ -3892,6 +3931,8 @@ export class ReportSpec extends Message<ReportSpec> {
     { no: 16, name: "export_include_header", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
     { no: 19, name: "export_attach", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
     { no: 11, name: "notifiers", kind: "message", T: Notifier, repeated: true },
+    { no: 20, name: "notify_template", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 21, name: "notify_message", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 10, name: "annotations", kind: "map", K: 9 /* ScalarType.STRING */, V: {kind: "scalar", T: 9 /* ScalarType.STRING */} },
     { no: 12, name: "watermark_inherit", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
     { no: 13, name: "intervals_iso_duration", kind: "scalar", T: 9 /* ScalarType.STRING */ },
@@ -3991,6 +4032,13 @@ export class ReportExecution extends Message<ReportExecution> {
   warnings: string[] = [];
 
   /**
+   * Result of sending the report through each of its channels.
+   *
+   * @generated from field: repeated rill.runtime.v1.NotificationDelivery deliveries = 7;
+   */
+  deliveries: NotificationDelivery[] = [];
+
+  /**
    * @generated from field: google.protobuf.Timestamp report_time = 3;
    */
   reportTime?: Timestamp;
@@ -4016,6 +4064,7 @@ export class ReportExecution extends Message<ReportExecution> {
     { no: 1, name: "adhoc", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
     { no: 2, name: "error_message", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 6, name: "warnings", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
+    { no: 7, name: "deliveries", kind: "message", T: NotificationDelivery, repeated: true },
     { no: 3, name: "report_time", kind: "message", T: Timestamp },
     { no: 4, name: "started_on", kind: "message", T: Timestamp },
     { no: 5, name: "finished_on", kind: "message", T: Timestamp },
@@ -4035,6 +4084,80 @@ export class ReportExecution extends Message<ReportExecution> {
 
   static equals(a: ReportExecution | PlainMessage<ReportExecution> | undefined, b: ReportExecution | PlainMessage<ReportExecution> | undefined): boolean {
     return proto3.util.equals(ReportExecution, a, b);
+  }
+}
+
+/**
+ * NotificationDelivery is the result of sending a report's or alert's notifications through one channel.
+ *
+ * @generated from message rill.runtime.v1.NotificationDelivery
+ */
+export class NotificationDelivery extends Message<NotificationDelivery> {
+  /**
+   * Channel the notifications were sent through: "email" or "slack".
+   *
+   * @generated from field: string channel = 1;
+   */
+  channel = "";
+
+  /**
+   * Connector the notifications were sent through.
+   * For emails, it's the SMTP connector (empty when they were sent with Rill's sender).
+   *
+   * @generated from field: string connector = 2;
+   */
+  connector = "";
+
+  /**
+   * Number of recipients the notifications were for. Only set for emails.
+   *
+   * @generated from field: uint32 recipient_count = 3;
+   */
+  recipientCount = 0;
+
+  /**
+   * Number of recipients the notifications were sent to. Only set for emails.
+   *
+   * @generated from field: uint32 sent_count = 4;
+   */
+  sentCount = 0;
+
+  /**
+   * Error that stopped the notifications from being sent through the channel. Empty if they were sent.
+   *
+   * @generated from field: string error_message = 5;
+   */
+  errorMessage = "";
+
+  constructor(data?: PartialMessage<NotificationDelivery>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.NotificationDelivery";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "channel", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "connector", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "recipient_count", kind: "scalar", T: 13 /* ScalarType.UINT32 */ },
+    { no: 4, name: "sent_count", kind: "scalar", T: 13 /* ScalarType.UINT32 */ },
+    { no: 5, name: "error_message", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): NotificationDelivery {
+    return new NotificationDelivery().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): NotificationDelivery {
+    return new NotificationDelivery().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): NotificationDelivery {
+    return new NotificationDelivery().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: NotificationDelivery | PlainMessage<NotificationDelivery> | undefined, b: NotificationDelivery | PlainMessage<NotificationDelivery> | undefined): boolean {
+    return proto3.util.equals(NotificationDelivery, a, b);
   }
 }
 
@@ -4219,6 +4342,20 @@ export class AlertSpec extends Message<AlertSpec> {
   notifyRowsLimit = 0;
 
   /**
+   * Name of the notification template for the alert's notifications, from `notify.template` or the rill.yaml default for alerts.
+   *
+   * @generated from field: string notify_template = 29;
+   */
+  notifyTemplate = "";
+
+  /**
+   * Note from the person who set up the alert, shown in its notifications.
+   *
+   * @generated from field: string notify_message = 30;
+   */
+  notifyMessage = "";
+
+  /**
    * @generated from field: bool renotify = 18;
    */
   renotify = false;
@@ -4269,6 +4406,8 @@ export class AlertSpec extends Message<AlertSpec> {
     { no: 16, name: "notify_on_fail", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
     { no: 17, name: "notify_on_error", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
     { no: 28, name: "notify_rows_limit", kind: "scalar", T: 13 /* ScalarType.UINT32 */ },
+    { no: 29, name: "notify_template", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 30, name: "notify_message", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 18, name: "renotify", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
     { no: 19, name: "renotify_after_seconds", kind: "scalar", T: 13 /* ScalarType.UINT32 */ },
     { no: 21, name: "notifiers", kind: "message", T: Notifier, repeated: true },
@@ -4422,6 +4561,13 @@ export class AlertExecution extends Message<AlertExecution> {
   sentNotifications = false;
 
   /**
+   * Result of sending the alert's notifications through each of its channels, if it sent any.
+   *
+   * @generated from field: repeated rill.runtime.v1.NotificationDelivery deliveries = 8;
+   */
+  deliveries: NotificationDelivery[] = [];
+
+  /**
    * @generated from field: google.protobuf.Timestamp execution_time = 4;
    */
   executionTime?: Timestamp;
@@ -4454,6 +4600,7 @@ export class AlertExecution extends Message<AlertExecution> {
     { no: 1, name: "adhoc", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
     { no: 2, name: "result", kind: "message", T: AssertionResult },
     { no: 3, name: "sent_notifications", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+    { no: 8, name: "deliveries", kind: "message", T: NotificationDelivery, repeated: true },
     { no: 4, name: "execution_time", kind: "message", T: Timestamp },
     { no: 5, name: "started_on", kind: "message", T: Timestamp },
     { no: 6, name: "finished_on", kind: "message", T: Timestamp },
@@ -4875,6 +5022,474 @@ export class SkillState extends Message<SkillState> {
 }
 
 /**
+ * @generated from message rill.runtime.v1.NotificationTemplate
+ */
+export class NotificationTemplate extends Message<NotificationTemplate> {
+  /**
+   * @generated from field: rill.runtime.v1.NotificationTemplateSpec spec = 1;
+   */
+  spec?: NotificationTemplateSpec;
+
+  /**
+   * @generated from field: rill.runtime.v1.NotificationTemplateState state = 2;
+   */
+  state?: NotificationTemplateState;
+
+  constructor(data?: PartialMessage<NotificationTemplate>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.NotificationTemplate";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "spec", kind: "message", T: NotificationTemplateSpec },
+    { no: 2, name: "state", kind: "message", T: NotificationTemplateState },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): NotificationTemplate {
+    return new NotificationTemplate().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): NotificationTemplate {
+    return new NotificationTemplate().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): NotificationTemplate {
+    return new NotificationTemplate().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: NotificationTemplate | PlainMessage<NotificationTemplate> | undefined, b: NotificationTemplate | PlainMessage<NotificationTemplate> | undefined): boolean {
+    return proto3.util.equals(NotificationTemplate, a, b);
+  }
+}
+
+/**
+ * NotificationTemplateSpec is parsed from a file with `type: notification_template`.
+ * It sets the brand, copy and sender of report and alert notifications.
+ * Copy fields are Go templates that are resolved for each recipient when a notification is sent.
+ *
+ * @generated from message rill.runtime.v1.NotificationTemplateSpec
+ */
+export class NotificationTemplateSpec extends Message<NotificationTemplateSpec> {
+  /**
+   * @generated from field: string display_name = 1;
+   */
+  displayName = "";
+
+  /**
+   * @generated from field: string description = 2;
+   */
+  description = "";
+
+  /**
+   * Whether the template can be used for reports and for alerts.
+   *
+   * @generated from field: bool applies_to_reports = 3;
+   */
+  appliesToReports = false;
+
+  /**
+   * @generated from field: bool applies_to_alerts = 4;
+   */
+  appliesToAlerts = false;
+
+  /**
+   * Whether rill.yaml sets the template as the default for reports (`reports.notify.template`) or alerts (`alerts.notify.template`).
+   *
+   * @generated from field: bool default_for_reports = 5;
+   */
+  defaultForReports = false;
+
+  /**
+   * @generated from field: bool default_for_alerts = 6;
+   */
+  defaultForAlerts = false;
+
+  /**
+   * @generated from field: rill.runtime.v1.NotificationTemplateSender sender = 7;
+   */
+  sender?: NotificationTemplateSender;
+
+  /**
+   * @generated from field: rill.runtime.v1.NotificationTemplateBrand brand = 8;
+   */
+  brand?: NotificationTemplateBrand;
+
+  /**
+   * Copy for report and alert notifications. Empty fields fall back to Rill's standard copy.
+   *
+   * @generated from field: rill.runtime.v1.NotificationTemplateCopy report = 9;
+   */
+  report?: NotificationTemplateCopy;
+
+  /**
+   * @generated from field: rill.runtime.v1.NotificationTemplateCopy alert = 10;
+   */
+  alert?: NotificationTemplateCopy;
+
+  /**
+   * @generated from field: rill.runtime.v1.NotificationTemplateSlack slack = 11;
+   */
+  slack?: NotificationTemplateSlack;
+
+  /**
+   * Whether people who schedule a report or alert with the template can add a message.
+   *
+   * @generated from field: bool allow_message = 12;
+   */
+  allowMessage = false;
+
+  constructor(data?: PartialMessage<NotificationTemplateSpec>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.NotificationTemplateSpec";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "display_name", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "description", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "applies_to_reports", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+    { no: 4, name: "applies_to_alerts", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+    { no: 5, name: "default_for_reports", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+    { no: 6, name: "default_for_alerts", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+    { no: 7, name: "sender", kind: "message", T: NotificationTemplateSender },
+    { no: 8, name: "brand", kind: "message", T: NotificationTemplateBrand },
+    { no: 9, name: "report", kind: "message", T: NotificationTemplateCopy },
+    { no: 10, name: "alert", kind: "message", T: NotificationTemplateCopy },
+    { no: 11, name: "slack", kind: "message", T: NotificationTemplateSlack },
+    { no: 12, name: "allow_message", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): NotificationTemplateSpec {
+    return new NotificationTemplateSpec().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): NotificationTemplateSpec {
+    return new NotificationTemplateSpec().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): NotificationTemplateSpec {
+    return new NotificationTemplateSpec().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: NotificationTemplateSpec | PlainMessage<NotificationTemplateSpec> | undefined, b: NotificationTemplateSpec | PlainMessage<NotificationTemplateSpec> | undefined): boolean {
+    return proto3.util.equals(NotificationTemplateSpec, a, b);
+  }
+}
+
+/**
+ * @generated from message rill.runtime.v1.NotificationTemplateSender
+ */
+export class NotificationTemplateSender extends Message<NotificationTemplateSender> {
+  /**
+   * Name of an SMTP connector to send emails through. Not used yet.
+   *
+   * @generated from field: string connector = 1;
+   */
+  connector = "";
+
+  /**
+   * Name shown as the sender of emails.
+   *
+   * @generated from field: string from_name = 2;
+   */
+  fromName = "";
+
+  /**
+   * Address that replies go to.
+   *
+   * @generated from field: string reply_to = 3;
+   */
+  replyTo = "";
+
+  constructor(data?: PartialMessage<NotificationTemplateSender>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.NotificationTemplateSender";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "connector", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "from_name", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "reply_to", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): NotificationTemplateSender {
+    return new NotificationTemplateSender().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): NotificationTemplateSender {
+    return new NotificationTemplateSender().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): NotificationTemplateSender {
+    return new NotificationTemplateSender().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: NotificationTemplateSender | PlainMessage<NotificationTemplateSender> | undefined, b: NotificationTemplateSender | PlainMessage<NotificationTemplateSender> | undefined): boolean {
+    return proto3.util.equals(NotificationTemplateSender, a, b);
+  }
+}
+
+/**
+ * @generated from message rill.runtime.v1.NotificationTemplateBrand
+ */
+export class NotificationTemplateBrand extends Message<NotificationTemplateBrand> {
+  /**
+   * Path of a PNG, JPG or GIF file in the project, or an https:// URL.
+   *
+   * @generated from field: string logo = 1;
+   */
+  logo = "";
+
+  /**
+   * @generated from field: string logo_alt = 2;
+   */
+  logoAlt = "";
+
+  /**
+   * @generated from field: string logo_link = 3;
+   */
+  logoLink = "";
+
+  /**
+   * Name of a theme resource whose primary color styles buttons, links and tables.
+   *
+   * @generated from field: string theme = 4;
+   */
+  theme = "";
+
+  /**
+   * Hex colors. In the valid spec, primary_color is resolved from the theme if it isn't set.
+   *
+   * @generated from field: string primary_color = 5;
+   */
+  primaryColor = "";
+
+  /**
+   * @generated from field: string header_color = 6;
+   */
+  headerColor = "";
+
+  /**
+   * @generated from field: string background_color = 7;
+   */
+  backgroundColor = "";
+
+  /**
+   * @generated from field: string text_color = 8;
+   */
+  textColor = "";
+
+  /**
+   * Footer in the Markdown subset; a template.
+   *
+   * @generated from field: string footer = 9;
+   */
+  footer = "";
+
+  constructor(data?: PartialMessage<NotificationTemplateBrand>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.NotificationTemplateBrand";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "logo", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "logo_alt", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "logo_link", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 4, name: "theme", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 5, name: "primary_color", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 6, name: "header_color", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 7, name: "background_color", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 8, name: "text_color", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 9, name: "footer", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): NotificationTemplateBrand {
+    return new NotificationTemplateBrand().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): NotificationTemplateBrand {
+    return new NotificationTemplateBrand().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): NotificationTemplateBrand {
+    return new NotificationTemplateBrand().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: NotificationTemplateBrand | PlainMessage<NotificationTemplateBrand> | undefined, b: NotificationTemplateBrand | PlainMessage<NotificationTemplateBrand> | undefined): boolean {
+    return proto3.util.equals(NotificationTemplateBrand, a, b);
+  }
+}
+
+/**
+ * NotificationTemplateCopy holds the templated copy for one kind of notification.
+ *
+ * @generated from message rill.runtime.v1.NotificationTemplateCopy
+ */
+export class NotificationTemplateCopy extends Message<NotificationTemplateCopy> {
+  /**
+   * @generated from field: string subject = 1;
+   */
+  subject = "";
+
+  /**
+   * @generated from field: string title = 2;
+   */
+  title = "";
+
+  /**
+   * Body in the Markdown subset.
+   *
+   * @generated from field: string body = 3;
+   */
+  body = "";
+
+  /**
+   * @generated from field: string open_button = 4;
+   */
+  openButton = "";
+
+  /**
+   * Only used for reports.
+   *
+   * @generated from field: string download_button = 5;
+   */
+  downloadButton = "";
+
+  constructor(data?: PartialMessage<NotificationTemplateCopy>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.NotificationTemplateCopy";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "subject", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "title", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "body", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 4, name: "open_button", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 5, name: "download_button", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): NotificationTemplateCopy {
+    return new NotificationTemplateCopy().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): NotificationTemplateCopy {
+    return new NotificationTemplateCopy().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): NotificationTemplateCopy {
+    return new NotificationTemplateCopy().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: NotificationTemplateCopy | PlainMessage<NotificationTemplateCopy> | undefined, b: NotificationTemplateCopy | PlainMessage<NotificationTemplateCopy> | undefined): boolean {
+    return proto3.util.equals(NotificationTemplateCopy, a, b);
+  }
+}
+
+/**
+ * @generated from message rill.runtime.v1.NotificationTemplateSlack
+ */
+export class NotificationTemplateSlack extends Message<NotificationTemplateSlack> {
+  /**
+   * @generated from field: string username = 1;
+   */
+  username = "";
+
+  /**
+   * @generated from field: string icon_url = 2;
+   */
+  iconUrl = "";
+
+  /**
+   * @generated from field: string subject = 3;
+   */
+  subject = "";
+
+  /**
+   * @generated from field: string body = 4;
+   */
+  body = "";
+
+  constructor(data?: PartialMessage<NotificationTemplateSlack>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.NotificationTemplateSlack";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "username", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "icon_url", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "subject", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 4, name: "body", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): NotificationTemplateSlack {
+    return new NotificationTemplateSlack().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): NotificationTemplateSlack {
+    return new NotificationTemplateSlack().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): NotificationTemplateSlack {
+    return new NotificationTemplateSlack().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: NotificationTemplateSlack | PlainMessage<NotificationTemplateSlack> | undefined, b: NotificationTemplateSlack | PlainMessage<NotificationTemplateSlack> | undefined): boolean {
+    return proto3.util.equals(NotificationTemplateSlack, a, b);
+  }
+}
+
+/**
+ * @generated from message rill.runtime.v1.NotificationTemplateState
+ */
+export class NotificationTemplateState extends Message<NotificationTemplateState> {
+  /**
+   * The last spec that passed validation.
+   * Notifications use it, so a template that has errors after an edit keeps sending with its last valid version.
+   *
+   * @generated from field: rill.runtime.v1.NotificationTemplateSpec valid_spec = 1;
+   */
+  validSpec?: NotificationTemplateSpec;
+
+  constructor(data?: PartialMessage<NotificationTemplateState>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.NotificationTemplateState";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "valid_spec", kind: "message", T: NotificationTemplateSpec },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): NotificationTemplateState {
+    return new NotificationTemplateState().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): NotificationTemplateState {
+    return new NotificationTemplateState().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): NotificationTemplateState {
+    return new NotificationTemplateState().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: NotificationTemplateState | PlainMessage<NotificationTemplateState> | undefined, b: NotificationTemplateState | PlainMessage<NotificationTemplateState> | undefined): boolean {
+    return proto3.util.equals(NotificationTemplateState, a, b);
+  }
+}
+
+/**
  * @generated from message rill.runtime.v1.Theme
  */
 export class Theme extends Message<Theme> {
@@ -4951,6 +5566,20 @@ export class ThemeSpec extends Message<ThemeSpec> {
    */
   dark?: ThemeColors;
 
+  /**
+   * Font for the text of the themed dashboard. Unset means Rill's default font.
+   *
+   * @generated from field: rill.runtime.v1.ThemeFont font = 7;
+   */
+  font?: ThemeFont;
+
+  /**
+   * Border and font tokens for the dashboard's chrome: navigation bar, filter bar, pills and AI panel.
+   *
+   * @generated from field: rill.runtime.v1.ThemeChrome chrome = 8;
+   */
+  chrome?: ThemeChrome;
+
   constructor(data?: PartialMessage<ThemeSpec>) {
     super();
     proto3.util.initPartial(data, this);
@@ -4965,6 +5594,8 @@ export class ThemeSpec extends Message<ThemeSpec> {
     { no: 4, name: "secondary_color_raw", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 5, name: "light", kind: "message", T: ThemeColors, opt: true },
     { no: 6, name: "dark", kind: "message", T: ThemeColors, opt: true },
+    { no: 7, name: "font", kind: "message", T: ThemeFont },
+    { no: 8, name: "chrome", kind: "message", T: ThemeChrome },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): ThemeSpec {
@@ -5061,6 +5692,171 @@ export class ThemeColors extends Message<ThemeColors> {
 
   static equals(a: ThemeColors | PlainMessage<ThemeColors> | undefined, b: ThemeColors | PlainMessage<ThemeColors> | undefined): boolean {
     return proto3.util.equals(ThemeColors, a, b);
+  }
+}
+
+/**
+ * @generated from message rill.runtime.v1.ThemeFont
+ */
+export class ThemeFont extends Message<ThemeFont> {
+  /**
+   * A single CSS font family name, or a generic family such as "system-ui".
+   *
+   * @generated from field: string family = 1;
+   */
+  family = "";
+
+  /**
+   * Font files that provide the family.
+   * If empty, the family must already be available in the viewer's browser.
+   *
+   * @generated from field: repeated rill.runtime.v1.ThemeFontFile files = 2;
+   */
+  files: ThemeFontFile[] = [];
+
+  constructor(data?: PartialMessage<ThemeFont>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.ThemeFont";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "family", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "files", kind: "message", T: ThemeFontFile, repeated: true },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): ThemeFont {
+    return new ThemeFont().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): ThemeFont {
+    return new ThemeFont().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): ThemeFont {
+    return new ThemeFont().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: ThemeFont | PlainMessage<ThemeFont> | undefined, b: ThemeFont | PlainMessage<ThemeFont> | undefined): boolean {
+    return proto3.util.equals(ThemeFont, a, b);
+  }
+}
+
+/**
+ * @generated from message rill.runtime.v1.ThemeFontFile
+ */
+export class ThemeFontFile extends Message<ThemeFontFile> {
+  /**
+   * Path of the font file relative to the project root. It is inside one of the project's public paths.
+   *
+   * @generated from field: string path = 1;
+   */
+  path = "";
+
+  /**
+   * Lowest and highest font weight the file provides, in the range 1 to 1000.
+   * They are equal for a static font and differ for a variable font.
+   *
+   * @generated from field: uint32 weight_min = 2;
+   */
+  weightMin = 0;
+
+  /**
+   * @generated from field: uint32 weight_max = 3;
+   */
+  weightMax = 0;
+
+  /**
+   * Whether the file provides the italic style instead of the normal style.
+   *
+   * @generated from field: bool italic = 4;
+   */
+  italic = false;
+
+  constructor(data?: PartialMessage<ThemeFontFile>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.ThemeFontFile";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "path", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "weight_min", kind: "scalar", T: 13 /* ScalarType.UINT32 */ },
+    { no: 3, name: "weight_max", kind: "scalar", T: 13 /* ScalarType.UINT32 */ },
+    { no: 4, name: "italic", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): ThemeFontFile {
+    return new ThemeFontFile().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): ThemeFontFile {
+    return new ThemeFontFile().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): ThemeFontFile {
+    return new ThemeFontFile().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: ThemeFontFile | PlainMessage<ThemeFontFile> | undefined, b: ThemeFontFile | PlainMessage<ThemeFontFile> | undefined): boolean {
+    return proto3.util.equals(ThemeFontFile, a, b);
+  }
+}
+
+/**
+ * @generated from message rill.runtime.v1.ThemeChrome
+ */
+export class ThemeChrome extends Message<ThemeChrome> {
+  /**
+   * Width in pixels of the borders of the chrome. Unset means the default width.
+   *
+   * @generated from field: optional uint32 border_width_px = 1;
+   */
+  borderWidthPx?: number;
+
+  /**
+   * Font size in pixels of the chrome's labels. Unset means each label's default size.
+   *
+   * @generated from field: optional uint32 font_size_px = 2;
+   */
+  fontSizePx?: number;
+
+  /**
+   * Font weight of the chrome's labels. Unset means each label's default weight.
+   *
+   * @generated from field: optional uint32 font_weight = 3;
+   */
+  fontWeight?: number;
+
+  constructor(data?: PartialMessage<ThemeChrome>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.ThemeChrome";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "border_width_px", kind: "scalar", T: 13 /* ScalarType.UINT32 */, opt: true },
+    { no: 2, name: "font_size_px", kind: "scalar", T: 13 /* ScalarType.UINT32 */, opt: true },
+    { no: 3, name: "font_weight", kind: "scalar", T: 13 /* ScalarType.UINT32 */, opt: true },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): ThemeChrome {
+    return new ThemeChrome().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): ThemeChrome {
+    return new ThemeChrome().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): ThemeChrome {
+    return new ThemeChrome().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: ThemeChrome | PlainMessage<ThemeChrome> | undefined, b: ThemeChrome | PlainMessage<ThemeChrome> | undefined): boolean {
+    return proto3.util.equals(ThemeChrome, a, b);
   }
 }
 
@@ -5469,6 +6265,14 @@ export class CanvasSpec extends Message<CanvasSpec> {
   gapY = 0;
 
   /**
+   * Size preset for the text of the canvas's components: "small", "medium", "large" or "xlarge".
+   * Empty means the default, "medium". A component's own "text_size" renderer property takes precedence.
+   *
+   * @generated from field: string text_size = 23;
+   */
+  textSize = "";
+
+  /**
    * Name of the theme to use. Only one of theme and embedded_theme can be set.
    *
    * @generated from field: string theme = 7;
@@ -5592,6 +6396,7 @@ export class CanvasSpec extends Message<CanvasSpec> {
     { no: 2, name: "max_width", kind: "scalar", T: 13 /* ScalarType.UINT32 */ },
     { no: 9, name: "gap_x", kind: "scalar", T: 13 /* ScalarType.UINT32 */ },
     { no: 10, name: "gap_y", kind: "scalar", T: 13 /* ScalarType.UINT32 */ },
+    { no: 23, name: "text_size", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 7, name: "theme", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 8, name: "embedded_theme", kind: "message", T: ThemeSpec },
     { no: 11, name: "time_ranges", kind: "message", T: ExploreTimeRange, repeated: true },
@@ -5693,7 +6498,7 @@ export class CanvasRow extends Message<CanvasRow> {
   heightUnit = "";
 
   /**
-   * Items to render in the row. Empty when the row is a tab group.
+   * Items to render in the row. Empty when the row is a tab group or a container.
    *
    * @generated from field: repeated rill.runtime.v1.CanvasItem items = 3;
    */
@@ -5701,15 +6506,23 @@ export class CanvasRow extends Message<CanvasRow> {
 
   /**
    * If set, this row renders a tab group instead of items.
-   * A row has either items or a tab_group, never both.
+   * A row has exactly one of items, tab_group or container.
    *
    * @generated from field: rill.runtime.v1.CanvasTabGroup tab_group = 4;
    */
   tabGroup?: CanvasTabGroup;
 
   /**
+   * If set, this row is a container of rows instead of items.
+   * A row has exactly one of items, tab_group or container.
+   *
+   * @generated from field: rill.runtime.v1.CanvasContainer container = 6;
+   */
+  container?: CanvasContainer;
+
+  /**
    * Templated boolean expression from the row's `if` property.
-   * The row (or tab group) is only shown to viewers for whom it evaluates to true.
+   * The row (or tab group, or container) is only shown to viewers for whom it evaluates to true.
    *
    * @generated from field: string condition_expression = 5;
    */
@@ -5727,6 +6540,7 @@ export class CanvasRow extends Message<CanvasRow> {
     { no: 2, name: "height_unit", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 3, name: "items", kind: "message", T: CanvasItem, repeated: true },
     { no: 4, name: "tab_group", kind: "message", T: CanvasTabGroup },
+    { no: 6, name: "container", kind: "message", T: CanvasContainer },
     { no: 5, name: "condition_expression", kind: "scalar", T: 9 /* ScalarType.STRING */ },
   ]);
 
@@ -5744,6 +6558,75 @@ export class CanvasRow extends Message<CanvasRow> {
 
   static equals(a: CanvasRow | PlainMessage<CanvasRow> | undefined, b: CanvasRow | PlainMessage<CanvasRow> | undefined): boolean {
     return proto3.util.equals(CanvasRow, a, b);
+  }
+}
+
+/**
+ * A named block of rows.
+ * It groups rows so they can be arranged, moved and conditioned together, and so viewer controls can apply to all of them.
+ * Viewers see its rows as plain rows, unless frame is set.
+ *
+ * @generated from message rill.runtime.v1.CanvasContainer
+ */
+export class CanvasContainer extends Message<CanvasContainer> {
+  /**
+   * Stable identifier of the container.
+   * Defaults to "container-<index>" if not provided in the canvas YAML.
+   *
+   * @generated from field: string name = 1;
+   */
+  name = "";
+
+  /**
+   * Rows in the container. These are always plain rows;
+   * a container never holds a tab group or another container.
+   *
+   * @generated from field: repeated rill.runtime.v1.CanvasRow rows = 2;
+   */
+  rows: CanvasRow[] = [];
+
+  /**
+   * Viewer controls that apply to every item in the container.
+   *
+   * @generated from field: repeated rill.runtime.v1.CanvasControl controls = 3;
+   */
+  controls: CanvasControl[] = [];
+
+  /**
+   * If true, viewers see a frame around the container's controls and rows.
+   *
+   * @generated from field: bool frame = 4;
+   */
+  frame = false;
+
+  constructor(data?: PartialMessage<CanvasContainer>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.CanvasContainer";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "name", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "rows", kind: "message", T: CanvasRow, repeated: true },
+    { no: 3, name: "controls", kind: "message", T: CanvasControl, repeated: true },
+    { no: 4, name: "frame", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): CanvasContainer {
+    return new CanvasContainer().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): CanvasContainer {
+    return new CanvasContainer().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): CanvasContainer {
+    return new CanvasContainer().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: CanvasContainer | PlainMessage<CanvasContainer> | undefined, b: CanvasContainer | PlainMessage<CanvasContainer> | undefined): boolean {
+    return proto3.util.equals(CanvasContainer, a, b);
   }
 }
 
@@ -5829,6 +6712,13 @@ export class CanvasTab extends Message<CanvasTab> {
    */
   conditionExpression = "";
 
+  /**
+   * Viewer controls that apply to every item in the tab.
+   *
+   * @generated from field: repeated rill.runtime.v1.CanvasControl controls = 5;
+   */
+  controls: CanvasControl[] = [];
+
   constructor(data?: PartialMessage<CanvasTab>) {
     super();
     proto3.util.initPartial(data, this);
@@ -5841,6 +6731,7 @@ export class CanvasTab extends Message<CanvasTab> {
     { no: 2, name: "display_name", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 3, name: "rows", kind: "message", T: CanvasRow, repeated: true },
     { no: 4, name: "condition_expression", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 5, name: "controls", kind: "message", T: CanvasControl, repeated: true },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): CanvasTab {
@@ -5908,6 +6799,35 @@ export class CanvasItem extends Message<CanvasItem> {
    */
   conditionExpression = "";
 
+  /**
+   * Stable identifier of the item, used for URL state. Required when the item declares controls.
+   *
+   * @generated from field: string name = 13;
+   */
+  name = "";
+
+  /**
+   * Viewer controls that apply to this item only.
+   *
+   * @generated from field: repeated rill.runtime.v1.CanvasControl controls = 14;
+   */
+  controls: CanvasControl[] = [];
+
+  /**
+   * If true, the item ignores every control declared on its container or tab.
+   *
+   * @generated from field: bool ignore_all_controls = 15;
+   */
+  ignoreAllControls = false;
+
+  /**
+   * Names of the controls of its container or tab that the item ignores.
+   * A name that matches no control there has no effect.
+   *
+   * @generated from field: repeated string ignore_controls = 16;
+   */
+  ignoreControls: string[] = [];
+
   constructor(data?: PartialMessage<CanvasItem>) {
     super();
     proto3.util.initPartial(data, this);
@@ -5922,6 +6842,10 @@ export class CanvasItem extends Message<CanvasItem> {
     { no: 9, name: "width", kind: "scalar", T: 13 /* ScalarType.UINT32 */, opt: true },
     { no: 10, name: "width_unit", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 12, name: "condition_expression", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 13, name: "name", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 14, name: "controls", kind: "message", T: CanvasControl, repeated: true },
+    { no: 15, name: "ignore_all_controls", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+    { no: 16, name: "ignore_controls", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): CanvasItem {
@@ -5938,6 +6862,116 @@ export class CanvasItem extends Message<CanvasItem> {
 
   static equals(a: CanvasItem | PlainMessage<CanvasItem> | undefined, b: CanvasItem | PlainMessage<CanvasItem> | undefined): boolean {
     return proto3.util.equals(CanvasItem, a, b);
+  }
+}
+
+/**
+ * CanvasControl is a viewer-adjustable setting declared on an item, a container or a tab.
+ * It applies to the item it is declared on, or to every item in the container or tab it is declared on.
+ *
+ * @generated from message rill.runtime.v1.CanvasControl
+ */
+export class CanvasControl extends Message<CanvasControl> {
+  /**
+   * URL key of the control; unique within the list it is declared in.
+   *
+   * @generated from field: string name = 1;
+   */
+  name = "";
+
+  /**
+   * Kind of control. One of: "property", "filter", "time_range", "time_grain".
+   * Property controls can only be declared on an item.
+   *
+   * @generated from field: string kind = 2;
+   */
+  kind = "";
+
+  /**
+   * The renderer property path (property) or the dimension name (filter).
+   * Empty for time controls.
+   *
+   * @generated from field: string target = 3;
+   */
+  target = "";
+
+  /**
+   * Label shown next to the control.
+   *
+   * @generated from field: string label = 4;
+   */
+  label = "";
+
+  /**
+   * For a property control with one field: how viewers pick it. One of: "buttons", "dropdown".
+   * Empty means buttons for up to four options and a dropdown for more.
+   *
+   * @generated from field: string display = 9;
+   */
+  display = "";
+
+  /**
+   * Allowed values. For properties: field names. For time kinds: time ranges or grains.
+   * For filters: an optional fixed list; empty means the dimension's values are queried.
+   *
+   * @generated from field: repeated string options = 5;
+   */
+  options: string[] = [];
+
+  /**
+   * Default values. Empty means: the fields the item sets (property), no filter (filter), or inherit from the canvas (time).
+   *
+   * @generated from field: repeated string default = 6;
+   */
+  default: string[] = [];
+
+  /**
+   * For filters: if true, the default values are excluded instead of included.
+   *
+   * @generated from field: bool exclude = 8;
+   */
+  exclude = false;
+
+  /**
+   * Whether several values can be selected.
+   *
+   * @generated from field: bool multiple = 7;
+   */
+  multiple = false;
+
+  constructor(data?: PartialMessage<CanvasControl>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.CanvasControl";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "name", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "kind", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "target", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 4, name: "label", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 9, name: "display", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 5, name: "options", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
+    { no: 6, name: "default", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
+    { no: 8, name: "exclude", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+    { no: 7, name: "multiple", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): CanvasControl {
+    return new CanvasControl().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): CanvasControl {
+    return new CanvasControl().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): CanvasControl {
+    return new CanvasControl().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: CanvasControl | PlainMessage<CanvasControl> | undefined, b: CanvasControl | PlainMessage<CanvasControl> | undefined): boolean {
+    return proto3.util.equals(CanvasControl, a, b);
   }
 }
 

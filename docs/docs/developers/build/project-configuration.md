@@ -27,6 +27,14 @@ The default OLAP connector is used as the default `output` for all of your model
 
 
 
+## Email Connector
+
+Report and alert emails come from Rill's address by default. To send them from your own domain, add an [SMTP connector](/developers/build/connectors/services/smtp) and name it in `email_connector`:
+
+```yaml
+email_connector: acme_smtp
+```
+
 ## Model Defaults
 
 Configure default behaviors for all models in your project. These settings control refresh schedules and materialization behavior that apply across all models unless overridden in individual model files.
@@ -167,6 +175,19 @@ Rill YAML settings < Dashboard YAML < Bookmarks in Rill Cloud < User Last State
 Defaults are most useful for new users accessing a dashboard for the first time or when viewing in Rill Developer.
 :::
 
+## Report and Alert Defaults
+
+Set the [notification template](/developers/build/notification-templates) that designs the emails of reports and alerts. Reports and alerts that don't pick their own template with `notify.template` use it, including the ones created in Rill Cloud:
+
+```yaml
+reports:
+  notify:
+    template: acme
+alerts:
+  notify:
+    template: acme_internal
+```
+
 ## Environment Configuration
 
 ### Differentiating Dev and Prod Environments
@@ -283,13 +304,14 @@ features:
 - `dimensionSearch`: Enables advanced dimension search functionality (default: `false`)
 - `twoTieredNavigation`: Enables two-tiered navigation interface (default: `false`)
 - `rillTime`: Enables Rill-specific time functionality (default: `false`)
-- `hidePublicUrl`: Hides public URL sharing options (default: `false`)
+- `publicUrl`: Lets project admins and editors create [public URLs](/guide/dashboards/public-urls) for the project's dashboards; set it to `false` to [turn them off](/guide/dashboards/public-urls#turning-off-public-urls) (default: `true`). It replaces `hidePublicUrl`, which still turns public URLs off when set to `true`.
 - `exportHeader`: Enables export header functionality (default: `false`)
 - `alerts`: Enables alerting features (default: `true`)
 - `reports`: Enables reporting functionality (default: `true`)
 - `chat`: Enables chat functionality (default: `true`)
 - `dashboardChat`: Enables chat features within dashboards (default: `false`)
 - `cloud_editing`: Enables [editing the project in Rill Cloud](/developers/deploy/cloud-editing) (default: `false`; included as `true` in new projects)
+- `canvas_controls`: Shows viewer controls on canvas dashboards and the options that add them in the canvas visual editor; with the flag off, `controls` written in YAML keep their default values (default: `false`)
 - `custom_components`: Enables authoring [custom viz](/developers/build/dashboards/canvas-widgets/custom-viz) components in Rill Developer (default: `false`)
 
 **How to enable**: Add the `features` section to your `rill.yaml`

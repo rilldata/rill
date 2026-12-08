@@ -9,6 +9,7 @@
   import { useRuntimeClient } from "@rilldata/web-common/runtime-client/v2";
   import { useMetricFieldData } from "../selectors";
   import type { FieldType } from "../types";
+  import LetViewersPickItem from "./LetViewersPickItem.svelte";
 
   export let canvasName: string;
   export let metricName: string;
@@ -21,6 +22,8 @@
   // When set, ephemeral items get an edit button invoking this.
   export let onEditEphemeral: ((name: string) => void) | undefined = undefined;
   export let onMultiSelect: (items: string[]) => void = () => {};
+  // When set, the menu ends with "Let viewers pick…", which hands the input to a viewer control.
+  export let onLetViewersPick: (() => void) | undefined = undefined;
   export let open = false;
   export let searchValue = "";
   export let allowMultiSelect = true;
@@ -166,6 +169,17 @@
         onOpen={() => (open = false)}
         onCreate={onCreateEphemeral}
       />
+      <svelte:fragment slot="after">
+        {#if onLetViewersPick}
+          <LetViewersPickItem
+            multiple
+            onSelect={() => {
+              open = false;
+              onLetViewersPick?.();
+            }}
+          />
+        {/if}
+      </svelte:fragment>
     </SearchableMenuContent>
   {:else}
     <SearchableMenuContent
@@ -185,6 +199,18 @@
             onEditEphemeral?.(name);
           }
         : undefined}
-    />
+    >
+      <svelte:fragment slot="after">
+        {#if onLetViewersPick}
+          <LetViewersPickItem
+            multiple
+            onSelect={() => {
+              open = false;
+              onLetViewersPick?.();
+            }}
+          />
+        {/if}
+      </svelte:fragment>
+    </SearchableMenuContent>
   {/if}
 </DropdownMenu.Root>

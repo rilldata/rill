@@ -612,6 +612,8 @@ paths:
                 type: string
               billingEmail:
                 type: string
+              disableProjectDomainAccess:
+                type: boolean
       x-visibility: public
   /v1/orgs/{org}/billing/credits:
     get:
@@ -1119,6 +1121,14 @@ paths:
           in: path
           required: true
           type: string
+        - name: tags
+          description: If set, only projects that have at least one of these tags are returned.
+          in: query
+          required: false
+          type: array
+          items:
+            type: string
+          collectionFormat: multi
         - name: pageSize
           in: query
           required: false
@@ -1156,6 +1166,13 @@ paths:
                 type: string
               description:
                 type: string
+              tags:
+                type: array
+                items:
+                  type: string
+                description: |-
+                  Tags for organizing the project, such as "prod" or "sandbox".
+                  Tags are normalized to lowercase; a project can have up to 10 tags of up to 40 letters, digits, hyphens and underscores.
               public:
                 type: boolean
               directoryName:
@@ -1325,6 +1342,18 @@ paths:
             properties:
               description:
                 type: string
+              addTags:
+                type: array
+                items:
+                  type: string
+                description: Tags to add to the project. Tags the project already has are kept.
+              removeTags:
+                type: array
+                items:
+                  type: string
+                description: |-
+                  Tags to remove from the project. Tags the project doesn't have are ignored.
+                  A tag can't be in both add_tags and remove_tags.
               public:
                 type: boolean
               directoryName:
@@ -3922,6 +3951,68 @@ paths:
           in: path
           required: true
           type: string
+  /v1/projects/{projectId}/alerts/{name}/for-user:
+    delete:
+      summary: |-
+        DeleteAlertForUser deletes an alert owned by a user, like DeleteAlert does for the calling user.
+        It can only be called by the project's primary deployment, for the user of its session, and only deletes alerts the user owns.
+      operationId: AdminService_DeleteAlertForUser
+      responses:
+        "200":
+          description: A successful response.
+          schema:
+            $ref: '#/definitions/v1DeleteAlertForUserResponse'
+        default:
+          description: An unexpected error response.
+          schema:
+            $ref: '#/definitions/rpcStatus'
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          type: string
+        - name: name
+          in: path
+          required: true
+          type: string
+        - name: userId
+          description: User who owns the alert.
+          in: query
+          required: false
+          type: string
+  /v1/projects/{projectId}/alerts/for-user:
+    post:
+      summary: |-
+        CreateAlertForUser creates an alert owned by a user, like CreateAlert does for the calling user.
+        It can only be called by the project's primary deployment, for the user of its session.
+        It's currently only called by AI tools in the runtime, so it only notifies project members:
+        recipients default to the user, other email recipients and Slack users must be members of the project, and Slack channels and webhooks are rejected.
+      operationId: AdminService_CreateAlertForUser
+      responses:
+        "200":
+          description: A successful response.
+          schema:
+            $ref: '#/definitions/v1CreateAlertForUserResponse'
+        default:
+          description: An unexpected error response.
+          schema:
+            $ref: '#/definitions/rpcStatus'
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          type: string
+        - name: body
+          in: body
+          required: true
+          schema:
+            type: object
+            properties:
+              userId:
+                type: string
+                description: User who owns the alert.
+              options:
+                $ref: '#/definitions/v1AlertOptions'
   /v1/projects/{projectId}/alerts/meta:
     post:
       summary: GetAlertMeta returns metadata for checking an alert. It's currently only called by the alert reconciler in the runtime.
@@ -4096,6 +4187,68 @@ paths:
           in: query
           required: false
           type: boolean
+  /v1/projects/{projectId}/reports/{name}/for-user:
+    delete:
+      summary: |-
+        DeleteReportForUser deletes a report owned by a user, like DeleteReport does for the calling user.
+        It can only be called by the project's primary deployment, for the user of its session, and only deletes reports the user owns.
+      operationId: AdminService_DeleteReportForUser
+      responses:
+        "200":
+          description: A successful response.
+          schema:
+            $ref: '#/definitions/v1DeleteReportForUserResponse'
+        default:
+          description: An unexpected error response.
+          schema:
+            $ref: '#/definitions/rpcStatus'
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          type: string
+        - name: name
+          in: path
+          required: true
+          type: string
+        - name: userId
+          description: User who owns the report.
+          in: query
+          required: false
+          type: string
+  /v1/projects/{projectId}/reports/for-user:
+    post:
+      summary: |-
+        CreateReportForUser creates a report owned by a user, like CreateReport does for the calling user.
+        It can only be called by the project's primary deployment, for the user of its session.
+        It's currently only called by AI tools in the runtime, so it only delivers to project members:
+        recipients default to the user, other email recipients and Slack users must be members of the project, and Slack channels and webhooks are rejected.
+      operationId: AdminService_CreateReportForUser
+      responses:
+        "200":
+          description: A successful response.
+          schema:
+            $ref: '#/definitions/v1CreateReportForUserResponse'
+        default:
+          description: An unexpected error response.
+          schema:
+            $ref: '#/definitions/rpcStatus'
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          type: string
+        - name: body
+          in: body
+          required: true
+          schema:
+            type: object
+            properties:
+              userId:
+                type: string
+                description: User who owns the report.
+              options:
+                $ref: '#/definitions/v1ReportOptions'
   /v1/projects/{projectId}/reports/meta:
     post:
       summary: GetReportMeta returns metadata for generating a report. It's currently only called by the report reconciler in the runtime.
@@ -5188,6 +5341,12 @@ definitions:
         type: array
         items:
           type: string
+      notificationTemplate:
+        type: string
+        description: Name of the notification template for the alert's emails; empty uses the project's default for alerts.
+      notificationMessage:
+        type: string
+        description: Message from the person who set up the alert, shown in its notifications (at most 1,000 characters).
       webOpenPath:
         type: string
         description: Annotation for the subpath of <UI host>/org/project to open for the report.
@@ -5504,6 +5663,11 @@ definitions:
       reasoning:
         $ref: '#/definitions/v1Reasoning'
     title: Content block within a message
+  v1CreateAlertForUserResponse:
+    type: object
+    properties:
+      name:
+        type: string
   v1CreateAlertResponse:
     type: object
     properties:
@@ -5595,6 +5759,11 @@ definitions:
         $ref: '#/definitions/v1Project'
   v1CreateProjectWhitelistedDomainResponse:
     type: object
+  v1CreateReportForUserResponse:
+    type: object
+    properties:
+      name:
+        type: string
   v1CreateReportResponse:
     type: object
     properties:
@@ -5611,6 +5780,8 @@ definitions:
       usergroup:
         $ref: '#/definitions/v1Usergroup'
   v1CreateWhitelistedDomainResponse:
+    type: object
+  v1DeleteAlertForUserResponse:
     type: object
   v1DeleteAlertResponse:
     type: object
@@ -5639,6 +5810,8 @@ definitions:
     properties:
       id:
         type: string
+  v1DeleteReportForUserResponse:
+    type: object
   v1DeleteReportResponse:
     type: object
   v1DeleteServiceResponse:
@@ -6556,6 +6729,11 @@ definitions:
         type: string
       defaultProjectRoleId:
         type: string
+      disableProjectDomainAccess:
+        type: boolean
+        description: |-
+          When true, project admins can't add new email domain access rules to the org's projects (see CreateProjectWhitelistedDomain).
+          Rules a project already has keep adding users.
       defaultProvisioner:
         type: string
       quotas:
@@ -6721,6 +6899,11 @@ definitions:
         type: string
       description:
         type: string
+      tags:
+        type: array
+        items:
+          type: string
+        description: User-defined tags for organizing projects, such as "prod" or "sandbox". Sorted and lowercase.
       public:
         type: boolean
       createdByUserId:
@@ -7089,6 +7272,12 @@ definitions:
         type: array
         items:
           type: string
+      notificationTemplate:
+        type: string
+        description: Name of the notification template for the report's emails; empty uses the project's default for reports.
+      notificationMessage:
+        type: string
+        description: Message from the person who scheduled the report, shown in its notifications (at most 1,000 characters).
       webOpenPath:
         type: string
         description: Annotation for the subpath of <UI host>/org/project to open for the report.

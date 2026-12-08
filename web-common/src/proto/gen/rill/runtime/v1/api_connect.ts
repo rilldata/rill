@@ -3,7 +3,7 @@
 /* eslint-disable */
 // @ts-nocheck
 
-import { AnalyzeConnectorsRequest, AnalyzeConnectorsResponse, AnalyzeVariablesRequest, AnalyzeVariablesResponse, CompleteRequest, CompleteResponse, CompleteStreamingRequest, CompleteStreamingResponse, CreateAIMemoryRequest, CreateAIMemoryResponse, CreateDirectoryRequest, CreateDirectoryResponse, CreateInstanceRequest, CreateInstanceResponse, CreateTriggerRequest, CreateTriggerResponse, DeleteAIMemoryRequest, DeleteAIMemoryResponse, DeleteConversationRequest, DeleteConversationResponse, DeleteFileRequest, DeleteFileResponse, DeleteInstanceRequest, DeleteInstanceResponse, DisconnectMCPServerRequest, DisconnectMCPServerResponse, EditInstanceRequest, EditInstanceResponse, ForkConversationRequest, ForkConversationResponse, GenerateCanvasFileRequest, GenerateCanvasFileResponse, GenerateMetricsViewFileRequest, GenerateMetricsViewFileResponse, GetAIMemorySettingsRequest, GetAIMemorySettingsResponse, GetAIMessageRequest, GetAIMessageResponse, GetConnectorOAuthConfigRequest, GetConnectorOAuthConfigResponse, GetConversationRequest, GetConversationResponse, GetExploreRequest, GetExploreResponse, GetFileRequest, GetFileResponse, GetInstanceRequest, GetInstanceResponse, GetLogsRequest, GetLogsResponse, GetModelPartitionsRequest, GetModelPartitionsResponse, GetResourceRequest, GetResourceResponse, GitCommitRequest, GitCommitResponse, GitDiffRequest, GitDiffResponse, GitMergeToBranchRequest, GitMergeToBranchResponse, GitPullRequest, GitPullResponse, GitPushRequest, GitPushResponse, GitRevertRequest, GitRevertResponse, GitStatusRequest, GitStatusResponse, GitSwitchBranchRequest, GitSwitchBranchResponse, HealthRequest, HealthResponse, InstanceHealthRequest, InstanceHealthResponse, IssueDevJWTRequest, IssueDevJWTResponse, ListAIMemoriesRequest, ListAIMemoriesResponse, ListConnectorDriversRequest, ListConnectorDriversResponse, ListConversationsRequest, ListConversationsResponse, ListExamplesRequest, ListExamplesResponse, ListFilesRequest, ListFilesResponse, ListGitBranchesRequest, ListGitBranchesResponse, ListGitCommitsRequest, ListGitCommitsResponse, ListInstancesRequest, ListInstancesResponse, ListMCPServersRequest, ListMCPServersResponse, ListNotifierConnectorsRequest, ListNotifierConnectorsResponse, ListResourcesRequest, ListResourcesResponse, ListToolsRequest, ListToolsResponse, PingRequest, PingResponse, PushEnvRequest, PushEnvResponse, PutFileRequest, PutFileResponse, QueryResolverRequest, QueryResolverResponse, ReloadConfigRequest, ReloadConfigResponse, RenameFileRequest, RenameFileResponse, RestoreGitCommitRequest, RestoreGitCommitResponse, ShareConversationRequest, ShareConversationResponse, SkipModelPartitionsRequest, SkipModelPartitionsResponse, UnpackEmptyRequest, UnpackEmptyResponse, UnpackExampleRequest, UnpackExampleResponse, UpdateAIMemoryRequest, UpdateAIMemoryResponse, UpdateAIMemorySettingsRequest, UpdateAIMemorySettingsResponse, UpdateConversationRequest, UpdateConversationResponse, WatchFilesRequest, WatchFilesResponse, WatchLogsRequest, WatchLogsResponse, WatchResourcesRequest, WatchResourcesResponse } from "./api_pb.js";
+import { AnalyzeConnectorsRequest, AnalyzeConnectorsResponse, AnalyzeVariablesRequest, AnalyzeVariablesResponse, CompleteRequest, CompleteResponse, CompleteStreamingRequest, CompleteStreamingResponse, CreateAIMemoryRequest, CreateAIMemoryResponse, CreateDirectoryRequest, CreateDirectoryResponse, CreateInstanceRequest, CreateInstanceResponse, CreateTriggerRequest, CreateTriggerResponse, DeleteAIMemoryRequest, DeleteAIMemoryResponse, DeleteConversationRequest, DeleteConversationResponse, DeleteFileRequest, DeleteFileResponse, DeleteInstanceRequest, DeleteInstanceResponse, DisconnectMCPServerRequest, DisconnectMCPServerResponse, EditInstanceRequest, EditInstanceResponse, ForkConversationRequest, ForkConversationResponse, GenerateCanvasFileRequest, GenerateCanvasFileResponse, GenerateMetricsViewFileRequest, GenerateMetricsViewFileResponse, GetAIMemorySettingsRequest, GetAIMemorySettingsResponse, GetAIMessageRequest, GetAIMessageResponse, GetConnectorOAuthConfigRequest, GetConnectorOAuthConfigResponse, GetConversationRequest, GetConversationResponse, GetExploreRequest, GetExploreResponse, GetFileRequest, GetFileResponse, GetInstanceRequest, GetInstanceResponse, GetLogsRequest, GetLogsResponse, GetModelPartitionsRequest, GetModelPartitionsResponse, GetResourceRequest, GetResourceResponse, GitCommitRequest, GitCommitResponse, GitDiffRequest, GitDiffResponse, GitMergeToBranchRequest, GitMergeToBranchResponse, GitPullRequest, GitPullResponse, GitPushRequest, GitPushResponse, GitRevertRequest, GitRevertResponse, GitStatusRequest, GitStatusResponse, GitSwitchBranchRequest, GitSwitchBranchResponse, HealthRequest, HealthResponse, InstanceHealthRequest, InstanceHealthResponse, IssueDevJWTRequest, IssueDevJWTResponse, ListAIMemoriesRequest, ListAIMemoriesResponse, ListAIModelsRequest, ListAIModelsResponse, ListConnectorDriversRequest, ListConnectorDriversResponse, ListConversationsRequest, ListConversationsResponse, ListExamplesRequest, ListExamplesResponse, ListFilesRequest, ListFilesResponse, ListGitBranchesRequest, ListGitBranchesResponse, ListGitCommitsRequest, ListGitCommitsResponse, ListInstancesRequest, ListInstancesResponse, ListMCPServersRequest, ListMCPServersResponse, ListNotifierConnectorsRequest, ListNotifierConnectorsResponse, ListResourcesRequest, ListResourcesResponse, ListToolsRequest, ListToolsResponse, PingRequest, PingResponse, PushEnvRequest, PushEnvResponse, PutFileRequest, PutFileResponse, QueryResolverRequest, QueryResolverResponse, ReloadConfigRequest, ReloadConfigResponse, RenameFileRequest, RenameFileResponse, RenderNotificationTemplateRequest, RenderNotificationTemplateResponse, RestoreGitCommitRequest, RestoreGitCommitResponse, SendTestEmailRequest, SendTestEmailResponse, SendTestNotificationRequest, SendTestNotificationResponse, ShareConversationRequest, ShareConversationResponse, SkipModelPartitionsRequest, SkipModelPartitionsResponse, UnpackEmptyRequest, UnpackEmptyResponse, UnpackExampleRequest, UnpackExampleResponse, UpdateAIMemoryRequest, UpdateAIMemoryResponse, UpdateAIMemorySettingsRequest, UpdateAIMemorySettingsResponse, UpdateConversationRequest, UpdateConversationResponse, WatchFilesRequest, WatchFilesResponse, WatchLogsRequest, WatchLogsResponse, WatchResourcesRequest, WatchResourcesResponse } from "./api_pb.js";
 import { MethodKind } from "@bufbuild/protobuf";
 
 /**
@@ -260,6 +260,29 @@ export const RuntimeService = {
       kind: MethodKind.Unary,
     },
     /**
+     * RenderNotificationTemplate renders an email of a notification template with sample values, for previews.
+     * Without a template, it renders Rill's standard email.
+     *
+     * @generated from rpc rill.runtime.v1.RuntimeService.RenderNotificationTemplate
+     */
+    renderNotificationTemplate: {
+      name: "RenderNotificationTemplate",
+      I: RenderNotificationTemplateRequest,
+      O: RenderNotificationTemplateResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
+     * SendTestNotification sends an email of a notification template with sample values to the calling user.
+     *
+     * @generated from rpc rill.runtime.v1.RuntimeService.SendTestNotification
+     */
+    sendTestNotification: {
+      name: "SendTestNotification",
+      I: SendTestNotificationRequest,
+      O: SendTestNotificationResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
      * GetLogs returns recent logs from a controller
      *
      * @generated from rpc rill.runtime.v1.RuntimeService.GetLogs
@@ -410,6 +433,19 @@ export const RuntimeService = {
       kind: MethodKind.Unary,
     },
     /**
+     * SendTestEmail sends a test email through an SMTP connector and checks the DMARC record of its From domain.
+     * It takes a connector of the project, or the properties of one that isn't saved yet, such as the values of the add-connector form.
+     * It never sends through Rill's own sender.
+     *
+     * @generated from rpc rill.runtime.v1.RuntimeService.SendTestEmail
+     */
+    sendTestEmail: {
+      name: "SendTestEmail",
+      I: SendTestEmailRequest,
+      O: SendTestEmailResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
      * ListConversations lists all AI chat conversations for an instance.
      *
      * @generated from rpc rill.runtime.v1.RuntimeService.ListConversations
@@ -486,6 +522,18 @@ export const RuntimeService = {
       name: "ListTools",
       I: ListToolsRequest,
       O: ListToolsResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
+     * ListAIModels lists the models and effort levels the AI connector lets people choose from in AI chat.
+     * The list is empty if the AI connector doesn't offer a choice, such as Rill's managed AI.
+     *
+     * @generated from rpc rill.runtime.v1.RuntimeService.ListAIModels
+     */
+    listAIModels: {
+      name: "ListAIModels",
+      I: ListAIModelsRequest,
+      O: ListAIModelsResponse,
       kind: MethodKind.Unary,
     },
     /**

@@ -2,11 +2,13 @@
   import type { PartialMessage, Struct } from "@bufbuild/protobuf";
   import FieldSwitcher from "@rilldata/web-common/components/forms/FieldSwitcher.svelte";
   import PreviewTable from "@rilldata/web-common/components/preview-table/PreviewTable.svelte";
+  import { scaleVegaText } from "@rilldata/web-common/components/vega/text-scale";
   import { getRillTheme } from "@rilldata/web-common/components/vega/vega-config";
   import VegaLiteRenderer from "@rilldata/web-common/components/vega/VegaLiteRenderer.svelte";
   import type { VirtualizedTableColumns } from "@rilldata/web-common/components/virtualized-table/types";
   import ComponentError from "@rilldata/web-common/features/components/ComponentError.svelte";
   import ReconcilingSpinner from "@rilldata/web-common/features/entity-management/ReconcilingSpinner.svelte";
+  import { getThemeChartFont } from "@rilldata/web-common/features/themes/theme-font";
   import {
     createRuntimeServiceQueryResolver,
     type V1Expression,
@@ -25,6 +27,8 @@
   export let timeRange: V1TimeRange | undefined = undefined;
   export let showDataTable = false;
   export let name: string = "Custom Chart";
+  // Multiplier for every font size in the chart, the spec's own included.
+  export let textScale = 1;
   export let onMetaChange:
     | ((meta: Record<string, unknown> | undefined) => void)
     | undefined = undefined;
@@ -33,6 +37,8 @@
   export let onResults:
     | ((results: CustomChartExportResult[] | undefined) => void)
     | undefined = undefined;
+
+  const chartFont = getThemeChartFont();
 
   const viewOptions = ["Chart", "Data"];
 
@@ -172,9 +178,12 @@
         {:else if rows && parsedSpec}
           <VegaLiteRenderer
             {renderer}
-            spec={parsedSpec}
+            spec={scaleVegaText(parsedSpec, textScale)}
             canvasDashboard
-            config={getRillTheme(true)}
+            config={getRillTheme(true, undefined, {
+              fontFamily: $chartFont,
+              textScale,
+            })}
             data={vegaData}
             bind:viewVL
           />

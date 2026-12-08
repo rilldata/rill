@@ -2,11 +2,16 @@ package workbook
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"image/png"
+	"slices"
+	"strings"
+	"unicode/utf16"
 	"unicode/utf8"
 
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
+	"github.com/rilldata/rill/runtime/pkg/conditionalformat"
 	"github.com/xuri/excelize/v2"
 	"google.golang.org/protobuf/types/known/structpb"
 )
@@ -33,6 +38,21 @@ const (
 	// Grid columns a table preview gives a text column and a number column.
 	previewTextCols   = 3
 	previewNumberCols = 2
+	// Characters of wrapping text that fit in one grid column.
+	textCharsPerCol = 8
+	// Rows a table preview takes besides the table's own: its header and the link to the data sheet.
+	previewExtraRows = 2
+	// Conditional format rules added to table previews across the workbook (see planPreviewFormats).
+	// Every preview repeats its data sheet's formats, and excelize counts the rules already on a sheet to add one,
+	// so the cost of the previews' rules grows with the square of their number.
+	// The cap is the most formats a request's data sheets hold, so the first preview of every data sheet gets its rules.
+	maxPreviewFormats = conditionalformat.MaxFormats
+	// The start of the link below a table preview that leaves out its conditional formats.
+	previewFormatsOmitted = "Formatting omitted · "
+	// Rows of a table that a text block always previews, growing if it must.
+	textTableMinRows = 5
+	// Line feeds Excel shows in one cell.
+	maxCellLineFeeds = 253
 )
 
 // writeDashboardSheet writes a dashboard sheet: the header lines, then every block at the cell its geometry maps to.
@@ -50,8 +70,9 @@ func (w *writer) writeDashboardSheet(name string, sheet *runtimev1.WorkbookDashb
 		return err
 	}
 
-	for _, b := range sheet.Blocks {
-		g := clampGeometry(b.Geometry)
+	geometries := w.blockGeometries(sheet.Blocks)
+	for i, b := range sheet.Blocks {
+		g := geometries[i]
 		col := g.x/cellWidthPx + 1
 		row := bodyRow + g.y/cellHeightPx
 		offsetX := g.x % cellWidthPx
@@ -70,7 +91,7 @@ func (w *writer) writeDashboardSheet(name string, sheet *runtimev1.WorkbookDashb
 		case *runtimev1.WorkbookBlock_Table:
 			err = w.writeTablePreview(name, b, c.Table, col, row, g)
 		case *runtimev1.WorkbookBlock_Text:
-			err = w.writeText(name, b, c.Text.Text, col, row, g)
+			err = w.writeText(name, b, c.Text, col, row, g)
 		case *runtimev1.WorkbookBlock_Note:
 			err = w.writeNote(name, b, c.Note.Text, col, row, g)
 		}
@@ -94,6 +115,60 @@ func clampGeometry(g *runtimev1.WorkbookGeometry) geometry {
 		width:  max(1, min(int(g.WidthPx), maxBlockSidePx)-2*blockInsetPx),
 		height: max(1, min(int(g.HeightPx), maxBlockSidePx)-2*blockInsetPx),
 	}
+}
+
+// blockGeometries returns the geometry of each block on a dashboard sheet.
+// A text block whose content needs more rows than its height gives is made taller, and the blocks below it move down by
+// as much: unlike the dashboard's component, a cell can't scroll, so text that doesn't fit would be cut off.
+// Content that sits side by side in the component (cards, say) is stacked here, so this is common.
+// The block gets every row writeText fills, however many: the cap on a block's side bounds drawings, not rows of text,
+// and a block that stopped short of its text would have the blocks below it written over that text.
+// A block moves down as far as the bottom of a block above it moved, so text blocks side by side that both grow
+// move the blocks below them by the larger growth, not by the sum.
+func (w *writer) blockGeometries(blocks []*runtimev1.WorkbookBlock) []geometry {
+	geometries := make([]geometry, len(blocks))
+	grows := make([]int, len(blocks))
+	for i, b := range blocks {
+		geometries[i] = clampGeometry(b.Geometry)
+		if b.GetText() == nil {
+			continue
+		}
+		need := 0
+		if b.Title != "" {
+			need++
+		}
+		if b.Subtitle != "" {
+			need++
+		}
+		for _, p := range w.textParts(b.GetText(), max(1, geometries[i].width/cellWidthPx)) {
+			need += p.minRows
+		}
+		grows[i] = max(0, need*cellHeightPx-geometries[i].height)
+	}
+	// Going down the tops, carry the furthest any bottom above has moved.
+	// A block whose bottom is above another's top also starts higher, so its own shift is known by then.
+	byTop := make([]int, len(blocks))
+	for i := range byTop {
+		byTop[i] = i
+	}
+	byBottom := slices.Clone(byTop)
+	slices.SortFunc(byTop, func(a, b int) int { return cmp.Compare(geometries[a].y, geometries[b].y) })
+	slices.SortFunc(byBottom, func(a, b int) int {
+		return cmp.Compare(geometries[a].y+geometries[a].height, geometries[b].y+geometries[b].height)
+	})
+	shifts := make([]int, len(blocks))
+	moved, k := 0, 0
+	for _, j := range byTop {
+		for ; k < len(byBottom) && geometries[byBottom[k]].y+geometries[byBottom[k]].height <= geometries[j].y; k++ {
+			moved = max(moved, shifts[byBottom[k]]+grows[byBottom[k]])
+		}
+		shifts[j] = moved
+	}
+	for i := range geometries {
+		geometries[i].y += shifts[i]
+		geometries[i].height += grows[i]
+	}
+	return geometries
 }
 
 // writeHeader writes the title, period, filters, generation time, link and notes at the top of a dashboard sheet.
@@ -302,28 +377,45 @@ func (w *writer) addSparkline(sheet, trendSheetID, column string, col, row, cols
 // share of the width, each followed by a link to the sheet. Text columns span three grid columns and number
 // columns two, numbers are shown compactly, and the header and banded rows match the data sheets' table style.
 func (w *writer) writeTablePreview(sheet string, b *runtimev1.WorkbookBlock, t *runtimev1.WorkbookTableBlock, col, row int, g geometry) error {
-	top := row
-	widthCols := max(previewTextCols, g.width/cellWidthPx)
-	used, err := w.writeHeading(sheet, b, col, row, widthCols)
-	if err != nil {
+	l := tablePreviewLayout(b, t, g)
+	if _, err := w.writeHeading(sheet, b, col, row, l.widthCols); err != nil {
 		return err
 	}
-	if used > 0 {
-		// A blank row separates the heading from the table.
-		used++
-	}
-	row += used
-	// Rows available for data: the block's height minus the heading, the header row and the link row.
-	rows := max(1, g.height/cellHeightPx-(row-top)-2)
-	// Every data sheet gets an equal share of the block's width, with a gap column between them.
-	n := len(t.DataSheetIds)
-	share := max(1, (widthCols-(n-1))/n)
 	for i, id := range t.DataSheetIds {
-		if err := w.writePreviewTable(sheet, id, col+i*(share+1), row, share, rows); err != nil {
+		if err := w.writePreviewTable(sheet, id, col+i*(l.share+1), row+l.headingRows, l.share, l.rows); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// tableLayout is the layout of a table block: its width in grid columns, the rows its heading takes,
+// and the width and rows given to the preview of each of its data sheets.
+type tableLayout struct {
+	widthCols, headingRows int
+	share, rows            int
+}
+
+// tablePreviewLayout lays out a table block of the given geometry.
+// writeTablePreview writes the block this way, and planPreviewFormats plans its previews this way.
+func tablePreviewLayout(b *runtimev1.WorkbookBlock, t *runtimev1.WorkbookTableBlock, g geometry) tableLayout {
+	l := tableLayout{widthCols: max(previewTextCols, g.width/cellWidthPx)}
+	// The title and subtitle take a row each (see writeHeading), and a blank row separates them from the table.
+	if b.Title != "" {
+		l.headingRows++
+	}
+	if b.Subtitle != "" {
+		l.headingRows++
+	}
+	if l.headingRows > 0 {
+		l.headingRows++
+	}
+	// Rows available for data: the block's height minus the heading, the header row and the link row.
+	l.rows = max(1, g.height/cellHeightPx-l.headingRows-previewExtraRows)
+	// Every data sheet gets an equal share of the block's width, with a gap column between them.
+	n := len(t.DataSheetIds)
+	l.share = max(1, (l.widthCols-(n-1))/n)
+	return l
 }
 
 // writePreviewTable writes the preview of one data sheet at col and row: at most rows rows within width grid columns.
@@ -332,11 +424,106 @@ func (w *writer) writePreviewTable(sheet, id string, col, row, width, rows int) 
 	dsName := w.dataSheetNames[id]
 	headers := uniqueHeaders(ds.Columns)
 
-	// The columns that fit the width, with their spans. A column never spans more than the width,
-	// so the first one always fits and a preview never overlaps its neighbour.
-	// When a number column follows the first one (the label) and wouldn't fit beside it at full span,
-	// the label narrows, so a narrow preview still shows a number next to each label.
-	var columns, spans []int
+	spans := previewColumns(ds, width)
+	c := col
+	for j, span := range spans {
+		if err := w.setMergedCell(sheet, c, row, span, headers[j], w.styles.previewHeader); err != nil {
+			return err
+		}
+		c += span
+	}
+	// The totals row keeps one of the preview's rows, before or after the data rows as the dashboard shows it.
+	type line struct {
+		values *structpb.ListValue
+		// The row's place on the data sheet, which its number format may depend on.
+		index    int
+		isTotals bool
+	}
+	var lines []line
+	dataRows := ds.Rows[:previewDataRows(ds, rows)]
+	if ds.Totals != nil && !ds.TotalsLast {
+		lines = append(lines, line{values: ds.Totals, index: len(ds.Rows), isTotals: true})
+	}
+	for i, r := range dataRows {
+		lines = append(lines, line{values: r, index: i})
+	}
+	if ds.Totals != nil && ds.TotalsLast {
+		lines = append(lines, line{values: ds.Totals, index: len(ds.Rows), isTotals: true})
+	}
+	banded := true
+	for i, l := range lines {
+		c := col
+		for j, span := range spans {
+			column := ds.Columns[j]
+			value, err := cellValue(column, rowValue(l.values, j))
+			if err != nil {
+				return err
+			}
+			format := cellFormat(ds, column, l.index)
+			var style int
+			if l.isTotals {
+				style, err = w.styles.previewTotalsStyle(format)
+			} else {
+				style, err = w.styles.previewStyle(format, banded)
+			}
+			if err != nil {
+				return err
+			}
+			if err := w.setMergedCell(sheet, c, row+1+i, span, value, style); err != nil {
+				return err
+			}
+			c += span
+		}
+		if !l.isTotals {
+			banded = !banded
+		}
+	}
+	firstDataRow := row + 1
+	if ds.Totals != nil && !ds.TotalsLast {
+		firstDataRow++
+	}
+	// Whether the preview gets the rules of the formats on the columns it shows was planned from the same layout
+	// before the dashboard sheets were written (see planPreviewFormats).
+	// A preview that doesn't match its plan leaves its rules out, which keeps the cap.
+	var plan previewPlan
+	if w.previewsWritten < len(w.previewPlans) {
+		plan = w.previewPlans[w.previewsWritten]
+	}
+	w.previewsWritten++
+	sf := w.sheetFormats(ds)
+	rules := previewRules(sf, len(spans), len(dataRows))
+	formatted := rules == 0 || (plan.formatted && plan.dataSheetID == id && plan.rules == rules)
+	if formatted && rules > 0 {
+		if err := w.applyPreviewFormats(sheet, sf, spans, col, firstDataRow, len(dataRows)); err != nil {
+			return err
+		}
+	}
+
+	link := fmt.Sprintf("Full data: %s (%d rows)", dsName, len(ds.Rows))
+	if ds.MoreRows {
+		link = fmt.Sprintf("Data: %s (first %d rows)", dsName, len(ds.Rows))
+	}
+	switch hidden := len(ds.Columns) - len(spans); {
+	case hidden == 1:
+		link += ", 1 more column"
+	case hidden > 1:
+		link += fmt.Sprintf(", %d more columns", hidden)
+	}
+	linkRow, target := row+1+len(lines), quoteSheet(dsName)+"!A1"
+	if !formatted {
+		// The notice starts the link, where a narrow cell doesn't cut it off, and the ScreenTip explains it.
+		tip := fmt.Sprintf("This preview leaves out its conditional formatting: the table previews of a workbook hold at most %d conditional formats. The data sheet has all of them.", maxPreviewFormats)
+		return w.setLink(sheet, col, linkRow, previewFormatsOmitted+link, target, "Location", excelize.HyperlinkOpts{Tooltip: &tip})
+	}
+	return w.setLink(sheet, col, linkRow, link, target, "Location")
+}
+
+// previewColumns returns the spans of the columns of a data sheet that a preview width grid columns wide shows:
+// always the sheet's first ones, so spans[j] is column j's. A column never spans more than the width,
+// so the first one always fits and a preview never overlaps its neighbour.
+// When a number column follows the first one (the label) and wouldn't fit beside it at full span,
+// the label narrows, so a narrow preview still shows a number next to each label.
+func previewColumns(ds *runtimev1.WorkbookDataSheet, width int) (spans []int) {
 	used := 0
 	for j, column := range ds.Columns {
 		span := min(previewColumnSpan(column), width)
@@ -348,75 +535,125 @@ func (w *writer) writePreviewTable(sheet, id string, col, row, width, rows int) 
 		if used+span > width {
 			break
 		}
-		columns = append(columns, j)
 		spans = append(spans, span)
 		used += span
 	}
+	return spans
+}
 
-	c := col
-	for k, j := range columns {
-		if err := w.setMergedCell(sheet, c, row, spans[k], headers[j], w.styles.previewHeader); err != nil {
+// previewDataRows returns the number of the data sheet's rows that a preview of the given rows shows:
+// the totals row, if there is one, keeps one of them.
+func previewDataRows(ds *runtimev1.WorkbookDataSheet, rows int) int {
+	n := min(len(ds.Rows), rows)
+	if ds.Totals != nil {
+		n = min(n, max(0, rows-1))
+	}
+	return n
+}
+
+// previewRules returns the rules a preview that shows a data sheet's first columns columns and dataRows of its rows needs.
+func previewRules(sf *dataSheetFormats, columns, dataRows int) int {
+	if dataRows == 0 {
+		return 0
+	}
+	return sf.previewRules[columns]
+}
+
+// previewPlan is whether a table preview gets the rules of its data sheet's formats (see planPreviewFormats).
+type previewPlan struct {
+	dataSheetID string
+	rules       int
+	formatted   bool
+}
+
+// planPreviewFormats decides, before the dashboard sheets are written, which table previews get their data sheets' formats.
+// Every preview repeats its data sheet's formats, so the previews get at most maxPreviewFormats rules between them.
+// It lays out every preview in workbook order as the writers do, to find the rules each one needs:
+// those of the formats on the columns it shows, if it shows any data rows.
+// The first preview of each data sheet that needs rules gets them;
+// the data sheets hold at most maxPreviewFormats formats between them, so those always fit.
+// Then the other previews get what is left, in workbook order,
+// so repeated previews of one sheet can't take the rules of another sheet's first preview.
+// A preview gets all of its rules or none, rather than some rules without the ones that take priority over them.
+func (w *writer) planPreviewFormats() {
+	plan := func(id string, width, rows int) {
+		ds := w.dataSheets[id]
+		w.previewPlans = append(w.previewPlans, previewPlan{
+			dataSheetID: id,
+			rules:       previewRules(w.sheetFormats(ds), len(previewColumns(ds, width)), previewDataRows(ds, rows)),
+		})
+	}
+	for _, sheet := range w.req.DashboardSheets {
+		geometries := w.blockGeometries(sheet.Blocks)
+		for i, b := range sheet.Blocks {
+			switch c := b.Content.(type) {
+			case *runtimev1.WorkbookBlock_Table:
+				l := tablePreviewLayout(b, c.Table, geometries[i])
+				for _, id := range c.Table.DataSheetIds {
+					plan(id, l.share, l.rows)
+				}
+			case *runtimev1.WorkbookBlock_Text:
+				// writeText gives a table part the block's width and at least its minimum rows,
+				// which show a data row whenever the sheet has one; more rows add none of the rules.
+				cols := max(1, geometries[i].width/cellWidthPx)
+				for _, p := range w.textParts(c.Text, cols) {
+					if p.dataSheetID != "" {
+						plan(p.dataSheetID, cols, p.minRows-p.extraRows)
+					}
+				}
+			}
+		}
+	}
+
+	// The first preview of each data sheet that needs rules.
+	first := make([]bool, len(w.previewPlans))
+	seen := make(map[string]bool, len(w.dataSheets))
+	for i, p := range w.previewPlans {
+		if p.rules > 0 && !seen[p.dataSheetID] {
+			seen[p.dataSheetID] = true
+			first[i] = true
+		}
+	}
+	used := 0
+	for _, firsts := range []bool{true, false} {
+		for i, p := range w.previewPlans {
+			if p.rules > 0 && first[i] == firsts && used+p.rules <= maxPreviewFormats {
+				w.previewPlans[i].formatted = true
+				used += p.rules
+			}
+		}
+	}
+}
+
+// applyPreviewFormats applies a data sheet's conditional formats to its preview, whose data rows start at firstRow.
+// The preview shows the sheet's first len(spans) columns, laid out from grid column col with the given spans.
+// A merged cell takes the format of its first cell. The ends of the color scales and data bars are those of the full
+// data sheet, so the preview's colors match the sheet's.
+func (w *writer) applyPreviewFormats(sheet string, sf *dataSheetFormats, spans []int, col, firstRow, rows int) error {
+	// The grid column of each data sheet column the preview shows.
+	gridCols := make([]int, len(spans))
+	for k, span := range spans {
+		gridCols[k] = col
+		col += span
+	}
+	for _, f := range sf.formats {
+		var ranges []string
+		// The format's columns are in order, and the preview shows the first ones of the sheet.
+		for _, j := range f.columns {
+			if j >= len(gridCols) {
+				break
+			}
+			r, err := cellRange(gridCols[j], firstRow, rows, false)
+			if err != nil {
+				return err
+			}
+			ranges = append(ranges, r)
+		}
+		if err := conditionalformat.Apply(w.f, sheet, ranges, f.domain, f.format); err != nil {
 			return err
 		}
-		c += spans[k]
 	}
-	// The totals row keeps one of the preview's rows, before or after the data rows as the dashboard shows it.
-	type line struct {
-		values   *structpb.ListValue
-		isTotals bool
-	}
-	var lines []line
-	dataRows := ds.Rows[:min(len(ds.Rows), rows)]
-	if ds.Totals != nil {
-		dataRows = dataRows[:min(len(dataRows), max(0, rows-1))]
-	}
-	if ds.Totals != nil && !ds.TotalsLast {
-		lines = append(lines, line{values: ds.Totals, isTotals: true})
-	}
-	for _, r := range dataRows {
-		lines = append(lines, line{values: r})
-	}
-	if ds.Totals != nil && ds.TotalsLast {
-		lines = append(lines, line{values: ds.Totals, isTotals: true})
-	}
-	banded := true
-	for i, l := range lines {
-		c := col
-		for k, j := range columns {
-			column := ds.Columns[j]
-			value, err := cellValue(column, rowValue(l.values, j))
-			if err != nil {
-				return err
-			}
-			var style int
-			if l.isTotals {
-				style, err = w.styles.previewTotalsStyle(column)
-			} else {
-				style, err = w.styles.previewStyle(column, banded)
-			}
-			if err != nil {
-				return err
-			}
-			if err := w.setMergedCell(sheet, c, row+1+i, spans[k], value, style); err != nil {
-				return err
-			}
-			c += spans[k]
-		}
-		if !l.isTotals {
-			banded = !banded
-		}
-	}
-	link := fmt.Sprintf("Full data: %s (%d rows)", dsName, len(ds.Rows))
-	if ds.MoreRows {
-		link = fmt.Sprintf("Data: %s (first %d rows)", dsName, len(ds.Rows))
-	}
-	switch hidden := len(ds.Columns) - len(columns); {
-	case hidden == 1:
-		link += ", 1 more column"
-	case hidden > 1:
-		link += fmt.Sprintf(", %d more columns", hidden)
-	}
-	return w.setLink(sheet, col, row+1+len(lines), link, quoteSheet(dsName)+"!A1", "Location")
+	return nil
 }
 
 func previewColumnSpan(column *runtimev1.WorkbookColumn) int {
@@ -428,8 +665,67 @@ func previewColumnSpan(column *runtimev1.WorkbookColumn) int {
 	}
 }
 
-// writeText writes free text over the block's whole area as one merged, wrapping cell.
-func (w *writer) writeText(sheet string, b *runtimev1.WorkbookBlock, text string, col, row int, g geometry) error {
+// textPart is a part of a text block with the grid rows it takes: a run of text or the preview of a table.
+type textPart struct {
+	text string
+	// The data sheet of a table.
+	dataSheetID string
+	// Rows of a table's part that don't show the table's rows:
+	// the preview's header and link, and a blank row that sets the part below it apart.
+	extraRows int
+	// A text needs a row per wrapped line. A table needs to show its first rows and can show all of them.
+	minRows, maxRows int
+}
+
+// textParts returns the parts of a text block that hold content, for a block that is cols grid columns wide.
+func (w *writer) textParts(t *runtimev1.WorkbookTextBlock, cols int) []textPart {
+	parts := t.Parts
+	if len(parts) == 0 {
+		parts = []*runtimev1.WorkbookTextPart{{Part: &runtimev1.WorkbookTextPart_Text{Text: t.Text}}}
+	}
+	var res []textPart
+	for _, p := range parts {
+		switch {
+		case p.GetDataSheetId() != "":
+			ds := w.dataSheets[p.GetDataSheetId()]
+			rows := max(1, len(ds.Rows))
+			if ds.Totals != nil {
+				rows++
+			}
+			extra := previewExtraRows + 1
+			res = append(res, textPart{
+				dataSheetID: p.GetDataSheetId(),
+				extraRows:   extra,
+				minRows:     extra + min(rows, textTableMinRows),
+				maxRows:     extra + rows,
+			})
+		case p.GetText() != "":
+			// A text longer than a cell holds goes into successive cells, one below the other.
+			for _, text := range cellTexts(p.GetText()) {
+				lines := 0
+				for _, line := range strings.Split(text, "\n") {
+					lines += max(1, (utf8.RuneCountInString(line)+cols*textCharsPerCol-1)/(cols*textCharsPerCol))
+				}
+				res = append(res, textPart{text: text, minRows: lines, maxRows: lines})
+			}
+		}
+	}
+	// Nothing follows the last part, so a table there needs no blank row below it.
+	if n := len(res); n > 0 && res[n-1].dataSheetID != "" {
+		res[n-1].extraRows--
+		res[n-1].minRows--
+		res[n-1].maxRows--
+	}
+	return res
+}
+
+// writeText writes a text block over its area, top to bottom in reading order:
+// each run of text as a merged, wrapping cell (several, one below the other, for more than a cell holds)
+// and each table as a preview that links to its data sheet.
+// A part takes the rows it can use, as long as the parts below it keep the rows they need (see blockGeometries),
+// and a text that comes last takes what is left, so a block of only text fills its whole area.
+// A block without text or tables writes nothing: an empty merged cell would only hide the grid.
+func (w *writer) writeText(sheet string, b *runtimev1.WorkbookBlock, t *runtimev1.WorkbookTextBlock, col, row int, g geometry) error {
 	cols := max(1, g.width/cellWidthPx)
 	used, err := w.writeHeading(sheet, b, col, row, cols)
 	if err != nil {
@@ -437,23 +733,48 @@ func (w *writer) writeText(sheet string, b *runtimev1.WorkbookBlock, text string
 	}
 	row += used
 	rows := max(1, g.height/cellHeightPx-used)
-	from, err := excelize.CoordinatesToCellName(col, row)
-	if err != nil {
-		return err
+
+	parts := w.textParts(t, cols)
+	// Rows the parts further down need at least.
+	reserved := 0
+	for _, p := range parts {
+		reserved += p.minRows
 	}
-	to, err := excelize.CoordinatesToCellName(col+cols-1, row+rows-1)
-	if err != nil {
-		return err
-	}
-	if from != to {
-		if err := w.f.MergeCell(sheet, from, to); err != nil {
-			return err
+	for i, p := range parts {
+		reserved -= p.minRows
+		n := max(p.minRows, min(p.maxRows, rows-reserved))
+		if p.dataSheetID != "" {
+			if err := w.writePreviewTable(sheet, p.dataSheetID, col, row, cols, n-p.extraRows); err != nil {
+				return err
+			}
+		} else {
+			if i == len(parts)-1 {
+				n = max(n, rows)
+			}
+			from, err := excelize.CoordinatesToCellName(col, row)
+			if err != nil {
+				return err
+			}
+			to, err := excelize.CoordinatesToCellName(col+cols-1, row+n-1)
+			if err != nil {
+				return err
+			}
+			if from != to {
+				if err := w.f.MergeCell(sheet, from, to); err != nil {
+					return err
+				}
+			}
+			if err := w.f.SetCellStr(sheet, from, p.text); err != nil {
+				return err
+			}
+			if err := w.f.SetCellStyle(sheet, from, from, w.styles.wrap); err != nil {
+				return err
+			}
 		}
+		row += n
+		rows -= n
 	}
-	if err := w.f.SetCellStr(sheet, from, text); err != nil {
-		return err
-	}
-	return w.f.SetCellStyle(sheet, from, from, w.styles.wrap)
+	return nil
 }
 
 // writeNote writes the block's heading across its width and the note below it.
@@ -538,7 +859,7 @@ func isNumber(v *structpb.Value) bool {
 	return ok
 }
 
-func (w *writer) setLink(sheet string, col, row int, text, target, linkType string) error {
+func (w *writer) setLink(sheet string, col, row int, text, target, linkType string, opts ...excelize.HyperlinkOpts) error {
 	if err := w.setCell(sheet, col, row, text, w.styles.link); err != nil {
 		return err
 	}
@@ -546,5 +867,40 @@ func (w *writer) setLink(sheet string, col, row int, text, target, linkType stri
 	if err != nil {
 		return err
 	}
-	return w.f.SetCellHyperLink(sheet, cell, target, linkType)
+	return w.f.SetCellHyperLink(sheet, cell, target, linkType, opts...)
+}
+
+// cellTexts splits a text into the texts of successive cells, each within what Excel shows in a cell:
+// excelize.TotalCellChars UTF-16 units (excelize cuts off the rest) and maxCellLineFeeds line feeds.
+// It splits at line feeds, which then fall between two cells, and within a line only when the line alone is too long.
+func cellTexts(text string) []string {
+	var cells, lines []string
+	// UTF-16 units of the lines, with the line feeds between them.
+	units := 0
+	flush := func() {
+		if len(lines) > 0 {
+			cells = append(cells, strings.Join(lines, "\n"))
+		}
+		lines, units = nil, 0
+	}
+	for _, line := range strings.Split(text, "\n") {
+		start, n := 0, 0
+		for i, r := range line {
+			if n += utf16.RuneLen(r); n > excelize.TotalCellChars {
+				flush()
+				cells = append(cells, line[start:i])
+				start, n = i, utf16.RuneLen(r)
+			}
+		}
+		if len(lines) > maxCellLineFeeds || len(lines) > 0 && units+1+n > excelize.TotalCellChars {
+			flush()
+		}
+		if len(lines) > 0 {
+			units++
+		}
+		lines = append(lines, line[start:])
+		units += n
+	}
+	flush()
+	return cells
 }

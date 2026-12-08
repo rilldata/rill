@@ -19,28 +19,40 @@ import {
 } from "@tanstack/svelte-query";
 import {
   AnalyzeConnectorsRequest,
+  AnalyzeConnectorsResponse,
   AnalyzeVariablesRequest,
   CompleteRequest,
+  CompleteResponse,
   CreateAIMemoryRequest,
+  CreateAIMemoryResponse,
   CreateDirectoryRequest,
+  CreateDirectoryResponse,
   CreateTriggerRequest,
   DeleteAIMemoryRequest,
+  DeleteAIMemoryResponse,
   DeleteConversationRequest,
   DeleteConversationResponse,
   DeleteFileRequest,
+  DeleteFileResponse,
   DisconnectMCPServerRequest,
   DisconnectMCPServerResponse,
   ForkConversationRequest,
+  ForkConversationResponse,
   GenerateCanvasFileRequest,
   GenerateMetricsViewFileRequest,
   GetAIMemorySettingsRequest,
+  GetAIMemorySettingsResponse,
   GetAIMessageRequest,
+  GetAIMessageResponse,
   GetConnectorOAuthConfigRequest,
   GetConnectorOAuthConfigResponse,
   GetConversationRequest,
+  GetConversationResponse,
   GetExploreRequest,
   GetFileRequest,
+  GetFileResponse,
   GetInstanceRequest,
+  GetInstanceResponse,
   GetLogsRequest,
   GetModelPartitionsRequest,
   GetResourceRequest,
@@ -58,54 +70,62 @@ import {
   InstanceHealthRequest,
   IssueDevJWTRequest,
   ListAIMemoriesRequest,
+  ListAIMemoriesResponse,
+  ListAIModelsRequest,
+  ListAIModelsResponse,
   ListConnectorDriversRequest,
+  ListConnectorDriversResponse,
   ListConversationsRequest,
+  ListConversationsResponse,
   ListExamplesRequest,
   ListFilesRequest,
+  ListFilesResponse,
   ListGitBranchesRequest,
   ListGitCommitsRequest,
   ListInstancesRequest,
+  ListInstancesResponse,
   ListMCPServersRequest,
   ListMCPServersResponse,
   ListNotifierConnectorsRequest,
+  ListNotifierConnectorsResponse,
   ListResourcesRequest,
   ListToolsRequest,
+  ListToolsResponse,
   PingRequest,
   PushEnvRequest,
   PushEnvResponse,
   PutFileRequest,
+  PutFileResponse,
   QueryResolverRequest,
   ReloadConfigRequest,
   RenameFileRequest,
+  RenameFileResponse,
+  RenderNotificationTemplateRequest,
+  RenderNotificationTemplateResponse,
   RestoreGitCommitRequest,
+  SendTestEmailRequest,
+  SendTestEmailResponse,
+  SendTestNotificationRequest,
+  SendTestNotificationResponse,
   ShareConversationRequest,
+  ShareConversationResponse,
   SkipModelPartitionsRequest,
   SkipModelPartitionsResponse,
   UnpackEmptyRequest,
   UnpackExampleRequest,
   UpdateAIMemoryRequest,
+  UpdateAIMemoryResponse,
   UpdateAIMemorySettingsRequest,
+  UpdateAIMemorySettingsResponse,
   UpdateConversationRequest,
   UpdateConversationResponse,
 } from "../../../proto/gen/rill/runtime/v1/api_pb";
 import type {
-  V1AnalyzeConnectorsResponse,
   V1AnalyzeVariablesResponse,
-  V1CompleteResponse,
-  V1CreateAIMemoryResponse,
-  V1CreateDirectoryResponse,
   V1CreateTriggerResponse,
-  V1DeleteAIMemoryResponse,
-  V1DeleteFileResponse,
-  V1ForkConversationResponse,
   V1GenerateCanvasFileResponse,
   V1GenerateMetricsViewFileResponse,
-  V1GetAIMemorySettingsResponse,
-  V1GetAIMessageResponse,
-  V1GetConversationResponse,
   V1GetExploreResponse,
-  V1GetFileResponse,
-  V1GetInstanceResponse,
   V1GetLogsResponse,
   V1GetModelPartitionsResponse,
   V1GetResourceResponse,
@@ -119,28 +139,16 @@ import type {
   V1InstanceHealthResponse,
   V1IssueDevJWTRequest,
   V1IssueDevJWTResponse,
-  V1ListAIMemoriesResponse,
-  V1ListConnectorDriversResponse,
-  V1ListConversationsResponse,
   V1ListExamplesResponse,
-  V1ListFilesResponse,
   V1ListGitBranchesResponse,
   V1ListGitCommitsResponse,
-  V1ListInstancesResponse,
-  V1ListNotifierConnectorsResponse,
   V1ListResourcesResponse,
-  V1ListToolsResponse,
   V1PingResponse,
-  V1PutFileResponse,
   V1QueryResolverResponse,
   V1ReloadConfigResponse,
-  V1RenameFileResponse,
   V1RestoreGitCommitResponse,
-  V1ShareConversationResponse,
   V1UnpackEmptyResponse,
   V1UnpackExampleResponse,
-  V1UpdateAIMemoryResponse,
-  V1UpdateAIMemorySettingsResponse,
 } from "../../gen/index.schemas";
 import type { RuntimeClient } from "../runtime-client";
 import { stripUndefined } from "../strip-undefined";
@@ -355,16 +363,11 @@ export async function runtimeServiceListInstances(
   client: RuntimeClient,
   request: PartialMessage<ListInstancesRequest>,
   options?: { signal?: AbortSignal },
-): Promise<V1ListInstancesResponse> {
-  const r = await client.runtimeService.listInstances(
-    ListInstancesRequest.fromJson(
-      stripUndefined(request) as unknown as JsonValue,
-    ),
-    { signal: options?.signal },
-  );
-  return r.toJson({
-    emitDefaultValues: true,
-  }) as unknown as V1ListInstancesResponse;
+): Promise<ListInstancesResponse> {
+  const r = await client.runtimeService.listInstances(request, {
+    signal: options?.signal,
+  });
+  return r;
 }
 
 export function getRuntimeServiceListInstancesQueryKey(
@@ -380,42 +383,42 @@ export function getRuntimeServiceListInstancesQueryKey(
 }
 
 export function getRuntimeServiceListInstancesQueryOptions<
-  TData = V1ListInstancesResponse,
+  TData = ListInstancesResponse,
 >(
   client: RuntimeClient,
   request: PartialMessage<ListInstancesRequest>,
   options?: {
     query?: Partial<
-      CreateQueryOptions<V1ListInstancesResponse, ConnectError, TData>
+      CreateQueryOptions<ListInstancesResponse, ConnectError, TData>
     >;
   },
-): CreateQueryOptions<V1ListInstancesResponse, ConnectError, TData> & {
+): CreateQueryOptions<ListInstancesResponse, ConnectError, TData> & {
   queryKey: QueryKey;
 } {
   const queryKey = getRuntimeServiceListInstancesQueryKey(
     client.instanceId,
     request,
   );
-  const queryFn: QueryFunction<V1ListInstancesResponse> = ({ signal }) =>
+  const queryFn: QueryFunction<ListInstancesResponse> = ({ signal }) =>
     runtimeServiceListInstances(client, request, { signal });
   return {
     queryKey,
     queryFn,
     enabled: !!client.instanceId,
     ...options?.query,
-  } as CreateQueryOptions<V1ListInstancesResponse, ConnectError, TData> & {
+  } as CreateQueryOptions<ListInstancesResponse, ConnectError, TData> & {
     queryKey: QueryKey;
   };
 }
 
 export function createRuntimeServiceListInstances<
-  TData = V1ListInstancesResponse,
+  TData = ListInstancesResponse,
 >(
   client: RuntimeClient,
   request: PartialMessage<ListInstancesRequest>,
   options?: {
     query?: Partial<
-      CreateQueryOptions<V1ListInstancesResponse, ConnectError, TData>
+      CreateQueryOptions<ListInstancesResponse, ConnectError, TData>
     >;
   },
   queryClient?: QueryClient,
@@ -435,19 +438,12 @@ export async function runtimeServiceGetInstance(
   client: RuntimeClient,
   request: Omit<PartialMessage<GetInstanceRequest>, "instanceId">,
   options?: { signal?: AbortSignal },
-): Promise<V1GetInstanceResponse> {
+): Promise<GetInstanceResponse> {
   const r = await client.runtimeService.getInstance(
-    GetInstanceRequest.fromJson(
-      stripUndefined({
-        instanceId: client.instanceId,
-        ...request,
-      }) as unknown as JsonValue,
-    ),
+    { instanceId: client.instanceId, ...request },
     { signal: options?.signal },
   );
-  return r.toJson({
-    emitDefaultValues: true,
-  }) as unknown as V1GetInstanceResponse;
+  return r;
 }
 
 export function getRuntimeServiceGetInstanceQueryKey(
@@ -458,40 +454,40 @@ export function getRuntimeServiceGetInstanceQueryKey(
 }
 
 export function getRuntimeServiceGetInstanceQueryOptions<
-  TData = V1GetInstanceResponse,
+  TData = GetInstanceResponse,
 >(
   client: RuntimeClient,
   request: Omit<PartialMessage<GetInstanceRequest>, "instanceId">,
   options?: {
     query?: Partial<
-      CreateQueryOptions<V1GetInstanceResponse, ConnectError, TData>
+      CreateQueryOptions<GetInstanceResponse, ConnectError, TData>
     >;
   },
-): CreateQueryOptions<V1GetInstanceResponse, ConnectError, TData> & {
+): CreateQueryOptions<GetInstanceResponse, ConnectError, TData> & {
   queryKey: QueryKey;
 } {
   const queryKey = getRuntimeServiceGetInstanceQueryKey(
     client.instanceId,
     request,
   );
-  const queryFn: QueryFunction<V1GetInstanceResponse> = ({ signal }) =>
+  const queryFn: QueryFunction<GetInstanceResponse> = ({ signal }) =>
     runtimeServiceGetInstance(client, request, { signal });
   return {
     queryKey,
     queryFn,
     enabled: !!client.instanceId,
     ...options?.query,
-  } as CreateQueryOptions<V1GetInstanceResponse, ConnectError, TData> & {
+  } as CreateQueryOptions<GetInstanceResponse, ConnectError, TData> & {
     queryKey: QueryKey;
   };
 }
 
-export function createRuntimeServiceGetInstance<TData = V1GetInstanceResponse>(
+export function createRuntimeServiceGetInstance<TData = GetInstanceResponse>(
   client: RuntimeClient,
   request: Omit<PartialMessage<GetInstanceRequest>, "instanceId">,
   options?: {
     query?: Partial<
-      CreateQueryOptions<V1GetInstanceResponse, ConnectError, TData>
+      CreateQueryOptions<GetInstanceResponse, ConnectError, TData>
     >;
   },
   queryClient?: QueryClient,
@@ -511,19 +507,12 @@ export async function runtimeServiceListFiles(
   client: RuntimeClient,
   request: Omit<PartialMessage<ListFilesRequest>, "instanceId">,
   options?: { signal?: AbortSignal },
-): Promise<V1ListFilesResponse> {
+): Promise<ListFilesResponse> {
   const r = await client.runtimeService.listFiles(
-    ListFilesRequest.fromJson(
-      stripUndefined({
-        instanceId: client.instanceId,
-        ...request,
-      }) as unknown as JsonValue,
-    ),
+    { instanceId: client.instanceId, ...request },
     { signal: options?.signal },
   );
-  return r.toJson({
-    emitDefaultValues: true,
-  }) as unknown as V1ListFilesResponse;
+  return r;
 }
 
 export function getRuntimeServiceListFilesQueryKey(
@@ -534,41 +523,37 @@ export function getRuntimeServiceListFilesQueryKey(
 }
 
 export function getRuntimeServiceListFilesQueryOptions<
-  TData = V1ListFilesResponse,
+  TData = ListFilesResponse,
 >(
   client: RuntimeClient,
   request: Omit<PartialMessage<ListFilesRequest>, "instanceId">,
   options?: {
-    query?: Partial<
-      CreateQueryOptions<V1ListFilesResponse, ConnectError, TData>
-    >;
+    query?: Partial<CreateQueryOptions<ListFilesResponse, ConnectError, TData>>;
   },
-): CreateQueryOptions<V1ListFilesResponse, ConnectError, TData> & {
+): CreateQueryOptions<ListFilesResponse, ConnectError, TData> & {
   queryKey: QueryKey;
 } {
   const queryKey = getRuntimeServiceListFilesQueryKey(
     client.instanceId,
     request,
   );
-  const queryFn: QueryFunction<V1ListFilesResponse> = ({ signal }) =>
+  const queryFn: QueryFunction<ListFilesResponse> = ({ signal }) =>
     runtimeServiceListFiles(client, request, { signal });
   return {
     queryKey,
     queryFn,
     enabled: !!client.instanceId,
     ...options?.query,
-  } as CreateQueryOptions<V1ListFilesResponse, ConnectError, TData> & {
+  } as CreateQueryOptions<ListFilesResponse, ConnectError, TData> & {
     queryKey: QueryKey;
   };
 }
 
-export function createRuntimeServiceListFiles<TData = V1ListFilesResponse>(
+export function createRuntimeServiceListFiles<TData = ListFilesResponse>(
   client: RuntimeClient,
   request: Omit<PartialMessage<ListFilesRequest>, "instanceId">,
   options?: {
-    query?: Partial<
-      CreateQueryOptions<V1ListFilesResponse, ConnectError, TData>
-    >;
+    query?: Partial<CreateQueryOptions<ListFilesResponse, ConnectError, TData>>;
   },
   queryClient?: QueryClient,
 ): CreateQueryResult<TData, ConnectError> {
@@ -587,17 +572,12 @@ export async function runtimeServiceGetFile(
   client: RuntimeClient,
   request: Omit<PartialMessage<GetFileRequest>, "instanceId">,
   options?: { signal?: AbortSignal },
-): Promise<V1GetFileResponse> {
+): Promise<GetFileResponse> {
   const r = await client.runtimeService.getFile(
-    GetFileRequest.fromJson(
-      stripUndefined({
-        instanceId: client.instanceId,
-        ...request,
-      }) as unknown as JsonValue,
-    ),
+    { instanceId: client.instanceId, ...request },
     { signal: options?.signal },
   );
-  return r.toJson({ emitDefaultValues: true }) as unknown as V1GetFileResponse;
+  return r;
 }
 
 export function getRuntimeServiceGetFileQueryKey(
@@ -607,33 +587,33 @@ export function getRuntimeServiceGetFileQueryKey(
   return ["RuntimeService", "getFile", instanceId, request ?? {}] as const;
 }
 
-export function getRuntimeServiceGetFileQueryOptions<TData = V1GetFileResponse>(
+export function getRuntimeServiceGetFileQueryOptions<TData = GetFileResponse>(
   client: RuntimeClient,
   request: Omit<PartialMessage<GetFileRequest>, "instanceId">,
   options?: {
-    query?: Partial<CreateQueryOptions<V1GetFileResponse, ConnectError, TData>>;
+    query?: Partial<CreateQueryOptions<GetFileResponse, ConnectError, TData>>;
   },
-): CreateQueryOptions<V1GetFileResponse, ConnectError, TData> & {
+): CreateQueryOptions<GetFileResponse, ConnectError, TData> & {
   queryKey: QueryKey;
 } {
   const queryKey = getRuntimeServiceGetFileQueryKey(client.instanceId, request);
-  const queryFn: QueryFunction<V1GetFileResponse> = ({ signal }) =>
+  const queryFn: QueryFunction<GetFileResponse> = ({ signal }) =>
     runtimeServiceGetFile(client, request, { signal });
   return {
     queryKey,
     queryFn,
     enabled: !!client.instanceId,
     ...options?.query,
-  } as CreateQueryOptions<V1GetFileResponse, ConnectError, TData> & {
+  } as CreateQueryOptions<GetFileResponse, ConnectError, TData> & {
     queryKey: QueryKey;
   };
 }
 
-export function createRuntimeServiceGetFile<TData = V1GetFileResponse>(
+export function createRuntimeServiceGetFile<TData = GetFileResponse>(
   client: RuntimeClient,
   request: Omit<PartialMessage<GetFileRequest>, "instanceId">,
   options?: {
-    query?: Partial<CreateQueryOptions<V1GetFileResponse, ConnectError, TData>>;
+    query?: Partial<CreateQueryOptions<GetFileResponse, ConnectError, TData>>;
   },
   queryClient?: QueryClient,
 ): CreateQueryResult<TData, ConnectError> {
@@ -796,6 +776,107 @@ export function createRuntimeServiceQueryResolver<
   queryClient?: QueryClient,
 ): CreateQueryResult<TData, ConnectError> {
   const queryOptions = getRuntimeServiceQueryResolverQueryOptions(
+    client,
+    request,
+    options,
+  );
+  return createQuery(queryOptions, queryClient);
+}
+
+/**
+ * Raw RPC call: RuntimeService.RenderNotificationTemplate
+ */
+export async function runtimeServiceRenderNotificationTemplate(
+  client: RuntimeClient,
+  request: Omit<
+    PartialMessage<RenderNotificationTemplateRequest>,
+    "instanceId"
+  >,
+  options?: { signal?: AbortSignal },
+): Promise<RenderNotificationTemplateResponse> {
+  const r = await client.runtimeService.renderNotificationTemplate(
+    { instanceId: client.instanceId, ...request },
+    { signal: options?.signal },
+  );
+  return r;
+}
+
+export function getRuntimeServiceRenderNotificationTemplateQueryKey(
+  instanceId: string,
+  request?: Omit<
+    PartialMessage<RenderNotificationTemplateRequest>,
+    "instanceId"
+  >,
+): QueryKey {
+  return [
+    "RuntimeService",
+    "renderNotificationTemplate",
+    instanceId,
+    request ?? {},
+  ] as const;
+}
+
+export function getRuntimeServiceRenderNotificationTemplateQueryOptions<
+  TData = RenderNotificationTemplateResponse,
+>(
+  client: RuntimeClient,
+  request: Omit<
+    PartialMessage<RenderNotificationTemplateRequest>,
+    "instanceId"
+  >,
+  options?: {
+    query?: Partial<
+      CreateQueryOptions<
+        RenderNotificationTemplateResponse,
+        ConnectError,
+        TData
+      >
+    >;
+  },
+): CreateQueryOptions<
+  RenderNotificationTemplateResponse,
+  ConnectError,
+  TData
+> & { queryKey: QueryKey } {
+  const queryKey = getRuntimeServiceRenderNotificationTemplateQueryKey(
+    client.instanceId,
+    request,
+  );
+  const queryFn: QueryFunction<RenderNotificationTemplateResponse> = ({
+    signal,
+  }) => runtimeServiceRenderNotificationTemplate(client, request, { signal });
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!client.instanceId,
+    ...options?.query,
+  } as CreateQueryOptions<
+    RenderNotificationTemplateResponse,
+    ConnectError,
+    TData
+  > & { queryKey: QueryKey };
+}
+
+export function createRuntimeServiceRenderNotificationTemplate<
+  TData = RenderNotificationTemplateResponse,
+>(
+  client: RuntimeClient,
+  request: Omit<
+    PartialMessage<RenderNotificationTemplateRequest>,
+    "instanceId"
+  >,
+  options?: {
+    query?: Partial<
+      CreateQueryOptions<
+        RenderNotificationTemplateResponse,
+        ConnectError,
+        TData
+      >
+    >;
+  },
+  queryClient?: QueryClient,
+): CreateQueryResult<TData, ConnectError> {
+  const queryOptions = getRuntimeServiceRenderNotificationTemplateQueryOptions(
     client,
     request,
     options,
@@ -1193,16 +1274,11 @@ export async function runtimeServiceListConnectorDrivers(
   client: RuntimeClient,
   request: PartialMessage<ListConnectorDriversRequest>,
   options?: { signal?: AbortSignal },
-): Promise<V1ListConnectorDriversResponse> {
-  const r = await client.runtimeService.listConnectorDrivers(
-    ListConnectorDriversRequest.fromJson(
-      stripUndefined(request) as unknown as JsonValue,
-    ),
-    { signal: options?.signal },
-  );
-  return r.toJson({
-    emitDefaultValues: true,
-  }) as unknown as V1ListConnectorDriversResponse;
+): Promise<ListConnectorDriversResponse> {
+  const r = await client.runtimeService.listConnectorDrivers(request, {
+    signal: options?.signal,
+  });
+  return r;
 }
 
 export function getRuntimeServiceListConnectorDriversQueryKey(
@@ -1218,44 +1294,42 @@ export function getRuntimeServiceListConnectorDriversQueryKey(
 }
 
 export function getRuntimeServiceListConnectorDriversQueryOptions<
-  TData = V1ListConnectorDriversResponse,
+  TData = ListConnectorDriversResponse,
 >(
   client: RuntimeClient,
   request: PartialMessage<ListConnectorDriversRequest>,
   options?: {
     query?: Partial<
-      CreateQueryOptions<V1ListConnectorDriversResponse, ConnectError, TData>
+      CreateQueryOptions<ListConnectorDriversResponse, ConnectError, TData>
     >;
   },
-): CreateQueryOptions<V1ListConnectorDriversResponse, ConnectError, TData> & {
+): CreateQueryOptions<ListConnectorDriversResponse, ConnectError, TData> & {
   queryKey: QueryKey;
 } {
   const queryKey = getRuntimeServiceListConnectorDriversQueryKey(
     client.instanceId,
     request,
   );
-  const queryFn: QueryFunction<V1ListConnectorDriversResponse> = ({ signal }) =>
+  const queryFn: QueryFunction<ListConnectorDriversResponse> = ({ signal }) =>
     runtimeServiceListConnectorDrivers(client, request, { signal });
   return {
     queryKey,
     queryFn,
     enabled: !!client.instanceId,
     ...options?.query,
-  } as CreateQueryOptions<
-    V1ListConnectorDriversResponse,
-    ConnectError,
-    TData
-  > & { queryKey: QueryKey };
+  } as CreateQueryOptions<ListConnectorDriversResponse, ConnectError, TData> & {
+    queryKey: QueryKey;
+  };
 }
 
 export function createRuntimeServiceListConnectorDrivers<
-  TData = V1ListConnectorDriversResponse,
+  TData = ListConnectorDriversResponse,
 >(
   client: RuntimeClient,
   request: PartialMessage<ListConnectorDriversRequest>,
   options?: {
     query?: Partial<
-      CreateQueryOptions<V1ListConnectorDriversResponse, ConnectError, TData>
+      CreateQueryOptions<ListConnectorDriversResponse, ConnectError, TData>
     >;
   },
   queryClient?: QueryClient,
@@ -1275,19 +1349,12 @@ export async function runtimeServiceAnalyzeConnectors(
   client: RuntimeClient,
   request: Omit<PartialMessage<AnalyzeConnectorsRequest>, "instanceId">,
   options?: { signal?: AbortSignal },
-): Promise<V1AnalyzeConnectorsResponse> {
+): Promise<AnalyzeConnectorsResponse> {
   const r = await client.runtimeService.analyzeConnectors(
-    AnalyzeConnectorsRequest.fromJson(
-      stripUndefined({
-        instanceId: client.instanceId,
-        ...request,
-      }) as unknown as JsonValue,
-    ),
+    { instanceId: client.instanceId, ...request },
     { signal: options?.signal },
   );
-  return r.toJson({
-    emitDefaultValues: true,
-  }) as unknown as V1AnalyzeConnectorsResponse;
+  return r;
 }
 
 export function getRuntimeServiceAnalyzeConnectorsQueryKey(
@@ -1303,42 +1370,42 @@ export function getRuntimeServiceAnalyzeConnectorsQueryKey(
 }
 
 export function getRuntimeServiceAnalyzeConnectorsQueryOptions<
-  TData = V1AnalyzeConnectorsResponse,
+  TData = AnalyzeConnectorsResponse,
 >(
   client: RuntimeClient,
   request: Omit<PartialMessage<AnalyzeConnectorsRequest>, "instanceId">,
   options?: {
     query?: Partial<
-      CreateQueryOptions<V1AnalyzeConnectorsResponse, ConnectError, TData>
+      CreateQueryOptions<AnalyzeConnectorsResponse, ConnectError, TData>
     >;
   },
-): CreateQueryOptions<V1AnalyzeConnectorsResponse, ConnectError, TData> & {
+): CreateQueryOptions<AnalyzeConnectorsResponse, ConnectError, TData> & {
   queryKey: QueryKey;
 } {
   const queryKey = getRuntimeServiceAnalyzeConnectorsQueryKey(
     client.instanceId,
     request,
   );
-  const queryFn: QueryFunction<V1AnalyzeConnectorsResponse> = ({ signal }) =>
+  const queryFn: QueryFunction<AnalyzeConnectorsResponse> = ({ signal }) =>
     runtimeServiceAnalyzeConnectors(client, request, { signal });
   return {
     queryKey,
     queryFn,
     enabled: !!client.instanceId,
     ...options?.query,
-  } as CreateQueryOptions<V1AnalyzeConnectorsResponse, ConnectError, TData> & {
+  } as CreateQueryOptions<AnalyzeConnectorsResponse, ConnectError, TData> & {
     queryKey: QueryKey;
   };
 }
 
 export function createRuntimeServiceAnalyzeConnectors<
-  TData = V1AnalyzeConnectorsResponse,
+  TData = AnalyzeConnectorsResponse,
 >(
   client: RuntimeClient,
   request: Omit<PartialMessage<AnalyzeConnectorsRequest>, "instanceId">,
   options?: {
     query?: Partial<
-      CreateQueryOptions<V1AnalyzeConnectorsResponse, ConnectError, TData>
+      CreateQueryOptions<AnalyzeConnectorsResponse, ConnectError, TData>
     >;
   },
   queryClient?: QueryClient,
@@ -1358,19 +1425,12 @@ export async function runtimeServiceGetConnectorOAuthConfig(
   client: RuntimeClient,
   request: Omit<PartialMessage<GetConnectorOAuthConfigRequest>, "instanceId">,
   options?: { signal?: AbortSignal },
-): Promise<PartialMessage<GetConnectorOAuthConfigResponse>> {
+): Promise<GetConnectorOAuthConfigResponse> {
   const r = await client.runtimeService.getConnectorOAuthConfig(
-    GetConnectorOAuthConfigRequest.fromJson(
-      stripUndefined({
-        instanceId: client.instanceId,
-        ...request,
-      }) as unknown as JsonValue,
-    ),
+    { instanceId: client.instanceId, ...request },
     { signal: options?.signal },
   );
-  return r.toJson({
-    emitDefaultValues: true,
-  }) as unknown as PartialMessage<GetConnectorOAuthConfigResponse>;
+  return r;
 }
 
 export function getRuntimeServiceGetConnectorOAuthConfigQueryKey(
@@ -1386,56 +1446,45 @@ export function getRuntimeServiceGetConnectorOAuthConfigQueryKey(
 }
 
 export function getRuntimeServiceGetConnectorOAuthConfigQueryOptions<
-  TData = PartialMessage<GetConnectorOAuthConfigResponse>,
+  TData = GetConnectorOAuthConfigResponse,
 >(
   client: RuntimeClient,
   request: Omit<PartialMessage<GetConnectorOAuthConfigRequest>, "instanceId">,
   options?: {
     query?: Partial<
-      CreateQueryOptions<
-        PartialMessage<GetConnectorOAuthConfigResponse>,
-        ConnectError,
-        TData
-      >
+      CreateQueryOptions<GetConnectorOAuthConfigResponse, ConnectError, TData>
     >;
   },
-): CreateQueryOptions<
-  PartialMessage<GetConnectorOAuthConfigResponse>,
-  ConnectError,
-  TData
-> & { queryKey: QueryKey } {
+): CreateQueryOptions<GetConnectorOAuthConfigResponse, ConnectError, TData> & {
+  queryKey: QueryKey;
+} {
   const queryKey = getRuntimeServiceGetConnectorOAuthConfigQueryKey(
     client.instanceId,
     request,
   );
-  const queryFn: QueryFunction<
-    PartialMessage<GetConnectorOAuthConfigResponse>
-  > = ({ signal }) =>
-    runtimeServiceGetConnectorOAuthConfig(client, request, { signal });
+  const queryFn: QueryFunction<GetConnectorOAuthConfigResponse> = ({
+    signal,
+  }) => runtimeServiceGetConnectorOAuthConfig(client, request, { signal });
   return {
     queryKey,
     queryFn,
     enabled: !!client.instanceId,
     ...options?.query,
   } as CreateQueryOptions<
-    PartialMessage<GetConnectorOAuthConfigResponse>,
+    GetConnectorOAuthConfigResponse,
     ConnectError,
     TData
   > & { queryKey: QueryKey };
 }
 
 export function createRuntimeServiceGetConnectorOAuthConfig<
-  TData = PartialMessage<GetConnectorOAuthConfigResponse>,
+  TData = GetConnectorOAuthConfigResponse,
 >(
   client: RuntimeClient,
   request: Omit<PartialMessage<GetConnectorOAuthConfigRequest>, "instanceId">,
   options?: {
     query?: Partial<
-      CreateQueryOptions<
-        PartialMessage<GetConnectorOAuthConfigResponse>,
-        ConnectError,
-        TData
-      >
+      CreateQueryOptions<GetConnectorOAuthConfigResponse, ConnectError, TData>
     >;
   },
   queryClient?: QueryClient,
@@ -1455,19 +1504,12 @@ export async function runtimeServiceListNotifierConnectors(
   client: RuntimeClient,
   request: Omit<PartialMessage<ListNotifierConnectorsRequest>, "instanceId">,
   options?: { signal?: AbortSignal },
-): Promise<V1ListNotifierConnectorsResponse> {
+): Promise<ListNotifierConnectorsResponse> {
   const r = await client.runtimeService.listNotifierConnectors(
-    ListNotifierConnectorsRequest.fromJson(
-      stripUndefined({
-        instanceId: client.instanceId,
-        ...request,
-      }) as unknown as JsonValue,
-    ),
+    { instanceId: client.instanceId, ...request },
     { signal: options?.signal },
   );
-  return r.toJson({
-    emitDefaultValues: true,
-  }) as unknown as V1ListNotifierConnectorsResponse;
+  return r;
 }
 
 export function getRuntimeServiceListNotifierConnectorsQueryKey(
@@ -1483,45 +1525,44 @@ export function getRuntimeServiceListNotifierConnectorsQueryKey(
 }
 
 export function getRuntimeServiceListNotifierConnectorsQueryOptions<
-  TData = V1ListNotifierConnectorsResponse,
+  TData = ListNotifierConnectorsResponse,
 >(
   client: RuntimeClient,
   request: Omit<PartialMessage<ListNotifierConnectorsRequest>, "instanceId">,
   options?: {
     query?: Partial<
-      CreateQueryOptions<V1ListNotifierConnectorsResponse, ConnectError, TData>
+      CreateQueryOptions<ListNotifierConnectorsResponse, ConnectError, TData>
     >;
   },
-): CreateQueryOptions<V1ListNotifierConnectorsResponse, ConnectError, TData> & {
+): CreateQueryOptions<ListNotifierConnectorsResponse, ConnectError, TData> & {
   queryKey: QueryKey;
 } {
   const queryKey = getRuntimeServiceListNotifierConnectorsQueryKey(
     client.instanceId,
     request,
   );
-  const queryFn: QueryFunction<V1ListNotifierConnectorsResponse> = ({
-    signal,
-  }) => runtimeServiceListNotifierConnectors(client, request, { signal });
+  const queryFn: QueryFunction<ListNotifierConnectorsResponse> = ({ signal }) =>
+    runtimeServiceListNotifierConnectors(client, request, { signal });
   return {
     queryKey,
     queryFn,
     enabled: !!client.instanceId,
     ...options?.query,
   } as CreateQueryOptions<
-    V1ListNotifierConnectorsResponse,
+    ListNotifierConnectorsResponse,
     ConnectError,
     TData
   > & { queryKey: QueryKey };
 }
 
 export function createRuntimeServiceListNotifierConnectors<
-  TData = V1ListNotifierConnectorsResponse,
+  TData = ListNotifierConnectorsResponse,
 >(
   client: RuntimeClient,
   request: Omit<PartialMessage<ListNotifierConnectorsRequest>, "instanceId">,
   options?: {
     query?: Partial<
-      CreateQueryOptions<V1ListNotifierConnectorsResponse, ConnectError, TData>
+      CreateQueryOptions<ListNotifierConnectorsResponse, ConnectError, TData>
     >;
   },
   queryClient?: QueryClient,
@@ -1541,19 +1582,12 @@ export async function runtimeServiceListConversations(
   client: RuntimeClient,
   request: Omit<PartialMessage<ListConversationsRequest>, "instanceId">,
   options?: { signal?: AbortSignal },
-): Promise<V1ListConversationsResponse> {
+): Promise<ListConversationsResponse> {
   const r = await client.runtimeService.listConversations(
-    ListConversationsRequest.fromJson(
-      stripUndefined({
-        instanceId: client.instanceId,
-        ...request,
-      }) as unknown as JsonValue,
-    ),
+    { instanceId: client.instanceId, ...request },
     { signal: options?.signal },
   );
-  return r.toJson({
-    emitDefaultValues: true,
-  }) as unknown as V1ListConversationsResponse;
+  return r;
 }
 
 export function getRuntimeServiceListConversationsQueryKey(
@@ -1569,42 +1603,42 @@ export function getRuntimeServiceListConversationsQueryKey(
 }
 
 export function getRuntimeServiceListConversationsQueryOptions<
-  TData = V1ListConversationsResponse,
+  TData = ListConversationsResponse,
 >(
   client: RuntimeClient,
   request: Omit<PartialMessage<ListConversationsRequest>, "instanceId">,
   options?: {
     query?: Partial<
-      CreateQueryOptions<V1ListConversationsResponse, ConnectError, TData>
+      CreateQueryOptions<ListConversationsResponse, ConnectError, TData>
     >;
   },
-): CreateQueryOptions<V1ListConversationsResponse, ConnectError, TData> & {
+): CreateQueryOptions<ListConversationsResponse, ConnectError, TData> & {
   queryKey: QueryKey;
 } {
   const queryKey = getRuntimeServiceListConversationsQueryKey(
     client.instanceId,
     request,
   );
-  const queryFn: QueryFunction<V1ListConversationsResponse> = ({ signal }) =>
+  const queryFn: QueryFunction<ListConversationsResponse> = ({ signal }) =>
     runtimeServiceListConversations(client, request, { signal });
   return {
     queryKey,
     queryFn,
     enabled: !!client.instanceId,
     ...options?.query,
-  } as CreateQueryOptions<V1ListConversationsResponse, ConnectError, TData> & {
+  } as CreateQueryOptions<ListConversationsResponse, ConnectError, TData> & {
     queryKey: QueryKey;
   };
 }
 
 export function createRuntimeServiceListConversations<
-  TData = V1ListConversationsResponse,
+  TData = ListConversationsResponse,
 >(
   client: RuntimeClient,
   request: Omit<PartialMessage<ListConversationsRequest>, "instanceId">,
   options?: {
     query?: Partial<
-      CreateQueryOptions<V1ListConversationsResponse, ConnectError, TData>
+      CreateQueryOptions<ListConversationsResponse, ConnectError, TData>
     >;
   },
   queryClient?: QueryClient,
@@ -1624,19 +1658,12 @@ export async function runtimeServiceGetConversation(
   client: RuntimeClient,
   request: Omit<PartialMessage<GetConversationRequest>, "instanceId">,
   options?: { signal?: AbortSignal },
-): Promise<V1GetConversationResponse> {
+): Promise<GetConversationResponse> {
   const r = await client.runtimeService.getConversation(
-    GetConversationRequest.fromJson(
-      stripUndefined({
-        instanceId: client.instanceId,
-        ...request,
-      }) as unknown as JsonValue,
-    ),
+    { instanceId: client.instanceId, ...request },
     { signal: options?.signal },
   );
-  return r.toJson({
-    emitDefaultValues: true,
-  }) as unknown as V1GetConversationResponse;
+  return r;
 }
 
 export function getRuntimeServiceGetConversationQueryKey(
@@ -1652,42 +1679,42 @@ export function getRuntimeServiceGetConversationQueryKey(
 }
 
 export function getRuntimeServiceGetConversationQueryOptions<
-  TData = V1GetConversationResponse,
+  TData = GetConversationResponse,
 >(
   client: RuntimeClient,
   request: Omit<PartialMessage<GetConversationRequest>, "instanceId">,
   options?: {
     query?: Partial<
-      CreateQueryOptions<V1GetConversationResponse, ConnectError, TData>
+      CreateQueryOptions<GetConversationResponse, ConnectError, TData>
     >;
   },
-): CreateQueryOptions<V1GetConversationResponse, ConnectError, TData> & {
+): CreateQueryOptions<GetConversationResponse, ConnectError, TData> & {
   queryKey: QueryKey;
 } {
   const queryKey = getRuntimeServiceGetConversationQueryKey(
     client.instanceId,
     request,
   );
-  const queryFn: QueryFunction<V1GetConversationResponse> = ({ signal }) =>
+  const queryFn: QueryFunction<GetConversationResponse> = ({ signal }) =>
     runtimeServiceGetConversation(client, request, { signal });
   return {
     queryKey,
     queryFn,
     enabled: !!client.instanceId,
     ...options?.query,
-  } as CreateQueryOptions<V1GetConversationResponse, ConnectError, TData> & {
+  } as CreateQueryOptions<GetConversationResponse, ConnectError, TData> & {
     queryKey: QueryKey;
   };
 }
 
 export function createRuntimeServiceGetConversation<
-  TData = V1GetConversationResponse,
+  TData = GetConversationResponse,
 >(
   client: RuntimeClient,
   request: Omit<PartialMessage<GetConversationRequest>, "instanceId">,
   options?: {
     query?: Partial<
-      CreateQueryOptions<V1GetConversationResponse, ConnectError, TData>
+      CreateQueryOptions<GetConversationResponse, ConnectError, TData>
     >;
   },
   queryClient?: QueryClient,
@@ -1707,19 +1734,12 @@ export async function runtimeServiceListTools(
   client: RuntimeClient,
   request: Omit<PartialMessage<ListToolsRequest>, "instanceId">,
   options?: { signal?: AbortSignal },
-): Promise<V1ListToolsResponse> {
+): Promise<ListToolsResponse> {
   const r = await client.runtimeService.listTools(
-    ListToolsRequest.fromJson(
-      stripUndefined({
-        instanceId: client.instanceId,
-        ...request,
-      }) as unknown as JsonValue,
-    ),
+    { instanceId: client.instanceId, ...request },
     { signal: options?.signal },
   );
-  return r.toJson({
-    emitDefaultValues: true,
-  }) as unknown as V1ListToolsResponse;
+  return r;
 }
 
 export function getRuntimeServiceListToolsQueryKey(
@@ -1730,45 +1750,110 @@ export function getRuntimeServiceListToolsQueryKey(
 }
 
 export function getRuntimeServiceListToolsQueryOptions<
-  TData = V1ListToolsResponse,
+  TData = ListToolsResponse,
 >(
   client: RuntimeClient,
   request: Omit<PartialMessage<ListToolsRequest>, "instanceId">,
   options?: {
-    query?: Partial<
-      CreateQueryOptions<V1ListToolsResponse, ConnectError, TData>
-    >;
+    query?: Partial<CreateQueryOptions<ListToolsResponse, ConnectError, TData>>;
   },
-): CreateQueryOptions<V1ListToolsResponse, ConnectError, TData> & {
+): CreateQueryOptions<ListToolsResponse, ConnectError, TData> & {
   queryKey: QueryKey;
 } {
   const queryKey = getRuntimeServiceListToolsQueryKey(
     client.instanceId,
     request,
   );
-  const queryFn: QueryFunction<V1ListToolsResponse> = ({ signal }) =>
+  const queryFn: QueryFunction<ListToolsResponse> = ({ signal }) =>
     runtimeServiceListTools(client, request, { signal });
   return {
     queryKey,
     queryFn,
     enabled: !!client.instanceId,
     ...options?.query,
-  } as CreateQueryOptions<V1ListToolsResponse, ConnectError, TData> & {
+  } as CreateQueryOptions<ListToolsResponse, ConnectError, TData> & {
     queryKey: QueryKey;
   };
 }
 
-export function createRuntimeServiceListTools<TData = V1ListToolsResponse>(
+export function createRuntimeServiceListTools<TData = ListToolsResponse>(
   client: RuntimeClient,
   request: Omit<PartialMessage<ListToolsRequest>, "instanceId">,
   options?: {
-    query?: Partial<
-      CreateQueryOptions<V1ListToolsResponse, ConnectError, TData>
-    >;
+    query?: Partial<CreateQueryOptions<ListToolsResponse, ConnectError, TData>>;
   },
   queryClient?: QueryClient,
 ): CreateQueryResult<TData, ConnectError> {
   const queryOptions = getRuntimeServiceListToolsQueryOptions(
+    client,
+    request,
+    options,
+  );
+  return createQuery(queryOptions, queryClient);
+}
+
+/**
+ * Raw RPC call: RuntimeService.ListAIModels
+ */
+export async function runtimeServiceListAIModels(
+  client: RuntimeClient,
+  request: Omit<PartialMessage<ListAIModelsRequest>, "instanceId">,
+  options?: { signal?: AbortSignal },
+): Promise<ListAIModelsResponse> {
+  const r = await client.runtimeService.listAIModels(
+    { instanceId: client.instanceId, ...request },
+    { signal: options?.signal },
+  );
+  return r;
+}
+
+export function getRuntimeServiceListAIModelsQueryKey(
+  instanceId: string,
+  request?: Omit<PartialMessage<ListAIModelsRequest>, "instanceId">,
+): QueryKey {
+  return ["RuntimeService", "listAIModels", instanceId, request ?? {}] as const;
+}
+
+export function getRuntimeServiceListAIModelsQueryOptions<
+  TData = ListAIModelsResponse,
+>(
+  client: RuntimeClient,
+  request: Omit<PartialMessage<ListAIModelsRequest>, "instanceId">,
+  options?: {
+    query?: Partial<
+      CreateQueryOptions<ListAIModelsResponse, ConnectError, TData>
+    >;
+  },
+): CreateQueryOptions<ListAIModelsResponse, ConnectError, TData> & {
+  queryKey: QueryKey;
+} {
+  const queryKey = getRuntimeServiceListAIModelsQueryKey(
+    client.instanceId,
+    request,
+  );
+  const queryFn: QueryFunction<ListAIModelsResponse> = ({ signal }) =>
+    runtimeServiceListAIModels(client, request, { signal });
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!client.instanceId,
+    ...options?.query,
+  } as CreateQueryOptions<ListAIModelsResponse, ConnectError, TData> & {
+    queryKey: QueryKey;
+  };
+}
+
+export function createRuntimeServiceListAIModels<TData = ListAIModelsResponse>(
+  client: RuntimeClient,
+  request: Omit<PartialMessage<ListAIModelsRequest>, "instanceId">,
+  options?: {
+    query?: Partial<
+      CreateQueryOptions<ListAIModelsResponse, ConnectError, TData>
+    >;
+  },
+  queryClient?: QueryClient,
+): CreateQueryResult<TData, ConnectError> {
+  const queryOptions = getRuntimeServiceListAIModelsQueryOptions(
     client,
     request,
     options,
@@ -1783,19 +1868,12 @@ export async function runtimeServiceGetAIMessage(
   client: RuntimeClient,
   request: Omit<PartialMessage<GetAIMessageRequest>, "instanceId">,
   options?: { signal?: AbortSignal },
-): Promise<V1GetAIMessageResponse> {
+): Promise<GetAIMessageResponse> {
   const r = await client.runtimeService.getAIMessage(
-    GetAIMessageRequest.fromJson(
-      stripUndefined({
-        instanceId: client.instanceId,
-        ...request,
-      }) as unknown as JsonValue,
-    ),
+    { instanceId: client.instanceId, ...request },
     { signal: options?.signal },
   );
-  return r.toJson({
-    emitDefaultValues: true,
-  }) as unknown as V1GetAIMessageResponse;
+  return r;
 }
 
 export function getRuntimeServiceGetAIMessageQueryKey(
@@ -1806,42 +1884,40 @@ export function getRuntimeServiceGetAIMessageQueryKey(
 }
 
 export function getRuntimeServiceGetAIMessageQueryOptions<
-  TData = V1GetAIMessageResponse,
+  TData = GetAIMessageResponse,
 >(
   client: RuntimeClient,
   request: Omit<PartialMessage<GetAIMessageRequest>, "instanceId">,
   options?: {
     query?: Partial<
-      CreateQueryOptions<V1GetAIMessageResponse, ConnectError, TData>
+      CreateQueryOptions<GetAIMessageResponse, ConnectError, TData>
     >;
   },
-): CreateQueryOptions<V1GetAIMessageResponse, ConnectError, TData> & {
+): CreateQueryOptions<GetAIMessageResponse, ConnectError, TData> & {
   queryKey: QueryKey;
 } {
   const queryKey = getRuntimeServiceGetAIMessageQueryKey(
     client.instanceId,
     request,
   );
-  const queryFn: QueryFunction<V1GetAIMessageResponse> = ({ signal }) =>
+  const queryFn: QueryFunction<GetAIMessageResponse> = ({ signal }) =>
     runtimeServiceGetAIMessage(client, request, { signal });
   return {
     queryKey,
     queryFn,
     enabled: !!client.instanceId,
     ...options?.query,
-  } as CreateQueryOptions<V1GetAIMessageResponse, ConnectError, TData> & {
+  } as CreateQueryOptions<GetAIMessageResponse, ConnectError, TData> & {
     queryKey: QueryKey;
   };
 }
 
-export function createRuntimeServiceGetAIMessage<
-  TData = V1GetAIMessageResponse,
->(
+export function createRuntimeServiceGetAIMessage<TData = GetAIMessageResponse>(
   client: RuntimeClient,
   request: Omit<PartialMessage<GetAIMessageRequest>, "instanceId">,
   options?: {
     query?: Partial<
-      CreateQueryOptions<V1GetAIMessageResponse, ConnectError, TData>
+      CreateQueryOptions<GetAIMessageResponse, ConnectError, TData>
     >;
   },
   queryClient?: QueryClient,
@@ -1861,19 +1937,12 @@ export async function runtimeServiceListAIMemories(
   client: RuntimeClient,
   request: Omit<PartialMessage<ListAIMemoriesRequest>, "instanceId">,
   options?: { signal?: AbortSignal },
-): Promise<V1ListAIMemoriesResponse> {
+): Promise<ListAIMemoriesResponse> {
   const r = await client.runtimeService.listAIMemories(
-    ListAIMemoriesRequest.fromJson(
-      stripUndefined({
-        instanceId: client.instanceId,
-        ...request,
-      }) as unknown as JsonValue,
-    ),
+    { instanceId: client.instanceId, ...request },
     { signal: options?.signal },
   );
-  return r.toJson({
-    emitDefaultValues: true,
-  }) as unknown as V1ListAIMemoriesResponse;
+  return r;
 }
 
 export function getRuntimeServiceListAIMemoriesQueryKey(
@@ -1889,42 +1958,42 @@ export function getRuntimeServiceListAIMemoriesQueryKey(
 }
 
 export function getRuntimeServiceListAIMemoriesQueryOptions<
-  TData = V1ListAIMemoriesResponse,
+  TData = ListAIMemoriesResponse,
 >(
   client: RuntimeClient,
   request: Omit<PartialMessage<ListAIMemoriesRequest>, "instanceId">,
   options?: {
     query?: Partial<
-      CreateQueryOptions<V1ListAIMemoriesResponse, ConnectError, TData>
+      CreateQueryOptions<ListAIMemoriesResponse, ConnectError, TData>
     >;
   },
-): CreateQueryOptions<V1ListAIMemoriesResponse, ConnectError, TData> & {
+): CreateQueryOptions<ListAIMemoriesResponse, ConnectError, TData> & {
   queryKey: QueryKey;
 } {
   const queryKey = getRuntimeServiceListAIMemoriesQueryKey(
     client.instanceId,
     request,
   );
-  const queryFn: QueryFunction<V1ListAIMemoriesResponse> = ({ signal }) =>
+  const queryFn: QueryFunction<ListAIMemoriesResponse> = ({ signal }) =>
     runtimeServiceListAIMemories(client, request, { signal });
   return {
     queryKey,
     queryFn,
     enabled: !!client.instanceId,
     ...options?.query,
-  } as CreateQueryOptions<V1ListAIMemoriesResponse, ConnectError, TData> & {
+  } as CreateQueryOptions<ListAIMemoriesResponse, ConnectError, TData> & {
     queryKey: QueryKey;
   };
 }
 
 export function createRuntimeServiceListAIMemories<
-  TData = V1ListAIMemoriesResponse,
+  TData = ListAIMemoriesResponse,
 >(
   client: RuntimeClient,
   request: Omit<PartialMessage<ListAIMemoriesRequest>, "instanceId">,
   options?: {
     query?: Partial<
-      CreateQueryOptions<V1ListAIMemoriesResponse, ConnectError, TData>
+      CreateQueryOptions<ListAIMemoriesResponse, ConnectError, TData>
     >;
   },
   queryClient?: QueryClient,
@@ -1944,19 +2013,12 @@ export async function runtimeServiceGetAIMemorySettings(
   client: RuntimeClient,
   request: Omit<PartialMessage<GetAIMemorySettingsRequest>, "instanceId">,
   options?: { signal?: AbortSignal },
-): Promise<V1GetAIMemorySettingsResponse> {
+): Promise<GetAIMemorySettingsResponse> {
   const r = await client.runtimeService.getAIMemorySettings(
-    GetAIMemorySettingsRequest.fromJson(
-      stripUndefined({
-        instanceId: client.instanceId,
-        ...request,
-      }) as unknown as JsonValue,
-    ),
+    { instanceId: client.instanceId, ...request },
     { signal: options?.signal },
   );
-  return r.toJson({
-    emitDefaultValues: true,
-  }) as unknown as V1GetAIMemorySettingsResponse;
+  return r;
 }
 
 export function getRuntimeServiceGetAIMemorySettingsQueryKey(
@@ -1972,44 +2034,42 @@ export function getRuntimeServiceGetAIMemorySettingsQueryKey(
 }
 
 export function getRuntimeServiceGetAIMemorySettingsQueryOptions<
-  TData = V1GetAIMemorySettingsResponse,
+  TData = GetAIMemorySettingsResponse,
 >(
   client: RuntimeClient,
   request: Omit<PartialMessage<GetAIMemorySettingsRequest>, "instanceId">,
   options?: {
     query?: Partial<
-      CreateQueryOptions<V1GetAIMemorySettingsResponse, ConnectError, TData>
+      CreateQueryOptions<GetAIMemorySettingsResponse, ConnectError, TData>
     >;
   },
-): CreateQueryOptions<V1GetAIMemorySettingsResponse, ConnectError, TData> & {
+): CreateQueryOptions<GetAIMemorySettingsResponse, ConnectError, TData> & {
   queryKey: QueryKey;
 } {
   const queryKey = getRuntimeServiceGetAIMemorySettingsQueryKey(
     client.instanceId,
     request,
   );
-  const queryFn: QueryFunction<V1GetAIMemorySettingsResponse> = ({ signal }) =>
+  const queryFn: QueryFunction<GetAIMemorySettingsResponse> = ({ signal }) =>
     runtimeServiceGetAIMemorySettings(client, request, { signal });
   return {
     queryKey,
     queryFn,
     enabled: !!client.instanceId,
     ...options?.query,
-  } as CreateQueryOptions<
-    V1GetAIMemorySettingsResponse,
-    ConnectError,
-    TData
-  > & { queryKey: QueryKey };
+  } as CreateQueryOptions<GetAIMemorySettingsResponse, ConnectError, TData> & {
+    queryKey: QueryKey;
+  };
 }
 
 export function createRuntimeServiceGetAIMemorySettings<
-  TData = V1GetAIMemorySettingsResponse,
+  TData = GetAIMemorySettingsResponse,
 >(
   client: RuntimeClient,
   request: Omit<PartialMessage<GetAIMemorySettingsRequest>, "instanceId">,
   options?: {
     query?: Partial<
-      CreateQueryOptions<V1GetAIMemorySettingsResponse, ConnectError, TData>
+      CreateQueryOptions<GetAIMemorySettingsResponse, ConnectError, TData>
     >;
   },
   queryClient?: QueryClient,
@@ -2029,19 +2089,12 @@ export async function runtimeServiceListMCPServers(
   client: RuntimeClient,
   request: Omit<PartialMessage<ListMCPServersRequest>, "instanceId">,
   options?: { signal?: AbortSignal },
-): Promise<PartialMessage<ListMCPServersResponse>> {
+): Promise<ListMCPServersResponse> {
   const r = await client.runtimeService.listMCPServers(
-    ListMCPServersRequest.fromJson(
-      stripUndefined({
-        instanceId: client.instanceId,
-        ...request,
-      }) as unknown as JsonValue,
-    ),
+    { instanceId: client.instanceId, ...request },
     { signal: options?.signal },
   );
-  return r.toJson({
-    emitDefaultValues: true,
-  }) as unknown as PartialMessage<ListMCPServersResponse>;
+  return r;
 }
 
 export function getRuntimeServiceListMCPServersQueryKey(
@@ -2057,55 +2110,42 @@ export function getRuntimeServiceListMCPServersQueryKey(
 }
 
 export function getRuntimeServiceListMCPServersQueryOptions<
-  TData = PartialMessage<ListMCPServersResponse>,
+  TData = ListMCPServersResponse,
 >(
   client: RuntimeClient,
   request: Omit<PartialMessage<ListMCPServersRequest>, "instanceId">,
   options?: {
     query?: Partial<
-      CreateQueryOptions<
-        PartialMessage<ListMCPServersResponse>,
-        ConnectError,
-        TData
-      >
+      CreateQueryOptions<ListMCPServersResponse, ConnectError, TData>
     >;
   },
-): CreateQueryOptions<
-  PartialMessage<ListMCPServersResponse>,
-  ConnectError,
-  TData
-> & { queryKey: QueryKey } {
+): CreateQueryOptions<ListMCPServersResponse, ConnectError, TData> & {
+  queryKey: QueryKey;
+} {
   const queryKey = getRuntimeServiceListMCPServersQueryKey(
     client.instanceId,
     request,
   );
-  const queryFn: QueryFunction<PartialMessage<ListMCPServersResponse>> = ({
-    signal,
-  }) => runtimeServiceListMCPServers(client, request, { signal });
+  const queryFn: QueryFunction<ListMCPServersResponse> = ({ signal }) =>
+    runtimeServiceListMCPServers(client, request, { signal });
   return {
     queryKey,
     queryFn,
     enabled: !!client.instanceId,
     ...options?.query,
-  } as CreateQueryOptions<
-    PartialMessage<ListMCPServersResponse>,
-    ConnectError,
-    TData
-  > & { queryKey: QueryKey };
+  } as CreateQueryOptions<ListMCPServersResponse, ConnectError, TData> & {
+    queryKey: QueryKey;
+  };
 }
 
 export function createRuntimeServiceListMCPServers<
-  TData = PartialMessage<ListMCPServersResponse>,
+  TData = ListMCPServersResponse,
 >(
   client: RuntimeClient,
   request: Omit<PartialMessage<ListMCPServersRequest>, "instanceId">,
   options?: {
     query?: Partial<
-      CreateQueryOptions<
-        PartialMessage<ListMCPServersResponse>,
-        ConnectError,
-        TData
-      >
+      CreateQueryOptions<ListMCPServersResponse, ConnectError, TData>
     >;
   },
   queryClient?: QueryClient,
@@ -2595,27 +2635,27 @@ export function createRuntimeServiceListGitBranches<
 }
 
 export function getRuntimeServiceListInstancesInfiniteQueryOptions<
-  TData = InfiniteData<V1ListInstancesResponse>,
+  TData = InfiniteData<ListInstancesResponse>,
 >(
   client: RuntimeClient,
   request: Omit<PartialMessage<ListInstancesRequest>, "pageToken">,
   options?: {
     query?: Partial<
       CreateInfiniteQueryOptions<
-        V1ListInstancesResponse,
+        ListInstancesResponse,
         ConnectError,
         TData,
-        V1ListInstancesResponse,
+        ListInstancesResponse,
         QueryKey,
         string | undefined
       >
     >;
   },
 ): CreateInfiniteQueryOptions<
-  V1ListInstancesResponse,
+  ListInstancesResponse,
   ConnectError,
   TData,
-  V1ListInstancesResponse,
+  ListInstancesResponse,
   QueryKey,
   string | undefined
 > & { queryKey: QueryKey } {
@@ -2635,34 +2675,31 @@ export function getRuntimeServiceListInstancesInfiniteQueryOptions<
         { signal },
       ),
     initialPageParam: undefined as string | undefined,
-    getNextPageParam: (lastPage) =>
-      ((lastPage as Record<string, unknown>)?.nextPageToken as
-        | string
-        | undefined) || undefined,
+    getNextPageParam: (lastPage) => lastPage.nextPageToken || undefined,
     enabled: !!client.instanceId,
     ...options?.query,
   } as CreateInfiniteQueryOptions<
-    V1ListInstancesResponse,
+    ListInstancesResponse,
     ConnectError,
     TData,
-    V1ListInstancesResponse,
+    ListInstancesResponse,
     QueryKey,
     string | undefined
   > & { queryKey: QueryKey };
 }
 
 export function createRuntimeServiceListInstancesInfinite<
-  TData = InfiniteData<V1ListInstancesResponse>,
+  TData = InfiniteData<ListInstancesResponse>,
 >(
   client: RuntimeClient,
   request: Omit<PartialMessage<ListInstancesRequest>, "pageToken">,
   options?: {
     query?: Partial<
       CreateInfiniteQueryOptions<
-        V1ListInstancesResponse,
+        ListInstancesResponse,
         ConnectError,
         TData,
-        V1ListInstancesResponse,
+        ListInstancesResponse,
         QueryKey,
         string | undefined
       >
@@ -2722,10 +2759,7 @@ export function getRuntimeServiceListResourcesInfiniteQueryOptions<
         { signal },
       ),
     initialPageParam: undefined as string | undefined,
-    getNextPageParam: (lastPage) =>
-      ((lastPage as Record<string, unknown>)?.nextPageToken as
-        | string
-        | undefined) || undefined,
+    getNextPageParam: (lastPage) => lastPage.nextPageToken || undefined,
     enabled: !!client.instanceId,
     ...options?.query,
   } as CreateInfiniteQueryOptions<
@@ -2812,10 +2846,7 @@ export function getRuntimeServiceGetModelPartitionsInfiniteQueryOptions<
         { signal },
       ),
     initialPageParam: undefined as string | undefined,
-    getNextPageParam: (lastPage) =>
-      ((lastPage as Record<string, unknown>)?.nextPageToken as
-        | string
-        | undefined) || undefined,
+    getNextPageParam: (lastPage) => lastPage.nextPageToken || undefined,
     enabled: !!client.instanceId,
     ...options?.query,
   } as CreateInfiniteQueryOptions<
@@ -2902,10 +2933,7 @@ export function getRuntimeServiceListGitCommitsInfiniteQueryOptions<
         { signal },
       ),
     initialPageParam: undefined as string | undefined,
-    getNextPageParam: (lastPage) =>
-      ((lastPage as Record<string, unknown>)?.nextPageToken as
-        | string
-        | undefined) || undefined,
+    getNextPageParam: (lastPage) => lastPage.nextPageToken || undefined,
     enabled: !!client.instanceId,
     ...options?.query,
   } as CreateInfiniteQueryOptions<
@@ -3019,30 +3047,25 @@ export async function runtimeServicePutFile(
   client: RuntimeClient,
   request: Omit<PartialMessage<PutFileRequest>, "instanceId">,
   options?: { signal?: AbortSignal },
-): Promise<V1PutFileResponse> {
+): Promise<PutFileResponse> {
   const r = await client.runtimeService.putFile(
-    PutFileRequest.fromJson(
-      stripUndefined({
-        instanceId: client.instanceId,
-        ...request,
-      }) as unknown as JsonValue,
-    ),
+    { instanceId: client.instanceId, ...request },
     { signal: options?.signal },
   );
-  return r.toJson({ emitDefaultValues: true }) as unknown as V1PutFileResponse;
+  return r;
 }
 
 export function getRuntimeServicePutFileMutationOptions(
   client: RuntimeClient,
   options?: Partial<
     CreateMutationOptions<
-      V1PutFileResponse,
+      PutFileResponse,
       unknown,
       Omit<PartialMessage<PutFileRequest>, "instanceId">
     >
   >,
 ): CreateMutationOptions<
-  V1PutFileResponse,
+  PutFileResponse,
   unknown,
   Omit<PartialMessage<PutFileRequest>, "instanceId">
 > {
@@ -3056,14 +3079,14 @@ export function createRuntimeServicePutFileMutation(
   client: RuntimeClient,
   options?: Partial<
     CreateMutationOptions<
-      V1PutFileResponse,
+      PutFileResponse,
       unknown,
       Omit<PartialMessage<PutFileRequest>, "instanceId">
     >
   >,
   queryClient?: QueryClient,
 ): CreateMutationResult<
-  V1PutFileResponse,
+  PutFileResponse,
   unknown,
   Omit<PartialMessage<PutFileRequest>, "instanceId">
 > {
@@ -3081,32 +3104,25 @@ export async function runtimeServiceCreateDirectory(
   client: RuntimeClient,
   request: Omit<PartialMessage<CreateDirectoryRequest>, "instanceId">,
   options?: { signal?: AbortSignal },
-): Promise<V1CreateDirectoryResponse> {
+): Promise<CreateDirectoryResponse> {
   const r = await client.runtimeService.createDirectory(
-    CreateDirectoryRequest.fromJson(
-      stripUndefined({
-        instanceId: client.instanceId,
-        ...request,
-      }) as unknown as JsonValue,
-    ),
+    { instanceId: client.instanceId, ...request },
     { signal: options?.signal },
   );
-  return r.toJson({
-    emitDefaultValues: true,
-  }) as unknown as V1CreateDirectoryResponse;
+  return r;
 }
 
 export function getRuntimeServiceCreateDirectoryMutationOptions(
   client: RuntimeClient,
   options?: Partial<
     CreateMutationOptions<
-      V1CreateDirectoryResponse,
+      CreateDirectoryResponse,
       unknown,
       Omit<PartialMessage<CreateDirectoryRequest>, "instanceId">
     >
   >,
 ): CreateMutationOptions<
-  V1CreateDirectoryResponse,
+  CreateDirectoryResponse,
   unknown,
   Omit<PartialMessage<CreateDirectoryRequest>, "instanceId">
 > {
@@ -3120,14 +3136,14 @@ export function createRuntimeServiceCreateDirectoryMutation(
   client: RuntimeClient,
   options?: Partial<
     CreateMutationOptions<
-      V1CreateDirectoryResponse,
+      CreateDirectoryResponse,
       unknown,
       Omit<PartialMessage<CreateDirectoryRequest>, "instanceId">
     >
   >,
   queryClient?: QueryClient,
 ): CreateMutationResult<
-  V1CreateDirectoryResponse,
+  CreateDirectoryResponse,
   unknown,
   Omit<PartialMessage<CreateDirectoryRequest>, "instanceId">
 > {
@@ -3145,32 +3161,25 @@ export async function runtimeServiceDeleteFile(
   client: RuntimeClient,
   request: Omit<PartialMessage<DeleteFileRequest>, "instanceId">,
   options?: { signal?: AbortSignal },
-): Promise<V1DeleteFileResponse> {
+): Promise<DeleteFileResponse> {
   const r = await client.runtimeService.deleteFile(
-    DeleteFileRequest.fromJson(
-      stripUndefined({
-        instanceId: client.instanceId,
-        ...request,
-      }) as unknown as JsonValue,
-    ),
+    { instanceId: client.instanceId, ...request },
     { signal: options?.signal },
   );
-  return r.toJson({
-    emitDefaultValues: true,
-  }) as unknown as V1DeleteFileResponse;
+  return r;
 }
 
 export function getRuntimeServiceDeleteFileMutationOptions(
   client: RuntimeClient,
   options?: Partial<
     CreateMutationOptions<
-      V1DeleteFileResponse,
+      DeleteFileResponse,
       unknown,
       Omit<PartialMessage<DeleteFileRequest>, "instanceId">
     >
   >,
 ): CreateMutationOptions<
-  V1DeleteFileResponse,
+  DeleteFileResponse,
   unknown,
   Omit<PartialMessage<DeleteFileRequest>, "instanceId">
 > {
@@ -3184,14 +3193,14 @@ export function createRuntimeServiceDeleteFileMutation(
   client: RuntimeClient,
   options?: Partial<
     CreateMutationOptions<
-      V1DeleteFileResponse,
+      DeleteFileResponse,
       unknown,
       Omit<PartialMessage<DeleteFileRequest>, "instanceId">
     >
   >,
   queryClient?: QueryClient,
 ): CreateMutationResult<
-  V1DeleteFileResponse,
+  DeleteFileResponse,
   unknown,
   Omit<PartialMessage<DeleteFileRequest>, "instanceId">
 > {
@@ -3209,32 +3218,25 @@ export async function runtimeServiceRenameFile(
   client: RuntimeClient,
   request: Omit<PartialMessage<RenameFileRequest>, "instanceId">,
   options?: { signal?: AbortSignal },
-): Promise<V1RenameFileResponse> {
+): Promise<RenameFileResponse> {
   const r = await client.runtimeService.renameFile(
-    RenameFileRequest.fromJson(
-      stripUndefined({
-        instanceId: client.instanceId,
-        ...request,
-      }) as unknown as JsonValue,
-    ),
+    { instanceId: client.instanceId, ...request },
     { signal: options?.signal },
   );
-  return r.toJson({
-    emitDefaultValues: true,
-  }) as unknown as V1RenameFileResponse;
+  return r;
 }
 
 export function getRuntimeServiceRenameFileMutationOptions(
   client: RuntimeClient,
   options?: Partial<
     CreateMutationOptions<
-      V1RenameFileResponse,
+      RenameFileResponse,
       unknown,
       Omit<PartialMessage<RenameFileRequest>, "instanceId">
     >
   >,
 ): CreateMutationOptions<
-  V1RenameFileResponse,
+  RenameFileResponse,
   unknown,
   Omit<PartialMessage<RenameFileRequest>, "instanceId">
 > {
@@ -3248,14 +3250,14 @@ export function createRuntimeServiceRenameFileMutation(
   client: RuntimeClient,
   options?: Partial<
     CreateMutationOptions<
-      V1RenameFileResponse,
+      RenameFileResponse,
       unknown,
       Omit<PartialMessage<RenameFileRequest>, "instanceId">
     >
   >,
   queryClient?: QueryClient,
 ): CreateMutationResult<
-  V1RenameFileResponse,
+  RenameFileResponse,
   unknown,
   Omit<PartialMessage<RenameFileRequest>, "instanceId">
 > {
@@ -3522,6 +3524,64 @@ export function createRuntimeServiceGenerateCanvasFileMutation(
 }
 
 /**
+ * Raw RPC call: RuntimeService.SendTestNotification
+ */
+export async function runtimeServiceSendTestNotification(
+  client: RuntimeClient,
+  request: Omit<PartialMessage<SendTestNotificationRequest>, "instanceId">,
+  options?: { signal?: AbortSignal },
+): Promise<SendTestNotificationResponse> {
+  const r = await client.runtimeService.sendTestNotification(
+    { instanceId: client.instanceId, ...request },
+    { signal: options?.signal },
+  );
+  return r;
+}
+
+export function getRuntimeServiceSendTestNotificationMutationOptions(
+  client: RuntimeClient,
+  options?: Partial<
+    CreateMutationOptions<
+      SendTestNotificationResponse,
+      unknown,
+      Omit<PartialMessage<SendTestNotificationRequest>, "instanceId">
+    >
+  >,
+): CreateMutationOptions<
+  SendTestNotificationResponse,
+  unknown,
+  Omit<PartialMessage<SendTestNotificationRequest>, "instanceId">
+> {
+  return {
+    mutationFn: (request) =>
+      runtimeServiceSendTestNotification(client, request),
+    ...options,
+  };
+}
+
+export function createRuntimeServiceSendTestNotificationMutation(
+  client: RuntimeClient,
+  options?: Partial<
+    CreateMutationOptions<
+      SendTestNotificationResponse,
+      unknown,
+      Omit<PartialMessage<SendTestNotificationRequest>, "instanceId">
+    >
+  >,
+  queryClient?: QueryClient,
+): CreateMutationResult<
+  SendTestNotificationResponse,
+  unknown,
+  Omit<PartialMessage<SendTestNotificationRequest>, "instanceId">
+> {
+  const mutationOptions = getRuntimeServiceSendTestNotificationMutationOptions(
+    client,
+    options,
+  );
+  return createMutation(mutationOptions, queryClient);
+}
+
+/**
  * Raw RPC call: RuntimeService.SkipModelPartitions
  */
 export async function runtimeServiceSkipModelPartitions(
@@ -3650,15 +3710,15 @@ export function createRuntimeServiceCreateTriggerMutation(
 }
 
 /**
- * Raw RPC call: RuntimeService.UpdateConversation
+ * Raw RPC call: RuntimeService.SendTestEmail
  */
-export async function runtimeServiceUpdateConversation(
+export async function runtimeServiceSendTestEmail(
   client: RuntimeClient,
-  request: Omit<PartialMessage<UpdateConversationRequest>, "instanceId">,
+  request: Omit<PartialMessage<SendTestEmailRequest>, "instanceId">,
   options?: { signal?: AbortSignal },
-): Promise<PartialMessage<UpdateConversationResponse>> {
-  const r = await client.runtimeService.updateConversation(
-    UpdateConversationRequest.fromJson(
+): Promise<PartialMessage<SendTestEmailResponse>> {
+  const r = await client.runtimeService.sendTestEmail(
+    SendTestEmailRequest.fromJson(
       stripUndefined({
         instanceId: client.instanceId,
         ...request,
@@ -3668,20 +3728,77 @@ export async function runtimeServiceUpdateConversation(
   );
   return r.toJson({
     emitDefaultValues: true,
-  }) as unknown as PartialMessage<UpdateConversationResponse>;
+  }) as unknown as PartialMessage<SendTestEmailResponse>;
+}
+
+export function getRuntimeServiceSendTestEmailMutationOptions(
+  client: RuntimeClient,
+  options?: Partial<
+    CreateMutationOptions<
+      PartialMessage<SendTestEmailResponse>,
+      unknown,
+      Omit<PartialMessage<SendTestEmailRequest>, "instanceId">
+    >
+  >,
+): CreateMutationOptions<
+  PartialMessage<SendTestEmailResponse>,
+  unknown,
+  Omit<PartialMessage<SendTestEmailRequest>, "instanceId">
+> {
+  return {
+    mutationFn: (request) => runtimeServiceSendTestEmail(client, request),
+    ...options,
+  };
+}
+
+export function createRuntimeServiceSendTestEmailMutation(
+  client: RuntimeClient,
+  options?: Partial<
+    CreateMutationOptions<
+      PartialMessage<SendTestEmailResponse>,
+      unknown,
+      Omit<PartialMessage<SendTestEmailRequest>, "instanceId">
+    >
+  >,
+  queryClient?: QueryClient,
+): CreateMutationResult<
+  PartialMessage<SendTestEmailResponse>,
+  unknown,
+  Omit<PartialMessage<SendTestEmailRequest>, "instanceId">
+> {
+  const mutationOptions = getRuntimeServiceSendTestEmailMutationOptions(
+    client,
+    options,
+  );
+  return createMutation(mutationOptions, queryClient);
+}
+
+/**
+ * Raw RPC call: RuntimeService.UpdateConversation
+ */
+export async function runtimeServiceUpdateConversation(
+  client: RuntimeClient,
+  request: Omit<PartialMessage<UpdateConversationRequest>, "instanceId">,
+  options?: { signal?: AbortSignal },
+): Promise<UpdateConversationResponse> {
+  const r = await client.runtimeService.updateConversation(
+    { instanceId: client.instanceId, ...request },
+    { signal: options?.signal },
+  );
+  return r;
 }
 
 export function getRuntimeServiceUpdateConversationMutationOptions(
   client: RuntimeClient,
   options?: Partial<
     CreateMutationOptions<
-      PartialMessage<UpdateConversationResponse>,
+      UpdateConversationResponse,
       unknown,
       Omit<PartialMessage<UpdateConversationRequest>, "instanceId">
     >
   >,
 ): CreateMutationOptions<
-  PartialMessage<UpdateConversationResponse>,
+  UpdateConversationResponse,
   unknown,
   Omit<PartialMessage<UpdateConversationRequest>, "instanceId">
 > {
@@ -3695,14 +3812,14 @@ export function createRuntimeServiceUpdateConversationMutation(
   client: RuntimeClient,
   options?: Partial<
     CreateMutationOptions<
-      PartialMessage<UpdateConversationResponse>,
+      UpdateConversationResponse,
       unknown,
       Omit<PartialMessage<UpdateConversationRequest>, "instanceId">
     >
   >,
   queryClient?: QueryClient,
 ): CreateMutationResult<
-  PartialMessage<UpdateConversationResponse>,
+  UpdateConversationResponse,
   unknown,
   Omit<PartialMessage<UpdateConversationRequest>, "instanceId">
 > {
@@ -3720,32 +3837,25 @@ export async function runtimeServiceDeleteConversation(
   client: RuntimeClient,
   request: Omit<PartialMessage<DeleteConversationRequest>, "instanceId">,
   options?: { signal?: AbortSignal },
-): Promise<PartialMessage<DeleteConversationResponse>> {
+): Promise<DeleteConversationResponse> {
   const r = await client.runtimeService.deleteConversation(
-    DeleteConversationRequest.fromJson(
-      stripUndefined({
-        instanceId: client.instanceId,
-        ...request,
-      }) as unknown as JsonValue,
-    ),
+    { instanceId: client.instanceId, ...request },
     { signal: options?.signal },
   );
-  return r.toJson({
-    emitDefaultValues: true,
-  }) as unknown as PartialMessage<DeleteConversationResponse>;
+  return r;
 }
 
 export function getRuntimeServiceDeleteConversationMutationOptions(
   client: RuntimeClient,
   options?: Partial<
     CreateMutationOptions<
-      PartialMessage<DeleteConversationResponse>,
+      DeleteConversationResponse,
       unknown,
       Omit<PartialMessage<DeleteConversationRequest>, "instanceId">
     >
   >,
 ): CreateMutationOptions<
-  PartialMessage<DeleteConversationResponse>,
+  DeleteConversationResponse,
   unknown,
   Omit<PartialMessage<DeleteConversationRequest>, "instanceId">
 > {
@@ -3759,14 +3869,14 @@ export function createRuntimeServiceDeleteConversationMutation(
   client: RuntimeClient,
   options?: Partial<
     CreateMutationOptions<
-      PartialMessage<DeleteConversationResponse>,
+      DeleteConversationResponse,
       unknown,
       Omit<PartialMessage<DeleteConversationRequest>, "instanceId">
     >
   >,
   queryClient?: QueryClient,
 ): CreateMutationResult<
-  PartialMessage<DeleteConversationResponse>,
+  DeleteConversationResponse,
   unknown,
   Omit<PartialMessage<DeleteConversationRequest>, "instanceId">
 > {
@@ -3784,32 +3894,25 @@ export async function runtimeServiceShareConversation(
   client: RuntimeClient,
   request: Omit<PartialMessage<ShareConversationRequest>, "instanceId">,
   options?: { signal?: AbortSignal },
-): Promise<V1ShareConversationResponse> {
+): Promise<ShareConversationResponse> {
   const r = await client.runtimeService.shareConversation(
-    ShareConversationRequest.fromJson(
-      stripUndefined({
-        instanceId: client.instanceId,
-        ...request,
-      }) as unknown as JsonValue,
-    ),
+    { instanceId: client.instanceId, ...request },
     { signal: options?.signal },
   );
-  return r.toJson({
-    emitDefaultValues: true,
-  }) as unknown as V1ShareConversationResponse;
+  return r;
 }
 
 export function getRuntimeServiceShareConversationMutationOptions(
   client: RuntimeClient,
   options?: Partial<
     CreateMutationOptions<
-      V1ShareConversationResponse,
+      ShareConversationResponse,
       unknown,
       Omit<PartialMessage<ShareConversationRequest>, "instanceId">
     >
   >,
 ): CreateMutationOptions<
-  V1ShareConversationResponse,
+  ShareConversationResponse,
   unknown,
   Omit<PartialMessage<ShareConversationRequest>, "instanceId">
 > {
@@ -3823,14 +3926,14 @@ export function createRuntimeServiceShareConversationMutation(
   client: RuntimeClient,
   options?: Partial<
     CreateMutationOptions<
-      V1ShareConversationResponse,
+      ShareConversationResponse,
       unknown,
       Omit<PartialMessage<ShareConversationRequest>, "instanceId">
     >
   >,
   queryClient?: QueryClient,
 ): CreateMutationResult<
-  V1ShareConversationResponse,
+  ShareConversationResponse,
   unknown,
   Omit<PartialMessage<ShareConversationRequest>, "instanceId">
 > {
@@ -3848,32 +3951,25 @@ export async function runtimeServiceForkConversation(
   client: RuntimeClient,
   request: Omit<PartialMessage<ForkConversationRequest>, "instanceId">,
   options?: { signal?: AbortSignal },
-): Promise<V1ForkConversationResponse> {
+): Promise<ForkConversationResponse> {
   const r = await client.runtimeService.forkConversation(
-    ForkConversationRequest.fromJson(
-      stripUndefined({
-        instanceId: client.instanceId,
-        ...request,
-      }) as unknown as JsonValue,
-    ),
+    { instanceId: client.instanceId, ...request },
     { signal: options?.signal },
   );
-  return r.toJson({
-    emitDefaultValues: true,
-  }) as unknown as V1ForkConversationResponse;
+  return r;
 }
 
 export function getRuntimeServiceForkConversationMutationOptions(
   client: RuntimeClient,
   options?: Partial<
     CreateMutationOptions<
-      V1ForkConversationResponse,
+      ForkConversationResponse,
       unknown,
       Omit<PartialMessage<ForkConversationRequest>, "instanceId">
     >
   >,
 ): CreateMutationOptions<
-  V1ForkConversationResponse,
+  ForkConversationResponse,
   unknown,
   Omit<PartialMessage<ForkConversationRequest>, "instanceId">
 > {
@@ -3887,14 +3983,14 @@ export function createRuntimeServiceForkConversationMutation(
   client: RuntimeClient,
   options?: Partial<
     CreateMutationOptions<
-      V1ForkConversationResponse,
+      ForkConversationResponse,
       unknown,
       Omit<PartialMessage<ForkConversationRequest>, "instanceId">
     >
   >,
   queryClient?: QueryClient,
 ): CreateMutationResult<
-  V1ForkConversationResponse,
+  ForkConversationResponse,
   unknown,
   Omit<PartialMessage<ForkConversationRequest>, "instanceId">
 > {
@@ -3912,30 +4008,25 @@ export async function runtimeServiceComplete(
   client: RuntimeClient,
   request: Omit<PartialMessage<CompleteRequest>, "instanceId">,
   options?: { signal?: AbortSignal },
-): Promise<V1CompleteResponse> {
+): Promise<CompleteResponse> {
   const r = await client.runtimeService.complete(
-    CompleteRequest.fromJson(
-      stripUndefined({
-        instanceId: client.instanceId,
-        ...request,
-      }) as unknown as JsonValue,
-    ),
+    { instanceId: client.instanceId, ...request },
     { signal: options?.signal },
   );
-  return r.toJson({ emitDefaultValues: true }) as unknown as V1CompleteResponse;
+  return r;
 }
 
 export function getRuntimeServiceCompleteMutationOptions(
   client: RuntimeClient,
   options?: Partial<
     CreateMutationOptions<
-      V1CompleteResponse,
+      CompleteResponse,
       unknown,
       Omit<PartialMessage<CompleteRequest>, "instanceId">
     >
   >,
 ): CreateMutationOptions<
-  V1CompleteResponse,
+  CompleteResponse,
   unknown,
   Omit<PartialMessage<CompleteRequest>, "instanceId">
 > {
@@ -3949,14 +4040,14 @@ export function createRuntimeServiceCompleteMutation(
   client: RuntimeClient,
   options?: Partial<
     CreateMutationOptions<
-      V1CompleteResponse,
+      CompleteResponse,
       unknown,
       Omit<PartialMessage<CompleteRequest>, "instanceId">
     >
   >,
   queryClient?: QueryClient,
 ): CreateMutationResult<
-  V1CompleteResponse,
+  CompleteResponse,
   unknown,
   Omit<PartialMessage<CompleteRequest>, "instanceId">
 > {
@@ -3974,32 +4065,25 @@ export async function runtimeServiceCreateAIMemory(
   client: RuntimeClient,
   request: Omit<PartialMessage<CreateAIMemoryRequest>, "instanceId">,
   options?: { signal?: AbortSignal },
-): Promise<V1CreateAIMemoryResponse> {
+): Promise<CreateAIMemoryResponse> {
   const r = await client.runtimeService.createAIMemory(
-    CreateAIMemoryRequest.fromJson(
-      stripUndefined({
-        instanceId: client.instanceId,
-        ...request,
-      }) as unknown as JsonValue,
-    ),
+    { instanceId: client.instanceId, ...request },
     { signal: options?.signal },
   );
-  return r.toJson({
-    emitDefaultValues: true,
-  }) as unknown as V1CreateAIMemoryResponse;
+  return r;
 }
 
 export function getRuntimeServiceCreateAIMemoryMutationOptions(
   client: RuntimeClient,
   options?: Partial<
     CreateMutationOptions<
-      V1CreateAIMemoryResponse,
+      CreateAIMemoryResponse,
       unknown,
       Omit<PartialMessage<CreateAIMemoryRequest>, "instanceId">
     >
   >,
 ): CreateMutationOptions<
-  V1CreateAIMemoryResponse,
+  CreateAIMemoryResponse,
   unknown,
   Omit<PartialMessage<CreateAIMemoryRequest>, "instanceId">
 > {
@@ -4013,14 +4097,14 @@ export function createRuntimeServiceCreateAIMemoryMutation(
   client: RuntimeClient,
   options?: Partial<
     CreateMutationOptions<
-      V1CreateAIMemoryResponse,
+      CreateAIMemoryResponse,
       unknown,
       Omit<PartialMessage<CreateAIMemoryRequest>, "instanceId">
     >
   >,
   queryClient?: QueryClient,
 ): CreateMutationResult<
-  V1CreateAIMemoryResponse,
+  CreateAIMemoryResponse,
   unknown,
   Omit<PartialMessage<CreateAIMemoryRequest>, "instanceId">
 > {
@@ -4038,32 +4122,25 @@ export async function runtimeServiceUpdateAIMemory(
   client: RuntimeClient,
   request: Omit<PartialMessage<UpdateAIMemoryRequest>, "instanceId">,
   options?: { signal?: AbortSignal },
-): Promise<V1UpdateAIMemoryResponse> {
+): Promise<UpdateAIMemoryResponse> {
   const r = await client.runtimeService.updateAIMemory(
-    UpdateAIMemoryRequest.fromJson(
-      stripUndefined({
-        instanceId: client.instanceId,
-        ...request,
-      }) as unknown as JsonValue,
-    ),
+    { instanceId: client.instanceId, ...request },
     { signal: options?.signal },
   );
-  return r.toJson({
-    emitDefaultValues: true,
-  }) as unknown as V1UpdateAIMemoryResponse;
+  return r;
 }
 
 export function getRuntimeServiceUpdateAIMemoryMutationOptions(
   client: RuntimeClient,
   options?: Partial<
     CreateMutationOptions<
-      V1UpdateAIMemoryResponse,
+      UpdateAIMemoryResponse,
       unknown,
       Omit<PartialMessage<UpdateAIMemoryRequest>, "instanceId">
     >
   >,
 ): CreateMutationOptions<
-  V1UpdateAIMemoryResponse,
+  UpdateAIMemoryResponse,
   unknown,
   Omit<PartialMessage<UpdateAIMemoryRequest>, "instanceId">
 > {
@@ -4077,14 +4154,14 @@ export function createRuntimeServiceUpdateAIMemoryMutation(
   client: RuntimeClient,
   options?: Partial<
     CreateMutationOptions<
-      V1UpdateAIMemoryResponse,
+      UpdateAIMemoryResponse,
       unknown,
       Omit<PartialMessage<UpdateAIMemoryRequest>, "instanceId">
     >
   >,
   queryClient?: QueryClient,
 ): CreateMutationResult<
-  V1UpdateAIMemoryResponse,
+  UpdateAIMemoryResponse,
   unknown,
   Omit<PartialMessage<UpdateAIMemoryRequest>, "instanceId">
 > {
@@ -4102,32 +4179,25 @@ export async function runtimeServiceDeleteAIMemory(
   client: RuntimeClient,
   request: Omit<PartialMessage<DeleteAIMemoryRequest>, "instanceId">,
   options?: { signal?: AbortSignal },
-): Promise<V1DeleteAIMemoryResponse> {
+): Promise<DeleteAIMemoryResponse> {
   const r = await client.runtimeService.deleteAIMemory(
-    DeleteAIMemoryRequest.fromJson(
-      stripUndefined({
-        instanceId: client.instanceId,
-        ...request,
-      }) as unknown as JsonValue,
-    ),
+    { instanceId: client.instanceId, ...request },
     { signal: options?.signal },
   );
-  return r.toJson({
-    emitDefaultValues: true,
-  }) as unknown as V1DeleteAIMemoryResponse;
+  return r;
 }
 
 export function getRuntimeServiceDeleteAIMemoryMutationOptions(
   client: RuntimeClient,
   options?: Partial<
     CreateMutationOptions<
-      V1DeleteAIMemoryResponse,
+      DeleteAIMemoryResponse,
       unknown,
       Omit<PartialMessage<DeleteAIMemoryRequest>, "instanceId">
     >
   >,
 ): CreateMutationOptions<
-  V1DeleteAIMemoryResponse,
+  DeleteAIMemoryResponse,
   unknown,
   Omit<PartialMessage<DeleteAIMemoryRequest>, "instanceId">
 > {
@@ -4141,14 +4211,14 @@ export function createRuntimeServiceDeleteAIMemoryMutation(
   client: RuntimeClient,
   options?: Partial<
     CreateMutationOptions<
-      V1DeleteAIMemoryResponse,
+      DeleteAIMemoryResponse,
       unknown,
       Omit<PartialMessage<DeleteAIMemoryRequest>, "instanceId">
     >
   >,
   queryClient?: QueryClient,
 ): CreateMutationResult<
-  V1DeleteAIMemoryResponse,
+  DeleteAIMemoryResponse,
   unknown,
   Omit<PartialMessage<DeleteAIMemoryRequest>, "instanceId">
 > {
@@ -4166,32 +4236,25 @@ export async function runtimeServiceUpdateAIMemorySettings(
   client: RuntimeClient,
   request: Omit<PartialMessage<UpdateAIMemorySettingsRequest>, "instanceId">,
   options?: { signal?: AbortSignal },
-): Promise<V1UpdateAIMemorySettingsResponse> {
+): Promise<UpdateAIMemorySettingsResponse> {
   const r = await client.runtimeService.updateAIMemorySettings(
-    UpdateAIMemorySettingsRequest.fromJson(
-      stripUndefined({
-        instanceId: client.instanceId,
-        ...request,
-      }) as unknown as JsonValue,
-    ),
+    { instanceId: client.instanceId, ...request },
     { signal: options?.signal },
   );
-  return r.toJson({
-    emitDefaultValues: true,
-  }) as unknown as V1UpdateAIMemorySettingsResponse;
+  return r;
 }
 
 export function getRuntimeServiceUpdateAIMemorySettingsMutationOptions(
   client: RuntimeClient,
   options?: Partial<
     CreateMutationOptions<
-      V1UpdateAIMemorySettingsResponse,
+      UpdateAIMemorySettingsResponse,
       unknown,
       Omit<PartialMessage<UpdateAIMemorySettingsRequest>, "instanceId">
     >
   >,
 ): CreateMutationOptions<
-  V1UpdateAIMemorySettingsResponse,
+  UpdateAIMemorySettingsResponse,
   unknown,
   Omit<PartialMessage<UpdateAIMemorySettingsRequest>, "instanceId">
 > {
@@ -4206,14 +4269,14 @@ export function createRuntimeServiceUpdateAIMemorySettingsMutation(
   client: RuntimeClient,
   options?: Partial<
     CreateMutationOptions<
-      V1UpdateAIMemorySettingsResponse,
+      UpdateAIMemorySettingsResponse,
       unknown,
       Omit<PartialMessage<UpdateAIMemorySettingsRequest>, "instanceId">
     >
   >,
   queryClient?: QueryClient,
 ): CreateMutationResult<
-  V1UpdateAIMemorySettingsResponse,
+  UpdateAIMemorySettingsResponse,
   unknown,
   Omit<PartialMessage<UpdateAIMemorySettingsRequest>, "instanceId">
 > {
@@ -4229,32 +4292,25 @@ export async function runtimeServiceDisconnectMCPServer(
   client: RuntimeClient,
   request: Omit<PartialMessage<DisconnectMCPServerRequest>, "instanceId">,
   options?: { signal?: AbortSignal },
-): Promise<PartialMessage<DisconnectMCPServerResponse>> {
+): Promise<DisconnectMCPServerResponse> {
   const r = await client.runtimeService.disconnectMCPServer(
-    DisconnectMCPServerRequest.fromJson(
-      stripUndefined({
-        instanceId: client.instanceId,
-        ...request,
-      }) as unknown as JsonValue,
-    ),
+    { instanceId: client.instanceId, ...request },
     { signal: options?.signal },
   );
-  return r.toJson({
-    emitDefaultValues: true,
-  }) as unknown as PartialMessage<DisconnectMCPServerResponse>;
+  return r;
 }
 
 export function getRuntimeServiceDisconnectMCPServerMutationOptions(
   client: RuntimeClient,
   options?: Partial<
     CreateMutationOptions<
-      PartialMessage<DisconnectMCPServerResponse>,
+      DisconnectMCPServerResponse,
       unknown,
       Omit<PartialMessage<DisconnectMCPServerRequest>, "instanceId">
     >
   >,
 ): CreateMutationOptions<
-  PartialMessage<DisconnectMCPServerResponse>,
+  DisconnectMCPServerResponse,
   unknown,
   Omit<PartialMessage<DisconnectMCPServerRequest>, "instanceId">
 > {
@@ -4268,14 +4324,14 @@ export function createRuntimeServiceDisconnectMCPServerMutation(
   client: RuntimeClient,
   options?: Partial<
     CreateMutationOptions<
-      PartialMessage<DisconnectMCPServerResponse>,
+      DisconnectMCPServerResponse,
       unknown,
       Omit<PartialMessage<DisconnectMCPServerRequest>, "instanceId">
     >
   >,
   queryClient?: QueryClient,
 ): CreateMutationResult<
-  PartialMessage<DisconnectMCPServerResponse>,
+  DisconnectMCPServerResponse,
   unknown,
   Omit<PartialMessage<DisconnectMCPServerRequest>, "instanceId">
 > {

@@ -236,6 +236,7 @@
         title={MEASURES_ZONE}
         label={m.dashboard_measures()}
         items={filteredMeasures}
+        {tableMode}
         {ephemeralMeasureNames}
         onEditEphemeralMeasure={editEphemeralMeasure}
         onDeleteEphemeralMeasure={deleteEphemeralMeasure}

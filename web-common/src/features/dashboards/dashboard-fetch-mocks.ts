@@ -8,6 +8,7 @@ import type {
   V1MetricsViewAggregationResponse,
   V1MetricsViewSpec,
   V1ResolveCanvasResponse,
+  V1ResolvedTimeRange,
   V1Resource,
   V1TimeRangeSummary,
 } from "@rilldata/web-common/runtime-client";
@@ -19,6 +20,8 @@ export class DashboardFetchMocks {
   // Every resource mocked so far, keyed by name. GetResource serves one of these,
   // ListResources serves all of them.
   private resources = new Map<string, V1Resource>();
+  // Error message per metrics view whose time range summary request fails.
+  private timeRangeErrors = new Map<string, string>();
   private aggregationRequestMocks: {
     regex: RegExp;
     response: V1MetricsViewAggregationResponse;
@@ -56,6 +59,21 @@ export class DashboardFetchMocks {
     this.responses.set(`resource__${name}`, {
       resource,
     } as V1GetResourceResponse);
+  }
+
+  /** Adds a resource that ListResources and GetResource serve, for kinds without a dedicated mock. */
+  public mockResource(resource: V1Resource) {
+    const name = resource.meta?.name?.name ?? "";
+    this.resources.set(name, resource);
+    this.responses.set(`resource__${name}`, {
+      resource,
+    } as V1GetResourceResponse);
+  }
+
+  /** Removes a resource added with `mockResource`, since mocks last for every test of a file. */
+  public unmockResource(name: string) {
+    this.resources.delete(name);
+    this.responses.delete(`resource__${name}`);
   }
 
   public mockMetricsExplore(
@@ -98,13 +116,15 @@ export class DashboardFetchMocks {
   /**
    * Mocks the ResolveCanvas response, which is the single request a canvas dashboard loads from.
    * `metricsViews` are the metrics views the canvas references, which reach the canvas as
-   * resources rather than through GetResource. `components` are the components its rows render.
+   * resources rather than through GetResource. `components` are the components its rows render,
+   * and `metricsViewRefs` the metrics views each of them references, as the parser links them.
    */
   public mockCanvas(
     name: string,
     canvas: V1CanvasSpec,
     metricsViews: Record<string, V1MetricsViewSpec>,
     components: Record<string, V1ComponentSpec> = {},
+    metricsViewRefs: Record<string, string[]> = {},
   ) {
     this.responses.set(`canvas__${name}`, {
       canvas: {
@@ -129,6 +149,12 @@ export class DashboardFetchMocks {
                 kind: ResourceKind.Component,
                 name: componentName,
               },
+              refs: (metricsViewRefs[componentName] ?? []).map(
+                (metricsViewName) => ({
+                  kind: ResourceKind.MetricsView,
+                  name: metricsViewName,
+                }),
+              ),
             },
             component: {
               state: {
@@ -171,6 +197,11 @@ export class DashboardFetchMocks {
     );
   }
 
+  /** Fails both `MetricsViewTimeRange` and `MetricsViewTimeRanges` for the metrics view, like a failed timestamp lookup in the runtime. */
+  public mockTimeRangeError(metricsViewName: string, message: string) {
+    this.timeRangeErrors.set(metricsViewName, message);
+  }
+
   public mockMetricsViewAggregation(
     regex: RegExp,
     response: V1MetricsViewAggregationResponse,
@@ -189,6 +220,19 @@ export class DashboardFetchMocks {
         timeRanges: [{ start, end }],
         resolvedTimeRanges: [{ expression: "PT6H", start, end }],
       },
+    );
+  }
+
+  public mockResolvedRillTimes(
+    metricsViewName: string,
+    resolvedRillTimes: Record<string, V1ResolvedTimeRange>,
+  ) {
+    this.responses.set(
+      `queries__metrics-views__time-ranges__${metricsViewName}`,
+      Object.entries(resolvedRillTimes).map(([expression, tr]) => ({
+        expression,
+        ...tr,
+      })),
     );
   }
 
@@ -283,6 +327,30 @@ export class DashboardFetchMocks {
       responseData = { resources };
     } else if (service === "QueryService" && method === "ResolveCanvas") {
       responseData = this.responses.get(`canvas__${parsed.canvas}`);
+    } else if (
+      service === "QueryService" &&
+      (method === "MetricsViewTimeRanges" ||
+        method === "MetricsViewTimeRange") &&
+      this.timeRangeErrors.has(parsed.metricsViewName)
+    ) {
+      return Response.json(
+        {
+          code: "internal",
+          message: this.timeRangeErrors.get(parsed.metricsViewName),
+        },
+        { status: 500 },
+      );
+    } else if (
+      service === "QueryService" &&
+      method === "MetricsViewTimeRanges"
+    ) {
+      const resolvedTimeRanges =
+        (this.responses.get(
+          `queries__metrics-views__time-ranges__${parsed.metricsViewName}`,
+        ) as V1ResolvedTimeRange[]) ?? [];
+      responseData = {
+        resolvedTimeRanges,
+      };
     } else if (
       service === "QueryService" &&
       method === "MetricsViewTimeRange"

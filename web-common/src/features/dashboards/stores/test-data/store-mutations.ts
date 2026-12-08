@@ -225,7 +225,7 @@ export const AD_BIDS_SET_PREVIOUS_WEEK_RILL_TIME_COMPARE_TIME_RANGE_FILTER: Test
     metricsExplorerStore.displayTimeComparison(AD_BIDS_EXPLORE_NAME, true);
     metricsExplorerStore.setSelectedComparisonRange(
       AD_BIDS_EXPLORE_NAME,
-      { name: "7D offset -7D" } as DashboardTimeControls,
+      { name: "-14D to -7D" } as DashboardTimeControls,
       AD_BIDS_METRICS_INIT,
     );
   };
@@ -483,6 +483,10 @@ export const AD_BIDS_PIVOT_TOTALS_ROW_AT_BOTTOM: TestDashboardMutation = () =>
     "bottom",
   );
 
+export const AD_BIDS_PIVOT_TIME_COLUMNS_NEWEST_FIRST: TestDashboardMutation =
+  () =>
+    metricsExplorerStore.setPivotTimeColumnOrder(AD_BIDS_EXPLORE_NAME, "desc");
+
 export const AD_BIDS_FLAT_PIVOT_TABLE: TestDashboardMutation = () =>
   metricsExplorerStore.setPivotTableMode(
     AD_BIDS_EXPLORE_NAME,
@@ -506,6 +510,40 @@ export const AD_BIDS_FLAT_PIVOT_TABLE: TestDashboardMutation = () =>
       },
     ],
   );
+
+// Measures in the rows put the measures on rows: one row per measure, with the
+// row dimensions nested below them.
+export const AD_BIDS_OPEN_MEASURES_ON_ROWS_PIVOT: TestDashboardMutation = () =>
+  metricsExplorerStore.createPivot(
+    AD_BIDS_EXPLORE_NAME,
+    [
+      {
+        id: AD_BIDS_DOMAIN_DIMENSION,
+        title: AD_BIDS_DOMAIN_DIMENSION,
+        type: PivotChipType.Dimension,
+      },
+      {
+        id: AD_BIDS_IMPRESSIONS_MEASURE,
+        title: AD_BIDS_IMPRESSIONS_MEASURE,
+        type: PivotChipType.Measure,
+      },
+      {
+        id: AD_BIDS_BID_PRICE_MEASURE,
+        title: AD_BIDS_BID_PRICE_MEASURE,
+        type: PivotChipType.Measure,
+      },
+    ],
+    [
+      {
+        id: V1TimeGrain.TIME_GRAIN_DAY,
+        title: "day",
+        type: PivotChipType.Time,
+      },
+    ],
+  );
+export const AD_BIDS_SET_PIVOT_MEASURES_ON_COLUMNS: TestDashboardMutation =
+  () =>
+    metricsExplorerStore.setPivotMeasuresOnRows(AD_BIDS_EXPLORE_NAME, false);
 
 export const AD_BIDS_OPEN_PUB_IMP_PIVOT: TestDashboardMutation = () =>
   metricsExplorerStore.createPivot(
@@ -568,6 +606,13 @@ export const AD_BIDS_SET_TIME_DIMENSION_PRIMARY: TestDashboardMutation = (
 ) => {
   mut.dashboard.selectedTimeDimension = undefined;
 };
+
+export const AD_BIDS_SET_HIGHLIGHTED_TIME_RANGE: TestDashboardMutation = () =>
+  metricsExplorerStore.setSelectedScrubRange(AD_BIDS_EXPLORE_NAME, {
+    start: new Date("2022-03-02T00:00:00.000Z"),
+    end: new Date("2022-03-03T00:00:00.000Z"),
+    isScrubbing: false,
+  });
 
 export async function applyMutationsToDashboard(
   name: string,

@@ -2,26 +2,53 @@
   import * as DropdownMenu from "@rilldata/web-common/components/dropdown-menu/";
   import ThreeDot from "@rilldata/web-common/components/icons/ThreeDot.svelte";
   import Trash from "@rilldata/web-common/components/icons/Trash.svelte";
-  import { Copy, Columns, Download, FileSpreadsheet } from "lucide-svelte";
+  import {
+    BoxSelect,
+    Copy,
+    Columns,
+    Download,
+    FileSpreadsheet,
+    SlidersHorizontal,
+  } from "lucide-svelte";
+  import { componentText } from "@rilldata/web-common/features/canvas/controls/control-labels";
   import { buildExportFilename } from "@rilldata/web-common/features/exports/filename";
   import { componentCsv } from "@rilldata/web-common/features/exports/csv";
   import { downloadBlob } from "@rilldata/web-common/features/exports/xlsx/client";
+  import { featureFlags } from "@rilldata/web-common/features/feature-flags";
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
   import { get } from "svelte/store";
   import type { BaseCanvasComponent } from "./components/BaseCanvasComponent";
+  import type { BlockKind } from "./stores/block-edit";
   import type { ComponentWithMetricsView } from "./components/types";
   import ExploreLink from "./explore-link/ExploreLink.svelte";
 
-  export let dropdownOpen = false;
-  export let onDelete: () => void;
-  export let onDuplicate: () => void;
-  export let onDownloadPng: () => void;
-  // Optional: convert this component's row into a tab group. Only provided for
-  // top-level rows (a tab's rows cannot be nested into another tab group).
-  export let onConvertToTabGroup: (() => void) | undefined = undefined;
-  export let editable = false;
-  export let component: BaseCanvasComponent;
-  export let navigationEnabled: boolean = true;
+  interface Props {
+    dropdownOpen?: boolean;
+    onDelete: () => void;
+    onDuplicate: () => void;
+    onDownloadPng: () => void;
+    // Optional: wrap this component's row into a new tab group or container. Only provided
+    // for top-level rows (the rows of a block cannot be nested into another block).
+    onWrapRow?: (kind: BlockKind) => void;
+    // Optional: add a viewer control to the component or a level around it. Shown with the
+    // canvasControls flag on.
+    onAddControl?: () => void;
+    editable?: boolean;
+    component: BaseCanvasComponent;
+    navigationEnabled?: boolean;
+  }
+
+  let {
+    dropdownOpen = $bindable(false),
+    onDelete,
+    onDuplicate,
+    onDownloadPng,
+    onWrapRow,
+    onAddControl,
+    editable = false,
+    component,
+    navigationEnabled = true,
+  }: Props = $props();
 
   // Component types that support link to explore functionality
   const EXPLORE_SUPPORTED_TYPES = [
@@ -41,31 +68,39 @@
     "custom_chart",
   ] as const;
 
-  $: showExplore =
+  const { canvasControls } = featureFlags;
+
+  let showExplore = $derived(
     navigationEnabled &&
-    EXPLORE_SUPPORTED_TYPES.includes(component.type as any);
-  $: exploreComponent = showExplore
-    ? (component as BaseCanvasComponent<ComponentWithMetricsView>)
-    : null;
+      EXPLORE_SUPPORTED_TYPES.includes(component.type as any),
+  );
+  let exploreComponent = $derived(
+    showExplore
+      ? (component as BaseCanvasComponent<ComponentWithMetricsView>)
+      : null,
+  );
 
   // The data the component shows, as CSV with values unformatted;
   // undefined when it has none to download. Worked out only while the menu is open.
-  $: exportPayload = component.exportPayload;
-  $: csv = dropdownOpen
-    ? componentCsv(
-        $exportPayload,
-        get(component.timeAndFilterStore)?.timeGrain,
-        get(component.parent.timeManager.state.timeZoneStore) || "UTC",
-      )
-    : undefined;
+  let exportPayload = $derived(component.exportPayload);
+  let csv = $derived(
+    dropdownOpen
+      ? componentCsv(
+          $exportPayload,
+          get(component.timeAndFilterStore)?.timeGrain,
+          component.localTimeFilterManager.timeZone,
+        )
+      : undefined,
+  );
 
   function downloadCsv() {
     if (csv === undefined) return;
+    // The title as viewers read it: a `{control_name}` in it shows what that control is set to.
     const { title } = get(component.specStore) as { title?: unknown };
     downloadBlob(
       new Blob([csv], { type: "text/csv" }),
       buildExportFilename(
-        (typeof title === "string" && title) ||
+        componentText(component, title) ||
           get(component.parent.titleStore) ||
           component.id,
         "csv",
@@ -92,16 +127,26 @@
         align="end"
         sideOffset={8}
         alignOffset={-4}
-        class="w-40"
+        class="min-w-40"
       >
         <DropdownMenu.Item onclick={onDuplicate}>
           <Copy size="14px" />
           {m.canvas_component_duplicate()}
         </DropdownMenu.Item>
-        {#if onConvertToTabGroup}
-          <DropdownMenu.Item onclick={onConvertToTabGroup}>
+        {#if onWrapRow}
+          <DropdownMenu.Item onclick={() => onWrapRow?.("tab-group")}>
             <Columns size="14px" />
             {m.canvas_component_convert_to_tab_group()}
+          </DropdownMenu.Item>
+          <DropdownMenu.Item onclick={() => onWrapRow?.("container")}>
+            <BoxSelect size="14px" />
+            {m.canvas_component_wrap_in_container()}
+          </DropdownMenu.Item>
+        {/if}
+        {#if onAddControl && $canvasControls}
+          <DropdownMenu.Item onclick={onAddControl}>
+            <SlidersHorizontal size="14px" />
+            {m.canvas_viewer_controls_add()}
           </DropdownMenu.Item>
         {/if}
         <DropdownMenu.Separator />

@@ -445,6 +445,18 @@ paths:
                   type: object
                   $ref: '#/definitions/v1UIAction'
                 description: Optional visible, enabled, uniquely-addressable browser actions.
+              model:
+                type: string
+                description: |-
+                  Optional model to use for this and later messages in the conversation, from the models returned by ListAIModels.
+                  If empty, the conversation keeps its current model. A model the AI connector doesn't offer falls back to the default model.
+              effort:
+                type: string
+                description: |-
+                  Optional effort to use for this and later messages in the conversation, from the efforts of the model returned by ListAIModels.
+                  If both model and effort are empty, the conversation keeps its current choice.
+                  If model is set and effort is empty, the selected model uses its default effort, as it does for an effort it doesn't offer.
+                  Both are ignored if the AI connector doesn't offer a choice.
             title: Request message for RuntimeService.Complete
       tags:
         - RuntimeService
@@ -514,6 +526,18 @@ paths:
                   type: object
                   $ref: '#/definitions/v1UIAction'
                 description: Optional visible, enabled, uniquely-addressable browser actions.
+              model:
+                type: string
+                description: |-
+                  Optional model to use for this and later messages in the conversation, from the models returned by ListAIModels.
+                  If empty, the conversation keeps its current model. A model the AI connector doesn't offer falls back to the default model.
+              effort:
+                type: string
+                description: |-
+                  Optional effort to use for this and later messages in the conversation, from the efforts of the model returned by ListAIModels.
+                  If both model and effort are empty, the conversation keeps its current choice.
+                  If model is set and effort is empty, the selected model uses its default effort, as it does for an effort it doesn't offer.
+                  Both are ignored if the AI connector doesn't offer a choice.
             title: Request message for RuntimeService.CompleteStreaming
       tags:
         - RuntimeService
@@ -931,6 +955,28 @@ paths:
             title: Request message for RuntimeService.UpdateAIMemorySettings
       tags:
         - RuntimeService
+  /v1/instances/{instanceId}/ai/models:
+    get:
+      summary: |-
+        ListAIModels lists the models and effort levels the AI connector lets people choose from in AI chat.
+        The list is empty if the AI connector doesn't offer a choice, such as Rill's managed AI.
+      operationId: RuntimeService_ListAIModels
+      responses:
+        "200":
+          description: A successful response.
+          schema:
+            $ref: '#/definitions/v1ListAIModelsResponse'
+        default:
+          description: An unexpected error response.
+          schema:
+            $ref: '#/definitions/rpcStatus'
+      parameters:
+        - name: instanceId
+          in: path
+          required: true
+          type: string
+      tags:
+        - RuntimeService
   /v1/instances/{instanceId}/ai/tools:
     get:
       summary: |-
@@ -1121,6 +1167,47 @@ paths:
           in: path
           required: true
           type: string
+      tags:
+        - RuntimeService
+  /v1/instances/{instanceId}/connectors/test-email:
+    post:
+      summary: |-
+        SendTestEmail sends a test email through an SMTP connector and checks the DMARC record of its From domain.
+        It takes a connector of the project, or the properties of one that isn't saved yet, such as the values of the add-connector form.
+        It never sends through Rill's own sender.
+      operationId: RuntimeService_SendTestEmail
+      responses:
+        "200":
+          description: A successful response.
+          schema:
+            $ref: '#/definitions/v1SendTestEmailResponse'
+        default:
+          description: An unexpected error response.
+          schema:
+            $ref: '#/definitions/rpcStatus'
+      parameters:
+        - name: instanceId
+          in: path
+          required: true
+          type: string
+        - name: body
+          in: body
+          required: true
+          schema:
+            type: object
+            properties:
+              connector:
+                type: string
+                description: |-
+                  Name of an SMTP connector of the project.
+                  Either connector or properties must be set.
+              properties:
+                type: object
+                description: Properties of an SMTP connector that isn't saved yet.
+              to:
+                type: string
+                description: Address to send the test email to.
+            title: Request message for RuntimeService.SendTestEmail
       tags:
         - RuntimeService
   /v1/instances/{instanceId}/env/push:
@@ -2038,6 +2125,72 @@ paths:
                 description: Skip all errored partitions, clearing them from the model's error state.
       tags:
         - RuntimeService
+  /v1/instances/{instanceId}/notification-templates/render:
+    post:
+      summary: |-
+        RenderNotificationTemplate renders an email of a notification template with sample values, for previews.
+        Without a template, it renders Rill's standard email.
+      operationId: RuntimeService_RenderNotificationTemplate
+      responses:
+        "200":
+          description: A successful response.
+          schema:
+            $ref: '#/definitions/v1RenderNotificationTemplateResponse'
+        default:
+          description: An unexpected error response.
+          schema:
+            $ref: '#/definitions/rpcStatus'
+      parameters:
+        - name: instanceId
+          in: path
+          required: true
+          type: string
+        - name: body
+          in: body
+          required: true
+          schema:
+            type: object
+            properties:
+              template:
+                type: string
+                description: Name of the notification template. If empty, Rill's standard email is rendered.
+              sample:
+                $ref: '#/definitions/v1NotificationSample'
+            title: Request message for RuntimeService.RenderNotificationTemplate
+      tags:
+        - RuntimeService
+  /v1/instances/{instanceId}/notification-templates/send-test:
+    post:
+      summary: SendTestNotification sends an email of a notification template with sample values to the calling user.
+      operationId: RuntimeService_SendTestNotification
+      responses:
+        "200":
+          description: A successful response.
+          schema:
+            $ref: '#/definitions/v1SendTestNotificationResponse'
+        default:
+          description: An unexpected error response.
+          schema:
+            $ref: '#/definitions/rpcStatus'
+      parameters:
+        - name: instanceId
+          in: path
+          required: true
+          type: string
+        - name: body
+          in: body
+          required: true
+          schema:
+            type: object
+            properties:
+              template:
+                type: string
+                description: Name of the notification template. If empty, Rill's standard email is sent.
+              sample:
+                $ref: '#/definitions/v1NotificationSample'
+            title: Request message for RuntimeService.SendTestNotification
+      tags:
+        - RuntimeService
   /v1/instances/{instanceId}/queries/canvases/{canvas}/resolve:
     post:
       summary: ResolveCanvas is a convenience API that returns a canvas and all its referenced components and metrics views.
@@ -2407,6 +2560,14 @@ paths:
                 items:
                   type: string
                 title: Optional. List of dimensions/measures. No pivot is done if ommitted
+              pivotMeasuresOnRows:
+                type: boolean
+                description: |-
+                  Optional. Transposes the measures onto rows: the result has one row per non-pivoted dimension combination and measure,
+                  with the non-pivoted dimensions first, then a "measure" column (labeled "Measure" in exports) holding the measure's name or display name,
+                  then one column per pivoted dimension value (a single "value" column when pivot_on is empty).
+                  The rows of a dimension combination are adjacent, in the order of the measures.
+                  The comparison measures of a measure become extra columns instead of rows of their own.
               aliases:
                 type: array
                 items:
@@ -2433,6 +2594,14 @@ paths:
                 type: string
                 format: int64
                 title: Optional. Defaults to 0
+              conditionalFormats:
+                type: array
+                items:
+                  type: object
+                  $ref: '#/definitions/v1MetricsViewAggregationConditionalFormat'
+                description: |-
+                  Optional. Conditional formats for the measures' cells when the result is exported to Excel, in priority order.
+                  Ignored by queries and by other export formats.
               priority:
                 type: integer
                 format: int32
@@ -4534,6 +4703,26 @@ definitions:
         type: string
         format: date-time
     description: AIMemory is a short preference or fact the AI has learned about the current user in an instance.
+  v1AIModel:
+    type: object
+    properties:
+      id:
+        type: string
+        description: Model ID, as sent to the provider.
+      displayName:
+        type: string
+        description: Human-friendly name of the model.
+      efforts:
+        type: array
+        items:
+          type: string
+        description: |-
+          Effort levels people can choose for the model, in the order the AI connector lists them.
+          Empty if the AI connector lists none for the model.
+      defaultEffort:
+        type: string
+        description: Effort the model uses when people don't choose one. Empty if no effort is sent, so the provider's default applies.
+    description: AIModel describes a model people can choose in AI chat.
   v1AIPrompt:
     type: object
     properties:
@@ -4594,6 +4783,12 @@ definitions:
         $ref: '#/definitions/v1AssertionResult'
       sentNotifications:
         type: boolean
+      deliveries:
+        type: array
+        items:
+          type: object
+          $ref: '#/definitions/v1NotificationDelivery'
+        description: Result of sending the alert's notifications through each of its channels, if it sent any.
       executionTime:
         type: string
         format: date-time
@@ -4665,6 +4860,12 @@ definitions:
         type: integer
         format: int64
         description: Maximum number of rows that matched the alert criteria to include in notifications for failed checks.
+      notifyTemplate:
+        type: string
+        description: Name of the notification template for the alert's notifications, from `notify.template` or the rill.yaml default for alerts.
+      notifyMessage:
+        type: string
+        description: Note from the person who set up the alert, shown in its notifications.
       renotify:
         type: boolean
       renotifyAfterSeconds:
@@ -4851,6 +5052,80 @@ definitions:
         $ref: '#/definitions/v1CanvasSpec'
       state:
         $ref: '#/definitions/v1CanvasState'
+  v1CanvasContainer:
+    type: object
+    properties:
+      name:
+        type: string
+        description: |-
+          Stable identifier of the container.
+          Defaults to "container-<index>" if not provided in the canvas YAML.
+      rows:
+        type: array
+        items:
+          type: object
+          $ref: '#/definitions/v1CanvasRow'
+        description: |-
+          Rows in the container. These are always plain rows;
+          a container never holds a tab group or another container.
+      controls:
+        type: array
+        items:
+          type: object
+          $ref: '#/definitions/v1CanvasControl'
+        description: Viewer controls that apply to every item in the container.
+      frame:
+        type: boolean
+        description: If true, viewers see a frame around the container's controls and rows.
+    description: |-
+      A named block of rows.
+      It groups rows so they can be arranged, moved and conditioned together, and so viewer controls can apply to all of them.
+      Viewers see its rows as plain rows, unless frame is set.
+  v1CanvasControl:
+    type: object
+    properties:
+      name:
+        type: string
+        description: URL key of the control; unique within the list it is declared in.
+      kind:
+        type: string
+        description: |-
+          Kind of control. One of: "property", "filter", "time_range", "time_grain".
+          Property controls can only be declared on an item.
+      target:
+        type: string
+        description: |-
+          The renderer property path (property) or the dimension name (filter).
+          Empty for time controls.
+      label:
+        type: string
+        description: Label shown next to the control.
+      display:
+        type: string
+        description: |-
+          For a property control with one field: how viewers pick it. One of: "buttons", "dropdown".
+          Empty means buttons for up to four options and a dropdown for more.
+      options:
+        type: array
+        items:
+          type: string
+        description: |-
+          Allowed values. For properties: field names. For time kinds: time ranges or grains.
+          For filters: an optional fixed list; empty means the dimension's values are queried.
+      default:
+        type: array
+        items:
+          type: string
+        description: 'Default values. Empty means: the fields the item sets (property), no filter (filter), or inherit from the canvas (time).'
+      exclude:
+        type: boolean
+        description: 'For filters: if true, the default values are excluded instead of included.'
+      multiple:
+        type: boolean
+        description: Whether several values can be selected.
+    description: |-
+      CanvasControl is a viewer-adjustable setting declared on an item, a container or a tab.
+      It applies to the item it is declared on, or to every item in the container or tab it is declared on.
   v1CanvasItem:
     type: object
     properties:
@@ -4877,6 +5152,25 @@ definitions:
         description: |-
           Templated boolean expression from the item's `if` property.
           The item is only shown to viewers for whom it evaluates to true.
+      name:
+        type: string
+        description: Stable identifier of the item, used for URL state. Required when the item declares controls.
+      controls:
+        type: array
+        items:
+          type: object
+          $ref: '#/definitions/v1CanvasControl'
+        description: Viewer controls that apply to this item only.
+      ignoreAllControls:
+        type: boolean
+        description: If true, the item ignores every control declared on its container or tab.
+      ignoreControls:
+        type: array
+        items:
+          type: string
+        description: |-
+          Names of the controls of its container or tab that the item ignores.
+          A name that matches no control there has no effect.
   v1CanvasPreset:
     type: object
     properties:
@@ -4917,17 +5211,22 @@ definitions:
         items:
           type: object
           $ref: '#/definitions/v1CanvasItem'
-        description: Items to render in the row. Empty when the row is a tab group.
+        description: Items to render in the row. Empty when the row is a tab group or a container.
       tabGroup:
         $ref: '#/definitions/v1CanvasTabGroup'
         description: |-
           If set, this row renders a tab group instead of items.
-          A row has either items or a tab_group, never both.
+          A row has exactly one of items, tab_group or container.
+      container:
+        $ref: '#/definitions/v1CanvasContainer'
+        description: |-
+          If set, this row is a container of rows instead of items.
+          A row has exactly one of items, tab_group or container.
       conditionExpression:
         type: string
         description: |-
           Templated boolean expression from the row's `if` property.
-          The row (or tab group) is only shown to viewers for whom it evaluates to true.
+          The row (or tab group, or container) is only shown to viewers for whom it evaluates to true.
   v1CanvasSpec:
     type: object
     properties:
@@ -4949,6 +5248,11 @@ definitions:
         type: integer
         format: int64
         description: Vertical gap in pixels of the canvas.
+      textSize:
+        type: string
+        description: |-
+          Size preset for the text of the canvas's components: "small", "medium", "large" or "xlarge".
+          Empty means the default, "medium". A component's own "text_size" renderer property takes precedence.
       theme:
         type: string
         description: Name of the theme to use. Only one of theme and embedded_theme can be set.
@@ -5063,6 +5367,12 @@ definitions:
         description: |-
           Templated boolean expression from the tab's `if` property.
           The tab is only shown to viewers for whom it evaluates to true.
+      controls:
+        type: array
+        items:
+          type: object
+          $ref: '#/definitions/v1CanvasControl'
+        description: Viewer controls that apply to every item in the tab.
   v1CanvasTabGroup:
     type: object
     properties:
@@ -5667,6 +5977,12 @@ definitions:
         type: string
       userAgent:
         type: string
+      model:
+        type: string
+        description: Model chosen for the conversation. Empty means the AI connector's default model.
+      effort:
+        type: string
+        description: Effort chosen for the conversation. Empty means the model's default effort.
       createdOn:
         type: string
         format: date-time
@@ -6092,6 +6408,68 @@ definitions:
       - EXPLORE_WEB_VIEW_PIVOT
       - EXPLORE_WEB_VIEW_CANVAS
     default: EXPLORE_WEB_VIEW_UNSPECIFIED
+  v1ExportCellRule:
+    type: object
+    properties:
+      operator:
+        $ref: '#/definitions/v1ExportCellRuleOperator'
+      value:
+        type: number
+        format: double
+      upperValue:
+        type: number
+        format: double
+        description: Upper bound of the between operator, inclusive.
+      fillColor:
+        type: string
+      textColor:
+        type: string
+        description: Optional. Leaves the text color as it is if empty.
+    description: |-
+      ExportCellRule fills the cells whose value matches a condition. Cells without a number never match.
+      When several rules cover a cell, the first one that matches applies.
+  v1ExportCellRuleOperator:
+    type: string
+    enum:
+      - EXPORT_CELL_RULE_OPERATOR_UNSPECIFIED
+      - EXPORT_CELL_RULE_OPERATOR_GREATER_THAN
+      - EXPORT_CELL_RULE_OPERATOR_GREATER_THAN_OR_EQUAL
+      - EXPORT_CELL_RULE_OPERATOR_LESS_THAN
+      - EXPORT_CELL_RULE_OPERATOR_LESS_THAN_OR_EQUAL
+      - EXPORT_CELL_RULE_OPERATOR_EQUAL
+      - EXPORT_CELL_RULE_OPERATOR_BETWEEN
+    default: EXPORT_CELL_RULE_OPERATOR_UNSPECIFIED
+    description: ' - EXPORT_CELL_RULE_OPERATOR_BETWEEN: Between value and upper_value, both inclusive.'
+  v1ExportColorScale:
+    type: object
+    properties:
+      minColor:
+        type: string
+      midColor:
+        type: string
+        description: Color of the midpoint between the lowest and the highest value. Optional; without it the scale has two colors.
+      maxColor:
+        type: string
+    description: ExportColorScale shades each cell by where its value falls between the lowest and the highest value of the cells it covers.
+  v1ExportConditionalFormat:
+    type: object
+    properties:
+      colorScale:
+        $ref: '#/definitions/v1ExportColorScale'
+      dataBar:
+        $ref: '#/definitions/v1ExportDataBar'
+      cellRule:
+        $ref: '#/definitions/v1ExportCellRule'
+    description: |-
+      ExportConditionalFormat colors cells of an Excel export the way a pivot or table colors them on its dashboard.
+      It is written as one of Excel's own conditional formats, so the colors follow the values in the file.
+      Colors are hex RGB strings like "#1a9850"; the caller resolves theme colors before sending them.
+  v1ExportDataBar:
+    type: object
+    properties:
+      color:
+        type: string
+    description: ExportDataBar draws a bar in each cell, its length proportional to the value relative to the highest value of the cells it covers.
   v1ExportFormat:
     type: string
     enum:
@@ -6424,6 +6802,9 @@ definitions:
         type: string
       aiConnector:
         type: string
+      emailConnector:
+        type: string
+        description: SMTP connector that sends report and alert emails (`email_connector` in rill.yaml). If empty, Rill's sender is used.
       createdOn:
         type: string
         format: date-time
@@ -6535,6 +6916,19 @@ definitions:
           type: object
           $ref: '#/definitions/v1AIMemory'
     title: Response message for RuntimeService.ListAIMemories
+  v1ListAIModelsResponse:
+    type: object
+    properties:
+      models:
+        type: array
+        items:
+          type: object
+          $ref: '#/definitions/v1AIModel'
+        description: Models people can choose from. Empty if the AI connector doesn't offer a choice.
+      defaultModel:
+        type: string
+        description: ID of the model used when people don't choose one.
+    title: Response message for RuntimeService.ListAIModels
   v1ListBucketsResponse:
     type: object
     properties:
@@ -6798,6 +7192,17 @@ definitions:
         $ref: '#/definitions/v1MetricsViewSpec'
       state:
         $ref: '#/definitions/v1MetricsViewState'
+  v1MetricsViewAggregationConditionalFormat:
+    type: object
+    properties:
+      measure:
+        type: string
+        description: |-
+          Name of the measure. Under pivot_on, the format spans all of the measure's columns,
+          so a color scale or data bar compares the values across them.
+      format:
+        $ref: '#/definitions/v1ExportConditionalFormat'
+    description: MetricsViewAggregationConditionalFormat colors a measure's cells when the result is exported to Excel.
   v1MetricsViewAggregationDimension:
     type: object
     properties:
@@ -6946,6 +7351,14 @@ definitions:
         items:
           type: string
         title: Optional. List of dimensions/measures. No pivot is done if ommitted
+      pivotMeasuresOnRows:
+        type: boolean
+        description: |-
+          Optional. Transposes the measures onto rows: the result has one row per non-pivoted dimension combination and measure,
+          with the non-pivoted dimensions first, then a "measure" column (labeled "Measure" in exports) holding the measure's name or display name,
+          then one column per pivoted dimension value (a single "value" column when pivot_on is empty).
+          The rows of a dimension combination are adjacent, in the order of the measures.
+          The comparison measures of a measure become extra columns instead of rows of their own.
       aliases:
         type: array
         items:
@@ -6972,6 +7385,14 @@ definitions:
         type: string
         format: int64
         title: Optional. Defaults to 0
+      conditionalFormats:
+        type: array
+        items:
+          type: object
+          $ref: '#/definitions/v1MetricsViewAggregationConditionalFormat'
+        description: |-
+          Optional. Conditional formats for the measures' cells when the result is exported to Excel, in priority order.
+          Ignored by queries and by other export formats.
       priority:
         type: integer
         format: int32
@@ -7377,6 +7798,15 @@ definitions:
         description: |-
           Time grains offered by dashboards for bucketing the time dimension, sorted from fine to coarse.
           Empty means the standard grains at or above smallest_time_grain.
+      baseTimeGrain:
+        $ref: '#/definitions/v1TimeGrain'
+        description: |-
+          Time grain the base table stores time_dimension at: every row's timestamp is on a boundary of this grain in base_time_zone.
+          Rollup routing uses it to round query time bounds up to the next boundary, since the base table has no rows between the two.
+          This lets a time range that is not aligned to a rollup's grain use the rollup when the rounded range is aligned.
+      baseTimeZone:
+        type: string
+        description: IANA time zone of base_time_grain's boundaries. Defaults to UTC.
       watermarkExpression:
         type: string
         description: Expression to evaluate a watermark for the metrics view. If not set, the watermark defaults to max(time_dimension).
@@ -7976,6 +8406,179 @@ definitions:
         type: string
       resolverProperties:
         type: object
+  v1NotificationDelivery:
+    type: object
+    properties:
+      channel:
+        type: string
+        description: 'Channel the notifications were sent through: "email" or "slack".'
+      connector:
+        type: string
+        description: |-
+          Connector the notifications were sent through.
+          For emails, it's the SMTP connector (empty when they were sent with Rill's sender).
+      recipientCount:
+        type: integer
+        format: int64
+        description: Number of recipients the notifications were for. Only set for emails.
+      sentCount:
+        type: integer
+        format: int64
+        description: Number of recipients the notifications were sent to. Only set for emails.
+      errorMessage:
+        type: string
+        description: Error that stopped the notifications from being sent through the channel. Empty if they were sent.
+    description: NotificationDelivery is the result of sending a report's or alert's notifications through one channel.
+  v1NotificationKind:
+    type: string
+    enum:
+      - NOTIFICATION_KIND_UNSPECIFIED
+      - NOTIFICATION_KIND_REPORT
+      - NOTIFICATION_KIND_ALERT_TRIGGERED
+      - NOTIFICATION_KIND_ALERT_RECOVERED
+      - NOTIFICATION_KIND_ALERT_ERROR
+    default: NOTIFICATION_KIND_UNSPECIFIED
+    description: NotificationKind is an email that a notification template renders.
+  v1NotificationSample:
+    type: object
+    properties:
+      kind:
+        $ref: '#/definitions/v1NotificationKind'
+      displayName:
+        type: string
+        description: Display name of the report or alert.
+      dashboardName:
+        type: string
+        description: Display name of the dashboard that the notification opens.
+      exportFormat:
+        $ref: '#/definitions/v1ExportFormat'
+        description: Export format of a report. Defaults to CSV.
+      ai:
+        type: boolean
+        description: Whether the report or alert uses AI.
+      timeZone:
+        type: string
+        description: Time zone of the run date, such as "America/New_York". Defaults to UTC.
+      attached:
+        type: boolean
+        description: Whether a report's export is attached to the email.
+    description: |-
+      NotificationSample has the values that a notification template is rendered with for a preview or a test.
+      Values left empty use sample values.
+  v1NotificationTemplate:
+    type: object
+    properties:
+      spec:
+        $ref: '#/definitions/v1NotificationTemplateSpec'
+      state:
+        $ref: '#/definitions/v1NotificationTemplateState'
+  v1NotificationTemplateBrand:
+    type: object
+    properties:
+      logo:
+        type: string
+        description: Path of a PNG, JPG or GIF file in the project, or an https:// URL.
+      logoAlt:
+        type: string
+      logoLink:
+        type: string
+      theme:
+        type: string
+        description: Name of a theme resource whose primary color styles buttons, links and tables.
+      primaryColor:
+        type: string
+        description: Hex colors. In the valid spec, primary_color is resolved from the theme if it isn't set.
+      headerColor:
+        type: string
+      backgroundColor:
+        type: string
+      textColor:
+        type: string
+      footer:
+        type: string
+        description: Footer in the Markdown subset; a template.
+  v1NotificationTemplateCopy:
+    type: object
+    properties:
+      subject:
+        type: string
+      title:
+        type: string
+      body:
+        type: string
+        description: Body in the Markdown subset.
+      openButton:
+        type: string
+      downloadButton:
+        type: string
+        description: Only used for reports.
+    description: NotificationTemplateCopy holds the templated copy for one kind of notification.
+  v1NotificationTemplateSender:
+    type: object
+    properties:
+      connector:
+        type: string
+        description: Name of an SMTP connector to send emails through. Not used yet.
+      fromName:
+        type: string
+        description: Name shown as the sender of emails.
+      replyTo:
+        type: string
+        description: Address that replies go to.
+  v1NotificationTemplateSlack:
+    type: object
+    properties:
+      username:
+        type: string
+      iconUrl:
+        type: string
+      subject:
+        type: string
+      body:
+        type: string
+  v1NotificationTemplateSpec:
+    type: object
+    properties:
+      displayName:
+        type: string
+      description:
+        type: string
+      appliesToReports:
+        type: boolean
+        description: Whether the template can be used for reports and for alerts.
+      appliesToAlerts:
+        type: boolean
+      defaultForReports:
+        type: boolean
+        description: Whether rill.yaml sets the template as the default for reports (`reports.notify.template`) or alerts (`alerts.notify.template`).
+      defaultForAlerts:
+        type: boolean
+      sender:
+        $ref: '#/definitions/v1NotificationTemplateSender'
+      brand:
+        $ref: '#/definitions/v1NotificationTemplateBrand'
+      report:
+        $ref: '#/definitions/v1NotificationTemplateCopy'
+        description: Copy for report and alert notifications. Empty fields fall back to Rill's standard copy.
+      alert:
+        $ref: '#/definitions/v1NotificationTemplateCopy'
+      slack:
+        $ref: '#/definitions/v1NotificationTemplateSlack'
+      allowMessage:
+        type: boolean
+        description: Whether people who schedule a report or alert with the template can add a message.
+    description: |-
+      NotificationTemplateSpec is parsed from a file with `type: notification_template`.
+      It sets the brand, copy and sender of report and alert notifications.
+      Copy fields are Go templates that are resolved for each recipient when a notification is sent.
+  v1NotificationTemplateState:
+    type: object
+    properties:
+      validSpec:
+        $ref: '#/definitions/v1NotificationTemplateSpec'
+        description: |-
+          The last spec that passed validation.
+          Notifications use it, so a template that has errors after an edit keeps sending with its last valid version.
   v1Notifier:
     type: object
     properties:
@@ -8393,6 +8996,29 @@ definitions:
   v1RenameFileResponse:
     type: object
     title: Response message for RuntimeService.RenameFile
+  v1RenderNotificationTemplateResponse:
+    type: object
+    properties:
+      fromName:
+        type: string
+        description: Sender name of the email; empty for Rill's default.
+      replyTo:
+        type: string
+        description: Address that replies go to; empty for the sender.
+      subject:
+        type: string
+      html:
+        type: string
+        description: HTML of the email. Embedded images are inlined as data URLs.
+      text:
+        type: string
+        description: Plain-text version of the email; empty for Rill's standard emails.
+      warnings:
+        type: array
+        items:
+          type: string
+        description: Guideline problems of the template, and problems rendering it.
+    title: Response message for RuntimeService.RenderNotificationTemplate
   v1Report:
     type: object
     properties:
@@ -8411,6 +9037,12 @@ definitions:
         type: array
         items:
           type: string
+      deliveries:
+        type: array
+        items:
+          type: object
+          $ref: '#/definitions/v1NotificationDelivery'
+        description: Result of sending the report through each of its channels.
       reportTime:
         type: string
         format: date-time
@@ -8457,6 +9089,12 @@ definitions:
         items:
           type: object
           $ref: '#/definitions/v1Notifier'
+      notifyTemplate:
+        type: string
+        description: Name of the notification template for the report's notifications, from `notify.template` or the rill.yaml default for reports.
+      notifyMessage:
+        type: string
+        description: Note from the person who scheduled the report, shown in its notifications.
       annotations:
         type: object
         additionalProperties:
@@ -8511,7 +9149,7 @@ definitions:
         items:
           type: string
         description: |-
-          Paths of the canvas elements hidden from the caller, such as "rows.1", "rows.0.items.1" or "rows.3.tabs.0".
+          Paths of the canvas elements hidden from the caller, such as "rows.1", "rows.0.items.1", "rows.3.tabs.0" or "rows.2.rows.1".
           The paths follow the canvas YAML. Only set when include_hidden is true.
   v1ResolveComponentResponse:
     type: object
@@ -8586,6 +9224,8 @@ definitions:
         $ref: '#/definitions/v1ConnectorV2'
       skill:
         $ref: '#/definitions/v1Skill'
+      notificationTemplate:
+        $ref: '#/definitions/v1NotificationTemplate'
   v1ResourceEvent:
     type: string
     enum:
@@ -8787,6 +9427,50 @@ definitions:
       resource:
         $ref: '#/definitions/v1ResourceName'
         description: this rules resolves to rules that provides access to whatever is needed to access this resource.
+  v1SendTestEmailResponse:
+    type: object
+    properties:
+      accepted:
+        type: boolean
+        description: Whether the SMTP server accepted the test email.
+      host:
+        type: string
+        description: Host of the SMTP server.
+      latencyMs:
+        type: string
+        format: int64
+        description: Time the SMTP server took to accept or reject the email.
+      failedStep:
+        type: string
+        description: |-
+          Step of the SMTP conversation that failed: "connect", "tls", "auth", "sender", "recipient" or "data".
+          Empty if the email was accepted, or if sending failed before connecting.
+      errorMessage:
+        type: string
+        description: Why the email wasn't accepted, including the server's answer if it gave one.
+      fromDomain:
+        type: string
+        description: Domain of the connector's From address, which the DMARC check is for.
+      dmarcDomain:
+        type: string
+        description: 'Domain the DMARC record was found for: the From domain, or its organizational domain if the From domain has none.'
+      dmarcRecord:
+        type: string
+        description: The DMARC record. Empty if there's none.
+      dmarcPolicy:
+        type: string
+        description: 'Policy for emails that fail DMARC: "none", "quarantine" or "reject". Empty if there''s no record.'
+      dmarcErrorMessage:
+        type: string
+        description: Error looking up the DMARC record. Empty if the lookup succeeded or found no record.
+    title: Response message for RuntimeService.SendTestEmail
+  v1SendTestNotificationResponse:
+    type: object
+    properties:
+      toEmail:
+        type: string
+        description: Address the test was sent to.
+    title: Response message for RuntimeService.SendTestNotification
   v1ShareConversationResponse:
     type: object
     title: Response message for RuntimeService.ShareConversation
@@ -9008,6 +9692,21 @@ definitions:
         $ref: '#/definitions/v1ThemeSpec'
       state:
         $ref: '#/definitions/v1ThemeState'
+  v1ThemeChrome:
+    type: object
+    properties:
+      borderWidthPx:
+        type: integer
+        format: int64
+        description: Width in pixels of the borders of the chrome. Unset means the default width.
+      fontSizePx:
+        type: integer
+        format: int64
+        description: Font size in pixels of the chrome's labels. Unset means each label's default size.
+      fontWeight:
+        type: integer
+        format: int64
+        description: Font weight of the chrome's labels. Unset means each label's default weight.
   v1ThemeColors:
     type: object
     properties:
@@ -9019,6 +9718,38 @@ definitions:
         type: object
         additionalProperties:
           type: string
+  v1ThemeFont:
+    type: object
+    properties:
+      family:
+        type: string
+        description: A single CSS font family name, or a generic family such as "system-ui".
+      files:
+        type: array
+        items:
+          type: object
+          $ref: '#/definitions/v1ThemeFontFile'
+        description: |-
+          Font files that provide the family.
+          If empty, the family must already be available in the viewer's browser.
+  v1ThemeFontFile:
+    type: object
+    properties:
+      path:
+        type: string
+        description: Path of the font file relative to the project root. It is inside one of the project's public paths.
+      weightMin:
+        type: integer
+        format: int64
+        description: |-
+          Lowest and highest font weight the file provides, in the range 1 to 1000.
+          They are equal for a static font and differ for a variable font.
+      weightMax:
+        type: integer
+        format: int64
+      italic:
+        type: boolean
+        description: Whether the file provides the italic style instead of the normal style.
   v1ThemeSpec:
     type: object
     properties:
@@ -9034,6 +9765,12 @@ definitions:
         $ref: '#/definitions/v1ThemeColors'
       dark:
         $ref: '#/definitions/v1ThemeColors'
+      font:
+        $ref: '#/definitions/v1ThemeFont'
+        description: Font for the text of the themed dashboard. Unset means Rill's default font.
+      chrome:
+        $ref: '#/definitions/v1ThemeChrome'
+        description: 'Border and font tokens for the dashboard''s chrome: navigation bar, filter bar, pills and AI panel.'
   v1ThemeState:
     type: object
   v1TimeGrain:
