@@ -14,7 +14,7 @@ Shared foundation, used by import and export:
 - `ossie.go`: the spec version and well-known dialect and vendor tokens.
 - `model.go`: the typed model (`Model`, `Dataset`, `Field`, `Metric`, `Relationship`, `Expression`, `AIContext`, extensions and extended metadata).
   The YAML and JSON tags use the spec's property names, so a `0.3.0.dev0` document decodes into `Model` and encodes back unchanged.
-- `schema.go` and `schema/`: the JSON schema vendored from apache/ossie (with its notice) and `Validate`, which checks a document against it.
+- `schema.go` and `schema/`: the JSON schemas vendored from apache/ossie (with their notices) and `Validate`, which checks a document against the schema of `SpecVersion`. `Write` checks `0.1.1` documents against theirs.
 - `issues.go`: `Issue`, the finding type every Ossie feature reports through, with its codes, severities, actions and path helpers.
 
 Import (`rill import ossie`):

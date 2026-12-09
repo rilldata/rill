@@ -2,6 +2,7 @@ package ossie
 
 import (
 	"bytes"
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -418,6 +419,11 @@ func dialectList(exprs []DialectExpression, rewritten map[string]string) []Diale
 	}
 	return res
 }
+
+// v011SchemaJSON is the JSON schema of Version011 documents, vendored as described in schema/README.md.
+//
+//go:embed schema/ossie-schema-0.1.1.json
+var v011SchemaJSON string
 
 // v011Schema is the compiled v011SchemaJSON.
 var v011Schema = sync.OnceValues(func() (*jsonschema.Schema, error) {
