@@ -12313,6 +12313,8 @@ func (m *AnalystAgentContext) validate(all bool) error {
 		}
 	}
 
+	// no validation rules for DisableCharts
+
 	if len(errors) > 0 {
 		return AnalystAgentContextMultiError(errors)
 	}
@@ -15277,6 +15279,8 @@ func (m *CompleteRequest) validate(all bool) error {
 
 	// no validation rules for ConversationId
 
+	// no validation rules for UserAgent
+
 	// no validation rules for Prompt
 
 	if m.GetAgent() != "" {
@@ -15677,6 +15681,8 @@ func (m *CompleteStreamingRequest) validate(all bool) error {
 	}
 
 	// no validation rules for ConversationId
+
+	// no validation rules for UserAgent
 
 	// no validation rules for Prompt
 

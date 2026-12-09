@@ -5573,6 +5573,14 @@ export class AnalystAgentContext extends Message$1<AnalystAgentContext> {
    */
   timeEnd?: Timestamp;
 
+  /**
+   * If true, the agent answers without creating charts.
+   * Clients that can't render charts (e.g. a chat app) set it so answers stand on their own with text and tables.
+   *
+   * @generated from field: bool disable_charts = 13;
+   */
+  disableCharts = false;
+
   constructor(data?: PartialMessage<AnalystAgentContext>) {
     super();
     proto3.util.initPartial(data, this);
@@ -5590,6 +5598,7 @@ export class AnalystAgentContext extends Message$1<AnalystAgentContext> {
     { no: 12, name: "where_per_metrics_view", kind: "map", K: 9 /* ScalarType.STRING */, V: {kind: "message", T: Expression} },
     { no: 8, name: "time_start", kind: "message", T: Timestamp },
     { no: 9, name: "time_end", kind: "message", T: Timestamp },
+    { no: 13, name: "disable_charts", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): AnalystAgentContext {
@@ -6757,6 +6766,15 @@ export class CompleteRequest extends Message$1<CompleteRequest> {
   conversationId = "";
 
   /**
+   * Optional user agent of the client, recorded on the conversation when it is created (e.g. "rill/slack").
+   * It must start with "rill/" followed by lowercase letters, digits, ".", "_", "-" or "/".
+   * If empty, the conversation is recorded as a conversation in Rill's own UI ("rill/<runtime version>").
+   *
+   * @generated from field: string user_agent = 18;
+   */
+  userAgent = "";
+
+  /**
    * The prompt to complete.
    *
    * @generated from field: string prompt = 3;
@@ -6838,6 +6856,7 @@ export class CompleteRequest extends Message$1<CompleteRequest> {
   static readonly fields: FieldList = proto3.util.newFieldList(() => [
     { no: 1, name: "instance_id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 2, name: "conversation_id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 18, name: "user_agent", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 3, name: "prompt", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 10, name: "agent", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 11, name: "analyst_agent_context", kind: "message", T: AnalystAgentContext },
@@ -6932,6 +6951,15 @@ export class CompleteStreamingRequest extends Message$1<CompleteStreamingRequest
   conversationId = "";
 
   /**
+   * Optional user agent of the client, recorded on the conversation when it is created (e.g. "rill/slack").
+   * It must start with "rill/" followed by lowercase letters, digits, ".", "_", "-" or "/".
+   * If empty, the conversation is recorded as a conversation in Rill's own UI ("rill/<runtime version>").
+   *
+   * @generated from field: string user_agent = 18;
+   */
+  userAgent = "";
+
+  /**
    * The prompt to complete.
    *
    * @generated from field: string prompt = 3;
@@ -7013,6 +7041,7 @@ export class CompleteStreamingRequest extends Message$1<CompleteStreamingRequest
   static readonly fields: FieldList = proto3.util.newFieldList(() => [
     { no: 1, name: "instance_id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 2, name: "conversation_id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 18, name: "user_agent", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 3, name: "prompt", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 10, name: "agent", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 11, name: "analyst_agent_context", kind: "message", T: AnalystAgentContext },

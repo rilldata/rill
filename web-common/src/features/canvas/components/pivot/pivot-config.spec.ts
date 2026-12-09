@@ -1,9 +1,16 @@
+import { PIVOT_ROW_HEADER_KEY } from "@rilldata/web-common/features/dashboards/pivot/pivot-constants";
+import { createPivotBaseQueryPlan } from "@rilldata/web-common/features/dashboards/pivot/pivot-query-plan";
+import {
+  fromTableSorting,
+  toTableSorting,
+} from "@rilldata/web-common/features/dashboards/pivot/pivot-sorting";
 import type { PivotState } from "@rilldata/web-common/features/dashboards/pivot/types";
 import type { TimeAndFilterStore } from "@rilldata/web-common/features/dashboards/time-controls/time-control-store";
 import { get, readable, writable } from "svelte/store";
 import { describe, expect, it, onTestFinished } from "vitest";
 import type { CanvasEntity } from "../../stores/canvas-entity";
 import type { PivotSpec, TableSpec } from "./";
+import { sortingFromSpec, sortingToSpec } from "./field-config";
 import { createPivotConfig } from "./util";
 
 const METRICS_VIEW = "mv1";
@@ -116,5 +123,46 @@ describe("createPivotConfig", () => {
     expect(onRows.measureNames).toEqual(["total"]);
     expect(onRows.rowDimensionNames).toEqual(["country"]);
     expect(onRows.colDimensionNames).toEqual(["city"]);
+  });
+
+  it("sorts a measures_on: rows pivot by the row dimension its YAML names", () => {
+    const spec: PivotSpec = {
+      metrics_view: METRICS_VIEW,
+      measures: ["total"],
+      row_dimensions: ["country"],
+      col_dimensions: ["city"],
+      measures_on: "rows",
+      sort_by: "country",
+      sort_dir: "asc",
+    };
+    const { pivotState, config } = createComponent("sorted rows", spec);
+    // Seeded from the YAML as CanvasPivotDisplay seeds it
+    pivotState.update((state) => ({
+      ...state,
+      sorting: sortingFromSpec(spec, (name) => name === "total"),
+    }));
+
+    const pivotConfig = get(config);
+    expect(
+      createPivotBaseQueryPlan(pivotConfig, { city: ["Paris"] }).sortPivotBy,
+    ).toEqual([{ desc: false, name: "country" }]);
+    // The row header shows the sort, and a click on it writes the row
+    // dimension back to the YAML
+    expect(toTableSorting(pivotConfig.pivot.sorting, pivotConfig)).toEqual([
+      { id: PIVOT_ROW_HEADER_KEY, desc: false },
+    ]);
+    expect(
+      sortingToSpec(
+        fromTableSorting(
+          [{ id: PIVOT_ROW_HEADER_KEY, desc: true }],
+          pivotConfig,
+        ),
+        spec,
+      ),
+    ).toEqual({
+      sort_by: "country",
+      sort_dir: "desc",
+      sort_comparison: undefined,
+    });
   });
 });

@@ -1,4 +1,4 @@
-import { getExploreStateFromYAMLConfig } from "@rilldata/web-common/features/dashboards/stores/get-explore-state-from-yaml-config";
+import { getExploreUrlParamsFromYAMLConfig } from "@rilldata/web-common/features/dashboards/url-state/get-explore-url-params-from-yaml-config";
 import {
   AD_BIDS_BID_PRICE_MEASURE,
   AD_BIDS_DOMAIN_DIMENSION,
@@ -14,13 +14,10 @@ import {
   createInExpression,
   createSubQueryExpression,
 } from "@rilldata/web-common/features/dashboards/stores/filter-utils";
-import { convertPartialExploreStateToUrlParams } from "@rilldata/web-common/features/dashboards/url-state/convert-partial-explore-state-to-url-params";
 import {
   dropFilterFieldsOutsideExplore,
   getDefaultExplorePreset,
 } from "@rilldata/web-common/features/dashboards/url-state/getDefaultExplorePreset";
-import { ExploreStateURLParams } from "@rilldata/web-common/features/dashboards/url-state/url-params";
-import { DashboardState_ActivePage } from "@rilldata/web-common/proto/gen/rill/ui/v1/dashboard_pb";
 import {
   V1ExploreComparisonMode,
   V1Operation,
@@ -43,9 +40,9 @@ const StaleExploreSpec: V1ExploreSpec = {
   ],
 };
 
-describe("getExploreStateFromYAMLConfig", () => {
+describe("getExploreUrlParamsFromYAMLConfig", () => {
   it("drops the defaults the metrics view no longer defines", () => {
-    const exploreState = getExploreStateFromYAMLConfig(
+    const urlParams = getExploreUrlParamsFromYAMLConfig(
       AD_BIDS_METRICS_INIT_WITH_TIME,
       {
         ...StaleExploreSpec,
@@ -63,22 +60,20 @@ describe("getExploreStateFromYAMLConfig", () => {
       AD_BIDS_TIME_RANGE_SUMMARY.timeRangeSummary,
     );
 
-    expect(exploreState).toEqual({
-      activePage: DashboardState_ActivePage.DEFAULT,
+    expect(Object.fromEntries(urlParams)).toEqual({
+      view: "explore",
       // Falls back to the first dimension that still exists.
-      selectedComparisonDimension: AD_BIDS_PUBLISHER_DIMENSION,
-      visibleMeasures: [AD_BIDS_BID_PRICE_MEASURE],
-      allMeasuresVisible: false,
-      visibleDimensions: [AD_BIDS_DOMAIN_DIMENSION],
-      allDimensionsVisible: false,
+      compare_dim: AD_BIDS_PUBLISHER_DIMENSION,
+      measures: AD_BIDS_BID_PRICE_MEASURE,
+      dims: AD_BIDS_DOMAIN_DIMENSION,
       // Fall back to the first visible measure.
-      leaderboardSortByMeasureName: AD_BIDS_BID_PRICE_MEASURE,
-      leaderboardMeasureNames: [AD_BIDS_BID_PRICE_MEASURE],
+      sort_by: AD_BIDS_BID_PRICE_MEASURE,
+      leaderboard_measures: AD_BIDS_BID_PRICE_MEASURE,
     });
   });
 
   it("leaves fields unset when no default field exists any more", () => {
-    const exploreState = getExploreStateFromYAMLConfig(
+    const urlParams = getExploreUrlParamsFromYAMLConfig(
       AD_BIDS_METRICS_INIT_WITH_TIME,
       {
         ...StaleExploreSpec,
@@ -93,9 +88,7 @@ describe("getExploreStateFromYAMLConfig", () => {
     );
 
     // The cascading merge fills these from the next source.
-    expect(exploreState).toEqual({
-      activePage: DashboardState_ActivePage.DEFAULT,
-    });
+    expect(Object.fromEntries(urlParams)).toEqual({ view: "explore" });
   });
 
   it("applies the default filter in the shape the filter chips write", () => {
@@ -124,50 +117,40 @@ describe("getExploreStateFromYAMLConfig", () => {
     const exploreSpec = { ...StaleExploreSpec, defaultPreset: { where } };
     const specBefore = structuredClone(exploreSpec);
 
-    const exploreState = getExploreStateFromYAMLConfig(
+    const urlParams = getExploreUrlParamsFromYAMLConfig(
       AD_BIDS_METRICS_INIT_WITH_TIME,
       exploreSpec,
       AD_BIDS_TIME_RANGE_SUMMARY.timeRangeSummary,
     );
 
-    expect(exploreState).toEqual({
-      activePage: DashboardState_ActivePage.DEFAULT,
-      // The condition on the dimension the metrics view dropped is gone.
-      whereFilter: createAndExpression([
-        createInExpression(AD_BIDS_PUBLISHER_DIMENSION, ["Contoso"]),
-        createInExpression(AD_BIDS_DOMAIN_DIMENSION, [
-          "contoso.com",
-          "fabrikam.com",
-        ]),
-      ]),
-      dimensionsWithInlistFilter: [],
-      dimensionThresholdFilters: [],
+    // The condition on the dimension the metrics view dropped is gone.
+    // Without a home bookmark, the Home button goes to this url, which carries the filter.
+    expect(Object.fromEntries(urlParams)).toEqual({
+      view: "explore",
+      f: "publisher IN ('Contoso') AND domain IN ('contoso.com','fabrikam.com')",
     });
-    // Without a home bookmark, the Home button goes to the url of this state, which carries the filter.
-    expect(
-      convertPartialExploreStateToUrlParams(
-        exploreSpec,
-        AD_BIDS_METRICS_INIT_WITH_TIME,
-        exploreState,
-        undefined,
-      ).get(ExploreStateURLParams.Filters),
-    ).toEqual(
-      "publisher IN ('Contoso') AND domain IN ('contoso.com','fabrikam.com')",
-    );
-    // The default preset, which a home bookmark's url is parsed on top of, holds the same shape.
+    // The default preset, which a home bookmark's url is parsed on top of, holds the shape the filter chips write.
     expect(
       getDefaultExplorePreset(
         exploreSpec,
         AD_BIDS_METRICS_INIT_WITH_TIME,
         AD_BIDS_TIME_RANGE_SUMMARY.timeRangeSummary,
       ).where,
-    ).toEqual(exploreState.whereFilter);
+    ).toEqual(
+      createAndExpression([
+        createInExpression(AD_BIDS_PUBLISHER_DIMENSION, ["Contoso"]),
+        createInExpression(AD_BIDS_DOMAIN_DIMENSION, [
+          "contoso.com",
+          "fabrikam.com",
+        ]),
+      ]),
+    );
     // The spec is shared through the query cache, so it must not be edited.
     expect(exploreSpec).toEqual(specBefore);
   });
 
   it("leaves the filter unset when no condition of the default filter is left", () => {
-    const exploreState = getExploreStateFromYAMLConfig(
+    const urlParams = getExploreUrlParamsFromYAMLConfig(
       AD_BIDS_METRICS_INIT_WITH_TIME,
       {
         ...StaleExploreSpec,
@@ -183,9 +166,7 @@ describe("getExploreStateFromYAMLConfig", () => {
     );
 
     // The cascading merge fills the filter from the next source.
-    expect(exploreState).toEqual({
-      activePage: DashboardState_ActivePage.DEFAULT,
-    });
+    expect(Object.fromEntries(urlParams)).toEqual({ view: "explore" });
   });
 });
 

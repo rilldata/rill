@@ -102,7 +102,7 @@
       {:else}
         <Button {...props} {label} {disabled} type="toolbar">
           <Export size="15px" />
-          Export
+          <span class="export-label">Export</span>
           <CaretDownIcon
             className="transition-transform {open && '-rotate-180'}"
             size="10px"

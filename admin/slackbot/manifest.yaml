@@ -1,0 +1,51 @@
+# Manifest of the Rill app for Slack.
+# To create the app, open https://api.slack.com/apps, choose "Create New App" and "From an app manifest",
+# and paste this file with https://admin.example.com replaced by the admin service's external URL.
+# Keep the bot scopes in sync with slackbot.Scopes; TestManifest checks it.
+display_information:
+  name: Rill
+  description: Ask questions about your Rill data, answered with your own access.
+  background_color: "#1f2937"
+features:
+  app_home:
+    home_tab_enabled: false
+    messages_tab_enabled: true
+    messages_tab_read_only_enabled: false
+  bot_user:
+    display_name: Rill
+    always_online: true
+  slash_commands:
+    - command: /rill
+      url: https://admin.example.com/slack/commands
+      description: Connect a channel to a Rill project, choose your project, or get help
+      usage_hint: "help | status | use <project> | connect <project> [explore] | disconnect"
+      should_escape: false
+oauth_config:
+  redirect_urls:
+    - https://admin.example.com/slack/oauth/callback
+  scopes:
+    bot:
+      # Receive the messages that mention the app in channels it was added to
+      - app_mentions:read
+      # Post answers, and update them while they are written
+      - chat:write
+      # Provide the /rill command
+      - commands
+      # Receive the direct messages people send the app, and read one back to answer it after the person connected their Rill account
+      - im:history
+      # Show the Slack name of the person connecting their Rill account, so they can check it's theirs
+      - users:read
+settings:
+  event_subscriptions:
+    request_url: https://admin.example.com/slack/events
+    bot_events:
+      - app_mention
+      - message.im
+      - app_uninstalled
+      - tokens_revoked
+  interactivity:
+    is_enabled: true
+    request_url: https://admin.example.com/slack/interactions
+  org_deploy_enabled: false
+  socket_mode_enabled: false
+  token_rotation_enabled: false

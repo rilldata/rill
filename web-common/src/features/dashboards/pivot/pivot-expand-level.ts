@@ -1,6 +1,6 @@
 /**
  * Row expansion in a nested pivot is a rule plus exceptions.
- * The expand level opens loaded rows down to that depth,
+ * The expand level opens loaded rows down to that depth, at most MAX_EXPAND_LEVELS row dimensions,
  * and `expanded` holds the rows toggled by hand against it:
  * true opens a row the level leaves closed, false closes one it opens.
  *
@@ -24,8 +24,20 @@ import type { PivotDataRow, PivotState } from "./types";
 
 export const DEFAULT_EXPAND_LEVEL_ROW_LIMIT = 5;
 export const EXPAND_LEVEL_ROW_BUDGET = 2000;
+// The row dimensions the level opens at most, the outermost included;
+// deeper ones open by hand.
+export const MAX_EXPAND_LEVELS = 10;
 
 type PivotExpansion = Pick<PivotState, "expanded" | "expandLevel" | "rowLimit">;
+
+/**
+ * The deepest level for `rowDimensionCount` row dimensions:
+ * rows of the last row dimension have nothing to expand into,
+ * and the level opens at most MAX_EXPAND_LEVELS row dimensions.
+ */
+export function getDeepestExpandLevel(rowDimensionCount: number): number {
+  return Math.max(Math.min(rowDimensionCount, MAX_EXPAND_LEVELS) - 1, 0);
+}
 
 /**
  * The number of children a row the expand level opens lists,
@@ -55,7 +67,8 @@ export function isExpandedByLevel(
   return (
     pivot.expanded !== true &&
     pivot.expanded[key] === undefined &&
-    expandKeyDepth(key) <= (pivot.expandLevel ?? 0)
+    expandKeyDepth(key) <=
+      Math.min(pivot.expandLevel ?? 0, MAX_EXPAND_LEVELS - 1)
   );
 }
 
@@ -103,10 +116,9 @@ export function getRowExpansion(
   const keys: string[] = [];
   const levelKeys = new Set<string>();
   let closedByBudget = false;
-  // Rows of the last row dimension have nothing to expand into.
   const level = Math.min(
     pivot.expandLevel ?? 0,
-    Math.max(rowDimensionNames.length - 1, 0),
+    getDeepestExpandLevel(rowDimensionNames.length),
   );
   let remaining = budget;
 

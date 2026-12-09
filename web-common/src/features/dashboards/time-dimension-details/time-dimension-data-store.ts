@@ -3,7 +3,6 @@ import { exploreExactSurface } from "@rilldata/web-common/features/dashboards/ex
 import { createSparkline } from "@rilldata/web-common/components/data-graphic/marks/sparkline";
 import { useSelectedValuesForCompareDimension } from "@rilldata/web-common/features/dashboards/state-managers/selectors/dimension-filters";
 import type { StateManagers } from "@rilldata/web-common/features/dashboards/state-managers/state-managers";
-import { useTimeControlStore } from "@rilldata/web-common/features/dashboards/time-controls/time-control-store";
 import {
   getDimensionValueTimeSeries,
   type DimensionDataItem,
@@ -386,7 +385,7 @@ export function createTimeDimensionDataStore(
     [
       ctx.dashboardStore,
       ctx.validSpecStore,
-      useTimeControlStore(ctx),
+      ctx.timeFilterManager.getTimeControlStore(),
       useTimeSeriesDataStore(ctx),
       useDimensionTableData(ctx),
       useSelectedValuesForCompareDimension(ctx),
@@ -403,7 +402,8 @@ export function createTimeDimensionDataStore(
       if (
         !validSpec.data ||
         !timeControls.ready ||
-        timeControls?.isFetching ||
+        // Without a time dimension there is no range to wait for.
+        (timeControls.hasTimeSeries !== false && !timeControls.interval) ||
         timeSeries?.isFetching ||
         !selectedValues.data
       )
@@ -425,8 +425,7 @@ export function createTimeDimensionDataStore(
       const comparisonTotal = sanitizeMeasure(
         timeSeries?.comparisonTotal?.[measureName],
       );
-      const isAllTime =
-        timeControls?.selectedTimeRange?.name === TimeRangePreset.ALL_TIME;
+      const isAllTime = timeControls.timeRange === TimeRangePreset.ALL_TIME;
 
       const measure =
         validSpec.data?.metricsView?.measures?.find(
@@ -454,14 +453,14 @@ export function createTimeDimensionDataStore(
           pinIndex,
         );
       } else {
-        comparing = timeControls.showTimeComparison ? "time" : "none";
-        const currentRange = timeControls?.selectedTimeRange?.name;
+        comparing = timeControls.showComparison ? "time" : "none";
+        const currentRange = timeControls.timeRange;
 
         let currentLabel: string = m.time_custom_range_title();
         if (currentRange && currentRange in DEFAULT_TIME_RANGES)
           currentLabel = DEFAULT_TIME_RANGES[currentRange].label;
 
-        const comparisonRange = timeControls?.selectedComparisonTimeRange?.name;
+        const comparisonRange = timeControls.comparisonTimeRange;
         let comparisonLabel: string = m.time_custom_range_title();
 
         if (comparisonRange && comparisonRange in TIME_COMPARISON)
