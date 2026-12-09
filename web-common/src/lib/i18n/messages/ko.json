@@ -1131,6 +1131,7 @@
   "dashboard_expand_all": "전체 펼치기",
   "dashboard_expand_to": "펼칠 수준",
   "dashboard_expand_needs_row_dimension": "행을 펼치거나 제한하려면 행 차원을 추가하세요",
+  "dashboard_expand_nothing": "펼칠 항목 없음",
   "dashboard_columns": "열",
   "dashboard_comparison_column_aria": "비교 열",
   "dashboard_comparison_select_tooltip": "대시보드에 대한 비교 항목 선택",

@@ -1131,6 +1131,7 @@
   "dashboard_expand_all": "Expand all",
   "dashboard_expand_to": "Expand to level",
   "dashboard_expand_needs_row_dimension": "Add a row dimension to expand or limit the rows",
+  "dashboard_expand_nothing": "Nothing to expand",
   "dashboard_columns": "Columns",
   "dashboard_comparison_column_aria": "Comparison column",
   "dashboard_comparison_select_tooltip": "Select a comparison for the dashboard",

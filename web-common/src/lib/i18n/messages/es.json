@@ -1131,6 +1131,7 @@
   "dashboard_expand_all": "Expandir todo",
   "dashboard_expand_to": "Expandir hasta el nivel",
   "dashboard_expand_needs_row_dimension": "Agrega una dimensión de fila para expandir o limitar las filas",
+  "dashboard_expand_nothing": "Nada que expandir",
   "dashboard_columns": "Columnas",
   "dashboard_comparison_column_aria": "Columna de comparación",
   "dashboard_comparison_select_tooltip": "Selecciona una comparación para el dashboard",

@@ -139,7 +139,8 @@
 
   <DropdownMenu.Content align="end" class="w-80">
     <!-- Links for the two ends, level 0 and the deepest level, then the rows each level lists.
-         Each link stays available while rows toggled by hand or "Show more" differ from it. -->
+         Each link stays available while rows toggled by hand or "Show more" differ from it.
+         With one row dimension there is no level to open, so a note takes their place. -->
     <div class="flex items-center gap-x-4 px-2 py-0.5">
       {#if deepest > 0}
         <DropdownMenuPrimitive.Item
@@ -156,6 +157,10 @@
         >
           {m.dashboard_expand_all()}
         </DropdownMenuPrimitive.Item>
+      {:else}
+        <span class="text-xs text-fg-muted">
+          {m.dashboard_expand_nothing()}
+        </span>
       {/if}
       <!-- A submenu drawn as a select, so the menu's arrow keys reach it. -->
       <DropdownMenu.Sub bind:open={limitOpen}>
