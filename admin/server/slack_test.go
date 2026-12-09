@@ -172,9 +172,10 @@ func TestSlackApp(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, viewer.ID, link.UserID)
 
-		// The user is told in Slack, and asked to send their question again.
+		// The user is told in the thread with the link, and asked to send their question again.
 		posts := fix.Slack.Calls("chat.postMessage")
 		require.Len(t, posts, 1)
+		require.Equal(t, question.TS, posts[0].Args.Get("thread_ts"))
 		require.Contains(t, posts[0].Args.Get("text"), "You're connected to Rill as "+viewer.Email)
 		require.Contains(t, posts[0].Args.Get("text"), "Ask me your question again")
 	})

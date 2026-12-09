@@ -10,7 +10,7 @@ import (
 	"go.uber.org/zap"
 )
 
-// ConnectUser connects the Slack user of a link to a Rill user, and confirms it in Slack, where the user then asks their question again.
+// ConnectUser connects the Slack user of a link to a Rill user, and confirms it in the Slack thread with the link, where the user then asks their question again.
 // The caller must have checked that the Rill user signed in and confirmed the connection.
 func (b *Bot) ConnectUser(ctx context.Context, req *LinkRequest, user *database.User) error {
 	inst, err := b.admin.DB.FindSlackInstallation(ctx, req.InstallationID)
@@ -36,11 +36,11 @@ func (b *Bot) ConnectUser(ctx context.Context, req *LinkRequest, user *database.
 	api := b.client(inst.BotToken)
 	if req.ChannelType != "im" {
 		text := fmt.Sprintf("You're connected to Rill as %s. Mention me again with your question.", escapeMrkdwn(user.Email))
-		_, err := api.PostEphemeralContext(ctx, req.ChannelID, req.SlackUserID, slack.MsgOptionText(text, false))
+		_, err := api.PostEphemeralContext(ctx, req.ChannelID, req.SlackUserID, append([]slack.MsgOption{slack.MsgOptionText(text, false)}, ephemeralThreadOption(req.ThreadTS)...)...)
 		return err
 	}
 	text := fmt.Sprintf("You're connected to Rill as %s. Ask me your question again.", escapeMrkdwn(user.Email))
-	_, _, err = api.PostMessageContext(ctx, req.ChannelID, slack.MsgOptionText(text, false))
+	_, _, err = api.PostMessageContext(ctx, req.ChannelID, slack.MsgOptionText(text, false), slack.MsgOptionTS(req.ThreadTS))
 	return err
 }
 

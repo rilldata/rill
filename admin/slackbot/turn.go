@@ -402,11 +402,17 @@ func (t *turn) chooseProject(ctx context.Context, org *database.Organization, us
 
 // promptConnect asks the user to connect their Rill account, with a link that only they see.
 func (t *turn) promptConnect(ctx context.Context, org *database.Organization) error {
+	// The connection is confirmed in the thread this prompt is posted in (see notice).
+	threadTS := t.threadTS
+	if t.inChannel() {
+		threadTS = t.msg.ThreadTS
+	}
 	linkURL, err := t.bot.LinkURL(&LinkRequest{
 		InstallationID: t.inst.ID,
 		SlackUserID:    t.msg.UserID,
 		ChannelID:      t.msg.ChannelID,
 		ChannelType:    t.msg.ChannelType,
+		ThreadTS:       threadTS,
 	})
 	if err != nil {
 		return err
