@@ -14,8 +14,9 @@ Each metrics view becomes one dataset of the document.
 Settings that Ossie cannot express are kept in a versioned RILL extension, and security policies are never exported.
 Every export is validated against the Ossie schema of the requested version.
 
+The document goes to stdout as YAML, or to the file set with -o, as JSON if its name ends in .json.
 The command reports what it could not map exactly and exits with an error if anything is reported as an error.
-Use --strict to treat warnings as errors, and --report to save the full report as JSON.
+Use --strict to fail on any warning, and --format json to print the full report as JSON on stdout, which requires -o.
 
 
 ```
@@ -30,6 +31,9 @@ rill export ossie [<project>] [flags]
 
   # Export one metrics view of a locally running project as Ossie 0.1.1, for Snowflake
   rill export ossie --local --metrics-view orders --ossie-version 0.1.1 -o orders.ossie.yaml
+
+  # Export as JSON and keep the full report
+  rill export ossie --local -o sales.ossie.json --format json > ossie-report.json
 ```
 
 ### Flags
@@ -41,11 +45,10 @@ rill export ossie [<project>] [flags]
       --name string            Name of the semantic model (default: the metrics view's name when --metrics-view names one, the project's name otherwise)
       --org string             Organization Name
       --ossie-version string   Ossie version of the document: 0.3.0.dev0 or 0.1.1 (default "0.3.0.dev0")
-  -o, --output string          File to write the document to, as JSON if it ends in .json (default: YAML on stdout)
+  -o, --output string          File to write the document to, as JSON if it ends in .json and as YAML otherwise (default: stdout, as YAML)
       --path string            Project directory (default ".")
       --project string         Project name
-      --report string          File to write the full issue report to, as JSON
-      --strict                 Treat warnings as errors, including settings that only the RILL extension can carry
+      --strict                 Fail on any warning
 ```
 
 ### Global flags

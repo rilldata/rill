@@ -24,11 +24,11 @@ rill export ossie --local
 # Two metrics views of a Rill Cloud project, to a file
 rill export ossie my-project --metrics-view orders --metrics-view returns -o sales.ossie.yaml
 
-# Ossie 0.1.1 as JSON, with the full report
-rill export ossie --local --ossie-version 0.1.1 -o sales.ossie.json --report report.json
+# Ossie 0.1.1 as JSON, with the full report on stdout
+rill export ossie --local --ossie-version 0.1.1 -o sales.ossie.json --format json > report.json
 ```
 
-The command prints warnings and errors to stderr, and exits with an error if anything is reported as an error. The document is written either way, so you can inspect it. Use `--strict` to make warnings errors as well, for example in CI to catch settings that only Rill understands.
+The document goes to stdout as YAML, or to the file you pass with `-o`, as JSON if its name ends in `.json` and as YAML otherwise. The command prints warnings and errors to stderr, and exits with an error if anything is reported as an error. The document is written either way, so you can inspect it. Use `--strict` to fail on any warning, for example in CI to catch settings that only Rill understands.
 
 Without `--metrics-view`, the command exports every valid metrics view you can access and leaves out metrics views with errors, reporting each one. By default the semantic model takes the metrics view's name when you export one metrics view, and the project's name otherwise; set it with `--name`.
 
@@ -123,7 +123,7 @@ The action is `kept`, `approximated`, `lost` or `refused`. Codes you may see:
 | `METRICS_VIEW_INVALID` | A metrics view with errors, or whose table cannot be looked up, left out of an export of all metrics views |
 | `SCHEMA_VIOLATION` | The document does not conform to the Ossie schema |
 
-`--report <file>` saves every issue as JSON. It shares the `document`, `ossie_version`, `issues`, `summary` and `failed` fields with `rill import ossie --format json`.
+`--format json` prints every issue as JSON on stdout instead, so it requires `-o` for the document. The report shares the `document`, `ossie_version`, `issues`, `summary` and `failed` fields with `rill import ossie --format json`.
 
 ```json
 {

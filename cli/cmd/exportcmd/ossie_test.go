@@ -27,13 +27,19 @@ func TestOssieErrorsGoToStderr(t *testing.T) {
 		name string
 		args []string
 		err  string
+		// noLocal is set when the case expects no local project: the command targets one when it runs.
+		noLocal bool
 	}{
-		{"no project", nil, "set --project to target a Rill Cloud project, or use --local to target a locally running Rill project"},
-		{"extra arguments", []string{"sales", "returns"}, "accepts at most one project, received 2 arguments"},
-		{"report replaces the document", []string{"sales", "-o", filepath.Join(dir, "doc.json"), "--report", filepath.Join(dir, "sub", "..", "doc.json")}, "--report would overwrite the document; write the report to another file"},
+		{"no project", nil, "set --project to target a Rill Cloud project, or use --local to target a locally running Rill project", true},
+		{"extra arguments", []string{"sales", "returns"}, "accepts at most one project, received 2 arguments", false},
+		{"report and document on stdout", []string{"sales", "--format", "json"}, "--format json requires -o, because it prints the report on stdout", false},
+		{"unsupported format", []string{"sales", "-o", filepath.Join(dir, "doc.json"), "--format", "csv"}, "--format csv is not supported; use human or json", false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			if c.noLocal && cmdutil.IsLocalRillRunning(t.Context()) {
+				t.Skip("a local Rill project is running on port 9009")
+			}
 			stdout.Reset()
 			ch, err := cmdutil.NewHelper(version.Version{}, t.TempDir())
 			require.NoError(t, err)
