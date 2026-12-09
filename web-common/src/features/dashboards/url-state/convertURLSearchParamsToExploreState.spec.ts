@@ -42,6 +42,7 @@ import {
   type PivotState,
   type PivotTableMode,
 } from "@rilldata/web-common/features/dashboards/pivot/types";
+import { TIME_GRAIN } from "@rilldata/web-common/lib/time/config";
 import { V1TimeGrain } from "@rilldata/web-common/runtime-client";
 
 // The filter manager validates the filter param against the metrics view specs, so an invalid
@@ -93,7 +94,6 @@ function pivotStateWith(
     showTotalsColumn: true,
     showTotalsRow: true,
     totalsRowPosition: "top",
-    timeColumnOrder: "asc",
     tableMode,
   };
 }
@@ -362,7 +362,6 @@ Unexpected " ".`,
         showTotalsColumn: true,
         showTotalsRow: true,
         totalsRowPosition: "top",
-        timeColumnOrder: "asc",
         tableMode: "nest",
         rowLimit: undefined,
         measureFormatting: undefined,
@@ -399,7 +398,104 @@ Unexpected " ".`,
         showTotalsColumn: true,
         showTotalsRow: true,
         totalsRowPosition: "top",
-        timeColumnOrder: "asc",
+        tableMode: "nest",
+        rowLimit: undefined,
+        measureFormatting: undefined,
+      },
+    },
+  },
+  {
+    title: "Pivot time pills with their own order",
+    url: "http://localhost/explore/AdBids_explore?view=pivot&rows=publisher&cols=time.month:desc,time.day:asc,domain:desc,time.week:latest,impressions&table_mode=nest",
+    // Only a time entry carries an order, and only a known one.
+    errors: [
+      `Selected pivot columns: "domain:desc,time.week:latest" are not valid.`,
+    ],
+    entity: {
+      activePage: DashboardState_ActivePage.PIVOT,
+      pivot: {
+        rows: [
+          {
+            id: "publisher",
+            title: "publisher",
+            type: PivotChipType.Dimension,
+          },
+        ],
+        columns: [
+          {
+            id: V1TimeGrain.TIME_GRAIN_MONTH,
+            title: TIME_GRAIN.TIME_GRAIN_MONTH.label,
+            type: PivotChipType.Time,
+            timeOrder: "desc",
+          },
+          {
+            id: V1TimeGrain.TIME_GRAIN_DAY,
+            title: TIME_GRAIN.TIME_GRAIN_DAY.label,
+            type: PivotChipType.Time,
+          },
+          {
+            id: "impressions",
+            title: "impressions",
+            type: PivotChipType.Measure,
+          },
+        ],
+        sorting: [],
+        expanded: {},
+        columnPage: 1,
+        rowPage: 1,
+        enableComparison: true,
+        activeCell: null,
+        showTotalsColumn: true,
+        showTotalsRow: true,
+        totalsRowPosition: "top",
+        tableMode: "nest",
+        rowLimit: undefined,
+        measureFormatting: undefined,
+      },
+    },
+  },
+  {
+    title: "Legacy pivot time column order overrides the order of each pill",
+    url: "http://localhost/explore/AdBids_explore?view=pivot&rows=publisher&cols=time.month,time.day:asc,impressions&table_mode=nest&time_column_order=desc",
+    errors: [],
+    entity: {
+      activePage: DashboardState_ActivePage.PIVOT,
+      pivot: {
+        rows: [
+          {
+            id: "publisher",
+            title: "publisher",
+            type: PivotChipType.Dimension,
+          },
+        ],
+        columns: [
+          {
+            id: V1TimeGrain.TIME_GRAIN_MONTH,
+            title: TIME_GRAIN.TIME_GRAIN_MONTH.label,
+            type: PivotChipType.Time,
+            timeOrder: "desc",
+          },
+          {
+            id: V1TimeGrain.TIME_GRAIN_DAY,
+            title: TIME_GRAIN.TIME_GRAIN_DAY.label,
+            type: PivotChipType.Time,
+            timeOrder: "desc",
+          },
+          {
+            id: "impressions",
+            title: "impressions",
+            type: PivotChipType.Measure,
+          },
+        ],
+        sorting: [],
+        expanded: {},
+        columnPage: 1,
+        rowPage: 1,
+        enableComparison: true,
+        activeCell: null,
+        showTotalsColumn: true,
+        showTotalsRow: true,
+        totalsRowPosition: "top",
         tableMode: "nest",
         rowLimit: undefined,
         measureFormatting: undefined,

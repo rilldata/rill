@@ -34,6 +34,8 @@ export enum ExploreStateURLParams {
   PivotShowTotalsColumn = "show_totals_column",
   PivotShowTotalsRow = "show_totals_row",
   PivotTotalsRowPosition = "totals_row_position",
+  // Legacy, read only: orders every time pill in the columns. Each pill now
+  // carries its order in `cols`, e.g. `time.month:desc`.
   PivotTimeColumnOrder = "time_column_order",
   PivotFormatting = "format",
   EphemeralMeasures = "adhoc_m",

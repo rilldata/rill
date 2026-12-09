@@ -68,6 +68,7 @@ import {
   prepareNestedPivotData,
 } from "./pivot-table-transformations";
 import {
+  getColumnTimeOrders,
   getErrorFromResponses,
   getErrorState,
   getFilterForPivotTable,
@@ -212,9 +213,9 @@ function createColumnAxesStage(
   const measureBody = config.measureNames.map((m) => ({ name: m }));
 
   // Query one value past the limit, so a dimension with exactly the limit
-  // of values is not taken for a capped one. Time columns follow the
-  // pivot's time column order, so newest first also keeps the newest values
-  // when a time dimension has more than the limit.
+  // of values is not taken for a capped one. Time columns follow their pill's
+  // order, so newest first also keeps the newest values when a time
+  // dimension has more than the limit.
   const columnAxesQuery = getAxisForDimensions(
     ctx,
     config,
@@ -226,7 +227,7 @@ function createColumnAxesStage(
     (COLUMN_DIMENSION_VALUES_LIMIT + 1).toString(),
     "0",
     false,
-    config.pivot.timeColumnOrder,
+    getColumnTimeOrders(config),
   );
 
   return derivedSwitch(columnAxesQuery, (columnAxesResult) => {

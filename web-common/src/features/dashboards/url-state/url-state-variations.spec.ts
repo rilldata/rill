@@ -558,13 +558,13 @@ const TestCases: {
     legacyNotSupported: true,
   },
   {
-    title: "Pivot with time columns newest first",
+    title: "Pivot with a time pill in the columns newest first",
     mutations: [
       AD_BIDS_OPEN_PIVOT_WITH_ALL_FIELDS,
       AD_BIDS_PIVOT_TIME_COLUMNS_NEWEST_FIRST,
     ],
     expectedSearch:
-      "view=pivot&rows=publisher%2Ctime.hour&cols=domain%2Ctime.day%2Cimpressions&sort_by=&table_mode=nest&time_column_order=desc",
+      "view=pivot&rows=publisher%2Ctime.hour&cols=domain%2Ctime.day%3Adesc%2Cimpressions&sort_by=&table_mode=nest",
   },
   {
     title: "Pivot with valid row limit in preset",

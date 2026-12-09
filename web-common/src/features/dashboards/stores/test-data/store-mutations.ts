@@ -485,7 +485,11 @@ export const AD_BIDS_PIVOT_TOTALS_ROW_AT_BOTTOM: TestDashboardMutation = () =>
 
 export const AD_BIDS_PIVOT_TIME_COLUMNS_NEWEST_FIRST: TestDashboardMutation =
   () =>
-    metricsExplorerStore.setPivotTimeColumnOrder(AD_BIDS_EXPLORE_NAME, "desc");
+    metricsExplorerStore.setPivotTimeChipOrder(
+      AD_BIDS_EXPLORE_NAME,
+      V1TimeGrain.TIME_GRAIN_DAY,
+      "desc",
+    );
 
 // Flattens a pivot with the day as its row, as the toolbar does, which gives
 // the columns domain, day, impressions

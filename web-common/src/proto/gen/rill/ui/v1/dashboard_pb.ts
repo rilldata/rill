@@ -275,7 +275,8 @@ export class DashboardState extends Message<DashboardState> {
   pivotTotalsRowPosition?: DashboardState_PivotTotalsRowPosition;
 
   /**
-   * Order of the time values pivoted into columns (oldest first by default, or newest first).
+   * Deprecated: use PivotElement.time_order.
+   * Kept for reading older state, where it orders every time pill in the columns.
    *
    * @generated from field: optional rill.ui.v1.DashboardState.PivotTimeColumnOrder pivot_time_column_order = 47;
    */
@@ -792,6 +793,13 @@ export class PivotElement extends Message<PivotElement> {
     case: "pivotMeasure";
   } | { case: undefined; value?: undefined } = { case: undefined };
 
+  /**
+   * Order of a time dimension's values pivoted into the columns (oldest first by default, or newest first).
+   *
+   * @generated from field: optional rill.ui.v1.DashboardState.PivotTimeColumnOrder time_order = 4;
+   */
+  timeOrder?: DashboardState_PivotTimeColumnOrder;
+
   constructor(data?: PartialMessage<PivotElement>) {
     super();
     proto3.util.initPartial(data, this);
@@ -803,6 +811,7 @@ export class PivotElement extends Message<PivotElement> {
     { no: 1, name: "pivot_time_dimension", kind: "enum", T: proto3.getEnumType(TimeGrain), oneof: "element" },
     { no: 2, name: "pivot_dimension", kind: "scalar", T: 9 /* ScalarType.STRING */, oneof: "element" },
     { no: 3, name: "pivot_measure", kind: "scalar", T: 9 /* ScalarType.STRING */, oneof: "element" },
+    { no: 4, name: "time_order", kind: "enum", T: proto3.getEnumType(DashboardState_PivotTimeColumnOrder), opt: true },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): PivotElement {

@@ -23,7 +23,10 @@ import {
   type PivotDashboardContext,
   type PivotDataStoreConfig,
   type PivotState,
+  type PivotTimeColumnOrder,
+  PIVOT_TIME_COLUMN_ORDERS,
 } from "@rilldata/web-common/features/dashboards/pivot/types";
+import { withTimeOrder } from "@rilldata/web-common/features/dashboards/pivot/time-pill-utils";
 import { createAndExpression } from "@rilldata/web-common/features/dashboards/stores/filter-utils";
 import type { TimeAndFilterStore } from "@rilldata/web-common/features/dashboards/time-controls/time-control-store";
 import { queryClient } from "@rilldata/web-common/lib/svelte-query/globalQueryClient";
@@ -408,13 +411,23 @@ export function pivotChipsFromSpec(
     spec.adhoc_measures,
   );
   const measuresOnRows = spec.measures_on === "rows";
+  const timeOrder = PIVOT_TIME_COLUMN_ORDERS.includes(
+    spec.time_column_order as PivotTimeColumnOrder,
+  )
+    ? spec.time_column_order
+    : undefined;
   return {
     rows: [
       ...tableFieldMapper(fieldNames(spec.row_dimensions), metricsViewSpec),
       ...(measuresOnRows ? measureChips : []),
     ],
     columns: [
-      ...tableFieldMapper(fieldNames(spec.col_dimensions), metricsViewSpec),
+      ...tableFieldMapper(fieldNames(spec.col_dimensions), metricsViewSpec).map(
+        (chip) =>
+          chip.type === PivotChipType.Time
+            ? withTimeOrder(chip, timeOrder)
+            : chip,
+      ),
       ...(measuresOnRows ? [] : measureChips),
     ],
   };

@@ -365,7 +365,14 @@ function convertProtoPivotFieldsToUrlParams(dashboard: DashboardState) {
     dashboard.pivotColumnAllDimensions.length
   ) {
     rows = dashboard.pivotRowAllDimensions.map(mapAllDimension);
-    cols = dashboard.pivotColumnAllDimensions.map(mapAllDimension);
+    cols = dashboard.pivotColumnAllDimensions.map((dimension) => {
+      const entry = mapAllDimension(dimension);
+      return entry &&
+        dimension.element.case === "pivotTimeDimension" &&
+        dimension.timeOrder === DashboardState_PivotTimeColumnOrder.DESC
+        ? `${entry}:desc`
+        : entry;
+    });
   } else {
     // backwards compatibility for state
     rows = [
@@ -424,6 +431,7 @@ function convertProtoPivotFieldsToUrlParams(dashboard: DashboardState) {
   ) {
     urlParams.set(ExploreStateURLParams.PivotTotalsRowPosition, "bottom");
   }
+  // Legacy: overrides the order on each pill, as the url parser applies it.
   if (
     dashboard.pivotTimeColumnOrder === DashboardState_PivotTimeColumnOrder.DESC
   ) {

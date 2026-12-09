@@ -214,8 +214,12 @@
           metricsExplorerStore.setPivotColumns($exploreName, columns)}
         setMeasuresOnRows={(onRows) =>
           metricsExplorerStore.setPivotMeasuresOnRows($exploreName, onRows)}
-        setTimeColumnOrder={(order) =>
-          metricsExplorerStore.setPivotTimeColumnOrder($exploreName, order)}
+        setTimeChipOrder={(chipId, order) =>
+          metricsExplorerStore.setPivotTimeChipOrder(
+            $exploreName,
+            chipId,
+            order,
+          )}
         setMeasureFormatting={(measureName, fmt) =>
           metricsExplorerStore.setPivotMeasureFormatting(
             $exploreName,

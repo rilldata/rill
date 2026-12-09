@@ -413,6 +413,15 @@ function toPivotUrlParams(partialExploreState: Partial<ExploreState>) {
       return ToURLParamTimeDimensionMap[data.id] as string | undefined;
     return data.id;
   };
+  // Only time pills in the columns of a nested table use their order.
+  const ordersTimeColumns = partialExploreState.pivot.tableMode !== "flat";
+  const mapPivotColumnEntry = (data: PivotChipData): string | undefined => {
+    const entry = mapPivotEntry(data);
+    if (entry && ordersTimeColumns && data.timeOrder === "desc") {
+      return `${entry}:desc`;
+    }
+    return entry;
+  };
 
   const rows = partialExploreState.pivot.rows
     .map(mapPivotEntry)
@@ -421,7 +430,7 @@ function toPivotUrlParams(partialExploreState: Partial<ExploreState>) {
   searchParams.set(ExploreStateURLParams.PivotRows, rowsParams);
 
   const cols = partialExploreState.pivot.columns
-    .map(mapPivotEntry)
+    .map(mapPivotColumnEntry)
     .filter((entry) => !!entry);
   const colsParams = cols.join(",");
 
@@ -470,11 +479,6 @@ function toPivotUrlParams(partialExploreState: Partial<ExploreState>) {
   // "top" is the default, so only "bottom" needs to be in the URL.
   if (partialExploreState.pivot.totalsRowPosition === "bottom") {
     searchParams.set(ExploreStateURLParams.PivotTotalsRowPosition, "bottom");
-  }
-
-  // Oldest first is the default, so only newest first needs to be in the URL.
-  if (partialExploreState.pivot.timeColumnOrder === "desc") {
-    searchParams.set(ExploreStateURLParams.PivotTimeColumnOrder, "desc");
   }
 
   // Always set so clearing formatting removes it from the URL; cleanUrlParams

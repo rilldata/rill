@@ -26,6 +26,7 @@ import {
   DashboardState_LeaderboardSortDirection,
   DashboardState_LeaderboardSortType,
   DashboardState_PivotTableMode,
+  DashboardState_PivotTimeColumnOrder,
   DashboardState_PivotTotalsRowPosition,
 } from "@rilldata/web-common/proto/gen/rill/ui/v1/dashboard_pb";
 import { V1Operation } from "@rilldata/web-common/runtime-client";
@@ -245,6 +246,48 @@ const TestCases: {
       table_mode: "nest",
       show_totals_row: "false",
       totals_row_position: "bottom",
+      compare_dim: "",
+    },
+  },
+  {
+    title: "pivot with time pill orders",
+    state: {
+      activePage: DashboardState_ActivePage.PIVOT,
+      pivotRowAllDimensions: [
+        {
+          element: {
+            case: "pivotDimension",
+            value: AD_BIDS_PUBLISHER_DIMENSION,
+          },
+        },
+      ],
+      pivotColumnAllDimensions: [
+        {
+          element: {
+            case: "pivotTimeDimension",
+            value: TimeGrain.TIME_GRAIN_MONTH,
+          },
+          timeOrder: DashboardState_PivotTimeColumnOrder.DESC,
+        },
+        {
+          element: {
+            case: "pivotTimeDimension",
+            value: TimeGrain.TIME_GRAIN_DAY,
+          },
+          timeOrder: DashboardState_PivotTimeColumnOrder.ASC,
+        },
+      ],
+      pivotColumnMeasures: [AD_BIDS_IMPRESSIONS_MEASURE],
+      pivotTableMode: DashboardState_PivotTableMode.NEST,
+      // Legacy: carried over, so the url parser applies it to every pill.
+      pivotTimeColumnOrder: DashboardState_PivotTimeColumnOrder.DESC,
+    },
+    expected: {
+      view: "pivot",
+      rows: AD_BIDS_PUBLISHER_DIMENSION,
+      cols: `time.month:desc,time.day,${AD_BIDS_IMPRESSIONS_MEASURE}`,
+      table_mode: "nest",
+      time_column_order: "desc",
       compare_dim: "",
     },
   },

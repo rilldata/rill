@@ -3,10 +3,6 @@
     conditionalFormatSpecToMeasureFormatting,
     type PivotCanvasComponent,
   } from "@rilldata/web-common/features/canvas/components/pivot";
-  import {
-    PIVOT_TIME_COLUMN_ORDERS,
-    type PivotTimeColumnOrder,
-  } from "@rilldata/web-common/features/dashboards/pivot/types";
   import ComponentHeader from "../../ComponentHeader.svelte";
   import CanvasPivotRenderer from "./CanvasPivotRenderer.svelte";
   import { fieldNames, sortingFromSpec } from "./field-config";
@@ -172,11 +168,6 @@
         showTotalsColumn: spec.hide_totals_col !== true,
         showTotalsRow: spec.hide_totals_row !== true,
         totalsRowPosition: spec.totals_row_position ?? "top",
-        timeColumnOrder: PIVOT_TIME_COLUMN_ORDERS.includes(
-          spec.time_column_order as PivotTimeColumnOrder,
-        )
-          ? spec.time_column_order
-          : "asc",
         measureFormatting,
         rowLimit: normalizeRowLimit(spec.row_limit),
         outermostRowLimit: undefined,
