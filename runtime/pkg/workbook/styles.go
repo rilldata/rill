@@ -230,7 +230,7 @@ func columnFormat(col *runtimev1.WorkbookColumn) string {
 
 // cellFormat returns the number format of a cell in the given row of a data sheet (its totals row comes after the last one):
 // the column's format or, for a number column without one, the row's.
-func cellFormat(ds *runtimev1.WorkbookDataSheet, col *runtimev1.WorkbookColumn, row int) string {
+func cellFormat(ds *dataSheet, col *runtimev1.WorkbookColumn, row int) string {
 	format := columnFormat(col)
 	if format == "" && col.Type == runtimev1.WorkbookColumnType_WORKBOOK_COLUMN_TYPE_NUMBER && row < len(ds.RowNumberFormats) {
 		return ds.RowNumberFormats[row]

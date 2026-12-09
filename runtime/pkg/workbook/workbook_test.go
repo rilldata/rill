@@ -19,6 +19,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/xuri/excelize/v2"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
@@ -36,6 +37,20 @@ func row(t *testing.T, values ...any) *structpb.ListValue {
 	lv, err := structpb.NewList(values)
 	require.NoError(t, err)
 	return lv
+}
+
+// newRequest returns req as Write receives it: its data sheets as Unmarshal decodes them from the body the browser sends,
+// and the rest as it is, so requests past Unmarshal's caps on the rest still reach Write's budgets.
+func newRequest(t *testing.T, req *runtimev1.CanvasWorkbookExportRequest) *Request {
+	t.Helper()
+	body, err := protojson.Marshal(&runtimev1.CanvasWorkbookExportRequest{DataSheets: req.DataSheets})
+	require.NoError(t, err)
+	wb, err := Unmarshal(body)
+	require.NoError(t, err)
+	rest := proto.Clone(req).(*runtimev1.CanvasWorkbookExportRequest)
+	rest.DataSheets = wb.pb.DataSheets
+	wb.pb = rest
+	return wb
 }
 
 func num(v float64) *structpb.Value {
@@ -176,7 +191,7 @@ func testRequest(t *testing.T) *runtimev1.CanvasWorkbookExportRequest {
 
 func TestWrite(t *testing.T) {
 	var buf bytes.Buffer
-	require.NoError(t, Write(t.Context(), &buf, testRequest(t)))
+	require.NoError(t, Write(t.Context(), &buf, newRequest(t, testRequest(t))))
 
 	f, err := excelize.OpenReader(bytes.NewReader(buf.Bytes()))
 	require.NoError(t, err)
@@ -378,7 +393,7 @@ func TestWrite(t *testing.T) {
 // Every row keeps the grid's height, too: Excel fits a row without one to its largest font, which would push the blocks below it down.
 func TestWriteRoundTrip(t *testing.T) {
 	var buf bytes.Buffer
-	require.NoError(t, Write(t.Context(), &buf, testRequest(t)))
+	require.NoError(t, Write(t.Context(), &buf, newRequest(t, testRequest(t))))
 	f, err := excelize.OpenReader(bytes.NewReader(buf.Bytes()))
 	require.NoError(t, err)
 	defer f.Close()
@@ -511,7 +526,7 @@ func TestWriteSupportsEveryChartType(t *testing.T) {
 				}},
 			}}
 			var buf bytes.Buffer
-			require.NoError(t, Write(t.Context(), &buf, req), "%s stacked=%v", typ, stacked)
+			require.NoError(t, Write(t.Context(), &buf, newRequest(t, req)), "%s stacked=%v", typ, stacked)
 			require.Len(t, chartParts(t, buf.Bytes()), 1)
 		}
 	}
@@ -531,7 +546,7 @@ func TestWriteChartOptions(t *testing.T) {
 		}},
 	}}
 	var buf bytes.Buffer
-	require.NoError(t, Write(t.Context(), &buf, req))
+	require.NoError(t, Write(t.Context(), &buf, newRequest(t, req)))
 	charts := chartParts(t, buf.Bytes())
 	require.Len(t, charts, 1)
 	require.Contains(t, charts[0], `<orientation val="maxMin">`)
@@ -550,7 +565,7 @@ func TestWriteTablePreviewLayout(t *testing.T) {
 		Content: &runtimev1.WorkbookBlock_Table{Table: &runtimev1.WorkbookTableBlock{DataSheetIds: []string{"lines", "trend"}}},
 	}}
 	var buf bytes.Buffer
-	require.NoError(t, Write(t.Context(), &buf, req))
+	require.NoError(t, Write(t.Context(), &buf, newRequest(t, req)))
 	f, err := excelize.OpenReader(bytes.NewReader(buf.Bytes()))
 	require.NoError(t, err)
 	defer f.Close()
@@ -627,10 +642,11 @@ func TestWriteConditionalFormatCost(t *testing.T) {
 		// 999 formats × 20,000 numbers × 2 (the data sheet and its preview), about 40 million.
 		// Scanning each column once leaves the allocations of writing the sheets, about 1.5 million.
 		req := scaledRequest(t, 10_000, conditionalformat.MaxFormats-1, 1)
+		wb := newRequest(t, req)
 		var before, after runtime.MemStats
 		runtime.ReadMemStats(&before)
 		var buf bytes.Buffer
-		require.NoError(t, Write(t.Context(), &buf, req))
+		require.NoError(t, Write(t.Context(), &buf, wb))
 		runtime.ReadMemStats(&after)
 		require.Less(t, after.Mallocs-before.Mallocs, uint64(8_000_000))
 
@@ -700,7 +716,7 @@ func TestWriteConditionalFormatCost(t *testing.T) {
 		})
 		req.DashboardSheets[1].Blocks = []*runtimev1.WorkbookBlock{table("a", 0), table("a", 200), table("a", 400), table("b", 600)}
 		var buf bytes.Buffer
-		require.NoError(t, Write(t.Context(), &buf, req))
+		require.NoError(t, Write(t.Context(), &buf, newRequest(t, req)))
 
 		// The first previews of the line items (one data bar), A and B take 501 of the 1,000 rules.
 		// A's repeats get the rest in workbook order: the text block's and the first on "Overview" fit, the last two don't.
@@ -761,7 +777,7 @@ func TestWriteConditionalFormatCost(t *testing.T) {
 			{Component: "leaderboard", Geometry: geo(0, 200, 600, 180), Content: &runtimev1.WorkbookBlock_Table{Table: &runtimev1.WorkbookTableBlock{DataSheetIds: []string{"scaled", "scaled"}}}},
 		}
 		var buf bytes.Buffer
-		require.NoError(t, Write(t.Context(), &buf, req))
+		require.NoError(t, Write(t.Context(), &buf, newRequest(t, req)))
 		overview := sheetXML(t, buf.Bytes(), "sheet2.xml")
 		require.Equal(t, 600, strings.Count(overview, "<conditionalFormatting "))
 		require.Equal(t, 2, strings.Count(overview, `tooltip="This preview leaves out its conditional formatting: the table previews of a workbook hold at most 1000 conditional formats. The data sheet has all of them."`))
@@ -827,10 +843,11 @@ func TestWriteConditionalFormatCost(t *testing.T) {
 				Content:   &runtimev1.WorkbookBlock_Table{Table: &runtimev1.WorkbookTableBlock{DataSheetIds: []string{"sparse"}}},
 			})
 		}
+		wb := newRequest(t, req)
 		var before, after runtime.MemStats
 		runtime.ReadMemStats(&before)
 		var buf bytes.Buffer
-		require.NoError(t, Write(t.Context(), &buf, req))
+		require.NoError(t, Write(t.Context(), &buf, wb))
 		runtime.ReadMemStats(&after)
 		require.Less(t, after.Mallocs-before.Mallocs, uint64(3_000_000))
 
@@ -903,7 +920,7 @@ func TestWriteConditionalFormatCost(t *testing.T) {
 		)
 		req.DashboardSheets[1].Blocks = blocks
 		var buf bytes.Buffer
-		require.NoError(t, Write(t.Context(), &buf, req))
+		require.NoError(t, Write(t.Context(), &buf, newRequest(t, req)))
 		overview := sheetXML(t, buf.Bytes(), "sheet2.xml")
 
 		f, err := excelize.OpenReader(bytes.NewReader(buf.Bytes()))
@@ -1002,7 +1019,7 @@ func TestWriteConditionalFormatCost(t *testing.T) {
 		}
 		req.DashboardSheets[1].Blocks = []*runtimev1.WorkbookBlock{table("a", 0), table("a", 200), table("b", 200)}
 		var buf bytes.Buffer
-		require.NoError(t, Write(t.Context(), &buf, req))
+		require.NoError(t, Write(t.Context(), &buf, newRequest(t, req)))
 		overview := sheetXML(t, buf.Bytes(), "sheet2.xml")
 		require.Equal(t, 600, strings.Count(overview, "<conditionalFormatting "))
 
@@ -1064,7 +1081,7 @@ func TestWriteTotalsAndRowFormats(t *testing.T) {
 		Content: &runtimev1.WorkbookBlock_Table{Table: &runtimev1.WorkbookTableBlock{DataSheetIds: []string{"lines"}}},
 	}}
 	var buf bytes.Buffer
-	require.NoError(t, Write(t.Context(), &buf, req))
+	require.NoError(t, Write(t.Context(), &buf, newRequest(t, req)))
 	f, err := excelize.OpenReader(bytes.NewReader(buf.Bytes()))
 	require.NoError(t, err)
 	defer f.Close()
@@ -1155,7 +1172,7 @@ func TestWritePreviewTotalsLastAndTextColumns(t *testing.T) {
 		},
 	}
 	var buf bytes.Buffer
-	require.NoError(t, Write(t.Context(), &buf, req))
+	require.NoError(t, Write(t.Context(), &buf, newRequest(t, req)))
 	f, err := excelize.OpenReader(bytes.NewReader(buf.Bytes()))
 	require.NoError(t, err)
 	defer f.Close()
@@ -1209,7 +1226,7 @@ func TestWriteScatterMarkers(t *testing.T) {
 		}},
 	}}
 	var buf bytes.Buffer
-	require.NoError(t, Write(t.Context(), &buf, req))
+	require.NoError(t, Write(t.Context(), &buf, newRequest(t, req)))
 	charts := chartParts(t, buf.Bytes())
 	require.Len(t, charts, 1)
 	marker := charts[0][strings.Index(charts[0], "<marker>"):strings.Index(charts[0], "</marker>")]
@@ -1226,7 +1243,7 @@ func TestWriteNarrowBlocks(t *testing.T) {
 	note.Geometry = geo(0, 220, 600, 60)
 	req.DashboardSheets[0].Blocks = []*runtimev1.WorkbookBlock{kpi, note}
 	var buf bytes.Buffer
-	require.NoError(t, Write(t.Context(), &buf, req))
+	require.NoError(t, Write(t.Context(), &buf, newRequest(t, req)))
 	f, err := excelize.OpenReader(bytes.NewReader(buf.Bytes()))
 	require.NoError(t, err)
 	defer f.Close()
@@ -1263,7 +1280,7 @@ func TestWriteBlocksOverEachOther(t *testing.T) {
 	table.Geometry = geo(200, 540, 800, 160)
 	req.DashboardSheets[0].Blocks = []*runtimev1.WorkbookBlock{note, table}
 	var buf bytes.Buffer
-	require.NoError(t, Write(t.Context(), &buf, req))
+	require.NoError(t, Write(t.Context(), &buf, newRequest(t, req)))
 	f, err := excelize.OpenReader(bytes.NewReader(buf.Bytes()))
 	require.NoError(t, err)
 	defer f.Close()
@@ -1365,7 +1382,7 @@ func TestWriteTextParts(t *testing.T) {
 		},
 	}
 	var buf bytes.Buffer
-	require.NoError(t, Write(t.Context(), &buf, req))
+	require.NoError(t, Write(t.Context(), &buf, newRequest(t, req)))
 	f, err := excelize.OpenReader(bytes.NewReader(buf.Bytes()))
 	require.NoError(t, err)
 	defer f.Close()
@@ -1484,7 +1501,7 @@ func TestWriteLongCanvas(t *testing.T) {
 	}
 	req.DashboardSheets[0].Blocks = blocks
 	var buf bytes.Buffer
-	require.NoError(t, Write(t.Context(), &buf, req))
+	require.NoError(t, Write(t.Context(), &buf, newRequest(t, req)))
 	f, err := excelize.OpenReader(bytes.NewReader(buf.Bytes()))
 	require.NoError(t, err)
 	defer f.Close()
@@ -1653,12 +1670,19 @@ func TestValidate(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			req := testRequest(t)
 			tc.mutate(req)
-			err := Write(t.Context(), io.Discard, req)
+			err := Write(t.Context(), io.Discard, newRequest(t, req))
 			require.Error(t, err)
 			require.True(t, IsValidationError(err), "expected a validation error, got %v", err)
 			require.Contains(t, err.Error(), tc.want)
 		})
 	}
+
+	t.Run("a request not decoded by Unmarshal", func(t *testing.T) {
+		// Outside the package, the only other Request is an empty one: a programming error, not the client's.
+		err := Write(t.Context(), io.Discard, &Request{})
+		require.EqualError(t, err, "workbook: the request wasn't decoded by Unmarshal")
+		require.False(t, IsValidationError(err))
+	})
 }
 
 func TestCompactNumberFormat(t *testing.T) {
@@ -1890,8 +1914,9 @@ func TestWriteBudget(t *testing.T) {
 			if tc.mutate != nil {
 				tc.mutate(req)
 			}
+			wb := newRequest(t, req)
 			var err error
-			alloc := allocated(func() { err = Write(t.Context(), io.Discard, req) })
+			alloc := allocated(func() { err = Write(t.Context(), io.Discard, wb) })
 			if tc.want == "" {
 				require.NoError(t, err)
 			} else {
@@ -1921,8 +1946,9 @@ func TestWriteDataSheetAllocation(t *testing.T) {
 	}
 	req := testRequest(t)
 	req.DataSheets = append(req.DataSheets, ds)
+	wb := newRequest(t, req)
 	var err error
-	alloc := allocated(func() { err = Write(t.Context(), io.Discard, req) })
+	alloc := allocated(func() { err = Write(t.Context(), io.Discard, wb) })
 	require.NoError(t, err)
 	t.Logf("allocated %.1f MB", float64(alloc)/(1<<20))
 	// Measured 156 MB; selecting the first sheet once the data sheets were written allocated 770 MB.
@@ -1943,7 +1969,7 @@ func TestWriteManyMerges(t *testing.T) {
 		Content: &runtimev1.WorkbookBlock_Kpi{Kpi: &runtimev1.WorkbookKpiBlock{Values: values}},
 	}}
 	var buf bytes.Buffer
-	require.NoError(t, Write(t.Context(), &buf, req))
+	require.NoError(t, Write(t.Context(), &buf, newRequest(t, req)))
 	f, err := excelize.OpenReader(bytes.NewReader(buf.Bytes()))
 	require.NoError(t, err)
 	defer f.Close()
@@ -1973,7 +1999,7 @@ func TestWriteManySparklines(t *testing.T) {
 		Content: &runtimev1.WorkbookBlock_Kpi{Kpi: &runtimev1.WorkbookKpiBlock{TrendDataSheetId: "kpis-trend", Values: values}},
 	}}
 	var buf bytes.Buffer
-	require.NoError(t, Write(t.Context(), &buf, req))
+	require.NoError(t, Write(t.Context(), &buf, newRequest(t, req)))
 	sheet := sheetXML(t, buf.Bytes(), "sheet1.xml")
 	require.Equal(t, 250, strings.Count(sheet, "<x14:sparkline>"))
 	require.Equal(t, 1, strings.Count(sheet, "<x14:sparklineGroup "))
@@ -1995,7 +2021,7 @@ func TestWriteNumberFormatBudget(t *testing.T) {
 	req := testRequest(t)
 	req.DataSheets = append(req.DataSheets, ds)
 	var buf bytes.Buffer
-	require.NoError(t, Write(t.Context(), &buf, req))
+	require.NoError(t, Write(t.Context(), &buf, newRequest(t, req)))
 	f, err := excelize.OpenReader(bytes.NewReader(buf.Bytes()))
 	require.NoError(t, err)
 	defer f.Close()
@@ -2025,18 +2051,18 @@ func TestWriteContext(t *testing.T) {
 	t.Run("done before Write starts", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
-		err := Write(ctx, io.Discard, testRequest(t))
+		err := Write(ctx, io.Discard, newRequest(t, testRequest(t)))
 		require.ErrorIs(t, err, context.Canceled)
 	})
 
 	// A first run records where Write checks its context; then the deadline passes at the first check of each place.
 	counter := &checkContext{Context: t.Context()}
-	require.NoError(t, Write(counter, io.Discard, testRequest(t)))
+	require.NoError(t, Write(counter, io.Discard, newRequest(t, testRequest(t))))
 	for _, place := range []string{"(*writer).writeDataSheet", "(*writer).writeDashboardSheet", "(*writer).reserve", "(*writer).streamDashboardSheet", "ctxWriter.Write"} {
 		t.Run(place, func(t *testing.T) {
 			n := slices.IndexFunc(counter.checks, func(fn string) bool { return strings.HasSuffix(fn, "workbook."+place) })
 			require.GreaterOrEqual(t, n, 0, "Write doesn't check its context in %s", place)
-			err := Write(&checkContext{Context: t.Context(), deadline: n + 1}, io.Discard, testRequest(t))
+			err := Write(&checkContext{Context: t.Context(), deadline: n + 1}, io.Discard, newRequest(t, testRequest(t)))
 			require.ErrorIs(t, err, context.DeadlineExceeded)
 		})
 	}
@@ -2059,50 +2085,132 @@ func (c *checkContext) Err() error {
 	return nil
 }
 
-// TestUnmarshal checks that Unmarshal rejects a body with more values, keys or objects than a request at the caps holds,
-// before decoding it, and that it counts only what a JSON decoder would.
+// TestUnmarshal checks that Unmarshal decodes the data rows to about their size in the body,
+// stops at the first row or cell past MaxCells, and counts what protojson decodes.
 func TestUnmarshal(t *testing.T) {
+	const mb = 1 << 20
 	list := func(open, item string, n int, close string) []byte {
-		return []byte(open + strings.TrimSuffix(strings.Repeat(item+",", n), ",") + close)
+		var b bytes.Buffer
+		b.Grow(len(open) + (len(item)+1)*n + len(close))
+		b.WriteString(open)
+		for i := range n {
+			if i > 0 {
+				b.WriteByte(',')
+			}
+			b.WriteString(item)
+		}
+		b.WriteString(close)
+		return b.Bytes()
 	}
-	cases := []struct {
-		name string
-		body []byte
-		want string
+
+	rejected := []struct {
+		name     string
+		body     []byte
+		want     string
+		maxAlloc uint64
 	}{
 		{
-			// Before Unmarshal counted, protojson decoded a body like this, of 4 MB, to about 80 MB, and one of 64 MB to about 1.4 GB.
-			name: "empty rows",
-			body: list(`{"canvas":"c","dataSheets":[{"id":"d","rows":[`, "[]", maxJSONValues/2+1, `]}]}`),
-			want: "more than 2500000 values and keys",
+			// Protojson decoded a body like this to about 80 MB, and one of 64 MB to about 1.4 GB.
+			name:     "4 MB of empty rows",
+			body:     list(`{"canvas":"c","dataSheets":[{"id":"d","rows":[`, "[]", 1_250_000, `]}]}`),
+			want:     "the data sheets hold more than 1000000 cells",
+			maxAlloc: 1 << 20,
 		},
 		{
-			// An object key becomes a map entry or a field, about as large as a value.
-			name: "object keys",
-			body: list(`{"canvas":"c","dataSheets":[{"id":"d","rows":[[{`, `"k":1`, maxJSONValues/2+1, `}]]}]}`),
-			want: "more than 2500000 values and keys",
+			name:     "64 MB of empty rows",
+			body:     list(`{"canvas":"c","dataSheets":[{"id":"d","rows":[`, "[]", 64<<20/3, `]}]}`),
+			want:     "the data sheets hold more than 1000000 cells",
+			maxAlloc: 1 << 20,
 		},
 		{
-			name: "objects",
-			body: list(`{"canvas":"c","dataSheets":[`, "{}", maxJSONObjects+1, `]}`),
-			want: "more than 100000 objects",
+			name:     "64 MB of cells",
+			body:     list(`{"canvas":"c","dataSheets":[{"id":"d","rows":[[`, "0", 32<<20, `]]}]}`),
+			want:     "the data sheets hold more than 1000000 cells",
+			maxAlloc: 1 << 20,
 		},
 		{
-			name: "a malformed body",
-			body: []byte(`{"canvas": `),
-			want: "failed to parse request",
+			name:     "row number formats",
+			body:     list(`{"canvas":"c","dataSheets":[{"id":"d","rowNumberFormats":[`, `""`, MaxCells+1, `]}]}`),
+			want:     "the data sheets have more than 1000000 row number formats",
+			maxAlloc: 1 << 20,
+		},
+		{
+			// Protojson holds each of these as a google.protobuf.Value.
+			name:     "values outside the rows",
+			body:     list(`{"canvas":"c","dashboardSheets":[{"blocks":[{"kpi":{"values":[{"value":[`, "0", maxJSONValues, `]}]}}]}]}`),
+			want:     "the request holds more than 500000 values and keys besides its data rows",
+			maxAlloc: 1 << 20,
+		},
+		{
+			name:     "data sheets that aren't objects",
+			body:     list(`{"canvas":"c","dataSheets":[`, "0", maxJSONValues+1, `]}`),
+			want:     "the request holds more than 500000 values and keys besides its data rows",
+			maxAlloc: 1 << 20,
+		},
+		{
+			// The decoder keeps the span of every rows key, and a dataRow for every totals key,
+			// so repeating them must stop at the cap rather than at the end of the body.
+			name:     "64 MB of repeated empty rows",
+			body:     list(`{"canvas":"c","dataSheets":[{"id":"d",`, `"rows":[]`, 64<<20/10, `}]}`),
+			want:     "the request holds more than 500000 values and keys besides its data rows",
+			maxAlloc: 32 * mb, // Measured 21.6 MB, against 630 MB before the decoder checked the caps at every key.
+		},
+		{
+			name:     "64 MB of repeated empty totals",
+			body:     list(`{"canvas":"c","dataSheets":[{"id":"d",`, `"totals":[]`, 64<<20/12, `}]}`),
+			want:     "the request holds more than 500000 values and keys besides its data rows",
+			maxAlloc: 32 * mb, // Measured 25.4 MB, against 590 MB.
+		},
+		{
+			name:     "objects",
+			body:     list(`{"canvas":"c","dataSheets":[`, "{}", maxJSONObjects+1, `]}`),
+			want:     "the request holds more than 100000 objects",
+			maxAlloc: 16 * mb, // Measured 10.4 MB.
+		},
+		{
+			name:     "a malformed body",
+			body:     []byte(`{"canvas": `),
+			want:     "failed to parse request",
+			maxAlloc: 1 << 20,
 		},
 	}
-	for _, tc := range cases {
+	for _, tc := range rejected {
 		t.Run(tc.name, func(t *testing.T) {
 			var err error
 			alloc := allocated(func() { _, err = Unmarshal(tc.body) })
 			require.Error(t, err)
 			require.True(t, IsValidationError(err), "expected a validation error, got %v", err)
 			require.Contains(t, err.Error(), tc.want)
-			require.Less(t, alloc, uint64(1<<20), "allocated %d bytes", alloc)
+			t.Logf("allocated %.1f MB", float64(alloc)/mb)
+			require.Less(t, alloc, tc.maxAlloc, "allocated %d bytes", alloc)
 		})
 	}
+
+	t.Run("error positions", func(t *testing.T) {
+		// Pretty-printed rows and totals keep their line breaks when they're taken out,
+		// so an error after them is reported at the line and column protojson gives.
+		body := []byte("{\n  \"dataSheets\": [{\n    \"rows\": [\n      [1, \"a\"],\n      [2, \"b\"]\n    ],\n    \"totals\": [\n      3\n    ]\n  }],\n  \"canvas\": 1\n}\n")
+		want := protojson.UnmarshalOptions{DiscardUnknown: true}.Unmarshal(body, &runtimev1.CanvasWorkbookExportRequest{})
+		require.Error(t, want)
+		require.Contains(t, want.Error(), "line 11:")
+		_, err := Unmarshal(body)
+		require.EqualError(t, err, "failed to parse request: "+want.Error())
+
+		// An error in the rows, which the decoder finds itself, is reported at the line and column protojson gives too.
+		body = []byte("{\n  \"dataSheets\": [{\n    \"rows\": [\n      [1, \"é\", x]\n    ]\n  }]\n}\n")
+		want = protojson.UnmarshalOptions{DiscardUnknown: true}.Unmarshal(body, &runtimev1.CanvasWorkbookExportRequest{})
+		require.ErrorContains(t, want, "syntax error (line 4:16)")
+		_, err = Unmarshal(body)
+		require.ErrorContains(t, err, "failed to parse request: syntax error (line 4:16)")
+
+		// Each character taken out is blanked with one space, so an error after one on the same line
+		// is reported at the column protojson gives, which counts characters.
+		body = []byte(`{"dataSheets":[{"rows":[["東京"]],"totals":["é"]}],"canvas":x}`)
+		want = protojson.UnmarshalOptions{DiscardUnknown: true}.Unmarshal(body, &runtimev1.CanvasWorkbookExportRequest{})
+		require.ErrorContains(t, want, "(line 1:")
+		_, err = Unmarshal(body)
+		require.EqualError(t, err, "failed to parse request: "+want.Error())
+	})
 
 	t.Run("strings", func(t *testing.T) {
 		// Brackets, commas and colons inside a string, with escaped quotes and backslashes, are text:
@@ -2112,22 +2220,54 @@ func TestUnmarshal(t *testing.T) {
 		require.NoError(t, err)
 		req, err := Unmarshal(body)
 		require.NoError(t, err)
-		require.Equal(t, title, req.Meta.Title)
+		require.Equal(t, title, req.Title())
 	})
 
-	t.Run("the largest request the caps allow", func(t *testing.T) {
-		// Rows of one cell take the most values per cell: the cell and its row.
-		var b strings.Builder
-		b.WriteString(`{"canvas":"c","dataSheets":[`)
-		for s := range MaxCells / MaxRowsPerSheet {
-			if s > 0 {
-				b.WriteString(",")
+	// The largest data sheets validate accepts, in rows of one cell and of ten.
+	// Protojson decoded them to about 150 MB and 100 MB.
+	largest := []struct {
+		name     string
+		columns  int
+		row      string
+		maxAlloc uint64
+	}{
+		// Measured 12.5 MB for an 11.4 MB body.
+		{name: "the largest request, in rows of one cell", columns: 1, row: "[12345.678]", maxAlloc: 19 * mb},
+		// Measured 10.6 MB for an 8.8 MB body.
+		{name: "the largest request, in rows of ten cells", columns: 10, row: `["Some dimension value",12345.678,0.123,987654,"2026-01-01T00:00:00Z",1.5,2.5,3.5,4.5,null]`, maxAlloc: 16 * mb},
+	}
+	for _, tc := range largest {
+		t.Run(tc.name, func(t *testing.T) {
+			var b bytes.Buffer
+			b.WriteString(`{"canvas":"c","dataSheets":[`)
+			sheets := 10
+			for s := range sheets {
+				if s > 0 {
+					b.WriteString(",")
+				}
+				fmt.Fprintf(&b, `{"id":"s%d","title":"Sheet %d","columns":[`, s, s)
+				for c := range tc.columns {
+					if c > 0 {
+						b.WriteString(",")
+					}
+					fmt.Fprintf(&b, `{"name":"c%d"}`, c)
+				}
+				b.WriteString(`],"rows":`)
+				b.Write(list("[", tc.row, MaxCells/sheets/tc.columns, "]"))
+				b.WriteString("}")
 			}
-			fmt.Fprintf(&b, `{"id":"s%d","title":"Sheet %d","columns":[{"name":"value","type":"WORKBOOK_COLUMN_TYPE_NUMBER"}],"rows":`, s, s)
-			b.Write(list("[", "[12345.678]", MaxRowsPerSheet, "]"))
-			b.WriteString("}")
-		}
-		b.WriteString("]}")
-		require.NoError(t, checkJSON([]byte(b.String())))
-	})
+			b.WriteString("]}")
+			size := b.Len()
+			var req *Request
+			var err error
+			alloc := allocated(func() { req, err = Unmarshal(b.Bytes()) })
+			require.NoError(t, err)
+			t.Logf("body %.1f MB, allocated %.1f MB", float64(size)/mb, float64(alloc)/mb)
+			require.Less(t, alloc, tc.maxAlloc, "allocated %d MB", alloc/mb)
+			require.Len(t, req.dataSheets, sheets)
+			last := req.dataSheets[sheets-1]
+			require.Len(t, last.Rows, MaxCells/sheets/tc.columns)
+			require.Equal(t, 12345.678, last.row(len(last.Rows)-1).cells(nil, tc.columns/10+1)[tc.columns/10].number)
+		})
+	}
 }
