@@ -75,9 +75,9 @@ func OssieCmd(ch *cmdutil.Helper) *cobra.Command {
 				}
 			}
 
-			format := ossie.FormatYAML
+			format := runtimev1.ExportMetricsViewsOssieRequest_FORMAT_YAML
 			if strings.EqualFold(filepath.Ext(output), ".json") {
-				format = ossie.FormatJSON
+				format = runtimev1.ExportMetricsViewsOssieRequest_FORMAT_JSON
 			}
 
 			if len(args) > 0 {
@@ -116,10 +116,17 @@ func OssieCmd(ch *cmdutil.Helper) *cobra.Command {
 				return fmt.Errorf("failed to write the document: %w", err)
 			}
 
+			// The API names severities and actions as the ossie package does, upper-cased and prefixed, such as SEVERITY_ERROR for "error".
 			issues := make([]ossie.Issue, len(res.Issues))
 			counts := map[ossie.Severity]int{ossie.SeverityError: 0, ossie.SeverityWarning: 0, ossie.SeverityInfo: 0}
 			for i, is := range res.Issues {
-				issues[i] = ossie.Issue{Code: ossie.Code(is.Code), Severity: ossie.Severity(is.Severity), Path: is.Path, Action: ossie.Action(is.Action), Message: is.Message}
+				issues[i] = ossie.Issue{
+					Code:     ossie.Code(is.Code),
+					Severity: ossie.Severity(strings.ToLower(strings.TrimPrefix(is.Severity.String(), "SEVERITY_"))),
+					Path:     is.Path,
+					Action:   ossie.Action(strings.ToLower(strings.TrimPrefix(is.Action.String(), "ACTION_"))),
+					Message:  is.Message,
+				}
 				counts[issues[i].Severity]++
 			}
 			if report != "" {

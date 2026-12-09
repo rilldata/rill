@@ -8866,7 +8866,16 @@ func (m *ExportMetricsViewsOssieRequest) validate(all bool) error {
 
 	// no validation rules for ModelName
 
-	// no validation rules for Format
+	if _, ok := ExportMetricsViewsOssieRequest_Format_name[int32(m.GetFormat())]; !ok {
+		err := ExportMetricsViewsOssieRequestValidationError{
+			field:  "Format",
+			reason: "value must be one of the defined enum values",
+		}
+		if !all {
+			return err
+		}
+		errors = append(errors, err)
+	}
 
 	// no validation rules for Strict
 
@@ -9089,115 +9098,6 @@ var _ interface {
 	Cause() error
 	ErrorName() string
 } = ExportMetricsViewsOssieResponseValidationError{}
-
-// Validate checks the field values on OssieIssue with the rules defined in the
-// proto definition for this message. If any rules are violated, the first
-// error encountered is returned, or nil if there are no violations.
-func (m *OssieIssue) Validate() error {
-	return m.validate(false)
-}
-
-// ValidateAll checks the field values on OssieIssue with the rules defined in
-// the proto definition for this message. If any rules are violated, the
-// result is a list of violation errors wrapped in OssieIssueMultiError, or
-// nil if none found.
-func (m *OssieIssue) ValidateAll() error {
-	return m.validate(true)
-}
-
-func (m *OssieIssue) validate(all bool) error {
-	if m == nil {
-		return nil
-	}
-
-	var errors []error
-
-	// no validation rules for Code
-
-	// no validation rules for Severity
-
-	// no validation rules for Path
-
-	// no validation rules for Action
-
-	// no validation rules for Message
-
-	if len(errors) > 0 {
-		return OssieIssueMultiError(errors)
-	}
-
-	return nil
-}
-
-// OssieIssueMultiError is an error wrapping multiple validation errors
-// returned by OssieIssue.ValidateAll() if the designated constraints aren't met.
-type OssieIssueMultiError []error
-
-// Error returns a concatenation of all the error messages it wraps.
-func (m OssieIssueMultiError) Error() string {
-	var msgs []string
-	for _, err := range m {
-		msgs = append(msgs, err.Error())
-	}
-	return strings.Join(msgs, "; ")
-}
-
-// AllErrors returns a list of validation violation errors.
-func (m OssieIssueMultiError) AllErrors() []error { return m }
-
-// OssieIssueValidationError is the validation error returned by
-// OssieIssue.Validate if the designated constraints aren't met.
-type OssieIssueValidationError struct {
-	field  string
-	reason string
-	cause  error
-	key    bool
-}
-
-// Field function returns field value.
-func (e OssieIssueValidationError) Field() string { return e.field }
-
-// Reason function returns reason value.
-func (e OssieIssueValidationError) Reason() string { return e.reason }
-
-// Cause function returns cause value.
-func (e OssieIssueValidationError) Cause() error { return e.cause }
-
-// Key function returns key value.
-func (e OssieIssueValidationError) Key() bool { return e.key }
-
-// ErrorName returns error name.
-func (e OssieIssueValidationError) ErrorName() string { return "OssieIssueValidationError" }
-
-// Error satisfies the builtin error interface
-func (e OssieIssueValidationError) Error() string {
-	cause := ""
-	if e.cause != nil {
-		cause = fmt.Sprintf(" | caused by: %v", e.cause)
-	}
-
-	key := ""
-	if e.key {
-		key = "key for "
-	}
-
-	return fmt.Sprintf(
-		"invalid %sOssieIssue.%s: %s%s",
-		key,
-		e.field,
-		e.reason,
-		cause)
-}
-
-var _ error = OssieIssueValidationError{}
-
-var _ interface {
-	Field() string
-	Reason() string
-	Key() bool
-	Cause() error
-	ErrorName() string
-} = OssieIssueValidationError{}
 
 // Validate checks the field values on GetModelPartitionsRequest with the rules
 // defined in the proto definition for this message. If any rules are
@@ -21770,6 +21670,121 @@ var _ interface {
 	Cause() error
 	ErrorName() string
 } = UIActionValidationError{}
+
+// Validate checks the field values on ExportMetricsViewsOssieResponse_Issue
+// with the rules defined in the proto definition for this message. If any
+// rules are violated, the first error encountered is returned, or nil if
+// there are no violations.
+func (m *ExportMetricsViewsOssieResponse_Issue) Validate() error {
+	return m.validate(false)
+}
+
+// ValidateAll checks the field values on ExportMetricsViewsOssieResponse_Issue
+// with the rules defined in the proto definition for this message. If any
+// rules are violated, the result is a list of violation errors wrapped in
+// ExportMetricsViewsOssieResponse_IssueMultiError, or nil if none found.
+func (m *ExportMetricsViewsOssieResponse_Issue) ValidateAll() error {
+	return m.validate(true)
+}
+
+func (m *ExportMetricsViewsOssieResponse_Issue) validate(all bool) error {
+	if m == nil {
+		return nil
+	}
+
+	var errors []error
+
+	// no validation rules for Code
+
+	// no validation rules for Severity
+
+	// no validation rules for Path
+
+	// no validation rules for Action
+
+	// no validation rules for Message
+
+	if len(errors) > 0 {
+		return ExportMetricsViewsOssieResponse_IssueMultiError(errors)
+	}
+
+	return nil
+}
+
+// ExportMetricsViewsOssieResponse_IssueMultiError is an error wrapping
+// multiple validation errors returned by
+// ExportMetricsViewsOssieResponse_Issue.ValidateAll() if the designated
+// constraints aren't met.
+type ExportMetricsViewsOssieResponse_IssueMultiError []error
+
+// Error returns a concatenation of all the error messages it wraps.
+func (m ExportMetricsViewsOssieResponse_IssueMultiError) Error() string {
+	var msgs []string
+	for _, err := range m {
+		msgs = append(msgs, err.Error())
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// AllErrors returns a list of validation violation errors.
+func (m ExportMetricsViewsOssieResponse_IssueMultiError) AllErrors() []error { return m }
+
+// ExportMetricsViewsOssieResponse_IssueValidationError is the validation error
+// returned by ExportMetricsViewsOssieResponse_Issue.Validate if the
+// designated constraints aren't met.
+type ExportMetricsViewsOssieResponse_IssueValidationError struct {
+	field  string
+	reason string
+	cause  error
+	key    bool
+}
+
+// Field function returns field value.
+func (e ExportMetricsViewsOssieResponse_IssueValidationError) Field() string { return e.field }
+
+// Reason function returns reason value.
+func (e ExportMetricsViewsOssieResponse_IssueValidationError) Reason() string { return e.reason }
+
+// Cause function returns cause value.
+func (e ExportMetricsViewsOssieResponse_IssueValidationError) Cause() error { return e.cause }
+
+// Key function returns key value.
+func (e ExportMetricsViewsOssieResponse_IssueValidationError) Key() bool { return e.key }
+
+// ErrorName returns error name.
+func (e ExportMetricsViewsOssieResponse_IssueValidationError) ErrorName() string {
+	return "ExportMetricsViewsOssieResponse_IssueValidationError"
+}
+
+// Error satisfies the builtin error interface
+func (e ExportMetricsViewsOssieResponse_IssueValidationError) Error() string {
+	cause := ""
+	if e.cause != nil {
+		cause = fmt.Sprintf(" | caused by: %v", e.cause)
+	}
+
+	key := ""
+	if e.key {
+		key = "key for "
+	}
+
+	return fmt.Sprintf(
+		"invalid %sExportMetricsViewsOssieResponse_Issue.%s: %s%s",
+		key,
+		e.field,
+		e.reason,
+		cause)
+}
+
+var _ error = ExportMetricsViewsOssieResponse_IssueValidationError{}
+
+var _ interface {
+	Field() string
+	Reason() string
+	Key() bool
+	Cause() error
+	ErrorName() string
+} = ExportMetricsViewsOssieResponse_IssueValidationError{}
 
 // Validate checks the field values on ConnectorDriver_Property with the rules
 // defined in the proto definition for this message. If any rules are

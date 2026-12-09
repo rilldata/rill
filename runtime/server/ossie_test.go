@@ -182,7 +182,7 @@ func TestExportMetricsViewsOssie(t *testing.T) {
 	})
 
 	t.Run("json", func(t *testing.T) {
-		res, err := srv.ExportMetricsViewsOssie(full, &runtimev1.ExportMetricsViewsOssieRequest{InstanceId: instanceID, MetricsViews: []string{"orders_metrics"}, Format: ossie.FormatJSON})
+		res, err := srv.ExportMetricsViewsOssie(full, &runtimev1.ExportMetricsViewsOssieRequest{InstanceId: instanceID, MetricsViews: []string{"orders_metrics"}, Format: runtimev1.ExportMetricsViewsOssieRequest_FORMAT_JSON})
 		require.NoError(t, err)
 		require.True(t, strings.HasPrefix(res.Document, "{\n"))
 		doc := ossie.Parse([]byte(res.Document), nil)
@@ -251,7 +251,7 @@ func TestExportMetricsViewsOssie(t *testing.T) {
 		require.NotNil(t, doc.Model)
 		require.Len(t, doc.Model.Datasets, 1)
 		require.Equal(t, 2, countCode(res, "METRICS_VIEW_INVALID"))
-		require.True(t, slices.ContainsFunc(res.Issues, func(is *runtimev1.OssieIssue) bool {
+		require.True(t, slices.ContainsFunc(res.Issues, func(is *runtimev1.ExportMetricsViewsOssieResponse_Issue) bool {
 			return is.Code == "METRICS_VIEW_INVALID" && is.Path == "datasets[returns_metrics]"
 		}))
 
@@ -487,7 +487,8 @@ func requireOssieGolden(t *testing.T, name string, res *runtimev1.ExportMetricsV
 	t.Helper()
 	var report strings.Builder
 	for _, is := range res.Issues {
-		fmt.Fprintf(&report, "%s %s %s %s: %s\n", is.Severity, is.Code, is.Path, is.Action, is.Message)
+		action := strings.ToLower(strings.TrimPrefix(is.Action.String(), "ACTION_"))
+		fmt.Fprintf(&report, "%s %s %s %s: %s\n", severityName(is), is.Code, is.Path, action, is.Message)
 	}
 	for path, got := range map[string]string{
 		filepath.Join("testdata", "ossie", name+".yaml"):       res.Document,
@@ -509,10 +510,11 @@ func requireNoSchemaViolations(t *testing.T, res *runtimev1.ExportMetricsViewsOs
 	require.Zero(t, countCode(res, string(ossie.CodeSchemaViolation)), res.Issues)
 }
 
+// countSeverity counts the issues of a severity, named as in the ossie package, such as "error".
 func countSeverity(res *runtimev1.ExportMetricsViewsOssieResponse, severity string) int {
 	n := 0
 	for _, is := range res.Issues {
-		if is.Severity == severity {
+		if severityName(is) == severity {
 			n++
 		}
 	}
@@ -527,4 +529,9 @@ func countCode(res *runtimev1.ExportMetricsViewsOssieResponse, code string) int 
 		}
 	}
 	return n
+}
+
+// severityName returns an issue's severity as the ossie package names it, such as "error".
+func severityName(is *runtimev1.ExportMetricsViewsOssieResponse_Issue) string {
+	return strings.ToLower(strings.TrimPrefix(is.Severity.String(), "SEVERITY_"))
 }

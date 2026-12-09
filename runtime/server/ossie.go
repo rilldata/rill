@@ -37,7 +37,7 @@ func (s *Server) ExportMetricsViewsOssie(ctx context.Context, req *runtimev1.Exp
 		attribute.String("args.instance_id", req.InstanceId),
 		attribute.StringSlice("args.metrics_views", req.MetricsViews),
 		attribute.String("args.ossie_version", req.OssieVersion),
-		attribute.String("args.format", req.Format),
+		attribute.String("args.format", req.Format.String()),
 		attribute.Bool("args.strict", req.Strict),
 	)
 
@@ -52,10 +52,13 @@ func (s *Server) ExportMetricsViewsOssie(ctx context.Context, req *runtimev1.Exp
 	default:
 		return nil, status.Errorf(codes.InvalidArgument, "unsupported Ossie version %q: supported versions are %q and %q", req.OssieVersion, ossie.SpecVersion, ossie.Version011)
 	}
+	format := ossie.FormatYAML
 	switch req.Format {
-	case "", ossie.FormatYAML, ossie.FormatJSON:
+	case runtimev1.ExportMetricsViewsOssieRequest_FORMAT_UNSPECIFIED, runtimev1.ExportMetricsViewsOssieRequest_FORMAT_YAML:
+	case runtimev1.ExportMetricsViewsOssieRequest_FORMAT_JSON:
+		format = ossie.FormatJSON
 	default:
-		return nil, status.Errorf(codes.InvalidArgument, "unsupported format %q: supported formats are %q and %q", req.Format, ossie.FormatYAML, ossie.FormatJSON)
+		return nil, status.Errorf(codes.InvalidArgument, "unsupported format %v", req.Format)
 	}
 
 	inst, err := s.runtime.Instance(ctx, req.InstanceId)
@@ -151,7 +154,7 @@ func (s *Server) ExportMetricsViewsOssie(ctx context.Context, req *runtimev1.Exp
 
 	data, issues, err := ossie.ExportMetricsViews(views, ossie.ExportOptions{
 		ModelName:    modelName,
-		WriteOptions: ossie.WriteOptions{Version: req.OssieVersion, Format: req.Format},
+		WriteOptions: ossie.WriteOptions{Version: req.OssieVersion, Format: format},
 		Strict:       req.Strict,
 		Issues:       issues,
 	})
@@ -161,11 +164,11 @@ func (s *Server) ExportMetricsViewsOssie(ctx context.Context, req *runtimev1.Exp
 
 	res := &runtimev1.ExportMetricsViewsOssieResponse{Document: string(data)}
 	for _, is := range issues {
-		res.Issues = append(res.Issues, &runtimev1.OssieIssue{
+		res.Issues = append(res.Issues, &runtimev1.ExportMetricsViewsOssieResponse_Issue{
 			Code:     string(is.Code),
-			Severity: string(is.Severity),
+			Severity: ossieSeverities[is.Severity],
 			Path:     is.Path,
-			Action:   string(is.Action),
+			Action:   ossieActions[is.Action],
 			Message:  is.Message,
 		})
 	}
@@ -241,6 +244,21 @@ func (s *Server) readOssieSource(ctx context.Context, instanceID, p, model strin
 	}
 	return doc.Model, nil
 }
+
+// ossieSeverities and ossieActions map the severities and actions of issues to their API enums.
+var (
+	ossieSeverities = map[ossie.Severity]runtimev1.ExportMetricsViewsOssieResponse_Issue_Severity{
+		ossie.SeverityInfo:    runtimev1.ExportMetricsViewsOssieResponse_Issue_SEVERITY_INFO,
+		ossie.SeverityWarning: runtimev1.ExportMetricsViewsOssieResponse_Issue_SEVERITY_WARNING,
+		ossie.SeverityError:   runtimev1.ExportMetricsViewsOssieResponse_Issue_SEVERITY_ERROR,
+	}
+	ossieActions = map[ossie.Action]runtimev1.ExportMetricsViewsOssieResponse_Issue_Action{
+		ossie.ActionKept:         runtimev1.ExportMetricsViewsOssieResponse_Issue_ACTION_KEPT,
+		ossie.ActionApproximated: runtimev1.ExportMetricsViewsOssieResponse_Issue_ACTION_APPROXIMATED,
+		ossie.ActionLost:         runtimev1.ExportMetricsViewsOssieResponse_Issue_ACTION_LOST,
+		ossie.ActionRefused:      runtimev1.ExportMetricsViewsOssieResponse_Issue_ACTION_REFUSED,
+	}
+)
 
 // nonIdentCharsRegex matches runs of characters that a project's display name needs replaced to become a model name.
 var nonIdentCharsRegex = regexp.MustCompile(`[^a-z0-9_]+`)

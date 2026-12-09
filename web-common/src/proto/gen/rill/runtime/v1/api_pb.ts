@@ -3692,11 +3692,11 @@ export class ExportMetricsViewsOssieRequest extends Message$1<ExportMetricsViews
   modelName = "";
 
   /**
-   * Encoding of the document: "yaml" (the default) or "json".
+   * Encoding of the document. Defaults to YAML.
    *
-   * @generated from field: string format = 5;
+   * @generated from field: rill.runtime.v1.ExportMetricsViewsOssieRequest.Format format = 5;
    */
-  format = "";
+  format = ExportMetricsViewsOssieRequest_Format.UNSPECIFIED;
 
   /**
    * If true, warnings are reported as errors, including settings that only a Rill extension can carry.
@@ -3717,7 +3717,7 @@ export class ExportMetricsViewsOssieRequest extends Message$1<ExportMetricsViews
     { no: 2, name: "metrics_views", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
     { no: 3, name: "ossie_version", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 4, name: "model_name", kind: "scalar", T: 9 /* ScalarType.STRING */ },
-    { no: 5, name: "format", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 5, name: "format", kind: "enum", T: proto3.getEnumType(ExportMetricsViewsOssieRequest_Format) },
     { no: 6, name: "strict", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
   ]);
 
@@ -3739,6 +3739,34 @@ export class ExportMetricsViewsOssieRequest extends Message$1<ExportMetricsViews
 }
 
 /**
+ * Encoding of the document.
+ *
+ * @generated from enum rill.runtime.v1.ExportMetricsViewsOssieRequest.Format
+ */
+export enum ExportMetricsViewsOssieRequest_Format {
+  /**
+   * @generated from enum value: FORMAT_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: FORMAT_YAML = 1;
+   */
+  YAML = 1,
+
+  /**
+   * @generated from enum value: FORMAT_JSON = 2;
+   */
+  JSON = 2,
+}
+// Retrieve enum metadata with: proto3.getEnumType(ExportMetricsViewsOssieRequest_Format)
+proto3.util.setEnumType(ExportMetricsViewsOssieRequest_Format, "rill.runtime.v1.ExportMetricsViewsOssieRequest.Format", [
+  { no: 0, name: "FORMAT_UNSPECIFIED" },
+  { no: 1, name: "FORMAT_YAML" },
+  { no: 2, name: "FORMAT_JSON" },
+]);
+
+/**
  * Response message for RuntimeService.ExportMetricsViewsOssie
  *
  * @generated from message rill.runtime.v1.ExportMetricsViewsOssieResponse
@@ -3753,11 +3781,11 @@ export class ExportMetricsViewsOssieResponse extends Message$1<ExportMetricsView
 
   /**
    * What happened to each element of the exported metrics views, sorted by path.
-   * The export is incomplete or not portable when an issue has severity "error".
+   * The export is incomplete or not portable when an issue has severity SEVERITY_ERROR.
    *
-   * @generated from field: repeated rill.runtime.v1.OssieIssue issues = 2;
+   * @generated from field: repeated rill.runtime.v1.ExportMetricsViewsOssieResponse.Issue issues = 2;
    */
-  issues: OssieIssue[] = [];
+  issues: ExportMetricsViewsOssieResponse_Issue[] = [];
 
   constructor(data?: PartialMessage<ExportMetricsViewsOssieResponse>) {
     super();
@@ -3768,7 +3796,7 @@ export class ExportMetricsViewsOssieResponse extends Message$1<ExportMetricsView
   static readonly typeName = "rill.runtime.v1.ExportMetricsViewsOssieResponse";
   static readonly fields: FieldList = proto3.util.newFieldList(() => [
     { no: 1, name: "document", kind: "scalar", T: 9 /* ScalarType.STRING */ },
-    { no: 2, name: "issues", kind: "message", T: OssieIssue, repeated: true },
+    { no: 2, name: "issues", kind: "message", T: ExportMetricsViewsOssieResponse_Issue, repeated: true },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): ExportMetricsViewsOssieResponse {
@@ -3789,24 +3817,23 @@ export class ExportMetricsViewsOssieResponse extends Message$1<ExportMetricsView
 }
 
 /**
- * One finding about one element of an Apache Ossie (Incubating) document.
+ * One finding about one element of the document.
  *
- * @generated from message rill.runtime.v1.OssieIssue
+ * @generated from message rill.runtime.v1.ExportMetricsViewsOssieResponse.Issue
  */
-export class OssieIssue extends Message$1<OssieIssue> {
+export class ExportMetricsViewsOssieResponse_Issue extends Message$1<ExportMetricsViewsOssieResponse_Issue> {
   /**
    * Stable code of the finding, such as "NOT_PORTABLE".
+   * Codes are an open set: new ones may be added.
    *
    * @generated from field: string code = 1;
    */
   code = "";
 
   /**
-   * "info", "warning" or "error".
-   *
-   * @generated from field: string severity = 2;
+   * @generated from field: rill.runtime.v1.ExportMetricsViewsOssieResponse.Issue.Severity severity = 2;
    */
-  severity = "";
+  severity = ExportMetricsViewsOssieResponse_Issue_Severity.UNSPECIFIED;
 
   /**
    * Location of the element in the document, such as "datasets[orders].metrics[revenue]".
@@ -3816,48 +3843,118 @@ export class OssieIssue extends Message$1<OssieIssue> {
   path = "";
 
   /**
-   * What happened to the element: "kept", "approximated", "lost" or "refused".
-   *
-   * @generated from field: string action = 4;
+   * @generated from field: rill.runtime.v1.ExportMetricsViewsOssieResponse.Issue.Action action = 4;
    */
-  action = "";
+  action = ExportMetricsViewsOssieResponse_Issue_Action.UNSPECIFIED;
 
   /**
    * @generated from field: string message = 5;
    */
   message = "";
 
-  constructor(data?: PartialMessage<OssieIssue>) {
+  constructor(data?: PartialMessage<ExportMetricsViewsOssieResponse_Issue>) {
     super();
     proto3.util.initPartial(data, this);
   }
 
   static readonly runtime: typeof proto3 = proto3;
-  static readonly typeName = "rill.runtime.v1.OssieIssue";
+  static readonly typeName = "rill.runtime.v1.ExportMetricsViewsOssieResponse.Issue";
   static readonly fields: FieldList = proto3.util.newFieldList(() => [
     { no: 1, name: "code", kind: "scalar", T: 9 /* ScalarType.STRING */ },
-    { no: 2, name: "severity", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "severity", kind: "enum", T: proto3.getEnumType(ExportMetricsViewsOssieResponse_Issue_Severity) },
     { no: 3, name: "path", kind: "scalar", T: 9 /* ScalarType.STRING */ },
-    { no: 4, name: "action", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 4, name: "action", kind: "enum", T: proto3.getEnumType(ExportMetricsViewsOssieResponse_Issue_Action) },
     { no: 5, name: "message", kind: "scalar", T: 9 /* ScalarType.STRING */ },
   ]);
 
-  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): OssieIssue {
-    return new OssieIssue().fromBinary(bytes, options);
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): ExportMetricsViewsOssieResponse_Issue {
+    return new ExportMetricsViewsOssieResponse_Issue().fromBinary(bytes, options);
   }
 
-  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): OssieIssue {
-    return new OssieIssue().fromJson(jsonValue, options);
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): ExportMetricsViewsOssieResponse_Issue {
+    return new ExportMetricsViewsOssieResponse_Issue().fromJson(jsonValue, options);
   }
 
-  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): OssieIssue {
-    return new OssieIssue().fromJsonString(jsonString, options);
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): ExportMetricsViewsOssieResponse_Issue {
+    return new ExportMetricsViewsOssieResponse_Issue().fromJsonString(jsonString, options);
   }
 
-  static equals(a: OssieIssue | PlainMessage<OssieIssue> | undefined, b: OssieIssue | PlainMessage<OssieIssue> | undefined): boolean {
-    return proto3.util.equals(OssieIssue, a, b);
+  static equals(a: ExportMetricsViewsOssieResponse_Issue | PlainMessage<ExportMetricsViewsOssieResponse_Issue> | undefined, b: ExportMetricsViewsOssieResponse_Issue | PlainMessage<ExportMetricsViewsOssieResponse_Issue> | undefined): boolean {
+    return proto3.util.equals(ExportMetricsViewsOssieResponse_Issue, a, b);
   }
 }
+
+/**
+ * @generated from enum rill.runtime.v1.ExportMetricsViewsOssieResponse.Issue.Severity
+ */
+export enum ExportMetricsViewsOssieResponse_Issue_Severity {
+  /**
+   * @generated from enum value: SEVERITY_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: SEVERITY_INFO = 1;
+   */
+  INFO = 1,
+
+  /**
+   * @generated from enum value: SEVERITY_WARNING = 2;
+   */
+  WARNING = 2,
+
+  /**
+   * @generated from enum value: SEVERITY_ERROR = 3;
+   */
+  ERROR = 3,
+}
+// Retrieve enum metadata with: proto3.getEnumType(ExportMetricsViewsOssieResponse_Issue_Severity)
+proto3.util.setEnumType(ExportMetricsViewsOssieResponse_Issue_Severity, "rill.runtime.v1.ExportMetricsViewsOssieResponse.Issue.Severity", [
+  { no: 0, name: "SEVERITY_UNSPECIFIED" },
+  { no: 1, name: "SEVERITY_INFO" },
+  { no: 2, name: "SEVERITY_WARNING" },
+  { no: 3, name: "SEVERITY_ERROR" },
+]);
+
+/**
+ * What happened to the element.
+ *
+ * @generated from enum rill.runtime.v1.ExportMetricsViewsOssieResponse.Issue.Action
+ */
+export enum ExportMetricsViewsOssieResponse_Issue_Action {
+  /**
+   * @generated from enum value: ACTION_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: ACTION_KEPT = 1;
+   */
+  KEPT = 1,
+
+  /**
+   * @generated from enum value: ACTION_APPROXIMATED = 2;
+   */
+  APPROXIMATED = 2,
+
+  /**
+   * @generated from enum value: ACTION_LOST = 3;
+   */
+  LOST = 3,
+
+  /**
+   * @generated from enum value: ACTION_REFUSED = 4;
+   */
+  REFUSED = 4,
+}
+// Retrieve enum metadata with: proto3.getEnumType(ExportMetricsViewsOssieResponse_Issue_Action)
+proto3.util.setEnumType(ExportMetricsViewsOssieResponse_Issue_Action, "rill.runtime.v1.ExportMetricsViewsOssieResponse.Issue.Action", [
+  { no: 0, name: "ACTION_UNSPECIFIED" },
+  { no: 1, name: "ACTION_KEPT" },
+  { no: 2, name: "ACTION_APPROXIMATED" },
+  { no: 3, name: "ACTION_LOST" },
+  { no: 4, name: "ACTION_REFUSED" },
+]);
 
 /**
  * @generated from message rill.runtime.v1.GetModelPartitionsRequest
