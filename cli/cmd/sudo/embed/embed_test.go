@@ -1,6 +1,7 @@
 package embed_test
 
 import (
+	"net/url"
 	"os"
 	"path/filepath"
 	"testing"
@@ -52,6 +53,11 @@ func TestEmbedOpen(t *testing.T) {
 	require.Equal(t, 0, res.ExitCode, res.Output)
 	require.Contains(t, res.Output, "hide_navigation_bar=true")
 	require.Contains(t, res.Output, "navigation=true")
+
+	// The listed dashboards can be limited to tags, which can contain commas.
+	res = u1.Run(t, "sudo", "embed", "open", "embed-test", "embed-project", "--no-open", "--navigation", "--dashboard-tag", "Sales, EMEA", "--dashboard-tag", "marketing")
+	require.Equal(t, 0, res.ExitCode, res.Output)
+	require.Contains(t, res.Output, "dashboard_tags="+url.QueryEscape(`["Sales, EMEA","marketing"]`))
 
 	// Normal user cannot get an embed URL for the project.
 	res = u3.Run(t, "sudo", "embed", "open", "embed-test", "embed-project", "--no-open", "--navigation")
