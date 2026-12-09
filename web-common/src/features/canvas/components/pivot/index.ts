@@ -54,6 +54,7 @@ import {
   setFieldConfig as setFieldConfigInList,
   sortableFieldNames,
   stripColumnDimensionKeys,
+  stripColumnDimensionOrders,
   WRAP_LINES_DEFAULT,
   WRAP_LINES_MAX,
   WRAP_LINES_MIN,
@@ -332,8 +333,9 @@ export class PivotCanvasComponent extends BaseCanvasComponent<
 
   /**
    * Keeps dependent properties consistent on every write: column dimensions
-   * never carry width/wrap/align, row dimensions never carry align and only
-   * the first one carries width/wrap, `wrap_lines` stays in range, and the
+   * never carry width/wrap/align, row dimensions never carry align or order
+   * and only the first one carries width/wrap, setting `time_column_order`
+   * clears the order of every column dimension, `wrap_lines` stays in range, and the
    * sort only names a field that is still in the component (its direction
    * only exists together with a field). Writing a value the runtime would
    * reject must be avoided here, because the component's spec would then
@@ -348,6 +350,10 @@ export class PivotCanvasComponent extends BaseCanvasComponent<
       normalized.col_dimensions = normalized.col_dimensions.map(
         stripColumnDimensionKeys,
       );
+    }
+    if ("time_column_order" in patch && "col_dimensions" in next) {
+      const stripped = stripColumnDimensionOrders(next.col_dimensions);
+      if (stripped) normalized.col_dimensions = stripped;
     }
     if (Array.isArray(normalized.row_dimensions)) {
       normalized.row_dimensions = normalizeRowDimensionEntries(
@@ -418,6 +424,14 @@ export class PivotCanvasComponent extends BaseCanvasComponent<
     const spec = get(this.specStore) as Partial<PivotSpec> & Partial<TableSpec>;
     const list = spec[listKey];
     const normalized: PivotFieldConfigPatch = { ...patch };
+    // An order equal to `time_column_order` is not an override.
+    if (
+      listKey === "col_dimensions" &&
+      patch.order !== undefined &&
+      patch.order === (spec.time_column_order ?? "asc")
+    ) {
+      normalized.order = null;
+    }
     if (typeof patch.width === "number") {
       normalized.width = clampColumnWidth(
         this.fieldRole(listKey, name),

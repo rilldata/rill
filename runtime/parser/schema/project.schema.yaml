@@ -4400,6 +4400,10 @@ definitions:
           label:
             type: string
             description: Header text, replacing the display name from the metrics view.
+          order:
+            type: string
+            enum: ["asc", "desc"]
+            description: Order of a time column's values, either "asc" (oldest first) or "desc" (newest first); overrides the pivot's `time_column_order` for this column. Only on encoded time columns in `col_dimensions`.
           format_preset:
             type: string
             enum: ["humanize", "none", "currency_usd", "currency_eur", "percentage", "interval_ms"]
@@ -4479,7 +4483,7 @@ definitions:
         type: array
         items:
           $ref: '#/definitions/table_field_entry'
-        description: Dimensions pivoted into column groups. They span their measure columns, so they take only `name` and `label`; set widths on the measures.
+        description: Dimensions pivoted into column groups. They span their measure columns, so they take only `name` and `label`, plus `order` on time columns; set widths on the measures.
       measures_on:
         type: string
         enum: ["columns", "rows"]
@@ -4487,7 +4491,7 @@ definitions:
       time_column_order:
         type: string
         enum: ["asc", "desc"]
-        description: Order of the time columns in `col_dimensions`, either "asc" (default, oldest first) or "desc" (newest first). Other column dimensions keep their order by the first measure, and the rows keep their own sort (`sort_by`).
+        description: Order of the time columns in `col_dimensions`, either "asc" (default, oldest first) or "desc" (newest first). A time column's own `order` overrides it. Other column dimensions keep their order by the first measure, and the rows keep their own sort (`sort_by`).
       hide_totals_row:
         type: boolean
         description: Whether to hide the totals row. Defaults to false.

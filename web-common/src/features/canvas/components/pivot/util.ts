@@ -47,6 +47,7 @@ import type { CanvasEntity } from "../../stores/canvas-entity";
 import type { PivotSpec, TableSpec } from "./";
 import {
   applyFieldConfigToMetricsView,
+  fieldConfig,
   fieldNames,
   splitComparisonColumnId,
 } from "./field-config";
@@ -411,22 +412,27 @@ export function pivotChipsFromSpec(
     spec.adhoc_measures,
   );
   const measuresOnRows = spec.measures_on === "rows";
-  const timeOrder = PIVOT_TIME_COLUMN_ORDERS.includes(
+  // A time column dimension's own order, or else the pivot's.
+  const defaultTimeOrder = PIVOT_TIME_COLUMN_ORDERS.includes(
     spec.time_column_order as PivotTimeColumnOrder,
   )
     ? spec.time_column_order
     : undefined;
+  const colDimensionNames = fieldNames(spec.col_dimensions);
   return {
     rows: [
       ...tableFieldMapper(fieldNames(spec.row_dimensions), metricsViewSpec),
       ...(measuresOnRows ? measureChips : []),
     ],
     columns: [
-      ...tableFieldMapper(fieldNames(spec.col_dimensions), metricsViewSpec).map(
-        (chip) =>
-          chip.type === PivotChipType.Time
-            ? withTimeOrder(chip, timeOrder)
-            : chip,
+      ...tableFieldMapper(colDimensionNames, metricsViewSpec).map((chip, i) =>
+        chip.type === PivotChipType.Time
+          ? withTimeOrder(
+              chip,
+              fieldConfig(spec.col_dimensions, colDimensionNames[i])?.order ??
+                defaultTimeOrder,
+            )
+          : chip,
       ),
       ...(measuresOnRows ? [] : measureChips),
     ],

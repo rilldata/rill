@@ -1462,7 +1462,8 @@ pivot:
 	testruntime.RequireReconcileErrorContains(t, rt, id, runtime.ResourceKindComponent, "c1", "is not a dimension")
 
 	// Valid: encoded time-grain dimensions (the canvas pivot frontend encodes a time
-	// dimension at a chosen grain as "{timeDimension}_rill_{GRAIN}"), with the time columns newest first.
+	// dimension at a chosen grain as "{timeDimension}_rill_{GRAIN}"), with the time columns newest first
+	// except the month, which carries its own order.
 	testruntime.PutFiles(t, rt, id, map[string]string{
 		"c1.yaml": `
 type: component
@@ -1474,7 +1475,9 @@ pivot:
   row_dimensions:
   - ts_rill_TIME_GRAIN_DAY
   col_dimensions:
-  - ts_rill_TIME_GRAIN_MONTH
+  - name: ts_rill_TIME_GRAIN_MONTH
+    order: asc
+  - ts_rill_TIME_GRAIN_WEEK
 `})
 	testruntime.ReconcileParserAndWait(t, rt, id)
 	testruntime.RequireReconcileState(t, rt, id, 4, 0, 0)
@@ -1577,6 +1580,33 @@ pivot:
   measures: [y]
   col_dimensions: [ts_rill_TIME_GRAIN_MONTH]
 `, "time_column_order"},
+		{"order on a column dimension that is not time", `
+type: component
+pivot:
+  metrics_view: mv1
+  measures: [y]
+  col_dimensions:
+  - name: bar
+    order: desc
+`, "'order' only applies to time dimensions"},
+		{"order on a time row dimension", `
+type: component
+pivot:
+  metrics_view: mv1
+  measures: [y]
+  row_dimensions:
+  - name: ts_rill_TIME_GRAIN_DAY
+    order: desc
+`, "'order' only applies to time dimensions"},
+		{"unknown order on a time column dimension", `
+type: component
+pivot:
+  metrics_view: mv1
+  measures: [y]
+  col_dimensions:
+  - name: ts_rill_TIME_GRAIN_MONTH
+    order: newest
+`, "'order' must be one of"},
 		{"measure width above the maximum", `
 type: component
 pivot:

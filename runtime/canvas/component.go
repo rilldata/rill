@@ -593,16 +593,20 @@ func (v rendererValidator) validatePivot(props map[string]any) error {
 		sortable = append(sortable, d.Name)
 	}
 	for _, d := range colDims {
-		if !v.hasDimension(mv, d.Name) && !isEncodedTimeDimension(mv, d.Name) {
+		role := fieldRoleColumnDimension
+		if isEncodedTimeDimension(mv, d.Name) {
+			role = fieldRoleTimeColumnDimension
+		} else if !v.hasDimension(mv, d.Name) {
 			return fmt.Errorf("referenced col_dimensions value %q is not a dimension in metrics view %q", d.Name, mvn)
 		}
-		if err := validateFieldEntryProps("col_dimensions", d, fieldRoleColumnDimension); err != nil {
+		if err := validateFieldEntryProps("col_dimensions", d, role); err != nil {
 			return err
 		}
 	}
 
-	// Orders the time values among the column dimensions; other column dimensions keep their order by the first measure.
-	if err := v.validateOptionalStringEnum(props, "time_column_order", []string{"asc", "desc"}); err != nil {
+	// Orders the time values among the column dimensions, except those with an 'order' of their own;
+	// other column dimensions keep their order by the first measure.
+	if err := v.validateOptionalStringEnum(props, "time_column_order", timeColumnOrders); err != nil {
 		return err
 	}
 
@@ -937,6 +941,8 @@ const (
 
 var columnAligns = []string{"left", "center", "right"}
 
+var timeColumnOrders = []string{"asc", "desc"}
+
 var measureFormatPresets = []string{"humanize", "none", "currency_usd", "currency_eur", "percentage", "interval_ms"}
 
 // fieldRole describes which per-column overrides a field entry may carry.
@@ -956,6 +962,8 @@ const (
 	fieldRoleRowDimension
 	// fieldRoleColumnDimension is a column dimension, a header group spanning its measure columns: label only.
 	fieldRoleColumnDimension
+	// fieldRoleTimeColumnDimension is a time column dimension: like a column dimension, plus the order of its values.
+	fieldRoleTimeColumnDimension
 )
 
 // isMeasure reports whether the role renders a measure column: a measure of the metrics view or an adhoc measure.
@@ -964,7 +972,7 @@ func (r fieldRole) isMeasure() bool {
 }
 
 // validateFieldEntryProps validates the per-column overrides of a field entry against its role:
-// width (an integer within the bounds of the role), wrap, align, label, and the number format keys.
+// width (an integer within the bounds of the role), wrap, align, label, order, and the number format keys.
 // Unknown keys are ignored so that future keys need no lockstep validation.
 func validateFieldEntryProps(path string, entry fieldEntry, role fieldRole) error {
 	if entry.Props == nil {
@@ -974,7 +982,7 @@ func validateFieldEntryProps(path string, entry fieldEntry, role fieldRole) erro
 
 	if raw, ok := entry.Props["width"]; ok {
 		switch role {
-		case fieldRoleColumnDimension:
+		case fieldRoleColumnDimension, fieldRoleTimeColumnDimension:
 			return fmt.Errorf("%s: column dimensions span their measure columns and take no 'width'; set it on the measures instead", prefix)
 		case fieldRoleRowDimension:
 			return fmt.Errorf("%s: only the first row dimension renders a column; set 'width' on it", prefix)
@@ -995,7 +1003,7 @@ func validateFieldEntryProps(path string, entry fieldEntry, role fieldRole) erro
 
 	if raw, ok := entry.Props["wrap"]; ok {
 		switch role {
-		case fieldRoleColumnDimension:
+		case fieldRoleColumnDimension, fieldRoleTimeColumnDimension:
 			return fmt.Errorf("%s: column dimensions take no 'wrap'", prefix)
 		case fieldRoleRowDimension:
 			return fmt.Errorf("%s: only the first row dimension renders a column; set 'wrap' on it", prefix)
@@ -1009,7 +1017,7 @@ func validateFieldEntryProps(path string, entry fieldEntry, role fieldRole) erro
 
 	if raw, ok := entry.Props["align"]; ok {
 		switch role {
-		case fieldRoleColumnDimension:
+		case fieldRoleColumnDimension, fieldRoleTimeColumnDimension:
 			return fmt.Errorf("%s: column dimensions take no 'align'", prefix)
 		case fieldRoleRowHeader, fieldRoleRowDimension:
 			return fmt.Errorf("%s: 'align' is not supported on row dimensions", prefix)
@@ -1023,6 +1031,16 @@ func validateFieldEntryProps(path string, entry fieldEntry, role fieldRole) erro
 	if raw, ok := entry.Props["label"]; ok {
 		if _, ok := raw.(string); !ok {
 			return fmt.Errorf("%s: 'label' must be a string", prefix)
+		}
+	}
+
+	if raw, ok := entry.Props["order"]; ok {
+		if role != fieldRoleTimeColumnDimension {
+			return fmt.Errorf("%s: 'order' only applies to time dimensions in 'col_dimensions'", prefix)
+		}
+		s, ok := raw.(string)
+		if !ok || !slices.Contains(timeColumnOrders, s) {
+			return fmt.Errorf("%s: 'order' must be one of %v", prefix, timeColumnOrders)
 		}
 	}
 

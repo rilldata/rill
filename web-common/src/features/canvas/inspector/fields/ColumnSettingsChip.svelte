@@ -20,11 +20,13 @@
   import MeasureFormattingControls from "@rilldata/web-common/features/dashboards/pivot/MeasureFormattingControls.svelte";
   import PivotChip from "@rilldata/web-common/features/dashboards/pivot/PivotChip.svelte";
   import { roleWidthBounds } from "@rilldata/web-common/features/dashboards/pivot/pivot-column-width-utils";
+  import { pivotTimeColumnOrderOptions } from "@rilldata/web-common/features/dashboards/pivot/pivot-constants";
   import {
     PivotChipType,
     type PivotChipData,
     type PivotColumnAlign,
     type PivotMeasureFormatting,
+    type PivotTimeColumnOrder,
   } from "@rilldata/web-common/features/dashboards/pivot/types";
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
   import { FormatPreset } from "@rilldata/web-common/lib/number-formatting/humanizer-types";
@@ -36,6 +38,8 @@
     config: PivotFieldConfig | undefined;
     // The header text used when no label override is set.
     defaultLabel: string;
+    // The order a time column dimension follows without one of its own.
+    defaultTimeOrder?: PivotTimeColumnOrder;
     capabilities: ColumnSettingsCapabilities;
     removable?: boolean;
     grab?: boolean;
@@ -53,6 +57,7 @@
     item,
     config,
     defaultLabel,
+    defaultTimeOrder = "asc",
     capabilities,
     removable = false,
     grab = false,
@@ -181,6 +186,8 @@
       label: alignLabels[align](),
     })),
   ];
+
+  const orderOptions = pivotTimeColumnOrderOptions();
 
   const presetLabels: Record<FormatPreset, () => string> = {
     [FormatPreset.HUMANIZE]: m.canvas_format_preset_humanize,
@@ -345,6 +352,21 @@
             onConfigChange({
               align: value === "" ? null : (value as PivotColumnAlign),
             })}
+        />
+      {/if}
+
+      {#if capabilities.order}
+        <Select
+          id="{item.id}-order"
+          label={m.dashboard_pivot_column_order()}
+          options={orderOptions}
+          value={config?.order ?? defaultTimeOrder}
+          full
+          size="sm"
+          sameWidth
+          fontSize={12}
+          onChange={(value) =>
+            onConfigChange({ order: value as PivotTimeColumnOrder })}
         />
       {/if}
 
