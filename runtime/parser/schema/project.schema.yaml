@@ -3038,7 +3038,7 @@ definitions:
 
               - # Example: Select all dimensions that match a regex
                 dimensions:
-                  expr: "^public_.*$"
+                  regex: "^public_.*$"
               
           measures:
             description: List of measure names. Use '*' to select all measures (default)
@@ -3055,7 +3055,7 @@ definitions:
 
               - # Example: Select all measures that match a regex
                 measures:
-                  expr: "^public_.*$"
+                  regex: "^public_.*$"
               
           theme:
             oneOf:
