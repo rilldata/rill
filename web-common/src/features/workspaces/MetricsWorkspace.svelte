@@ -26,7 +26,6 @@
   import { useRuntimeClient } from "@rilldata/web-common/runtime-client/v2";
   import ExplainAndFixErrorButton from "@rilldata/web-common/features/chat/ExplainAndFixErrorButton.svelte";
   import { Code2Icon } from "lucide-svelte";
-  import { parseDocument } from "yaml";
   import {
     useIsModelingSupportedForConnectorOLAP as useIsModelingSupportedForConnector,
     useIsModelingSupportedForDefaultOlapDriverOLAP as useIsModelingSupportedForDefaultOlapDriver,
@@ -83,14 +82,12 @@
     isLatestVersion,
     exploreEnabled,
     exploreName: exploreNameOverride,
+    isDerived,
   } = parseInlineExploreState($editorContent ?? $remoteContent));
   $: inlineExploreName = exploreNameOverride ?? metricsViewName;
 
-  // A derived metrics view (one that sets `parent`) can only override the presentation of its parent's fields,
+  // A derived metrics view can only override the presentation of its parent's fields,
   // which the visual metrics editor can't edit, so it is left out for derived views.
-  $: isDerived = Boolean(
-    parseDocument($editorContent ?? $remoteContent ?? "").get("parent"),
-  );
   $: codeToggleViews = isDerived
     ? threeWayViews.filter(({ view }) => view !== "viz")
     : threeWayViews;
