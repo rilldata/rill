@@ -1,17 +1,14 @@
 import { SortDirection } from "@rilldata/web-common/features/dashboards/proto-state/derived-types";
 import { getMetricsViewTimeRangeFromExploreQueryOptions } from "@rilldata/web-common/features/dashboards/selectors.ts";
-import { getGrainForRange } from "@rilldata/web-common/features/dashboards/stores/get-rill-default-explore-state";
 import {
   type ExploreFieldNames,
   getExploreFieldNames,
 } from "@rilldata/web-common/features/dashboards/stores/validate-and-clean-explore-state";
 import type { ExploreState } from "@rilldata/web-common/features/dashboards/stores/explore-state";
-import { getTimeControlState } from "@rilldata/web-common/features/dashboards/time-controls/time-control-store";
 import { getValidComparisonOption } from "@rilldata/web-common/features/dashboards/time-controls/time-range-store";
 import { convertPartialExploreStateToUrlParams } from "@rilldata/web-common/features/dashboards/url-state/convert-partial-explore-state-to-url-params";
 import { getExploreDefaultFilter } from "@rilldata/web-common/features/dashboards/url-state/getDefaultExplorePreset";
 import { ToLegacySortTypeMap } from "@rilldata/web-common/features/dashboards/url-state/legacyMappers";
-import { ExploreStateURLParams } from "@rilldata/web-common/features/dashboards/url-state/url-params";
 import { getExploreValidSpecQueryOptions } from "@rilldata/web-common/features/explores/selectors";
 import type { RuntimeClient } from "@rilldata/web-common/runtime-client/v2";
 import { arrayUnorderedEquals } from "@rilldata/web-common/lib/arrayUtils";
@@ -24,77 +21,31 @@ import {
 import { DashboardState_ActivePage } from "@rilldata/web-common/proto/gen/rill/ui/v1/dashboard_pb";
 import {
   V1ExploreComparisonMode,
-  V1TimeGrain,
   type V1ExploreSpec,
   type V1MetricsViewSpec,
   type V1TimeRangeSummary,
 } from "@rilldata/web-common/runtime-client";
 import { createQuery } from "@tanstack/svelte-query";
 import { derived, type Readable } from "svelte/store";
-import {
-  getAvailableTimeGrains,
-  TokenToV1TimeGrain,
-} from "@rilldata/web-common/lib/time/new-grains";
-
-export function getExploreStateFromYAMLConfig(
-  metricsViewSpec: V1MetricsViewSpec,
-  exploreSpec: V1ExploreSpec,
-  timeRangeSummary: V1TimeRangeSummary | undefined,
-) {
-  // Only fields the metrics view still defines can be queried. See getExploreFieldNames.
-  const exploreFields = getExploreFieldNames(metricsViewSpec, exploreSpec);
-
-  // TODO: support all fields from V1ExplorePreset. Not urgent since we do not parse them in backend.
-  return <Partial<ExploreState>>{
-    activePage: DashboardState_ActivePage.DEFAULT,
-
-    ...getExploreTimeStateFromYAMLConfig(
-      exploreSpec,
-      exploreFields,
-      timeRangeSummary,
-      metricsViewSpec.smallestTimeGrain,
-      metricsViewSpec.timeGrains,
-    ),
-    ...getExploreViewStateFromYAMLConfig(exploreSpec, exploreFields),
-    ...getExploreFilterStateFromYAMLConfig(
-      metricsViewSpec,
-      exploreSpec,
-      exploreFields,
-    ),
-  };
-}
+import { TokenToV1TimeGrain } from "@rilldata/web-common/lib/time/new-grains";
 
 /**
  * Url params for the fields the yaml config sets, used to fill in params other sources leave out.
- * Unlike {@link createUrlForExploreYAMLDefaultState} it has no time range when the yaml sets none:
- * the time controls resolve one anyway, which would hide the rill default one.
  */
 export function getExploreUrlParamsFromYAMLConfig(
   metricsViewSpec: V1MetricsViewSpec,
   exploreSpec: V1ExploreSpec,
   timeRangeSummary: V1TimeRangeSummary | undefined,
 ) {
-  const exploreStateFromYAMLConfig = getExploreStateFromYAMLConfig(
-    metricsViewSpec,
-    exploreSpec,
-    timeRangeSummary,
-  );
-  const timeControlState = getTimeControlState(
-    metricsViewSpec,
-    exploreSpec,
-    timeRangeSummary,
-    exploreStateFromYAMLConfig as ExploreState,
-  );
-  const urlParams = convertPartialExploreStateToUrlParams(
+  return convertPartialExploreStateToUrlParams(
     exploreSpec,
     metricsViewSpec,
-    exploreStateFromYAMLConfig,
-    timeControlState,
+    getExploreStateFromYAMLConfig(
+      metricsViewSpec,
+      exploreSpec,
+      timeRangeSummary,
+    ),
   );
-  if (!exploreStateFromYAMLConfig.selectedTimeRange) {
-    urlParams.delete(ExploreStateURLParams.TimeRange);
-  }
-  return urlParams;
 }
 
 export function createUrlForExploreYAMLDefaultState(
@@ -111,40 +62,46 @@ export function createUrlForExploreYAMLDefaultState(
   return derived(
     [validSpecQuery, timeRangeQuery],
     ([validSpecResp, timeRangeResp]) => {
-      const metricsViewSpec = validSpecResp.data?.metricsViewSpec ?? {};
-      const exploreSpec = validSpecResp.data?.exploreSpec ?? {};
-      const timeRangeSummary = timeRangeResp.data?.timeRangeSummary;
-
-      const exploreStateFromYAMLConfig = getExploreStateFromYAMLConfig(
-        metricsViewSpec,
-        exploreSpec,
-        timeRangeSummary,
-      );
-
-      const timeControlState = getTimeControlState(
-        metricsViewSpec,
-        exploreSpec,
-        timeRangeSummary,
-        exploreStateFromYAMLConfig as ExploreState,
-      );
-
-      const urlParams = convertPartialExploreStateToUrlParams(
-        exploreSpec,
-        metricsViewSpec,
-        exploreStateFromYAMLConfig,
-        timeControlState,
+      const urlParams = getExploreUrlParamsFromYAMLConfig(
+        validSpecResp.data?.metricsViewSpec ?? {},
+        validSpecResp.data?.exploreSpec ?? {},
+        timeRangeResp.data?.timeRangeSummary,
       );
       return `?${urlParams.toString()}`;
     },
   );
 }
 
+function getExploreStateFromYAMLConfig(
+  metricsViewSpec: V1MetricsViewSpec,
+  exploreSpec: V1ExploreSpec,
+  timeRangeSummary: V1TimeRangeSummary | undefined,
+) {
+  // Only fields the metrics view still defines can be queried. See getExploreFieldNames.
+  const exploreFields = getExploreFieldNames(metricsViewSpec, exploreSpec);
+
+  // TODO: support all fields from V1ExplorePreset. Not urgent since we do not parse them in backend.
+  return <Partial<ExploreState>>{
+    activePage: DashboardState_ActivePage.DEFAULT,
+
+    ...getExploreTimeStateFromYAMLConfig(
+      exploreSpec,
+      exploreFields,
+      timeRangeSummary,
+    ),
+    ...getExploreViewStateFromYAMLConfig(exploreSpec, exploreFields),
+    ...getExploreFilterStateFromYAMLConfig(
+      metricsViewSpec,
+      exploreSpec,
+      exploreFields,
+    ),
+  };
+}
+
 function getExploreTimeStateFromYAMLConfig(
   exploreSpec: V1ExploreSpec,
   exploreFields: ExploreFieldNames,
   timeRangeSummary: V1TimeRangeSummary | undefined,
-  smallestTimeGrain: V1TimeGrain | undefined,
-  timeGrains: V1TimeGrain[] | undefined,
 ): Partial<ExploreState> {
   const exploreTimeState: Partial<ExploreState> = {};
   if (!exploreSpec.defaultPreset || !timeRangeSummary) {
@@ -157,27 +114,11 @@ function getExploreTimeStateFromYAMLConfig(
       name: defaultPreset.timeRange,
     } as DashboardTimeControls;
 
+    // Without a fixed grain the url leaves it out, and `TimeFilterManager` derives it from the range.
     if (defaultPreset.timeGrain) {
       exploreTimeState.selectedTimeRange.interval =
         TokenToV1TimeGrain[defaultPreset.timeGrain];
       exploreTimeState.adaptiveTimeGrain = false;
-    } else {
-      const grainForRange = getGrainForRange(
-        defaultPreset.timeRange,
-        defaultPreset.timezone,
-        timeRangeSummary,
-      );
-
-      const availableTimeGrains = getAvailableTimeGrains({
-        smallestTimeGrain,
-        timeGrains,
-      });
-      const interval =
-        grainForRange && availableTimeGrains.includes(grainForRange)
-          ? grainForRange
-          : (availableTimeGrains[0] ?? smallestTimeGrain);
-
-      exploreTimeState.selectedTimeRange.interval = interval;
     }
   }
 

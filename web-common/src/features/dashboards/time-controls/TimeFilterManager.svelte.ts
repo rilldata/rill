@@ -8,7 +8,10 @@ import {
   type V1MetricsViewTimeRangesResponse,
   type V1TimeRange,
 } from "@rilldata/web-common/runtime-client";
-import { DEFAULT_TIMEZONE } from "@rilldata/web-common/lib/time/config.ts";
+import {
+  DEFAULT_TIMEZONE,
+  TIME_COMPARISON,
+} from "@rilldata/web-common/lib/time/config.ts";
 import {
   constructAsOfString,
   constructNewString,
@@ -19,6 +22,7 @@ import {
   getTimeRangesQueryOptions,
   toDerivedInterval,
 } from "@rilldata/web-common/features/dashboards/time-controls/rill-time-ranges.ts";
+import { getTimeDimensionOptions } from "@rilldata/web-common/features/dashboards/time-controls/time-range-utils.ts";
 import { queryClient } from "@rilldata/web-common/lib/svelte-query/globalQueryClient.ts";
 import { arrayOrderedEquals } from "@rilldata/web-common/lib/arrayUtils.ts";
 import { createQueries } from "@tanstack/svelte-query";
@@ -38,7 +42,10 @@ import {
   getTimeZoneOfRange,
   overrideRillTimeRef,
   parseRillTime,
+  validateRillTime,
 } from "@rilldata/web-common/features/dashboards/url-state/time-ranges/parser.ts";
+import { CustomTimeRangeRegex } from "@rilldata/web-common/features/dashboards/url-state/convertURLSearchParamsToExploreState.ts";
+import { getSingleFieldError } from "@rilldata/web-common/features/dashboards/url-state/error-message-helpers.ts";
 import {
   RillIsoInterval,
   RillPeriodToGrainInterval,
@@ -248,6 +255,8 @@ export class TimeFilterManager implements UrlParamsStore {
   >(undefined);
   // Set when the range being resolved came from the controls rather than the url.
   private notifyChangeOnCommit = false;
+  // Corrections made to the params last set by `setUrlParams` once the interval resolved. See `resolveIntervals`.
+  private correctionErrors: Error[] = [];
 
   public constructor(
     private readonly runtimeClient: RuntimeClient,
@@ -557,17 +566,36 @@ export class TimeFilterManager implements UrlParamsStore {
     return urlParams;
   }
 
-  public setUrlParams(urlParams: URLSearchParams) {
+  /**
+   * Invalid params are dropped and returned as errors,
+   * with the messages `convertURLSearchParamsToExploreState` uses.
+   * An unknown `td` is dropped silently, as it is there.
+   */
+  public setUrlParams(urlParams: URLSearchParams): Error[] {
+    const errors: Error[] = [];
+    this.correctionErrors = [];
+
     if (!this.config.skipTimeGrain) {
       const urlGrain = urlParams.get(ExploreStateURLParams.TimeGrain);
       this.urlTimeGrain = urlGrain ? TokenToV1TimeGrain[urlGrain] : undefined;
+      if (urlGrain && !this.urlTimeGrain) {
+        errors.push(getSingleFieldError("time grain", urlGrain));
+      }
     }
 
     const defaultTimeRange = this.config.skipDefaultTimeRange
       ? undefined
       : this.rillDefaultConfigProvider.defaultTimeRange;
-    const timeRange =
-      urlParams.get(ExploreStateURLParams.TimeRange) ?? defaultTimeRange;
+    let timeRange = urlParams.get(ExploreStateURLParams.TimeRange);
+    if (
+      timeRange !== null &&
+      timeRange !== INHERIT_TIME_RANGE_ALIAS &&
+      validateRillTime(timeRange)
+    ) {
+      errors.push(getSingleFieldError("time range", timeRange));
+      timeRange = null;
+    }
+    timeRange ??= defaultTimeRange ?? null;
 
     // Yaml defaults are applied before the url gets here, so a missing param means the rill default.
     // See RillDefaultConfigProvider.
@@ -575,20 +603,45 @@ export class TimeFilterManager implements UrlParamsStore {
     // A child with neither follows the parent's zone.
     this.ownTimeZone =
       urlParams.get(ExploreStateURLParams.TimeZone) ??
-      getTimeZoneOfRange(timeRange) ??
+      getTimeZoneOfRange(timeRange ?? undefined) ??
       (this.parent
         ? undefined
         : this.rillDefaultConfigProvider.defaultTimeZone);
 
+    // Dropped before resolving the interval, since the runtime rejects an unknown time dimension.
+    // A link to a renamed dimension then falls back to the primary time dimension.
+    // Validated against the options the time range picker shows,
+    // so a time dimension of the metrics view that the explore does not expose is dropped as well.
+    const timeDimension = urlParams.get(ExploreStateURLParams.TimeDimension);
     this.timeDimension =
-      urlParams.get(ExploreStateURLParams.TimeDimension) ?? undefined;
+      timeDimension &&
+      getTimeDimensionOptions(
+        this.metricsViewsProvider.dimensions,
+        this.yamlConfigProvider.restrictedDimensions,
+      ).some((option) => option.value === timeDimension)
+        ? timeDimension
+        : undefined;
 
-    this.ownShowComparison = urlParams.has(
+    let comparisonTimeRange = urlParams.get(
       ExploreStateURLParams.ComparisonTimeRange,
     );
+    // Valid: a preset offset, a custom `start,end` window, a rill time, or `inherit`.
+    if (
+      comparisonTimeRange &&
+      comparisonTimeRange !== INHERIT_TIME_RANGE_ALIAS &&
+      !Object.hasOwn(TIME_COMPARISON, comparisonTimeRange) &&
+      !CustomTimeRangeRegex.test(comparisonTimeRange) &&
+      validateRillTime(comparisonTimeRange)
+    ) {
+      errors.push(
+        getSingleFieldError("compare time range", comparisonTimeRange),
+      );
+      comparisonTimeRange = null;
+    }
+    // An empty param turns the comparison off, as in the explore url parser.
+    this.ownShowComparison = !!comparisonTimeRange;
     this.urlComparisonTimeRange =
-      urlParams.get(ExploreStateURLParams.ComparisonTimeRange) ??
-      TimeComparisonOption.CONTIGUOUS;
+      comparisonTimeRange || TimeComparisonOption.CONTIGUOUS;
 
     // Apply time range last so that params are taken from url.
     // An unchanged range is not applied again when only other time params change, e.g. navigating back after toggling the comparison.
@@ -609,9 +662,11 @@ export class TimeFilterManager implements UrlParamsStore {
       ExploreStateURLParams.HighlightedTimeRange,
     );
     if (highlightedRange) {
-      const interval = Interval.fromISO(
-        highlightedRange.replace(",", "/"),
-      ).mapEndpoints((dt) => dt.setZone(this.timeZone));
+      // Validated before mapping, since an invalid interval has no endpoints to map.
+      let interval = Interval.fromISO(highlightedRange.replace(",", "/"));
+      if (interval.isValid) {
+        interval = interval.mapEndpoints((dt) => dt.setZone(this.timeZone));
+      }
       if (interval.isValid) {
         this.scrubInterval = {
           start: interval.start,
@@ -619,8 +674,14 @@ export class TimeFilterManager implements UrlParamsStore {
           isScrubbing: false,
         };
         this.lastDefinedScrubInterval = interval;
+      } else {
+        errors.push(
+          getSingleFieldError("highlighted time range", highlightedRange),
+        );
       }
     }
+
+    return errors;
   }
 
   public applyFilterToParams(urlParams: URLSearchParams) {
@@ -910,6 +971,35 @@ export class TimeFilterManager implements UrlParamsStore {
     this.executionTime = executionTime;
   }
 
+  /**
+   * Resolves the interval for the current params, fetching it when it is not cached.
+   * Returns the corrections made to the params last set by `setUrlParams` once the interval resolved,
+   * see `commitResolvedIntervals`, and an error when no metrics view could resolve the range.
+   * Returns none when those params had `ignore_errors`, as `setUrlParams` does.
+   * `applyFilterToParams` then gives the params the dashboard ends up on.
+   */
+  public async resolveIntervals(): Promise<Error[]> {
+    // Waiting on `rangeResolved` is not enough: the commit does not emit when every request fails.
+    await Promise.allSettled(
+      this.getTimeRangesQueryOptions().map((options) =>
+        queryClient.fetchQuery(options),
+      ),
+    );
+    this.commitResolvedIntervals(true);
+    if (this.storeSync.ignoreErrors) return [];
+
+    const errors = [...this.correctionErrors];
+    if (
+      this.urlTimeRange &&
+      this.requestedTimeRange &&
+      this.getTimeRangesQueryOptions().length &&
+      this.resolved?.timeRange !== this.requestedTimeRange
+    ) {
+      errors.push(getSingleFieldError("time range", this.urlTimeRange));
+    }
+    return errors;
+  }
+
   private applyTimeRange(newTimeRange: string, notifyChange = true) {
     // `requestedTimeRange` follows from this, with `inherit` replaced by the parent's range.
     this.urlTimeRange = newTimeRange;
@@ -997,16 +1087,57 @@ export class TimeFilterManager implements UrlParamsStore {
         intervals,
       };
 
-      // All time has nothing before it to compare against.
-      if (expression === TimeRangePreset.ALL_TIME)
-        this.ownShowComparison = false;
-
-      if (this.notifyChangeOnCommit) {
+      const corrected = this.correctParamsForInterval(expression);
+      if (this.notifyChangeOnCommit || corrected) {
         this.notifyChangeOnCommit = false;
         this.storeSync.stateChanged();
       }
       this.events.emit("rangeResolved");
     });
+  }
+
+  /**
+   * Corrects the params that only turn out to be invalid once the interval has resolved,
+   * so that the url follows from the params and the interval alone.
+   * Returns whether the params changed.
+   */
+  private correctParamsForInterval(expression: string) {
+    let corrected = false;
+
+    // `timeGrain` falls back to an allowed grain when the url grain is not allowed for the interval.
+    if (
+      !this.config.skipTimeGrain &&
+      this.urlTimeGrain &&
+      this.urlTimeGrain !== this.timeGrain
+    ) {
+      this.correctionErrors.push(
+        getSingleFieldError(
+          "time grain",
+          V1TimeGrainToToken[this.urlTimeGrain] ?? this.urlTimeGrain,
+          "It is not available for the selected time range.",
+        ),
+      );
+      this.urlTimeGrain = this.timeGrain;
+      corrected = true;
+    }
+
+    // All time has nothing before it to compare against.
+    if (expression === TimeRangePreset.ALL_TIME && this.ownShowComparison) {
+      // An inherited comparison stays in the url either way.
+      if (!this.inheritsComparison) {
+        this.correctionErrors.push(
+          getSingleFieldError(
+            "compare time range",
+            this.urlComparisonTimeRange ?? "",
+            "All time has nothing before it to compare against.",
+          ),
+        );
+        corrected = true;
+      }
+      this.ownShowComparison = false;
+    }
+
+    return corrected;
   }
 
   private getComparisonTimeRangeOptions() {

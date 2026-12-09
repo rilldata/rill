@@ -9,6 +9,7 @@ import {
 import {
   convertExpressionToFilterParam,
   convertFilterParamToExpression,
+  stripParserError,
 } from "@rilldata/web-common/features/dashboards/url-state/filters/converters.ts";
 import {
   type V1Expression,
@@ -20,6 +21,8 @@ export type MergedFilterParams = {
   inList: string[];
   // True when the merged expression cannot be represented as chips.
   advanced: boolean;
+  // A param that fails to parse is left out of `expr` and reported here.
+  errors: Error[];
 };
 
 /**
@@ -45,9 +48,16 @@ export function mergeFilterParams(
   const dimensionsWithInlistFilter: string[] = [];
   const seenInlistDimensions = new Set<string>();
   let advanced = false;
+  const errors: Error[] = [];
+  // A singular param is folded into every metrics view's param, so the same param often repeats.
+  // Parsing it once reports its error once.
+  const seenParams = new Set<string>();
 
   for (const param of urlParams.values()) {
+    if (seenParams.has(param)) continue;
+    seenParams.add(param);
     const parsed = parseFilterParam(param);
+    if (parsed.error) errors.push(parsed.error);
 
     for (const condition of topLevelConditions(parsed.expr)) {
       // A nested AND/OR has no chip of its own, and neither does an operation outside the chip modes.
@@ -79,6 +89,7 @@ export function mergeFilterParams(
     expr: createAndExpression(exprs),
     inList: dimensionsWithInlistFilter,
     advanced,
+    errors,
   };
 }
 
@@ -229,13 +240,31 @@ function canonicalKey(expr: V1Expression | undefined): string {
 }
 
 /**
- * The parser throws on a malformed param.
- * Converting the url to explore state reports it as an error, so drop it here instead of throwing.
+ * The parser throws on a malformed param, and returns no expression for an incomplete one.
+ * Both are returned as an error instead, with the messages `convertURLSearchParamsToExploreState` uses.
+ * An empty param is no filter, so it is not an error.
  */
-function parseFilterParam(param: string) {
+function parseFilterParam(param: string): {
+  expr: V1Expression | undefined;
+  dimensionsWithInlistFilter: string[];
+  error?: Error;
+} {
   try {
-    return convertFilterParamToExpression(param);
-  } catch {
-    return { expr: undefined, dimensionsWithInlistFilter: [] };
+    const parsed = convertFilterParamToExpression(param);
+    if (!parsed.expr && param) {
+      return {
+        ...parsed,
+        error: new Error("Failed to parse filter: " + param),
+      };
+    }
+    return parsed;
+  } catch (e) {
+    return {
+      expr: undefined,
+      dimensionsWithInlistFilter: [],
+      error: new Error(
+        "Selected filter is invalid: " + stripParserError(e as Error),
+      ),
+    };
   }
 }
