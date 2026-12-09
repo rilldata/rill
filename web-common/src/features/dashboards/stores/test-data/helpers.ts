@@ -16,6 +16,8 @@ import { getExploreUrlParamsFromYAMLConfig } from "@rilldata/web-common/features
 import { getRillDefaultExploreState } from "@rilldata/web-common/features/dashboards/stores/get-rill-default-explore-state";
 import { convertURLSearchParamsToFullExploreState } from "@rilldata/web-common/features/dashboards/url-state/convert-url-params-to-full-explore-state";
 import { getRillDefaultExploreUrlParams } from "@rilldata/web-common/features/dashboards/url-state/get-rill-default-explore-url-params";
+import { ExploreStateURLParams } from "@rilldata/web-common/features/dashboards/url-state/url-params";
+import { V1TimeGrainToToken } from "@rilldata/web-common/lib/time/new-grains";
 import {
   mergeExploreUrlParams,
   normalizeExploreUrlParams,
@@ -26,6 +28,7 @@ import {
   type V1Expression,
   type V1MetricsViewSpec,
   type V1MetricsViewTimeRangeResponse,
+  type V1TimeGrain,
   type V1TimeRangeSummary,
 } from "@rilldata/web-common/runtime-client";
 import { deepClone } from "@vitest/utils/helpers";
@@ -145,8 +148,14 @@ export function assertMetricsViewRaw(
  * component initialisation. renderInRuntimeContext mounts a harness that supplies the
  * QueryClient context and an effect owner. Callers own the returned `destroy`.
  */
-export function initStateManagers(metricsViewName = AD_BIDS_NAME) {
-  const exploreName = metricsViewName + "_explore";
+export function initStateManagers(
+  // Filters are keyed by the explore spec's metrics view, `AD_BIDS_METRICS_NAME`,
+  // so tests that apply filters need to pass that.
+  metricsViewName = AD_BIDS_NAME,
+  // Overrides the grain of the store's time range.
+  timeGrain?: V1TimeGrain,
+) {
+  const exploreName = AD_BIDS_EXPLORE_NAME;
 
   metricsExplorerStore.remove(AD_BIDS_EXPLORE_NAME);
   initAdBidsInStore();
@@ -163,6 +172,20 @@ export function initStateManagers(metricsViewName = AD_BIDS_NAME) {
       runtimeClient,
     }),
   );
+
+  // Explore hands the url to the time filter manager through DashboardStateSync, which is not mounted here.
+  // Seed it with the store's time range, so queries that read the manager have a range to resolve.
+  const { selectedTimeRange } = get(metricsExplorerStore).entities[exploreName];
+  if (selectedTimeRange?.name) {
+    const urlParams = new URLSearchParams({
+      [ExploreStateURLParams.TimeRange]: selectedTimeRange.name,
+    });
+    const grain = timeGrain ?? selectedTimeRange.interval;
+    if (grain) {
+      urlParams.set(ExploreStateURLParams.TimeGrain, V1TimeGrainToToken[grain]);
+    }
+    stateManagers.timeFilterManager.storeSync.setUrlParams(urlParams);
+  }
 
   return { stateManagers, queryClient, destroy };
 }
