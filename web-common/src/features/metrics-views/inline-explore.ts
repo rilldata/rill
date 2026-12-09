@@ -25,10 +25,13 @@ export type InlineExploreState = {
   exploreEnabled: boolean;
   // The inline explore's `name` override, or null to default to the metrics view name.
   exploreName: string | null;
+  // True when the file sets `parent`, i.e. it is a derived metrics view.
+  isDerived: boolean;
 };
 
 // parseInlineExploreState inspects a metrics view file's YAML for the inline
-// explore configuration. It never throws: unparseable content yields all-false state.
+// explore configuration and whether the metrics view is derived.
+// It never throws: unparseable content yields all-false state.
 export function parseInlineExploreState(
   content: string | null | undefined,
 ): InlineExploreState {
@@ -46,7 +49,9 @@ export function parseInlineExploreState(
   const exploreName =
     typeof rawName === "string" && rawName !== "" ? rawName : null;
 
-  return { isLatestVersion, exploreEnabled, exploreName };
+  const isDerived = Boolean(doc.get("parent"));
+
+  return { isLatestVersion, exploreEnabled, exploreName, isDerived };
 }
 
 // previewInlineExplore opens the explore emitted by a metrics view file's inline

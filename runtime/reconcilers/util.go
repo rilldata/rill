@@ -205,11 +205,11 @@ func exploreNameFromAnnotations(annotations map[string]string, fallback string) 
 }
 
 // dashboardConditionKinds returns the kinds of resources that transitive access to a dashboard grants in full, whatever the dashboard contains.
-// Those are the themes that style the dashboard,
+// Those are the themes that style the dashboard, the translations that localize it,
 // and, if the claims can use AI, the skills that the dashboard's AI chat lists in its "/" picker.
 // The AI agents load skills regardless of resource restrictions, so the picker would otherwise miss skills the agents use.
 func dashboardConditionKinds(claims *runtime.SecurityClaims) []string {
-	kinds := []string{runtime.ResourceKindTheme}
+	kinds := []string{runtime.ResourceKindTheme, runtime.ResourceKindTranslation}
 	if claims.Can(runtime.UseAI) {
 		kinds = append(kinds, runtime.ResourceKindSkill)
 	}

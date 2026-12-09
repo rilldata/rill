@@ -11,7 +11,11 @@
   import CanvasPivotRenderer from "./CanvasPivotRenderer.svelte";
   import { fieldNames, sortingFromSpec } from "./field-config";
   import { validateTableSchema } from "./selector";
-  import { normalizeRowLimit, tableFieldMapper } from "./util";
+  import {
+    normalizeRowLimit,
+    pivotChipsFromSpec,
+    tableFieldMapper,
+  } from "./util";
 
   export let component: PivotCanvasComponent;
   // Set by the canvas editor; the view and embed surfaces leave it false.
@@ -157,14 +161,6 @@
         measureFormatting,
       }));
     } else {
-      // Measures on rows: the measure chips follow the row dimensions, as the
-      // innermost row level (see pivot-row-levels.ts)
-      const measureChips = tableFieldMapper(
-        fieldNames(spec.measures),
-        metricsViewSpec,
-        spec.adhoc_measures,
-      );
-      const measuresOnRows = spec.measures_on === "rows";
       pivotState.update((state) => ({
         ...state,
         sorting,
@@ -172,14 +168,7 @@
         activeCell: null,
         columnPage: 1,
         rowPage: 1,
-        columns: [
-          ...tableFieldMapper(fieldNames(spec.col_dimensions), metricsViewSpec),
-          ...(measuresOnRows ? [] : measureChips),
-        ],
-        rows: [
-          ...tableFieldMapper(fieldNames(spec.row_dimensions), metricsViewSpec),
-          ...(measuresOnRows ? measureChips : []),
-        ],
+        ...pivotChipsFromSpec(spec, metricsViewSpec),
         showTotalsColumn: spec.hide_totals_col !== true,
         showTotalsRow: spec.hide_totals_row !== true,
         totalsRowPosition: spec.totals_row_position ?? "top",

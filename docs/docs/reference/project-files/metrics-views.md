@@ -34,7 +34,7 @@ _[string]_ - Extra instructions for [AI agents](/guide/ai/mcp). Used to guide na
 
 ### `parent`
 
-_[string]_ - Refers to the parent metrics view from which this metrics view is derived. If specified, this will inherit properties from the parent metrics view
+_[string]_ - Refers to the parent metrics view from which this metrics view is derived. If specified, this will inherit properties from the parent metrics view, and `dimensions` and `measures` can only override the presentation of the parent's fields (see [overrides in derived metrics views](#overrides-in-derived-metrics-views))
 
 ### `model`
 
@@ -94,7 +94,7 @@ _[string]_ - The maximum time span any single query against this metrics view ma
 
 ### `dimensions`
 
-_[array of object]_ - Relates to exploring segments or dimensions of your data and filtering the dashboard
+_[array of object]_ - Relates to exploring segments or dimensions of your data and filtering the dashboard. In a derived metrics view, entries override the presentation of the parent's dimensions instead (see [overrides in derived metrics views](#overrides-in-derived-metrics-views))
 
   - **`name`** - _[string]_ - a stable identifier for the dimension
 
@@ -126,7 +126,7 @@ _[array of object]_ - Relates to exploring segments or dimensions of your data a
 
 ### `measures`
 
-_[array of object]_ - Used to define the numeric aggregates of columns from your data model
+_[array of object]_ - Used to define the numeric aggregates of columns from your data model. In a derived metrics view, entries override the presentation of the parent's measures instead (see [overrides in derived metrics views](#overrides-in-derived-metrics-views))
 
   - **`name`** - _[string]_ - a stable identifier for the measure _(required)_
 
@@ -196,7 +196,7 @@ _[array of object]_ - Used to define the numeric aggregates of columns from your
 
         - **`time_grain`** - _[string]_ - Time grain for time-based dimensions.
 
-  - **`valid_percent_of_total`** - _[boolean]_ - Indicates whether percent-of-total values should be rendered for this measure.
+  - **`valid_percent_of_total`** - _[boolean]_ - Indicates whether the measure's values sum across dimension values, which is true of sums and false of averages, ratios and distinct counts. When true, dashboards show percent-of-total values for the measure, and explore time series stack dimension comparisons by default when this is true of every measure in the explore.
 
   - **`format_preset`** - _[string]_ - Controls the formatting of this measure using a predefined preset. Measures cannot have both `format_preset` and `format_d3`. If neither is supplied, the measure will be formatted using the `humanize` preset by default.
   
@@ -611,6 +611,49 @@ _[object]_ - Defines an optional inline explore view for the metrics view. If no
   - **`embeds`** - _[object]_ - Configuration options for embedded explore views.
 
     - **`hide_pivot`** - _[boolean]_ - When true, hides the pivot table view in embedded mode.
+
+## Overrides in derived metrics views
+
+When `parent` is set, `dimensions` and `measures` don't define new fields.
+Each entry names a dimension or measure of the parent that `parent_dimensions` or `parent_measures` selects, and overrides how it is presented, for example to relabel a field defined in a generated parent file.
+Keys that an entry sets replace the parent's values, and keys that it leaves out are inherited.
+Keys that define a field, such as `column`, `expression`, `type`, `window`, `per` or `requires`, are errors.
+An override cannot clear a value: empty values, and `false` for `lower_is_better` or `valid_percent_of_total`, are errors.
+See [Derived metrics views](/developers/build/metrics-view/derived-metrics-views#dimensions-and-measures) for examples.
+
+### `dimensions`
+
+_[array of object]_ - Overrides of the parent's dimensions
+
+  - **`name`** - _[string]_ - The name of the parent dimension to override _(required)_
+
+  - **`display_name`** - _[string]_ - Replaces the dimension's display name
+
+  - **`description`** - _[string]_ - Replaces the dimension's description
+
+  - **`tags`** - _[array of string]_ - Replaces the dimension's tags
+
+### `measures`
+
+_[array of object]_ - Overrides of the parent's measures
+
+  - **`name`** - _[string]_ - The name of the parent measure to override _(required)_
+
+  - **`display_name`** - _[string]_ - Replaces the measure's display name
+
+  - **`description`** - _[string]_ - Replaces the measure's description
+
+  - **`tags`** - _[array of string]_ - Replaces the measure's tags
+
+  - **`format_preset`** - _[string]_ - Replaces the measure's format preset, and drops a `format_d3` and `format_d3_locale` set by the parent
+
+  - **`format_d3`** - _[string]_ - Replaces the measure's d3 format, and drops a `format_preset` set by the parent
+
+  - **`format_d3_locale`** - _[object]_ - Replaces the measure's d3 locale. The measure must have a `format_d3`, set by the parent or by the override
+
+  - **`lower_is_better`** - _[boolean]_ - Set to `true` to mark decreases in the measure as favorable
+
+  - **`valid_percent_of_total`** - _[boolean]_ - Set to `true` to render percent-of-total values for the measure
 
 ## Common Properties
 

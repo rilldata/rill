@@ -6,7 +6,7 @@
     parseBookmarks,
   } from "@rilldata/web-admin/features/bookmarks/utils.ts";
   import { getBookmarksQueryOptions } from "@rilldata/web-admin/features/bookmarks/selectors.ts";
-  import { createUrlForExploreYAMLDefaultState } from "@rilldata/web-common/features/dashboards/stores/get-explore-state-from-yaml-config.ts";
+  import { createUrlForExploreYAMLDefaultState } from "@rilldata/web-common/features/dashboards/url-state/get-explore-url-params-from-yaml-config.ts";
   import { createRillDefaultExploreUrlParamsV2 } from "@rilldata/web-common/features/dashboards/url-state/get-rill-default-explore-url-params.ts";
   import { getProjectIdQueryOptions } from "@rilldata/web-admin/features/projects/selectors.ts";
   import { ResourceKind } from "@rilldata/web-common/features/entity-management/resource-selectors.ts";

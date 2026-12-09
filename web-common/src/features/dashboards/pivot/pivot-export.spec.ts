@@ -148,6 +148,55 @@ describe("getPivotAggregationRequest", () => {
       { name: "domain", desc: false },
     ]);
   });
+
+  it.each([
+    ["the time column", "timestamp_rill_TIME_GRAIN_DAY"],
+    ["the row header", PIVOT_ROW_HEADER_KEY],
+  ])(
+    "keeps a descending time row sort stored on %s with measures on rows",
+    (_, sortId) => {
+      const day = chip(PivotChipType.Time, V1TimeGrain.TIME_GRAIN_DAY);
+      const rows = [day, chip(PivotChipType.Measure, "impressions")];
+      const request = getPivotAggregationRequest({
+        instanceId: "default",
+        metricsViewName: "AdBids_metrics",
+        timeDimension: "timestamp",
+        exploreState: {
+          selectedTimezone: "UTC",
+          whereFilter: createAndExpression([]),
+        } as ExploreState,
+        timeRange: {
+          start: "2024-01-01T00:00:00Z",
+          end: "2024-02-01T00:00:00Z",
+        },
+        rows,
+        columns: {
+          dimension: [chip(PivotChipType.Dimension, "publisher")],
+          measure: [],
+        },
+        enableComparison: false,
+        comparisonTime: undefined,
+        isFlat: false,
+        pivotState: {
+          rows,
+          columns: [],
+          sorting: [{ id: sortId, desc: true }],
+          expanded: {},
+          columnPage: 1,
+          rowPage: 1,
+          enableComparison: false,
+          tableMode: "nest",
+          activeCell: null,
+          showTotalsColumn: true,
+          showTotalsRow: true,
+        },
+      });
+      // The request sorts by the time column's export alias
+      expect(request?.sort).toEqual([
+        { name: "Time TIME_GRAIN_DAY", desc: true },
+      ]);
+    },
+  );
 });
 
 describe("canExportPivot", () => {

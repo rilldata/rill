@@ -44,6 +44,7 @@
   import MetricsTable from "../visual-metrics-editing/MetricsTable.svelte";
   import VisualMetricsSidebar from "../visual-metrics-editing/VisualMetricsSidebar.svelte";
   import type { Confirmation, ItemType } from "../visual-metrics-editing/lib";
+  import { defaultText } from "../visual-metrics-editing/translation-template";
   import {
     editingItemData,
     types,
@@ -258,8 +259,8 @@
       const value = d.name || d.resourceName;
       return {
         value,
-        label: d.display_name || value,
-        tooltip: d.description || undefined,
+        label: defaultText(d.display_name) || value,
+        tooltip: defaultText(d.description) || undefined,
         icon: Clock,
         group: "Time dimensions",
       };
@@ -286,7 +287,7 @@
   $: dimensionNamesAndLabels = itemGroups.dimensions.reduce(
     (acc, { name, display_name, resourceName }) => {
       acc.name = Math.max(acc.name, name.length || resourceName?.length || 0);
-      acc.label = Math.max(acc.label, display_name.length);
+      acc.label = Math.max(acc.label, defaultText(display_name).length);
       return acc;
     },
     { name: 0, label: 0 },
@@ -295,7 +296,7 @@
   $: measureNamesAndLabels = itemGroups.measures.reduce(
     (acc, { name, display_name }) => {
       acc.name = Math.max(acc.name, name.length);
-      acc.label = Math.max(acc.label, display_name.length);
+      acc.label = Math.max(acc.label, defaultText(display_name).length);
       return acc;
     },
     { name: 0, label: 0 },

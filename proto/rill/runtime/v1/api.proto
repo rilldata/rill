@@ -217,6 +217,12 @@ service RuntimeService {
     option (google.api.http) = {get: "/v1/instances/{instance_id}/resources/explore"};
   }
 
+  // ExportMetricsViewsOssie exports metrics views as an Apache Ossie (Incubating) semantic model document.
+  // It exports the valid spec of each metrics view with the caller's security policies applied, and never exports the policies themselves.
+  rpc ExportMetricsViewsOssie(ExportMetricsViewsOssieRequest) returns (ExportMetricsViewsOssieResponse) {
+    option (google.api.http) = {get: "/v1/instances/{instance_id}/ossie/export"};
+  }
+
   // GetModelPartitions returns the partitions of a model
   rpc GetModelPartitions(GetModelPartitionsRequest) returns (GetModelPartitionsResponse) {
     option (google.api.http) = {get: "/v1/instances/{instance_id}/models/{model}/partitions"};
@@ -1035,6 +1041,9 @@ message ListResourcesRequest {
   uint32 page_size = 5 [(validate.rules).uint32 = {ignore_empty: true, lte: 10000}];
   // Page token returned by a previous ListResources call.
   string page_token = 6;
+  // Optional locale, such as "es" or "pt-BR", to localize display names and descriptions with the project's translations.
+  // If empty, they are returned with the defaults from their templates.
+  string locale = 7 [(validate.rules).string = {ignore_empty: true, max_len: 35}];
 }
 
 message ListResourcesResponse {
@@ -1048,6 +1057,9 @@ message WatchResourcesRequest {
   string instance_id = 1;
   string kind = 2;
   bool replay = 3;
+  // Optional locale, such as "es" or "pt-BR", to localize display names and descriptions with the project's translations.
+  // If empty, they are returned with the defaults from their templates.
+  string locale = 4 [(validate.rules).string = {ignore_empty: true, max_len: 35}];
 }
 
 message WatchResourcesResponse {
@@ -1060,6 +1072,9 @@ message GetResourceRequest {
   string instance_id = 1;
   ResourceName name = 2 [(validate.rules).message.required = true];
   bool skip_security_checks = 3;
+  // Optional locale, such as "es" or "pt-BR", to localize display names and descriptions with the project's translations.
+  // If empty, they are returned with the defaults from their templates.
+  string locale = 4 [(validate.rules).string = {ignore_empty: true, max_len: 35}];
 }
 
 message GetResourceResponse {
@@ -1069,11 +1084,75 @@ message GetResourceResponse {
 message GetExploreRequest {
   string instance_id = 1;
   string name = 2;
+  // Optional locale, such as "es" or "pt-BR", to localize display names and descriptions with the project's translations.
+  // If empty, they are returned with the defaults from their templates.
+  string locale = 3 [(validate.rules).string = {ignore_empty: true, max_len: 35}];
 }
 
 message GetExploreResponse {
   Resource explore = 1;
   Resource metrics_view = 2;
+}
+
+// Request message for RuntimeService.ExportMetricsViewsOssie
+message ExportMetricsViewsOssieRequest {
+  // Encoding of the document.
+  enum Format {
+    FORMAT_UNSPECIFIED = 0;
+    FORMAT_YAML = 1;
+    FORMAT_JSON = 2;
+  }
+
+  string instance_id = 1;
+  // Names of the metrics views to export, each as one dataset of the document.
+  // When empty, every valid metrics view the caller can access is exported.
+  repeated string metrics_views = 2;
+  // Ossie version of the document: "0.3.0.dev0" (the default) or "0.1.1".
+  string ossie_version = 3;
+  // Name of the semantic model.
+  // Defaults to the metrics view's name when metrics_views names one metrics view, and to the project's name otherwise.
+  string model_name = 4;
+  // Encoding of the document. Defaults to YAML.
+  Format format = 5 [(validate.rules).enum.defined_only = true];
+  // If true, warnings are reported as errors, including settings that only a Rill extension can carry.
+  bool strict = 6;
+}
+
+// Response message for RuntimeService.ExportMetricsViewsOssie
+message ExportMetricsViewsOssieResponse {
+  // One finding about one element of the document.
+  message Issue {
+    enum Severity {
+      SEVERITY_UNSPECIFIED = 0;
+      SEVERITY_INFO = 1;
+      SEVERITY_WARNING = 2;
+      SEVERITY_ERROR = 3;
+    }
+
+    // What happened to the element.
+    enum Action {
+      ACTION_UNSPECIFIED = 0;
+      ACTION_KEPT = 1;
+      ACTION_APPROXIMATED = 2;
+      ACTION_LOST = 3;
+      ACTION_REFUSED = 4;
+    }
+
+    // Stable code of the finding, such as "NOT_PORTABLE".
+    // Codes are an open set: new ones may be added.
+    string code = 1;
+    Severity severity = 2;
+    // Location of the element in the document, such as "datasets[orders].metrics[revenue]".
+    string path = 3;
+    Action action = 4;
+    string message = 5;
+  }
+
+  // The Ossie document, encoded as requested.
+  string document = 1;
+  // What happened to each element of the exported metrics views, sorted by path.
+  // The export is incomplete or not portable when an issue has severity SEVERITY_ERROR.
+  repeated Issue issues = 2;
 }
 
 message GetModelPartitionsRequest {
@@ -1369,6 +1448,9 @@ message AnalystAgentContext {
   google.protobuf.Timestamp time_start = 8;
   // Optional end of a time range.
   google.protobuf.Timestamp time_end = 9;
+  // If true, the agent answers without creating charts.
+  // Clients that can't render charts (e.g. a chat app) set it so answers stand on their own with text and tables.
+  bool disable_charts = 13;
 }
 
 // Context for prompts handled by the developer_agent.
@@ -1547,6 +1629,10 @@ message CompleteRequest {
   string instance_id = 1 [(validate.rules).string = {pattern: "^[_\\-a-zA-Z0-9]+$"}];
   // Conversation ID to continue. If empty, a new conversation is created.
   string conversation_id = 2;
+  // Optional user agent of the client, recorded on the conversation when it is created (e.g. "rill/slack").
+  // It must start with "rill/" followed by lowercase letters, digits, ".", "_", "-" or "/".
+  // If empty, the conversation is recorded as a conversation in Rill's own UI ("rill/<runtime version>").
+  string user_agent = 18;
   // The prompt to complete.
   string prompt = 3;
   // Optional agent to use for the completion.
@@ -1573,6 +1659,9 @@ message CompleteRequest {
   // If model is set and effort is empty, the selected model uses its default effort, as it does for an effort it doesn't offer.
   // Both are ignored if the AI connector doesn't offer a choice.
   string effort = 17;
+  // Optional locale, such as "es" or "pt-BR", of the user.
+  // The analyst agent uses it to localize display names and descriptions with the project's translations.
+  string locale = 19 [(validate.rules).string = {ignore_empty: true, max_len: 35}];
 }
 
 // Response message for RuntimeService.Complete
@@ -1587,6 +1676,10 @@ message CompleteStreamingRequest {
   string instance_id = 1 [(validate.rules).string = {pattern: "^[_\\-a-zA-Z0-9]+$"}];
   // Conversation ID to continue. If empty, a new conversation is created.
   string conversation_id = 2;
+  // Optional user agent of the client, recorded on the conversation when it is created (e.g. "rill/slack").
+  // It must start with "rill/" followed by lowercase letters, digits, ".", "_", "-" or "/".
+  // If empty, the conversation is recorded as a conversation in Rill's own UI ("rill/<runtime version>").
+  string user_agent = 18;
   // The prompt to complete.
   string prompt = 3;
   // Optional agent to use for the completion.
@@ -1613,6 +1706,9 @@ message CompleteStreamingRequest {
   // If model is set and effort is empty, the selected model uses its default effort, as it does for an effort it doesn't offer.
   // Both are ignored if the AI connector doesn't offer a choice.
   string effort = 17;
+  // Optional locale, such as "es" or "pt-BR", of the user.
+  // The analyst agent uses it to localize display names and descriptions with the project's translations.
+  string locale = 19 [(validate.rules).string = {ignore_empty: true, max_len: 35}];
 }
 
 // Response message for RuntimeService.CompleteStreaming

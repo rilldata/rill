@@ -1,4 +1,7 @@
-import { getDimensionForTimeField } from "@rilldata/web-common/features/dashboards/aggregation-request/dimension-utils.ts";
+import {
+  getDimensionForTimeField,
+  getDimensionNameFromAggregationDimension,
+} from "@rilldata/web-common/features/dashboards/aggregation-request/dimension-utils.ts";
 import { sanitiseExpression } from "@rilldata/web-common/features/dashboards/stores/filter-utils";
 import type { ExploreState } from "@rilldata/web-common/features/dashboards/stores/explore-state";
 import { convertTimeManagerRangeToV1TimeRange } from "@rilldata/web-common/features/dashboards/time-controls/time-range-mappers";
@@ -280,12 +283,13 @@ export function getPivotAggregationRequest({
       ];
     }
   } else {
-    // Sort by the dimensions in the pivot's rows. With measures on rows the
-    // merged row header's sort belongs to the first row dimension, as in the
-    // table (see getSortForAccessor).
+    // Sort by the dimensions in the pivot's rows. A time dimension's sort
+    // names its column, `<time>_rill_<grain>`, as a header click stores it.
+    // With measures on rows the merged row header's sort belongs to the first
+    // row dimension, as in the table (see getSortForAccessor).
     sort = rowAggregationDimensions.map((d, i) => {
-      const sortIds =
-        measuresOnRows && i === 0 ? [d.name, PIVOT_ROW_HEADER_KEY] : [d.name];
+      const sortIds = [d.name, getDimensionNameFromAggregationDimension(d)];
+      if (measuresOnRows && i === 0) sortIds.push(PIVOT_ROW_HEADER_KEY);
       return {
         name: d.alias ? d.alias : d.name,
         desc:

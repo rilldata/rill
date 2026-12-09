@@ -49,6 +49,7 @@ const (
 	RuntimeService_WatchResources_FullMethodName             = "/rill.runtime.v1.RuntimeService/WatchResources"
 	RuntimeService_GetResource_FullMethodName                = "/rill.runtime.v1.RuntimeService/GetResource"
 	RuntimeService_GetExplore_FullMethodName                 = "/rill.runtime.v1.RuntimeService/GetExplore"
+	RuntimeService_ExportMetricsViewsOssie_FullMethodName    = "/rill.runtime.v1.RuntimeService/ExportMetricsViewsOssie"
 	RuntimeService_GetModelPartitions_FullMethodName         = "/rill.runtime.v1.RuntimeService/GetModelPartitions"
 	RuntimeService_SkipModelPartitions_FullMethodName        = "/rill.runtime.v1.RuntimeService/SkipModelPartitions"
 	RuntimeService_CreateTrigger_FullMethodName              = "/rill.runtime.v1.RuntimeService/CreateTrigger"
@@ -162,6 +163,9 @@ type RuntimeServiceClient interface {
 	GetResource(ctx context.Context, in *GetResourceRequest, opts ...grpc.CallOption) (*GetResourceResponse, error)
 	// GetExplore is a convenience RPC that combines looking up an Explore resource and its underlying MetricsView into one network call.
 	GetExplore(ctx context.Context, in *GetExploreRequest, opts ...grpc.CallOption) (*GetExploreResponse, error)
+	// ExportMetricsViewsOssie exports metrics views as an Apache Ossie (Incubating) semantic model document.
+	// It exports the valid spec of each metrics view with the caller's security policies applied, and never exports the policies themselves.
+	ExportMetricsViewsOssie(ctx context.Context, in *ExportMetricsViewsOssieRequest, opts ...grpc.CallOption) (*ExportMetricsViewsOssieResponse, error)
 	// GetModelPartitions returns the partitions of a model
 	GetModelPartitions(ctx context.Context, in *GetModelPartitionsRequest, opts ...grpc.CallOption) (*GetModelPartitionsResponse, error)
 	// SkipModelPartitions marks model partitions as skipped, excluding them from execution and from the model's error state.
@@ -593,6 +597,16 @@ func (c *runtimeServiceClient) GetExplore(ctx context.Context, in *GetExploreReq
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(GetExploreResponse)
 	err := c.cc.Invoke(ctx, RuntimeService_GetExplore_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *runtimeServiceClient) ExportMetricsViewsOssie(ctx context.Context, in *ExportMetricsViewsOssieRequest, opts ...grpc.CallOption) (*ExportMetricsViewsOssieResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ExportMetricsViewsOssieResponse)
+	err := c.cc.Invoke(ctx, RuntimeService_ExportMetricsViewsOssie_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -1088,6 +1102,9 @@ type RuntimeServiceServer interface {
 	GetResource(context.Context, *GetResourceRequest) (*GetResourceResponse, error)
 	// GetExplore is a convenience RPC that combines looking up an Explore resource and its underlying MetricsView into one network call.
 	GetExplore(context.Context, *GetExploreRequest) (*GetExploreResponse, error)
+	// ExportMetricsViewsOssie exports metrics views as an Apache Ossie (Incubating) semantic model document.
+	// It exports the valid spec of each metrics view with the caller's security policies applied, and never exports the policies themselves.
+	ExportMetricsViewsOssie(context.Context, *ExportMetricsViewsOssieRequest) (*ExportMetricsViewsOssieResponse, error)
 	// GetModelPartitions returns the partitions of a model
 	GetModelPartitions(context.Context, *GetModelPartitionsRequest) (*GetModelPartitionsResponse, error)
 	// SkipModelPartitions marks model partitions as skipped, excluding them from execution and from the model's error state.
@@ -1287,6 +1304,9 @@ func (UnimplementedRuntimeServiceServer) GetResource(context.Context, *GetResour
 }
 func (UnimplementedRuntimeServiceServer) GetExplore(context.Context, *GetExploreRequest) (*GetExploreResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GetExplore not implemented")
+}
+func (UnimplementedRuntimeServiceServer) ExportMetricsViewsOssie(context.Context, *ExportMetricsViewsOssieRequest) (*ExportMetricsViewsOssieResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ExportMetricsViewsOssie not implemented")
 }
 func (UnimplementedRuntimeServiceServer) GetModelPartitions(context.Context, *GetModelPartitionsRequest) (*GetModelPartitionsResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GetModelPartitions not implemented")
@@ -1947,6 +1967,24 @@ func _RuntimeService_GetExplore_Handler(srv interface{}, ctx context.Context, de
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(RuntimeServiceServer).GetExplore(ctx, req.(*GetExploreRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _RuntimeService_ExportMetricsViewsOssie_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ExportMetricsViewsOssieRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(RuntimeServiceServer).ExportMetricsViewsOssie(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: RuntimeService_ExportMetricsViewsOssie_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(RuntimeServiceServer).ExportMetricsViewsOssie(ctx, req.(*ExportMetricsViewsOssieRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -2796,6 +2834,10 @@ var RuntimeService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetExplore",
 			Handler:    _RuntimeService_GetExplore_Handler,
+		},
+		{
+			MethodName: "ExportMetricsViewsOssie",
+			Handler:    _RuntimeService_ExportMetricsViewsOssie_Handler,
 		},
 		{
 			MethodName: "GetModelPartitions",
