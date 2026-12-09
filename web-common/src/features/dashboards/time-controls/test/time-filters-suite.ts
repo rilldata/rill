@@ -70,12 +70,6 @@ export interface TimeFiltersVariant {
   pageMock(): PageMockForComponentTests;
   /** If true, the url search assertions will be no-op. */
   noUrlSync?: boolean;
-  /**
-   * If true, the url keeps a fixed grain that a new range does not allow,
-   * rather than the grain in effect for that range.
-   * TODO: remove once the grain rule for a disallowed url grain is settled (see `TimeFilterManager.timeGrain`).
-   */
-  urlKeepsDisallowedGrain?: boolean;
 }
 
 /**
@@ -162,7 +156,8 @@ export function testTimeRangeFilters(variant: TimeFiltersVariant) {
       assertTimeGrain(V1TimeGrain.TIME_GRAIN_HOUR);
       const hoursUrlSearch = urlSearchWithTimeParams({
         tr: hoursTimeRange,
-        grain: variant.urlKeepsDisallowedGrain ? "day" : "hour",
+        // Day is not allowed for 12 hours, so the url follows the grain in effect.
+        grain: "hour",
       });
       assertUrlSearch(hoursUrlSearch);
       assertUrlSearchHistory(weeksUrlSearch, hoursUrlSearch);

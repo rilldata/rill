@@ -36,6 +36,7 @@ export function buildBookmarkRows({
   organization,
   project,
   isEmbedded = false,
+  onlyListedDashboards = false,
   recentlyUsed,
 }: {
   bookmarks: V1Bookmark[];
@@ -44,6 +45,8 @@ export function buildBookmarkRows({
   project: string;
   // Links to the embed dashboard routes instead of the Rill Cloud ones.
   isEmbedded?: boolean;
+  // Leaves out the bookmarks of dashboards that are not in `dashboards`, such as when an embed limits its dashboards to tags.
+  onlyListedDashboards?: boolean;
   // Bookmark id to epoch milliseconds, see RecentlyUsedBookmarks.
   recentlyUsed: Record<string, number>;
 }): BookmarkListRow[] {
@@ -59,7 +62,15 @@ export function buildBookmarkRows({
 
   // Home bookmarks are not listed: opening a dashboard already shows its home view, so a row for it would only duplicate the dashboard's own link.
   // They are managed from the home menu on the dashboard.
-  const listedBookmarks = bookmarks.filter((bookmark) => !bookmark.default);
+  const listedBookmarks = bookmarks.filter((bookmark) => {
+    if (bookmark.default) return false;
+    if (!onlyListedDashboards) return true;
+    const key = dashboardKey(
+      bookmark.resourceKind ?? "",
+      bookmark.resourceName ?? "",
+    );
+    return dashboardTitles.has(key);
+  });
 
   return listedBookmarks.map((bookmark) => {
     const kind = bookmark.resourceKind ?? "";

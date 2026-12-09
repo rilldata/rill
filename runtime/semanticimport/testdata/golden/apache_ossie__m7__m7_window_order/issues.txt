@@ -1,0 +1,4 @@
+warning lost NO_MEASURES datasets[sales]: the dataset has no metrics that could be imported, and a metrics view needs at least one measure, so it is not imported (fields: 5)
+warning refused EXPRESSION_UNSUPPORTED datasets[sales].fields[amount_rank]: window functions (OVER) are not supported in dimensions
+warning refused EXPRESSION_UNSUPPORTED datasets[sales].fields[prior_order_amount]: window functions (OVER) are not supported in dimensions
+warning refused EXPRESSION_UNSUPPORTED datasets[sales].fields[running_total_amount]: window functions (OVER) are not supported in dimensions

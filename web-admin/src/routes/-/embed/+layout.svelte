@@ -44,27 +44,12 @@
   featureFlags.set(false, "adminServer");
   featureFlags.set(embedAdminActions, "embedAdminActions");
 
-  // Extract active resource info from current route
+  $: activeDashboard = getDashboardFromEmbedRoute($page.route.id, $page.params);
   // Falls back to Canvas if route doesn't match a dashboard pattern (e.g., project page)
-  $: activeResource = getDashboardFromEmbedRoute(
-    $page.route.id,
-    $page.params,
-  ) ?? {
+  $: activeResource = activeDashboard ?? {
     kind: ResourceKind.Canvas,
     name: $page.params.name,
   };
-
-  $: onProjectPage = !activeResource;
-
-  $: showDashboardChat = $dashboardChat && !onProjectPage;
-  // Resource kind can be metrics view in some cases. But internally to render it will have to have an equivalent explore.
-  $: correctedKindForChat =
-    activeResource?.kind === ResourceKind.MetricsView
-      ? ResourceKind.Explore
-      : (activeResource?.kind as
-          | ResourceKind.Explore
-          | ResourceKind.Canvas
-          | undefined);
 
   // Suppress browser back/forward
   beforeNavigate((nav) => {
@@ -158,8 +143,9 @@
       <div class="flex-1 overflow-hidden">
         <slot />
       </div>
-      {#if showDashboardChat && correctedKindForChat}
-        <DashboardChat kind={correctedKindForChat} />
+      <!-- The chat only has a dashboard to talk about on dashboard pages, not on the project, alerts or reports pages. -->
+      {#if $dashboardChat && activeDashboard}
+        <DashboardChat resource={activeDashboard} />
       {/if}
     </div>
   </RuntimeProvider>

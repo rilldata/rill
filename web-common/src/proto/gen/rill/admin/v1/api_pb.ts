@@ -2873,6 +2873,16 @@ export class GetIFrameRequest extends Message<GetIFrameRequest> {
   hideNavigationBar = false;
 
   /**
+   * DashboardTags limits the dashboards the embed lists to those with any of these tags, and hides the tag filter.
+   * It applies to the home page, the dashboard switcher in the navigation bar and the bookmarks list.
+   * It is only meaningful when `navigation` is true.
+   * It decides which dashboards the embed lists, not which ones the user can access; use security policies for that.
+   *
+   * @generated from field: repeated string dashboard_tags = 21;
+   */
+  dashboardTags: string[] = [];
+
+  /**
    * Blob containing UI state for rendering the initial embed. Not currently supported.
    *
    * @generated from field: string state = 7;
@@ -2917,6 +2927,7 @@ export class GetIFrameRequest extends Message<GetIFrameRequest> {
     { no: 15, name: "theme_mode", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 13, name: "navigation", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
     { no: 18, name: "hide_navigation_bar", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+    { no: 21, name: "dashboard_tags", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
     { no: 7, name: "state", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 8, name: "query", kind: "map", K: 9 /* ScalarType.STRING */, V: {kind: "scalar", T: 9 /* ScalarType.STRING */} },
     { no: 17, name: "superuser_force_access", kind: "scalar", T: 8 /* ScalarType.BOOL */ },

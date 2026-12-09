@@ -1,0 +1,18 @@
+info lost METADATA_NOT_APPLIED (document): the model's description is not applied: there is no model-level object in Rill
+warning lost NO_MEASURES datasets[customers]: the dataset has no metrics that could be imported, and a metrics view needs at least one measure, so it is not imported (fields: 2)
+info kept MAPPED datasets[orders]: metrics view "orders" over main.raw.orders
+info lost METADATA_NOT_APPLIED datasets[orders]: primary and unique keys are not applied: metrics views do not declare keys
+info kept FIELD_INLINED datasets[orders].fields[Order Date]: the field has no dimension metadata and metrics use it, so it is inlined into their expressions instead of becoming a dimension
+info kept FIELD_INLINED datasets[orders].fields[amount]: the field has no dimension metadata and metrics use it, so it is inlined into their expressions instead of becoming a dimension
+info kept MAPPED datasets[orders].fields[customer_id]: dimension "customer_id" with column "o_custkey" (expression from portable sql)
+info kept MAPPED datasets[orders].fields[order_id]: dimension "order_id" with column "o_orderkey" (expression from portable sql)
+info kept MAPPED datasets[orders].fields[raw_region]: dimension "raw_region" with column "region" (expression from portable sql)
+info kept MAPPED datasets[orders].fields[region]: dimension "region" with expression (expression from portable sql)
+warning refused EXPRESSION_DIALECT_MISSING datasets[orders].metrics[big_orders]: the expression has no variant for DUCKDB and no portable one (it has DATABRICKS)
+info kept MAPPED datasets[orders].metrics[discount]: measure "discount" in metrics view "orders" (expression from portable sql)
+info kept MAPPED datasets[orders].metrics[recent_orders]: measure "recent_orders" in metrics view "orders" (expression from portable sql)
+info kept MAPPED datasets[orders].metrics[revenue]: measure "revenue" in metrics view "orders" (expression from portable sql)
+info approximated METADATA_APPROXIMATED datasets[orders].metrics[revenue]: AI context synonyms are appended to the description
+info kept MAPPED metrics[average_amount]: measure "average_amount" in metrics view "orders" (expression from portable sql)
+warning lost CROSS_DATASET_METRIC metrics[revenue_per_customer]: the metric combines datasets customers, orders; a metrics view reads one table, and relationships are not applied
+warning lost RELATIONSHIP_NOT_APPLIED relationships[orders_to_customers]: the join from orders to customers is not applied: a metrics view reads one table, so fields of customers cannot be used with metrics of orders

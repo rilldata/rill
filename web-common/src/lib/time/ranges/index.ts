@@ -35,17 +35,8 @@ import {
   type TimeRangeOption,
   TimeRangePreset,
 } from "../types";
-import {
-  DateTime,
-  type DateTimeUnit,
-  type DurationLike,
-  Interval,
-} from "luxon";
-import {
-  floorToGrain,
-  plusGrain,
-  V1TimeGrainToDateTimeUnit,
-} from "../new-grains";
+import { DateTime, type DateTimeUnit, Interval } from "luxon";
+import { floorToGrain, plusGrain } from "../new-grains";
 
 // Loop through all presets to check if they can be a part of subset of given start and end date
 export function getChildTimeRanges(
@@ -240,16 +231,16 @@ export function getAdjustedInterval(
     return undefined;
   }
 
-  const luxonUnit = V1TimeGrainToDateTimeUnit[grain];
-  const duration: DurationLike = { [luxonUnit]: 1 };
-
   // Should only fail if somehow the Luxon unit is invalid
   try {
-    const start = interval.start
-      .setZone(zone)
-      .minus(duration)
-      .startOf(luxonUnit);
-    const end = interval.end.setZone(zone).plus(duration).startOf(luxonUnit);
+    // The window grows by one grain on each side. Keep it within the bounds of a protobuf timestamp,
+    // which a range starting at a placeholder date such as 0001-01-01 would otherwise cross.
+    const start = clampToTimestampBounds(
+      floorToGrain(plusGrain(interval.start.setZone(zone), grain, -1), grain),
+    );
+    const end = clampToTimestampBounds(
+      floorToGrain(plusGrain(interval.end.setZone(zone), grain, 1), grain),
+    );
 
     return Interval.fromDateTimes(start, end);
   } catch {

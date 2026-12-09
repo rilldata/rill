@@ -1,0 +1,79 @@
+semantic_models:
+  - name: orders
+    description: Orders placed in the shop.
+    model: ref('orders')
+    defaults:
+      agg_time_dimension: ordered_at
+    entities:
+      - name: order_id
+        type: primary
+      - name: customer
+        type: foreign
+        expr: customer_id
+    dimensions:
+      - name: ordered_at
+        type: time
+        type_params:
+          time_granularity: day
+      - name: region
+        label: Sales region
+        type: categorical
+      - name: is_food_order
+        type: categorical
+    measures:
+      - name: order_total
+        description: Total order amount.
+        agg: sum
+      - name: order_count
+        agg: sum
+        expr: "1"
+      - name: food_order_count
+        agg: sum
+        expr: case when is_food_order then 1 else 0 end
+  - name: customers
+    description: Shop customers.
+    model: ref('customers')
+    entities:
+      - name: customer
+        type: primary
+        expr: customer_id
+    dimensions:
+      - name: customer_name
+        type: categorical
+metrics:
+  - name: revenue
+    label: Revenue
+    description: Sum of order totals.
+    type: simple
+    type_params:
+      measure: order_total
+  - name: order_count
+    label: Orders
+    type: simple
+    type_params:
+      measure: order_count
+  - name: food_orders
+    label: Food orders
+    type: simple
+    type_params:
+      measure: food_order_count
+  - name: average_order_value
+    label: Average order value
+    type: ratio
+    type_params:
+      numerator: revenue
+      denominator: order_count
+  - name: food_order_share
+    label: Food order share
+    type: derived
+    type_params:
+      expr: food_orders / order_count
+      metrics:
+        - name: food_orders
+        - name: order_count
+  - name: east_revenue
+    label: East revenue
+    type: simple
+    filter: "{{ Dimension('order_id__region') }} = 'east'"
+    type_params:
+      measure: order_total
