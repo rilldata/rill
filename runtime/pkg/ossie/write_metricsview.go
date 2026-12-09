@@ -80,8 +80,13 @@ func ExportMetricsViews(views []*MetricsViewExport, opts ExportOptions) ([]byte,
 			}
 		}
 	}
+	// Strict exports turn every warning into an error.
 	if opts.Strict {
-		promoteWarnings(issues)
+		for i := range issues {
+			if issues[i].Severity == SeverityWarning {
+				issues[i].Severity = SeverityError
+			}
+		}
 	}
 	SortIssues(issues)
 	return data, issues, nil
@@ -197,8 +202,8 @@ type viewExporter struct {
 	tokens map[string][]Token
 	// dropped caches whether a measure is left out because it depends on something the caller cannot access.
 	dropped map[string]bool
-	// portable caches whether a measure is exported as a metric; the key is absent while it is being decided.
-	portable map[string]bool
+	// notPortable caches why a measure is not exported as a metric, with "" when it is; the key is absent until it is decided.
+	notPortable map[string]string
 	// metricNames holds the lowercase names of the dataset-scoped metrics.
 	metricNames map[string]bool
 	// derivedSQL caches the rewritten expressions of derived measures exported as model-scoped metrics.
@@ -218,7 +223,7 @@ func newViewExporter(v *MetricsViewExport) *viewExporter {
 		measures:    make(map[string]*runtimev1.MetricsViewSpec_Measure),
 		tokens:      make(map[string][]Token),
 		dropped:     make(map[string]bool),
-		portable:    make(map[string]bool),
+		notPortable: make(map[string]string),
 		metricNames: make(map[string]bool),
 		derivedSQL:  make(map[string]string),
 	}
@@ -247,7 +252,14 @@ func newViewExporter(v *MetricsViewExport) *viewExporter {
 }
 
 func (x *viewExporter) export() {
-	source := sourceRef(x.spec.Database, x.spec.DatabaseSchema, x.spec.Table)
+	// The source is the table's database, schema and name, leaving out empty parts.
+	var parts []string
+	for _, p := range []string{x.spec.Database, x.spec.DatabaseSchema, x.spec.Table} {
+		if p != "" {
+			parts = append(parts, quoteIdent(p))
+		}
+	}
+	source := strings.Join(parts, ".")
 	x.ds = &Dataset{
 		Name:        x.v.Name,
 		Source:      source,
@@ -299,27 +311,25 @@ func (x *viewExporter) exportDimensions() {
 			f.Expression.SQL = quoteIdent(column)
 			x.info(path, "the dimension maps to a field over column %q", column)
 		}
-		code := typeCode(d.DataType)
+		code := d.DataType.GetCode()
 		switch {
 		case d.Type == runtimev1.MetricsViewSpec_DIMENSION_TYPE_TIME:
-			f.Dimension.IsTime = ptr(true)
+			f.Dimension.IsTime = new(true)
 		case f.DataType.IsTemporal() || code == runtimev1.Type_CODE_DATE || code == runtimev1.Type_CODE_TIMESTAMP || code == runtimev1.Type_CODE_TIME:
 			// Ossie treats fields with temporal data types as time dimensions unless told otherwise.
-			f.Dimension.IsTime = ptr(false)
+			f.Dimension.IsTime = new(false)
 		}
 		if len(d.Tags) > 0 {
 			f.ExtendedMetadata = &FieldExtendedMetadata{GroupLabels: d.Tags}
 		}
 
+		// The keys that Ossie fields cannot carry are copied from the dimension's YAML.
+		y := dimensionYAML(d)
 		ext := make(map[string]any)
-		if d.Uri != "" {
-			x.setting(ext, path, "uri", d.Uri)
-		}
-		if def := defaultDimensionGrain(code); d.SmallestTimeGrain != runtimev1.TimeGrain_TIME_GRAIN_UNSPECIFIED && d.SmallestTimeGrain != def {
-			x.setting(ext, path, "smallest_time_grain", timeGrainYAML(d.SmallestTimeGrain))
-		}
-		if t := dimensionTypeYAML(d); t != "" {
-			x.setting(ext, path, "type", t)
+		for _, k := range []string{"uri", "smallest_time_grain", "type"} {
+			if v, ok := y[k]; ok {
+				x.setting(ext, path, k, v)
+			}
 		}
 		var foreign []NonportableExtension
 		if sf := x.sourceField(d.Name); sf != nil {
@@ -345,18 +355,18 @@ func (x *viewExporter) exportMeasures() {
 			x.issues = append(x.issues, Issue{Code: CodeReferenceUnresolved, Severity: SeverityWarning, Path: path, Action: ActionLost, Message: "the measure depends on a dimension or measure that is not available to you, so it is left out"})
 			continue
 		}
-		if x.isPortable(m) && m.Type == runtimev1.MetricsViewSpec_MEASURE_TYPE_SIMPLE {
+		if x.notPortableReason(m) == "" && m.Type == runtimev1.MetricsViewSpec_MEASURE_TYPE_SIMPLE {
 			x.metricNames[k] = true
 		}
 	}
 
 	for _, m := range x.spec.Measures {
-		k := strings.ToLower(m.Name)
-		switch {
-		case x.dropped[k]:
+		if x.dropped[strings.ToLower(m.Name)] {
 			continue
-		case !x.isPortable(m):
-			x.rillElement("measures", m.Name, measureYAML(m), x.notPortableReason(m))
+		}
+		switch reason := x.notPortableReason(m); {
+		case reason != "":
+			x.rillElement("measures", m.Name, measureYAML(m), reason)
 		case m.Type == runtimev1.MetricsViewSpec_MEASURE_TYPE_SIMPLE:
 			x.exportSimpleMeasure(m)
 		default:
@@ -395,43 +405,35 @@ func (x *viewExporter) isDropped(m *runtimev1.MetricsViewSpec_Measure) bool {
 	return dropped
 }
 
-// isPortable reports whether a measure can be exported as an Ossie metric with the same values.
-func (x *viewExporter) isPortable(m *runtimev1.MetricsViewSpec_Measure) bool {
-	k := strings.ToLower(m.Name)
-	if p, ok := x.portable[k]; ok {
-		return p
-	}
-	x.portable[k] = false // Guards against cycles, which valid specs do not have.
-	p := x.notPortableReason(m) == ""
-	x.portable[k] = p
-	return p
-}
-
-// notPortableReason explains why a measure cannot be exported as an Ossie metric, or returns "" if it can.
+// notPortableReason explains why a measure cannot be exported as an Ossie metric with the same values, or returns "" if it can.
 func (x *viewExporter) notPortableReason(m *runtimev1.MetricsViewSpec_Measure) string {
+	k := strings.ToLower(m.Name)
+	if r, ok := x.notPortable[k]; ok {
+		return r
+	}
+	x.notPortable[k] = "depends on itself" // Guards against cycles, which valid specs do not have.
+	var r string
 	switch {
 	case m.Type == runtimev1.MetricsViewSpec_MEASURE_TYPE_TIME_COMPARISON:
-		return "compares with another time range"
+		r = "compares with another time range"
 	case m.Window != nil:
-		return "is computed over a window"
+		r = "is computed over a window"
 	case len(m.PerDimensions) > 0:
-		return "is computed per dimension (`per`)"
+		r = "is computed per dimension (`per`)"
 	case len(m.RequiredDimensions) > 0:
-		return "requires dimensions (`requires`)"
-	}
-	toks := x.measureTokens(m)
-	if toks == nil {
-		return "has an expression that could not be analyzed"
-	}
-	if m.Type != runtimev1.MetricsViewSpec_MEASURE_TYPE_DERIVED {
-		return ""
-	}
-	for _, ref := range x.measureRefs(m, toks) {
-		if !x.isPortable(ref) {
-			return fmt.Sprintf("is derived from measure %q, which is not exported as a metric", ref.Name)
+		r = "requires dimensions (`requires`)"
+	case x.measureTokens(m) == nil:
+		r = "has an expression that could not be analyzed"
+	case m.Type == runtimev1.MetricsViewSpec_MEASURE_TYPE_DERIVED:
+		for _, ref := range x.measureRefs(m, x.measureTokens(m)) {
+			if x.notPortableReason(ref) != "" {
+				r = fmt.Sprintf("is derived from measure %q, which is not exported as a metric", ref.Name)
+				break
+			}
 		}
 	}
-	return ""
+	x.notPortable[k] = r
+	return r
 }
 
 // measureTokens returns the cached tokens of a measure's expression, or nil if it cannot be tokenized.
@@ -574,99 +576,87 @@ func (x *viewExporter) metric(m *runtimev1.MetricsViewSpec_Measure, path string)
 		}
 	}
 
+	// The keys that Ossie metrics cannot carry are copied from the measure's YAML.
+	y := measureYAML(m)
 	ext := make(map[string]any)
-	if m.FormatPreset != "" {
-		x.setting(ext, path, "format_preset", m.FormatPreset)
-	}
-	if m.FormatD3 != "" {
-		x.setting(ext, path, "format_d3", m.FormatD3)
-	}
-	if m.FormatD3Locale != nil {
-		x.setting(ext, path, "format_d3_locale", m.FormatD3Locale.AsMap())
-	}
-	if m.ValidPercentOfTotal {
-		x.setting(ext, path, "valid_percent_of_total", true)
-	}
-	if m.TreatNullsAs != "" {
-		x.setting(ext, path, "treat_nulls_as", m.TreatNullsAs)
-	}
-	if m.ExactExpression != "" {
-		x.setting(ext, path, "exact_expression", m.ExactExpression)
+	for _, k := range []string{"format_preset", "format_d3", "format_d3_locale", "valid_percent_of_total", "treat_nulls_as", "exact_expression"} {
+		if v, ok := y[k]; ok {
+			x.setting(ext, path, k, v)
+		}
 	}
 	return mt, ext
 }
 
 // exportViewSettings records the metrics view's Rill-only settings in the dataset's RILL extension.
 func (x *viewExporter) exportViewSettings() {
-	spec := x.spec
 	path := DatasetPath(x.v.Name)
 
 	// The display name only changes presentation, so it is not worth failing a strict export over.
-	if spec.DisplayName != "" {
-		x.rill["display_name"] = spec.DisplayName
+	if x.spec.DisplayName != "" {
+		x.rill["display_name"] = x.spec.DisplayName
 		x.issues = append(x.issues, Issue{Code: CodeNotPortable, Severity: SeverityInfo, Path: path, Action: ActionKept, Message: "datasets have no display name, so `display_name` " + keptInRillExtension})
 	}
-	if spec.Connector != "" && spec.Connector != x.v.DefaultConnector {
-		x.setting(x.rill, path, "connector", spec.Connector)
+	if x.spec.Connector != "" && x.spec.Connector != x.v.DefaultConnector {
+		x.setting(x.rill, path, "connector", x.spec.Connector)
 	}
 
 	// The time dimension is implied when it is the only time dimension exported.
 	// A security policy may hide it, which removes it from the dimensions but not from TimeDimension.
-	if spec.TimeDimension != "" && x.hasDimension(spec.TimeDimension) {
+	if x.spec.TimeDimension != "" && x.hasDimension(x.spec.TimeDimension) {
 		var timeFields []string
 		for i := range x.ds.Fields {
 			if d := x.ds.Fields[i].Dimension; d != nil && d.IsTime != nil && *d.IsTime {
 				timeFields = append(timeFields, x.ds.Fields[i].Name)
 			}
 		}
-		if len(timeFields) != 1 || !strings.EqualFold(timeFields[0], spec.TimeDimension) {
-			x.setting(x.rill, path, "timeseries", spec.TimeDimension)
+		if len(timeFields) != 1 || !strings.EqualFold(timeFields[0], x.spec.TimeDimension) {
+			x.setting(x.rill, path, "timeseries", x.spec.TimeDimension)
 		}
 
 		def := runtimev1.TimeGrain_TIME_GRAIN_SECOND
-		for _, d := range spec.Dimensions {
-			if strings.EqualFold(d.Name, spec.TimeDimension) && typeCode(d.DataType) == runtimev1.Type_CODE_DATE {
+		for _, d := range x.spec.Dimensions {
+			if strings.EqualFold(d.Name, x.spec.TimeDimension) && d.DataType.GetCode() == runtimev1.Type_CODE_DATE {
 				def = runtimev1.TimeGrain_TIME_GRAIN_DAY
 			}
 		}
-		if spec.SmallestTimeGrain != runtimev1.TimeGrain_TIME_GRAIN_UNSPECIFIED && spec.SmallestTimeGrain != def {
-			x.setting(x.rill, path, "smallest_time_grain", timeGrainYAML(spec.SmallestTimeGrain))
+		if x.spec.SmallestTimeGrain != runtimev1.TimeGrain_TIME_GRAIN_UNSPECIFIED && x.spec.SmallestTimeGrain != def {
+			x.setting(x.rill, path, "smallest_time_grain", timeGrainYAML(x.spec.SmallestTimeGrain))
 		}
 	}
-	if len(spec.TimeGrains) > 0 {
-		grains := make([]any, len(spec.TimeGrains))
-		for i, tg := range spec.TimeGrains {
+	if len(x.spec.TimeGrains) > 0 {
+		grains := make([]any, len(x.spec.TimeGrains))
+		for i, tg := range x.spec.TimeGrains {
 			grains[i] = timeGrainYAML(tg)
 		}
 		x.setting(x.rill, path, "time_grains", grains)
 	}
-	if spec.BaseTimeGrain != runtimev1.TimeGrain_TIME_GRAIN_UNSPECIFIED {
-		x.setting(x.rill, path, "base_time_grain", timeGrainYAML(spec.BaseTimeGrain))
+	if x.spec.BaseTimeGrain != runtimev1.TimeGrain_TIME_GRAIN_UNSPECIFIED {
+		x.setting(x.rill, path, "base_time_grain", timeGrainYAML(x.spec.BaseTimeGrain))
 	}
-	if spec.BaseTimeZone != "" {
-		x.setting(x.rill, path, "base_time_zone", spec.BaseTimeZone)
+	if x.spec.BaseTimeZone != "" {
+		x.setting(x.rill, path, "base_time_zone", x.spec.BaseTimeZone)
 	}
-	if spec.WatermarkExpression != "" {
-		x.setting(x.rill, path, "watermark", spec.WatermarkExpression)
+	if x.spec.WatermarkExpression != "" {
+		x.setting(x.rill, path, "watermark", x.spec.WatermarkExpression)
 	}
-	if spec.DataTimeRange != "" {
-		x.setting(x.rill, path, "data_time_range", spec.DataTimeRange)
+	if x.spec.DataTimeRange != "" {
+		x.setting(x.rill, path, "data_time_range", x.spec.DataTimeRange)
 	}
-	if spec.MaxQueryTimeRange != "" {
-		x.setting(x.rill, path, "max_query_time_range", spec.MaxQueryTimeRange)
+	if x.spec.MaxQueryTimeRange != "" {
+		x.setting(x.rill, path, "max_query_time_range", x.spec.MaxQueryTimeRange)
 	}
-	if spec.FirstDayOfWeek != 0 {
-		x.setting(x.rill, path, "first_day_of_week", int(spec.FirstDayOfWeek))
+	if x.spec.FirstDayOfWeek != 0 {
+		x.setting(x.rill, path, "first_day_of_week", int(x.spec.FirstDayOfWeek))
 	}
-	if spec.FirstMonthOfYear != 0 {
-		x.setting(x.rill, path, "first_month_of_year", int(spec.FirstMonthOfYear))
+	if x.spec.FirstMonthOfYear != 0 {
+		x.setting(x.rill, path, "first_month_of_year", int(x.spec.FirstMonthOfYear))
 	}
-	if len(spec.TagOrder) > 0 {
-		x.setting(x.rill, path, "tag_order", stringsToAny(spec.TagOrder))
+	if len(x.spec.TagOrder) > 0 {
+		x.setting(x.rill, path, "tag_order", x.spec.TagOrder)
 	}
-	if len(spec.Annotations) > 0 {
+	if len(x.spec.Annotations) > 0 {
 		var res []any
-		for _, a := range spec.Annotations {
+		for _, a := range x.spec.Annotations {
 			y := map[string]any{"name": a.Name}
 			addTableYAML(y, a.Connector, a.Model, a.Database, a.DatabaseSchema, a.Table)
 			if s := x.selectorYAML(a.MeasuresSelector, a.Measures, x.hasMeasure); s != nil {
@@ -676,9 +666,9 @@ func (x *viewExporter) exportViewSettings() {
 		}
 		x.setting(x.rill, path, "annotations", res)
 	}
-	if len(spec.Rollups) > 0 {
+	if len(x.spec.Rollups) > 0 {
 		var res []any
-		for _, r := range spec.Rollups {
+		for _, r := range x.spec.Rollups {
 			y := make(map[string]any)
 			addTableYAML(y, "", r.Model, r.Database, r.DatabaseSchema, r.Table)
 			if r.TimeGrain != runtimev1.TimeGrain_TIME_GRAIN_UNSPECIFIED {
@@ -701,26 +691,26 @@ func (x *viewExporter) exportViewSettings() {
 		x.setting(x.rill, path, "rollups", res)
 	}
 	cache := make(map[string]any)
-	if spec.CacheEnabled != nil {
-		cache["enabled"] = *spec.CacheEnabled
+	if x.spec.CacheEnabled != nil {
+		cache["enabled"] = *x.spec.CacheEnabled
 	}
-	if spec.CacheKeySql != "" {
-		cache["key_sql"] = spec.CacheKeySql
+	if x.spec.CacheKeySql != "" {
+		cache["key_sql"] = x.spec.CacheKeySql
 	}
-	if spec.CacheKeyTtlSeconds != 0 {
-		cache["key_ttl"] = (time.Duration(spec.CacheKeyTtlSeconds) * time.Second).String()
+	if x.spec.CacheKeyTtlSeconds != 0 {
+		cache["key_ttl"] = (time.Duration(x.spec.CacheKeyTtlSeconds) * time.Second).String()
 	}
-	if spec.CacheTimestampsTtlSeconds != 0 {
-		cache["timestamps_ttl"] = (time.Duration(spec.CacheTimestampsTtlSeconds) * time.Second).String()
+	if x.spec.CacheTimestampsTtlSeconds != 0 {
+		cache["timestamps_ttl"] = (time.Duration(x.spec.CacheTimestampsTtlSeconds) * time.Second).String()
 	}
 	if len(cache) > 0 {
 		x.setting(x.rill, path, "cache", cache)
 	}
 
-	if len(spec.QueryAttributes) > 0 {
+	if len(x.spec.QueryAttributes) > 0 {
 		x.issues = append(x.issues, Issue{Code: CodeSettingNotExported, Severity: SeverityWarning, Path: path, Action: ActionLost, Message: "`query_attributes` are not exported: they are templated with the querying user's attributes and can act as access policies"})
 	}
-	if len(spec.SecurityRules) > 0 {
+	if len(x.spec.SecurityRules) > 0 {
 		x.issues = append(x.issues, Issue{Code: CodeSecurityNotExported, Severity: SeverityInfo, Path: path, Action: ActionLost, Message: "the metrics view's security policy is not exported; attach one to the importing project"})
 	}
 }
@@ -892,18 +882,18 @@ func dimensionYAML(d *runtimev1.MetricsViewSpec_Dimension) map[string]any {
 			y["lookup_group_by_key"] = *d.LookupGroupByKey
 		}
 	}
-	if def := defaultDimensionGrain(typeCode(d.DataType)); d.SmallestTimeGrain != runtimev1.TimeGrain_TIME_GRAIN_UNSPECIFIED && d.SmallestTimeGrain != def {
+	if def := defaultDimensionGrain(d.DataType.GetCode()); d.SmallestTimeGrain != runtimev1.TimeGrain_TIME_GRAIN_UNSPECIFIED && d.SmallestTimeGrain != def {
 		y["smallest_time_grain"] = timeGrainYAML(d.SmallestTimeGrain)
 	}
 	if len(d.Tags) > 0 {
-		y["tags"] = stringsToAny(d.Tags)
+		y["tags"] = d.Tags
 	}
 	return y
 }
 
 // dimensionTypeYAML returns the dimension's YAML `type` when Rill would not infer it from the data type, or "".
 func dimensionTypeYAML(d *runtimev1.MetricsViewSpec_Dimension) string {
-	code := typeCode(d.DataType)
+	code := d.DataType.GetCode()
 	switch d.Type {
 	case runtimev1.MetricsViewSpec_DIMENSION_TYPE_GEOSPATIAL:
 		if code != runtimev1.Type_CODE_POINT && code != runtimev1.Type_CODE_POLYGON {
@@ -975,7 +965,7 @@ func measureYAML(m *runtimev1.MetricsViewSpec_Measure) map[string]any {
 		y["exact_expression"] = m.ExactExpression
 	}
 	if len(m.Tags) > 0 {
-		y["tags"] = stringsToAny(m.Tags)
+		y["tags"] = m.Tags
 	}
 	return y
 }
@@ -1054,7 +1044,7 @@ func defaultDimensionGrain(code runtimev1.Type_Code) runtimev1.TimeGrain {
 
 // dataTypeOf maps a Rill type to an Ossie data type, or returns "" when the type is unknown.
 func dataTypeOf(t *runtimev1.Type, dialect string) DataType {
-	switch typeCode(t) {
+	switch t.GetCode() {
 	case runtimev1.Type_CODE_UNSPECIFIED:
 		return ""
 	case runtimev1.Type_CODE_BOOL:
@@ -1108,25 +1098,6 @@ func timestampDataType(raw, dialect string) DataType {
 		}
 	}
 	return ""
-}
-
-func typeCode(t *runtimev1.Type) runtimev1.Type_Code {
-	if t == nil {
-		return runtimev1.Type_CODE_UNSPECIFIED
-	}
-	return t.Code
-}
-
-func stringsToAny(ss []string) []any {
-	res := make([]any, len(ss))
-	for i, s := range ss {
-		res[i] = s
-	}
-	return res
-}
-
-func ptr[T any](v T) *T {
-	return &v
 }
 
 // claimName marks name as taken and returns it.

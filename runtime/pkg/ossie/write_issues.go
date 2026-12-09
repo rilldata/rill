@@ -9,12 +9,3 @@ const (
 	// CodeMetricsViewInvalid: a metrics view has errors, or its table cannot be looked up, so it is not exported.
 	CodeMetricsViewInvalid Code = "METRICS_VIEW_INVALID"
 )
-
-// promoteWarnings turns every warning into an error, which is what strict exports do.
-func promoteWarnings(issues []Issue) {
-	for i := range issues {
-		if issues[i].Severity == SeverityWarning {
-			issues[i].Severity = SeverityError
-		}
-	}
-}

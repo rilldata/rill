@@ -143,7 +143,14 @@ func toV011(m *Model) (*v011Document, []Issue) {
 				AIContext:        f.AIContext,
 				CustomExtensions: w.extensions(f.NonportableExtensions, path),
 			})
-			fieldExprs[strings.ToLower(f.Name)] = ansiExpression(expr)
+			// Fields without an ANSI_SQL expression are declared with an empty one.
+			fieldExprs[strings.ToLower(f.Name)] = ""
+			for _, d := range expr.Dialects {
+				if d.Dialect == DialectANSISQL {
+					fieldExprs[strings.ToLower(f.Name)] = d.Expression
+					break
+				}
+			}
 		}
 
 		for j := range ds.Metrics {
@@ -410,16 +417,6 @@ func dialectList(exprs []DialectExpression, rewritten map[string]string) []Diale
 		}
 	}
 	return res
-}
-
-// ansiExpression returns the ANSI_SQL expression of a 0.1.1 expression, or "".
-func ansiExpression(e v011Expression) string {
-	for _, d := range e.Dialects {
-		if d.Dialect == DialectANSISQL {
-			return d.Expression
-		}
-	}
-	return ""
 }
 
 // v011Schema is the compiled v011SchemaJSON.

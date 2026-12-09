@@ -30,17 +30,6 @@ func quoteIdent(name string) string {
 	return `"` + strings.ReplaceAll(name, `"`, `""`) + `"`
 }
 
-// sourceRef writes a dataset source from a table's database, schema and name, leaving out empty parts.
-func sourceRef(database, schema, table string) string {
-	var parts []string
-	for _, p := range []string{database, schema, table} {
-		if p != "" {
-			parts = append(parts, quoteIdent(p))
-		}
-	}
-	return strings.Join(parts, ".")
-}
-
 // isReference reports whether toks[i] is an unqualified reference to a column, field or measure.
 // That excludes identifiers that are qualified (`t.x`) or qualify something (`x.y`), function names (`sum(`),
 // reserved words, the keyword of a typed literal (`DATE '2024-01-01'`) and the type or alias after AS.
