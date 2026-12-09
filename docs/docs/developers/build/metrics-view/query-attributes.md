@@ -52,7 +52,8 @@ Each OLAP engine receives query attributes in its own way, and only some engines
 | ClickHouse | Appended to the query as `SETTINGS key = 'value'` | The query text and the `Settings` column of `system.query_log` |
 | Druid | Added to the [query context](https://druid.apache.org/docs/latest/querying/query-context/) | Druid request logs |
 | Databricks | Sent as [query tags](#databricks-query-tags) | The `query_tags` column of `system.query.history` |
-| DuckDB, MotherDuck, DuckLake, Snowflake, BigQuery, Pinot, StarRocks, Redshift, Athena, Postgres, MySQL | Not sent | Not applicable |
+| BigQuery | Sent as [job labels](#bigquery-job-labels) | The `labels` column of `INFORMATION_SCHEMA.JOBS` and the Cloud Billing export |
+| DuckDB, MotherDuck, DuckLake, Snowflake, Pinot, StarRocks, Redshift, Athena, Postgres, MySQL | Not sent | Not applicable |
 
 ### ClickHouse
 
@@ -93,6 +94,29 @@ Query tags are a Databricks Public Preview feature. If your workspace does not s
 ```
 
 Rill does not retry the query without tags. To fix the error, remove `query_attributes` from the metrics view, or contact your Databricks account team to get access to the query tags preview for your workspace.
+
+### BigQuery Job Labels
+
+Rill sends query attributes to BigQuery as [job labels](https://cloud.google.com/bigquery/docs/adding-labels#job-label). They are recorded in the `labels` column (an `ARRAY<STRUCT<key STRING, value STRING>>`) of the [`INFORMATION_SCHEMA.JOBS`](https://cloud.google.com/bigquery/docs/information-schema-jobs) views, and in the [Cloud Billing export](https://cloud.google.com/billing/docs/how-to/export-data-bigquery), which you can query to break down BigQuery usage:
+
+```sql
+SELECT
+  l.value AS rill_user,
+  COUNT(*) AS queries,
+  SUM(total_bytes_billed) AS total_bytes_billed
+FROM `region-us`.INFORMATION_SCHEMA.JOBS, UNNEST(labels) AS l
+WHERE l.key = 'rill_user'
+GROUP BY 1
+ORDER BY total_bytes_billed DESC
+```
+
+BigQuery only accepts label keys and values that contain lowercase letters, digits, underscores, and hyphens, and are at most 63 characters long. Because BigQuery fails a query with an invalid label, Rill converts query attributes into valid labels:
+
+- Keys and values are lowercased, and any other character is replaced with an underscore. For example, `jane.doe@example.com` is recorded as `jane_doe_example_com`.
+- Keys and values longer than 63 characters are truncated.
+- Keys that do not start with a letter are skipped, as are keys beyond BigQuery's limit of 64 labels per query.
+
+This conversion is lossy: different values, such as `jane.doe@example.com` and `jane_doe@example.com`, can produce the same label.
 
 :::info
 Refer to the [`query_attributes` property](/reference/project-files/metrics-views#query_attributes) in the metrics view YAML reference.

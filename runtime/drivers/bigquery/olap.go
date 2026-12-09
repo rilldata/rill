@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"math/big"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -87,6 +89,11 @@ func (c *Connection) Query(ctx context.Context, stmt *drivers.Statement) (res *d
 		{Key: "time_zone", Value: "UTC"},
 	}
 	q.MaxBytesBilled = c.config.MaxBytesBilled
+	// Job labels are recorded in INFORMATION_SCHEMA.JOBS and the billing export.
+	// Unlike most job settings, they don't disable the jobs.query fast path used by q.Read.
+	if len(stmt.QueryAttributes) > 0 {
+		q.Labels = toBigQueryLabels(stmt.QueryAttributes)
+	}
 	for i, arg := range stmt.Args {
 		q.Parameters[i] = bigquery.QueryParameter{
 			Value: arg,
@@ -581,4 +588,52 @@ func (e *unexpectedTypeError) Error() string {
 		"received unexpected type: %T for BigQuery field: %s (expected: %s)",
 		e.Actual, e.FieldType, e.Expected,
 	)
+}
+
+const (
+	maxLabelsPerJob = 64
+	maxLabelLength  = 63
+)
+
+// toBigQueryLabels converts query attributes to job labels that satisfy BigQuery's label rules,
+// since BigQuery fails a job with an invalid label.
+// Keys that don't start with a letter are skipped, as are keys beyond BigQuery's limit of 64 labels per job.
+func toBigQueryLabels(attrs map[string]string) map[string]string {
+	labels := make(map[string]string, min(len(attrs), maxLabelsPerJob))
+	// Iterate in sorted order so keys that collide after sanitizing, and the label limit, resolve deterministically.
+	for _, k := range slices.Sorted(maps.Keys(attrs)) {
+		if len(labels) == maxLabelsPerJob {
+			break
+		}
+		key := sanitizeLabel(k)
+		if key == "" || key[0] < 'a' || key[0] > 'z' {
+			continue
+		}
+		if _, ok := labels[key]; ok {
+			continue
+		}
+		labels[key] = sanitizeLabel(attrs[k])
+	}
+	return labels
+}
+
+// sanitizeLabel lowercases s, replaces characters other than letters, digits, `_` and `-` with `_`,
+// and truncates it to the maximum label length.
+// For example, "Jane.Doe@example.com" becomes "jane_doe_example_com".
+func sanitizeLabel(s string) string {
+	s = strings.Map(func(r rune) rune {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9', r == '_', r == '-':
+			return r
+		case r >= 'A' && r <= 'Z':
+			return r + 'a' - 'A'
+		default:
+			return '_'
+		}
+	}, s)
+	// Safe to slice by bytes since s is now ASCII.
+	if len(s) > maxLabelLength {
+		s = s[:maxLabelLength]
+	}
+	return s
 }

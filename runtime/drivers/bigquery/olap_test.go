@@ -3,6 +3,7 @@ package bigquery_test
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -310,6 +311,23 @@ func TestEmptyRows(t *testing.T) {
 	require.False(t, rows.Next())
 	require.Nil(t, rows.Err())
 
+}
+
+func TestQueryAttributes(t *testing.T) {
+	testmode.Expensive(t)
+	_, olap := acquireTestBigQuery(t)
+
+	// BigQuery fails a job with invalid labels, so this checks the attributes are sanitized into valid ones.
+	res, err := olap.Query(t.Context(), &drivers.Statement{
+		Query: "SELECT 1",
+		QueryAttributes: map[string]string{
+			"Rill.User": "Jane.Doe@Example.com",
+			"1st":       "skipped",
+			"long":      strings.Repeat("x", 100),
+		},
+	})
+	require.NoError(t, err)
+	require.NoError(t, res.Close())
 }
 
 func TestExec(t *testing.T) {
