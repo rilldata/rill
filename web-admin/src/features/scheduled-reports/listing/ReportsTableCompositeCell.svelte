@@ -19,12 +19,14 @@
   export let lastRunErrorMessage: string | undefined;
 
   // A report without a cron has no schedule to show.
-  // cronstrue throws on empty or malformed expressions, which would break the whole listing.
+  // cronstrue throws on syntax the runtime accepts, such as "@every 1h", so show those as written.
   let humanReadableFrequency = "";
-  try {
-    humanReadableFrequency = frequency ? cronstrue.toString(frequency) : "";
-  } catch {
-    humanReadableFrequency = "";
+  if (frequency) {
+    try {
+      humanReadableFrequency = cronstrue.toString(frequency);
+    } catch {
+      humanReadableFrequency = frequency;
+    }
   }
 </script>
 
