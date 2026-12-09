@@ -109,7 +109,7 @@ security:
   access: true
   exclude:
     - if: "'{{ .user.domain }}' != 'example.com'"
-      names: [cost_total]
+      names: [cost_total, created_at]
 `,
 	// A 0.1.1 document with several models: the metrics view's provenance names the one it was imported from.
 	"ossie/sales.ossie.json": `{
@@ -145,7 +145,8 @@ measures:
 }
 
 func TestExportMetricsViewsOssie(t *testing.T) {
-	rt, instanceID := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{Files: ossieDuckDBFiles})
+	// Staged changes keep serving a metrics view's last valid spec after it breaks, which the "dropped table" case needs.
+	rt, instanceID := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{Files: ossieDuckDBFiles, StageChanges: true})
 	testruntime.RequireReconcileState(t, rt, instanceID, 4, 1, 0)
 	srv := newOssieTestServer(t, rt)
 
@@ -191,6 +192,7 @@ func TestExportMetricsViewsOssie(t *testing.T) {
 
 	t.Run("security", func(t *testing.T) {
 		// cost_total is hidden from this user, so margin and margin_pct, which depend on it, are left out without naming it.
+		// The time dimension is hidden too, so it is not named as the timeseries, and revenue_running, which is ordered by it, is left out.
 		// The repo is not readable, so the source document's foreign extensions are not exported again.
 		ctx := auth.WithClaims(t.Context(), &runtime.SecurityClaims{
 			UserAttributes: map[string]any{"domain": "other.com"},
@@ -200,11 +202,13 @@ func TestExportMetricsViewsOssie(t *testing.T) {
 		require.NoError(t, err)
 		require.NotContains(t, res.Document, "cost")
 		require.NotContains(t, res.Document, "margin")
+		require.NotContains(t, res.Document, "created_at")
 		require.NotContains(t, res.Document, "SNOWFLAKE")
 		for _, is := range res.Issues {
 			require.NotContains(t, is.Message, "cost")
+			require.NotContains(t, is.Message, "created_at")
 		}
-		require.Equal(t, 2, countCode(res, "REFERENCE_UNRESOLVED"))
+		require.Equal(t, 3, countCode(res, "REFERENCE_UNRESOLVED"))
 		require.Equal(t, 1, countCode(res, "SECURITY_NOT_EXPORTED"))
 
 		ctx = auth.WithClaims(t.Context(), &runtime.SecurityClaims{})
@@ -228,6 +232,31 @@ func TestExportMetricsViewsOssie(t *testing.T) {
 		require.Equal(t, codes.NotFound, status.Code(err))
 		_, err = srv.ExportMetricsViewsOssie(full, &runtimev1.ExportMetricsViewsOssieRequest{InstanceId: instanceID, OssieVersion: "0.2.0"})
 		require.Equal(t, codes.InvalidArgument, status.Code(err))
+	})
+
+	t.Run("dropped table", func(t *testing.T) {
+		// Deleting the model drops its table, while the metrics view keeps its last valid spec:
+		// an export of all metrics views leaves it out, and an export of it alone fails.
+		testruntime.PutFiles(t, rt, instanceID, map[string]string{
+			"returns.sql":          "SELECT 'damaged' AS reason, 10.0 AS refund",
+			"returns_metrics.yaml": "type: metrics_view\nversion: 1\nmodel: returns\nmeasures:\n  - name: refunds\n    expression: sum(refund)\n",
+		})
+		testruntime.ReconcileParserAndWait(t, rt, instanceID)
+		testruntime.DeleteFiles(t, rt, instanceID, "returns.sql")
+		testruntime.ReconcileParserAndWait(t, rt, instanceID)
+
+		res, err := srv.ExportMetricsViewsOssie(full, &runtimev1.ExportMetricsViewsOssieRequest{InstanceId: instanceID})
+		require.NoError(t, err)
+		doc := ossie.Parse([]byte(res.Document), nil)
+		require.NotNil(t, doc.Model)
+		require.Len(t, doc.Model.Datasets, 1)
+		require.Equal(t, 2, countCode(res, "METRICS_VIEW_INVALID"))
+		require.True(t, slices.ContainsFunc(res.Issues, func(is *runtimev1.OssieIssue) bool {
+			return is.Code == "METRICS_VIEW_INVALID" && is.Path == "datasets[returns_metrics]"
+		}))
+
+		_, err = srv.ExportMetricsViewsOssie(full, &runtimev1.ExportMetricsViewsOssieRequest{InstanceId: instanceID, MetricsViews: []string{"returns_metrics"}})
+		require.Error(t, err)
 	})
 }
 

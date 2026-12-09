@@ -6,7 +6,7 @@ const (
 	CodeNotInVersion Code = "NOT_IN_VERSION"
 	// CodeSettingNotExported: a setting is deliberately left out of exports, such as templated query attributes.
 	CodeSettingNotExported Code = "SETTING_NOT_EXPORTED"
-	// CodeMetricsViewInvalid: a metrics view has errors, so it is not exported.
+	// CodeMetricsViewInvalid: a metrics view has errors, or its table cannot be looked up, so it is not exported.
 	CodeMetricsViewInvalid Code = "METRICS_VIEW_INVALID"
 )
 

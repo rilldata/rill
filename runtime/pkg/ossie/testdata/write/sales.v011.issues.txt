@@ -53,9 +53,9 @@ warning REFERENCE_UNRESOLVED metrics[margin] lost: the measure depends on a dime
 info MAPPED metrics[net_aov] kept: the derived measure of "orders" maps to a model-scoped metric that composes its measures with AGG; its expression is engine SQL, written under SNOWFLAKE only
 info NOT_IN_VERSION metrics[net_aov] lost: 0.1.1 has no `display_name` or `datatype`, so they are left out
 info MAPPED metrics[orders__aov] kept: the derived measure of "orders" maps to a model-scoped metric that composes its measures with AGG; its expression is engine SQL, written under SNOWFLAKE only
-warning NAME_CONFLICT metrics[orders__aov] approximated: several metrics views have a derived measure named "aov", so the one of "orders" is exported as "orders__aov"; the RILL extension keeps its name
+warning NAME_CONFLICT metrics[orders__aov] approximated: several metrics views have a derived measure named "aov", so the one of "orders" is exported as "orders__aov"
 info NOT_IN_VERSION metrics[orders__aov] lost: 0.1.1 has no `display_name` or `datatype`, so they are left out
 warning NOT_IN_VERSION metrics[orders__aov] lost: the RILL extension is left out: 0.1.1 only allows the vendors COMMON, SNOWFLAKE, SALESFORCE, DBT, DATABRICKS, GOODDATA
 info MAPPED metrics[returns__aov] kept: the derived measure of "returns" maps to a model-scoped metric that composes its measures with AGG; its expression is engine SQL, written under DUCKDB only
-warning NAME_CONFLICT metrics[returns__aov] approximated: several metrics views have a derived measure named "aov", so the one of "returns" is exported as "returns__aov"; the RILL extension keeps its name
+warning NAME_CONFLICT metrics[returns__aov] approximated: several metrics views have a derived measure named "aov", so the one of "returns" is exported as "returns__aov"
 error NOT_IN_VERSION metrics[returns__aov] refused: the element is left out: its expression is only written in DUCKDB, and 0.1.1 only allows the dialects ANSI_SQL, SNOWFLAKE, MDX, TABLEAU, DATABRICKS, MAQL

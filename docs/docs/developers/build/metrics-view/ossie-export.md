@@ -120,7 +120,7 @@ The action is `kept`, `approximated`, `lost` or `refused`. Codes you may see:
 | `REFERENCE_UNRESOLVED` | A measure depends on a dimension or measure hidden from you, so it is left out |
 | `EXTENSION_PRESERVED` | An extension of the source document is exported again |
 | `SECURITY_NOT_EXPORTED`, `SETTING_NOT_EXPORTED` | Security policies and query attributes, which are never exported |
-| `METRICS_VIEW_INVALID` | A metrics view with errors, left out of an export of all metrics views |
+| `METRICS_VIEW_INVALID` | A metrics view with errors, or whose table cannot be looked up, left out of an export of all metrics views |
 | `SCHEMA_VIOLATION` | The document does not conform to the Ossie schema |
 
 `--report <file>` saves every issue as JSON. It shares the `document`, `ossie_version`, `issues`, `summary` and `failed` fields with `rill import ossie --format json`.

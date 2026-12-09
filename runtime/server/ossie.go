@@ -123,7 +123,12 @@ func (s *Server) ExportMetricsViewsOssie(ctx context.Context, req *runtimev1.Exp
 
 		v, err := s.ossieMetricsView(ctx, inst, claims, r, spec, &issues)
 		if err != nil {
-			return nil, err
+			// A metrics view whose table cannot be looked up, such as one dropped since it was reconciled, is left out like one with errors.
+			if named || ctx.Err() != nil {
+				return nil, err
+			}
+			issues = append(issues, ossie.Issue{Code: ossie.CodeMetricsViewInvalid, Severity: ossie.SeverityWarning, Path: ossie.DatasetPath(name), Action: ossie.ActionLost, Message: fmt.Sprintf("the metrics view is not exported: %v", err)})
+			continue
 		}
 		views = append(views, v)
 	}

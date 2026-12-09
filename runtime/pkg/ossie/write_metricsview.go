@@ -67,12 +67,16 @@ func ExportMetricsViews(views []*MetricsViewExport, opts ExportOptions) ([]byte,
 	}
 	issues = append(issues, wi...)
 	issues = append(issues, opts.Issues...)
-	// 0.1.1 cannot carry the RILL extension (see toV011), so what NOT_PORTABLE reports as kept there is lost.
+	// 0.1.1 cannot carry the RILL extension (see toV011), so what NOT_PORTABLE reports as kept there is lost,
+	// and renamed metrics lose their original names.
 	if opts.Version == Version011 {
 		for i := range issues {
-			if issues[i].Code == CodeNotPortable && issues[i].Action == ActionKept {
+			switch {
+			case issues[i].Code == CodeNotPortable && issues[i].Action == ActionKept:
 				issues[i].Action = ActionLost
 				issues[i].Message = strings.Replace(issues[i].Message, keptInRillExtension, "is lost: 0.1.1 cannot carry the RILL extension", 1)
+			case issues[i].Code == CodeNameConflict:
+				issues[i].Message = strings.TrimSuffix(issues[i].Message, nameKeptInRillExtension)
 			}
 		}
 	}
@@ -83,8 +87,13 @@ func ExportMetricsViews(views []*MetricsViewExport, opts ExportOptions) ([]byte,
 	return data, issues, nil
 }
 
-// keptInRillExtension ends the message of every CodeNotPortable issue whose setting goes into a RILL extension.
-const keptInRillExtension = "is kept only in the RILL extension"
+// Message parts that ExportMetricsViews rewrites for 0.1.1, which cannot carry the RILL extension.
+const (
+	// keptInRillExtension ends the message of every CodeNotPortable issue whose setting goes into a RILL extension.
+	keptInRillExtension = "is kept only in the RILL extension"
+	// nameKeptInRillExtension ends the message of every CodeNameConflict issue.
+	nameKeptInRillExtension = "; the RILL extension keeps its name"
+)
 
 // ModelFromMetricsViews maps metrics views to an Ossie model of SpecVersion, with one dataset per metrics view.
 //
@@ -144,7 +153,7 @@ func ModelFromMetricsViews(name string, views []*MetricsViewExport) (*Model, []I
 			rillName := mt.Name
 			mt.Name = claimName(taken, p.dataset+"__"+rillName)
 			mt.NonportableExtensions = setRillData(mt.NonportableExtensions, "name", rillName)
-			issues = append(issues, Issue{Code: CodeNameConflict, Severity: SeverityWarning, Path: MetricPath(mt.Name), Action: ActionApproximated, Message: fmt.Sprintf("several metrics views have a derived measure named %q, so the one of %q is exported as %q; the RILL extension keeps its name", rillName, p.dataset, mt.Name)})
+			issues = append(issues, Issue{Code: CodeNameConflict, Severity: SeverityWarning, Path: MetricPath(mt.Name), Action: ActionApproximated, Message: fmt.Sprintf("several metrics views have a derived measure named %q, so the one of %q is exported as %q"+nameKeptInRillExtension, rillName, p.dataset, mt.Name)})
 		}
 		for _, is := range p.issues {
 			is.Path = MetricPath(mt.Name) + is.Path
@@ -602,7 +611,8 @@ func (x *viewExporter) exportViewSettings() {
 	}
 
 	// The time dimension is implied when it is the only time dimension exported.
-	if spec.TimeDimension != "" {
+	// A security policy may hide it, which removes it from the dimensions but not from TimeDimension.
+	if spec.TimeDimension != "" && x.hasDimension(spec.TimeDimension) {
 		var timeFields []string
 		for i := range x.ds.Fields {
 			if d := x.ds.Fields[i].Dimension; d != nil && d.IsTime != nil && *d.IsTime {
