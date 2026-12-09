@@ -27,6 +27,11 @@ describe("createLocaleInterceptor", () => {
         locale: "es",
       });
     }
+    expect(
+      await intercept(
+        request("ResolveCanvas", {}, "rill.runtime.v1.QueryService"),
+      ),
+    ).toEqual({ locale: "es" });
   });
 
   it("keeps an explicit locale", async () => {

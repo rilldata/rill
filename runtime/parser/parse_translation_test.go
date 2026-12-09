@@ -135,11 +135,11 @@ type: explore
 metrics_view: mv1
 display_name: '{{ t }}'
 `,
-		// Invalid: only "t" and the Sprig functions are available in translatable fields
+		// Invalid: only "t" and an allowlist of deterministic Sprig functions are available in translatable fields
 		`explores/e3.yaml`: `
 type: explore
 metrics_view: mv1
-display_name: '{{ env "name" | t }}'
+display_name: '{{ t "date" "2026-01-01" | date "2006-01-02" }}'
 `,
 	})
 
@@ -152,7 +152,7 @@ display_name: '{{ env "name" | t }}'
 		errs[e.FilePath] = e.Message
 	}
 	require.Contains(t, errs["/explores/e2.yaml"], `invalid template in "display_name"`)
-	require.Contains(t, errs["/explores/e3.yaml"], `function "env" not defined`)
+	require.Contains(t, errs["/explores/e3.yaml"], `function "date" not defined`)
 
 	// The fields hold the templates resolved with their defaults, and the unresolved templates are kept alongside.
 	mv := p.Resources[ResourceName{Kind: ResourceKindMetricsView, Name: "mv1"}.Normalized()].MetricsViewSpec

@@ -18,7 +18,7 @@ import (
 // The "t" function takes a message key and an optional default.
 // It returns the message for the key in the request's locale, falling back to the default, or to the key if there is no default.
 // A field is a template only if it calls "t"; other values, including ones with "{{", are literal text.
-// Apart from "t", translatable fields support the deterministic Sprig functions, but not the resource or environment functions of other templates.
+// Apart from "t", translatable fields support a small allowlist of Sprig string helpers (see translationFuncNames).
 //
 // The parser resolves the templates with their defaults, so the specs are usable as is by every consumer,
 // and keeps the unresolved templates in the specs' translation_templates, keyed by field name.
@@ -201,19 +201,23 @@ func resolveTranslationTemplate(tmpl string, messages map[string]string) (string
 	return res.String(), nil
 }
 
-// translationFuncMap returns the functions available in translatable fields apart from "t":
-// the Sprig functions, without the ones that depend on the host, environment, state, time or randomness,
-// since templates are resolved with their defaults once at parse time.
+// translationFuncNames are the Sprig functions available in translatable fields apart from "t".
+// It's an allowlist of string helpers because templates are resolved with their defaults once at parse time,
+// so a function that isn't deterministic would make the default and localized text diverge;
+// for example, Sprig's "date" formats the current time when passed a string.
+var translationFuncNames = []string{
+	"upper", "lower", "title", "untitle", "trim", "trimPrefix", "trimSuffix", "trunc", "abbrev", "nospace",
+	"replace", "repeat", "substr", "cat", "quote", "squote", "contains", "hasPrefix", "hasSuffix",
+	"default", "empty", "coalesce", "ternary", "toString",
+	"toJson", "mustToJson", "fromJson", "mustFromJson",
+}
+
+// translationFuncMap returns the functions available in translatable fields apart from "t".
 func translationFuncMap() template.FuncMap {
-	funcMap := sprig.TxtFuncMap()
-	for _, name := range []string{
-		"env", "expandenv",
-		"now", "ago",
-		"randAlpha", "randAlphaNum", "randAscii", "randNumeric", "randInt", "randBytes",
-		"uuidv4", "genPrivateKey", "genCA", "genCAWithKey", "genSelfSignedCert", "genSelfSignedCertWithKey", "genSignedCert", "genSignedCertWithKey",
-		"getHostByName", "shuffle",
-	} {
-		delete(funcMap, name)
+	sprigFuncs := sprig.TxtFuncMap()
+	funcMap := make(template.FuncMap, len(translationFuncNames)+1)
+	for _, name := range translationFuncNames {
+		funcMap[name] = sprigFuncs[name]
 	}
 	return funcMap
 }

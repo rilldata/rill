@@ -473,16 +473,25 @@ type: explore
 metrics_view: mv1
 display_name: '{{ t "bids_explore" "Bids Explore" }}'
 `,
-			"locales/es.json":    `{"bids": "Pujas", "country": "País", "avg_bid_floor": "Precio mínimo medio", "secret": "Secreto", "bids_explore": "Explorar pujas"}`,
+			"c1.yaml": `
+type: canvas
+display_name: '{{ t "bids_canvas" "Bids Canvas" }}'
+rows:
+- items:
+  - kpi:
+      metrics_view: mv1
+      measure: avg_bid_floor
+`,
+			"locales/es.json":    `{"bids": "Pujas", "country": "País", "avg_bid_floor": "Precio mínimo medio", "secret": "Secreto", "bids_explore": "Explorar pujas", "bids_canvas": "Lienzo de pujas"}`,
 			"locales/pt.json":    `{"bids": "Lances", "country": "País (pt)"}`,
 			"locales/pt-BR.json": `{"bids": "Lances (BR)"}`,
 		},
 	})
-	testruntime.RequireReconcileState(t, rt, instanceID, 7, 0, 0)
+	testruntime.RequireReconcileState(t, rt, instanceID, 9, 0, 0)
 
 	srv, err := server.NewServer(t.Context(), &server.Options{}, rt, zap.NewNop(), ratelimit.NewNoop(), activity.NewNoopClient())
 	require.NoError(t, err)
-	ctx := auth.WithClaims(t.Context(), &runtime.SecurityClaims{Permissions: []runtime.Permission{runtime.ReadObjects}})
+	ctx := auth.WithClaims(t.Context(), &runtime.SecurityClaims{Permissions: []runtime.Permission{runtime.ReadObjects, runtime.ReadAPI}})
 
 	// names returns the display names of a metrics view spec, as "<metrics view>/<dimensions...>/<measures...>".
 	names := func(spec *runtimev1.MetricsViewSpec) []string {
@@ -532,6 +541,15 @@ display_name: '{{ t "bids_explore" "Bids Explore" }}'
 				wantExplore = "Explorar pujas"
 			}
 			require.Equal(t, wantExplore, exploreRes.Explore.GetExplore().State.ValidSpec.DisplayName)
+
+			canvasRes, err := srv.ResolveCanvas(ctx, &runtimev1.ResolveCanvasRequest{InstanceId: instanceID, Canvas: "c1", Locale: tc.locale})
+			require.NoError(t, err)
+			require.Equal(t, tc.want, names(canvasRes.ReferencedMetricsViews["mv1"].GetMetricsView().State.ValidSpec))
+			wantCanvas := "Bids Canvas"
+			if tc.locale == "es" {
+				wantCanvas = "Lienzo de pujas"
+			}
+			require.Equal(t, wantCanvas, canvasRes.Canvas.GetCanvas().State.ValidSpec.DisplayName)
 		})
 	}
 

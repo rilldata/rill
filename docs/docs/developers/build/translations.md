@@ -18,7 +18,6 @@ Viewers whose language has no translation see the default text.
 A translation is a JSON file at `locales/<locale>.json` that maps message keys to translated text, where the locale is a language tag such as `es` or `pt-BR`:
 
 ```json
-// locales/es.json
 {
   "bids": "Pujas",
   "avg_bid_floor": "Precio mínimo medio",
@@ -56,7 +55,7 @@ These fields are translatable:
 
 A field is only treated as a template if it calls `t`.
 Other text, including text with `{{ }}` that doesn't call `t`, is shown as is.
-Alongside `t`, the fields support [Sprig](http://masterminds.github.io/sprig/) functions such as `upper`, but not functions that depend on the environment, the time or randomness.
+Alongside `t`, the fields support a few [Sprig](http://masterminds.github.io/sprig/) string functions, such as `upper`, `lower`, `title`, `trim`, `trunc`, `replace` and `default`.
 
 In Rill Developer, the visual metrics editor shows a translatable field's default text, and lets you edit its key and default.
 

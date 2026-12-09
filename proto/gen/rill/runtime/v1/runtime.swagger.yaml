@@ -2246,6 +2246,11 @@ paths:
                   If true, return the canvas without removing the content hidden from the caller, and list that content in hidden_paths.
                   Used by the visual editor, which maps canvas elements to their position in the YAML.
                   Requires permission to edit the canvas.
+              locale:
+                type: string
+                description: |-
+                  Optional locale, such as "es" or "pt-BR", to localize the display names and descriptions of the canvas and the referenced metrics views with the project's translations.
+                  If empty, they are returned with the defaults from their templates.
       tags:
         - QueryService
   /v1/instances/{instanceId}/queries/column-cardinality/tables/{tableName}:

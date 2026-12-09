@@ -1,13 +1,14 @@
 import type { Interceptor } from "@connectrpc/connect";
 
 /**
- * RuntimeService RPCs whose requests take a `locale`,
+ * Runtime RPCs, as `<service>/<method>`, whose requests take a `locale`,
  * which the runtime uses to localize display names and descriptions with the project's translations (`locales/<locale>.json`).
  */
 const LOCALIZED_RUNTIME_METHODS = new Set([
-  "ListResources",
-  "GetResource",
-  "GetExplore",
+  "rill.runtime.v1.RuntimeService/ListResources",
+  "rill.runtime.v1.RuntimeService/GetResource",
+  "rill.runtime.v1.RuntimeService/GetExplore",
+  "rill.runtime.v1.QueryService/ResolveCanvas",
 ]);
 
 /**
@@ -18,8 +19,9 @@ const LOCALIZED_RUNTIME_METHODS = new Set([
 export function createLocaleInterceptor(getLocale: () => string): Interceptor {
   return (next) => (req) => {
     if (
-      req.service.typeName === "rill.runtime.v1.RuntimeService" &&
-      LOCALIZED_RUNTIME_METHODS.has(req.method.name)
+      LOCALIZED_RUNTIME_METHODS.has(
+        `${req.service.typeName}/${req.method.name}`,
+      )
     ) {
       const message = req.message as { locale?: string };
       if (!message.locale) message.locale = getLocale();

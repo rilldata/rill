@@ -130,6 +130,12 @@ async function dispatchWrite(
     return;
   }
 
+  // Refetches every resource list along with the other localized queries.
+  if ((event.name!.kind as ResourceKind) === ResourceKind.Translation) {
+    invalidateLocalizedResources(queryClient, instanceId);
+    return;
+  }
+
   // Refetch the two `ListResources` views the UI watches (unscoped and
   // scoped-by-kind).
   void queryClient.refetchQueries({
@@ -198,10 +204,6 @@ async function dispatchWrite(
       void invalidateComponentData(queryClient, event.name!.name!, failed);
       return;
 
-    case ResourceKind.Translation:
-      invalidateLocalizedResources(queryClient, instanceId);
-      return;
-
     default:
       return;
   }
@@ -213,6 +215,11 @@ function dispatchDelete(
   queryClient: QueryClient,
   instanceId: string,
 ): void {
+  if ((event.name!.kind as ResourceKind) === ResourceKind.Translation) {
+    invalidateLocalizedResources(queryClient, instanceId);
+    return;
+  }
+
   // Refetch the two `ListResources` views the UI watches.
   void queryClient.refetchQueries({
     queryKey: getRuntimeServiceListResourcesQueryKey(instanceId, undefined),
@@ -241,10 +248,6 @@ function dispatchDelete(
       );
       return;
 
-    case ResourceKind.Translation:
-      invalidateLocalizedResources(queryClient, instanceId);
-      return;
-
     default:
       return;
   }
@@ -263,6 +266,7 @@ function invalidateLocalizedResources(
     getRuntimeServiceGetResourceQueryKey(instanceId),
     getRuntimeServiceListResourcesQueryKey(instanceId),
     getRuntimeServiceGetExploreQueryKey(instanceId),
+    getQueryServiceResolveCanvasQueryKey(instanceId),
   ]) {
     void queryClient.invalidateQueries({ queryKey });
   }
