@@ -54,6 +54,24 @@ describe("resolveEffectiveChartType", () => {
     );
   });
 
+  it("stacks an ephemeral measure only when its expression adds up", () => {
+    const profit: MetricsViewSpecMeasure = { name: "profit" };
+    const profitDef = {
+      name: "profit",
+      displayName: "Profit",
+      expression: "revenue - orders",
+    };
+    const measures = [revenue, orders, profit];
+    expect(
+      resolveEffectiveChartType(TDDChart.DEFAULT, true, measures, [profitDef]),
+    ).toBe(TDDChart.STACKED_BAR);
+    expect(
+      resolveEffectiveChartType(TDDChart.DEFAULT, true, measures, [
+        { ...profitDef, expression: "revenue / orders" },
+      ]),
+    ).toBe(TDDChart.DEFAULT);
+  });
+
   it("keeps a chart type the viewer picked", () => {
     for (const chartType of [
       TDDChart.LINE,

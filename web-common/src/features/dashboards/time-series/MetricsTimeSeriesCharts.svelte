@@ -195,6 +195,7 @@
       tddChartType ?? TDDChart.DEFAULT,
       !!comparisonDimension && chartDimensionValues.length > 0,
       $allMeasures,
+      $dashboardStore?.ephemeralMeasures,
     ),
   );
 

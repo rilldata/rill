@@ -1,5 +1,7 @@
 import { COMPARISON_COLORS } from "@rilldata/web-common/features/dashboards/config";
 import { ComparisonMarkOpacity } from "@rilldata/web-common/features/components/charts/comparison-builder";
+import { expressionSumsAcrossDimensionValues } from "@rilldata/web-common/features/dashboards/ephemeral-measures/expression-parser";
+import type { EphemeralMeasureDef } from "@rilldata/web-common/features/dashboards/ephemeral-measures/types";
 import {
   isAdaptiveChartType,
   TDDChart,
@@ -100,6 +102,7 @@ export function determineMode(
  * Resolves the adaptive chart type once for all of an explore's measures, so its charts always share a type.
  * A dimension comparison is stacked only when the dimension values add up to each measure's total,
  * which the metrics view declares with `valid_percent_of_total`.
+ * Ephemeral measures have no `valid_percent_of_total`, so they add up when their expression does.
  * Stacking a measure that doesn't add up, such as a rate or an average, would draw a total that doesn't exist,
  * so one such measure keeps every chart adaptive: lines, or bars when there are few points.
  */
@@ -107,15 +110,27 @@ export function resolveEffectiveChartType(
   chartType: TDDChart,
   hasDimensionComparison: boolean,
   measures: MetricsViewSpecMeasure[],
+  ephemeralMeasures: EphemeralMeasureDef[] = [],
 ): TDDChart {
-  if (
-    isAdaptiveChartType(chartType) &&
-    hasDimensionComparison &&
-    measures.every((measure) => measure.validPercentOfTotal)
-  ) {
-    return TDDChart.STACKED_BAR;
+  if (!isAdaptiveChartType(chartType) || !hasDimensionComparison) {
+    return chartType;
   }
-  return chartType;
+  const summable = new Set(
+    measures.filter((m) => m.validPercentOfTotal).map((m) => m.name),
+  );
+  // Ephemeral measures only reference the metrics view's measures.
+  for (const { name, expression } of ephemeralMeasures) {
+    if (
+      expressionSumsAcrossDimensionValues(expression, (ref) =>
+        summable.has(ref),
+      )
+    ) {
+      summable.add(name);
+    }
+  }
+  return measures.every((m) => summable.has(m.name))
+    ? TDDChart.STACKED_BAR
+    : chartType;
 }
 
 export function usesVegaRenderer(effectiveChartType: TDDChart): boolean {
