@@ -30,7 +30,6 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
-	"gopkg.in/yaml.v3"
 )
 
 func init() {
@@ -41,7 +40,7 @@ func init() {
 }
 
 // ossieDuckDBFiles is a DuckDB project with a metrics view of every kind of element, a security policy,
-// an Ossie source document with several models and foreign extensions, and a metrics view with errors.
+// and a metrics view with errors.
 var ossieDuckDBFiles = map[string]string{
 	"rill.yaml": "display_name: Acme Sales\n",
 	"orders.sql": `
@@ -60,10 +59,6 @@ description: One row per order.
 ai_instructions: Amounts are in USD.
 timeseries: created_at
 smallest_time_grain: hour
-metadata:
-  ossie_source: ossie/sales.ossie.json
-  ossie_model: sales
-  ossie_dataset: orders
 dimensions:
   - name: country
     column: country
@@ -111,26 +106,6 @@ security:
     - if: "'{{ .user.domain }}' != 'example.com'"
       names: [cost_total, created_at]
 `,
-	// A 0.1.1 document with several models: the metrics view's provenance names the one it was imported from.
-	"ossie/sales.ossie.json": `{
-  "version": "0.1.1",
-  "semantic_model": [
-    {
-      "name": "inventory",
-      "datasets": [{"name": "stock", "source": "stock", "fields": [{"name": "sku", "expression": {"dialects": [{"dialect": "ANSI_SQL", "expression": "sku"}]}}]}]
-    },
-    {
-      "name": "sales",
-      "datasets": [{
-        "name": "orders",
-        "source": "orders",
-        "fields": [{"name": "country", "expression": {"dialects": [{"dialect": "ANSI_SQL", "expression": "country"}]}, "custom_extensions": [{"vendor_name": "DBT", "data": "{\"config\": {\"meta\": {\"owner\": \"growth\"}}}"}]}],
-        "custom_extensions": [{"vendor_name": "SNOWFLAKE", "data": "{\"synonyms\": [\"sales orders\"]}"}]
-      }]
-    }
-  ]
-}
-`,
 	"broken_metrics.yaml": `
 type: metrics_view
 version: 1
@@ -150,10 +125,10 @@ func TestExportMetricsViewsOssie(t *testing.T) {
 	testruntime.RequireReconcileState(t, rt, instanceID, 4, 1, 0)
 	srv := newOssieTestServer(t, rt)
 
-	// A user the security policy lets see everything, who can also read the repo for the source document.
+	// A user the security policy lets see everything.
 	full := auth.WithClaims(t.Context(), &runtime.SecurityClaims{
 		UserAttributes: map[string]any{"domain": "example.com"},
-		Permissions:    []runtime.Permission{runtime.ReadObjects, runtime.ReadRepo},
+		Permissions:    []runtime.Permission{runtime.ReadObjects},
 	})
 
 	t.Run("0.3.0.dev0", func(t *testing.T) {
@@ -193,7 +168,6 @@ func TestExportMetricsViewsOssie(t *testing.T) {
 	t.Run("security", func(t *testing.T) {
 		// cost_total is hidden from this user, so margin and margin_pct, which depend on it, are left out without naming it.
 		// The time dimension is hidden too, so it is not named as the timeseries, and revenue_running, which is ordered by it, is left out.
-		// The repo is not readable, so the source document's foreign extensions are not exported again.
 		ctx := auth.WithClaims(t.Context(), &runtime.SecurityClaims{
 			UserAttributes: map[string]any{"domain": "other.com"},
 			Permissions:    []runtime.Permission{runtime.ReadObjects},
@@ -203,7 +177,6 @@ func TestExportMetricsViewsOssie(t *testing.T) {
 		require.NotContains(t, res.Document, "cost")
 		require.NotContains(t, res.Document, "margin")
 		require.NotContains(t, res.Document, "created_at")
-		require.NotContains(t, res.Document, "SNOWFLAKE")
 		for _, is := range res.Issues {
 			require.NotContains(t, is.Message, "cost")
 			require.NotContains(t, is.Message, "created_at")
@@ -264,16 +237,8 @@ func TestExportMetricsViewsOssie(t *testing.T) {
 // Both imports must reconcile to the same metrics views: `rill semantic import ossie` and `rill semantic export ossie` are a fixed point.
 // Only the order of measures may change, because Ossie lists derived measures as model metrics after the dataset metrics.
 func TestExportMetricsViewsOssieRoundTrip(t *testing.T) {
-	// The importer's own fixture: dataset and model metrics, metric references, dialect variants, a RILL extension and foreign extensions.
+	// The importer's own fixture: dataset and model metrics, metric references, dialect variants and a RILL extension.
 	doc, err := os.ReadFile(filepath.Join("..", "semanticimport", "testdata", "ossie", "sales.ossie.yaml"))
-	require.NoError(t, err)
-	// Add an extension of another vendor, which the export must find through the generated metrics view's provenance.
-	var tree map[string]any
-	require.NoError(t, yaml.Unmarshal(doc, &tree))
-	ds := tree["datasets"].([]any)[0].(map[string]any)
-	exts, _ := ds["nonportable_extensions"].([]any)
-	ds["nonportable_extensions"] = append(exts, map[string]any{"vendor_name": "SNOWFLAKE", "data": map[string]any{"synonyms": []any{"sales orders"}}})
-	doc, err = yaml.Marshal(tree)
 	require.NoError(t, err)
 	data := map[string]string{
 		"rill.yaml": "display_name: Sales\n",
@@ -325,12 +290,10 @@ SELECT * FROM (VALUES
 
 	rt, id, first, _ := importDoc(doc, "sales.ossie.yaml", "sales_")
 	srv := newOssieTestServer(t, rt)
-	ctx := auth.WithClaims(t.Context(), &runtime.SecurityClaims{Permissions: []runtime.Permission{runtime.ReadObjects, runtime.ReadRepo}})
+	ctx := auth.WithClaims(t.Context(), &runtime.SecurityClaims{Permissions: []runtime.Permission{runtime.ReadObjects}})
 	res, err := srv.ExportMetricsViewsOssie(ctx, &runtimev1.ExportMetricsViewsOssieRequest{InstanceId: id})
 	require.NoError(t, err)
 	require.Zero(t, countSeverity(res, "error"), res.Issues)
-	require.Equal(t, 1, countCode(res, "EXTENSION_PRESERVED"), res.Issues)
-	require.Contains(t, res.Document, "sales orders")
 
 	// The export names its datasets after the metrics views, which already carry the prefix.
 	_, _, second, issues := importDoc([]byte(res.Document), "sales_export.ossie.yaml", "")

@@ -21,9 +21,6 @@ semantic_model:
                 - dialect: ANSI_SQL
                   expression: country
             dimension: {}
-            custom_extensions:
-              - vendor_name: DBT
-                data: '{"config":{"meta":{"owner":"growth"}}}'
           - name: ship_date
             expression:
               dialects:
@@ -51,6 +48,3 @@ semantic_model:
               dialects:
                 - dialect: ANSI_SQL
                   expression: status
-        custom_extensions:
-          - vendor_name: SNOWFLAKE
-            data: '{"synonyms":["sales orders"]}'

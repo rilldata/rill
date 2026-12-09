@@ -78,10 +78,6 @@ nonportable_extensions:
 - **Security policies.** Rill applies your security policies to the export: dimensions and measures hidden from you are left out, and so are measures that depend on them. The policies themselves are never exported (`SECURITY_NOT_EXPORTED`); attach new ones in the project that imports the document.
 - **Query attributes**, which are templated with each user's attributes (`SETTING_NOT_EXPORTED`).
 
-### Metrics views imported from Ossie
-
-A metrics view that `rill semantic import ossie` generated keeps a reference to its source document. When you export it and can read the project's files, Rill exports the source document's extensions from other vendors again unchanged (`EXTENSION_PRESERVED`), so a round trip keeps, for example, Snowflake or dbt settings.
-
 ## Ossie versions
 
 | `--ossie-version` | Use it for |
@@ -118,7 +114,6 @@ The action is `kept`, `approximated`, `lost` or `refused`. Codes you may see:
 | `NOT_IN_VERSION` | The requested Ossie version cannot hold the element or property |
 | `NAME_CONFLICT` | Metrics that would share a name, such as derived measures of the same name in several metrics views, are renamed `<dataset>__<name>`, with a numeric suffix such as `_2` if that name is taken too. In 0.3.0.dev0, the RILL extension keeps the original name |
 | `REFERENCE_UNRESOLVED` | A measure depends on a dimension or measure hidden from you, so it is left out |
-| `EXTENSION_PRESERVED` | An extension of the source document is exported again |
 | `SECURITY_NOT_EXPORTED`, `SETTING_NOT_EXPORTED` | Security policies and query attributes, which are never exported |
 | `METRICS_VIEW_INVALID` | A metrics view with errors, or whose table cannot be looked up, left out of an export of all metrics views |
 | `SCHEMA_VIOLATION` | The document does not conform to the Ossie schema |

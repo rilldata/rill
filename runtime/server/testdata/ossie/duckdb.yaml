@@ -23,12 +23,6 @@ datasets:
         extended_metadata:
           group_labels:
             - Geography
-        nonportable_extensions:
-          - vendor_name: DBT
-            data:
-              config:
-                meta:
-                  owner: growth
       - name: channel_label
         expression:
           nonportable_dialects:
@@ -123,10 +117,6 @@ datasets:
                   - created_at
                 partition: true
           smallest_time_grain: hour
-      - vendor_name: SNOWFLAKE
-        data:
-          synonyms:
-            - sales orders
 metrics:
   - name: margin
     expression:

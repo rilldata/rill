@@ -30,11 +30,6 @@ datasets:
         extended_metadata:
           group_labels:
             - Geography
-        nonportable_extensions:
-          - vendor_name: DBT
-            data:
-              meta:
-                owner: finance
       - name: region
         expression:
           nonportable_dialects:
@@ -143,10 +138,6 @@ datasets:
                 - revenue
               type: derived
           smallest_time_grain: day
-      - vendor_name: SNOWFLAKE
-        data:
-          synonyms:
-            - sales orders
   - name: returns
     source: returns
     fields:
@@ -211,7 +202,3 @@ metrics:
         data:
           _v: 1
           name: aov
-nonportable_extensions:
-  - vendor_name: SNOWFLAKE
-    data:
-      warehouse: REPORTING

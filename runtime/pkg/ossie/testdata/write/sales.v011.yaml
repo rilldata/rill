@@ -28,9 +28,6 @@ semantic_model:
                 - dialect: ANSI_SQL
                   expression: COUNTRY
             dimension: {}
-            custom_extensions:
-              - vendor_name: DBT
-                data: '{"meta":{"owner":"finance"}}'
           - name: region
             expression:
               dialects:
@@ -63,9 +60,6 @@ semantic_model:
               dialects:
                 - dialect: ANSI_SQL
                   expression: AMOUNT
-        custom_extensions:
-          - vendor_name: SNOWFLAKE
-            data: '{"synonyms":["sales orders"]}'
       - name: returns
         source: returns
         fields:
@@ -111,6 +105,3 @@ semantic_model:
           dialects:
             - dialect: SNOWFLAKE
               expression: SUM(CASE WHEN orders.STATUS = 'refunded' THEN orders.REVENUE__column END)
-    custom_extensions:
-      - vendor_name: SNOWFLAKE
-        data: '{"warehouse":"REPORTING"}'

@@ -1,4 +1,3 @@
-info EXTENSION_PRESERVED datasets[orders_metrics] kept: the SNOWFLAKE extension of the source document is exported again unchanged
 info MAPPED datasets[orders_metrics] kept: the metrics view maps to a dataset over orders
 warning NOT_IN_VERSION datasets[orders_metrics] lost: the RILL extension is left out: 0.1.1 only allows the vendors COMMON, SNOWFLAKE, SALESFORCE, DBT, DATABRICKS, GOODDATA
 warning NOT_PORTABLE datasets[orders_metrics] lost: `smallest_time_grain` has no Ossie counterpart and is lost: 0.1.1 cannot carry the RILL extension
@@ -8,7 +7,6 @@ info MAPPED datasets[orders_metrics].fields[amount] kept: column "amount", which
 info MAPPED datasets[orders_metrics].fields[channel_label] kept: the dimension maps to a field; its expression is engine SQL, written under DUCKDB only
 error NOT_IN_VERSION datasets[orders_metrics].fields[channel_label] refused: the element is left out: its expression is only written in DUCKDB, and 0.1.1 only allows the dialects ANSI_SQL, SNOWFLAKE, MDX, TABLEAU, DATABRICKS, MAQL
 info MAPPED datasets[orders_metrics].fields[cost] kept: column "cost", which measures read, is declared as a field without a dimension
-info EXTENSION_PRESERVED datasets[orders_metrics].fields[country] kept: the DBT extension of the source document is exported again unchanged
 info MAPPED datasets[orders_metrics].fields[country] kept: the dimension maps to a field over column "country"
 info NOT_IN_VERSION datasets[orders_metrics].fields[country] lost: 0.1.1 has no `display_name`, `datatype` or `extended_metadata`, so they are left out
 info MAPPED datasets[orders_metrics].fields[created_at] kept: the dimension maps to a field over column "created_at"

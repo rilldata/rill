@@ -1,5 +1,3 @@
-info EXTENSION_PRESERVED  kept: the SNOWFLAKE extension of the source document's model is exported again unchanged
-info EXTENSION_PRESERVED datasets[orders] kept: the SNOWFLAKE extension of the source document is exported again unchanged
 info MAPPED datasets[orders] kept: the metrics view maps to a dataset over ANALYTICS.PUBLIC.ORDERS
 warning NOT_PORTABLE datasets[orders] kept: `connector` has no Ossie counterpart and is kept only in the RILL extension
 warning NOT_PORTABLE datasets[orders] kept: `first_day_of_week` has no Ossie counterpart and is kept only in the RILL extension
@@ -10,7 +8,6 @@ warning SETTING_NOT_EXPORTED datasets[orders] lost: `query_attributes` are not e
 info MAPPED datasets[orders].fields[ORDER_ID] kept: column "ORDER_ID", which measures read, is declared as a field without a dimension
 info MAPPED datasets[orders].fields[STATUS] kept: column "STATUS", which measures read, is declared as a field without a dimension
 info MAPPED datasets[orders].fields[amount] kept: the dimension maps to a field; its expression is engine SQL, written under SNOWFLAKE only
-info EXTENSION_PRESERVED datasets[orders].fields[country] kept: the DBT extension of the source document is exported again unchanged
 info MAPPED datasets[orders].fields[country] kept: the dimension maps to a field over column "COUNTRY"
 info MAPPED datasets[orders].fields[order_date] kept: the dimension maps to a field over column "ORDER_DATE"
 info MAPPED datasets[orders].fields[region] kept: the dimension maps to a field; its expression is engine SQL, written under SNOWFLAKE only

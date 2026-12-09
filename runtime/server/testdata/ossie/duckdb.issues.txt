@@ -1,4 +1,3 @@
-info EXTENSION_PRESERVED datasets[orders_metrics] kept: the SNOWFLAKE extension of the source document is exported again unchanged
 info MAPPED datasets[orders_metrics] kept: the metrics view maps to a dataset over orders
 warning NOT_PORTABLE datasets[orders_metrics] kept: `smallest_time_grain` has no Ossie counterpart and is kept only in the RILL extension
 info NOT_PORTABLE datasets[orders_metrics] kept: datasets have no display name, so `display_name` is kept only in the RILL extension
@@ -6,7 +5,6 @@ info SECURITY_NOT_EXPORTED datasets[orders_metrics] lost: the metrics view's sec
 info MAPPED datasets[orders_metrics].fields[amount] kept: column "amount", which measures read, is declared as a field without a dimension
 info MAPPED datasets[orders_metrics].fields[channel_label] kept: the dimension maps to a field; its expression is engine SQL, written under DUCKDB only
 info MAPPED datasets[orders_metrics].fields[cost] kept: column "cost", which measures read, is declared as a field without a dimension
-info EXTENSION_PRESERVED datasets[orders_metrics].fields[country] kept: the DBT extension of the source document is exported again unchanged
 info MAPPED datasets[orders_metrics].fields[country] kept: the dimension maps to a field over column "country"
 info MAPPED datasets[orders_metrics].fields[created_at] kept: the dimension maps to a field over column "created_at"
 info MAPPED datasets[orders_metrics].fields[ship_date] kept: the dimension maps to a field over column "ship_date"

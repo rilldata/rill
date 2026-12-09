@@ -1,7 +1,6 @@
 package ossie
 
 import (
-	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -29,16 +28,6 @@ type MetricsViewExport struct {
 	// Columns are the names of the columns of the metrics view's table.
 	// Measure expressions are scanned for them to declare the fields that dataset-scoped metrics must reference.
 	Columns []string
-	// Source is the Ossie document the metrics view was imported from, if any.
-	// The foreign nonportable extensions of its elements are exported again.
-	Source *ExportSource
-}
-
-// ExportSource is the Ossie document a metrics view was imported from.
-type ExportSource struct {
-	Model *Model
-	// Dataset is the name of the dataset in Model that the metrics view was generated from.
-	Dataset string
 }
 
 // ExportOptions configures ExportMetricsViews.
@@ -114,29 +103,12 @@ func ModelFromMetricsViews(name string, views []*MetricsViewExport) (*Model, []I
 	m := &Model{Version: SpecVersion, Name: name}
 	var issues []Issue
 	var pending []pendingMetric
-	seenExtensions := make(map[string]bool)
 	for _, v := range views {
 		x := newViewExporter(v)
 		x.export()
 		m.Datasets = append(m.Datasets, *x.ds)
 		issues = append(issues, x.issues...)
 		pending = append(pending, x.modelMetrics...)
-
-		if v.Source != nil && v.Source.Model != nil {
-			for _, e := range v.Source.Model.NonportableExtensions {
-				if strings.EqualFold(e.VendorName, VendorRill) {
-					continue
-				}
-				if key, err := json.Marshal(e); err == nil {
-					if seenExtensions[string(key)] {
-						continue
-					}
-					seenExtensions[string(key)] = true
-				}
-				m.NonportableExtensions = append(m.NonportableExtensions, e)
-				issues = append(issues, Issue{Code: CodeExtensionPreserved, Severity: SeverityInfo, Action: ActionKept, Message: fmt.Sprintf("the %s extension of the source document's model is exported again unchanged", e.VendorName)})
-			}
-		}
 	}
 
 	// Model-scoped metrics share one namespace, so derived measures of the same name in several metrics views are renamed.
@@ -186,9 +158,6 @@ type viewExporter struct {
 	issues []Issue
 	// rill is the data of the dataset's RILL extension.
 	rill map[string]any
-	// srcDataset and srcModel are the dataset and model of the source document, if any.
-	srcDataset *Dataset
-	srcModel   *Model
 
 	// columns maps column keys (see colKey) to the table's column names.
 	columns map[string]string
@@ -239,15 +208,6 @@ func newViewExporter(v *MetricsViewExport) *viewExporter {
 	for _, m := range v.Spec.Measures {
 		x.measures[strings.ToLower(m.Name)] = m
 	}
-	if v.Source != nil && v.Source.Model != nil {
-		x.srcModel = v.Source.Model
-		for i := range x.srcModel.Datasets {
-			if x.srcModel.Datasets[i].Name == v.Source.Dataset {
-				x.srcDataset = &x.srcModel.Datasets[i]
-				break
-			}
-		}
-	}
 	return x
 }
 
@@ -274,11 +234,7 @@ func (x *viewExporter) export() {
 	x.exportMeasures()
 	x.exportViewSettings()
 
-	var foreign []NonportableExtension
-	if x.srcDataset != nil {
-		foreign = x.srcDataset.NonportableExtensions
-	}
-	x.ds.NonportableExtensions = x.extensions(x.rill, foreign, DatasetPath(x.v.Name))
+	x.ds.NonportableExtensions = rillExtension(x.rill)
 }
 
 func (x *viewExporter) exportDimensions() {
@@ -331,11 +287,7 @@ func (x *viewExporter) exportDimensions() {
 				x.setting(ext, path, k, v)
 			}
 		}
-		var foreign []NonportableExtension
-		if sf := x.sourceField(d.Name); sf != nil {
-			foreign = sf.NonportableExtensions
-		}
-		f.NonportableExtensions = x.extensions(ext, foreign, path)
+		f.NonportableExtensions = rillExtension(ext)
 
 		x.fields[strings.ToLower(f.Name)] = len(x.ds.Fields)
 		x.ds.Fields = append(x.ds.Fields, f)
@@ -505,11 +457,7 @@ func (x *viewExporter) exportSimpleMeasure(m *runtimev1.MetricsViewSpec_Measure)
 
 	mt, ext := x.metric(m, path)
 	mt.Expression.NonportableDialects = []DialectExpression{{Dialect: x.v.Dialect, Expression: joinTokens(toks, repl)}}
-	var foreign []NonportableExtension
-	if sm := x.sourceMetric(m.Name, true); sm != nil {
-		foreign = sm.NonportableExtensions
-	}
-	mt.NonportableExtensions = x.extensions(ext, foreign, path)
+	mt.NonportableExtensions = rillExtension(ext)
 	x.ds.Metrics = append(x.ds.Metrics, mt)
 	x.info(path, "the simple measure maps to a dataset-scoped metric; its expression is engine SQL, written under %s only", x.v.Dialect)
 }
@@ -521,11 +469,7 @@ func (x *viewExporter) exportDerivedMeasure(m *runtimev1.MetricsViewSpec_Measure
 	x.issues = nil
 	mt, ext := x.metric(m, "")
 	mt.Expression.NonportableDialects = []DialectExpression{{Dialect: x.v.Dialect, Expression: x.derivedExpression(m)}}
-	var foreign []NonportableExtension
-	if sm := x.sourceMetric(m.Name, false); sm != nil {
-		foreign = sm.NonportableExtensions
-	}
-	mt.NonportableExtensions = x.extensions(ext, foreign, "")
+	mt.NonportableExtensions = rillExtension(ext)
 	x.info("", "the derived measure of %q maps to a model-scoped metric that composes its measures with AGG; its expression is engine SQL, written under %s only", x.v.Name, x.v.Dialect)
 	x.modelMetrics = append(x.modelMetrics, pendingMetric{dataset: x.v.Name, metric: mt, issues: x.issues})
 	x.issues = outer
@@ -729,54 +673,6 @@ func (x *viewExporter) setting(data map[string]any, path, key string, val any) {
 	x.issues = append(x.issues, Issue{Code: CodeNotPortable, Severity: SeverityWarning, Path: path, Action: ActionKept, Message: fmt.Sprintf("`%s` has no Ossie counterpart and %s", key, keptInRillExtension)})
 }
 
-// extensions returns an element's nonportable extensions: its RILL extension, if it has data,
-// followed by the foreign extensions of its counterpart in the source document.
-func (x *viewExporter) extensions(rill map[string]any, foreign []NonportableExtension, path string) []NonportableExtension {
-	var res []NonportableExtension
-	if len(rill) > 0 {
-		rill["_v"] = rillExtensionVersion
-		res = append(res, NonportableExtension{VendorName: VendorRill, Data: rill})
-	}
-	for _, e := range foreign {
-		if strings.EqualFold(e.VendorName, VendorRill) {
-			continue
-		}
-		res = append(res, e)
-		x.issues = append(x.issues, Issue{Code: CodeExtensionPreserved, Severity: SeverityInfo, Path: path, Action: ActionKept, Message: fmt.Sprintf("the %s extension of the source document is exported again unchanged", e.VendorName)})
-	}
-	return res
-}
-
-// sourceField returns the field of the source document's dataset with the given name, if any.
-func (x *viewExporter) sourceField(name string) *Field {
-	if x.srcDataset == nil {
-		return nil
-	}
-	for i := range x.srcDataset.Fields {
-		if strings.EqualFold(x.srcDataset.Fields[i].Name, name) {
-			return &x.srcDataset.Fields[i]
-		}
-	}
-	return nil
-}
-
-// sourceMetric returns the metric of the source document with the given name: a metric of its dataset when datasetScoped, else a model-scoped metric.
-func (x *viewExporter) sourceMetric(name string, datasetScoped bool) *Metric {
-	var metrics []Metric
-	switch {
-	case datasetScoped && x.srcDataset != nil:
-		metrics = x.srcDataset.Metrics
-	case !datasetScoped && x.srcModel != nil:
-		metrics = x.srcModel.Metrics
-	}
-	for i := range metrics {
-		if strings.EqualFold(metrics[i].Name, name) {
-			return &metrics[i]
-		}
-	}
-	return nil
-}
-
 // selectorYAML writes a field selector, or a list of names when there is no selector, as YAML.
 // Names the caller cannot access are left out, so the export does not reveal them.
 func (x *viewExporter) selectorYAML(sel *runtimev1.FieldSelector, names []string, visible func(string) bool) any {
@@ -835,6 +731,15 @@ func (x *viewExporter) colKey(name string) string {
 // info reports an element that maps cleanly.
 func (x *viewExporter) info(path, msg string, args ...any) {
 	x.issues = append(x.issues, Issue{Code: CodeMapped, Severity: SeverityInfo, Path: path, Action: ActionKept, Message: fmt.Sprintf(msg, args...)})
+}
+
+// rillExtension returns an element's nonportable extensions: its RILL extension, if data has keys.
+func rillExtension(data map[string]any) []NonportableExtension {
+	if len(data) == 0 {
+		return nil
+	}
+	data["_v"] = rillExtensionVersion
+	return []NonportableExtension{{VendorName: VendorRill, Data: data}}
 }
 
 // setRillData sets a key in the data of the RILL extension among exts, adding the extension if there is none.

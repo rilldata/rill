@@ -1,5 +1,3 @@
-info EXTENSION_PRESERVED  kept: the SNOWFLAKE extension of the source document's model is exported again unchanged
-info EXTENSION_PRESERVED datasets[orders] kept: the SNOWFLAKE extension of the source document is exported again unchanged
 info MAPPED datasets[orders] kept: the metrics view maps to a dataset over ANALYTICS.PUBLIC.ORDERS
 warning NOT_IN_VERSION datasets[orders] lost: the RILL extension is left out: 0.1.1 only allows the vendors COMMON, SNOWFLAKE, SALESFORCE, DBT, DATABRICKS, GOODDATA
 warning NOT_PORTABLE datasets[orders] lost: `connector` has no Ossie counterpart and is lost: 0.1.1 cannot carry the RILL extension
@@ -14,7 +12,6 @@ info NOT_IN_VERSION datasets[orders].fields[REVENUE__column] kept: 0.1.1 metrics
 info MAPPED datasets[orders].fields[STATUS] kept: column "STATUS", which measures read, is declared as a field without a dimension
 info MAPPED datasets[orders].fields[amount] kept: the dimension maps to a field; its expression is engine SQL, written under SNOWFLAKE only
 info NOT_IN_VERSION datasets[orders].fields[amount] lost: 0.1.1 has no `display_name` or `datatype`, so they are left out
-info EXTENSION_PRESERVED datasets[orders].fields[country] kept: the DBT extension of the source document is exported again unchanged
 info MAPPED datasets[orders].fields[country] kept: the dimension maps to a field over column "COUNTRY"
 info NOT_IN_VERSION datasets[orders].fields[country] lost: 0.1.1 has no `display_name`, `datatype` or `extended_metadata`, so they are left out
 info MAPPED datasets[orders].fields[order_date] kept: the dimension maps to a field over column "ORDER_DATE"

@@ -19,7 +19,7 @@ var update = flag.Bool("update", false, "update the golden files of exports")
 // TestExportMetricsViews checks the mapping and both versions against golden files.
 // The specs are written by hand to reach the cases that are hard to set up through a project:
 // names that collide with columns, measures that depend on hidden fields, derived measures over derived measures,
-// metrics views of two engines, and foreign extensions from a source document.
+// and metrics views of two engines.
 // Exports of specs that a runtime validated are checked in runtime/server.
 func TestExportMetricsViews(t *testing.T) {
 	views := exportTestViews()
@@ -59,7 +59,6 @@ func TestExportRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	doc := Parse(data, nil)
 	for _, is := range doc.Issues {
-		// The source document's DBT extension makes Parse detect the dbt converter, which is only reported.
 		require.Equal(t, SeverityInfo, is.Severity, is.Message)
 	}
 	require.Equal(t, normalizeJSON(t, m), normalizeJSON(t, doc.Model))
@@ -257,27 +256,6 @@ func exportTestViews() []*MetricsViewExport {
 		QueryAttributes: map[string]string{"tenant": "{{ .user.tenant }}"},
 	}
 
-	source := &Model{
-		Version: SpecVersion,
-		Name:    "sales",
-		NonportableExtensions: []NonportableExtension{
-			{VendorName: VendorSnowflake, Data: map[string]any{"warehouse": "REPORTING"}},
-		},
-		Datasets: []Dataset{{
-			Name:   "orders",
-			Source: "ANALYTICS.PUBLIC.ORDERS",
-			Fields: []Field{{
-				Name:                  "country",
-				Expression:            Expression{SQL: "COUNTRY"},
-				NonportableExtensions: []NonportableExtension{{VendorName: VendorDBT, Data: map[string]any{"meta": map[string]any{"owner": "finance"}}}},
-			}},
-			NonportableExtensions: []NonportableExtension{
-				{VendorName: VendorRill, Data: map[string]any{"_v": 1, "display_name": "Orders"}},
-				{VendorName: VendorSnowflake, Data: map[string]any{"synonyms": []any{"sales orders"}}},
-			},
-		}},
-	}
-
 	returns := &runtimev1.MetricsViewSpec{
 		Connector:   "duckdb",
 		Table:       "returns",
@@ -299,7 +277,6 @@ func exportTestViews() []*MetricsViewExport {
 			Dialect:          DialectSnowflake,
 			DefaultConnector: "duckdb",
 			Columns:          []string{"ORDER_DATE", "SHIP_DATE", "COUNTRY", "REGION_CODE", "AMOUNT", "REVENUE", "ORDER_ID", "STATUS", "TAGS"},
-			Source:           &ExportSource{Model: source, Dataset: "orders"},
 		},
 		{
 			Name:             "returns",

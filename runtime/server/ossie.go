@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -18,16 +17,6 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-)
-
-// Metadata keys that `rill semantic import ossie` sets on the metrics views it generates.
-const (
-	// ossieSourceMetadataKey is the path of the Ossie document a metrics view was generated from, relative to the project root.
-	ossieSourceMetadataKey = "ossie_source"
-	// ossieModelMetadataKey is the name of the model in that document, which selects it when the document has several.
-	ossieModelMetadataKey = "ossie_model"
-	// ossieDatasetMetadataKey is the name of the dataset in that model.
-	ossieDatasetMetadataKey = "ossie_dataset"
 )
 
 // ExportMetricsViewsOssie implements runtimev1.RuntimeServiceServer.
@@ -124,7 +113,7 @@ func (s *Server) ExportMetricsViewsOssie(ctx context.Context, req *runtimev1.Exp
 			continue
 		}
 
-		v, err := s.ossieMetricsView(ctx, inst, claims, r, spec, &issues)
+		v, err := s.ossieMetricsView(ctx, inst, name, spec)
 		if err != nil {
 			// A metrics view whose table cannot be looked up, such as one dropped since it was reconciled, is left out like one with errors.
 			if named || ctx.Err() != nil {
@@ -175,9 +164,8 @@ func (s *Server) ExportMetricsViewsOssie(ctx context.Context, req *runtimev1.Exp
 	return res, nil
 }
 
-// ossieMetricsView gathers what exporting a metrics view needs besides its spec: its engine's dialect, its table's columns and its source document.
-func (s *Server) ossieMetricsView(ctx context.Context, inst *drivers.Instance, claims *runtime.SecurityClaims, r *runtimev1.Resource, spec *runtimev1.MetricsViewSpec, issues *[]ossie.Issue) (*ossie.MetricsViewExport, error) {
-	name := r.Meta.Name.Name
+// ossieMetricsView gathers what exporting a metrics view needs besides its spec: its engine's dialect and its table's columns.
+func (s *Server) ossieMetricsView(ctx context.Context, inst *drivers.Instance, name string, spec *runtimev1.MetricsViewSpec) (*ossie.MetricsViewExport, error) {
 	olap, release, err := s.runtime.OLAP(ctx, inst.ID, spec.Connector)
 	if err != nil {
 		return nil, err
@@ -195,54 +183,13 @@ func (s *Server) ossieMetricsView(ctx context.Context, inst *drivers.Instance, c
 		}
 	}
 
-	v := &ossie.MetricsViewExport{
+	return &ossie.MetricsViewExport{
 		Name:             name,
 		Spec:             spec,
 		Dialect:          strings.ToUpper(olap.Dialect().String()),
 		DefaultConnector: inst.ResolveOLAPConnector(),
 		Columns:          columns,
-	}
-
-	// Foreign extensions come from the source document in the repo, which needs permission to read the repo.
-	src := r.Meta.Metadata[ossieSourceMetadataKey]
-	if src == "" || !claims.Can(runtime.ReadRepo) {
-		return v, nil
-	}
-	dataset := r.Meta.Metadata[ossieDatasetMetadataKey]
-	if dataset == "" {
-		dataset = name
-	}
-	model, err := s.readOssieSource(ctx, inst.ID, src, r.Meta.Metadata[ossieModelMetadataKey])
-	if err != nil {
-		*issues = append(*issues, ossie.Issue{Code: ossie.CodeDocumentUnreadable, Severity: ossie.SeverityWarning, Path: ossie.DatasetPath(name), Action: ossie.ActionLost, Message: fmt.Sprintf("the metrics view was imported from %q, which cannot be read, so its foreign extensions are not exported again: %v", src, err)})
-		return v, nil
-	}
-	v.Source = &ossie.ExportSource{Model: model, Dataset: dataset}
-	return v, nil
-}
-
-// readOssieSource reads a model of the Ossie document at a path in the project.
-// The model name selects the model in a document that has several; it may be empty for a document with one.
-func (s *Server) readOssieSource(ctx context.Context, instanceID, p, model string) (*ossie.Model, error) {
-	p = path.Clean("/" + p)
-	repo, release, err := s.runtime.Repo(ctx, instanceID)
-	if err != nil {
-		return nil, err
-	}
-	defer release()
-	data, err := repo.Get(ctx, p)
-	if err != nil {
-		return nil, err
-	}
-	doc := ossie.Parse([]byte(data), &ossie.ParseOptions{Model: model})
-	if doc.Model == nil {
-		var msgs []string
-		for _, is := range doc.Issues {
-			msgs = append(msgs, is.Message)
-		}
-		return nil, errors.New(strings.Join(msgs, "; "))
-	}
-	return doc.Model, nil
+	}, nil
 }
 
 // ossieSeverities and ossieActions map the severities and actions of issues to their API enums.
