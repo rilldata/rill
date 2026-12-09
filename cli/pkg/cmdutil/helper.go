@@ -469,11 +469,12 @@ func (h *Helper) InferProjects(ctx context.Context, org, path string) ([]*adminv
 func (h *Helper) ResolveRuntimeTarget(ctx context.Context, project, path string, local bool) (string, bool, error) {
 	const hint = "set --project to target a Rill Cloud project, or use --local to target a locally running Rill project"
 	if !local && project == "" {
-		if !h.Interactive {
-			return "", false, errors.New(hint)
-		}
+		// Targeting a local project needs no prompt, so it works with stdout redirected, as in `rill export ossie > doc.yaml`.
 		if IsLocalRillRunning(ctx) {
 			return "", true, nil
+		}
+		if !h.Interactive {
+			return "", false, errors.New(hint)
 		}
 		project, err := h.InferProjectName(ctx, path, hint)
 		return project, false, err
