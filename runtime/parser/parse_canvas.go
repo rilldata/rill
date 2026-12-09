@@ -141,6 +141,11 @@ func (p *Parser) parseCanvas(node *Node) error {
 		tmp.DisplayName = tmp.Title
 	}
 
+	translationTemplates, err := resolveTranslationTemplates(&tmp.DisplayName, nil)
+	if err != nil {
+		return err
+	}
+
 	// Set default for AllowCustomTimeRange to true if not provided
 	allowCustomTimeRange := true
 	if tmp.AllowCustomTimeRange != nil {
@@ -296,6 +301,7 @@ func (p *Parser) parseCanvas(node *Node) error {
 	if r.CanvasSpec.DisplayName == "" {
 		r.CanvasSpec.DisplayName = ToDisplayName(node.Name)
 	}
+	r.CanvasSpec.TranslationTemplates = translationTemplates
 	r.CanvasSpec.Banner = tmp.Banner
 	r.CanvasSpec.MaxWidth = tmp.MaxWidth
 	r.CanvasSpec.GapX = tmp.GapX

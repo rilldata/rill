@@ -328,3 +328,47 @@ func specField(spec map[string]any, kind, name string) map[string]any {
 	}
 	return nil
 }
+
+// TestAnalystAgentLocale tests that the analyst agent's tools localize display names with the project's translations for the locale in its args.
+func TestAnalystAgentLocale(t *testing.T) {
+	rt, instanceID := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{Files: map[string]string{
+		"rill.yaml": "",
+		"m1.sql":    `SELECT 1 AS bid_floor`,
+		"mv1.yaml": `
+type: metrics_view
+version: 1
+model: m1
+display_name: '{{ t "bids" "Bids" }}'
+measures:
+- name: avg_bid_floor
+  expression: AVG(bid_floor)
+  display_name: '{{ t "avg_bid_floor" "Avg Bid Floor" }}'
+`,
+		"locales/es.json": `{"bids": "Pujas", "avg_bid_floor": "Precio mínimo medio"}`,
+	}})
+	testruntime.RequireReconcileState(t, rt, instanceID, 4, 0, 0)
+
+	script := &scriptedAIService{turns: []turnFunc{
+		toolCallTurn(ai.GetMetricsViewName, map[string]any{"metrics_view": "mv1"}),
+		textTurn("done"),
+	}}
+	s := newSession(t, rt, instanceID)
+	s.SetLLM(func(_ context.Context) (drivers.AIService, func(), error) {
+		return script, func() {}, nil
+	})
+
+	res, err := s.CallTool(t.Context(), ai.RoleUser, ai.AnalystAgentName, nil, &ai.AnalystAgentArgs{Prompt: "What is the average bid floor?", Locale: "es"})
+	require.NoError(t, err)
+
+	// resultOf returns the content of the analyst's first call to a tool.
+	resultOf := func(tool string) string {
+		call, ok := s.Message(ai.FilterByParent(res.Call.ID), ai.FilterByType(ai.MessageTypeCall), ai.FilterByTool(tool))
+		require.True(t, ok, "missing call to %q", tool)
+		result, ok := s.Message(ai.FilterByParent(call.ID), ai.FilterByType(ai.MessageTypeResult))
+		require.True(t, ok)
+		return result.Content
+	}
+	// The analyst pre-invokes list_metrics_views, and the LLM invokes get_metrics_view.
+	require.Contains(t, resultOf(ai.ListMetricsViewsName), `"Pujas"`)
+	require.Contains(t, resultOf(ai.GetMetricsViewName), `"Precio mínimo medio"`)
+}

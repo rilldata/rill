@@ -4630,8 +4630,8 @@ func requireResourcesAndErrors(t testing.TB, p *Parser, wantResources []*Resourc
 				require.Equal(t, want.ConnectorSpec, got.ConnectorSpec, "for resource %q", want.Name)
 				require.Equal(t, want.SkillSpec, got.SkillSpec, "for resource %q", want.Name)
 				require.Equal(t, want.NotificationTemplateSpec, got.NotificationTemplateSpec, "for resource %q", want.Name)
-
-				delete(gotResources, got.Name)
+				require.Equal(t, want.TranslationSpec, got.TranslationSpec, "for resource %q", want.Name)
+				delete(gotResources, got.Name.Normalized())
 				found = true
 				break
 			}

@@ -59,6 +59,7 @@ type Resource struct {
 	ConnectorSpec            *runtimev1.ConnectorSpec
 	SkillSpec                *runtimev1.SkillSpec
 	NotificationTemplateSpec *runtimev1.NotificationTemplateSpec
+	TranslationSpec          *runtimev1.TranslationSpec
 }
 
 // ResourceName is a unique identifier for a resource
@@ -97,6 +98,7 @@ const (
 	ResourceKindConnector
 	ResourceKindSkill
 	ResourceKindNotificationTemplate
+	ResourceKindTranslation
 )
 
 // ParseResourceKind maps a string to a ResourceKind.
@@ -131,6 +133,8 @@ func ParseResourceKind(kind string) (ResourceKind, error) {
 		return ResourceKindConnector, nil
 	case "notificationtemplate", "notification_template":
 		return ResourceKindNotificationTemplate, nil
+	case "translation":
+		return ResourceKindTranslation, nil
 	default:
 		return ResourceKindUnspecified, fmt.Errorf("invalid resource type %q", kind)
 	}
@@ -168,6 +172,8 @@ func (k ResourceKind) String() string {
 		return "Skill"
 	case ResourceKindNotificationTemplate:
 		return "NotificationTemplate"
+	case ResourceKindTranslation:
+		return "Translation"
 	default:
 		panic(fmt.Sprintf("unexpected resource type: %d", k))
 	}
@@ -312,7 +318,7 @@ func (p *Parser) IsSkippable(path string) bool {
 	if ok {
 		return false
 	}
-	return !pathIsYAML(path) && !pathIsSQL(path) && !pathIsDotEnv(path) && !pathIsSkill(path)
+	return !pathIsYAML(path) && !pathIsSQL(path) && !pathIsDotEnv(path) && !pathIsSkill(path) && !pathIsTranslation(path)
 }
 
 // TrackedPathsInDir returns the paths under the given directory that the parser currently has cached results for.
@@ -399,9 +405,14 @@ func (p *Parser) reload(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("could not list project skill files: %w", err)
 	}
+	// Translations are also listed with a dedicated glob, since JSON files elsewhere in the repo are usually data files.
+	translationFiles, err := p.Repo.ListGlob(ctx, "locales/*.json", true)
+	if err != nil {
+		return fmt.Errorf("could not list project translation files: %w", err)
+	}
 
 	// Build paths slice
-	paths := make([]string, 0, len(files)+len(skillFiles))
+	paths := make([]string, 0, len(files)+len(skillFiles)+len(translationFiles))
 	for _, file := range files {
 		// Skill support files match the glob but are not project resources.
 		if pathIsIgnored(file.Path) {
@@ -410,6 +421,9 @@ func (p *Parser) reload(ctx context.Context) error {
 		paths = append(paths, file.Path)
 	}
 	for _, file := range skillFiles {
+		paths = append(paths, file.Path)
+	}
+	for _, file := range translationFiles {
 		paths = append(paths, file.Path)
 	}
 
@@ -491,7 +505,8 @@ func (p *Parser) reparseExceptRillYAML(ctx context.Context, paths []string) (*Di
 		isYAML := pathIsYAML(path)
 		isDotEnv := pathIsDotEnv(path)
 		isSkill := pathIsSkill(path)
-		if !isSQL && !isYAML && !isDotEnv && !isSkill {
+		isTranslation := pathIsTranslation(path)
+		if !isSQL && !isYAML && !isDotEnv && !isSkill && !isTranslation {
 			continue
 		}
 
@@ -684,6 +699,13 @@ func (p *Parser) parsePaths(ctx context.Context, paths []string) error {
 				if err != nil {
 					p.addParseError(path, err, false)
 				}
+			}
+			i++
+			continue
+		} else if pathIsTranslation(path) {
+			err := p.parseTranslation(ctx, path)
+			if err != nil {
+				p.addParseError(path, err, false)
 			}
 			i++
 			continue
@@ -959,6 +981,8 @@ func (p *Parser) insertResource(kind ResourceKind, name string, paths, tags []st
 		r.SkillSpec = &runtimev1.SkillSpec{}
 	case ResourceKindNotificationTemplate:
 		r.NotificationTemplateSpec = &runtimev1.NotificationTemplateSpec{}
+	case ResourceKindTranslation:
+		r.TranslationSpec = &runtimev1.TranslationSpec{}
 	default:
 		panic(fmt.Errorf("unexpected resource type: %s", kind.String()))
 	}

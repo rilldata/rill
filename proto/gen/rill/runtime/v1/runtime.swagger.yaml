@@ -463,6 +463,11 @@ paths:
                   If both model and effort are empty, the conversation keeps its current choice.
                   If model is set and effort is empty, the selected model uses its default effort, as it does for an effort it doesn't offer.
                   Both are ignored if the AI connector doesn't offer a choice.
+              locale:
+                type: string
+                description: |-
+                  Optional locale, such as "es" or "pt-BR", of the user.
+                  The analyst agent uses it to localize display names and descriptions with the project's translations.
             title: Request message for RuntimeService.Complete
       tags:
         - RuntimeService
@@ -550,6 +555,11 @@ paths:
                   If both model and effort are empty, the conversation keeps its current choice.
                   If model is set and effort is empty, the selected model uses its default effort, as it does for an effort it doesn't offer.
                   Both are ignored if the AI connector doesn't offer a choice.
+              locale:
+                type: string
+                description: |-
+                  Optional locale, such as "es" or "pt-BR", of the user.
+                  The analyst agent uses it to localize display names and descriptions with the project's translations.
             title: Request message for RuntimeService.CompleteStreaming
       tags:
         - RuntimeService
@@ -2307,6 +2317,11 @@ paths:
                   If true, return the canvas without removing the content hidden from the caller, and list that content in hidden_paths.
                   Used by the visual editor, which maps canvas elements to their position in the YAML.
                   Requires permission to edit the canvas.
+              locale:
+                type: string
+                description: |-
+                  Optional locale, such as "es" or "pt-BR", to localize the display names and descriptions of the canvas and the referenced metrics views with the project's translations.
+                  If empty, they are returned with the defaults from their templates.
       tags:
         - QueryService
   /v1/instances/{instanceId}/queries/column-cardinality/tables/{tableName}:
@@ -4090,6 +4105,13 @@ paths:
           in: query
           required: false
           type: boolean
+        - name: locale
+          description: |-
+            Optional locale, such as "es" or "pt-BR", to localize display names and descriptions with the project's translations.
+            If empty, they are returned with the defaults from their templates.
+          in: query
+          required: false
+          type: string
       tags:
         - RuntimeService
   /v1/instances/{instanceId}/resources:
@@ -4137,6 +4159,13 @@ paths:
           in: query
           required: false
           type: string
+        - name: locale
+          description: |-
+            Optional locale, such as "es" or "pt-BR", to localize display names and descriptions with the project's translations.
+            If empty, they are returned with the defaults from their templates.
+          in: query
+          required: false
+          type: string
       tags:
         - RuntimeService
   /v1/instances/{instanceId}/resources/-/watch:
@@ -4171,6 +4200,13 @@ paths:
           in: query
           required: false
           type: boolean
+        - name: locale
+          description: |-
+            Optional locale, such as "es" or "pt-BR", to localize display names and descriptions with the project's translations.
+            If empty, they are returned with the defaults from their templates.
+          in: query
+          required: false
+          type: string
       tags:
         - RuntimeService
   /v1/instances/{instanceId}/resources/explore:
@@ -4192,6 +4228,13 @@ paths:
           required: true
           type: string
         - name: name
+          in: query
+          required: false
+          type: string
+        - name: locale
+          description: |-
+            Optional locale, such as "es" or "pt-BR", to localize display names and descriptions with the project's translations.
+            If empty, they are returned with the defaults from their templates.
           in: query
           required: false
           type: string
@@ -4485,6 +4528,13 @@ definitions:
         type: string
       description:
         type: string
+      translationTemplates:
+        type: object
+        additionalProperties:
+          type: string
+        description: |-
+          Unresolved templates of display_name and description if they use templating, such as `{{ t "key" "Default" }}`, keyed by field name.
+          The fields themselves hold the templates resolved with their defaults.
       tags:
         type: array
         items:
@@ -4547,6 +4597,13 @@ definitions:
         type: string
       description:
         type: string
+      translationTemplates:
+        type: object
+        additionalProperties:
+          type: string
+        description: |-
+          Unresolved templates of display_name and description if they use templating, such as `{{ t "key" "Default" }}`, keyed by field name.
+          The fields themselves hold the templates resolved with their defaults.
       tags:
         type: array
         items:
@@ -5353,6 +5410,13 @@ definitions:
       displayName:
         type: string
         description: Display name for the canvas.
+      translationTemplates:
+        type: object
+        additionalProperties:
+          type: string
+        description: |-
+          Unresolved template of display_name if it uses templating, such as `{{ t "key" "Default" }}`, keyed by field name.
+          The field itself holds the template resolved with its defaults.
       banner:
         type: string
         description: Banner text that can be displayed in Rill Cloud.
@@ -6400,6 +6464,13 @@ definitions:
       description:
         type: string
         title: User-facing description
+      translationTemplates:
+        type: object
+        additionalProperties:
+          type: string
+        description: |-
+          Unresolved templates of display_name and description if they use templating, such as `{{ t "key" "Default" }}`, keyed by field name.
+          The fields themselves hold the templates resolved with their defaults.
       metricsView:
         type: string
         title: The metrics view the explore is based on
@@ -7915,6 +7986,13 @@ definitions:
       description:
         type: string
         title: User-facing description
+      translationTemplates:
+        type: object
+        additionalProperties:
+          type: string
+        description: |-
+          Unresolved templates of display_name and description if they use templating, such as `{{ t "key" "Default" }}`, keyed by field name.
+          The fields themselves hold the templates resolved with their defaults.
       aiInstructions:
         type: string
         description: Extra context for LLM/AI features. Used to guide natural language question answering and routing.
@@ -9361,6 +9439,8 @@ definitions:
         $ref: '#/definitions/v1Skill'
       notificationTemplate:
         $ref: '#/definitions/v1NotificationTemplate'
+      translation:
+        $ref: '#/definitions/v1Translation'
   v1ResourceEvent:
     type: string
     enum:
@@ -10091,6 +10171,26 @@ definitions:
           type: object
           $ref: '#/definitions/v1Span'
     description: Trace contains trace spans captured during request execution. Used both in successful responses and as gRPC error details when trace=true and the request fails.
+  v1Translation:
+    type: object
+    properties:
+      spec:
+        $ref: '#/definitions/v1TranslationSpec'
+      state:
+        $ref: '#/definitions/v1TranslationState'
+  v1TranslationSpec:
+    type: object
+    properties:
+      messages:
+        type: object
+        additionalProperties:
+          type: string
+        description: Translated messages keyed by message key, such as "adtech_avg_bid_floor" => "Precio mínimo medio".
+    description: |-
+      TranslationSpec is parsed from a JSON file at `locales/<locale>.json`.
+      The resource name is the locale, such as "es" or "pt-BR".
+  v1TranslationState:
+    type: object
   v1UIAction:
     type: object
     properties:

@@ -35,6 +35,9 @@ export interface MetricsViewSpecDimension {
   type?: MetricsViewSpecDimensionType;
   displayName?: string;
   description?: string;
+  /** Unresolved templates of display_name and description if they use templating, such as `{{ t "key" "Default" }}`, keyed by field name.
+The fields themselves hold the templates resolved with their defaults. */
+  translationTemplates?: { [key: string]: string };
   tags?: string[];
   column?: string;
   expression?: string;
@@ -72,6 +75,9 @@ export interface MetricsViewSpecMeasure {
   name?: string;
   displayName?: string;
   description?: string;
+  /** Unresolved templates of display_name and description if they use templating, such as `{{ t "key" "Default" }}`, keyed by field name.
+The fields themselves hold the templates resolved with their defaults. */
+  translationTemplates?: { [key: string]: string };
   tags?: string[];
   expression?: string;
   type?: MetricsViewSpecMeasureType;
@@ -491,6 +497,9 @@ The row (or tab group, or container) is only shown to viewers for whom it evalua
 export interface V1CanvasSpec {
   /** Display name for the canvas. */
   displayName?: string;
+  /** Unresolved template of display_name if it uses templating, such as `{{ t "key" "Default" }}`, keyed by field name.
+The field itself holds the template resolved with its defaults. */
+  translationTemplates?: { [key: string]: string };
   /** Banner text that can be displayed in Rill Cloud. */
   banner?: string;
   /** Max width in pixels of the canvas. */
@@ -887,6 +896,9 @@ export const V1ExploreSortType = {
 export interface V1ExploreSpec {
   displayName?: string;
   description?: string;
+  /** Unresolved templates of display_name and description if they use templating, such as `{{ t "key" "Default" }}`, keyed by field name.
+The fields themselves hold the templates resolved with their defaults. */
+  translationTemplates?: { [key: string]: string };
   metricsView?: string;
   /** Dimensions to show. If `dimensions_selector` is set, this will only be set in `state.valid_spec`. */
   dimensions?: string[];
@@ -1621,6 +1633,9 @@ export interface V1MetricsViewSpec {
   model?: string;
   displayName?: string;
   description?: string;
+  /** Unresolved templates of display_name and description if they use templating, such as `{{ t "key" "Default" }}`, keyed by field name.
+The fields themselves hold the templates resolved with their defaults. */
+  translationTemplates?: { [key: string]: string };
   /** Extra context for LLM/AI features. Used to guide natural language question answering and routing. */
   aiInstructions?: string;
   timeDimension?: string;
@@ -2351,6 +2366,7 @@ export interface V1Resource {
   connector?: V1ConnectorV2;
   skill?: V1Skill;
   notificationTemplate?: V1NotificationTemplate;
+  translation?: V1Translation;
 }
 
 export type V1ResourceEvent =
@@ -2596,6 +2612,24 @@ export interface V1SkillState {
   [key: string]: unknown;
 }
 
+export interface V1Translation {
+  spec?: V1TranslationSpec;
+  state?: V1TranslationState;
+}
+
+/** Translated messages keyed by message key, such as "adtech_avg_bid_floor" => "Precio mínimo medio". */
+export type V1TranslationSpecMessages = { [key: string]: string };
+
+/** TranslationSpec is parsed from a JSON file at `locales/<locale>.json`.
+The resource name is the locale, such as "es" or "pt-BR". */
+export interface V1TranslationSpec {
+  messages?: V1TranslationSpecMessages;
+}
+
+export interface V1TranslationState {
+  [key: string]: unknown;
+}
+
 export interface V1Theme {
   spec?: V1ThemeSpec;
   state?: V1ThemeState;
@@ -2815,6 +2849,9 @@ If both model and effort are empty, the conversation keeps its current choice.
 If model is set and effort is empty, the selected model uses its default effort, as it does for an effort it doesn't offer.
 Both are ignored if the AI connector doesn't offer a choice. */
   effort?: string;
+  /** Optional locale, such as "es" or "pt-BR", of the user.
+   The analyst agent uses it to localize display names and descriptions with the project's translations. */
+  locale?: string;
 };
 
 export type ConnectorServiceListBucketsParams = {
@@ -3306,6 +3343,9 @@ export type RuntimeServiceGetResourceParams = {
   "name.kind"?: string;
   "name.name"?: string;
   skipSecurityChecks?: boolean;
+  /** Optional locale, such as "es" or "pt-BR", to localize display names and descriptions with the project's translations.
+If empty, they are returned with the defaults from their templates. */
+  locale?: string;
 };
 
 export type RuntimeServiceListResourcesParams = {
@@ -3321,11 +3361,17 @@ export type RuntimeServiceListResourcesParams = {
    * Skip security checks
    */
   skipSecurityChecks?: boolean;
+  /** Optional locale, such as "es" or "pt-BR", to localize display names and descriptions with the project's translations.
+If empty, they are returned with the defaults from their templates. */
+  locale?: string;
 };
 
 export type RuntimeServiceWatchResourcesParams = {
   kind?: string;
   replay?: boolean;
+  /** Optional locale, such as "es" or "pt-BR", to localize display names and descriptions with the project's translations.
+If empty, they are returned with the defaults from their templates. */
+  locale?: string;
 };
 
 export type RuntimeServiceWatchResources200 = {
@@ -3335,6 +3381,9 @@ export type RuntimeServiceWatchResources200 = {
 
 export type RuntimeServiceGetExploreParams = {
   name?: string;
+  /** Optional locale, such as "es" or "pt-BR", to localize display names and descriptions with the project's translations.
+If empty, they are returned with the defaults from their templates. */
+  locale?: string;
 };
 
 export type RuntimeServiceCreateTriggerBody = {
