@@ -14,6 +14,7 @@
   import type { AvailableTimeGrain } from "@rilldata/web-common/lib/time/types";
   import type { V1TimeGrain } from "@rilldata/web-common/runtime-client";
   import { Palette, Pencil, Trash2 } from "lucide-svelte";
+  import type { HTMLButtonAttributes } from "svelte/elements";
   import { capitalizeFirstChar } from "@rilldata/web-common/features/dashboards/url-state/time-ranges/RillTime";
   import MeasureFormattingControls from "./MeasureFormattingControls.svelte";
   import { pivotTimeColumnOrderOptions } from "./pivot-constants";
@@ -119,7 +120,7 @@
   }
 </script>
 
-{#snippet pill(triggerProps?: Record<string, unknown>)}
+{#snippet pill(triggerProps?: HTMLButtonAttributes)}
   <div bind:this={anchor}>
     <PivotChip
       {item}
@@ -182,18 +183,24 @@
             </div>
           {/if}
           {#if canOrderColumns && timeColumnOrder && setTimeColumnOrder}
-            <div class="setting">
-              <span>{m.dashboard_pivot_column_order()}</span>
-              <Select
-                id="pivot-pill-time-order-{item.id}"
-                ariaLabel={m.dashboard_pivot_column_order()}
-                value={timeColumnOrder}
-                options={timeColumnOrderOptions}
-                onChange={(order) =>
-                  setTimeColumnOrder(order as PivotTimeColumnOrder)}
-                size="sm"
-                width={120}
-              />
+            <!-- One order for the whole table, though a time pill sets it. -->
+            <div class="flex flex-col gap-y-1">
+              <div class="setting">
+                <span>{m.dashboard_pivot_column_order()}</span>
+                <Select
+                  id="pivot-pill-time-order-{item.id}"
+                  ariaLabel={m.dashboard_pivot_column_order()}
+                  value={timeColumnOrder}
+                  options={timeColumnOrderOptions}
+                  onChange={(order) =>
+                    setTimeColumnOrder(order as PivotTimeColumnOrder)}
+                  size="sm"
+                  width={120}
+                />
+              </div>
+              <p class="text-xs text-fg-secondary">
+                {m.dashboard_pivot_column_order_all_time_columns()}
+              </p>
             </div>
           {/if}
         </div>

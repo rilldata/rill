@@ -4,6 +4,7 @@
   import TooltipContent from "@rilldata/web-common/components/tooltip/TooltipContent.svelte";
   import { TIME_GRAIN } from "@rilldata/web-common/lib/time/config";
   import type { AvailableTimeGrain } from "@rilldata/web-common/lib/time/types";
+  import type { HTMLButtonAttributes } from "svelte/elements";
   import type { PivotChipData } from "./types";
   import { PivotChipType } from "./types";
 </script>
@@ -24,7 +25,7 @@
   export let onmousedown: ((e: MouseEvent) => void) | undefined = undefined;
   export let onclick: ((e: MouseEvent) => void) | undefined = undefined;
   // Makes the chip's body button the trigger of its menu (see Chip).
-  export let triggerProps: Record<string, unknown> | undefined = undefined;
+  export let triggerProps: HTMLButtonAttributes | undefined = undefined;
 
   $: activeTimeGrainLabel =
     item.type === PivotChipType.Time && item.id

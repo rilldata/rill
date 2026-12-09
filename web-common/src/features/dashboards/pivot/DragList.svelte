@@ -331,6 +331,16 @@
     metricsExplorerStore.addPivotField($exploreName, itemToAdd, rows);
   }
 
+  // A time chip's id is its grain, so a time chip is keyed by its place among the time chips:
+  // picking another grain keeps the pill, and its menu stays open.
+  // The key is a number, which no field id can match.
+  function pillKey(list: PivotChipData[], index: number) {
+    if (list[index].type !== PivotChipType.Time) return list[index].id;
+    return list
+      .slice(0, index)
+      .filter((chip) => chip.type === PivotChipType.Time).length;
+  }
+
   function handleTimeGrainSelect(item: PivotChipData, timeGrain: V1TimeGrain) {
     const updatedItems = updateTimeChipGrain(items, item, timeGrain);
     items = updatedItems;
@@ -362,7 +372,7 @@
   bind:this={container}
   aria-label={m.dashboard_drag_list_zone({ zone })}
 >
-  {#each items as item, index (item.id)}
+  {#each items as item, index (pillKey(items, index))}
     <div
       class="item-wrapper gap-x-2"
       class:aligned={zone === "Time" ||

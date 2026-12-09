@@ -68,8 +68,9 @@
         ? m.dashboard_expanded_levels({ count: level + 1 })
         : m.dashboard_expand_levels(),
   );
+  // The limit does nothing without row dimensions, so a kept one stays off the button.
   let limitLabel = $derived(
-    rowLimit === undefined
+    rowLimit === undefined || !rows.length
       ? undefined
       : m.dashboard_row_limit_n({ count: rowLimit }),
   );
@@ -158,8 +159,8 @@
           {m.dashboard_expand_all()}
         </DropdownMenuPrimitive.Item>
       {:else}
-        <span class="text-xs text-fg-muted">
-          {m.dashboard_expand_nothing()}
+        <span class="text-xs text-fg-secondary">
+          {m.dashboard_expand_needs_another_row_dimension()}
         </span>
       {/if}
       <!-- A submenu drawn as a select, so the menu's arrow keys reach it. -->

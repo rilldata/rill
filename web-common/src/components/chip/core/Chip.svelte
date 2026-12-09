@@ -7,6 +7,7 @@
   import Tooltip from "../../tooltip/Tooltip.svelte";
   import TooltipContent from "../../tooltip/TooltipContent.svelte";
   import { PinIcon } from "lucide-svelte";
+  import type { HTMLButtonAttributes } from "svelte/elements";
 
   export let removable = false;
   export let active = false;
@@ -32,7 +33,7 @@
   export let onmousedown: ((e: MouseEvent) => void) | undefined = undefined;
   // A menu trigger's props (from a bits-ui `child` snippet) for the body button,
   // so the button that takes focus announces the menu and its open state.
-  export let triggerProps: Record<string, unknown> | undefined = undefined;
+  export let triggerProps: HTMLButtonAttributes | undefined = undefined;
 
   const tooltipSuppression = getContext<Writable<boolean>>(
     "rill:app:childRequestedTooltipSuppression",

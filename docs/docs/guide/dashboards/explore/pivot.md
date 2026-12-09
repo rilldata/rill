@@ -68,14 +68,14 @@ To open nested rows without expanding each one, select **Expand** above the pivo
 
 ### Totals
 
-Select **Totals** above the pivot table to show a totals row, at the top or the bottom, and a totals column. The button lists the totals that are on.
+Select **Totals** above the pivot table to show a totals row, at the top or the bottom, and a totals column.
 
 
 ![Pivot](/img/explore/pivot/pivot.gif)
 
 ### Time Column Order
 
-When time is split into columns, click the time pill in **Columns** and set **Column order** to run them oldest first (the default) or newest first, so a weekly comparison can start from the latest week. Rows keep their own sort, which you set by clicking a column header.
+When time is split into columns, click the time pill in **Columns** and set **Column order** to run them oldest first (the default) or newest first, so a weekly comparison can start from the latest week. The order applies to every time column, whichever time pill you set it from. Rows keep their own sort, which you set by clicking a column header.
 
 :::note Downloads
 The order applies to the table on screen. CSV and Excel downloads and scheduled reports of the pivot list the time columns oldest first.
