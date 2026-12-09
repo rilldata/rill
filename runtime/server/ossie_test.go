@@ -449,8 +449,10 @@ func newOssieTestServer(t *testing.T, rt *runtime.Runtime) *server.Server {
 func requireOssieGolden(t *testing.T, name string, res *runtimev1.ExportMetricsViewsOssieResponse) {
 	t.Helper()
 	var report strings.Builder
-	for _, is := range res.Issues {
-		fmt.Fprintf(&report, "%s %s %s %s: %s\n", severityName(is), is.Code, is.Path, actionNames[is.Action], is.Message)
+	// Issues are decoded as the CLI decodes them, so the goldens cover that conversion too.
+	for _, p := range res.Issues {
+		is := ossie.IssueFromProto(p)
+		fmt.Fprintf(&report, "%s %s %s %s: %s\n", is.Severity, is.Code, is.Path, is.Action, is.Message)
 	}
 	for path, got := range map[string]string{
 		filepath.Join("testdata", "ossie", name+".yaml"):       res.Document,
@@ -473,10 +475,10 @@ func requireNoSchemaViolations(t *testing.T, res *runtimev1.ExportMetricsViewsOs
 }
 
 // countSeverity counts the issues of a severity, named as in the ossie package, such as "error".
-func countSeverity(res *runtimev1.ExportMetricsViewsOssieResponse, severity string) int {
+func countSeverity(res *runtimev1.ExportMetricsViewsOssieResponse, severity ossie.Severity) int {
 	n := 0
 	for _, is := range res.Issues {
-		if severityName(is) == severity {
+		if ossie.IssueFromProto(is).Severity == severity {
 			n++
 		}
 	}
@@ -492,23 +494,3 @@ func countCode(res *runtimev1.ExportMetricsViewsOssieResponse, code string) int 
 	}
 	return n
 }
-
-// severityName returns an issue's severity as the ossie package names it, such as "error".
-func severityName(is *runtimev1.ExportMetricsViewsOssieResponse_Issue) string {
-	return string(severityNames[is.Severity])
-}
-
-// severityNames and actionNames map the API enums of issues to the ossie package's severities and actions.
-var (
-	severityNames = map[runtimev1.ExportMetricsViewsOssieResponse_Issue_Severity]ossie.Severity{
-		runtimev1.ExportMetricsViewsOssieResponse_Issue_SEVERITY_INFO:    ossie.SeverityInfo,
-		runtimev1.ExportMetricsViewsOssieResponse_Issue_SEVERITY_WARNING: ossie.SeverityWarning,
-		runtimev1.ExportMetricsViewsOssieResponse_Issue_SEVERITY_ERROR:   ossie.SeverityError,
-	}
-	actionNames = map[runtimev1.ExportMetricsViewsOssieResponse_Issue_Action]ossie.Action{
-		runtimev1.ExportMetricsViewsOssieResponse_Issue_ACTION_KEPT:         ossie.ActionKept,
-		runtimev1.ExportMetricsViewsOssieResponse_Issue_ACTION_APPROXIMATED: ossie.ActionApproximated,
-		runtimev1.ExportMetricsViewsOssieResponse_Issue_ACTION_LOST:         ossie.ActionLost,
-		runtimev1.ExportMetricsViewsOssieResponse_Issue_ACTION_REFUSED:      ossie.ActionRefused,
-	}
-)

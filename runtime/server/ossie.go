@@ -153,13 +153,7 @@ func (s *Server) ExportMetricsViewsOssie(ctx context.Context, req *runtimev1.Exp
 
 	res := &runtimev1.ExportMetricsViewsOssieResponse{Document: string(data)}
 	for _, is := range issues {
-		res.Issues = append(res.Issues, &runtimev1.ExportMetricsViewsOssieResponse_Issue{
-			Code:     string(is.Code),
-			Severity: ossieSeverities[is.Severity],
-			Path:     is.Path,
-			Action:   ossieActions[is.Action],
-			Message:  is.Message,
-		})
+		res.Issues = append(res.Issues, ossie.IssueToProto(is))
 	}
 	return res, nil
 }
@@ -191,21 +185,6 @@ func (s *Server) ossieMetricsView(ctx context.Context, inst *drivers.Instance, n
 		Columns:          columns,
 	}, nil
 }
-
-// ossieSeverities and ossieActions map the severities and actions of issues to their API enums.
-var (
-	ossieSeverities = map[ossie.Severity]runtimev1.ExportMetricsViewsOssieResponse_Issue_Severity{
-		ossie.SeverityInfo:    runtimev1.ExportMetricsViewsOssieResponse_Issue_SEVERITY_INFO,
-		ossie.SeverityWarning: runtimev1.ExportMetricsViewsOssieResponse_Issue_SEVERITY_WARNING,
-		ossie.SeverityError:   runtimev1.ExportMetricsViewsOssieResponse_Issue_SEVERITY_ERROR,
-	}
-	ossieActions = map[ossie.Action]runtimev1.ExportMetricsViewsOssieResponse_Issue_Action{
-		ossie.ActionKept:         runtimev1.ExportMetricsViewsOssieResponse_Issue_ACTION_KEPT,
-		ossie.ActionApproximated: runtimev1.ExportMetricsViewsOssieResponse_Issue_ACTION_APPROXIMATED,
-		ossie.ActionLost:         runtimev1.ExportMetricsViewsOssieResponse_Issue_ACTION_LOST,
-		ossie.ActionRefused:      runtimev1.ExportMetricsViewsOssieResponse_Issue_ACTION_REFUSED,
-	}
-)
 
 // nonIdentCharsRegex matches runs of characters that a project's display name needs replaced to become a model name.
 var nonIdentCharsRegex = regexp.MustCompile(`[^a-z0-9_]+`)
