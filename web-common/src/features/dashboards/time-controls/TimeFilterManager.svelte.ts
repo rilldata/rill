@@ -300,15 +300,21 @@ export class TimeFilterManager implements UrlParamsStore {
       { queries: toStore(() => this.getTimeRangesQueryOptions()) },
       queryClient,
     );
-    this.cleanup = timeRangesQuery.subscribe(() =>
+    const unsubTimeRanges = timeRangesQuery.subscribe(() =>
       this.commitResolvedIntervals(false),
     );
 
     // Params are queued while the provider loads the specs and time range summaries.
     this.ready = $derived(metricsViewsProvider.ready);
-    metricsViewsProvider.on("time-specs-loaded", () =>
-      this.events.emit("ready"),
+    const unsubTimeSpecsLoaded = metricsViewsProvider.on(
+      "time-specs-loaded",
+      () => this.events.emit("ready"),
     );
+    // The provider can outlive this manager, so its listener is removed as well.
+    this.cleanup = () => {
+      unsubTimeRanges();
+      unsubTimeSpecsLoaded();
+    };
 
     this.timeRange = $derived(this.resolved?.timeRange);
     // The latest interval across the metrics views, and the smallest grain their ranges hint at.
