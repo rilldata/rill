@@ -1185,7 +1185,7 @@ func pathIsIgnored(p string) bool {
 }
 
 // pathIsOssieDocument returns true for Apache Ossie semantic model documents (`*.ossie.yaml` or `*.ossie.yml`).
-// `rill import ossie` generates metrics views from them, so they can live in the project without being parsed as resources.
+// `rill semantic import ossie` generates metrics views from them, so they can live in the project without being parsed as resources.
 func pathIsOssieDocument(p string) bool {
 	return strings.HasSuffix(p, ".ossie.yaml") || strings.HasSuffix(p, ".ossie.yml")
 }

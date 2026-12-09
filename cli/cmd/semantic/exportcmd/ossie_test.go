@@ -14,7 +14,7 @@ import (
 
 // TestOssieErrorsGoToStderr checks that usage errors are reported before anything is exported,
 // and that the error the root command prints stays out of stdout, which carries the document:
-// otherwise `rill export ossie > doc.yaml` would append it to the document.
+// otherwise `rill semantic export ossie > doc.yaml` would append it to the document.
 func TestOssieErrorsGoToStderr(t *testing.T) {
 	// The printer writes messages to color.Output, which is stdout, unless a command overrides it.
 	var stdout bytes.Buffer
@@ -49,7 +49,7 @@ func TestOssieErrorsGoToStderr(t *testing.T) {
 			root := cmd.RootCmd(ch)
 			root.SetOut(&out)
 			root.SetErr(&errOut)
-			root.SetArgs(append([]string{"export", "ossie"}, c.args...))
+			root.SetArgs(append([]string{"semantic", "export", "ossie"}, c.args...))
 			code := cmd.HandleExecuteError(ch, root.ExecuteContext(t.Context()))
 
 			require.Equal(t, 1, code)

@@ -15,17 +15,17 @@ Each metrics view becomes one dataset of the document. Rill reports everything i
 
 ## Exporting with the CLI
 
-Use [`rill export ossie`](/reference/cli/export/ossie) against a project running locally with `rill start`, or against a Rill Cloud project:
+Use [`rill semantic export ossie`](/reference/cli/semantic/export/ossie) against a project running locally with `rill start`, or against a Rill Cloud project:
 
 ```bash
 # Every metrics view of a local project, as YAML on stdout
-rill export ossie --local
+rill semantic export ossie --local
 
 # Two metrics views of a Rill Cloud project, to a file
-rill export ossie my-project --metrics-view orders --metrics-view returns -o sales.ossie.yaml
+rill semantic export ossie my-project --metrics-view orders --metrics-view returns -o sales.ossie.yaml
 
 # Ossie 0.1.1 as JSON, with the full report on stdout
-rill export ossie --local --ossie-version 0.1.1 -o sales.ossie.json --format json > report.json
+rill semantic export ossie --local --ossie-version 0.1.1 -o sales.ossie.json --format json > report.json
 ```
 
 The document goes to stdout as YAML, or to the file you pass with `-o`, as JSON if its name ends in `.json` and as YAML otherwise. The command prints warnings and errors to stderr, and exits with an error if anything is reported as an error. The document is written either way, so you can inspect it. Use `--strict` to fail on any warning, for example in CI to catch settings that only Rill understands.
@@ -68,7 +68,7 @@ nonportable_extensions:
           unnest: true
 ```
 
-`rill import ossie` reads the RILL extension back, so exporting a metrics view and importing the document again gives the same dimensions and measures. Two things change on the way:
+`rill semantic import ossie` reads the RILL extension back, so exporting a metrics view and importing the document again gives the same dimensions and measures. Two things change on the way:
 
 - Derived measures come back after the simple measures, because Ossie lists them separately as model metrics.
 - Annotations and rollups are not applied on import yet.
@@ -80,7 +80,7 @@ nonportable_extensions:
 
 ### Metrics views imported from Ossie
 
-A metrics view that `rill import ossie` generated keeps a reference to its source document. When you export it and can read the project's files, Rill exports the source document's extensions from other vendors again unchanged (`EXTENSION_PRESERVED`), so a round trip keeps, for example, Snowflake or dbt settings.
+A metrics view that `rill semantic import ossie` generated keeps a reference to its source document. When you export it and can read the project's files, Rill exports the source document's extensions from other vendors again unchanged (`EXTENSION_PRESERVED`), so a round trip keeps, for example, Snowflake or dbt settings.
 
 ## Ossie versions
 
@@ -123,7 +123,7 @@ The action is `kept`, `approximated`, `lost` or `refused`. Codes you may see:
 | `METRICS_VIEW_INVALID` | A metrics view with errors, or whose table cannot be looked up, left out of an export of all metrics views |
 | `SCHEMA_VIOLATION` | The document does not conform to the Ossie schema |
 
-`--format json` prints every issue as JSON on stdout instead, so it requires `-o` for the document. The report shares the `document`, `ossie_version`, `issues`, `summary` and `failed` fields with `rill import ossie --format json`.
+`--format json` prints every issue as JSON on stdout instead, so it requires `-o` for the document. The report shares the `document`, `ossie_version`, `issues`, `summary` and `failed` fields with `rill semantic import ossie --format json`.
 
 ```json
 {

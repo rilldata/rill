@@ -1,8 +1,8 @@
 ---
 note: GENERATED. DO NOT EDIT.
-title: rill import ossie
+title: rill semantic import ossie
 ---
-## rill import ossie
+## rill semantic import ossie
 
 Generate metrics views from an Apache Ossie document (preview)
 
@@ -27,20 +27,20 @@ Exit codes:
      conflicts, or, with --check, generated files that differ from the project. Files are still written unless --check is set or there are conflicts.
 
 ```
-rill import ossie <file> [flags]
+rill semantic import ossie <file> [flags]
 ```
 
 ### Examples
 
 ```
   # Generate metrics views in metrics/ossie/<semantic model>/
-  rill import ossie sales.ossie.yaml
+  rill semantic import ossie sales.ossie.yaml
 
   # Target a Snowflake connector and keep the full report
-  rill import ossie sales.ossie.yaml --connector snowflake --format json > ossie-report.json
+  rill semantic import ossie sales.ossie.yaml --connector snowflake --format json > ossie-report.json
 
   # In CI: fail if the generated files are out of date
-  rill import ossie sales.ossie.yaml --check
+  rill semantic import ossie sales.ossie.yaml --check
 ```
 
 ### Flags
@@ -70,5 +70,5 @@ rill import ossie <file> [flags]
 
 ### SEE ALSO
 
-* [rill import](import.md)	 - Generate metrics views from semantic models defined in other tools (preview)
+* [rill semantic import](import.md)	 - Generate metrics views from semantic models defined in other tools
 

@@ -4573,7 +4573,7 @@ measures:
 }
 
 func TestOssieDocumentsSkipped(t *testing.T) {
-	// Ossie documents are inputs of `rill import ossie`, not resources, so they are neither parsed nor reported.
+	// Ossie documents are inputs of `rill semantic import ossie`, not resources, so they are neither parsed nor reported.
 	ctx := context.Background()
 	repo := makeRepo(t, map[string]string{
 		`rill.yaml`:              ``,

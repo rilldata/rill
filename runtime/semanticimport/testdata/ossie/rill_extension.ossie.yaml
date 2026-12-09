@@ -1,4 +1,4 @@
-# A synthetic document with RILL vendor extensions, as `rill export ossie` writes them:
+# A synthetic document with RILL vendor extensions, as `rill semantic export ossie` writes them:
 # metrics view properties on the dataset, dimension properties on fields, measure properties on metrics,
 # and complete dimension and measure definitions that Ossie cannot express.
 version: "0.3.0.dev0"

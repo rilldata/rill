@@ -25,7 +25,7 @@ Use --strict to fail on any warning, and --format json to print the full report 
 `
 
 // ossieReport is the JSON report printed with --format json.
-// Its document, ossie_version, issues, summary and failed keys are shared with the report of `rill import ossie --format json`.
+// Its document, ossie_version, issues, summary and failed keys are shared with the report of `rill semantic import ossie --format json`.
 type ossieReport struct {
 	// Document is the path of the written document.
 	Document     string        `json:"document"`
@@ -48,13 +48,13 @@ func OssieCmd(ch *cmdutil.Helper) *cobra.Command {
 		Short: "Export metrics views as an Ossie semantic model (preview)",
 		Long:  ossieLong,
 		Example: `  # Export every metrics view of a Rill Cloud project
-  rill export ossie my-project -o sales.ossie.yaml
+  rill semantic export ossie my-project -o sales.ossie.yaml
 
   # Export one metrics view of a locally running project as Ossie 0.1.1, for Snowflake
-  rill export ossie --local --metrics-view orders --ossie-version 0.1.1 -o orders.ossie.yaml
+  rill semantic export ossie --local --metrics-view orders --ossie-version 0.1.1 -o orders.ossie.yaml
 
   # Export as JSON and keep the full report
-  rill export ossie --local -o sales.ossie.json --format json > ossie-report.json`,
+  rill semantic export ossie --local -o sales.ossie.json --format json > ossie-report.json`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Stdout only carries the document, or the JSON report, so that it can be piped or redirected to a file.
 			// Messages go to stderr, including the error the root command prints when this returns one.

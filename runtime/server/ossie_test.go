@@ -261,7 +261,7 @@ func TestExportMetricsViewsOssie(t *testing.T) {
 }
 
 // TestExportMetricsViewsOssieRoundTrip imports an Ossie document, exports the generated metrics views, and imports the export again.
-// Both imports must reconcile to the same metrics views: `rill import ossie` and `rill export ossie` are a fixed point.
+// Both imports must reconcile to the same metrics views: `rill semantic import ossie` and `rill semantic export ossie` are a fixed point.
 // Only the order of measures may change, because Ossie lists derived measures as model metrics after the dataset metrics.
 func TestExportMetricsViewsOssieRoundTrip(t *testing.T) {
 	// The importer's own fixture: dataset and model metrics, metric references, dialect variants, a RILL extension and foreign extensions.

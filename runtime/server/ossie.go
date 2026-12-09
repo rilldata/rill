@@ -20,7 +20,7 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// Metadata keys that `rill import ossie` sets on the metrics views it generates.
+// Metadata keys that `rill semantic import ossie` sets on the metrics views it generates.
 const (
 	// ossieSourceMetadataKey is the path of the Ossie document a metrics view was generated from, relative to the project root.
 	ossieSourceMetadataKey = "ossie_source"

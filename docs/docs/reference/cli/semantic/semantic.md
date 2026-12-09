@@ -1,10 +1,10 @@
 ---
 note: GENERATED. DO NOT EDIT.
-title: rill export
+title: rill semantic
 ---
-## rill export
+## rill semantic
 
-Export project resources in other formats
+Import and export semantic models in other formats (preview)
 
 ### Global flags
 
@@ -18,5 +18,6 @@ Export project resources in other formats
 ### SEE ALSO
 
 * [rill](../cli.md)	 - A CLI for Rill
-* [rill export ossie](ossie.md)	 - Export metrics views as an Ossie semantic model (preview)
+* [rill semantic export](export/export.md)	 - Export metrics views as semantic models for other tools
+* [rill semantic import](import/import.md)	 - Generate metrics views from semantic models defined in other tools
 

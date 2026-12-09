@@ -1,8 +1,8 @@
 ---
 note: GENERATED. DO NOT EDIT.
-title: rill export ossie
+title: rill semantic export ossie
 ---
-## rill export ossie
+## rill semantic export ossie
 
 Export metrics views as an Ossie semantic model (preview)
 
@@ -20,20 +20,20 @@ Use --strict to fail on any warning, and --format json to print the full report 
 
 
 ```
-rill export ossie [<project>] [flags]
+rill semantic export ossie [<project>] [flags]
 ```
 
 ### Examples
 
 ```
   # Export every metrics view of a Rill Cloud project
-  rill export ossie my-project -o sales.ossie.yaml
+  rill semantic export ossie my-project -o sales.ossie.yaml
 
   # Export one metrics view of a locally running project as Ossie 0.1.1, for Snowflake
-  rill export ossie --local --metrics-view orders --ossie-version 0.1.1 -o orders.ossie.yaml
+  rill semantic export ossie --local --metrics-view orders --ossie-version 0.1.1 -o orders.ossie.yaml
 
   # Export as JSON and keep the full report
-  rill export ossie --local -o sales.ossie.json --format json > ossie-report.json
+  rill semantic export ossie --local -o sales.ossie.json --format json > ossie-report.json
 ```
 
 ### Flags
@@ -62,5 +62,5 @@ rill export ossie [<project>] [flags]
 
 ### SEE ALSO
 
-* [rill export](export.md)	 - Export project resources in other formats
+* [rill semantic export](export.md)	 - Export metrics views as semantic models for other tools
 
