@@ -14,9 +14,7 @@ import {
   queryServiceMetricsViewAggregation,
   queryServiceMetricsViewTimeRange,
   runtimeServiceGetExplore,
-  type V1ExploreSpec,
   type V1MetricsViewAggregationRequest,
-  type V1MetricsViewSpec,
   type V1MetricsViewTimeRangeResponse,
 } from "@rilldata/web-common/runtime-client";
 import type { RuntimeClient } from "@rilldata/web-common/runtime-client/v2";
@@ -162,54 +160,6 @@ export async function getExplorePageUrlSearchParams(
       metricsViewSpec,
       exploreSpec,
       fullTimeRange?.timeRangeSummary,
-      exploreState,
-    ),
-  );
-
-  return searchParams;
-}
-
-/**
- * Sync method to get explore page url search params if metrics view time range is present in cache.
- * Else the map will have to happen in the `/-/open-query` route.
- * @param instanceId
- * @param exploreState
- * @param metricsViewSpec
- * @param exploreSpec
- */
-export function maybeGetExplorePageUrlSearchParams(
-  instanceId: string,
-  exploreState: Partial<ExploreState>,
-  metricsViewSpec: V1MetricsViewSpec,
-  exploreSpec: V1ExploreSpec,
-) {
-  const metricsViewName = exploreSpec.metricsView ?? "";
-
-  const metricsViewTimeRangeQueryKey =
-    getQueryServiceMetricsViewTimeRangeQueryKey(instanceId, {
-      metricsViewName,
-    });
-
-  // Get time range query from cache if present, else we will go to `/-/open-query` to fetch it.
-  const queryResp = queryClient.getQueryData<V1MetricsViewTimeRangeResponse>(
-    metricsViewTimeRangeQueryKey,
-  );
-
-  // This is just for an initial redirect.
-  // DashboardStateDataLoader will handle compression etc. during init
-  // So no need to use getCleanedUrlParamsForGoto
-  const searchParams = convertPartialExploreStateToUrlParams(
-    exploreSpec,
-    metricsViewSpec,
-    exploreState,
-    getTimeControlState(
-      metricsViewSpec,
-      exploreSpec,
-      queryResp?.timeRangeSummary ?? {
-        min: new Date(0).toISOString(),
-        watermark: new Date().toISOString(),
-        max: new Date().toISOString(),
-      },
       exploreState,
     ),
   );

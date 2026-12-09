@@ -1,6 +1,5 @@
 import { getMetricsViewTimeRangeFromExploreQueryOptions } from "@rilldata/web-common/features/dashboards/selectors.ts";
 import { getRillDefaultExploreState } from "@rilldata/web-common/features/dashboards/stores/get-rill-default-explore-state";
-import { getTimeControlState } from "@rilldata/web-common/features/dashboards/time-controls/time-control-store";
 import { convertPartialExploreStateToUrlParams } from "@rilldata/web-common/features/dashboards/url-state/convert-partial-explore-state-to-url-params";
 import { getExploreValidSpecQueryOptions } from "@rilldata/web-common/features/explores/selectors";
 import type { RuntimeClient } from "@rilldata/web-common/runtime-client/v2";
@@ -17,22 +16,10 @@ export function getRillDefaultExploreUrlParams(
   exploreSpec: V1ExploreSpec,
   timeRangeSummary: V1TimeRangeSummary | undefined,
 ) {
-  const rillDefaultExploreState = getRillDefaultExploreState(
-    metricsViewSpec,
-    exploreSpec,
-    timeRangeSummary,
-  );
-  const timeControlState = getTimeControlState(
-    metricsViewSpec,
-    exploreSpec,
-    timeRangeSummary,
-    rillDefaultExploreState,
-  );
   return convertPartialExploreStateToUrlParams(
     exploreSpec,
     metricsViewSpec,
-    rillDefaultExploreState,
-    timeControlState,
+    getRillDefaultExploreState(metricsViewSpec, exploreSpec, timeRangeSummary),
   );
 }
 

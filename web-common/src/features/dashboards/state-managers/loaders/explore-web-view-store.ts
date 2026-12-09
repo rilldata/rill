@@ -1,5 +1,4 @@
 import type { ExploreState } from "@rilldata/web-common/features/dashboards/stores/explore-state";
-import type { TimeControlState } from "@rilldata/web-common/features/dashboards/time-controls/time-control-store";
 import { convertPartialExploreStateToUrlParams } from "@rilldata/web-common/features/dashboards/url-state/convert-partial-explore-state-to-url-params";
 import { toEphemeralMeasuresParam } from "@rilldata/web-common/features/dashboards/ephemeral-measures/url-param";
 import {
@@ -15,6 +14,8 @@ import {
   type V1MetricsViewSpec,
 } from "@rilldata/web-common/runtime-client";
 import { copyUrlSearchParamsForView } from "web-common/src/features/dashboards/url-state/explore-web-view-specific-url-params";
+import type { ExpressionFilterManager } from "@rilldata/web-common/features/dashboards/filters/ExpressionFilterManager.svelte.ts";
+import type { TimeFilterManager } from "@rilldata/web-common/features/dashboards/time-controls/TimeFilterManager.svelte.ts";
 
 export function getKeyForSessionStore(
   exploreName: string,
@@ -30,14 +31,23 @@ export function getKeyForSessionStore(
  * Stores in url params format so that the converter code is shared.
  * Returns the full params of the current view.
  */
-export function updateExploreSessionStore(
-  exploreName: string,
-  storageNamespacePrefix: string | undefined,
-  exploreState: ExploreState,
-  exploreSpec: V1ExploreSpec,
-  metricsViewSpec: V1MetricsViewSpec,
-  timeControlsState: TimeControlState | undefined,
-) {
+export function updateExploreSessionStore({
+  exploreName,
+  storageNamespacePrefix,
+  exploreState,
+  exploreSpec,
+  metricsViewSpec,
+  expressionFilterManager,
+  timeFilterManager,
+}: {
+  exploreName: string;
+  storageNamespacePrefix: string | undefined;
+  exploreState: ExploreState;
+  exploreSpec: V1ExploreSpec;
+  metricsViewSpec: V1MetricsViewSpec;
+  expressionFilterManager: ExpressionFilterManager;
+  timeFilterManager: TimeFilterManager;
+}) {
   const apiWebView =
     FromActivePageMap[exploreState.activePage] ??
     V1ExploreWebView.EXPLORE_WEB_VIEW_EXPLORE;
@@ -50,8 +60,9 @@ export function updateExploreSessionStore(
     exploreSpec,
     metricsViewSpec,
     exploreState,
-    timeControlsState,
   );
+  expressionFilterManager.applyFilterToParams(urlSearchParams);
+  timeFilterManager.applyFilterToParams(urlSearchParams);
   // The address bar only carries the ad-hoc measures the current page shows.
   // The session store keeps every definition, since a stored view's own params
   // (visible measures, pivot chips, ...) are validated against the definitions
@@ -70,7 +81,11 @@ export function updateExploreSessionStore(
   const setIfMissing = (param: ExploreStateURLParams, value: string) => {
     if (!urlSearchParams.has(param)) urlSearchParams.set(param, value);
   };
+  // The filter managers leave out params at the rill default as well.
+  setIfMissing(ExploreStateURLParams.Filters, "");
   if (urlSearchParams.has(ExploreStateURLParams.TimeRange)) {
+    setIfMissing(ExploreStateURLParams.TimeZone, timeFilterManager.timeZone);
+    setIfMissing(ExploreStateURLParams.ComparisonTimeRange, "");
     setIfMissing(ExploreStateURLParams.TimeDimension, "");
     if (curWebView !== ExploreUrlWebView.Pivot) {
       setIfMissing(ExploreStateURLParams.TimeGrain, "");

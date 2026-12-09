@@ -13,8 +13,6 @@ import (
 	"github.com/rilldata/rill/admin/pkg/publicemail"
 	"github.com/rilldata/rill/admin/server/auth"
 	adminv1 "github.com/rilldata/rill/proto/gen/rill/admin/v1"
-	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
-	"github.com/rilldata/rill/runtime"
 	"github.com/rilldata/rill/runtime/pkg/email"
 	"github.com/rilldata/rill/runtime/pkg/env"
 	"github.com/rilldata/rill/runtime/pkg/fileutil"
@@ -2523,15 +2521,6 @@ func projectVariableToDTO(v *database.ProjectVariable) *adminv1.ProjectVariable 
 		CreatedOn:       timestamppb.New(v.CreatedOn),
 		UpdatedOn:       timestamppb.New(v.UpdatedOn),
 	}
-}
-
-// securityRulesFromResources returns security rules that limit access to the given resources, if restricted is true.
-func securityRulesFromResources(restricted bool, resources []database.ResourceName) []*runtimev1.SecurityRule {
-	names := make([]*runtimev1.ResourceName, len(resources))
-	for i, r := range resources {
-		names[i] = &runtimev1.ResourceName{Kind: r.Type, Name: r.Name}
-	}
-	return runtime.SecurityRulesForResources(restricted, names)
 }
 
 func resourceNamesFromProto(resources []*adminv1.ResourceName) []database.ResourceName {

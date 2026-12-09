@@ -3,12 +3,14 @@ import { YAMLConfigProvider } from "@rilldata/web-common/features/dashboards/pro
 import {
   createQueryServiceResolveCanvas,
   createRuntimeServiceGetExplore,
+  type V1ExploreSpec,
   type V1Resource,
 } from "@rilldata/web-common/runtime-client";
 import { ResourceKind } from "@rilldata/web-common/features/entity-management/resource-selectors";
 import { getResolveCanvasRequest } from "@rilldata/web-common/features/canvas/selector";
 import { RuntimeClient } from "@rilldata/web-common/runtime-client/v2";
 import { normalizeWeekday } from "@rilldata/web-common/features/dashboards/time-controls/new-time-controls.ts";
+import { queryClient } from "@rilldata/web-common/lib/svelte-query/globalQueryClient.ts";
 import { Settings } from "luxon";
 
 /**
@@ -28,17 +30,24 @@ export class DashboardConfigProvider {
 }
 
 export class ExploreDashboardConfigProvider extends DashboardConfigProvider {
+  public exploreSpec = $state.raw<V1ExploreSpec>({});
+
   public constructor(runtimeClient: RuntimeClient, exploreName: string) {
     super(runtimeClient);
 
-    const getExploreQuery = createRuntimeServiceGetExplore(runtimeClient, {
-      name: exploreName,
-    });
+    // Pass the query client explicitly, so the provider can be built outside component initialization.
+    const getExploreQuery = createRuntimeServiceGetExplore(
+      runtimeClient,
+      { name: exploreName },
+      undefined,
+      queryClient,
+    );
     const getExploreUnsub = getExploreQuery.subscribe((getExploreResp) => {
       const metricsViewSpec =
         getExploreResp.data?.metricsView?.metricsView?.state?.validSpec ?? {};
       const exploreSpec =
         getExploreResp.data?.explore?.explore?.state?.validSpec ?? {};
+      this.exploreSpec = exploreSpec;
 
       // Prefer the resource's own name over the explore's reference to it. Resource names are
       // case-insensitive in the runtime, so the two can differ in casing, and the rest of the
@@ -46,10 +55,8 @@ export class ExploreDashboardConfigProvider extends DashboardConfigProvider {
       const metricsViewName =
         getExploreResp.data?.metricsView?.meta?.name?.name ??
         exploreSpec.metricsView;
-      this.metricsViewsProvider.setMetricsViewNames(
-        metricsViewName ? [metricsViewName] : [],
-      );
-
+      // Set before the names, which can load the specs right away:
+      // the filters parse the url once the specs are loaded, and drop the fields the explore does not expose.
       this.yamlConfigProvider.update({
         defaultFilters: metricsViewName
           ? { [metricsViewName]: exploreSpec.defaultPreset?.where }
@@ -58,9 +65,11 @@ export class ExploreDashboardConfigProvider extends DashboardConfigProvider {
         requiredFilters: exploreSpec.requiredFilters ?? [],
         singleSelectFilters: exploreSpec.singleSelectFilters ?? [],
 
-        restrictedDimensions: exploreSpec.dimensions,
+        // The runtime resolves the selectors into these lists.
+        // An undefined list means no restriction, so default to an empty one to keep an explore that exposes no fields from exposing all of them.
+        restrictedDimensions: exploreSpec.dimensions ?? [],
         primaryTimeDimension: metricsViewSpec.timeDimension,
-        restrictedMeasures: exploreSpec.measures,
+        restrictedMeasures: exploreSpec.measures ?? [],
 
         defaultTimeRange: exploreSpec.defaultPreset?.timeRange,
         timeRanges: exploreSpec.timeRanges,
@@ -69,6 +78,10 @@ export class ExploreDashboardConfigProvider extends DashboardConfigProvider {
         timeZones: exploreSpec.timeZones,
         lockTimeZone: exploreSpec.lockTimeZone,
       });
+
+      this.metricsViewsProvider.setMetricsViewNames(
+        metricsViewName ? [metricsViewName] : [],
+      );
     });
 
     this.cleanup = () => {
@@ -92,6 +105,8 @@ export class CanvasDashboardConfigProvider extends DashboardConfigProvider {
     const resolveCanvasQuery = createQueryServiceResolveCanvas(
       runtimeClient,
       getResolveCanvasRequest(canvasName, allowUnvalidatedSpec),
+      undefined,
+      queryClient,
     );
     // The lowercased names of the metrics views that only Markdown components reference.
     // Their week settings aren't checked against the rest of the canvas,
