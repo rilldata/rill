@@ -9,7 +9,7 @@ import (
 	"github.com/rilldata/rill/runtime/pkg/ossie"
 )
 
-// The `RILL` vendor extension carries Rill settings that Ossie cannot express, as written by `rill export ossie`.
+// The `RILL` vendor extension carries Rill settings that Ossie cannot express, as written by `rill semantic export ossie`.
 // Its data has a version key `_v`, which must be 1, and metrics view properties at the level of the element it is on:
 // top-level properties on a dataset, dimension properties on a field, and measure properties on a metric.
 // A dataset's extension can also list complete `dimensions` and `measures` to add.

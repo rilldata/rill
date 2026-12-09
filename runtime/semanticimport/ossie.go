@@ -14,7 +14,7 @@ import (
 )
 
 // OssieCommand is the command recorded in the header of files generated from Ossie documents.
-const OssieCommand = "rill import ossie"
+const OssieCommand = "rill semantic import ossie"
 
 // OssieOptions configures FromOssie.
 type OssieOptions struct {

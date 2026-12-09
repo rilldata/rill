@@ -217,6 +217,12 @@ service RuntimeService {
     option (google.api.http) = {get: "/v1/instances/{instance_id}/resources/explore"};
   }
 
+  // ExportMetricsViewsOssie exports metrics views as an Apache Ossie (Incubating) semantic model document.
+  // It exports the valid spec of each metrics view with the caller's security policies applied, and never exports the policies themselves.
+  rpc ExportMetricsViewsOssie(ExportMetricsViewsOssieRequest) returns (ExportMetricsViewsOssieResponse) {
+    option (google.api.http) = {get: "/v1/instances/{instance_id}/ossie/export"};
+  }
+
   // GetModelPartitions returns the partitions of a model
   rpc GetModelPartitions(GetModelPartitionsRequest) returns (GetModelPartitionsResponse) {
     option (google.api.http) = {get: "/v1/instances/{instance_id}/models/{model}/partitions"};
@@ -1074,6 +1080,67 @@ message GetExploreRequest {
 message GetExploreResponse {
   Resource explore = 1;
   Resource metrics_view = 2;
+}
+
+// Request message for RuntimeService.ExportMetricsViewsOssie
+message ExportMetricsViewsOssieRequest {
+  // Encoding of the document.
+  enum Format {
+    FORMAT_UNSPECIFIED = 0;
+    FORMAT_YAML = 1;
+    FORMAT_JSON = 2;
+  }
+
+  string instance_id = 1;
+  // Names of the metrics views to export, each as one dataset of the document.
+  // When empty, every valid metrics view the caller can access is exported.
+  repeated string metrics_views = 2;
+  // Ossie version of the document: "0.3.0.dev0" (the default) or "0.1.1".
+  string ossie_version = 3;
+  // Name of the semantic model.
+  // Defaults to the metrics view's name when metrics_views names one metrics view, and to the project's name otherwise.
+  string model_name = 4;
+  // Encoding of the document. Defaults to YAML.
+  Format format = 5 [(validate.rules).enum.defined_only = true];
+  // If true, warnings are reported as errors, including settings that only a Rill extension can carry.
+  bool strict = 6;
+}
+
+// Response message for RuntimeService.ExportMetricsViewsOssie
+message ExportMetricsViewsOssieResponse {
+  // One finding about one element of the document.
+  message Issue {
+    enum Severity {
+      SEVERITY_UNSPECIFIED = 0;
+      SEVERITY_INFO = 1;
+      SEVERITY_WARNING = 2;
+      SEVERITY_ERROR = 3;
+    }
+
+    // What happened to the element.
+    enum Action {
+      ACTION_UNSPECIFIED = 0;
+      ACTION_KEPT = 1;
+      ACTION_APPROXIMATED = 2;
+      ACTION_LOST = 3;
+      ACTION_REFUSED = 4;
+    }
+
+    // Stable code of the finding, such as "NOT_PORTABLE".
+    // Codes are an open set: new ones may be added.
+    string code = 1;
+    Severity severity = 2;
+    // Location of the element in the document, such as "datasets[orders].metrics[revenue]".
+    string path = 3;
+    Action action = 4;
+    string message = 5;
+  }
+
+  // The Ossie document, encoded as requested.
+  string document = 1;
+  // What happened to each element of the exported metrics views, sorted by path.
+  // The export is incomplete or not portable when an issue has severity SEVERITY_ERROR.
+  repeated Issue issues = 2;
 }
 
 message GetModelPartitionsRequest {

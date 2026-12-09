@@ -5,11 +5,11 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// ImportCmd returns the `rill import` command, which generates Rill files from semantic models defined in other tools.
+// ImportCmd returns the `rill semantic import` command, which generates Rill files from semantic models defined in other tools.
 func ImportCmd(ch *cmdutil.Helper) *cobra.Command {
 	importCmd := &cobra.Command{
 		Use:   "import",
-		Short: "Generate metrics views from semantic models defined in other tools (preview)",
+		Short: "Generate metrics views from semantic models defined in other tools",
 	}
 	importCmd.AddCommand(OssieCmd(ch))
 	return importCmd

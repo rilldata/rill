@@ -42,13 +42,13 @@ Exit codes:
      conflicts, or, with --check, generated files that differ from the project. Files are still written unless --check is set or there are conflicts.`
 
 const ossieExample = `  # Generate metrics views in metrics/ossie/<semantic model>/
-  rill import ossie sales.ossie.yaml
+  rill semantic import ossie sales.ossie.yaml
 
   # Target a Snowflake connector and keep the full report
-  rill import ossie sales.ossie.yaml --connector snowflake --format json > ossie-report.json
+  rill semantic import ossie sales.ossie.yaml --connector snowflake --format json > ossie-report.json
 
   # In CI: fail if the generated files are out of date
-  rill import ossie sales.ossie.yaml --check`
+  rill semantic import ossie sales.ossie.yaml --check`
 
 var (
 	// prefixRegex matches characters that keep a metrics view name a valid identifier.
@@ -57,7 +57,7 @@ var (
 	tokenRegex = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
 )
 
-// ossieOptions are the flags of `rill import ossie`.
+// ossieOptions are the flags of `rill semantic import ossie`.
 type ossieOptions struct {
 	path          string
 	connector     string
@@ -72,7 +72,7 @@ type ossieOptions struct {
 	onConflict    string
 }
 
-// OssieCmd returns the `rill import ossie` command.
+// OssieCmd returns the `rill semantic import ossie` command.
 func OssieCmd(ch *cmdutil.Helper) *cobra.Command {
 	opts := &ossieOptions{}
 	ossieCmd := &cobra.Command{
@@ -107,8 +107,8 @@ func OssieCmd(ch *cmdutil.Helper) *cobra.Command {
 	return ossieCmd
 }
 
-// ossieReport is the JSON report of `rill import ossie`.
-// Its first three keys are shared with the report of `rill export ossie`.
+// ossieReport is the JSON report of `rill semantic import ossie`.
+// Its first three keys are shared with the report of `rill semantic export ossie`.
 type ossieReport struct {
 	// Document is the document's path relative to the project, with forward slashes.
 	Document string `json:"document"`

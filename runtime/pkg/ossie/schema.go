@@ -20,18 +20,9 @@ import (
 //go:embed schema/ossie-schema.json
 var schemaJSON string
 
-// schema is the compiled schemaJSON. It is self-contained: its references only point inside it.
+// schema is the compiled schemaJSON.
 var schema = sync.OnceValues(func() (*jsonschema.Schema, error) {
-	c := jsonschema.NewCompiler()
-	c.Draft = jsonschema.Draft2020
-	if err := c.AddResource("schema.json", strings.NewReader(schemaJSON)); err != nil {
-		return nil, fmt.Errorf("failed to load JSON schema: %w", err)
-	}
-	s, err := c.Compile("schema.json")
-	if err != nil {
-		return nil, fmt.Errorf("failed to compile JSON schema: %w", err)
-	}
-	return s, nil
+	return compileSchema(schemaJSON)
 })
 
 // Validate checks a document against the embedded JSON schema of SpecVersion.
@@ -45,7 +36,12 @@ func Validate(doc any) ([]Issue, error) {
 	if err != nil {
 		return nil, err
 	}
+	return validateAgainst(s, doc)
+}
 
+// validateAgainst checks a document against a compiled schema and reports its violations as Validate describes.
+// Write also uses it for 0.1.1 documents, which have a schema of their own.
+func validateAgainst(s *jsonschema.Schema, doc any) ([]Issue, error) {
 	// Normalize the document to generic JSON values, which both the schema and the path naming need.
 	data, err := json.Marshal(doc)
 	if err != nil {
@@ -143,4 +139,19 @@ func namedPath(doc any, pointer string) string {
 		}
 	}
 	return b.String()
+}
+
+// compileSchema compiles a JSON schema of draft 2020-12.
+// The schema must be self-contained: its references can only point inside it.
+func compileSchema(src string) (*jsonschema.Schema, error) {
+	c := jsonschema.NewCompiler()
+	c.Draft = jsonschema.Draft2020
+	if err := c.AddResource("schema.json", strings.NewReader(src)); err != nil {
+		return nil, fmt.Errorf("failed to load JSON schema: %w", err)
+	}
+	s, err := c.Compile("schema.json")
+	if err != nil {
+		return nil, fmt.Errorf("failed to compile JSON schema: %w", err)
+	}
+	return s, nil
 }
