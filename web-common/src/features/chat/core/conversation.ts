@@ -8,9 +8,11 @@ import {
   GetConversationResponse,
   Message,
 } from "@rilldata/web-common/proto/gen/rill/runtime/v1/api_pb";
+import { ResourceKind } from "@rilldata/web-common/features/entity-management/resource-selectors";
 import {
   getRuntimeServiceGetConversationQueryKey,
   getRuntimeServiceGetConversationQueryOptions,
+  getRuntimeServiceListResourcesQueryOptions,
   runtimeServiceForkConversation,
   type RuntimeServiceCompleteStreamingBody,
 } from "@rilldata/web-common/runtime-client";
@@ -348,6 +350,28 @@ export class Conversation {
   // ----- Transport Layer: SSE Connection Management -----
 
   /**
+   * Returns the user's locale, which lets the analyst agent localize display names and descriptions,
+   * but only if the project has translations.
+   * Runtimes that predate translations reject the unknown `locale` field with a 400,
+   * and the web app can be deployed before the runtime, so we only send it to runtimes that have parsed translations.
+   */
+  private async localeForProject(): Promise<{ locale?: string }> {
+    try {
+      const res = await queryClient.fetchQuery(
+        getRuntimeServiceListResourcesQueryOptions(
+          this.client,
+          { kind: ResourceKind.Translation },
+          // Translation events invalidate resource lists (see invalidateLocalizedResources)
+          { query: { staleTime: Infinity } },
+        ),
+      );
+      return res.resources?.length ? { locale: getLocale() } : {};
+    } catch {
+      return {};
+    }
+  }
+
+  /**
    * Start streaming completion responses.
    * Used for both regular messages (with prompt) and feedback submission (with feedbackAgentContext).
    */
@@ -378,8 +402,7 @@ export class Conversation {
         : this.agent,
       feedbackAgentContext: request.feedbackAgentContext,
       ...(request.prompt ? this.modelChoiceForPrompt() : {}),
-      // Lets the analyst agent localize display names and descriptions with the project's translations
-      locale: getLocale(),
+      ...(await this.localeForProject()),
       ...request.context,
     };
 
