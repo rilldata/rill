@@ -18,15 +18,13 @@ const LinkTTL = 30 * time.Minute
 var ErrInvalidLink = errors.New("the link is invalid or has expired; ask Rill in Slack again to get a new one")
 
 // LinkRequest is what a link to connect a Rill account carries:
-// the Slack user it was sent to, and the message that prompted it, which is answered once the account is connected.
+// the Slack user it was sent to, and the conversation it was sent in, where the connection is confirmed.
 // It is signed, so only the app can issue it, but it isn't encrypted, so it only holds IDs.
 type LinkRequest struct {
 	InstallationID string `json:"i"`
 	SlackUserID    string `json:"u"`
 	ChannelID      string `json:"c,omitempty"`
 	ChannelType    string `json:"ct,omitempty"`
-	MessageTS      string `json:"m,omitempty"`
-	ThreadTS       string `json:"t,omitempty"`
 	// Expires is the Unix time the link expires at.
 	Expires int64 `json:"e"`
 }

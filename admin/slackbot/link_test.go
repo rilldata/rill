@@ -22,7 +22,7 @@ func TestLinkToken(t *testing.T) {
 	}
 	b := newBot("secret")
 
-	linkURL, err := b.LinkURL(&LinkRequest{InstallationID: "i1", SlackUserID: "U1", ChannelID: "D1", ChannelType: "im", MessageTS: "1700000000.000100"})
+	linkURL, err := b.LinkURL(&LinkRequest{InstallationID: "i1", SlackUserID: "U1", ChannelID: "D1", ChannelType: "im"})
 	require.NoError(t, err)
 	require.True(t, strings.HasPrefix(linkURL, "https://admin.example.com/slack/link?token="), linkURL)
 	u, err := url.Parse(linkURL)
@@ -34,7 +34,7 @@ func TestLinkToken(t *testing.T) {
 	require.Equal(t, "i1", req.InstallationID)
 	require.Equal(t, "U1", req.SlackUserID)
 	require.Equal(t, "D1", req.ChannelID)
-	require.Equal(t, "1700000000.000100", req.MessageTS)
+	require.Equal(t, "im", req.ChannelType)
 
 	// A link issued with another secret, or changed in any way, is refused.
 	_, err = newBot("other").ParseLinkToken(token)

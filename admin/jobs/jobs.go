@@ -62,14 +62,12 @@ type SlackMessage struct {
 	ChannelType string `json:"channel_type"`
 	// UserID is the Slack user who posted the message.
 	UserID string `json:"user_id"`
-	// Text of the message, without the mention of the app. If empty, it is read from Slack when the message is answered.
+	// Text of the message, without the mention of the app.
 	Text string `json:"text"`
 	// TS identifies the message in the channel.
 	TS string `json:"ts"`
 	// ThreadTS identifies the thread the message was posted in; empty for a message that isn't in a thread.
 	ThreadTS string `json:"thread_ts"`
-	// ProjectID is the project the user chose in a project menu to answer the message from, if any.
-	ProjectID string `json:"project_id,omitempty"`
 }
 
 type InsertResult struct {

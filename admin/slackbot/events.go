@@ -155,7 +155,6 @@ func (b *Bot) HandleInteraction(ctx context.Context, payload []byte) error {
 				SlackUserID: cb.User.ID,
 				ChannelID:   cb.Channel.ID,
 				MenuTS:      cb.Container.MessageTs,
-				BlockID:     a.BlockID,
 				ProjectID:   a.SelectedOption.Value,
 			})
 		}

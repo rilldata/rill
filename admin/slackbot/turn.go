@@ -97,16 +97,7 @@ func (t *turn) run(ctx context.Context) error {
 		return err
 	}
 
-	// A message replayed after the user connected their account or chose a project is read back from Slack.
-	text := t.msg.Text
-	if text == "" {
-		text, err = t.messageText(ctx)
-		if err != nil {
-			t.logger.Warn("failed to read message from slack", zap.Error(err))
-			return t.notice(ctx, textReply("I couldn't read your earlier message. Please ask your question again."))
-		}
-	}
-	text = strings.TrimSpace(text)
+	text := strings.TrimSpace(t.msg.Text)
 	if text == "" {
 		return t.notice(ctx, textReply("Ask me a question about your data, for example _What were our top 10 customers by revenue last month?_"))
 	}
@@ -131,13 +122,9 @@ func (t *turn) run(ctx context.Context) error {
 			return err
 		}
 	case errors.Is(err, database.ErrNotFound):
-		switch {
-		case t.inChannel():
+		if t.inChannel() {
 			proj, explore, err = t.channelProject(ctx)
-		case t.msg.ProjectID != "":
-			// The user chose the project in a menu, which checked their access; answering checks it again.
-			proj, err = t.bot.admin.DB.FindProject(ctx, t.msg.ProjectID)
-		default:
+		} else {
 			proj, err = t.chooseProject(ctx, org, user, link)
 		}
 		if err != nil || proj == nil {
@@ -408,7 +395,7 @@ func (t *turn) chooseProject(ctx context.Context, org *database.Organization, us
 		text: prompt,
 		blocks: []slack.Block{
 			slack.NewSectionBlock(slack.NewTextBlockObject(slack.MarkdownType, prompt, false, false), nil, nil),
-			slack.NewActionBlock(projectChoiceBlockID(t.msg), menu),
+			slack.NewActionBlock("", menu),
 		},
 	})
 }
@@ -420,8 +407,6 @@ func (t *turn) promptConnect(ctx context.Context, org *database.Organization) er
 		SlackUserID:    t.msg.UserID,
 		ChannelID:      t.msg.ChannelID,
 		ChannelType:    t.msg.ChannelType,
-		MessageTS:      t.msg.TS,
-		ThreadTS:       t.msg.ThreadTS,
 	})
 	if err != nil {
 		return err
@@ -463,44 +448,6 @@ func (t *turn) notice(ctx context.Context, r reply) error {
 	return err
 }
 
-// messageText reads the text of the message from Slack.
-func (t *turn) messageText(ctx context.Context) (string, error) {
-	if t.msg.ThreadTS != "" && t.msg.ThreadTS != t.msg.TS {
-		msgs, _, _, err := t.api.GetConversationRepliesContext(ctx, &slack.GetConversationRepliesParameters{
-			ChannelID: t.msg.ChannelID,
-			Timestamp: t.msg.ThreadTS,
-			Latest:    t.msg.TS,
-			Oldest:    t.msg.TS,
-			Inclusive: true,
-			Limit:     1,
-		})
-		if err != nil {
-			return "", err
-		}
-		for i := range msgs {
-			if msgs[i].Timestamp == t.msg.TS {
-				return msgs[i].Text, nil
-			}
-		}
-		return "", errors.New("message not found")
-	}
-
-	res, err := t.api.GetConversationHistoryContext(ctx, &slack.GetConversationHistoryParameters{
-		ChannelID: t.msg.ChannelID,
-		Latest:    t.msg.TS,
-		Oldest:    t.msg.TS,
-		Inclusive: true,
-		Limit:     1,
-	})
-	if err != nil {
-		return "", err
-	}
-	if len(res.Messages) == 0 {
-		return "", errors.New("message not found")
-	}
-	return res.Messages[0].Text, nil
-}
-
 // ProjectsForUser returns the projects in an organization that a user can ask questions about: those with a production deployment that they can read.
 func (b *Bot) ProjectsForUser(ctx context.Context, org *database.Organization, userID string) ([]*database.Project, error) {
 	orgPerms, err := b.admin.OrganizationPermissionsForUser(ctx, org.ID, userID)
@@ -531,20 +478,6 @@ func (b *Bot) ProjectsForUser(ctx context.Context, org *database.Organization, u
 		}
 	}
 	return res, nil
-}
-
-// projectChoiceBlockID identifies the message a project menu was posted for, so the message can be answered once a project is chosen.
-func projectChoiceBlockID(msg *jobs.SlackMessage) string {
-	return strings.Join([]string{selectProjectActionID, msg.ChannelType, msg.TS, msg.ThreadTS}, "|")
-}
-
-// parseProjectChoiceBlockID reverses projectChoiceBlockID.
-func parseProjectChoiceBlockID(blockID string) (channelType, ts, threadTS string, ok bool) {
-	parts := strings.Split(blockID, "|")
-	if len(parts) != 4 || parts[0] != selectProjectActionID || parts[2] == "" {
-		return "", "", "", false
-	}
-	return parts[1], parts[2], parts[3], true
 }
 
 // orgDisplayName returns the name to refer to an organization by.

@@ -27,10 +27,9 @@ type FakeSlack struct {
 	// Scopes are the scopes oauth.v2.access grants. Defaults to the scopes the app requests.
 	Scopes string
 
-	mu       sync.Mutex
-	calls    []FakeSlackCall
-	messages map[string]string
-	nextTS   int
+	mu     sync.Mutex
+	calls  []FakeSlackCall
+	nextTS int
 }
 
 // FakeSlackCall is a call to the fake Slack API.
@@ -43,20 +42,12 @@ type FakeSlackCall struct {
 
 func newFakeSlack(t *testing.T) *FakeSlack {
 	f := &FakeSlack{
-		Scopes:   "app_mentions:read,chat:write,commands,im:history,users:read",
-		messages: make(map[string]string),
+		Scopes: "app_mentions:read,chat:write,commands,im:history,users:read",
 	}
 	srv := httptest.NewServer(http.HandlerFunc(f.handle))
 	t.Cleanup(srv.Close)
 	f.URL = srv.URL + "/api/"
 	return f
-}
-
-// SetMessage makes conversations.history and conversations.replies return a message with the given text.
-func (f *FakeSlack) SetMessage(channelID, ts, text string) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.messages[channelID+"/"+ts] = text
 }
 
 // Calls returns the calls of an API method made so far.
@@ -91,7 +82,6 @@ func (f *FakeSlack) handle(w http.ResponseWriter, r *http.Request) {
 	f.nextTS++
 	ts := fmt.Sprintf("1800000000.%06d", f.nextTS)
 	channel := r.Form.Get("channel")
-	text := f.messages[channel+"/"+r.Form.Get("latest")]
 	f.mu.Unlock()
 
 	var res map[string]any
@@ -116,12 +106,6 @@ func (f *FakeSlack) handle(w http.ResponseWriter, r *http.Request) {
 		res = map[string]any{"channel": channel, "ts": r.Form.Get("ts")}
 	case "chat.postEphemeral":
 		res = map[string]any{"message_ts": ts}
-	case "conversations.history", "conversations.replies":
-		var msgs []any
-		if text != "" {
-			msgs = append(msgs, map[string]any{"type": "message", "text": text, "ts": r.Form.Get("latest")})
-		}
-		res = map[string]any{"messages": msgs}
 	case "apps.uninstall":
 		res = map[string]any{}
 	default:

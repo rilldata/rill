@@ -172,32 +172,27 @@ func TestSlackApp(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, viewer.ID, link.UserID)
 
-		// The user is told in Slack, and their question is answered.
+		// The user is told in Slack, and asked to send their question again.
 		posts := fix.Slack.Calls("chat.postMessage")
 		require.Len(t, posts, 1)
 		require.Contains(t, posts[0].Args.Get("text"), "You're connected to Rill as "+viewer.Email)
-		enqueued, err := fix.Admin.Jobs.AnswerSlackMessage(ctx, &jobs.SlackMessage{
-			EventID:        "connect:" + inst.ID + ":D1:" + question.TS,
-			InstallationID: inst.ID,
-			ChannelID:      "D1",
-			ChannelType:    "im",
-			UserID:         "U1",
-			TS:             question.TS,
-		})
-		require.NoError(t, err)
-		require.True(t, enqueued.Duplicate, "connecting should have enqueued answering the question")
+		require.Contains(t, posts[0].Args.Get("text"), "Ask me your question again")
 	})
 
 	var conversationID string
 	t.Run("a question is answered in its thread as the connected Rill user", func(t *testing.T) {
-		// The question is answered again after connecting; its text is read back from Slack.
-		fix.Slack.SetMessage("D1", question.TS, question.Text)
-		replay := *question
-		replay.EventID = "connect:" + inst.ID + ":D1:" + question.TS
-		replay.Text = ""
-
+		// The user asks again after connecting.
+		question = &jobs.SlackMessage{
+			EventID:        "Ev1b",
+			InstallationID: inst.ID,
+			ChannelID:      "D1",
+			ChannelType:    "im",
+			UserID:         "U1",
+			Text:           question.Text,
+			TS:             "1700000000.000150",
+		}
 		fix.Slack.Reset()
-		require.NoError(t, bot.HandleMessage(ctx, &replay))
+		require.NoError(t, bot.HandleMessage(ctx, question))
 		posts := fix.Slack.Calls("chat.postMessage")
 		require.Len(t, posts, 1)
 		require.Equal(t, question.TS, posts[0].Args.Get("thread_ts"))
@@ -262,7 +257,6 @@ func TestSlackApp(t *testing.T) {
 		blocks := posts[0].Args.Get("blocks")
 		require.Contains(t, blocks, `"static_select"`)
 		require.Contains(t, blocks, `"text":"marketing"`)
-		blockID := regexp.MustCompile(`"block_id":"(rill_select_project\|[^"]*)"`).FindStringSubmatch(blocks)[1]
 
 		payload, err := json.Marshal(map[string]any{
 			"type":      "block_actions",
@@ -273,7 +267,7 @@ func TestSlackApp(t *testing.T) {
 			"actions": []any{map[string]any{
 				"type":            "static_select",
 				"action_id":       "rill_select_project",
-				"block_id":        blockID,
+				"block_id":        "b1",
 				"selected_option": map[string]any{"value": proj2.ID},
 			}},
 		})
@@ -287,37 +281,21 @@ func TestSlackApp(t *testing.T) {
 		require.Equal(t, proj2.ID, *link.DefaultProjectID)
 		updates := fix.Slack.Calls("chat.update")
 		require.Len(t, updates, 1)
-		require.Contains(t, updates[0].Args.Get("text"), "I'll answer from *marketing*")
-		enqueued, err := fix.Admin.Jobs.AnswerSlackMessage(ctx, &jobs.SlackMessage{
-			EventID:        "project:" + inst.ID + ":D1:" + msg.TS + ":" + proj2.ID,
-			InstallationID: inst.ID,
-			ChannelID:      "D1",
-			ChannelType:    "im",
-			UserID:         "U1",
-			TS:             msg.TS,
-			ProjectID:      proj2.ID,
-		})
-		require.NoError(t, err)
-		require.True(t, enqueued.Duplicate, "choosing a project should have enqueued answering the question from it")
+		require.Contains(t, updates[0].Args.Get("text"), "I'll answer from *marketing*. Ask me your question again.")
 
-		// The question is answered from the chosen project, even if the user's default changes before the job runs.
-		_, err = fix.Admin.DB.UpdateSlackUserLinkDefaultProject(ctx, inst.ID, "U1", &proj.ID)
-		require.NoError(t, err)
+		// Asked again, the question is answered from the chosen project.
 		fix.Slack.Reset()
 		require.NoError(t, bot.HandleMessage(ctx, &jobs.SlackMessage{
-			EventID:        "project:" + inst.ID + ":D1:" + msg.TS + ":" + proj2.ID,
+			EventID:        "Ev3b",
 			InstallationID: inst.ID,
 			ChannelID:      "D1",
 			ChannelType:    "im",
 			UserID:         "U1",
 			Text:           msg.Text,
-			TS:             msg.TS,
-			ProjectID:      proj2.ID,
+			TS:             "1700000000.000350",
 		}))
 		updates = fix.Slack.Calls("chat.update")
 		require.Contains(t, updates[len(updates)-1].Args.Get("blocks"), "Answered from *marketing*")
-		_, err = fix.Admin.DB.UpdateSlackUserLinkDefaultProject(ctx, inst.ID, "U1", &proj2.ID)
-		require.NoError(t, err)
 	})
 
 	t.Run("channels are connected with /rill and answer mentions", func(t *testing.T) {
@@ -373,6 +351,22 @@ func TestSlackApp(t *testing.T) {
 		require.Contains(t, answer, "Echo: What about Denmark?")
 		require.Contains(t, answer, "Answered from *sales*")
 		require.NotContains(t, answer, "Continue in Rill", "a conversation link only works for the user who asked")
+
+		// A mention without a question gets a hint.
+		bare := &jobs.SlackMessage{
+			EventID:        "Ev20b",
+			InstallationID: inst.ID,
+			ChannelID:      "C1",
+			ChannelType:    "channel",
+			UserID:         "U1",
+			TS:             "1700000000.002050",
+		}
+		fix.Slack.Reset()
+		require.NoError(t, bot.HandleMessage(ctx, bare))
+		require.Empty(t, fix.Slack.Calls("chat.postMessage"))
+		hints := fix.Slack.Calls("chat.postEphemeral")
+		require.Len(t, hints, 1)
+		require.Contains(t, hints[0].Args.Get("text"), "Ask me a question about your data")
 
 		// In a channel that isn't connected, only the user who asked is told.
 		other := &jobs.SlackMessage{
