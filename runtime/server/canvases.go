@@ -44,15 +44,14 @@ func (s *Server) ResolveCanvas(ctx context.Context, req *runtimev1.ResolveCanvas
 	if err != nil {
 		return nil, err
 	}
-	metricsViews := make(map[string]*runtimev1.Resource, len(res.ReferencedMetricsViews))
 	for name, mv := range res.ReferencedMetricsViews {
-		metricsViews[name] = runtime.LocalizeResource(mv, messages)
+		res.ReferencedMetricsViews[name] = runtime.LocalizeResource(mv, messages)
 	}
 
 	return &runtimev1.ResolveCanvasResponse{
 		Canvas:                 runtime.LocalizeResource(res.Canvas, messages),
 		ResolvedComponents:     res.ResolvedComponents,
-		ReferencedMetricsViews: metricsViews,
+		ReferencedMetricsViews: res.ReferencedMetricsViews,
 		HiddenPaths:            res.HiddenPaths,
 	}, nil
 }

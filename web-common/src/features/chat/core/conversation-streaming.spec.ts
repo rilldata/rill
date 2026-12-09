@@ -129,7 +129,7 @@ function startedStreaming() {
   return new Promise((resolve) => setTimeout(resolve));
 }
 
-/** Caches the project's translations, so startStreaming doesn't fetch them. */
+/** Caches the project's translations, which the conversation reads when sending a prompt. */
 function setTranslations(names: string[]) {
   queryClient.setQueryData(
     getRuntimeServiceListResourcesQueryKey(INSTANCE_ID, {
