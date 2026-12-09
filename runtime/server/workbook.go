@@ -15,7 +15,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 	"github.com/rilldata/rill/runtime"
 	"github.com/rilldata/rill/runtime/drivers"
 	"github.com/rilldata/rill/runtime/pkg/httputil"
@@ -102,7 +101,7 @@ func (s *Server) exportWorkbookHandler(w http.ResponseWriter, req *http.Request)
 // it takes a slot once the body is read, so a slow upload holds its place but no slot;
 // and it gives both back before the file is sent, so a slow download holds neither.
 // The body is read under rc's read deadline, so an upload that stalls or takes too long in all gives its place back too.
-func (s *Server) renderWorkbook(ctx context.Context, instanceID string, claims *runtime.SecurityClaims, rc *http.ResponseController, body io.Reader) (*runtimev1.CanvasWorkbookExportRequest, *bytes.Buffer, error) {
+func (s *Server) renderWorkbook(ctx context.Context, instanceID string, claims *runtime.SecurityClaims, rc *http.ResponseController, body io.Reader) (*workbook.Request, *bytes.Buffer, error) {
 	if err := s.workbookExports.admit(claims.UserID); err != nil {
 		return nil, nil, err
 	}
@@ -139,17 +138,17 @@ func (s *Server) renderWorkbook(ctx context.Context, instanceID string, claims *
 	if err != nil {
 		return nil, nil, httputil.Error(http.StatusBadRequest, err)
 	}
-	if wb.Canvas == "" {
+	if wb.Canvas() == "" {
 		return nil, nil, httputil.Errorf(http.StatusBadRequest, "canvas is required")
 	}
 
-	_, err = s.runtime.ResolveCanvas(ctx, instanceID, wb.Canvas, claims, &runtime.ResolveCanvasOptions{})
+	_, err = s.runtime.ResolveCanvas(ctx, instanceID, wb.Canvas(), claims, &runtime.ResolveCanvasOptions{})
 	if err != nil {
 		if errors.Is(err, runtime.ErrForbidden) {
 			return nil, nil, httputil.Errorf(http.StatusForbidden, "action not allowed")
 		}
 		if errors.Is(err, drivers.ErrResourceNotFound) {
-			return nil, nil, httputil.Errorf(http.StatusNotFound, "canvas %q not found", wb.Canvas)
+			return nil, nil, httputil.Errorf(http.StatusNotFound, "canvas %q not found", wb.Canvas())
 		}
 		return nil, nil, workbookExportError(http.StatusInternalServerError, err)
 	}
@@ -265,10 +264,10 @@ func (r *uploadDeadlineReader) Read(p []byte) (int, error) {
 
 // workbookFilename derives a header-safe file name from the workbook title (or the canvas name) plus a timestamp,
 // like the query export downloads.
-func workbookFilename(wb *runtimev1.CanvasWorkbookExportRequest) string {
-	name := strings.TrimSpace(wb.Meta.GetTitle())
+func workbookFilename(wb *workbook.Request) string {
+	name := strings.TrimSpace(wb.Title())
 	if name == "" {
-		name = wb.Canvas
+		name = wb.Canvas()
 	}
 	name = strings.Map(func(r rune) rune {
 		if r < utf8.RuneSelf && (unicode.IsLetter(r) || unicode.IsDigit(r)) {
