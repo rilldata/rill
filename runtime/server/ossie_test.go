@@ -450,8 +450,7 @@ func requireOssieGolden(t *testing.T, name string, res *runtimev1.ExportMetricsV
 	t.Helper()
 	var report strings.Builder
 	for _, is := range res.Issues {
-		action := strings.ToLower(strings.TrimPrefix(is.Action.String(), "ACTION_"))
-		fmt.Fprintf(&report, "%s %s %s %s: %s\n", severityName(is), is.Code, is.Path, action, is.Message)
+		fmt.Fprintf(&report, "%s %s %s %s: %s\n", severityName(is), is.Code, is.Path, actionNames[is.Action], is.Message)
 	}
 	for path, got := range map[string]string{
 		filepath.Join("testdata", "ossie", name+".yaml"):       res.Document,
@@ -496,5 +495,20 @@ func countCode(res *runtimev1.ExportMetricsViewsOssieResponse, code string) int 
 
 // severityName returns an issue's severity as the ossie package names it, such as "error".
 func severityName(is *runtimev1.ExportMetricsViewsOssieResponse_Issue) string {
-	return strings.ToLower(strings.TrimPrefix(is.Severity.String(), "SEVERITY_"))
+	return string(severityNames[is.Severity])
 }
+
+// severityNames and actionNames map the API enums of issues to the ossie package's severities and actions.
+var (
+	severityNames = map[runtimev1.ExportMetricsViewsOssieResponse_Issue_Severity]ossie.Severity{
+		runtimev1.ExportMetricsViewsOssieResponse_Issue_SEVERITY_INFO:    ossie.SeverityInfo,
+		runtimev1.ExportMetricsViewsOssieResponse_Issue_SEVERITY_WARNING: ossie.SeverityWarning,
+		runtimev1.ExportMetricsViewsOssieResponse_Issue_SEVERITY_ERROR:   ossie.SeverityError,
+	}
+	actionNames = map[runtimev1.ExportMetricsViewsOssieResponse_Issue_Action]ossie.Action{
+		runtimev1.ExportMetricsViewsOssieResponse_Issue_ACTION_KEPT:         ossie.ActionKept,
+		runtimev1.ExportMetricsViewsOssieResponse_Issue_ACTION_APPROXIMATED: ossie.ActionApproximated,
+		runtimev1.ExportMetricsViewsOssieResponse_Issue_ACTION_LOST:         ossie.ActionLost,
+		runtimev1.ExportMetricsViewsOssieResponse_Issue_ACTION_REFUSED:      ossie.ActionRefused,
+	}
+)

@@ -37,6 +37,21 @@ type ossieReport struct {
 	Failed bool `json:"failed"`
 }
 
+// ossieSeverities and ossieActions map the API enums of issues back to the ossie package's severities and actions.
+var (
+	ossieSeverities = map[runtimev1.ExportMetricsViewsOssieResponse_Issue_Severity]ossie.Severity{
+		runtimev1.ExportMetricsViewsOssieResponse_Issue_SEVERITY_INFO:    ossie.SeverityInfo,
+		runtimev1.ExportMetricsViewsOssieResponse_Issue_SEVERITY_WARNING: ossie.SeverityWarning,
+		runtimev1.ExportMetricsViewsOssieResponse_Issue_SEVERITY_ERROR:   ossie.SeverityError,
+	}
+	ossieActions = map[runtimev1.ExportMetricsViewsOssieResponse_Issue_Action]ossie.Action{
+		runtimev1.ExportMetricsViewsOssieResponse_Issue_ACTION_KEPT:         ossie.ActionKept,
+		runtimev1.ExportMetricsViewsOssieResponse_Issue_ACTION_APPROXIMATED: ossie.ActionApproximated,
+		runtimev1.ExportMetricsViewsOssieResponse_Issue_ACTION_LOST:         ossie.ActionLost,
+		runtimev1.ExportMetricsViewsOssieResponse_Issue_ACTION_REFUSED:      ossie.ActionRefused,
+	}
+)
+
 // OssieCmd exports metrics views as an Ossie document.
 func OssieCmd(ch *cmdutil.Helper) *cobra.Command {
 	var project, path, branch, version, name, output string
@@ -116,15 +131,14 @@ func OssieCmd(ch *cmdutil.Helper) *cobra.Command {
 				return fmt.Errorf("failed to write the document: %w", err)
 			}
 
-			// The API names severities and actions as the ossie package does, upper-cased and prefixed, such as SEVERITY_ERROR for "error".
 			issues := make([]ossie.Issue, len(res.Issues))
 			counts := map[ossie.Severity]int{ossie.SeverityError: 0, ossie.SeverityWarning: 0, ossie.SeverityInfo: 0}
 			for i, is := range res.Issues {
 				issues[i] = ossie.Issue{
 					Code:     ossie.Code(is.Code),
-					Severity: ossie.Severity(strings.ToLower(strings.TrimPrefix(is.Severity.String(), "SEVERITY_"))),
+					Severity: ossieSeverities[is.Severity],
 					Path:     is.Path,
-					Action:   ossie.Action(strings.ToLower(strings.TrimPrefix(is.Action.String(), "ACTION_"))),
+					Action:   ossieActions[is.Action],
 					Message:  is.Message,
 				}
 				counts[issues[i].Severity]++
