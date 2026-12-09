@@ -5096,6 +5096,15 @@ paths:
                                 branch:
                                     description: Branch to embed. If not set, the production branch is used.
                                     type: string
+                                dashboardTags:
+                                    description: |-
+                                        DashboardTags limits the dashboards the embed lists to those with any of these tags, and hides the tag filter.
+                                        It applies to the home page, the dashboard switcher in the navigation bar and the bookmarks list.
+                                        It is only meaningful when `navigation` is true.
+                                        It decides which dashboards the embed lists, not which ones the user can access; use security policies for that.
+                                    items:
+                                        type: string
+                                    type: array
                                 externalUserId:
                                     description: |-
                                         Optional ID for the external end user of the iframe. If set, the access token enables per-user state, such as AI chat history.

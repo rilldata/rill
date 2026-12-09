@@ -117,7 +117,9 @@
     aria-label="SQL expression"
     style:max-width="{expressionWidth}px"
   >
-    <span>{expression || (item instanceof YAMLDimension && item?.column)}</span>
+    <span
+      >{expression || (item instanceof YAMLDimension ? item.column : "")}</span
+    >
   </td>
 
   {#if item instanceof YAMLMeasure}

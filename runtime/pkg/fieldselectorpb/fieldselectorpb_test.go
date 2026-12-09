@@ -122,7 +122,7 @@ func TestResolve(t *testing.T) {
 		},
 		{
 			name:     "duckdb columns lambda",
-			selector: &runtimev1.FieldSelector{Selector: &runtimev1.FieldSelector_DuckdbExpression{DuckdbExpression: "COLUMNS(c -> c LIKE 'total_%')"}},
+			selector: &runtimev1.FieldSelector{Selector: &runtimev1.FieldSelector_DuckdbExpression{DuckdbExpression: "COLUMNS(lambda c: c LIKE 'total_%')"}},
 			all:      []string{"total_a", "b", "total_c"},
 			want:     []string{"total_a", "total_c"},
 		},
@@ -146,7 +146,7 @@ func TestResolve(t *testing.T) {
 		},
 		{
 			name:     "duckdb subquery",
-			selector: &runtimev1.FieldSelector{Selector: &runtimev1.FieldSelector_DuckdbExpression{DuckdbExpression: "COLUMNS(c -> c IN (SELECT 'a'))"}},
+			selector: &runtimev1.FieldSelector{Selector: &runtimev1.FieldSelector_DuckdbExpression{DuckdbExpression: "COLUMNS(lambda c: c IN (SELECT 'a'))"}},
 			all:      []string{"a", "b", "c"},
 			wantErr:  true,
 		},

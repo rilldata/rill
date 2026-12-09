@@ -210,3 +210,102 @@ explore:
 		})
 	}
 }
+
+func TestMetricsViewDerivedOverrides(t *testing.T) {
+	// The parent stands in for a generated file that is never edited, and the child owns presentation, security and explores.
+	parent := func(dimensions string) string {
+		return `
+version: 1
+type: metrics_view
+model: orders
+dimensions:` + dimensions + `
+measures:
+- name: revenue
+  expression: sum(revenue)
+  format_preset: currency_usd
+security:
+  access: false
+  row_filter: country = 'DK'
+`
+	}
+	withCountry := "\n- column: country\n- column: city"
+	withoutCountry := "\n- column: city"
+
+	rt, id := testruntime.NewInstance(t)
+	testruntime.PutFiles(t, rt, id, map[string]string{
+		"models/orders.sql":         `SELECT 'DK' AS country, 'Copenhagen' AS city, 10 AS revenue`,
+		"metrics_views/orders.yaml": parent(withCountry),
+		"metrics_views/sales.yaml": `
+version: 1
+type: metrics_view
+parent: orders
+dimensions:
+- name: country
+  display_name: Market
+measures:
+- name: revenue
+  display_name: Net revenue
+  format_d3: ",.0f"
+security:
+  access: true
+  exclude:
+  - if: "{{ not .user.admin }}"
+    names: [city]
+explore:
+  display_name: Sales
+`,
+		"explores/sales_by_city.yaml": `
+type: explore
+metrics_view: sales
+dimensions: [country, city]
+measures: [revenue]
+`,
+	})
+	testruntime.ReconcileParserAndWait(t, rt, id)
+	testruntime.RequireReconcileState(t, rt, id, 6, 0, 0)
+
+	sales := testruntime.GetResource(t, rt, id, runtime.ResourceKindMetricsView, "sales")
+	require.Len(t, sales.GetMetricsView().State.ValidSpec.Dimensions, 2)
+
+	// Explores on the child select from its merged fields.
+	for _, name := range []string{"sales", "sales_by_city"} {
+		e := testruntime.GetResource(t, rt, id, runtime.ResourceKindExplore, name).GetExplore().State.ValidSpec
+		require.Equal(t, "sales", e.MetricsView, name)
+		require.Equal(t, []string{"country", "city"}, e.Dimensions, name)
+		require.Equal(t, []string{"revenue"}, e.Measures, name)
+	}
+
+	// Security merges as before: the child's access rule replaces the parent's, and the parent's row filter still applies.
+	viewer := &runtime.SecurityClaims{UserAttributes: map[string]any{"admin": false}}
+	_, access, err := rt.ApplySecurityPolicy(t.Context(), id, viewer, testruntime.GetResource(t, rt, id, runtime.ResourceKindMetricsView, "orders"))
+	require.NoError(t, err)
+	require.False(t, access)
+	security, err := rt.ResolveSecurity(t.Context(), id, viewer, sales)
+	require.NoError(t, err)
+	require.True(t, security.CanAccess())
+	require.Contains(t, security.RowFilter(), "country = 'DK'")
+
+	// The metrics view that an explore on the child serves to the viewer has the overrides and the child's field rules.
+	res, access, err := rt.ApplySecurityPolicy(t.Context(), id, viewer, sales)
+	require.NoError(t, err)
+	require.True(t, access)
+	mv := res.GetMetricsView().State.ValidSpec
+	require.Len(t, mv.Dimensions, 1)
+	require.Equal(t, "Market", mv.Dimensions[0].DisplayName)
+	require.Equal(t, "Net revenue", mv.Measures[0].DisplayName)
+	res, access, err = rt.ApplySecurityPolicy(t.Context(), id, viewer, testruntime.GetResource(t, rt, id, runtime.ResourceKindExplore, "sales_by_city"))
+	require.NoError(t, err)
+	require.True(t, access)
+	require.Equal(t, []string{"country"}, res.GetExplore().State.ValidSpec.Dimensions)
+
+	// When the parent drops an overridden field, the child fails to reconcile.
+	testruntime.PutFiles(t, rt, id, map[string]string{"metrics_views/orders.yaml": parent(withoutCountry)})
+	testruntime.ReconcileParserAndWait(t, rt, id)
+	testruntime.RequireReconcileState(t, rt, id, 6, 3, 0)
+	require.Nil(t, testruntime.GetResource(t, rt, id, runtime.ResourceKindMetricsView, "sales").GetMetricsView().State.ValidSpec)
+
+	// It recovers when the parent brings the field back.
+	testruntime.PutFiles(t, rt, id, map[string]string{"metrics_views/orders.yaml": parent(withCountry)})
+	testruntime.ReconcileParserAndWait(t, rt, id)
+	testruntime.RequireReconcileState(t, rt, id, 6, 0, 0)
+}

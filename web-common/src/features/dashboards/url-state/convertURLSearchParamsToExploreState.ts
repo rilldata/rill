@@ -1,7 +1,11 @@
 import { injectEphemeralMeasuresIntoMap } from "@rilldata/web-common/features/dashboards/ephemeral-measures/url-state";
 import { parseAndValidateEphemeralParam } from "@rilldata/web-common/features/dashboards/ephemeral-measures/url-state";
 import { narrowSingleSelectFilters } from "@rilldata/web-common/features/dashboards/filters/expr-utils";
-import { PIVOT_ROW_LIMIT_OPTIONS } from "@rilldata/web-common/features/dashboards/pivot/pivot-constants";
+import {
+  PIVOT_ROW_HEADER_KEY,
+  PIVOT_ROW_LIMIT_OPTIONS,
+} from "@rilldata/web-common/features/dashboards/pivot/pivot-constants";
+import { pivotHasMeasuresOnRows } from "@rilldata/web-common/features/dashboards/pivot/pivot-row-levels";
 import { dedupePivotChips } from "@rilldata/web-common/features/dashboards/pivot/pivot-chip-utils";
 import { fromPivotFormattingParam } from "@rilldata/web-common/features/dashboards/pivot/pivot-formatting-param";
 import { pivotHasSortField } from "@rilldata/web-common/features/dashboards/pivot/pivot-sorting";
@@ -751,6 +755,22 @@ function fromPivotUrlParams(
       // Reconstruct TanStack Table format: {timeDimension}_rill_{grain}
       const grain = FromURLParamTimeDimensionMap[sortBy];
       sortById = timeDimension ? `${timeDimension}_rill_${grain}` : grain;
+    }
+    // Older URLs name the merged row header, which sorts by the first row
+    // dimension. The state keeps that sort under the dimension, as the table
+    // does (see fromTableSorting), so that the toolbar's changes keep it.
+    // With measures on rows the rows hold a chip, and a measure first means
+    // there is no row dimension.
+    const [anchor] = pivot.rows;
+    if (
+      sortById === PIVOT_ROW_HEADER_KEY &&
+      pivotHasMeasuresOnRows(pivot) &&
+      anchor.type !== PivotChipType.Measure
+    ) {
+      sortById =
+        anchor.type === PivotChipType.Time && timeDimension
+          ? `${timeDimension}_rill_${anchor.id}`
+          : anchor.id;
     }
     // Any column id goes through (measures, dimensions, time columns and
     // minimized accessors like "c0v2m0") as long as its field is still in

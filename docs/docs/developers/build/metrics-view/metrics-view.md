@@ -34,3 +34,6 @@ Metrics Views are a key part of defining your measures and dimensions.
 
 ### Security 
 - [**Data Access Policies**](/developers/build/metrics-view/security) - Control access to your metrics data with role-based permissions
+
+### Import
+- [**Import from Ossie**](/developers/build/metrics-view/ossie-import) - Generate metrics views from Apache Ossie semantic model documents

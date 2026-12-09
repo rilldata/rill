@@ -1963,6 +1963,15 @@ paths:
                   HideNavigationBar hides the embed's top navigation bar (the home link and dashboard breadcrumbs) without disabling navigation itself.
                   It is only meaningful when `navigation` is true; the bar is always hidden when `navigation` is false.
                   In-dashboard navigation, such as the canvas drill-through to an explore dashboard, remains available.
+              dashboardTags:
+                type: array
+                items:
+                  type: string
+                description: |-
+                  DashboardTags limits the dashboards the embed lists to those with any of these tags, and hides the tag filter.
+                  It applies to the home page, the dashboard switcher in the navigation bar and the bookmarks list.
+                  It is only meaningful when `navigation` is true.
+                  It decides which dashboards the embed lists, not which ones the user can access; use security policies for that.
               state:
                 type: string
                 description: Blob containing UI state for rendering the initial embed. Not currently supported.

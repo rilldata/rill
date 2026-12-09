@@ -1,0 +1,16 @@
+info kept MAPPED datasets[events]: dimension "country_name" from the RILL extension
+info kept MAPPED datasets[events]: dimension "tag" from the RILL extension
+info kept MAPPED datasets[events]: measure "event_count_7d" from the RILL extension
+info kept MAPPED datasets[events]: measure "users_per_country" from the RILL extension
+info kept MAPPED datasets[events]: metrics view "events" over analytics.events
+warning lost METADATA_NOT_APPLIED datasets[events]: RILL extension property "annotations" is not supported here, or has the wrong type, so it is not applied
+warning lost METADATA_NOT_APPLIED datasets[events]: RILL extension property "cache.key_sql" is not supported here, or has the wrong type, so it is not applied
+warning lost METADATA_NOT_APPLIED datasets[events]: the RILL extension's dimension "bad_lookup" is not added: its lookup table "s3://bucket/countries.parquet" is not a table reference
+info kept MAPPED datasets[events].fields[country_code]: dimension "country_code" with column "country_code" (expression from portable sql)
+info kept MAPPED datasets[events].fields[event_time]: dimension "event_time" with column "event_time" (expression from portable sql)
+info kept MAPPED datasets[events].fields[tags]: dimension "tags" with column "tags" (expression from portable sql)
+info kept MAPPED datasets[events].fields[user_id]: dimension "user_id" with column "user_id" (expression from portable sql)
+info kept MAPPED datasets[events].metrics[active_users]: measure "active_users" in metrics view "events" (expression from CLICKHOUSE)
+info kept MAPPED datasets[events].metrics[event_count]: measure "event_count" in metrics view "events" (expression from portable sql)
+warning lost METADATA_NOT_APPLIED datasets[events].metrics[event_count]: RILL extension property "unknown_key" is not supported here, or has the wrong type, so it is not applied
+info kept MAPPED metrics[distinct_users]: measure "distinct_users" in metrics view "events" (expression from CLICKHOUSE)

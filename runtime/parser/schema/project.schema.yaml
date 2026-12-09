@@ -2395,7 +2395,7 @@ definitions:
             description: Extra instructions for [AI agents](/guide/ai/mcp). Used to guide natural language question answering and routing.
           parent:
             type: string
-            description: Refers to the parent metrics view from which this metrics view is derived. If specified, this will inherit properties from the parent metrics view
+            description: Refers to the parent metrics view from which this metrics view is derived. If specified, this will inherit properties from the parent metrics view, and `dimensions` and `measures` can only override the presentation of the parent's fields (see [overrides in derived metrics views](#overrides-in-derived-metrics-views))
           model:
             type: string
             description: Refers to the model powering the dashboard (either model or table is required)
@@ -2442,7 +2442,7 @@ definitions:
             description: 'The maximum time span any single query against this metrics view may cover, expressed as an ISO 8601 duration with day-or-larger granularity (e.g. `P90D`, `P3M`, `P1Y`). Sub-day durations such as `PT12H` are not supported. Applies independently to the primary and comparison time ranges. If unset, no limit is enforced.'
           dimensions:
             type: array
-            description: Relates to exploring segments or dimensions of your data and filtering the dashboard
+            description: Relates to exploring segments or dimensions of your data and filtering the dashboard. In a derived metrics view, entries override the presentation of the parent's dimensions instead (see [overrides in derived metrics views](#overrides-in-derived-metrics-views))
             items:
               type: object
               properties:
@@ -2492,14 +2492,9 @@ definitions:
                 lookup_group_by_key:
                   type: boolean
                   description: If true, queries that group by this dimension group by the lookup key first, resolve the lookup value once per key, and then regroup by value. Enable it for dictionaries with few keys (up to the low hundreds of thousands); it uses more memory and loses its advantage for very high-cardinality keys. See [Query-Time Joins](/developers/build/metrics-view/dimensions/lookup) for details.
-              anyOf:
-                - required:
-                    - column
-                - required:
-                    - expression
           measures:
             type: array
-            description: Used to define the numeric aggregates of columns from your data model
+            description: Used to define the numeric aggregates of columns from your data model. In a derived metrics view, entries override the presentation of the parent's measures instead (see [overrides in derived metrics views](#overrides-in-derived-metrics-views))
             items:
               type: object
               properties:
@@ -2560,7 +2555,7 @@ definitions:
                   description: Uses an available measure or dimension in your metrics view to set a required parameter. Cannot be used with simple measures. See [referencing measures](/developers/build/metrics-view/measures/referencing) for more information.
                 valid_percent_of_total:
                   type: boolean
-                  description: Indicates whether percent-of-total values should be rendered for this measure.
+                  description: Indicates whether the measure's values sum across dimension values, which is true of sums and false of averages, ratios and distinct counts. When true, dashboards show percent-of-total values for the measure, and explore time series stack dimension comparisons by default when this is true of every measure in the explore.
                 format_preset:
                   type: string
                   description: |
@@ -2724,6 +2719,92 @@ definitions:
             description: Defines an optional inline explore view for the metrics view. If not specified a default explore will be emitted unless `skip` is set to true.
             required:
               - type
+
+      - if:
+          title: Overrides in derived metrics views
+          required:
+            - parent
+        then:
+          description: |-
+            When `parent` is set, `dimensions` and `measures` don't define new fields.
+            Each entry names a dimension or measure of the parent that `parent_dimensions` or `parent_measures` selects, and overrides how it is presented, for example to relabel a field defined in a generated parent file.
+            Keys that an entry sets replace the parent's values, and keys that it leaves out are inherited.
+            Keys that define a field, such as `column`, `expression`, `type`, `window`, `per` or `requires`, are errors.
+            An override cannot clear a value: empty values, and `false` for `lower_is_better` or `valid_percent_of_total`, are errors.
+            See [Derived metrics views](/developers/build/metrics-view/derived-metrics-views#dimensions-and-measures) for examples.
+          properties:
+            dimensions:
+              type: array
+              description: Overrides of the parent's dimensions
+              items:
+                type: object
+                properties:
+                  name:
+                    type: string
+                    description: The name of the parent dimension to override
+                  display_name:
+                    type: string
+                    description: Replaces the dimension's display name
+                  description:
+                    type: string
+                    description: Replaces the dimension's description
+                  tags:
+                    type: array
+                    description: Replaces the dimension's tags
+                    items:
+                      type: string
+                required:
+                  - name
+                additionalProperties: false
+            measures:
+              type: array
+              description: Overrides of the parent's measures
+              items:
+                type: object
+                properties:
+                  name:
+                    type: string
+                    description: The name of the parent measure to override
+                  display_name:
+                    type: string
+                    description: Replaces the measure's display name
+                  description:
+                    type: string
+                    description: Replaces the measure's description
+                  tags:
+                    type: array
+                    description: Replaces the measure's tags
+                    items:
+                      type: string
+                  format_preset:
+                    type: string
+                    description: Replaces the measure's format preset, and drops a `format_d3` and `format_d3_locale` set by the parent
+                  format_d3:
+                    type: string
+                    description: Replaces the measure's d3 format, and drops a `format_preset` set by the parent
+                  format_d3_locale:
+                    type: object
+                    description: Replaces the measure's d3 locale. The measure must have a `format_d3`, set by the parent or by the override
+                  lower_is_better:
+                    type: boolean
+                    const: true
+                    description: Set to `true` to mark decreases in the measure as favorable
+                  valid_percent_of_total:
+                    type: boolean
+                    const: true
+                    description: Set to `true` to render percent-of-total values for the measure
+                required:
+                  - name
+                additionalProperties: false
+        else:
+          properties:
+            dimensions:
+              items:
+                anyOf:
+                  - required:
+                      - column
+                  - required:
+                      - expression
 
       - $ref: '#/definitions/common_properties'
 
@@ -3038,7 +3119,7 @@ definitions:
 
               - # Example: Select all dimensions that match a regex
                 dimensions:
-                  expr: "^public_.*$"
+                  regex: "^public_.*$"
               
           measures:
             description: List of measure names. Use '*' to select all measures (default)
@@ -3055,7 +3136,7 @@ definitions:
 
               - # Example: Select all measures that match a regex
                 measures:
-                  expr: "^public_.*$"
+                  regex: "^public_.*$"
               
           theme:
             oneOf:

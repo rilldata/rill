@@ -2404,6 +2404,11 @@ Cannot be combined with `resource`, and requires the `external_user_id` of the e
 It is only meaningful when `navigation` is true; the bar is always hidden when `navigation` is false.
 In-dashboard navigation, such as the canvas drill-through to an explore dashboard, remains available. */
   hideNavigationBar?: boolean;
+  /** DashboardTags limits the dashboards the embed lists to those with any of these tags, and hides the tag filter.
+It applies to the home page, the dashboard switcher in the navigation bar and the bookmarks list.
+It is only meaningful when `navigation` is true.
+It decides which dashboards the embed lists, not which ones the user can access; use security policies for that. */
+  dashboardTags?: string[];
   /** Blob containing UI state for rendering the initial embed. Not currently supported. */
   state?: string;
   /** DEPRECATED: Additional parameters to set outright in the generated URL query. */
