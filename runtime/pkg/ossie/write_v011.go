@@ -2,7 +2,6 @@ package ossie
 
 import (
 	"bytes"
-	_ "embed"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -10,6 +9,8 @@ import (
 	"sync"
 
 	"github.com/santhosh-tekuri/jsonschema/v5"
+
+	_ "embed"
 )
 
 // v011Document is an Ossie 0.1.1 document, which wraps its models in a `semantic_model` array.
