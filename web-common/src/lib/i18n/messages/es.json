@@ -1203,7 +1203,6 @@
   "dashboard_list_create": "Crea un dashboard",
   "dashboard_list_create_to_start": "{link} para comenzar",
   "dashboard_list_empty": "Aún no tienes ningún dashboard",
-  "dashboard_list_no_tag_matches": "Ningún dashboard coincide con estas etiquetas",
   "dashboard_list_see_all": "Ver todos los dashboards",
   "dashboard_measure_chart_aria": "Gráfico de medida para {name}",
   "dashboard_measure_chart_primary_time_label_aria": "Etiqueta de tiempo principal de {name}",

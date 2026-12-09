@@ -1203,7 +1203,6 @@
   "dashboard_list_create": "대시보드 만들기",
   "dashboard_list_create_to_start": "시작하려면 {link}",
   "dashboard_list_empty": "아직 대시보드가 없습니다",
-  "dashboard_list_no_tag_matches": "이 태그와 일치하는 대시보드가 없습니다",
   "dashboard_list_see_all": "모든 대시보드 보기",
   "dashboard_measure_chart_aria": "{name}에 대한 측정값 차트",
   "dashboard_measure_chart_primary_time_label_aria": "{name} 기본 시간 레이블",

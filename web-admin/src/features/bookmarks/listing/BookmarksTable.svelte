@@ -122,14 +122,18 @@
     isError,
     error,
   } = $derived($bookmarksQuery);
-  let { data: dashboardsData } = $derived($dashboardsQuery);
+  let { data: dashboardsData, isLoading: isDashboardsLoading } =
+    $derived($dashboardsQuery);
   let recentlyUsedBookmarks = $derived(
     new RecentlyUsedBookmarks(organization, project),
   );
 
   let hasUser = $derived(isEmbedded || !!$user?.data?.user);
   // Anonymous viewers have no bookmarks, so only wait on the bookmarks query when there is a user.
-  let isLoading = $derived(isUserPending || (hasUser && isBookmarksPending));
+  // The rows also wait on the dashboards, which give their titles and decide which ones an embed's tags list.
+  let isLoading = $derived(
+    isUserPending || (hasUser && (isBookmarksPending || isDashboardsLoading)),
+  );
 
   // An embed can limit the dashboards it lists to tags, and then only lists the bookmarks of those dashboards.
   // svelte-ignore state_referenced_locally

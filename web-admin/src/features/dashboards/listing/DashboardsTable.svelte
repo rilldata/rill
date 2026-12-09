@@ -259,10 +259,11 @@
           minWidth={400}
         >
           <svelte:fragment slot="empty">
+            <!-- An embed's viewers can't see the tags it lists dashboards for, or create dashboards. -->
             {#if hasEmbedDashboardTags}
               <ResourceListEmptyState
                 icon={ExploreIcon}
-                message={m.dashboard_list_no_tag_matches()}
+                message={m.dashboard_list_empty()}
               />
             {:else}
               <ResourceListEmptyState

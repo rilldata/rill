@@ -1203,7 +1203,6 @@
   "dashboard_list_create": "Create a dashboard",
   "dashboard_list_create_to_start": "{link} to get started",
   "dashboard_list_empty": "You don't have any dashboards yet",
-  "dashboard_list_no_tag_matches": "No dashboards match these tags",
   "dashboard_list_see_all": "See all dashboards",
   "dashboard_measure_chart_aria": "Measure Chart for {name}",
   "dashboard_measure_chart_primary_time_label_aria": "{name} primary time label",
