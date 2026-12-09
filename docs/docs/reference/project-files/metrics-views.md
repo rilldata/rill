@@ -196,7 +196,7 @@ _[array of object]_ - Used to define the numeric aggregates of columns from your
 
         - **`time_grain`** - _[string]_ - Time grain for time-based dimensions.
 
-  - **`valid_percent_of_total`** - _[boolean]_ - Indicates whether percent-of-total values should be rendered for this measure.
+  - **`valid_percent_of_total`** - _[boolean]_ - Indicates whether the measure's values sum across dimension values, which is true of sums and false of averages, ratios and distinct counts. When true, dashboards show percent-of-total values for the measure, and explore time series stack dimension comparisons by default when this is true of every measure in the explore.
 
   - **`format_preset`** - _[string]_ - Controls the formatting of this measure using a predefined preset. Measures cannot have both `format_preset` and `format_d3`. If neither is supplied, the measure will be formatted using the `humanize` preset by default.
   
