@@ -71,7 +71,7 @@ describe("ephemeral measures in explore queries", () => {
   it("keeps the definition attached in the TDD dimension comparison", async () => {
     await runScenario({ expandEphemeralMeasureInTdd: true });
     expectEveryReferenceCarriesTheDefinition(dashboardFetchMocks);
-    expectDimensionTimeSeriesCarriesTheDefinition(dashboardFetchMocks);
+    expectDimensionTimeSeriesIncludesTheMeasure(dashboardFetchMocks);
   });
 
   it("queries the TDD dimension comparison over the resolved time range", async () => {
@@ -109,7 +109,7 @@ describe("ephemeral measures in explore queries", () => {
   it("keeps the definition attached in the explore dimension comparison", async () => {
     await runScenario({ expandEphemeralMeasureInTdd: false });
     expectEveryReferenceCarriesTheDefinition(dashboardFetchMocks);
-    expectDimensionTimeSeriesCarriesTheDefinition(dashboardFetchMocks);
+    expectDimensionTimeSeriesIncludesTheMeasure(dashboardFetchMocks);
   });
 
   async function runScenario({
@@ -188,9 +188,10 @@ function expectEveryReferenceCarriesTheDefinition(
 /**
  * The primary time series request also carries the definition,
  * so `expectEveryReferenceCarriesTheDefinition` passes even if the dimension comparison never queries.
- * This asserts the dimension comparison's time series (grouped by the comparison dimension and time) ran with it.
+ * This asserts the dimension comparison's time series (grouped by the comparison dimension and time) ran with the measure;
+ * `expectEveryReferenceCarriesTheDefinition` already checks the expression on every entry for it.
  */
-function expectDimensionTimeSeriesCarriesTheDefinition(
+function expectDimensionTimeSeriesIncludesTheMeasure(
   dashboardFetchMocks: DashboardFetchMocks,
 ) {
   const dimensionTimeSeriesRequests = dashboardFetchMocks
@@ -203,12 +204,7 @@ function expectDimensionTimeSeriesCarriesTheDefinition(
   expect(dimensionTimeSeriesRequests.length).toBeGreaterThan(0);
   for (const body of dimensionTimeSeriesRequests) {
     expect(body.measures).toContainEqual(
-      expect.objectContaining({
-        name: EPHEMERAL_MEASURE.name,
-        expression: expect.objectContaining({
-          expression: EPHEMERAL_MEASURE.expression,
-        }),
-      }),
+      expect.objectContaining({ name: EPHEMERAL_MEASURE.name }),
     );
   }
 }
