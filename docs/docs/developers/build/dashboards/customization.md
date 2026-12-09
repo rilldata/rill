@@ -53,7 +53,7 @@ A list of measures that should be visible by default. Operates the same as the `
 defaults:
   measures:
     - measure_1
-    - measure_1
+    - measure_2
 ```
 
 ### Default Comparison Modes

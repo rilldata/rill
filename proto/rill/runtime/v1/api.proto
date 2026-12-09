@@ -1381,6 +1381,9 @@ message AnalystAgentContext {
   google.protobuf.Timestamp time_start = 8;
   // Optional end of a time range.
   google.protobuf.Timestamp time_end = 9;
+  // If true, the agent answers without creating charts.
+  // Clients that can't render charts (e.g. a chat app) set it so answers stand on their own with text and tables.
+  bool disable_charts = 13;
 }
 
 // Context for prompts handled by the developer_agent.
@@ -1559,6 +1562,10 @@ message CompleteRequest {
   string instance_id = 1 [(validate.rules).string = {pattern: "^[_\\-a-zA-Z0-9]+$"}];
   // Conversation ID to continue. If empty, a new conversation is created.
   string conversation_id = 2;
+  // Optional user agent of the client, recorded on the conversation when it is created (e.g. "rill/slack").
+  // It must start with "rill/" followed by lowercase letters, digits, ".", "_", "-" or "/".
+  // If empty, the conversation is recorded as a conversation in Rill's own UI ("rill/<runtime version>").
+  string user_agent = 18;
   // The prompt to complete.
   string prompt = 3;
   // Optional agent to use for the completion.
@@ -1587,7 +1594,7 @@ message CompleteRequest {
   string effort = 17;
   // Optional locale, such as "es" or "pt-BR", of the user.
   // The analyst agent uses it to localize display names and descriptions with the project's translations.
-  string locale = 18 [(validate.rules).string = {ignore_empty: true, max_len: 35}];
+  string locale = 19 [(validate.rules).string = {ignore_empty: true, max_len: 35}];
 }
 
 // Response message for RuntimeService.Complete
@@ -1602,6 +1609,10 @@ message CompleteStreamingRequest {
   string instance_id = 1 [(validate.rules).string = {pattern: "^[_\\-a-zA-Z0-9]+$"}];
   // Conversation ID to continue. If empty, a new conversation is created.
   string conversation_id = 2;
+  // Optional user agent of the client, recorded on the conversation when it is created (e.g. "rill/slack").
+  // It must start with "rill/" followed by lowercase letters, digits, ".", "_", "-" or "/".
+  // If empty, the conversation is recorded as a conversation in Rill's own UI ("rill/<runtime version>").
+  string user_agent = 18;
   // The prompt to complete.
   string prompt = 3;
   // Optional agent to use for the completion.
@@ -1630,7 +1641,7 @@ message CompleteStreamingRequest {
   string effort = 17;
   // Optional locale, such as "es" or "pt-BR", of the user.
   // The analyst agent uses it to localize display names and descriptions with the project's translations.
-  string locale = 18 [(validate.rules).string = {ignore_empty: true, max_len: 35}];
+  string locale = 19 [(validate.rules).string = {ignore_empty: true, max_len: 35}];
 }
 
 // Response message for RuntimeService.CompleteStreaming

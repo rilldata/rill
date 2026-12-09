@@ -31,7 +31,7 @@ type: model
 materialize: true
 
 connector: duckdb
-sql: "select * from read_csv('data/your_file_name.csv', auto_detect=true, ignore_errors=1, header=true)
+sql: "select * from read_csv('data/your_file_name.csv', auto_detect=true, ignore_errors=1, header=true)"
 ```
 
 **Important:** When using relative paths, they should be relative to your Rill project root (where `rill.yaml` is located), not the `sources` directory.

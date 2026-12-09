@@ -1048,47 +1048,12 @@ func (s *Server) getAttributesForUser(ctx context.Context, orgID, projID, userID
 		return nil, "", false, err
 	}
 
-	attr, err := s.jwtAttributesForUser(ctx, userID, orgID, forProjPerms)
+	attr, err := s.admin.JWTAttributesForUser(ctx, userID, orgID, forProjPerms)
 	if err != nil {
 		return nil, "", false, err
 	}
 
 	return attr, userID, forProjPerms.ReadProd, nil
-}
-
-// getResourceRestrictionsForUser returns resource restrictions for a given user and project.
-func (s *Server) getResourceRestrictionsForUser(ctx context.Context, projID, userID string) (bool, []database.ResourceName, error) {
-	mu, err := s.admin.DB.FindProjectMemberUser(ctx, projID, userID)
-	if err != nil && !errors.Is(err, database.ErrNotFound) {
-		return false, nil, err
-	}
-	mug, err := s.admin.DB.FindProjectMemberUsergroupsForUser(ctx, projID, userID)
-	if err != nil {
-		return false, nil, err
-	}
-	restrictResources := mu != nil || len(mug) > 0
-	var resources []database.ResourceName
-	if mu != nil {
-		restrictResources = restrictResources && mu.RestrictResources
-		resources = append(resources, mu.Resources...)
-	}
-	if len(mug) > 0 {
-		for _, g := range mug {
-			restrictResources = restrictResources && g.RestrictResources
-			resources = append(resources, g.Resources...)
-		}
-	}
-
-	var mergedResources []database.ResourceName
-	seen := make(map[database.ResourceName]struct{})
-	for _, r := range resources {
-		if _, ok := seen[r]; !ok {
-			seen[r] = struct{}{}
-			mergedResources = append(mergedResources, r)
-		}
-	}
-
-	return restrictResources, mergedResources, nil
 }
 
 // subjectForExternalUser generates a safe subject from an external user ID accessing a deployment in the specified project.

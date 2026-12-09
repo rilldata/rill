@@ -109,6 +109,7 @@ import type {
   AdminServiceUpdateProjectBody,
   AdminServiceUpdateProjectVariablesBody,
   AdminServiceUpdateServiceBody,
+  AdminServiceUpdateSlackIntegrationBody,
   AdminServiceUpdateUsergroupBody,
   RpcStatus,
   V1AddOrganizationMemberUserResponse,
@@ -150,6 +151,7 @@ import type {
   V1DeleteReportForUserResponse,
   V1DeleteReportResponse,
   V1DeleteServiceResponse,
+  V1DeleteSlackIntegrationResponse,
   V1DeleteUserResponse,
   V1DeleteUsergroupResponse,
   V1DeleteVirtualFileResponse,
@@ -192,6 +194,7 @@ import type {
   V1GetRepoMetaResponse,
   V1GetReportMetaResponse,
   V1GetServiceResponse,
+  V1GetSlackIntegrationResponse,
   V1GetUserResponse,
   V1GetUsergroupResponse,
   V1GetVirtualFileResponse,
@@ -312,6 +315,7 @@ import type {
   V1UpdateProjectResponse,
   V1UpdateProjectVariablesResponse,
   V1UpdateServiceResponse,
+  V1UpdateSlackIntegrationResponse,
   V1UpdateUserPreferencesRequest,
   V1UpdateUserPreferencesResponse,
   V1UpdateUsergroupResponse,
@@ -11426,6 +11430,270 @@ export const createAdminServiceIssueServiceAuthToken = <
 > => {
   const mutationOptions =
     getAdminServiceIssueServiceAuthTokenMutationOptions(options);
+
+  return createMutation(mutationOptions, queryClient);
+};
+/**
+ * @summary GetSlackIntegration returns the status of the Rill app for Slack in an organization.
+ */
+export const adminServiceGetSlackIntegration = (
+  org: string,
+  signal?: AbortSignal,
+) => {
+  return httpClient<V1GetSlackIntegrationResponse>({
+    url: `/v1/orgs/${org}/slack`,
+    method: "GET",
+    signal,
+  });
+};
+
+export const getAdminServiceGetSlackIntegrationQueryKey = (org?: string) => {
+  return [`/v1/orgs/${org}/slack`] as const;
+};
+
+export const getAdminServiceGetSlackIntegrationQueryOptions = <
+  TData = Awaited<ReturnType<typeof adminServiceGetSlackIntegration>>,
+  TError = RpcStatus,
+>(
+  org: string,
+  options?: {
+    query?: Partial<
+      CreateQueryOptions<
+        Awaited<ReturnType<typeof adminServiceGetSlackIntegration>>,
+        TError,
+        TData
+      >
+    >;
+  },
+) => {
+  const { query: queryOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getAdminServiceGetSlackIntegrationQueryKey(org);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof adminServiceGetSlackIntegration>>
+  > = ({ signal }) => adminServiceGetSlackIntegration(org, signal);
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!org,
+    ...queryOptions,
+  } as CreateQueryOptions<
+    Awaited<ReturnType<typeof adminServiceGetSlackIntegration>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type AdminServiceGetSlackIntegrationQueryResult = NonNullable<
+  Awaited<ReturnType<typeof adminServiceGetSlackIntegration>>
+>;
+export type AdminServiceGetSlackIntegrationQueryError = RpcStatus;
+
+/**
+ * @summary GetSlackIntegration returns the status of the Rill app for Slack in an organization.
+ */
+
+export function createAdminServiceGetSlackIntegration<
+  TData = Awaited<ReturnType<typeof adminServiceGetSlackIntegration>>,
+  TError = RpcStatus,
+>(
+  org: string,
+  options?: {
+    query?: Partial<
+      CreateQueryOptions<
+        Awaited<ReturnType<typeof adminServiceGetSlackIntegration>>,
+        TError,
+        TData
+      >
+    >;
+  },
+  queryClient?: QueryClient,
+): CreateQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getAdminServiceGetSlackIntegrationQueryOptions(
+    org,
+    options,
+  );
+
+  const query = createQuery(queryOptions, queryClient) as CreateQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  query.queryKey = queryOptions.queryKey;
+
+  return query;
+}
+
+/**
+ * @summary DeleteSlackIntegration uninstalls the Rill app from an organization's Slack workspace.
+It deletes the stored credentials, the users' connections and the conversation mappings.
+ */
+export const adminServiceDeleteSlackIntegration = (org: string) => {
+  return httpClient<V1DeleteSlackIntegrationResponse>({
+    url: `/v1/orgs/${org}/slack`,
+    method: "DELETE",
+  });
+};
+
+export const getAdminServiceDeleteSlackIntegrationMutationOptions = <
+  TError = RpcStatus,
+  TContext = unknown,
+>(options?: {
+  mutation?: CreateMutationOptions<
+    Awaited<ReturnType<typeof adminServiceDeleteSlackIntegration>>,
+    TError,
+    { org: string },
+    TContext
+  >;
+}): CreateMutationOptions<
+  Awaited<ReturnType<typeof adminServiceDeleteSlackIntegration>>,
+  TError,
+  { org: string },
+  TContext
+> => {
+  const mutationKey = ["adminServiceDeleteSlackIntegration"];
+  const { mutation: mutationOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminServiceDeleteSlackIntegration>>,
+    { org: string }
+  > = (props) => {
+    const { org } = props ?? {};
+
+    return adminServiceDeleteSlackIntegration(org);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AdminServiceDeleteSlackIntegrationMutationResult = NonNullable<
+  Awaited<ReturnType<typeof adminServiceDeleteSlackIntegration>>
+>;
+
+export type AdminServiceDeleteSlackIntegrationMutationError = RpcStatus;
+
+/**
+ * @summary DeleteSlackIntegration uninstalls the Rill app from an organization's Slack workspace.
+It deletes the stored credentials, the users' connections and the conversation mappings.
+ */
+export const createAdminServiceDeleteSlackIntegration = <
+  TError = RpcStatus,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: CreateMutationOptions<
+      Awaited<ReturnType<typeof adminServiceDeleteSlackIntegration>>,
+      TError,
+      { org: string },
+      TContext
+    >;
+  },
+  queryClient?: QueryClient,
+): CreateMutationResult<
+  Awaited<ReturnType<typeof adminServiceDeleteSlackIntegration>>,
+  TError,
+  { org: string },
+  TContext
+> => {
+  const mutationOptions =
+    getAdminServiceDeleteSlackIntegrationMutationOptions(options);
+
+  return createMutation(mutationOptions, queryClient);
+};
+/**
+ * @summary UpdateSlackIntegration pauses or resumes the Rill app for Slack in an organization.
+ */
+export const adminServiceUpdateSlackIntegration = (
+  org: string,
+  adminServiceUpdateSlackIntegrationBody: AdminServiceUpdateSlackIntegrationBody,
+) => {
+  return httpClient<V1UpdateSlackIntegrationResponse>({
+    url: `/v1/orgs/${org}/slack`,
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    data: adminServiceUpdateSlackIntegrationBody,
+  });
+};
+
+export const getAdminServiceUpdateSlackIntegrationMutationOptions = <
+  TError = RpcStatus,
+  TContext = unknown,
+>(options?: {
+  mutation?: CreateMutationOptions<
+    Awaited<ReturnType<typeof adminServiceUpdateSlackIntegration>>,
+    TError,
+    { org: string; data: AdminServiceUpdateSlackIntegrationBody },
+    TContext
+  >;
+}): CreateMutationOptions<
+  Awaited<ReturnType<typeof adminServiceUpdateSlackIntegration>>,
+  TError,
+  { org: string; data: AdminServiceUpdateSlackIntegrationBody },
+  TContext
+> => {
+  const mutationKey = ["adminServiceUpdateSlackIntegration"];
+  const { mutation: mutationOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminServiceUpdateSlackIntegration>>,
+    { org: string; data: AdminServiceUpdateSlackIntegrationBody }
+  > = (props) => {
+    const { org, data } = props ?? {};
+
+    return adminServiceUpdateSlackIntegration(org, data);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AdminServiceUpdateSlackIntegrationMutationResult = NonNullable<
+  Awaited<ReturnType<typeof adminServiceUpdateSlackIntegration>>
+>;
+export type AdminServiceUpdateSlackIntegrationMutationBody =
+  AdminServiceUpdateSlackIntegrationBody;
+export type AdminServiceUpdateSlackIntegrationMutationError = RpcStatus;
+
+/**
+ * @summary UpdateSlackIntegration pauses or resumes the Rill app for Slack in an organization.
+ */
+export const createAdminServiceUpdateSlackIntegration = <
+  TError = RpcStatus,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: CreateMutationOptions<
+      Awaited<ReturnType<typeof adminServiceUpdateSlackIntegration>>,
+      TError,
+      { org: string; data: AdminServiceUpdateSlackIntegrationBody },
+      TContext
+    >;
+  },
+  queryClient?: QueryClient,
+): CreateMutationResult<
+  Awaited<ReturnType<typeof adminServiceUpdateSlackIntegration>>,
+  TError,
+  { org: string; data: AdminServiceUpdateSlackIntegrationBody },
+  TContext
+> => {
+  const mutationOptions =
+    getAdminServiceUpdateSlackIntegrationMutationOptions(options);
 
   return createMutation(mutationOptions, queryClient);
 };

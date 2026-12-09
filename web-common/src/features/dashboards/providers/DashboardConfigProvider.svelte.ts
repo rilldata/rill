@@ -55,10 +55,8 @@ export class ExploreDashboardConfigProvider extends DashboardConfigProvider {
       const metricsViewName =
         getExploreResp.data?.metricsView?.meta?.name?.name ??
         exploreSpec.metricsView;
-      this.metricsViewsProvider.setMetricsViewNames(
-        metricsViewName ? [metricsViewName] : [],
-      );
-
+      // Set before the names, which can load the specs right away:
+      // the filters parse the url once the specs are loaded, and drop the fields the explore does not expose.
       this.yamlConfigProvider.update({
         defaultFilters: metricsViewName
           ? { [metricsViewName]: exploreSpec.defaultPreset?.where }
@@ -80,6 +78,10 @@ export class ExploreDashboardConfigProvider extends DashboardConfigProvider {
         timeZones: exploreSpec.timeZones,
         lockTimeZone: exploreSpec.lockTimeZone,
       });
+
+      this.metricsViewsProvider.setMetricsViewNames(
+        metricsViewName ? [metricsViewName] : [],
+      );
     });
 
     this.cleanup = () => {

@@ -197,8 +197,8 @@ LEFT JOIN users u ON u.email = o.email;
 Alternatively, you can use DuckDB's `map` function to create a lookup table by mapping values from one column to another. This approach creates an in-memory mapping that can be referenced without using a joining SQL:
 
 ```yaml
- - expression: (SELECT map(list(email), list(user_name)) FROM users_dataset)[email]
-    name: user_name
+- expression: (SELECT map(list(email), list(user_name)) FROM users_dataset)[email]
+  name: user_name
 ```
 
 
