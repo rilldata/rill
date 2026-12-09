@@ -858,16 +858,20 @@ const metricsViewReducers = {
     });
   },
 
+  // Turning a totals row on can place it in the same update,
+  // so the url records both.
   setPivotTotals(
     name: string,
     showTotalsColumn: boolean,
     showTotalsRow: boolean,
+    totalsRowPosition?: PivotTotalsRowPosition,
   ) {
     updateMetricsExplorerByName(name, (exploreState) => {
       exploreState.pivot = {
         ...exploreState.pivot,
         showTotalsColumn,
         showTotalsRow,
+        ...(totalsRowPosition ? { totalsRowPosition } : {}),
         expanded: {},
         activeCell: null,
         rowPage: 1,

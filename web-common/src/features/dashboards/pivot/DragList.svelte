@@ -10,17 +10,17 @@
   import { getStateManagers } from "../state-managers/state-managers";
   import { metricsExplorerStore } from "../stores/dashboard-stores";
   import AddField from "./AddField.svelte";
-  import MeasureFormatChip from "./MeasureFormatChip.svelte";
   import PivotChip from "./PivotChip.svelte";
+  import PivotPillMenu from "./PivotPillMenu.svelte";
   import PivotPortalItem from "./PivotPortalItem.svelte";
   import { insertPivotChipAt } from "./pivot-chip-utils";
   import { swapListener } from "./swapListener";
-  import TimeDropdownChip from "./TimeDropdownChip.svelte";
   import {
     type PivotChipData,
     PivotChipType,
     type PivotMeasureFormatting,
     type PivotTableMode,
+    type PivotTimeColumnOrder,
   } from "./types";
   import {
     handleTimeChipClick,
@@ -82,6 +82,14 @@
     undefined;
   export let onDeleteEphemeralMeasure: ((id: string) => void) | undefined =
     undefined;
+  // Moves every measure to the other zone, from a measure chip's menu.
+  // Unset in a flat table, which has no rows.
+  export let onMoveMeasures: (() => void) | undefined = undefined;
+  // The order of the time columns, set from the time chips in the columns.
+  export let timeColumnOrder: PivotTimeColumnOrder = "asc";
+  export let setTimeColumnOrder:
+    | ((order: PivotTimeColumnOrder) => void)
+    | undefined = undefined;
 
   const isDropLocation = zone === "columns" || zone === "rows";
   const DRAG_START_THRESHOLD_PX = 4;
@@ -129,14 +137,6 @@
   };
 
   function handleMouseDown(e: MouseEvent, item: PivotChipData) {
-    const target = e.target as HTMLElement;
-    if (
-      target.closest(".grain-dropdown") ||
-      target.closest(".grain-label") ||
-      target.closest(".format-dropdown")
-    )
-      return;
-
     if (e.button !== 0) return;
 
     e.preventDefault();
@@ -331,10 +331,25 @@
     metricsExplorerStore.addPivotField($exploreName, itemToAdd, rows);
   }
 
+  // A time chip's id is its grain, so a time chip is keyed by its place among the time chips:
+  // picking another grain keeps the pill, and its menu stays open.
+  // The key is a number, which no field id can match.
+  function pillKey(list: PivotChipData[], index: number) {
+    if (list[index].type !== PivotChipType.Time) return list[index].id;
+    return list
+      .slice(0, index)
+      .filter((chip) => chip.type === PivotChipType.Time).length;
+  }
+
   function handleTimeGrainSelect(item: PivotChipData, timeGrain: V1TimeGrain) {
     const updatedItems = updateTimeChipGrain(items, item, timeGrain);
     items = updatedItems;
     onUpdate(updatedItems);
+  }
+
+  function removeItem(item: PivotChipData) {
+    items = items.filter((i) => i.id !== item.id);
+    onUpdate(items);
   }
 </script>
 
@@ -357,7 +372,7 @@
   bind:this={container}
   aria-label={m.dashboard_drag_list_zone({ zone })}
 >
-  {#each items as item, index (item.id)}
+  {#each items as item, index (pillKey(items, index))}
     <div
       class="item-wrapper gap-x-2"
       class:aligned={zone === "Time" ||
@@ -381,55 +396,37 @@
         class:hidden={dragChip?.id === item.id && zoneStartedDrag}
         class:rounded-full={item.type !== PivotChipType.Measure}
       >
-        {#if isDropLocation && item.type === PivotChipType.Time}
-          <TimeDropdownChip
+        {#if isDropLocation}
+          <PivotPillMenu
             {item}
-            grab
-            removable
-            availableGrains={availableTimeGrains}
+            zone={zone === "rows" ? "rows" : "columns"}
+            onmousedown={(e) => handleMouseDown(e, item)}
+            onRemove={() => removeItem(item)}
+            onMoveMeasures={item.type === PivotChipType.Measure
+              ? onMoveMeasures
+              : undefined}
+            timeGrains={availableTimeGrains}
             onTimeGrainSelect={(timeGrain) =>
               handleTimeGrainSelect(item, timeGrain)}
-            onmousedown={(e) => handleMouseDown(e, item)}
-            onRemove={() => {
-              items = items.filter((i) => i.id !== item.id);
-              onUpdate(items);
-            }}
-          />
-        {:else if isDropLocation && item.type === PivotChipType.Measure && setMeasureFormatting}
-          <MeasureFormatChip
-            {item}
-            grab
-            removable
+            timeColumnOrder={zone === "columns" && tableMode === "nest"
+              ? timeColumnOrder
+              : undefined}
+            {setTimeColumnOrder}
             fmt={measureFormatting?.[item.id]}
             lowerIsBetter={lowerIsBetterMap[item.id] ?? false}
+            onFormatChange={setMeasureFormatting
+              ? (fmt) => setMeasureFormatting?.(item.id, fmt)
+              : undefined}
             ephemeral={ephemeralMeasureNames.has(item.id)}
-            onEditEphemeral={ephemeralMeasureNames.has(item.id) &&
-            onEditEphemeralMeasure
+            onEditEphemeral={onEditEphemeralMeasure
               ? () => onEditEphemeralMeasure?.(item.id)
               : undefined}
-            onDeleteEphemeral={ephemeralMeasureNames.has(item.id) &&
-            onDeleteEphemeralMeasure
+            onDeleteEphemeral={onDeleteEphemeralMeasure
               ? () => onDeleteEphemeralMeasure?.(item.id)
               : undefined}
-            onFormatChange={(fmt: PivotMeasureFormatting | null) =>
-              setMeasureFormatting?.(item.id, fmt)}
-            onmousedown={(e: MouseEvent) => handleMouseDown(e, item)}
-            onRemove={() => {
-              items = items.filter((i) => i.id !== item.id);
-              onUpdate(items);
-            }}
           />
         {:else}
-          <PivotChip
-            {item}
-            grab
-            removable={isDropLocation}
-            onmousedown={(e) => handleMouseDown(e, item)}
-            onRemove={() => {
-              items = items.filter((i) => i.id !== item.id);
-              onUpdate(items);
-            }}
-          >
+          <PivotChip {item} grab onmousedown={(e) => handleMouseDown(e, item)}>
             <svelte:fragment slot="body">
               {#if ephemeralMeasureNames.has(item.id)}
                 <span class="text-[10px] font-semibold italic">ƒx</span>

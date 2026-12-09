@@ -1,123 +1,96 @@
 <script lang="ts">
   import Button from "@rilldata/web-common/components/button/Button.svelte";
-  import Checkbox from "@rilldata/web-common/components/forms/Checkbox.svelte";
-  import Select from "@rilldata/web-common/components/forms/Select.svelte";
-  import Column from "@rilldata/web-common/components/icons/Column.svelte";
   import PivotPanel from "@rilldata/web-common/components/icons/PivotPanel.svelte";
-  import Row from "@rilldata/web-common/components/icons/Row.svelte";
-  import {
-    PIVOT_ROW_LIMIT_OPTIONS,
-    pivotTimeColumnOrderOptions,
-  } from "@rilldata/web-common/features/dashboards/pivot/pivot-constants";
   import { splitPivotChips } from "@rilldata/web-common/features/dashboards/pivot/pivot-utils.ts";
   import Spinner from "@rilldata/web-common/features/entity-management/Spinner.svelte";
   import { EntityStatus } from "@rilldata/web-common/features/entity-management/types";
+  import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
   import { UnfoldHorizontal } from "lucide-svelte";
-  import Collapse from "../../../components/icons/Collapse.svelte";
+  import type { Snippet } from "svelte";
   import Pivot from "../../../components/icons/Pivot.svelte";
   import Tooltip from "../../../components/tooltip/Tooltip.svelte";
   import TooltipContent from "../../../components/tooltip/TooltipContent.svelte";
   import TableIcon from "../../canvas/icons/TableIcon.svelte";
   import PivotExpandLevelMenu from "./PivotExpandLevelMenu.svelte";
-  import {
-    PivotChipType,
-    type PivotState,
-    type PivotTableMode,
-    type PivotTimeColumnOrder,
-    type PivotTotalsRowPosition,
+  import PivotTotalsMenu from "./PivotTotalsMenu.svelte";
+  import type {
+    PivotState,
+    PivotTableMode,
+    PivotTotalsRowPosition,
   } from "./types";
-  import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
 
-  export let pivotState: PivotState;
-  export let showPanels = true;
-  export let isFetching = false;
-  export let setTableMode: (tableMode: PivotTableMode) => void;
-  export let setRowLimit: (limit: number | undefined) => void;
-  export let setShowTotals: (
-    totals: Pick<PivotState, "showTotalsColumn" | "showTotalsRow">,
-  ) => void;
-  export let setTotalsRowPosition: (position: PivotTotalsRowPosition) => void;
-  export let setExpandLevel: (level: number) => void;
-  // Whether the expand level's row budget left loaded groups closed.
-  export let closedByBudget = false;
-  // Moves the measures between the columns and the rows (see pivot-row-levels.ts).
-  export let setMeasuresOnRows: (onRows: boolean) => void = () => {};
-  export let collapseAll: () => void;
-  export let setTimeColumnOrder: (order: PivotTimeColumnOrder) => void;
-  export let fitToWidth: () => void;
-  export let canFitToWidth = true;
+  // Settings of the whole table. Settings of one field live in its pill (see PivotPillMenu).
+  let {
+    pivotState,
+    showPanels = $bindable(true),
+    isFetching = false,
+    setTableMode,
+    setRowLimit,
+    setShowTotals,
+    setTotalsRowPosition,
+    setExpandLevel,
+    closedByBudget = false,
+    fitToWidth,
+    canFitToWidth = true,
+    exportMenu,
+  }: {
+    pivotState: PivotState;
+    showPanels?: boolean;
+    isFetching?: boolean;
+    setTableMode: (tableMode: PivotTableMode) => void;
+    setRowLimit: (limit: number | undefined) => void;
+    setShowTotals: (
+      totals: Pick<PivotState, "showTotalsColumn" | "showTotalsRow"> &
+        Pick<Partial<PivotState>, "totalsRowPosition">,
+    ) => void;
+    setTotalsRowPosition: (position: PivotTotalsRowPosition) => void;
+    setExpandLevel: (level: number) => void;
+    // Whether the expand level's row budget left loaded groups closed.
+    closedByBudget?: boolean;
+    fitToWidth: () => void;
+    canFitToWidth?: boolean;
+    exportMenu?: Snippet;
+  } = $props();
 
-  $: ({
-    rows,
-    columns,
-    tableMode,
-    expanded,
-    expandLevel = 0,
-    sorting,
-    rowLimit,
-    showTotalsColumn,
-    showTotalsRow,
-    totalsRowPosition = "top",
-    timeColumnOrder = "asc",
-  } = pivotState);
-  $: splitColumns = splitPivotChips(columns);
-  $: splitRows = splitPivotChips(rows);
-  $: isFlat = tableMode === "flat";
-  $: measuresOnRows = !isFlat && splitRows.measure.length > 0;
-  $: rowDimensionCount = isFlat
-    ? splitColumns.dimension.length
-    : splitRows.dimension.length;
-  $: colDimensionCount = isFlat ? 0 : splitColumns.dimension.length;
-  $: measureCount = splitColumns.measure.length + splitRows.measure.length;
+  let splitColumns = $derived(splitPivotChips(pivotState.columns));
+  let splitRows = $derived(splitPivotChips(pivotState.rows));
+  let isFlat = $derived(pivotState.tableMode === "flat");
+  let measuresOnRows = $derived(!isFlat && splitRows.measure.length > 0);
+  let rowDimensionCount = $derived(
+    isFlat ? splitColumns.dimension.length : splitRows.dimension.length,
+  );
+  let colDimensionCount = $derived(isFlat ? 0 : splitColumns.dimension.length);
+  let measureCount = $derived(
+    splitColumns.measure.length + splitRows.measure.length,
+  );
+
   // A grand total across measures is meaningless, so measures on rows have no
   // totals row; their rows do get a totals column.
-  $: canShowTotalRow =
-    !measuresOnRows && rowDimensionCount > 0 && measureCount > 0;
-  // The order applies to every time dimension pivoted into columns.
-  $: hasTimeColumns =
-    !isFlat &&
-    splitColumns.dimension.some((chip) => chip.type === PivotChipType.Time);
-  $: canShowTotalColumn =
-    !isFlat &&
-    (measuresOnRows || rowDimensionCount > 0) &&
-    colDimensionCount > 0 &&
-    measureCount > 0;
-
-  // Row limit options - uses shared constants to ensure sync with URL validation
-  const rowLimitOptions: { value: string; label: string }[] = [
-    ...PIVOT_ROW_LIMIT_OPTIONS.map((limit) => ({
-      value: limit.toString(),
-      label: limit.toString(),
-    })),
-    { value: "all", label: m.dashboard_all() },
-  ];
-
-  // Convert rowLimit to string for Select component binding
-  $: rowLimitValue = rowLimit === undefined ? "all" : rowLimit.toString();
-
-  const totalsRowPositionOptions: {
-    value: PivotTotalsRowPosition;
-    label: string;
-  }[] = [
-    { value: "top", label: m.dashboard_totals_row_position_top() },
-    { value: "bottom", label: m.dashboard_totals_row_position_bottom() },
-  ];
-
-  const timeColumnOrderOptions = pivotTimeColumnOrderOptions();
-
-  function handleRowLimitChange(value: string) {
-    if (value === "all") {
-      setRowLimit(undefined);
-    } else {
-      const limit = parseInt(value, 10);
-      setRowLimit(limit);
-    }
-  }
+  let totalRowUnavailable = $derived(
+    measuresOnRows
+      ? m.dashboard_total_row_measures_on_rows()
+      : rowDimensionCount > 0 && measureCount > 0
+        ? undefined
+        : isFlat
+          ? m.dashboard_total_row_needs_fields_flat()
+          : m.dashboard_total_row_needs_fields(),
+  );
+  // The totals column sums across the column dimension, so it needs a row
+  // axis: a row dimension, or the measures on rows.
+  let totalColumnUnavailable = $derived(
+    isFlat
+      ? m.dashboard_total_column_flat()
+      : colDimensionCount === 0 || measureCount === 0
+        ? m.dashboard_total_column_needs_fields()
+        : measuresOnRows || rowDimensionCount > 0
+          ? undefined
+          : m.dashboard_total_column_needs_row_axis(),
+  );
 
   // The store remembers the nested layout when going flat and restores it
   // when going back (see setPivotFlat)
   function togglePivotType(newJoinState: PivotTableMode) {
-    if (newJoinState === tableMode) return;
+    if (newJoinState === pivotState.tableMode) return;
     setTableMode(newJoinState);
   }
 
@@ -126,13 +99,15 @@
   }
 </script>
 
-<div class="flex items-center gap-x-4 select-none pointer-events-none">
+<!-- Clicks between the controls reach the table area behind, which clears the active cell. -->
+<div class="pivot-toolbar">
   <Tooltip location="bottom" alignment="start" distance={8}>
     <Button
       square
       type="secondary"
       theme
       selected={showPanels}
+      label={showPanels ? m.dashboard_hide_panels() : m.dashboard_show_panels()}
       onClick={(e) => {
         showPanels = !showPanels;
         blurCurrentTarget(e);
@@ -145,223 +120,114 @@
     </TooltipContent>
   </Tooltip>
 
-  <!-- Controls wrap to a second line rather than squeeze their labels or run off the edge. -->
   <div
-    class="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-1 whitespace-nowrap"
+    class="flex h-6 shrink-0 overflow-hidden rounded-sm border border-gray-200 bg-input"
+    role="group"
+    aria-label={m.dashboard_table_mode()}
   >
-    <div
-      class="flex h-6 shrink-0 overflow-hidden rounded-sm border border-gray-200 bg-input pointer-events-auto"
-      role="group"
-      aria-label={m.dashboard_table_mode()}
-    >
-      <Tooltip location="bottom" alignment="start" distance={8}>
-        <button
-          type="button"
-          class="pivot-mode-button"
-          class:selected={!isFlat}
-          aria-pressed={!isFlat}
-          onclick={(e) => {
-            togglePivotType("nest");
-            blurCurrentTarget(e);
-          }}
-        >
-          <Pivot size="16px" />
-          <span>{m.dashboard_pivot()}</span>
-        </button>
-        <TooltipContent slot="tooltip-content">
-          {!isFlat ? m.dashboard_currently_pivot() : m.dashboard_switch_pivot()}
-        </TooltipContent>
-      </Tooltip>
-      <Tooltip location="bottom" alignment="start" distance={8}>
-        <button
-          type="button"
-          class="pivot-mode-button border-l border-gray-200"
-          class:selected={isFlat}
-          aria-pressed={isFlat}
-          onclick={(e) => {
-            togglePivotType("flat");
-            blurCurrentTarget(e);
-          }}
-        >
-          <TableIcon size="16px" color="currentColor" />
-          <span>{m.dashboard_flat()}</span>
-        </button>
-        <TooltipContent slot="tooltip-content">
-          {isFlat ? m.dashboard_currently_flat() : m.dashboard_switch_flat()}
-        </TooltipContent>
-      </Tooltip>
-    </div>
+    <Tooltip location="bottom" alignment="start" distance={8}>
+      <button
+        type="button"
+        class={["pivot-mode-button", !isFlat && "selected"]}
+        aria-pressed={!isFlat}
+        aria-label={m.dashboard_pivot()}
+        onclick={(e) => {
+          togglePivotType("nest");
+          blurCurrentTarget(e);
+        }}
+      >
+        <Pivot size="16px" />
+        <span class="mode-label">{m.dashboard_pivot()}</span>
+      </button>
+      <TooltipContent slot="tooltip-content">
+        {!isFlat ? m.dashboard_currently_pivot() : m.dashboard_switch_pivot()}
+      </TooltipContent>
+    </Tooltip>
+    <Tooltip location="bottom" alignment="start" distance={8}>
+      <button
+        type="button"
+        class={[
+          "pivot-mode-button border-l border-gray-200",
+          isFlat && "selected",
+        ]}
+        aria-pressed={isFlat}
+        aria-label={m.dashboard_flat()}
+        onclick={(e) => {
+          togglePivotType("flat");
+          blurCurrentTarget(e);
+        }}
+      >
+        <TableIcon size="16px" color="currentColor" />
+        <span class="mode-label">{m.dashboard_flat()}</span>
+      </button>
+      <TooltipContent slot="tooltip-content">
+        {isFlat ? m.dashboard_currently_flat() : m.dashboard_switch_flat()}
+      </TooltipContent>
+    </Tooltip>
+  </div>
 
-    {#if !isFlat && measureCount > 0}
-      <div class="flex items-center gap-x-2 pointer-events-auto">
-        <span class="text-fg-secondary pl-2">{m.dashboard_measures_on()}</span>
-        <div
-          class="flex h-6 overflow-hidden rounded-sm border border-gray-200 bg-input"
-          role="group"
-          aria-label={m.dashboard_measures_on()}
-        >
-          <Tooltip location="bottom" alignment="start" distance={8}>
-            <button
-              type="button"
-              class="pivot-mode-button"
-              class:selected={!measuresOnRows}
-              aria-pressed={!measuresOnRows}
-              onclick={(e) => {
-                setMeasuresOnRows(false);
-                blurCurrentTarget(e);
-              }}
-            >
-              <Column size="16px" />
-              <span>{m.dashboard_columns()}</span>
-            </button>
-            <TooltipContent slot="tooltip-content">
-              {m.dashboard_measures_on_columns_tooltip()}
-            </TooltipContent>
-          </Tooltip>
-          <Tooltip location="bottom" alignment="start" distance={8}>
-            <button
-              type="button"
-              class="pivot-mode-button border-l border-gray-200"
-              class:selected={measuresOnRows}
-              aria-pressed={measuresOnRows}
-              onclick={(e) => {
-                setMeasuresOnRows(true);
-                blurCurrentTarget(e);
-              }}
-            >
-              <Row size="16px" />
-              <span>{m.dashboard_rows()}</span>
-            </button>
-            <TooltipContent slot="tooltip-content">
-              {m.dashboard_measures_on_rows_tooltip()}
-            </TooltipContent>
-          </Tooltip>
-        </div>
-      </div>
+  <!-- A fixed slot, so the spinner never shifts the controls. -->
+  <span class="flex size-[18px] shrink-0 items-center justify-center">
+    {#if isFetching}
+      <Spinner size="18px" status={EntityStatus.Running} />
     {/if}
+  </span>
 
-    {#if !isFlat && rowDimensionCount > 1}
+  <div class="ml-auto flex min-w-0 items-center gap-x-1 whitespace-nowrap">
+    {#if !isFlat}
       <PivotExpandLevelMenu
         rows={splitRows.dimension}
-        {expandLevel}
-        {rowLimit}
-        {sorting}
-        hasMeasures={measureCount > 0}
-        measureRows={measuresOnRows ? splitRows.measure.length : 0}
+        expandLevel={pivotState.expandLevel ?? 0}
+        expanded={pivotState.expanded}
+        nestedRowLimits={pivotState.nestedRowLimits}
+        rowLimit={pivotState.rowLimit}
         {closedByBudget}
         {setExpandLevel}
+        {setRowLimit}
       />
     {/if}
 
-    <Button
-      type="toolbar"
-      onClick={collapseAll}
-      disabled={!expandLevel && Object.keys(expanded).length === 0}
-    >
-      <Collapse size="16px" />
-      {m.dashboard_collapse_all()}
-    </Button>
+    <PivotTotalsMenu
+      showTotalsRow={pivotState.showTotalsRow}
+      showTotalsColumn={pivotState.showTotalsColumn}
+      totalsRowPosition={pivotState.totalsRowPosition ?? "top"}
+      {totalRowUnavailable}
+      {totalColumnUnavailable}
+      {setShowTotals}
+      {setTotalsRowPosition}
+    />
 
-    <Tooltip location="bottom" alignment="start" distance={8}>
-      <Button type="toolbar" onClick={fitToWidth} disabled={!canFitToWidth}>
+    <Tooltip location="bottom" alignment="end" distance={8}>
+      <Button
+        type="toolbar"
+        onClick={fitToWidth}
+        disabled={!canFitToWidth}
+        label={m.dashboard_fit_to_width()}
+      >
         <UnfoldHorizontal size="16px" />
-        {m.dashboard_fit_to_width()}
+        <span class="fit-label">{m.dashboard_fit_to_width()}</span>
       </Button>
       <TooltipContent slot="tooltip-content" maxWidth="260px">
         {m.dashboard_fit_to_width_tooltip()}
       </TooltipContent>
     </Tooltip>
 
-    {#if !isFlat}
-      <div class="flex items-center gap-x-2 pointer-events-auto">
-        <Tooltip location="bottom" alignment="start" distance={8}>
-          <span class="text-fg-secondary pl-2">{m.dashboard_row_limit()}</span>
-          <TooltipContent slot="tooltip-content">
-            {m.dashboard_row_limit_tooltip()}
-          </TooltipContent>
-        </Tooltip>
-        <Select
-          id="pivot-row-limit"
-          value={rowLimitValue}
-          options={rowLimitOptions}
-          onChange={handleRowLimitChange}
-          size="sm"
-          width={80}
-          placeholder={m.dashboard_row_limit()}
-        />
-      </div>
-    {/if}
-
-    {#if hasTimeColumns}
-      <div class="flex items-center gap-x-2 pointer-events-auto">
-        <span class="text-fg-secondary pl-2">{m.dashboard_time_columns()}</span>
-        <Select
-          id="pivot-time-column-order"
-          ariaLabel={m.dashboard_time_columns()}
-          value={timeColumnOrder}
-          options={timeColumnOrderOptions}
-          onChange={(value) =>
-            setTimeColumnOrder(value as PivotTimeColumnOrder)}
-          size="sm"
-          width={112}
-        />
-      </div>
-    {/if}
-
-    {#if canShowTotalRow || canShowTotalColumn}
-      <div class="flex items-center gap-x-3 pl-2 pointer-events-auto">
-        {#if canShowTotalRow}
-          <Checkbox
-            id="pivot-show-total-row"
-            checked={showTotalsRow}
-            onCheckedChange={(checked) => {
-              setShowTotals({
-                showTotalsColumn,
-                showTotalsRow: Boolean(checked),
-              });
-            }}
-            label={m.dashboard_total_row()}
-            labelClass="text-xs leading-snug font-normal text-fg-secondary"
-          />
-          {#if showTotalsRow}
-            <Select
-              id="pivot-totals-row-position"
-              ariaLabel={m.dashboard_totals_row_position()}
-              value={totalsRowPosition}
-              options={totalsRowPositionOptions}
-              onChange={(value) =>
-                setTotalsRowPosition(value as PivotTotalsRowPosition)}
-              size="sm"
-              width={88}
-            />
-          {/if}
-        {/if}
-        {#if canShowTotalColumn}
-          <Checkbox
-            id="pivot-show-total-column"
-            checked={showTotalsColumn}
-            onCheckedChange={(checked) => {
-              setShowTotals({
-                showTotalsColumn: Boolean(checked),
-                showTotalsRow,
-              });
-            }}
-            label={m.dashboard_total_column()}
-            labelClass="text-xs leading-snug font-normal text-fg-secondary"
-          />
-        {/if}
-      </div>
-    {/if}
-
-    <slot name="export-menu" />
-
-    {#if isFetching}
-      <Spinner size="18px" status={EntityStatus.Running} />
-    {/if}
+    {@render exportMenu?.()}
   </div>
 </div>
 
 <style lang="postcss">
+  .pivot-toolbar {
+    @apply flex w-full items-center gap-x-2 select-none pointer-events-none;
+    /* The labels give way to icons as the toolbar narrows, whatever narrows it:
+       the window, the sidebar, the panels or an embedding iframe. */
+    container: pivot-toolbar / inline-size;
+  }
+
+  .pivot-toolbar > :global(*) {
+    @apply pointer-events-auto;
+  }
+
   .pivot-mode-button {
     @apply flex h-full min-w-[64px] items-center justify-center gap-x-1.5 px-2;
     @apply text-xs font-normal text-fg-secondary hover:bg-gray-600/15;
@@ -369,5 +235,33 @@
 
   .pivot-mode-button.selected {
     @apply bg-gray-600/15;
+  }
+
+  @container pivot-toolbar (max-width: 760px) {
+    .fit-label {
+      @apply hidden;
+    }
+  }
+
+  @container pivot-toolbar (max-width: 640px) {
+    .pivot-toolbar :global(.export-label) {
+      @apply hidden;
+    }
+  }
+
+  @container pivot-toolbar (max-width: 560px) {
+    .mode-label {
+      @apply hidden;
+    }
+
+    .pivot-mode-button {
+      @apply min-w-0;
+    }
+  }
+
+  @container pivot-toolbar (max-width: 480px) {
+    .pivot-toolbar :global(.toolbar-label) {
+      @apply hidden;
+    }
   }
 </style>
