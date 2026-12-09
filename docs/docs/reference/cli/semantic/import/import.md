@@ -1,10 +1,10 @@
 ---
 note: GENERATED. DO NOT EDIT.
-title: rill import
+title: rill semantic import
 ---
-## rill import
+## rill semantic import
 
-Generate metrics views from semantic models defined in other tools (preview)
+Generate metrics views from semantic models defined in other tools
 
 ### Global flags
 
@@ -17,6 +17,6 @@ Generate metrics views from semantic models defined in other tools (preview)
 
 ### SEE ALSO
 
-* [rill](../cli.md)	 - A CLI for Rill
-* [rill import ossie](ossie.md)	 - Generate metrics views from an Apache Ossie document (preview)
+* [rill semantic](../semantic.md)	 - Import and export semantic models in other formats (preview)
+* [rill semantic import ossie](ossie.md)	 - Generate metrics views from an Apache Ossie document (preview)
 

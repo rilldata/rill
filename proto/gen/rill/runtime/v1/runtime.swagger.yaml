@@ -2213,6 +2213,65 @@ paths:
             title: Request message for RuntimeService.SendTestNotification
       tags:
         - RuntimeService
+  /v1/instances/{instanceId}/ossie/export:
+    get:
+      summary: |-
+        ExportMetricsViewsOssie exports metrics views as an Apache Ossie (Incubating) semantic model document.
+        It exports the valid spec of each metrics view with the caller's security policies applied, and never exports the policies themselves.
+      operationId: RuntimeService_ExportMetricsViewsOssie
+      responses:
+        "200":
+          description: A successful response.
+          schema:
+            $ref: '#/definitions/v1ExportMetricsViewsOssieResponse'
+        default:
+          description: An unexpected error response.
+          schema:
+            $ref: '#/definitions/rpcStatus'
+      parameters:
+        - name: instanceId
+          in: path
+          required: true
+          type: string
+        - name: metricsViews
+          description: |-
+            Names of the metrics views to export, each as one dataset of the document.
+            When empty, every valid metrics view the caller can access is exported.
+          in: query
+          required: false
+          type: array
+          items:
+            type: string
+          collectionFormat: multi
+        - name: ossieVersion
+          description: 'Ossie version of the document: "0.3.0.dev0" (the default) or "0.1.1".'
+          in: query
+          required: false
+          type: string
+        - name: modelName
+          description: |-
+            Name of the semantic model.
+            Defaults to the metrics view's name when metrics_views names one metrics view, and to the project's name otherwise.
+          in: query
+          required: false
+          type: string
+        - name: format
+          description: Encoding of the document. Defaults to YAML.
+          in: query
+          required: false
+          type: string
+          enum:
+            - FORMAT_UNSPECIFIED
+            - FORMAT_YAML
+            - FORMAT_JSON
+          default: FORMAT_UNSPECIFIED
+        - name: strict
+          description: If true, warnings are reported as errors, including settings that only a Rill extension can carry.
+          in: query
+          required: false
+          type: boolean
+      tags:
+        - RuntimeService
   /v1/instances/{instanceId}/queries/canvases/{canvas}/resolve:
     post:
       summary: ResolveCanvas is a convenience API that returns a canvas and all its referenced components and metrics views.
@@ -4376,6 +4435,32 @@ definitions:
       - TYPE_INFORMATIONAL
     default: TYPE_UNSPECIFIED
     title: Type of the property
+  ExportMetricsViewsOssieRequestFormat:
+    type: string
+    enum:
+      - FORMAT_UNSPECIFIED
+      - FORMAT_YAML
+      - FORMAT_JSON
+    default: FORMAT_UNSPECIFIED
+    description: Encoding of the document.
+  ExportMetricsViewsOssieResponseIssue:
+    type: object
+    properties:
+      code:
+        type: string
+        description: |-
+          Stable code of the finding, such as "NOT_PORTABLE".
+          Codes are an open set: new ones may be added.
+      severity:
+        $ref: '#/definitions/IssueSeverity'
+      path:
+        type: string
+        description: Location of the element in the document, such as "datasets[orders].metrics[revenue]".
+      action:
+        $ref: '#/definitions/IssueAction'
+      message:
+        type: string
+    description: One finding about one element of the document.
   GitDiffResponseGitFileChange:
     type: object
     properties:
@@ -4395,6 +4480,24 @@ definitions:
       - GIT_FILE_STATUS_DELETED
       - GIT_FILE_STATUS_RENAMED
     default: GIT_FILE_STATUS_UNSPECIFIED
+  IssueAction:
+    type: string
+    enum:
+      - ACTION_UNSPECIFIED
+      - ACTION_KEPT
+      - ACTION_APPROXIMATED
+      - ACTION_LOST
+      - ACTION_REFUSED
+    default: ACTION_UNSPECIFIED
+    description: What happened to the element.
+  IssueSeverity:
+    type: string
+    enum:
+      - SEVERITY_UNSPECIFIED
+      - SEVERITY_INFO
+      - SEVERITY_WARNING
+      - SEVERITY_ERROR
+    default: SEVERITY_UNSPECIFIED
   MetricsViewFilterCond:
     type: object
     properties:
@@ -6567,6 +6670,21 @@ definitions:
       - EXPORT_FORMAT_PARQUET
       - EXPORT_FORMAT_PDF
     default: EXPORT_FORMAT_UNSPECIFIED
+  v1ExportMetricsViewsOssieResponse:
+    type: object
+    properties:
+      document:
+        type: string
+        description: The Ossie document, encoded as requested.
+      issues:
+        type: array
+        items:
+          type: object
+          $ref: '#/definitions/ExportMetricsViewsOssieResponseIssue'
+        description: |-
+          What happened to each element of the exported metrics views, sorted by path.
+          The export is incomplete or not portable when an issue has severity SEVERITY_ERROR.
+    title: Response message for RuntimeService.ExportMetricsViewsOssie
   v1ExportReportResponse:
     type: object
     properties:

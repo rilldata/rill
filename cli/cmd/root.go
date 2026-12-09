@@ -15,13 +15,13 @@ import (
 	"github.com/rilldata/rill/cli/cmd/devtool"
 	"github.com/rilldata/rill/cli/cmd/docs"
 	"github.com/rilldata/rill/cli/cmd/env"
-	"github.com/rilldata/rill/cli/cmd/importcmd"
 	"github.com/rilldata/rill/cli/cmd/initialize"
 	"github.com/rilldata/rill/cli/cmd/org"
 	"github.com/rilldata/rill/cli/cmd/project"
 	"github.com/rilldata/rill/cli/cmd/publicurl"
 	"github.com/rilldata/rill/cli/cmd/query"
 	"github.com/rilldata/rill/cli/cmd/runtime"
+	"github.com/rilldata/rill/cli/cmd/semantic"
 	"github.com/rilldata/rill/cli/cmd/service"
 	"github.com/rilldata/rill/cli/cmd/start"
 	"github.com/rilldata/rill/cli/cmd/sudo"
@@ -146,7 +146,7 @@ func RootCmd(ch *cmdutil.Helper) *cobra.Command {
 		project.ProjectCmd(ch),
 		chat.ChatCmd(ch),
 		query.QueryCmd(ch),
-		importcmd.ImportCmd(ch),
+		semantic.SemanticCmd(ch),
 		publicurl.PublicURLCmd(ch),
 		env.EnvCmd(ch),
 	)
