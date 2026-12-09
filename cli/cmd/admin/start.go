@@ -112,7 +112,12 @@ type Config struct {
 	StripeAPIKey               string        `split_words:"true"`
 	StripeWebhookSecret        string        `split_words:"true"`
 	PylonIdentitySecret        string        `split_words:"true"`
-	AllowMockBilling           bool          `default:"false" split_words:"true"` // set to allow sending mock usage for billing, should be false in prod env
+	// SlackClientID, SlackClientSecret and SlackSigningSecret are the credentials of the Rill app for Slack (see admin/slackbot).
+	// The app's endpoints are only served if all three are set.
+	SlackClientID      string `split_words:"true"`
+	SlackClientSecret  string `split_words:"true"`
+	SlackSigningSecret string `split_words:"true"`
+	AllowMockBilling   bool   `default:"false" split_words:"true"` // set to allow sending mock usage for billing, should be false in prod env
 }
 
 // StartCmd starts an admin server. It only allows configuration using environment variables.
@@ -336,6 +341,11 @@ func StartCmd(ch *cmdutil.Helper) *cobra.Command {
 				ScaleDownConstraint:        conf.ScaleDownConstraint,
 				AllowMockBilling:           conf.AllowMockBilling,
 				StoppedDeploymentRetention: conf.StoppedDeploymentRetention,
+				SlackApp: admin.SlackAppOptions{
+					ClientID:      conf.SlackClientID,
+					ClientSecret:  conf.SlackClientSecret,
+					SigningSecret: conf.SlackSigningSecret,
+				},
 			}
 			adm, err := admin.New(cmd.Context(), admOpts, logger, issuer, emailClient, gh, aiService, assetsBucket, biller, p)
 			if err != nil {

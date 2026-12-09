@@ -863,6 +863,25 @@ service AdminService {
     option (google.api.http) = {get: "/v1/orgs/{org}/whitelisted"};
   }
 
+  // GetSlackIntegration returns the status of the Rill app for Slack in an organization.
+  rpc GetSlackIntegration(GetSlackIntegrationRequest) returns (GetSlackIntegrationResponse) {
+    option (google.api.http) = {get: "/v1/orgs/{org}/slack"};
+  }
+
+  // UpdateSlackIntegration pauses or resumes the Rill app for Slack in an organization.
+  rpc UpdateSlackIntegration(UpdateSlackIntegrationRequest) returns (UpdateSlackIntegrationResponse) {
+    option (google.api.http) = {
+      patch: "/v1/orgs/{org}/slack",
+      body: "*"
+    };
+  }
+
+  // DeleteSlackIntegration uninstalls the Rill app from an organization's Slack workspace.
+  // It deletes the stored credentials, the users' connections and the conversation mappings.
+  rpc DeleteSlackIntegration(DeleteSlackIntegrationRequest) returns (DeleteSlackIntegrationResponse) {
+    option (google.api.http) = {delete: "/v1/orgs/{org}/slack"};
+  }
+
   // GetUsersByEmail returns users by email
   rpc SearchUsers(SearchUsersRequest) returns (SearchUsersResponse) {
     option (google.api.http) = {get: "/v1/users/search"};
@@ -3146,6 +3165,36 @@ message ListWhitelistedDomainsResponse {
   repeated WhitelistedDomain domains = 1;
 }
 
+message GetSlackIntegrationRequest {
+  string org = 1 [(validate.rules).string.min_len = 1];
+}
+
+message GetSlackIntegrationResponse {
+  // Whether the Rill app for Slack is configured on this Rill Cloud. If false, it can't be installed.
+  bool available = 1;
+  // URL that installs the Rill app into a Slack workspace for the organization.
+  // It must be opened in the browser of an org admin, since it relies on the admin's session.
+  string install_url = 2;
+  // The Slack workspace the app is installed in, if any.
+  SlackInstallation installation = 3;
+}
+
+message UpdateSlackIntegrationRequest {
+  string org = 1 [(validate.rules).string.min_len = 1];
+  // Whether the app answers in the workspace. A paused app only replies that it is paused.
+  optional bool enabled = 2;
+}
+
+message UpdateSlackIntegrationResponse {
+  SlackInstallation installation = 1;
+}
+
+message DeleteSlackIntegrationRequest {
+  string org = 1 [(validate.rules).string.min_len = 1];
+}
+
+message DeleteSlackIntegrationResponse {}
+
 message CreateProjectWhitelistedDomainRequest {
   string org = 1 [(validate.rules).string.min_len = 1];
   string project = 2 [(validate.rules).string.min_len = 1];
@@ -3939,6 +3988,28 @@ message ProjectInvite {
 message WhitelistedDomain {
   string domain = 1;
   string role = 2;
+}
+
+// SlackInstallation is the Rill app for Slack installed in a Slack workspace for an organization.
+message SlackInstallation {
+  // Slack's ID of the workspace.
+  string team_id = 1;
+  // Name of the workspace.
+  string team_name = 2;
+  // URL of the workspace, e.g. "https://example.slack.com/".
+  string team_url = 3;
+  // Email of the Rill user who installed the app, if they still exist.
+  string installed_by_user_email = 4;
+  // Permissions (OAuth scopes) the workspace granted the app.
+  repeated string scopes = 5;
+  // Permissions the app needs but the workspace didn't grant. If not empty, an org admin should reinstall the app.
+  repeated string missing_scopes = 6;
+  // Whether the app answers in the workspace. A paused app only replies that it is paused.
+  bool enabled = 7;
+  // Number of Slack users who connected their Rill account.
+  uint32 connected_users = 8;
+  google.protobuf.Timestamp created_on = 9;
+  google.protobuf.Timestamp updated_on = 10;
 }
 
 message Bookmark {
