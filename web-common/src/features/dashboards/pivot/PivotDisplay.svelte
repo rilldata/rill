@@ -212,6 +212,10 @@
           metricsExplorerStore.setPivotRows($exploreName, rows)}
         setColumns={(columns) =>
           metricsExplorerStore.setPivotColumns($exploreName, columns)}
+        setMeasuresOnRows={(onRows) =>
+          metricsExplorerStore.setPivotMeasuresOnRows($exploreName, onRows)}
+        setTimeColumnOrder={(order) =>
+          metricsExplorerStore.setPivotTimeColumnOrder($exploreName, order)}
         setMeasureFormatting={(measureName, fmt) =>
           metricsExplorerStore.setPivotMeasureFormatting(
             $exploreName,
@@ -253,9 +257,8 @@
             $exploreName,
             totals.showTotalsColumn,
             totals.showTotalsRow,
+            totals.totalsRowPosition,
           )}
-        setTimeColumnOrder={(order) =>
-          metricsExplorerStore.setPivotTimeColumnOrder($exploreName, order)}
         setTotalsRowPosition={(position) =>
           metricsExplorerStore.setPivotTotalsRowPosition(
             $exploreName,
@@ -264,16 +267,12 @@
         setExpandLevel={(level) =>
           metricsExplorerStore.setPivotExpandLevel($exploreName, level)}
         {closedByBudget}
-        setMeasuresOnRows={(onRows) =>
-          metricsExplorerStore.setPivotMeasuresOnRows($exploreName, onRows)}
-        collapseAll={() =>
-          metricsExplorerStore.setPivotExpandLevel($exploreName, 0)}
         fitToWidth={() => pivotTable?.fitColumnsToWidth()}
         canFitToWidth={assembled && !!pivotTable}
         {isFetching}
         bind:showPanels
       >
-        <svelte:fragment slot="export-menu">
+        {#snippet exportMenu()}
           {#if $exports}
             <ExportMenu
               label={m.dashboard_export_pivot_data()}
@@ -284,7 +283,7 @@
               exploreName={$exploreName}
             />
           {/if}
-        </svelte:fragment>
+        {/snippet}
       </PivotToolbar>
 
       {#if $pivotDataStore?.error?.length}
