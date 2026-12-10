@@ -823,23 +823,22 @@ func (s *Server) yamlForManagedAlert(opts *adminv1.AlertOptions, ownerUserID, em
 	}
 	res.Intervals.Duration = opts.IntervalDuration
 	if opts.Resolver == resolverResourceStatus {
-		res.Data = map[string]any{opts.Resolver: opts.ResolverProperties.AsMap()}
-	} else if opts.Resolver != "" {
-		props, err := managedResolverProperties(opts.Resolver, opts.ResolverProperties)
-		if err != nil {
-			return nil, err
-		}
-		res.Data = map[string]any{opts.Resolver: props}
-	}
-	if opts.Resolver == resolverResourceStatus {
 		// Resource status alerts are owned by the project and only run on their refresh schedule.
 		// They must not ref the watched resources since errors in refs fail the alert's execution instead of triggering it.
 		if res.Refresh.Cron == "" {
 			res.Refresh.Cron = resourceStatusDefaultCron
 		}
+		res.Data = map[string]any{opts.Resolver: opts.ResolverProperties.AsMap()}
 		res.OnRecover = true
 		res.Annotations.AdminSystem = true
 	} else {
+		if opts.Resolver != "" {
+			props, err := managedResolverProperties(opts.Resolver, opts.ResolverProperties)
+			if err != nil {
+				return nil, err
+			}
+			res.Data = map[string]any{opts.Resolver: props}
+		}
 		// Trigger the alert when the metrics view refreshes.
 		res.Refs = []string{fmt.Sprintf("MetricsView/%s", opts.MetricsViewName)}
 		res.Watermark = "inherit"
