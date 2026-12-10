@@ -1293,7 +1293,7 @@ bar_chart:
     type: quantitative
 ```
 
-Labels are only drawn where they fit, so a dense chart labels some of its values: the largest for categories, the most recent for time series. Donut charts use `labels: { show: true, format: percent }` instead.
+Labels are only drawn where they fit, so a dense chart labels only some of its values. Donut charts use `labels: { show: true, format: percent }` instead.
 
 ### Color Configuration
 

@@ -343,7 +343,7 @@ Labels use the measure's own format (`format_preset` or `format_d3`), the same a
 | `combo_chart` | Value of each measure | Above the bars and next to the line's points |
 | `heatmap` | Cell value | Inside each cell |
 
-A label is only drawn where it fits. Labels do not cover each other or a line, a label above a bar does not cover another bar, and a label inside a segment or band needs it to be large enough to hold the text. On a dense chart some values therefore have no label: categories keep the labels of their largest values, and time series keep the most recent ones. Every value is still available in the tooltip.
+A label is only drawn where it fits. Labels do not cover each other or a line, a label above a bar does not cover another bar, and a label inside a segment or band needs it to be large enough to hold the text. On dense charts, some values therefore have no label. Every value is still available in the tooltip.
 
 On a combo chart the line runs across the bars, so its labels are outlined to stay readable on top of them. When a comparison period is shown, only the current period is labeled.
 
