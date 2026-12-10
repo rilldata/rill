@@ -105,42 +105,76 @@ interface LabelOptions {
 }
 
 /**
- * Labels at the end of each bar: above a vertical bar, to the right of a horizontal one.
- * A horizontal bar that reaches too close to the plot's edge has its label inside its end.
+ * Labels at the value end of each bar: above a vertical bar and to the right of a horizontal
+ * one, or below and to the left when the value is negative.
+ * A bar that reaches too close to the plot's edge on that side has its label inside its end.
+ *
+ * `value` is the Vega expression for the bar's value. The transform takes one list of
+ * anchors for all the items of a layer, so the two signs are labeled by a layer each.
  */
 export function barEndLabels(
-  opts: LabelOptions & { horizontal: boolean; temporal: boolean },
-): DataLabelLayer {
-  const { mark, text, test, avoidMarks, horizontal, temporal } = opts;
-  if (horizontal) {
-    return {
-      mark,
-      text,
-      test,
-      avoidMarks,
-      anchor: ["right", "right"],
-      offset: [4, -4],
-      insideColor: {
-        contrast: "fill",
-        dark: LABEL_ON_LIGHT,
-        light: LABEL_ON_DARK,
-      },
-      priority: { field: "width", order: "descending" },
-    };
-  }
-  return {
+  opts: LabelOptions & {
+    value: string;
+    horizontal: boolean;
+    temporal: boolean;
+  },
+): DataLabelLayer[] {
+  const { mark, text, test, avoidMarks, value, horizontal, temporal } = opts;
+  const isNegative = `${value} < 0`;
+  const forSign = (sign: string) => (test ? `(${test}) && (${sign})` : sign);
+  const positive = {
     mark,
     text,
-    test,
     avoidMarks,
-    anchor: ["top"],
-    offset: [2],
-    headroom: LABEL_HEADROOM_PX,
-    // Most recent first on a time axis, tallest first otherwise.
-    priority: temporal
-      ? { field: "x", order: "descending" }
-      : { field: "height", order: "descending" },
+    test: forSign(`!(${isNegative})`),
   };
+  const negative = { mark, text, avoidMarks, test: forSign(isNegative) };
+  const insideColor: DataLabelLayer["insideColor"] = {
+    contrast: "fill",
+    dark: LABEL_ON_LIGHT,
+    light: LABEL_ON_DARK,
+  };
+
+  if (horizontal) {
+    const priority = { field: "width", order: "descending" } as const;
+    return [
+      {
+        ...positive,
+        anchor: ["right", "right"],
+        offset: [4, -4],
+        insideColor,
+        priority,
+      },
+      {
+        ...negative,
+        anchor: ["left", "left"],
+        offset: [4, -4],
+        insideColor,
+        priority,
+      },
+    ];
+  }
+  // Most recent first on a time axis, tallest first otherwise.
+  const priority = temporal
+    ? ({ field: "x", order: "descending" } as const)
+    : ({ field: "height", order: "descending" } as const);
+  return [
+    {
+      ...positive,
+      anchor: ["top"],
+      offset: [2],
+      headroom: LABEL_HEADROOM_PX,
+      priority,
+    },
+    // No room is kept below the plot's lowest bar, so its label may go inside the bar.
+    {
+      ...negative,
+      anchor: ["bottom", "bottom"],
+      offset: [2, -2],
+      insideColor,
+      priority,
+    },
+  ];
 }
 
 /** Labels centered inside each bar segment, where the text fits in it. */

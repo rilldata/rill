@@ -335,7 +335,7 @@ Labels use the measure's own format (`format_preset` or `format_d3`), the same a
 
 | Chart | Label | Placement |
 | --- | --- | --- |
-| `bar_chart` | Measure value | Above each bar. On a horizontal bar chart, to the right of each bar, or inside its end when the bar reaches the edge of the chart |
+| `bar_chart` | Measure value | Above each bar, or below it for a negative value. On a horizontal bar chart, to the right of each bar, or to its left for a negative value. A bar that reaches the edge of the chart has its label inside its end |
 | `stacked_bar` | Segment value | Inside each segment |
 | `stacked_bar_normalized` | Segment share, such as `42%` | Inside each segment |
 | `line_chart` | Point value | Next to each point, in the line's color when the chart has several lines |

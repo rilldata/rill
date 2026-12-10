@@ -484,9 +484,10 @@ export function generateVLMultiMetricChartSpec(
       ];
       if (showDataLabels) {
         dataLabels.push(
-          barEndLabels({
+          ...barEndLabels({
             mark: barMark,
             text: labelText(`sum_${valueField}`),
+            value: rowValue(`sum_${valueField}`),
             // The bars are grouped by the raw measure name, which carries the
             // previous-period suffix; the period field does not survive the aggregate.
             test: hasComparison

@@ -299,18 +299,21 @@ export function generateVLComboChartSpec(
         temporal: config.x?.type === "temporal",
       };
       dataLabels.push(
-        current.isBar
+        ...(current.isBar
           ? barEndLabels({
               ...label,
               mark: current.marks[0],
+              value: rowValue(valueField),
               horizontal: false,
             })
-          : linePointLabels({
-              ...label,
-              mark: compiledMarkName(current.pointsName),
-              seriesColored: true,
-              halo: chartBackground(data.isDarkMode),
-            }),
+          : [
+              linePointLabels({
+                ...label,
+                mark: compiledMarkName(current.pointsName),
+                seriesColored: true,
+                halo: chartBackground(data.isDarkMode),
+              }),
+            ]),
       );
     }
   } else {

@@ -157,14 +157,16 @@ export function generateVLStackedBarChartSpec(
     text: formatMeasure(labeledField, rowValue(labeledField)),
     test: hasComparison ? isCurrentPeriod(labeledField) : undefined,
   };
-  return withDataLabels(oriented, [
+  return withDataLabels(
+    oriented,
     // Without a color field every bar is a single segment, labeled like a plain bar.
     colorField
-      ? barSegmentLabels(label)
+      ? [barSegmentLabels(label)]
       : barEndLabels({
           ...label,
+          value: rowValue(labeledField),
           horizontal,
           temporal: config.x?.type === "temporal",
         }),
-  ]);
+  );
 }

@@ -206,6 +206,36 @@ describe("bar chart data labels", () => {
     expect(short.fill).not.toBe(long.fill);
   });
 
+  it("labels a negative bar at its value end", async () => {
+    const mixed = [
+      rows[0],
+      { post_title: "B", post_count: -300 },
+      { post_title: "C", post_count: -600 },
+    ];
+    const labelsOf = async (spec: CartesianChartSpec) => {
+      const labels = await renderDataLabels(
+        generateVLBarChartSpec(spec, dataFor(mixed)),
+        mixed,
+        formatters,
+      );
+      expect(texts(labels)).toEqual(["-300p", "-600p", "1200p"]);
+      return Object.fromEntries(labels.map((label) => [label.text, label]));
+    };
+
+    // Below the bar, which hangs from the zero line; a positive bar's label stays above it.
+    const vertical = await labelsOf(bar);
+    expect(vertical["-300p"].baseline).toBe("top");
+    expect(vertical["-300p"].y).toBeGreaterThan(vertical["1200p"].y);
+
+    // Left of a horizontal bar, which runs left from the zero line.
+    const horizontal = await labelsOf(horizontalBar);
+    expect(horizontal["-300p"].align).toBe("right");
+    expect(horizontal["-300p"].x).toBeLessThan(horizontal["1200p"].x);
+    // The longest negative bar ends at the plot's edge, so its label moves inside its end.
+    expect(horizontal["-600p"].align).toBe("left");
+    expect(horizontal["-600p"].x).toBeLessThan(horizontal["-300p"].x);
+  });
+
   it("leaves a missing value unlabeled", async () => {
     const withNull = [rows[0], { post_title: "B", post_count: null }];
     const labels = await renderDataLabels(

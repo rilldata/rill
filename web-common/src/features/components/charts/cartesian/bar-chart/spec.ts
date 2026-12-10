@@ -173,13 +173,15 @@ export function generateVLBarChartSpec(
   const oriented = horizontal ? transposeCartesianSpec(result) : result;
   if (!labeledField) return oriented;
 
-  return withDataLabels(oriented, [
+  return withDataLabels(
+    oriented,
     barEndLabels({
       mark: compiledMarkName(BAR_LABEL_LAYER),
       text: formatMeasure(labeledField, rowValue(labeledField)),
+      value: rowValue(labeledField),
       test: hasComparison ? isCurrentPeriod(labeledField) : undefined,
       horizontal,
       temporal: config.x?.type === "temporal",
     }),
-  ]);
+  );
 }
