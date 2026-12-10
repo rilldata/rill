@@ -372,26 +372,31 @@ const embedTokenAudience = "rill:admin:embed" // nolint:gosec // It's not a cred
 // It doesn't carry the embed user's email or attributes; resources owned by the embed user read them from the database.EmbedUser instead.
 type EmbedToken struct {
 	jwt.RegisteredClaims
-	ProjectID   string                  `json:"project_id"`
-	EmbedUserID string                  `json:"embed_user_id"`       // ID of the database.EmbedUser; also the token's subject
-	Resources   []database.ResourceName `json:"resources,omitempty"` // If non-empty, limits reports and alerts created with the token to these resources
+	ProjectID   string `json:"project_id"`
+	EmbedUserID string `json:"embed_user_id"` // ID of the database.EmbedUser; also the token's subject
+	// CreatedOn of the database.EmbedUser in Unix microseconds.
+	// The embed user's ID is derived from the external user ID, so this ties the token to one creation of the user,
+	// and stops it from working for the same user after they are deleted and created again.
+	EmbedUserCreatedOn int64                   `json:"embed_user_created_on,omitempty"`
+	Resources          []database.ResourceName `json:"resources,omitempty"` // If non-empty, limits reports and alerts created with the token to these resources
 }
 
 // IssueEmbedToken issues an embed token for an embed user in a project.
 // If resources is non-empty, reports created with the token are limited to those resources.
-func (s *Service) IssueEmbedToken(projectID, embedUserID string, resources []database.ResourceName, ttl time.Duration) (string, error) {
+func (s *Service) IssueEmbedToken(projectID string, embedUser *database.EmbedUser, resources []database.ResourceName, ttl time.Duration) (string, error) {
 	now := time.Now()
 	return s.issuer.SignClaims(&EmbedToken{
 		RegisteredClaims: jwt.RegisteredClaims{
-			Subject:   embedUserID,
+			Subject:   embedUser.ID,
 			Audience:  jwt.ClaimStrings{embedTokenAudience},
 			IssuedAt:  jwt.NewNumericDate(now),
 			NotBefore: jwt.NewNumericDate(now),
 			ExpiresAt: jwt.NewNumericDate(now.Add(ttl)),
 		},
-		ProjectID:   projectID,
-		EmbedUserID: embedUserID,
-		Resources:   resources,
+		ProjectID:          projectID,
+		EmbedUserID:        embedUser.ID,
+		EmbedUserCreatedOn: embedUser.CreatedOn.UnixMicro(),
+		Resources:          resources,
 	})
 }
 

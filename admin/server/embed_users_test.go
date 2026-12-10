@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/rilldata/rill/admin/client"
 	"github.com/rilldata/rill/admin/database"
@@ -176,7 +177,7 @@ func TestEmbedUsers(t *testing.T) {
 
 		// The fixture doesn't run river workers, so run the enqueued job's worker directly.
 		err = river.NewDeleteEmbedUserWorker(adm.Admin).Work(t.Context(), &riverqueue.Job[river.DeleteEmbedUserArgs]{
-			Args: river.DeleteEmbedUserArgs{EmbedUserID: aliceID},
+			Args: river.DeleteEmbedUserArgs{EmbedUserID: aliceID, DeletedOn: time.Now()},
 		})
 		require.NoError(t, err)
 
@@ -192,12 +193,18 @@ func TestEmbedUsers(t *testing.T) {
 		require.ErrorIs(t, err, database.ErrNotFound)
 
 		// The next iframe recreates the user without their old resources.
-		_ = embedClient(t, "tenant1:alice", "alice@example.com")
+		newAlice := embedClient(t, "tenant1:alice", "alice@example.com")
 		users, err = list(t, ownerClient, "%alice%", "", 0)
 		require.NoError(t, err)
 		require.Len(t, users.Users, 1)
 		require.False(t, users.Users[0].Deleting)
 		require.Zero(t, users.Users[0].CanvasesCount)
 		require.Zero(t, users.Users[0].BookmarksCount)
+
+		// Only the recreated user's token works, even though the user has the same ID.
+		_, err = alice.CreateBookmark(t.Context(), &adminv1.CreateBookmarkRequest{DisplayName: "Stale", ResourceKind: runtime.ResourceKindExplore, ResourceName: "dash"})
+		require.Equal(t, codes.Unauthenticated, status.Code(err))
+		_, err = newAlice.CreateBookmark(t.Context(), &adminv1.CreateBookmarkRequest{DisplayName: "Fresh", ResourceKind: runtime.ResourceKindExplore, ResourceName: "dash"})
+		require.NoError(t, err)
 	})
 }

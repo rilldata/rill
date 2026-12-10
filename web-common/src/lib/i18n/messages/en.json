@@ -1555,6 +1555,7 @@
   "embed_users_delete_started": "Deleting {user}. Their resources are removed in the background.",
   "embed_users_delete_error": "Failed to delete the embed user",
   "embed_users_retry_delete": "Retry deletion",
+  "embed_users_open_actions": "Open actions for {user}",
   "embed_users_bookmarks": "Bookmarks",
   "env_add_title": "Add environment variables",
   "env_add_variable_button": "Add variable",

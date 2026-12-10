@@ -232,14 +232,18 @@ func (a *Authenticator) parseClaimsFromToken(ctx context.Context, token string) 
 		if err != nil {
 			return nil, err
 		}
-		// Embed tokens are stateless, so check that the embed user still exists and isn't being deleted.
+		// Embed tokens are stateless, so check that the embed user still exists, isn't being deleted, and wasn't recreated since the token was issued.
 		// This stops a deleted user from creating new resources with a token issued before the deletion.
-		_, err = a.admin.DB.FindEmbedUser(ctx, embedToken.EmbedUserID)
+		embedUser, err := a.admin.DB.FindEmbedUser(ctx, embedToken.EmbedUserID)
 		if err != nil {
 			if errors.Is(err, database.ErrNotFound) {
 				return nil, errors.New("embed user not found")
 			}
 			return nil, err
+		}
+		// Tokens issued before the creation time was added to them don't have it; they are accepted until they expire.
+		if embedToken.EmbedUserCreatedOn != 0 && embedToken.EmbedUserCreatedOn != embedUser.CreatedOn.UnixMicro() {
+			return nil, errors.New("embed user not found")
 		}
 		return WithClaims(ctx, &embedClaims{token: embedToken, admin: a.admin}), nil
 	}

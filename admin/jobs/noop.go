@@ -88,7 +88,7 @@ func (n *noop) DeleteOrg(ctx context.Context, orgID string) (*InsertResult, erro
 	return nil, nil
 }
 
-func (n *noop) DeleteEmbedUser(ctx context.Context, embedUserID string) (*InsertResult, error) {
+func (n *noop) DeleteEmbedUser(ctx context.Context, embedUserID string, deletedOn time.Time) (*InsertResult, error) {
 	return nil, nil
 }
 

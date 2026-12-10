@@ -92,6 +92,7 @@
       enableSorting: false,
       cell: ({ row }) =>
         renderComponent(EmbedUserActionsCell, {
+          externalUserId: row.original.externalUserId ?? "",
           deleting: !!row.original.deleting,
           onDelete: () => onDelete(row.original),
           onRetryDelete: () => onRetryDelete(row.original),

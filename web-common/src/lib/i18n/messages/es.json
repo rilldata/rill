@@ -1564,6 +1564,7 @@
   "embed_users_delete_started": "Eliminando a {user}. Sus recursos se eliminan en segundo plano.",
   "embed_users_delete_error": "No se pudo eliminar el usuario incrustado",
   "embed_users_retry_delete": "Reintentar eliminación",
+  "embed_users_open_actions": "Abrir acciones de {user}",
   "embed_users_bookmarks": "Marcadores",
   "env_add_title": "Agregar variables de entorno",
   "env_add_variable_button": "Agregar variable",

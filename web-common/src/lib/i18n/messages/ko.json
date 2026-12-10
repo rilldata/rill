@@ -1555,6 +1555,7 @@
   "embed_users_delete_started": "{user}을(를) 삭제하는 중입니다. 리소스는 백그라운드에서 삭제됩니다.",
   "embed_users_delete_error": "임베드 사용자를 삭제하지 못했습니다",
   "embed_users_retry_delete": "삭제 다시 시도",
+  "embed_users_open_actions": "{user} 작업 열기",
   "embed_users_bookmarks": "북마크",
   "env_add_title": "환경 변수 추가",
   "env_add_variable_button": "변수 추가",

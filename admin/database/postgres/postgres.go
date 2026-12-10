@@ -3244,9 +3244,9 @@ func (c *connection) LockEmbedUser(ctx context.Context, id string) error {
 	return nil
 }
 
-func (c *connection) UpsertEmbedUser(ctx context.Context, opts *database.UpsertEmbedUserOptions) (bool, error) {
+func (c *connection) UpsertEmbedUser(ctx context.Context, opts *database.UpsertEmbedUserOptions) (*database.EmbedUser, error) {
 	if err := database.Validate(opts); err != nil {
-		return false, err
+		return nil, err
 	}
 
 	// Store NULL for empty attributes, so an empty map and NULL don't count as a change.
@@ -3254,7 +3254,7 @@ func (c *connection) UpsertEmbedUser(ctx context.Context, opts *database.UpsertE
 	if len(opts.Attributes) > 0 {
 		data, err := json.Marshal(opts.Attributes)
 		if err != nil {
-			return false, fmt.Errorf("failed to serialize embed user attributes: %w", err)
+			return nil, fmt.Errorf("failed to serialize embed user attributes: %w", err)
 		}
 		str := string(data)
 		attrs = &str
@@ -3262,19 +3262,17 @@ func (c *connection) UpsertEmbedUser(ctx context.Context, opts *database.UpsertE
 
 	// We don't use INSERT ... ON CONFLICT DO UPDATE ... WHERE, since it locks the existing row even when the WHERE clause is false.
 	// Instead, we update the row if it exists and changed, and otherwise insert it if it doesn't exist.
-	res, err := c.getDB(ctx).ExecContext(ctx, `
+	res := &embedUserDTO{}
+	err := c.getDB(ctx).QueryRowxContext(ctx, `
 		UPDATE embed_users SET email=$2, attributes=$3::JSONB, last_seen_on=now(), updated_on=now()
 		WHERE id=$1 AND deleted_on IS NULL AND (email IS DISTINCT FROM $2 OR attributes IS DISTINCT FROM $3::JSONB OR last_seen_on < now() - INTERVAL '1 day')
-	`, opts.ID, opts.Email, attrs)
-	if err != nil {
-		return false, parseErr("embed user", err)
+		RETURNING *
+	`, opts.ID, opts.Email, attrs).StructScan(res)
+	if err == nil {
+		return res.embedUserFromDTO()
 	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return false, err
-	}
-	if n > 0 {
-		return false, nil
+	if !errors.Is(err, sql.ErrNoRows) {
+		return nil, parseErr("embed user", err)
 	}
 
 	// The insert names no conflict target, so it does nothing on a conflict with any unique index.
@@ -3283,25 +3281,34 @@ func (c *connection) UpsertEmbedUser(ctx context.Context, opts *database.UpsertE
 	// If those calls carry different identities, the first insert wins and the others are dropped, as if they ran just before it.
 	// So the row still has the identity of one of the concurrent iframes, until the user's next iframe updates it.
 	// It also does nothing for a user that is being deleted, which the update above skipped.
-	// The SELECT reports that case in the same round trip; it uses the snapshot from before the insert, so it never sees the inserted row.
-	var deleting bool
+	// The SELECT returns the existing row in the same round trip; it uses the snapshot from before the insert, so it never sees the inserted row.
 	err = c.getDB(ctx).QueryRowxContext(ctx, `
 		WITH ins AS (
 			INSERT INTO embed_users (id, project_id, external_user_id, email, attributes)
 			VALUES ($1, $2, $3, $4, $5::JSONB)
 			ON CONFLICT DO NOTHING
+			RETURNING *
 		)
-		SELECT EXISTS (SELECT 1 FROM embed_users WHERE id=$1 AND deleted_on IS NOT NULL)
-	`, opts.ID, opts.ProjectID, opts.ExternalUserID, opts.Email, attrs).Scan(&deleting)
-	if err != nil {
-		return false, parseErr("embed user", err)
+		SELECT * FROM ins UNION ALL SELECT * FROM embed_users WHERE id=$1
+	`, opts.ID, opts.ProjectID, opts.ExternalUserID, opts.Email, attrs).StructScan(res)
+	if err == nil {
+		return res.embedUserFromDTO()
 	}
-	return deleting, nil
+	if !errors.Is(err, sql.ErrNoRows) {
+		return nil, parseErr("embed user", err)
+	}
+
+	// Neither statement saw the row, so a concurrent call inserted it after the snapshot was taken; it's visible to a new statement.
+	return c.FindEmbedUserIncludingDeleted(ctx, opts.ID)
 }
 
-func (c *connection) UpdateEmbedUserDeleted(ctx context.Context, id string) error {
-	res, err := c.getDB(ctx).ExecContext(ctx, "UPDATE embed_users SET deleted_on=COALESCE(deleted_on, now()) WHERE id=$1", id)
-	return checkUpdateRow("embed user", res, err)
+func (c *connection) UpdateEmbedUserDeleted(ctx context.Context, id string) (time.Time, error) {
+	var deletedOn time.Time
+	err := c.getDB(ctx).QueryRowxContext(ctx, "UPDATE embed_users SET deleted_on=COALESCE(deleted_on, now()) WHERE id=$1 RETURNING deleted_on", id).Scan(&deletedOn)
+	if err != nil {
+		return time.Time{}, parseErr("embed user", err)
+	}
+	return deletedOn, nil
 }
 
 func (c *connection) DeleteEmbedUser(ctx context.Context, id string) error {
@@ -3353,10 +3360,10 @@ func (c *connection) FindVirtualFilesByOwner(ctx context.Context, projectID, env
 func (c *connection) FindVirtualFilesByEmbedOwner(ctx context.Context, projectID, environment, embedOwnerID string) ([]*database.VirtualFile, error) {
 	var res []*database.VirtualFile
 	err := c.getDB(ctx).SelectContext(ctx, &res, `
-		SELECT environment, path, data, owner_id, embed_owner_id, deleted, updated_on
+		SELECT path, data, owner_id, embed_owner_id, deleted, updated_on
 		FROM virtual_files
-		WHERE project_id=$1 AND ($2='' OR environment=$2) AND deleted=FALSE AND embed_owner_id=$3
-		ORDER BY environment, path
+		WHERE project_id=$1 AND environment=$2 AND deleted=FALSE AND embed_owner_id=$3
+		ORDER BY path
 	`, projectID, environment, embedOwnerID)
 	if err != nil {
 		return nil, parseErr("virtual files", err)
@@ -3394,6 +3401,26 @@ func (c *connection) UpdateVirtualFileDeleted(ctx context.Context, projectID, en
 			updated_on = now()
 		WHERE project_id=$1 AND environment=$2 AND path=$3`, projectID, environment, path)
 	return checkUpdateRow("virtual file", res, err)
+}
+
+func (c *connection) UpdateVirtualFilesDeletedByEmbedOwner(ctx context.Context, projectID, embedOwnerID string) ([]string, error) {
+	// Sets the same tombstone fields as UpdateVirtualFileDeleted.
+	var res []string
+	err := c.getDB(ctx).SelectContext(ctx, &res, `
+		WITH upd AS (
+			UPDATE virtual_files SET
+				data = ''::BYTEA,
+				deleted = TRUE,
+				embed_owner_id = NULL,
+				updated_on = now()
+			WHERE project_id=$1 AND embed_owner_id=$2
+			RETURNING environment
+		)
+		SELECT DISTINCT environment FROM upd`, projectID, embedOwnerID)
+	if err != nil {
+		return nil, parseErr("virtual files", err)
+	}
+	return res, nil
 }
 
 func (c *connection) DeleteExpiredVirtualFiles(ctx context.Context, retention time.Duration) error {

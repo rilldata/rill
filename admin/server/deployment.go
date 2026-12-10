@@ -764,13 +764,12 @@ func (s *Server) GetIFrame(ctx context.Context, req *adminv1.GetIFrameRequest) (
 	// This happens after issuing the runtime token, so invalid combinations of "for" and external user ID don't write anything.
 	var adminToken string
 	if req.ExternalUserId != "" {
-		embedUserID := subjectForExternalUser(req.ExternalUserId, proj.ID)
 		var email *string
 		if opts.forUserEmail != "" {
 			email = &opts.forUserEmail
 		}
-		deleting, err := s.admin.DB.UpsertEmbedUser(ctx, &database.UpsertEmbedUserOptions{
-			ID:             embedUserID,
+		embedUser, err := s.admin.DB.UpsertEmbedUser(ctx, &database.UpsertEmbedUserOptions{
+			ID:             subjectForExternalUser(req.ExternalUserId, proj.ID),
 			ProjectID:      proj.ID,
 			ExternalUserID: req.ExternalUserId,
 			Email:          email,
@@ -780,12 +779,12 @@ func (s *Server) GetIFrame(ctx context.Context, req *adminv1.GetIFrameRequest) (
 			return nil, err
 		}
 		// The middleware rejects admin tokens of deleting users, so a token issued now would never work.
-		if deleting {
+		if embedUser.DeletedOn != nil {
 			return nil, status.Error(codes.FailedPrecondition, "the embed user is being deleted; try again once the deletion completes")
 		}
 
 		// Pass the final overrideResources so reports and alerts created from the embed are limited to the same resources as the iframe.
-		adminToken, err = s.admin.IssueEmbedToken(proj.ID, embedUserID, overrideResources, ttlDuration)
+		adminToken, err = s.admin.IssueEmbedToken(proj.ID, embedUser, overrideResources, ttlDuration)
 		if err != nil {
 			return nil, err
 		}

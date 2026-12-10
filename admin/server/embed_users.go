@@ -202,12 +202,12 @@ func (s *Server) DeleteEmbedUser(ctx context.Context, req *adminv1.DeleteEmbedUs
 		return nil, status.Error(codes.NotFound, "embed user not found")
 	}
 
-	err = s.admin.DB.UpdateEmbedUserDeleted(ctx, embedUser.ID)
+	deletedOn, err := s.admin.DB.UpdateEmbedUserDeleted(ctx, embedUser.ID)
 	if err != nil {
 		return nil, err
 	}
 
-	_, err = s.admin.Jobs.DeleteEmbedUser(ctx, embedUser.ID)
+	_, err = s.admin.Jobs.DeleteEmbedUser(ctx, embedUser.ID, deletedOn)
 	if err != nil {
 		return nil, fmt.Errorf("failed to enqueue embed user deletion: %w", err)
 	}

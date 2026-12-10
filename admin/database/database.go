@@ -354,11 +354,11 @@ type DB interface {
 	LockEmbedUser(ctx context.Context, id string) error
 	// UpsertEmbedUser inserts an embed user, or updates it if its email or attributes changed, or if it was last seen more than a day ago.
 	// It doesn't write anything otherwise, since it's called on every embed load.
-	// It doesn't update embed users that are being deleted, and returns deleting=true for them instead.
-	UpsertEmbedUser(ctx context.Context, opts *UpsertEmbedUserOptions) (deleting bool, err error)
-	// UpdateEmbedUserDeleted marks an embed user as being deleted.
+	// It doesn't update embed users that are being deleted; it returns them unchanged, with DeletedOn set.
+	UpsertEmbedUser(ctx context.Context, opts *UpsertEmbedUserOptions) (*EmbedUser, error)
+	// UpdateEmbedUserDeleted marks an embed user as being deleted, and returns the time of the deletion.
 	// It keeps the original time if the embed user is already being deleted.
-	UpdateEmbedUserDeleted(ctx context.Context, id string) error
+	UpdateEmbedUserDeleted(ctx context.Context, id string) (time.Time, error)
 	// DeleteEmbedUser deletes an embed user that was marked with UpdateEmbedUserDeleted.
 	// It fails if the embed user still owns virtual files.
 	DeleteEmbedUser(ctx context.Context, id string) error
@@ -368,11 +368,12 @@ type DB interface {
 	// FindVirtualFilesByOwner TODO: pagination
 	FindVirtualFilesByOwner(ctx context.Context, projectID, environment, ownerID string) ([]*VirtualFile, error)
 	// FindVirtualFilesByEmbedOwner returns the embed user's live virtual files.
-	// If environment is empty, it returns the files in all environments.
 	// TODO: pagination
 	FindVirtualFilesByEmbedOwner(ctx context.Context, projectID, environment, embedOwnerID string) ([]*VirtualFile, error)
 	UpsertVirtualFile(ctx context.Context, opts *InsertVirtualFileOptions) error
 	UpdateVirtualFileDeleted(ctx context.Context, projectID, environment, path string) error
+	// UpdateVirtualFilesDeletedByEmbedOwner soft-deletes the embed user's virtual files in all environments, and returns the environments that had any.
+	UpdateVirtualFilesDeletedByEmbedOwner(ctx context.Context, projectID, embedOwnerID string) (environments []string, err error)
 	DeleteExpiredVirtualFiles(ctx context.Context, retention time.Duration) error
 
 	FindAsset(ctx context.Context, id string) (*Asset, error)

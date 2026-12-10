@@ -677,11 +677,13 @@ func (c *Client) DeleteOrg(ctx context.Context, orgID string) (*jobs.InsertResul
 	}, nil
 }
 
-func (c *Client) DeleteEmbedUser(ctx context.Context, embedUserID string) (*jobs.InsertResult, error) {
+func (c *Client) DeleteEmbedUser(ctx context.Context, embedUserID string, deletedOn time.Time) (*jobs.InsertResult, error) {
 	res, err := c.riverClient.Insert(ctx, DeleteEmbedUserArgs{
 		EmbedUserID: embedUserID,
+		DeletedOn:   deletedOn,
 	}, &river.InsertOpts{
-		// Completed jobs are excluded, so the user can be deleted again after GetIFrame recreates them.
+		// Retries of a deletion dedupe on DeletedOn, but a later deletion of the user recreated by GetIFrame doesn't,
+		// even while the previous deletion's job is still running.
 		UniqueOpts: river.UniqueOpts{
 			ByArgs: true,
 			ByState: []rivertype.JobState{
