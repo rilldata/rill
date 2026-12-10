@@ -293,15 +293,21 @@ export function setFieldConfig(
   return entries;
 }
 
-/** Column dimensions are header groups, so they take no width, wrap, or alignment. */
+/**
+ * Column dimensions are header groups, so they take no width, wrap, or alignment.
+ * Clearing `order` too suits writes where `time_column_order` sets it for every time entry,
+ * or where the entries stop being column dimensions.
+ */
 export function stripColumnDimensionKeys(
   entry: PivotFieldEntry,
+  { order = false }: { order?: boolean } = {},
 ): PivotFieldEntry {
-  if (typeof entry === "string") return entry;
+  if (typeof entry !== "object" || entry === null) return entry;
   return setFieldConfig([entry], entry.name, {
     width: null,
     wrap: null,
     align: null,
+    ...(order ? { order: null } : {}),
   })[0];
 }
 
@@ -325,18 +331,6 @@ export function normalizeRowDimensionEntries(
         : { align: null, order: null, width: null, wrap: null },
     )[0];
   });
-}
-
-/** Column dimensions without their `order`, which `time_column_order` then sets for every time entry. */
-export function stripColumnDimensionOrders(
-  entries: PivotFieldEntry[] | undefined | null,
-): PivotFieldEntry[] | undefined {
-  if (!Array.isArray(entries)) return undefined;
-  return entries.map((entry) =>
-    typeof entry === "object" && entry !== null
-      ? setFieldConfig([entry], entry.name, { order: null })[0]
-      : entry,
-  );
 }
 
 /** Which overrides the inspector offers for a chip in a given list. */

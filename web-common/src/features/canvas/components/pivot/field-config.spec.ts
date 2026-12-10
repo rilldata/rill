@@ -14,7 +14,6 @@ import {
   sortingFromSpec,
   sortingToSpec,
   stripColumnDimensionKeys,
-  stripColumnDimensionOrders,
   wrapLinesFromSpec,
   type PivotFieldEntry,
 } from "./field-config";
@@ -175,22 +174,20 @@ describe("stripColumnDimensionKeys", () => {
       }),
     ).toEqual({ name: "ts_rill_TIME_GRAIN_MONTH", order: "desc" });
   });
-});
 
-describe("stripColumnDimensionOrders", () => {
-  it("drops the order of every entry", () => {
+  it("drops the order when asked", () => {
     expect(
-      stripColumnDimensionOrders([
-        { name: "ts_rill_TIME_GRAIN_MONTH", order: "desc" },
+      stripColumnDimensionKeys(
+        { name: "ts_rill_TIME_GRAIN_MONTH", order: "desc", width: 100 },
+        { order: true },
+      ),
+    ).toBe("ts_rill_TIME_GRAIN_MONTH");
+    expect(
+      stripColumnDimensionKeys(
         { name: "ts_rill_TIME_GRAIN_WEEK", order: "asc", label: "Week" },
-        "country",
-      ]),
-    ).toEqual([
-      "ts_rill_TIME_GRAIN_MONTH",
-      { name: "ts_rill_TIME_GRAIN_WEEK", label: "Week" },
-      "country",
-    ]);
-    expect(stripColumnDimensionOrders(undefined)).toBeUndefined();
+        { order: true },
+      ),
+    ).toEqual({ name: "ts_rill_TIME_GRAIN_WEEK", label: "Week" });
   });
 });
 

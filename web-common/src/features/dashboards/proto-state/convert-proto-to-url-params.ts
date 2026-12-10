@@ -26,6 +26,7 @@ import { convertExpressionToFilterParam } from "@rilldata/web-common/features/da
 import { ExploreStateURLParams } from "@rilldata/web-common/features/dashboards/url-state/url-params.ts";
 import {
   FromProtoPivotTableModeMap,
+  FromProtoPivotTimeColumnOrderMap,
   FromProtoTimeGrainMap,
 } from "@rilldata/web-common/features/dashboards/proto-state/enum-maps.ts";
 import {
@@ -432,10 +433,11 @@ function convertProtoPivotFieldsToUrlParams(dashboard: DashboardState) {
     urlParams.set(ExploreStateURLParams.PivotTotalsRowPosition, "bottom");
   }
   // Legacy: overrides the order on each pill, as the url parser applies it.
-  if (
-    dashboard.pivotTimeColumnOrder === DashboardState_PivotTimeColumnOrder.DESC
-  ) {
-    urlParams.set(ExploreStateURLParams.PivotTimeColumnOrder, "desc");
+  if (dashboard.pivotTimeColumnOrder) {
+    urlParams.set(
+      ExploreStateURLParams.PivotTimeColumnOrder,
+      FromProtoPivotTimeColumnOrderMap[dashboard.pivotTimeColumnOrder],
+    );
   }
   if (dashboard.pivotConditionalFormatting.length) {
     urlParams.set(

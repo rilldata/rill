@@ -54,7 +54,6 @@ import {
   setFieldConfig as setFieldConfigInList,
   sortableFieldNames,
   stripColumnDimensionKeys,
-  stripColumnDimensionOrders,
   WRAP_LINES_DEFAULT,
   WRAP_LINES_MAX,
   WRAP_LINES_MIN,
@@ -346,16 +345,14 @@ export class PivotCanvasComponent extends BaseCanvasComponent<
     const next = { ...current, ...patch } as PivotSpec | TableSpec;
     const normalized = { ...patch } as Partial<PivotSpec> & Partial<TableSpec>;
 
-    if (Array.isArray(normalized.col_dimensions)) {
-      normalized.col_dimensions = normalized.col_dimensions.map(
-        stripColumnDimensionKeys,
+    const clearOrders = "time_column_order" in patch;
+    const colDimensions = clearOrders
+      ? (next as Partial<PivotSpec>).col_dimensions
+      : normalized.col_dimensions;
+    if (Array.isArray(colDimensions)) {
+      normalized.col_dimensions = colDimensions.map((entry) =>
+        stripColumnDimensionKeys(entry, { order: clearOrders }),
       );
-    }
-    if ("time_column_order" in patch && "col_dimensions" in next) {
-      const stripped = stripColumnDimensionOrders(
-        normalized.col_dimensions ?? next.col_dimensions,
-      );
-      if (stripped) normalized.col_dimensions = stripped;
     }
     if (Array.isArray(normalized.row_dimensions)) {
       normalized.row_dimensions = normalizeRowDimensionEntries(
@@ -709,6 +706,7 @@ export class PivotCanvasComponent extends BaseCanvasComponent<
           time_column_order: {
             type: "select",
             label: m.canvas_time_column_order_label(),
+            description: m.canvas_time_column_order_description(),
             meta: {
               default: "asc",
               options: pivotTimeColumnOrderOptions(),
@@ -929,8 +927,8 @@ export class PivotCanvasComponent extends BaseCanvasComponent<
         columns: [
           ...(currentSpec.row_dimensions ?? []),
           // Only time dimensions in `col_dimensions` take an `order`.
-          ...(stripColumnDimensionOrders(currentSpec.col_dimensions) ?? []).map(
-            stripColumnDimensionKeys,
+          ...(currentSpec.col_dimensions ?? []).map((entry) =>
+            stripColumnDimensionKeys(entry, { order: true }),
           ),
           ...(currentSpec.measures ?? []),
         ],

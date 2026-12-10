@@ -912,6 +912,7 @@
   "canvas_text_size_small": "Small",
   "canvas_text_size_xlarge": "Extra large",
   "canvas_time_and_filters_tab": "Time & filters",
+  "canvas_time_column_order_description": "Applies to every time column and clears the order set on each one",
   "canvas_time_column_order_label": "Time column order",
   "canvas_time_range_display_label": "Time range display",
   "canvas_time_range_inherit_hint": "Follows the canvas time range. Choose a range to override it.",

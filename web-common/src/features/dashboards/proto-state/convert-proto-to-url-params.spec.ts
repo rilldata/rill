@@ -280,14 +280,14 @@ const TestCases: {
       pivotColumnMeasures: [AD_BIDS_IMPRESSIONS_MEASURE],
       pivotTableMode: DashboardState_PivotTableMode.NEST,
       // Legacy: carried over, so the url parser applies it to every pill.
-      pivotTimeColumnOrder: DashboardState_PivotTimeColumnOrder.DESC,
+      pivotTimeColumnOrder: DashboardState_PivotTimeColumnOrder.ASC,
     },
     expected: {
       view: "pivot",
       rows: AD_BIDS_PUBLISHER_DIMENSION,
       cols: `time.month:desc,time.day,${AD_BIDS_IMPRESSIONS_MEASURE}`,
       table_mode: "nest",
-      time_column_order: "desc",
+      time_column_order: "asc",
       compare_dim: "",
     },
   },

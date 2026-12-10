@@ -912,6 +912,7 @@
   "canvas_text_size_small": "작게",
   "canvas_text_size_xlarge": "매우 크게",
   "canvas_time_and_filters_tab": "시간 및 필터",
+  "canvas_time_column_order_description": "모든 시간 열에 적용되며 각 열에 설정된 순서를 지웁니다",
   "canvas_time_column_order_label": "시간 열 순서",
   "canvas_time_range_display_label": "시간 범위 표시",
   "canvas_time_range_inherit_hint": "캔버스의 시간 범위를 따릅니다. 덮어쓰려면 범위를 선택하세요.",
