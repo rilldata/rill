@@ -61,6 +61,8 @@ func MetricsSQLMetricsViews(tmpl string, data *TemplateData) (names []string, co
 		if strings.Contains(sql, "{{") {
 			resolved, err := ResolveTemplate(sql, TemplateData{
 				User: user,
+				// Only the FROM clause matters here, so the dialect only needs to keep the query's shape.
+				Dialect: ExpressionDialect,
 				Resolve: func(ref ResourceName) (string, error) {
 					return ref.Name, nil
 				},
@@ -188,6 +190,10 @@ func RecordMetricsSQLQueries(tmpl string, data TemplateData) ([]string, error) {
 		return []map[string]any{}, nil
 	}
 	data.ExtraFuncs = funcs
+	// The queries are only read for their FROM clauses, so a template that builds them with the as_sql_* functions needs a dialect that keeps their shape.
+	if data.Dialect == nil {
+		data.Dialect = ExpressionDialect
+	}
 	if data.Resolve == nil {
 		data.Resolve = func(ref ResourceName) (string, error) {
 			return ref.Name, nil

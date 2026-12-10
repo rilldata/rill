@@ -88,9 +88,10 @@ func TablesCmd(ch *cmdutil.Helper) *cobra.Command {
 					columnCount = "0"
 				}
 
-				// Get row count using SQL query
+				// Get row count using SQL query.
+				// The sql resolver resolves templating in the query, so the table name is escaped to keep it from being read as template code.
 				var rowCount string
-				countQuery := fmt.Sprintf("SELECT COUNT(*) FROM %s", escapeIdentifier(table.Name))
+				countQuery := fmt.Sprintf("SELECT COUNT(*) FROM %s", escapeTemplateDelimiters(escapeIdentifier(table.Name)))
 				queryRes, err := rt.RuntimeServiceClient.QueryResolver(cmd.Context(), &runtimev1.QueryResolverRequest{
 					InstanceId:         instanceID,
 					Resolver:           "sql",
@@ -148,4 +149,10 @@ func escapeIdentifier(ident string) string {
 	// Most other dialects follow ANSI SQL: use double quotes.
 	// Replace any internal double quotes with escaped double quotes.
 	return fmt.Sprintf(`"%s"`, strings.ReplaceAll(ident, `"`, `""`)) // nolint:gocritic
+}
+
+// escapeTemplateDelimiters escapes text for use in a template, so that the template resolves to the text as is.
+// It replaces each opening delimiter with an action that prints it.
+func escapeTemplateDelimiters(text string) string {
+	return strings.ReplaceAll(text, "{{", `{{ "{{" }}`)
 }

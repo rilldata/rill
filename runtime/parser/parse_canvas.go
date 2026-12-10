@@ -675,7 +675,7 @@ func parseCondition(condition string) (string, error) {
 	if strings.Contains(resolved, "<no value>") {
 		return condition, nil
 	}
-	if _, err := EvaluateBoolExpression(resolved); err != nil {
+	if err := validateBoolExpression(resolved); err != nil {
 		return "", fmt.Errorf("expression error: %w", err)
 	}
 	return condition, nil

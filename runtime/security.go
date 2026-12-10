@@ -158,8 +158,11 @@ type securityClaimsJSON struct {
 type ResolvedSecurity struct {
 	access      *bool
 	fieldAccess map[string]bool
-	rowFilter   string
-	queryFilter *runtimev1.Expression
+	// rowFilters are the templates of the SQL row filters that apply.
+	// They are resolved with rowFilterData when a query runs, for the query's dialect (see RowFilter).
+	rowFilters    []string
+	rowFilterData parser.TemplateData
+	queryFilter   *runtimev1.Expression
 	// visibility evaluates the `if` conditions that decide which content of a canvas the claims can see.
 	// It's only set for canvases, and is nil when security checks are skipped, in which case all of the canvas's content is visible.
 	visibility *VisibilityConditions
@@ -193,9 +196,24 @@ func (r *ResolvedSecurity) CanAccessField(field string) bool {
 	return r.fieldAccess[field]
 }
 
-// RowFilter returns a raw SQL expression to apply to the WHERE clause when querying the resource.
-func (r *ResolvedSecurity) RowFilter() string {
-	return r.rowFilter
+// RowFilter returns a raw SQL expression to apply to the WHERE clause when querying the resource in the given dialect.
+// The row filters are resolved for the dialect, so that the values they render with the as_sql_* functions are escaped for the database that runs the query.
+func (r *ResolvedSecurity) RowFilter(dialect drivers.Dialect) (string, error) {
+	td := r.rowFilterData
+	td.Dialect = dialect
+	var res string
+	for _, tmpl := range r.rowFilters {
+		sql, err := parser.ResolveTemplate(tmpl, td, false)
+		if err != nil {
+			return "", fmt.Errorf("security policy: failed to resolve row filter: %w", err)
+		}
+		if res == "" {
+			res = sql
+		} else {
+			res = fmt.Sprintf("(%s) AND (%s)", res, sql)
+		}
+	}
+	return res, nil
 }
 
 // QueryFilter returns a query expression to apply when querying the resource.
@@ -218,7 +236,6 @@ var truth = true
 var ResolvedSecurityOpen = &ResolvedSecurity{
 	access:      &truth,
 	fieldAccess: nil,
-	rowFilter:   "",
 	queryFilter: nil,
 }
 
@@ -226,7 +243,6 @@ var ResolvedSecurityOpen = &ResolvedSecurity{
 var ResolvedSecurityClosed = &ResolvedSecurity{
 	access:      nil,
 	fieldAccess: nil,
-	rowFilter:   "",
 	queryFilter: nil,
 }
 
@@ -407,7 +423,7 @@ func (p *securityEngine) resolveRulesForResource(instanceID, environment string,
 	// Due to the optimization that we skip rules if access is denied, we clear the other fields to ensure consistent output regardless of rule order.
 	if res.access != nil && !*res.access {
 		res.fieldAccess = nil
-		res.rowFilter = ""
+		res.rowFilters = nil
 		res.queryFilter = nil
 	}
 
@@ -921,18 +937,11 @@ func (p *securityEngine) applySecurityRuleRowFilter(res *ResolvedSecurity, r *ru
 		return nil
 	}
 
-	// Handle raw SQL row filters
+	// Handle raw SQL row filters.
+	// They are resolved when a query runs, since the as_sql_* functions escape values for the dialect of the database that runs it.
 	if rule.Sql != "" {
-		sql, err := parser.ResolveTemplate(rule.Sql, td, false)
-		if err != nil {
-			return err
-		}
-
-		if res.rowFilter == "" {
-			res.rowFilter = sql
-		} else {
-			res.rowFilter = fmt.Sprintf("(%s) AND (%s)", res.rowFilter, sql)
-		}
+		res.rowFilters = append(res.rowFilters, rule.Sql)
+		res.rowFilterData = td
 	}
 
 	// Handle query expression filters
@@ -1048,6 +1057,9 @@ func securityTemplateData(environment string, vars map[string]string, claims *Se
 		Environment: environment,
 		User:        attrs,
 		Variables:   vars,
+		// The conditions are expressions for EvaluateBoolExpression.
+		// Row filters are resolved for the dialect of the query instead (see ResolvedSecurity.RowFilter).
+		Dialect: parser.ExpressionDialect,
 		Resolve: func(ref parser.ResourceName) (string, error) {
 			return ref.Name, nil
 		},

@@ -17,13 +17,13 @@ type: api
 sql: |
   SELECT publisher, COUNT(*) as total_records
   FROM ad_bids
-  WHERE domain = '{{ .args.domain }}'
+  WHERE domain = {{ as_sql_string .args.domain }}
   {{ if hasKey .args "publisher" }}
-    AND publisher = '{{ .args.publisher }}'
+    AND publisher = {{ as_sql_string .args.publisher }}
   {{ end }}
   ORDER BY total_records DESC
-  LIMIT {{ default 25 .args.limit }}
-  OFFSET {{ default 0 .args.offset }}
+  LIMIT {{ default 25 .args.limit | int }}
+  OFFSET {{ default 0 .args.offset | int }}
 
 openapi:
   summary: Get ad bid statistics by publisher, filtered by domain
@@ -122,13 +122,13 @@ type: api
 metrics_sql: |
   SELECT publisher, domain, total_records, avg_bid_price
   FROM ad_bids_metrics
-  WHERE domain = '{{ .args.domain }}'
+  WHERE domain = {{ as_sql_string .args.domain }}
   {{ if hasKey .args "publisher" }}
-    AND publisher = '{{ .args.publisher }}'
+    AND publisher = {{ as_sql_string .args.publisher }}
   {{ end }}
   ORDER BY total_records DESC
-  LIMIT {{ default 25 .args.limit }}
-  OFFSET {{ default 0 .args.offset }}
+  LIMIT {{ default 25 .args.limit | int }}
+  OFFSET {{ default 0 .args.offset | int }}
 
 security:
   access: true

@@ -73,8 +73,8 @@ partitions:
   
 sql: |
   SELECT * 
-     FROM read_parquet('{{ .partition.uri }}/commits_*.parquet') 
-    WHERE '{{ .partition.uri }}' IS NOT NULL
+     FROM read_parquet({{ as_sql_string (printf "%s/commits_*.parquet" .partition.uri) }}) 
+    WHERE {{ as_sql_string .partition.uri }} IS NOT NULL
 ```
 
 By combining partitioning and incremental processing, you'll significantly reduce model refresh times and ensure your dashboards display the most current information.

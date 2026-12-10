@@ -1923,14 +1923,20 @@ func (r *ModelReconciler) resolveTemplatedProps(ctx context.Context, self *runti
 		return nil, err
 	}
 
-	// If we know the prop's connector AND it's an OLAP, we use its dialect to escape refs
+	// If the prop's connector is an OLAP, we use its dialect to escape refs and the values passed to the as_sql_* template functions,
+	// such as partition values, which may come from outside the project (for example, the names of the files in a bucket).
+	// For other connectors, such as object stores, the props are not SQL, so the as_sql_* functions fail.
+	// An error acquiring the connector fails the model instead of resolving the template without a dialect.
 	var dialect drivers.Dialect
 	if connector != "" {
-		olap, release, err := r.C.AcquireOLAP(ctx, connector)
-		if err == nil {
-			dialect = olap.Dialect()
-			release()
+		conn, release, err := r.C.AcquireConn(ctx, connector)
+		if err != nil {
+			return nil, err
 		}
+		if olap, ok := conn.AsOLAP(r.C.InstanceID); ok {
+			dialect = olap.Dialect()
+		}
+		release()
 	}
 
 	var extraProps map[string]any
@@ -1947,6 +1953,7 @@ func (r *ModelReconciler) resolveTemplatedProps(ctx context.Context, self *runti
 		Variables:   inst.ResolveVariables(false),
 		State:       incrementalState,
 		ExtraProps:  extraProps,
+		Dialect:     dialect,
 		Self: parser.TemplateResource{
 			Meta:  self.Meta,
 			Spec:  self.GetModel().Spec,

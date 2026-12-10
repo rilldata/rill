@@ -105,7 +105,7 @@ When you use Metrics SQL, any [security policies](/developers/build/metrics-view
 # In your metrics view
 security:
   access: true
-  row_filter: "domain = '{{ .user.domain }}'"
+  row_filter: "domain = {{ as_sql_string .user.domain }}"
 ```
 
 Then a Metrics SQL API querying this view will automatically filter rows based on the user's domain — no additional configuration needed in the API definition.
@@ -126,10 +126,10 @@ metrics_sql: |
   SELECT publisher, total_records
   FROM ad_bids_metrics
   {{ if hasKey .args "domain" }}
-    WHERE domain = '{{ .args.domain }}'
+    WHERE domain = {{ as_sql_string .args.domain }}
   {{ end }}
   ORDER BY total_records DESC
-  LIMIT {{ default 25 .args.limit }}
+  LIMIT {{ default 25 .args.limit | int }}
 ```
 
 See [Dynamic Queries with Templating](/developers/build/custom-apis/templating) for the full guide.

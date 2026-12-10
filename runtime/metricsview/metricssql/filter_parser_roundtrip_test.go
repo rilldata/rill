@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
+	"github.com/rilldata/rill/runtime/drivers"
 	"github.com/rilldata/rill/runtime/drivers/duckdb"
 	"github.com/rilldata/rill/runtime/metricsview"
 	"github.com/rilldata/rill/runtime/metricsview/metricssql"
@@ -93,6 +94,6 @@ type allowAllSecurity struct{}
 
 func (allowAllSecurity) CanAccessField(string) bool { return true }
 
-func (allowAllSecurity) RowFilter() string { return "" }
+func (allowAllSecurity) RowFilter(drivers.Dialect) (string, error) { return "", nil }
 
 func (allowAllSecurity) QueryFilter() *runtimev1.Expression { return nil }

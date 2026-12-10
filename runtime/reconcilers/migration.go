@@ -125,6 +125,7 @@ func (r *MigrationReconciler) executeMigration(ctx context.Context, self *runtim
 		Environment: inst.Environment,
 		User:        map[string]interface{}{},
 		Variables:   inst.ResolveVariables(false),
+		Dialect:     olap.Dialect(),
 		ExtraProps: map[string]interface{}{
 			"version": version,
 		},

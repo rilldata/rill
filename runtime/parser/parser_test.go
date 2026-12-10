@@ -1389,7 +1389,7 @@ security:
       names: [a]
   exclude:
     - # Whoopsie empty
-    - if: "'{{ .user.domain }}' = 'bad.com'"
+    - if: "{{ as_sql_string .user.tenant }} = 'bad'"
       names: '*'
     - if: true
       names: [b]
@@ -1429,7 +1429,7 @@ security:
 						Fields:              []string{"a"},
 					}}},
 					{Rule: &runtimev1.SecurityRule_FieldAccess{FieldAccess: &runtimev1.SecurityRuleFieldAccess{
-						ConditionExpression: "'{{ .user.domain }}' = 'bad.com'",
+						ConditionExpression: "{{ as_sql_string .user.tenant }} = 'bad'",
 						Allow:               false,
 						AllFields:           true,
 					}}},
@@ -3524,7 +3524,7 @@ rows:
   - component: c1
     if: false
 - name: deep_dive
-  if: "'{{ .user.domain }}' = 'acme.com'"
+  if: "{{ as_sql_string .user.company }} = 'acme'"
   tabs:
   - label: Premium
     if: '{{ eq .user.plan "premium" }}'
@@ -3549,7 +3549,7 @@ rows:
 	require.Equal(t, `{{ has "finance" .user.groups }}`, canvas.Rows[0].ConditionExpression)
 	require.Equal(t, `{{ .user.admin }}`, canvas.Rows[0].Items[0].ConditionExpression)
 	require.Equal(t, "false", canvas.Rows[0].Items[1].ConditionExpression)
-	require.Equal(t, `'{{ .user.domain }}' = 'acme.com'`, canvas.Rows[1].ConditionExpression)
+	require.Equal(t, `{{ as_sql_string .user.company }} = 'acme'`, canvas.Rows[1].ConditionExpression)
 	tabs := canvas.Rows[1].TabGroup.Tabs
 	require.Equal(t, `{{ eq .user.plan "premium" }}`, tabs[0].ConditionExpression)
 	require.Equal(t, "", tabs[1].ConditionExpression)
@@ -3561,8 +3561,8 @@ rows:
 		return p.Resources[ResourceName{Kind: ResourceKindComponent, Name: name}].ComponentSpec
 	}
 	require.Equal(t, `({{ has "finance" .user.groups }}) AND ({{ .user.admin }})`, component("d1--component-0-0").ConditionExpression)
-	require.Equal(t, `('{{ .user.domain }}' = 'acme.com') AND ({{ eq .user.plan "premium" }})`, component("d1--component-g1-t0-0-0").ConditionExpression)
-	require.Equal(t, `('{{ .user.domain }}' = 'acme.com') AND ({{ .user.is_emea }})`, component("d1--component-g1-t1-0-0").ConditionExpression)
+	require.Equal(t, `({{ as_sql_string .user.company }} = 'acme') AND ({{ eq .user.plan "premium" }})`, component("d1--component-g1-t0-0-0").ConditionExpression)
+	require.Equal(t, `({{ as_sql_string .user.company }} = 'acme') AND ({{ .user.is_emea }})`, component("d1--component-g1-t1-0-0").ConditionExpression)
 	// Components defined in their own file can be shared by canvases, so they don't inherit a canvas item's condition.
 	require.Equal(t, "", component("c1").ConditionExpression)
 }

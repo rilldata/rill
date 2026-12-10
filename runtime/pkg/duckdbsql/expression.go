@@ -1,6 +1,7 @@
 package duckdbsql
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
@@ -12,36 +13,47 @@ func EscapeStringValue(s string) string {
 }
 
 // EvaluateBool uses DuckDB to evaluate the given expression as a boolean value.
+// An expression that evaluates to NULL is an error.
 func EvaluateBool(expr string) (bool, error) {
-	// NOTE: Doing type check in SQL instead of in Go to protect against expressions that return huge values.
-	res, isBool, err := queryBoolPair(fmt.Sprintf("SELECT v::BOOLEAN AS b, TYPEOF(v) = 'BOOLEAN' AS is_bool FROM (SELECT (%s) AS v)", expr))
+	res, err := evaluateNullBool(expr)
 	if err != nil {
 		return false, err
 	}
-	if !isBool {
-		return false, errors.New("expression did not evaluate to a bool")
+	if !res.Valid {
+		return false, errors.New("expression evaluated to NULL")
 	}
-	return res, nil
+	return res.Bool, nil
 }
 
-// queryBoolPair runs a DuckDB query and returns the result as a pair of bools.
-func queryBoolPair(qry string, args ...any) (bool, bool, error) {
-	rows, err := query(qry, args...)
+// ValidateBool checks that the given expression evaluates to a boolean value.
+// Unlike EvaluateBool, it accepts NULL, which an expression can render to when it is validated without its real inputs.
+func ValidateBool(expr string) error {
+	_, err := evaluateNullBool(expr)
+	return err
+}
+
+// evaluateNullBool uses DuckDB to evaluate the given expression as a boolean value that may be NULL.
+func evaluateNullBool(expr string) (sql.NullBool, error) {
+	// NOTE: Doing type check in SQL instead of in Go to protect against expressions that return huge values.
+	rows, err := query(fmt.Sprintf("SELECT v::BOOLEAN AS b, TYPEOF(v) = 'BOOLEAN' AS is_bool FROM (SELECT (%s) AS v)", expr))
 	if err != nil {
-		return false, false, err
+		return sql.NullBool{}, err
 	}
 	defer func() { _ = rows.Close() }()
 
-	var a, b bool
+	var res sql.NullBool
+	var isBool bool
 	for rows.Next() {
-		err := rows.Scan(&a, &b)
+		err := rows.Scan(&res, &isBool)
 		if err != nil {
-			return false, false, err
+			return sql.NullBool{}, err
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return false, false, err
+		return sql.NullBool{}, err
 	}
-
-	return a, b, nil
+	if !isBool {
+		return sql.NullBool{}, errors.New("expression did not evaluate to a bool")
+	}
+	return res, nil
 }

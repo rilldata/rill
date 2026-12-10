@@ -22,7 +22,7 @@ There are three types of rules:
 **General Access:** (`access`) A boolean expression deciding if a user can access the metrics view
 ```yaml
 security:
-  access: "{{ .user.admin }} OR '{{ .user.domain }}' == 'example.com'"
+  access: "{{ .user.admin }} OR {{ as_sql_string .user.domain }} == 'example.com'"
 ```
 
 :::info Dashboard access
@@ -34,14 +34,18 @@ security:
 **Row-level access** (`row_filter`) – a SQL expression that will be injected into the WHERE clause of all dashboard queries to restrict access to a subset of rows
 ```yaml
 security:
-  row_filter: region = '{{ .user.region }}'
+  row_filter: region = {{ as_sql_string .user.region }}
 ```
+
+:::warning Render user attributes with `as_sql_string`
+Render a user attribute in a row filter with `as_sql_string`, or `as_sql_list` for a list, which quotes and escapes the value for the database that runs the query. Don't put quotes around `{{ .user.<attr> }}` or around the function yourself: a value that contains a quote, such as a custom attribute passed by an embedding app, would end the string early and change the filter.
+:::
 
 **Column-level access** (`include` or `exclude`) – lists of boolean expressions that determine which dimension and measure names will be available to the user
 ```yaml
 security:
   exclude:
-    - if: "'{{ .user.domain }}' != 'example.com'"
+    - if: "{{ as_sql_string .user.domain }} != 'example.com'"
       names:
         - ssn
         - id
@@ -90,10 +94,10 @@ Configure default security policies for all metrics views and dashboards in your
 ```yaml
 metrics_views:
   security:
-    access: "{{ .user.admin }} OR '{{ .user.domain }}' == 'example.com'"
-    row_filter: "partner_id IN (SELECT id FROM mapping WHERE partner_domain = '{{ .user.domain }}') OR '{{ .user.domain }}' = 'example.com'"
+    access: "{{ .user.admin }} OR {{ as_sql_string .user.domain }} == 'example.com'"
+    row_filter: "partner_id IN (SELECT id FROM mapping WHERE partner_domain = {{ as_sql_string .user.domain }}) OR {{ as_sql_string .user.domain }} = 'example.com'"
     exclude:
-      - if: "'{{ .user.domain }}' != 'example.com'"
+      - if: "{{ as_sql_string .user.domain }} != 'example.com'"
         names: 
           - ssn
           - id
@@ -106,9 +110,9 @@ You can define policies directly in a specific metrics view or dashboard YAML to
 ```yaml
 security:
   access: '{{ has "partners" .user.groups }}'
-  row_filter: "domain = '{{ .user.domain }}'"
+  row_filter: "domain = {{ as_sql_string .user.domain }}"
   exclude:
-    - if: "'{{ .user.domain }}' != 'example.com'"
+    - if: "{{ as_sql_string .user.domain }} != 'example.com'"
       names: 
         - ssn
         - id
@@ -127,7 +131,7 @@ Dashboards also have an `access` key that can add additional security to the met
 
 ```yaml
 security:
-  access: "'{{ .user.domain }}' == 'example.com'"
+  access: "{{ as_sql_string .user.domain }} == 'example.com'"
 ```
 
 This will logically AND with your metrics view's access so ensure that a user who needs access to the dashboard passes **both** conditions.
@@ -205,7 +209,7 @@ For more information, see [our embedding docs](/developers/embed/iframe#backend-
 Let's say you want to restrict dashboard access to admin users or users whose email domain is `example.com`. Add the following clause to your metrics view's YAML:
 ```yaml
 security:
-  access: "{{ .user.admin }} OR '{{ .user.domain }}' == 'example.com'"
+  access: "{{ .user.admin }} OR {{ as_sql_string .user.domain }} == 'example.com'"
 ```
 
 :::note DEFAULT SECURITY IS FALSE
@@ -227,7 +231,7 @@ You can limit the data available to the dashboard by applying a filter on the un
 ```yaml
 security:
   access: true
-  row_filter: "domain = '{{ .user.domain }}'"
+  row_filter: "domain = {{ as_sql_string .user.domain }}"
 ```
 
 :::note FILTERS SHOULD BE VALID SQL
@@ -242,7 +246,7 @@ You can include or exclude dimensions and measures based on a boolean expression
 security:
   access: true
   exclude:
-    - if: "'{{ .user.domain }}' != 'example.com'"
+    - if: "{{ as_sql_string .user.domain }} != 'example.com'"
       names: 
         - ssn
         - id
@@ -269,11 +273,11 @@ Note that the `'*'` must be quoted (using single or double quotes) and **must** 
 
 ### Filter queries based on the user's groups
 
-You can directly inject the groups that a user belongs to into the row filter itself, such as:
+You can directly inject the groups that a user belongs to into the row filter itself with `as_sql_list`, such as:
 ```yaml 
 security:
   access: true
-  row_filter: "groups IN ('{{ .user.groups | join \"', '\" }}')"
+  row_filter: "{{ if .user.groups }}groups IN {{ as_sql_list .user.groups }}{{ else }}FALSE{{ end }}"
 ```
 
 ### Hide dimensions or measures for members of a certain group
@@ -315,7 +319,7 @@ We can now refer to the mappings data using a SQL sub-query as follows:
 ```yaml
 security:
   access: true
-  row_filter: "tenant_id IN (SELECT tenant_id FROM mappings WHERE email = '{{ .user.email }}')"
+  row_filter: "tenant_id IN (SELECT tenant_id FROM mappings WHERE email = {{ as_sql_string .user.email }})"
 ```
 
 ### Advanced Example: Custom attributes (Embed Dashboards)
@@ -345,5 +349,5 @@ While not common, there are use cases where a dashboard is used both in the Rill
 
 ```yaml
 security:
-  access: "{{ .user.admin }} OR '{{ .user.domain }}' == 'example.com' {{- if .user.custom_variable_1 }} OR true {{- end }}"
+  access: "{{ .user.admin }} OR {{ as_sql_string .user.domain }} == 'example.com' {{- if .user.custom_variable_1 }} OR true {{- end }}"
 ```

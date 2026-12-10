@@ -86,10 +86,10 @@ type: api
 sql: |
   SELECT publisher, COUNT(*) as total_records
   FROM ad_bids
-  WHERE domain = '{{ .args.domain }}'
+  WHERE domain = {{ as_sql_string .args.domain }}
   GROUP BY publisher
   ORDER BY total_records DESC
-  LIMIT {{ default 10 .args.limit }}
+  LIMIT {{ default 10 .args.limit | int }}
 ```
 
 Call it with query parameters:
@@ -107,7 +107,7 @@ type: api
 sql: |
   SELECT publisher, domain, COUNT(*) as total_records
   FROM ad_bids
-  WHERE customer_id = '{{ .user.customer_id }}'
+  WHERE customer_id = {{ as_sql_string .user.customer_id }}
   GROUP BY publisher, domain
 security:
   access: true

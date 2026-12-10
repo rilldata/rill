@@ -18,7 +18,8 @@ var ErrForbidden = errors.New("action not allowed")
 // The interface is currently a subset of the *runtime.ResolvedSecurity concrete type.
 type MetricsViewSecurity interface {
 	CanAccessField(field string) bool
-	RowFilter() string
+	// RowFilter returns a SQL expression in the given dialect to add to the WHERE clause.
+	RowFilter(dialect drivers.Dialect) (string, error)
 	QueryFilter() *runtimev1.Expression
 }
 
@@ -437,7 +438,11 @@ func SecurityFilterSQL(mv *runtimev1.MetricsViewSpec, sec MetricsViewSecurity, d
 		res = res.And(expr, args)
 	}
 
-	if rf := sec.RowFilter(); rf != "" {
+	rf, err := sec.RowFilter(dialect)
+	if err != nil {
+		return "", nil, err
+	}
+	if rf != "" {
 		res = res.And(rf, nil)
 	}
 
