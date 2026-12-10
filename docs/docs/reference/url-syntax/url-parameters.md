@@ -53,7 +53,7 @@ Apply when `view=pivot`. The `sort_by` and `sort_dir` global parameters also app
 
 | Parameter | Values / Format | Description |
 |---|---|---|
-| `rows` | Comma-separated dimension names or time dims (`time.day`, `time.month`) | Row fields |
+| `rows` | Comma-separated dimension names, time dims (`time.day`, `time.month`), or measure names | Row fields. Measure names put the measures on rows, one row per measure, after the row dimensions |
 | `cols` | Comma-separated dimension, measure, or time dim names | Column fields |
 | `table_mode` | `nest` (default), `flat` | Table display mode |
 | `row_limit` | Integer | Maximum rows displayed |

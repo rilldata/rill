@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/rilldata/rill/admin/pkg/urlutil"
+	"github.com/rilldata/rill/runtime/pkg/httputil"
 )
 
 // URLs centralizes parsing and formatting of URLs for the admin service.
@@ -82,21 +83,22 @@ func (u *URLs) WithCustomDomain(domain string) *URLs {
 // IsSafeRedirectURL reports whether redirect is safe to redirect to after an auth flow.
 // A redirect is safe when it is:
 //   - empty (caller defaults to the frontend URL)
-//   - a relative path (no scheme, no host); protocol-relative "//evil.com" and
-//     scheme-only "javascript:" / "data:" forms are rejected
-//   - an absolute URL whose host matches the primary external URL host, the primary frontend URL host
+//   - a path on the current host, in a form that httputil.ParseRedirect accepts;
+//     it rejects forms that browsers read differently from Go, such as "//evil.com" and "/\evil.com"
+//   - an absolute http(s) URL whose host matches the primary external URL host or the primary frontend URL host
+//
+// See Service.ValidateRedirectURL for a check that also allows organizations' custom domains.
 func (u *URLs) IsSafeRedirectURL(redirect string) bool {
 	if redirect == "" {
 		return true
 	}
-	parsed, err := url.Parse(redirect)
-	if err != nil {
+	parsed, ok := httputil.ParseRedirect(redirect)
+	if !ok {
 		return false
 	}
-	// No host: safe only when there is also no scheme.
-	// This rejects javascript:, data:, mailto:, and //evil.com forms.
+	// A path on the current host
 	if parsed.Host == "" {
-		return parsed.Scheme == ""
+		return true
 	}
 	// Absolute URL: host must match a trusted host.
 	externalURL, err := url.Parse(u.external)
@@ -233,6 +235,11 @@ func (u *URLs) AuthVerifyEmailUI() string {
 // AuthVerifyDeviceUI returns the frontend URL for the device auth verification page.
 func (u *URLs) AuthVerifyDeviceUI(query map[string]string) string {
 	return urlutil.MustWithQuery(urlutil.MustJoinURL(u.Frontend(), "/-/auth/device"), query)
+}
+
+// AuthOAuthConsentUI returns the frontend URL for the page where a user approves or denies an OAuth client's authorization request.
+func (u *URLs) AuthOAuthConsentUI(requestID string) string {
+	return urlutil.MustWithQuery(urlutil.MustJoinURL(u.Frontend(), "/-/auth/oauth/consent"), map[string]string{"request_id": requestID})
 }
 
 // AuthCLISuccessUI returns the frontend URL to redirect to after successful CLI authentication.
@@ -419,11 +426,19 @@ func (u *URLs) AlertEdit(org, project, alert string) string {
 }
 
 // AlertUnsubscribe returns the URL for unsubscribing from an alert.
-func (u *URLs) AlertUnsubscribe(org, project, alert, token string) string {
-	if token != "" {
-		return urlutil.MustWithQuery(urlutil.MustJoinURL(u.Frontend(), org, project, "-", "alerts", alert, "unsubscribe"), map[string]string{"token": token})
+func (u *URLs) AlertUnsubscribe(org, project, alert, token, email string) string {
+	queryParams := map[string]string{
+		"org":     org,
+		"project": project,
+		"token":   token,
 	}
-	return urlutil.MustJoinURL(u.Frontend(), org, project, "-", "alerts", alert, "unsubscribe")
+	if email != "" {
+		queryParams["email"] = email
+	}
+	// Same as ReportUnsubscribe: the unsubscribe token has no access to org or project data,
+	// so it uses a path outside of the `/<org>/<project>` prefix, which fetches them.
+	// This is required for alerts created from an embed, whose recipients may have no access to the project.
+	return urlutil.MustWithQuery(urlutil.MustJoinURL(u.Frontend(), "-", "unsubscribe", "alerts", alert), queryParams)
 }
 
 // Billing returns the landing page url that optionally shows the upgrade modal.

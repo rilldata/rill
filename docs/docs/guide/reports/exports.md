@@ -46,7 +46,7 @@ Exports are available from:
 
 - Leaderboards: expand a leaderboard in Explore and select Export on the top right
 - Time Dimension Detail: after choosing a comparison, select Export on the time series chart
-- Pivot Tables: _coming soon_ 
+- Pivot Tables: select Export above the pivot table. The file holds every combination of the row dimensions, whether or not those rows are expanded in the table. Excel files keep the pivot's conditional formatting (heatmaps, data bars and rules) as Excel conditional formatting. Rules follow the values in the file. Heatmaps and data bars keep the range of the exported values: if you change a value to one outside that range, that cell gets the color or bar at the end of the range, and the other cells keep theirs. Excel data bars only grow for positive values, so zero and negative values get a short bar of the same length, where the dashboard sizes a negative value's bar by its absolute value. A very wide pivot with several measures may not keep all of its formatting: an Excel file holds at most 100,000 formatted cell ranges, and each heatmap, data bar or rule takes one for every pivoted column of its measure. The file then keeps the formatting that fits, in order, and a line above the table says how many of the formats it kept.
 
 ## How to Schedule an Email Report
 
@@ -91,6 +91,10 @@ Reports that run as the **Creator** can attach the exported CSV, Excel, or Parqu
 - Files larger than 10 MB are not attached. The email says so and still includes the download link.
 - Only emails include the attachment. Slack notifications include the download link.
 - Attachments are not available for reports that run as the recipient, or for canvas dashboard (PDF) reports.
+
+### Choosing the Email's Design
+
+If your project has [notification templates](/developers/build/notification-templates), the report dialog has a **Template** field that sets the design, wording and sender name of the report's emails. The project's default template is selected for you. Select **Preview email** to see the email with the report's name and format, and **Send me a test** to get it in your inbox.
 
 ## Managing Scheduled Reports
 

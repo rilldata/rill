@@ -1,0 +1,36 @@
+info MAPPED datasets[orders] kept: the metrics view maps to a dataset over ANALYTICS.PUBLIC.ORDERS
+warning NOT_PORTABLE datasets[orders] kept: `connector` has no Ossie counterpart and is kept only in the RILL extension
+warning NOT_PORTABLE datasets[orders] kept: `first_day_of_week` has no Ossie counterpart and is kept only in the RILL extension
+warning NOT_PORTABLE datasets[orders] kept: `smallest_time_grain` has no Ossie counterpart and is kept only in the RILL extension
+info NOT_PORTABLE datasets[orders] kept: datasets have no display name, so `display_name` is kept only in the RILL extension
+info SECURITY_NOT_EXPORTED datasets[orders] lost: the metrics view's security policy is not exported; attach one to the importing project
+warning SETTING_NOT_EXPORTED datasets[orders] lost: `query_attributes` are not exported: they are templated with the querying user's attributes and can act as access policies
+info MAPPED datasets[orders].fields[ORDER_ID] kept: column "ORDER_ID", which measures read, is declared as a field without a dimension
+info MAPPED datasets[orders].fields[STATUS] kept: column "STATUS", which measures read, is declared as a field without a dimension
+info MAPPED datasets[orders].fields[amount] kept: the dimension maps to a field; its expression is engine SQL, written under SNOWFLAKE only
+info MAPPED datasets[orders].fields[country] kept: the dimension maps to a field over column "COUNTRY"
+info MAPPED datasets[orders].fields[order_date] kept: the dimension maps to a field over column "ORDER_DATE"
+info MAPPED datasets[orders].fields[region] kept: the dimension maps to a field; its expression is engine SQL, written under SNOWFLAKE only
+warning NOT_PORTABLE datasets[orders].fields[region] kept: `uri` has no Ossie counterpart and is kept only in the RILL extension
+info MAPPED datasets[orders].fields[ship_date] kept: the dimension maps to a field over column "SHIP_DATE"
+info MAPPED datasets[orders].metrics[orders] kept: the simple measure maps to a dataset-scoped metric; its expression is engine SQL, written under SNOWFLAKE only
+info MAPPED datasets[orders].metrics[refunds] kept: the simple measure maps to a dataset-scoped metric; its expression is engine SQL, written under SNOWFLAKE only
+info MAPPED datasets[orders].metrics[revenue] kept: the simple measure maps to a dataset-scoped metric; its expression is engine SQL, written under SNOWFLAKE only
+warning NOT_PORTABLE datasets[orders].metrics[revenue] kept: `format_preset` has no Ossie counterpart and is kept only in the RILL extension
+info MAPPED datasets[orders].metrics[total_amount] kept: the simple measure maps to a dataset-scoped metric; its expression is engine SQL, written under SNOWFLAKE only
+warning NOT_PORTABLE datasets[orders].nonportable_extensions[RILL].dimensions[tag] kept: the dimension unnests its values into one row per element; Ossie cannot express it with the same values, so it is kept only in the RILL extension
+warning NOT_PORTABLE datasets[orders].nonportable_extensions[RILL].measures[country_revenue] kept: the measure is computed per dimension (`per`); Ossie cannot express it with the same values, so it is kept only in the RILL extension
+warning NOT_PORTABLE datasets[orders].nonportable_extensions[RILL].measures[revenue_7d] kept: the measure is computed over a window; Ossie cannot express it with the same values, so it is kept only in the RILL extension
+warning NOT_PORTABLE datasets[orders].nonportable_extensions[RILL].measures[revenue_share_7d] kept: the measure is derived from measure "revenue_7d", which is not exported as a metric; Ossie cannot express it with the same values, so it is kept only in the RILL extension
+info MAPPED datasets[returns] kept: the metrics view maps to a dataset over returns
+info NOT_PORTABLE datasets[returns] kept: datasets have no display name, so `display_name` is kept only in the RILL extension
+info MAPPED datasets[returns].fields[reason] kept: the dimension maps to a field over column "reason"
+info MAPPED datasets[returns].fields[refund] kept: column "refund", which measures read, is declared as a field without a dimension
+info MAPPED datasets[returns].metrics[refund_total] kept: the simple measure maps to a dataset-scoped metric; its expression is engine SQL, written under DUCKDB only
+info MAPPED datasets[returns].metrics[returns] kept: the simple measure maps to a dataset-scoped metric; its expression is engine SQL, written under DUCKDB only
+warning REFERENCE_UNRESOLVED metrics[margin] lost: the measure depends on a dimension or measure that is not available to you, so it is left out
+info MAPPED metrics[net_aov] kept: the derived measure of "orders" maps to a model-scoped metric that composes its measures with AGG; its expression is engine SQL, written under SNOWFLAKE only
+info MAPPED metrics[orders__aov] kept: the derived measure of "orders" maps to a model-scoped metric that composes its measures with AGG; its expression is engine SQL, written under SNOWFLAKE only
+warning NAME_CONFLICT metrics[orders__aov] approximated: several metrics views have a derived measure named "aov", so the one of "orders" is exported as "orders__aov"; the RILL extension keeps its name
+info MAPPED metrics[returns__aov] kept: the derived measure of "returns" maps to a model-scoped metric that composes its measures with AGG; its expression is engine SQL, written under DUCKDB only
+warning NAME_CONFLICT metrics[returns__aov] approximated: several metrics views have a derived measure named "aov", so the one of "returns" is exported as "returns__aov"; the RILL extension keeps its name

@@ -1,17 +1,17 @@
+import { Message } from "@rilldata/web-common/proto/gen/rill/runtime/v1/api_pb";
 import { extractMessageText } from "@rilldata/web-common/features/chat/core/utils";
 import {
   MessageContentType,
   ToolName,
 } from "@rilldata/web-common/features/chat/core/types";
-import type { V1Message } from "@rilldata/web-common/runtime-client";
 import { describe, expect, it } from "vitest";
 
-function routerCall(content: object): V1Message {
-  return {
+function routerCall(content: object): Message {
+  return new Message({
     tool: ToolName.ROUTER_AGENT,
     contentType: MessageContentType.JSON,
     contentData: JSON.stringify(content),
-  };
+  });
 }
 
 describe("extractMessageText", () => {

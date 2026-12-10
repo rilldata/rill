@@ -1,7 +1,7 @@
 import {
-  type V1GetAIMessageResponse,
-  type V1Message,
-} from "@rilldata/web-common/runtime-client";
+  GetAIMessageResponse,
+  type Message,
+} from "@rilldata/web-common/proto/gen/rill/runtime/v1/api_pb";
 import type {
   Schema as MetricsResolverQuery,
   TimeRange,
@@ -10,6 +10,7 @@ import {
   MessageType,
   ToolName,
 } from "@rilldata/web-common/features/chat/core/types.ts";
+import { getToolCallInput } from "@rilldata/web-common/features/chat/core/utils.ts";
 import {
   type ChartFieldKind,
   isFlintCreateChartArgs,
@@ -43,7 +44,9 @@ export async function fetchMessage(
       const data = await resp.json().catch(() => ({}));
       throw { response: { status: resp.status, data } };
     }
-    const toolCallResp = (await resp.json()) as V1GetAIMessageResponse;
+    const toolCallResp = GetAIMessageResponse.fromJson(await resp.json(), {
+      ignoreUnknownFields: true,
+    });
 
     // 200 response should always have a message.
     return {
@@ -65,8 +68,8 @@ export async function fetchMessage(
  * its fields, so the call's result message tells which of them are measures and the time dimension.
  */
 export function maybeGetMetricsResolverQueryFromMessage(
-  message: V1Message,
-  resultMessage?: V1Message,
+  message: Message,
+  resultMessage?: Message,
 ): MetricsResolverQuery {
   const isOpenableCall =
     message.type === MessageType.CALL &&
@@ -81,7 +84,7 @@ export function maybeGetMetricsResolverQueryFromMessage(
     );
   }
 
-  const rawJson = message.content?.[0]?.toolCall?.input;
+  const rawJson = getToolCallInput(message);
   if (!rawJson) {
     throw error(
       400,
@@ -115,7 +118,7 @@ export function maybeGetMetricsResolverQueryFromMessage(
 
 /** The kind of every field a `create_chart` result describes, keyed by name. */
 export function getFieldKindsFromMessage(
-  resultMessage: V1Message | undefined,
+  resultMessage: Message | undefined,
 ): Record<string, ChartFieldKind> {
   if (!resultMessage?.contentData) return {};
   try {
@@ -133,7 +136,7 @@ export function getFieldKindsFromMessage(
 }
 
 export function getResolvedTimeRangesFromMessage(
-  resultMessage: V1Message | undefined,
+  resultMessage: Message | undefined,
 ): {
   resolvedTimeRange?: TimeRange;
   resolvedComparisonTimeRange?: TimeRange;

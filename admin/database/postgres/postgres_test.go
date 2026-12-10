@@ -3,13 +3,16 @@ package postgres
 import (
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/rilldata/rill/admin/database"
 	"github.com/rilldata/rill/admin/pkg/pgtestcontainer"
 	"github.com/stretchr/testify/require"
@@ -39,17 +42,21 @@ func TestPostgres(t *testing.T) {
 	t.Run("TestOrgsWithPagination", func(t *testing.T) { testOrgsWithPagination(t, db) })
 	t.Run("TestProjects", func(t *testing.T) { testProjects(t, db) })
 	t.Run("TestProjectsWithAnnotations", func(t *testing.T) { testProjectsWithAnnotations(t, db) })
+	t.Run("TestProjectsWithTags", func(t *testing.T) { testProjectsWithTags(t, db) })
 	t.Run("TestProjectsWithPagination", func(t *testing.T) { testProjectsWithPagination(t, db) })
 	t.Run("TestProjectsForUsersWithPagination", func(t *testing.T) { testProjectsForUserWithPagination(t, db) })
 	t.Run("TestMembersWithPagination", func(t *testing.T) { testOrgsMembersPagination(t, db) })
 	t.Run("TestUpsertProjectVariable", func(t *testing.T) { testUpsertProjectVariable(t, db) })
 	t.Run("TestConnectorOAuth", func(t *testing.T) { testConnectorOAuth(t, db) })
+	t.Run("TestSlack", func(t *testing.T) { testSlack(t, db) })
 	t.Run("TestEmbedUsers", func(t *testing.T) { testEmbedUsers(t, db) })
+	t.Run("TestEmbedUsersConcurrentUpsert", func(t *testing.T) { testEmbedUsersConcurrentUpsert(t, db) })
 	t.Run("TestManagedGitRepos", func(t *testing.T) { testManagedGitRepos(t, db) })
 	t.Run("TestOrganizationMemberUserAttributes", func(t *testing.T) { testOrganizationMemberUserAttributes(t, db) })
 	t.Run("TestOrganizationInviteAttributes", func(t *testing.T) { testOrganizationInviteAttributes(t, db) })
 	t.Run("TestOrganizationInviteUsergroups", func(t *testing.T) { testOrganizationInviteUsergroups(t, db) })
 	t.Run("TestAttributeValidation", func(t *testing.T) { testAttributeValidation(t, db) })
+	t.Run("TestNilAttributes", func(t *testing.T) { testNilAttributes(t, db) })
 
 	t.Run("TestOrgNameValidation", func(t *testing.T) {
 		cases := []struct {
@@ -170,6 +177,20 @@ func testOrganizations(t *testing.T, db database.DB) {
 	})
 	require.NoError(t, err)
 	require.Equal(t, "", org.DefaultProvisioner)
+
+	// Check that DisableProjectDomainAccess is only changed when set
+	disableProjectDomainAccess := true
+	org, err = db.UpdateOrganization(ctx, org.ID, &database.UpdateOrganizationOptions{
+		Name:                       org.Name,
+		DisableProjectDomainAccess: &disableProjectDomainAccess,
+	})
+	require.NoError(t, err)
+	require.True(t, org.DisableProjectDomainAccess)
+	org, err = db.UpdateOrganization(ctx, org.ID, &database.UpdateOrganizationOptions{
+		Name: org.Name,
+	})
+	require.NoError(t, err)
+	require.True(t, org.DisableProjectDomainAccess)
 
 	err = db.DeleteOrganization(ctx, org.Name)
 	require.NoError(t, err)
@@ -330,6 +351,130 @@ func testProjectsWithAnnotations(t *testing.T, db database.DB) {
 	require.NoError(t, err)
 }
 
+func testProjectsWithTags(t *testing.T, db database.DB) {
+	ctx := context.Background()
+
+	org, err := db.InsertOrganization(ctx, &database.InsertOrganizationOptions{Name: "tags"})
+	require.NoError(t, err)
+	user, err := db.InsertUser(ctx, &database.InsertUserOptions{Email: "tags@example.com"})
+	require.NoError(t, err)
+	viewer, err := db.FindProjectRole(ctx, database.ProjectRoleNameViewer)
+	require.NoError(t, err)
+
+	// Tags default to empty and are normalized on insert
+	untagged, err := db.InsertProject(ctx, &database.InsertProjectOptions{OrganizationID: org.ID, Name: "untagged"})
+	require.NoError(t, err)
+	require.Empty(t, untagged.Tags)
+	prod, err := db.InsertProject(ctx, &database.InsertProjectOptions{OrganizationID: org.ID, Name: "prod", Tags: []string{"Prod", "eu", "prod"}, Public: true})
+	require.NoError(t, err)
+	require.Equal(t, []string{"eu", "prod"}, prod.Tags)
+	stage, err := db.InsertProject(ctx, &database.InsertProjectOptions{OrganizationID: org.ID, Name: "stage", Tags: []string{"stage"}})
+	require.NoError(t, err)
+	sandbox, err := db.InsertProject(ctx, &database.InsertProjectOptions{OrganizationID: org.ID, Name: "sandbox", Tags: []string{"sandbox"}})
+	require.NoError(t, err)
+	require.NoError(t, db.InsertProjectMemberUser(ctx, sandbox.ID, user.ID, viewer.ID, false, nil))
+	_, err = db.InsertProject(ctx, &database.InsertProjectOptions{OrganizationID: org.ID, Name: "invalid", Tags: []string{"not valid"}})
+	require.ErrorIs(t, err, database.ErrValidation)
+
+	// UpdateProjectTags adds and removes tags
+	stage, err = db.UpdateProjectTags(ctx, stage.ID, []string{"EU", "tmp"}, nil)
+	require.NoError(t, err)
+	require.Equal(t, []string{"eu", "stage", "tmp"}, stage.Tags)
+	stage, err = db.UpdateProjectTags(ctx, stage.ID, nil, []string{"tmp"})
+	require.NoError(t, err)
+	require.Equal(t, []string{"eu", "stage"}, stage.Tags)
+	_, err = db.UpdateProjectTags(ctx, stage.ID, []string{"a", "b", "c", "d", "e", "f", "g", "h", "i"}, nil)
+	require.ErrorIs(t, err, database.ErrValidation)
+
+	// Concurrent updates keep each other's changes, and the limit applies to the tags they add together
+	concurrent, err := db.InsertProject(ctx, &database.InsertProjectOptions{OrganizationID: org.ID, Name: "concurrent"})
+	require.NoError(t, err)
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	errs := make([]error, database.MaxProjectTags+1)
+	for i := range errs {
+		wg.Go(func() {
+			<-start
+			_, errs[i] = db.UpdateProjectTags(ctx, concurrent.ID, []string{fmt.Sprintf("tag%d", i)}, nil)
+		})
+	}
+	close(start)
+	wg.Wait()
+	var added []string
+	for i, err := range errs {
+		if err == nil {
+			added = append(added, fmt.Sprintf("tag%d", i))
+		} else {
+			require.ErrorIs(t, err, database.ErrValidation)
+		}
+	}
+	require.Len(t, added, database.MaxProjectTags)
+	concurrent, err = db.FindProject(ctx, concurrent.ID)
+	require.NoError(t, err)
+	require.ElementsMatch(t, added, concurrent.Tags)
+	require.NoError(t, db.DeleteProject(ctx, concurrent.ID))
+
+	// Updating the other fields keeps the tags
+	stage, err = db.UpdateProject(ctx, stage.ID, &database.UpdateProjectOptions{Name: stage.Name, Description: "staging"})
+	require.NoError(t, err)
+	require.Equal(t, "staging", stage.Description)
+	require.Equal(t, []string{"eu", "stage"}, stage.Tags)
+	stage, err = db.FindProject(ctx, stage.ID)
+	require.NoError(t, err)
+	require.Equal(t, []string{"eu", "stage"}, stage.Tags)
+
+	names := func(projs []*database.Project) []string {
+		res := make([]string, len(projs))
+		for i, p := range projs {
+			res[i] = p.Name
+		}
+		return res
+	}
+
+	// Filtering matches any of the tags, and nil or empty tags mean no filter
+	projs, err := db.FindProjectsForOrganization(ctx, org.ID, nil, "", 10)
+	require.NoError(t, err)
+	require.Equal(t, []string{"prod", "sandbox", "stage", "untagged"}, names(projs))
+	projs, err = db.FindProjectsForOrganization(ctx, org.ID, []string{}, "", 10)
+	require.NoError(t, err)
+	require.Len(t, projs, 4)
+	projs, err = db.FindProjectsForOrganization(ctx, org.ID, []string{"eu", "sandbox"}, "", 10)
+	require.NoError(t, err)
+	require.Equal(t, []string{"prod", "sandbox", "stage"}, names(projs))
+	projs, err = db.FindProjectsForOrganization(ctx, org.ID, []string{"missing"}, "", 10)
+	require.NoError(t, err)
+	require.Empty(t, projs)
+
+	// Pagination continues after the last project of the filtered page
+	projs, err = db.FindProjectsForOrganization(ctx, org.ID, []string{"eu", "sandbox"}, "", 2)
+	require.NoError(t, err)
+	require.Equal(t, []string{"prod", "sandbox"}, names(projs))
+	projs, err = db.FindProjectsForOrganization(ctx, org.ID, []string{"eu", "sandbox"}, projs[1].Name, 2)
+	require.NoError(t, err)
+	require.Equal(t, []string{"stage"}, names(projs))
+
+	// The user sees the public project and the project they are a member of
+	projs, err = db.FindProjectsForOrgAndUser(ctx, org.ID, user.ID, true, true, nil, "", 10)
+	require.NoError(t, err)
+	require.Equal(t, []string{"prod", "sandbox"}, names(projs))
+	projs, err = db.FindProjectsForOrgAndUser(ctx, org.ID, user.ID, true, true, []string{"sandbox", "stage"}, "", 10)
+	require.NoError(t, err)
+	require.Equal(t, []string{"sandbox"}, names(projs))
+
+	projs, err = db.FindPublicProjectsInOrganization(ctx, org.ID, []string{"prod"}, "", 10)
+	require.NoError(t, err)
+	require.Equal(t, []string{"prod"}, names(projs))
+	projs, err = db.FindPublicProjectsInOrganization(ctx, org.ID, []string{"sandbox"}, "", 10)
+	require.NoError(t, err)
+	require.Empty(t, projs)
+
+	for _, p := range []*database.Project{untagged, prod, stage, sandbox} {
+		require.NoError(t, db.DeleteProject(ctx, p.ID))
+	}
+	require.NoError(t, db.DeleteOrganization(ctx, org.Name))
+	require.NoError(t, db.DeleteUser(ctx, user.ID))
+}
+
 func testProjectsWithPagination(t *testing.T, db database.DB) {
 	ctx := context.Background()
 
@@ -361,14 +506,14 @@ func testProjectsWithPagination(t *testing.T, db database.DB) {
 	require.Equal(t, "other", proj3.Name)
 
 	// fetch project name without name filter
-	projs, err := db.FindProjectsForOrganization(ctx, org.ID, "", 2)
+	projs, err := db.FindProjectsForOrganization(ctx, org.ID, nil, "", 2)
 	require.NoError(t, err)
 	require.Equal(t, len(projs), 2)
 	require.Equal(t, "alpha", projs[0].Name)
 	require.Equal(t, "beta", projs[1].Name)
 
 	// fetch project with name filter
-	projs, err = db.FindProjectsForOrganization(ctx, org.ID, projs[1].Name, 2)
+	projs, err = db.FindProjectsForOrganization(ctx, org.ID, nil, projs[1].Name, 2)
 	require.NoError(t, err)
 	require.Equal(t, len(projs), 1)
 	require.Equal(t, "gamma", projs[0].Name)
@@ -422,14 +567,14 @@ func testProjectsForUserWithPagination(t *testing.T, db database.DB) {
 	require.Equal(t, "internal", proj3.Name)
 
 	// fetch projects without name filter
-	projs, err := db.FindProjectsForOrgAndUser(ctx, org.ID, user.ID, true, true, "", 2)
+	projs, err := db.FindProjectsForOrgAndUser(ctx, org.ID, user.ID, true, true, nil, "", 2)
 	require.NoError(t, err)
 	require.Equal(t, len(projs), 2)
 	require.Equal(t, "alpha", projs[0].Name)
 	require.Equal(t, "beta", projs[1].Name)
 
 	// fetch project with name filter
-	projs, err = db.FindProjectsForOrgAndUser(ctx, org.ID, user.ID, true, true, projs[1].Name, 2)
+	projs, err = db.FindProjectsForOrgAndUser(ctx, org.ID, user.ID, true, true, nil, projs[1].Name, 2)
 	require.NoError(t, err)
 	require.Equal(t, len(projs), 1)
 	require.Equal(t, "gamma", projs[0].Name)
@@ -600,6 +745,168 @@ func testConnectorOAuth(t *testing.T, db database.DB) {
 	require.ErrorIs(t, err, database.ErrNotFound)
 }
 
+func testSlack(t *testing.T, db database.DB) {
+	ctx := context.Background()
+	conn := db.(*connection)
+
+	user1, err := db.InsertUser(ctx, &database.InsertUserOptions{Email: "slack-user1@example.com"})
+	require.NoError(t, err)
+	user2, err := db.InsertUser(ctx, &database.InsertUserOptions{Email: "slack-user2@example.com"})
+	require.NoError(t, err)
+	org, err := db.InsertOrganization(ctx, &database.InsertOrganizationOptions{Name: "slack-org"})
+	require.NoError(t, err)
+	defer func() { require.NoError(t, db.DeleteOrganization(ctx, org.Name)) }()
+	otherOrg, err := db.InsertOrganization(ctx, &database.InsertOrganizationOptions{Name: "slack-other-org"})
+	require.NoError(t, err)
+	defer func() { require.NoError(t, db.DeleteOrganization(ctx, otherOrg.Name)) }()
+	proj1, err := db.InsertProject(ctx, &database.InsertProjectOptions{OrganizationID: org.ID, Name: "slack-proj1"})
+	require.NoError(t, err)
+	defer func() { require.NoError(t, db.DeleteProject(ctx, proj1.ID)) }()
+	proj2, err := db.InsertProject(ctx, &database.InsertProjectOptions{OrganizationID: org.ID, Name: "slack-proj2"})
+	require.NoError(t, err)
+	defer func() { require.NoError(t, db.DeleteProject(ctx, proj2.ID)) }()
+
+	install := func(orgID, teamID string) (*database.SlackInstallation, error) {
+		return db.UpsertSlackInstallation(ctx, &database.UpsertSlackInstallationOptions{
+			OrgID:             orgID,
+			TeamID:            teamID,
+			TeamName:          "Example",
+			TeamURL:           "https://example.slack.com/",
+			AppID:             "A1",
+			BotUserID:         "UBOT",
+			BotToken:          "xoxb-" + teamID,
+			Scopes:            []string{"chat:write", "im:history"},
+			InstalledByUserID: &user1.ID,
+		})
+	}
+
+	// The bot token is encrypted at rest and decrypted when read
+	inst, err := install(org.ID, "T1")
+	require.NoError(t, err)
+	require.Equal(t, "xoxb-T1", inst.BotToken)
+	require.Equal(t, []string{"chat:write", "im:history"}, inst.Scopes)
+	require.True(t, inst.Enabled)
+	var stored, keyID string
+	require.NoError(t, conn.db.QueryRowxContext(ctx, "SELECT bot_token, bot_token_encryption_key_id FROM slack_installations WHERE id=$1", inst.ID).Scan(&stored, &keyID))
+	require.NotEqual(t, "xoxb-T1", stored)
+	require.NotEmpty(t, keyID)
+	for _, find := range []func() (*database.SlackInstallation, error){
+		func() (*database.SlackInstallation, error) { return db.FindSlackInstallation(ctx, inst.ID) },
+		func() (*database.SlackInstallation, error) { return db.FindSlackInstallationForOrg(ctx, org.ID) },
+		func() (*database.SlackInstallation, error) { return db.FindSlackInstallationForTeam(ctx, "T1") },
+	} {
+		found, err := find()
+		require.NoError(t, err)
+		require.Equal(t, inst.ID, found.ID)
+		require.Equal(t, "xoxb-T1", found.BotToken)
+	}
+
+	// A workspace is connected to one organization
+	_, err = install(otherOrg.ID, "T1")
+	require.ErrorIs(t, err, database.ErrNotUnique)
+
+	// Pausing, then installing again, resumes the installation and keeps its ID
+	inst, err = db.UpdateSlackInstallationEnabled(ctx, inst.ID, false)
+	require.NoError(t, err)
+	require.False(t, inst.Enabled)
+	again, err := install(org.ID, "T1")
+	require.NoError(t, err)
+	require.Equal(t, inst.ID, again.ID)
+	require.True(t, again.Enabled)
+
+	// Connecting another Rill user clears the default project; reconnecting the same user keeps it
+	_, err = db.FindSlackUserLink(ctx, inst.ID, "U1")
+	require.ErrorIs(t, err, database.ErrNotFound)
+	link, err := db.UpsertSlackUserLink(ctx, &database.UpsertSlackUserLinkOptions{InstallationID: inst.ID, SlackUserID: "U1", UserID: user1.ID})
+	require.NoError(t, err)
+	require.Nil(t, link.DefaultProjectID)
+	link, err = db.UpdateSlackUserLinkDefaultProject(ctx, inst.ID, "U1", &proj1.ID)
+	require.NoError(t, err)
+	require.Equal(t, proj1.ID, *link.DefaultProjectID)
+	link, err = db.UpsertSlackUserLink(ctx, &database.UpsertSlackUserLinkOptions{InstallationID: inst.ID, SlackUserID: "U1", UserID: user1.ID})
+	require.NoError(t, err)
+	require.Equal(t, proj1.ID, *link.DefaultProjectID)
+	link, err = db.UpsertSlackUserLink(ctx, &database.UpsertSlackUserLinkOptions{InstallationID: inst.ID, SlackUserID: "U1", UserID: user2.ID})
+	require.NoError(t, err)
+	require.Equal(t, user2.ID, link.UserID)
+	require.Nil(t, link.DefaultProjectID)
+	count, err := db.CountSlackUserLinks(ctx, inst.ID)
+	require.NoError(t, err)
+	require.Equal(t, 1, count)
+
+	// Answers in a thread run one at a time, and the thread keeps its project and conversation
+	acquire := func(userID, projectID string, busyUntil time.Time) (*database.SlackThread, bool, error) {
+		return db.AcquireSlackThread(ctx, &database.AcquireSlackThreadOptions{
+			InstallationID: inst.ID,
+			ChannelID:      "D1",
+			ThreadTS:       "1700000000.000100",
+			UserID:         userID,
+			ProjectID:      projectID,
+			BusyUntil:      busyUntil,
+		})
+	}
+	thread, ok, err := acquire(user1.ID, proj1.ID, time.Now().Add(time.Minute))
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.Equal(t, proj1.ID, thread.ProjectID)
+	require.Empty(t, thread.ConversationID)
+	_, ok, err = acquire(user1.ID, proj1.ID, time.Now().Add(time.Minute))
+	require.NoError(t, err)
+	require.False(t, ok, "the thread is busy")
+	require.NoError(t, db.ReleaseSlackThread(ctx, thread.ID, "conv1"))
+	thread, ok, err = acquire(user1.ID, proj2.ID, time.Now().Add(-time.Second))
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.Equal(t, proj1.ID, thread.ProjectID)
+	require.Equal(t, "conv1", thread.ConversationID)
+	// A lease that has run out (e.g. after a crash) doesn't block the thread
+	_, ok, err = acquire(user1.ID, proj1.ID, time.Now().Add(time.Minute))
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.NoError(t, db.ReleaseSlackThread(ctx, thread.ID, ""))
+	found, err := db.FindSlackThread(ctx, inst.ID, "D1", "1700000000.000100", user1.ID)
+	require.NoError(t, err)
+	require.Equal(t, "conv1", found.ConversationID)
+	require.Nil(t, found.BusyUntil)
+	// Another user in the same thread gets their own conversation
+	other, ok, err := acquire(user2.ID, proj2.ID, time.Now().Add(time.Minute))
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.NotEqual(t, thread.ID, other.ID)
+	require.Equal(t, proj2.ID, other.ProjectID)
+
+	// A channel is connected to one project at a time
+	_, err = db.FindSlackChannel(ctx, inst.ID, "C1")
+	require.ErrorIs(t, err, database.ErrNotFound)
+	channel, err := db.UpsertSlackChannel(ctx, &database.UpsertSlackChannelOptions{InstallationID: inst.ID, ChannelID: "C1", ProjectID: proj1.ID, Explore: "", ConnectedByUserID: &user1.ID})
+	require.NoError(t, err)
+	require.Equal(t, proj1.ID, channel.ProjectID)
+	channel, err = db.UpsertSlackChannel(ctx, &database.UpsertSlackChannelOptions{InstallationID: inst.ID, ChannelID: "C1", ProjectID: proj2.ID, Explore: "sales", ConnectedByUserID: &user2.ID})
+	require.NoError(t, err)
+	require.Equal(t, proj2.ID, channel.ProjectID)
+	require.Equal(t, "sales", channel.Explore)
+	found2, err := db.FindSlackChannel(ctx, inst.ID, "C1")
+	require.NoError(t, err)
+	require.Equal(t, user2.ID, *found2.ConnectedByUserID)
+	require.NoError(t, db.DeleteSlackChannel(ctx, inst.ID, "C1"))
+	require.ErrorIs(t, db.DeleteSlackChannel(ctx, inst.ID, "C1"), database.ErrNotFound)
+
+	// Installing into another workspace drops the connections and threads of the previous one
+	moved, err := install(org.ID, "T2")
+	require.NoError(t, err)
+	require.NotEqual(t, inst.ID, moved.ID)
+	_, err = db.FindSlackUserLink(ctx, inst.ID, "U1")
+	require.ErrorIs(t, err, database.ErrNotFound)
+	_, err = db.FindSlackThread(ctx, inst.ID, "D1", "1700000000.000100", user1.ID)
+	require.ErrorIs(t, err, database.ErrNotFound)
+	_, err = db.FindSlackInstallationForTeam(ctx, "T1")
+	require.ErrorIs(t, err, database.ErrNotFound)
+
+	require.NoError(t, db.DeleteSlackInstallation(ctx, moved.ID))
+	_, err = db.FindSlackInstallationForOrg(ctx, org.ID)
+	require.ErrorIs(t, err, database.ErrNotFound)
+}
+
 func testEmbedUsers(t *testing.T, db database.DB) {
 	ctx := context.Background()
 	conn := db.(*connection)
@@ -719,6 +1026,84 @@ func testEmbedUsers(t *testing.T, db database.DB) {
 	require.Nil(t, vf.EmbedOwnerID)
 	_, err = conn.db.ExecContext(ctx, "DELETE FROM embed_users WHERE id = 'ext_1'")
 	require.NoError(t, err)
+
+	// An external user ID of the maximum size that GetIFrame accepts (2048 bytes) fits in the unique index on it.
+	// The ID is random, since Postgres compresses large index entries and only rejects those that are still too large.
+	longID := make([]byte, 1536)
+	_, err = rand.Read(longID)
+	require.NoError(t, err)
+	externalUserID := base64.RawURLEncoding.EncodeToString(longID)
+	require.Len(t, externalUserID, 2048)
+	err = db.UpsertEmbedUser(ctx, &database.UpsertEmbedUserOptions{
+		ID:             "ext_2",
+		ProjectID:      projectID,
+		ExternalUserID: externalUserID,
+	})
+	require.NoError(t, err)
+	u, err = db.FindEmbedUser(ctx, "ext_2")
+	require.NoError(t, err)
+	require.Equal(t, externalUserID, u.ExternalUserID)
+}
+
+// testEmbedUsersConcurrentUpsert tests that concurrent first upserts of the same embed user all succeed and store one row.
+// It covers a host page that loads several iframes in parallel for an external user that isn't stored yet.
+func testEmbedUsersConcurrentUpsert(t *testing.T, db database.DB) {
+	ctx := context.Background()
+	conn := db.(*connection)
+
+	org, err := db.InsertOrganization(ctx, &database.InsertOrganizationOptions{Name: "embed-users-concurrent"})
+	require.NoError(t, err)
+	defer func() { require.NoError(t, db.DeleteOrganization(ctx, org.Name)) }()
+	proj, err := db.InsertProject(ctx, &database.InsertProjectOptions{OrganizationID: org.ID, Name: "embed-users-concurrent"})
+	require.NoError(t, err)
+	defer func() { require.NoError(t, db.DeleteProject(ctx, proj.ID)) }()
+
+	// The race window is narrow, so it takes many new users to hit it reliably.
+	// Two calls per user keep the test fast, since database/sql only keeps two idle connections by default.
+	const users = 200
+	const callsPerUser = 2
+	for i := range users {
+		// Every other user gets calls with different identities, in which case the identity of any one call may be stored.
+		identities := make([]map[string]any, callsPerUser)
+		for j := range callsPerUser {
+			identities[j] = map[string]any{"tenant": "t1"}
+			if i%2 == 1 {
+				identities[j]["call"] = float64(j)
+			}
+		}
+
+		var wg sync.WaitGroup
+		start := make(chan struct{})
+		errs := make([]error, callsPerUser)
+		for j := range callsPerUser {
+			wg.Go(func() {
+				<-start
+				errs[j] = db.UpsertEmbedUser(ctx, &database.UpsertEmbedUserOptions{
+					ID:             fmt.Sprintf("ext_concurrent_%d", i),
+					ProjectID:      proj.ID,
+					ExternalUserID: fmt.Sprintf("user%d", i),
+					Attributes:     identities[j],
+				})
+			})
+		}
+		close(start)
+		wg.Wait()
+		for _, err := range errs {
+			require.NoError(t, err)
+		}
+
+		u, err := db.FindEmbedUser(ctx, fmt.Sprintf("ext_concurrent_%d", i))
+		require.NoError(t, err)
+		require.Equal(t, proj.ID, u.ProjectID)
+		require.Equal(t, fmt.Sprintf("user%d", i), u.ExternalUserID)
+		require.Nil(t, u.Email)
+		require.Contains(t, identities, u.Attributes)
+	}
+
+	var count int
+	err = conn.db.QueryRowxContext(ctx, "SELECT count(*) FROM embed_users WHERE project_id = $1", proj.ID).Scan(&count)
+	require.NoError(t, err)
+	require.Equal(t, users, count)
 }
 
 func testUpsertProjectVariable(t *testing.T, db database.DB) {
@@ -953,6 +1338,70 @@ func testOrganizationMemberUserAttributes(t *testing.T, db database.DB) {
 	})
 
 	// Cleanup
+	require.NoError(t, db.DeleteOrganization(ctx, org.Name))
+	require.NoError(t, db.DeleteUser(ctx, user.ID))
+}
+
+// testNilAttributes checks that nil attribute maps are written to NOT NULL JSONB columns as before the move to pgx v5,
+// which encodes a nil map argument as SQL NULL instead of a JSON null.
+func testNilAttributes(t *testing.T, db database.DB) {
+	ctx := context.Background()
+
+	user, err := db.InsertUser(ctx, &database.InsertUserOptions{Email: "nil-attrs@rilldata.com"})
+	require.NoError(t, err)
+	org, err := db.InsertOrganization(ctx, &database.InsertOrganizationOptions{Name: "nil-attrs"})
+	require.NoError(t, err)
+	role, err := db.FindOrganizationRole(ctx, database.OrganizationRoleNameViewer)
+	require.NoError(t, err)
+	proj, err := db.InsertProject(ctx, &database.InsertProjectOptions{OrganizationID: org.ID, Name: "nil-attrs"})
+	require.NoError(t, err)
+
+	t.Run("InsertOrganizationMemberUser if not exists", func(t *testing.T) {
+		inserted, err := db.InsertOrganizationMemberUser(ctx, org.ID, user.ID, role.ID, nil, true)
+		require.NoError(t, err)
+		require.True(t, inserted)
+
+		members, err := db.FindOrganizationMemberUsers(ctx, org.ID, "", true, "", 1, "")
+		require.NoError(t, err)
+		require.Len(t, members, 1)
+		require.Empty(t, members[0].Attributes)
+	})
+
+	t.Run("InsertMagicAuthToken without attributes", func(t *testing.T) {
+		tkn, err := db.InsertMagicAuthToken(ctx, &database.InsertMagicAuthTokenOptions{
+			ID:         uuid.NewString(),
+			SecretHash: []byte("hash"),
+			ProjectID:  proj.ID,
+		})
+		require.NoError(t, err)
+		require.Nil(t, tkn.Attributes)
+		require.Equal(t, []string{}, tkn.Fields)
+
+		tkn, err = db.FindMagicAuthToken(ctx, tkn.ID, false)
+		require.NoError(t, err)
+		require.Nil(t, tkn.Attributes)
+		require.Equal(t, []string{}, tkn.Fields)
+	})
+
+	t.Run("InsertMagicAuthToken with attributes and fields", func(t *testing.T) {
+		attrs := map[string]any{"email": "nil-attrs@rilldata.com"}
+		fields := []string{"a", "b c", "d,e"}
+		tkn, err := db.InsertMagicAuthToken(ctx, &database.InsertMagicAuthTokenOptions{
+			ID:         uuid.NewString(),
+			SecretHash: []byte("hash"),
+			ProjectID:  proj.ID,
+			Attributes: attrs,
+			Fields:     fields,
+		})
+		require.NoError(t, err)
+
+		tkn, err = db.FindMagicAuthToken(ctx, tkn.ID, false)
+		require.NoError(t, err)
+		require.Equal(t, attrs, tkn.Attributes)
+		require.Equal(t, fields, tkn.Fields)
+	})
+
+	require.NoError(t, db.DeleteProject(ctx, proj.ID))
 	require.NoError(t, db.DeleteOrganization(ctx, org.Name))
 	require.NoError(t, db.DeleteUser(ctx, user.ID))
 }

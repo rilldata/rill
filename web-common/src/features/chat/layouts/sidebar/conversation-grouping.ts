@@ -1,23 +1,22 @@
+import type { Conversation } from "@rilldata/web-common/proto/gen/rill/runtime/v1/api_pb";
 import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
-import type { V1Conversation } from "../../../../runtime-client";
 
 /**
  * Group conversations by date categories (Today, Yesterday, etc.)
  */
-export function groupConversationsByDate(conversations: V1Conversation[]): {
-  [key: string]: V1Conversation[];
+export function groupConversationsByDate(conversations: Conversation[]): {
+  [key: string]: Conversation[];
 } {
-  const groups: { [key: string]: V1Conversation[] } = {};
+  const groups: { [key: string]: Conversation[] } = {};
   const now = new Date();
 
   // Get today's date at midnight in local timezone
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
 
   conversations.forEach((conv) => {
-    const dateStr = conv.updatedOn || conv.createdOn || "";
-    if (!dateStr) return;
+    const date = (conv.updatedOn ?? conv.createdOn)?.toDate();
+    if (!date) return;
 
-    const date = new Date(dateStr);
     // Get conversation date at midnight in local timezone
     const convDate = new Date(
       date.getFullYear(),
@@ -50,9 +49,9 @@ export function groupConversationsByDate(conversations: V1Conversation[]): {
   // Sort conversations within each group by date (newest first)
   Object.keys(groups).forEach((key) => {
     groups[key].sort((a, b) => {
-      const dateA = new Date(a.updatedOn || a.createdOn || "");
-      const dateB = new Date(b.updatedOn || b.createdOn || "");
-      return dateB.getTime() - dateA.getTime();
+      const dateA = (a.updatedOn ?? a.createdOn)?.toDate().getTime() ?? NaN;
+      const dateB = (b.updatedOn ?? b.createdOn)?.toDate().getTime() ?? NaN;
+      return dateB - dateA;
     });
   });
 

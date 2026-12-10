@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { V1Conversation } from "@rilldata/web-common/runtime-client";
+  import type { Conversation } from "@rilldata/web-common/proto/gen/rill/runtime/v1/api_pb";
   import Button from "@rilldata/web-common/components/button/Button.svelte";
   import Trash from "@rilldata/web-common/components/icons/Trash.svelte";
   import DeleteConversationDialog from "@rilldata/web-common/features/chat/core/DeleteConversationDialog.svelte";
@@ -19,10 +19,10 @@
     onClick,
     onDeleted,
   }: {
-    conversation: V1Conversation;
+    conversation: Conversation;
     active: boolean;
     basePath: string;
-    getTitle: (conversation: V1Conversation) => string;
+    getTitle: (conversation: Conversation) => string;
     onClick: () => void;
     onDeleted: () => void;
   } = $props();
@@ -39,7 +39,7 @@
     if (!newTitle || newTitle === conversation.title) return;
 
     try {
-      await renameConversation(runtimeClient, conversation.id!, newTitle);
+      await renameConversation(runtimeClient, conversation.id, newTitle);
     } catch (err) {
       console.error("Failed to rename conversation", err);
       eventBus.emit("notification", {
@@ -101,7 +101,7 @@
 </div>
 
 <DeleteConversationDialog
-  conversationId={conversation.id!}
+  conversationId={conversation.id}
   bind:open={confirmingDelete}
   {onDeleted}
 />

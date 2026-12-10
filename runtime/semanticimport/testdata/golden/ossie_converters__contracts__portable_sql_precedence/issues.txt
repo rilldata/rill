@@ -1,0 +1,8 @@
+info kept MAPPED datasets[orders]: metrics view "orders" over analytics.public.orders
+info lost METADATA_NOT_APPLIED datasets[orders]: primary and unique keys are not applied: metrics views do not declare keys
+info kept FIELD_INLINED datasets[orders].fields[amount]: the field has no dimension metadata and metrics use it, so it is inlined into their expressions instead of becoming a dimension
+info kept MAPPED datasets[orders].fields[id]: dimension "id" with column "id" (expression from portable sql)
+info kept MAPPED datasets[orders].fields[net_amount]: dimension "net_amount" with expression (expression from portable sql)
+warning lost NO_MEASURES datasets[refunds]: the dataset has no metrics that could be imported, and a metrics view needs at least one measure, so it is not imported (fields: 2)
+info kept MAPPED metrics[total_amount]: measure "total_amount" in metrics view "orders" (expression from portable sql)
+warning lost RELATIONSHIP_NOT_APPLIED relationships[orders_to_refunds]: the join from orders to refunds is not applied: a metrics view reads one table, so fields of refunds cannot be used with metrics of orders

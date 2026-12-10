@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rilldata/rill/runtime/pkg/fileutil"
 	"github.com/rilldata/rill/runtime/pkg/observability"
 	"go.uber.org/zap"
 	"gocloud.dev/blob"
@@ -68,6 +69,12 @@ func (d *db) pullFromRemote(ctx context.Context, updateCatalog bool) error {
 
 		table := strings.TrimSuffix(obj.Key, "/")
 		d.logger.Debug("SyncWithObjectStorage: discovered table", zap.String("table", table), observability.ZapCtx(ctx))
+		// Listed keys are not necessarily the keys we wrote (for example, GCS unescapes "__0x2f__" to "/" when listing),
+		// so skip directories that don't map to a single directory in the local path.
+		if !fileutil.IsPathSegment(table) {
+			d.logger.Warn("SyncWithObjectStorage: skipping invalid table directory", zap.String("table", table), observability.ZapCtx(ctx))
+			continue
+		}
 
 		// get version of the table
 		var b []byte
@@ -93,6 +100,11 @@ func (d *db) pullFromRemote(ctx context.Context, updateCatalog bool) error {
 			d.logger.Debug("SyncWithObjectStorage: failed to unmarshal table metadata", zap.String("table", table), zap.Error(err), observability.ZapCtx(ctx))
 			continue
 		}
+		// The catalog and attached paths use the metadata's name, so it must match the validated directory.
+		if remoteMeta.Name != table || !fileutil.IsPathSegment(remoteMeta.Version) {
+			d.logger.Warn("SyncWithObjectStorage: skipping table with invalid metadata", zap.String("table", table), zap.String("name", remoteMeta.Name), zap.String("version", remoteMeta.Version), observability.ZapCtx(ctx))
+			continue
+		}
 		remoteTables[table] = remoteMeta
 
 		// check if table is locally present
@@ -105,7 +117,8 @@ func (d *db) pullFromRemote(ctx context.Context, updateCatalog bool) error {
 			return err
 		}
 
-		tblIter := d.remote.List(&blob.ListOptions{Prefix: path.Join(table, remoteMeta.Version)})
+		versionDir := path.Join(table, remoteMeta.Version)
+		tblIter := d.remote.List(&blob.ListOptions{Prefix: versionDir})
 		// download all objects in the table and current version
 		for {
 			obj, err := tblIter.Next(gctx)
@@ -114,6 +127,11 @@ func (d *db) pullFromRemote(ctx context.Context, updateCatalog bool) error {
 					break
 				}
 				return err
+			}
+			// We only write files directly in the version directory (see pushToRemote).
+			if name, ok := strings.CutPrefix(obj.Key, versionDir+"/"); !ok || !fileutil.IsPathSegment(name) {
+				d.logger.Warn("SyncWithObjectStorage: skipping invalid table file", zap.String("table", table), zap.String("key", obj.Key), observability.ZapCtx(ctx))
+				continue
 			}
 			g.Go(func() error {
 				return retry(gctx, func() error {

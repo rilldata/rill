@@ -1,4 +1,9 @@
 <script lang="ts">
+  import {
+    ADMIN_URL,
+    CANONICAL_ADMIN_URL,
+  } from "@rilldata/web-admin/client/http-client";
+  import { getSafeRedirectURL } from "@rilldata/web-admin/features/authentication/auth-flow-utils";
   import GithubRepoInline from "@rilldata/web-admin/features/projects/github/GithubRepoInline.svelte";
   import CtaButton from "@rilldata/web-common/components/calls-to-action/CTAButton.svelte";
   import CtaContentContainer from "@rilldata/web-common/components/calls-to-action/CTAContentContainer.svelte";
@@ -9,10 +14,16 @@
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
 
   const urlParams = new URLSearchParams(window.location.search);
-  const redirectURL = urlParams.get("redirect");
-  const remote = new URL(decodeURIComponent(redirectURL)).searchParams.get(
-    "remote",
-  );
+  // The button continues Rill's own Github flow (on the admin service or this frontend),
+  // so a crafted link must not point it at another site or a javascript: URL.
+  const redirectURL = getSafeRedirectURL(urlParams.get("redirect"), [
+    window.location.origin,
+    ADMIN_URL,
+    CANONICAL_ADMIN_URL,
+  ]);
+  const remote = redirectURL
+    ? new URL(redirectURL).searchParams.get("remote")
+    : null;
 </script>
 
 <svelte:head>
@@ -33,10 +44,14 @@
         />
       </CtaMessage>
     {/if}
-    <div class="mt-4 w-full flex justify-center">
-      <CtaButton variant="primary" href={redirectURL} rel="external">
-        {m.github_connect_to_github()}
-      </CtaButton>
-    </div>
+    {#if redirectURL}
+      <div class="mt-4 w-full flex justify-center">
+        <CtaButton variant="primary" href={redirectURL} rel="external">
+          {m.github_connect_to_github()}
+        </CtaButton>
+      </div>
+    {:else}
+      <CtaMessage>{m.github_connect_invalid_link()}</CtaMessage>
+    {/if}
   </CtaContentContainer>
 </CtaLayoutContainer>

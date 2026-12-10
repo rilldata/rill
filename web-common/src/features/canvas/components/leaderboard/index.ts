@@ -25,11 +25,13 @@ import {
 } from "@rilldata/web-common/runtime-client";
 import { get, writable, type Writable } from "svelte/store";
 import type { CanvasEntity, ComponentPath } from "../../stores/canvas-entity";
+import { getTextSizeOption } from "../../text-size";
 import type {
   CanvasComponentType,
   ComponentCommonProperties,
   ComponentComparisonOptions,
   ComponentFilterProperties,
+  ComponentTextProperties,
 } from "../types";
 import Leaderboard from "./LeaderboardDisplay.svelte";
 
@@ -44,7 +46,8 @@ export const defaultComparisonOptions: ComponentComparisonOptions[] = [
 
 export interface LeaderboardSpec
   extends ComponentCommonProperties,
-    ComponentFilterProperties {
+    ComponentFilterProperties,
+    ComponentTextProperties {
   metrics_view: string;
   measures: string[];
   // Ad-hoc measures derived from existing measures via an arithmetic expression.
@@ -70,14 +73,16 @@ export class LeaderboardComponent extends BaseCanvasComponent<LeaderboardSpec> {
     };
     super(resource, parent, path, defaultSpec);
 
-    const { measures } = get(this.specStore);
+    // The sort follows the measures viewers see (their field controls applied), so swapping
+    // the sorted measure away doesn't leave the query sorting by a measure it no longer has.
+    const { measures } = get(this.viewSpecStore);
     this.leaderboardState = writable({
       sortType: SortType.VALUE,
       sortDirection: SortDirection.DESCENDING,
       leaderboardSortByMeasureName: measures?.[0] ?? null,
     });
 
-    this.specStore.subscribe((spec) => {
+    this.viewSpecStore.subscribe((spec) => {
       this.validateAndResetSortMeasure(spec);
     });
   }
@@ -87,7 +92,8 @@ export class LeaderboardComponent extends BaseCanvasComponent<LeaderboardSpec> {
   }
 
   getExploreTransformerProperties(): Partial<ExploreState> {
-    const spec = get(this.specStore);
+    // The spec as viewers see it, with their field controls applied.
+    const spec = get(this.viewSpecStore);
     const leaderboardState = get(this.leaderboardState);
     return {
       visibleMeasures: spec.measures,
@@ -128,6 +134,7 @@ export class LeaderboardComponent extends BaseCanvasComponent<LeaderboardSpec> {
         },
         num_rows: { type: "number", label: m.canvas_number_of_rows_label() },
         ...getCommonOptions(),
+        text_size: getTextSizeOption(),
       },
       filter: getFilterOptions(),
     };

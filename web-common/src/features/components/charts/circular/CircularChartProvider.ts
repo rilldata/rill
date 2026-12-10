@@ -40,6 +40,7 @@ import {
   TOTAL_DOMAIN_KEY,
   type LabelsConfig,
 } from "./constants";
+import { NewestQuery } from "../newest-query";
 
 export type CircularChartSpec = {
   metrics_view: string;
@@ -71,6 +72,7 @@ export class CircularChartProvider {
   otherValue: number | undefined = undefined;
 
   combinedWhere: Writable<V1Expression | undefined> = writable(undefined);
+  private readonly newestQuery = new NewestQuery();
   isTruncated: Writable<boolean> = writable(false);
 
   constructor(
@@ -91,6 +93,7 @@ export class CircularChartProvider {
   ): ChartDataQuery {
     const visibleStore = visible ?? readable(true);
     const config = get(this.spec);
+    const isNewest = this.newestQuery.next();
 
     let measures: V1MetricsViewAggregationMeasure[] = [];
     let dimensions: V1MetricsViewAggregationDimension[] = [];
@@ -267,22 +270,32 @@ export class CircularChartProvider {
 
         let combinedWhere = where;
         let topColorValues: string[] = [];
+        // Whether the chart leaves out values past its limit. Unknown while the top values load.
+        let truncated: boolean | undefined = !colorDimensionName
+          ? false
+          : undefined;
 
         // Apply topN filter for color dimension
         if (Array.isArray(config.color?.sort)) {
           topColorValues = config.color.sort;
-          this.isTruncated.set(false);
+          truncated = false;
         } else if (topNColorData && colorDimensionName) {
           // topN was queried with limit+1; if we got the extra row back,
           // there are more values than the limit and the chart is truncated
-          this.isTruncated.set(topNColorData.length > limit);
+          truncated = topNColorData.length > limit;
           topColorValues = topNColorData
             .slice(0, limit)
             .map((d) => d[colorDimensionName] as string);
         }
 
+        // What the chart shows, from the newest query only. A spec without a color field has no
+        // values of one, and nothing truncated.
+        if (isNewest()) {
+          if (truncated !== undefined) this.isTruncated.set(truncated);
+          this.customColorValues = colorDimensionName ? topColorValues : [];
+        }
+
         if (colorDimensionName) {
-          this.customColorValues = topColorValues;
           if (topColorValues.length > 0) {
             const filterForTopColorValues = createInExpression(
               colorDimensionName,
@@ -297,8 +310,8 @@ export class CircularChartProvider {
           }
         }
 
-        // Store combinedWhere for use in BaseChart
-        this.combinedWhere.set(combinedWhere);
+        // Store combinedWhere for use in BaseChart, from the newest query only.
+        if (isNewest()) this.combinedWhere.set(combinedWhere);
 
         const queryOptions = getQueryServiceMetricsViewAggregationQueryOptions(
           client,
@@ -319,18 +332,21 @@ export class CircularChartProvider {
           },
         );
 
-        if (config.measure?.field) {
-          this.totalsValue = $totalQuery?.data?.data?.[0]?.[
-            config.measure?.field
-          ] as number;
+        // The totals, from the newest query only.
+        if (isNewest()) {
+          if (config.measure?.field) {
+            this.totalsValue = $totalQuery?.data?.data?.[0]?.[
+              config.measure?.field
+            ] as number;
 
-          const otherRaw = $otherQuery?.data?.data?.[0]?.[
-            config.measure?.field
-          ] as number | null | undefined;
-          this.otherValue =
-            showOther && typeof otherRaw === "number" ? otherRaw : undefined;
-        } else {
-          this.otherValue = undefined;
+            const otherRaw = $otherQuery?.data?.data?.[0]?.[
+              config.measure?.field
+            ] as number | null | undefined;
+            this.otherValue =
+              showOther && typeof otherRaw === "number" ? otherRaw : undefined;
+          } else {
+            this.otherValue = undefined;
+          }
         }
 
         return queryOptions;

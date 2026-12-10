@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rilldata/rill/admin"
 	"github.com/rilldata/rill/admin/database"
 	"github.com/rilldata/rill/admin/server/auth"
 	"github.com/rilldata/rill/runtime/pkg/httputil"
@@ -60,7 +61,7 @@ func (s *Server) runtimeProxyForOrgAndProject(w http.ResponseWriter, r *http.Req
 	// If a direct JWT was not provided, issue a new ephemeral runtime JWT for the proxied request.
 	if jwt == "" {
 		jwt, err = s.issueEphemeralRuntimeToken(r.Context(), proj, depl, runtimeProxyAccessTokenTTL)
-		if errors.Is(err, errNoProdAccess) {
+		if errors.Is(err, admin.ErrNoProdAccess) {
 			if claims.OwnerType() == auth.OwnerTypeAnon {
 				// This means no token was provided, so return instructions for how to initiate an OAuth flow.
 				// This is currently used by MCP clients that authenticate with OAuth.
@@ -159,10 +160,6 @@ func (s *Server) runtimeProxyForOrgAndProject(w http.ResponseWriter, r *http.Req
 	return nil
 }
 
-// errNoProdAccess is returned when the caller does not have access to a project's production deployment.
-// It is a sentinel because callers own the response and decide whether to emit an OAuth challenge.
-var errNoProdAccess = errors.New("does not have permission to access the production deployment")
-
 // resolveDeploymentForOrgAndProject resolves an org and project name to the deployment to serve requests from.
 // If branch is empty, it resolves the project's primary deployment.
 func (s *Server) resolveDeploymentForOrgAndProject(ctx context.Context, org, project, branch string) (*database.Project, *database.Deployment, error) {
@@ -194,7 +191,7 @@ func (s *Server) resolveDeploymentForOrgAndProject(ctx context.Context, org, pro
 
 // issueEphemeralRuntimeToken checks that the caller can read a project's production deployment,
 // then issues a runtime JWT for it similar to the one that could be obtained by calling GetProject.
-// It returns errNoProdAccess if the caller does not have access.
+// It returns admin.ErrNoProdAccess if the caller does not have access; callers own the response and decide whether to emit an OAuth challenge.
 func (s *Server) issueEphemeralRuntimeToken(ctx context.Context, proj *database.Project, depl *database.Deployment, ttl time.Duration) (string, error) {
 	claims := auth.GetClaims(ctx)
 	permissions := claims.ProjectPermissions(ctx, proj.OrganizationID, depl.ProjectID)
@@ -203,7 +200,7 @@ func (s *Server) issueEphemeralRuntimeToken(ctx context.Context, proj *database.
 		permissions.ReadProd = true
 	}
 	if !permissions.ReadProd {
-		return "", errNoProdAccess
+		return "", admin.ErrNoProdAccess
 	}
 
 	return s.issueRuntimeToken(ctx, &issueRuntimeTokenOptions{

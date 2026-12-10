@@ -3,8 +3,14 @@
   import * as Dialog from "@rilldata/web-common/components/dialog";
   import Checkbox from "@rilldata/web-common/components/forms/Checkbox.svelte";
   import type { BaseCanvasComponent } from "@rilldata/web-common/features/canvas/components/BaseCanvasComponent";
+  import {
+    componentText,
+    controlFieldLabels,
+    controlText,
+  } from "@rilldata/web-common/features/canvas/controls/control-labels";
   import { hideBorder } from "@rilldata/web-common/features/canvas/layout-util";
-  import ReadonlyExpressionFilters from "@rilldata/web-common/features/dashboards/filters/ReadonlyExpressionFilters.svelte";
+  import { textScaleStyle } from "@rilldata/web-common/features/canvas/text-size";
+  import ReadonlyFilters from "@rilldata/web-common/features/dashboards/filters/ReadonlyFilters.svelte";
   import ThemeProvider from "@rilldata/web-common/features/dashboards/ThemeProvider.svelte";
   import { EmbedStore } from "@rilldata/web-common/features/embeds/embed-store";
   import { buildExportFilename } from "@rilldata/web-common/features/exports/filename";
@@ -42,21 +48,33 @@
   // image should not carry Rill branding there.
   const isEmbedded = EmbedStore.isEmbedded();
 
-  let {
-    theme,
-    titleStore,
-    expressionFilterManager,
-    timeManager: {
-      state: {
-        interval: intervalStore,
-        grainStore,
-        timeZoneStore,
-        comparisonIntervalStore,
-        showTimeComparisonStore,
-      },
-    },
-  } = $derived(component.parent);
+  let { theme, titleStore, expressionFilterManager, _metricsViews } = $derived(
+    component.parent,
+  );
+  // The widget's own time, which a time control or the widget's time filters can set apart
+  // from the canvas's.
+  let { interval, timeGrain, timeZone, showComparison, comparisonInterval } =
+    $derived(component.localTimeFilterManager);
+
+  // The viewer controls the widget is drawn with, as "Publisher: Acme". A filter control
+  // that is set replaces the filter bar's filter on its dimension for this widget, so the
+  // header leaves out the filter bar's chip for that dimension.
+  let controls = $derived(component.controls);
+  let fieldLabels = $derived(controlFieldLabels($_metricsViews));
+  let appliedControls = $derived(
+    $controls
+      .filter((c) => c.filter || (c.values && c.control.kind !== "property"))
+      .map((c) =>
+        controlText(c, (name: string) => fieldLabels.get(name) ?? name),
+      ),
+  );
+  let overriddenDimensions = $derived(
+    $controls
+      .filter((c) => c.control.kind === "filter" && c.filter)
+      .map((c) => c.control.target ?? ""),
+  );
   let spec = $derived(component.specStore);
+  let textScale = $derived(component.textScale);
 
   let includeHeader = $state(true);
   let downloading = $state(false);
@@ -72,18 +90,16 @@
 
   // Exact, resolved range (e.g. "Jan 1 – Jan 7, 2024"), never the relative alias.
   let formattedTimeRange = $derived(
-    $intervalStore ? prettyFormatTimeRange($intervalStore, $grainStore) : "",
+    interval ? prettyFormatTimeRange(interval, timeGrain) : "",
   );
   let formattedComparisonRange = $derived(
-    $showTimeComparisonStore && $comparisonIntervalStore
-      ? prettyFormatTimeRange($comparisonIntervalStore, $grainStore)
+    showComparison && comparisonInterval
+      ? prettyFormatTimeRange(comparisonInterval, timeGrain)
       : "",
   );
   // A component reference's spec carries its param bindings, so `title` may be any scalar.
   let exportTitle = $derived(
-    (typeof $spec?.title === "string" && $spec.title) ||
-      $titleStore ||
-      component.id,
+    componentText(component, $spec?.title) || $titleStore || component.id,
   );
   const generatedTime = new Date().toISOString();
 
@@ -149,16 +165,26 @@
                       {#if formattedComparisonRange}
                         <span>{m.time_vs()} {formattedComparisonRange}</span>
                       {/if}
-                      <span class="text-fg-muted">· {$timeZoneStore}</span>
+                      <span class="text-fg-muted">· {timeZone}</span>
                     </div>
                   {/if}
                 </header>
 
                 {#if expressionFilterManager.hasSomeFilter}
-                  <ReadonlyExpressionFilters
+                  <ReadonlyFilters
                     {expressionFilterManager}
+                    hiddenDimensions={overriddenDimensions}
                     ariaLabel={undefined}
                   />
+                {/if}
+                {#if appliedControls.length}
+                  <div
+                    class="flex flex-wrap gap-x-4 gap-y-0.5 text-sm text-fg-secondary"
+                  >
+                    {#each appliedControls as text (text)}
+                      <span>{text}</span>
+                    {/each}
+                  </div>
                 {/if}
               {/if}
 
@@ -173,6 +199,7 @@
                   <article
                     class="size-full flex flex-col bg-surface-card overflow-hidden rounded-sm"
                     class:bordered={allowBorder}
+                    style:--text-scale={textScaleStyle($textScale)}
                   >
                     <component.component {component} editable={false} />
                   </article>

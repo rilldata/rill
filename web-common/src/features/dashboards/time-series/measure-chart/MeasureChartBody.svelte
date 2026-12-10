@@ -530,6 +530,7 @@
         {showComparison}
         isComparingDimension={dimensionData.length > 0}
         isBarMode={mode === "bar"}
+        {barSeries}
         visibleStart={0}
         visibleEnd={dataLastIndex}
       />

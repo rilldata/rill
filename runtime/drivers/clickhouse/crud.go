@@ -656,12 +656,12 @@ func (c *Connection) createDictionary(ctx context.Context, name, sql string, out
 		}
 	}
 
-	srcTbl := fmt.Sprintf("CLICKHOUSE(TABLE %s)", drivers.EscapeStringValue(srcTable))
+	srcTbl := fmt.Sprintf("CLICKHOUSE(TABLE %s)", safeSQLString(srcTable))
 	if outputProps.DictionarySourceUser != "" {
 		if outputProps.DictionarySourcePassword == "" {
 			return fmt.Errorf("clickhouse: no password specified for dictionary user")
 		}
-		srcTbl = fmt.Sprintf("CLICKHOUSE(TABLE %s USER %s PASSWORD %s)", drivers.EscapeStringValue(srcTable), safeSQLString(outputProps.DictionarySourceUser), safeSQLString(outputProps.DictionarySourcePassword))
+		srcTbl = fmt.Sprintf("CLICKHOUSE(TABLE %s USER %s PASSWORD %s)", safeSQLString(srcTable), safeSQLString(outputProps.DictionarySourceUser), safeSQLString(outputProps.DictionarySourcePassword))
 	}
 
 	// create dictionary
@@ -902,5 +902,5 @@ func (c *Connection) dictionarySourceTable(ctx context.Context, name string) (st
 }
 
 func safeSQLString(name string) string {
-	return drivers.EscapeStringValue(name)
+	return EscapeStringValue(name)
 }

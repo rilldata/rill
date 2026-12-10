@@ -1,4 +1,4 @@
-import type { V1Message } from "@rilldata/web-common/runtime-client";
+import { Message } from "@rilldata/web-common/proto/gen/rill/runtime/v1/api_pb";
 import type { RuntimeClient } from "@rilldata/web-common/runtime-client/v2";
 import { runtimeServiceCompleteUIAction } from "@rilldata/web-common/runtime-client/v2/gen/runtime-service";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -16,11 +16,11 @@ afterEach(() => {
 
 const client = {} as RuntimeClient;
 
-function callMessage(actionId: string): V1Message {
-  return {
+function callMessage(actionId: string): Message {
+  return new Message({
     id: "call-1",
     contentData: JSON.stringify({ action_id: actionId }),
-  };
+  });
 }
 
 describe("click_ui tool", () => {

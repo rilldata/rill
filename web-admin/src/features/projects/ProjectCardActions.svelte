@@ -12,6 +12,8 @@
     project,
     open = $bindable(false),
     canEdit = false,
+    canManage = false,
+    canShare = false,
     onEdit,
     onRename,
     onDelete,
@@ -20,37 +22,47 @@
     project: string;
     open?: boolean;
     canEdit?: boolean;
+    canManage?: boolean;
+    canShare?: boolean;
     onEdit?: () => void;
     onRename: () => void;
     onDelete: () => void;
   } = $props();
 </script>
 
-<Dropdown.Root bind:open>
-  <Dropdown.Trigger>
-    <ThreeDot size="16px" />
-  </Dropdown.Trigger>
-  <Dropdown.Content class="w-48" align="start" side="right">
-    {#if canEdit}
-      <Dropdown.Item class="text-sm" onclick={() => onEdit?.()}>
-        <FeatherEditIcon />
-        {m.project_edit()}
-      </Dropdown.Item>
-    {/if}
-    <Dropdown.Item class="text-sm" onclick={onRename}>
-      <PencilIcon />
-      {m.project_rename()}
-    </Dropdown.Item>
-    <Dropdown.Item
-      href="/{organization}/{project}/-/dashboards?share=true"
-      class="text-sm"
-    >
-      <ShareIcon size={14} />
-      {m.project_share()}
-    </Dropdown.Item>
-    <Dropdown.Item class="text-sm text-destructive" onclick={onDelete}>
-      <Trash />
-      {m.project_delete()}
-    </Dropdown.Item>
-  </Dropdown.Content>
-</Dropdown.Root>
+{#if canEdit || canManage || canShare}
+  <Dropdown.Root bind:open>
+    <Dropdown.Trigger>
+      <ThreeDot size="16px" />
+    </Dropdown.Trigger>
+    <Dropdown.Content class="w-48" align="start" side="right">
+      {#if canEdit}
+        <Dropdown.Item class="text-sm" onclick={() => onEdit?.()}>
+          <FeatherEditIcon />
+          {m.project_edit()}
+        </Dropdown.Item>
+      {/if}
+      {#if canManage}
+        <Dropdown.Item class="text-sm" onclick={onRename}>
+          <PencilIcon />
+          {m.project_rename()}
+        </Dropdown.Item>
+      {/if}
+      {#if canShare}
+        <Dropdown.Item
+          href="/{organization}/{project}/-/dashboards?share=true"
+          class="text-sm"
+        >
+          <ShareIcon size={14} />
+          {m.project_share()}
+        </Dropdown.Item>
+      {/if}
+      {#if canManage}
+        <Dropdown.Item class="text-sm text-destructive" onclick={onDelete}>
+          <Trash />
+          {m.project_delete()}
+        </Dropdown.Item>
+      {/if}
+    </Dropdown.Content>
+  </Dropdown.Root>
+{/if}

@@ -3,24 +3,24 @@
   Shows the chart visualization with expandable request/response details.
 -->
 <script lang="ts">
+  import type { Tool } from "@rilldata/web-common/proto/gen/rill/ai/v1/ai_pb";
   import { page } from "$app/stores";
   import { ChartContainer } from "@rilldata/web-common/features/components/charts";
   import {
     ResourceKind,
     useResource,
   } from "@rilldata/web-common/features/entity-management/resource-selectors";
-  import { mapResolverExpressionToV1Expression } from "@rilldata/web-common/features/explore-mappers/map-metrics-resolver-query-to-dashboard";
+  import { mapResolverExpressionToV1Expression } from "@rilldata/web-common/features/explore-mappers/map-resolver-expression-to-v1-expression";
   import { Theme } from "@rilldata/web-common/features/themes/theme";
   import { queryClient } from "@rilldata/web-common/lib/svelte-query/globalQueryClient";
   import { createRuntimeServiceGetInstance } from "@rilldata/web-common/runtime-client";
   import { useRuntimeClient } from "@rilldata/web-common/runtime-client/v2";
   import { readable } from "svelte/store";
-  import type { V1Tool } from "../../../../../runtime-client";
   import ToolCall from "../tools/ToolCall.svelte";
   import type { ChartBlock } from "./chart-block";
 
   export let block: ChartBlock;
-  export let tools: V1Tool[] | undefined = undefined;
+  export let tools: Tool[] | undefined = undefined;
 
   const runtimeClient = useRuntimeClient();
 
@@ -94,7 +94,7 @@
       enabled: !!themeName,
       select: (data) => {
         if (data.resource?.theme?.spec) {
-          return new Theme(data.resource?.theme?.spec);
+          return new Theme(data.resource?.theme?.spec, runtimeClient);
         } else {
           return undefined;
         }

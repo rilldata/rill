@@ -126,12 +126,12 @@ func (e *objectStoreToSelfExecutor) genSQL(glob, format string) (string, error) 
 		// SELECT * FROM S3(path, [id, secret], format)
 		var sb strings.Builder
 		sb.WriteString("SELECT * FROM s3(")
-		sb.WriteString(fmt.Sprintf("'%s'", glob))
+		sb.WriteString(safeSQLString(glob))
 		if props.AccessKeyID != "" {
 			sb.WriteString(", ")
-			sb.WriteString(fmt.Sprintf("'%s'", props.AccessKeyID))
+			sb.WriteString(safeSQLString(props.AccessKeyID))
 			sb.WriteString(", ")
-			sb.WriteString(fmt.Sprintf("'%s'", props.SecretAccessKey))
+			sb.WriteString(safeSQLString(props.SecretAccessKey))
 		}
 		if format != "" {
 			sb.WriteString(", ")
@@ -148,12 +148,12 @@ func (e *objectStoreToSelfExecutor) genSQL(glob, format string) (string, error) 
 		// SELECT * FROM gcs(path, [id, secret], format)
 		var sb strings.Builder
 		sb.WriteString("SELECT * FROM gcs(")
-		sb.WriteString(fmt.Sprintf("'%s'", glob))
+		sb.WriteString(safeSQLString(glob))
 		if props.KeyID != "" {
 			sb.WriteString(", ")
-			sb.WriteString(fmt.Sprintf("'%s'", props.KeyID))
+			sb.WriteString(safeSQLString(props.KeyID))
 			sb.WriteString(", ")
-			sb.WriteString(fmt.Sprintf("'%s'", props.Secret))
+			sb.WriteString(safeSQLString(props.Secret))
 		}
 		if format != "" {
 			sb.WriteString(", ")

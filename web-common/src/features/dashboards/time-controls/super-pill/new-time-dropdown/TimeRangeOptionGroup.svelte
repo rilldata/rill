@@ -6,6 +6,8 @@
   export let options: RillTime[];
   export let timeString: string | undefined = undefined;
   export let hideDivider = false;
+  // See TimeRangeMenuItem.
+  export let exact = false;
 
   export let onClick: (range: string) => void;
 
@@ -23,7 +25,7 @@
       <div class="h-px w-full bg-border my-1"></div>
     {/if}
     {#each filtered as option, i (i)}
-      <TimeRangeMenuItem rillTime={option} {timeString} {onClick} />
+      <TimeRangeMenuItem rillTime={option} {timeString} {onClick} {exact} />
     {/each}
 
     {#if !hideDivider}

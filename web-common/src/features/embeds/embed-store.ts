@@ -1,5 +1,6 @@
 import { dynamicHeight } from "@rilldata/web-common/layout/layout-settings.ts";
 import { guidGenerator } from "@rilldata/web-common/lib/guid.ts";
+import { writable } from "svelte/store";
 
 /**
  * Stores embed params in-memory so that the components that manipulate url need not be aware of these.
@@ -24,6 +25,13 @@ export class EmbedStore {
    * in-dashboard navigation such as the canvas drill-through to an explore dashboard intact.
    */
   public readonly navigationBarEnabled: boolean;
+  /**
+   * Tags that limit the dashboards the embed lists, from the `dashboard_tags` param.
+   * When set, the home page, the dashboard switcher and the bookmarks list only show dashboards with any of these tags,
+   * and the tag filter is hidden.
+   * It decides which dashboards the embed lists, not which ones the user can access.
+   */
+  public readonly dashboardTags: string[];
   public readonly theme: string | null;
   public readonly themeMode: string | null;
   public readonly externalUserId: string | null;
@@ -35,6 +43,13 @@ export class EmbedStore {
    * But the moment the user moves away to another page within the parent page, then it will be cleared next time the user comes back to the dashboard.
    */
   public readonly visibleExplores = new Set<string>();
+
+  /**
+   * Set once an explore dashboard has loaded, or has failed to load.
+   * On an explore, the `ready` notification waits for it:
+   * the explore applies its initial state when it loads, which would overwrite a state the host sent before that.
+   */
+  public readonly exploreLoaded = writable(false);
 
   private static _instance: EmbedStore | null = null;
 
@@ -60,6 +75,9 @@ export class EmbedStore {
     this.navigationBarEnabled =
       this.navigationEnabled &&
       url.searchParams.get("hide_navigation_bar") !== "true";
+    this.dashboardTags = parseDashboardTags(
+      url.searchParams.get("dashboard_tags"),
+    );
     this.theme = url.searchParams.get("theme");
     this.themeMode = url.searchParams.get("theme_mode");
     this.externalUserId = url.searchParams.get("external_user_id");
@@ -76,5 +94,22 @@ export class EmbedStore {
     }
 
     dynamicHeight.set(url.searchParams.get("dynamic_height") === "true");
+  }
+}
+
+/**
+ * Parses the `dashboard_tags` param, a JSON array of tags, since tags can contain commas.
+ * A param that isn't one limits nothing.
+ */
+function parseDashboardTags(param: string | null): string[] {
+  if (!param) return [];
+  try {
+    const tags: unknown = JSON.parse(param);
+    if (!Array.isArray(tags)) return [];
+    return tags.filter(
+      (tag): tag is string => typeof tag === "string" && tag !== "",
+    );
+  } catch {
+    return [];
   }
 }

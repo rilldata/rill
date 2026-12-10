@@ -69,7 +69,7 @@ func (c *Connection) ListTables(ctx context.Context, database, databaseSchema st
 		if err := pagination.UnmarshalPageToken(pageToken, &startAfter); err != nil {
 			return nil, "", fmt.Errorf("invalid page token: %w", err)
 		}
-		condFilter = fmt.Sprintf("AND table_name > %s", escapeStringValue(startAfter))
+		condFilter = fmt.Sprintf("AND table_name > %s", DialectAthena.EscapeStringValue(startAfter))
 	}
 	q := fmt.Sprintf(`
 	SELECT
@@ -79,7 +79,7 @@ func (c *Connection) ListTables(ctx context.Context, database, databaseSchema st
 	WHERE table_schema = %s %s 
 	ORDER BY table_name
 	LIMIT %d 
-	`, sqlSafeName(database), escapeStringValue(databaseSchema), condFilter, limit+1)
+	`, DialectAthena.EscapeIdentifier(database), DialectAthena.EscapeStringValue(databaseSchema), condFilter, limit+1)
 
 	client, err := c.getClient(ctx)
 	if err != nil {
@@ -126,7 +126,7 @@ func (c *Connection) Lookup(ctx context.Context, database, databaseSchema, name 
 		ON t.table_schema = c.table_schema AND t.table_name = c.table_name
 	WHERE c.table_schema = ? AND c.table_name = ?
 	ORDER BY c.ordinal_position
-	`, sqlSafeName(database), sqlSafeName(database))
+	`, DialectAthena.EscapeIdentifier(database), DialectAthena.EscapeIdentifier(database))
 
 	rows, err := c.Query(ctx, &drivers.Statement{
 		Query: q,
@@ -215,7 +215,7 @@ func (c *Connection) listSchemasForCatalog(ctx context.Context, client *athena.C
 			schema_name
 		FROM %s.information_schema.schemata
 		WHERE schema_name NOT IN ('information_schema', 'performance_schema', 'sys') OR schema_name = current_schema
-		`, sqlSafeName(catalog))
+		`, DialectAthena.EscapeIdentifier(catalog))
 	} else {
 		q = `
 		SELECT 
@@ -277,13 +277,4 @@ func paginateSchemas(res []*drivers.DatabaseSchemaInfo, pageSize uint32, pageTok
 		return res[start:], "", nil
 	}
 	return res[start:end], fmt.Sprintf("%d", end), nil
-}
-
-func sqlSafeName(name string) string {
-	escaped := strings.ReplaceAll(name, `"`, `""`)
-	return fmt.Sprintf("%q", escaped)
-}
-
-func escapeStringValue(s string) string {
-	return fmt.Sprintf("'%s'", strings.ReplaceAll(s, "'", "''"))
 }

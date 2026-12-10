@@ -26,6 +26,11 @@
   export let component: BaseCanvasComponent | undefined = undefined;
 
   export let onChange: (updatedConfig: FieldConfig | undefined) => void;
+  // True when viewers pick the field: the `control` slot then takes the place of the field
+  // input, and the axis can't also take several measures.
+  export let controlled = false;
+  // When set, the field's menu ends with "Let viewers pick…" (see FieldControlRow).
+  export let onLetViewersPick: (() => void) | undefined = undefined;
 
   const client = useRuntimeClient();
 
@@ -157,7 +162,9 @@
   </div>
 
   <div class="flex flex-col gap-y-2">
-    {#if !hasMultipleMeasures}
+    {#if controlled}
+      <div class="pt-1"><slot name="control" /></div>
+    {:else if !hasMultipleMeasures}
       <SingleFieldInput
         {canvasName}
         metricName={metricsView}
@@ -170,6 +177,7 @@
         {ephemeralMeasures}
         {component}
         {isRemovable}
+        {onLetViewersPick}
         onRemove={() => onChange(undefined)}
         onSelect={async (field) => {
           updateFieldConfig(field);
@@ -195,7 +203,7 @@
         </div>
       {/if}
     {/if}
-    {#if multiMetricSelector}
+    {#if multiMetricSelector && !controlled}
       <MultiPositionalFieldsInput
         {canvasName}
         metricName={metricsView}

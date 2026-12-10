@@ -102,8 +102,8 @@ func (c *Connection) ListTables(ctx context.Context, database, databaseSchema st
 	SELECT
 		table_name,
 		table_type
-		FROM `+"`%s.%s.INFORMATION_SCHEMA.TABLES`"+`
-	`, database, databaseSchema)
+		FROM %s
+	`, informationSchemaTablesPath(database, databaseSchema))
 
 	var args []bigquery.QueryParameter
 	if pageToken != "" {
@@ -219,7 +219,7 @@ func (c *Connection) LoadDDL(ctx context.Context, table *drivers.OlapTable) erro
 		return err
 	}
 
-	q := fmt.Sprintf("SELECT ddl FROM `%s.%s.INFORMATION_SCHEMA.TABLES` WHERE table_name = @name", table.Database, table.DatabaseSchema)
+	q := fmt.Sprintf("SELECT ddl FROM %s WHERE table_name = @name", informationSchemaTablesPath(table.Database, table.DatabaseSchema))
 	cq := client.Query(q)
 	cq.Parameters = []bigquery.QueryParameter{
 		{Name: "name", Value: table.Name},
@@ -239,4 +239,10 @@ func (c *Connection) LoadDDL(ctx context.Context, table *drivers.OlapTable) erro
 	}
 	table.DDL = row.DDL
 	return nil
+}
+
+// informationSchemaTablesPath returns the quoted path of the INFORMATION_SCHEMA.TABLES view of a dataset.
+// The project and dataset names come from the request, so the whole path is escaped as one identifier.
+func informationSchemaTablesPath(project, dataset string) string {
+	return BigQueryEscapeIdentifier(project + "." + dataset + ".INFORMATION_SCHEMA.TABLES")
 }

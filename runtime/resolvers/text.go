@@ -239,30 +239,12 @@ func (r *textResolver) InferRequiredSecurityRules() ([]*runtimev1.SecurityRule, 
 // then initializes metrics_sql resolvers to discover the metrics view refs they depend on.
 func (r *textResolver) analyzeAndPopulateRefs(ctx context.Context) {
 	// Collect SQL strings by running the template with stub functions.
-	var sqls []string
-	stubs := map[string]any{
-		"metrics_sql": func(sql string) (string, error) {
-			sqls = append(sqls, sql)
-			return "", nil
-		},
-		"metrics_sql_rows": func(sql string) (any, error) {
-			sqls = append(sqls, sql)
-			return []map[string]any{}, nil
-		},
-	}
-
-	td := parser.TemplateData{
+	// Ignore errors; we only care about collecting SQL strings.
+	sqls, _ := parser.RecordMetricsSQLQueries(r.props.Text, parser.TemplateData{
 		User:      r.claims.UserAttributes,
 		Variables: r.variables,
 		State:     make(map[string]any),
-		Resolve: func(ref parser.ResourceName) (string, error) {
-			return ref.Name, nil
-		},
-		ExtraFuncs: stubs,
-	}
-
-	// Ignore errors; we only care about collecting SQL strings.
-	_, _ = parser.ResolveTemplate(r.props.Text, td, false)
+	})
 
 	// For each collected SQL, initialize a metrics_sql resolver to discover refs.
 	initializer, ok := runtime.ResolverInitializers["metrics_sql"]

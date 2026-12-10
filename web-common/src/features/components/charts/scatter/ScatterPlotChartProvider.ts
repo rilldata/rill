@@ -31,6 +31,7 @@ import {
   getFilterWithNullHandling,
 } from "../query-util";
 import { withEphemeralMeasures } from "../ephemeral-measures";
+import { NewestQuery } from "../newest-query";
 
 export type ScatterPlotChartSpec = {
   metrics_view: string;
@@ -53,6 +54,7 @@ export class ScatterPlotChartProvider {
   customColorValues: string[] = [];
 
   combinedWhere: Writable<V1Expression | undefined> = writable(undefined);
+  private readonly newestQuery = new NewestQuery();
 
   constructor(spec: Readable<ScatterPlotChartSpec>) {
     this.spec = spec;
@@ -65,6 +67,7 @@ export class ScatterPlotChartProvider {
   ): ChartDataQuery {
     const visibleStore = visible ?? readable(true);
     const config = get(this.spec);
+    const isNewest = this.newestQuery.next();
 
     let measures: V1MetricsViewAggregationMeasure[] = [];
     const dimensions: V1MetricsViewAggregationDimension[] = [];
@@ -176,11 +179,21 @@ export class ScatterPlotChartProvider {
           config.dimension,
         );
 
-        if (topNColorData?.length && colorDimensionName) {
-          const topColorValues = topNColorData.map(
-            (d) => d[colorDimensionName] as string,
-          );
+        const topColorValues =
+          topNColorData?.length && colorDimensionName
+            ? topNColorData.map((d) => d[colorDimensionName] as string)
+            : [];
+        // Published once known: right away without a color field, and when the top values
+        // arrive, even if there are none.
+        const topNColorPending =
+          hasColorDimension &&
+          !!colorDimensionName &&
+          !!colorLimit &&
+          topNColorData === undefined;
+        if (!topNColorPending && isNewest()) {
           this.customColorValues = topColorValues;
+        }
+        if (topColorValues.length > 0) {
           const filterForTopColorValues = createInExpression(
             colorDimensionName,
             topColorValues,
@@ -201,7 +214,7 @@ export class ScatterPlotChartProvider {
           });
         }
 
-        this.combinedWhere.set(combinedWhere);
+        if (isNewest()) this.combinedWhere.set(combinedWhere);
 
         return getQueryServiceMetricsViewAggregationQueryOptions(
           client,

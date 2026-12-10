@@ -20,7 +20,9 @@ import (
 // Built-in parser limits
 const (
 	maxFiles    = 10000
-	maxFileSize = 1 << 17 // 128kb
+	maxFileSize = 1 << 19 // 512kb
+	// maxSkillFileSize is lower than maxFileSize because skills are loaded into the AI's context.
+	maxSkillFileSize = 1 << 17 // 128kb
 )
 
 // ignorePathPrefixes are prefixes of paths that should be ignored by the parser.
@@ -43,19 +45,21 @@ type Resource struct {
 	rawRefs  []ResourceName    // Populated during parsing (may contain ResourceKindUnspecified)
 
 	// Only one of these will be non-nil
-	SourceSpec      *runtimev1.SourceSpec
-	ModelSpec       *runtimev1.ModelSpec
-	MetricsViewSpec *runtimev1.MetricsViewSpec
-	ExploreSpec     *runtimev1.ExploreSpec
-	MigrationSpec   *runtimev1.MigrationSpec
-	ReportSpec      *runtimev1.ReportSpec
-	AlertSpec       *runtimev1.AlertSpec
-	ThemeSpec       *runtimev1.ThemeSpec
-	ComponentSpec   *runtimev1.ComponentSpec
-	CanvasSpec      *runtimev1.CanvasSpec
-	APISpec         *runtimev1.APISpec
-	ConnectorSpec   *runtimev1.ConnectorSpec
-	SkillSpec       *runtimev1.SkillSpec
+	SourceSpec               *runtimev1.SourceSpec
+	ModelSpec                *runtimev1.ModelSpec
+	MetricsViewSpec          *runtimev1.MetricsViewSpec
+	ExploreSpec              *runtimev1.ExploreSpec
+	MigrationSpec            *runtimev1.MigrationSpec
+	ReportSpec               *runtimev1.ReportSpec
+	AlertSpec                *runtimev1.AlertSpec
+	ThemeSpec                *runtimev1.ThemeSpec
+	ComponentSpec            *runtimev1.ComponentSpec
+	CanvasSpec               *runtimev1.CanvasSpec
+	APISpec                  *runtimev1.APISpec
+	ConnectorSpec            *runtimev1.ConnectorSpec
+	SkillSpec                *runtimev1.SkillSpec
+	NotificationTemplateSpec *runtimev1.NotificationTemplateSpec
+	TranslationSpec          *runtimev1.TranslationSpec
 }
 
 // ResourceName is a unique identifier for a resource
@@ -93,6 +97,8 @@ const (
 	ResourceKindAPI
 	ResourceKindConnector
 	ResourceKindSkill
+	ResourceKindNotificationTemplate
+	ResourceKindTranslation
 )
 
 // ParseResourceKind maps a string to a ResourceKind.
@@ -125,6 +131,10 @@ func ParseResourceKind(kind string) (ResourceKind, error) {
 		return ResourceKindAPI, nil
 	case "connector":
 		return ResourceKindConnector, nil
+	case "notificationtemplate", "notification_template":
+		return ResourceKindNotificationTemplate, nil
+	case "translation":
+		return ResourceKindTranslation, nil
 	default:
 		return ResourceKindUnspecified, fmt.Errorf("invalid resource type %q", kind)
 	}
@@ -160,6 +170,10 @@ func (k ResourceKind) String() string {
 		return "Connector"
 	case ResourceKindSkill:
 		return "Skill"
+	case ResourceKindNotificationTemplate:
+		return "NotificationTemplate"
+	case ResourceKindTranslation:
+		return "Translation"
 	default:
 		panic(fmt.Sprintf("unexpected resource type: %d", k))
 	}
@@ -193,9 +207,11 @@ type Parser struct {
 	Errors    []*runtimev1.ParseError
 
 	// Internal state
+	rillYAMLPath              string                       // Path of rill.yaml (or rill.yml)
 	resourcesForPath          map[string][]*Resource       // Reverse index of Resource.Paths
 	resourcesForAmbiguousRef  map[ResourceName][]*Resource // Reverse index of Resource.rawRefs where refs are not explicit. Refer to ambiguousRef for such refs.
 	resourceNamesForDataPaths map[string][]ResourceName    // Index of local data files to resources that depend on them
+	defaultTemplateWarnings   []*runtimev1.ParseError      // Warnings that checkDefaultNotificationTemplates added to Errors
 	insertedResources         []*Resource
 	updatedResources          []*Resource
 	deletedResources          []*Resource
@@ -302,7 +318,7 @@ func (p *Parser) IsSkippable(path string) bool {
 	if ok {
 		return false
 	}
-	return !pathIsYAML(path) && !pathIsSQL(path) && !pathIsDotEnv(path) && !pathIsSkill(path)
+	return !pathIsYAML(path) && !pathIsSQL(path) && !pathIsDotEnv(path) && !pathIsSkill(path) && !pathIsTranslation(path)
 }
 
 // TrackedPathsInDir returns the paths under the given directory that the parser currently has cached results for.
@@ -370,6 +386,7 @@ func (p *Parser) reload(ctx context.Context) error {
 	p.DotEnv = make(map[string]map[string]string)
 	p.Resources = make(map[ResourceName]*Resource)
 	p.Errors = nil
+	p.defaultTemplateWarnings = nil
 	p.resourceNamesForDataPaths = make(map[string][]ResourceName)
 	p.resourcesForPath = make(map[string][]*Resource)
 	p.resourcesForAmbiguousRef = make(map[ResourceName][]*Resource)
@@ -388,9 +405,14 @@ func (p *Parser) reload(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("could not list project skill files: %w", err)
 	}
+	// Translations are also listed with a dedicated glob, since JSON files elsewhere in the repo are usually data files.
+	translationFiles, err := p.Repo.ListGlob(ctx, "locales/*.json", true)
+	if err != nil {
+		return fmt.Errorf("could not list project translation files: %w", err)
+	}
 
 	// Build paths slice
-	paths := make([]string, 0, len(files)+len(skillFiles))
+	paths := make([]string, 0, len(files)+len(skillFiles)+len(translationFiles))
 	for _, file := range files {
 		// Skill support files match the glob but are not project resources.
 		if pathIsIgnored(file.Path) {
@@ -399,6 +421,9 @@ func (p *Parser) reload(ctx context.Context) error {
 		paths = append(paths, file.Path)
 	}
 	for _, file := range skillFiles {
+		paths = append(paths, file.Path)
+	}
+	for _, file := range translationFiles {
 		paths = append(paths, file.Path)
 	}
 
@@ -412,6 +437,8 @@ func (p *Parser) reload(ctx context.Context) error {
 	for _, r := range p.insertedResources {
 		p.inferAmbiguousRefs(r)
 	}
+
+	p.checkDefaultNotificationTemplates()
 
 	return nil
 }
@@ -478,7 +505,8 @@ func (p *Parser) reparseExceptRillYAML(ctx context.Context, paths []string) (*Di
 		isYAML := pathIsYAML(path)
 		isDotEnv := pathIsDotEnv(path)
 		isSkill := pathIsSkill(path)
-		if !isSQL && !isYAML && !isDotEnv && !isSkill {
+		isTranslation := pathIsTranslation(path)
+		if !isSQL && !isYAML && !isDotEnv && !isSkill && !isTranslation {
 			continue
 		}
 
@@ -588,6 +616,9 @@ func (p *Parser) reparseExceptRillYAML(ctx context.Context, paths []string) (*Di
 		reinferFor(r1)
 	}
 
+	// Adding or removing a notification template doesn't reparse rill.yaml, so check its defaults again.
+	p.checkDefaultNotificationTemplates()
+
 	// Phase 3: Build the diff using p.insertedResources, p.updatedResources and p.deletedResources
 	diff := &Diff{
 		ModifiedDotEnv: modifiedDotEnv,
@@ -668,6 +699,13 @@ func (p *Parser) parsePaths(ctx context.Context, paths []string) error {
 				if err != nil {
 					p.addParseError(path, err, false)
 				}
+			}
+			i++
+			continue
+		} else if pathIsTranslation(path) {
+			err := p.parseTranslation(ctx, path)
+			if err != nil {
+				p.addParseError(path, err, false)
 			}
 			i++
 			continue
@@ -941,6 +979,10 @@ func (p *Parser) insertResource(kind ResourceKind, name string, paths, tags []st
 		r.ConnectorSpec = &runtimev1.ConnectorSpec{}
 	case ResourceKindSkill:
 		r.SkillSpec = &runtimev1.SkillSpec{}
+	case ResourceKindNotificationTemplate:
+		r.NotificationTemplateSpec = &runtimev1.NotificationTemplateSpec{}
+	case ResourceKindTranslation:
+		r.TranslationSpec = &runtimev1.TranslationSpec{}
 	default:
 		panic(fmt.Errorf("unexpected resource type: %s", kind.String()))
 	}
@@ -1163,7 +1205,13 @@ func pathIsIgnored(p string) bool {
 			return true
 		}
 	}
-	return pathIsSkillSupportFile(p)
+	return pathIsSkillSupportFile(p) || pathIsOssieDocument(p)
+}
+
+// pathIsOssieDocument returns true for Apache Ossie semantic model documents (`*.ossie.yaml` or `*.ossie.yml`).
+// `rill semantic import ossie` generates metrics views from them, so they can live in the project without being parsed as resources.
+func pathIsOssieDocument(p string) bool {
+	return strings.HasSuffix(p, ".ossie.yaml") || strings.HasSuffix(p, ".ossie.yml")
 }
 
 // normalizePath normalizes a user-provided path to the format returned from ListGlob.

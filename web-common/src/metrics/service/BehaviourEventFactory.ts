@@ -188,4 +188,27 @@ export class BehaviourEventFactory extends MetricsEventFactory {
     Object.assign(event, addDataFields);
     return event;
   }
+
+  public canvasControlEvent(
+    commonFields: CommonFields,
+    commonUserFields: CommonUserFields,
+    action: BehaviourEventAction,
+    canvas_name: string,
+    control_kind: string | undefined,
+    control_level: string | undefined,
+  ): BehaviourEvent {
+    const event = this.getBaseMetricsEvent(
+      "behavioral",
+      action,
+      commonFields,
+      commonUserFields,
+    ) as BehaviourEvent;
+    event.action = action;
+    event.screen_name = MetricsEventScreenName.Canvas;
+    event.resource_type = "canvas";
+    event.resource_name = canvas_name;
+    event.control_kind = control_kind;
+    event.control_level = control_level;
+    return event;
+  }
 }

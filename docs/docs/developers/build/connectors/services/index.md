@@ -1,6 +1,6 @@
 ---
 title: "Service Integrations"
-description: Connect Rill to external services like OpenAI and Slack
+description: Connect Rill to external services like OpenAI, Slack and SMTP servers
 sidebar_position: 7
 ---
 
@@ -57,6 +57,7 @@ Service Integrations extend Rill's capabilities by connecting to third-party ser
 ## Notifications
 
 ### Slack
+### SMTP
 
 <div className="connector-icon-grid">
   <ConnectorIcon
@@ -66,5 +67,13 @@ Service Integrations extend Rill's capabilities by connecting to third-party ser
     link="/developers/build/connectors/services/slack"
     linkLabel="Learn more"
     referenceLink="slack"
+  />
+  <ConnectorIcon
+    icon={<img src="/img/build/connectors/icons/Logo-SMTP.svg" alt="SMTP" className="sheets-icon" />}
+    header="SMTP"
+    content="Send report and alert emails from your own domain through your SMTP server."
+    link="/developers/build/connectors/services/smtp"
+    linkLabel="Learn more"
+    referenceLink="smtp"
   />
 </div>

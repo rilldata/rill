@@ -107,6 +107,28 @@ func TestOLAP(t *testing.T) {
 	}
 }
 
+// TestEscapeStringValue checks that the dialect's string literals round-trip through Snowflake.
+func TestEscapeStringValue(t *testing.T) {
+	t.Skip("skipping due to inactive Snowflake account")
+	testmode.Expensive(t)
+	_, olap := acquireTestSnowflake(t)
+
+	values := []string{
+		"it's",
+		`trailing\`,
+		`x\', 1 AS injected -- `,
+		`a\"b`,
+		`\x41\n`,
+		"tab\tand\nnewline",
+	}
+	for _, v := range values {
+		t.Run(v, func(t *testing.T) {
+			rows := queryRows(t, olap, "SELECT "+olap.Dialect().EscapeStringValue(v)+" AS v", nil)
+			require.Equal(t, []map[string]any{{"V": v}}, rows)
+		})
+	}
+}
+
 func TestEmptyRows(t *testing.T) {
 	t.Skip("skipping due to inactive Snowflake account")
 	testmode.Expensive(t)

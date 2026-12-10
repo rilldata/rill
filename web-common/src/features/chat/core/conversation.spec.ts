@@ -1,9 +1,11 @@
-import { queryClient } from "@rilldata/web-common/lib/svelte-query/globalQueryClient";
+import { Timestamp, type PartialMessage } from "@bufbuild/protobuf";
 import {
-  getRuntimeServiceGetConversationQueryKey,
-  type V1GetConversationResponse,
-  type V1Message,
-} from "@rilldata/web-common/runtime-client";
+  ForkConversationResponse,
+  GetConversationResponse,
+  type Message,
+} from "@rilldata/web-common/proto/gen/rill/runtime/v1/api_pb";
+import { queryClient } from "@rilldata/web-common/lib/svelte-query/globalQueryClient";
+import { getRuntimeServiceGetConversationQueryKey } from "@rilldata/web-common/runtime-client";
 import type { RuntimeClient } from "@rilldata/web-common/runtime-client/v2";
 import { get } from "svelte/store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -52,7 +54,7 @@ function getCacheKey(conversationId: string) {
 }
 
 function getCachedData(conversationId: string) {
-  return queryClient.getQueryData<V1GetConversationResponse>(
+  return queryClient.getQueryData<GetConversationResponse>(
     getCacheKey(conversationId),
   );
 }
@@ -61,29 +63,29 @@ function seedCache(
   conversationId: string,
   options: {
     isOwner: boolean;
-    messages?: Partial<V1Message>[];
+    messages?: PartialMessage<Message>[];
     title?: string;
-    createdOn?: string;
+    createdOn?: Timestamp;
   },
 ) {
-  queryClient.setQueryData<V1GetConversationResponse>(
+  queryClient.setQueryData<GetConversationResponse>(
     getCacheKey(conversationId),
-    {
+    new GetConversationResponse({
       conversation: {
         id: conversationId,
         title: options.title,
         createdOn: options.createdOn,
       },
-      messages: options.messages as V1Message[],
+      messages: options.messages,
       isOwner: options.isOwner,
-    },
+    }),
   );
 }
 
 function mockForkSuccess(forkedId: string = FORKED_CONVERSATION_ID) {
-  vi.mocked(runtimeServiceForkConversation).mockResolvedValue({
-    conversationId: forkedId,
-  });
+  vi.mocked(runtimeServiceForkConversation).mockResolvedValue(
+    new ForkConversationResponse({ conversationId: forkedId }),
+  );
 }
 
 function mockForkFailure(error: Error = new Error("Fork failed")) {
@@ -91,7 +93,9 @@ function mockForkFailure(error: Error = new Error("Fork failed")) {
 }
 
 function mockForkEmptyResponse() {
-  vi.mocked(runtimeServiceForkConversation).mockResolvedValue({});
+  vi.mocked(runtimeServiceForkConversation).mockResolvedValue(
+    new ForkConversationResponse(),
+  );
 }
 
 function createConversation(conversationId: string = ORIGINAL_CONVERSATION_ID) {
@@ -126,7 +130,7 @@ describe("Conversation", () => {
       seedCache(ORIGINAL_CONVERSATION_ID, {
         isOwner: false,
         title: "Shared conversation",
-        createdOn: "2024-01-01T00:00:00Z",
+        createdOn: Timestamp.fromDate(new Date("2024-01-01T00:00:00Z")),
         messages: [
           { id: "msg-1", role: "user", contentData: "Hello" },
           { id: "msg-2", role: "assistant", contentData: "Hi there!" },
@@ -153,7 +157,9 @@ describe("Conversation", () => {
       const forkedData = getCachedData(FORKED_CONVERSATION_ID);
       expect(forkedData?.conversation?.id).toBe(FORKED_CONVERSATION_ID);
       expect(forkedData?.conversation?.title).toBe("Shared conversation");
-      expect(forkedData?.conversation?.createdOn).toBe("2024-01-01T00:00:00Z");
+      expect(forkedData?.conversation?.createdOn?.toDate().toISOString()).toBe(
+        "2024-01-01T00:00:00.000Z",
+      );
       expect(forkedData?.isOwner).toBe(true);
 
       // Assert: messages copied + optimistic message added

@@ -53,6 +53,8 @@ When creating an alert, it is important to note that any existing filters will _
 1. Add a name for the alert **(required)**
 2. Set what measure to alert on **(required)**, including any dimension splits for the metric _(optional)_ and time grains for analysis _(optional)_
 
+When you split by a dimension, the alert checks its criteria for each dimension value, and its notifications list the rows that matched, one per dimension value. Notifications list up to 5 rows by default. To list more or fewer (up to 50), set **Rows in notifications**. In alert YAML files, this is the [`notify.rows_limit`](/reference/project-files/alerts#notify) property.
+
 Before selecting **Next**, you will have the option to preview the data for which your alert will be created.
 
 :::tip Maximize Your Alert Filters
@@ -74,6 +76,7 @@ On the second tab, you will have the opportunity to specify the criteria for whi
 On the final tab, you will choose how and where your alert is delivered. By default, the alert will be checked whenever the source data is [refreshed](/developers/build/models/data-refresh). There are a few additional things worth noting:
 1. To limit the number of alerts, you can set an optional **Snooze** period after an alert is triggered.
 2. Depending on the available notification targets (see next section), choose which targets and/or users to subscribe to the alert.
+3. If your project has [notification templates](/developers/build/notification-templates), choose the design of the alert's emails in the **Template** field. The project's default template is selected for you; **Preview email** shows each email (alert, recovered and error), and **Send me a test** sends one to you.
 
 Afterward, click **Create** to finish creating the alert.
 
@@ -99,7 +102,7 @@ Email is the default notification target for alerts and is automatically enabled
 
 #### Attaching the matching rows
 
-Alert emails show the first row that matched the alert criteria. To send every matching row, select **Attach matching rows to emails** and choose a CSV, Excel, or Parquet file. You can also set a row limit and include metadata in the file.
+Alert emails list the rows that matched the alert criteria, up to the alert's **Rows in notifications** limit. To send every matching row, select **Attach matching rows to emails** and choose a CSV, Excel, or Parquet file. You can also set a row limit and include metadata in the file.
 
 - Only emails include the attachment, and only when the alert triggers. Slack notifications and recovery emails do not.
 - Files larger than 10 MB are not attached. The email says so instead.

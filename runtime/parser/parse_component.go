@@ -188,6 +188,15 @@ func (p *Parser) parseComponentYAML(tmp *ComponentYAML, inline bool) (*runtimev1
 		}
 	}
 
+	// The text size preset is shared by most renderers, so it is validated for all of them.
+	// A templated value is resolved per viewer, and is left for the frontend to check.
+	if v, ok := props["text_size"]; ok {
+		s, isString := v.(string)
+		if !isString || (!canvas.IsTemplated(s) && !slices.Contains(canvasTextSizes, s)) {
+			return nil, nil, fmt.Errorf(`renderer property "text_size" must be one of %v`, canvasTextSizes)
+		}
+	}
+
 	// We generally treat the renderer props as untyped, but since "metrics_view" is a very common field,
 	// and adding it to refs generally makes for nicer error messages, we specifically search for and link it here.
 	var refs []ResourceName
@@ -200,6 +209,20 @@ func (p *Parser) parseComponentYAML(tmp *ComponentYAML, inline bool) (*runtimev1
 					refs = append(refs, ResourceName{Kind: ResourceKindMetricsView, Name: name})
 				}
 				break
+			}
+		}
+	}
+
+	// A Markdown component queries metrics views through the metrics_sql and metrics_sql_rows functions in its content.
+	// Link the metrics views of the queries written as string literals, so the component reconciles after them
+	// and its canvas validates filters against them. Unlike a metrics_view property, a missing or invalid one
+	// doesn't invalidate the component (see ComponentReconciler), since its query may only run in some branches.
+	// Queries built when the template resolves can only be found per viewer; ResolveCanvas finds those.
+	if renderer == "markdown" {
+		if content, ok := props["content"].(string); ok {
+			names, _ := MetricsSQLMetricsViews(content, nil)
+			for _, name := range names {
+				refs = append(refs, ResourceName{Kind: ResourceKindMetricsView, Name: name})
 			}
 		}
 	}

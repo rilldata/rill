@@ -102,6 +102,7 @@ explore:
 		ai.ReadFileName,
 		ai.SearchFilesName,
 		ai.WriteFileName,
+		ai.PreviewNotificationTemplateName,
 		ai.ListSkillsName,
 		ai.LoadSkillName,
 	}

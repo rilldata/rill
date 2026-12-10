@@ -50,9 +50,11 @@
     getLeaderboardMaxValues,
     getSort,
     prepareLeaderboardItemData,
+    type LeaderboardItemData,
   } from "./leaderboard-utils";
   import {
     COMPARISON_COLUMN_WIDTH,
+    DEFAULT_COLUMN_WIDTH,
     deltaColumn,
     valueColumn,
   } from "./leaderboard-widths";
@@ -113,6 +115,11 @@
   // When set, the dimension column becomes resizable and the new width is
   // reported through this callback.
   export let onDimensionColumnResize: ((width: number) => void) | null = null;
+  // Reports the rows the leaderboard shows, for the canvas workbook export.
+  export let onData: ((rows: LeaderboardItemData[]) => void) | undefined =
+    undefined;
+  // The text size multiplier of a canvas leaderboard, 1 elsewhere.
+  export let textScale = 1;
 
   onMount(() => {
     if (!parentElement) return;
@@ -381,6 +388,18 @@
     [...aboveTheFold, ...belowTheFoldRows],
     leaderboardMeasures,
   );
+
+  $: onData?.(isFetching ? [] : [...aboveTheFold, ...belowTheFoldRows]);
+
+  // The column widths scale with the text. The value and delta columns are
+  // measured from their content, so only their default width is scaled:
+  // a measure's name then wraps in its header as it does at the default size.
+  $: comparisonColumnWidth = COMPARISON_COLUMN_WIDTH * textScale;
+  $: valueColumnWidth = Math.max(
+    $valueColumn,
+    DEFAULT_COLUMN_WIDTH * textScale,
+  );
+  $: deltaColumnWidth = Math.max($deltaColumn, comparisonColumnWidth);
 </script>
 
 <div
@@ -399,18 +418,18 @@
       <col data-gutter-column style:width="{gutterWidth}px" />
       <col data-dimension-column style:width="{dimensionColumnWidth}px" />
       {#each leaderboardMeasureNames as measureName, index (index)}
-        <col data-measure-column style:width="{$valueColumn}px" />
+        <col data-measure-column style:width="{valueColumnWidth}px" />
         {#if isValidPercentOfTotal(measureName) && measuresWithContext.has(measureName)}
           <col
             data-percent-of-total-column
-            style:width="{COMPARISON_COLUMN_WIDTH}px"
+            style:width="{comparisonColumnWidth}px"
           />
         {/if}
         {#if isTimeComparisonActive && measuresWithContext.has(measureName)}
-          <col data-absolute-change-column style:width="{$deltaColumn}px" />
+          <col data-absolute-change-column style:width="{deltaColumnWidth}px" />
           <col
             data-percent-change-column
-            style:width="{COMPARISON_COLUMN_WIDTH}px"
+            style:width="{comparisonColumnWidth}px"
           />
         {/if}
       {/each}
@@ -465,6 +484,7 @@
             {formatters}
             {tooltipFormatters}
             {dimensionColumnWidth}
+            {valueColumnWidth}
             {maxValues}
             {lowerIsBetterMap}
           />
@@ -488,6 +508,7 @@
           {formatters}
           {tooltipFormatters}
           {dimensionColumnWidth}
+          {valueColumnWidth}
           {maxValues}
           {lowerIsBetterMap}
         />
@@ -522,6 +543,7 @@
   }
 
   .table-message {
-    @apply h-[22px] flex items-center w-fit;
+    @apply flex items-center w-fit;
+    height: calc(22px * var(--text-scale, 1));
   }
 </style>

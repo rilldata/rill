@@ -1,0 +1,9 @@
+warning lost NO_MEASURES datasets[customers]: the dataset has no metrics that could be imported, and a metrics view needs at least one measure, so it is not imported (fields: 2)
+warning lost NO_MEASURES datasets[orders]: the dataset has no metrics that could be imported, and a metrics view needs at least one measure, so it is not imported (fields: 6)
+warning refused EXPRESSION_DIALECT_MISSING datasets[orders].fields[Order Date]: the expression has no variant for DUCKDB and no portable one (it has DATABRICKS)
+warning refused EXPRESSION_DIALECT_MISSING datasets[orders].fields[order_week]: the expression has no variant for DUCKDB and no portable one (it has DATABRICKS)
+warning refused EXPRESSION_DIALECT_MISSING datasets[orders].metrics[big_orders]: the expression has no variant for DUCKDB and no portable one (it has DATABRICKS)
+warning refused EXPRESSION_DIALECT_MISSING datasets[orders].metrics[deployed_revenue]: the expression has no variant for DUCKDB and no portable one (it has DATABRICKS)
+warning refused EXPRESSION_DIALECT_MISSING datasets[orders].metrics[revenue]: the expression has no variant for DUCKDB and no portable one (it has DATABRICKS)
+warning refused EXPRESSION_DIALECT_MISSING metrics[revenue_per_customer]: the expression has no variant for DUCKDB and no portable one (it has DATABRICKS)
+warning lost RELATIONSHIP_NOT_APPLIED relationships[orders_to_customers]: the join from orders to customers is not applied: a metrics view reads one table, so fields of customers cannot be used with metrics of orders

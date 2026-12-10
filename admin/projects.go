@@ -3,6 +3,7 @@ package admin
 import (
 	"context"
 	"fmt"
+	"path"
 	"reflect"
 	"slices"
 	"strconv"
@@ -11,6 +12,8 @@ import (
 
 	"github.com/rilldata/rill/admin/database"
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
+	"github.com/rilldata/rill/runtime"
+	"github.com/rilldata/rill/runtime/drivers"
 	"github.com/rilldata/rill/runtime/pkg/observability"
 	"go.uber.org/multierr"
 	"go.uber.org/zap"
@@ -318,7 +321,7 @@ func (s *Service) UpdateOrgDeploymentAnnotations(ctx context.Context, org *datab
 	limit := 10
 	afterProjectName := ""
 	for {
-		projs, err := s.DB.FindProjectsForOrganization(ctx, org.ID, afterProjectName, limit)
+		projs, err := s.DB.FindProjectsForOrganization(ctx, org.ID, nil, afterProjectName, limit)
 		if err != nil {
 			return err
 		}
@@ -495,8 +498,21 @@ func (s *Service) TriggerParser(ctx context.Context, depl *database.Deployment) 
 	return err
 }
 
-// TriggerParserAndAwaitResource triggers the parser and polls the runtime until the given resource's spec version has been updated (or ctx is canceled).
-func (s *Service) TriggerParserAndAwaitResource(ctx context.Context, depl *database.Deployment, name, kind string) error {
+// TriggerParserAndAwaitResource triggers the parser and polls the runtime until the given resource has been created or its spec version has been updated (or ctx is canceled).
+// The virtualPath is the path of the resource's virtual file (see database.VirtualFile).
+// If the resource existed and the parser rejects that file instead of updating the resource, it returns a FailedPrecondition error with the parse error.
+func (s *Service) TriggerParserAndAwaitResource(ctx context.Context, depl *database.Deployment, name, kind, virtualPath string) error {
+	return s.triggerParserAndAwait(ctx, depl, name, kind, virtualPath, false)
+}
+
+// TriggerParserAndAwaitResourceDeleted triggers the parser and polls the runtime until the given resource no longer exists (or ctx is canceled).
+// It also succeeds when the resource didn't exist to begin with, for example because the runtime rejected its file.
+func (s *Service) TriggerParserAndAwaitResourceDeleted(ctx context.Context, depl *database.Deployment, name, kind string) error {
+	return s.triggerParserAndAwait(ctx, depl, name, kind, "", true)
+}
+
+// triggerParserAndAwait implements TriggerParserAndAwaitResource and, if deleted is true, TriggerParserAndAwaitResourceDeleted.
+func (s *Service) triggerParserAndAwait(ctx context.Context, depl *database.Deployment, name, kind, virtualPath string, deleted bool) error {
 	rt, err := s.OpenRuntimeClient(depl)
 	if err != nil {
 		return err
@@ -532,6 +548,7 @@ func (s *Service) TriggerParserAndAwaitResource(ctx context.Context, depl *datab
 	defer cancel()
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
+	missing := oldSpecVersion == nil
 	for {
 		select {
 		case <-ctx.Done():
@@ -541,18 +558,42 @@ func (s *Service) TriggerParserAndAwaitResource(ctx context.Context, depl *datab
 
 		r, err := rt.GetResource(ctx, resourceReq)
 		if err != nil {
-			if s, ok := status.FromError(err); !ok || s.Code() != codes.NotFound {
+			if st, ok := status.FromError(err); !ok || st.Code() != codes.NotFound {
 				return fmt.Errorf("failed to poll for resource: %w", err)
 			}
-			if oldSpecVersion != nil {
-				// Success - previously the resource was found, now we cannot find it anymore
+			if deleted {
+				// Success - the resource doesn't exist (anymore)
 				return nil
 			}
+			if oldSpecVersion != nil {
+				// The resource existed, but now it's missing.
+				// That's a failure if the parser rejected its file.
+				// The parser records its parse errors before it removes resources, so they're up to date here.
+				// Otherwise, the resource may only be missing for a moment, for example while the catalog is rebuilt, so we keep polling.
+				p, err := rt.GetResource(ctx, &runtimev1.GetResourceRequest{
+					InstanceId: depl.RuntimeInstanceID,
+					Name:       runtime.GlobalProjectParserName,
+				})
+				if err != nil {
+					return fmt.Errorf("failed to get the project parser: %w", err)
+				}
+				filePath := "/" + path.Join(drivers.VirtualFilesDir, virtualPath)
+				for _, pe := range p.Resource.GetProjectParser().GetState().GetParseErrors() {
+					if pe.FilePath == filePath && !pe.Warning {
+						return status.Errorf(codes.FailedPrecondition, "%q was removed instead of updated because its new definition has errors: %s", name, pe.Message)
+					}
+				}
+			}
 			// Continue polling
+			missing = true
 			continue
 		}
-		if oldSpecVersion == nil {
-			// Success - previously the resource was not found, now we found one
+		if deleted {
+			// Continue polling until the parser removes the resource
+			continue
+		}
+		if missing {
+			// Success - the resource was missing (before or while polling), now we found one
 			return nil
 		}
 		if *oldSpecVersion != r.Resource.Meta.SpecVersion {

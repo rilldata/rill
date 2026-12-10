@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/rilldata/rill/admin"
 	"github.com/rilldata/rill/admin/database"
 	"github.com/rilldata/rill/admin/server/auth"
 	adminv1 "github.com/rilldata/rill/proto/gen/rill/admin/v1"
@@ -141,7 +142,7 @@ func (s *Server) issueRuntimeToken(ctx context.Context, opts *issueRuntimeTokenO
 			return "", err
 		}
 		attr = u.attributes
-		rules = append(rules, securityRulesFromResources(u.restrictResources, u.resources)...)
+		rules = append(rules, admin.SecurityRulesForResources(u.restrictResources, u.resources)...)
 	default:
 		// No principal: no subject, no attributes, no rules.
 	}
@@ -153,7 +154,7 @@ func (s *Server) issueRuntimeToken(ctx context.Context, opts *issueRuntimeTokenO
 
 	// overrideResources replaces any principal-derived resource rules with a fresh allow-list.
 	if len(opts.overrideResources) > 0 {
-		rules = securityRulesFromResources(true, opts.overrideResources)
+		rules = admin.SecurityRulesForResources(true, opts.overrideResources)
 	}
 
 	attr = mergeExtraAttributes(attr, opts.extraAttributes)
@@ -172,12 +173,7 @@ func (s *Server) issueRuntimeToken(ctx context.Context, opts *issueRuntimeTokenO
 	}
 
 	// Derive instance permissions from deployment config and project permissions.
-	instancePermissions := []runtime.Permission{
-		runtime.ReadAPI,
-		runtime.ReadMetrics,
-		runtime.ReadObjects,
-		runtime.UseAI,
-	}
+	instancePermissions := admin.RuntimeViewerPermissions()
 	if canReadStatus || canManage {
 		instancePermissions = append(
 			instancePermissions,
@@ -264,7 +260,7 @@ func (s *Server) resolveEndUser(ctx context.Context, proj *database.Project, use
 	}
 
 	// Determine resource restrictions from project member and usergroups
-	restrict, resources, err := s.getResourceRestrictionsForUser(ctx, proj.ID, userID)
+	restrict, resources, err := s.admin.ResourceRestrictionsForUser(ctx, proj.ID, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -279,15 +275,15 @@ func (s *Server) resolveEndUser(ctx context.Context, proj *database.Project, use
 // jwtAttributesAndRulesForUser returns the attributes and security rules that a runtime evaluates a user's access with.
 // projectPermissions are the user's permissions on the project, which may include overrides (e.g. for public projects).
 func (s *Server) jwtAttributesAndRulesForUser(ctx context.Context, proj *database.Project, userID string, projectPermissions *adminv1.ProjectPermissions) (map[string]any, []*runtimev1.SecurityRule, error) {
-	attr, err := s.jwtAttributesForUser(ctx, userID, proj.OrganizationID, projectPermissions)
+	attr, err := s.admin.JWTAttributesForUser(ctx, userID, proj.OrganizationID, projectPermissions)
 	if err != nil {
 		return nil, nil, err
 	}
-	restrict, resources, err := s.getResourceRestrictionsForUser(ctx, proj.ID, userID)
+	restrict, resources, err := s.admin.ResourceRestrictionsForUser(ctx, proj.ID, userID)
 	if err != nil {
 		return nil, nil, err
 	}
-	return attr, securityRulesFromResources(restrict, resources), nil
+	return attr, admin.SecurityRulesForResources(restrict, resources), nil
 }
 
 // securityRulesFromMagicAuthToken builds the security rules encoded by a magic auth token:

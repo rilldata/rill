@@ -165,6 +165,7 @@ func (s *Server) EditInstance(ctx context.Context, req *runtimev1.EditInstanceRe
 		RepoConnector:        valOrDefault(req.RepoConnector, oldInst.RepoConnector),
 		AdminConnector:       valOrDefault(req.AdminConnector, oldInst.AdminConnector),
 		AIConnector:          valOrDefault(req.AiConnector, oldInst.AIConnector),
+		EmailConnector:       oldInst.EmailConnector,
 		Connectors:           connectors,
 		ProjectConnectors:    oldInst.ProjectConnectors,
 		ProjectVariables:     oldInst.ProjectVariables,
@@ -331,6 +332,7 @@ func instanceToPB(inst *drivers.Instance, featureFlags map[string]bool, sensitiv
 		pb.RepoConnector = inst.RepoConnector
 		pb.AdminConnector = inst.AdminConnector
 		pb.AiConnector = aiConnector
+		pb.EmailConnector = inst.EmailConnector
 		pb.Connectors = inst.Connectors
 		pb.ProjectConnectors = inst.ProjectConnectors
 		pb.Variables = inst.Variables

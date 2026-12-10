@@ -34,6 +34,7 @@ export enum ExploreStateURLParams {
   PivotShowTotalsColumn = "show_totals_column",
   PivotShowTotalsRow = "show_totals_row",
   PivotTotalsRowPosition = "totals_row_position",
+  PivotTimeColumnOrder = "time_column_order",
   PivotFormatting = "format",
   EphemeralMeasures = "adhoc_m",
 

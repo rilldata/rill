@@ -3,13 +3,16 @@ package parser
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 	"github.com/rilldata/rill/runtime/pkg/duration"
 	"github.com/rilldata/rill/runtime/pkg/rilltime"
+	"github.com/rilldata/rill/runtime/pkg/timeutil"
 	"google.golang.org/protobuf/types/known/structpb"
 	"gopkg.in/yaml.v3"
 
@@ -32,6 +35,9 @@ type MetricsViewYAML struct {
 	TimeDimension     string           `yaml:"timeseries"`
 	Watermark         string           `yaml:"watermark"`
 	SmallestTimeGrain string           `yaml:"smallest_time_grain"`
+	TimeGrains        []string         `yaml:"time_grains"`
+	BaseTimeGrain     string           `yaml:"base_time_grain"`
+	BaseTimeZone      string           `yaml:"base_time_zone"`
 	FirstDayOfWeek    uint32           `yaml:"first_day_of_week"`
 	FirstMonthOfYear  uint32           `yaml:"first_month_of_year"`
 	MaxQueryTimeRange string           `yaml:"max_query_time_range"`
@@ -75,6 +81,7 @@ type MetricsViewYAML struct {
 		LowerIsBetter       bool           `yaml:"lower_is_better"`
 		Tags                []string
 	}
+	TagOrder         []string           `yaml:"tag_order"`
 	ParentDimensions *FieldSelectorYAML `yaml:"parent_dimensions"` // used when Parent is set
 	ParentMeasures   *FieldSelectorYAML `yaml:"parent_measures"`   // used when Parent is set
 	Annotations      []*struct {
@@ -149,7 +156,7 @@ func (f *MetricsViewFieldSelectorYAML) UnmarshalYAML(v *yaml.Node) error {
 			return err
 		}
 
-		tg, err := parseTimeGrain(tmp.TimeGrain)
+		tg, err := parseStandardTimeGrain(tmp.TimeGrain)
 		if err != nil {
 			return fmt.Errorf(`invalid "time_grain": %w`, err)
 		}
@@ -275,6 +282,11 @@ func (p *Parser) parseMetricsView(node *Node) error {
 		tmp.DisplayName = tmp.Title
 	}
 
+	translationTemplates, err := resolveTranslationTemplates(&tmp.DisplayName, &tmp.Description)
+	if err != nil {
+		return err
+	}
+
 	if tmp.Table != "" && tmp.Model != "" {
 		return fmt.Errorf(`cannot set both the "model" field and the "table" field`)
 	}
@@ -282,12 +294,33 @@ func (p *Parser) parseMetricsView(node *Node) error {
 		return fmt.Errorf(`must set a value for either the "model", "table" or "parent" field`)
 	}
 
-	smallestTimeGrain, err := parseTimeGrain(tmp.SmallestTimeGrain)
+	smallestTimeGrain, err := parseStandardTimeGrain(tmp.SmallestTimeGrain)
 	if err != nil {
 		return fmt.Errorf(`invalid "smallest_time_grain": %w`, err)
 	}
-	if smallestTimeGrain != runtimev1.TimeGrain_TIME_GRAIN_UNSPECIFIED && smallestTimeGrain < runtimev1.TimeGrain_TIME_GRAIN_SECOND {
+	if smallestTimeGrain != runtimev1.TimeGrain_TIME_GRAIN_UNSPECIFIED && timeutil.TimeGrainFromAPI(smallestTimeGrain).Compare(timeutil.TimeGrainSecond) < 0 {
 		return errors.New(`"smallest_time_grain" must be at least "second"`)
+	}
+
+	timeGrains, err := parseTimeGrains(tmp.TimeGrains, smallestTimeGrain)
+	if err != nil {
+		return err
+	}
+
+	baseTimeGrain, err := parseStandardTimeGrain(tmp.BaseTimeGrain)
+	if err != nil {
+		return fmt.Errorf(`invalid "base_time_grain": %w`, err)
+	}
+	if baseTimeGrain != runtimev1.TimeGrain_TIME_GRAIN_UNSPECIFIED && tmp.TimeDimension == "" {
+		return errors.New(`"base_time_grain" requires a "timeseries" to be defined`)
+	}
+	if tmp.BaseTimeZone != "" {
+		if baseTimeGrain == runtimev1.TimeGrain_TIME_GRAIN_UNSPECIFIED {
+			return errors.New(`"base_time_zone" requires "base_time_grain" to be set`)
+		}
+		if _, err := time.LoadLocation(tmp.BaseTimeZone); err != nil {
+			return fmt.Errorf(`invalid "base_time_zone" %q: %w`, tmp.BaseTimeZone, err)
+		}
 	}
 
 	if tmp.DefaultTimeRange != "" {
@@ -314,10 +347,18 @@ func (p *Parser) parseMetricsView(node *Node) error {
 		return fmt.Errorf("invalid query_attributes: %w", err)
 	}
 
+	// A derived metrics view's dimensions and measures only override the presentation of its parent's fields.
+	// They skip the field parsing below, and the executor merges them over the parent's fields.
+	var dimensionOverrides []*runtimev1.MetricsViewSpec_Dimension
+	var measureOverrides []*runtimev1.MetricsViewSpec_Measure
 	if tmp.Parent != "" {
-		if len(tmp.Dimensions) > 0 || len(tmp.Measures) > 0 {
-			return fmt.Errorf("cannot define dimensions or measures in a derived metrics view, use parent_dimensions and parent_measures to select from parent %q", tmp.Parent)
+		dimensionOverrides, measureOverrides, err = p.parseMetricsViewOverrides(node, tmp)
+		if err != nil {
+			return err
 		}
+		tmp.Dimensions = nil
+		tmp.Measures = nil
+
 		if tmp.Database != "" || tmp.DatabaseSchema != "" || tmp.Table != "" || tmp.Model != "" {
 			return fmt.Errorf("cannot set data source in a derived metrics view (parent %q)", tmp.Parent)
 		}
@@ -371,6 +412,11 @@ func (p *Parser) parseMetricsView(node *Node) error {
 			dim.DisplayName = ToDisplayName(dim.Name)
 		}
 
+		dimTranslationTemplates, err := resolveTranslationTemplates(&dim.DisplayName, &dim.Description)
+		if err != nil {
+			return fmt.Errorf("dimension %q: %w", dim.Name, err)
+		}
+
 		// The "column" and "expression" properties are mutually exclusive
 		if (dim.Column == "" && dim.Expression == "") || (dim.Column != "" && dim.Expression != "") {
 			return fmt.Errorf("exactly one of column or expression should be set for dimension: %q", dim.Name)
@@ -409,11 +455,11 @@ func (p *Parser) parseMetricsView(node *Node) error {
 		}
 		names[lower] = nameIsDimension
 
-		smallestTimeGrain, err := parseTimeGrain(dim.SmallestTimeGrain)
+		smallestTimeGrain, err := parseStandardTimeGrain(dim.SmallestTimeGrain)
 		if err != nil {
 			return fmt.Errorf(`invalid "smallest_time_grain" for dimension %q: %w`, dim.Name, err)
 		}
-		if smallestTimeGrain != runtimev1.TimeGrain_TIME_GRAIN_UNSPECIFIED && smallestTimeGrain < runtimev1.TimeGrain_TIME_GRAIN_SECOND {
+		if smallestTimeGrain != runtimev1.TimeGrain_TIME_GRAIN_UNSPECIFIED && timeutil.TimeGrainFromAPI(smallestTimeGrain).Compare(timeutil.TimeGrainSecond) < 0 {
 			return fmt.Errorf(`invalid "smallest_time_grain" for dimension %q: must be at least "second"`, dim.Name)
 		}
 
@@ -436,6 +482,7 @@ func (p *Parser) parseMetricsView(node *Node) error {
 			Name:                    dim.Name,
 			DisplayName:             dim.DisplayName,
 			Description:             dim.Description,
+			TranslationTemplates:    dimTranslationTemplates,
 			Column:                  dim.Column,
 			Expression:              dim.Expression,
 			Type:                    typ,
@@ -475,6 +522,11 @@ func (p *Parser) parseMetricsView(node *Node) error {
 
 		if measure.DisplayName == "" {
 			measure.DisplayName = ToDisplayName(measure.Name)
+		}
+
+		measureTranslationTemplates, err := resolveTranslationTemplates(&measure.DisplayName, &measure.Description)
+		if err != nil {
+			return fmt.Errorf("measure %q: %w", measure.Name, err)
 		}
 
 		lower := strings.ToLower(measure.Name)
@@ -606,23 +658,24 @@ func (p *Parser) parseMetricsView(node *Node) error {
 		}
 
 		measures = append(measures, &runtimev1.MetricsViewSpec_Measure{
-			Name:                measure.Name,
-			DisplayName:         measure.DisplayName,
-			Description:         measure.Description,
-			Expression:          measure.Expression,
-			ExactExpression:     measure.ExactExpression,
-			Type:                typ,
-			Window:              window,
-			PerDimensions:       perDimensions,
-			RequiredDimensions:  requiredDimensions,
-			ReferencedMeasures:  referencedMeasures,
-			FormatPreset:        measure.FormatPreset,
-			FormatD3:            measure.FormatD3,
-			FormatD3Locale:      formatD3Locale,
-			ValidPercentOfTotal: measure.ValidPercentOfTotal,
-			TreatNullsAs:        measure.TreatNullsAs,
-			LowerIsBetter:       measure.LowerIsBetter,
-			Tags:                measure.Tags,
+			Name:                 measure.Name,
+			DisplayName:          measure.DisplayName,
+			Description:          measure.Description,
+			TranslationTemplates: measureTranslationTemplates,
+			Expression:           measure.Expression,
+			ExactExpression:      measure.ExactExpression,
+			Type:                 typ,
+			Window:               window,
+			PerDimensions:        perDimensions,
+			RequiredDimensions:   requiredDimensions,
+			ReferencedMeasures:   referencedMeasures,
+			FormatPreset:         measure.FormatPreset,
+			FormatD3:             measure.FormatD3,
+			FormatD3Locale:       formatD3Locale,
+			ValidPercentOfTotal:  measure.ValidPercentOfTotal,
+			TreatNullsAs:         measure.TreatNullsAs,
+			LowerIsBetter:        measure.LowerIsBetter,
+			Tags:                 measure.Tags,
 		})
 	}
 	if len(measures) == 0 && tmp.Parent == "" {
@@ -642,6 +695,20 @@ func (p *Parser) parseMetricsView(node *Node) error {
 		if v, ok := names[strings.ToLower(measure)]; !ok || v != nameIsMeasure {
 			return fmt.Errorf(`measure %q referenced in "default_dimensions" not found`, measure)
 		}
+	}
+
+	// Checking that each tag is set on a dimension or measure happens during validation,
+	// since a derived metrics view only gets its dimensions and measures from its parent then.
+	var tagOrder []string
+	for _, tag := range tmp.TagOrder {
+		tag = strings.TrimSpace(tag)
+		if tag == "" {
+			return fmt.Errorf(`"tag_order" must not contain empty tags`)
+		}
+		if slices.Contains(tagOrder, tag) {
+			return fmt.Errorf(`tag %q is listed more than once in "tag_order"`, tag)
+		}
+		tagOrder = append(tagOrder, tag)
 	}
 
 	// 0 is default and type is uint32
@@ -788,7 +855,7 @@ func (p *Parser) parseMetricsView(node *Node) error {
 		if rollup.TimeGrain == "" {
 			return fmt.Errorf(`rollup[%d]: "time_grain" is required`, i)
 		}
-		tg, err := parseTimeGrain(rollup.TimeGrain)
+		tg, err := parseStandardTimeGrain(rollup.TimeGrain)
 		if err != nil {
 			return fmt.Errorf(`rollup[%d]: invalid "time_grain": %w`, i, err)
 		}
@@ -891,11 +958,15 @@ func (p *Parser) parseMetricsView(node *Node) error {
 		spec.DisplayName = ToDisplayName(node.Name)
 	}
 	spec.Description = tmp.Description
+	spec.TranslationTemplates = translationTemplates
 	spec.AiInstructions = tmp.AIInstructions
 	spec.TimeDimension = tmp.TimeDimension
 	spec.WatermarkExpression = tmp.Watermark
 	spec.DataTimeRange = tmp.DataTimeRange
 	spec.SmallestTimeGrain = smallestTimeGrain
+	spec.TimeGrains = timeGrains
+	spec.BaseTimeGrain = baseTimeGrain
+	spec.BaseTimeZone = tmp.BaseTimeZone
 	spec.FirstDayOfWeek = tmp.FirstDayOfWeek
 	spec.FirstMonthOfYear = tmp.FirstMonthOfYear
 	spec.MaxQueryTimeRange = tmp.MaxQueryTimeRange
@@ -906,9 +977,15 @@ func (p *Parser) parseMetricsView(node *Node) error {
 
 	spec.Dimensions = dimensions
 	spec.Measures = measures
+	if tmp.Parent != "" {
+		spec.Dimensions = dimensionOverrides
+		spec.Measures = measureOverrides
+	}
+	spec.TagOrder = tagOrder
 
-	// if time dimension is not defined in the dimensions list but is defined in the `timeseries` key, we prepend it to the dimensions list here
-	if !timeDimSeenInDimList && tmp.TimeDimension != "" {
+	// if time dimension is not defined in the dimensions list but is defined in the `timeseries` key, we prepend it to the dimensions list here.
+	// A derived metrics view gets its time dimension from its parent.
+	if !timeDimSeenInDimList && tmp.TimeDimension != "" && tmp.Parent == "" {
 		spec.Dimensions = append([]*runtimev1.MetricsViewSpec_Dimension{
 			{
 				Name:        tmp.TimeDimension,
@@ -972,16 +1049,19 @@ func (p *Parser) parseMetricsView(node *Node) error {
 
 	e.ExploreSpec.DisplayName = spec.DisplayName
 	e.ExploreSpec.Description = spec.Description
+	e.ExploreSpec.TranslationTemplates = maps.Clone(spec.TranslationTemplates)
 	e.ExploreSpec.MetricsView = node.Name
-	for _, dim := range spec.Dimensions {
-		e.ExploreSpec.Dimensions = append(e.ExploreSpec.Dimensions, dim.Name)
-	}
-	for _, m := range spec.Measures {
-		e.ExploreSpec.Measures = append(e.ExploreSpec.Measures, m.Name)
-	}
 	if tmp.Parent != "" {
+		// The spec of a derived metrics view only lists overridden fields, so select all fields of the merged metrics view.
 		e.ExploreSpec.DimensionsSelector = &runtimev1.FieldSelector{Selector: &runtimev1.FieldSelector_All{All: true}}
 		e.ExploreSpec.MeasuresSelector = &runtimev1.FieldSelector{Selector: &runtimev1.FieldSelector_All{All: true}}
+	} else {
+		for _, dim := range spec.Dimensions {
+			e.ExploreSpec.Dimensions = append(e.ExploreSpec.Dimensions, dim.Name)
+		}
+		for _, m := range spec.Measures {
+			e.ExploreSpec.Measures = append(e.ExploreSpec.Measures, m.Name)
+		}
 	}
 	e.ExploreSpec.Theme = tmp.DefaultTheme
 	for _, tr := range tmp.AvailableTimeRanges {
@@ -1025,6 +1105,143 @@ func (p *Parser) parseMetricsView(node *Node) error {
 	e.ExploreSpec.DefinedInMetricsView = true
 
 	return nil
+}
+
+// Keys that a derived metrics view can set when it overrides one of its parent's fields.
+// They change how a field is presented, never how it is computed.
+var (
+	dimensionOverrideKeys = []string{"display_name", "description", "tags"}
+	measureOverrideKeys   = []string{"display_name", "description", "tags", "format_preset", "format_d3", "format_d3_locale", "lower_is_better", "valid_percent_of_total"}
+)
+
+// parseMetricsViewOverrides parses the dimensions and measures of a derived metrics view.
+// Each entry names a field of the parent and overrides some of its presentation keys,
+// so the returned dimensions and measures are partial: they only hold the name and the keys the YAML sets.
+// The executor merges them over the parent's fields when it resolves the parent.
+func (p *Parser) parseMetricsViewOverrides(node *Node, tmp *MetricsViewYAML) ([]*runtimev1.MetricsViewSpec_Dimension, []*runtimev1.MetricsViewSpec_Measure, error) {
+	// Decode the YAML again to find the keys each override sets, through the same layers (rill.yaml defaults, environment overrides) as tmp.
+	// The partial proto messages can't tell an unset key from a zero value,
+	// so a key set to an empty value or to false must be rejected here rather than silently ignored.
+	// Decoding each entry into a map resolves YAML merge keys and aliases, so they get the same checks as inline keys.
+	keys := &struct {
+		Dimensions []map[string]yaml.Node `yaml:"dimensions"`
+		Measures   []map[string]yaml.Node `yaml:"measures"`
+	}{}
+	err := p.decodeNodeYAML(node, false, keys)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(keys.Dimensions) != len(tmp.Dimensions) || len(keys.Measures) != len(tmp.Measures) {
+		return nil, nil, errors.New("failed to read the keys of the dimension and measure overrides")
+	}
+
+	// checkKeys checks that an override only sets keys it can override, and that it doesn't set them to a zero value.
+	// It checks the keys in sorted order, so an entry with several invalid keys always reports the same one.
+	checkKeys := func(kind, name string, entry map[string]yaml.Node, allowed []string, zero map[string]bool) error {
+		for _, key := range slices.Sorted(maps.Keys(entry)) {
+			switch {
+			case key == "name":
+			case !slices.Contains(allowed, key):
+				return fmt.Errorf("%s %q: cannot set %q in a derived metrics view, which can only override these keys of its parent's %ss: %s", kind, name, key, kind, strings.Join(allowed, ", "))
+			case zero[key]:
+				value := "an empty value"
+				if entry[key].Tag == "!!bool" {
+					value = "false"
+				}
+				return fmt.Errorf("%s %q: cannot set %q to %s in a derived metrics view, which can override a value set by its parent but not clear it", kind, name, key, value)
+			}
+		}
+		return nil
+	}
+
+	dimensionNames := make(map[string]bool)
+	dimensions := make([]*runtimev1.MetricsViewSpec_Dimension, 0, len(tmp.Dimensions))
+	for i, dim := range tmp.Dimensions {
+		if dim == nil {
+			continue
+		}
+		if dim.Name == "" {
+			return nil, nil, fmt.Errorf(`dimensions[%d]: must set "name" to the parent dimension it overrides`, i)
+		}
+		if dimensionNames[strings.ToLower(dim.Name)] {
+			return nil, nil, fmt.Errorf("dimension %q is overridden more than once", dim.Name)
+		}
+		dimensionNames[strings.ToLower(dim.Name)] = true
+
+		err := checkKeys("dimension", dim.Name, keys.Dimensions[i], dimensionOverrideKeys, map[string]bool{
+			"display_name": dim.DisplayName == "",
+			"description":  dim.Description == "",
+			"tags":         len(dim.Tags) == 0,
+		})
+		if err != nil {
+			return nil, nil, err
+		}
+
+		dimensions = append(dimensions, &runtimev1.MetricsViewSpec_Dimension{
+			Name:        dim.Name,
+			DisplayName: dim.DisplayName,
+			Description: dim.Description,
+			Tags:        dim.Tags,
+		})
+	}
+
+	measureNames := make(map[string]bool)
+	measures := make([]*runtimev1.MetricsViewSpec_Measure, 0, len(tmp.Measures))
+	for i, measure := range tmp.Measures {
+		if measure == nil {
+			continue
+		}
+		if measure.Name == "" {
+			return nil, nil, fmt.Errorf(`measures[%d]: must set "name" to the parent measure it overrides`, i)
+		}
+		if measureNames[strings.ToLower(measure.Name)] {
+			return nil, nil, fmt.Errorf("measure %q is overridden more than once", measure.Name)
+		}
+		measureNames[strings.ToLower(measure.Name)] = true
+
+		err := checkKeys("measure", measure.Name, keys.Measures[i], measureOverrideKeys, map[string]bool{
+			"display_name":           measure.DisplayName == "",
+			"description":            measure.Description == "",
+			"tags":                   len(measure.Tags) == 0,
+			"format_preset":          measure.FormatPreset == "",
+			"format_d3":              measure.FormatD3 == "",
+			"format_d3_locale":       len(measure.FormatD3Locale) == 0,
+			"lower_is_better":        !measure.LowerIsBetter,
+			"valid_percent_of_total": !measure.ValidPercentOfTotal,
+		})
+		if err != nil {
+			return nil, nil, err
+		}
+		// A format preset replaces the parent's d3 format and its locale, so it can't be combined with either.
+		if measure.FormatPreset != "" && measure.FormatD3 != "" {
+			return nil, nil, fmt.Errorf(`measure %q: cannot set both "format_preset" and "format_d3"`, measure.Name)
+		}
+		if measure.FormatPreset != "" && measure.FormatD3Locale != nil {
+			return nil, nil, fmt.Errorf(`measure %q: cannot set both "format_preset" and "format_d3_locale"`, measure.Name)
+		}
+
+		var formatD3Locale *structpb.Struct
+		if measure.FormatD3Locale != nil {
+			formatD3Locale, err = structpb.NewStruct(measure.FormatD3Locale)
+			if err != nil {
+				return nil, nil, fmt.Errorf(`measure %q: invalid "format_d3_locale": %w`, measure.Name, err)
+			}
+		}
+
+		measures = append(measures, &runtimev1.MetricsViewSpec_Measure{
+			Name:                measure.Name,
+			DisplayName:         measure.DisplayName,
+			Description:         measure.Description,
+			Tags:                measure.Tags,
+			FormatPreset:        measure.FormatPreset,
+			FormatD3:            measure.FormatD3,
+			FormatD3Locale:      formatD3Locale,
+			LowerIsBetter:       measure.LowerIsBetter,
+			ValidPercentOfTotal: measure.ValidPercentOfTotal,
+		})
+	}
+
+	return dimensions, measures, nil
 }
 
 // parseAndInsertInlineExplore parses and validates the inline explore definition in a metrics view YAML. It returns true if automatic explore emission should be skipped, false otherwise.
@@ -1077,8 +1294,37 @@ func (p *Parser) parseAndInsertInlineExplore(tmp *MetricsViewYAML, mvName string
 	return true, r, nil
 }
 
-// parseTimeGrain parses a YAML time grain string
+// timeGrainMultipleRegex matches a multiple of minutes or hours, such as "10m", "10 min", "10 minutes" or "6h".
+var timeGrainMultipleRegex = regexp.MustCompile(`^(\d+)\s*(m|min|minutes?|h|hours?)$`)
+
+// timeGrainMultiples lists the supported multiples.
+// Each divides its parent unit, so buckets nest inside hours and days.
+var timeGrainMultiples = map[string]runtimev1.TimeGrain{
+	"5m":  runtimev1.TimeGrain_TIME_GRAIN_5_MINUTE,
+	"10m": runtimev1.TimeGrain_TIME_GRAIN_10_MINUTE,
+	"15m": runtimev1.TimeGrain_TIME_GRAIN_15_MINUTE,
+	"30m": runtimev1.TimeGrain_TIME_GRAIN_30_MINUTE,
+	"2h":  runtimev1.TimeGrain_TIME_GRAIN_2_HOUR,
+	"3h":  runtimev1.TimeGrain_TIME_GRAIN_3_HOUR,
+	"4h":  runtimev1.TimeGrain_TIME_GRAIN_4_HOUR,
+	"6h":  runtimev1.TimeGrain_TIME_GRAIN_6_HOUR,
+	"8h":  runtimev1.TimeGrain_TIME_GRAIN_8_HOUR,
+	"12h": runtimev1.TimeGrain_TIME_GRAIN_12_HOUR,
+}
+
+// parseTimeGrain parses a YAML time grain string.
+// It accepts the standard grains by name or alias, and the supported multiples as "<n>m" or "<n>h" (for example "10m", "10 minutes" or "6h").
 func parseTimeGrain(s string) (runtimev1.TimeGrain, error) {
+	if m := timeGrainMultipleRegex.FindStringSubmatch(strings.ToLower(s)); m != nil {
+		unit := "m"
+		if strings.HasPrefix(m[2], "h") {
+			unit = "h"
+		}
+		if tg, ok := timeGrainMultiples[m[1]+unit]; ok {
+			return tg, nil
+		}
+		return runtimev1.TimeGrain_TIME_GRAIN_UNSPECIFIED, fmt.Errorf("unsupported time grain %q: the supported multiples are 5m, 10m, 15m, 30m, 2h, 3h, 4h, 6h, 8h and 12h", s)
+	}
 	switch strings.ToLower(s) {
 	case "":
 		return runtimev1.TimeGrain_TIME_GRAIN_UNSPECIFIED, nil
@@ -1103,6 +1349,53 @@ func parseTimeGrain(s string) (runtimev1.TimeGrain, error) {
 	default:
 		return runtimev1.TimeGrain_TIME_GRAIN_UNSPECIFIED, fmt.Errorf("invalid time grain %q", s)
 	}
+}
+
+// parseStandardTimeGrain parses a YAML time grain string and rejects multiples, which can only bucket time series through "time_grains".
+func parseStandardTimeGrain(s string) (runtimev1.TimeGrain, error) {
+	tg, err := parseTimeGrain(s)
+	if err != nil {
+		return tg, err
+	}
+	if _, n := timeutil.TimeGrainFromAPI(tg).Base(); n > 1 {
+		return runtimev1.TimeGrain_TIME_GRAIN_UNSPECIFIED, fmt.Errorf(`time grain %q is not supported here: multiples such as "10m" can only be listed in "time_grains"`, s)
+	}
+	return tg, nil
+}
+
+// parseTimeGrains parses the "time_grains" list and normalizes it: entries are deduplicated and sorted from fine to coarse.
+// A nil list means the property was not set; the standard grains at or above smallestTimeGrain then apply.
+func parseTimeGrains(entries []string, smallestTimeGrain runtimev1.TimeGrain) ([]runtimev1.TimeGrain, error) {
+	if entries == nil {
+		return nil, nil
+	}
+	if len(entries) == 0 {
+		return nil, errors.New(`"time_grains" must not be empty`)
+	}
+	res := make([]runtimev1.TimeGrain, 0, len(entries))
+	for _, entry := range entries {
+		tg, err := parseTimeGrain(entry)
+		if err != nil {
+			return nil, fmt.Errorf(`invalid "time_grains": %w`, err)
+		}
+		if tg == runtimev1.TimeGrain_TIME_GRAIN_UNSPECIFIED {
+			return nil, errors.New(`invalid "time_grains": entries must not be empty`)
+		}
+		g := timeutil.TimeGrainFromAPI(tg)
+		if g.Compare(timeutil.TimeGrainSecond) < 0 {
+			return nil, fmt.Errorf(`invalid "time_grains": %q must be at least "second"`, entry)
+		}
+		if smallestTimeGrain != runtimev1.TimeGrain_TIME_GRAIN_UNSPECIFIED && g.Compare(timeutil.TimeGrainFromAPI(smallestTimeGrain)) < 0 {
+			return nil, fmt.Errorf(`invalid "time_grains": %q is smaller than "smallest_time_grain"`, entry)
+		}
+		if !slices.Contains(res, tg) {
+			res = append(res, tg)
+		}
+	}
+	slices.SortFunc(res, func(a, b runtimev1.TimeGrain) int {
+		return timeutil.TimeGrainFromAPI(a).Compare(timeutil.TimeGrainFromAPI(b))
+	})
+	return res, nil
 }
 
 var validationTemplateData = TemplateData{

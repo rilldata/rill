@@ -1,0 +1,58 @@
+info MAPPED datasets[orders] kept: the metrics view maps to a dataset over ANALYTICS.PUBLIC.ORDERS
+warning NOT_IN_VERSION datasets[orders] lost: the RILL extension is left out: 0.1.1 only allows the vendors COMMON, SNOWFLAKE, SALESFORCE, DBT, DATABRICKS, GOODDATA
+warning NOT_PORTABLE datasets[orders] lost: `connector` has no Ossie counterpart and is lost: 0.1.1 cannot carry the RILL extension
+warning NOT_PORTABLE datasets[orders] lost: `first_day_of_week` has no Ossie counterpart and is lost: 0.1.1 cannot carry the RILL extension
+warning NOT_PORTABLE datasets[orders] lost: `smallest_time_grain` has no Ossie counterpart and is lost: 0.1.1 cannot carry the RILL extension
+info NOT_PORTABLE datasets[orders] lost: datasets have no display name, so `display_name` is lost: 0.1.1 cannot carry the RILL extension
+info SECURITY_NOT_EXPORTED datasets[orders] lost: the metrics view's security policy is not exported; attach one to the importing project
+warning SETTING_NOT_EXPORTED datasets[orders] lost: `query_attributes` are not exported: they are templated with the querying user's attributes and can act as access policies
+info NOT_IN_VERSION datasets[orders].fields[AMOUNT__column] kept: 0.1.1 metrics cannot read source columns directly, so column "AMOUNT" is declared as a field without a dimension
+info MAPPED datasets[orders].fields[ORDER_ID] kept: column "ORDER_ID", which measures read, is declared as a field without a dimension
+info NOT_IN_VERSION datasets[orders].fields[REVENUE__column] kept: 0.1.1 metrics cannot read source columns directly, so column "REVENUE" is declared as a field without a dimension
+info MAPPED datasets[orders].fields[STATUS] kept: column "STATUS", which measures read, is declared as a field without a dimension
+info MAPPED datasets[orders].fields[amount] kept: the dimension maps to a field; its expression is engine SQL, written under SNOWFLAKE only
+info NOT_IN_VERSION datasets[orders].fields[amount] lost: 0.1.1 has no `display_name` or `datatype`, so they are left out
+info MAPPED datasets[orders].fields[country] kept: the dimension maps to a field over column "COUNTRY"
+info NOT_IN_VERSION datasets[orders].fields[country] lost: 0.1.1 has no `display_name`, `datatype` or `extended_metadata`, so they are left out
+info MAPPED datasets[orders].fields[order_date] kept: the dimension maps to a field over column "ORDER_DATE"
+info NOT_IN_VERSION datasets[orders].fields[order_date] lost: 0.1.1 has no `display_name` or `datatype`, so they are left out
+info MAPPED datasets[orders].fields[region] kept: the dimension maps to a field; its expression is engine SQL, written under SNOWFLAKE only
+info NOT_IN_VERSION datasets[orders].fields[region] lost: 0.1.1 has no `display_name` or `datatype`, so they are left out
+warning NOT_IN_VERSION datasets[orders].fields[region] lost: the RILL extension is left out: 0.1.1 only allows the vendors COMMON, SNOWFLAKE, SALESFORCE, DBT, DATABRICKS, GOODDATA
+warning NOT_PORTABLE datasets[orders].fields[region] lost: `uri` has no Ossie counterpart and is lost: 0.1.1 cannot carry the RILL extension
+info MAPPED datasets[orders].fields[ship_date] kept: the dimension maps to a field over column "SHIP_DATE"
+info NOT_IN_VERSION datasets[orders].fields[ship_date] lost: 0.1.1 has no `display_name` or `datatype`, so they are left out
+info MAPPED datasets[orders].metrics[orders] kept: the simple measure maps to a dataset-scoped metric; its expression is engine SQL, written under SNOWFLAKE only
+info NOT_IN_VERSION datasets[orders].metrics[orders] lost: 0.1.1 has no `display_name` or `datatype`, so they are left out
+info MAPPED datasets[orders].metrics[refunds] kept: the simple measure maps to a dataset-scoped metric; its expression is engine SQL, written under SNOWFLAKE only
+info NOT_IN_VERSION datasets[orders].metrics[refunds] lost: 0.1.1 has no `display_name`, `datatype` or `extended_metadata`, so they are left out
+info MAPPED datasets[orders].metrics[revenue] kept: the simple measure maps to a dataset-scoped metric; its expression is engine SQL, written under SNOWFLAKE only
+info NOT_IN_VERSION datasets[orders].metrics[revenue] lost: 0.1.1 has no `display_name` or `datatype`, so they are left out
+warning NOT_IN_VERSION datasets[orders].metrics[revenue] lost: the RILL extension is left out: 0.1.1 only allows the vendors COMMON, SNOWFLAKE, SALESFORCE, DBT, DATABRICKS, GOODDATA
+warning NOT_PORTABLE datasets[orders].metrics[revenue] lost: `format_preset` has no Ossie counterpart and is lost: 0.1.1 cannot carry the RILL extension
+info MAPPED datasets[orders].metrics[total_amount] kept: the simple measure maps to a dataset-scoped metric; its expression is engine SQL, written under SNOWFLAKE only
+info NOT_IN_VERSION datasets[orders].metrics[total_amount] lost: 0.1.1 has no `display_name` or `datatype`, so they are left out
+warning NOT_PORTABLE datasets[orders].nonportable_extensions[RILL].dimensions[tag] lost: the dimension unnests its values into one row per element; Ossie cannot express it with the same values, so it is lost: 0.1.1 cannot carry the RILL extension
+warning NOT_PORTABLE datasets[orders].nonportable_extensions[RILL].measures[country_revenue] lost: the measure is computed per dimension (`per`); Ossie cannot express it with the same values, so it is lost: 0.1.1 cannot carry the RILL extension
+warning NOT_PORTABLE datasets[orders].nonportable_extensions[RILL].measures[revenue_7d] lost: the measure is computed over a window; Ossie cannot express it with the same values, so it is lost: 0.1.1 cannot carry the RILL extension
+warning NOT_PORTABLE datasets[orders].nonportable_extensions[RILL].measures[revenue_share_7d] lost: the measure is derived from measure "revenue_7d", which is not exported as a metric; Ossie cannot express it with the same values, so it is lost: 0.1.1 cannot carry the RILL extension
+info MAPPED datasets[returns] kept: the metrics view maps to a dataset over returns
+warning NOT_IN_VERSION datasets[returns] lost: the RILL extension is left out: 0.1.1 only allows the vendors COMMON, SNOWFLAKE, SALESFORCE, DBT, DATABRICKS, GOODDATA
+info NOT_PORTABLE datasets[returns] lost: datasets have no display name, so `display_name` is lost: 0.1.1 cannot carry the RILL extension
+info MAPPED datasets[returns].fields[reason] kept: the dimension maps to a field over column "reason"
+info NOT_IN_VERSION datasets[returns].fields[reason] lost: 0.1.1 has no `display_name` or `datatype`, so they are left out
+info MAPPED datasets[returns].fields[refund] kept: column "refund", which measures read, is declared as a field without a dimension
+info MAPPED datasets[returns].metrics[refund_total] kept: the simple measure maps to a dataset-scoped metric; its expression is engine SQL, written under DUCKDB only
+error NOT_IN_VERSION datasets[returns].metrics[refund_total] refused: the element is left out: its expression is only written in DUCKDB, and 0.1.1 only allows the dialects ANSI_SQL, SNOWFLAKE, MDX, TABLEAU, DATABRICKS, MAQL
+info MAPPED datasets[returns].metrics[returns] kept: the simple measure maps to a dataset-scoped metric; its expression is engine SQL, written under DUCKDB only
+error NOT_IN_VERSION datasets[returns].metrics[returns] refused: the element is left out: its expression is only written in DUCKDB, and 0.1.1 only allows the dialects ANSI_SQL, SNOWFLAKE, MDX, TABLEAU, DATABRICKS, MAQL
+warning REFERENCE_UNRESOLVED metrics[margin] lost: the measure depends on a dimension or measure that is not available to you, so it is left out
+info MAPPED metrics[net_aov] kept: the derived measure of "orders" maps to a model-scoped metric that composes its measures with AGG; its expression is engine SQL, written under SNOWFLAKE only
+info NOT_IN_VERSION metrics[net_aov] lost: 0.1.1 has no `display_name` or `datatype`, so they are left out
+info MAPPED metrics[orders__aov] kept: the derived measure of "orders" maps to a model-scoped metric that composes its measures with AGG; its expression is engine SQL, written under SNOWFLAKE only
+warning NAME_CONFLICT metrics[orders__aov] approximated: several metrics views have a derived measure named "aov", so the one of "orders" is exported as "orders__aov"
+info NOT_IN_VERSION metrics[orders__aov] lost: 0.1.1 has no `display_name` or `datatype`, so they are left out
+warning NOT_IN_VERSION metrics[orders__aov] lost: the RILL extension is left out: 0.1.1 only allows the vendors COMMON, SNOWFLAKE, SALESFORCE, DBT, DATABRICKS, GOODDATA
+info MAPPED metrics[returns__aov] kept: the derived measure of "returns" maps to a model-scoped metric that composes its measures with AGG; its expression is engine SQL, written under DUCKDB only
+warning NAME_CONFLICT metrics[returns__aov] approximated: several metrics views have a derived measure named "aov", so the one of "returns" is exported as "returns__aov"
+error NOT_IN_VERSION metrics[returns__aov] refused: the element is left out: its expression is only written in DUCKDB, and 0.1.1 only allows the dialects ANSI_SQL, SNOWFLAKE, MDX, TABLEAU, DATABRICKS, MAQL

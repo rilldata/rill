@@ -25,9 +25,14 @@ func (e *Executor) rewriteQueryEnforceCaps(qry *metricsview.Query) (int64, error
 		return limitCap, nil
 	}
 
-	// If the limit exceeds the cap, we error immediately
-	if *qry.Limit > limitCap {
-		return 0, fmt.Errorf("query limit of %d rows exceeds the system cap of %d rows", *qry.Limit, limitCap)
+	// If the limit exceeds the cap, we error immediately.
+	// With measures on rows the limit counts dimension combinations, each of which has a row per measure group (see writeOrderByLimitOffset).
+	rows := *qry.Limit
+	if qry.PivotMeasuresOnRows {
+		rows *= int64(len(pivotMeasureGroups(qry.Measures)))
+	}
+	if rows > limitCap {
+		return 0, fmt.Errorf("query limit of %d rows exceeds the system cap of %d rows", rows, limitCap)
 	}
 
 	return 0, nil

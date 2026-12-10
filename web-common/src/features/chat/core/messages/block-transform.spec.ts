@@ -1,4 +1,4 @@
-import type { V1Message } from "@rilldata/web-common/runtime-client";
+import { Message } from "@rilldata/web-common/proto/gen/rill/runtime/v1/api_pb";
 import { describe, expect, it } from "vitest";
 import { MessageContentType, MessageType, ToolName } from "../types";
 import { transformToBlocks } from "./block-transform";
@@ -7,15 +7,15 @@ function routerMessage(
   id: string,
   role: "user" | "assistant",
   text: string,
-): V1Message {
-  return {
+): Message {
+  return new Message({
     id,
     role,
     type: role === "user" ? MessageType.CALL : MessageType.RESULT,
     tool: ToolName.ROUTER_AGENT,
     contentType: MessageContentType.TEXT,
     contentData: text,
-  };
+  });
 }
 
 describe("transformToBlocks", () => {

@@ -52,6 +52,7 @@ func (e *Executor) rewriteTwoPhaseComparisons(ctx context.Context, qry *metricsv
 		Dimensions:          qry.Dimensions,
 		Measures:            bm,
 		PivotOn:             qry.PivotOn,
+		PivotMeasuresOnRows: qry.PivotMeasuresOnRows,
 		Spine:               qry.Spine,
 		Sort:                []metricsview.Sort{sortField},
 		TimeRange:           tr,

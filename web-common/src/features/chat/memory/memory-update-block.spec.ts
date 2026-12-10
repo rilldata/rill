@@ -1,11 +1,12 @@
+import type { PartialMessage } from "@bufbuild/protobuf";
+import { Message } from "@rilldata/web-common/proto/gen/rill/runtime/v1/api_pb";
 import { describe, expect, it } from "vitest";
-import type { V1Message } from "@rilldata/web-common/runtime-client";
 import { transformToBlocks } from "../core/messages/block-transform";
 import { MessageContentType, MessageType, ToolName } from "../core/types";
 import { createMemoryUpdateBlock } from "./memory-update-block";
 
-function msg(overrides: Partial<V1Message>): V1Message {
-  return {
+function msg(overrides: PartialMessage<Message>): Message {
+  return new Message({
     id: overrides.id ?? Math.random().toString(36).slice(2),
     parentId: "",
     role: "assistant",
@@ -13,7 +14,7 @@ function msg(overrides: Partial<V1Message>): V1Message {
     contentType: MessageContentType.JSON,
     contentData: "{}",
     ...overrides,
-  };
+  });
 }
 
 const appliedResult = JSON.stringify({
@@ -75,7 +76,7 @@ describe("createMemoryUpdateBlock", () => {
 
 describe("transformToBlocks with update_memory", () => {
   it("renders a memory update block for an applied operation", () => {
-    const messages: V1Message[] = [
+    const messages: Message[] = [
       msg({
         id: "root",
         role: "user",
@@ -110,7 +111,7 @@ describe("transformToBlocks with update_memory", () => {
   });
 
   it("renders no block for a rejected operation", () => {
-    const messages: V1Message[] = [
+    const messages: Message[] = [
       msg({ id: "update", parentId: "root", tool: ToolName.UPDATE_MEMORY }),
       msg({
         id: "update-result",

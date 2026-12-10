@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
+	"github.com/rilldata/rill/runtime/pkg/fileutil"
 	"google.golang.org/protobuf/types/known/structpb"
 	"gopkg.in/yaml.v3"
 )
@@ -38,11 +39,19 @@ type mcpSecurityYAML struct {
 	Agents             []string `yaml:"agents"`
 }
 
+// _reservedConnectorNames are names of connectors that the runtime configures, which project connectors must not shadow.
+var _reservedConnectorNames = map[string]bool{"admin": true, "repo": true, "metastore": true}
+
 // parseConnector parses a connector definition and adds the resulting resource to p.Resources.
 func (p *Parser) parseConnector(node *Node) error {
+	err := validateConnectorName(node.Name)
+	if err != nil {
+		return err
+	}
+
 	// Parse YAML
 	tmp := &ConnectorYAML{}
-	err := p.decodeNodeYAML(node, false, tmp)
+	err = p.decodeNodeYAML(node, false, tmp)
 	if err != nil {
 		return err
 	}
@@ -242,4 +251,17 @@ func containsTemplating(v any) (bool, error) {
 		}
 	}
 	return false, nil
+}
+
+// validateConnectorName returns an error if a project connector can't use the given name.
+// Connector names are used as directory names on the runtime host,
+// so they must be a single path segment that stays inside its parent directory.
+func validateConnectorName(name string) error {
+	if _reservedConnectorNames[name] {
+		return fmt.Errorf("connector name %q is reserved", name)
+	}
+	if name != "" && !fileutil.IsPathSegment(name) {
+		return fmt.Errorf("invalid connector name %q: it must not be %q or %q, or contain slashes", name, ".", "..")
+	}
+	return nil
 }

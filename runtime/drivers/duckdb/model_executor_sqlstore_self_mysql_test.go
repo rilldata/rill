@@ -84,8 +84,8 @@ func TestMySQLToDuckDBTransfer(t *testing.T) {
 			},
 		},
 	})
+	testcontainers.CleanupContainer(t, container)
 	require.NoError(t, err)
-	defer container.Terminate(ctx)
 
 	host, err := container.Host(ctx)
 	require.NoError(t, err)
@@ -182,8 +182,8 @@ func TestMySQLToDuckLakeTransfer(t *testing.T) {
 			},
 		},
 	})
+	testcontainers.CleanupContainer(t, container)
 	require.NoError(t, err)
-	defer container.Terminate(ctx)
 
 	host, err := container.Host(ctx)
 	require.NoError(t, err)

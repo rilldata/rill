@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/rilldata/rill/admin"
 	"github.com/rilldata/rill/admin/database"
 	"github.com/rilldata/rill/admin/server/auth"
 	"github.com/rilldata/rill/runtime/ai"
@@ -243,7 +244,7 @@ func (s *Server) mcpForwardToolCall(name string, client *mcpClient) mcp.ToolHand
 
 		jwt, err := s.issueEphemeralRuntimeToken(ctx, proj, depl, runtimeProxyAccessTokenTTL)
 		if err != nil {
-			if errors.Is(err, errNoProdAccess) {
+			if errors.Is(err, admin.ErrNoProdAccess) {
 				return mcpToolErrorf("you do not have access to project %q", org+"/"+project), nil
 			}
 			return nil, err
@@ -367,7 +368,7 @@ func (s *Server) mcpListProjects(ctx context.Context, req *mcp.CallToolRequest) 
 		// A service belongs to exactly one organization.
 		// If it can manage the organization's projects, it has access to all of them, not just those it's a member of.
 		if claims.OrganizationPermissions(ctx, svc.OrgID).ManageProjects {
-			projs, err = s.admin.DB.FindProjectsForOrganization(ctx, svc.OrgID, "", mcpListProjectsLimit)
+			projs, err = s.admin.DB.FindProjectsForOrganization(ctx, svc.OrgID, nil, "", mcpListProjectsLimit)
 			if err != nil {
 				return nil, err
 			}

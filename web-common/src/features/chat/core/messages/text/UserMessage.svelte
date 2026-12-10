@@ -1,12 +1,12 @@
 <!-- Renders user prompt messages. -->
 <script lang="ts">
+  import type { Message } from "@rilldata/web-common/proto/gen/rill/runtime/v1/api_pb";
   import { getEditorPlugins } from "@rilldata/web-common/features/chat/core/context/editor-plugins.svelte.ts";
   import { Editor } from "@tiptap/core";
   import { onMount } from "svelte";
-  import type { V1Message } from "../../../../../runtime-client";
   import { extractMessageText } from "../../utils";
 
-  export let message: V1Message;
+  export let message: Message;
 
   let element: HTMLDivElement;
   let editor: Editor;

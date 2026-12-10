@@ -12,7 +12,6 @@ import (
 
 	"github.com/rilldata/rill/admin"
 	"github.com/rilldata/rill/admin/database"
-	"github.com/rilldata/rill/admin/pkg/oauth"
 )
 
 // DeviceCodeResponse encapsulates the response for obtaining a device code.
@@ -67,6 +66,15 @@ func (a *Authenticator) handleDeviceCodeRequest(w http.ResponseWriter, r *http.R
 		http.Error(w, "invalid scope", http.StatusBadRequest)
 		return
 	}
+	// Only Rill's own clients can use the device code grant.
+	// The device page asks the user to authorize the Rill CLI without naming the client,
+	// so a client registered with the public registration endpoint could use it to phish for the user's approval.
+	// Registered clients use the authorization code grant instead, where the consent page names them.
+	if !isFirstPartyAuthClient(clientID) {
+		http.Error(w, "client is not permitted to use the device code grant", http.StatusBadRequest)
+		return
+	}
+
 	authCode, err := a.admin.IssueDeviceAuthCode(r.Context(), clientID)
 	if err != nil {
 		internalServerError(w, fmt.Errorf("failed to issue auth code: %w", err))
@@ -113,14 +121,17 @@ func (a *Authenticator) handleUserCodeConfirmation(w http.ResponseWriter, r *htt
 		http.Error(w, "expected a POST request", http.StatusBadRequest)
 		return
 	}
-	userCode := r.URL.Query().Get("user_code")
-	if userCode == "" {
-		http.Error(w, "user_code is required", http.StatusBadRequest)
+	// Require exactly one user code and one explicit decision.
+	// Otherwise a crafted user code like "ABCD-EFGH&code_confirmed=true" could turn a cancel into an approval.
+	qry := r.URL.Query()
+	userCode, ok := singleValue(qry, "user_code")
+	if !ok {
+		http.Error(w, "a single user_code is required", http.StatusBadRequest)
 		return
 	}
-	confirmation := r.URL.Query().Get("code_confirmed")
-	if confirmation == "" {
-		http.Error(w, "no code confirmation", http.StatusBadRequest)
+	confirmation, ok := singleValue(qry, "code_confirmed")
+	if !ok || (confirmation != "true" && confirmation != "false") {
+		http.Error(w, `code_confirmed must be either "true" or "false"`, http.StatusBadRequest)
 		return
 	}
 
@@ -149,10 +160,10 @@ func (a *Authenticator) handleUserCodeConfirmation(w http.ResponseWriter, r *htt
 
 	// Update user code with user id and approval
 	authCode.UserID = &userID
-	if confirmation != "true" {
-		authCode.ApprovalState = database.DeviceAuthCodeStateRejected
-	} else {
+	if confirmation == "true" {
 		authCode.ApprovalState = database.DeviceAuthCodeStateApproved
+	} else {
+		authCode.ApprovalState = database.DeviceAuthCodeStateRejected
 	}
 	err = a.admin.DB.UpdateDeviceAuthCode(r.Context(), authCode.ID, userID, authCode.ApprovalState)
 	if err != nil {
@@ -188,6 +199,11 @@ func (a *Authenticator) getAccessTokenForDeviceCode(w http.ResponseWriter, r *ht
 		http.Error(w, "invalid client_id", http.StatusBadRequest)
 		return
 	}
+	// Also covers device codes issued to registered clients before handleDeviceCodeRequest stopped issuing them.
+	if !isFirstPartyAuthClient(clientID) {
+		http.Error(w, "client is not permitted to use the device code grant", http.StatusBadRequest)
+		return
+	}
 
 	if authCode.Expiry.Before(time.Now()) {
 		http.Error(w, "expired_token", http.StatusUnauthorized)
@@ -212,47 +228,25 @@ func (a *Authenticator) getAccessTokenForDeviceCode(w http.ResponseWriter, r *ht
 	}
 	// TODO handle too many requests
 
-	authToken, err := a.admin.IssueUserAuthToken(r.Context(), *authCode.UserID, authCode.ClientID, "", nil, nil, false)
+	authClient, err := a.admin.DB.FindAuthClient(r.Context(), authCode.ClientID)
 	if err != nil {
-		internalServerError(w, fmt.Errorf("failed to issue access token, %w", err))
+		internalServerError(w, fmt.Errorf("failed to lookup auth client, %w", err))
 		return
 	}
 
+	// Consume the device code before issuing tokens, like the authorization code grant does.
+	// Only one request can delete it, so a repeated or concurrent poll with the same code fails here.
 	err = a.admin.DB.DeleteDeviceAuthCode(r.Context(), deviceCode)
 	if err != nil {
+		if errors.Is(err, database.ErrNotFound) {
+			http.Error(w, fmt.Sprintf("no such device code: %s found", deviceCode), http.StatusBadRequest)
+			return
+		}
 		internalServerError(w, fmt.Errorf("failed to clean up approved code: %s, %w", deviceCode, err))
 		return
 	}
 
-	var respBytes []byte
-	if responseVersion == "standard" {
-		resp := oauth.TokenResponse{
-			AccessToken: authToken.Token().String(),
-			TokenType:   "Bearer",
-			ExpiresIn:   0, // never expires
-			UserID:      *authCode.UserID,
-		}
-		respBytes, err = json.Marshal(resp)
-	} else {
-		resp := oauth.LegacyTokenResponse{
-			AccessToken: authToken.Token().String(),
-			TokenType:   "Bearer",
-			ExpiresIn:   0, // never expires
-			UserID:      *authCode.UserID,
-		}
-		respBytes, err = json.Marshal(resp)
-	}
-
-	if err != nil {
-		internalServerError(w, fmt.Errorf("failed to marshal response, %w", err))
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	_, err = w.Write(respBytes)
-	if err != nil {
-		internalServerError(w, fmt.Errorf("failed to write response, %w", err))
-		return
-	}
+	a.writeTokenResponse(w, r, *authCode.UserID, authClient, responseVersion)
 }
 
 func internalServerError(w http.ResponseWriter, err error) {

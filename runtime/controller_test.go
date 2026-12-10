@@ -2,8 +2,10 @@ package runtime_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -1531,4 +1533,131 @@ func TestControllerInitializing(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.False(t, ctrl.Initializing())
+}
+
+func TestReconcileHangIsFatal(t *testing.T) {
+	runtime.SetReconcileHangTimeouts(t, 500*time.Millisecond, 100*time.Millisecond)
+
+	// Make reconciles for the "hang" theme ignore cancellation
+	started := make(chan struct{})
+	var startedOnce sync.Once
+	initTheme := runtime.ReconcilerInitializers[runtime.ResourceKindTheme]
+	runtime.ReconcilerInitializers[runtime.ResourceKindTheme] = func(ctx context.Context, c *runtime.Controller) (runtime.Reconciler, error) {
+		r, err := initTheme(ctx, c)
+		if err != nil {
+			return nil, err
+		}
+		return &hangingReconciler{Reconciler: r, started: func() { startedOnce.Do(func() { close(started) }) }}, nil
+	}
+	t.Cleanup(func() { runtime.ReconcilerInitializers[runtime.ResourceKindTheme] = initTheme })
+
+	rt, id := testruntime.NewInstance(t)
+	ctx := t.Context()
+	ctrl, err := rt.Controller(ctx, id)
+	require.NoError(t, err)
+
+	// Start the hanging reconcile
+	testruntime.PutFiles(t, rt, id, map[string]string{"themes/hang.yaml": "type: theme\ncolors:\n  primary: red\n  secondary: grey\n"})
+	require.NoError(t, ctrl.Reconcile(ctx, runtime.GlobalProjectParserName))
+	select {
+	case <-started:
+	case <-time.After(10 * time.Second):
+		t.Fatal("hanging reconcile did not start")
+	}
+
+	// Cancel it by changing its spec
+	testruntime.PutFiles(t, rt, id, map[string]string{"themes/hang.yaml": "type: theme\ncolors:\n  primary: blue\n  secondary: grey\n"})
+	require.NoError(t, ctrl.Reconcile(ctx, runtime.GlobalProjectParserName))
+
+	select {
+	case err := <-rt.Fatal():
+		require.ErrorContains(t, err, "reconcile hung after cancelation")
+		require.ErrorContains(t, err, "hang")
+	case <-time.After(10 * time.Second):
+		t.Fatal("expected a fatal error")
+	}
+}
+
+// TestControllerRestart checks which controller the runtime hands out while an instance's controller restarts.
+func TestControllerRestart(t *testing.T) {
+	rt, id := testruntime.NewInstance(t)
+	ctx := t.Context()
+
+	prev, err := rt.Controller(ctx, id)
+	require.NoError(t, err)
+
+	// A subscriber callback runs on the controller's event loop, so the replacement can't start until it returns.
+	// A lookup there after requesting a restart gets the running controller rather than waiting for the replacement.
+	looked := make(chan error, 1)
+	var once sync.Once
+	subCtx, cancelSub := context.WithCancel(ctx)
+	defer cancelSub()
+	go func() {
+		_ = prev.Subscribe(subCtx, func(e runtimev1.ResourceEvent, n *runtimev1.ResourceName, r *runtimev1.Resource) {
+			once.Do(func() {
+				looked <- func() error {
+					inst, err := rt.Instance(ctx, id)
+					if err != nil {
+						return err
+					}
+					if err := rt.EditInstance(ctx, inst, true); err != nil {
+						return err
+					}
+					lookupCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+					defer cancel()
+					ctrl, err := rt.Controller(lookupCtx, id)
+					if err != nil {
+						return err
+					}
+					if ctrl != prev {
+						return errors.New("got another controller while the event loop runs")
+					}
+					return nil
+				}()
+			})
+		})
+	}()
+	var lookupErr error
+	require.Eventually(t, func() bool {
+		_ = prev.Reconcile(ctx, runtime.GlobalProjectParserName) // Emits an event once the subscriber is registered
+		select {
+		case lookupErr = <-looked:
+			return true
+		default:
+			return false
+		}
+	}, 10*time.Second, 50*time.Millisecond)
+	require.NoError(t, lookupErr)
+
+	// Once the old controller has closed, the lookup gets the replacement.
+	require.Eventually(t, func() bool {
+		_, err := prev.Get(ctx, runtime.GlobalProjectParserName, false)
+		return errors.Is(err, runtime.ErrControllerClosed)
+	}, 10*time.Second, 10*time.Millisecond)
+	ctrl, err := rt.Controller(ctx, id)
+	require.NoError(t, err)
+	require.NotSame(t, prev, ctrl)
+	_, err = ctrl.Get(ctx, runtime.GlobalProjectParserName, false)
+	require.NoError(t, err)
+
+	// The restart isn't a fatal error.
+	select {
+	case err := <-rt.Fatal():
+		t.Fatalf("unexpected fatal error: %v", err)
+	default:
+	}
+}
+
+// hangingReconciler wraps a reconciler and makes reconciles for resources named "hang" block forever, ignoring cancellation.
+type hangingReconciler struct {
+	runtime.Reconciler
+	started func()
+}
+
+func (r *hangingReconciler) Reconcile(ctx context.Context, n *runtimev1.ResourceName) runtime.ReconcileResult {
+	if n.Name == "hang" {
+		r.started()
+		select {}
+	}
+	return r.Reconciler.Reconcile(ctx, n)
 }

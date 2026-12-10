@@ -43,8 +43,13 @@ func EnsureInit(ctx context.Context, path, defaultBranch string) error {
 	return nil
 }
 
-func Clone(ctx context.Context, path, remote, checkoutBranch string, singleBranch, shallow bool) error {
+// Clone clones remote into path.
+// Config entries ("key=value") apply before the initial checkout, as with `git clone -c`.
+func Clone(ctx context.Context, path, remote, checkoutBranch string, singleBranch, shallow bool, config ...string) error {
 	args := []string{"clone", remote, path}
+	for _, c := range config {
+		args = append(args, "-c", c)
+	}
 	if singleBranch {
 		args = append(args, "--single-branch")
 	}

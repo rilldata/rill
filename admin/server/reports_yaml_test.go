@@ -118,6 +118,95 @@ func TestYAMLForManagedReportExportAttach(t *testing.T) {
 	require.ErrorContains(t, err, "only supported for query-based reports")
 }
 
+// TestYAMLForNotificationTemplate checks that reports and alerts created in Rill Cloud store their notification template and message,
+// and that rewriting the file (as unsubscribing does) keeps them.
+func TestYAMLForNotificationTemplate(t *testing.T) {
+	s := &Server{}
+	reportOpts := &adminv1.ReportOptions{
+		DisplayName:     "Weekly report",
+		RefreshCron:     "0 9 * * 1",
+		QueryName:       "MetricsViewAggregation", // nolint:staticcheck // backwards compatibility
+		QueryArgsJson:   `{"metrics_view":"mv1"}`, // nolint:staticcheck // backwards compatibility
+		EmailRecipients: []string{"user_1@example.com"},
+		Explore:         "e1",
+	}
+	alertOpts := &adminv1.AlertOptions{
+		DisplayName:      "Alert",
+		IntervalDuration: "P1D",
+		QueryName:        "MetricsViewAggregation",
+		QueryArgsJson:    `{"metrics_view":"mv1"}`,
+		MetricsViewName:  "mv1",
+		EmailRecipients:  []string{"user_1@example.com"},
+	}
+
+	// rewriteReport and rewriteAlert decode and encode a file the way unsubscribing does.
+	rewriteReport := func(data []byte) ([]byte, error) {
+		var res reportYAML
+		if err := yaml.Unmarshal(data, &res); err != nil {
+			return nil, err
+		}
+		return yaml.Marshal(res)
+	}
+	rewriteAlert := func(data []byte) ([]byte, error) {
+		var res alertYAML
+		if err := yaml.Unmarshal(data, &res); err != nil {
+			return nil, err
+		}
+		return yaml.Marshal(res)
+	}
+
+	tt := []struct {
+		name    string
+		write   func(template, message string) ([]byte, error)
+		rewrite func(data []byte) ([]byte, error)
+	}{
+		{name: "managed report", rewrite: rewriteReport, write: func(template, message string) ([]byte, error) {
+			reportOpts.NotificationTemplate, reportOpts.NotificationMessage = template, message
+			return s.yamlForManagedReport(reportOpts, "owner", "", "", nil)
+		}},
+		{name: "committed report", rewrite: rewriteReport, write: func(template, message string) ([]byte, error) {
+			reportOpts.NotificationTemplate, reportOpts.NotificationMessage = template, message
+			return s.yamlForCommittedReport(reportOpts)
+		}},
+		{name: "managed alert", rewrite: rewriteAlert, write: func(template, message string) ([]byte, error) {
+			alertOpts.NotificationTemplate, alertOpts.NotificationMessage = template, message
+			return s.yamlForManagedAlert(alertOpts, "owner", "", "", nil)
+		}},
+		{name: "committed alert", rewrite: rewriteAlert, write: func(template, message string) ([]byte, error) {
+			alertOpts.NotificationTemplate, alertOpts.NotificationMessage = template, message
+			return s.yamlForCommittedAlert(alertOpts)
+		}},
+	}
+	for _, tc := range tt {
+		t.Run(tc.name, func(t *testing.T) {
+			data, err := tc.write("acme", "Pause the campaign first.")
+			require.NoError(t, err)
+
+			var res struct {
+				Notify struct {
+					Template string `yaml:"template"`
+					Message  string `yaml:"message"`
+				} `yaml:"notify"`
+			}
+			require.NoError(t, yaml.Unmarshal(data, &res))
+			require.Equal(t, "acme", res.Notify.Template)
+			require.Equal(t, "Pause the campaign first.", res.Notify.Message)
+
+			// Unsubscribing rewrites the file, which keeps the template and message
+			rewritten, err := tc.rewrite(data)
+			require.NoError(t, err)
+			require.Contains(t, string(rewritten), "template: acme")
+			require.Contains(t, string(rewritten), "message: Pause the campaign first.")
+
+			// Both are omitted when unset, so runtimes that predate them can still parse the YAML
+			data, err = tc.write("", "")
+			require.NoError(t, err)
+			require.NotContains(t, string(data), "template:")
+			require.NotContains(t, string(data), "message:")
+		})
+	}
+}
+
 func TestYAMLForManagedReportEmbed(t *testing.T) {
 	s := &Server{}
 	newOpts := func() *adminv1.ReportOptions {
@@ -185,8 +274,8 @@ func TestYAMLForManagedReportEmbed(t *testing.T) {
 
 	// Data resolvers are not supported, since they could access data the embed doesn't expose
 	opts = newOpts()
-	opts.Resolver = "sql"
-	opts.ResolverProperties, _ = structpb.NewStruct(map[string]any{"sql": "SELECT * FROM secrets"})
+	opts.Resolver = "ai"
+	opts.ResolverProperties, _ = structpb.NewStruct(map[string]any{"prompt": "Summarize revenue"})
 	_, err = s.yamlForManagedReport(opts, "", "ext_abc", "", nil)
 	require.ErrorContains(t, err, "must use a query")
 
@@ -234,7 +323,7 @@ func TestEmbedReportResources(t *testing.T) {
 	_, err = embedReportResources([]database.ResourceName{e1}, &adminv1.ReportOptions{})
 	require.Equal(t, codes.InvalidArgument, status.Code(err))
 
-	// Reports are dropped, since the embed user controls their queries; for example, when the embed opens a report
+	// Reports are dropped, since the embed user controls their queries
 	res, err = embedReportResources([]database.ResourceName{r1, e1}, &adminv1.ReportOptions{Explore: "e1"})
 	require.NoError(t, err)
 	require.Equal(t, []database.ResourceName{e1}, res)
@@ -265,4 +354,26 @@ func TestEmbedReportResources(t *testing.T) {
 	data, err = s.yamlForManagedReport(opts, "", "ext_abc", "", nil)
 	require.NoError(t, err)
 	require.NotContains(t, string(data), "admin_embed_resources")
+}
+
+// TestEmbedAlertResources tests that an alert created from an embed can't become unlimited
+// when the embed is limited but has no dashboards among its resources.
+func TestEmbedAlertResources(t *testing.T) {
+	e1 := database.ResourceName{Type: runtime.ResourceKindExplore, Name: "e1"}
+	c1 := database.ResourceName{Type: runtime.ResourceKindCanvas, Name: "c1"}
+	comp1 := database.ResourceName{Type: runtime.ResourceKindComponent, Name: "comp1"}
+
+	// The alert isn't limited if the embed isn't
+	res, err := embedAlertResources(nil)
+	require.NoError(t, err)
+	require.Empty(t, res)
+
+	// Only dashboards are kept
+	res, err = embedAlertResources([]database.ResourceName{comp1, e1, c1})
+	require.NoError(t, err)
+	require.Equal(t, []database.ResourceName{e1, c1}, res)
+
+	// An embed limited to resources other than dashboards is rejected
+	_, err = embedAlertResources([]database.ResourceName{comp1})
+	require.Equal(t, codes.PermissionDenied, status.Code(err))
 }

@@ -1,5 +1,4 @@
 import { RuntimeClient } from "@rilldata/web-common/runtime-client/v2";
-import { ExpressionFilterManager } from "@rilldata/web-common/features/dashboards/filters/ExpressionFilterManager.svelte.ts";
 import {
   getQueryServiceMetricsViewAggregationQueryOptions,
   V1BuiltinMeasure,
@@ -13,8 +12,23 @@ import {
 import { DimensionFilterMode } from "@rilldata/web-common/features/dashboards/filters/dimension-filters/constants.ts";
 import { createReactiveQueries } from "@rilldata/web-common/lib/svelte-query/reactive-queries.svelte.ts";
 
+/**
+ * What a dimension filter's value search reads from the filters around it: the metrics views
+ * that define the dimension, and the other filters that narrow its values.
+ * The filter bar's `ExpressionFilterManager` is one; a canvas filter control provides its own.
+ */
+export type DimensionSearchContext = {
+  metricsViewsProvider: {
+    dimensionSpecs: Record<string, Record<string, unknown> | undefined>;
+  };
+  getOtherDimensionsFilter: (
+    name: string,
+    metricsViewName: string,
+  ) => V1Expression | undefined;
+};
+
 type DimensionSearchArgs = {
-  manager: ExpressionFilterManager;
+  manager: DimensionSearchContext;
   dimensionName: string;
   mode: DimensionFilterMode;
   searchText: string;
@@ -170,7 +184,7 @@ export function createDimensionSearchCountQuery(
  * metrics view without the dimension errors.
  */
 function getMetricsViewsForDimension(
-  manager: ExpressionFilterManager,
+  manager: DimensionSearchContext,
   dimensionName: string,
 ) {
   return Object.keys(

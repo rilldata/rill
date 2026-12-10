@@ -1,4 +1,4 @@
-import type { V1Message } from "@rilldata/web-common/runtime-client";
+import type { Message } from "@rilldata/web-common/proto/gen/rill/runtime/v1/api_pb";
 import type { McpAuthorizationRequired } from "../../../connect/mcp-servers";
 
 /**
@@ -8,15 +8,15 @@ import type { McpAuthorizationRequired } from "../../../connect/mcp-servers";
 export type McpAuthRequiredBlock = {
   type: "mcp-auth-required";
   id: string;
-  message: V1Message;
-  resultMessage: V1Message;
+  message: Message;
+  resultMessage: Message;
   connector: string;
   displayName: string;
 };
 
 export function createMcpAuthRequiredBlock(
-  message: V1Message,
-  resultMessage: V1Message,
+  message: Message,
+  resultMessage: Message,
   auth: McpAuthorizationRequired,
 ): McpAuthRequiredBlock {
   return {

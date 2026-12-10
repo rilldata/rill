@@ -440,7 +440,7 @@ func DuckDBCopyExport(ctx context.Context, w io.Writer, opts *runtime.ExportOpti
 	tmpPath = filepath.Join(os.TempDir(), tmpPath)
 	defer os.Remove(tmpPath)
 
-	sql = fmt.Sprintf("COPY (%s) TO '%s'", sql, tmpPath)
+	sql = fmt.Sprintf("COPY (%s) TO %s", sql, olap.Dialect().EscapeStringValue(tmpPath))
 	if extension == "csv" {
 		sql += " (FORMAT CSV, HEADER)"
 	}

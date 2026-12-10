@@ -25,6 +25,8 @@
   // selector offers creating and editing ephemeral measures.
   export let component: BaseCanvasComponent | undefined = undefined;
   export let onMultiSelect: (items: string[]) => void = () => {};
+  // When set, the add menu ends with "Let viewers pick…" (see FieldControlRow).
+  export let onLetViewersPick: (() => void) | undefined = undefined;
   // When provided, measure chips expose per-measure conditional formatting
   // controls in a dropdown on the chip.
   export let measureFormatting:
@@ -36,6 +38,10 @@
   // When provided, every chip exposes per-column settings (label, width,
   // wrap, alignment, number format) in a dropdown on the chip.
   export let columnSettings: ColumnSettings | undefined = undefined;
+  // See ChipDragList: set when the chips are the fields viewers pick from. The `control` slot
+  // then holds the control's row, between the label and the chips.
+  export let shownAtStart: string[] | undefined = undefined;
+  export let onToggleShown: ((item: string) => void) | undefined = undefined;
 
   const client = useRuntimeClient();
 
@@ -85,6 +91,7 @@
     {types}
     {ephemeralMeasures}
     {onMultiSelect}
+    {onLetViewersPick}
     onCreateEphemeral={ephemeralEnabled
       ? () => openEphemeralEditor(null)
       : undefined}
@@ -114,6 +121,8 @@
     </svelte:fragment>
   </FieldSelectorDropdown>
 
+  <slot name="control" />
+
   <FieldChips
     items={selectedItems}
     displayMap={$fieldData.displayMap}
@@ -122,5 +131,7 @@
     {setMeasureFormatting}
     {lowerIsBetterMap}
     {columnSettings}
+    {shownAtStart}
+    {onToggleShown}
   />
 </div>

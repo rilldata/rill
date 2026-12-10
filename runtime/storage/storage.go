@@ -7,8 +7,10 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/mitchellh/mapstructure"
+	"github.com/rilldata/rill/runtime/pkg/fileutil"
 	"github.com/rilldata/rill/runtime/pkg/gcputil"
 	"gocloud.dev/blob"
 	"gocloud.dev/blob/gcsblob"
@@ -67,11 +69,20 @@ func (c *Client) RemovePrefix(ctx context.Context, prefix ...string) error {
 		return fmt.Errorf("storage: RemovePrefix is not supported for prefixed client")
 	}
 
+	dataDir, err := c.path(c.dataDirPath, prefix...)
+	if err != nil {
+		return err
+	}
+	tempDir, err := c.path(c.tempDirPath, prefix...)
+	if err != nil {
+		return err
+	}
+
 	// clean data dir
-	removeErr := os.RemoveAll(c.path(c.dataDirPath, prefix...))
+	removeErr := os.RemoveAll(dataDir)
 
 	// clean temp dir
-	removeErr = errors.Join(removeErr, os.RemoveAll(c.path(c.tempDirPath, prefix...)))
+	removeErr = errors.Join(removeErr, os.RemoveAll(tempDir))
 
 	// clean bucket
 	bkt, ok, err := c.OpenBucket(ctx, prefix...)
@@ -101,8 +112,11 @@ func (c *Client) RemovePrefix(ctx context.Context, prefix ...string) error {
 }
 
 func (c *Client) DataDir(elem ...string) (string, error) {
-	path := c.path(c.dataDirPath, elem...)
-	err := os.MkdirAll(path, os.ModePerm)
+	path, err := c.path(c.dataDirPath, elem...)
+	if err != nil {
+		return "", err
+	}
+	err = os.MkdirAll(path, os.ModePerm)
 	if err != nil {
 		return "", err
 	}
@@ -110,8 +124,11 @@ func (c *Client) DataDir(elem ...string) (string, error) {
 }
 
 func (c *Client) TempDir(elem ...string) (string, error) {
-	path := c.path(c.tempDirPath, elem...)
-	err := os.MkdirAll(path, os.ModePerm)
+	path, err := c.path(c.tempDirPath, elem...)
+	if err != nil {
+		return "", err
+	}
+	err = os.MkdirAll(path, os.ModePerm)
 	if err != nil {
 		return "", err
 	}
@@ -134,6 +151,10 @@ func (c *Client) RandomTempDir(pattern string, elem ...string) (string, error) {
 // It returns false if no bucket is configured.
 // The ctx scopes the open itself; the returned bucket does not retain it and stays usable after it is cancelled.
 func (c *Client) OpenBucket(ctx context.Context, elem ...string) (*blob.Bucket, bool, error) {
+	segments, err := c.segments(elem...)
+	if err != nil {
+		return nil, false, err
+	}
 	if c.bucketConfig == nil {
 		return nil, false, nil
 	}
@@ -147,26 +168,34 @@ func (c *Client) OpenBucket(ctx context.Context, elem ...string) (*blob.Bucket, 
 	if err != nil {
 		return nil, false, fmt.Errorf("failed to open bucket %q: %w", c.bucketConfig.Bucket, err)
 	}
-	var prefix string
-	for _, p := range c.prefixes {
-		prefix = prefix + p + "/"
-	}
-	for _, e := range elem {
-		prefix = prefix + e + "/"
-	}
-	if prefix == "" {
+	if len(segments) == 0 {
 		return bucket, true, nil
 	}
-	return blob.PrefixedBucket(bucket, prefix), true, nil
+	return blob.PrefixedBucket(bucket, strings.Join(segments, "/")+"/"), true, nil
 }
 
-func (c *Client) path(base string, elem ...string) string {
-	paths := []string{base}
-	if c.prefixes != nil {
-		paths = append(paths, c.prefixes...)
+// path joins base with the client's prefixes and elem.
+func (c *Client) path(base string, elem ...string) (string, error) {
+	segments, err := c.segments(elem...)
+	if err != nil {
+		return "", err
 	}
-	paths = append(paths, elem...)
-	return filepath.Join(paths...)
+	return filepath.Join(append([]string{base}, segments...)...), nil
+}
+
+// segments returns the client's prefixes followed by elem.
+// They often contain names from project files (such as connector names),
+// so it returns an error unless each one is a single path segment that stays inside its parent directory.
+func (c *Client) segments(elem ...string) ([]string, error) {
+	res := make([]string, 0, len(c.prefixes)+len(elem))
+	res = append(res, c.prefixes...)
+	res = append(res, elem...)
+	for _, s := range res {
+		if !fileutil.IsPathSegment(s) {
+			return nil, fmt.Errorf("storage: invalid path segment %q", s)
+		}
+	}
+	return res, nil
 }
 
 func (c *Client) newGCPClient(ctx context.Context) (*gcp.HTTPClient, error) {

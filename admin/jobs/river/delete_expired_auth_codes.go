@@ -23,5 +23,11 @@ func (w *DeleteExpiredAuthCodesWorker) Work(ctx context.Context, job *river.Job[
 	// Delete auth codes that have been expired for more than 24 hours.
 	// By delaying deletion past the expiration time, we can provide a nicer error message for expired codes.
 	// (The user will see "code has expired" instead of "code not found".)
-	return w.admin.DB.DeleteExpiredAuthorizationCodes(ctx, 24*time.Hour)
+	err := w.admin.DB.DeleteExpiredAuthorizationCodes(ctx, 24*time.Hour)
+	if err != nil {
+		return err
+	}
+
+	// Same for authorization requests that were never approved or denied.
+	return w.admin.DB.DeleteExpiredAuthorizationRequests(ctx, 24*time.Hour)
 }

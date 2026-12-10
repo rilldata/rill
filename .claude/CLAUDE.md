@@ -16,6 +16,8 @@ Two deployment modes share the same codebase:
 - **Rill Developer** — local application for data engineers. A single Go binary that embeds the CLI, runtime, and `web-local` frontend. Code-first, version-controlled workflow.
 - **Rill Cloud** — hosted platform for teams. Runs the `admin` service, runtime(s), and `web-admin` frontend as separate services. Adds auth, billing, multi-tenancy, and collaboration.
 
+Hosted runtimes in Rill Cloud serve a single instance each. Multiple instances on one runtime is only used for local dev and testing; simplify designs accordingly.
+
 ### Key Directories
 
 - `runtime/` — data plane: orchestration, queries, connectors, access policies, reconcilers
@@ -67,6 +69,9 @@ General rules for writing Go code:
 - When adding a field to a struct or interface, don't automatically put at it at the end of the field list, instead put it where it makes the most sense (i.e. grouped with related fields and higher up than less important fields).
 - Prefer colons or semi-colons in code comments instead of hyphens or dashes. This keeps comments shorter, which makes them more readable in a monospace font.
 - Use semantic line breaks in comments: break at the end of a sentence, or after a comma, semicolon, or colon in longer sentences, rather than wrapping at a fixed column. Do not break a line mid-phrase to hit a character limit; a long line that expresses one complete thought reads better on a wide screen than an arbitrary mid-phrase wrap.
+- Keep comments short. In doc comments, do not restate what the signature, names or code already say: parameters, return values, callers, or each branch of the logic.
+- Comment the why: non-obvious behavior, edge cases, constraints. If a comment narrates the code, delete it.
+- Say each fact once, where it belongs: don't repeat a function's doc comment at its call sites, or a comment made elsewhere in the same file.
 - Before adding a dependency, check for newer major versions. Major versions 2+ require the `/vN` suffix in the import path (e.g., `go get github.com/foo/bar/v3@latest`). Without the suffix, `go get` only fetches v1.x.
 - Avoid short utility functions that are only used once; it is usually more readable to inline these in their parent function.
 - Avoid variables that only serve as aliases unless there's a large readability improvement (i.e. the expression is very long and used several times); for example, instead of `db := table.Database`, just reference `table.Database` directly.
@@ -79,6 +84,17 @@ Rules for contributing backend features in Rill:
 - Key concepts such as user management and provisioners are implemented in the `admin` package.
 - Key concepts such as connector drivers, reconcilers, and resolvers are implemented in the `runtime` package.
 - APIs used by the `cli/` package require long-term backwards compatibility.
+
+### Testing
+
+Tests must exercise real behavior, not restate the implementation.
+
+- For databases, OLAP engines, and object stores, test against the real service: an embedded instance (e.g. DuckDB), a testcontainer, or an external service configured via `.env`. Use `runtime/testruntime` (`AcquireConnector`, `NewInstance*`) and `admin/testadmin`; add a new connector to `testruntime.Connectors` instead of mocking a driver.
+- Keep tests lean; real services are slow and incur costs. Before adding a test, search for existing coverage and extend it (e.g. add a case to a table-driven test or reuse its fixture) rather than duplicating setup. One test per distinct behavior; skip trivial cases (getters, restating config) and cases already covered.
+- Do not use mocking libraries (gomock, `testify/mock`) or write mocks that only assert the code calls what it already calls.
+- For external APIs (GitHub, OpenAI, Claude), use the live test accounts wired into `testruntime`/`testadmin`. Use an `httptest` server only for cases the live service can't produce deterministically (pagination, errors, rate limits, exact request inspection) or services without a test account.
+- Pure logic (parsers, validation, transforms) needs no service; test it directly with input/output cases.
+- Gate tests that need cloud credentials or are slow with `testmode.Expensive(t)`.
 
 ### Frontend
 

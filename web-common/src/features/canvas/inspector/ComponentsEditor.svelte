@@ -19,6 +19,9 @@
   import FiltersMapper from "./filters/FiltersMapper.svelte";
   import ParamMapper from "./ParamMapper.svelte";
   import VisibilityInput from "./VisibilityInput.svelte";
+  import { controlLevelsForItem } from "../controls/control-edit";
+  import ViewerControlsEditor from "../controls/editor/ViewerControlsEditor.svelte";
+  import { featureFlags } from "@rilldata/web-common/features/feature-flags";
   import { hasComponentFilters } from "./util";
 
   export let component: BaseCanvasComponent;
@@ -26,8 +29,20 @@
   let currentTab: string;
 
   $: ({ specStore, type, resource } = component);
+  $: ({ _metricsViews, parsedContent } = component.parent);
+
+  const { canvasControls } = featureFlags;
 
   $: rendererProperties = $specStore;
+
+  // Hiding a component doesn't restrict its data, unless its metrics view has a security policy.
+  $: metricsViewName = ($specStore as { metrics_view?: string } | undefined)
+    ?.metrics_view;
+  $: visibilityDataNote =
+    metricsViewName &&
+    !$_metricsViews[metricsViewName]?.state?.validSpec?.securityRules?.length
+      ? m.canvas_visibility_data_note()
+      : undefined;
 
   $: componentType = isCanvasComponentType(type) ? type : null;
 
@@ -99,7 +114,24 @@
     {#if currentTab === "options"}
       {#key component}
         <ParamMapper {component} />
-        <VisibilityInput {component} />
+        <VisibilityInput
+          canvas={component.parent}
+          path={component.pathInYAML.slice(0, -1)}
+          hint={m.canvas_visibility_hint()}
+          dataNote={visibilityDataNote}
+        />
+        {#if $canvasControls && !isRef}
+          <ViewerControlsEditor
+            canvas={component.parent}
+            path={component.pathInYAML.slice(0, -1)}
+            hint={m.canvas_viewer_controls_hint_item()}
+            levels={controlLevelsForItem(
+              $parsedContent,
+              component.pathInYAML.slice(0, -1),
+            )}
+            {metricsViewName}
+          />
+        {/if}
       {/key}
     {:else if currentTab === "filters"}
       <FiltersMapper {component} />

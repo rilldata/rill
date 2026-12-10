@@ -99,7 +99,7 @@ Role assumption is not supported with API keys.
 
 ## Configuration Options
 
-By default, Rill doesn't send `temperature` or `max_tokens`, so the model's defaults apply. You can set them in the connector, but leave `temperature` unset for models that don't support it, such as reasoning models. For all configuration options, see the [Bedrock connector reference](/reference/project-files/connectors#bedrock).
+By default, Rill doesn't send `temperature` or `max_tokens`, so the model's defaults apply. You can set them in the connector, but leave `temperature` unset for models that don't support it, such as reasoning models. For all configuration options, see the [Bedrock connector reference](/reference/project-files/connectors#bedrock). To let people pick between several models in AI Chat, list them under `models`; see [Models and Effort](/developers/build/ai-configuration#models-and-effort).
 
 ## Deploy to Rill Cloud
 

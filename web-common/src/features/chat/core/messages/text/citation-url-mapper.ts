@@ -1,5 +1,5 @@
+import type { Message } from "@rilldata/web-common/proto/gen/rill/runtime/v1/api_pb";
 import type { Conversation } from "@rilldata/web-common/features/chat/core/conversation.ts";
-import type { V1Message } from "@rilldata/web-common/runtime-client";
 import {
   getMetricsViewAndExploreSpecsQueryOptions,
   type MetricsViewAndExploreSpecs,
@@ -10,8 +10,6 @@ import {
   getQueryFromUrl,
   getResolvedTimeRangesFromMessage,
 } from "@rilldata/web-common/features/chat/core/citation-url-utils.ts";
-import { mapMetricsResolverQueryToDashboard } from "@rilldata/web-common/features/explore-mappers/map-metrics-resolver-query-to-dashboard.ts";
-import { maybeGetExplorePageUrlSearchParams } from "@rilldata/web-common/features/explore-mappers/utils.ts";
 import { getUrlForExplore } from "@rilldata/web-common/features/explore-mappers/generate-explore-link.ts";
 import { createQuery } from "@tanstack/svelte-query";
 import { derived, type Readable } from "svelte/store";
@@ -21,6 +19,8 @@ import {
   MessageType,
   ToolName,
 } from "@rilldata/web-common/features/chat/core/types.ts";
+import { getToolCallInput } from "@rilldata/web-common/features/chat/core/utils.ts";
+import { convertMetricsResolverQueryToUrlParams } from "@rilldata/web-common/features/explore-mappers/url-mappers/convert-metrics-resolver-query-to-url-params.ts";
 
 const LEGACY_DASHBOARD_CITATION_URL_PATHNAME_REGEX = /\/-\/open-query\/?$/;
 const DASHBOARD_CITATION_URL_PATHNAME_REGEX =
@@ -29,7 +29,7 @@ const DASHBOARD_CITATION_URL_PATHNAME_REGEX =
 /**
  * Creates a store that contains a mapper function that maps a metrics resolver query to url with explore params.
  * Uses {@link getMetricsViewAndExploreSpecsQueryOptions} to get ListResources query to get metrics view and explore specs.
- * Calls {@link mapMetricsResolverQueryToDashboard} to get partial explore state from a metrics resolver query.
+ * Calls {@link convertMetricsResolverQueryToUrlParams} to get explore url params from a metrics resolver query.
  * Then calls {@link convertPartialExploreStateToUrlParams} to convert the partial explore to url with explore params.
  */
 export function getMetricsResolverQueryToUrlMapperStore(
@@ -63,7 +63,6 @@ export function getMetricsResolverQueryToUrlMapperStore(
 
       const mapper = (url: URL): string =>
         mapMetricsResolverQueryToUrl(
-          conversation.runtimeClient.instanceId,
           url,
           page,
           metricsViewAndExploreSpecs,
@@ -80,15 +79,10 @@ export function getMetricsResolverQueryToUrlMapperStore(
 }
 
 export function mapMetricsResolverQueryToUrl(
-  instanceId: string,
   url: URL,
   pageState: Page,
-  {
-    metricsViewSpecsMap,
-    exploreForMetricViewsMap,
-    exploreSpecsMap,
-  }: MetricsViewAndExploreSpecs,
-  messages: V1Message[],
+  { metricsViewSpecsMap, exploreForMetricViewsMap }: MetricsViewAndExploreSpecs,
+  messages: Message[],
 ) {
   let query: MetricsResolverQuery;
   const isLegacyCitationUrl =
@@ -113,12 +107,14 @@ export function mapMetricsResolverQueryToUrl(
     const callId = citationUrlPathnameMatch[1];
     if (!callId) return url.href;
     const callMessage = messages.find((m) => m.id === callId);
-    if (!callMessage?.content?.[0]?.toolCall?.input) return url.href;
+    if (!callMessage) return url.href;
+    const input = getToolCallInput(callMessage);
+    if (!input) return url.href;
     const isMetricsQueryCall =
       callMessage.type === MessageType.CALL &&
       callMessage.tool === ToolName.QUERY_METRICS_VIEW;
     if (!isMetricsQueryCall) return url.href;
-    query = callMessage.content?.[0]?.toolCall?.input;
+    query = input as MetricsResolverQuery;
 
     const resultMessage = messages.find((m) => m.parentId === callId);
     if (resultMessage?.contentData) {
@@ -130,25 +126,14 @@ export function mapMetricsResolverQueryToUrl(
   const metricsViewSpec = metricsViewSpecsMap.get(metricsViewName);
   const exploreName = exploreForMetricViewsMap.get(metricsViewName);
   if (!metricsViewSpec || !exploreName) return url.href;
-  const exploreSpec = exploreSpecsMap.get(exploreName);
-  if (!exploreSpec) return url.href;
 
-  const partialExploreState = mapMetricsResolverQueryToDashboard(
-    metricsViewSpec,
-    exploreSpec,
+  const urlSearchParams = convertMetricsResolverQueryToUrlParams(
     {
       query,
       ...resolvedTimeRanges,
     },
+    metricsViewSpec.timeDimension,
   );
-
-  const urlSearchParams = maybeGetExplorePageUrlSearchParams(
-    instanceId,
-    partialExploreState,
-    metricsViewSpec,
-    exploreSpec,
-  );
-  if (!urlSearchParams) return url.href;
 
   const exploreUrl = getUrlForExplore(
     exploreName,

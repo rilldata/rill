@@ -6,6 +6,7 @@ import {
   type UserFacingResourceKinds,
 } from "@rilldata/web-common/features/entity-management/resource-selectors.ts";
 import {
+  runtimeServiceGetResource,
   runtimeServicePutFile,
   type V1Resource,
 } from "@rilldata/web-common/runtime-client";
@@ -17,6 +18,11 @@ import {
   BehaviourEventMedium,
 } from "@rilldata/web-common/metrics/service/BehaviourEventTypes.ts";
 import { MetricsEventSpace } from "@rilldata/web-common/metrics/service/MetricsTypes.ts";
+import { extractFileName } from "../file-path-utils.ts";
+import {
+  isControllerClosedError,
+  isNotFoundError,
+} from "@rilldata/web-common/lib/errors.ts";
 
 export async function createResourceAndNavigate(
   client: RuntimeClient,
@@ -32,6 +38,10 @@ export async function createResourceAndNavigate(
   );
   if (!filePath) return;
 
+  if (kind === ResourceKind.Canvas) {
+    await waitForCanvasCreation(client, extractFileName(filePath));
+  }
+
   const previousScreenName = getScreenNameFromPage();
   await navigateToFile(filePath);
   await behaviourEvent?.fireSourceTriggerEvent(
@@ -40,6 +50,41 @@ export async function createResourceAndNavigate(
     previousScreenName,
     MetricsEventSpace.LeftPanel,
   );
+}
+
+// PutFile can finish before the parser creates the Canvas needed by ResolveCanvas.
+// Give it a short head start, but still open the editor on timeout or errors.
+async function waitForCanvasCreation(client: RuntimeClient, name: string) {
+  const controller = new AbortController();
+  const { signal } = controller;
+  // The observed creation race was about 250 ms; keep the fallback bounded to 1 s.
+  const deadline = setTimeout(() => controller.abort(), 1_000);
+  try {
+    while (!signal.aborted) {
+      try {
+        const response = await runtimeServiceGetResource(
+          client,
+          { name: { name, kind: ResourceKind.Canvas } },
+          { signal },
+        );
+        if (response.resource) return;
+      } catch (error) {
+        if (!isNotFoundError(error) && !isControllerClosedError(error)) return;
+      }
+      if (signal.aborted) return;
+      await new Promise<void>((resolve) => {
+        const finish = () => {
+          clearTimeout(timer);
+          signal.removeEventListener("abort", finish);
+          resolve();
+        };
+        const timer = setTimeout(finish, 50);
+        signal.addEventListener("abort", finish, { once: true });
+      });
+    }
+  } finally {
+    clearTimeout(deadline);
+  }
 }
 
 export async function createResourceFile(
@@ -146,6 +191,11 @@ export const ResourceKindMap: Record<
   [ResourceKind.Alert]: {
     folderName: "alerts",
     baseName: "alert",
+    extension: ".yaml",
+  },
+  [ResourceKind.NotificationTemplate]: {
+    folderName: "notification_templates",
+    baseName: "notification_template",
     extension: ".yaml",
   },
 };
@@ -464,7 +514,70 @@ type: report
 
 ...
 `;
+    case ResourceKind.NotificationTemplate:
+      return notificationTemplateFileTemplate(
+        fileArtifacts.getNamesForKind(ResourceKind.Theme).sort()[0],
+      );
     default:
       throw new Error(`Unknown resource kind: ${kind}`);
   }
+}
+
+// The starter file of a notification template has every key, with the optional ones commented out.
+// It styles the emails with the project's theme, if it has one.
+export function notificationTemplateFileTemplate(themeName?: string) {
+  const theme = themeName
+    ? `theme: ${themeName}             # Buttons, links and tables use the theme's primary color`
+    : `# theme: my_theme             # Buttons, links and tables use the theme's primary color`;
+  return `# Notification template YAML
+# Reference documentation: https://docs.rilldata.com/reference/project-files/notification-templates
+# Sets the design, wording and sender name of report and alert emails.
+# Reports and alerts use it with "notify.template: <file name>". To make it the default, add to rill.yaml:
+#   reports:
+#     notify:
+#       template: <file name>
+
+type: notification_template
+
+display_name: My company
+# description: Client-facing design   # Shown when people pick a template for a report or alert
+# applies_to: [reports, alerts]
+
+sender:
+  from_name: My company Analytics      # Sender name of the emails
+  # reply_to: support@example.com      # Address that replies go to
+
+brand:
+  ${theme}
+  # logo: public/logo.png              # PNG, JPG or GIF of at most 200 KB, or an https:// URL; shown at most 160 x 48 px
+  # logo_alt: My company               # Shown by email clients that block images
+  # logo_link: https://example.com
+  # colors:                            # Hex colors; they override the theme
+  #   primary: "#0F766E"               # Buttons, links and table headers
+  #   header: "#0F766E"                # Background behind the logo
+  #   background: "#F4F4F5"
+  #   text: "#18181B"
+  footer: |                            # Your company's legal name, postal address and a support contact
+    My company · 1 Main Street, City
+    [Support](mailto:support@example.com)
+
+# Copy is a template with variables such as {{ .report.name }}, {{ .dashboard.name }} and {{ .run_date }}.
+# Keys you leave out use Rill's standard copy.
+report:
+  subject: "{{ .report.name }} · {{ .run_date }}"
+  # title: "{{ .report.name }}"
+  body: |
+    Your **{{ .report.name }}** report for {{ .run_date }} is ready.
+  # buttons:
+  #   open: Open in browser
+  #   download: Download {{ .report.format }} file
+
+alert:
+  subject: "{{ if .alert.recovered }}Recovered: {{ else if .alert.failed }}Error: {{ end }}{{ .alert.name }}"
+  # title: "{{ .alert.name }}"
+  # body: |
+  #   {{ if .alert.recovered }}The alert recovered.{{ else if .alert.failed }}The alert failed to run.{{ else }}Your alert triggered.{{ end }}
+  # buttons:
+  #   open: Open in browser
+`;
 }

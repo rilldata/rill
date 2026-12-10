@@ -1,0 +1,25 @@
+Subject: [Alert] Spend spike
+
+Spend spike
+
+Spend spike triggered on December 1, 2026.
+
+campaign: Holiday <sale>
+spend: $12,000
+
+campaign: Winter
+spend: $9,500
+
+More rows matched your alert criteria.
+
+The rows that matched your alert criteria are attached.
+
+View in Acme Analytics: https://ui.rilldata.com/acme/spend/-/alerts/spend_spike/open
+
+--
+Acme Media · 500 Market St, San Francisco, CA
+Privacy (https://acme.com/privacy) · Support (support@acme.com)
+
+Dana Lee set up this alert for you.
+Unsubscribe: https://ui.rilldata.com/acme/spend/-/alerts/spend_spike/unsubscribe
+Edit this alert: https://ui.rilldata.com/acme/spend/-/alerts/spend_spike

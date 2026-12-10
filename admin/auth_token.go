@@ -7,10 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"time"
+	"unicode/utf8"
 
 	"github.com/golang-jwt/jwt/v4"
 	"github.com/rilldata/rill/admin/database"
 	"github.com/rilldata/rill/admin/pkg/authtoken"
+	"golang.org/x/crypto/bcrypt"
 )
 
 // Cache settings for s.authCache.
@@ -18,6 +20,9 @@ const (
 	_authCacheSize = 500              // Number of tokens to cache
 	_authCacheTTL  = 10 * time.Second // How long to cache a token before revalidating
 )
+
+// UserNonceTokenTTL is the lifetime of a login nonce token issued by IssueUserNonceToken.
+const UserNonceTokenTTL = 2 * time.Minute
 
 // AuthToken is the interface package admin uses to provide a consolidated view of a token string and its DB model.
 type AuthToken interface {
@@ -66,7 +71,33 @@ func (s *Service) IssueUserAuthToken(ctx context.Context, userID, clientID, disp
 		DisplayName:        displayName,
 		RepresentingUserID: representingUserID,
 		Refresh:            refresh,
+		Nonce:              false,
 		ExpiresOn:          expiresOn,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return &userAuthToken{model: uat, token: tkn}, nil
+}
+
+// IssueUserNonceToken generates and persists a short-lived login nonce token for a user.
+// It is handed to a custom domain at the end of a login, which exchanges it once for a browser session on that domain.
+// It is marked as a nonce, so the exchange can reject every other kind of user token.
+func (s *Service) IssueUserNonceToken(ctx context.Context, userID string) (AuthToken, error) {
+	tkn := authtoken.NewRandom(authtoken.TypeUser)
+	clientID := database.AuthClientIDRillWeb
+	expiresOn := time.Now().Add(UserNonceTokenTTL)
+	uat, err := s.DB.InsertUserAuthToken(ctx, &database.InsertUserAuthTokenOptions{
+		ID:                 tkn.ID.String(),
+		SecretHash:         tkn.SecretHash(),
+		UserID:             userID,
+		DisplayName:        "Nonce Token",
+		AuthClientID:       &clientID,
+		RepresentingUserID: nil,
+		Refresh:            false,
+		Nonce:              true,
+		ExpiresOn:          &expiresOn,
 	})
 	if err != nil {
 		return nil, err
@@ -158,6 +189,8 @@ func (s *Service) IssueDeploymentAuthToken(ctx context.Context, deploymentID str
 }
 
 // magicAuthToken implements AuthToken for magic tokens belonging to a project.
+// It also represents session tokens of password-protected magic tokens (see UnlockMagicAuthToken):
+// in that case, token is the session token and model is the magic token it belongs to.
 type magicAuthToken struct {
 	model *database.MagicAuthToken
 	token *authtoken.Token
@@ -185,8 +218,11 @@ type IssueMagicAuthTokenOptions struct {
 	Fields                 []string
 	State                  string
 	DisplayName            string
-	Internal               bool
-	Resources              []database.ResourceName
+	// Password optionally requires recipients to enter a password before the token grants access.
+	// A password-protected token must be unlocked with UnlockMagicAuthToken before it can be used.
+	Password  string
+	Internal  bool
+	Resources []database.ResourceName
 }
 
 // IssueMagicAuthToken generates and persists a new magic auth token for a project.
@@ -205,10 +241,20 @@ func (s *Service) IssueMagicAuthToken(ctx context.Context, opts *IssueMagicAuthT
 		expiresOn = &t
 	}
 
+	var passwordHash []byte
+	if opts.Password != "" {
+		var err error
+		passwordHash, err = HashMagicAuthTokenPassword(opts.Password)
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	dat, err := s.DB.InsertMagicAuthToken(ctx, &database.InsertMagicAuthTokenOptions{
 		ID:                     tkn.ID.String(),
 		SecretHash:             tkn.SecretHash(),
 		Secret:                 tkn.Secret[:],
+		PasswordHash:           passwordHash,
 		ProjectID:              opts.ProjectID,
 		ExpiresOn:              expiresOn,
 		CreatedByUserID:        opts.CreatedByUserID,
@@ -227,6 +273,95 @@ func (s *Service) IssueMagicAuthToken(ctx context.Context, opts *IssueMagicAuthT
 	return &magicAuthToken{model: dat, token: tkn}, nil
 }
 
+// Length constraints for passwords on magic auth tokens. The upper bound is bcrypt's input limit in bytes.
+const (
+	MagicAuthTokenPasswordMinLength = 8
+	MagicAuthTokenPasswordMaxLength = 72
+)
+
+// ErrMagicAuthTokenPasswordInvalid is returned for a password that doesn't meet the length constraints.
+var ErrMagicAuthTokenPasswordInvalid = fmt.Errorf("password must contain at least %d characters and at most %d UTF-8 bytes", MagicAuthTokenPasswordMinLength, MagicAuthTokenPasswordMaxLength)
+
+// HashMagicAuthTokenPassword validates and hashes a password for storage in a magic auth token.
+// It returns ErrMagicAuthTokenPasswordInvalid if the password is shorter than the character minimum or longer than bcrypt's byte limit.
+func HashMagicAuthTokenPassword(password string) ([]byte, error) {
+	if utf8.RuneCountInString(password) < MagicAuthTokenPasswordMinLength || len(password) > MagicAuthTokenPasswordMaxLength {
+		return nil, ErrMagicAuthTokenPasswordInvalid
+	}
+	return bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+}
+
+// Errors returned by UnlockMagicAuthToken.
+var (
+	ErrMagicAuthTokenNotPasswordProtected = errors.New("magic auth token is not password protected")
+	ErrMagicAuthTokenPasswordIncorrect    = errors.New("incorrect magic auth token password")
+)
+
+// UnlockMagicAuthToken verifies the password of a password-protected magic auth token and issues a session token for it.
+// The session grants the same access as the magic auth token (see magicAuthToken);
+// it expires after ttl, or when the magic auth token expires, whichever comes first.
+//
+// The password is checked against the hash currently in the database, never against a token model from the auth cache.
+// The check itself runs without a lock, since bcrypt is slow by design;
+// the session is then inserted in a transaction that locks the magic auth token's row and confirms the hash is still the one that was checked.
+// A concurrent password change, which also deletes the token's sessions, therefore either commits before the lock is taken,
+// so that the unlock fails, or waits until the session has been inserted, so that it deletes the session too.
+// Either way, a session can't be obtained with an old password and outlive it.
+func (s *Service) UnlockMagicAuthToken(ctx context.Context, id, password string, ttl time.Duration) (*database.MagicAuthTokenSession, *authtoken.Token, error) {
+	mat, err := s.DB.FindMagicAuthToken(ctx, id, false)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(mat.PasswordHash) == 0 {
+		return nil, nil, ErrMagicAuthTokenNotPasswordProtected
+	}
+	if bcrypt.CompareHashAndPassword(mat.PasswordHash, []byte(password)) != nil {
+		return nil, nil, ErrMagicAuthTokenPasswordIncorrect
+	}
+
+	ctx, tx, err := s.DB.NewTx(ctx, false)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	// The password was changed or removed after it was checked.
+	locked, err := s.DB.FindMagicAuthTokenForUpdate(ctx, id)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(locked.PasswordHash) == 0 {
+		return nil, nil, ErrMagicAuthTokenNotPasswordProtected
+	}
+	if !bytes.Equal(locked.PasswordHash, mat.PasswordHash) {
+		return nil, nil, ErrMagicAuthTokenPasswordIncorrect
+	}
+
+	tkn := authtoken.NewRandom(authtoken.TypeMagicSession)
+
+	expiresOn := time.Now().Add(ttl)
+	if locked.ExpiresOn != nil && locked.ExpiresOn.Before(expiresOn) {
+		expiresOn = *locked.ExpiresOn
+	}
+
+	sess, err := s.DB.InsertMagicAuthTokenSession(ctx, &database.InsertMagicAuthTokenSessionOptions{
+		ID:               tkn.ID.String(),
+		SecretHash:       tkn.SecretHash(),
+		MagicAuthTokenID: locked.ID,
+		ExpiresOn:        expiresOn,
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+
+	err = tx.Commit()
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return sess, tkn, nil
+}
+
 // embedTokenAudience is the audience of embed tokens.
 // It is not a URL, so embed tokens can't be confused with runtime JWTs, which use the runtime's URL as the audience.
 const embedTokenAudience = "rill:admin:embed" // nolint:gosec // It's not a credential
@@ -239,7 +374,7 @@ type EmbedToken struct {
 	jwt.RegisteredClaims
 	ProjectID   string                  `json:"project_id"`
 	EmbedUserID string                  `json:"embed_user_id"`       // ID of the database.EmbedUser; also the token's subject
-	Resources   []database.ResourceName `json:"resources,omitempty"` // If non-empty, limits reports created with the token to these resources
+	Resources   []database.ResourceName `json:"resources,omitempty"` // If non-empty, limits reports and alerts created with the token to these resources
 }
 
 // IssueEmbedToken issues an embed token for an embed user in a project.
@@ -296,11 +431,16 @@ func (s *Service) ExtendBrowserSessionAuthToken(ctx context.Context, authTok Aut
 }
 
 // RevokeAuthToken removes an auth token from persistent storage.
+// It returns an error that wraps database.ErrNotFound if the token was already removed,
+// which callers that consume single-use tokens rely on to reject a second use.
 func (s *Service) RevokeAuthToken(ctx context.Context, token string) error {
 	parsed, err := authtoken.FromString(token)
 	if err != nil {
 		return err
 	}
+
+	// Stop this process from accepting the token from its validation cache.
+	s.authCache.Remove(authCacheKey(token))
 	switch parsed.Type {
 	case authtoken.TypeUser:
 		return s.DB.DeleteUserAuthToken(ctx, parsed.ID.String())
@@ -310,6 +450,8 @@ func (s *Service) RevokeAuthToken(ctx context.Context, token string) error {
 		return fmt.Errorf("deployment auth tokens cannot be revoked")
 	case authtoken.TypeMagic:
 		return s.DB.DeleteMagicAuthToken(ctx, parsed.ID.String())
+	case authtoken.TypeMagicSession:
+		return s.DB.DeleteMagicAuthTokenSession(ctx, parsed.ID.String())
 	default:
 		return fmt.Errorf("unknown auth token type %q", parsed.Type)
 	}
@@ -322,6 +464,8 @@ func (s *Service) PurgeAuthTokenCache() {
 
 // ValidateAuthToken validates an auth token against persistent storage.
 // It includes a short-term in-memory cache to prevent
+// repeated database lookups, so it may accept a token for a few seconds after it was revoked or expired.
+// Use ValidateAuthTokenUncached for single-use tokens.
 func (s *Service) ValidateAuthToken(ctx context.Context, token string) (AuthToken, error) {
 	// Wrapper type for cache entries
 	type authCacheEntry struct {
@@ -330,9 +474,7 @@ func (s *Service) ValidateAuthToken(ctx context.Context, token string) (AuthToke
 		time  time.Time
 	}
 
-	// Use a secure hash of the token string as the cache key to avoid storing raw tokens in memory.
-	tokenHash := sha256.Sum256([]byte(token))
-	cacheKey := fmt.Sprintf("%x", tokenHash[:])
+	cacheKey := authCacheKey(token)
 
 	// Try cache
 	val, ok := s.authCache.Get(cacheKey)
@@ -345,7 +487,7 @@ func (s *Service) ValidateAuthToken(ctx context.Context, token string) (AuthToke
 	}
 
 	// Not cached or expired, validate
-	authTok, err := s.validateAuthTokenUncached(ctx, token)
+	authTok, err := s.ValidateAuthTokenUncached(ctx, token)
 	if err != nil && errors.Is(err, ctx.Err()) { // Only exit early for context errors
 		return nil, err
 	}
@@ -360,7 +502,10 @@ func (s *Service) ValidateAuthToken(ctx context.Context, token string) (AuthToke
 	return authTok, err
 }
 
-func (s *Service) validateAuthTokenUncached(ctx context.Context, token string) (AuthToken, error) {
+// ValidateAuthTokenUncached validates an auth token against persistent storage without using the validation cache.
+// Single-use exchanges, such as refresh and nonce tokens, must use it together with RevokeAuthToken,
+// since the cache may still hold a token that was exchanged moments ago.
+func (s *Service) ValidateAuthTokenUncached(ctx context.Context, token string) (AuthToken, error) {
 	parsed, err := authtoken.FromString(token)
 	if err != nil {
 		return nil, err
@@ -440,7 +585,41 @@ func (s *Service) validateAuthTokenUncached(ctx context.Context, token string) (
 		s.Used.MagicAuthToken(mat.ID)
 
 		return &magicAuthToken{model: mat, token: parsed}, nil
+	case authtoken.TypeMagicSession:
+		sess, err := s.DB.FindMagicAuthTokenSession(ctx, parsed.ID.String())
+		if err != nil {
+			return nil, err
+		}
+
+		if sess.ExpiresOn.Before(time.Now()) {
+			return nil, fmt.Errorf("auth token is expired")
+		}
+
+		if !bytes.Equal(sess.SecretHash, parsed.SecretHash()) {
+			return nil, fmt.Errorf("invalid auth token")
+		}
+
+		// The session acts as the magic token it belongs to.
+		mat, err := s.DB.FindMagicAuthToken(ctx, sess.MagicAuthTokenID, false)
+		if err != nil {
+			return nil, err
+		}
+
+		if mat.ExpiresOn != nil && mat.ExpiresOn.Before(time.Now()) {
+			return nil, fmt.Errorf("auth token is expired")
+		}
+
+		s.Used.MagicAuthToken(mat.ID)
+
+		return &magicAuthToken{model: mat, token: parsed}, nil
 	default:
 		return nil, fmt.Errorf("unknown auth token type %q", parsed.Type)
 	}
+}
+
+// authCacheKey returns the key for a token in s.authCache.
+// It uses a secure hash of the token string to avoid storing raw tokens in memory.
+func authCacheKey(token string) string {
+	tokenHash := sha256.Sum256([]byte(token))
+	return fmt.Sprintf("%x", tokenHash[:])
 }

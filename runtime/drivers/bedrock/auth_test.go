@@ -197,9 +197,41 @@ func TestInferenceConfig(t *testing.T) {
 	}
 }
 
+func TestChosenModel(t *testing.T) {
+	fake := newFakeBedrock(t)
+	cfg := map[string]any{
+		"models":  []any{"us.anthropic.claude-sonnet-5-5", "us.anthropic.claude-opus-5-5"},
+		"region":  "us-east-1",
+		"api_key": "key",
+	}
+	h, err := driver{}.Open(t.Context(), "", "default", cfg, nil, nil, zap.NewNop())
+	require.NoError(t, err)
+	ai, _ := h.AsAI("default")
+
+	// Bedrock offers the listed models without an effort setting.
+	models := ai.Models()
+	require.Equal(t, "us.anthropic.claude-sonnet-5-5", models.DefaultModel)
+	require.Len(t, models.Models, 2)
+	require.Empty(t, models.Models[1].Efforts)
+
+	// The chosen model is called; a model that isn't offered falls back to the default.
+	for model, want := range map[string]string{
+		"us.anthropic.claude-opus-5-5": "/model/us.anthropic.claude-opus-5-5/converse",
+		"other-model":                  "/model/us.anthropic.claude-sonnet-5-5/converse",
+	} {
+		_, err = ai.Complete(t.Context(), &drivers.CompleteOptions{
+			Messages: []*aiv1.CompletionMessage{{Role: "user", Content: []*aiv1.ContentBlock{text("hi")}}},
+			Model:    model,
+		})
+		require.NoError(t, err)
+		require.Equal(t, want, fake.path)
+	}
+}
+
 // fakeBedrock is a fake Bedrock Runtime server that records the last request.
 type fakeBedrock struct {
 	auth string
+	path string
 	body []byte
 }
 
@@ -211,6 +243,7 @@ func newFakeBedrock(t *testing.T) *fakeBedrock {
 	// Use TLS since the SDK refuses to send bearer tokens over plain HTTP.
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fake.auth = r.Header.Get("Authorization")
+		fake.path = r.URL.Path
 		fake.body, _ = io.ReadAll(r.Body)
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{

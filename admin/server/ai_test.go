@@ -37,6 +37,10 @@ func TestCompleteReasoning(t *testing.T) {
 // reasoningAIService is a drivers.AIService that responds with reasoning followed by text.
 type reasoningAIService struct{}
 
+func (reasoningAIService) Models() *drivers.AIModels {
+	return nil
+}
+
 func (reasoningAIService) Complete(_ context.Context, _ *drivers.CompleteOptions) (*drivers.CompleteResult, error) {
 	return &drivers.CompleteResult{
 		Message: &aiv1.CompletionMessage{

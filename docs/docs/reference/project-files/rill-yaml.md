@@ -1,7 +1,7 @@
 ---
 note: GENERATED. DO NOT EDIT.
 title: Project YAML
-sidebar_position: 42
+sidebar_position: 43
 ---
 
 The `rill.yaml` file contains metadata about your project.
@@ -27,6 +27,10 @@ _[object]_ - Optional feature flags. Can be specified as a map of feature names 
 ### `ai_connector`
 
 _[string]_ - Specifies the default AI connector for the project. Defaults to Rill's internal AI connector if not set.
+
+### `email_connector`
+
+_[string]_ - Specifies the SMTP connector that sends the project's report and alert emails, so they come from your own domain. Defaults to Rill's sender if not set. See [SMTP connector](/developers/build/connectors/services/smtp).
 
 ### `ai_instructions`
 
@@ -117,6 +121,32 @@ canvases:
     time_ranges:
         - PT24H
         - P7D
+```
+
+### `reports`
+
+_[object]_ - Defines project-wide default settings for reports. Unless overridden, individual reports will inherit these defaults.
+Use `notify.template` to set the [notification template](notification-templates.md) of every report that doesn't name one, including reports created in Rill Cloud.
+When it's set, the report dialog no longer offers Rill's standard design.
+
+
+```yaml
+reports:
+    notify:
+        template: acme
+```
+
+### `alerts`
+
+_[object]_ - Defines project-wide default settings for alerts. Unless overridden, individual alerts will inherit these defaults.
+Use `notify.template` to set the [notification template](notification-templates.md) of every alert that doesn't name one, including alerts created in Rill Cloud.
+When it's set, the alert dialog no longer offers Rill's standard design.
+
+
+```yaml
+alerts:
+    notify:
+        template: acme_internal
 ```
 
 ## Setting variables
@@ -216,7 +246,7 @@ Don't forget the leading `/` when specifying the path for `ignore_paths`. This p
 
 ### `public_paths`
 
-_[array of string]_ - List of file or directory paths to expose over HTTP. Defaults to ['./public']
+_[array of string]_ - List of file or directory paths to expose over HTTP. Files in subdirectories of a listed directory are exposed as well. Defaults to ['./public']
 
 ### `ignore_paths`
 
@@ -230,14 +260,14 @@ ignore_paths:
 
 ## Embedding
 
-The `embeds` property configures [embedded dashboards](/developers/embed). Use `open_url` to give emails from reports created in an embed a link back to your application.
+The `embeds` property configures [embedded dashboards](/developers/embed). Use `open_url` to give emails from reports and alerts created in an embed a link back to your application.
 
 
 ### `embeds`
 
 _[object]_ - Configuration for embedded dashboards
 
-  - **`open_url`** - _[string]_ - Base URL for open links in emails sent by reports created from an embed. Only the report's creator gets the link. It should be a page in your application that runs your embed integration. Rill keeps the URL as-is and appends a `rill_open` parameter to its query string (before any fragment), which the page should pass as `open` when calling `GetIFrame`. Must be an absolute `http` or `https` URL without a `rill_open` parameter.
+  - **`open_url`** - _[string]_ - Base URL for open links in emails sent by reports and alerts created from an embed. Only the creator of the report or alert gets the link. It should be a page in your application that runs your embed integration. Rill keeps the URL as-is and appends a `rill_open` parameter to its query string (before any fragment), which the page should pass as `open` when calling `GetIFrame`. Must be an absolute `http` or `https` URL without a `rill_open` parameter.
 
 ```yaml
 embeds:

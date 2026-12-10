@@ -6,18 +6,20 @@
   import { slide } from "svelte/transition";
   import DragList from "./DragList.svelte";
   import PivotAutoArrangeZone from "./PivotAutoArrangeZone.svelte";
-  import { lastNestState } from "./PivotToolbar.svelte";
   import {
-    PivotChipType,
     type PivotChipData,
     type PivotMeasureFormatting,
     type PivotState,
+    type PivotTimeColumnOrder,
   } from "./types";
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
 
   export let pivotState: PivotState;
   export let setRows: (items: PivotChipData[]) => void;
   export let setColumns: (items: PivotChipData[]) => void;
+  // Moves the measures between the columns and the rows (see pivot-row-levels.ts).
+  export let setMeasuresOnRows: (onRows: boolean) => void;
+  export let setTimeColumnOrder: (order: PivotTimeColumnOrder) => void;
   export let setMeasureFormatting:
     | ((measureName: string, fmt: PivotMeasureFormatting | null) => void)
     | undefined = undefined;
@@ -28,7 +30,13 @@
   export let onDeleteEphemeralMeasure: ((id: string) => void) | undefined =
     undefined;
 
-  $: ({ rows, columns, tableMode, measureFormatting } = pivotState);
+  $: ({
+    rows,
+    columns,
+    tableMode,
+    measureFormatting,
+    timeColumnOrder = "asc",
+  } = pivotState);
   $: ephemeralMeasureNames = new Set(
     ephemeralMeasures?.map((def) => def.name) ?? [],
   );
@@ -38,16 +46,14 @@
   $: columnsForList = isFlat ? columns : fullColumns;
 
   function updateColumn(items: PivotChipData[]) {
-    // Reset lastNestState when columns are updated
-    lastNestState.set(null);
     setColumns(items);
   }
 
+  // Measure chips in the rows put the measures on rows; the store keeps them as
+  // one block after the row dimensions and moves the rest of the measures
+  // along (see placePivotRows).
   function updateRows(items: PivotChipData[]) {
-    const filtered = items.filter(
-      (item) => item.type !== PivotChipType.Measure,
-    );
-    setRows(filtered);
+    setRows(items);
   }
 </script>
 
@@ -60,9 +66,17 @@
       </span>
       <DragList
         zone="rows"
-        placeholder={m.dashboard_drag_dimensions()}
+        {tableMode}
+        placeholder={m.dashboard_drag_dimensions_or_measures()}
         items={rows}
         onUpdate={updateRows}
+        {measureFormatting}
+        {setMeasureFormatting}
+        {lowerIsBetterMap}
+        {ephemeralMeasureNames}
+        {onEditEphemeralMeasure}
+        {onDeleteEphemeralMeasure}
+        onMoveMeasures={() => setMeasuresOnRows(false)}
       />
     </div>
     <PivotAutoArrangeZone
@@ -90,6 +104,9 @@
       {ephemeralMeasureNames}
       {onEditEphemeralMeasure}
       {onDeleteEphemeralMeasure}
+      onMoveMeasures={isFlat ? undefined : () => setMeasuresOnRows(true)}
+      {timeColumnOrder}
+      {setTimeColumnOrder}
     />
   </div>
 </div>

@@ -3,11 +3,11 @@ import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
 /**
  * Get relative time for recent dates (e.g., "2m ago", "1h ago")
  */
-export function getRelativeTime(dateString: string): string {
-  if (!dateString) return "";
+export function getRelativeTime(dateOrString: string | Date): string {
+  if (!dateOrString) return "";
 
   try {
-    const date = new Date(dateString);
+    const date = new Date(dateOrString);
     const now = new Date();
     const diffInMinutes = Math.floor(
       (now.getTime() - date.getTime()) / (1000 * 60),

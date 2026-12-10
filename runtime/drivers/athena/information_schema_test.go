@@ -66,4 +66,26 @@ func TestGetTable(t *testing.T) {
 		hasInt32 := metadata.Schema.Fields[1].Name == "int32_col"
 		require.True(t, hasInt32, "Expected 'int32_col' column in view schema")
 	})
+
+	t.Run("names are matched as values", func(t *testing.T) {
+		infoSchema, ok := conn.AsInformationSchema()
+		require.True(t, ok)
+
+		// Lookup passes the schema and table names as query arguments.
+		// Each must be compared as a plain string: subqueries that evaluate to the real names must not find the table.
+		names := []struct {
+			schema string
+			table  string
+		}{
+			{schema: "(SELECT 'integration_test')", table: "(SELECT 'all_datatypes')"},
+			{schema: "integration_test", table: "x' OR '1'='1"},
+			{schema: "integration_test", table: `all_datatypes\`},
+			{schema: "integration_test", table: ""},
+		}
+		for _, n := range names {
+			metadata, err := infoSchema.Lookup(ctx, "awsdatacatalog", n.schema, n.table)
+			require.NoError(t, err, "schema %q, table %q", n.schema, n.table)
+			require.Empty(t, metadata.Schema.Fields, "schema %q, table %q", n.schema, n.table)
+		}
+	})
 }

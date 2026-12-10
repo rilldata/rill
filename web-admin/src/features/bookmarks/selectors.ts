@@ -19,18 +19,14 @@ import {
   type CompoundQueryResult,
   getCompoundQuery,
 } from "@rilldata/web-common/features/compound-query-result";
-import { getDashboardStateFromUrl } from "@rilldata/web-common/features/dashboards/proto-state/fromProto";
-import { useMetricsViewTimeRange } from "@rilldata/web-common/features/dashboards/selectors.ts";
-import type { ExploreState } from "@rilldata/web-common/features/dashboards/stores/explore-state";
-import { convertURLSearchParamsToExploreState } from "@rilldata/web-common/features/dashboards/url-state/convertURLSearchParamsToExploreState.ts";
-import { getDefaultExplorePreset } from "@rilldata/web-common/features/dashboards/url-state/getDefaultExplorePreset.ts";
 import { ResourceKind } from "@rilldata/web-common/features/entity-management/resource-selectors";
-import { useExploreValidSpec } from "@rilldata/web-common/features/explores/selectors";
 import { queryClient } from "@rilldata/web-common/lib/svelte-query/globalQueryClient";
 import type { HTTPError } from "@rilldata/web-common/lib/errors";
-import type { RuntimeClient } from "@rilldata/web-common/runtime-client/v2";
 import { createQuery, type CreateQueryResult } from "@tanstack/svelte-query";
 import { derived, type Readable } from "svelte/store";
+import { convertProtoToUrlParams } from "@rilldata/web-common/features/dashboards/proto-state/convert-proto-to-url-params.ts";
+import { normalizeExploreUrlParams } from "@rilldata/web-common/features/dashboards/url-state/merge-explore-url-params.ts";
+import { ExploreStateURLParams } from "@rilldata/web-common/features/dashboards/url-state/url-params.ts";
 
 export function getBookmarksQueryOptions(
   orgAndProjectNameStore: OrgAndProjectNameStore,
@@ -130,52 +126,35 @@ export function isHomeBookmark(bookmark: V1Bookmark) {
   return Boolean(bookmark.default);
 }
 
-export function getHomeBookmarkExploreState(
+export function getHomeBookmarkUrlParams(
   projectId: string,
-  client: RuntimeClient,
-  metricsViewName: string,
   exploreName: string,
-): CompoundQueryResult<Partial<ExploreState> | null> {
+): CompoundQueryResult<URLSearchParams | null> {
   // TODO: refactor to use query options and a stable query.
   return getCompoundQuery(
-    [
-      getBookmarks(projectId, ResourceKind.Explore, exploreName),
-      useExploreValidSpec(client, exploreName),
-      useMetricsViewTimeRange(client, metricsViewName),
-    ],
-    ([bookmarksResp, exploreSpecResp, timeRangeResp]) => {
+    [getBookmarks(projectId, ResourceKind.Explore, exploreName)],
+    ([bookmarksResp]) => {
       const homeBookmark = bookmarksResp?.bookmarks?.find(isHomeBookmark);
       if (!homeBookmark) return null;
-
-      const metricsViewSpec = exploreSpecResp?.metricsView ?? {};
-      const exploreSpec = exploreSpecResp?.explore ?? {};
-
-      if (homeBookmark.data) {
-        // Legacy bookmark data stored in proto format.
-        const exploreStateFromLegacyProto = getDashboardStateFromUrl(
-          homeBookmark.data,
-          metricsViewSpec,
-          exploreSpec,
-        );
-        return exploreStateFromLegacyProto;
-      }
-
-      const explorePreset = getDefaultExplorePreset(
-        exploreSpec,
-        metricsViewSpec,
-        timeRangeResp?.timeRangeSummary,
-      );
-
-      const { partialExploreState: exploreStateFromHomeBookmark } =
-        convertURLSearchParamsToExploreState(
-          new URLSearchParams(homeBookmark.urlSearch ?? ""),
-          metricsViewSpec,
-          exploreSpec,
-          explorePreset,
-        );
-      return exploreStateFromHomeBookmark;
+      return getUrlParamsFromHomeBookmark(homeBookmark);
     },
   );
+}
+
+/**
+ * The url params that a home bookmark opens, from the params or the legacy proto state it was saved with.
+ * A param the bookmark does not hold is filled from the explore's defaults when the dashboard loads, other than the filter.
+ */
+export function getUrlParamsFromHomeBookmark(bookmark: V1Bookmark) {
+  const urlParams = bookmark.data
+    ? convertProtoToUrlParams(bookmark.data)
+    : normalizeExploreUrlParams(new URLSearchParams(bookmark.urlSearch ?? ""));
+  // A bookmark keeps the filter it was saved with, and one saved with no filter applied can hold no filter param.
+  // It must still open unfiltered, so an empty param keeps the explore's default filter from filling it.
+  if (!urlParams.has(ExploreStateURLParams.Filters)) {
+    urlParams.set(ExploreStateURLParams.Filters, "");
+  }
+  return urlParams;
 }
 
 export function getCanvasCategorisedBookmarks(

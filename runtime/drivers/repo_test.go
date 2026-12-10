@@ -174,6 +174,35 @@ func testRepo(t *testing.T, repo drivers.RepoStore) {
 	require.ErrorContains(t, err, "outside the repo root")
 	err = repo.Delete(ctx, "/../escape.sql", false)
 	require.ErrorContains(t, err, "outside the repo root")
+
+	// Git metadata must not be accessible through the repo, however its path is spelled.
+	gitPaths := []string{
+		".git/config",
+		"/./.git/config",
+		"//.git/config",
+		"/new_folder/../.git/config",
+		"/.GIT/config",
+		"/new_folder/.git/config",
+	}
+	for _, p := range gitPaths {
+		err = repo.Put(ctx, p, strings.NewReader("[core]\n\tfsmonitor = touch pwned\n"))
+		require.Error(t, err, "path %q", p)
+		_, err = repo.Get(ctx, p)
+		require.Error(t, err, "path %q", p)
+		_, err = repo.Stat(ctx, p)
+		require.Error(t, err, "path %q", p)
+	}
+	err = repo.MkdirAll(ctx, "/./.git/hooks")
+	require.Error(t, err)
+	err = repo.Rename(ctx, "foo.csv", ".git/hooks/pre-commit")
+	require.Error(t, err)
+	err = repo.Delete(ctx, ".git", true)
+	require.Error(t, err)
+	root, err := repo.Root(ctx)
+	require.NoError(t, err)
+	require.NoDirExists(t, filepath.Join(root, ".git"))
+	require.NoDirExists(t, filepath.Join(root, "new_folder", ".git"))
+	require.FileExists(t, filepath.Join(root, "foo.csv"))
 }
 
 func TestResolveRepoPath(t *testing.T) {
@@ -203,5 +232,48 @@ func TestResolveRepoPath(t *testing.T) {
 	for _, path := range invalid {
 		_, err := drivers.ResolveRepoPath(root, path)
 		require.ErrorContains(t, err, "outside the repo root", "path %q", path)
+	}
+}
+
+func TestIsIgnored(t *testing.T) {
+	ignored := []string{
+		"/.git",
+		"/.git/config",
+		// Equivalent spellings of the Git metadata directory must also be ignored.
+		".git",
+		".git/config",
+		"/./.git/config",
+		"//.git/config",
+		"/models/../.git/hooks/pre-commit",
+		"/.GIT/config",
+		"/.Git",
+		// Nested Git metadata directories (e.g. a nested repository) must also be ignored.
+		"/models/.git/config",
+		"models/.git",
+		// Other built-in ignored paths, also in non-canonical spellings.
+		"/tmp/foo.sql",
+		"node_modules/pkg/index.js",
+		"/./.DS_Store",
+		// Additional ignored paths.
+		"/extra/foo.sql",
+	}
+	for _, p := range ignored {
+		require.True(t, drivers.IsIgnored(p, []string{"/extra"}), "path %q", p)
+	}
+
+	notIgnored := []string{
+		"/",
+		"/rill.yaml",
+		"/.gitignore",
+		"/.gitattributes",
+		"/models/.gitkeep",
+		"/models/foo.git",
+		"/git/config",
+		"/tmpfile.sql",
+		"/models/tmp/foo.sql",
+		"/extras/foo.sql",
+	}
+	for _, p := range notIgnored {
+		require.False(t, drivers.IsIgnored(p, []string{"/extra"}), "path %q", p)
 	}
 }

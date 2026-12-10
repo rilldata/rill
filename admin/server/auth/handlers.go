@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
+	"github.com/rilldata/rill/admin"
 	"github.com/rilldata/rill/admin/database"
 	"github.com/rilldata/rill/admin/pkg/urlutil"
 	"github.com/rilldata/rill/runtime/pkg/httputil"
@@ -91,7 +92,10 @@ var (
 // If the current org doesn't have a custom domain, the custom domain can be substituted for the canonical domain (without path suffix).
 //
 // There are more details in the type doc for `admin.URLs` and in the individual handler docstrings below.
-func (a *Authenticator) RegisterEndpoints(mux *http.ServeMux, limiter ratelimit.Limiter, issuer *auth.Issuer) {
+//
+// The uiCORS middleware is applied to endpoints that the frontend calls with fetch from its own origin,
+// so it must allow credentialed requests from the frontend's origin.
+func (a *Authenticator) RegisterEndpoints(mux *http.ServeMux, limiter ratelimit.Limiter, issuer *auth.Issuer, uiCORS func(http.Handler) http.Handler) {
 	// checkLimit needs access to limiter
 	checkLimit := func(route string) middleware.CheckFunc {
 		return func(req *http.Request) error {
@@ -122,6 +126,7 @@ func (a *Authenticator) RegisterEndpoints(mux *http.ServeMux, limiter ratelimit.
 	observability.MuxHandle(inner, "/auth/oauth/device_authorization", middleware.Check(checkLimit("/auth/oauth/device_authorization"), http.HandlerFunc(a.handleDeviceCodeRequest)))
 	observability.MuxHandle(inner, "/auth/oauth/device", a.HTTPMiddleware(middleware.Check(checkLimit("/auth/oauth/device"), http.HandlerFunc(a.handleUserCodeConfirmation))))   // NOTE: Uses auth middleware
 	observability.MuxHandle(inner, "/auth/oauth/authorize", a.HTTPMiddleware(middleware.Check(checkLimit("/auth/oauth/authorize"), http.HandlerFunc(a.handleAuthorizeRequest)))) // NOTE: Uses auth middleware
+	observability.MuxHandle(inner, "/auth/oauth/consent", uiCORS(a.HTTPMiddleware(middleware.Check(checkLimit("/auth/oauth/consent"), http.HandlerFunc(a.handleOAuthConsent))))) // NOTE: Uses auth middleware and is called by the frontend
 	observability.MuxHandle(inner, "/auth/oauth/token", middleware.Check(checkLimit("/auth/oauth/token"), http.HandlerFunc(a.getAccessToken)))
 	observability.MuxHandle(inner, "/auth/oauth/register", middleware.Check(checkLimit("/auth/oauth/register"), http.HandlerFunc(a.handleOAuthRegister)))
 	mux.Handle("/auth/", observability.Middleware("admin", a.logger, inner))
@@ -158,6 +163,22 @@ func (a *Authenticator) authLogin(w http.ResponseWriter, r *http.Request) {
 // authStart stores the state and redirect URL in a cookie, then redirects the user to
 // authStart on the canonical domain.
 func (a *Authenticator) authStart(w http.ResponseWriter, r *http.Request, signup bool) {
+	// Validate the flow parameters before touching the session, so that a rejected value is never stored in it.
+	redirect := r.URL.Query().Get("redirect")
+	err := a.admin.ValidateRedirectURL(r.Context(), redirect)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	customDomainFlow, _ := strconv.ParseBool(r.URL.Query().Get("custom_domain_flow"))
+	if customDomainFlow {
+		err := a.validateCustomDomainCallbackURL(r.Context(), redirect)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+	}
+
 	// Generate random state for CSRF
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
@@ -172,26 +193,23 @@ func (a *Authenticator) authStart(w http.ResponseWriter, r *http.Request, signup
 	// Set state in cookie
 	sess.Values[cookieFieldState] = state
 
-	// Set redirect URL in cookie to enable custom redirects after auth has completed
-	redirect := r.URL.Query().Get("redirect")
+	// Set or clear every other flow field, so that values from an earlier login that was never completed do not carry over to this one.
+	// The redirect enables custom redirects after auth has completed.
+	// The custom domain flag tells the auth callback to hand a nonce token to the custom domain instead of setting a cookie.
 	if redirect != "" {
 		sess.Values[cookieFieldRedirect] = redirect
+	} else {
+		delete(sess.Values, cookieFieldRedirect)
 	}
-
-	// If this is part of the custom domain login flow, save that info in the cookie since we need that info when handling the auth callback.
-	if b, err := strconv.ParseBool(r.URL.Query().Get("custom_domain_flow")); err == nil && b {
-		sess.Values[cookieFieldCustomDomainFlow] = b
+	if customDomainFlow {
+		sess.Values[cookieFieldCustomDomainFlow] = true
+	} else {
+		delete(sess.Values, cookieFieldCustomDomainFlow)
 	}
 
 	// Save cookie
 	if err := sess.Save(r, w); err != nil {
 		http.Error(w, fmt.Sprintf("failed to save session: %s", err), http.StatusInternalServerError)
-		return
-	}
-
-	err := a.validateRedirectURL(r.Context(), redirect)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 
@@ -309,9 +327,10 @@ func (a *Authenticator) authLoginCallback(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	// Get redirect destination
+	// Get redirect destination.
+	// authStart validates it before storing it, but check it again since the session may have been written before that check existed.
 	redirect, ok := sess.Values[cookieFieldRedirect].(string)
-	if !ok || redirect == "" {
+	if !ok || redirect == "" || a.admin.ValidateRedirectURL(r.Context(), redirect) != nil {
 		redirect = a.admin.URLs.Frontend()
 	}
 	delete(sess.Values, cookieFieldRedirect)
@@ -334,15 +353,20 @@ func (a *Authenticator) authLoginCallback(w http.ResponseWriter, r *http.Request
 	customDomainFlow, ok := sess.Values[cookieFieldCustomDomainFlow].(bool)
 	delete(sess.Values, cookieFieldCustomDomainFlow)
 	if ok && customDomainFlow {
+		// The nonce token grants access to the user's account, so only hand it to a custom domain's login callback.
+		if err := a.validateCustomDomainCallbackURL(r.Context(), redirect); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+
 		// save the cookies
 		if err := sess.Save(r, w); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
 
-		// Issue a short-lived nonce token (2-minute TTL) for browser auth callback
-		ttl := 2 * time.Minute
-		authNonceToken, err := a.admin.IssueUserAuthToken(r.Context(), user.ID, database.AuthClientIDRillWeb, "Nonce Token", nil, &ttl, false)
+		// Issue a short-lived nonce token for browser auth callback
+		authNonceToken, err := a.admin.IssueUserNonceToken(r.Context(), user.ID)
 		if err != nil {
 			http.Error(w, fmt.Sprintf("failed to issue API token: %s", err), http.StatusInternalServerError)
 			return
@@ -399,9 +423,9 @@ func (a *Authenticator) authLoginCustomDomainCallback(w http.ResponseWriter, r *
 	}
 	delete(sess.Values, cookieFieldState)
 
-	// Get redirect destination
+	// Get redirect destination (validated again for the same reason as in authLoginCallback)
 	redirect, ok := sess.Values[cookieFieldRedirect].(string)
-	if !ok || redirect == "" {
+	if !ok || redirect == "" || a.admin.ValidateRedirectURL(r.Context(), redirect) != nil {
 		redirect = a.admin.URLs.Frontend()
 	}
 	delete(sess.Values, cookieFieldRedirect)
@@ -411,23 +435,36 @@ func (a *Authenticator) authLoginCustomDomainCallback(w http.ResponseWriter, r *
 		http.Error(w, "token not provided", http.StatusBadRequest)
 		return
 	}
-	validated, err := a.admin.ValidateAuthToken(r.Context(), nonceToken)
+	// The nonce token is single use, so validate it without the validation cache and consume it before issuing a session.
+	// Only one request can delete it, so a repeated or concurrent exchange of the same nonce token fails here.
+	validated, err := a.admin.ValidateAuthTokenUncached(r.Context(), nonceToken)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusUnauthorized)
 		return
 	}
+	// Only accept the nonce token issued by authLoginCallback.
+	// Any other user token, such as a registered OAuth client's short-lived access token, would otherwise turn into a browser session that keeps getting extended.
+	uat, ok := validated.TokenModel().(*database.UserAuthToken)
+	if !ok || !uat.Nonce || uat.ExpiresOn == nil || time.Until(*uat.ExpiresOn) > admin.UserNonceTokenTTL {
+		http.Error(w, "invalid nonce token", http.StatusUnauthorized)
+		return
+	}
+	err = a.admin.RevokeAuthToken(r.Context(), nonceToken)
+	if err != nil {
+		if errors.Is(err, database.ErrNotFound) {
+			http.Error(w, "nonce token has already been used", http.StatusUnauthorized)
+			return
+		}
+		http.Error(w, fmt.Sprintf("failed to revoke nonce token: %s", err), http.StatusInternalServerError)
+		return
+	}
+
 	newAuthToken, err := a.admin.IssueUserAuthToken(r.Context(), validated.OwnerID(), database.AuthClientIDRillWeb, "Browser session", nil, &browserSessionTTL, false)
 	if err != nil {
 		http.Error(w, fmt.Sprintf("failed to issue API token: %s", err), http.StatusInternalServerError)
 		return
 	}
 	newToken := newAuthToken.Token().String()
-
-	err = a.admin.RevokeAuthToken(r.Context(), nonceToken)
-	if err != nil {
-		a.logger.Info("failed to revoke nonce token during auth", zap.Error(err), observability.ZapCtx(r.Context()))
-		// The nonce token was probably manually revoked. We can still continue.
-	}
 
 	// If there's already a token in the cookie, and it's not the same one, revoke it (since we're now setting a new one).
 	oldAuthToken, ok := sess.Values[cookieFieldAccessToken].(string)
@@ -591,24 +628,28 @@ func (a *Authenticator) authLogout(w http.ResponseWriter, r *http.Request) {
 // This is separated from authLogout to support orgs with custom domains where the auth token cookie must be cleared from the custom domain,
 // but the redirect destination must be set in a cookie on the primary domain because the auth provider will redirect to authLogoutCallback on the primary domain.
 func (a *Authenticator) authLogoutProvider(w http.ResponseWriter, r *http.Request) {
-	// Validate and set custom redirect destination in cookie for when the logout flow is over (if any)
+	// Validate the custom redirect destination for when the logout flow is over (if any)
 	redirect := r.URL.Query().Get("redirect")
 	if redirect != "" {
-		err := a.validateRedirectURL(r.Context(), redirect)
+		err := a.admin.ValidateRedirectURL(r.Context(), redirect)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
+	}
 
-		// Update cookie
-		sess := a.cookies.Get(r, cookieName)
+	// Set or clear the redirect in the cookie, so that a value left by an earlier flow does not carry over to this one.
+	sess := a.cookies.Get(r, cookieName)
+	if redirect != "" {
 		sess.Values[cookieFieldRedirect] = redirect
+	} else {
+		delete(sess.Values, cookieFieldRedirect)
+	}
 
-		// Save cookie
-		if err := sess.Save(r, w); err != nil {
-			http.Error(w, fmt.Sprintf("failed to save session: %s", err), http.StatusInternalServerError)
-			return
-		}
+	// Save cookie
+	if err := sess.Save(r, w); err != nil {
+		http.Error(w, fmt.Sprintf("failed to save session: %s", err), http.StatusInternalServerError)
+		return
 	}
 
 	// Build and redirect to the auth provider logout URL.
@@ -629,10 +670,12 @@ func (a *Authenticator) authLogoutProvider(w http.ResponseWriter, r *http.Reques
 // For orgs with a custom domain configured, the auth provider will still redirect back to the canonical domain's authLogoutCallback.
 // The user will then be sent back to the custom domain if the redirect destination initially provided in authLogout is on the custom domain.
 func (a *Authenticator) authLogoutCallback(w http.ResponseWriter, r *http.Request) {
-	// Get redirect destination
+	// Get redirect destination.
+	// authLogoutProvider validates it before storing it, but check it again since the session may have been written by an older version,
+	// which stored login redirects before validating them.
 	sess := a.cookies.Get(r, cookieName)
 	redirect, ok := sess.Values[cookieFieldRedirect].(string)
-	if !ok || redirect == "" {
+	if !ok || redirect == "" || a.admin.ValidateRedirectURL(r.Context(), redirect) != nil {
 		redirect = a.admin.URLs.Frontend()
 	}
 	delete(sess.Values, cookieFieldRedirect)
@@ -659,6 +702,7 @@ func (a *Authenticator) handleAuthorizeRequest(w http.ResponseWriter, r *http.Re
 		// after login redirect back to same path so encode the current URL as a redirect parameter
 		encodedURL := url.QueryEscape(r.URL.String())
 		http.Redirect(w, r, "/auth/login?redirect="+encodedURL, http.StatusTemporaryRedirect)
+		return
 	}
 	if claims.OwnerType() != OwnerTypeUser {
 		http.Error(w, "only users can be authorized", http.StatusBadRequest)
@@ -726,14 +770,20 @@ func (a *Authenticator) getAccessToken(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (a *Authenticator) validateRedirectURL(ctx context.Context, redirect string) error {
-	if a.admin.URLs.IsSafeRedirectURL(redirect) {
-		return nil
+// validateCustomDomainCallbackURL returns an error unless redirect points to authLoginCustomDomainCallback on an organization's custom domain.
+// In the custom domain login flow, that is the only destination allowed to receive the nonce token issued by authLoginCallback.
+func (a *Authenticator) validateCustomDomainCallbackURL(ctx context.Context, redirect string) error {
+	parsed, err := url.Parse(redirect)
+	if err != nil || parsed.Host == "" || !a.admin.URLs.IsCustomDomain(parsed.Host) {
+		return fmt.Errorf("the custom domain login flow must return to a custom domain, got %q", redirect)
 	}
 
-	parsed, err := url.Parse(redirect)
+	expected, err := url.Parse(a.admin.URLs.WithCustomDomain(parsed.Host).AuthCustomDomainCallback(""))
 	if err != nil {
-		return fmt.Errorf("fail to parse redirect URL: %w", err)
+		return err
+	}
+	if parsed.Scheme != expected.Scheme || parsed.User != nil || parsed.Path != expected.Path {
+		return fmt.Errorf("the custom domain login flow must return to %q, got %q", expected.String(), redirect)
 	}
 
 	_, err = a.admin.DB.FindOrganizationByCustomDomain(ctx, parsed.Host)
@@ -748,4 +798,14 @@ func originalHost(r *http.Request) string {
 		return xfHost
 	}
 	return r.Host
+}
+
+// singleValue returns the value of key if it is present exactly once and is not empty.
+// Rejecting repeated keys stops a crafted request from passing one value to a check and another to the code that acts on it.
+func singleValue(values url.Values, key string) (string, bool) {
+	vals := values[key]
+	if len(vals) != 1 || vals[0] == "" {
+		return "", false
+	}
+	return vals[0], true
 }

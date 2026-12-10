@@ -59,7 +59,7 @@ func (c *Connection) Query(ctx context.Context, stmt *drivers.Statement) (*drive
 	}
 	params := make([]string, len(stmt.Args))
 	for i, v := range stmt.Args {
-		params[i] = fmt.Sprint(v)
+		params[i] = executionParameter(v)
 	}
 	queryID, err := c.executeQuery(ctx, client, stmt.Query, c.config.Workgroup, c.config.OutputLocation, params)
 	if err != nil {
@@ -432,4 +432,20 @@ func isTimezoneOffset(s string) bool {
 		}
 	}
 	return true
+}
+
+// executionParameter formats a query argument as an Athena execution parameter.
+// Athena substitutes execution parameters into the query as SQL, not as values,
+// so strings and other non-numeric values must be passed as quoted literals.
+func executionParameter(v any) string {
+	switch v := v.(type) {
+	case nil:
+		return "NULL"
+	case bool, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, float32, float64:
+		return fmt.Sprint(v)
+	case time.Time:
+		return "TIMESTAMP " + DialectAthena.EscapeStringValue(v.UTC().Format("2006-01-02 15:04:05.000")+" UTC")
+	default:
+		return DialectAthena.EscapeStringValue(fmt.Sprint(v))
+	}
 }

@@ -3,7 +3,8 @@
  * Display names are fetched from the ListTools API and stored in tool.meta.
  */
 
-import type { V1Tool } from "@rilldata/web-common/runtime-client";
+import type { Tool } from "@rilldata/web-common/proto/gen/rill/ai/v1/ai_pb";
+import { getOneofValue } from "@rilldata/web-common/lib/proto-utils";
 import { isMcpToolName, parseMcpToolName } from "../../../connect/mcp-servers";
 
 // Meta keys for tool invocation display names (matches backend conventions)
@@ -17,7 +18,7 @@ const META_KEY_INVOKED = "openai/toolInvocation/invoked";
 export function getToolDisplayName(
   toolName: string,
   isComplete: boolean,
-  tools: V1Tool[] | undefined,
+  tools: Tool[] | undefined,
 ): string {
   const tool = tools?.find((t) => t.name === toolName);
 
@@ -27,12 +28,14 @@ export function getToolDisplayName(
     return `${parsed.connector}: ${parsed.tool}`;
   }
 
-  if (tool?.meta) {
-    const metaKey = isComplete ? META_KEY_INVOKED : META_KEY_INVOKING;
-    const displayName = tool.meta[metaKey];
-    if (typeof displayName === "string") {
-      return displayName;
-    }
+  const metaKey = isComplete ? META_KEY_INVOKED : META_KEY_INVOKING;
+  const displayName = getOneofValue(
+    tool?.meta?.fields[metaKey],
+    "kind",
+    "stringValue",
+  );
+  if (displayName) {
+    return displayName;
   }
 
   // Fallback to formatted tool name if no meta or tool not found

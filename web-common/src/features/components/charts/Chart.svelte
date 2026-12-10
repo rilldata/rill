@@ -1,5 +1,6 @@
 <script lang="ts">
   import { sanitizeFieldName } from "@rilldata/web-common/components/vega/util";
+  import { scaleVegaText } from "@rilldata/web-common/components/vega/text-scale";
   import { getRillTheme } from "@rilldata/web-common/components/vega/vega-config";
   import {
     resolveSignalField,
@@ -23,11 +24,13 @@
   import { onDestroy } from "svelte";
   import type { SignalListeners, View } from "svelte-vega";
   import type { Readable } from "svelte/store";
+  import { getThemeChartFont } from "../../themes/theme-font";
   import { getChroma } from "../../themes/theme-utils";
   import { discoverTemporalBrushSignal } from "./brush-builder";
   import { clearExternalBrush, setExternalBrush } from "./highlight-controller";
   import type { ChartDataResult, ChartType } from "./types";
-  import { generateSpec, getColorMappingForChart } from "./util";
+  import { generateSpec } from "./config";
+  import { getColorMappingForChart } from "./util";
 
   export let chartType: ChartType;
   export let chartSpec: CanvasChartSpec;
@@ -40,6 +43,11 @@
    */
   export let theme: Record<string, string> | undefined = undefined;
   export let isCanvas: boolean;
+  /**
+   * Multiplier for every font size in the chart: axes, legends and text marks.
+   * A canvas passes its component's text size preset; see features/canvas/text-size.ts.
+   */
+  export let textScale = 1;
 
   export let temporalField: string | undefined = undefined;
   export let onBrushEnd: ((interval: TimeRange) => void) | undefined =
@@ -53,6 +61,8 @@
   export let externalBrushEndMs: number | undefined = undefined;
 
   export let view: View;
+
+  const chartFont = getThemeChartFont();
 
   $: ({ data, domainValues, hasComparison, isFetching, error } = $chartData);
 
@@ -73,7 +83,13 @@
       }
     : $chartData;
 
-  $: rawSpec = generateSpec(chartType, chartSpec, chartDataWithTheme);
+  // The spec builders get the scale for the text they measure or size from
+  // the chart's dimensions; the fixed font sizes they write are multiplied
+  // here, together with the config below.
+  $: rawSpec = scaleVegaText(
+    generateSpec(chartType, chartSpec, { ...chartDataWithTheme, textScale }),
+    textScale,
+  );
 
   // Memoize spec with deep equality so VegaLiteRenderer doesn't recreate the
   // view (and kill brush state) on store re-emissions that produce the same spec.
@@ -288,7 +304,10 @@
       renderer="canvas"
       {expressionFunctions}
       {hasComparison}
-      config={getRillTheme(isThemeModeDark, theme)}
+      config={getRillTheme(isThemeModeDark, theme, {
+        fontFamily: $chartFont,
+        textScale,
+      })}
     />
   </div>
 {/if}

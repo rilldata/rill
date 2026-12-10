@@ -1,0 +1,17 @@
+warning lost EXTENSION_UNREADABLE datasets[Order Lines]: the RILL extension has version 2; only version 1 is supported, so it is not applied
+info kept MAPPED datasets[Order Lines]: metrics view "order_lines" over order_lines
+info kept MAPPED datasets[Order Lines].fields[2nd category]: dimension "_2nd_category" with column "category" (expression from portable sql)
+info kept MAPPED datasets[Order Lines].fields[Line Total]: dimension "line_total_2" with column "line_total" (expression from portable sql)
+warning approximated NAME_CONFLICT datasets[Order Lines].fields[Line Total]: the dimension is named "line_total_2" because "line_total" is already used (names are case-insensitive)
+info kept MAPPED datasets[Order Lines].fields[line_total]: dimension "line_total_3" with column "line_total" (expression from portable sql)
+warning approximated NAME_CONFLICT datasets[Order Lines].fields[line_total]: the dimension is named "line_total_3" because "line_total" is already used (names are case-insensitive)
+warning refused EXPRESSION_DIALECT_MISSING datasets[Order Lines].fields[warehouse]: the expression has no variant for DUCKDB and no portable one (it has SNOWFLAKE)
+info kept MAPPED datasets[Order Lines].metrics[line_total]: measure "line_total" in metrics view "order_lines" (expression from portable sql)
+warning refused EXPRESSION_UNSUPPORTED datasets[Order Lines].metrics[running_total]: window functions (OVER) are not supported in measures
+error refused SOURCE_REFUSED datasets[files]: source "'s3://bucket/orders.parquet'" is not a table reference (unexpected "'s3://bucket/orders.parquet'": only table references of the form [database.][schema.]table are supported), so the dataset is not imported (fields: 1, metrics: 1)
+info kept MAPPED datasets[shipments]: metrics view "shipments" over shipments
+info kept MAPPED datasets[shipments].fields[carrier]: dimension "carrier" with column "carrier" (expression from portable sql)
+info kept MAPPED datasets[shipments].metrics[shipment_count]: measure "shipment_count" in metrics view "shipments" (expression from portable sql)
+info kept MAPPED datasets[shipments].metrics[shipments_per_kilo]: measure "shipments_per_kilo" in metrics view "shipments" (expression from portable sql)
+warning lost METRIC_UNPLACED metrics[constant]: the metric references no dataset, and the model has several, so it has no metrics view to belong to
+warning refused REFERENCE_UNRESOLVED metrics[unknown_ref]: the expression references order_lines.quantity, which the model does not define

@@ -1,14 +1,17 @@
 package runtime
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 	"github.com/rilldata/rill/runtime/drivers"
 	"github.com/rilldata/rill/runtime/parser"
+	"github.com/rilldata/rill/runtime/pkg/email"
 )
 
 var ErrAINotConfigured = fmt.Errorf("an AI service is not configured for this instance")
@@ -125,6 +128,34 @@ func (r *Runtime) AI(ctx context.Context, instanceID string) (drivers.AIService,
 	return ai, release, nil
 }
 
+// EmailClient resolves the email client that sends an instance's report and alert emails.
+// They're sent through the connector set with `email_connector` in rill.yaml, else with the runtime's own sender.
+// It also returns the name of the connector the client sends through, which is empty for the runtime's own sender.
+// It doesn't fall back to the runtime's sender when the connector can't be used,
+// since that would send the email from Rill's address instead of the project's.
+// The connector's sends stop when ctx is done.
+func (r *Runtime) EmailClient(ctx context.Context, instanceID string) (*email.Client, string, func(), error) {
+	inst, err := r.Instance(ctx, instanceID)
+	if err != nil {
+		return nil, "", nil, err
+	}
+	connector := inst.EmailConnector
+	if connector == "" {
+		return r.Email, "", func() {}, nil
+	}
+
+	handle, release, err := r.AcquireHandle(ctx, instanceID, connector)
+	if err != nil {
+		return nil, connector, nil, fmt.Errorf("failed to open email connector %q: %w", connector, err)
+	}
+	sender, ok := handle.AsEmailSender()
+	if !ok {
+		release()
+		return nil, connector, nil, fmt.Errorf("connector %q can't send emails: its driver is %q, not \"smtp\"", connector, handle.Driver())
+	}
+	return r.Email.WithSender(ctx, sender), connector, release, nil
+}
+
 // OLAP returns a handle for an OLAP data store.
 // The connector argument is optional. If not provided, the instance's default OLAP connector is used.
 func (r *Runtime) OLAP(ctx context.Context, instanceID, connector string) (drivers.OLAPStore, func(), error) {
@@ -188,18 +219,26 @@ func (r *Runtime) ConnectorConfig(ctx context.Context, instanceID, name string) 
 	res := &ConnectorConfig{}
 
 	// Search for connector definition in instance
+	var instanceDriver string
 	for _, c := range inst.Connectors {
-		if c.Name == name {
-			res.Driver = c.Type
-			if c.Config != nil {
-				res.Preset = c.Config.AsMap()
-			}
-			if c.Provision {
-				res.Provision = c.Provision
-				res.ProvisionArgs = c.ProvisionArgs.AsMap()
-			}
-			break
+		if c.Name != name {
+			continue
 		}
+
+		instanceDriver = c.Type
+		res.Driver = c.Type
+		// Lowercase keys like Resolve does, so lookups and setPreset below match them.
+		if c.Config != nil {
+			res.Preset = make(map[string]any, len(c.Config.Fields))
+			for k, v := range c.Config.AsMap() {
+				res.Preset[strings.ToLower(k)] = v
+			}
+		}
+		if c.Provision {
+			res.Provision = c.Provision
+			res.ProvisionArgs = c.ProvisionArgs.AsMap()
+		}
+		break
 	}
 
 	// Search for connector definitions from YAML files
@@ -208,7 +247,15 @@ func (r *Runtime) ConnectorConfig(ctx context.Context, instanceID, name string) 
 			continue
 		}
 
-		res.Driver = c.Type
+		if c.Type != "" {
+			// The project may swap the driver of other instance connectors (e.g. connectors/duckdb.yaml using MotherDuck),
+			// but not of those serving the instance's roles.
+			// Without an instance entry, a role uses the implicit connector whose driver matches its name.
+			if c.Type != cmp.Or(instanceDriver, name) && slices.Contains([]string{inst.RepoConnector, inst.AdminConnector, inst.CatalogConnector, inst.AIConnector}, name) {
+				return nil, fmt.Errorf("connector %q serves a role on the instance, and the project cannot change its driver to %q", name, c.Type)
+			}
+			res.Driver = c.Type
+		}
 		res.Project, err = resolveConnectorProperties(inst.Environment, inst.ResolveVariables(false), c)
 		if err != nil {
 			return nil, err
@@ -265,21 +312,37 @@ func (r *Runtime) ConnectorConfig(ctx context.Context, instanceID, name string) 
 	case "motherduck":
 		res.setPreset("token", vars["token"], false)
 		res.setPreset("dsn", "", true)
-	case "local_file":
-		// The "local_file" connector needs to know the repo root.
+	}
+
+	// Some drivers need guardrails that apply whatever the connector's name.
+	switch res.Driver {
+	case "file", "local_file":
+		// Connectors that use the file driver are rooted in the repo.
+		// The driver only contains paths within its root when host access is disabled (see fileutil.ResolveLocalPath),
+		// so the project must not be able to choose the root.
+		// The repo connector is exempt since it defines the repo root (and acquiring the repo here would recurse).
+		// With host access, other connectors may choose their root, except the implicit "local_file" connector.
+		// Instance connectors with a DSN keep it, since presets take precedence over project properties.
 		// TODO: This is an ugly hack. But how can we get rid of it?
-		if inst.RepoConnector != "local_file" { // The RepoConnector shouldn't be named "local_file", but let's still try to avoid infinite recursion
-			repo, release, err := r.Repo(ctx, instanceID)
-			if err != nil {
-				return nil, err
-			}
-			rootPath, err := repo.Root(ctx)
-			if err != nil {
-				release()
-				return nil, fmt.Errorf("failed to get root path: %w", err)
-			}
-			res.setPreset("dsn", rootPath, true)
-			release()
+		if name == inst.RepoConnector || (r.opts.AllowHostAccess && name != "local_file") || (instanceDriver == res.Driver && res.Preset["dsn"] != nil) {
+			break
+		}
+		repo, release, err := r.Repo(ctx, instanceID)
+		if err != nil {
+			return nil, err
+		}
+		rootPath, err := repo.Root(ctx)
+		release()
+		if err != nil {
+			return nil, fmt.Errorf("failed to get root path: %w", err)
+		}
+		res.setPreset("dsn", rootPath, true)
+	case "sqlite":
+		// The SQLite driver opens and migrates the database file at its DSN.
+		// Without host access, only the instance's own SQLite connectors may use it, since a project-defined DSN can point anywhere on the host.
+		// Presets take precedence over project properties, so an instance DSN can't be overridden.
+		if !r.opts.AllowHostAccess && (instanceDriver != "sqlite" || res.Preset["dsn"] == nil) {
+			return nil, fmt.Errorf("connector %q: the sqlite driver requires host access, which is disabled", name)
 		}
 	}
 

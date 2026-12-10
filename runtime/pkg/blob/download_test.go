@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -112,4 +113,70 @@ func newTestBucket(t *testing.T, files map[string]string) *Bucket {
 		require.NoError(t, bucket.Close())
 	})
 	return bucket
+}
+
+func TestDownloadKeysStayInTempDir(t *testing.T) {
+	// Object stores may list keys that resolve to parent directories.
+	// For example, GCS keys are unescaped when listed, so "x/..__0x2f__..__0x2f__escape.txt" is listed as "x/../../escape.txt".
+	bucket := newTestBucket(t, map[string]string{
+		"x/../../escape.txt":      "planted",
+		"x/../../../escape.txt":   "planted",
+		"x/ok/../../escape.txt":   "planted",
+		"y/../stays_in_temp.txt":  "ok",
+		"y/nested/../in_temp.txt": "ok",
+	})
+
+	for _, glob := range []string{"x/**", "x/../../escape.txt"} {
+		t.Run(glob, func(t *testing.T) {
+			tempDir := t.TempDir()
+			it, err := bucket.Download(t.Context(), &DownloadOptions{
+				Glob:    glob,
+				TempDir: tempDir,
+			})
+			require.NoError(t, err)
+			for {
+				_, err = it.Next(t.Context())
+				if err != nil {
+					break
+				}
+			}
+			require.ErrorContains(t, err, "outside the download directory")
+			require.NoError(t, it.Close())
+
+			// Nothing was written outside the iterator's own temporary directory (which Close removes).
+			entries, err := os.ReadDir(tempDir)
+			require.NoError(t, err)
+			require.Empty(t, entries)
+			_, err = os.Stat(filepath.Join(filepath.Dir(tempDir), "escape.txt"))
+			require.ErrorIs(t, err, os.ErrNotExist)
+		})
+	}
+
+	// Keys with ".." segments that stay inside the download directory keep working.
+	tempDir := t.TempDir()
+	it, err := bucket.Download(t.Context(), &DownloadOptions{
+		Glob:    "y/**",
+		TempDir: tempDir,
+	})
+	require.NoError(t, err)
+	var contents []string
+	for {
+		next, err := it.Next(t.Context())
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		require.NoError(t, err)
+		for _, path := range next {
+			data, err := os.ReadFile(path)
+			require.NoError(t, err)
+			contents = append(contents, string(data))
+		}
+	}
+	require.Equal(t, []string{"ok", "ok"}, contents)
+
+	// Close removed the download directory it created.
+	require.NoError(t, it.Close())
+	entries, err := os.ReadDir(tempDir)
+	require.NoError(t, err)
+	require.Empty(t, entries)
 }

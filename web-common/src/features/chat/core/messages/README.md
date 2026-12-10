@@ -1,11 +1,11 @@
 # Message Blocks
 
-Transforms raw API messages (`V1Message`) into UI blocks (`Block`) for rendering chat conversations.
+Transforms raw API messages (`Message`) into UI blocks (`Block`) for rendering chat conversations.
 
 ## Conceptual Model
 
 ```
-V1Message (from API)          →  Block (for UI)
+Message (from API)            →  Block (for UI)
 ─────────────────────────────────────────────────────────
 router_agent                  →  TextBlock (main conversation)
 progress                      →  ThinkingBlock (grouped)
@@ -23,7 +23,7 @@ result                        →  (attached to parent call)
 Centralizes all routing logic:
 
 ```typescript
-function getBlockRoute(msg: V1Message): BlockRoute {
+function getBlockRoute(msg: Message): BlockRoute {
   // router_agent → "text" (main conversation)
   // progress → "thinking"
   // tool calls → consult registry (inline/block/hidden)

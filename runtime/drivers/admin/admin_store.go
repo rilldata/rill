@@ -85,11 +85,20 @@ func (h *Handle) GetAlertMetadata(ctx context.Context, alertName, ownerID string
 			OpenURL:        urls.OpenUrl,
 			EditURL:        urls.EditUrl,
 			UnsubscribeURL: urls.UnsubscribeUrl,
+			EmbedOwner:     urls.EmbedOwner,
 		}
 	}
 
+	resources := make([]*runtimev1.ResourceName, len(res.Resources))
+	for i, r := range res.Resources {
+		resources[i] = &runtimev1.ResourceName{Kind: r.Type, Name: r.Name}
+	}
+
 	meta := &drivers.AlertMetadata{
-		RecipientURLs: recipientURLs,
+		RecipientURLs:     recipientURLs,
+		QueryForUserID:    res.QueryForUserId,
+		RestrictResources: res.RestrictResources,
+		Resources:         resources,
 	}
 
 	if res.QueryForAttributes != nil {
@@ -227,4 +236,50 @@ func (h *Handle) DeleteConnectorOAuthToken(ctx context.Context, connector, confi
 		return err
 	}
 	return nil
+}
+
+// CreateAlertForUser implements drivers.AdminService.
+func (h *Handle) CreateAlertForUser(ctx context.Context, userID string, opts *adminv1.AlertOptions) (string, error) {
+	res, err := h.admin.CreateAlertForUser(ctx, &adminv1.CreateAlertForUserRequest{
+		ProjectId: h.config.ProjectID,
+		UserId:    userID,
+		Options:   opts,
+	})
+	if err != nil {
+		return "", err
+	}
+	return res.Name, nil
+}
+
+// DeleteAlertForUser implements drivers.AdminService.
+func (h *Handle) DeleteAlertForUser(ctx context.Context, userID, name string) error {
+	_, err := h.admin.DeleteAlertForUser(ctx, &adminv1.DeleteAlertForUserRequest{
+		ProjectId: h.config.ProjectID,
+		UserId:    userID,
+		Name:      name,
+	})
+	return err
+}
+
+// CreateReportForUser implements drivers.AdminService.
+func (h *Handle) CreateReportForUser(ctx context.Context, userID string, opts *adminv1.ReportOptions) (string, error) {
+	res, err := h.admin.CreateReportForUser(ctx, &adminv1.CreateReportForUserRequest{
+		ProjectId: h.config.ProjectID,
+		UserId:    userID,
+		Options:   opts,
+	})
+	if err != nil {
+		return "", err
+	}
+	return res.Name, nil
+}
+
+// DeleteReportForUser implements drivers.AdminService.
+func (h *Handle) DeleteReportForUser(ctx context.Context, userID, name string) error {
+	_, err := h.admin.DeleteReportForUser(ctx, &adminv1.DeleteReportForUserRequest{
+		ProjectId: h.config.ProjectID,
+		UserId:    userID,
+		Name:      name,
+	})
+	return err
 }

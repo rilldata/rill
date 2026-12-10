@@ -11,3 +11,10 @@ func SetClickUITimeout(t interface{ Cleanup(func()) }, d time.Duration) {
 	clickUITimeout = d
 	t.Cleanup(func() { clickUITimeout = prev })
 }
+
+// CheckSlackConfigured, ValidExplore and CheckNotificationTemplate expose the checks of the alert and report tools to the external test package.
+var (
+	CheckSlackConfigured      = checkSlackConfigured
+	ValidExplore              = validExplore
+	CheckNotificationTemplate = checkNotificationTemplate
+)

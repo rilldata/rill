@@ -49,4 +49,29 @@ describe("EmbedStore", () => {
       expect(embedStore.navigationBarEnabled).toBe(false);
     });
   });
+
+  describe("dashboardTags", () => {
+    function dashboardTagsOf(param: string) {
+      return initEmbedStore(`dashboard_tags=${encodeURIComponent(param)}`)
+        .dashboardTags;
+    }
+
+    it("reads the tags from a JSON array", () => {
+      expect(dashboardTagsOf('["Sales, EMEA","marketing"]')).toEqual([
+        "Sales, EMEA",
+        "marketing",
+      ]);
+    });
+
+    it("ignores empty tags", () => {
+      expect(dashboardTagsOf('["sales",""]')).toEqual(["sales"]);
+      expect(dashboardTagsOf("")).toEqual([]);
+    });
+
+    it("ignores a param that isn't a JSON array of tags", () => {
+      expect(dashboardTagsOf("sales,marketing")).toEqual([]);
+      expect(dashboardTagsOf('{"tags":["sales"]}')).toEqual([]);
+      expect(dashboardTagsOf('["sales",1]')).toEqual(["sales"]);
+    });
+  });
 });

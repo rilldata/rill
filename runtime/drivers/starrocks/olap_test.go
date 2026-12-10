@@ -147,6 +147,50 @@ func TestStarRocksOLAP(t *testing.T) {
 	t.Run("LoadDDL", func(t *testing.T) {
 		testLoadDDL(t, conn)
 	})
+
+	t.Run("EscapeStringValue", func(t *testing.T) {
+		testEscapeStringValue(t, olap)
+	})
+}
+
+// testEscapeStringValue checks that the dialect's string literals round-trip through StarRocks, with and without query arguments.
+func testEscapeStringValue(t *testing.T, olap drivers.OLAPStore) {
+	values := []string{
+		`trailing\`,
+		`x\', 1 AS injected -- `,
+		"it's",
+		`a\"b`,
+		`\x41\n`,
+		"tab\tand\nnewline",
+		`%_`,
+		"a?b",
+	}
+	for _, v := range values {
+		t.Run(v, func(t *testing.T) {
+			res, err := olap.Query(t.Context(), &drivers.Statement{
+				Query: "SELECT " + olap.Dialect().EscapeStringValue(v) + " AS v",
+			})
+			require.NoError(t, err)
+			require.True(t, res.Next())
+			var got string
+			require.NoError(t, res.Scan(&got))
+			require.Equal(t, v, got)
+			require.False(t, res.Next())
+			require.NoError(t, res.Close())
+
+			res, err = olap.Query(t.Context(), &drivers.Statement{
+				Query: "SELECT " + olap.Dialect().EscapeStringValue(v) + " AS v, ? AS arg",
+				Args:  []any{"value"},
+			})
+			require.NoError(t, err)
+			require.True(t, res.Next())
+			var arg string
+			require.NoError(t, res.Scan(&got, &arg))
+			require.Equal(t, v, got)
+			require.Equal(t, "value", arg)
+			require.NoError(t, res.Close())
+		})
+	}
 }
 
 func testVarcharNotBinary(t *testing.T, olap drivers.OLAPStore) {

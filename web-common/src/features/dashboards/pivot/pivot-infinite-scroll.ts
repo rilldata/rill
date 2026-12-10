@@ -5,8 +5,12 @@ import type {
 } from "@rilldata/web-common/features/dashboards/pivot/types";
 import { createInExpression } from "@rilldata/web-common/features/dashboards/stores/filter-utils";
 import {
+  getRowMeasureSlotAccessor,
+  hasMeasuresOnRows,
+} from "./pivot-row-levels";
+import {
   extractNumbers,
-  getTimeGrainFromDimension,
+  getTimeFilterSpanningValues,
   isTimeDimension,
   sortAcessors,
 } from "./pivot-utils";
@@ -24,6 +28,23 @@ function getColumnsPerPage(config: PivotDataStoreConfig) {
     : NUM_COLUMNS_PER_PAGE;
 }
 
+/**
+ * Whether the column pages hold value-slot columns: measures on rows under
+ * row dimensions, whose cells a cell query fetches for each page. The
+ * measure rows alone come from the totals-row query, whose single-slot totals
+ * row already has one key per column (see pivot-data-store.ts), and page as
+ * the measures on columns do.
+ */
+function pagesValueSlots(config: PivotDataStoreConfig): boolean {
+  return hasMeasuresOnRows(config) && config.rowDimensionNames.length > 0;
+}
+
+/**
+ * The leaf columns of the totals row, in column order. The totals row has a
+ * cell per measure under each column value; with measures on rows those
+ * measures share one column per value slot (see pivot-row-levels.ts), so the
+ * page counts those columns rather than the cells.
+ */
 function getSortedColumnKeys(
   config: PivotDataStoreConfig,
   totalsRow: PivotDataRow,
@@ -31,24 +52,122 @@ function getSortedColumnKeys(
   const { measureNames, rowDimensionNames } = config;
 
   const allColumnKeys = totalsRow ? Object.keys(totalsRow) : [];
-  const colHeaderKeys = allColumnKeys.filter(
+  let colHeaderKeys = allColumnKeys.filter(
     (key) => !(measureNames.includes(key) || rowDimensionNames[0] === key),
   );
+  if (pagesValueSlots(config)) {
+    colHeaderKeys = [
+      ...new Set(
+        colHeaderKeys.map((key) => getRowMeasureSlotAccessor(config, key)),
+      ),
+    ];
+  }
   return sortAcessors(colHeaderKeys);
+}
+
+/**
+ * Parse a column accessor such as `c0v3_c1v0m2` into the index of each
+ * column dimension and of its value.
+ */
+function getColumnValueIndices(accessor: string) {
+  // Strip the measure string from the accessor
+  const [accessorWithoutMeasure] = accessor.split("m");
+  return accessorWithoutMeasure.split("_").map((part) => extractNumbers(part));
+}
+
+/**
+ * The column pages of a pivot with measures on rows: its value-slot columns
+ * (see getSortedColumnKeys) in column order, at most a page's worth each.
+ * A page's cell query narrows every column dimension to the range of values
+ * its columns hold (see getColumnFiltersForPage), so it also returns the
+ * combinations inside those ranges that the page leaves out, as days a
+ * country has no data for. A page ends before those ranges cover more than
+ * NUM_COLUMNS_PER_PAGE combinations, which keeps the cell query's rows (row
+ * values times combinations) within its limit. Every page holds a column.
+ */
+function getRowMeasureColumnPages(
+  config: PivotDataStoreConfig,
+  totalsRow: PivotDataRow,
+): string[][] {
+  // The page lookups of the table and of every expanded sub-table share the
+  // totals row, so its pages are computed once per layout
+  const layoutKey = [
+    getColumnsPerPage(config),
+    config.rowDimensionNames[0],
+    ...config.measureNames,
+  ].join("|");
+  const cached = columnPagesCache.get(totalsRow)?.get(layoutKey);
+  if (cached) return cached;
+  const pages = computeRowMeasureColumnPages(config, totalsRow);
+  const byLayout = columnPagesCache.get(totalsRow) ?? new Map();
+  byLayout.set(layoutKey, pages);
+  columnPagesCache.set(totalsRow, byLayout);
+  return pages;
+}
+
+const columnPagesCache = new WeakMap<PivotDataRow, Map<string, string[][]>>();
+
+function computeRowMeasureColumnPages(
+  config: PivotDataStoreConfig,
+  totalsRow: PivotDataRow,
+): string[][] {
+  const keys = getSortedColumnKeys(config, totalsRow);
+  const combinations = [
+    ...new Set(keys.map((key) => key.slice(0, key.lastIndexOf("m")))),
+  ].map((prefix) => getColumnValueIndices(`${prefix}m`));
+
+  const pages: string[][] = [];
+  let page: string[] = [];
+  let ranges: Array<[number, number]> = [];
+  for (const key of keys) {
+    const widened = [...ranges];
+    getColumnValueIndices(key).forEach(({ c, v }) => {
+      const [min, max] = widened[c] ?? [v, v];
+      widened[c] = [Math.min(min, v), Math.max(max, v)];
+    });
+    const covered = combinations.filter((combination) =>
+      combination.every(({ c, v }) => v >= widened[c][0] && v <= widened[c][1]),
+    ).length;
+    if (
+      page.length &&
+      (page.length >= getColumnsPerPage(config) ||
+        covered > NUM_COLUMNS_PER_PAGE)
+    ) {
+      pages.push(page);
+      page = [];
+      ranges = getColumnValueIndices(key).map(({ v }) => [v, v]);
+    } else {
+      ranges = widened;
+    }
+    page.push(key);
+  }
+  if (page.length) pages.push(page);
+  return pages;
 }
 
 /**
  * Slice column axes data based on page
  * number. This is used for column definition in pivot table.
+ * Also counts the leaf columns the sliced axes render,
+ * out of the leaf columns the totals row has.
  */
 export function sliceColumnAxesDataForDef(
   config: PivotDataStoreConfig,
   colDimensionAxes: Record<string, string[]> = {},
   totalsRow: PivotDataRow,
-) {
+): {
+  axes: Record<string, string[]>;
+  shownColumns: number;
+  totalColumns: number;
+  // With measures on rows, the value-slot columns the pages so far hold,
+  // which are the columns the table renders
+  columnKeys?: string[];
+} {
   const { colDimensionNames } = config;
   const colDimensionPageNumber = config.pivot.columnPage;
-  if (!colDimensionNames.length) return colDimensionAxes;
+  if (!colDimensionNames.length) {
+    return { axes: colDimensionAxes, shownColumns: 0, totalColumns: 0 };
+  }
 
   const totalColumnsToBeDisplayed =
     getColumnsPerPage(config) * colDimensionPageNumber;
@@ -57,16 +176,15 @@ export function sliceColumnAxesDataForDef(
 
   const sortedColumnKeys = getSortedColumnKeys(config, totalsRow);
 
-  const columnKeysForPage = sortedColumnKeys.slice(
-    0,
-    totalColumnsToBeDisplayed,
-  );
+  const rowMeasurePages = pagesValueSlots(config)
+    ? getRowMeasureColumnPages(config, totalsRow)
+    : undefined;
+  const columnKeysForPage =
+    rowMeasurePages?.slice(0, colDimensionPageNumber).flat() ??
+    sortedColumnKeys.slice(0, totalColumnsToBeDisplayed);
 
   columnKeysForPage.forEach((accessor) => {
-    // Strip the measure string from the accessor
-    const [accessorWithoutMeasure] = accessor.split("m");
-    accessorWithoutMeasure.split("_").forEach((part) => {
-      const { c, v } = extractNumbers(part);
+    getColumnValueIndices(accessor).forEach(({ c, v }) => {
       const columnDimensionName = colDimensionNames[c];
       maxIndexVisible[columnDimensionName] = Math.max(
         maxIndexVisible[columnDimensionName] || 0,
@@ -86,7 +204,28 @@ export function sliceColumnAxesDataForDef(
     }
   });
 
-  return slicedAxesData;
+  if (rowMeasurePages) {
+    return {
+      axes: slicedAxesData,
+      shownColumns: columnKeysForPage.length,
+      totalColumns: sortedColumnKeys.length,
+      columnKeys: columnKeysForPage,
+    };
+  }
+
+  // The column definition renders every combination of the sliced values
+  // that the totals row has, which can be a few more than the page holds.
+  const shownColumns = sortedColumnKeys.filter((accessor) =>
+    getColumnValueIndices(accessor).every(
+      ({ c, v }) => v < (slicedAxesData[colDimensionNames[c]]?.length ?? 0),
+    ),
+  ).length;
+
+  return {
+    axes: slicedAxesData,
+    shownColumns,
+    totalColumns: sortedColumnKeys.length,
+  };
 }
 
 /**
@@ -108,21 +247,20 @@ export function getColumnFiltersForPage(
   const pageStartIndex =
     totalColumnsToBeDisplayed * (colDimensionPageNumber - 1);
 
-  const sortedColumnKeys = getSortedColumnKeys(config, totalsRow);
-
-  const columnKeysForPage = sortedColumnKeys.slice(
-    pageStartIndex,
-    pageStartIndex + totalColumnsToBeDisplayed,
-  );
+  const columnKeysForPage = pagesValueSlots(config)
+    ? (getRowMeasureColumnPages(config, totalsRow)[
+        colDimensionPageNumber - 1
+      ] ?? [])
+    : getSortedColumnKeys(config, totalsRow).slice(
+        pageStartIndex,
+        pageStartIndex + totalColumnsToBeDisplayed,
+      );
 
   const minIndexVisible: Record<string, number> = {};
   const maxIndexVisible: Record<string, number> = {};
 
   columnKeysForPage.forEach((accessor) => {
-    // Strip the measure string from the accessor
-    const [accessorWithoutMeasure] = accessor.split("m");
-    accessorWithoutMeasure.split("_").forEach((part) => {
-      const { c, v } = extractNumbers(part);
+    getColumnValueIndices(accessor).forEach(({ c, v }) => {
       const dimension = colDimensionNames[c];
       maxIndexVisible[dimension] = Math.max(
         maxIndexVisible[dimension] || 0,
@@ -148,13 +286,9 @@ export function getColumnFiltersForPage(
   const filters = colDimensionNames
     .filter((dimension) => {
       if (isTimeDimension(dimension, config.time.timeDimension)) {
-        const dates = slicedAxesData[dimension].map((d) =>
-          new Date(d).getTime(),
+        timeFilters.push(
+          getTimeFilterSpanningValues(dimension, slicedAxesData[dimension]),
         );
-        const timeStart = new Date(Math.min(...dates)).toISOString();
-        const timeEnd = new Date(Math.max(...dates)).toISOString();
-        const interval = getTimeGrainFromDimension(dimension);
-        timeFilters.push({ timeStart, timeEnd, interval });
         return false;
       }
       return true;

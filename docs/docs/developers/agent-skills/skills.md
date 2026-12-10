@@ -33,6 +33,7 @@ The remaining skills activate on demand based on what you ask the agent to do:
 | `rill-explore` | Detailed instructions and examples for developing explore dashboard resources. |
 | `rill-canvas` | Detailed instructions and examples for developing canvas dashboard resources and their components. |
 | `rill-theme` | Detailed instructions and examples for developing theme resources. |
+| `rill-notification-template` | Detailed instructions and examples for developing notification templates, which brand the emails of reports and alerts. |
 | `rill-rillyaml` | Detailed instructions and examples for developing the `rill.yaml` project file. |
 
 Each resource skill embeds the complete YAML schema for its resource type, generated from the same source as the [project file reference](/reference/project-files). This lets your agent write valid configuration without guessing at property names.
@@ -53,6 +54,7 @@ Each resource skill embeds the complete YAML schema for its resource type, gener
     ├── rill-explore/SKILL.md
     ├── rill-canvas/SKILL.md
     ├── rill-theme/SKILL.md
+    ├── rill-notification-template/SKILL.md
     └── rill-rillyaml/SKILL.md
 .mcp.json
 ```
@@ -73,6 +75,7 @@ Each resource skill embeds the complete YAML schema for its resource type, gener
         ├── explore.mdc
         ├── canvas.mdc
         ├── theme.mdc
+        ├── notification_template.mdc
         └── rillyaml.mdc
 ```
 

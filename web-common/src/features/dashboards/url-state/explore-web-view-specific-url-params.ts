@@ -38,6 +38,8 @@ export const ExploreWebViewSpecificURLParams: Record<
     ExploreStateURLParams.PivotRowLimit,
     ExploreStateURLParams.PivotShowTotalsColumn,
     ExploreStateURLParams.PivotShowTotalsRow,
+    ExploreStateURLParams.PivotTotalsRowPosition,
+    ExploreStateURLParams.PivotTimeColumnOrder,
     ExploreStateURLParams.PivotFormatting,
     ExploreStateURLParams.SortBy,
     ExploreStateURLParams.SortDirection,

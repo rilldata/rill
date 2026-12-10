@@ -90,6 +90,11 @@ func (b *baseWriter) BytesWritten() int {
 	return b.bytes
 }
 
+// Unwrap returns the wrapped http.ResponseWriter, so an http.ResponseController can reach it to set deadlines.
+func (b *baseWriter) Unwrap() http.ResponseWriter {
+	return b.ResponseWriter
+}
+
 // flushWriter is a HTTP writer that additionally satisfies http.Flusher.
 type flushWriter struct {
 	baseWriter

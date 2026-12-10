@@ -3,7 +3,9 @@
   import { Chip } from "@rilldata/web-common/components/chip";
   import { mapExprToMeasureFilter } from "@rilldata/web-common/features/dashboards/filters/measure-filters/measure-filter-entry";
   import MeasureFilterBody from "@rilldata/web-common/features/dashboards/filters/measure-filters/MeasureFilterBody.svelte";
+  import { getComparisonOption } from "@rilldata/web-common/lib/time/comparisons";
   import { TIME_COMPARISON } from "@rilldata/web-common/lib/time/config";
+  import { TimeComparisonOption } from "@rilldata/web-common/lib/time/types";
   import type {
     V1Expression,
     V1TimeRange,
@@ -19,9 +21,18 @@
 
   $: measureFilters = filters?.cond?.exprs?.map(mapExprToMeasureFilter) ?? [];
 
-  $: comparisonLabel =
-    TIME_COMPARISON[comparisonTimeRange?.isoOffset]?.label?.toLowerCase() ??
-    "previous period";
+  $: comparisonLabel = getAlertComparisonLabel(comparisonTimeRange);
+
+  // An expression with an offset no comparison option has, such as "MTD as of latest/D offset -7D", is shown as saved;
+  // alerts saved without an expression and without a known offset compare with the previous period.
+  function getAlertComparisonLabel(range: V1TimeRange | undefined) {
+    const option = range && getComparisonOption(range);
+    if (option) return TIME_COMPARISON[option].label.toLowerCase();
+    return (
+      range?.expression ||
+      TIME_COMPARISON[TimeComparisonOption.CONTIGUOUS].label.toLowerCase()
+    );
+  }
 </script>
 
 <div

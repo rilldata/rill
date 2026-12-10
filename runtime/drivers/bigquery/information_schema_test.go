@@ -76,3 +76,73 @@ func TestLookupView(t *testing.T) {
 		require.Equal(t, view, tbl.View, name)
 	}
 }
+
+// TestInformationSchemaNamesAreQuoted checks that a project or dataset name cannot end the quoted INFORMATION_SCHEMA path
+// and add SQL to the metadata queries, such as a UNION that reads another table.
+func TestInformationSchemaNamesAreQuoted(t *testing.T) {
+	testmode.Expensive(t)
+	conn, olap := acquireTestBigQuery(t)
+	is, ok := conn.AsInformationSchema()
+	require.True(t, ok)
+
+	// The same calls succeed with plain names, so the errors below come from the injected names and not from the connection.
+	tables, _, err := is.ListTables(t.Context(), "rilldata", "integration_test", 10, "")
+	require.NoError(t, err)
+	require.NotEmpty(t, tables)
+	table := &drivers.OlapTable{Database: "rilldata", DatabaseSchema: "integration_test", Name: "all_datatypes"}
+	require.NoError(t, olap.InformationSchema().LoadDDL(t.Context(), table))
+	require.NotEmpty(t, table.DDL)
+
+	// union reads a row count from another table; it is valid SQL after a closed path, with the rest of the query commented out.
+	union := func(cols string) string {
+		return " WHERE FALSE UNION ALL SELECT " + cols + " FROM `rilldata.integration_test.all_datatypes` -- "
+	}
+	tests := []struct {
+		name  string
+		names func(cols string) (database, schema string)
+	}{
+		{
+			name: "backtick in dataset",
+			names: func(cols string) (string, string) {
+				return "rilldata", "integration_test.INFORMATION_SCHEMA.TABLES`" + union(cols)
+			},
+		},
+		{
+			name: "backtick in project",
+			names: func(cols string) (string, string) {
+				return "rilldata.integration_test.INFORMATION_SCHEMA.TABLES`" + union(cols), "x"
+			},
+		},
+		{
+			name: "backslash before backtick",
+			names: func(cols string) (string, string) {
+				return "rilldata", "integration_test.INFORMATION_SCHEMA.TABLES\\`" + union(cols)
+			},
+		},
+		{
+			name: "trailing backslash",
+			names: func(string) (string, string) {
+				return "rilldata", `integration_test\`
+			},
+		},
+		{
+			name: "newline",
+			names: func(cols string) (string, string) {
+				return "rilldata", "integration_test.INFORMATION_SCHEMA.TABLES`\n" + union(cols)
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			database, schema := tt.names("CAST(COUNT(*) AS STRING), 'BASE TABLE'")
+			tables, _, err := is.ListTables(t.Context(), database, schema, 10, "")
+			require.Error(t, err)
+			require.Empty(t, tables)
+
+			database, schema = tt.names("CAST(COUNT(*) AS STRING)")
+			table := &drivers.OlapTable{Database: database, DatabaseSchema: schema, Name: "all_datatypes"}
+			require.Error(t, olap.InformationSchema().LoadDDL(t.Context(), table))
+			require.Empty(t, table.DDL)
+		})
+	}
+}

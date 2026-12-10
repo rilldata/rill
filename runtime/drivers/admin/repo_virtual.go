@@ -8,12 +8,15 @@ import (
 	"time"
 
 	adminv1 "github.com/rilldata/rill/proto/gen/rill/admin/v1"
+	"github.com/rilldata/rill/runtime/drivers"
+	"github.com/rilldata/rill/runtime/pkg/fileutil"
+	"github.com/rilldata/rill/runtime/pkg/observability"
+	"go.uber.org/zap"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
 
 const (
-	virtualDir       = "__virtual__"
 	virtualRetryN    = 3
 	virtualRetryWait = 2 * time.Second
 	virtualPageSize  = 100
@@ -50,7 +53,19 @@ func (r *virtualRepo) sync(ctx context.Context) error {
 	return err
 }
 
+// syncInner writes the virtual files that changed since the last sync to tmpDir/__virtual__.
+// Paths derive from editor-controlled resource names, so they're untrusted: invalid ones are skipped, and files are accessed through an os.Root.
 func (r *virtualRepo) syncInner(ctx context.Context) error {
+	err := os.MkdirAll(r.tmpDir, os.ModePerm)
+	if err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(r.tmpDir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+
 	i := 0
 	for i = 0; i < virtualMaxPages; i++ { // Just a failsafe to avoid infinite loops
 		res, err := r.h.admin.PullVirtualRepo(ctx, &adminv1.PullVirtualRepoRequest{
@@ -63,24 +78,30 @@ func (r *virtualRepo) syncInner(ctx context.Context) error {
 		}
 
 		for _, vf := range res.Files {
-			path := filepath.Join(r.tmpDir, virtualDir, vf.Path)
+			// Don't let one bad path block the other virtual files.
+			p, err := fileutil.NormalizeRepoPath(vf.Path)
+			if err != nil || p == "/" {
+				r.h.logger.Warn("skipping virtual file with invalid path", zap.String("path", vf.Path), observability.ZapCtx(ctx))
+				continue
+			}
+			path := filepath.Join(drivers.VirtualFilesDir, rootRelPath(p))
 
 			if vf.Deleted {
-				err = os.Remove(path)
+				err = root.Remove(path)
 				if err != nil && !os.IsNotExist(err) {
-					return fmt.Errorf("failed to remove virtual file %q: %w", path, err)
+					return fmt.Errorf("failed to remove virtual file %q: %w", vf.Path, err)
 				}
 				continue
 			}
 
-			err = os.MkdirAll(filepath.Dir(path), os.ModePerm)
+			err = root.MkdirAll(filepath.Dir(path), os.ModePerm)
 			if err != nil {
-				return fmt.Errorf("could not create directory for virtual file %q: %w", path, err)
+				return fmt.Errorf("could not create directory for virtual file %q: %w", vf.Path, err)
 			}
 
-			err = os.WriteFile(path, vf.Data, os.ModePerm)
+			err = root.WriteFile(path, vf.Data, os.ModePerm)
 			if err != nil {
-				return fmt.Errorf("failed to write virtual file %q: %w", path, err)
+				return fmt.Errorf("failed to write virtual file %q: %w", vf.Path, err)
 			}
 		}
 

@@ -1,4 +1,4 @@
-import { type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import {
   execAsync,
   spawnAndMatch,
@@ -18,8 +18,13 @@ export async function cliLogin(page: Page) {
   // Manually navigate to the verification URL
   await page.goto(verificationUrl);
 
-  // Click the confirm button
-  await page.getByRole("button", { name: /confirm/i }).click();
+  // Confirm enables only after a pointer move once the page has been shown for a moment (see createDeliberateActionGate).
+  const confirm = page.getByRole("button", { name: /confirm/i });
+  await expect(async () => {
+    await page.mouse.move(Math.random() * 100, Math.random() * 100);
+    await expect(confirm).toBeEnabled({ timeout: 200 });
+  }).toPass();
+  await confirm.click();
 
   // Wait for the process to complete
   await new Promise((resolve, reject) => {

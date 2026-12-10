@@ -42,6 +42,9 @@ type Instance struct {
 	AIConnector string
 	// ProjectAIConnector is an override of AIConnector that may be set in rill.yaml.
 	ProjectAIConnector string
+	// EmailConnector is the SMTP connector that sends report and alert emails, set with `email_connector` in rill.yaml.
+	// If empty, emails are sent with the runtime's own sender.
+	EmailConnector string `db:"email_connector"`
 	// Driver name for catalog
 	CatalogConnector string
 	// CreatedOn is when the instance was created

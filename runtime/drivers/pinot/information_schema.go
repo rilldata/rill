@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"regexp"
 	"sort"
 	"strconv"
@@ -128,7 +129,7 @@ func (c *connection) ListTables(ctx context.Context, database, databaseSchema st
 }
 
 func (c *connection) Lookup(ctx context.Context, database, databaseSchema, name string) (*drivers.OlapTable, error) {
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.schemaURL+"/tables/"+name+"/schema", http.NoBody)
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.schemaURL+"/tables/"+url.PathEscape(name)+"/schema", http.NoBody)
 	for k, v := range c.headers {
 		req.Header.Set(k, v)
 	}
@@ -311,7 +312,7 @@ func (c *connection) LoadPhysicalSize(ctx context.Context, tables []*drivers.Ola
 	for _, table := range tables {
 		table := table
 		wg.Go(func() error {
-			req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.schemaURL+"/debug/tables/"+table.Name+"?type=OFFLINE", http.NoBody)
+			req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.schemaURL+"/debug/tables/"+url.PathEscape(table.Name)+"?type=OFFLINE", http.NoBody)
 			for k, v := range c.headers {
 				req.Header.Set(k, v)
 			}

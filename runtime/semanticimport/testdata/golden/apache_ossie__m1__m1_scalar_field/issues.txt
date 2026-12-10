@@ -1,0 +1,4 @@
+info kept MAPPED datasets[sales]: metrics view "sales" over samples.sales.orders
+info kept FIELD_INLINED datasets[sales].fields[amount]: the field has no dimension metadata and metrics use it, so it is inlined into their expressions instead of becoming a dimension
+info kept MAPPED datasets[sales].fields[amount_with_tax]: dimension "amount_with_tax" with expression (expression from ANSI_SQL)
+info kept MAPPED metrics[total_amount]: measure "total_amount" in metrics view "sales" (expression from ANSI_SQL)

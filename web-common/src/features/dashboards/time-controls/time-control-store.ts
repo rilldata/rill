@@ -1,19 +1,10 @@
-import {
-  getMetricsViewTimeRangeFromExploreQueryOptions,
-  useMetricsViewTimeRange,
-} from "@rilldata/web-common/features/dashboards/selectors";
+import { useMetricsViewTimeRange } from "@rilldata/web-common/features/dashboards/selectors";
 import type { StateManagers } from "@rilldata/web-common/features/dashboards/state-managers/state-managers";
-import {
-  useExploreState,
-  useStableExploreState,
-} from "@rilldata/web-common/features/dashboards/stores/dashboard-stores";
+import { useExploreState } from "@rilldata/web-common/features/dashboards/stores/dashboard-stores";
 import type { ExploreState } from "@rilldata/web-common/features/dashboards/stores/explore-state";
 import { getValidComparisonOption } from "@rilldata/web-common/features/dashboards/time-controls/time-range-store";
 import { getOrderedStartEnd } from "@rilldata/web-common/features/dashboards/time-series/utils";
-import {
-  getExploreValidSpecQueryOptions,
-  useExploreValidSpec,
-} from "@rilldata/web-common/features/explores/selectors";
+import { useExploreValidSpec } from "@rilldata/web-common/features/explores/selectors";
 import type { RuntimeClient } from "@rilldata/web-common/runtime-client/v2";
 import { queryClient } from "@rilldata/web-common/lib/svelte-query/globalQueryClient";
 import {
@@ -24,6 +15,7 @@ import { DEFAULT_TIME_RANGES } from "@rilldata/web-common/lib/time/config";
 import { getValidatedTimeGrain } from "@rilldata/web-common/lib/time/grains";
 import {
   allowedGrainsForInterval,
+  getAvailableTimeGrains,
   V1TimeGrainToDateTimeUnit,
 } from "@rilldata/web-common/lib/time/new-grains";
 import {
@@ -31,6 +23,7 @@ import {
   getAdjustedFetchTime,
 } from "@rilldata/web-common/lib/time/ranges";
 import { isoDurationToFullTimeRange } from "@rilldata/web-common/lib/time/ranges/iso-ranges";
+import { clampDateToTimestampBounds } from "@rilldata/web-common/lib/time/timestamp-bounds";
 import {
   type DashboardTimeControls,
   type ScrubRange,
@@ -48,7 +41,7 @@ import {
   type V1TimeRange,
   type V1TimeRangeSummary,
 } from "@rilldata/web-common/runtime-client";
-import { createQuery, type QueryObserverResult } from "@tanstack/svelte-query";
+import type { QueryObserverResult } from "@tanstack/svelte-query";
 import type { Readable } from "svelte/store";
 import { derived } from "svelte/store";
 import { memoizeMetricsStore } from "../state-managers/memoize-metrics-store";
@@ -96,6 +89,8 @@ export type TimeControlState = {
 
   // Computed properties from all time range query
   minTimeGrain?: V1TimeGrain;
+  // The grains the metrics view offers, see getAvailableTimeGrains
+  availableTimeGrains?: V1TimeGrain[];
   allTimeRange?: TimeRange;
   defaultTimeRange?: TimeRange;
   timeDimension?: string;
@@ -184,6 +179,7 @@ export function getTimeControlState(
   const minTimeGrain =
     (metricsViewSpec.smallestTimeGrain as V1TimeGrain) ||
     V1TimeGrain.TIME_GRAIN_UNSPECIFIED;
+  const availableTimeGrains = getAvailableTimeGrains(metricsViewSpec);
 
   const defaultTimeRange = isoDurationToFullTimeRange(
     exploreSpec.defaultPreset?.timeRange,
@@ -209,6 +205,7 @@ export function getTimeControlState(
     defaultTimeRange,
     minTimeGrain,
     !!adaptiveTimeGrain,
+    availableTimeGrains,
   );
   if (!timeRangeState) {
     return undefined;
@@ -226,6 +223,7 @@ export function getTimeControlState(
 
   return {
     minTimeGrain,
+    availableTimeGrains,
     allTimeRange,
     defaultTimeRange,
     timeDimension,
@@ -269,42 +267,6 @@ export function createTimeControlStoreFromName(
   );
 }
 
-export function createStableTimeControlStoreFromName(
-  client: RuntimeClient,
-  exploreNameStore: Readable<string>,
-) {
-  const validSpecQuery = createQuery(
-    getExploreValidSpecQueryOptions(client, exploreNameStore),
-    queryClient,
-  );
-  const metricsViewTimeRangeQuery = createQuery(
-    getMetricsViewTimeRangeFromExploreQueryOptions(client, exploreNameStore),
-    queryClient,
-  );
-  const exploreStore = useStableExploreState(exploreNameStore);
-
-  return derived(
-    [validSpecQuery, metricsViewTimeRangeQuery, exploreStore],
-    ([validSpecResp, timeRangeSummaryResp, dashboardStore]) => {
-      // Without an access to isPending, the query is never fired.
-      // TODO: find a better way to handle this.
-      if (timeRangeSummaryResp.isPending)
-        return timeControlStateSelector([
-          validSpecResp.data?.metricsViewSpec,
-          validSpecResp.data?.exploreSpec,
-          timeRangeSummaryResp,
-          dashboardStore,
-        ]);
-      return timeControlStateSelector([
-        validSpecResp.data?.metricsViewSpec,
-        validSpecResp.data?.exploreSpec,
-        timeRangeSummaryResp,
-        dashboardStore,
-      ]);
-    },
-  );
-}
-
 /**
  * Memoized version of the store. Currently, memoized by metrics view name.
  */
@@ -325,6 +287,7 @@ export function calculateTimeRangePartial(
   defaultTimeRange: DashboardTimeControls,
   minTimeGrain: V1TimeGrain,
   adaptiveTimeGrain = false,
+  availableTimeGrains?: V1TimeGrain[],
 ): TimeRangeState | undefined {
   if (!currentSelectedTimeRange) return undefined;
 
@@ -360,14 +323,30 @@ export function calculateTimeRangePartial(
 
   const interval = maybeInterval?.isValid ? maybeInterval : undefined;
 
-  const aggregationOptions = allowedGrainsForInterval(interval, minTimeGrain);
-
-  const validatedGrain = getValidatedTimeGrain(
+  const aggregationOptions = allowedGrainsForInterval(
     interval,
     minTimeGrain,
-    adaptiveTimeGrain ? undefined : currentSelectedTimeRange?.interval,
-    parsed,
+    availableTimeGrains,
   );
+
+  const requestedGrain = adaptiveTimeGrain
+    ? undefined
+    : currentSelectedTimeRange?.interval;
+  // A range in Rill time syntax ("30D", "7D as of latest/D+1D") isn't resolved here and comes
+  // back empty. Checked against an empty interval, any grain falls back to the smallest, so a
+  // link's fixed grain is kept until the range resolves and the grain is checked against it.
+  const unresolved =
+    !!parsed && !!interval && interval.toDuration().toMillis() === 0;
+  const validatedGrain =
+    unresolved && requestedGrain
+      ? requestedGrain
+      : getValidatedTimeGrain(
+          interval,
+          minTimeGrain,
+          requestedGrain,
+          parsed,
+          availableTimeGrains,
+        );
   if (selectedTimeRange && validatedGrain) {
     selectedTimeRange.interval = validatedGrain;
   }
@@ -386,8 +365,8 @@ export function calculateTimeRangePartial(
       lastDefinedScrubRange.start,
       lastDefinedScrubRange.end,
     );
-    timeStart = start;
-    timeEnd = end;
+    timeStart = clampDateToTimestampBounds(start);
+    timeEnd = clampDateToTimestampBounds(end);
   }
 
   return {
@@ -463,6 +442,14 @@ export function calculateComparisonTimeRangePartial(
     comparisonTimeEnd = comparisonRange.end;
   }
 
+  // A custom comparison range, or one shifted along with a scrub, can reach past the bounds of a protobuf timestamp.
+  if (comparisonTimeStart) {
+    comparisonTimeStart = clampDateToTimestampBounds(comparisonTimeStart);
+  }
+  if (comparisonTimeEnd) {
+    comparisonTimeEnd = clampDateToTimestampBounds(comparisonTimeEnd);
+  }
+
   return {
     showTimeComparison: showTimeComparison,
     selectedComparisonTimeRange:
@@ -530,6 +517,11 @@ export function getTimeRange(
       end: defaultTimeRange.end,
     };
   }
+
+  // Presets resolved locally against the dataset bounds can reach past the range of a protobuf timestamp
+  // when the data has placeholder dates such as 0001-01-01. Clamp before anything is derived from the range.
+  timeRange.start = clampDateToTimestampBounds(timeRange.start);
+  timeRange.end = clampDateToTimestampBounds(timeRange.end);
 
   return timeRange;
 }

@@ -11,7 +11,10 @@ import {
 } from "@rilldata/web-common/features/chat/core/context/inline-context.ts";
 import { MessageType } from "@rilldata/web-common/features/chat/core/types.ts";
 import type { PickerItem } from "@rilldata/web-common/features/chat/core/context/picker/picker-tree.ts";
-import { getLatestConversationQueryOptions } from "@rilldata/web-common/features/chat/core/utils.ts";
+import {
+  getLatestConversationQueryOptions,
+  getToolCallInput,
+} from "@rilldata/web-common/features/chat/core/utils.ts";
 
 /**
  * Creates a store that contains a 2-level list of options for each valid metrics view.
@@ -99,9 +102,9 @@ function getLastUsedMetricsViewNameStore(client: RuntimeClient) {
 
     for (const message of latestConversation.data.messages) {
       if (message.type === MessageType.CALL) continue;
-      const content = message.content?.[0];
-      if (content?.toolCall?.input?.metrics_view) {
-        return content.toolCall.input.metrics_view as string;
+      const metricsView = getToolCallInput(message)?.metrics_view;
+      if (metricsView) {
+        return metricsView as string;
       }
     }
 

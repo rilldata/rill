@@ -35,6 +35,7 @@ Work with Rill projects from the command line.
 * [rill project](project/project.md)	 - Manage projects
 * [rill public-url](public-url/public-url.md)	 - Manage public URLs
 * [rill query](query.md)	 - Query data in a project
+* [rill semantic](semantic/semantic.md)	 - Import and export semantic models in other formats (preview)
 * [rill service](service/service.md)	 - Manage service accounts
 * [rill start](start.md)	 - Build project and start web app
 * [rill token](token/token.md)	 - Manage personal access tokens

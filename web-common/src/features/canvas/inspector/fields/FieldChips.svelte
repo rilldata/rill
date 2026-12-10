@@ -16,6 +16,9 @@
     | undefined = undefined;
   export let lowerIsBetterMap: Record<string, boolean> = {};
   export let columnSettings: ColumnSettings | undefined = undefined;
+  // See ChipDragList: set when the chips are the fields viewers pick from.
+  export let shownAtStart: string[] | undefined = undefined;
+  export let onToggleShown: ((item: string) => void) | undefined = undefined;
 </script>
 
 {#if items?.length > 0}
@@ -30,6 +33,8 @@
         {setMeasureFormatting}
         {lowerIsBetterMap}
         {columnSettings}
+        {shownAtStart}
+        {onToggleShown}
       />
     {/if}
   </div>

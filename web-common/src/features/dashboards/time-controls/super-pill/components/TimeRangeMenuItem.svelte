@@ -5,12 +5,16 @@
   export let rillTime: RillTime;
   export let timeString: string | undefined;
   export let onClick: (range: string) => void;
+  // Sends the whole range, zone included, rather than the interval alone (see TimeRangePicker's
+  // `choices`, whose options are whole ranges).
+  export let exact = false;
 
   $: label = rillTime.getLabel();
   // If there is as of baked into the range then use it.
-  $: range = rillTime.asOfLabel
-    ? rillTime.toString()
-    : rillTime.interval.toString();
+  $: range =
+    exact || rillTime.asOfLabel
+      ? rillTime.toString()
+      : rillTime.interval.toString();
 
   $: selected = !!timeString?.startsWith(range);
 </script>
