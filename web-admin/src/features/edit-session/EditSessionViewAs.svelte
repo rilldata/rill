@@ -4,8 +4,21 @@
     useDashboardPolicyCheck,
     useRillYamlPolicyCheck,
   } from "@rilldata/web-common/features/dashboards/granular-access-policies/useSecurityPolicyCheck.ts";
-  import { useRuntimeClient } from "@rilldata/web-common/runtime-client/v2";
-  import { useCanvas } from "@rilldata/web-common/features/canvas/selector.ts";
+  import {
+    RuntimeClient,
+    useRuntimeClient,
+  } from "@rilldata/web-common/runtime-client/v2";
+  import { getQueryServiceResolveCanvasQueryKey } from "@rilldata/web-common/runtime-client/v2/gen/query-service";
+  import {
+    getRuntimeServiceGetExploreQueryKey,
+    getRuntimeServiceGetFileQueryKey,
+  } from "@rilldata/web-common/runtime-client/v2/gen/runtime-service";
+  import { useMockUsers } from "@rilldata/web-common/features/dashboards/granular-access-policies/useMockUsers.ts";
+  import type { QueryKey } from "@tanstack/svelte-query";
+  import {
+    getResolveCanvasRequest,
+    useCanvas,
+  } from "@rilldata/web-common/features/canvas/selector.ts";
   import ViewAsButton from "@rilldata/web-common/features/dashboards/granular-access-policies/ViewAsButton.svelte";
   import { page } from "$app/state";
   import { createUpdateEditSessionDevJWT } from "@rilldata/web-admin/features/edit-session/updateEditSessionDevJWT.ts";
@@ -13,6 +26,7 @@
   import { beforeNavigate } from "$app/navigation";
   import { queryClient } from "@rilldata/web-common/lib/svelte-query/globalQueryClient";
   import { get } from "svelte/store";
+  import { onDestroy, untrack } from "svelte";
 
   let {
     deploymentId,
@@ -23,6 +37,30 @@
   } = $props();
 
   const runtimeClient = useRuntimeClient();
+
+  // View As swaps the runtime client's JWT for the mock user's, who cannot read files and may not have access to the dashboard.
+  // The checks below would then hide View As or empty its menu while it is active, so they run as the user.
+  const userRuntimeClient = new RuntimeClient({
+    host: runtimeClient.host,
+    instanceId: runtimeClient.instanceId,
+    jwt: untrack(() => editSessionJwt),
+    authContext: "user",
+  });
+  $effect(() => {
+    userRuntimeClient.updateJwt(editSessionJwt, "user");
+  });
+  onDestroy(() => userRuntimeClient.dispose());
+
+  // Keeps the user's responses apart from the mock user's in the cache,
+  // while invalidations, which match on the key prefix, still refetch them
+  function asUserQueryKey(queryKey: QueryKey): QueryKey {
+    return [...queryKey, "user"];
+  }
+  function userFileQueryKey(path: string): QueryKey {
+    return asUserQueryKey(
+      getRuntimeServiceGetFileQueryKey(runtimeClient.instanceId, { path }),
+    );
+  }
 
   let onExplorePreview = $derived(
     !!page.route.id?.startsWith(
@@ -38,7 +76,14 @@
 
   // If explore, check explore yaml or its metrics view has security rules
   let exploreQuery = $derived(
-    useExplore(runtimeClient, dashboardName, { enabled: onExplorePreview }),
+    useExplore(userRuntimeClient, dashboardName, {
+      enabled: onExplorePreview,
+      queryKey: asUserQueryKey(
+        getRuntimeServiceGetExploreQueryKey(runtimeClient.instanceId, {
+          name: dashboardName,
+        }),
+      ),
+    }),
   );
   let exploreFilePath = $derived(
     $exploreQuery.data?.explore?.meta?.filePaths?.[0] ?? "",
@@ -47,19 +92,39 @@
     $exploreQuery.data?.metricsView?.meta?.filePaths?.[0] ?? "",
   );
   let explorePolicyCheck = $derived(
-    useDashboardPolicyCheck(runtimeClient, exploreFilePath),
+    useDashboardPolicyCheck(
+      userRuntimeClient,
+      exploreFilePath,
+      userFileQueryKey(exploreFilePath),
+    ),
   );
   let metricsPolicyCheck = $derived(
-    useDashboardPolicyCheck(runtimeClient, metricsViewFilePath),
+    useDashboardPolicyCheck(
+      userRuntimeClient,
+      metricsViewFilePath,
+      userFileQueryKey(metricsViewFilePath),
+    ),
   );
 
   // Else if canvas, check canvas yaml or its metrics views have security rules
   let canvasQuery = $derived(
-    useCanvas(runtimeClient, dashboardName, { enabled: onCanvasPreview }),
+    useCanvas(userRuntimeClient, dashboardName, {
+      enabled: onCanvasPreview,
+      queryKey: asUserQueryKey(
+        getQueryServiceResolveCanvasQueryKey(
+          runtimeClient.instanceId,
+          getResolveCanvasRequest(dashboardName, false),
+        ),
+      ),
+    }),
   );
   let canvasFilePath = $derived($canvasQuery.data?.filePath ?? "");
   let canvasPolicyCheck = $derived(
-    useDashboardPolicyCheck(runtimeClient, canvasFilePath),
+    useDashboardPolicyCheck(
+      userRuntimeClient,
+      canvasFilePath,
+      userFileQueryKey(canvasFilePath),
+    ),
   );
   // Check if any metrics view referenced by this canvas has security rules
   let referencedMetricsViewsHavePolicy = $derived(
@@ -69,7 +134,12 @@
   );
 
   // Check rill yaml for direct policy
-  let rillYamlPolicyCheck = $derived(useRillYamlPolicyCheck(runtimeClient));
+  let rillYamlPolicyCheck = $derived(
+    useRillYamlPolicyCheck(userRuntimeClient, userFileQueryKey("rill.yaml")),
+  );
+  let mockUsersQuery = $derived(
+    useMockUsers(userRuntimeClient, userFileQueryKey("rill.yaml")),
+  );
 
   let hasSecurityPolicy = $derived(
     $explorePolicyCheck.data ||
@@ -100,5 +170,5 @@
 </script>
 
 {#if showViewAs}
-  <ViewAsButton {devJWTUpdater} />
+  <ViewAsButton {devJWTUpdater} {mockUsersQuery} />
 {/if}

@@ -9,7 +9,9 @@
   import Spacer from "../../../components/icons/Spacer.svelte";
   import { useRuntimeClient } from "@rilldata/web-common/runtime-client/v2";
   import { selectedMockUserStore } from "./stores";
-  import { useMockUsers } from "./useMockUsers";
+  import { useMockUsers, type MockUser } from "./useMockUsers";
+  import type { CreateQueryResult } from "@tanstack/svelte-query";
+  import type { ConnectError } from "@connectrpc/connect";
   import * as DropdownMenu from "@rilldata/web-common/components/dropdown-menu";
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
   import { getFileHref } from "@rilldata/web-common/layout/navigation/editor-routing";
@@ -17,8 +19,11 @@
 
   let {
     devJWTUpdater = updateDevJWT,
+    mockUsersQuery,
   }: {
     devJWTUpdater?: typeof updateDevJWT;
+    // For callers whose client loses access to rill.yaml while viewing as a mock user
+    mockUsersQuery?: CreateQueryResult<MockUser[], ConnectError>;
   } = $props();
 
   let viewAsMenuOpen = $state(false);
@@ -26,7 +31,7 @@
 
   const client = useRuntimeClient();
 
-  let mockUsers = $derived(useMockUsers(client));
+  let mockUsers = $derived(mockUsersQuery ?? useMockUsers(client));
 </script>
 
 <DropdownMenu.Root bind:open>
