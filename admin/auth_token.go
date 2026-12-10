@@ -635,6 +635,13 @@ func (s *Service) ValidateAuthTokenUncached(ctx context.Context, token string) (
 
 		s.Used.MagicAuthToken(mat.ID)
 
+		// Credentials derived from the session must not outlive it.
+		if mat.ExpiresOn == nil || sess.ExpiresOn.Before(*mat.ExpiresOn) {
+			cp := *mat
+			cp.ExpiresOn = &sess.ExpiresOn
+			mat = &cp
+		}
+
 		return &magicAuthToken{model: mat, token: parsed}, nil
 	default:
 		return nil, fmt.Errorf("unknown auth token type %q", parsed.Type)

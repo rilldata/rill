@@ -99,10 +99,16 @@ func (s *Service) Provision(ctx context.Context, opts *ProvisionOptions) (*datab
 			MaxResources:  maxResources,
 		})
 		if errors.Is(err, database.ErrNotFound) {
-			// Resources are only released when the deployment is torn down, so connectors that were renamed or removed still count.
-			return nil, fmt.Errorf("%w: a deployment can have at most %d provisioned resources, including ones for managed connectors that were renamed or removed; contact support to release unused ones", ErrResourceLimitExceeded, maxResourcesPerDeployment)
-		}
-		if err != nil {
+			// The limit was reached, possibly by a concurrent insert of this same resource.
+			pr, err = s.DB.FindProvisionerResourceByTypeAndName(ctx, opts.DeploymentID, string(opts.Type), opts.Name)
+			if errors.Is(err, database.ErrNotFound) {
+				// Resources are only released when the deployment is torn down, so connectors that were renamed or removed still count.
+				return nil, fmt.Errorf("%w: a deployment can have at most %d provisioned resources, including ones for managed connectors that were renamed or removed; contact support to release unused ones", ErrResourceLimitExceeded, maxResourcesPerDeployment)
+			}
+			if err != nil {
+				return nil, err
+			}
+		} else if err != nil {
 			if !errors.Is(err, database.ErrNotUnique) {
 				return nil, err
 			}

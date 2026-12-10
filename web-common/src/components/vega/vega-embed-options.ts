@@ -58,11 +58,12 @@ export function createBaseEmbedOptions({
   hasComparison,
   themeBoundaryClass,
 }: CreateBaseEmbedOptionsParams): EmbedOptions {
-  const assetsBaseURL = client
-    ? `${client.host}/v1/instances/${client.instanceId}/assets/`
-    : undefined;
+  // vega-embed only infers the tooltip's base URL from loader options, not from a loader instance.
   const tooltipOptions: TooltipOptions = {
     theme: themeMode,
+    baseURL: client
+      ? `${client.host}/v1/instances/${client.instanceId}/assets/`
+      : undefined,
     ...(hasComparison || colorMapping?.length
       ? { formatTooltip: getTooltipFormatter(colorMapping) }
       : {}),
@@ -72,11 +73,7 @@ export function createBaseEmbedOptions({
     config: config || getRillTheme(themeMode === "dark"),
     renderer,
     tooltip: themeBoundaryClass
-      ? createThemedTooltipHandler(
-          // vega-embed adds the loader's base URL itself only when it builds the handler.
-          { ...tooltipOptions, baseURL: assetsBaseURL },
-          themeBoundaryClass,
-        )
+      ? createThemedTooltipHandler(tooltipOptions, themeBoundaryClass)
       : tooltipOptions,
     actions: false,
     logLevel: 0, // only show errors
@@ -147,8 +144,9 @@ function isSameOrigin(url: string, host: string): boolean {
 // Chart colors come from authored specs (canvas YAML, AI-generated charts)
 // and are written into the tooltip's HTML, which vega-tooltip assigns to `innerHTML`.
 // Only accept characters a CSS color can contain (hex, names, and functions such as
-// `rgb()`, `oklch()` or `color-mix()`), so a color cannot close the attribute or add CSS declarations.
-const CSS_COLOR = /^[#\w\s(),.%/+-]+$/;
+// `rgb()`, `oklch()` or `color-mix()`), so a color cannot close the attribute or add CSS declarations,
+// and reject `url()`, which would load a resource from any host.
+const CSS_COLOR = /^(?![^]*url\()[#\w\s(),.%/+-]+$/i;
 
 export function getTooltipFormatter(colorMapping: ColorMapping) {
   const colorMap = new Map<string, string>();

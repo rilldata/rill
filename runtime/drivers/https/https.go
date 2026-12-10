@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -303,7 +304,14 @@ func (c *Connection) FilePaths(ctx context.Context, src map[string]any) ([]strin
 		req.Header.Set(k, v)
 	}
 
-	resp, err := c.client.Do(req)
+	client := c.client
+	if len(modelProp.Headers) > 0 {
+		// Go forwards custom headers on redirects, so credentialed downloads stay on their origin.
+		cl := *c.client
+		cl.CheckRedirect = safehttp.CheckSameOriginRedirect
+		client = &cl
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to fetch url %s:  %w", path, err)
 	}
@@ -326,6 +334,8 @@ func (c *Connection) FilePaths(ctx context.Context, src map[string]any) ([]strin
 // copyToTempFile copies r to a new temporary file and returns its path.
 // It fails, and removes the file, once more than limit bytes have been read.
 func copyToTempFile(r io.Reader, extension string, limit int64) (string, error) {
+	// Reads one byte past the limit to detect a larger file, so it must not overflow.
+	limit = min(limit, math.MaxInt64-1)
 	file, n, err := fileutil.CopyToTempFile(io.LimitReader(r, limit+1), "", extension)
 	if err != nil {
 		return "", err

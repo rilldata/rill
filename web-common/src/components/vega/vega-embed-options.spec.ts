@@ -32,6 +32,18 @@ describe("createBaseEmbedOptions tooltip", () => {
     expect(options.tooltip).toEqual({ theme: "light" });
   });
 
+  it("resolves tooltip images against the instance assets", () => {
+    const client = {
+      host: "https://runtime.example.com",
+      instanceId: "default",
+    } as unknown as RuntimeClient;
+    const options = createBaseEmbedOptions({ client, colorMapping: [] });
+    expect(options.tooltip).toEqual({
+      theme: "light",
+      baseURL: "https://runtime.example.com/v1/instances/default/assets/",
+    });
+  });
+
   it("adds the theme boundary class to the tooltip only while it is shown", () => {
     const options = createBaseEmbedOptions({
       colorMapping: [],
@@ -82,6 +94,8 @@ describe("getTooltipFormatter", () => {
     `red" onmouseover="alert(1)`,
     "red;background:url(https://example.com/leak)",
     "url(javascript:alert(1))",
+    "URL(//attacker.example/leak#id)",
+    "red\nurl(//attacker.example/leak#id)",
   ])("does not draw a swatch for the color %s", (color) => {
     const tooltip = renderTooltip(color);
     expect(tooltip.querySelector("img")).toBeNull();

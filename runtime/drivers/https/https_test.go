@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -92,6 +93,40 @@ func TestCopyToTempFileLimit(t *testing.T) {
 	info, err := os.Stat(file)
 	require.NoError(t, err)
 	require.EqualValues(t, 1<<20, info.Size())
+
+	// The largest limit doesn't overflow.
+	file, err = copyToTempFile(io.LimitReader(zeroReader{}, 1024), ".csv.gz.test", math.MaxInt64)
+	require.NoError(t, err)
+	defer os.Remove(file)
+	info, err = os.Stat(file)
+	require.NoError(t, err)
+	require.EqualValues(t, 1024, info.Size())
+}
+
+func TestFilePathsRedirectHeaders(t *testing.T) {
+	var leaked bool
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		leaked = leaked || r.Header.Get("X-API-Key") != ""
+		_, _ = w.Write([]byte("a\n"))
+	}))
+	defer other.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL+"/data.csv", http.StatusFound)
+	}))
+	defer srv.Close()
+
+	// The test servers listen on loopback.
+	fs := openFileStore(t, "true")
+
+	// A download without headers may follow a redirect to another origin.
+	_, release, err := fs.FilePaths(t.Context(), map[string]any{"path": srv.URL + "/data.csv"})
+	require.NoError(t, err)
+	release()
+
+	// A download with headers must not send them to another origin.
+	_, _, err = fs.FilePaths(t.Context(), map[string]any{"path": srv.URL + "/data.csv", "headers": map[string]any{"X-API-Key": "secret"}})
+	require.ErrorContains(t, err, "refusing to follow redirect to a different origin")
+	require.False(t, leaked)
 }
 
 type zeroReader struct{}
