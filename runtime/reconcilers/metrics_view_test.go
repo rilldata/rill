@@ -5,6 +5,7 @@ import (
 
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 	"github.com/rilldata/rill/runtime"
+	"github.com/rilldata/rill/runtime/drivers/duckdb"
 	"github.com/rilldata/rill/runtime/testruntime"
 	"github.com/stretchr/testify/require"
 )
@@ -283,7 +284,9 @@ measures: [revenue]
 	security, err := rt.ResolveSecurity(t.Context(), id, viewer, sales)
 	require.NoError(t, err)
 	require.True(t, security.CanAccess())
-	require.Contains(t, security.RowFilter(), "country = 'DK'")
+	rowFilter, err := security.RowFilter(duckdb.DialectDuckDB)
+	require.NoError(t, err)
+	require.Contains(t, rowFilter, "country = 'DK'")
 
 	// The metrics view that an explore on the child serves to the viewer has the overrides and the child's field rules.
 	res, access, err := rt.ApplySecurityPolicy(t.Context(), id, viewer, sales)
