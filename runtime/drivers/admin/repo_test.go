@@ -70,6 +70,9 @@ func TestRepoSymlinkContainment(t *testing.T) {
 	require.NoError(t, os.Symlink(secret, filepath.Join(repoDir, "leak.yaml")))
 	require.NoError(t, os.Symlink(outside, filepath.Join(repoDir, "linkdir")))
 	require.NoError(t, os.Symlink(filepath.Join(outside, "created.txt"), filepath.Join(repoDir, "dangling.yaml")))
+	outsideGitignore := filepath.Join(outside, "gitignore")
+	require.NoError(t, os.WriteFile(outsideGitignore, []byte("*.log\n"), 0o644))
+	require.NoError(t, os.Symlink(outsideGitignore, filepath.Join(repoDir, ".gitignore")))
 
 	_, err := r.Get(ctx, "/leak.yaml")
 	require.Error(t, err)
@@ -85,10 +88,16 @@ func TestRepoSymlinkContainment(t *testing.T) {
 	require.Error(t, r.Rename(ctx, "/linkdir/secret.txt", "/stolen.txt"))
 	require.Error(t, r.Rename(ctx, "/rill.yaml", "/linkdir/rill.yaml"))
 	require.Error(t, r.Delete(ctx, "/linkdir/secret.txt", false))
+	// Writing an env file adds it to .gitignore, which must not follow a link out of the repo either.
+	require.Error(t, r.Put(ctx, "/.dev.env", strings.NewReader("KEY=value\n")))
 
 	got, err := os.ReadFile(secret)
 	require.NoError(t, err)
 	require.Equal(t, "top secret", string(got))
+	got, err = os.ReadFile(outsideGitignore)
+	require.NoError(t, err)
+	require.Equal(t, "*.log\n", string(got))
+	require.NoFileExists(t, filepath.Join(repoDir, ".dev.env"))
 	require.NoFileExists(t, filepath.Join(outside, "new.yaml"))
 	require.NoFileExists(t, filepath.Join(outside, "created.txt"))
 	require.NoFileExists(t, filepath.Join(outside, "rill.yaml"))

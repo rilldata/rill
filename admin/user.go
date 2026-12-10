@@ -72,14 +72,15 @@ func (s *Service) InsertProjectMemberUser(ctx context.Context, orgID, projectID,
 // DeleteOrganizationMemberUser deletes a user as a member of an organization.
 // It transactionally also removes the user from all user groups in the org and all projects in the org.
 // It may be called with or without holding an existing transaction.
-func (s *Service) DeleteOrganizationMemberUser(ctx context.Context, orgID, userID string) error {
+// If currentRoleID is not empty, it only removes the user while their org role is currentRoleID (see database.DB.DeleteOrganizationMemberUser).
+func (s *Service) DeleteOrganizationMemberUser(ctx context.Context, orgID, userID, currentRoleID string) error {
 	ctx, tx, err := s.DB.NewTx(ctx, true)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	err = s.DB.DeleteOrganizationMemberUser(ctx, orgID, userID)
+	err = s.DB.DeleteOrganizationMemberUser(ctx, orgID, userID, currentRoleID)
 	if err != nil {
 		return err
 	}
@@ -99,16 +100,17 @@ func (s *Service) DeleteOrganizationMemberUser(ctx context.Context, orgID, userI
 	return tx.Commit()
 }
 
-// UpdateOrganizationMemberUserRole updates the role of a user in an organization.
+// UpdateOrganizationMemberUserRole updates the role of a user in an organization from currentRoleID to roleID.
 // It transactionally also updates the user's membership of relevant managed usergroups in the org.
-func (s *Service) UpdateOrganizationMemberUserRole(ctx context.Context, orgID, userID, roleID string) error {
+// It returns database.ErrNotFound if the user's role is no longer currentRoleID.
+func (s *Service) UpdateOrganizationMemberUserRole(ctx context.Context, orgID, userID, currentRoleID, roleID string) error {
 	ctx, tx, err := s.DB.NewTx(ctx, true)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	err = s.DB.UpdateOrganizationMemberUserRole(ctx, orgID, userID, roleID)
+	err = s.DB.UpdateOrganizationMemberUserRole(ctx, orgID, userID, currentRoleID, roleID)
 	if err != nil {
 		return err
 	}
@@ -224,7 +226,7 @@ func (s *Service) CreateOrUpdateUser(ctx context.Context, email, name, photoURL 
 
 		// NOTE: This cascades to deleting all project invites in the org.
 		// That's alright because we already loaded the project invites to apply, but we must not reference them in the database after this.
-		err = s.DB.DeleteOrganizationInvite(ctx, invite.ID)
+		err = s.DB.DeleteOrganizationInvite(ctx, invite.ID, "", nil)
 		if err != nil {
 			return nil, err
 		}

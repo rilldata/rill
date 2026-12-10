@@ -46,6 +46,7 @@ func TestPostgres(t *testing.T) {
 	t.Run("TestProjectsWithPagination", func(t *testing.T) { testProjectsWithPagination(t, db) })
 	t.Run("TestProjectsForUsersWithPagination", func(t *testing.T) { testProjectsForUserWithPagination(t, db) })
 	t.Run("TestMembersWithPagination", func(t *testing.T) { testOrgsMembersPagination(t, db) })
+	t.Run("TestAdminStatusThroughUsergroups", func(t *testing.T) { testAdminStatusThroughUsergroups(t, db) })
 	t.Run("TestUpsertProjectVariable", func(t *testing.T) { testUpsertProjectVariable(t, db) })
 	t.Run("TestConnectorOAuth", func(t *testing.T) { testConnectorOAuth(t, db) })
 	t.Run("TestSlack", func(t *testing.T) { testSlack(t, db) })
@@ -670,6 +671,152 @@ func testOrgsMembersPagination(t *testing.T, db database.DB) {
 
 	//cleanup
 	require.NoError(t, db.DeleteOrganization(ctx, "alpha"))
+}
+
+func testAdminStatusThroughUsergroups(t *testing.T, db database.DB) {
+	ctx := context.Background()
+
+	orgAdmin, err := db.FindOrganizationRole(ctx, database.OrganizationRoleNameAdmin)
+	require.NoError(t, err)
+	orgViewer, err := db.FindOrganizationRole(ctx, database.OrganizationRoleNameViewer)
+	require.NoError(t, err)
+	projAdmin, err := db.FindProjectRole(ctx, database.ProjectRoleNameAdmin)
+	require.NoError(t, err)
+	projViewer, err := db.FindProjectRole(ctx, database.ProjectRoleNameViewer)
+	require.NoError(t, err)
+
+	// Create an org with a direct admin, a viewer and two projects.
+	org, err := db.InsertOrganization(ctx, &database.InsertOrganizationOptions{Name: "test-admin-status-org"})
+	require.NoError(t, err)
+	adminUser, err := db.InsertUser(ctx, &database.InsertUserOptions{Email: "admin-status-admin@rilldata.com"})
+	require.NoError(t, err)
+	viewerUser, err := db.InsertUser(ctx, &database.InsertUserOptions{Email: "admin-status-viewer@rilldata.com"})
+	require.NoError(t, err)
+	_, err = db.InsertOrganizationMemberUser(ctx, org.ID, adminUser.ID, orgAdmin.ID, nil, false)
+	require.NoError(t, err)
+	_, err = db.InsertOrganizationMemberUser(ctx, org.ID, viewerUser.ID, orgViewer.ID, nil, false)
+	require.NoError(t, err)
+	proj1, err := db.InsertProject(ctx, &database.InsertProjectOptions{OrganizationID: org.ID, Name: "proj1"})
+	require.NoError(t, err)
+	proj2, err := db.InsertProject(ctx, &database.InsertProjectOptions{OrganizationID: org.ID, Name: "proj2"})
+	require.NoError(t, err)
+
+	// Another org's admin usergroup must not affect the results.
+	otherOrg, err := db.InsertOrganization(ctx, &database.InsertOrganizationOptions{Name: "test-admin-status-other-org"})
+	require.NoError(t, err)
+	otherGroup, err := db.InsertUsergroup(ctx, &database.InsertUsergroupOptions{OrgID: otherOrg.ID, Name: "admins"})
+	require.NoError(t, err)
+	require.NoError(t, db.InsertOrganizationMemberUsergroup(ctx, otherGroup.ID, otherOrg.ID, orgAdmin.ID))
+	require.NoError(t, db.InsertUsergroupMemberUser(ctx, otherGroup.ID, viewerUser.ID))
+
+	// Create a usergroup that initially has no roles, and add the viewer and a pending invite to it.
+	group, err := db.InsertUsergroup(ctx, &database.InsertUsergroupOptions{OrgID: org.ID, Name: "admins"})
+	require.NoError(t, err)
+	require.NoError(t, db.InsertUsergroupMemberUser(ctx, group.ID, viewerUser.ID))
+	require.NoError(t, db.InsertOrganizationInvite(ctx, &database.InsertOrganizationInviteOptions{
+		Email:        "admin-status-invitee@rilldata.com",
+		OrgID:        org.ID,
+		RoleID:       orgViewer.ID,
+		UsergroupIDs: []string{otherGroup.ID, group.ID},
+	}))
+	groupInvite, err := db.FindOrganizationInvite(ctx, org.ID, "admin-status-invitee@rilldata.com")
+	require.NoError(t, err)
+	require.NoError(t, db.InsertOrganizationInvite(ctx, &database.InsertOrganizationInviteOptions{
+		Email:  "admin-status-admin-invitee@rilldata.com",
+		OrgID:  org.ID,
+		RoleID: orgAdmin.ID,
+	}))
+	adminInvite, err := db.FindOrganizationInvite(ctx, org.ID, "admin-status-admin-invitee@rilldata.com")
+	require.NoError(t, err)
+
+	requireStatus := func(userID string, wantAdmin, wantLastAdmin bool) {
+		t.Helper()
+		isAdmin, isLastAdmin, err := db.FindOrganizationMemberUserAdminStatus(ctx, org.ID, userID)
+		require.NoError(t, err)
+		require.Equal(t, wantAdmin, isAdmin, "isAdmin")
+		require.Equal(t, wantLastAdmin, isLastAdmin, "isLastAdmin")
+	}
+	requireInviteAdmin := func(inviteID string, want bool) {
+		t.Helper()
+		isAdmin, err := db.FindOrganizationInviteAdminStatus(ctx, inviteID)
+		require.NoError(t, err)
+		require.Equal(t, want, isAdmin)
+	}
+
+	// Without roles on the usergroup, only the directly assigned roles count.
+	requireStatus(adminUser.ID, true, true)
+	requireStatus(viewerUser.ID, false, false)
+	requireInviteAdmin(adminInvite.ID, true)
+	requireInviteAdmin(groupInvite.ID, false)
+	projectIDs, err := db.FindProjectIDsForAdminUsergroup(ctx, group.ID)
+	require.NoError(t, err)
+	require.Empty(t, projectIDs)
+
+	// A non-admin role on the usergroup does not make its members admins.
+	require.NoError(t, db.InsertOrganizationMemberUsergroup(ctx, group.ID, org.ID, orgViewer.ID))
+	requireStatus(viewerUser.ID, false, false)
+	requireInviteAdmin(groupInvite.ID, false)
+
+	// An admin role on the usergroup makes its members and pending invitees admins.
+	// It does not count for the last admin check, which only considers directly assigned admin roles.
+	require.NoError(t, db.UpdateOrganizationMemberUsergroup(ctx, group.ID, org.ID, orgViewer.ID, orgAdmin.ID))
+	requireStatus(viewerUser.ID, true, false)
+	requireStatus(adminUser.ID, true, true)
+	requireInviteAdmin(groupInvite.ID, true)
+
+	// Only projects where the usergroup has an admin role are returned.
+	require.NoError(t, db.InsertProjectMemberUsergroup(ctx, group.ID, proj1.ID, projViewer.ID, false, nil))
+	require.NoError(t, db.InsertProjectMemberUsergroup(ctx, group.ID, proj2.ID, projAdmin.ID, false, nil))
+	projectIDs, err = db.FindProjectIDsForAdminUsergroup(ctx, group.ID)
+	require.NoError(t, err)
+	require.Equal(t, []string{proj2.ID}, projectIDs)
+
+	// The usergroup's members and pending invitees are admins of those projects too.
+	projectIDs, err = db.FindProjectIDsForAdminOrganizationMemberUser(ctx, org.ID, viewerUser.ID)
+	require.NoError(t, err)
+	require.Equal(t, []string{proj2.ID}, projectIDs)
+	projectIDs, err = db.FindProjectIDsForAdminOrganizationInvite(ctx, groupInvite.ID)
+	require.NoError(t, err)
+	require.Equal(t, []string{proj2.ID}, projectIDs)
+	projectIDs, err = db.FindProjectIDsForAdminOrganizationInvite(ctx, adminInvite.ID)
+	require.NoError(t, err)
+	require.Empty(t, projectIDs)
+
+	// So are users with a direct admin role or a project invite with one, and the members of the managed usergroup for their org role.
+	require.NoError(t, db.InsertProjectMemberUser(ctx, proj1.ID, viewerUser.ID, projAdmin.ID, false, nil))
+	projectIDs, err = db.FindProjectIDsForAdminOrganizationMemberUser(ctx, org.ID, viewerUser.ID)
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{proj1.ID, proj2.ID}, projectIDs)
+	require.NoError(t, db.InsertProjectInvite(ctx, &database.InsertProjectInviteOptions{
+		Email:       "admin-status-admin-invitee@rilldata.com",
+		OrgInviteID: adminInvite.ID,
+		ProjectID:   proj1.ID,
+		RoleID:      projAdmin.ID,
+	}))
+	require.NoError(t, db.InsertManagedUsergroups(ctx, org.ID))
+	members, err := db.FindUsergroupByName(ctx, org.Name, database.UsergroupNameAutogroupMembers)
+	require.NoError(t, err)
+	require.NoError(t, db.InsertProjectMemberUsergroup(ctx, members.ID, proj2.ID, projAdmin.ID, false, nil))
+	projectIDs, err = db.FindProjectIDsForAdminOrganizationInvite(ctx, adminInvite.ID)
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{proj1.ID, proj2.ID}, projectIDs)
+
+	// A user who is not a member of the org is not found.
+	outsider, err := db.InsertUser(ctx, &database.InsertUserOptions{Email: "admin-status-outsider@rilldata.com"})
+	require.NoError(t, err)
+	_, _, err = db.FindOrganizationMemberUserAdminStatus(ctx, org.ID, outsider.ID)
+	require.ErrorIs(t, err, database.ErrNotFound)
+	_, err = db.FindOrganizationInviteAdminStatus(ctx, uuid.NewString())
+	require.ErrorIs(t, err, database.ErrNotFound)
+
+	// Cleanup
+	require.NoError(t, db.DeleteProject(ctx, proj1.ID))
+	require.NoError(t, db.DeleteProject(ctx, proj2.ID))
+	require.NoError(t, db.DeleteOrganization(ctx, org.Name))
+	require.NoError(t, db.DeleteOrganization(ctx, otherOrg.Name))
+	for _, u := range []*database.User{adminUser, viewerUser, outsider} {
+		require.NoError(t, db.DeleteUser(ctx, u.ID))
+	}
 }
 
 func testConnectorOAuth(t *testing.T, db database.DB) {
@@ -1541,7 +1688,7 @@ func testOrganizationInviteUsergroups(t *testing.T, db database.DB) {
 				require.Empty(t, inv.Usergroups)
 			}
 		}
-		require.NoError(t, db.DeleteOrganizationInvite(ctx, invite.ID))
+		require.NoError(t, db.DeleteOrganizationInvite(ctx, invite.ID, "", nil))
 	})
 
 	t.Run("FindUsergroupMemberUsers includes pending invitees", func(t *testing.T) {
@@ -1574,7 +1721,7 @@ func testOrganizationInviteUsergroups(t *testing.T, db database.DB) {
 	})
 
 	t.Run("DeleteUsergroup scrubs pending invites", func(t *testing.T) {
-		require.NoError(t, db.DeleteUsergroup(ctx, g2.ID))
+		require.NoError(t, db.DeleteUsergroup(ctx, g2.ID, nil))
 
 		invite, err := db.FindOrganizationInvite(ctx, org.ID, email)
 		require.NoError(t, err)
@@ -1660,7 +1807,7 @@ func testAttributeValidation(t *testing.T, db database.DB) {
 					}
 				} else {
 					require.NoError(t, err)
-					require.NoError(t, db.DeleteOrganizationMemberUser(ctx, org.ID, user2.ID))
+					require.NoError(t, db.DeleteOrganizationMemberUser(ctx, org.ID, user2.ID, ""))
 				}
 			})
 		}

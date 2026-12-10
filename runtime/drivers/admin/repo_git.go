@@ -246,7 +246,7 @@ func (r *gitRepo) commitToDefaultBranch(ctx context.Context, message string, for
 
 	r.h.logger.Info("commitToDefaultBranch", observability.ZapCtx(ctx))
 
-	_, err := gitutil.CommitAll(ctx, r.repoDir, r.subpath, message, gitutil.Signature{Name: "Rill", Email: "noreply@rilldata.com"})
+	_, err := r.commitAll(ctx, message)
 	if err != nil {
 		if !errors.Is(err, gitutil.ErrEmptyCommit) {
 			return fmt.Errorf("failed to commit changes to edit branch: %w", err)
@@ -294,6 +294,57 @@ func (r *gitRepo) commitToDefaultBranch(ctx context.Context, message string, for
 	return nil
 }
 
+// commitAll commits all changes in the project like gitutil.CommitAll, except changes to env files, which hold secrets such as connector credentials.
+// The repo adds env files to .gitignore when they are written (see repo.gitignoreDotEnv),
+// but git still commits changes to an env file that it already tracks, and the entry can be lost to another write of .gitignore.
+// So every env file that the commit would stage is added to .gitignore here, and removed from the index if it is tracked, which keeps the file on disk.
+// Tracked env files without changes are left alone.
+func (r *gitRepo) commitAll(ctx context.Context, message string) (string, error) {
+	// List what `git add --all` would stage: tracked files with changes, and untracked files that are not ignored.
+	args := []string{"ls-files", "-z", "--modified", "--others", "--exclude-standard"}
+	if r.subpath != "" {
+		args = append(args, "--", r.subpath)
+	}
+	out, err := gitutil.Run(ctx, r.repoDir, args...)
+	if err != nil {
+		return "", err
+	}
+
+	var envFiles []string
+	for p := range strings.SplitSeq(out, "\x00") {
+		if isDotEnvFile(p) {
+			envFiles = append(envFiles, p)
+		}
+	}
+	if len(envFiles) > 0 {
+		root, err := os.OpenRoot(r.root())
+		if err != nil {
+			return "", err
+		}
+		defer root.Close()
+
+		untrack := []string{"rm", "--cached", "--force", "--quiet", "--ignore-unmatch", "--"}
+		for _, p := range envFiles {
+			// The paths are relative to the repository, and the entries in .gitignore to the project.
+			rel, err := filepath.Rel(filepath.FromSlash(r.subpath), filepath.FromSlash(p))
+			if err != nil {
+				return "", err
+			}
+			_, err = gitutil.EnsureGitignoreHasInRoot(root, filepath.ToSlash(rel))
+			if err != nil {
+				return "", fmt.Errorf("failed to add %q to .gitignore: %w", p, err)
+			}
+			untrack = append(untrack, ":(literal,top)"+p)
+		}
+		_, err = gitutil.Run(ctx, r.repoDir, untrack...)
+		if err != nil {
+			return "", fmt.Errorf("failed to stop tracking env files: %w", err)
+		}
+	}
+
+	return gitutil.CommitAll(ctx, r.repoDir, r.subpath, message, gitutil.Signature{Name: "Rill", Email: "noreply@rilldata.com"})
+}
+
 // mergeToBranch commits changes to the repository and merges them into the specified branch.
 func (r *gitRepo) mergeToBranch(ctx context.Context, branch string, force bool) (resErr error) {
 	if !r.editable() {
@@ -301,7 +352,7 @@ func (r *gitRepo) mergeToBranch(ctx context.Context, branch string, force bool) 
 	}
 
 	r.h.logger.Info("mergeToBranch", zap.String("branch", branch), zap.Bool("force", force), observability.ZapCtx(ctx))
-	_, err := gitutil.CommitAll(ctx, r.repoDir, r.subpath, "Auto commit before merging to "+branch, gitutil.Signature{Name: "Rill", Email: "noreply@rilldata.com"})
+	_, err := r.commitAll(ctx, "Auto commit before merging to "+branch)
 	if err != nil && !errors.Is(err, gitutil.ErrEmptyCommit) {
 		return fmt.Errorf("failed to commit changes: %w", err)
 	}

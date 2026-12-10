@@ -104,6 +104,8 @@ func New(t TestingT, allowHostAccess bool) *runtime.Runtime {
 
 // InstanceOptions enables configuration of the instance options that are configurable in tests.
 type InstanceOptions struct {
+	// Environment is the instance's environment, such as "dev" or "prod". It defaults to "test".
+	Environment       string
 	Files             map[string]string
 	Variables         map[string]string
 	WatchRepo         bool
@@ -168,9 +170,14 @@ func NewInstanceWithOptions(t TestingT, opts InstanceOptions) (*runtime.Runtime,
 		}
 	}
 
+	environment := opts.Environment
+	if environment == "" {
+		environment = "test"
+	}
+
 	tmpDir := t.TempDir()
 	inst := &drivers.Instance{
-		Environment:      "test",
+		Environment:      environment,
 		OLAPConnector:    olapDriver,
 		RepoConnector:    "repo",
 		AIConnector:      aiConnector,

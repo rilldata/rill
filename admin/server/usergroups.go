@@ -276,9 +276,16 @@ func (s *Server) DeleteUsergroup(ctx context.Context, req *adminv1.DeleteUsergro
 		return nil, status.Error(codes.FailedPrecondition, "cannot edit managed user group")
 	}
 
-	err = s.admin.DB.DeleteUsergroup(ctx, usergroup.ID)
+	// Deleting the group revokes the roles it gives its members.
+	adminRoles, err := s.checkUsergroupAdminRoles(ctx, usergroup)
 	if err != nil {
 		return nil, err
+	}
+
+	// The group is only deleted if its admin roles are still the ones checked here.
+	err = s.admin.DB.DeleteUsergroup(ctx, usergroup.ID, adminRoles)
+	if err != nil {
+		return nil, roleUpdateError(err)
 	}
 
 	return &adminv1.DeleteUsergroupResponse{}, nil
@@ -309,8 +316,9 @@ func (s *Server) AddOrganizationMemberUsergroup(ctx context.Context, req *adminv
 	if err != nil {
 		return nil, err
 	}
-	if role.Admin && !claims.OrganizationPermissions(ctx, usergroup.OrgID).ManageOrgAdmins {
-		return nil, status.Error(codes.PermissionDenied, "as a non-admin you are not allowed to assign an admin role")
+	err = checkAdminRoleChange(claims.OrganizationPermissions(ctx, usergroup.OrgID).ManageOrgAdmins, false, role.Admin)
+	if err != nil {
+		return nil, err
 	}
 
 	err = s.admin.DB.InsertOrganizationMemberUsergroup(ctx, usergroup.ID, usergroup.OrgID, role.ID)
@@ -346,21 +354,18 @@ func (s *Server) SetOrganizationMemberUsergroupRole(ctx context.Context, req *ad
 	if err != nil {
 		return nil, err
 	}
-	if role.Admin && !claims.OrganizationPermissions(ctx, usergroup.OrgID).ManageOrgAdmins {
-		return nil, status.Error(codes.PermissionDenied, "as a non-admin you are not allowed to assign an admin role")
-	}
-
 	currentRole, err := s.admin.DB.FindOrganizationMemberUsergroupRole(ctx, usergroup.ID, usergroup.OrgID)
-	if err != nil && !errors.Is(err, database.ErrNotFound) {
-		return nil, err
-	}
-	if currentRole != nil && currentRole.Admin && !claims.OrganizationPermissions(ctx, usergroup.OrgID).ManageOrgAdmins {
-		return nil, status.Error(codes.PermissionDenied, "as a non-admin you are not allowed to remove an admin role")
-	}
-
-	err = s.admin.DB.UpdateOrganizationMemberUsergroup(ctx, usergroup.ID, usergroup.OrgID, role.ID)
 	if err != nil {
 		return nil, err
+	}
+	err = checkAdminRoleChange(claims.OrganizationPermissions(ctx, usergroup.OrgID).ManageOrgAdmins, currentRole.Admin, role.Admin)
+	if err != nil {
+		return nil, err
+	}
+
+	err = s.admin.DB.UpdateOrganizationMemberUsergroup(ctx, usergroup.ID, usergroup.OrgID, currentRole.ID, role.ID)
+	if err != nil {
+		return nil, roleUpdateError(err)
 	}
 
 	return &adminv1.SetOrganizationMemberUsergroupRoleResponse{}, nil
@@ -387,16 +392,18 @@ func (s *Server) RemoveOrganizationMemberUsergroup(ctx context.Context, req *adm
 	}
 
 	currentRole, err := s.admin.DB.FindOrganizationMemberUsergroupRole(ctx, usergroup.ID, usergroup.OrgID)
-	if err != nil && !errors.Is(err, database.ErrNotFound) {
-		return nil, err
-	}
-	if currentRole != nil && currentRole.Admin && !claims.OrganizationPermissions(ctx, usergroup.OrgID).ManageOrgAdmins {
-		return nil, status.Error(codes.PermissionDenied, "as a non-admin you are not allowed to remove an admin role")
-	}
-
-	err = s.admin.DB.DeleteOrganizationMemberUsergroup(ctx, usergroup.ID, usergroup.OrgID)
 	if err != nil {
 		return nil, err
+	}
+	err = checkAdminRoleChange(claims.OrganizationPermissions(ctx, usergroup.OrgID).ManageOrgAdmins, currentRole.Admin, false)
+	if err != nil {
+		return nil, err
+	}
+
+	// The role is only removed if it is still the role checked here.
+	err = s.admin.DB.DeleteOrganizationMemberUsergroup(ctx, usergroup.ID, usergroup.OrgID, currentRole.ID)
+	if err != nil {
+		return nil, roleUpdateError(err)
 	}
 
 	return &adminv1.RemoveOrganizationMemberUsergroupResponse{}, nil
@@ -430,8 +437,10 @@ func (s *Server) AddProjectMemberUsergroup(ctx context.Context, req *adminv1.Add
 	if err != nil {
 		return nil, err
 	}
-	if role.Admin && !claims.ProjectPermissions(ctx, proj.OrganizationID, proj.ID).ManageProjectAdmins {
-		return nil, status.Error(codes.PermissionDenied, "as a non-admin you are not allowed to assign an admin role")
+	canManageAdmins := claims.ProjectPermissions(ctx, proj.OrganizationID, proj.ID).ManageProjectAdmins
+	err = checkAdminRoleChange(canManageAdmins, false, role.Admin)
+	if err != nil {
+		return nil, err
 	}
 
 	usergroup, err := s.admin.DB.FindUsergroupByName(ctx, req.Org, req.Usergroup)
@@ -448,6 +457,15 @@ func (s *Server) AddProjectMemberUsergroup(ctx context.Context, req *adminv1.Add
 		if !errors.Is(err, database.ErrNotUnique) {
 			return nil, err
 		}
+		// The group is already a member, so this replaces its current role.
+		currentRole, err := s.admin.DB.FindProjectMemberUsergroupRole(ctx, usergroup.ID, proj.ID)
+		if err != nil {
+			return nil, err
+		}
+		err = checkAdminRoleChange(canManageAdmins, currentRole.Admin, role.Admin)
+		if err != nil {
+			return nil, err
+		}
 		if keepExistingRestrictions {
 			ug, err := s.admin.DB.FindProjectMemberUsergroup(ctx, usergroup.ID, proj.ID)
 			if err != nil {
@@ -456,8 +474,8 @@ func (s *Server) AddProjectMemberUsergroup(ctx context.Context, req *adminv1.Add
 			restrictResources = ug.RestrictResources
 			resources = ug.Resources
 		}
-		if err := s.admin.DB.UpdateProjectMemberUsergroup(ctx, usergroup.ID, proj.ID, role.ID, restrictResources, resources); err != nil {
-			return nil, err
+		if err := s.admin.DB.UpdateProjectMemberUsergroup(ctx, usergroup.ID, proj.ID, currentRole.ID, role.ID, restrictResources, resources); err != nil {
+			return nil, roleUpdateError(err)
 		}
 	}
 
@@ -496,21 +514,20 @@ func (s *Server) SetProjectMemberUsergroupRole(ctx context.Context, req *adminv1
 	}
 
 	// figure out role to assign
-	var role *database.ProjectRole
-	if req.Role == nil {
-		// keep existing
-		role, err = s.admin.DB.FindProjectMemberUsergroupRole(ctx, usergroup.ID, proj.ID)
-		if err != nil {
-			return nil, err
-		}
-	} else {
+	currentRole, err := s.admin.DB.FindProjectMemberUsergroupRole(ctx, usergroup.ID, proj.ID)
+	if err != nil {
+		return nil, err
+	}
+	role := currentRole // keep existing
+	if req.Role != nil {
 		role, err = s.admin.DB.FindProjectRole(ctx, *req.Role)
 		if err != nil {
 			return nil, err
 		}
-		if role.Admin && !claims.ProjectPermissions(ctx, proj.OrganizationID, proj.ID).ManageProjectAdmins {
-			return nil, status.Error(codes.PermissionDenied, "as a non-admin you are not allowed to remove an admin role")
-		}
+	}
+	err = checkAdminRoleChange(claims.ProjectPermissions(ctx, proj.OrganizationID, proj.ID).ManageProjectAdmins, currentRole.Admin, role.Admin)
+	if err != nil {
+		return nil, err
 	}
 
 	keepExistingRestrictions := req.RestrictResources == nil && len(req.Resources) == 0
@@ -519,24 +536,16 @@ func (s *Server) SetProjectMemberUsergroupRole(ctx context.Context, req *adminv1
 
 	if keepExistingRestrictions {
 		ug, err := s.admin.DB.FindProjectMemberUsergroup(ctx, usergroup.ID, proj.ID)
-		if err != nil && !errors.Is(err, database.ErrNotFound) {
+		if err != nil {
 			return nil, err
 		}
 		restrictResources = ug.RestrictResources
 		resources = ug.Resources
 	}
 
-	currentRole, err := s.admin.DB.FindProjectMemberUsergroupRole(ctx, usergroup.ID, proj.ID)
+	err = s.admin.DB.UpdateProjectMemberUsergroup(ctx, usergroup.ID, proj.ID, currentRole.ID, role.ID, restrictResources, resources)
 	if err != nil {
-		return nil, err
-	}
-	if currentRole.Admin && !claims.ProjectPermissions(ctx, proj.OrganizationID, proj.ID).ManageProjectAdmins {
-		return nil, status.Error(codes.PermissionDenied, "as a non-admin you are not allowed to remove an admin role")
-	}
-
-	err = s.admin.DB.UpdateProjectMemberUsergroup(ctx, usergroup.ID, proj.ID, role.ID, restrictResources, resources)
-	if err != nil {
-		return nil, err
+		return nil, roleUpdateError(err)
 	}
 
 	return &adminv1.SetProjectMemberUsergroupRoleResponse{}, nil
@@ -568,13 +577,15 @@ func (s *Server) RemoveProjectMemberUsergroup(ctx context.Context, req *adminv1.
 	if err != nil {
 		return nil, err
 	}
-	if currentRole.Admin && !claims.ProjectPermissions(ctx, proj.OrganizationID, proj.ID).ManageProjectAdmins {
-		return nil, status.Error(codes.PermissionDenied, "as a non-admin you are not allowed to remove an admin role")
-	}
-
-	err = s.admin.DB.DeleteProjectMemberUsergroup(ctx, usergroup.ID, proj.ID)
+	err = checkAdminRoleChange(claims.ProjectPermissions(ctx, proj.OrganizationID, proj.ID).ManageProjectAdmins, currentRole.Admin, false)
 	if err != nil {
 		return nil, err
+	}
+
+	// The role is only removed if it is still the role checked here.
+	err = s.admin.DB.DeleteProjectMemberUsergroup(ctx, usergroup.ID, proj.ID, currentRole.ID)
+	if err != nil {
+		return nil, roleUpdateError(err)
 	}
 
 	return &adminv1.RemoveProjectMemberUsergroupResponse{}, nil
@@ -661,19 +672,90 @@ func (s *Server) resolveUsergroupsForMembership(ctx context.Context, orgName str
 			return nil, status.Error(codes.FailedPrecondition, "cannot edit managed user group")
 		}
 
-		currentRole, err := s.admin.DB.FindOrganizationMemberUsergroupRole(ctx, group.ID, group.OrgID)
-		if err != nil && !errors.Is(err, database.ErrNotFound) {
-			return nil, err
+		// Changing the group's members grants or revokes the roles it gives them.
+		if !forceAccess {
+			_, err = s.checkUsergroupAdminRoles(ctx, group)
+			if err != nil {
+				return nil, err
+			}
 		}
-		if currentRole != nil && currentRole.Admin && !forceAccess && !claims.OrganizationPermissions(ctx, group.OrgID).ManageOrgAdmins {
-			return nil, status.Error(codes.PermissionDenied, "as a non-admin you are not allowed to edit a group that has an admin role")
-		}
-		// NOTE: In theory, the group could be admin on a project that the current user is not admin on.
-		// We don't check for that because it's complicated and not a big leak of permissions.
 
 		groups = append(groups, group)
 	}
 	return groups, nil
+}
+
+// checkUsergroupAdminRoles checks that the caller may manage admins in the org and in every project where the user group has an admin role.
+// It guards operations that change who the group's roles apply to (changing its members or deleting it),
+// since a caller who can't manage admins could otherwise use the group to grant or revoke an admin role.
+// It returns the admin roles it checked.
+func (s *Server) checkUsergroupAdminRoles(ctx context.Context, group *database.Usergroup) (*database.UsergroupAdminRoles, error) {
+	claims := auth.GetClaims(ctx)
+	res := &database.UsergroupAdminRoles{}
+
+	// Managed groups can't have an org role.
+	if !group.Managed {
+		orgRole, err := s.admin.DB.FindOrganizationMemberUsergroupRole(ctx, group.ID, group.OrgID)
+		if err != nil && !errors.Is(err, database.ErrNotFound) {
+			return nil, err
+		}
+		res.OrgAdmin = orgRole != nil && orgRole.Admin
+		if res.OrgAdmin && !claims.OrganizationPermissions(ctx, group.OrgID).ManageOrgAdmins {
+			return nil, status.Error(codes.PermissionDenied, "as a non-admin you are not allowed to edit a group that has an admin role")
+		}
+	}
+
+	projectIDs, err := s.admin.DB.FindProjectIDsForAdminUsergroup(ctx, group.ID)
+	if err != nil {
+		return nil, err
+	}
+	for _, projectID := range projectIDs {
+		if !claims.ProjectPermissions(ctx, group.OrgID, projectID).ManageProjectAdmins {
+			return nil, status.Errorf(codes.PermissionDenied, "as a non-admin you are not allowed to edit or change the members of group %q since it has an admin role on a project", group.Name)
+		}
+	}
+	res.ProjectIDs = projectIDs
+
+	return res, nil
+}
+
+// checkManagedUsergroupsAdminRoles applies checkUsergroupAdminRoles to the managed user groups that a user joins or leaves when their org role changes from currentRole to newRole.
+// Every org member is in autogroup:users, and in either autogroup:members or autogroup:guests depending on whether their role is a guest role.
+// So giving a user a role in the org, or switching them between a guest and a non-guest role, also grants or revokes the project roles of those groups.
+// Pass nil for currentRole if the user is not a member of the org yet. It also applies to invites, since accepting one gives the user the invite's role.
+func (s *Server) checkManagedUsergroupsAdminRoles(ctx context.Context, orgName string, currentRole, newRole *database.OrganizationRole) error {
+	var names []string
+	switch {
+	case currentRole == nil && newRole.Guest:
+		names = []string{database.UsergroupNameAutogroupUsers, database.UsergroupNameAutogroupGuests}
+	case currentRole == nil:
+		names = []string{database.UsergroupNameAutogroupUsers, database.UsergroupNameAutogroupMembers}
+	case currentRole.Guest != newRole.Guest:
+		names = []string{database.UsergroupNameAutogroupMembers, database.UsergroupNameAutogroupGuests}
+	}
+
+	for _, name := range names {
+		group, err := s.admin.DB.FindUsergroupByName(ctx, orgName, name)
+		if err != nil {
+			return err
+		}
+		_, err = s.checkUsergroupAdminRoles(ctx, group)
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// checkAddOrganizationGuest checks that the caller may add a user to the org as a guest, considering the managed user groups that guests are in.
+// It applies when a user who is not a member of the org is given access to one of its projects, which also makes them a guest of the org.
+func (s *Server) checkAddOrganizationGuest(ctx context.Context, orgName string) error {
+	guestRole, err := s.admin.DB.FindOrganizationRole(ctx, database.OrganizationRoleNameGuest)
+	if err != nil {
+		return err
+	}
+	return s.checkManagedUsergroupsAdminRoles(ctx, orgName, nil, guestRole)
 }
 
 func (s *Server) ListUsergroupMemberUsers(ctx context.Context, req *adminv1.ListUsergroupMemberUsersRequest) (*adminv1.ListUsergroupMemberUsersResponse, error) {
