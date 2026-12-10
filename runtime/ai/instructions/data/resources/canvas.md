@@ -1249,6 +1249,24 @@ y:
   type: quantitative
 ```
 
+### Data Labels
+
+`show_data_labels: true` prints each value on the chart, formatted like the measure. It is a chart-level property of `bar_chart`, `stacked_bar`, `stacked_bar_normalized`, `line_chart`, `area_chart`, `combo_chart` and `heatmap`:
+
+```yaml
+bar_chart:
+  metrics_view: sales_metrics
+  show_data_labels: true     # Omit for no labels
+  x:
+    field: category_name
+    type: nominal
+  y:
+    field: total_revenue
+    type: quantitative
+```
+
+Labels are only drawn where they fit, so a dense chart labels some of its values: the largest for categories, the most recent for time series. Donut charts use `labels: { show: true, format: percent }` instead.
+
 ### Color Configuration
 
 **Simple color string:**

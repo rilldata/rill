@@ -299,3 +299,59 @@ Scatter plots visualize the relationship between two measures, with each point r
   codeLanguage="yaml"
 />
 
+## Data Labels
+
+Data labels print each value on the chart, so readers do not have to hover to see it. Turn on **Data labels** in the chart's settings, or set `show_data_labels: true`:
+
+```yaml
+- bar_chart:
+    metrics_view: bids_metrics
+    show_data_labels: true
+    color: primary
+    x:
+      field: advertiser_name
+      limit: 20
+      type: nominal
+      sort: -y
+    y:
+      field: total_bids
+      type: quantitative
+      zeroBasedOrigin: true
+```
+
+Labels use the measure's own format (`format_preset` or `format_d3`), the same as the axis and the tooltip. Where they are drawn depends on the chart:
+
+| Chart | Label | Placement |
+| --- | --- | --- |
+| `bar_chart` | Measure value | Above each bar. On a horizontal bar chart, to the right of each bar, or inside its end when the bar reaches the edge of the chart |
+| `stacked_bar` | Segment value | Inside each segment |
+| `stacked_bar_normalized` | Segment share, such as `42%` | Inside each segment |
+| `line_chart` | Point value | Next to each point, in the line's color when the chart has several lines |
+| `area_chart` | Point value | Inside each series' band, or above the line when there is one series |
+| `combo_chart` | Value of each measure | Above the bars and next to the line's points |
+| `heatmap` | Cell value | Inside each cell |
+
+A label is only drawn where it fits. Labels do not cover each other or a line, a label above a bar does not cover another bar, and a label inside a segment or band needs it to be large enough to hold the text. On a dense chart some values therefore have no label: categories keep the labels of their largest values, and time series keep the most recent ones. Every value is still available in the tooltip.
+
+On a combo chart the line runs across the bars, so its labels are outlined to stay readable on top of them. When a comparison period is shown, only the current period is labeled.
+
+Data labels are off unless a chart asks for them: a chart without `show_data_labels` in its YAML has none, and new charts start without it. To turn the labels off again, switch **Data labels** off in the chart's settings or remove the key.
+
+Donut charts have their own `labels` setting with options for slices:
+
+```yaml
+- donut_chart:
+    metrics_view: rill_commits_metrics
+    labels:
+      show: true
+      format: percent # or value
+      threshold: 5 # hide labels of slices below 5% of the total
+    color:
+      field: username
+      limit: 20
+      type: nominal
+    innerRadius: 50
+    measure:
+      field: number_of_commits
+      type: quantitative
+```
