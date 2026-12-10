@@ -158,6 +158,8 @@
     @apply cursor-col-resize;
   }
 
+  /* At a limit, the cursor points the one way the handle can still move.
+     That depends on the side: a left or bottom handle grows its element the opposite way. */
   .NS.maxed {
     @apply cursor-s-resize;
   }
@@ -166,12 +168,28 @@
     @apply cursor-n-resize;
   }
 
+  .NS.bottom.maxed {
+    @apply cursor-n-resize;
+  }
+
+  .NS.bottom.minned {
+    @apply cursor-s-resize;
+  }
+
   .EW.minned {
     @apply cursor-e-resize;
   }
 
   .EW.maxed {
     @apply cursor-w-resize;
+  }
+
+  .EW.left.minned {
+    @apply cursor-w-resize;
+  }
+
+  .EW.left.maxed {
+    @apply cursor-e-resize;
   }
 
   .left.hang {
