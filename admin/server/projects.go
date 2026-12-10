@@ -562,6 +562,18 @@ func (s *Server) CreateProject(ctx context.Context, req *adminv1.CreateProjectRe
 		return nil, err
 	}
 
+	if s.opts.BlockFreemiumProjects {
+		for _, t := range []database.BillingIssueType{database.BillingIssueTypeNeverSubscribed, database.BillingIssueTypeOnCreditTrial} {
+			_, err := s.admin.DB.FindBillingIssueByTypeForOrg(ctx, org.ID, t)
+			if err == nil {
+				return nil, status.Error(codes.FailedPrecondition, "creating projects on the free plan is currently disabled; upgrade your plan to create projects")
+			}
+			if !errors.Is(err, database.ErrNotFound) {
+				return nil, err
+			}
+		}
+	}
+
 	// Apply defaults when slots are omitted (e.g. the UI, or older CLIs that don't pass these fields).
 	prodSlots := int(req.ProdSlots)
 	if prodSlots == 0 {

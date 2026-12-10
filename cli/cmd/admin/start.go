@@ -113,6 +113,7 @@ type Config struct {
 	StripeWebhookSecret        string        `split_words:"true"`
 	PylonIdentitySecret        string        `split_words:"true"`
 	AllowMockBilling           bool          `default:"false" split_words:"true"` // set to allow sending mock usage for billing, should be false in prod env
+	BlockFreemiumProjects      bool          `default:"true" split_words:"true"`
 }
 
 // StartCmd starts an admin server. It only allows configuration using environment variables.
@@ -411,6 +412,7 @@ func StartCmd(ch *cmdutil.Helper) *cobra.Command {
 					GithubManagedAccount:   conf.GithubManagedAccount,
 					AssetsBucket:           conf.AssetsBucket,
 					PylonIdentitySecret:    pylonIdentitySecret,
+					BlockFreemiumProjects:  conf.BlockFreemiumProjects,
 				})
 				if err != nil {
 					logger.Fatal("error creating server", zap.Error(err))

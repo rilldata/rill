@@ -68,6 +68,8 @@ type Options struct {
 	AssetsBucket string
 	// PylonIdentitySecret is an optional secret for Pylon identity verification.
 	PylonIdentitySecret []byte
+	// BlockFreemiumProjects blocks project creation in orgs that have never subscribed or are on the credit trial.
+	BlockFreemiumProjects bool
 }
 
 type Server struct {
