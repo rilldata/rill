@@ -57,6 +57,22 @@ func TestTokens(t *testing.T) {
 		require.Error(t, err)
 	})
 
+	t.Run("ExpiresOn takes precedence over TTL", func(t *testing.T) {
+		expiresOn := time.Now().Add(time.Minute)
+		token, err := iss.NewToken(TokenOptions{
+			AudienceURL: aud.audienceURL,
+			Subject:     "alice",
+			TTL:         time.Hour,
+			ExpiresOn:   expiresOn,
+		})
+		require.NoError(t, err)
+
+		claims := &jwt.RegisteredClaims{}
+		_, _, err = jwt.NewParser().ParseUnverified(token, claims)
+		require.NoError(t, err)
+		require.Equal(t, expiresOn.Unix(), claims.ExpiresAt.Unix())
+	})
+
 	t.Run("Invalid audience", func(t *testing.T) {
 		token, err := iss.NewToken(TokenOptions{
 			AudienceURL: "http://bad.org",

@@ -45,6 +45,11 @@ const runtimeAccessTokenDefaultTTL = 30 * time.Minute
 // It can be overridden to a lower value when issued for high-risk embed users.
 const runtimeAccessTokenEmbedTTL = 24 * time.Hour
 
+// runtimeAccessTokenMaxTTL is the longest validity duration of JWTs issued for runtime access to callers who can't manage the deployment.
+// Since the runtime can't revoke a JWT, it bounds how long access outlives a revoked share link or project membership.
+// Callers who can manage the deployment are not bound by it, since they choose the TTL of embed tokens.
+const runtimeAccessTokenMaxTTL = 24 * time.Hour
+
 func (s *Server) ListProjectsForOrganization(ctx context.Context, req *adminv1.ListProjectsForOrganizationRequest) (*adminv1.ListProjectsForOrganizationResponse, error) {
 	observability.AddRequestAttributes(ctx,
 		attribute.String("args.org", req.Org),
@@ -377,7 +382,7 @@ func (s *Server) GetProject(ctx context.Context, req *adminv1.GetProjectRequest)
 		ttlDuration = time.Duration(req.AccessTokenTtlSeconds) * time.Second
 	}
 
-	jwt, err := s.issueRuntimeToken(ctx, &issueRuntimeTokenOptions{
+	jwt, _, err := s.issueRuntimeToken(ctx, &issueRuntimeTokenOptions{
 		project:            proj,
 		deployment:         depl,
 		projectPermissions: permissions,

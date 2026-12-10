@@ -111,9 +111,13 @@ func NewEphemeralIssuer(issuerURL string) (*Issuer, error) {
 
 // TokenOptions provides options for Issuer.NewToken.
 type TokenOptions struct {
-	AudienceURL         string
-	Subject             string
-	TTL                 time.Duration
+	AudienceURL string
+	Subject     string
+	// TTL is how long the token is valid for from when it is issued.
+	TTL time.Duration
+	// ExpiresOn is when the token expires. If set, it takes precedence over TTL.
+	// It lets callers issue a token that expires together with other credentials.
+	ExpiresOn           time.Time
 	SystemPermissions   []runtime.Permission
 	InstancePermissions map[string][]runtime.Permission
 	Attributes          map[string]any
@@ -137,9 +141,13 @@ func (i *Issuer) NewToken(opts TokenOptions) (string, error) {
 
 	// Create claims
 	now := time.Now()
+	expiresOn := now.Add(opts.TTL)
+	if !opts.ExpiresOn.IsZero() {
+		expiresOn = opts.ExpiresOn
+	}
 	claims := &jwtClaims{
 		RegisteredClaims: jwt.RegisteredClaims{
-			ExpiresAt: jwt.NewNumericDate(now.Add(opts.TTL)),
+			ExpiresAt: jwt.NewNumericDate(expiresOn),
 			IssuedAt:  jwt.NewNumericDate(now),
 			NotBefore: jwt.NewNumericDate(now),
 			Issuer:    i.issuerURL,
