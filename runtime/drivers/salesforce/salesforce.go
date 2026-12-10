@@ -148,8 +148,9 @@ func (d driver) Open(_ context.Context, _, instanceID string, config map[string]
 	}
 	// actual db connection is opened during query
 	return &connection{
-		config: config,
-		logger: logger,
+		config:  config,
+		storage: st,
+		logger:  logger,
 	}, nil
 }
 
@@ -166,8 +167,9 @@ func (d driver) TertiarySourceConnectors(ctx context.Context, src map[string]any
 }
 
 type connection struct {
-	config map[string]any
-	logger *zap.Logger
+	config  map[string]any
+	storage *storage.Client
+	logger  *zap.Logger
 }
 
 // Ping implements drivers.Handle.

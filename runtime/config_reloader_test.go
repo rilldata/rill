@@ -2,6 +2,10 @@ package runtime_test
 
 import (
 	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -75,6 +79,70 @@ func TestReloadConfigKeepsConcurrentChanges(t *testing.T) {
 		require.Contains(t, connectors, "extra_duckdb")
 		require.Empty(t, connectors["extra_duckdb"].Config.AsMap())
 	})
+}
+
+// TestReloadConfigDuckDBUnrestrictedAccess checks the annotation that exempts an instance's DuckDB from its access restriction:
+// a project that the restriction breaks recovers when the admin service sets the annotation, the restriction returns when it is removed,
+// and a project cannot exempt itself.
+func TestReloadConfigDuckDBUnrestrictedAccess(t *testing.T) {
+	secret := filepath.Join(t.TempDir(), "secret.csv")
+	require.NoError(t, os.WriteFile(secret, []byte("secret\ntopsecret\n"), 0o644))
+
+	admin := &holdingConfigAdmin{}
+	rt, id := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{
+		DisableHostAccess: true,
+		AdminService:      admin,
+		Files: map[string]string{
+			// The connector's init SQL and the model both need access that the restriction takes away.
+			// The project also tries to exempt itself, with a connector property and with a variable.
+			"connectors/duckdb.yaml": fmt.Sprintf("type: connector\ndriver: duckdb\nunrestricted_access: true\ninit_sql: \"CREATE OR REPLACE TEMPORARY TABLE probe AS SELECT * FROM read_csv('%s')\"\n", secret),
+			"models/m.sql":           fmt.Sprintf("SELECT a.secret FROM read_csv('%[1]s') a JOIN read_csv('%[1]s') b USING (secret)", secret),
+		},
+		Variables: map[string]string{"connector.duckdb.unrestricted_access": "true"},
+	})
+	ctx := t.Context()
+
+	// queryModel returns the model's only value.
+	queryModel := func() (string, error) {
+		olap, release, err := rt.OLAP(ctx, id, "")
+		if err != nil {
+			return "", err
+		}
+		defer release()
+		rows, err := olap.Query(ctx, &drivers.Statement{Query: "SELECT secret FROM m"})
+		if err != nil {
+			return "", err
+		}
+		defer rows.Close()
+		var res string
+		if rows.Next() {
+			if err := rows.Scan(&res); err != nil {
+				return "", err
+			}
+		}
+		return res, rows.Err()
+	}
+
+	// The project's own settings don't exempt it: its DuckDB fails to open.
+	_, err := queryModel()
+	require.ErrorContains(t, err, "Permission Error")
+
+	// Reloading the config restarts the controller to reopen the instance's handles and reconcile its resources again, which happens in the background.
+	for _, exempt := range []bool{true, false} {
+		admin.mu.Lock()
+		admin.config = drivers.Config{Annotations: map[string]string{"duckdb_unrestricted_access": fmt.Sprint(exempt)}}
+		admin.mu.Unlock()
+		_, err := rt.ReloadConfig(ctx, id)
+		require.NoError(t, err)
+
+		require.Eventually(t, func() bool {
+			res, err := queryModel()
+			if exempt {
+				return err == nil && res == "topsecret"
+			}
+			return err != nil && strings.Contains(err.Error(), "Permission Error")
+		}, 30*time.Second, 100*time.Millisecond, "exempt: %t", exempt)
+	}
 }
 
 // TestReloadConfigClearsEnvFiles checks that the env files of an editable deployment don't keep variables that were deleted from the project.

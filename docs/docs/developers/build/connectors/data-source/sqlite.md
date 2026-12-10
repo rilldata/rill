@@ -27,18 +27,28 @@ sql: |
   FROM sqlite_scan('data/mydatabase.db', 'my_table')
 ```
 
-:::tip
+:::note
 
-If you plan to deploy the project to Rill Cloud, place the SQLite database file in a `data` folder in your Rill project directory and use the relative path (e.g., `data/mydatabase.db`).
+Reading SQLite files is only supported in Rill Developer. Rill Cloud does not load DuckDB's SQLite extension, because the extension can read files outside the directories that Rill Cloud lets project SQL access.
 
 :::
 
 ## Deploy to Rill Cloud
 
-Once a project with a SQLite source has been deployed using `rill deploy`, Rill Cloud will need to be able to access and retrieve the underlying database file. In most cases, this means that the corresponding SQLite database file should be included within a directory in your Git repository, which will allow you to specify a relative path in your source definition (from the project root).
+To deploy a project that uses a SQLite database, export the tables you need to Parquet files in your project's `data` folder, and read those files in your models instead. For example, run this query with the [DuckDB CLI](https://duckdb.org/docs/installation/) from your project directory:
 
-:::warning When Using An External SQLite Database
+```sql
+COPY (SELECT * FROM sqlite_scan('data/mydatabase.db', 'my_table')) TO 'data/my_table.parquet' (FORMAT parquet)
+```
 
-If the SQLite database file is external to your Rill project directory, you will still be able to use the fully qualified path to read this SQLite database _locally_ using Rill Developer. However, when deployed to Rill Cloud, this source will throw an **error**.
+Then change the model to read the Parquet file:
 
-:::
+```yaml
+type: model
+connector: duckdb
+materialize: true
+
+sql: |
+  SELECT *
+  FROM read_parquet('data/my_table.parquet')
+```

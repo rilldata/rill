@@ -6,6 +6,7 @@ import (
 
 	"github.com/rilldata/rill/cli/pkg/cmdutil"
 	"github.com/rilldata/rill/runtime/drivers"
+	"github.com/rilldata/rill/runtime/drivers/duckdb"
 	"github.com/rilldata/rill/runtime/pkg/activity"
 	"github.com/rilldata/rill/runtime/storage"
 	"github.com/spf13/cobra"
@@ -18,10 +19,28 @@ func InstallDuckDBExtensionsCmd(ch *cmdutil.Helper) *cobra.Command {
 	installCmd := &cobra.Command{
 		Use: "install-duckdb-extensions",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			// Open DuckDB the way the runtime opens it in hosted environments, so that it installs the same extensions.
+			// That requires a storage client scoped to an instance and connector.
+			dir, err := os.MkdirTemp("", "rill-install-duckdb-extensions")
+			if err != nil {
+				return err
+			}
+			defer os.RemoveAll(dir)
+			st := storage.MustNew(dir, nil).WithPrefix("default", "duckdb")
 			cfg := map[string]any{"dsn": ":memory:"} // In-memory
-			h, err := drivers.Open(cmd.Context(), "duckdb", "", "default", cfg, storage.MustNew(os.TempDir(), nil), activity.NewNoopClient(), zap.NewNop())
+			// Log warnings, so that the reason for an extension that fails to install is in the build's output.
+			logger, err := zap.NewDevelopment(zap.IncreaseLevel(zap.WarnLevel))
+			if err != nil {
+				return err
+			}
+			h, err := drivers.Open(cmd.Context(), "duckdb", "duckdb", "default", cfg, st, activity.NewNoopClient(), logger)
 			if err != nil {
 				return fmt.Errorf("failed to open ephemeral duckdb: %w", err)
+			}
+			// The handle skips the extensions it loads for restricted access when they fail to install, so check that all of them did.
+			err = duckdb.InstallRestrictedExtensions(logger)
+			if err != nil {
+				return err
 			}
 			err = h.Migrate(cmd.Context())
 			if err != nil {

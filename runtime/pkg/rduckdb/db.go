@@ -59,7 +59,7 @@ type DB interface {
 	CreateTableAsSelect(ctx context.Context, name string, sql string, opts *CreateTableOptions) (*TableWriteMetrics, error)
 
 	// MutateTable allows mutating a table in the database by calling the mutateFn.
-	MutateTable(ctx context.Context, name string, initQueries []string, mutateFn func(ctx context.Context, conn *sqlx.Conn) error) (*TableWriteMetrics, error)
+	MutateTable(ctx context.Context, name string, opts *MutateTableOptions, mutateFn func(ctx context.Context, conn *sqlx.Conn) error) (*TableWriteMetrics, error)
 
 	// DropTable removes a table from the database.
 	DropTable(ctx context.Context, name string) error
@@ -94,10 +94,19 @@ type DBOptions struct {
 	// WriteSettings are settings applied the write duckDB handle.
 	WriteSettings map[string]string
 	// DBInitQueries are run when the database is first created. These are typically global duckdb configurations.
+	// They run before access is restricted (see RestrictedAccess), so they must not contain untrusted SQL.
 	DBInitQueries []string
+	// ReadDBInitQueries are run after DBInitQueries when the read database is created, which happens once.
+	// Like DBInitQueries, they run before access is restricted.
+	// Use them for setup that is too slow to repeat for each write, such as loading extensions; writes can run their own (see CreateTableOptions.UnrestrictedInitQueries).
+	ReadDBInitQueries []string
 	// ConnInitQueries are run when a new connection is created. These are typically local duckdb configurations.
+	// When RestrictedAccess is set, they run after access is restricted.
 	ConnInitQueries []string
-	LogQueries      bool
+	// RestrictedAccess, if set, confines every database the DB opens to the given directories.
+	// It is applied after the DBInitQueries and before any other query.
+	RestrictedAccess *RestrictedAccess
+	LogQueries       bool
 
 	Logger         *zap.Logger
 	OtelAttributes []attribute.KeyValue
@@ -106,6 +115,11 @@ type DBOptions struct {
 func (d *DBOptions) ValidateSettings() error {
 	if d.ReadWriteRatio < 0 || d.ReadWriteRatio > 1 {
 		return fmt.Errorf("read_write_ratio should be between 0 and 1")
+	}
+	if d.RestrictedAccess != nil {
+		if err := d.RestrictedAccess.validate(); err != nil {
+			return err
+		}
 	}
 	if d.ReadSettings == nil {
 		d.ReadSettings = make(map[string]string)
@@ -176,6 +190,11 @@ func (d *DBOptions) ValidateSettings() error {
 type CreateTableOptions struct {
 	// View specifies whether the created table is a view.
 	View bool
+	// UnrestrictedInitQueries are queries that are run during initialisation of write handle, before access is restricted (see DBOptions.RestrictedAccess).
+	// They must not contain untrusted SQL. Use them for setup that DuckDB refuses once access is restricted, such as loading an extension.
+	// Applies only to the current table.
+	// A DB created by NewGeneric runs them on the database that all writes share, after access is restricted.
+	UnrestrictedInitQueries []string
 	// InitQueries are queries that are run during initialisation of write handle. Applies only to the current table.
 	// For queries that should apply to all tables refer to DBOptions.ConnInitQueries
 	InitQueries []string
@@ -184,6 +203,14 @@ type CreateTableOptions struct {
 	// If AfterCreateFn is set, it will be executed after the create query is executed.
 	// This will execute even if the create query fails.
 	AfterCreateFn func(ctx context.Context, conn *sqlx.Conn) error
+}
+
+// MutateTableOptions configures the write handle used by MutateTable.
+type MutateTableOptions struct {
+	// UnrestrictedInitQueries are the same as CreateTableOptions.UnrestrictedInitQueries.
+	UnrestrictedInitQueries []string
+	// InitQueries are the same as CreateTableOptions.InitQueries.
+	InitQueries []string
 }
 
 // TableWriteMetrics summarizes executed CRUD operation.
@@ -310,7 +337,7 @@ func NewDB(ctx context.Context, opts *DBOptions) (DB, error) {
 	)
 
 	openStart := time.Now()
-	db.dbHandle, err = db.openDBAndAttach(ctx, filepath.Join(db.localPath, "main.db"), "", nil, true)
+	db.dbHandle, err = db.openDBAndAttach(ctx, filepath.Join(db.localPath, "main.db"), "", opts.ReadDBInitQueries, nil, true)
 	db.logger.Info("db open finished",
 		zap.Int("tables", len(tables)),
 		zap.Duration("prepare_duration", openStart.Sub(start)),
@@ -448,7 +475,7 @@ func (d *db) CreateTableAsSelect(ctx context.Context, name, query string, opts *
 
 	t := time.Now()
 	// need to attach existing table so that any views dependent on this table are correctly attached
-	conn, release, err := d.acquireWriteConn(ctx, dsn, name, opts.InitQueries, true)
+	conn, release, err := d.acquireWriteConn(ctx, dsn, name, opts.UnrestrictedInitQueries, opts.InitQueries, true)
 	if err != nil {
 		return nil, err
 	}
@@ -519,7 +546,7 @@ func (d *db) CreateTableAsSelect(ctx context.Context, name, query string, opts *
 	return &TableWriteMetrics{Duration: duration}, nil
 }
 
-func (d *db) MutateTable(ctx context.Context, name string, initQueries []string, mutateFn func(ctx context.Context, conn *sqlx.Conn) error) (res *TableWriteMetrics, resErr error) {
+func (d *db) MutateTable(ctx context.Context, name string, opts *MutateTableOptions, mutateFn func(ctx context.Context, conn *sqlx.Conn) error) (res *TableWriteMetrics, resErr error) {
 	ctx, span := tracer.Start(ctx, "MutateTable", trace.WithAttributes(attribute.String("name", name)))
 	defer func() {
 		if resErr != nil {
@@ -566,7 +593,10 @@ func (d *db) MutateTable(ctx context.Context, name string, initQueries []string,
 	// acquire write connection
 	// need to ignore attaching table since it is already present in the db file
 	t := time.Now()
-	conn, release, err := d.acquireWriteConn(ctx, d.localDBPath(name, newVersion), name, initQueries, false)
+	if opts == nil {
+		opts = &MutateTableOptions{}
+	}
+	conn, release, err := d.acquireWriteConn(ctx, d.localDBPath(name, newVersion), name, opts.UnrestrictedInitQueries, opts.InitQueries, false)
 	if err != nil {
 		_ = os.RemoveAll(newDir)
 		return nil, err
@@ -825,12 +855,12 @@ func (d *db) Size() int64 {
 // acquireWriteConn syncs the write database, initializes the write handle and returns a write connection.
 // The release function should be called to release the connection.
 // It should be called with the writeMu locked.
-func (d *db) acquireWriteConn(ctx context.Context, dsn, table string, initQueries []string, attachExisting bool) (*sqlx.Conn, func() error, error) {
+func (d *db) acquireWriteConn(ctx context.Context, dsn, table string, unrestrictedInitQueries, initQueries []string, attachExisting bool) (*sqlx.Conn, func() error, error) {
 	var ignoreTable string
 	if !attachExisting {
 		ignoreTable = table
 	}
-	db, err := d.openDBAndAttach(ctx, dsn, ignoreTable, initQueries, false)
+	db, err := d.openDBAndAttach(ctx, dsn, ignoreTable, unrestrictedInitQueries, initQueries, false)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -932,7 +962,7 @@ func (d *db) acquireWriteConn(ctx context.Context, dsn, table string, initQuerie
 	return conn, release, nil
 }
 
-func (d *db) openDBAndAttach(ctx context.Context, uri, ignoreTable string, initQueries []string, read bool) (_ *sqlx.DB, dbErr error) {
+func (d *db) openDBAndAttach(ctx context.Context, uri, ignoreTable string, unrestrictedInitQueries, initQueries []string, read bool) (_ *sqlx.DB, dbErr error) {
 	d.logger.Debug("open db", zap.Bool("read", read), zap.String("uri", uri), observability.ZapCtx(ctx))
 	// open the db
 	var settings map[string]string
@@ -945,6 +975,9 @@ func (d *db) openDBAndAttach(ctx context.Context, uri, ignoreTable string, initQ
 	} else {
 		settings = d.opts.WriteSettings
 	}
+	if d.opts.RestrictedAccess != nil {
+		settings = d.opts.RestrictedAccess.dsnSettings(settings)
+	}
 	query := dsn.Query()
 	for k, v := range settings {
 		query.Set(k, v)
@@ -953,20 +986,8 @@ func (d *db) openDBAndAttach(ctx context.Context, uri, ignoreTable string, initQ
 	// this is required since spaces and other special characters are valid in db file path but invalid and hence encoded in URL
 	// The init queries run for every new connection the pool opens, for as long as the returned DB is in use.
 	// So they must not use the caller's ctx, which may be cancelled while the DB is still open.
-	connCtx := d.ctx
-	connector, err := duckdb.NewConnector(generateDSN(dsn.Path, query.Encode()), func(execer driver.ExecerContext) error {
-		for _, qry := range d.opts.ConnInitQueries {
-			_, err := execer.ExecContext(connCtx, qry, nil)
-			if err != nil && strings.Contains(err.Error(), "Failed to download extension") {
-				// Retry using another mirror. Based on: https://github.com/duckdb/duckdb/issues/9378
-				_, err = execer.ExecContext(connCtx, qry+" FROM 'http://nightly-extensions.duckdb.org'", nil)
-			}
-			if err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+	connInit := newConnInitializer(d.ctx, d.opts.ConnInitQueries, d.opts.RestrictedAccess)
+	connector, err := duckdb.NewConnector(generateDSN(dsn.Path, query.Encode()), connInit.init)
 	if err != nil {
 		return nil, err
 	}
@@ -995,19 +1016,18 @@ func (d *db) openDBAndAttach(ctx context.Context, uri, ignoreTable string, initQ
 		}
 	}()
 
-	// Run init queries applicable to all tables
-	for _, qry := range d.opts.DBInitQueries {
-		_, err := db.ExecContext(ctx, qry)
-		if err != nil {
-			return nil, err
-		}
+	// Initialize the db on a single connection, so that access is restricted on it before any untrusted query runs.
+	initConn, err := db.Connx(ctx)
+	if err != nil {
+		return nil, err
 	}
-	// Run init queries specific to this table
-	for _, qry := range initQueries {
-		_, err := db.ExecContext(ctx, qry)
-		if err != nil {
-			return nil, err
-		}
+	err = d.initDB(ctx, initConn, connInit, unrestrictedInitQueries, initQueries)
+	if err != nil {
+		_ = initConn.Close()
+		return nil, err
+	}
+	if err := initConn.Close(); err != nil {
+		return nil, err
 	}
 
 	err = otelsql.RegisterDBStatsMetrics(db.DB, otelsql.WithAttributes(d.opts.OtelAttributes...))
@@ -1053,6 +1073,37 @@ func (d *db) openDBAndAttach(ctx context.Context, uri, ignoreTable string, initQ
 	}
 
 	return db, nil
+}
+
+// initDB runs the init queries on conn, the first connection of a newly opened database, restricting access if configured.
+func (d *db) initDB(ctx context.Context, conn *sqlx.Conn, connInit *connInitializer, unrestrictedInitQueries, initQueries []string) error {
+	// Run init queries applicable to all tables
+	for _, qry := range d.opts.DBInitQueries {
+		_, err := conn.ExecContext(ctx, qry)
+		if err != nil {
+			return err
+		}
+	}
+	// Run trusted init queries specific to this table
+	for _, qry := range unrestrictedInitQueries {
+		_, err := conn.ExecContext(ctx, qry)
+		if err != nil {
+			return err
+		}
+	}
+	// Restrict access before running any other query
+	err := connInit.initRestricted(ctx, conn)
+	if err != nil {
+		return err
+	}
+	// Run init queries specific to this table
+	for _, qry := range initQueries {
+		_, err := conn.ExecContext(ctx, qry)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (d *db) attachTables(ctx context.Context, conn *sqlx.Conn, tables []*tableMeta, ignoreTable string) error {
@@ -1167,6 +1218,10 @@ func (d *db) tableMeta(name string) (*tableMeta, error) {
 	if err != nil {
 		return nil, err
 	}
+	err = m.validate(name)
+	if err != nil {
+		return nil, err
+	}
 
 	// this is required because release version does not delete entire table directory but only the version directory
 	// and hence the meta file may exist but the db file may not
@@ -1241,7 +1296,13 @@ func (d *db) removeTableVersion(ctx context.Context, name, version string) error
 
 // deleteLocalTableFiles delete table files for the given table name. If version is provided, only that version is deleted.
 func (d *db) deleteLocalTableFiles(name, version string) error {
-	return os.RemoveAll(d.localTableDir(name, version))
+	dir := d.localTableDir(name, version)
+	// Refuse to delete anything but a table or version directory, whatever the name and version are.
+	rel, err := filepath.Rel(d.localPath, dir)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return fmt.Errorf("refusing to delete %q: it is not inside %q", dir, d.localPath)
+	}
+	return os.RemoveAll(dir)
 }
 
 func (d *db) iterateLocalTables(cleanup bool, fn func(name string, meta *tableMeta) error) error {
@@ -1377,6 +1438,11 @@ func (d *db) migrateDB() error {
 		}
 		// get version
 		version := strings.TrimSpace(string(contents))
+		if !isTableVersion(version) {
+			// Not a version we wrote, so don't use it to construct paths. Also safe to delete this directory.
+			_ = os.RemoveAll(filepath.Join(d.localPath, entry.Name()))
+			continue
+		}
 		err = d.initLocalTable(entry.Name(), version)
 		if err != nil {
 			return err
@@ -1472,6 +1538,35 @@ type tableMeta struct {
 	CreatedVersion string `json:"created_version"`
 	Type           string `json:"type"` // either TABLE or VIEW
 	SQL            string `json:"sql"`  // populated for views
+}
+
+// validate checks metadata read from the meta file of the table in the directory name.
+// The meta file is not trusted: when access is restricted (see RestrictedAccess), queries can write to the local path,
+// and its fields are used to construct the paths of files that are attached, copied and deleted.
+func (m *tableMeta) validate(name string) error {
+	if m.Name != name {
+		return fmt.Errorf("invalid metadata for table %q: name %q does not match", name, m.Name)
+	}
+	if !isTableVersion(m.Version) || !isTableVersion(m.CreatedVersion) {
+		return fmt.Errorf("invalid metadata for table %q: invalid version", name)
+	}
+	if m.Type != "TABLE" && m.Type != "VIEW" {
+		return fmt.Errorf("invalid metadata for table %q: invalid type %q", name, m.Type)
+	}
+	return nil
+}
+
+// isTableVersion reports whether v is a version created by newVersion: a non-empty string of decimal digits.
+func isTableVersion(v string) bool {
+	if v == "" {
+		return false
+	}
+	for _, c := range v {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 func renameTable(ctx context.Context, dbFile, old, newName string) error {

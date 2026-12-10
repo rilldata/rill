@@ -36,6 +36,7 @@ type bulkJob struct {
 	pkChunkSize         int
 	results             []batchResult
 	nextResult          int
+	tempDir             string
 	tempFilePaths       []string
 	keepFilesUntilClose bool
 }
@@ -44,7 +45,7 @@ func (j *bulkJob) RecordReader(in io.Reader) record_reader.RecordReader {
 	return record_reader.NewCsv(in, &record_reader.Options{GroupSize: 100})
 }
 
-func makeBulkJob(session *force.Force, objectName, query string, queryAll bool, logger *zap.Logger) *bulkJob {
+func makeBulkJob(session *force.Force, objectName, query string, queryAll bool, tempDir string, logger *zap.Logger) *bulkJob {
 	pkChunkSize := 100000
 	contentType := force.JobContentTypeCsv
 	operation := "query"
@@ -58,6 +59,7 @@ func makeBulkJob(session *force.Force, objectName, query string, queryAll bool, 
 		objectName:  objectName,
 		query:       query,
 		pkChunkSize: pkChunkSize,
+		tempDir:     tempDir,
 		logger:      logger,
 		job: force.JobInfo{
 			Operation:   operation,
@@ -190,7 +192,7 @@ func (j *bulkJob) getBatches(ctx context.Context) error {
 
 func (j *bulkJob) retrieveJobResult(ctx context.Context, result int) (string, error) {
 	batchResult := j.results[result]
-	writer, err := os.CreateTemp("", "batchResult-"+batchResult.resultID+"-*.csv")
+	writer, err := os.CreateTemp(j.tempDir, "batchResult-"+batchResult.resultID+"-*.csv")
 	if err != nil {
 		return "", err
 	}

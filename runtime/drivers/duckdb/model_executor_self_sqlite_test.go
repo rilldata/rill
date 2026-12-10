@@ -31,7 +31,8 @@ func Test_sqliteToDuckDB_Transfer(t *testing.T) {
 	require.NoError(t, err)
 	db.Close()
 
-	to, err := drivers.Open(t.Context(), "duckdb", "", "default", map[string]any{"dsn": ":memory:"}, storage.MustNew(tempDir, nil), activity.NewNoopClient(), zap.NewNop())
+	// DuckDB's sqlite extension is only available with host access.
+	to, err := drivers.Open(t.Context(), "duckdb", "duckdb", "default", map[string]any{"dsn": ":memory:", "allow_host_access": true}, storage.MustNew(tempDir, nil).WithPrefix("default", "duckdb"), activity.NewNoopClient(), zap.NewNop())
 	require.NoError(t, err)
 	olap, _ := to.AsOLAP("")
 
@@ -41,7 +42,7 @@ func Test_sqliteToDuckDB_Transfer(t *testing.T) {
 		OutputHandle:    to,
 		OutputConnector: "duckdb",
 		Env: &drivers.ModelEnv{
-			AllowHostAccess: false,
+			AllowHostAccess: true,
 			RepoRoot:        tempDir,
 			StageChanges:    true,
 		},

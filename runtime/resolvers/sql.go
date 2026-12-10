@@ -26,6 +26,8 @@ func init() {
 }
 
 type sqlResolver struct {
+	runtime     *runtime.Runtime
+	instanceID  string
 	sql         string
 	refs        []*runtimev1.ResourceName
 	olap        drivers.OLAPStore
@@ -130,6 +132,8 @@ func newSQL(ctx context.Context, opts *runtime.ResolverOptions) (runtime.Resolve
 	}
 
 	return &sqlResolver{
+		runtime:     opts.Runtime,
+		instanceID:  opts.InstanceID,
 		sql:         sql,
 		refs:        refs,
 		olap:        olap,
@@ -187,7 +191,11 @@ func (r *sqlResolver) ResolveExport(ctx context.Context, w io.Writer, opts *runt
 	switch r.olap.Dialect().String() {
 	case drivers.DialectNameDuckDB:
 		if opts.Format == runtimev1.ExportFormat_EXPORT_FORMAT_CSV || opts.Format == runtimev1.ExportFormat_EXPORT_FORMAT_PARQUET {
-			return queries.DuckDBCopyExport(ctx, w, exportOpts, r.sql, nil, filename, r.olap, opts.Format)
+			tempDir, err := r.runtime.TempDir(r.instanceID)
+			if err != nil {
+				return err
+			}
+			return queries.DuckDBCopyExport(ctx, w, exportOpts, tempDir, r.sql, nil, filename, r.olap, opts.Format)
 		}
 		return r.generalExport(ctx, w, filename, exportOpts)
 	case drivers.DialectNameDruid, drivers.DialectNameClickHouse:

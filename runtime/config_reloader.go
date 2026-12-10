@@ -123,6 +123,10 @@ func (r *configReloader) reloadConfig(ctx context.Context, instanceID string) (v
 			inst.SystemVariables = cfg.SystemVariables
 			restartController = true
 		}
+		// This annotation changes the config of the instance's DuckDB connectors (see ConnectorConfig), which takes effect when their handles are reopened.
+		if inst.Annotations[duckdbUnrestrictedAccessAnnotation] != cfg.Annotations[duckdbUnrestrictedAccessAnnotation] {
+			restartController = true
+		}
 		inst.Annotations = cfg.Annotations
 
 		// Create a new connectors slice to avoid modifying cached objects
