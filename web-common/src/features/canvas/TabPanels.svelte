@@ -36,6 +36,9 @@
 
   // The height each tab last had on screen, by tab name, with the rows it had then: a tab
   // whose rows changed since goes back to its placeholder rows until it is opened again.
+  // KPI grids and leaderboards also take their height from the data, so after a filter
+  // change a tab's height is out of date until it is opened again. The group can then be
+  // a little too tall or too short.
   // The heights depend on the width they were measured at, so they are dropped when it
   // changes by more than a scrollbar showing up in the canvas.
   let seenHeights = $state<Record<string, { height: number; rowsKey: string }>>(

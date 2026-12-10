@@ -65,7 +65,7 @@ rows:
 
 The group then reserves the height of its tallest tab, and shorter tabs leave blank space at the bottom of the group:
 
-- Charts, tables, pivots, maps and images count with their row height from the start. KPI grids, leaderboards and Markdown grow with their content, so a tab with those is measured the first time a viewer opens it, and the group can grow at that point.
+- Charts, tables, pivots, maps and images count with their row height from the start. KPI grids, leaderboards and Markdown grow with their content, and so does a titled widget in a row too short to fit both the widget and its title. A tab with those is measured the first time a viewer opens it, and the group can grow at that point.
 - Tabs still load their data only when they are opened.
 - On narrow screens, where a row stacks its widgets in one column, each tab keeps its own height.
 - PDF and Excel exports are not affected, because they place the exported tabs one below the other.

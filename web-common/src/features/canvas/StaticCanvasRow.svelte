@@ -57,7 +57,8 @@
       rowHasHeight={isRowHeightSet($height)}
     >
       {#if placeholder}
-        <!-- The wrapper alone gives the item its size. -->
+        <!-- The wrapper alone gives the item its size, without the room for a title (see
+             ItemWrapper). A titled widget in a short row is taller once its tab is opened. -->
       {:else if component}
         <CanvasComponent
           {component}
