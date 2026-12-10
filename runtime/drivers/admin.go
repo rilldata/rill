@@ -47,7 +47,7 @@ type MCPOAuthToken struct {
 }
 
 type ReportMetadata struct {
-	ReportDelivery map[string]ReportDelivery
+	ReportDelivery map[string]*ReportDelivery
 }
 
 type ReportDelivery struct {
@@ -57,6 +57,9 @@ type ReportDelivery struct {
 	UnsubscribeURL string
 	UserID         string         // user ID of the intended recipient, will be empty for non-Rill users and users not having project access. In creator mode this will be the user ID of the creator.
 	UserAttrs      map[string]any // user attrs of the intended recipient, will be empty for non-Rill users and users not having project access. In creator mode this will be the user attrs of the creator.
+	// OBOEmail is the verified email that the delivery's queries run as on connectors that query as the signed-in user (see OBOCaller).
+	// It is the recipient's own email, or in creator mode the creator's email if the report was created in Rill Cloud.
+	OBOEmail string
 	// EmbedOwner is true if the recipient is the embed user who created the report.
 	// Only that recipient gets an open link to the embedder's app.
 	EmbedOwner bool
@@ -81,6 +84,9 @@ type AlertMetadata struct {
 	// QueryForUserID is the user ID to run the alert's queries as.
 	// It is only set for alerts created from an embed, whose identity is resolved by the admin service.
 	QueryForUserID string
+	// QueryForOBOEmail is the verified email that the alert's queries run as on connectors that query as the signed-in user (see OBOCaller).
+	// It is only set for alerts created in Rill Cloud that run for their creator.
+	QueryForOBOEmail string
 	// RestrictResources is true if the alert's data must only be accessed through Resources.
 	// It is set for alerts created from an embed that was limited to specific resources.
 	RestrictResources bool

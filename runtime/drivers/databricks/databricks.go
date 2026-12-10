@@ -71,7 +71,7 @@ var spec = drivers.Spec{
 			Key:         "auth",
 			Type:        drivers.StringPropertyType,
 			DisplayName: "Authentication",
-			Hint:        "Set to 'obo' to run dashboard queries as the signed-in user, with Databricks tokens from account-wide token federation",
+			Hint:        "Set to 'obo' to run dashboard queries as the signed-in user, and alerts and reports as their creator, with Databricks tokens from account-wide token federation",
 		},
 		{
 			Key:         "obo_private_key",

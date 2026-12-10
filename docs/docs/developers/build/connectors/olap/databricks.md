@@ -101,9 +101,17 @@ Query tags are a Databricks Public Preview feature. On a workspace that does not
 
 By default, Rill runs every query with the connector's `token`, so all viewers see the data that token can read, narrowed only by your metrics view's [security policies](/developers/build/metrics-view/security). With `auth: obo` (on behalf of), Rill Cloud runs each viewer's dashboard queries with a Databricks token for that viewer, so Unity Catalog privileges, row filters, and column masks apply to them as they do in Databricks.
 
-Viewers don't sign in to Databricks. Rill gets their tokens through Databricks [account-wide token federation](https://docs.databricks.com/aws/en/dev-tools/auth/oauth-federation-policy): it signs a short-lived JWT naming the viewer's Rill email address with a private key you generate, and Databricks exchanges it for a token of the Databricks user with that username.
+Viewers don't sign in to Databricks. Rill gets their tokens through Databricks [account-wide token federation](https://docs.databricks.com/aws/en/dev-tools/auth/oauth-federation): it signs a short-lived JWT naming the viewer's Rill email address with a private key you generate, and [exchanges it](https://docs.databricks.com/aws/en/dev-tools/auth/oauth-federation-exchange) for a token of the Databricks user with that username. Because Rill doesn't need the viewer to be present, the same works for alerts and reports, which run as the user who created them.
 
-**Step 1: Generate a signing key**
+Setting this up takes a Databricks account admin (steps 1 and 2) and a Rill project developer (step 3).
+
+### Before You Start
+
+- Each viewer must be a user in your Databricks account whose username is the email address they use in Rill.
+- Each viewer needs the same access they'd need to run the query in Databricks SQL: access to the workspace, `CAN USE` on the SQL warehouse, and Unity Catalog privileges on the tables your metrics views query.
+- The connector's `token` still needs access to those tables: Rill uses it to build models, validate metrics views, and list tables.
+
+### Step 1: Generate a Signing Key
 
 ```bash
 openssl ecparam -name prime256v1 -genkey -noout -out rill-obo.pem
@@ -121,7 +129,7 @@ print(json.dumps({"keys": [{**key.export_public(as_dict=True), "kid": key.thumbp
 
 Rill identifies the key by its [RFC 7638](https://www.rfc-editor.org/rfc/rfc7638) thumbprint, which is the `kid` above. RSA keys of 2048 bits or more also work.
 
-**Step 2: Create a federation policy**
+### Step 2: Create a Federation Policy
 
 As a Databricks account admin, sign in to the [account console](https://accounts.cloud.databricks.com), click **Security**, open the **Identity provider setup** tab, and under **Federation policies** click **Create policy**:
 
@@ -130,7 +138,9 @@ As a Databricks account admin, sign in to the [account console](https://accounts
 - **Subject claim**: leave the default, `sub`.
 - **Token signature validation**: the JWKS JSON from step 1.
 
-**Step 3: Configure the connector**
+You can also create the policy with the [Account Federation Policy API](https://docs.databricks.com/aws/en/dev-tools/auth/oauth-federation-policy) or the Databricks CLI. Share the issuer URL and audience with whoever configures the Rill project, and the private key through your secrets manager.
+
+### Step 3: Configure the Connector
 
 ```yaml
 type: connector
@@ -149,14 +159,22 @@ obo_audience: "rill"                    # One of the policy's audiences, or your
 Store the contents of `rill-obo.pem` in `.env` as `DATABRICKS_OBO_PRIVATE_KEY`; line breaks can be written as `\n`. Viewers' tokens have the `sql` scope; set `obo_scopes` to request others.
 
 :::warning Protect the private key
-Anyone with the private key can get a token for any user in your Databricks account, so store it like an account admin credential. Databricks recommends registering only identity providers your organization controls for account-wide federation; here, that is the key you generate and keep.
+Anyone with the private key can get a token for any user in your Databricks account, so store it like an account admin credential. Rill only uses it for the signed-in viewer or the creator of an alert or report, but Databricks can't tell who signed a token. Databricks recommends registering only identity providers your organization controls for account-wide federation; here, that is the key you generate and keep.
 :::
+
+### Manage the Federation Policy
+
+- **Auditing**: queries run with a viewer's token appear in the SQL warehouse's query history under that viewer's name.
+- **Rotating the key**: generate a new key, add its public key to the policy's JWKS next to the old one (a policy holds up to five keys), update `obo_private_key` in Rill, then remove the old public key.
+- **Revoking access**: delete the policy or remove its public key. Rill can no longer get tokens, and the tokens it already has expire within an hour.
+- **Troubleshooting**: if queries fail with `TOKEN_INVALID`, check that `obo_issuer` and `obo_audience` match the policy exactly, that the policy holds the key's public key, and that the viewer's Rill email is a username in your Databricks account.
 
 ### Which Identity Runs Each Query
 
-- **Queries of signed-in users in Rill Cloud**, such as dashboards, run as that user. Their Rill email address must be a username in your Databricks account, or their queries fail.
-- **Queries without a signed-in user's own access fail** instead of falling back to `token`: public URLs, embedded dashboards, service tokens, **View as**, and scheduled reports and alerts.
-- **Everything else runs with `token`**: building models, validating metrics views, and listing tables. Its identity needs access to the tables your metrics views use.
+- **Signed-in users in Rill Cloud** run their queries as themselves, for example in dashboards and downloads.
+- **Alerts and reports created in Rill Cloud** run as the user who created them, and send their results to the recipients that user picked. Reports that run as the **Recipient** run as each recipient when they open or download them.
+- **Queries without a known user fail** instead of falling back to `token`: public URLs, embedded dashboards, service tokens, **View as**, alerts and reports defined in project files or created from an embed, alerts and reports whose creator can no longer access the project, and the links in alert notifications and in reports that run as the **Creator**, which open with a shared link instead of the viewer's own access. For such reports, attach the export to the email instead, which runs as the creator.
+- **Everything else runs with `token`**: building models, validating metrics views, listing tables, and finding the latest timestamp that schedules alerts and reports.
 - **In Rill Developer**, queries run with `token`, or as the user you pick with **View as**.
 
 Rill doesn't cache query results for a connector with `auth: obo`, since they can differ between viewers. Lakehouse//RT warehouses are not supported with `auth: obo`.

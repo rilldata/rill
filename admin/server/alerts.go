@@ -67,12 +67,21 @@ func (s *Server) GetAlertMeta(ctx context.Context, req *adminv1.GetAlertMetaRequ
 	}
 
 	var attr map[string]any
+	var oboEmail string
 	if req.QueryFor != nil {
 		switch forVal := req.QueryFor.(type) {
 		case *adminv1.GetAlertMetaRequest_QueryForUserId:
-			attr, _, _, err = s.getAttributesForUser(ctx, proj.OrganizationID, proj.ID, forVal.QueryForUserId, "")
+			var readProd bool
+			attr, _, readProd, err = s.getAttributesForUser(ctx, proj.OrganizationID, proj.ID, forVal.QueryForUserId, "")
 			if err != nil {
 				return nil, err
+			}
+			// Connectors that query as the signed-in user (OBO) only run the alert as its creator, while they can access the project.
+			if readProd && forVal.QueryForUserId == req.OwnerId {
+				oboEmail, err = s.managedOwnerEmail(ctx, proj.ID, virtualFilePathForManagedAlert(req.Alert), req.OwnerId)
+				if err != nil {
+					return nil, err
+				}
 			}
 		case *adminv1.GetAlertMetaRequest_QueryForUserEmail:
 			attr, _, _, err = s.getAttributesForUser(ctx, proj.OrganizationID, proj.ID, "", forVal.QueryForUserEmail)
@@ -138,6 +147,7 @@ func (s *Server) GetAlertMeta(ctx context.Context, req *adminv1.GetAlertMetaRequ
 	return &adminv1.GetAlertMetaResponse{
 		RecipientUrls:      recipientURLs,
 		QueryForAttributes: attrPB,
+		QueryForOboEmail:   oboEmail,
 	}, nil
 }
 

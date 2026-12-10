@@ -1057,9 +1057,9 @@ func (a *creatorModeAdmin) GetReportMetadata(ctx context.Context, reportName, ow
 	}
 
 	resources, restrict := a.resources[reportName]
-	delivery := make(map[string]drivers.ReportDelivery)
+	delivery := make(map[string]*drivers.ReportDelivery)
 	for _, recipient := range emailRecipients {
-		delivery[recipient] = drivers.ReportDelivery{
+		delivery[recipient] = &drivers.ReportDelivery{
 			OpenURL:           "https://example.com/open",
 			ExportURL:         "https://example.com/export",
 			EditURL:           "https://example.com/edit",
@@ -1073,7 +1073,7 @@ func (a *creatorModeAdmin) GetReportMetadata(ctx context.Context, reportName, ow
 	}
 	// Channels such as Slack use the delivery for anonymous recipients, stored under the empty key
 	if anonRecipients {
-		delivery[""] = drivers.ReportDelivery{
+		delivery[""] = &drivers.ReportDelivery{
 			OpenURL:        "https://example.com/open",
 			ExportURL:      "https://example.com/export",
 			UnsubscribeURL: "https://example.com/unsubscribe",

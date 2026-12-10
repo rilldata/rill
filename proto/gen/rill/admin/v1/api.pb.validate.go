@@ -39503,6 +39503,8 @@ func (m *GetAlertMetaResponse) validate(all bool) error {
 
 	}
 
+	// no validation rules for QueryForOboEmail
+
 	if len(errors) > 0 {
 		return GetAlertMetaResponseMultiError(errors)
 	}
@@ -56302,6 +56304,8 @@ func (m *GetReportMetaResponse_DeliveryMeta) validate(all bool) error {
 	}
 
 	// no validation rules for EmbedOwner
+
+	// no validation rules for OboEmail
 
 	if len(errors) > 0 {
 		return GetReportMetaResponse_DeliveryMetaMultiError(errors)

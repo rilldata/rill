@@ -359,8 +359,8 @@ _[string]_ - Token sets up the Personal Access Token
 
 ### `auth`
 
-_[string]_ - Set to `obo` to run dashboard queries on behalf of the signed-in Rill Cloud user,
-with a Databricks token for that user from account-wide token federation.
+_[string]_ - Set to `obo` to run dashboard queries as the signed-in Rill Cloud user, and alerts and reports as the user who created them,
+with Databricks tokens for those users from account-wide token federation.
 `token` remains the credential for everything else, such as model builds.
 See [Run queries as each viewer](/developers/build/connectors/olap/databricks#run-queries-as-each-viewer).
 
