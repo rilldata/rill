@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	grpc_middleware "github.com/grpc-ecosystem/go-grpc-middleware"
 	"github.com/grpc-ecosystem/go-grpc-middleware/util/metautils"
@@ -241,9 +242,16 @@ func (a *Authenticator) parseClaimsFromToken(ctx context.Context, token string) 
 			}
 			return nil, err
 		}
-		// Tokens issued before the creation time was added to them don't have it; they are accepted until they expire.
-		if embedToken.EmbedUserCreatedOn != 0 && embedToken.EmbedUserCreatedOn != embedUser.CreatedOn.UnixMicro() {
-			return nil, errors.New("embed user not found")
+		if embedToken.EmbedUserCreatedOn != 0 {
+			if embedToken.EmbedUserCreatedOn != embedUser.CreatedOn.UnixMicro() {
+				return nil, errors.New("embed user not found")
+			}
+		} else {
+			// Tokens issued before the creation time was added to them must have been issued after the user was created.
+			// JWT times have second precision, so a token issued in the same second the user was recreated is accepted.
+			if embedToken.IssuedAt == nil || embedToken.IssuedAt.Before(embedUser.CreatedOn.Truncate(time.Second)) {
+				return nil, errors.New("embed user not found")
+			}
 		}
 		return WithClaims(ctx, &embedClaims{token: embedToken, admin: a.admin}), nil
 	}

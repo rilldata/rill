@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/golang-jwt/jwt/v4"
+	"github.com/rilldata/rill/admin"
 	"github.com/rilldata/rill/admin/client"
 	"github.com/rilldata/rill/admin/database"
 	"github.com/rilldata/rill/admin/jobs/river"
@@ -205,6 +207,28 @@ func TestEmbedUsers(t *testing.T) {
 		_, err = alice.CreateBookmark(t.Context(), &adminv1.CreateBookmarkRequest{DisplayName: "Stale", ResourceKind: runtime.ResourceKindExplore, ResourceName: "dash"})
 		require.Equal(t, codes.Unauthenticated, status.Code(err))
 		_, err = newAlice.CreateBookmark(t.Context(), &adminv1.CreateBookmarkRequest{DisplayName: "Fresh", ResourceKind: runtime.ResourceKindExplore, ResourceName: "dash"})
+		require.NoError(t, err)
+
+		// Tokens issued before the creation time was added to them only work if they were issued after the user was created.
+		embedUser, err := adm.Admin.DB.FindEmbedUser(t.Context(), aliceID)
+		require.NoError(t, err)
+		legacyClient := func(issuedOn time.Time) *client.Client {
+			tkn, err := adm.Issuer.SignClaims(&admin.EmbedToken{
+				RegisteredClaims: jwt.RegisteredClaims{
+					Subject:   aliceID,
+					Audience:  jwt.ClaimStrings{"rill:admin:embed"},
+					IssuedAt:  jwt.NewNumericDate(issuedOn),
+					ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
+				},
+				ProjectID:   proj.ID,
+				EmbedUserID: aliceID,
+			})
+			require.NoError(t, err)
+			return adm.NewClient(t, tkn)
+		}
+		_, err = legacyClient(embedUser.CreatedOn.Add(-time.Second)).CreateBookmark(t.Context(), &adminv1.CreateBookmarkRequest{DisplayName: "Stale legacy", ResourceKind: runtime.ResourceKindExplore, ResourceName: "dash"})
+		require.Equal(t, codes.Unauthenticated, status.Code(err))
+		_, err = legacyClient(time.Now()).CreateBookmark(t.Context(), &adminv1.CreateBookmarkRequest{DisplayName: "Fresh legacy", ResourceKind: runtime.ResourceKindExplore, ResourceName: "dash"})
 		require.NoError(t, err)
 	})
 }

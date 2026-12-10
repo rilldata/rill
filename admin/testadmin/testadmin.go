@@ -65,6 +65,7 @@ type Fixture struct {
 	Admin      *admin.Service
 	Server     *server.Server
 	ServerOpts *server.Options
+	Issuer     *runtimeauth.Issuer
 	Audience   *runtimeauth.Audience
 	// Slack is the fake Slack API that the Rill app for Slack talks to.
 	Slack *FakeSlack
@@ -233,6 +234,7 @@ func NewWithOptionalRuntime(t *testing.T, startRt bool) *Fixture {
 		Admin:             adm,
 		Server:            srv,
 		ServerOpts:        srvOpts,
+		Issuer:            issuer,
 		Audience:          aud,
 		Slack:             fakeSlack,
 		Runtime:           rtFixture.Runtime,

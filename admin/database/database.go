@@ -1451,7 +1451,6 @@ type UpsertEmbedUserOptions struct {
 
 // VirtualFile represents an ad-hoc file for a project (not managed in Git)
 type VirtualFile struct {
-	Environment  string    `db:"environment"`
 	Path         string    `db:"path"`
 	Data         []byte    `db:"data"`
 	OwnerID      *string   `db:"owner_id"`
