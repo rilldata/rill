@@ -804,6 +804,7 @@
   "chat_report_prompt_explore": "Informe de IA para {explore}",
   "chat_report_prompt_explore_time_range": "Informe de IA para {explore} que cubre {timeRange}",
   "chat_report_prompt_time_range": "Informe de IA que cubre {timeRange}",
+  "chat_resize_handle": "Redimensionar chat",
   "chat_send_message": "Enviar mensaje",
   "chat_share_conversation": "Compartir conversación",
   "chat_share_copied": "¡Copiado!",

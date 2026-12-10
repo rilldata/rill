@@ -55,6 +55,16 @@ This context-aware functionality means you can ask questions like:
 Opening AI Chat from within a dashboard allows for more natural, context-aware questions. The AI understands what you're looking at, so you don't need to repeat filters or time ranges in your questions.
 :::
 
+### Resize the Chat Panel
+
+The chat panel opens beside your dashboard. To give long answers, tables and charts more room, make it wider:
+
+- **Drag** the grip on the panel's left edge. The panel can grow to three quarters of the page's width.
+- **Double-click** the edge to go back to the default width.
+- **With the keyboard**, press `Tab` until the edge is focused, then press the Left and Right arrow keys. `Home` and `End` jump to the narrowest and widest size.
+
+Rill remembers the width in your browser, so the panel opens at the same size next time. If the window is too narrow for that width, the panel shrinks to fit and returns to your width when the window grows again. This works the same way on Explore and Canvas dashboards, in embedded dashboards and in Rill Developer.
+
 ### Suggested Prompts
 
 If the project administrator has configured starter prompts for a dashboard or for the project, a new chat shows them as clickable suggestions. Click one to send it with your current filters and time range applied. Prompts are configured with the `ai_prompts` key; see [AI Configuration](/developers/build/ai-configuration#suggested-prompts).
