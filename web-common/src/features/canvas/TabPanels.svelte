@@ -30,7 +30,9 @@
   const activeTabIndex = $derived(group.activeTabIndex);
   const equalHeight = $derived(group.equalHeight);
   const activeTab = $derived($tabs[$activeTabIndex]);
-  const activeRowsKey = $derived(activeTab?.rowsKey);
+  // Read through $tabs, not activeTab: updateRows changes the key on the same tab object,
+  // and the tabs are set again after it.
+  const activeRowsKey = $derived($tabs[$activeTabIndex]?.rowsKey);
 
   // The height each tab last had on screen, by tab name, with the rows it had then: a tab
   // whose rows changed since goes back to its placeholder rows until it is opened again.

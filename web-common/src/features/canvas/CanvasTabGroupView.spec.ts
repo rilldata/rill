@@ -53,6 +53,29 @@ function placeholderRowHeights(container: HTMLElement) {
   );
 }
 
+// jsdom has no layout: report the size that `size` gives for whichever tab is on screen.
+function reportPanelSize(size: () => { width: number; height: number }) {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe() {
+        const contentRect = size();
+        this.callback(
+          [{ contentRect } as ResizeObserverEntry],
+          this as unknown as ResizeObserver,
+        );
+      }
+      disconnect() {}
+    },
+  );
+}
+
+function firstPlaceholderMinHeight(container: HTMLElement) {
+  return container.querySelector<HTMLElement>(".tab-panel.placeholder")?.style
+    .minHeight;
+}
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -95,28 +118,11 @@ describe("tab group with equal_height", () => {
   });
 
   it("drops the measured height of a tab whose rows changed", async () => {
-    // jsdom has no layout: report 500px for whichever tab is on screen.
-    vi.stubGlobal(
-      "ResizeObserver",
-      class {
-        constructor(private callback: ResizeObserverCallback) {}
-        observe() {
-          const contentRect = { width: 1000, height: 500 };
-          this.callback(
-            [{ contentRect } as ResizeObserverEntry],
-            this as unknown as ResizeObserver,
-          );
-        }
-        disconnect() {}
-      },
-    );
+    reportPanelSize(() => ({ width: 1000, height: 500 }));
     const { group, container } = renderGroup(true);
-    const overviewMinHeight = () =>
-      container.querySelector<HTMLElement>(".tab-panel.placeholder")?.style
-        .minHeight;
 
     await fireEvent.click(screen.getByRole("tab", { name: "detail" }));
-    expect(overviewMinHeight()).toBe("500px");
+    expect(firstPlaceholderMinHeight(container)).toBe("500px");
 
     // The overview tab loses its chart while another tab is open.
     group.updateFromSpec(
@@ -127,6 +133,23 @@ describe("tab group with equal_height", () => {
     );
     await tick();
     expect(placeholderRowHeights(container)[0]).toEqual(["40px"]);
-    expect(overviewMinHeight()).toBe("0px");
+    expect(firstPlaceholderMinHeight(container)).toBe("0px");
+  });
+
+  it("keeps the measured height of a tab whose rows changed while it was open", async () => {
+    reportPanelSize(() => ({ width: 1000, height: 500 }));
+    const { group, container } = renderGroup(true);
+
+    // The overview tab is edited while it is open.
+    group.updateFromSpec(
+      "breakdowns",
+      [tab("overview", [280]), ...TABS.slice(1)],
+      0,
+      true,
+    );
+    await tick();
+
+    await fireEvent.click(screen.getByRole("tab", { name: "detail" }));
+    expect(firstPlaceholderMinHeight(container)).toBe("500px");
   });
 });
