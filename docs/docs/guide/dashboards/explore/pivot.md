@@ -75,7 +75,7 @@ Select **Totals** above the pivot table to show a totals row, at the top or the 
 
 ### Time Column Order
 
-When time is split into columns, click the time pill in **Columns** and set **Column order** to run them oldest first (the default) or newest first, so a weekly comparison can start from the latest week. The order applies to every time column, whichever time pill you set it from. Rows keep their own sort, which you set by clicking a column header.
+When time is split into columns, click the time pill in **Columns** and set **Column order** to run them oldest first (the default) or newest first, so a weekly comparison can start from the latest week. Each time pill in **Columns** keeps its own order, so you can run one time column newest first and leave another oldest first. Rows keep their own sort, which you set by clicking a column header.
 
 :::note Downloads
 The order applies to the table on screen. CSV and Excel downloads and scheduled reports of the pivot list the time columns oldest first.

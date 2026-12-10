@@ -352,7 +352,9 @@ export class PivotCanvasComponent extends BaseCanvasComponent<
       );
     }
     if ("time_column_order" in patch && "col_dimensions" in next) {
-      const stripped = stripColumnDimensionOrders(next.col_dimensions);
+      const stripped = stripColumnDimensionOrders(
+        normalized.col_dimensions ?? next.col_dimensions,
+      );
       if (stripped) normalized.col_dimensions = stripped;
     }
     if (Array.isArray(normalized.row_dimensions)) {
@@ -926,7 +928,10 @@ export class PivotCanvasComponent extends BaseCanvasComponent<
         metrics_view: currentSpec.metrics_view,
         columns: [
           ...(currentSpec.row_dimensions ?? []),
-          ...(currentSpec.col_dimensions ?? []).map(stripColumnDimensionKeys),
+          // Only time dimensions in `col_dimensions` take an `order`.
+          ...(stripColumnDimensionOrders(currentSpec.col_dimensions) ?? []).map(
+            stripColumnDimensionKeys,
+          ),
           ...(currentSpec.measures ?? []),
         ],
       };
