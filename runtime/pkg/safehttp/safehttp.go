@@ -27,22 +27,32 @@ func NewHTTPClient(allowPrivate bool, timeout time.Duration) *http.Client {
 // NewTransport returns an HTTP transport for talking to servers configured by project files.
 // Unless allowPrivate is set, it refuses to dial addresses on loopback, private or link-local networks,
 // which protects hosted services from being pointed at internal services through a connector URL.
+// For the same reason, it only uses a proxy from the environment when allowPrivate is set:
+// the dialer would check the proxy's address instead of the destination's, and the proxy could reach internal services on its behalf.
 func NewTransport(allowPrivate bool, connectTimeout time.Duration) *http.Transport {
-	dialer := &net.Dialer{Timeout: connectTimeout}
 	t := &http.Transport{
-		Proxy:               http.ProxyFromEnvironment,
-		DialContext:         dialer.DialContext,
+		DialContext:         NewDialer(allowPrivate, connectTimeout),
 		TLSHandshakeTimeout: connectTimeout,
 		MaxIdleConnsPerHost: 8,
 		IdleConnTimeout:     90 * time.Second,
 		ForceAttemptHTTP2:   true,
 	}
-	if !allowPrivate {
-		t.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
-			return safeDial(ctx, dialer, network, addr)
-		}
+	if allowPrivate {
+		t.Proxy = http.ProxyFromEnvironment
 	}
 	return t
+}
+
+// NewDialer returns a dial function for connecting to servers configured by project files, such as SMTP servers.
+// Unless allowPrivate is set, it refuses to dial addresses on loopback, private or link-local networks.
+func NewDialer(allowPrivate bool, timeout time.Duration) func(ctx context.Context, network, addr string) (net.Conn, error) {
+	dialer := &net.Dialer{Timeout: timeout}
+	if allowPrivate {
+		return dialer.DialContext
+	}
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		return safeDial(ctx, dialer, network, addr)
+	}
 }
 
 // CheckSameOriginRedirect is an http.Client redirect policy that follows at most 5 redirects, all within the origin of the original request.

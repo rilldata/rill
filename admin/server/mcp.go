@@ -23,6 +23,8 @@ import (
 	"github.com/rilldata/rill/runtime/pkg/httputil"
 	"github.com/rilldata/rill/runtime/pkg/middleware"
 	"github.com/rilldata/rill/runtime/pkg/observability"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 // mcpInstructions are the instructions advertised to clients of the admin service's MCP server.
@@ -245,6 +247,10 @@ func (s *Server) mcpForwardToolCall(name string, client *mcpClient) mcp.ToolHand
 		if err != nil {
 			if errors.Is(err, errNoProdAccess) {
 				return mcpToolErrorf("you do not have access to project %q", org+"/"+project), nil
+			}
+			// The auth token expired after mcpRequireAuth accepted it; retrying gets the client an authentication challenge.
+			if status.Code(err) == codes.Unauthenticated {
+				return mcpToolErrorf("your access token has expired; retry the call to reauthenticate"), nil
 			}
 			return nil, err
 		}

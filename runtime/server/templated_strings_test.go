@@ -13,6 +13,7 @@ import (
 	"github.com/rilldata/rill/runtime/testruntime"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
+	"google.golang.org/protobuf/types/known/structpb"
 )
 
 // TestResolveTemplatedString is a basic integration test that verifies the RPC delegates to the text resolver.
@@ -123,4 +124,70 @@ measures:
 		Body:       `{{ .env.secret }}`,
 	})
 	require.ErrorContains(t, err, `project variables (".env") and the full template data ("." or "$") are only available to templates in connectors and models`)
+}
+
+// TestResolveTemplatedString_UserAttributes verifies that the request's template cannot change the user attributes
+// that the security policies of the metrics views it queries are evaluated with.
+func TestResolveTemplatedString_UserAttributes(t *testing.T) {
+	rt, instanceID := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{
+		Files: map[string]string{
+			"rill.yaml": "",
+			"model.sql": `
+SELECT 'US' AS country, 100 AS revenue
+UNION ALL
+SELECT 'UK' AS country, 200 AS revenue
+`,
+			"mv.yaml": `
+type: metrics_view
+version: 1
+model: model
+dimensions:
+- column: country
+measures:
+- name: total_revenue
+  expression: SUM(revenue)
+security:
+  access: true
+  row_filter: country = '{{ .user.country }}'
+`,
+		},
+	})
+	testruntime.RequireReconcileState(t, rt, instanceID, 3, 0, 0)
+
+	srv, err := server.NewServer(t.Context(), &server.Options{}, rt, zap.NewNop(), ratelimit.NewNoop(), activity.NewNoopClient())
+	require.NoError(t, err)
+
+	viewerCtx := func() context.Context {
+		return auth.WithClaims(context.Background(), &runtime.SecurityClaims{
+			UserAttributes: map[string]any{"country": "US"},
+			Permissions:    []runtime.Permission{runtime.ReadAPI, runtime.ReadMetrics},
+		})
+	}
+
+	for _, body := range []string{
+		`{{ $_ := set .user "country" "UK" }}{{ metrics_sql "SELECT total_revenue FROM mv" }}`,
+		`{{ $_ := merge .user (dict "country" "UK") }}{{ $_ := mergeOverwrite .user (dict "country" "UK") }}{{ metrics_sql "SELECT total_revenue FROM mv" }}`,
+		`{{ metrics_sql "{{ $_ := set .user \"country\" \"UK\" }}SELECT total_revenue FROM mv" }}`,
+	} {
+		t.Run(body, func(t *testing.T) {
+			res, err := srv.ResolveTemplatedString(viewerCtx(), &runtimev1.ResolveTemplatedStringRequest{
+				InstanceId: instanceID,
+				Body:       body,
+			})
+			require.NoError(t, err)
+			require.Equal(t, "100", res.Body)
+		})
+	}
+
+	// The same applies to templates in metrics SQL queried directly.
+	res, err := srv.QueryResolver(viewerCtx(), &runtimev1.QueryResolverRequest{
+		InstanceId: instanceID,
+		Resolver:   "metrics_sql",
+		ResolverProperties: &structpb.Struct{
+			Fields: map[string]*structpb.Value{"sql": structpb.NewStringValue(`{{ $_ := set .user "country" "UK" }}SELECT total_revenue FROM mv`)},
+		},
+	})
+	require.NoError(t, err)
+	require.Len(t, res.Data, 1)
+	require.Equal(t, float64(100), res.Data[0].Fields["total_revenue"].GetNumberValue())
 }

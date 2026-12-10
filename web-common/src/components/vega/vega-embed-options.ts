@@ -2,6 +2,7 @@ import type { ColorMapping } from "@rilldata/web-common/features/components/char
 import { ComparisonDeltaPreviousSuffix } from "@rilldata/web-common/features/dashboards/filters/measure-filters/measure-filter-entry";
 import type { RuntimeClient } from "@rilldata/web-common/runtime-client/v2";
 import type { EmbedOptions } from "svelte-vega";
+import { loader as createLoader, type Loader } from "vega";
 import { expressionInterpreter } from "vega-interpreter";
 import type { Config } from "vega-lite";
 import {
@@ -57,12 +58,12 @@ export function createBaseEmbedOptions({
   hasComparison,
   themeBoundaryClass,
 }: CreateBaseEmbedOptionsParams): EmbedOptions {
-  const jwt = client?.getJwt();
-  const assetsBaseURL = client
-    ? `${client.host}/v1/instances/${client.instanceId}/assets/`
-    : undefined;
+  // vega-embed only infers the tooltip's base URL from loader options, not from a loader instance.
   const tooltipOptions: TooltipOptions = {
     theme: themeMode,
+    baseURL: client
+      ? `${client.host}/v1/instances/${client.instanceId}/assets/`
+      : undefined,
     ...(hasComparison || colorMapping?.length
       ? { formatTooltip: getTooltipFormatter(colorMapping) }
       : {}),
@@ -72,11 +73,7 @@ export function createBaseEmbedOptions({
     config: config || getRillTheme(themeMode === "dark"),
     renderer,
     tooltip: themeBoundaryClass
-      ? createThemedTooltipHandler(
-          // vega-embed adds the loader's base URL itself only when it builds the handler.
-          { ...tooltipOptions, baseURL: assetsBaseURL },
-          themeBoundaryClass,
-        )
+      ? createThemedTooltipHandler(tooltipOptions, themeBoundaryClass)
       : tooltipOptions,
     actions: false,
     logLevel: 0, // only show errors
@@ -86,18 +83,7 @@ export function createBaseEmbedOptions({
       expr: expressionInterpreter,
     }),
     expressionFunctions,
-    ...(client && {
-      loader: {
-        baseURL: assetsBaseURL,
-        ...(jwt && {
-          http: {
-            headers: {
-              Authorization: `Bearer ${jwt}`,
-            },
-          },
-        }),
-      },
-    }),
+    ...(client && { loader: createRuntimeLoader(client) }),
   };
 }
 
@@ -118,6 +104,49 @@ function createThemedTooltipHandler(
       ?.classList.toggle(themeBoundaryClass, value != null && value !== "");
   };
 }
+
+/**
+ * Vega loader for the resources a chart spec references, such as data URLs.
+ * Relative URLs resolve to the instance's assets,
+ * and the runtime JWT is sent only to the runtime host it was issued for:
+ * specs are authored content and may point at any host.
+ */
+function createRuntimeLoader(client: RuntimeClient): Loader {
+  const baseLoader = createLoader({
+    baseURL: `${client.host}/v1/instances/${client.instanceId}/assets/`,
+    // Always fetch; outside a browser (tests, SSR) Vega would otherwise read relative URLs from disk.
+    mode: "http",
+  });
+  return {
+    ...baseLoader,
+    http: (url, options) => {
+      const jwt = client.getJwt();
+      if (!jwt || !isSameOrigin(url, client.host)) {
+        return baseLoader.http(url, options);
+      }
+      const headers = new Headers(options?.headers);
+      headers.set("Authorization", `Bearer ${jwt}`);
+      return baseLoader.http(url, { ...options, headers });
+    },
+  };
+}
+
+// An empty host means the runtime is served from the page's own origin (Rill Developer).
+function isSameOrigin(url: string, host: string): boolean {
+  try {
+    const page = globalThis.location?.href;
+    return new URL(url, page).origin === new URL(host || page, page).origin;
+  } catch {
+    return false;
+  }
+}
+
+// Chart colors come from authored specs (canvas YAML, AI-generated charts)
+// and are written into the tooltip's HTML, which vega-tooltip assigns to `innerHTML`.
+// Only accept characters a CSS color can contain (hex, names, and functions such as
+// `rgb()`, `oklch()` or `color-mix()`), so a color cannot close the attribute or add CSS declarations,
+// and reject `url()`, which would load a resource from any host.
+const CSS_COLOR = /^(?![^]*url\()[#\w\s(),.%/+-]+$/i;
 
 export function getTooltipFormatter(colorMapping: ColorMapping) {
   const colorMap = new Map<string, string>();
@@ -177,7 +206,7 @@ export function getTooltipFormatter(colorMapping: ColorMapping) {
 
     // Helper: key color SVG (if present)
     const keyColorSvg = (color?: string) =>
-      color
+      color && CSS_COLOR.test(color)
         ? `<svg class="key-color"><circle cx="6" cy="6" r="6" style="fill:${color};"/></svg>`
         : "";
 

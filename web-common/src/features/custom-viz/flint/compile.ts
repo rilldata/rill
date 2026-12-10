@@ -2,7 +2,11 @@ import type { ChartWarning, RawEncodingValue } from "flint-chart/core";
 import { assembleVegaLite } from "flint-chart/vegalite";
 import { extent, ticks } from "d3-array";
 import type { VisualizationSpec } from "svelte-vega";
-import { sanitizeFieldName } from "@rilldata/web-common/components/vega/util";
+import {
+  escapeVegaString,
+  sanitizeFieldName,
+} from "@rilldata/web-common/components/vega/util";
+import { FieldAliases } from "./field-aliases";
 import type { FlintFields } from "./semantic-types";
 
 /**
@@ -39,6 +43,12 @@ export interface CompileOptions {
    * layout can make room for the labels it prints.
    */
   measureFormatters?: Record<string, (value: number) => string>;
+  /**
+   * Writes the original field names into field references and expressions, quoted for Vega,
+   * for a spec that is ejected and then edited against the query's columns. A rendered spec keeps
+   * identifier aliases there instead; see `FieldAliases`.
+   */
+  restoreFieldNames?: boolean;
 }
 
 export interface CompileResult {
@@ -54,6 +64,7 @@ export function compileFlintSpec({
   size,
   measureFields = [],
   measureFormatters = {},
+  restoreFieldNames = false,
 }: CompileOptions): CompileResult {
   if (!spec?.chartType) {
     return { spec: null, warnings: [], error: "No chart type provided" };
@@ -67,15 +78,29 @@ export function compileFlintSpec({
       ? { ...spec.chartProperties, innerRadius: DEFAULT_DONUT_HOLE }
       : spec.chartProperties;
 
-  let assembled: Record<string, unknown>;
+  // Flint and the steps below only see identifier names; see `FieldAliases`.
+  const aliases = new FieldAliases([
+    ...rows.flatMap((row) => Object.keys(row)),
+    ...Object.keys(fields.semantic_types),
+    ...Object.keys(fields.field_display_names),
+    ...encodingFieldNames(spec.encodings ?? {}),
+    ...measureFields,
+  ]);
+  const aliasedRows = aliases.isEmpty
+    ? rows
+    : rows.map((row) => aliases.aliasKeys(row));
+  const aliasedFields = aliases.aliasFields(fields);
+  const aliasedMeasures = measureFields.map((name) => aliases.alias(name));
+  const authored = aliases.aliasEncodings(spec.encodings ?? {});
+
   try {
-    assembled = assembleVegaLite({
-      data: { values: rows },
-      semantic_types: fields.semantic_types,
-      field_display_names: fields.field_display_names,
+    const assembled = assembleVegaLite({
+      data: { values: aliasedRows },
+      semantic_types: aliasedFields.semantic_types,
+      field_display_names: aliasedFields.field_display_names,
       chart_spec: {
         chartType: spec.chartType,
-        encodings: spec.encodings ?? {},
+        encodings: authored,
         // Flint treats baseSize as a target and canvasSize as a ceiling it may not exceed.
         // Passing the measured box as both pins the chart to its canvas slot.
         ...(size ? { baseSize: size, canvasSize: size } : {}),
@@ -93,6 +118,84 @@ export function compileFlintSpec({
         minSubplotSize: 40,
       },
     }) as Record<string, unknown>;
+
+    const warnings = (assembled._warnings as ChartWarning[] | undefined) ?? [];
+    const vegaSpec = stripInternalKeys(assembled);
+    deferToTheme(vegaSpec, authored);
+    orderSeries(vegaSpec);
+    applyMeasureFormatters(vegaSpec, aliasedMeasures);
+    switch (spec.chartType) {
+      case "Bump Chart":
+        rankBumpChart(
+          vegaSpec,
+          aliasedRows,
+          aliasedFields,
+          aliasedMeasures,
+          size,
+        );
+        break;
+      case "Bar Table":
+        formatBarTable(
+          vegaSpec,
+          authored,
+          aliasedFields,
+          aliasedMeasures,
+          size,
+        );
+        break;
+      case "Violin Plot":
+        shapeViolins(vegaSpec, aliasedRows, size);
+        break;
+      case "Rose Chart":
+        placeRoseLabels(vegaSpec, aliasedRows);
+        break;
+      case "Marginal Plot":
+        fitMarginalPlot(
+          vegaSpec,
+          aliasedRows,
+          aliasedFields,
+          size,
+          Object.fromEntries(
+            Object.entries(measureFormatters).map(([name, format]) => [
+              aliases.alias(name),
+              format,
+            ]),
+          ),
+        );
+        break;
+      case "Sparkline":
+        sortSparklineRows(vegaSpec);
+        break;
+    }
+    labelDerivedEncodings(vegaSpec, aliasedFields, aliasedMeasures);
+    formatMeasureLegends(vegaSpec);
+    labelFoldedSeries(
+      vegaSpec,
+      aliases.aliasFields(fields, { nameAsDisplayName: true }),
+    );
+    formatDiscreteTimeAxes(vegaSpec, aliasedFields.semantic_types);
+    formatNormalizedStackAxes(vegaSpec);
+    scaleDonutHole(vegaSpec);
+    fitSingleViewToContainer(vegaSpec, size);
+    fillRowFacetWidth(vegaSpec, aliasedRows, size);
+    spaceTimeAxisTicks(
+      vegaSpec,
+      aliasedRows,
+      aliasedFields.semantic_types,
+      size,
+    );
+
+    return {
+      spec: (restoreFieldNames
+        ? aliases.restoreAll(vegaSpec)
+        : aliases.restoreLabels(vegaSpec)) as VisualizationSpec,
+      warnings: warnings.map((warning) => ({
+        ...warning,
+        message: aliases.restoreText(warning.message),
+        ...(warning.field && { field: aliases.restoreText(warning.field) }),
+      })),
+      error: null,
+    };
   } catch (e) {
     return {
       spec: null,
@@ -100,44 +203,21 @@ export function compileFlintSpec({
       error: e instanceof Error ? e.message : String(e),
     };
   }
+}
 
-  const warnings = (assembled._warnings as ChartWarning[] | undefined) ?? [];
-  const vegaSpec = stripInternalKeys(assembled);
-  const authored = spec.encodings ?? {};
-  deferToTheme(vegaSpec, authored);
-  orderSeries(vegaSpec);
-  applyMeasureFormatters(vegaSpec, measureFields);
-  switch (spec.chartType) {
-    case "Bump Chart":
-      rankBumpChart(vegaSpec, rows, fields, measureFields, size);
-      break;
-    case "Bar Table":
-      formatBarTable(vegaSpec, authored, fields, measureFields, size);
-      break;
-    case "Violin Plot":
-      shapeViolins(vegaSpec, rows, size);
-      break;
-    case "Rose Chart":
-      placeRoseLabels(vegaSpec, rows);
-      break;
-    case "Marginal Plot":
-      fitMarginalPlot(vegaSpec, rows, fields, size, measureFormatters);
-      break;
-    case "Sparkline":
-      sortSparklineRows(vegaSpec);
-      break;
-  }
-  labelDerivedEncodings(vegaSpec, fields, measureFields);
-  formatMeasureLegends(vegaSpec);
-  labelFoldedSeries(vegaSpec, fields);
-  formatDiscreteTimeAxes(vegaSpec, fields.semantic_types);
-  formatNormalizedStackAxes(vegaSpec);
-  scaleDonutHole(vegaSpec);
-  fitSingleViewToContainer(vegaSpec, size);
-  fillRowFacetWidth(vegaSpec, rows, size);
-  spaceTimeAxisTicks(vegaSpec, rows, fields.semantic_types, size);
-
-  return { spec: vegaSpec as VisualizationSpec, warnings, error: null };
+/** The field names an authored chart spec binds, in `field`, `sortBy` or shorthand form. */
+function encodingFieldNames(
+  encodings: Record<string, RawEncodingValue>,
+): string[] {
+  return Object.values(encodings)
+    .flatMap((value) => (Array.isArray(value) ? value : [value]))
+    .flatMap((encoding) =>
+      typeof encoding === "string"
+        ? [encoding]
+        : [encoding.field, encoding.sortBy].filter(
+            (name): name is string => typeof name === "string",
+          ),
+    );
 }
 
 /**
@@ -471,7 +551,7 @@ function rankBumpChart(
   const groupby = [x.field, ...panels.map((def) => def.field as string)];
   spec.transform = [
     ...((spec.transform as unknown[] | undefined) ?? []),
-    { filter: `isValid(datum[${JSON.stringify(measure)}])` },
+    { filter: `isValid(datum['${escapeVegaString(measure)}'])` },
     {
       window: [{ op: "rank", as: BUMP_RANK_FIELD }],
       sort: [{ field: measure, order: "descending" }],
@@ -700,7 +780,7 @@ function shapeViolins(
       groupby: density.groupby,
     },
     {
-      calculate: `datum.${VIOLIN_PEAK_FIELD} > 0 ? datum[${JSON.stringify(densityField)}] / datum.${VIOLIN_PEAK_FIELD} : 0`,
+      calculate: `datum.${VIOLIN_PEAK_FIELD} > 0 ? datum['${escapeVegaString(densityField)}'] / datum.${VIOLIN_PEAK_FIELD} : 0`,
       as: densityField,
     },
   );
@@ -794,7 +874,7 @@ function placeRoseLabels(
   }
 
   // The label's angle is the middle of its wedge, clockwise from 12 o'clock.
-  const angle = `(scale('theta', datum[${JSON.stringify(category)}]) + bandwidth('theta') / 2)`;
+  const angle = `(scale('theta', datum['${escapeVegaString(category)}']) + bandwidth('theta') / 2)`;
   labels.mark = {
     ...(labels.mark as Record<string, unknown>),
     radiusOffset: ROSE_LABEL_OFFSET,
@@ -812,7 +892,7 @@ function placeRoseLabels(
     labels.transform = [
       ...((labels.transform as unknown[] | undefined) ?? []),
       {
-        filter: `datum[${JSON.stringify(valueField)}] >= ${longest * ROSE_LABELLED_RADIUS ** 2}`,
+        filter: `datum['${escapeVegaString(valueField)}'] >= ${longest * ROSE_LABELLED_RADIUS ** 2}`,
       },
     ];
   }

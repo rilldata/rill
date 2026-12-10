@@ -13,9 +13,11 @@ import (
 	"github.com/rilldata/rill/runtime"
 	"github.com/rilldata/rill/runtime/drivers"
 	"github.com/rilldata/rill/runtime/metricsview"
+	"github.com/rilldata/rill/runtime/pkg/errgroup"
 	"github.com/rilldata/rill/runtime/pkg/fieldselectorpb"
+	"github.com/rilldata/rill/runtime/pkg/observability"
 	"github.com/rilldata/rill/runtime/pkg/timeutil"
-	"golang.org/x/sync/errgroup"
+	"go.uber.org/zap"
 )
 
 const validateConcurrencyLimit = 10
@@ -654,8 +656,13 @@ func (e *Executor) validateIndividualDimensionsAndMeasures(ctx context.Context, 
 		})
 	}
 
-	// Wait for all validations to complete
-	_ = grp.Wait()
+	// Wait for all validations to complete.
+	// The goroutines report validation errors in res, so Wait only fails if one of them panicked;
+	// that must still fail validation rather than pass it.
+	if err := grp.Wait(); err != nil {
+		errgroup.LogPanic(e.rt.Logger, "panic while validating metrics view", err, zap.String("instance_id", e.instanceID), observability.ZapCtx(ctx))
+		res.OtherErrs = append(res.OtherErrs, fmt.Errorf("failed to validate dimensions and measures: %w", err))
+	}
 
 	// Sort errors by index (for stable output)
 	slices.SortFunc(res.DimensionErrs, func(a, b IndexErr) int { return a.Idx - b.Idx })

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"regexp"
 	"strings"
 	"time"
 
@@ -46,6 +47,11 @@ const runtimeAccessTokenDefaultTTL = 30 * time.Minute
 // Since low-risk embed users might not implement refresh, it defaults to a high value of 24 hours.
 // It can be overridden to a lower value when issued for high-risk embed users.
 const runtimeAccessTokenEmbedTTL = 24 * time.Hour
+
+// runtimeAccessTokenMaxTTL is the longest validity duration of JWTs issued for runtime access to callers who can't manage the deployment.
+// Since the runtime can't revoke a JWT, it bounds how long access outlives a revoked share link or project membership.
+// Callers who can manage the deployment are not bound by it, since they choose the TTL of embed tokens.
+const runtimeAccessTokenMaxTTL = 24 * time.Hour
 
 func (s *Server) ListProjectsForOrganization(ctx context.Context, req *adminv1.ListProjectsForOrganizationRequest) (*adminv1.ListProjectsForOrganizationResponse, error) {
 	observability.AddRequestAttributes(ctx,
@@ -379,7 +385,7 @@ func (s *Server) GetProject(ctx context.Context, req *adminv1.GetProjectRequest)
 		ttlDuration = time.Duration(req.AccessTokenTtlSeconds) * time.Second
 	}
 
-	jwt, err := s.issueRuntimeToken(ctx, &issueRuntimeTokenOptions{
+	jwt, _, err := s.issueRuntimeToken(ctx, &issueRuntimeTokenOptions{
 		project:            proj,
 		deployment:         depl,
 		projectPermissions: permissions,
@@ -526,6 +532,21 @@ func (s *Server) CreateProject(ctx context.Context, req *adminv1.CreateProjectRe
 		}
 	}
 
+	// prod_version is a sudo-only field, except for "latest" (the default).
+	// Other versions pin the project's runtime to a specific release, which may lack security fixes.
+	if req.ProdVersion == "" {
+		req.ProdVersion = "latest" // Backwards compatibility: older clients don't set it
+	}
+	if req.ProdVersion != "latest" {
+		if !claims.Superuser(ctx) {
+			return nil, status.Error(codes.PermissionDenied, "only superusers can set prod_version")
+		}
+		err := validateRuntimeVersion(req.ProdVersion)
+		if err != nil {
+			return nil, status.Error(codes.InvalidArgument, err.Error())
+		}
+	}
+
 	// Validate the tags before making any changes (such as starting a trial below)
 	tags, err := database.NormalizeProjectTags(req.Tags)
 	if err != nil {
@@ -581,11 +602,6 @@ func (s *Server) CreateProject(ctx context.Context, req *adminv1.CreateProjectRe
 
 	// Add dev TTL as 6 hours
 	devTTL := int64(devDeplTTL.Seconds())
-
-	// Backwards compatibility: if prod version is not set, default to "latest"
-	if req.ProdVersion == "" {
-		req.ProdVersion = "latest"
-	}
 
 	// Capture creating user (can be nil if created with a service token)
 	var userID *string
@@ -828,6 +844,18 @@ func (s *Server) UpdateProject(ctx context.Context, req *adminv1.UpdateProjectRe
 			if delta > 0 && usage.Slots+delta > org.QuotaSlotsTotal {
 				return nil, status.Errorf(codes.FailedPrecondition, "quota exceeded: org %q is limited to %d total slots; contact support for larger deployments", org.Name, org.QuotaSlotsTotal)
 			}
+		}
+	}
+
+	// prod_version is a sudo-only field, except for "latest" (the default) or the project's current version.
+	// Only allow other versions when the caller is a superuser using force access.
+	if req.ProdVersion != nil && *req.ProdVersion != "latest" && *req.ProdVersion != proj.ProdVersion {
+		if !forceAccess {
+			return nil, status.Error(codes.PermissionDenied, "only superusers can set prod_version")
+		}
+		err := validateRuntimeVersion(*req.ProdVersion)
+		if err != nil {
+			return nil, status.Error(codes.InvalidArgument, err.Error())
 		}
 	}
 
@@ -2569,4 +2597,18 @@ func valOrDefault[T any](ptr *T, def T) T {
 		return *ptr
 	}
 	return def
+}
+
+// runtimeVersionRegexp matches "latest", a full Git commit hash, or a semantic version with an optional "v" prefix and pre-release suffix (e.g. "v0.50.1-rc1").
+// Each of them is also a valid Docker image tag.
+var runtimeVersionRegexp = regexp.MustCompile(`^(latest|[a-f0-9]{40}|v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?)$`)
+
+// validateRuntimeVersion must accept only the complete value,
+// since provisioners render it into resource templates (e.g. as a container image tag) without escaping.
+func validateRuntimeVersion(v string) error {
+	// Docker image tags are limited to 128 characters.
+	if len(v) <= 128 && runtimeVersionRegexp.MatchString(v) {
+		return nil
+	}
+	return fmt.Errorf("invalid runtime version %q: must be \"latest\", a semantic version (e.g. \"v0.50.1\"), or a full Git commit hash", v)
 }

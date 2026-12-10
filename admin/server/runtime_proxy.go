@@ -15,6 +15,8 @@ import (
 	"github.com/rilldata/rill/admin/database"
 	"github.com/rilldata/rill/admin/server/auth"
 	"github.com/rilldata/rill/runtime/pkg/httputil"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 // runtimeProxyAccessTokenTTL is the TTL for tokens minted by the runtime proxy.
@@ -66,6 +68,11 @@ func (s *Server) runtimeProxyForOrgAndProject(w http.ResponseWriter, r *http.Req
 				// This is currently used by MCP clients that authenticate with OAuth.
 				w.Header().Set("WWW-Authenticate", fmt.Sprintf("Bearer resource_metadata=%q", s.admin.URLs.OAuthProtectedResourceMetadata(r)))
 			}
+			return httputil.Error(http.StatusUnauthorized, err)
+		}
+		if status.Code(err) == codes.Unauthenticated {
+			// The auth token expired after the auth middleware accepted it, so challenge the client to get a new one.
+			w.Header().Set("WWW-Authenticate", fmt.Sprintf("Bearer resource_metadata=%q", s.admin.URLs.OAuthProtectedResourceMetadata(r)))
 			return httputil.Error(http.StatusUnauthorized, err)
 		}
 		if err != nil {
@@ -206,13 +213,14 @@ func (s *Server) issueEphemeralRuntimeToken(ctx context.Context, proj *database.
 		return "", errNoProdAccess
 	}
 
-	return s.issueRuntimeToken(ctx, &issueRuntimeTokenOptions{
+	jwt, _, err := s.issueRuntimeToken(ctx, &issueRuntimeTokenOptions{
 		project:            proj,
 		deployment:         depl,
 		projectPermissions: permissions,
 		forOwner:           true,
 		ttl:                ttl,
 	})
+	return jwt, err
 }
 
 // runtimeHTTPHost returns the host to send HTTP requests to for a deployment.

@@ -452,7 +452,7 @@ func (s *Server) checkPublicURLsEnabled(ctx context.Context, proj *database.Proj
 		return status.Error(codes.FailedPrecondition, errPublicURLsUnchecked)
 	}
 
-	jwt, err := s.issueRuntimeToken(ctx, &issueRuntimeTokenOptions{
+	jwt, _, err := s.issueRuntimeToken(ctx, &issueRuntimeTokenOptions{
 		project:            proj,
 		deployment:         depl,
 		projectPermissions: projPerms,

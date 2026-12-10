@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/rilldata/rill/admin"
 	"github.com/rilldata/rill/admin/database"
 	"github.com/rilldata/rill/admin/server/auth"
 	adminv1 "github.com/rilldata/rill/proto/gen/rill/admin/v1"
@@ -52,17 +53,20 @@ type issueRuntimeTokenOptions struct {
 	extraAttributes map[string]any
 	// overrideResources optionally overrides and replaces other resource-restriction rules.
 	overrideResources []database.ResourceName
-	// ttl is how long the token is valid for.
+	// ttl is how long the token is requested to be valid for.
+	// The issued token may expire earlier; see issueRuntimeToken.
 	ttl time.Duration
 }
 
 // issueRuntimeToken issues a runtime JWT for a deployment based on the provided options and the currently authenticated user.
+// It returns the JWT and when it expires, which may be earlier than requested (see boundRuntimeTokenExpiry).
+// Credentials issued along with the JWT, such as an embed user's admin token, should expire at the same time.
 // It should only be used from server handlers as it requires the context to carry auth claims.
-func (s *Server) issueRuntimeToken(ctx context.Context, opts *issueRuntimeTokenOptions) (string, error) {
+func (s *Server) issueRuntimeToken(ctx context.Context, opts *issueRuntimeTokenOptions) (string, time.Time, error) {
 	// Get claims
 	claims := auth.GetClaims(ctx)
 	if claims == nil {
-		return "", status.Error(codes.Unauthenticated, "cannot issue runtime token without claims")
+		return "", time.Time{}, status.Error(codes.Unauthenticated, "cannot issue runtime token without claims")
 	}
 
 	// Validate that at most one "for" mode is set.
@@ -82,7 +86,7 @@ func (s *Server) issueRuntimeToken(ctx context.Context, opts *issueRuntimeTokenO
 		forCount++
 	}
 	if forCount > 1 {
-		return "", status.Error(codes.Internal, "at most one of forOwner/forUserID/forUserEmail/forUserAttributes may be set")
+		return "", time.Time{}, status.Error(codes.Internal, "at most one of forOwner/forUserID/forUserEmail/forUserAttributes may be set")
 	}
 
 	// Resolve principal: subject, attributes, and resource-restriction rules.
@@ -92,14 +96,14 @@ func (s *Server) issueRuntimeToken(ctx context.Context, opts *issueRuntimeTokenO
 	switch {
 	case opts.forOwner:
 		if opts.externalUserID != "" {
-			return "", status.Error(codes.Internal, "externalUserID cannot be specified together with forOwner")
+			return "", time.Time{}, status.Error(codes.Internal, "externalUserID cannot be specified together with forOwner")
 		}
 		switch claims.OwnerType() {
 		case auth.OwnerTypeUser:
 			subject = claims.OwnerID()
 			a, r, err := s.jwtAttributesAndRulesForUser(ctx, opts.project, claims.OwnerID(), opts.projectPermissions)
 			if err != nil {
-				return "", err
+				return "", time.Time{}, err
 			}
 			attr = a
 			rules = append(rules, r...)
@@ -109,38 +113,48 @@ func (s *Server) issueRuntimeToken(ctx context.Context, opts *issueRuntimeTokenO
 			}
 			a, err := s.jwtAttributesForService(ctx, claims.OwnerID(), opts.projectPermissions)
 			if err != nil {
-				return "", err
+				return "", time.Time{}, err
 			}
 			attr = a
 		case auth.OwnerTypeMagicAuthToken:
 			subject = claims.OwnerID()
 			mdl, ok := claims.AuthTokenModel().(*database.MagicAuthToken)
 			if !ok {
-				return "", status.Errorf(codes.Internal, "unexpected type %T for magic auth token model", claims.AuthTokenModel())
+				return "", time.Time{}, status.Errorf(codes.Internal, "unexpected type %T for magic auth token model", claims.AuthTokenModel())
 			}
 			attr = mdl.Attributes
 			magicRules, err := securityRulesFromMagicAuthToken(mdl)
 			if err != nil {
-				return "", err
+				return "", time.Time{}, err
 			}
 			rules = append(rules, magicRules...)
 		case auth.OwnerTypeAnon:
 			// Anonymous principal: no subject, no attributes, no rules.
 		default:
-			return "", status.Errorf(codes.InvalidArgument, "unsupported owner type %q", claims.OwnerType())
+			return "", time.Time{}, status.Errorf(codes.InvalidArgument, "unsupported owner type %q", claims.OwnerType())
 		}
 	case opts.forUserID != "", opts.forUserEmail != "", opts.forUserAttributes != nil:
+		// A user who issues a token for another user ("view as") gets the other user's attributes and rules, but not their identity,
+		// since the runtime keys per-user state by the subject, such as AI conversations and connected OAuth accounts.
+		// The "id" attribute still identifies the other user for security policies.
+		// Services issue tokens for the users they embed dashboards for, so those tokens do act as the user.
+		viewAs := opts.forUserID != "" && claims.OwnerType() == auth.OwnerTypeUser && claims.OwnerID() != opts.forUserID
 		if opts.forUserID != "" {
 			if opts.externalUserID != "" {
-				return "", status.Error(codes.Internal, "externalUserID cannot be specified together with forUserID")
+				return "", time.Time{}, status.Error(codes.Internal, "externalUserID cannot be specified together with forUserID")
 			}
-			subject = opts.forUserID
+			if !viewAs {
+				subject = opts.forUserID
+			}
 		}
 		u, err := s.resolveEndUser(ctx, opts.project, opts.forUserID, opts.forUserEmail, opts.forUserAttributes)
 		if err != nil {
-			return "", err
+			return "", time.Time{}, err
 		}
 		attr = u.attributes
+		if viewAs {
+			attr = mergeExtraAttributes(attr, map[string]any{"id": opts.forUserID})
+		}
 		rules = append(rules, securityRulesFromResources(u.restrictResources, u.resources)...)
 	default:
 		// No principal: no subject, no attributes, no rules.
@@ -208,21 +222,31 @@ func (s *Server) issueRuntimeToken(ctx context.Context, opts *issueRuntimeTokenO
 	if opts.grantManageAll {
 		// Must be for an owner who is a superuser
 		if !opts.forOwner {
-			return "", status.Error(codes.Internal, "grantManageAll requires forOwner")
+			return "", time.Time{}, status.Error(codes.Internal, "grantManageAll requires forOwner")
 		}
 		if !claims.Superuser(ctx) {
-			return "", status.Error(codes.PermissionDenied, "only superusers can issue management tokens")
+			return "", time.Time{}, status.Error(codes.PermissionDenied, "only superusers can issue management tokens")
 		}
 
 		// NOTE: ManageInstances is currently used by the runtime to allow skipping access checks.
 		systemPermissions = append(systemPermissions, runtime.ManageInstances)
 	}
 
+	// Bound when the token expires.
+	canManageDeployment := opts.projectPermissions.ManageProd
+	if opts.deployment.Environment == "dev" {
+		canManageDeployment = opts.projectPermissions.ManageDev
+	}
+	expiresOn, err := boundRuntimeTokenExpiry(claims, opts.ttl, canManageDeployment)
+	if err != nil {
+		return "", time.Time{}, err
+	}
+
 	// Issue JWT.
 	jwt, err := s.issuer.NewToken(runtimeauth.TokenOptions{
 		AudienceURL:       opts.deployment.RuntimeAudience,
 		Subject:           subject,
-		TTL:               opts.ttl,
+		ExpiresOn:         expiresOn,
 		SystemPermissions: systemPermissions,
 		InstancePermissions: map[string][]runtime.Permission{
 			opts.deployment.RuntimeInstanceID: instancePermissions,
@@ -231,9 +255,9 @@ func (s *Server) issueRuntimeToken(ctx context.Context, opts *issueRuntimeTokenO
 		SecurityRules: rules,
 	})
 	if err != nil {
-		return "", status.Errorf(codes.Internal, "could not issue jwt: %s", err.Error())
+		return "", time.Time{}, status.Errorf(codes.Internal, "could not issue jwt: %s", err.Error())
 	}
-	return jwt, nil
+	return jwt, expiresOn, nil
 }
 
 // endUser is the resolved identity of an end user that a runtime token or report is issued for.
@@ -361,6 +385,60 @@ func securityRulesFromMagicAuthToken(mdl *database.MagicAuthToken) ([]*runtimev1
 	}
 
 	return rules, nil
+}
+
+// boundRuntimeTokenExpiry returns when a runtime JWT requested to be valid for ttl from now should expire.
+// The runtime validates JWTs without consulting the admin service, so a JWT can't be revoked once issued.
+// Callers who can manage the deployment choose the TTL of the tokens they issue (e.g. for embeds that don't refresh their token).
+// Others get at most runtimeAccessTokenMaxTTL, which bounds how long access outlives a revoked share link or project membership.
+// In either case, the token doesn't outlive the credential that requested it, such as a share link with an expiry;
+// it returns an error if that credential has already expired.
+func boundRuntimeTokenExpiry(claims auth.Claims, ttl time.Duration, canManageDeployment bool) (time.Time, error) {
+	if !canManageDeployment {
+		ttl = min(ttl, runtimeAccessTokenMaxTTL)
+	}
+	now := time.Now()
+	expiresOn := now.Add(ttl)
+	if parentExpiresOn := authTokenExpiresOn(claims); parentExpiresOn != nil {
+		if !parentExpiresOn.After(now) {
+			return time.Time{}, status.Error(codes.Unauthenticated, "auth token is expired")
+		}
+		if parentExpiresOn.Before(expiresOn) {
+			expiresOn = *parentExpiresOn
+		}
+	}
+	return expiresOn, nil
+}
+
+// runtimeTokenTTLSeconds returns how many whole seconds are left until a runtime JWT that expires at expiresOn expires, or 0 if it has expired.
+// Handlers call it when building their response, so the time spent issuing the token is not counted as validity.
+// It uses the JWT's expiry claim, which is expiresOn rounded down to whole seconds.
+func runtimeTokenTTLSeconds(expiresOn time.Time) uint32 {
+	remaining := time.Until(expiresOn.Truncate(time.Second))
+	if remaining <= 0 {
+		return 0
+	}
+	return uint32(remaining / time.Second)
+}
+
+// authTokenExpiresOn returns when the credential that the claims were authenticated with expires.
+// It returns nil if the credential doesn't expire, or if there is no credential (anonymous claims).
+func authTokenExpiresOn(claims auth.Claims) *time.Time {
+	switch mdl := claims.AuthTokenModel().(type) {
+	case *database.UserAuthToken:
+		return mdl.ExpiresOn
+	case *database.ServiceAuthToken:
+		return mdl.ExpiresOn
+	case *database.DeploymentAuthToken:
+		return mdl.ExpiresOn
+	case *database.MagicAuthToken:
+		return mdl.ExpiresOn
+	case *admin.EmbedToken:
+		if mdl.ExpiresAt != nil {
+			return &mdl.ExpiresAt.Time
+		}
+	}
+	return nil
 }
 
 // mergeExtraAttributes returns attr with the keys of extra that attr doesn't already have.

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"regexp"
 
 	"github.com/mitchellh/mapstructure"
 	"github.com/rilldata/rill/runtime/drivers"
@@ -68,6 +69,10 @@ var spec = drivers.Spec{
 	},
 	ImplementsObjectStore: true,
 }
+
+// accountNameRegexp matches Azure storage account names, which are 3 to 24 lowercase letters and digits.
+// Uppercase letters are accepted since the account name ends up in a case-insensitive host name.
+var accountNameRegexp = regexp.MustCompile(`^[a-zA-Z0-9]{3,24}$`)
 
 type driver struct{}
 
@@ -144,6 +149,12 @@ func (d driver) Open(_ context.Context, _, instanceID string, config map[string]
 	err := mapstructure.WeakDecode(config, conf)
 	if err != nil {
 		return nil, err
+	}
+
+	// The account name becomes the host name of the storage endpoint, and a field of the connection string.
+	// Anything but a plain account name could point requests and their credentials at another host.
+	if conf.Account != "" && !accountNameRegexp.MatchString(conf.Account) {
+		return nil, errors.New("invalid azure_storage_account: a storage account name must have 3 to 24 letters and digits only")
 	}
 
 	conn := &Connection{

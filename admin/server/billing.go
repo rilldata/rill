@@ -1015,11 +1015,18 @@ func (s *Server) GetBillingProjectCredentials(ctx context.Context, req *adminv1.
 		return nil, err
 	}
 
+	// Bound when the JWT expires like other runtime JWTs.
+	// The caller can't manage the metrics project's deployment; it can only read the metrics of its own org.
+	expiresOn, err := boundRuntimeTokenExpiry(claims, runtimeAccessTokenDefaultTTL, false)
+	if err != nil {
+		return nil, err
+	}
+
 	// Generate JWT
 	jwt, err := s.issuer.NewToken(runtimeauth.TokenOptions{
 		AudienceURL: prodDepl.RuntimeAudience,
 		Subject:     claims.OwnerID(),
-		TTL:         runtimeAccessTokenDefaultTTL,
+		ExpiresOn:   expiresOn,
 		InstancePermissions: map[string][]runtime.Permission{
 			prodDepl.RuntimeInstanceID: {
 				runtime.ReadObjects,
@@ -1039,7 +1046,7 @@ func (s *Server) GetBillingProjectCredentials(ctx context.Context, req *adminv1.
 		RuntimeHost: prodDepl.RuntimeHost,
 		InstanceId:  prodDepl.RuntimeInstanceID,
 		AccessToken: jwt,
-		TtlSeconds:  uint32(runtimeAccessTokenDefaultTTL.Seconds()),
+		TtlSeconds:  runtimeTokenTTLSeconds(expiresOn),
 	}, nil
 }
 

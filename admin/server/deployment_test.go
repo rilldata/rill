@@ -28,7 +28,7 @@ func TestDeploymentJWTs(t *testing.T) {
 	adm := testadmin.NewWithOptionalRuntime(t, true)
 
 	// Create test users. Note: the first user becomes a superuser, so we let the second one own the org/project to avoid confounding effects.
-	_, _ = adm.NewUser(t)
+	u0, _ := adm.NewUser(t)
 	u1, u1Client := adm.NewUser(t)
 
 	// Create empty test project
@@ -79,6 +79,48 @@ func TestDeploymentJWTs(t *testing.T) {
 
 		perms := c.Instances[depl.RuntimeInstanceID]
 		requireHasPerms(t, perms, runtime.ReadInstance, runtime.ReadResolvers, runtime.EditTrigger)
+	})
+
+	t.Run("GetDeployment for the caller's own user ID", func(t *testing.T) {
+		resp, err := u1Client.GetDeployment(t.Context(), &adminv1.GetDeploymentRequest{
+			DeploymentId: depl.ID,
+			For:          &adminv1.GetDeploymentRequest_UserId{UserId: u1.ID},
+		})
+		require.NoError(t, err)
+
+		c := decodeJWT(t, resp.AccessToken)
+		require.Equal(t, u1.ID, c.Subject)
+		require.Equal(t, u1.Email, c.Attrs["email"])
+	})
+
+	// "View as" tokens evaluate security policies as the other user, but must not act as them:
+	// the runtime keys per-user state such as AI conversations and connected OAuth accounts by the subject.
+	t.Run("View as another user", func(t *testing.T) {
+		depl, err := u1Client.GetDeployment(t.Context(), &adminv1.GetDeploymentRequest{
+			DeploymentId: depl.ID,
+			For:          &adminv1.GetDeploymentRequest_UserId{UserId: u0.ID},
+		})
+		require.NoError(t, err)
+		creds, err := u1Client.GetDeploymentCredentials(t.Context(), &adminv1.GetDeploymentCredentialsRequest{
+			Org:     "jwt-test",
+			Project: "jwt-project",
+			For:     &adminv1.GetDeploymentCredentialsRequest_UserId{UserId: u0.ID},
+		})
+		require.NoError(t, err)
+		iframe, err := u1Client.GetIFrame(t.Context(), &adminv1.GetIFrameRequest{
+			Org:        "jwt-test",
+			Project:    "jwt-project",
+			Navigation: true,
+			For:        &adminv1.GetIFrameRequest_UserId{UserId: u0.ID},
+		})
+		require.NoError(t, err)
+
+		for _, tkn := range []string{depl.AccessToken, creds.AccessToken, iframe.AccessToken} {
+			c := decodeJWT(t, tkn)
+			require.Empty(t, c.Subject)
+			require.Equal(t, u0.ID, c.Attrs["id"])
+			require.Equal(t, u0.Email, c.Attrs["email"])
+		}
 	})
 
 	t.Run("GetDeployment for non-Rill email", func(t *testing.T) {
@@ -177,6 +219,16 @@ func TestDeploymentJWTs(t *testing.T) {
 		})
 		require.NoError(t, err)
 		require.Empty(t, decodeJWT(t, iframe.AccessToken).Subject)
+
+		// A service embedding a dashboard for a Rill user issues the token as that user.
+		iframe, err = svcClient.GetIFrame(t.Context(), &adminv1.GetIFrameRequest{
+			Org:        "jwt-test",
+			Project:    "jwt-project",
+			Navigation: true,
+			For:        &adminv1.GetIFrameRequest_UserId{UserId: u0.ID},
+		})
+		require.NoError(t, err)
+		require.Equal(t, u0.ID, decodeJWT(t, iframe.AccessToken).Subject)
 	})
 }
 

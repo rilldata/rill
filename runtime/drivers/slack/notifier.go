@@ -5,6 +5,7 @@ import (
 	"embed"
 	"fmt"
 	htemplate "html/template"
+	"net/http"
 	"strings"
 	"text/template"
 	"time"
@@ -22,9 +23,10 @@ import (
 var templatesFS embed.FS
 
 type notifier struct {
-	api       *slack.Client
-	props     *NotifierProperties
-	templates *template.Template
+	api           *slack.Client
+	webhookClient *http.Client
+	props         *NotifierProperties
+	templates     *template.Template
 }
 
 type NotifierProperties struct {
@@ -33,7 +35,7 @@ type NotifierProperties struct {
 	Webhooks []string `mapstructure:"webhooks"`
 }
 
-func newNotifier(token string, propsMap map[string]any) (*notifier, error) {
+func newNotifier(token string, webhookClient *http.Client, propsMap map[string]any) (*notifier, error) {
 	var api *slack.Client
 	if token != "" {
 		api = slack.New(token)
@@ -43,9 +45,10 @@ func newNotifier(token string, propsMap map[string]any) (*notifier, error) {
 		return nil, err
 	}
 	n := &notifier{
-		api:       api,
-		props:     props,
-		templates: template.Must(template.New("").ParseFS(templatesFS, "templates/slack/*.slack")),
+		api:           api,
+		webhookClient: webhookClient,
+		props:         props,
+		templates:     template.Must(template.New("").ParseFS(templatesFS, "templates/slack/*.slack")),
 	}
 	return n, nil
 }
@@ -244,7 +247,7 @@ func (n *notifier) sendTextViaWebhooks(txt string) error {
 		payload := slack.WebhookMessage{
 			Text: txt,
 		}
-		err := slack.PostWebhook(webhook, &payload)
+		err := slack.PostWebhookCustomHTTP(webhook, n.webhookClient, &payload)
 		if err != nil {
 			return fmt.Errorf("slack webhook error: %w", err)
 		}

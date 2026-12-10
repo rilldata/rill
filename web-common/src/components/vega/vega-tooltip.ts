@@ -62,8 +62,8 @@ export class VegaLiteTooltipHandler {
     el.setAttribute("id", TOOLTIP_ID);
     if (this.themeBoundaryClass) el.classList.add(this.themeBoundaryClass);
 
-    const formattedValue = this.valueFormatter(value);
-    el.innerHTML = formattedValue;
+    // The formatted value includes chart data, so it is shown as text, not parsed as HTML.
+    el.textContent = this.valueFormatter(value);
     document.body.appendChild(el);
 
     const parentBoundingClientRect = mouseLocationToBoundingRect({
