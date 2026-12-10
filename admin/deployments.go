@@ -791,7 +791,7 @@ func (s *Service) IssueRuntimeManagementToken(aud string) (string, error) {
 	jwt, err := s.issuer.NewToken(auth.TokenOptions{
 		AudienceURL:       aud,
 		Subject:           "admin-service",
-		TTL:               time.Hour,
+		ExpiresOn:         time.Now().Add(time.Hour),
 		SystemPermissions: []runtime.Permission{runtime.ManageInstances, runtime.ReadInstance, runtime.ManageInstance, runtime.EditTrigger, runtime.ReadObjects},
 	})
 	if err != nil {

@@ -33,7 +33,7 @@ func TestMiddleware(t *testing.T) {
 		token, err := iss.NewToken(TokenOptions{
 			AudienceURL:       aud.audienceURL,
 			Subject:           "token",
-			TTL:               time.Hour,
+			ExpiresOn:         time.Now().Add(time.Hour),
 			SystemPermissions: []runtime.Permission{runtime.ReadInstance},
 		})
 		require.NoError(t, err)

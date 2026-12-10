@@ -7,6 +7,7 @@ import (
 	"crypto/rsa"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -111,12 +112,8 @@ func NewEphemeralIssuer(issuerURL string) (*Issuer, error) {
 
 // TokenOptions provides options for Issuer.NewToken.
 type TokenOptions struct {
-	AudienceURL string
-	Subject     string
-	// TTL is how long the token is valid for from when it is issued.
-	TTL time.Duration
-	// ExpiresOn is when the token expires. If set, it takes precedence over TTL.
-	// It lets callers issue a token that expires together with other credentials.
+	AudienceURL         string
+	Subject             string
 	ExpiresOn           time.Time
 	SystemPermissions   []runtime.Permission
 	InstancePermissions map[string][]runtime.Permission
@@ -126,6 +123,10 @@ type TokenOptions struct {
 
 // NewToken issues a new JWT based on the provided options.
 func (i *Issuer) NewToken(opts TokenOptions) (string, error) {
+	if opts.ExpiresOn.IsZero() {
+		return "", errors.New("token expiry is required")
+	}
+
 	// Since the security policy is a proto message, we need to serialize it using protojson instead of json.Marshal.
 	var sec []json.RawMessage
 	if len(opts.SecurityRules) > 0 {
@@ -141,13 +142,9 @@ func (i *Issuer) NewToken(opts TokenOptions) (string, error) {
 
 	// Create claims
 	now := time.Now()
-	expiresOn := now.Add(opts.TTL)
-	if !opts.ExpiresOn.IsZero() {
-		expiresOn = opts.ExpiresOn
-	}
 	claims := &jwtClaims{
 		RegisteredClaims: jwt.RegisteredClaims{
-			ExpiresAt: jwt.NewNumericDate(expiresOn),
+			ExpiresAt: jwt.NewNumericDate(opts.ExpiresOn),
 			IssuedAt:  jwt.NewNumericDate(now),
 			NotBefore: jwt.NewNumericDate(now),
 			Issuer:    i.issuerURL,

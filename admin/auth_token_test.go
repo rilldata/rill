@@ -64,7 +64,7 @@ func TestEmbedToken(t *testing.T) {
 	token, err = issuer.NewToken(auth.TokenOptions{
 		AudienceURL: "http://runtime.example.com",
 		Subject:     "ext_abc",
-		TTL:         time.Hour,
+		ExpiresOn:   time.Now().Add(time.Hour),
 	})
 	require.NoError(t, err)
 	_, err = s.ValidateEmbedToken(token)
