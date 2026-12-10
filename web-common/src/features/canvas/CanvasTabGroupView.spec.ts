@@ -1,7 +1,7 @@
 import type { V1CanvasTab } from "@rilldata/web-common/runtime-client";
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { tick } from "svelte";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import CanvasTabGroupView from "./CanvasTabGroupView.svelte";
 import type { CanvasEntity } from "./stores/canvas-entity";
 import { TabGroup } from "./stores/tab-group";
@@ -53,7 +53,10 @@ function placeholderRowHeights(container: HTMLElement) {
   );
 }
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 describe("tab group with equal_height", () => {
   it("adds a hidden stand-in with the rows of every inactive tab", async () => {
@@ -89,5 +92,41 @@ describe("tab group with equal_height", () => {
     group.updateFromSpec("breakdowns", TABS, 0);
     await tick();
     expect(placeholderRowHeights(container)).toEqual([]);
+  });
+
+  it("drops the measured height of a tab whose rows changed", async () => {
+    // jsdom has no layout: report 500px for whichever tab is on screen.
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(private callback: ResizeObserverCallback) {}
+        observe() {
+          const contentRect = { width: 1000, height: 500 };
+          this.callback(
+            [{ contentRect } as ResizeObserverEntry],
+            this as unknown as ResizeObserver,
+          );
+        }
+        disconnect() {}
+      },
+    );
+    const { group, container } = renderGroup(true);
+    const overviewMinHeight = () =>
+      container.querySelector<HTMLElement>(".tab-panel.placeholder")?.style
+        .minHeight;
+
+    await fireEvent.click(screen.getByRole("tab", { name: "detail" }));
+    expect(overviewMinHeight()).toBe("500px");
+
+    // The overview tab loses its chart while another tab is open.
+    group.updateFromSpec(
+      "breakdowns",
+      [tab("overview", [40]), ...TABS.slice(1)],
+      0,
+      true,
+    );
+    await tick();
+    expect(placeholderRowHeights(container)[0]).toEqual(["40px"]);
+    expect(overviewMinHeight()).toBe("0px");
   });
 });

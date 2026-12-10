@@ -2,6 +2,7 @@
   import type { Snippet } from "svelte";
   import type { BaseCanvasComponent } from "./components/BaseCanvasComponent";
   import StaticRowsBlock from "./StaticRowsBlock.svelte";
+  import type { RowsBlock } from "./stores/layout-blocks";
   import type { TabGroup } from "./stores/tab-group";
 
   // The body of a tab group: the rows of its active tab, passed as children.
@@ -29,10 +30,14 @@
   const activeTabIndex = $derived(group.activeTabIndex);
   const equalHeight = $derived(group.equalHeight);
   const activeTab = $derived($tabs[$activeTabIndex]);
+  const activeRowsKey = $derived(activeTab?.rowsKey);
 
-  // The height each tab last had on screen, by tab name. The heights depend on the width
-  // they were measured at, so they are dropped when it changes.
-  let seenHeights = $state<Record<string, number>>({});
+  // The height each tab last had on screen, by tab name, with the rows it had then: a tab
+  // whose rows changed since goes back to its placeholder rows until it is opened again.
+  // The heights depend on the width they were measured at, so they are dropped when it changes.
+  let seenHeights = $state<Record<string, { height: number; rowsKey: string }>>(
+    {},
+  );
   let seenWidth = 0;
 
   let activePanel = $state<HTMLElement>();
@@ -41,7 +46,10 @@
   // and a new observer reports the current size right away.
   $effect(() => {
     const tabName = activeTab?.name;
-    if (!$equalHeight || !activePanel || !tabName) return;
+    const rowsKey = activeRowsKey;
+    if (!$equalHeight || !activePanel || !tabName || rowsKey === undefined) {
+      return;
+    }
     if (typeof ResizeObserver === "undefined") return;
 
     const observer = new ResizeObserver(([entry]) => {
@@ -52,12 +60,17 @@
         seenWidth = width;
         seenHeights = {};
       }
-      seenHeights[tabName] = height;
+      seenHeights[tabName] = { height, rowsKey };
     });
     observer.observe(activePanel);
 
     return () => observer.disconnect();
   });
+
+  function seenHeight(tab: RowsBlock) {
+    const seen = seenHeights[tab.name];
+    return seen?.rowsKey === tab.rowsKey ? seen.height : 0;
+  }
 </script>
 
 <div class="tab-panels">
@@ -71,7 +84,7 @@
         <div
           class="tab-panel placeholder"
           aria-hidden="true"
-          style:min-height="{seenHeights[tab.name] ?? 0}px"
+          style:min-height="{seenHeight(tab)}px"
         >
           <StaticRowsBlock
             block={tab}
