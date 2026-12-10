@@ -314,9 +314,9 @@ func (s *Server) Complete(ctx context.Context, req *runtimev1.CompleteRequest) (
 	// req.UiPagePath is deprecated and intentionally not read: the agents learn what the user is viewing from the analyst and developer contexts.
 	ctx = ai.WithUIContext(ctx, s.uiContextFromPB(req.UiActions))
 
-	// Validate request - either prompt or feedback context must be provided
-	if req.Prompt == "" && req.FeedbackAgentContext == nil {
-		return nil, status.Error(codes.InvalidArgument, "prompt or feedback_agent_context must be provided")
+	// Validate request - either prompt, feedback context or ask_user answers must be provided
+	if req.Prompt == "" && req.FeedbackAgentContext == nil && len(req.AskUserAnswers) == 0 {
+		return nil, status.Error(codes.InvalidArgument, "prompt, feedback_agent_context or ask_user_answers must be provided")
 	}
 
 	userAgent, err := s.completionUserAgent(req.UserAgent)
@@ -373,14 +373,25 @@ func (s *Server) Complete(ctx context.Context, req *runtimev1.CompleteRequest) (
 		}
 	}
 
+	// Answers to the ask_user questions of the previous turn replace the prompt
+	prompt := req.Prompt
+	askUserAnswers := askUserAnswersFromPB(req.AskUserAnswers)
+	if len(askUserAnswers) > 0 {
+		prompt, err = session.ResolveAskUserAnswers(askUserAnswers)
+		if err != nil {
+			return nil, status.Error(codes.InvalidArgument, err.Error())
+		}
+	}
+
 	// Make the call
 	var res *ai.RouterAgentResult
 	msg, err := session.CallTool(ctx, ai.RoleUser, ai.RouterAgentName, &res, ai.RouterAgentArgs{
-		Prompt:             req.Prompt,
+		Prompt:             prompt,
 		Agent:              req.Agent,
 		AnalystAgentArgs:   analystAgentArgs,
 		DeveloperAgentArgs: developerAgentArgs,
 		FeedbackAgentArgs:  feedbackAgentArgs,
+		AskUserAnswers:     askUserAnswers,
 	})
 	if err != nil && msg == nil {
 		// We only return errors when msg == nil. When msg != nil, the error was a tool call error, which will be captured in the messages.
@@ -425,9 +436,9 @@ func (s *Server) CompleteStreaming(req *runtimev1.CompleteStreamingRequest, stre
 	// req.UiPagePath is deprecated and intentionally not read: the agents learn what the user is viewing from the analyst and developer contexts.
 	ctx = ai.WithUIContext(ctx, s.uiContextFromPB(req.UiActions))
 
-	// Validate request - either prompt or feedback context must be provided
-	if req.Prompt == "" && req.FeedbackAgentContext == nil {
-		return status.Error(codes.InvalidArgument, "prompt or feedback_agent_context must be provided")
+	// Validate request - either prompt, feedback context or ask_user answers must be provided
+	if req.Prompt == "" && req.FeedbackAgentContext == nil && len(req.AskUserAnswers) == 0 {
+		return status.Error(codes.InvalidArgument, "prompt, feedback_agent_context or ask_user_answers must be provided")
 	}
 
 	userAgent, err := s.completionUserAgent(req.UserAgent)
@@ -527,14 +538,25 @@ func (s *Server) CompleteStreaming(req *runtimev1.CompleteStreamingRequest, stre
 		}
 	}
 
+	// Answers to the ask_user questions of the previous turn replace the prompt
+	prompt := req.Prompt
+	askUserAnswers := askUserAnswersFromPB(req.AskUserAnswers)
+	if len(askUserAnswers) > 0 {
+		prompt, err = session.ResolveAskUserAnswers(askUserAnswers)
+		if err != nil {
+			return status.Error(codes.InvalidArgument, err.Error())
+		}
+	}
+
 	// Make the call
 	var res *ai.RouterAgentResult
 	msg, err := session.CallTool(ctx, ai.RoleUser, ai.RouterAgentName, &res, ai.RouterAgentArgs{
-		Prompt:             req.Prompt,
+		Prompt:             prompt,
 		Agent:              req.Agent,
 		AnalystAgentArgs:   analystAgentArgs,
 		DeveloperAgentArgs: developerAgentArgs,
 		FeedbackAgentArgs:  feedbackAgentArgs,
+		AskUserAnswers:     askUserAnswers,
 	})
 	if err != nil && !errors.Is(err, context.Canceled) && msg == nil {
 		// We only return errors when msg == nil. When msg != nil, the error was a tool call error, which will be captured in the messages.
@@ -628,6 +650,25 @@ func (s *Server) completionUserAgent(userAgent string) (string, error) {
 		version = "unknown"
 	}
 	return fmt.Sprintf("rill/%s", version), nil
+}
+
+func askUserAnswersFromPB(pbs []*runtimev1.AskUserAnswer) []*ai.AskUserAnswerArgs {
+	if len(pbs) == 0 {
+		return nil
+	}
+	res := make([]*ai.AskUserAnswerArgs, len(pbs))
+	for i, pb := range pbs {
+		sels := make([]ai.AskUserSelectionArgs, len(pb.Selections))
+		for j, sel := range pb.Selections {
+			sels[j] = ai.AskUserSelectionArgs{OptionID: sel.OptionId, Note: sel.Note}
+		}
+		res[i] = &ai.AskUserAnswerArgs{
+			QuestionCallID: pb.QuestionCallId,
+			QuestionID:     pb.QuestionId,
+			Selections:     sels,
+		}
+	}
+	return res
 }
 
 // analystAgentArgsFromPB converts the analyst agent context of a completion request to the analyst agent's arguments.

@@ -15,6 +15,7 @@ import {
   getRuntimeServiceListResourcesQueryOptions,
   runtimeServiceForkConversation,
   type RuntimeServiceCompleteStreamingBody,
+  type V1AskUserAnswer,
   type V1ListResourcesResponse,
 } from "@rilldata/web-common/runtime-client";
 import type { ConnectError } from "@connectrpc/connect";
@@ -250,7 +251,7 @@ export class Conversation {
       }
     }
 
-    const userMessage = this.addOptimisticUserMessage(prompt);
+    const userMessage = this.addOptimisticUserMessage({ prompt });
 
     try {
       options?.onStreamStart?.(); // Callback for direct callers
@@ -320,6 +321,61 @@ export class Conversation {
         conversationId: this.conversationId,
       });
       this.streamError.set(formatTransportError(error as Error));
+    } finally {
+      this.isStreaming.set(false);
+    }
+  }
+
+  /**
+   * Answer the ask_user questions of the latest turn.
+   *
+   * The server builds the prompt from the answers and routes it to the agent that asked.
+   * Questions of the turn that are not answered are sent as skipped.
+   * Only the conversation's owner can answer, since forking a shared conversation changes its message IDs.
+   */
+  public async answerQuestions(
+    answers: V1AskUserAnswer[],
+    context?: RuntimeServiceCompleteStreamingBody,
+  ): Promise<void> {
+    if (get(this.isStreaming)) {
+      this.streamError.set("Please wait for the current response to complete");
+      return;
+    }
+    if (!answers.length) return;
+
+    this.streamError.set(null);
+    this.isStreaming.set(true);
+    this.hasReceivedFirstMessage = false;
+
+    // Mirrors the router_agent args the server stores, so the answers render before the server echoes them.
+    const userMessage = this.addOptimisticUserMessage({
+      ask_user_answers: answers.map((a) => ({
+        question_call_id: a.questionCallId,
+        question_id: a.questionId,
+        selections: (a.selections ?? []).map((sel) => ({
+          option_id: sel.optionId,
+          note: sel.note || undefined,
+        })),
+      })),
+    });
+
+    try {
+      this.events.emit("stream-start");
+      await this.startStreaming({
+        context: { ...context, askUserAnswers: answers },
+      });
+      this.events.emit("stream-complete", this.conversationId);
+    } catch (error) {
+      console.error("[Conversation] Answer submission error:", {
+        error,
+        conversationId: this.conversationId,
+      });
+      this.streamError.set(formatTransportError(error as Error));
+      // The answers never reached the server, so the questions can be answered again
+      if (!this.hasReceivedFirstMessage) {
+        this.removeMessageFromCache(userMessage.id);
+      }
+      this.events.emit("error", formatTransportError(error as Error));
     } finally {
       this.isStreaming.set(false);
     }
@@ -666,14 +722,16 @@ export class Conversation {
   /**
    * Add optimistic user message to cache
    */
-  private addOptimisticUserMessage(prompt: string): Message {
+  private addOptimisticUserMessage(
+    content: { prompt: string } | Record<string, unknown>,
+  ): Message {
     const userMessage = new Message({
       id: getOptimisticMessageId(),
       role: "user",
       type: MessageType.CALL,
       tool: ToolName.ROUTER_AGENT,
       contentType: MessageContentType.JSON,
-      contentData: JSON.stringify({ prompt }),
+      contentData: JSON.stringify(content),
       createdOn: Timestamp.now(),
       updatedOn: Timestamp.now(),
     });

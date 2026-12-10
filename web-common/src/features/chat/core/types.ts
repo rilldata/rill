@@ -66,6 +66,7 @@ export const ToolName = {
   // Common tools
   NAVIGATE: "navigate",
   CLICK_UI: "click_ui",
+  ASK_USER: "ask_user",
   LIST_SKILLS: "list_skills",
   LOAD_SKILL: "load_skill",
 } as const;

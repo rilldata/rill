@@ -12669,6 +12669,248 @@ var _ interface {
 	ErrorName() string
 } = FeedbackAgentContextValidationError{}
 
+// Validate checks the field values on AskUserAnswer with the rules defined in
+// the proto definition for this message. If any rules are violated, the first
+// error encountered is returned, or nil if there are no violations.
+func (m *AskUserAnswer) Validate() error {
+	return m.validate(false)
+}
+
+// ValidateAll checks the field values on AskUserAnswer with the rules defined
+// in the proto definition for this message. If any rules are violated, the
+// result is a list of violation errors wrapped in AskUserAnswerMultiError, or
+// nil if none found.
+func (m *AskUserAnswer) ValidateAll() error {
+	return m.validate(true)
+}
+
+func (m *AskUserAnswer) validate(all bool) error {
+	if m == nil {
+		return nil
+	}
+
+	var errors []error
+
+	// no validation rules for QuestionCallId
+
+	// no validation rules for QuestionId
+
+	for idx, item := range m.GetSelections() {
+		_, _ = idx, item
+
+		if all {
+			switch v := interface{}(item).(type) {
+			case interface{ ValidateAll() error }:
+				if err := v.ValidateAll(); err != nil {
+					errors = append(errors, AskUserAnswerValidationError{
+						field:  fmt.Sprintf("Selections[%v]", idx),
+						reason: "embedded message failed validation",
+						cause:  err,
+					})
+				}
+			case interface{ Validate() error }:
+				if err := v.Validate(); err != nil {
+					errors = append(errors, AskUserAnswerValidationError{
+						field:  fmt.Sprintf("Selections[%v]", idx),
+						reason: "embedded message failed validation",
+						cause:  err,
+					})
+				}
+			}
+		} else if v, ok := interface{}(item).(interface{ Validate() error }); ok {
+			if err := v.Validate(); err != nil {
+				return AskUserAnswerValidationError{
+					field:  fmt.Sprintf("Selections[%v]", idx),
+					reason: "embedded message failed validation",
+					cause:  err,
+				}
+			}
+		}
+
+	}
+
+	if len(errors) > 0 {
+		return AskUserAnswerMultiError(errors)
+	}
+
+	return nil
+}
+
+// AskUserAnswerMultiError is an error wrapping multiple validation errors
+// returned by AskUserAnswer.ValidateAll() if the designated constraints
+// aren't met.
+type AskUserAnswerMultiError []error
+
+// Error returns a concatenation of all the error messages it wraps.
+func (m AskUserAnswerMultiError) Error() string {
+	var msgs []string
+	for _, err := range m {
+		msgs = append(msgs, err.Error())
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// AllErrors returns a list of validation violation errors.
+func (m AskUserAnswerMultiError) AllErrors() []error { return m }
+
+// AskUserAnswerValidationError is the validation error returned by
+// AskUserAnswer.Validate if the designated constraints aren't met.
+type AskUserAnswerValidationError struct {
+	field  string
+	reason string
+	cause  error
+	key    bool
+}
+
+// Field function returns field value.
+func (e AskUserAnswerValidationError) Field() string { return e.field }
+
+// Reason function returns reason value.
+func (e AskUserAnswerValidationError) Reason() string { return e.reason }
+
+// Cause function returns cause value.
+func (e AskUserAnswerValidationError) Cause() error { return e.cause }
+
+// Key function returns key value.
+func (e AskUserAnswerValidationError) Key() bool { return e.key }
+
+// ErrorName returns error name.
+func (e AskUserAnswerValidationError) ErrorName() string { return "AskUserAnswerValidationError" }
+
+// Error satisfies the builtin error interface
+func (e AskUserAnswerValidationError) Error() string {
+	cause := ""
+	if e.cause != nil {
+		cause = fmt.Sprintf(" | caused by: %v", e.cause)
+	}
+
+	key := ""
+	if e.key {
+		key = "key for "
+	}
+
+	return fmt.Sprintf(
+		"invalid %sAskUserAnswer.%s: %s%s",
+		key,
+		e.field,
+		e.reason,
+		cause)
+}
+
+var _ error = AskUserAnswerValidationError{}
+
+var _ interface {
+	Field() string
+	Reason() string
+	Key() bool
+	Cause() error
+	ErrorName() string
+} = AskUserAnswerValidationError{}
+
+// Validate checks the field values on AskUserSelection with the rules defined
+// in the proto definition for this message. If any rules are violated, the
+// first error encountered is returned, or nil if there are no violations.
+func (m *AskUserSelection) Validate() error {
+	return m.validate(false)
+}
+
+// ValidateAll checks the field values on AskUserSelection with the rules
+// defined in the proto definition for this message. If any rules are
+// violated, the result is a list of violation errors wrapped in
+// AskUserSelectionMultiError, or nil if none found.
+func (m *AskUserSelection) ValidateAll() error {
+	return m.validate(true)
+}
+
+func (m *AskUserSelection) validate(all bool) error {
+	if m == nil {
+		return nil
+	}
+
+	var errors []error
+
+	// no validation rules for OptionId
+
+	// no validation rules for Note
+
+	if len(errors) > 0 {
+		return AskUserSelectionMultiError(errors)
+	}
+
+	return nil
+}
+
+// AskUserSelectionMultiError is an error wrapping multiple validation errors
+// returned by AskUserSelection.ValidateAll() if the designated constraints
+// aren't met.
+type AskUserSelectionMultiError []error
+
+// Error returns a concatenation of all the error messages it wraps.
+func (m AskUserSelectionMultiError) Error() string {
+	var msgs []string
+	for _, err := range m {
+		msgs = append(msgs, err.Error())
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// AllErrors returns a list of validation violation errors.
+func (m AskUserSelectionMultiError) AllErrors() []error { return m }
+
+// AskUserSelectionValidationError is the validation error returned by
+// AskUserSelection.Validate if the designated constraints aren't met.
+type AskUserSelectionValidationError struct {
+	field  string
+	reason string
+	cause  error
+	key    bool
+}
+
+// Field function returns field value.
+func (e AskUserSelectionValidationError) Field() string { return e.field }
+
+// Reason function returns reason value.
+func (e AskUserSelectionValidationError) Reason() string { return e.reason }
+
+// Cause function returns cause value.
+func (e AskUserSelectionValidationError) Cause() error { return e.cause }
+
+// Key function returns key value.
+func (e AskUserSelectionValidationError) Key() bool { return e.key }
+
+// ErrorName returns error name.
+func (e AskUserSelectionValidationError) ErrorName() string { return "AskUserSelectionValidationError" }
+
+// Error satisfies the builtin error interface
+func (e AskUserSelectionValidationError) Error() string {
+	cause := ""
+	if e.cause != nil {
+		cause = fmt.Sprintf(" | caused by: %v", e.cause)
+	}
+
+	key := ""
+	if e.key {
+		key = "key for "
+	}
+
+	return fmt.Sprintf(
+		"invalid %sAskUserSelection.%s: %s%s",
+		key,
+		e.field,
+		e.reason,
+		cause)
+}
+
+var _ error = AskUserSelectionValidationError{}
+
+var _ interface {
+	Field() string
+	Reason() string
+	Key() bool
+	Cause() error
+	ErrorName() string
+} = AskUserSelectionValidationError{}
+
 // Validate checks the field values on ListConversationsRequest with the rules
 // defined in the proto definition for this message. If any rules are
 // violated, the first error encountered is returned, or nil if there are no violations.
@@ -15500,6 +15742,40 @@ func (m *CompleteRequest) validate(all bool) error {
 
 	}
 
+	for idx, item := range m.GetAskUserAnswers() {
+		_, _ = idx, item
+
+		if all {
+			switch v := interface{}(item).(type) {
+			case interface{ ValidateAll() error }:
+				if err := v.ValidateAll(); err != nil {
+					errors = append(errors, CompleteRequestValidationError{
+						field:  fmt.Sprintf("AskUserAnswers[%v]", idx),
+						reason: "embedded message failed validation",
+						cause:  err,
+					})
+				}
+			case interface{ Validate() error }:
+				if err := v.Validate(); err != nil {
+					errors = append(errors, CompleteRequestValidationError{
+						field:  fmt.Sprintf("AskUserAnswers[%v]", idx),
+						reason: "embedded message failed validation",
+						cause:  err,
+					})
+				}
+			}
+		} else if v, ok := interface{}(item).(interface{ Validate() error }); ok {
+			if err := v.Validate(); err != nil {
+				return CompleteRequestValidationError{
+					field:  fmt.Sprintf("AskUserAnswers[%v]", idx),
+					reason: "embedded message failed validation",
+					cause:  err,
+				}
+			}
+		}
+
+	}
+
 	if len(errors) > 0 {
 		return CompleteRequestMultiError(errors)
 	}
@@ -15914,6 +16190,40 @@ func (m *CompleteStreamingRequest) validate(all bool) error {
 				return err
 			}
 			errors = append(errors, err)
+		}
+
+	}
+
+	for idx, item := range m.GetAskUserAnswers() {
+		_, _ = idx, item
+
+		if all {
+			switch v := interface{}(item).(type) {
+			case interface{ ValidateAll() error }:
+				if err := v.ValidateAll(); err != nil {
+					errors = append(errors, CompleteStreamingRequestValidationError{
+						field:  fmt.Sprintf("AskUserAnswers[%v]", idx),
+						reason: "embedded message failed validation",
+						cause:  err,
+					})
+				}
+			case interface{ Validate() error }:
+				if err := v.Validate(); err != nil {
+					errors = append(errors, CompleteStreamingRequestValidationError{
+						field:  fmt.Sprintf("AskUserAnswers[%v]", idx),
+						reason: "embedded message failed validation",
+						cause:  err,
+					})
+				}
+			}
+		} else if v, ok := interface{}(item).(interface{ Validate() error }); ok {
+			if err := v.Validate(); err != nil {
+				return CompleteStreamingRequestValidationError{
+					field:  fmt.Sprintf("AskUserAnswers[%v]", idx),
+					reason: "embedded message failed validation",
+					cause:  err,
+				}
+			}
 		}
 
 	}

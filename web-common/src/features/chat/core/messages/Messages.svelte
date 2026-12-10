@@ -17,6 +17,9 @@
   import SimpleToolCallBlock from "@rilldata/web-common/features/chat/core/messages/simple-tool-call/SimpleToolCallBlock.svelte";
   import ErrorMessage from "@rilldata/web-common/features/chat/core/messages/error/ErrorMessage.svelte";
   import McpAuthRequiredBlock from "./mcp-auth-required/McpAuthRequiredBlock.svelte";
+  import AskUserBlock from "./ask-user/AskUserBlock.svelte";
+  import { getAvailableUIActions } from "../ui-actions";
+  import type { V1AskUserAnswer } from "@rilldata/web-common/runtime-client";
   import SuggestedPrompts from "@rilldata/web-common/features/chat/core/suggested-prompts/SuggestedPrompts.svelte";
   import MemoryUpdateChip from "@rilldata/web-common/features/chat/memory/MemoryUpdateChip.svelte";
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
@@ -55,6 +58,21 @@
   // Message blocks for display
   $: blocksStore = currentConversation.getBlocks();
   $: blocks = $blocksStore;
+
+  // Answers to ask_user questions are sent with the same context as a typed message.
+  // Only the owner can answer, since forking a shared conversation changes its message IDs.
+  $: additionalContextStore = config.additionalContextStoreGetter();
+  $: additionalContext = $additionalContextStore;
+  $: isStreaming = $isStreamingStore;
+  $: isStreamingStore = currentConversation.isStreaming;
+  $: canAnswer = !isStreaming && ($getConversationQuery.data?.isOwner ?? true);
+
+  function answerQuestions(answers: V1AskUserAnswer[]) {
+    void currentConversation.answerQuestions(answers, {
+      ...additionalContext,
+      uiActions: getAvailableUIActions(),
+    });
+  }
 
   // Check if conversation is empty (for empty state display)
   $: isConversationEmpty =
@@ -166,6 +184,12 @@
         <MemoryUpdateChip {block} />
       {:else if block.type === "mcp-auth-required"}
         <McpAuthRequiredBlock {block} />
+      {:else if block.type === "ask-user"}
+        <AskUserBlock
+          {block}
+          disabled={!canAnswer}
+          onSubmit={answerQuestions}
+        />
       {/if}
     {/each}
   {/if}

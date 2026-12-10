@@ -5772,6 +5772,110 @@ export class FeedbackAgentContext extends Message$1<FeedbackAgentContext> {
 }
 
 /**
+ * An answer to a question the AI asked with the ask_user tool.
+ *
+ * @generated from message rill.runtime.v1.AskUserAnswer
+ */
+export class AskUserAnswer extends Message$1<AskUserAnswer> {
+  /**
+   * ID of the ask_user tool call message.
+   *
+   * @generated from field: string question_call_id = 1;
+   */
+  questionCallId = "";
+
+  /**
+   * ID of the question within the call.
+   *
+   * @generated from field: string question_id = 2;
+   */
+  questionId = "";
+
+  /**
+   * @generated from field: repeated rill.runtime.v1.AskUserSelection selections = 3;
+   */
+  selections: AskUserSelection[] = [];
+
+  constructor(data?: PartialMessage<AskUserAnswer>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.AskUserAnswer";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "question_call_id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "question_id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "selections", kind: "message", T: AskUserSelection, repeated: true },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): AskUserAnswer {
+    return new AskUserAnswer().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): AskUserAnswer {
+    return new AskUserAnswer().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): AskUserAnswer {
+    return new AskUserAnswer().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: AskUserAnswer | PlainMessage<AskUserAnswer> | undefined, b: AskUserAnswer | PlainMessage<AskUserAnswer> | undefined): boolean {
+    return proto3.util.equals(AskUserAnswer, a, b);
+  }
+}
+
+/**
+ * A selected option in an AskUserAnswer.
+ *
+ * @generated from message rill.runtime.v1.AskUserSelection
+ */
+export class AskUserSelection extends Message$1<AskUserSelection> {
+  /**
+   * An option ID from the question, or "other".
+   *
+   * @generated from field: string option_id = 1;
+   */
+  optionId = "";
+
+  /**
+   * Optional note; required for "other".
+   *
+   * @generated from field: string note = 2;
+   */
+  note = "";
+
+  constructor(data?: PartialMessage<AskUserSelection>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.AskUserSelection";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "option_id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "note", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): AskUserSelection {
+    return new AskUserSelection().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): AskUserSelection {
+    return new AskUserSelection().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): AskUserSelection {
+    return new AskUserSelection().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: AskUserSelection | PlainMessage<AskUserSelection> | undefined, b: AskUserSelection | PlainMessage<AskUserSelection> | undefined): boolean {
+    return proto3.util.equals(AskUserSelection, a, b);
+  }
+}
+
+/**
  * Request message for RuntimeService.ListConversations
  *
  * @generated from message rill.runtime.v1.ListConversationsRequest
@@ -6890,6 +6994,14 @@ export class CompleteRequest extends Message$1<CompleteRequest> {
    */
   locale = "";
 
+  /**
+   * Optional answers to questions the AI asked with the ask_user tool in the previous turn.
+   * When provided, the server builds the prompt from the answers and routes it to the agent that asked.
+   *
+   * @generated from field: repeated rill.runtime.v1.AskUserAnswer ask_user_answers = 20;
+   */
+  askUserAnswers: AskUserAnswer[] = [];
+
   constructor(data?: PartialMessage<CompleteRequest>) {
     super();
     proto3.util.initPartial(data, this);
@@ -6911,6 +7023,7 @@ export class CompleteRequest extends Message$1<CompleteRequest> {
     { no: 16, name: "model", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 17, name: "effort", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 19, name: "locale", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 20, name: "ask_user_answers", kind: "message", T: AskUserAnswer, repeated: true },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): CompleteRequest {
@@ -7084,6 +7197,14 @@ export class CompleteStreamingRequest extends Message$1<CompleteStreamingRequest
    */
   locale = "";
 
+  /**
+   * Optional answers to questions the AI asked with the ask_user tool in the previous turn.
+   * When provided, the server builds the prompt from the answers and routes it to the agent that asked.
+   *
+   * @generated from field: repeated rill.runtime.v1.AskUserAnswer ask_user_answers = 20;
+   */
+  askUserAnswers: AskUserAnswer[] = [];
+
   constructor(data?: PartialMessage<CompleteStreamingRequest>) {
     super();
     proto3.util.initPartial(data, this);
@@ -7105,6 +7226,7 @@ export class CompleteStreamingRequest extends Message$1<CompleteStreamingRequest
     { no: 16, name: "model", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 17, name: "effort", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 19, name: "locale", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 20, name: "ask_user_answers", kind: "message", T: AskUserAnswer, repeated: true },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): CompleteStreamingRequest {

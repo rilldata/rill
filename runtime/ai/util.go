@@ -20,6 +20,21 @@ func isRillUserAgent(s *Session) bool {
 	return strings.HasPrefix(s.CatalogSession().UserAgent, "rill")
 }
 
+// isRillChatUserAgent reports whether the session belongs to Rill's in-app chat, which can show interactive elements such as buttons.
+// It excludes the first-party clients that can't: Slack, the CLI, and unattended AI reports.
+func isRillChatUserAgent(s *Session) bool {
+	if !isRillUserAgent(s) {
+		return false
+	}
+	ua := s.CatalogSession().UserAgent
+	for _, headless := range []string{"rill/slack", "rill/cli", reportUserAgent} {
+		if ua == headless || strings.HasPrefix(ua, headless+"/") {
+			return false
+		}
+	}
+	return true
+}
+
 // mcpChartsEnabled reports whether external MCP clients get charts: create_chart, chart_data, the MCP Apps widget and the rill-charts skill.
 // chat_charts turns charts on or off in every AI chat, and mcp_charts turns them off for external clients alone.
 func mcpChartsEnabled(ff map[string]bool) bool {
