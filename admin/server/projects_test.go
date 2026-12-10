@@ -45,22 +45,18 @@ func TestCreateProjectSlots(t *testing.T) {
 func TestCreateProjectBlockFreemium(t *testing.T) {
 	fix := testadmin.New(t)
 	fix.ServerOpts.BlockFreemiumProjects = true
-	// The superuser must be created first; the first user is made a superuser anyway.
-	_, sc := fix.NewSuperuser(t)
-	_, uc := fix.NewUser(t)
+	_, c := fix.NewUser(t)
 
 	for _, tt := range []struct {
 		name     string
-		client   *client.Client
 		freemium bool
 		want     codes.Code
 	}{
-		{name: "paid", client: uc, want: codes.OK},
-		{name: "freemium", client: uc, freemium: true, want: codes.FailedPrecondition},
-		{name: "freemium superuser", client: sc, freemium: true, want: codes.OK},
+		{name: "paid", want: codes.OK},
+		{name: "freemium", freemium: true, want: codes.FailedPrecondition},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			org, err := tt.client.CreateOrganization(t.Context(), &adminv1.CreateOrganizationRequest{Name: randomName()})
+			org, err := c.CreateOrganization(t.Context(), &adminv1.CreateOrganizationRequest{Name: randomName()})
 			require.NoError(t, err)
 			if tt.freemium {
 				// The noop biller doesn't put orgs on the free plan, so raise its billing issue directly.
@@ -72,7 +68,7 @@ func TestCreateProjectBlockFreemium(t *testing.T) {
 				})
 				require.NoError(t, err)
 			}
-			_, err = tt.client.CreateProject(t.Context(), &adminv1.CreateProjectRequest{Org: org.Organization.Name, Project: "p1", SkipDeploy: true})
+			_, err = c.CreateProject(t.Context(), &adminv1.CreateProjectRequest{Org: org.Organization.Name, Project: "p1", SkipDeploy: true})
 			require.Equal(t, tt.want, status.Code(err))
 		})
 	}

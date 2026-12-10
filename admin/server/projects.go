@@ -560,7 +560,7 @@ func (s *Server) CreateProject(ctx context.Context, req *adminv1.CreateProjectRe
 		return nil, err
 	}
 
-	if s.opts.BlockFreemiumProjects && !claims.Superuser(ctx) {
+	if s.opts.BlockFreemiumProjects {
 		for _, t := range []database.BillingIssueType{database.BillingIssueTypeNeverSubscribed, database.BillingIssueTypeOnCreditTrial} {
 			_, err := s.admin.DB.FindBillingIssueByTypeForOrg(ctx, org.ID, t)
 			if err == nil {
