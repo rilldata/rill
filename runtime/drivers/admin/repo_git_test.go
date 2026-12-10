@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/rilldata/rill/runtime/pkg/gitutil"
@@ -1101,4 +1103,125 @@ func withCleanGitEnv(t *testing.T) {
 	t.Setenv("GIT_CONFIG_GLOBAL", empty)
 	t.Setenv("GIT_CONFIG_SYSTEM", empty)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1") // belt-and-suspenders for older gits
+}
+
+func TestRepo_dotEnvFilesAreNotCommitted(t *testing.T) {
+	withCleanGitEnv(t)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir()) // No global excludes file either
+	ctx := context.Background()
+
+	localDir := t.TempDir()
+	remoteDir := setupTestGitRepository(t)
+	cloneAndCreateRemoteEditBranch(t, localDir, remoteDir)
+	// The project only ignores .env, like the .gitignore that the CLI creates.
+	require.NoError(t, os.WriteFile(filepath.Join(localDir, ".gitignore"), []byte(".DS_Store\n\n# Rill\n.env\ntmp\n"), 0o644))
+
+	r := newRepo(&Handle{logger: zap.NewNop()})
+	r.git = newEditableGitRepo(localDir, remoteDir, "edit-branch", "main", "")
+	r.ready = true
+
+	// Write env files that the .gitignore doesn't cover yet, directly and by renaming.
+	require.NoError(t, r.Put(ctx, "/.dev.env", strings.NewReader("PASSWORD=placeholder\n")))
+	require.NoError(t, r.Put(ctx, "/nested/.env", strings.NewReader("PASSWORD=placeholder\n")))
+	require.NoError(t, r.Put(ctx, "/draft.txt", strings.NewReader("PASSWORD=placeholder\n")))
+	require.NoError(t, r.Rename(ctx, "/draft.txt", "/.prod.env"))
+	require.NoError(t, r.Put(ctx, "/.env", strings.NewReader("PASSWORD=placeholder\n")))
+	require.NoError(t, r.Put(ctx, "/model.sql", strings.NewReader("SELECT 1\n")))
+
+	// The checkpoint commit stages all files that are not ignored.
+	require.NoError(t, r.git.commitToDefaultBranch(ctx, "Checkpoint commit", false))
+
+	out, err := exec.Command("git", "-C", remoteDir, "ls-tree", "-r", "--name-only", "edit-branch").CombinedOutput()
+	require.NoError(t, err, string(out))
+	committed := strings.Fields(string(out))
+	require.Contains(t, committed, "model.sql")
+	require.Contains(t, committed, ".gitignore")
+	require.NotContains(t, committed, ".dev.env")
+	require.NotContains(t, committed, ".prod.env")
+	require.NotContains(t, committed, ".env")
+	require.NotContains(t, committed, "nested/.env")
+
+	gitignore, err := os.ReadFile(filepath.Join(localDir, ".gitignore"))
+	require.NoError(t, err)
+	require.Equal(t, ".DS_Store\n\n# Rill\n.env\ntmp\n.dev.env\nnested/.env\n.prod.env\n", string(gitignore))
+}
+
+func TestGitRepo_changedDotEnvFilesAreNotCommitted(t *testing.T) {
+	for _, subpath := range []string{"", "project"} {
+		t.Run("subpath="+subpath, func(t *testing.T) {
+			withCleanGitEnv(t)
+			t.Setenv("XDG_CONFIG_HOME", t.TempDir()) // No global excludes file either
+			ctx := context.Background()
+
+			localDir := t.TempDir()
+			remoteDir := setupTestGitRepository(t)
+			cloneAndCreateRemoteEditBranch(t, localDir, remoteDir)
+			projectDir := filepath.Join(localDir, subpath)
+			require.NoError(t, os.MkdirAll(projectDir, os.ModePerm))
+
+			// The edit branch already tracks two env files, as after a checkpoint that ran before env files were ignored.
+			require.NoError(t, os.WriteFile(filepath.Join(projectDir, ".env"), []byte("KEY=committed\n"), 0o644))
+			require.NoError(t, os.WriteFile(filepath.Join(projectDir, ".prod.env"), []byte("KEY=unchanged\n"), 0o644))
+			require.NoError(t, execGitCommand(exec.Command("git", "-C", localDir, "add", "--all")))
+			require.NoError(t, execGitCommand(exec.Command("git", "-C", localDir, "commit", "-m", "Track env files")))
+
+			// One tracked env file changes, and a new env file has no entry in .gitignore (as when a concurrent write of .gitignore dropped it).
+			require.NoError(t, os.WriteFile(filepath.Join(projectDir, ".env"), []byte("KEY=changed\n"), 0o644))
+			require.NoError(t, os.WriteFile(filepath.Join(projectDir, ".dev.env"), []byte("KEY=added\n"), 0o644))
+			require.NoError(t, os.WriteFile(filepath.Join(projectDir, "model.sql"), []byte("SELECT 1\n"), 0o644))
+
+			r := newEditableGitRepo(localDir, remoteDir, "edit-branch", "main", subpath)
+			require.NoError(t, r.commitToDefaultBranch(ctx, "Checkpoint commit", false))
+
+			// The changed and the new env file are not committed. The changed one is no longer tracked, but still on disk.
+			out, err := exec.Command("git", "-C", remoteDir, "ls-tree", "-r", "--name-only", "edit-branch").CombinedOutput()
+			require.NoError(t, err, string(out))
+			committed := strings.Fields(string(out))
+			require.Contains(t, committed, path.Join(subpath, "model.sql"))
+			require.Contains(t, committed, path.Join(subpath, ".prod.env"))
+			require.NotContains(t, committed, path.Join(subpath, ".env"))
+			require.NotContains(t, committed, path.Join(subpath, ".dev.env"))
+			out, err = exec.Command("git", "-C", remoteDir, "log", "-p", "edit-branch").CombinedOutput()
+			require.NoError(t, err, string(out))
+			require.NotContains(t, string(out), "KEY=changed")
+			require.NotContains(t, string(out), "KEY=added")
+			contents, err := os.ReadFile(filepath.Join(projectDir, ".env"))
+			require.NoError(t, err)
+			require.Equal(t, "KEY=changed\n", string(contents))
+
+			// Both are ignored now, so later changes to them are not committed either.
+			gitignore, err := os.ReadFile(filepath.Join(projectDir, ".gitignore"))
+			require.NoError(t, err)
+			require.ElementsMatch(t, []string{".env", ".dev.env"}, strings.Fields(string(gitignore)))
+		})
+	}
+}
+
+func TestGitRepo_mergeToBranchKeepsDotEnvFilesOnDisk(t *testing.T) {
+	withCleanGitEnv(t)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir()) // No global excludes file either
+	ctx := context.Background()
+
+	localDir := t.TempDir()
+	remoteDir := setupTestGitRepository(t)
+	cloneAndCreateRemoteEditBranch(t, localDir, remoteDir)
+
+	// Both branches track an env file, which then changes on disk.
+	require.NoError(t, os.WriteFile(filepath.Join(localDir, ".env"), []byte("KEY=committed\n"), 0o644))
+	require.NoError(t, execGitCommand(exec.Command("git", "-C", localDir, "add", "--all")))
+	require.NoError(t, execGitCommand(exec.Command("git", "-C", localDir, "commit", "-m", "Track env file")))
+	require.NoError(t, execGitCommand(exec.Command("git", "-C", localDir, "push", "origin", "edit-branch", "edit-branch:main")))
+	require.NoError(t, os.WriteFile(filepath.Join(localDir, ".env"), []byte("KEY=changed\n"), 0o644))
+
+	r := newEditableGitRepo(localDir, remoteDir, "edit-branch", "main", "")
+	require.NoError(t, r.mergeToBranch(ctx, "main", false))
+
+	// The change is not pushed, and checking out main and merging the untracked file into it doesn't lose the file.
+	verifyCurrentBranch(t, localDir, "edit-branch")
+	contents, err := os.ReadFile(filepath.Join(localDir, ".env"))
+	require.NoError(t, err)
+	require.Equal(t, "KEY=changed\n", string(contents))
+	out, err := exec.Command("git", "-C", remoteDir, "log", "-p", "--all").CombinedOutput()
+	require.NoError(t, err, string(out))
+	require.NotContains(t, string(out), "KEY=changed")
 }

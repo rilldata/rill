@@ -19,6 +19,9 @@ import type { RuntimeClient } from "@rilldata/web-common/runtime-client/v2";
 
 const REFETCH_LIST_FILES_THROTTLE_MS = 100;
 
+// Files read by the env store: `.env`, and on Cloud also `.dev.env`.
+const ENV_STORE_FILES = new Set(["/.env", "/.dev.env"]);
+
 export interface FileInvalidatorState {
   /** Paths the watcher has seen. Used to decide whether a refetchListFiles is needed. */
   seenFiles: Set<string>;
@@ -70,7 +73,7 @@ export async function handleFileEvent(
           });
           await invalidate("app:init");
           eventBus.emit("rill-yaml-updated");
-        } else if (event.path === "/.env") {
+        } else if (ENV_STORE_FILES.has(event.path)) {
           eventBus.emit("env-file-updated", event.path);
         }
         state.seenFiles.add(event.path);
@@ -89,7 +92,7 @@ export async function handleFileEvent(
         // project-bound and the next load of rill.yaml handles re-issuance.
         if (event.path === "/rill.yaml") {
           await invalidate("app:init");
-        } else if (event.path === "/.env") {
+        } else if (ENV_STORE_FILES.has(event.path)) {
           // Notify the env store on delete too, otherwise it keeps stale keys
           // and a later commit would re-serialize the removed secrets.
           eventBus.emit("env-file-updated", event.path);

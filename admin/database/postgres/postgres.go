@@ -1130,7 +1130,7 @@ func (c *connection) UpdateUsergroupDescription(ctx context.Context, description
 	return res, nil
 }
 
-func (c *connection) DeleteUsergroup(ctx context.Context, groupID string) error {
+func (c *connection) DeleteUsergroup(ctx context.Context, groupID string, checkedAdminRoles *database.UsergroupAdminRoles) error {
 	// Pending org invites reference usergroups by ID without a foreign key, so scrub the group from them first.
 	// The scrub and the delete must land together, otherwise a failed delete would silently drop the invitees' group assignment.
 	ctx, tx, err := c.NewTx(ctx, true)
@@ -1138,6 +1138,13 @@ func (c *connection) DeleteUsergroup(ctx context.Context, groupID string) error 
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+
+	if checkedAdminRoles != nil {
+		err = c.checkUsergroupAdminRolesUnchanged(ctx, groupID, checkedAdminRoles)
+		if err != nil {
+			return err
+		}
+	}
 
 	_, err = c.getDB(ctx).ExecContext(ctx, "UPDATE org_invites SET usergroup_ids = array_remove(usergroup_ids, $1::text) WHERE $1::text = ANY(usergroup_ids)", groupID)
 	if err != nil {
@@ -1151,6 +1158,48 @@ func (c *connection) DeleteUsergroup(ctx context.Context, groupID string) error 
 	}
 
 	return tx.Commit()
+}
+
+// checkUsergroupAdminRolesUnchanged locks the usergroup and its role assignments until the current transaction ends,
+// and returns ErrNotFound if the group's admin roles are no longer the given ones.
+// Locking the group's row makes new role assignments for it wait, since their foreign key checks lock it too,
+// and locking the assignments makes changes to their roles wait, so the roles can't change until the group is deleted.
+func (c *connection) checkUsergroupAdminRolesUnchanged(ctx context.Context, groupID string, checked *database.UsergroupAdminRoles) error {
+	var n int
+	err := c.getDB(ctx).QueryRowxContext(ctx, "SELECT 1 FROM usergroups WHERE id=$1 FOR UPDATE", groupID).Scan(&n)
+	if err != nil {
+		return parseErr("usergroup", err)
+	}
+	_, err = c.getDB(ctx).ExecContext(ctx, "SELECT 1 FROM usergroups_orgs_roles WHERE usergroup_id=$1 FOR UPDATE", groupID)
+	if err != nil {
+		return parseErr("org group member", err)
+	}
+	_, err = c.getDB(ctx).ExecContext(ctx, "SELECT 1 FROM usergroups_projects_roles WHERE usergroup_id=$1 FOR UPDATE", groupID)
+	if err != nil {
+		return parseErr("project group member", err)
+	}
+
+	var orgAdmin bool
+	err = c.getDB(ctx).QueryRowxContext(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM usergroups_orgs_roles uor JOIN org_roles r ON r.id = uor.org_role_id
+			WHERE uor.usergroup_id=$1 AND r.admin=true
+		)
+	`, groupID).Scan(&orgAdmin)
+	if err != nil {
+		return parseErr("org group member role", err)
+	}
+	projectIDs, err := c.FindProjectIDsForAdminUsergroup(ctx, groupID)
+	if err != nil {
+		return err
+	}
+
+	slices.Sort(projectIDs)
+	checkedProjectIDs := slices.Sorted(slices.Values(checked.ProjectIDs))
+	if orgAdmin != checked.OrgAdmin || !slices.Equal(projectIDs, checkedProjectIDs) {
+		return parseErr("usergroup admin roles", sql.ErrNoRows)
+	}
+	return nil
 }
 
 func (c *connection) FindUsergroupsForUser(ctx context.Context, userID, orgID string) ([]*database.Usergroup, error) {
@@ -2065,6 +2114,15 @@ func (c *connection) FindOrganizationRole(ctx context.Context, name string) (*da
 	return role, nil
 }
 
+func (c *connection) FindOrganizationRoleByID(ctx context.Context, id string) (*database.OrganizationRole, error) {
+	role := &database.OrganizationRole{}
+	err := c.getDB(ctx).QueryRowxContext(ctx, "SELECT * FROM org_roles WHERE id=$1", id).StructScan(role)
+	if err != nil {
+		return nil, parseErr("org role", err)
+	}
+	return role, nil
+}
+
 func (c *connection) FindProjectRoles(ctx context.Context) ([]*database.ProjectRole, error) {
 	var res []*database.ProjectRole
 	err := c.getDB(ctx).SelectContext(ctx, &res, "SELECT * FROM project_roles")
@@ -2279,10 +2337,28 @@ func (c *connection) FindOrganizationMemberUser(ctx context.Context, orgID, user
 	return user, nil
 }
 
+func (c *connection) FindOrganizationMemberUserRole(ctx context.Context, orgID, userID string) (*database.OrganizationRole, error) {
+	role := &database.OrganizationRole{}
+	err := c.getDB(ctx).QueryRowxContext(ctx, `
+		SELECT r.* FROM users_orgs_roles uor
+		JOIN org_roles r ON r.id = uor.org_role_id
+		WHERE uor.org_id=$1 AND uor.user_id=$2
+	`, orgID, userID).StructScan(role)
+	if err != nil {
+		return nil, parseErr("org member role", err)
+	}
+	return role, nil
+}
+
 func (c *connection) FindOrganizationMemberUserAdminStatus(ctx context.Context, orgID, userID string) (isAdmin, isLastAdmin bool, err error) {
 	err = c.getDB(ctx).QueryRowxContext(ctx, `
 		SELECT
-			r.admin,
+			r.admin OR EXISTS (
+				SELECT 1 FROM usergroups_users uug
+				JOIN usergroups_orgs_roles ugor ON ugor.usergroup_id = uug.usergroup_id
+				JOIN org_roles ugr ON ugr.id = ugor.org_role_id
+				WHERE uug.user_id=$2 AND ugor.org_id=$1 AND ugr.admin=true
+			),
 			NOT EXISTS (SELECT 1 FROM users_orgs_roles uor JOIN org_roles r ON r.id = uor.org_role_id WHERE uor.org_id=$1 AND r.admin=true AND uor.user_id != $2 LIMIT 1)
 		FROM users_orgs_roles uor
 		JOIN org_roles r ON r.id = uor.org_role_id
@@ -2292,6 +2368,26 @@ func (c *connection) FindOrganizationMemberUserAdminStatus(ctx context.Context, 
 		return false, false, parseErr("org member admin status", err)
 	}
 	return isAdmin, isLastAdmin, nil
+}
+
+func (c *connection) FindProjectIDsForAdminOrganizationMemberUser(ctx context.Context, orgID, userID string) ([]string, error) {
+	var res []string
+	err := c.getDB(ctx).SelectContext(ctx, &res, `
+		SELECT upr.project_id FROM users_projects_roles upr
+		JOIN projects p ON p.id = upr.project_id
+		JOIN project_roles r ON r.id = upr.project_role_id
+		WHERE p.org_id=$1 AND upr.user_id=$2 AND r.admin=true
+		UNION
+		SELECT ugpr.project_id FROM usergroups_users uug
+		JOIN usergroups ug ON ug.id = uug.usergroup_id
+		JOIN usergroups_projects_roles ugpr ON ugpr.usergroup_id = ug.id
+		JOIN project_roles r ON r.id = ugpr.project_role_id
+		WHERE ug.org_id=$1 AND uug.user_id=$2 AND r.admin=true
+	`, orgID, userID)
+	if err != nil {
+		return nil, parseErr("org member project roles", err)
+	}
+	return res, nil
 }
 
 func (c *connection) InsertOrganizationMemberUser(ctx context.Context, orgID, userID, roleID string, attributes map[string]interface{}, ifNotExists bool) (bool, error) {
@@ -2333,13 +2429,13 @@ func (c *connection) InsertOrganizationMemberUser(ctx context.Context, orgID, us
 	return rows != 0, nil
 }
 
-func (c *connection) DeleteOrganizationMemberUser(ctx context.Context, orgID, userID string) error {
-	res, err := c.getDB(ctx).ExecContext(ctx, "DELETE FROM users_orgs_roles WHERE user_id = $1 AND org_id = $2", userID, orgID)
+func (c *connection) DeleteOrganizationMemberUser(ctx context.Context, orgID, userID, currentRoleID string) error {
+	res, err := c.getDB(ctx).ExecContext(ctx, "DELETE FROM users_orgs_roles WHERE user_id = $1 AND org_id = $2 AND ($3 = '' OR org_role_id::TEXT = $3)", userID, orgID, currentRoleID)
 	return checkDeleteRow("org member", res, err)
 }
 
-func (c *connection) UpdateOrganizationMemberUserRole(ctx context.Context, orgID, userID, roleID string) error {
-	res, err := c.getDB(ctx).ExecContext(ctx, `UPDATE users_orgs_roles SET org_role_id = $1 WHERE user_id = $2 AND org_id = $3`, roleID, userID, orgID)
+func (c *connection) UpdateOrganizationMemberUserRole(ctx context.Context, orgID, userID, currentRoleID, roleID string) error {
+	res, err := c.getDB(ctx).ExecContext(ctx, `UPDATE users_orgs_roles SET org_role_id = $1 WHERE user_id = $2 AND org_id = $3 AND org_role_id = $4`, roleID, userID, orgID, currentRoleID)
 	return checkUpdateRow("org member", res, err)
 }
 
@@ -2633,15 +2729,15 @@ func (c *connection) InsertOrganizationMemberUsergroup(ctx context.Context, grou
 	return nil
 }
 
-func (c *connection) UpdateOrganizationMemberUsergroup(ctx context.Context, groupID, orgID, roleID string) error {
+func (c *connection) UpdateOrganizationMemberUsergroup(ctx context.Context, groupID, orgID, currentRoleID, roleID string) error {
 	res, err := c.getDB(ctx).ExecContext(ctx, `
-		UPDATE usergroups_orgs_roles SET org_role_id = $3 WHERE usergroup_id = $1 AND org_id = $2
-	`, groupID, orgID, roleID)
+		UPDATE usergroups_orgs_roles SET org_role_id = $3 WHERE usergroup_id = $1 AND org_id = $2 AND org_role_id = $4
+	`, groupID, orgID, roleID, currentRoleID)
 	return checkUpdateRow("org group member", res, err)
 }
 
-func (c *connection) DeleteOrganizationMemberUsergroup(ctx context.Context, groupID, orgID string) error {
-	res, err := c.getDB(ctx).ExecContext(ctx, "DELETE FROM usergroups_orgs_roles WHERE usergroup_id = $1 AND org_id = $2", groupID, orgID)
+func (c *connection) DeleteOrganizationMemberUsergroup(ctx context.Context, groupID, orgID, currentRoleID string) error {
+	res, err := c.getDB(ctx).ExecContext(ctx, "DELETE FROM usergroups_orgs_roles WHERE usergroup_id = $1 AND org_id = $2 AND ($3 = '' OR org_role_id::TEXT = $3)", groupID, orgID, currentRoleID)
 	return checkDeleteRow("org group member", res, err)
 }
 
@@ -2723,6 +2819,19 @@ func (c *connection) FindProjectMemberUsergroupRole(ctx context.Context, groupID
 	return role, nil
 }
 
+func (c *connection) FindProjectIDsForAdminUsergroup(ctx context.Context, groupID string) ([]string, error) {
+	var res []string
+	err := c.getDB(ctx).SelectContext(ctx, &res, `
+		SELECT upr.project_id FROM usergroups_projects_roles upr
+		JOIN project_roles r ON r.id = upr.project_role_id
+		WHERE upr.usergroup_id=$1 AND r.admin=true
+	`, groupID)
+	if err != nil {
+		return nil, parseErr("project group member roles", err)
+	}
+	return res, nil
+}
+
 func (c *connection) InsertProjectMemberUsergroup(ctx context.Context, groupID, projectID, roleID string, restrictResources bool, resources []database.ResourceName) error {
 	resJSON, err := marshalResourceNames(resources)
 	if err != nil {
@@ -2738,25 +2847,25 @@ func (c *connection) InsertProjectMemberUsergroup(ctx context.Context, groupID, 
 	return nil
 }
 
-func (c *connection) UpdateProjectMemberUsergroup(ctx context.Context, groupID, projectID, roleID string, restrictResources bool, resources []database.ResourceName) error {
+func (c *connection) UpdateProjectMemberUsergroup(ctx context.Context, groupID, projectID, currentRoleID, roleID string, restrictResources bool, resources []database.ResourceName) error {
 	resJSON, err := marshalResourceNames(resources)
 	if err != nil {
 		return err
 	}
 
 	res, err := c.getDB(ctx).ExecContext(ctx, `
-		UPDATE usergroups_projects_roles SET project_role_id = $3, restrict_resources = $4, resources = $5 WHERE usergroup_id = $1 AND project_id = $2
-	`, groupID, projectID, roleID, restrictResources, resJSON)
+		UPDATE usergroups_projects_roles SET project_role_id = $3, restrict_resources = $4, resources = $5 WHERE usergroup_id = $1 AND project_id = $2 AND project_role_id = $6
+	`, groupID, projectID, roleID, restrictResources, resJSON, currentRoleID)
 	return checkUpdateRow("project group member", res, err)
 }
 
-func (c *connection) DeleteProjectMemberUsergroup(ctx context.Context, groupID, projectID string) error {
-	res, err := c.getDB(ctx).ExecContext(ctx, "DELETE FROM usergroups_projects_roles WHERE usergroup_id = $1 AND project_id = $2", groupID, projectID)
+func (c *connection) DeleteProjectMemberUsergroup(ctx context.Context, groupID, projectID, currentRoleID string) error {
+	res, err := c.getDB(ctx).ExecContext(ctx, "DELETE FROM usergroups_projects_roles WHERE usergroup_id = $1 AND project_id = $2 AND ($3 = '' OR project_role_id::TEXT = $3)", groupID, projectID, currentRoleID)
 	return checkDeleteRow("project group member", res, err)
 }
 
-func (c *connection) DeleteProjectMemberUser(ctx context.Context, projectID, userID string) error {
-	res, err := c.getDB(ctx).ExecContext(ctx, "DELETE FROM users_projects_roles WHERE user_id = $1 AND project_id = $2", userID, projectID)
+func (c *connection) DeleteProjectMemberUser(ctx context.Context, projectID, userID, currentRoleID string) error {
+	res, err := c.getDB(ctx).ExecContext(ctx, "DELETE FROM users_projects_roles WHERE user_id = $1 AND project_id = $2 AND ($3 = '' OR project_role_id::TEXT = $3)", userID, projectID, currentRoleID)
 	return checkDeleteRow("project member", res, err)
 }
 
@@ -2768,13 +2877,13 @@ func (c *connection) DeleteAllProjectMemberUserForOrganization(ctx context.Conte
 	return nil
 }
 
-func (c *connection) UpdateProjectMemberUserRole(ctx context.Context, projectID, userID, roleID string, restrictResources bool, resources []database.ResourceName) error {
+func (c *connection) UpdateProjectMemberUserRole(ctx context.Context, projectID, userID, currentRoleID, roleID string, restrictResources bool, resources []database.ResourceName) error {
 	resJSON, err := marshalResourceNames(resources)
 	if err != nil {
 		return err
 	}
 
-	res, err := c.getDB(ctx).ExecContext(ctx, `UPDATE users_projects_roles SET project_role_id = $1, restrict_resources = $4, resources = $5 WHERE user_id = $2 AND project_id = $3`, roleID, userID, projectID, restrictResources, resJSON)
+	res, err := c.getDB(ctx).ExecContext(ctx, `UPDATE users_projects_roles SET project_role_id = $1, restrict_resources = $4, resources = $5 WHERE user_id = $2 AND project_id = $3 AND project_role_id = $6`, roleID, userID, projectID, restrictResources, resJSON, currentRoleID)
 	return checkUpdateRow("project member", res, err)
 }
 
@@ -2865,6 +2974,49 @@ func (c *connection) FindOrganizationInvite(ctx context.Context, orgID, userEmai
 	return dto.AsModel()
 }
 
+func (c *connection) FindOrganizationInviteAdminStatus(ctx context.Context, id string) (bool, error) {
+	var isAdmin bool
+	err := c.getDB(ctx).QueryRowxContext(ctx, `
+		SELECT
+			r.admin OR EXISTS (
+				SELECT 1 FROM usergroups_orgs_roles ugor
+				JOIN org_roles ugr ON ugr.id = ugor.org_role_id
+				WHERE ugor.org_id = oi.org_id AND ugor.usergroup_id::text = ANY(oi.usergroup_ids) AND ugr.admin=true
+			)
+		FROM org_invites oi
+		JOIN org_roles r ON r.id = oi.org_role_id
+		WHERE oi.id=$1
+	`, id).Scan(&isAdmin)
+	if err != nil {
+		return false, parseErr("org invite admin status", err)
+	}
+	return isAdmin, nil
+}
+
+func (c *connection) FindProjectIDsForAdminOrganizationInvite(ctx context.Context, id string) ([]string, error) {
+	var res []string
+	err := c.getDB(ctx).SelectContext(ctx, &res, `
+		SELECT pi.project_id FROM project_invites pi
+		JOIN project_roles r ON r.id = pi.project_role_id
+		WHERE pi.org_invite_id=$1 AND r.admin=true
+		UNION
+		SELECT ugpr.project_id FROM org_invites oi
+		JOIN org_roles ors ON ors.id = oi.org_role_id
+		JOIN usergroups ug ON ug.org_id = oi.org_id AND (
+			ug.id::TEXT = ANY(oi.usergroup_ids)
+			OR ug.name = $2
+			OR ug.name = CASE WHEN ors.guest THEN $4 ELSE $3 END
+		)
+		JOIN usergroups_projects_roles ugpr ON ugpr.usergroup_id = ug.id
+		JOIN project_roles r ON r.id = ugpr.project_role_id
+		WHERE oi.id=$1 AND r.admin=true
+	`, id, database.UsergroupNameAutogroupUsers, database.UsergroupNameAutogroupMembers, database.UsergroupNameAutogroupGuests)
+	if err != nil {
+		return nil, parseErr("org invite project roles", err)
+	}
+	return res, nil
+}
+
 func (c *connection) InsertOrganizationInvite(ctx context.Context, opts *database.InsertOrganizationInviteOptions) error {
 	if err := database.Validate(opts); err != nil {
 		return err
@@ -2898,8 +3050,11 @@ func (c *connection) UpdateOrganizationInviteUsergroups(ctx context.Context, id 
 	return checkUpdateRow("org invite", res, err)
 }
 
-func (c *connection) DeleteOrganizationInvite(ctx context.Context, id string) error {
-	res, err := c.getDB(ctx).ExecContext(ctx, "DELETE FROM org_invites WHERE id = $1", id)
+func (c *connection) DeleteOrganizationInvite(ctx context.Context, id, currentRoleID string, currentUsergroupIDs []string) error {
+	if currentUsergroupIDs == nil {
+		currentUsergroupIDs = []string{} // The column is never NULL
+	}
+	res, err := c.getDB(ctx).ExecContext(ctx, "DELETE FROM org_invites WHERE id = $1 AND ($2 = '' OR (org_role_id::TEXT = $2 AND usergroup_ids = $3::TEXT[]))", id, currentRoleID, currentUsergroupIDs)
 	return checkDeleteRow("org invite", res, err)
 }
 
@@ -2914,8 +3069,8 @@ func (c *connection) CountInvitesForOrganization(ctx context.Context, orgID stri
 	return count, nil
 }
 
-func (c *connection) UpdateOrganizationInviteRole(ctx context.Context, id, roleID string) error {
-	res, err := c.getDB(ctx).ExecContext(ctx, `UPDATE org_invites SET org_role_id = $1 WHERE id = $2`, roleID, id)
+func (c *connection) UpdateOrganizationInviteRole(ctx context.Context, id, currentRoleID, roleID string) error {
+	res, err := c.getDB(ctx).ExecContext(ctx, `UPDATE org_invites SET org_role_id = $1 WHERE id = $2 AND org_role_id = $3`, roleID, id, currentRoleID)
 	return checkUpdateRow("org invite", res, err)
 }
 
@@ -2988,18 +3143,18 @@ func (c *connection) InsertProjectInvite(ctx context.Context, opts *database.Ins
 	return nil
 }
 
-func (c *connection) DeleteProjectInvite(ctx context.Context, id string) error {
-	res, err := c.getDB(ctx).ExecContext(ctx, "DELETE FROM project_invites WHERE id = $1", id)
+func (c *connection) DeleteProjectInvite(ctx context.Context, id, currentRoleID string) error {
+	res, err := c.getDB(ctx).ExecContext(ctx, "DELETE FROM project_invites WHERE id = $1 AND ($2 = '' OR project_role_id::TEXT = $2)", id, currentRoleID)
 	return checkDeleteRow("project invite", res, err)
 }
 
-func (c *connection) UpdateProjectInviteRole(ctx context.Context, id, roleID string, restrictResources bool, resources []database.ResourceName) error {
+func (c *connection) UpdateProjectInviteRole(ctx context.Context, id, currentRoleID, roleID string, restrictResources bool, resources []database.ResourceName) error {
 	resJSON, err := marshalResourceNames(resources)
 	if err != nil {
 		return err
 	}
 
-	res, err := c.getDB(ctx).ExecContext(ctx, `UPDATE project_invites SET project_role_id = $1, restrict_resources = $3, resources = $4 WHERE id = $2`, roleID, id, restrictResources, resJSON)
+	res, err := c.getDB(ctx).ExecContext(ctx, `UPDATE project_invites SET project_role_id = $1, restrict_resources = $3, resources = $4 WHERE id = $2 AND project_role_id = $5`, roleID, id, restrictResources, resJSON, currentRoleID)
 	return checkUpdateRow("project invite", res, err)
 }
 

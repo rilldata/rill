@@ -31,6 +31,8 @@ type configReloader struct {
 	//
 	// this can further be optimised to only check for properties that affect repo like url, branch etc but keeping it simple for now
 	updatedOn map[string]time.Time
+	// envVariables has the variables last written to the env files of each editable deployment, keyed by instance ID and then by environment
+	envVariables map[string]map[string]map[string]string
 }
 
 func newConfigReloader(rt *Runtime) *configReloader {
@@ -40,6 +42,8 @@ func newConfigReloader(rt *Runtime) *configReloader {
 		cancel:    bgcancel,
 		mu:        ctxsync.NewRWMutex(),
 		updatedOn: make(map[string]time.Time),
+
+		envVariables: make(map[string]map[string]map[string]string),
 	}
 
 	go c.periodicallyReloadConfigs(bgctx)
@@ -169,7 +173,16 @@ func (r *configReloader) reloadConfig(ctx context.Context, instanceID string) (v
 		r.updatedOn[instanceID] = cfg.UpdatedOn
 	}
 
-	if !(varsChanged && cfg.Editable) {
+	if !cfg.Editable {
+		return 0, false, nil
+	}
+
+	// The instance's variables are not updated for editable deployments,
+	// so varsChanged misses a variable that was deleted or changed back to the value the instance was created with.
+	// The env files are therefore also rewritten when the variables differ from the ones last written to them.
+	// Otherwise the old value would stay in its file, and PushEnv would push it as a variable of the instance's environment.
+	written, ok := r.envVariables[instanceID]
+	if !varsChanged && (!ok || maps.EqualFunc(written, cfg.Variables, maps.Equal)) {
 		return 0, false, nil
 	}
 
@@ -180,13 +193,20 @@ func (r *configReloader) reloadConfig(ctx context.Context, instanceID string) (v
 		return 0, false, err
 	}
 	defer release()
-	for env, vars := range cfg.Variables {
+	// An environment that no longer has variables gets an empty file
+	envs := make(map[string]map[string]string, len(cfg.Variables))
+	for env := range written {
+		envs[env] = nil
+	}
+	maps.Copy(envs, cfg.Variables)
+	for env, vars := range envs {
 		count += len(vars)
 		err = writeEnv(ctx, env, vars, repo)
 		if err != nil {
 			return 0, false, fmt.Errorf("failed to write env file for %q: %w", env, err)
 		}
 	}
+	r.envVariables[instanceID] = cfg.Variables
 	return count, true, nil
 }
 

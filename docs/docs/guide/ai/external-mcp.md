@@ -97,7 +97,7 @@ The `security` block decides who may use the server, which agents may use it, an
 ```yaml
 security:
   # Who may use the server. Omit the whole security block to allow everyone with AI access.
-  access: "{{ .user.admin }} OR '{{ .user.domain }}' == 'example.com'"
+  access: "{{ .user.admin }} OR {{ as_sql_string .user.domain }} == 'example.com'"
   # Which agents may use it. Defaults to all agents.
   agents: [analyst]
   # Which tools each user may call. If any include rule is present, unlisted tools are denied.

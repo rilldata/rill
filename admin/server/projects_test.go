@@ -217,6 +217,117 @@ func TestProjectVariables(t *testing.T) {
 		require.Equal(t, "bar", r5.Variables[0].Value)
 		require.Equal(t, "", r5.Variables[0].UpdatedByUserId)
 	})
+
+	t.Run("Shared variables require permission to manage prod", func(t *testing.T) {
+		_, c1 := fix.NewUser(t)
+
+		r1, err := c1.CreateOrganization(t.Context(), &adminv1.CreateOrganizationRequest{Name: randomName()})
+		require.NoError(t, err)
+		r2, err := c1.CreateProject(t.Context(), &adminv1.CreateProjectRequest{
+			Org:        r1.Organization.Name,
+			Project:    "proj1",
+			ProdSlots:  1,
+			SkipDeploy: true,
+		})
+		require.NoError(t, err)
+
+		// The admin sets a shared variable, which prod resolves since it has no override for it.
+		_, err = c1.UpdateProjectVariables(t.Context(), &adminv1.UpdateProjectVariablesRequest{
+			Org:       r1.Organization.Name,
+			Project:   r2.Project.Name,
+			Variables: map[string]string{"FOO": "shared"},
+		})
+		require.NoError(t, err)
+
+		// Create a project editor, who can manage dev but not prod.
+		u2, c2 := fix.NewUser(t)
+		_, err = c1.AddProjectMemberUser(t.Context(), &adminv1.AddProjectMemberUserRequest{
+			Org:     r1.Organization.Name,
+			Project: r2.Project.Name,
+			Email:   u2.Email,
+			Role:    database.ProjectRoleNameEditor,
+		})
+		require.NoError(t, err)
+		r3, err := c2.GetProject(t.Context(), &adminv1.GetProjectRequest{Org: r1.Organization.Name, Project: r2.Project.Name})
+		require.NoError(t, err)
+		require.True(t, r3.ProjectPermissions.ManageDev)
+		require.False(t, r3.ProjectPermissions.ManageProd)
+		userToken, err := fix.Admin.IssueUserAuthToken(t.Context(), u2.ID, database.AuthClientIDRillWeb, "Test session", nil, nil, false)
+		require.NoError(t, err)
+
+		// Create an editable dev deployment, which also can manage dev but not prod.
+		depl, err := fix.Admin.DB.InsertDeployment(t.Context(), &database.InsertDeploymentOptions{
+			ProjectID:     r2.Project.Id,
+			Environment:   "dev",
+			Branch:        "dev-branch",
+			Editable:      true,
+			Status:        database.DeploymentStatusRunning,
+			DesiredStatus: database.DeploymentStatusRunning,
+		})
+		require.NoError(t, err)
+		deploymentToken, err := fix.Admin.IssueDeploymentAuthToken(t.Context(), depl.ID, nil)
+		require.NoError(t, err)
+
+		for _, tc := range []struct {
+			name  string
+			token string
+		}{
+			{"project editor", userToken.Token().String()},
+			{"editable dev deployment", deploymentToken.Token().String()},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				c := fix.NewClient(t, tc.token)
+
+				// They can't change, add or unset shared variables, nor prod variables.
+				for _, environment := range []string{"", "prod"} {
+					for _, req := range []*adminv1.UpdateProjectVariablesRequest{
+						{Variables: map[string]string{"FOO": "hijacked"}},
+						{Variables: map[string]string{"NEW": "hijacked"}},
+						{UnsetVariables: []string{"FOO"}},
+					} {
+						req.Org = r1.Organization.Name
+						req.Project = r2.Project.Name
+						req.Environment = environment
+						_, err := c.UpdateProjectVariables(t.Context(), req)
+						require.Equal(t, codes.PermissionDenied, status.Code(err), "environment %q: %v", environment, err)
+					}
+				}
+
+				// They can set and unset dev variables.
+				_, err := c.UpdateProjectVariables(t.Context(), &adminv1.UpdateProjectVariablesRequest{
+					Org:         r1.Organization.Name,
+					Project:     r2.Project.Name,
+					Environment: "dev",
+					Variables:   map[string]string{"FOO": "dev-value", "BAR": "dev-only"},
+				})
+				require.NoError(t, err)
+				_, err = c.UpdateProjectVariables(t.Context(), &adminv1.UpdateProjectVariablesRequest{
+					Org:            r1.Organization.Name,
+					Project:        r2.Project.Name,
+					Environment:    "dev",
+					UnsetVariables: []string{"BAR"},
+				})
+				require.NoError(t, err)
+			})
+		}
+
+		// The variables that prod resolves are unchanged.
+		prod := "prod"
+		vars, err := fix.Admin.DB.FindProjectVariables(t.Context(), r2.Project.Id, &prod)
+		require.NoError(t, err)
+		require.Len(t, vars, 1)
+		require.Equal(t, "FOO", vars[0].Name)
+		require.Equal(t, "shared", vars[0].Value)
+		require.Equal(t, "", vars[0].Environment)
+
+		// Dev resolves its own override.
+		dev := "dev"
+		vars, err = fix.Admin.DB.FindProjectVariables(t.Context(), r2.Project.Id, &dev)
+		require.NoError(t, err)
+		require.Len(t, vars, 1)
+		require.Equal(t, "dev-value", vars[0].Value)
+		require.Equal(t, "dev", vars[0].Environment)
+	})
 }
 
 func TestProjectProvisioner(t *testing.T) {

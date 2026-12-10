@@ -260,7 +260,7 @@ func TestAsSQLList(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			resolved, err := ResolveTemplate(tt.template, TemplateData{}, false)
+			resolved, err := ResolveTemplate(tt.template, TemplateData{Dialect: ExpressionDialect}, false)
 			require.NoError(t, err)
 			require.Equal(t, tt.want, resolved)
 		})
@@ -351,6 +351,7 @@ func TestAsSQLListSecurityPolicies(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			tt.data.Dialect = ExpressionDialect
 			resolved, err := ResolveTemplate(tt.template, tt.data, false)
 			require.NoError(t, err)
 			require.Equal(t, tt.want, resolved)

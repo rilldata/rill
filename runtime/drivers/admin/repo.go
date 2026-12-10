@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/bmatcuk/doublestar/v4"
@@ -51,6 +52,8 @@ type repo struct {
 	mu ctxsync.RWMutex
 	// singleflight is used to deduplicate concurrent calls to pull.
 	singleflight *singleflight.Group
+	// gitignoreMu serializes updates of .gitignore by concurrent writes of env files, which only hold a read lock on mu.
+	gitignoreMu sync.Mutex
 
 	// handshakeExpiresOn is the next time we should refresh the admin handshake, namely to ensure the Git credentials remain valid.
 	handshakeExpiresOn time.Time
@@ -300,6 +303,11 @@ func (r *repo) Put(ctx context.Context, path string, reader io.Reader) error {
 	}
 	defer root.Close()
 
+	err = r.gitignoreDotEnv(root, path)
+	if err != nil {
+		return err
+	}
+
 	err = root.MkdirAll(filepath.Dir(rootRelPath(path)), os.ModePerm)
 	if err != nil {
 		return err
@@ -374,6 +382,11 @@ func (r *repo) Rename(ctx context.Context, fromPath, toPath string) error {
 
 	if _, err := root.Stat(rootRelPath(toPath)); !strings.EqualFold(fromPath, toPath) && err == nil {
 		return os.ErrExist
+	}
+
+	err = r.gitignoreDotEnv(root, toPath)
+	if err != nil {
+		return err
 	}
 
 	err = root.Rename(rootRelPath(fromPath), rootRelPath(toPath))
@@ -643,7 +656,7 @@ func (r *repo) Commit(ctx context.Context, message string) (string, error) {
 	if !r.git.editable() {
 		return "", fmt.Errorf("repo is not editable")
 	}
-	return gitutil.CommitAll(ctx, r.git.repoDir, r.git.subpath, message, gitutil.Signature{Name: "Rill", Email: "noreply@rilldata.com"})
+	return r.git.commitAll(ctx, message)
 }
 
 // Pull implements drivers.RepoStore.
@@ -761,6 +774,35 @@ func (r *repo) roots() []string {
 		roots = append(roots, r.git.root())
 	}
 	return roots
+}
+
+// gitignoreDotEnv adds an env file to the project's .gitignore before the file is written.
+// Env files hold secrets such as connector credentials,
+// and the edit branch is checkpointed with every file that is not ignored (see gitRepo.commitToDefaultBranch).
+// The config reloader also ignores the env files it writes, but only after their variables have reached the admin service,
+// so without this an env file written by a user (for example by a connector form) could be committed before that, or if it never happens.
+// Commits enforce the same for env files that git already tracks or that lost their entry (see gitRepo.commitAll).
+// It does nothing for other files. p must be a path normalized with normalizeWritePath, and root the project root.
+func (r *repo) gitignoreDotEnv(root *os.Root, p string) error {
+	if !isDotEnvFile(p) {
+		return nil
+	}
+
+	rel := strings.TrimPrefix(p, "/")
+	r.gitignoreMu.Lock()
+	defer r.gitignoreMu.Unlock()
+	_, err := gitutil.EnsureGitignoreHasInRoot(root, rel)
+	if err != nil {
+		return fmt.Errorf("failed to add %q to .gitignore: %w", rel, err)
+	}
+	return nil
+}
+
+// isDotEnvFile returns true if the path is an env file by the parser's naming rule:
+// a file name that starts with "." and ends with ".env", such as .env or .dev.env.
+func isDotEnvFile(p string) bool {
+	name := path.Base(p)
+	return strings.HasPrefix(name, ".") && strings.HasSuffix(name, ".env")
 }
 
 // lockForWrite acquires the write lock, ensures the repo is ready, and refreshes the admin handshake.

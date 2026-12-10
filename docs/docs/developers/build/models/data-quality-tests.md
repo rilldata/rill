@@ -351,7 +351,7 @@ incremental: true
 partitions:
   sql: SELECT DISTINCT impression_date FROM raw_impressions
 
-sql: SELECT * FROM raw_impressions WHERE impression_date = '{{ .partition.impression_date }}'
+sql: SELECT * FROM raw_impressions WHERE impression_date = {{ as_sql_string .partition.impression_date }}
 
 tests:
   - name: Valid Impression Dates

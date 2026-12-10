@@ -15,24 +15,34 @@ import {
 
 const EnvFileStoreKey = "rill:app:env-file-store";
 
+const DotEnvPath = "/.env";
+// Cloud editing runs in a dev deployment, which may only change the project's dev variables.
+// So on Cloud, edits are saved to `.dev.env`, which overrides `.env` in the dev environment,
+// and the runtime pushes them to the dev variables.
+const DevDotEnvPath = "/.dev.env";
+
 export function createEnvFileStore(runtimeClient: RuntimeClient) {
-  const envArtifact = fileArtifacts.getFileArtifact("/.env");
   const envStore = new EnvStore(
     async () => {
-      const envBlob = await envArtifact.fetchContent();
-      return envBlob ? parseDotEnv(envBlob) : {};
+      const entries = await readDotEnv(DotEnvPath);
+      if (!isCloudRuntimeEditEnvironment()) return entries;
+      return { ...entries, ...(await readDotEnv(DevDotEnvPath)) };
     },
     async (entries) => {
-      await runtimeServicePutFile(runtimeClient, {
-        path: "/.env",
-        blob: serializeDotEnv(entries),
-        create: true,
-        createOnly: false,
-      });
-      if (isCloudRuntimeEditEnvironment()) {
-        // Only push env on cloud for now. We will revisit this for rill-dev.
-        await runtimeServicePushEnv(runtimeClient, {});
+      if (!isCloudRuntimeEditEnvironment()) {
+        await writeDotEnv(runtimeClient, DotEnvPath, entries);
+        return;
       }
+      // Keep the dev variables, and add the entries that differ from `.env`.
+      const base = await readDotEnv(DotEnvPath);
+      const dev = await readDotEnv(DevDotEnvPath);
+      const devEntries = Object.fromEntries(
+        Object.entries(entries).filter(
+          ([key, value]) => Object.hasOwn(dev, key) || base[key] !== value,
+        ),
+      );
+      await writeDotEnv(runtimeClient, DevDotEnvPath, devEntries);
+      await runtimeServicePushEnv(runtimeClient, {});
     },
   );
   setContext(EnvFileStoreKey, envStore);
@@ -44,4 +54,22 @@ export function createEnvFileStore(runtimeClient: RuntimeClient) {
 
 export function getEnvFileStore() {
   return getContext<EnvStore>(EnvFileStoreKey);
+}
+
+async function readDotEnv(path: string): Promise<Record<string, string>> {
+  const blob = await fileArtifacts.getFileArtifact(path).fetchContent();
+  return blob ? parseDotEnv(blob) : {};
+}
+
+async function writeDotEnv(
+  runtimeClient: RuntimeClient,
+  path: string,
+  entries: Record<string, string>,
+) {
+  await runtimeServicePutFile(runtimeClient, {
+    path,
+    blob: serializeDotEnv(entries),
+    create: true,
+    createOnly: false,
+  });
 }

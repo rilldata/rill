@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/joho/godotenv"
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 	"github.com/rilldata/rill/runtime"
 	"github.com/rilldata/rill/runtime/drivers"
@@ -76,6 +77,45 @@ func TestReloadConfigKeepsConcurrentChanges(t *testing.T) {
 	})
 }
 
+// TestReloadConfigClearsEnvFiles checks that the env files of an editable deployment don't keep variables that were deleted from the project.
+// PushEnv pushes a variable that is only in the base file as a variable of the instance's environment, so a stale value would come back as an override.
+func TestReloadConfigClearsEnvFiles(t *testing.T) {
+	rt, id, admin := newReloadingInstance(t)
+	ctx := t.Context()
+	repo, release, err := rt.Repo(ctx, id)
+	require.NoError(t, err)
+	defer release()
+
+	reload := func(variables map[string]map[string]string) {
+		admin.mu.Lock()
+		admin.config = drivers.Config{Editable: true, Variables: variables}
+		admin.mu.Unlock()
+		_, err := rt.ReloadConfig(ctx, id)
+		require.NoError(t, err)
+	}
+	requireEnvFile := func(path string, want map[string]string) {
+		t.Helper()
+		contents, err := repo.Get(ctx, path)
+		require.NoError(t, err)
+		got, err := godotenv.Unmarshal(contents)
+		require.NoError(t, err)
+		require.Equal(t, want, got)
+	}
+
+	reload(map[string]map[string]string{"": {"SHARED": "s"}, "test": {"KEY": "k"}})
+	requireEnvFile(".env", map[string]string{"SHARED": "s"})
+	requireEnvFile(".test.env", map[string]string{"KEY": "k"})
+
+	// The last shared variable is deleted, so the config no longer has shared variables.
+	reload(map[string]map[string]string{"test": {"KEY": "k"}})
+	requireEnvFile(".env", map[string]string{})
+	requireEnvFile(".test.env", map[string]string{"KEY": "k"})
+
+	// The last variable is deleted, which leaves the variables the instance was created with.
+	reload(nil)
+	requireEnvFile(".test.env", map[string]string{})
+}
+
 // newReloadingInstance creates an instance on a runtime that reloads instance configs from the admin service, like on Rill Cloud.
 func newReloadingInstance(t *testing.T) (*runtime.Runtime, string, *holdingConfigAdmin) {
 	admin := &holdingConfigAdmin{}
@@ -124,6 +164,7 @@ type holdingConfigAdmin struct {
 
 	mu               sync.Mutex
 	entered, release chan struct{}
+	config           drivers.Config // Returned by GetConfig
 }
 
 // hold makes the next GetConfig call close entered and wait until release is closed.
@@ -138,6 +179,7 @@ func (a *holdingConfigAdmin) GetConfig(ctx context.Context) (*drivers.Config, er
 	a.mu.Lock()
 	entered, release := a.entered, a.release
 	a.entered, a.release = nil, nil
+	cfg := a.config
 	a.mu.Unlock()
 
 	if entered != nil {
@@ -148,5 +190,5 @@ func (a *holdingConfigAdmin) GetConfig(ctx context.Context) (*drivers.Config, er
 			return nil, ctx.Err()
 		}
 	}
-	return &drivers.Config{}, nil
+	return &cfg, nil
 }

@@ -6,6 +6,9 @@ import (
 	"testing"
 
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
+	"github.com/rilldata/rill/runtime/drivers/clickhouse"
+	"github.com/rilldata/rill/runtime/drivers/duckdb"
+	"github.com/rilldata/rill/runtime/parser"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 	"google.golang.org/protobuf/types/known/structpb"
@@ -535,6 +538,51 @@ func TestResolveMetricsView(t *testing.T) {
 			wantRowFilter: "1=1",
 			wantErr:       false,
 		},
+		{
+			// The conditions compare an attribute that the user doesn't have, so they evaluate to NULL, which must restrict access.
+			name: "test_null_conditions_exclude",
+			args: args{
+				attr: map[string]any{"admin": true},
+				mv: &runtimev1.MetricsViewSpec{
+					Dimensions: []*runtimev1.MetricsViewSpec_Dimension{{Name: "ssn"}, {Name: "city"}},
+					SecurityRules: []*runtimev1.SecurityRule{
+						{Rule: &runtimev1.SecurityRule_Access{Access: &runtimev1.SecurityRuleAccess{ConditionExpression: "{{ .user.admin }} OR {{ as_sql_string .user.domain }} = 'rilldata.com'", Allow: true}}},
+						{Rule: &runtimev1.SecurityRule_FieldAccess{FieldAccess: &runtimev1.SecurityRuleFieldAccess{ConditionExpression: "{{ as_sql_string .user.domain }} != 'rilldata.com'", Fields: []string{"ssn"}, Allow: false, Exclusive: true}}},
+						{Rule: &runtimev1.SecurityRule_RowFilter{RowFilter: &runtimev1.SecurityRuleRowFilter{ConditionExpression: "{{ as_sql_string .user.domain }} != 'rilldata.com'", Sql: "1=0"}}},
+					},
+				},
+			},
+			wantAccess:      true,
+			wantRowFilter:   "1=0",
+			wantFieldAccess: map[string]bool{"ssn": false, "city": true},
+		},
+		{
+			name: "test_null_conditions_include",
+			args: args{
+				attr: map[string]any{"admin": true},
+				mv: &runtimev1.MetricsViewSpec{
+					Dimensions: []*runtimev1.MetricsViewSpec_Dimension{{Name: "ssn"}},
+					SecurityRules: []*runtimev1.SecurityRule{
+						{Rule: &runtimev1.SecurityRule_Access{Access: &runtimev1.SecurityRuleAccess{ConditionExpression: "{{ .user.admin }}", Allow: true}}},
+						{Rule: &runtimev1.SecurityRule_FieldAccess{FieldAccess: &runtimev1.SecurityRuleFieldAccess{ConditionExpression: "{{ as_sql_string .user.domain }} = 'rilldata.com'", Fields: []string{"ssn"}, Allow: true}}},
+					},
+				},
+			},
+			wantAccess:      true,
+			wantFieldAccess: map[string]bool{},
+		},
+		{
+			name: "test_null_conditions_access",
+			args: args{
+				attr: map[string]any{},
+				mv: &runtimev1.MetricsViewSpec{
+					SecurityRules: []*runtimev1.SecurityRule{
+						{Rule: &runtimev1.SecurityRule_Access{Access: &runtimev1.SecurityRuleAccess{ConditionExpression: "{{ as_sql_string .user.domain }} = 'rilldata.com'", Allow: true, Exclusive: true}}},
+					},
+				},
+			},
+			wantAccess: false,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -571,7 +619,9 @@ func TestResolveMetricsView(t *testing.T) {
 			}
 
 			require.Equal(t, tt.wantAccess, got.CanAccess())
-			require.Equal(t, tt.wantRowFilter, got.RowFilter())
+			rowFilter, err := got.RowFilter(parser.ExpressionDialect)
+			require.NoError(t, err)
+			require.Equal(t, tt.wantRowFilter, rowFilter)
 			if tt.wantFieldAccess != nil || got != nil {
 				require.Equal(t, tt.wantFieldAccess, got.fieldAccess)
 			}
@@ -1011,4 +1061,38 @@ func TestResolvedSecurityMarshalJSON(t *testing.T) {
 		Security *ResolvedSecurity `json:"security"`
 	}{Security: ResolvedSecurityOpen})
 	require.Error(t, err)
+}
+
+// TestRowFilterDialect checks that a row filter renders values with the as_sql_* functions for the dialect of the query,
+// since a literal escaped for one database can end early in another.
+// The access condition is an expression for EvaluateBoolExpression, so it can use the functions too.
+func TestRowFilterDialect(t *testing.T) {
+	r := &runtimev1.Resource{
+		Meta: &runtimev1.ResourceMeta{
+			Name:           &runtimev1.ResourceName{Kind: ResourceKindMetricsView, Name: "test"},
+			StateUpdatedOn: timestamppb.Now(),
+		},
+		Resource: &runtimev1.Resource_MetricsView{MetricsView: &runtimev1.MetricsView{
+			State: &runtimev1.MetricsViewState{ValidSpec: &runtimev1.MetricsViewSpec{SecurityRules: []*runtimev1.SecurityRule{
+				{Rule: &runtimev1.SecurityRule_Access{Access: &runtimev1.SecurityRuleAccess{ConditionExpression: "{{ as_sql_string .user.domain }} != ''", Allow: true}}},
+				{Rule: &runtimev1.SecurityRule_RowFilter{RowFilter: &runtimev1.SecurityRuleRowFilter{Sql: "domain = {{ as_sql_string .user.domain }}"}}},
+				{Rule: &runtimev1.SecurityRule_RowFilter{RowFilter: &runtimev1.SecurityRuleRowFilter{Sql: "region IN {{ as_sql_list .user.regions }}"}}},
+			}}},
+		}},
+	}
+	claims := &SecurityClaims{UserAttributes: map[string]any{"domain": `a\' OR 1=1 --`, "regions": []any{"us"}}}
+	got, err := newSecurityEngine(1, zap.NewNop(), nil).resolveSecurity(t.Context(), "", "test", nil, claims, r)
+	require.NoError(t, err)
+	require.True(t, got.CanAccess())
+
+	rowFilter, err := got.RowFilter(duckdb.DialectDuckDB)
+	require.NoError(t, err)
+	require.Equal(t, `(domain = 'a\'' OR 1=1 --') AND (region IN ('us'))`, rowFilter)
+
+	rowFilter, err = got.RowFilter(clickhouse.DialectClickhouse)
+	require.NoError(t, err)
+	require.Equal(t, `(domain = 'a\\'' OR 1=1 --') AND (region IN ('us'))`, rowFilter)
+
+	_, err = got.RowFilter(nil)
+	require.ErrorContains(t, err, "as_sql_string can only be used in SQL whose dialect is known")
 }
