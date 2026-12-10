@@ -59,7 +59,7 @@ Opening AI Chat from within a dashboard allows for more natural, context-aware q
 
 The chat panel opens beside your dashboard. To give long answers, tables and charts more room, make it wider:
 
-- **Drag** the grip on the panel's left edge. The panel can grow to three quarters of the page's width.
+- **Drag** the grip on the panel's left edge. The panel can grow to three quarters of the page's width, while leaving the dashboard room to show its content.
 - **Double-click** the edge to go back to the default width.
 - **With the keyboard**, press `Tab` until the edge is focused, then press the Left and Right arrow keys. `Home` and `End` jump to the narrowest and widest size.
 

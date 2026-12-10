@@ -12,20 +12,28 @@ export const SIDEBAR_DEFAULTS = {
   CHAT_OPEN: false,
   SIDEBAR_WIDTH: 500,
   MIN_SIDEBAR_WIDTH: 240,
-  // The widest the chat can get where room is tight. More room allows more: see `getMaxSidebarWidth`.
-  MAX_SIDEBAR_WIDTH: 600,
   // The share of the available width that the chat can take up.
   MAX_SIDEBAR_WIDTH_RATIO: 0.75,
+  // The width that the page beside the chat keeps, however wide the chat gets.
+  // A Canvas needs this much: its rows are at least 420px wide, it pads them by 8px on each side,
+  // and a vertical scrollbar can take 16px more. It clips whatever doesn't fit.
+  MIN_PAGE_WIDTH: 452,
 } as const;
 
 /**
- * The widest the chat can be, given the width it shares with the page beside it.
- * It is a share of that width, so the chat can grow on a large screen, and never less than `MAX_SIDEBAR_WIDTH`.
+ * The widest the chat can be, given the width it shares with the page beside it:
+ * three quarters of that width, as long as the page keeps `MIN_PAGE_WIDTH`.
+ * Where there isn't room for both minimums, the chat keeps its own,
+ * and it never gets wider than the whole width.
  */
 export function getMaxSidebarWidth(availableWidth: number): number {
-  return Math.max(
-    SIDEBAR_DEFAULTS.MAX_SIDEBAR_WIDTH,
+  const max = Math.min(
     Math.floor(availableWidth * SIDEBAR_DEFAULTS.MAX_SIDEBAR_WIDTH_RATIO),
+    availableWidth - SIDEBAR_DEFAULTS.MIN_PAGE_WIDTH,
+  );
+  return Math.min(
+    availableWidth,
+    Math.max(SIDEBAR_DEFAULTS.MIN_SIDEBAR_WIDTH, max),
   );
 }
 
@@ -34,9 +42,9 @@ export function clampSidebarWidth(
   width: number,
   availableWidth: number,
 ): number {
-  return Math.max(
-    SIDEBAR_DEFAULTS.MIN_SIDEBAR_WIDTH,
-    Math.min(getMaxSidebarWidth(availableWidth), width),
+  return Math.min(
+    getMaxSidebarWidth(availableWidth),
+    Math.max(SIDEBAR_DEFAULTS.MIN_SIDEBAR_WIDTH, width),
   );
 }
 

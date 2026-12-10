@@ -40,6 +40,8 @@
   // Until the row is measured, the window's width stands in: the row can't be wider.
   let availableWidth = window.innerWidth;
   $: maxWidth = getMaxSidebarWidth(availableWidth);
+  // Only a row narrower than the chat's minimum takes the chat below it.
+  $: minWidth = Math.min(SIDEBAR_DEFAULTS.MIN_SIDEBAR_WIDTH, maxWidth);
   // The stored width is the user's choice. Too little room limits what is shown without overwriting it,
   // so the chat returns to the chosen width when there is room again.
   $: width = clampSidebarWidth($sidebarWidth, availableWidth);
@@ -102,7 +104,7 @@
 >
   <!-- The handle sits inside the chat (`hang={false}`): the dashboard chat's theme wrapper clips anything outside it. -->
   <Resizer
-    min={SIDEBAR_DEFAULTS.MIN_SIDEBAR_WIDTH}
+    min={minWidth}
     max={maxWidth}
     basis={SIDEBAR_DEFAULTS.SIDEBAR_WIDTH}
     dimension={width}
