@@ -224,7 +224,8 @@ func (s *Server) GetLogs(ctx context.Context, req *runtimev1.GetLogsRequest) (*r
 		attribute.String("args.level", req.Level.String()),
 	)
 
-	if !auth.GetClaims(ctx, req.InstanceId).Can(runtime.ReadObjects) {
+	// Logs are status information, so they need ReadInstance (granted with status access) rather than ReadObjects (granted to every viewer).
+	if !auth.GetClaims(ctx, req.InstanceId).Can(runtime.ReadInstance) {
 		return nil, ErrForbidden
 	}
 
@@ -251,7 +252,8 @@ func (s *Server) WatchLogs(req *runtimev1.WatchLogsRequest, srv runtimev1.Runtim
 		attribute.String("args.level", req.Level.String()),
 	)
 
-	if !auth.GetClaims(ctx, req.InstanceId).Can(runtime.ReadObjects) {
+	// Logs are status information, so they need ReadInstance (granted with status access) rather than ReadObjects (granted to every viewer).
+	if !auth.GetClaims(ctx, req.InstanceId).Can(runtime.ReadInstance) {
 		return ErrForbidden
 	}
 
