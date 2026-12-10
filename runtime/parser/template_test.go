@@ -101,6 +101,34 @@ func TestResolve(t *testing.T) {
 	require.Equal(t, "SELECT partner_id FROM domain_partner_mapping WHERE domain = 'rilldata.com' AND groups IN ('admin', 'user') OR true", resolved)
 }
 
+func TestResolveDoesNotMutateUser(t *testing.T) {
+	user := map[string]any{
+		"domain": "rilldata.com",
+		"admin":  false,
+		"nested": map[string]any{"tenant": "a"},
+		"groups": []any{"b", "a"},
+		"tags":   []string{"y", "x"},
+	}
+	template := `{{ $_ := set .user "admin" true }}{{ $_ := unset .user "domain" }}{{ $_ := set .user.nested "tenant" "b" }}{{ $_ := merge .user (dict "extra" 1) }}{{ $_ := sortAlpha .user.tags }}{{ .user.admin }} {{ .user.nested.tenant }}`
+	resolved, err := ResolveTemplate(template, TemplateData{User: user}, false)
+	require.NoError(t, err)
+
+	// The template sees its own changes, but the caller's attributes are unchanged.
+	require.Equal(t, "true b", resolved)
+	require.Equal(t, map[string]any{
+		"domain": "rilldata.com",
+		"admin":  false,
+		"nested": map[string]any{"tenant": "a"},
+		"groups": []any{"b", "a"},
+		"tags":   []string{"y", "x"},
+	}, user)
+
+	// Templates without user attributes still resolve.
+	resolved, err = ResolveTemplate(`{{ .user.domain }}`, TemplateData{}, false)
+	require.NoError(t, err)
+	require.Equal(t, "<no value>", resolved)
+}
+
 func TestVariables(t *testing.T) {
 	template := `a={{ .env.a }} b.a={{ .env.b.a }} b.a={{ get .env "b.a" }}`
 	resolved, err := ResolveTemplate(template, TemplateData{

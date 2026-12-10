@@ -314,6 +314,22 @@ func NewAST(mv *runtimev1.MetricsViewSpec, sec MetricsViewSecurity, qry *Query, 
 	}
 
 	if qry.Rows {
+		// Rows mode selects every column of the underlying table, so it can't preserve field access restrictions:
+		// the columns of a hidden dimension or measure would be returned too.
+		// So it's only allowed when the security policy grants access to all fields of the metrics view.
+		// Even then, it also returns the columns of the underlying table that aren't modeled as dimensions or measures.
+		// The primary time dimension is exempt since it's always accessible (see LookupDimension).
+		for _, d := range mv.Dimensions {
+			if d.Name != mv.TimeDimension && !sec.CanAccessField(d.Name) {
+				return nil, ErrForbidden
+			}
+		}
+		for _, m := range mv.Measures {
+			if !sec.CanAccessField(m.Name) {
+				return nil, ErrForbidden
+			}
+		}
+
 		// when Rows is set we want underlying rows from the model, adding only * as the dim field, query validation is done earlier which disallows any dimensions
 		ast.dimFields = append(ast.dimFields, FieldNode{
 			Name: "*",

@@ -63,6 +63,11 @@ func (s *Server) DisconnectMCPServer(ctx context.Context, req *runtimev1.Disconn
 	if !claims.Can(runtime.UseAI) {
 		return nil, ErrForbidden
 	}
+	// The authorization belongs to the user identified by the token's subject.
+	// Tokens without one, such as those for viewing as another user, don't own any authorizations.
+	if claims.UserID == "" {
+		return nil, status.Error(codes.PermissionDenied, "disconnecting an MCP server requires a signed-in user")
+	}
 
 	handle, release, err := s.runtime.AcquireHandle(ctx, req.InstanceId, req.Connector)
 	if err != nil {

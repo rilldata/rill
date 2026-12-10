@@ -87,7 +87,12 @@ func TestIssueRuntimeTokenForUser(t *testing.T) {
 			want := decodeJWT(t, creds.AccessToken)
 
 			require.Equal(t, u.ID, got.Subject)
-			require.Equal(t, want.Subject, got.Subject)
+			// A view-as token carries the user's ID as an attribute instead of a subject; the runtime takes it from either.
+			for _, c := range []*jwtPayload{got, want} {
+				if _, ok := c.Attrs["id"]; !ok {
+					c.Attrs["id"] = c.Subject
+				}
+			}
 			require.Equal(t, want.Attrs, got.Attrs)
 			require.Equal(t, want.Security, got.Security)
 			require.Equal(t, []runtime.Permission{runtime.ReadAPI, runtime.ReadMetrics, runtime.ReadObjects, runtime.UseAI}, got.Instances[depl.RuntimeInstanceID])

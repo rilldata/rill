@@ -134,17 +134,27 @@ func (s *Server) issueRuntimeToken(ctx context.Context, opts *issueRuntimeTokenO
 			return "", time.Time{}, status.Errorf(codes.InvalidArgument, "unsupported owner type %q", claims.OwnerType())
 		}
 	case opts.forUserID != "", opts.forUserEmail != "", opts.forUserAttributes != nil:
+		// A user who issues a token for another user ("view as") gets the other user's attributes and rules, but not their identity,
+		// since the runtime keys per-user state by the subject, such as AI conversations and connected OAuth accounts.
+		// The "id" attribute still identifies the other user for security policies.
+		// Services issue tokens for the users they embed dashboards for, so those tokens do act as the user.
+		viewAs := opts.forUserID != "" && claims.OwnerType() == auth.OwnerTypeUser && claims.OwnerID() != opts.forUserID
 		if opts.forUserID != "" {
 			if opts.externalUserID != "" {
 				return "", time.Time{}, status.Error(codes.Internal, "externalUserID cannot be specified together with forUserID")
 			}
-			subject = opts.forUserID
+			if !viewAs {
+				subject = opts.forUserID
+			}
 		}
 		u, err := s.resolveEndUser(ctx, opts.project, opts.forUserID, opts.forUserEmail, opts.forUserAttributes)
 		if err != nil {
 			return "", time.Time{}, err
 		}
 		attr = u.attributes
+		if viewAs {
+			attr = mergeExtraAttributes(attr, map[string]any{"id": opts.forUserID})
+		}
 		rules = append(rules, admin.SecurityRulesForResources(u.restrictResources, u.resources)...)
 	default:
 		// No principal: no subject, no attributes, no rules.
