@@ -4,6 +4,7 @@ import {
   mouseLocationToBoundingRect,
   placeElement,
 } from "@rilldata/web-common/lib/place-element";
+import { escapeHtml } from "@rilldata/web-common/lib/i18n";
 
 // ── GeoJSON transformation ──────────────────────────────────────
 
@@ -242,10 +243,6 @@ export interface MapLegendNote {
 
 const MAP_TOOLTIP_ID = "rill-map-tooltip";
 
-function escapeHTML(value: unknown): string {
-  return String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;");
-}
-
 export interface TooltipRow {
   label: string;
   value: string;
@@ -257,13 +254,13 @@ export function buildTooltipHTML(
 ): string | null {
   let html = "";
   if (title) {
-    html += `<h2>${escapeHTML(title)}</h2>`;
+    html += `<h2>${escapeHtml(title)}</h2>`;
   }
   if (rows.length > 0) {
     const cells = rows
       .map(
         (r) =>
-          `<tr><td class="key">${escapeHTML(r.label)}</td><td class="value">${escapeHTML(r.value)}</td></tr>`,
+          `<tr><td class="key">${escapeHtml(r.label)}</td><td class="value">${escapeHtml(r.value)}</td></tr>`,
       )
       .join("");
     html += `<table><tbody>${cells}</tbody></table>`;

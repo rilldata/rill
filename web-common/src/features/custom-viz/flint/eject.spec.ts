@@ -67,6 +67,7 @@ function eject(spec: FlintChartSpec, columns: string[]) {
     ),
     size: { width: 600, height: 400 },
     measureFields: ["bid_price_sum", "total_records"],
+    restoreFieldNames: true,
   });
   expect(compiled.error).toBeNull();
   const json = ejectToVegaSpec(
@@ -334,5 +335,73 @@ describe("ejectToVegaSpec", () => {
     expect(spec.transform[0].calculate).toBe(
       "datum['{{ .params.x_axis }}'] + datum.{{ .params.category }}",
     );
+  });
+});
+
+describe("ejectToVegaSpec with field names that are not identifiers", () => {
+  // The heatmap's value labels test the measure in an expression Flint writes as `datum.<name>`.
+  const measure = "bid + length(sequence(0, 3))";
+  const hostileView: V1MetricsViewSpec = {
+    measures: [{ name: measure, displayName: "Bid" }],
+    dimensions: [
+      { name: "publisher name", displayName: "Publisher" },
+      { name: "device", displayName: "Device" },
+    ],
+  };
+  const hostileRows = ["Yahoo", "Google"].flatMap((publisher, i) =>
+    ["Desktop", "Phone"].map((device, j) => ({
+      "publisher name": publisher,
+      device,
+      [measure]: 10 + i * 40 + j * 15,
+    })),
+  );
+
+  it("templates every occurrence of the bound fields", () => {
+    const columns = ["publisher name", "device", measure];
+    const compiled = compileFlintSpec({
+      spec: {
+        chartType: "Heatmap",
+        encodings: { x: "publisher name", y: "device", color: measure },
+        chartProperties: { showTextLabels: true },
+      },
+      rows: hostileRows,
+      fields: deriveFlintFields(
+        columns,
+        hostileView,
+        V1TimeGrain.TIME_GRAIN_MONTH,
+      ),
+      size: { width: 600, height: 400 },
+      measureFields: [measure],
+      restoreFieldNames: true,
+    });
+    expect(compiled.error).toBeNull();
+    const json = ejectToVegaSpec(
+      compiled.spec as unknown as Record<string, unknown>,
+      [
+        {
+          param: "x_axis",
+          field: "publisher name",
+          displayName: "Publisher",
+          type: "dimension",
+        },
+        {
+          param: "y_axis",
+          field: "device",
+          displayName: "Device",
+          type: "dimension",
+        },
+        { param: "color", field: measure, displayName: "Bid", type: "measure" },
+      ],
+    );
+
+    expect(json).not.toContain("length(sequence");
+    expect(json).not.toContain("publisher name");
+    expect(json).toContain(`datum['{{ .params.color }}']`);
+    const spec = JSON.parse(json) as {
+      layer: { encoding: Record<string, { field?: string }> }[];
+    };
+    const labels = spec.layer[1].encoding;
+    expect(labels.text.field).toBe("{{ .params.color }}");
+    expect(labels.x.field).toBe("{{ .params.x_axis }}");
   });
 });

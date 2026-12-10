@@ -98,6 +98,7 @@ export async function ejectComponent(
     rows,
     fields,
     measureFields,
+    restoreFieldNames: true,
   });
   if (compiled.error || !compiled.spec) {
     throw new Error(compiled.error ?? "The chart spec failed to compile.");

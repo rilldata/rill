@@ -153,6 +153,10 @@ export function getURIRequestMeasure(
   };
 }
 
+// URI dimension values come from data, so only these schemes become links;
+// others such as `javascript:` or `data:` can run script when clicked.
+const LINK_SCHEMES = new Set(["http", "https", "mailto"]);
+
 // uri template or "true" string literal or undefined
 export function makeHref(
   uriTemplateOrBoolean: string | boolean | null,
@@ -173,13 +177,9 @@ export function makeHref(
     uri = uriTemplateOrBoolean.replace(/\s/g, "");
   }
 
-  const hasProtocol = /^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(uri);
-
-  if (!hasProtocol) {
-    return "https://" + uri;
-  } else {
-    return uri;
-  }
+  const scheme = /^([a-zA-Z][a-zA-Z\d+\-.]*):/.exec(uri)?.[1];
+  if (!scheme) return "https://" + uri;
+  return LINK_SCHEMES.has(scheme.toLowerCase()) ? uri : undefined;
 }
 
 /**

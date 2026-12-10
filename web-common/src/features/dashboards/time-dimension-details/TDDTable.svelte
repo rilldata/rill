@@ -23,6 +23,7 @@
   import { makeHref } from "@rilldata/web-common/features/dashboards/dashboard-utils";
   import { getClassForCell } from "@rilldata/web-common/features/dashboards/time-dimension-details/util";
   import { copyToClipboard } from "@rilldata/web-common/lib/actions/copy-to-clipboard";
+  import { escapeHtml } from "@rilldata/web-common/lib/i18n";
   import { createMeasureValueFormatter } from "@rilldata/web-common/lib/number-formatting/format-measure-value";
   import type { MetricsViewSpecMeasure } from "@rilldata/web-common/runtime-client";
   import type { PrecisionChipProps } from "../exact-measures/exact-measures";
@@ -132,9 +133,12 @@
     data.element.classList.add(...classesToAdd);
   };
 
+  // The header renderers return HTML strings that RegularTable assigns to `innerHTML`.
+  // Escape every label and value interpolated into them;
+  // only the icon markup is trusted.
   const renderColumnHeader: PivotRenderCallback = (data) => {
     data.element.classList.add("font-medium", "text-right");
-    return timeFormatter(data.value.value);
+    return escapeHtml(timeFormatter(data.value.value));
   };
 
   // Any time visible line list changes, redraw the table
@@ -156,21 +160,6 @@
       return "";
     }
   };
-
-  // The row header is rendered as a raw HTML string, so any data-derived value
-  // inserted into an attribute or as text must be escaped.
-  const escapeHtml = (str: string) =>
-    str.replace(
-      /[&<>"']/g,
-      (c) =>
-        ({
-          "&": "&amp;",
-          "<": "&lt;",
-          ">": "&gt;",
-          '"': "&quot;",
-          "'": "&#39;",
-        })[c] as string,
-    );
 
   const getMarker = (value, y) => {
     if (y === 0) {
@@ -214,12 +203,16 @@
     } else {
       element.classList.remove("border-b");
     }
-    const total =
-      value.value !== undefined
-        ? isNaN(Number(value.value)) || x == 0
-          ? value.value
-          : formatter(Number(value.value))
-        : "...";
+    // `String` keeps a null dimension value displayed as "null".
+    const total = escapeHtml(
+      String(
+        value.value !== undefined
+          ? isNaN(Number(value.value)) || x == 0
+            ? value.value
+            : formatter(Number(value.value))
+          : "...",
+      ),
+    );
 
     const cellBgColor = getClassForCell(
       "fixed",
@@ -284,7 +277,7 @@
       <div class="flex items-center font-medium text-left">
         <span pin="true" class="pin w-5 pr-1 shrink-0 h-full flex items-center justify-center">${pinIcon} </span>
         <div sort="dimension" class="flex flex-grow items-center">
-          <span  class="flex truncate">${dimensionLabel} </span>
+          <span  class="flex truncate">${escapeHtml(dimensionLabel)} </span>
         ${
           comparing === "dimension" && sortType === SortType.DIMENSION
             ? `<span>${MeasureArrow(sortDirection)}</span>`
@@ -296,7 +289,7 @@
 
     if (data.x === 1)
       return `<div class="text-right font-medium flex items-center" sort="value">
-        <span class="truncate">${measureLabel} </span>
+        <span class="truncate">${escapeHtml(measureLabel)} </span>
         ${precision ? precisionChipHTML(precision) : ""}
         ${
           comparing === "dimension" &&
