@@ -156,9 +156,11 @@ export function generateVLComboChartSpec(
     },
   };
 
-  const dataLayers: Array<UnitSpec<Field>> = [];
-  // The measure each data layer draws, for formatting its data labels.
-  const layerMeasures = new Map<UnitSpec<Field>, string>();
+  const dataLayers: Array<{
+    unit: UnitSpec<Field>;
+    measure: string;
+    isBar: boolean;
+  }> = [];
 
   if (config.y1?.field) {
     const y1Layer: UnitSpec<Field> = {
@@ -196,8 +198,11 @@ export function generateVLComboChartSpec(
         color: baseColorEncoding,
       },
     };
-    dataLayers.push(y1Layer);
-    layerMeasures.set(y1Layer, config.y1.field);
+    dataLayers.push({
+      unit: y1Layer,
+      measure: config.y1.field,
+      isBar: y1MarkType === "bar",
+    });
   }
 
   if (config.y2?.field) {
@@ -236,37 +241,28 @@ export function generateVLComboChartSpec(
         color: baseColorEncoding,
       },
     };
-    dataLayers.push(y2Layer);
-    layerMeasures.set(y2Layer, config.y2.field);
+    dataLayers.push({
+      unit: y2Layer,
+      measure: config.y2.field,
+      isBar: y2MarkType === "bar",
+    });
   }
 
-  // Sort layers so bar layers come first, then line layers (ensuring lines are on top)
-  dataLayers.sort((unitA, unitB) => {
-    const aMarkType =
-      typeof unitA.mark === "string" ? unitA.mark : unitA.mark?.type || "bar";
-    const bMarkType =
-      typeof unitB.mark === "string" ? unitB.mark : unitB.mark?.type || "bar";
-
-    // Bar layers should come before line layers
-    if (aMarkType === "bar" && bMarkType === "line") return -1;
-    if (aMarkType === "line" && bMarkType === "bar") return 1;
-    return 0;
-  });
+  // Bar layers come before line layers, so the lines are drawn on top.
+  dataLayers.sort((a, b) => Number(b.isBar) - Number(a.isBar));
 
   // Data labels: bars are labeled at their end and lines at their points.
   const dataLabels: DataLabelLayer[] = [];
   if (config.show_data_labels) {
-    const series = dataLayers.map((unit, index) => {
-      const isBar =
-        (typeof unit.mark === "string" ? unit.mark : unit.mark?.type) === "bar";
+    const series = dataLayers.map((layer, index) => {
       const name = `rill_combo_${index}`;
       return {
-        unit,
-        isBar,
+        ...layer,
         name,
         pointsName: `${name}_points`,
-        measure: layerMeasures.get(unit) ?? "",
-        marks: isBar ? [compiledMarkName(name)] : compiledLineMarkNames(name),
+        marks: layer.isBar
+          ? [compiledMarkName(name)]
+          : compiledLineMarkNames(name),
       };
     });
 
@@ -319,7 +315,7 @@ export function generateVLComboChartSpec(
     }
   } else {
     // Add sorted data layers to the main layers array
-    layers.push(...dataLayers);
+    layers.push(...dataLayers.map((layer) => layer.unit));
   }
 
   spec.layer = layers;
