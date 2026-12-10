@@ -47,7 +47,7 @@ For details on managing credentials across environments, see [Configure Local Cr
 
 ## Configuration Options
 
-For additional configuration options (model, temperature, token limits, etc.), see the [Gemini connector reference](/reference/project-files/connectors#gemini).
+For additional configuration options (model, temperature, token limits, etc.), see the [Gemini connector reference](/reference/project-files/connectors#gemini). To let people pick the model and effort in AI Chat, see [Models and Effort](/developers/build/ai-configuration#models-and-effort).
 
 ## Deploy to Rill Cloud
 

@@ -2,6 +2,7 @@
   import type { PartialMessage, Struct } from "@bufbuild/protobuf";
   import FieldSwitcher from "@rilldata/web-common/components/forms/FieldSwitcher.svelte";
   import PreviewTable from "@rilldata/web-common/components/preview-table/PreviewTable.svelte";
+  import { scaleVegaText } from "@rilldata/web-common/components/vega/text-scale";
   import { getRillTheme } from "@rilldata/web-common/components/vega/vega-config";
   import { sanitizeFieldName } from "@rilldata/web-common/components/vega/util";
   import VegaLiteRenderer from "@rilldata/web-common/components/vega/VegaLiteRenderer.svelte";
@@ -25,7 +26,9 @@
     type FlintChartSpec,
   } from "@rilldata/web-common/features/custom-viz/flint/compile";
   import { EJECTED_DATA_NAME } from "@rilldata/web-common/features/custom-viz/flint/eject";
+  import { getThemeChartFont } from "@rilldata/web-common/features/themes/theme-font";
   import { deriveResultFields } from "@rilldata/web-common/features/custom-viz/flint/semantic-types";
+  import type { CustomChartExportResult } from "@rilldata/web-common/features/exports/xlsx/payload";
   import { debounce } from "@rilldata/web-common/lib/create-debouncer";
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
   import { onDestroy, tick } from "svelte";
@@ -47,6 +50,8 @@
   export let showDataTable = false;
   export let name: string = "Custom Chart";
   export let themeMode: "light" | "dark" = "light";
+  // Multiplier for every font size in the chart, the spec's own included.
+  export let textScale = 1;
   /**
    * Full theme object with all CSS variables (primary, secondary, background, etc.)
    * If provided, the chart uses these directly. If not, colors resolve from CSS variables.
@@ -64,6 +69,13 @@
   export let onFixError:
     | ((error: string, metricsSQL?: string) => void)
     | undefined = undefined;
+  // Reports the rows and schema of the query once it has loaded (undefined until then),
+  // for the canvas exports.
+  export let onResults:
+    | ((results: CustomChartExportResult[] | undefined) => void)
+    | undefined = undefined;
+
+  const chartFont = getThemeChartFont();
 
   $: viewOptions = [m.canvas_chart(), m.component_preview_data()];
 
@@ -146,6 +158,10 @@
     type: field.type?.code,
   })) as VirtualizedTableColumns[];
 
+  $: onResults?.(
+    $dataQuery.isSuccess ? [{ data: rows, schema: tableColumns }] : undefined,
+  );
+
   // Measures present in the result, so their Rill formatters can be registered and referenced.
   $: ({ fields, measures } = deriveResultFields(
     columns,
@@ -153,17 +169,23 @@
     timeGrain,
   ));
 
-  $: expressionFunctions = measures.reduce<
-    Record<string, { fn: (val: number) => string }>
-  >((acc, measure) => {
-    const fieldName = sanitizeFieldName(measure.name as string);
-    const formatter = createMeasureValueFormatter<null | undefined>(measure);
-    return {
-      ...acc,
-      // The formatter returns null/undefined for values it cannot handle; fall back to the raw value.
-      [fieldName]: { fn: (val: number) => formatter(val) ?? String(val) },
-    };
-  }, {});
+  $: measureFormatters = Object.fromEntries(
+    measures.map((measure) => {
+      const formatter = createMeasureValueFormatter<null | undefined>(measure);
+      return [
+        measure.name as string,
+        // The formatter returns null/undefined for values it cannot handle; fall back to the raw value.
+        (val: number) => formatter(val) ?? String(val),
+      ];
+    }),
+  );
+
+  $: expressionFunctions = Object.fromEntries(
+    Object.entries(measureFormatters).map(([measure, fn]) => [
+      sanitizeFieldName(measure),
+      { fn },
+    ]),
+  );
 
   $: ejected = parseVegaSpec(vegaSpec);
 
@@ -179,6 +201,7 @@
               ? { width: compileWidth, height: compileHeight }
               : undefined,
           measureFields: measures.map((measure) => measure.name as string),
+          measureFormatters,
         })
       : null;
 
@@ -326,12 +349,15 @@
           >
             <VegaLiteRenderer
               {renderer}
-              spec={renderedSpec}
+              spec={scaleVegaText(renderedSpec, textScale)}
               data={namedData}
               canvasDashboard
               scrollX
               {themeMode}
-              config={getRillTheme(themeMode === "dark", theme)}
+              config={getRillTheme(themeMode === "dark", theme, {
+                fontFamily: $chartFont,
+                textScale,
+              })}
               {expressionFunctions}
               bind:viewVL
             />

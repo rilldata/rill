@@ -7,8 +7,10 @@
   } from "@rilldata/web-admin/client";
   import { useDashboards } from "@rilldata/web-admin/features/dashboards/listing/selectors";
   import PublicURLsResourceTable from "@rilldata/web-admin/features/public-urls/PublicURLsResourceTable.svelte";
+  import Callout from "@rilldata/web-common/components/callout/Callout.svelte";
   import RadixLarge from "@rilldata/web-common/components/typography/RadixLarge.svelte";
   import DelayedSpinner from "@rilldata/web-common/features/entity-management/DelayedSpinner.svelte";
+  import { featureFlags } from "@rilldata/web-common/features/feature-flags";
   import { eventBus } from "@rilldata/web-common/lib/event-bus/event-bus";
   import { useRuntimeClient } from "@rilldata/web-common/runtime-client/v2";
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
@@ -19,6 +21,8 @@
   $: project = $page.params.project;
 
   const PAGE_SIZE = 50;
+
+  const { publicUrl } = featureFlags;
 
   $: magicAuthTokensInfiniteQuery =
     createAdminServiceListMagicAuthTokensInfinite(
@@ -133,9 +137,15 @@
           </a>
         </p>
       </div>
+      {#if !$publicUrl}
+        <Callout level="info">
+          <span class="text-sm">{m.public_url_disabled_for_project()}</span>
+        </Callout>
+      {/if}
       <PublicURLsResourceTable
         data={sortedAllRowsWithDashboardTitle}
         onDelete={handleDelete}
+        publicURLsDisabled={!$publicUrl}
       />
     </div>
   {/if}

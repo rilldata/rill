@@ -5,11 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"math"
 	"path"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/rilldata/rill/admin"
 	"github.com/rilldata/rill/admin/database"
@@ -17,6 +20,7 @@ import (
 	adminv1 "github.com/rilldata/rill/proto/gen/rill/admin/v1"
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 	"github.com/rilldata/rill/runtime"
+	"github.com/rilldata/rill/runtime/metricsview"
 	"github.com/rilldata/rill/runtime/pkg/observability"
 	"go.opentelemetry.io/otel/attribute"
 	"google.golang.org/grpc/codes"
@@ -235,26 +239,75 @@ func (s *Server) CreateAlert(ctx context.Context, req *adminv1.CreateAlertReques
 		return nil, err
 	}
 
+	name, err := s.createManagedAlert(ctx, proj, req.Options, ownerID, embedOwnerID, embedOwnerEmail, embedResources)
+	if err != nil {
+		return nil, err
+	}
+
+	return &adminv1.CreateAlertResponse{
+		Name: name,
+	}, nil
+}
+
+// CreateAlertForUser creates an alert owned by a user, like CreateAlert does for the calling user.
+func (s *Server) CreateAlertForUser(ctx context.Context, req *adminv1.CreateAlertForUserRequest) (*adminv1.CreateAlertForUserResponse, error) {
+	observability.AddRequestAttributes(ctx,
+		attribute.String("args.project_id", req.ProjectId),
+		attribute.String("args.user_id", req.UserId),
+	)
+
+	proj, err := s.admin.DB.FindProject(ctx, req.ProjectId)
+	if err != nil {
+		return nil, err
+	}
+
+	user, permissions, err := s.userForPrimaryDeployment(ctx, proj, req.UserId)
+	if err != nil {
+		return nil, err
+	}
+	if !permissions.CreateAlerts {
+		return nil, status.Error(codes.PermissionDenied, "user does not have permission to create alerts")
+	}
+	if req.Options.Resolver == resolverResourceStatus {
+		return nil, status.Error(codes.InvalidArgument, "resource status alerts can't be created for a user")
+	}
+
+	req.Options.EmailRecipients, err = s.recipientsForUser(ctx, proj, user, req.Options.EmailRecipients, req.Options.SlackUsers, req.Options.SlackChannels, req.Options.SlackWebhooks)
+	if err != nil {
+		return nil, err
+	}
+
+	name, err := s.createManagedAlert(ctx, proj, req.Options, user.ID, "", "", nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return &adminv1.CreateAlertForUserResponse{Name: name}, nil
+}
+
+// createManagedAlert adds a virtual file for an alert created from the UI or by the AI, and waits for the alert to be added to the runtime catalog.
+// It returns the alert's name.
+func (s *Server) createManagedAlert(ctx context.Context, proj *database.Project, opts *adminv1.AlertOptions, ownerID, embedOwnerID, embedOwnerEmail string, embedResources []database.ResourceName) (string, error) {
 	if proj.PrimaryDeploymentID == nil {
-		return nil, status.Error(codes.FailedPrecondition, "project does not have a production deployment")
+		return "", status.Error(codes.FailedPrecondition, "project does not have a production deployment")
 	}
 
 	depl, err := s.admin.DB.FindDeployment(ctx, *proj.PrimaryDeploymentID)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 
-	name, err := s.generateVirtualFileName(ctx, req.Options.DisplayName, func(ctx context.Context, name string) error {
+	name, err := s.generateVirtualFileName(ctx, opts.DisplayName, func(ctx context.Context, name string) error {
 		_, err := s.admin.LookupAlert(ctx, depl, name)
 		return err
 	})
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 
-	data, err := s.yamlForManagedAlert(req.Options, ownerID, embedOwnerID, embedOwnerEmail, embedResources)
+	data, err := s.yamlForManagedAlert(opts, ownerID, embedOwnerID, embedOwnerEmail, embedResources)
 	if err != nil {
-		return nil, status.Errorf(codes.InvalidArgument, "failed to generate alert YAML: %s", err.Error())
+		return "", status.Errorf(codes.InvalidArgument, "failed to generate alert YAML: %s", err.Error())
 	}
 
 	var embedOwnerIDPtr *string
@@ -270,20 +323,18 @@ func (s *Server) CreateAlert(ctx context.Context, req *adminv1.CreateAlertReques
 		EmbedOwnerID: embedOwnerIDPtr,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("failed to insert virtual file: %w", err)
+		return "", fmt.Errorf("failed to insert virtual file: %w", err)
 	}
 
-	err = s.admin.TriggerParserAndAwaitResource(ctx, depl, name, runtime.ResourceKindAlert)
+	err = s.admin.TriggerParserAndAwaitResource(ctx, depl, name, runtime.ResourceKindAlert, virtualFilePathForManagedAlert(name))
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
-			return nil, status.Error(codes.DeadlineExceeded, "timed out waiting for alert to be created")
+			return "", status.Error(codes.DeadlineExceeded, "timed out waiting for alert to be created")
 		}
-		return nil, fmt.Errorf("failed to reconcile alert: %w", err)
+		return "", fmt.Errorf("failed to reconcile alert: %w", err)
 	}
 
-	return &adminv1.CreateAlertResponse{
-		Name: name,
-	}, nil
+	return name, nil
 }
 
 func (s *Server) EditAlert(ctx context.Context, req *adminv1.EditAlertRequest) (*adminv1.EditAlertResponse, error) {
@@ -313,11 +364,11 @@ func (s *Server) EditAlert(ctx context.Context, req *adminv1.EditAlertRequest) (
 		return nil, err
 	}
 
-	spec, err := s.admin.LookupAlert(ctx, depl, req.Name)
+	specAnnotations, err := s.managedAnnotations(ctx, proj, depl, runtime.ResourceKindAlert, req.Name)
 	if err != nil {
 		return nil, fmt.Errorf("could not get alert: %w", err)
 	}
-	annotations := parseAlertAnnotations(spec.Annotations)
+	annotations := parseAlertAnnotations(specAnnotations)
 
 	// Only alerts created from an embed have the embed owner annotation, so the lookup is skipped for other alerts.
 	var embedInfo *embedOwnerInfo
@@ -375,7 +426,7 @@ func (s *Server) EditAlert(ctx context.Context, req *adminv1.EditAlertRequest) (
 		return nil, fmt.Errorf("failed to update virtual file: %w", err)
 	}
 
-	err = s.admin.TriggerParserAndAwaitResource(ctx, depl, req.Name, runtime.ResourceKindAlert)
+	err = s.admin.TriggerParserAndAwaitResource(ctx, depl, req.Name, runtime.ResourceKindAlert, virtualFilePathForManagedAlert(req.Name))
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
 			return nil, status.Error(codes.DeadlineExceeded, "timed out waiting for alert to be updated")
@@ -507,7 +558,9 @@ func (s *Server) UnsubscribeAlert(ctx context.Context, req *adminv1.UnsubscribeA
 		return nil, status.Error(codes.FailedPrecondition, "user is not subscribed to alert")
 	}
 
-	if len(alert.Notify.Email.Recipients) == 0 && len(alert.Notify.Slack.Users) == 0 && len(alert.Notify.Slack.Channels) == 0 && len(alert.Notify.Slack.Webhooks) == 0 {
+	// Without recipients left, the alert is deleted.
+	deleted := len(alert.Notify.Email.Recipients) == 0 && len(alert.Notify.Slack.Users) == 0 && len(alert.Notify.Slack.Channels) == 0 && len(alert.Notify.Slack.Webhooks) == 0
+	if deleted {
 		err = s.admin.DB.UpdateVirtualFileDeleted(ctx, proj.ID, "prod", virtualFilePathForManagedAlert(req.Name))
 		if err != nil {
 			return nil, fmt.Errorf("failed to update virtual file: %w", err)
@@ -531,7 +584,11 @@ func (s *Server) UnsubscribeAlert(ctx context.Context, req *adminv1.UnsubscribeA
 		}
 	}
 
-	err = s.admin.TriggerParserAndAwaitResource(ctx, depl, req.Name, runtime.ResourceKindAlert)
+	if deleted {
+		err = s.admin.TriggerParserAndAwaitResourceDeleted(ctx, depl, req.Name, runtime.ResourceKindAlert)
+	} else {
+		err = s.admin.TriggerParserAndAwaitResource(ctx, depl, req.Name, runtime.ResourceKindAlert, virtualFilePathForManagedAlert(req.Name))
+	}
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
 			return nil, status.Error(codes.DeadlineExceeded, "timed out waiting for alert to be updated")
@@ -569,11 +626,11 @@ func (s *Server) DeleteAlert(ctx context.Context, req *adminv1.DeleteAlertReques
 		return nil, err
 	}
 
-	spec, err := s.admin.LookupAlert(ctx, depl, req.Name)
+	specAnnotations, err := s.managedAnnotations(ctx, proj, depl, runtime.ResourceKindAlert, req.Name)
 	if err != nil {
 		return nil, fmt.Errorf("could not get alert: %w", err)
 	}
-	annotations := parseAlertAnnotations(spec.Annotations)
+	annotations := parseAlertAnnotations(specAnnotations)
 
 	// Only alerts created from an embed have the embed owner annotation, so the lookup is skipped for other alerts.
 	var embedInfo *embedOwnerInfo
@@ -588,20 +645,70 @@ func (s *Server) DeleteAlert(ctx context.Context, req *adminv1.DeleteAlertReques
 		return nil, err
 	}
 
-	err = s.admin.DB.UpdateVirtualFileDeleted(ctx, proj.ID, "prod", virtualFilePathForManagedAlert(req.Name))
+	err = s.deleteManagedAlert(ctx, proj, depl, req.Name)
 	if err != nil {
-		return nil, fmt.Errorf("failed to delete virtual file: %w", err)
-	}
-
-	err = s.admin.TriggerParserAndAwaitResource(ctx, depl, req.Name, runtime.ResourceKindAlert)
-	if err != nil {
-		if errors.Is(err, context.DeadlineExceeded) {
-			return nil, status.Error(codes.DeadlineExceeded, "timed out waiting for alert to be deleted")
-		}
-		return nil, fmt.Errorf("failed to reconcile alert: %w", err)
+		return nil, err
 	}
 
 	return &adminv1.DeleteAlertResponse{}, nil
+}
+
+// DeleteAlertForUser deletes an alert owned by a user, like DeleteAlert does for the calling user.
+// Unlike DeleteAlert, it only deletes the user's own alerts, even if the user can manage other users' alerts.
+func (s *Server) DeleteAlertForUser(ctx context.Context, req *adminv1.DeleteAlertForUserRequest) (*adminv1.DeleteAlertForUserResponse, error) {
+	observability.AddRequestAttributes(ctx,
+		attribute.String("args.project_id", req.ProjectId),
+		attribute.String("args.user_id", req.UserId),
+		attribute.String("args.name", req.Name),
+	)
+
+	proj, err := s.admin.DB.FindProject(ctx, req.ProjectId)
+	if err != nil {
+		return nil, err
+	}
+
+	user, _, err := s.userForPrimaryDeployment(ctx, proj, req.UserId)
+	if err != nil {
+		return nil, err
+	}
+
+	depl, err := s.admin.DB.FindDeployment(ctx, *proj.PrimaryDeploymentID)
+	if err != nil {
+		return nil, err
+	}
+
+	specAnnotations, err := s.managedAnnotations(ctx, proj, depl, runtime.ResourceKindAlert, req.Name)
+	if err != nil {
+		return nil, fmt.Errorf("could not get alert: %w", err)
+	}
+	annotations := parseAlertAnnotations(specAnnotations)
+	if !annotations.AdminManaged || annotations.AdminOwnerUserID != user.ID {
+		return nil, status.Error(codes.PermissionDenied, "can only delete alerts the user owns")
+	}
+
+	err = s.deleteManagedAlert(ctx, proj, depl, req.Name)
+	if err != nil {
+		return nil, err
+	}
+
+	return &adminv1.DeleteAlertForUserResponse{}, nil
+}
+
+// deleteManagedAlert deletes the virtual file of an alert created from the UI or by the AI, and waits for the alert to be removed from the runtime catalog.
+func (s *Server) deleteManagedAlert(ctx context.Context, proj *database.Project, depl *database.Deployment, name string) error {
+	err := s.admin.DB.UpdateVirtualFileDeleted(ctx, proj.ID, "prod", virtualFilePathForManagedAlert(name))
+	if err != nil {
+		return fmt.Errorf("failed to delete virtual file: %w", err)
+	}
+
+	err = s.admin.TriggerParserAndAwaitResourceDeleted(ctx, depl, name, runtime.ResourceKindAlert)
+	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			return status.Error(codes.DeadlineExceeded, "timed out waiting for alert to be deleted")
+		}
+		return fmt.Errorf("failed to reconcile alert: %w", err)
+	}
+	return nil
 }
 
 func (s *Server) GenerateAlertYAML(ctx context.Context, req *adminv1.GenerateAlertYAMLRequest) (*adminv1.GenerateAlertYAMLResponse, error) {
@@ -656,15 +763,10 @@ func (s *Server) GetAlertYAML(ctx context.Context, req *adminv1.GetAlertYAMLRequ
 }
 
 // validateAlertOptions validates alert options received from a client.
-// Only the legacy query and the resource_status resolver are allowed;
-// other resolvers (e.g. sql) don't enforce security policies, so they would expose data that the alert creator can't access.
+// Other resolvers than resource_status are checked by managedResolverProperties.
 func (s *Server) validateAlertOptions(ctx context.Context, proj *database.Project, opts *adminv1.AlertOptions) error {
-	switch opts.Resolver {
-	case "":
+	if opts.Resolver != resolverResourceStatus {
 		return nil
-	case resolverResourceStatus:
-	default:
-		return status.Errorf(codes.InvalidArgument, "unsupported alert resolver %q", opts.Resolver)
 	}
 
 	// Errors may contain sensitive details (e.g. SQL, paths, hosts), so only project admins can receive them by email.
@@ -720,10 +822,14 @@ func (s *Server) yamlForManagedAlert(opts *adminv1.AlertOptions, ownerUserID, em
 		res.Refresh.TimeZone = opts.RefreshTimeZone
 	}
 	res.Intervals.Duration = opts.IntervalDuration
-	if opts.Resolver != "" {
-		res.Data = map[string]any{
-			opts.Resolver: opts.ResolverProperties.AsMap(),
+	if opts.Resolver == resolverResourceStatus {
+		res.Data = map[string]any{opts.Resolver: opts.ResolverProperties.AsMap()}
+	} else if opts.Resolver != "" {
+		props, err := managedResolverProperties(opts.Resolver, opts.ResolverProperties)
+		if err != nil {
+			return nil, err
 		}
+		res.Data = map[string]any{opts.Resolver: props}
 	}
 	if opts.Resolver == resolverResourceStatus {
 		// Resource status alerts are owned by the project and only run on their refresh schedule.
@@ -744,8 +850,12 @@ func (s *Server) yamlForManagedAlert(opts *adminv1.AlertOptions, ownerUserID, em
 		return nil, err
 	}
 	// Notification options
+	// An AI alert's check fails when the analysis can't determine whether its condition holds, so its owner hears about errors.
+	res.OnError = opts.Resolver == "ai"
 	res.Renotify = opts.Renotify
 	res.RenotifyAfter = opts.RenotifyAfterSeconds
+	res.Notify.Template = opts.NotificationTemplate
+	res.Notify.Message = opts.NotificationMessage
 	res.Notify.RowsLimit = opts.NotifyRowsLimit
 	res.Notify.Email.Recipients = opts.EmailRecipients
 	res.Notify.Slack.Channels = opts.SlackChannels
@@ -771,6 +881,9 @@ func (s *Server) yamlForManagedAlert(opts *adminv1.AlertOptions, ownerUserID, em
 			if !slices.ContainsFunc(res.Notify.Email.Recipients, func(r string) bool { return strings.EqualFold(r, embedOwnerEmail) }) {
 				res.Notify.Email.Recipients = append(slices.Clone(res.Notify.Email.Recipients), embedOwnerEmail)
 			}
+		}
+		if len(res.Notify.Email.Recipients) == 0 {
+			return nil, fmt.Errorf("alerts created from an embed must have at least one email recipient")
 		}
 		if len(embedResources) > 0 {
 			resourcesJSON, err := json.Marshal(embedResources)
@@ -832,6 +945,8 @@ func (s *Server) yamlForCommittedAlert(opts *adminv1.AlertOptions) ([]byte, erro
 	// Notification options
 	res.Renotify = opts.Renotify
 	res.RenotifyAfter = opts.RenotifyAfterSeconds
+	res.Notify.Template = opts.NotificationTemplate
+	res.Notify.Message = opts.NotificationMessage
 	res.Notify.RowsLimit = opts.NotifyRowsLimit
 	res.Notify.Email.Recipients = opts.EmailRecipients
 	res.Notify.Slack.Channels = opts.SlackChannels
@@ -863,6 +978,138 @@ func setAlertExportYAML(res *alertYAML, opts *adminv1.AlertOptions) error {
 	return nil
 }
 
+// managedAIPromptMaxLength is the maximum length in characters of the prompt of an alert or report created with the "ai" resolver.
+// Keep in sync with AIConditionMaxLength in web-common/src/features/alerts/form-utils.ts.
+const managedAIPromptMaxLength = 10000
+
+// managedResolverProperties checks the data resolver of an alert or report created through the admin service (by the dialogs, the API or the AI),
+// and returns its properties to write to the alert's or report's file.
+// Besides a metrics query (QueryName and QueryArgsJson), they can only use the "ai" resolver.
+// Both read data through metrics views, which apply the project's security policies.
+// Other resolvers, such as "sql" or "glob", query the project's data without applying its security policies,
+// so they would let anyone who can create alerts or reports read all of its data.
+// Alerts and reports declared in the project's code can use any resolver (see yamlForCommittedAlert and yamlForCommittedReport).
+func managedResolverProperties(resolver string, props *structpb.Struct) (map[string]any, error) {
+	if resolver != "ai" {
+		return nil, fmt.Errorf(`resolver %q is not supported: use a query or the "ai" resolver`, resolver)
+	}
+
+	// Only the properties that the dialogs and the AI tools set are accepted.
+	// The runtime sets the others, such as "is_alert", when it runs the resolver.
+	// The checks look at the protobuf values rather than at props.AsMap(), which turns non-finite numbers into strings.
+	for _, k := range slices.Sorted(maps.Keys(props.GetFields())) {
+		v := props.GetFields()[k]
+		var ok bool
+		switch k {
+		case "prompt":
+			ok = isStringValue(v)
+			if ok && utf8.RuneCountInString(v.GetStringValue()) > managedAIPromptMaxLength {
+				return nil, fmt.Errorf(`property "prompt" of the "ai" resolver can't be longer than %d characters`, managedAIPromptMaxLength)
+			}
+		case "explore", "time_zone":
+			ok = isStringValue(v)
+		case "measures", "dimensions":
+			ok = isListValueOf(v, isStringValue)
+		case "time_range", "comparison_time_range":
+			// A time range (see metricsview.TimeRange): a Rill time expression or a fixed start and end.
+			// Its deprecated iso_duration and iso_offset fields aren't accepted; the "ai" resolver rejects them too.
+			ok = v.GetStructValue() != nil
+			for tk, tv := range v.GetStructValue().GetFields() {
+				switch tk {
+				case "expression", "time_dimension":
+					ok = ok && isStringValue(tv)
+				case "round_to_grain":
+					ok = ok && isStringValue(tv) && metricsview.TimeGrain(tv.GetStringValue()).Valid()
+				case "start", "end":
+					_, err := time.Parse(time.RFC3339Nano, tv.GetStringValue())
+					ok = ok && isStringValue(tv) && err == nil
+				default:
+					ok = false
+				}
+			}
+		case "where":
+			ok = isManagedExpressionValue(v)
+		default:
+			return nil, fmt.Errorf(`property %q is not supported for the "ai" resolver`, k)
+		}
+		if !ok {
+			return nil, fmt.Errorf(`invalid value for property %q of the "ai" resolver`, k)
+		}
+	}
+	return props.AsMap(), nil
+}
+
+// isManagedExpressionValue returns true if v is a metrics view expression (see metricsview.Expression)
+// in the shape that the dialogs and the AI tools write for the "where" property of the "ai" resolver.
+func isManagedExpressionValue(v *structpb.Value) bool {
+	expr := v.GetStructValue()
+	if expr == nil {
+		return false
+	}
+	for k, v := range expr.GetFields() {
+		var ok bool
+		switch k {
+		case "name":
+			ok = isStringValue(v)
+		case "val":
+			ok = isScalarValue(v) || isListValueOf(v, isScalarValue)
+		case "cond":
+			cond := v.GetStructValue().GetFields()
+			ok = isStringValue(cond["op"]) && metricsview.Operator(cond["op"].GetStringValue()).Valid()
+			for ck, cv := range cond {
+				ok = ok && (ck == "op" || ck == "exprs" && isListValueOf(cv, isManagedExpressionValue))
+			}
+		case "subquery":
+			// The subquery of a measure filter, which names its dimension and measures
+			isNamed := func(v *structpb.Value) bool {
+				fields := v.GetStructValue().GetFields()
+				return len(fields) == 1 && isStringValue(fields["name"])
+			}
+			subquery := v.GetStructValue()
+			ok = subquery != nil
+			for sk, sv := range subquery.GetFields() {
+				switch sk {
+				case "dimension":
+					ok = ok && isNamed(sv)
+				case "measures":
+					ok = ok && isListValueOf(sv, isNamed)
+				case "where", "having":
+					ok = ok && isManagedExpressionValue(sv)
+				default:
+					ok = false
+				}
+			}
+		}
+		if !ok {
+			return false
+		}
+	}
+	return true
+}
+
+func isStringValue(v *structpb.Value) bool {
+	_, ok := v.GetKind().(*structpb.Value_StringValue)
+	return ok
+}
+
+// isScalarValue returns true if v is null, a boolean, a finite number or a string.
+func isScalarValue(v *structpb.Value) bool {
+	switch k := v.GetKind().(type) {
+	case *structpb.Value_NullValue, *structpb.Value_BoolValue, *structpb.Value_StringValue:
+		return true
+	case *structpb.Value_NumberValue:
+		return !math.IsNaN(k.NumberValue) && !math.IsInf(k.NumberValue, 0)
+	default:
+		return false
+	}
+}
+
+// isListValueOf returns true if v is a list whose items all satisfy fn.
+func isListValueOf(v *structpb.Value, fn func(*structpb.Value) bool) bool {
+	list := v.GetListValue()
+	return list != nil && !slices.ContainsFunc(list.GetValues(), func(v *structpb.Value) bool { return !fn(v) })
+}
+
 // alertYAML is derived from runtime/parser.AlertYAML, but adapted for generating (as opposed to parsing) the alert YAML.
 type alertYAML struct {
 	Type        string   `yaml:"type"`
@@ -887,10 +1134,14 @@ type alertYAML struct {
 		Limit         uint64 `yaml:"limit,omitempty"`
 	} `yaml:"export,omitempty"` // Omitted unless attaching, so runtimes that predate it can parse the YAML
 	OnRecover     bool   `yaml:"on_recover,omitempty"`
+	OnError       bool   `yaml:"on_error,omitempty"`
 	Renotify      bool   `yaml:"renotify"`
 	RenotifyAfter uint32 `yaml:"renotify_after"`
 	Notify        struct {
-		RowsLimit uint32 `yaml:"rows_limit,omitempty"` // Omitted unless set, so runtimes that predate it can parse the YAML
+		// Template, message and rows limit are omitted unless set, so runtimes that predate them can parse the YAML
+		Template  string `yaml:"template,omitempty"`
+		Message   string `yaml:"message,omitempty"`
+		RowsLimit uint32 `yaml:"rows_limit,omitempty"`
 		Email     struct {
 			Recipients []string `yaml:"recipients"`
 		}

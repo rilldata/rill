@@ -540,7 +540,10 @@ func (s *Server) githubConnect(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, fmt.Sprintf("failed to unescape redirect param: %s", err.Error()), http.StatusInternalServerError)
 		return
 	}
-	// Ignore escape error, param will be omitted.
+	if err := s.validateGithubRedirect(r.Context(), redirect); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 
 	// Redirect to Github App for installation
 	redirectURL, err := s.githubAppInstallationURL(githubConnectState{
@@ -667,6 +670,11 @@ func (s *Server) githubConnectCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Anyone can start a Github App installation with a state of their choosing, so check the redirect again.
+	if s.validateGithubRedirect(ctx, state.Redirect) != nil {
+		state.Redirect = ""
+	}
+
 	account, repo, ok := gitutil.SplitGithubRemote(state.Remote)
 	if !ok {
 		if state.Redirect != "" {
@@ -737,6 +745,13 @@ func (s *Server) githubAuth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Validate the redirect before touching the session, so that a rejected value is never stored in it.
+	redirect := r.URL.Query().Get("redirect")
+	if err := s.validateGithubRedirect(r.Context(), redirect); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
 	// Generate random state for CSRF
 	b := make([]byte, 32)
 	_, err := rand.Read(b)
@@ -750,14 +765,18 @@ func (s *Server) githubAuth(w http.ResponseWriter, r *http.Request) {
 	sess := s.cookies.Get(r, githubcookieName)
 	// Set state in cookie
 	sess.Values[githubcookieFieldState] = state
+	// Set or clear the other flow fields, so that values from an earlier flow that was never completed do not carry over to this one.
 	remote := r.URL.Query().Get("remote")
 	remote = normalizeGitRemote(remote) // Backwards compatibility
 	if remote != "" {
 		sess.Values[githubcookieFieldRemote] = remote
+	} else {
+		delete(sess.Values, githubcookieFieldRemote)
 	}
-	redirect := r.URL.Query().Get("redirect")
 	if redirect != "" {
 		sess.Values[githubcookieFieldRedirect] = redirect
+	} else {
+		delete(sess.Values, githubcookieFieldRedirect)
 	}
 
 	// Save cookie
@@ -868,9 +887,10 @@ func (s *Server) githubAuthCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// githubAuth validates the redirect before storing it, but check it again since the session may have been written before that check existed.
 	redirect := ""
 	if value, ok := sess.Values[githubcookieFieldRedirect]; ok {
-		if strVal, ok := value.(string); ok {
+		if strVal, ok := value.(string); ok && s.validateGithubRedirect(ctx, strVal) == nil {
 			redirect = strVal
 		}
 	}
@@ -1010,6 +1030,16 @@ func (s *Server) isCollaborator(ctx context.Context, owner, repo string, client 
 		return false, err
 	}
 	return isCollaborator, nil
+}
+
+// validateGithubRedirect returns an error unless redirect is a safe destination at the end of a Github flow.
+// Besides the destinations that admin.Service.ValidateRedirectURL allows, it allows Rill Developer on localhost,
+// which starts these flows when a user deploys a project from a Github repository.
+func (s *Server) validateGithubRedirect(ctx context.Context, redirect string) error {
+	if parsed, ok := httputil.ParseRedirect(redirect); ok && parsed.Hostname() == "localhost" {
+		return nil
+	}
+	return s.admin.ValidateRedirectURL(ctx, redirect)
 }
 
 func (s *Server) redirectLogin(w http.ResponseWriter, r *http.Request) {

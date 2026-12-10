@@ -5,7 +5,7 @@
   "properties": {
     "parent": {
       "type": "string",
-      "description": "The parent metrics view from which this metrics view is derived. If specified, this will inherit properties from the parent."
+      "description": "The parent metrics view from which this metrics view is derived. If specified, this will inherit properties from the parent, and 'dimensions' and 'measures' can only override the presentation of the parent's fields."
     },
     "title": {
       "type": "string",
@@ -68,7 +68,11 @@
         "properties": {
           "name": {
             "type": "string",
-            "description": "A stable identifier for the dimension."
+            "description": "A stable identifier for the dimension. In a derived metrics view, the name of the parent dimension to override."
+          },
+          "display_name": {
+            "type": "string",
+            "description": "The display name of the dimension."
           },
           "label": {
             "type": "string",
@@ -103,14 +107,9 @@
             "items": { "type": "string" },
             "description": "Optional list of tags used to group this dimension in the explore dashboard's dimensions dropdown. Tags are case-sensitive and trimmed on read."
           }
-        },
-        "oneOf": [
-          { "required": ["column"] },
-          { "required": ["property"] },
-          { "required": ["expression"] }
-        ]
+        }
       },
-      "description": "Definitions of dimensions for exploring segments and filtering the dashboard."
+      "description": "Definitions of dimensions for exploring segments and filtering the dashboard. In a derived metrics view, overrides of the display_name, description and tags of the parent's dimensions."
     },
     "measures": {
       "type": "array",
@@ -119,7 +118,11 @@
         "properties": {
           "name": {
             "type": "string",
-            "description": "A stable identifier for the measure."
+            "description": "A stable identifier for the measure. In a derived metrics view, the name of the parent measure to override."
+          },
+          "display_name": {
+            "type": "string",
+            "description": "The display name of the measure."
           },
           "label": {
             "type": "string",
@@ -199,17 +202,25 @@
           },
           "valid_percent_of_total": {
             "type": "boolean",
-            "description": "Indicates whether percent-of-total values should be rendered for this measure."
+            "description": "Indicates whether the measure's values sum across dimension values, which is true of sums and false of averages, ratios and distinct counts. When true, dashboards show percent-of-total values for the measure, and explore time series stack dimension comparisons by default when this is true of every measure in the explore."
+          },
+          "lower_is_better": {
+            "type": "boolean",
+            "description": "When true, decreases in this measure are favorable, and comparison deltas are colored accordingly."
           },
           "tags": {
             "type": "array",
             "items": { "type": "string" },
             "description": "Optional list of tags used to group this measure in the explore dashboard's measures dropdown. Tags are case-sensitive and trimmed on read."
           }
-        },
-        "required": ["expression"]
+        }
       },
-      "description": "Numeric aggregates of columns from your data model."
+      "description": "Numeric aggregates of columns from your data model. In a derived metrics view, overrides of the display_name, description, tags, formats, lower_is_better and valid_percent_of_total of the parent's measures."
+    },
+    "tag_order": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "Display order of the tags set on dimensions and measures. Listed tags come first, in this order, followed by any other tags in the order they first appear. Each tag must be set on at least one dimension or measure."
     },
     "parent_dimensions": {
       "type": "object",
@@ -589,6 +600,60 @@
       }
     }
   },
+  "allOf": [
+    {
+      "if": { "required": ["parent"] },
+      "then": {
+        "properties": {
+          "dimensions": {
+            "items": {
+              "properties": {
+                "name": {},
+                "display_name": {},
+                "description": {},
+                "tags": {}
+              },
+              "required": ["name"],
+              "additionalProperties": false
+            }
+          },
+          "measures": {
+            "items": {
+              "properties": {
+                "name": {},
+                "display_name": {},
+                "description": {},
+                "tags": {},
+                "format_preset": {},
+                "format_d3": {},
+                "format_d3_locale": {},
+                "lower_is_better": { "const": true },
+                "valid_percent_of_total": { "const": true }
+              },
+              "required": ["name"],
+              "additionalProperties": false
+            }
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "dimensions": {
+            "items": {
+              "oneOf": [
+                { "required": ["column"] },
+                { "required": ["property"] },
+                { "required": ["expression"] }
+              ]
+            }
+          },
+          "measures": {
+            "items": { "required": ["expression"] }
+          }
+        }
+      }
+    }
+  ],
   "if": {
     "not": {
       "properties": {

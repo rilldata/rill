@@ -61,22 +61,6 @@ func TestCreateAlertValidation(t *testing.T) {
 		require.Contains(t, err.Error(), contains)
 	}
 
-	t.Run("resolvers other than resource_status are rejected", func(t *testing.T) {
-		props, err := structpb.NewStruct(map[string]any{"sql": "SELECT * FROM m1"})
-		require.NoError(t, err)
-		_, err = viewer.CreateAlert(ctx, &adminv1.CreateAlertRequest{
-			Org:     org.Organization.Name,
-			Project: proj.Project.Name,
-			Options: &adminv1.AlertOptions{
-				DisplayName:        "SQL alert",
-				Resolver:           "sql",
-				ResolverProperties: props,
-				EmailRecipients:    []string{viewerUser.Email},
-			},
-		})
-		requireCode(t, err, codes.InvalidArgument, `unsupported alert resolver "sql"`)
-	})
-
 	t.Run("only project admins can create resource status alerts", func(t *testing.T) {
 		for _, c := range []*client.Client{viewer, editor} {
 			_, err := c.CreateAlert(ctx, &adminv1.CreateAlertRequest{Org: org.Organization.Name, Project: proj.Project.Name, Options: resourceStatusOpts()})

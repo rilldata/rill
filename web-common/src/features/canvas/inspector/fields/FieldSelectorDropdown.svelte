@@ -4,10 +4,12 @@
   import type { SearchableFilterSelectableGroup } from "@rilldata/web-common/components/searchable-filter-menu/SearchableFilterSelectableItem";
   import SearchableMenuContent from "@rilldata/web-common/components/searchable-filter-menu/SearchableMenuContent.svelte";
   import CreateEphemeralMeasureButton from "@rilldata/web-common/features/dashboards/ephemeral-measures/CreateEphemeralMeasureButton.svelte";
+  import { ephemeralMeasuresFirst } from "@rilldata/web-common/features/dashboards/ephemeral-measures/measure-mapping";
   import { getCanvasStore } from "@rilldata/web-common/features/canvas/state-managers/state-managers";
   import { useRuntimeClient } from "@rilldata/web-common/runtime-client/v2";
   import { useMetricFieldData } from "../selectors";
   import type { FieldType } from "../types";
+  import LetViewersPickItem from "./LetViewersPickItem.svelte";
 
   export let canvasName: string;
   export let metricName: string;
@@ -20,6 +22,8 @@
   // When set, ephemeral items get an edit button invoking this.
   export let onEditEphemeral: ((name: string) => void) | undefined = undefined;
   export let onMultiSelect: (items: string[]) => void = () => {};
+  // When set, the menu ends with "Let viewers pick…", which hands the input to a viewer control.
+  export let onLetViewersPick: (() => void) | undefined = undefined;
   export let open = false;
   export let searchValue = "";
   export let allowMultiSelect = true;
@@ -47,18 +51,22 @@
           <SearchableFilterSelectableGroup>{
             name: "measure",
             label: "MEASURES",
-            items: $fieldData.filteredItems
-              .filter((item) => $fieldData.displayMap[item]?.type === "measure")
-              .map((item) => {
-                const def = ephemeralMeasures?.find((d) => d.name === item);
-                return {
-                  name: item,
-                  label: $fieldData.displayMap[item].label,
-                  ...(def
-                    ? { description: def.expression, ephemeral: true }
-                    : {}),
-                };
-              }),
+            items: ephemeralMeasuresFirst(
+              $fieldData.filteredItems.filter(
+                (item) => $fieldData.displayMap[item]?.type === "measure",
+              ),
+              (item) => item,
+              (ephemeralMeasures ?? []).map((def) => def.name),
+            ).map((item) => {
+              const def = ephemeralMeasures?.find((d) => d.name === item);
+              return {
+                name: item,
+                label: $fieldData.displayMap[item].label,
+                ...(def
+                  ? { description: def.expression, ephemeral: true }
+                  : {}),
+              };
+            }),
           },
         ]
       : []),
@@ -157,9 +165,21 @@
     >
       <CreateEphemeralMeasureButton
         slot="action"
+        count={ephemeralMeasures?.length ?? 0}
         onOpen={() => (open = false)}
         onCreate={onCreateEphemeral}
       />
+      <svelte:fragment slot="after">
+        {#if onLetViewersPick}
+          <LetViewersPickItem
+            multiple
+            onSelect={() => {
+              open = false;
+              onLetViewersPick?.();
+            }}
+          />
+        {/if}
+      </svelte:fragment>
     </SearchableMenuContent>
   {:else}
     <SearchableMenuContent
@@ -179,6 +199,18 @@
             onEditEphemeral?.(name);
           }
         : undefined}
-    />
+    >
+      <svelte:fragment slot="after">
+        {#if onLetViewersPick}
+          <LetViewersPickItem
+            multiple
+            onSelect={() => {
+              open = false;
+              onLetViewersPick?.();
+            }}
+          />
+        {/if}
+      </svelte:fragment>
+    </SearchableMenuContent>
   {/if}
 </DropdownMenu.Root>

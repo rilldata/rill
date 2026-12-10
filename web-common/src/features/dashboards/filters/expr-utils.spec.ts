@@ -1,4 +1,7 @@
-import { mergeFilterParams } from "@rilldata/web-common/features/dashboards/filters/expr-utils.ts";
+import {
+  mergeFilterParams,
+  narrowSingleSelectFilters,
+} from "@rilldata/web-common/features/dashboards/filters/expr-utils.ts";
 import {
   createAndExpression,
   createInExpression,
@@ -33,11 +36,13 @@ describe("mergeFilterParams", () => {
       expr: createAndExpression([]),
       inList: [],
       advanced: false,
+      errors: [],
     });
     expect(mergeFilterParams(new URLSearchParams("mv1=&mv2="))).toEqual({
       expr: createAndExpression([]),
       inList: [],
       advanced: false,
+      errors: [],
     });
   });
 
@@ -166,5 +171,58 @@ describe("mergeFilterParams", () => {
     );
     expect(merged.inList).toEqual(["country", "publisher"]);
     expect(merged.advanced).toBe(false);
+  });
+});
+
+describe("narrowSingleSelectFilters", () => {
+  const isSingleSelect = (name: string) => name === "country";
+
+  it.each([
+    [
+      "keeps the last value of an IN",
+      createAndExpression([countryUSCA, publisherYahoo]),
+      createAndExpression([
+        createInExpression("country", ["CA"]),
+        publisherYahoo,
+      ]),
+    ],
+    [
+      "drops a NOT IN",
+      createAndExpression([
+        createInExpression("country", ["US"], true),
+        publisherYahoo,
+      ]),
+      createAndExpression([publisherYahoo]),
+    ],
+    [
+      "drops a !=",
+      createBinaryExpression("country", V1Operation.OPERATION_NEQ, "US"),
+      createAndExpression([]),
+    ],
+    [
+      "drops a contains",
+      createAndExpression([
+        createBinaryExpression("country", V1Operation.OPERATION_LIKE, "%U%"),
+        publisherYahoo,
+      ]),
+      createAndExpression([publisherYahoo]),
+    ],
+  ])("%s", (_, expr, expected) => {
+    expect(narrowSingleSelectFilters(expr, isSingleSelect)).toEqual(expected);
+  });
+
+  it.each([
+    ["a single value", createAndExpression([countryUS, publisherYahoo])],
+    [
+      "a single value written as =",
+      createBinaryExpression("country", V1Operation.OPERATION_EQ, "US"),
+    ],
+    ["a measure filter grouped by the dimension", impressionsGt10],
+    [
+      "a nested OR",
+      createAndExpression([createOrExpression([countryUSCA, publisherYahoo])]),
+    ],
+  ])("leaves %s alone", (_, expr) => {
+    expect(narrowSingleSelectFilters(expr, isSingleSelect)).toBeUndefined();
   });
 });

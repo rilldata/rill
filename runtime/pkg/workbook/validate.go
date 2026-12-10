@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"image/png"
+	"math"
 
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
+	"github.com/rilldata/rill/runtime/pkg/conditionalformat"
 )
 
 // Caps on the size of a request.
@@ -19,12 +21,38 @@ const (
 	// Cells across all data sheets: the request is parsed into memory before the sheets are streamed out.
 	MaxCells      = 1_000_000
 	MaxImageBytes = 32 << 20
+	// Values, object keys and objects in the JSON body of a request outside its data rows, totals and row number formats,
+	// which Unmarshal counts as it decodes the rows (see Unmarshal):
+	// protojson decodes those parts, and holds a value as a Go struct of about 80 bytes,
+	// and an object key as a map entry or a field of about as much,
+	// so a body of tens of megabytes of them would otherwise decode to gigabytes.
+	// A request holds far fewer of them (columns, blocks, chart series, KPI values, conditional formats) than these caps.
+	maxJSONValues  = 500_000
+	maxJSONObjects = 100_000
+	// Blocks across all dashboard sheets.
+	maxBlocks = 1_000
 	// Blocks wider or taller than this are clamped so a bad geometry can't produce a huge drawing.
 	maxBlockSidePx = 10_000
-	// How far right and down a block may start: about 1,500 grid columns and 100,000 grid rows, well inside a sheet.
+	// How far right and down a block may start: about 1,560 grid columns and 100,000 grid rows.
 	// Positions are rejected rather than clamped, since clamping would stack the blocks of a long canvas on top of each other.
+	// The dashboard sheets are streamed, so a block far out costs no more than one near the top left,
+	// but the stream takes a row's cells from its first to its last, so how wide a row may be still counts.
 	maxBlockXPx = 100_000
 	maxBlockYPx = 2_000_000
+	// Cells written to the dashboard sheets, as many as the data sheets may hold, counting a row of each merged range as a cell.
+	// The sheets are streamed, so their memory follows the cells written:
+	// each is held until its sheet is streamed, since the stream takes rows in order and blocks aren't (see streamDashboardSheet),
+	// and a merged range is kept by row to find overlaps (see mergeCells).
+	maxDashboardCells = MaxCells
+	// Distinct number formats, the defaults included: excelize looks each new style up among the workbook's existing ones,
+	// and every format gets a style for each place it's used (data cells, totals, KPIs, previews),
+	// so a request's styles would otherwise cost quadratic time. Values with formats past the cap get no number format.
+	maxNumberFormats = 1_000
+	// Previews of data sheets in table and text blocks: each links to its data sheet,
+	// and excelize adds a link by looking through the sheet's earlier links.
+	maxTablePreviews = 500
+	// Series of the charts, each a few kilobytes in excelize's chart model; a chart has at most one per column of its data sheet.
+	maxChartSeries = 10_000
 )
 
 var pngMagic = []byte("\x89PNG\r\n\x1a\n")
@@ -49,20 +77,25 @@ func validationErrorf(format string, args ...any) error {
 }
 
 // validate checks the caps and the internal references of a request.
-func validate(req *runtimev1.CanvasWorkbookExportRequest) error {
+func validate(req *Request) error {
 	if req == nil {
 		return validationErrorf("request is empty")
 	}
-	if len(req.DashboardSheets) == 0 {
+	// Only Unmarshal sets the proto, with the data sheets it decoded the rows of (see Request).
+	if req.pb == nil {
+		return errors.New("workbook: the request wasn't decoded by Unmarshal")
+	}
+	if len(req.pb.DashboardSheets) == 0 {
 		return validationErrorf("the workbook needs at least one dashboard sheet")
 	}
-	if n := len(req.DashboardSheets) + len(req.DataSheets); n > MaxSheets {
+	if n := len(req.pb.DashboardSheets) + len(req.dataSheets); n > MaxSheets {
 		return validationErrorf("the workbook has %d sheets, which exceeds the limit of %d", n, MaxSheets)
 	}
 
-	dataSheets := make(map[string]*runtimev1.WorkbookDataSheet, len(req.DataSheets))
+	dataSheets := make(map[string]*dataSheet, len(req.dataSheets))
 	cells := 0
-	for _, ds := range req.DataSheets {
+	conditionalFormats := 0
+	for _, ds := range req.dataSheets {
 		if ds.Id == "" {
 			return validationErrorf("data sheet %q has no id", ds.Title)
 		}
@@ -89,16 +122,38 @@ func validate(req *runtimev1.CanvasWorkbookExportRequest) error {
 		if len(ds.Rows) > MaxRowsPerSheet {
 			return validationErrorf("data sheet %q has %d rows, which exceeds the limit of %d", ds.Title, len(ds.Rows), MaxRowsPerSheet)
 		}
-		for i, r := range ds.Rows {
-			if r != nil && len(r.Values) > len(ds.Columns) {
-				return validationErrorf("row %d of data sheet %q has %d values but the sheet has %d columns", i+1, ds.Title, len(r.Values), len(ds.Columns))
+		for i := range ds.Rows {
+			if n := ds.row(i).cellCount(); n > len(ds.Columns) {
+				return validationErrorf("row %d of data sheet %q has %d values but the sheet has %d columns", i+1, ds.Title, n, len(ds.Columns))
 			}
 		}
-		if ds.Totals != nil && len(ds.Totals.Values) > len(ds.Columns) {
-			return validationErrorf("the totals row of data sheet %q has %d values but the sheet has %d columns", ds.Title, len(ds.Totals.Values), len(ds.Columns))
+		if ds.Totals != nil {
+			if n := ds.Totals.cellCount(); n > len(ds.Columns) {
+				return validationErrorf("the totals row of data sheet %q has %d values but the sheet has %d columns", ds.Title, n, len(ds.Columns))
+			}
 		}
 		if len(ds.RowNumberFormats) > len(ds.Rows) {
 			return validationErrorf("data sheet %q has %d row number formats but %d rows", ds.Title, len(ds.RowNumberFormats), len(ds.Rows))
+		}
+		conditionalFormats += len(ds.ConditionalFormats)
+		if conditionalFormats > conditionalformat.MaxFormats {
+			return validationErrorf("the data sheets have more than %d conditional formats", conditionalformat.MaxFormats)
+		}
+		for _, cf := range ds.ConditionalFormats {
+			if len(cf.Columns) == 0 {
+				return validationErrorf("a conditional format of data sheet %q has no columns", ds.Title)
+			}
+			for _, c := range cf.Columns {
+				if !names[c] {
+					return validationErrorf("a conditional format of data sheet %q references unknown column %q", ds.Title, c)
+				}
+			}
+			if err := conditionalformat.Validate(cf.Format); err != nil {
+				return validationErrorf("data sheet %q: %v", ds.Title, err)
+			}
+			if d := cf.Domain; d != nil && !(d.Min <= d.Max && !math.IsInf(d.Min, 0) && !math.IsInf(d.Max, 0)) {
+				return validationErrorf("a conditional format of data sheet %q has an invalid domain: its ends must be finite and in order", ds.Title)
+			}
 		}
 		cells += len(ds.Rows) * len(ds.Columns)
 		if ds.Totals != nil {
@@ -109,8 +164,16 @@ func validate(req *runtimev1.CanvasWorkbookExportRequest) error {
 		}
 	}
 
-	var imageBytes int
-	for _, sheet := range req.DashboardSheets {
+	blocks := 0
+	for _, sheet := range req.pb.DashboardSheets {
+		blocks += len(sheet.Blocks)
+	}
+	if blocks > maxBlocks {
+		return validationErrorf("the dashboard has %d blocks, which exceeds the limit of %d", blocks, maxBlocks)
+	}
+
+	var imageBytes, previews, series int
+	for _, sheet := range req.pb.DashboardSheets {
 		for _, b := range sheet.Blocks {
 			if b.Geometry == nil || b.Geometry.WidthPx == 0 || b.Geometry.HeightPx == 0 {
 				return validationErrorf("block %q has no size", b.Component)
@@ -133,6 +196,10 @@ func validate(req *runtimev1.CanvasWorkbookExportRequest) error {
 				if len(c.Chart.Series) == 0 {
 					return validationErrorf("chart %q has no series", b.Component)
 				}
+				if len(c.Chart.Series) > MaxColumnsPerSheet {
+					return validationErrorf("chart %q has %d series, which exceeds the limit of %d", b.Component, len(c.Chart.Series), MaxColumnsPerSheet)
+				}
+				series += len(c.Chart.Series)
 				for _, s := range c.Chart.Series {
 					if columnIndex(ds, s.Column) == 0 {
 						return validationErrorf("chart %q references unknown series column %q", b.Component, s.Column)
@@ -161,6 +228,7 @@ func validate(req *runtimev1.CanvasWorkbookExportRequest) error {
 						return validationErrorf("table %q references unknown data sheet %q", b.Component, id)
 					}
 				}
+				previews += len(c.Table.DataSheetIds)
 			case *runtimev1.WorkbookBlock_Kpi:
 				if c.Kpi.TrendDataSheetId == "" {
 					break
@@ -174,17 +242,32 @@ func validate(req *runtimev1.CanvasWorkbookExportRequest) error {
 						return validationErrorf("KPI %q of block %q references unknown trend column %q", v.Label, b.Component, v.TrendColumn)
 					}
 				}
-			case *runtimev1.WorkbookBlock_Text, *runtimev1.WorkbookBlock_Note:
+			case *runtimev1.WorkbookBlock_Text:
+				for _, p := range c.Text.Parts {
+					if part, ok := p.Part.(*runtimev1.WorkbookTextPart_DataSheetId); ok {
+						if _, ok := dataSheets[part.DataSheetId]; !ok {
+							return validationErrorf("text %q references unknown data sheet %q", b.Component, part.DataSheetId)
+						}
+						previews++
+					}
+				}
+			case *runtimev1.WorkbookBlock_Note:
 			default:
 				return validationErrorf("block %q has no content", b.Component)
 			}
 		}
 	}
+	if series > maxChartSeries {
+		return validationErrorf("the charts have more than %d series", maxChartSeries)
+	}
+	if previews > maxTablePreviews {
+		return validationErrorf("the dashboard has %d table previews, which exceeds the limit of %d", previews, maxTablePreviews)
+	}
 	return nil
 }
 
 // columnIndex returns the 1-based index of the named column, or 0 if the sheet has no such column.
-func columnIndex(ds *runtimev1.WorkbookDataSheet, name string) int {
+func columnIndex(ds *dataSheet, name string) int {
 	for i, c := range ds.Columns {
 		if c.Name == name {
 			return i + 1

@@ -1,8 +1,16 @@
 import {
   createAndExpression,
+  createInExpression,
+  getValuesInExpression,
   isAndOrExpression,
+  isSubqueryExpression,
+  maybeConvertEqualityToInExpressions,
 } from "@rilldata/web-common/features/dashboards/stores/filter-utils.ts";
-import { convertFilterParamToExpression } from "@rilldata/web-common/features/dashboards/url-state/filters/converters.ts";
+import {
+  convertExpressionToFilterParam,
+  convertFilterParamToExpression,
+  stripParserError,
+} from "@rilldata/web-common/features/dashboards/url-state/filters/converters.ts";
 import {
   type V1Expression,
   V1Operation,
@@ -13,6 +21,8 @@ export type MergedFilterParams = {
   inList: string[];
   // True when the merged expression cannot be represented as chips.
   advanced: boolean;
+  // A param that fails to parse is left out of `expr` and reported here.
+  errors: Error[];
 };
 
 /**
@@ -38,9 +48,16 @@ export function mergeFilterParams(
   const dimensionsWithInlistFilter: string[] = [];
   const seenInlistDimensions = new Set<string>();
   let advanced = false;
+  const errors: Error[] = [];
+  // A singular param is folded into every metrics view's param, so the same param often repeats.
+  // Parsing it once reports its error once.
+  const seenParams = new Set<string>();
 
   for (const param of urlParams.values()) {
+    if (seenParams.has(param)) continue;
+    seenParams.add(param);
     const parsed = parseFilterParam(param);
+    if (parsed.error) errors.push(parsed.error);
 
     for (const condition of topLevelConditions(parsed.expr)) {
       // A nested AND/OR has no chip of its own, and neither does an operation outside the chip modes.
@@ -72,7 +89,74 @@ export function mergeFilterParams(
     expr: createAndExpression(exprs),
     inList: dimensionsWithInlistFilter,
     advanced,
+    errors,
   };
+}
+
+/**
+ * Narrows the top level conditions on single-select dimensions to the one value each can hold,
+ * the last value of an IN. Any other condition is dropped: a single-select filter can't exclude
+ * values, and including the excluded value would show the opposite, so a NOT IN is dropped
+ * along with a contains or a comparison. Nested AND/ORs are left alone, since they have no chips.
+ *
+ * `DimensionFilterManager` narrows its own state the same way. This is for filters read before a
+ * manager holds them, so that the stored params and the explore state match the chips.
+ * Returns undefined when nothing needed narrowing.
+ */
+export function narrowSingleSelectFilters(
+  expr: V1Expression,
+  isSingleSelect: (dimension: string) => boolean,
+): V1Expression | undefined {
+  let narrowed = false;
+  const conditions: V1Expression[] = [];
+  for (const condition of topLevelConditions(expr)) {
+    const narrowedCondition = narrowSingleSelectCondition(
+      condition,
+      isSingleSelect,
+    );
+    if (narrowedCondition !== condition) narrowed = true;
+    if (narrowedCondition) conditions.push(narrowedCondition);
+  }
+  return narrowed ? createAndExpression(conditions) : undefined;
+}
+
+/**
+ * `narrowSingleSelectFilters` for a filter param.
+ * Returns the narrowed param, empty when nothing is left, or undefined when nothing needed narrowing.
+ */
+export function narrowSingleSelectFilterParam(
+  param: string,
+  isSingleSelect: (dimension: string) => boolean,
+): string | undefined {
+  const { expr, dimensionsWithInlistFilter } = parseFilterParam(param);
+  const narrowed = expr && narrowSingleSelectFilters(expr, isSingleSelect);
+  if (!narrowed) return undefined;
+  // A single-select filter is never in "In List" mode.
+  return convertExpressionToFilterParam(
+    narrowed,
+    dimensionsWithInlistFilter.filter((d) => !isSingleSelect(d)),
+  );
+}
+
+/** Returns the condition itself when it needs no narrowing, and undefined when it is dropped. */
+function narrowSingleSelectCondition(
+  condition: V1Expression,
+  isSingleSelect: (dimension: string) => boolean,
+): V1Expression | undefined {
+  const ident = condition.cond?.exprs?.[0]?.ident;
+  // A measure filter is a subquery keyed by a dimension, not a filter on its values.
+  if (!ident || !isSingleSelect(ident) || isSubqueryExpression(condition)) {
+    return condition;
+  }
+
+  // `=` is a single value selection.
+  const inExpr = maybeConvertEqualityToInExpressions(condition);
+  if (inExpr.cond?.op !== V1Operation.OPERATION_IN) return undefined;
+  const values = getValuesInExpression(inExpr);
+  if (values.length === 1) return condition;
+  return values.length
+    ? createInExpression(ident, values.slice(-1))
+    : undefined;
 }
 
 /**
@@ -156,13 +240,31 @@ function canonicalKey(expr: V1Expression | undefined): string {
 }
 
 /**
- * The parser throws on a malformed param.
- * Converting the url to explore state reports it as an error, so drop it here instead of throwing.
+ * The parser throws on a malformed param, and returns no expression for an incomplete one.
+ * Both are returned as an error instead, with the messages `convertURLSearchParamsToExploreState` uses.
+ * An empty param is no filter, so it is not an error.
  */
-function parseFilterParam(param: string) {
+function parseFilterParam(param: string): {
+  expr: V1Expression | undefined;
+  dimensionsWithInlistFilter: string[];
+  error?: Error;
+} {
   try {
-    return convertFilterParamToExpression(param);
-  } catch {
-    return { expr: undefined, dimensionsWithInlistFilter: [] };
+    const parsed = convertFilterParamToExpression(param);
+    if (!parsed.expr && param) {
+      return {
+        ...parsed,
+        error: new Error("Failed to parse filter: " + param),
+      };
+    }
+    return parsed;
+  } catch (e) {
+    return {
+      expr: undefined,
+      dimensionsWithInlistFilter: [],
+      error: new Error(
+        "Selected filter is invalid: " + stripParserError(e as Error),
+      ),
+    };
   }
 }

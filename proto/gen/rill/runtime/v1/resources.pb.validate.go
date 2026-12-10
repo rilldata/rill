@@ -702,6 +702,88 @@ func (m *Resource) validate(all bool) error {
 			}
 		}
 
+	case *Resource_NotificationTemplate:
+		if v == nil {
+			err := ResourceValidationError{
+				field:  "Resource",
+				reason: "oneof value cannot be a typed-nil",
+			}
+			if !all {
+				return err
+			}
+			errors = append(errors, err)
+		}
+
+		if all {
+			switch v := interface{}(m.GetNotificationTemplate()).(type) {
+			case interface{ ValidateAll() error }:
+				if err := v.ValidateAll(); err != nil {
+					errors = append(errors, ResourceValidationError{
+						field:  "NotificationTemplate",
+						reason: "embedded message failed validation",
+						cause:  err,
+					})
+				}
+			case interface{ Validate() error }:
+				if err := v.Validate(); err != nil {
+					errors = append(errors, ResourceValidationError{
+						field:  "NotificationTemplate",
+						reason: "embedded message failed validation",
+						cause:  err,
+					})
+				}
+			}
+		} else if v, ok := interface{}(m.GetNotificationTemplate()).(interface{ Validate() error }); ok {
+			if err := v.Validate(); err != nil {
+				return ResourceValidationError{
+					field:  "NotificationTemplate",
+					reason: "embedded message failed validation",
+					cause:  err,
+				}
+			}
+		}
+
+	case *Resource_Translation:
+		if v == nil {
+			err := ResourceValidationError{
+				field:  "Resource",
+				reason: "oneof value cannot be a typed-nil",
+			}
+			if !all {
+				return err
+			}
+			errors = append(errors, err)
+		}
+
+		if all {
+			switch v := interface{}(m.GetTranslation()).(type) {
+			case interface{ ValidateAll() error }:
+				if err := v.ValidateAll(); err != nil {
+					errors = append(errors, ResourceValidationError{
+						field:  "Translation",
+						reason: "embedded message failed validation",
+						cause:  err,
+					})
+				}
+			case interface{ Validate() error }:
+				if err := v.Validate(); err != nil {
+					errors = append(errors, ResourceValidationError{
+						field:  "Translation",
+						reason: "embedded message failed validation",
+						cause:  err,
+					})
+				}
+			}
+		} else if v, ok := interface{}(m.GetTranslation()).(interface{ Validate() error }); ok {
+			if err := v.Validate(); err != nil {
+				return ResourceValidationError{
+					field:  "Translation",
+					reason: "embedded message failed validation",
+					cause:  err,
+				}
+			}
+		}
+
 	default:
 		_ = v // ensures v is used
 	}
@@ -3234,11 +3316,17 @@ func (m *MetricsViewSpec) validate(all bool) error {
 
 	// no validation rules for Description
 
+	// no validation rules for TranslationTemplates
+
 	// no validation rules for AiInstructions
 
 	// no validation rules for TimeDimension
 
 	// no validation rules for SmallestTimeGrain
+
+	// no validation rules for BaseTimeGrain
+
+	// no validation rules for BaseTimeZone
 
 	// no validation rules for WatermarkExpression
 
@@ -4764,6 +4852,8 @@ func (m *ExploreSpec) validate(all bool) error {
 	// no validation rules for DisplayName
 
 	// no validation rules for Description
+
+	// no validation rules for TranslationTemplates
 
 	// no validation rules for MetricsView
 
@@ -6816,6 +6906,10 @@ func (m *ReportSpec) validate(all bool) error {
 
 	}
 
+	// no validation rules for NotifyTemplate
+
+	// no validation rules for NotifyMessage
+
 	// no validation rules for Annotations
 
 	// no validation rules for WatermarkInherit
@@ -7122,6 +7216,40 @@ func (m *ReportExecution) validate(all bool) error {
 
 	// no validation rules for ErrorMessage
 
+	for idx, item := range m.GetDeliveries() {
+		_, _ = idx, item
+
+		if all {
+			switch v := interface{}(item).(type) {
+			case interface{ ValidateAll() error }:
+				if err := v.ValidateAll(); err != nil {
+					errors = append(errors, ReportExecutionValidationError{
+						field:  fmt.Sprintf("Deliveries[%v]", idx),
+						reason: "embedded message failed validation",
+						cause:  err,
+					})
+				}
+			case interface{ Validate() error }:
+				if err := v.Validate(); err != nil {
+					errors = append(errors, ReportExecutionValidationError{
+						field:  fmt.Sprintf("Deliveries[%v]", idx),
+						reason: "embedded message failed validation",
+						cause:  err,
+					})
+				}
+			}
+		} else if v, ok := interface{}(item).(interface{ Validate() error }); ok {
+			if err := v.Validate(); err != nil {
+				return ReportExecutionValidationError{
+					field:  fmt.Sprintf("Deliveries[%v]", idx),
+					reason: "embedded message failed validation",
+					cause:  err,
+				}
+			}
+		}
+
+	}
+
 	if all {
 		switch v := interface{}(m.GetReportTime()).(type) {
 		case interface{ ValidateAll() error }:
@@ -7286,6 +7414,118 @@ var _ interface {
 	Cause() error
 	ErrorName() string
 } = ReportExecutionValidationError{}
+
+// Validate checks the field values on NotificationDelivery with the rules
+// defined in the proto definition for this message. If any rules are
+// violated, the first error encountered is returned, or nil if there are no violations.
+func (m *NotificationDelivery) Validate() error {
+	return m.validate(false)
+}
+
+// ValidateAll checks the field values on NotificationDelivery with the rules
+// defined in the proto definition for this message. If any rules are
+// violated, the result is a list of violation errors wrapped in
+// NotificationDeliveryMultiError, or nil if none found.
+func (m *NotificationDelivery) ValidateAll() error {
+	return m.validate(true)
+}
+
+func (m *NotificationDelivery) validate(all bool) error {
+	if m == nil {
+		return nil
+	}
+
+	var errors []error
+
+	// no validation rules for Channel
+
+	// no validation rules for Connector
+
+	// no validation rules for RecipientCount
+
+	// no validation rules for SentCount
+
+	// no validation rules for ErrorMessage
+
+	if len(errors) > 0 {
+		return NotificationDeliveryMultiError(errors)
+	}
+
+	return nil
+}
+
+// NotificationDeliveryMultiError is an error wrapping multiple validation
+// errors returned by NotificationDelivery.ValidateAll() if the designated
+// constraints aren't met.
+type NotificationDeliveryMultiError []error
+
+// Error returns a concatenation of all the error messages it wraps.
+func (m NotificationDeliveryMultiError) Error() string {
+	var msgs []string
+	for _, err := range m {
+		msgs = append(msgs, err.Error())
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// AllErrors returns a list of validation violation errors.
+func (m NotificationDeliveryMultiError) AllErrors() []error { return m }
+
+// NotificationDeliveryValidationError is the validation error returned by
+// NotificationDelivery.Validate if the designated constraints aren't met.
+type NotificationDeliveryValidationError struct {
+	field  string
+	reason string
+	cause  error
+	key    bool
+}
+
+// Field function returns field value.
+func (e NotificationDeliveryValidationError) Field() string { return e.field }
+
+// Reason function returns reason value.
+func (e NotificationDeliveryValidationError) Reason() string { return e.reason }
+
+// Cause function returns cause value.
+func (e NotificationDeliveryValidationError) Cause() error { return e.cause }
+
+// Key function returns key value.
+func (e NotificationDeliveryValidationError) Key() bool { return e.key }
+
+// ErrorName returns error name.
+func (e NotificationDeliveryValidationError) ErrorName() string {
+	return "NotificationDeliveryValidationError"
+}
+
+// Error satisfies the builtin error interface
+func (e NotificationDeliveryValidationError) Error() string {
+	cause := ""
+	if e.cause != nil {
+		cause = fmt.Sprintf(" | caused by: %v", e.cause)
+	}
+
+	key := ""
+	if e.key {
+		key = "key for "
+	}
+
+	return fmt.Sprintf(
+		"invalid %sNotificationDelivery.%s: %s%s",
+		key,
+		e.field,
+		e.reason,
+		cause)
+}
+
+var _ error = NotificationDeliveryValidationError{}
+
+var _ interface {
+	Field() string
+	Reason() string
+	Key() bool
+	Cause() error
+	ErrorName() string
+} = NotificationDeliveryValidationError{}
 
 // Validate checks the field values on Alert with the rules defined in the
 // proto definition for this message. If any rules are violated, the first
@@ -7558,6 +7798,10 @@ func (m *AlertSpec) validate(all bool) error {
 	// no validation rules for NotifyOnError
 
 	// no validation rules for NotifyRowsLimit
+
+	// no validation rules for NotifyTemplate
+
+	// no validation rules for NotifyMessage
 
 	// no validation rules for Renotify
 
@@ -8127,6 +8371,40 @@ func (m *AlertExecution) validate(all bool) error {
 	}
 
 	// no validation rules for SentNotifications
+
+	for idx, item := range m.GetDeliveries() {
+		_, _ = idx, item
+
+		if all {
+			switch v := interface{}(item).(type) {
+			case interface{ ValidateAll() error }:
+				if err := v.ValidateAll(); err != nil {
+					errors = append(errors, AlertExecutionValidationError{
+						field:  fmt.Sprintf("Deliveries[%v]", idx),
+						reason: "embedded message failed validation",
+						cause:  err,
+					})
+				}
+			case interface{ Validate() error }:
+				if err := v.Validate(); err != nil {
+					errors = append(errors, AlertExecutionValidationError{
+						field:  fmt.Sprintf("Deliveries[%v]", idx),
+						reason: "embedded message failed validation",
+						cause:  err,
+					})
+				}
+			}
+		} else if v, ok := interface{}(item).(interface{ Validate() error }); ok {
+			if err := v.Validate(); err != nil {
+				return AlertExecutionValidationError{
+					field:  fmt.Sprintf("Deliveries[%v]", idx),
+					reason: "embedded message failed validation",
+					cause:  err,
+				}
+			}
+		}
+
+	}
 
 	if all {
 		switch v := interface{}(m.GetExecutionTime()).(type) {
@@ -9355,6 +9633,1367 @@ var _ interface {
 	ErrorName() string
 } = SkillStateValidationError{}
 
+// Validate checks the field values on NotificationTemplate with the rules
+// defined in the proto definition for this message. If any rules are
+// violated, the first error encountered is returned, or nil if there are no violations.
+func (m *NotificationTemplate) Validate() error {
+	return m.validate(false)
+}
+
+// ValidateAll checks the field values on NotificationTemplate with the rules
+// defined in the proto definition for this message. If any rules are
+// violated, the result is a list of violation errors wrapped in
+// NotificationTemplateMultiError, or nil if none found.
+func (m *NotificationTemplate) ValidateAll() error {
+	return m.validate(true)
+}
+
+func (m *NotificationTemplate) validate(all bool) error {
+	if m == nil {
+		return nil
+	}
+
+	var errors []error
+
+	if all {
+		switch v := interface{}(m.GetSpec()).(type) {
+		case interface{ ValidateAll() error }:
+			if err := v.ValidateAll(); err != nil {
+				errors = append(errors, NotificationTemplateValidationError{
+					field:  "Spec",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		case interface{ Validate() error }:
+			if err := v.Validate(); err != nil {
+				errors = append(errors, NotificationTemplateValidationError{
+					field:  "Spec",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		}
+	} else if v, ok := interface{}(m.GetSpec()).(interface{ Validate() error }); ok {
+		if err := v.Validate(); err != nil {
+			return NotificationTemplateValidationError{
+				field:  "Spec",
+				reason: "embedded message failed validation",
+				cause:  err,
+			}
+		}
+	}
+
+	if all {
+		switch v := interface{}(m.GetState()).(type) {
+		case interface{ ValidateAll() error }:
+			if err := v.ValidateAll(); err != nil {
+				errors = append(errors, NotificationTemplateValidationError{
+					field:  "State",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		case interface{ Validate() error }:
+			if err := v.Validate(); err != nil {
+				errors = append(errors, NotificationTemplateValidationError{
+					field:  "State",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		}
+	} else if v, ok := interface{}(m.GetState()).(interface{ Validate() error }); ok {
+		if err := v.Validate(); err != nil {
+			return NotificationTemplateValidationError{
+				field:  "State",
+				reason: "embedded message failed validation",
+				cause:  err,
+			}
+		}
+	}
+
+	if len(errors) > 0 {
+		return NotificationTemplateMultiError(errors)
+	}
+
+	return nil
+}
+
+// NotificationTemplateMultiError is an error wrapping multiple validation
+// errors returned by NotificationTemplate.ValidateAll() if the designated
+// constraints aren't met.
+type NotificationTemplateMultiError []error
+
+// Error returns a concatenation of all the error messages it wraps.
+func (m NotificationTemplateMultiError) Error() string {
+	var msgs []string
+	for _, err := range m {
+		msgs = append(msgs, err.Error())
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// AllErrors returns a list of validation violation errors.
+func (m NotificationTemplateMultiError) AllErrors() []error { return m }
+
+// NotificationTemplateValidationError is the validation error returned by
+// NotificationTemplate.Validate if the designated constraints aren't met.
+type NotificationTemplateValidationError struct {
+	field  string
+	reason string
+	cause  error
+	key    bool
+}
+
+// Field function returns field value.
+func (e NotificationTemplateValidationError) Field() string { return e.field }
+
+// Reason function returns reason value.
+func (e NotificationTemplateValidationError) Reason() string { return e.reason }
+
+// Cause function returns cause value.
+func (e NotificationTemplateValidationError) Cause() error { return e.cause }
+
+// Key function returns key value.
+func (e NotificationTemplateValidationError) Key() bool { return e.key }
+
+// ErrorName returns error name.
+func (e NotificationTemplateValidationError) ErrorName() string {
+	return "NotificationTemplateValidationError"
+}
+
+// Error satisfies the builtin error interface
+func (e NotificationTemplateValidationError) Error() string {
+	cause := ""
+	if e.cause != nil {
+		cause = fmt.Sprintf(" | caused by: %v", e.cause)
+	}
+
+	key := ""
+	if e.key {
+		key = "key for "
+	}
+
+	return fmt.Sprintf(
+		"invalid %sNotificationTemplate.%s: %s%s",
+		key,
+		e.field,
+		e.reason,
+		cause)
+}
+
+var _ error = NotificationTemplateValidationError{}
+
+var _ interface {
+	Field() string
+	Reason() string
+	Key() bool
+	Cause() error
+	ErrorName() string
+} = NotificationTemplateValidationError{}
+
+// Validate checks the field values on NotificationTemplateSpec with the rules
+// defined in the proto definition for this message. If any rules are
+// violated, the first error encountered is returned, or nil if there are no violations.
+func (m *NotificationTemplateSpec) Validate() error {
+	return m.validate(false)
+}
+
+// ValidateAll checks the field values on NotificationTemplateSpec with the
+// rules defined in the proto definition for this message. If any rules are
+// violated, the result is a list of violation errors wrapped in
+// NotificationTemplateSpecMultiError, or nil if none found.
+func (m *NotificationTemplateSpec) ValidateAll() error {
+	return m.validate(true)
+}
+
+func (m *NotificationTemplateSpec) validate(all bool) error {
+	if m == nil {
+		return nil
+	}
+
+	var errors []error
+
+	// no validation rules for DisplayName
+
+	// no validation rules for Description
+
+	// no validation rules for AppliesToReports
+
+	// no validation rules for AppliesToAlerts
+
+	// no validation rules for DefaultForReports
+
+	// no validation rules for DefaultForAlerts
+
+	if all {
+		switch v := interface{}(m.GetSender()).(type) {
+		case interface{ ValidateAll() error }:
+			if err := v.ValidateAll(); err != nil {
+				errors = append(errors, NotificationTemplateSpecValidationError{
+					field:  "Sender",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		case interface{ Validate() error }:
+			if err := v.Validate(); err != nil {
+				errors = append(errors, NotificationTemplateSpecValidationError{
+					field:  "Sender",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		}
+	} else if v, ok := interface{}(m.GetSender()).(interface{ Validate() error }); ok {
+		if err := v.Validate(); err != nil {
+			return NotificationTemplateSpecValidationError{
+				field:  "Sender",
+				reason: "embedded message failed validation",
+				cause:  err,
+			}
+		}
+	}
+
+	if all {
+		switch v := interface{}(m.GetBrand()).(type) {
+		case interface{ ValidateAll() error }:
+			if err := v.ValidateAll(); err != nil {
+				errors = append(errors, NotificationTemplateSpecValidationError{
+					field:  "Brand",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		case interface{ Validate() error }:
+			if err := v.Validate(); err != nil {
+				errors = append(errors, NotificationTemplateSpecValidationError{
+					field:  "Brand",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		}
+	} else if v, ok := interface{}(m.GetBrand()).(interface{ Validate() error }); ok {
+		if err := v.Validate(); err != nil {
+			return NotificationTemplateSpecValidationError{
+				field:  "Brand",
+				reason: "embedded message failed validation",
+				cause:  err,
+			}
+		}
+	}
+
+	if all {
+		switch v := interface{}(m.GetReport()).(type) {
+		case interface{ ValidateAll() error }:
+			if err := v.ValidateAll(); err != nil {
+				errors = append(errors, NotificationTemplateSpecValidationError{
+					field:  "Report",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		case interface{ Validate() error }:
+			if err := v.Validate(); err != nil {
+				errors = append(errors, NotificationTemplateSpecValidationError{
+					field:  "Report",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		}
+	} else if v, ok := interface{}(m.GetReport()).(interface{ Validate() error }); ok {
+		if err := v.Validate(); err != nil {
+			return NotificationTemplateSpecValidationError{
+				field:  "Report",
+				reason: "embedded message failed validation",
+				cause:  err,
+			}
+		}
+	}
+
+	if all {
+		switch v := interface{}(m.GetAlert()).(type) {
+		case interface{ ValidateAll() error }:
+			if err := v.ValidateAll(); err != nil {
+				errors = append(errors, NotificationTemplateSpecValidationError{
+					field:  "Alert",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		case interface{ Validate() error }:
+			if err := v.Validate(); err != nil {
+				errors = append(errors, NotificationTemplateSpecValidationError{
+					field:  "Alert",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		}
+	} else if v, ok := interface{}(m.GetAlert()).(interface{ Validate() error }); ok {
+		if err := v.Validate(); err != nil {
+			return NotificationTemplateSpecValidationError{
+				field:  "Alert",
+				reason: "embedded message failed validation",
+				cause:  err,
+			}
+		}
+	}
+
+	if all {
+		switch v := interface{}(m.GetSlack()).(type) {
+		case interface{ ValidateAll() error }:
+			if err := v.ValidateAll(); err != nil {
+				errors = append(errors, NotificationTemplateSpecValidationError{
+					field:  "Slack",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		case interface{ Validate() error }:
+			if err := v.Validate(); err != nil {
+				errors = append(errors, NotificationTemplateSpecValidationError{
+					field:  "Slack",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		}
+	} else if v, ok := interface{}(m.GetSlack()).(interface{ Validate() error }); ok {
+		if err := v.Validate(); err != nil {
+			return NotificationTemplateSpecValidationError{
+				field:  "Slack",
+				reason: "embedded message failed validation",
+				cause:  err,
+			}
+		}
+	}
+
+	// no validation rules for AllowMessage
+
+	if len(errors) > 0 {
+		return NotificationTemplateSpecMultiError(errors)
+	}
+
+	return nil
+}
+
+// NotificationTemplateSpecMultiError is an error wrapping multiple validation
+// errors returned by NotificationTemplateSpec.ValidateAll() if the designated
+// constraints aren't met.
+type NotificationTemplateSpecMultiError []error
+
+// Error returns a concatenation of all the error messages it wraps.
+func (m NotificationTemplateSpecMultiError) Error() string {
+	var msgs []string
+	for _, err := range m {
+		msgs = append(msgs, err.Error())
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// AllErrors returns a list of validation violation errors.
+func (m NotificationTemplateSpecMultiError) AllErrors() []error { return m }
+
+// NotificationTemplateSpecValidationError is the validation error returned by
+// NotificationTemplateSpec.Validate if the designated constraints aren't met.
+type NotificationTemplateSpecValidationError struct {
+	field  string
+	reason string
+	cause  error
+	key    bool
+}
+
+// Field function returns field value.
+func (e NotificationTemplateSpecValidationError) Field() string { return e.field }
+
+// Reason function returns reason value.
+func (e NotificationTemplateSpecValidationError) Reason() string { return e.reason }
+
+// Cause function returns cause value.
+func (e NotificationTemplateSpecValidationError) Cause() error { return e.cause }
+
+// Key function returns key value.
+func (e NotificationTemplateSpecValidationError) Key() bool { return e.key }
+
+// ErrorName returns error name.
+func (e NotificationTemplateSpecValidationError) ErrorName() string {
+	return "NotificationTemplateSpecValidationError"
+}
+
+// Error satisfies the builtin error interface
+func (e NotificationTemplateSpecValidationError) Error() string {
+	cause := ""
+	if e.cause != nil {
+		cause = fmt.Sprintf(" | caused by: %v", e.cause)
+	}
+
+	key := ""
+	if e.key {
+		key = "key for "
+	}
+
+	return fmt.Sprintf(
+		"invalid %sNotificationTemplateSpec.%s: %s%s",
+		key,
+		e.field,
+		e.reason,
+		cause)
+}
+
+var _ error = NotificationTemplateSpecValidationError{}
+
+var _ interface {
+	Field() string
+	Reason() string
+	Key() bool
+	Cause() error
+	ErrorName() string
+} = NotificationTemplateSpecValidationError{}
+
+// Validate checks the field values on NotificationTemplateSender with the
+// rules defined in the proto definition for this message. If any rules are
+// violated, the first error encountered is returned, or nil if there are no violations.
+func (m *NotificationTemplateSender) Validate() error {
+	return m.validate(false)
+}
+
+// ValidateAll checks the field values on NotificationTemplateSender with the
+// rules defined in the proto definition for this message. If any rules are
+// violated, the result is a list of violation errors wrapped in
+// NotificationTemplateSenderMultiError, or nil if none found.
+func (m *NotificationTemplateSender) ValidateAll() error {
+	return m.validate(true)
+}
+
+func (m *NotificationTemplateSender) validate(all bool) error {
+	if m == nil {
+		return nil
+	}
+
+	var errors []error
+
+	// no validation rules for Connector
+
+	// no validation rules for FromName
+
+	// no validation rules for ReplyTo
+
+	if len(errors) > 0 {
+		return NotificationTemplateSenderMultiError(errors)
+	}
+
+	return nil
+}
+
+// NotificationTemplateSenderMultiError is an error wrapping multiple
+// validation errors returned by NotificationTemplateSender.ValidateAll() if
+// the designated constraints aren't met.
+type NotificationTemplateSenderMultiError []error
+
+// Error returns a concatenation of all the error messages it wraps.
+func (m NotificationTemplateSenderMultiError) Error() string {
+	var msgs []string
+	for _, err := range m {
+		msgs = append(msgs, err.Error())
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// AllErrors returns a list of validation violation errors.
+func (m NotificationTemplateSenderMultiError) AllErrors() []error { return m }
+
+// NotificationTemplateSenderValidationError is the validation error returned
+// by NotificationTemplateSender.Validate if the designated constraints aren't met.
+type NotificationTemplateSenderValidationError struct {
+	field  string
+	reason string
+	cause  error
+	key    bool
+}
+
+// Field function returns field value.
+func (e NotificationTemplateSenderValidationError) Field() string { return e.field }
+
+// Reason function returns reason value.
+func (e NotificationTemplateSenderValidationError) Reason() string { return e.reason }
+
+// Cause function returns cause value.
+func (e NotificationTemplateSenderValidationError) Cause() error { return e.cause }
+
+// Key function returns key value.
+func (e NotificationTemplateSenderValidationError) Key() bool { return e.key }
+
+// ErrorName returns error name.
+func (e NotificationTemplateSenderValidationError) ErrorName() string {
+	return "NotificationTemplateSenderValidationError"
+}
+
+// Error satisfies the builtin error interface
+func (e NotificationTemplateSenderValidationError) Error() string {
+	cause := ""
+	if e.cause != nil {
+		cause = fmt.Sprintf(" | caused by: %v", e.cause)
+	}
+
+	key := ""
+	if e.key {
+		key = "key for "
+	}
+
+	return fmt.Sprintf(
+		"invalid %sNotificationTemplateSender.%s: %s%s",
+		key,
+		e.field,
+		e.reason,
+		cause)
+}
+
+var _ error = NotificationTemplateSenderValidationError{}
+
+var _ interface {
+	Field() string
+	Reason() string
+	Key() bool
+	Cause() error
+	ErrorName() string
+} = NotificationTemplateSenderValidationError{}
+
+// Validate checks the field values on NotificationTemplateBrand with the rules
+// defined in the proto definition for this message. If any rules are
+// violated, the first error encountered is returned, or nil if there are no violations.
+func (m *NotificationTemplateBrand) Validate() error {
+	return m.validate(false)
+}
+
+// ValidateAll checks the field values on NotificationTemplateBrand with the
+// rules defined in the proto definition for this message. If any rules are
+// violated, the result is a list of violation errors wrapped in
+// NotificationTemplateBrandMultiError, or nil if none found.
+func (m *NotificationTemplateBrand) ValidateAll() error {
+	return m.validate(true)
+}
+
+func (m *NotificationTemplateBrand) validate(all bool) error {
+	if m == nil {
+		return nil
+	}
+
+	var errors []error
+
+	// no validation rules for Logo
+
+	// no validation rules for LogoAlt
+
+	// no validation rules for LogoLink
+
+	// no validation rules for Theme
+
+	// no validation rules for PrimaryColor
+
+	// no validation rules for HeaderColor
+
+	// no validation rules for BackgroundColor
+
+	// no validation rules for TextColor
+
+	// no validation rules for Footer
+
+	if len(errors) > 0 {
+		return NotificationTemplateBrandMultiError(errors)
+	}
+
+	return nil
+}
+
+// NotificationTemplateBrandMultiError is an error wrapping multiple validation
+// errors returned by NotificationTemplateBrand.ValidateAll() if the
+// designated constraints aren't met.
+type NotificationTemplateBrandMultiError []error
+
+// Error returns a concatenation of all the error messages it wraps.
+func (m NotificationTemplateBrandMultiError) Error() string {
+	var msgs []string
+	for _, err := range m {
+		msgs = append(msgs, err.Error())
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// AllErrors returns a list of validation violation errors.
+func (m NotificationTemplateBrandMultiError) AllErrors() []error { return m }
+
+// NotificationTemplateBrandValidationError is the validation error returned by
+// NotificationTemplateBrand.Validate if the designated constraints aren't met.
+type NotificationTemplateBrandValidationError struct {
+	field  string
+	reason string
+	cause  error
+	key    bool
+}
+
+// Field function returns field value.
+func (e NotificationTemplateBrandValidationError) Field() string { return e.field }
+
+// Reason function returns reason value.
+func (e NotificationTemplateBrandValidationError) Reason() string { return e.reason }
+
+// Cause function returns cause value.
+func (e NotificationTemplateBrandValidationError) Cause() error { return e.cause }
+
+// Key function returns key value.
+func (e NotificationTemplateBrandValidationError) Key() bool { return e.key }
+
+// ErrorName returns error name.
+func (e NotificationTemplateBrandValidationError) ErrorName() string {
+	return "NotificationTemplateBrandValidationError"
+}
+
+// Error satisfies the builtin error interface
+func (e NotificationTemplateBrandValidationError) Error() string {
+	cause := ""
+	if e.cause != nil {
+		cause = fmt.Sprintf(" | caused by: %v", e.cause)
+	}
+
+	key := ""
+	if e.key {
+		key = "key for "
+	}
+
+	return fmt.Sprintf(
+		"invalid %sNotificationTemplateBrand.%s: %s%s",
+		key,
+		e.field,
+		e.reason,
+		cause)
+}
+
+var _ error = NotificationTemplateBrandValidationError{}
+
+var _ interface {
+	Field() string
+	Reason() string
+	Key() bool
+	Cause() error
+	ErrorName() string
+} = NotificationTemplateBrandValidationError{}
+
+// Validate checks the field values on NotificationTemplateCopy with the rules
+// defined in the proto definition for this message. If any rules are
+// violated, the first error encountered is returned, or nil if there are no violations.
+func (m *NotificationTemplateCopy) Validate() error {
+	return m.validate(false)
+}
+
+// ValidateAll checks the field values on NotificationTemplateCopy with the
+// rules defined in the proto definition for this message. If any rules are
+// violated, the result is a list of violation errors wrapped in
+// NotificationTemplateCopyMultiError, or nil if none found.
+func (m *NotificationTemplateCopy) ValidateAll() error {
+	return m.validate(true)
+}
+
+func (m *NotificationTemplateCopy) validate(all bool) error {
+	if m == nil {
+		return nil
+	}
+
+	var errors []error
+
+	// no validation rules for Subject
+
+	// no validation rules for Title
+
+	// no validation rules for Body
+
+	// no validation rules for OpenButton
+
+	// no validation rules for DownloadButton
+
+	if len(errors) > 0 {
+		return NotificationTemplateCopyMultiError(errors)
+	}
+
+	return nil
+}
+
+// NotificationTemplateCopyMultiError is an error wrapping multiple validation
+// errors returned by NotificationTemplateCopy.ValidateAll() if the designated
+// constraints aren't met.
+type NotificationTemplateCopyMultiError []error
+
+// Error returns a concatenation of all the error messages it wraps.
+func (m NotificationTemplateCopyMultiError) Error() string {
+	var msgs []string
+	for _, err := range m {
+		msgs = append(msgs, err.Error())
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// AllErrors returns a list of validation violation errors.
+func (m NotificationTemplateCopyMultiError) AllErrors() []error { return m }
+
+// NotificationTemplateCopyValidationError is the validation error returned by
+// NotificationTemplateCopy.Validate if the designated constraints aren't met.
+type NotificationTemplateCopyValidationError struct {
+	field  string
+	reason string
+	cause  error
+	key    bool
+}
+
+// Field function returns field value.
+func (e NotificationTemplateCopyValidationError) Field() string { return e.field }
+
+// Reason function returns reason value.
+func (e NotificationTemplateCopyValidationError) Reason() string { return e.reason }
+
+// Cause function returns cause value.
+func (e NotificationTemplateCopyValidationError) Cause() error { return e.cause }
+
+// Key function returns key value.
+func (e NotificationTemplateCopyValidationError) Key() bool { return e.key }
+
+// ErrorName returns error name.
+func (e NotificationTemplateCopyValidationError) ErrorName() string {
+	return "NotificationTemplateCopyValidationError"
+}
+
+// Error satisfies the builtin error interface
+func (e NotificationTemplateCopyValidationError) Error() string {
+	cause := ""
+	if e.cause != nil {
+		cause = fmt.Sprintf(" | caused by: %v", e.cause)
+	}
+
+	key := ""
+	if e.key {
+		key = "key for "
+	}
+
+	return fmt.Sprintf(
+		"invalid %sNotificationTemplateCopy.%s: %s%s",
+		key,
+		e.field,
+		e.reason,
+		cause)
+}
+
+var _ error = NotificationTemplateCopyValidationError{}
+
+var _ interface {
+	Field() string
+	Reason() string
+	Key() bool
+	Cause() error
+	ErrorName() string
+} = NotificationTemplateCopyValidationError{}
+
+// Validate checks the field values on NotificationTemplateSlack with the rules
+// defined in the proto definition for this message. If any rules are
+// violated, the first error encountered is returned, or nil if there are no violations.
+func (m *NotificationTemplateSlack) Validate() error {
+	return m.validate(false)
+}
+
+// ValidateAll checks the field values on NotificationTemplateSlack with the
+// rules defined in the proto definition for this message. If any rules are
+// violated, the result is a list of violation errors wrapped in
+// NotificationTemplateSlackMultiError, or nil if none found.
+func (m *NotificationTemplateSlack) ValidateAll() error {
+	return m.validate(true)
+}
+
+func (m *NotificationTemplateSlack) validate(all bool) error {
+	if m == nil {
+		return nil
+	}
+
+	var errors []error
+
+	// no validation rules for Username
+
+	// no validation rules for IconUrl
+
+	// no validation rules for Subject
+
+	// no validation rules for Body
+
+	if len(errors) > 0 {
+		return NotificationTemplateSlackMultiError(errors)
+	}
+
+	return nil
+}
+
+// NotificationTemplateSlackMultiError is an error wrapping multiple validation
+// errors returned by NotificationTemplateSlack.ValidateAll() if the
+// designated constraints aren't met.
+type NotificationTemplateSlackMultiError []error
+
+// Error returns a concatenation of all the error messages it wraps.
+func (m NotificationTemplateSlackMultiError) Error() string {
+	var msgs []string
+	for _, err := range m {
+		msgs = append(msgs, err.Error())
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// AllErrors returns a list of validation violation errors.
+func (m NotificationTemplateSlackMultiError) AllErrors() []error { return m }
+
+// NotificationTemplateSlackValidationError is the validation error returned by
+// NotificationTemplateSlack.Validate if the designated constraints aren't met.
+type NotificationTemplateSlackValidationError struct {
+	field  string
+	reason string
+	cause  error
+	key    bool
+}
+
+// Field function returns field value.
+func (e NotificationTemplateSlackValidationError) Field() string { return e.field }
+
+// Reason function returns reason value.
+func (e NotificationTemplateSlackValidationError) Reason() string { return e.reason }
+
+// Cause function returns cause value.
+func (e NotificationTemplateSlackValidationError) Cause() error { return e.cause }
+
+// Key function returns key value.
+func (e NotificationTemplateSlackValidationError) Key() bool { return e.key }
+
+// ErrorName returns error name.
+func (e NotificationTemplateSlackValidationError) ErrorName() string {
+	return "NotificationTemplateSlackValidationError"
+}
+
+// Error satisfies the builtin error interface
+func (e NotificationTemplateSlackValidationError) Error() string {
+	cause := ""
+	if e.cause != nil {
+		cause = fmt.Sprintf(" | caused by: %v", e.cause)
+	}
+
+	key := ""
+	if e.key {
+		key = "key for "
+	}
+
+	return fmt.Sprintf(
+		"invalid %sNotificationTemplateSlack.%s: %s%s",
+		key,
+		e.field,
+		e.reason,
+		cause)
+}
+
+var _ error = NotificationTemplateSlackValidationError{}
+
+var _ interface {
+	Field() string
+	Reason() string
+	Key() bool
+	Cause() error
+	ErrorName() string
+} = NotificationTemplateSlackValidationError{}
+
+// Validate checks the field values on NotificationTemplateState with the rules
+// defined in the proto definition for this message. If any rules are
+// violated, the first error encountered is returned, or nil if there are no violations.
+func (m *NotificationTemplateState) Validate() error {
+	return m.validate(false)
+}
+
+// ValidateAll checks the field values on NotificationTemplateState with the
+// rules defined in the proto definition for this message. If any rules are
+// violated, the result is a list of violation errors wrapped in
+// NotificationTemplateStateMultiError, or nil if none found.
+func (m *NotificationTemplateState) ValidateAll() error {
+	return m.validate(true)
+}
+
+func (m *NotificationTemplateState) validate(all bool) error {
+	if m == nil {
+		return nil
+	}
+
+	var errors []error
+
+	if all {
+		switch v := interface{}(m.GetValidSpec()).(type) {
+		case interface{ ValidateAll() error }:
+			if err := v.ValidateAll(); err != nil {
+				errors = append(errors, NotificationTemplateStateValidationError{
+					field:  "ValidSpec",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		case interface{ Validate() error }:
+			if err := v.Validate(); err != nil {
+				errors = append(errors, NotificationTemplateStateValidationError{
+					field:  "ValidSpec",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		}
+	} else if v, ok := interface{}(m.GetValidSpec()).(interface{ Validate() error }); ok {
+		if err := v.Validate(); err != nil {
+			return NotificationTemplateStateValidationError{
+				field:  "ValidSpec",
+				reason: "embedded message failed validation",
+				cause:  err,
+			}
+		}
+	}
+
+	if len(errors) > 0 {
+		return NotificationTemplateStateMultiError(errors)
+	}
+
+	return nil
+}
+
+// NotificationTemplateStateMultiError is an error wrapping multiple validation
+// errors returned by NotificationTemplateState.ValidateAll() if the
+// designated constraints aren't met.
+type NotificationTemplateStateMultiError []error
+
+// Error returns a concatenation of all the error messages it wraps.
+func (m NotificationTemplateStateMultiError) Error() string {
+	var msgs []string
+	for _, err := range m {
+		msgs = append(msgs, err.Error())
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// AllErrors returns a list of validation violation errors.
+func (m NotificationTemplateStateMultiError) AllErrors() []error { return m }
+
+// NotificationTemplateStateValidationError is the validation error returned by
+// NotificationTemplateState.Validate if the designated constraints aren't met.
+type NotificationTemplateStateValidationError struct {
+	field  string
+	reason string
+	cause  error
+	key    bool
+}
+
+// Field function returns field value.
+func (e NotificationTemplateStateValidationError) Field() string { return e.field }
+
+// Reason function returns reason value.
+func (e NotificationTemplateStateValidationError) Reason() string { return e.reason }
+
+// Cause function returns cause value.
+func (e NotificationTemplateStateValidationError) Cause() error { return e.cause }
+
+// Key function returns key value.
+func (e NotificationTemplateStateValidationError) Key() bool { return e.key }
+
+// ErrorName returns error name.
+func (e NotificationTemplateStateValidationError) ErrorName() string {
+	return "NotificationTemplateStateValidationError"
+}
+
+// Error satisfies the builtin error interface
+func (e NotificationTemplateStateValidationError) Error() string {
+	cause := ""
+	if e.cause != nil {
+		cause = fmt.Sprintf(" | caused by: %v", e.cause)
+	}
+
+	key := ""
+	if e.key {
+		key = "key for "
+	}
+
+	return fmt.Sprintf(
+		"invalid %sNotificationTemplateState.%s: %s%s",
+		key,
+		e.field,
+		e.reason,
+		cause)
+}
+
+var _ error = NotificationTemplateStateValidationError{}
+
+var _ interface {
+	Field() string
+	Reason() string
+	Key() bool
+	Cause() error
+	ErrorName() string
+} = NotificationTemplateStateValidationError{}
+
+// Validate checks the field values on Translation with the rules defined in
+// the proto definition for this message. If any rules are violated, the first
+// error encountered is returned, or nil if there are no violations.
+func (m *Translation) Validate() error {
+	return m.validate(false)
+}
+
+// ValidateAll checks the field values on Translation with the rules defined in
+// the proto definition for this message. If any rules are violated, the
+// result is a list of violation errors wrapped in TranslationMultiError, or
+// nil if none found.
+func (m *Translation) ValidateAll() error {
+	return m.validate(true)
+}
+
+func (m *Translation) validate(all bool) error {
+	if m == nil {
+		return nil
+	}
+
+	var errors []error
+
+	if all {
+		switch v := interface{}(m.GetSpec()).(type) {
+		case interface{ ValidateAll() error }:
+			if err := v.ValidateAll(); err != nil {
+				errors = append(errors, TranslationValidationError{
+					field:  "Spec",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		case interface{ Validate() error }:
+			if err := v.Validate(); err != nil {
+				errors = append(errors, TranslationValidationError{
+					field:  "Spec",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		}
+	} else if v, ok := interface{}(m.GetSpec()).(interface{ Validate() error }); ok {
+		if err := v.Validate(); err != nil {
+			return TranslationValidationError{
+				field:  "Spec",
+				reason: "embedded message failed validation",
+				cause:  err,
+			}
+		}
+	}
+
+	if all {
+		switch v := interface{}(m.GetState()).(type) {
+		case interface{ ValidateAll() error }:
+			if err := v.ValidateAll(); err != nil {
+				errors = append(errors, TranslationValidationError{
+					field:  "State",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		case interface{ Validate() error }:
+			if err := v.Validate(); err != nil {
+				errors = append(errors, TranslationValidationError{
+					field:  "State",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		}
+	} else if v, ok := interface{}(m.GetState()).(interface{ Validate() error }); ok {
+		if err := v.Validate(); err != nil {
+			return TranslationValidationError{
+				field:  "State",
+				reason: "embedded message failed validation",
+				cause:  err,
+			}
+		}
+	}
+
+	if len(errors) > 0 {
+		return TranslationMultiError(errors)
+	}
+
+	return nil
+}
+
+// TranslationMultiError is an error wrapping multiple validation errors
+// returned by Translation.ValidateAll() if the designated constraints aren't met.
+type TranslationMultiError []error
+
+// Error returns a concatenation of all the error messages it wraps.
+func (m TranslationMultiError) Error() string {
+	var msgs []string
+	for _, err := range m {
+		msgs = append(msgs, err.Error())
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// AllErrors returns a list of validation violation errors.
+func (m TranslationMultiError) AllErrors() []error { return m }
+
+// TranslationValidationError is the validation error returned by
+// Translation.Validate if the designated constraints aren't met.
+type TranslationValidationError struct {
+	field  string
+	reason string
+	cause  error
+	key    bool
+}
+
+// Field function returns field value.
+func (e TranslationValidationError) Field() string { return e.field }
+
+// Reason function returns reason value.
+func (e TranslationValidationError) Reason() string { return e.reason }
+
+// Cause function returns cause value.
+func (e TranslationValidationError) Cause() error { return e.cause }
+
+// Key function returns key value.
+func (e TranslationValidationError) Key() bool { return e.key }
+
+// ErrorName returns error name.
+func (e TranslationValidationError) ErrorName() string { return "TranslationValidationError" }
+
+// Error satisfies the builtin error interface
+func (e TranslationValidationError) Error() string {
+	cause := ""
+	if e.cause != nil {
+		cause = fmt.Sprintf(" | caused by: %v", e.cause)
+	}
+
+	key := ""
+	if e.key {
+		key = "key for "
+	}
+
+	return fmt.Sprintf(
+		"invalid %sTranslation.%s: %s%s",
+		key,
+		e.field,
+		e.reason,
+		cause)
+}
+
+var _ error = TranslationValidationError{}
+
+var _ interface {
+	Field() string
+	Reason() string
+	Key() bool
+	Cause() error
+	ErrorName() string
+} = TranslationValidationError{}
+
+// Validate checks the field values on TranslationSpec with the rules defined
+// in the proto definition for this message. If any rules are violated, the
+// first error encountered is returned, or nil if there are no violations.
+func (m *TranslationSpec) Validate() error {
+	return m.validate(false)
+}
+
+// ValidateAll checks the field values on TranslationSpec with the rules
+// defined in the proto definition for this message. If any rules are
+// violated, the result is a list of violation errors wrapped in
+// TranslationSpecMultiError, or nil if none found.
+func (m *TranslationSpec) ValidateAll() error {
+	return m.validate(true)
+}
+
+func (m *TranslationSpec) validate(all bool) error {
+	if m == nil {
+		return nil
+	}
+
+	var errors []error
+
+	// no validation rules for Messages
+
+	if len(errors) > 0 {
+		return TranslationSpecMultiError(errors)
+	}
+
+	return nil
+}
+
+// TranslationSpecMultiError is an error wrapping multiple validation errors
+// returned by TranslationSpec.ValidateAll() if the designated constraints
+// aren't met.
+type TranslationSpecMultiError []error
+
+// Error returns a concatenation of all the error messages it wraps.
+func (m TranslationSpecMultiError) Error() string {
+	var msgs []string
+	for _, err := range m {
+		msgs = append(msgs, err.Error())
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// AllErrors returns a list of validation violation errors.
+func (m TranslationSpecMultiError) AllErrors() []error { return m }
+
+// TranslationSpecValidationError is the validation error returned by
+// TranslationSpec.Validate if the designated constraints aren't met.
+type TranslationSpecValidationError struct {
+	field  string
+	reason string
+	cause  error
+	key    bool
+}
+
+// Field function returns field value.
+func (e TranslationSpecValidationError) Field() string { return e.field }
+
+// Reason function returns reason value.
+func (e TranslationSpecValidationError) Reason() string { return e.reason }
+
+// Cause function returns cause value.
+func (e TranslationSpecValidationError) Cause() error { return e.cause }
+
+// Key function returns key value.
+func (e TranslationSpecValidationError) Key() bool { return e.key }
+
+// ErrorName returns error name.
+func (e TranslationSpecValidationError) ErrorName() string { return "TranslationSpecValidationError" }
+
+// Error satisfies the builtin error interface
+func (e TranslationSpecValidationError) Error() string {
+	cause := ""
+	if e.cause != nil {
+		cause = fmt.Sprintf(" | caused by: %v", e.cause)
+	}
+
+	key := ""
+	if e.key {
+		key = "key for "
+	}
+
+	return fmt.Sprintf(
+		"invalid %sTranslationSpec.%s: %s%s",
+		key,
+		e.field,
+		e.reason,
+		cause)
+}
+
+var _ error = TranslationSpecValidationError{}
+
+var _ interface {
+	Field() string
+	Reason() string
+	Key() bool
+	Cause() error
+	ErrorName() string
+} = TranslationSpecValidationError{}
+
+// Validate checks the field values on TranslationState with the rules defined
+// in the proto definition for this message. If any rules are violated, the
+// first error encountered is returned, or nil if there are no violations.
+func (m *TranslationState) Validate() error {
+	return m.validate(false)
+}
+
+// ValidateAll checks the field values on TranslationState with the rules
+// defined in the proto definition for this message. If any rules are
+// violated, the result is a list of violation errors wrapped in
+// TranslationStateMultiError, or nil if none found.
+func (m *TranslationState) ValidateAll() error {
+	return m.validate(true)
+}
+
+func (m *TranslationState) validate(all bool) error {
+	if m == nil {
+		return nil
+	}
+
+	var errors []error
+
+	if len(errors) > 0 {
+		return TranslationStateMultiError(errors)
+	}
+
+	return nil
+}
+
+// TranslationStateMultiError is an error wrapping multiple validation errors
+// returned by TranslationState.ValidateAll() if the designated constraints
+// aren't met.
+type TranslationStateMultiError []error
+
+// Error returns a concatenation of all the error messages it wraps.
+func (m TranslationStateMultiError) Error() string {
+	var msgs []string
+	for _, err := range m {
+		msgs = append(msgs, err.Error())
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// AllErrors returns a list of validation violation errors.
+func (m TranslationStateMultiError) AllErrors() []error { return m }
+
+// TranslationStateValidationError is the validation error returned by
+// TranslationState.Validate if the designated constraints aren't met.
+type TranslationStateValidationError struct {
+	field  string
+	reason string
+	cause  error
+	key    bool
+}
+
+// Field function returns field value.
+func (e TranslationStateValidationError) Field() string { return e.field }
+
+// Reason function returns reason value.
+func (e TranslationStateValidationError) Reason() string { return e.reason }
+
+// Cause function returns cause value.
+func (e TranslationStateValidationError) Cause() error { return e.cause }
+
+// Key function returns key value.
+func (e TranslationStateValidationError) Key() bool { return e.key }
+
+// ErrorName returns error name.
+func (e TranslationStateValidationError) ErrorName() string { return "TranslationStateValidationError" }
+
+// Error satisfies the builtin error interface
+func (e TranslationStateValidationError) Error() string {
+	cause := ""
+	if e.cause != nil {
+		cause = fmt.Sprintf(" | caused by: %v", e.cause)
+	}
+
+	key := ""
+	if e.key {
+		key = "key for "
+	}
+
+	return fmt.Sprintf(
+		"invalid %sTranslationState.%s: %s%s",
+		key,
+		e.field,
+		e.reason,
+		cause)
+}
+
+var _ error = TranslationStateValidationError{}
+
+var _ interface {
+	Field() string
+	Reason() string
+	Key() bool
+	Cause() error
+	ErrorName() string
+} = TranslationStateValidationError{}
+
 // Validate checks the field values on Theme with the rules defined in the
 // proto definition for this message. If any rules are violated, the first
 // error encountered is returned, or nil if there are no violations.
@@ -9536,6 +11175,64 @@ func (m *ThemeSpec) validate(all bool) error {
 	// no validation rules for PrimaryColorRaw
 
 	// no validation rules for SecondaryColorRaw
+
+	if all {
+		switch v := interface{}(m.GetFont()).(type) {
+		case interface{ ValidateAll() error }:
+			if err := v.ValidateAll(); err != nil {
+				errors = append(errors, ThemeSpecValidationError{
+					field:  "Font",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		case interface{ Validate() error }:
+			if err := v.Validate(); err != nil {
+				errors = append(errors, ThemeSpecValidationError{
+					field:  "Font",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		}
+	} else if v, ok := interface{}(m.GetFont()).(interface{ Validate() error }); ok {
+		if err := v.Validate(); err != nil {
+			return ThemeSpecValidationError{
+				field:  "Font",
+				reason: "embedded message failed validation",
+				cause:  err,
+			}
+		}
+	}
+
+	if all {
+		switch v := interface{}(m.GetChrome()).(type) {
+		case interface{ ValidateAll() error }:
+			if err := v.ValidateAll(); err != nil {
+				errors = append(errors, ThemeSpecValidationError{
+					field:  "Chrome",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		case interface{ Validate() error }:
+			if err := v.Validate(); err != nil {
+				errors = append(errors, ThemeSpecValidationError{
+					field:  "Chrome",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		}
+	} else if v, ok := interface{}(m.GetChrome()).(interface{ Validate() error }); ok {
+		if err := v.Validate(); err != nil {
+			return ThemeSpecValidationError{
+				field:  "Chrome",
+				reason: "embedded message failed validation",
+				cause:  err,
+			}
+		}
+	}
 
 	if m.PrimaryColor != nil {
 
@@ -9949,6 +11646,360 @@ var _ interface {
 	Cause() error
 	ErrorName() string
 } = ThemeColorsValidationError{}
+
+// Validate checks the field values on ThemeFont with the rules defined in the
+// proto definition for this message. If any rules are violated, the first
+// error encountered is returned, or nil if there are no violations.
+func (m *ThemeFont) Validate() error {
+	return m.validate(false)
+}
+
+// ValidateAll checks the field values on ThemeFont with the rules defined in
+// the proto definition for this message. If any rules are violated, the
+// result is a list of violation errors wrapped in ThemeFontMultiError, or nil
+// if none found.
+func (m *ThemeFont) ValidateAll() error {
+	return m.validate(true)
+}
+
+func (m *ThemeFont) validate(all bool) error {
+	if m == nil {
+		return nil
+	}
+
+	var errors []error
+
+	// no validation rules for Family
+
+	for idx, item := range m.GetFiles() {
+		_, _ = idx, item
+
+		if all {
+			switch v := interface{}(item).(type) {
+			case interface{ ValidateAll() error }:
+				if err := v.ValidateAll(); err != nil {
+					errors = append(errors, ThemeFontValidationError{
+						field:  fmt.Sprintf("Files[%v]", idx),
+						reason: "embedded message failed validation",
+						cause:  err,
+					})
+				}
+			case interface{ Validate() error }:
+				if err := v.Validate(); err != nil {
+					errors = append(errors, ThemeFontValidationError{
+						field:  fmt.Sprintf("Files[%v]", idx),
+						reason: "embedded message failed validation",
+						cause:  err,
+					})
+				}
+			}
+		} else if v, ok := interface{}(item).(interface{ Validate() error }); ok {
+			if err := v.Validate(); err != nil {
+				return ThemeFontValidationError{
+					field:  fmt.Sprintf("Files[%v]", idx),
+					reason: "embedded message failed validation",
+					cause:  err,
+				}
+			}
+		}
+
+	}
+
+	if len(errors) > 0 {
+		return ThemeFontMultiError(errors)
+	}
+
+	return nil
+}
+
+// ThemeFontMultiError is an error wrapping multiple validation errors returned
+// by ThemeFont.ValidateAll() if the designated constraints aren't met.
+type ThemeFontMultiError []error
+
+// Error returns a concatenation of all the error messages it wraps.
+func (m ThemeFontMultiError) Error() string {
+	var msgs []string
+	for _, err := range m {
+		msgs = append(msgs, err.Error())
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// AllErrors returns a list of validation violation errors.
+func (m ThemeFontMultiError) AllErrors() []error { return m }
+
+// ThemeFontValidationError is the validation error returned by
+// ThemeFont.Validate if the designated constraints aren't met.
+type ThemeFontValidationError struct {
+	field  string
+	reason string
+	cause  error
+	key    bool
+}
+
+// Field function returns field value.
+func (e ThemeFontValidationError) Field() string { return e.field }
+
+// Reason function returns reason value.
+func (e ThemeFontValidationError) Reason() string { return e.reason }
+
+// Cause function returns cause value.
+func (e ThemeFontValidationError) Cause() error { return e.cause }
+
+// Key function returns key value.
+func (e ThemeFontValidationError) Key() bool { return e.key }
+
+// ErrorName returns error name.
+func (e ThemeFontValidationError) ErrorName() string { return "ThemeFontValidationError" }
+
+// Error satisfies the builtin error interface
+func (e ThemeFontValidationError) Error() string {
+	cause := ""
+	if e.cause != nil {
+		cause = fmt.Sprintf(" | caused by: %v", e.cause)
+	}
+
+	key := ""
+	if e.key {
+		key = "key for "
+	}
+
+	return fmt.Sprintf(
+		"invalid %sThemeFont.%s: %s%s",
+		key,
+		e.field,
+		e.reason,
+		cause)
+}
+
+var _ error = ThemeFontValidationError{}
+
+var _ interface {
+	Field() string
+	Reason() string
+	Key() bool
+	Cause() error
+	ErrorName() string
+} = ThemeFontValidationError{}
+
+// Validate checks the field values on ThemeFontFile with the rules defined in
+// the proto definition for this message. If any rules are violated, the first
+// error encountered is returned, or nil if there are no violations.
+func (m *ThemeFontFile) Validate() error {
+	return m.validate(false)
+}
+
+// ValidateAll checks the field values on ThemeFontFile with the rules defined
+// in the proto definition for this message. If any rules are violated, the
+// result is a list of violation errors wrapped in ThemeFontFileMultiError, or
+// nil if none found.
+func (m *ThemeFontFile) ValidateAll() error {
+	return m.validate(true)
+}
+
+func (m *ThemeFontFile) validate(all bool) error {
+	if m == nil {
+		return nil
+	}
+
+	var errors []error
+
+	// no validation rules for Path
+
+	// no validation rules for WeightMin
+
+	// no validation rules for WeightMax
+
+	// no validation rules for Italic
+
+	if len(errors) > 0 {
+		return ThemeFontFileMultiError(errors)
+	}
+
+	return nil
+}
+
+// ThemeFontFileMultiError is an error wrapping multiple validation errors
+// returned by ThemeFontFile.ValidateAll() if the designated constraints
+// aren't met.
+type ThemeFontFileMultiError []error
+
+// Error returns a concatenation of all the error messages it wraps.
+func (m ThemeFontFileMultiError) Error() string {
+	var msgs []string
+	for _, err := range m {
+		msgs = append(msgs, err.Error())
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// AllErrors returns a list of validation violation errors.
+func (m ThemeFontFileMultiError) AllErrors() []error { return m }
+
+// ThemeFontFileValidationError is the validation error returned by
+// ThemeFontFile.Validate if the designated constraints aren't met.
+type ThemeFontFileValidationError struct {
+	field  string
+	reason string
+	cause  error
+	key    bool
+}
+
+// Field function returns field value.
+func (e ThemeFontFileValidationError) Field() string { return e.field }
+
+// Reason function returns reason value.
+func (e ThemeFontFileValidationError) Reason() string { return e.reason }
+
+// Cause function returns cause value.
+func (e ThemeFontFileValidationError) Cause() error { return e.cause }
+
+// Key function returns key value.
+func (e ThemeFontFileValidationError) Key() bool { return e.key }
+
+// ErrorName returns error name.
+func (e ThemeFontFileValidationError) ErrorName() string { return "ThemeFontFileValidationError" }
+
+// Error satisfies the builtin error interface
+func (e ThemeFontFileValidationError) Error() string {
+	cause := ""
+	if e.cause != nil {
+		cause = fmt.Sprintf(" | caused by: %v", e.cause)
+	}
+
+	key := ""
+	if e.key {
+		key = "key for "
+	}
+
+	return fmt.Sprintf(
+		"invalid %sThemeFontFile.%s: %s%s",
+		key,
+		e.field,
+		e.reason,
+		cause)
+}
+
+var _ error = ThemeFontFileValidationError{}
+
+var _ interface {
+	Field() string
+	Reason() string
+	Key() bool
+	Cause() error
+	ErrorName() string
+} = ThemeFontFileValidationError{}
+
+// Validate checks the field values on ThemeChrome with the rules defined in
+// the proto definition for this message. If any rules are violated, the first
+// error encountered is returned, or nil if there are no violations.
+func (m *ThemeChrome) Validate() error {
+	return m.validate(false)
+}
+
+// ValidateAll checks the field values on ThemeChrome with the rules defined in
+// the proto definition for this message. If any rules are violated, the
+// result is a list of violation errors wrapped in ThemeChromeMultiError, or
+// nil if none found.
+func (m *ThemeChrome) ValidateAll() error {
+	return m.validate(true)
+}
+
+func (m *ThemeChrome) validate(all bool) error {
+	if m == nil {
+		return nil
+	}
+
+	var errors []error
+
+	if m.BorderWidthPx != nil {
+		// no validation rules for BorderWidthPx
+	}
+
+	if m.FontSizePx != nil {
+		// no validation rules for FontSizePx
+	}
+
+	if m.FontWeight != nil {
+		// no validation rules for FontWeight
+	}
+
+	if len(errors) > 0 {
+		return ThemeChromeMultiError(errors)
+	}
+
+	return nil
+}
+
+// ThemeChromeMultiError is an error wrapping multiple validation errors
+// returned by ThemeChrome.ValidateAll() if the designated constraints aren't met.
+type ThemeChromeMultiError []error
+
+// Error returns a concatenation of all the error messages it wraps.
+func (m ThemeChromeMultiError) Error() string {
+	var msgs []string
+	for _, err := range m {
+		msgs = append(msgs, err.Error())
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// AllErrors returns a list of validation violation errors.
+func (m ThemeChromeMultiError) AllErrors() []error { return m }
+
+// ThemeChromeValidationError is the validation error returned by
+// ThemeChrome.Validate if the designated constraints aren't met.
+type ThemeChromeValidationError struct {
+	field  string
+	reason string
+	cause  error
+	key    bool
+}
+
+// Field function returns field value.
+func (e ThemeChromeValidationError) Field() string { return e.field }
+
+// Reason function returns reason value.
+func (e ThemeChromeValidationError) Reason() string { return e.reason }
+
+// Cause function returns cause value.
+func (e ThemeChromeValidationError) Cause() error { return e.cause }
+
+// Key function returns key value.
+func (e ThemeChromeValidationError) Key() bool { return e.key }
+
+// ErrorName returns error name.
+func (e ThemeChromeValidationError) ErrorName() string { return "ThemeChromeValidationError" }
+
+// Error satisfies the builtin error interface
+func (e ThemeChromeValidationError) Error() string {
+	cause := ""
+	if e.cause != nil {
+		cause = fmt.Sprintf(" | caused by: %v", e.cause)
+	}
+
+	key := ""
+	if e.key {
+		key = "key for "
+	}
+
+	return fmt.Sprintf(
+		"invalid %sThemeChrome.%s: %s%s",
+		key,
+		e.field,
+		e.reason,
+		cause)
+}
+
+var _ error = ThemeChromeValidationError{}
+
+var _ interface {
+	Field() string
+	Reason() string
+	Key() bool
+	Cause() error
+	ErrorName() string
+} = ThemeChromeValidationError{}
 
 // Validate checks the field values on Component with the rules defined in the
 // proto definition for this message. If any rules are violated, the first
@@ -10989,6 +13040,8 @@ func (m *CanvasSpec) validate(all bool) error {
 
 	// no validation rules for DisplayName
 
+	// no validation rules for TranslationTemplates
+
 	// no validation rules for Banner
 
 	// no validation rules for MaxWidth
@@ -10996,6 +13049,8 @@ func (m *CanvasSpec) validate(all bool) error {
 	// no validation rules for GapX
 
 	// no validation rules for GapY
+
+	// no validation rules for TextSize
 
 	// no validation rules for Theme
 
@@ -11554,6 +13609,35 @@ func (m *CanvasRow) validate(all bool) error {
 		}
 	}
 
+	if all {
+		switch v := interface{}(m.GetContainer()).(type) {
+		case interface{ ValidateAll() error }:
+			if err := v.ValidateAll(); err != nil {
+				errors = append(errors, CanvasRowValidationError{
+					field:  "Container",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		case interface{ Validate() error }:
+			if err := v.Validate(); err != nil {
+				errors = append(errors, CanvasRowValidationError{
+					field:  "Container",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		}
+	} else if v, ok := interface{}(m.GetContainer()).(interface{ Validate() error }); ok {
+		if err := v.Validate(); err != nil {
+			return CanvasRowValidationError{
+				field:  "Container",
+				reason: "embedded message failed validation",
+				cause:  err,
+			}
+		}
+	}
+
 	// no validation rules for ConditionExpression
 
 	if m.Height != nil {
@@ -11636,6 +13720,178 @@ var _ interface {
 	Cause() error
 	ErrorName() string
 } = CanvasRowValidationError{}
+
+// Validate checks the field values on CanvasContainer with the rules defined
+// in the proto definition for this message. If any rules are violated, the
+// first error encountered is returned, or nil if there are no violations.
+func (m *CanvasContainer) Validate() error {
+	return m.validate(false)
+}
+
+// ValidateAll checks the field values on CanvasContainer with the rules
+// defined in the proto definition for this message. If any rules are
+// violated, the result is a list of violation errors wrapped in
+// CanvasContainerMultiError, or nil if none found.
+func (m *CanvasContainer) ValidateAll() error {
+	return m.validate(true)
+}
+
+func (m *CanvasContainer) validate(all bool) error {
+	if m == nil {
+		return nil
+	}
+
+	var errors []error
+
+	// no validation rules for Name
+
+	for idx, item := range m.GetRows() {
+		_, _ = idx, item
+
+		if all {
+			switch v := interface{}(item).(type) {
+			case interface{ ValidateAll() error }:
+				if err := v.ValidateAll(); err != nil {
+					errors = append(errors, CanvasContainerValidationError{
+						field:  fmt.Sprintf("Rows[%v]", idx),
+						reason: "embedded message failed validation",
+						cause:  err,
+					})
+				}
+			case interface{ Validate() error }:
+				if err := v.Validate(); err != nil {
+					errors = append(errors, CanvasContainerValidationError{
+						field:  fmt.Sprintf("Rows[%v]", idx),
+						reason: "embedded message failed validation",
+						cause:  err,
+					})
+				}
+			}
+		} else if v, ok := interface{}(item).(interface{ Validate() error }); ok {
+			if err := v.Validate(); err != nil {
+				return CanvasContainerValidationError{
+					field:  fmt.Sprintf("Rows[%v]", idx),
+					reason: "embedded message failed validation",
+					cause:  err,
+				}
+			}
+		}
+
+	}
+
+	for idx, item := range m.GetControls() {
+		_, _ = idx, item
+
+		if all {
+			switch v := interface{}(item).(type) {
+			case interface{ ValidateAll() error }:
+				if err := v.ValidateAll(); err != nil {
+					errors = append(errors, CanvasContainerValidationError{
+						field:  fmt.Sprintf("Controls[%v]", idx),
+						reason: "embedded message failed validation",
+						cause:  err,
+					})
+				}
+			case interface{ Validate() error }:
+				if err := v.Validate(); err != nil {
+					errors = append(errors, CanvasContainerValidationError{
+						field:  fmt.Sprintf("Controls[%v]", idx),
+						reason: "embedded message failed validation",
+						cause:  err,
+					})
+				}
+			}
+		} else if v, ok := interface{}(item).(interface{ Validate() error }); ok {
+			if err := v.Validate(); err != nil {
+				return CanvasContainerValidationError{
+					field:  fmt.Sprintf("Controls[%v]", idx),
+					reason: "embedded message failed validation",
+					cause:  err,
+				}
+			}
+		}
+
+	}
+
+	// no validation rules for Frame
+
+	if len(errors) > 0 {
+		return CanvasContainerMultiError(errors)
+	}
+
+	return nil
+}
+
+// CanvasContainerMultiError is an error wrapping multiple validation errors
+// returned by CanvasContainer.ValidateAll() if the designated constraints
+// aren't met.
+type CanvasContainerMultiError []error
+
+// Error returns a concatenation of all the error messages it wraps.
+func (m CanvasContainerMultiError) Error() string {
+	var msgs []string
+	for _, err := range m {
+		msgs = append(msgs, err.Error())
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// AllErrors returns a list of validation violation errors.
+func (m CanvasContainerMultiError) AllErrors() []error { return m }
+
+// CanvasContainerValidationError is the validation error returned by
+// CanvasContainer.Validate if the designated constraints aren't met.
+type CanvasContainerValidationError struct {
+	field  string
+	reason string
+	cause  error
+	key    bool
+}
+
+// Field function returns field value.
+func (e CanvasContainerValidationError) Field() string { return e.field }
+
+// Reason function returns reason value.
+func (e CanvasContainerValidationError) Reason() string { return e.reason }
+
+// Cause function returns cause value.
+func (e CanvasContainerValidationError) Cause() error { return e.cause }
+
+// Key function returns key value.
+func (e CanvasContainerValidationError) Key() bool { return e.key }
+
+// ErrorName returns error name.
+func (e CanvasContainerValidationError) ErrorName() string { return "CanvasContainerValidationError" }
+
+// Error satisfies the builtin error interface
+func (e CanvasContainerValidationError) Error() string {
+	cause := ""
+	if e.cause != nil {
+		cause = fmt.Sprintf(" | caused by: %v", e.cause)
+	}
+
+	key := ""
+	if e.key {
+		key = "key for "
+	}
+
+	return fmt.Sprintf(
+		"invalid %sCanvasContainer.%s: %s%s",
+		key,
+		e.field,
+		e.reason,
+		cause)
+}
+
+var _ error = CanvasContainerValidationError{}
+
+var _ interface {
+	Field() string
+	Reason() string
+	Key() bool
+	Cause() error
+	ErrorName() string
+} = CanvasContainerValidationError{}
 
 // Validate checks the field values on CanvasTabGroup with the rules defined in
 // the proto definition for this message. If any rules are violated, the first
@@ -11835,6 +14091,40 @@ func (m *CanvasTab) validate(all bool) error {
 
 	// no validation rules for ConditionExpression
 
+	for idx, item := range m.GetControls() {
+		_, _ = idx, item
+
+		if all {
+			switch v := interface{}(item).(type) {
+			case interface{ ValidateAll() error }:
+				if err := v.ValidateAll(); err != nil {
+					errors = append(errors, CanvasTabValidationError{
+						field:  fmt.Sprintf("Controls[%v]", idx),
+						reason: "embedded message failed validation",
+						cause:  err,
+					})
+				}
+			case interface{ Validate() error }:
+				if err := v.Validate(); err != nil {
+					errors = append(errors, CanvasTabValidationError{
+						field:  fmt.Sprintf("Controls[%v]", idx),
+						reason: "embedded message failed validation",
+						cause:  err,
+					})
+				}
+			}
+		} else if v, ok := interface{}(item).(interface{ Validate() error }); ok {
+			if err := v.Validate(); err != nil {
+				return CanvasTabValidationError{
+					field:  fmt.Sprintf("Controls[%v]", idx),
+					reason: "embedded message failed validation",
+					cause:  err,
+				}
+			}
+		}
+
+	}
+
 	if len(errors) > 0 {
 		return CanvasTabMultiError(errors)
 	}
@@ -11971,6 +14261,44 @@ func (m *CanvasItem) validate(all bool) error {
 
 	// no validation rules for ConditionExpression
 
+	// no validation rules for Name
+
+	for idx, item := range m.GetControls() {
+		_, _ = idx, item
+
+		if all {
+			switch v := interface{}(item).(type) {
+			case interface{ ValidateAll() error }:
+				if err := v.ValidateAll(); err != nil {
+					errors = append(errors, CanvasItemValidationError{
+						field:  fmt.Sprintf("Controls[%v]", idx),
+						reason: "embedded message failed validation",
+						cause:  err,
+					})
+				}
+			case interface{ Validate() error }:
+				if err := v.Validate(); err != nil {
+					errors = append(errors, CanvasItemValidationError{
+						field:  fmt.Sprintf("Controls[%v]", idx),
+						reason: "embedded message failed validation",
+						cause:  err,
+					})
+				}
+			}
+		} else if v, ok := interface{}(item).(interface{ Validate() error }); ok {
+			if err := v.Validate(); err != nil {
+				return CanvasItemValidationError{
+					field:  fmt.Sprintf("Controls[%v]", idx),
+					reason: "embedded message failed validation",
+					cause:  err,
+				}
+			}
+		}
+
+	}
+
+	// no validation rules for IgnoreAllControls
+
 	if m.Width != nil {
 		// no validation rules for Width
 	}
@@ -12051,6 +14379,120 @@ var _ interface {
 	Cause() error
 	ErrorName() string
 } = CanvasItemValidationError{}
+
+// Validate checks the field values on CanvasControl with the rules defined in
+// the proto definition for this message. If any rules are violated, the first
+// error encountered is returned, or nil if there are no violations.
+func (m *CanvasControl) Validate() error {
+	return m.validate(false)
+}
+
+// ValidateAll checks the field values on CanvasControl with the rules defined
+// in the proto definition for this message. If any rules are violated, the
+// result is a list of violation errors wrapped in CanvasControlMultiError, or
+// nil if none found.
+func (m *CanvasControl) ValidateAll() error {
+	return m.validate(true)
+}
+
+func (m *CanvasControl) validate(all bool) error {
+	if m == nil {
+		return nil
+	}
+
+	var errors []error
+
+	// no validation rules for Name
+
+	// no validation rules for Kind
+
+	// no validation rules for Target
+
+	// no validation rules for Label
+
+	// no validation rules for Display
+
+	// no validation rules for Exclude
+
+	// no validation rules for Multiple
+
+	if len(errors) > 0 {
+		return CanvasControlMultiError(errors)
+	}
+
+	return nil
+}
+
+// CanvasControlMultiError is an error wrapping multiple validation errors
+// returned by CanvasControl.ValidateAll() if the designated constraints
+// aren't met.
+type CanvasControlMultiError []error
+
+// Error returns a concatenation of all the error messages it wraps.
+func (m CanvasControlMultiError) Error() string {
+	var msgs []string
+	for _, err := range m {
+		msgs = append(msgs, err.Error())
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// AllErrors returns a list of validation violation errors.
+func (m CanvasControlMultiError) AllErrors() []error { return m }
+
+// CanvasControlValidationError is the validation error returned by
+// CanvasControl.Validate if the designated constraints aren't met.
+type CanvasControlValidationError struct {
+	field  string
+	reason string
+	cause  error
+	key    bool
+}
+
+// Field function returns field value.
+func (e CanvasControlValidationError) Field() string { return e.field }
+
+// Reason function returns reason value.
+func (e CanvasControlValidationError) Reason() string { return e.reason }
+
+// Cause function returns cause value.
+func (e CanvasControlValidationError) Cause() error { return e.cause }
+
+// Key function returns key value.
+func (e CanvasControlValidationError) Key() bool { return e.key }
+
+// ErrorName returns error name.
+func (e CanvasControlValidationError) ErrorName() string { return "CanvasControlValidationError" }
+
+// Error satisfies the builtin error interface
+func (e CanvasControlValidationError) Error() string {
+	cause := ""
+	if e.cause != nil {
+		cause = fmt.Sprintf(" | caused by: %v", e.cause)
+	}
+
+	key := ""
+	if e.key {
+		key = "key for "
+	}
+
+	return fmt.Sprintf(
+		"invalid %sCanvasControl.%s: %s%s",
+		key,
+		e.field,
+		e.reason,
+		cause)
+}
+
+var _ error = CanvasControlValidationError{}
+
+var _ interface {
+	Field() string
+	Reason() string
+	Key() bool
+	Cause() error
+	ErrorName() string
+} = CanvasControlValidationError{}
 
 // Validate checks the field values on CanvasPreset with the rules defined in
 // the proto definition for this message. If any rules are violated, the first
@@ -14009,6 +16451,8 @@ func (m *MetricsViewSpec_Dimension) validate(all bool) error {
 
 	// no validation rules for Description
 
+	// no validation rules for TranslationTemplates
+
 	// no validation rules for Column
 
 	// no validation rules for Expression
@@ -14419,6 +16863,8 @@ func (m *MetricsViewSpec_Measure) validate(all bool) error {
 	// no validation rules for DisplayName
 
 	// no validation rules for Description
+
+	// no validation rules for TranslationTemplates
 
 	// no validation rules for Expression
 

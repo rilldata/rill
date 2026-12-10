@@ -4,7 +4,8 @@ import {
   MeasureFilterOperation,
   MeasureFilterType,
 } from "@rilldata/web-common/features/dashboards/filters/measure-filters/measure-filter-options";
-import type { TimeControls } from "@rilldata/web-common/features/dashboards/stores/TimeControls.ts";
+import type { DashboardConfigProvider } from "@rilldata/web-common/features/dashboards/providers/DashboardConfigProvider.svelte.ts";
+import type { TimeFilterManager } from "@rilldata/web-common/features/dashboards/time-controls/TimeFilterManager.svelte.ts";
 import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
 import { mockAnimationsForComponentTesting } from "@rilldata/web-common/lib/test/mock-animations";
 import { fireEvent, render, screen } from "@testing-library/svelte";
@@ -71,7 +72,16 @@ const valueCriteria = {
   value2: "",
 };
 
-function renderDataTab() {
+const profitMeasure = {
+  name: "profit",
+  displayName: "Profit",
+  expression: "revenue - cost",
+};
+
+function renderDataTab(
+  values: Partial<AlertFormValues> = {},
+  aiConditionAllowed = false,
+) {
   const form = writable({
     metricsViewName: "orders",
     exploreName: "orders_explore",
@@ -79,6 +89,7 @@ function renderDataTab() {
     splitByDimension: "country",
     notifyRowsLimit: "5",
     criteria: [percentOfTotalCriteria, valueCriteria],
+    ...values,
   } as AlertFormValues);
   render(AlertDialogDataTab, {
     props: {
@@ -86,17 +97,21 @@ function renderDataTab() {
         form,
         errors: writable({}),
       } as unknown as SuperForm<AlertFormValues>,
-      filters: {} as ExpressionFilterManager,
-      timeControls: {} as TimeControls,
+      expressionFilterManager: {} as ExpressionFilterManager,
+      timeFilterManager: {} as TimeFilterManager,
+      dashboardConfigProvider: {} as DashboardConfigProvider,
+      aiConditionAllowed,
     },
   });
   return form;
 }
 
+async function openSelect(label: string) {
+  await fireEvent.keyDown(screen.getByLabelText(label), { key: "Enter" });
+}
+
 async function pickSplitBy(label: string) {
-  await fireEvent.keyDown(screen.getByLabelText(m.alert_form_data_split_by()), {
-    key: "Enter",
-  });
+  await openSelect(m.alert_form_data_split_by());
   await fireEvent.pointerUp(
     await screen.findByRole("option", { name: label }),
     {
@@ -120,5 +135,46 @@ describe("AlertDialogDataTab", () => {
 
     expect(get(form).splitByDimension).toBe("");
     expect(get(form).criteria).toEqual([percentOfTotalCriteria, valueCriteria]);
+  });
+
+  // Alerts created from an embed can only run a query, so the alert form doesn't allow an AI condition for them.
+  it("offers no AI condition when it isn't allowed", () => {
+    renderDataTab();
+
+    expect(
+      screen.queryByRole("button", { name: m.alert_form_condition_type_ai() }),
+    ).toBeNull();
+  });
+
+  // The AI resolver only gets measure names, so the analyst can't resolve an ephemeral measure's formula.
+  it("drops an ephemeral measure when switching to an AI condition", async () => {
+    const form = renderDataTab(
+      { measure: profitMeasure.name, ephemeralMeasures: [profitMeasure] },
+      true,
+    );
+
+    await openSelect(m.alert_form_data_measure());
+    expect(
+      await screen.findByRole("option", { name: profitMeasure.displayName }),
+    ).toBeInTheDocument();
+    await fireEvent.keyDown(
+      screen.getByLabelText(m.alert_form_data_measure()),
+      {
+        key: "Escape",
+      },
+    );
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: m.alert_form_condition_type_ai() }),
+    );
+
+    expect(get(form).measure).toBe("");
+    await openSelect(m.alert_form_data_measure());
+    expect(
+      await screen.findByRole("option", { name: "Revenue" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("option", { name: profitMeasure.displayName }),
+    ).toBeNull();
   });
 });

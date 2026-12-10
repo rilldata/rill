@@ -65,17 +65,21 @@ export function getCleanedUrlParamsForGoto(
   const cleanedUrlParams = cleanUrlParams(stateParams, defaultExploreUrlParams);
 
   if (!urlForCompressionCheck) return cleanedUrlParams;
+  return maybeCompressUrlParams(cleanedUrlParams, urlForCompressionCheck);
+}
 
-  // compression
-  const urlCopy = new URL(urlForCompressionCheck);
-  urlCopy.search = cleanedUrlParams.toString();
-  const shouldCompress = shouldCompressParams(urlCopy);
-  if (!shouldCompress) return cleanedUrlParams;
+/**
+ * Replaces the params with a single compressed param when they make `url` too long.
+ */
+export function maybeCompressUrlParams(urlParams: URLSearchParams, url: URL) {
+  const urlCopy = new URL(url);
+  urlCopy.search = urlParams.toString();
+  if (!shouldCompressParams(urlCopy)) return urlParams;
 
   const compressedUrlParams = new URLSearchParams();
   compressedUrlParams.set(
     ExploreStateURLParams.GzippedParams,
-    compressUrlParams(cleanedUrlParams.toString()),
+    compressUrlParams(urlParams.toString()),
   );
   return compressedUrlParams;
 }
@@ -84,10 +88,13 @@ export function convertPartialExploreStateToUrlParams(
   exploreSpec: V1ExploreSpec,
   metricsViewSpec: V1MetricsViewSpec,
   partialExploreState: Partial<ExploreState>,
-  // We have quite a bit of logic in TimeControlState to validate selections and update them
-  // Eg: if a selected grain is not applicable for the current grain then we change it
-  // But it is only available in TimeControlState and not MetricsExplorerEntity
-  timeControlsState: TimeControlState | undefined,
+  // Checked time selections, e.g. a grain not allowed for the range is replaced.
+  // Without it the time params are written from `partialExploreState`.
+  // TODO: remove once the remaining callers use the time filter manager.
+  timeControlsState: TimeControlState | undefined = undefined,
+  // The filter and time params written by `ExpressionFilterManager` and `TimeFilterManager`.
+  // When set, they replace the ones written from `partialExploreState` and `timeControlsState`.
+  filterAndTimeParams?: URLSearchParams,
 ) {
   const searchParams = new URLSearchParams();
 
@@ -101,15 +108,31 @@ export function convertPartialExploreStateToUrlParams(
       ] ?? ExploreUrlWebView.Explore,
   );
 
-  // timeControlsState will be undefined for dashboards without timeseries
-  if (timeControlsState?.selectedTimeRange) {
+  if (filterAndTimeParams) {
+    copyParamsToTarget(filterAndTimeParams, searchParams);
+    // Written along with the time params below, so dashboards without timeseries leave it out here as well.
+    if (metricsViewSpec.timeDimension) {
+      maybeSetParam(
+        searchParams,
+        partialExploreState,
+        "selectedComparisonDimension",
+      );
+    }
+  } else if (timeControlsState?.selectedTimeRange) {
     copyParamsToTarget(
       toTimeRangesUrl(partialExploreState, timeControlsState),
       searchParams,
     );
+  } else if (!timeControlsState && metricsViewSpec.timeDimension) {
+    // Without time controls the ranges and grain are written as the state holds them.
+    // The time filter manager corrects them once the range resolves, e.g. a grain not allowed for the range.
+    copyParamsToTarget(
+      toTimeRangesUrl(partialExploreState, partialExploreState),
+      searchParams,
+    );
   }
 
-  if ("whereFilter" in partialExploreState) {
+  if (!filterAndTimeParams && "whereFilter" in partialExploreState) {
     let filterParam = "";
     if (partialExploreState.whereFilter?.cond?.exprs?.length) {
       filterParam = convertExpressionToFilterParam(
@@ -164,14 +187,25 @@ export function convertPartialExploreStateToUrlParams(
   return searchParams;
 }
 
+/**
+ * `timeState` holds the ranges and grain to write: the time controls state, or the explore state itself.
+ * The range is only written when `timeState` has one.
+ */
 function toTimeRangesUrl(
   partialExploreState: Partial<ExploreState>,
-  timeControlsState: TimeControlState,
+  timeState: Pick<
+    Partial<ExploreState>,
+    "selectedTimeRange" | "selectedComparisonTimeRange"
+  >,
 ) {
   const searchParams = new URLSearchParams();
 
-  const timeRangeParam = toTimeRangeParam(timeControlsState.selectedTimeRange);
-  searchParams.set(ExploreStateURLParams.TimeRange, timeRangeParam);
+  if (timeState.selectedTimeRange) {
+    searchParams.set(
+      ExploreStateURLParams.TimeRange,
+      toTimeRangeParam(timeState.selectedTimeRange),
+    );
+  }
 
   const timeDimension = partialExploreState.selectedTimeDimension;
 
@@ -183,7 +217,7 @@ function toTimeRangesUrl(
 
   if ("selectedComparisonTimeRange" in partialExploreState) {
     const compareTimeRangeParam = partialExploreState.showTimeComparison
-      ? toTimeRangeParam(timeControlsState.selectedComparisonTimeRange)
+      ? toTimeRangeParam(timeState.selectedComparisonTimeRange)
       : undefined;
     searchParams.set(
       ExploreStateURLParams.ComparisonTimeRange,
@@ -195,12 +229,11 @@ function toTimeRangesUrl(
   // from the time range on load, so a partial state without the flag also writes no grain.
   if (
     partialExploreState.adaptiveTimeGrain === false &&
-    timeControlsState.selectedTimeRange &&
-    "interval" in timeControlsState.selectedTimeRange
+    timeState.selectedTimeRange &&
+    "interval" in timeState.selectedTimeRange
   ) {
     const mappedTimeGrain =
-      V1TimeGrainToToken[timeControlsState.selectedTimeRange?.interval ?? ""] ??
-      "";
+      V1TimeGrainToToken[timeState.selectedTimeRange.interval ?? ""] ?? "";
     searchParams.set(ExploreStateURLParams.TimeGrain, mappedTimeGrain);
   }
 
@@ -470,6 +503,11 @@ function toPivotUrlParams(partialExploreState: Partial<ExploreState>) {
   // "top" is the default, so only "bottom" needs to be in the URL.
   if (partialExploreState.pivot.totalsRowPosition === "bottom") {
     searchParams.set(ExploreStateURLParams.PivotTotalsRowPosition, "bottom");
+  }
+
+  // Oldest first is the default, so only newest first needs to be in the URL.
+  if (partialExploreState.pivot.timeColumnOrder === "desc") {
+    searchParams.set(ExploreStateURLParams.PivotTimeColumnOrder, "desc");
   }
 
   // Always set so clearing formatting removes it from the URL; cleanUrlParams

@@ -14,14 +14,12 @@ import {
   AD_BIDS_EXPLORE_NAME,
   AD_BIDS_IMPRESSIONS_MEASURE,
   AD_BIDS_METRICS_3_MEASURES_DIMENSIONS,
-  AD_BIDS_METRICS_INIT,
   AD_BIDS_METRICS_NAME,
   AD_BIDS_PUBLISHER_DIMENSION,
   AD_BIDS_TIME_RANGE_SUMMARY,
 } from "@rilldata/web-common/features/dashboards/stores/test-data/data";
 import { getInitExploreStateForTest } from "@rilldata/web-common/features/dashboards/stores/test-data/helpers";
 import { convertURLSearchParamsToExploreState } from "@rilldata/web-common/features/dashboards/url-state/convertURLSearchParamsToExploreState";
-import { getDefaultExplorePreset } from "@rilldata/web-common/features/dashboards/url-state/getDefaultExplorePreset";
 import {
   applyURLToExploreState,
   getCleanMetricsExploreForAssertion,
@@ -95,6 +93,7 @@ function pivotStateWith(
     showTotalsColumn: true,
     showTotalsRow: true,
     totalsRowPosition: "top",
+    timeColumnOrder: "asc",
     tableMode,
   };
 }
@@ -160,6 +159,32 @@ const TestCases: {
     entity: {
       activePage: DashboardState_ActivePage.PIVOT,
       pivot: pivotStateWith([PUBLISHER_CHIP], [IMPRESSIONS_CHIP]),
+    },
+  },
+  {
+    title:
+      "Pivot: a measure in rows takes the column measures along to the rows, after the row dimensions",
+    url: "http://localhost/explore/AdBids_explore?view=pivot&rows=impressions,domain&cols=time.day,bid_price&table_mode=nest",
+    errors: [],
+    entity: {
+      activePage: DashboardState_ActivePage.PIVOT,
+      pivot: pivotStateWith(
+        [DOMAIN_CHIP, IMPRESSIONS_CHIP, BID_PRICE_CHIP],
+        [DAY_CHIP],
+      ),
+    },
+  },
+  {
+    title: "Pivot: a flat table lists the fields of both zones as columns",
+    url: "http://localhost/explore/AdBids_explore?view=pivot&rows=impressions,domain&cols=time.day,bid_price&table_mode=flat",
+    errors: [],
+    entity: {
+      activePage: DashboardState_ActivePage.PIVOT,
+      pivot: pivotStateWith(
+        [],
+        [DAY_CHIP, DOMAIN_CHIP, BID_PRICE_CHIP, IMPRESSIONS_CHIP],
+        "flat",
+      ),
     },
   },
   {
@@ -262,10 +287,15 @@ Unexpected " ".`,
     errors: [
       `Selected measure: "imps" is not valid.`,
       `Selected dimension: "pub" is not valid.`,
+      // The url has no sort, so the rill default one fills it in, but the url hides that measure.
+      `Selected sort by measure: "impressions" is not valid. It is hidden.`,
     ],
     entity: {
       visibleMeasures: ["bid_price"],
       allMeasuresVisible: false,
+      // Moved off the hidden measure by correctExploreState.
+      leaderboardSortByMeasureName: "bid_price",
+      leaderboardMeasureNames: ["bid_price"],
       visibleDimensions: ["domain"],
       allDimensionsVisible: false,
     },
@@ -332,6 +362,7 @@ Unexpected " ".`,
         showTotalsColumn: true,
         showTotalsRow: true,
         totalsRowPosition: "top",
+        timeColumnOrder: "asc",
         tableMode: "nest",
         rowLimit: undefined,
         measureFormatting: undefined,
@@ -368,6 +399,7 @@ Unexpected " ".`,
         showTotalsColumn: true,
         showTotalsRow: true,
         totalsRowPosition: "top",
+        timeColumnOrder: "asc",
         tableMode: "nest",
         rowLimit: undefined,
         measureFormatting: undefined,
@@ -397,16 +429,11 @@ describe("direct convertURLSearchParamsToExploreState variations", () => {
         ),
       );
       const initState = getCleanMetricsExploreForAssertion();
-      const defaultExplorePreset = getDefaultExplorePreset(
-        AD_BIDS_EXPLORE_INIT,
-        AD_BIDS_METRICS_INIT,
-        AD_BIDS_TIME_RANGE_SUMMARY.timeRangeSummary,
-      );
 
       const errorsFromUrl = applyURLToExploreState(
         new URL(url),
+        AD_BIDS_METRICS_3_MEASURES_DIMENSIONS,
         AD_BIDS_EXPLORE_INIT,
-        defaultExplorePreset,
         getFilterManager(),
       );
       expect(errorsFromUrl.map((e) => e.message)).toEqual(errors);
@@ -464,7 +491,6 @@ describe("legacy state url param", () => {
         }),
         AD_BIDS_METRICS_3_MEASURES_DIMENSIONS,
         staleExploreSpec,
-        {},
       );
 
     expect(partialExploreState.whereFilter).toEqual(
@@ -487,6 +513,31 @@ describe("legacy state url param", () => {
       expect.arrayContaining([
         `Selected filter dimension: "stale_dimension" is not valid.`,
         `Selected filter field: "stale_measure" is not valid.`,
+      ]),
+    );
+  });
+});
+
+describe("single-select filters", () => {
+  it("drops a filter that excludes values, and narrows one with several values to the last one", () => {
+    const { partialExploreState } = convertURLSearchParamsToExploreState(
+      new URLSearchParams({
+        f: `${AD_BIDS_PUBLISHER_DIMENSION} NIN ('Google','Facebook') AND ${AD_BIDS_DOMAIN_DIMENSION} IN ('google.com','facebook.com')`,
+      }),
+      AD_BIDS_METRICS_3_MEASURES_DIMENSIONS,
+      {
+        ...AD_BIDS_EXPLORE_INIT,
+        singleSelectFilters: [
+          AD_BIDS_PUBLISHER_DIMENSION,
+          AD_BIDS_DOMAIN_DIMENSION,
+        ],
+      },
+    );
+
+    // Including the excluded value instead would show the opposite.
+    expect(partialExploreState.whereFilter).toEqual(
+      createAndExpression([
+        createInExpression(AD_BIDS_DOMAIN_DIMENSION, ["facebook.com"]),
       ]),
     );
   });

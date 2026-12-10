@@ -18,7 +18,7 @@
   import TooltipContent from "@rilldata/web-common/components/tooltip/TooltipContent.svelte";
   import { featureFlags } from "@rilldata/web-common/features/feature-flags";
   import { getCanvasStoreUnguarded } from "@rilldata/web-common/features/canvas/state-managers/state-managers";
-  import type { LayoutBlock } from "@rilldata/web-common/features/canvas/stores/tab-group";
+  import type { LayoutBlock } from "@rilldata/web-common/features/canvas/stores/layout-blocks";
   import CanvasExportForm from "@rilldata/web-common/features/exports/CanvasExportForm.svelte";
   import { exportCanvasPdf } from "@rilldata/web-common/features/exports/pdf/export-canvas-pdf";
   import type { PdfExportRunOptions } from "@rilldata/web-common/features/exports/pdf/types";
@@ -36,7 +36,7 @@
   export let canvasName: string | undefined = undefined;
   export let instanceId: string | undefined = undefined;
 
-  const { hidePublicUrl, reports, canvasExcelExport } = featureFlags;
+  const { publicUrl, reports, canvasExcelExport } = featureFlags;
   const runtimeClient = useRuntimeClient();
   let isOpen = false;
   let copied = false;
@@ -110,7 +110,7 @@
     <Tabs>
       <TabsList>
         <TabsTrigger value="tab1">{m.avatar_copy_url()}</TabsTrigger>
-        {#if createMagicAuthTokens && !$hidePublicUrl}
+        {#if createMagicAuthTokens && $publicUrl}
           <TabsTrigger value="tab2">{m.avatar_create_public_url()}</TabsTrigger>
         {/if}
         {#if runPdfExport}
@@ -139,7 +139,7 @@
         </div>
       </TabsContent>
       <TabsContent value="tab2" class="mt-0 p-4">
-        {#if createMagicAuthTokens && !$hidePublicUrl && dashboardResource}
+        {#if createMagicAuthTokens && $publicUrl && dashboardResource}
           <!-- Make sure to create a fresh component for different dashboard.
                This ensures lifecycle management in CreatePublicURLForm is simple. -->
           {#key `${dashboardResource.kind}:${dashboardResource.name}`}

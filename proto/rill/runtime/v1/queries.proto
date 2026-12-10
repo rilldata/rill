@@ -454,6 +454,12 @@ message MetricsViewAggregationRequest {
   google.protobuf.Timestamp time_end = 7; // Deprecated in favor of time_range
   // Optional. List of dimensions/measures. No pivot is done if ommitted
   repeated string pivot_on = 15;
+  // Optional. Transposes the measures onto rows: the result has one row per non-pivoted dimension combination and measure,
+  // with the non-pivoted dimensions first, then a "measure" column (labeled "Measure" in exports) holding the measure's name or display name,
+  // then one column per pivoted dimension value (a single "value" column when pivot_on is empty).
+  // The rows of a dimension combination are adjacent, in the order of the measures.
+  // The comparison measures of a measure become extra columns instead of rows of their own.
+  bool pivot_measures_on_rows = 25;
   // Optional
   repeated MetricsViewComparisonMeasureAlias aliases = 18;
   // Optional
@@ -468,6 +474,9 @@ message MetricsViewAggregationRequest {
   int64 limit = 9 [(validate.rules).int64.gte = 0];
   // Optional. Defaults to 0
   int64 offset = 10 [(validate.rules).int64.gte = 0];
+  // Optional. Conditional formats for the measures' cells when the result is exported to Excel, in priority order.
+  // Ignored by queries and by other export formats.
+  repeated MetricsViewAggregationConditionalFormat conditional_formats = 24;
   // Optional
   int32 priority = 11;
   // Optional
@@ -481,6 +490,14 @@ message MetricsViewAggregationRequest {
   bool rows = 22;
   // Optional. If true, the response will include traces of spans captured during execution.
   bool trace = 23;
+}
+
+// MetricsViewAggregationConditionalFormat colors a measure's cells when the result is exported to Excel.
+message MetricsViewAggregationConditionalFormat {
+  // Name of the measure. Under pivot_on, the format spans all of the measure's columns,
+  // so a color scale or data bar compares the values across them.
+  string measure = 1;
+  ExportConditionalFormat format = 2;
 }
 
 message MetricsViewAggregationResponse {
@@ -1054,6 +1071,9 @@ message ResolveCanvasRequest {
   // Used by the visual editor, which maps canvas elements to their position in the YAML.
   // Requires permission to edit the canvas.
   bool include_hidden = 5;
+  // Optional locale, such as "es" or "pt-BR", to localize the display names and descriptions of the canvas and the referenced metrics views with the project's translations.
+  // If empty, they are returned with the defaults from their templates.
+  string locale = 6 [(validate.rules).string = {ignore_empty: true, max_len: 35}];
 }
 
 message ResolveCanvasResponse {
@@ -1065,7 +1085,7 @@ message ResolveCanvasResponse {
   map<string, Resource> resolved_components = 2;
   // All the metrics view resources referenced in the components' renderer_properties.metrics_view field.
   map<string, Resource> referenced_metrics_views = 3;
-  // Paths of the canvas elements hidden from the caller, such as "rows.1", "rows.0.items.1" or "rows.3.tabs.0".
+  // Paths of the canvas elements hidden from the caller, such as "rows.1", "rows.0.items.1", "rows.3.tabs.0" or "rows.2.rows.1".
   // The paths follow the canvas YAML. Only set when include_hidden is true.
   repeated string hidden_paths = 4;
 }

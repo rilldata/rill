@@ -4,6 +4,7 @@
   import TooltipContent from "@rilldata/web-common/components/tooltip/TooltipContent.svelte";
   import { TIME_GRAIN } from "@rilldata/web-common/lib/time/config";
   import type { AvailableTimeGrain } from "@rilldata/web-common/lib/time/types";
+  import type { HTMLButtonAttributes } from "svelte/elements";
   import type { PivotChipData } from "./types";
   import { PivotChipType } from "./types";
 </script>
@@ -18,9 +19,13 @@
   export let slideDuration = 150;
   export let active = false;
   export let fullWidth = false;
+  // Shows that a click opens a menu.
+  export let caret = false;
   export let onRemove: () => void = () => {};
   export let onmousedown: ((e: MouseEvent) => void) | undefined = undefined;
   export let onclick: ((e: MouseEvent) => void) | undefined = undefined;
+  // Makes the chip's body button the trigger of its menu (see Chip).
+  export let triggerProps: HTMLButtonAttributes | undefined = undefined;
 
   $: activeTimeGrainLabel =
     item.type === PivotChipType.Time && item.id
@@ -47,7 +52,7 @@
     theme
     type={item.type}
     label={m.pivot_chip_aria({ title: item.title })}
-    caret={false}
+    {caret}
     {grab}
     {active}
     {slideDuration}
@@ -57,6 +62,7 @@
     {onmousedown}
     {onclick}
     {onRemove}
+    {triggerProps}
   >
     <div
       slot="body"

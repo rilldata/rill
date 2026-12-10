@@ -265,6 +265,9 @@ measures:
 - name: measure_with_empty_tags
   expression: AVG(id)
   tags: []
+tag_order:
+  - test
+  - " count "
 `,
 	}
 
@@ -331,6 +334,7 @@ measures:
 						Tags:        []string{},
 					},
 				},
+				TagOrder: []string{"test", "count"},
 			},
 		},
 	}
@@ -354,6 +358,34 @@ measures:
 	require.Equal(t, []string{"measure", "count", "test"}, mv.MetricsViewSpec.Measures[0].Tags)
 	require.Nil(t, mv.MetricsViewSpec.Measures[1].Tags)
 	require.Equal(t, []string{}, mv.MetricsViewSpec.Measures[2].Tags)
+}
+
+func TestMetricsViewTagOrderErrors(t *testing.T) {
+	cases := map[string]string{
+		"tag_order: [test, test]": `tag "test" is listed more than once in "tag_order"`,
+		"tag_order: [test, ' ']":  `"tag_order" must not contain empty tags`,
+	}
+	for tagOrder, wantErr := range cases {
+		t.Run(tagOrder, func(t *testing.T) {
+			files := map[string]string{
+				`rill.yaml`:     ``,
+				`models/m1.sql`: `SELECT 1 AS id`,
+				`metrics_views/mv1.yaml`: `
+type: metrics_view
+version: 1
+model: m1
+measures:
+- name: count
+  expression: COUNT(*)
+  tags: [test]
+` + tagOrder,
+			}
+			p, err := Parse(context.Background(), makeRepo(t, files), "", "", "duckdb", true)
+			require.NoError(t, err)
+			require.Len(t, p.Errors, 1)
+			require.Contains(t, p.Errors[0].Message, wantErr)
+		})
+	}
 }
 
 func TestValidateQueryAttributes(t *testing.T) {
@@ -942,6 +974,48 @@ rollups:
 `,
 			wantErr: `must have a bounded start`,
 		},
+		{
+			name: "base_time_grain without timeseries",
+			yaml: `
+type: metrics_view
+version: 1
+model: m1
+base_time_grain: day
+measures:
+- name: count
+  expression: "COUNT(*)"
+`,
+			wantErr: `"base_time_grain" requires a "timeseries" to be defined`,
+		},
+		{
+			name: "base_time_zone without base_time_grain",
+			yaml: `
+type: metrics_view
+version: 1
+model: m1
+timeseries: id
+base_time_zone: America/New_York
+measures:
+- name: count
+  expression: "COUNT(*)"
+`,
+			wantErr: `"base_time_zone" requires "base_time_grain" to be set`,
+		},
+		{
+			name: "invalid base_time_zone",
+			yaml: `
+type: metrics_view
+version: 1
+model: m1
+timeseries: id
+base_time_grain: day
+base_time_zone: Mars/Olympus
+measures:
+- name: count
+  expression: "COUNT(*)"
+`,
+			wantErr: `invalid "base_time_zone"`,
+		},
 	}
 
 	for _, tt := range tests {
@@ -1061,6 +1135,177 @@ annotations:
 	require.Len(t, mv2.MetricsViewSpec.Annotations, 1)
 	require.Equal(t, "releases", mv2.MetricsViewSpec.Annotations[0].Name)
 	require.Equal(t, "a1", mv2.MetricsViewSpec.Annotations[0].Model)
+}
+
+func TestMetricsViewDerivedOverrides(t *testing.T) {
+	files := map[string]string{
+		`rill.yaml`:     ``,
+		`models/m1.sql`: `SELECT now() AS ts, 'DK' AS country, 1 AS revenue`,
+		`metrics_views/mv1.yaml`: `
+type: metrics_view
+version: 1
+model: m1
+timeseries: ts
+dimensions:
+- column: country
+measures:
+- name: revenue
+  expression: SUM(revenue)
+  format_preset: humanize
+- name: orders
+  expression: COUNT(*)
+`,
+		// No version, so it emits an explore.
+		`metrics_views/mv2.yaml`: `
+type: metrics_view
+parent: mv1
+timeseries: ts
+dimensions:
+# A YAML merge key works like inline keys.
+- <<: {name: country, display_name: Market}
+  tags: [geo]
+measures:
+- name: revenue
+  display_name: Net revenue
+  description: Revenue after refunds
+  format_d3: ",.2f"
+  format_d3_locale:
+    currency: ["", " kr"]
+  lower_is_better: true
+  valid_percent_of_total: true
+`,
+	}
+
+	p, err := Parse(context.Background(), makeRepo(t, files), "", "", "duckdb", true)
+	require.NoError(t, err)
+	require.Empty(t, p.Errors)
+
+	// The spec holds only the overridden keys; the executor merges them over the parent's fields.
+	mv2 := p.Resources[ResourceName{Kind: ResourceKindMetricsView, Name: "mv2"}].MetricsViewSpec
+	require.Equal(t, []*runtimev1.MetricsViewSpec_Dimension{
+		{Name: "country", DisplayName: "Market", Tags: []string{"geo"}},
+	}, mv2.Dimensions)
+	require.Equal(t, []*runtimev1.MetricsViewSpec_Measure{{
+		Name:                "revenue",
+		DisplayName:         "Net revenue",
+		Description:         "Revenue after refunds",
+		FormatD3:            ",.2f",
+		FormatD3Locale:      must(structpb.NewStruct(map[string]any{"currency": []any{"", " kr"}})),
+		LowerIsBetter:       true,
+		ValidPercentOfTotal: true,
+	}}, mv2.Measures)
+
+	// The emitted explore selects every field of the merged metrics view, not just the overridden ones.
+	e2 := p.Resources[ResourceName{Kind: ResourceKindExplore, Name: "mv2"}].ExploreSpec
+	require.Empty(t, e2.Dimensions)
+	require.Empty(t, e2.Measures)
+	require.Equal(t, &runtimev1.FieldSelector{Selector: &runtimev1.FieldSelector_All{All: true}}, e2.DimensionsSelector)
+	require.Equal(t, &runtimev1.FieldSelector{Selector: &runtimev1.FieldSelector_All{All: true}}, e2.MeasuresSelector)
+}
+
+func TestMetricsViewDerivedOverrideErrors(t *testing.T) {
+	cases := []struct {
+		name    string
+		env     string
+		yaml    string
+		wantErr string
+	}{
+		{
+			name:    "dimension column",
+			yaml:    "dimensions:\n- name: country\n  column: country",
+			wantErr: `dimension "country": cannot set "column" in a derived metrics view, which can only override these keys of its parent's dimensions: display_name, description, tags`,
+		},
+		{
+			name:    "dimension key with a zero value",
+			yaml:    "dimensions:\n- name: country\n  unnest: false",
+			wantErr: `dimension "country": cannot set "unnest"`,
+		},
+		{
+			name:    "deprecated label",
+			yaml:    "dimensions:\n- name: country\n  label: Market",
+			wantErr: `dimension "country": cannot set "label"`,
+		},
+		{
+			name:    "measure expression",
+			yaml:    "measures:\n- name: revenue\n  expression: SUM(revenue) * 2",
+			wantErr: `measure "revenue": cannot set "expression" in a derived metrics view, which can only override these keys of its parent's measures: display_name, description, tags, format_preset, format_d3, format_d3_locale, lower_is_better, valid_percent_of_total`,
+		},
+		{
+			name:    "flag turned off",
+			yaml:    "measures:\n- name: revenue\n  lower_is_better: false",
+			wantErr: `measure "revenue": cannot set "lower_is_better" to false in a derived metrics view, which can override a value set by its parent but not clear it`,
+		},
+		{
+			name:    "empty description",
+			yaml:    "dimensions:\n- name: country\n  description: ''",
+			wantErr: `dimension "country": cannot set "description" to an empty value`,
+		},
+		{
+			name:    "empty locale",
+			yaml:    "measures:\n- name: revenue\n  format_d3_locale: {}",
+			wantErr: `measure "revenue": cannot set "format_d3_locale" to an empty value`,
+		},
+		{
+			name:    "empty tags",
+			yaml:    "measures:\n- name: revenue\n  tags: []",
+			wantErr: `measure "revenue": cannot set "tags" to an empty value`,
+		},
+		{
+			name:    "both formats",
+			yaml:    "measures:\n- name: revenue\n  format_preset: humanize\n  format_d3: ',.2f'",
+			wantErr: `measure "revenue": cannot set both "format_preset" and "format_d3"`,
+		},
+		{
+			name:    "preset with a locale",
+			yaml:    "measures:\n- name: revenue\n  format_preset: humanize\n  format_d3_locale: {decimal: ','}",
+			wantErr: `measure "revenue": cannot set both "format_preset" and "format_d3_locale"`,
+		},
+		{
+			name:    "missing name",
+			yaml:    "measures:\n- display_name: Revenue",
+			wantErr: `measures[0]: must set "name" to the parent measure it overrides`,
+		},
+		{
+			name:    "overridden twice",
+			yaml:    "dimensions:\n- name: country\n  display_name: Market\n- name: Country\n  description: Country code",
+			wantErr: `dimension "Country" is overridden more than once`,
+		},
+		{
+			name:    "merged key",
+			yaml:    "measures:\n- <<: {name: revenue, expression: SUM(revenue)}",
+			wantErr: `measure "revenue": cannot set "expression"`,
+		},
+		{
+			name:    "environment override",
+			env:     "dev",
+			yaml:    "measures:\n- name: revenue\n  display_name: Revenue\ndev:\n  measures:\n  - name: revenue\n    expression: SUM(revenue) * 2",
+			wantErr: `measure "revenue": cannot set "expression"`,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			files := map[string]string{
+				`rill.yaml`:     ``,
+				`models/m1.sql`: `SELECT 'DK' AS country, 1 AS revenue`,
+				`metrics_views/mv1.yaml`: `
+type: metrics_view
+version: 1
+model: m1
+dimensions:
+- column: country
+measures:
+- name: revenue
+  expression: SUM(revenue)
+`,
+				`metrics_views/mv2.yaml`: "type: metrics_view\nversion: 1\nparent: mv1\n" + tc.yaml,
+			}
+			p, err := Parse(context.Background(), makeRepo(t, files), "", tc.env, "duckdb", true)
+			require.NoError(t, err)
+			require.Len(t, p.Errors, 1)
+			require.Equal(t, "/metrics_views/mv2.yaml", p.Errors[0].FilePath)
+			require.Contains(t, p.Errors[0].Message, tc.wantErr)
+		})
+	}
 }
 
 func TestMetricsViewDataTimeRangeBounded(t *testing.T) {

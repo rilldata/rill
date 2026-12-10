@@ -26,7 +26,7 @@ _[string]_ - Refers to the description of the explore dashboard
 
 ### `banner`
 
-_[string]_ - Refers to the custom banner displayed at the header of an explore dashboard
+_[string]_ - Refers to the custom banner displayed at the header of an explore dashboard. Supports inline markdown (bold, italics, strikethrough, inline code and links).
 
 ### `ai_prompts`
 
@@ -78,7 +78,7 @@ dimensions:
 ```yaml
 # Example: Select all dimensions that match a regex
 dimensions:
-    expr: "^public_.*$"
+    regex: "^public_.*$"
 ```
 
 ### `measures`
@@ -113,7 +113,7 @@ measures:
 ```yaml
 # Example: Select all measures that match a regex
 measures:
-    expr: "^public_.*$"
+    regex: "^public_.*$"
 ```
 
 ### `theme`
@@ -140,7 +140,7 @@ _[oneOf]_ - Name of the theme to use. Only one of theme and embedded_theme can b
 
       - **`kpi-negative`** - _[string]_ - Color for negative KPI delta values in light theme. Defaults to red.
 
-      - **`variables`** - _[object]_ - Custom CSS variables for light theme
+      - **`variables`** - _[object]_ - CSS variables for the light theme, as a map from variable name to value. See [Variables](/reference/project-files/themes#variables) for the supported names. A variable can also be set directly in `light`, next to `primary`; if it is set in both places, the value under `variables` is used.
 
     - **`dark`** - _[object]_ - Dark theme color configuration
 
@@ -152,7 +152,27 @@ _[oneOf]_ - Name of the theme to use. Only one of theme and embedded_theme can b
 
       - **`kpi-negative`** - _[string]_ - Color for negative KPI delta values in dark theme. Defaults to red.
 
-      - **`variables`** - _[object]_ - Custom CSS variables for dark theme
+      - **`variables`** - _[object]_ - CSS variables for the dark theme, as a map from variable name to value. See [Variables](/reference/project-files/themes#variables) for the supported names. A variable can also be set directly in `dark`, next to `primary`; if it is set in both places, the value under `variables` is used.
+
+    - **`font`** - _[object]_ - Font for the text of the dashboard, including its charts, filter bar and AI panel. Rill Cloud's own navigation outside the dashboard keeps Rill's font.
+
+      - **`family`** - _[string]_ - A single font family name such as `Brand Sans`, or a generic family such as `system-ui`. Rill falls back to its default font while the font loads or if it is unavailable. _(required)_
+
+      - **`files`** - _[array of object]_ - Font files that provide the family. Without files, the font must be installed on the viewer's device.
+
+        - **`path`** - _[string]_ - Path of a `.woff2`, `.woff`, `.ttf` or `.otf` file, relative to the project root. It must be inside the project's `public` folder (or another of the `public_paths` in `rill.yaml`). _(required)_
+
+        - **`weight`** - _[string, integer]_ - Font weight the file provides, from 1 to 1000. Use a range such as `100 900` for a variable font. Defaults to `400`.
+
+        - **`style`** - _[string]_ - Font style the file provides. Defaults to `normal`.
+
+    - **`chrome`** - _[object]_ - Border and font tokens for the dashboard's chrome, which is the navigation bar of an embedded dashboard, the filter bar, the filter pills and the AI panel. Their colors are set in `light` and `dark`.
+
+      - **`border_width`** - _[string, integer]_ - Width of the chrome's borders, from `0px` to `8px`. Defaults to `1px`.
+
+      - **`font_size`** - _[string, integer]_ - Font size of the chrome's labels, from `10px` to `20px`. Defaults to each label's own size.
+
+      - **`font_weight`** - _[string, integer]_ - Font weight of the chrome's labels, from 100 to 900. Defaults to each label's own weight.
 
 ### `time_ranges`
 
@@ -212,6 +232,7 @@ _[object]_ - Defines the defaults YAML struct.
     time_range: P1M
     comparison_mode: dimension #time, none
     comparison_dimension: filename
+    filters: "country = 'US' AND device IN ('mobile', 'tablet')"
   ```
 
 
@@ -248,6 +269,28 @@ _[object]_ - Defines the defaults YAML struct.
   - **`comparison_mode`** - _[string]_ - Controls how to compare current data with historical or categorical baselines. Options: `none` (no comparison), `time` (compares with past based on default_time_range), `dimension` (compares based on comparison_dimension values)
 
   - **`comparison_dimension`** - _[string]_ - For dimension mode, specify the comparison dimension by name.
+
+  - **`filters`** - _[string]_ - Default filter applied when a user initially loads the dashboard, written as a Metrics SQL `WHERE` expression, for example `country = 'US' AND device IN ('mobile', 'tablet')`. It can only reference dimensions and measures shown in the explore. An explore has a single metrics view, so this is one expression and not a map keyed by metrics view as on a canvas dashboard.
+
+### `filters`
+
+_[object]_ - Configures the filters of the explore dashboard.
+  ```yaml
+  filters:
+    pinned:
+      - device
+    required:
+      - advertiser
+    single_select:
+      - advertiser
+  ```
+
+
+  - **`pinned`** - _[array of string]_ - Dimension or measure names to pin in the filter bar. Pinned filters stay visible even when they have no value, and viewers cannot remove them. The filter bar shows them in the order listed. Each name must be a measure or a dimension shown in the explore, other than a time dimension.
+
+  - **`required`** - _[array of string]_ - Dimension or measure names that must have a value before the explore renders. Required filters are implicitly pinned, and come before the pinned filters in the order listed; to place a required filter among the pinned ones, list it under `pinned` as well. Combine with `defaults.filters` so the explore opens with a value already set. Each name must be a measure or a dimension shown in the explore, other than a time dimension.
+
+  - **`single_select`** - _[array of string]_ - Dimension names whose filter holds one value at a time. Picking a value, including from a leaderboard, replaces the current one, and viewers cannot exclude values or match on text. Combine with `required` and `defaults.filters` so a value is always set. Each name must be a dimension shown in the explore, other than a time dimension.
 
 ### `embeds`
 

@@ -1,19 +1,10 @@
-import {
-  getMetricsViewTimeRangeFromExploreQueryOptions,
-  useMetricsViewTimeRange,
-} from "@rilldata/web-common/features/dashboards/selectors";
+import { useMetricsViewTimeRange } from "@rilldata/web-common/features/dashboards/selectors";
 import type { StateManagers } from "@rilldata/web-common/features/dashboards/state-managers/state-managers";
-import {
-  useExploreState,
-  useStableExploreState,
-} from "@rilldata/web-common/features/dashboards/stores/dashboard-stores";
+import { useExploreState } from "@rilldata/web-common/features/dashboards/stores/dashboard-stores";
 import type { ExploreState } from "@rilldata/web-common/features/dashboards/stores/explore-state";
 import { getValidComparisonOption } from "@rilldata/web-common/features/dashboards/time-controls/time-range-store";
 import { getOrderedStartEnd } from "@rilldata/web-common/features/dashboards/time-series/utils";
-import {
-  getExploreValidSpecQueryOptions,
-  useExploreValidSpec,
-} from "@rilldata/web-common/features/explores/selectors";
+import { useExploreValidSpec } from "@rilldata/web-common/features/explores/selectors";
 import type { RuntimeClient } from "@rilldata/web-common/runtime-client/v2";
 import { queryClient } from "@rilldata/web-common/lib/svelte-query/globalQueryClient";
 import {
@@ -50,7 +41,7 @@ import {
   type V1TimeRange,
   type V1TimeRangeSummary,
 } from "@rilldata/web-common/runtime-client";
-import { createQuery, type QueryObserverResult } from "@tanstack/svelte-query";
+import type { QueryObserverResult } from "@tanstack/svelte-query";
 import type { Readable } from "svelte/store";
 import { derived } from "svelte/store";
 import { memoizeMetricsStore } from "../state-managers/memoize-metrics-store";
@@ -276,42 +267,6 @@ export function createTimeControlStoreFromName(
   );
 }
 
-export function createStableTimeControlStoreFromName(
-  client: RuntimeClient,
-  exploreNameStore: Readable<string>,
-) {
-  const validSpecQuery = createQuery(
-    getExploreValidSpecQueryOptions(client, exploreNameStore),
-    queryClient,
-  );
-  const metricsViewTimeRangeQuery = createQuery(
-    getMetricsViewTimeRangeFromExploreQueryOptions(client, exploreNameStore),
-    queryClient,
-  );
-  const exploreStore = useStableExploreState(exploreNameStore);
-
-  return derived(
-    [validSpecQuery, metricsViewTimeRangeQuery, exploreStore],
-    ([validSpecResp, timeRangeSummaryResp, dashboardStore]) => {
-      // Without an access to isPending, the query is never fired.
-      // TODO: find a better way to handle this.
-      if (timeRangeSummaryResp.isPending)
-        return timeControlStateSelector([
-          validSpecResp.data?.metricsViewSpec,
-          validSpecResp.data?.exploreSpec,
-          timeRangeSummaryResp,
-          dashboardStore,
-        ]);
-      return timeControlStateSelector([
-        validSpecResp.data?.metricsViewSpec,
-        validSpecResp.data?.exploreSpec,
-        timeRangeSummaryResp,
-        dashboardStore,
-      ]);
-    },
-  );
-}
-
 /**
  * Memoized version of the store. Currently, memoized by metrics view name.
  */
@@ -374,13 +329,24 @@ export function calculateTimeRangePartial(
     availableTimeGrains,
   );
 
-  const validatedGrain = getValidatedTimeGrain(
-    interval,
-    minTimeGrain,
-    adaptiveTimeGrain ? undefined : currentSelectedTimeRange?.interval,
-    parsed,
-    availableTimeGrains,
-  );
+  const requestedGrain = adaptiveTimeGrain
+    ? undefined
+    : currentSelectedTimeRange?.interval;
+  // A range in Rill time syntax ("30D", "7D as of latest/D+1D") isn't resolved here and comes
+  // back empty. Checked against an empty interval, any grain falls back to the smallest, so a
+  // link's fixed grain is kept until the range resolves and the grain is checked against it.
+  const unresolved =
+    !!parsed && !!interval && interval.toDuration().toMillis() === 0;
+  const validatedGrain =
+    unresolved && requestedGrain
+      ? requestedGrain
+      : getValidatedTimeGrain(
+          interval,
+          minTimeGrain,
+          requestedGrain,
+          parsed,
+          availableTimeGrains,
+        );
   if (selectedTimeRange && validatedGrain) {
     selectedTimeRange.interval = validatedGrain;
   }

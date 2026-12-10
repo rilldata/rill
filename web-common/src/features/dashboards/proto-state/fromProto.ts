@@ -12,6 +12,7 @@ import { pivotHasSortField } from "@rilldata/web-common/features/dashboards/pivo
 import {
   FromProtoOperationMap,
   FromProtoPivotTableModeMap,
+  FromProtoPivotTimeColumnOrderMap,
   FromProtoPivotTotalsRowPositionMap,
   FromProtoTimeGrainMap,
 } from "@rilldata/web-common/features/dashboards/proto-state/enum-maps";
@@ -48,6 +49,7 @@ import {
   DashboardState_ActivePage,
   DashboardState_LeaderboardContextColumn,
   DashboardState_PivotTableMode,
+  DashboardState_PivotTimeColumnOrder,
   DashboardState_PivotTotalsRowPosition,
   DashboardTimeRange,
   PivotElement,
@@ -413,6 +415,9 @@ function fromPivotProto(
         title: TIME_GRAIN[FromProtoTimeGrainMap[grain]].label,
         type: PivotChipType.Time,
       };
+    } else if (dimension?.element.case === "pivotMeasure") {
+      // A measure in the rows, which puts the measures on rows
+      return mapMeasure(dimension.element.value);
     } else {
       return mapDimension(dimension?.element.value as string);
     }
@@ -478,7 +483,8 @@ function fromPivotProto(
   return {
     rows,
     columns,
-    expanded: dashboard.pivotExpanded,
+    // Expanded rows are runtime-only, not restored from saved dashboard state.
+    expanded: {},
     // The sorted field may have left the pivot since the state was saved.
     sorting: (dashboard.pivotSort ?? []).filter((sort) =>
       pivotHasSortField(sort.id, { rows, columns, tableMode }),
@@ -493,6 +499,11 @@ function fromPivotProto(
       FromProtoPivotTotalsRowPositionMap[
         dashboard.pivotTotalsRowPosition ||
           DashboardState_PivotTotalsRowPosition.TOP
+      ],
+    timeColumnOrder:
+      FromProtoPivotTimeColumnOrderMap[
+        dashboard.pivotTimeColumnOrder ||
+          DashboardState_PivotTimeColumnOrder.ASC
       ],
     tableMode,
     rowLimit: dashboard.pivotRowLimit,
@@ -551,6 +562,7 @@ function blankPivotState(): PivotState {
     showTotalsColumn: true,
     showTotalsRow: true,
     totalsRowPosition: "top",
+    timeColumnOrder: "asc",
     tableMode: "nest" as PivotTableMode,
   };
 }

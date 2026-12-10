@@ -2,9 +2,16 @@
   import LoadingSpinner from "@rilldata/web-common/components/icons/LoadingSpinner.svelte";
   import { onMount } from "svelte";
   import Toolbar from "./Toolbar.svelte";
+  import ControlBar from "./controls/ControlBar.svelte";
+  import { propertyFields } from "./controls/apply-fields";
+  import { ControlKind, controlAppliesTo } from "./controls/controls";
+  import { controlLevelsForItem } from "./controls/control-edit";
+  import AddControlDialog from "./controls/editor/AddControlDialog.svelte";
   import CanvasComponentPngDialog from "./export/CanvasComponentPngDialog.svelte";
   import type { BaseCanvasComponent } from "./components/BaseCanvasComponent";
   import { hideBorder } from "./layout-util";
+  import type { BlockKind } from "./stores/block-edit";
+  import { textScaleStyle } from "./text-size";
 </script>
 
 <script lang="ts">
@@ -61,7 +68,8 @@
   export let onMouseDown: (e: MouseEvent) => void = () => {};
   export let onDuplicate: () => void = () => {};
   export let onDelete: () => void = () => {};
-  export let onConvertToTabGroup: (() => void) | undefined = undefined;
+  // Optional: wrap the component's row into a new block of the kind (top-level rows only).
+  export let onWrapRow: ((kind: BlockKind) => void) | undefined = undefined;
 
   let open = false;
   let container: HTMLElement;
@@ -77,9 +85,51 @@
     pngDialogOpen = true;
   }
 
-  $: ({ id: componentName, type: renderer } = component);
+  $: ({ id: componentName, type: renderer, textScale } = component);
 
   $: allowBorder = !hideBorder.has(renderer);
+
+  // The menu's "Add control" opens the dialog for a filter or time control on this widget, or
+  // on its container or tab. Widgets referencing a component file and widgets without a
+  // metrics view don't offer it, as in the inspector.
+  $: canAddControl =
+    editable && renderer !== "component_ref" && !!component.metricsViewName;
+  let addingControl = false;
+
+  // The item's own viewer controls show above it; those of its container or tab show there.
+  // A field picker knows the fields the widget's YAML sets there, which it shows on its default.
+  // One that offers a single field leaves viewers nothing to choose, so it stays hidden.
+  $: ({ controls: controlsStore, specStore } = component);
+  $: ownControls = $controlsStore
+    .filter(
+      ({ level, control: { kind, multiple, options = [] } }) =>
+        level === "item" &&
+        (kind !== ControlKind.Property || multiple || options.length > 1),
+    )
+    .map((c) =>
+      c.control.kind === ControlKind.Property
+        ? {
+            ...c,
+            shownValues: propertyFields($specStore, c.control.target ?? ""),
+          }
+        : c,
+    );
+
+  // While a viewer points at a control of a container or tab, the widgets it changes light up.
+  $: ({
+    controls: { hovered: hoveredControl },
+    _metricsViews,
+  } = component.parent);
+  $: controlHighlight =
+    $hoveredControl !== null &&
+    $controlsStore.some(
+      (c) =>
+        c.urlKey === $hoveredControl &&
+        controlAppliesTo(
+          c.control,
+          $_metricsViews[component.metricsViewName]?.state?.validSpec,
+        ),
+    );
 </script>
 
 <article
@@ -87,10 +137,12 @@
   role="presentation"
   id={componentName}
   class:selected
+  class:control-highlight={controlHighlight}
   class:active
   class:editable
   class:opacity-20={ghost}
   style:pointer-events={!allowPointerEvents ? "none" : "auto"}
+  style:--text-scale={textScaleStyle($textScale)}
   class:outline={allowBorder || open}
   class:shadow-sm={allowBorder || open}
   class="group component-card size-full flex flex-col cursor-pointer z-10 p-0 relative outline-[1px] outline-border bg-surface-card overflow-hidden rounded-sm"
@@ -99,7 +151,8 @@
     {component}
     {onDelete}
     {onDuplicate}
-    {onConvertToTabGroup}
+    {onWrapRow}
+    onAddControl={canAddControl ? () => (addingControl = true) : undefined}
     onDownloadPng={openPngDialog}
     {editable}
     bind:dropdownOpen={open}
@@ -112,6 +165,16 @@
     onmousedown={onMouseDown}
   >
     {#if component}
+      {#if ownControls.length}
+        <div class="px-4 pt-2">
+          <ControlBar
+            controls={ownControls}
+            canvasEntity={component.parent}
+            metricsViewName={component.metricsViewName}
+            timeFilters={component.localTimeFilterManager}
+          />
+        </div>
+      {/if}
       <svelte:component this={component.component} {component} {editable} />
     {:else}
       <div class="size-full grid place-content-center">
@@ -120,6 +183,18 @@
     {/if}
   </div>
 </article>
+
+{#if addingControl}
+  <AddControlDialog
+    canvas={component.parent}
+    levels={controlLevelsForItem(
+      get(component.parent.parsedContent),
+      component.pathInYAML.slice(0, -1),
+    )}
+    metricsViewName={component.metricsViewName}
+    onClose={() => (addingControl = false)}
+  />
+{/if}
 
 {#if pngDialogOpen}
   <CanvasComponentPngDialog
@@ -137,6 +212,12 @@
 
   .component-card:has(:global(.component-error)) {
     @apply outline-destructive;
+  }
+
+  .control-highlight {
+    @apply outline-primary-300 outline-[1.5px] bg-primary-50/30;
+
+    outline-style: solid !important;
   }
 
   .selected {

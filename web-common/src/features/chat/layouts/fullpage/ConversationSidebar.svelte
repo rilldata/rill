@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Conversation } from "@rilldata/web-common/proto/gen/rill/runtime/v1/api_pb";
   import Button from "../../../../components/button/Button.svelte";
   import HideSidebar from "../../../../components/icons/HideSidebar.svelte";
   import PlusIcon from "../../../../components/icons/PlusIcon.svelte";
@@ -6,7 +7,6 @@
   import Spinner from "../../../entity-management/Spinner.svelte";
   import { EntityStatus } from "../../../entity-management/types";
   import type { ConversationManager } from "../../core/conversation-manager";
-  import type { V1Conversation } from "../../../../runtime-client";
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
   import MemoryButton from "../../memory/MemoryButton.svelte";
   import { formatConversationTitle } from "@rilldata/web-common/features/chat/core/context/conversation-title.ts";
@@ -29,7 +29,7 @@
 
   const contextMetadata = getInlineChatContextMetadata(useRuntimeClient());
   // Reactive so that titles are re-rendered once the metadata used for reference labels loads.
-  $: getTitle = (conversation: V1Conversation) =>
+  $: getTitle = (conversation: Conversation) =>
     formatConversationTitle(conversation.title ?? "", $contextMetadata) ||
     m.chat_new_conversation();
 

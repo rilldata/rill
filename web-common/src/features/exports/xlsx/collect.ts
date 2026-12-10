@@ -1,13 +1,16 @@
+import { componentText } from "@rilldata/web-common/features/canvas/controls/control-labels";
 import { ListValue, Value, type JsonValue } from "@bufbuild/protobuf";
 import type { BaseCanvasComponent } from "@rilldata/web-common/features/canvas/components/BaseCanvasComponent";
 import type { BaseChart } from "@rilldata/web-common/features/canvas/components/charts/BaseChart";
 import type { CanvasChartSpec } from "@rilldata/web-common/features/canvas/components/charts";
 import type { CanvasEntity } from "@rilldata/web-common/features/canvas/stores/canvas-entity";
+import { ExportConditionalFormat } from "@rilldata/web-common/proto/gen/rill/runtime/v1/export_format_pb";
 import {
   CanvasWorkbookExportRequest,
   WorkbookBlock,
   WorkbookColumn,
   WorkbookColumnType,
+  WorkbookConditionalFormat,
   WorkbookDashboardSheet,
   WorkbookDataSheet,
   WorkbookGeometry,
@@ -18,12 +21,16 @@ import {
   WorkbookNoteBlock,
   WorkbookTableBlock,
   WorkbookTextBlock,
+  WorkbookTextPart,
+  WorkbookValueRange,
 } from "@rilldata/web-common/proto/gen/rill/runtime/v1/workbook_pb";
-import { marked, type Token, type Tokens } from "marked";
 import { get } from "svelte/store";
+import { markdownParts, markdownTables } from "../markdown-content";
 import type { MeasuredBlock } from "../pdf/capture";
+import { CAPTURE_FAILED_NOTE } from "../rasterize";
 import { hasNativeChart, mapChart } from "./chart-mapping";
 import type { WorkbookHeader } from "./header";
+import { markdownExportTable } from "./markdown-table";
 import { excelNumberFormat, PERCENT_FORMAT } from "./number-format";
 import type {
   ComponentExportPayload,
@@ -32,6 +39,7 @@ import type {
   ExportTable,
   KpiExportValue,
   LeaderboardExportTable,
+  MapExportLayer,
 } from "./payload";
 import { tableExportTable } from "./table-rows";
 import { excelDateFormat, localIsoInZone, timeColumnType } from "./time-format";
@@ -57,9 +65,9 @@ export interface CollectInput {
 export const ROW_GAP_PX = 40;
 
 // Whether a component is exported as a PNG snapshot: charts in image mode and
-// chart types without a native Excel equivalent always; custom charts, maps and
-// images always; components without a payload (e.g. referenced components) as
-// a fallback, except static ones that would be captured as blank cards.
+// chart types without a native Excel equivalent always; custom charts (inline or
+// referenced), maps and images always; components without a payload as a
+// fallback, except static ones that would be captured as blank cards.
 export function needsImage(
   component: BaseCanvasComponent,
   payload: ComponentExportPayload | undefined,
@@ -86,8 +94,8 @@ export function needsImage(
 // Builds the workbook request: one dashboard sheet for the canvas's own rows
 // plus one per exported tab, each mirroring the export render's geometry with
 // the rows stacked (so a tab group leaves no gap), and the data sheets behind
-// every chart, table, leaderboard and KPI. Async because a flat table may load
-// the rows its data sheet needs.
+// every chart, table, leaderboard, KPI and markdown table. Async because a flat
+// table may load the rows its data sheet needs.
 export async function buildWorkbookRequest(
   input: CollectInput,
 ): Promise<CanvasWorkbookExportRequest> {
@@ -97,10 +105,18 @@ export async function buildWorkbookRequest(
   const usedIds = new Set<string>();
 
   const sheetFor = async (blocks: MeasuredBlock[], title: string) => {
-    const positions = stackRows(blocks);
-    const sheet = new WorkbookDashboardSheet({ title });
+    const built: { measured: MeasuredBlock; block: BlockContent }[] = [];
     for (const measured of blocks) {
       const component = components.get(measured.id);
+      const block = component
+        ? await blockFor(component, input, dataSheets, kpis, usedIds)
+        : { title: "", subtitle: "", content: note("No valid component") };
+      if (block) built.push({ measured, block });
+    }
+    // Stacked without the components that show nothing, so they leave no gap.
+    const positions = stackRows(built.map(({ measured }) => measured));
+    const sheet = new WorkbookDashboardSheet({ title });
+    for (const { measured, block } of built) {
       const position = positions.get(measured.id) ?? {
         x: measured.xPx,
         y: measured.yPx,
@@ -111,9 +127,6 @@ export async function buildWorkbookRequest(
         widthPx: Math.max(1, Math.round(measured.widthPx)),
         heightPx: Math.max(1, Math.round(measured.heightPx)),
       });
-      const block = component
-        ? await blockFor(component, input, dataSheets, kpis, usedIds)
-        : { title: "", subtitle: "", content: note("No valid component") };
       sheet.blocks.push(
         new WorkbookBlock({
           component: measured.id,
@@ -219,7 +232,7 @@ export function groupBySheet(blocks: MeasuredBlock[]): {
   const main: MeasuredBlock[] = [];
   const tabs = new Map<SheetKey, MeasuredBlock[]>();
   for (const block of blocks) {
-    if (block.isTabLabel) continue;
+    if (block.isBand) continue;
     const key = sheetKey(block);
     if (key === MAIN_SHEET) {
       main.push(block);
@@ -234,7 +247,9 @@ export function groupBySheet(blocks: MeasuredBlock[]): {
 
 // Lays the rows of one sheet out top to bottom with a fixed gap, keeping each
 // block's offset within its row, so the sheet has no gap where other sheets'
-// content (a tab group) sat in the export render.
+// content (a tab group) sat in the export render. On a canvas narrower than
+// 768 px a row stacks its items, so each band of items side by side is laid
+// out as a row of its own: an item left out leaves no gap there either.
 export function stackRows(
   blocks: MeasuredBlock[],
   gapPx = ROW_GAP_PX,
@@ -245,13 +260,21 @@ export function stackRows(
     row.push(block);
     rows.set(block.rowIndex, row);
   }
+  const bands: MeasuredBlock[][] = [];
+  for (const rowIndex of Array.from(rows.keys()).sort((a, b) => a - b)) {
+    let bottom = -Infinity;
+    for (const block of rows.get(rowIndex)!.sort((a, b) => a.yPx - b.yPx)) {
+      if (block.yPx >= bottom) bands.push([]);
+      bands[bands.length - 1].push(block);
+      bottom = Math.max(bottom, block.yPx + block.heightPx);
+    }
+  }
   const positions = new Map<string, { x: number; y: number }>();
   let cursor = 0;
-  for (const rowIndex of Array.from(rows.keys()).sort((a, b) => a - b)) {
-    const row = rows.get(rowIndex)!;
-    const top = Math.min(...row.map((b) => b.yPx));
-    const bottom = Math.max(...row.map((b) => b.yPx + b.heightPx));
-    for (const block of row) {
+  for (const band of bands) {
+    const top = Math.min(...band.map((b) => b.yPx));
+    const bottom = Math.max(...band.map((b) => b.yPx + b.heightPx));
+    for (const block of band) {
       positions.set(block.id, { x: block.xPx, y: cursor + (block.yPx - top) });
     }
     cursor += bottom - top + gapPx;
@@ -287,21 +310,24 @@ interface BlockContent {
   content: WorkbookBlock["content"];
 }
 
+// The block of a component, or undefined for one that shows nothing to export.
 async function blockFor(
   component: BaseCanvasComponent,
   input: CollectInput,
   dataSheets: WorkbookDataSheet[],
   kpis: KpiRows,
   usedIds: Set<string>,
-): Promise<BlockContent> {
+): Promise<BlockContent | undefined> {
   const payload = get(component.exportPayload);
   const spec = get(component.specStore) as
     | { title?: string; description?: string }
     | undefined;
   const image = input.images.get(component.id);
+  const imageNeeded = needsImage(component, payload, input.chartMode);
   const timeZone = input.header.timeZone || "UTC";
-  let title = spec?.title?.trim() ?? "";
-  const subtitle = spec?.description?.trim() ?? "";
+  // The title and description as viewers read them, with their control placeholders filled.
+  let title = componentText(component, spec?.title).trim();
+  const subtitle = componentText(component, spec?.description).trim();
 
   const addSheet = (
     suffix: string,
@@ -315,10 +341,14 @@ async function blockFor(
     dataSheets.push(toDataSheet(id, sheetTitle || component.id, table));
     return id;
   };
-  const imageOr = (fallback: string): WorkbookBlock["content"] =>
-    image
-      ? { case: "image", value: new WorkbookImageBlock({ png: image }) }
-      : note(fallback);
+  // The block's snapshot. A block that is exported as one and has none lost it
+  // to a failed capture, and says so; any other block shows the fallback.
+  const imageOr = (fallback: string): WorkbookBlock["content"] => {
+    if (image) {
+      return { case: "image", value: new WorkbookImageBlock({ png: image }) };
+    }
+    return note(imageNeeded ? CAPTURE_FAILED_NOTE : fallback);
+  };
 
   if (!payload) {
     return { title, subtitle, content: imageOr("No data") };
@@ -341,7 +371,7 @@ async function blockFor(
         timeZone,
       });
       const sheetId = addSheet("", title, table);
-      if (chart && !needsImage(component, payload, input.chartMode)) {
+      if (chart && !imageNeeded) {
         chart.dataSheetId = sheetId;
         return { title, subtitle, content: { case: "chart", value: chart } };
       }
@@ -369,7 +399,7 @@ async function blockFor(
       const trendDataSheetId = trend
         ? addSheet("trend", `${title || component.id} trend`, trend)
         : "";
-      if (needsImage(component, payload, input.chartMode)) {
+      if (imageNeeded) {
         return { title, subtitle, content: imageOr("No data") };
       }
       return {
@@ -440,18 +470,32 @@ async function blockFor(
       return { title, subtitle, content: imageOr("No data") };
     }
     case "map": {
-      addSheet("", title, mapTable(payload));
+      // One data sheet per layer, so regions and points keep their own columns.
+      for (const layer of payload.layers) {
+        const suffix = payload.layers.length > 1 ? layer.name : "";
+        addSheet(
+          suffix,
+          [title || component.id, suffix].filter(Boolean).join(" "),
+          mapTable(layer),
+        );
+      }
       return { title, subtitle, content: imageOr("No data") };
     }
-    case "text":
-      return {
-        title,
-        subtitle,
-        content: {
-          case: "text",
-          value: new WorkbookTextBlock({ text: stripMarkdown(payload.text) }),
-        },
-      };
+    case "text": {
+      // A table is named by its caption or heading, or else like the component.
+      const text = markdownTextBlock(payload, (suffix, tableTitle, table) =>
+        addSheet(
+          suffix,
+          tableTitle ||
+            [title || component.id, suffix].filter(Boolean).join(" "),
+          table,
+        ),
+      );
+      // A markdown that shows nothing, such as one that only holds styles,
+      // gets no block: an empty one would merge its cells for nothing.
+      if (!text) return undefined;
+      return { title, subtitle, content: { case: "text", value: text } };
+    }
     case "imageUrl":
       // The snapshot is the image as the canvas shows it, with the URL as its
       // alt text; when the snapshot failed, the block names the URL instead.
@@ -653,9 +697,7 @@ function columnTypeForCode(code: string | undefined): WorkbookColumnType {
   return WorkbookColumnType.STRING;
 }
 
-function mapTable(
-  payload: Extract<ComponentExportPayload, { kind: "map" }>,
-): ExportTable {
+function mapTable(payload: MapExportLayer): ExportTable {
   const columns: ExportColumn[] = [
     ...payload.dimensions.map((dimension) => ({
       name: dimension.name ?? "",
@@ -715,6 +757,14 @@ export function toDataSheet(
     totalsLast: table.totalsLast ?? false,
     rowNumberFormats: table.rowNumberFormats ?? [],
     moreRows: table.moreRows ?? false,
+    conditionalFormats: (table.conditionalFormats ?? []).map(
+      (cf) =>
+        new WorkbookConditionalFormat({
+          columns: cf.columns,
+          format: ExportConditionalFormat.fromJson(cf.format as JsonValue),
+          domain: cf.domain && new WorkbookValueRange(cf.domain),
+        }),
+    ),
   });
 }
 
@@ -740,108 +790,46 @@ export function jsonCell(value: unknown): JsonValue {
   }
 }
 
-// Reduces markdown to the plain text a cell shows, by walking the token tree of
-// the parser the markdown component renders with: headings, emphasis, code,
-// links and images keep their text, list items get a marker and raw HTML is
-// dropped. Blocks keep a blank line between them where the source had one.
-export function stripMarkdown(markdown: string): string {
-  return blocksText(marked.lexer(markdown)).trim();
-}
-
-function blocksText(tokens: Token[]): string {
-  let text = "";
-  let separator = "";
-  for (const token of tokens) {
-    if (token.type === "space") {
-      separator = "\n\n";
-      continue;
-    }
-    const block = blockText(token);
-    if (block === undefined) continue;
-    if (text) text += separator;
-    text += block;
-    separator = token.raw.endsWith("\n\n") ? "\n\n" : "\n";
+// The text block of a markdown component: the text it shows, flattened from the
+// rendered markdown so HTML counts too, and each of its tables as a data sheet
+// (added through `addSheet`, which returns the sheet's id) that the block previews
+// in place, as a table component's block does. Undefined when the markdown shows
+// neither text nor a table.
+export function markdownTextBlock(
+  payload: Extract<ComponentExportPayload, { kind: "text" }>,
+  addSheet: (suffix: string, title: string, table: ExportTable) => string,
+): WorkbookTextBlock | undefined {
+  const parts = markdownParts(payload.text);
+  if (parts.length === 0) return undefined;
+  if (parts.length === 1 && parts[0].kind === "text") {
+    return new WorkbookTextBlock({ text: parts[0].text });
   }
-  return text;
-}
 
-// The text of a block-level token, or undefined for one that shows no text.
-function blockText(token: Token): string | undefined {
-  switch (token.type) {
-    case "html":
-    case "hr":
-    case "def":
-      return undefined;
-    case "blockquote":
-      return blocksText((token as Tokens.Blockquote).tokens);
-    case "list": {
-      const list = token as Tokens.List;
-      const start = Number(list.start) || 1;
-      return list.items
-        .map(
-          (item, i) =>
-            (list.ordered ? `${start + i}. ` : "• ") + blocksText(item.tokens),
-        )
-        .join("\n");
-    }
-    case "code":
-      return (token as Tokens.Code).text;
-    case "table": {
-      const table = token as Tokens.Table;
-      return [table.header, ...table.rows]
-        .map((cells) =>
-          cells.map((cell) => inlineText(cell.tokens)).join(" | "),
-        )
-        .join("\n");
-    }
-    default:
-      return inlineText([token]);
-  }
-}
-
-function inlineText(tokens: Token[]): string {
-  let text = "";
-  for (const token of tokens) {
-    const { tokens: children, text: own } = token as {
-      tokens?: Token[];
-      text?: string;
-    };
-    switch (token.type) {
-      case "html":
-        break;
-      case "br":
-        text += "\n";
-        break;
-      case "codespan":
-        text += own ?? "";
-        break;
-      default:
-        text += children ? inlineText(children) : decodeEntities(own ?? "");
-    }
-  }
-  return text;
-}
-
-const HTML_ENTITIES: Record<string, string> = {
-  amp: "&",
-  lt: "<",
-  gt: ">",
-  quot: '"',
-  apos: "'",
-  nbsp: " ",
-};
-
-// Markdown text may spell characters as HTML entities; a cell shows the characters.
-function decodeEntities(text: string): string {
-  return text.replace(
-    /&(#\d+|#x[0-9a-f]+|[a-z]+);/gi,
-    (entity, name: string) => {
-      if (name[0] !== "#") return HTML_ENTITIES[name.toLowerCase()] ?? entity;
-      const code =
-        name[1].toLowerCase() === "x"
-          ? parseInt(name.slice(2), 16)
-          : parseInt(name.slice(1), 10);
-      return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : entity;
-    },
-  );
+  const tableCount = parts.filter((part) => part.kind === "table").length;
+  // The same tables before measure values were formatted, when the text formats any.
+  const rawTables =
+    payload.unformattedText === payload.text
+      ? []
+      : markdownTables(payload.unformattedText);
+  let tableIndex = 0;
+  return new WorkbookTextBlock({
+    parts: parts.map((part) => {
+      if (part.kind === "text") {
+        return new WorkbookTextPart({
+          part: { case: "text", value: part.text },
+        });
+      }
+      const raw =
+        rawTables.length === tableCount ? rawTables[tableIndex] : undefined;
+      tableIndex += 1;
+      const id = addSheet(
+        tableCount > 1 ? `table ${tableIndex}` : "",
+        part.table.title,
+        markdownExportTable(part.table, raw),
+      );
+      return new WorkbookTextPart({
+        part: { case: "dataSheetId", value: id },
+      });
+    }),
+  });
 }

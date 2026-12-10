@@ -612,6 +612,8 @@ paths:
                 type: string
               billingEmail:
                 type: string
+              disableProjectDomainAccess:
+                type: boolean
       x-visibility: public
   /v1/orgs/{org}/billing/credits:
     get:
@@ -631,6 +633,13 @@ paths:
           in: path
           required: true
           type: string
+        - name: allowCached
+          description: |-
+            If true, a recently fetched balance may be returned instead of querying the billing provider.
+            If false, the balance is always fetched from the billing provider.
+          in: query
+          required: false
+          type: boolean
         - name: superuserForceAccess
           in: query
           required: false
@@ -1112,6 +1121,14 @@ paths:
           in: path
           required: true
           type: string
+        - name: tags
+          description: If set, only projects that have at least one of these tags are returned.
+          in: query
+          required: false
+          type: array
+          items:
+            type: string
+          collectionFormat: multi
         - name: pageSize
           in: query
           required: false
@@ -1149,6 +1166,13 @@ paths:
                 type: string
               description:
                 type: string
+              tags:
+                type: array
+                items:
+                  type: string
+                description: |-
+                  Tags for organizing the project, such as "prod" or "sandbox".
+                  Tags are normalized to lowercase; a project can have up to 10 tags of up to 40 letters, digits, hyphens and underscores.
               public:
                 type: boolean
               directoryName:
@@ -1318,6 +1342,18 @@ paths:
             properties:
               description:
                 type: string
+              addTags:
+                type: array
+                items:
+                  type: string
+                description: Tags to add to the project. Tags the project already has are kept.
+              removeTags:
+                type: array
+                items:
+                  type: string
+                description: |-
+                  Tags to remove from the project. Tags the project doesn't have are ignored.
+                  A tag can't be in both add_tags and remove_tags.
               public:
                 type: boolean
               directoryName:
@@ -1927,6 +1963,15 @@ paths:
                   HideNavigationBar hides the embed's top navigation bar (the home link and dashboard breadcrumbs) without disabling navigation itself.
                   It is only meaningful when `navigation` is true; the bar is always hidden when `navigation` is false.
                   In-dashboard navigation, such as the canvas drill-through to an explore dashboard, remains available.
+              dashboardTags:
+                type: array
+                items:
+                  type: string
+                description: |-
+                  DashboardTags limits the dashboards the embed lists to those with any of these tags, and hides the tag filter.
+                  It applies to the home page, the dashboard switcher in the navigation bar and the bookmarks list.
+                  It is only meaningful when `navigation` is true.
+                  It decides which dashboards the embed lists, not which ones the user can access; use security policies for that.
               state:
                 type: string
                 description: Blob containing UI state for rendering the initial embed. Not currently supported.
@@ -3331,6 +3376,69 @@ paths:
           required: true
           schema:
             type: object
+  /v1/orgs/{org}/slack:
+    get:
+      summary: GetSlackIntegration returns the status of the Rill app for Slack in an organization.
+      operationId: AdminService_GetSlackIntegration
+      responses:
+        "200":
+          description: A successful response.
+          schema:
+            $ref: '#/definitions/v1GetSlackIntegrationResponse'
+        default:
+          description: An unexpected error response.
+          schema:
+            $ref: '#/definitions/rpcStatus'
+      parameters:
+        - name: org
+          in: path
+          required: true
+          type: string
+    delete:
+      summary: |-
+        DeleteSlackIntegration uninstalls the Rill app from an organization's Slack workspace.
+        It deletes the stored credentials, the users' connections and the conversation mappings.
+      operationId: AdminService_DeleteSlackIntegration
+      responses:
+        "200":
+          description: A successful response.
+          schema:
+            $ref: '#/definitions/v1DeleteSlackIntegrationResponse'
+        default:
+          description: An unexpected error response.
+          schema:
+            $ref: '#/definitions/rpcStatus'
+      parameters:
+        - name: org
+          in: path
+          required: true
+          type: string
+    patch:
+      summary: UpdateSlackIntegration pauses or resumes the Rill app for Slack in an organization.
+      operationId: AdminService_UpdateSlackIntegration
+      responses:
+        "200":
+          description: A successful response.
+          schema:
+            $ref: '#/definitions/v1UpdateSlackIntegrationResponse'
+        default:
+          description: An unexpected error response.
+          schema:
+            $ref: '#/definitions/rpcStatus'
+      parameters:
+        - name: org
+          in: path
+          required: true
+          type: string
+        - name: body
+          in: body
+          required: true
+          schema:
+            type: object
+            properties:
+              enabled:
+                type: boolean
+                description: Whether the app answers in the workspace. A paused app only replies that it is paused.
   /v1/orgs/{org}/usergroups:
     get:
       summary: ListOrganizationMemberUsergroups lists the organization's user groups
@@ -3915,6 +4023,68 @@ paths:
           in: path
           required: true
           type: string
+  /v1/projects/{projectId}/alerts/{name}/for-user:
+    delete:
+      summary: |-
+        DeleteAlertForUser deletes an alert owned by a user, like DeleteAlert does for the calling user.
+        It can only be called by the project's primary deployment, for the user of its session, and only deletes alerts the user owns.
+      operationId: AdminService_DeleteAlertForUser
+      responses:
+        "200":
+          description: A successful response.
+          schema:
+            $ref: '#/definitions/v1DeleteAlertForUserResponse'
+        default:
+          description: An unexpected error response.
+          schema:
+            $ref: '#/definitions/rpcStatus'
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          type: string
+        - name: name
+          in: path
+          required: true
+          type: string
+        - name: userId
+          description: User who owns the alert.
+          in: query
+          required: false
+          type: string
+  /v1/projects/{projectId}/alerts/for-user:
+    post:
+      summary: |-
+        CreateAlertForUser creates an alert owned by a user, like CreateAlert does for the calling user.
+        It can only be called by the project's primary deployment, for the user of its session.
+        It's currently only called by AI tools in the runtime, so it only notifies project members:
+        recipients default to the user, other email recipients and Slack users must be members of the project, and Slack channels and webhooks are rejected.
+      operationId: AdminService_CreateAlertForUser
+      responses:
+        "200":
+          description: A successful response.
+          schema:
+            $ref: '#/definitions/v1CreateAlertForUserResponse'
+        default:
+          description: An unexpected error response.
+          schema:
+            $ref: '#/definitions/rpcStatus'
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          type: string
+        - name: body
+          in: body
+          required: true
+          schema:
+            type: object
+            properties:
+              userId:
+                type: string
+                description: User who owns the alert.
+              options:
+                $ref: '#/definitions/v1AlertOptions'
   /v1/projects/{projectId}/alerts/meta:
     post:
       summary: GetAlertMeta returns metadata for checking an alert. It's currently only called by the alert reconciler in the runtime.
@@ -4089,6 +4259,68 @@ paths:
           in: query
           required: false
           type: boolean
+  /v1/projects/{projectId}/reports/{name}/for-user:
+    delete:
+      summary: |-
+        DeleteReportForUser deletes a report owned by a user, like DeleteReport does for the calling user.
+        It can only be called by the project's primary deployment, for the user of its session, and only deletes reports the user owns.
+      operationId: AdminService_DeleteReportForUser
+      responses:
+        "200":
+          description: A successful response.
+          schema:
+            $ref: '#/definitions/v1DeleteReportForUserResponse'
+        default:
+          description: An unexpected error response.
+          schema:
+            $ref: '#/definitions/rpcStatus'
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          type: string
+        - name: name
+          in: path
+          required: true
+          type: string
+        - name: userId
+          description: User who owns the report.
+          in: query
+          required: false
+          type: string
+  /v1/projects/{projectId}/reports/for-user:
+    post:
+      summary: |-
+        CreateReportForUser creates a report owned by a user, like CreateReport does for the calling user.
+        It can only be called by the project's primary deployment, for the user of its session.
+        It's currently only called by AI tools in the runtime, so it only delivers to project members:
+        recipients default to the user, other email recipients and Slack users must be members of the project, and Slack channels and webhooks are rejected.
+      operationId: AdminService_CreateReportForUser
+      responses:
+        "200":
+          description: A successful response.
+          schema:
+            $ref: '#/definitions/v1CreateReportForUserResponse'
+        default:
+          description: An unexpected error response.
+          schema:
+            $ref: '#/definitions/rpcStatus'
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          type: string
+        - name: body
+          in: body
+          required: true
+          schema:
+            type: object
+            properties:
+              userId:
+                type: string
+                description: User who owns the report.
+              options:
+                $ref: '#/definitions/v1ReportOptions'
   /v1/projects/{projectId}/reports/meta:
     post:
       summary: GetReportMeta returns metadata for generating a report. It's currently only called by the report reconciler in the runtime.
@@ -5181,6 +5413,12 @@ definitions:
         type: array
         items:
           type: string
+      notificationTemplate:
+        type: string
+        description: Name of the notification template for the alert's emails; empty uses the project's default for alerts.
+      notificationMessage:
+        type: string
+        description: Message from the person who set up the alert, shown in its notifications (at most 1,000 characters).
       webOpenPath:
         type: string
         description: Annotation for the subpath of <UI host>/org/project to open for the report.
@@ -5497,6 +5735,11 @@ definitions:
       reasoning:
         $ref: '#/definitions/v1Reasoning'
     title: Content block within a message
+  v1CreateAlertForUserResponse:
+    type: object
+    properties:
+      name:
+        type: string
   v1CreateAlertResponse:
     type: object
     properties:
@@ -5588,6 +5831,11 @@ definitions:
         $ref: '#/definitions/v1Project'
   v1CreateProjectWhitelistedDomainResponse:
     type: object
+  v1CreateReportForUserResponse:
+    type: object
+    properties:
+      name:
+        type: string
   v1CreateReportResponse:
     type: object
     properties:
@@ -5604,6 +5852,8 @@ definitions:
       usergroup:
         $ref: '#/definitions/v1Usergroup'
   v1CreateWhitelistedDomainResponse:
+    type: object
+  v1DeleteAlertForUserResponse:
     type: object
   v1DeleteAlertResponse:
     type: object
@@ -5632,6 +5882,8 @@ definitions:
     properties:
       id:
         type: string
+  v1DeleteReportForUserResponse:
+    type: object
   v1DeleteReportResponse:
     type: object
   v1DeleteServiceResponse:
@@ -5639,6 +5891,8 @@ definitions:
     properties:
       service:
         $ref: '#/definitions/v1Service'
+  v1DeleteSlackIntegrationResponse:
+    type: object
   v1DeleteUserResponse:
     type: object
   v1DeleteUsergroupResponse:
@@ -6108,6 +6362,20 @@ definitions:
           type: object
           $ref: '#/definitions/v1ProjectMemberService'
         title: All projects that the service is a member of
+  v1GetSlackIntegrationResponse:
+    type: object
+    properties:
+      available:
+        type: boolean
+        description: Whether the Rill app for Slack is configured on this Rill Cloud. If false, it can't be installed.
+      installUrl:
+        type: string
+        description: |-
+          URL that installs the Rill app into a Slack workspace for the organization.
+          It must be opened in the browser of an org admin, since it relies on the admin's session.
+      installation:
+        $ref: '#/definitions/v1SlackInstallation'
+        description: The Slack workspace the app is installed in, if any.
   v1GetUserResponse:
     type: object
     properties:
@@ -6549,6 +6817,11 @@ definitions:
         type: string
       defaultProjectRoleId:
         type: string
+      disableProjectDomainAccess:
+        type: boolean
+        description: |-
+          When true, project admins can't add new email domain access rules to the org's projects (see CreateProjectWhitelistedDomain).
+          Rules a project already has keep adding users.
       defaultProvisioner:
         type: string
       quotas:
@@ -6714,6 +6987,11 @@ definitions:
         type: string
       description:
         type: string
+      tags:
+        type: array
+        items:
+          type: string
+        description: User-defined tags for organizing projects, such as "prod" or "sandbox". Sorted and lowercase.
       public:
         type: boolean
       createdByUserId:
@@ -7082,6 +7360,12 @@ definitions:
         type: array
         items:
           type: string
+      notificationTemplate:
+        type: string
+        description: Name of the notification template for the report's emails; empty uses the project's default for reports.
+      notificationMessage:
+        type: string
+        description: Message from the person who scheduled the report, shown in its notifications (at most 1,000 characters).
       webOpenPath:
         type: string
         description: Annotation for the subpath of <UI host>/org/project to open for the report.
@@ -7215,6 +7499,45 @@ definitions:
         type: boolean
   v1SetSuperuserResponse:
     type: object
+  v1SlackInstallation:
+    type: object
+    properties:
+      teamId:
+        type: string
+        description: Slack's ID of the workspace.
+      teamName:
+        type: string
+        description: Name of the workspace.
+      teamUrl:
+        type: string
+        description: URL of the workspace, e.g. "https://example.slack.com/".
+      installedByUserEmail:
+        type: string
+        description: Email of the Rill user who installed the app, if they still exist.
+      scopes:
+        type: array
+        items:
+          type: string
+        description: Permissions (OAuth scopes) the workspace granted the app.
+      missingScopes:
+        type: array
+        items:
+          type: string
+        description: Permissions the app needs but the workspace didn't grant. If not empty, an org admin should reinstall the app.
+      enabled:
+        type: boolean
+        description: Whether the app answers in the workspace. A paused app only replies that it is paused.
+      connectedUsers:
+        type: integer
+        format: int64
+        description: Number of Slack users who connected their Rill account.
+      createdOn:
+        type: string
+        format: date-time
+      updatedOn:
+        type: string
+        format: date-time
+    description: SlackInstallation is the Rill app for Slack installed in a Slack workspace for an organization.
   v1StartDeploymentResponse:
     type: object
     properties:
@@ -7598,6 +7921,11 @@ definitions:
     properties:
       service:
         $ref: '#/definitions/v1Service'
+  v1UpdateSlackIntegrationResponse:
+    type: object
+    properties:
+      installation:
+        $ref: '#/definitions/v1SlackInstallation'
   v1UpdateUserPreferencesRequest:
     type: object
     properties:

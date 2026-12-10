@@ -20,6 +20,8 @@ func TestValidateMetricsView(t *testing.T) {
 		TimeDimension: "timestamp",
 		Dimensions: []*runtimev1.MetricsViewSpec_Dimension{
 			{Name: "publisher", Column: "publisher"},
+			// Lookups are not supported on DuckDB.
+			{Name: "publisher_name", Column: "publisher", LookupTable: "publishers", LookupKeyColumn: "id", LookupValueColumn: "name"},
 		},
 		Measures: []*runtimev1.MetricsViewSpec_Measure{
 			{Name: "records", Expression: "count(*)", Type: runtimev1.MetricsViewSpec_MEASURE_TYPE_SIMPLE},
@@ -34,8 +36,11 @@ func TestValidateMetricsView(t *testing.T) {
 	res, err := e.ValidateAndNormalizeMetricsView(context.Background())
 	require.NoError(t, err)
 	require.Empty(t, res.TimeDimensionErr)
-	require.Empty(t, res.DimensionErrs)
 	require.Empty(t, res.OtherErrs)
+
+	require.Len(t, res.DimensionErrs, 1)
+	require.Equal(t, 1, res.DimensionErrs[0].Idx)
+	require.ErrorContains(t, res.DimensionErrs[0].Err, "lookup tables are not supported for duckdb dialect")
 
 	require.Len(t, res.MeasureErrs, 2)
 	require.Equal(t, 1, res.MeasureErrs[0].Idx)
@@ -603,4 +608,218 @@ func TestValidateMetricsViewExactExpression(t *testing.T) {
 		require.ErrorContains(t, res.MeasureErrs[0].Err, "must be a numeric type")
 		require.ErrorContains(t, res.MeasureErrs[0].Err, "exact_expression")
 	})
+}
+
+func TestValidateAndNormalizeMetricsViewTagOrder(t *testing.T) {
+	rt, id := testruntime.NewInstance(t)
+	testruntime.PutFiles(t, rt, id, map[string]string{
+		"model.sql": `SELECT 'DK' AS country, 1 AS val`,
+		`parent.yaml`: `
+version: 1
+type: metrics_view
+model: model
+dimensions:
+- column: country
+  tags: [geo]
+measures:
+- name: total
+  expression: count(*)
+  tags: [core, revenue]
+- name: average
+  expression: avg(val)
+  tags: [usage]
+tag_order: [usage, geo, revenue]
+`,
+		// Inherits the parent's tag order without "usage", which none of its measures have.
+		`derived_inherited.yaml`: `
+version: 1
+type: metrics_view
+parent: parent
+parent_measures: [total]
+`,
+		`derived_own.yaml`: `
+version: 1
+type: metrics_view
+parent: parent
+tag_order: [core]
+`,
+		`fail_unknown_tag.yaml`: `
+version: 1
+type: metrics_view
+parent: parent
+parent_measures: [total]
+tag_order: [usage]
+`,
+	})
+
+	testruntime.ReconcileParserAndWait(t, rt, id)
+	testruntime.RequireReconcileState(t, rt, id, 6, 1, 0)
+
+	mv := testruntime.GetResource(t, rt, id, runtime.ResourceKindMetricsView, "parent")
+	require.Equal(t, []string{"usage", "geo", "revenue"}, mv.GetMetricsView().State.ValidSpec.TagOrder)
+
+	mv = testruntime.GetResource(t, rt, id, runtime.ResourceKindMetricsView, "derived_inherited")
+	require.Equal(t, []string{"geo", "revenue"}, mv.GetMetricsView().State.ValidSpec.TagOrder)
+
+	mv = testruntime.GetResource(t, rt, id, runtime.ResourceKindMetricsView, "derived_own")
+	require.Equal(t, []string{"core"}, mv.GetMetricsView().State.ValidSpec.TagOrder)
+
+	mv = testruntime.GetResource(t, rt, id, runtime.ResourceKindMetricsView, "fail_unknown_tag")
+	require.Contains(t, mv.Meta.ReconcileError, `tag "usage" referenced in 'tag_order' is not set on any dimension or measure`)
+}
+
+func TestValidateAndNormalizeMetricsViewOverrides(t *testing.T) {
+	rt, id := testruntime.NewInstance(t)
+	testruntime.PutFiles(t, rt, id, map[string]string{
+		"model.sql": `SELECT '2025-01-01T00:00:00Z'::TIMESTAMP AS ts, 'DK' AS country, 'Copenhagen' AS city, 10 AS val`,
+		`parent.yaml`: `
+version: 1
+type: metrics_view
+model: model
+timeseries: ts
+smallest_time_grain: hour
+ai_instructions: Amounts are in US dollars.
+dimensions:
+- column: country
+  description: ISO country code
+  tags: [geo]
+- column: city
+measures:
+- name: total
+  expression: sum(val)
+  format_preset: currency_usd
+  tags: [revenue]
+- name: average
+  expression: avg(val)
+  format_d3: ",.2f"
+  format_d3_locale:
+    currency: ["", " kr"]
+- name: share
+  expression: sum(val) / 100
+  format_d3: ".1%"
+  lower_is_better: true
+tag_order: [revenue, geo]
+`,
+		`child.yaml`: `
+version: 1
+type: metrics_view
+parent: parent
+parent_dimensions: [country]
+smallest_time_grain: day
+dimensions:
+# The time dimension is always selected, so it can be overridden too.
+- name: ts
+  display_name: Order date
+# Names match the parent's fields case-insensitively.
+- name: Country
+  display_name: Market
+  tags: [market]
+measures:
+- name: total
+  display_name: Net revenue
+  format_d3: ",.0f"
+- name: average
+  format_preset: humanize
+- name: share
+  format_d3_locale:
+    decimal: ","
+  valid_percent_of_total: true
+`,
+		`fail_unknown.yaml`: `
+version: 1
+type: metrics_view
+parent: parent
+dimensions:
+- name: region
+  display_name: Region
+`,
+		`fail_unselected.yaml`: `
+version: 1
+type: metrics_view
+parent: parent
+parent_measures: [total]
+measures:
+- name: average
+  display_name: Mean
+`,
+		`fail_locale.yaml`: `
+version: 1
+type: metrics_view
+parent: parent
+measures:
+- name: total
+  format_d3_locale:
+    currency: ["€", ""]
+`,
+		`fail_tag_order.yaml`: `
+version: 1
+type: metrics_view
+parent: parent
+dimensions:
+- name: country
+  tags: [market]
+tag_order: [geo]
+`,
+	})
+
+	testruntime.ReconcileParserAndWait(t, rt, id)
+	testruntime.RequireReconcileState(t, rt, id, 8, 4, 0)
+
+	child := testruntime.GetResource(t, rt, id, runtime.ResourceKindMetricsView, "child").GetMetricsView().State.ValidSpec
+	require.Len(t, child.Dimensions, 2)
+	ts, country := child.Dimensions[0], child.Dimensions[1]
+	require.Equal(t, "ts", ts.Name)
+	require.Equal(t, "Order date", ts.DisplayName)
+	require.Equal(t, runtimev1.MetricsViewSpec_DIMENSION_TYPE_TIME, ts.Type)
+	require.Equal(t, "country", country.Name)
+	require.Equal(t, "Market", country.DisplayName)
+	require.Equal(t, "ISO country code", country.Description)
+	require.Equal(t, []string{"market"}, country.Tags)
+	require.Equal(t, "country", country.Column)
+
+	require.Len(t, child.Measures, 3)
+	total, average, share := child.Measures[0], child.Measures[1], child.Measures[2]
+	// A d3 format replaces the parent's preset.
+	require.Equal(t, "Net revenue", total.DisplayName)
+	require.Equal(t, "sum(val)", total.Expression)
+	require.Equal(t, []string{"revenue"}, total.Tags)
+	require.Empty(t, total.FormatPreset)
+	require.Equal(t, ",.0f", total.FormatD3)
+	// A preset replaces the parent's d3 format and its locale.
+	require.Equal(t, "humanize", average.FormatPreset)
+	require.Empty(t, average.FormatD3)
+	require.Nil(t, average.FormatD3Locale)
+	// A locale keeps the parent's d3 format; unset keys keep the parent's values.
+	require.Equal(t, ".1%", share.FormatD3)
+	require.Equal(t, map[string]any{"decimal": ","}, share.FormatD3Locale.AsMap())
+	require.True(t, share.LowerIsBetter)
+	require.True(t, share.ValidPercentOfTotal)
+
+	// The inherited tag order only keeps the tags set after the overrides.
+	require.Equal(t, []string{"revenue"}, child.TagOrder)
+
+	// Time settings and AI instructions are inherited or set as before.
+	require.Equal(t, "ts", child.TimeDimension)
+	require.Equal(t, runtimev1.TimeGrain_TIME_GRAIN_DAY, child.SmallestTimeGrain)
+	require.Equal(t, "Amounts are in US dollars.", child.AiInstructions)
+
+	// The parent's own fields are left as they were.
+	parent := testruntime.GetResource(t, rt, id, runtime.ResourceKindMetricsView, "parent").GetMetricsView().State.ValidSpec
+	require.Equal(t, "Country", parent.Dimensions[1].DisplayName)
+	require.Equal(t, []string{"geo"}, parent.Dimensions[1].Tags)
+	require.Equal(t, "currency_usd", parent.Measures[0].FormatPreset)
+	require.Empty(t, parent.Measures[0].FormatD3)
+	require.False(t, parent.Measures[2].ValidPercentOfTotal)
+
+	errs := map[string]string{
+		"fail_unknown":    `dimension "region" is overridden, but parent metrics view "parent" has no dimension with that name`,
+		"fail_unselected": `measure "average" is overridden, but "parent_measures" does not select it`,
+		"fail_locale":     `measure "total": "format_d3_locale" can only be overridden on a measure that has a "format_d3"`,
+		"fail_tag_order":  `tag "geo" referenced in 'tag_order' is not set on any dimension or measure`,
+	}
+	for name, wantErr := range errs {
+		mv := testruntime.GetResource(t, rt, id, runtime.ResourceKindMetricsView, name)
+		require.Contains(t, mv.Meta.ReconcileError, wantErr, name)
+		require.Nil(t, mv.GetMetricsView().State.ValidSpec, name)
+	}
 }

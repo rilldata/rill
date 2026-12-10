@@ -78,11 +78,16 @@ type DB interface {
 	FindProjectPathsByPatternAndAnnotations(ctx context.Context, namePattern, afterName string, annotationKeys []string, annotationPairs map[string]string, limit int) ([]string, error)
 	FindProjectsForUser(ctx context.Context, userID string) ([]*Project, error)
 	FindProjectsForUserAndFingerprint(ctx context.Context, userID, directoryName, gitRemote, subpath, rillMgdRemote string) ([]*Project, error)
-	FindProjectsForOrganization(ctx context.Context, orgID, afterProjectName string, limit int) ([]*Project, error)
+	// FindProjectsForOrganization lists the projects in the org.
+	// If tags is not empty, it only lists projects that have at least one of the tags.
+	FindProjectsForOrganization(ctx context.Context, orgID string, tags []string, afterProjectName string, limit int) ([]*Project, error)
 	// FindProjectsForOrgAndUser lists the public projects in the org and the projects where user is added as an external user.
 	// When includeGroups is true, projects accessible through usergroup membership are also included.
-	FindProjectsForOrgAndUser(ctx context.Context, orgID, userID string, includePublic, includeGroups bool, afterProjectName string, limit int) ([]*Project, error)
-	FindPublicProjectsInOrganization(ctx context.Context, orgID, afterProjectName string, limit int) ([]*Project, error)
+	// If tags is not empty, it only lists projects that have at least one of the tags.
+	FindProjectsForOrgAndUser(ctx context.Context, orgID, userID string, includePublic, includeGroups bool, tags []string, afterProjectName string, limit int) ([]*Project, error)
+	// FindPublicProjectsInOrganization lists the public projects in the org.
+	// If tags is not empty, it only lists projects that have at least one of the tags.
+	FindPublicProjectsInOrganization(ctx context.Context, orgID string, tags []string, afterProjectName string, limit int) ([]*Project, error)
 	FindProjectsByGitRemote(ctx context.Context, remote string) ([]*Project, error)
 	FindProjectsByGithubInstallationID(ctx context.Context, id int64) ([]*Project, error)
 	FindProject(ctx context.Context, id string) (*Project, error)
@@ -91,6 +96,10 @@ type DB interface {
 	InsertProject(ctx context.Context, opts *InsertProjectOptions) (*Project, error)
 	DeleteProject(ctx context.Context, id string) error
 	UpdateProject(ctx context.Context, id string, opts *UpdateProjectOptions) (*Project, error)
+	// UpdateProjectTags adds and removes tags on a project; see ApplyProjectTagChanges.
+	// It applies the changes to the tags it reads under a row lock, so concurrent updates don't overwrite each other's changes.
+	// Tags are not part of UpdateProjectOptions, so updates that write the other project fields from a stale copy never revert them.
+	UpdateProjectTags(ctx context.Context, id string, add, remove []string) (*Project, error)
 	CountProjectsForOrganization(ctx context.Context, orgID string) (int, error)
 	CountProjectsQuotaUsage(ctx context.Context, orgID string) (*ProjectsQuotaUsage, error)
 	FindProjectWhitelistedDomain(ctx context.Context, projectID, domain string) (*ProjectWhitelistedDomain, error)
@@ -229,6 +238,11 @@ type DB interface {
 	InsertAuthorizationCode(ctx context.Context, code, userID, clientID, redirectURI, codeChallenge, codeChallengeMethod string, expiration time.Time) (*AuthorizationCode, error)
 	DeleteAuthorizationCode(ctx context.Context, code string) error
 	DeleteExpiredAuthorizationCodes(ctx context.Context, retention time.Duration) error
+
+	FindAuthorizationRequest(ctx context.Context, id string) (*AuthorizationRequest, error)
+	InsertAuthorizationRequest(ctx context.Context, opts *InsertAuthorizationRequestOptions) (*AuthorizationRequest, error)
+	DeleteAuthorizationRequest(ctx context.Context, id string) error
+	DeleteExpiredAuthorizationRequests(ctx context.Context, retention time.Duration) error
 
 	InsertAuthClient(ctx context.Context, displayName, scope string, grantTypes, redirectURIs []string) (*AuthClient, error)
 	FindAuthClient(ctx context.Context, id string) (*AuthClient, error)
@@ -390,6 +404,37 @@ type DB interface {
 	UpsertConnectorOAuthToken(ctx context.Context, opts *UpsertConnectorOAuthTokenOptions) (*ConnectorOAuthToken, error)
 	DeleteConnectorOAuthToken(ctx context.Context, oauthClientID, userID string) error
 
+	FindSlackInstallation(ctx context.Context, id string) (*SlackInstallation, error)
+	FindSlackInstallationForOrg(ctx context.Context, orgID string) (*SlackInstallation, error)
+	FindSlackInstallationForTeam(ctx context.Context, teamID string) (*SlackInstallation, error)
+	// UpsertSlackInstallation creates an organization's installation, or replaces it when the app is installed again.
+	// It returns ErrNotUnique if the workspace is connected to another organization.
+	// Installing into a different workspace than before deletes the users' connections and threads of the previous workspace.
+	UpsertSlackInstallation(ctx context.Context, opts *UpsertSlackInstallationOptions) (*SlackInstallation, error)
+	UpdateSlackInstallationEnabled(ctx context.Context, id string, enabled bool) (*SlackInstallation, error)
+	// DeleteSlackInstallation deletes an installation with the users' connections and threads.
+	DeleteSlackInstallation(ctx context.Context, id string) error
+
+	FindSlackUserLink(ctx context.Context, installationID, slackUserID string) (*SlackUserLink, error)
+	CountSlackUserLinks(ctx context.Context, installationID string) (int, error)
+	// UpsertSlackUserLink connects a Slack user to a Rill user. Connecting to another Rill user clears the default project.
+	UpsertSlackUserLink(ctx context.Context, opts *UpsertSlackUserLinkOptions) (*SlackUserLink, error)
+	UpdateSlackUserLinkDefaultProject(ctx context.Context, installationID, slackUserID string, projectID *string) (*SlackUserLink, error)
+	DeleteSlackUserLink(ctx context.Context, installationID, slackUserID string) error
+
+	FindSlackChannel(ctx context.Context, installationID, channelID string) (*SlackChannel, error)
+	// UpsertSlackChannel connects a channel to a project, or changes the project it's connected to.
+	UpsertSlackChannel(ctx context.Context, opts *UpsertSlackChannelOptions) (*SlackChannel, error)
+	DeleteSlackChannel(ctx context.Context, installationID, channelID string) error
+
+	FindSlackThread(ctx context.Context, installationID, channelID, threadTS, userID string) (*SlackThread, error)
+	// AcquireSlackThread creates a thread for a user, or takes an existing one, and marks it busy until opts.BusyUntil.
+	// It returns ok=false without changes if another answer in the thread is still in progress.
+	// The project of an existing thread is kept.
+	AcquireSlackThread(ctx context.Context, opts *AcquireSlackThreadOptions) (thread *SlackThread, ok bool, err error)
+	// ReleaseSlackThread marks a thread as no longer busy and records its conversation ID if it's not empty.
+	ReleaseSlackThread(ctx context.Context, id, conversationID string) error
+
 	FindProjectVariables(ctx context.Context, projectID string, environment *string) ([]*ProjectVariable, error)
 	UpsertProjectVariable(ctx context.Context, projectID, environment string, vars map[string]string, userID string) ([]*ProjectVariable, error)
 	DeleteProjectVariables(ctx context.Context, projectID, environment string, vars []string) error
@@ -436,6 +481,7 @@ type Organization struct {
 	ThumbnailAssetID                    *string   `db:"thumbnail_asset_id"`
 	CustomDomain                        string    `db:"custom_domain"`
 	DefaultProjectRoleID                *string   `db:"default_project_role_id"`
+	DisableProjectDomainAccess          bool      `db:"disable_project_domain_access"`
 	DefaultProvisioner                  string    `db:"default_provisioner"`
 	CreatedOn                           time.Time `db:"created_on"`
 	UpdatedOn                           time.Time `db:"updated_on"`
@@ -479,7 +525,9 @@ type InsertOrganizationOptions struct {
 	CreatedByUserID                     *string
 }
 
-// UpdateOrganizationOptions defines options for updating an existing org
+// UpdateOrganizationOptions defines options for updating an existing org.
+// Unlike the other fields, DisableProjectDomainAccess is left unchanged when nil,
+// so a caller working from an earlier read of the org can't undo a concurrent change to it.
 type UpdateOrganizationOptions struct {
 	Name                                string `validate:"min=2,max=40,slug"`
 	DisplayName                         string
@@ -490,6 +538,7 @@ type UpdateOrganizationOptions struct {
 	ThumbnailAssetID                    *string
 	CustomDomain                        string `validate:"omitempty,fqdn"`
 	DefaultProjectRoleID                *string
+	DisableProjectDomainAccess          *bool
 	DefaultProvisioner                  string
 	QuotaProjects                       int
 	QuotaDeployments                    int
@@ -516,6 +565,9 @@ type Project struct {
 	Name string
 	// Description is a human-readable description of the project.
 	Description string
+	// Tags are user-defined labels for organizing projects, such as "prod" or "sandbox".
+	// They are normalized (see NormalizeProjectTags) and, unlike Annotations, do not propagate to deployments.
+	Tags []string `db:"tags"`
 	// Public indicates if the project is publicly accessible to anyone with the link.
 	Public bool
 	// CreatedByUserID is the ID of the user that created this project (if any).
@@ -582,6 +634,7 @@ type InsertProjectOptions struct {
 	OrganizationID       string `validate:"required"`
 	Name                 string `validate:"min=1,max=40,slug"`
 	Description          string
+	Tags                 []string
 	Public               bool
 	CreatedByUserID      *string
 	DirectoryName        string
@@ -824,6 +877,7 @@ type UserAuthToken struct {
 	AuthClientDisplayName *string    `db:"auth_client_display_name"`
 	RepresentingUserID    *string    `db:"representing_user_id"`
 	Refresh               bool       `db:"refresh"`
+	Nonce                 bool       `db:"nonce"`
 	CreatedOn             time.Time  `db:"created_on"`
 	ExpiresOn             *time.Time `db:"expires_on"`
 	UsedOn                time.Time  `db:"used_on"`
@@ -838,6 +892,7 @@ type InsertUserAuthTokenOptions struct {
 	AuthClientID       *string
 	RepresentingUserID *string
 	Refresh            bool // indicates if its refresh token
+	Nonce              bool // indicates if its a login nonce token, which can only be exchanged for a browser session
 	ExpiresOn          *time.Time
 }
 
@@ -1032,6 +1087,30 @@ type AuthorizationCode struct {
 	Expiration          time.Time `db:"expires_on"`
 	CreatedOn           time.Time `db:"created_on"`
 	UpdatedOn           time.Time `db:"updated_on"`
+}
+
+// AuthorizationRequest is an OAuth2 authorization request that waits for the user to approve the client before an AuthorizationCode is issued.
+type AuthorizationRequest struct {
+	ID                  string    `db:"id"`
+	UserID              string    `db:"user_id"`
+	ClientID            string    `db:"client_id"`
+	RedirectURI         string    `db:"redirect_uri"`
+	CodeChallenge       string    `db:"code_challenge"`
+	CodeChallengeMethod string    `db:"code_challenge_method"`
+	State               string    `db:"state"`
+	ExpiresOn           time.Time `db:"expires_on"`
+	CreatedOn           time.Time `db:"created_on"`
+}
+
+// InsertAuthorizationRequestOptions defines options for inserting a new AuthorizationRequest.
+type InsertAuthorizationRequestOptions struct {
+	UserID              string
+	ClientID            string
+	RedirectURI         string
+	CodeChallenge       string
+	CodeChallengeMethod string
+	State               string
+	ExpiresOn           time.Time
 }
 
 // Constants for known role names (created in migrations).
@@ -1414,6 +1493,101 @@ type UpsertConnectorOAuthTokenOptions struct {
 	OAuthClientID string `validate:"required"`
 	UserID        string `validate:"required"`
 	Token         []byte `validate:"required"`
+}
+
+// SlackInstallation is the Rill app for Slack installed in a Slack workspace (a Slack "team") for an organization.
+// BotToken is decrypted when read.
+type SlackInstallation struct {
+	ID                      string    `db:"id"`
+	OrgID                   string    `db:"org_id"`
+	TeamID                  string    `db:"team_id"`
+	TeamName                string    `db:"team_name"`
+	TeamURL                 string    `db:"team_url"`
+	AppID                   string    `db:"app_id"`
+	BotUserID               string    `db:"bot_user_id"`
+	BotToken                string    `db:"bot_token"`
+	BotTokenEncryptionKeyID string    `db:"bot_token_encryption_key_id"`
+	Scopes                  []string  `db:"scopes"`
+	InstalledByUserID       *string   `db:"installed_by_user_id"`
+	Enabled                 bool      `db:"enabled"`
+	CreatedOn               time.Time `db:"created_on"`
+	UpdatedOn               time.Time `db:"updated_on"`
+}
+
+// UpsertSlackInstallationOptions defines options for creating or replacing a SlackInstallation.
+type UpsertSlackInstallationOptions struct {
+	OrgID             string `validate:"required"`
+	TeamID            string `validate:"required"`
+	TeamName          string
+	TeamURL           string
+	AppID             string `validate:"required"`
+	BotUserID         string `validate:"required"`
+	BotToken          string `validate:"required"`
+	Scopes            []string
+	InstalledByUserID *string
+}
+
+// SlackUserLink connects a Slack user in a workspace to the Rill user that answers to them run as.
+type SlackUserLink struct {
+	InstallationID   string    `db:"installation_id"`
+	SlackUserID      string    `db:"slack_user_id"`
+	UserID           string    `db:"user_id"`
+	DefaultProjectID *string   `db:"default_project_id"`
+	CreatedOn        time.Time `db:"created_on"`
+	UpdatedOn        time.Time `db:"updated_on"`
+}
+
+// UpsertSlackUserLinkOptions defines options for connecting a Slack user to a Rill user.
+type UpsertSlackUserLinkOptions struct {
+	InstallationID string `validate:"required"`
+	SlackUserID    string `validate:"required"`
+	UserID         string `validate:"required"`
+}
+
+// SlackChannel is a Slack channel connected to a project: the app answers mentions in the channel from the project.
+type SlackChannel struct {
+	InstallationID string `db:"installation_id"`
+	ChannelID      string `db:"channel_id"`
+	ProjectID      string `db:"project_id"`
+	// Explore is an optional explore dashboard that answers in the channel are limited to.
+	Explore           string    `db:"explore"`
+	ConnectedByUserID *string   `db:"connected_by_user_id"`
+	CreatedOn         time.Time `db:"created_on"`
+	UpdatedOn         time.Time `db:"updated_on"`
+}
+
+// UpsertSlackChannelOptions defines options for connecting a Slack channel to a project.
+type UpsertSlackChannelOptions struct {
+	InstallationID    string `validate:"required"`
+	ChannelID         string `validate:"required"`
+	ProjectID         string `validate:"required"`
+	Explore           string
+	ConnectedByUserID *string
+}
+
+// SlackThread is a Slack thread answered for a Rill user, and the Rill conversation that continues in it.
+type SlackThread struct {
+	ID             string     `db:"id"`
+	InstallationID string     `db:"installation_id"`
+	ChannelID      string     `db:"channel_id"`
+	ThreadTS       string     `db:"thread_ts"`
+	UserID         string     `db:"user_id"`
+	ProjectID      string     `db:"project_id"`
+	ConversationID string     `db:"conversation_id"`
+	BusyUntil      *time.Time `db:"busy_until"`
+	CreatedOn      time.Time  `db:"created_on"`
+	UpdatedOn      time.Time  `db:"updated_on"`
+}
+
+// AcquireSlackThreadOptions defines options for AcquireSlackThread.
+type AcquireSlackThreadOptions struct {
+	InstallationID string `validate:"required"`
+	ChannelID      string `validate:"required"`
+	ThreadTS       string `validate:"required"`
+	UserID         string `validate:"required"`
+	// ProjectID is the project to answer from if the thread is new.
+	ProjectID string    `validate:"required"`
+	BusyUntil time.Time `validate:"required"`
 }
 
 // ProjectVariable represents a key-value variable for a project, possible for a specific environment (e.g. production or development).

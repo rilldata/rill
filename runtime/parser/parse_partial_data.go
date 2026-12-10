@@ -2,7 +2,10 @@ package parser
 
 import (
 	"fmt"
+	"slices"
+	"strings"
 
+	"github.com/rilldata/rill/runtime/drivers"
 	"golang.org/x/exp/maps"
 	"google.golang.org/protobuf/types/known/structpb"
 	"gopkg.in/yaml.v3"
@@ -157,4 +160,28 @@ func (p *Parser) parseDataYAML(paths []string, raw *DataYAML, contextualConnecto
 	}
 
 	return resolver, resolverPropsPB, refs, nil
+}
+
+// checkAdminManagedResolver checks the resolver of an alert or report stored by the admin service, which creates them from the dialogs, the API or the AI.
+// The admin service presents those files under drivers.VirtualFilesDir, so the check keys on the file paths rather than on annotations,
+// which project code can also set (for example, admin_owner_user_id selects who a committed report runs as).
+// Their authors may not have access to the project's code or to all of its data,
+// so they can only use a metrics query (the "legacy_metrics" resolver) or the "ai" resolver, which read data through metrics views and their security policies.
+// Reports can also have no resolver, when they render a dashboard.
+// Alerts on resource errors use the "resource_status" resolver, which reads no data; the admin service only lets project admins create them.
+// The admin service checks this too; checking it here keeps a bug there, or a file it stored before it checked, from running other resolvers.
+// Alerts and reports declared in the project's code can use any resolver.
+func checkAdminManagedResolver(paths []string, resolver string) error {
+	managed := slices.ContainsFunc(paths, func(p string) bool {
+		return strings.HasPrefix(p, "/"+drivers.VirtualFilesDir+"/")
+	})
+	if !managed {
+		return nil
+	}
+	switch resolver {
+	case "", "legacy_metrics", "ai", "resource_status":
+		return nil
+	default:
+		return fmt.Errorf(`alerts and reports created in Rill Cloud can only use "query" or the "ai" resolver, not %q`, resolver)
+	}
 }

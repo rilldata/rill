@@ -7,6 +7,7 @@ import (
 	adminv1 "github.com/rilldata/rill/proto/gen/rill/admin/v1"
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 	"github.com/rilldata/rill/runtime"
+	"github.com/rilldata/rill/runtime/parser"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/structpb"
 	"gopkg.in/yaml.v3"
@@ -130,6 +131,19 @@ func TestYAMLForManagedAlertEmbed(t *testing.T) {
 	require.Equal(t, []string{"other@example.com", "embed@example.com"}, res.Notify.Email.Recipients)
 	require.Equal(t, []string{"other@example.com"}, opts.EmailRecipients)
 
+	// The creator's email alone is enough to send the alert
+	opts = newOpts()
+	opts.EmailRecipients = nil
+	data, err = s.yamlForManagedAlert(opts, "", "ext_abc", "embed@example.com", nil)
+	require.NoError(t, err)
+	res = alertYAML{}
+	require.NoError(t, yaml.Unmarshal(data, &res))
+	require.Equal(t, []string{"embed@example.com"}, res.Notify.Email.Recipients)
+
+	// An alert without any recipient is rejected
+	_, err = s.yamlForManagedAlert(opts, "", "ext_abc", "", nil)
+	require.ErrorContains(t, err, "at least one email recipient")
+
 	// The resources of the embed are saved
 	resources := []database.ResourceName{{Type: runtime.ResourceKindExplore, Name: "e1"}}
 	data, err = s.yamlForManagedAlert(newOpts(), "", "ext_abc", "", resources)
@@ -166,8 +180,8 @@ func TestYAMLForManagedAlertEmbed(t *testing.T) {
 	opts = newOpts()
 	opts.QueryName = ""
 	opts.QueryArgsJson = ""
-	opts.Resolver = "sql"
-	opts.ResolverProperties, _ = structpb.NewStruct(map[string]any{"sql": "SELECT * FROM secrets"})
+	opts.Resolver = "ai"
+	opts.ResolverProperties, _ = structpb.NewStruct(map[string]any{"prompt": "Revenue dropped"})
 	_, err = s.yamlForManagedAlert(opts, "", "ext_abc", "", nil)
 	require.ErrorContains(t, err, "must use a query")
 
@@ -234,7 +248,7 @@ func TestYAMLForAlertExportAttach(t *testing.T) {
 		_, err = yamlForAlert(&adminv1.AlertOptions{
 			DisplayName:     "Alert",
 			MetricsViewName: "mv1",
-			Resolver:        "metrics_sql",
+			Resolver:        "ai",
 			ExportAttach:    true,
 			ExportFormat:    runtimev1.ExportFormat_EXPORT_FORMAT_CSV,
 		})
@@ -276,4 +290,35 @@ func TestYAMLForAlertNotifyRowsLimit(t *testing.T) {
 		require.NotContains(t, string(data), "rows_limit")
 		opts.NotifyRowsLimit = 10
 	}
+}
+
+// TestYAMLForManagedAIAlertNotifiesOnError checks that AI alerts notify on errors,
+// since a check fails when the analysis can't determine whether the condition holds.
+func TestYAMLForManagedAIAlertNotifiesOnError(t *testing.T) {
+	s := &Server{}
+	props, err := structpb.NewStruct(map[string]any{"prompt": "Revenue dropped", "explore": "e1"})
+	require.NoError(t, err)
+	opts := &adminv1.AlertOptions{
+		DisplayName:        "Alert",
+		MetricsViewName:    "mv1",
+		RefreshCron:        "0 9 * * *",
+		Resolver:           "ai",
+		ResolverProperties: props,
+		EmailRecipients:    []string{"user_1@example.com"},
+	}
+	parse := func() *parser.AlertYAML {
+		data, err := s.yamlForManagedAlert(opts, "owner", "", "", nil)
+		require.NoError(t, err)
+		res := &parser.AlertYAML{}
+		require.NoError(t, yaml.Unmarshal(data, res))
+		return res
+	}
+	onError := parse().OnError
+	require.NotNil(t, onError)
+	require.True(t, *onError)
+
+	// Other alerts keep the parser's default, which doesn't notify on errors
+	opts.Resolver, opts.ResolverProperties = "", nil
+	opts.QueryName, opts.QueryArgsJson = "MetricsViewAggregation", `{"metrics_view":"mv1"}`
+	require.Nil(t, parse().OnError)
 }

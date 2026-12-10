@@ -49,6 +49,8 @@ export function getFieldsForExplore(
         label: getMeasureDisplayName(measure),
         type: "measure",
       };
+      // Measures in the rows put the measures on rows of the pivot.
+      allowedRows.push(measure.name!);
       allowedColumns.push(measure.name!);
     });
 

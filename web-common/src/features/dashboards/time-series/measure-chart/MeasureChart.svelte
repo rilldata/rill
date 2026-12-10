@@ -7,26 +7,23 @@
   import type { EphemeralMeasureDef } from "@rilldata/web-common/features/dashboards/ephemeral-measures/types";
   import InlineErrorIndicator from "@rilldata/web-common/features/dashboards/errors/InlineErrorIndicator.svelte";
   import TDDMeasureChart from "@rilldata/web-common/features/dashboards/time-dimension-details/charts/TDDChart.svelte";
-  import { TDDChart } from "@rilldata/web-common/features/dashboards/time-dimension-details/types";
+  import type { TDDChart } from "@rilldata/web-common/features/dashboards/time-dimension-details/types";
   import Spinner from "@rilldata/web-common/features/entity-management/Spinner.svelte";
   import { EntityStatus } from "@rilldata/web-common/features/entity-management/types";
   import {
     floorToGrain,
+    MinSupportedGrain,
     plusGrain,
   } from "@rilldata/web-common/lib/time/new-grains";
   import type { MetricsViewSpecMeasure } from "@rilldata/web-common/runtime-client";
-  import {
-    createQueryServiceMetricsViewTimeSeries,
-    V1TimeGrain,
-    type V1Expression,
-  } from "@rilldata/web-common/runtime-client";
+  import { createQueryServiceMetricsViewTimeSeries } from "@rilldata/web-common/runtime-client";
   import { useRuntimeClient } from "@rilldata/web-common/runtime-client/v2";
   import { keepPreviousData } from "@tanstack/svelte-query";
   import { DateTime, Interval } from "luxon";
   import { onDestroy, onMount } from "svelte";
   import { createAnnotationsQuery } from "../annotations-selectors";
   import { adjustTimeInterval, localToTimeZoneOffset } from "../utils";
-  import { resolveEffectiveChartType, usesVegaRenderer } from "./chart-series";
+  import { usesVegaRenderer } from "./chart-series";
   import { chartBrushStore, chartHoverStore, hoverIndex } from "./hover-index";
   import { createVisibilityObserver } from "./interactions";
   import MeasureChartBody from "./MeasureChartBody.svelte";
@@ -38,50 +35,94 @@
   } from "./use-dimension-data";
   import { transformTimeSeriesData } from "./use-measure-time-series";
   import { dateToIndex } from "./utils";
+  import type { ExpressionFilterManager } from "@rilldata/web-common/features/dashboards/filters/ExpressionFilterManager.svelte.ts";
+  import type { TimeFilterManager } from "@rilldata/web-common/features/dashboards/time-controls/TimeFilterManager.svelte.ts";
 
   const VISIBILITY_ROOT_MARGIN = "120px";
 
-  export let measure: MetricsViewSpecMeasure;
-  export let ephemeralMeasures: EphemeralMeasureDef[] | undefined = undefined;
-  // Request the measure with `exact: true` (see `requestExactNames`).
-  export let exact = false;
-  export let metricsViewName: string;
-  export let where: V1Expression | undefined = undefined;
-  export let timeDimension: string | undefined = undefined;
-  export let interval: Interval<true> | undefined = undefined;
-  export let comparisonInterval: Interval<true> | undefined = undefined;
-  export let timeGranularity: V1TimeGrain | undefined = undefined;
-  export let timeZone: string = "UTC";
-  export let comparisonDimension: string | undefined = undefined;
-  export let dimensionValues: (string | null)[] = [];
-  export let dimensionWhere: V1Expression | undefined = undefined;
-  export let annotationsEnabled: boolean = false;
-  export let showComparison: boolean = false;
-  export let showTimeDimensionDetail: boolean = false;
-  export let ready: boolean = true;
-  export let chartScrubInterval: Interval<true> | undefined = undefined;
-  export let canPanLeft: boolean = false;
-  export let canPanRight: boolean = false;
-  export let tddChartType: TDDChart = TDDChart.DEFAULT;
-  export let onScrub:
-    | ((range: {
-        start: DateTime;
-        end: DateTime;
-        isScrubbing: boolean;
-      }) => void)
-    | undefined = undefined;
-  export let onScrubClear: (() => void) | undefined = undefined;
-  export let onPanLeft: (() => void) | undefined = undefined;
-  export let onPanRight: (() => void) | undefined = undefined;
-  export let scrubController: ScrubController | undefined = undefined;
-  export let connectNulls: boolean = true;
-  export let dynamicYAxis: boolean = false;
-  // Chart height when expanded in the Time Dimension Detail view. Driven by the
-  // resizable divider between the timeseries and the detail table.
-  export let tddChartHeight: number = 245;
+  let {
+    measure,
+    ephemeralMeasures = undefined,
+    exact = false,
+    metricsViewName,
+    expressionFilterManager,
+    timeFilterManager,
+    comparisonDimension = undefined,
+    dimensionValues = [],
+    annotationsEnabled = false,
+    timeDimension,
+    showTimeDimensionDetail = false,
+    tddChartType,
+    scrubController = undefined,
+    connectNulls = true,
+    dynamicYAxis = false,
+    tddChartHeight = 245,
+  }: {
+    measure: MetricsViewSpecMeasure;
+    ephemeralMeasures: EphemeralMeasureDef[] | undefined;
+    exact?: boolean;
+    metricsViewName: string;
+    expressionFilterManager: ExpressionFilterManager;
+    timeFilterManager: TimeFilterManager;
+    comparisonDimension?: string | undefined;
+    dimensionValues?: (string | null)[];
+    annotationsEnabled?: boolean;
+    timeDimension: string;
+    showTimeDimensionDetail?: boolean;
+    // The explore resolves adaptive stacking for all of its charts at once (see `resolveEffectiveChartType`).
+    tddChartType: TDDChart;
+    scrubController?: ScrubController | undefined;
+    connectNulls?: boolean;
+    dynamicYAxis?: boolean;
+    tddChartHeight?: number;
+  } = $props();
 
   const client = useRuntimeClient();
   const { visible, observe } = createVisibilityObserver(VISIBILITY_ROOT_MARGIN);
+
+  let {
+    interval,
+    timeGrain,
+    timeZone,
+
+    showComparison,
+    comparisonInterval,
+
+    scrubInterval,
+    canPanLeft,
+    canPanRight,
+
+    intervalError,
+    ready,
+  } = $derived(timeFilterManager);
+  let timeGranularity = $derived(timeGrain ?? MinSupportedGrain);
+
+  // The chart always fetches the full range, not the scrubbed one that `timeStart`/`timeEnd` follow.
+  // UTC, since protobuf timestamps do not parse zone offsets.
+  let timeStart = $derived(interval?.start.toUTC().toISO() ?? undefined);
+  let timeEnd = $derived(interval?.end.toUTC().toISO() ?? undefined);
+  let comparisonTimeStart = $derived(
+    comparisonInterval?.start.toUTC().toISO() ?? undefined,
+  );
+  let comparisonTimeEnd = $derived(
+    comparisonInterval?.end.toUTC().toISO() ?? undefined,
+  );
+
+  let chartScrubInterval = $derived.by(() => {
+    if (!scrubInterval) return undefined;
+    const [start, end] =
+      scrubInterval.start <= scrubInterval.end
+        ? [scrubInterval.start, scrubInterval.end]
+        : [scrubInterval.end, scrubInterval.start];
+    return Interval.fromDateTimes(start, end) as Interval<true>;
+  });
+
+  let where = $derived(
+    expressionFilterManager.exprByMetricsView[metricsViewName],
+  );
+  let dimensionWhere = $derived(
+    expressionFilterManager.topLevelJoiner.dimensionOnlyExpr[metricsViewName],
+  );
 
   let container: HTMLDivElement;
   let unobserve: (() => void) | undefined;
@@ -94,27 +135,28 @@
     unobserve?.();
   });
 
-  $: measureName = measure.name ?? "";
-  $: ({ measureNames: tsMeasureNames, ephemeralMeasures: tsEphemeralMeasures } =
-    splitTimeSeriesMeasures([measureName], ephemeralMeasures));
-  $: exactNames = exact ? new Set([measureName]) : undefined;
-  $: tsExactMeasureNames = exactTimeSeriesMeasureNames(
-    tsMeasureNames,
-    exactNames,
+  let measureName = $derived(measure.name ?? "");
+  let { measureNames: tsMeasureNames, ephemeralMeasures: tsEphemeralMeasures } =
+    $derived(splitTimeSeriesMeasures([measureName], ephemeralMeasures));
+  let exactNames = $derived(exact ? new Set([measureName]) : undefined);
+  let tsExactMeasureNames = $derived(
+    exactTimeSeriesMeasureNames(tsMeasureNames, exactNames),
   );
-  $: tsRequestEphemeralMeasures =
-    tsEphemeralMeasures && applyExactMeasures(tsEphemeralMeasures, exactNames);
-  $: height = showTimeDimensionDetail ? tddChartHeight : 145;
+  let tsRequestEphemeralMeasures = $derived(
+    tsEphemeralMeasures && applyExactMeasures(tsEphemeralMeasures, exactNames),
+  );
+  let height = $derived(showTimeDimensionDetail ? tddChartHeight : 145);
 
-  $: effectiveChartType = resolveEffectiveChartType(
-    tddChartType,
-    hasDimensionComparison,
+  // Dimension comparison data
+  let hasDimensionComparison = $derived(
+    !!comparisonDimension && dimensionValues.length > 0 && !!timeDimension,
   );
-  $: usesVegaChart = usesVegaRenderer(effectiveChartType);
+
+  let usesVegaChart = $derived(usesVegaRenderer(tddChartType));
 
   // Seed the shared brush store from the persisted scrub interval so TDD Vega
   // charts can render the brush on mount, chart-type switch, or page refresh.
-  $: {
+  $effect(() => {
     const brushStoreEmpty = $chartBrushStore.startMs === undefined;
     if (
       usesVegaChart &&
@@ -131,69 +173,67 @@
         .toMillis();
       chartBrushStore.set({ startMs: vegaStartMs, endMs: vegaEndMs });
     }
-  }
-
-  // Extract ISO strings for API calls (must be UTC for protobuf Timestamp parsing)
-  $: timeStart = interval?.start?.toUTC().toISO() ?? undefined;
-  $: timeEnd = interval?.end?.toUTC().toISO() ?? undefined;
-  $: comparisonTimeStart =
-    comparisonInterval?.start?.toUTC().toISO() ?? undefined;
-  $: comparisonTimeEnd = comparisonInterval?.end?.toUTC().toISO() ?? undefined;
+  });
 
   // Time series queries
-  $: timeSeriesQuery = createQueryServiceMetricsViewTimeSeries(
-    client,
-    {
-      metricsViewName,
-      measureNames: tsMeasureNames,
-      ephemeralMeasures: tsRequestEphemeralMeasures,
-      exactMeasureNames: tsExactMeasureNames,
-      where,
-      timeDimension,
-      timeStart,
-      timeEnd,
-      timeGranularity,
-      timeZone,
-    },
-    {
-      query: {
-        enabled: $visible && ready && !!timeStart,
-        placeholderData: keepPreviousData,
-        refetchOnMount: false,
+  let timeSeriesQuery = $derived(
+    createQueryServiceMetricsViewTimeSeries(
+      client,
+      {
+        metricsViewName,
+        measureNames: tsMeasureNames,
+        ephemeralMeasures: tsRequestEphemeralMeasures,
+        exactMeasureNames: tsExactMeasureNames,
+        where,
+        timeDimension,
+        timeStart,
+        timeEnd,
+        timeGranularity,
+        timeZone,
       },
-    },
+      {
+        query: {
+          enabled: $visible && ready && !!timeStart,
+          placeholderData: keepPreviousData,
+          refetchOnMount: false,
+        },
+      },
+    ),
   );
 
-  $: comparisonTimeSeriesQuery = createQueryServiceMetricsViewTimeSeries(
-    client,
-    {
-      metricsViewName,
-      measureNames: tsMeasureNames,
-      ephemeralMeasures: tsRequestEphemeralMeasures,
-      exactMeasureNames: tsExactMeasureNames,
-      where,
-      timeDimension,
-      timeStart: comparisonTimeStart,
-      timeEnd: comparisonTimeEnd,
-      timeGranularity,
-      timeZone,
-    },
-    {
-      query: {
-        enabled: $visible && ready && showComparison && !!comparisonTimeStart,
-        placeholderData: keepPreviousData,
-        refetchOnMount: false,
+  let comparisonTimeSeriesQuery = $derived(
+    createQueryServiceMetricsViewTimeSeries(
+      client,
+      {
+        metricsViewName,
+        measureNames: tsMeasureNames,
+        ephemeralMeasures: tsRequestEphemeralMeasures,
+        exactMeasureNames: tsExactMeasureNames,
+        where,
+        timeDimension,
+        timeStart: comparisonTimeStart,
+        timeEnd: comparisonTimeEnd,
+        timeGranularity,
+        timeZone,
       },
-    },
+      {
+        query: {
+          enabled: $visible && ready && showComparison && !!comparisonTimeStart,
+          placeholderData: keepPreviousData,
+          refetchOnMount: false,
+        },
+      },
+    ),
   );
 
   // Transform query results
-  $: comparisonData =
+  let comparisonData = $derived(
     showComparison && !$comparisonTimeSeriesQuery.isFetching
       ? $comparisonTimeSeriesQuery.data?.data
-      : undefined;
+      : undefined,
+  );
 
-  $: data =
+  let data = $derived(
     $timeSeriesQuery.isFetching || !$timeSeriesQuery.data?.data
       ? ([] as TimeSeriesPoint[])
       : transformTimeSeriesData(
@@ -201,35 +241,37 @@
           comparisonData,
           measureName,
           timeZone,
-        );
+        ),
+  );
 
-  $: isError = $timeSeriesQuery.isError;
-  $: error = $timeSeriesQuery.error?.message;
+  // Without an interval to fall back to, the queries above stay disabled,
+  // so the range error is the only one to show.
+  let rangeError = $derived(interval ? undefined : intervalError);
+  let isError = $derived(!!rangeError || $timeSeriesQuery.isError);
+  let error = $derived(rangeError ?? $timeSeriesQuery.error?.message);
 
-  // Dimension comparison data
-  $: hasDimensionComparison =
-    !!comparisonDimension && dimensionValues.length > 0 && !!timeDimension;
+  let dimAggQuery = $derived(
+    hasDimensionComparison
+      ? createDimensionAggregationQuery(
+          client,
+          metricsViewName,
+          measureName,
+          ephemeralMeasures,
+          comparisonDimension!,
+          dimensionValues,
+          dimensionWhere,
+          timeDimension,
+          timeStart,
+          timeEnd,
+          timeGranularity,
+          timeZone,
+          $visible && ready && !!timeStart,
+          exact,
+        )
+      : undefined,
+  );
 
-  $: dimAggQuery = hasDimensionComparison
-    ? createDimensionAggregationQuery(
-        client,
-        metricsViewName,
-        measureName,
-        ephemeralMeasures,
-        comparisonDimension!,
-        dimensionValues,
-        dimensionWhere,
-        timeDimension!,
-        timeStart,
-        timeEnd,
-        timeGranularity!,
-        timeZone,
-        $visible && ready && !!timeStart,
-        exact,
-      )
-    : undefined;
-
-  $: dimCompAggQuery =
+  let dimCompAggQuery = $derived(
     hasDimensionComparison && showComparison && !!comparisonTimeStart
       ? createDimensionAggregationQuery(
           client,
@@ -239,21 +281,23 @@
           comparisonDimension!,
           dimensionValues,
           dimensionWhere,
-          timeDimension!,
+          timeDimension,
           comparisonTimeStart,
           comparisonTimeEnd,
-          timeGranularity!,
+          timeGranularity,
           timeZone,
           $visible && ready && !!comparisonTimeStart,
           exact,
         )
-      : undefined;
+      : undefined,
+  );
 
-  $: dimIsFetching =
+  let dimIsFetching = $derived(
     (dimAggQuery ? $dimAggQuery?.isFetching : false) ||
-    (dimCompAggQuery ? $dimCompAggQuery?.isFetching : false);
+      (dimCompAggQuery ? $dimCompAggQuery?.isFetching : false),
+  );
 
-  $: dimensionData =
+  let dimensionData = $derived(
     hasDimensionComparison && timeDimension && timeGranularity
       ? buildDimensionSeriesData(
           measureName,
@@ -268,24 +312,28 @@
           dimCompAggQuery ? $dimCompAggQuery?.data?.data : undefined,
           !!dimIsFetching,
         )
-      : [];
+      : [],
+  );
 
-  $: isFetching =
+  let isFetching = $derived(
     $timeSeriesQuery.isFetching ||
-    (showComparison && $comparisonTimeSeriesQuery.isFetching) ||
-    !!dimIsFetching;
+      (showComparison && $comparisonTimeSeriesQuery.isFetching) ||
+      !!dimIsFetching,
+  );
 
   // Annotations query
-  $: annotationsQuery = createAnnotationsQuery(
-    client,
-    metricsViewName,
-    measureName,
-    timeDimension,
-    timeStart,
-    timeEnd,
-    timeGranularity,
-    timeZone,
-    annotationsEnabled && !!timeStart && !!timeEnd && !!timeGranularity,
+  let annotationsQuery = $derived(
+    createAnnotationsQuery(
+      client,
+      metricsViewName,
+      measureName,
+      timeDimension,
+      timeStart,
+      timeEnd,
+      timeGranularity,
+      timeZone,
+      annotationsEnabled && !!timeStart && !!timeEnd && !!timeGranularity,
+    ),
   );
 
   // TDD handlers
@@ -333,7 +381,7 @@
     // Guard: if brush was within a single grain, snapping can invert the range
     if (+endDt <= +startDt) return;
 
-    onScrub?.({
+    timeFilterManager.onScrubRange({
       start: startDt,
       end: endDt,
       isScrubbing: false,
@@ -342,7 +390,7 @@
 
   function handleTddBrushClear() {
     chartBrushStore.set({ startMs: undefined, endMs: undefined });
-    onScrubClear?.();
+    timeFilterManager.resetScrubRange();
   }
 </script>
 
@@ -358,7 +406,7 @@
   {:else if usesVegaChart && data.length > 0}
     <div class="w-full" style:height="{height}px">
       <TDDMeasureChart
-        chartType={effectiveChartType}
+        chartType={tddChartType}
         {metricsViewName}
         {measure}
         {ephemeralMeasures}
@@ -395,10 +443,10 @@
       {chartScrubInterval}
       {canPanLeft}
       {canPanRight}
-      {onPanLeft}
-      {onPanRight}
-      {onScrub}
-      {onScrubClear}
+      onPanLeft={() => timeFilterManager.onPan("left")}
+      onPanRight={() => timeFilterManager.onPan("right")}
+      onScrub={(range) => timeFilterManager.onScrubRange(range)}
+      onScrubClear={() => timeFilterManager.resetScrubRange()}
       {scrubController}
       {metricsViewName}
       {connectNulls}

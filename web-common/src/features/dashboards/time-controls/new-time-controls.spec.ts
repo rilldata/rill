@@ -1,6 +1,8 @@
 import { Duration } from "luxon";
-import { describe, expect, it } from "vitest";
-import { bucketYamlRanges } from "./new-time-controls";
+import { describe, expect, it, vi } from "vitest";
+import { render, screen, fireEvent } from "@testing-library/svelte";
+import { bucketYamlRanges, optionForRange } from "./new-time-controls";
+import TimeRangeOptionGroup from "./super-pill/new-time-dropdown/TimeRangeOptionGroup.svelte";
 
 describe("bucketYamlRanges with maxQueryTimeRange", () => {
   const yaml = [
@@ -42,5 +44,29 @@ describe("bucketYamlRanges with maxQueryTimeRange", () => {
     const buckets = bucketYamlRanges(yaml, undefined, false, cap);
     expect(buckets.allTime).toBe(true);
     expect(buckets.latest.length).toBe(3);
+  });
+});
+
+describe("picking from a control's options", () => {
+  const options = ["7D tz Asia/Kathmandu", "30D"];
+
+  it("sends a range with its zone, and finds the option it came from", async () => {
+    const onClick = vi.fn();
+    const { latest } = bucketYamlRanges(
+      options.map((range) => ({ range })),
+      undefined,
+      true,
+    );
+    render(TimeRangeOptionGroup, {
+      options: latest,
+      timeString: undefined,
+      exact: true,
+      onClick,
+    });
+    await fireEvent.click(screen.getByRole("menuitem", { name: /7 days/i }));
+    const [range] = onClick.mock.lastCall as [string];
+    expect(range).toContain("tz Asia/Kathmandu");
+    expect(optionForRange(options, range)).toBe("7D tz Asia/Kathmandu");
+    expect(optionForRange(options, "30D")).toBe("30D");
   });
 });

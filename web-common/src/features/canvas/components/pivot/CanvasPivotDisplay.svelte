@@ -3,11 +3,19 @@
     conditionalFormatSpecToMeasureFormatting,
     type PivotCanvasComponent,
   } from "@rilldata/web-common/features/canvas/components/pivot";
+  import {
+    PIVOT_TIME_COLUMN_ORDERS,
+    type PivotTimeColumnOrder,
+  } from "@rilldata/web-common/features/dashboards/pivot/types";
   import ComponentHeader from "../../ComponentHeader.svelte";
   import CanvasPivotRenderer from "./CanvasPivotRenderer.svelte";
   import { fieldNames, sortingFromSpec } from "./field-config";
   import { validateTableSchema } from "./selector";
-  import { normalizeRowLimit, tableFieldMapper } from "./util";
+  import {
+    normalizeRowLimit,
+    pivotChipsFromSpec,
+    tableFieldMapper,
+  } from "./util";
 
   export let component: PivotCanvasComponent;
   // Set by the canvas editor; the view and embed surfaces leave it false.
@@ -17,7 +25,7 @@
     parent: {
       metricsView: { getMetricsViewFromName },
     },
-    specStore,
+    viewSpecStore: specStore,
     config,
     pivotState,
     pivotDataStore,
@@ -89,10 +97,18 @@
       "col_dimensions" in tableSpec
         ? fieldNames(tableSpec.col_dimensions)
         : null,
+    measuresOn:
+      "measures_on" in tableSpec ? (tableSpec.measures_on ?? null) : null,
     adhocMeasures: tableSpec.adhoc_measures ?? null,
     hideTotalsCol: tableSpec.hide_totals_col ?? null,
     hideTotalsRow: tableSpec.hide_totals_row ?? null,
     totalsRowPosition: tableSpec.totals_row_position ?? null,
+    // Reversing the time columns moves every column, and a viewer's sort on
+    // one column value and the active cell refer to columns by position.
+    timeColumnOrder:
+      "time_column_order" in tableSpec
+        ? (tableSpec.time_column_order ?? null)
+        : null,
     rowLimit: "row_limit" in tableSpec ? (tableSpec.row_limit ?? null) : null,
     sortBy: tableSpec.sort_by ?? null,
     sortDir: tableSpec.sort_dir ?? null,
@@ -152,21 +168,15 @@
         activeCell: null,
         columnPage: 1,
         rowPage: 1,
-        columns: [
-          ...tableFieldMapper(fieldNames(spec.col_dimensions), metricsViewSpec),
-          ...tableFieldMapper(
-            fieldNames(spec.measures),
-            metricsViewSpec,
-            spec.adhoc_measures,
-          ),
-        ],
-        rows: tableFieldMapper(
-          fieldNames(spec.row_dimensions),
-          metricsViewSpec,
-        ),
+        ...pivotChipsFromSpec(spec, metricsViewSpec),
         showTotalsColumn: spec.hide_totals_col !== true,
         showTotalsRow: spec.hide_totals_row !== true,
         totalsRowPosition: spec.totals_row_position ?? "top",
+        timeColumnOrder: PIVOT_TIME_COLUMN_ORDERS.includes(
+          spec.time_column_order as PivotTimeColumnOrder,
+        )
+          ? spec.time_column_order
+          : "asc",
         measureFormatting,
         rowLimit: normalizeRowLimit(spec.row_limit),
         outermostRowLimit: undefined,

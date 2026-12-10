@@ -40,6 +40,7 @@ func ProtoToQuery(q *runtimev1.Query, claims *runtime.SecurityClaims, executionT
 			Filter:              req.Filter,
 			Offset:              req.Offset,
 			PivotOn:             req.PivotOn,
+			PivotMeasuresOnRows: req.PivotMeasuresOnRows,
 			SecurityClaims:      claims,
 			ExecutionTime:       executionTime,
 		}, nil
@@ -100,6 +101,8 @@ func ProtoToExportQuery(q *runtimev1.Query, claims *runtime.SecurityClaims, limi
 			Limit:               limitPtr,
 			Offset:              r.Offset,
 			PivotOn:             r.PivotOn,
+			PivotMeasuresOnRows: r.PivotMeasuresOnRows,
+			ConditionalFormats:  r.ConditionalFormats,
 			SecurityClaims:      claims,
 			Aliases:             r.Aliases,
 			Rows:                r.Rows,

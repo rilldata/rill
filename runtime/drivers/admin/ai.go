@@ -8,6 +8,13 @@ import (
 	"github.com/rilldata/rill/runtime/drivers"
 )
 
+// Models implements drivers.AIService.
+// Rill's managed AI doesn't let people choose the model or effort.
+func (h *Handle) Models() *drivers.AIModels {
+	return nil
+}
+
+// Complete implements drivers.AIService.
 func (h *Handle) Complete(ctx context.Context, opts *drivers.CompleteOptions) (*drivers.CompleteResult, error) {
 	var outputJSONSchema string
 	if opts.OutputSchema != nil {

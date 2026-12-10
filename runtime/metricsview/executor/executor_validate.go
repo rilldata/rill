@@ -131,6 +131,14 @@ func (e *Executor) ValidateAndNormalizeMetricsView(ctx context.Context) (*Valida
 		}
 	}
 
+	// Check that tag_order only lists tags that are set on a dimension or measure
+	tags := fieldTags(mv)
+	for _, tag := range mv.TagOrder {
+		if !tags[tag] {
+			res.OtherErrs = append(res.OtherErrs, fmt.Errorf("tag %q referenced in 'tag_order' is not set on any dimension or measure", tag))
+		}
+	}
+
 	// ClickHouse specifically does not support using a column name as a dimension or measure name if the dimension or measure has an expression.
 	// This is due to ClickHouse's aggressive substitution of aliases: https://github.com/ClickHouse/ClickHouse/issues/9715.
 	if e.olap.Dialect().String() == drivers.DialectNameClickHouse {
@@ -375,7 +383,8 @@ func (e *Executor) validateAndNormalizeRollups(ctx context.Context, mv *runtimev
 	}
 }
 
-// resolves the parent metrics view and inherits all its dimensions and measures unless they are overridden in the current metrics view.
+// resolves the parent metrics view and inherits the dimensions and measures it selects,
+// merging the current metrics view's presentation overrides (its own dimensions and measures) over them.
 func (e *Executor) resolveParentMetricsView(ctx context.Context) error {
 	if e.metricsView.Parent == "" {
 		// No parent metrics view to normalize
@@ -386,11 +395,11 @@ func (e *Executor) resolveParentMetricsView(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("failed to get controller: %w", err)
 	}
-	// deep copy of parent metrics view that will be modified
+	// Get a copy of the parent, since validating the derived metrics view modifies the fields it inherits.
 	res, err := ctrl.Get(ctx, &runtimev1.ResourceName{
 		Name: e.metricsView.Parent,
 		Kind: runtime.ResourceKindMetricsView,
-	}, false)
+	}, true)
 	if err != nil {
 		return fmt.Errorf("failed to get parent metrics view %q: %w", e.metricsView.Parent, err)
 	}
@@ -438,6 +447,23 @@ func (e *Executor) resolveParentMetricsView(ctx context.Context) error {
 			filteredDims = append(filteredDims, d)
 		}
 	}
+	// The derived metrics view's own dimensions only override the presentation of the selected parent dimensions.
+	for _, o := range e.metricsView.Dimensions {
+		i, err := overriddenFieldIndex("dimension", "parent_dimensions", e.metricsView.Parent, o.Name, filteredDims, parent.Dimensions)
+		if err != nil {
+			return err
+		}
+		d := filteredDims[i]
+		if o.DisplayName != "" {
+			d.DisplayName = o.DisplayName
+		}
+		if o.Description != "" {
+			d.Description = o.Description
+		}
+		if len(o.Tags) > 0 {
+			d.Tags = o.Tags
+		}
+	}
 	e.metricsView.Dimensions = filteredDims
 
 	names = make([]string, 0, len(parent.Measures))
@@ -453,6 +479,42 @@ func (e *Executor) resolveParentMetricsView(ctx context.Context) error {
 		if slices.Contains(names, m.Name) {
 			filteredMeasures = append(filteredMeasures, m)
 		}
+	}
+	// The derived metrics view's own measures only override the presentation of the selected parent measures.
+	for _, o := range e.metricsView.Measures {
+		i, err := overriddenFieldIndex("measure", "parent_measures", e.metricsView.Parent, o.Name, filteredMeasures, parent.Measures)
+		if err != nil {
+			return err
+		}
+		m := filteredMeasures[i]
+		if o.DisplayName != "" {
+			m.DisplayName = o.DisplayName
+		}
+		if o.Description != "" {
+			m.Description = o.Description
+		}
+		if len(o.Tags) > 0 {
+			m.Tags = o.Tags
+		}
+		// A measure has either a format preset or a d3 format, so setting one replaces the parent's other one.
+		if o.FormatPreset != "" {
+			m.FormatPreset = o.FormatPreset
+			m.FormatD3 = ""
+			m.FormatD3Locale = nil
+		}
+		if o.FormatD3 != "" {
+			m.FormatD3 = o.FormatD3
+			m.FormatPreset = ""
+		}
+		if o.FormatD3Locale != nil {
+			if m.FormatD3 == "" {
+				return fmt.Errorf(`measure %q: "format_d3_locale" can only be overridden on a measure that has a "format_d3"`, o.Name)
+			}
+			m.FormatD3Locale = o.FormatD3Locale
+		}
+		// The parser only accepts true for these flags, so an override can turn them on but not off.
+		m.LowerIsBetter = m.LowerIsBetter || o.LowerIsBetter
+		m.ValidPercentOfTotal = m.ValidPercentOfTotal || o.ValidPercentOfTotal
 	}
 	e.metricsView.Measures = filteredMeasures
 
@@ -499,8 +561,31 @@ func (e *Executor) resolveParentMetricsView(ctx context.Context) error {
 	if e.metricsView.AiInstructions == "" {
 		e.metricsView.AiInstructions = parent.AiInstructions
 	}
+	// If the metrics view doesn't have a tag order, use the parent's tag order,
+	// leaving out tags that none of the selected dimensions and measures have.
+	if len(e.metricsView.TagOrder) == 0 {
+		tags := fieldTags(e.metricsView)
+		for _, tag := range parent.TagOrder {
+			if tags[tag] {
+				e.metricsView.TagOrder = append(e.metricsView.TagOrder, tag)
+			}
+		}
+	}
 
 	return nil
+}
+
+// overriddenFieldIndex returns the index in selected of the parent field that a derived metrics view overrides.
+// The kind is "dimension" or "measure", and selectorKey is the YAML key that selects the parent's fields of that kind.
+func overriddenFieldIndex[T interface{ GetName() string }](kind, selectorKey, parentName, name string, selected, all []T) (int, error) {
+	matches := func(f T) bool { return strings.EqualFold(f.GetName(), name) }
+	if i := slices.IndexFunc(selected, matches); i >= 0 {
+		return i, nil
+	}
+	if slices.ContainsFunc(all, matches) {
+		return -1, fmt.Errorf("%s %q is overridden, but %q does not select it", kind, name, selectorKey)
+	}
+	return -1, fmt.Errorf("%s %q is overridden, but parent metrics view %q has no %s with that name", kind, name, parentName, kind)
 }
 
 // validateAllDimensionsAndMeasures validates all dimensions and measures with one query. It returns an error if any of the expressions are invalid.
@@ -787,8 +872,8 @@ func (e *Executor) validateDimension(ctx context.Context, t *drivers.OlapTable, 
 		if _, isColumn := fields[strings.ToLower(d.Column)]; !isColumn {
 			return fmt.Errorf("failed to validate dimension %q: column %q not found in table", d.Name, d.Column)
 		}
-		if !d.Unnest {
-			// for dimensions that have column and no unnest skip the expr validation since the above validation is enough
+		if !d.Unnest && d.LookupTable == "" {
+			// for dimensions that have column and no unnest or lookup skip the expr validation since the above validation is enough
 			return nil
 		}
 	}
@@ -996,4 +1081,21 @@ func isNumericMeasureType(typ *runtimev1.Type) bool {
 	default:
 		return true
 	}
+}
+
+// fieldTags returns the tags set on the metrics view's dimensions and measures.
+// It trims them the same way dashboards do.
+func fieldTags(mv *runtimev1.MetricsViewSpec) map[string]bool {
+	tags := make(map[string]bool)
+	for _, d := range mv.Dimensions {
+		for _, tag := range d.Tags {
+			tags[strings.TrimSpace(tag)] = true
+		}
+	}
+	for _, m := range mv.Measures {
+		for _, tag := range m.Tags {
+			tags[strings.TrimSpace(tag)] = true
+		}
+	}
+	return tags
 }

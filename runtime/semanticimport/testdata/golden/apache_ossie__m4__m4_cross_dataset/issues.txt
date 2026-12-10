@@ -1,0 +1,5 @@
+info lost METADATA_NOT_APPLIED (document): the model's description is not applied: there is no model-level object in Rill
+warning lost NO_MEASURES datasets[customers]: the dataset has no metrics that could be imported, and a metrics view needs at least one measure, so it is not imported (fields: 1)
+warning lost NO_MEASURES datasets[sales]: the dataset has no metrics that could be imported, and a metrics view needs at least one measure, so it is not imported (fields: 2)
+warning lost CROSS_DATASET_METRIC metrics[revenue_per_customer]: the metric combines datasets sales, customers; a metrics view reads one table, and relationships are not applied
+warning lost RELATIONSHIP_NOT_APPLIED relationships[sales_to_customer]: the join from sales to customers is not applied: a metrics view reads one table, so fields of customers cannot be used with metrics of sales
