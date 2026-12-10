@@ -114,10 +114,11 @@ type Config struct {
 	PylonIdentitySecret        string        `split_words:"true"`
 	// SlackClientID, SlackClientSecret and SlackSigningSecret are the credentials of the Rill app for Slack (see admin/slackbot).
 	// The app's endpoints are only served if all three are set.
-	SlackClientID      string `split_words:"true"`
-	SlackClientSecret  string `split_words:"true"`
-	SlackSigningSecret string `split_words:"true"`
-	AllowMockBilling   bool   `default:"false" split_words:"true"` // set to allow sending mock usage for billing, should be false in prod env
+	SlackClientID         string `split_words:"true"`
+	SlackClientSecret     string `split_words:"true"`
+	SlackSigningSecret    string `split_words:"true"`
+	AllowMockBilling      bool   `default:"false" split_words:"true"` // set to allow sending mock usage for billing, should be false in prod env
+	BlockFreemiumProjects bool   `default:"true" split_words:"true"`
 }
 
 // StartCmd starts an admin server. It only allows configuration using environment variables.
@@ -421,6 +422,7 @@ func StartCmd(ch *cmdutil.Helper) *cobra.Command {
 					GithubManagedAccount:   conf.GithubManagedAccount,
 					AssetsBucket:           conf.AssetsBucket,
 					PylonIdentitySecret:    pylonIdentitySecret,
+					BlockFreemiumProjects:  conf.BlockFreemiumProjects,
 				})
 				if err != nil {
 					logger.Fatal("error creating server", zap.Error(err))
