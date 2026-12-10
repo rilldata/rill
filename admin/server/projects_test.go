@@ -3,6 +3,7 @@ package server_test
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/rilldata/rill/admin/client"
 	"github.com/rilldata/rill/admin/database"
@@ -37,6 +38,38 @@ func TestCreateProjectSlots(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, tt.wantProd, resp.Project.ProdSlots)
 			require.Equal(t, tt.wantDev, resp.Project.DevSlots)
+		})
+	}
+}
+
+func TestCreateProjectBlockFreemium(t *testing.T) {
+	fix := testadmin.New(t)
+	fix.ServerOpts.BlockFreemiumProjects = true
+	_, c := fix.NewUser(t)
+
+	for _, tt := range []struct {
+		name     string
+		freemium bool
+		want     codes.Code
+	}{
+		{name: "paid", want: codes.OK},
+		{name: "freemium", freemium: true, want: codes.FailedPrecondition},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			org, err := c.CreateOrganization(t.Context(), &adminv1.CreateOrganizationRequest{Name: randomName()})
+			require.NoError(t, err)
+			if tt.freemium {
+				// The noop biller doesn't put orgs on the free plan, so raise its billing issue directly.
+				_, err = fix.Admin.DB.UpsertBillingIssue(t.Context(), &database.UpsertBillingIssueOptions{
+					OrgID:     org.Organization.Id,
+					Type:      database.BillingIssueTypeOnCreditTrial,
+					Metadata:  &database.BillingIssueMetadataOnCreditTrial{},
+					EventTime: time.Now(),
+				})
+				require.NoError(t, err)
+			}
+			_, err = c.CreateProject(t.Context(), &adminv1.CreateProjectRequest{Org: org.Organization.Name, Project: "p1", SkipDeploy: true})
+			require.Equal(t, tt.want, status.Code(err))
 		})
 	}
 }
