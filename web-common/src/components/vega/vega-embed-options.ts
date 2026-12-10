@@ -10,6 +10,7 @@ import {
   type Options as TooltipOptions,
 } from "vega-tooltip";
 import type { TooltipHandler } from "vega-typings";
+import { applyDataLabels } from "./data-labels";
 import type { ExpressionFunction } from "./types";
 import { sanitizeTitleForVegaTooltip } from "./util";
 import { getRillTheme } from "./vega-config";
@@ -79,6 +80,9 @@ export function createBaseEmbedOptions({
         )
       : tooltipOptions,
     actions: false,
+    // Adds the data labels a built-in chart asks for to the compiled Vega spec.
+    // A module-level function: a new one per call would make svelte-vega re-embed.
+    patch: applyDataLabels,
     logLevel: 0, // only show errors
     ...(useExpressionInterpreter && {
       // Add interpreter so that vega expressions are CSP compliant
