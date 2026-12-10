@@ -118,6 +118,20 @@ BigQuery only accepts label keys and values that contain lowercase letters, digi
 
 This conversion is lossy: different values, such as `jane.doe@example.com` and `jane_doe@example.com`, can produce the same label.
 
+:::warning Personal information in labels
+Job labels are visible to anyone who can view job metadata in the project, and they are copied to the Cloud Billing export. Google [recommends against](https://cloud.google.com/bigquery/docs/labels-intro) putting personal information in labels, and a sanitized email such as `jane_doe_example_com` is still recognizable. To attribute queries without exposing emails, send a hash or an opaque ID instead:
+
+```yaml
+query_attributes:
+  # A hash is pseudonymous rather than anonymous: anyone with a list of emails can hash them to find a match.
+  rill_user: '{{ .user.email | sha256sum | trunc 32 }}'
+  # Or use a custom user attribute, such as an internal ID passed from an embedded dashboard.
+  rill_customer: '{{ .user.customer_id | default "unknown" }}'
+```
+
+Metrics views that already set `query_attributes` on a BigQuery connector start sending them as labels when you upgrade to a Rill version that supports them. Review those attributes before upgrading.
+:::
+
 :::info
 Refer to the [`query_attributes` property](/reference/project-files/metrics-views#query_attributes) in the metrics view YAML reference.
 :::
