@@ -73,6 +73,7 @@ func New(ctx context.Context, dsn string, adm *admin.Service) (jobs.Client, erro
 	river.AddWorker(workers, &ReconcileDeploymentWorker{admin: adm})
 	river.AddWorker(workers, &ValidateDeploymentsWorker{admin: adm})
 	river.AddWorker(workers, &ResetAllDeploymentsWorker{admin: adm})
+	river.AddWorker(workers, &RotateDeploymentAuthTokensWorker{admin: adm})
 
 	// payment provider event handlers
 	river.AddWorker(workers, &PaymentMethodAddedWorker{admin: adm})
@@ -311,6 +312,8 @@ func (c *Client) EnqueueByKind(ctx context.Context, kind string) (*jobs.InsertRe
 	switch kind {
 	case "validate_deployments":
 		jobArgs = ValidateDeploymentsArgs{}
+	case "rotate_deployment_auth_tokens":
+		jobArgs = RotateDeploymentAuthTokensArgs{}
 	case "payment_failed_grace_period_check":
 		jobArgs = PaymentFailedGracePeriodCheckArgs{}
 	case "trial_ending_soon":

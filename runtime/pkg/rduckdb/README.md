@@ -9,6 +9,8 @@
 1. Utilizes separate DuckDB handles for reading and writing, each with distinct CPU and memory resources.
 2. Automatically backs up writes to GCS in real-time.
 3. Automatically restores from backups when starting with an empty local disk.
+4. Optionally restricts the files and remote paths that queries can access (see `RestrictedAccess`).
+   When it does, queries can write to the local path, so the `meta.json` files in it are validated before they are used to construct paths.
 
 ## Examples
 1. Refer to `examples/main.go` for a usage example.

@@ -15,6 +15,12 @@ import (
 
 var ErrAINotConfigured = fmt.Errorf("an AI service is not configured for this instance")
 
+// duckdbUnrestrictedAccessAnnotation is the instance annotation that exempts an instance's DuckDB connectors
+// from the restriction on DuckDB's access that applies without host access (see runtime/drivers/duckdb/README.md).
+// It is an escape hatch for trusted projects that the restriction breaks: with it, their DuckDB behaves as it did before the restriction existed.
+// On Rill Cloud, annotations come from the admin service, where only superusers can set them (with `rill sudo annotations set`).
+const duckdbUnrestrictedAccessAnnotation = "duckdb_unrestricted_access"
+
 func (r *Runtime) AcquireSystemHandle(ctx context.Context, connector string) (drivers.Handle, func(), error) {
 	for _, c := range r.opts.SystemConnectors {
 		if c.Name != connector {
@@ -315,6 +321,10 @@ func (r *Runtime) ConnectorConfig(ctx context.Context, instanceID, name string) 
 		if !r.opts.AllowHostAccess && (instanceDriver != "sqlite" || res.Preset["dsn"] == nil) {
 			return nil, fmt.Errorf("connector %q: the sqlite driver requires host access, which is disabled", name)
 		}
+	case "duckdb", "motherduck":
+		// Without host access, DuckDB's access is restricted to the instance's own files, unless the instance is annotated as exempt (see duckdbUnrestrictedAccessAnnotation).
+		// The preset is always set, since presets take precedence over project properties: a project must not be able to exempt itself.
+		res.setPreset("unrestricted_access", strconv.FormatBool(inst.Annotations[duckdbUnrestrictedAccessAnnotation] == "true"), true)
 	}
 
 	// Apply built-in system-wide config

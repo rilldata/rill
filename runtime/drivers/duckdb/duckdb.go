@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"maps"
 	"net/url"
+	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -317,11 +319,30 @@ type connection struct {
 	// If DuckDB encounters a fatal error, all queries will fail until the DB has been reopened.
 	// When dbReopen is set to true, dbCond will be used to stop acquisition of new connections,
 	// and then when dbConnCount becomes 0, the DB will be reopened and dbReopen set to false again.
-	// If the reopen fails, dbErr will be set and all subsequent connection acquires will return it.
-	dbConnCount int
-	dbCond      *sync.Cond
-	dbReopen    bool
-	dbErr       error
+	// When dbReopenPending is set to true, the DB will be reopened the next time dbConnCount becomes 0, without stopping acquisition of new connections.
+	// dbReopening is set while the reopen runs, which it does without holding dbCond.L, so that waiting acquires can stop when their context is cancelled.
+	// If the reopen fails, dbErr will be set and connection acquires will return it until a retry of the reopen succeeds (see acquireDB).
+	dbConnCount     int
+	dbCond          *sync.Cond
+	dbReopen        bool
+	dbReopenPending bool
+	dbReopening     bool
+	dbErr           error
+	dbErrAt         time.Time
+	// Without host access, DuckDB's access is restricted to allowedLocations, which are evaluated when a database opens (see restrictedAccess).
+	// openedDirs and openedFiles are the locations when the DB was last opened. When they change, the DB is reopened (see checkAllowedLocations).
+	// checkedCheckouts is the checkoutsVersion when the locations were last checked.
+	// allowedLocations and checkoutsVersion are nil with host access.
+	locationsMu        sync.Mutex
+	allowedLocations   func() ([]string, []string, error)
+	checkoutsVersion   func() string
+	openedDirs         []string
+	openedFiles        []string
+	checkedCheckouts   string
+	locationsCheckedAt time.Time
+	// writeExtensions are the restrictedExtensions that writes to rduckdb have needed so far (see writeExtensionLoads).
+	writeExtensionsMu sync.Mutex
+	writeExtensions   []string
 	// State for maintaining connection acquire times, which enables periodically checking for hanging DuckDB queries (we have previously seen deadlocks in DuckDB).
 	connTimesMu    sync.Mutex
 	nextConnID     int
@@ -418,7 +439,7 @@ func (c *connection) AsModelExecutor(instanceID string, opts *drivers.ModelExecu
 		return nil, fmt.Errorf("model execution is disabled. To enable modeling on this database, set 'mode: readwrite' in your connector configuration. WARNING: This will allow Rill to create and overwrite tables in your database")
 	}
 	if opts.InputHandle == c && opts.OutputHandle == c {
-		return &selfToSelfExecutor{c}, nil
+		return &selfToSelfExecutor{c: c}, nil
 	}
 	if opts.OutputHandle == c {
 		if w, ok := opts.InputHandle.AsWarehouse(); ok {
@@ -505,8 +526,10 @@ func (c *connection) reopenDB(ctx context.Context) error {
 	}
 
 	var (
-		dbInitQueries   []string
-		connInitQueries []string
+		dbInitQueries     []string
+		readDBInitQueries []string
+		connInitQueries   []string
+		userInitQueries   []string
 	)
 
 	if c.driverName == "motherduck" || c.config.isMotherduck() {
@@ -516,36 +539,25 @@ func (c *connection) reopenDB(ctx context.Context) error {
 		)
 		if c.config.Token != "" {
 			dbInitQueries = append(dbInitQueries,
-				fmt.Sprintf("SET motherduck_token = '%s'", c.config.Token),
+				fmt.Sprintf("SET motherduck_token = %s", safeSQLString(c.config.Token)),
 			)
 		}
 	}
 
-	// Add custom InitSQL queries before any other (e.g. to override the extensions repository)
 	// BootQueries is deprecated. Use InitSQL instead. Retained for backward compatibility.
 	if c.config.BootQueries != "" {
-		dbInitQueries = append(dbInitQueries, c.config.BootQueries)
+		userInitQueries = append(userInitQueries, c.config.BootQueries)
 	}
 	if c.config.InitSQL != "" {
-		dbInitQueries = append(dbInitQueries, c.config.InitSQL)
+		userInitQueries = append(userInitQueries, c.config.InitSQL)
+	}
+	// Unless access is restricted, add custom InitSQL queries before any other (e.g. to override the extensions repository).
+	// Otherwise, they run after access has been restricted (see below).
+	if !c.config.restrictAccess() {
+		dbInitQueries = append(dbInitQueries, userInitQueries...)
 	}
 
-	dbInitQueries = append(dbInitQueries,
-		"INSTALL 'json'",
-		"INSTALL 'sqlite'",
-		"INSTALL 'icu'",
-		"INSTALL 'parquet'",
-		"INSTALL 'httpfs'",
-		"INSTALL 'spatial'",
-		"LOAD 'json'",
-		"LOAD 'sqlite'",
-		"LOAD 'icu'",
-		"LOAD 'parquet'",
-		"LOAD 'httpfs'",
-		"LOAD 'spatial'",
-		"SET GLOBAL timezone='UTC'",
-		"SET GLOBAL old_implicit_casting = true", // Implicit Cast to VARCHAR
-	)
+	dbInitQueries = append(dbInitQueries, c.commonInitQueries()...)
 
 	dataDir, err := c.storage.DataDir()
 	if err != nil {
@@ -564,6 +576,43 @@ func (c *connection) reopenDB(ctx context.Context) error {
 			"SET GLOBAL preserve_insertion_order TO false",
 			fmt.Sprintf("SET extension_directory=%s", safeSQLString(extensionDir)),
 		)
+	}
+
+	// We also restrict DuckDB's access to the instance's own files in hosted environments (see restrictedAccess),
+	// unless the connector is exempt (see config.UnrestrictedAccess).
+	var restricted *rduckdb.RestrictedAccess
+	if c.config.restrictAccess() {
+		var extensionLoads []string
+		extensionLoads, restricted, err = c.restrictedAccess(userInitQueries)
+		if err != nil {
+			return err
+		}
+		// A DuckLake or external DuckDB opens its database once, and so does rduckdb's read database, so they load all the restricted extensions.
+		// rduckdb opens a new database for each write, so writes only load the ones they need (see writeExtensionLoads).
+		if c.config.hasExternalConfig() {
+			dbInitQueries = append(dbInitQueries, extensionLoads...)
+		} else {
+			readDBInitQueries = extensionLoads
+		}
+
+		// Record the locations before opening, so that a change made while opening triggers another reopen instead of being missed.
+		scopedDataDir, err := c.instanceScopedDir(dataDir)
+		if err != nil {
+			return err
+		}
+		checkouts := checkoutsVersion(scopedDataDir)
+		dirs, files, err := restricted.AllowedLocations()
+		if err != nil {
+			return err
+		}
+		c.locationsMu.Lock()
+		c.allowedLocations = restricted.AllowedLocations
+		c.checkoutsVersion = func() string { return checkoutsVersion(scopedDataDir) }
+		c.openedDirs = dirs
+		c.openedFiles = files
+		c.checkedCheckouts = checkouts
+		c.locationsCheckedAt = time.Now()
+		c.locationsMu.Unlock()
 	}
 
 	// Add init SQL if provided
@@ -589,29 +638,64 @@ func (c *connection) reopenDB(ctx context.Context) error {
 			Settings:           settings,
 			DBInitQueries:      dbInitQueries,
 			ConnInitQueries:    connInitQueries,
-			Logger:             c.logger,
-			OtelAttributes:     []attribute.KeyValue{attribute.String("instance_id", c.instanceID)},
+			RestrictedAccess:   restricted,
+			// DuckLakes with a catalog in Postgres or MySQL can only be attached before access is restricted.
+			AttachBeforeRestriction: networkCatalogAttachRegex.MatchString(c.config.Attach),
+			Logger:                  c.logger,
+			OtelAttributes:          []attribute.KeyValue{attribute.String("instance_id", c.instanceID)},
 		})
 		if err != nil {
+			// Without host access, the connector's init SQL runs after a catalog in Postgres or MySQL is attached (see restrictedAccess),
+			// so secrets it creates don't apply to the catalog's connection.
+			if restricted != nil && len(userInitQueries) > 0 && strings.Contains(err.Error(), "error attaching external db") {
+				return fmt.Errorf("%w (in Rill Cloud, `init_sql` runs after the DuckLake catalog is attached, so secrets it creates do not apply to it: set the catalog's credentials in `attach` instead, for example with password={{ .env.KEY }})", err)
+			}
 			return err
 		}
 		return nil
 	}
 	c.db, err = rduckdb.NewDB(ctx, &rduckdb.DBOptions{
-		LocalPath:       dataDir,
-		Remote:          c.remote,
-		CPU:             c.config.CPU,
-		MemoryLimitGB:   c.config.MemoryLimitGB,
-		ReadWriteRatio:  c.config.ReadWriteRatio,
-		ReadSettings:    c.config.readSettings(),
-		WriteSettings:   c.config.writeSettings(),
-		DBInitQueries:   dbInitQueries,
-		ConnInitQueries: connInitQueries,
-		LogQueries:      c.config.LogQueries,
-		Logger:          c.logger,
-		OtelAttributes:  []attribute.KeyValue{attribute.String("instance_id", c.instanceID)},
+		LocalPath:         dataDir,
+		Remote:            c.remote,
+		CPU:               c.config.CPU,
+		MemoryLimitGB:     c.config.MemoryLimitGB,
+		ReadWriteRatio:    c.config.ReadWriteRatio,
+		ReadSettings:      c.config.readSettings(),
+		WriteSettings:     c.config.writeSettings(),
+		DBInitQueries:     dbInitQueries,
+		ReadDBInitQueries: readDBInitQueries,
+		ConnInitQueries:   connInitQueries,
+		RestrictedAccess:  restricted,
+		LogQueries:        c.config.LogQueries,
+		Logger:            c.logger,
+		OtelAttributes:    []attribute.KeyValue{attribute.String("instance_id", c.instanceID)},
 	})
 	return err
+}
+
+// commonInitQueries returns the queries that install and load the extensions every database of the handle loads, and set its global settings.
+func (c *connection) commonInitQueries() []string {
+	qrys := []string{
+		"INSTALL 'json'",
+		"INSTALL 'icu'",
+		"INSTALL 'parquet'",
+		"INSTALL 'httpfs'",
+		"INSTALL 'spatial'",
+		"LOAD 'json'",
+		"LOAD 'icu'",
+		"LOAD 'parquet'",
+		"LOAD 'httpfs'",
+		"LOAD 'spatial'",
+	}
+	// The sqlite extension opens files itself, ignoring the restriction on DuckDB's access in hosted environments (see restrictedAccess),
+	// so it is only available when access is not restricted.
+	if !c.config.restrictAccess() {
+		qrys = append(qrys, "INSTALL 'sqlite'", "LOAD 'sqlite'")
+	}
+	return append(qrys,
+		"SET GLOBAL timezone='UTC'",
+		"SET GLOBAL old_implicit_casting = true", // Implicit Cast to VARCHAR
+	)
 }
 
 // acquireMetaConn gets a connection from the pool for "meta" queries like catalog and information schema (i.e. fast queries).
@@ -698,7 +782,10 @@ func (c *connection) acquireOLAPConn(ctx context.Context, priority int, longRunn
 // acquireReadConnection is a helper function to acquire a read connection from rduckdb.
 // Do not use this function directly for OLAP queries. Use acquireOLAPConn, acquireMetaConn instead.
 func (c *connection) acquireReadConnection(ctx context.Context) (*sqlx.Conn, func() error, error) {
-	db, releaseDB, err := c.acquireDB()
+	// Catch changes to the allowed locations that no write follows, such as a repo sync that adds a file read by an existing view.
+	c.checkAllowedLocations(false)
+
+	db, releaseDB, err := c.acquireDB(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -716,24 +803,58 @@ func (c *connection) acquireReadConnection(ctx context.Context) (*sqlx.Conn, fun
 	return conn, release, nil
 }
 
+// acquireWriteDB is acquireDB for writes.
+// It first checks whether the locations DuckDB can access have changed since it was opened (see checkAllowedLocations),
+// so that the write, and later reads of the tables and views it creates, can access them.
+func (c *connection) acquireWriteDB(ctx context.Context) (rduckdb.DB, func() error, error) {
+	c.checkAllowedLocations(true)
+	return c.acquireDB(ctx)
+}
+
+// reopenRetryInterval is the minimum time between a failed reopen of the DB and the next attempt (see acquireDB).
+var reopenRetryInterval = 10 * time.Second
+
 // acquireDB returns rduckDB handle.
 // acquireDB implements the connection tracking and DB reopening logic described in the struct definition for connection.
+// While a reopen is scheduled, it waits for it until ctx is cancelled.
+// If the last reopen failed, it returns its error, or retries it once reopenRetryInterval has passed.
 // It should not be used directly for select queries. For select queries use acquireOLAPConn and acquireMetaConn.
 // It should only be used for write queries.
-func (c *connection) acquireDB() (rduckdb.DB, func() error, error) {
+func (c *connection) acquireDB(ctx context.Context) (rduckdb.DB, func() error, error) {
+	// Wake up the wait below when ctx is cancelled.
+	stop := context.AfterFunc(ctx, func() {
+		c.dbCond.L.Lock()
+		defer c.dbCond.L.Unlock()
+		c.dbCond.Broadcast()
+	})
+	defer stop()
+
 	c.dbCond.L.Lock()
 	for {
 		if c.dbErr != nil {
-			c.dbCond.L.Unlock()
-			return nil, nil, c.dbErr
+			// No connection is in use after a failed reopen, since acquires return the error.
+			if time.Since(c.dbErrAt) < reopenRetryInterval {
+				err := c.dbErr
+				c.dbCond.L.Unlock()
+				return nil, nil, err
+			}
+			c.logger.Info("retrying reopen of DuckDB")
+			c.dbErr = nil
+			c.dbReopen = true
+			c.triggerReopen()
 		}
 		if !c.dbReopen {
 			break
+		}
+		if err := ctx.Err(); err != nil {
+			c.dbCond.L.Unlock()
+			return nil, nil, err
 		}
 		c.dbCond.Wait()
 	}
 
 	c.dbConnCount++
+	db := c.db
 	c.dbCond.L.Unlock()
 
 	c.connTimesMu.Lock()
@@ -742,39 +863,113 @@ func (c *connection) acquireDB() (rduckdb.DB, func() error, error) {
 	c.connTimes[connID] = time.Now()
 	c.connTimesMu.Unlock()
 
-	release := func() error {
+	release := func() error { //nolint:unparam // Matches the release functions it is joined with.
 		c.connTimesMu.Lock()
 		delete(c.connTimes, connID)
 		c.connTimesMu.Unlock()
 		c.dbCond.L.Lock()
 		c.dbConnCount--
-		if c.dbConnCount == 0 && c.dbReopen {
+		if c.dbConnCount == 0 && (c.dbReopen || c.dbReopenPending) {
+			c.dbReopen = true
 			c.triggerReopen()
 		}
 		c.dbCond.L.Unlock()
 		return nil
 	}
-	return c.db, release, nil
+	return db, release, nil
 }
 
+// triggerReopen reopens the DB in the background. It must be called with dbCond.L held, dbReopen set and no connection in use.
+// The reopen runs without holding dbCond.L, so that acquireDB can stop waiting for it when its context is cancelled;
+// dbReopen stays set until it is done, so no connection is acquired in the meantime.
 func (c *connection) triggerReopen() {
 	go func() {
 		c.dbCond.L.Lock()
-		defer c.dbCond.L.Unlock()
-		if !c.dbReopen || c.dbConnCount != 0 {
-			c.logger.Error("triggerReopen called but should not reopen", zap.Bool("dbReopen", c.dbReopen), zap.Int("dbConnCount", c.dbConnCount))
+		if !c.dbReopen || c.dbReopening || c.dbConnCount != 0 {
+			c.logger.Error("triggerReopen called but should not reopen", zap.Bool("dbReopen", c.dbReopen), zap.Bool("dbReopening", c.dbReopening), zap.Int("dbConnCount", c.dbConnCount))
+			c.dbCond.L.Unlock()
 			return
 		}
-		c.dbReopen = false
+		c.dbReopening = true
+		c.dbReopenPending = false
+		c.dbCond.L.Unlock()
+
 		err := c.reopenDB(c.ctx)
+
+		c.dbCond.L.Lock()
+		defer c.dbCond.L.Unlock()
+		c.dbReopening = false
+		c.dbReopen = false
 		if err != nil {
 			if !errors.Is(err, context.Canceled) {
-				c.logger.Error("reopen of DuckDB failed - the handle is now permanently locked", zap.Error(err))
+				c.logger.Error("reopen of DuckDB failed - queries will fail until a retry succeeds", zap.Error(err), zap.Duration("retry_after", reopenRetryInterval))
 			}
+			c.dbErrAt = time.Now()
 		}
 		c.dbErr = err
 		c.dbCond.Broadcast()
 	}()
+}
+
+// allowedLocationsCheckInterval is the minimum time between checks of the allowed locations on reads,
+// unless Git has updated a checkout since the last check (see checkAllowedLocations).
+var allowedLocationsCheckInterval = 10 * time.Second
+
+// checkAllowedLocations schedules a reopen of the DB if the locations that DuckDB can access without host access have changed since it was opened.
+// DuckDB fixes its allowed locations when a database opens, and they include the entries at the root of the project's Git checkout (see allowedLocations).
+// rduckdb opens a new database for each write, but its read handle (and the handle of a DuckLake or external DuckDB) stays open,
+// so without a reopen, reads of a view over a directory or file added to the checkout's root would fail,
+// and reads could still write through a symlink that Git checked out into an allowed directory.
+//
+// Unless write is set, it checks only when Git has updated a checkout since the last check (which is cheap to detect),
+// and otherwise at most once per allowedLocationsCheckInterval, which catches other changes, such as files that the runtime adds.
+//
+// When the change takes away access to something that is still on disk (such as a directory that now contains a symlink),
+// the reopen must happen before other queries run, so acquireDB waits for the queries in progress to finish and for the reopen.
+// Otherwise it only adds locations, and the reopen waits until no query is running, so that queries don't wait behind long-running ones such as model builds.
+// A write to a DuckLake or external DuckDB waits for the reopen in either case, since the write runs on the database that is reopened.
+func (c *connection) checkAllowedLocations(write bool) {
+	c.locationsMu.Lock()
+	if c.allowedLocations == nil {
+		c.locationsMu.Unlock()
+		return
+	}
+	allowedLocations, checkoutsVersion, openedDirs, openedFiles, checkedCheckouts, checkedAt := c.allowedLocations, c.checkoutsVersion, c.openedDirs, c.openedFiles, c.checkedCheckouts, c.locationsCheckedAt
+	c.locationsMu.Unlock()
+
+	checkouts := checkoutsVersion()
+	if !write && checkouts == checkedCheckouts && time.Since(checkedAt) < allowedLocationsCheckInterval {
+		return
+	}
+	c.locationsMu.Lock()
+	c.checkedCheckouts = checkouts
+	c.locationsCheckedAt = time.Now()
+	c.locationsMu.Unlock()
+
+	dirs, files, err := allowedLocations()
+	if err != nil {
+		c.logger.Warn("duckdb: failed to check the allowed locations", zap.Error(err))
+		return
+	}
+	if slices.Equal(dirs, openedDirs) && slices.Equal(files, openedFiles) {
+		return
+	}
+	wait := write && c.config.hasExternalConfig() || revokesExisting(openedDirs, dirs) || revokesExisting(openedFiles, files)
+
+	c.dbCond.L.Lock()
+	defer c.dbCond.L.Unlock()
+	if c.dbReopen || c.dbErr != nil || c.dbReopenPending && !wait {
+		return
+	}
+	c.logger.Info("duckdb: the locations DuckDB can access have changed - scheduling reopen of DuckDB", zap.Bool("wait", wait))
+	if wait || c.dbConnCount == 0 {
+		c.dbReopen = true
+	} else {
+		c.dbReopenPending = true
+	}
+	if c.dbConnCount == 0 {
+		c.triggerReopen()
+	}
 }
 
 // checkErr marks the DB for reopening if the error is an internal DuckDB error.
@@ -804,7 +999,7 @@ func (c *connection) periodicallyEmitStats(d time.Duration) {
 	for {
 		select {
 		case <-statTicker.C:
-			estimatedDBSize := c.estimateSize()
+			estimatedDBSize := c.estimateSize(c.ctx)
 			c.activity.RecordMetric(c.ctx, "duckdb_estimated_size_bytes", float64(estimatedDBSize))
 		case <-c.ctx.Done():
 			statTicker.Stop()
@@ -837,4 +1032,18 @@ func (c *connection) periodicallyCheckConnDurations(d time.Duration) {
 			c.connTimesMu.Unlock()
 		}
 	}
+}
+
+// revokesExisting reports whether a location in opened that is not in current still exists on disk.
+// A location that was removed does not need to be revoked right away: DuckDB can only recreate it.
+func revokesExisting(opened, current []string) bool {
+	for _, loc := range opened {
+		if slices.Contains(current, loc) {
+			continue
+		}
+		if _, err := os.Lstat(loc); err == nil {
+			return true
+		}
+	}
+	return false
 }
