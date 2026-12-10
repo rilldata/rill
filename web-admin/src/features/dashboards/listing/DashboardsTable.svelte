@@ -26,6 +26,7 @@
   import { TableToolbar } from "@rilldata/web-common/components/table-toolbar";
   import { dedupe } from "@rilldata/web-common/lib/arrayUtils.ts";
   import { resourceTableGetRowId } from "@rilldata/web-common/features/resources/overview-utils.ts";
+  import { EmbedStore } from "@rilldata/web-common/features/embeds/embed-store.ts";
 
   type DashboardRow = V1Resource & { lastUsed: number };
 
@@ -71,17 +72,30 @@
   let initialBuild = useIsInitialBuild(runtimeClient);
   let isBuilding = $derived($initialBuild.data === true);
 
-  let allDashboards = $derived(dashboardsData ?? []);
-  let availableTags = $derived(getAllTagsForResources(allDashboards));
-  let hasSomeTag = $derived(availableTags.length > 0);
+  // An embed can limit the dashboards it lists to tags, and then hides the tag filter.
+  // svelte-ignore state_referenced_locally
+  const embedDashboardTags = isEmbedded
+    ? (EmbedStore.getInstance()?.dashboardTags ?? [])
+    : [];
+  const hasEmbedDashboardTags = embedDashboardTags.length > 0;
 
+  let allDashboards = $derived(
+    filterResources(dashboardsData ?? [], [], "", [], embedDashboardTags),
+  );
+  let availableTags = $derived(getAllTagsForResources(allDashboards));
+  let showTagFilter = $derived(
+    !hasEmbedDashboardTags && availableTags.length > 0,
+  );
+
+  // The embed's tags replace the tags selected in the URL, such as from state a host app applies,
+  // since viewers can't clear those without the tag filter.
   let filteredDashboards = $derived(
     filterResources(
       allDashboards,
       [],
       searchTextStore.value,
       [],
-      selectedTagsState.value,
+      hasEmbedDashboardTags ? [] : selectedTagsState.value,
     ),
   );
 
@@ -215,7 +229,7 @@
     {/if}
 
     <div class="flex flex-row flex-1 w-full gap-x-2 overflow-hidden">
-      {#if hasSomeTag && !isPreview}
+      {#if showTagFilter && !isPreview}
         <ResizableSidebar
           id="dashboards-tag-sidebar"
           minWidth={200}
@@ -244,17 +258,26 @@
           getRowId={resourceTableGetRowId}
           minWidth={400}
         >
-          <ResourceListEmptyState
-            slot="empty"
-            icon={ExploreIcon}
-            message={m.dashboard_list_empty()}
-          >
-            <span slot="action">
-              {@html m.dashboard_list_create_to_start({
-                link: `<a href="https://docs.rilldata.com/developers/build/dashboards" target="_blank" rel="noopener noreferrer">${escapeHtml(m.dashboard_list_create())}</a>`,
-              })}
-            </span>
-          </ResourceListEmptyState>
+          <svelte:fragment slot="empty">
+            <!-- An embed's viewers can't see the tags it lists dashboards for, or create dashboards. -->
+            {#if hasEmbedDashboardTags}
+              <ResourceListEmptyState
+                icon={ExploreIcon}
+                message={m.dashboard_list_empty()}
+              />
+            {:else}
+              <ResourceListEmptyState
+                icon={ExploreIcon}
+                message={m.dashboard_list_empty()}
+              >
+                <span slot="action">
+                  {@html m.dashboard_list_create_to_start({
+                    link: `<a href="https://docs.rilldata.com/developers/build/dashboards" target="_blank" rel="noopener noreferrer">${escapeHtml(m.dashboard_list_create())}</a>`,
+                  })}
+                </span>
+              </ResourceListEmptyState>
+            {/if}
+          </svelte:fragment>
         </ListTable>
 
         {#if hasMoreDashboards}

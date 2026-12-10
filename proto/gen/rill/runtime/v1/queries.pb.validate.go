@@ -2708,6 +2708,8 @@ func (m *MetricsViewAggregationRequest) validate(all bool) error {
 		}
 	}
 
+	// no validation rules for PivotMeasuresOnRows
+
 	for idx, item := range m.GetAliases() {
 		_, _ = idx, item
 
@@ -11159,6 +11161,21 @@ func (m *ResolveCanvasRequest) validate(all bool) error {
 	// no validation rules for Unsafe
 
 	// no validation rules for IncludeHidden
+
+	if m.GetLocale() != "" {
+
+		if utf8.RuneCountInString(m.GetLocale()) > 35 {
+			err := ResolveCanvasRequestValidationError{
+				field:  "Locale",
+				reason: "value length must be at most 35 runes",
+			}
+			if !all {
+				return err
+			}
+			errors = append(errors, err)
+		}
+
+	}
 
 	if len(errors) > 0 {
 		return ResolveCanvasRequestMultiError(errors)

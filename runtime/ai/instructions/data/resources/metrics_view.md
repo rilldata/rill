@@ -223,13 +223,28 @@ explore:
 - `{regex: "^total_.*"}` to inherit fields whose names match a regex
 
 **Rules that will cause parse errors if violated:**
-- Do NOT set `dimensions:` or `measures:` in a derived metrics view. It can only select from the parent's fields, never define new ones. If a new dimension or measure is needed, add it to the parent metrics view first, then select it in the derived view.
+- A derived metrics view never defines new dimensions or measures. If a new dimension or measure is needed, add it to the parent metrics view first, then select it in the derived view.
+- `dimensions:` and `measures:` in a derived metrics view only override the presentation of selected parent fields (see below). Each entry needs `name:` and must not set `column`, `expression`, `type`, `window`, `per`, `requires` or any other key that defines the field.
 - Do NOT set `model:`, `table:`, `connector:`, `database:`, `database_schema:` or `cache:`. These are always inherited from the parent.
 - `parent_dimensions:` and `parent_measures:` are only valid when `parent:` is set.
 - `smallest_time_grain:`, if set, must be equal to or coarser than the parent's (e.g. parent `hour`, child `day` is fine; child `minute` is not).
 - The parent must be a valid metrics view in the project. If the parent has an error, fix the parent first.
 
 **Properties you can override**: `display_name`, `description`, `timeseries`, `smallest_time_grain`, `first_day_of_week`, `first_month_of_year`, `ai_instructions`. If omitted, `timeseries` and the time settings are inherited from the parent; `display_name` and `description` are not inherited.
+
+**Overriding field presentation**: list parent fields under `dimensions:` or `measures:` to change how they are shown, without editing the parent (for example when the parent is generated). Keys you set replace the parent's; keys you omit are inherited. Dimensions accept `display_name`, `description` and `tags`; measures also accept `format_preset`, `format_d3`, `format_d3_locale`, `lower_is_better` and `valid_percent_of_total`. Setting `format_preset` replaces the parent's `format_d3` and vice versa. An override cannot clear a value: empty values, and `false` for `lower_is_better` or `valid_percent_of_total`, are errors.
+
+```yaml
+type: metrics_view
+parent: orders
+dimensions:
+  - name: country
+    display_name: Market
+measures:
+  - name: total_revenue
+    display_name: Net Revenue
+    format_preset: currency_eur
+```
 
 **Security**: the parent's security rules are always inherited. If the derived view sets its own `security.access`, it replaces the parent's `access` rule; all other parent rules (`row_filter`, `exclude`, etc.) still apply, and any rules on the derived view are added on top. This makes derived views a good fit for narrowing access for a particular audience:
 

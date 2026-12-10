@@ -13,6 +13,7 @@ import (
 	"github.com/rilldata/rill/admin/server/auth"
 	adminv1 "github.com/rilldata/rill/proto/gen/rill/admin/v1"
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
+	"github.com/rilldata/rill/runtime/client"
 	"github.com/rilldata/rill/runtime/pkg/observability"
 	"go.opentelemetry.io/otel/attribute"
 	"google.golang.org/grpc/codes"
@@ -23,6 +24,12 @@ import (
 )
 
 const magicAuthTokenFilterMaxSize = 1024
+
+// errPublicURLsDisabled is the error message for requests refused because the project's public_url feature flag is off.
+const errPublicURLsDisabled = "public URLs are turned off for this project"
+
+// errPublicURLsUnchecked is the error message for requests refused because the project's public_url feature flag can't be read.
+const errPublicURLsUnchecked = "the project is hibernated or not deployed, so its public_url feature flag can't be checked"
 
 // magicAuthTokenSessionTTL is the validity of a session issued by UnlockMagicAuthToken.
 // A session also expires when the magic auth token it belongs to expires.
@@ -49,6 +56,12 @@ func (s *Server) IssueMagicAuthToken(ctx context.Context, req *adminv1.IssueMagi
 	projPerms := claims.ProjectPermissions(ctx, proj.OrganizationID, proj.ID)
 	if !projPerms.CreateMagicAuthTokens {
 		return nil, status.Error(codes.PermissionDenied, "not allowed to create a magic auth token")
+	}
+
+	// Internal tokens for report and alert emails are issued by the admin service directly, so this only refuses public URLs.
+	err = s.checkPublicURLsEnabled(ctx, proj, projPerms)
+	if err != nil {
+		return nil, err
 	}
 
 	if req.ResourceName != "" && req.ResourceType != "" { // nolint:staticcheck // for backwards compatibility
@@ -97,7 +110,7 @@ func (s *Server) IssueMagicAuthToken(ctx context.Context, req *adminv1.IssueMagi
 		//
 		// NOTE: A problem with this approach is that if we change the built-in format of JWT attributes, these will remain as they were when captured.
 		// NOTE: Another problem is that if the creator is an admin, attrs["admin"] will be true. It shouldn't be a problem today, but could end up leaking some privileges in the future if we're not careful.
-		attrs, err := s.jwtAttributesForUser(ctx, claims.OwnerID(), proj.OrganizationID, projPerms)
+		attrs, err := s.admin.JWTAttributesForUser(ctx, claims.OwnerID(), proj.OrganizationID, projPerms)
 		if err != nil {
 			return nil, err
 		}
@@ -316,6 +329,14 @@ func (s *Server) UpdateMagicAuthToken(ctx context.Context, req *adminv1.UpdateMa
 		}
 	}
 
+	// Removing the password opens the public URL to anyone with the link, which the project may have turned off.
+	if req.RemovePassword {
+		err = s.checkPublicURLsEnabled(ctx, proj, projPerms)
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	// Hash the new password before the transaction, so the token's row is not locked while bcrypt runs.
 	var newPasswordHash []byte
 	if req.Password != nil {
@@ -412,6 +433,55 @@ func (s *Server) UnlockMagicAuthToken(ctx context.Context, req *adminv1.UnlockMa
 		SessionToken: sessTkn.String(),
 		ExpiresOn:    timestamppb.New(sess.ExpiresOn),
 	}, nil
+}
+
+// checkPublicURLsEnabled fails with FailedPrecondition when the project's public_url feature flag is off for the caller.
+// Feature flags come from the project's rill.yaml and can depend on the user,
+// so the project's runtime resolves them with a token for the caller, the same way the UI gets them.
+// A hibernated or undeployed project has no runtime to ask, so it is refused too;
+// otherwise a direct API call could create a public URL that works once the project runs again.
+func (s *Server) checkPublicURLsEnabled(ctx context.Context, proj *database.Project, projPerms *adminv1.ProjectPermissions) error {
+	if proj.PrimaryDeploymentID == nil {
+		return status.Error(codes.FailedPrecondition, errPublicURLsUnchecked)
+	}
+	depl, err := s.admin.DB.FindDeployment(ctx, *proj.PrimaryDeploymentID)
+	if err != nil {
+		return err
+	}
+	if depl.RuntimeHost == "" {
+		return status.Error(codes.FailedPrecondition, errPublicURLsUnchecked)
+	}
+
+	jwt, err := s.issueRuntimeToken(ctx, &issueRuntimeTokenOptions{
+		project:            proj,
+		deployment:         depl,
+		projectPermissions: projPerms,
+		forOwner:           true,
+		ttl:                time.Minute,
+	})
+	if err != nil {
+		return err
+	}
+	rt, err := client.New(depl.RuntimeHost, jwt)
+	if err != nil {
+		return err
+	}
+	defer rt.Close()
+
+	res, err := rt.GetInstance(ctx, &runtimev1.GetInstanceRequest{InstanceId: depl.RuntimeInstanceID})
+	if err != nil {
+		return fmt.Errorf("failed to read the project's feature flags: %w", err)
+	}
+	flags := res.Instance.FeatureFlags
+	enabled, ok := flags["publicUrl"]
+	if !ok {
+		// Runtimes from before the public_url flag only have hide_public_url.
+		enabled = !flags["hidePublicUrl"]
+	}
+	if !enabled {
+		return status.Error(codes.FailedPrecondition, errPublicURLsDisabled)
+	}
+	return nil
 }
 
 func (s *Server) magicAuthTokensToPB(tkns []*database.MagicAuthTokenWithUser, org *database.Organization, proj *database.Project) ([]*adminv1.MagicAuthToken, error) {

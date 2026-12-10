@@ -14,13 +14,15 @@
 
 <script lang="ts">
   import { page } from "$app/stores";
-  import {
-    getAlertDashboardName,
-    unwrapQueryData,
-    useAlertDashboardState,
-  } from "@rilldata/web-admin/features/alerts/selectors.ts";
+  import { getAlertDashboardName } from "@rilldata/web-admin/features/alerts/selectors.ts";
   import { DialogTitle } from "@rilldata/web-common/components/dialog";
   import * as DialogTabs from "@rilldata/web-common/components/dialog/tabs";
+  import {
+    AIConditionType,
+    generateAIAlertName,
+    getAIAlertResolverProps,
+    getAlertAggregationRequest,
+  } from "@rilldata/web-common/features/alerts/ai-alert-utils.ts";
   import { getNewAlertInitialFormValues } from "@rilldata/web-common/features/alerts/create-alert-utils.ts";
   import AlertDialogCriteriaTab from "@rilldata/web-common/features/alerts/criteria-tab/AlertDialogCriteriaTab.svelte";
   import AlertDialogDataTab from "@rilldata/web-common/features/alerts/data-tab/AlertDialogDataTab.svelte";
@@ -37,10 +39,11 @@
     generateAlertName,
     isSomeFieldTainted,
   } from "@rilldata/web-common/features/alerts/utils.ts";
-  import { getProtoFromDashboardState } from "@rilldata/web-common/features/dashboards/proto-state/toProto.ts";
-  import { useExploreState } from "@rilldata/web-common/features/dashboards/stores/dashboard-stores.ts";
-  import type { ExploreState } from "@rilldata/web-common/features/dashboards/stores/explore-state.ts";
-  import { ResourceKind } from "@rilldata/web-common/features/entity-management/resource-selectors.ts";
+  import {
+    ResourceKind,
+    useFilteredResources,
+  } from "@rilldata/web-common/features/entity-management/resource-selectors.ts";
+  import { templateToSave } from "@rilldata/web-common/features/notification-templates/template-options";
   import { useExploreValidSpec } from "@rilldata/web-common/features/explores/selectors.ts";
   import { convertFormValuesToCronExpression } from "@rilldata/web-common/features/scheduled-reports/time-utils.ts";
   import {
@@ -63,6 +66,7 @@
   import { onDestroy } from "svelte";
   import type { AlertFormMetadataProvider } from "@rilldata/web-common/features/alerts/AlertFormMetadataProvider.ts";
   import { EmbedStore } from "@rilldata/web-common/features/embeds/embed-store.ts";
+  import { augmentUrlParams } from "@rilldata/web-common/features/dashboards/url-state/augment-url-params.ts";
 
   export let onClose: () => void;
   export let onCancel: () => void;
@@ -73,15 +77,18 @@
   export let showEmbedOwnerEmail: boolean;
 
   const isEmbedded = EmbedStore.isEmbedded();
-  // Alerts created from an embed run as the creator, and can't be sent to Slack,
+  // Alerts created from an embed run as the creator, can't be sent to Slack and can't use an AI condition,
   // including when an admin edits one outside of the embed.
-  const slackAllowed =
-    !isEmbedded &&
-    !(
-      props.mode === "edit" && props.alertSpec.annotations?.admin_embed_owner_id
-    );
+  const isCreatedFromEmbed =
+    isEmbedded ||
+    (props.mode === "edit" &&
+      !!props.alertSpec.annotations?.admin_embed_owner_id);
 
   const runtimeClient = useRuntimeClient();
+  const templatesQuery = useFilteredResources(
+    runtimeClient,
+    ResourceKind.NotificationTemplate,
+  );
 
   $: ({ alert: alertName } = $page.params);
   $: ({ instanceId } = runtimeClient);
@@ -97,12 +104,6 @@
 
   $: validExploreSpec = useExploreValidSpec(runtimeClient, exploreName);
   $: metricsViewSpec = $validExploreSpec.data?.metricsView ?? {};
-  $: exploreSpec = $validExploreSpec.data?.explore ?? {};
-
-  const exploreState =
-    props.mode === "create"
-      ? useExploreState(props.exploreName)
-      : unwrapQueryData(useAlertDashboardState(runtimeClient, props.alertSpec));
 
   const { mutation } = provider;
 
@@ -121,12 +122,9 @@
       props.mode === "create"
         ? get(page).url.searchParams
         : getFilterParamsFromAggregationRequest(
-            JSON.parse(
-              props.alertSpec.queryArgsJson ||
-                (props.alertSpec.resolverProperties?.query_args_json as
-                  | string
-                  | undefined) ||
-                "{}",
+            getAlertAggregationRequest(
+              props.alertSpec,
+              initialValues.metricsViewName,
             ),
           ),
     );
@@ -178,6 +176,13 @@
       values.dayOfMonth,
     );
 
+    const isAIAlert = values.conditionType === AIConditionType;
+    // Keyed by the metrics view's resource name, which can differ in casing from the explore's reference.
+    const where =
+      expressionFilterManager.topLevelJoiner.expr[
+        expressionFilterManager.metricsViewsProvider.metricsViewNames[0]
+      ];
+
     await $mutation.mutateAsync({
       org: provider.organization,
       project: provider.project,
@@ -185,17 +190,25 @@
       data: {
         options: {
           displayName: values.name,
-          queryName: "MetricsViewAggregation",
-          queryArgsJson: JSON.stringify(
-            getAlertQueryArgsFromFormValues(
-              values,
-              // Keyed by the metrics view's resource name, which can differ in casing from the explore's reference.
-              expressionFilterManager.topLevelJoiner.expr[
-                expressionFilterManager.metricsViewsProvider.metricsViewNames[0]
-              ],
-              timeFilterManager,
-            ),
-          ),
+          ...(isAIAlert
+            ? {
+                resolver: "ai",
+                resolverProperties: getAIAlertResolverProps(
+                  values,
+                  where,
+                  timeFilterManager,
+                ),
+              }
+            : {
+                queryName: "MetricsViewAggregation",
+                queryArgsJson: JSON.stringify(
+                  getAlertQueryArgsFromFormValues(
+                    values,
+                    where,
+                    timeFilterManager,
+                  ),
+                ),
+              }),
           metricsViewName: values.metricsViewName,
           notifyRowsLimit: getNotifyRowsLimitFromFormValues(values),
           slackChannels: values.enableSlackNotification
@@ -213,8 +226,18 @@
             isEmbedded && showEmbedOwnerEmail
               ? values.embedOwnerEmail.trim()
               : undefined,
-          // Attachments are only sent with emails, and the export options only apply to attachments
-          ...(values.enableEmailNotification && values.exportAttach
+          notificationTemplate:
+            templateToSave(
+              $templatesQuery.data ?? [],
+              "alert",
+              values.notificationTemplate,
+            ) || undefined,
+          notificationMessage: values.notificationMessage || undefined,
+          // Attachments are only sent with emails, and the export options only apply to attachments.
+          // An AI alert has no rows to attach.
+          ...(values.enableEmailNotification &&
+          values.exportAttach &&
+          !isAIAlert
             ? {
                 exportAttach: true,
                 exportFormat: values.exportFormat,
@@ -222,14 +245,21 @@
                 exportIncludeHeader: values.exportIncludeHeader,
               }
             : { exportAttach: false }),
-          refreshCron: !values.refreshWhenDataRefreshes ? refreshCron : "", // for testing: "* * * * *"
+          // An AI alert is always checked on a schedule (see AlertDialogDeliveryTab).
+          refreshCron:
+            isAIAlert || !values.refreshWhenDataRefreshes ? refreshCron : "", // for testing: "* * * * *"
           refreshTimeZone: values.timeZone,
           renotify: !!values.snooze,
           renotifyAfterSeconds: values.snooze ? Number(values.snooze) : 0,
           webOpenPath: `/explore/${encodeURIComponent(exploreName)}`,
-          webOpenState: getProtoFromDashboardState(
-            $exploreState as ExploreState,
-            exploreSpec,
+          webOpenState: augmentUrlParams(
+            "explore",
+            // An edited alert keeps its own state, never the current page's url.
+            props.mode === "edit"
+              ? (props.alertSpec?.annotations ?? {})
+              : undefined,
+            expressionFilterManager,
+            timeFilterManager,
           ),
         },
       },
@@ -299,13 +329,16 @@
       return;
     }
     // if the user came to the delivery tab and name was not changed then auto generate it
-    const name = generateAlertName(
-      $form,
-      timeFilterManager.showComparison
-        ? timeFilterManager.comparisonTimeRange
-        : undefined,
-      metricsViewSpec,
-    );
+    const name =
+      $form.conditionType === AIConditionType
+        ? generateAIAlertName($form.aiCondition)
+        : generateAlertName(
+            $form,
+            timeFilterManager.showComparison
+              ? timeFilterManager.comparisonTimeRange
+              : undefined,
+            metricsViewSpec,
+          );
     if (!name) return;
     $form.name = name;
   }
@@ -348,6 +381,7 @@
           {expressionFilterManager}
           {timeFilterManager}
           {dashboardConfigProvider}
+          aiConditionAllowed={!isCreatedFromEmbed}
         />
       </DialogTabs.Content>
       <DialogTabs.Content {currentTabIndex} tabIndex={1} value={tabs[1]}>
@@ -363,7 +397,7 @@
           {exploreName}
           {provider}
           {showEmbedOwnerEmail}
-          {slackAllowed}
+          slackAllowed={!isCreatedFromEmbed}
         />
       </DialogTabs.Content>
     </div>

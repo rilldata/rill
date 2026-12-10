@@ -18,6 +18,8 @@ export class RowsBlock {
   name: string;
   /** User-facing label of a tab; empty for a container, which has none. */
   displayName: string;
+  /** For a container: whether viewers see a frame around its controls and rows. */
+  frame = false;
   /** The rows. */
   grid: Grid;
   /** YAML path of the rows, e.g. ["rows", 2, "tabs", 0, "rows"] for a tab or ["rows", 1, "rows"] for a container. */

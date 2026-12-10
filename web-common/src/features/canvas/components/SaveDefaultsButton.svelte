@@ -23,7 +23,7 @@
 
   let {
     canvasEntity: {
-      _rows,
+      layout,
       saveDefaultFilters,
       defaultUrlParamsStore,
       dashboardProvider,
@@ -74,8 +74,8 @@
     return true;
   });
 
-  let rows = $derived($_rows);
-  let canvasIsEmpty = $derived(rows.length === 0);
+  // Rows, tab groups and containers all count: a canvas can hold its widgets in blocks only.
+  let canvasIsEmpty = $derived($layout.length === 0);
 </script>
 
 <Button

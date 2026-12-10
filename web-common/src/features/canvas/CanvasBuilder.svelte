@@ -16,6 +16,8 @@
   import ReconcilingSpinner from "../entity-management/ReconcilingSpinner.svelte";
   import AddComponentDropdown from "./AddComponentDropdown.svelte";
   import BlockDeleteDialog from "./BlockDeleteDialog.svelte";
+  import { readControls } from "./controls/control-edit";
+  import UngroupDialog from "./UngroupDialog.svelte";
   import CanvasComponent from "./CanvasComponent.svelte";
   import CanvasDashboardWrapper from "./CanvasDashboardWrapper.svelte";
   import type { BaseCanvasComponent } from "./components/BaseCanvasComponent";
@@ -55,6 +57,7 @@
     addBlockAt,
     blockHasContent,
     deleteBlock,
+    canvasItemNames,
     duplicateBlock,
     moveBlock,
     moveItemAcrossContainers,
@@ -107,6 +110,8 @@
     undefined;
   // Top-level index of a container waiting for its delete to be confirmed.
   let pendingBlockDelete: number | undefined = undefined;
+  // Top-level index of a container with viewer controls waiting for its ungroup to be confirmed.
+  let pendingUngroup: number | undefined = undefined;
 
   $: ({ canvasEntity } = getCanvasStore(canvasName, instanceId));
   $: ({
@@ -422,6 +427,7 @@
           resolvedComponents,
           transaction,
           componentResources: componentResourceMap,
+          takenItemNames: canvasItemNames(contents),
         });
 
       if (selectedId) {
@@ -612,6 +618,15 @@
 
   function wrapRowAt(rowIndex: number, kind: BlockKind) {
     if (wrapRow(contents, rowIndex, kind)) updateContents();
+  }
+
+  // Ungroup a container, asking first when it has viewer controls, which go with it.
+  function requestUngroup(blockIndex: number) {
+    if (readControls(contents, ["rows", blockIndex]).length) {
+      pendingUngroup = blockIndex;
+      return;
+    }
+    ungroupContainerAt(blockIndex);
   }
 
   // Replace a container with its rows, which keep its condition (see unwrapRows).
@@ -963,6 +978,7 @@
     {#if block.kind === "tab-group"}
       <EditableCanvasTabGroup
         group={block.group}
+        canvas={canvasEntity}
         blockIndex={block.rowIndex}
         zIndex={blocks.length - blockIndex}
         isLastBlock={blockIndex === blocks.length - 1}
@@ -1022,7 +1038,7 @@
         onSelectBlock={selectBlock}
         onBlockMouseDown={handleBlockMouseDown}
         onDuplicateBlock={duplicateBlockAt}
-        onUngroup={ungroupContainerAt}
+        onUngroup={requestUngroup}
         onDeleteBlock={requestDeleteBlock}
       />
     {:else if layoutRows[block.freeRowIndex]}
@@ -1250,6 +1266,17 @@
       </AlertDialog.Footer>
     </AlertDialog.Content>
   </AlertDialog.Root>
+{/if}
+
+{#if pendingUngroup !== undefined}
+  <UngroupDialog
+    controls={readControls(contents, ["rows", pendingUngroup]).length}
+    onConfirm={() => {
+      if (pendingUngroup !== undefined) ungroupContainerAt(pendingUngroup);
+      pendingUngroup = undefined;
+    }}
+    onCancel={() => (pendingUngroup = undefined)}
+  />
 {/if}
 
 {#if pendingBlockDelete !== undefined}

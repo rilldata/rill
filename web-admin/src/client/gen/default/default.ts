@@ -31,6 +31,7 @@ import type {
   AdminServiceCancelBillingSubscriptionParams,
   AdminServiceConnectProjectToGithubBody,
   AdminServiceCreateAlertBodyBody,
+  AdminServiceCreateAlertForUserBody,
   AdminServiceCreateAssetBody,
   AdminServiceCreateDeploymentBody,
   AdminServiceCreateGithubPullRequestBody,
@@ -39,8 +40,11 @@ import type {
   AdminServiceCreateProjectBody,
   AdminServiceCreateProjectWhitelistedDomainBodyBody,
   AdminServiceCreateReportBodyBody,
+  AdminServiceCreateReportForUserBody,
   AdminServiceCreateServiceBody,
   AdminServiceCreateUsergroupBody,
+  AdminServiceDeleteAlertForUserParams,
+  AdminServiceDeleteReportForUserParams,
   AdminServiceDeleteUserParams,
   AdminServiceDeleteVirtualFileParams,
   AdminServiceEditPersonalFileBody,
@@ -105,6 +109,7 @@ import type {
   AdminServiceUpdateProjectBody,
   AdminServiceUpdateProjectVariablesBody,
   AdminServiceUpdateServiceBody,
+  AdminServiceUpdateSlackIntegrationBody,
   AdminServiceUpdateUsergroupBody,
   RpcStatus,
   V1AddOrganizationMemberUserResponse,
@@ -117,6 +122,7 @@ import type {
   V1CompleteRequest,
   V1CompleteResponse,
   V1ConnectProjectToGithubResponse,
+  V1CreateAlertForUserResponse,
   V1CreateAlertResponse,
   V1CreateAssetResponse,
   V1CreateBookmarkRequest,
@@ -129,10 +135,12 @@ import type {
   V1CreatePersonalFileResponse,
   V1CreateProjectResponse,
   V1CreateProjectWhitelistedDomainResponse,
+  V1CreateReportForUserResponse,
   V1CreateReportResponse,
   V1CreateServiceResponse,
   V1CreateUsergroupResponse,
   V1CreateWhitelistedDomainResponse,
+  V1DeleteAlertForUserResponse,
   V1DeleteAlertResponse,
   V1DeleteConnectorOAuthTokenRequest,
   V1DeleteConnectorOAuthTokenResponse,
@@ -140,8 +148,10 @@ import type {
   V1DeleteOrganizationResponse,
   V1DeletePersonalFileResponse,
   V1DeleteProjectResponse,
+  V1DeleteReportForUserResponse,
   V1DeleteReportResponse,
   V1DeleteServiceResponse,
+  V1DeleteSlackIntegrationResponse,
   V1DeleteUserResponse,
   V1DeleteUsergroupResponse,
   V1DeleteVirtualFileResponse,
@@ -184,6 +194,7 @@ import type {
   V1GetRepoMetaResponse,
   V1GetReportMetaResponse,
   V1GetServiceResponse,
+  V1GetSlackIntegrationResponse,
   V1GetUserResponse,
   V1GetUsergroupResponse,
   V1GetVirtualFileResponse,
@@ -304,6 +315,7 @@ import type {
   V1UpdateProjectResponse,
   V1UpdateProjectVariablesResponse,
   V1UpdateServiceResponse,
+  V1UpdateSlackIntegrationResponse,
   V1UpdateUserPreferencesRequest,
   V1UpdateUserPreferencesResponse,
   V1UpdateUsergroupResponse,
@@ -11422,6 +11434,270 @@ export const createAdminServiceIssueServiceAuthToken = <
   return createMutation(mutationOptions, queryClient);
 };
 /**
+ * @summary GetSlackIntegration returns the status of the Rill app for Slack in an organization.
+ */
+export const adminServiceGetSlackIntegration = (
+  org: string,
+  signal?: AbortSignal,
+) => {
+  return httpClient<V1GetSlackIntegrationResponse>({
+    url: `/v1/orgs/${org}/slack`,
+    method: "GET",
+    signal,
+  });
+};
+
+export const getAdminServiceGetSlackIntegrationQueryKey = (org?: string) => {
+  return [`/v1/orgs/${org}/slack`] as const;
+};
+
+export const getAdminServiceGetSlackIntegrationQueryOptions = <
+  TData = Awaited<ReturnType<typeof adminServiceGetSlackIntegration>>,
+  TError = RpcStatus,
+>(
+  org: string,
+  options?: {
+    query?: Partial<
+      CreateQueryOptions<
+        Awaited<ReturnType<typeof adminServiceGetSlackIntegration>>,
+        TError,
+        TData
+      >
+    >;
+  },
+) => {
+  const { query: queryOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getAdminServiceGetSlackIntegrationQueryKey(org);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof adminServiceGetSlackIntegration>>
+  > = ({ signal }) => adminServiceGetSlackIntegration(org, signal);
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!org,
+    ...queryOptions,
+  } as CreateQueryOptions<
+    Awaited<ReturnType<typeof adminServiceGetSlackIntegration>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type AdminServiceGetSlackIntegrationQueryResult = NonNullable<
+  Awaited<ReturnType<typeof adminServiceGetSlackIntegration>>
+>;
+export type AdminServiceGetSlackIntegrationQueryError = RpcStatus;
+
+/**
+ * @summary GetSlackIntegration returns the status of the Rill app for Slack in an organization.
+ */
+
+export function createAdminServiceGetSlackIntegration<
+  TData = Awaited<ReturnType<typeof adminServiceGetSlackIntegration>>,
+  TError = RpcStatus,
+>(
+  org: string,
+  options?: {
+    query?: Partial<
+      CreateQueryOptions<
+        Awaited<ReturnType<typeof adminServiceGetSlackIntegration>>,
+        TError,
+        TData
+      >
+    >;
+  },
+  queryClient?: QueryClient,
+): CreateQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getAdminServiceGetSlackIntegrationQueryOptions(
+    org,
+    options,
+  );
+
+  const query = createQuery(queryOptions, queryClient) as CreateQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  query.queryKey = queryOptions.queryKey;
+
+  return query;
+}
+
+/**
+ * @summary DeleteSlackIntegration uninstalls the Rill app from an organization's Slack workspace.
+It deletes the stored credentials, the users' connections and the conversation mappings.
+ */
+export const adminServiceDeleteSlackIntegration = (org: string) => {
+  return httpClient<V1DeleteSlackIntegrationResponse>({
+    url: `/v1/orgs/${org}/slack`,
+    method: "DELETE",
+  });
+};
+
+export const getAdminServiceDeleteSlackIntegrationMutationOptions = <
+  TError = RpcStatus,
+  TContext = unknown,
+>(options?: {
+  mutation?: CreateMutationOptions<
+    Awaited<ReturnType<typeof adminServiceDeleteSlackIntegration>>,
+    TError,
+    { org: string },
+    TContext
+  >;
+}): CreateMutationOptions<
+  Awaited<ReturnType<typeof adminServiceDeleteSlackIntegration>>,
+  TError,
+  { org: string },
+  TContext
+> => {
+  const mutationKey = ["adminServiceDeleteSlackIntegration"];
+  const { mutation: mutationOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminServiceDeleteSlackIntegration>>,
+    { org: string }
+  > = (props) => {
+    const { org } = props ?? {};
+
+    return adminServiceDeleteSlackIntegration(org);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AdminServiceDeleteSlackIntegrationMutationResult = NonNullable<
+  Awaited<ReturnType<typeof adminServiceDeleteSlackIntegration>>
+>;
+
+export type AdminServiceDeleteSlackIntegrationMutationError = RpcStatus;
+
+/**
+ * @summary DeleteSlackIntegration uninstalls the Rill app from an organization's Slack workspace.
+It deletes the stored credentials, the users' connections and the conversation mappings.
+ */
+export const createAdminServiceDeleteSlackIntegration = <
+  TError = RpcStatus,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: CreateMutationOptions<
+      Awaited<ReturnType<typeof adminServiceDeleteSlackIntegration>>,
+      TError,
+      { org: string },
+      TContext
+    >;
+  },
+  queryClient?: QueryClient,
+): CreateMutationResult<
+  Awaited<ReturnType<typeof adminServiceDeleteSlackIntegration>>,
+  TError,
+  { org: string },
+  TContext
+> => {
+  const mutationOptions =
+    getAdminServiceDeleteSlackIntegrationMutationOptions(options);
+
+  return createMutation(mutationOptions, queryClient);
+};
+/**
+ * @summary UpdateSlackIntegration pauses or resumes the Rill app for Slack in an organization.
+ */
+export const adminServiceUpdateSlackIntegration = (
+  org: string,
+  adminServiceUpdateSlackIntegrationBody: AdminServiceUpdateSlackIntegrationBody,
+) => {
+  return httpClient<V1UpdateSlackIntegrationResponse>({
+    url: `/v1/orgs/${org}/slack`,
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    data: adminServiceUpdateSlackIntegrationBody,
+  });
+};
+
+export const getAdminServiceUpdateSlackIntegrationMutationOptions = <
+  TError = RpcStatus,
+  TContext = unknown,
+>(options?: {
+  mutation?: CreateMutationOptions<
+    Awaited<ReturnType<typeof adminServiceUpdateSlackIntegration>>,
+    TError,
+    { org: string; data: AdminServiceUpdateSlackIntegrationBody },
+    TContext
+  >;
+}): CreateMutationOptions<
+  Awaited<ReturnType<typeof adminServiceUpdateSlackIntegration>>,
+  TError,
+  { org: string; data: AdminServiceUpdateSlackIntegrationBody },
+  TContext
+> => {
+  const mutationKey = ["adminServiceUpdateSlackIntegration"];
+  const { mutation: mutationOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminServiceUpdateSlackIntegration>>,
+    { org: string; data: AdminServiceUpdateSlackIntegrationBody }
+  > = (props) => {
+    const { org, data } = props ?? {};
+
+    return adminServiceUpdateSlackIntegration(org, data);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AdminServiceUpdateSlackIntegrationMutationResult = NonNullable<
+  Awaited<ReturnType<typeof adminServiceUpdateSlackIntegration>>
+>;
+export type AdminServiceUpdateSlackIntegrationMutationBody =
+  AdminServiceUpdateSlackIntegrationBody;
+export type AdminServiceUpdateSlackIntegrationMutationError = RpcStatus;
+
+/**
+ * @summary UpdateSlackIntegration pauses or resumes the Rill app for Slack in an organization.
+ */
+export const createAdminServiceUpdateSlackIntegration = <
+  TError = RpcStatus,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: CreateMutationOptions<
+      Awaited<ReturnType<typeof adminServiceUpdateSlackIntegration>>,
+      TError,
+      { org: string; data: AdminServiceUpdateSlackIntegrationBody },
+      TContext
+    >;
+  },
+  queryClient?: QueryClient,
+): CreateMutationResult<
+  Awaited<ReturnType<typeof adminServiceUpdateSlackIntegration>>,
+  TError,
+  { org: string; data: AdminServiceUpdateSlackIntegrationBody },
+  TContext
+> => {
+  const mutationOptions =
+    getAdminServiceUpdateSlackIntegrationMutationOptions(options);
+
+  return createMutation(mutationOptions, queryClient);
+};
+/**
  * @summary ListOrganizationMemberUsergroups lists the organization's user groups
  */
 export const adminServiceListOrganizationMemberUsergroups = (
@@ -13754,6 +14030,207 @@ export function createAdminServiceGetProjectByID<
 }
 
 /**
+ * @summary DeleteAlertForUser deletes an alert owned by a user, like DeleteAlert does for the calling user.
+It can only be called by the project's primary deployment, for the user of its session, and only deletes alerts the user owns.
+ */
+export const adminServiceDeleteAlertForUser = (
+  projectId: string,
+  name: string,
+  params?: AdminServiceDeleteAlertForUserParams,
+) => {
+  return httpClient<V1DeleteAlertForUserResponse>({
+    url: `/v1/projects/${projectId}/alerts/${name}/for-user`,
+    method: "DELETE",
+    params,
+  });
+};
+
+export const getAdminServiceDeleteAlertForUserMutationOptions = <
+  TError = RpcStatus,
+  TContext = unknown,
+>(options?: {
+  mutation?: CreateMutationOptions<
+    Awaited<ReturnType<typeof adminServiceDeleteAlertForUser>>,
+    TError,
+    {
+      projectId: string;
+      name: string;
+      params?: AdminServiceDeleteAlertForUserParams;
+    },
+    TContext
+  >;
+}): CreateMutationOptions<
+  Awaited<ReturnType<typeof adminServiceDeleteAlertForUser>>,
+  TError,
+  {
+    projectId: string;
+    name: string;
+    params?: AdminServiceDeleteAlertForUserParams;
+  },
+  TContext
+> => {
+  const mutationKey = ["adminServiceDeleteAlertForUser"];
+  const { mutation: mutationOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminServiceDeleteAlertForUser>>,
+    {
+      projectId: string;
+      name: string;
+      params?: AdminServiceDeleteAlertForUserParams;
+    }
+  > = (props) => {
+    const { projectId, name, params } = props ?? {};
+
+    return adminServiceDeleteAlertForUser(projectId, name, params);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AdminServiceDeleteAlertForUserMutationResult = NonNullable<
+  Awaited<ReturnType<typeof adminServiceDeleteAlertForUser>>
+>;
+
+export type AdminServiceDeleteAlertForUserMutationError = RpcStatus;
+
+/**
+ * @summary DeleteAlertForUser deletes an alert owned by a user, like DeleteAlert does for the calling user.
+It can only be called by the project's primary deployment, for the user of its session, and only deletes alerts the user owns.
+ */
+export const createAdminServiceDeleteAlertForUser = <
+  TError = RpcStatus,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: CreateMutationOptions<
+      Awaited<ReturnType<typeof adminServiceDeleteAlertForUser>>,
+      TError,
+      {
+        projectId: string;
+        name: string;
+        params?: AdminServiceDeleteAlertForUserParams;
+      },
+      TContext
+    >;
+  },
+  queryClient?: QueryClient,
+): CreateMutationResult<
+  Awaited<ReturnType<typeof adminServiceDeleteAlertForUser>>,
+  TError,
+  {
+    projectId: string;
+    name: string;
+    params?: AdminServiceDeleteAlertForUserParams;
+  },
+  TContext
+> => {
+  const mutationOptions =
+    getAdminServiceDeleteAlertForUserMutationOptions(options);
+
+  return createMutation(mutationOptions, queryClient);
+};
+/**
+ * @summary CreateAlertForUser creates an alert owned by a user, like CreateAlert does for the calling user.
+It can only be called by the project's primary deployment, for the user of its session.
+It's currently only called by AI tools in the runtime, so it only notifies project members:
+recipients default to the user, other email recipients and Slack users must be members of the project, and Slack channels and webhooks are rejected.
+ */
+export const adminServiceCreateAlertForUser = (
+  projectId: string,
+  adminServiceCreateAlertForUserBody: AdminServiceCreateAlertForUserBody,
+  signal?: AbortSignal,
+) => {
+  return httpClient<V1CreateAlertForUserResponse>({
+    url: `/v1/projects/${projectId}/alerts/for-user`,
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    data: adminServiceCreateAlertForUserBody,
+    signal,
+  });
+};
+
+export const getAdminServiceCreateAlertForUserMutationOptions = <
+  TError = RpcStatus,
+  TContext = unknown,
+>(options?: {
+  mutation?: CreateMutationOptions<
+    Awaited<ReturnType<typeof adminServiceCreateAlertForUser>>,
+    TError,
+    { projectId: string; data: AdminServiceCreateAlertForUserBody },
+    TContext
+  >;
+}): CreateMutationOptions<
+  Awaited<ReturnType<typeof adminServiceCreateAlertForUser>>,
+  TError,
+  { projectId: string; data: AdminServiceCreateAlertForUserBody },
+  TContext
+> => {
+  const mutationKey = ["adminServiceCreateAlertForUser"];
+  const { mutation: mutationOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminServiceCreateAlertForUser>>,
+    { projectId: string; data: AdminServiceCreateAlertForUserBody }
+  > = (props) => {
+    const { projectId, data } = props ?? {};
+
+    return adminServiceCreateAlertForUser(projectId, data);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AdminServiceCreateAlertForUserMutationResult = NonNullable<
+  Awaited<ReturnType<typeof adminServiceCreateAlertForUser>>
+>;
+export type AdminServiceCreateAlertForUserMutationBody =
+  AdminServiceCreateAlertForUserBody;
+export type AdminServiceCreateAlertForUserMutationError = RpcStatus;
+
+/**
+ * @summary CreateAlertForUser creates an alert owned by a user, like CreateAlert does for the calling user.
+It can only be called by the project's primary deployment, for the user of its session.
+It's currently only called by AI tools in the runtime, so it only notifies project members:
+recipients default to the user, other email recipients and Slack users must be members of the project, and Slack channels and webhooks are rejected.
+ */
+export const createAdminServiceCreateAlertForUser = <
+  TError = RpcStatus,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: CreateMutationOptions<
+      Awaited<ReturnType<typeof adminServiceCreateAlertForUser>>,
+      TError,
+      { projectId: string; data: AdminServiceCreateAlertForUserBody },
+      TContext
+    >;
+  },
+  queryClient?: QueryClient,
+): CreateMutationResult<
+  Awaited<ReturnType<typeof adminServiceCreateAlertForUser>>,
+  TError,
+  { projectId: string; data: AdminServiceCreateAlertForUserBody },
+  TContext
+> => {
+  const mutationOptions =
+    getAdminServiceCreateAlertForUserMutationOptions(options);
+
+  return createMutation(mutationOptions, queryClient);
+};
+/**
  * @summary GetAlertMeta returns metadata for checking an alert. It's currently only called by the alert reconciler in the runtime.
  */
 export const adminServiceGetAlertMeta = (
@@ -14232,6 +14709,207 @@ export const createAdminServiceDeleteVirtualFile = <
 > => {
   const mutationOptions =
     getAdminServiceDeleteVirtualFileMutationOptions(options);
+
+  return createMutation(mutationOptions, queryClient);
+};
+/**
+ * @summary DeleteReportForUser deletes a report owned by a user, like DeleteReport does for the calling user.
+It can only be called by the project's primary deployment, for the user of its session, and only deletes reports the user owns.
+ */
+export const adminServiceDeleteReportForUser = (
+  projectId: string,
+  name: string,
+  params?: AdminServiceDeleteReportForUserParams,
+) => {
+  return httpClient<V1DeleteReportForUserResponse>({
+    url: `/v1/projects/${projectId}/reports/${name}/for-user`,
+    method: "DELETE",
+    params,
+  });
+};
+
+export const getAdminServiceDeleteReportForUserMutationOptions = <
+  TError = RpcStatus,
+  TContext = unknown,
+>(options?: {
+  mutation?: CreateMutationOptions<
+    Awaited<ReturnType<typeof adminServiceDeleteReportForUser>>,
+    TError,
+    {
+      projectId: string;
+      name: string;
+      params?: AdminServiceDeleteReportForUserParams;
+    },
+    TContext
+  >;
+}): CreateMutationOptions<
+  Awaited<ReturnType<typeof adminServiceDeleteReportForUser>>,
+  TError,
+  {
+    projectId: string;
+    name: string;
+    params?: AdminServiceDeleteReportForUserParams;
+  },
+  TContext
+> => {
+  const mutationKey = ["adminServiceDeleteReportForUser"];
+  const { mutation: mutationOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminServiceDeleteReportForUser>>,
+    {
+      projectId: string;
+      name: string;
+      params?: AdminServiceDeleteReportForUserParams;
+    }
+  > = (props) => {
+    const { projectId, name, params } = props ?? {};
+
+    return adminServiceDeleteReportForUser(projectId, name, params);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AdminServiceDeleteReportForUserMutationResult = NonNullable<
+  Awaited<ReturnType<typeof adminServiceDeleteReportForUser>>
+>;
+
+export type AdminServiceDeleteReportForUserMutationError = RpcStatus;
+
+/**
+ * @summary DeleteReportForUser deletes a report owned by a user, like DeleteReport does for the calling user.
+It can only be called by the project's primary deployment, for the user of its session, and only deletes reports the user owns.
+ */
+export const createAdminServiceDeleteReportForUser = <
+  TError = RpcStatus,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: CreateMutationOptions<
+      Awaited<ReturnType<typeof adminServiceDeleteReportForUser>>,
+      TError,
+      {
+        projectId: string;
+        name: string;
+        params?: AdminServiceDeleteReportForUserParams;
+      },
+      TContext
+    >;
+  },
+  queryClient?: QueryClient,
+): CreateMutationResult<
+  Awaited<ReturnType<typeof adminServiceDeleteReportForUser>>,
+  TError,
+  {
+    projectId: string;
+    name: string;
+    params?: AdminServiceDeleteReportForUserParams;
+  },
+  TContext
+> => {
+  const mutationOptions =
+    getAdminServiceDeleteReportForUserMutationOptions(options);
+
+  return createMutation(mutationOptions, queryClient);
+};
+/**
+ * @summary CreateReportForUser creates a report owned by a user, like CreateReport does for the calling user.
+It can only be called by the project's primary deployment, for the user of its session.
+It's currently only called by AI tools in the runtime, so it only delivers to project members:
+recipients default to the user, other email recipients and Slack users must be members of the project, and Slack channels and webhooks are rejected.
+ */
+export const adminServiceCreateReportForUser = (
+  projectId: string,
+  adminServiceCreateReportForUserBody: AdminServiceCreateReportForUserBody,
+  signal?: AbortSignal,
+) => {
+  return httpClient<V1CreateReportForUserResponse>({
+    url: `/v1/projects/${projectId}/reports/for-user`,
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    data: adminServiceCreateReportForUserBody,
+    signal,
+  });
+};
+
+export const getAdminServiceCreateReportForUserMutationOptions = <
+  TError = RpcStatus,
+  TContext = unknown,
+>(options?: {
+  mutation?: CreateMutationOptions<
+    Awaited<ReturnType<typeof adminServiceCreateReportForUser>>,
+    TError,
+    { projectId: string; data: AdminServiceCreateReportForUserBody },
+    TContext
+  >;
+}): CreateMutationOptions<
+  Awaited<ReturnType<typeof adminServiceCreateReportForUser>>,
+  TError,
+  { projectId: string; data: AdminServiceCreateReportForUserBody },
+  TContext
+> => {
+  const mutationKey = ["adminServiceCreateReportForUser"];
+  const { mutation: mutationOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminServiceCreateReportForUser>>,
+    { projectId: string; data: AdminServiceCreateReportForUserBody }
+  > = (props) => {
+    const { projectId, data } = props ?? {};
+
+    return adminServiceCreateReportForUser(projectId, data);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AdminServiceCreateReportForUserMutationResult = NonNullable<
+  Awaited<ReturnType<typeof adminServiceCreateReportForUser>>
+>;
+export type AdminServiceCreateReportForUserMutationBody =
+  AdminServiceCreateReportForUserBody;
+export type AdminServiceCreateReportForUserMutationError = RpcStatus;
+
+/**
+ * @summary CreateReportForUser creates a report owned by a user, like CreateReport does for the calling user.
+It can only be called by the project's primary deployment, for the user of its session.
+It's currently only called by AI tools in the runtime, so it only delivers to project members:
+recipients default to the user, other email recipients and Slack users must be members of the project, and Slack channels and webhooks are rejected.
+ */
+export const createAdminServiceCreateReportForUser = <
+  TError = RpcStatus,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: CreateMutationOptions<
+      Awaited<ReturnType<typeof adminServiceCreateReportForUser>>,
+      TError,
+      { projectId: string; data: AdminServiceCreateReportForUserBody },
+      TContext
+    >;
+  },
+  queryClient?: QueryClient,
+): CreateMutationResult<
+  Awaited<ReturnType<typeof adminServiceCreateReportForUser>>,
+  TError,
+  { projectId: string; data: AdminServiceCreateReportForUserBody },
+  TContext
+> => {
+  const mutationOptions =
+    getAdminServiceCreateReportForUserMutationOptions(options);
 
   return createMutation(mutationOptions, queryClient);
 };

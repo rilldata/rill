@@ -26,9 +26,9 @@ import (
 // required keys must be present, values must have the right types, and enum-valued and non-templated
 // field properties are validated as usual.
 //
-// Note: metrics views referenced through markdown content cannot be validated here.
-// This is because the upstream parser can't extract refs from templates, so the metrics views cannot be passed through to here.
-// Warning: if you try to fix this, note that the refs must be added in the parser, not looked up dynamically here;
+// Note: the queries in markdown content are not validated here, like the metrics_sql of a custom chart; they're checked when they run.
+// The parser links the metrics views of markdown queries written as string literals (see parser.MetricsSQLMetricsViews), so they're in metricsViews.
+// Warning: refs must be added in the parser, not looked up dynamically here;
 // a dynamic lookup will have a race condition where the metrics view may not have been reconciled yet.
 func ValidateRendererProperties(renderer string, props map[string]any, metricsViews map[string]*runtimev1.MetricsViewSpec, allowTemplated bool) error {
 	v := rendererValidator{
@@ -554,6 +554,11 @@ func (v rendererValidator) validatePivot(props map[string]any) error {
 		return errors.New("renderer properties for pivot must include at least one of 'measures', 'row_dimensions', or 'col_dimensions'")
 	}
 
+	// The measures are leaf columns by default, or the innermost row level, under the row dimensions.
+	if err := v.validateOptionalStringEnum(props, "measures_on", []string{"columns", "rows"}); err != nil {
+		return err
+	}
+
 	ephemeralNames, err := ephemeralMeasureNames(props, mvn, mv)
 	if err != nil {
 		return err
@@ -594,6 +599,11 @@ func (v rendererValidator) validatePivot(props map[string]any) error {
 		if err := validateFieldEntryProps("col_dimensions", d, fieldRoleColumnDimension); err != nil {
 			return err
 		}
+	}
+
+	// Orders the time values among the column dimensions; other column dimensions keep their order by the first measure.
+	if err := v.validateOptionalStringEnum(props, "time_column_order", []string{"asc", "desc"}); err != nil {
+		return err
 	}
 
 	return v.validateTablePresentation(props, sortable, func(name string) bool { return v.hasMeasure(mv, name) })

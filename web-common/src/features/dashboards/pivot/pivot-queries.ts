@@ -16,6 +16,8 @@ import {
 } from "@rilldata/web-common/runtime-client";
 import {
   type CreateQueryResult,
+  type QueryObserverResult,
+  type QueryObserverSuccessResult,
   keepPreviousData,
 } from "@tanstack/svelte-query";
 import { type Readable, derived, readable } from "svelte/store";
@@ -28,6 +30,7 @@ import {
   getTimeForQuery,
   getTimeGrainFromDimension,
   getUriMeasuresForDimensions,
+  groupTimeValuesBySpan,
   isTimeDimension,
   prepareMeasuresForRequest,
 } from "./pivot-utils";
@@ -38,6 +41,7 @@ import {
   type PivotDashboardContext,
   type PivotDataStoreConfig,
   type PivotQueryError,
+  type PivotTimeColumnOrder,
 } from "./types";
 
 /**
@@ -117,6 +121,51 @@ export function createPivotAggregationRowQuery(
   );
 }
 
+type AggregationResult = QueryObserverResult<
+  V1MetricsViewAggregationResponse,
+  ConnectError
+>;
+type AggregationSuccess = QueryObserverSuccessResult<
+  V1MetricsViewAggregationResponse,
+  ConnectError
+>;
+
+function isSettled(result: AggregationResult): result is AggregationSuccess {
+  // Both are read: a query store notifies only of changes to what was read
+  const { status, isFetching } = result;
+  return status === "success" && !isFetching;
+}
+
+/**
+ * Concatenates the rows of aggregation queries, in query order. It gives the
+ * first query that failed, if any. While others load, it is fetching with the
+ * rows every query holds so far, as a single query keeps its previous rows.
+ */
+export function concatAggregationQueries(
+  queries: CreateQueryResult<V1MetricsViewAggregationResponse, ConnectError>[],
+): CreateQueryResult<V1MetricsViewAggregationResponse, ConnectError> {
+  if (queries.length === 1) return queries[0];
+  return derived(queries, (results) => {
+    // Check every query, not only up to the first unsettled one, so that
+    // each one notifies of its next change
+    const unsettled = results.filter((result) => !isSettled(result));
+    const failed = unsettled.find((result) => result.status === "error");
+    if (failed) return failed;
+    const withRows = results.find(
+      (result): result is AggregationSuccess => result.status === "success",
+    );
+    if (!withRows) return unsettled[0] ?? results[0];
+    return {
+      ...withRows,
+      isFetching: unsettled.length > 0,
+      data: {
+        ...withRows.data,
+        data: results.flatMap((result) => result.data?.data ?? []),
+      },
+    };
+  });
+}
+
 /***
  * Get a list of axis values for a given list of dimension values and filters
  */
@@ -133,6 +182,8 @@ export function getAxisForDimensions(
   // When true, append URI measures for dimensions that declare a `uri`, so the
   // resolved URL rides along on each row. Used for row (not column) dimensions.
   includeUriMeasures = false,
+  // Order of time dimensions when `sortBy` is empty: oldest first by default.
+  timeOrder: PivotTimeColumnOrder = "asc",
 ): Readable<PivotAxesData | null> {
   if (!dimensions.length) return readable(null);
 
@@ -169,7 +220,7 @@ export function getAxisForDimensions(
       ) {
         sortByForDimension = [
           {
-            desc: false,
+            desc: timeOrder === "desc",
             name: dimension.alias,
           },
         ];
@@ -248,11 +299,14 @@ export function getAxisForDimensions(
   );
 }
 
+// Buckets per totals query of time rows: as many as the cell query allows
+const TIME_ROW_TOTALS_LIMIT = 5000;
+
 /**
- * When the rows are sorted by a measure, the row axis query is a sort-only
- * query that merely selects and orders the row values. This query fetches the
- * totals displayed for those rows, along with the URI measures that render
- * row dimension values as links.
+ * When the rows are sorted by a measure under a column value, the row axis
+ * query is a sort-only query, narrowed to that column, that merely selects and
+ * orders the row values. This query fetches the totals displayed for those
+ * rows, along with the URI measures that render row dimension values as links.
  */
 export function getAxisQueryForMeasureTotals(
   ctx: PivotDashboardContext,
@@ -283,21 +337,81 @@ export function getAxisQueryForMeasureTotals(
       mergedFilter = mergeFilters(otherFilters, sortedRowFilters);
     }
 
-    rowAxesQueryForMeasureTotals = getAxisForDimensions(
-      ctx,
-      config,
-      [anchorDimension],
-      measuresBody,
-      mergedFilter ?? createAndExpression([]),
-      [],
-      timeRange,
-      "100",
-      "0",
-      true,
-    );
+    // A time anchor has no row filter, so cover the rows' full buckets
+    // instead: over the whole time range, the first buckets by time can leave
+    // out every row. The rows can be scattered far apart, as hours under a
+    // year column are, so query them in groups whose spans fit in the limit.
+    if (isTimeDimension(anchorDimension, config.time.timeDimension)) {
+      const groups = groupTimeValuesBySpan(
+        anchorDimension,
+        rowDimensionValues,
+        config.time.timeZone,
+        TIME_ROW_TOTALS_LIMIT,
+      );
+      rowAxesQueryForMeasureTotals = concatAxesData(
+        anchorDimension,
+        groups.map((values) =>
+          getAxisForDimensions(
+            ctx,
+            config,
+            [anchorDimension],
+            measuresBody,
+            mergedFilter ?? createAndExpression([]),
+            [],
+            getTimeForQuery(
+              {
+                ...config.time,
+                timeStart: timeRange.start,
+                timeEnd: timeRange.end,
+              },
+              [getTimeFilterSpanningValues(anchorDimension, values)],
+            ),
+            TIME_ROW_TOTALS_LIMIT.toString(),
+            "0",
+            true,
+          ),
+        ),
+      );
+    } else {
+      rowAxesQueryForMeasureTotals = getAxisForDimensions(
+        ctx,
+        config,
+        [anchorDimension],
+        measuresBody,
+        mergedFilter ?? createAndExpression([]),
+        [],
+        timeRange,
+        "100",
+        "0",
+        true,
+      );
+    }
   }
 
   return rowAxesQueryForMeasureTotals;
+}
+
+/**
+ * Concatenates the values and totals of one dimension across axis queries.
+ */
+function concatAxesData(
+  dimension: string,
+  axesQueries: Readable<PivotAxesData | null>[],
+): Readable<PivotAxesData | null> {
+  return derived(axesQueries, (axes) => {
+    if (axes.some((a) => a?.isFetching)) return { isFetching: true };
+
+    const errors = axes.flatMap((a) => a?.error ?? []);
+    if (errors.length) return { isFetching: false, error: errors };
+
+    return {
+      isFetching: false,
+      data: { [dimension]: axes.flatMap((a) => a?.data?.[dimension] ?? []) },
+      totals: {
+        [dimension]: axes.flatMap((a) => a?.totals?.[dimension] ?? []),
+      },
+    };
+  });
 }
 
 export function getTotalsRowQuery(

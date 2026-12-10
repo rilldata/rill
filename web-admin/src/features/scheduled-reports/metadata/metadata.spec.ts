@@ -16,6 +16,8 @@ describe("Reports metadata", () => {
       // TODO: we need a follow up to better match what is expected.
       //       perhaps we should replace cronstrue
       ["0 0 * * 1", "At 12:00 AM, only on Monday"],
+      // Valid for the runtime's cron parser but unsupported by cronstrue.
+      ["@every 1h", "@every 1h"],
     ];
     for (const [cron, formattedSchedule] of TestCase) {
       it(`format(${cron})=${formattedSchedule}`, () => {

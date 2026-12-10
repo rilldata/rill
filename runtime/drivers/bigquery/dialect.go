@@ -26,14 +26,26 @@ var DialectBigQuery drivers.Dialect = func() drivers.Dialect {
 	return d
 }()
 
+// BigQueryEscapeIdentifier quotes an identifier with backticks.
+// GoogleSQL quoted identifiers use the escape sequences of string literals and cannot contain raw newlines,
+// so backslashes, backticks and newlines are backslash escaped.
+// (Doubling a backtick does not escape it: it ends the identifier and starts another one.)
 func BigQueryEscapeIdentifier(ident string) string {
 	if ident == "" {
 		return ident
 	}
-	// Bigquery uses backticks for quoting identifiers
-	// Replace any backticks inside the identifier with double backticks
-	return fmt.Sprintf("`%s`", strings.ReplaceAll(ident, "`", "``"))
+	return "`" + identifierEscaper.Replace(ident) + "`"
 }
+
+var identifierEscaper = strings.NewReplacer(`\`, `\\`, "`", "\\`", "\n", `\n`, "\r", `\r`)
+
+// EscapeStringValue quotes s as a GoogleSQL string literal,
+// which uses backslash escapes and cannot contain raw newlines.
+func (d *dialect) EscapeStringValue(s string) string {
+	return "'" + stringValueEscaper.Replace(s) + "'"
+}
+
+var stringValueEscaper = strings.NewReplacer(`\`, `\\`, `'`, `\'`, "\n", `\n`, "\r", `\r`)
 
 func (d *dialect) SanitizeDisplayName(alias string) string {
 	return strings.TrimRight(restrictedAliasCharactersRegex.ReplaceAllString(alias, "__"), "_")

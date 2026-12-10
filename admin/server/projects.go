@@ -13,10 +13,9 @@ import (
 	"github.com/rilldata/rill/admin/pkg/publicemail"
 	"github.com/rilldata/rill/admin/server/auth"
 	adminv1 "github.com/rilldata/rill/proto/gen/rill/admin/v1"
-	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
-	"github.com/rilldata/rill/runtime"
 	"github.com/rilldata/rill/runtime/pkg/email"
 	"github.com/rilldata/rill/runtime/pkg/env"
+	"github.com/rilldata/rill/runtime/pkg/fileutil"
 	"github.com/rilldata/rill/runtime/pkg/gitutil"
 	"github.com/rilldata/rill/runtime/pkg/observability"
 	"go.opentelemetry.io/otel/attribute"
@@ -185,6 +184,14 @@ func (s *Server) ListProjectsForFingerprint(ctx context.Context, req *adminv1.Li
 	}
 	userID := claims.OwnerID()
 
+	// Stored subpaths are canonical (see CreateProject); the CLI sends them as typed.
+	rawSubpath := req.SubPath
+	subpath, err := fileutil.NormalizeRepoSubpath(req.SubPath)
+	if err != nil {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
+	}
+	req.SubPath = subpath
+
 	// check if rill mgd remote was transferred
 	// we do not support transfers from self hosted git repos so no need to check for that
 	rillMgdRemote := req.RillMgdGitRemote
@@ -236,6 +243,10 @@ func (s *Server) ListProjectsForFingerprint(ctx context.Context, req *adminv1.Li
 		}
 
 		dtos[i] = s.projToDTO(p, orgName)
+		// Released CLIs compare the returned subpath with their --subpath flag verbatim.
+		if p.Subpath == req.SubPath {
+			dtos[i].Subpath = rawSubpath
+		}
 	}
 
 	return &adminv1.ListProjectsForFingerprintResponse{
@@ -482,6 +493,13 @@ func (s *Server) CreateProject(ctx context.Context, req *adminv1.CreateProjectRe
 
 	// Backwards compatibility
 	req.GitRemote = normalizeGitRemote(req.GitRemote)
+
+	// The subpath is the runtime's project root; canonicalize so git accepts it as a pathspec and duplicates compare equal.
+	subpath, err := fileutil.NormalizeRepoSubpath(req.Subpath)
+	if err != nil {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
+	}
+	req.Subpath = subpath
 
 	// Find parent org
 	org, err := s.admin.DB.FindOrganizationByName(ctx, req.Org)
@@ -743,6 +761,15 @@ func (s *Server) UpdateProject(ctx context.Context, req *adminv1.UpdateProjectRe
 	// Backwards compatibility
 	if req.GitRemote != nil {
 		*req.GitRemote = normalizeGitRemote(*req.GitRemote)
+	}
+
+	// The subpath is the runtime's project root; canonicalize so git accepts it as a pathspec and duplicates compare equal.
+	if req.Subpath != nil {
+		subpath, err := fileutil.NormalizeRepoSubpath(*req.Subpath)
+		if err != nil {
+			return nil, status.Error(codes.InvalidArgument, err.Error())
+		}
+		req.Subpath = &subpath
 	}
 
 	// Find project
@@ -2494,15 +2521,6 @@ func projectVariableToDTO(v *database.ProjectVariable) *adminv1.ProjectVariable 
 		CreatedOn:       timestamppb.New(v.CreatedOn),
 		UpdatedOn:       timestamppb.New(v.UpdatedOn),
 	}
-}
-
-// securityRulesFromResources returns security rules that limit access to the given resources, if restricted is true.
-func securityRulesFromResources(restricted bool, resources []database.ResourceName) []*runtimev1.SecurityRule {
-	names := make([]*runtimev1.ResourceName, len(resources))
-	for i, r := range resources {
-		names[i] = &runtimev1.ResourceName{Kind: r.Type, Name: r.Name}
-	}
-	return runtime.SecurityRulesForResources(restricted, names)
 }
 
 func resourceNamesFromProto(resources []*adminv1.ResourceName) []database.ResourceName {

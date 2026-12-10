@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -28,6 +29,7 @@ type CanvasYAML struct {
 	MaxWidth             uint32                 `yaml:"max_width"`
 	GapX                 uint32                 `yaml:"gap_x"`
 	GapY                 uint32                 `yaml:"gap_y"`
+	TextSize             string                 `yaml:"text_size"`
 	Theme                yaml.Node              `yaml:"theme"` // Name (string) or inline theme definition (map)
 	AllowCustomTimeRange *bool                  `yaml:"allow_custom_time_range"`
 	TimeRanges           []ExploreTimeRangeYAML `yaml:"time_ranges"`
@@ -45,11 +47,16 @@ type CanvasYAML struct {
 		Filters             map[string]string `yaml:"filters"`
 	} `yaml:"defaults"`
 	Variables   []*ComponentVariableYAML `yaml:"variables"`
+	Controls    yaml.Node                `yaml:"controls"` // Not supported on the canvas; only set so it can be rejected with a helpful error
 	Rows        []*canvasRowYAML         `yaml:"rows"`
 	Security    *SecurityPolicyYAML      `yaml:"security"`
 	Annotations map[string]string        `yaml:"annotations"`
 	AIPrompts   []AIPromptYAML           `yaml:"ai_prompts"`
 }
+
+// canvasTextSizes are the presets that "text_size" accepts, on a canvas and in a component's renderer properties.
+// The frontend maps each preset to a multiplier for the component's font sizes.
+var canvasTextSizes = []string{"small", "medium", "large", "xlarge"}
 
 // canvasRowYAML is a single entry in a canvas's (or tab's, or container's) rows list.
 // It is a plain row (items), a tab group (tabs) or a container (rows), never more than one of them.
@@ -66,6 +73,10 @@ type canvasRowYAML struct {
 	Rows []*canvasRowYAML `yaml:"rows"`
 	// If is a templated condition; the row (or tab group, or container) is only shown to viewers for whom it's true.
 	If string `yaml:"if"`
+	// Controls are viewer controls that apply to every item in the container. Only allowed for containers.
+	Controls []*canvasControlYAML `yaml:"controls"`
+	// Frame shows viewers a frame around the container's controls and rows. Only allowed for containers.
+	Frame bool `yaml:"frame"`
 }
 
 // canvasTabYAML is a single tab within a tab group. `label` is the display name shown on the
@@ -76,6 +87,8 @@ type canvasTabYAML struct {
 	Rows  []*canvasRowYAML `yaml:"rows"`
 	// If is a templated condition; the tab is only shown to viewers for whom it's true.
 	If string `yaml:"if"`
+	// Controls are viewer controls that apply to every item in the tab.
+	Controls []*canvasControlYAML `yaml:"controls"`
 }
 
 // canvasItemYAML is a single item within a row.
@@ -84,8 +97,29 @@ type canvasItemYAML struct {
 	Component string         `yaml:"component"` // Name of an externally defined component
 	Params    map[string]any `yaml:"params"`    // Values bound to the referenced component's declared params
 	// If is a templated condition; the item is only shown to viewers for whom it's true.
-	If              string               `yaml:"if"`
+	If string `yaml:"if"`
+	// Name is the stable identifier of the item, used for URL state. Required when the item declares controls.
+	Name string `yaml:"name"`
+	// Controls are viewer controls that apply to this item only.
+	Controls []*canvasControlYAML `yaml:"controls"`
+	// IgnoreControls is `true` to ignore every control of the item's container or tab, or a list of their names.
+	IgnoreControls  yaml.Node            `yaml:"ignore_controls"`
 	InlineComponent map[string]yaml.Node `yaml:",inline"` // Any other properties are considered an inline component definition
+}
+
+// canvasControlYAML is a viewer control: a setting viewers can change for the item, container or tab it is declared on.
+// Exactly one of Property, Filter and Time must be set.
+type canvasControlYAML struct {
+	Property string    `yaml:"property"` // Renderer property whose field(s) viewers pick; items only
+	Filter   string    `yaml:"filter"`   // Dimension that viewers can filter
+	Time     string    `yaml:"time"`     // "range" or "grain"
+	Name     string    `yaml:"name"`
+	Label    string    `yaml:"label"`
+	Display  string    `yaml:"display"` // Property controls with one field: "buttons" or "dropdown"
+	Options  []string  `yaml:"options"`
+	Default  yaml.Node `yaml:"default"` // Scalar or list
+	Exclude  bool      `yaml:"exclude"` // Filters only: the default values are excluded instead of included
+	Multiple bool      `yaml:"multiple"`
 }
 
 func (p *Parser) parseCanvas(node *Node) error {
@@ -109,10 +143,20 @@ func (p *Parser) parseCanvas(node *Node) error {
 		tmp.DisplayName = tmp.Title
 	}
 
+	translationTemplates, err := resolveTranslationTemplates(&tmp.DisplayName, nil)
+	if err != nil {
+		return err
+	}
+
 	// Set default for AllowCustomTimeRange to true if not provided
 	allowCustomTimeRange := true
 	if tmp.AllowCustomTimeRange != nil {
 		allowCustomTimeRange = *tmp.AllowCustomTimeRange
+	}
+
+	// Validate the text size preset
+	if tmp.TextSize != "" && !slices.Contains(canvasTextSizes, tmp.TextSize) {
+		return fmt.Errorf(`invalid "text_size" %q: must be one of %v`, tmp.TextSize, canvasTextSizes)
 	}
 
 	// Parse theme if present.
@@ -172,8 +216,14 @@ func (p *Parser) parseCanvas(node *Node) error {
 	// Parse rows and items.
 	// Each row entry is a plain row (items), a tab group (tabs) or a container (rows); tab groups and containers are only allowed at the top level.
 	var inlineComponentDefs []*componentDef // Track inline component definitions so we can insert them after we have validated all components
+	if !tmp.Controls.IsZero() {
+		return errors.New("'controls' cannot be declared on the canvas: use the filter bar for filters and time ranges that apply to the whole canvas, or declare controls on a container, a tab or an item")
+	}
 	rows, err := p.parseCanvasRows(node, tmp.Rows, true, "", nil, &inlineComponentDefs)
 	if err != nil {
+		return err
+	}
+	if err := validateCanvasControlScopes(rows); err != nil {
 		return err
 	}
 
@@ -253,10 +303,12 @@ func (p *Parser) parseCanvas(node *Node) error {
 	if r.CanvasSpec.DisplayName == "" {
 		r.CanvasSpec.DisplayName = ToDisplayName(node.Name)
 	}
+	r.CanvasSpec.TranslationTemplates = translationTemplates
 	r.CanvasSpec.Banner = tmp.Banner
 	r.CanvasSpec.MaxWidth = tmp.MaxWidth
 	r.CanvasSpec.GapX = tmp.GapX
 	r.CanvasSpec.GapY = tmp.GapY
+	r.CanvasSpec.TextSize = tmp.TextSize
 	r.CanvasSpec.Theme = themeName
 	r.CanvasSpec.AllowCustomTimeRange = allowCustomTimeRange
 	r.CanvasSpec.TimeRanges = timeRanges
@@ -322,6 +374,12 @@ func (p *Parser) parseCanvasRows(node *Node, rows []*canvasRowYAML, allowBlocks 
 			if !allowBlocks {
 				return nil, fmt.Errorf("tab groups cannot be nested inside a tab or a container (row %d)", i)
 			}
+			if len(row.Controls) > 0 {
+				return nil, fmt.Errorf("tab group at row %d cannot declare 'controls': declare them on its tabs", i)
+			}
+			if row.Frame {
+				return nil, fmt.Errorf("tab group at row %d cannot set 'frame': only containers can", i)
+			}
 			group, err := p.parseCanvasTabGroup(node, row, i, posPrefix, rowConditions, seenBlockNames, inlineComponentDefs)
 			if err != nil {
 				return nil, err
@@ -343,6 +401,13 @@ func (p *Parser) parseCanvasRows(node *Node, rows []*canvasRowYAML, allowBlocks 
 
 		var height *uint32
 		var heightUnit string
+		if len(row.Controls) > 0 {
+			return nil, fmt.Errorf("row %d cannot declare 'controls': declare them on a container, a tab or an item", i)
+		}
+		if row.Frame {
+			return nil, fmt.Errorf("row %d cannot set 'frame': only containers can", i)
+		}
+
 		if row.Height != nil {
 			v, u, err := parseItemSize(*row.Height)
 			if err != nil {
@@ -378,6 +443,22 @@ func (p *Parser) parseCanvasRows(node *Node, rows []*canvasRowYAML, allowBlocks 
 			itemCondition, err := parseCondition(item.If)
 			if err != nil {
 				return nil, fmt.Errorf("invalid 'if' for item %d in row %d: %w", j, i, err)
+			}
+
+			// Parse the item's name and viewer controls. The name is a segment of its controls' URL keys.
+			if item.Name != "" && !canvasControlNameRegex.MatchString(item.Name) {
+				return nil, fmt.Errorf("invalid name %q for item %d in row %d: must be a valid identifier", item.Name, j, i)
+			}
+			itemControls, err := parseCanvasControls(item.Controls, true)
+			if err != nil {
+				return nil, fmt.Errorf("invalid controls for item %d in row %d: %w", j, i, err)
+			}
+			if len(itemControls) > 0 && item.Name == "" {
+				return nil, fmt.Errorf("item %d in row %d declares controls and needs a 'name'", j, i)
+			}
+			ignoreAll, ignoreNames, err := parseIgnoreControls(&item.IgnoreControls)
+			if err != nil {
+				return nil, fmt.Errorf("invalid item %d in row %d: %w", j, i, err)
 			}
 
 			// Validate that exactly one of Component and InlineComponent are set
@@ -438,6 +519,10 @@ func (p *Parser) parseCanvasRows(node *Node, rows []*canvasRowYAML, allowBlocks 
 				Width:               width,
 				WidthUnit:           widthUnit,
 				ConditionExpression: itemCondition,
+				Name:                item.Name,
+				Controls:            itemControls,
+				IgnoreAllControls:   ignoreAll,
+				IgnoreControls:      ignoreNames,
 			})
 
 			node.Refs = append(node.Refs, ResourceName{Kind: ResourceKindComponent, Name: item.Component})
@@ -496,7 +581,13 @@ func (p *Parser) parseCanvasTabGroup(node *Node, row *canvasRowYAML, rowIdx int,
 			return nil, fmt.Errorf("invalid tab %q in tab group at row %d: %w", tab.Label, rowIdx, err)
 		}
 
+		tabControls, err := parseCanvasControls(tab.Controls, false)
+		if err != nil {
+			return nil, fmt.Errorf("invalid controls for tab %q in tab group at row %d: %w", tab.Label, rowIdx, err)
+		}
+
 		tabs = append(tabs, &runtimev1.CanvasTab{
+			Controls:            tabControls,
 			Name:                tabName,
 			DisplayName:         tab.Label,
 			Rows:                tabRows,
@@ -524,9 +615,16 @@ func (p *Parser) parseCanvasContainer(node *Node, row *canvasRowYAML, rowIdx int
 		return nil, fmt.Errorf("invalid container %q at row %d: %w", name, rowIdx, err)
 	}
 
+	controls, err := parseCanvasControls(row.Controls, false)
+	if err != nil {
+		return nil, fmt.Errorf("invalid controls for container %q at row %d: %w", name, rowIdx, err)
+	}
+
 	return &runtimev1.CanvasContainer{
-		Name: name,
-		Rows: rows,
+		Name:     name,
+		Rows:     rows,
+		Controls: controls,
+		Frame:    row.Frame,
 	}, nil
 }
 

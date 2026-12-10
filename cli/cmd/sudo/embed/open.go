@@ -24,6 +24,7 @@ func OpenCmd(ch *cmdutil.Helper) *cobra.Command {
 	var themeMode string
 	var navigation bool
 	var hideNavigationBar bool
+	var dashboardTags []string
 	var query map[string]string
 	var noOpen bool
 
@@ -47,6 +48,7 @@ func OpenCmd(ch *cmdutil.Helper) *cobra.Command {
 				ThemeMode:            themeMode,
 				Navigation:           navigation,
 				HideNavigationBar:    hideNavigationBar,
+				DashboardTags:        dashboardTags,
 				Query:                query,
 				SuperuserForceAccess: true,
 			}
@@ -110,6 +112,7 @@ func OpenCmd(ch *cmdutil.Helper) *cobra.Command {
 	openCmd.Flags().StringVar(&themeMode, "theme-mode", "", "Theme mode")
 	openCmd.Flags().BoolVar(&navigation, "navigation", false, "Enable navigation between resources")
 	openCmd.Flags().BoolVar(&hideNavigationBar, "hide-navigation-bar", false, "Hide the navigation bar while keeping navigation enabled")
+	openCmd.Flags().StringArrayVar(&dashboardTags, "dashboard-tag", nil, "Only list dashboards with any of these tags, and hide the tag filter (repeat for several tags)")
 	openCmd.Flags().StringToStringVar(&query, "query", nil, "Additional query parameters (key=value)")
 	openCmd.Flags().BoolVar(&noOpen, "no-open", false, "Print the URL without opening the browser")
 

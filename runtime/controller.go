@@ -120,6 +120,9 @@ type Controller struct {
 	// Status indicators
 	closed   atomic.Bool   // Indicates if the controller is running
 	closedCh chan struct{} // Closed when the controller is closed
+	// onClose, if set, is called once Run has stopped processing events, right before the controller is marked closed.
+	// The registry uses it to stop handing out the controller.
+	onClose func()
 	// started indicates that Run has enqueued the initial set of resources.
 	// Until then the controller has nothing queued and would otherwise look idle.
 	started bool
@@ -374,6 +377,11 @@ func (c *Controller) Run(ctx context.Context) error {
 		}
 	}
 	c.mu.Unlock()
+
+	// The event loop has exited, so no subscriber callback can be waiting on whatever onClose does.
+	if c.onClose != nil {
+		c.onClose()
+	}
 
 	// Mark closed (no more catalog writes after this)
 	c.closed.Store(true)

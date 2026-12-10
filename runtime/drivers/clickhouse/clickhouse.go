@@ -16,6 +16,7 @@ import (
 	"github.com/mitchellh/mapstructure"
 	"github.com/rilldata/rill/runtime/drivers"
 	"github.com/rilldata/rill/runtime/pkg/activity"
+	"github.com/rilldata/rill/runtime/pkg/email"
 	"github.com/rilldata/rill/runtime/pkg/priorityqueue"
 	"github.com/rilldata/rill/runtime/storage"
 	"go.opentelemetry.io/otel/attribute"
@@ -593,6 +594,11 @@ func (c *Connection) AsMCP() (drivers.MCPService, bool) {
 	return nil, false
 }
 
+// AsEmailSender implements drivers.Handle.
+func (c *Connection) AsEmailSender() (email.Sender, bool) {
+	return nil, false
+}
+
 // AsNotifier implements drivers.Handle.
 func (c *Connection) AsNotifier(properties map[string]any) (drivers.Notifier, error) {
 	return nil, drivers.ErrNotNotifier
@@ -786,7 +792,7 @@ func (c *Connection) estimateSize(ctx context.Context) (int64, error) {
 		return 0, err
 	}
 
-	query := fmt.Sprintf(`SELECT database,table,sum(bytes_on_disk) AS size FROM cluster('%s', system.parts) WHERE (active = 1) AND lower(database) NOT IN ('information_schema', 'system') GROUP BY database, table`, c.config.Cluster)
+	query := fmt.Sprintf(`SELECT database,table,sum(bytes_on_disk) AS size FROM cluster(%s, system.parts) WHERE (active = 1) AND lower(database) NOT IN ('information_schema', 'system') GROUP BY database, table`, safeSQLString(c.config.Cluster))
 	rows, err := c.readDB.QueryxContext(ctx, query)
 	if err != nil {
 		return 0, err
@@ -827,7 +833,7 @@ func (c *Connection) estimatePerTableSize(ctx context.Context) ([]*tableSize, er
 		if err != nil {
 			return nil, err
 		}
-		query = fmt.Sprintf(`SELECT database, table, sum(bytes_on_disk) AS size FROM cluster('%s', system.parts) WHERE (active = 1) AND lower(database) NOT IN ('information_schema', 'system') GROUP BY database, table`, c.config.Cluster)
+		query = fmt.Sprintf(`SELECT database, table, sum(bytes_on_disk) AS size FROM cluster(%s, system.parts) WHERE (active = 1) AND lower(database) NOT IN ('information_schema', 'system') GROUP BY database, table`, safeSQLString(c.config.Cluster))
 	}
 	rows, err := c.readDB.QueryxContext(ctx, query)
 	if err != nil {
@@ -862,7 +868,7 @@ func (c *Connection) latestRCUPerService(ctx context.Context) (map[string]float6
 	if c.config.Cluster == "" {
 		query = "SELECT service as billing_service, anyLast(value) as latest_value from billing.events WHERE event_name = 'rcu' GROUP BY service"
 	} else {
-		query = fmt.Sprintf(`SELECT service as billing_service, sum(value) AS latest_value FROM (SELECT service, anyLast(value) as value FROM clusterAllReplicas('%s', billing.events) WHERE event_name = 'rcu' GROUP BY hostName(), service) GROUP BY billing_service`, c.config.Cluster)
+		query = fmt.Sprintf(`SELECT service as billing_service, sum(value) AS latest_value FROM (SELECT service, anyLast(value) as value FROM clusterAllReplicas(%s, billing.events) WHERE event_name = 'rcu' GROUP BY hostName(), service) GROUP BY billing_service`, safeSQLString(c.config.Cluster))
 	}
 	rows, err := c.readDB.QueryxContext(ctx, query)
 	if err != nil {

@@ -4,7 +4,17 @@ import {
   PIVOT_TOTALS_ROW_ID,
   SHOW_MORE_BUTTON,
 } from "@rilldata/web-common/features/dashboards/pivot/pivot-constants";
+import {
+  encodeExpandKeySegment,
+  expandKeyDepth,
+  expandKeySegments,
+} from "@rilldata/web-common/features/dashboards/pivot/pivot-expand-keys";
+import {
+  getExpandLevelRowLimit,
+  isExpandedByLevel,
+} from "@rilldata/web-common/features/dashboards/pivot/pivot-expand-level";
 import { mergeFilters } from "@rilldata/web-common/features/dashboards/pivot/pivot-merge-filters";
+import { getMeasureRowCount } from "@rilldata/web-common/features/dashboards/pivot/pivot-row-levels";
 import {
   createAndExpression,
   createInExpression,
@@ -18,8 +28,9 @@ import type {
 } from "@rilldata/web-common/runtime-client";
 import type { ConnectError } from "@connectrpc/connect";
 import type { CreateQueryResult } from "@tanstack/svelte-query";
-import { type Readable, derived, readable, writable } from "svelte/store";
+import { type Readable, derived, readable } from "svelte/store";
 import {
+  concatAggregationQueries,
   createPivotAggregationRowQuery,
   getAxisForDimensions,
   getAxisQueryForMeasureTotals,
@@ -47,37 +58,44 @@ import type {
 } from "./types";
 
 /**
- * Extracts and organizes dimension values from a nested array structure
- * based on a given dimensions and an expanded key.
- *
- * This function iterates over a key in the `expanded` object, which
- * indicates whether a particular path in the nested array is expanded.
- * For each expanded path, it navigates through the table data
- * following the path defined by the key (split into indices) and extracts
- * the dimension values at each level.
+ * Returns the rows along the resolvable part of a (dimension, value) path.
+ * Callers that need a full match must compare its length with the key depth.
  */
+function getRowsForExpandedKey(
+  tableData: PivotDataRow[],
+  rowDimensions: string[],
+  segments: string[],
+): PivotDataRow[] {
+  const rows: PivotDataRow[] = [];
+  // Each row stores its own value under rowDimensions[0] at every depth, so
+  // match key segments against that to resolve a key to the actual values.
+  const anchor = rowDimensions[0];
+  let currentRows: PivotDataRow[] | undefined = tableData;
+
+  for (const [depth, segment] of segments.entries()) {
+    const node: PivotDataRow | undefined = currentRows?.find(
+      (row) =>
+        encodeExpandKeySegment(rowDimensions[depth], row[anchor]) === segment,
+    );
+    if (!node) break;
+    rows.push(node);
+    currentRows = node.subRows;
+  }
+  return rows;
+}
+
 export function getValuesForExpandedKey(
   tableData: PivotDataRow[],
   rowDimensions: string[],
   key: string,
 ): string[] {
-  const dimensionValues: string[] = [];
   // The totals row is not part of the table data and has no dimension values.
-  if (key === PIVOT_TOTALS_ROW_ID) return dimensionValues;
-
-  const indices = key.split(".").map((index) => parseInt(index, 10));
-
-  // Retrieve the value from the nested array
-  let currentValue: PivotDataRow[] | undefined = tableData;
-
-  indices.forEach((index, i) => {
-    if (!currentValue?.[index]) {
-      return;
-    }
-    dimensionValues.push(currentValue[index]?.[rowDimensions[i]] as string);
-    currentValue = currentValue[index]?.subRows;
-  });
-  return dimensionValues;
+  if (key === PIVOT_TOTALS_ROW_ID) return [];
+  return getRowsForExpandedKey(
+    tableData,
+    rowDimensions,
+    expandKeySegments(key),
+  ).map((row) => row[rowDimensions[0]] as string);
 }
 
 /**
@@ -115,7 +133,7 @@ export function createSubTableCellQuery(
   });
   const measureBody = config.measureNames.map((m) => ({ name: m }));
 
-  const { filters: filterForSubTable, timeFilters: colTimeFilters } =
+  const { filters: filterForSubTable, queryTimeFilters } =
     getFilterForPivotTable(
       config,
       columnDimensionAxesData,
@@ -123,11 +141,6 @@ export function createSubTableCellQuery(
       rowDimensionValues,
       anchorDimension,
     );
-
-  const timeRange: TimeRangeString = getTimeForQuery(
-    time,
-    timeFilters.concat(colTimeFilters),
-  );
 
   filterForSubTable.cond?.exprs?.push(...(rowNestFilters?.cond?.exprs ?? []));
 
@@ -137,20 +150,24 @@ export function createSubTableCellQuery(
       name: anchorDimension,
     },
   ];
-  return createPivotAggregationRowQuery(
-    ctx,
-    config,
-    measureBody,
-    dimensionBody,
-    filterForSubTable,
-    sortBy,
-    "5000",
-    "0",
-    timeRange,
+  return concatAggregationQueries(
+    queryTimeFilters.map((colTimeFilters) =>
+      createPivotAggregationRowQuery(
+        ctx,
+        config,
+        measureBody,
+        dimensionBody,
+        filterForSubTable,
+        sortBy,
+        "5000",
+        "0",
+        getTimeForQuery(time, timeFilters.concat(colTimeFilters)),
+      ),
+    ),
   );
 }
 
-interface ExpandedRowMeasureValues {
+export interface ExpandedRowMeasureValues {
   isFetching: boolean;
   expandIndex: string;
   error?: PivotQueryError[];
@@ -184,12 +201,16 @@ export function queryExpandedRowMeasureValues(
   ctx: PivotDashboardContext,
   config: PivotDataStoreConfig,
   tableData: PivotDataRow[],
+  // Keys of expanded rows in `tableData` (see getExpandedRowKeys).
+  expandedKeys: string[],
   columnDimensionAxesData: Record<string, string[]> | undefined,
   totalsRow: PivotDataRow,
+  // Each row's query by key, reused for a key it holds and filled in for the rest.
+  // Callers share it across calls with the same config so a row keeps its query.
+  rowQueries = new Map<string, Readable<ExpandedRowMeasureValues>>(),
 ): Readable<ExpandedRowMeasureValues[] | null> {
   const { rowDimensionNames } = config;
-  const expanded = config.pivot.expanded;
-  if (!tableData || Object.keys(expanded).length == 0) return readable(null);
+  if (!expandedKeys.length) return readable(null);
 
   const numMeasures = config.measureNames.length;
   let measureBody: V1MetricsViewAggregationMeasure[] = config.measureNames.map(
@@ -202,36 +223,16 @@ export function queryExpandedRowMeasureValues(
     ];
   }
   return derived(
-    Object.keys(expanded)?.map((expandIndex) => {
-      const nestLevel = expandIndex?.split(".")?.length;
+    expandedKeys.map((expandIndex) => {
+      const reused = rowQueries.get(expandIndex);
+      if (reused) return reused;
 
-      if (nestLevel >= rowDimensionNames.length)
-        return readable({
-          isFetching: false,
-          expandIndex,
-          rowDimensionValues: [],
-          data: [],
-          totals: [],
-        });
-      const anchorDimension = rowDimensionNames[nestLevel];
+      const anchorDimension = rowDimensionNames[expandKeyDepth(expandIndex)];
       const values = getValuesForExpandedKey(
         tableData,
         rowDimensionNames,
         expandIndex,
       );
-
-      if (
-        !anchorDimension ||
-        !values.length ||
-        values.some((v) => v === undefined || v === LOADING_CELL)
-      )
-        return readable({
-          isFetching: true,
-          expandIndex,
-          rowDimensionValues: [],
-          data: [],
-          totals: [],
-        });
 
       const rowNestTimeFilters: TimeFilters[] = [];
       const rowNestFilters = values
@@ -260,6 +261,7 @@ export function queryExpandedRowMeasureValues(
 
       const {
         where: measureWhere,
+        sortsByColumnValue,
         sortPivotBy,
         timeRange: timeRangeSortedCol,
       } = getSortForAccessor(anchorDimension, config, columnDimensionAxesData);
@@ -280,37 +282,46 @@ export function queryExpandedRowMeasureValues(
           measureBody,
           sortPivotBy,
           mergeRowAndSortFilters,
+          sortsByColumnValue,
         );
 
       const subTableMergedFilters =
         mergeFilters(filterForRowDimensionAxes, config.whereFilter) ??
         createAndExpression([]);
 
-      // Get effective limit (local limit overrides global limit)
-      const localLimit = config.pivot.nestedRowLimits?.[expandIndex];
+      // A "Show more" limit on the row wins; a row the expand level opened
+      // lists the level's row limit; otherwise the pivot's row limit applies.
       const effectiveLimit =
-        localLimit ?? config.pivot.rowLimit ?? MAX_ROW_EXPANSION_LIMIT;
+        config.pivot.nestedRowLimits?.[expandIndex] ??
+        (isExpandedByLevel(config.pivot, expandIndex)
+          ? getExpandLevelRowLimit(
+              config.pivot,
+              expandKeyDepth(expandIndex) === rowDimensionNames.length - 1
+                ? 1 + getMeasureRowCount(config)
+                : 1,
+            )
+          : (config.pivot.rowLimit ?? MAX_ROW_EXPANSION_LIMIT));
 
       // Query for limit+1 to detect if more data is available
       const queryLimit = (effectiveLimit + 1).toString();
 
-      return derived(
-        [
-          writable(expandIndex),
-          getAxisForDimensions(
-            ctx,
-            config,
-            [anchorDimension],
-            sortFilteredMeasureBody,
-            subTableMergedFilters,
-            sortPivotBy,
-            timeRange,
-            queryLimit,
-            "0",
-            true,
-          ),
-        ],
-        ([expandIndex, subRowDimensions], axisSet) => {
+      const rowQuery = derived(
+        getAxisForDimensions(
+          ctx,
+          config,
+          [anchorDimension],
+          sortFilteredMeasureBody,
+          subTableMergedFilters,
+          sortPivotBy,
+          timeRange,
+          queryLimit,
+          "0",
+          true,
+        ),
+        (
+          subRowDimensions,
+          axisSet: (value: ExpandedRowMeasureValues) => void,
+        ) => {
           if (subRowDimensions?.error?.length) {
             return axisSet(
               getExpandedErrorState(subRowDimensions.error, expandIndex),
@@ -450,7 +461,9 @@ export function queryExpandedRowMeasureValues(
           ).subscribe(axisSet);
         },
       );
-    }) ?? [],
+      rowQueries.set(expandIndex, rowQuery);
+      return rowQuery;
+    }),
     (combos: ExpandedRowMeasureValues[]) => {
       return combos;
     },
@@ -475,31 +488,27 @@ export function addExpandedDataToPivot(
   const pivotData = tableData;
   const numRowDimensions = rowDimensions.length;
 
-  expandedRowMeasureValues.forEach((expandedRowData) => {
+  // Fill parents before their children: a parent's sub rows are replaced
+  // wholesale, which would drop children filled in earlier. The order of
+  // `expanded` can't be relied on, e.g. after collapsing and re-expanding a
+  // parent its key comes after its children's.
+  const parentsFirst = [...expandedRowMeasureValues].sort(
+    (a, b) => expandKeyDepth(a.expandIndex) - expandKeyDepth(b.expandIndex),
+  );
+
+  parentsFirst.forEach((expandedRowData) => {
     const rowValues = expandedRowData.rowDimensionValues;
 
     if (rowValues.length === 0) return;
-    const indices = expandedRowData.expandIndex
-      .split(".")
-      .map((index) => parseInt(index, 10));
+    const segments = expandKeySegments(expandedRowData.expandIndex);
 
-    let parent: PivotDataRow[] = pivotData; // Keep a reference to the parent array
-    let lastIdx = 0;
+    const rows = getRowsForExpandedKey(pivotData, rowDimensions, segments);
+    if (rows.length !== segments.length) return;
+    const node = rows.at(-1);
 
-    // Traverse the data array to the right position
-    for (let i = 0; i < indices.length; i++) {
-      if (!parent[indices[i]]) break;
-      if (i < indices.length - 1) {
-        const subRows = parent[indices[i]].subRows;
-        if (!subRows) break;
-        parent = subRows;
-      }
-      lastIdx = indices[i];
-    }
-
-    // Update the specific array at the position
-    if (parent[lastIdx] && parent[lastIdx].subRows) {
-      const anchorDimension = rowDimensions[indices.length];
+    // Update the node's subRows in place
+    if (node && node.subRows) {
+      const anchorDimension = rowDimensions[segments.length];
 
       let skeletonSubTable: PivotDataRow[] = [
         { [anchorDimension]: LOADING_CELL },
@@ -533,7 +542,7 @@ export function addExpandedDataToPivot(
            * is greater than number of nest levels expanded except
            * for the last level
            */
-          if (numRowDimensions - 1 > indices.length) {
+          if (numRowDimensions - 1 > segments.length) {
             newRow.subRows = [{ [rowDimensions[0]]: LOADING_CELL }];
           }
           return newRow;
@@ -548,7 +557,7 @@ export function addExpandedDataToPivot(
         } as PivotDataRow);
       }
 
-      parent[lastIdx].subRows = mappedSubRows;
+      node.subRows = mappedSubRows;
     }
   });
   return pivotData;

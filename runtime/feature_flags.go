@@ -43,8 +43,9 @@ var defaultFeatureFlags = map[string]string{
 	"two_tiered_navigation": "false",
 	// Controls visibility of the RillTime syntax range picker
 	"rill_time": "true",
-	// Controls visibility of the public URL sharing option in dashboards
-	"hide_public_url": "{{.user.embed}}",
+	// Controls whether public URLs can be created for the project's dashboards.
+	// When false, the Share option is hidden and the admin service refuses new public URLs; existing ones keep working.
+	"public_url": "true",
 	// TODO: more info
 	"export_header": "false",
 	// Controls visibility of alert creation functionality
@@ -63,6 +64,8 @@ var defaultFeatureFlags = map[string]string{
 	"mcp_charts": "true",
 	// Controls whether the AI chat learns and uses per-user memories (preferences and clarifications remembered across conversations)
 	"chat_memory": "true",
+	// Controls whether people can choose the model and effort in AI chat, when the project's AI connector offers a choice
+	"chat_model_picker": "{{ not .user.embed }}",
 	// Controls whether to show/hide deploy related actions.
 	"deploy": "true",
 	// Controls if the developer agent tool is available.
@@ -73,6 +76,9 @@ var defaultFeatureFlags = map[string]string{
 	"disable_persistent_dashboard_state": "false",
 	// Controls visibility of the cloud editing feature (Edit button and edit routes)
 	"cloud_editing": "false",
+	// Controls visibility of viewer controls on canvas dashboards (the control bars and the editor's options for them);
+	// with the flag off, controls in the YAML still parse and their defaults apply
+	"canvas_controls": "false",
 	// Controls visibility of the custom chart option in canvas dashboards
 	"custom_charts": "false",
 	// Controls visibility of standalone custom viz components (creation, canvas references, extraction, examples gallery)
@@ -81,6 +87,8 @@ var defaultFeatureFlags = map[string]string{
 	"personal_canvases": "false",
 	// Controls whether embed users (embeds with an external user ID) can create personal bookmarks
 	"embedded_bookmarks": "false",
+	// Controls whether canvas dashboards can be exported as Excel workbooks; the runtime's export route checks it too
+	"canvas_excel_export": "false",
 }
 
 // ResolveFeatureFlags resolves feature flags for the given instance and the provided user attributes.
@@ -138,6 +146,17 @@ func ResolveFeatureFlags(inst *drivers.Instance, userAttributes map[string]any, 
 	}
 	if disabled, _ := strconv.ParseBool(inst.Annotations[CloudEditingDisabledAnnotation]); disabled {
 		featureFlags[cloudEditingKey] = false
+	}
+
+	// hide_public_url is the earlier, inverted form of public_url, so a project that sets it keeps public URLs off.
+	hidePublicURLKey := "hide_public_url"
+	publicURLKey := "public_url"
+	if camelCase {
+		hidePublicURLKey = "hidePublicUrl"
+		publicURLKey = "publicUrl"
+	}
+	if featureFlags[hidePublicURLKey] {
+		featureFlags[publicURLKey] = false
 	}
 
 	// Apply feature flag dependencies:

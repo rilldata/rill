@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -40,6 +41,9 @@ func (e *selfToSelfExecutor) Concurrency(desired int) (int, bool) {
 }
 
 var createSecretRegex = regexp.MustCompile(`(?i)\bcreate\b(?:\s+\w+)*?\s+secret\b`)
+
+// uriSchemeRegex matches a path that starts with a URI scheme, such as "s3://bucket/key".
+var uriSchemeRegex = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9+.-]*://`)
 
 func (e *selfToSelfExecutor) Execute(ctx context.Context, opts *drivers.ModelExecuteOptions) (*drivers.ModelResult, error) {
 	inputProps := &ModelInputProperties{}
@@ -125,7 +129,7 @@ func (e *selfToSelfExecutor) Execute(ctx context.Context, opts *drivers.ModelExe
 		var ok bool
 		if parsedConnectorType, parsedPath, parsedAST, ok = parseRefFromSQL(inputProps.SQL); ok {
 			if parsedConnectorType == "local_file" {
-				rewrittenSQL, err := rewriteLocalPaths(parsedAST, opts.Env.RepoRoot, opts.Env.AllowHostAccess)
+				rewrittenSQL, err := e.c.rewriteLocalPaths(ctx, parsedAST, opts.Env.RepoRoot, opts.Env.AllowHostAccess)
 				if err != nil {
 					return nil, fmt.Errorf("invalid local path: %w", err)
 				}
@@ -453,7 +457,11 @@ func parseRefFromSQL(sql string) (string, string, *duckdbsql.AST, bool) {
 	path := ref.Paths[0]
 	uri, err := url.Parse(path)
 	if err != nil {
-		return "", "", nil, false
+		// DuckDB reads an invalid URL (e.g. "data/50%.csv") as a local path, unless it has another scheme.
+		if uriSchemeRegex.MatchString(path) && !strings.HasPrefix(strings.ToLower(path), "file:") {
+			return "", "", nil, false
+		}
+		return "local_file", path, ast, true
 	}
 
 	switch uri.Scheme {
@@ -462,9 +470,8 @@ func parseRefFromSQL(sql string) (string, string, *duckdbsql.AST, bool) {
 			uri.Scheme = "gcs"
 		}
 		return uri.Scheme, path, ast, true
-	}
-	if uri.Scheme == "" && uri.Host == "" {
-		// local file reference
+	case "", "file":
+		// DuckDB reads these as local paths, although url.Parse reads "//x" as a host.
 		return "local_file", path, ast, true
 	}
 	return "", "", nil, false
@@ -533,17 +540,38 @@ func rewriteSQL(ast *duckdbsql.AST, allFiles []string) (string, error) {
 
 // rewriteLocalPaths rewrites a DuckDB SQL statement such that relative paths become absolute paths relative to the basePath,
 // and if allowHostAccess is false, returns an error if any of the paths resolve to a path outside of the basePath.
-func rewriteLocalPaths(ast *duckdbsql.AST, basePath string, allowHostAccess bool) (string, error) {
+// Glob patterns are kept, not expanded, so views see later file changes; checkLocalGlob confines them.
+func (c *connection) rewriteLocalPaths(ctx context.Context, ast *duckdbsql.AST, basePath string, allowHostAccess bool) (string, error) {
 	var resolveErr error
 	err := ast.RewriteTableRefs(func(t *duckdbsql.TableRef) (*duckdbsql.TableRef, bool) {
-		res := make([]string, 0)
+		res := make([]string, 0, len(t.Paths))
 		for _, p := range t.Paths {
+			// DuckDB reads "file:" URIs as local paths; refuse them rather than resolve them the same way.
+			if strings.HasPrefix(p, "file:") {
+				if !allowHostAccess {
+					resolveErr = fmt.Errorf("file URI %q: use a path relative to the project instead", p)
+					return nil, false
+				}
+				res = append(res, p)
+				continue
+			}
+
 			resolved, err := fileutil.ResolveLocalPath(p, basePath, allowHostAccess)
 			if err != nil {
 				resolveErr = err
 				return nil, false
 			}
 			res = append(res, resolved)
+
+			// sqlite_scan doesn't expand patterns.
+			if allowHostAccess || t.Function == "sqlite_scan" || !strings.ContainsAny(resolved, "*?[") {
+				continue
+			}
+			err = c.checkLocalGlob(ctx, resolved, basePath)
+			if err != nil {
+				resolveErr = fmt.Errorf("glob pattern %q: %w", p, err)
+				return nil, false
+			}
 		}
 		return &duckdbsql.TableRef{
 			Function:   t.Function,
@@ -560,6 +588,62 @@ func rewriteLocalPaths(ast *duckdbsql.AST, basePath string, allowHostAccess bool
 	}
 
 	return ast.Format()
+}
+
+// checkLocalGlob returns an error if the pattern, resolved inside root, could match files outside root or in .git.
+// DuckDB re-expands it on every run (e.g. view queries), so the pattern must be confined, not just today's matches.
+func (c *connection) checkLocalGlob(ctx context.Context, pattern, root string) error {
+	rel, err := filepath.Rel(filepath.Clean(root), pattern)
+	if err != nil {
+		return err
+	}
+
+	// DuckDB unescapes "\.." to "..", which lexical checks miss; without backslashes, globs never match "." or "..".
+	if filepath.Separator == '/' && strings.ContainsRune(rel, '\\') {
+		return errors.New("backslashes are not supported in glob patterns")
+	}
+
+	// Don't queue behind OLAP queries.
+	conn, release, err := c.acquireMetaConn(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = release() }()
+
+	// Git can create files in .git later (e.g. config.lock), so the first element must not be able to match ".git".
+	// Repo drivers refuse ".git" deeper down. Ask DuckDB so the match uses its glob syntax.
+	first, _, _ := strings.Cut(rel, string(filepath.Separator))
+	if strings.ContainsAny(first, "*?[") {
+		matchesGit := strings.Contains(first, "**")
+		if !matchesGit {
+			err := conn.QueryRowxContext(ctx, "SELECT '.git' GLOB ?", first).Scan(&matchesGit)
+			if err != nil {
+				return c.checkErr(err)
+			}
+		}
+		if matchesGit {
+			return fmt.Errorf("its first element %q can match the Git metadata directory; start the pattern with a directory name", first)
+		}
+	}
+
+	// Check current matches, which covers symlinks.
+	rows, err := conn.QueryxContext(ctx, "SELECT file FROM glob(?)", pattern)
+	if err != nil {
+		return c.checkErr(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var f string
+		err := rows.Scan(&f)
+		if err != nil {
+			return err
+		}
+		err = fileutil.EnsureWithinRoot(f, root)
+		if err != nil {
+			return fmt.Errorf("it matches %q: %w", filepath.Base(f), err)
+		}
+	}
+	return c.checkErr(rows.Err())
 }
 
 // connectorsForSecrets returns the list of connectors to be used for secret creation.

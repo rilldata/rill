@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -213,12 +214,11 @@ func (s *Server) ForkConversation(ctx context.Context, req *runtimev1.ForkConver
 		return nil, ErrForbidden
 	}
 
-	// Setup user agent
-	version := s.runtime.Version().Number
-	if version == "" {
-		version = "unknown"
+	// The fork is a conversation in Rill's own UI, whichever client created the original.
+	userAgent, err := s.completionUserAgent("")
+	if err != nil {
+		return nil, err
 	}
-	userAgent := fmt.Sprintf("rill/%s", version)
 
 	// Open the existing AI session, this will only contain messages the user has access to
 	id, err := s.ai.ForkSession(ctx, &ai.SessionOptions{
@@ -258,6 +258,43 @@ func (s *Server) ListTools(ctx context.Context, req *runtimev1.ListToolsRequest)
 	}, nil
 }
 
+// ListAIModels implements RuntimeService.
+func (s *Server) ListAIModels(ctx context.Context, req *runtimev1.ListAIModelsRequest) (*runtimev1.ListAIModelsResponse, error) {
+	claims := auth.GetClaims(ctx, req.InstanceId)
+	if !claims.Can(runtime.UseAI) {
+		return nil, ErrForbidden
+	}
+
+	llm, release, err := s.runtime.AI(ctx, req.InstanceId)
+	if err != nil {
+		if errors.Is(err, runtime.ErrAINotConfigured) {
+			return &runtimev1.ListAIModelsResponse{}, nil
+		}
+		return nil, err
+	}
+	defer release()
+
+	// The AI connector may not offer a choice, such as Rill's managed AI.
+	models := llm.Models()
+	if models == nil {
+		return &runtimev1.ListAIModelsResponse{}, nil
+	}
+
+	pbs := make([]*runtimev1.AIModel, 0, len(models.Models))
+	for _, m := range models.Models {
+		pbs = append(pbs, &runtimev1.AIModel{
+			Id:            m.ID,
+			DisplayName:   m.DisplayName,
+			Efforts:       m.Efforts,
+			DefaultEffort: m.DefaultEffort,
+		})
+	}
+	return &runtimev1.ListAIModelsResponse{
+		Models:       pbs,
+		DefaultModel: models.DefaultModel,
+	}, nil
+}
+
 // Complete runs a conversational AI completion with tool calling support.
 func (s *Server) Complete(ctx context.Context, req *runtimev1.CompleteRequest) (resp *runtimev1.CompleteResponse, resErr error) {
 	// Access check
@@ -282,12 +319,10 @@ func (s *Server) Complete(ctx context.Context, req *runtimev1.CompleteRequest) (
 		return nil, status.Error(codes.InvalidArgument, "prompt or feedback_agent_context must be provided")
 	}
 
-	// Setup user agent
-	version := s.runtime.Version().Number
-	if version == "" {
-		version = "unknown"
+	userAgent, err := s.completionUserAgent(req.UserAgent)
+	if err != nil {
+		return nil, err
 	}
-	userAgent := fmt.Sprintf("rill/%s", version)
 
 	// Open the AI session
 	session, err := s.ai.Session(ctx, &ai.SessionOptions{
@@ -306,25 +341,20 @@ func (s *Server) Complete(ctx context.Context, req *runtimev1.CompleteRequest) (
 		}
 	}()
 
-	// Prepare agent args if provided
-	var analystAgentArgs *ai.AnalystAgentArgs
-	if req.AnalystAgentContext != nil {
-		wherePerMetricsView := map[string]*metricsview.Expression{}
-		for m, e := range req.AnalystAgentContext.WherePerMetricsView {
-			wherePerMetricsView[m] = metricsview.NewExpressionFromProto(e)
-		}
+	// Apply the model and effort chosen for the conversation, if any
+	err = s.updateModelChoice(ctx, req.InstanceId, session, req.Model, req.Effort)
+	if err != nil {
+		return nil, err
+	}
 
-		analystAgentArgs = &ai.AnalystAgentArgs{
-			Explore:             req.AnalystAgentContext.Explore,
-			Canvas:              req.AnalystAgentContext.Canvas,
-			CanvasComponent:     req.AnalystAgentContext.CanvasComponent,
-			WherePerMetricsView: wherePerMetricsView,
-			Dimensions:          req.AnalystAgentContext.Dimensions,
-			Measures:            req.AnalystAgentContext.Measures,
-			Where:               metricsview.NewExpressionFromProto(req.AnalystAgentContext.Where),
-			TimeStart:           req.AnalystAgentContext.TimeStart.AsTime(),
-			TimeEnd:             req.AnalystAgentContext.TimeEnd.AsTime(),
+	// Prepare agent args if provided
+	analystAgentArgs := analystAgentArgsFromPB(req.AnalystAgentContext)
+	// The locale is passed even without an analyst context, since the router would otherwise invoke the analyst agent without it.
+	if req.Locale != "" {
+		if analystAgentArgs == nil {
+			analystAgentArgs = &ai.AnalystAgentArgs{}
 		}
+		analystAgentArgs.Locale = req.Locale
 	}
 	var developerAgentArgs *ai.DeveloperAgentArgs
 	if req.DeveloperAgentContext != nil {
@@ -400,12 +430,10 @@ func (s *Server) CompleteStreaming(req *runtimev1.CompleteStreamingRequest, stre
 		return status.Error(codes.InvalidArgument, "prompt or feedback_agent_context must be provided")
 	}
 
-	// Setup user agent
-	version := s.runtime.Version().Number
-	if version == "" {
-		version = "unknown"
+	userAgent, err := s.completionUserAgent(req.UserAgent)
+	if err != nil {
+		return err
 	}
-	userAgent := fmt.Sprintf("rill/%s", version)
 
 	// Open the AI session
 	session, err := s.ai.Session(ctx, &ai.SessionOptions{
@@ -424,10 +452,23 @@ func (s *Server) CompleteStreaming(req *runtimev1.CompleteStreamingRequest, stre
 		}
 	}()
 
-	// Open subscription for session messages and stream them to the client in the background
+	// Apply the model and effort chosen for the conversation, if any
+	err = s.updateModelChoice(ctx, req.InstanceId, session, req.Model, req.Effort)
+	if err != nil {
+		return err
+	}
+
+	// Open subscription for session messages and stream them to the client in the background.
+	// Before returning, which ends the stream, wait for it to send the messages it received, such as the call's result.
 	subCh := session.Subscribe()
-	defer session.Unsubscribe(subCh)
+	sent := make(chan struct{})
+	defer func() {
+		session.Unsubscribe(subCh)
+		<-sent
+	}()
 	go func() {
+		defer close(sent)
+
 		// Handle panics (it's a separate goroutine so the middleware won't catch panics)
 		defer func() {
 			if r := recover(); r != nil {
@@ -461,24 +502,13 @@ func (s *Server) CompleteStreaming(req *runtimev1.CompleteStreamingRequest, stre
 	}()
 
 	// Prepare optional context args
-	var analystAgentArgs *ai.AnalystAgentArgs
-	if req.AnalystAgentContext != nil {
-		wherePerMetricsView := map[string]*metricsview.Expression{}
-		for m, e := range req.AnalystAgentContext.WherePerMetricsView {
-			wherePerMetricsView[m] = metricsview.NewExpressionFromProto(e)
+	analystAgentArgs := analystAgentArgsFromPB(req.AnalystAgentContext)
+	// The locale is passed even without an analyst context, since the router would otherwise invoke the analyst agent without it.
+	if req.Locale != "" {
+		if analystAgentArgs == nil {
+			analystAgentArgs = &ai.AnalystAgentArgs{}
 		}
-
-		analystAgentArgs = &ai.AnalystAgentArgs{
-			Explore:             req.AnalystAgentContext.Explore,
-			Canvas:              req.AnalystAgentContext.Canvas,
-			CanvasComponent:     req.AnalystAgentContext.CanvasComponent,
-			WherePerMetricsView: wherePerMetricsView,
-			Dimensions:          req.AnalystAgentContext.Dimensions,
-			Measures:            req.AnalystAgentContext.Measures,
-			Where:               metricsview.NewExpressionFromProto(req.AnalystAgentContext.Where),
-			TimeStart:           req.AnalystAgentContext.TimeStart.AsTime(),
-			TimeEnd:             req.AnalystAgentContext.TimeEnd.AsTime(),
-		}
+		analystAgentArgs.Locale = req.Locale
 	}
 	var developerAgentArgs *ai.DeveloperAgentArgs
 	if req.DeveloperAgentContext != nil {
@@ -510,6 +540,33 @@ func (s *Server) CompleteStreaming(req *runtimev1.CompleteStreamingRequest, stre
 		// We only return errors when msg == nil. When msg != nil, the error was a tool call error, which will be captured in the messages.
 		return err
 	}
+	return nil
+}
+
+// updateModelChoice stores a model and effort requested for a conversation on the session.
+// An empty model keeps the conversation's model, and an empty effort means the model's default effort.
+// A model or effort the AI connector doesn't offer falls back to its defaults (see drivers.AIModels.Resolve),
+// so a choice remembered by the client never fails the request.
+func (s *Server) updateModelChoice(ctx context.Context, instanceID string, session *ai.Session, model, effort string) error {
+	if model == "" && effort == "" {
+		return nil
+	}
+
+	llm, release, err := s.runtime.AI(ctx, instanceID)
+	if err != nil {
+		return err
+	}
+	defer release()
+	models := llm.Models()
+	if models == nil {
+		// The AI connector doesn't offer a choice, such as Rill's managed AI.
+		return nil
+	}
+
+	if model == "" {
+		model, _ = session.ModelChoice()
+	}
+	session.UpdateModelChoice(models.Resolve(model, effort))
 	return nil
 }
 
@@ -551,6 +608,57 @@ func (s *Server) uiContextFromPB(pbActions []*runtimev1.UIAction) *ai.UIContext 
 	}
 
 	return &ai.UIContext{Actions: actions}
+}
+
+// completionUserAgentRegexp matches the user agents that clients may set on completion requests.
+// They must be Rill clients ("rill/..."), since only those get the in-app agents and are listed in Rill's UI.
+var completionUserAgentRegexp = regexp.MustCompile(`^rill/[a-z0-9._/-]{1,59}$`)
+
+// completionUserAgent returns the user agent to record on a conversation created by a completion request.
+// A client can name itself (e.g. "rill/slack"); otherwise the conversation is recorded as one in Rill's own UI.
+func (s *Server) completionUserAgent(userAgent string) (string, error) {
+	if userAgent != "" {
+		if !completionUserAgentRegexp.MatchString(userAgent) {
+			return "", status.Errorf(codes.InvalidArgument, "invalid user_agent %q: it must match %s", userAgent, completionUserAgentRegexp.String())
+		}
+		return userAgent, nil
+	}
+	version := s.runtime.Version().Number
+	if version == "" {
+		version = "unknown"
+	}
+	return fmt.Sprintf("rill/%s", version), nil
+}
+
+// analystAgentArgsFromPB converts the analyst agent context of a completion request to the analyst agent's arguments.
+func analystAgentArgsFromPB(pb *runtimev1.AnalystAgentContext) *ai.AnalystAgentArgs {
+	if pb == nil {
+		return nil
+	}
+
+	wherePerMetricsView := map[string]*metricsview.Expression{}
+	for m, e := range pb.WherePerMetricsView {
+		wherePerMetricsView[m] = metricsview.NewExpressionFromProto(e)
+	}
+
+	args := &ai.AnalystAgentArgs{
+		Explore:             pb.Explore,
+		Canvas:              pb.Canvas,
+		CanvasComponent:     pb.CanvasComponent,
+		WherePerMetricsView: wherePerMetricsView,
+		Dimensions:          pb.Dimensions,
+		Measures:            pb.Measures,
+		Where:               metricsview.NewExpressionFromProto(pb.Where),
+		DisableCharts:       pb.DisableCharts,
+	}
+	// An unset timestamp converts to the Unix epoch, not to the zero time that means "no time range".
+	if pb.TimeStart != nil {
+		args.TimeStart = pb.TimeStart.AsTime()
+	}
+	if pb.TimeEnd != nil {
+		args.TimeEnd = pb.TimeEnd.AsTime()
+	}
+	return args
 }
 
 // CompleteStreamingHandler is a HTTP handler that wraps CompleteStreaming and maps it to SSE.
@@ -599,8 +707,18 @@ func (s *Server) CompleteStreamingHandler(w http.ResponseWriter, req *http.Reque
 	}
 	completeReq.InstanceId = instanceID // Set instance ID from path
 
-	// Start goroutine that calls CompleteStreaming and publishes responses to a channel
+	// Start goroutine that calls CompleteStreaming and publishes responses to a channel.
+	// It stops sending once serveSSEUntilClose returns, which happens early if the client disconnects.
 	events := make(chan *sseEvent)
+	served := make(chan struct{})
+	sendEvent := func(ev *sseEvent) error {
+		select {
+		case events <- ev:
+			return nil
+		case <-served:
+			return errors.New("the client stopped receiving events")
+		}
+	}
 	go func() {
 		// Handle panics (it's a separate goroutine so the middleware won't catch panics)
 		defer func() {
@@ -616,8 +734,7 @@ func (s *Server) CompleteStreamingHandler(w http.ResponseWriter, req *http.Reque
 		shim := &grpcStreamingShim[*runtimev1.CompleteStreamingResponse]{
 			ctx: ctx,
 			fn: func(data []byte) error {
-				events <- &sseEvent{Data: data}
-				return nil
+				return sendEvent(&sseEvent{Data: data})
 			},
 		}
 
@@ -636,16 +753,17 @@ func (s *Server) CompleteStreamingHandler(w http.ResponseWriter, req *http.Reque
 				s.logger.Error("failed to marshal error as json", zap.Error(err))
 			}
 
-			events <- &sseEvent{
+			_ = sendEvent(&sseEvent{
 				Event: "error",
 				Data:  errJSON,
-			}
+			})
 		}
 	}()
 
 	// Serve the SSE stream.
-	// This will only return when the background goroutine calls close(events).
+	// This returns when the background goroutine calls close(events), or when writing to the client fails.
 	serveSSEUntilClose(w, events)
+	close(served)
 }
 
 func (s *Server) GetAIMessage(ctx context.Context, req *runtimev1.GetAIMessageRequest) (*runtimev1.GetAIMessageResponse, error) {
@@ -710,6 +828,8 @@ func sessionToPB(s *drivers.AISession, messages []*runtimev1.Message) *runtimev1
 		OwnerId:   s.OwnerID,
 		Title:     strings.ToValidUTF8(s.Title, "\uFFFD"),
 		UserAgent: s.UserAgent,
+		Model:     s.Model,
+		Effort:    s.Effort,
 		CreatedOn: timestamppb.New(s.CreatedOn),
 		UpdatedOn: timestamppb.New(s.UpdatedOn),
 		Messages:  messages,

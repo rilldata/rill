@@ -1306,9 +1306,9 @@ func (c *connection) InsertUserAuthToken(ctx context.Context, opts *database.Ins
 
 	res := &database.UserAuthToken{}
 	err := c.getDB(ctx).QueryRowxContext(ctx, `
-		INSERT INTO user_auth_tokens (id, secret_hash, user_id, display_name, auth_client_id, representing_user_id, refresh, expires_on)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
-		opts.ID, opts.SecretHash, opts.UserID, opts.DisplayName, opts.AuthClientID, opts.RepresentingUserID, opts.Refresh, opts.ExpiresOn,
+		INSERT INTO user_auth_tokens (id, secret_hash, user_id, display_name, auth_client_id, representing_user_id, refresh, nonce, expires_on)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *`,
+		opts.ID, opts.SecretHash, opts.UserID, opts.DisplayName, opts.AuthClientID, opts.RepresentingUserID, opts.Refresh, opts.Nonce, opts.ExpiresOn,
 	).StructScan(res)
 	if err != nil {
 		return nil, parseErr("auth token", err)
@@ -1975,6 +1975,42 @@ func (c *connection) DeleteAuthorizationCode(ctx context.Context, code string) e
 func (c *connection) DeleteExpiredAuthorizationCodes(ctx context.Context, retention time.Duration) error {
 	_, err := c.getDB(ctx).ExecContext(ctx, "DELETE FROM authorization_codes WHERE expires_on + $1 < now()", retention)
 	return parseErr("authorization code", err)
+}
+
+func (c *connection) FindAuthorizationRequest(ctx context.Context, id string) (*database.AuthorizationRequest, error) {
+	res := &database.AuthorizationRequest{}
+	err := c.getDB(ctx).QueryRowxContext(ctx, "SELECT * FROM authorization_requests WHERE id = $1", id).StructScan(res)
+	if err != nil {
+		return nil, parseErr("authorization request", err)
+	}
+	return res, nil
+}
+
+func (c *connection) InsertAuthorizationRequest(ctx context.Context, opts *database.InsertAuthorizationRequestOptions) (*database.AuthorizationRequest, error) {
+	if err := database.Validate(opts); err != nil {
+		return nil, err
+	}
+
+	res := &database.AuthorizationRequest{}
+	err := c.getDB(ctx).QueryRowxContext(ctx,
+		`INSERT INTO authorization_requests (user_id, client_id, redirect_uri, code_challenge, code_challenge_method, state, expires_on)
+		VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
+		opts.UserID, opts.ClientID, opts.RedirectURI, opts.CodeChallenge, opts.CodeChallengeMethod, opts.State, opts.ExpiresOn,
+	).StructScan(res)
+	if err != nil {
+		return nil, parseErr("authorization request", err)
+	}
+	return res, nil
+}
+
+func (c *connection) DeleteAuthorizationRequest(ctx context.Context, id string) error {
+	res, err := c.getDB(ctx).ExecContext(ctx, "DELETE FROM authorization_requests WHERE id = $1", id)
+	return checkDeleteRow("authorization request", res, err)
+}
+
+func (c *connection) DeleteExpiredAuthorizationRequests(ctx context.Context, retention time.Duration) error {
+	_, err := c.getDB(ctx).ExecContext(ctx, "DELETE FROM authorization_requests WHERE expires_on + $1 < now()", retention)
+	return parseErr("authorization request", err)
 }
 
 func (c *connection) InsertAuthClient(ctx context.Context, displayName, scope string, grantTypes, redirectURIs []string) (*database.AuthClient, error) {
@@ -4146,6 +4182,12 @@ func (dto *authClientDTO) AsModel() (*database.AuthClient, error) {
 	return dto.AuthClient, nil
 }
 
+// slackInstallationDTO wraps database.SlackInstallation, using textArrayColumn to read the scopes.
+type slackInstallationDTO struct {
+	*database.SlackInstallation
+	Scopes textArrayColumn `db:"scopes"`
+}
+
 type billingIssueDTO struct {
 	ID               string                     `db:"id"`
 	OrgID            string                     `db:"org_id"`
@@ -4416,6 +4458,8 @@ func parseErr(target string, err error) error {
 			return database.NewNotUniqueError("a project with that name already exists in the org")
 		case "users_email_idx":
 			return database.NewNotUniqueError("a user with that email already exists")
+		case "slack_installations_team_id_idx":
+			return database.NewNotUniqueError("the Slack workspace is connected to another organization")
 		case "usergroups_name_idx":
 			return database.NewNotUniqueError("a usergroup with that name already exists in the org")
 		case "usergroups_users_pkey":
@@ -4722,6 +4766,256 @@ func (c *connection) decryptConnectorOAuthToken(res *database.ConnectorOAuthToke
 	res.Token = token
 	res.TokenEncryptionKeyID = ""
 	return nil
+}
+
+func (c *connection) FindSlackInstallation(ctx context.Context, id string) (*database.SlackInstallation, error) {
+	dto := &slackInstallationDTO{}
+	err := c.getDB(ctx).QueryRowxContext(ctx, "SELECT * FROM slack_installations WHERE id=$1", id).StructScan(dto)
+	if err != nil {
+		return nil, parseErr("slack installation", err)
+	}
+	return c.slackInstallationFromDTO(dto)
+}
+
+func (c *connection) FindSlackInstallationForOrg(ctx context.Context, orgID string) (*database.SlackInstallation, error) {
+	dto := &slackInstallationDTO{}
+	err := c.getDB(ctx).QueryRowxContext(ctx, "SELECT * FROM slack_installations WHERE org_id=$1", orgID).StructScan(dto)
+	if err != nil {
+		return nil, parseErr("slack installation", err)
+	}
+	return c.slackInstallationFromDTO(dto)
+}
+
+func (c *connection) FindSlackInstallationForTeam(ctx context.Context, teamID string) (*database.SlackInstallation, error) {
+	dto := &slackInstallationDTO{}
+	err := c.getDB(ctx).QueryRowxContext(ctx, "SELECT * FROM slack_installations WHERE team_id=$1", teamID).StructScan(dto)
+	if err != nil {
+		return nil, parseErr("slack installation", err)
+	}
+	return c.slackInstallationFromDTO(dto)
+}
+
+func (c *connection) UpsertSlackInstallation(ctx context.Context, opts *database.UpsertSlackInstallationOptions) (*database.SlackInstallation, error) {
+	if err := database.Validate(opts); err != nil {
+		return nil, err
+	}
+	token, keyID, err := c.encryptText([]byte(opts.BotToken))
+	if err != nil {
+		return nil, err
+	}
+	scopes := opts.Scopes
+	if scopes == nil {
+		scopes = []string{}
+	}
+
+	ctx, tx, err := c.NewTx(ctx, true)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	// The users' connections and threads belong to a workspace, so they must not carry over to another one.
+	_, err = c.getDB(ctx).ExecContext(ctx, "DELETE FROM slack_installations WHERE org_id=$1 AND team_id<>$2", opts.OrgID, opts.TeamID)
+	if err != nil {
+		return nil, parseErr("slack installation", err)
+	}
+
+	dto := &slackInstallationDTO{}
+	err = c.getDB(ctx).QueryRowxContext(ctx, `
+		INSERT INTO slack_installations (org_id, team_id, team_name, team_url, app_id, bot_user_id, bot_token, bot_token_encryption_key_id, scopes, installed_by_user_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+		ON CONFLICT (org_id) DO UPDATE SET
+			team_name = EXCLUDED.team_name,
+			team_url = EXCLUDED.team_url,
+			app_id = EXCLUDED.app_id,
+			bot_user_id = EXCLUDED.bot_user_id,
+			bot_token = EXCLUDED.bot_token,
+			bot_token_encryption_key_id = EXCLUDED.bot_token_encryption_key_id,
+			scopes = EXCLUDED.scopes,
+			installed_by_user_id = EXCLUDED.installed_by_user_id,
+			enabled = true,
+			updated_on = now()
+		RETURNING *`,
+		opts.OrgID, opts.TeamID, opts.TeamName, opts.TeamURL, opts.AppID, opts.BotUserID, token, keyID, scopes, opts.InstalledByUserID,
+	).StructScan(dto)
+	if err != nil {
+		return nil, parseErr("slack installation", err)
+	}
+
+	err = tx.Commit()
+	if err != nil {
+		return nil, err
+	}
+	return c.slackInstallationFromDTO(dto)
+}
+
+func (c *connection) UpdateSlackInstallationEnabled(ctx context.Context, id string, enabled bool) (*database.SlackInstallation, error) {
+	dto := &slackInstallationDTO{}
+	err := c.getDB(ctx).QueryRowxContext(ctx, "UPDATE slack_installations SET enabled=$2, updated_on=now() WHERE id=$1 RETURNING *", id, enabled).StructScan(dto)
+	if err != nil {
+		return nil, parseErr("slack installation", err)
+	}
+	return c.slackInstallationFromDTO(dto)
+}
+
+func (c *connection) DeleteSlackInstallation(ctx context.Context, id string) error {
+	res, err := c.getDB(ctx).ExecContext(ctx, "DELETE FROM slack_installations WHERE id=$1", id)
+	return checkDeleteRow("slack installation", res, err)
+}
+
+func (c *connection) slackInstallationFromDTO(dto *slackInstallationDTO) (*database.SlackInstallation, error) {
+	res := dto.SlackInstallation
+	res.Scopes = dto.Scopes
+	token, err := c.decryptText([]byte(res.BotToken), res.BotTokenEncryptionKeyID)
+	if err != nil {
+		return nil, err
+	}
+	res.BotToken = string(token)
+	res.BotTokenEncryptionKeyID = ""
+	return res, nil
+}
+
+func (c *connection) FindSlackUserLink(ctx context.Context, installationID, slackUserID string) (*database.SlackUserLink, error) {
+	res := &database.SlackUserLink{}
+	err := c.getDB(ctx).QueryRowxContext(ctx, "SELECT * FROM slack_user_links WHERE installation_id=$1 AND slack_user_id=$2", installationID, slackUserID).StructScan(res)
+	if err != nil {
+		return nil, parseErr("slack user link", err)
+	}
+	return res, nil
+}
+
+func (c *connection) CountSlackUserLinks(ctx context.Context, installationID string) (int, error) {
+	var count int
+	err := c.getDB(ctx).QueryRowxContext(ctx, "SELECT COUNT(*) FROM slack_user_links WHERE installation_id=$1", installationID).Scan(&count)
+	if err != nil {
+		return 0, parseErr("slack user links", err)
+	}
+	return count, nil
+}
+
+func (c *connection) UpsertSlackUserLink(ctx context.Context, opts *database.UpsertSlackUserLinkOptions) (*database.SlackUserLink, error) {
+	if err := database.Validate(opts); err != nil {
+		return nil, err
+	}
+	res := &database.SlackUserLink{}
+	err := c.getDB(ctx).QueryRowxContext(ctx, `
+		INSERT INTO slack_user_links (installation_id, slack_user_id, user_id)
+		VALUES ($1, $2, $3)
+		ON CONFLICT (installation_id, slack_user_id) DO UPDATE SET
+			user_id = EXCLUDED.user_id,
+			default_project_id = CASE WHEN slack_user_links.user_id = EXCLUDED.user_id THEN slack_user_links.default_project_id END,
+			updated_on = now()
+		RETURNING *`,
+		opts.InstallationID, opts.SlackUserID, opts.UserID,
+	).StructScan(res)
+	if err != nil {
+		return nil, parseErr("slack user link", err)
+	}
+	return res, nil
+}
+
+func (c *connection) UpdateSlackUserLinkDefaultProject(ctx context.Context, installationID, slackUserID string, projectID *string) (*database.SlackUserLink, error) {
+	res := &database.SlackUserLink{}
+	err := c.getDB(ctx).QueryRowxContext(ctx, `
+		UPDATE slack_user_links SET default_project_id=$3, updated_on=now()
+		WHERE installation_id=$1 AND slack_user_id=$2
+		RETURNING *`,
+		installationID, slackUserID, projectID,
+	).StructScan(res)
+	if err != nil {
+		return nil, parseErr("slack user link", err)
+	}
+	return res, nil
+}
+
+func (c *connection) DeleteSlackUserLink(ctx context.Context, installationID, slackUserID string) error {
+	res, err := c.getDB(ctx).ExecContext(ctx, "DELETE FROM slack_user_links WHERE installation_id=$1 AND slack_user_id=$2", installationID, slackUserID)
+	return checkDeleteRow("slack user link", res, err)
+}
+
+func (c *connection) FindSlackChannel(ctx context.Context, installationID, channelID string) (*database.SlackChannel, error) {
+	res := &database.SlackChannel{}
+	err := c.getDB(ctx).QueryRowxContext(ctx, "SELECT * FROM slack_channels WHERE installation_id=$1 AND channel_id=$2", installationID, channelID).StructScan(res)
+	if err != nil {
+		return nil, parseErr("slack channel", err)
+	}
+	return res, nil
+}
+
+func (c *connection) UpsertSlackChannel(ctx context.Context, opts *database.UpsertSlackChannelOptions) (*database.SlackChannel, error) {
+	if err := database.Validate(opts); err != nil {
+		return nil, err
+	}
+	res := &database.SlackChannel{}
+	err := c.getDB(ctx).QueryRowxContext(ctx, `
+		INSERT INTO slack_channels (installation_id, channel_id, project_id, explore, connected_by_user_id)
+		VALUES ($1, $2, $3, $4, $5)
+		ON CONFLICT (installation_id, channel_id) DO UPDATE SET
+			project_id = EXCLUDED.project_id,
+			explore = EXCLUDED.explore,
+			connected_by_user_id = EXCLUDED.connected_by_user_id,
+			updated_on = now()
+		RETURNING *`,
+		opts.InstallationID, opts.ChannelID, opts.ProjectID, opts.Explore, opts.ConnectedByUserID,
+	).StructScan(res)
+	if err != nil {
+		return nil, parseErr("slack channel", err)
+	}
+	return res, nil
+}
+
+func (c *connection) DeleteSlackChannel(ctx context.Context, installationID, channelID string) error {
+	res, err := c.getDB(ctx).ExecContext(ctx, "DELETE FROM slack_channels WHERE installation_id=$1 AND channel_id=$2", installationID, channelID)
+	return checkDeleteRow("slack channel", res, err)
+}
+
+func (c *connection) FindSlackThread(ctx context.Context, installationID, channelID, threadTS, userID string) (*database.SlackThread, error) {
+	res := &database.SlackThread{}
+	err := c.getDB(ctx).QueryRowxContext(ctx,
+		"SELECT * FROM slack_threads WHERE installation_id=$1 AND channel_id=$2 AND thread_ts=$3 AND user_id=$4",
+		installationID, channelID, threadTS, userID,
+	).StructScan(res)
+	if err != nil {
+		return nil, parseErr("slack thread", err)
+	}
+	return res, nil
+}
+
+func (c *connection) AcquireSlackThread(ctx context.Context, opts *database.AcquireSlackThreadOptions) (*database.SlackThread, bool, error) {
+	if err := database.Validate(opts); err != nil {
+		return nil, false, err
+	}
+	// The update only applies if no answer is in progress; otherwise the statement returns no row.
+	res := &database.SlackThread{}
+	err := c.getDB(ctx).QueryRowxContext(ctx, `
+		INSERT INTO slack_threads (installation_id, channel_id, thread_ts, user_id, project_id, busy_until)
+		VALUES ($1, $2, $3, $4, $5, $6)
+		ON CONFLICT (installation_id, channel_id, thread_ts, user_id) DO UPDATE SET
+			busy_until = EXCLUDED.busy_until,
+			updated_on = now()
+		WHERE slack_threads.busy_until IS NULL OR slack_threads.busy_until < now()
+		RETURNING *`,
+		opts.InstallationID, opts.ChannelID, opts.ThreadTS, opts.UserID, opts.ProjectID, opts.BusyUntil,
+	).StructScan(res)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, false, nil
+		}
+		return nil, false, parseErr("slack thread", err)
+	}
+	return res, true, nil
+}
+
+func (c *connection) ReleaseSlackThread(ctx context.Context, id, conversationID string) error {
+	res, err := c.getDB(ctx).ExecContext(ctx, `
+		UPDATE slack_threads SET
+			busy_until = NULL,
+			conversation_id = CASE WHEN $2::TEXT = '' THEN conversation_id ELSE $2::TEXT END,
+			updated_on = now()
+		WHERE id=$1`,
+		id, conversationID,
+	)
+	return checkUpdateRow("slack thread", res, err)
 }
 
 // encryptText encrypts a value for storage in a TEXT column.

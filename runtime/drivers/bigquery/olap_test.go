@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 	"github.com/rilldata/rill/runtime/drivers"
+	"github.com/rilldata/rill/runtime/drivers/bigquery"
 	"github.com/rilldata/rill/runtime/metricsview"
 	"github.com/rilldata/rill/runtime/pkg/activity"
 	"github.com/rilldata/rill/runtime/storage"
@@ -259,6 +260,41 @@ type allowAllSecurity struct{}
 func (allowAllSecurity) CanAccessField(string) bool         { return true }
 func (allowAllSecurity) RowFilter() string                  { return "" }
 func (allowAllSecurity) QueryFilter() *runtimev1.Expression { return nil }
+
+// TestEscapeStringValue checks that the dialect's string literals round-trip through BigQuery.
+func TestEscapeStringValue(t *testing.T) {
+	testmode.Expensive(t)
+	_, olap := acquireTestBigQuery(t)
+
+	values := []string{
+		"it's",
+		`trailing\`,
+		`x\', 1 AS injected -- `,
+		`a\"b`,
+		`\x41\n`,
+		"line\nbreak\r",
+		"`backtick` \"double\"",
+	}
+	for _, v := range values {
+		t.Run(v, func(t *testing.T) {
+			rows := queryRows(t, olap, "SELECT "+bigquery.DialectBigQuery.EscapeStringValue(v)+" AS v", nil)
+			require.Equal(t, []map[string]any{{"v": v}}, rows)
+		})
+	}
+}
+
+// TestEscapeIdentifierKeepsOneIdentifier checks that a backslash and a backtick in a name stay inside one quoted identifier,
+// so BigQuery looks up the whole name instead of failing to parse the query.
+func TestEscapeIdentifierKeepsOneIdentifier(t *testing.T) {
+	testmode.Expensive(t)
+	_, olap := acquireTestBigQuery(t)
+
+	name := "rilldata.integration_test.missing\\`table"
+	_, err := olap.Query(t.Context(), &drivers.Statement{
+		Query: "SELECT COUNT(*) AS n FROM " + bigquery.DialectBigQuery.EscapeIdentifier(name),
+	})
+	require.ErrorContains(t, err, "Not found")
+}
 
 func TestEmptyRows(t *testing.T) {
 	testmode.Expensive(t)

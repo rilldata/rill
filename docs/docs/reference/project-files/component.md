@@ -1,7 +1,7 @@
 ---
 note: GENERATED. DO NOT EDIT.
 title: Component YAML
-sidebar_position: 41
+sidebar_position: 42
 ---
 
 Defines a reusable dashboard component that can be embedded in canvas dashboards
@@ -122,6 +122,8 @@ _[object]_ - (no description)
 
   - **`description`** - _[string]_ - Chart description
 
+  - **`text_size`** - _[string]_ - Size of the component's text. One of `small`, `medium`, `large` or `xlarge`. Defaults to the canvas's `text_size`, which defaults to `medium`. Each size multiplies the sizes that Rill and the theme set.
+
 ### `bar_chart`
 
 _[object]_ - (no description)
@@ -186,6 +188,8 @@ _[object]_ - (no description)
 
   - **`description`** - _[string]_ - Chart description
 
+  - **`text_size`** - _[string]_ - Size of the component's text. One of `small`, `medium`, `large` or `xlarge`. Defaults to the canvas's `text_size`, which defaults to `medium`. Each size multiplies the sizes that Rill and the theme set.
+
 ### `stacked_bar`
 
 _[object]_ - (no description)
@@ -249,6 +253,8 @@ _[object]_ - (no description)
   - **`title`** - _[string]_ - Chart title
 
   - **`description`** - _[string]_ - Chart description
+
+  - **`text_size`** - _[string]_ - Size of the component's text. One of `small`, `medium`, `large` or `xlarge`. Defaults to the canvas's `text_size`, which defaults to `medium`. Each size multiplies the sizes that Rill and the theme set.
 
 ### `stacked_bar_normalized`
 
@@ -462,6 +468,10 @@ _[object]_ - (no description)
 
         - **`width`** - _[integer]_ - Column width in pixels, 60–300. The column keeps this width under stretch and `fit_to_width`.
 
+  - **`measures_on`** - _[string]_ - Where the measures go. "columns" (default) gives every measure a column under each column value; "rows" makes every measure a row, listed under each row of the last row dimension, with the totals column showing the row's total of that measure. A pivot with measures on rows has no totals row.
+
+  - **`time_column_order`** - _[string]_ - Order of the time columns in `col_dimensions`, either "asc" (default, oldest first) or "desc" (newest first). Other column dimensions keep their order by the first measure, and the rows keep their own sort (`sort_by`).
+
   - **`hide_totals_row`** - _[boolean]_ - Whether to hide the totals row. Defaults to false.
 
   - **`hide_totals_col`** - _[boolean]_ - Whether to hide the totals column. Defaults to false.
@@ -494,6 +504,8 @@ _[object]_ - (no description)
 
   - **`description`** - _[string]_ - Table description
 
+  - **`text_size`** - _[string]_ - Size of the component's text. One of `small`, `medium`, `large` or `xlarge`. Defaults to the canvas's `text_size`, which defaults to `medium`. Each size multiplies the sizes that Rill and the theme set.
+
 ### `pivot`
 
 _[object]_ - Pivot table
@@ -522,13 +534,15 @@ _[object]_ - (no description)
 
   - **`description`** - _[string]_ - Markdown description
 
+  - **`text_size`** - _[string]_ - Size of the component's text. One of `small`, `medium`, `large` or `xlarge`. Defaults to the canvas's `text_size`, which defaults to `medium`. Each size multiplies the sizes that Rill and the theme set.
+
 ### `image`
 
 _[object]_ - (no description)
 
-  - **`url`** - _[string]_ - Image URL. Used in light mode, and in dark mode when `dark_url` is not set. _(required)_
+  - **`url`** - _[string]_ - Image URL, or the path of an image file in the project's `public` directory (for example `public/img/logo.svg`). Used in light mode, and in dark mode when `dark_url` is not set. _(required)_
 
-  - **`dark_url`** - _[string]_ - Image URL to use when the dashboard is displayed in dark mode. Defaults to `url`.
+  - **`dark_url`** - _[string]_ - Image URL or project file path to use when the dashboard is displayed in dark mode. Defaults to `url`.
 
   - **`title`** - _[string]_ - Image title
 
@@ -567,6 +581,8 @@ See [Custom Viz](/developers/build/dashboards/canvas-widgets/custom-viz).
   Template values are JSON-escaped, so place placeholders inside JSON strings.
   See [Vega-Lite](/developers/build/dashboards/canvas-widgets/custom-viz/vega-lite).
 
+
+  - **`text_size`** - _[string]_ - Size of the component's text. One of `small`, `medium`, `large` or `xlarge`. Defaults to the canvas's `text_size`, which defaults to `medium`. Each size multiplies the sizes that Rill and the theme set.
 
 ### `map`
 

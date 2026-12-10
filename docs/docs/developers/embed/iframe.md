@@ -297,6 +297,7 @@ The API accepts the following parameters:
 | type             | The type of the dashboard identified by `resource` (options: `explore`, `canvas`)                                                                                               | No (defaults to `explore`)                                        |
 | navigation       | Boolean whether to enable navigation and allow users to navigate to other dashboards (`false` only shows the dashboard in `resource`; `true` allows navigation) | No (defaults to `false`)                                          |
 | hide_navigation_bar | Boolean whether to hide the navigation bar (the home link and dashboard breadcrumbs) while keeping navigation enabled. Only meaningful when `navigation` is `true`; the bar is always hidden when `navigation` is `false`. In-dashboard navigation, such as the drill-through from a Canvas component to an Explore dashboard, remains available. | No (defaults to `false`)                                          |
+| dashboard_tags   | List of tags that limits the dashboards the embed lists to those with any of these tags, and hides the tag filter. Only meaningful when `navigation` is `true`. See [List only some dashboards](#list-only-some-dashboards). | No                                                                |
 | theme            | If [themes](/developers/build/dashboards/customization#changing-themes--colors) are being used, the specific theme to pass to the embedded dashboard                            | No (set to the name of the theme)                                 |
 | theme_mode       | The theme mode to use for the embedded dashboard. Valid values: `light`, `dark`, `system`. When set to `system`, the dashboard will follow the user's system preference.        | No (defaults to `light`)                                          |
 | user_email       | Email of the end user accessing the embed. Used to populate attributes for use in security policies.                                                                            | No (only one of `user_email` or `attributes` should be passed in) |
@@ -434,6 +435,20 @@ Finally, _if you wish to embed the project list view of dashboards instead (what
 }
 ```
 
+### List only some dashboards
+
+If your application groups dashboards by topic, you can embed a list of one topic's dashboards on each page. Tag the dashboards with [`tags`](/reference/project-files/explore-dashboards#tags) in their YAML files, then pass the tags of the topic as `dashboard_tags`:
+```json
+{
+  "navigation": true,
+  "dashboard_tags": ["quarterly-review"]
+}
+```
+
+The embed then only lists the dashboards with any of these tags, on its home page, in the dashboard switcher of the navigation bar and in the bookmarks list, and it hides the tag filter, so users can't switch to other tags. You can combine `dashboard_tags` with `resource` to open one of the dashboards first.
+
+Like `resource` and `navigation`, `dashboard_tags` decides which dashboards the embed lists, not which ones the user can access. A dashboard outside of the tags still opens when a user reaches it otherwise, such as through the drill-through from a Canvas component to an Explore dashboard. Use [security policies](/developers/build/metrics-view/security) to control access.
+
 ## Testing the dashboard
 
 While it is possible to create the iframeSrc URL via the CLI or code to _test_ your embedded dashboard, it might be easier to start off using [Rill Developer's mock users](/developers/build/metrics-view/security#advanced-example-custom-attributes-embed-dashboards), especially if you have multiple attribute views that you want to test before deploying to Rill Cloud. You can pass specific custom_attributes as you would during iframe URL generation to view the pre-filtered explore dashboard.
@@ -513,6 +528,28 @@ You can combine `open` with other parameters such as `navigation`, `theme`, and 
 :::note
 Treat the `rill_open` value as opaque and forward it to Rill unchanged. Its format may change over time.
 :::
+
+## Brand report and alert emails
+
+By default, emails from reports and alerts created in an embed use Rill's standard design, with "Rill" as the sender's name.
+To send them in your brand, so your users don't see Rill's name:
+
+1. **Create a [notification template](/developers/build/notification-templates)** with your logo, colors and footer, and set `sender.from_name` to your product's name. Use the same theme as the `theme` you pass to the iframe, so emails match the dashboards.
+2. **Add your company's details to the footer:** your legal name, postal address and a support contact. Set `sender.reply_to` to an address your team reads.
+3. **Make it the default for reports and alerts** in `rill.yaml`, so every report and alert your users create uses it:
+   ```yaml
+   reports:
+     notify:
+       template: acme
+   alerts:
+     notify:
+       template: acme
+   ```
+   The report and alert dialogs preselect the default. When it's the only template for a kind, users can't pick another design.
+4. **Set [`embeds.open_url`](#configure-the-open-url)**, so the open button of the creator's emails leads to your application.
+5. **Preview every email** in the template's editor (report, alert, recovered and error), and send tests to a Gmail and an Outlook address.
+
+Emails are still sent from Rill's address; the template sets the sender's display name and the reply-to address.
 
 ## Appendix
 

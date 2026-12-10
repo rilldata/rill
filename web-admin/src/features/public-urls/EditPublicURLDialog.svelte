@@ -18,6 +18,7 @@
   import Input from "@rilldata/web-common/components/forms/Input.svelte";
   import Label from "@rilldata/web-common/components/forms/Label.svelte";
   import Switch from "@rilldata/web-common/components/forms/Switch.svelte";
+  import { featureFlags } from "@rilldata/web-common/features/feature-flags";
   import type { HTTPError } from "@rilldata/web-common/lib/errors";
   import { eventBus } from "@rilldata/web-common/lib/event-bus/event-bus";
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
@@ -35,6 +36,8 @@
   const formId = "edit-public-url-form";
   const queryClient = useQueryClient();
   const updateMagicAuthToken = createAdminServiceUpdateMagicAuthToken();
+  // Removing the password opens the URL to anyone with the link, which the server refuses while the project has public URLs turned off.
+  const { publicUrl } = featureFlags;
 
   let displayName = $state("");
   let passwordAction = $state<"keep" | "set" | "remove">("keep");
@@ -42,6 +45,13 @@
   let apiError = $state("");
   // Shown once after saving: the password is stored as a hash and can't be retrieved later.
   let savedPassword = $state<string | null>(null);
+
+  // Drop a removal chosen before the option became unavailable, so that saving doesn't send it.
+  $effect(() => {
+    if (!$publicUrl && passwordAction === "remove") {
+      passwordAction = "keep";
+    }
+  });
 
   // Start from the token's current values each time the dialog opens.
   $effect(() => {
@@ -165,18 +175,20 @@
               placeholder={m.public_url_set_new_password()}
               disabled={passwordAction === "remove"}
             />
-            <div class="flex items-center gap-x-2">
-              <Switch
-                small
-                id="remove-password"
-                checked={passwordAction === "remove"}
-                onCheckedChange={(checked) =>
-                  setPasswordAction(checked ? "remove" : "keep")}
-              />
-              <Label class="text-xs" for="remove-password"
-                >{m.public_url_remove_password()}</Label
-              >
-            </div>
+            {#if $publicUrl}
+              <div class="flex items-center gap-x-2">
+                <Switch
+                  small
+                  id="remove-password"
+                  checked={passwordAction === "remove"}
+                  onCheckedChange={(checked) =>
+                    setPasswordAction(checked ? "remove" : "keep")}
+                />
+                <Label class="text-xs" for="remove-password"
+                  >{m.public_url_remove_password()}</Label
+                >
+              </div>
+            {/if}
             <p class="text-xs text-fg-secondary">
               {m.public_url_password_change_notice()}
             </p>

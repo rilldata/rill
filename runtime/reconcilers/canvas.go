@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
+	"strings"
 
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 	"github.com/rilldata/rill/runtime"
@@ -109,10 +112,18 @@ func (r *CanvasReconciler) Reconcile(ctx context.Context, n *runtimev1.ResourceN
 	}
 
 	// Validate refs
+	validSpec := c.Spec
+	var controlsErr error
 	validateErr := checkRefs(ctx, r.C, self.Meta.Refs)
 	metricsViews := r.getReferencedMetricsViews(ctx, components)
 	if validateErr == nil {
-		validateErr = r.validateMetricsViewTimeConsistency(metricsViews)
+		// Markdown components are left out: their queries may only run in a branch most viewers never enter (see ComponentReconciler),
+		// so a metrics view that only Markdown queries doesn't fail the canvas over its time settings.
+		nonMarkdown := maps.Clone(components)
+		maps.DeleteFunc(nonMarkdown, func(_ string, res *runtimev1.Resource) bool {
+			return res.GetComponent().GetSpec().GetRenderer() == "markdown"
+		})
+		validateErr = r.validateMetricsViewTimeConsistency(r.getReferencedMetricsViews(ctx, nonMarkdown))
 	}
 	if validateErr == nil {
 		validateErr = r.validateFilterConfig(ctx, c.Spec, components)
@@ -123,10 +134,24 @@ func (r *CanvasReconciler) Reconcile(ctx context.Context, n *runtimev1.ResourceN
 	if validateErr == nil {
 		validateErr = r.validateDefaultFilters(c.Spec, metricsViews)
 	}
+	if validateErr == nil {
+		componentSpecs := make(map[string]*runtimev1.ComponentSpec, len(components))
+		for name, res := range components {
+			if res != nil {
+				componentSpecs[name] = res.GetComponent().Spec
+			}
+		}
+		mvSpecs := make(map[string]*runtimev1.MetricsViewSpec, len(metricsViews))
+		for name, res := range metricsViews {
+			mvSpecs[name] = res.GetMetricsView().State.ValidSpec
+		}
+		// Invalid controls don't fail the canvas: they are left out of its valid spec and reported as the reconcile error.
+		validSpec, controlsErr = canvas.ValidateControls(c.Spec, componentSpecs, mvSpecs)
+	}
 
 	// Capture the valid spec in the state
 	if validateErr == nil {
-		c.State.ValidSpec = c.Spec
+		c.State.ValidSpec = validSpec
 		c.State.DataRefreshedOn = dataRefreshedOn
 	} else if cfg.StageChanges && r.checkAnyComponentHasValidSpec(components) {
 		// When StageChanges is enabled, we want to make a best effort to serve the canvas anyway.
@@ -144,7 +169,7 @@ func (r *CanvasReconciler) Reconcile(ctx context.Context, n *runtimev1.ResourceN
 		return runtime.ReconcileResult{Err: err}
 	}
 
-	return runtime.ReconcileResult{Err: validateErr}
+	return runtime.ReconcileResult{Err: errors.Join(validateErr, controlsErr)}
 }
 
 // checkAnyComponentHasValidSpec returns true if one or more components have a valid spec.
@@ -475,17 +500,37 @@ func (r *CanvasReconciler) validateItemParamBindings(ctx context.Context, spec *
 	return nil
 }
 
-// validateDefaultFilters validates that all metrics views referenced in the default filter expression exist.
+// validateDefaultFilters validates that all metrics views referenced in the default filter expression exist,
+// and that each filter gives the single-select dimensions one value (see validateSingleSelectDefaultFilter).
 // Expressions themselves are validated in parse_canvas.
 func (r *CanvasReconciler) validateDefaultFilters(spec *runtimev1.CanvasSpec, metricsViews map[string]*runtimev1.Resource) error {
 	if spec.DefaultPreset == nil {
 		return nil
 	}
 
-	for mv := range spec.DefaultPreset.FilterExpr {
-		_, ok := metricsViews[mv]
-		if !ok {
+	seen := make(map[string]string, len(spec.DefaultPreset.FilterExpr))
+	for _, mv := range slices.Sorted(maps.Keys(spec.DefaultPreset.FilterExpr)) {
+		// Metrics view names are case-insensitive, so keys that differ only in case would set two filters for one metrics view.
+		if other, ok := seen[strings.ToLower(mv)]; ok {
+			return fmt.Errorf("default filters %q and %q are for the same metrics view (metrics view names are case-insensitive)", other, mv)
+		}
+		seen[strings.ToLower(mv)] = mv
+
+		// The components may spell a name differently from the filter.
+		found := false
+		for name := range metricsViews {
+			if strings.EqualFold(name, mv) {
+				found = true
+				break
+			}
+		}
+		if !found {
 			return fmt.Errorf("metrics view %q referenced in default filter does not exist", mv)
+		}
+
+		err := validateSingleSelectDefaultFilter(spec.DefaultPreset.FilterExpr[mv].GetExpression(), spec.SingleSelectFilters)
+		if err != nil {
+			return fmt.Errorf("invalid default filter for metrics view %q: %w", mv, err)
 		}
 	}
 	return nil

@@ -106,6 +106,70 @@ rows:
 	require.Equal(t, 1, invalid)
 }
 
+func TestCanvasInvalidControl(t *testing.T) {
+	rt, id := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{
+		Files: map[string]string{
+			"rill.yaml": "",
+			"m1.sql":    `SELECT 'foo' as foo, 1 as x, 2 as y`,
+			"mv1.yaml": `
+version: 1
+type: metrics_view
+model: m1
+dimensions:
+- column: foo
+measures:
+- name: x
+  expression: sum(x)
+- name: y
+  expression: sum(y)
+`,
+			"c1.yaml": `
+type: canvas
+rows:
+  - name: section
+    controls:
+      - filter: foo
+    rows:
+      - items:
+          - table:
+              metrics_view: mv1
+              columns: [foo, x, y]
+`,
+		},
+	})
+	testruntime.ReconcileParserAndWait(t, rt, id)
+	testruntime.RequireReconcileState(t, rt, id, 5, 0, 0)
+
+	// The options of the table's control leave out a column it shows by default: the control is reported and left out, but the canvas stays up.
+	testruntime.PutFiles(t, rt, id, map[string]string{"c1.yaml": `
+type: canvas
+rows:
+  - name: section
+    controls:
+      - filter: foo
+    rows:
+      - items:
+          - name: t
+            controls:
+              - property: columns
+                multiple: true
+                options: [x, y]
+            table:
+              metrics_view: mv1
+              columns: [foo, x, y]
+`})
+	testruntime.ReconcileParserAndWait(t, rt, id)
+	c1 := testruntime.GetResource(t, rt, id, runtime.ResourceKindCanvas, "c1")
+	require.Contains(t, c1.Meta.ReconcileError, `control "columns": 'options' must include "foo", which item "t" shows by default`)
+	valid := c1.GetCanvas().State.ValidSpec
+	require.NotNil(t, valid)
+	section := valid.Rows[0].Container
+	require.Len(t, section.Controls, 1)
+	require.Equal(t, "foo", section.Controls[0].Name)
+	require.Empty(t, section.Rows[0].Items[0].Controls)
+	require.Len(t, c1.GetCanvas().Spec.Rows[0].Container.Rows[0].Items[0].Controls, 1)
+}
+
 func TestCanvasValidateMetricsViewTimeConsistency(t *testing.T) {
 	// Create an instance with StageChanges==true
 	rt, id := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{
@@ -715,6 +779,39 @@ rows:
 	c1 = testruntime.GetResource(t, rt, id, runtime.ResourceKindCanvas, "c1")
 	require.NotNil(t, c1.GetCanvas().State.ValidSpec)
 	require.Empty(t, c1.Meta.ReconcileError)
+
+	// Metrics view names are case-insensitive, so a filter key in another case matches, but two keys for one metrics view are rejected
+	testruntime.PutFiles(t, rt, id, map[string]string{"c1.yaml": `
+type: canvas
+defaults:
+  filters:
+    MV1: "foo = 'foo'"
+rows:
+  - items:
+      - kpi_grid:
+          metrics_view: mv1
+          measures:
+            - x
+`})
+	testruntime.ReconcileParserAndWait(t, rt, id)
+	c1 = testruntime.GetResource(t, rt, id, runtime.ResourceKindCanvas, "c1")
+	require.Empty(t, c1.Meta.ReconcileError)
+	testruntime.PutFiles(t, rt, id, map[string]string{"c1.yaml": `
+type: canvas
+defaults:
+  filters:
+    mv1: "foo = 'foo'"
+    MV1: "foo = 'bar'"
+rows:
+  - items:
+      - kpi_grid:
+          metrics_view: mv1
+          measures:
+            - x
+`})
+	testruntime.ReconcileParserAndWait(t, rt, id)
+	c1 = testruntime.GetResource(t, rt, id, runtime.ResourceKindCanvas, "c1")
+	require.Contains(t, c1.Meta.ReconcileError, `default filters "MV1" and "mv1" are for the same metrics view`)
 }
 
 func TestCanvasValidateFilterConfig(t *testing.T) {
@@ -739,6 +836,9 @@ type: canvas
 filters:
   required: [foo, x]
   single_select: [foo]
+defaults:
+  filters:
+    mv1: "foo = 'a'"
 rows:
   - items:
       - kpi_grid:
@@ -784,6 +884,25 @@ rows:
 	testruntime.ReconcileParserAndWait(t, rt, id)
 	c1 = testruntime.GetResource(t, rt, id, runtime.ResourceKindCanvas, "c1")
 	require.Contains(t, c1.Meta.ReconcileError, `required filter "doesnt_exist" is not a dimension or measure on any metrics view referenced by this canvas`)
+
+	// A default filter can give a single-select dimension one included value, not exclude it
+	testruntime.PutFiles(t, rt, id, map[string]string{"c1.yaml": `
+type: canvas
+filters:
+  single_select: [foo]
+defaults:
+  filters:
+    mv1: "foo != 'a'"
+rows:
+  - items:
+      - kpi_grid:
+          metrics_view: mv1
+          measures:
+            - x
+`})
+	testruntime.ReconcileParserAndWait(t, rt, id)
+	c1 = testruntime.GetResource(t, rt, id, runtime.ResourceKindCanvas, "c1")
+	require.Contains(t, c1.Meta.ReconcileError, `invalid default filter for metrics view "mv1": "foo" is a single-select filter, which holds one included value`)
 }
 
 func TestCanvasAIPrompts(t *testing.T) {

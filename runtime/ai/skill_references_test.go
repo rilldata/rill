@@ -32,6 +32,10 @@ type scriptedAIService struct {
 
 var _ drivers.AIService = (*scriptedAIService)(nil)
 
+func (s *scriptedAIService) Models() *drivers.AIModels {
+	return nil
+}
+
 func (s *scriptedAIService) Complete(_ context.Context, opts *drivers.CompleteOptions) (*drivers.CompleteResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

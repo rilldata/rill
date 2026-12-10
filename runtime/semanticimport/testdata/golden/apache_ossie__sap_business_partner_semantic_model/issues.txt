@@ -1,0 +1,4 @@
+info lost METADATA_NOT_APPLIED (document): the model's description is not applied: there is no model-level object in Rill
+warning lost NO_MEASURES datasets[BUSINESS_PARTNER]: the dataset has no metrics that could be imported, and a metrics view needs at least one measure, so it is not imported (fields: 4)
+warning lost NO_MEASURES datasets[CUSTOMER]: the dataset has no metrics that could be imported, and a metrics view needs at least one measure, so it is not imported (fields: 2)
+warning lost NO_MEASURES datasets[CUSTOMER_SALES_AREA]: the dataset has no metrics that could be imported, and a metrics view needs at least one measure, so it is not imported (fields: 5)

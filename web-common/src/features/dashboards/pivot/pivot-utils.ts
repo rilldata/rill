@@ -2,12 +2,14 @@ import {
   itemsInTag,
   type TagIndex,
 } from "@rilldata/web-common/components/menu/tag-utils";
+import { buildExpandKey } from "@rilldata/web-common/features/dashboards/pivot/pivot-expand-keys";
 import { getValuesForExpandedKey } from "@rilldata/web-common/features/dashboards/pivot/pivot-expansion";
 import {
   createAndExpression,
   createInExpression,
 } from "@rilldata/web-common/features/dashboards/stores/filter-utils";
 import { TIME_GRAIN } from "@rilldata/web-common/lib/time/config";
+import { grainBucketCount } from "@rilldata/web-common/lib/time/new-grains";
 import { getOffset } from "@rilldata/web-common/lib/time/transforms";
 import {
   TimeOffsetType,
@@ -25,16 +27,26 @@ import type {
 import { connectCodeToHTTPStatus } from "@rilldata/web-common/lib/errors";
 import type { ConnectError } from "@connectrpc/connect";
 import type { QueryObserverResult } from "@tanstack/svelte-query";
+import { DateTime, Interval } from "luxon";
 import type { Column, Row } from "tanstack-table-8-svelte-5";
 import type { PrecisionChipProps } from "@rilldata/web-common/features/dashboards/exact-measures/exact-measures";
 import { getURIRequestMeasure } from "@rilldata/web-common/features/dashboards/dashboard-utils";
 import {
   MAX_PIVOT_COMPARISON_MEASURES,
+  PIVOT_ROW_HEADER_KEY,
+  PIVOT_ROW_TOTAL_KEY,
   PIVOT_TOTALS_ROW_ID,
   SHOW_MORE_BUTTON,
 } from "./pivot-constants";
-import { getColumnFiltersForPage } from "./pivot-infinite-scroll";
+import {
+  getColumnFiltersForPage,
+  NUM_COLUMNS_PER_PAGE,
+} from "./pivot-infinite-scroll";
 import { mergeFilters } from "./pivot-merge-filters";
+import {
+  getDimensionEntriesForPath,
+  getRowLevelKeys,
+} from "./pivot-row-levels";
 import { canSortPivotBy } from "./pivot-sorting";
 import type { EphemeralMeasureDef } from "@rilldata/web-common/features/dashboards/ephemeral-measures/types";
 import {
@@ -50,6 +62,7 @@ import {
   type PivotDataState,
   type PivotDataStoreConfig,
   type PivotFilter,
+  type PivotNestLayout,
   type PivotQueryError,
   type PivotState,
   type PivotTimeConfig,
@@ -96,6 +109,7 @@ export function getPivotConfigKey(config: PivotDataStoreConfig) {
     tableMode: tableModeKey,
     rowLimit,
     outermostRowLimit,
+    timeColumnOrder = "asc",
   } = pivot;
   const showTotalsColumn = pivot.showTotalsColumn !== false;
   const showTotalsRow = pivot.showTotalsRow !== false;
@@ -113,7 +127,11 @@ export function getPivotConfigKey(config: PivotDataStoreConfig) {
   // refetches instead of serving cached approximate rows.
   const exactMeasuresKey = JSON.stringify(config.exactMeasures ?? []);
 
-  return `${dimsAndMeasures}_${timeKey}_${sortingKey}_${tableModeKey}_${filterKey}_${enableComparison}_${comparisonTimeKey}_${showTotalsColumn}_${showTotalsRow}_${rowLimit ?? "all"}_${outermostRowLimit ?? "none"}_${ephemeralMeasuresKey}_${exactMeasuresKey}`;
+  // The layout is part of the key: the same fields produce a different table
+  // with the measures on rows.
+  const layoutKey = config.measuresOnRows ? "_measures_on_rows" : "";
+
+  return `${dimsAndMeasures}_${timeKey}_${sortingKey}_${timeColumnOrder}_${tableModeKey}_${filterKey}_${enableComparison}_${comparisonTimeKey}_${showTotalsColumn}_${showTotalsRow}_${rowLimit ?? "all"}_${outermostRowLimit ?? "none"}_${ephemeralMeasuresKey}_${exactMeasuresKey}${layoutKey}`;
 }
 
 /**
@@ -174,6 +192,40 @@ export function getTimeFilterSpanningValues(
     timeEnd: new Date(Math.max(...dates)).toISOString(),
     interval: getTimeGrainFromDimension(dimension),
   };
+}
+
+/**
+ * Splits buckets of a time dimension into groups, in time order, that each
+ * span at most `maxBuckets` buckets from their first bucket through their last.
+ */
+export function groupTimeValuesBySpan(
+  dimension: string,
+  values: string[],
+  timeZone: string,
+  maxBuckets: number,
+): string[][] {
+  const grain = getTimeGrainFromDimension(dimension);
+  const groups: string[][] = [];
+  let groupStart: DateTime | undefined;
+  const sortedValues = [...values].sort(
+    (a, b) => new Date(a).getTime() - new Date(b).getTime(),
+  );
+  for (const value of sortedValues) {
+    const time = DateTime.fromISO(value, { zone: timeZone });
+    if (
+      groupStart &&
+      grainBucketCount(
+        Interval.fromDateTimes(groupStart, time) as Interval<true>,
+        grain,
+      ) < maxBuckets
+    ) {
+      groups[groups.length - 1].push(value);
+    } else {
+      groups.push([value]);
+      groupStart = time;
+    }
+  }
+  return groups;
 }
 
 /**
@@ -248,7 +300,9 @@ export function getTotalColumnCount(totalsRow: PivotDataRow) {
 }
 
 /***
- * Get filter to be applied on aggregrate query for table cells
+ * Get filter to be applied on aggregrate query for table cells.
+ * The cells take one query, or one per group of time rows (see below);
+ * `queryTimeFilters` holds the time filters of each.
  */
 export function getFilterForPivotTable(
   config: PivotDataStoreConfig,
@@ -277,13 +331,38 @@ export function getFilterForPivotTable(
     colDimensionAxes,
     totalsRow,
   );
+  // A time anchor has no row filter, and its cell query would scan the whole
+  // time range from the oldest bucket. With measures on rows the column page
+  // is as wide as the single-measure layout's (see getColumnFiltersForPage),
+  // so the queries cover the rows' buckets only, to stay within their limit.
+  // A page covers at most NUM_COLUMNS_PER_PAGE column combinations, so a
+  // query spans at most 5,000 / NUM_COLUMNS_PER_PAGE buckets. Rows sorted by a
+  // measure can be scattered far apart, so they are queried in groups.
+  let queryTimeFilters = [timeFilters];
+  if (
+    anchorDimension &&
+    config.measuresOnRows &&
+    !isFlat &&
+    rowDimensionValues.length &&
+    isTimeDimension(anchorDimension, time.timeDimension)
+  ) {
+    queryTimeFilters = groupTimeValuesBySpan(
+      anchorDimension,
+      rowDimensionValues.slice(0, yLimit),
+      time.timeZone,
+      Math.floor(5000 / NUM_COLUMNS_PER_PAGE),
+    ).map((values) => [
+      ...timeFilters,
+      getTimeFilterSpanningValues(anchorDimension, values),
+    ]);
+  }
 
   const filters = createAndExpression([
     ...colFiltersForPage,
     ...(rowFilters ? [rowFilters] : []),
   ]);
 
-  return { filters, timeFilters };
+  return { filters, queryTimeFilters };
 }
 
 /**
@@ -441,7 +520,13 @@ function getColumnDimEntries(
 ): Array<{ name: string; value: string }> {
   const { rowDimensionNames, measureNames, isFlat } = config;
   const firstDimension = rowDimensionNames?.[0];
-  if (firstDimension === colId || measureNames.includes(colId) || isFlat) {
+  if (
+    firstDimension === colId ||
+    measureNames.includes(colId) ||
+    colId === PIVOT_ROW_HEADER_KEY ||
+    colId.startsWith(PIVOT_ROW_TOTAL_KEY) ||
+    isFlat
+  ) {
     return [];
   }
   return getColumnDimEntriesFromAccessor(config, colId, colDimensionAxes);
@@ -460,6 +545,9 @@ export function getSortForAccessor(
   where?: V1Expression;
   sortPivotBy: V1MetricsViewAggregationSort[];
   timeRange: TimeRangeString;
+  // Set when the sort is by a measure under a column value: `where`,
+  // `timeRange` or both then narrow the sort to that column.
+  sortsByColumnValue?: boolean;
 } {
   let sortPivotBy: V1MetricsViewAggregationSort[] = [];
 
@@ -482,9 +570,10 @@ export function getSortForAccessor(
   const { rowDimensionNames, measureNames } = config;
   const accessor = sorting.id;
 
-  // For the first column, the accessor is the row dimension name
+  // For the first column, the accessor is the row dimension name, or the
+  // shared row-header key when measures are on rows
   const firstDimension = rowDimensionNames?.[0];
-  if (firstDimension === accessor) {
+  if (firstDimension === accessor || accessor === PIVOT_ROW_HEADER_KEY) {
     sortPivotBy = [
       {
         desc: sorting.desc,
@@ -497,12 +586,21 @@ export function getSortForAccessor(
     };
   }
 
-  // For the row totals, the accessor is the measure name
-  if (measureNames.includes(accessor)) {
+  // For the row totals, the accessor is the measure name. With measures on
+  // rows it is the totals key with the companion's suffix, and the measures of
+  // the config are the group of the row's measure (see pivot-row-levels.ts).
+  const rowTotalMeasure = accessor.startsWith(PIVOT_ROW_TOTAL_KEY)
+    ? measureNames.find(
+        (name) =>
+          name ===
+          `${measureNames[0]}${accessor.slice(PIVOT_ROW_TOTAL_KEY.length)}`,
+      )
+    : undefined;
+  if (measureNames.includes(accessor) || rowTotalMeasure) {
     sortPivotBy = [
       {
         desc: sorting.desc,
-        name: accessor,
+        name: rowTotalMeasure ?? accessor,
       },
     ];
     return {
@@ -533,6 +631,7 @@ export function getSortForAccessor(
     where: filters,
     sortPivotBy,
     timeRange,
+    sortsByColumnValue: true,
   };
 }
 
@@ -618,9 +717,12 @@ export function canEnablePivotComparison(
   pivotState: PivotState,
   comparisonStart: string | Date | undefined,
 ) {
-  // Disable if there are too many measures to compare
-  const measures = splitPivotChips(pivotState.columns).measure;
-  if (measures.length > MAX_PIVOT_COMPARISON_MEASURES) {
+  // Disable if there are too many measures to compare. The measures sit in
+  // the columns, or in the rows when measures are on rows.
+  const measureCount =
+    splitPivotChips(pivotState.columns).measure.length +
+    splitPivotChips(pivotState.rows).measure.length;
+  if (measureCount > MAX_PIVOT_COMPARISON_MEASURES) {
     return false;
   }
   // Disable if time comparison is not present
@@ -648,21 +750,42 @@ export function pivotShowsData({
   return rowDimensions > 0 && columnDimensions === 0;
 }
 
+/**
+ * A sort by a measure under a column value orders the rows by that measure
+ * alone, narrowed to the column by a filter, a time range or both. Its values
+ * are not the rows' totals, so `isMeasureSortAccessor` tells the caller to
+ * query those separately (see getAxisQueryForMeasureTotals).
+ */
 export function getSortFilteredMeasureBody(
   measureBody: V1MetricsViewAggregationMeasure[],
   sortPivotBy: V1MetricsViewAggregationSort[],
   measureWhere: V1Expression | undefined,
+  sortsByColumnValue: boolean | undefined,
 ) {
   let sortFilteredMeasureBody: V1MetricsViewAggregationMeasure[] = measureBody;
   let isMeasureSortAccessor = false;
   let sortAccessor: string | undefined = undefined;
 
-  if (sortPivotBy.length && measureWhere) {
+  if (sortPivotBy.length && sortsByColumnValue) {
     sortAccessor = sortPivotBy[0]?.name;
 
     isMeasureSortAccessor = measureBody.some((m) => m.name === sortAccessor);
     if (isMeasureSortAccessor && sortAccessor) {
       sortFilteredMeasureBody = [{ name: sortAccessor, filter: measureWhere }];
+      // A comparison resolves its base measure from the metrics view or from
+      // the same query, so an ad hoc base has to come along. Without a measure
+      // filter (a time column narrows the time range) the query can hold both,
+      // and it takes any base along, which is harmless for a metrics view
+      // measure. canSortPivotBy rules out the filtered case for an ad hoc base.
+      const suffix = [COMPARISON_DELTA, COMPARISON_PERCENT].find((suffix) =>
+        sortAccessor?.endsWith(suffix),
+      );
+      if (!measureWhere && suffix) {
+        sortFilteredMeasureBody = [
+          { name: sortAccessor.slice(0, -suffix.length) },
+          { name: sortAccessor },
+        ];
+      }
     }
   }
 
@@ -674,21 +797,21 @@ export function getValuesForFlatTable(
   rowDimensions: string[],
   rowId: string,
 ): string[] {
-  const dimensionValues: string[] = [];
   // The totals row is not part of the table data and has no dimension values.
-  if (rowId === PIVOT_TOTALS_ROW_ID) return dimensionValues;
+  if (rowId === PIVOT_TOTALS_ROW_ID) return [];
 
-  const row = tableData?.[parseInt(rowId, 10)];
-  if (!row) return dimensionValues;
+  const row = tableData?.find(
+    (candidate) =>
+      buildExpandKey(
+        rowDimensions,
+        rowDimensions.map((dim) => candidate[dim]),
+      ) === rowId,
+  );
+  if (!row) return [];
 
-  // For flat tables, collect all dimension values in order
-  rowDimensions.forEach((dim) => {
-    if (dim in row) {
-      dimensionValues.push(row[dim] as string);
-    }
-  });
-
-  return dimensionValues;
+  return rowDimensions
+    .filter((dim) => dim in row)
+    .map((dim) => row[dim] as string);
 }
 
 /**
@@ -704,7 +827,7 @@ export function getValuesForFlatTable(
  * merge config.whereFilter themselves.
  *
  * Every public getFiltersFor* function delegates here after extracting its
- * dimension entries from whichever data source it uses (positional rowId,
+ * dimension entries from whichever data source it uses (value-based rowId,
  * direct rowData, column header path, etc.).
  */
 export function buildPivotFilter(
@@ -743,20 +866,26 @@ export function getFiltersForCell(
 ): PivotFilter {
   const { rowDimensionNames, isFlat } = config;
 
-  let values: string[];
+  let rowEntries: Array<{ name: string; value: string }>;
   if (isFlat) {
-    values = getValuesForFlatTable(tableData, rowDimensionNames, rowId);
+    let values = getValuesForFlatTable(tableData, rowDimensionNames, rowId);
     if (upToDimensionIndex !== undefined && upToDimensionIndex >= 0) {
       values = values.slice(0, upToDimensionIndex + 1);
     }
+    rowEntries = values.map((value, index) => ({
+      name: rowDimensionNames[index],
+      value,
+    }));
   } else {
-    values = getValuesForExpandedKey(tableData, rowDimensionNames, rowId);
+    // The path lists the header value at every depth. With measures on rows
+    // the last level is the measure, which has no dimension to filter by.
+    const values = getValuesForExpandedKey(
+      tableData,
+      getRowLevelKeys(config),
+      rowId,
+    );
+    rowEntries = getDimensionEntriesForPath(config, values);
   }
-
-  const rowEntries = values.map((value, index) => ({
-    name: rowDimensionNames[index],
-    value,
-  }));
 
   const colEntries = getColumnDimEntries(config, colId, colDimensionAxes);
   return buildPivotFilter(config, [...rowEntries, ...colEntries]);
@@ -934,4 +1063,157 @@ export function replaceZoneCleaningOther(
     zone: newItems,
     other: otherZoneItems.filter((c) => !ids.has(c.id)),
   };
+}
+
+/**
+ * The columns of a flat table made from a nested table's rows and columns.
+ * A flat table has no rows and no measure axis, so every field becomes a
+ * column: the dimensions of both zones, then their measures.
+ */
+export function flattenPivotChips(
+  rows: PivotChipData[],
+  columns: PivotChipData[],
+): PivotChipData[] {
+  const splitRows = splitPivotChips(rows);
+  const splitColumns = splitPivotChips(columns);
+  return [
+    ...splitColumns.dimension,
+    ...splitRows.dimension,
+    ...splitColumns.measure,
+    ...splitRows.measure,
+  ];
+}
+
+/**
+ * The rows and columns of a nested table made from a flat table's columns,
+ * which hold every field. The current chips are placed as the nested table
+ * had them before it was flattened (`lastNest`): its row dimensions that are
+ * still there come back to the rows, in their order, and the measures go to
+ * the axis they were on, with any added meanwhile. Without an earlier layout,
+ * the dimensions become the rows.
+ */
+export function unflattenPivotChips(
+  columns: PivotChipData[],
+  lastNest: PivotNestLayout | null,
+): { rows: PivotChipData[]; columns: PivotChipData[] } {
+  const { dimension, measure } = splitPivotChips(columns);
+  if (!lastNest) return { rows: dimension, columns: measure };
+
+  // The saved position of every flat chip that was a row. A time chip's id
+  // is its grain, so a time chip whose grain changed while flat takes the
+  // place of a saved time row that no chip matches any more.
+  const flatIds = new Set(columns.map((chip) => chip.id));
+  const rowOrder = new Map<string, number>();
+  lastNest.rows.forEach((row, i) => {
+    if (flatIds.has(row.id)) rowOrder.set(row.id, i);
+  });
+  const regrainedRows = lastNest.rows
+    .map((row, i) => ({ row, i }))
+    .filter(
+      ({ row }) => row.type === PivotChipType.Time && !rowOrder.has(row.id),
+    );
+  for (const chip of dimension) {
+    if (chip.type !== PivotChipType.Time || rowOrder.has(chip.id)) continue;
+    const saved = regrainedRows.shift();
+    if (saved) rowOrder.set(chip.id, saved.i);
+  }
+  const order = (chips: PivotChipData[]) =>
+    chips
+      .filter((chip) => rowOrder.has(chip.id))
+      .sort((a, b) => rowOrder.get(a.id)! - rowOrder.get(b.id)!);
+  const rowDimensions = order(dimension);
+  const columnDimensions = dimension.filter((chip) => !rowOrder.has(chip.id));
+  if (!lastNest.measuresOnRows) {
+    return {
+      rows: rowDimensions,
+      columns: [...columnDimensions, ...measure],
+    };
+  }
+  // The measures on rows keep their order, after the row dimensions, and
+  // measures added while flat follow them
+  return {
+    rows: [
+      ...rowDimensions,
+      ...order(measure),
+      ...measure.filter((chip) => !rowOrder.has(chip.id)),
+    ],
+    columns: columnDimensions,
+  };
+}
+
+/**
+ * The rows and columns after the rows zone changed. Measures are one axis, so
+ * a measure placed in the rows pulls every other measure out of the columns,
+ * and the measures follow the row dimensions as one block: they are the
+ * innermost row level (see pivot-row-levels.ts), as they are the innermost
+ * column level in the columns.
+ */
+export function placePivotRows(
+  rows: PivotChipData[],
+  columns: PivotChipData[],
+): { rows: PivotChipData[]; columns: PivotChipData[] } {
+  const { dimension: dimensions, measure: measures } = splitPivotChips(rows);
+  if (!measures.length) return { rows: dimensions, columns };
+
+  const placed = new Set(measures.map((m) => m.id));
+  const movedFromColumns = splitPivotChips(columns).measure.filter(
+    (m) => !placed.has(m.id),
+  );
+  return {
+    rows: [...dimensions, ...measures, ...movedFromColumns],
+    columns: columns.filter((c) => c.type !== PivotChipType.Measure),
+  };
+}
+
+/**
+ * The rows and columns after the columns zone changed: a measure placed in the
+ * columns pulls every other measure out of the rows, so the measures are
+ * never split across the two zones.
+ */
+export function placePivotColumns(
+  columns: PivotChipData[],
+  rows: PivotChipData[],
+): { rows: PivotChipData[]; columns: PivotChipData[] } {
+  const { measure: measures } = splitPivotChips(columns);
+  const rowMeasures = splitPivotChips(rows).measure;
+  if (!measures.length || !rowMeasures.length) return { rows, columns };
+
+  const placed = new Set(measures.map((m) => m.id));
+  return {
+    rows: rows.filter((c) => c.type !== PivotChipType.Measure),
+    columns: [...columns, ...rowMeasures.filter((m) => !placed.has(m.id))],
+  };
+}
+
+/**
+ * Names the values of a dimension in English, for copy such as "Show more cities":
+ * the last word of the label is pluralized and words in title case are lowercased.
+ * Acronyms keep their case ("Landing Page URL" gives "landing page URLs"),
+ * and a label that already ends in a plural is kept ("Tags" gives "tags").
+ * Labels that don't end in a Latin letter come back unchanged.
+ */
+export function pluralDimensionLabel(label: string): string {
+  const words = label.trim().split(/\s+/);
+  const last = words.pop() ?? "";
+  if (!/[a-z]$/i.test(last)) return label;
+
+  const caps = last === last.toUpperCase();
+  const suffix = (s: string) => (caps ? s.toUpperCase() : s);
+  let plural: string;
+  if (/[^aeiou]y$/i.test(last)) {
+    plural = last.slice(0, -1) + suffix("ies");
+  } else if (/is$/i.test(last) && !caps) {
+    plural = last.slice(0, -2) + "es";
+  } else if (/(ss|us|x|z|ch|sh)$/i.test(last) && !caps) {
+    plural = last + "es";
+  } else if (/s$/i.test(last)) {
+    plural = last;
+  } else {
+    plural = last + "s";
+  }
+
+  // Title-case words read as common nouns in a sentence; acronyms keep their case.
+  const lower = (word: string) =>
+    /^[A-Z][a-z]/.test(word) ? word.toLowerCase() : word;
+  return [...words, plural].map(lower).join(" ");
 }

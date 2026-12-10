@@ -38,11 +38,12 @@
   $: ({ instanceId } = runtimeClient);
 
   $: ({
-    specStore,
+    viewSpecStore: specStore,
     parent: { name: canvasName, theme },
     timeAndFilterStore,
     chartType: type,
     dataEnabled: visible,
+    textScale,
   } = component);
 
   $: chartType = $type;
@@ -168,6 +169,7 @@
           bind:view={viewVL}
           themeMode={$isThemeModeDark ? "dark" : "light"}
           theme={currentTheme}
+          textScale={$textScale}
         />
       {/if}
     {/if}

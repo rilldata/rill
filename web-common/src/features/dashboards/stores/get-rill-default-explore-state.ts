@@ -290,7 +290,6 @@ function getRillDefaultTDDViewState() {
 function getRillDefaultPivotViewState() {
   return <Partial<ExploreState>>{
     pivot: {
-      active: false,
       rows: [],
       columns: [],
       sorting: [],
@@ -302,6 +301,7 @@ function getRillDefaultPivotViewState() {
       showTotalsColumn: true,
       showTotalsRow: true,
       totalsRowPosition: "top",
+      timeColumnOrder: "asc",
       tableMode: "nest",
     },
   };

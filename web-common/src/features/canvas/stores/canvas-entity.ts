@@ -1,3 +1,13 @@
+import { saveControlDefaults } from "@rilldata/web-common/features/canvas/controls/control-edit";
+import {
+  CONTROL_URL_PREFIX,
+  ControlsManager,
+} from "@rilldata/web-common/features/canvas/controls/controls-manager";
+import { trackControlUse } from "@rilldata/web-common/features/canvas/controls/track";
+import { BehaviourEventAction } from "@rilldata/web-common/metrics/service/BehaviourEventTypes";
+import { featureFlags } from "@rilldata/web-common/features/feature-flags";
+import { eventBus } from "@rilldata/web-common/lib/event-bus/event-bus";
+import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
 import { goto } from "$app/navigation";
 import {
   selectedInSurface,
@@ -44,6 +54,7 @@ import {
   isChartComponentType,
   isTableComponentType,
 } from "../components/util";
+import { oneFilterPerMetricsView } from "../filters/canvas-filter-expressions";
 import { defaultBlockName } from "./block-edit";
 import { Grid } from "./grid";
 import { RowsBlock, type LayoutBlock } from "./layout-blocks";
@@ -103,6 +114,9 @@ export class CanvasEntity {
   // edit that moves blocks keeps their keys.
   private readonly blocks = new Map<string, TabGroup | RowsBlock>();
 
+  // Viewer controls (see features/canvas/controls) and their values, which live in the URL
+  controls: ControlsManager;
+
   // Metrics view selectors
   metricsView: MetricsViewSelectors;
   dashboardProvider: CanvasDashboardConfigProvider;
@@ -148,6 +162,9 @@ export class CanvasEntity {
   // such as "rows.0.items.1". Only the editor receives them; viewers get a canvas without that content.
   hiddenPaths = writable<Set<string>>(new Set());
   _maxWidth = writable<number>(DEFAULT_DASHBOARD_WIDTH);
+  // The canvas's `text_size` preset: the default for its components' text.
+  // Undefined when the canvas does not set one. See features/canvas/text-size.ts.
+  textSize = writable<string | undefined>(undefined);
   titleStore = writable<string>("");
   // True only while this canvas is capturing a PDF export. Gates the off-screen
   // export render (see CanvasPdfExportView) and force-enables every component's
@@ -162,6 +179,13 @@ export class CanvasEntity {
   // This is to skip processing the spec the first time the store updates with a value
   // We've already called it as part of the constructor
   firstTimeLoad = true;
+  // The canvas spec processSpec last handled, to tell which viewer controls an edit changed.
+  private processedSpec: V1CanvasSpec | undefined;
+  // Whether the canvas has handled the URL it opened on, with its spec in.
+  private openedOnUrl = false;
+  // URL keys of the viewer controls whose values "Save as default" just wrote to the YAML.
+  // Their URL values go once the canvas comes back with the new defaults.
+  private savedControlKeys: string[] = [];
 
   private subscribers = 0;
   // Set by dispose.
@@ -186,6 +210,21 @@ export class CanvasEntity {
       this.themeName,
       this.specStore,
       this.client,
+    );
+
+    this.controls = new ControlsManager(
+      derived(this.specStore, ($spec) => $spec.data?.canvas),
+      this.searchParams,
+      featureFlags.canvasControls,
+      (search) => this.saveSnapshot(search),
+      (action, control) =>
+        trackControlUse(
+          action === "change"
+            ? BehaviourEventAction.CanvasControlChange
+            : BehaviourEventAction.CanvasControlReset,
+          this.name,
+          control,
+        ),
     );
 
     // Let the embed layer (CanvasDashboardEmbed) drive themeName;
@@ -320,6 +359,14 @@ export class CanvasEntity {
     const validSpec = canvas;
     if (!validSpec) return;
 
+    this.controls.forgetEdited(
+      this.processedSpec,
+      validSpec,
+      this.savedControlKeys,
+    );
+    this.savedControlKeys = [];
+    this.processedSpec = validSpec;
+
     if (metricsViews) this._metricsViews.set(metricsViews);
 
     this.checkAndSetFilterEnabled(validSpec);
@@ -330,6 +377,7 @@ export class CanvasEntity {
     this.checkAndSetMaxWidth(validSpec);
 
     this.titleStore.set(validSpec.displayName ?? "");
+    this.textSize.set(validSpec.textSize || undefined);
     this.checkAndSetHiddenPaths(response.hiddenPaths);
 
     this.processRows({ canvas, components, metricsViews, filePath });
@@ -358,23 +406,31 @@ export class CanvasEntity {
     const timeRange = this.timeFilterManager.timeRange;
     const comparisonOn = this.timeFilterManager.showComparison;
 
-    const filterNames = Object.keys(
+    // The keys the YAML already has keep their spelling, so saving doesn't rename them.
+    const savedFilters: unknown = get(this.parsedContent).getIn([
+      "defaults",
+      "filters",
+    ]);
+    const filters = oneFilterPerMetricsView(
       this.expressionFilterManager.topLevelJoiner.expr,
+      isMap(savedFilters)
+        ? savedFilters.items.map((item) => String(item.key))
+        : [],
     );
     const filterSQLs = await Promise.all(
-      Object.values(this.expressionFilterManager.topLevelJoiner.expr).map(
-        (expr) => convertExpressionToMetricsSQL(this.client, expr),
+      filters.map(
+        async ([name, expr]) =>
+          [
+            name,
+            await convertExpressionToMetricsSQL(this.client, expr),
+          ] as const,
       ),
     );
 
     const filterMap = new YAMLMap();
-    filterSQLs.forEach((sql, index) => {
-      if (!sql) return;
-      filterMap.add({
-        key: filterNames[index],
-        value: sql,
-      });
-    });
+    for (const [name, sql] of filterSQLs) {
+      if (sql) filterMap.add({ key: name, value: sql });
+    }
 
     // Read the YAML document AFTER the async work so any component edits
     // that landed in editorContent during the await are preserved. Reading
@@ -400,6 +456,18 @@ export class CanvasEntity {
     }
 
     yaml.setIn(["defaults", "filters"], filterMap);
+
+    // What viewers picked in the viewer controls becomes what those controls start from.
+    // A filter that excludes or matches text can't be a `default`, which lists values to
+    // include: it stays in the URL, and the author is told why the view isn't the default yet.
+    const changedControls = get(this.controls.changed);
+    const savedControls = saveControlDefaults(yaml, changedControls);
+    this.savedControlKeys = savedControls.map((c) => c.urlKey);
+    if (savedControls.length < changedControls.length) {
+      eventBus.emit("notification", {
+        message: m.canvas_controls_default_not_saved(),
+      });
+    }
 
     if (yaml.contents && isMap(yaml.contents)) {
       yaml.contents.items.sort(customKeySort);
@@ -476,6 +544,12 @@ export class CanvasEntity {
       if (redirected) return;
     }
 
+    // The same URL reported again, as when the canvas's spec refreshes, isn't a new visit.
+    // Saving it would overwrite the state a viewer control navigation that hasn't reached the
+    // URL yet has saved (see ControlsManager), and once that navigation leaves the URL without
+    // params the canvas would restore the control values it dropped.
+    const visited =
+      searchParams.toString() !== get(this.searchParams).toString();
     this.searchParams.set(searchParams);
     // The query context changed: new queries are approximate again.
     this.exactMeasures.update((selection) =>
@@ -483,9 +557,11 @@ export class CanvasEntity {
         ? selection
         : NO_EXACT_SELECTION,
     );
-    if (!isolated) {
+    if (!isolated && visited) {
       this.saveSnapshot(searchParams.toString());
     }
+    // The canvas has opened on its URL once its spec, which holds the defaults, is in.
+    if (this.processedSpec) this.openedOnUrl = true;
     this.expressionFilterManager.storeSync.setUrlParams(searchParams);
     this.timeFilterManager.storeSync.setUrlParams(searchParams);
     this.applyTabsFromURL(searchParams);
@@ -665,6 +741,23 @@ export class CanvasEntity {
 
       await goto(pathname, { replaceState: true });
       return true;
+    } else if (
+      [...searchParams.keys()].every((key) =>
+        key.startsWith(CONTROL_URL_PREFIX),
+      ) &&
+      // Only the link the canvas opened on: later URLs come from the viewer's own changes, or
+      // are reports of an earlier URL, which a merge would bring control values back into.
+      !this.openedOnUrl
+    ) {
+      // A link with viewer control values only, such as one written by hand, opens on the
+      // canvas's defaults with those controls set, as a link with no params opens on the defaults.
+      const defaults = get(this.defaultUrlParamsStore);
+      if (defaults.size) {
+        const params = new URLSearchParams(defaults);
+        for (const [key, value] of searchParams) params.set(key, value);
+        await goto(`?${params.toString()}`, { replaceState: true });
+        return true;
+      }
     }
   };
 
@@ -842,6 +935,7 @@ export class CanvasEntity {
           () => new RowsBlock(this, name, "", rowsPath),
         );
         container.name = name;
+        container.frame = !!row.container.frame;
         container.updateRows(row.container.rows ?? [], rowsPath);
         layout.push({ kind: "container", rowIndex, container });
       } else {
