@@ -3810,6 +3810,28 @@ rows:
 `,
 			wantErr: "invalid 'if' for row 0",
 		},
+		{
+			name: "equal_height on a container",
+			yaml: `
+type: canvas
+rows:
+- equal_height: true
+  rows: []
+`,
+			wantErr: "container at row 0 cannot set 'equal_height': only tab groups can",
+		},
+		{
+			name: "equal_height on a plain row",
+			yaml: `
+type: canvas
+rows:
+- equal_height: true
+  items:
+  - markdown:
+      content: "x"
+`,
+			wantErr: "row 0 cannot set 'equal_height': only tab groups can",
+		},
 	}
 
 	for _, tc := range cases {
