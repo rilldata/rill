@@ -1688,6 +1688,15 @@ func (c *connection) FindDeploymentAuthToken(ctx context.Context, id string) (*d
 	return res, nil
 }
 
+func (c *connection) CountDeploymentAuthTokensForDeployment(ctx context.Context, deploymentID string) (int, error) {
+	var count int
+	err := c.getDB(ctx).QueryRowxContext(ctx, "SELECT COUNT(*) FROM deployment_auth_tokens WHERE deployment_id=$1", deploymentID).Scan(&count)
+	if err != nil {
+		return 0, parseErr("deployment auth token", err)
+	}
+	return count, nil
+}
+
 func (c *connection) InsertDeploymentAuthToken(ctx context.Context, opts *database.InsertDeploymentAuthTokenOptions) (*database.DeploymentAuthToken, error) {
 	if err := database.Validate(opts); err != nil {
 		return nil, err
@@ -1711,6 +1720,12 @@ func (c *connection) UpdateDeploymentAuthTokenUsedOn(ctx context.Context, ids []
 		return parseErr("deployment auth token", err)
 	}
 	return nil
+}
+
+// DeleteDeploymentAuthTokensForDeployment deletes all of a deployment's auth tokens except the one with exceptID (which may be empty).
+func (c *connection) DeleteDeploymentAuthTokensForDeployment(ctx context.Context, deploymentID, exceptID string) error {
+	_, err := c.getDB(ctx).ExecContext(ctx, "DELETE FROM deployment_auth_tokens WHERE deployment_id=$1 AND id::text<>$2", deploymentID, exceptID)
+	return parseErr("deployment auth token", err)
 }
 
 func (c *connection) DeleteExpiredDeploymentAuthTokens(ctx context.Context, retention time.Duration) error {

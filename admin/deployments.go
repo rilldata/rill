@@ -273,6 +273,10 @@ func (s *Service) StartDeploymentInner(ctx context.Context, depl *database.Deplo
 	}
 	if err == nil {
 		// Instance already exists (resumed from hibernation). Call ReloadConfig to pick up any variable or config changes that occurred while stopped.
+		err = s.ensureDeploymentAuthToken(ctx, depl, rt)
+		if err != nil {
+			return err
+		}
 		_, err = rt.ReloadConfig(ctx, &runtimev1.ReloadConfigRequest{InstanceId: instanceID})
 		if err != nil {
 			return err
@@ -655,6 +659,10 @@ func (s *Service) UpdateDeploymentInner(ctx context.Context, d *database.Deploym
 		return err
 	}
 	defer rt.Close()
+	err = s.ensureDeploymentAuthToken(ctx, d, rt)
+	if err != nil {
+		return err
+	}
 	_, err = rt.ReloadConfig(ctx, &runtimev1.ReloadConfigRequest{
 		InstanceId: d.RuntimeInstanceID,
 	})
@@ -663,6 +671,100 @@ func (s *Service) UpdateDeploymentInner(ctx context.Context, d *database.Deploym
 	}
 
 	return nil
+}
+
+// RotateDeploymentAuthTokens revokes a deployment's auth tokens.
+// If the deployment has a runtime instance, it first pushes a new token to it, so the instance never holds a revoked token.
+// Stopped deployments get a new token when they're resumed (see ensureDeploymentAuthToken).
+func (s *Service) RotateDeploymentAuthTokens(ctx context.Context, depl *database.Deployment) error {
+	switch depl.Status {
+	case database.DeploymentStatusStopped, database.DeploymentStatusDeleted:
+		return s.DB.DeleteDeploymentAuthTokensForDeployment(ctx, depl.ID, "")
+	case database.DeploymentStatusRunning, database.DeploymentStatusUpdating, database.DeploymentStatusErrored:
+	default:
+		return fmt.Errorf("deployment is %s; retry once it's settled", depl.Status)
+	}
+
+	rt, err := s.OpenRuntimeClient(depl)
+	if err != nil {
+		return err
+	}
+	defer rt.Close()
+
+	tkn, err := s.pushDeploymentAuthToken(ctx, depl, rt)
+	if err != nil {
+		// Keep the old and new tokens since the instance may hold either.
+		return err
+	}
+	return s.DB.DeleteDeploymentAuthTokensForDeployment(ctx, depl.ID, tkn.Token().ID.String())
+}
+
+// ensureDeploymentAuthToken issues a new deployment auth token and pushes it to the deployment's runtime instance if the deployment has no tokens.
+// This happens when a stopped deployment's tokens were revoked (see RotateDeploymentAuthTokens), or after tokens are deleted directly from the database.
+func (s *Service) ensureDeploymentAuthToken(ctx context.Context, depl *database.Deployment, rt *client.Client) error {
+	n, err := s.DB.CountDeploymentAuthTokensForDeployment(ctx, depl.ID)
+	if err != nil {
+		return err
+	}
+	if n > 0 {
+		return nil
+	}
+
+	_, err = s.pushDeploymentAuthToken(ctx, depl, rt)
+	if err != nil {
+		// Delete the new token so the next reconcile retries.
+		return errors.Join(err, s.DB.DeleteDeploymentAuthTokensForDeployment(context.WithoutCancel(ctx), depl.ID, ""))
+	}
+	return nil
+}
+
+// pushDeploymentAuthToken issues a new deployment auth token and sets it on the runtime instance's admin connector.
+func (s *Service) pushDeploymentAuthToken(ctx context.Context, depl *database.Deployment, rt *client.Client) (AuthToken, error) {
+	res, err := rt.GetInstance(ctx, &runtimev1.GetInstanceRequest{InstanceId: depl.RuntimeInstanceID, Sensitive: true})
+	if err != nil {
+		return nil, err
+	}
+
+	dat, err := s.IssueDeploymentAuthToken(ctx, depl.ID, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	found := false
+	for _, c := range res.Instance.Connectors {
+		if c.Name == res.Instance.AdminConnector && c.Config != nil {
+			c.Config.Fields["access_token"] = structpb.NewStringValue(dat.Token().String())
+			found = true
+		}
+	}
+	if !found {
+		return nil, fmt.Errorf("admin connector %q not found on instance %q", res.Instance.AdminConnector, depl.RuntimeInstanceID)
+	}
+
+	_, err = rt.EditInstance(ctx, &runtimev1.EditInstanceRequest{
+		InstanceId: depl.RuntimeInstanceID,
+		Connectors: res.Instance.Connectors,
+	})
+	if err != nil {
+		// EditInstance saves the edit before reloading config, which can fail on connections closed by the controller restart it triggers.
+		// So we check whether the new token was saved.
+		res, err2 := rt.GetInstance(ctx, &runtimev1.GetInstanceRequest{InstanceId: depl.RuntimeInstanceID, Sensitive: true})
+		if err2 != nil {
+			return nil, errors.Join(err, err2)
+		}
+		saved := false
+		for _, c := range res.Instance.Connectors {
+			if c.Name == res.Instance.AdminConnector && c.Config.AsMap()["access_token"] == dat.Token().String() {
+				saved = true
+			}
+		}
+		if !saved {
+			return nil, err
+		}
+	}
+
+	s.Logger.Info("pushed new deployment auth token", zap.String("deployment_id", depl.ID), observability.ZapCtx(ctx))
+	return dat, nil
 }
 
 // CheckDeploymentInner health checks all provisioner resources for a deployment.

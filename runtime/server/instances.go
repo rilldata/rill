@@ -152,27 +152,16 @@ func (s *Server) EditInstance(ctx context.Context, req *runtimev1.EditInstanceRe
 		return nil, err
 	}
 
-	connectors := req.Connectors
-	if len(connectors) == 0 { // connectors not changed
-		connectors = oldInst.Connectors
-	}
-
-	inst := &drivers.Instance{
-		ID:                   req.InstanceId,
-		Environment:          valOrDefault(req.Environment, oldInst.Environment),
-		OLAPConnector:        valOrDefault(req.OlapConnector, oldInst.OLAPConnector),
-		ProjectOLAPConnector: oldInst.ProjectOLAPConnector,
-		RepoConnector:        valOrDefault(req.RepoConnector, oldInst.RepoConnector),
-		AdminConnector:       valOrDefault(req.AdminConnector, oldInst.AdminConnector),
-		AIConnector:          valOrDefault(req.AiConnector, oldInst.AIConnector),
-		EmailConnector:       oldInst.EmailConnector,
-		Connectors:           connectors,
-		ProjectConnectors:    oldInst.ProjectConnectors,
-		ProjectVariables:     oldInst.ProjectVariables,
-		SystemVariables:      oldInst.SystemVariables,
-		FeatureFlags:         oldInst.FeatureFlags,
-		AIInstructions:       oldInst.AIInstructions,
-		AIPrompts:            oldInst.AIPrompts,
+	// Copy the cached instance so fields not in the request (e.g. variables) are preserved.
+	cp := *oldInst
+	inst := &cp
+	inst.Environment = valOrDefault(req.Environment, oldInst.Environment)
+	inst.OLAPConnector = valOrDefault(req.OlapConnector, oldInst.OLAPConnector)
+	inst.RepoConnector = valOrDefault(req.RepoConnector, oldInst.RepoConnector)
+	inst.AdminConnector = valOrDefault(req.AdminConnector, oldInst.AdminConnector)
+	inst.AIConnector = valOrDefault(req.AiConnector, oldInst.AIConnector)
+	if len(req.Connectors) > 0 {
+		inst.Connectors = req.Connectors
 	}
 
 	err = s.runtime.EditInstance(ctx, inst, true)
