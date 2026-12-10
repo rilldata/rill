@@ -1,3 +1,4 @@
+import { clamp } from "@rilldata/web-common/lib/clamp";
 import { eventBus } from "@rilldata/web-common/lib/event-bus/event-bus.ts";
 import { localStorageStore } from "../../../../lib/store-utils/local-storage";
 import { sessionStorageStore } from "../../../../lib/store-utils/session-storage";
@@ -42,9 +43,10 @@ export function clampSidebarWidth(
   width: number,
   availableWidth: number,
 ): number {
-  return Math.min(
+  return clamp(
+    SIDEBAR_DEFAULTS.MIN_SIDEBAR_WIDTH,
+    width,
     getMaxSidebarWidth(availableWidth),
-    Math.max(SIDEBAR_DEFAULTS.MIN_SIDEBAR_WIDTH, width),
   );
 }
 

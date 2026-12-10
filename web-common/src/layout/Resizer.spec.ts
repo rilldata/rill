@@ -75,7 +75,21 @@ describe("Resizer", () => {
     await fireEvent.keyDown(handle, { key: "Home" });
     await fireEvent.keyDown(handle, { key: "ArrowRight" });
 
-    expect(reported).toEqual([1080, 1080, 240, 240]);
+    expect(reported).toEqual([1080, 240]);
+  });
+
+  it("reports nothing when pushed past a limit", async () => {
+    // Held at its maximum, like a chat whose saved width is wider than the room it has.
+    const reported = renderResizer({ dimension: 1080 });
+    const handle = screen.getByRole("separator");
+
+    await fireEvent.keyDown(handle, { key: "ArrowLeft" });
+    await fireEvent.keyDown(handle, { key: "End" });
+    await fireEvent.mouseDown(handle, { clientX: 900 });
+    await fireEvent.mouseMove(window, { clientX: 700 });
+    await fireEvent.mouseUp(window);
+
+    expect(reported).toEqual([]);
   });
 
   it("keeps the keys it uses from the page's own shortcuts", async () => {

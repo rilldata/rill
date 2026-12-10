@@ -5,6 +5,8 @@
 </script>
 
 <script lang="ts">
+  import { clamp } from "@rilldata/web-common/lib/clamp";
+
   export let dimension: number;
   export let direction: "NS" | "EW" = "EW";
   export let side: "left" | "right" | "top" | "bottom" =
@@ -73,10 +75,18 @@
     window.addEventListener("mouseup", handleMouseUp);
   }
 
+  // Reports the new dimension only when it changes, so pushing past a limit reports nothing.
+  // The owner may keep a larger dimension than there is room to show: reporting the limit would replace it.
+  function resizeTo(target: number) {
+    const next = clamp(min, target, max);
+    if (next === dimension) return;
+    dimension = next;
+    if (onUpdate) onUpdate(dimension);
+  }
+
   function applyDelta(delta: number) {
     if (delta !== 0) moved = true;
-    dimension = Math.min(max, Math.max(min, startingDimension + delta));
-    if (onUpdate) onUpdate(dimension);
+    resizeTo(startingDimension + delta);
   }
 
   function onMouseMove(e: MouseEvent) {
@@ -145,8 +155,7 @@
     // The key is used up here: window listeners must not act on it too,
     // like the Explore time chart, which pans the time range on Left and Right.
     e.stopPropagation();
-    dimension = Math.min(max, Math.max(min, target));
-    if (onUpdate) onUpdate(dimension);
+    resizeTo(target);
   }
 </script>
 
