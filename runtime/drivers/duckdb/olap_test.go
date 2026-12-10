@@ -217,7 +217,7 @@ func TestClose(t *testing.T) {
 }
 
 func prepareConn(t *testing.T) drivers.Handle {
-	conn, err := Driver{}.Open(t.Context(), "", "default", map[string]any{}, storage.MustNew(t.TempDir(), nil), activity.NewNoopClient(), zap.NewNop())
+	conn, err := Driver{}.Open(t.Context(), "duckdb", "default", map[string]any{}, storage.MustNew(t.TempDir(), nil).WithPrefix("default", "duckdb"), activity.NewNoopClient(), zap.NewNop())
 	require.NoError(t, err)
 
 	olap, ok := conn.AsOLAP("")
@@ -238,7 +238,7 @@ func Test_safeSQLString(t *testing.T) {
 	err := os.Mkdir(path, fs.ModePerm)
 	require.NoError(t, err)
 
-	conn, err := Driver{}.Open(t.Context(), "", "default", map[string]any{"data_dir": path}, storage.MustNew(tempDir, nil), activity.NewNoopClient(), zap.NewNop())
+	conn, err := Driver{}.Open(t.Context(), "duckdb", "default", map[string]any{"data_dir": path}, storage.MustNew(tempDir, nil).WithPrefix("default", "duckdb"), activity.NewNoopClient(), zap.NewNop())
 	require.NoError(t, err)
 	require.NotNil(t, conn)
 	require.NoError(t, conn.Close())
@@ -250,7 +250,7 @@ func TestQueryLoggingRedactsSecrets(t *testing.T) {
 	buf := logbuffer.NewBuffer(100, 1<<20)
 	logger := zap.New(zapcore.NewTee(observed, logutil.NewBufferedZapCore(buf)))
 
-	conn, err := Driver{}.Open(t.Context(), "", "default", map[string]any{"log_queries": true}, storage.MustNew(t.TempDir(), nil), activity.NewNoopClient(), logger)
+	conn, err := Driver{}.Open(t.Context(), "duckdb", "default", map[string]any{"log_queries": true}, storage.MustNew(t.TempDir(), nil).WithPrefix("default", "duckdb"), activity.NewNoopClient(), logger)
 	require.NoError(t, err)
 	defer conn.Close()
 	olap, _ := conn.AsOLAP("")

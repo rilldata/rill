@@ -24,6 +24,10 @@ type config struct {
 	PoolSize int `mapstructure:"pool_size"`
 	// AllowHostAccess denotes whether to limit access to the local environment and file system
 	AllowHostAccess bool `mapstructure:"allow_host_access"`
+	// UnrestrictedAccess exempts the connector from the restriction on DuckDB's access that applies without host access (see restrictAccess).
+	// It is an escape hatch for trusted projects that the restriction breaks: with it, DuckDB behaves as it did before the restriction existed.
+	// This is an internal property that the runtime sets from an instance annotation (see ConnectorConfig in runtime/connections.go); projects cannot set it.
+	UnrestrictedAccess bool `mapstructure:"unrestricted_access"`
 	// CPU cores available for the DB. If no ratio is set then this is split evenly between read and write.
 	CPU int `mapstructure:"cpu"`
 	// MemoryLimitGB is the amount of memory available for the DB. If no ratio is set then this is split evenly between read and write.
@@ -128,6 +132,12 @@ func (c *config) writeSettings() map[string]string {
 	// useful for motherduck but safe to pass at initial connect
 	writeSettings["custom_user_agent"] = "rill"
 	return writeSettings
+}
+
+// restrictAccess returns true if DuckDB's access must be restricted to the instance's own files and remote paths (see restrictedAccess).
+// That is the case without host access, unless the connector is exempt (see UnrestrictedAccess).
+func (c *config) restrictAccess() bool {
+	return !c.AllowHostAccess && !c.UnrestrictedAccess
 }
 
 // hasExternalConfig returns true if either Path or Attach is configured.

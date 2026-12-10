@@ -95,7 +95,11 @@ func (q *TableHead) Export(ctx context.Context, rt *runtime.Runtime, instanceID 
 				return err
 			}
 			args := []interface{}{}
-			if err := DuckDBCopyExport(ctx, w, opts, sql, args, filename, olap, opts.Format); err != nil {
+			tempDir, err := rt.TempDir(instanceID)
+			if err != nil {
+				return err
+			}
+			if err := DuckDBCopyExport(ctx, w, opts, tempDir, sql, args, filename, olap, opts.Format); err != nil {
 				return err
 			}
 		} else {

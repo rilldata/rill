@@ -204,8 +204,10 @@ type DB interface {
 	DeleteInactiveServiceAuthTokens(ctx context.Context, retention time.Duration) error
 
 	FindDeploymentAuthToken(ctx context.Context, id string) (*DeploymentAuthToken, error)
+	CountDeploymentAuthTokensForDeployment(ctx context.Context, deploymentID string) (int, error)
 	InsertDeploymentAuthToken(ctx context.Context, opts *InsertDeploymentAuthTokenOptions) (*DeploymentAuthToken, error)
 	UpdateDeploymentAuthTokenUsedOn(ctx context.Context, ids []string) error
+	DeleteDeploymentAuthTokensForDeployment(ctx context.Context, deploymentID, exceptID string) error
 	DeleteExpiredDeploymentAuthTokens(ctx context.Context, retention time.Duration) error
 
 	FindMagicAuthTokensWithUser(ctx context.Context, projectID string, createdByUserID *string, afterID string, limit int) ([]*MagicAuthTokenWithUser, error)

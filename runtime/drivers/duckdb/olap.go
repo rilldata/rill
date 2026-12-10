@@ -253,11 +253,11 @@ func (c *connection) InformationSchema() drivers.InformationSchema {
 }
 
 func (c *connection) EstimateSize(ctx context.Context) (int64, error) {
-	return c.estimateSize(), nil
+	return c.estimateSize(ctx), nil
 }
 
-func (c *connection) estimateSize() int64 {
-	db, release, err := c.acquireDB()
+func (c *connection) estimateSize(ctx context.Context) int64 {
+	db, release, err := c.acquireDB(ctx)
 	if err != nil {
 		return 0
 	}

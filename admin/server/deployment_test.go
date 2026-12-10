@@ -232,6 +232,62 @@ func TestDeploymentJWTs(t *testing.T) {
 	})
 }
 
+// TestDeploymentAuthTokenRotation checks that deployment auth tokens can be rotated without the runtime holding a revoked token,
+// and that reconcile re-issues a token if a deployment has none.
+func TestDeploymentAuthTokenRotation(t *testing.T) {
+	testmode.Expensive(t)
+
+	adm := testadmin.NewWithOptionalRuntime(t, true)
+	_, c := adm.NewUser(t)
+
+	projectDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(projectDir, "rill.yaml"), []byte("olap_connector: duckdb\n"), 0644))
+	owner := testcli.New(t, adm, c.Token)
+	res := owner.Run(t, "org", "create", "rotate-test")
+	require.Equal(t, 0, res.ExitCode, res.Output)
+	res = owner.Run(t, "project", "deploy", "--interactive=false", "--org=rotate-test", "--project=rotate-project", "--path="+projectDir)
+	require.Equal(t, 0, res.ExitCode, res.Output)
+	depl := adm.TriggerDeployment(t, "rotate-test", "rotate-project")
+
+	instanceToken := func() string {
+		inst, err := adm.Runtime.Instance(t.Context(), depl.RuntimeInstanceID)
+		require.NoError(t, err)
+		for _, conn := range inst.Connectors {
+			if conn.Name == inst.AdminConnector {
+				return conn.Config.Fields["access_token"].GetStringValue()
+			}
+		}
+		require.FailNow(t, "admin connector not found")
+		return ""
+	}
+	requireOnlyValidToken := func(oldToken string) string {
+		newToken := instanceToken()
+		require.NotEqual(t, oldToken, newToken)
+		_, err := adm.Admin.ValidateAuthTokenUncached(t.Context(), oldToken)
+		require.Error(t, err)
+		_, err = adm.Admin.ValidateAuthTokenUncached(t.Context(), newToken)
+		require.NoError(t, err)
+		n, err := adm.Admin.DB.CountDeploymentAuthTokensForDeployment(t.Context(), depl.ID)
+		require.NoError(t, err)
+		require.Equal(t, 1, n)
+		return newToken
+	}
+
+	// Rotate a running deployment's token
+	oldToken := instanceToken()
+	require.NoError(t, adm.Admin.RotateDeploymentAuthTokens(t.Context(), depl))
+	oldToken = requireOnlyValidToken(oldToken)
+
+	// Reconcile re-issues a token after all of the deployment's tokens are deleted
+	require.NoError(t, adm.Admin.DB.DeleteDeploymentAuthTokensForDeployment(t.Context(), depl.ID, ""))
+	adm.TriggerDeployment(t, "rotate-test", "rotate-project")
+	newToken := requireOnlyValidToken(oldToken)
+
+	// Reconcile is a no-op when the deployment has a token
+	adm.TriggerDeployment(t, "rotate-test", "rotate-project")
+	require.Equal(t, newToken, instanceToken())
+}
+
 // jwtPayload mirrors the subset of the runtime JWT payload that the assertions touch.
 type jwtPayload struct {
 	jwt.RegisteredClaims

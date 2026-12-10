@@ -5,15 +5,46 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 	"github.com/rilldata/rill/runtime"
+	"github.com/rilldata/rill/runtime/pkg/activity"
+	"github.com/rilldata/rill/runtime/pkg/ratelimit"
 	"github.com/rilldata/rill/runtime/server"
 	"github.com/rilldata/rill/runtime/server/auth"
+	"github.com/rilldata/rill/runtime/testruntime"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
+	"google.golang.org/protobuf/types/known/structpb"
 )
+
+// TestEditInstance checks that EditInstance preserves the instance fields that aren't in the request.
+func TestEditInstance(t *testing.T) {
+	rt, instanceID := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{
+		Variables:   map[string]string{"foo": "bar"},
+		FrontendURL: "https://example.com",
+	})
+	srv, err := server.NewServer(t.Context(), &server.Options{}, rt, zap.NewNop(), ratelimit.NewNoop(), activity.NewNoopClient())
+	require.NoError(t, err)
+
+	inst, err := rt.Instance(t.Context(), instanceID)
+	require.NoError(t, err)
+	extra := &runtimev1.Connector{Name: "extra", Type: "duckdb", Config: testruntime.Must(structpb.NewStruct(map[string]any{"dsn": ":memory:"}))}
+	_, err = srv.EditInstance(testCtx(), &runtimev1.EditInstanceRequest{
+		InstanceId: instanceID,
+		Connectors: append(slices.Clone(inst.Connectors), extra),
+	})
+	require.NoError(t, err)
+
+	inst, err = rt.Instance(t.Context(), instanceID)
+	require.NoError(t, err)
+	require.Equal(t, "extra", inst.Connectors[len(inst.Connectors)-1].Name)
+	require.Equal(t, "bar", inst.Variables["foo"])
+	require.Equal(t, "https://example.com", inst.FrontendURL)
+}
 
 func TestLogsAccess(t *testing.T) {
 	srv, instanceID := getTestServer(t)

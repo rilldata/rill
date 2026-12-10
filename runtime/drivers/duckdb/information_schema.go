@@ -132,7 +132,7 @@ func (c *connection) ListTables(ctx context.Context, database, databaseSchema st
 
 func (c *connection) Lookup(ctx context.Context, database, databaseSchema, name string) (*drivers.OlapTable, error) {
 	// TODO: this bypasses the acquireMetaConn call in the original implementation. Fix this.
-	db, release, err := c.acquireDB()
+	db, release, err := c.acquireDB(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -157,7 +157,7 @@ func (c *connection) Lookup(ctx context.Context, database, databaseSchema, name 
 
 func (c *connection) All(ctx context.Context, ilike string, pageSize uint32, pageToken string) ([]*drivers.OlapTable, string, error) {
 	// TODO: this bypasses the acquireMetaConn call in the original implementation. Fix this.
-	db, release, err := c.acquireDB()
+	db, release, err := c.acquireDB(ctx)
 	if err != nil {
 		return nil, "", err
 	}
@@ -182,7 +182,7 @@ func (c *connection) LoadPhysicalSize(ctx context.Context, tables []*drivers.Ola
 }
 
 func (c *connection) LoadDDL(ctx context.Context, table *drivers.OlapTable) error {
-	db, release, err := c.acquireDB()
+	db, release, err := c.acquireDB(ctx)
 	if err != nil {
 		return err
 	}
