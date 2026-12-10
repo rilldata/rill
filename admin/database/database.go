@@ -1825,6 +1825,9 @@ type InsertProvisionerResourceOptions struct {
 	Args          map[string]any
 	State         map[string]any
 	Config        map[string]any
+	// MaxResources, if set, skips the insert and returns ErrNotFound when the deployment already has this many resources other than runtimes.
+	// The count isn't locked, so concurrent inserts may exceed it.
+	MaxResources int
 }
 
 // UpdateProvisionerResourceOptions defines options for updating a ProvisionerResource.

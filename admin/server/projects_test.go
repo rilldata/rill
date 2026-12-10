@@ -1,7 +1,9 @@
 package server_test
 
 import (
+	"context"
 	"testing"
+	"time"
 
 	"github.com/rilldata/rill/admin/client"
 	"github.com/rilldata/rill/admin/database"
@@ -36,6 +38,38 @@ func TestCreateProjectSlots(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, tt.wantProd, resp.Project.ProdSlots)
 			require.Equal(t, tt.wantDev, resp.Project.DevSlots)
+		})
+	}
+}
+
+func TestCreateProjectBlockFreemium(t *testing.T) {
+	fix := testadmin.New(t)
+	fix.ServerOpts.BlockFreemiumProjects = true
+	_, c := fix.NewUser(t)
+
+	for _, tt := range []struct {
+		name     string
+		freemium bool
+		want     codes.Code
+	}{
+		{name: "paid", want: codes.OK},
+		{name: "freemium", freemium: true, want: codes.FailedPrecondition},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			org, err := c.CreateOrganization(t.Context(), &adminv1.CreateOrganizationRequest{Name: randomName()})
+			require.NoError(t, err)
+			if tt.freemium {
+				// The noop biller doesn't put orgs on the free plan, so raise its billing issue directly.
+				_, err = fix.Admin.DB.UpsertBillingIssue(t.Context(), &database.UpsertBillingIssueOptions{
+					OrgID:     org.Organization.Id,
+					Type:      database.BillingIssueTypeOnCreditTrial,
+					Metadata:  &database.BillingIssueMetadataOnCreditTrial{},
+					EventTime: time.Now(),
+				})
+				require.NoError(t, err)
+			}
+			_, err = c.CreateProject(t.Context(), &adminv1.CreateProjectRequest{Org: org.Organization.Name, Project: "p1", SkipDeploy: true})
+			require.Equal(t, tt.want, status.Code(err))
 		})
 	}
 }
@@ -483,5 +517,92 @@ func TestProjectTags(t *testing.T) {
 
 		_, err = list(admin, "not valid")
 		require.Equal(t, codes.InvalidArgument, status.Code(err))
+	})
+}
+
+func TestProjectRuntimeVersionValidation(t *testing.T) {
+	ctx := t.Context()
+	fix := testadmin.New(t)
+	_, sc := fix.NewSuperuser(t)
+	_, uc := fix.NewUser(t)
+	org, err := uc.CreateOrganization(ctx, &adminv1.CreateOrganizationRequest{Name: randomName()})
+	require.NoError(t, err)
+	orgName := org.Organization.Name
+	// Superusers need to be org members to create projects.
+	suOrg, err := sc.CreateOrganization(ctx, &adminv1.CreateOrganizationRequest{Name: randomName()})
+	require.NoError(t, err)
+	suOrgName := suOrg.Organization.Name
+
+	// A version with a valid commit hash followed by text that would alter a provisioner's YAML template.
+	injectedVersion := "0123456789abcdef0123456789abcdef01234567\"\n        securityContext: {privileged: true}\n        workingDir: \"/tmp"
+	// A valid version that pins the project to an older release.
+	pinnedVersion := "v0.50.1"
+
+	t.Run("create", func(t *testing.T) {
+		// Only superusers can set a version other than "latest".
+		for _, v := range []string{pinnedVersion, injectedVersion} {
+			_, err := uc.CreateProject(ctx, &adminv1.CreateProjectRequest{Org: orgName, Project: "pinned", ProdVersion: v, SkipDeploy: true})
+			require.Equal(t, codes.PermissionDenied, status.Code(err), "version %q", v)
+			require.ErrorContains(t, err, "only superusers can set prod_version")
+		}
+		_, err := sc.CreateProject(ctx, &adminv1.CreateProjectRequest{Org: suOrgName, Project: "pinned", ProdVersion: injectedVersion, SkipDeploy: true})
+		require.Equal(t, codes.InvalidArgument, status.Code(err))
+
+		res, err := sc.CreateProject(ctx, &adminv1.CreateProjectRequest{Org: suOrgName, Project: "pinned", ProdVersion: pinnedVersion, SkipDeploy: true})
+		require.NoError(t, err)
+		require.Equal(t, pinnedVersion, res.Project.ProdVersion)
+		res, err = uc.CreateProject(ctx, &adminv1.CreateProjectRequest{Org: orgName, Project: "latest", ProdVersion: "latest", SkipDeploy: true})
+		require.NoError(t, err)
+		require.Equal(t, "latest", res.Project.ProdVersion)
+	})
+
+	t.Run("create checks the version before quotas", func(t *testing.T) {
+		zero, unlimited := int32(0), int32(-1)
+		for _, name := range []string{orgName, suOrgName} {
+			_, err := sc.SudoUpdateOrganizationQuotas(ctx, &adminv1.SudoUpdateOrganizationQuotasRequest{Org: name, Projects: &zero})
+			require.NoError(t, err)
+			t.Cleanup(func() {
+				_, err := sc.SudoUpdateOrganizationQuotas(context.Background(), &adminv1.SudoUpdateOrganizationQuotasRequest{Org: name, Projects: &unlimited})
+				require.NoError(t, err)
+			})
+		}
+
+		_, err := uc.CreateProject(ctx, &adminv1.CreateProjectRequest{Org: orgName, Project: "quota", ProdVersion: pinnedVersion, SkipDeploy: true})
+		require.Equal(t, codes.PermissionDenied, status.Code(err))
+		_, err = sc.CreateProject(ctx, &adminv1.CreateProjectRequest{Org: suOrgName, Project: "quota", ProdVersion: injectedVersion, SkipDeploy: true})
+		require.Equal(t, codes.InvalidArgument, status.Code(err))
+		_, err = sc.CreateProject(ctx, &adminv1.CreateProjectRequest{Org: suOrgName, Project: "quota", ProdVersion: pinnedVersion, SkipDeploy: true})
+		require.Equal(t, codes.FailedPrecondition, status.Code(err))
+	})
+
+	t.Run("update", func(t *testing.T) {
+		_, err := uc.CreateProject(ctx, &adminv1.CreateProjectRequest{Org: orgName, Project: "proj", ProdSlots: 1, SkipDeploy: true})
+		require.NoError(t, err)
+
+		// Only superusers using force access can set a version other than "latest".
+		for _, v := range []string{pinnedVersion, injectedVersion} {
+			_, err := uc.UpdateProject(ctx, &adminv1.UpdateProjectRequest{Org: orgName, Project: "proj", ProdVersion: &v})
+			require.Equal(t, codes.PermissionDenied, status.Code(err), "version %q", v)
+			require.ErrorContains(t, err, "only superusers can set prod_version")
+		}
+		_, err = sc.UpdateProject(ctx, &adminv1.UpdateProjectRequest{Org: orgName, Project: "proj", ProdVersion: &injectedVersion, SuperuserForceAccess: true})
+		require.Equal(t, codes.InvalidArgument, status.Code(err))
+
+		res, err := uc.GetProject(ctx, &adminv1.GetProjectRequest{Org: orgName, Project: "proj"})
+		require.NoError(t, err)
+		require.Equal(t, "latest", res.Project.ProdVersion)
+
+		res2, err := sc.UpdateProject(ctx, &adminv1.UpdateProjectRequest{Org: orgName, Project: "proj", ProdVersion: &pinnedVersion, SuperuserForceAccess: true})
+		require.NoError(t, err)
+		require.Equal(t, pinnedVersion, res2.Project.ProdVersion)
+
+		// Other users can keep the current version, or set it back to "latest".
+		res2, err = uc.UpdateProject(ctx, &adminv1.UpdateProjectRequest{Org: orgName, Project: "proj", ProdVersion: &pinnedVersion})
+		require.NoError(t, err)
+		require.Equal(t, pinnedVersion, res2.Project.ProdVersion)
+		latest := "latest"
+		res2, err = uc.UpdateProject(ctx, &adminv1.UpdateProjectRequest{Org: orgName, Project: "proj", ProdVersion: &latest})
+		require.NoError(t, err)
+		require.Equal(t, "latest", res2.Project.ProdVersion)
 	})
 }

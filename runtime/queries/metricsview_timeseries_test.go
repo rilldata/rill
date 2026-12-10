@@ -1494,3 +1494,57 @@ func toStructpbValue(t *testing.T, v any) *structpb.Value {
 	require.NoError(t, err)
 	return sv
 }
+
+// TestMetricsViewTimeSeriesNullFillingCap checks that the Go null filling, used when the time range has no start or end,
+// adds a bounded number of buckets across all the gaps of a response.
+// It used to cap each gap separately, so a fine grain over sparse data could make a single request build millions of buckets.
+func TestMetricsViewTimeSeriesNullFillingCap(t *testing.T) {
+	for _, impl := range []string{"pushdown", "", "new"} {
+		t.Run(fmt.Sprintf("implementation=%q", impl), func(t *testing.T) {
+			rt, instanceID := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{
+				Variables: map[string]string{"rill.metrics.timeseries_null_filling_implementation": impl},
+				Files: map[string]string{
+					"rill.yaml": "",
+					// 200 rows a day apart: at second grain, every gap between them is 86,399 empty buckets.
+					"models/sparse.sql": `SELECT TIMESTAMP '2024-01-01' + INTERVAL (i) DAY AS ts, i AS v FROM range(200) t(i)`,
+					"metrics/sparse_metrics.yaml": `
+version: 1
+type: metrics_view
+model: sparse
+timeseries: ts
+dimensions:
+- column: v
+measures:
+- name: total
+  expression: sum(v)
+`,
+				},
+			})
+			testruntime.RequireReconcileState(t, rt, instanceID, 3, 0, 0)
+
+			// Without a time range, the spine can't be pushed down, so this always uses the Go null filling.
+			q := &queries.MetricsViewTimeSeries{
+				MetricsViewName: "sparse_metrics",
+				MeasureNames:    []string{"total"},
+				TimeGranularity: runtimev1.TimeGrain_TIME_GRAIN_SECOND,
+				SecurityClaims:  testClaims(),
+			}
+			require.NoError(t, q.Resolve(t.Context(), rt, instanceID, 0))
+
+			// Every row from the database is kept, in order, but the empty buckets stop at the cap.
+			data := q.Result.Data
+			var real int
+			for i, d := range data {
+				if _, ok := d.Records.Fields["total"].GetKind().(*structpb.Value_NumberValue); ok {
+					real++
+				}
+				if i > 0 {
+					require.True(t, data[i-1].Ts.AsTime().Before(d.Ts.AsTime()))
+				}
+			}
+			require.Equal(t, 200, real)
+			require.Greater(t, len(data), 10_000)
+			require.LessOrEqual(t, len(data), 10_000+200)
+		})
+	}
+}

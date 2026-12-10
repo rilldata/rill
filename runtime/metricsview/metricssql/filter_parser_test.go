@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
+	"github.com/rilldata/rill/runtime/drivers/duckdb"
 	"github.com/rilldata/rill/runtime/metricsview"
 	"github.com/rilldata/rill/runtime/metricsview/metricssql"
 	"github.com/stretchr/testify/require"
@@ -495,3 +497,69 @@ func TestParseFilterNowIsUTC(t *testing.T) {
 	require.True(t, ok)
 	require.True(t, strings.HasSuffix(val, "Z"), "got %q", val)
 }
+
+// TestParseFilterNestedBetween checks that BETWEEN, which holds its operand twice once it's expanded into two comparisons,
+// can't be nested in its own operand to build an expression that doubles in size at every level.
+func TestParseFilterNestedBetween(t *testing.T) {
+	// An operand that is a column, a value or a cast stays supported.
+	for _, sql := range []string{
+		"x BETWEEN 1 AND 10",
+		"5 BETWEEN x AND y",
+		"CAST(ts AS DATETIME) BETWEEN '2024-01-01' AND '2024-02-01'",
+		"x BETWEEN 1 AND 10 AND y NOT BETWEEN 2 AND 3",
+	} {
+		_, err := metricssql.ParseFilter(sql)
+		require.NoError(t, err, sql)
+	}
+
+	// Each level doubles the expression; at 40 levels it would hold about 2^40 nodes once expanded.
+	sql := "x"
+	for range 40 {
+		sql = "(" + sql + " BETWEEN 1 AND 2)"
+	}
+	_, err := metricssql.ParseFilter(sql)
+	require.ErrorContains(t, err, "BETWEEN")
+
+	// The same through a cast, which can wrap any expression.
+	sql = "x"
+	for range 40 {
+		sql = "CAST((" + sql + " BETWEEN 1 AND 2) AS DATETIME)"
+	}
+	_, err = metricssql.ParseFilter(sql)
+	require.ErrorContains(t, err, "BETWEEN")
+}
+
+// TestParseFilterNestedDuplicatedOperands checks filters whose operand the SQL builder writes twice, such as NOT IN, IN with NULL and NOT ILIKE.
+// The parsed expression stays linear, so it's the SQL generated from it that must not grow with every level of nesting.
+func TestParseFilterNestedDuplicatedOperands(t *testing.T) {
+	mv := &runtimev1.MetricsViewSpec{
+		Table:      "t",
+		Dimensions: []*runtimev1.MetricsViewSpec_Dimension{{Name: "x", Column: "x"}},
+		Measures:   []*runtimev1.MetricsViewSpec_Measure{{Name: "count", Expression: "count(*)", Type: runtimev1.MetricsViewSpec_MEASURE_TYPE_SIMPLE}},
+	}
+	for _, tail := range []string{" NOT IN ('a'))", " IN ('a', NULL))", " NOT ILIKE 'a%')"} {
+		// One level is a valid filter; nesting a condition as the operand is rejected,
+		// both just below the depth that used to pass the SQL size budget and far beyond it.
+		for _, depth := range []int{1, 2, 18, 40} {
+			sql := "x"
+			for range depth {
+				sql = "(" + sql + tail
+			}
+			where, err := metricssql.ParseFilter(sql)
+			require.NoError(t, err)
+			_, err = metricsview.NewAST(mv, openSecurity{}, &metricsview.Query{MetricsView: "mv", Measures: []metricsview.Measure{{Name: "count"}}, Where: where}, duckdb.DialectDuckDB)
+			if depth == 1 {
+				require.NoError(t, err, tail)
+			} else {
+				require.ErrorContains(t, err, "the left side of an IN or LIKE condition must be", tail)
+			}
+		}
+	}
+}
+
+// openSecurity is a metricsview.MetricsViewSecurity that grants access to everything.
+type openSecurity struct{}
+
+func (openSecurity) CanAccessField(string) bool         { return true }
+func (openSecurity) RowFilter() string                  { return "" }
+func (openSecurity) QueryFilter() *runtimev1.Expression { return nil }

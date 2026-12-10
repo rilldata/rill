@@ -1,4 +1,7 @@
-import { sanitizeValueForVega } from "@rilldata/web-common/components/vega/util";
+import {
+  escapeVegaString,
+  sanitizeValueForVega,
+} from "@rilldata/web-common/components/vega/util";
 import type { VisualizationSpec } from "svelte-vega";
 import type { Field } from "vega-lite/types_unstable/channeldef.js";
 import type { UnitSpec } from "vega-lite/types_unstable/spec/unit.js";
@@ -46,7 +49,7 @@ function createModeTransforms(
       {
         calculate: isMultiMeasure
           ? `datum.value`
-          : `datum['${sanitizeValueForVega(measureField!)}']`,
+          : `datum['${escapeVegaString(measureField!)}']`,
         as: "funnel_width",
       },
     ];
@@ -72,7 +75,7 @@ function createPercentageTransforms(
 ): Transform[] {
   const valueExpr = isMultiMeasure
     ? "datum.value"
-    : `datum['${sanitizeValueForVega(measureField!)}']`;
+    : `datum['${escapeVegaString(measureField!)}']`;
   const transforms: Transform[] = [];
 
   if (isMultiMeasure) {
@@ -87,12 +90,12 @@ function createPercentageTransforms(
   } else if (Array.isArray(funnelSort) && funnelSort.length > 0 && stageField) {
     // Custom sort: explicit stage order. Tag each row with its position in the
     // sort array so we can derive both top and previous values via window ops.
-    const sanitizedStage = sanitizeValueForVega(stageField);
+    const stageLiteral = escapeVegaString(stageField);
     const positionExpr =
       funnelSort
         .map(
           (stage, idx) =>
-            `datum['${sanitizedStage}'] === '${sanitizeValueForVega(stage)}' ? ${idx} : `,
+            `datum['${stageLiteral}'] === '${escapeVegaString(String(stage))}' ? ${idx} : `,
         )
         .join("") + `${funnelSort.length}`;
 
@@ -263,7 +266,10 @@ export function generateVLFunnelChartSpec(
       {
         calculate:
           Object.entries(measureDisplayNames)
-            .map(([key, value]) => `datum.Measure === '${key}' ? '${value}' : `)
+            .map(
+              ([key, value]) =>
+                `datum.Measure === '${escapeVegaString(key)}' ? '${escapeVegaString(value)}' : `,
+            )
             .join("") + "datum.Measure",
         as: "measure_label",
       },
@@ -379,7 +385,7 @@ export function generateVLFunnelChartSpec(
       },
       color: {
         // Use theme-aware colors: dark text on light backgrounds, light text on dark backgrounds
-        expr: `luminance ( scale ( 'color', datum['${sanitizeValueForVega(colorField ?? "")}'] ) ) > 0.45 ? '${darkTextColor}' : '${lightTextColor}'`,
+        expr: `luminance ( scale ( 'color', datum['${escapeVegaString(colorField ?? "")}'] ) ) > 0.45 ? '${darkTextColor}' : '${lightTextColor}'`,
       },
     },
     encoding: {

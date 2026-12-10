@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"text/template"
 	"text/template/parse"
@@ -448,9 +449,11 @@ func ResolveTemplate(tmpl string, data TemplateData, errOnMissingTemplKeys bool)
 			"state": data.Self.State,
 		}
 	}
+	// The user attributes are copied because Sprig functions such as set, unset and merge modify maps in place,
+	// and the caller's attributes are usually the security claims that later security checks evaluate.
 	dataMap := map[string]interface{}{
 		"environment": data.Environment,
-		"user":        data.User,
+		"user":        copyTemplateValue(data.User),
 		"env":         vars,
 		"vars":        vars, // Deprecated in favor of "env"
 		"state":       data.State,
@@ -498,6 +501,34 @@ func ResolveTemplateRecursively(val any, data TemplateData, errOnMissingTemplKey
 	default:
 		return val, nil
 	}
+}
+
+// copyTemplateValue returns a deep copy of the maps and slices in a value that is exposed to a template.
+// It covers the types that template functions can modify in place:
+// maps with string keys (set, unset, merge) and string slices (sortAlpha).
+// Nil maps and slices are returned as is, since templates treat a nil interface differently from a typed nil.
+func copyTemplateValue(val any) any {
+	switch v := val.(type) {
+	case map[string]any:
+		if v != nil {
+			res := make(map[string]any, len(v))
+			for k, x := range v {
+				res[k] = copyTemplateValue(x)
+			}
+			return res
+		}
+	case []any:
+		if v != nil {
+			res := make([]any, len(v))
+			for i, x := range v {
+				res[i] = copyTemplateValue(x)
+			}
+			return res
+		}
+	case []string:
+		return slices.Clone(v)
+	}
+	return val
 }
 
 // asSQLList converts a slice or array to a SQL IN clause format with proper escaping.

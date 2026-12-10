@@ -30,3 +30,11 @@ func TestSafeDialRejectsPrivateAddresses(t *testing.T) {
 	require.True(t, isPrivateIP(net.ParseIP("fd00::1")))
 	require.False(t, isPrivateIP(net.ParseIP("93.184.216.34")))
 }
+
+func TestTransportProxy(t *testing.T) {
+	// A proxy would be dialed instead of the destination, so hosted services must not use one
+	require.Nil(t, NewTransport(false, time.Second).Proxy)
+
+	// Rill Developer keeps honoring the HTTP(S)_PROXY environment variables
+	require.NotNil(t, NewTransport(true, time.Second).Proxy)
+}

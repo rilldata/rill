@@ -238,7 +238,7 @@ func (s *Server) GetDeployment(ctx context.Context, req *adminv1.GetDeploymentRe
 		return nil, status.Error(codes.InvalidArgument, "invalid 'for' type")
 	}
 
-	jwt, err := s.issueRuntimeToken(ctx, opts)
+	jwt, expiresOn, err := s.issueRuntimeToken(ctx, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -249,7 +249,7 @@ func (s *Server) GetDeployment(ctx context.Context, req *adminv1.GetDeploymentRe
 		RuntimeHost: depl.RuntimeHost,
 		InstanceId:  depl.RuntimeInstanceID,
 		AccessToken: jwt,
-		TtlSeconds:  uint32(opts.ttl.Seconds()),
+		TtlSeconds:  runtimeTokenTTLSeconds(expiresOn),
 	}, nil
 }
 
@@ -580,7 +580,7 @@ func (s *Server) GetDeploymentCredentials(ctx context.Context, req *adminv1.GetD
 		return nil, status.Error(codes.InvalidArgument, "invalid 'for' type")
 	}
 
-	jwt, err := s.issueRuntimeToken(ctx, opts)
+	jwt, expiresOn, err := s.issueRuntimeToken(ctx, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -591,7 +591,7 @@ func (s *Server) GetDeploymentCredentials(ctx context.Context, req *adminv1.GetD
 		RuntimeHost: prodDepl.RuntimeHost,
 		InstanceId:  prodDepl.RuntimeInstanceID,
 		AccessToken: jwt,
-		TtlSeconds:  uint32(opts.ttl.Seconds()),
+		TtlSeconds:  runtimeTokenTTLSeconds(expiresOn),
 	}, nil
 }
 
@@ -754,7 +754,7 @@ func (s *Server) GetIFrame(ctx context.Context, req *adminv1.GetIFrameRequest) (
 		return nil, status.Error(codes.InvalidArgument, "invalid 'for' type")
 	}
 
-	jwt, err := s.issueRuntimeToken(ctx, opts)
+	jwt, expiresOn, err := s.issueRuntimeToken(ctx, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -784,7 +784,8 @@ func (s *Server) GetIFrame(ctx context.Context, req *adminv1.GetIFrameRequest) (
 		}
 
 		// Pass the final overrideResources so reports and alerts created from the embed are limited to the same resources as the iframe.
-		adminToken, err = s.admin.IssueEmbedToken(proj.ID, embedUser, overrideResources, ttlDuration)
+		// The admin token expires together with the runtime JWT, so it can't outlive it or the credential that requested it.
+		adminToken, err = s.admin.IssueEmbedToken(proj.ID, embedUser, overrideResources, expiresOn)
 		if err != nil {
 			return nil, err
 		}
@@ -874,7 +875,7 @@ func (s *Server) GetIFrame(ctx context.Context, req *adminv1.GetIFrameRequest) (
 		RuntimeHost: prodDepl.RuntimeHost,
 		InstanceId:  prodDepl.RuntimeInstanceID,
 		AccessToken: jwt,
-		TtlSeconds:  uint32(opts.ttl.Seconds()),
+		TtlSeconds:  runtimeTokenTTLSeconds(expiresOn),
 	}, nil
 }
 

@@ -1,3 +1,4 @@
+import { escapeHtml } from "@rilldata/web-common/lib/i18n";
 import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
 import type { PrecisionChipProps } from "./exact-measures";
 
@@ -36,13 +37,5 @@ export function precisionChipHTML(precision: PrecisionChipProps): string {
     tooltip = m.dashboard_precision_approx();
   }
   const cursor = precision.onToggle ? "cursor-pointer" : "cursor-default";
-  return `<span ${PRECISION_CHIP_TOGGLE_ATTRIBUTE}="true" title="${escapeAttribute(tooltip)}" class="inline-flex items-center justify-center shrink-0 h-[15px] min-w-[15px] px-1 ml-1 rounded-full border text-[10px] font-bold leading-none not-italic ${cursor} ${colors}">${glyph}</span>`;
-}
-
-function escapeAttribute(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;");
+  return `<span ${PRECISION_CHIP_TOGGLE_ATTRIBUTE}="true" title="${escapeHtml(tooltip)}" class="inline-flex items-center justify-center shrink-0 h-[15px] min-w-[15px] px-1 ml-1 rounded-full border text-[10px] font-bold leading-none not-italic ${cursor} ${colors}">${glyph}</span>`;
 }

@@ -506,6 +506,10 @@ func (s cloud) runAdmin(ctx context.Context, verbose bool, preset string) (err e
 			"RILL_ADMIN_METRICS_EXPORTER="+string(observability.PrometheusExporter),
 		)
 	}
+	// Dev orgs are on the free plan, so allow them to create projects unless explicitly configured.
+	if _, ok := os.LookupEnv("RILL_ADMIN_BLOCK_FREEMIUM_PROJECTS"); !ok && lookupDotenv("RILL_ADMIN_BLOCK_FREEMIUM_PROJECTS") == "" {
+		cmd.Env = append(cmd.Env, "RILL_ADMIN_BLOCK_FREEMIUM_PROJECTS=false")
+	}
 	if verbose {
 		cmd.Env = append(cmd.Env, "RILL_ADMIN_LOG_LEVEL=debug")
 	}
