@@ -11,6 +11,22 @@ import {
   createPositionEncoding,
   createStackOverride,
 } from "@rilldata/web-common/features/components/charts/builder";
+import {
+  areaBandLabels,
+  areaTopLabels,
+  chartBackground,
+  compiledLineMarkNames,
+  compiledMarkName,
+  drawnXExtent,
+  FENCE_LABEL_LAYERS,
+  formatMeasure,
+  labelFenceLayers,
+  labelPointLayer,
+  LINE_LABEL_LAYER,
+  POINT_LABEL_LAYER,
+  rowValue,
+  withDataLabels,
+} from "@rilldata/web-common/features/components/charts/data-labels";
 import type { VisualizationSpec } from "svelte-vega";
 import type { Field } from "vega-lite/types_unstable/channeldef.js";
 import type { LayerSpec } from "vega-lite/types_unstable/spec/layer.js";
@@ -49,10 +65,19 @@ export function generateVLAreaChartSpec(
   xEncoding.scale = { ...(xEncoding.scale ?? {}), padding: 8 };
   spec.encoding = { x: xEncoding };
 
+  const colorEncoding = createColorEncoding(config.color, data);
+  const labeledField = config.show_data_labels ? yField : undefined;
+
   const inner: UnitSpec<Field>[] = [
     { mark: "area" },
-    { mark: { type: "line", opacity: 0.5 } },
+    {
+      ...(labeledField && { name: LINE_LABEL_LAYER }),
+      mark: { type: "line", opacity: 0.5 },
+    },
     buildHoverPointOverlay(),
+    ...(labeledField
+      ? [labelPointLayer(POINT_LABEL_LAYER, colorEncoding)]
+      : []),
   ];
 
   const layers: Array<LayerSpec<Field> | UnitSpec<Field>> = [
@@ -63,7 +88,7 @@ export function generateVLAreaChartSpec(
           stack: "zero",
           ...createStackOverride(config.y, colorField),
         },
-        color: createColorEncoding(config.color, data),
+        color: colorEncoding,
       },
       layer: inner,
     },
@@ -90,13 +115,49 @@ export function generateVLAreaChartSpec(
     }),
   ];
 
+  // Labels of a stacked area sit inside its bands; see `labelFenceLayers`.
+  const ends =
+    labeledField && colorField
+      ? drawnXExtent(config.x, [labeledField], data)
+      : undefined;
+  if (ends && config.x) {
+    layers.push(
+      ...labelFenceLayers(
+        config.x.field,
+        ends,
+        chartBackground(data.isDarkMode),
+      ),
+    );
+  }
+
   spec.layer = layers;
 
-  return {
+  const result: VisualizationSpec = {
     ...spec,
     ...(vegaConfig && { config: vegaConfig }),
     ...(config.isInteractive && sanitizedXField
       ? { usermeta: { brushTemporalField: sanitizedXField } }
       : {}),
   };
+  if (!labeledField) return result;
+
+  const label = {
+    mark: compiledMarkName(POINT_LABEL_LAYER),
+    text: formatMeasure(labeledField, rowValue(labeledField)),
+    temporal: config.x?.type === "temporal",
+  };
+  // The lines trace the edges of the bands, so avoiding them keeps a label inside its band.
+  const lineMarks = compiledLineMarkNames(LINE_LABEL_LAYER);
+  return withDataLabels(result, [
+    colorField
+      ? areaBandLabels({
+          ...label,
+          avoidMarks: [
+            ...lineMarks,
+            ...FENCE_LABEL_LAYERS.map(compiledMarkName),
+          ],
+          isDarkMode: data.isDarkMode,
+        })
+      : areaTopLabels({ ...label, avoidMarks: lineMarks }),
+  ]);
 }

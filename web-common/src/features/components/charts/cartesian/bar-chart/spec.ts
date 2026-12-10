@@ -17,6 +17,15 @@ import {
   createComparisonXOffsetEncoding,
   SortOrderField,
 } from "@rilldata/web-common/features/components/charts/comparison-builder";
+import {
+  BAR_LABEL_LAYER,
+  barEndLabels,
+  compiledMarkName,
+  formatMeasure,
+  isCurrentPeriod,
+  rowValue,
+  withDataLabels,
+} from "@rilldata/web-common/features/components/charts/data-labels";
 import type { VisualizationSpec } from "svelte-vega";
 import type { Field } from "vega-lite/types_unstable/channeldef.js";
 import type { UnitSpec } from "vega-lite/types_unstable/spec/index.js";
@@ -141,6 +150,10 @@ export function generateVLBarChartSpec(
     barLayer.encoding!.opacity = createComparisonOpacityEncoding(yField);
   }
 
+  // Named so that data labels can attach to the compiled bars.
+  const labeledField = config.show_data_labels ? yField : undefined;
+  if (labeledField) barLayer.name = BAR_LABEL_LAYER;
+
   spec.layer = [hoverRuleLayer, barLayer];
 
   const result: VisualizationSpec = {
@@ -151,5 +164,16 @@ export function generateVLBarChartSpec(
       : {}),
   };
 
-  return horizontal ? transposeCartesianSpec(result) : result;
+  const oriented = horizontal ? transposeCartesianSpec(result) : result;
+  if (!labeledField) return oriented;
+
+  return withDataLabels(oriented, [
+    barEndLabels({
+      mark: compiledMarkName(BAR_LABEL_LAYER),
+      text: formatMeasure(labeledField, rowValue(labeledField)),
+      test: hasComparison ? isCurrentPeriod(labeledField) : undefined,
+      horizontal,
+      temporal: config.x?.type === "temporal",
+    }),
+  ]);
 }

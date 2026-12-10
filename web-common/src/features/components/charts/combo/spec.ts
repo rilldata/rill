@@ -5,6 +5,10 @@ import type {
 } from "@rilldata/web-common/features/components/charts/types";
 import { resolveCSSVariable } from "@rilldata/web-common/features/components/charts/util";
 import { COMPARISON_COLORS } from "@rilldata/web-common/features/dashboards/config";
+import {
+  dataLabelMarkName,
+  type DataLabelLayer,
+} from "@rilldata/web-common/components/vega/data-labels";
 import type { VisualizationSpec } from "svelte-vega";
 import type { ColorDef, Field } from "vega-lite/types_unstable/channeldef.js";
 import type { LayerSpec } from "vega-lite/types_unstable/spec/layer.js";
@@ -16,7 +20,21 @@ import {
   createMultiLayerBaseSpec,
   createPositionEncoding,
 } from "../builder";
+import {
+  barEndLabels,
+  chartBackground,
+  compiledLineMarkNames,
+  compiledMarkName,
+  formatMeasure,
+  labelPointLayer,
+  linePointLabels,
+  rowValue,
+  withDataLabels,
+} from "../data-labels";
 import type { ComboChartSpec } from "./ComboChartProvider";
+
+// Area of the point markers Vega-Lite draws on a line with `point: true`.
+const LINE_POINT_SIZE = 30;
 
 function getColorForField(
   encoding: "y1" | "y2",
@@ -137,6 +155,8 @@ export function generateVLComboChartSpec(
   };
 
   const dataLayers: Array<UnitSpec<Field>> = [];
+  // The measure each data layer draws, for formatting its data labels.
+  const layerMeasures = new Map<UnitSpec<Field>, string>();
 
   if (config.y1?.field) {
     const y1Layer: UnitSpec<Field> = {
@@ -175,6 +195,7 @@ export function generateVLComboChartSpec(
       },
     };
     dataLayers.push(y1Layer);
+    layerMeasures.set(y1Layer, config.y1.field);
   }
 
   if (config.y2?.field) {
@@ -214,6 +235,7 @@ export function generateVLComboChartSpec(
       },
     };
     dataLayers.push(y2Layer);
+    layerMeasures.set(y2Layer, config.y2.field);
   }
 
   // Sort layers so bar layers come first, then line layers (ensuring lines are on top)
@@ -229,8 +251,74 @@ export function generateVLComboChartSpec(
     return 0;
   });
 
-  // Add sorted data layers to the main layers array
-  layers.push(...dataLayers);
+  // Data labels: bars are labeled at their end and lines at their points.
+  const dataLabels: DataLabelLayer[] = [];
+  if (config.show_data_labels) {
+    const series = dataLayers.map((unit, index) => {
+      const isBar =
+        (typeof unit.mark === "string" ? unit.mark : unit.mark?.type) === "bar";
+      const name = `rill_combo_${index}`;
+      return {
+        unit,
+        isBar,
+        name,
+        pointsName: `${name}_points`,
+        measure: layerMeasures.get(unit) ?? "",
+        marks: isBar ? [compiledMarkName(name)] : compiledLineMarkNames(name),
+      };
+    });
+
+    for (const { unit, isBar, name, pointsName } of series) {
+      if (isBar) {
+        layers.push({ ...unit, name });
+        continue;
+      }
+      // A line is one item per series, so its labels attach to a point layer that
+      // shares the line's filter and encodings.
+      const { mark, ...shared } = unit;
+      layers.push({
+        ...shared,
+        layer: [
+          { name, mark },
+          labelPointLayer(pointsName, baseColorEncoding, LINE_POINT_SIZE),
+        ],
+      });
+    }
+
+    const lineMarks = series
+      .filter((current) => !current.isBar)
+      .flatMap((current) => current.marks);
+    // A line runs across the bars, so its labels cannot keep clear of them. They are
+    // outlined in the background color instead, to read on a bar as well as beside it.
+    for (const current of series) {
+      const label = {
+        text: formatMeasure(current.measure, rowValue(valueField)),
+        // Clear of every line and of the labels placed before.
+        avoidMarks: [
+          ...lineMarks,
+          ...dataLabels.map((_, index) => dataLabelMarkName(index)),
+        ],
+        temporal: config.x?.type === "temporal",
+      };
+      dataLabels.push(
+        current.isBar
+          ? barEndLabels({
+              ...label,
+              mark: current.marks[0],
+              horizontal: false,
+            })
+          : linePointLabels({
+              ...label,
+              mark: compiledMarkName(current.pointsName),
+              seriesColored: true,
+              halo: chartBackground(data.isDarkMode),
+            }),
+      );
+    }
+  } else {
+    // Add sorted data layers to the main layers array
+    layers.push(...dataLayers);
+  }
 
   spec.layer = layers;
 
@@ -240,8 +328,11 @@ export function generateVLComboChartSpec(
     axis: { y: "independent" },
   };
 
-  return {
-    ...spec,
-    ...(vegaConfig && { config: vegaConfig }),
-  };
+  return withDataLabels(
+    {
+      ...spec,
+      ...(vegaConfig && { config: vegaConfig }),
+    },
+    dataLabels,
+  );
 }

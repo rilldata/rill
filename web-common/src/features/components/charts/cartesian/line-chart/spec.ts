@@ -16,6 +16,18 @@ import {
   createComparisonTransforms,
   MeasureKeyField,
 } from "@rilldata/web-common/features/components/charts/comparison-builder";
+import {
+  compiledLineMarkNames,
+  compiledMarkName,
+  formatMeasure,
+  isCurrentPeriod,
+  labelPointLayer,
+  LINE_LABEL_LAYER,
+  linePointLabels,
+  POINT_LABEL_LAYER,
+  rowValue,
+  withDataLabels,
+} from "@rilldata/web-common/features/components/charts/data-labels";
 import type { VisualizationSpec } from "svelte-vega";
 import type { Field } from "vega-lite/types_unstable/channeldef.js";
 import type { LayerSpec } from "vega-lite/types_unstable/spec/layer.js";
@@ -75,12 +87,21 @@ export function generateVLLineChartSpec(
     ),
   });
 
+  const colorEncoding = createColorEncoding(config.color, data);
+  const labeledField = config.show_data_labels ? yField : undefined;
+
   const lineLayer: LayerSpec<Field> = {
     encoding: {
       y: createPositionEncoding(config.y, data, "y"),
-      color: createColorEncoding(config.color, data),
+      color: colorEncoding,
     },
-    layer: [{ mark: "line" }, buildHoverPointOverlay()],
+    layer: labeledField
+      ? [
+          { name: LINE_LABEL_LAYER, mark: "line" },
+          buildHoverPointOverlay(),
+          labelPointLayer(POINT_LABEL_LAYER, colorEncoding),
+        ]
+      : [{ mark: "line" }, buildHoverPointOverlay()],
   };
 
   if (hasComparison && colorField) {
@@ -118,11 +139,23 @@ export function generateVLLineChartSpec(
 
   spec.layer = [hoverRuleLayer, lineLayer];
 
-  return {
+  const result: VisualizationSpec = {
     ...spec,
     ...(vegaConfig && { config: vegaConfig }),
     ...(config.isInteractive && sanitizedXField
       ? { usermeta: { brushTemporalField: sanitizedXField } }
       : {}),
   };
+  if (!labeledField) return result;
+
+  return withDataLabels(result, [
+    linePointLabels({
+      mark: compiledMarkName(POINT_LABEL_LAYER),
+      text: formatMeasure(labeledField, rowValue(labeledField)),
+      test: hasComparison ? isCurrentPeriod(labeledField) : undefined,
+      avoidMarks: compiledLineMarkNames(LINE_LABEL_LAYER),
+      seriesColored: !!colorField,
+      temporal: config.x?.type === "temporal",
+    }),
+  ]);
 }
