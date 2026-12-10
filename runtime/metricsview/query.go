@@ -17,6 +17,7 @@ type Query struct {
 	Dimensions          []Dimension `json:"dimensions" mapstructure:"dimensions"`
 	Measures            []Measure   `json:"measures" mapstructure:"measures"`
 	PivotOn             []string    `json:"pivot_on" mapstructure:"pivot_on"`
+	PivotMeasuresOnRows bool        `json:"pivot_measures_on_rows" mapstructure:"pivot_measures_on_rows"`
 	Spine               *Spine      `json:"spine" mapstructure:"spine"`
 	Sort                []Sort      `json:"sort" mapstructure:"sort"`
 	TimeRange           *TimeRange  `json:"time_range" mapstructure:"time_range"`
@@ -113,6 +114,9 @@ func (q *Query) Validate() error {
 		}
 		if len(q.PivotOn) > 0 {
 			return fmt.Errorf("pivot_on not supported when rows is set")
+		}
+		if q.PivotMeasuresOnRows {
+			return fmt.Errorf("pivot_measures_on_rows not supported when rows is set")
 		}
 	}
 
@@ -645,6 +649,10 @@ const QueryJSONSchema = `
         "type": "string"
       },
       "description": "Optional dimensions to pivot on. The provided dimensions must be present in the query. If not provided, the query will return a flat result set. Note that pivoting can have poor performance on large result sets."
+    },
+    "pivot_measures_on_rows": {
+      "type": "boolean",
+      "description": "Optional flag that puts the measures on rows instead of columns: the result has one row per combination of the non-pivoted dimensions and measure, with the non-pivoted dimensions first, then a 'measure' column with the measure's name, then one column per pivoted dimension value (a single 'value' column when pivot_on is empty). Comparison measures become extra columns per pivoted value."
     },
     "spine": {
       "$ref": "#/$defs/Spine",

@@ -98,6 +98,15 @@ export function getPivotConfig(
 
       const { dimension: colDimensions, measure: colMeasures } =
         splitPivotChips(dashboardStore.pivot.columns);
+      const { dimension: rowDimensions, measure: rowMeasures } =
+        splitPivotChips(dashboardStore.pivot.rows);
+
+      const isFlat = dashboardStore.pivot.tableMode === "flat";
+
+      // Measures are one axis: the zone that holds them decides the layout.
+      // A flat table has no measure axis, so its measures always read as columns.
+      const measuresOnRows = !isFlat && rowMeasures.length > 0;
+      const measureChips = measuresOnRows ? rowMeasures : colMeasures;
 
       const ephemeralMeasures = dashboardStore.ephemeralMeasures ?? [];
 
@@ -105,7 +114,7 @@ export function getPivotConfig(
       // measures that reference a selected measure.
       const exactMeasures = [
         ...requestExactNames(
-          colMeasures.map((m) => m.id),
+          measureChips.map((m) => m.id),
           exactMeasureContextFor(
             { dashboard: dashboardStore, validMetricsView: metricsView },
             exploreExactSurface.pivot,
@@ -113,7 +122,7 @@ export function getPivotConfig(
         ),
       ];
 
-      const measureNames = colMeasures.flatMap((m) => {
+      const measureNames = measureChips.flatMap((m) => {
         const measureName = m.id;
         const group = [measureName];
 
@@ -127,7 +136,7 @@ export function getPivotConfig(
       });
 
       // This is temporary until we have a better way to handle time grains
-      let rowDimensionNames = dashboardStore.pivot.rows.map((d) => {
+      let rowDimensionNames = rowDimensions.map((d) => {
         if (d.type === PivotChipType.Time) {
           return `${time.timeDimension}_rill_${d.id}`;
         }
@@ -140,8 +149,6 @@ export function getPivotConfig(
         }
         return d.id;
       });
-
-      const isFlat = dashboardStore.pivot.tableMode === "flat";
 
       /**
        * For flat table, internally rows have all
@@ -176,6 +183,7 @@ export function getPivotConfig(
         time,
         searchText,
         isFlat,
+        measuresOnRows,
         ephemeralMeasures,
         exactMeasures,
       };

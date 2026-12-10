@@ -76,6 +76,11 @@ func (t *ListMetricsViews) Handler(ctx context.Context, args *ListMetricsViewsAr
 		return strings.Compare(an.Name, bn.Name)
 	})
 
+	messages, err := t.Runtime.TranslationMessages(ctx, session.InstanceID(), LocaleFromContext(ctx))
+	if err != nil {
+		return nil, err
+	}
+
 	i := 0
 	for i < len(rs) {
 		r := rs[i]
@@ -90,7 +95,7 @@ func (t *ListMetricsViews) Handler(ctx context.Context, args *ListMetricsViewsAr
 			rs = rs[:len(rs)-1]
 			continue
 		}
-		rs[i] = r
+		rs[i] = runtime.LocalizeResource(r, messages)
 		i++
 	}
 

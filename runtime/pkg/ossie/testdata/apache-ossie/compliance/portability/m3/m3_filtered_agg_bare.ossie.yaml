@@ -1,0 +1,51 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+# M3 ladder rung: a filtered aggregate in the spec's portable form
+# SUM(CASE WHEN ... THEN x END), with no ELSE: a non-matching row contributes
+# NULL, so the result equals the FILTER (WHERE ...) form (expression_language.md,
+# Conditional Aggregations; an ELSE 0 would count as a real row).
+# Variant: BARE reference form, carried as a DATASET-SCOPED metric
+# (datasets[].metrics), where core-spec/spec.md (Metric Scoping) requires the
+# single-part field name. A bare name in a model-scoped metric is not valid
+# since #486; the qualified primary keeps the model-scoped form.
+version: "0.3.0.dev0"
+name: m3_sales
+description: "M3: conditional aggregation, bare reference form."
+datasets:
+  - name: sales
+    source: samples.sales.orders
+    fields:
+      - name: amount
+        expression:
+          nonportable_dialects:
+            - dialect: ANSI_SQL
+              expression: amount
+        datatype: Decimal
+      - name: status
+        expression:
+          nonportable_dialects:
+            - dialect: ANSI_SQL
+              expression: status
+        datatype: String
+    metrics:
+      - name: completed_amount
+        expression:
+          nonportable_dialects:
+            - dialect: ANSI_SQL
+              expression: SUM(CASE WHEN status = 'completed' THEN amount END)
+        datatype: Decimal

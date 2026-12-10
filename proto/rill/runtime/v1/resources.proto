@@ -35,6 +35,8 @@ message Resource {
     API api = 15;
     ConnectorV2 connector = 16;
     Skill skill = 18;
+    NotificationTemplate notification_template = 19;
+    Translation translation = 20;
   }
 }
 
@@ -215,6 +217,9 @@ message MetricsViewSpec {
     DimensionType type = 14;
     string display_name = 3;
     string description = 4;
+    // Unresolved templates of display_name and description if they use templating, such as `{{ t "key" "Default" }}`, keyed by field name.
+    // The fields themselves hold the templates resolved with their defaults.
+    map<string, string> translation_templates = 17;
     repeated string tags = 16;
     string column = 2;
     string expression = 6;
@@ -266,6 +271,9 @@ message MetricsViewSpec {
     string name = 1;
     string display_name = 3;
     string description = 4;
+    // Unresolved templates of display_name and description if they use templating, such as `{{ t "key" "Default" }}`, keyed by field name.
+    // The fields themselves hold the templates resolved with their defaults.
+    map<string, string> translation_templates = 19;
     repeated string tags = 16;
     string expression = 2;
     MeasureType type = 8;
@@ -349,6 +357,9 @@ message MetricsViewSpec {
   string display_name = 3;
   // User-facing description
   string description = 4;
+  // Unresolved templates of display_name and description if they use templating, such as `{{ t "key" "Default" }}`, keyed by field name.
+  // The fields themselves hold the templates resolved with their defaults.
+  map<string, string> translation_templates = 42;
   // Extra context for LLM/AI features. Used to guide natural language question answering and routing.
   string ai_instructions = 28;
   // Name of the primary time dimension, used for rendering time series
@@ -359,6 +370,12 @@ message MetricsViewSpec {
   // Time grains offered by dashboards for bucketing the time dimension, sorted from fine to coarse.
   // Empty means the standard grains at or above smallest_time_grain.
   repeated TimeGrain time_grains = 38;
+  // Time grain the base table stores time_dimension at: every row's timestamp is on a boundary of this grain in base_time_zone.
+  // Rollup routing uses it to round query time bounds up to the next boundary, since the base table has no rows between the two.
+  // This lets a time range that is not aligned to a rollup's grain use the rollup when the rounded range is aligned.
+  TimeGrain base_time_grain = 40;
+  // IANA time zone of base_time_grain's boundaries. Defaults to UTC.
+  string base_time_zone = 41;
   // Expression to evaluate a watermark for the metrics view. If not set, the watermark defaults to max(time_dimension).
   string watermark_expression = 20;
   // Optional rilltime expression describing the time range covered by the base table.
@@ -481,6 +498,9 @@ message ExploreSpec {
   string display_name = 1;
   // User-facing description
   string description = 2;
+  // Unresolved templates of display_name and description if they use templating, such as `{{ t "key" "Default" }}`, keyed by field name.
+  // The fields themselves hold the templates resolved with their defaults.
+  map<string, string> translation_templates = 26;
   // The metrics view the explore is based on
   string metrics_view = 3;
   // Dimensions to show. If `dimensions_selector` is set, this will only be set in `state.valid_spec`.
@@ -711,6 +731,10 @@ message ReportSpec {
   bool export_include_header = 16;
   bool export_attach = 19; // If true, the export is attached to email notifications (only supported for query-based reports run as the creator).
   repeated Notifier notifiers = 11;
+  // Name of the notification template for the report's notifications, from `notify.template` or the rill.yaml default for reports.
+  string notify_template = 20;
+  // Note from the person who scheduled the report, shown in its notifications.
+  string notify_message = 21;
   map<string, string> annotations = 10;
   bool watermark_inherit = 12; // If true, will use the lowest watermark of its refs instead of the trigger time.
   string intervals_iso_duration = 13;
@@ -729,9 +753,26 @@ message ReportExecution {
   bool adhoc = 1;
   string error_message = 2;
   repeated string warnings = 6;
+  // Result of sending the report through each of its channels.
+  repeated NotificationDelivery deliveries = 7;
   google.protobuf.Timestamp report_time = 3;
   google.protobuf.Timestamp started_on = 4;
   google.protobuf.Timestamp finished_on = 5;
+}
+
+// NotificationDelivery is the result of sending a report's or alert's notifications through one channel.
+message NotificationDelivery {
+  // Channel the notifications were sent through: "email" or "slack".
+  string channel = 1;
+  // Connector the notifications were sent through.
+  // For emails, it's the SMTP connector (empty when they were sent with Rill's sender).
+  string connector = 2;
+  // Number of recipients the notifications were for. Only set for emails.
+  uint32 recipient_count = 3;
+  // Number of recipients the notifications were sent to. Only set for emails.
+  uint32 sent_count = 4;
+  // Error that stopped the notifications from being sent through the channel. Empty if they were sent.
+  string error_message = 5;
 }
 
 message Alert {
@@ -766,6 +807,10 @@ message AlertSpec {
   bool notify_on_fail = 16;
   bool notify_on_error = 17;
   uint32 notify_rows_limit = 28; // Maximum number of rows that matched the alert criteria to include in notifications for failed checks.
+  // Name of the notification template for the alert's notifications, from `notify.template` or the rill.yaml default for alerts.
+  string notify_template = 29;
+  // Note from the person who set up the alert, shown in its notifications.
+  string notify_message = 30;
   bool renotify = 18;
   uint32 renotify_after_seconds = 19;
   repeated Notifier notifiers = 21;
@@ -790,6 +835,8 @@ message AlertExecution {
   bool adhoc = 1;
   AssertionResult result = 2;
   bool sent_notifications = 3;
+  // Result of sending the alert's notifications through each of its channels, if it sent any.
+  repeated NotificationDelivery deliveries = 8;
   google.protobuf.Timestamp execution_time = 4;
   google.protobuf.Timestamp started_on = 5;
   google.protobuf.Timestamp finished_on = 6;
@@ -862,6 +909,96 @@ message SkillSpec {
 
 message SkillState {}
 
+message NotificationTemplate {
+  NotificationTemplateSpec spec = 1;
+  NotificationTemplateState state = 2;
+}
+
+// NotificationTemplateSpec is parsed from a file with `type: notification_template`.
+// It sets the brand, copy and sender of report and alert notifications.
+// Copy fields are Go templates that are resolved for each recipient when a notification is sent.
+message NotificationTemplateSpec {
+  string display_name = 1;
+  string description = 2;
+  // Whether the template can be used for reports and for alerts.
+  bool applies_to_reports = 3;
+  bool applies_to_alerts = 4;
+  // Whether rill.yaml sets the template as the default for reports (`reports.notify.template`) or alerts (`alerts.notify.template`).
+  bool default_for_reports = 5;
+  bool default_for_alerts = 6;
+  NotificationTemplateSender sender = 7;
+  NotificationTemplateBrand brand = 8;
+  // Copy for report and alert notifications. Empty fields fall back to Rill's standard copy.
+  NotificationTemplateCopy report = 9;
+  NotificationTemplateCopy alert = 10;
+  NotificationTemplateSlack slack = 11;
+  // Whether people who schedule a report or alert with the template can add a message.
+  bool allow_message = 12;
+}
+
+message NotificationTemplateSender {
+  // Name of an SMTP connector to send emails through. Not used yet.
+  string connector = 1;
+  // Name shown as the sender of emails.
+  string from_name = 2;
+  // Address that replies go to.
+  string reply_to = 3;
+}
+
+message NotificationTemplateBrand {
+  // Path of a PNG, JPG or GIF file in the project, or an https:// URL.
+  string logo = 1;
+  string logo_alt = 2;
+  string logo_link = 3;
+  // Name of a theme resource whose primary color styles buttons, links and tables.
+  string theme = 4;
+  // Hex colors. In the valid spec, primary_color is resolved from the theme if it isn't set.
+  string primary_color = 5;
+  string header_color = 6;
+  string background_color = 7;
+  string text_color = 8;
+  // Footer in the Markdown subset; a template.
+  string footer = 9;
+}
+
+// NotificationTemplateCopy holds the templated copy for one kind of notification.
+message NotificationTemplateCopy {
+  string subject = 1;
+  string title = 2;
+  // Body in the Markdown subset.
+  string body = 3;
+  string open_button = 4;
+  // Only used for reports.
+  string download_button = 5;
+}
+
+message NotificationTemplateSlack {
+  string username = 1;
+  string icon_url = 2;
+  string subject = 3;
+  string body = 4;
+}
+
+message NotificationTemplateState {
+  // The last spec that passed validation.
+  // Notifications use it, so a template that has errors after an edit keeps sending with its last valid version.
+  NotificationTemplateSpec valid_spec = 1;
+}
+
+message Translation {
+  TranslationSpec spec = 1;
+  TranslationState state = 2;
+}
+
+// TranslationSpec is parsed from a JSON file at `locales/<locale>.json`.
+// The resource name is the locale, such as "es" or "pt-BR".
+message TranslationSpec {
+  // Translated messages keyed by message key, such as "adtech_avg_bid_floor" => "Precio mínimo medio".
+  map<string, string> messages = 1;
+}
+
+message TranslationState {}
+
 message Theme {
   ThemeSpec spec = 1;
   ThemeState state = 2;
@@ -874,6 +1011,10 @@ message ThemeSpec {
   string secondary_color_raw = 4;
   optional ThemeColors light = 5;
   optional ThemeColors dark = 6;
+  // Font for the text of the themed dashboard. Unset means Rill's default font.
+  ThemeFont font = 7;
+  // Border and font tokens for the dashboard's chrome: navigation bar, filter bar, pills and AI panel.
+  ThemeChrome chrome = 8;
 }
 
 message ThemeState {}
@@ -882,6 +1023,34 @@ message ThemeColors {
   string primary = 1;
   string secondary = 2;
   map<string, string> variables = 3;
+}
+
+message ThemeFont {
+  // A single CSS font family name, or a generic family such as "system-ui".
+  string family = 1;
+  // Font files that provide the family.
+  // If empty, the family must already be available in the viewer's browser.
+  repeated ThemeFontFile files = 2;
+}
+
+message ThemeFontFile {
+  // Path of the font file relative to the project root. It is inside one of the project's public paths.
+  string path = 1;
+  // Lowest and highest font weight the file provides, in the range 1 to 1000.
+  // They are equal for a static font and differ for a variable font.
+  uint32 weight_min = 2;
+  uint32 weight_max = 3;
+  // Whether the file provides the italic style instead of the normal style.
+  bool italic = 4;
+}
+
+message ThemeChrome {
+  // Width in pixels of the borders of the chrome. Unset means the default width.
+  optional uint32 border_width_px = 1;
+  // Font size in pixels of the chrome's labels. Unset means each label's default size.
+  optional uint32 font_size_px = 2;
+  // Font weight of the chrome's labels. Unset means each label's default weight.
+  optional uint32 font_weight = 3;
 }
 
 message Component {
@@ -947,6 +1116,9 @@ message Canvas {
 message CanvasSpec {
   // Display name for the canvas.
   string display_name = 1;
+  // Unresolved template of display_name if it uses templating, such as `{{ t "key" "Default" }}`, keyed by field name.
+  // The field itself holds the template resolved with its defaults.
+  map<string, string> translation_templates = 24;
   // Banner text that can be displayed in Rill Cloud.
   string banner = 17; 
   // Max width in pixels of the canvas.
@@ -955,6 +1127,9 @@ message CanvasSpec {
   uint32 gap_x = 9;
   // Vertical gap in pixels of the canvas.
   uint32 gap_y = 10;
+  // Size preset for the text of the canvas's components: "small", "medium", "large" or "xlarge".
+  // Empty means the default, "medium". A component's own "text_size" renderer property takes precedence.
+  string text_size = 23;
   // Name of the theme to use. Only one of theme and embedded_theme can be set.
   string theme = 7;
   // Theme to use, provided inline. Only one of theme and embedded_theme can be set.
@@ -1006,14 +1181,33 @@ message CanvasRow {
   optional uint32 height = 1;
   // Unit of the height. Current possible values: "px", empty string.
   string height_unit = 2;
-  // Items to render in the row. Empty when the row is a tab group.
+  // Items to render in the row. Empty when the row is a tab group or a container.
   repeated CanvasItem items = 3;
   // If set, this row renders a tab group instead of items.
-  // A row has either items or a tab_group, never both.
+  // A row has exactly one of items, tab_group or container.
   CanvasTabGroup tab_group = 4;
+  // If set, this row is a container of rows instead of items.
+  // A row has exactly one of items, tab_group or container.
+  CanvasContainer container = 6;
   // Templated boolean expression from the row's `if` property.
-  // The row (or tab group) is only shown to viewers for whom it evaluates to true.
+  // The row (or tab group, or container) is only shown to viewers for whom it evaluates to true.
   string condition_expression = 5;
+}
+
+// A named block of rows.
+// It groups rows so they can be arranged, moved and conditioned together, and so viewer controls can apply to all of them.
+// Viewers see its rows as plain rows, unless frame is set.
+message CanvasContainer {
+  // Stable identifier of the container.
+  // Defaults to "container-<index>" if not provided in the canvas YAML.
+  string name = 1;
+  // Rows in the container. These are always plain rows;
+  // a container never holds a tab group or another container.
+  repeated CanvasRow rows = 2;
+  // Viewer controls that apply to every item in the container.
+  repeated CanvasControl controls = 3;
+  // If true, viewers see a frame around the container's controls and rows.
+  bool frame = 4;
 }
 
 message CanvasTabGroup {
@@ -1035,6 +1229,8 @@ message CanvasTab {
   // Templated boolean expression from the tab's `if` property.
   // The tab is only shown to viewers for whom it evaluates to true.
   string condition_expression = 4;
+  // Viewer controls that apply to every item in the tab.
+  repeated CanvasControl controls = 5;
 }
 
 message CanvasItem {
@@ -1052,6 +1248,42 @@ message CanvasItem {
   // Templated boolean expression from the item's `if` property.
   // The item is only shown to viewers for whom it evaluates to true.
   string condition_expression = 12;
+  // Stable identifier of the item, used for URL state. Required when the item declares controls.
+  string name = 13;
+  // Viewer controls that apply to this item only.
+  repeated CanvasControl controls = 14;
+  // If true, the item ignores every control declared on its container or tab.
+  bool ignore_all_controls = 15;
+  // Names of the controls of its container or tab that the item ignores.
+  // A name that matches no control there has no effect.
+  repeated string ignore_controls = 16;
+}
+
+// CanvasControl is a viewer-adjustable setting declared on an item, a container or a tab.
+// It applies to the item it is declared on, or to every item in the container or tab it is declared on.
+message CanvasControl {
+  // URL key of the control; unique within the list it is declared in.
+  string name = 1;
+  // Kind of control. One of: "property", "filter", "time_range", "time_grain".
+  // Property controls can only be declared on an item.
+  string kind = 2;
+  // The renderer property path (property) or the dimension name (filter).
+  // Empty for time controls.
+  string target = 3;
+  // Label shown next to the control.
+  string label = 4;
+  // For a property control with one field: how viewers pick it. One of: "buttons", "dropdown".
+  // Empty means buttons for up to four options and a dropdown for more.
+  string display = 9;
+  // Allowed values. For properties: field names. For time kinds: time ranges or grains.
+  // For filters: an optional fixed list; empty means the dimension's values are queried.
+  repeated string options = 5;
+  // Default values. Empty means: the fields the item sets (property), no filter (filter), or inherit from the canvas (time).
+  repeated string default = 6;
+  // For filters: if true, the default values are excluded instead of included.
+  bool exclude = 8;
+  // Whether several values can be selected.
+  bool multiple = 7;
 }
 
 message CanvasPreset {

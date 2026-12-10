@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -480,6 +481,48 @@ FRO m1
 	p, err := Parse(ctx, repo, "", "", "duckdb", true)
 	require.NoError(t, err)
 	requireResourcesAndErrors(t, p, nil, errors)
+}
+
+func TestFileSizeLimits(t *testing.T) {
+	// padTo pads a file with a trailing comment line until it is size bytes long.
+	padTo := func(data string, size int) string {
+		return data + "#" + strings.Repeat("x", size-len(data)-1)
+	}
+	metricsView := `
+type: metrics_view
+model: m
+measures:
+  - expression: count(*)
+`
+	skill := `---
+description: Large skill.
+---
+
+`
+
+	repo := makeRepo(t, map[string]string{
+		`rill.yaml`:                 ``,
+		`metrics/large.yaml`:        padTo(metricsView, 200<<10),
+		`metrics/too_large.yaml`:    padTo(metricsView, 600<<10),
+		`skills/too-large/SKILL.md`: padTo(skill, 200<<10),
+	})
+	p, err := Parse(t.Context(), repo, "", "", "duckdb", true)
+	require.NoError(t, err)
+
+	// Project files can be up to 512 KB
+	require.Contains(t, p.Resources, ResourceName{Kind: ResourceKindMetricsView, Name: "large"}.Normalized())
+	require.NotContains(t, p.Resources, ResourceName{Kind: ResourceKindMetricsView, Name: "too_large"}.Normalized())
+
+	// Skills keep a lower limit of 128 KB since they're loaded into the AI's context
+	require.NotContains(t, p.Resources, ResourceName{Kind: ResourceKindSkill, Name: "too-large"}.Normalized())
+
+	errs := make(map[string]string)
+	for _, e := range p.Errors {
+		errs[e.FilePath] = e.Message
+	}
+	require.Len(t, errs, 2)
+	require.Contains(t, errs["/metrics/too_large.yaml"], "exceeds max size of 524288 bytes")
+	require.Contains(t, errs["/skills/too-large/SKILL.md"], "exceeds max size of 131072 bytes")
 }
 
 func TestReparse(t *testing.T) {
@@ -2170,6 +2213,105 @@ notify:
 	})
 }
 
+func TestAIAlertSchedule(t *testing.T) {
+	ctx := context.Background()
+	aiAlert := func(extra string) string {
+		return `
+type: alert
+data:
+  ai:
+    prompt: Revenue dropped sharply
+    explore: e1
+notify:
+  email:
+    recipients:
+      - user_1@example.com
+` + extra
+	}
+	repo := makeRepo(t, map[string]string{
+		`rill.yaml`: ``,
+		// Checked hourly
+		`alerts/a1.yaml`: aiAlert(`
+refresh:
+  cron: 5 * * * *
+for:
+  user_id: u1
+`),
+		// Checked on data refreshes
+		`alerts/a2.yaml`: aiAlert(`
+for:
+  user_id: u1
+`),
+		// Checked every 30 minutes
+		`alerts/a3.yaml`: aiAlert(`
+refresh:
+  cron: "*/30 * * * *"
+for:
+  user_id: u1
+`),
+		`alerts/a4.yaml`: aiAlert(`
+refresh:
+  cron: "@every 30m"
+for:
+  user_id: u1
+`),
+		// Checked on data refreshes too
+		`alerts/a5.yaml`: aiAlert(`
+refresh:
+  cron: 0 * * * *
+  ref_update: true
+for:
+  user_id: u1
+`),
+		// Checked for several intervals at once
+		`alerts/a6.yaml`: aiAlert(`
+refresh:
+  cron: 0 * * * *
+intervals:
+  duration: PT1H
+for:
+  user_id: u1
+`),
+		// Without a user to run as
+		`alerts/a7.yaml`: aiAlert(`
+refresh:
+  cron: 0 * * * *
+`),
+	})
+
+	resources := []*Resource{
+		{
+			Name:  ResourceName{Kind: ResourceKindAlert, Name: "a1"},
+			Paths: []string{"/alerts/a1.yaml"},
+			Refs:  []ResourceName{{Kind: ResourceKindExplore, Name: "e1"}},
+			AlertSpec: &runtimev1.AlertSpec{
+				DisplayName:     "A1",
+				RefreshSchedule: &runtimev1.Schedule{Cron: "5 * * * *"},
+				Resolver:        "ai",
+				ResolverProperties: must(structpb.NewStruct(map[string]any{
+					"prompt":  "Revenue dropped sharply",
+					"explore": "e1",
+				})),
+				QueryFor:        &runtimev1.AlertSpec_QueryForUserId{QueryForUserId: "u1"},
+				NotifyOnFail:    true,
+				NotifyRowsLimit: 5,
+				Notifiers:       []*runtimev1.Notifier{{Connector: "email", Properties: must(structpb.NewStruct(map[string]any{"recipients": []any{"user_1@example.com"}}))}},
+			},
+		},
+	}
+
+	p, err := Parse(ctx, repo, "", "", "duckdb", true)
+	require.NoError(t, err)
+	requireResourcesAndErrors(t, p, resources, []*runtimev1.ParseError{
+		{Message: `AI alerts must set "refresh.cron"`, FilePath: "/alerts/a2.yaml"},
+		{Message: `AI alerts can run at most once an hour, but "refresh.cron" "*/30 * * * *" runs more often`, FilePath: "/alerts/a3.yaml"},
+		{Message: `AI alerts can run at most once an hour, but "refresh.cron" "@every 30m" runs more often`, FilePath: "/alerts/a4.yaml"},
+		{Message: `AI alerts can't set "refresh.ref_update"`, FilePath: "/alerts/a5.yaml"},
+		{Message: `AI alerts can't set "intervals", since every interval is a separate AI analysis`, FilePath: "/alerts/a6.yaml"},
+		{Message: `AI alerts must set "for.user_id", the user whose access and AI session the analysis runs with`, FilePath: "/alerts/a7.yaml"},
+	})
+}
+
 func TestMetricsViewAvoidSelfCyclicRef(t *testing.T) {
 	ctx := context.Background()
 	repo := makeRepo(t, map[string]string{
@@ -2359,12 +2501,20 @@ kpi:
   measure: bar
   time_range: P1W
 `,
+		`components/c3.yaml`: `
+type: component
+markdown:
+  content: |
+    Total {{ metrics_sql "SELECT bar FROM foo" }}
+    {{ range metrics_sql_rows (printf "SELECT bar FROM %s" .user.mv) }}{{ .bar }}{{ end }}
+`,
 		`canvases/d1.yaml`: `
 type: canvas
 
 max_width: 4
 gap_x: 1
 gap_y: 2
+text_size: large
 
 time_ranges:
   - P2W
@@ -2389,7 +2539,8 @@ rows:
   - component: c2
   - width: 2
     markdown:
-      content: "Foo"
+      content: "Foo {{ metrics_sql \"SELECT bar FROM baz\" }}"
+      text_size: small
 `,
 	})
 
@@ -2415,11 +2566,25 @@ rows:
 			},
 		},
 		{
+			// Markdown links the metrics views of its literal queries; the query built with printf can't be found statically.
+			Name:  ResourceName{Kind: ResourceKindComponent, Name: "c3"},
+			Paths: []string{"/components/c3.yaml"},
+			Refs:  []ResourceName{{Kind: ResourceKindMetricsView, Name: "foo"}},
+			ComponentSpec: &runtimev1.ComponentSpec{
+				DisplayName: "C3",
+				Renderer:    "markdown",
+				RendererProperties: must(structpb.NewStruct(map[string]any{
+					"content": "Total {{ metrics_sql \"SELECT bar FROM foo\" }}\n{{ range metrics_sql_rows (printf \"SELECT bar FROM %s\" .user.mv) }}{{ .bar }}{{ end }}\n",
+				})),
+			},
+		},
+		{
 			Name:  ResourceName{Kind: ResourceKindComponent, Name: "d1--component-1-1"},
 			Paths: []string{"/canvases/d1.yaml"},
+			Refs:  []ResourceName{{Kind: ResourceKindMetricsView, Name: "baz"}},
 			ComponentSpec: &runtimev1.ComponentSpec{
 				Renderer:           "markdown",
-				RendererProperties: must(structpb.NewStruct(map[string]any{"content": "Foo"})),
+				RendererProperties: must(structpb.NewStruct(map[string]any{"content": "Foo {{ metrics_sql \"SELECT bar FROM baz\" }}", "text_size": "small"})),
 				DefinedInCanvas:    true,
 			},
 		},
@@ -2436,6 +2601,7 @@ rows:
 				MaxWidth:    4,
 				GapX:        1,
 				GapY:        2,
+				TextSize:    "large",
 				TimeRanges: []*runtimev1.ExploreTimeRange{
 					{Range: "P2W"},
 					{Range: "P4W"},
@@ -2476,6 +2642,71 @@ rows:
 	p, err := Parse(ctx, repo, "", "", "duckdb", true)
 	require.NoError(t, err)
 	requireResourcesAndErrors(t, p, resources, nil)
+}
+
+func TestCanvasTextSizeErrors(t *testing.T) {
+	ctx := context.Background()
+
+	cases := []struct {
+		name    string
+		yaml    string
+		wantErr string
+	}{
+		{
+			name: "unknown preset on the canvas",
+			yaml: `
+type: canvas
+text_size: huge
+rows:
+- items:
+  - markdown:
+      content: "x"
+`,
+			wantErr: `invalid "text_size" "huge": must be one of [small medium large xlarge]`,
+		},
+		{
+			name: "unknown preset on a component",
+			yaml: `
+type: canvas
+rows:
+- items:
+  - markdown:
+      content: "x"
+      text_size: 1.5
+`,
+			wantErr: `renderer property "text_size" must be one of [small medium large xlarge]`,
+		},
+		{
+			// Resolved per viewer, so the parser can't check it.
+			name: "templated preset on a component",
+			yaml: `
+type: canvas
+rows:
+- items:
+  - markdown:
+      content: "x"
+      text_size: '{{ if eq .user.domain "example.com" }}large{{ else }}medium{{ end }}'
+`,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := makeRepo(t, map[string]string{
+				`rill.yaml`:        ``,
+				`canvases/d1.yaml`: tc.yaml,
+			})
+			p, err := Parse(ctx, repo, "", "", "duckdb", true)
+			require.NoError(t, err)
+			if tc.wantErr == "" {
+				require.Empty(t, p.Errors)
+				return
+			}
+			require.Len(t, p.Resources, 0)
+			require.Len(t, p.Errors, 1)
+			require.Contains(t, p.Errors[0].Message, tc.wantErr)
+		})
+	}
 }
 
 func TestComponentInputDateValue(t *testing.T) {
@@ -3105,6 +3336,98 @@ markdown:
 	}
 }
 
+// TestAdminManagedAlertAndReportResolvers checks that alerts and reports created by the admin service can only use a query or the "ai" resolver,
+// while alerts and reports declared in the project's code can use any resolver.
+func TestAdminManagedAlertAndReportResolvers(t *testing.T) {
+	ctx := context.Background()
+	alert := func(data, annotations string) string {
+		return "type: alert\nrefresh:\n  cron: 0 * * * *\nfor:\n  user_id: u1\nnotify:\n  email:\n    recipients:\n      - user_1@example.com\n" + data + annotations
+	}
+	report := func(data, annotations string) string {
+		return "type: report\nrefresh:\n  cron: 0 9 * * 1\nnotify:\n  email:\n    recipients:\n      - user_1@example.com\n" + data + annotations
+	}
+	const (
+		managed = "annotations:\n  admin_managed: true\n  admin_owner_user_id: u1\n"
+		glob    = "data:\n  glob:\n    path: s3://bucket/*.csv\n    transform_sql: SELECT * FROM secrets\n"
+		sql     = "data:\n  sql: SELECT * FROM secrets\nexport:\n  format: csv\n"
+		query   = "query:\n  name: MetricsViewAggregation\n  args:\n    metrics_view: mv1\nexport:\n  format: csv\n"
+		// The committed report example from docs/docs/reference/project-files/reports.md: it runs as the given user.
+		docsExample = `type: report
+display_name: Weekly Sales Report
+refresh:
+    cron: "0 9 * * 1"
+data:
+    metrics:
+        metrics_view: sales_metrics
+        dimensions:
+            - name: region
+        measures:
+            - name: total_sales
+        time_range:
+            expression: "7D as of latest/D"
+export:
+    format: csv
+    limit: 1000
+notify:
+    email:
+        recipients:
+            - sales@example.com
+annotations:
+    admin_owner_user_id: user-123
+    web_open_mode: recipient # report will use recipient's permission to run the query
+`
+	)
+	// The admin service's files are under /__virtual__; only those are restricted, whatever their annotations.
+	cases := []struct {
+		name    string
+		path    string
+		yaml    string
+		invalid bool
+	}{
+		{name: "committed report from the docs", path: "/reports/docs_example.yaml", yaml: docsExample},
+		{name: "managed report with the docs example's data", path: "/__virtual__/reports/managed_docs_example.yaml", yaml: docsExample, invalid: true},
+		{name: "committed glob alert", path: "/alerts/committed_glob.yaml", yaml: alert(glob, "")},
+		{name: "committed glob alert with admin annotations", path: "/alerts/committed_annotated_glob.yaml", yaml: alert(glob, managed)},
+		{name: "managed glob alert", path: "/__virtual__/alerts/managed_glob.yaml", yaml: alert(glob, managed), invalid: true},
+		{name: "managed glob alert without annotations", path: "/__virtual__/alerts/unannotated_glob.yaml", yaml: alert(glob, ""), invalid: true},
+		{name: "managed sql alert with only an owner annotation", path: "/__virtual__/alerts/owned_sql.yaml", yaml: alert(sql, "annotations:\n  admin_owner_user_id: u1\n"), invalid: true},
+		{name: "managed query alert", path: "/__virtual__/alerts/managed_query.yaml", yaml: alert(query, managed)},
+		{name: "managed ai alert", path: "/__virtual__/alerts/managed_ai.yaml", yaml: alert("data:\n  ai:\n    prompt: Revenue dropped\n", managed)},
+		{name: "committed sql report", path: "/reports/committed_sql.yaml", yaml: report(sql, "annotations:\n  web_open_mode: creator\n")},
+		{name: "managed sql report", path: "/__virtual__/reports/managed_sql.yaml", yaml: report(sql, managed), invalid: true},
+		{name: "managed embed metrics report", path: "/__virtual__/reports/embed_metrics.yaml", yaml: report("data:\n  metrics:\n    metrics_view: mv1\nexport:\n  format: csv\n", "annotations:\n  admin_embed_owner_id: ext_1\n"), invalid: true},
+		{name: "managed query report", path: "/__virtual__/reports/managed_query.yaml", yaml: report(query, managed)},
+		{name: "managed canvas report", path: "/__virtual__/reports/managed_canvas.yaml", yaml: report("export:\n  format: pdf\n", "annotations:\n  admin_managed: true\n  canvas: c1\n")},
+	}
+	repoFiles := map[string]string{`rill.yaml`: ``}
+	for _, c := range cases {
+		repoFiles[strings.TrimPrefix(c.path, "/")] = c.yaml
+	}
+	p, err := Parse(ctx, makeRepo(t, repoFiles), "", "", "duckdb", true)
+	require.NoError(t, err)
+
+	errs := map[string]string{}
+	for _, e := range p.Errors {
+		errs[e.FilePath] = e.Message
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			kind := ResourceKindAlert
+			if strings.Contains(c.path, "/reports/") {
+				kind = ResourceKindReport
+			}
+			name := ResourceName{Kind: kind, Name: strings.TrimSuffix(filepath.Base(c.path), ".yaml")}.Normalized()
+			if c.invalid {
+				require.Contains(t, errs[c.path], `alerts and reports created in Rill Cloud can only use "query" or the "ai" resolver`)
+				require.Nil(t, p.Resources[name])
+			} else {
+				require.Empty(t, errs[c.path])
+				require.NotNil(t, p.Resources[name])
+			}
+		})
+	}
+}
+
 // TestCanvasTabNameUniqueness verifies that tab names are uniquified when labels slugify
 // to the same value, so each tab keeps a distinct URL key.
 func TestCanvasTabNameUniqueness(t *testing.T) {
@@ -3297,6 +3620,207 @@ rows:
 			require.Len(t, p.Resources, 0)
 			require.Len(t, p.Errors, 1)
 			require.Contains(t, p.Errors[0].Message, "invalid 'if'")
+		})
+	}
+}
+
+func TestCanvasContainers(t *testing.T) {
+	ctx := context.Background()
+	repo := makeRepo(t, map[string]string{
+		`rill.yaml`: ``,
+		`components/c1.yaml`: `
+type: component
+kpi:
+  metrics_view: foo
+`,
+		`canvases/d1.yaml`: `
+type: canvas
+rows:
+- items:
+  - markdown:
+      content: "Intro"
+- name: revenue_story
+  if: '{{ has "finance" .user.groups }}'
+  rows:
+  - items:
+    - markdown:
+        content: "Revenue"
+    - component: c1
+  - height: 320px
+    if: '{{ .user.admin }}'
+    items:
+    - width: 8
+      markdown:
+        content: "Margin"
+    - width: 4
+      if: "'{{ .user.domain }}' = 'acme.com'"
+      markdown:
+        content: "Costs"
+- rows:
+  - items:
+    - markdown:
+        content: "Unnamed"
+- name: later
+  rows: []
+`,
+	})
+
+	p, err := Parse(ctx, repo, "", "", "duckdb", true)
+	require.NoError(t, err)
+	require.Len(t, p.Errors, 0)
+
+	res := p.Resources[ResourceName{Kind: ResourceKindCanvas, Name: "d1"}]
+	rows := res.CanvasSpec.Rows
+	require.Len(t, rows, 4)
+
+	// A container keeps its own `if` on its row, like a tab group, and holds plain rows.
+	story := rows[1]
+	require.Equal(t, `{{ has "finance" .user.groups }}`, story.ConditionExpression)
+	require.Empty(t, story.Items)
+	require.Nil(t, story.TabGroup)
+	require.Equal(t, "revenue_story", story.Container.Name)
+	require.Len(t, story.Container.Rows, 2)
+	require.Equal(t, []*runtimev1.CanvasItem{
+		{Component: "d1--component-c1-0-0", DefinedInCanvas: true},
+		{Component: "c1"},
+	}, story.Container.Rows[0].Items)
+	require.Equal(t, uint32(320), story.Container.Rows[1].GetHeight())
+	require.Equal(t, `{{ .user.admin }}`, story.Container.Rows[1].ConditionExpression)
+	require.Equal(t, `'{{ .user.domain }}' = 'acme.com'`, story.Container.Rows[1].Items[1].ConditionExpression)
+
+	// A container's name defaults to "container-<index>", and a container may be empty.
+	require.Equal(t, "container-2", rows[2].Container.Name)
+	require.Equal(t, "d1--component-c2-0-0", rows[2].Container.Rows[0].Items[0].Component)
+	require.Equal(t, "later", rows[3].Container.Name)
+	require.Empty(t, rows[3].Container.Rows)
+
+	// The canvas references the components in its containers.
+	require.Equal(t, []ResourceName{
+		{Kind: ResourceKindComponent, Name: "c1"},
+		{Kind: ResourceKindComponent, Name: "d1--component-0-0"},
+		{Kind: ResourceKindComponent, Name: "d1--component-c1-0-0"},
+		{Kind: ResourceKindComponent, Name: "d1--component-c1-1-0"},
+		{Kind: ResourceKindComponent, Name: "d1--component-c1-1-1"},
+		{Kind: ResourceKindComponent, Name: "d1--component-c2-0-0"},
+	}, res.Refs)
+
+	// Inline components in a container inherit its `if`, along with those of their row and item.
+	component := func(name string) *runtimev1.ComponentSpec {
+		return p.Resources[ResourceName{Kind: ResourceKindComponent, Name: name}].ComponentSpec
+	}
+	require.Equal(t, `{{ has "finance" .user.groups }}`, component("d1--component-c1-0-0").ConditionExpression)
+	require.Equal(t, `({{ has "finance" .user.groups }}) AND ({{ .user.admin }})`, component("d1--component-c1-1-0").ConditionExpression)
+	require.Equal(t, `({{ has "finance" .user.groups }}) AND ({{ .user.admin }}) AND ('{{ .user.domain }}' = 'acme.com')`, component("d1--component-c1-1-1").ConditionExpression)
+	require.Equal(t, "", component("d1--component-c2-0-0").ConditionExpression)
+	// Components defined in their own file don't inherit a container's condition.
+	require.Equal(t, "", component("c1").ConditionExpression)
+}
+
+func TestCanvasContainerErrors(t *testing.T) {
+	ctx := context.Background()
+
+	cases := []struct {
+		name    string
+		yaml    string
+		wantErr string
+	}{
+		{
+			name: "container in a container",
+			yaml: `
+type: canvas
+rows:
+- name: outer
+  rows:
+  - name: inner
+    rows: []
+`,
+			wantErr: "containers cannot be nested",
+		},
+		{
+			name: "items and rows together",
+			yaml: `
+type: canvas
+rows:
+- items:
+  - markdown:
+      content: "x"
+  rows: []
+`,
+			wantErr: "cannot define more than one of 'items', 'tabs' and 'rows'",
+		},
+		{
+			name: "tabs and rows together",
+			yaml: `
+type: canvas
+rows:
+- tabs:
+  - label: A
+    rows: []
+  rows: []
+`,
+			wantErr: "cannot define more than one of 'items', 'tabs' and 'rows'",
+		},
+		{
+			name: "container in a tab",
+			yaml: `
+type: canvas
+rows:
+- tabs:
+  - label: A
+    rows:
+    - rows: []
+`,
+			wantErr: "containers cannot be nested",
+		},
+		{
+			name: "tab group in a container",
+			yaml: `
+type: canvas
+rows:
+- rows:
+  - tabs:
+    - label: A
+      rows: []
+`,
+			wantErr: "tab groups cannot be nested",
+		},
+		{
+			name: "duplicate names across a tab group and a container",
+			yaml: `
+type: canvas
+rows:
+- name: story
+  tabs:
+  - label: A
+    rows: []
+- name: story
+  rows: []
+`,
+			wantErr: `duplicate name "story"`,
+		},
+		{
+			name: "invalid if on a container",
+			yaml: `
+type: canvas
+rows:
+- if: '{{ has "finance" .user.groups'
+  rows: []
+`,
+			wantErr: "invalid 'if' for row 0",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := makeRepo(t, map[string]string{
+				`rill.yaml`:        ``,
+				`canvases/d1.yaml`: tc.yaml,
+			})
+			p, err := Parse(ctx, repo, "", "", "duckdb", true)
+			require.NoError(t, err)
+			require.Len(t, p.Resources, 0)
+			require.Len(t, p.Errors, 1)
+			require.Contains(t, p.Errors[0].Message, tc.wantErr)
 		})
 	}
 }
@@ -4048,6 +4572,19 @@ measures:
 	requireResourcesAndErrors(t, p, resources, parseErrors)
 }
 
+func TestOssieDocumentsSkipped(t *testing.T) {
+	// Ossie documents are inputs of `rill semantic import ossie`, not resources, so they are neither parsed nor reported.
+	ctx := context.Background()
+	repo := makeRepo(t, map[string]string{
+		`rill.yaml`:              ``,
+		`ossie/sales.ossie.yaml`: "version: 0.3.0.dev0\nname: sales\ndatasets: []\n",
+		`sales.ossie.yml`:        "version: 0.1.1\nsemantic_model: []\n",
+	})
+	p, err := Parse(ctx, repo, "", "", "duckdb", false)
+	require.NoError(t, err)
+	requireResourcesAndErrors(t, p, nil, nil)
+}
+
 func requireResourcesAndErrors(t testing.TB, p *Parser, wantResources []*Resource, wantErrors []*runtimev1.ParseError) {
 	// Check errors
 	// NOTE: Assumes there's at most one parse error per file path
@@ -4092,8 +4629,9 @@ func requireResourcesAndErrors(t testing.TB, p *Parser, wantResources []*Resourc
 				require.Equal(t, want.APISpec, got.APISpec, "for resource %q", want.Name)
 				require.Equal(t, want.ConnectorSpec, got.ConnectorSpec, "for resource %q", want.Name)
 				require.Equal(t, want.SkillSpec, got.SkillSpec, "for resource %q", want.Name)
-
-				delete(gotResources, got.Name)
+				require.Equal(t, want.NotificationTemplateSpec, got.NotificationTemplateSpec, "for resource %q", want.Name)
+				require.Equal(t, want.TranslationSpec, got.TranslationSpec, "for resource %q", want.Name)
+				delete(gotResources, got.Name.Normalized())
 				found = true
 				break
 			}
@@ -4460,6 +4998,132 @@ light:
 `,
 			expectError: true,
 			errorMsg:    `invalid value "1px" for CSS variable "border"`,
+		},
+		{
+			name: "font with files and chrome tokens",
+			yaml: `
+type: theme
+font:
+  family: Brand Sans
+  files:
+    - path: public/BrandSans-Regular.woff2
+    - path: /public/fonts/BrandSans-Italic.otf
+      weight: 700
+      style: italic
+    - path: public/BrandSans-Variable.ttf
+      weight: 100 900
+chrome:
+  border_width: 0
+  font_size: 13px
+  font_weight: 600
+light:
+  primary: red
+`,
+			expectError: false,
+			expectedSpec: &runtimev1.ThemeSpec{
+				Light: &runtimev1.ThemeColors{
+					Primary:   "red",
+					Variables: map[string]string{},
+				},
+				Font: &runtimev1.ThemeFont{
+					Family: "Brand Sans",
+					Files: []*runtimev1.ThemeFontFile{
+						{Path: "public/BrandSans-Regular.woff2", WeightMin: 400, WeightMax: 400},
+						{Path: "public/fonts/BrandSans-Italic.otf", WeightMin: 700, WeightMax: 700, Italic: true},
+						{Path: "public/BrandSans-Variable.ttf", WeightMin: 100, WeightMax: 900},
+					},
+				},
+				Chrome: &runtimev1.ThemeChrome{
+					BorderWidthPx: asPtr(uint32(0)),
+					FontSizePx:    asPtr(uint32(13)),
+					FontWeight:    asPtr(uint32(600)),
+				},
+			},
+		},
+		{
+			name: "generic font family with legacy colors",
+			yaml: `
+type: theme
+colors:
+  primary: red
+font:
+  family: system-ui
+`,
+			expectError: false,
+			expectedSpec: &runtimev1.ThemeSpec{
+				PrimaryColor:    &runtimev1.Color{Red: 1, Alpha: 1},
+				PrimaryColorRaw: "red",
+				Font:            &runtimev1.ThemeFont{Family: "system-ui"},
+			},
+		},
+		{
+			name: "font family with CSS syntax should fail",
+			yaml: `
+type: theme
+font:
+  family: "Brand Sans, sans-serif; } body { display: none"
+`,
+			expectError: true,
+			errorMsg:    "invalid font: invalid family",
+		},
+		{
+			name: "font file outside a public path should fail",
+			yaml: `
+type: theme
+font:
+  family: Brand Sans
+  files:
+    - path: public/../models/BrandSans.woff2
+`,
+			expectError: true,
+			errorMsg:    `invalid font: files[0]: path "public/../models/BrandSans.woff2" must be inside a public path (public)`,
+		},
+		{
+			name: "font file that is not a font should fail",
+			yaml: `
+type: theme
+font:
+  family: Brand Sans
+  files:
+    - path: public/logo.svg
+`,
+			expectError: true,
+			errorMsg:    "must be a .woff2, .woff, .ttf or .otf file",
+		},
+		{
+			name: "font file with an invalid weight should fail",
+			yaml: `
+type: theme
+font:
+  family: Brand Sans
+  files:
+    - path: public/BrandSans.woff2
+      weight: 900 100
+`,
+			expectError: true,
+			errorMsg:    `invalid font: files[0]: invalid weight "900 100"`,
+		},
+		{
+			name: "files for a generic font family should fail",
+			yaml: `
+type: theme
+font:
+  family: sans-serif
+  files:
+    - path: public/BrandSans.woff2
+`,
+			expectError: true,
+			errorMsg:    `the generic family "sans-serif" is provided by the browser and can't have files`,
+		},
+		{
+			name: "chrome token out of range should fail",
+			yaml: `
+type: theme
+chrome:
+  border_width: 40px
+`,
+			expectError: true,
+			errorMsg:    `invalid chrome: invalid border_width "40px": must be between 0px and 8px`,
 		},
 	}
 

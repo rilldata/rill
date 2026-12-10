@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -152,8 +153,8 @@ func (c *connection) UpdateOrganization(ctx context.Context, id string, opts *da
 
 	res := &database.Organization{}
 	err := c.getDB(ctx).QueryRowxContext(ctx,
-		`UPDATE orgs SET name=$1, display_name=$2, description=$3, logo_asset_id=$4, logo_dark_asset_id=$5, favicon_asset_id=$6, thumbnail_asset_id=$7, custom_domain=$8, default_project_role_id=$9, quota_projects=$10, quota_deployments=$11, quota_slots_total=$12, quota_slots_per_deployment=$13, quota_outstanding_invites=$14, quota_storage_limit_bytes_per_deployment=$15, billing_customer_id=$16, payment_customer_id=$17, billing_email=$18, created_by_user_id=$19, billing_plan_name=$20, billing_plan_display_name=$21, quota_seats=$22, default_provisioner=$23, updated_on=now() WHERE id=$24 RETURNING *`,
-		opts.Name, opts.DisplayName, opts.Description, opts.LogoAssetID, opts.LogoDarkAssetID, opts.FaviconAssetID, opts.ThumbnailAssetID, opts.CustomDomain, opts.DefaultProjectRoleID, opts.QuotaProjects, opts.QuotaDeployments, opts.QuotaSlotsTotal, opts.QuotaSlotsPerDeployment, opts.QuotaOutstandingInvites, opts.QuotaStorageLimitBytesPerDeployment, opts.BillingCustomerID, opts.PaymentCustomerID, opts.BillingEmail, opts.CreatedByUserID, opts.BillingPlanName, opts.BillingPlanDisplayName, opts.QuotaSeats, opts.DefaultProvisioner, id).StructScan(res)
+		`UPDATE orgs SET name=$1, display_name=$2, description=$3, logo_asset_id=$4, logo_dark_asset_id=$5, favicon_asset_id=$6, thumbnail_asset_id=$7, custom_domain=$8, default_project_role_id=$9, quota_projects=$10, quota_deployments=$11, quota_slots_total=$12, quota_slots_per_deployment=$13, quota_outstanding_invites=$14, quota_storage_limit_bytes_per_deployment=$15, billing_customer_id=$16, payment_customer_id=$17, billing_email=$18, created_by_user_id=$19, billing_plan_name=$20, billing_plan_display_name=$21, quota_seats=$22, default_provisioner=$23, disable_project_domain_access=COALESCE($24, disable_project_domain_access), updated_on=now() WHERE id=$25 RETURNING *`,
+		opts.Name, opts.DisplayName, opts.Description, opts.LogoAssetID, opts.LogoDarkAssetID, opts.FaviconAssetID, opts.ThumbnailAssetID, opts.CustomDomain, opts.DefaultProjectRoleID, opts.QuotaProjects, opts.QuotaDeployments, opts.QuotaSlotsTotal, opts.QuotaSlotsPerDeployment, opts.QuotaOutstandingInvites, opts.QuotaStorageLimitBytesPerDeployment, opts.BillingCustomerID, opts.PaymentCustomerID, opts.BillingEmail, opts.CreatedByUserID, opts.BillingPlanName, opts.BillingPlanDisplayName, opts.QuotaSeats, opts.DefaultProvisioner, opts.DisableProjectDomainAccess, id).StructScan(res)
 	if err != nil {
 		return nil, parseErr("org", err)
 	}
@@ -338,22 +339,23 @@ func (c *connection) FindProjectsForUserAndFingerprint(ctx context.Context, user
 	return c.projectsFromDTOs(res)
 }
 
-func (c *connection) FindProjectsForOrganization(ctx context.Context, orgID, afterProjectName string, limit int) ([]*database.Project, error) {
+func (c *connection) FindProjectsForOrganization(ctx context.Context, orgID string, tags []string, afterProjectName string, limit int) ([]*database.Project, error) {
+	// The tags filter matches projects with any of the tags; cardinality is NULL for a nil slice, so COALESCE makes nil and empty both mean "no filter".
 	var res []*projectDTO
 	err := c.getDB(ctx).SelectContext(ctx, &res, `
 		SELECT p.* FROM projects p
-		WHERE p.org_id=$1 AND lower(p.name) > lower($2)
+		WHERE p.org_id=$1 AND lower(p.name) > lower($2) AND (COALESCE(cardinality($4::TEXT[]), 0) = 0 OR p.tags && $4::TEXT[])
 		ORDER BY lower(p.name) LIMIT $3
-	`, orgID, afterProjectName, limit)
+	`, orgID, afterProjectName, limit, tags)
 	if err != nil {
 		return nil, parseErr("projects", err)
 	}
 	return c.projectsFromDTOs(res)
 }
 
-func (c *connection) FindProjectsForOrgAndUser(ctx context.Context, orgID, userID string, includePublic, includeGroups bool, afterProjectName string, limit int) ([]*database.Project, error) {
+func (c *connection) FindProjectsForOrgAndUser(ctx context.Context, orgID, userID string, includePublic, includeGroups bool, tags []string, afterProjectName string, limit int) ([]*database.Project, error) {
 	var qry strings.Builder
-	qry.WriteString("SELECT p.* FROM projects p WHERE p.org_id = $1 AND lower(p.name) > lower($2) AND (")
+	qry.WriteString("SELECT p.* FROM projects p WHERE p.org_id = $1 AND lower(p.name) > lower($2) AND (COALESCE(cardinality($5::TEXT[]), 0) = 0 OR p.tags && $5::TEXT[]) AND (")
 	if includePublic {
 		qry.WriteString("p.public = true OR ")
 	}
@@ -366,20 +368,20 @@ func (c *connection) FindProjectsForOrgAndUser(ctx context.Context, orgID, userI
 	qry.WriteString(")) ORDER BY lower(p.name) LIMIT $4")
 
 	var res []*projectDTO
-	err := c.getDB(ctx).SelectContext(ctx, &res, qry.String(), orgID, afterProjectName, userID, limit)
+	err := c.getDB(ctx).SelectContext(ctx, &res, qry.String(), orgID, afterProjectName, userID, limit, tags)
 	if err != nil {
 		return nil, parseErr("projects", err)
 	}
 	return c.projectsFromDTOs(res)
 }
 
-func (c *connection) FindPublicProjectsInOrganization(ctx context.Context, orgID, afterProjectName string, limit int) ([]*database.Project, error) {
+func (c *connection) FindPublicProjectsInOrganization(ctx context.Context, orgID string, tags []string, afterProjectName string, limit int) ([]*database.Project, error) {
 	var res []*projectDTO
 	err := c.getDB(ctx).SelectContext(ctx, &res, `
 		SELECT p.* FROM projects p
-		WHERE p.org_id = $1 AND p.public = true AND lower(p.name) > lower($2)
+		WHERE p.org_id = $1 AND p.public = true AND lower(p.name) > lower($2) AND (COALESCE(cardinality($4::TEXT[]), 0) = 0 OR p.tags && $4::TEXT[])
 		ORDER BY lower(p.name) LIMIT $3
-	`, orgID, afterProjectName, limit)
+	`, orgID, afterProjectName, limit, tags)
 	if err != nil {
 		return nil, parseErr("projects", err)
 	}
@@ -442,9 +444,14 @@ func (c *connection) InsertProject(ctx context.Context, opts *database.InsertPro
 	if err := database.Validate(opts); err != nil {
 		return nil, err
 	}
+	// Normalizing returns an empty slice instead of nil, as needed for the NOT NULL tags column.
+	tags, err := database.NormalizeProjectTags(opts.Tags)
+	if err != nil {
+		return nil, err
+	}
 
 	res := &projectDTO{}
-	err := c.getDB(ctx).QueryRowxContext(ctx, `
+	err = c.getDB(ctx).QueryRowxContext(ctx, `
 		INSERT INTO projects (
 			org_id,
 			name,
@@ -465,9 +472,10 @@ func (c *connection) InsertProject(ctx context.Context, opts *database.InsertPro
 			prod_version,
 			dev_slots,
 			dev_ttl_seconds,
-			override_disk_gb
+			override_disk_gb,
+			tags
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20) RETURNING *`,
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21) RETURNING *`,
 		opts.OrganizationID,
 		opts.Name,
 		opts.Description,
@@ -488,6 +496,7 @@ func (c *connection) InsertProject(ctx context.Context, opts *database.InsertPro
 		opts.DevSlots,
 		opts.DevTTLSeconds,
 		opts.OverrideDiskGB,
+		tags,
 	).StructScan(res)
 	if err != nil {
 		return nil, parseErr("project", err)
@@ -562,6 +571,41 @@ func (c *connection) UpdateProject(ctx context.Context, id string, opts *databas
 	).StructScan(res)
 	if err != nil {
 		return nil, parseErr("project", err)
+	}
+	return c.projectFromDTO(res)
+}
+
+func (c *connection) UpdateProjectTags(ctx context.Context, id string, add, remove []string) (*database.Project, error) {
+	ctx, tx, err := c.NewTx(ctx, true)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	// The row lock makes concurrent updates wait for this one, so they apply their changes to the tags it writes.
+	res := &projectDTO{}
+	err = c.getDB(ctx).QueryRowxContext(ctx, "SELECT * FROM projects WHERE id = $1 FOR UPDATE", id).StructScan(res)
+	if err != nil {
+		return nil, parseErr("project", err)
+	}
+
+	// When no tags are left, this returns an empty slice instead of nil, as needed for the NOT NULL tags column.
+	tags, err := database.ApplyProjectTagChanges(res.Tags, add, remove)
+	if err != nil {
+		return nil, err
+	}
+
+	if !slices.Equal(tags, []string(res.Tags)) {
+		res = &projectDTO{}
+		err = c.getDB(ctx).QueryRowxContext(ctx, "UPDATE projects SET tags = $1, updated_on = now() WHERE id = $2 RETURNING *", tags, id).StructScan(res)
+		if err != nil {
+			return nil, parseErr("project", err)
+		}
+	}
+
+	err = tx.Commit()
+	if err != nil {
+		return nil, err
 	}
 	return c.projectFromDTO(res)
 }
@@ -1262,9 +1306,9 @@ func (c *connection) InsertUserAuthToken(ctx context.Context, opts *database.Ins
 
 	res := &database.UserAuthToken{}
 	err := c.getDB(ctx).QueryRowxContext(ctx, `
-		INSERT INTO user_auth_tokens (id, secret_hash, user_id, display_name, auth_client_id, representing_user_id, refresh, expires_on)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
-		opts.ID, opts.SecretHash, opts.UserID, opts.DisplayName, opts.AuthClientID, opts.RepresentingUserID, opts.Refresh, opts.ExpiresOn,
+		INSERT INTO user_auth_tokens (id, secret_hash, user_id, display_name, auth_client_id, representing_user_id, refresh, nonce, expires_on)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *`,
+		opts.ID, opts.SecretHash, opts.UserID, opts.DisplayName, opts.AuthClientID, opts.RepresentingUserID, opts.Refresh, opts.Nonce, opts.ExpiresOn,
 	).StructScan(res)
 	if err != nil {
 		return nil, parseErr("auth token", err)
@@ -1931,6 +1975,42 @@ func (c *connection) DeleteAuthorizationCode(ctx context.Context, code string) e
 func (c *connection) DeleteExpiredAuthorizationCodes(ctx context.Context, retention time.Duration) error {
 	_, err := c.getDB(ctx).ExecContext(ctx, "DELETE FROM authorization_codes WHERE expires_on + $1 < now()", retention)
 	return parseErr("authorization code", err)
+}
+
+func (c *connection) FindAuthorizationRequest(ctx context.Context, id string) (*database.AuthorizationRequest, error) {
+	res := &database.AuthorizationRequest{}
+	err := c.getDB(ctx).QueryRowxContext(ctx, "SELECT * FROM authorization_requests WHERE id = $1", id).StructScan(res)
+	if err != nil {
+		return nil, parseErr("authorization request", err)
+	}
+	return res, nil
+}
+
+func (c *connection) InsertAuthorizationRequest(ctx context.Context, opts *database.InsertAuthorizationRequestOptions) (*database.AuthorizationRequest, error) {
+	if err := database.Validate(opts); err != nil {
+		return nil, err
+	}
+
+	res := &database.AuthorizationRequest{}
+	err := c.getDB(ctx).QueryRowxContext(ctx,
+		`INSERT INTO authorization_requests (user_id, client_id, redirect_uri, code_challenge, code_challenge_method, state, expires_on)
+		VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
+		opts.UserID, opts.ClientID, opts.RedirectURI, opts.CodeChallenge, opts.CodeChallengeMethod, opts.State, opts.ExpiresOn,
+	).StructScan(res)
+	if err != nil {
+		return nil, parseErr("authorization request", err)
+	}
+	return res, nil
+}
+
+func (c *connection) DeleteAuthorizationRequest(ctx context.Context, id string) error {
+	res, err := c.getDB(ctx).ExecContext(ctx, "DELETE FROM authorization_requests WHERE id = $1", id)
+	return checkDeleteRow("authorization request", res, err)
+}
+
+func (c *connection) DeleteExpiredAuthorizationRequests(ctx context.Context, retention time.Duration) error {
+	_, err := c.getDB(ctx).ExecContext(ctx, "DELETE FROM authorization_requests WHERE expires_on + $1 < now()", retention)
+	return parseErr("authorization request", err)
 }
 
 func (c *connection) InsertAuthClient(ctx context.Context, displayName, scope string, grantTypes, redirectURIs []string) (*database.AuthClient, error) {
@@ -3777,11 +3857,12 @@ func (c *textArrayColumn) Scan(src any) error {
 	return pgtype.NewMap().SQLScanner((*[]string)(c)).Scan(src)
 }
 
-// projectDTO wraps database.Project, using jsonColumn to read the columns that database/sql can't scan into their native Go types.
+// projectDTO wraps database.Project, using jsonColumn and textArrayColumn to read the columns that database/sql can't scan into their native Go types.
 type projectDTO struct {
 	*database.Project
-	ProdVariables jsonColumn `db:"prod_variables"`
-	Annotations   jsonColumn `db:"annotations"`
+	Tags          textArrayColumn `db:"tags"`
+	ProdVariables jsonColumn      `db:"prod_variables"`
+	Annotations   jsonColumn      `db:"annotations"`
 }
 
 func (c *connection) projectFromDTO(dto *projectDTO) (*database.Project, error) {
@@ -3789,6 +3870,7 @@ func (c *connection) projectFromDTO(dto *projectDTO) (*database.Project, error) 
 	if err != nil {
 		return nil, err
 	}
+	dto.Project.Tags = dto.Tags
 
 	return dto.Project, nil
 }
@@ -4100,6 +4182,12 @@ func (dto *authClientDTO) AsModel() (*database.AuthClient, error) {
 	return dto.AuthClient, nil
 }
 
+// slackInstallationDTO wraps database.SlackInstallation, using textArrayColumn to read the scopes.
+type slackInstallationDTO struct {
+	*database.SlackInstallation
+	Scopes textArrayColumn `db:"scopes"`
+}
+
 type billingIssueDTO struct {
 	ID               string                     `db:"id"`
 	OrgID            string                     `db:"org_id"`
@@ -4370,6 +4458,8 @@ func parseErr(target string, err error) error {
 			return database.NewNotUniqueError("a project with that name already exists in the org")
 		case "users_email_idx":
 			return database.NewNotUniqueError("a user with that email already exists")
+		case "slack_installations_team_id_idx":
+			return database.NewNotUniqueError("the Slack workspace is connected to another organization")
 		case "usergroups_name_idx":
 			return database.NewNotUniqueError("a usergroup with that name already exists in the org")
 		case "usergroups_users_pkey":
@@ -4676,6 +4766,256 @@ func (c *connection) decryptConnectorOAuthToken(res *database.ConnectorOAuthToke
 	res.Token = token
 	res.TokenEncryptionKeyID = ""
 	return nil
+}
+
+func (c *connection) FindSlackInstallation(ctx context.Context, id string) (*database.SlackInstallation, error) {
+	dto := &slackInstallationDTO{}
+	err := c.getDB(ctx).QueryRowxContext(ctx, "SELECT * FROM slack_installations WHERE id=$1", id).StructScan(dto)
+	if err != nil {
+		return nil, parseErr("slack installation", err)
+	}
+	return c.slackInstallationFromDTO(dto)
+}
+
+func (c *connection) FindSlackInstallationForOrg(ctx context.Context, orgID string) (*database.SlackInstallation, error) {
+	dto := &slackInstallationDTO{}
+	err := c.getDB(ctx).QueryRowxContext(ctx, "SELECT * FROM slack_installations WHERE org_id=$1", orgID).StructScan(dto)
+	if err != nil {
+		return nil, parseErr("slack installation", err)
+	}
+	return c.slackInstallationFromDTO(dto)
+}
+
+func (c *connection) FindSlackInstallationForTeam(ctx context.Context, teamID string) (*database.SlackInstallation, error) {
+	dto := &slackInstallationDTO{}
+	err := c.getDB(ctx).QueryRowxContext(ctx, "SELECT * FROM slack_installations WHERE team_id=$1", teamID).StructScan(dto)
+	if err != nil {
+		return nil, parseErr("slack installation", err)
+	}
+	return c.slackInstallationFromDTO(dto)
+}
+
+func (c *connection) UpsertSlackInstallation(ctx context.Context, opts *database.UpsertSlackInstallationOptions) (*database.SlackInstallation, error) {
+	if err := database.Validate(opts); err != nil {
+		return nil, err
+	}
+	token, keyID, err := c.encryptText([]byte(opts.BotToken))
+	if err != nil {
+		return nil, err
+	}
+	scopes := opts.Scopes
+	if scopes == nil {
+		scopes = []string{}
+	}
+
+	ctx, tx, err := c.NewTx(ctx, true)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	// The users' connections and threads belong to a workspace, so they must not carry over to another one.
+	_, err = c.getDB(ctx).ExecContext(ctx, "DELETE FROM slack_installations WHERE org_id=$1 AND team_id<>$2", opts.OrgID, opts.TeamID)
+	if err != nil {
+		return nil, parseErr("slack installation", err)
+	}
+
+	dto := &slackInstallationDTO{}
+	err = c.getDB(ctx).QueryRowxContext(ctx, `
+		INSERT INTO slack_installations (org_id, team_id, team_name, team_url, app_id, bot_user_id, bot_token, bot_token_encryption_key_id, scopes, installed_by_user_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+		ON CONFLICT (org_id) DO UPDATE SET
+			team_name = EXCLUDED.team_name,
+			team_url = EXCLUDED.team_url,
+			app_id = EXCLUDED.app_id,
+			bot_user_id = EXCLUDED.bot_user_id,
+			bot_token = EXCLUDED.bot_token,
+			bot_token_encryption_key_id = EXCLUDED.bot_token_encryption_key_id,
+			scopes = EXCLUDED.scopes,
+			installed_by_user_id = EXCLUDED.installed_by_user_id,
+			enabled = true,
+			updated_on = now()
+		RETURNING *`,
+		opts.OrgID, opts.TeamID, opts.TeamName, opts.TeamURL, opts.AppID, opts.BotUserID, token, keyID, scopes, opts.InstalledByUserID,
+	).StructScan(dto)
+	if err != nil {
+		return nil, parseErr("slack installation", err)
+	}
+
+	err = tx.Commit()
+	if err != nil {
+		return nil, err
+	}
+	return c.slackInstallationFromDTO(dto)
+}
+
+func (c *connection) UpdateSlackInstallationEnabled(ctx context.Context, id string, enabled bool) (*database.SlackInstallation, error) {
+	dto := &slackInstallationDTO{}
+	err := c.getDB(ctx).QueryRowxContext(ctx, "UPDATE slack_installations SET enabled=$2, updated_on=now() WHERE id=$1 RETURNING *", id, enabled).StructScan(dto)
+	if err != nil {
+		return nil, parseErr("slack installation", err)
+	}
+	return c.slackInstallationFromDTO(dto)
+}
+
+func (c *connection) DeleteSlackInstallation(ctx context.Context, id string) error {
+	res, err := c.getDB(ctx).ExecContext(ctx, "DELETE FROM slack_installations WHERE id=$1", id)
+	return checkDeleteRow("slack installation", res, err)
+}
+
+func (c *connection) slackInstallationFromDTO(dto *slackInstallationDTO) (*database.SlackInstallation, error) {
+	res := dto.SlackInstallation
+	res.Scopes = dto.Scopes
+	token, err := c.decryptText([]byte(res.BotToken), res.BotTokenEncryptionKeyID)
+	if err != nil {
+		return nil, err
+	}
+	res.BotToken = string(token)
+	res.BotTokenEncryptionKeyID = ""
+	return res, nil
+}
+
+func (c *connection) FindSlackUserLink(ctx context.Context, installationID, slackUserID string) (*database.SlackUserLink, error) {
+	res := &database.SlackUserLink{}
+	err := c.getDB(ctx).QueryRowxContext(ctx, "SELECT * FROM slack_user_links WHERE installation_id=$1 AND slack_user_id=$2", installationID, slackUserID).StructScan(res)
+	if err != nil {
+		return nil, parseErr("slack user link", err)
+	}
+	return res, nil
+}
+
+func (c *connection) CountSlackUserLinks(ctx context.Context, installationID string) (int, error) {
+	var count int
+	err := c.getDB(ctx).QueryRowxContext(ctx, "SELECT COUNT(*) FROM slack_user_links WHERE installation_id=$1", installationID).Scan(&count)
+	if err != nil {
+		return 0, parseErr("slack user links", err)
+	}
+	return count, nil
+}
+
+func (c *connection) UpsertSlackUserLink(ctx context.Context, opts *database.UpsertSlackUserLinkOptions) (*database.SlackUserLink, error) {
+	if err := database.Validate(opts); err != nil {
+		return nil, err
+	}
+	res := &database.SlackUserLink{}
+	err := c.getDB(ctx).QueryRowxContext(ctx, `
+		INSERT INTO slack_user_links (installation_id, slack_user_id, user_id)
+		VALUES ($1, $2, $3)
+		ON CONFLICT (installation_id, slack_user_id) DO UPDATE SET
+			user_id = EXCLUDED.user_id,
+			default_project_id = CASE WHEN slack_user_links.user_id = EXCLUDED.user_id THEN slack_user_links.default_project_id END,
+			updated_on = now()
+		RETURNING *`,
+		opts.InstallationID, opts.SlackUserID, opts.UserID,
+	).StructScan(res)
+	if err != nil {
+		return nil, parseErr("slack user link", err)
+	}
+	return res, nil
+}
+
+func (c *connection) UpdateSlackUserLinkDefaultProject(ctx context.Context, installationID, slackUserID string, projectID *string) (*database.SlackUserLink, error) {
+	res := &database.SlackUserLink{}
+	err := c.getDB(ctx).QueryRowxContext(ctx, `
+		UPDATE slack_user_links SET default_project_id=$3, updated_on=now()
+		WHERE installation_id=$1 AND slack_user_id=$2
+		RETURNING *`,
+		installationID, slackUserID, projectID,
+	).StructScan(res)
+	if err != nil {
+		return nil, parseErr("slack user link", err)
+	}
+	return res, nil
+}
+
+func (c *connection) DeleteSlackUserLink(ctx context.Context, installationID, slackUserID string) error {
+	res, err := c.getDB(ctx).ExecContext(ctx, "DELETE FROM slack_user_links WHERE installation_id=$1 AND slack_user_id=$2", installationID, slackUserID)
+	return checkDeleteRow("slack user link", res, err)
+}
+
+func (c *connection) FindSlackChannel(ctx context.Context, installationID, channelID string) (*database.SlackChannel, error) {
+	res := &database.SlackChannel{}
+	err := c.getDB(ctx).QueryRowxContext(ctx, "SELECT * FROM slack_channels WHERE installation_id=$1 AND channel_id=$2", installationID, channelID).StructScan(res)
+	if err != nil {
+		return nil, parseErr("slack channel", err)
+	}
+	return res, nil
+}
+
+func (c *connection) UpsertSlackChannel(ctx context.Context, opts *database.UpsertSlackChannelOptions) (*database.SlackChannel, error) {
+	if err := database.Validate(opts); err != nil {
+		return nil, err
+	}
+	res := &database.SlackChannel{}
+	err := c.getDB(ctx).QueryRowxContext(ctx, `
+		INSERT INTO slack_channels (installation_id, channel_id, project_id, explore, connected_by_user_id)
+		VALUES ($1, $2, $3, $4, $5)
+		ON CONFLICT (installation_id, channel_id) DO UPDATE SET
+			project_id = EXCLUDED.project_id,
+			explore = EXCLUDED.explore,
+			connected_by_user_id = EXCLUDED.connected_by_user_id,
+			updated_on = now()
+		RETURNING *`,
+		opts.InstallationID, opts.ChannelID, opts.ProjectID, opts.Explore, opts.ConnectedByUserID,
+	).StructScan(res)
+	if err != nil {
+		return nil, parseErr("slack channel", err)
+	}
+	return res, nil
+}
+
+func (c *connection) DeleteSlackChannel(ctx context.Context, installationID, channelID string) error {
+	res, err := c.getDB(ctx).ExecContext(ctx, "DELETE FROM slack_channels WHERE installation_id=$1 AND channel_id=$2", installationID, channelID)
+	return checkDeleteRow("slack channel", res, err)
+}
+
+func (c *connection) FindSlackThread(ctx context.Context, installationID, channelID, threadTS, userID string) (*database.SlackThread, error) {
+	res := &database.SlackThread{}
+	err := c.getDB(ctx).QueryRowxContext(ctx,
+		"SELECT * FROM slack_threads WHERE installation_id=$1 AND channel_id=$2 AND thread_ts=$3 AND user_id=$4",
+		installationID, channelID, threadTS, userID,
+	).StructScan(res)
+	if err != nil {
+		return nil, parseErr("slack thread", err)
+	}
+	return res, nil
+}
+
+func (c *connection) AcquireSlackThread(ctx context.Context, opts *database.AcquireSlackThreadOptions) (*database.SlackThread, bool, error) {
+	if err := database.Validate(opts); err != nil {
+		return nil, false, err
+	}
+	// The update only applies if no answer is in progress; otherwise the statement returns no row.
+	res := &database.SlackThread{}
+	err := c.getDB(ctx).QueryRowxContext(ctx, `
+		INSERT INTO slack_threads (installation_id, channel_id, thread_ts, user_id, project_id, busy_until)
+		VALUES ($1, $2, $3, $4, $5, $6)
+		ON CONFLICT (installation_id, channel_id, thread_ts, user_id) DO UPDATE SET
+			busy_until = EXCLUDED.busy_until,
+			updated_on = now()
+		WHERE slack_threads.busy_until IS NULL OR slack_threads.busy_until < now()
+		RETURNING *`,
+		opts.InstallationID, opts.ChannelID, opts.ThreadTS, opts.UserID, opts.ProjectID, opts.BusyUntil,
+	).StructScan(res)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, false, nil
+		}
+		return nil, false, parseErr("slack thread", err)
+	}
+	return res, true, nil
+}
+
+func (c *connection) ReleaseSlackThread(ctx context.Context, id, conversationID string) error {
+	res, err := c.getDB(ctx).ExecContext(ctx, `
+		UPDATE slack_threads SET
+			busy_until = NULL,
+			conversation_id = CASE WHEN $2::TEXT = '' THEN conversation_id ELSE $2::TEXT END,
+			updated_on = now()
+		WHERE id=$1`,
+		id, conversationID,
+	)
+	return checkUpdateRow("slack thread", res, err)
 }
 
 // encryptText encrypts a value for storage in a TEXT column.

@@ -47,6 +47,7 @@ import {
   isSortByDelta,
   vegaSortToAggregationSort,
 } from "../query-util";
+import { NewestQuery } from "../newest-query";
 import { toVerticalSpec } from "./orientation";
 
 export type CartesianChartSpec = {
@@ -74,7 +75,8 @@ export type CartesianChartDefaultOptions = {
   sort?: ChartSortDirection;
 };
 
-const DEFAULT_NOMINAL_LIMIT = 20;
+// The values a new chart's dimension axis shows.
+export const DEFAULT_NOMINAL_LIMIT = 20;
 const DEFAULT_SPLIT_LIMIT = 10;
 const DEFAULT_SORT = ChartSortType.Y_DESC as ChartSortDirection;
 
@@ -88,6 +90,7 @@ export class CartesianChartProvider {
   customColorValues: string[] = [];
 
   combinedWhere: Writable<V1Expression | undefined> = writable(undefined);
+  private readonly newestQuery = new NewestQuery();
 
   constructor(
     spec: Readable<CartesianChartSpec>,
@@ -179,6 +182,7 @@ export class CartesianChartProvider {
   ): ChartDataQuery {
     const visibleStore = visible ?? readable(true);
     const config = get(this.spec);
+    const isNewest = this.newestQuery.next();
 
     const isMultiMeasure = isMultiFieldConfig(config.y);
 
@@ -402,8 +406,17 @@ export class CartesianChartProvider {
           includedXValues = topNXData.map((d) => d[dimensionName] as string);
         }
 
-        if (dimensionName && includedXValues.length > 0) {
+        // The x values in the chart's order, published once known: right away for explicit values
+        // or an axis without top values, and when the top values arrive, even if there are none.
+        const topNXPending =
+          config.x?.type === "nominal" &&
+          !Array.isArray(config.x?.sort) &&
+          !!dimensionName &&
+          topNXData === undefined;
+        if (!topNXPending && isNewest())
           this.customSortXItems = includedXValues;
+
+        if (dimensionName && includedXValues.length > 0) {
           const filterForTopXValues = createInExpression(
             dimensionName,
             includedXValues,
@@ -411,33 +424,37 @@ export class CartesianChartProvider {
           combinedWhere = mergeFilters(combinedWhere, filterForTopXValues);
         }
 
-        // Apply filter for color dimension values
+        // Apply filter for color dimension values: explicitly provided values, or the top values.
+        let colorValues: string[] = [];
         if (
           hasExplicitColorValues &&
           colorDimensionName &&
           isFieldConfig(config.color)
         ) {
-          // Use explicitly provided values instead of topN query results
-          this.customColorValues = config.color.values ?? [];
-          const filterForColorValues = createInExpression(
-            colorDimensionName,
-            this.customColorValues,
-          );
-          combinedWhere = mergeFilters(combinedWhere, filterForColorValues);
+          colorValues = config.color.values ?? [];
         } else if (topNColorData?.length && colorDimensionName) {
-          const topColorValues = topNColorData.map(
+          colorValues = topNColorData.map(
             (d) => d[colorDimensionName] as string,
           );
-          this.customColorValues = topColorValues;
-          const filterForTopColorValues = createInExpression(
+        }
+        // Published once known, like the x values.
+        const topNColorPending =
+          hasColorDimension &&
+          !hasExplicitColorValues &&
+          topNColorData === undefined;
+        if (!topNColorPending && isNewest()) {
+          this.customColorValues = colorValues;
+        }
+        if (colorDimensionName && colorValues.length > 0) {
+          const filterForColorValues = createInExpression(
             colorDimensionName,
-            topColorValues,
+            colorValues,
           );
-          combinedWhere = mergeFilters(combinedWhere, filterForTopColorValues);
+          combinedWhere = mergeFilters(combinedWhere, filterForColorValues);
         }
 
-        // Store combinedWhere for use in BaseChart
-        this.combinedWhere.set(combinedWhere);
+        // Store combinedWhere for use in BaseChart, from the newest query only.
+        if (isNewest()) this.combinedWhere.set(combinedWhere);
 
         // Update dimensions with timeGrain if temporal
         if (config.x?.type === "temporal" && timeGrain) {

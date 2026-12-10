@@ -9,7 +9,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -17,6 +16,7 @@ import (
 
 	"github.com/bmatcuk/doublestar/v4"
 	"github.com/rilldata/rill/runtime/drivers"
+	"github.com/rilldata/rill/runtime/pkg/fileutil"
 	"github.com/rilldata/rill/runtime/pkg/filewatcher"
 	"github.com/rilldata/rill/runtime/pkg/gitutil"
 	"golang.org/x/exp/maps"
@@ -35,7 +35,18 @@ func (c *connection) ListGlob(ctx context.Context, glob string, skipDirs bool) (
 		return nil, err
 	}
 
-	fsRoot := os.DirFS(c.root)
+	// os.Root refuses symlinks out of the repo.
+	var fsRoot fs.FS
+	if c.driverConfig.AllowHostAccess {
+		fsRoot = os.DirFS(c.root)
+	} else {
+		root, err := os.OpenRoot(c.root)
+		if err != nil {
+			return nil, err
+		}
+		defer root.Close()
+		fsRoot = root.FS()
+	}
 	glob = filepath.Clean(filepath.Join(".", glob))
 
 	var entries []drivers.DirEntry
@@ -71,7 +82,7 @@ func (c *connection) ListGlob(ctx context.Context, glob string, skipDirs bool) (
 
 // Get implements drivers.RepoStore.
 func (c *connection) Get(ctx context.Context, filePath string) (string, error) {
-	fp, err := drivers.ResolveRepoPath(c.root, filePath)
+	fp, err := c.resolvePath(filePath, true)
 	if err != nil {
 		return "", err
 	}
@@ -93,7 +104,7 @@ func (c *connection) Get(ctx context.Context, filePath string) (string, error) {
 func (c *connection) Hash(ctx context.Context, paths []string) (string, error) {
 	hasher := md5.New()
 	for _, path := range paths {
-		fp, err := drivers.ResolveRepoPath(c.root, path)
+		fp, err := c.resolvePath(path, true)
 		if err != nil {
 			return "", err
 		}
@@ -116,7 +127,7 @@ func (c *connection) Hash(ctx context.Context, paths []string) (string, error) {
 
 // Stat implements drivers.RepoStore.
 func (c *connection) Stat(ctx context.Context, filePath string) (*drivers.FileInfo, error) {
-	filePath, err := drivers.ResolveRepoPath(c.root, filePath)
+	filePath, err := c.resolvePath(filePath, true)
 	if err != nil {
 		return nil, err
 	}
@@ -134,7 +145,7 @@ func (c *connection) Stat(ctx context.Context, filePath string) (*drivers.FileIn
 
 // Put implements drivers.RepoStore.
 func (c *connection) Put(ctx context.Context, filePath string, reader io.Reader) error {
-	filePath, err := drivers.ResolveRepoPath(c.root, filePath)
+	filePath, err := c.resolvePath(filePath, true)
 	if err != nil {
 		return err
 	}
@@ -160,7 +171,7 @@ func (c *connection) Put(ctx context.Context, filePath string, reader io.Reader)
 
 // MkdirAll implements drivers.RepoStore.
 func (c *connection) MkdirAll(ctx context.Context, dirPath string) error {
-	dirPath, err := drivers.ResolveRepoPath(c.root, dirPath)
+	dirPath, err := c.resolvePath(dirPath, true)
 	if err != nil {
 		return err
 	}
@@ -175,28 +186,37 @@ func (c *connection) MkdirAll(ctx context.Context, dirPath string) error {
 
 // Rename implements drivers.RepoStore.
 func (c *connection) Rename(ctx context.Context, fromPath, toPath string) error {
-	toPath, err := drivers.ResolveRepoPath(c.root, toPath)
+	toPath, err := c.resolvePath(toPath, false)
 	if err != nil {
 		return err
 	}
 
-	fromPath, err = drivers.ResolveRepoPath(c.root, fromPath)
+	fromPath, err = c.resolvePath(fromPath, false)
 	if err != nil {
 		return err
 	}
-	if _, err := os.Stat(toPath); !strings.EqualFold(fromPath, toPath) && err == nil {
+	// Lstat: a symlink counts as itself, not its target.
+	if _, err := os.Lstat(toPath); !strings.EqualFold(fromPath, toPath) && err == nil {
 		return os.ErrExist
 	}
 	err = os.Rename(fromPath, toPath)
 	if err != nil {
 		return err
 	}
+	info, err := os.Lstat(toPath)
+	if err != nil {
+		return err
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		// Chtimes would follow the link.
+		return nil
+	}
 	return os.Chtimes(toPath, time.Now(), time.Now())
 }
 
 // Delete implements drivers.RepoStore.
 func (c *connection) Delete(ctx context.Context, filePath string, force bool) error {
-	filePath, err := drivers.ResolveRepoPath(c.root, filePath)
+	filePath, err := c.resolvePath(filePath, false)
 	if err != nil {
 		return err
 	}
@@ -620,7 +640,7 @@ func (c *connection) RestoreCommit(ctx context.Context, commitSHA string) (strin
 		return "", err
 	}
 
-	err = restoreToCommit(gitPath, subpath, commitSHA)
+	err = restoreToCommit(ctx, gitPath, subpath, commitSHA)
 	if err != nil {
 		return "", err
 	}
@@ -763,18 +783,38 @@ func (c *connection) CommitTimestamp(ctx context.Context) (time.Time, error) {
 	return time.Time{}, nil
 }
 
-func restoreToCommit(path, subpath, commithash string) error {
-	var args []string
-	args = append(args, "-C", path, "restore", "--source", commithash, "--staged", "--worktree")
+// resolvePath resolves a repo path to a file system path (see drivers.ResolveRepoPath).
+// Without host access, it also rejects paths that symlinks resolve outside the root.
+// Pass followLink=false to act on a symlink itself (rename, delete); then only its parent is resolved.
+func (c *connection) resolvePath(p string, followLink bool) (string, error) {
+	fp, err := drivers.ResolveRepoPath(c.root, p)
+	if err != nil {
+		return "", err
+	}
+	if c.driverConfig.AllowHostAccess {
+		// Local users (Rill Developer) may keep project files behind symlinks.
+		return fp, nil
+	}
+	check := fp
+	if !followLink && fp != c.root {
+		check = filepath.Dir(fp)
+	}
+	if err := fileutil.EnsureWithinRoot(check, c.root); err != nil {
+		return "", fmt.Errorf("invalid path %q: %w", p, err)
+	}
+	return fp, nil
+}
+
+func restoreToCommit(ctx context.Context, path, subpath, commithash string) error {
+	args := []string{"restore", "--source", commithash, "--staged", "--worktree"}
 	if subpath != "" {
 		args = append(args, "--", subpath)
 	} else {
 		args = append(args, "--", ".")
 	}
-	cmd := exec.Command("git", args...)
-	output, err := cmd.CombinedOutput()
+	_, err := gitutil.Run(ctx, path, args...)
 	if err != nil {
-		return fmt.Errorf("failed to restore to commit: %s, %w", string(output), err)
+		return fmt.Errorf("failed to restore to commit: %w", err)
 	}
 	return nil
 }

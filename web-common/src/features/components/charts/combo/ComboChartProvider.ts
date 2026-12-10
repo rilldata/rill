@@ -34,6 +34,7 @@ import {
   vegaSortToAggregationSort,
 } from "../query-util";
 import { withEphemeralMeasures } from "../ephemeral-measures";
+import { NewestQuery } from "../newest-query";
 
 export type MarkType = "bar" | "line";
 
@@ -66,6 +67,7 @@ export class ComboChartProvider {
   customSortXItems: string[] = [];
 
   combinedWhere: Writable<V1Expression | undefined> = writable(undefined);
+  private readonly newestQuery = new NewestQuery();
 
   constructor(
     spec: Readable<ComboChartSpec>,
@@ -97,6 +99,7 @@ export class ComboChartProvider {
   ): ChartDataQuery {
     const visibleStore = visible ?? readable(true);
     const config = get(this.spec);
+    const isNewest = this.newestQuery.next();
 
     let measures: V1MetricsViewAggregationMeasure[] = [];
     let dimensions: V1MetricsViewAggregationDimension[] = [];
@@ -186,6 +189,14 @@ export class ComboChartProvider {
 
         let includedXValues: string[] = [];
 
+        // The x values in the chart's order, published once known: right away for explicit values
+        // or an axis without top values, and when the top values arrive, even if there are none.
+        const xTopNPending =
+          config.x?.type === "nominal" &&
+          !Array.isArray(config.x?.sort) &&
+          !!dimensionName &&
+          xTopNData === undefined;
+
         // Handle X axis values
         if (dimensionName) {
           if (Array.isArray(config.x?.sort)) {
@@ -195,7 +206,6 @@ export class ComboChartProvider {
           }
 
           if (includedXValues.length > 0) {
-            this.customSortXItems = includedXValues;
             const filterForTopXValues = createInExpression(
               dimensionName,
               includedXValues,
@@ -208,8 +218,12 @@ export class ComboChartProvider {
           dimensions = [{ name: dimensionName }];
         }
 
-        // Store combinedWhere for use in BaseChart
-        this.combinedWhere.set(combinedWhere);
+        // What the chart shows, from the newest query only: the x values once known, and the
+        // filter BaseChart uses.
+        if (isNewest()) {
+          if (!xTopNPending) this.customSortXItems = includedXValues;
+          this.combinedWhere.set(combinedWhere);
+        }
 
         // Update dimensions with timeGrain if temporal
         if (config.x?.type === "temporal" && timeGrain) {

@@ -6,7 +6,6 @@ import { requestExactNames } from "@rilldata/web-common/features/dashboards/exac
 import { exploreExactSurface } from "@rilldata/web-common/features/dashboards/exact-measures/explore-surfaces";
 import type { StateManagers } from "@rilldata/web-common/features/dashboards/state-managers/state-managers";
 import { sanitiseExpression } from "@rilldata/web-common/features/dashboards/stores/filter-utils";
-import { useTimeControlStore } from "@rilldata/web-common/features/dashboards/time-controls/time-control-store";
 import type { V1MetricsViewAggregationResponse } from "@rilldata/web-common/runtime-client";
 import { createQueryServiceMetricsViewAggregation } from "@rilldata/web-common/runtime-client";
 import type { CreateQueryResult } from "@tanstack/svelte-query";
@@ -23,12 +22,17 @@ export function createTotalsForMeasure(
   return derived(
     [
       ctx.metricsViewName,
-      useTimeControlStore(ctx),
+      ctx.timeFilterManager.getTimeControlStore(),
       ctx.dashboardStore,
       ctx.selectors.exactMeasures.exactMeasureContext,
     ],
-    ([metricsViewName, timeControls, dashboard, exactContext], set) =>
-      createQueryServiceMetricsViewAggregation(
+    ([metricsViewName, timeControls, dashboard, exactContext], set) => {
+      // Only set while the comparison is shown.
+      const timeRange = isComparison
+        ? timeControls.apiComparisonTimeRange
+        : timeControls.apiTimeRange;
+
+      return createQueryServiceMetricsViewAggregation(
         ctx.runtimeClient,
         {
           metricsView: metricsViewName,
@@ -41,23 +45,24 @@ export function createTotalsForMeasure(
           ),
           where: sanitiseExpression(dashboard.whereFilter, undefined),
           timeRange: {
-            start: isComparison
-              ? timeControls?.comparisonTimeStart
-              : timeControls.timeStart,
-            end: isComparison
-              ? timeControls?.comparisonTimeEnd
-              : timeControls.timeEnd,
-            timeDimension: dashboard.selectedTimeDimension,
+            start: timeRange?.start,
+            end: timeRange?.end,
+            timeDimension: timeControls.timeDimension,
           },
         },
         {
           query: {
-            enabled: !!timeControls.ready && !!ctx.dashboardStore,
+            enabled:
+              timeControls.ready &&
+              // Without a time dimension the totals cover all time,
+              // otherwise they wait for the (comparison) range to resolve.
+              (timeControls.hasTimeSeries === false || !!timeRange?.start),
             refetchOnMount: false,
           },
         },
         ctx.queryClient,
-      ).subscribe(set),
+      ).subscribe(set);
+    },
   );
 }
 
@@ -71,7 +76,7 @@ export function createUnfilteredTotalsForMeasure(
   return derived(
     [
       ctx.metricsViewName,
-      useTimeControlStore(ctx),
+      ctx.timeFilterManager.getTimeControlStore(),
       ctx.dashboardStore,
       ctx.selectors.exactMeasures.exactMeasureContext,
     ],
@@ -93,14 +98,17 @@ export function createUnfilteredTotalsForMeasure(
           ),
           where: updatedFilter,
           timeRange: {
-            start: timeControls.timeStart,
-            end: timeControls.timeEnd,
-            timeDimension: dashboard.selectedTimeDimension,
+            start: timeControls.apiTimeRange.start,
+            end: timeControls.apiTimeRange.end,
+            timeDimension: timeControls.timeDimension,
           },
         },
         {
           query: {
-            enabled: !!timeControls.ready && !!ctx.dashboardStore,
+            enabled:
+              timeControls.ready &&
+              (timeControls.hasTimeSeries === false ||
+                !!timeControls.apiTimeRange.start),
           },
         },
         ctx.queryClient,

@@ -7,6 +7,7 @@ import {
 import { themeManager } from "@rilldata/web-common/features/themes/theme-manager";
 import { getChroma } from "@rilldata/web-common/features/themes/theme-utils";
 import type { Config } from "vega-lite";
+import { scaleConfigText } from "./text-scale";
 
 function resolveCSSVariable(
   cssVar: string,
@@ -28,19 +29,36 @@ const colors = {
   },
 };
 
+/**
+ * Several legends on one side of the plot stand one above the other, each with the plot's width
+ * to wrap in (see `fitLegends`); side by side, the second ran off the chart.
+ * Vega-Lite passes Vega's legend `layout` through without typing it, hence the cast.
+ */
+const stackedLegends = {
+  layout: {
+    top: { direction: "vertical" },
+    bottom: { direction: "vertical" },
+  },
+} as object;
+
 export interface RillThemeOptions {
   /**
    * Font family for axis labels and titles, legends and text marks.
    * Unset keeps Rill's Inter for the axes and Vega's default elsewhere.
    */
   fontFamily?: string;
+  /**
+   * Multiplier for every font size in the config, from a canvas text size preset.
+   * Applied last, so it multiplies the sizes set here or by a theme. Defaults to 1.
+   */
+  textScale?: number;
 }
 
-export const getRillTheme: (
-  isDarkMode?: boolean,
+const baseRillTheme: (
+  isDarkMode: boolean,
   theme?: Record<string, string>,
   options?: RillThemeOptions,
-) => Config = (isDarkMode = false, theme, options) => {
+) => Config = (isDarkMode, theme, options) => {
   const axisFont = options?.fontFamily ?? "Inter, sans-serif";
   const gridColor = isDarkMode ? colors.dark.grid : colors.light.grid;
   const axisLabelColor = isDarkMode
@@ -150,6 +168,9 @@ export const getRillTheme: (
     title: { color: axisLabelColor, font: axisFont },
     legend: {
       orient: "top",
+      // Vega's 18px between a legend and the plot reads as a gap of its own in a small widget.
+      offset: 10,
+      ...stackedLegends,
       ...(options?.fontFamily && {
         labelFont: options.fontFamily,
         titleFont: options.fontFamily,
@@ -263,6 +284,21 @@ export const getRillTheme: (
     customFormatTypes: true,
   };
 };
+
+/**
+ * Rill's chart config for Vega-Lite: colors from the theme, Rill's fonts and
+ * sizes, and `options.textScale` applied to every font size.
+ */
+export function getRillTheme(
+  isDarkMode = false,
+  theme?: Record<string, string>,
+  options?: RillThemeOptions,
+): Config {
+  return scaleConfigText(
+    baseRillTheme(isDarkMode, theme, options),
+    options?.textScale ?? 1,
+  );
+}
 
 /** The project theme's `color-<palette>-<n>` colors, or undefined when it sets none. */
 function themePalette(

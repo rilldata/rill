@@ -1,4 +1,5 @@
 import {
+  extractRowsAndColumns,
   getDashboardNameFromReport,
   getExistingReportInitialFormValues,
   getFilterParamsFromAggregationRequest,
@@ -18,6 +19,37 @@ import {
 } from "@rilldata/web-common/features/dashboards/stores/filter-utils";
 import { TimeComparisonOption } from "@rilldata/web-common/lib/time/types";
 import { describe, expect, it } from "vitest";
+
+describe("extractRowsAndColumns", () => {
+  const request = {
+    dimensions: [
+      { name: "publisher" },
+      { name: "timestamp", timeGrain: V1TimeGrain.TIME_GRAIN_DAY },
+    ],
+    measures: [
+      { name: "impressions" },
+      { name: "impressions__delta_abs" },
+      { name: "bid_price" },
+    ],
+    pivotOn: ["timestamp"],
+  };
+
+  it("lists the measures after the pivoted dimensions in the columns", () => {
+    expect(extractRowsAndColumns(request)).toEqual({
+      rows: ["publisher"],
+      columns: ["timestamp_rill_TIME_GRAIN_DAY", "impressions", "bid_price"],
+    });
+  });
+
+  it("lists the measures after the row dimensions when they are on rows", () => {
+    expect(
+      extractRowsAndColumns({ ...request, pivotMeasuresOnRows: true }),
+    ).toEqual({
+      rows: ["publisher", "impressions", "bid_price"],
+      columns: ["timestamp_rill_TIME_GRAIN_DAY"],
+    });
+  });
+});
 
 describe("getDashboardNameFromReport", () => {
   it("returns the canvas annotation for canvas reports", () => {
@@ -127,6 +159,16 @@ describe("getExistingReportInitialFormValues", () => {
     expect(values.pdfIncludeFilters).toBe(true);
     expect(values.pdfAllTabs).toBe(true);
   });
+
+  it("keeps the notification template and message", () => {
+    const values = getExistingReportInitialFormValues(
+      { notifyTemplate: "acme", notifyMessage: "Numbers are final." },
+      "user@example.com",
+      {},
+    );
+    expect(values.notificationTemplate).toBe("acme");
+    expect(values.notificationMessage).toBe("Numbers are final.");
+  });
 });
 
 describe("embed owner email", () => {
@@ -208,7 +250,7 @@ describe("getFilterParamsFromAggregationRequest", () => {
     });
 
     expect(params.get("tr")).toEqual(
-      "2026-03-01T00:00:00.000Z to 2026-03-02T00:00:00.000Z",
+      "2026-03-01T00:00:00.000Z,2026-03-02T00:00:00.000Z",
     );
   });
 

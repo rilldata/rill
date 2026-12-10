@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -19,6 +21,14 @@ const (
 	gitRetryN    = 3
 	gitRetryWait = 2 * time.Second
 )
+
+// checkoutConfig hardens checkouts of untrusted repos:
+// core.symlinks=false checks out symlinks as plain files, so they can't point at the host or .git;
+// core.hooksPath=/dev/null disables hooks.
+var checkoutConfig = []string{"core.symlinks=false", "core.hooksPath=/dev/null"}
+
+// checkoutMigratedKey marks a checkout that ensureCheckoutConfig has fully migrated.
+const checkoutMigratedKey = "rill.checkoutmigrated"
 
 // gitRepo represents a remote Git repository.
 // It is unsafe for concurrent reads and writes.
@@ -70,7 +80,7 @@ func (r *gitRepo) pullInner(ctx context.Context, userTriggered, force bool) erro
 		}
 		// for non editable make the clone faster by only cloning the primary branch with no history
 		// for editable deployments, we need the full history and all branches to support editing and merging
-		err := gitutil.Clone(ctx, r.repoDir, r.remoteURL, r.primaryBranch, !r.editableDepl, !r.editableDepl)
+		err := gitutil.Clone(ctx, r.repoDir, r.remoteURL, r.primaryBranch, !r.editableDepl, !r.editableDepl, checkoutConfig...)
 		if err != nil {
 			return err
 		}
@@ -400,6 +410,81 @@ func resetToRemoteTrackingBranch(repoDir, branch string) error {
 		if strings.Contains(err.Error(), "unknown revision") {
 			return gitutil.ErrRefNotFound
 		}
+		return err
+	}
+	return nil
+}
+
+// ensureCheckoutConfig applies checkoutConfig to an existing checkout and replaces its symlinks, including untracked ones, with plain files.
+// It writes checkoutConfig first, so an interrupted migration doesn't show replaced links as changes,
+// and checkoutMigratedKey last, so the next call resumes it.
+func ensureCheckoutConfig(ctx context.Context, repoDir string) error {
+	migrated, err := gitutil.Run(ctx, repoDir, "config", "--local", "--get", checkoutMigratedKey)
+	if err == nil && migrated == "true" {
+		return nil
+	}
+
+	for _, kv := range checkoutConfig {
+		k, v, _ := strings.Cut(kv, "=")
+		err := setGitConfig(repoDir, k, v)
+		if err != nil {
+			return err
+		}
+	}
+
+	root, err := os.OpenRoot(repoDir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	err = fs.WalkDir(root.FS(), ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() && d.Name() == ".git" {
+			return fs.SkipDir
+		}
+		if d.Type()&fs.ModeSymlink == 0 {
+			return nil
+		}
+		err = replaceSymlink(root, filepath.FromSlash(p))
+		if err != nil {
+			return fmt.Errorf("failed to replace symlink %q: %w", p, err)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
+	return setGitConfig(repoDir, checkoutMigratedKey, "true")
+}
+
+// replaceSymlink replaces the symlink at name with a plain file containing its target, as core.symlinks=false does.
+// It renames the file over the link atomically. It's a no-op if name isn't a symlink.
+func replaceSymlink(root *os.Root, name string) error {
+	info, err := root.Lstat(name)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	if info.Mode()&os.ModeSymlink == 0 {
+		return nil
+	}
+	target, err := root.Readlink(name)
+	if err != nil {
+		return err
+	}
+	tmp := filepath.Join(".git", "rill-symlink.tmp")
+	err = root.WriteFile(tmp, []byte(target), 0o666)
+	if err != nil {
+		return err
+	}
+	err = root.Rename(tmp, name)
+	if err != nil {
+		_ = root.Remove(tmp)
 		return err
 	}
 	return nil

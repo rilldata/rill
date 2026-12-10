@@ -19,5 +19,10 @@ declare module "tanstack-table-8-svelte-5" {
     measureName?: string;
     /** True for the row-totals column leaves, which are excluded from formatting */
     isRowTotal?: boolean;
+    /**
+     * Set on the leaf columns of a pivot with measures on rows: the comparison
+     * suffix of the slot ("" for the value), whose measure is the row's.
+     */
+    rowMeasureSuffix?: string;
   }
 }

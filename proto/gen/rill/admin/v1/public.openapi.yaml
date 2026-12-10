@@ -158,6 +158,12 @@ components:
                     type: string
                 metricsViewName:
                     type: string
+                notificationMessage:
+                    description: Message from the person who set up the alert, shown in its notifications (at most 1,000 characters).
+                    type: string
+                notificationTemplate:
+                    description: Name of the notification template for the alert's emails; empty uses the project's default for alerts.
+                    type: string
                 notifyRowsLimit:
                     description: Maximum number of rows that matched the alert criteria to include in notifications. If 0, the runtime's default limit is used.
                     format: int64
@@ -504,6 +510,11 @@ components:
                     $ref: '#/components/schemas/v1ToolResult'
             title: Content block within a message
             type: object
+        v1CreateAlertForUserResponse:
+            properties:
+                name:
+                    type: string
+            type: object
         v1CreateAlertResponse:
             properties:
                 name:
@@ -595,6 +606,11 @@ components:
             type: object
         v1CreateProjectWhitelistedDomainResponse:
             type: object
+        v1CreateReportForUserResponse:
+            properties:
+                name:
+                    type: string
+            type: object
         v1CreateReportResponse:
             properties:
                 name:
@@ -611,6 +627,8 @@ components:
                     $ref: '#/components/schemas/v1Usergroup'
             type: object
         v1CreateWhitelistedDomainResponse:
+            type: object
+        v1DeleteAlertForUserResponse:
             type: object
         v1DeleteAlertResponse:
             type: object
@@ -639,12 +657,16 @@ components:
                 id:
                     type: string
             type: object
+        v1DeleteReportForUserResponse:
+            type: object
         v1DeleteReportResponse:
             type: object
         v1DeleteServiceResponse:
             properties:
                 service:
                     $ref: '#/components/schemas/v1Service'
+            type: object
+        v1DeleteSlackIntegrationResponse:
             type: object
         v1DeleteUserResponse:
             type: object
@@ -1111,6 +1133,19 @@ components:
                 service:
                     $ref: '#/components/schemas/v1OrganizationMemberService'
             type: object
+        v1GetSlackIntegrationResponse:
+            properties:
+                available:
+                    description: Whether the Rill app for Slack is configured on this Rill Cloud. If false, it can't be installed.
+                    type: boolean
+                installUrl:
+                    description: |-
+                        URL that installs the Rill app into a Slack workspace for the organization.
+                        It must be opened in the browser of an org admin, since it relies on the admin's session.
+                    type: string
+                installation:
+                    $ref: '#/components/schemas/v1SlackInstallation'
+            type: object
         v1GetUserResponse:
             properties:
                 user:
@@ -1517,6 +1552,11 @@ components:
                     type: string
                 description:
                     type: string
+                disableProjectDomainAccess:
+                    description: |-
+                        When true, project admins can't add new email domain access rules to the org's projects (see CreateProjectWhitelistedDomain).
+                        Rules a project already has keep adding users.
+                    type: boolean
                 displayName:
                     type: string
                 faviconUrl:
@@ -1732,6 +1772,11 @@ components:
                     type: boolean
                 subpath:
                     type: string
+                tags:
+                    description: User-defined tags for organizing projects, such as "prod" or "sandbox". Sorted and lowercase.
+                    items:
+                        type: string
+                    type: array
                 updatedOn:
                     format: date-time
                     type: string
@@ -2035,6 +2080,12 @@ components:
                         Per-metrics-view filters of the canvas at scheduling time (canvas PDF reports only).
                         Baked into the report's security rules so magic-token recipients cannot query unfiltered data.
                     type: object
+                notificationMessage:
+                    description: Message from the person who scheduled the report, shown in its notifications (at most 1,000 characters).
+                    type: string
+                notificationTemplate:
+                    description: Name of the notification template for the report's emails; empty uses the project's default for reports.
+                    type: string
                 queryArgsJson:
                     title: use resolver/resolver_properties instead
                     type: string
@@ -2180,6 +2231,45 @@ components:
                     type: boolean
             type: object
         v1SetSuperuserResponse:
+            type: object
+        v1SlackInstallation:
+            description: SlackInstallation is the Rill app for Slack installed in a Slack workspace for an organization.
+            properties:
+                connectedUsers:
+                    description: Number of Slack users who connected their Rill account.
+                    format: int64
+                    type: integer
+                createdOn:
+                    format: date-time
+                    type: string
+                enabled:
+                    description: Whether the app answers in the workspace. A paused app only replies that it is paused.
+                    type: boolean
+                installedByUserEmail:
+                    description: Email of the Rill user who installed the app, if they still exist.
+                    type: string
+                missingScopes:
+                    description: Permissions the app needs but the workspace didn't grant. If not empty, an org admin should reinstall the app.
+                    items:
+                        type: string
+                    type: array
+                scopes:
+                    description: Permissions (OAuth scopes) the workspace granted the app.
+                    items:
+                        type: string
+                    type: array
+                teamId:
+                    description: Slack's ID of the workspace.
+                    type: string
+                teamName:
+                    description: Name of the workspace.
+                    type: string
+                teamUrl:
+                    description: URL of the workspace, e.g. "https://example.slack.com/".
+                    type: string
+                updatedOn:
+                    format: date-time
+                    type: string
             type: object
         v1StartDeploymentResponse:
             properties:
@@ -2563,6 +2653,11 @@ components:
                 service:
                     $ref: '#/components/schemas/v1Service'
             type: object
+        v1UpdateSlackIntegrationResponse:
+            properties:
+                installation:
+                    $ref: '#/components/schemas/v1SlackInstallation'
+            type: object
         v1UpdateUserPreferencesRequest:
             properties:
                 preferences:
@@ -2851,6 +2946,8 @@ paths:
                                     type: string
                                 description:
                                     type: string
+                                disableProjectDomainAccess:
+                                    type: boolean
                                 displayName:
                                     type: string
                                 faviconAssetId:
@@ -3063,6 +3160,13 @@ paths:
                   required: true
                   schema:
                     type: string
+                - description: If set, only projects that have at least one of these tags are returned.
+                  in: query
+                  name: tags
+                  schema:
+                    items:
+                        type: string
+                    type: array
                 - in: query
                   name: pageSize
                   schema:
@@ -3137,6 +3241,13 @@ paths:
                                     type: boolean
                                 subpath:
                                     type: string
+                                tags:
+                                    description: |-
+                                        Tags for organizing the project, such as "prod" or "sandbox".
+                                        Tags are normalized to lowercase; a project can have up to 10 tags of up to 40 letters, digits, hyphens and underscores.
+                                    items:
+                                        type: string
+                                    type: array
                             type: object
                 required: true
                 x-originalParamName: body
@@ -3249,6 +3360,11 @@ paths:
                     application/json:
                         schema:
                             properties:
+                                addTags:
+                                    description: Tags to add to the project. Tags the project already has are kept.
+                                    items:
+                                        type: string
+                                    type: array
                                 archiveAssetId:
                                     type: string
                                 description:
@@ -3285,6 +3401,13 @@ paths:
                                     type: string
                                 public:
                                     type: boolean
+                                removeTags:
+                                    description: |-
+                                        Tags to remove from the project. Tags the project doesn't have are ignored.
+                                        A tag can't be in both add_tags and remove_tags.
+                                    items:
+                                        type: string
+                                    type: array
                                 subpath:
                                     type: string
                                 superuserForceAccess:
@@ -3828,6 +3951,7 @@ paths:
     /v1/orgs/{org}/services/{name}: {}
     /v1/orgs/{org}/services/{name}/role: {}
     /v1/orgs/{org}/services/{serviceName}/tokens: {}
+    /v1/orgs/{org}/slack: {}
     /v1/orgs/{org}/usergroups:
         get:
             operationId: AdminService_ListOrganizationMemberUsergroups
@@ -4134,10 +4258,14 @@ paths:
     /v1/projects-for-fingerprint: {}
     /v1/projects/-/redeploy: {}
     /v1/projects/{id}: {}
+    /v1/projects/{projectId}/alerts/{name}/for-user: {}
+    /v1/projects/{projectId}/alerts/for-user: {}
     /v1/projects/{projectId}/alerts/meta: {}
     /v1/projects/{projectId}/repo/meta: {}
     /v1/projects/{projectId}/repo/virtual: {}
     /v1/projects/{projectId}/repo/virtual/file: {}
+    /v1/projects/{projectId}/reports/{name}/for-user: {}
+    /v1/projects/{projectId}/reports/for-user: {}
     /v1/projects/{projectId}/reports/meta: {}
     /v1/roles: {}
     /v1/services/tokens/{tokenId}: {}

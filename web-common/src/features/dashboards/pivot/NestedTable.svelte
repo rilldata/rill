@@ -45,7 +45,11 @@
     isInSelectedColRange,
     type HoveredColRange,
   } from "./pivot-selection-indices";
-  import type { CellFormatter } from "./pivot-conditional-formatting";
+  import {
+    type CellFormatter,
+    getFormattedMeasureForCell,
+  } from "./pivot-conditional-formatting";
+  import { getRowMeasure } from "./pivot-row-levels";
   import { isShowMoreRow } from "./pivot-utils";
   import PivotHeaderLabel from "./PivotHeaderLabel.svelte";
   import {
@@ -62,7 +66,13 @@
   export let assembled: boolean;
   export let rowDimensions: DimensionColumnProps;
   export let dataRows: PivotDataRow[];
+  // The columns laid out as measure columns: the measures, or the value slots
+  // every measure row shares when measures are on rows.
   export let measures: MeasureColumnProps;
+  // Every measure's props, which format the tooltips of the value slots with
+  // the measure of the row.
+  export let measureProps: MeasureColumnProps = measures;
+  export let measuresOnRows = false;
   export let cellFormatters: Map<string, CellFormatter> = new Map();
   // The grand-totals row is not part of `rows`; it is a standalone tanstack row
   // pinned to the top of the body or rendered in a sticky <tfoot>.
@@ -80,6 +90,8 @@
   export let fillWidth = false;
   export let containerWidth = 0;
   export let headerHeight = 30;
+  // Multiplier of the table's font size; the column width estimates grow with it.
+  export let textScale = 1;
   // Per-column presentation overrides keyed by measure name, or by the first
   // row dimension name for the merged row-header column.
   export let columnStyles: PivotColumnStyles = {};
@@ -172,6 +184,7 @@
       rowDimensionName,
       timeDimension,
       dataRows,
+      textScale,
     );
     rowHeaderEstimate = estimatedWidth;
     const configured = columnStyles[firstRowDimensionName]?.width;
@@ -194,6 +207,7 @@
     const maxColumnDimensionHeader = getMaxColumnDimensionHeader(
       hasColumnDimension,
       headerGroups,
+      collapsedLeaf,
     );
 
     measures.forEach(({ name, label, formatter }) => {
@@ -205,6 +219,7 @@
           totalsRow?.original,
           dataRows,
           hasColumnDimension ? maxColumnDimensionHeader : undefined,
+          textScale,
         );
         measureEstimates.set(name, estimatedWidth);
         const configured = columnStyles[name]?.width;
@@ -289,6 +304,17 @@
     ...draggedIds,
   ]);
 
+  // The estimates, and any width dragged since, were made for the previous
+  // text scale. Dropping them makes the seeding above estimate again.
+  let estimateScale = textScale;
+  $: if (estimateScale !== textScale) {
+    estimateScale = textScale;
+    measureEstimates.clear();
+    draggedIds = new Set();
+    measureLengths.set(new Map());
+    rowDimensionLengths.set(new Map());
+  }
+
   $: rowHeaderWrap =
     hasRowDimension &&
     !!firstRowDimensionName &&
@@ -332,15 +358,37 @@
     isTotalsRow: boolean,
   ): { background: string; color: string } | null {
     if (isTotalsRow) return null;
-    const meta = cell.column.columnDef.meta;
-    if (!meta?.conditionalFormat || meta.isRowTotal || !meta.measureName) {
-      return null;
-    }
-    const formatter = cellFormatters.get(meta.measureName);
+    const measureName = getFormattedMeasureForCell(
+      cell.column.columnDef.meta,
+      cell.row.original,
+    );
+    if (!measureName) return null;
+    const formatter = cellFormatters.get(measureName);
     if (!formatter) return null;
     const value = cell.getValue();
     if (typeof value !== "number" || !Number.isFinite(value)) return null;
     return formatter(value);
+  }
+
+  // The tooltip of a value slot formats with the measure of the row; every
+  // other column carries its own tooltip formatter.
+  $: tooltipFormattersByMeasure = new Map(
+    measureProps.map((measure) => [measure.name, measure.tooltipFormatter]),
+  );
+  function tooltipValueFor(cell: Cell<PivotDataRow, unknown>) {
+    const meta = cell.column.columnDef.meta;
+    const value = cell.getValue();
+    if (meta?.rowMeasureSuffix !== undefined) {
+      const measure = getRowMeasure(cell.row.original);
+      const formatter =
+        measure === undefined
+          ? undefined
+          : tooltipFormattersByMeasure.get(
+              `${measure}${meta.rowMeasureSuffix}`,
+            );
+      return formatter ? formatter(value) : value;
+    }
+    return meta?.tooltipFormatter ? meta.tooltipFormatter(value) : value;
   }
 
   $: subHeaders = [
@@ -351,14 +399,23 @@
     },
   ];
 
+  // With measures on rows and a single value slot, the slot is folded into the
+  // innermost column-dimension header (see pivot-column-definition.ts), so the
+  // leaf headers are the column groups themselves.
+  $: collapsedLeaf =
+    measuresOnRows && hasColumnDimension && measures.length === 1;
+
   let measureGroups: {
     subHeaders: { column: { columnDef: { name: string } } }[];
   }[];
   // @ts-expect-error - I have manually added the name property in pivot-column-definition.ts
-  $: measureGroups =
-    headerGroups[headerGroups.length - 2]?.headers?.slice(
-      hasRowDimension ? 1 : 0,
-    ) ?? subHeaders;
+  $: measureGroups = collapsedLeaf
+    ? (headerGroups[headerGroups.length - 1]?.headers ?? [])
+        .slice(hasRowDimension ? 1 : 0)
+        .map((header) => ({ subHeaders: [header] }))
+    : (headerGroups[headerGroups.length - 2]?.headers?.slice(
+        hasRowDimension ? 1 : 0,
+      ) ?? subHeaders);
 
   $: measureGroupsLength = measureGroups.length;
   $: visibleMeasureColumns = measureGroups.flatMap(({ subHeaders }) =>
@@ -503,12 +560,15 @@
   function getMaxColumnDimensionHeader(
     hasColumnDimension: boolean,
     headerGroups: HeaderGroup<PivotDataRow>[],
+    collapsedLeaf: boolean,
   ): string {
     if (!hasColumnDimension || headerGroups.length === 0) return "";
 
-    // Get the second-to-last header group which contains column dimension values
-    const colDimensionHeaderGroup =
-      headerGroups.length >= 2
+    // Get the header group which contains column dimension values: the last
+    // one when the leaf is folded into it, else the second-to-last one
+    const colDimensionHeaderGroup = collapsedLeaf
+      ? headerGroups[headerGroups.length - 1]
+      : headerGroups.length >= 2
         ? headerGroups[headerGroups.length - 2]
         : undefined;
     if (!colDimensionHeaderGroup?.headers) return "";
@@ -858,9 +918,7 @@
         canShowDataViewer,
         enableClickToFilter,
       })}
-      {@const tooltipValue = cell.column.columnDef.meta?.tooltipFormatter
-        ? cell.column.columnDef.meta.tooltipFormatter(cell.getValue())
-        : cell.getValue()}
+      {@const tooltipValue = tooltipValueFor(cell)}
       {@const cellFmt = getCellFormatting(cell, isTotalsRow)}
       {@const isRowHeaderCell = hasRowDimension && i === 0}
       {@const wrapCell = isRowHeaderCell && rowHeaderWrap}
@@ -955,7 +1013,7 @@
   }
 
   th {
-    @apply p-0 m-0 text-xs;
+    @apply p-0 m-0;
     @apply relative;
   }
 
@@ -968,9 +1026,12 @@
     @apply border-r-0;
   }
 
+  /* Tailwind's `text-xs`, multiplied by the table's text scale (see PivotTable). */
   th,
   td {
-    @apply whitespace-nowrap text-xs;
+    @apply whitespace-nowrap;
+    font-size: calc(0.75rem * var(--text-scale, 1));
+    line-height: calc(1rem * var(--text-scale, 1));
   }
 
   td {
@@ -1001,7 +1062,7 @@
     -webkit-box-orient: vertical;
     -webkit-line-clamp: var(--wrap-lines, 2);
     overflow-wrap: anywhere;
-    line-height: 1rem;
+    line-height: calc(1rem * var(--text-scale, 1));
   }
 
   /* Conditional formatting (heatmap / data bar). Placed before the

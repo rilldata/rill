@@ -1,14 +1,21 @@
 import { SHOW_MORE_BUTTON } from "@rilldata/web-common/features/dashboards/pivot/pivot-constants";
+import { type Readable, writable } from "svelte/store";
 import type { ColumnDef } from "tanstack-table-8-svelte-5";
 import {
   getFiltersForCell,
   getPivotConfigKey,
 } from "@rilldata/web-common/features/dashboards/pivot/pivot-utils";
 import { mergeFilters } from "./pivot-merge-filters";
+import {
+  hasMeasuresOnRows,
+  hasOnlyMeasureRows,
+  toMeasureRows,
+} from "./pivot-row-levels";
 import { reduceTableCellDataIntoRows } from "./pivot-table-transformations";
 import type {
   PivotColumnTruncation,
   PivotDataRow,
+  PivotDataState,
   PivotDataStoreConfig,
   PivotFilter,
 } from "./types";
@@ -16,12 +23,47 @@ import type {
 export interface PivotDataCache {
   // Column truncation of the last assembled table, keyed by its config key.
   columnTruncationMap: Record<string, PivotColumnTruncation | undefined>;
-  expandedTableMap: Record<string, PivotDataRow[]>;
+  // The last table with its expanded rows filled in,
+  // for the config and row page it was built for.
+  expandedTable:
+    | { configKey: string; rowPage: number; data: PivotDataRow[] }
+    | undefined;
   lastPivotColumnDef: ColumnDef<PivotDataRow>[];
   lastPivotData: PivotDataRow[];
+  // The config lastPivotData was built for
+  lastPivotConfig: PivotDataStoreConfig | undefined;
   lastProcessedConfigKey: string;
   lastProcessedRowPage: number;
   lastTotalColumns: number;
+  // The expanded rows the table has shown for the current config. When set,
+  // only these rows' children are queried; otherwise every expanded row's are.
+  shownRows: ShownRowsStore | undefined;
+}
+
+/**
+ * The keys of the expanded rows the table has shown. It notifies only when a
+ * row is shown for the first time, so scrolling over shown rows queries nothing.
+ */
+export interface ShownRowsStore extends Readable<Set<string>> {
+  add(keys: string[]): void;
+  // Forgets every row without notifying.
+  clear(): void;
+}
+
+function createShownRowsStore(): ShownRowsStore {
+  const keys = new Set<string>();
+  const { subscribe, set } = writable(keys);
+  return {
+    subscribe,
+    add(newKeys) {
+      const before = keys.size;
+      newKeys.forEach((key) => keys.add(key));
+      if (keys.size > before) set(keys);
+    },
+    clear() {
+      keys.clear();
+    },
+  };
 }
 
 export interface BasePivotDataResult {
@@ -36,15 +78,19 @@ export interface FinalPivotStateDetails {
   reachedEndForRowData: boolean;
 }
 
-export function createPivotDataCache(): PivotDataCache {
+export function createPivotDataCache(
+  queryShownRowsOnly = false,
+): PivotDataCache {
   return {
     columnTruncationMap: {},
-    expandedTableMap: {},
+    expandedTable: undefined,
     lastPivotColumnDef: [],
     lastPivotData: [],
+    lastPivotConfig: undefined,
     lastProcessedConfigKey: "",
     lastProcessedRowPage: 0,
     lastTotalColumns: 0,
+    shownRows: queryShownRowsOnly ? createShownRowsStore() : undefined,
   };
 }
 
@@ -55,6 +101,9 @@ export function syncPivotCacheToConfig(
   if (configKey === cache.lastProcessedConfigKey) return;
   cache.lastProcessedRowPage = 0;
   cache.lastProcessedConfigKey = configKey;
+  // A new config starts with no rows shown. The table reports the rows in
+  // view again once it renders the new data, which notifies the store.
+  cache.shownRows?.clear();
 }
 
 export function getPivotSkeletonForPage(
@@ -92,16 +141,24 @@ export function assembleBasePivotData(args: {
     rowDimensionValues,
   } = args;
 
-  if (configKey in cache.expandedTableMap) {
+  const expandedTable = getCachedExpandedTable(
+    cache,
+    configKey,
+    config.pivot.rowPage,
+  );
+  if (expandedTable) {
     return {
       isCellDataEmpty: cellData.length === 0,
-      pivotData: cache.expandedTableMap[configKey],
+      pivotData: expandedTable,
       pivotSkeleton,
     };
   }
 
   let tableDataWithCells: PivotDataRow[];
-  if (config.isFlat) {
+  if (hasOnlyMeasureRows(config)) {
+    // The measure rows carry their cells already (see getMeasureRows)
+    tableDataWithCells = pivotSkeleton;
+  } else if (config.isFlat) {
     tableDataWithCells = assembleFlatPivotRows(config, cache, cellData);
   } else {
     tableDataWithCells = reduceTableCellDataIntoRows(
@@ -134,14 +191,31 @@ function assembleFlatPivotRows(
   return cellData;
 }
 
+/**
+ * The cached expanded table, if it was built for this config and row page.
+ * The row page matters as well as the config:
+ * the next page adds top-level rows that a table cached for an earlier page lacks.
+ */
+export function getCachedExpandedTable(
+  cache: PivotDataCache,
+  configKey: string,
+  rowPage: number,
+) {
+  const table = cache.expandedTable;
+  return table?.configKey === configKey && table.rowPage === rowPage
+    ? table.data
+    : undefined;
+}
+
 export function cacheExpandedPivotData(
   cache: PivotDataCache,
   config: PivotDataStoreConfig,
   tableDataExpanded: PivotDataRow[],
 ) {
-  const key = getPivotConfigKey(config);
-  cache.expandedTableMap = {
-    [key]: tableDataExpanded,
+  cache.expandedTable = {
+    configKey: getPivotConfigKey(config),
+    rowPage: config.pivot.rowPage,
+    data: tableDataExpanded,
   };
 }
 
@@ -254,6 +328,8 @@ function getReachedEndForRowData(
 ) {
   const rowPage = config.pivot.rowPage;
   if (config.isFlat) return isCellDataEmpty && rowPage > 1;
+  // The measure rows are the whole table
+  if (hasOnlyMeasureRows(config)) return true;
 
   const rowLimit = config.pivot.rowLimit;
   if (rowLimit !== undefined) {
@@ -267,6 +343,7 @@ export function updatePivotDataCache(
   args: {
     columnDef: ColumnDef<PivotDataRow>[];
     columnTruncation: PivotColumnTruncation | undefined;
+    config: PivotDataStoreConfig;
     configKey: string;
     data: PivotDataRow[];
     rowPage: number;
@@ -274,8 +351,40 @@ export function updatePivotDataCache(
   },
 ) {
   cache.lastPivotData = args.data;
+  cache.lastPivotConfig = args.config;
   cache.lastProcessedRowPage = args.rowPage;
   cache.lastPivotColumnDef = args.columnDef;
   cache.columnTruncationMap = { [args.configKey]: args.columnTruncation };
   cache.lastTotalColumns = args.totalColumns;
+}
+
+/**
+ * The rows a pivot with measures on rows shows, from the classic rows the
+ * stages build (see toMeasureRows). While a new table loads, the stages pass
+ * on the last table's rows, with its column definitions or the new table's.
+ * Those rows hold the cells of its own measures, in its order and under its
+ * row dimensions, so they are converted with its config. They get measure rows
+ * only when the column definitions they are shown with read them, so the last
+ * table stays as it was in either direction of a switch between layouts.
+ */
+export function toShownMeasureRows(
+  cache: Pick<
+    PivotDataCache,
+    "lastPivotColumnDef" | "lastPivotData" | "lastPivotConfig"
+  >,
+  config: PivotDataStoreConfig,
+  { data, columnDef }: Pick<PivotDataState, "data" | "columnDef">,
+): PivotDataRow[] {
+  const lastConfig = cache.lastPivotConfig ?? config;
+  const rowsConfig = data === cache.lastPivotData ? lastConfig : config;
+  const columnsConfig =
+    columnDef === cache.lastPivotColumnDef ? lastConfig : config;
+  // The stages build the measure rows of a table with no row dimension, and a
+  // table with the measures on columns has none
+  const addsMeasureRows = (tableConfig: PivotDataStoreConfig) =>
+    hasMeasuresOnRows(tableConfig) && !hasOnlyMeasureRows(tableConfig);
+  if (!addsMeasureRows(rowsConfig) || !addsMeasureRows(columnsConfig)) {
+    return data;
+  }
+  return toMeasureRows(rowsConfig, data);
 }

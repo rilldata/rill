@@ -153,6 +153,10 @@ If set, it's replaced by the `user_email` of the embed's iframe, if the iframe w
   slackUsers?: string[];
   slackChannels?: string[];
   slackWebhooks?: string[];
+  /** Name of the notification template for the alert's emails; empty uses the project's default for alerts. */
+  notificationTemplate?: string;
+  /** Message from the person who set up the alert, shown in its notifications (at most 1,000 characters). */
+  notificationMessage?: string;
   /** Annotation for the subpath of <UI host>/org/project to open for the report. */
   webOpenPath?: string;
   /** Annotation for the base64-encoded UI state to open for the report. */
@@ -370,6 +374,10 @@ export interface V1ContentBlock {
   reasoning?: V1Reasoning;
 }
 
+export interface V1CreateAlertForUserResponse {
+  name?: string;
+}
+
 export interface V1CreateAlertResponse {
   name?: string;
 }
@@ -436,6 +444,10 @@ export interface V1CreateProjectWhitelistedDomainResponse {
   [key: string]: unknown;
 }
 
+export interface V1CreateReportForUserResponse {
+  name?: string;
+}
+
 export interface V1CreateReportResponse {
   name?: string;
 }
@@ -449,6 +461,10 @@ export interface V1CreateUsergroupResponse {
 }
 
 export interface V1CreateWhitelistedDomainResponse {
+  [key: string]: unknown;
+}
+
+export interface V1DeleteAlertForUserResponse {
   [key: string]: unknown;
 }
 
@@ -482,12 +498,20 @@ export interface V1DeleteProjectResponse {
   id?: string;
 }
 
+export interface V1DeleteReportForUserResponse {
+  [key: string]: unknown;
+}
+
 export interface V1DeleteReportResponse {
   [key: string]: unknown;
 }
 
 export interface V1DeleteServiceResponse {
   service?: V1Service;
+}
+
+export interface V1DeleteSlackIntegrationResponse {
+  [key: string]: unknown;
 }
 
 export interface V1DeleteUserResponse {
@@ -856,6 +880,15 @@ export interface V1GetServiceResponse {
   projectMemberships?: V1ProjectMemberService[];
 }
 
+export interface V1GetSlackIntegrationResponse {
+  /** Whether the Rill app for Slack is configured on this Rill Cloud. If false, it can't be installed. */
+  available?: boolean;
+  /** URL that installs the Rill app into a Slack workspace for the organization.
+It must be opened in the browser of an org admin, since it relies on the admin's session. */
+  installUrl?: string;
+  installation?: V1SlackInstallation;
+}
+
 export interface V1GetUserResponse {
   user?: V1User;
 }
@@ -1106,6 +1139,9 @@ export interface V1Organization {
   thumbnailUrl?: string;
   customDomain?: string;
   defaultProjectRoleId?: string;
+  /** When true, project admins can't add new email domain access rules to the org's projects (see CreateProjectWhitelistedDomain).
+Rules a project already has keep adding users. */
+  disableProjectDomainAccess?: boolean;
   defaultProvisioner?: string;
   quotas?: V1OrganizationQuotas;
   billingCustomerId?: string;
@@ -1200,6 +1236,8 @@ export interface V1Project {
   orgId?: string;
   orgName?: string;
   description?: string;
+  /** User-defined tags for organizing projects, such as "prod" or "sandbox". Sorted and lowercase. */
+  tags?: string[];
   public?: boolean;
   createdByUserId?: string;
   directoryName?: string;
@@ -1450,6 +1488,10 @@ If set, it's replaced by the `user_email` of the embed's iframe, if the iframe w
   slackUsers?: string[];
   slackChannels?: string[];
   slackWebhooks?: string[];
+  /** Name of the notification template for the report's emails; empty uses the project's default for reports. */
+  notificationTemplate?: string;
+  /** Message from the person who scheduled the report, shown in its notifications (at most 1,000 characters). */
+  notificationMessage?: string;
   /** Annotation for the subpath of <UI host>/org/project to open for the report. */
   webOpenPath?: string;
   /** Annotation for the base64-encoded UI state to open for the report. */
@@ -1561,6 +1603,30 @@ export interface V1SetSuperuserRequest {
 
 export interface V1SetSuperuserResponse {
   [key: string]: unknown;
+}
+
+/**
+ * SlackInstallation is the Rill app for Slack installed in a Slack workspace for an organization.
+ */
+export interface V1SlackInstallation {
+  /** Slack's ID of the workspace. */
+  teamId?: string;
+  /** Name of the workspace. */
+  teamName?: string;
+  /** URL of the workspace, e.g. "https://example.slack.com/". */
+  teamUrl?: string;
+  /** Email of the Rill user who installed the app, if they still exist. */
+  installedByUserEmail?: string;
+  /** Permissions (OAuth scopes) the workspace granted the app. */
+  scopes?: string[];
+  /** Permissions the app needs but the workspace didn't grant. If not empty, an org admin should reinstall the app. */
+  missingScopes?: string[];
+  /** Whether the app answers in the workspace. A paused app only replies that it is paused. */
+  enabled?: boolean;
+  /** Number of Slack users who connected their Rill account. */
+  connectedUsers?: number;
+  createdOn?: string;
+  updatedOn?: string;
 }
 
 export interface V1StartDeploymentResponse {
@@ -1841,6 +1907,10 @@ export interface V1UpdateServiceResponse {
   service?: V1Service;
 }
 
+export interface V1UpdateSlackIntegrationResponse {
+  installation?: V1SlackInstallation;
+}
+
 export interface V1UpdateUserPreferencesRequest {
   preferences?: V1UserPreferences;
 }
@@ -2035,6 +2105,7 @@ export type AdminServiceUpdateOrganizationBody = {
   thumbnailAssetId?: string;
   defaultProjectRole?: string;
   billingEmail?: string;
+  disableProjectDomainAccess?: boolean;
 };
 
 export type AdminServiceGetBillingCreditBalanceParams = {
@@ -2140,6 +2211,10 @@ export type AdminServiceUpdateOrganizationMemberUserAttributesBody = {
 };
 
 export type AdminServiceListProjectsForOrganizationParams = {
+  /**
+   * If set, only projects that have at least one of these tags are returned.
+   */
+  tags?: string[];
   pageSize?: number;
   pageToken?: string;
 };
@@ -2147,6 +2222,9 @@ export type AdminServiceListProjectsForOrganizationParams = {
 export type AdminServiceCreateProjectBody = {
   project?: string;
   description?: string;
+  /** Tags for organizing the project, such as "prod" or "sandbox".
+Tags are normalized to lowercase; a project can have up to 10 tags of up to 40 letters, digits, hyphens and underscores. */
+  tags?: string[];
   public?: boolean;
   /** directory_name should be the most recently observed local directory name for the project.
 See ListProjectsForFingerprint for more context. */
@@ -2193,6 +2271,11 @@ export type AdminServiceGetProjectParams = {
 
 export type AdminServiceUpdateProjectBody = {
   description?: string;
+  /** Tags to add to the project. Tags the project already has are kept. */
+  addTags?: string[];
+  /** Tags to remove from the project. Tags the project doesn't have are ignored.
+A tag can't be in both add_tags and remove_tags. */
+  removeTags?: string[];
   public?: boolean;
   directoryName?: string;
   primaryBranch?: string;
@@ -2321,6 +2404,11 @@ Cannot be combined with `resource`, and requires the `external_user_id` of the e
 It is only meaningful when `navigation` is true; the bar is always hidden when `navigation` is false.
 In-dashboard navigation, such as the canvas drill-through to an explore dashboard, remains available. */
   hideNavigationBar?: boolean;
+  /** DashboardTags limits the dashboards the embed lists to those with any of these tags, and hides the tag filter.
+It applies to the home page, the dashboard switcher in the navigation bar and the bookmarks list.
+It is only meaningful when `navigation` is true.
+It decides which dashboards the embed lists, not which ones the user can access; use security policies for that. */
+  dashboardTags?: string[];
   /** Blob containing UI state for rendering the initial embed. Not currently supported. */
   state?: string;
   /** DEPRECATED: Additional parameters to set outright in the generated URL query. */
@@ -2493,6 +2581,11 @@ export type AdminServiceUpdateServiceBody = {
   attributes?: AdminServiceUpdateServiceBodyAttributes;
 };
 
+export type AdminServiceUpdateSlackIntegrationBody = {
+  /** Whether the app answers in the workspace. A paused app only replies that it is paused. */
+  enabled?: boolean;
+};
+
 export type AdminServiceListOrganizationMemberUsergroupsParams = {
   /**
    * Optionally filter by role
@@ -2540,6 +2633,19 @@ export type AdminServiceListProjectsForFingerprintParams = {
   gitRemote?: string;
   subPath?: string;
   rillMgdGitRemote?: string;
+};
+
+export type AdminServiceDeleteAlertForUserParams = {
+  /**
+   * User who owns the alert.
+   */
+  userId?: string;
+};
+
+export type AdminServiceCreateAlertForUserBody = {
+  /** User who owns the alert. */
+  userId?: string;
+  options?: V1AlertOptions;
 };
 
 export type AdminServiceGetAlertMetaBodyAnnotations = { [key: string]: string };
@@ -2604,6 +2710,19 @@ It is optional. If the call is made with a deployment access token, it defaults 
    * If set and the caller is a superuser, force access regardless of project permissions.
    */
   superuserForceAccess?: boolean;
+};
+
+export type AdminServiceDeleteReportForUserParams = {
+  /**
+   * User who owns the report.
+   */
+  userId?: string;
+};
+
+export type AdminServiceCreateReportForUserBody = {
+  /** User who owns the report. */
+  userId?: string;
+  options?: V1ReportOptions;
 };
 
 export type AdminServiceGetReportMetaBody = {

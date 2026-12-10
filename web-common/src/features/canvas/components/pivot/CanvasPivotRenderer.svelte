@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { applyControlFilters } from "@rilldata/web-common/features/canvas/controls/apply-filters";
   import ComponentError from "@rilldata/web-common/features/components/ComponentError.svelte";
   import { splitPivotChips } from "@rilldata/web-common/features/dashboards/pivot/pivot-utils";
   import PivotColumnTruncationNotice from "@rilldata/web-common/features/dashboards/pivot/PivotColumnTruncationNotice.svelte";
@@ -43,6 +44,10 @@
   export let component: PivotCanvasComponent;
   export let editable = false;
 
+  // The space left for the table. A short row leaves little of it,
+  // so the loading, empty and error states adapt to its height.
+  let contentRect: DOMRectReadOnly | undefined;
+
   // Column drags and header-click sorts are written back to the YAML only in
   // the editor. Without a file artifact `updateYAML` is a no-op but the spec
   // store would still drift from the file, so both conditions are required.
@@ -61,20 +66,38 @@
   $: columnTruncation = $pivotDataStore?.columnTruncation;
 
   $: hasColumnAndNoMeasure =
-    pivotColumns.dimension.length > 0 && pivotColumns.measure.length === 0;
+    pivotColumns.dimension.length > 0 &&
+    pivotColumns.measure.length === 0 &&
+    splitPivotChips($pivotState.rows).measure.length === 0;
 
   // FilterManager and metrics view for filter application
   $: canvasEntity = component.parent;
   $: filterManager = canvasEntity.expressionFilterManager;
 
-  $: spec = component.specStore;
+  $: spec = component.viewSpecStore;
+  $: textScale = component.textScale;
   $: metricsViewName = $spec?.metrics_view;
   $: selfFilteredDimensions = component.selfFilteredDimensions;
 
+  // The filter bar's filter, with the filter controls in effect for this widget applied, so
+  // a selection made through a control shows like one made through the filter bar.
   $: whereFilterStore = derived(
-    filterManager.exprByMetricsViewStore,
-    (filterMap) => {
-      return metricsViewName ? filterMap[metricsViewName] : undefined;
+    [
+      filterManager.exprByMetricsViewStore,
+      component.controls,
+      canvasEntity._metricsViews,
+    ],
+    ([filterMap, controls, metricsViews]) => {
+      if (!metricsViewName) return undefined;
+      const dimensions =
+        metricsViews[metricsViewName]?.state?.validSpec?.dimensions;
+      // Until the metrics view loads, every control applies, with its values as written.
+      return applyControlFilters(
+        filterMap[metricsViewName],
+        controls,
+        (name) =>
+          dimensions ? dimensions.find((d) => d.name === name) : { name },
+      );
     },
   );
 
@@ -90,7 +113,7 @@
       clickToFilter = createPivotClickToFilter({
         pivotConfig,
         pivotDataStore,
-        filterManager,
+        filterManager: component,
         componentId,
         activeComponent: canvasEntity.activeComponent,
         selfFilteredDimensions,
@@ -146,6 +169,7 @@
 </script>
 
 <div
+  bind:contentRect
   class="size-full overflow-hidden flex flex-col gap-y-1"
   style:max-height="inherit"
   class:p-4={hasHeader}
@@ -155,13 +179,17 @@
     <ComponentError error={schema.error} />
   {:else if pivotDataStore && $pivotDataStore && pivotConfig && $pivotConfig}
     {#if $pivotDataStore?.error?.length}
-      <PivotError errors={$pivotDataStore.error} />
+      <PivotError
+        errors={$pivotDataStore.error}
+        availableHeight={contentRect?.height}
+      />
     {:else if !$pivotDataStore?.data || $pivotDataStore?.data?.length === 0}
       <PivotEmpty
         assembled={$pivotDataStore.assembled}
         isFetching={$pivotDataStore.isFetching}
         {hasColumnAndNoMeasure}
         isEmbedded={EmbedStore.isEmbedded()}
+        availableHeight={contentRect?.height}
       />
     {:else}
       {#if columnTruncation}
@@ -180,6 +208,7 @@
         fillWidth
         enableClickToFilter={clickToFilterEnabled}
         {columnStyles}
+        textScale={$textScale}
         fitToWidth={$spec?.fit_to_width === true}
         wrapText={$spec?.wrap === true}
         wrapHeaders={$spec?.wrap_headers === true}

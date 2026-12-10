@@ -1,5 +1,5 @@
+import { Message } from "@rilldata/web-common/proto/gen/rill/runtime/v1/api_pb";
 import { describe, expect, it } from "vitest";
-import type { V1Message } from "@rilldata/web-common/runtime-client";
 import { transformToBlocks } from "../core/messages/block-transform";
 import {
   isMcpToolName,
@@ -42,7 +42,7 @@ describe("mcp-servers helpers", () => {
 });
 
 describe("block transform for external tools", () => {
-  const call: V1Message = {
+  const call = new Message({
     id: "call-1",
     parentId: "root",
     role: "assistant",
@@ -50,10 +50,10 @@ describe("block transform for external tools", () => {
     tool: "mcp__linear__search_issues",
     contentType: "json",
     contentData: JSON.stringify({ query: "bugs" }),
-  };
+  });
 
   it("renders an authorization required result as a connect card", () => {
-    const result: V1Message = {
+    const result = new Message({
       id: "res-1",
       parentId: "call-1",
       role: "assistant",
@@ -65,7 +65,7 @@ describe("block transform for external tools", () => {
         connector: "linear",
         display_name: "Linear",
       }),
-    };
+    });
     const blocks = transformToBlocks([call, result], false, false);
     expect(blocks).toHaveLength(1);
     expect(blocks[0]).toMatchObject({
@@ -76,7 +76,7 @@ describe("block transform for external tools", () => {
   });
 
   it("renders other external tool calls inline like built-in tools", () => {
-    const result: V1Message = {
+    const result = new Message({
       id: "res-1",
       parentId: "call-1",
       role: "assistant",
@@ -84,7 +84,7 @@ describe("block transform for external tools", () => {
       tool: "mcp__linear__search_issues",
       contentType: "json",
       contentData: JSON.stringify({ content: "3 issues" }),
-    };
+    });
     const blocks = transformToBlocks([call, result], false, false);
     expect(blocks).toHaveLength(1);
     expect(blocks[0].type).toBe("thinking");

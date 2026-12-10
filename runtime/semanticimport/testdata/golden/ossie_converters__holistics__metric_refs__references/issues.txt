@@ -1,0 +1,16 @@
+info lost METADATA_NOT_APPLIED (document): the model's description is not applied: there is no model-level object in Rill
+info kept MAPPED datasets[items]: metrics view "items" over `ecommerce`.`order_items`
+info lost METADATA_NOT_APPLIED datasets[items]: primary and unique keys are not applied: metrics views do not declare keys
+info kept MAPPED datasets[items].fields[id]: dimension "id" with column "id" (expression from ANSI_SQL)
+info kept MAPPED datasets[items].fields[order_id]: dimension "order_id" with column "order_id" (expression from ANSI_SQL)
+info kept FIELD_INLINED datasets[items].fields[quantity]: the field has no dimension metadata and metrics use it, so it is inlined into their expressions instead of becoming a dimension
+warning lost NO_MEASURES datasets[orders]: the dataset has no metrics that could be imported, and a metrics view needs at least one measure, so it is not imported (fields: 2)
+warning lost NO_MEASURES datasets[users]: the dataset has no metrics that could be imported, and a metrics view needs at least one measure, so it is not imported (fields: 1)
+warning lost REFERENCE_UNRESOLVED metrics[half_quantity_per_customer]: the metric uses metrics[quantity_per_customer], which is not imported
+info kept MAPPED metrics[items_quantity]: measure "items_quantity" in metrics view "items" (expression from ANSI_SQL)
+warning lost CROSS_DATASET_METRIC metrics[quantity_and_customers]: the metric combines datasets users, items; a metrics view reads one table, and relationships are not applied
+warning lost CROSS_DATASET_METRIC metrics[quantity_per_customer]: the metric combines datasets items, users; a metrics view reads one table, and relationships are not applied
+info kept MAPPED metrics[quantity_plus_one]: measure "quantity_plus_one" in metrics view "items", derived from items_quantity (expression from ANSI_SQL)
+warning lost REFERENCE_UNRESOLVED metrics[scaled_quantity_per_customer]: the metric uses metrics[quantity_per_customer], which is not imported
+warning lost RELATIONSHIP_NOT_APPLIED relationships[items_to_orders]: the join from items to orders is not applied: a metrics view reads one table, so fields of orders cannot be used with metrics of items
+warning lost RELATIONSHIP_NOT_APPLIED relationships[orders_to_users]: the join from orders to users is not applied: a metrics view reads one table, so fields of users cannot be used with metrics of orders

@@ -8,8 +8,8 @@ import { getComparisonRequestMeasures } from "@rilldata/web-common/features/dash
 import { MeasureModifierSuffixRegex } from "@rilldata/web-common/features/dashboards/filters/measure-filters/measure-filter-entry.ts";
 import { ComparisonModifierSuffixRegex } from "@rilldata/web-common/features/dashboards/pivot/types.ts";
 import {
-  mapTimeManagerComparisonRangeToV1TimeRange,
-  mapTimeManagerRangeToV1TimeRange,
+  convertTimeManagerComparisonRangeToV1TimeRange,
+  convertTimeManagerRangeToV1TimeRange,
 } from "@rilldata/web-common/features/dashboards/time-controls/time-range-mappers.ts";
 import type {
   V1ExploreSpec,
@@ -39,8 +39,8 @@ export const aggregationRequestWithTimeRange = (
   timeFilterManager: TimeFilterManager,
 ) => {
   return (aggregationRequest: V1MetricsViewAggregationRequest) => {
-    const timeRange = mapTimeManagerRangeToV1TimeRange(timeFilterManager);
-    const comparisonTimeRange = mapTimeManagerComparisonRangeToV1TimeRange(
+    const timeRange = convertTimeManagerRangeToV1TimeRange(timeFilterManager);
+    const comparisonTimeRange = convertTimeManagerComparisonRangeToV1TimeRange(
       timeFilterManager,
       timeRange,
     );
@@ -70,12 +70,14 @@ export const aggregationRequestWithRowsAndColumns = ({
   return (aggregationRequest: V1MetricsViewAggregationRequest) => {
     const isFlat = rows.length === 0;
     const ephemeralMeasureNames = ephemeralMeasureNameSet(ephemeralMeasures);
-    const isMeasureColumn = (col: string) =>
-      exploreSpec.measures?.includes(col) || ephemeralMeasureNames.has(col);
+    const isMeasure = (field: string) =>
+      exploreSpec.measures?.includes(field) || ephemeralMeasureNames.has(field);
 
-    // Get measures defined as columns. We do allow adding measures as rows so need to check it.
+    // The measures sit in the columns, or in the rows when measures are on rows.
+    // Measures are one axis, so a measure in the rows puts them all on rows.
+    const measuresOnRows = !isFlat && rows.some(isMeasure);
     const measures = mapEphemeralMeasuresForRequest(
-      columns.filter(isMeasureColumn).flatMap((measureName) => {
+      [...rows, ...columns].filter(isMeasure).flatMap((measureName) => {
         const group: V1MetricsViewAggregationMeasure[] = [
           { name: measureName },
         ];
@@ -90,13 +92,15 @@ export const aggregationRequestWithRowsAndColumns = ({
     );
 
     // Get dimensions defined as rows
-    const dimensionsFromRows: V1MetricsViewAggregationDimension[] = rows.map(
-      (row) => getAggregationDimensionFromFieldName(row, selectedTimezone),
-    );
+    const dimensionsFromRows: V1MetricsViewAggregationDimension[] = rows
+      .filter((row) => !isMeasure(row))
+      .map((row) =>
+        getAggregationDimensionFromFieldName(row, selectedTimezone),
+      );
 
     // Get dimensions defined as columns
     const dimensionsFromColumns: V1MetricsViewAggregationDimension[] = columns
-      .filter((col) => !isMeasureColumn(col))
+      .filter((col) => !isMeasure(col))
       .map((col) =>
         getAggregationDimensionFromFieldName(col, selectedTimezone),
       );
@@ -115,6 +119,7 @@ export const aggregationRequestWithRowsAndColumns = ({
       measures,
       dimensions,
       pivotOn,
+      measuresOnRows,
       selectedTimezone,
     });
 
@@ -123,6 +128,7 @@ export const aggregationRequestWithRowsAndColumns = ({
       measures,
       dimensions,
       pivotOn: !pivotOn.length ? undefined : pivotOn,
+      pivotMeasuresOnRows: measuresOnRows || undefined,
       sort: updatedAggregationSort,
     };
   };
@@ -132,16 +138,18 @@ export const aggregationRequestWithRowsAndColumns = ({
  * Splits dimensions and measures from a {@link V1MetricsViewAggregationRequest} into
  * logical rows and columns based on the request's pivot configuration.
  *
- * @returns An object containing three arrays:
+ * @returns An object containing:
  *   - `rows`: Dimensions that are not part of the pivot (specified by `pivotedOn` field in the request)
  *   - `dimensionColumns`: Dimensions that are part of the pivot (specified by `pivotedOn` field in the request)
- *   - `measureColumns`: Measure fields that represent the values in the table, includes just the base measures.
+ *   - `measures`: Measure fields that represent the values in the table, includes just the base measures.
+ *   - `measuresOnRows`: Whether the measures are rows of the table (`pivotMeasuresOnRows` in the request) rather than columns.
  */
 export function splitDimensionsAndMeasuresAsRowsAndColumns(
   aggregationRequest: V1MetricsViewAggregationRequest,
 ) {
   const pivotedOn = new Set<string>(aggregationRequest.pivotOn ?? []);
-  const isFlat = aggregationRequest.pivotOn === undefined;
+  const measuresOnRows = !!aggregationRequest.pivotMeasuresOnRows;
+  const isFlat = aggregationRequest.pivotOn === undefined && !measuresOnRows;
 
   const rows =
     aggregationRequest.dimensions?.filter(
@@ -159,7 +167,7 @@ export function splitDimensionsAndMeasuresAsRowsAndColumns(
         pivotedOn.has(dimension.name!),
     ) ?? [];
 
-  const measureColumns =
+  const measures =
     aggregationRequest.measures?.filter(
       (measure) =>
         !MeasureModifierSuffixRegex.test(measure.name!) &&
@@ -169,7 +177,8 @@ export function splitDimensionsAndMeasuresAsRowsAndColumns(
   return {
     rows,
     dimensionColumns,
-    measureColumns,
+    measures,
+    measuresOnRows,
   };
 }
 
@@ -178,15 +187,18 @@ function getUpdatedAggregationSort({
   measures,
   dimensions,
   pivotOn,
+  measuresOnRows,
   selectedTimezone,
 }: {
   aggregationRequest: V1MetricsViewAggregationRequest;
   measures: V1MetricsViewAggregationMeasure[];
   dimensions: V1MetricsViewAggregationDimension[];
   pivotOn: string[];
+  measuresOnRows: boolean;
   selectedTimezone: string;
 }) {
-  const hasPivot = pivotOn.length > 0;
+  // Measures on rows is a pivot even without pivoted dimensions: the measures are rows, so they cannot be sorted on.
+  const hasPivot = pivotOn.length > 0 || measuresOnRows;
   const sort: V1MetricsViewAggregationSort[] =
     (aggregationRequest.sort
       ?.map((s) => {
@@ -222,7 +234,7 @@ function getUpdatedAggregationSort({
   // If there is no measure or if we are pivoting the get the 1st non-pivoted dimension
   if (!sortField || hasPivot) {
     const nonPivotedDimension = dimensions.find(
-      (d) => !pivotOn.includes(d.alias!),
+      (d) => !pivotOn.includes(d.alias ?? d.name!),
     );
     sortField = nonPivotedDimension?.alias || nonPivotedDimension?.name;
     sortFieldIsMeasure = false;

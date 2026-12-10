@@ -26,13 +26,18 @@ jobs:
       with:
         go-version: 1.26.10
     - name: Go test with coverage
+      id: test
       run: |-
+        # Remove the committed AI eval transcripts, so the ones uploaded on failure are all from this run
+        rm -rf runtime/ai/evals
         # Build list of packages to include in coverage, excluding generated code in 'proto/gen'
         PACKAGES=$(go list ./... | grep -v 'proto/gen/' | tr '\n' ',' | sed -e 's/,$//' | sed -e 's/github.com\/rilldata\/rill/./g')
         # Run tests with coverage output
         go test ./... -timeout 60m -v -race -covermode=atomic -coverprofile=coverage.out -coverpkg=$PACKAGES
       env:
         RILL_RUNTIME_TEST_MODE: expensive
+        # The runner is discarded after the job, so the testcontainers reaper adds nothing; its handshake flakes and races compose stacks.
+        TESTCONTAINERS_RYUK_DISABLED: "true"
         RILL_RUNTIME_DRUID_TEST_DSN: ${{ secrets.RILL_RUNTIME_DRUID_TEST_DSN }}
         RILL_RUNTIME_BIGQUERY_TEST_GOOGLE_APPLICATION_CREDENTIALS_JSON: ${{ secrets.RILL_RUNTIME_BIGQUERY_TEST_GOOGLE_APPLICATION_CREDENTIALS_JSON }}
         RILL_RUNTIME_SNOWFLAKE_TEST_DSN: ${{ secrets.RILL_RUNTIME_SNOWFLAKE_TEST_DSN }}
@@ -55,6 +60,13 @@ jobs:
         RILL_ADMIN_TEST_GITHUB_MANAGED_ACCOUNT: ${{ secrets.RILL_ADMIN_TEST_GITHUB_MANAGED_ACCOUNT }}
         RILL_RUNTIME_OPENAI_TEST_API_KEY: ${{ secrets.RILL_RUNTIME_OPENAI_TEST_API_KEY }}
         RILL_RUNTIME_GEMINI_TEST_API_KEY: ${{ secrets.RILL_RUNTIME_GEMINI_TEST_API_KEY }}
+    - name: Upload AI eval transcripts
+      uses: actions/upload-artifact@v4
+      if: failure() && steps.test.outcome == 'failure'
+      with:
+        name: ai-evals
+        path: runtime/ai/evals/
+        retention-days: 30
     - name: Save DuckDB extensions
       uses: actions/cache/save@v5
       with:

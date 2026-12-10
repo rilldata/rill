@@ -1,0 +1,73 @@
+# A synthetic document with cases the importer reports instead of converting:
+# names that collide after normalization, a metric that reads no dataset, a source that is a file path,
+# an extension of an unsupported version, and a field without an expression for the target dialect.
+# It also has a metric that combines a metric reference with a column that is not a declared field.
+version: "0.3.0.dev0"
+name: edge cases
+datasets:
+  - name: Order Lines
+    source: order_lines
+    nonportable_extensions:
+      - vendor_name: RILL
+        data:
+          _v: 2
+          display_name: Ignored
+    fields:
+      - name: Line Total
+        expression:
+          sql: line_total
+        datatype: Decimal
+        dimension: {}
+      - name: line_total
+        expression:
+          sql: line_total
+        datatype: Decimal
+        dimension: {}
+      - name: 2nd category
+        expression:
+          sql: category
+        dimension: {}
+      - name: warehouse
+        expression:
+          nonportable_dialects:
+            - dialect: SNOWFLAKE
+              expression: PARSE_JSON(attrs):warehouse::string
+        dimension: {}
+    metrics:
+      - name: line_total
+        expression:
+          sql: SUM(line_total)
+      - name: running_total
+        expression:
+          sql: SUM(SUM(line_total)) OVER (ORDER BY 1)
+  - name: files
+    source: "'s3://bucket/orders.parquet'"
+    fields:
+      - name: id
+        expression:
+          sql: id
+    metrics:
+      - name: file_rows
+        expression:
+          sql: COUNT(*)
+  - name: shipments
+    source: shipments
+    fields:
+      - name: carrier
+        expression:
+          sql: carrier
+        dimension: {}
+    metrics:
+      - name: shipment_count
+        expression:
+          sql: COUNT(*)
+      - name: shipments_per_kilo
+        expression:
+          sql: AGG(shipment_count) / SUM(weight)
+metrics:
+  - name: constant
+    expression:
+      sql: COUNT(*)
+  - name: unknown_ref
+    expression:
+      sql: SUM(order_lines.quantity)

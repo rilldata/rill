@@ -158,6 +158,12 @@ components:
                     type: string
                 metricsViewName:
                     type: string
+                notificationMessage:
+                    description: Message from the person who set up the alert, shown in its notifications (at most 1,000 characters).
+                    type: string
+                notificationTemplate:
+                    description: Name of the notification template for the alert's emails; empty uses the project's default for alerts.
+                    type: string
                 notifyRowsLimit:
                     description: Maximum number of rows that matched the alert criteria to include in notifications. If 0, the runtime's default limit is used.
                     format: int64
@@ -504,6 +510,11 @@ components:
                     $ref: '#/components/schemas/v1ToolResult'
             title: Content block within a message
             type: object
+        v1CreateAlertForUserResponse:
+            properties:
+                name:
+                    type: string
+            type: object
         v1CreateAlertResponse:
             properties:
                 name:
@@ -595,6 +606,11 @@ components:
             type: object
         v1CreateProjectWhitelistedDomainResponse:
             type: object
+        v1CreateReportForUserResponse:
+            properties:
+                name:
+                    type: string
+            type: object
         v1CreateReportResponse:
             properties:
                 name:
@@ -611,6 +627,8 @@ components:
                     $ref: '#/components/schemas/v1Usergroup'
             type: object
         v1CreateWhitelistedDomainResponse:
+            type: object
+        v1DeleteAlertForUserResponse:
             type: object
         v1DeleteAlertResponse:
             type: object
@@ -639,12 +657,16 @@ components:
                 id:
                     type: string
             type: object
+        v1DeleteReportForUserResponse:
+            type: object
         v1DeleteReportResponse:
             type: object
         v1DeleteServiceResponse:
             properties:
                 service:
                     $ref: '#/components/schemas/v1Service'
+            type: object
+        v1DeleteSlackIntegrationResponse:
             type: object
         v1DeleteUserResponse:
             type: object
@@ -1111,6 +1133,19 @@ components:
                 service:
                     $ref: '#/components/schemas/v1OrganizationMemberService'
             type: object
+        v1GetSlackIntegrationResponse:
+            properties:
+                available:
+                    description: Whether the Rill app for Slack is configured on this Rill Cloud. If false, it can't be installed.
+                    type: boolean
+                installUrl:
+                    description: |-
+                        URL that installs the Rill app into a Slack workspace for the organization.
+                        It must be opened in the browser of an org admin, since it relies on the admin's session.
+                    type: string
+                installation:
+                    $ref: '#/components/schemas/v1SlackInstallation'
+            type: object
         v1GetUserResponse:
             properties:
                 user:
@@ -1517,6 +1552,11 @@ components:
                     type: string
                 description:
                     type: string
+                disableProjectDomainAccess:
+                    description: |-
+                        When true, project admins can't add new email domain access rules to the org's projects (see CreateProjectWhitelistedDomain).
+                        Rules a project already has keep adding users.
+                    type: boolean
                 displayName:
                     type: string
                 faviconUrl:
@@ -1732,6 +1772,11 @@ components:
                     type: boolean
                 subpath:
                     type: string
+                tags:
+                    description: User-defined tags for organizing projects, such as "prod" or "sandbox". Sorted and lowercase.
+                    items:
+                        type: string
+                    type: array
                 updatedOn:
                     format: date-time
                     type: string
@@ -2035,6 +2080,12 @@ components:
                         Per-metrics-view filters of the canvas at scheduling time (canvas PDF reports only).
                         Baked into the report's security rules so magic-token recipients cannot query unfiltered data.
                     type: object
+                notificationMessage:
+                    description: Message from the person who scheduled the report, shown in its notifications (at most 1,000 characters).
+                    type: string
+                notificationTemplate:
+                    description: Name of the notification template for the report's emails; empty uses the project's default for reports.
+                    type: string
                 queryArgsJson:
                     title: use resolver/resolver_properties instead
                     type: string
@@ -2180,6 +2231,45 @@ components:
                     type: boolean
             type: object
         v1SetSuperuserResponse:
+            type: object
+        v1SlackInstallation:
+            description: SlackInstallation is the Rill app for Slack installed in a Slack workspace for an organization.
+            properties:
+                connectedUsers:
+                    description: Number of Slack users who connected their Rill account.
+                    format: int64
+                    type: integer
+                createdOn:
+                    format: date-time
+                    type: string
+                enabled:
+                    description: Whether the app answers in the workspace. A paused app only replies that it is paused.
+                    type: boolean
+                installedByUserEmail:
+                    description: Email of the Rill user who installed the app, if they still exist.
+                    type: string
+                missingScopes:
+                    description: Permissions the app needs but the workspace didn't grant. If not empty, an org admin should reinstall the app.
+                    items:
+                        type: string
+                    type: array
+                scopes:
+                    description: Permissions (OAuth scopes) the workspace granted the app.
+                    items:
+                        type: string
+                    type: array
+                teamId:
+                    description: Slack's ID of the workspace.
+                    type: string
+                teamName:
+                    description: Name of the workspace.
+                    type: string
+                teamUrl:
+                    description: URL of the workspace, e.g. "https://example.slack.com/".
+                    type: string
+                updatedOn:
+                    format: date-time
+                    type: string
             type: object
         v1StartDeploymentResponse:
             properties:
@@ -2562,6 +2652,11 @@ components:
             properties:
                 service:
                     $ref: '#/components/schemas/v1Service'
+            type: object
+        v1UpdateSlackIntegrationResponse:
+            properties:
+                installation:
+                    $ref: '#/components/schemas/v1SlackInstallation'
             type: object
         v1UpdateUserPreferencesRequest:
             properties:
@@ -3424,6 +3519,8 @@ paths:
                                     type: string
                                 description:
                                     type: string
+                                disableProjectDomainAccess:
+                                    type: boolean
                                 displayName:
                                     type: string
                                 faviconAssetId:
@@ -4054,6 +4151,13 @@ paths:
                   required: true
                   schema:
                     type: string
+                - description: If set, only projects that have at least one of these tags are returned.
+                  in: query
+                  name: tags
+                  schema:
+                    items:
+                        type: string
+                    type: array
                 - in: query
                   name: pageSize
                   schema:
@@ -4128,6 +4232,13 @@ paths:
                                     type: boolean
                                 subpath:
                                     type: string
+                                tags:
+                                    description: |-
+                                        Tags for organizing the project, such as "prod" or "sandbox".
+                                        Tags are normalized to lowercase; a project can have up to 10 tags of up to 40 letters, digits, hyphens and underscores.
+                                    items:
+                                        type: string
+                                    type: array
                             type: object
                 required: true
                 x-originalParamName: body
@@ -4287,6 +4398,11 @@ paths:
                     application/json:
                         schema:
                             properties:
+                                addTags:
+                                    description: Tags to add to the project. Tags the project already has are kept.
+                                    items:
+                                        type: string
+                                    type: array
                                 archiveAssetId:
                                     type: string
                                 description:
@@ -4323,6 +4439,13 @@ paths:
                                     type: string
                                 public:
                                     type: boolean
+                                removeTags:
+                                    description: |-
+                                        Tags to remove from the project. Tags the project doesn't have are ignored.
+                                        A tag can't be in both add_tags and remove_tags.
+                                    items:
+                                        type: string
+                                    type: array
                                 subpath:
                                     type: string
                                 superuserForceAccess:
@@ -4973,6 +5096,15 @@ paths:
                                 branch:
                                     description: Branch to embed. If not set, the production branch is used.
                                     type: string
+                                dashboardTags:
+                                    description: |-
+                                        DashboardTags limits the dashboards the embed lists to those with any of these tags, and hides the tag filter.
+                                        It applies to the home page, the dashboard switcher in the navigation bar and the bookmarks list.
+                                        It is only meaningful when `navigation` is true.
+                                        It decides which dashboards the embed lists, not which ones the user can access; use security policies for that.
+                                    items:
+                                        type: string
+                                    type: array
                                 externalUserId:
                                     description: |-
                                         Optional ID for the external end user of the iframe. If set, the access token enables per-user state, such as AI chat history.
@@ -6753,6 +6885,86 @@ paths:
                                 $ref: '#/components/schemas/rpcStatus'
                     description: An unexpected error response.
             summary: IssueServiceAuthToken issues an access token for a service
+    /v1/orgs/{org}/slack:
+        delete:
+            operationId: AdminService_DeleteSlackIntegration
+            parameters:
+                - in: path
+                  name: org
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/v1DeleteSlackIntegrationResponse'
+                    description: A successful response.
+                default:
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/rpcStatus'
+                    description: An unexpected error response.
+            summary: |-
+                DeleteSlackIntegration uninstalls the Rill app from an organization's Slack workspace.
+                It deletes the stored credentials, the users' connections and the conversation mappings.
+        get:
+            operationId: AdminService_GetSlackIntegration
+            parameters:
+                - in: path
+                  name: org
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/v1GetSlackIntegrationResponse'
+                    description: A successful response.
+                default:
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/rpcStatus'
+                    description: An unexpected error response.
+            summary: GetSlackIntegration returns the status of the Rill app for Slack in an organization.
+        patch:
+            operationId: AdminService_UpdateSlackIntegration
+            parameters:
+                - in: path
+                  name: org
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            properties:
+                                enabled:
+                                    description: Whether the app answers in the workspace. A paused app only replies that it is paused.
+                                    type: boolean
+                            type: object
+                required: true
+                x-originalParamName: body
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/v1UpdateSlackIntegrationResponse'
+                    description: A successful response.
+                default:
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/rpcStatus'
+                    description: An unexpected error response.
+            summary: UpdateSlackIntegration pauses or resumes the Rill app for Slack in an organization.
     /v1/orgs/{org}/usergroups:
         get:
             operationId: AdminService_ListOrganizationMemberUsergroups
@@ -7477,6 +7689,81 @@ paths:
                                 $ref: '#/components/schemas/rpcStatus'
                     description: An unexpected error response.
             summary: GetProject returns information about a specific project
+    /v1/projects/{projectId}/alerts/{name}/for-user:
+        delete:
+            operationId: AdminService_DeleteAlertForUser
+            parameters:
+                - in: path
+                  name: projectId
+                  required: true
+                  schema:
+                    type: string
+                - in: path
+                  name: name
+                  required: true
+                  schema:
+                    type: string
+                - description: User who owns the alert.
+                  in: query
+                  name: userId
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/v1DeleteAlertForUserResponse'
+                    description: A successful response.
+                default:
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/rpcStatus'
+                    description: An unexpected error response.
+            summary: |-
+                DeleteAlertForUser deletes an alert owned by a user, like DeleteAlert does for the calling user.
+                It can only be called by the project's primary deployment, for the user of its session, and only deletes alerts the user owns.
+    /v1/projects/{projectId}/alerts/for-user:
+        post:
+            operationId: AdminService_CreateAlertForUser
+            parameters:
+                - in: path
+                  name: projectId
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            properties:
+                                options:
+                                    $ref: '#/components/schemas/v1AlertOptions'
+                                userId:
+                                    description: User who owns the alert.
+                                    type: string
+                            type: object
+                required: true
+                x-originalParamName: body
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/v1CreateAlertForUserResponse'
+                    description: A successful response.
+                default:
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/rpcStatus'
+                    description: An unexpected error response.
+            summary: |-
+                CreateAlertForUser creates an alert owned by a user, like CreateAlert does for the calling user.
+                It can only be called by the project's primary deployment, for the user of its session.
+                It's currently only called by AI tools in the runtime, so it only notifies project members:
+                recipients default to the user, other email recipients and Slack users must be members of the project, and Slack channels and webhooks are rejected.
     /v1/projects/{projectId}/alerts/meta:
         post:
             operationId: AdminService_GetAlertMeta
@@ -7678,6 +7965,81 @@ paths:
                                 $ref: '#/components/schemas/rpcStatus'
                     description: An unexpected error response.
             summary: GetVirtualFile returns the contents of a specific virtual file in a project's virtual repo
+    /v1/projects/{projectId}/reports/{name}/for-user:
+        delete:
+            operationId: AdminService_DeleteReportForUser
+            parameters:
+                - in: path
+                  name: projectId
+                  required: true
+                  schema:
+                    type: string
+                - in: path
+                  name: name
+                  required: true
+                  schema:
+                    type: string
+                - description: User who owns the report.
+                  in: query
+                  name: userId
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/v1DeleteReportForUserResponse'
+                    description: A successful response.
+                default:
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/rpcStatus'
+                    description: An unexpected error response.
+            summary: |-
+                DeleteReportForUser deletes a report owned by a user, like DeleteReport does for the calling user.
+                It can only be called by the project's primary deployment, for the user of its session, and only deletes reports the user owns.
+    /v1/projects/{projectId}/reports/for-user:
+        post:
+            operationId: AdminService_CreateReportForUser
+            parameters:
+                - in: path
+                  name: projectId
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            properties:
+                                options:
+                                    $ref: '#/components/schemas/v1ReportOptions'
+                                userId:
+                                    description: User who owns the report.
+                                    type: string
+                            type: object
+                required: true
+                x-originalParamName: body
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/v1CreateReportForUserResponse'
+                    description: A successful response.
+                default:
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/rpcStatus'
+                    description: An unexpected error response.
+            summary: |-
+                CreateReportForUser creates a report owned by a user, like CreateReport does for the calling user.
+                It can only be called by the project's primary deployment, for the user of its session.
+                It's currently only called by AI tools in the runtime, so it only delivers to project members:
+                recipients default to the user, other email recipients and Slack users must be members of the project, and Slack channels and webhooks are rejected.
     /v1/projects/{projectId}/reports/meta:
         post:
             operationId: AdminService_GetReportMeta

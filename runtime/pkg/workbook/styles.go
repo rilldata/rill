@@ -38,6 +38,8 @@ type styleSet struct {
 	// Data sheets and table previews.
 	header        int
 	previewHeader int
+	// The number formats the workbook uses: the defaults, then the request's up to maxNumberFormats (see allowedFormat).
+	formats map[string]bool
 	// Styles that carry a number format, cached by format code (and banding for previews).
 	numFmt        map[string]int
 	totals        map[string]int
@@ -50,6 +52,7 @@ type styleSet struct {
 func newStyleSet(f *excelize.File) (*styleSet, error) {
 	s := &styleSet{
 		f:             f,
+		formats:       map[string]bool{defaultDateFormat: true, defaultTimestampFormat: true, percentFormat: true},
 		numFmt:        map[string]int{},
 		totals:        map[string]int{},
 		kpiValue:      map[string]int{},
@@ -94,6 +97,7 @@ func newStyleSet(f *excelize.File) (*styleSet, error) {
 
 // numFmtStyle returns a plain style with the given number format, or 0 (no style) for an empty format.
 func (s *styleSet) numFmtStyle(format string) (int, error) {
+	format = s.allowedFormat(format)
 	if format == "" {
 		return 0, nil
 	}
@@ -110,7 +114,7 @@ func (s *styleSet) numFmtStyle(format string) (int, error) {
 
 // totalsStyle returns the style of a data sheet's totals row: bold, with a rule above it, and the given number format.
 func (s *styleSet) totalsStyle(format string) (int, error) {
-	return s.cachedStyle(s.totals, format, format, &excelize.Style{
+	return s.cachedStyle(s.totals, format, "", &excelize.Style{
 		Font:   &excelize.Font{Bold: true},
 		Border: []excelize.Border{{Type: "top", Color: tableHeaderFill, Style: 1}},
 	})
@@ -119,7 +123,7 @@ func (s *styleSet) totalsStyle(format string) (int, error) {
 // kpiValueStyle returns the large bold style of a KPI value with the given number format.
 // KPI numbers are left-aligned under their labels rather than right-aligned like a column of figures.
 func (s *styleSet) kpiValueStyle(format string) (int, error) {
-	return s.cachedStyle(s.kpiValue, format, format, &excelize.Style{
+	return s.cachedStyle(s.kpiValue, format, "", &excelize.Style{
 		Font:      &excelize.Font{Bold: true, Size: 14},
 		Alignment: &excelize.Alignment{Horizontal: "left", Vertical: "center"},
 	})
@@ -127,13 +131,15 @@ func (s *styleSet) kpiValueStyle(format string) (int, error) {
 
 // kpiNumberStyle returns the style of a KPI's comparison numbers with the given number format.
 func (s *styleSet) kpiNumberStyle(format string) (int, error) {
-	return s.cachedStyle(s.kpiNumber, format, format, &excelize.Style{
+	return s.cachedStyle(s.kpiNumber, format, "", &excelize.Style{
 		Alignment: &excelize.Alignment{Horizontal: "left"},
 	})
 }
 
-// cachedStyle registers style with the given number format once per key.
-func (s *styleSet) cachedStyle(cache map[string]int, key, format string, style *excelize.Style) (int, error) {
+// cachedStyle registers style with the given number format once per format and variant.
+func (s *styleSet) cachedStyle(cache map[string]int, format, variant string, style *excelize.Style) (int, error) {
+	format = s.allowedFormat(format)
+	key := format + variant
 	if id, ok := cache[key]; ok {
 		return id, nil
 	}
@@ -148,23 +154,36 @@ func (s *styleSet) cachedStyle(cache map[string]int, key, format string, style *
 	return id, nil
 }
 
-// previewStyle returns the style of a column's cells in a table preview on a dashboard sheet:
+// previewStyle returns the style of a cell with the given number format in a table preview on a dashboard sheet:
 // numbers are shown compactly and every other row is banded like the data sheets' tables.
-func (s *styleSet) previewStyle(col *runtimev1.WorkbookColumn, banded bool) (int, error) {
-	format := compactNumberFormat(columnFormat(col))
-	key := format
+func (s *styleSet) previewStyle(format string, banded bool) (int, error) {
+	format = compactNumberFormat(format)
+	variant := ""
 	style := &excelize.Style{}
 	if banded {
-		key += "|banded"
+		variant = "|banded"
 		style.Fill = excelize.Fill{Type: "pattern", Pattern: 1, Color: []string{tableBandFill}}
 	}
-	return s.cachedStyle(s.preview, key, format, style)
+	return s.cachedStyle(s.preview, format, variant, style)
 }
 
-// previewTotalsStyle returns the style of a column's cell in the totals row of a table preview: bold, compact numbers.
-func (s *styleSet) previewTotalsStyle(col *runtimev1.WorkbookColumn) (int, error) {
-	format := compactNumberFormat(columnFormat(col))
-	return s.cachedStyle(s.previewTotals, format, format, &excelize.Style{Font: &excelize.Font{Bold: true}})
+// previewTotalsStyle returns the style of a cell with the given number format in the totals row of a table preview:
+// bold, compact numbers.
+func (s *styleSet) previewTotalsStyle(format string) (int, error) {
+	format = compactNumberFormat(format)
+	return s.cachedStyle(s.previewTotals, format, "", &excelize.Style{Font: &excelize.Font{Bold: true}})
+}
+
+// allowedFormat returns format, or "" (no number format) for a format past the first maxNumberFormats the workbook uses.
+func (s *styleSet) allowedFormat(format string) string {
+	if format == "" || s.formats[format] {
+		return format
+	}
+	if len(s.formats) >= maxNumberFormats {
+		return ""
+	}
+	s.formats[format] = true
+	return format
 }
 
 // compactNumberFormat abbreviates thousands and millions ("1.5M", "$347.1k") the way the dashboard does,
@@ -207,4 +226,14 @@ func columnFormat(col *runtimev1.WorkbookColumn) string {
 	default:
 		return ""
 	}
+}
+
+// cellFormat returns the number format of a cell in the given row of a data sheet (its totals row comes after the last one):
+// the column's format or, for a number column without one, the row's.
+func cellFormat(ds *dataSheet, col *runtimev1.WorkbookColumn, row int) string {
+	format := columnFormat(col)
+	if format == "" && col.Type == runtimev1.WorkbookColumnType_WORKBOOK_COLUMN_TYPE_NUMBER && row < len(ds.RowNumberFormats) {
+		return ds.RowNumberFormats[row]
+	}
+	return format
 }

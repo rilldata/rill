@@ -178,31 +178,36 @@ func TestListGlob(t *testing.T) {
 		return root
 	}
 
-	t.Run("lists files under the root", func(t *testing.T) {
-		c := &connection{root: setup(t)}
+	// ListGlob walks an os.DirFS with host access and an os.Root's FS without it, so test both.
+	for _, allowHostAccess := range []bool{true, false} {
+		t.Run(fmt.Sprintf("allow_host_access=%v", allowHostAccess), func(t *testing.T) {
+			t.Run("lists files under the root", func(t *testing.T) {
+				c := &connection{root: setup(t), driverConfig: &configProperties{AllowHostAccess: allowHostAccess}}
 
-		entries, err := c.ListGlob(context.Background(), "**", true)
-		require.NoError(t, err)
-		paths := make([]string, len(entries))
-		for i, e := range entries {
-			paths[i] = e.Path
-		}
-		require.Equal(t, []string{"/rill.yaml"}, paths)
-	})
+				entries, err := c.ListGlob(context.Background(), "**", true)
+				require.NoError(t, err)
+				paths := make([]string, len(entries))
+				for i, e := range entries {
+					paths[i] = e.Path
+				}
+				require.Equal(t, []string{"/rill.yaml"}, paths)
+			})
 
-	t.Run("traversal globs cannot escape the root", func(t *testing.T) {
-		c := &connection{root: setup(t)}
+			t.Run("traversal globs cannot escape the root", func(t *testing.T) {
+				c := &connection{root: setup(t), driverConfig: &configProperties{AllowHostAccess: allowHostAccess}}
 
-		// os.DirFS rejects paths containing ".." elements (they fail fs.ValidPath), so the walk never
-		// leaves the root. This test pins that behaviour in case the glob walk is ever reimplemented.
-		for _, glob := range []string{"../*", "../../**", "/../*", "sources/../../*", "../secret.txt", "{.,..}/*"} {
-			entries, err := c.ListGlob(context.Background(), glob, true)
-			require.NoError(t, err, "glob %q", glob)
-			for _, e := range entries {
-				require.NotContains(t, e.Path, "secret.txt", "glob %q escaped the repo root", glob)
-			}
-		}
-	})
+				// Both file systems reject paths containing ".." elements (they fail fs.ValidPath), so the walk never leaves the root.
+				// This test pins that behaviour in case the glob walk is ever reimplemented.
+				for _, glob := range []string{"../*", "../../**", "/../*", "sources/../../*", "../secret.txt", "{.,..}/*"} {
+					entries, err := c.ListGlob(context.Background(), glob, true)
+					require.NoError(t, err, "glob %q", glob)
+					for _, e := range entries {
+						require.NotContains(t, e.Path, "secret.txt", "glob %q escaped the repo root", glob)
+					}
+				}
+			})
+		})
+	}
 }
 
 func TestListBranches(t *testing.T) {

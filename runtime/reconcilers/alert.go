@@ -21,7 +21,6 @@ import (
 	"github.com/rilldata/rill/runtime/pkg/embedopen"
 	"github.com/rilldata/rill/runtime/pkg/observability"
 	"github.com/rilldata/rill/runtime/pkg/pbutil"
-	"github.com/rilldata/rill/runtime/queries"
 	"go.opentelemetry.io/otel/attribute"
 	"go.uber.org/zap"
 	"golang.org/x/exp/slices"
@@ -525,7 +524,8 @@ func (r *AlertReconciler) executeAll(ctx context.Context, self *runtimev1.Resour
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	// Get admin metadata for the alert (if an admin service does not support sending alerts, alerts will still work, the notifications just won't have open/edit links).
+	// Get admin metadata for the alert.
+	// Alerts only run if the admin service supports them, i.e. in Rill Cloud and not in Rill Developer.
 	var adminMeta *drivers.AlertMetadata
 	admin, release, err := r.C.Runtime.Admin(ctx, r.C.InstanceID)
 	if err != nil {
@@ -549,12 +549,16 @@ func (r *AlertReconciler) executeAll(ctx context.Context, self *runtimev1.Resour
 	var executeErr error
 	if err != nil {
 		switch {
+		case errors.Is(err, drivers.ErrNotImplemented):
+			// Alerts aren't checked, and nothing is added to the execution history.
+			r.C.Logger.Info("Skipped alert: admin service does not support alerts", zap.String("name", self.Meta.Name.Name), observability.ZapCtx(ctx))
+			return nil
 		case isEmbedCreatedAlert(a):
 			// Alerts created from an embed run as the identity that the admin service resolves for the embed user.
 			// Without it, they would run without any identity, so they fail instead (e.g. if the embed user is missing or inactive).
 			// The failure is added to the execution history, so the owner sees why the alert didn't run.
 			executeErr = fmt.Errorf("failed to get alert metadata: %w", err)
-		case !errors.Is(err, drivers.ErrNotImplemented):
+		default:
 			return fmt.Errorf("failed to get alert metadata: %w", err)
 		}
 	}
@@ -626,7 +630,7 @@ func (r *AlertReconciler) executeAllWrapped(ctx context.Context, self *runtimev1
 	// Evaluate watermark unless refs check failed.
 	watermark := triggerTime
 	if a.Spec.WatermarkInherit {
-		t, ok, err := r.computeInheritedWatermark(ctx, self.Meta.Refs)
+		t, ok, err := computeInheritedWatermark(ctx, r.C, self.Meta.Refs, alertQueryPriority)
 		if err != nil {
 			return err
 		}
@@ -729,18 +733,31 @@ func (r *AlertReconciler) executeSingleWrapped(ctx context.Context, self *runtim
 	// Tag as alert execution so the metrics queries it runs are attributed to the "alert" source for billing.
 	ctx = runtime.WithRequestSource(ctx, runtime.RequestSourceAlert)
 
+	props := a.Spec.ResolverProperties.AsMap()
+	args := map[string]any{
+		"priority":       alertQueryPriority,
+		"execution_time": executionTime,
+		"format":         true,
+		"limit":          rowsLimit + 1, // The extra row tells whether more rows matched than the notifications include.
+	}
+	claims := alertQueryClaims(a, adminMeta, nil)
+	if a.Spec.Resolver == "ai" {
+		// The ai resolver judges the prompt as the alert's condition, and returns a row if it holds.
+		props["is_alert"] = true
+		// Share the analysis, so every recipient's link can open it, like an AI report in creator mode.
+		args["create_shared_session"] = true
+		// The analysis runs in a session owned by the user the alert runs for (the parser requires one), with the permissions an AI report gets.
+		claims.UserID = a.Spec.GetQueryForUserId()
+		claims.Permissions = []runtime.Permission{runtime.ReadObjects, runtime.ReadMetrics, runtime.UseAI}
+	}
+
 	res, info, err := r.C.Runtime.Resolve(ctx, &runtime.ResolveOptions{
 		InstanceID:         r.C.InstanceID,
 		Resolver:           a.Spec.Resolver,
-		ResolverProperties: a.Spec.ResolverProperties.AsMap(),
+		ResolverProperties: props,
 		ProjectDeclared:    false, // Alert templates never access project variables (the parser rejects references to them).
-		Args: map[string]any{
-			"priority":       alertQueryPriority,
-			"execution_time": executionTime,
-			"format":         true,
-			"limit":          rowsLimit + 1, // The extra row tells whether more rows matched than the notifications include.
-		},
-		Claims: alertQueryClaims(a, adminMeta, nil),
+		Args:               args,
+		Claims:             claims,
 	})
 	if err != nil {
 		return nil, alertFailRows{}, fmt.Errorf("failed to resolve alert: %w", err)
@@ -858,9 +875,12 @@ func (r *AlertReconciler) popCurrentExecution(ctx context.Context, self *runtime
 		executionTime = current.ExecutionTime.AsTime()
 	}
 
-	// Generate the notification message to send (if any)
+	// Generate the notification message to send (if any).
+	// Alerts don't notify without admin metadata.
+	// It's only missing for alerts created from an embed whose owner couldn't be resolved (see executeAll), and the alert is effectively paused.
 	var msg *drivers.AlertStatus
-	if notify {
+	var aiSessionID string
+	if notify && adminMeta != nil {
 		switch current.Result.Status {
 		case runtimev1.AssertionStatus_ASSERTION_STATUS_PASS:
 			if !a.Spec.NotifyOnRecover {
@@ -888,12 +908,19 @@ func (r *AlertReconciler) popCurrentExecution(ctx context.Context, self *runtime
 			}
 
 			msg = &drivers.AlertStatus{
-				DisplayName:       a.Spec.DisplayName,
-				ExecutionTime:     executionTime,
-				Status:            current.Result.Status,
-				FailColumns:       failRows.columns,
-				FailRows:          failRows.rows,
-				FailRowsTruncated: failRows.truncated,
+				DisplayName:   a.Spec.DisplayName,
+				ExecutionTime: executionTime,
+				Status:        current.Result.Status,
+			}
+			if a.Spec.Resolver == "ai" {
+				// An AI alert's fail row is the analysis's verdict: show its reason instead of the row, and link to the analysis.
+				failRow := current.Result.FailRow.AsMap()
+				msg.Reason, _ = failRow["reason"].(string)
+				aiSessionID, _ = failRow["ai_session_id"].(string)
+			} else {
+				msg.FailColumns = failRows.columns
+				msg.FailRows = failRows.rows
+				msg.FailRowsTruncated = failRows.truncated
 			}
 		case runtimev1.AssertionStatus_ASSERTION_STATUS_ERROR:
 			if !a.Spec.NotifyOnError {
@@ -911,12 +938,7 @@ func (r *AlertReconciler) popCurrentExecution(ctx context.Context, self *runtime
 		}
 	}
 
-	// Alerts created from an embed don't notify without admin metadata,
-	// since it's only missing if their owner couldn't be resolved (see executeAll), and the alert is effectively paused.
 	embedCreated := isEmbedCreatedAlert(a)
-	if embedCreated && adminMeta == nil {
-		msg = nil
-	}
 
 	// Alerts created from an embed are opened through the embedder's app, and their recipients may have no access to Rill Cloud.
 	// So their notifications have no edit link; they have an unsubscribe link,
@@ -961,29 +983,55 @@ func (r *AlertReconciler) popCurrentExecution(ctx context.Context, self *runtime
 			}
 		}
 
+		emails, err := alertNotificationEmails(ctx, r.C, self, a, msg, executionTime)
+		if err != nil {
+			return err
+		}
+
+		// Notifications are sent through every channel, even if an earlier one failed.
+		// sent is true once a notification may have reached anyone.
+		sent := false
 		for _, notifier := range a.Spec.Notifiers {
+			var delivery *runtimev1.NotificationDelivery
+			var err error
 			switch notifier.Connector {
 			// TODO: transform email client to notifier
 			case "email":
 				recipients := pbutil.ToSliceString(notifier.Properties.AsMap()["recipients"])
-				for _, recipient := range recipients {
-					opts := &email.AlertStatus{
-						ToEmail:            recipient,
-						DisplayName:        msg.DisplayName,
-						ExecutionTime:      msg.ExecutionTime,
-						Status:             msg.Status,
-						IsRecover:          msg.IsRecover,
-						FailColumns:        msg.FailColumns,
-						FailRows:           msg.FailRows,
-						FailRowsTruncated:  msg.FailRowsTruncated,
-						ExecutionError:     msg.ExecutionError,
-						Attachment:         attachment,
-						AttachmentTooLarge: attachmentTooLarge,
+				delivery = &runtimev1.NotificationDelivery{Channel: "email", RecipientCount: uint32(len(recipients))}
+				err = func() error {
+					// Emails go through the project's email sender (see runtime.EmailClient), with no fallback to Rill's sender if it fails.
+					client, connector, release, err := r.C.Runtime.EmailClient(ctx, r.C.InstanceID)
+					delivery.Connector = connector
+					if err != nil {
+						return fmt.Errorf("failed to send email: %w", err)
 					}
+					defer release()
 
-					// Set recipient-specific URLs if available from admin metadata.
-					// Note: adminMeta may not always be available (if outside of cloud) or no links sent for this recipient. In those cases, we leave the links blank (no clickthrough available).
-					if adminMeta != nil && adminMeta.RecipientURLs != nil {
+					for _, recipient := range recipients {
+						// Stop when the check times out or is cancelled, instead of sending the remaining emails.
+						if err := ctx.Err(); err != nil {
+							return err
+						}
+
+						opts := &email.AlertStatus{
+							ToEmail:            recipient,
+							Template:           emails.template(recipient),
+							DisplayName:        msg.DisplayName,
+							ExecutionTime:      msg.ExecutionTime,
+							Status:             msg.Status,
+							IsRecover:          msg.IsRecover,
+							FailColumns:        msg.FailColumns,
+							FailRows:           msg.FailRows,
+							FailRowsTruncated:  msg.FailRowsTruncated,
+							Reason:             msg.Reason,
+							ExecutionError:     msg.ExecutionError,
+							Attachment:         attachment,
+							AttachmentTooLarge: attachmentTooLarge,
+						}
+
+						// Set recipient-specific URLs from admin metadata.
+						// If the admin service sent no links for this recipient, we leave the links blank (no clickthrough available).
 						if recipientURLs, ok := adminMeta.RecipientURLs[recipient]; ok && embedCreated {
 							if recipientURLs.EmbedOwner {
 								opts.OpenLink = embedLink
@@ -991,7 +1039,7 @@ func (r *AlertReconciler) popCurrentExecution(ctx context.Context, self *runtime
 							opts.UnsubscribeLink = recipientURLs.UnsubscribeURL
 						} else if ok {
 							// Use recipient-specific URLs (with magic token)
-							openLink, err := addExecutionTime(recipientURLs.OpenURL, executionTime)
+							openLink, err := alertOpenLink(recipientURLs.OpenURL, executionTime, aiSessionID)
 							if err != nil {
 								return fmt.Errorf("failed to build recipient open url: %w", err)
 							}
@@ -999,16 +1047,23 @@ func (r *AlertReconciler) popCurrentExecution(ctx context.Context, self *runtime
 							opts.EditLink = recipientURLs.EditURL
 							opts.UnsubscribeLink = recipientURLs.UnsubscribeURL
 						}
-					}
 
-					err := r.C.Runtime.Email.SendAlertStatus(opts)
-					if err != nil {
-						notificationErr = fmt.Errorf("failed to send email to %q: %w", recipient, err)
-						break
+						err := client.SendAlertStatus(opts)
+						if err != nil {
+							sent = sent || email.MaybeDelivered(err)
+							if connector != "" {
+								return fmt.Errorf("failed to send email to %q through %q: %w", recipient, connector, err)
+							}
+							return fmt.Errorf("failed to send email to %q: %w", recipient, err)
+						}
+						delivery.SentCount++
+						sent = true
 					}
-				}
+					return nil
+				}()
 			default:
-				err := func() (outErr error) {
+				delivery = &runtimev1.NotificationDelivery{Channel: notifier.Connector, Connector: notifier.Connector}
+				err = func() (outErr error) {
 					conn, release, err := r.C.Runtime.AcquireHandle(ctx, r.C.InstanceID, notifier.Connector)
 					if err != nil {
 						return err
@@ -1018,22 +1073,17 @@ func (r *AlertReconciler) popCurrentExecution(ctx context.Context, self *runtime
 					if err != nil {
 						return err
 					}
-					// Note: adminMeta may not always be available (if outside of cloud). In that case, we leave the links blank (no clickthrough available).
-					msg.OpenLink = ""
-					msg.EditLink = ""
-					msg.UnsubscribeLink = ""
-					if adminMeta != nil && adminMeta.RecipientURLs != nil {
-						urls, ok := adminMeta.RecipientURLs[""]
-						if !ok {
-							return fmt.Errorf("failed to get recipient URLs for anon user")
-						}
-						openLink, err := addExecutionTime(urls.OpenURL, executionTime)
-						if err != nil {
-							return fmt.Errorf("failed to build recipient open url: %w", err)
-						}
-						msg.OpenLink = openLink
-						msg.EditLink = urls.EditURL
+					// Notifiers other than email aren't tied to a user, so they use the URLs for anonymous recipients (see executeAll).
+					urls, ok := adminMeta.RecipientURLs[""]
+					if !ok {
+						return fmt.Errorf("failed to get recipient URLs for anon user")
 					}
+					openLink, err := alertOpenLink(urls.OpenURL, executionTime, aiSessionID)
+					if err != nil {
+						return fmt.Errorf("failed to build recipient open url: %w", err)
+					}
+					msg.OpenLink = openLink
+					msg.EditLink = urls.EditURL
 					start := time.Now()
 					defer func() {
 						totalLatency := time.Since(start).Milliseconds()
@@ -1048,15 +1098,24 @@ func (r *AlertReconciler) popCurrentExecution(ctx context.Context, self *runtime
 					}()
 					err = n.SendAlertStatus(msg)
 					if err != nil {
-						notificationErr = fmt.Errorf("failed to send %s notification: %w", notifier.Connector, err)
+						return fmt.Errorf("failed to send %s notification: %w", notifier.Connector, err)
 					}
+					sent = true
 					return nil
 				}()
-				if err != nil {
+			}
+			current.Deliveries = append(current.Deliveries, delivery)
+			if err != nil {
+				// A check cancelled before anything was sent is discarded (see executeAll), so the next check sends the notifications.
+				// Otherwise the check is saved with the error, so the next check doesn't send them again.
+				if errors.Is(err, context.Canceled) && !sent {
 					return err
 				}
+				notificationErr = err
+				delivery.ErrorMessage = err.Error()
 			}
 		}
+		a.State.CurrentExecution.Result.Warnings = append(a.State.CurrentExecution.Result.Warnings, emails.warnings...)
 		sentNotifications = true
 	}
 
@@ -1116,28 +1175,6 @@ func (r *AlertReconciler) exportAttachment(ctx context.Context, self *runtimev1.
 		return nil, false, nil
 	}
 	return attachment, false, nil
-}
-
-// computeInheritedWatermark computes the inherited watermark for the alert.
-// It returns false if the watermark could not be computed.
-func (r *AlertReconciler) computeInheritedWatermark(ctx context.Context, refs []*runtimev1.ResourceName) (time.Time, bool, error) {
-	var t time.Time
-	for _, ref := range refs {
-		q := &queries.ResourceWatermark{
-			ResourceKind: ref.Kind,
-			ResourceName: ref.Name,
-		}
-		err := r.C.Runtime.Query(ctx, r.C.InstanceID, q, alertQueryPriority)
-		if err != nil {
-			return t, false, fmt.Errorf("failed to resolve watermark for %s/%s: %w", ref.Kind, ref.Name, err)
-		}
-
-		if q.Result != nil && (t.IsZero() || q.Result.Before(t)) {
-			t = *q.Result
-		}
-	}
-
-	return t, !t.IsZero(), nil
 }
 
 // calculateAlertExecutionTimes calculates the execution times for an alert, taking into consideration the alert's intervals configuration and previous executions.
@@ -1323,7 +1360,9 @@ func alertQueryForAttributes(a *runtimev1.Alert, adminMeta *drivers.AlertMetadat
 	return nil
 }
 
-func addExecutionTime(openURL string, executionTime time.Time) (string, error) {
+// alertOpenLink builds a notification's open link, which opens the alert's data at the check's execution time.
+// An AI alert's link also names the session of its analysis, which the open page redirects to.
+func alertOpenLink(openURL string, executionTime time.Time, aiSessionID string) (string, error) {
 	u, err := url.Parse(openURL)
 	if err != nil {
 		return "", err
@@ -1333,6 +1372,9 @@ func addExecutionTime(openURL string, executionTime time.Time) (string, error) {
 		return "", err
 	}
 	q.Set("execution_time", executionTime.UTC().Format(time.RFC3339))
+	if aiSessionID != "" {
+		q.Set("session_id", aiSessionID)
+	}
 	u.RawQuery = q.Encode()
 	return u.String(), nil
 }

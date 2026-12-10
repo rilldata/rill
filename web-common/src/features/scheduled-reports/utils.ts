@@ -18,7 +18,8 @@ import {
 import type { RuntimeClient } from "@rilldata/web-common/runtime-client/v2";
 import { ExpressionFilterManager } from "@rilldata/web-common/features/dashboards/filters/ExpressionFilterManager.svelte.ts";
 import type { DashboardConfigProvider } from "@rilldata/web-common/features/dashboards/providers/DashboardConfigProvider.svelte.ts";
-import { setTimeFilterParamsFromV1TimeRanges } from "@rilldata/web-common/features/dashboards/time-controls/time-range-mappers.ts";
+import { convertV1TimeRangesToTimeFilterUrlParams } from "@rilldata/web-common/features/dashboards/time-controls/time-range-mappers.ts";
+import { copyParamsToTarget } from "@rilldata/web-common/lib/url-utils.ts";
 import { convertExpressionToFilterParam } from "@rilldata/web-common/features/dashboards/url-state/filters/converters.ts";
 import { expandCompressedParams } from "@rilldata/web-common/features/dashboards/url-state/compression.ts";
 import { TimeFilterManager } from "@rilldata/web-common/features/dashboards/time-controls/TimeFilterManager.svelte.ts";
@@ -67,6 +68,9 @@ export function getNewReportInitialFormValues(
     // In an embed, only the creator's email gets an open link to the embedder's app.
     // The embed's `user_email` is used if set; otherwise the creator can enter it.
     embedOwnerEmail: showEmbedOwnerEmail ? (userEmail ?? "") : "",
+    // Empty uses the project's default template, which the template field selects when there is one.
+    notificationTemplate: "",
+    notificationMessage: "",
     ...extractRowsAndColumns(aggregationRequest),
   };
 }
@@ -119,6 +123,9 @@ export function getExistingReportInitialFormValues(
     embedOwnerEmail: showEmbedOwnerEmail
       ? (EmbedStore.isEmbedded() ? userEmail : "") || savedOwnerEmail
       : "",
+    // An edited report keeps its template and message, even if the project's default changes later.
+    notificationTemplate: reportSpec.notifyTemplate ?? "",
+    notificationMessage: reportSpec.notifyMessage ?? "",
     ...extractRowsAndColumns(aggregationRequest),
   };
 }
@@ -239,10 +246,12 @@ export function getFilterParamsFromAggregationRequest(
   const timeRange = (aggregationRequest.timeRange as V1TimeRange) ?? {
     isoDuration: TimeRangePreset.ALL_TIME,
   };
-  setTimeFilterParamsFromV1TimeRanges(
+  copyParamsToTarget(
+    convertV1TimeRangesToTimeFilterUrlParams(
+      timeRange,
+      aggregationRequest.comparisonTimeRange,
+    ),
     params,
-    timeRange,
-    aggregationRequest.comparisonTimeRange,
   );
 
   return params;
@@ -270,7 +279,7 @@ export function applyReportFiltersToParams(
 export function extractRowsAndColumns(
   aggregationRequest: V1MetricsViewAggregationRequest,
 ) {
-  const { rows, dimensionColumns, measureColumns } =
+  const { rows, dimensionColumns, measures, measuresOnRows } =
     splitDimensionsAndMeasuresAsRowsAndColumns(aggregationRequest);
 
   const rowFields = rows.map((dimension) =>
@@ -281,11 +290,19 @@ export function extractRowsAndColumns(
     getDimensionNameFromAggregationDimension(dimension),
   );
 
-  const columnsFromMeasures = measureColumns.map((measure) => measure.name!);
+  const measureFields = measures.map((measure) => measure.name!);
+
+  // With measures on rows the measures follow the row dimensions: they are the innermost row level of the pivot.
+  if (measuresOnRows) {
+    return {
+      rows: [...rowFields, ...measureFields],
+      columns: columnsFromDimensions,
+    };
+  }
 
   return {
     rows: rowFields,
-    columns: [...columnsFromDimensions, ...columnsFromMeasures],
+    columns: [...columnsFromDimensions, ...measureFields],
   };
 }
 

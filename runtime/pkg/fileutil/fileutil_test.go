@@ -1,6 +1,7 @@
 package fileutil
 
 import (
+	"os"
 	"os/user"
 	"path/filepath"
 	"testing"
@@ -307,5 +308,121 @@ func TestPrefixUntilLevel(t *testing.T) {
 			got := PrefixUntilLevel(tt.Path, tt.Level, tt.Delim)
 			require.Equal(t, tt.Expected, got)
 		})
+	}
+}
+
+func TestResolveLocalPathSymlinks(t *testing.T) {
+	outside := t.TempDir()
+	secret := filepath.Join(outside, "secret.csv")
+	require.NoError(t, os.WriteFile(secret, []byte("a,b\n1,2\n"), 0o644))
+
+	root := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "data"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "data", "ok.csv"), []byte("a\n1\n"), 0o644))
+	require.NoError(t, os.Symlink(secret, filepath.Join(root, "data", "leak.csv")))
+	require.NoError(t, os.Symlink(outside, filepath.Join(root, "linkdir")))
+	require.NoError(t, os.Symlink(filepath.Join(root, "data"), filepath.Join(root, "datalink")))
+	require.NoError(t, os.Symlink(filepath.Join(outside, "missing.csv"), filepath.Join(root, "data", "dangling.csv")))
+	require.NoError(t, os.MkdirAll(filepath.Join(root, ".git"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(root, ".git", "config"), []byte("[remote]"), 0o644))
+
+	allowed := []string{
+		"data/ok.csv",
+		"datalink/ok.csv",
+		"data/missing.csv",
+		"new_dir/new.csv",
+		// Glob patterns are checked as literal paths; callers check their matches.
+		"data/*.csv",
+		".gi?/config",
+		"[.]git/config",
+		"**/config",
+	}
+	for _, p := range allowed {
+		_, err := ResolveLocalPath(p, root, false)
+		require.NoError(t, err, "path %q", p)
+	}
+
+	rejected := []string{
+		"data/leak.csv",
+		filepath.Join(root, "data", "leak.csv"),
+		"linkdir/secret.csv",
+		"linkdir/*.csv",
+		"linkdir/missing.csv",
+		"data/dangling.csv",
+		".git/config",
+		"./.git/config",
+		"data/../.GIT/config",
+	}
+	for _, p := range rejected {
+		_, err := ResolveLocalPath(p, root, false)
+		require.Error(t, err, "path %q", p)
+	}
+
+	// With host access, symlinks are followed as before.
+	for _, p := range append(allowed, rejected...) {
+		_, err := ResolveLocalPath(p, root, true)
+		require.NoError(t, err, "path %q", p)
+	}
+}
+
+func TestNormalizeRepoPath(t *testing.T) {
+	valid := map[string]string{
+		"":                       "/",
+		"/":                      "/",
+		".":                      "/",
+		"./":                     "/",
+		"//":                     "/",
+		"rill.yaml":              "/rill.yaml",
+		"/rill.yaml":             "/rill.yaml",
+		"./models/foo.sql":       "/models/foo.sql",
+		"/./models//foo.sql":     "/models/foo.sql",
+		"/models/../rill.yaml":   "/rill.yaml",
+		"/models/":               "/models",
+		".git/config":            "/.git/config",
+		"/./.git/config":         "/.git/config",
+		"models/./../.git/HEAD":  "/.git/HEAD",
+		"/models/foo.sql/../bar": "/models/bar",
+	}
+	for p, expected := range valid {
+		got, err := NormalizeRepoPath(p)
+		require.NoError(t, err, "path %q", p)
+		require.Equal(t, expected, got, "path %q", p)
+	}
+
+	invalid := []string{
+		"..",
+		"/..",
+		"../secret.txt",
+		"/../secret.txt",
+		"//../secret.txt",
+		"/models/../../secret.txt",
+		"models/foo\x00.sql",
+	}
+	for _, p := range invalid {
+		_, err := NormalizeRepoPath(p)
+		require.Error(t, err, "path %q", p)
+	}
+}
+
+func TestNormalizeRepoSubpath(t *testing.T) {
+	valid := map[string]string{
+		"":               "",
+		".":              "",
+		"/":              "",
+		"projects/foo":   "projects/foo",
+		"projects/foo/":  "projects/foo",
+		"./projects/foo": "projects/foo",
+		"/projects/foo":  "projects/foo",
+		"a/../b":         "b",
+	}
+	for s, want := range valid {
+		got, err := NormalizeRepoSubpath(s)
+		require.NoError(t, err, "subpath %q", s)
+		require.Equal(t, want, got, "subpath %q", s)
+	}
+	invalid := []string{"..", "../..", "../../..", "projects/../../x", "/../x", ".git", "projects/.git", "./.GIT", "a\x00b"}
+	for _, s := range invalid {
+		_, err := NormalizeRepoSubpath(s)
+		require.Error(t, err, "subpath %q", s)
 	}
 }

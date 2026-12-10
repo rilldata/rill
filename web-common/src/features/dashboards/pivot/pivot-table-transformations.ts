@@ -1,6 +1,15 @@
-import { LOADING_CELL } from "@rilldata/web-common/features/dashboards/pivot/pivot-constants";
+import {
+  LOADING_CELL,
+  PIVOT_ROW_HEADER_KEY,
+  PIVOT_ROW_MEASURE_KEY,
+} from "@rilldata/web-common/features/dashboards/pivot/pivot-constants";
 import { NUM_ROWS_PER_PAGE } from "@rilldata/web-common/features/dashboards/pivot/pivot-infinite-scroll";
 import type { V1MetricsViewAggregationResponseDataItem } from "@rilldata/web-common/runtime-client";
+import {
+  applyRowTotals,
+  getBaseMeasureNames,
+  withMeasureGroup,
+} from "./pivot-row-levels";
 import { createIndexMap, getAccessorForCell } from "./pivot-utils";
 import type { PivotDataRow, PivotDataStoreConfig } from "./types";
 import { PivotChipType } from "./types";
@@ -217,6 +226,37 @@ export function getTotalsRow(
   }
 
   return totalsRow;
+}
+
+/**
+ * The top-level rows of a pivot with measures on rows: one row per base
+ * measure, carrying the measure's totals per column value (the totals-row
+ * response reduced with the measure's group, so the cells use the single-slot
+ * accessors every measure row shares) and its grand total for the totals
+ * column.
+ */
+export function getMeasureRows(
+  config: PivotDataStoreConfig,
+  columnDimensionAxes: Record<string, string[]> = {},
+  totalsRowData: V1MetricsViewAggregationResponseDataItem[] = [],
+  globalTotalsData: V1MetricsViewAggregationResponseDataItem[] = [],
+): PivotDataRow[] {
+  const globalTotals = (globalTotalsData[0] ?? {}) as PivotDataRow;
+  return getBaseMeasureNames(config).map((measure) => {
+    const row: PivotDataRow =
+      reduceTableCellDataIntoRows(
+        withMeasureGroup(config, measure),
+        "",
+        [],
+        columnDimensionAxes,
+        [],
+        totalsRowData,
+      )[0] ?? {};
+    row[PIVOT_ROW_HEADER_KEY] = measure;
+    row[PIVOT_ROW_MEASURE_KEY] = measure;
+    applyRowTotals(row, config, measure, globalTotals);
+    return row;
+  });
 }
 
 export function mergeRowTotalsInOrder(

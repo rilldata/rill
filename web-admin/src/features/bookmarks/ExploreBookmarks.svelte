@@ -1,19 +1,19 @@
 <script lang="ts">
   import { page } from "$app/stores";
   import Bookmarks from "@rilldata/web-admin/features/bookmarks/Bookmarks.svelte";
-  import { createExploreBookmarkLegacyDataTransformer } from "@rilldata/web-admin/features/bookmarks/explore-bookmark-legacy-data-transformer.ts";
   import {
     categorizeBookmarks,
     parseBookmarks,
   } from "@rilldata/web-admin/features/bookmarks/utils.ts";
   import { getBookmarksQueryOptions } from "@rilldata/web-admin/features/bookmarks/selectors.ts";
-  import { createUrlForExploreYAMLDefaultState } from "@rilldata/web-common/features/dashboards/stores/get-explore-state-from-yaml-config.ts";
+  import { createUrlForExploreYAMLDefaultState } from "@rilldata/web-common/features/dashboards/url-state/get-explore-url-params-from-yaml-config.ts";
   import { createRillDefaultExploreUrlParamsV2 } from "@rilldata/web-common/features/dashboards/url-state/get-rill-default-explore-url-params.ts";
   import { getProjectIdQueryOptions } from "@rilldata/web-admin/features/projects/selectors.ts";
   import { ResourceKind } from "@rilldata/web-common/features/entity-management/resource-selectors.ts";
   import { useRuntimeClient } from "@rilldata/web-common/runtime-client/v2";
   import { createQuery } from "@tanstack/svelte-query";
   import { writable } from "svelte/store";
+  import { convertProtoToUrlParams } from "@rilldata/web-common/features/dashboards/proto-state/convert-proto-to-url-params.ts";
 
   const runtimeClient = useRuntimeClient();
 
@@ -46,10 +46,6 @@
     exploreNameStore,
   );
 
-  // Transformer for legacy bookmark data that was stored in proto format.
-  const exploreBookmarkLegacyDataTransformer =
-    createExploreBookmarkLegacyDataTransformer(runtimeClient, exploreNameStore);
-
   // Stable query object for bookmarks for this explore
   const bookmarksQuery = createQuery(
     getBookmarksQueryOptions(
@@ -65,7 +61,8 @@
     bookmarks,
     $page.url.searchParams,
     $rillDefaultExploreURLParams,
-    $exploreBookmarkLegacyDataTransformer,
+    // Transformer for legacy bookmark data that was stored in proto format.
+    (data) => convertProtoToUrlParams(data).toString(),
   );
   // Categorize bookmarks into home, shared and personal bookmarks.
   $: categorizedBookmarks = categorizeBookmarks(parsedBookmarks);

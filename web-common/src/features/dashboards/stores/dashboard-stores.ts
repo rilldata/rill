@@ -1,5 +1,4 @@
 import { LeaderboardContextColumn } from "@rilldata/web-common/features/dashboards/leaderboard-context-column";
-import { getDashboardStateFromUrl } from "@rilldata/web-common/features/dashboards/proto-state/fromProto";
 import {
   getSelectedValuesInFilter,
   getWhereFilterExpressionIndex,
@@ -33,14 +32,29 @@ import {
   SortType,
 } from "web-common/src/features/dashboards/proto-state/derived-types";
 import { dedupePivotChips } from "../pivot/pivot-chip-utils";
+import { expandKeyDepth } from "../pivot/pivot-expand-keys";
+import {
+  flattenPivotChips,
+  placePivotColumns,
+  placePivotRows,
+  splitPivotChips,
+  unflattenPivotChips,
+} from "../pivot/pivot-utils";
 import {
   PivotChipType,
   type PivotChipData,
   type PivotMeasureFormatting,
-  type PivotTableMode,
+  type PivotNestLayout,
+  type PivotTimeColumnOrder,
   type PivotTotalsRowPosition,
 } from "../pivot/types";
-import { isMinimizedAccessor, pivotHasSortField } from "../pivot/pivot-sorting";
+import { pivotHasMeasuresOnRows } from "../pivot/pivot-row-levels";
+import {
+  isMinimizedAccessor,
+  isSortOnChip,
+  pivotHasSortField,
+  sortsByMeasurePosition,
+} from "../pivot/pivot-sorting";
 import { parseMeasureExpression } from "../ephemeral-measures/expression-parser";
 import { notifyEphemeralMeasureChange } from "../ephemeral-measures/notify";
 import type { EphemeralMeasureDef } from "../ephemeral-measures/types";
@@ -205,14 +219,24 @@ function syncDimensions(explore: V1ExploreSpec, exploreState: ExploreState) {
     exploreState.activePage = DashboardState_ActivePage.DEFAULT;
   }
 
-  exploreState.pivot.rows = exploreState.pivot.rows.filter(
-    (dimension) =>
-      dimensionsSet.has(dimension.id) || dimension.type === PivotChipType.Time,
-  );
-
   const ephemeralMeasureNames = new Set(
     exploreState.ephemeralMeasures?.map((def) => def.name) ?? [],
   );
+
+  // The rows hold dimensions and time grains, and the measures when measures
+  // are on rows
+  const countRowMeasures = () =>
+    exploreState.pivot.rows.filter(
+      (chip) => chip.type === PivotChipType.Measure,
+    ).length;
+  const rowMeasureCount = countRowMeasures();
+  exploreState.pivot.rows = exploreState.pivot.rows.filter((chip) => {
+    if (chip.type === PivotChipType.Time) return true;
+    if (chip.type === PivotChipType.Measure) {
+      return measuresSet.has(chip.id) || ephemeralMeasureNames.has(chip.id);
+    }
+    return dimensionsSet.has(chip.id);
+  });
 
   const columnCount = exploreState.pivot.columns.length;
   exploreState.pivot.columns = exploreState.pivot.columns.filter(
@@ -224,14 +248,20 @@ function syncDimensions(explore: V1ExploreSpec, exploreState: ExploreState) {
   );
   const columnRemoved = exploreState.pivot.columns.length !== columnCount;
 
+  const rowMeasureRemoved = countRowMeasures() !== rowMeasureCount;
+
   // A sort on a field the spec no longer has goes with its chip, as the
   // pivot's queries would fail on it. A sort on a measure under one column
   // value is positional, so it goes once any column chip is removed: its
-  // indexes would point at other fields.
+  // indexes would point at other fields. With measures on rows the totals and
+  // value columns sort by the first measure, so a measure removed from the
+  // rows retargets those sorts as well (see removeEphemeralMeasure). A row
+  // dimension does not: the sorts name column values and measures only.
   exploreState.pivot.sorting = exploreState.pivot.sorting.filter(
     (sort) =>
       pivotHasSortField(sort.id, exploreState.pivot) &&
-      !(columnRemoved && isMinimizedAccessor(sort.id)),
+      !(columnRemoved && isMinimizedAccessor(sort.id)) &&
+      !(rowMeasureRemoved && sortsByMeasurePosition(sort.id, true)),
   );
 
   if (exploreState.allDimensionsVisible) {
@@ -252,31 +282,6 @@ const metricsViewReducers = {
       state.entities[name].name = name;
 
       return state;
-    });
-  },
-
-  syncFromUrl(
-    name: string,
-    urlState: string,
-    metricsView: V1MetricsViewSpec,
-    explore: V1ExploreSpec,
-  ) {
-    if (!urlState || !metricsView) return;
-    // not all data for MetricsExplorerEntity will be filled out here.
-    // Hence, it is a Partial<MetricsExplorerEntity>
-    const partial = getDashboardStateFromUrl(urlState, metricsView, explore);
-    if (!partial) return;
-
-    updateMetricsExplorerByName(name, (exploreState) => {
-      for (const key in partial) {
-        exploreState[key] = partial[key];
-      }
-      // this hack is needed since what is shown for comparison is not a single source
-      // TODO: use an enum and get rid of this
-      if (!partial.showTimeComparison) {
-        exploreState.showTimeComparison = false;
-      }
-      correctExploreState(metricsView, exploreState);
     });
   },
 
@@ -313,7 +318,7 @@ const metricsViewReducers = {
       if (!partialExploreState.showTimeComparison) {
         exploreState.showTimeComparison = false;
       }
-      // Partial comes from getMergedExploreState and is already corrected
+      // Partial comes from convertURLSearchParamsToFullExploreState and is already corrected
     });
   },
 
@@ -401,20 +406,66 @@ const metricsViewReducers = {
       exploreState.pivot.rowPage = 1;
       exploreState.pivot.activeCell = null;
 
-      const dimensions = dedupePivotChips(
-        value.filter((val) => val.type !== PivotChipType.Measure),
+      // Measures in the rows put the measures on rows: they follow the row
+      // dimensions as one block and take the rest of the measures with them
+      const { rows, columns } = placePivotRows(
+        dedupePivotChips(value),
+        exploreState.pivot.columns,
       );
+      const dimensions = splitPivotChips(rows).dimension;
+
+      // Only branches in the unchanged dimension prefix can still be open;
+      // measures on rows are the innermost level and never part of a branch.
+      // Compare chip types as well as ids so time grains and ordinary
+      // dimensions with the same name cannot inherit each other's expansion.
+      const previousDimensions = splitPivotChips(
+        exploreState.pivot.rows,
+      ).dimension;
+      let sharedDepth = 0;
+      while (
+        sharedDepth < dimensions.length &&
+        dimensions[sharedDepth].id === previousDimensions[sharedDepth]?.id &&
+        dimensions[sharedDepth].type === previousDimensions[sharedDepth]?.type
+      ) {
+        sharedDepth++;
+      }
+      const expanded = exploreState.pivot.expanded;
+      exploreState.pivot.expanded =
+        expanded === true
+          ? sharedDepth === previousDimensions.length
+            ? true
+            : {}
+          : Object.fromEntries(
+              Object.entries(expanded).filter(([key]) => {
+                const depth = expandKeyDepth(key);
+                return depth <= sharedDepth && depth < dimensions.length;
+              }),
+            );
+
+      // The level follows its dimension when rows move.
+      // If that dimension is gone, a level past the last dimension drops to the last one,
+      // so a dimension added later doesn't open by itself.
+      const expandLevel = exploreState.pivot.expandLevel;
+      if (expandLevel) {
+        const levelChip = previousDimensions[expandLevel];
+        const levelIndex = dimensions.findIndex(
+          (d) => d.id === levelChip?.id && d.type === levelChip?.type,
+        );
+        exploreState.pivot.expandLevel =
+          levelIndex >= 0
+            ? levelIndex
+            : Math.min(expandLevel, Math.max(dimensions.length - 1, 0));
+      }
 
       if (exploreState.pivot.sorting.length) {
         const accessor = exploreState.pivot.sorting[0].id;
-        const anchorDimension = dimensions?.[0]?.id;
-        if (accessor !== anchorDimension) {
+        if (!isSortOnChip(accessor, dimensions?.[0])) {
           exploreState.pivot.sorting = [];
         }
       }
 
-      exploreState.pivot.expanded = {};
-      exploreState.pivot.rows = dimensions;
+      exploreState.pivot.rows = rows;
+      exploreState.pivot.columns = columns;
     });
   },
 
@@ -423,7 +474,12 @@ const metricsViewReducers = {
       exploreState.pivot.rowPage = 1;
       exploreState.pivot.activeCell = null;
 
-      const columns = dedupePivotChips(value);
+      // A measure placed in the columns takes the rest of the measures out of
+      // the rows, so the measures are never split across the zones
+      const { rows, columns } = placePivotColumns(
+        dedupePivotChips(value),
+        exploreState.pivot.rows,
+      );
 
       if (exploreState.pivot.sorting.length) {
         const accessor = exploreState.pivot.sorting[0].id;
@@ -433,14 +489,11 @@ const metricsViewReducers = {
           if (!validAccessors.includes(accessor)) {
             exploreState.pivot.sorting = [];
           }
-        } else {
-          const anchorDimension = exploreState.pivot.rows?.[0]?.id;
-          if (accessor !== anchorDimension) {
-            exploreState.pivot.sorting = [];
-          }
+        } else if (!isSortOnChip(accessor, rows?.[0])) {
+          exploreState.pivot.sorting = [];
         }
       }
-      exploreState.pivot.expanded = {};
+      exploreState.pivot.rows = rows;
       exploreState.pivot.columns = columns;
     });
   },
@@ -457,23 +510,77 @@ const metricsViewReducers = {
 
       exploreState.pivot.rowPage = 1;
       exploreState.pivot.activeCell = null;
-      exploreState.pivot.expanded = {};
 
-      if (value.type === PivotChipType.Measure) {
-        exploreState.pivot.columns.push(value);
+      // A field added to the rows goes after the row dimensions or the
+      // measures, which stay last. Measures are one axis: adding one to a zone
+      // moves them all there.
+      if (rows) {
+        const placed = placePivotRows(
+          [...exploreState.pivot.rows, value],
+          exploreState.pivot.columns,
+        );
+        exploreState.pivot.rows = placed.rows;
+        exploreState.pivot.columns = placed.columns;
+      } else if (value.type === PivotChipType.Measure) {
+        const placed = placePivotColumns(
+          [...exploreState.pivot.columns, value],
+          exploreState.pivot.rows,
+        );
+        exploreState.pivot.rows = placed.rows;
+        exploreState.pivot.columns = placed.columns;
       } else {
-        if (rows) {
-          exploreState.pivot.rows.push(value);
-        } else {
-          exploreState.pivot.columns.push(value);
-        }
+        exploreState.pivot.columns.push(value);
       }
+    });
+  },
+
+  /**
+   * Moves the measures between the columns and the rows. On rows they are the
+   * innermost row level, after the row dimensions (see pivot-row-levels.ts).
+   * A sort on the first row dimension stays, since it names the same column
+   * in both layouts; any other sort is reset, since its keys differ between
+   * the layouts. The expanded rows stay, since they only name row dimensions.
+   */
+  setPivotMeasuresOnRows(name: string, onRows: boolean) {
+    updateMetricsExplorerByName(name, (exploreState) => {
+      const { dimension: columnDimensions, measure: columnMeasures } =
+        splitPivotChips(exploreState.pivot.columns);
+      const { dimension: rowDimensions, measure: rowMeasures } =
+        splitPivotChips(exploreState.pivot.rows);
+      // Already in place: keep the sort.
+      if (onRows ? !columnMeasures.length : !rowMeasures.length) return;
+      const measures = [...rowMeasures, ...columnMeasures];
+
+      exploreState.pivot = {
+        ...exploreState.pivot,
+        rows: onRows ? [...rowDimensions, ...measures] : rowDimensions,
+        columns: onRows ? columnDimensions : [...columnDimensions, ...measures],
+        sorting: exploreState.pivot.sorting.filter((sort) =>
+          isSortOnChip(sort.id, rowDimensions[0]),
+        ),
+        rowPage: 1,
+        activeCell: null,
+      };
     });
   },
 
   setPivotExpanded(name: string, expanded: ExpandedState) {
     updateMetricsExplorerByName(name, (exploreState) => {
       exploreState.pivot = { ...exploreState.pivot, expanded };
+    });
+  },
+
+  // Opening rows by level starts over: rows toggled by hand and their
+  // "Show more" limits are cleared.
+  setPivotExpandLevel(name: string, expandLevel: number) {
+    updateMetricsExplorerByName(name, (exploreState) => {
+      exploreState.pivot = {
+        ...exploreState.pivot,
+        expandLevel,
+        expanded: {},
+        nestedRowLimits: {},
+        activeCell: null,
+      };
     });
   },
 
@@ -489,7 +596,6 @@ const metricsViewReducers = {
         ...exploreState.pivot,
         sorting,
         rowPage: 1,
-        expanded: {},
         activeCell: null,
       };
     });
@@ -533,6 +639,7 @@ const metricsViewReducers = {
         rows: dedupePivotChips(rows),
         columns: dedupePivotChips(columns),
         expanded: {},
+        expandLevel: undefined,
         sorting: [],
         columnPage: 1,
         rowPage: 1,
@@ -698,20 +805,40 @@ const metricsViewReducers = {
     });
   },
 
-  setPivotTableMode(
-    name: string,
-    tableMode: PivotTableMode,
-    rows: PivotChipData[],
-    columns: PivotChipData[],
-  ) {
+  /**
+   * Switches the pivot between the nested and the flat table, as the toolbar
+   * does. Going flat keeps the nested rows in the pivot state, and going back
+   * places the flat table's fields that way again (see unflattenPivotChips).
+   */
+  setPivotFlat(name: string, flat: boolean) {
     updateMetricsExplorerByName(name, (exploreState) => {
+      const pivot = exploreState.pivot;
+      if ((pivot.tableMode === "flat") === flat) return;
+      let rows: PivotChipData[] = [];
+      let columns: PivotChipData[];
+      let nestLayout: PivotNestLayout | undefined;
+      if (flat) {
+        nestLayout = {
+          rows: pivot.rows.map(({ id, type }) => ({ id, type })),
+          measuresOnRows: pivotHasMeasuresOnRows(pivot),
+        };
+        // A flat table has no measure axis: measures on rows become columns
+        columns = flattenPivotChips(pivot.rows, pivot.columns);
+      } else {
+        ({ rows, columns } = unflattenPivotChips(
+          pivot.columns,
+          pivot.nestLayout ?? null,
+        ));
+      }
       exploreState.pivot = {
-        ...exploreState.pivot,
-        tableMode,
+        ...pivot,
+        tableMode: flat ? "flat" : "nest",
+        nestLayout,
         rows: dedupePivotChips(rows),
         columns: dedupePivotChips(columns),
         sorting: [],
         expanded: {},
+        expandLevel: undefined,
         activeCell: null,
       };
     });
@@ -731,16 +858,20 @@ const metricsViewReducers = {
     });
   },
 
+  // Turning a totals row on can place it in the same update,
+  // so the url records both.
   setPivotTotals(
     name: string,
     showTotalsColumn: boolean,
     showTotalsRow: boolean,
+    totalsRowPosition?: PivotTotalsRowPosition,
   ) {
     updateMetricsExplorerByName(name, (exploreState) => {
       exploreState.pivot = {
         ...exploreState.pivot,
         showTotalsColumn,
         showTotalsRow,
+        ...(totalsRowPosition ? { totalsRowPosition } : {}),
         expanded: {},
         activeCell: null,
         rowPage: 1,
@@ -755,6 +886,26 @@ const metricsViewReducers = {
       exploreState.pivot = {
         ...exploreState.pivot,
         totalsRowPosition: position,
+      };
+    });
+  },
+
+  // Reversing the time columns moves every column to another position, so
+  // the state that points at columns by position resets: the column page,
+  // the active cell and a sort on a measure under one column value. Expanded
+  // rows are keyed by row values and stay open.
+  setPivotTimeColumnOrder(name: string, order: PivotTimeColumnOrder) {
+    updateMetricsExplorerByName(name, (exploreState) => {
+      if ((exploreState.pivot.timeColumnOrder ?? "asc") === order) return;
+      exploreState.pivot = {
+        ...exploreState.pivot,
+        timeColumnOrder: order,
+        sorting: exploreState.pivot.sorting.filter(
+          (sort) => !isMinimizedAccessor(sort.id),
+        ),
+        columnPage: 1,
+        rowPage: 1,
+        activeCell: null,
       };
     });
   },
@@ -795,25 +946,28 @@ const metricsViewReducers = {
       ];
       exploreState.allMeasuresVisible = false;
       if (exploreState.activePage === DashboardState_ActivePage.PIVOT) {
-        exploreState.pivot.rowPage = 1;
-        exploreState.pivot.activeCell = null;
-        const firstMeasure = exploreState.pivot.columns.findIndex(
-          (col) => col.type === PivotChipType.Measure,
+        const pivot = exploreState.pivot;
+        pivot.rowPage = 1;
+        pivot.activeCell = null;
+        // The measures are one axis, in the rows or in the columns, and the
+        // new one joins them there.
+        const onRows = pivotHasMeasuresOnRows(pivot);
+        const zone = onRows ? pivot.rows : pivot.columns;
+        const firstMeasure = zone.findIndex(
+          (chip) => chip.type === PivotChipType.Measure,
         );
         // A nested table's sort on a measure under a column value names the
         // measure by position, which inserting before it shifts.
-        if (firstMeasure !== -1 && exploreState.pivot.tableMode !== "flat") {
-          exploreState.pivot.sorting = exploreState.pivot.sorting.filter(
-            (sort) => !isMinimizedAccessor(sort.id),
+        if (firstMeasure !== -1 && pivot.tableMode !== "flat") {
+          pivot.sorting = pivot.sorting.filter(
+            (sort) => !sortsByMeasurePosition(sort.id, onRows),
           );
         }
-        exploreState.pivot.columns.splice(
-          firstMeasure === -1
-            ? exploreState.pivot.columns.length
-            : firstMeasure,
-          0,
-          { id: def.name, title: def.displayName, type: PivotChipType.Measure },
-        );
+        zone.splice(firstMeasure === -1 ? zone.length : firstMeasure, 0, {
+          id: def.name,
+          title: def.displayName,
+          type: PivotChipType.Measure,
+        });
       }
     });
     notifyEphemeralMeasureChange("created", def.displayName);
@@ -827,9 +981,10 @@ const metricsViewReducers = {
         exploreState.ephemeralMeasures ?? []
       ).map((d) => (d.name === def.name ? def : d));
       // Chip titles are denormalized; keep any placed pivot chip in sync on rename.
-      exploreState.pivot.columns = exploreState.pivot.columns.map((col) =>
-        col.id === def.name ? { ...col, title: def.displayName } : col,
-      );
+      const rename = (chip: PivotChipData) =>
+        chip.id === def.name ? { ...chip, title: def.displayName } : chip;
+      exploreState.pivot.rows = exploreState.pivot.rows.map(rename);
+      exploreState.pivot.columns = exploreState.pivot.columns.map(rename);
     });
     notifyEphemeralMeasureChange("updated", def.displayName);
   },
@@ -851,18 +1006,24 @@ const metricsViewReducers = {
       ).filter((d) => d.name !== measureName);
 
       // Remove all usages across views.
-      exploreState.pivot.rowPage = 1;
-      exploreState.pivot.activeCell = null;
-      const columnCount = exploreState.pivot.columns.length;
-      exploreState.pivot.columns = exploreState.pivot.columns.filter(
-        (col) => col.id !== measureName,
-      );
-      const columnRemoved = exploreState.pivot.columns.length !== columnCount;
+      const pivot = exploreState.pivot;
+      pivot.rowPage = 1;
+      pivot.activeCell = null;
+      const wasOnRows = pivotHasMeasuresOnRows(pivot);
+      const chipCount = pivot.rows.length + pivot.columns.length;
+      pivot.rows = pivot.rows.filter((chip) => chip.id !== measureName);
+      pivot.columns = pivot.columns.filter((chip) => chip.id !== measureName);
+      const chipRemoved =
+        pivot.rows.length + pivot.columns.length !== chipCount;
       // A sort on a measure under a column value names the measure by
-      // position, which removing a measure column before it shifts.
-      exploreState.pivot.sorting = exploreState.pivot.sorting.filter(
+      // position, which removing a measure before it shifts. The row header
+      // and totals sorts of measures on rows go when the last measure leaves
+      // the rows.
+      pivot.sorting = pivot.sorting.filter(
         (s) =>
-          s.id !== measureName && !(columnRemoved && isMinimizedAccessor(s.id)),
+          s.id !== measureName &&
+          !(chipRemoved && sortsByMeasurePosition(s.id, wasOnRows)) &&
+          pivotHasSortField(s.id, pivot),
       );
       if (exploreState.pivot.measureFormatting?.[measureName]) {
         const measureFormatting = { ...exploreState.pivot.measureFormatting };
@@ -943,15 +1104,6 @@ export function useExploreState(name: string): Readable<ExploreState> {
   return derived(metricsExplorerStore, ($store) => {
     return $store.entities[name];
   });
-}
-
-export function useStableExploreState(exploreNameStore: Readable<string>) {
-  return derived(
-    [metricsExplorerStore, exploreNameStore],
-    ([$store, $exploreName]) => {
-      return $store.entities[$exploreName];
-    },
-  );
 }
 
 export function sortTypeForContextColumnType(

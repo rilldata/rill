@@ -13,21 +13,23 @@ import (
 
 // Built-in resource kinds
 const (
-	ResourceKindProjectParser  string = "rill.runtime.v1.ProjectParser"
-	ResourceKindSource         string = "rill.runtime.v1.Source"
-	ResourceKindModel          string = "rill.runtime.v1.Model"
-	ResourceKindMetricsView    string = "rill.runtime.v1.MetricsView"
-	ResourceKindExplore        string = "rill.runtime.v1.Explore"
-	ResourceKindMigration      string = "rill.runtime.v1.Migration"
-	ResourceKindReport         string = "rill.runtime.v1.Report"
-	ResourceKindAlert          string = "rill.runtime.v1.Alert"
-	ResourceKindRefreshTrigger string = "rill.runtime.v1.RefreshTrigger"
-	ResourceKindTheme          string = "rill.runtime.v1.Theme"
-	ResourceKindComponent      string = "rill.runtime.v1.Component"
-	ResourceKindCanvas         string = "rill.runtime.v1.Canvas"
-	ResourceKindAPI            string = "rill.runtime.v1.API"
-	ResourceKindConnector      string = "rill.runtime.v1.Connector"
-	ResourceKindSkill          string = "rill.runtime.v1.Skill"
+	ResourceKindProjectParser        string = "rill.runtime.v1.ProjectParser"
+	ResourceKindSource               string = "rill.runtime.v1.Source"
+	ResourceKindModel                string = "rill.runtime.v1.Model"
+	ResourceKindMetricsView          string = "rill.runtime.v1.MetricsView"
+	ResourceKindExplore              string = "rill.runtime.v1.Explore"
+	ResourceKindMigration            string = "rill.runtime.v1.Migration"
+	ResourceKindReport               string = "rill.runtime.v1.Report"
+	ResourceKindAlert                string = "rill.runtime.v1.Alert"
+	ResourceKindRefreshTrigger       string = "rill.runtime.v1.RefreshTrigger"
+	ResourceKindTheme                string = "rill.runtime.v1.Theme"
+	ResourceKindComponent            string = "rill.runtime.v1.Component"
+	ResourceKindCanvas               string = "rill.runtime.v1.Canvas"
+	ResourceKindAPI                  string = "rill.runtime.v1.API"
+	ResourceKindConnector            string = "rill.runtime.v1.Connector"
+	ResourceKindSkill                string = "rill.runtime.v1.Skill"
+	ResourceKindNotificationTemplate string = "rill.runtime.v1.NotificationTemplate"
+	ResourceKindTranslation          string = "rill.runtime.v1.Translation"
 )
 
 // ResourceKindFromPretty converts a user-friendly resource kind to a runtime resource kind.
@@ -64,6 +66,10 @@ func ResourceKindFromShorthand(kind string) string {
 		return ResourceKindConnector
 	case "skill":
 		return ResourceKindSkill
+	case "notificationtemplate", "notification_template":
+		return ResourceKindNotificationTemplate
+	case "translation":
+		return ResourceKindTranslation
 	default:
 		return kind
 	}
@@ -85,7 +91,9 @@ func IsKnownResourceKind(kind string) bool {
 		ResourceKindCanvas,
 		ResourceKindAPI,
 		ResourceKindConnector,
-		ResourceKindSkill:
+		ResourceKindSkill,
+		ResourceKindNotificationTemplate,
+		ResourceKindTranslation:
 		return true
 	default:
 		return false
@@ -121,6 +129,10 @@ func ResourceKindFromParser(kind parser.ResourceKind) string {
 		return ResourceKindConnector
 	case parser.ResourceKindSkill:
 		return ResourceKindSkill
+	case parser.ResourceKindNotificationTemplate:
+		return ResourceKindNotificationTemplate
+	case parser.ResourceKindTranslation:
+		return ResourceKindTranslation
 	default:
 		panic(fmt.Errorf("unknown parser resource type %q", kind))
 	}
@@ -155,6 +167,10 @@ func ResourceKindToParser(kind string) parser.ResourceKind {
 		return parser.ResourceKindConnector
 	case ResourceKindSkill:
 		return parser.ResourceKindSkill
+	case ResourceKindNotificationTemplate:
+		return parser.ResourceKindNotificationTemplate
+	case ResourceKindTranslation:
+		return parser.ResourceKindTranslation
 	case ResourceKindProjectParser, ResourceKindRefreshTrigger:
 		panic(fmt.Errorf("unsupported resource type %q", kind))
 	default:

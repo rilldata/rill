@@ -1,4 +1,6 @@
+import { PIVOT_ROW_HEADER_KEY } from "@rilldata/web-common/features/dashboards/pivot/pivot-constants";
 import {
+  canExportPivot,
   getPivotAggregationRequest,
   getPivotExportConditionalFormats,
 } from "@rilldata/web-common/features/dashboards/pivot/pivot-export";
@@ -101,6 +103,148 @@ describe("getPivotAggregationRequest", () => {
     expect(
       flatRequestSort([{ id: "bid_price", desc: true }], false, timeOnly),
     ).toEqual([{ name: "timestamp_rill_TIME_GRAIN_DAY", desc: false }]);
+  });
+
+  it("sorts the first row dimension by the row header when measures are on rows", () => {
+    const rows = [
+      chip(PivotChipType.Dimension, "publisher"),
+      chip(PivotChipType.Dimension, "domain"),
+      chip(PivotChipType.Measure, "impressions"),
+    ];
+    const request = getPivotAggregationRequest({
+      instanceId: "default",
+      metricsViewName: "AdBids_metrics",
+      timeDimension: "timestamp",
+      exploreState: {
+        selectedTimezone: "UTC",
+        whereFilter: createAndExpression([]),
+      } as ExploreState,
+      timeRange: { start: "2024-01-01T00:00:00Z", end: "2024-02-01T00:00:00Z" },
+      rows,
+      columns: {
+        dimension: [chip(PivotChipType.Time, V1TimeGrain.TIME_GRAIN_DAY)],
+        measure: [],
+      },
+      enableComparison: false,
+      comparisonTime: undefined,
+      isFlat: false,
+      pivotState: {
+        rows,
+        columns: [],
+        sorting: [{ id: PIVOT_ROW_HEADER_KEY, desc: true }],
+        expanded: {},
+        columnPage: 1,
+        rowPage: 1,
+        enableComparison: false,
+        tableMode: "nest",
+        activeCell: null,
+        showTotalsColumn: true,
+        showTotalsRow: true,
+      },
+    });
+    expect(request?.pivotMeasuresOnRows).toBe(true);
+    expect(request?.sort).toEqual([
+      { name: "publisher", desc: true },
+      { name: "domain", desc: false },
+    ]);
+  });
+
+  it.each([
+    ["the time column", "timestamp_rill_TIME_GRAIN_DAY"],
+    ["the row header", PIVOT_ROW_HEADER_KEY],
+  ])(
+    "keeps a descending time row sort stored on %s with measures on rows",
+    (_, sortId) => {
+      const day = chip(PivotChipType.Time, V1TimeGrain.TIME_GRAIN_DAY);
+      const rows = [day, chip(PivotChipType.Measure, "impressions")];
+      const request = getPivotAggregationRequest({
+        instanceId: "default",
+        metricsViewName: "AdBids_metrics",
+        timeDimension: "timestamp",
+        exploreState: {
+          selectedTimezone: "UTC",
+          whereFilter: createAndExpression([]),
+        } as ExploreState,
+        timeRange: {
+          start: "2024-01-01T00:00:00Z",
+          end: "2024-02-01T00:00:00Z",
+        },
+        rows,
+        columns: {
+          dimension: [chip(PivotChipType.Dimension, "publisher")],
+          measure: [],
+        },
+        enableComparison: false,
+        comparisonTime: undefined,
+        isFlat: false,
+        pivotState: {
+          rows,
+          columns: [],
+          sorting: [{ id: sortId, desc: true }],
+          expanded: {},
+          columnPage: 1,
+          rowPage: 1,
+          enableComparison: false,
+          tableMode: "nest",
+          activeCell: null,
+          showTotalsColumn: true,
+          showTotalsRow: true,
+        },
+      });
+      // The request sorts by the time column's export alias
+      expect(request?.sort).toEqual([
+        { name: "Time TIME_GRAIN_DAY", desc: true },
+      ]);
+    },
+  );
+});
+
+describe("canExportPivot", () => {
+  const dim = chip(PivotChipType.Dimension, "domain");
+  const time = chip(PivotChipType.Time, V1TimeGrain.TIME_GRAIN_DAY);
+  const measure = chip(PivotChipType.Measure, "impressions");
+
+  it.each([
+    ["an empty pivot", [], [], [], false, false],
+    ["an empty flat table", [], [], [], true, false],
+    ["column dimensions without a measure", [], [dim], [], false, false],
+    [
+      "row and column dimensions without a measure",
+      [dim],
+      [time],
+      [],
+      false,
+      false,
+    ],
+    ["row dimensions without a measure", [dim], [], [], false, true],
+    ["a flat table of dimensions", [], [dim, time], [], true, true],
+    ["a measure alone", [], [], [measure], false, true],
+    ["column dimensions with a measure", [], [dim], [measure], false, true],
+    ["a measure on rows alone", [measure], [], [], false, true],
+    [
+      "a measure on rows with column dimensions",
+      [measure],
+      [time],
+      [],
+      false,
+      true,
+    ],
+    [
+      "measures on rows with row and column dimensions",
+      [measure, dim],
+      [time],
+      [],
+      false,
+      true,
+    ],
+  ])("%s", (_, rows, dimensions, measures, isFlat, expected) => {
+    expect(
+      canExportPivot(
+        rows,
+        { dimension: dimensions, measure: measures },
+        isFlat,
+      ),
+    ).toBe(expected);
   });
 });
 

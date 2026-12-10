@@ -43,10 +43,12 @@ build, so you rarely need to run `build:i18n` manually during development.
 - Pass interpolation values as a named object: `m.welcome_greeting({ name })`.
 - Override the locale per call when needed: `m.common_cancel({}, { locale: "de" })`.
 
-Locale detection is configured per app in each `vite.config.ts`. `web-local`
-uses `["preferredLanguage", "baseLocale"]` (the browser's preferred language,
-falling back to English); `web-admin` adds a `localStorage` step in front so a
-user's explicit choice persists.
+Locale detection is configured per app in each `vite.config.ts`. Both `web-local`
+and `web-admin` use `["localStorage", "preferredLanguage", "baseLocale"]`: a
+user's explicit choice (persisted by `setLocale`) wins, then the browser's
+preferred language, falling back to English. `setLocale` can only persist a
+choice through a writable strategy such as `localStorage`; without one, the
+reload it triggers falls back to the browser's language.
 
 ## Conventions
 
