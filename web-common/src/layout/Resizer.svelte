@@ -25,10 +25,31 @@
   export let disabled = false;
   export let justify: "center" | "start" | "end" = "center";
   export let hang = true;
+  // Accessible name. When set, the handle is a keyboard-operable splitter:
+  // it gets the separator role with its current, minimum and maximum size,
+  // and the arrow keys, Home and End resize it (reported through `onUpdate`).
+  export let label: string | undefined = undefined;
+
+  // Pixels that one arrow key press moves the handle.
+  const KEYBOARD_STEP = 16;
+  // The arrow key that grows the resized element: the one pointing away from it.
+  const GROW_KEYS = {
+    left: "ArrowLeft",
+    right: "ArrowRight",
+    top: "ArrowUp",
+    bottom: "ArrowDown",
+  };
+  const SHRINK_KEYS = {
+    left: "ArrowRight",
+    right: "ArrowLeft",
+    top: "ArrowDown",
+    bottom: "ArrowUp",
+  };
 
   let start = 0;
   let startingDimension = dimension;
   let hover = false;
+  let focused = false;
   let timeout: ReturnType<typeof setTimeout> | null = null;
   // Pending animation frame for the latest mouse move, so the drag end can
   // flush it and report the final dimension.
@@ -103,11 +124,43 @@
     if (onUpdate) onUpdate(dimension);
     if (onReset) onReset();
   }
+
+  function handleKeydown(e: KeyboardEvent) {
+    if (!label) return;
+
+    let target: number;
+    if (e.key === GROW_KEYS[side]) {
+      target = dimension + KEYBOARD_STEP;
+    } else if (e.key === SHRINK_KEYS[side]) {
+      target = dimension - KEYBOARD_STEP;
+    } else if (e.key === "Home") {
+      target = min;
+    } else if (e.key === "End") {
+      target = max;
+    } else {
+      return;
+    }
+
+    e.preventDefault();
+    dimension = Math.min(max, Math.max(min, target));
+    if (onUpdate) onUpdate(dimension);
+  }
 </script>
 
 <button
   type="button"
   {disabled}
+  role={label ? "separator" : undefined}
+  aria-label={label}
+  aria-orientation={label
+    ? direction === "EW"
+      ? "vertical"
+      : "horizontal"
+    : undefined}
+  aria-valuenow={label ? Math.round(dimension) : undefined}
+  aria-valuemin={label ? min : undefined}
+  aria-valuemax={label ? max : undefined}
+  title={label}
   class:absolute
   class="{direction} {side} justify-{justify}"
   class:hang
@@ -131,8 +184,11 @@
     timeout = null;
     hover = false;
   }}
+  onkeydown={handleKeydown}
+  onfocus={() => (focused = true)}
+  onblur={() => (focused = false)}
 >
-  {#if hover || resizing}
+  {#if hover || resizing || (label && focused)}
     <slot />
   {/if}
 </button>
