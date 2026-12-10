@@ -101,6 +101,21 @@ func (c *connection) restrictedAccess(userInitQueries []string) ([]string, *rduc
 	// It is outside the instance's directories, under a name that cannot be an instance ID, so no connector's DuckDB can write to it either.
 	secretDir := filepath.Join(filepath.Dir(filepath.Dir(dataDir)), ".duckdb_no_persistent_secrets")
 	restrictedInitQueries := []string{fmt.Sprintf("SET extension_directory=%s", safeSQLString(extensionDir))}
+
+	// The httpfs extension reads the host's CA certificate bundle to verify HTTPS servers, and fails if access to it is restricted.
+	// DuckDB can write to every allowed location, so instead of allowing the host's bundle, point httpfs at a copy in the instance's temporary directory.
+	// Project SQL can change the copy, but that only affects the instance's own HTTPS requests.
+	caCertDir, err := c.storage.TempDir("ca_certificates")
+	if err != nil {
+		return nil, nil, err
+	}
+	caCertFile, err := copySystemCACertificates(caCertDir)
+	if err != nil {
+		return nil, nil, err
+	}
+	if caCertFile != "" {
+		restrictedInitQueries = append(restrictedInitQueries, fmt.Sprintf("SET GLOBAL ca_cert_file=%s", safeSQLString(caCertFile)))
+	}
 	restrictedInitQueries = append(restrictedInitQueries, userInitQueries...)
 
 	return initQueries, &rduckdb.RestrictedAccess{
@@ -438,6 +453,47 @@ func appendAllowedFile(files []string, path string) []string {
 	default:
 		return append(files, path)
 	}
+}
+
+// systemCACertificateFiles are the CA certificate bundles that the httpfs extension looks for, in its order.
+var systemCACertificateFiles = []string{
+	"/etc/ssl/certs/ca-certificates.crt",
+	"/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",
+	"/etc/pki/tls/certs/ca-bundle.crt",
+	"/etc/ssl/ca-bundle.pem",
+	"/etc/ssl/cert.pem",
+}
+
+// copySystemCACertificates copies the first of the systemCACertificateFiles that exists to dir, and returns the copy's path.
+// It returns an empty path if none exists.
+// It copies again each time, which also undoes changes that project SQL made to the previous copy.
+// The copy is renamed into place, so databases that are reading the previous copy never see a partial file.
+func copySystemCACertificates(dir string) (string, error) {
+	for _, src := range systemCACertificateFiles {
+		data, err := os.ReadFile(src)
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			return "", fmt.Errorf("failed to read CA certificates: %w", err)
+		}
+		tmp, err := os.CreateTemp(dir, "ca_certificates_*.tmp")
+		if err != nil {
+			return "", err
+		}
+		_, err = tmp.Write(data)
+		err = errors.Join(err, tmp.Close())
+		dst := filepath.Join(dir, "ca_certificates.pem")
+		if err == nil {
+			err = os.Rename(tmp.Name(), dst)
+		}
+		if err != nil {
+			_ = os.Remove(tmp.Name())
+			return "", fmt.Errorf("failed to copy CA certificates: %w", err)
+		}
+		return dst, nil
+	}
+	return "", nil
 }
 
 // InstallRestrictedExtensions installs the restrictedExtensions, and returns an error if any of them is unavailable.
