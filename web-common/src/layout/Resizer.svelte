@@ -142,6 +142,9 @@
     }
 
     e.preventDefault();
+    // The key is used up here: window listeners must not act on it too,
+    // like the Explore time chart, which pans the time range on Left and Right.
+    e.stopPropagation();
     dimension = Math.min(max, Math.max(min, target));
     if (onUpdate) onUpdate(dimension);
   }

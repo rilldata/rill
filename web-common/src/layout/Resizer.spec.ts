@@ -78,6 +78,26 @@ describe("Resizer", () => {
     expect(reported).toEqual([1080, 1080, 240, 240]);
   });
 
+  it("keeps the keys it uses from the page's own shortcuts", async () => {
+    // Pages listen for keys on the window: the Explore time chart pans its time range on Left and Right.
+    const pageKeys: string[] = [];
+    const onWindowKeydown = (e: KeyboardEvent) => pageKeys.push(e.key);
+    window.addEventListener("keydown", onWindowKeydown);
+    try {
+      const reported = renderResizer();
+      const handle = screen.getByRole("separator");
+
+      for (const key of ["ArrowLeft", "ArrowRight", "Home", "End", "e"]) {
+        await fireEvent.keyDown(handle, { key });
+      }
+
+      expect(reported).toEqual([516, 500, 240, 1080]);
+      expect(pageKeys).toEqual(["e"]);
+    } finally {
+      window.removeEventListener("keydown", onWindowKeydown);
+    }
+  });
+
   it("stays a plain mouse-only button without a label", async () => {
     const reported = renderResizer({ label: undefined });
 
