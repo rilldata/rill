@@ -107,6 +107,9 @@ const (
 	AdminService_CreateWhitelistedDomain_FullMethodName                  = "/rill.admin.v1.AdminService/CreateWhitelistedDomain"
 	AdminService_RemoveWhitelistedDomain_FullMethodName                  = "/rill.admin.v1.AdminService/RemoveWhitelistedDomain"
 	AdminService_ListWhitelistedDomains_FullMethodName                   = "/rill.admin.v1.AdminService/ListWhitelistedDomains"
+	AdminService_GetSlackIntegration_FullMethodName                      = "/rill.admin.v1.AdminService/GetSlackIntegration"
+	AdminService_UpdateSlackIntegration_FullMethodName                   = "/rill.admin.v1.AdminService/UpdateSlackIntegration"
+	AdminService_DeleteSlackIntegration_FullMethodName                   = "/rill.admin.v1.AdminService/DeleteSlackIntegration"
 	AdminService_SearchUsers_FullMethodName                              = "/rill.admin.v1.AdminService/SearchUsers"
 	AdminService_SearchProjectUsers_FullMethodName                       = "/rill.admin.v1.AdminService/SearchProjectUsers"
 	AdminService_ListSuperusers_FullMethodName                           = "/rill.admin.v1.AdminService/ListSuperusers"
@@ -406,6 +409,13 @@ type AdminServiceClient interface {
 	RemoveWhitelistedDomain(ctx context.Context, in *RemoveWhitelistedDomainRequest, opts ...grpc.CallOption) (*RemoveWhitelistedDomainResponse, error)
 	// ListWhitelistedDomains lists all the whitelisted domains for the organization
 	ListWhitelistedDomains(ctx context.Context, in *ListWhitelistedDomainsRequest, opts ...grpc.CallOption) (*ListWhitelistedDomainsResponse, error)
+	// GetSlackIntegration returns the status of the Rill app for Slack in an organization.
+	GetSlackIntegration(ctx context.Context, in *GetSlackIntegrationRequest, opts ...grpc.CallOption) (*GetSlackIntegrationResponse, error)
+	// UpdateSlackIntegration pauses or resumes the Rill app for Slack in an organization.
+	UpdateSlackIntegration(ctx context.Context, in *UpdateSlackIntegrationRequest, opts ...grpc.CallOption) (*UpdateSlackIntegrationResponse, error)
+	// DeleteSlackIntegration uninstalls the Rill app from an organization's Slack workspace.
+	// It deletes the stored credentials, the users' connections and the conversation mappings.
+	DeleteSlackIntegration(ctx context.Context, in *DeleteSlackIntegrationRequest, opts ...grpc.CallOption) (*DeleteSlackIntegrationResponse, error)
 	// GetUsersByEmail returns users by email
 	SearchUsers(ctx context.Context, in *SearchUsersRequest, opts ...grpc.CallOption) (*SearchUsersResponse, error)
 	// SearchProjectUsers returns users who has access to to a project (including org members that have access through a usergroup)
@@ -1491,6 +1501,36 @@ func (c *adminServiceClient) ListWhitelistedDomains(ctx context.Context, in *Lis
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ListWhitelistedDomainsResponse)
 	err := c.cc.Invoke(ctx, AdminService_ListWhitelistedDomains_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *adminServiceClient) GetSlackIntegration(ctx context.Context, in *GetSlackIntegrationRequest, opts ...grpc.CallOption) (*GetSlackIntegrationResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetSlackIntegrationResponse)
+	err := c.cc.Invoke(ctx, AdminService_GetSlackIntegration_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *adminServiceClient) UpdateSlackIntegration(ctx context.Context, in *UpdateSlackIntegrationRequest, opts ...grpc.CallOption) (*UpdateSlackIntegrationResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(UpdateSlackIntegrationResponse)
+	err := c.cc.Invoke(ctx, AdminService_UpdateSlackIntegration_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *adminServiceClient) DeleteSlackIntegration(ctx context.Context, in *DeleteSlackIntegrationRequest, opts ...grpc.CallOption) (*DeleteSlackIntegrationResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DeleteSlackIntegrationResponse)
+	err := c.cc.Invoke(ctx, AdminService_DeleteSlackIntegration_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -2631,6 +2671,13 @@ type AdminServiceServer interface {
 	RemoveWhitelistedDomain(context.Context, *RemoveWhitelistedDomainRequest) (*RemoveWhitelistedDomainResponse, error)
 	// ListWhitelistedDomains lists all the whitelisted domains for the organization
 	ListWhitelistedDomains(context.Context, *ListWhitelistedDomainsRequest) (*ListWhitelistedDomainsResponse, error)
+	// GetSlackIntegration returns the status of the Rill app for Slack in an organization.
+	GetSlackIntegration(context.Context, *GetSlackIntegrationRequest) (*GetSlackIntegrationResponse, error)
+	// UpdateSlackIntegration pauses or resumes the Rill app for Slack in an organization.
+	UpdateSlackIntegration(context.Context, *UpdateSlackIntegrationRequest) (*UpdateSlackIntegrationResponse, error)
+	// DeleteSlackIntegration uninstalls the Rill app from an organization's Slack workspace.
+	// It deletes the stored credentials, the users' connections and the conversation mappings.
+	DeleteSlackIntegration(context.Context, *DeleteSlackIntegrationRequest) (*DeleteSlackIntegrationResponse, error)
 	// GetUsersByEmail returns users by email
 	SearchUsers(context.Context, *SearchUsersRequest) (*SearchUsersResponse, error)
 	// SearchProjectUsers returns users who has access to to a project (including org members that have access through a usergroup)
@@ -3105,6 +3152,15 @@ func (UnimplementedAdminServiceServer) RemoveWhitelistedDomain(context.Context, 
 }
 func (UnimplementedAdminServiceServer) ListWhitelistedDomains(context.Context, *ListWhitelistedDomainsRequest) (*ListWhitelistedDomainsResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ListWhitelistedDomains not implemented")
+}
+func (UnimplementedAdminServiceServer) GetSlackIntegration(context.Context, *GetSlackIntegrationRequest) (*GetSlackIntegrationResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method GetSlackIntegration not implemented")
+}
+func (UnimplementedAdminServiceServer) UpdateSlackIntegration(context.Context, *UpdateSlackIntegrationRequest) (*UpdateSlackIntegrationResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method UpdateSlackIntegration not implemented")
+}
+func (UnimplementedAdminServiceServer) DeleteSlackIntegration(context.Context, *DeleteSlackIntegrationRequest) (*DeleteSlackIntegrationResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method DeleteSlackIntegration not implemented")
 }
 func (UnimplementedAdminServiceServer) SearchUsers(context.Context, *SearchUsersRequest) (*SearchUsersResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method SearchUsers not implemented")
@@ -4986,6 +5042,60 @@ func _AdminService_ListWhitelistedDomains_Handler(srv interface{}, ctx context.C
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(AdminServiceServer).ListWhitelistedDomains(ctx, req.(*ListWhitelistedDomainsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AdminService_GetSlackIntegration_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetSlackIntegrationRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AdminServiceServer).GetSlackIntegration(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AdminService_GetSlackIntegration_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AdminServiceServer).GetSlackIntegration(ctx, req.(*GetSlackIntegrationRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AdminService_UpdateSlackIntegration_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(UpdateSlackIntegrationRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AdminServiceServer).UpdateSlackIntegration(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AdminService_UpdateSlackIntegration_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AdminServiceServer).UpdateSlackIntegration(ctx, req.(*UpdateSlackIntegrationRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AdminService_DeleteSlackIntegration_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeleteSlackIntegrationRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AdminServiceServer).DeleteSlackIntegration(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AdminService_DeleteSlackIntegration_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AdminServiceServer).DeleteSlackIntegration(ctx, req.(*DeleteSlackIntegrationRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -7022,6 +7132,18 @@ var AdminService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListWhitelistedDomains",
 			Handler:    _AdminService_ListWhitelistedDomains_Handler,
+		},
+		{
+			MethodName: "GetSlackIntegration",
+			Handler:    _AdminService_GetSlackIntegration_Handler,
+		},
+		{
+			MethodName: "UpdateSlackIntegration",
+			Handler:    _AdminService_UpdateSlackIntegration_Handler,
+		},
+		{
+			MethodName: "DeleteSlackIntegration",
+			Handler:    _AdminService_DeleteSlackIntegration_Handler,
 		},
 		{
 			MethodName: "SearchUsers",

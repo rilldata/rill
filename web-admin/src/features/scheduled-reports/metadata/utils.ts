@@ -32,9 +32,15 @@ export function formatNextRunOn(nextRunOn: string, timeZone: string): string {
 }
 
 export function formatRefreshSchedule(cron: string) {
-  let formattedRefreshSchedule = cronstrue.toString(cron, {
-    verbose: true,
-  });
+  let formattedRefreshSchedule: string;
+  try {
+    formattedRefreshSchedule = cronstrue.toString(cron, {
+      verbose: true,
+    });
+  } catch {
+    // cronstrue throws on syntax the runtime accepts, such as "@every 1h", so show those as written.
+    return cron;
+  }
   formattedRefreshSchedule = formattedRefreshSchedule.replace(
     /on day (\d*) of the month/,
     (_, day: number) => `on the ${ordinal(day)} of each month`,

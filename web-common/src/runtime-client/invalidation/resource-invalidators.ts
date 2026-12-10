@@ -130,6 +130,12 @@ async function dispatchWrite(
     return;
   }
 
+  // Refetches every resource list along with the other localized queries.
+  if ((event.name!.kind as ResourceKind) === ResourceKind.Translation) {
+    invalidateLocalizedResources(queryClient, instanceId);
+    return;
+  }
+
   // Refetch the two `ListResources` views the UI watches (unscoped and
   // scoped-by-kind).
   void queryClient.refetchQueries({
@@ -209,6 +215,11 @@ function dispatchDelete(
   queryClient: QueryClient,
   instanceId: string,
 ): void {
+  if ((event.name!.kind as ResourceKind) === ResourceKind.Translation) {
+    invalidateLocalizedResources(queryClient, instanceId);
+    return;
+  }
+
   // Refetch the two `ListResources` views the UI watches.
   void queryClient.refetchQueries({
     queryKey: getRuntimeServiceListResourcesQueryKey(instanceId, undefined),
@@ -239,6 +250,25 @@ function dispatchDelete(
 
     default:
       return;
+  }
+}
+
+/**
+ * The resource APIs localize display names and descriptions with the project's translations (see createLocaleInterceptor),
+ * but the runtime doesn't re-send resources when a translation changes, since their state is unchanged.
+ * So when a translation changes, refetch every cached resource to pick up the new messages.
+ */
+function invalidateLocalizedResources(
+  queryClient: QueryClient,
+  instanceId: string,
+): void {
+  for (const queryKey of [
+    getRuntimeServiceGetResourceQueryKey(instanceId),
+    getRuntimeServiceListResourcesQueryKey(instanceId),
+    getRuntimeServiceGetExploreQueryKey(instanceId),
+    getQueryServiceResolveCanvasQueryKey(instanceId),
+  ]) {
+    void queryClient.invalidateQueries({ queryKey });
   }
 }
 

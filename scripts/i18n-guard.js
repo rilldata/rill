@@ -343,9 +343,14 @@ function displayCopy(raw) {
   return raw.replace(/\s+/g, " ").trim();
 }
 
+// Tests assert on copy rather than show it, e.g. a message as it reads in the source locale.
+const TEST_FILE_RE = /\.(?:spec|test)\.[jt]s$/;
+
 const findings = [];
 const importedFiles = SOURCE_GLOBS.flatMap((pattern) => globSync(pattern)).filter(
-  (file) => readFileSync(file, "utf8").includes(MESSAGES_IMPORT),
+  (file) =>
+    !TEST_FILE_RE.test(file) &&
+    readFileSync(file, "utf8").includes(MESSAGES_IMPORT),
 );
 const migratedFiles = [
   ...new Set([

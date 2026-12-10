@@ -1,0 +1,139 @@
+version: 0.3.0.dev0
+name: orders_metrics
+datasets:
+  - name: orders_metrics
+    source: orders
+    description: One row per order.
+    ai_context:
+      instructions: Amounts are in USD.
+    fields:
+      - name: created_at
+        expression:
+          sql: created_at
+        dimension:
+          is_time: true
+        display_name: Created At
+        datatype: DateTime
+      - name: country
+        expression:
+          sql: country
+        dimension: {}
+        display_name: Country
+        datatype: String
+        extended_metadata:
+          group_labels:
+            - Geography
+      - name: channel_label
+        expression:
+          nonportable_dialects:
+            - dialect: DUCKDB
+              expression: upper(channel)
+        dimension: {}
+        display_name: Channel
+        datatype: String
+      - name: ship_date
+        expression:
+          sql: ship_date
+        dimension:
+          is_time: false
+        display_name: Ship Date
+        datatype: Date
+      - name: amount
+        expression:
+          sql: amount
+      - name: cost
+        expression:
+          sql: cost
+      - name: user_id
+        expression:
+          sql: user_id
+      - name: status
+        expression:
+          sql: status
+    metrics:
+      - name: revenue
+        expression:
+          nonportable_dialects:
+            - dialect: DUCKDB
+              expression: sum(amount)
+        display_name: Revenue
+        datatype: Decimal
+        nonportable_extensions:
+          - vendor_name: RILL
+            data:
+              _v: 1
+              format_preset: currency_usd
+      - name: cost_total
+        expression:
+          nonportable_dialects:
+            - dialect: DUCKDB
+              expression: sum(cost)
+        display_name: Cost Total
+        datatype: Decimal
+        extended_metadata:
+          desired_direction: lower_is_better
+      - name: orders
+        expression:
+          nonportable_dialects:
+            - dialect: DUCKDB
+              expression: count(*)
+        display_name: Orders
+        datatype: Integer
+      - name: buyers
+        expression:
+          nonportable_dialects:
+            - dialect: DUCKDB
+              expression: count(distinct user_id)
+        display_name: Buyers
+        datatype: Integer
+      - name: completed_revenue
+        expression:
+          nonportable_dialects:
+            - dialect: DUCKDB
+              expression: sum(amount) filter (where status = 'completed')
+        display_name: Completed Revenue
+        datatype: Decimal
+    nonportable_extensions:
+      - vendor_name: RILL
+        data:
+          _v: 1
+          dimensions:
+            - column: tags
+              display_name: Tags
+              name: tags
+              unnest: true
+          display_name: Orders
+          measures:
+            - display_name: Revenue Running
+              expression: sum(revenue)
+              name: revenue_running
+              requires:
+                - created_at
+                - revenue
+              type: derived
+              window:
+                frame: RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+                order:
+                  - created_at
+                partition: true
+          smallest_time_grain: hour
+metrics:
+  - name: margin
+    expression:
+      nonportable_dialects:
+        - dialect: DUCKDB
+          expression: AGG(orders_metrics.revenue) - AGG(orders_metrics.cost_total)
+    display_name: Margin
+    datatype: Decimal
+  - name: margin_pct
+    expression:
+      nonportable_dialects:
+        - dialect: DUCKDB
+          expression: (AGG(orders_metrics.revenue) - AGG(orders_metrics.cost_total)) / nullif(AGG(orders_metrics.revenue), 0)
+    display_name: Margin Pct
+    datatype: Float
+    nonportable_extensions:
+      - vendor_name: RILL
+        data:
+          _v: 1
+          format_preset: percentage

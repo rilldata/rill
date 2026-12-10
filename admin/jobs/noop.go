@@ -139,3 +139,7 @@ func (n *noop) HibernateExpiredDeployments(ctx context.Context) (*InsertResult, 
 func (n *noop) RunAutoscaler(ctx context.Context) (*InsertResult, error) {
 	return nil, nil
 }
+
+func (n *noop) AnswerSlackMessage(ctx context.Context, msg *SlackMessage) (*InsertResult, error) {
+	return nil, nil
+}

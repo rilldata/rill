@@ -1,0 +1,67 @@
+version: 0.3.0.dev0
+name: events_metrics
+datasets:
+  - name: events_metrics
+    source: events
+    fields:
+      - name: event_time
+        expression:
+          sql: event_time
+        dimension:
+          is_time: true
+        display_name: Event Time
+        datatype: DateTimeTz
+      - name: country_code
+        expression:
+          sql: country_code
+        dimension: {}
+        display_name: Country Code
+        datatype: String
+      - name: event_date
+        expression:
+          sql: event_date
+        dimension:
+          is_time: false
+        display_name: Event Date
+        datatype: Date
+      - name: price
+        expression:
+          sql: price
+      - name: user_id
+        expression:
+          sql: user_id
+    metrics:
+      - name: revenue
+        expression:
+          nonportable_dialects:
+            - dialect: CLICKHOUSE
+              expression: sum(price)
+        display_name: Revenue
+        datatype: Float
+      - name: users
+        expression:
+          nonportable_dialects:
+            - dialect: CLICKHOUSE
+              expression: uniq(user_id)
+        display_name: Users
+        datatype: Integer
+    nonportable_extensions:
+      - vendor_name: RILL
+        data:
+          _v: 1
+          dimensions:
+            - column: country_code
+              display_name: Country
+              lookup_key_column: code
+              lookup_table: countries
+              lookup_value_column: name
+              name: country
+          display_name: Events Metrics
+metrics:
+  - name: revenue_per_user
+    expression:
+      nonportable_dialects:
+        - dialect: CLICKHOUSE
+          expression: AGG(events_metrics.revenue) / AGG(events_metrics.users)
+    display_name: Revenue Per User
+    datatype: Float

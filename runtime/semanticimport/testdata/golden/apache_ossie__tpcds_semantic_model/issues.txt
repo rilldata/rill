@@ -1,0 +1,41 @@
+info kept EXTENSION_PRESERVED (document): the DBT extension is not interpreted; it stays in the source document named by metadata.ossie_source
+info kept EXTENSION_PRESERVED (document): the SALESFORCE extension is not interpreted; it stays in the source document named by metadata.ossie_source
+info approximated METADATA_APPROXIMATED (document): the model's AI instructions are added to the ai_instructions of every metrics view
+info lost METADATA_NOT_APPLIED (document): the model's description is not applied: there is no model-level object in Rill
+warning lost NO_MEASURES datasets[customer]: the dataset has no metrics that could be imported, and a metrics view needs at least one measure, so it is not imported (fields: 6)
+warning lost NO_MEASURES datasets[date_dim]: the dataset has no metrics that could be imported, and a metrics view needs at least one measure, so it is not imported (fields: 5)
+warning lost NO_MEASURES datasets[item]: the dataset has no metrics that could be imported, and a metrics view needs at least one measure, so it is not imported (fields: 6)
+warning lost NO_MEASURES datasets[store]: the dataset has no metrics that could be imported, and a metrics view needs at least one measure, so it is not imported (fields: 6)
+info kept MAPPED datasets[store_sales]: metrics view "store_sales" over tpcds.public.store_sales
+info approximated METADATA_APPROXIMATED datasets[store_sales]: AI context synonyms are appended to the description
+info lost METADATA_NOT_APPLIED datasets[store_sales]: primary and unique keys are not applied: metrics views do not declare keys
+info kept MAPPED datasets[store_sales].fields[ss_customer_sk]: dimension "ss_customer_sk" with column "ss_customer_sk" (expression from portable sql)
+info approximated METADATA_APPROXIMATED datasets[store_sales].fields[ss_customer_sk]: AI context synonyms are appended to the description
+info kept FIELD_INLINED datasets[store_sales].fields[ss_ext_sales_price]: the field has no dimension metadata and metrics use it, so it is inlined into their expressions instead of becoming a dimension
+info kept MAPPED datasets[store_sales].fields[ss_item_sk]: dimension "ss_item_sk" with column "ss_item_sk" (expression from portable sql)
+info approximated METADATA_APPROXIMATED datasets[store_sales].fields[ss_item_sk]: AI context synonyms are appended to the description
+info kept FIELD_INLINED datasets[store_sales].fields[ss_net_profit]: the field has no dimension metadata and metrics use it, so it is inlined into their expressions instead of becoming a dimension
+info kept FIELD_INLINED datasets[store_sales].fields[ss_quantity]: the field has no dimension metadata and metrics use it, so it is inlined into their expressions instead of becoming a dimension
+info kept MAPPED datasets[store_sales].fields[ss_sales_price]: dimension "ss_sales_price" with column "ss_sales_price" (expression from portable sql)
+info approximated METADATA_APPROXIMATED datasets[store_sales].fields[ss_sales_price]: AI context synonyms are appended to the description
+info kept MAPPED datasets[store_sales].fields[ss_sold_date_sk]: dimension "ss_sold_date_sk" with column "ss_sold_date_sk" (expression from portable sql)
+info approximated METADATA_APPROXIMATED datasets[store_sales].fields[ss_sold_date_sk]: AI context synonyms are appended to the description
+info kept MAPPED datasets[store_sales].fields[ss_store_sk]: dimension "ss_store_sk" with column "ss_store_sk" (expression from portable sql)
+info approximated METADATA_APPROXIMATED datasets[store_sales].fields[ss_store_sk]: AI context synonyms are appended to the description
+info kept MAPPED datasets[store_sales].fields[ss_ticket_number]: dimension "ss_ticket_number" with column "ss_ticket_number" (expression from portable sql)
+info kept MAPPED datasets[store_sales].metrics[total_quantity]: measure "total_quantity" in metrics view "store_sales" (expression from portable sql)
+warning refused EXPRESSION_UNSUPPORTED metrics[brand_rank_in_store]: window functions (OVER) are not supported in measures
+warning refused EXPRESSION_UNSUPPORTED metrics[cumulative_sales]: window functions (OVER) are not supported in measures
+warning lost CROSS_DATASET_METRIC metrics[customer_lifetime_value]: the metric combines datasets store_sales, customer; a metrics view reads one table, and relationships are not applied
+warning refused EXPRESSION_UNSUPPORTED metrics[monthly_sales_change]: window functions (OVER) are not supported in measures
+info kept MAPPED metrics[sales_by_brand]: measure "sales_by_brand" in metrics view "store_sales" (expression from portable sql)
+info approximated METADATA_APPROXIMATED metrics[sales_by_brand]: AI context synonyms are appended to the description
+warning lost CROSS_DATASET_METRIC metrics[store_productivity]: the metric combines datasets store_sales, store; a metrics view reads one table, and relationships are not applied
+info kept MAPPED metrics[total_profit]: measure "total_profit" in metrics view "store_sales" (expression from portable sql)
+info approximated METADATA_APPROXIMATED metrics[total_profit]: AI context synonyms are appended to the description
+info kept MAPPED metrics[total_sales]: measure "total_sales" in metrics view "store_sales" (expression from portable sql)
+info approximated METADATA_APPROXIMATED metrics[total_sales]: AI context synonyms are appended to the description
+warning lost RELATIONSHIP_NOT_APPLIED relationships[store_sales_to_customer]: the join from store_sales to customer is not applied: a metrics view reads one table, so fields of customer cannot be used with metrics of store_sales
+warning lost RELATIONSHIP_NOT_APPLIED relationships[store_sales_to_date]: the join from store_sales to date_dim is not applied: a metrics view reads one table, so fields of date_dim cannot be used with metrics of store_sales
+warning lost RELATIONSHIP_NOT_APPLIED relationships[store_sales_to_item]: the join from store_sales to item is not applied: a metrics view reads one table, so fields of item cannot be used with metrics of store_sales
+warning lost RELATIONSHIP_NOT_APPLIED relationships[store_sales_to_store]: the join from store_sales to store is not applied: a metrics view reads one table, so fields of store cannot be used with metrics of store_sales

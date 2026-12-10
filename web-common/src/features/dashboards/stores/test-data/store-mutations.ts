@@ -487,21 +487,23 @@ export const AD_BIDS_PIVOT_TIME_COLUMNS_NEWEST_FIRST: TestDashboardMutation =
   () =>
     metricsExplorerStore.setPivotTimeColumnOrder(AD_BIDS_EXPLORE_NAME, "desc");
 
-export const AD_BIDS_FLAT_PIVOT_TABLE: TestDashboardMutation = () =>
-  metricsExplorerStore.setPivotTableMode(
+// Flattens a pivot with the day as its row, as the toolbar does, which gives
+// the columns domain, day, impressions
+export const AD_BIDS_FLAT_PIVOT_TABLE: TestDashboardMutation = () => {
+  metricsExplorerStore.createPivot(
     AD_BIDS_EXPLORE_NAME,
-    "flat",
-    [],
+    [
+      {
+        id: V1TimeGrain.TIME_GRAIN_DAY,
+        title: "day",
+        type: PivotChipType.Time,
+      },
+    ],
     [
       {
         id: AD_BIDS_DOMAIN_DIMENSION,
         title: AD_BIDS_DOMAIN_DIMENSION,
         type: PivotChipType.Dimension,
-      },
-      {
-        id: V1TimeGrain.TIME_GRAIN_DAY,
-        title: "day",
-        type: PivotChipType.Time,
       },
       {
         id: AD_BIDS_IMPRESSIONS_MEASURE,
@@ -510,6 +512,8 @@ export const AD_BIDS_FLAT_PIVOT_TABLE: TestDashboardMutation = () =>
       },
     ],
   );
+  metricsExplorerStore.setPivotFlat(AD_BIDS_EXPLORE_NAME, true);
+};
 
 // Measures in the rows put the measures on rows: one row per measure, with the
 // row dimensions nested below them.

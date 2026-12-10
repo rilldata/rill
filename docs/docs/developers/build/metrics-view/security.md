@@ -305,7 +305,8 @@ jane.doe@example.com,2
 This needs to be ingested as a source in Rill like any other data source:
 ```yaml
 # sources/mappings.yaml
-type: local_file
+type: model
+connector: local_file
 path: data/mappings.csv
 ```
 (In practice, you would probably ingest the data from a regularly updated export in S3 with a source refresh.)

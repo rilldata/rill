@@ -99,7 +99,6 @@ export function getMostRecentExploreUrlParams(
     exploreSpec,
     metricsViewSpec,
     partialExploreState,
-    undefined,
   );
   // The time zone is only written along with a time range, which the most recent state does not have.
   if (partialExploreState.selectedTimezone) {

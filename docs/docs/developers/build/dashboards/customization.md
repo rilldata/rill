@@ -53,7 +53,7 @@ A list of measures that should be visible by default. Operates the same as the `
 defaults:
   measures:
     - measure_1
-    - measure_1
+    - measure_2
 ```
 
 ### Default Comparison Modes
@@ -191,7 +191,7 @@ filters:
     - advertiser
 ```
 
-The filter for each listed dimension holds one value. Picking a value in the filter bar, a leaderboard or the dimension table replaces the current one, and viewers cannot exclude values or match on text. A link or bookmark with several values opens with only the last of them. Each name must be a dimension shown in the explore, other than a time dimension.
+The filter for each listed dimension holds one value. Picking a value in the filter bar, a leaderboard or the dimension table replaces the current one, and viewers cannot exclude values or match on text. A link or bookmark with several values opens with only the last of them, and one that excludes values, such as an alert or report link, opens without that filter. Each name must be a dimension shown in the explore, other than a time dimension.
 
 To always show exactly one value, combine it with a [required filter](#pinned-and-required-filters) and a default value:
 
@@ -204,6 +204,8 @@ filters:
 defaults:
   filters: "advertiser = 'Acme'"
 ```
+
+In `defaults.filters`, a single-select dimension takes one condition that includes one value, such as `advertiser = 'Acme'`. Any other default filter on it fails to reconcile: an exclude, several values, a second condition on the dimension, a condition under an `OR`, or a text match.
 
 Single-select is a dashboard setting, not an access restriction: use [row access policies](/developers/build/metrics-view/security) to limit which data a viewer can query.
 

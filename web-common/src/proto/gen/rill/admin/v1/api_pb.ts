@@ -2873,6 +2873,16 @@ export class GetIFrameRequest extends Message<GetIFrameRequest> {
   hideNavigationBar = false;
 
   /**
+   * DashboardTags limits the dashboards the embed lists to those with any of these tags, and hides the tag filter.
+   * It applies to the home page, the dashboard switcher in the navigation bar and the bookmarks list.
+   * It is only meaningful when `navigation` is true.
+   * It decides which dashboards the embed lists, not which ones the user can access; use security policies for that.
+   *
+   * @generated from field: repeated string dashboard_tags = 21;
+   */
+  dashboardTags: string[] = [];
+
+  /**
    * Blob containing UI state for rendering the initial embed. Not currently supported.
    *
    * @generated from field: string state = 7;
@@ -2917,6 +2927,7 @@ export class GetIFrameRequest extends Message<GetIFrameRequest> {
     { no: 15, name: "theme_mode", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 13, name: "navigation", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
     { no: 18, name: "hide_navigation_bar", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+    { no: 21, name: "dashboard_tags", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
     { no: 7, name: "state", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 8, name: "query", kind: "map", K: 9 /* ScalarType.STRING */, V: {kind: "scalar", T: 9 /* ScalarType.STRING */} },
     { no: 17, name: "superuser_force_access", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
@@ -13460,6 +13471,249 @@ export class ListWhitelistedDomainsResponse extends Message<ListWhitelistedDomai
 }
 
 /**
+ * @generated from message rill.admin.v1.GetSlackIntegrationRequest
+ */
+export class GetSlackIntegrationRequest extends Message<GetSlackIntegrationRequest> {
+  /**
+   * @generated from field: string org = 1;
+   */
+  org = "";
+
+  constructor(data?: PartialMessage<GetSlackIntegrationRequest>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.admin.v1.GetSlackIntegrationRequest";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "org", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): GetSlackIntegrationRequest {
+    return new GetSlackIntegrationRequest().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): GetSlackIntegrationRequest {
+    return new GetSlackIntegrationRequest().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): GetSlackIntegrationRequest {
+    return new GetSlackIntegrationRequest().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: GetSlackIntegrationRequest | PlainMessage<GetSlackIntegrationRequest> | undefined, b: GetSlackIntegrationRequest | PlainMessage<GetSlackIntegrationRequest> | undefined): boolean {
+    return proto3.util.equals(GetSlackIntegrationRequest, a, b);
+  }
+}
+
+/**
+ * @generated from message rill.admin.v1.GetSlackIntegrationResponse
+ */
+export class GetSlackIntegrationResponse extends Message<GetSlackIntegrationResponse> {
+  /**
+   * Whether the Rill app for Slack is configured on this Rill Cloud. If false, it can't be installed.
+   *
+   * @generated from field: bool available = 1;
+   */
+  available = false;
+
+  /**
+   * URL that installs the Rill app into a Slack workspace for the organization.
+   * It must be opened in the browser of an org admin, since it relies on the admin's session.
+   *
+   * @generated from field: string install_url = 2;
+   */
+  installUrl = "";
+
+  /**
+   * The Slack workspace the app is installed in, if any.
+   *
+   * @generated from field: rill.admin.v1.SlackInstallation installation = 3;
+   */
+  installation?: SlackInstallation;
+
+  constructor(data?: PartialMessage<GetSlackIntegrationResponse>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.admin.v1.GetSlackIntegrationResponse";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "available", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+    { no: 2, name: "install_url", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "installation", kind: "message", T: SlackInstallation },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): GetSlackIntegrationResponse {
+    return new GetSlackIntegrationResponse().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): GetSlackIntegrationResponse {
+    return new GetSlackIntegrationResponse().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): GetSlackIntegrationResponse {
+    return new GetSlackIntegrationResponse().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: GetSlackIntegrationResponse | PlainMessage<GetSlackIntegrationResponse> | undefined, b: GetSlackIntegrationResponse | PlainMessage<GetSlackIntegrationResponse> | undefined): boolean {
+    return proto3.util.equals(GetSlackIntegrationResponse, a, b);
+  }
+}
+
+/**
+ * @generated from message rill.admin.v1.UpdateSlackIntegrationRequest
+ */
+export class UpdateSlackIntegrationRequest extends Message<UpdateSlackIntegrationRequest> {
+  /**
+   * @generated from field: string org = 1;
+   */
+  org = "";
+
+  /**
+   * Whether the app answers in the workspace. A paused app only replies that it is paused.
+   *
+   * @generated from field: optional bool enabled = 2;
+   */
+  enabled?: boolean;
+
+  constructor(data?: PartialMessage<UpdateSlackIntegrationRequest>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.admin.v1.UpdateSlackIntegrationRequest";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "org", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "enabled", kind: "scalar", T: 8 /* ScalarType.BOOL */, opt: true },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): UpdateSlackIntegrationRequest {
+    return new UpdateSlackIntegrationRequest().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): UpdateSlackIntegrationRequest {
+    return new UpdateSlackIntegrationRequest().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): UpdateSlackIntegrationRequest {
+    return new UpdateSlackIntegrationRequest().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: UpdateSlackIntegrationRequest | PlainMessage<UpdateSlackIntegrationRequest> | undefined, b: UpdateSlackIntegrationRequest | PlainMessage<UpdateSlackIntegrationRequest> | undefined): boolean {
+    return proto3.util.equals(UpdateSlackIntegrationRequest, a, b);
+  }
+}
+
+/**
+ * @generated from message rill.admin.v1.UpdateSlackIntegrationResponse
+ */
+export class UpdateSlackIntegrationResponse extends Message<UpdateSlackIntegrationResponse> {
+  /**
+   * @generated from field: rill.admin.v1.SlackInstallation installation = 1;
+   */
+  installation?: SlackInstallation;
+
+  constructor(data?: PartialMessage<UpdateSlackIntegrationResponse>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.admin.v1.UpdateSlackIntegrationResponse";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "installation", kind: "message", T: SlackInstallation },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): UpdateSlackIntegrationResponse {
+    return new UpdateSlackIntegrationResponse().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): UpdateSlackIntegrationResponse {
+    return new UpdateSlackIntegrationResponse().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): UpdateSlackIntegrationResponse {
+    return new UpdateSlackIntegrationResponse().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: UpdateSlackIntegrationResponse | PlainMessage<UpdateSlackIntegrationResponse> | undefined, b: UpdateSlackIntegrationResponse | PlainMessage<UpdateSlackIntegrationResponse> | undefined): boolean {
+    return proto3.util.equals(UpdateSlackIntegrationResponse, a, b);
+  }
+}
+
+/**
+ * @generated from message rill.admin.v1.DeleteSlackIntegrationRequest
+ */
+export class DeleteSlackIntegrationRequest extends Message<DeleteSlackIntegrationRequest> {
+  /**
+   * @generated from field: string org = 1;
+   */
+  org = "";
+
+  constructor(data?: PartialMessage<DeleteSlackIntegrationRequest>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.admin.v1.DeleteSlackIntegrationRequest";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "org", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): DeleteSlackIntegrationRequest {
+    return new DeleteSlackIntegrationRequest().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): DeleteSlackIntegrationRequest {
+    return new DeleteSlackIntegrationRequest().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): DeleteSlackIntegrationRequest {
+    return new DeleteSlackIntegrationRequest().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: DeleteSlackIntegrationRequest | PlainMessage<DeleteSlackIntegrationRequest> | undefined, b: DeleteSlackIntegrationRequest | PlainMessage<DeleteSlackIntegrationRequest> | undefined): boolean {
+    return proto3.util.equals(DeleteSlackIntegrationRequest, a, b);
+  }
+}
+
+/**
+ * @generated from message rill.admin.v1.DeleteSlackIntegrationResponse
+ */
+export class DeleteSlackIntegrationResponse extends Message<DeleteSlackIntegrationResponse> {
+  constructor(data?: PartialMessage<DeleteSlackIntegrationResponse>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.admin.v1.DeleteSlackIntegrationResponse";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): DeleteSlackIntegrationResponse {
+    return new DeleteSlackIntegrationResponse().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): DeleteSlackIntegrationResponse {
+    return new DeleteSlackIntegrationResponse().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): DeleteSlackIntegrationResponse {
+    return new DeleteSlackIntegrationResponse().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: DeleteSlackIntegrationResponse | PlainMessage<DeleteSlackIntegrationResponse> | undefined, b: DeleteSlackIntegrationResponse | PlainMessage<DeleteSlackIntegrationResponse> | undefined): boolean {
+    return proto3.util.equals(DeleteSlackIntegrationResponse, a, b);
+  }
+}
+
+/**
  * @generated from message rill.admin.v1.CreateProjectWhitelistedDomainRequest
  */
 export class CreateProjectWhitelistedDomainRequest extends Message<CreateProjectWhitelistedDomainRequest> {
@@ -19412,6 +19666,115 @@ export class WhitelistedDomain extends Message<WhitelistedDomain> {
 
   static equals(a: WhitelistedDomain | PlainMessage<WhitelistedDomain> | undefined, b: WhitelistedDomain | PlainMessage<WhitelistedDomain> | undefined): boolean {
     return proto3.util.equals(WhitelistedDomain, a, b);
+  }
+}
+
+/**
+ * SlackInstallation is the Rill app for Slack installed in a Slack workspace for an organization.
+ *
+ * @generated from message rill.admin.v1.SlackInstallation
+ */
+export class SlackInstallation extends Message<SlackInstallation> {
+  /**
+   * Slack's ID of the workspace.
+   *
+   * @generated from field: string team_id = 1;
+   */
+  teamId = "";
+
+  /**
+   * Name of the workspace.
+   *
+   * @generated from field: string team_name = 2;
+   */
+  teamName = "";
+
+  /**
+   * URL of the workspace, e.g. "https://example.slack.com/".
+   *
+   * @generated from field: string team_url = 3;
+   */
+  teamUrl = "";
+
+  /**
+   * Email of the Rill user who installed the app, if they still exist.
+   *
+   * @generated from field: string installed_by_user_email = 4;
+   */
+  installedByUserEmail = "";
+
+  /**
+   * Permissions (OAuth scopes) the workspace granted the app.
+   *
+   * @generated from field: repeated string scopes = 5;
+   */
+  scopes: string[] = [];
+
+  /**
+   * Permissions the app needs but the workspace didn't grant. If not empty, an org admin should reinstall the app.
+   *
+   * @generated from field: repeated string missing_scopes = 6;
+   */
+  missingScopes: string[] = [];
+
+  /**
+   * Whether the app answers in the workspace. A paused app only replies that it is paused.
+   *
+   * @generated from field: bool enabled = 7;
+   */
+  enabled = false;
+
+  /**
+   * Number of Slack users who connected their Rill account.
+   *
+   * @generated from field: uint32 connected_users = 8;
+   */
+  connectedUsers = 0;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp created_on = 9;
+   */
+  createdOn?: Timestamp;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp updated_on = 10;
+   */
+  updatedOn?: Timestamp;
+
+  constructor(data?: PartialMessage<SlackInstallation>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.admin.v1.SlackInstallation";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "team_id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "team_name", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "team_url", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 4, name: "installed_by_user_email", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 5, name: "scopes", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
+    { no: 6, name: "missing_scopes", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
+    { no: 7, name: "enabled", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+    { no: 8, name: "connected_users", kind: "scalar", T: 13 /* ScalarType.UINT32 */ },
+    { no: 9, name: "created_on", kind: "message", T: Timestamp },
+    { no: 10, name: "updated_on", kind: "message", T: Timestamp },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): SlackInstallation {
+    return new SlackInstallation().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): SlackInstallation {
+    return new SlackInstallation().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): SlackInstallation {
+    return new SlackInstallation().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: SlackInstallation | PlainMessage<SlackInstallation> | undefined, b: SlackInstallation | PlainMessage<SlackInstallation> | undefined): boolean {
+    return proto3.util.equals(SlackInstallation, a, b);
   }
 }
 

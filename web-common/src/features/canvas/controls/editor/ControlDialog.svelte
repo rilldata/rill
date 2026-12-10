@@ -148,6 +148,11 @@
   );
   let level = $derived(levels[Number(levelIndex)] ?? levels[0]);
   let holdsSeveral = $derived(isFilter && multiple && !singleSelect);
+  // A control that holds one value keeps the last default, and drops the defaults it excluded,
+  // as the canvas does (see `followSingleSelect`): including them would show the opposite.
+  let filterDefaults = $derived(
+    holdsSeveral ? defaultValues : exclude ? [] : defaultValues.slice(-1),
+  );
 
   // Dimensions of the metrics views in play, by name.
   let dimensions = $derived.by(() => {
@@ -361,13 +366,7 @@
         kind,
         field: isFilter ? field : "",
         options: resolvedOptions,
-        default: isFilter
-          ? holdsSeveral
-            ? defaultValues
-            : defaultValues.slice(0, 1)
-          : defaultValue
-            ? [defaultValue]
-            : [],
+        default: isFilter ? filterDefaults : defaultValue ? [defaultValue] : [],
         multiple: holdsSeveral,
         exclude: holdsSeveral && exclude && defaultValues.length > 0,
         label: label.trim(),
@@ -474,14 +473,18 @@
           label={m.canvas_control_dialog_default()}
           hint={m.canvas_control_dialog_default_filter_hint()}
           placeholder={m.canvas_control_dialog_default_none()}
-          values={holdsSeveral ? defaultValues : defaultValues.slice(0, 1)}
+          values={filterDefaults}
           multiple={holdsSeveral}
           dimension={field}
           metricsViewNames={valueViews}
           choices={allowedValues}
           {timeStart}
           {timeEnd}
-          onChange={(values) => (defaultValues = values)}
+          onChange={(values) => {
+            defaultValues = values;
+            // A control that holds one value includes the value picked.
+            if (!holdsSeveral) exclude = false;
+          }}
         />
         {#if holdsSeveral && defaultValues.length}
           <div class="flex items-center gap-x-2">

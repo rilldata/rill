@@ -297,6 +297,7 @@ The API accepts the following parameters:
 | type             | The type of the dashboard identified by `resource` (options: `explore`, `canvas`)                                                                                               | No (defaults to `explore`)                                        |
 | navigation       | Boolean whether to enable navigation and allow users to navigate to other dashboards (`false` only shows the dashboard in `resource`; `true` allows navigation) | No (defaults to `false`)                                          |
 | hide_navigation_bar | Boolean whether to hide the navigation bar (the home link and dashboard breadcrumbs) while keeping navigation enabled. Only meaningful when `navigation` is `true`; the bar is always hidden when `navigation` is `false`. In-dashboard navigation, such as the drill-through from a Canvas component to an Explore dashboard, remains available. | No (defaults to `false`)                                          |
+| dashboard_tags   | List of tags that limits the dashboards the embed lists to those with any of these tags, and hides the tag filter. Only meaningful when `navigation` is `true`. See [List only some dashboards](#list-only-some-dashboards). | No                                                                |
 | theme            | If [themes](/developers/build/dashboards/customization#changing-themes--colors) are being used, the specific theme to pass to the embedded dashboard                            | No (set to the name of the theme)                                 |
 | theme_mode       | The theme mode to use for the embedded dashboard. Valid values: `light`, `dark`, `system`. When set to `system`, the dashboard will follow the user's system preference.        | No (defaults to `light`)                                          |
 | user_email       | Email of the end user accessing the embed. Used to populate attributes for use in security policies.                                                                            | No (only one of `user_email` or `attributes` should be passed in) |
@@ -444,6 +445,20 @@ Finally, _if you wish to embed the project list view of dashboards instead (what
   "navigation": true
 }
 ```
+
+### List only some dashboards
+
+If your application groups dashboards by topic, you can embed a list of one topic's dashboards on each page. Tag the dashboards with [`tags`](/reference/project-files/explore-dashboards#tags) in their YAML files, then pass the tags of the topic as `dashboard_tags`:
+```json
+{
+  "navigation": true,
+  "dashboard_tags": ["quarterly-review"]
+}
+```
+
+The embed then only lists the dashboards with any of these tags, on its home page, in the dashboard switcher of the navigation bar and in the bookmarks list, and it hides the tag filter, so users can't switch to other tags. You can combine `dashboard_tags` with `resource` to open one of the dashboards first.
+
+Like `resource` and `navigation`, `dashboard_tags` decides which dashboards the embed lists, not which ones the user can access. A dashboard outside of the tags still opens when a user reaches it otherwise, such as through the drill-through from a Canvas component to an Explore dashboard. Use [security policies](/developers/build/metrics-view/security) to control access.
 
 ## Testing the dashboard
 

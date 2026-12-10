@@ -2,16 +2,20 @@ import { getToolConfig } from "@rilldata/web-common/features/chat/core/messages/
 import { EventEmitter } from "@rilldata/web-common/lib/event-emitter.ts";
 import { queryClient } from "@rilldata/web-common/lib/svelte-query/globalQueryClient";
 import { Timestamp } from "@bufbuild/protobuf";
+import { getLocale } from "@rilldata/web-common/lib/i18n/gen/runtime";
 import {
   CompleteStreamingResponse,
   GetConversationResponse,
   Message,
 } from "@rilldata/web-common/proto/gen/rill/runtime/v1/api_pb";
+import { ResourceKind } from "@rilldata/web-common/features/entity-management/resource-selectors";
 import {
   getRuntimeServiceGetConversationQueryKey,
   getRuntimeServiceGetConversationQueryOptions,
+  getRuntimeServiceListResourcesQueryOptions,
   runtimeServiceForkConversation,
   type RuntimeServiceCompleteStreamingBody,
+  type V1ListResourcesResponse,
 } from "@rilldata/web-common/runtime-client";
 import type { ConnectError } from "@connectrpc/connect";
 import type { RuntimeClient } from "@rilldata/web-common/runtime-client/v2";
@@ -141,6 +145,8 @@ export class Conversation {
     );
 
     this.conversationQuery = createQuery(queryOptionsStore, queryClient);
+
+    void queryClient.prefetchQuery(this.translationsQueryOptions);
   }
 
   /**
@@ -347,6 +353,34 @@ export class Conversation {
   // ----- Transport Layer: SSE Connection Management -----
 
   /**
+   * Query options for the project's translations,
+   * which decide whether the user's locale is sent with a prompt (see localeForProject).
+   * Translation events invalidate resource lists (see invalidateLocalizedResources).
+   */
+  private get translationsQueryOptions() {
+    return getRuntimeServiceListResourcesQueryOptions(
+      this.client,
+      { kind: ResourceKind.Translation },
+      { query: { staleTime: Infinity } },
+    );
+  }
+
+  /**
+   * Returns the user's locale, which lets the analyst agent localize display names and descriptions,
+   * but only if the project has translations.
+   * Runtimes that predate translations reject the unknown `locale` field with a 400,
+   * and the web app can be deployed before the runtime, so we only send it to runtimes that have parsed translations.
+   * It reads the translations prefetched by the constructor instead of waiting on them,
+   * so a prompt sent while the lookup is pending uses the project's defaults.
+   */
+  private localeForProject(): { locale?: string } {
+    const res = queryClient.getQueryData<V1ListResourcesResponse>(
+      this.translationsQueryOptions.queryKey,
+    );
+    return res?.resources?.length ? { locale: getLocale() } : {};
+  }
+
+  /**
    * Start streaming completion responses.
    * Used for both regular messages (with prompt) and feedback submission (with feedbackAgentContext).
    */
@@ -377,6 +411,7 @@ export class Conversation {
         : this.agent,
       feedbackAgentContext: request.feedbackAgentContext,
       ...(request.prompt ? this.modelChoiceForPrompt() : {}),
+      ...this.localeForProject(),
       ...request.context,
     };
 
