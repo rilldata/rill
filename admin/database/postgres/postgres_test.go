@@ -923,7 +923,7 @@ func testEmbedUsers(t *testing.T, db database.DB) {
 	require.ErrorIs(t, err, database.ErrNotFound)
 
 	// Insert with attributes
-	err = db.UpsertEmbedUser(ctx, &database.UpsertEmbedUserOptions{
+	_, err = db.UpsertEmbedUser(ctx, &database.UpsertEmbedUserOptions{
 		ID:             "ext_1",
 		ProjectID:      projectID,
 		ExternalUserID: "tenant1:user1",
@@ -938,19 +938,20 @@ func testEmbedUsers(t *testing.T, db database.DB) {
 	require.Equal(t, map[string]any{"tenant": "t1"}, u.Attributes)
 
 	// An unchanged identity within a day doesn't write
-	err = db.UpsertEmbedUser(ctx, &database.UpsertEmbedUserOptions{
+	deleting, err := db.UpsertEmbedUser(ctx, &database.UpsertEmbedUserOptions{
 		ID:             "ext_1",
 		ProjectID:      projectID,
 		ExternalUserID: "tenant1:user1",
 		Attributes:     map[string]any{"tenant": "t1"},
 	})
 	require.NoError(t, err)
+	require.False(t, deleting)
 	u2, err := db.FindEmbedUser(ctx, "ext_1")
 	require.NoError(t, err)
 	require.Equal(t, u.UpdatedOn, u2.UpdatedOn)
 
 	// Changed attributes are written
-	err = db.UpsertEmbedUser(ctx, &database.UpsertEmbedUserOptions{
+	_, err = db.UpsertEmbedUser(ctx, &database.UpsertEmbedUserOptions{
 		ID:             "ext_1",
 		ProjectID:      projectID,
 		ExternalUserID: "tenant1:user1",
@@ -964,7 +965,7 @@ func testEmbedUsers(t *testing.T, db database.DB) {
 
 	// Switching to an email clears the attributes
 	email := "user1@example.com"
-	err = db.UpsertEmbedUser(ctx, &database.UpsertEmbedUserOptions{
+	_, err = db.UpsertEmbedUser(ctx, &database.UpsertEmbedUserOptions{
 		ID:             "ext_1",
 		ProjectID:      projectID,
 		ExternalUserID: "tenant1:user1",
@@ -977,7 +978,7 @@ func testEmbedUsers(t *testing.T, db database.DB) {
 	require.Nil(t, u.Attributes)
 
 	// Empty attributes are stored as NULL, so they don't count as a change
-	err = db.UpsertEmbedUser(ctx, &database.UpsertEmbedUserOptions{
+	_, err = db.UpsertEmbedUser(ctx, &database.UpsertEmbedUserOptions{
 		ID:             "ext_1",
 		ProjectID:      projectID,
 		ExternalUserID: "tenant1:user1",
@@ -992,7 +993,7 @@ func testEmbedUsers(t *testing.T, db database.DB) {
 	// An unchanged identity bumps last_seen_on when it is more than a day old
 	_, err = conn.db.ExecContext(ctx, "UPDATE embed_users SET last_seen_on = now() - INTERVAL '2 days' WHERE id = 'ext_1'")
 	require.NoError(t, err)
-	err = db.UpsertEmbedUser(ctx, &database.UpsertEmbedUserOptions{
+	_, err = db.UpsertEmbedUser(ctx, &database.UpsertEmbedUserOptions{
 		ID:             "ext_1",
 		ProjectID:      projectID,
 		ExternalUserID: "tenant1:user1",
@@ -1034,7 +1035,7 @@ func testEmbedUsers(t *testing.T, db database.DB) {
 	require.NoError(t, err)
 	externalUserID := base64.RawURLEncoding.EncodeToString(longID)
 	require.Len(t, externalUserID, 2048)
-	err = db.UpsertEmbedUser(ctx, &database.UpsertEmbedUserOptions{
+	_, err = db.UpsertEmbedUser(ctx, &database.UpsertEmbedUserOptions{
 		ID:             "ext_2",
 		ProjectID:      projectID,
 		ExternalUserID: externalUserID,
@@ -1051,13 +1052,14 @@ func testEmbedUsers(t *testing.T, db database.DB) {
 	require.NoError(t, db.UpdateEmbedUserDeleted(ctx, "ext_2"))
 	_, err = db.FindEmbedUser(ctx, "ext_2")
 	require.ErrorIs(t, err, database.ErrNotFound)
-	err = db.UpsertEmbedUser(ctx, &database.UpsertEmbedUserOptions{
+	deleting, err = db.UpsertEmbedUser(ctx, &database.UpsertEmbedUserOptions{
 		ID:             "ext_2",
 		ProjectID:      projectID,
 		ExternalUserID: externalUserID,
 		Email:          &email,
 	})
 	require.NoError(t, err)
+	require.True(t, deleting)
 	u, err = db.FindEmbedUserIncludingDeleted(ctx, "ext_2")
 	require.NoError(t, err)
 	require.NotNil(t, u.DeletedOn)
@@ -1117,7 +1119,7 @@ func testEmbedUsersConcurrentUpsert(t *testing.T, db database.DB) {
 		for j := range callsPerUser {
 			wg.Go(func() {
 				<-start
-				errs[j] = db.UpsertEmbedUser(ctx, &database.UpsertEmbedUserOptions{
+				_, errs[j] = db.UpsertEmbedUser(ctx, &database.UpsertEmbedUserOptions{
 					ID:             fmt.Sprintf("ext_concurrent_%d", i),
 					ProjectID:      proj.ID,
 					ExternalUserID: fmt.Sprintf("user%d", i),

@@ -397,8 +397,8 @@ Rill adds an embed user the first time you request an iframe with a new `externa
 
 Deleting an embed user, in the settings page or with the `DeleteEmbedUser` API, deletes the user and everything they created:
 - **It takes effect right away.** The user's reports and alerts stop sending, and the user can no longer create or manage their resources in open embeds.
-- **The resources are deleted in the background.** The user is listed as deleting until this finishes.
-- **The user comes back if they return.** If you request an iframe for the same `external_user_id` afterwards, Rill adds them again as a new user without their old resources. Requesting an iframe while the user is being deleted doesn't stop the deletion.
+- **The resources are deleted in the background.** The user is listed as deleting until this finishes. If a deletion gets stuck, retry it from the user's menu in the settings page, or call `DeleteEmbedUser` again.
+- **The user comes back if they return.** If you request an iframe for the same `external_user_id` afterwards, Rill adds them again as a new user without their old resources. Requesting an iframe while the user is being deleted fails with a `FailedPrecondition` error, and doesn't stop the deletion.
 
 AI chat history isn't deleted with the user.
 

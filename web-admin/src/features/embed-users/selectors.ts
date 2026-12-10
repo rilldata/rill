@@ -4,7 +4,8 @@ import {
 } from "@rilldata/web-admin/client";
 
 const PAGE_SIZE = 50;
-const DELETING_POLL_INTERVAL_MS = 2000;
+const DELETING_POLL_MIN_INTERVAL_MS = 2000;
+const DELETING_POLL_MAX_INTERVAL_MS = 30000;
 
 export function getEmbedUsersQueryOptions(
   organization: string,
@@ -12,6 +13,8 @@ export function getEmbedUsersQueryOptions(
   searchText: string,
 ) {
   const path = getAdminServiceListEmbedUsersQueryKey(organization, project)[0];
+  // The data update count when the current streak of polling started.
+  let pollStartCount: number | undefined;
   return getAdminServiceListEmbedUsersInfiniteQueryOptions(
     organization,
     project,
@@ -30,12 +33,22 @@ export function getEmbedUsersQueryOptions(
         placeholderData: (previousData, previousQuery) =>
           previousQuery?.queryKey[1] === path ? previousData : undefined,
         // Users are deleted in the background, so poll until none of the loaded users is still being deleted.
-        refetchInterval: (query) =>
-          query.state.data?.pages.some((page) =>
+        // Each poll refetches every loaded page, and a stuck deletion lasts until it's retried, so back off exponentially.
+        refetchInterval: (query) => {
+          const deleting = query.state.data?.pages.some((page) =>
             page.users?.some((user) => user.deleting),
-          )
-            ? DELETING_POLL_INTERVAL_MS
-            : false,
+          );
+          if (!deleting) {
+            pollStartCount = undefined;
+            return false;
+          }
+          pollStartCount ??= query.state.dataUpdateCount;
+          return Math.min(
+            DELETING_POLL_MIN_INTERVAL_MS *
+              2 ** (query.state.dataUpdateCount - pollStartCount),
+            DELETING_POLL_MAX_INTERVAL_MS,
+          );
+        },
       },
     },
   );

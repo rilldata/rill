@@ -53,20 +53,27 @@ func (w *DeleteEmbedUserWorker) Work(ctx context.Context, job *river.Job[DeleteE
 	if err != nil {
 		return err
 	}
+	// Only trigger deployments in environments that may hold the user's files,
+	// so an unreachable deployment elsewhere doesn't block the deletion.
+	// Embed users only create files in prod, which is included even when no files are found,
+	// so a retry after a failed trigger still notifies the runtime of the files deleted by the earlier run.
+	envs := map[string]bool{"prod": true}
 	for _, f := range files {
 		err := w.admin.DB.UpdateVirtualFileDeleted(ctx, embedUser.ProjectID, f.Environment, f.Path)
 		if err != nil && !errors.Is(err, database.ErrNotFound) {
 			return err
 		}
+		envs[f.Environment] = true
 	}
 
-	// Trigger the parser on every run rather than only when files were deleted above,
-	// so a retry after a failed trigger still notifies the runtime of the files deleted by the earlier run.
 	depls, err := w.admin.DB.FindDeploymentsForProject(ctx, embedUser.ProjectID, "", "")
 	if err != nil {
 		return err
 	}
 	for _, depl := range depls {
+		if !envs[depl.Environment] {
+			continue
+		}
 		// Editable deployments are pulled manually, so triggering their parser could pull unrelated changes.
 		if depl.Editable {
 			continue

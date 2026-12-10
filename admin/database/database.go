@@ -344,8 +344,7 @@ type DB interface {
 	// searchPattern is an optional ILIKE pattern matched against the external user ID and email.
 	// Unlike FindEmbedUser, it includes embed users that are being deleted.
 	FindEmbedUsers(ctx context.Context, projectID, searchPattern, afterExternalUserID string, limit int) ([]*EmbedUserWithCounts, error)
-	// FindEmbedUser returns an embed user.
-	// It returns ErrNotFound for embed users that are being deleted, so they are treated as gone.
+	// FindEmbedUser returns ErrNotFound for embed users that are being deleted, so they are treated as gone.
 	FindEmbedUser(ctx context.Context, id string) (*EmbedUser, error)
 	// FindEmbedUserIncludingDeleted returns an embed user, including one that is being deleted.
 	FindEmbedUserIncludingDeleted(ctx context.Context, id string) (*EmbedUser, error)
@@ -355,8 +354,8 @@ type DB interface {
 	LockEmbedUser(ctx context.Context, id string) error
 	// UpsertEmbedUser inserts an embed user, or updates it if its email or attributes changed, or if it was last seen more than a day ago.
 	// It doesn't write anything otherwise, since it's called on every embed load.
-	// It doesn't update embed users that are being deleted.
-	UpsertEmbedUser(ctx context.Context, opts *UpsertEmbedUserOptions) error
+	// It doesn't update embed users that are being deleted, and returns deleting=true for them instead.
+	UpsertEmbedUser(ctx context.Context, opts *UpsertEmbedUserOptions) (deleting bool, err error)
 	// UpdateEmbedUserDeleted marks an embed user as being deleted.
 	// It keeps the original time if the embed user is already being deleted.
 	UpdateEmbedUserDeleted(ctx context.Context, id string) error

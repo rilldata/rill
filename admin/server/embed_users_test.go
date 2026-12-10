@@ -171,6 +171,8 @@ func TestEmbedUsers(t *testing.T) {
 		require.True(t, users.Users[0].Deleting)
 		_, err = alice.CreateBookmark(t.Context(), &adminv1.CreateBookmarkRequest{DisplayName: "Too late", ResourceKind: runtime.ResourceKindExplore, ResourceName: "dash"})
 		require.Equal(t, codes.Unauthenticated, status.Code(err))
+		_, err = ownerClient.GetIFrame(t.Context(), &adminv1.GetIFrameRequest{Org: "embed-users-test", Project: "embed-users-project", ExternalUserId: "tenant1:alice"})
+		require.Equal(t, codes.FailedPrecondition, status.Code(err))
 
 		// The fixture doesn't run river workers, so run the enqueued job's worker directly.
 		err = river.NewDeleteEmbedUserWorker(adm.Admin).Work(t.Context(), &riverqueue.Job[river.DeleteEmbedUserArgs]{

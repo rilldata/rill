@@ -4,7 +4,15 @@
   import ThreeDot from "@rilldata/web-common/components/icons/ThreeDot.svelte";
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
 
-  let { onDelete }: { onDelete: () => void } = $props();
+  let {
+    deleting,
+    onDelete,
+    onRetryDelete,
+  }: {
+    deleting: boolean;
+    onDelete: () => void;
+    onRetryDelete: () => void;
+  } = $props();
 
   let open = $state(false);
 </script>
@@ -16,12 +24,22 @@
     </IconButton>
   </DropdownMenu.Trigger>
   <DropdownMenu.Content align="end">
-    <DropdownMenu.Item
-      class="font-normal flex items-center"
-      type="destructive"
-      onclick={onDelete}
-    >
-      {m.common_delete()}
-    </DropdownMenu.Item>
+    <!-- A deletion can get stuck if its job fails to enqueue or runs out of retries, so offer to re-enqueue it. -->
+    {#if deleting}
+      <DropdownMenu.Item
+        class="font-normal flex items-center"
+        onclick={onRetryDelete}
+      >
+        {m.embed_users_retry_delete()}
+      </DropdownMenu.Item>
+    {:else}
+      <DropdownMenu.Item
+        class="font-normal flex items-center"
+        type="destructive"
+        onclick={onDelete}
+      >
+        {m.common_delete()}
+      </DropdownMenu.Item>
+    {/if}
   </DropdownMenu.Content>
 </DropdownMenu.Root>

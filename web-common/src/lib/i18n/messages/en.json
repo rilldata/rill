@@ -1554,6 +1554,7 @@
   "embed_users_delete_description": "This deletes the user and the reports, alerts, canvases and bookmarks they created. Their reports and alerts stop right away. If they open an embedded dashboard again, they're added back without these resources.",
   "embed_users_delete_started": "Deleting {user}. Their resources are removed in the background.",
   "embed_users_delete_error": "Failed to delete the embed user",
+  "embed_users_retry_delete": "Retry deletion",
   "embed_users_bookmarks": "Bookmarks",
   "env_add_title": "Add environment variables",
   "env_add_variable_button": "Add variable",

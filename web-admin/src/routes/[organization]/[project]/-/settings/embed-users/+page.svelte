@@ -51,10 +51,14 @@
     deleteDialogOpen = true;
   }
 
-  async function deleteUser() {
+  function confirmDeleteUser() {
     deleteDialogOpen = false;
-    const user = userToDelete;
-    if (!user?.id) return;
+    if (userToDelete) void deleteUser(userToDelete);
+  }
+
+  // Also retries a stuck deletion, since the API re-enqueues the job for a user that is already being deleted.
+  async function deleteUser(user: V1EmbedUser) {
+    if (!user.id) return;
 
     try {
       await $deleteEmbedUser.mutateAsync({
@@ -116,6 +120,7 @@
     isSearchPending={searchText !== debouncedSearchText}
     scrollToTopTrigger={debouncedSearchText}
     onDelete={confirmDelete}
+    onRetryDelete={deleteUser}
   />
 </div>
 
@@ -128,5 +133,5 @@
   description={m.embed_users_delete_description()}
   confirmLabel={m.common_delete()}
   confirmType="destructive"
-  onConfirm={deleteUser}
+  onConfirm={confirmDeleteUser}
 />

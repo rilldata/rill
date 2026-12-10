@@ -3244,9 +3244,9 @@ func (c *connection) LockEmbedUser(ctx context.Context, id string) error {
 	return nil
 }
 
-func (c *connection) UpsertEmbedUser(ctx context.Context, opts *database.UpsertEmbedUserOptions) error {
+func (c *connection) UpsertEmbedUser(ctx context.Context, opts *database.UpsertEmbedUserOptions) (bool, error) {
 	if err := database.Validate(opts); err != nil {
-		return err
+		return false, err
 	}
 
 	// Store NULL for empty attributes, so an empty map and NULL don't count as a change.
@@ -3254,7 +3254,7 @@ func (c *connection) UpsertEmbedUser(ctx context.Context, opts *database.UpsertE
 	if len(opts.Attributes) > 0 {
 		data, err := json.Marshal(opts.Attributes)
 		if err != nil {
-			return fmt.Errorf("failed to serialize embed user attributes: %w", err)
+			return false, fmt.Errorf("failed to serialize embed user attributes: %w", err)
 		}
 		str := string(data)
 		attrs = &str
@@ -3267,14 +3267,14 @@ func (c *connection) UpsertEmbedUser(ctx context.Context, opts *database.UpsertE
 		WHERE id=$1 AND deleted_on IS NULL AND (email IS DISTINCT FROM $2 OR attributes IS DISTINCT FROM $3::JSONB OR last_seen_on < now() - INTERVAL '1 day')
 	`, opts.ID, opts.Email, attrs)
 	if err != nil {
-		return parseErr("embed user", err)
+		return false, parseErr("embed user", err)
 	}
 	n, err := res.RowsAffected()
 	if err != nil {
-		return err
+		return false, err
 	}
 	if n > 0 {
-		return nil
+		return false, nil
 	}
 
 	// The insert names no conflict target, so it does nothing on a conflict with any unique index.
@@ -3283,15 +3283,20 @@ func (c *connection) UpsertEmbedUser(ctx context.Context, opts *database.UpsertE
 	// If those calls carry different identities, the first insert wins and the others are dropped, as if they ran just before it.
 	// So the row still has the identity of one of the concurrent iframes, until the user's next iframe updates it.
 	// It also does nothing for a user that is being deleted, which the update above skipped.
-	_, err = c.getDB(ctx).ExecContext(ctx, `
-		INSERT INTO embed_users (id, project_id, external_user_id, email, attributes)
-		VALUES ($1, $2, $3, $4, $5::JSONB)
-		ON CONFLICT DO NOTHING
-	`, opts.ID, opts.ProjectID, opts.ExternalUserID, opts.Email, attrs)
+	// The SELECT reports that case in the same round trip; it uses the snapshot from before the insert, so it never sees the inserted row.
+	var deleting bool
+	err = c.getDB(ctx).QueryRowxContext(ctx, `
+		WITH ins AS (
+			INSERT INTO embed_users (id, project_id, external_user_id, email, attributes)
+			VALUES ($1, $2, $3, $4, $5::JSONB)
+			ON CONFLICT DO NOTHING
+		)
+		SELECT EXISTS (SELECT 1 FROM embed_users WHERE id=$1 AND deleted_on IS NOT NULL)
+	`, opts.ID, opts.ProjectID, opts.ExternalUserID, opts.Email, attrs).Scan(&deleting)
 	if err != nil {
-		return parseErr("embed user", err)
+		return false, parseErr("embed user", err)
 	}
-	return nil
+	return deleting, nil
 }
 
 func (c *connection) UpdateEmbedUserDeleted(ctx context.Context, id string) error {

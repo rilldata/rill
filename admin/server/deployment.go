@@ -769,7 +769,7 @@ func (s *Server) GetIFrame(ctx context.Context, req *adminv1.GetIFrameRequest) (
 		if opts.forUserEmail != "" {
 			email = &opts.forUserEmail
 		}
-		err = s.admin.DB.UpsertEmbedUser(ctx, &database.UpsertEmbedUserOptions{
+		deleting, err := s.admin.DB.UpsertEmbedUser(ctx, &database.UpsertEmbedUserOptions{
 			ID:             embedUserID,
 			ProjectID:      proj.ID,
 			ExternalUserID: req.ExternalUserId,
@@ -778,6 +778,10 @@ func (s *Server) GetIFrame(ctx context.Context, req *adminv1.GetIFrameRequest) (
 		})
 		if err != nil {
 			return nil, err
+		}
+		// The middleware rejects admin tokens of deleting users, so a token issued now would never work.
+		if deleting {
+			return nil, status.Error(codes.FailedPrecondition, "the embed user is being deleted; try again once the deletion completes")
 		}
 
 		// Pass the final overrideResources so reports and alerts created from the embed are limited to the same resources as the iframe.

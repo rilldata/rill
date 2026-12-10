@@ -23,6 +23,7 @@
     isSearchPending,
     scrollToTopTrigger,
     onDelete,
+    onRetryDelete,
   }: {
     organization: string;
     project: string;
@@ -33,6 +34,7 @@
     isSearchPending: boolean;
     scrollToTopTrigger: unknown;
     onDelete: (user: V1EmbedUser) => void;
+    onRetryDelete: (user: V1EmbedUser) => void;
   } = $props();
 
   let users = $derived(
@@ -88,13 +90,12 @@
       accessorKey: "actions",
       header: "",
       enableSorting: false,
-      // Users that are being deleted have no actions.
       cell: ({ row }) =>
-        row.original.deleting
-          ? ""
-          : renderComponent(EmbedUserActionsCell, {
-              onDelete: () => onDelete(row.original),
-            }),
+        renderComponent(EmbedUserActionsCell, {
+          deleting: !!row.original.deleting,
+          onDelete: () => onDelete(row.original),
+          onRetryDelete: () => onRetryDelete(row.original),
+        }),
       meta: { widthPercent: 5 },
     },
   ]);
