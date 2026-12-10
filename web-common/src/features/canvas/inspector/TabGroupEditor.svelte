@@ -137,7 +137,7 @@
   </div>
 
   <div class="param">
-    <TabHeightInput {blockIndex} {fileArtifact} {autoSave} />
+    <TabHeightInput {blockIndex} {canvas} {fileArtifact} {autoSave} />
   </div>
   {#if $canvasControls}
     {#if $tabs[$activeTabIndex]}
