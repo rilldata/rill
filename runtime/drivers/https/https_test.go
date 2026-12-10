@@ -11,9 +11,57 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/rilldata/rill/runtime/drivers"
+	"github.com/rilldata/rill/runtime/pkg/activity"
+	"github.com/rilldata/rill/runtime/storage"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 )
+
+func TestFilePathsHostAccess(t *testing.T) {
+	var requests int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		if r.Header.Get("Metadata-Flavor") != "Google" {
+			http.Error(w, "missing header", http.StatusForbidden)
+			return
+		}
+		_, _ = w.Write([]byte("secret\n"))
+	}))
+	defer srv.Close()
+
+	src := map[string]any{
+		"path":    srv.URL + "/computeMetadata/v1/token.csv",
+		"headers": map[string]any{"Metadata-Flavor": "Google"},
+	}
+
+	// Hosted runtimes must not download from the test server, which listens on a loopback address like internal services do
+	fs := openFileStore(t, "false")
+	_, _, err := fs.FilePaths(t.Context(), src)
+	require.ErrorContains(t, err, "private address")
+	require.Equal(t, 0, requests)
+
+	// Rill Developer may download from local servers
+	fs = openFileStore(t, "true")
+	paths, release, err := fs.FilePaths(t.Context(), src)
+	require.NoError(t, err)
+	defer release()
+	require.Len(t, paths, 1)
+	data, err := os.ReadFile(paths[0])
+	require.NoError(t, err)
+	require.Equal(t, "secret\n", string(data))
+	require.Equal(t, 1, requests)
+}
+
+// openFileStore opens the https driver with allow_host_access set like the runtime does for every connector.
+func openFileStore(t *testing.T, allowHostAccess string) drivers.FileStore {
+	h, err := drivers.Open(t.Context(), "https", "https", "default", map[string]any{"allow_host_access": allowHostAccess}, storage.MustNew(t.TempDir(), nil), activity.NewNoopClient(), zap.NewNop())
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, h.Close()) })
+	fs, ok := h.AsFileStore()
+	require.True(t, ok)
+	return fs
+}
 
 func TestCopyToTempFileLimit(t *testing.T) {
 	// The HTTP client decompresses a gzip response transparently, so a small response can expand to a much larger file.
@@ -66,6 +114,8 @@ func TestFilePathsSizeLimit(t *testing.T) {
 	defer srv.Close()
 
 	filePaths := func(config map[string]any, query string) error {
+		// The test server listens on loopback.
+		config["allow_host_access"] = true
 		h, err := driver{}.Open(t.Context(), "", "test", config, nil, nil, zap.NewNop())
 		require.NoError(t, err)
 		fs, ok := h.AsFileStore()

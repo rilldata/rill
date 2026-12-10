@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"time"
 
 	"github.com/mitchellh/mapstructure"
 	"github.com/rilldata/rill/runtime/drivers"
@@ -15,6 +16,7 @@ import (
 	"github.com/rilldata/rill/runtime/pkg/email"
 	"github.com/rilldata/rill/runtime/pkg/fileutil"
 	"github.com/rilldata/rill/runtime/pkg/mapstructureutil"
+	"github.com/rilldata/rill/runtime/pkg/safehttp"
 	"github.com/rilldata/rill/runtime/storage"
 	"go.uber.org/zap"
 )
@@ -50,6 +52,9 @@ var spec = drivers.Spec{
 	ImplementsFileStore: true,
 }
 
+// connectTimeout bounds connecting to the server of a download, but not the download itself, which can be large.
+const connectTimeout = 30 * time.Second
+
 // defaultMaxFileSizeBytes is the default cap on the size of a downloaded file after transparent decompression,
 // which the connector's max_file_size_bytes property overrides.
 // The file goes to the runtime's local disk, and the ClickHouse model executor, the only consumer, reads it whole into memory,
@@ -67,6 +72,9 @@ type ConfigProperties struct {
 	PathPrefixes []string `mapstructure:"path_prefixes"`
 	// MaxFileSizeBytes caps the size of a downloaded file after decompression. It defaults to defaultMaxFileSizeBytes.
 	MaxFileSizeBytes int64 `mapstructure:"max_file_size_bytes"`
+	// AllowHostAccess is preset by the runtime.
+	// Without it, downloads refuse loopback, private and link-local addresses.
+	AllowHostAccess bool `mapstructure:"allow_host_access"`
 }
 
 func NewConfigProperties(prop map[string]any) (*ConfigProperties, error) {
@@ -120,8 +128,10 @@ func (d driver) Open(_ context.Context, _, instanceID string, config map[string]
 	}
 
 	conn := &Connection{
-		config:           config,
-		logger:           logger,
+		config: config,
+		logger: logger,
+		// The URL and headers of a download come from project files, so hosted runtimes must not let them reach internal services.
+		client:           &http.Client{Transport: safehttp.NewTransport(cfg.AllowHostAccess, connectTimeout)},
 		maxFileSizeBytes: cfg.MaxFileSizeBytes,
 	}
 	if conn.maxFileSizeBytes <= 0 {
@@ -145,6 +155,7 @@ func (d driver) TertiarySourceConnectors(ctx context.Context, src map[string]any
 type Connection struct {
 	config           map[string]any
 	logger           *zap.Logger
+	client           *http.Client
 	maxFileSizeBytes int64
 }
 
@@ -178,6 +189,7 @@ func (c *Connection) AsInformationSchema() (drivers.InformationSchema, bool) {
 
 // Close implements drivers.Connection.
 func (c *Connection) Close() error {
+	c.client.CloseIdleConnections()
 	return nil
 }
 
@@ -291,7 +303,7 @@ func (c *Connection) FilePaths(ctx context.Context, src map[string]any) ([]strin
 		req.Header.Set(k, v)
 	}
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := c.client.Do(req)
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to fetch url %s:  %w", path, err)
 	}
