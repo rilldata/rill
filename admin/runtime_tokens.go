@@ -69,7 +69,7 @@ func (s *Service) IssueRuntimeTokenForUser(ctx context.Context, proj *database.P
 	return s.issuer.NewToken(auth.TokenOptions{
 		AudienceURL: depl.RuntimeAudience,
 		Subject:     userID,
-		TTL:         ttl,
+		ExpiresOn:   time.Now().Add(ttl),
 		InstancePermissions: map[string][]runtime.Permission{
 			depl.RuntimeInstanceID: RuntimeViewerPermissions(),
 		},

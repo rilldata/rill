@@ -348,3 +348,75 @@ func TestMetricsSQLWithAdditionalTimeGrain(t *testing.T) {
 	})
 	require.Error(t, err, "should error for an invalid time grain")
 }
+
+// TestMetricsSQLNestedDuplicatedOperands checks a filter that nests NOT IN in its own operand.
+// The SQL builder writes the operand of NOT IN twice ("x NOT IN (...) OR x IS NULL"),
+// so before conditions were rejected as operands, 18 levels (332 bytes) built 9 MB of SQL that took DuckDB about a minute and 4 GB to run.
+func TestMetricsSQLNestedDuplicatedOperands(t *testing.T) {
+	rt, instanceID := testruntime.NewInstanceForProject(t, "ad_bids")
+	testruntime.RequireParseErrors(t, rt, instanceID, nil)
+
+	resolve := func(where string) error {
+		res, _, err := rt.Resolve(t.Context(), &runtime.ResolveOptions{
+			InstanceID:         instanceID,
+			Resolver:           "metrics_sql",
+			ResolverProperties: map[string]any{"sql": "SELECT dom FROM ad_bids_metrics WHERE " + where},
+			Claims:             &runtime.SecurityClaims{SkipChecks: true},
+		})
+		if err == nil {
+			res.Close()
+		}
+		return err
+	}
+
+	require.NoError(t, resolve("dom NOT IN ('x')"))
+
+	where := "dom NOT IN ('x')"
+	for range 17 {
+		where = "(" + where + ") NOT IN (true)"
+	}
+	start := time.Now()
+	err := resolve(where)
+	require.ErrorContains(t, err, "the left side of an IN or LIKE condition must be")
+	require.Less(t, time.Since(start), 10*time.Second)
+}
+
+// TestMetricsNestedComparisonSubqueries checks a structured query, as the query_metrics_view tool sends it,
+// whose filter nests subqueries that select a comparison measure.
+// Such a subquery renders its where clause twice, so each level doubled the SQL: 12 levels (2.3 KB) took DuckDB 9.4 s.
+func TestMetricsNestedComparisonSubqueries(t *testing.T) {
+	rt, instanceID := testruntime.NewInstanceForProject(t, "ad_bids")
+	testruntime.RequireParseErrors(t, rt, instanceID, nil)
+
+	resolve := func(depth int) error {
+		where := `{"cond":{"op":"eq","exprs":[{"name":"pub"},{"val":"Yahoo"}]}}`
+		for range depth {
+			where = `{"cond":{"op":"in","exprs":[{"name":"pub"},{"subquery":{"dimension":{"name":"pub"},"measures":[{"name":"m1"},{"name":"m1_prev","compute":{"comparison_value":{"measure":"m1"}}}],"where":` + where + `}}]}}`
+		}
+		var props map[string]any
+		require.NoError(t, json.Unmarshal([]byte(`{
+			"metrics_view": "ad_bids_metrics",
+			"dimensions": [{"name": "pub"}],
+			"measures": [{"name": "m1"}],
+			"time_range": {"start": "2022-02-01T00:00:00Z", "end": "2022-03-01T00:00:00Z"},
+			"comparison_time_range": {"start": "2022-01-01T00:00:00Z", "end": "2022-02-01T00:00:00Z"},
+			"where": `+where+`
+		}`), &props))
+		res, _, err := rt.Resolve(t.Context(), &runtime.ResolveOptions{
+			InstanceID:         instanceID,
+			Resolver:           "metrics",
+			ResolverProperties: props,
+			Claims:             &runtime.SecurityClaims{SkipChecks: true},
+		})
+		if err == nil {
+			res.Close()
+		}
+		return err
+	}
+
+	require.NoError(t, resolve(3))
+
+	start := time.Now()
+	require.ErrorContains(t, resolve(12), "subqueries nested more than 3 levels deep are not supported")
+	require.Less(t, time.Since(start), 10*time.Second)
+}

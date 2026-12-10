@@ -102,6 +102,10 @@ func (b *Buffer) GetLogs(asc bool, limit int, minLvl runtimev1.LogLevel) []*runt
 		limit = b.messages.Count()
 	}
 	limit = min(limit, b.messages.Count())
+	if limit == 0 {
+		// The iteration below fills logs from index limit-1, so it must not run for an empty result.
+		return []*runtimev1.Log{}
+	}
 
 	logs := make([]*runtimev1.Log, limit)
 
