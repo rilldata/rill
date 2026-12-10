@@ -1196,3 +1196,32 @@ func TestGitRepo_changedDotEnvFilesAreNotCommitted(t *testing.T) {
 		})
 	}
 }
+
+func TestGitRepo_mergeToBranchKeepsDotEnvFilesOnDisk(t *testing.T) {
+	withCleanGitEnv(t)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir()) // No global excludes file either
+	ctx := context.Background()
+
+	localDir := t.TempDir()
+	remoteDir := setupTestGitRepository(t)
+	cloneAndCreateRemoteEditBranch(t, localDir, remoteDir)
+
+	// Both branches track an env file, which then changes on disk.
+	require.NoError(t, os.WriteFile(filepath.Join(localDir, ".env"), []byte("KEY=committed\n"), 0o644))
+	require.NoError(t, execGitCommand(exec.Command("git", "-C", localDir, "add", "--all")))
+	require.NoError(t, execGitCommand(exec.Command("git", "-C", localDir, "commit", "-m", "Track env file")))
+	require.NoError(t, execGitCommand(exec.Command("git", "-C", localDir, "push", "origin", "edit-branch", "edit-branch:main")))
+	require.NoError(t, os.WriteFile(filepath.Join(localDir, ".env"), []byte("KEY=changed\n"), 0o644))
+
+	r := newEditableGitRepo(localDir, remoteDir, "edit-branch", "main", "")
+	require.NoError(t, r.mergeToBranch(ctx, "main", false))
+
+	// The change is not pushed, and checking out main and merging the untracked file into it doesn't lose the file.
+	verifyCurrentBranch(t, localDir, "edit-branch")
+	contents, err := os.ReadFile(filepath.Join(localDir, ".env"))
+	require.NoError(t, err)
+	require.Equal(t, "KEY=changed\n", string(contents))
+	out, err := exec.Command("git", "-C", remoteDir, "log", "-p", "--all").CombinedOutput()
+	require.NoError(t, err, string(out))
+	require.NotContains(t, string(out), "KEY=changed")
+}

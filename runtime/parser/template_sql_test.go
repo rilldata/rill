@@ -162,14 +162,18 @@ func TestTemplateSQLIdentifier(t *testing.T) {
 	require.Equal(t, `SELECT <no value> FROM t`, meta.ResolvedWithPlaceholders)
 }
 
-// TestTemplateSQLNoDialect checks that the as_sql_* functions fail in a template that isn't known to render SQL for a dialect,
+// TestTemplateSQLNoDialect checks that as_sql_string and as_sql_identifier fail in a template that isn't known to render SQL for a dialect,
 // instead of quoting values for a dialect that may not be the one the text is used in.
+// as_sql_list keeps working there, since existing templates use it without a dialect, such as in a canvas component.
 func TestTemplateSQLNoDialect(t *testing.T) {
-	data := TemplateData{ExtraProps: map[string]any{"args": map[string]any{"v": "x"}}}
-	for _, fn := range []string{"as_sql_string", "as_sql_list", "as_sql_identifier"} {
+	data := TemplateData{ExtraProps: map[string]any{"args": map[string]any{"v": "x", "list": []any{"a'b", 1}}}}
+	for _, fn := range []string{"as_sql_string", "as_sql_identifier"} {
 		_, err := ResolveTemplate(`{{ `+fn+` .args.v }}`, data, false)
 		require.ErrorContains(t, err, fn+" can only be used in SQL whose dialect is known")
 	}
+	got, err := ResolveTemplate(`{{ as_sql_list .args.list }}`, data, false)
+	require.NoError(t, err)
+	require.Equal(t, `('a''b', 1)`, got)
 }
 
 // TestTemplateEscapedDelimiters checks the escaping that the generators of templated files (the UI when it creates a model for a table,

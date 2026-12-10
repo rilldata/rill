@@ -68,7 +68,8 @@ type TemplateData struct {
 	Resolve    func(ref ResourceName) (string, error)
 	Lookup     func(name ResourceName) (TemplateResource, error)
 	// Dialect is the dialect of the SQL that the template renders. The as_sql_* functions escape values for it.
-	// If it is nil, the template doesn't render SQL, and the as_sql_* functions fail: quoting a value for the wrong dialect is unsafe.
+	// If it is nil, the template doesn't render SQL, and as_sql_string and as_sql_identifier fail: quoting a value for the wrong dialect is unsafe.
+	// For backwards compatibility, as_sql_list then escapes values for ExpressionDialect instead.
 	// A template that renders an expression for EvaluateBoolExpression uses ExpressionDialect.
 	Dialect drivers.Dialect
 }
@@ -626,7 +627,7 @@ func escapeSQLValue(dialect drivers.Dialect, value interface{}) string {
 }
 
 // newFuncMap creates a base func map for templates.
-// The dialect is the SQL dialect that the as_sql_* functions escape values for. If it is nil, they fail, see TemplateData.Dialect.
+// The dialect is the SQL dialect that the as_sql_* functions escape values for, see TemplateData.Dialect.
 func newFuncMap(environment string, state map[string]any, dialect drivers.Dialect) template.FuncMap {
 	// Add Sprig template functions (removing functions that leak host info)
 	// Derived from Helm: https://github.com/helm/helm/blob/main/pkg/engine/funcs.go
@@ -664,7 +665,14 @@ func newFuncMap(environment string, state map[string]any, dialect drivers.Dialec
 			return fn(dialect, input)
 		}
 	}
-	funcMap["as_sql_list"] = sqlFunc("as_sql_list", asSQLList)
+	// as_sql_list predates TemplateData.Dialect, and existing templates use it where no dialect is set, such as in a canvas component.
+	// It keeps escaping values as it did there.
+	funcMap["as_sql_list"] = func(input any) (string, error) {
+		if dialect == nil {
+			return asSQLList(ExpressionDialect, input)
+		}
+		return asSQLList(dialect, input)
+	}
 	funcMap["as_sql_string"] = sqlFunc("as_sql_string", asSQLString)
 	funcMap["as_sql_identifier"] = sqlFunc("as_sql_identifier", asSQLIdentifier)
 
@@ -708,6 +716,22 @@ func EvaluateBoolExpression(expr string) (bool, error) {
 		return false, fmt.Errorf("failed to evaluate expression: %w", err)
 	}
 	return result, nil
+}
+
+// EvaluateNullBoolExpression is like EvaluateBoolExpression, but returns nil for an expression that evaluates to NULL.
+// A condition can evaluate to NULL when as_sql_string renders a user attribute that the user doesn't have.
+func EvaluateNullBoolExpression(expr string) (*bool, error) {
+	if strings.TrimSpace(expr) == "" {
+		return nil, fmt.Errorf("cannot evaluate empty expression")
+	}
+	result, err := duckdbsql.EvaluateNullBool(expr)
+	if err != nil {
+		return nil, fmt.Errorf("failed to evaluate expression: %w", err)
+	}
+	if !result.Valid {
+		return nil, nil
+	}
+	return &result.Bool, nil
 }
 
 // validateBoolExpression checks at parse time that expr, rendered with validationTemplateData, is a boolean expression.

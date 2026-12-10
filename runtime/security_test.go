@@ -538,6 +538,51 @@ func TestResolveMetricsView(t *testing.T) {
 			wantRowFilter: "1=1",
 			wantErr:       false,
 		},
+		{
+			// The conditions compare an attribute that the user doesn't have, so they evaluate to NULL, which must restrict access.
+			name: "test_null_conditions_exclude",
+			args: args{
+				attr: map[string]any{"admin": true},
+				mv: &runtimev1.MetricsViewSpec{
+					Dimensions: []*runtimev1.MetricsViewSpec_Dimension{{Name: "ssn"}, {Name: "city"}},
+					SecurityRules: []*runtimev1.SecurityRule{
+						{Rule: &runtimev1.SecurityRule_Access{Access: &runtimev1.SecurityRuleAccess{ConditionExpression: "{{ .user.admin }} OR {{ as_sql_string .user.domain }} = 'rilldata.com'", Allow: true}}},
+						{Rule: &runtimev1.SecurityRule_FieldAccess{FieldAccess: &runtimev1.SecurityRuleFieldAccess{ConditionExpression: "{{ as_sql_string .user.domain }} != 'rilldata.com'", Fields: []string{"ssn"}, Allow: false, Exclusive: true}}},
+						{Rule: &runtimev1.SecurityRule_RowFilter{RowFilter: &runtimev1.SecurityRuleRowFilter{ConditionExpression: "{{ as_sql_string .user.domain }} != 'rilldata.com'", Sql: "1=0"}}},
+					},
+				},
+			},
+			wantAccess:      true,
+			wantRowFilter:   "1=0",
+			wantFieldAccess: map[string]bool{"ssn": false, "city": true},
+		},
+		{
+			name: "test_null_conditions_include",
+			args: args{
+				attr: map[string]any{"admin": true},
+				mv: &runtimev1.MetricsViewSpec{
+					Dimensions: []*runtimev1.MetricsViewSpec_Dimension{{Name: "ssn"}},
+					SecurityRules: []*runtimev1.SecurityRule{
+						{Rule: &runtimev1.SecurityRule_Access{Access: &runtimev1.SecurityRuleAccess{ConditionExpression: "{{ .user.admin }}", Allow: true}}},
+						{Rule: &runtimev1.SecurityRule_FieldAccess{FieldAccess: &runtimev1.SecurityRuleFieldAccess{ConditionExpression: "{{ as_sql_string .user.domain }} = 'rilldata.com'", Fields: []string{"ssn"}, Allow: true}}},
+					},
+				},
+			},
+			wantAccess:      true,
+			wantFieldAccess: map[string]bool{},
+		},
+		{
+			name: "test_null_conditions_access",
+			args: args{
+				attr: map[string]any{},
+				mv: &runtimev1.MetricsViewSpec{
+					SecurityRules: []*runtimev1.SecurityRule{
+						{Rule: &runtimev1.SecurityRule_Access{Access: &runtimev1.SecurityRuleAccess{ConditionExpression: "{{ as_sql_string .user.domain }} = 'rilldata.com'", Allow: true, Exclusive: true}}},
+					},
+				},
+			},
+			wantAccess: false,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

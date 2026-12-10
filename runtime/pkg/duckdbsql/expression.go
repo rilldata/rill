@@ -15,7 +15,7 @@ func EscapeStringValue(s string) string {
 // EvaluateBool uses DuckDB to evaluate the given expression as a boolean value.
 // An expression that evaluates to NULL is an error.
 func EvaluateBool(expr string) (bool, error) {
-	res, err := evaluateNullBool(expr)
+	res, err := EvaluateNullBool(expr)
 	if err != nil {
 		return false, err
 	}
@@ -28,12 +28,12 @@ func EvaluateBool(expr string) (bool, error) {
 // ValidateBool checks that the given expression evaluates to a boolean value.
 // Unlike EvaluateBool, it accepts NULL, which an expression can render to when it is validated without its real inputs.
 func ValidateBool(expr string) error {
-	_, err := evaluateNullBool(expr)
+	_, err := EvaluateNullBool(expr)
 	return err
 }
 
-// evaluateNullBool uses DuckDB to evaluate the given expression as a boolean value that may be NULL.
-func evaluateNullBool(expr string) (sql.NullBool, error) {
+// EvaluateNullBool uses DuckDB to evaluate the given expression as a boolean value that may be NULL.
+func EvaluateNullBool(expr string) (sql.NullBool, error) {
 	// NOTE: Doing type check in SQL instead of in Go to protect against expressions that return huge values.
 	rows, err := query(fmt.Sprintf("SELECT v::BOOLEAN AS b, TYPEOF(v) = 'BOOLEAN' AS is_bool FROM (SELECT (%s) AS v)", expr))
 	if err != nil {

@@ -813,7 +813,7 @@ func (p *securityEngine) applySecurityRuleAccess(res *ResolvedSecurity, r *runti
 		return nil
 	}
 
-	apply, err := evaluateConditions(r, rule.ConditionExpression, rule.ConditionKinds, rule.ConditionResources, td)
+	apply, err := evaluateConditions(r, rule.ConditionExpression, rule.ConditionKinds, rule.ConditionResources, td, !rule.Allow)
 	if err != nil {
 		return err
 	}
@@ -878,7 +878,7 @@ func (p *securityEngine) applySecurityRuleFieldAccess(res *ResolvedSecurity, r *
 		res.fieldAccess = make(map[string]bool)
 	}
 
-	apply, err := evaluateConditions(r, rule.ConditionExpression, rule.ConditionKinds, rule.ConditionResources, td)
+	apply, err := evaluateConditions(r, rule.ConditionExpression, rule.ConditionKinds, rule.ConditionResources, td, !rule.Allow)
 	if err != nil {
 		return err
 	}
@@ -928,7 +928,7 @@ func (p *securityEngine) applySecurityRuleFieldAccess(res *ResolvedSecurity, r *
 // applySecurityRuleRowFilter applies a row filter rule to the resolved security.
 func (p *securityEngine) applySecurityRuleRowFilter(res *ResolvedSecurity, r *runtimev1.Resource, rule *runtimev1.SecurityRuleRowFilter, td parser.TemplateData) error {
 	// Determine if the rule should be applied
-	apply, err := evaluateConditions(r, rule.ConditionExpression, rule.ConditionKinds, rule.ConditionResources, td)
+	apply, err := evaluateConditions(r, rule.ConditionExpression, rule.ConditionKinds, rule.ConditionResources, td, true)
 	if err != nil {
 		return err
 	}
@@ -1109,7 +1109,10 @@ func computeCacheKey(instanceID, environment string, claims *SecurityClaims, r *
 	return hex.EncodeToString(hash.Sum(nil)), nil
 }
 
-func evaluateConditions(r *runtimev1.Resource, expression string, kinds []string, resources []*runtimev1.ResourceName, td parser.TemplateData) (*bool, error) {
+// evaluateConditions returns whether a rule's conditions match, or nil if it has no conditions.
+// nullMatches is the result of a condition expression that evaluates to NULL, as it does when it compares a user attribute that the user doesn't have.
+// Callers pass the outcome that restricts access: a NULL condition matches for a rule that denies or filters, and not for a rule that allows.
+func evaluateConditions(r *runtimev1.Resource, expression string, kinds []string, resources []*runtimev1.ResourceName, td parser.TemplateData, nullMatches bool) (*bool, error) {
 	// Evaluate resource-based conditions
 	var resourceMatches *bool
 	if len(kinds) > 0 || len(resources) > 0 {
@@ -1127,11 +1130,13 @@ func evaluateConditions(r *runtimev1.Resource, expression string, kinds []string
 		if err != nil {
 			return nil, err
 		}
-		matches, err := parser.EvaluateBoolExpression(expr)
+		expressionMatches, err = parser.EvaluateNullBoolExpression(expr)
 		if err != nil {
 			return nil, err
 		}
-		expressionMatches = &matches
+		if expressionMatches == nil {
+			expressionMatches = &nullMatches
+		}
 	}
 
 	if resourceMatches == nil && expressionMatches == nil {

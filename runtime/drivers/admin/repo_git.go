@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -364,11 +365,51 @@ func (r *gitRepo) mergeToBranch(ctx context.Context, branch string, force bool) 
 	}
 
 	if r.defaultBranch != branch {
+		// Git doesn't keep ignored files across the checkouts below:
+		// checking out a branch that tracks an env file overwrites it, and merging its removal (see commitAll) then deletes it.
+		// So keep the contents of the ignored env files, and write them back once the default branch is checked out again.
+		args := []string{"ls-files", "-z", "--others", "--ignored", "--exclude-standard"}
+		if r.subpath != "" {
+			args = append(args, "--", r.subpath)
+		}
+		out, err := gitutil.Run(ctx, r.repoDir, args...)
+		if err != nil {
+			return err
+		}
+		root, err := os.OpenRoot(r.repoDir)
+		if err != nil {
+			return err
+		}
+		defer root.Close()
+		envFiles := make(map[string][]byte)
+		for p := range strings.SplitSeq(out, "\x00") {
+			if !isDotEnvFile(p) {
+				continue
+			}
+			envFiles[p], err = root.ReadFile(p)
+			if err != nil {
+				return err
+			}
+		}
+
 		defer func() {
 			err := gitutil.Checkout(r.repoDir, r.defaultBranch, true, false, "")
 			if err != nil {
 				resErr = errors.Join(resErr, fmt.Errorf("failed to checkout default branch %q: %w", r.defaultBranch, err))
 				return
+			}
+			for p, contents := range envFiles {
+				current, err := root.ReadFile(p)
+				if err == nil && bytes.Equal(current, contents) {
+					continue
+				}
+				err = root.MkdirAll(path.Dir(p), os.ModePerm)
+				if err == nil {
+					err = root.WriteFile(p, contents, 0o644)
+				}
+				if err != nil {
+					resErr = errors.Join(resErr, fmt.Errorf("failed to restore env file %q: %w", p, err))
+				}
 			}
 		}()
 
