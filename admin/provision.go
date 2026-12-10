@@ -11,6 +11,15 @@ import (
 	"github.com/rilldata/rill/admin/provisioner"
 )
 
+// maxResourcesPerDeployment limits the number of resources other than runtimes that a deployment can have.
+// Their names are chosen by the caller of the Provision API (the runtime uses the names of managed connectors),
+// so without a limit, a deployment could create any number of them (e.g. databases and users on a shared ClickHouse cluster).
+// It's a soft limit: concurrent requests may exceed it (see InsertProvisionerResourceOptions.MaxResources).
+const maxResourcesPerDeployment = 10
+
+// ErrResourceLimitExceeded is returned when provisioning a resource would exceed maxResourcesPerDeployment.
+var ErrResourceLimitExceeded = errors.New("provisioner: resource limit exceeded")
+
 type ProvisionOptions struct {
 	DeploymentID string
 	Type         provisioner.ResourceType
@@ -72,6 +81,10 @@ func (s *Service) Provision(ctx context.Context, opts *ProvisionOptions) (*datab
 
 	// Insert a pending provisioner resource if it doesn't exist
 	if pr == nil {
+		var maxResources int
+		if opts.Type != provisioner.ResourceTypeRuntime {
+			maxResources = maxResourcesPerDeployment
+		}
 		pr, err = s.DB.InsertProvisionerResource(ctx, &database.InsertProvisionerResourceOptions{
 			ID:            uuid.New().String(),
 			DeploymentID:  opts.DeploymentID,
@@ -83,7 +96,12 @@ func (s *Service) Provision(ctx context.Context, opts *ProvisionOptions) (*datab
 			Args:          opts.Args,
 			State:         nil, // Will be populated after provisioning
 			Config:        nil, // Will be populated after provisioning
+			MaxResources:  maxResources,
 		})
+		if errors.Is(err, database.ErrNotFound) {
+			// Resources are only released when the deployment is torn down, so connectors that were renamed or removed still count.
+			return nil, fmt.Errorf("%w: a deployment can have at most %d provisioned resources, including ones for managed connectors that were renamed or removed; contact support to release unused ones", ErrResourceLimitExceeded, maxResourcesPerDeployment)
+		}
 		if err != nil {
 			if !errors.Is(err, database.ErrNotUnique) {
 				return nil, err

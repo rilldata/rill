@@ -3685,8 +3685,10 @@ func (c *connection) InsertProvisionerResource(ctx context.Context, opts *databa
 	res := &provisionerResourceDTO{}
 	err = c.getDB(ctx).QueryRowxContext(ctx, `
 		INSERT INTO provisioner_resources (id, deployment_id, "type", name, status, status_message, provisioner, args_json, state_json, config_json)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`,
-		opts.ID, opts.DeploymentID, opts.Type, opts.Name, opts.Status, opts.StatusMessage, opts.Provisioner, args, state, config,
+		SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10
+		WHERE $11 = 0 OR (SELECT count(*) FROM provisioner_resources WHERE deployment_id = $2 AND "type" <> 'runtime') < $11
+		RETURNING *`,
+		opts.ID, opts.DeploymentID, opts.Type, opts.Name, opts.Status, opts.StatusMessage, opts.Provisioner, args, state, config, opts.MaxResources,
 	).StructScan(res)
 	if err != nil {
 		return nil, parseErr("provisioner resource", err)
