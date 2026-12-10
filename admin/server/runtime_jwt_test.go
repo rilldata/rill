@@ -11,8 +11,10 @@ import (
 	"github.com/rilldata/rill/admin/pkg/authtoken"
 	"github.com/rilldata/rill/admin/testadmin"
 	adminv1 "github.com/rilldata/rill/proto/gen/rill/admin/v1"
+	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 	"github.com/rilldata/rill/runtime"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/encoding/protojson"
 )
 
 // TestIssueRuntimeTokenForUser checks that a token issued for a user without a request (as the Slack app does)
@@ -256,6 +258,17 @@ func TestRuntimeTokenTTL(t *testing.T) {
 		require.NoError(t, err)
 		requireExpiresBy(t, res.AccessToken, expiresOn)
 		require.LessOrEqual(t, res.TtlSeconds, uint32(ttl.Seconds()))
+
+		got := decodeJWT(t, res.AccessToken)
+		require.Equal(t, []runtime.Permission{runtime.ReadAPI}, got.Instances[res.InstanceId])
+		require.Len(t, got.Security, 1)
+		rule := &runtimev1.SecurityRule{}
+		require.NoError(t, protojson.Unmarshal(got.Security[0], rule))
+		require.True(t, rule.GetAccess().Allow)
+		require.True(t, rule.GetAccess().Exclusive)
+		require.Len(t, rule.GetAccess().ConditionResources, 1)
+		require.Equal(t, runtime.ResourceKindAPI, rule.GetAccess().ConditionResources[0].Kind)
+		require.Equal(t, "usage-meter", rule.GetAccess().ConditionResources[0].Name)
 	})
 }
 
