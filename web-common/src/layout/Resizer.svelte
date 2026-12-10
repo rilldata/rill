@@ -148,6 +148,12 @@
     @apply cursor-default;
   }
 
+  /* The handle's content is decoration and must not become the mouse target:
+     it is removed when a press ends, and the browser drops the click and double-click of a removed target. */
+  button > :global(*) {
+    @apply pointer-events-none;
+  }
+
   .NS {
     @apply w-full h-2 pr-8;
     @apply cursor-row-resize;
