@@ -1,16 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EnvStore } from "@rilldata/web-common/features/env-management/env-store.ts";
 
-// fileArtifacts.getFileArtifact("/.env") drives the getter. Each test sets
-// `mockEnvContent`, then triggers `envStore.pull()` to exercise the parser.
+// fileArtifacts.getFileArtifact("/.env") drives the getter, and on cloud also
+// getFileArtifact("/.dev.env"). Each test sets `mockEnvContent` (and
+// `mockDevEnvContent`), then triggers `envStore.pull()` to exercise the parser.
 let mockEnvContent: string | undefined = undefined;
-const fetchContent = vi.fn(async () => mockEnvContent);
+let mockDevEnvContent: string | undefined = undefined;
 
 vi.mock(
   "@rilldata/web-common/features/entity-management/file-artifacts",
   () => ({
     fileArtifacts: {
-      getFileArtifact: vi.fn(() => ({ fetchContent })),
+      getFileArtifact: vi.fn((path: string) => ({
+        fetchContent: async () =>
+          path === "/.dev.env" ? mockDevEnvContent : mockEnvContent,
+      })),
     },
   }),
 );
@@ -63,6 +67,7 @@ describe("env-file-store", () => {
   beforeEach(() => {
     capturedStore = null;
     mockEnvContent = undefined;
+    mockDevEnvContent = undefined;
     vi.mocked(isCloudRuntimeEditEnvironment).mockReturnValue(false);
   });
 
@@ -124,6 +129,23 @@ describe("env-file-store", () => {
       expect(store.store.size).toBe(0);
       unsubscribe();
     });
+
+    it("overlays /.dev.env on /.env on cloud", async () => {
+      vi.mocked(isCloudRuntimeEditEnvironment).mockReturnValue(true);
+      mockDevEnvContent = "FOO=dev\nDEV_ONLY=d";
+      const { store, unsubscribe } = await setupStore("FOO=shared\nBAR=b");
+      expect(store.store.get("FOO")?.value).toBe("dev");
+      expect(store.store.get("BAR")?.value).toBe("b");
+      expect(store.store.get("DEV_ONLY")?.value).toBe("d");
+      unsubscribe();
+    });
+
+    it("ignores /.dev.env when not on cloud", async () => {
+      mockDevEnvContent = "FOO=dev";
+      const { store, unsubscribe } = await setupStore("FOO=shared");
+      expect(store.store.get("FOO")?.value).toBe("shared");
+      unsubscribe();
+    });
   });
 
   describe("flush / setter", () => {
@@ -149,6 +171,29 @@ describe("env-file-store", () => {
       session.acquire("password", "secret", "CLICKHOUSE_PASSWORD");
       await session.commit();
 
+      expect(runtimeServicePushEnv).toHaveBeenCalledWith(runtimeClient, {});
+      unsubscribe();
+    });
+
+    it("writes new entries and dev variables to /.dev.env on cloud", async () => {
+      // On cloud, the runtime writes the shared variables to .env and the dev
+      // variables to .dev.env; a dev deployment may only change the latter.
+      vi.mocked(isCloudRuntimeEditEnvironment).mockReturnValue(true);
+      mockDevEnvContent = "OVERRIDE=dev";
+      const { store, unsubscribe } = await setupStore(
+        "SHARED=s\nOVERRIDE=shared",
+      );
+      const session = new EnvEditSession(store, "clickhouse");
+      session.acquire("password", "secret", "CLICKHOUSE_PASSWORD");
+      await session.commit();
+
+      expect(runtimeServicePutFile).toHaveBeenCalledTimes(1);
+      expect(runtimeServicePutFile).toHaveBeenCalledWith(runtimeClient, {
+        path: "/.dev.env",
+        blob: "OVERRIDE=dev\nCLICKHOUSE_PASSWORD=secret",
+        create: true,
+        createOnly: false,
+      });
       expect(runtimeServicePushEnv).toHaveBeenCalledWith(runtimeClient, {});
       unsubscribe();
     });
@@ -193,6 +238,27 @@ describe("env-file-store", () => {
 
       expect(store.store.get("CLICKHOUSE_PASSWORD")?.value).toBe("existing");
       expect(store.store.get("CLICKHOUSE_PASSWORD_1")?.value).toBe("secret");
+      unsubscribe();
+    });
+
+    it("suffixes a name that is only taken by a dev variable on cloud", async () => {
+      // After a cloud save, the secret lives in the dev variables and so only
+      // in .dev.env. A later session must not reuse its name.
+      vi.mocked(isCloudRuntimeEditEnvironment).mockReturnValue(true);
+      mockDevEnvContent = "CLICKHOUSE_PASSWORD=existing";
+      const { store, unsubscribe } = await setupStore("");
+
+      const session = new EnvEditSession(store, "clickhouse");
+      session.startEdit();
+      session.acquire("password", "secret", "CLICKHOUSE_PASSWORD");
+      await session.commit();
+
+      expect(runtimeServicePutFile).toHaveBeenCalledWith(runtimeClient, {
+        path: "/.dev.env",
+        blob: "CLICKHOUSE_PASSWORD=existing\nCLICKHOUSE_PASSWORD_1=secret",
+        create: true,
+        createOnly: false,
+      });
       unsubscribe();
     });
   });

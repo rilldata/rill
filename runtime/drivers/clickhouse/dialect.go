@@ -2,16 +2,14 @@ package clickhouse
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
 	"time"
 
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 	"github.com/rilldata/rill/runtime/drivers"
+	"github.com/rilldata/rill/runtime/pkg/sqlstring"
 	"github.com/rilldata/rill/runtime/pkg/timeutil"
 )
-
-var dictPwdRegex = regexp.MustCompile(`PASSWORD\s+'[^']*'`)
 
 type dialect struct {
 	drivers.BaseDialect
@@ -315,8 +313,8 @@ func (d *dialect) LookupExpr(lookupTable, lookupValueColumn, lookupKeyExpr, look
 }
 
 func (d *dialect) SanitizeQueryForLogging(sql string) string {
-	// replace inline "PASSWORD 'pwd'" for dict source with "PASSWORD '***'"
-	return dictPwdRegex.ReplaceAllString(sql, "PASSWORD '***'")
+	// Masks credentials such as dictionary source passwords and s3()/gcs() keys.
+	return sqlstring.RedactSecrets(sql, sqlstring.LexerClickHouse)
 }
 
 func (d *dialect) ColumnCardinality(db, dbSchema, table, column string) (string, error) {

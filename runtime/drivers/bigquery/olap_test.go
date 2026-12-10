@@ -257,9 +257,9 @@ func queryRows(t *testing.T, olap drivers.OLAPStore, query string, args []any) [
 
 type allowAllSecurity struct{}
 
-func (allowAllSecurity) CanAccessField(string) bool         { return true }
-func (allowAllSecurity) RowFilter() string                  { return "" }
-func (allowAllSecurity) QueryFilter() *runtimev1.Expression { return nil }
+func (allowAllSecurity) CanAccessField(string) bool                { return true }
+func (allowAllSecurity) RowFilter(drivers.Dialect) (string, error) { return "", nil }
+func (allowAllSecurity) QueryFilter() *runtimev1.Expression        { return nil }
 
 // TestEscapeStringValue checks that the dialect's string literals round-trip through BigQuery.
 func TestEscapeStringValue(t *testing.T) {

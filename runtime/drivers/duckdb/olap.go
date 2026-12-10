@@ -75,8 +75,8 @@ func (c *connection) Query(ctx context.Context, stmt *drivers.Statement) (res *d
 	// Log query if enabled (usually disabled)
 	if c.config.LogQueries {
 		fields := []zap.Field{
-			zap.String("sql", stmt.Query),
-			zap.Any("args", stmt.Args),
+			zap.String("sql", c.Dialect().SanitizeQueryForLogging(stmt.Query)),
+			zap.Any("args", drivers.SanitizeArgsForLogging(stmt.Query, stmt.Args)),
 			observability.ZapCtx(ctx),
 		}
 		if len(stmt.QueryAttributes) > 0 {

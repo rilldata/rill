@@ -19,6 +19,8 @@ import {
   isNonStandardIdentifier,
 } from "@rilldata/web-common/features/entity-management/name-utils";
 import {
+  assertPrintableName,
+  escapeTemplateDelimiters,
   getDriverNameForConnector,
   makeSufficientlyQualifiedTableName,
 } from "./connectors-utils";
@@ -49,6 +51,14 @@ sql: {{ sql }}{{ dev_section }}
 output:
   connector: {{ output_connector }}
 `;
+}
+
+/**
+ * Returns a string as a YAML scalar. Strings of plain SQL are returned as is; anything else is returned as a quoted string,
+ * so that it can't end the scalar and add to the YAML around it.
+ */
+function yamlScalar(value: string): string {
+  return /^[\w.*-]+( [\w.*-]+)*$/.test(value) ? value : JSON.stringify(value);
 }
 
 const SENSITIVE_HEADER_PATTERN =
@@ -446,8 +456,9 @@ export async function createYamlModelFromTable(
     table,
   );
 
-  // Use the sufficiently qualified table name directly
-  const selectStatement = `select * from ${sufficientlyQualifiedTableName}`;
+  // The table name comes from the connected database, so it must not be read as template code or as YAML.
+  assertPrintableName(sufficientlyQualifiedTableName);
+  const selectStatement = `select * from ${escapeTemplateDelimiters(sufficientlyQualifiedTableName)}`;
 
   // Get default OLAP connector for the output
   const runtimeInstance = await queryClient.fetchQuery({
@@ -462,16 +473,17 @@ export async function createYamlModelFromTable(
   // NOTE: Redshift does not support LIMIT clauses in its UNLOAD data exports.
   const shouldIncludeDevSection = driverName !== "redshift";
   const devSection = shouldIncludeDevSection
-    ? `\n\ndev:\n  sql: ${selectStatement} limit 10000`
+    ? `\n\ndev:\n  sql: ${yamlScalar(`${selectStatement} limit 10000`)}`
     : "";
 
+  // The replacements are functions because a replacement string gives special meaning to "$" sequences.
   const yamlContent = yamlModelTemplate(
     analyzedConnector.driver?.docsUrl || MODELS_DOCS_URL,
   )
-    .replace("{{ connector }}", connector)
-    .replace(/{{ sql }}/g, selectStatement)
-    .replace("{{ dev_section }}", devSection)
-    .replace("{{ output_connector }}", defaultOLAP);
+    .replace("{{ connector }}", () => connector)
+    .replace(/{{ sql }}/g, () => yamlScalar(selectStatement))
+    .replace("{{ dev_section }}", () => devSection)
+    .replace("{{ output_connector }}", () => defaultOLAP);
 
   // Write the YAML file
   await runtimeServicePutFile(client, {
@@ -536,11 +548,13 @@ export async function createSqlModelFromTable(
   const topComments = `-- Model SQL\n-- Reference documentation: ${analyzedConnector.driver?.docsUrl || MODELS_DOCS_URL}`;
   const connectorLine = `-- @connector: ${connector}`;
   const outputConnectorLine = `-- @output.connector: ${connector}`;
-  const selectStatement = isNonStandardIdentifier(
-    sufficientlyQualifiedTableName,
-  )
-    ? `select * from "${sufficientlyQualifiedTableName}"`
-    : `select * from ${sufficientlyQualifiedTableName}`;
+  // The table name comes from the connected database, so it must not be read as template code or as model annotations.
+  assertPrintableName(sufficientlyQualifiedTableName);
+  const selectStatement = escapeTemplateDelimiters(
+    isNonStandardIdentifier(sufficientlyQualifiedTableName)
+      ? `select * from "${sufficientlyQualifiedTableName}"`
+      : `select * from ${sufficientlyQualifiedTableName}`,
+  );
   const devLimit = "{{ if dev }} limit 100000 {{ end}}";
 
   let modelSQL = `${topComments}\n`;

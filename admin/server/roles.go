@@ -2,10 +2,13 @@ package server
 
 import (
 	"context"
+	"errors"
 
 	"github.com/rilldata/rill/admin"
 	"github.com/rilldata/rill/admin/database"
 	adminv1 "github.com/rilldata/rill/proto/gen/rill/admin/v1"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 func (s *Server) ListRoles(ctx context.Context, req *adminv1.ListRolesRequest) (*adminv1.ListRolesResponse, error) {
@@ -51,4 +54,32 @@ func projectRoleToDTO(r *database.ProjectRole) *adminv1.ProjectRole {
 		Name:        r.Name,
 		Permissions: perms,
 	}
+}
+
+// checkAdminRoleChange checks that the caller may change a role assignment from its current role to a new role.
+// Assigning, changing and revoking an admin role all require permission to manage admins (ManageOrgAdmins or ManageProjectAdmins).
+// It must be called for every change to the role of a member, usergroup or invite, including when an existing assignment is replaced or removed as part of another operation.
+// Pass false for currentIsAdmin if there is no current assignment, and false for newIsAdmin if the assignment is being removed.
+func checkAdminRoleChange(canManageAdmins, currentIsAdmin, newIsAdmin bool) error {
+	if canManageAdmins {
+		return nil
+	}
+	if currentIsAdmin {
+		return status.Error(codes.PermissionDenied, "as a non-admin you are not allowed to change or remove an admin role")
+	}
+	if newIsAdmin {
+		return status.Error(codes.PermissionDenied, "as a non-admin you are not allowed to assign an admin role")
+	}
+	return nil
+}
+
+// roleUpdateError maps the error from a role update or removal that is conditional on the role the caller was authorized against.
+// Such an update or removal doesn't find the assignment when its role was changed or removed by another request in the meantime,
+// in which case the request is rejected rather than overwriting or removing a role that the checks didn't cover.
+// A retry then finds the new role, or returns a not found error if the assignment is gone.
+func roleUpdateError(err error) error {
+	if errors.Is(err, database.ErrNotFound) {
+		return status.Error(codes.Aborted, "the role was changed or removed by another request, please try again")
+	}
+	return err
 }

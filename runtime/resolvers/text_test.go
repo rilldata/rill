@@ -3,6 +3,7 @@ package resolvers
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -151,6 +152,27 @@ measures:
 			}
 		})
 	}
+
+	// Each metrics_sql call runs a query, so the number of calls in one template is limited.
+	t.Run("TooManyCalls", func(t *testing.T) {
+		for _, text := range []string{
+			`{{ range until 1001 }}{{ $_ := metrics_sql "SELECT total_revenue FROM mv1" }}{{ end }}`,
+			`{{ range until 1001 }}{{ $_ := metrics_sql_rows (printf "SELECT total_revenue FROM mv1 LIMIT %d" (add . 1)) }}{{ end }}`,
+		} {
+			_, _, err := rt.Resolve(t.Context(), &runtime.ResolveOptions{
+				InstanceID:         instanceID,
+				Resolver:           "text",
+				ResolverProperties: map[string]any{"text": text},
+				Claims:             &runtime.SecurityClaims{SkipChecks: true},
+			})
+			require.ErrorContains(t, err, "calls metrics_sql more than 1000 times", text)
+		}
+
+		body := resolveText(t, rt, instanceID, map[string]any{
+			"text": `{{ range until 999 }}{{ $_ := metrics_sql "SELECT total_revenue FROM mv1" }}{{ end }}{{ metrics_sql "SELECT total_revenue FROM mv1" | len }}`,
+		})
+		require.Equal(t, "3", body)
+	})
 }
 
 func TestText_MetricsSQLRows(t *testing.T) {
@@ -268,6 +290,56 @@ measures:
 			}
 		})
 	}
+}
+
+// TestText_MetricsSQLUncached checks that a template gets the same values from a metrics view whether or not the view caches its results.
+// Without the cache, the driver's own types would reach the template, such as a *big.Int for a HUGEINT, whose methods can do unbounded work.
+// The values are numbers that print in full, without an exponent, and still compare and compute like numbers.
+func TestText_MetricsSQLUncached(t *testing.T) {
+	mv := `
+type: metrics_view
+version: 1
+model: model
+timeseries: day
+dimensions:
+- column: country
+- column: day
+- column: id
+measures:
+- name: total_revenue
+  expression: SUM(revenue)
+- name: total_price
+  expression: SUM(price)
+`
+	rt, instanceID := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{
+		Files: map[string]string{
+			"rill.yaml":        "",
+			"model.sql":        `SELECT 'US' AS country, 7500000::HUGEINT AS revenue, 1.25::DECIMAL(10, 2) AS price, DATE '2024-01-02' AS day, 12345678 AS id`,
+			"mv_cached.yaml":   mv,
+			"mv_uncached.yaml": mv + "cache:\n  enabled: false\n",
+		},
+	})
+	testruntime.RequireReconcileState(t, rt, instanceID, 4, 0, 0)
+
+	text := `{{ range metrics_sql_rows "SELECT country, day, id, total_revenue, total_price FROM %[1]s" }}` +
+		`{{ kindOf .total_revenue }} {{ .total_revenue }} {{ .total_price }} {{ .id }} {{ kindOf .day }} {{ .day }}; ` +
+		`{{ if gt .total_revenue 2000.0 }}large{{ end }} {{ add .total_revenue 1 }} {{ printf "%%.3f %%v %%d" .total_price .id .total_revenue }} {{ toJson . }}{{ end }}` +
+		`; {{ metrics_sql "SELECT total_revenue FROM %[1]s" }}`
+	want := `float64 7500000 1.25 12345678 string 2024-01-02; ` +
+		`large 7500001 1.250 12345678 7500000 {"country":"US","day":"2024-01-02","id":12345678,"total_price":1.25,"total_revenue":7500000}` +
+		`; 7500000`
+	require.Equal(t, want, resolveText(t, rt, instanceID, map[string]any{"text": fmt.Sprintf(text, "mv_cached")}))
+	require.Equal(t, want, resolveText(t, rt, instanceID, map[string]any{"text": fmt.Sprintf(text, "mv_uncached")}))
+}
+
+// TestTextNumber checks that the numbers in metrics_sql results print in full for %v, which is how a template prints them, and like a float64 otherwise.
+func TestTextNumber(t *testing.T) {
+	n := textNumber(7500000)
+	require.Equal(t, "7500000|   7500000|7500000   |1.250|7.5e+06|7.5e+06", fmt.Sprintf("%v|%10v|%-10v|%.3f|%g|%+v", n, n, n, textNumber(1.25), n, n))
+	require.Equal(t, "0.0001 -12345678.5 1000000000000000000000", fmt.Sprint(textNumber(0.0001), " ", textNumber(-12345678.5), " ", textNumber(1e21)))
+
+	// The integer verbs print a whole number like an integer, since the template gets integer columns as numbers too.
+	require.Equal(t, "7500000|-42|  7500000|0x2a|1.25|%!d(float64=1.25)|%!d(float64=1e+21)", fmt.Sprintf("%d|%d|%9d|%#x|%v|%d|%d", n, textNumber(-42), n, textNumber(42), textNumber(1.25), textNumber(1.25), textNumber(1e21)))
 }
 
 // resolveText calls the text resolver and returns the resolved text string.

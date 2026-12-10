@@ -442,8 +442,10 @@ func (s *Server) AddOrganizationMemberUser(ctx context.Context, req *adminv1.Add
 	if err != nil {
 		return nil, err
 	}
-	if role.Admin && !claims.OrganizationPermissions(ctx, org.ID).ManageOrgAdmins && !forceAccess {
-		return nil, status.Error(codes.PermissionDenied, "as a non-admin you are not allowed to assign an admin role")
+	canManageAdmins := claims.OrganizationPermissions(ctx, org.ID).ManageOrgAdmins || forceAccess
+	err = checkAdminRoleChange(canManageAdmins, false, role.Admin)
+	if err != nil {
+		return nil, err
 	}
 
 	var invitedByUserID, invitedByName string
@@ -476,6 +478,14 @@ func (s *Server) AddOrganizationMemberUser(ctx context.Context, req *adminv1.Add
 			return nil, err
 		}
 
+		// Accepting the invite adds the user to the managed user groups for the role.
+		if !forceAccess {
+			err = s.checkManagedUsergroupsAdminRoles(ctx, org.Name, nil, role)
+			if err != nil {
+				return nil, err
+			}
+		}
+
 		// Invite user to join org
 		err := s.admin.DB.InsertOrganizationInvite(ctx, &database.InsertOrganizationInviteOptions{
 			Email:        req.Email,
@@ -494,10 +504,29 @@ func (s *Server) AddOrganizationMemberUser(ctx context.Context, req *adminv1.Add
 			if err != nil {
 				return nil, err
 			}
-			// Update the role of the invite
-			err = s.admin.DB.UpdateOrganizationInviteRole(ctx, invite.ID, role.ID)
+			// Replacing the invite's role is subject to the same check as changing a member's role.
+			inviteIsAdmin, err := s.admin.DB.FindOrganizationInviteAdminStatus(ctx, invite.ID)
 			if err != nil {
 				return nil, err
+			}
+			err = checkAdminRoleChange(canManageAdmins, inviteIsAdmin, role.Admin)
+			if err != nil {
+				return nil, err
+			}
+			inviteRole, err := s.admin.DB.FindOrganizationRoleByID(ctx, invite.OrgRoleID)
+			if err != nil {
+				return nil, err
+			}
+			if !forceAccess {
+				err = s.checkManagedUsergroupsAdminRoles(ctx, org.Name, inviteRole, role)
+				if err != nil {
+					return nil, err
+				}
+			}
+			// Update the role of the invite
+			err = s.admin.DB.UpdateOrganizationInviteRole(ctx, invite.ID, invite.OrgRoleID, role.ID)
+			if err != nil {
+				return nil, roleUpdateError(err)
 			}
 			// Update the invite's attributes only when explicitly provided, to avoid clearing them on a plain re-invite.
 			if req.Attributes != nil {
@@ -541,6 +570,14 @@ func (s *Server) AddOrganizationMemberUser(ctx context.Context, req *adminv1.Add
 		return nil, err
 	}
 	alreadyMember := err == nil
+
+	// A new member is added to the managed user groups for the role.
+	if !alreadyMember && !forceAccess {
+		err = s.checkManagedUsergroupsAdminRoles(ctx, org.Name, nil, role)
+		if err != nil {
+			return nil, err
+		}
+	}
 
 	// Enforce the seat quota (counts billable member users, excluding internal Rill users; invites are limited by QuotaOutstandingInvites above).
 	// An existing member already holds a seat, so only a new membership is charged against the quota.
@@ -622,7 +659,7 @@ func (s *Server) RemoveOrganizationMemberUser(ctx context.Context, req *adminv1.
 			return nil, err
 		}
 
-		// Only admins can remove pending invites.
+		// Only callers who can manage members can remove pending invites.
 		// NOTE: If we change invites to accept/decline (instead of auto-accept on signup), we need to revisit this.
 		claims := auth.GetClaims(ctx)
 		if !claims.OrganizationPermissions(ctx, org.ID).ManageOrgMembers {
@@ -635,9 +672,32 @@ func (s *Server) RemoveOrganizationMemberUser(ctx context.Context, req *adminv1.
 			return nil, err
 		}
 
-		err = s.admin.DB.DeleteOrganizationInvite(ctx, invite.ID)
+		// Removing an invite is subject to the same check as removing a member.
+		inviteIsAdmin, err := s.admin.DB.FindOrganizationInviteAdminStatus(ctx, invite.ID)
 		if err != nil {
 			return nil, err
+		}
+		err = checkAdminRoleChange(claims.OrganizationPermissions(ctx, org.ID).ManageOrgAdmins, inviteIsAdmin, false)
+		if err != nil {
+			return nil, err
+		}
+		// Deleting the invite also deletes its project invites, and the user no longer joins its usergroups,
+		// so it is also subject to the check for every project where it would have made the user an admin.
+		projectIDs, err := s.admin.DB.FindProjectIDsForAdminOrganizationInvite(ctx, invite.ID)
+		if err != nil {
+			return nil, err
+		}
+		for _, projectID := range projectIDs {
+			err = checkAdminRoleChange(claims.ProjectPermissions(ctx, org.ID, projectID).ManageProjectAdmins, true, false)
+			if err != nil {
+				return nil, err
+			}
+		}
+
+		// The invite is only deleted if its role and usergroups, which decide its admin status, are still the ones read with it.
+		err = s.admin.DB.DeleteOrganizationInvite(ctx, invite.ID, invite.OrgRoleID, invite.UsergroupIDs)
+		if err != nil {
+			return nil, roleUpdateError(err)
 		}
 
 		return &adminv1.RemoveOrganizationMemberUserResponse{}, nil
@@ -655,21 +715,46 @@ func (s *Server) RemoveOrganizationMemberUser(ctx context.Context, req *adminv1.
 		return nil, status.Error(codes.FailedPrecondition, "this user is the billing email for the organization, please update the billing email before removing")
 	}
 
-	// Check admin status edge cases
+	// The user is only removed if their role is still the role read here.
+	// It is read before the admin status, so a role that changes after either check fails the removal.
+	currentRole, err := s.admin.DB.FindOrganizationMemberUserRole(ctx, org.ID, user.ID)
+	if err != nil {
+		return nil, err
+	}
+
+	// Check admin status edge cases.
+	// The user counts as an admin if they have an admin role directly or through a usergroup, since removing them from the org also removes them from its usergroups.
 	isAdmin, isLastAdmin, err := s.admin.DB.FindOrganizationMemberUserAdminStatus(ctx, org.ID, user.ID)
 	if err != nil {
 		return nil, err
 	}
-	if isAdmin && !claims.OrganizationPermissions(ctx, org.ID).ManageOrgAdmins {
-		return nil, status.Error(codes.PermissionDenied, "as a non-admin you are not allowed to remove an admin member")
+	err = checkAdminRoleChange(claims.OrganizationPermissions(ctx, org.ID).ManageOrgAdmins, isAdmin, false)
+	if err != nil {
+		return nil, err
 	}
 	if isLastAdmin {
 		return nil, status.Error(codes.FailedPrecondition, "cannot remove the last admin member")
 	}
 
-	err = s.admin.DeleteOrganizationMemberUser(ctx, org.ID, user.ID)
+	// Removing the user from the org also removes them from its projects and usergroups,
+	// so it is also subject to the check for every project where they are an admin, directly or through a usergroup.
+	// Users may remove themselves whatever their project roles are.
+	if !isSelf {
+		projectIDs, err := s.admin.DB.FindProjectIDsForAdminOrganizationMemberUser(ctx, org.ID, user.ID)
+		if err != nil {
+			return nil, err
+		}
+		for _, projectID := range projectIDs {
+			err = checkAdminRoleChange(claims.ProjectPermissions(ctx, org.ID, projectID).ManageProjectAdmins, true, false)
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+
+	err = s.admin.DeleteOrganizationMemberUser(ctx, org.ID, user.ID, currentRole.ID)
 	if err != nil {
-		return nil, err
+		return nil, roleUpdateError(err)
 	}
 
 	return &adminv1.RemoveOrganizationMemberUserResponse{}, nil
@@ -697,8 +782,10 @@ func (s *Server) SetOrganizationMemberUserRole(ctx context.Context, req *adminv1
 	if err != nil {
 		return nil, err
 	}
-	if role.Admin && !claims.OrganizationPermissions(ctx, org.ID).ManageOrgAdmins && !forceAccess {
-		return nil, status.Error(codes.PermissionDenied, "as a non-admin you are not allowed to assign an admin role")
+	canManageAdmins := claims.OrganizationPermissions(ctx, org.ID).ManageOrgAdmins || forceAccess
+	err = checkAdminRoleChange(canManageAdmins, false, role.Admin)
+	if err != nil {
+		return nil, err
 	}
 
 	user, err := s.admin.DB.FindUserByEmail(ctx, req.Email)
@@ -711,11 +798,36 @@ func (s *Server) SetOrganizationMemberUserRole(ctx context.Context, req *adminv1
 		if err != nil {
 			return nil, err
 		}
-		err = s.admin.DB.UpdateOrganizationInviteRole(ctx, invite.ID, role.ID)
+		inviteIsAdmin, err := s.admin.DB.FindOrganizationInviteAdminStatus(ctx, invite.ID)
 		if err != nil {
 			return nil, err
 		}
+		err = checkAdminRoleChange(canManageAdmins, inviteIsAdmin, role.Admin)
+		if err != nil {
+			return nil, err
+		}
+		inviteRole, err := s.admin.DB.FindOrganizationRoleByID(ctx, invite.OrgRoleID)
+		if err != nil {
+			return nil, err
+		}
+		if !forceAccess {
+			err = s.checkManagedUsergroupsAdminRoles(ctx, org.Name, inviteRole, role)
+			if err != nil {
+				return nil, err
+			}
+		}
+		err = s.admin.DB.UpdateOrganizationInviteRole(ctx, invite.ID, invite.OrgRoleID, role.ID)
+		if err != nil {
+			return nil, roleUpdateError(err)
+		}
 		return &adminv1.SetOrganizationMemberUserRoleResponse{}, nil
+	}
+
+	// The role is only updated if it is still the role read here.
+	// It is read before the admin status, so a role that changes after either check fails the update instead of being overwritten.
+	currentRole, err := s.admin.DB.FindOrganizationMemberUserRole(ctx, org.ID, user.ID)
+	if err != nil {
+		return nil, err
 	}
 
 	// Check admin status edge cases
@@ -723,16 +835,25 @@ func (s *Server) SetOrganizationMemberUserRole(ctx context.Context, req *adminv1
 	if err != nil {
 		return nil, err
 	}
-	if isAdmin && !claims.OrganizationPermissions(ctx, org.ID).ManageOrgAdmins && !forceAccess {
-		return nil, status.Error(codes.PermissionDenied, "as a non-admin you are not allowed to remove an admin member")
+	err = checkAdminRoleChange(canManageAdmins, isAdmin, role.Admin)
+	if err != nil {
+		return nil, err
 	}
 	if isLastAdmin {
 		return nil, status.Error(codes.FailedPrecondition, "cannot remove the last admin member")
 	}
 
-	err = s.admin.UpdateOrganizationMemberUserRole(ctx, org.ID, user.ID, role.ID)
+	// Switching between a guest and a non-guest role moves the user between managed user groups.
+	if !forceAccess {
+		err = s.checkManagedUsergroupsAdminRoles(ctx, org.Name, currentRole, role)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	err = s.admin.UpdateOrganizationMemberUserRole(ctx, org.ID, user.ID, currentRole.ID, role.ID)
 	if err != nil {
-		return nil, err
+		return nil, roleUpdateError(err)
 	}
 
 	return &adminv1.SetOrganizationMemberUserRoleResponse{}, nil
@@ -785,6 +906,8 @@ func (s *Server) UpdateOrganizationMemberUserAttributes(ctx context.Context, req
 	if !claims.OrganizationPermissions(ctx, org.ID).ManageOrgMembers {
 		return nil, status.Error(codes.PermissionDenied, "not allowed to update org member attributes")
 	}
+	// Attributes feed the security policies of the org's projects, so changing those of an admin requires permission to manage admins, like changing their role.
+	canManageAdmins := claims.OrganizationPermissions(ctx, org.ID).ManageOrgAdmins
 
 	// Convert protobuf Struct to map[string]any
 	var attributes map[string]any
@@ -802,11 +925,26 @@ func (s *Server) UpdateOrganizationMemberUserAttributes(ctx context.Context, req
 		if err != nil {
 			return nil, err
 		}
+		inviteIsAdmin, err := s.admin.DB.FindOrganizationInviteAdminStatus(ctx, invite.ID)
+		if err != nil {
+			return nil, err
+		}
+		if inviteIsAdmin && !canManageAdmins {
+			return nil, status.Error(codes.PermissionDenied, "as a non-admin you are not allowed to update the attributes of an admin")
+		}
 		err = s.admin.DB.UpdateOrganizationInviteAttributes(ctx, invite.ID, attributes)
 		if err != nil {
 			return nil, err
 		}
 		return &adminv1.UpdateOrganizationMemberUserAttributesResponse{}, nil
+	}
+
+	isAdmin, _, err := s.admin.DB.FindOrganizationMemberUserAdminStatus(ctx, org.ID, user.ID)
+	if err != nil {
+		return nil, err
+	}
+	if isAdmin && !canManageAdmins {
+		return nil, status.Error(codes.PermissionDenied, "as a non-admin you are not allowed to update the attributes of an admin")
 	}
 
 	// Update the attributes
@@ -856,7 +994,8 @@ func (s *Server) LeaveOrganization(ctx context.Context, req *adminv1.LeaveOrgani
 		return nil, status.Error(codes.FailedPrecondition, "cannot leave because you are the last admin")
 	}
 
-	err = s.admin.DeleteOrganizationMemberUser(ctx, org.ID, user.ID)
+	// Users may leave whatever their role is.
+	err = s.admin.DeleteOrganizationMemberUser(ctx, org.ID, user.ID, "")
 	if err != nil {
 		return nil, err
 	}
@@ -904,8 +1043,9 @@ func (s *Server) CreateWhitelistedDomain(ctx context.Context, req *adminv1.Creat
 	if err != nil {
 		return nil, err
 	}
-	if role.Admin && !claims.OrganizationPermissions(ctx, org.ID).ManageOrgAdmins {
-		return nil, status.Error(codes.PermissionDenied, "as a non-admin you are not allowed to assign an admin role")
+	err = checkAdminRoleChange(claims.OrganizationPermissions(ctx, org.ID).ManageOrgAdmins, false, role.Admin)
+	if err != nil {
+		return nil, err
 	}
 
 	// find existing users belonging to the whitelisted domain to the org

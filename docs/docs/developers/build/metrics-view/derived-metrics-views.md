@@ -179,7 +179,7 @@ parent_dimensions: '*'
 parent_measures: '*'
 
 security:
-  access: "'{{ .user.domain }}' = 'partner.com'"
+  access: "{{ as_sql_string .user.domain }} = 'partner.com'"
   row_filter: "country = 'US'"
 ```
 
@@ -330,7 +330,7 @@ parent_measures:
     - avg_bid
 
 security:
-  access: "'{{ .user.department }}' = 'engineering'"
+  access: "{{ as_sql_string .user.department }} = 'engineering'"
 
 explore:
   defaults:

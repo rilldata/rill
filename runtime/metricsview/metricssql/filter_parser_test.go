@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
+	"github.com/rilldata/rill/runtime/drivers"
 	"github.com/rilldata/rill/runtime/drivers/duckdb"
 	"github.com/rilldata/rill/runtime/metricsview"
 	"github.com/rilldata/rill/runtime/metricsview/metricssql"
@@ -560,6 +561,6 @@ func TestParseFilterNestedDuplicatedOperands(t *testing.T) {
 // openSecurity is a metricsview.MetricsViewSecurity that grants access to everything.
 type openSecurity struct{}
 
-func (openSecurity) CanAccessField(string) bool         { return true }
-func (openSecurity) RowFilter() string                  { return "" }
-func (openSecurity) QueryFilter() *runtimev1.Expression { return nil }
+func (openSecurity) CanAccessField(string) bool                { return true }
+func (openSecurity) RowFilter(drivers.Dialect) (string, error) { return "", nil }
+func (openSecurity) QueryFilter() *runtimev1.Expression        { return nil }

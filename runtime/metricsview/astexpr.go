@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
+	"github.com/rilldata/rill/runtime/drivers"
 )
 
 // SQLForExpression generates a SQL expression for a query expression.
@@ -999,8 +1000,8 @@ func (s skipMetricsViewSecurity) CanAccessField(field string) bool {
 	return true
 }
 
-func (s skipMetricsViewSecurity) RowFilter() string {
-	return ""
+func (s skipMetricsViewSecurity) RowFilter(dialect drivers.Dialect) (string, error) {
+	return "", nil
 }
 
 func (s skipMetricsViewSecurity) QueryFilter() *runtimev1.Expression {

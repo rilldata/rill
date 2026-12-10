@@ -19,7 +19,7 @@ Along with [metrics views security policies](/developers/build/metrics-view/secu
 
 ```yaml
 security:
-  access: "{{ .user.admin }} OR '{{ .user.domain }}' == 'example.com'"
+  access: "{{ .user.admin }} OR {{ as_sql_string .user.domain }} == 'example.com'"
 ```
 
 ## Setting Default Views for Dashboards
@@ -470,5 +470,5 @@ theme:
     secondary: "#34D399" # Emerald-400
 
 security:
-  access: "{{ .user.admin }} OR '{{ .user.domain }}' == 'example.com'" # only access can be set on dashboard level, see metric view for detailed access policies '{{ .user.domain }}' == 'example.com'"  # only access can be set on dashboard level, see metric view for detailed access policies
+  access: "{{ .user.admin }} OR {{ as_sql_string .user.domain }} == 'example.com'" # only access can be set on dashboard level, see metric view for detailed access policies
 ```

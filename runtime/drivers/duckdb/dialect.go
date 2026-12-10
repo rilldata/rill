@@ -6,6 +6,7 @@ import (
 
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 	"github.com/rilldata/rill/runtime/drivers"
+	"github.com/rilldata/rill/runtime/pkg/sqlstring"
 	"github.com/rilldata/rill/runtime/pkg/timeutil"
 )
 
@@ -29,6 +30,11 @@ var DialectDuckDBGeneric drivers.Dialect = func() drivers.Dialect {
 }()
 
 func (d *dialect) CanPivot() bool { return true }
+
+func (d *dialect) SanitizeQueryForLogging(sql string) string {
+	// Omits queries that set up credentials, such as CREATE SECRET, and masks credential literals in others.
+	return sqlstring.RedactSecrets(sql, sqlstring.LexerStandard)
+}
 
 // EscapeTable for DuckDB only uses the table name (no db/schema prefix).
 func (d *dialect) EscapeTable(db, schema, table string) string {

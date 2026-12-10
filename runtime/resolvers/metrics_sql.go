@@ -8,6 +8,7 @@ import (
 	"github.com/mitchellh/mapstructure"
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 	"github.com/rilldata/rill/runtime"
+	"github.com/rilldata/rill/runtime/drivers/mysql"
 	"github.com/rilldata/rill/runtime/metricsview"
 	"github.com/rilldata/rill/runtime/metricsview/executor"
 	"github.com/rilldata/rill/runtime/metricsview/metricssql"
@@ -72,7 +73,9 @@ func newMetricsSQL(ctx context.Context, opts *runtime.ResolverOptions) (runtime.
 		return nil, err
 	}
 
-	props.SQL, _, err = resolveTemplate(props.SQL, instance, opts)
+	// Metrics SQL is parsed as MySQL, whatever the dialect of the metrics view's OLAP connector is,
+	// so that is the dialect that values in the template must be escaped for.
+	props.SQL, _, err = resolveTemplate(ctx, props.SQL, mysql.DialectMySQL, instance, opts)
 	if err != nil {
 		return nil, err
 	}

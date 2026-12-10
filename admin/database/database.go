@@ -159,7 +159,10 @@ type DB interface {
 	InsertUsergroup(ctx context.Context, opts *InsertUsergroupOptions) (*Usergroup, error)
 	UpdateUsergroupName(ctx context.Context, name, groupID string) (*Usergroup, error)
 	UpdateUsergroupDescription(ctx context.Context, description, groupID string) (*Usergroup, error)
-	DeleteUsergroup(ctx context.Context, groupID string) error
+	// DeleteUsergroup deletes the usergroup.
+	// If checkedAdminRoles is not nil, it only deletes the group while its admin roles are still checkedAdminRoles and otherwise returns ErrNotFound,
+	// so a group that was given an admin role after the caller authorized against its roles is not deleted.
+	DeleteUsergroup(ctx context.Context, groupID string, checkedAdminRoles *UsergroupAdminRoles) error
 
 	FindUsergroupsForUser(ctx context.Context, userID, orgID string) ([]*Usergroup, error)
 	FindUsergroupMemberUsers(ctx context.Context, groupID, afterEmail string, limit int) ([]*UsergroupMemberUser, error)
@@ -250,6 +253,7 @@ type DB interface {
 
 	FindOrganizationRoles(ctx context.Context) ([]*OrganizationRole, error)
 	FindOrganizationRole(ctx context.Context, name string) (*OrganizationRole, error)
+	FindOrganizationRoleByID(ctx context.Context, id string) (*OrganizationRole, error)
 	FindProjectRoles(ctx context.Context) ([]*ProjectRole, error)
 	FindProjectRole(ctx context.Context, name string) (*ProjectRole, error)
 	FindProjectRoleByID(ctx context.Context, id string) (*ProjectRole, error)
@@ -262,10 +266,23 @@ type DB interface {
 	FindOrganizationMemberUser(ctx context.Context, orgID, userID string) (*OrganizationMemberUser, error)
 	CountOrganizationMemberUsers(ctx context.Context, orgID, filterRoleID, searchPattern string, negateSearch bool) (int, error)
 	FindOrganizationMemberUsersByRole(ctx context.Context, orgID, roleID string) ([]*User, error)
+	// FindOrganizationMemberUserRole returns the role assigned directly to the user in the org (not roles they have through usergroups).
+	FindOrganizationMemberUserRole(ctx context.Context, orgID, userID string) (*OrganizationRole, error)
+	// FindOrganizationMemberUserAdminStatus returns whether the user has an admin role in the org, either directly or through a usergroup.
+	// It also returns whether the user is the last member with a directly assigned admin role, which should block removing or changing their role.
 	FindOrganizationMemberUserAdminStatus(ctx context.Context, orgID, userID string) (isAdmin, isLastAdmin bool, err error)
+	// FindProjectIDsForAdminOrganizationMemberUser returns the IDs of the org's projects where the user has an admin role, either directly or through a usergroup.
+	// Removing the user from the org revokes those roles.
+	FindProjectIDsForAdminOrganizationMemberUser(ctx context.Context, orgID, userID string) ([]string, error)
 	InsertOrganizationMemberUser(ctx context.Context, orgID, userID, roleID string, attributes map[string]any, ifNotExists bool) (bool, error)
-	DeleteOrganizationMemberUser(ctx context.Context, orgID, userID string) error
-	UpdateOrganizationMemberUserRole(ctx context.Context, orgID, userID, roleID string) error
+	// DeleteOrganizationMemberUser removes the user from the org.
+	// If currentRoleID is not empty, it only removes the user while their role is currentRoleID and otherwise returns ErrNotFound,
+	// like the role updates, so a role that was changed after the caller authorized against it is not removed. The other deletes of role assignments below take currentRoleID the same way.
+	DeleteOrganizationMemberUser(ctx context.Context, orgID, userID, currentRoleID string) error
+	// UpdateOrganizationMemberUserRole changes the user's role in the org from currentRoleID to roleID.
+	// Like the other role updates that take a current role, it returns ErrNotFound if the role is no longer currentRoleID,
+	// so a role that was changed after the caller read and authorized against it is not overwritten.
+	UpdateOrganizationMemberUserRole(ctx context.Context, orgID, userID, currentRoleID, roleID string) error
 	UpdateOrganizationMemberUserAttributes(ctx context.Context, orgID, userID string, attributes map[string]any) (bool, error)
 	CountSingleuserOrganizationsForMemberUser(ctx context.Context, userID string) (int, error)
 	FindOrganizationMembersWithManageUsersRole(ctx context.Context, orgID string) ([]*OrganizationMemberUser, error)
@@ -278,9 +295,10 @@ type DB interface {
 	// FindProjectMemberUsersForUserAndProjects returns a map of project ID to direct project membership for a user.
 	FindProjectMemberUsersForUserAndProjects(ctx context.Context, userID string, projectIDs []string) (map[string]*ProjectMemberUser, error)
 	InsertProjectMemberUser(ctx context.Context, projectID, userID, roleID string, restrictResources bool, resources []ResourceName) error
-	DeleteProjectMemberUser(ctx context.Context, projectID, userID string) error
+	DeleteProjectMemberUser(ctx context.Context, projectID, userID, currentRoleID string) error
 	DeleteAllProjectMemberUserForOrganization(ctx context.Context, orgID, userID string) error
-	UpdateProjectMemberUserRole(ctx context.Context, projectID, userID, roleID string, restrictResources bool, resources []ResourceName) error
+	// UpdateProjectMemberUserRole changes the user's role in the project from currentRoleID to roleID. It returns ErrNotFound if the role is no longer currentRoleID.
+	UpdateProjectMemberUserRole(ctx context.Context, projectID, userID, currentRoleID, roleID string, restrictResources bool, resources []ResourceName) error
 	UpsertProjectMemberServiceRole(ctx context.Context, serviceID, projectID, roleID string) error
 	DeleteOrganizationMemberService(ctx context.Context, serviceID, orgID string) error
 	DeleteProjectMemberService(ctx context.Context, serviceID, projectID string) error
@@ -288,34 +306,49 @@ type DB interface {
 	FindOrganizationMemberUsergroups(ctx context.Context, orgID, filterRoleID string, withCounts bool, afterName string, limit int) ([]*MemberUsergroup, error)
 	FindOrganizationMemberUsergroupRole(ctx context.Context, groupID, orgID string) (*OrganizationRole, error)
 	InsertOrganizationMemberUsergroup(ctx context.Context, groupID, orgID, roleID string) error
-	UpdateOrganizationMemberUsergroup(ctx context.Context, groupID, orgID, roleID string) error
-	DeleteOrganizationMemberUsergroup(ctx context.Context, groupID, orgID string) error
+	// UpdateOrganizationMemberUsergroup changes the usergroup's role in the org from currentRoleID to roleID. It returns ErrNotFound if the role is no longer currentRoleID.
+	UpdateOrganizationMemberUsergroup(ctx context.Context, groupID, orgID, currentRoleID, roleID string) error
+	DeleteOrganizationMemberUsergroup(ctx context.Context, groupID, orgID, currentRoleID string) error
 
 	FindProjectMemberUsergroups(ctx context.Context, projectID, filterRoleID string, withCounts bool, afterName string, limit int) ([]*MemberUsergroup, error)
 	FindProjectMemberUsergroupRole(ctx context.Context, groupID, projectID string) (*ProjectRole, error)
+	// FindProjectIDsForAdminUsergroup returns the IDs of the projects where the usergroup has an admin role.
+	FindProjectIDsForAdminUsergroup(ctx context.Context, groupID string) ([]string, error)
 	FindProjectMemberUsergroup(ctx context.Context, groupID, projectID string) (*MemberUsergroup, error)
 	FindProjectMemberUsergroupsForUser(ctx context.Context, projectID, userID string) ([]*MemberUsergroup, error)
 	InsertProjectMemberUsergroup(ctx context.Context, groupID, projectID, roleID string, restrictResources bool, resources []ResourceName) error
-	UpdateProjectMemberUsergroup(ctx context.Context, groupID, projectID, roleID string, restrictResources bool, resources []ResourceName) error
-	DeleteProjectMemberUsergroup(ctx context.Context, groupID, projectID string) error
+	// UpdateProjectMemberUsergroup changes the usergroup's role in the project from currentRoleID to roleID. It returns ErrNotFound if the role is no longer currentRoleID.
+	UpdateProjectMemberUsergroup(ctx context.Context, groupID, projectID, currentRoleID, roleID string, restrictResources bool, resources []ResourceName) error
+	DeleteProjectMemberUsergroup(ctx context.Context, groupID, projectID, currentRoleID string) error
 
 	FindOrganizationInvites(ctx context.Context, orgID, afterEmail string, limit int) ([]*OrganizationInviteWithRole, error)
 	CountOrganizationInvites(ctx context.Context, orgID string) (int, error)
 	FindOrganizationInvitesByEmail(ctx context.Context, userEmail string) ([]*OrganizationInvite, error)
 	FindOrganizationInvite(ctx context.Context, orgID, userEmail string) (*OrganizationInvite, error)
+	// FindOrganizationInviteAdminStatus returns whether accepting the invite gives the user an admin role in the org, either directly or through one of the invite's usergroups.
+	FindOrganizationInviteAdminStatus(ctx context.Context, id string) (bool, error)
+	// FindProjectIDsForAdminOrganizationInvite returns the IDs of the projects where accepting the invite gives the user an admin role:
+	// through one of its project invites, one of its usergroups, or one of the managed usergroups for its role.
+	// Deleting the invite revokes those roles.
+	FindProjectIDsForAdminOrganizationInvite(ctx context.Context, id string) ([]string, error)
 	InsertOrganizationInvite(ctx context.Context, opts *InsertOrganizationInviteOptions) error
 	UpdateOrganizationInviteUsergroups(ctx context.Context, id string, groupIDs []string) error
-	DeleteOrganizationInvite(ctx context.Context, id string) error
+	// DeleteOrganizationInvite deletes the invite.
+	// If currentRoleID is not empty, it only deletes the invite while its role is currentRoleID and its usergroups are currentUsergroupIDs,
+	// since both decide whether the invite makes the user an admin.
+	DeleteOrganizationInvite(ctx context.Context, id, currentRoleID string, currentUsergroupIDs []string) error
 	CountInvitesForOrganization(ctx context.Context, orgID string) (int, error)
-	UpdateOrganizationInviteRole(ctx context.Context, id, roleID string) error
+	// UpdateOrganizationInviteRole changes the invite's role from currentRoleID to roleID. It returns ErrNotFound if the role is no longer currentRoleID.
+	UpdateOrganizationInviteRole(ctx context.Context, id, currentRoleID, roleID string) error
 	UpdateOrganizationInviteAttributes(ctx context.Context, id string, attributes map[string]any) error
 
 	FindProjectInvites(ctx context.Context, projectID, afterEmail string, limit int) ([]*ProjectInviteWithRole, error)
 	FindProjectInvitesByEmail(ctx context.Context, userEmail string) ([]*ProjectInvite, error)
 	FindProjectInvite(ctx context.Context, projectID, userEmail string) (*ProjectInvite, error)
 	InsertProjectInvite(ctx context.Context, opts *InsertProjectInviteOptions) error
-	DeleteProjectInvite(ctx context.Context, id string) error
-	UpdateProjectInviteRole(ctx context.Context, id string, roleID string, restrictResources bool, resources []ResourceName) error
+	DeleteProjectInvite(ctx context.Context, id, currentRoleID string) error
+	// UpdateProjectInviteRole changes the invite's role from currentRoleID to roleID. It returns ErrNotFound if the role is no longer currentRoleID.
+	UpdateProjectInviteRole(ctx context.Context, id, currentRoleID, roleID string, restrictResources bool, resources []ResourceName) error
 
 	FindProjectAccessRequests(ctx context.Context, projectID, afterID string, limit int) ([]*ProjectAccessRequest, error)
 	FindProjectAccessRequest(ctx context.Context, projectID, userID string) (*ProjectAccessRequest, error)
@@ -818,6 +851,14 @@ type Usergroup struct {
 	Description string    `db:"description"`
 	CreatedOn   time.Time `db:"created_on"`
 	UpdatedOn   time.Time `db:"updated_on"`
+}
+
+// UsergroupAdminRoles are the admin roles that a usergroup gives its members.
+type UsergroupAdminRoles struct {
+	// OrgAdmin is true if the group has an admin role on its org.
+	OrgAdmin bool
+	// ProjectIDs are the IDs of the projects where the group has an admin role.
+	ProjectIDs []string
 }
 
 // InsertUsergroupOptions defines options for inserting a new usergroup

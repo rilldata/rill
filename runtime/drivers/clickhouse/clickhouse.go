@@ -687,7 +687,7 @@ func (c *Connection) periodicallyEmitStats() {
 				continue
 			}
 			if !billingTableExists {
-				c.logger.Debug("billing.events table does not exist in the database, RCU metrics will not be available", zap.String("clickhouse_host", c.config.Host), zap.String("clickhouse_dsn", c.config.DSN))
+				c.logger.Debug("billing.events table does not exist in the database, RCU metrics will not be available", zap.Strings("clickhouse_addr", c.opts.Addr))
 				continue
 			}
 			// Emit the latest RCU per service.
@@ -910,7 +910,7 @@ func (c *Connection) checkBillingTableExists(ctx context.Context, cluster string
 			return false, fmt.Errorf("failed to check if billing table exists in cluster %q: %w", cluster, err)
 		}
 		if existsSomewhere && !existsEverywhere {
-			c.logger.Warn("billing.events table does not exists on all cluster nodes, RCU will not be reported", zap.String("clickhouse_host", c.config.Host), zap.String("clickhouse_dsn", c.config.DSN))
+			c.logger.Warn("billing.events table does not exists on all cluster nodes, RCU will not be reported", zap.Strings("clickhouse_addr", c.opts.Addr))
 		}
 	}
 	c.billingTableExists = &existsEverywhere

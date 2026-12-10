@@ -101,6 +101,7 @@ func ResolveFeatureFlags(inst *drivers.Instance, userAttributes map[string]any, 
 		Environment: inst.Environment,
 		User:        userAttributes,
 		Variables:   inst.ResolveVariables(false),
+		Dialect:     parser.ExpressionDialect,
 	}
 
 	mergedFeatureFlags := maps.Clone(defaultFeatureFlags)

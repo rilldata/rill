@@ -77,7 +77,7 @@ func newSQL(ctx context.Context, opts *runtime.ResolverOptions) (runtime.Resolve
 	}
 
 	// Resolve the SQL template
-	sql, refs, err := resolveTemplate(props.SQL, inst, opts)
+	sql, refs, err := resolveTemplate(ctx, props.SQL, olap.Dialect(), inst, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -256,15 +256,18 @@ func (r *sqlResolver) generalExport(ctx context.Context, w io.Writer, filename s
 }
 
 // resolveTemplate resolves the templating in a SQL string.
+// The dialect is that of the SQL, which the template's as_sql_* functions escape values for,
+// such as the request's args: they are rendered into the SQL text, so they must be escaped to stay values.
 // Project variables are only available to templates declared in the project, see ResolverOptions.TemplateVariables.
-func resolveTemplate(sqlTemplate string, inst *drivers.Instance, opts *runtime.ResolverOptions) (string, []*runtimev1.ResourceName, error) {
+// The evaluation stops when ctx is done, and spends from the template budget that ctx carries, if any (see parser.WithTemplateBudget).
+func resolveTemplate(ctx context.Context, sqlTemplate string, dialect drivers.Dialect, inst *drivers.Instance, opts *runtime.ResolverOptions) (string, []*runtimev1.ResourceName, error) {
 	variables, err := opts.TemplateVariables(inst, sqlTemplate)
 	if err != nil {
 		return "", nil, err
 	}
 
 	var refs []*runtimev1.ResourceName
-	sql, err := parser.ResolveTemplate(sqlTemplate, parser.TemplateData{
+	sql, err := parser.ResolveTemplateContext(ctx, sqlTemplate, parser.TemplateData{
 		Environment: inst.Environment,
 		User:        opts.Claims.UserAttributes,
 		Variables:   variables,
@@ -272,6 +275,7 @@ func resolveTemplate(sqlTemplate string, inst *drivers.Instance, opts *runtime.R
 			"args":   opts.Args,
 			"export": opts.ForExport,
 		},
+		Dialect: dialect,
 		Resolve: func(ref parser.ResourceName) (string, error) {
 			// Add to the list of potential refs
 			if ref.Kind == parser.ResourceKindUnspecified {

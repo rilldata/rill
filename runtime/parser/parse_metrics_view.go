@@ -1228,6 +1228,7 @@ func parseTimeGrains(entries []string, smallestTimeGrain runtimev1.TimeGrain) ([
 
 var validationTemplateData = TemplateData{
 	Environment: "dev",
+	Dialect:     ExpressionDialect,
 	User: map[string]interface{}{
 		"name":   "dummy",
 		"email":  "mock@example.org",

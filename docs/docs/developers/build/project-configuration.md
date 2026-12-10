@@ -87,7 +87,7 @@ By default, Rill is open to access (to your organization users), unless otherwis
 metrics_views:
   security:
     access: '{{ has "partners" .user.groups }}'
-    row_filter: "domain = '{{ .user.domain }}'"
+    row_filter: "domain = {{ as_sql_string .user.domain }}"
 ```
 
 :::tip Security Policy Rules
@@ -109,7 +109,7 @@ Similar to metrics views, you can set [security for a dashboard](/developers/bui
 ```yaml
 explores:
   security:
-    access: "'{{ .user.domain }}' == 'example.com'"
+    access: "{{ as_sql_string .user.domain }} == 'example.com'"
 canvases:
   security:
     access:  '{{ has "dev" .user.groups }}'

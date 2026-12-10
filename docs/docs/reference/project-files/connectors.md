@@ -1458,7 +1458,7 @@ display_name: "Linear" # Name shown in the chat and to AI agents
 ai_instructions: "Use Linear to look up issues. Search before creating anything."
 auth: oauth # Each user authorizes the server from the chat
 security:
-    access: "'{{ .user.domain }}' == 'example.com'" # Only users of this domain may use the server
+    access: "{{ as_sql_string .user.domain }} == 'example.com'" # Only users of this domain may use the server
     agents: [analyst] # Only the analyst agent may use it
     exclude:
         - if: "NOT {{ .user.admin }}"

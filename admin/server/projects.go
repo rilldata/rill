@@ -1105,6 +1105,11 @@ func (s *Server) UpdateProjectVariables(ctx context.Context, req *adminv1.Update
 	if req.Environment == "prod" && !perms.ManageProd {
 		return nil, status.Error(codes.PermissionDenied, "does not have permission to update variables for the prod environment")
 	}
+	// Variables without an environment are shared defaults: prod resolves them too, unless it has its own value for the variable.
+	// So changing them requires the same permission as changing prod variables.
+	if req.Environment == "" && !perms.ManageProd {
+		return nil, status.Error(codes.PermissionDenied, "does not have permission to update variables that are shared with the prod environment")
+	}
 	// NOTE: Not explicitly checking ManageDev for non-prod environments for simplicity; if you have ManageProd, you're good to manage variables for non-prod envs as well.
 
 	var validationErr error
@@ -1328,8 +1333,10 @@ func (s *Server) AddProjectMemberUser(ctx context.Context, req *adminv1.AddProje
 	if err != nil {
 		return nil, err
 	}
-	if role.Admin && !claims.ProjectPermissions(ctx, proj.OrganizationID, proj.ID).ManageProjectAdmins {
-		return nil, status.Error(codes.PermissionDenied, "as a non-admin you are not allowed to assign an admin role")
+	canManageAdmins := claims.ProjectPermissions(ctx, proj.OrganizationID, proj.ID).ManageProjectAdmins
+	err = checkAdminRoleChange(canManageAdmins, false, role.Admin)
+	if err != nil {
+		return nil, err
 	}
 
 	var invitedByUserID, invitedByName string
@@ -1357,6 +1364,18 @@ func (s *Server) AddProjectMemberUser(ctx context.Context, req *adminv1.AddProje
 		guestRole, err := s.admin.DB.FindOrganizationRole(ctx, database.OrganizationRoleNameGuest)
 		if err != nil {
 			return nil, err
+		}
+
+		// If the user has no invite to the org yet, they are also invited to the org as a guest.
+		_, err = s.admin.DB.FindOrganizationInvite(ctx, proj.OrganizationID, req.Email)
+		if err != nil {
+			if !errors.Is(err, database.ErrNotFound) {
+				return nil, err
+			}
+			err = s.checkManagedUsergroupsAdminRoles(ctx, org.Name, nil, guestRole)
+			if err != nil {
+				return nil, err
+			}
 		}
 
 		// Insert an organization guest invite (will fail with a constraint error if an org-level invite already exists).
@@ -1420,12 +1439,21 @@ func (s *Server) AddProjectMemberUser(ctx context.Context, req *adminv1.AddProje
 			if err != nil {
 				return nil, err
 			}
+			// Replacing the invite's role is subject to the same check as changing a member's role.
+			inviteRole, err := s.admin.DB.FindProjectRoleByID(ctx, invite.ProjectRoleID)
+			if err != nil {
+				return nil, err
+			}
+			err = checkAdminRoleChange(canManageAdmins, inviteRole.Admin, role.Admin)
+			if err != nil {
+				return nil, err
+			}
 			if keepExistingRestrictions {
 				restrictResources = invite.RestrictResources
 				resources = invite.Resources
 			}
-			if err := s.admin.DB.UpdateProjectInviteRole(ctx, invite.ID, role.ID, restrictResources, resources); err != nil {
-				return nil, err
+			if err := s.admin.DB.UpdateProjectInviteRole(ctx, invite.ID, invite.ProjectRoleID, role.ID, restrictResources, resources); err != nil {
+				return nil, roleUpdateError(err)
 			}
 		}
 
@@ -1460,10 +1488,31 @@ func (s *Server) AddProjectMemberUser(ctx context.Context, req *adminv1.AddProje
 		}
 	}
 
+	// If the user is not a member of the org yet, they are also added to the org as a guest.
+	isOrgMember, err := s.admin.DB.CheckUserIsAnOrganizationMember(ctx, user.ID, proj.OrganizationID)
+	if err != nil {
+		return nil, err
+	}
+	if !isOrgMember {
+		err = s.checkAddOrganizationGuest(ctx, org.Name)
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	// Add or update the user to the project with the requested role and resource scope.
 	err = s.admin.InsertProjectMemberUser(ctx, proj.OrganizationID, proj.ID, user.ID, role.ID, attrs, restrictResources, resources)
 	if err != nil {
 		if !errors.Is(err, database.ErrNotUnique) {
+			return nil, err
+		}
+		// The user is already a member, so this replaces their current role.
+		currentRole, err := s.admin.DB.FindProjectMemberUserRole(ctx, proj.ID, user.ID)
+		if err != nil {
+			return nil, err
+		}
+		err = checkAdminRoleChange(canManageAdmins, currentRole.Admin, role.Admin)
+		if err != nil {
 			return nil, err
 		}
 		if keepExistingRestrictions {
@@ -1474,8 +1523,8 @@ func (s *Server) AddProjectMemberUser(ctx context.Context, req *adminv1.AddProje
 			restrictResources = member.RestrictResources
 			resources = member.Resources
 		}
-		if err := s.admin.DB.UpdateProjectMemberUserRole(ctx, proj.ID, user.ID, role.ID, restrictResources, resources); err != nil {
-			return nil, err
+		if err := s.admin.DB.UpdateProjectMemberUserRole(ctx, proj.ID, user.ID, currentRole.ID, role.ID, restrictResources, resources); err != nil {
+			return nil, roleUpdateError(err)
 		}
 	}
 
@@ -1521,7 +1570,7 @@ func (s *Server) RemoveProjectMemberUser(ctx context.Context, req *adminv1.Remov
 			return nil, err
 		}
 
-		// Only admins can remove pending invites.
+		// Only callers who can manage members can remove pending invites.
 		// NOTE: If we change invites to accept/decline (instead of auto-accept on signup), we need to revisit this.
 		claims := auth.GetClaims(ctx)
 		if !claims.ProjectPermissions(ctx, proj.OrganizationID, proj.ID).ManageProjectMembers {
@@ -1534,9 +1583,20 @@ func (s *Server) RemoveProjectMemberUser(ctx context.Context, req *adminv1.Remov
 			return nil, err
 		}
 
-		err = s.admin.DB.DeleteProjectInvite(ctx, invite.ID)
+		// Removing an invite is subject to the same check as removing a member.
+		inviteRole, err := s.admin.DB.FindProjectRoleByID(ctx, invite.ProjectRoleID)
 		if err != nil {
 			return nil, err
+		}
+		err = checkAdminRoleChange(claims.ProjectPermissions(ctx, proj.OrganizationID, proj.ID).ManageProjectAdmins, inviteRole.Admin, false)
+		if err != nil {
+			return nil, err
+		}
+
+		// The invite is only deleted if its role is still the role checked here.
+		err = s.admin.DB.DeleteProjectInvite(ctx, invite.ID, invite.ProjectRoleID)
+		if err != nil {
+			return nil, roleUpdateError(err)
 		}
 		return &adminv1.RemoveProjectMemberUserResponse{}, nil
 	}
@@ -1548,19 +1608,27 @@ func (s *Server) RemoveProjectMemberUser(ctx context.Context, req *adminv1.Remov
 	if !isManager && !isSelf {
 		return nil, status.Error(codes.PermissionDenied, "not allowed to remove project members")
 	}
+	// Users may remove themselves whatever their role is.
+	// Otherwise the member is only removed if their role is still the role checked here.
+	var currentRoleID string
 	if !isSelf {
 		currentRole, err := s.admin.DB.FindProjectMemberUserRole(ctx, proj.ID, user.ID)
 		if err != nil {
 			return nil, err
 		}
-		if currentRole.Admin && !claims.ProjectPermissions(ctx, proj.OrganizationID, proj.ID).ManageProjectAdmins {
-			return nil, status.Error(codes.PermissionDenied, "as a non-admin you are not allowed to remove an admin")
+		err = checkAdminRoleChange(claims.ProjectPermissions(ctx, proj.OrganizationID, proj.ID).ManageProjectAdmins, currentRole.Admin, false)
+		if err != nil {
+			return nil, err
 		}
+		currentRoleID = currentRole.ID
 	}
 
-	err = s.admin.DB.DeleteProjectMemberUser(ctx, proj.ID, user.ID)
+	err = s.admin.DB.DeleteProjectMemberUser(ctx, proj.ID, user.ID, currentRoleID)
 	if err != nil {
-		return nil, err
+		if isSelf {
+			return nil, err
+		}
+		return nil, roleUpdateError(err)
 	}
 
 	return &adminv1.RemoveProjectMemberUserResponse{}, nil
@@ -1595,6 +1663,7 @@ func (s *Server) SetProjectMemberUserRole(ctx context.Context, req *adminv1.SetP
 	if !claims.ProjectPermissions(ctx, proj.OrganizationID, proj.ID).ManageProjectMembers {
 		return nil, status.Error(codes.PermissionDenied, "not allowed to set project member roles")
 	}
+	canManageAdmins := claims.ProjectPermissions(ctx, proj.OrganizationID, proj.ID).ManageProjectAdmins
 
 	user, err := s.admin.DB.FindUserByEmail(ctx, req.Email)
 	if err != nil {
@@ -1606,21 +1675,20 @@ func (s *Server) SetProjectMemberUserRole(ctx context.Context, req *adminv1.SetP
 		if err != nil {
 			return nil, err
 		}
-		var role *database.ProjectRole
-		if req.Role == nil {
-			// keep existing role
-			role, err = s.admin.DB.FindProjectRoleByID(ctx, invite.ProjectRoleID)
-			if err != nil {
-				return nil, err
-			}
-		} else {
+		inviteRole, err := s.admin.DB.FindProjectRoleByID(ctx, invite.ProjectRoleID)
+		if err != nil {
+			return nil, err
+		}
+		role := inviteRole // keep existing role
+		if req.Role != nil {
 			role, err = s.admin.DB.FindProjectRole(ctx, *req.Role)
 			if err != nil {
 				return nil, err
 			}
-			if role.Admin && !claims.ProjectPermissions(ctx, proj.OrganizationID, proj.ID).ManageProjectAdmins {
-				return nil, status.Error(codes.PermissionDenied, "as a non-admin you are not allowed to assign an admin role")
-			}
+		}
+		err = checkAdminRoleChange(canManageAdmins, inviteRole.Admin, role.Admin)
+		if err != nil {
+			return nil, err
 		}
 
 		var restrictResources bool
@@ -1633,9 +1701,9 @@ func (s *Server) SetProjectMemberUserRole(ctx context.Context, req *adminv1.SetP
 			restrictResources = valOrDefault(req.RestrictResources, false) || len(req.Resources) > 0
 			resources = resourceNamesFromProto(req.Resources)
 		}
-		err = s.admin.DB.UpdateProjectInviteRole(ctx, invite.ID, role.ID, restrictResources, resources)
+		err = s.admin.DB.UpdateProjectInviteRole(ctx, invite.ID, invite.ProjectRoleID, role.ID, restrictResources, resources)
 		if err != nil {
-			return nil, err
+			return nil, roleUpdateError(err)
 		}
 		return &adminv1.SetProjectMemberUserRoleResponse{}, nil
 	}
@@ -1644,22 +1712,16 @@ func (s *Server) SetProjectMemberUserRole(ctx context.Context, req *adminv1.SetP
 	if err != nil {
 		return nil, err
 	}
-	if currentRole.Admin && !claims.ProjectPermissions(ctx, proj.OrganizationID, proj.ID).ManageProjectAdmins {
-		return nil, status.Error(codes.PermissionDenied, "as a non-admin you are not allowed to remove an admin")
-	}
-
-	var role *database.ProjectRole
-	if req.Role == nil {
-		// keep existing role
-		role = currentRole
-	} else {
+	role := currentRole // keep existing role
+	if req.Role != nil {
 		role, err = s.admin.DB.FindProjectRole(ctx, *req.Role)
 		if err != nil {
 			return nil, err
 		}
-		if role.Admin && !claims.ProjectPermissions(ctx, proj.OrganizationID, proj.ID).ManageProjectAdmins {
-			return nil, status.Error(codes.PermissionDenied, "as a non-admin you are not allowed to assign an admin role")
-		}
+	}
+	err = checkAdminRoleChange(canManageAdmins, currentRole.Admin, role.Admin)
+	if err != nil {
+		return nil, err
 	}
 
 	keepExistingRestrictions := req.RestrictResources == nil && len(req.Resources) == 0
@@ -1677,9 +1739,9 @@ func (s *Server) SetProjectMemberUserRole(ctx context.Context, req *adminv1.SetP
 		resources = resourceNamesFromProto(req.Resources)
 	}
 
-	err = s.admin.DB.UpdateProjectMemberUserRole(ctx, proj.ID, user.ID, role.ID, restrictResources, resources)
+	err = s.admin.DB.UpdateProjectMemberUserRole(ctx, proj.ID, user.ID, currentRole.ID, role.ID, restrictResources, resources)
 	if err != nil {
-		return nil, err
+		return nil, roleUpdateError(err)
 	}
 
 	return &adminv1.SetProjectMemberUserRoleResponse{}, nil
@@ -1875,8 +1937,10 @@ func (s *Server) ApproveProjectAccess(ctx context.Context, req *adminv1.ApproveP
 	if err != nil {
 		return nil, err
 	}
-	if role.Admin && !claims.ProjectPermissions(ctx, proj.OrganizationID, proj.ID).ManageProjectAdmins {
-		return nil, status.Error(codes.PermissionDenied, "as a non-admin you are not allowed to assign an admin role")
+	canManageAdmins := claims.ProjectPermissions(ctx, proj.OrganizationID, proj.ID).ManageProjectAdmins
+	err = checkAdminRoleChange(canManageAdmins, false, role.Admin)
+	if err != nil {
+		return nil, err
 	}
 
 	ok, err := s.admin.DB.CheckUserIsAProjectMember(ctx, user.ID, proj.ID)
@@ -1886,16 +1950,36 @@ func (s *Server) ApproveProjectAccess(ctx context.Context, req *adminv1.ApproveP
 
 	if ok {
 		// User is already a project member, update the role, keep existing resource restrictions.
+		currentRole, err := s.admin.DB.FindProjectMemberUserRole(ctx, proj.ID, user.ID)
+		if err != nil {
+			return nil, err
+		}
+		err = checkAdminRoleChange(canManageAdmins, currentRole.Admin, role.Admin)
+		if err != nil {
+			return nil, err
+		}
 		member, err := s.admin.DB.FindProjectMemberUser(ctx, proj.ID, user.ID)
 		if err != nil {
 			return nil, err
 		}
 
-		err = s.admin.DB.UpdateProjectMemberUserRole(ctx, proj.ID, user.ID, role.ID, member.RestrictResources, member.Resources)
+		err = s.admin.DB.UpdateProjectMemberUserRole(ctx, proj.ID, user.ID, currentRole.ID, role.ID, member.RestrictResources, member.Resources)
+		if err != nil {
+			return nil, roleUpdateError(err)
+		}
+	} else {
+		// If the user is not a member of the org yet, they are also added to the org as a guest.
+		isOrgMember, err := s.admin.DB.CheckUserIsAnOrganizationMember(ctx, user.ID, proj.OrganizationID)
 		if err != nil {
 			return nil, err
 		}
-	} else {
+		if !isOrgMember {
+			err = s.checkAddOrganizationGuest(ctx, org.Name)
+			if err != nil {
+				return nil, err
+			}
+		}
+
 		// Add the user as a project member.
 		err = s.admin.InsertProjectMemberUser(ctx, proj.OrganizationID, proj.ID, user.ID, role.ID, nil, false, nil)
 		if err != nil {
@@ -2107,8 +2191,17 @@ func (s *Server) CreateProjectWhitelistedDomain(ctx context.Context, req *adminv
 	if err != nil {
 		return nil, err
 	}
-	if role.Admin && !claims.ProjectPermissions(ctx, proj.OrganizationID, proj.ID).ManageProjectAdmins {
-		return nil, status.Error(codes.PermissionDenied, "as a non-admin you are not allowed to assign an admin role")
+	err = checkAdminRoleChange(claims.ProjectPermissions(ctx, proj.OrganizationID, proj.ID).ManageProjectAdmins, false, role.Admin)
+	if err != nil {
+		return nil, err
+	}
+
+	// Users with the domain who are not members of the org are added to it as guests, now or when they sign up.
+	if !claims.Superuser(ctx) {
+		err = s.checkAddOrganizationGuest(ctx, req.Org)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	// find existing users belonging to the whitelisted domain to the project

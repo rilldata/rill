@@ -334,9 +334,9 @@ func queryRows(t *testing.T, olap drivers.OLAPStore, query string, args []any) [
 
 type allowAllSecurity struct{}
 
-func (allowAllSecurity) CanAccessField(string) bool         { return true }
-func (allowAllSecurity) RowFilter() string                  { return "" }
-func (allowAllSecurity) QueryFilter() *runtimev1.Expression { return nil }
+func (allowAllSecurity) CanAccessField(string) bool                { return true }
+func (allowAllSecurity) RowFilter(drivers.Dialect) (string, error) { return "", nil }
+func (allowAllSecurity) QueryFilter() *runtimev1.Expression        { return nil }
 
 func acquireTestDatabricks(t *testing.T) (drivers.Handle, drivers.OLAPStore) {
 	cfg := testruntime.AcquireConnector(t, "databricks")

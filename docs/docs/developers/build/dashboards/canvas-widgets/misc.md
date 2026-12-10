@@ -151,7 +151,7 @@ A Markdown widget has no **Time & filters** tab in the properties panel. In YAML
 
 Keep these limits in mind:
 
-- **Write queries as quoted text.** Rill finds a widget's metrics views in the `FROM` of queries written as quoted text, such as `metrics_sql "SELECT revenue FROM sales_metrics"`, anywhere in the template. A query built while the template runs, such as `metrics_sql (printf "SELECT revenue FROM %s" .user.metrics_view)`, is found for each viewer when the canvas loads, but the canvas can't check its filter settings against that metrics view in advance. To use a user attribute in a query, put it inside the text instead: `metrics_sql "SELECT revenue FROM sales_metrics WHERE rep = '{{ .user.email }}'"`.
+- **Write queries as quoted text.** Rill finds a widget's metrics views in the `FROM` of queries written as quoted text, such as `metrics_sql "SELECT revenue FROM sales_metrics"`, anywhere in the template. A query built while the template runs, such as `metrics_sql (printf "SELECT revenue FROM %s" .user.metrics_view)`, is found for each viewer when the canvas loads, but the canvas can't check its filter settings against that metrics view in advance. To use a user attribute in a query, put it inside the text instead, rendered with `as_sql_string`: `metrics_sql "SELECT revenue FROM sales_metrics WHERE rep = {{ as_sql_string .user.email }}"`.
 - **No time comparison.** Queries get the canvas time range but not its comparison period, so the text can't show a change against the previous period.
 
 ## Image

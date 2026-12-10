@@ -1360,7 +1360,7 @@ definitions:
               ai_instructions: "Use Linear to look up issues. Search before creating anything."
               auth: oauth                                      # Each user authorizes the server from the chat
               security:
-                access: "'{{ .user.domain }}' == 'example.com'" # Only users of this domain may use the server
+                access: "{{ as_sql_string .user.domain }} == 'example.com'" # Only users of this domain may use the server
                 agents: [analyst]                              # Only the analyst agent may use it
                 exclude:
                   - if: "NOT {{ .user.admin }}"
@@ -2218,7 +2218,7 @@ definitions:
             connector: gcs
             path: gs://rilldata-public/github-analytics/Clickhouse/2025/*/commits_*.parquet
 
-        sql: SELECT * FROM read_parquet('{{ .partition.uri }}')
+        sql: SELECT * FROM read_parquet({{ as_sql_string .partition.uri }})
 
         output:
           connector: duckdb
@@ -2238,8 +2238,8 @@ definitions:
           
         sql: |
           SELECT * 
-            FROM read_parquet('gs://rilldata-public/{{ .partition.path }}/commits_*.parquet') 
-            WHERE '{{ .partition.path }}' IS NOT NULL
+            FROM read_parquet({{ as_sql_string (printf "gs://rilldata-public/%s/commits_*.parquet" .partition.path) }}) 
+            WHERE {{ as_sql_string .partition.path }} IS NOT NULL
 
 
         output:
@@ -2259,7 +2259,7 @@ definitions:
         incremental: true
 
         # Query Snowflake for all events belonging to the current partition
-        sql: SELECT * FROM events WHERE date_trunc('day', event_time) = '{{ .partition.day }}'
+        sql: SELECT * FROM events WHERE date_trunc('day', event_time) = {{ as_sql_string .partition.day }}
 
         # Since ClickHouse can't ingest from Snowflake or vice versa, we use S3 as a temporary staging connector
         stage:

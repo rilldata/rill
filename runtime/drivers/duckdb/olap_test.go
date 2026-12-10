@@ -2,6 +2,8 @@ package duckdb
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -9,13 +11,19 @@ import (
 	"testing"
 	"time"
 
+	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 	"github.com/rilldata/rill/runtime/drivers"
 	"github.com/rilldata/rill/runtime/pkg/activity"
+	"github.com/rilldata/rill/runtime/pkg/logbuffer"
+	"github.com/rilldata/rill/runtime/pkg/logutil"
+	"github.com/rilldata/rill/runtime/pkg/sqlstring"
 	"github.com/rilldata/rill/runtime/storage"
 	"github.com/rilldata/rill/runtime/testruntime/testmode"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -234,4 +242,129 @@ func Test_safeSQLString(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, conn)
 	require.NoError(t, conn.Close())
+}
+
+func TestQueryLoggingRedactsSecrets(t *testing.T) {
+	// Log like an instance does: to the runtime's logger and to the instance log buffer.
+	observed, observedLogs := observer.New(zap.InfoLevel)
+	buf := logbuffer.NewBuffer(100, 1<<20)
+	logger := zap.New(zapcore.NewTee(observed, logutil.NewBufferedZapCore(buf)))
+
+	conn, err := Driver{}.Open(t.Context(), "", "default", map[string]any{"log_queries": true}, storage.MustNew(t.TempDir(), nil), activity.NewNoopClient(), logger)
+	require.NoError(t, err)
+	defer conn.Close()
+	olap, _ := conn.AsOLAP("")
+
+	tests := []struct {
+		name       string
+		stmt       *drivers.Statement
+		secret     string
+		wantSQL    string
+		wantMasked bool // whether the arguments are masked
+	}{
+		{
+			// The shape of the SQL that exports a model to object storage, which creates the secret in the same statement.
+			name:    "export with secret",
+			stmt:    &drivers.Statement{Query: "CREATE OR REPLACE TEMPORARY SECRET m__s3__secret (TYPE S3, URL_STYLE path, KEY_ID 'AKIAKEYID', SECRET 'export-secret', SESSION_TOKEN 'export-token', REGION 'us-east-1'); SELECT 1; DROP SECRET IF EXISTS m__s3__secret"},
+			secret:  "export-secret",
+			wantSQL: sqlstring.OmittedQuery,
+		},
+		{
+			name:    "escape string",
+			stmt:    &drivers.Statement{Query: `CREATE OR REPLACE SECRET s (TYPE S3, KEY_ID 'id', SECRET E'head\'E_STRING_TAIL')`},
+			secret:  "E_STRING_TAIL",
+			wantSQL: sqlstring.OmittedQuery,
+		},
+		{
+			name:    "dollar-quoted string",
+			stmt:    &drivers.Statement{Query: "CREATE OR REPLACE SECRET s (TYPE S3, KEY_ID 'id', SECRET $$DOLLAR_SECRET$$)"},
+			secret:  "DOLLAR_SECRET",
+			wantSQL: sqlstring.OmittedQuery,
+		},
+		{
+			name:    "dollar-quoted quote before the secret",
+			stmt:    &drivers.Statement{Query: "SELECT $$'$$; CREATE OR REPLACE SECRET s (TYPE S3, KEY_ID 'id', SECRET 'PLAIN_SECRET')"},
+			secret:  "PLAIN_SECRET",
+			wantSQL: sqlstring.OmittedQuery,
+		},
+		{
+			name:    "nested comment before the secret",
+			stmt:    &drivers.Statement{Query: "/* outer /* inner */ ' */ CREATE OR REPLACE SECRET s (TYPE S3, KEY_ID 'id', SECRET 'NESTED_SECRET')"},
+			secret:  "NESTED_SECRET",
+			wantSQL: sqlstring.OmittedQuery,
+		},
+		{
+			name:       "bound credential setting",
+			stmt:       &drivers.Statement{Query: "SET s3_secret_access_key = ?", Args: []any{"BOUND_SECRET"}},
+			secret:     "BOUND_SECRET",
+			wantSQL:    sqlstring.OmittedQuery,
+			wantMasked: true,
+		},
+		{
+			name:       "bound credential in a query",
+			stmt:       &drivers.Statement{Query: "SELECT ? AS secret_access_key", Args: []any{"QUERY_SECRET"}},
+			secret:     "QUERY_SECRET",
+			wantSQL:    "SELECT ? AS secret_access_key",
+			wantMasked: true,
+		},
+		{
+			name:    "quoted credential setting",
+			stmt:    &drivers.Statement{Query: `SET "s3_secret_access_key" = 'QUOTED_SECRET'`},
+			secret:  "QUOTED_SECRET",
+			wantSQL: sqlstring.OmittedQuery,
+		},
+		{
+			name:    "url with a password in a function",
+			stmt:    &drivers.Statement{Query: "SELECT * FROM read_csv('https://u:URL_SECRET@localhost:1/f.csv')"},
+			secret:  "URL_SECRET",
+			wantSQL: "SELECT * FROM read_csv('***')",
+		},
+		{
+			name:    "connection string with spaces around equals",
+			stmt:    &drivers.Statement{Query: "SELECT 'host=h user=u password = SPACED_SECRET' AS dsn"},
+			secret:  "SPACED_SECRET",
+			wantSQL: "SELECT '***' AS dsn",
+		},
+		{
+			name:    "url with a slash in the password",
+			stmt:    &drivers.Statement{Query: "SELECT 'postgres://u:SLASHED/SECRET@h/db' AS dsn"},
+			secret:  "SLASHED",
+			wantSQL: "SELECT '***' AS dsn",
+		},
+		{
+			name:    "other query",
+			stmt:    &drivers.Statement{Query: "SELECT ? AS name", Args: []any{"visible"}},
+			wantSQL: "SELECT ? AS name",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			observedLogs.TakeAll()
+
+			// The query is logged before it runs, so its result does not matter here (creating an S3 secret needs the httpfs extension).
+			_ = olap.Exec(t.Context(), tt.stmt)
+
+			entries := observedLogs.FilterMessage("duckdb query").All()
+			require.Len(t, entries, 1)
+			fields := entries[0].ContextMap()
+			require.Equal(t, tt.wantSQL, fields["sql"])
+			wantArgs := tt.stmt.Args
+			if tt.wantMasked {
+				wantArgs = []any{"***"}
+			}
+			require.Equal(t, wantArgs, fields["args"])
+
+			logs := buf.GetLogs(false, -1, runtimev1.LogLevel_LOG_LEVEL_DEBUG)
+			require.Equal(t, "duckdb query", logs[0].Message)
+			argsJSON, err := json.Marshal(wantArgs)
+			require.NoError(t, err)
+			require.Contains(t, logs[0].JsonPayload, fmt.Sprintf(`"args":%s`, argsJSON))
+			if tt.secret != "" {
+				require.NotContains(t, fmt.Sprint(fields), tt.secret)
+				for _, l := range logs {
+					require.NotContains(t, l.Message+l.JsonPayload, tt.secret)
+				}
+			}
+		})
+	}
 }
