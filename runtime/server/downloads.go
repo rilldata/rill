@@ -126,6 +126,7 @@ func (s *Server) ExportReport(ctx context.Context, req *runtimev1.ExportReportRe
 	downloadClaims := &runtime.SecurityClaims{
 		UserID:          claims.UserID,
 		UserAttributes:  claims.UserAttributes,
+		OBOEmail:        claims.OBOEmail,
 		Permissions:     claims.Permissions,
 		AdditionalRules: nil, // Will be populated below
 		SkipChecks:      claims.SkipChecks,
@@ -192,7 +193,9 @@ func (s *Server) downloadHandler(w http.ResponseWriter, req *http.Request) {
 	queryAttrs := append(s.runtime.GetInstanceAttributes(req.Context(), request.InstanceId), attribute.String("source", string(runtime.RequestSourceFromContext(req.Context()))))
 	s.activity.RecordMetric(req.Context(), "query", 1, queryAttrs...)
 
-	err = q.Export(req.Context(), s.runtime, request.InstanceId, w, &runtime.ExportOptions{
+	// The browser opens the download URL without credentials, so queries run as the user the token was issued to.
+	ctx := auth.WithOBOCaller(req.Context(), claims, s.aud != nil)
+	err = q.Export(ctx, s.runtime, request.InstanceId, w, &runtime.ExportOptions{
 		Format: request.Format,
 		PreWriteHook: func(filename string) error {
 			// Add timestamp to filename

@@ -89,6 +89,7 @@ func (s *Server) issueRuntimeToken(ctx context.Context, opts *issueRuntimeTokenO
 	// Resolve principal: subject, attributes, and resource-restriction rules.
 	var subject string
 	var attr map[string]any
+	var oboEmail string
 	var rules []*runtimev1.SecurityRule
 	switch {
 	case opts.forOwner:
@@ -104,6 +105,16 @@ func (s *Server) issueRuntimeToken(ctx context.Context, opts *issueRuntimeTokenO
 			}
 			attr = a
 			rules = append(rules, r...)
+
+			// Connectors may query external systems as the user (OBO), which needs the user's own access.
+			// A superuser who assumes the user must not reach the user's data in those systems.
+			if _, assumed := claims.AssumedByUserID(); !assumed {
+				u, err := s.admin.DB.FindUser(ctx, claims.OwnerID())
+				if err != nil {
+					return "", err
+				}
+				oboEmail = u.Email
+			}
 		case auth.OwnerTypeService:
 			if !opts.omitServiceSubject {
 				subject = claims.OwnerID()
@@ -224,6 +235,7 @@ func (s *Server) issueRuntimeToken(ctx context.Context, opts *issueRuntimeTokenO
 			opts.deployment.RuntimeInstanceID: instancePermissions,
 		},
 		Attributes:    attr,
+		OBOEmail:      oboEmail,
 		SecurityRules: rules,
 	})
 	if err != nil {

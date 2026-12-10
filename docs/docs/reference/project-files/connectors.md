@@ -357,6 +357,30 @@ _[string]_ - HTTP path sets up the endpoint to the warehouse
 
 _[string]_ - Token sets up the Personal Access Token
 
+### `auth`
+
+_[string]_ - Set to `obo` to run dashboard queries on behalf of the signed-in Rill Cloud user,
+with a Databricks token for that user from account-wide token federation.
+`token` remains the credential for everything else, such as model builds.
+See [Run queries as each viewer](/developers/build/connectors/olap/databricks#run-queries-as-each-viewer).
+
+
+### `obo_private_key`
+
+_[string]_ - PEM-encoded RSA (2048 bits or more) or P-256 private key whose public key is in the Databricks federation policy. Required with `auth: obo`.
+
+### `obo_issuer`
+
+_[string]_ - Issuer of the Databricks federation policy, an HTTPS URL. Required with `auth: obo`.
+
+### `obo_audience`
+
+_[string]_ - Audience of the Databricks federation policy. Required with `auth: obo`.
+
+### `obo_scopes`
+
+_[array of string]_ - Scopes of the users' Databricks tokens. Defaults to `[sql]`.
+
 ### `catalog`
 
 _[string]_ - Default catalog name. Optional.

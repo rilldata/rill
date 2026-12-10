@@ -96,3 +96,67 @@ To attribute SQL warehouse usage to Rill users, add [`query_attributes`](/develo
 :::note
 Query tags are a Databricks Public Preview feature. On a workspace that does not support them, every query of a metrics view with `query_attributes` fails with `Configuration query_tags is not available`. Remove `query_attributes` to resolve the error.
 :::
+
+## Run Queries as Each Viewer
+
+By default, Rill runs every query with the connector's `token`, so all viewers see the data that token can read, narrowed only by your metrics view's [security policies](/developers/build/metrics-view/security). With `auth: obo` (on behalf of), Rill Cloud runs each viewer's dashboard queries with a Databricks token for that viewer, so Unity Catalog privileges, row filters, and column masks apply to them as they do in Databricks.
+
+Viewers don't sign in to Databricks. Rill gets their tokens through Databricks [account-wide token federation](https://docs.databricks.com/aws/en/dev-tools/auth/oauth-federation-policy): it signs a short-lived JWT naming the viewer's Rill email address with a private key you generate, and Databricks exchanges it for a token of the Databricks user with that username.
+
+**Step 1: Generate a signing key**
+
+```bash
+openssl ecparam -name prime256v1 -genkey -noout -out rill-obo.pem
+```
+
+Then print its public key as a JSON Web Key Set (JWKS) for the federation policy, for example with the Python [jwcrypto](https://jwcrypto.readthedocs.io) package (`pip install jwcrypto`):
+
+```python
+import json
+from jwcrypto import jwk
+
+key = jwk.JWK.from_pem(open("rill-obo.pem", "rb").read())
+print(json.dumps({"keys": [{**key.export_public(as_dict=True), "kid": key.thumbprint(), "use": "sig"}]}))
+```
+
+Rill identifies the key by its [RFC 7638](https://www.rfc-editor.org/rfc/rfc7638) thumbprint, which is the `kid` above. RSA keys of 2048 bits or more also work.
+
+**Step 2: Create a federation policy**
+
+As a Databricks account admin, sign in to the [account console](https://accounts.cloud.databricks.com), click **Security**, open the **Identity provider setup** tab, and under **Federation policies** click **Create policy**:
+
+- **Issuer URL**: an HTTPS URL that identifies Rill as the issuer, such as `https://rill.example.com`. It doesn't need to serve anything, since the policy holds the public key.
+- **Audiences**: a value of your choice, such as `rill`, or leave it empty to use your Databricks account ID.
+- **Subject claim**: leave the default, `sub`.
+- **Token signature validation**: the JWKS JSON from step 1.
+
+**Step 3: Configure the connector**
+
+```yaml
+type: connector
+driver: databricks
+
+host: "dbc-xxxxxxxx-xxxx.cloud.databricks.com"
+http_path: "/sql/1.0/warehouses/xxxxxxxxxxxxxxxx"
+token: "{{ .env.DATABRICKS_TOKEN }}"
+
+auth: obo
+obo_private_key: "{{ .env.DATABRICKS_OBO_PRIVATE_KEY }}"
+obo_issuer: "https://rill.example.com"  # The policy's issuer URL
+obo_audience: "rill"                    # One of the policy's audiences, or your account ID
+```
+
+Store the contents of `rill-obo.pem` in `.env` as `DATABRICKS_OBO_PRIVATE_KEY`; line breaks can be written as `\n`. Viewers' tokens have the `sql` scope; set `obo_scopes` to request others.
+
+:::warning Protect the private key
+Anyone with the private key can get a token for any user in your Databricks account, so store it like an account admin credential. Databricks recommends registering only identity providers your organization controls for account-wide federation; here, that is the key you generate and keep.
+:::
+
+### Which Identity Runs Each Query
+
+- **Queries of signed-in users in Rill Cloud**, such as dashboards, run as that user. Their Rill email address must be a username in your Databricks account, or their queries fail.
+- **Queries without a signed-in user's own access fail** instead of falling back to `token`: public URLs, embedded dashboards, service tokens, **View as**, and scheduled reports and alerts.
+- **Everything else runs with `token`**: building models, validating metrics views, and listing tables. Its identity needs access to the tables your metrics views use.
+- **In Rill Developer**, queries run with `token`, or as the user you pick with **View as**.
+
+Rill doesn't cache query results for a connector with `auth: obo`, since they can differ between viewers. Lakehouse//RT warehouses are not supported with `auth: obo`.

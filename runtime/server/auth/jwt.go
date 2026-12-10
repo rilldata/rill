@@ -117,7 +117,10 @@ type TokenOptions struct {
 	SystemPermissions   []runtime.Permission
 	InstancePermissions map[string][]runtime.Permission
 	Attributes          map[string]any
-	SecurityRules       []*runtimev1.SecurityRule
+	// OBOEmail is the verified email that connectors which query on behalf of the signed-in user (OBO) run queries as.
+	// Set it only for tokens that carry the user's own access; see runtime.SecurityClaims.OBOEmail.
+	OBOEmail      string
+	SecurityRules []*runtimev1.SecurityRule
 }
 
 // NewToken issues a new JWT based on the provided options.
@@ -150,6 +153,7 @@ func (i *Issuer) NewToken(opts TokenOptions) (string, error) {
 		Instances: opts.InstancePermissions,
 		Attrs:     opts.Attributes,
 		Security:  sec,
+		OBOEmail:  opts.OBOEmail,
 	}
 
 	return i.SignClaims(claims)

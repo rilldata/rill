@@ -186,6 +186,7 @@ type jwtPayload struct {
 	System    []runtime.Permission            `json:"sys,omitempty"`
 	Instances map[string][]runtime.Permission `json:"ins,omitempty"`
 	Attrs     map[string]any                  `json:"attr,omitempty"`
+	OBO       string                          `json:"obo,omitempty"`
 	Security  []json.RawMessage               `json:"sec,omitempty"`
 }
 
