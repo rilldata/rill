@@ -166,13 +166,17 @@ function positionScale(mark: Mark, channel: "x" | "y"): string | undefined {
 
 // Vega-Lite gives a y scale the range `[height, 0]`. Ending it short of the top leaves
 // that many pixels of the plot free above the scale's domain.
+// A plot too short to spare them keeps its range: ending it past `height` would flip the marks.
 function withHeadroom(scale: Scale, headroom: number | undefined): Scale {
   if (!headroom || !("range" in scale) || !Array.isArray(scale.range)) {
     return scale;
   }
   const [start, end] = scale.range as unknown[];
   if (scale.range.length !== 2 || end !== 0) return scale;
-  return { ...scale, range: [start, headroom] } as Scale;
+  return {
+    ...scale,
+    range: [start, { signal: `height >= 2 * ${headroom} ? ${headroom} : 0` }],
+  } as Scale;
 }
 
 function readLabelLayers(spec: Spec): DataLabelLayer[] {

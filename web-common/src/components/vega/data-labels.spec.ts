@@ -229,9 +229,10 @@ describe("applyDataLabels", () => {
       spec.scales?.find((scale) => scale.name === "y") as { range: unknown };
 
     expect(yScale(compiled).range).toEqual([{ signal: "height" }, 0]);
+    // A plot too short to spare the room keeps its range, which would otherwise flip.
     expect(yScale(applyDataLabels(compiled)).range).toEqual([
       { signal: "height" },
-      14,
+      { signal: "height >= 2 * 14 ? 14 : 0" },
     ]);
     // Other scales are left alone, and so is the y scale without headroom.
     const xScale = (spec: Spec) =>
