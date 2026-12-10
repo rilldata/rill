@@ -29,6 +29,8 @@ type AuthToken interface {
 	Token() *authtoken.Token
 	TokenModel() any
 	OwnerID() string
+	// ExpiresOn returns when the token expires, or nil if it doesn't expire.
+	ExpiresOn() *time.Time
 }
 
 // userAuthToken implements AuthToken for tokens belonging to a user.
@@ -51,6 +53,10 @@ func (t *userAuthToken) OwnerID() string {
 	}
 
 	return t.model.UserID
+}
+
+func (t *userAuthToken) ExpiresOn() *time.Time {
+	return t.model.ExpiresOn
 }
 
 // IssueUserAuthToken generates and persists a new auth token for a user.
@@ -124,6 +130,10 @@ func (t *serviceAuthToken) OwnerID() string {
 	return t.model.ServiceID
 }
 
+func (t *serviceAuthToken) ExpiresOn() *time.Time {
+	return t.model.ExpiresOn
+}
+
 // IssueServiceAuthToken generates and persists a new auth token for a service.
 func (s *Service) IssueServiceAuthToken(ctx context.Context, serviceID string, ttl *time.Duration) (AuthToken, error) {
 	tkn := authtoken.NewRandom(authtoken.TypeService)
@@ -163,6 +173,10 @@ func (t *deploymentAuthToken) TokenModel() any {
 
 func (t *deploymentAuthToken) OwnerID() string {
 	return t.model.DeploymentID
+}
+
+func (t *deploymentAuthToken) ExpiresOn() *time.Time {
+	return t.model.ExpiresOn
 }
 
 // IssueDeploymentAuthToken generates and persists a new auth token for a deployment.
@@ -206,6 +220,10 @@ func (t *magicAuthToken) TokenModel() any {
 
 func (t *magicAuthToken) OwnerID() string {
 	return t.model.ID
+}
+
+func (t *magicAuthToken) ExpiresOn() *time.Time {
+	return t.model.ExpiresOn
 }
 
 // IssueMagicAuthTokenOptions provides options for IssueMagicAuthToken.
@@ -377,9 +395,10 @@ type EmbedToken struct {
 	Resources   []database.ResourceName `json:"resources,omitempty"` // If non-empty, limits reports and alerts created with the token to these resources
 }
 
-// IssueEmbedToken issues an embed token for an embed user in a project.
+// IssueEmbedToken issues an embed token for an embed user in a project that expires at expiresOn.
+// It is issued along with an embed's runtime JWT, so callers should pass the runtime JWT's expiry.
 // If resources is non-empty, reports created with the token are limited to those resources.
-func (s *Service) IssueEmbedToken(projectID, embedUserID string, resources []database.ResourceName, ttl time.Duration) (string, error) {
+func (s *Service) IssueEmbedToken(projectID, embedUserID string, resources []database.ResourceName, expiresOn time.Time) (string, error) {
 	now := time.Now()
 	return s.issuer.SignClaims(&EmbedToken{
 		RegisteredClaims: jwt.RegisteredClaims{
@@ -387,7 +406,7 @@ func (s *Service) IssueEmbedToken(projectID, embedUserID string, resources []dat
 			Audience:  jwt.ClaimStrings{embedTokenAudience},
 			IssuedAt:  jwt.NewNumericDate(now),
 			NotBefore: jwt.NewNumericDate(now),
-			ExpiresAt: jwt.NewNumericDate(now.Add(ttl)),
+			ExpiresAt: jwt.NewNumericDate(expiresOn),
 		},
 		ProjectID:   projectID,
 		EmbedUserID: embedUserID,
@@ -481,7 +500,12 @@ func (s *Service) ValidateAuthToken(ctx context.Context, token string) (AuthToke
 	if ok {
 		entry, ok := val.(authCacheEntry)
 		if ok && time.Since(entry.time) < _authCacheTTL {
-			return entry.token, entry.err
+			// A token that has expired since it was cached is revalidated,
+			// which rejects it unless its expiry has been extended (see ExtendBrowserSessionAuthToken).
+			expired := entry.token != nil && entry.token.ExpiresOn() != nil && entry.token.ExpiresOn().Before(time.Now())
+			if !expired {
+				return entry.token, entry.err
+			}
 		}
 		// Even if its expired, we don't remove it from the cache as it'll be replaced below.
 	}
@@ -610,6 +634,13 @@ func (s *Service) ValidateAuthTokenUncached(ctx context.Context, token string) (
 		}
 
 		s.Used.MagicAuthToken(mat.ID)
+
+		// Credentials derived from the session must not outlive it.
+		if mat.ExpiresOn == nil || sess.ExpiresOn.Before(*mat.ExpiresOn) {
+			cp := *mat
+			cp.ExpiresOn = &sess.ExpiresOn
+			mat = &cp
+		}
 
 		return &magicAuthToken{model: mat, token: parsed}, nil
 	default:

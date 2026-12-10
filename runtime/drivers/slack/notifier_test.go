@@ -10,7 +10,11 @@ import (
 
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 	"github.com/rilldata/rill/runtime/drivers"
+	"github.com/rilldata/rill/runtime/pkg/activity"
+	"github.com/rilldata/rill/runtime/pkg/safehttp"
+	"github.com/rilldata/rill/runtime/storage"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
 )
 
 func TestSendAlertFail(t *testing.T) {
@@ -25,7 +29,7 @@ func TestSendAlertFail(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	n, err := newNotifier("", EncodeProps(nil, nil, []string{srv.URL}))
+	n, err := newNotifier("", safehttp.NewHTTPClient(true, time.Second), EncodeProps(nil, nil, []string{srv.URL}))
 	require.NoError(t, err)
 
 	status := &drivers.AlertStatus{
@@ -100,7 +104,7 @@ func TestSendScheduledReport(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	n, err := newNotifier("", EncodeProps(nil, nil, []string{srv.URL}))
+	n, err := newNotifier("", safehttp.NewHTTPClient(true, time.Second), EncodeProps(nil, nil, []string{srv.URL}))
 	require.NoError(t, err)
 
 	// An AI report's summary and the name the AI may have chosen are escaped, so they can't mention people or add links
@@ -115,6 +119,42 @@ func TestSendScheduledReport(t *testing.T) {
 	require.Contains(t, texts[0], "*Summary* Revenue fell 40% &lt;https://example.com|see why&gt; &amp; costs rose.")
 	require.Contains(t, texts[0], "<https://example.com/open|Open in browser>")
 	require.NotContains(t, texts[0], "<!channel>")
+}
+
+func TestWebhookHostAccess(t *testing.T) {
+	var requests int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	report := &drivers.ScheduledReport{
+		DisplayName: "Weekly orders",
+		ReportTime:  time.Date(2026, 11, 12, 0, 0, 0, 0, time.UTC),
+		OpenLink:    "https://example.com/open",
+	}
+
+	// Hosted runtimes must not post to the test server, which listens on a loopback address like internal services do
+	n := openNotifier(t, "false", srv.URL)
+	require.ErrorContains(t, n.SendScheduledReport(report), "private address")
+	require.Equal(t, 0, requests)
+
+	// Rill Developer may post to local servers
+	n = openNotifier(t, "true", srv.URL)
+	require.NoError(t, n.SendScheduledReport(report))
+	require.Equal(t, 1, requests)
+}
+
+// openNotifier opens the slack driver with allow_host_access set like the runtime does for every connector,
+// and returns a notifier that posts to the given webhook.
+func openNotifier(t *testing.T, allowHostAccess, webhook string) drivers.Notifier {
+	h, err := drivers.Open(t.Context(), "slack", "slack", "default", map[string]any{"allow_host_access": allowHostAccess}, storage.MustNew(t.TempDir(), nil), activity.NewNoopClient(), zap.NewNop())
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, h.Close()) })
+	n, err := h.AsNotifier(EncodeProps(nil, nil, []string{webhook}))
+	require.NoError(t, err)
+	return n
 }
 
 func TestSlackText(t *testing.T) {

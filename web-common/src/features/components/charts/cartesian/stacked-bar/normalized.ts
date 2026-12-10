@@ -1,4 +1,7 @@
-import { sanitizeValueForVega } from "@rilldata/web-common/components/vega/util";
+import {
+  escapeVegaString,
+  sanitizeValueForVega,
+} from "@rilldata/web-common/components/vega/util";
 import type { ChartDataResult } from "@rilldata/web-common/features/components/charts";
 import {
   buildHoverRuleLayer,
@@ -92,7 +95,7 @@ export function generateVLStackedBarNormalizedSpec(
         groupby: groupbyFields,
       },
       {
-        calculate: `datum['${yField}'] / datum.total`,
+        calculate: `datum['${escapeVegaString(yField)}'] / datum.total`,
         as: "percentage",
       },
     ];

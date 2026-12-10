@@ -21,7 +21,7 @@ func TestTokens(t *testing.T) {
 		token, err := iss.NewToken(TokenOptions{
 			AudienceURL:         aud.audienceURL,
 			Subject:             "alice",
-			TTL:                 time.Duration(time.Hour),
+			ExpiresOn:           time.Now().Add(time.Hour),
 			SystemPermissions:   []runtime.Permission{runtime.ReadInstance},
 			InstancePermissions: map[string][]runtime.Permission{"example": {runtime.ReadOLAP}},
 		})
@@ -46,7 +46,7 @@ func TestTokens(t *testing.T) {
 		token, err := iss.NewToken(TokenOptions{
 			AudienceURL:         aud.audienceURL,
 			Subject:             "alice",
-			TTL:                 time.Duration(time.Millisecond),
+			ExpiresOn:           time.Now().Add(time.Millisecond),
 			SystemPermissions:   []runtime.Permission{runtime.ReadInstance},
 			InstancePermissions: map[string][]runtime.Permission{"example": {runtime.ReadOLAP}},
 		})
@@ -57,11 +57,19 @@ func TestTokens(t *testing.T) {
 		require.Error(t, err)
 	})
 
+	t.Run("Missing expiry", func(t *testing.T) {
+		_, err := iss.NewToken(TokenOptions{
+			AudienceURL: aud.audienceURL,
+			Subject:     "alice",
+		})
+		require.Error(t, err)
+	})
+
 	t.Run("Invalid audience", func(t *testing.T) {
 		token, err := iss.NewToken(TokenOptions{
 			AudienceURL: "http://bad.org",
 			Subject:     "alice",
-			TTL:         time.Duration(time.Hour),
+			ExpiresOn:   time.Now().Add(time.Hour),
 		})
 
 		_, err = aud.ParseAndValidate(token)

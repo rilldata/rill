@@ -48,6 +48,16 @@ func (s *Server) Provision(ctx context.Context, req *adminv1.ProvisionRequest) (
 		return nil, status.Error(codes.PermissionDenied, "not allowed to manage provisioner resources")
 	}
 
+	typ := provisioner.ResourceType(req.Type)
+	if !typ.Valid() {
+		return nil, status.Errorf(codes.InvalidArgument, "invalid type %q", req.Type)
+	}
+	// Runtimes are only provisioned by the deployment lifecycle, which sizes them from the project's slots and enforces the org's quotas.
+	// This API takes args from the caller, so it must not provision them.
+	if typ == provisioner.ResourceTypeRuntime {
+		return nil, status.Errorf(codes.InvalidArgument, "resources of type %q can't be provisioned through this API", req.Type)
+	}
+
 	// If the resource is OK, return it immediately.
 	res, err := s.admin.DB.FindProvisionerResourceByTypeAndName(ctx, depl.ID, req.Type, req.Name)
 	if err != nil && !errors.Is(err, database.ErrNotFound) {
@@ -64,10 +74,6 @@ func (s *Server) Provision(ctx context.Context, req *adminv1.ProvisionRequest) (
 	if err != nil {
 		return nil, err
 	}
-	typ := provisioner.ResourceType(req.Type)
-	if !typ.Valid() {
-		return nil, status.Errorf(codes.InvalidArgument, "invalid type %q", req.Type)
-	}
 	annotations := s.admin.NewDeploymentAnnotations(org, proj, depl.Environment)
 	res, err = s.admin.Provision(ctx, &admin.ProvisionOptions{
 		DeploymentID: depl.ID,
@@ -78,6 +84,9 @@ func (s *Server) Provision(ctx context.Context, req *adminv1.ProvisionRequest) (
 		Annotations:  annotations.ToMap(),
 	})
 	if err != nil {
+		if errors.Is(err, admin.ErrResourceLimitExceeded) {
+			return nil, status.Error(codes.FailedPrecondition, err.Error())
+		}
 		return nil, err
 	}
 

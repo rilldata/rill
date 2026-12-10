@@ -206,4 +206,22 @@ describe("VegaLiteRenderer", () => {
     await waitFor(() => expect(labels()).toEqual(short));
     await waitFor(() => expect(columns()).toBe(short.length));
   });
+
+  it("draws a chart whose tooltip titles contain backslashes and line breaks", async () => {
+    // Titles are display names or dimension values; Vega-Lite only escapes their `"`.
+    const { container } = renderChart({
+      data: { name: "metrics-view" },
+      mark: "arc",
+      encoding: {
+        ...encoding,
+        tooltip: [
+          { field: "category", title: `Region \\` },
+          { field: "value", title: `C:\\new "share"\nline` },
+        ],
+      },
+    });
+
+    await waitForArcs(container);
+    expect(container.querySelectorAll(".mark-arc path")).toHaveLength(2);
+  });
 });

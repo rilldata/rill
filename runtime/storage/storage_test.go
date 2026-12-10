@@ -1,12 +1,37 @@
 package storage
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 )
+
+func TestOpenBucketOperatorCredentials(t *testing.T) {
+	// The data bucket's credentials come from the operator, not from project files,
+	// so workload identity federation, which reads a token file on the host, must keep working.
+	creds, err := json.Marshal(map[string]any{
+		"type":               "external_account",
+		"audience":           "//iam.googleapis.com/projects/123/locations/global/workloadIdentityPools/pool/providers/provider",
+		"subject_token_type": "urn:ietf:params:oauth:token-type:jwt",
+		"token_url":          "https://sts.googleapis.com/v1/token",
+		"credential_source":  map[string]any{"file": "/var/run/secrets/oidc/token"},
+	})
+	require.NoError(t, err)
+
+	c, err := New(t.TempDir(), map[string]any{
+		"bucket":                              "rill-data",
+		"google_application_credentials_json": string(creds),
+	})
+	require.NoError(t, err)
+
+	bucket, ok, err := c.OpenBucket(t.Context())
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.NoError(t, bucket.Close())
+}
 
 func TestClient_DataDir(t *testing.T) {
 	tempDir := t.TempDir()

@@ -5,11 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
-	"regexp"
 	"strings"
 	"time"
 
-	"github.com/hashicorp/go-version"
 	"github.com/rilldata/rill/admin/database"
 	"github.com/rilldata/rill/admin/provisioner"
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
@@ -190,14 +188,6 @@ func (s *Service) StartDeploymentInner(ctx context.Context, depl *database.Deplo
 		return err
 	}
 
-	// Validate the desired runtime version.
-	// This is usually "latest", which the provisioner internally may resolve to an actual version.
-	runtimeVersion := proj.ProdVersion
-	err = validateRuntimeVersion(runtimeVersion)
-	if err != nil {
-		return err
-	}
-
 	// Prepare deployment annotations
 	annotations := s.NewDeploymentAnnotations(org, proj, depl.Environment)
 
@@ -242,7 +232,7 @@ func (s *Service) StartDeploymentInner(ctx context.Context, depl *database.Deplo
 		Environment:    depl.Environment,
 		Provisioner:    provisionerName,
 		Slots:          slots,
-		Version:        runtimeVersion,
+		Version:        proj.ProdVersion,
 		OverrideDiskGB: proj.OverrideDiskGB,
 		Annotations:    annotations.ToMap(),
 	})
@@ -592,14 +582,6 @@ func (s *Service) UpdateDeploymentInner(ctx context.Context, d *database.Deploym
 		return err
 	}
 
-	// Validate the desired runtime version.
-	// This is usually "latest", which the provisioner internally may resolve to an actual version.
-	runtimeVersion := proj.ProdVersion
-	err = validateRuntimeVersion(runtimeVersion)
-	if err != nil {
-		return err
-	}
-
 	// Find the runtime provisioned for this deployment
 	pr, ok, err := s.FindProvisionedRuntimeResource(ctx, d.ID)
 	if err != nil {
@@ -621,7 +603,7 @@ func (s *Service) UpdateDeploymentInner(ctx context.Context, d *database.Deploym
 	// custom domain) are handled by the drift-aware resource check below.
 	desiredArgs := &provisioner.RuntimeArgs{
 		Slots:          slots,
-		Version:        runtimeVersion,
+		Version:        proj.ProdVersion,
 		Environment:    d.Environment,
 		OverrideDiskGB: proj.OverrideDiskGB,
 	}
@@ -655,7 +637,7 @@ func (s *Service) UpdateDeploymentInner(ctx context.Context, d *database.Deploym
 			// A change to the project's or org's provisioner is applied by StartDeploymentInner the next time the deployment is (re)started.
 			Provisioner:    pr.Provisioner,
 			Slots:          slots,
-			Version:        runtimeVersion,
+			Version:        proj.ProdVersion,
 			OverrideDiskGB: proj.OverrideDiskGB,
 			Annotations:    annotations.ToMap(),
 		})
@@ -809,7 +791,7 @@ func (s *Service) IssueRuntimeManagementToken(aud string) (string, error) {
 	jwt, err := s.issuer.NewToken(auth.TokenOptions{
 		AudienceURL:       aud,
 		Subject:           "admin-service",
-		TTL:               time.Hour,
+		ExpiresOn:         time.Now().Add(time.Hour),
 		SystemPermissions: []runtime.Permission{runtime.ManageInstances, runtime.ReadInstance, runtime.ManageInstance, runtime.EditTrigger, runtime.ReadObjects},
 	})
 	if err != nil {
@@ -949,23 +931,4 @@ func (s *Service) resolveRillVersion() string {
 		return s.Version.Commit
 	}
 	return "latest"
-}
-
-func validateRuntimeVersion(ver string) error {
-	// Verify version is a valid SemVer, a full Git commit hash or 'latest'
-	if ver != "latest" {
-		_, err := version.NewVersion(ver)
-		if err != nil {
-			// Not a valid SemVer, try as a full commit hash
-			matched, err := regexp.MatchString(`\b([a-f0-9]{40})\b`, ver)
-			if err != nil {
-				return err
-			}
-			if !matched {
-				return fmt.Errorf("not a valid version %q", ver)
-			}
-		}
-	}
-
-	return nil
 }

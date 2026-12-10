@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
+	"time"
 
 	"github.com/mitchellh/mapstructure"
 	"github.com/rilldata/rill/runtime/drivers"
@@ -14,6 +17,7 @@ import (
 	"github.com/rilldata/rill/runtime/pkg/email"
 	"github.com/rilldata/rill/runtime/pkg/fileutil"
 	"github.com/rilldata/rill/runtime/pkg/mapstructureutil"
+	"github.com/rilldata/rill/runtime/pkg/safehttp"
 	"github.com/rilldata/rill/runtime/storage"
 	"go.uber.org/zap"
 )
@@ -49,6 +53,15 @@ var spec = drivers.Spec{
 	ImplementsFileStore: true,
 }
 
+// connectTimeout bounds connecting to the server of a download, but not the download itself, which can be large.
+const connectTimeout = 30 * time.Second
+
+// defaultMaxFileSizeBytes is the default cap on the size of a downloaded file after transparent decompression,
+// which the connector's max_file_size_bytes property overrides.
+// The file goes to the runtime's local disk, and the ClickHouse model executor, the only consumer, reads it whole into memory,
+// so a large or highly compressed response would otherwise exhaust the runtime's disk or memory.
+const defaultMaxFileSizeBytes = 512 << 20
+
 type driver struct{}
 
 type ConfigProperties struct {
@@ -58,6 +71,11 @@ type ConfigProperties struct {
 	// system to choose the appropriate connector based on the URL path.
 	// Example formats: `https://example.com/` `https://example.com/path/` `https://example.com/path/prefix`
 	PathPrefixes []string `mapstructure:"path_prefixes"`
+	// MaxFileSizeBytes caps the size of a downloaded file after decompression. It defaults to defaultMaxFileSizeBytes.
+	MaxFileSizeBytes int64 `mapstructure:"max_file_size_bytes"`
+	// AllowHostAccess is preset by the runtime.
+	// Without it, downloads refuse loopback, private and link-local addresses.
+	AllowHostAccess bool `mapstructure:"allow_host_access"`
 }
 
 func NewConfigProperties(prop map[string]any) (*ConfigProperties, error) {
@@ -113,6 +131,12 @@ func (d driver) Open(_ context.Context, _, instanceID string, config map[string]
 	conn := &Connection{
 		config: config,
 		logger: logger,
+		// The URL and headers of a download come from project files, so hosted runtimes must not let them reach internal services.
+		client:           &http.Client{Transport: safehttp.NewTransport(cfg.AllowHostAccess, connectTimeout)},
+		maxFileSizeBytes: cfg.MaxFileSizeBytes,
+	}
+	if conn.maxFileSizeBytes <= 0 {
+		conn.maxFileSizeBytes = defaultMaxFileSizeBytes
 	}
 	return conn, nil
 }
@@ -130,8 +154,10 @@ func (d driver) TertiarySourceConnectors(ctx context.Context, src map[string]any
 }
 
 type Connection struct {
-	config map[string]any
-	logger *zap.Logger
+	config           map[string]any
+	logger           *zap.Logger
+	client           *http.Client
+	maxFileSizeBytes int64
 }
 
 var _ drivers.Handle = &Connection{}
@@ -164,6 +190,7 @@ func (c *Connection) AsInformationSchema() (drivers.InformationSchema, bool) {
 
 // Close implements drivers.Connection.
 func (c *Connection) Close() error {
+	c.client.CloseIdleConnections()
 	return nil
 }
 
@@ -277,7 +304,14 @@ func (c *Connection) FilePaths(ctx context.Context, src map[string]any) ([]strin
 		req.Header.Set(k, v)
 	}
 
-	resp, err := http.DefaultClient.Do(req)
+	client := c.client
+	if len(modelProp.Headers) > 0 {
+		// Go forwards custom headers on redirects, so credentialed downloads stay on their origin.
+		cl := *c.client
+		cl.CheckRedirect = safehttp.CheckSameOriginRedirect
+		client = &cl
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to fetch url %s:  %w", path, err)
 	}
@@ -286,12 +320,31 @@ func (c *Connection) FilePaths(ctx context.Context, src map[string]any) ([]strin
 		return nil, nil, fmt.Errorf("failed to fetch url %s: %s", path, resp.Status)
 	}
 
-	file, _, err := fileutil.CopyToTempFile(resp.Body, "", extension)
+	if resp.ContentLength > c.maxFileSizeBytes {
+		return nil, nil, fmt.Errorf("failed to fetch url %s: the file is larger than the limit of %d bytes (see the connector's max_file_size_bytes)", path, c.maxFileSizeBytes)
+	}
+	file, err := copyToTempFile(resp.Body, extension, c.maxFileSizeBytes)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, fmt.Errorf("failed to fetch url %s: %w", path, err)
 	}
 
 	return []string{file}, func() { _ = os.Remove(file) }, nil
+}
+
+// copyToTempFile copies r to a new temporary file and returns its path.
+// It fails, and removes the file, once more than limit bytes have been read.
+func copyToTempFile(r io.Reader, extension string, limit int64) (string, error) {
+	// Reads one byte past the limit to detect a larger file, so it must not overflow.
+	limit = min(limit, math.MaxInt64-1)
+	file, n, err := fileutil.CopyToTempFile(io.LimitReader(r, limit+1), "", extension)
+	if err != nil {
+		return "", err
+	}
+	if n > limit {
+		_ = os.Remove(file)
+		return "", fmt.Errorf("the file is larger than the limit of %d bytes (see the connector's max_file_size_bytes)", limit)
+	}
+	return file, nil
 }
 
 func urlExtension(path string) (string, error) {

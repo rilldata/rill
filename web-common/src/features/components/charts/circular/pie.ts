@@ -1,4 +1,5 @@
 import {
+  escapeVegaString,
   sanitizeFieldName,
   sanitizeValueForVega,
 } from "@rilldata/web-common/components/vega/util";
@@ -189,7 +190,7 @@ export function generateVLPieChartSpec(
     const measureFieldRaw = config.measure.field;
     const transforms: Transform[] = [
       {
-        calculate: `datum['${measureFieldRaw}'] / ${totalValue}`,
+        calculate: `datum['${escapeVegaString(measureFieldRaw)}'] / ${totalValue}`,
         as: PERCENT_OF_TOTAL_FIELD,
       },
     ];
@@ -253,7 +254,7 @@ export function generateVLPieChartSpec(
         fontSize: getLabelFontSize(data.textScale ?? 1),
         fontWeight: "bold",
         color: {
-          expr: `luminance(scale('color', datum['${sanitizeValueForVega(colorFieldRaw)}'])) > 0.45 ? '${darkTextColor}' : '${lightTextColor}'`,
+          expr: `luminance(scale('color', datum['${escapeVegaString(colorFieldRaw)}'])) > 0.45 ? '${darkTextColor}' : '${lightTextColor}'`,
         },
       },
       encoding: labelEncoding,
