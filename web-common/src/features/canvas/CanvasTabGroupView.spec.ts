@@ -136,6 +136,17 @@ describe("tab group with equal_height", () => {
     expect(firstPlaceholderMinHeight(container)).toBe("0px");
   });
 
+  it("keeps the measured heights when a scrollbar narrows the canvas", async () => {
+    let width = 1000;
+    reportPanelSize(() => ({ width, height: 500 }));
+    const { container } = renderGroup(true);
+
+    // Opening the detail tab adds a scrollbar to the canvas.
+    width = 985;
+    await fireEvent.click(screen.getByRole("tab", { name: "detail" }));
+    expect(firstPlaceholderMinHeight(container)).toBe("500px");
+  });
+
   it("keeps the measured height of a tab whose rows changed while it was open", async () => {
     reportPanelSize(() => ({ width: 1000, height: 500 }));
     const { group, container } = renderGroup(true);

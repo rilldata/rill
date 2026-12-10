@@ -36,11 +36,13 @@
 
   // The height each tab last had on screen, by tab name, with the rows it had then: a tab
   // whose rows changed since goes back to its placeholder rows until it is opened again.
-  // The heights depend on the width they were measured at, so they are dropped when it changes.
+  // The heights depend on the width they were measured at, so they are dropped when it
+  // changes by more than a scrollbar showing up in the canvas.
   let seenHeights = $state<Record<string, { height: number; rowsKey: string }>>(
     {},
   );
   let seenWidth = 0;
+  const WIDTH_TOLERANCE = 20;
 
   let activePanel = $state<HTMLElement>();
 
@@ -58,7 +60,7 @@
       const { width, height } = entry.contentRect;
       // Not laid out, for example inside a hidden ancestor.
       if (width === 0) return;
-      if (width !== seenWidth) {
+      if (Math.abs(width - seenWidth) > WIDTH_TOLERANCE) {
         seenWidth = width;
         seenHeights = {};
       }
