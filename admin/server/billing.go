@@ -13,6 +13,7 @@ import (
 	"github.com/rilldata/rill/admin/database"
 	"github.com/rilldata/rill/admin/server/auth"
 	adminv1 "github.com/rilldata/rill/proto/gen/rill/admin/v1"
+	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 	"github.com/rilldata/rill/runtime"
 	"github.com/rilldata/rill/runtime/pkg/email"
 	"github.com/rilldata/rill/runtime/pkg/observability"
@@ -1028,13 +1029,14 @@ func (s *Server) GetBillingProjectCredentials(ctx context.Context, req *adminv1.
 		Subject:     claims.OwnerID(),
 		ExpiresOn:   expiresOn,
 		InstancePermissions: map[string][]runtime.Permission{
-			prodDepl.RuntimeInstanceID: {
-				runtime.ReadObjects,
-				runtime.ReadMetrics,
-				runtime.ReadAPI,
-			},
+			prodDepl.RuntimeInstanceID: {runtime.ReadAPI},
 		},
 		Attributes: map[string]any{"organization_id": org.ID, "is_embed": true},
+		SecurityRules: []*runtimev1.SecurityRule{{Rule: &runtimev1.SecurityRule_Access{Access: &runtimev1.SecurityRuleAccess{
+			Allow:              true,
+			Exclusive:          true,
+			ConditionResources: []*runtimev1.ResourceName{{Kind: runtime.ResourceKindAPI, Name: "usage-meter"}},
+		}}}},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("could not issue jwt: %w", err)
