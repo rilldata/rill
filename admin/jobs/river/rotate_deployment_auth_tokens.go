@@ -3,6 +3,7 @@ package river
 import (
 	"context"
 	"sync/atomic"
+	"time"
 
 	"github.com/rilldata/rill/admin"
 	"github.com/rilldata/rill/runtime/pkg/observability"
@@ -21,6 +22,8 @@ func (RotateDeploymentAuthTokensArgs) Kind() string { return "rotate_deployment_
 func (RotateDeploymentAuthTokensArgs) InsertOpts() river.InsertOpts {
 	return river.InsertOpts{MaxAttempts: 1}
 }
+
+const rotateDeploymentAuthTokensTimeout = 5 * time.Minute
 
 type RotateDeploymentAuthTokensWorker struct {
 	river.WorkerDefaults[RotateDeploymentAuthTokensArgs]
@@ -42,10 +45,14 @@ func (w *RotateDeploymentAuthTokensWorker) Work(ctx context.Context, job *river.
 		g.SetLimit(10)
 		for _, d := range depls {
 			g.Go(func() error {
+				// Bound each deployment so a stalled runtime doesn't block the rest of the fleet.
+				ctx, cancel := context.WithTimeout(gctx, rotateDeploymentAuthTokensTimeout)
+				defer cancel()
+
 				// Re-fetch the deployment since its status may have changed since the batch was fetched.
-				depl, err := w.admin.DB.FindDeployment(gctx, d.ID)
+				depl, err := w.admin.DB.FindDeployment(ctx, d.ID)
 				if err == nil {
-					err = w.admin.RotateDeploymentAuthTokens(gctx, depl)
+					err = w.admin.RotateDeploymentAuthTokens(ctx, depl)
 				}
 				if err != nil {
 					failed.Add(1)
