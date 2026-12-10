@@ -26,6 +26,10 @@ func TestBufferGetLogs(t *testing.T) {
 	desc := b.GetLogs(false, 2, runtimev1.LogLevel_LOG_LEVEL_INFO)
 	require.Len(t, desc, 2)
 	require.Equal(t, []string{"error-1", "warn-1"}, []string{desc[0].Message, desc[1].Message})
+
+	// A zero limit, which is also what an SSE replay without logs_replay_limit asks for, returns no logs.
+	require.Empty(t, b.GetLogs(true, 0, runtimev1.LogLevel_LOG_LEVEL_INFO))
+	require.Empty(t, b.GetLogs(false, 0, runtimev1.LogLevel_LOG_LEVEL_DEBUG))
 }
 
 // TestBufferWatchLogs verifies that a slow watcher receives every entry at or above its level,

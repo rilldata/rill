@@ -14,20 +14,50 @@ import (
 // pseudoHaving is true if the expression is allowed to reference measure expressions.
 // visible is true if the expression is only allowed to reference dimensions and measures that are exposed by the security policy.
 func (ast *AST) SQLForExpression(e *Expression, n *SelectNode, pseudoHaving, visible bool) (string, []any, error) {
+	if ast.budget == nil {
+		ast.budget = &exprBudget{}
+	}
 	b := &sqlExprBuilder{
 		ast:          ast,
 		node:         n,
 		pseudoHaving: pseudoHaving,
 		visible:      visible,
 		out:          &strings.Builder{},
+		budget:       ast.budget,
 	}
 
 	err := b.writeExpression(e)
 	if err != nil {
 		return "", nil, err
 	}
+	if b.budget.exceeded() {
+		return "", nil, errExpressionTooLarge
+	}
 
 	return b.out.String(), b.args, nil
+}
+
+// Limits on the SQL that the expressions of a query write, together with those of its subqueries,
+// counting the bytes of string arguments with the SQL.
+// They are a backstop for large but linear filters, such as long IN lists.
+// The SQL can't grow exponentially with nesting: operands that the builder writes more than once are kept simple (see isSimpleOperand),
+// and subqueries, whose where clause a comparison measure renders twice, can only be nested maxSubqueryDepth deep.
+const (
+	maxExpressionSQLBytes = 16 << 20
+	maxExpressionArgs     = 1 << 20
+	maxSubqueryDepth      = 3
+)
+
+var errExpressionTooLarge = errors.New("the filter expression is too large")
+
+// exprBudget counts what the expression builders of a query and its subqueries have written (see maxExpressionSQLBytes).
+type exprBudget struct {
+	bytes int
+	args  int
+}
+
+func (b *exprBudget) exceeded() bool {
+	return b.bytes > maxExpressionSQLBytes || b.args > maxExpressionArgs
 }
 
 type sqlExprBuilder struct {
@@ -37,6 +67,7 @@ type sqlExprBuilder struct {
 	visible      bool
 	out          *strings.Builder
 	args         []any
+	budget       *exprBudget
 }
 
 // writeExpression writes the SQL expression for the given expression.
@@ -44,6 +75,11 @@ type sqlExprBuilder struct {
 func (b *sqlExprBuilder) writeExpression(e *Expression) error {
 	if e == nil {
 		return nil
+	}
+	// Every write counts against the budget, and every sub-expression passes through here,
+	// so the work done between checks is a single write.
+	if b.budget.exceeded() {
+		return errExpressionTooLarge
 	}
 	if e.Name != "" {
 		return b.writeName(e.Name)
@@ -77,8 +113,15 @@ func (b *sqlExprBuilder) writeName(name string) error {
 
 func (b *sqlExprBuilder) writeValue(val any) error {
 	b.writeString("?")
-	b.args = append(b.args, val)
+	b.addArgs(val)
 	return nil
+}
+
+// addArgs appends to the builder's args and counts them, and the size of string and binary values, against the budget.
+func (b *sqlExprBuilder) addArgs(vals ...any) {
+	b.budget.args += len(vals)
+	b.budget.bytes += argBytes(vals)
+	b.args = append(b.args, vals...)
 }
 
 func (b *sqlExprBuilder) writeSubquery(sub *Subquery) error {
@@ -106,19 +149,33 @@ func (b *sqlExprBuilder) writeSubquery(sub *Subquery) error {
 		UnusedFields:        nil,
 	} //exhaustruct:enforce
 
+	// A subquery that selects a comparison measure renders its where clause twice (in its base and comparison selects),
+	// so each level of nesting can double the SQL.
+	if b.ast.subqueryDepth >= maxSubqueryDepth {
+		return fmt.Errorf("invalid expression: subqueries nested more than %d levels deep are not supported", maxSubqueryDepth)
+	}
+
 	// Generate SQL for the subquery.
 	// The subquery copies the exact measures resolved for the outer query, which already account for the subquery's own flags (see ExactMeasureSet), so both compute a shared measure with the same precision.
+	// It shares this query's budget, so its expressions count against the same limits.
 	innerSecurity := b.ast.Security
 	if !b.visible {
 		innerSecurity = skipMetricsViewSecurity{}
 	}
-	innerAST, err := NewAST(b.ast.MetricsView, innerSecurity, inner, b.ast.Dialect)
+	before := *b.budget
+	innerAST, err := newAST(b.ast.MetricsView, innerSecurity, inner, b.ast.Dialect, b.ast)
 	if err != nil {
 		return fmt.Errorf("failed to create AST for subquery: %w", err)
 	}
 	sql, args, err := innerAST.SQL()
 	if err != nil {
 		return fmt.Errorf("failed to generate SQL for subquery: %w", err)
+	}
+	// The subquery's expressions counted against the budget while it was built, which stops a large one early.
+	// Its SQL can repeat them (in base and comparison selects), so what counts is the SQL written below, checked before writing it.
+	*b.budget = before
+	if b.budget.bytes+len(sql)+argBytes(args) > maxExpressionSQLBytes || b.budget.args+len(args) > maxExpressionArgs {
+		return errExpressionTooLarge
 	}
 
 	// Output: (SELECT <dimension> FROM (<subquery>))
@@ -127,7 +184,7 @@ func (b *sqlExprBuilder) writeSubquery(sub *Subquery) error {
 	b.writeString(" FROM (")
 	b.writeString(sql)
 	b.writeString("))")
-	b.args = append(b.args, args...)
+	b.addArgs(args...)
 	return nil
 }
 
@@ -366,6 +423,8 @@ func (b *sqlExprBuilder) writeLookupCondition(left, right *Expression, leftExpr 
 	if conditionMatchesNull(right, op) {
 		return b.writeBinaryConditionInner(left, right, leftExpr, op)
 	}
+	// From here on, right is a value (conditionMatchesNull sends names, conditions and subqueries to the plain condition above),
+	// so writing it a second time for the default expression below doesn't compound when conditions nest.
 
 	selectKeys, err := b.ast.Dialect.LookupSelectExpr(lookup.table, lookup.keyCol)
 	if err != nil {
@@ -404,6 +463,16 @@ func (b *sqlExprBuilder) writeLookupCondition(left, right *Expression, leftExpr 
 }
 
 func (b *sqlExprBuilder) writeBinaryConditionInner(left, right *Expression, leftOverride string, op Operator) error {
+	// IN and ILIKE conditions may write their left operand twice, for example "x NOT IN (...)" becomes "(x NOT IN (...) OR x IS NULL)".
+	// A condition as that operand would be written twice too, so nesting it would double the SQL at every level.
+	// It has no meaning in a metrics filter anyway.
+	switch op {
+	case OperatorIn, OperatorNin, OperatorIlike, OperatorNilike:
+		if leftOverride == "" && !isSimpleOperand(left) {
+			return fmt.Errorf("invalid expression: the left side of an IN or LIKE condition must be a dimension, a measure, a value or a cast of one")
+		}
+	}
+
 	var joiner string
 	switch op {
 	case OperatorEq:
@@ -697,7 +766,7 @@ func (b *sqlExprBuilder) writeInConditionForValues(left *Expression, leftOverrid
 				comma = true
 				b.writeString("?")
 			}
-			b.args = append(b.args, val)
+			b.addArgs(val)
 		}
 		b.writeByte(')')
 	}
@@ -775,23 +844,54 @@ func (b *sqlExprBuilder) writeArrayContainsCondition(leftExpr string, right *Exp
 	}
 	b.writeString(expr)
 	b.writeByte(')')
-	b.args = append(b.args, vals...)
+	b.addArgs(vals...)
 
 	return true, nil
 }
 
 func (b *sqlExprBuilder) writeByte(v byte) {
+	b.budget.bytes++
 	_ = b.out.WriteByte(v)
 }
 
 func (b *sqlExprBuilder) writeString(s string) {
+	b.budget.bytes += len(s)
 	_, _ = b.out.WriteString(s)
 }
 
 func (b *sqlExprBuilder) writeParenthesizedString(s string) {
+	b.budget.bytes += len(s) + 2
 	_ = b.out.WriteByte('(')
 	_, _ = b.out.WriteString(s)
 	_ = b.out.WriteByte(')')
+}
+
+// argBytes returns the size of the string and binary values in args.
+func argBytes(args []any) int {
+	var n int
+	for _, v := range args {
+		switch v := v.(type) {
+		case string:
+			n += len(v)
+		case []byte:
+			n += len(v)
+		}
+	}
+	return n
+}
+
+// isSimpleOperand reports whether e is a name, a value, or a cast of one, which the builder can write more than once without compounding.
+func isSimpleOperand(e *Expression) bool {
+	switch {
+	case e == nil:
+		return false
+	case e.Name != "" || e.Value != nil:
+		return true
+	case e.Condition != nil && e.Condition.Operator == OperatorCast && len(e.Condition.Expressions) > 0:
+		return isSimpleOperand(e.Condition.Expressions[0])
+	default:
+		return false
+	}
 }
 
 // conditionMatchesNull reports whether a binary condition, as written by writeBinaryConditionInner, holds when its left operand is NULL.

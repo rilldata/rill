@@ -44,6 +44,10 @@ type AST struct {
 	nextIdentifier      int
 	// Names of metrics view measures that must be computed with their exact_expression (see ExactMeasureSet).
 	exactMeasures map[string]bool
+	// budget is shared by the expressions of the query and of its subqueries (see exprBudget).
+	budget *exprBudget
+	// subqueryDepth is how deeply the query is nested as a subquery; 0 for a top-level query.
+	subqueryDepth int
 }
 
 // SelectNode represents a query that computes measures by dimensions.
@@ -197,6 +201,12 @@ const (
 //
 // The qry's PivotOn must be empty. Pivot queries must be rewritten/handled upstream of NewAST.
 func NewAST(mv *runtimev1.MetricsViewSpec, sec MetricsViewSecurity, qry *Query, dialect drivers.Dialect) (*AST, error) {
+	return newAST(mv, sec, qry, dialect, nil)
+}
+
+// newAST is NewAST for a query that is either top-level (parent is nil) or a subquery in the filter of parent's query.
+// A subquery shares the parent's expression budget, so the SQL of nested subqueries counts against a single budget.
+func newAST(mv *runtimev1.MetricsViewSpec, sec MetricsViewSecurity, qry *Query, dialect drivers.Dialect, parent *AST) (*AST, error) {
 	// Validation
 	if len(qry.PivotOn) > 0 {
 		return nil, errors.New("cannot build AST for pivot queries")
@@ -217,6 +227,11 @@ func NewAST(mv *runtimev1.MetricsViewSpec, sec MetricsViewSecurity, qry *Query, 
 		Security:    sec,
 		Query:       qry,
 		Dialect:     dialect,
+		budget:      &exprBudget{},
+	}
+	if parent != nil {
+		ast.budget = parent.budget
+		ast.subqueryDepth = parent.subqueryDepth + 1
 	}
 
 	// Resolve up front which measures must use their exact_expression.
