@@ -67,8 +67,6 @@ When provisioning a runtime, the provisioner is resolved in this order:
 
 The Kubernetes provisioner stores each runtime's admin access token in a Secret named `{{ .Names.Secret }}`, so the runtime doesn't persist it in its metastore or backups. The deployment template must expose it to the runtime as `RILL_RUNTIME_ADMIN_ACCESS_TOKEN` (see the example in `kubernetes/README.md`).
 
-Until `RILL_RUNTIME_PERSIST_ADMIN_ACCESS_TOKEN` is set to `false`, runtimes also save the token in their metastore. It defaults to `true` for one release, so a rollback to a runtime that only reads the token from the metastore still has it. Set it to `false` once no rollback to such a runtime is possible; the next release makes it the default.
-
 The admin service needs permission to get, create, patch and delete Secrets in the namespace (writes use server-side apply, which is a patch).
 
 ### Changing the provisioner of existing deployments

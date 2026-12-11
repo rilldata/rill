@@ -80,8 +80,7 @@ type Config struct {
 	// AdminAccessToken is the deployment's token for the admin service, which the provisioner stores outside the metastore.
 	AdminAccessToken string `split_words:"true"`
 	// PersistAdminAccessToken saves the admin access token in the metastore, for runtimes whose provisioner doesn't pass it in AdminAccessToken (e.g. static runtimes in local development).
-	// It defaults to true for one release so a rollback to a runtime that only reads the token from the metastore still has it; the next release defaults it to false.
-	PersistAdminAccessToken bool `default:"true" split_words:"true"`
+	PersistAdminAccessToken bool `split_words:"true"`
 
 	RedisURL                string                 `default:"" split_words:"true"`
 	MetricsExporter         observability.Exporter `default:"prometheus" split_words:"true"`
