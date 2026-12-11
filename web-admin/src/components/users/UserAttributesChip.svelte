@@ -31,7 +31,11 @@
         </Chip>
       {/snippet}
     </Popover.Trigger>
-    <Popover.Content align="start" padding="2" class="w-fit max-w-sm">
+    <Popover.Content
+      align="start"
+      padding="2"
+      class="w-fit max-w-sm max-h-[var(--bits-floating-available-height)]"
+    >
       <ul>
         {#each attributeEntries as [key, value] (key)}
           <li class="text-xs py-0.5 break-all">
