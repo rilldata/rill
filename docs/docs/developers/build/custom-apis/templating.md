@@ -72,7 +72,7 @@ curl "http://localhost:9009/v1/instances/default/api/my-api?domain=google.com&pu
 
 ### Rendering values safely
 
-A template produces the text of the query, and arguments are chosen by whoever calls your API. If you write an argument directly into the query, as in `WHERE domain = '{{ .args.domain }}'`, a caller can pass a value that ends the string and continues with SQL of their own, and so read any table in your project.
+A template produces the text of the query, and arguments are chosen by whoever calls your API. A value written into the query as is could end a string and continue with SQL of its own, and so read any table in your project.
 
 Always render arguments and user attributes with one of these functions, which escape the value for the database that runs the query:
 
@@ -84,12 +84,28 @@ Always render arguments and user attributes with one of these functions, which e
 | `int`, `float64` | `LIMIT {{ default 25 .args.limit \| int }}` | A number, or `0` if the value is not a number |
 
 :::warning
-Putting quotes around `{{ .args.<name> }}` does not make it safe, and neither does replacing the quotes in the value yourself: the escaping rules differ between databases. Use the functions above instead.
+Replacing the quotes in a value yourself does not make it safe: the escaping rules differ between databases. Use the functions above instead.
 
-Don't put quotes around the functions either: they add their own, so `domain = '{{ as_sql_string .args.domain }}'` renders `domain = ''google.com''`, which is not a valid query.
+Don't put quotes around the functions either: they add their own, so `domain = '{{ as_sql_string .args.domain }}'` is not a valid query.
+
+In an API, write each function in its own `{{ }}`, and don't pass its result to another function such as `printf`. To combine values, put the SQL between them: `ORDER BY {{ as_sql_identifier .args.table }}.{{ as_sql_identifier .args.column }}`.
 :::
 
 The `as_sql_*` functions are available where Rill knows the database that runs the SQL: the SQL of APIs, models and migrations, and security policies. Elsewhere they fail instead of guessing how to escape the value.
+
+#### Arguments written directly into the query
+
+As a safeguard, an API that writes an argument into its SQL without one of the functions above only accepts a number for it, as in `LIMIT {{ .args.limit }}`. Any other value fails the call, wherever the argument is in the query, including inside quotes as in `WHERE domain = '{{ .args.domain }}'`. Render such arguments with the functions above instead.
+
+To let callers choose a keyword, such as a sort order or a time grain, compare the argument with each choice and write the keyword in the template:
+
+```sql
+ORDER BY bid_price {{ if eq (default "desc" .args.order) "asc" }}ASC{{ else }}DESC{{ end }}
+```
+
+An argument that one of the functions renders can't contain a line break, `/*` or `*/`, so that it can't end a comment around it.
+
+These checks apply to arguments only, not to user attributes, so render user attributes with the functions too.
 
 ## User attributes
 

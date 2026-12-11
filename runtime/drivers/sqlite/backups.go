@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"context"
+	"crypto/cipher"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -70,6 +71,8 @@ var (
 //
 // It is a best-effort backup. Backups are performed at midnight UTC every day if the runtime is running at that time.
 // The snapshot.db file can be restored on startup; see restoreBackupIfEmpty() for details.
+// It is only uploaded if the metastore is encrypted, so the secrets in it are encrypted too (see encryptedColumns).
+// Without an encryption keyring, a restore would bring back an older snapshot, so startBackups logs an error.
 // The Parquet files are only used for downstream analytics.
 //
 // Backups are stored in the external bucket under the path "shared/metastore/{backupID}/" (the "shared/metastore" prefix is not applied here, but where the connection is opened).
@@ -99,6 +102,11 @@ func (c *connection) startBackups() {
 	}
 	if dbPath == "" {
 		return
+	}
+
+	// Without a keyring, backup() skips snapshot.db, so the snapshot used for restores gets older every day.
+	if len(c.keyring) == 0 {
+		c.logger.Error("sqlite: no metastore encryption keyring is configured, so snapshot.db is not backed up and a restore would use an older snapshot", zap.String("backup_id", c.backupID))
 	}
 
 	// Run a backup every day at midnight UTC.
@@ -167,21 +175,21 @@ func (c *connection) backup(ctx context.Context, bucket *blob.Bucket) error {
 	}
 
 	// Upload the snapshot file itself for safekeeping.
-	f, err := os.Open(snapshotPath)
-	if err != nil {
-		return fmt.Errorf("failed to open SQLite snapshot for upload: %w", err)
-	}
-	defer f.Close()
-	err = bucket.Upload(ctx, backupSnapshotName, f, &blob.WriterOptions{
-		ContentType: "application/octet-stream",
-	})
-	if err != nil {
-		return fmt.Errorf("failed to upload SQLite file: %w", err)
+	// The bucket is shared with other runtimes, so we never upload the secrets in plaintext:
+	// if the metastore isn't encrypted, we skip the snapshot and only upload the Parquet exports, which don't contain secrets.
+	var snapshotAEAD cipher.AEAD
+	if len(c.keyring) == 0 {
+		c.logger.Warn("sqlite: skipping backup of snapshot.db because no metastore encryption keyring is configured", zap.String("backup_id", c.backupID))
+	} else {
+		snapshotAEAD, err = uploadEncryptedSnapshot(ctx, bucket, snapshotPath, c.keyring)
+		if err != nil {
+			return err
+		}
 	}
 
 	// Rewrite the snapshot in preparation for Parquet exports.
 	// NOTE: We do this after uploading the snapshot.db to the bucket to ensure the backup file has the original data.
-	err = c.rewriteSnapshotForAnalytics(ctx, snapshotPath)
+	err = rewriteSnapshotForAnalytics(ctx, snapshotPath, snapshotAEAD)
 	if err != nil {
 		return fmt.Errorf("failed to rewrite snapshot for analytics: %w", err)
 	}
@@ -249,12 +257,46 @@ func (c *connection) backup(ctx context.Context, bucket *blob.Bucket) error {
 	return nil
 }
 
+// uploadEncryptedSnapshot uploads the snapshot at snapshotPath, after checking that its secrets are encrypted with a key of the keyring.
+// The check guards against uploading a metastore that Migrate hasn't encrypted yet.
+// It returns the cipher of the key the snapshot is encrypted with.
+func uploadEncryptedSnapshot(ctx context.Context, bucket *blob.Bucket, snapshotPath string, keyring []metastoreKey) (cipher.AEAD, error) {
+	snapshotDB, err := sqlx.Open("sqlite", snapshotPath)
+	if err != nil {
+		return nil, fmt.Errorf("failed to open SQLite snapshot: %w", err)
+	}
+	key, err := findEncryptionKey(ctx, snapshotDB, keyring)
+	_ = snapshotDB.Close()
+	if err != nil {
+		return nil, fmt.Errorf("failed to check SQLite snapshot encryption: %w", err)
+	}
+	if key == nil {
+		return nil, errors.New("refusing to upload SQLite snapshot: the metastore is not encrypted")
+	}
+
+	f, err := os.Open(snapshotPath)
+	if err != nil {
+		return nil, fmt.Errorf("failed to open SQLite snapshot for upload: %w", err)
+	}
+	defer f.Close()
+	err = bucket.Upload(ctx, backupSnapshotName, f, &blob.WriterOptions{
+		ContentType: "application/octet-stream",
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to upload SQLite file: %w", err)
+	}
+	return key.aead, nil
+}
+
 // rewriteSnapshotForAnalytics rewrites the snapshot database to prepare it for analytics exports to Parquet.
 // This is done after the snapshot.db file has been backed up, so it does not affect the backup file itself.
-// It performs two rewrites:
+// aead decrypts the snapshot's encryptedColumns; it is nil if the snapshot isn't encrypted.
+// It performs three rewrites:
 // 1. Converts catalog resources from protobuf to JSON format to make them easy to query in downstream analytics.
-// 2. Truncates AI message contents that exceed 10 KB to reduce backup size.
-func (c *connection) rewriteSnapshotForAnalytics(ctx context.Context, snapshotPath string) error {
+// 2. Removes the properties and provision args of connector resources, since they can hold inline secrets.
+// Other resource kinds can also hold inline secrets (for example model input properties), and those are not removed.
+// 3. Truncates AI message contents that exceed 10 KB to reduce backup size.
+func rewriteSnapshotForAnalytics(ctx context.Context, snapshotPath string, aead cipher.AEAD) error {
 	// Open the snapshot database.
 	snapshotDB, err := sqlx.Open("sqlite", snapshotPath)
 	if err != nil {
@@ -275,10 +317,18 @@ func (c *connection) rewriteSnapshotForAnalytics(ctx context.Context, snapshotPa
 		}
 
 		// Convert data from protobuf message rill.runtime.v1.Resource to JSON.
+		r.Data, err = encCatalogData.decrypt(aead, r.Data)
+		if err != nil {
+			return err
+		}
 		pb := &runtimev1.Resource{}
 		err = proto.Unmarshal(r.Data, pb)
 		if err != nil {
 			return fmt.Errorf("failed to unmarshal catalog resource protobuf: %w", err)
+		}
+		if spec := pb.GetConnector().GetSpec(); spec != nil {
+			spec.Properties = nil
+			spec.ProvisionArgs = nil
 		}
 		dataJSON, err := protojson.Marshal(pb)
 		if err != nil {

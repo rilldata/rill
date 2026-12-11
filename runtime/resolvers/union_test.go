@@ -103,7 +103,7 @@ func TestUnionPassesArgs(t *testing.T) {
 		Resolver:   "union",
 		ResolverProperties: map[string]any{
 			"resolvers": []any{
-				map[string]any{"name": "sql", "properties": map[string]any{"sql": "SELECT '{{ .args.name }}' AS greeting"}},
+				map[string]any{"name": "sql", "properties": map[string]any{"sql": "SELECT {{ as_sql_string .args.name }} AS greeting"}},
 			},
 		},
 		Args:   map[string]any{"name": "world"},

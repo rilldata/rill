@@ -30,9 +30,10 @@ func TestBackup(t *testing.T) {
 
 	// Create sqlite handle
 	cfg := map[string]any{
-		"dsn":            dbPath,
-		"id":             "test-backup",
-		"backups_enable": true,
+		"dsn":                dbPath,
+		"id":                 "test-backup",
+		"backups_enable":     true,
+		"encryption_keyring": testKeyring("k1"),
 	}
 	h, err := driver{}.Open(t.Context(), "", "", cfg, storage.MustNew(storageDir, nil), activity.NewNoopClient(), zap.NewNop())
 	require.NoError(t, err)
@@ -124,6 +125,32 @@ func TestBackup(t *testing.T) {
 		require.NoError(t, err, "expected backup file %q to exist", filename)
 		require.Greater(t, attr.Size, int64(0), "expected backup file %q to be non-empty", filename)
 	}
+}
+
+func TestBackupWithoutEncryptionKeyring(t *testing.T) {
+	tmpdir := t.TempDir()
+	storageDir := filepath.Join(tmpdir, "storage")
+	bucket, err := fileblob.OpenBucket(filepath.Join(tmpdir, "bucket"), &fileblob.Options{CreateDir: true})
+	require.NoError(t, err)
+
+	cfg := map[string]any{
+		"dsn":            filepath.Join(tmpdir, "data.sqlite"),
+		"id":             "test-backup",
+		"backups_enable": true,
+	}
+	h, err := driver{}.Open(t.Context(), "", "", cfg, storage.MustNew(storageDir, nil), activity.NewNoopClient(), zap.NewNop())
+	require.NoError(t, err)
+	defer h.Close()
+	require.NoError(t, h.Migrate(t.Context()))
+	require.NoError(t, h.(*connection).backup(t.Context(), bucket))
+
+	// Without a key, the snapshot would hold plaintext secrets, so only the Parquet exports are uploaded.
+	exists, err := bucket.Exists(t.Context(), backupSnapshotName)
+	require.NoError(t, err)
+	require.False(t, exists)
+	exists, err = bucket.Exists(t.Context(), "instances.parquet")
+	require.NoError(t, err)
+	require.True(t, exists)
 }
 
 func TestDBFilePath(t *testing.T) {

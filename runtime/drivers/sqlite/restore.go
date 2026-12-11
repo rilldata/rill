@@ -31,7 +31,11 @@ var restoreMaxDuration = 30 * time.Minute
 // Starting with an empty database would be worse: the next backup would overwrite the snapshot we failed to restore.
 // If a restore fails persistently and the runtime needs to start anyway, set RILL_RUNTIME_METASTORE_BACKUPS_ENABLE=false.
 // That skips the restore, but it also disables backups, so the existing snapshot is left untouched.
-func restoreBackupIfEmpty(ctx context.Context, st *storage.Client, backupID, dsn string, logger *zap.Logger) error {
+//
+// keyring is the metastore's encryption keyring, or nil if none is configured.
+// The restore fails if the snapshot is encrypted with a key that isn't in the keyring.
+// Migrate then encrypts the restored metastore with the keyring's first key, if it isn't already.
+func restoreBackupIfEmpty(ctx context.Context, st *storage.Client, backupID, dsn string, keyring []metastoreKey, logger *zap.Logger) error {
 	ctx, cancel := context.WithTimeout(ctx, restoreMaxDuration)
 	defer cancel()
 
@@ -56,7 +60,7 @@ func restoreBackupIfEmpty(ctx context.Context, st *storage.Client, backupID, dsn
 	}
 	defer bucket.Close()
 
-	return restoreBackup(ctx, bucket, dbPath, logger.With(zap.String("backup_id", backupID)))
+	return restoreBackup(ctx, bucket, dbPath, keyring, logger.With(zap.String("backup_id", backupID)))
 }
 
 // shouldRestoreBackup reports whether the SQLite database at the given DSN is empty and should be restored from a backup,
@@ -116,7 +120,7 @@ func shouldRestoreBackup(ctx context.Context, dsn string) (dbPath string, ok boo
 // and that the directory containing dbPath exists (it does for any dbPath that shouldRestoreBackup has connected to).
 // It is a no-op (returning nil) if the backup directory doesn't contain a snapshot,
 // which is the normal case for a new deployment.
-func restoreBackup(ctx context.Context, bucket *blob.Bucket, dbPath string, logger *zap.Logger) error {
+func restoreBackup(ctx context.Context, bucket *blob.Bucket, dbPath string, keyring []metastoreKey, logger *zap.Logger) error {
 	// Look up the snapshot with a list instead of an attributes lookup, so that a missing snapshot is an empty
 	// listing rather than an error we have to classify.
 	// We can't rely on that classification: gocloud's gcsblob matches not-found errors with "==" and a type
@@ -173,6 +177,11 @@ func restoreBackup(ctx context.Context, bucket *blob.Bucket, dbPath string, logg
 	err = snapshotDB.QueryRowContext(ctx, fmt.Sprintf("SELECT version FROM %s", migrationVersionTable)).Scan(&snapshotVersion)
 	if err != nil {
 		return fmt.Errorf("downloaded snapshot is not a valid metastore database: %w", err)
+	}
+	// Check the snapshot can be decrypted, so a missing or wrong key fails here instead of leaving an unreadable database in place.
+	_, err = findEncryptionKey(ctx, snapshotDB, keyring)
+	if err != nil {
+		return fmt.Errorf("can't restore downloaded snapshot: %w", err)
 	}
 	err = snapshotDB.Close()
 	if err != nil {

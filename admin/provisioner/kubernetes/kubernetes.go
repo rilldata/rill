@@ -3,9 +3,11 @@ package kubernetes
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -52,6 +54,13 @@ type KubernetesSpec struct {
 	TimeoutSeconds int                      `json:"timeout_seconds"`
 	KubeconfigPath string                   `json:"kubeconfig_path"`
 	TemplatePaths  *KubernetesTemplatePaths `json:"template_paths"`
+	// MetastoreEncryptionKeyring holds the secrets that each runtime's TemplateData.MetastoreEncryptionKeyring is derived from.
+	// It has the same format as the admin database's keyring, and each secret must have at least 32 random bytes.
+	// The first key encrypts, and runtimes re-encrypt their metastore with it when they start.
+	// To rotate, add a new first key and keep the old ones until every runtime has been reprovisioned (a change to the key IDs triggers that).
+	// Runtimes fail to start if their metastore's key is removed, so don't remove the keyring once runtimes use it.
+	// Provisioners whose runtimes share a data bucket must use the same keyring, so a deployment moved between them can still restore its backups.
+	MetastoreEncryptionKeyring []*database.EncryptionKey `json:"metastore_encryption_keyring"`
 }
 
 type KubernetesTemplatePaths struct {
@@ -83,6 +92,10 @@ type TemplateData struct {
 	Names        ResourceNames
 	Annotations  map[string]string
 	Environment  string
+	// MetastoreEncryptionKeyring is a JSON keyring for RILL_RUNTIME_METASTORE_ENCRYPTION_KEYRING with keys that are unique to the runtime,
+	// so a compromised runtime can't decrypt other runtimes' backups. It is empty if the spec has no metastore_encryption_keyring.
+	// Anyone who can read the runtime's Deployment can read it if the template puts it in the Deployment's environment.
+	MetastoreEncryptionKeyring string
 }
 
 type ResourceNames struct {
@@ -99,6 +112,18 @@ func NewKubernetes(specJSON []byte, db database.DB, logger *zap.Logger) (provisi
 	err := json.Unmarshal(specJSON, ksp)
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse kubernetes provisioner spec: %w", err)
+	}
+
+	// Validate the metastore encryption keyring
+	ids := make(map[string]bool)
+	for _, k := range ksp.MetastoreEncryptionKeyring {
+		if k == nil || k.ID == "" || ids[k.ID] {
+			return nil, errors.New("every key in metastore_encryption_keyring needs a unique key_id")
+		}
+		if len(k.Secret) < 32 {
+			return nil, fmt.Errorf("key %q in metastore_encryption_keyring must have at least 32 bytes", k.ID)
+		}
+		ids[k.ID] = true
 	}
 
 	// Build config from kubeconfig file, this will fallback to in-cluster config if no kubeconfig is specified
@@ -213,6 +238,21 @@ func (p *KubernetesProvisioner) Provision(ctx context.Context, r *provisioner.Re
 		Environment:  environment,
 	}
 
+	// Derive the runtime's metastore encryption keyring from the provision ID, which stays the same when a deployment moves to another provisioner.
+	if len(p.Spec.MetastoreEncryptionKeyring) > 0 {
+		keyring := make([]*database.EncryptionKey, len(p.Spec.MetastoreEncryptionKeyring))
+		for i, k := range p.Spec.MetastoreEncryptionKeyring {
+			mac := hmac.New(sha256.New, k.Secret)
+			mac.Write([]byte(provisionID))
+			keyring[i] = &database.EncryptionKey{ID: k.ID, Secret: mac.Sum(nil)}
+		}
+		keyringJSON, err := json.Marshal(keyring)
+		if err != nil {
+			return nil, err
+		}
+		data.MetastoreEncryptionKeyring = string(keyringJSON)
+	}
+
 	// Define the structured Kubernetes API resources
 	httpIng := &netv1ac.IngressApplyConfiguration{}
 	grpcIng := &netv1ac.IngressApplyConfiguration{}
@@ -249,7 +289,8 @@ func (p *KubernetesProvisioner) Provision(ctx context.Context, r *provisioner.Re
 		"app.kubernetes.io/instance":   provisionID,
 	}
 	annotations := map[string]string{
-		"checksum/templates": p.templatesChecksum,
+		"checksum/templates":           p.templatesChecksum,
+		"metastore_encryption_key_ids": p.metastoreEncryptionKeyIDs(),
 	}
 
 	// If the PVC already exists we need to make sure the volume is not decreased, since the Kubernetes storage drivers in general only supports volume expansion
@@ -503,6 +544,7 @@ func (p *KubernetesProvisioner) CheckResource(ctx context.Context, r *provisione
 	trigger = trigger || depl.ObjectMeta.Annotations["checksum/templates"] != p.templatesChecksum                                    // Templates changed
 	trigger = trigger || depl.ObjectMeta.Annotations["organization_plan"] != opts.Annotations["organization_plan"]                   // Billing plan changed
 	trigger = trigger || depl.ObjectMeta.Annotations["organization_custom_domain"] != opts.Annotations["organization_custom_domain"] // Custom domain changed
+	trigger = trigger || depl.ObjectMeta.Annotations["metastore_encryption_key_ids"] != p.metastoreEncryptionKeyIDs()                // Metastore encryption keyring changed
 
 	if !trigger {
 		return r, nil
@@ -519,6 +561,15 @@ func (p *KubernetesProvisioner) CheckResource(ctx context.Context, r *provisione
 	}
 
 	return r, nil
+}
+
+// metastoreEncryptionKeyIDs returns the IDs of the metastore encryption keyring's keys, in order, for detecting keyring changes.
+func (p *KubernetesProvisioner) metastoreEncryptionKeyIDs() string {
+	ids := make([]string, len(p.Spec.MetastoreEncryptionKeyring))
+	for i, k := range p.Spec.MetastoreEncryptionKeyring {
+		ids[i] = k.ID
+	}
+	return strings.Join(ids, ",")
 }
 
 func (p *KubernetesProvisioner) getResourceNames(provisionID string) ResourceNames {
