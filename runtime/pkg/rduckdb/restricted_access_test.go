@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -199,9 +198,9 @@ func TestRestrictedAccessSharedInstance(t *testing.T) {
 	require.ErrorContains(t, err, "restricted DuckDB to other locations")
 }
 
-// TestRestrictedAccessShadowedSettings checks that a macro that a query persists in the database cannot make a later open skip the restriction,
-// by reporting that the instance is already restricted.
-func TestRestrictedAccessShadowedSettings(t *testing.T) {
+// TestRestrictedAccessShadowedFunctions checks that macros that a query persists in the database cannot shadow the functions that rduckdb calls before the restriction,
+// for example to report that the instance is already restricted, or to run before the restriction.
+func TestRestrictedAccessShadowedFunctions(t *testing.T) {
 	ctx := t.Context()
 	dirs := prepareRestrictedAccessDirs(t)
 	open := func(initQueries ...string) DB {
@@ -217,25 +216,17 @@ func TestRestrictedAccessShadowedSettings(t *testing.T) {
 		return db
 	}
 
-	// Persist a macro that reports the recorded settings of the restricted instance.
-	// The database has a table, since rduckdb otherwise recreates main.db on open.
-	recorded := maps.Clone(restrictions)
-	db := open()
-	_, err := db.CreateTableAsSelect(ctx, "t", "SELECT 1 AS x", &CreateTableOptions{})
-	require.NoError(t, err)
-	require.NoError(t, db.Close())
-	var locations string
-	for k := range restrictions {
-		if _, ok := recorded[k]; !ok {
-			locations = k
-		}
-	}
-	require.NotEmpty(t, locations)
-	macro := fmt.Sprintf("CREATE OR REPLACE MACRO current_setting(x) AS CASE x WHEN 'enable_external_access' THEN 'false' WHEN 'allowed_directories' THEN %s ELSE '' END", safeSQLString(locations))
-	require.NoError(t, open(macro).Close())
+	// Persist macros that report the recorded settings of the restricted instance, and that fail if called.
+	require.NoError(t, open().Close())
+	reported := restrictions[filepath.Join(dirs.local, "main.db")].reported
+	require.NotEmpty(t, reported)
+	require.NoError(t, open(
+		fmt.Sprintf("CREATE OR REPLACE MACRO current_setting(x) AS CASE x WHEN 'enable_external_access' THEN 'false' WHEN 'allowed_directories' THEN %s ELSE '' END", safeSQLString(reported)),
+		"CREATE OR REPLACE MACRO which_secret(a, b) AS TABLE SELECT error('which_secret is shadowed')",
+	).Close())
 
-	// A new instance is still restricted.
-	db = open()
+	// A new instance opens, and is still restricted.
+	db := open()
 	defer db.Close()
 	conn, release, err := db.AcquireReadConnection(ctx)
 	require.NoError(t, err)
