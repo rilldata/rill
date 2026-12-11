@@ -98,6 +98,10 @@ func (fakeClickHouseProvisioner) Deprovision(ctx context.Context, r *provisioner
 	return nil
 }
 
+func (fakeClickHouseProvisioner) SetRuntimeAccessToken(ctx context.Context, r *provisioner.Resource, token string) error {
+	return nil
+}
+
 func (fakeClickHouseProvisioner) AwaitReady(ctx context.Context, r *provisioner.Resource) error {
 	return nil
 }

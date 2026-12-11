@@ -2,15 +2,18 @@ package server_test
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 	"github.com/rilldata/rill/runtime"
+	"github.com/rilldata/rill/runtime/drivers"
 	"github.com/rilldata/rill/runtime/pkg/activity"
 	"github.com/rilldata/rill/runtime/pkg/ratelimit"
 	"github.com/rilldata/rill/runtime/server"
@@ -18,6 +21,8 @@ import (
 	"github.com/rilldata/rill/runtime/testruntime"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
@@ -44,6 +49,80 @@ func TestEditInstance(t *testing.T) {
 	require.Equal(t, "extra", inst.Connectors[len(inst.Connectors)-1].Name)
 	require.Equal(t, "bar", inst.Variables["foo"])
 	require.Equal(t, "https://example.com", inst.FrontendURL)
+}
+
+// TestCreateInstanceWaitsForVariables checks that CreateInstance returns without waiting for the admin service,
+// and that the new instance loads its variables from it before it starts.
+func TestCreateInstanceWaitsForVariables(t *testing.T) {
+	rt := testruntime.New(t, false)
+	srv, err := server.NewServer(t.Context(), &server.Options{}, rt, zap.NewNop(), ratelimit.NewNoop(), activity.NewNoopClient())
+	require.NoError(t, err)
+	admin := &switchableAdmin{config: drivers.Config{Variables: map[string]map[string]string{"": {"foo": "bar"}}}}
+
+	ctx, cancel := context.WithTimeout(testCtx(), 10*time.Second)
+	defer cancel()
+	res, err := srv.CreateInstance(ctx, &runtimev1.CreateInstanceRequest{
+		Environment:    "test",
+		OlapConnector:  "duckdb",
+		RepoConnector:  "repo",
+		AdminConnector: "noop_admin",
+		Connectors: []*runtimev1.Connector{
+			{Type: "file", Name: "repo", Config: testruntime.Must(structpb.NewStruct(map[string]any{"dsn": t.TempDir()}))},
+			{Type: "duckdb", Name: "duckdb", Config: testruntime.Must(structpb.NewStruct(map[string]any{"dsn": ":memory:"}))},
+			testruntime.AdminServiceConnector(t, admin),
+		},
+		Variables: map[string]string{"ignored": "true"},
+	})
+	require.NoError(t, err)
+	id := res.Instance.InstanceId
+	loaded, err := rt.InstanceLoaded(id)
+	require.NoError(t, err)
+	require.False(t, loaded)
+
+	admin.setAvailable()
+	_, err = rt.Controller(ctx, id)
+	require.NoError(t, err)
+	inst, err := rt.Instance(ctx, id)
+	require.NoError(t, err)
+	require.Equal(t, map[string]string{"foo": "bar"}, inst.Variables)
+}
+
+// TestInstanceWhileWaitingForVariables checks the instance APIs that the admin service uses on a restored instance that waits for its variables,
+// with feature flags that need them.
+func TestInstanceWhileWaitingForVariables(t *testing.T) {
+	admin := &switchableAdmin{config: drivers.Config{Variables: map[string]map[string]string{"": {"limit": "10"}}}}
+	rt, instanceID := testruntime.NewRestoredInstance(t, testruntime.InstanceOptions{
+		AdminService: admin,
+		Files:        map[string]string{"rill.yaml": "features:\n  limited: \"{{ .env.limit }} > 5\"\n"},
+	}, nil)
+	srv, err := server.NewServer(t.Context(), &server.Options{}, rt, zap.NewNop(), ratelimit.NewNoop(), activity.NewNoopClient())
+	require.NoError(t, err)
+	loaded, err := rt.InstanceLoaded(instanceID)
+	require.NoError(t, err)
+	require.False(t, loaded)
+
+	// The admin service gets the instance without flags, to resume the deployment or push it a new token.
+	// Other callers get the error, since a missing flag falls back to its default.
+	res, err := srv.GetInstance(testCtx(), &runtimev1.GetInstanceRequest{InstanceId: instanceID, Sensitive: true})
+	require.NoError(t, err)
+	require.Empty(t, res.Instance.FeatureFlags)
+	viewerCtx := auth.WithClaims(t.Context(), &runtime.SecurityClaims{Permissions: []runtime.Permission{runtime.ReadObjects}})
+	_, err = srv.GetInstance(viewerCtx, &runtimev1.GetInstanceRequest{InstanceId: instanceID})
+	require.Equal(t, codes.InvalidArgument, status.Code(err))
+	list, err := srv.ListInstances(testCtx(), &runtimev1.ListInstancesRequest{})
+	require.NoError(t, err)
+	require.Len(t, list.Instances, 1)
+	require.Empty(t, list.Instances[0].FeatureFlags)
+
+	// Pushing a new token loads the instance, which the response reflects.
+	admin.setAvailable()
+	edited, err := srv.EditInstance(testCtx(), &runtimev1.EditInstanceRequest{InstanceId: instanceID, Connectors: res.Instance.Connectors})
+	require.NoError(t, err)
+	require.Equal(t, map[string]string{"limit": "10"}, edited.Instance.Variables)
+	require.True(t, edited.Instance.FeatureFlags["limited"])
+	list, err = srv.ListInstances(testCtx(), &runtimev1.ListInstancesRequest{})
+	require.NoError(t, err)
+	require.True(t, list.Instances[0].FeatureFlags["limited"])
 }
 
 func TestLogsAccess(t *testing.T) {
@@ -98,4 +177,29 @@ func watchLogsSSE(t *testing.T, ctx context.Context, srv *server.Server, instanc
 	body, err := io.ReadAll(rec.Result().Body)
 	require.NoError(t, err)
 	return string(body)
+}
+
+// switchableAdmin is an admin service that is unavailable until setAvailable is called, like one that rejects a revoked token.
+type switchableAdmin struct {
+	drivers.AdminService // Not implemented; calls to methods that are not overridden panic
+
+	mu        sync.Mutex
+	available bool
+	config    drivers.Config
+}
+
+func (a *switchableAdmin) setAvailable() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.available = true
+}
+
+func (a *switchableAdmin) GetConfig(ctx context.Context) (*drivers.Config, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !a.available {
+		return nil, errors.New("admin service unavailable")
+	}
+	cfg := a.config
+	return &cfg, nil
 }

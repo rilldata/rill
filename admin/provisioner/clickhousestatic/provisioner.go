@@ -248,6 +248,10 @@ func (p *Provisioner) Hibernate(ctx context.Context, r *provisioner.Resource) (*
 	return r, nil
 }
 
+func (p *Provisioner) SetRuntimeAccessToken(ctx context.Context, r *provisioner.Resource, token string) error {
+	return nil
+}
+
 func (p *Provisioner) Deprovision(ctx context.Context, r *provisioner.Resource) error {
 	// Check it's a clickhouse resource
 	if r.Type != provisioner.ResourceTypeClickHouse {

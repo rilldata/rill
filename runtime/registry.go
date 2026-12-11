@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -21,6 +22,8 @@ import (
 	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/structpb"
 )
 
 // GlobalProjectParserName is the name of the instance-global project parser resource that is created for each new instance.
@@ -98,6 +101,21 @@ func (r *Runtime) EditInstance(ctx context.Context, inst *drivers.Instance, rest
 	return r.registryCache.edit(ctx, inst, restartController)
 }
 
+// UpdateInstance applies fn to the instance as it is now and saves the result.
+// Unlike EditInstance, it doesn't revert changes made to the instance since the caller read it, such as a config reload.
+func (r *Runtime) UpdateInstance(ctx context.Context, instanceID string, fn func(inst *drivers.Instance), restartController bool) error {
+	return r.registryCache.update(ctx, instanceID, func(inst *drivers.Instance) bool {
+		fn(inst)
+		return restartController
+	})
+}
+
+// InstanceLoaded returns false while a restored instance waits for its config from the admin service.
+// Until then, its variables are missing, its controller doesn't run, and its connections can't be acquired.
+func (r *Runtime) InstanceLoaded(instanceID string) (bool, error) {
+	return r.registryCache.isLoaded(instanceID)
+}
+
 // DeleteInstance deletes an instance and stops its controller.
 func (r *Runtime) DeleteInstance(ctx context.Context, instanceID string) error {
 	inst, err := r.registryCache.get(instanceID)
@@ -171,6 +189,12 @@ type instanceWithController struct {
 	logger    *zap.Logger
 	logbuffer *logbuffer.Buffer
 
+	// loaded is false while an instance waits for its first config load from the admin service (see recoverable).
+	// Invariant: while it is false, no controller exists and connections can't be acquired. It is never reset.
+	loaded    bool
+	loadedCh  chan struct{} // Closed when loaded becomes true
+	deletedCh chan struct{} // Closed when the instance is deleted
+
 	// State for managing controller execution
 	ctx       context.Context
 	cancel    context.CancelFunc
@@ -206,7 +230,21 @@ func (r *registryCache) init(ctx context.Context) error {
 	}
 
 	for _, inst := range insts {
-		if err := r.add(inst); err != nil {
+		if r.rt.opts.AdminAccessToken != "" {
+			for _, c := range inst.Connectors {
+				if c.Name == inst.AdminConnector && c.Config != nil {
+					if c.Config.Fields == nil {
+						c.Config.Fields = make(map[string]*structpb.Value)
+					}
+					c.Config.Fields["access_token"] = structpb.NewStringValue(r.rt.opts.AdminAccessToken)
+				}
+			}
+		}
+		// Recoverable instances fetch their variables from the admin service before they start, even if older versions saved them.
+		if r.recoverable(inst) {
+			inst.Variables = nil
+		}
+		if err := r.add(inst, !r.recoverable(inst)); err != nil {
 			return err
 		}
 	}
@@ -326,25 +364,34 @@ func (r *registryCache) getLogbuffer(instanceID string) (*logbuffer.Buffer, erro
 }
 
 func (r *registryCache) create(ctx context.Context, inst *drivers.Instance) error {
-	err := r.store.CreateInstance(ctx, inst)
+	p := r.persisted(inst)
+	err := r.store.CreateInstance(ctx, p)
+	if err != nil {
+		return err
+	}
+	inst.ID, inst.CreatedOn, inst.UpdatedOn = p.ID, p.CreatedOn, p.UpdatedOn
+
+	err = r.add(inst, !r.recoverable(inst))
 	if err != nil {
 		return err
 	}
 
-	err = r.add(inst)
-	if err != nil {
-		return err
-	}
-
-	if !r.rt.AllowHostAccess() {
-		// envs for local runtimes are pulled on rill start taking into account CLI flag, only reload for runtimes on cloud
+	// Envs for local runtimes are pulled on rill start taking into account CLI flag, so only reload for runtimes on cloud.
+	// Recoverable instances load their config before their controller starts, so reloading would only make the caller wait for it.
+	if !r.rt.AllowHostAccess() && !r.recoverable(inst) {
 		_, err = r.rt.ReloadConfig(ctx, inst.ID)
 		return err
 	}
 	return nil
 }
 
-func (r *registryCache) add(inst *drivers.Instance) error {
+// recoverable returns whether the instance's variables can be fetched from the admin service again,
+// in which case a restored instance without variables waits for them before it starts.
+func (r *registryCache) recoverable(inst *drivers.Instance) bool {
+	return r.rt.opts.EnableConfigReloader && inst.AdminConnector != "" && !inst.Editable()
+}
+
+func (r *registryCache) add(inst *drivers.Instance, loaded bool) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -355,6 +402,12 @@ func (r *registryCache) add(inst *drivers.Instance) error {
 	iwc := &instanceWithController{
 		instanceID: inst.ID,
 		instance:   inst,
+		loaded:     loaded,
+		loadedCh:   make(chan struct{}),
+		deletedCh:  make(chan struct{}),
+	}
+	if loaded {
+		close(iwc.loadedCh)
 	}
 	r.instances[inst.ID] = iwc
 
@@ -377,10 +430,12 @@ func (r *registryCache) edit(ctx context.Context, inst *drivers.Instance, restar
 	defer r.mu.Unlock()
 
 	// call edit instance under lock to ensure that concurrent edits do not end up in different entity in cache and db
-	err := r.store.EditInstance(ctx, inst)
+	p := r.persisted(inst)
+	err := r.store.EditInstance(ctx, p)
 	if err != nil {
 		return err
 	}
+	inst.UpdatedOn = p.UpdatedOn
 
 	iwc, ok := r.instances[inst.ID]
 	if !ok {
@@ -388,6 +443,9 @@ func (r *registryCache) edit(ctx context.Context, inst *drivers.Instance, restar
 	}
 
 	iwc.instance = inst
+	if !r.recoverable(inst) {
+		r.setLoaded(iwc)
+	}
 	if restartController {
 		r.restartController(iwc)
 	}
@@ -414,17 +472,42 @@ func (r *registryCache) update(ctx context.Context, instanceID string, fn func(i
 	inst := *iwc.instance
 	restartController := fn(&inst)
 
-	err := r.store.EditInstance(ctx, &inst)
+	p := r.persisted(&inst)
+	err := r.store.EditInstance(ctx, p)
 	if err != nil {
 		return err
 	}
+	inst.UpdatedOn = p.UpdatedOn
 
 	iwc.instance = &inst
+	if !r.recoverable(&inst) {
+		r.setLoaded(iwc)
+	}
 	if restartController {
 		r.restartController(iwc)
 	}
 
 	return nil
+}
+
+// persisted returns the instance as it should be saved in the store.
+// Hosted runtimes don't save the admin connector's access token since the metastore is backed up to object storage;
+// they get it from Options.AdminAccessToken when they restart.
+func (r *registryCache) persisted(inst *drivers.Instance) *drivers.Instance {
+	if !r.rt.opts.EnableConfigReloader || r.rt.opts.PersistAdminAccessToken {
+		return inst
+	}
+
+	res := *inst
+	res.Connectors = make([]*runtimev1.Connector, len(inst.Connectors))
+	for i, c := range inst.Connectors {
+		if c.Name == inst.AdminConnector && c.Config != nil {
+			c = proto.Clone(c).(*runtimev1.Connector)
+			delete(c.Config.Fields, "access_token")
+		}
+		res.Connectors[i] = c
+	}
+	return &res
 }
 
 func (r *registryCache) delete(ctx context.Context, instanceID string) (chan struct{}, error) {
@@ -442,12 +525,73 @@ func (r *registryCache) delete(ctx context.Context, instanceID string) (chan str
 	}
 	delete(r.instances, instanceID)
 
+	close(iwc.deletedCh)
 	iwc.cancel()
 
 	return iwc.stoppedCh, nil
 }
 
+func (r *registryCache) isLoaded(instanceID string) (bool, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	iwc, ok := r.instances[instanceID]
+	if !ok {
+		return false, drivers.ErrNotFound
+	}
+	return iwc.loaded, nil
+}
+
+func (r *registryCache) markLoaded(instanceID string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if iwc, ok := r.instances[instanceID]; ok {
+		r.setLoaded(iwc)
+	}
+}
+
+// setLoaded must be called with r.mu held.
+func (r *registryCache) setLoaded(iwc *instanceWithController) {
+	if !iwc.loaded {
+		iwc.loaded = true
+		close(iwc.loadedCh)
+	}
+}
+
+// waitUntilLoaded waits until a held instance has loaded its config.
+// Connections must not open before then, since their config would be resolved without the instance's variables.
+func (r *registryCache) waitUntilLoaded(ctx context.Context, instanceID string) error {
+	r.mu.RLock()
+	iwc, ok := r.instances[instanceID]
+	if !ok {
+		r.mu.RUnlock()
+		return drivers.ErrNotFound
+	}
+	loaded, loadedCh, deletedCh := iwc.loaded, iwc.loadedCh, iwc.deletedCh
+	r.mu.RUnlock()
+	if loaded {
+		return nil
+	}
+
+	select {
+	case <-loadedCh:
+		return nil
+	case <-deletedCh:
+		return drivers.ErrNotFound
+	case <-r.baseCtx.Done():
+		return r.baseCtx.Err()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 func (r *registryCache) restartController(iwc *instanceWithController) {
+	// A held instance has no controller yet; its goroutine starts one with the latest instance once it's loaded.
+	// Restarting would cancel its first config load.
+	if iwc.running && !iwc.loaded {
+		return
+	}
+
 	// If a goroutine for the controller is currently running, have it stop and restart the controller.
 	// (Easiest way to ensure only one controller is running at a time, without blocking the caller until the currently running one is done.)
 	if iwc.running {
@@ -468,65 +612,11 @@ func (r *registryCache) restartController(iwc *instanceWithController) {
 	go func() {
 		// Loop in case reopen gets set
 		for {
-			// Before starting the controller, pull the repo.
-			// Even though the project parser will also do this, it needs to happen before the controller starts.
-			// This is necessary for models that reference files in the repo, since they may be triggered before the project parser is triggered.
-			iwc.logger.Debug("pulling repo")
-			err := r.ensureRepoReady(iwc.ctx, iwc.instanceID)
-			if err != nil {
-				iwc.logger.Warn("failed to pull repo", zap.Error(err))
-				// Even if repo pull failed, we'll start the controller
-			} else {
-				iwc.logger.Debug("repo pulled")
-			}
-
-			// Before starting the controller, update the project config.
-			// This avoids the controller immediately cancelling and restarting if the project config has changed.
-			if err := r.updateProjectConfig(iwc); err != nil {
-				iwc.logger.Warn("failed to parse and update the project config before starting the controller", zap.Error(err))
-			}
-
-			// Build activity client.
-			ac := r.activity
-			inst, err := r.get(iwc.instanceID) // Need to use get since we don't currently hold the lock.
-			if err == nil {                    // Defensive handling to avoid a race condition if the instance was deleted.
-				ac = ac.With(instanceAnnotationsToAttribs(inst)...)
-			}
-
-			// Start controller
-			iwc.logger.Debug("controller starting")
-			ctrl, err := NewController(iwc.ctx, r.rt, iwc.instanceID, iwc.logger, ac)
+			// If the wait is cancelled, err is set so the stop handling below records it as the controller's error.
 			calledRun := false
+			err := r.retryFirstLoad(iwc)
 			if err == nil {
-				r.ensureProjectParser(iwc.ctx, iwc.instanceID, ctrl)
-
-				// Stop handing out the controller once it's about to close, so callers wait for its replacement.
-				// Doing it as soon as a restart is requested would deadlock callers on the controller's event loop,
-				// such as a subscriber that resolves security, since the replacement only starts once that loop exits.
-				ctrl.onClose = func() {
-					r.mu.Lock()
-					defer r.mu.Unlock()
-					if iwc.controller == ctrl && iwc.ready {
-						iwc.ready = false
-						iwc.readyCh = make(chan struct{})
-					}
-				}
-
-				r.mu.Lock()
-				iwc.controller = ctrl
-				// If a restart was requested while the controller was created, its context is already cancelled,
-				// so readyCh stays open for the replacement.
-				if !iwc.reopen {
-					iwc.ready = true
-					close(iwc.readyCh)
-				}
-				r.mu.Unlock()
-
-				iwc.logger.Debug("controller ready")
-
-				// Run even if the context is cancelled, so the controller releases its catalog.
-				calledRun = true
-				err = ctrl.Run(iwc.ctx)
+				calledRun, err = r.runController(iwc)
 			}
 
 			iwc.cancel() // Always ensure cleanup
@@ -580,6 +670,100 @@ func (r *registryCache) restartController(iwc *instanceWithController) {
 			r.mu.Unlock()
 		}
 	}()
+}
+
+// retryFirstLoad retries a held instance's first config load until it's loaded, by this goroutine or another caller.
+func (r *registryCache) retryFirstLoad(iwc *instanceWithController) error {
+	backoff := time.Second
+	for {
+		loaded, err := r.isLoaded(iwc.instanceID)
+		if err != nil {
+			// Deletion also cancels iwc.ctx, which is the error the stop handling expects.
+			return cmp.Or(iwc.ctx.Err(), err)
+		}
+		if loaded {
+			return nil
+		}
+
+		_, err = r.rt.configReloader.ensureLoaded(iwc.ctx, iwc.instanceID)
+		if err == nil {
+			continue
+		}
+		if iwc.ctx.Err() != nil {
+			return iwc.ctx.Err()
+		}
+		iwc.logger.Warn("failed to load the instance's config from the admin service, retrying", zap.Bool("has_error", err != nil), zap.Duration("backoff", backoff))
+
+		select {
+		case <-time.After(backoff):
+		case <-iwc.loadedCh:
+		case <-iwc.ctx.Done():
+			return iwc.ctx.Err()
+		}
+		backoff = min(2*backoff, time.Minute)
+	}
+}
+
+func (r *registryCache) runController(iwc *instanceWithController) (calledRun bool, err error) {
+	// Before starting the controller, pull the repo.
+	// Even though the project parser will also do this, it needs to happen before the controller starts.
+	// This is necessary for models that reference files in the repo, since they may be triggered before the project parser is triggered.
+	iwc.logger.Debug("pulling repo")
+	err = r.ensureRepoReady(iwc.ctx, iwc.instanceID)
+	if err != nil {
+		iwc.logger.Warn("failed to pull repo", zap.Error(err))
+		// Even if repo pull failed, we'll start the controller
+	} else {
+		iwc.logger.Debug("repo pulled")
+	}
+
+	// Before starting the controller, update the project config.
+	// This avoids the controller immediately cancelling and restarting if the project config has changed.
+	if err := r.updateProjectConfig(iwc); err != nil {
+		iwc.logger.Warn("failed to parse and update the project config before starting the controller", zap.Error(err))
+	}
+
+	// Build activity client.
+	ac := r.activity
+	inst, err := r.get(iwc.instanceID) // Need to use get since we don't currently hold the lock.
+	if err == nil {                    // Defensive handling to avoid a race condition if the instance was deleted.
+		ac = ac.With(instanceAnnotationsToAttribs(inst)...)
+	}
+
+	// Start controller
+	iwc.logger.Debug("controller starting")
+	ctrl, err := NewController(iwc.ctx, r.rt, iwc.instanceID, iwc.logger, ac)
+	if err != nil {
+		return false, err
+	}
+	r.ensureProjectParser(iwc.ctx, iwc.instanceID, ctrl)
+
+	// Stop handing out the controller once it's about to close, so callers wait for its replacement.
+	// Doing it as soon as a restart is requested would deadlock callers on the controller's event loop,
+	// such as a subscriber that resolves security, since the replacement only starts once that loop exits.
+	ctrl.onClose = func() {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		if iwc.controller == ctrl && iwc.ready {
+			iwc.ready = false
+			iwc.readyCh = make(chan struct{})
+		}
+	}
+
+	r.mu.Lock()
+	iwc.controller = ctrl
+	// If a restart was requested while the controller was created, its context is already cancelled,
+	// so readyCh stays open for the replacement.
+	if !iwc.reopen {
+		iwc.ready = true
+		close(iwc.readyCh)
+	}
+	r.mu.Unlock()
+
+	iwc.logger.Debug("controller ready")
+
+	// Run even if the context is cancelled, so the controller releases its catalog.
+	return true, ctrl.Run(iwc.ctx)
 }
 
 func (r *registryCache) ensureRepoReady(ctx context.Context, instanceID string) error {

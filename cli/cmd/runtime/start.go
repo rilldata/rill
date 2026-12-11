@@ -76,7 +76,13 @@ type Config struct {
 	// MetastoreBackupsEnable enables periodic backups of the metastore to object storage.
 	// It also enables restoring from the latest backup if the metastore is missing and a valid backup exists in object storage.
 	// It requires MetastoreID and DataBucket to be set.
-	MetastoreBackupsEnable  bool                   `default:"true" split_words:"true"`
+	MetastoreBackupsEnable bool `default:"true" split_words:"true"`
+	// AdminAccessToken is the deployment's token for the admin service, which the provisioner stores outside the metastore.
+	AdminAccessToken string `split_words:"true"`
+	// PersistAdminAccessToken saves the admin access token in the metastore, for runtimes whose provisioner doesn't pass it in AdminAccessToken (e.g. static runtimes in local development).
+	// It defaults to true for one release so a rollback to a runtime that only reads the token from the metastore still has it; the next release defaults it to false.
+	PersistAdminAccessToken bool `default:"true" split_words:"true"`
+
 	RedisURL                string                 `default:"" split_words:"true"`
 	MetricsExporter         observability.Exporter `default:"prometheus" split_words:"true"`
 	TracesExporter          observability.Exporter `default:"" split_words:"true"`
@@ -263,8 +269,10 @@ func StartCmd(ch *cmdutil.Helper) *cobra.Command {
 						Config: metastoreConfig,
 					},
 				},
-				Version:              ch.Version,
-				EnableConfigReloader: true,
+				Version:                 ch.Version,
+				EnableConfigReloader:    true,
+				AdminAccessToken:        conf.AdminAccessToken,
+				PersistAdminAccessToken: conf.PersistAdminAccessToken,
 			}
 			rt, err := runtime.New(ctx, opts, logger, storage, activityClient, emailClient)
 			if err != nil {

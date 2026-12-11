@@ -558,6 +558,8 @@ func (s cloud) runRuntime(ctx context.Context, verbose bool, preset string) (err
 			"RILL_RUNTIME_METRICS_EXPORTER="+string(observability.PrometheusExporter),
 		)
 	}
+	// The static provisioner doesn't pass the admin access token, so the runtime must persist it to survive restarts.
+	cmd.Env = append(cmd.Env, "RILL_RUNTIME_PERSIST_ADMIN_ACCESS_TOKEN=true")
 	if verbose {
 		cmd.Env = append(cmd.Env, "RILL_RUNTIME_LOG_LEVEL=debug")
 	}

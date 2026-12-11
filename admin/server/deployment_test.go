@@ -13,9 +13,11 @@ import (
 	"github.com/rilldata/rill/admin/testadmin"
 	"github.com/rilldata/rill/cli/testcli"
 	adminv1 "github.com/rilldata/rill/proto/gen/rill/admin/v1"
+	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 	"github.com/rilldata/rill/runtime"
 	"github.com/rilldata/rill/runtime/testruntime/testmode"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
@@ -278,14 +280,36 @@ func TestDeploymentAuthTokenRotation(t *testing.T) {
 	require.NoError(t, adm.Admin.RotateDeploymentAuthTokens(t.Context(), depl))
 	oldToken = requireOnlyValidToken(oldToken)
 
-	// Reconcile re-issues a token after all of the deployment's tokens are deleted
-	require.NoError(t, adm.Admin.DB.DeleteDeploymentAuthTokensForDeployment(t.Context(), depl.ID, ""))
+	// Reconcile re-issues a token if the runtime holds a revoked one, even if the deployment has another valid token
+	other, err := adm.Admin.IssueDeploymentAuthToken(t.Context(), depl.ID, nil)
+	require.NoError(t, err)
+	require.NoError(t, adm.Admin.DB.DeleteDeploymentAuthTokensForDeployment(t.Context(), depl.ID, other.Token().ID.String()))
 	adm.TriggerDeployment(t, "rotate-test", "rotate-project")
 	newToken := requireOnlyValidToken(oldToken)
 
 	// Reconcile is a no-op when the deployment has a token
 	adm.TriggerDeployment(t, "rotate-test", "rotate-project")
 	require.Equal(t, newToken, instanceToken())
+
+	// Reconcile re-issues a token if the runtime lost it, e.g. by restarting before its provisioner had one
+	inst, err := adm.Runtime.Instance(t.Context(), depl.RuntimeInstanceID)
+	require.NoError(t, err)
+	edited := *inst
+	edited.Connectors = make([]*runtimev1.Connector, len(inst.Connectors))
+	for i, c := range inst.Connectors {
+		c = proto.Clone(c).(*runtimev1.Connector)
+		if c.Name == inst.AdminConnector {
+			delete(c.Config.Fields, "access_token")
+		}
+		edited.Connectors[i] = c
+	}
+	require.NoError(t, adm.Runtime.EditInstance(t.Context(), &edited, false))
+	adm.TriggerDeployment(t, "rotate-test", "rotate-project")
+	newToken = requireOnlyValidToken(newToken)
+
+	// Starting a deployment rotates its token, since its provisioner may not have the current one
+	require.NoError(t, adm.Admin.StartDeploymentInner(t.Context(), depl))
+	requireOnlyValidToken(newToken)
 }
 
 // jwtPayload mirrors the subset of the runtime JWT payload that the assertions touch.

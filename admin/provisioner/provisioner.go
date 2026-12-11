@@ -48,6 +48,10 @@ type Provisioner interface {
 	Hibernate(ctx context.Context, r *Resource) (*Resource, error)
 	// Deprovision deprovisions a resource.
 	Deprovision(ctx context.Context, r *Resource) error
+	// SetRuntimeAccessToken stores the admin access token that a runtime resource reads when it starts,
+	// so the runtime doesn't need to persist it.
+	// Provisioners that don't support it should implement it as a no-op.
+	SetRuntimeAccessToken(ctx context.Context, r *Resource, token string) error
 	// AwaitReady waits for a resource to be ready.
 	AwaitReady(ctx context.Context, r *Resource) error
 	// Check is called periodically to health check the provisioner.

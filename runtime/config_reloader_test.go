@@ -184,6 +184,118 @@ func TestReloadConfigClearsEnvFiles(t *testing.T) {
 	requireEnvFile(".test.env", map[string]string{})
 }
 
+// TestReloadConfigRestoredInstance checks that a restored instance without variables waits for them from the admin service
+// before its controller starts and its connections open.
+func TestReloadConfigRestoredInstance(t *testing.T) {
+	t.Run("waits for variables", func(t *testing.T) {
+		rt, id, entered, release := restartWithoutVariables(t, nil)
+		ctx := t.Context()
+		waitClosed(t, entered, "the first config load didn't call the admin service")
+
+		loaded, err := rt.InstanceLoaded(id)
+		require.NoError(t, err)
+		require.False(t, loaded)
+		requireBlocked(t, acquireRepo(rt, id))
+
+		olap := make(chan error, 1)
+		go func() {
+			_, release, err := rt.OLAP(ctx, id, "")
+			if err == nil {
+				release()
+			}
+			olap <- err
+		}()
+		close(release)
+		requireStartedWithVariables(t, rt, id)
+		require.NoError(t, waitResult(t, olap))
+	})
+
+	t.Run("project connector named like the admin connector", func(t *testing.T) {
+		// Resolving the project's connector fails until its variable is loaded, so the first load must not resolve it.
+		rt, id, entered, release := restartWithoutVariables(t, map[string]string{
+			"connectors/noop_admin.yaml": "type: connector\ndriver: noop_admin\nfoo: \"{{ .env.foo }}\"\n",
+		})
+		waitClosed(t, entered, "the first config load didn't call the admin service")
+		close(release)
+		requireStartedWithVariables(t, rt, id)
+	})
+
+	t.Run("deleted while waiting", func(t *testing.T) {
+		rt, id, entered, release := restartWithoutVariables(t, nil)
+		defer close(release)
+		waitClosed(t, entered, "the first config load didn't call the admin service")
+
+		acquired := acquireRepo(rt, id)
+		requireBlocked(t, acquired)
+		require.NoError(t, rt.DeleteInstance(t.Context(), id))
+		require.ErrorIs(t, waitResult(t, acquired), drivers.ErrNotFound)
+	})
+}
+
+// restartWithoutVariables creates an instance with testruntime.NewRestoredInstance.
+// The admin service's first GetConfig on the restarted runtime closes entered and waits until release is closed.
+func restartWithoutVariables(t *testing.T, files map[string]string) (rt *runtime.Runtime, id string, entered, release chan struct{}) {
+	admin := &holdingConfigAdmin{}
+	rt, id = testruntime.NewRestoredInstance(t, testruntime.InstanceOptions{AdminService: admin, Files: files}, func() {
+		admin.mu.Lock()
+		admin.config = drivers.Config{Variables: map[string]map[string]string{"": {"foo": "bar"}}}
+		admin.mu.Unlock()
+		entered, release = admin.hold()
+	})
+	return rt, id, entered, release
+}
+
+// acquireRepo acquires the instance's repo in the background.
+// Its file connector opens instantly, so a pending result shows that the acquisition waits.
+func acquireRepo(rt *runtime.Runtime, id string) chan error {
+	res := make(chan error, 1)
+	go func() {
+		_, release, err := rt.Repo(context.Background(), id)
+		if err == nil {
+			release()
+		}
+		res <- err
+	}()
+	return res
+}
+
+func requireBlocked(t *testing.T, res chan error) {
+	select {
+	case err := <-res:
+		t.Fatalf("returned while the instance waits for its variables: %v", err)
+	case <-time.After(200 * time.Millisecond):
+	}
+}
+
+func waitResult(t *testing.T, res chan error) error {
+	select {
+	case err := <-res:
+		return err
+	case <-time.After(30 * time.Second):
+		t.Fatal("didn't return")
+		return nil
+	}
+}
+
+// requireStartedWithVariables checks that the instance's controller starts and that the instance has the admin service's variables.
+func requireStartedWithVariables(t *testing.T, rt *runtime.Runtime, id string) {
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	_, err := rt.Controller(ctx, id)
+	require.NoError(t, err)
+	inst, err := rt.Instance(ctx, id)
+	require.NoError(t, err)
+	require.Equal(t, map[string]string{"foo": "bar"}, inst.Variables)
+}
+
+func waitClosed(t *testing.T, ch chan struct{}, msg string) {
+	select {
+	case <-ch:
+	case <-time.After(10 * time.Second):
+		t.Fatal(msg)
+	}
+}
+
 // newReloadingInstance creates an instance on a runtime that reloads instance configs from the admin service, like on Rill Cloud.
 func newReloadingInstance(t *testing.T) (*runtime.Runtime, string, *holdingConfigAdmin) {
 	admin := &holdingConfigAdmin{}
