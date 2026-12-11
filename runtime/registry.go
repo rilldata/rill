@@ -243,7 +243,6 @@ func (r *registryCache) init(ctx context.Context) error {
 		}
 		// Recoverable instances fetch their variables from the admin service before they start, even if older versions saved them.
 		if r.recoverable(inst) && len(inst.Variables) > 0 {
-			// Clear them from the store through the registry, which encrypts the row if the metastore has a keyring.
 			inst.Variables = nil
 			p := r.persisted(inst)
 			if err := r.store.EditInstance(ctx, p); err != nil {
