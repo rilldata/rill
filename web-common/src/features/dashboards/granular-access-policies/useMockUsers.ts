@@ -14,7 +14,7 @@ export interface MockUser {
 export function useMockUsers(client: RuntimeClient, queryKey?: QueryKey) {
   return createRuntimeServiceGetFile(
     client,
-    { path: `rill.yaml` },
+    { path: "/rill.yaml" },
     {
       query: {
         ...(queryKey ? { queryKey } : {}),

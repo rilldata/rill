@@ -7,6 +7,7 @@
   import {
     RuntimeClient,
     useRuntimeClient,
+    type JwtRefresher,
   } from "@rilldata/web-common/runtime-client/v2";
   import { getQueryServiceResolveCanvasQueryKey } from "@rilldata/web-common/runtime-client/v2/gen/query-service";
   import {
@@ -31,9 +32,11 @@
   let {
     deploymentId,
     editSessionJwt,
+    editSessionRefreshJwt,
   }: {
     deploymentId: string;
     editSessionJwt: string;
+    editSessionRefreshJwt: JwtRefresher | undefined;
   } = $props();
 
   const runtimeClient = useRuntimeClient();
@@ -48,6 +51,7 @@
   });
   $effect(() => {
     userRuntimeClient.updateJwt(editSessionJwt, "user");
+    userRuntimeClient.setJwtRefresher(editSessionRefreshJwt);
   });
   onDestroy(() => userRuntimeClient.dispose());
 
@@ -135,10 +139,10 @@
 
   // Check rill yaml for direct policy
   let rillYamlPolicyCheck = $derived(
-    useRillYamlPolicyCheck(userRuntimeClient, userFileQueryKey("rill.yaml")),
+    useRillYamlPolicyCheck(userRuntimeClient, userFileQueryKey("/rill.yaml")),
   );
   let mockUsersQuery = $derived(
-    useMockUsers(userRuntimeClient, userFileQueryKey("rill.yaml")),
+    useMockUsers(userRuntimeClient, userFileQueryKey("/rill.yaml")),
   );
 
   let hasSecurityPolicy = $derived(
@@ -148,8 +152,11 @@
       $rillYamlPolicyCheck.data ||
       referencedMetricsViewsHavePolicy,
   );
+  // Keeps the "Viewing as" chip while a mock user is selected,
+  // so removing the last policy does not take away the control that clears View As
   let showViewAs = $derived(
-    (onExplorePreview || onCanvasPreview) && hasSecurityPolicy,
+    (onExplorePreview || onCanvasPreview) &&
+      (hasSecurityPolicy || !!$selectedMockUserStore),
   );
 
   let devJWTUpdater = $derived(

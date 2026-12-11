@@ -111,7 +111,7 @@ export function useRillYamlPolicyCheck(
   return createRuntimeServiceGetFile(
     client,
     {
-      path: "rill.yaml",
+      path: "/rill.yaml",
     },
     {
       query: {
