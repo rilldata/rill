@@ -1648,6 +1648,69 @@ func TestControllerRestart(t *testing.T) {
 	}
 }
 
+func TestControllerSubscribeReentrantGet(t *testing.T) {
+	rt, id := testruntime.NewInstance(t)
+	ctx := t.Context()
+
+	ctrl, err := rt.Controller(ctx, id)
+	require.NoError(t, err)
+
+	inCallback := make(chan struct{})
+	proceed := make(chan struct{})
+	callbackDone := make(chan error, 1)
+	var once sync.Once
+
+	subCtx, cancelSub := context.WithCancel(ctx)
+	defer cancelSub()
+	go func() {
+		_ = ctrl.Subscribe(subCtx, func(e runtimev1.ResourceEvent, n *runtimev1.ResourceName, r *runtimev1.Resource) {
+			once.Do(func() {
+				close(inCallback)
+				<-proceed
+				_, err := ctrl.Get(ctx, runtime.GlobalProjectParserName, false)
+				callbackDone <- err
+			})
+		})
+	}()
+
+	// Emit events until the subscriber is registered and enters the callback.
+	require.Eventually(t, func() bool {
+		select {
+		case <-inCallback:
+			return true
+		default:
+			_ = ctrl.Reconcile(ctx, runtime.GlobalProjectParserName)
+			return false
+		}
+	}, 5*time.Second, 20*time.Millisecond)
+
+	// Start a concurrent write that takes c.mu.Lock; if Subscribe holds c.mu.RLock,
+	// the writer blocks behind it and the callback's ctrl.Get blocks behind the writer.
+	writeStarted := make(chan struct{})
+	writeDone := make(chan error, 1)
+	go func() {
+		close(writeStarted)
+		writeDone <- ctrl.Reconcile(ctx, runtime.GlobalProjectParserName)
+	}()
+	<-writeStarted
+	time.Sleep(50 * time.Millisecond)
+	close(proceed)
+
+	select {
+	case err := <-callbackDone:
+		require.NoError(t, err)
+	case <-time.After(3 * time.Second):
+		t.Fatal("deadlock: subscriber callback blocked on Controller.Get during concurrent write")
+	}
+
+	select {
+	case err := <-writeDone:
+		require.NoError(t, err)
+	case <-time.After(3 * time.Second):
+		t.Fatal("deadlock: concurrent write blocked while subscriber callback ran")
+	}
+}
+
 // hangingReconciler wraps a reconciler and makes reconciles for resources named "hang" block forever, ignoring cancellation.
 type hangingReconciler struct {
 	runtime.Reconciler

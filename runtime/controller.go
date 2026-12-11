@@ -129,6 +129,7 @@ type Controller struct {
 	// initialized indicates that the initial parse and reconcile has completed. See Initializing.
 	initialized atomic.Bool
 	// subscribers tracks subscribers to catalog events.
+	subscribersMu    sync.RWMutex
 	subscribers      map[int]SubscribeCallback
 	nextSubscriberID int
 	// idleWaits tracks goroutines waiting for the controller to become idle.
@@ -308,14 +309,14 @@ func (c *Controller) Run(ctx context.Context) error {
 			c.catalog.resetEvents()
 			c.mu.Unlock()
 
-			// Need a read lock to prevent c.subscribers from being modified while we're iterating over it.
-			c.mu.RLock()
+			// Hold subscribersMu rather than c.mu so callbacks can read from the controller without recursive RLock deadlocks.
+			c.subscribersMu.RLock()
 			for _, fn := range c.subscribers {
 				for _, e := range events {
 					fn(e.event, e.name, e.resource)
 				}
 			}
-			c.mu.RUnlock()
+			c.subscribersMu.RUnlock()
 		case <-ctx.Done(): // We've been asked to stop
 			stop = true
 		}
@@ -528,22 +529,22 @@ type SubscribeCallback func(e runtimev1.ResourceEvent, n *runtimev1.ResourceName
 
 // Subscribe registers a callback that will receive resource update events.
 // The same callback function will not be invoked concurrently.
-// The callback function is invoked under a lock and must not call the controller.
+// Callbacks run on the controller's event loop, so they should be fast and must not call Subscribe.
 func (c *Controller) Subscribe(ctx context.Context, fn SubscribeCallback) error {
 	if err := c.checkRunning(); err != nil {
 		return err
 	}
 
-	c.mu.Lock()
+	c.subscribersMu.Lock()
 	id := c.nextSubscriberID
 	c.nextSubscriberID++
 	c.subscribers[id] = fn
-	c.mu.Unlock()
+	c.subscribersMu.Unlock()
 
 	defer func() {
-		c.mu.Lock()
+		c.subscribersMu.Lock()
 		delete(c.subscribers, id)
-		c.mu.Unlock()
+		c.subscribersMu.Unlock()
 	}()
 
 	for {
