@@ -1,4 +1,3 @@
-import type { StateManagers } from "@rilldata/web-common/features/dashboards/state-managers/state-managers";
 import type { ExploreState } from "@rilldata/web-common/features/dashboards/stores/explore-state";
 import { getValidComparisonOption } from "@rilldata/web-common/features/dashboards/time-controls/time-range-store";
 import { getOrderedStartEnd } from "@rilldata/web-common/features/dashboards/time-series/utils";
@@ -31,15 +30,10 @@ import {
   type V1ExploreTimeRange,
   type V1Expression,
   type V1MetricsViewSpec,
-  type V1MetricsViewTimeRangeResponse,
   V1TimeGrain,
   type V1TimeRange,
   type V1TimeRangeSummary,
 } from "@rilldata/web-common/runtime-client";
-import type { QueryObserverResult } from "@tanstack/svelte-query";
-import type { Readable } from "svelte/store";
-import { derived } from "svelte/store";
-import { memoizeMetricsStore } from "../state-managers/memoize-metrics-store";
 import { parseRillTime } from "../url-state/time-ranges/parser";
 import type { RillTime } from "../url-state/time-ranges/RillTime";
 import { DateTime, Interval } from "luxon";
@@ -95,60 +89,6 @@ export type TimeControlState = {
   ready?: boolean;
 } & TimeRangeState &
   ComparisonTimeRangeState;
-export type TimeControlStore = Readable<TimeControlState>;
-
-/**
- * Returns a TimeControlState. Calls getTimeControlState internally.
- *
- * Consumers of this will have a QueryObserverResult for time range summary.
- * They will need `isFetching` to wait for this response.
- */
-export const timeControlStateSelector = ([
-  metricsView,
-  explore,
-  timeRangeResponse,
-  exploreState,
-]: [
-  V1MetricsViewSpec | undefined,
-  V1ExploreSpec | undefined,
-  QueryObserverResult<V1MetricsViewTimeRangeResponse, unknown>,
-  ExploreState,
-]): TimeControlState => {
-  const hasTimeSeries = Boolean(metricsView?.timeDimension);
-  if (
-    !metricsView ||
-    !explore ||
-    !exploreState ||
-    !timeRangeResponse ||
-    !timeRangeResponse.isSuccess ||
-    !hasTimeSeries
-  ) {
-    return {
-      isFetching: timeRangeResponse.isRefetching,
-      ready: !exploreState || !hasTimeSeries,
-    } as TimeControlState;
-  }
-
-  const state = getTimeControlState(
-    metricsView,
-    explore,
-    timeRangeResponse.data?.timeRangeSummary,
-    exploreState,
-  );
-
-  if (!state) {
-    return {
-      ready: false,
-      isFetching: false,
-    };
-  }
-
-  return {
-    ...state,
-    isFetching: false,
-    ready: true,
-  } as TimeControlState;
-};
 
 /**
  * Generates TimeControlState
@@ -227,26 +167,6 @@ export function getTimeControlState(
     ...comparisonTimeRangeState,
   } as TimeControlState;
 }
-
-export function createTimeControlStore(ctx: StateManagers) {
-  return derived(
-    [ctx.validSpecStore, ctx.timeRangeSummaryStore, ctx.dashboardStore],
-    ([validSpecResp, timeRangeSummaryResp, dashboardStore]) =>
-      timeControlStateSelector([
-        validSpecResp.data?.metricsView,
-        validSpecResp.data?.explore,
-        timeRangeSummaryResp,
-        dashboardStore,
-      ]),
-  );
-}
-
-/**
- * Memoized version of the store. Currently, memoized by metrics view name.
- */
-export const useTimeControlStore = memoizeMetricsStore<TimeControlStore>(
-  (ctx: StateManagers) => createTimeControlStore(ctx),
-);
 
 /**
  * Calculates time range and grain from all time range and selected time range name.
@@ -565,48 +485,4 @@ export function getComparisonTimeRange(
       };
     }
   }
-}
-
-/**
- * Fills in start and end dates based on selected time range and all time range.
- */
-export function selectedTimeRangeSelector([
-  exploreSpec,
-  timeRangeResponse,
-  explorer,
-  minTimeGrain,
-]: [
-  V1ExploreSpec | undefined,
-  QueryObserverResult<V1MetricsViewTimeRangeResponse, unknown>,
-  ExploreState,
-  V1TimeGrain | undefined,
-]) {
-  if (
-    !exploreSpec ||
-    !timeRangeResponse.data?.timeRangeSummary ||
-    !timeRangeResponse.data.timeRangeSummary.min ||
-    !timeRangeResponse.data.timeRangeSummary.max
-  ) {
-    return undefined;
-  }
-
-  const allTimeRange = {
-    name: TimeRangePreset.ALL_TIME,
-    start: new Date(timeRangeResponse.data.timeRangeSummary.min),
-    end: new Date(timeRangeResponse.data.timeRangeSummary.max),
-  };
-  const defaultTimeRange = isoDurationToFullTimeRange(
-    exploreSpec?.defaultPreset?.timeRange,
-    allTimeRange.start,
-    allTimeRange.end,
-    explorer.selectedTimezone,
-  );
-
-  return getTimeRange(
-    explorer.selectedTimeRange,
-    explorer.selectedTimezone,
-    allTimeRange,
-    defaultTimeRange,
-    minTimeGrain,
-  );
 }

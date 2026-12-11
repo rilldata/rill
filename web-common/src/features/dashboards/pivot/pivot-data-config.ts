@@ -43,11 +43,8 @@ export function getPivotConfig(
         !validSpec?.data?.metricsView ||
         !validSpec?.data?.explore ||
         !timeControls.ready ||
-        // Without a time dimension there is no range to wait for,
-        // and on an error there is none coming.
-        (timeControls.hasTimeSeries !== false &&
-          !timeControls.interval &&
-          !timeControls.error)
+        // On an error there is no range coming.
+        (!timeControls.rangeReady && !timeControls.error)
       ) {
         return {
           measureNames: [],

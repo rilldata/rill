@@ -659,6 +659,7 @@ describe("measures on rows", () => {
               readable({
                 ready: true,
                 hasTimeSeries: false,
+                rangeReady: true,
                 apiTimeRange: {},
               }),
           },

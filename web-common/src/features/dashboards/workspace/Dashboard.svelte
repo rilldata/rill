@@ -31,7 +31,6 @@
   import RowsViewerAccordion from "../rows-viewer/RowsViewerAccordion.svelte";
   import { getStateManagers } from "../state-managers/state-managers";
   import ThemeProvider from "../ThemeProvider.svelte";
-  import { useTimeControlStore } from "../time-controls/time-control-store";
   import TimeDimensionDisplay from "../time-dimension-details/TimeDimensionDisplay.svelte";
   import MetricsTimeSeriesCharts from "../time-series/MetricsTimeSeriesCharts.svelte";
   import {
@@ -58,15 +57,15 @@
       dimensions: { getDimensionByName },
       pivot: { showPivot },
     },
-    dashboardStore,
     expressionFilterManager,
+    timeFilterManager,
   } = StateManagers;
   const missingRequiredFilters =
     expressionFilterManager.missingRequiredFiltersStore;
 
   const { adminServer, cloudDataViewer, readOnly } = featureFlags;
 
-  const timeControlsStore = useTimeControlStore(StateManagers);
+  const timeControlsStore = timeFilterManager.getTimeControlStore();
 
   let exploreContainerWidth: number;
   let exploreContainerHeight: number;
@@ -74,7 +73,6 @@
 
   const client = useRuntimeClient();
 
-  $: ({ selectedTimeDimension } = $dashboardStore);
   const filterStore =
     expressionFilterManager.getExprStoreForMetricsView(metricsViewName);
   $: whereFilter = $filterStore?.expr;
@@ -115,28 +113,13 @@
 
   $: hidePivot = isEmbedded && exploreSpec?.embedsHidePivot;
 
-  $: ({
-    timeStart: start,
-    timeEnd: end,
-    showTimeComparison,
-    comparisonTimeStart,
-    comparisonTimeEnd,
-    ready: timeControlsReady = false,
-  } = $timeControlsStore);
+  $: timeRange = $timeControlsStore.apiTimeRange;
 
-  $: timeRange = {
-    start,
-    end,
-    timeDimension: selectedTimeDimension,
+  // Only set while the comparison is shown.
+  $: comparisonTimeRange = $timeControlsStore.apiComparisonTimeRange && {
+    ...$timeControlsStore.apiComparisonTimeRange,
+    timeDimension: $timeControlsStore.timeDimension,
   };
-
-  $: comparisonTimeRange = showTimeComparison
-    ? {
-        start: comparisonTimeStart,
-        end: comparisonTimeEnd,
-        timeDimension: selectedTimeDimension,
-      }
-    : undefined;
 
   $: visibleMeasureNames = $visibleMeasures.map(({ name }) => name ?? "");
 
@@ -281,7 +264,7 @@
                 {whereFilter}
                 {timeRange}
                 {comparisonTimeRange}
-                {timeControlsReady}
+                timeControlsReady={$timeControlsStore.rangeReady}
                 {visibleMeasureNames}
                 hideStartPivotButton={hidePivot}
               />
@@ -291,7 +274,7 @@
                 {whereFilter}
                 {timeRange}
                 {comparisonTimeRange}
-                {timeControlsReady}
+                timeControlsReady={$timeControlsStore.rangeReady}
               />
             {/if}
           </div>

@@ -8,15 +8,17 @@
   } from "@rilldata/web-common/features/dashboards/exact-measures/exact-measures";
   import { exploreExactSurface } from "@rilldata/web-common/features/dashboards/exact-measures/explore-surfaces";
   import { getStateManagers } from "@rilldata/web-common/features/dashboards/state-managers/state-managers";
-  import { useTimeControlStore } from "@rilldata/web-common/features/dashboards/time-controls/time-control-store";
   import MeasureBigNumber from "./MeasureBigNumber.svelte";
   import DashboardMetricsDraggableList from "@rilldata/web-common/components/menu/DashboardMetricsDraggableList.svelte";
   import type { V1Expression } from "@rilldata/web-common/runtime-client";
 
-  export let metricsViewName: string;
-  export let whereFilter: V1Expression | undefined;
+  interface Props {
+    metricsViewName: string;
+    whereFilter: V1Expression | undefined;
+  }
 
-  const ctx = getStateManagers();
+  let { metricsViewName, whereFilter }: Props = $props();
+
   const {
     dashboardStore,
     selectors: {
@@ -28,17 +30,22 @@
       measures: { setMeasureVisibility },
       exactMeasures: { toggleExactMeasure },
     },
-  } = ctx;
+    timeFilterManager,
+  } = getStateManagers();
 
-  const timeControlsStore = useTimeControlStore(ctx);
-
-  $: visibleMeasureNames = $visibleMeasures
-    .map(({ name }) => name)
-    .filter(isDefined);
+  const visibleMeasureNames = $derived(
+    $visibleMeasures.map(({ name }) => name).filter(isDefined),
+  );
   // The big numbers are one surface: a click applies to this row only.
-  $: exactContext = $exactMeasureContext(exploreExactSurface.measures);
-  $: exactRequestNames = requestExactNames(visibleMeasureNames, exactContext);
-  $: allMeasureNames = $allMeasures.map(({ name }) => name).filter(isDefined);
+  const exactContext = $derived(
+    $exactMeasureContext(exploreExactSurface.measures),
+  );
+  const exactRequestNames = $derived(
+    requestExactNames(visibleMeasureNames, exactContext),
+  );
+  const allMeasureNames = $derived(
+    $allMeasures.map(({ name }) => name).filter(isDefined),
+  );
   function isDefined(value: string | undefined): value is string {
     return value !== undefined;
   }
@@ -49,9 +56,6 @@
     );
     if (def) ephemeralMeasureDialog.set({ def });
   }
-
-  // Query-context props for MeasureBigNumber
-  $: chartReady = !!$timeControlsStore.ready;
 </script>
 
 <div class="overflow-y-scroll">
@@ -89,7 +93,7 @@
           withTimeseries={false}
           {metricsViewName}
           where={whereFilter}
-          ready={chartReady}
+          ready={timeFilterManager.rangeReady}
         />
       </div>
     {/each}
