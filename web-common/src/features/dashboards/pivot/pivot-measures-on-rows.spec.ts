@@ -667,6 +667,10 @@ describe("measures on rows", () => {
         } as unknown as StateManagers),
       );
       expect(exploreConfig.measuresOnRows).toBe(true);
+      // Without a `td` param the metrics view's time dimension is used
+      expect(exploreConfig.time.timeDimension).toBe(
+        AD_BIDS_METRICS_3_MEASURES_DIMENSIONS.timeDimension,
+      );
       expect(exploreConfig.rowDimensionNames).toEqual([
         AD_BIDS_PUBLISHER_DIMENSION,
       ]);

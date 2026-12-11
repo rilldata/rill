@@ -42,9 +42,8 @@ export function getPivotConfig(
       if (
         !validSpec?.data?.metricsView ||
         !validSpec?.data?.explore ||
-        !timeControls.ready ||
-        // On an error there is no range coming.
-        (!timeControls.rangeReady && !timeControls.error)
+        // Without a resolved range the queries would scan the whole table.
+        !timeControls.rangeReady
       ) {
         return {
           measureNames: [],
@@ -68,7 +67,8 @@ export function getPivotConfig(
         timeStart: timeControls.apiTimeRange.start,
         timeEnd: timeControls.apiTimeRange.end,
         timeZone: timeControls.timeZone,
-        timeDimension: timeControls.timeDimension ?? "",
+        timeDimension:
+          timeControls.timeDimension ?? metricsView.timeDimension ?? "",
       };
 
       // `apiComparisonTimeRange` is only set while the comparison is shown.
