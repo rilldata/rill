@@ -116,6 +116,12 @@ func TestUngroundedNumbers(t *testing.T) {
 			messages: []*aiv1.CompletionMessage{timeSeries},
 		},
 		{
+			name:       "links in tool results are not sources",
+			response:   "Revenue rose +5% day over day (+7% on web, -9% in retail), about $8 per order.",
+			messages:   []*aiv1.CompletionMessage{toolResultMessage(`{"data":[[3184527906]],"open_url":"https://ui.rilldata.com/acme/sales/-/ai/0b6f3c52-1d2e-4f8a-9c7b-5e4d3a2b1c0f/message/7a8b9c0d-1e2f-4a5b-8c6d-9e0f1a2b3c4d/-/open"}`)},
+			ungrounded: []string{"+5%", "+7%", "-9%", "$8"},
+		},
+		{
 			name:     "numbers from the user",
 			response: "I got +35,559,455 by subtracting 3,152,968,451 from 3,184,527,906.",
 			messages: []*aiv1.CompletionMessage{timeSeries, textMessage(RoleUser, "How did you get +35,559,455?")},
