@@ -117,7 +117,7 @@ func NewGeneric(ctx context.Context, opts *GenericOptions) (res DB, dbErr error)
 	localFileName := filepath.Join(opts.LocalDataDir, "main"+uuid.NewString()[:8]+".db")
 	// The init queries run for every new connection the pool opens, for as long as the returned DB is in use.
 	// So they must not observe cancellation of the caller's ctx, which may be cancelled while the DB is still open.
-	connInit := newConnInitializer(context.WithoutCancel(ctx), opts.ConnInitQueries, opts.RestrictedAccess)
+	connInit := newConnInitializer(context.WithoutCancel(ctx), opts.ConnInitQueries, opts.RestrictedAccess, "")
 	settings := opts.Settings
 	if opts.RestrictedAccess != nil {
 		settings = opts.RestrictedAccess.dsnSettings(settings)

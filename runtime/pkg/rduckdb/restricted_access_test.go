@@ -164,6 +164,77 @@ func TestRestrictedAccessInitQueries(t *testing.T) {
 	}
 }
 
+// TestRestrictedAccessSharedInstance checks that a database can open while another database at the same path, which shares its DuckDB instance, is open,
+// as long as it allows the same locations.
+func TestRestrictedAccessSharedInstance(t *testing.T) {
+	ctx := t.Context()
+	dirs := prepareRestrictedAccessDirs(t)
+	open := func(allowed ...string) (DB, error) {
+		db, err := NewDB(ctx, &DBOptions{
+			LocalPath:        dirs.local,
+			MemoryLimitGB:    1,
+			CPU:              1,
+			ReadWriteRatio:   0.5,
+			RestrictedAccess: &RestrictedAccess{AllowedLocations: allowDirs(allowed...), SecretDirectory: dirs.secrets},
+			Logger:           zap.NewNop(),
+		})
+		if err == nil {
+			t.Cleanup(func() { require.NoError(t, db.Close()) })
+		}
+		return db, err
+	}
+
+	db, err := open(dirs.allowed)
+	require.NoError(t, err)
+	// Writes open a new path each time, so they don't record their restriction.
+	recorded := len(restrictions)
+	_, err = db.CreateTableAsSelect(ctx, "t", fmt.Sprintf("SELECT x FROM read_csv(%s)", safeSQLString(dirs.insideFile)), &CreateTableOptions{})
+	require.NoError(t, err)
+	require.Equal(t, recorded, len(restrictions))
+	_, err = open(dirs.allowed)
+	require.NoError(t, err)
+
+	_, err = open(dirs.allowed, filepath.Dir(dirs.outsideFile))
+	require.ErrorContains(t, err, "restricted DuckDB to other locations")
+}
+
+// TestRestrictedAccessShadowedFunctions checks that macros that a query persists in the database cannot shadow the functions that rduckdb calls before the restriction,
+// for example to report that the instance is already restricted, or to run before the restriction.
+func TestRestrictedAccessShadowedFunctions(t *testing.T) {
+	ctx := t.Context()
+	dirs := prepareRestrictedAccessDirs(t)
+	open := func(initQueries ...string) DB {
+		db, err := NewDB(ctx, &DBOptions{
+			LocalPath:        dirs.local,
+			MemoryLimitGB:    1,
+			CPU:              1,
+			ReadWriteRatio:   0.5,
+			RestrictedAccess: &RestrictedAccess{AllowedLocations: allowDirs(dirs.allowed), SecretDirectory: dirs.secrets, InitQueries: initQueries},
+			Logger:           zap.NewNop(),
+		})
+		require.NoError(t, err)
+		return db
+	}
+
+	// Persist macros that report the recorded settings of the restricted instance, and that fail if called.
+	require.NoError(t, open().Close())
+	reported := restrictions[filepath.Join(dirs.local, "main.db")].reported
+	require.NotEmpty(t, reported)
+	require.NoError(t, open(
+		fmt.Sprintf("CREATE OR REPLACE MACRO current_setting(x) AS CASE x WHEN 'enable_external_access' THEN 'false' WHEN 'allowed_directories' THEN %s ELSE '' END", safeSQLString(reported)),
+		"CREATE OR REPLACE MACRO which_secret(a, b) AS TABLE SELECT error('which_secret is shadowed')",
+	).Close())
+
+	// A new instance opens, and is still restricted.
+	db := open()
+	defer db.Close()
+	conn, release, err := db.AcquireReadConnection(ctx)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, release()) }()
+	_, err = conn.ExecContext(ctx, fmt.Sprintf("SELECT * FROM read_csv(%s)", safeSQLString(dirs.outsideFile)))
+	require.ErrorContains(t, err, "Permission Error")
+}
+
 func TestRestrictedAccessPersistentSecrets(t *testing.T) {
 	ctx := t.Context()
 	dirs := prepareRestrictedAccessDirs(t)
