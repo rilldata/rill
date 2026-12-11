@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 	"maps"
 	"os"
@@ -565,6 +566,86 @@ func TestRuntime_AdminAccessTokenNotPersisted(t *testing.T) {
 	saved, err = reg.FindInstance(ctx, inst.ID)
 	require.NoError(t, err)
 	require.Equal(t, "restarted", accessToken(saved))
+}
+
+func TestRuntime_VariablesNotPersisted(t *testing.T) {
+	keyring := `[{"key_id":"k1","key":"` + base64.StdEncoding.EncodeToString(make([]byte, 32)) + `"}]`
+	for name, keyring := range map[string]string{"plaintext": "", "keyring": keyring} {
+		t.Run(name, func(t *testing.T) {
+			ctx := t.Context()
+			metastoreDSN := filepath.Join(t.TempDir(), "meta.db")
+			st := storage.MustNew(t.TempDir(), nil)
+			newRuntime := func(enableConfigReloader bool) *Runtime {
+				opts := &Options{
+					ConnectionCacheSize:          100,
+					MetastoreConnector:           "metastore",
+					QueryCacheSizeBytes:          int64(datasize.MB) * 100,
+					SecurityEngineCacheSize:      100,
+					AllowHostAccess:              true,
+					SystemConnectors:             []*runtimev1.Connector{{Type: "sqlite", Name: "metastore", Config: must(structpb.NewStruct(map[string]any{"dsn": metastoreDSN, "encryption_keyring": keyring}))}},
+					ControllerLogBufferCapacity:  10000,
+					ControllerLogBufferSizeBytes: int64(datasize.MB * 16),
+					EnableConfigReloader:         enableConfigReloader,
+					PersistAdminAccessToken:      true,
+				}
+				rt, err := New(ctx, opts, zap.NewNop(), st, activity.NewNoopClient(), email.New(email.NewNoopSender()))
+				require.NoError(t, err)
+				return rt
+			}
+			newInstance := func(adminConnector string) *drivers.Instance {
+				return &drivers.Instance{
+					Environment:    "test",
+					OLAPConnector:  "duckdb",
+					RepoConnector:  "repo",
+					AdminConnector: adminConnector,
+					Variables:      map[string]string{"foo": "bar"},
+					Connectors: []*runtimev1.Connector{
+						{Type: "file", Name: "repo", Config: must(structpb.NewStruct(map[string]any{"dsn": t.TempDir()}))},
+						{Type: "duckdb", Name: "duckdb", Config: must(structpb.NewStruct(map[string]any{}))},
+						{Type: "admin", Name: "admin", Config: must(structpb.NewStruct(map[string]any{"admin_url": "http://localhost:1", "access_token": "token"}))},
+					},
+				}
+			}
+			saved := func(rt *Runtime, id string) *drivers.Instance {
+				reg, ok := rt.metastore.AsRegistry()
+				require.True(t, ok)
+				inst, err := reg.FindInstance(ctx, id)
+				require.NoError(t, err)
+				return inst
+			}
+
+			// An older runtime saves the variables of every instance.
+			rt := newRuntime(false)
+			recoverable, other := newInstance("admin"), newInstance("")
+			require.NoError(t, rt.CreateInstance(ctx, recoverable))
+			require.NoError(t, rt.CreateInstance(ctx, other))
+			require.Equal(t, recoverable.Variables, saved(rt, recoverable.ID).Variables)
+			require.NoError(t, rt.Close())
+
+			// On restart, the recoverable instance's variables are cleared from the store and the cache,
+			// so it waits for them from the admin service.
+			rt = newRuntime(true)
+			t.Cleanup(func() { rt.Close() })
+			require.Empty(t, saved(rt, recoverable.ID).Variables)
+			require.Equal(t, other.Variables, saved(rt, other.ID).Variables)
+			loaded, err := rt.InstanceLoaded(recoverable.ID)
+			require.NoError(t, err)
+			require.False(t, loaded)
+			cached, err := rt.Instance(ctx, recoverable.ID)
+			require.NoError(t, err)
+			require.Empty(t, cached.Variables)
+
+			// Variables set later are kept in memory only.
+			require.NoError(t, rt.UpdateInstance(ctx, recoverable.ID, func(inst *drivers.Instance) { inst.Variables = recoverable.Variables }, false))
+			require.Empty(t, saved(rt, recoverable.ID).Variables)
+			cached, err = rt.Instance(ctx, recoverable.ID)
+			require.NoError(t, err)
+			require.Equal(t, recoverable.Variables, cached.Variables)
+			created := newInstance("admin")
+			require.NoError(t, rt.CreateInstance(ctx, created))
+			require.Empty(t, saved(rt, created.ID).Variables)
+		})
+	}
 }
 
 // New returns a runtime configured for use in tests.

@@ -241,8 +241,15 @@ func (r *registryCache) init(ctx context.Context) error {
 			}
 		}
 		// Recoverable instances fetch their variables from the admin service before they start, even if older versions saved them.
-		if r.recoverable(inst) {
+		if r.recoverable(inst) && len(inst.Variables) > 0 {
+			// Clear them from the store through the registry, which encrypts the row if the metastore has a keyring.
 			inst.Variables = nil
+			p := r.persisted(inst)
+			if err := r.store.EditInstance(ctx, p); err != nil {
+				r.logger.Error("failed to clear the variables of a restored instance from the metastore", zap.String("instance_id", inst.ID), zap.Error(err))
+			} else {
+				inst.UpdatedOn = p.UpdatedOn
+			}
 		}
 		if err := r.add(inst, !r.recoverable(inst)); err != nil {
 			return err
@@ -493,12 +500,21 @@ func (r *registryCache) update(ctx context.Context, instanceID string, fn func(i
 // persisted returns the instance as it should be saved in the store.
 // Hosted runtimes don't save the admin connector's access token since the metastore is backed up to object storage;
 // they get it from Options.AdminAccessToken when they restart.
+// Recoverable instances don't save their variables; they fetch them from the admin service when they restart.
 func (r *registryCache) persisted(inst *drivers.Instance) *drivers.Instance {
-	if !r.rt.opts.EnableConfigReloader || r.rt.opts.PersistAdminAccessToken {
+	stripVariables := r.recoverable(inst) && len(inst.Variables) > 0
+	stripToken := r.rt.opts.EnableConfigReloader && !r.rt.opts.PersistAdminAccessToken
+	if !stripVariables && !stripToken {
 		return inst
 	}
 
 	res := *inst
+	if stripVariables {
+		res.Variables = nil
+	}
+	if !stripToken {
+		return &res
+	}
 	res.Connectors = make([]*runtimev1.Connector, len(inst.Connectors))
 	for i, c := range inst.Connectors {
 		if c.Name == inst.AdminConnector && c.Config != nil {
