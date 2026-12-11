@@ -986,7 +986,7 @@ func (d *db) openDBAndAttach(ctx context.Context, uri, ignoreTable string, unres
 	// this is required since spaces and other special characters are valid in db file path but invalid and hence encoded in URL
 	// The init queries run for every new connection the pool opens, for as long as the returned DB is in use.
 	// So they must not use the caller's ctx, which may be cancelled while the DB is still open.
-	connInit := newConnInitializer(d.ctx, d.opts.ConnInitQueries, d.opts.RestrictedAccess)
+	connInit := newConnInitializer(d.ctx, d.opts.ConnInitQueries, d.opts.RestrictedAccess, read)
 	connector, err := duckdb.NewConnector(generateDSN(dsn.Path, query.Encode()), connInit.init)
 	if err != nil {
 		return nil, err

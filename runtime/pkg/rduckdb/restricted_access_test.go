@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -186,13 +187,61 @@ func TestRestrictedAccessSharedInstance(t *testing.T) {
 
 	db, err := open(dirs.allowed)
 	require.NoError(t, err)
+	// Writes open a new path each time, so they don't record their restriction.
+	recorded := len(restrictions)
 	_, err = db.CreateTableAsSelect(ctx, "t", fmt.Sprintf("SELECT x FROM read_csv(%s)", safeSQLString(dirs.insideFile)), &CreateTableOptions{})
 	require.NoError(t, err)
+	require.Equal(t, recorded, len(restrictions))
 	_, err = open(dirs.allowed)
 	require.NoError(t, err)
 
 	_, err = open(dirs.allowed, filepath.Dir(dirs.outsideFile))
 	require.ErrorContains(t, err, "restricted DuckDB to other locations")
+}
+
+// TestRestrictedAccessShadowedSettings checks that a macro that a query persists in the database cannot make a later open skip the restriction,
+// by reporting that the instance is already restricted.
+func TestRestrictedAccessShadowedSettings(t *testing.T) {
+	ctx := t.Context()
+	dirs := prepareRestrictedAccessDirs(t)
+	open := func(initQueries ...string) DB {
+		db, err := NewDB(ctx, &DBOptions{
+			LocalPath:        dirs.local,
+			MemoryLimitGB:    1,
+			CPU:              1,
+			ReadWriteRatio:   0.5,
+			RestrictedAccess: &RestrictedAccess{AllowedLocations: allowDirs(dirs.allowed), SecretDirectory: dirs.secrets, InitQueries: initQueries},
+			Logger:           zap.NewNop(),
+		})
+		require.NoError(t, err)
+		return db
+	}
+
+	// Persist a macro that reports the recorded settings of the restricted instance.
+	// The database has a table, since rduckdb otherwise recreates main.db on open.
+	recorded := maps.Clone(restrictions)
+	db := open()
+	_, err := db.CreateTableAsSelect(ctx, "t", "SELECT 1 AS x", &CreateTableOptions{})
+	require.NoError(t, err)
+	require.NoError(t, db.Close())
+	var locations string
+	for k := range restrictions {
+		if _, ok := recorded[k]; !ok {
+			locations = k
+		}
+	}
+	require.NotEmpty(t, locations)
+	macro := fmt.Sprintf("CREATE OR REPLACE MACRO current_setting(x) AS CASE x WHEN 'enable_external_access' THEN 'false' WHEN 'allowed_directories' THEN %s ELSE '' END", safeSQLString(locations))
+	require.NoError(t, open(macro).Close())
+
+	// A new instance is still restricted.
+	db = open()
+	defer db.Close()
+	conn, release, err := db.AcquireReadConnection(ctx)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, release()) }()
+	_, err = conn.ExecContext(ctx, fmt.Sprintf("SELECT * FROM read_csv(%s)", safeSQLString(dirs.outsideFile)))
+	require.ErrorContains(t, err, "Permission Error")
 }
 
 func TestRestrictedAccessPersistentSecrets(t *testing.T) {
