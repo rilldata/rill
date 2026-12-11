@@ -135,7 +135,7 @@ it("lists mock users from rill.yaml while viewing as a mock user who cannot read
     editSessionRefreshJwt: undefined,
   });
 
-  const trigger = screen.getByText("mock@example.com").closest("button");
+  const trigger = screen.getByText("mock@example.com");
   await fireEvent.pointerDown(trigger, { button: 0, pointerType: "mouse" });
   await fireEvent.click(trigger);
   await fireEvent.click(await screen.findByText("other@example.com"));
