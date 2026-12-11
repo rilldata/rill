@@ -179,6 +179,21 @@ func TestTruncateTimeMultiples(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, parseTestTime(t, "2024-11-03T04:00:00Z"), TruncateTime(parseTestTime(t, "2024-11-03T10:30:00Z"), TimeGrain6Hour, newYork, 1, 1))
 	require.Equal(t, parseTestTime(t, "2024-11-03T11:00:00Z"), TruncateTime(parseTestTime(t, "2024-11-03T11:30:00Z"), TimeGrain6Hour, newYork, 1, 1))
+
+	// The fall-back change repeats 01:00-02:00 in New York, 02:00-03:00 in Berlin and 01:30-02:00 in Lord Howe:
+	// minute multiples floor within the occurrence that contains the time, like DuckDB's time_bucket.
+	require.Equal(t, parseTestTime(t, "2024-11-03T05:30:00Z"), TruncateTime(parseTestTime(t, "2024-11-03T05:35:00Z"), TimeGrain15Minute, newYork, 1, 1))
+	require.Equal(t, parseTestTime(t, "2024-11-03T06:30:00Z"), TruncateTime(parseTestTime(t, "2024-11-03T06:35:00Z"), TimeGrain15Minute, newYork, 1, 1))
+	require.Equal(t, parseTestTime(t, "2024-11-03T06:00:00Z"), TruncateTime(parseTestTime(t, "2024-11-03T06:05:00Z"), TimeGrain10Minute, newYork, 1, 1))
+	berlin, err := time.LoadLocation("Europe/Berlin")
+	require.NoError(t, err)
+	require.Equal(t, parseTestTime(t, "2024-10-27T00:30:00Z"), TruncateTime(parseTestTime(t, "2024-10-27T00:35:00Z"), TimeGrain15Minute, berlin, 1, 1))
+	require.Equal(t, parseTestTime(t, "2024-10-27T01:30:00Z"), TruncateTime(parseTestTime(t, "2024-10-27T01:35:00Z"), TimeGrain15Minute, berlin, 1, 1))
+	lordHowe, err := time.LoadLocation("Australia/Lord_Howe")
+	require.NoError(t, err)
+	require.Equal(t, parseTestTime(t, "2024-04-06T14:45:00Z"), TruncateTime(parseTestTime(t, "2024-04-06T14:50:00Z"), TimeGrain15Minute, lordHowe, 1, 1))
+	require.Equal(t, parseTestTime(t, "2024-04-06T15:15:00Z"), TruncateTime(parseTestTime(t, "2024-04-06T15:20:00Z"), TimeGrain15Minute, lordHowe, 1, 1))
+	require.Equal(t, parseTestTime(t, "2024-04-06T15:00:00Z"), TruncateTime(parseTestTime(t, "2024-04-06T15:20:00Z"), TimeGrain30Minute, lordHowe, 1, 1))
 }
 
 func TestOffsetTimeMultiples(t *testing.T) {
