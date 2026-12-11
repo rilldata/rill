@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 	"time"
 
@@ -263,9 +264,15 @@ func (r *sqlResolver) generalExport(ctx context.Context, w io.Writer, filename s
 	return nil
 }
 
+// uncheckedArgsAnnotation is an admin-managed project annotation that turns off the checks of the request args that the project's SQL templates print as is
+// (see runtime/parser/template_sql_args.go), which lets the callers of its APIs inject SQL.
+// It is for projects that need time to move their templates to the as_sql_* functions. Set it with "rill sudo annotations set".
+const uncheckedArgsAnnotation = "unsafe_unchecked_template_args"
+
 // resolveTemplate resolves the templating in a SQL string.
-// The dialect is that of the SQL, which the template's as_sql_* functions escape values for,
-// such as the request's args: they are rendered into the SQL text, so they must be escaped to stay values.
+// The dialect is that of the SQL, which the template's as_sql_* functions escape values for, such as the request's args:
+// they are rendered into the SQL text, so they must be escaped to stay values.
+// The args that the template prints as is must be numbers, unless the project has uncheckedArgsAnnotation.
 // Project variables are only available to templates declared in the project, see ResolverOptions.TemplateVariables.
 // The evaluation stops when ctx is done, and spends from the template budget that ctx carries, if any (see parser.WithTemplateBudget).
 func resolveTemplate(ctx context.Context, sqlTemplate string, dialect drivers.Dialect, inst *drivers.Instance, opts *runtime.ResolverOptions) (string, []*runtimev1.ResourceName, error) {
@@ -274,13 +281,22 @@ func resolveTemplate(ctx context.Context, sqlTemplate string, dialect drivers.Di
 		return "", nil, err
 	}
 
+	// The args are always set, so that the template can access .args when there are none.
+	args := opts.Args
+	if args == nil {
+		args = map[string]any{}
+	}
+
+	uncheckedArgs, _ := strconv.ParseBool(inst.Annotations[uncheckedArgsAnnotation])
+
 	var refs []*runtimev1.ResourceName
 	sql, err := parser.ResolveTemplateContext(ctx, sqlTemplate, parser.TemplateData{
-		Environment: inst.Environment,
-		User:        opts.Claims.UserAttributes,
-		Variables:   variables,
+		Environment:   inst.Environment,
+		User:          opts.Claims.UserAttributes,
+		Args:          args,
+		UncheckedArgs: uncheckedArgs,
+		Variables:     variables,
 		ExtraProps: map[string]any{
-			"args":   opts.Args,
 			"export": opts.ForExport,
 		},
 		Dialect: dialect,

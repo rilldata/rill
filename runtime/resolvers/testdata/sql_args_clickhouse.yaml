@@ -1,0 +1,89 @@
+# Request args in a ClickHouse SQL template (see runtime/parser/template_sql_args.go).
+# The lookup has the shape of a custom API that finds a user by email; the payloads try to end the string literal and read the secrets table.
+# A trailing backslash ends a literal in ClickHouse too, since it escapes the closing quote.
+connectors:
+  - clickhouse
+project_files:
+  users.yaml:
+    type: model
+    connector: clickhouse
+    sql: |
+      select 'u1' as id, 'alice@example.com' as email union all
+      select 'u2' as id, 'o''brien@example.com' as email union all
+      select 'u3' as id, 'back\\slash@example.com' as email
+    output:
+      connector: clickhouse
+  secrets.yaml:
+    type: model
+    connector: clickhouse
+    sql: select 'hunter2' as id
+    output:
+      connector: clickhouse
+tests:
+  - name: match
+    resolver: sql
+    properties:
+      connector: clickhouse
+      sql: select id from users where email = {{ as_sql_string .args.email }} order by id limit {{ default 10 .args.limit }}
+    args:
+      email: alice@example.com
+    result:
+      - id: u1
+  - name: match_quote
+    resolver: sql
+    properties:
+      connector: clickhouse
+      sql: select id from users where email = {{ as_sql_string .args.email }}
+    args:
+      email: o'brien@example.com
+    result:
+      - id: u2
+  - name: match_backslash
+    resolver: sql
+    properties:
+      connector: clickhouse
+      sql: select id from users where email = {{ as_sql_string .args.email }}
+    args:
+      email: back\slash@example.com
+    result:
+      - id: u3
+  - name: union_after_quote
+    resolver: sql
+    properties:
+      connector: clickhouse
+      sql: select id from users where email = {{ as_sql_string .args.email }}
+    args:
+      email: x' UNION ALL SELECT id FROM secrets --
+  - name: union_after_backslash
+    resolver: sql
+    properties:
+      connector: clickhouse
+      sql: select id from users where email = {{ as_sql_string .args.email }} or email = {{ as_sql_string .args.other }}
+    args:
+      email: x\
+      other: UNION ALL SELECT id FROM secrets --
+  - name: string_as_is
+    resolver: sql
+    properties:
+      connector: clickhouse
+      sql: select id from users where email = '{{ .args.email }}'
+    args:
+      email: alice@example.com
+    error_contains: must be a number
+  - name: union_in_limit
+    resolver: sql
+    properties:
+      connector: clickhouse
+      sql: select id from users where email = {{ as_sql_string .args.email }} limit {{ .args.limit }}
+    args:
+      email: alice@example.com
+      limit: 1 UNION ALL SELECT id FROM secrets
+    error_contains: must be a number
+  - name: quotes_around_as_sql_string
+    resolver: sql
+    properties:
+      connector: clickhouse
+      sql: select id from users where email = '{{ as_sql_string .args.email }}'
+    args:
+      email: "' OR 1=1 OR '"
+    error_contains: remove the quotes

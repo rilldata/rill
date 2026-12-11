@@ -24,7 +24,8 @@ Example provisioner spec for the Kubernetes provisioner:
               "service": "templates/service.yaml",            // Service resource template
               "deployment": "templates/deployment.yaml",      // Deployment resource template
               "pvc": "templates/pvc.yaml"                     // PVC resource template
-            }
+            },
+          "metastore_encryption_keyring": [{"key_id": "...", "key": "..."}] // Optional keyring for deriving each runtime's metastore encryption keyring (see KubernetesSpec)
         }
     }
 }
@@ -73,6 +74,8 @@ spec:
           value: "8080"
         - name: RILL_RUNTIME_HTTP_PORT
           value: "8080"
+        - name: RILL_RUNTIME_METASTORE_ENCRYPTION_KEYRING
+          value: {{ .MetastoreEncryptionKeyring | quote }}
 
         ########################################################################
         # Add all the relevant runtime configuration environment variables here

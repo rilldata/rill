@@ -3,6 +3,7 @@ package parser
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"reflect"
 	"slices"
@@ -40,6 +41,7 @@ import (
 //     env `name`: access a project "environment" variable (parse and resolve time)
 //     .env.name: access a project "environment" variable (resolve time)
 //     .user.attribute: access an attribute from auth claims (resolve time)
+//     .args.name: access an argument of the request, such as a custom API's, which SQL can only print as is if it is a number (resolve time, see template_sql_args.go)
 //     .meta: access the current resource's metadata (resolve time)
 //     .spec: access the current resource's spec (resolve time)
 //     .state: access the current resource's state (resolve time)
@@ -55,9 +57,15 @@ import (
 type TemplateData struct {
 	Environment string
 	User        map[string]any
-	Variables   map[string]string
-	State       map[string]any
-	ExtraProps  map[string]any
+	// Args are the arguments of a request, such as a call to a custom API, which the template accesses as .args.
+	// They come from the request's caller, so when Dialect is set, the values that the template prints from them are checked (see template_sql_args.go).
+	Args map[string]any
+	// UncheckedArgs turns off the checks of the values that the template prints from the args, which lets the caller inject SQL.
+	// It is only for projects that an admin allows it for while they move their templates to the as_sql_* functions.
+	UncheckedArgs bool
+	Variables     map[string]string
+	State         map[string]any
+	ExtraProps    map[string]any
 	// ExtraFuncs are functions to add to the template, such as functions that run queries.
 	// The time that the template waits for them doesn't count toward its time limit (see template_limits.go): the context bounds their queries.
 	// A function that resolves another template, as the text resolver's metrics_sql does through the metrics_sql resolver,
@@ -439,6 +447,17 @@ func ResolveTemplateContext(ctx context.Context, tmpl string, data TemplateData,
 		return "", err
 	}
 
+	// Check the values that the template prints from the args.
+	// This must happen before the template is limited, which rewrites the actions that print values.
+	budget := templateBudgetFromContext(ctx)
+	var args *sqlArgs
+	if data.Args != nil && data.Dialect != nil && !data.UncheckedArgs {
+		args, err = newSQLArgs(t, budget)
+		if err != nil {
+			return "", err
+		}
+	}
+
 	// Split variables that contain dots into nested maps.
 	var vars map[string]any
 	if len(data.Variables) > 0 {
@@ -488,8 +507,9 @@ func ResolveTemplateContext(ctx context.Context, tmpl string, data TemplateData,
 			"state": data.Self.State,
 		}
 	}
-	// The user attributes are copied because Sprig functions such as set, unset and merge modify maps in place,
-	// and the caller's attributes are usually the security claims that later security checks evaluate.
+	// The user attributes and args are copied because Sprig functions such as set, unset and merge modify maps in place.
+	// The caller's attributes are usually the security claims that later security checks evaluate,
+	// and a resolver may read its args again after the template, such as the metrics_sql resolver's priority.
 	dataMap := map[string]interface{}{
 		"environment": data.Environment,
 		"user":        copyTemplateValue(data.User),
@@ -498,6 +518,9 @@ func ResolveTemplateContext(ctx context.Context, tmpl string, data TemplateData,
 		"state":       data.State,
 		"self":        self,
 	}
+	if data.Args != nil {
+		dataMap["args"] = copyTemplateValue(data.Args)
+	}
 
 	// Add extra props
 	for k, v := range data.ExtraProps {
@@ -505,15 +528,21 @@ func ResolveTemplateContext(ctx context.Context, tmpl string, data TemplateData,
 	}
 
 	// Resolve template
-	limits, err := limitTemplate(t, funcMap, data.ExtraFuncs, templateBudgetFromContext(ctx))
+	limits, err := limitTemplate(t, funcMap, data.ExtraFuncs, budget)
 	if err != nil {
 		return "", err
 	}
 	res := new(bytes.Buffer)
+	if args != nil {
+		args.limits, args.out = limits, res
+	}
 	if err := limits.execute(ctx, t, res, dataMap); err != nil {
+		var argErr *sqlArgError
+		if errors.As(err, &argErr) {
+			return "", argErr
+		}
 		return "", err
 	}
-
 	return res.String(), nil
 }
 

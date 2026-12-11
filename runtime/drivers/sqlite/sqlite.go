@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"context"
+	"crypto/cipher"
 	"fmt"
 	"maps"
 	"strings"
@@ -36,6 +37,11 @@ type configProperties struct {
 	// It additionally requires ID to be set and a bucket to be configured on the storage client.
 	// See connection.startBackups() and restoreBackupIfEmpty() for details.
 	BackupsEnable bool `mapstructure:"backups_enable"`
+	// EncryptionKeyring is a JSON keyring for encrypting the columns of the database that hold secrets (see encryptionKey for the format).
+	// The first key encrypts, and Migrate re-encrypts the database with it if it was encrypted with another key of the keyring.
+	// Once a database has been encrypted, it can only be opened with a keyring that has its key, and with the same ID.
+	// Backups only include the SQLite snapshot if it is set. See encryptedColumns for details.
+	EncryptionKeyring string `mapstructure:"encryption_keyring"`
 }
 
 func (d driver) Open(ctx context.Context, _, _ string, config map[string]any, st *storage.Client, ac *activity.Client, logger *zap.Logger) (drivers.Handle, error) {
@@ -58,11 +64,22 @@ func (d driver) Open(ctx context.Context, _, _ string, config map[string]any, st
 		}
 	}
 
+	// Setup encryption of the columns that hold secrets.
+	// secure_delete zeroes the old values when they're overwritten, which matters when Migrate encrypts the plaintext values.
+	var keyring []metastoreKey
+	if conf.EncryptionKeyring != "" {
+		keyring, err = parseKeyring(conf.EncryptionKeyring, conf.ID)
+		if err != nil {
+			return nil, fmt.Errorf("sqlite: %w", err)
+		}
+		conf.DSN += "&_pragma=secure_delete(1)"
+	}
+
 	// Restore the database from the latest backup if backups are configured and the database is empty.
 	// This must run before the handle is opened below because it replaces the database file,
 	// which an already-open SQLite connection would not observe.
 	if conf.ID != "" && conf.BackupsEnable {
-		err := restoreBackupIfEmpty(ctx, st, conf.ID, conf.DSN, logger)
+		err := restoreBackupIfEmpty(ctx, st, conf.ID, conf.DSN, keyring, logger)
 		if err != nil {
 			return nil, fmt.Errorf("sqlite: failed to restore backup %q: %w", conf.ID, err)
 		}
@@ -88,6 +105,10 @@ func (d driver) Open(ctx context.Context, _, _ string, config map[string]any, st
 		storage:       st,
 		backupID:      conf.ID,
 		backupsEnable: conf.BackupsEnable,
+		keyring:       keyring,
+	}
+	if len(keyring) > 0 {
+		h.aead = keyring[0].aead
 	}
 
 	// Start backups in the background (no-op if backups are not configured)
@@ -145,6 +166,10 @@ type connection struct {
 	db     *sqlx.DB
 	logger *zap.Logger
 	config map[string]any
+	// keyring is the metastore's encryption keyring; nil if none is configured.
+	keyring []metastoreKey
+	// aead is the first key's cipher, which encrypts and decrypts the encryptedColumns after Migrate; nil if no keyring is configured.
+	aead cipher.AEAD
 
 	// Backup management.
 	// See c.startBackups() for details.
