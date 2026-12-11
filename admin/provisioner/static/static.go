@@ -152,6 +152,10 @@ func (p *StaticProvisioner) Hibernate(ctx context.Context, r *provisioner.Resour
 	return r, nil
 }
 
+func (p *StaticProvisioner) SetRuntimeAccessToken(ctx context.Context, r *provisioner.Resource, token string) error {
+	return nil
+}
+
 func (p *StaticProvisioner) Deprovision(ctx context.Context, r *provisioner.Resource) error {
 	// Check it's a runtime resource
 	if r.Type != provisioner.ResourceTypeRuntime {
