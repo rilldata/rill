@@ -7,12 +7,16 @@ import {
   waitFor,
 } from "@testing-library/svelte";
 import { afterEach, expect, it, vi } from "vitest";
-import type { Writable } from "svelte/store";
+import { get, type Writable } from "svelte/store";
 import { selectedMockUserStore } from "@rilldata/web-common/features/dashboards/granular-access-policies/stores";
 import EditSessionViewAs from "./EditSessionViewAs.svelte";
 
+// The preview client carries the mock user's JWT, which cannot read files;
+// only a client with the editor's JWT can see rill.yaml.
 const mocks = vi.hoisted(() => ({
+  editorJwt: "editor-jwt",
   rillYamlPolicy: undefined as Writable<{ data: boolean }> | undefined,
+  canReadFiles: (client: { jwt?: string }) => client.jwt === "editor-jwt",
 }));
 
 vi.mock("$app/state", () => ({
@@ -23,10 +27,20 @@ vi.mock("$app/state", () => ({
 }));
 vi.mock("$app/navigation", () => ({ beforeNavigate: vi.fn() }));
 vi.mock("@rilldata/web-common/runtime-client/v2", () => ({
-  useRuntimeClient: () => ({ host: "http://runtime", instanceId: "default" }),
+  useRuntimeClient: () => ({
+    host: "http://runtime",
+    instanceId: "default",
+    jwt: "mock-user-jwt",
+  }),
   RuntimeClient: class {
     instanceId = "default";
-    updateJwt() {}
+    jwt: string;
+    constructor({ jwt }: { jwt: string }) {
+      this.jwt = jwt;
+    }
+    updateJwt(jwt: string) {
+      this.jwt = jwt;
+    }
     setJwtRefresher() {}
     dispose() {}
   },
@@ -38,7 +52,10 @@ vi.mock(
     mocks.rillYamlPolicy = writable({ data: true });
     return {
       useDashboardPolicyCheck: () => writable({ data: false }),
-      useRillYamlPolicyCheck: () => mocks.rillYamlPolicy,
+      useRillYamlPolicyCheck: (client: { jwt?: string }) =>
+        mocks.canReadFiles(client)
+          ? mocks.rillYamlPolicy
+          : writable({ data: false }),
     };
   },
 );
@@ -47,7 +64,12 @@ vi.mock(
   async () => {
     const { writable } = await import("svelte/store");
     return {
-      useMockUsers: () => writable({ data: [{ email: "mock@example.com" }] }),
+      useMockUsers: (client: { jwt?: string }) =>
+        writable({
+          data: mocks.canReadFiles(client)
+            ? [{ email: "mock@example.com" }, { email: "other@example.com" }]
+            : [],
+        }),
     };
   },
 );
@@ -88,7 +110,7 @@ it("keeps the View As chip after the last policy is removed until View As is cle
   selectedMockUserStore.set({ email: "mock@example.com" });
   render(EditSessionViewAs, {
     deploymentId: "deployment",
-    editSessionJwt: "jwt",
+    editSessionJwt: mocks.editorJwt,
     editSessionRefreshJwt: undefined,
   });
   expect(screen.getByText("mock@example.com")).toBeTruthy();
@@ -103,4 +125,22 @@ it("keeps the View As chip after the last policy is removed until View As is cle
     expect(screen.queryByText("mock@example.com")).toBeNull();
     expect(screen.queryByText("View as")).toBeNull();
   });
+});
+
+it("lists mock users from rill.yaml while viewing as a mock user who cannot read it", async () => {
+  selectedMockUserStore.set({ email: "mock@example.com" });
+  render(EditSessionViewAs, {
+    deploymentId: "deployment",
+    editSessionJwt: mocks.editorJwt,
+    editSessionRefreshJwt: undefined,
+  });
+
+  const trigger = screen.getByText("mock@example.com").closest("button");
+  await fireEvent.pointerDown(trigger, { button: 0, pointerType: "mouse" });
+  await fireEvent.click(trigger);
+  await fireEvent.click(await screen.findByText("other@example.com"));
+
+  await waitFor(() =>
+    expect(get(selectedMockUserStore)?.email).toBe("other@example.com"),
+  );
 });
