@@ -186,6 +186,12 @@ func (i *Instance) ResolveAIConnector() string {
 	return i.AIConnector
 }
 
+// Editable returns whether the instance serves an editable deployment.
+// The admin service sets the "rill.watch_repo" system variable for them, and writes their variables to env files in the repo instead of the instance.
+func (i *Instance) Editable() bool {
+	return i.SystemVariables["rill.watch_repo"] == "true"
+}
+
 // ResolveVariables returns the final resolved variables
 func (i *Instance) ResolveVariables(withLowerKeys bool) map[string]string {
 	r := make(map[string]string, len(i.ProjectVariables)+len(i.Variables)+len(i.SystemVariables))

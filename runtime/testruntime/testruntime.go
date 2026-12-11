@@ -66,16 +66,26 @@ type TestingT interface {
 
 // New returns a runtime configured for use in tests.
 func New(t TestingT, allowHostAccess bool) *runtime.Runtime {
+	return NewWithMetastore(t, allowHostAccess, "")
+}
+
+// NewWithMetastore is like New, but keeps the metastore in the SQLite file at metastorePath if it's not empty.
+// A runtime opened on the file of a closed runtime restores its instances, which lets tests restart a runtime.
+func NewWithMetastore(t TestingT, allowHostAccess bool, metastorePath string) *runtime.Runtime {
 	ctx := t.Context()
+	// Setting a test-specific name ensures a unique connection when "cache=shared" is enabled.
+	// "cache=shared" is needed to prevent threading problems.
+	metastoreDSN := fmt.Sprintf("file:%s?mode=memory&cache=shared", t.Name())
+	if metastorePath != "" {
+		metastoreDSN = metastorePath
+	}
 	opts := &runtime.Options{
 		MetastoreConnector: "metastore",
 		SystemConnectors: []*runtimev1.Connector{
 			{
-				Type: "sqlite",
-				Name: "metastore",
-				// Setting a test-specific name ensures a unique connection when "cache=shared" is enabled.
-				// "cache=shared" is needed to prevent threading problems.
-				Config: Must(structpb.NewStruct(map[string]any{"dsn": fmt.Sprintf("file:%s?mode=memory&cache=shared", t.Name())})),
+				Type:   "sqlite",
+				Name:   "metastore",
+				Config: Must(structpb.NewStruct(map[string]any{"dsn": metastoreDSN})),
 			},
 		},
 		ConnectionCacheSize:          100,
@@ -116,12 +126,14 @@ type InstanceOptions struct {
 	// AdminService overrides the instance's admin service.
 	// The default admin service does not support admin features, such as delivering reports.
 	AdminService drivers.AdminService
+	// MetastorePath is passed to NewWithMetastore.
+	MetastorePath string
 }
 
 // NewInstanceWithOptions creates a runtime and an instance for use in tests.
 // The instance's repo is a temp directory that will be cleared when the tests finish.
 func NewInstanceWithOptions(t TestingT, opts InstanceOptions) (*runtime.Runtime, string) {
-	rt := New(t, !opts.DisableHostAccess)
+	rt := NewWithMetastore(t, !opts.DisableHostAccess, opts.MetastorePath)
 	ctx := t.Context()
 
 	olapDriver := os.Getenv("RILL_RUNTIME_TEST_OLAP_DRIVER")
@@ -206,14 +218,7 @@ func NewInstanceWithOptions(t TestingT, opts InstanceOptions) (*runtime.Runtime,
 	}
 
 	if opts.AdminService != nil {
-		id := uuid.NewString()
-		customAdminServices.Store(id, opts.AdminService)
-		t.Cleanup(func() { customAdminServices.Delete(id) })
-		inst.Connectors = append(inst.Connectors, &runtimev1.Connector{
-			Type:   "noop_admin",
-			Name:   "noop_admin",
-			Config: Must(structpb.NewStruct(map[string]any{"admin_service_id": id})),
-		})
+		inst.Connectors = append(inst.Connectors, AdminServiceConnector(t, opts.AdminService))
 	}
 
 	if opts.Files == nil {
@@ -243,6 +248,34 @@ func NewInstanceWithOptions(t TestingT, opts InstanceOptions) (*runtime.Runtime,
 	require.NoError(t, err)
 
 	return rt, inst.ID
+}
+
+// NewRestoredInstance creates an instance like NewInstanceWithOptions and restarts its runtime.
+// Like on Rill Cloud, the restored instance waits for its variables from the admin service, which opts.AdminService must provide.
+// If beforeRestart is not nil, it runs between closing the first runtime and opening the second.
+func NewRestoredInstance(t TestingT, opts InstanceOptions, beforeRestart func()) (*runtime.Runtime, string) {
+	// The first runtime has no config reloader, so the instance starts without the admin service.
+	opts.DisableHostAccess = false
+	opts.MetastorePath = filepath.Join(t.TempDir(), "metastore.db")
+	first, id := NewInstanceWithOptions(t, opts)
+	require.NoError(t, first.Close())
+
+	if beforeRestart != nil {
+		beforeRestart()
+	}
+	return NewWithMetastore(t, false, opts.MetastorePath), id
+}
+
+// AdminServiceConnector returns an instance connector named "noop_admin" that serves the given admin service.
+func AdminServiceConnector(t TestingT, admin drivers.AdminService) *runtimev1.Connector {
+	id := uuid.NewString()
+	customAdminServices.Store(id, admin)
+	t.Cleanup(func() { customAdminServices.Delete(id) })
+	return &runtimev1.Connector{
+		Type:   "noop_admin",
+		Name:   "noop_admin",
+		Config: Must(structpb.NewStruct(map[string]any{"admin_service_id": id})),
+	}
 }
 
 // NewInstance is a convenience wrapper around NewInstanceWithOptions, using defaults sensible for most tests.

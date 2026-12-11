@@ -38,6 +38,11 @@ type Options struct {
 	AllowHostAccess              bool
 	Version                      version.Version
 	EnableConfigReloader         bool
+	// AdminAccessToken overrides the access token of each instance's admin connector when the runtime starts.
+	// Hosted runtimes get it from their provisioner since they don't persist it (see registryCache.persisted).
+	AdminAccessToken string
+	// PersistAdminAccessToken makes hosted runtimes save the admin access token, for provisioners that don't pass AdminAccessToken.
+	PersistAdminAccessToken bool
 }
 
 type Runtime struct {
@@ -83,14 +88,18 @@ func New(ctx context.Context, opts *Options, logger *zap.Logger, st *storage.Cli
 		return nil, fmt.Errorf("metastore must be a valid registry")
 	}
 
+	// The reloader must exist before init starts the controllers of restored instances, which may wait for their first config load,
+	// and its periodic reloads must start after init, so they see the restored instances.
+	if opts.EnableConfigReloader {
+		rt.configReloader = newConfigReloader(rt)
+	}
 	rt.registryCache = newRegistryCache(rt, reg, logger, ac)
 	err = rt.registryCache.init(ctx)
 	if err != nil {
 		return nil, err
 	}
-
-	if opts.EnableConfigReloader {
-		rt.configReloader = newConfigReloader(rt)
+	if rt.configReloader != nil {
+		rt.configReloader.start()
 	}
 
 	return rt, nil

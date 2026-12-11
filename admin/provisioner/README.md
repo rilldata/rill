@@ -63,6 +63,12 @@ When provisioning a runtime, the provisioner is resolved in this order:
 }
 ```
 
+### Runtime access token (Kubernetes)
+
+The Kubernetes provisioner stores each runtime's admin access token in a Secret named `{{ .Names.Secret }}`, so the runtime doesn't persist it in its metastore or backups. The deployment template must expose it to the runtime as `RILL_RUNTIME_ADMIN_ACCESS_TOKEN` (see the example in `kubernetes/README.md`).
+
+The admin service needs permission to get, create, patch and delete Secrets in the namespace (writes use server-side apply, which is a patch).
+
 ### Changing the provisioner of existing deployments
 
 Running deployments keep their current provisioner. A change to the project-level or org-level provisioner is applied to a deployment the next time it goes from stopped to running (see `StartDeploymentInner` in `admin/deployments.go`). Use `rill sudo project restart` to stop and start a project's running deployments.

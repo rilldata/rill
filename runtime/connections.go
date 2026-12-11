@@ -48,6 +48,10 @@ func (r *Runtime) AcquireSystemHandle(ctx context.Context, connector string) (dr
 
 // AcquireHandle returns instance specific handle
 func (r *Runtime) AcquireHandle(ctx context.Context, instanceID, connector string) (drivers.Handle, func(), error) {
+	err := r.registryCache.waitUntilLoaded(ctx, instanceID)
+	if err != nil {
+		return nil, nil, err
+	}
 	cfg, err := r.ConnectorConfig(ctx, instanceID, connector)
 	if err != nil {
 		return nil, nil, err
@@ -105,6 +109,34 @@ func (r *Runtime) Admin(ctx context.Context, instanceID string) (drivers.AdminSe
 	}
 
 	return admin, release, nil
+}
+
+// adminFromInstance is like Admin, but opens the admin connector from the instance's own settings, bypassing the connection cache.
+// Admin resolves a project connector with the same name, whose templated properties may need variables the instance doesn't have yet.
+func (r *Runtime) adminFromInstance(ctx context.Context, inst *drivers.Instance) (drivers.AdminService, func(), error) {
+	driver := inst.AdminConnector
+	var config map[string]any
+	for _, c := range inst.Connectors {
+		if c.Name == inst.AdminConnector {
+			driver = c.Type
+			config = make(map[string]any, len(c.Config.GetFields()))
+			for k, v := range c.Config.AsMap() {
+				config[strings.ToLower(k)] = v
+			}
+			break
+		}
+	}
+
+	handle, err := drivers.Open(ctx, driver, inst.AdminConnector, inst.ID, config, r.storage.WithPrefix(inst.ID, inst.AdminConnector), r.activity, r.Logger)
+	if err != nil {
+		return nil, nil, err
+	}
+	admin, ok := handle.AsAdmin(inst.ID)
+	if !ok {
+		handle.Close()
+		return nil, nil, fmt.Errorf("connector %q is not a valid admin service", inst.AdminConnector)
+	}
+	return admin, func() { handle.Close() }, nil
 }
 
 func (r *Runtime) AI(ctx context.Context, instanceID string) (drivers.AIService, func(), error) {

@@ -30,6 +30,26 @@ Example provisioner spec for the Kubernetes provisioner:
 }
 ```
 
+## Permissions
+
+The kubeconfig's credentials need a Role in the provisioner's namespace with these rules.
+The provisioner uses server-side apply, which creates missing objects with `patch`; `create` covers clients that don't.
+
+```yaml
+rules:
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims", "services", "secrets"]
+    verbs: ["get", "create", "patch", "delete"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "create", "patch", "delete"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["ingresses"]
+    verbs: ["get", "create", "patch", "delete"]
+```
+
+Each runtime gets its admin access token from a Secret (see the deployment template below).
+
 ## Development
 
 Be aware that the runtimes provisioned in Kubernetes will need to be able to communicate with the admin server to function correctly, so if the admin server is running locally and you setup provisioning to an external cluster, you'll need to make sure there's an available network path from the runtimes to your local admin server.
@@ -73,6 +93,12 @@ spec:
           value: "8080"
         - name: RILL_RUNTIME_HTTP_PORT
           value: "8080"
+        - name: RILL_RUNTIME_ADMIN_ACCESS_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: {{ .Names.Secret }}
+              key: admin_access_token
+              optional: true
 
         ########################################################################
         # Add all the relevant runtime configuration environment variables here

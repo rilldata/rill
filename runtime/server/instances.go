@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
@@ -28,13 +29,28 @@ func (s *Server) ListInstances(ctx context.Context, req *runtimev1.ListInstances
 		return nil, err
 	}
 
-	pbs := make([]*runtimev1.Instance, len(instances))
-	for i, inst := range instances {
-		featureFlags, err := runtime.ResolveFeatureFlags(inst, claims.UserAttributes, true)
-		if err != nil {
-			return nil, status.Error(codes.InvalidArgument, err.Error())
+	pbs := make([]*runtimev1.Instance, 0, len(instances))
+	for _, inst := range instances {
+		// Skips flags for instances that wait for their variables, like GetInstance does for management callers.
+		// Re-reads loaded instances, since one listed before its load has no variables.
+		loaded, err := s.runtime.InstanceLoaded(inst.ID)
+		if err == nil && loaded {
+			inst, err = s.runtime.Instance(ctx, inst.ID)
 		}
-		pbs[i] = instanceToPB(inst, featureFlags, true)
+		if errors.Is(err, drivers.ErrNotFound) {
+			continue // Deleted since it was listed
+		}
+		if err != nil {
+			return nil, err
+		}
+		var featureFlags map[string]bool
+		if loaded {
+			featureFlags, err = runtime.ResolveFeatureFlags(inst, claims.UserAttributes, true)
+			if err != nil {
+				return nil, status.Error(codes.InvalidArgument, err.Error())
+			}
+		}
+		pbs = append(pbs, instanceToPB(inst, featureFlags, true))
 	}
 
 	return &runtimev1.ListInstancesResponse{Instances: pbs}, nil
@@ -62,14 +78,24 @@ func (s *Server) GetInstance(ctx context.Context, req *runtimev1.GetInstanceRequ
 		return nil, status.Error(codes.PermissionDenied, "does not have permission to request sensitive instance information")
 	}
 
+	// While a restored instance waits for its variables, flags that use them may fail to evaluate.
+	// The admin service still needs the instance to resume it or push it a new token, so management callers get it without flags.
+	// Other callers keep getting the error, since a missing flag falls back to its default, which may enable a feature.
+	// Checked before reading the instance, so a load in between can't pair loaded with the instance from before it.
+	loaded, err := s.runtime.InstanceLoaded(req.InstanceId)
+	if err != nil {
+		return nil, err
+	}
 	inst, err := s.runtime.Instance(ctx, req.InstanceId)
 	if err != nil {
 		return nil, err
 	}
-
-	featureFlags, err := runtime.ResolveFeatureFlags(inst, claims.UserAttributes, true)
-	if err != nil {
-		return nil, status.Error(codes.InvalidArgument, err.Error())
+	var featureFlags map[string]bool
+	if loaded || !claims.Can(runtime.ManageInstances) {
+		featureFlags, err = runtime.ResolveFeatureFlags(inst, claims.UserAttributes, true)
+		if err != nil {
+			return nil, status.Error(codes.InvalidArgument, err.Error())
+		}
 	}
 
 	return &runtimev1.GetInstanceResponse{
@@ -147,24 +173,17 @@ func (s *Server) EditInstance(ctx context.Context, req *runtimev1.EditInstanceRe
 		return nil, ErrForbidden
 	}
 
-	oldInst, err := s.runtime.Instance(ctx, req.InstanceId)
-	if err != nil {
-		return nil, err
-	}
-
-	// Copy the cached instance so fields not in the request (e.g. variables) are preserved.
-	cp := *oldInst
-	inst := &cp
-	inst.Environment = valOrDefault(req.Environment, oldInst.Environment)
-	inst.OLAPConnector = valOrDefault(req.OlapConnector, oldInst.OLAPConnector)
-	inst.RepoConnector = valOrDefault(req.RepoConnector, oldInst.RepoConnector)
-	inst.AdminConnector = valOrDefault(req.AdminConnector, oldInst.AdminConnector)
-	inst.AIConnector = valOrDefault(req.AiConnector, oldInst.AIConnector)
-	if len(req.Connectors) > 0 {
-		inst.Connectors = req.Connectors
-	}
-
-	err = s.runtime.EditInstance(ctx, inst, true)
+	// The request's fields are applied to the instance as it is now, so a concurrent config load isn't reverted.
+	err := s.runtime.UpdateInstance(ctx, req.InstanceId, func(inst *drivers.Instance) {
+		inst.Environment = valOrDefault(req.Environment, inst.Environment)
+		inst.OLAPConnector = valOrDefault(req.OlapConnector, inst.OLAPConnector)
+		inst.RepoConnector = valOrDefault(req.RepoConnector, inst.RepoConnector)
+		inst.AdminConnector = valOrDefault(req.AdminConnector, inst.AdminConnector)
+		inst.AIConnector = valOrDefault(req.AiConnector, inst.AIConnector)
+		if len(req.Connectors) > 0 {
+			inst.Connectors = req.Connectors
+		}
+	}, true)
 	if err != nil {
 		return nil, err
 	}
@@ -174,6 +193,10 @@ func (s *Server) EditInstance(ctx context.Context, req *runtimev1.EditInstanceRe
 		return nil, err
 	}
 
+	inst, err := s.runtime.Instance(ctx, req.InstanceId)
+	if err != nil {
+		return nil, err
+	}
 	featureFlags, err := runtime.ResolveFeatureFlags(inst, claims.UserAttributes, true)
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, err.Error())

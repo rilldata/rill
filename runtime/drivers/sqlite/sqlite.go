@@ -58,6 +58,10 @@ func (d driver) Open(ctx context.Context, _, _ string, config map[string]any, st
 		}
 	}
 
+	// secure_delete zeroes old values when they're overwritten or deleted, so free pages don't keep secrets,
+	// such as the variables cleared from instances.
+	conf.DSN += "&_pragma=secure_delete(1)"
+
 	// Restore the database from the latest backup if backups are configured and the database is empty.
 	// This must run before the handle is opened below because it replaces the database file,
 	// which an already-open SQLite connection would not observe.
