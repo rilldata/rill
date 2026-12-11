@@ -109,6 +109,10 @@ func TestInstanceWhileWaitingForVariables(t *testing.T) {
 	viewerCtx := auth.WithClaims(t.Context(), &runtime.SecurityClaims{Permissions: []runtime.Permission{runtime.ReadObjects}})
 	_, err = srv.GetInstance(viewerCtx, &runtimev1.GetInstanceRequest{InstanceId: instanceID})
 	require.Equal(t, codes.InvalidArgument, status.Code(err))
+	list, err := srv.ListInstances(testCtx(), &runtimev1.ListInstancesRequest{})
+	require.NoError(t, err)
+	require.Len(t, list.Instances, 1)
+	require.Empty(t, list.Instances[0].FeatureFlags)
 
 	// Pushing a new token loads the instance, which the response reflects.
 	admin.setAvailable()
@@ -116,6 +120,9 @@ func TestInstanceWhileWaitingForVariables(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, map[string]string{"limit": "10"}, edited.Instance.Variables)
 	require.True(t, edited.Instance.FeatureFlags["limited"])
+	list, err = srv.ListInstances(testCtx(), &runtimev1.ListInstancesRequest{})
+	require.NoError(t, err)
+	require.True(t, list.Instances[0].FeatureFlags["limited"])
 }
 
 func TestLogsAccess(t *testing.T) {

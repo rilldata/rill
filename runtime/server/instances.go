@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
@@ -28,13 +29,28 @@ func (s *Server) ListInstances(ctx context.Context, req *runtimev1.ListInstances
 		return nil, err
 	}
 
-	pbs := make([]*runtimev1.Instance, len(instances))
-	for i, inst := range instances {
-		featureFlags, err := runtime.ResolveFeatureFlags(inst, claims.UserAttributes, true)
-		if err != nil {
-			return nil, status.Error(codes.InvalidArgument, err.Error())
+	pbs := make([]*runtimev1.Instance, 0, len(instances))
+	for _, inst := range instances {
+		// Skips flags for instances that wait for their variables, like GetInstance does for management callers.
+		// Re-reads loaded instances, since one listed before its load has no variables.
+		loaded, err := s.runtime.InstanceLoaded(inst.ID)
+		if err == nil && loaded {
+			inst, err = s.runtime.Instance(ctx, inst.ID)
 		}
-		pbs[i] = instanceToPB(inst, featureFlags, true)
+		if errors.Is(err, drivers.ErrNotFound) {
+			continue // Deleted since it was listed
+		}
+		if err != nil {
+			return nil, err
+		}
+		var featureFlags map[string]bool
+		if loaded {
+			featureFlags, err = runtime.ResolveFeatureFlags(inst, claims.UserAttributes, true)
+			if err != nil {
+				return nil, status.Error(codes.InvalidArgument, err.Error())
+			}
+		}
+		pbs = append(pbs, instanceToPB(inst, featureFlags, true))
 	}
 
 	return &runtimev1.ListInstancesResponse{Instances: pbs}, nil
