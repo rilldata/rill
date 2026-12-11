@@ -79,6 +79,18 @@ func TestNormalizePostgresConnectionString(t *testing.T) {
 		require.Error(t, err, dsn)
 	}
 
+	// Errors must not echo the password.
+	for _, dsn := range []string{
+		"postgresql://u:hunter2%zz@pg/db",
+		"host=pg hunter2",
+		"postgresql://pg/db?hunter2",
+		"postgresql://u:hunter2@[::1/db",
+	} {
+		_, err := NormalizePostgresConnectionString(dsn, certDir)
+		require.Error(t, err, dsn)
+		require.NotContains(t, err.Error(), "hunter2", dsn)
+	}
+
 	// Certificate files are rejected when there is no certificate directory.
 	_, err := NormalizePostgresConnectionString("host=pg sslcert=/tmp/instance/client.crt", "")
 	require.Error(t, err)

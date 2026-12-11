@@ -284,7 +284,7 @@ func parseLibpqKeyValues(s string) ([]connParam, error) {
 			i++
 		}
 		if i >= len(s) || s[i] != '=' {
-			return nil, fmt.Errorf("missing \"=\" after %q", key)
+			return nil, errors.New("missing \"=\" after a key")
 		}
 		i++
 		for i < len(s) && isLibpqSpace(s[i]) {
@@ -435,7 +435,7 @@ func parseLibpqURI(s string) ([]connParam, error) {
 		for _, kv := range strings.Split(rest[1:], "&") {
 			key, value, ok := strings.Cut(kv, "=")
 			if !ok {
-				return nil, fmt.Errorf("missing key/value separator \"=\" in URI query parameter %q", kv)
+				return nil, errors.New("missing key/value separator \"=\" in URI query parameter")
 			}
 			key, err := uriDecode(key)
 			if err != nil {
@@ -454,7 +454,7 @@ func parseLibpqURI(s string) ([]connParam, error) {
 		rest = ""
 	}
 	if rest != "" {
-		return nil, fmt.Errorf("unexpected input %q in URI", rest)
+		return nil, errors.New("unexpected input in URI")
 	}
 	return params, nil
 }
@@ -463,7 +463,7 @@ func parseLibpqURI(s string) ([]connParam, error) {
 func uriDecode(s string) (string, error) {
 	res, err := url.PathUnescape(s)
 	if err != nil {
-		return "", fmt.Errorf("invalid percent-encoded token %q", s)
+		return "", errors.New("invalid percent-encoded token")
 	}
 	if strings.ContainsRune(res, 0) {
 		return "", errors.New("forbidden value %00 in percent-encoded value")
