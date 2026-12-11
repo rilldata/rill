@@ -12,15 +12,10 @@ import {
   useExploreState,
 } from "@rilldata/web-common/features/dashboards/stores/dashboard-stores";
 import type { ExploreState } from "@rilldata/web-common/features/dashboards/stores/explore-state";
-import {
-  createTimeControlStoreFromName,
-  type TimeControlStore,
-} from "@rilldata/web-common/features/dashboards/time-controls/time-control-store";
 import { updateExploreSessionStore } from "@rilldata/web-common/features/dashboards/state-managers/loaders/explore-web-view-store";
 import { getCleanedUrlParamsForGoto } from "@rilldata/web-common/features/dashboards/url-state/convert-partial-explore-state-to-url-params";
 import { convertURLSearchParamsToFullExploreState } from "@rilldata/web-common/features/dashboards/url-state/convert-url-params-to-full-explore-state";
 import type { V1ExploreSpec } from "@rilldata/web-common/runtime-client";
-import type { RuntimeClient } from "@rilldata/web-common/runtime-client/v2";
 import type { AfterNavigate } from "@sveltejs/kit";
 import { getContext, setContext } from "svelte";
 import { derived, get, type Readable } from "svelte/store";
@@ -39,7 +34,6 @@ export const DASHBOARD_STATE_SYNC_KEY = Symbol("state-sync");
  */
 export class DashboardStateSync {
   private readonly exploreStore: Readable<ExploreState | undefined>;
-  private readonly timeControlStore: TimeControlStore;
 
   private readonly unsubInit: (() => void) | undefined;
   private readonly unsubExploreState: (() => void) | undefined;
@@ -60,8 +54,6 @@ export class DashboardStateSync {
   }
 
   public constructor(
-    private readonly client: RuntimeClient,
-    metricsViewName: string,
     private readonly exploreName: string,
     private readonly extraPrefix: string | undefined,
     private readonly dataLoader: DashboardStateDataLoader,
@@ -72,11 +64,6 @@ export class DashboardStateSync {
     private readonly onInitialized: () => void,
   ) {
     this.exploreStore = useExploreState(exploreName);
-    this.timeControlStore = createTimeControlStoreFromName(
-      client,
-      metricsViewName,
-      exploreName,
-    );
 
     this.expressionFilterParamsTracker = expressionFilterManager.storeSync;
     this.timeFilterParamsTracker = timeFilterManager.storeSync;
@@ -164,14 +151,11 @@ export class DashboardStateSync {
     // Type-safety
     if (!rillDefaultExploreURLParams) return pageState.url;
 
-    const timeControlsState = get(this.timeControlStore);
-
     const redirectUrl = new URL(pageState.url);
     const exploreStateParams = getCleanedUrlParamsForGoto(
       exploreSpec,
       metricsViewSpec,
       exploreState,
-      timeControlsState,
       rillDefaultExploreURLParams,
       pageState.url,
     );

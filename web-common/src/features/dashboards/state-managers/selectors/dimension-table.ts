@@ -12,7 +12,6 @@ import {
 } from "../../dimension-table/dimension-table-utils";
 import { activeMeasureName, isValidPercentOfTotal } from "./active-measure";
 import { allMeasures, visibleMeasures } from "./measures";
-import { isTimeComparisonActive } from "./time-range";
 import type { DashboardDataSources } from "./types";
 
 export const primaryDimension = (
@@ -29,9 +28,12 @@ export const virtualizedTableColumns =
     dashData: DashboardDataSources,
   ): ((
     tableRows: Record<string, any>[],
+    // Not ideal to take this as a param (same applies to prepareDimTableRows).
+    // The other option was to thread through TimeFilterManager.getTimeControlStore(). Hopefully this improves a lot
+    isTimeComparisonActive: boolean,
     activeMeasures?: string[],
   ) => VirtualizedTableColumns[]) =>
-  (tableRows, activeMeasures) => {
+  (tableRows, isTimeComparisonActive, activeMeasures) => {
     const dimension = primaryDimension(dashData);
 
     if (!dimension) return [];
@@ -62,7 +64,7 @@ export const virtualizedTableColumns =
       measures,
       maxValues,
       dimension,
-      isTimeComparisonActive(dashData),
+      isTimeComparisonActive,
       isValidPercentOfTotal(dashData),
       activeMeasures,
     );
@@ -77,8 +79,9 @@ export const prepareDimTableRows =
       ConnectError
     >,
     unfilteredTotal: number | { [key: string]: number },
+    isTimeComparisonActive: boolean,
   ) => DimensionTableRow[]) =>
-  (sortedQuery, unfilteredTotal) => {
+  (sortedQuery, unfilteredTotal, isTimeComparisonActive) => {
     const dimension = primaryDimension(dashData);
 
     if (!dimension) return [];
@@ -94,7 +97,7 @@ export const prepareDimTableRows =
       measures,
       leaderboardSortByMeasureName,
       dimensionColumn,
-      isTimeComparisonActive(dashData),
+      isTimeComparisonActive,
       isValidPercentOfTotal(dashData),
       unfilteredTotal,
     );

@@ -1,12 +1,7 @@
-import { useMetricsViewTimeRange } from "@rilldata/web-common/features/dashboards/selectors";
 import type { StateManagers } from "@rilldata/web-common/features/dashboards/state-managers/state-managers";
-import { useExploreState } from "@rilldata/web-common/features/dashboards/stores/dashboard-stores";
 import type { ExploreState } from "@rilldata/web-common/features/dashboards/stores/explore-state";
 import { getValidComparisonOption } from "@rilldata/web-common/features/dashboards/time-controls/time-range-store";
 import { getOrderedStartEnd } from "@rilldata/web-common/features/dashboards/time-series/utils";
-import { useExploreValidSpec } from "@rilldata/web-common/features/explores/selectors";
-import type { RuntimeClient } from "@rilldata/web-common/runtime-client/v2";
-import { queryClient } from "@rilldata/web-common/lib/svelte-query/globalQueryClient";
 import {
   getComparionRangeForScrub,
   getTimeComparisonParametersForComponent,
@@ -236,27 +231,6 @@ export function getTimeControlState(
 export function createTimeControlStore(ctx: StateManagers) {
   return derived(
     [ctx.validSpecStore, ctx.timeRangeSummaryStore, ctx.dashboardStore],
-    ([validSpecResp, timeRangeSummaryResp, dashboardStore]) =>
-      timeControlStateSelector([
-        validSpecResp.data?.metricsView,
-        validSpecResp.data?.explore,
-        timeRangeSummaryResp,
-        dashboardStore,
-      ]),
-  );
-}
-
-export function createTimeControlStoreFromName(
-  client: RuntimeClient,
-  metricsViewName: string,
-  exploreName: string,
-) {
-  return derived(
-    [
-      useExploreValidSpec(client, exploreName, undefined, queryClient),
-      useMetricsViewTimeRange(client, metricsViewName, {}, queryClient),
-      useExploreState(exploreName),
-    ],
     ([validSpecResp, timeRangeSummaryResp, dashboardStore]) =>
       timeControlStateSelector([
         validSpecResp.data?.metricsView,

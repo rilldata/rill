@@ -9,8 +9,6 @@ import {
   dimensionSearchText,
   metricsExplorerStore,
 } from "@rilldata/web-common/features/dashboards/stores/dashboard-stores";
-import { timeControlStateSelector } from "@rilldata/web-common/features/dashboards/time-controls/time-control-store";
-import type { TimeRangeString } from "@rilldata/web-common/lib/time/types";
 import { type Readable, derived } from "svelte/store";
 import {
   canEnablePivotComparison,
@@ -36,15 +34,20 @@ export function getPivotConfig(
   return derived(
     [
       ctx.validSpecStore,
-      ctx.timeRangeSummaryStore,
+      ctx.timeFilterManager.getTimeControlStore(),
       ctx.dashboardStore,
       dimensionSearchText,
     ],
-    ([validSpec, timeRangeSummary, dashboardStore, searchText]) => {
+    ([validSpec, timeControls, dashboardStore, searchText]) => {
       if (
         !validSpec?.data?.metricsView ||
         !validSpec?.data?.explore ||
-        timeRangeSummary.isFetching
+        !timeControls.ready ||
+        // Without a time dimension there is no range to wait for,
+        // and on an error there is none coming.
+        (timeControls.hasTimeSeries !== false &&
+          !timeControls.interval &&
+          !timeControls.error)
       ) {
         return {
           measureNames: [],
@@ -64,37 +67,22 @@ export function getPivotConfig(
 
       const { metricsView, explore } = validSpec.data;
 
-      // This indirection makes sure only one update of dashboard store triggers this
-      const timeControl = timeControlStateSelector([
-        metricsView,
-        explore,
-        timeRangeSummary,
-        dashboardStore,
-      ]);
-
       const time: PivotTimeConfig = {
-        timeStart: timeControl.timeStart,
-        timeEnd: timeControl.timeEnd,
-        timeZone: dashboardStore?.selectedTimezone || "UTC",
-        timeDimension:
-          dashboardStore.selectedTimeDimension ||
-          metricsView.timeDimension ||
-          "",
+        timeStart: timeControls.apiTimeRange.start,
+        timeEnd: timeControls.apiTimeRange.end,
+        timeZone: timeControls.timeZone,
+        timeDimension: timeControls.timeDimension ?? "",
       };
 
-      const enableComparison =
-        canEnablePivotComparison(
-          dashboardStore.pivot,
-          timeControl.comparisonTimeStart,
-        ) && !!timeControl.showTimeComparison;
-
-      let comparisonTime: TimeRangeString | undefined = undefined;
-      if (enableComparison) {
-        comparisonTime = {
-          start: timeControl.comparisonTimeStart,
-          end: timeControl.comparisonTimeEnd,
-        };
-      }
+      // `apiComparisonTimeRange` is only set while the comparison is shown.
+      const comparisonTimeRange = timeControls.apiComparisonTimeRange;
+      const enableComparison = canEnablePivotComparison(
+        dashboardStore.pivot,
+        comparisonTimeRange?.start,
+      );
+      const comparisonTime = enableComparison
+        ? { start: comparisonTimeRange?.start, end: comparisonTimeRange?.end }
+        : undefined;
 
       const { dimension: colDimensions, measure: colMeasures } =
         splitPivotChips(dashboardStore.pivot.columns);

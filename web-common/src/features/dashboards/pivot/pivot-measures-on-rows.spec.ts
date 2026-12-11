@@ -654,10 +654,14 @@ describe("measures on rows", () => {
               explore: AD_BIDS_EXPLORE_INIT,
             },
           }),
-          timeRangeSummaryStore: readable({
-            isFetching: false,
-            data: AD_BIDS_TIME_RANGE_SUMMARY,
-          }),
+          timeFilterManager: {
+            getTimeControlStore: () =>
+              readable({
+                ready: true,
+                hasTimeSeries: false,
+                apiTimeRange: {},
+              }),
+          },
           dashboardStore: readable(exploreState),
         } as unknown as StateManagers),
       );

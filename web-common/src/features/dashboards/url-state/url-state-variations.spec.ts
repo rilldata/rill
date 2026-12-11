@@ -80,7 +80,6 @@ import {
   applyMutationsToDashboard,
   type TestDashboardMutation,
 } from "@rilldata/web-common/features/dashboards/stores/test-data/store-mutations";
-import { getTimeControlState } from "@rilldata/web-common/features/dashboards/time-controls/time-control-store";
 import { getCleanedUrlParamsForGoto } from "@rilldata/web-common/features/dashboards/url-state/convert-partial-explore-state-to-url-params";
 import { getRillDefaultExploreUrlParams } from "@rilldata/web-common/features/dashboards/url-state/get-rill-default-explore-url-params";
 import {
@@ -154,7 +153,7 @@ const TestCases: {
     ],
     preset: AD_BIDS_PRESET,
     expectedSearch:
-      "tr=P7D&tz=Asia%2FKathmandu&compare_tr=rill-PW&measures=impressions&dims=publisher&sort_type=percent&sort_dir=ASC",
+      "tr=P7D&tz=Asia%2FKathmandu&measures=impressions&dims=publisher&sort_type=percent&sort_dir=ASC",
     extraExploreState: {
       selectedComparisonTimeRange: {
         name: "rill-PP",
@@ -166,7 +165,7 @@ const TestCases: {
     mutations: [AD_BIDS_SET_P4W_TIME_RANGE_FILTER, AD_BIDS_SET_LA_TIMEZONE],
     preset: AD_BIDS_PRESET,
     expectedSearch:
-      "tr=P4W&tz=America%2FLos_Angeles&compare_tr=rill-PP&measures=impressions&dims=publisher&sort_type=percent&sort_dir=ASC",
+      "tr=P4W&tz=America%2FLos_Angeles&measures=impressions&dims=publisher&sort_type=percent&sort_dir=ASC",
     extraExploreState: {
       selectedComparisonTimeRange: {
         name: "rill-PP",
@@ -668,12 +667,6 @@ describe("Human readable URL state variations", () => {
           explore,
           AD_BIDS_METRICS_VIEW,
           get(metricsExplorerStore).entities[AD_BIDS_EXPLORE_NAME],
-          getTimeControlState(
-            AD_BIDS_METRICS_VIEW,
-            explore,
-            AD_BIDS_TIME_RANGE_SUMMARY.timeRangeSummary,
-            get(metricsExplorerStore).entities[AD_BIDS_EXPLORE_NAME],
-          ),
           defaultExploreUrlSearch,
         );
         expect(updateUrlParams.toString()).to.eq(expectedSearch);
@@ -800,12 +793,6 @@ describe("Human readable URL state variations", () => {
       AD_BIDS_EXPLORE,
       AD_BIDS_METRICS_VIEW,
       get(metricsExplorerStore).entities[AD_BIDS_EXPLORE_NAME],
-      getTimeControlState(
-        AD_BIDS_METRICS_VIEW,
-        AD_BIDS_EXPLORE,
-        AD_BIDS_TIME_RANGE_SUMMARY.timeRangeSummary,
-        get(metricsExplorerStore).entities[AD_BIDS_EXPLORE_NAME],
-      ),
       defaultExploreUrlSearch,
       url,
     ).toString();
@@ -875,12 +862,6 @@ describe("Human readable URL state variations", () => {
         explore,
         AD_BIDS_METRICS_3_MEASURES_DIMENSIONS_WITH_TIME,
         get(metricsExplorerStore).entities[AD_BIDS_EXPLORE_NAME],
-        getTimeControlState(
-          AD_BIDS_METRICS_3_MEASURES_DIMENSIONS_WITH_TIME,
-          explore,
-          AD_BIDS_TIME_RANGE_SUMMARY.timeRangeSummary,
-          get(metricsExplorerStore).entities[AD_BIDS_EXPLORE_NAME],
-        ),
         defaultExploreUrlSearch,
       );
 
@@ -918,12 +899,6 @@ describe("Human readable URL state variations", () => {
         explore,
         AD_BIDS_METRICS_3_MEASURES_DIMENSIONS_WITH_TIME,
         get(metricsExplorerStore).entities[AD_BIDS_EXPLORE_NAME],
-        getTimeControlState(
-          AD_BIDS_METRICS_3_MEASURES_DIMENSIONS_WITH_TIME,
-          explore,
-          AD_BIDS_TIME_RANGE_SUMMARY.timeRangeSummary,
-          get(metricsExplorerStore).entities[AD_BIDS_EXPLORE_NAME],
-        ),
         defaultExploreUrlSearch,
       );
 

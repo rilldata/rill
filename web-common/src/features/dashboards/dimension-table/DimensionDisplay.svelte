@@ -204,7 +204,11 @@
     },
   );
 
-  $: tableRows = $prepareDimTableRows($sortedQuery, unfilteredTotal);
+  $: tableRows = $prepareDimTableRows(
+    $sortedQuery,
+    unfilteredTotal,
+    !!comparisonTimeRange,
+  );
 
   $: areAllTableRowsSelected = tableRows.every((row) =>
     $selectedValues.data?.includes(row[dimensionName] as string),
@@ -212,6 +216,7 @@
 
   $: columns = $virtualizedTableColumns(
     tableRows,
+    !!comparisonTimeRange,
     $leaderboardShowContextForAllMeasures ? visibleMeasureNames : undefined,
   ).map((column) => {
     // Measure columns with an exact variant get a precision chip in their header.

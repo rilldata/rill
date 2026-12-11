@@ -12,7 +12,6 @@
   import { useExploreState } from "@rilldata/web-common/features/dashboards/stores/dashboard-stores";
   import DashboardLoading from "@rilldata/web-common/features/dashboards/state-managers/loaders/DashboardLoading.svelte";
   import { isUrlTooLong } from "@rilldata/web-common/features/dashboards/url-state/url-length-limits";
-  import { useExploreValidSpec } from "@rilldata/web-common/features/explores/selectors";
   import { eventBus } from "@rilldata/web-common/lib/event-bus/event-bus";
   import {
     extractErrorMessage,
@@ -39,9 +38,6 @@
   const StateManagers = getStateManagers();
   const { expressionFilterManager, timeFilterManager } = StateManagers;
 
-  $: exploreSpecQuery = useExploreValidSpec(client, exploreName);
-  $: exploreSpec = $exploreSpecQuery.data?.explore ?? {};
-  $: metricsViewName = exploreSpec?.metricsView ?? "";
   $: exploreStore = useExploreState(exploreName);
 
   $: dataLoader = new DashboardStateDataLoader(
@@ -57,8 +53,6 @@
   $: if (dataLoader) {
     stateSync?.teardown();
     stateSync = new DashboardStateSync(
-      client,
-      metricsViewName,
       exploreName,
       storageNamespacePrefix,
       dataLoader,
