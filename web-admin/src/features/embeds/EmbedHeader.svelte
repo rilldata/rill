@@ -123,7 +123,9 @@
   >
     {#if $isErrorStoreEmpty}
       {#if navigationBarEnabled}
-        <nav class="flex-1 text-[length:var(--chrome-font-size,inherit)]">
+        <nav
+          class="flex-1 min-w-0 text-[length:var(--chrome-font-size,inherit)]"
+        >
           <ol class="flex items-center pl-4">
             {#if !onProjectPage}
               <div class="flex gap-x-2">

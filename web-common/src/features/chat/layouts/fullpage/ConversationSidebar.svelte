@@ -17,6 +17,8 @@
   export let conversationManager: ConversationManager;
   export let basePath: string;
   export let collapsed = false;
+  // Rendered inside the phone drawer: fills it instead of taking the sidebar width.
+  export let drawer = false;
   export let onToggle: () => void = () => {};
   export let onConversationClick: () => void = () => {};
   export let onNewConversationClick: () => void = () => {};
@@ -57,7 +59,7 @@
   }
 </script>
 
-<div class="conversation-sidebar" class:collapsed>
+<div class="conversation-sidebar" class:collapsed class:drawer>
   {#if collapsed}
     <!-- Collapsed state: icon-only buttons -->
     <div class="collapsed-actions">
@@ -200,16 +202,30 @@
   }
 
   @media (max-width: 640px) {
-    .conversation-sidebar:not(.collapsed) {
-      width: 100%;
-      height: 200px;
+    /* The layout stacks vertically, so the sidebar divides with a bottom
+       border instead of a right one. */
+    .conversation-sidebar {
+      @apply border-r-0 border-b;
     }
 
-    .conversation-list {
-      display: flex;
-      flex-direction: row;
-      overflow-x: auto;
-      gap: 0.25rem;
+    /* Collapsed: a compact horizontal action bar instead of a vertical
+       icon rail, which would otherwise push the chat far down the page. */
+    .conversation-sidebar.collapsed {
+      @apply flex-row items-center;
+      width: 100%;
     }
+
+    .collapsed-actions {
+      @apply flex-row;
+    }
+
+    .collapsed-footer {
+      @apply flex-row mt-0 ml-auto;
+    }
+  }
+
+  /* After the breakpoints so it wins over their sidebar widths and borders. */
+  .conversation-sidebar.drawer {
+    @apply size-full border-0;
   }
 </style>

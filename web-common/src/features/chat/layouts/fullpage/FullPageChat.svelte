@@ -1,9 +1,12 @@
 <script lang="ts">
   import { beforeNavigate } from "$app/navigation";
+  import * as Dialog from "@rilldata/web-common/components/dialog";
   import { page } from "$app/stores";
   import { featureFlags } from "@rilldata/web-common/features/feature-flags";
   import { projectChat } from "@rilldata/web-common/features/project/chat-context.ts";
+  import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
   import { onMount } from "svelte";
+  import { mediaQueryStore } from "@rilldata/web-common/lib/store-utils/media-query-store";
   import { useRuntimeClient } from "@rilldata/web-common/runtime-client/v2";
   import {
     cleanupConversationManager,
@@ -44,6 +47,29 @@
 
   let chatInputComponent: ChatInput;
 
+  // On a phone the sidebar stays a one-row bar, and the conversation list opens
+  // in a modal drawer: focus stays inside it and Escape or a tap outside closes it.
+  // It always starts closed and closes once a conversation is picked,
+  // so its state is kept here and not in the persisted desktop preference.
+  // Same breakpoint as the stacked layout below.
+  const isPhone = mediaQueryStore("(max-width: 640px)");
+  let drawerOpen = false;
+  $: if (!$isPhone) drawerOpen = false;
+  // Picking a conversation sends focus to the composer instead of back to the drawer's trigger.
+  let focusInputOnDrawerClose = false;
+
+  function closeDrawerToInput() {
+    focusInputOnDrawerClose = true;
+    drawerOpen = false;
+  }
+
+  function onDrawerCloseAutoFocus(event: Event) {
+    if (!focusInputOnDrawerClose) return;
+    focusInputOnDrawerClose = false;
+    event.preventDefault();
+    chatInputComponent?.focusInput();
+  }
+
   function onMessageSend() {
     chatInputComponent?.focusInput();
   }
@@ -67,18 +93,51 @@
 
 <div class="chat-fullpage">
   <!-- Conversation List Sidebar -->
-  {#if !readOnly}
+  {#if !readOnly && $isPhone}
+    <ConversationSidebar
+      {conversationManager}
+      basePath={`/${organization}/${project}/-/ai`}
+      collapsed
+      onToggle={() => (drawerOpen = true)}
+      onNewConversationClick={() => chatInputComponent?.focusInput()}
+    >
+      <svelte:fragment slot="collapsed-footer">
+        <slot name="sidebar-collapsed-footer" />
+      </svelte:fragment>
+    </ConversationSidebar>
+
+    <Dialog.Root bind:open={drawerOpen}>
+      <!-- A left-side drawer instead of the centered dialog box. -->
+      <Dialog.Content
+        noClose
+        class="left-0 top-0 flex h-full w-[min(320px,85vw)] max-w-none translate-x-0 translate-y-0 gap-0 rounded-none border-y-0 border-l-0 p-0 sm:rounded-none"
+        onCloseAutoFocus={onDrawerCloseAutoFocus}
+      >
+        <Dialog.Title class="sr-only"
+          >{m.chat_conversation_history()}</Dialog.Title
+        >
+        <ConversationSidebar
+          {conversationManager}
+          basePath={`/${organization}/${project}/-/ai`}
+          drawer
+          onToggle={() => (drawerOpen = false)}
+          onConversationClick={closeDrawerToInput}
+          onNewConversationClick={closeDrawerToInput}
+        >
+          <svelte:fragment slot="footer">
+            <slot name="sidebar-footer" />
+          </svelte:fragment>
+        </ConversationSidebar>
+      </Dialog.Content>
+    </Dialog.Root>
+  {:else if !readOnly}
     <ConversationSidebar
       {conversationManager}
       basePath={`/${organization}/${project}/-/ai`}
       collapsed={$conversationSidebarCollapsed}
       onToggle={toggleConversationSidebar}
-      onConversationClick={() => {
-        chatInputComponent?.focusInput();
-      }}
-      onNewConversationClick={() => {
-        chatInputComponent?.focusInput();
-      }}
+      onConversationClick={() => chatInputComponent?.focusInput()}
+      onNewConversationClick={() => chatInputComponent?.focusInput()}
     >
       <svelte:fragment slot="footer">
         <slot name="sidebar-footer" />
