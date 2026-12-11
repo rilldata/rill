@@ -95,6 +95,7 @@ func DotenvUploadCmd(ch *cmdutil.Helper) *cobra.Command {
 var dotenvURLs = map[string]string{
 	"cloud":   "gs://rill-devtool/dotenv/cloud-dev.env",
 	"minimal": "gs://rill-devtool/dotenv/cloud-dev.env", // "minimal" uses the same .env as "cloud"
+	"k8s":     "gs://rill-devtool/dotenv/cloud-dev.env", // "k8s" uses the same .env as "cloud"
 	"e2e":     "gs://rill-devtool/dotenv/cloud-e2e.env",
 	"other":   "gs://rill-devtool/dotenv/other.env",
 }
