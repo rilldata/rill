@@ -8,6 +8,7 @@
   import EmbedUsersTable from "@rilldata/web-admin/features/embed-users/EmbedUsersTable.svelte";
   import { getEmbedUsersQueryOptions } from "@rilldata/web-admin/features/embed-users/selectors";
   import { AlertDialogConfirmation } from "@rilldata/web-common/components/alert-dialog";
+  import { Button } from "@rilldata/web-common/components/button";
   import { Search } from "@rilldata/web-common/components/search";
   import RadixLarge from "@rilldata/web-common/components/typography/RadixLarge.svelte";
   import { debounce } from "@rilldata/web-common/lib/create-debouncer";
@@ -104,7 +105,16 @@
     </p>
   </div>
   {#if $usersQuery.isError}
-    <p class="text-red-500">{m.embed_users_error_loading()}</p>
+    <div class="flex flex-row items-center gap-x-3">
+      <span class="grow text-red-500">{m.embed_users_error_loading()}</span>
+      <Button
+        type="secondary"
+        loading={$usersQuery.isFetching}
+        onClick={() => $usersQuery.refetch()}
+      >
+        {m.common_retry()}
+      </Button>
+    </div>
   {/if}
   <Search
     bind:value={() => searchText, setSearchText}
@@ -113,15 +123,18 @@
     autofocus={false}
     showBorderOnFocus={false}
   />
-  <EmbedUsersTable
-    {organization}
-    {project}
-    usersQuery={$usersQuery}
-    isSearchPending={searchText !== debouncedSearchText}
-    scrollToTopTrigger={debouncedSearchText}
-    onDelete={confirmDelete}
-    onRetryDelete={deleteUser}
-  />
+  <!-- Without data, a failed request would render as an empty table, which reads as the project having no users. -->
+  {#if !$usersQuery.isError || $usersQuery.data}
+    <EmbedUsersTable
+      {organization}
+      {project}
+      usersQuery={$usersQuery}
+      isSearchPending={searchText !== debouncedSearchText}
+      scrollToTopTrigger={debouncedSearchText}
+      onDelete={confirmDelete}
+      onRetryDelete={deleteUser}
+    />
+  {/if}
 </div>
 
 <AlertDialogConfirmation

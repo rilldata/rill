@@ -64,14 +64,9 @@ func (s *Server) ListEmbedUsers(ctx context.Context, req *adminv1.ListEmbedUsers
 	}
 	pageSize := validPageSize(req.PageSize)
 
-	proj, err := s.admin.DB.FindProjectByName(ctx, req.Org, req.Project)
+	proj, err := s.findProjectForManagingEmbedUsers(ctx, req.Org, req.Project)
 	if err != nil {
 		return nil, err
-	}
-
-	claims := auth.GetClaims(ctx)
-	if !claims.ProjectPermissions(ctx, proj.OrganizationID, proj.ID).ManageProject {
-		return nil, status.Error(codes.PermissionDenied, "does not have permission to manage embed users")
 	}
 
 	users, err := s.admin.DB.FindEmbedUsers(ctx, proj.ID, req.SearchPattern, token.Val, pageSize)
@@ -105,14 +100,9 @@ func (s *Server) ListEmbedUserResources(ctx context.Context, req *adminv1.ListEm
 		attribute.String("args.id", req.Id),
 	)
 
-	proj, err := s.admin.DB.FindProjectByName(ctx, req.Org, req.Project)
+	proj, err := s.findProjectForManagingEmbedUsers(ctx, req.Org, req.Project)
 	if err != nil {
 		return nil, err
-	}
-
-	claims := auth.GetClaims(ctx)
-	if !claims.ProjectPermissions(ctx, proj.OrganizationID, proj.ID).ManageProject {
-		return nil, status.Error(codes.PermissionDenied, "does not have permission to manage embed users")
 	}
 
 	embedUser, err := s.admin.DB.FindEmbedUser(ctx, req.Id)
@@ -184,14 +174,9 @@ func (s *Server) DeleteEmbedUser(ctx context.Context, req *adminv1.DeleteEmbedUs
 		attribute.String("args.id", req.Id),
 	)
 
-	proj, err := s.admin.DB.FindProjectByName(ctx, req.Org, req.Project)
+	proj, err := s.findProjectForManagingEmbedUsers(ctx, req.Org, req.Project)
 	if err != nil {
 		return nil, err
-	}
-
-	claims := auth.GetClaims(ctx)
-	if !claims.ProjectPermissions(ctx, proj.OrganizationID, proj.ID).ManageProject {
-		return nil, status.Error(codes.PermissionDenied, "does not have permission to manage embed users")
 	}
 
 	embedUser, err := s.admin.DB.FindEmbedUserIncludingDeleted(ctx, req.Id)
@@ -213,6 +198,19 @@ func (s *Server) DeleteEmbedUser(ctx context.Context, req *adminv1.DeleteEmbedUs
 	}
 
 	return &adminv1.DeleteEmbedUserResponse{}, nil
+}
+
+func (s *Server) findProjectForManagingEmbedUsers(ctx context.Context, org, project string) (*database.Project, error) {
+	proj, err := s.admin.DB.FindProjectByName(ctx, org, project)
+	if err != nil {
+		return nil, err
+	}
+
+	claims := auth.GetClaims(ctx)
+	if !claims.ProjectPermissions(ctx, proj.OrganizationID, proj.ID).ManageProject {
+		return nil, status.Error(codes.PermissionDenied, "does not have permission to manage embed users")
+	}
+	return proj, nil
 }
 
 func embedUserToPB(u *database.EmbedUserWithCounts) (*adminv1.EmbedUser, error) {

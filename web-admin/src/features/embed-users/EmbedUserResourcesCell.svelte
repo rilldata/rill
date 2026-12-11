@@ -141,6 +141,10 @@
               {/if}
             {/each}
           </Dropdown.Group>
+        {:else}
+          <div class="px-2 py-1 text-fg-secondary">
+            {m.embed_users_no_resources()}
+          </div>
         {/each}
       {/if}
     </Dropdown.Content>

@@ -2,6 +2,7 @@ import {
   getAdminServiceListEmbedUsersInfiniteQueryOptions,
   getAdminServiceListEmbedUsersQueryKey,
 } from "@rilldata/web-admin/client";
+import { toSubstringSearchPattern } from "@rilldata/web-admin/lib/search-pattern";
 
 const PAGE_SIZE = 50;
 const DELETING_POLL_MIN_INTERVAL_MS = 2000;
@@ -20,10 +21,7 @@ export function getEmbedUsersQueryOptions(
     project,
     {
       pageSize: PAGE_SIZE,
-      // Preserve literal, case-insensitive substring matching with SQL ILIKE.
-      searchPattern: searchText
-        ? `%${searchText.replace(/[\\%_]/g, "\\$&")}%`
-        : undefined,
+      searchPattern: toSubstringSearchPattern(searchText),
     },
     {
       query: {
