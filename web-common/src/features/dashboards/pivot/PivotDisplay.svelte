@@ -19,9 +19,8 @@
     MIN_PIVOT_SIDEBAR_WIDTH,
     pivotSidebarWidth,
   } from "@rilldata/web-common/features/dashboards/workspace/dashboard-layout-store";
-  import { derived } from "svelte/store";
+  import { derived, toStore } from "svelte/store";
   import { slide } from "svelte/transition";
-  import { useTimeControlStore } from "web-common/src/features/dashboards/time-controls/time-control-store.ts";
   import { ephemeralMeasureDialog } from "../ephemeral-measures/dialog-store";
   import {
     precisionStateFor,
@@ -57,16 +56,19 @@
       exactMeasures: { toggleExactMeasure },
     },
     timeRangeSummaryStore,
+    timeFilterManager,
+    dashboardConfigProvider: { metricsViewsProvider },
   } = stateManagers;
 
   const { exports } = featureFlags;
 
-  const timeControlsStore = useTimeControlStore(stateManagers);
-  $: timeControlsForPillActions = {
-    timeStart: $timeControlsStore.timeStart,
-    timeEnd: $timeControlsStore.timeEnd,
-    minTimeGrain: $timeControlsStore.minTimeGrain,
-  };
+  // Rune state, which this component can only follow through a store.
+  const timeControlsForPillActions = toStore(() => ({
+    timeStart: timeFilterManager.timeStart,
+    timeEnd: timeFilterManager.timeEnd,
+    minTimeGrain: metricsViewsProvider.largestMinTimeGrain,
+    availableTimeGrains: metricsViewsProvider.availableTimeGrains,
+  }));
 
   $: exploreHasTimeDimension = !!$timeRangeSummaryStore.data;
 
@@ -196,7 +198,7 @@
           metricsExplorerStore.setPivotRows($exploreName, rows)}
         setColumns={(columns) =>
           metricsExplorerStore.setPivotColumns($exploreName, columns)}
-        {timeControlsForPillActions}
+        timeControlsForPillActions={$timeControlsForPillActions}
       />
     </div>
   {/if}

@@ -8,30 +8,21 @@
     PopoverTrigger,
   } from "@rilldata/web-common/components/popover";
   import { getStateManagers } from "@rilldata/web-common/features/dashboards/state-managers/state-managers";
-  import { metricsExplorerStore } from "@rilldata/web-common/features/dashboards/stores/dashboard-stores";
-  import { useTimeControlStore } from "@rilldata/web-common/features/dashboards/time-controls/time-control-store";
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
 
-  const ctx = getStateManagers();
+  interface Props {
+    isOpen: boolean;
+    toggle: () => void;
+  }
+
+  let { isOpen = $bindable(), toggle }: Props = $props();
+
   const {
-    exploreName,
     selectors: {
       leaderboard: { leaderboardShowContextForAllMeasures },
     },
-  } = ctx;
-
-  const timeControlsStore = useTimeControlStore(ctx);
-  $: ({ showTimeComparison } = $timeControlsStore);
-
-  export let isOpen: boolean;
-  export let toggle: () => void;
-
-  // Ensure time comparison is enabled before toggling the leaderboard show context for all measures
-  function ensureTimeComparisonEnabled() {
-    if (!showTimeComparison) {
-      metricsExplorerStore.displayTimeComparison($exploreName, true);
-    }
-  }
+    timeFilterManager,
+  } = getStateManagers();
 </script>
 
 <Popover bind:open={isOpen}>
@@ -50,7 +41,10 @@
       theme
       checked={$leaderboardShowContextForAllMeasures}
       onCheckedChange={() => {
-        ensureTimeComparisonEnabled();
+        // The context columns need a time comparison.
+        if (!timeFilterManager.showComparison) {
+          timeFilterManager.setShowComparison(true);
+        }
 
         // Avoid race condition
         setTimeout(() => toggle(), 0);

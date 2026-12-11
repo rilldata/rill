@@ -123,6 +123,8 @@ export type TimeControlState = {
   // need to tell "this dashboard has no time dimension" apart from "we do not know yet".
   hasTimeSeries: boolean | undefined;
   ready: boolean;
+  // See `TimeFilterManager.rangeReady`.
+  rangeReady: boolean;
 };
 
 type TimeFilterManagerEvents = {
@@ -239,6 +241,10 @@ export class TimeFilterManager implements UrlParamsStore {
 
   public hasTimeSeries: boolean | undefined;
   public ready: boolean;
+  // True once queries can be scoped to the range:
+  // the interval resolved, or there is no time dimension to wait for.
+  // It stays false when the range fails to resolve with no previous interval; see `intervalError`.
+  public rangeReady: boolean;
 
   private events = new EventEmitter<TimeFilterManagerEvents>();
   public readonly on = this.events.on.bind(
@@ -578,6 +584,9 @@ export class TimeFilterManager implements UrlParamsStore {
       }
       return hasTimeSeries;
     });
+    this.rangeReady = $derived(
+      this.ready && (this.hasTimeSeries === false || !!this.interval),
+    );
   }
 
   public normalizeParams(urlParams: URLSearchParams): URLSearchParams {
@@ -985,6 +994,7 @@ export class TimeFilterManager implements UrlParamsStore {
 
       hasTimeSeries: this.hasTimeSeries,
       ready: this.ready,
+      rangeReady: this.rangeReady,
     }));
     return this.timeControlStore;
   }

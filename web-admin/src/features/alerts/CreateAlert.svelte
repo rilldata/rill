@@ -15,26 +15,30 @@
   import { BellPlusIcon } from "lucide-svelte";
 
   const {
-    selectors: {
-      timeRangeSelectors: { isCustomTimeRange },
-    },
     metricsViewName,
     exploreName,
     dashboardStore,
     expressionFilterManager,
+    timeFilterManager,
   } = getStateManagers();
   const missingRequiredFilters =
     expressionFilterManager.missingRequiredFiltersStore;
 
   const runtimeClient = useRuntimeClient();
 
-  $: metricsView = useMetricsViewValidSpec(runtimeClient, $metricsViewName);
-  $: hasTimeDimension = !!$metricsView?.data?.timeDimension;
+  const metricsView = $derived(
+    useMetricsViewValidSpec(runtimeClient, $metricsViewName),
+  );
+  const hasTimeDimension = $derived(!!$metricsView?.data?.timeDimension);
+  const isCustomTimeRange = $derived(
+    !!timeFilterManager.parsedTime?.isAbsolute ||
+      timeFilterManager.isCustomComparison,
+  );
   // An alert starts from the explore's filters,
   // so one created now would aggregate across the values of a required filter.
-  $: hasMissingRequired = $missingRequiredFilters.length > 0;
+  const hasMissingRequired = $derived($missingRequiredFilters.length > 0);
 
-  let open = false;
+  let open = $state(false);
 </script>
 
 {#if hasTimeDimension && $dashboardStore}
@@ -53,12 +57,12 @@
         <Tooltip
           distance={8}
           location="top"
-          suppress={!$isCustomTimeRange && !hasMissingRequired}
+          suppress={!isCustomTimeRange && !hasMissingRequired}
         >
           <Button
             {...props}
             compact
-            disabled={$isCustomTimeRange || hasMissingRequired}
+            disabled={isCustomTimeRange || hasMissingRequired}
             type="secondary"
             label={m.alert_create_alert()}
           >

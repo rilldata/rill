@@ -1,4 +1,3 @@
-import { chartSelectors } from "@rilldata/web-common/features/dashboards/state-managers/selectors/charts";
 import { measureFilterSelectors } from "@rilldata/web-common/features/dashboards/state-managers/selectors/measure-filters";
 import type { ExploreValidSpecResponse } from "@rilldata/web-common/features/explores/selectors";
 import type { V1MetricsViewTimeRangeResponse } from "@rilldata/web-common/runtime-client";
@@ -17,7 +16,6 @@ import { measureSelectors } from "./measures";
 import { pivotSelectors } from "./pivot";
 import { sortingSelectors } from "./sorting";
 import { tagSelectors } from "./tags";
-import { timeRangeSelectors } from "./time-range";
 import type { ReadablesObj, SelectorFnsObj } from "./types";
 import { leaderboardSelectors } from "./leaderboard";
 
@@ -112,15 +110,6 @@ export const createStateManagerReadables = (
     ),
 
     /**
-     * Readables related to the state of the time range selector
-     * for the dashboard.
-     */
-    timeRangeSelectors: createReadablesFromSelectors(
-      timeRangeSelectors,
-      dashboardDataReadables,
-    ),
-
-    /**
      * Readables related to the dashboard comparison state
      */
     comparison: createReadablesFromSelectors(
@@ -155,14 +144,6 @@ export const createStateManagerReadables = (
      * pivot sidebar) so the index is built once per spec change.
      */
     tags: createReadablesFromSelectors(tagSelectors, dashboardDataReadables),
-
-    /**
-     * Readables related to the chart interactions state
-     */
-    charts: createReadablesFromSelectors(
-      chartSelectors,
-      dashboardDataReadables,
-    ),
 
     /**
      * Readables related to the leaderboard
