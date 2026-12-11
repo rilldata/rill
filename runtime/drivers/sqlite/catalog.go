@@ -64,10 +64,6 @@ func (c *catalogStore) FindResources(ctx context.Context) ([]drivers.Resource, e
 		if err != nil {
 			return nil, err
 		}
-		r.Data, err = encCatalogData.decrypt(c.aead, r.Data)
-		if err != nil {
-			return nil, err
-		}
 		res = append(res, r)
 	}
 
@@ -91,7 +87,7 @@ func (c *catalogStore) CreateResource(ctx context.Context, v int64, r drivers.Re
 		c.instanceID,
 		r.Kind,
 		r.Name,
-		encCatalogData.encrypt(c.aead, r.Data),
+		r.Data,
 		now,
 		now,
 	)
@@ -112,7 +108,7 @@ func (c *catalogStore) UpdateResource(ctx context.Context, v int64, r drivers.Re
 		ctx,
 		"UPDATE catalogv2 SET name=?, data=?, updated_on=? WHERE instance_id=? AND kind=? AND lower(name)=lower(?)",
 		r.Name,
-		encCatalogData.encrypt(c.aead, r.Data),
+		r.Data,
 		time.Now(),
 		c.instanceID,
 		r.Kind,
