@@ -43,6 +43,7 @@ Most of our security concern is Rill Cloud, where users, organizations and proje
 ## Components that matter most / least
 
 Most important:
+
 1. Authorization and tenant isolation in the admin service: org and project RBAC (`admin/permissions.go`,
    `admin/server/*` handlers), usergroups, roles, invites, token issuance and revocation (`admin/pkg/authtoken/`,
    `admin/auth_token.go`), magic tokens, and the runtime JWTs the admin service mints.
