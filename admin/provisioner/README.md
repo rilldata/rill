@@ -74,5 +74,5 @@ When a deployment starts with a different provisioner than its runtime was provi
 2. Resets the resource for the new provisioner, keeping its ID. The runtime instance ID is derived from the resource ID, so it stays the same.
 3. Provisions the resource with the new provisioner and updates the deployment's runtime host.
 
-The old runtime's disk is not migrated. The new runtime starts with an empty disk and relies on the runtime's metastore backups in object storage to recover its state. That requires both runtimes to share the same data bucket, metastore ID and a metastore encryption keyring with the key the metastore was encrypted with (for Kubernetes provisioners, the same `metastore_encryption_keyring`).
+The old runtime's disk is not migrated. The new runtime starts with an empty disk and relies on the runtime's metastore backups in object storage to recover its state. That requires both runtimes to share the same data bucket and metastore ID.
 The admin service deliberately doesn't call `DeleteInstance` on the old runtime, since that would also delete the instance's data in object storage.

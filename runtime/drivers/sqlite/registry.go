@@ -107,23 +107,6 @@ func (c *connection) findInstances(_ context.Context, whereClause string, args .
 			return nil, err
 		}
 
-		// Decrypt the columns that hold secrets (no-op if the metastore isn't encrypted)
-		for _, v := range []struct {
-			col encryptedColumn
-			val *[]byte
-		}{
-			{encConnectors, &connectors},
-			{encProjectConnectors, &projectConnectors},
-			{encVariables, &variables},
-			{encProjectVariables, &projectVariables},
-			{encSystemVariables, &systemVariables},
-		} {
-			*v.val, err = v.col.decrypt(c.aead, *v.val)
-			if err != nil {
-				return nil, err
-			}
-		}
-
 		i.Connectors, err = unmarshalConnectors(connectors)
 		if err != nil {
 			return nil, err
@@ -293,11 +276,11 @@ func (c *connection) CreateInstance(_ context.Context, inst *drivers.Instance) e
 		inst.CatalogConnector,
 		now,
 		now,
-		encConnectors.encrypt(c.aead, connectors),
-		encProjectConnectors.encrypt(c.aead, projectConnectors),
-		encVariables.encrypt(c.aead, variables),
-		encProjectVariables.encrypt(c.aead, projectVariables),
-		encSystemVariables.encrypt(c.aead, systemVariables),
+		connectors,
+		projectConnectors,
+		variables,
+		projectVariables,
+		systemVariables,
 		featureFlags,
 		annotations,
 		publicPaths,
@@ -411,11 +394,11 @@ func (c *connection) EditInstance(_ context.Context, inst *drivers.Instance) err
 		inst.ProjectAIConnector,
 		inst.CatalogConnector,
 		now,
-		encConnectors.encrypt(c.aead, connectors),
-		encProjectConnectors.encrypt(c.aead, projectConnectors),
-		encVariables.encrypt(c.aead, variables),
-		encProjectVariables.encrypt(c.aead, projectVariables),
-		encSystemVariables.encrypt(c.aead, systemVariables),
+		connectors,
+		projectConnectors,
+		variables,
+		projectVariables,
+		systemVariables,
 		featureFlags,
 		annotations,
 		publicPaths,
