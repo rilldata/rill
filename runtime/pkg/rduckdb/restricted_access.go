@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"sync/atomic"
 
 	"github.com/jmoiron/sqlx"
@@ -41,26 +42,58 @@ type RestrictedAccess struct {
 	InitQueries []string
 }
 
+// Databases opened at the same path share a DuckDB instance (duckdb-go caches instances by path),
+// so restrictions are serialized, and restrictions records the locations each instance was restricted to.
+// It maps the instance's allowed locations as DuckDB reports them, which queries cannot change and which include the instance's own files,
+// to the locations requested (sqlStringList of the directories, then of the files).
+// shortcut: entries are never removed; there is one per path and set of locations a process opens, which is small.
+var (
+	restrictMu   sync.Mutex
+	restrictions = map[string]string{}
+)
+
 // apply restricts the database's access and then runs the restricted init queries.
 // The restriction applies to every connection of the database, not just conn.
+//
+// If another database opened at the same path has already restricted the shared DuckDB instance,
+// it only checks that the instance is restricted to the same locations, since DuckDB refuses to change them.
+// For example, the runtime opens a new handle when a connector's config changes, while the previous one may still be open.
 func (r *RestrictedAccess) apply(ctx context.Context, conn *sqlx.Conn) error {
 	dirs, files, err := r.AllowedLocations()
 	if err != nil {
 		return fmt.Errorf("failed to restrict access: %w", err)
 	}
-	qrys := []string{
-		// Load persistent secrets now (see SecretDirectory). DuckDB otherwise loads them on first use, and fails after the restriction.
-		// A secret lookup loads them; listing secrets would too, but it also lists the secrets stored in MotherDuck when the motherduck extension is loaded,
-		// which makes opening the database depend on MotherDuck's authentication.
-		"FROM which_secret('s3://', 's3')",
-		fmt.Sprintf("SET allowed_directories = %s", sqlStringList(dirs)),
-		fmt.Sprintf("SET allowed_paths = %s", sqlStringList(files)),
-		"SET enable_external_access = false",
+	want := sqlStringList(dirs) + sqlStringList(files)
+	restrictMu.Lock()
+	defer restrictMu.Unlock()
+	externalAccess, got, err := restriction(ctx, conn)
+	if err != nil {
+		return fmt.Errorf("failed to restrict access: %w", err)
 	}
-	for _, qry := range qrys {
-		if _, err := conn.ExecContext(ctx, qry); err != nil {
+	if !externalAccess {
+		if restrictions[got] != want {
+			return errors.New("failed to restrict access: another database opened at the same path restricted DuckDB to other locations")
+		}
+	} else {
+		qrys := []string{
+			// Load persistent secrets now (see SecretDirectory). DuckDB otherwise loads them on first use, and fails after the restriction.
+			// A secret lookup loads them; listing secrets would too, but it also lists the secrets stored in MotherDuck when the motherduck extension is loaded,
+			// which makes opening the database depend on MotherDuck's authentication.
+			"FROM which_secret('s3://', 's3')",
+			fmt.Sprintf("SET allowed_directories = %s", sqlStringList(dirs)),
+			fmt.Sprintf("SET allowed_paths = %s", sqlStringList(files)),
+			"SET enable_external_access = false",
+		}
+		for _, qry := range qrys {
+			if _, err := conn.ExecContext(ctx, qry); err != nil {
+				return fmt.Errorf("failed to restrict access: %w", err)
+			}
+		}
+		_, got, err = restriction(ctx, conn)
+		if err != nil {
 			return fmt.Errorf("failed to restrict access: %w", err)
 		}
+		restrictions[got] = want
 	}
 	for _, qry := range r.InitQueries {
 		if _, err := conn.ExecContext(ctx, qry); err != nil {
@@ -68,6 +101,14 @@ func (r *RestrictedAccess) apply(ctx context.Context, conn *sqlx.Conn) error {
 		}
 	}
 	return nil
+}
+
+// restriction returns whether conn's DuckDB instance allows external access, and the locations it allows as DuckDB reports them.
+func restriction(ctx context.Context, conn *sqlx.Conn) (bool, string, error) {
+	var externalAccess bool
+	var locations string
+	err := conn.QueryRowxContext(ctx, "SELECT current_setting('enable_external_access'), current_setting('allowed_directories')::VARCHAR || current_setting('allowed_paths')::VARCHAR").Scan(&externalAccess, &locations)
+	return externalAccess, locations, err
 }
 
 func (r *RestrictedAccess) validate() error {

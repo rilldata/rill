@@ -164,6 +164,37 @@ func TestRestrictedAccessInitQueries(t *testing.T) {
 	}
 }
 
+// TestRestrictedAccessSharedInstance checks that a database can open while another database at the same path, which shares its DuckDB instance, is open,
+// as long as it allows the same locations.
+func TestRestrictedAccessSharedInstance(t *testing.T) {
+	ctx := t.Context()
+	dirs := prepareRestrictedAccessDirs(t)
+	open := func(allowed ...string) (DB, error) {
+		db, err := NewDB(ctx, &DBOptions{
+			LocalPath:        dirs.local,
+			MemoryLimitGB:    1,
+			CPU:              1,
+			ReadWriteRatio:   0.5,
+			RestrictedAccess: &RestrictedAccess{AllowedLocations: allowDirs(allowed...), SecretDirectory: dirs.secrets},
+			Logger:           zap.NewNop(),
+		})
+		if err == nil {
+			t.Cleanup(func() { require.NoError(t, db.Close()) })
+		}
+		return db, err
+	}
+
+	db, err := open(dirs.allowed)
+	require.NoError(t, err)
+	_, err = db.CreateTableAsSelect(ctx, "t", fmt.Sprintf("SELECT x FROM read_csv(%s)", safeSQLString(dirs.insideFile)), &CreateTableOptions{})
+	require.NoError(t, err)
+	_, err = open(dirs.allowed)
+	require.NoError(t, err)
+
+	_, err = open(dirs.allowed, filepath.Dir(dirs.outsideFile))
+	require.ErrorContains(t, err, "restricted DuckDB to other locations")
+}
+
 func TestRestrictedAccessPersistentSecrets(t *testing.T) {
 	ctx := t.Context()
 	dirs := prepareRestrictedAccessDirs(t)
