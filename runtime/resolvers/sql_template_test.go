@@ -152,9 +152,16 @@ metrics_sql: |
   SELECT domain, total_visits FROM visits_metrics
   WHERE domain IN {{ as_sql_list .args.domains }}
 `,
+			// Args printed as is must be numbers (see runtime/parser/template_sql_args.go)
+			"apis/by_domain_raw.yaml": `
+type: api
+metrics_sql: |
+  SELECT domain, total_visits FROM visits_metrics
+  WHERE domain = '{{ .args.domain }}'
+`,
 		},
 	})
-	testruntime.RequireReconcileState(t, rt, instanceID, 5, 0, 0)
+	testruntime.RequireReconcileState(t, rt, instanceID, 6, 0, 0)
 
 	resolve := func(name string, args map[string]any) ([]map[string]any, error) {
 		api, err := rt.APIForName(context.Background(), instanceID, name, &runtime.SecurityClaims{})
@@ -206,4 +213,16 @@ metrics_sql: |
 		require.NoError(t, err, payload)
 		require.Empty(t, rows, payload)
 	}
+
+	// A string printed as is fails the call, unless an admin turned the checks off for the project
+	_, err := resolve("by_domain_raw", map[string]any{"domain": "a.com"})
+	require.ErrorContains(t, err, "must be a number")
+	inst, err := rt.Instance(t.Context(), instanceID)
+	require.NoError(t, err)
+	unchecked := *inst
+	unchecked.Annotations = map[string]string{uncheckedArgsAnnotation: "true"}
+	require.NoError(t, rt.EditInstance(t.Context(), &unchecked, false))
+	rows, err := resolve("by_domain_raw", map[string]any{"domain": "a.com"})
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
 }
