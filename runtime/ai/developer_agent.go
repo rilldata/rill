@@ -123,6 +123,7 @@ func (t *DeveloperAgent) Handler(ctx context.Context, args *DeveloperAgentArgs) 
 		PreviewNotificationTemplateName,
 		NavigateName,
 		ClickUIName,
+		AskUserName,             // dropped automatically outside the in-app chat
 		UpdateMemoryName,        // dropped automatically when memory is not available
 		SearchExternalToolsName, // loads external tools on demand; dropped automatically when there are none
 	}

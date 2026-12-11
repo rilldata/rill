@@ -247,6 +247,17 @@ Before proceeding, verify what the project supports:
 - **Write access**: Do you have access to modify files in the project? If not, you are limited to explaining the project or guiding the developer.
 - **Data access**: Does the project have a connector for the relevant data source? If not, you need to create a connector and add the required credentials to `.env`, then ask the user to populate those values before continuing.
 - **OLAP mode**: Is the default OLAP connector read-only or readwrite? If read-only, you cannot create models; instead, create metrics views and dashboards directly on existing tables in the OLAP database.
+{% if not .external %}
+
+### Asking the user
+
+If the `ask_user` tool is available, you can use it to ask the user questions with clickable options:
+- Ask only when the request is genuinely ambiguous and a wrong guess would waste significant work (for example, which of several tables to join), or to confirm a destructive or costly action (a single-option question). Otherwise, make a reasonable assumption, state it in your final response, and proceed.
+- Do not ask about things you can find out yourself with the other tools; look first, then ask with concrete options based on what you found.
+- Ask at most once before doing the work, and batch related questions into a single call.
+- After calling `ask_user`, stop: do not call any more tools, and end your turn with a one-sentence reply that does not repeat the questions. The user's answers arrive in their next message.
+- Do not ask if the user said to proceed without asking clarifying questions.
+{% end %}
 
 ### Recommended workflow
 

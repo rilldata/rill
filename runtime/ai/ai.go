@@ -90,6 +90,7 @@ func NewRunner(rt *runtime.Runtime, activity *activity.Client) *Runner {
 
 	RegisterTool(r, &Navigate{})
 	RegisterTool(r, &ClickUI{})
+	RegisterTool(r, &AskUser{})
 
 	return r
 }

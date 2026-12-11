@@ -13,6 +13,14 @@
 
 import type { Message } from "@rilldata/web-common/proto/gen/rill/runtime/v1/api_pb";
 import { dedupe } from "@rilldata/web-common/lib/arrayUtils";
+import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
+import type { V1AskUserAnswer } from "@rilldata/web-common/runtime-client";
+import {
+  describeAnswer,
+  parseAskUserQuestions,
+  type AskUserBlock,
+  type AskUserQuestion,
+} from "./ask-user/ask-user-block";
 import { MessageContentType, MessageType, ToolName } from "../types";
 import { type ChartBlock } from "./chart/chart-block";
 import { type FileDiffBlock } from "./file-diff/file-diff-block";
@@ -54,9 +62,11 @@ export type Block =
   | WorkingBlock
   | SimpleToolCall
   | MemoryUpdateBlock
-  | McpAuthRequiredBlock;
+  | McpAuthRequiredBlock
+  | AskUserBlock;
 
 export type {
+  AskUserBlock,
   ChartBlock,
   FileDiffBlock,
   TextBlock,
@@ -91,6 +101,7 @@ export function transformToBlocks(
   // messages in the array, so we need the data ready before we encounter the target.
   const resultMap = buildResultMessageMap(uniqueMessages);
   const feedbackMap = buildFeedbackMap(uniqueMessages);
+  const askUser = buildAskUserData(uniqueMessages);
 
   // Accumulator for messages going into the current thinking block
   let thinkingMessages: Message[] = [];
@@ -119,7 +130,9 @@ export function transformToBlocks(
         // Attach feedback for assistant messages (router_agent results)
         const feedback =
           msg.role === "assistant" ? feedbackMap.get(msg.id) : undefined;
-        blocks.push(createTextBlock(msg, feedback));
+        blocks.push(
+          createTextBlock(askUser.answerMessages.get(msg.id) ?? msg, feedback),
+        );
         break;
       }
 
@@ -130,6 +143,9 @@ export function transformToBlocks(
       case "block": {
         flushThinking(true);
         const block = routing.config.createBlock?.(msg, resultMap.get(msg.id));
+        if (block?.type === "ask-user") {
+          applyAskUserState(block, askUser, uniqueMessages.indexOf(msg));
+        }
         if (block) {
           blocks.push(block);
         }
@@ -336,4 +352,107 @@ function buildFeedbackMap(messages: Message[]): Map<string, FeedbackData> {
   }
 
   return feedbackMap;
+}
+
+// ----- Ask User -----
+
+/** Answers as stored in a router_agent call's args (see AskUserAnswerArgs in runtime/ai/ask_user.go). */
+interface AskUserAnswerContent {
+  question_call_id: string;
+  question_id: string;
+  selections?: { option_id: string; note?: string }[];
+}
+
+interface AskUserData {
+  /** Answers keyed by ask_user call ID, then question ID. */
+  answers: Map<string, Map<string, V1AskUserAnswer>>;
+  /** Position of the last user turn in the message list, or -1. */
+  lastUserTurnIndex: number;
+  /** User turns that carry answers, re-written to show the chosen options instead of the server-built prompt. */
+  answerMessages: Map<string, Message>;
+}
+
+/**
+ * Collects the answers to ask_user questions, which are carried by later router_agent calls.
+ * An answered or stale question can no longer be answered.
+ */
+function buildAskUserData(messages: Message[]): AskUserData {
+  const questionsByCall = new Map<string, AskUserQuestion[]>();
+  const data: AskUserData = {
+    answers: new Map(),
+    lastUserTurnIndex: -1,
+    answerMessages: new Map(),
+  };
+
+  messages.forEach((msg, i) => {
+    if (msg.type !== MessageType.CALL) return;
+    if (msg.tool === ToolName.ASK_USER) {
+      questionsByCall.set(msg.id, parseAskUserQuestions(msg));
+      return;
+    }
+    if (msg.tool !== ToolName.ROUTER_AGENT || msg.role !== "user") return;
+    data.lastUserTurnIndex = i;
+
+    const answers = parseAnswerContent(msg);
+    if (!answers.length) return;
+    const lines: string[] = [];
+    for (const a of answers) {
+      const answer: V1AskUserAnswer = {
+        questionCallId: a.question_call_id,
+        questionId: a.question_id,
+        selections: (a.selections ?? []).map((sel) => ({
+          optionId: sel.option_id,
+          note: sel.note,
+        })),
+      };
+      let byQuestion = data.answers.get(a.question_call_id);
+      if (!byQuestion) {
+        byQuestion = new Map();
+        data.answers.set(a.question_call_id, byQuestion);
+      }
+      byQuestion.set(a.question_id, answer);
+
+      const question = questionsByCall
+        .get(a.question_call_id)
+        ?.find((q) => q.id === a.question_id);
+      if (question) {
+        lines.push(
+          describeAnswer(question, answer, m.chat_ask_user_other()).join(", "),
+        );
+      }
+    }
+
+    const display = msg.clone();
+    display.contentData = JSON.stringify({ prompt: lines.join("; ") });
+    display.contentType = MessageContentType.JSON;
+    data.answerMessages.set(msg.id, display);
+  });
+
+  return data;
+}
+
+function parseAnswerContent(msg: Message): AskUserAnswerContent[] {
+  if (msg.contentType !== MessageContentType.JSON) return [];
+  try {
+    const content = JSON.parse(msg.contentData || "") as {
+      ask_user_answers?: AskUserAnswerContent[];
+    };
+    return content.ask_user_answers ?? [];
+  } catch {
+    return [];
+  }
+}
+
+function applyAskUserState(
+  block: AskUserBlock,
+  data: AskUserData,
+  callIndex: number,
+): void {
+  const answers = data.answers.get(block.callId);
+  if (answers) {
+    block.state = "answered";
+    block.answers = answers;
+  } else if (data.lastUserTurnIndex > callIndex) {
+    block.state = "stale";
+  }
 }

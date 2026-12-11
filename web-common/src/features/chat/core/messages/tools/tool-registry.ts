@@ -32,6 +32,10 @@ import {
 } from "@rilldata/web-common/features/chat/memory/memory-update-block";
 import { invalidateAIMemories } from "@rilldata/web-common/features/chat/memory/memory-store";
 import { clickUIAction } from "../../ui-actions";
+import {
+  createAskUserBlock,
+  type AskUserBlock,
+} from "../ask-user/ask-user-block";
 
 // =============================================================================
 // RENDER MODES
@@ -55,7 +59,8 @@ export type ToolBlockType =
   | FileDiffBlock
   | SimpleToolCall
   | MemoryUpdateBlock
-  | McpAuthRequiredBlock;
+  | McpAuthRequiredBlock
+  | AskUserBlock;
 
 /**
  * Configuration for a tool's rendering behavior.
@@ -128,6 +133,12 @@ const TOOL_CONFIGS: Partial<Record<string, ToolConfig>> = {
     renderMode: "block",
     createBlock: createSimpleTooCall,
     onResult: handleClickUIToolResult,
+  },
+
+  // Questions with clickable answers; the answers are attached in block-transform.ts
+  [ToolName.ASK_USER]: {
+    renderMode: "block",
+    createBlock: createAskUserBlock,
   },
 
   // Memory: render as a "Memory updated" notice and refresh the memory list when the call completes

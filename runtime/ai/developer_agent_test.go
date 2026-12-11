@@ -288,3 +288,65 @@ managed: true
 	require.NoError(t, err)
 	require.Equal(t, "duckdb", inst.ResolveOLAPConnector())
 }
+
+func TestDeveloperAskUser(t *testing.T) {
+	// Setup a project with several tables the user could mean
+	rt, instanceID := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{
+		AIConnector: "openai",
+		Files: map[string]string{
+			"rill.yaml": `
+olap_connector: duckdb
+`,
+			"connectors/duckdb.yaml": `
+type: connector
+driver: duckdb
+`,
+			"models/orders.sql": `SELECT range AS id, range % 10 AS customer_id, range % 5 AS product_id, range * 1.5 AS amount FROM range(100)`,
+			"models/customers.sql": `SELECT range AS id, 'customer_' || range AS name FROM range(10)`,
+			"models/products.sql":  `SELECT range AS id, 'product_' || range AS name FROM range(5)`,
+		},
+	})
+	testruntime.RequireReconcileState(t, rt, instanceID, 5, 0, 0)
+
+	s := newEval(t, rt, instanceID)
+
+	// An ambiguous request should make the agent ask and stop without changing files
+	var res *ai.RouterAgentResult
+	_, err := s.CallTool(t.Context(), ai.RoleUser, ai.RouterAgentName, &res, ai.RouterAgentArgs{
+		Prompt: "Add a model that joins orders with another table.",
+		Agent:  ai.DeveloperAgentName,
+	})
+	require.NoError(t, err)
+	askCall, ok := s.LatestMessage(ai.FilterByTool(ai.AskUserName), ai.FilterByType(ai.MessageTypeCall))
+	require.True(t, ok, "expected the agent to call ask_user")
+	_, ok = s.LatestMessage(ai.FilterByTool(ai.DevelopFileName), ai.FilterByType(ai.MessageTypeCall))
+	require.False(t, ok, "expected the agent to stop after ask_user")
+	last, ok := s.LatestMessage(ai.FilterByParent(askCall.ParentID), ai.FilterByType(ai.MessageTypeCall))
+	require.True(t, ok)
+	require.Equal(t, askCall.ID, last.ID, "expected no tool calls after ask_user")
+
+	// Answer the first question with an option that mentions customers, and skip the others
+	askArgs := s.MustUnmarshalMessageContent(askCall).(*ai.AskUserArgs)
+	q := askArgs.Questions[0]
+	selection := ai.AskUserSelectionArgs{OptionID: "other", Note: "the customers table"}
+	for _, o := range q.Options {
+		if strings.Contains(strings.ToLower(o.Label), "customer") {
+			selection = ai.AskUserSelectionArgs{OptionID: o.ID}
+			break
+		}
+	}
+	answers := []*ai.AskUserAnswerArgs{{QuestionCallID: askCall.ID, QuestionID: q.ID, Selections: []ai.AskUserSelectionArgs{selection}}}
+	prompt, err := s.ResolveAskUserAnswers(answers)
+	require.NoError(t, err)
+
+	// The answer lets the agent continue
+	_, err = s.CallTool(t.Context(), ai.RoleUser, ai.RouterAgentName, &res, ai.RouterAgentArgs{
+		Prompt:         prompt,
+		AskUserAnswers: answers,
+	})
+	require.NoError(t, err)
+	require.Equal(t, ai.DeveloperAgentName, res.Agent)
+	_, ok = s.LatestMessage(ai.FilterByTool(ai.DevelopFileName), ai.FilterByType(ai.MessageTypeCall))
+	require.True(t, ok, "expected the agent to develop a file after the answer")
+	testruntime.RequireReconcileState(t, rt, instanceID, -1, 0, 0)
+}
