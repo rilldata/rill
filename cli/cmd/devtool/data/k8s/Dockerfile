@@ -6,7 +6,6 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY . .
-# Unlike release builds, skips the databricks_kernel tag, whose ~95MB static library slows linking.
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     go build -tags minicore_disabled -o /rill cli/main.go
 

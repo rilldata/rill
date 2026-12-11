@@ -110,4 +110,3 @@ Pass `--except runtime` to skip steps 2 and 3 when you didn't change runtime cod
 `--reset` also deletes the `rill-devtool` namespace.
 
 Runtimes reach admin and its JWKS on `localhost:8080` through a sidecar that forwards to `host.docker.internal`.
-The image is built without the `databricks_kernel` build tag to keep builds fast.
