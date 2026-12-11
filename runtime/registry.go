@@ -692,7 +692,7 @@ func (r *registryCache) retryFirstLoad(iwc *instanceWithController) error {
 		if iwc.ctx.Err() != nil {
 			return iwc.ctx.Err()
 		}
-		iwc.logger.Warn("failed to load the instance's config from the admin service, retrying", zap.Error(err), zap.Duration("backoff", backoff))
+		iwc.logger.Warn("failed to load the instance's config from the admin service, retrying", zap.Bool("has_error", err != nil), zap.Duration("backoff", backoff))
 
 		select {
 		case <-time.After(backoff):
