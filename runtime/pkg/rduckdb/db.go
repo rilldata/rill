@@ -240,21 +240,6 @@ func NewDB(ctx context.Context, opts *DBOptions) (DB, error) {
 	}
 	start := time.Now()
 
-	// migrate db from old storage structure to new
-	err = db.migrateDB()
-	if err != nil && !errors.Is(err, context.Canceled) {
-		// do not return error just truncate the directory and start fresh
-		db.logger.Error("failed to migrate db", zap.Error(err), observability.ZapCtx(ctx))
-		err = os.RemoveAll(db.localPath)
-		if err != nil {
-			return nil, err
-		}
-		err = os.MkdirAll(db.localPath, fs.ModePerm)
-		if err != nil {
-			return nil, err
-		}
-	}
-
 	// By adding a _duckdb_on_gcs_.txt we can check if the db files are synced to cloud storage.
 	// If db files are present on cloud storage, the source of truth is cloud storage else local storage.
 	// The file _duckdb_on_gcs_.txt with true/false as content
@@ -980,7 +965,11 @@ func (d *db) openDBAndAttach(ctx context.Context, uri, ignoreTable string, unres
 	// this is required since spaces and other special characters are valid in db file path but invalid and hence encoded in URL
 	// The init queries run for every new connection the pool opens, for as long as the returned DB is in use.
 	// So they must not use the caller's ctx, which may be cancelled while the DB is still open.
-	connInit := newConnInitializer(d.ctx, d.opts.ConnInitQueries, d.opts.RestrictedAccess)
+	var sharedPath string
+	if read {
+		sharedPath = dsn.Path
+	}
+	connInit := newConnInitializer(d.ctx, d.opts.ConnInitQueries, d.opts.RestrictedAccess, sharedPath)
 	connector, err := duckdb.NewConnector(generateDSN(dsn.Path, query.Encode()), connInit.init)
 	if err != nil {
 		return nil, err
@@ -1387,135 +1376,6 @@ func (d *db) removeSnapshot(ctx context.Context, id int) error {
 
 	_, err = d.dbHandle.ExecContext(ctx, fmt.Sprintf("DROP SCHEMA IF EXISTS %s CASCADE", schemaName(id)))
 	return err
-}
-
-func (d *db) migrateDB() error {
-	// does not accept context by choice so that migration is not interrupted by context cancel
-	// The queries are expected to be fast
-	entries, err := os.ReadDir(d.opts.LocalPath)
-	if err != nil {
-		return err
-	}
-	if len(entries) == 0 {
-		return nil
-	}
-
-	// presence of meta.json indicates that the db is already migrated
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-		_, err := os.Stat(filepath.Join(d.localPath, entry.Name(), "meta.json"))
-		if err == nil {
-			// already migrated
-			return nil
-		}
-	}
-
-	// files are in old structure
-	// Table migration requires following things:
-	// 1. Move the db file named <version>.db to the version folder
-	// 2. Rename the table from "default" to the table name
-	// 3. Create meta.json
-	//
-	// Views are directly present in main.db and are not versioned in old structure
-	tables := make(map[string]*tableMeta)
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-		contents, err := os.ReadFile(filepath.Join(d.localPath, entry.Name(), "version.txt"))
-		if err != nil {
-			// version.txt not found, skip this directory, also safe to delete this directory
-			_ = os.RemoveAll(filepath.Join(d.localPath, entry.Name()))
-			continue
-		}
-		// get version
-		version := strings.TrimSpace(string(contents))
-		if !isTableVersion(version) {
-			// Not a version we wrote, so don't use it to construct paths. Also safe to delete this directory.
-			_ = os.RemoveAll(filepath.Join(d.localPath, entry.Name()))
-			continue
-		}
-		err = d.initLocalTable(entry.Name(), version)
-		if err != nil {
-			return err
-		}
-
-		err = os.Rename(filepath.Join(d.localPath, entry.Name(), fmt.Sprintf("%v.db", version)), filepath.Join(d.localPath, entry.Name(), version, "data.db"))
-		if err != nil {
-			return err
-		}
-		_ = os.RemoveAll(filepath.Join(d.localPath, entry.Name(), "version.txt"))
-		err = renameTable(context.Background(), filepath.Join(d.localPath, entry.Name(), version, "data.db"), "default", entry.Name())
-		if err != nil {
-			return err
-		}
-		// create meta.json file
-		meta := &tableMeta{
-			Name:           entry.Name(),
-			Version:        version,
-			CreatedVersion: version,
-			Type:           "TABLE",
-		}
-		err = d.writeTableMeta(entry.Name(), meta)
-		if err != nil {
-			return err
-		}
-		tables[entry.Name()] = meta
-	}
-
-	// handle views
-	// present directly in main.db file
-	if err := d.migrateViews(tables); err != nil {
-		return err
-	}
-	// drop the old db files
-	_ = os.RemoveAll(filepath.Join(d.localPath, "main.db"))
-	_ = os.RemoveAll(filepath.Join(d.localPath, "main.db.wal"))
-	return err
-}
-
-func (d *db) migrateViews(existingTables map[string]*tableMeta) error {
-	db, err := sql.Open("duckdb", filepath.Join(d.localPath, "main.db"))
-	if err != nil {
-		return err
-	}
-	defer db.Close()
-
-	rows, err := db.Query("SELECT view_name, sql FROM duckdb_views() WHERE database_name = current_database() AND schema_name = current_schema() AND internal = false")
-	if err != nil {
-		return err
-	}
-	var viewName, viewSQL string
-	for rows.Next() {
-		err = rows.Scan(&viewName, &viewSQL)
-		if err != nil {
-			return err
-		}
-		if _, ok := existingTables[viewName]; ok {
-			// view on a table, skip
-			continue
-		}
-		err := d.initLocalTable(viewName, "")
-		if err != nil {
-			return err
-		}
-		version := newVersion()
-		// create meta.json file
-		meta := &tableMeta{
-			Name:           viewName,
-			Version:        version,
-			CreatedVersion: version,
-			Type:           "VIEW",
-			SQL:            viewSQL,
-		}
-		err = d.writeTableMeta(viewName, meta)
-		if err != nil {
-			return err
-		}
-	}
-	return rows.Err()
 }
 
 func (d *db) duckdbOnGCS() (bool, error) {

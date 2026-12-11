@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"sync/atomic"
 
 	"github.com/jmoiron/sqlx"
@@ -41,26 +42,26 @@ type RestrictedAccess struct {
 	InitQueries []string
 }
 
+// Databases opened at the same path share a DuckDB instance (duckdb-go caches instances by path),
+// so restrictions are serialized, and restrictions records the restriction of the latest instance at each shareable path.
+// A path has at most one live instance, so each restriction of a new instance replaces the previous record.
+var (
+	restrictMu   sync.Mutex
+	restrictions = map[string]restrictionRecord{}
+)
+
+type restrictionRecord struct {
+	// requested is the locations requested: sqlStringList of the directories, then of the files.
+	requested string
+	// reported is the locations as DuckDB reports them, which queries cannot change and which include the instance's own files.
+	reported string
+}
+
 // apply restricts the database's access and then runs the restricted init queries.
 // The restriction applies to every connection of the database, not just conn.
-func (r *RestrictedAccess) apply(ctx context.Context, conn *sqlx.Conn) error {
-	dirs, files, err := r.AllowedLocations()
-	if err != nil {
+func (r *RestrictedAccess) apply(ctx context.Context, conn *sqlx.Conn, sharedPath string) error {
+	if err := r.restrict(ctx, conn, sharedPath); err != nil {
 		return fmt.Errorf("failed to restrict access: %w", err)
-	}
-	qrys := []string{
-		// Load persistent secrets now (see SecretDirectory). DuckDB otherwise loads them on first use, and fails after the restriction.
-		// A secret lookup loads them; listing secrets would too, but it also lists the secrets stored in MotherDuck when the motherduck extension is loaded,
-		// which makes opening the database depend on MotherDuck's authentication.
-		"FROM which_secret('s3://', 's3')",
-		fmt.Sprintf("SET allowed_directories = %s", sqlStringList(dirs)),
-		fmt.Sprintf("SET allowed_paths = %s", sqlStringList(files)),
-		"SET enable_external_access = false",
-	}
-	for _, qry := range qrys {
-		if _, err := conn.ExecContext(ctx, qry); err != nil {
-			return fmt.Errorf("failed to restrict access: %w", err)
-		}
 	}
 	for _, qry := range r.InitQueries {
 		if _, err := conn.ExecContext(ctx, qry); err != nil {
@@ -68,6 +69,62 @@ func (r *RestrictedAccess) apply(ctx context.Context, conn *sqlx.Conn) error {
 		}
 	}
 	return nil
+}
+
+// restrict restricts the access of conn's DuckDB instance.
+// If sharedPath is set, another database opened at it may have already restricted the shared instance,
+// in which case it only checks that the instance is restricted to the same locations, since DuckDB refuses to change them.
+// For example, the runtime opens a new handle when a connector's config changes, while the previous one may still be open.
+func (r *RestrictedAccess) restrict(ctx context.Context, conn *sqlx.Conn, sharedPath string) error {
+	dirs, files, err := r.AllowedLocations()
+	if err != nil {
+		return err
+	}
+	want := sqlStringList(dirs) + sqlStringList(files)
+	restrictMu.Lock()
+	defer restrictMu.Unlock()
+	externalAccess, reported, err := restriction(ctx, conn)
+	if err != nil {
+		return err
+	}
+	if !externalAccess {
+		if sharedPath == "" || restrictions[sharedPath] != (restrictionRecord{requested: want, reported: reported}) {
+			return errors.New("another database opened at the same path restricted DuckDB to other locations")
+		}
+		return nil
+	}
+	qrys := []string{
+		// Load persistent secrets now (see SecretDirectory). DuckDB otherwise loads them on first use, and fails after the restriction.
+		// A secret lookup loads them; listing secrets would too, but it also lists the secrets stored in MotherDuck when the motherduck extension is loaded,
+		// which makes opening the database depend on MotherDuck's authentication.
+		// It is qualified, since a table macro persisted in the database by an earlier query could otherwise shadow it, and run before the restriction.
+		"FROM system.main.which_secret('s3://', 's3')",
+		fmt.Sprintf("SET allowed_directories = %s", sqlStringList(dirs)),
+		fmt.Sprintf("SET allowed_paths = %s", sqlStringList(files)),
+		"SET enable_external_access = false",
+	}
+	for _, qry := range qrys {
+		if _, err := conn.ExecContext(ctx, qry); err != nil {
+			return err
+		}
+	}
+	if sharedPath != "" {
+		_, reported, err = restriction(ctx, conn)
+		if err != nil {
+			return err
+		}
+		restrictions[sharedPath] = restrictionRecord{requested: want, reported: reported}
+	}
+	return nil
+}
+
+// restriction returns whether conn's DuckDB instance allows external access, and the locations it allows as DuckDB reports them.
+// It qualifies current_setting, since a macro persisted in the database by an earlier query could otherwise shadow it.
+func restriction(ctx context.Context, conn *sqlx.Conn) (bool, string, error) {
+	var externalAccess bool
+	var locations string
+	err := conn.QueryRowxContext(ctx, "SELECT system.main.current_setting('enable_external_access'), system.main.current_setting('allowed_directories')::VARCHAR || system.main.current_setting('allowed_paths')::VARCHAR").Scan(&externalAccess, &locations)
+	return externalAccess, locations, err
 }
 
 func (r *RestrictedAccess) validate() error {
@@ -99,14 +156,18 @@ type connInitializer struct {
 	ctx        context.Context
 	queries    []string
 	restricted *RestrictedAccess
+	// sharedPath is the database's path if another database may open it while this one is open, and so share its DuckDB instance.
+	// Writes and generic databases open a new path each time, so it is empty for them.
+	sharedPath string
 	ready      atomic.Bool
 }
 
-func newConnInitializer(ctx context.Context, queries []string, restricted *RestrictedAccess) *connInitializer {
+func newConnInitializer(ctx context.Context, queries []string, restricted *RestrictedAccess, sharedPath string) *connInitializer {
 	ci := &connInitializer{
 		ctx:        ctx,
 		queries:    queries,
 		restricted: restricted,
+		sharedPath: sharedPath,
 	}
 	ci.ready.Store(restricted == nil)
 	return ci
@@ -130,7 +191,7 @@ func (ci *connInitializer) initRestricted(ctx context.Context, conn *sqlx.Conn) 
 	if ci.restricted == nil {
 		return nil
 	}
-	err := ci.restricted.apply(ctx, conn)
+	err := ci.restricted.apply(ctx, conn, ci.sharedPath)
 	if err != nil {
 		return err
 	}
