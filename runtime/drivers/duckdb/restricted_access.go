@@ -202,7 +202,8 @@ func (c *connection) writeExtensionLoads() []string {
 }
 
 // requiredExtensionRegex matches DuckDB's error for a query that needs an extension that is not loaded and that it cannot load.
-var requiredExtensionRegex = regexp.MustCompile(`required extension '(\w+)'`)
+// DuckDB 2 leaves the quote unclosed when it can't install the extension: `required extension 'azure:\nLoading external extensions is disabled ...`.
+var requiredExtensionRegex = regexp.MustCompile(`required extension '(\w+)`)
 
 // withWriteExtensions runs write with the queries from writeExtensionLoads.
 // If it fails because it needs a restricted extension that writes did not load yet, it adds the extension to the ones they load, and runs write again.
