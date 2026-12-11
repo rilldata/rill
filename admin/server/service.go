@@ -469,6 +469,7 @@ func (s *Server) ListServiceAuthTokens(ctx context.Context, req *adminv1.ListSer
 			Prefix:    prefix,
 			CreatedOn: timestamppb.New(token.CreatedOn),
 			ExpiresOn: timestamppb.New(safeTime(token.ExpiresOn)),
+			UsedOn:    timestamppb.New(token.UsedOn),
 		}
 	}
 

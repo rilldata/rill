@@ -19461,6 +19461,13 @@ export class SlackInstallation extends Message<SlackInstallation> {
    */
   updatedOn?: Timestamp;
 
+  /**
+   * When the app last acted in the workspace with its bot token.
+   *
+   * @generated from field: google.protobuf.Timestamp used_on = 11;
+   */
+  usedOn?: Timestamp;
+
   constructor(data?: PartialMessage<SlackInstallation>) {
     super();
     proto3.util.initPartial(data, this);
@@ -19479,6 +19486,7 @@ export class SlackInstallation extends Message<SlackInstallation> {
     { no: 8, name: "connected_users", kind: "scalar", T: 13 /* ScalarType.UINT32 */ },
     { no: 9, name: "created_on", kind: "message", T: Timestamp },
     { no: 10, name: "updated_on", kind: "message", T: Timestamp },
+    { no: 11, name: "used_on", kind: "message", T: Timestamp },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): SlackInstallation {
@@ -19639,6 +19647,11 @@ export class ServiceToken extends Message<ServiceToken> {
    */
   expiresOn?: Timestamp;
 
+  /**
+   * @generated from field: google.protobuf.Timestamp used_on = 5;
+   */
+  usedOn?: Timestamp;
+
   constructor(data?: PartialMessage<ServiceToken>) {
     super();
     proto3.util.initPartial(data, this);
@@ -19651,6 +19664,7 @@ export class ServiceToken extends Message<ServiceToken> {
     { no: 4, name: "prefix", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 2, name: "created_on", kind: "message", T: Timestamp },
     { no: 3, name: "expires_on", kind: "message", T: Timestamp },
+    { no: 5, name: "used_on", kind: "message", T: Timestamp },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): ServiceToken {

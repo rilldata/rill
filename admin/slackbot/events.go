@@ -121,7 +121,7 @@ func (b *Bot) enqueue(ctx context.Context, inst *database.SlackInstallation, msg
 			return err
 		}
 		text := slack.MsgOptionText("You're asking faster than I can answer. Please try again in a minute.", false)
-		api := b.client(inst.BotToken)
+		api := b.installationClient(inst)
 		if msg.ChannelType != "im" {
 			_, err = api.PostEphemeralContext(ctx, msg.ChannelID, msg.UserID, append([]slack.MsgOption{text}, ephemeralThreadOption(msg.ThreadTS)...)...)
 			return err

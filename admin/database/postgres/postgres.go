@@ -1904,6 +1904,14 @@ func (c *connection) InsertMagicAuthTokenSession(ctx context.Context, opts *data
 	return res, nil
 }
 
+func (c *connection) UpdateMagicAuthTokenSessionUsedOn(ctx context.Context, ids []string) error {
+	_, err := c.getDB(ctx).ExecContext(ctx, "UPDATE magic_auth_token_sessions SET used_on=now() WHERE id=ANY($1)", ids)
+	if err != nil {
+		return parseErr("magic auth token session", err)
+	}
+	return nil
+}
+
 func (c *connection) DeleteMagicAuthTokenSession(ctx context.Context, id string) error {
 	res, err := c.getDB(ctx).ExecContext(ctx, "DELETE FROM magic_auth_token_sessions WHERE id=$1", id)
 	return checkDeleteRow("magic auth token session", res, err)
@@ -4925,6 +4933,14 @@ func (c *connection) UpsertConnectorOAuthToken(ctx context.Context, opts *databa
 	return res, nil
 }
 
+func (c *connection) UpdateConnectorOAuthTokenUsedOn(ctx context.Context, ids []string) error {
+	_, err := c.getDB(ctx).ExecContext(ctx, "UPDATE connector_oauth_tokens SET used_on=now() WHERE id=ANY($1)", ids)
+	if err != nil {
+		return parseErr("connector oauth token", err)
+	}
+	return nil
+}
+
 func (c *connection) DeleteConnectorOAuthToken(ctx context.Context, oauthClientID, userID string) error {
 	res, err := c.getDB(ctx).ExecContext(ctx, "DELETE FROM connector_oauth_tokens WHERE oauth_client_id=$1 AND user_id=$2", oauthClientID, userID)
 	return checkDeleteRow("connector oauth token", res, err)
@@ -5028,6 +5044,14 @@ func (c *connection) UpdateSlackInstallationEnabled(ctx context.Context, id stri
 		return nil, parseErr("slack installation", err)
 	}
 	return c.slackInstallationFromDTO(dto)
+}
+
+func (c *connection) UpdateSlackInstallationUsedOn(ctx context.Context, ids []string) error {
+	_, err := c.getDB(ctx).ExecContext(ctx, "UPDATE slack_installations SET used_on=now() WHERE id=ANY($1)", ids)
+	if err != nil {
+		return parseErr("slack installation", err)
+	}
+	return nil
 }
 
 func (c *connection) DeleteSlackInstallation(ctx context.Context, id string) error {

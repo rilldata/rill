@@ -867,6 +867,13 @@ func testConnectorOAuth(t *testing.T, db database.DB) {
 	require.NoError(t, err)
 	require.Equal(t, `{"access_token":"t2"}`, string(tok.Token))
 
+	// Recording a use must not move updated_on, which tells when the token was issued
+	require.NoError(t, db.UpdateConnectorOAuthTokenUsedOn(ctx, []string{tok.ID}))
+	used, err := db.FindConnectorOAuthToken(ctx, c1.ID, userID)
+	require.NoError(t, err)
+	require.True(t, used.UsedOn.After(tok.UsedOn))
+	require.True(t, used.UpdatedOn.Equal(tok.UpdatedOn))
+
 	require.NoError(t, db.DeleteConnectorOAuthToken(ctx, c1.ID, userID))
 	_, err = db.FindConnectorOAuthToken(ctx, c1.ID, userID)
 	require.ErrorIs(t, err, database.ErrNotFound)
@@ -947,6 +954,11 @@ func testSlack(t *testing.T, db database.DB) {
 		require.Equal(t, inst.ID, found.ID)
 		require.Equal(t, "xoxb-T1", found.BotToken)
 	}
+
+	require.NoError(t, db.UpdateSlackInstallationUsedOn(ctx, []string{inst.ID}))
+	used, err := db.FindSlackInstallation(ctx, inst.ID)
+	require.NoError(t, err)
+	require.True(t, used.UsedOn.After(inst.UsedOn))
 
 	// A workspace is connected to one organization
 	_, err = install(otherOrg.ID, "T1")

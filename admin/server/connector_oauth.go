@@ -89,6 +89,7 @@ func (s *Server) GetConnectorOAuthToken(ctx context.Context, req *adminv1.GetCon
 	}
 
 	var tok *oauth2.Token
+	var tokenID string
 	// Set when the refresh showed that the authorization is gone: the token is deleted inside the transaction,
 	// and the error is only returned after the deletion has been committed.
 	var expired bool
@@ -100,6 +101,7 @@ func (s *Server) GetConnectorOAuthToken(ctx context.Context, req *adminv1.GetCon
 			}
 			return err
 		}
+		tokenID = row.ID
 		tok = &oauth2.Token{}
 		if err := json.Unmarshal(row.Token, tok); err != nil {
 			return fmt.Errorf("stored token is invalid: %w", err)
@@ -157,6 +159,8 @@ func (s *Server) GetConnectorOAuthToken(ctx context.Context, req *adminv1.GetCon
 	if expired {
 		return nil, status.Error(codes.NotFound, "the user's authorization has expired")
 	}
+
+	s.admin.Used.ConnectorOAuthToken(tokenID)
 
 	res := &adminv1.GetConnectorOAuthTokenResponse{AccessToken: tok.AccessToken}
 	if !tok.Expiry.IsZero() {

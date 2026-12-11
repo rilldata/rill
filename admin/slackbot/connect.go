@@ -33,7 +33,7 @@ func (b *Bot) ConnectUser(ctx context.Context, req *LinkRequest, user *database.
 	if req.ChannelID == "" {
 		return nil
 	}
-	api := b.client(inst.BotToken)
+	api := b.installationClient(inst)
 	if req.ChannelType != "im" {
 		text := fmt.Sprintf("You're connected to Rill as %s. Mention me again with your question.", escapeMrkdwn(user.Email))
 		_, err := api.PostEphemeralContext(ctx, req.ChannelID, req.SlackUserID, append([]slack.MsgOption{slack.MsgOptionText(text, false)}, ephemeralThreadOption(req.ThreadTS)...)...)
@@ -89,7 +89,7 @@ func (b *Bot) handleProjectChoice(ctx context.Context, choice *projectChoice) er
 		return err
 	}
 
-	api := b.client(inst.BotToken)
+	api := b.installationClient(inst)
 	text := fmt.Sprintf("I'll answer from *%s*. Ask me your question again.", escapeMrkdwn(proj.Name))
 	_, _, _, err = api.UpdateMessageContext(ctx, choice.ChannelID, choice.MenuTS, textReply(text).options()...)
 	return err

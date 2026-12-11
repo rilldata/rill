@@ -223,6 +223,7 @@ type DB interface {
 
 	FindMagicAuthTokenSession(ctx context.Context, id string) (*MagicAuthTokenSession, error)
 	InsertMagicAuthTokenSession(ctx context.Context, opts *InsertMagicAuthTokenSessionOptions) (*MagicAuthTokenSession, error)
+	UpdateMagicAuthTokenSessionUsedOn(ctx context.Context, ids []string) error
 	DeleteMagicAuthTokenSession(ctx context.Context, id string) error
 	DeleteMagicAuthTokenSessionsForToken(ctx context.Context, magicAuthTokenID string) error
 	DeleteExpiredMagicAuthTokenSessions(ctx context.Context, retention time.Duration) error
@@ -437,6 +438,7 @@ type DB interface {
 	AcquireConnectorOAuthTokenLock(ctx context.Context, oauthClientID, userID string) error
 	FindConnectorOAuthToken(ctx context.Context, oauthClientID, userID string) (*ConnectorOAuthToken, error)
 	UpsertConnectorOAuthToken(ctx context.Context, opts *UpsertConnectorOAuthTokenOptions) (*ConnectorOAuthToken, error)
+	UpdateConnectorOAuthTokenUsedOn(ctx context.Context, ids []string) error
 	DeleteConnectorOAuthToken(ctx context.Context, oauthClientID, userID string) error
 
 	FindSlackInstallation(ctx context.Context, id string) (*SlackInstallation, error)
@@ -447,6 +449,7 @@ type DB interface {
 	// Installing into a different workspace than before deletes the users' connections and threads of the previous workspace.
 	UpsertSlackInstallation(ctx context.Context, opts *UpsertSlackInstallationOptions) (*SlackInstallation, error)
 	UpdateSlackInstallationEnabled(ctx context.Context, id string, enabled bool) (*SlackInstallation, error)
+	UpdateSlackInstallationUsedOn(ctx context.Context, ids []string) error
 	// DeleteSlackInstallation deletes an installation with the users' connections and threads.
 	DeleteSlackInstallation(ctx context.Context, id string) error
 
@@ -1040,6 +1043,7 @@ type MagicAuthTokenSession struct {
 	MagicAuthTokenID string    `db:"magic_auth_token_id"`
 	CreatedOn        time.Time `db:"created_on"`
 	ExpiresOn        time.Time `db:"expires_on"`
+	UsedOn           time.Time `db:"used_on"`
 }
 
 // InsertMagicAuthTokenSessionOptions defines options for creating a MagicAuthTokenSession.
@@ -1529,6 +1533,7 @@ type ConnectorOAuthToken struct {
 	TokenEncryptionKeyID string    `db:"token_encryption_key_id"`
 	CreatedOn            time.Time `db:"created_on"`
 	UpdatedOn            time.Time `db:"updated_on"`
+	UsedOn               time.Time `db:"used_on"`
 }
 
 // UpsertConnectorOAuthTokenOptions defines options for creating or replacing a ConnectorOAuthToken.
@@ -1555,6 +1560,8 @@ type SlackInstallation struct {
 	Enabled                 bool      `db:"enabled"`
 	CreatedOn               time.Time `db:"created_on"`
 	UpdatedOn               time.Time `db:"updated_on"`
+	// UsedOn is when the bot token was last used to act in the workspace.
+	UsedOn time.Time `db:"used_on"`
 }
 
 // UpsertSlackInstallationOptions defines options for creating or replacing a SlackInstallation.
