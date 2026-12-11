@@ -376,13 +376,17 @@ func toServiceTokenRow(s *adminv1.ServiceToken) *serviceToken {
 	if !s.ExpiresOn.AsTime().IsZero() {
 		expiresOn = s.ExpiresOn.AsTime().Local().Format(time.DateTime)
 	}
+	var usedOn string
+	if s.UsedOn != nil {
+		usedOn = s.UsedOn.AsTime().Local().Format(time.DateTime)
+	}
 
 	return &serviceToken{
 		ID:        s.Id,
 		Prefix:    s.Prefix,
 		CreatedOn: s.CreatedOn.AsTime().Local().Format(time.DateTime),
 		ExpiresOn: expiresOn,
-		UsedOn:    s.UsedOn.AsTime().Local().Format(time.DateTime),
+		UsedOn:    usedOn,
 	}
 }
 

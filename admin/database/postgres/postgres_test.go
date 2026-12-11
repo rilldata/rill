@@ -972,6 +972,8 @@ func testSlack(t *testing.T, db database.DB) {
 	require.NoError(t, err)
 	require.Equal(t, inst.ID, again.ID)
 	require.True(t, again.Enabled)
+	// The new bot token was just used to verify the installation
+	require.True(t, again.UsedOn.After(used.UsedOn))
 
 	// Connecting another Rill user clears the default project; reconnecting the same user keeps it
 	_, err = db.FindSlackUserLink(ctx, inst.ID, "U1")

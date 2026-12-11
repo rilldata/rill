@@ -5022,7 +5022,8 @@ func (c *connection) UpsertSlackInstallation(ctx context.Context, opts *database
 			scopes = EXCLUDED.scopes,
 			installed_by_user_id = EXCLUDED.installed_by_user_id,
 			enabled = true,
-			updated_on = now()
+			updated_on = now(),
+			used_on = now()
 		RETURNING *`,
 		opts.OrgID, opts.TeamID, opts.TeamName, opts.TeamURL, opts.AppID, opts.BotUserID, token, keyID, scopes, opts.InstalledByUserID,
 	).StructScan(dto)

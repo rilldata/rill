@@ -160,72 +160,19 @@ func (u *usedFlusher) flush() {
 	u.flushWg.Add(1)
 	defer u.flushWg.Done()
 
+	var deployments, users, service, userTokens, serviceTokens, deploymentTokens, magicAuthTokens, magicSessions, client, connectorTokens, slackInstalls map[string]bool
 	u.mu.Lock()
-	var deployments map[string]bool
-	if len(u.deployments) > 0 {
-		deployments = u.deployments
-		u.deployments = make(map[string]bool)
-	}
-
-	var users map[string]bool
-	if len(u.users) > 0 {
-		users = u.users
-		u.users = make(map[string]bool)
-	}
-
-	var service map[string]bool
-	if len(u.service) > 0 {
-		service = u.service
-		u.service = make(map[string]bool)
-	}
-
-	var userTokens map[string]bool
-	if len(u.userTokens) > 0 {
-		userTokens = u.userTokens
-		u.userTokens = make(map[string]bool)
-	}
-
-	var serviceTokens map[string]bool
-	if len(u.serviceTokens) > 0 {
-		serviceTokens = u.serviceTokens
-		u.serviceTokens = make(map[string]bool)
-	}
-
-	var deploymentTokens map[string]bool
-	if len(u.deploymentTokens) > 0 {
-		deploymentTokens = u.deploymentTokens
-		u.deploymentTokens = make(map[string]bool)
-	}
-
-	var magicAuthTokens map[string]bool
-	if len(u.magicAuthTokens) > 0 {
-		magicAuthTokens = u.magicAuthTokens
-		u.magicAuthTokens = make(map[string]bool)
-	}
-
-	var magicSessions map[string]bool
-	if len(u.magicSessions) > 0 {
-		magicSessions = u.magicSessions
-		u.magicSessions = make(map[string]bool)
-	}
-
-	var client map[string]bool
-	if len(u.client) > 0 {
-		client = u.client
-		u.client = make(map[string]bool)
-	}
-
-	var connectorTokens map[string]bool
-	if len(u.connectorTokens) > 0 {
-		connectorTokens = u.connectorTokens
-		u.connectorTokens = make(map[string]bool)
-	}
-
-	var slackInstalls map[string]bool
-	if len(u.slackInstalls) > 0 {
-		slackInstalls = u.slackInstalls
-		u.slackInstalls = make(map[string]bool)
-	}
+	deployments, u.deployments = takePending(u.deployments)
+	users, u.users = takePending(u.users)
+	service, u.service = takePending(u.service)
+	userTokens, u.userTokens = takePending(u.userTokens)
+	serviceTokens, u.serviceTokens = takePending(u.serviceTokens)
+	deploymentTokens, u.deploymentTokens = takePending(u.deploymentTokens)
+	magicAuthTokens, u.magicAuthTokens = takePending(u.magicAuthTokens)
+	magicSessions, u.magicSessions = takePending(u.magicSessions)
+	client, u.client = takePending(u.client)
+	connectorTokens, u.connectorTokens = takePending(u.connectorTokens)
+	slackInstalls, u.slackInstalls = takePending(u.slackInstalls)
 	u.mu.Unlock()
 
 	// Flush deployments
@@ -282,4 +229,13 @@ func (u *usedFlusher) flushToDB(data map[string]bool, updateFn func(ctx context.
 
 		u.logger.Debug("flushed used_on to db", zap.Int(logMsg, len(data)))
 	}
+}
+
+// takePending returns a bucket's recorded IDs, and the bucket to record into next.
+// The caller must hold u.mu.
+func takePending(bucket map[string]bool) (taken, next map[string]bool) {
+	if len(bucket) == 0 {
+		return nil, bucket
+	}
+	return bucket, make(map[string]bool)
 }
