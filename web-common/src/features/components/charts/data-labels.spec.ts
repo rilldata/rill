@@ -183,6 +183,20 @@ describe("bar chart data labels", () => {
     expect(tall.y).toBeGreaterThanOrEqual(11);
   });
 
+  it("labels the tallest bar inside its end on a plot too short for headroom", async () => {
+    // The x axis takes part of the height, which leaves a plot of about 23px.
+    const labels = await renderDataLabels(
+      generateVLBarChartSpec(bar, dataFor(rows)),
+      rows,
+      formatters,
+      40,
+    );
+
+    const tall = labels.find((label) => label.text === "1200p");
+    expect(tall?.baseline).toBe("top");
+    expect(["#111827", "#f9fafb"]).toContain(tall?.fill);
+  });
+
   it("labels a horizontal bar to its right", async () => {
     const labels = await renderDataLabels(
       generateVLBarChartSpec(horizontalBar, dataFor(rows)),

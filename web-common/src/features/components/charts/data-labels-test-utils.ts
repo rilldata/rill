@@ -58,6 +58,7 @@ export async function renderDataLabels(
   spec: VisualizationSpec,
   rows: Record<string, unknown>[],
   formatters: Record<string, (value: number) => string> = {},
+  height = PLOT_HEIGHT,
 ): Promise<RenderedLabel[]> {
   stubCanvas2D();
   for (const [name, fn] of Object.entries(formatters)) {
@@ -65,7 +66,7 @@ export async function renderDataLabels(
   }
 
   const compiled = compile(
-    { ...spec, width: PLOT_WIDTH, height: PLOT_HEIGHT } as TopLevelSpec,
+    { ...spec, width: PLOT_WIDTH, height } as TopLevelSpec,
     // As in the app's chart config: measure formatters are custom format types.
     { config: { customFormatTypes: true } },
   ).spec;

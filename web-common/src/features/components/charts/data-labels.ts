@@ -159,10 +159,12 @@ export function barEndLabels(
     ? ({ field: "x", order: "descending" } as const)
     : ({ field: "height", order: "descending" } as const);
   return [
+    // A plot too short for headroom lets the tallest bars reach its top edge.
     {
       ...positive,
-      anchor: ["top"],
-      offset: [2],
+      anchor: ["top", "top"],
+      offset: [2, -2],
+      insideColor,
       headroom: LABEL_HEADROOM_PX,
       priority,
     },
