@@ -22,6 +22,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/structpb"
 )
@@ -708,7 +709,7 @@ func (r *registryCache) retryFirstLoad(iwc *instanceWithController) error {
 		if iwc.ctx.Err() != nil {
 			return iwc.ctx.Err()
 		}
-		iwc.logger.Warn("failed to load the instance's config from the admin service, retrying", zap.Bool("has_error", err != nil), zap.Duration("backoff", backoff))
+		iwc.logger.Warn("failed to load the instance's config from the admin service, retrying", zap.String("code", status.Code(err).String()), zap.Duration("backoff", backoff))
 
 		select {
 		case <-time.After(backoff):
