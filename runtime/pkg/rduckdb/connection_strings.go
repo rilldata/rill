@@ -101,7 +101,7 @@ func NormalizePostgresConnectionString(dsn, certDir string) (string, error) {
 				return "", fmt.Errorf("invalid postgres connection string: %q must be a file in the connector's temporary directory", p.key)
 			}
 		case !libpqKeywords[p.key]:
-			return "", fmt.Errorf("invalid postgres connection string: option %q is not allowed", p.key)
+			return "", errors.New("invalid postgres connection string: unknown or disallowed option")
 		case p.key == "dbname" && (strings.Contains(p.value, "=") || hasPrefixFold(p.value, "postgresql://") || hasPrefixFold(p.value, "postgres://")):
 			// libpq can expand a dbname that is itself a connection string.
 			return "", errors.New("invalid postgres connection string: dbname must be a database name")
@@ -215,7 +215,7 @@ func CheckMySQLConnectionString(dsn, certDir string) error {
 				return fmt.Errorf("invalid mysql connection string: %q must be a file in the connector's temporary directory", key)
 			}
 		case !mysqlKeywords[key]:
-			return fmt.Errorf("invalid mysql connection string: option %q is not allowed", key)
+			return errors.New("invalid mysql connection string: unknown or disallowed option")
 		case key == "host" && strings.HasPrefix(value, "/"):
 			return errors.New("invalid mysql connection string: Unix socket hosts are not allowed")
 		}
@@ -251,7 +251,7 @@ func checkMySQLURI(dsn string) error {
 			return errors.New("invalid mysql connection string: invalid query parameter")
 		}
 		if key != "ssl-mode" && key != "ssl_mode" {
-			return fmt.Errorf("invalid mysql connection string: option %q is not allowed", key)
+			return errors.New("invalid mysql connection string: unknown or disallowed option")
 		}
 	}
 	return nil
@@ -284,7 +284,7 @@ func parseLibpqKeyValues(s string) ([]connParam, error) {
 			i++
 		}
 		if i >= len(s) || s[i] != '=' {
-			return nil, fmt.Errorf("missing \"=\" after %q", key)
+			return nil, errors.New("missing \"=\" after a key")
 		}
 		i++
 		for i < len(s) && isLibpqSpace(s[i]) {
@@ -435,7 +435,7 @@ func parseLibpqURI(s string) ([]connParam, error) {
 		for _, kv := range strings.Split(rest[1:], "&") {
 			key, value, ok := strings.Cut(kv, "=")
 			if !ok {
-				return nil, fmt.Errorf("missing key/value separator \"=\" in URI query parameter %q", kv)
+				return nil, errors.New("missing key/value separator \"=\" in URI query parameter")
 			}
 			key, err := uriDecode(key)
 			if err != nil {
@@ -451,10 +451,6 @@ func parseLibpqURI(s string) ([]connParam, error) {
 			}
 			params = append(params, connParam{key: key, value: value})
 		}
-		rest = ""
-	}
-	if rest != "" {
-		return nil, fmt.Errorf("unexpected input %q in URI", rest)
 	}
 	return params, nil
 }
@@ -463,7 +459,7 @@ func parseLibpqURI(s string) ([]connParam, error) {
 func uriDecode(s string) (string, error) {
 	res, err := url.PathUnescape(s)
 	if err != nil {
-		return "", fmt.Errorf("invalid percent-encoded token %q", s)
+		return "", errors.New("invalid percent-encoded token")
 	}
 	if strings.ContainsRune(res, 0) {
 		return "", errors.New("forbidden value %00 in percent-encoded value")
