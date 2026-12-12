@@ -1030,6 +1030,7 @@
   "chat_report_prompt_explore": "{explore}에 대한 AI 리포트",
   "chat_report_prompt_explore_time_range": "{timeRange} 기간의 {explore} AI 리포트",
   "chat_report_prompt_time_range": "{timeRange} 기간의 AI 리포트",
+  "chat_resize_handle": "채팅 크기 조정",
   "chat_send_message": "메시지 보내기",
   "chat_share_conversation": "대화 공유",
   "chat_share_copied": "복사되었습니다!",

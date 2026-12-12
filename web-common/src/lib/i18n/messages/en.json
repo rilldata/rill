@@ -1030,6 +1030,7 @@
   "chat_report_prompt_explore": "AI report for {explore}",
   "chat_report_prompt_explore_time_range": "AI report for {explore} covering {timeRange}",
   "chat_report_prompt_time_range": "AI report covering {timeRange}",
+  "chat_resize_handle": "Resize chat",
   "chat_send_message": "Send message",
   "chat_share_conversation": "Share conversation",
   "chat_share_copied": "Copied!",
