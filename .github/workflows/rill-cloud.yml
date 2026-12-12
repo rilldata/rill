@@ -52,6 +52,9 @@ jobs:
     needs: validate-sequential
     name: Build Rill Headless CLI
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      id-token: write # Required to authenticate to GCP with Workload Identity Federation
     strategy:
       matrix:
         include:
@@ -85,12 +88,23 @@ jobs:
           npm run build:i18n
           make runtime.mcpapp.embed
 
+      - name: Authenticate to Google Cloud
+        id: auth
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: "projects/499959657889/locations/global/workloadIdentityPools/github-actions/providers/github"
+          service_account: "binary@rilldata.iam.gserviceaccount.com"
+          token_format: access_token
+          # Only the access token is needed for the GCR login below.
+          create_credentials_file: false
+          export_environment_variables: false
+
       - name: Login to GCR
         uses: docker/login-action@v3
         with:
           registry: gcr.io
-          username: _json_key
-          password: ${{ secrets.RILL_BINARY_SA }}
+          username: oauth2accesstoken
+          password: ${{ steps.auth.outputs.access_token }}
 
       - name: Build & Publish Rill docker image
         run: |-
@@ -118,14 +132,28 @@ jobs:
   docker:
     runs-on: ubuntu-22.04
     name: Create multi-arch Docker Image
+    permissions:
+      contents: read
+      id-token: write # Required to authenticate to GCP with Workload Identity Federation
     needs: build   # wait until all build jobs finish
     steps:
+      - name: Authenticate to Google Cloud
+        id: auth
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: "projects/499959657889/locations/global/workloadIdentityPools/github-actions/providers/github"
+          service_account: "binary@rilldata.iam.gserviceaccount.com"
+          token_format: access_token
+          # Only the access token is needed for the GCR login below.
+          create_credentials_file: false
+          export_environment_variables: false
+
       - name: Login to GCR
         uses: docker/login-action@v3
         with:
           registry: gcr.io
-          username: _json_key
-          password: ${{ secrets.RILL_BINARY_SA }}
+          username: oauth2accesstoken
+          password: ${{ steps.auth.outputs.access_token }}
 
       - name: Build multi-arch Rill docker image
         run: |-          
