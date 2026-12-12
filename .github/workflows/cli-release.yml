@@ -25,6 +25,9 @@ env:
 jobs:
   build:
     name: Build rill
+    permissions:
+      contents: read
+      id-token: write # Required to authenticate to GCP with Workload Identity Federation
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
@@ -81,7 +84,8 @@ jobs:
       - name: Authenticate GCS
         uses: google-github-actions/auth@v2
         with:
-          credentials_json: "${{ secrets.RILL_BINARY_SA }}"
+          workload_identity_provider: "projects/499959657889/locations/global/workloadIdentityPools/github-actions/providers/github"
+          service_account: "binary@rilldata.iam.gserviceaccount.com"
 
       - name: Nightly - Upload nightly to CDN bucket
         if: env.PUBLISH_NIGHTLY == 'true'
@@ -105,6 +109,9 @@ jobs:
 
   release:
     name: Release rill
+    permissions:
+      contents: read
+      id-token: write # Required to authenticate to GCP with Workload Identity Federation
     runs-on: ubuntu-22.04
     needs: build
 
@@ -118,7 +125,8 @@ jobs:
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@v2
         with:
-          credentials_json: "${{ secrets.RILL_BINARY_SA }}"
+          workload_identity_provider: "projects/499959657889/locations/global/workloadIdentityPools/github-actions/providers/github"
+          service_account: "binary@rilldata.iam.gserviceaccount.com"
 
       - name: Set up gcloud CLI
         uses: google-github-actions/setup-gcloud@v2
