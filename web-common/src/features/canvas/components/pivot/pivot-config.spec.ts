@@ -4,14 +4,22 @@ import {
   fromTableSorting,
   toTableSorting,
 } from "@rilldata/web-common/features/dashboards/pivot/pivot-sorting";
-import type { PivotState } from "@rilldata/web-common/features/dashboards/pivot/types";
+import {
+  PivotChipType,
+  type PivotState,
+} from "@rilldata/web-common/features/dashboards/pivot/types";
+import {
+  AD_BIDS_METRICS_3_MEASURES_DIMENSIONS,
+  AD_BIDS_TIMESTAMP_DIMENSION,
+} from "@rilldata/web-common/features/dashboards/stores/test-data/data";
+import { V1TimeGrain } from "@rilldata/web-common/runtime-client";
 import type { TimeAndFilterStore } from "@rilldata/web-common/features/dashboards/time-controls/time-control-store";
 import { get, readable, writable } from "svelte/store";
 import { describe, expect, it, onTestFinished } from "vitest";
 import type { CanvasEntity } from "../../stores/canvas-entity";
 import type { PivotSpec, TableSpec } from "./";
 import { sortingFromSpec, sortingToSpec } from "./field-config";
-import { createPivotConfig } from "./util";
+import { createPivotConfig, pivotChipsFromSpec } from "./util";
 
 const METRICS_VIEW = "mv1";
 
@@ -164,5 +172,35 @@ describe("createPivotConfig", () => {
       sort_dir: "desc",
       sort_comparison: undefined,
     });
+  });
+});
+
+describe("pivotChipsFromSpec", () => {
+  it("orders each time column by its own order, else by time_column_order", () => {
+    const time = (grain: V1TimeGrain) =>
+      `${AD_BIDS_TIMESTAMP_DIMENSION}_rill_${grain}`;
+    const spec: PivotSpec = {
+      metrics_view: "AdBids_metrics",
+      measures: ["impressions"],
+      time_column_order: "desc",
+      col_dimensions: [
+        { name: time(V1TimeGrain.TIME_GRAIN_MONTH), order: "asc" },
+        time(V1TimeGrain.TIME_GRAIN_WEEK),
+        "domain",
+      ],
+    };
+
+    const { columns } = pivotChipsFromSpec(
+      spec,
+      AD_BIDS_METRICS_3_MEASURES_DIMENSIONS,
+    );
+    expect(
+      columns
+        .filter((chip) => chip.type === PivotChipType.Time)
+        .map((chip) => [chip.id, chip.timeOrder]),
+    ).toEqual([
+      [V1TimeGrain.TIME_GRAIN_MONTH, undefined],
+      [V1TimeGrain.TIME_GRAIN_WEEK, "desc"],
+    ]);
   });
 });

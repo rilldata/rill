@@ -165,7 +165,8 @@ message DashboardState {
   optional bool pivot_show_totals_row = 43;
   // Where the totals row is pinned (top by default, or bottom).
   optional PivotTotalsRowPosition pivot_totals_row_position = 46;
-  // Order of the time values pivoted into columns (oldest first by default, or newest first).
+  // Deprecated: use PivotElement.time_order.
+  // Kept for reading older state, where it orders every time pill in the columns.
   optional PivotTimeColumnOrder pivot_time_column_order = 47;
 
   // List of all dimensions selected for rows
@@ -203,6 +204,8 @@ message PivotElement {
     // A measure placed in the pivot rows, which puts the measures on rows.
     string pivot_measure = 3;
   }
+  // Order of a time dimension's values pivoted into the columns (oldest first by default, or newest first).
+  optional DashboardState.PivotTimeColumnOrder time_order = 4;
 }
 
 // An ephemeral measure defined ad-hoc for an explore dashboard,

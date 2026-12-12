@@ -133,46 +133,41 @@ describe("getAxisForDimensions", () => {
     expect(requestedMeasures()).toEqual([sortOnlyMeasures]);
   });
 
-  it("orders time values by the time order and other dimensions by the measure", () => {
+  it("orders each time dimension by its own order and other dimensions by the measure", () => {
+    const monthDimension = "timestamp_rill_TIME_GRAIN_MONTH";
     const weekDimension = "timestamp_rill_TIME_GRAIN_WEEK";
     const timeConfig = {
       ...config,
       time: { ...config.time, timeDimension: "timestamp" },
     };
-    const requestedSorts = () =>
+
+    get(
+      getAxisForDimensions(
+        ctx,
+        timeConfig,
+        [monthDimension, weekDimension, "country"],
+        [{ name: "measure" }],
+        createAndExpression([]),
+        [],
+        undefined,
+        "101",
+        "0",
+        false,
+        { [monthDimension]: "desc" },
+      ),
+    );
+
+    expect(
       vi
         .mocked(createQueryServiceMetricsViewAggregation)
         .mock.calls.map(
           (call) => (call[1] as V1MetricsViewAggregationRequest).sort,
-        );
-
-    for (const [timeOrder, desc] of [
-      [undefined, false],
-      ["asc", false],
-      ["desc", true],
-    ] as const) {
-      vi.mocked(createQueryServiceMetricsViewAggregation).mockClear();
-      get(
-        getAxisForDimensions(
-          ctx,
-          timeConfig,
-          [weekDimension, "country"],
-          [{ name: "measure" }],
-          createAndExpression([]),
-          [],
-          undefined,
-          "101",
-          "0",
-          false,
-          timeOrder,
         ),
-      );
-
-      expect(requestedSorts()).toEqual([
-        [{ name: weekDimension, desc }],
-        [{ name: "measure", desc: true }],
-      ]);
-    }
+    ).toEqual([
+      [{ name: monthDimension, desc: true }],
+      [{ name: weekDimension, desc: false }],
+      [{ name: "measure", desc: true }],
+    ]);
   });
 });
 

@@ -1,6 +1,7 @@
 import {
   handleTimeChipClick,
   handleTimeChipDrop,
+  updateTimeChipGrain,
 } from "@rilldata/web-common/features/dashboards/pivot/time-pill-utils";
 import { PivotChipType } from "@rilldata/web-common/features/dashboards/pivot/types";
 import { TIME_GRAIN } from "@rilldata/web-common/lib/time/config";
@@ -43,5 +44,14 @@ describe("handleTimeChipDrop", () => {
   it("resolves nothing when no grain is available", () => {
     expect(handleTimeChipDrop(0, [], [])).toBeUndefined();
     expect(handleTimeChipDrop(1, [timeChip(MONTH)], [])).toBeUndefined();
+  });
+});
+
+describe("updateTimeChipGrain", () => {
+  it("keeps the pill's order", () => {
+    const month = { ...timeChip(MONTH), timeOrder: "desc" as const };
+    expect(updateTimeChipGrain([month], month, WEEK)).toEqual([
+      { ...timeChip(WEEK), timeOrder: "desc" },
+    ]);
   });
 });

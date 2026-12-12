@@ -404,6 +404,7 @@
               ? String($specStore[key] ?? config.meta?.default ?? "")
               : ($specStore[key] ?? config.meta?.default)}
             placeholder={config.meta?.placeholder ?? ""}
+            tooltip={config.description ?? ""}
             full={true}
             size="sm"
             sameWidth

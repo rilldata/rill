@@ -124,8 +124,7 @@ const TestCases: {
   },
   {
     // Pivot-only settings that the explore URL never carries.
-    title:
-      "Explore <=> Pivot with the time column order and totals row position",
+    title: "Explore <=> Pivot with a time pill order and totals row position",
     initView: {
       view: "explore",
       mutations: [],
@@ -140,7 +139,7 @@ const TestCases: {
         AD_BIDS_PIVOT_TOTALS_ROW_AT_BOTTOM,
       ],
       expectedSearch:
-        "view=pivot&tr=P7D&compare_tr=rill-PP&f=publisher+IN+%28%27Google%27%29&rows=publisher%2Ctime.hour&cols=domain%2Ctime.day%2Cimpressions&sort_by=&table_mode=nest&totals_row_position=bottom&time_column_order=desc",
+        "view=pivot&tr=P7D&compare_tr=rill-PP&f=publisher+IN+%28%27Google%27%29&rows=publisher%2Ctime.hour&cols=domain%2Ctime.day%3Adesc%2Cimpressions&sort_by=&table_mode=nest&totals_row_position=bottom",
     },
   },
   {

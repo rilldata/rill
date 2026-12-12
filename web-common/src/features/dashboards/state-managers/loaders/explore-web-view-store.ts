@@ -97,7 +97,9 @@ export function updateExploreSessionStore({
     setIfMissing(ExploreStateURLParams.PivotShowTotalsColumn, "true");
     setIfMissing(ExploreStateURLParams.PivotShowTotalsRow, "true");
     setIfMissing(ExploreStateURLParams.PivotTotalsRowPosition, "top");
-    setIfMissing(ExploreStateURLParams.PivotTimeColumnOrder, "asc");
+    // The order lives on each time entry in `cols` now. An empty legacy param
+    // keeps a legacy one in the bookmark or yaml from overriding it.
+    setIfMissing(ExploreStateURLParams.PivotTimeColumnOrder, "");
   }
   // Store the full url for the web view
   setExploreStateForWebView(
