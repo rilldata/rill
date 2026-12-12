@@ -76,7 +76,7 @@ func TestHostedPreRestrictionConnectionStrings(t *testing.T) {
 		fmt.Sprintf("host=127.0.0.1 port=%d dbname=x user=x passfile=%s", port, h.outsideFile),
 	} {
 		err := executePostgresModel(dsn)
-		require.ErrorContains(t, err, "is not allowed", dsn)
+		require.ErrorContains(t, err, "unknown or disallowed option", dsn)
 	}
 
 	// DuckLake connectors with a Postgres catalog reject them too.
