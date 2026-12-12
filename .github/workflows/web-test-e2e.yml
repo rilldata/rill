@@ -67,6 +67,9 @@ jobs:
           FILTER_LOCAL: ${{ steps.filter.outputs.local }}
 
   e2e:
+    permissions:
+      contents: read
+      id-token: write # Required to authenticate to GCP with Workload Identity Federation
     runs-on: ubuntu-22.04
     needs: setup
     strategy:
@@ -134,7 +137,8 @@ jobs:
         uses: google-github-actions/auth@v2
         if: (matrix.name == 'web-admin' || matrix.name == 'web-integration')
         with:
-          credentials_json: "${{ secrets.RILL_BINARY_SA }}"
+          workload_identity_provider: "projects/499959657889/locations/global/workloadIdentityPools/github-actions/providers/github"
+          service_account: "binary@rilldata.iam.gserviceaccount.com"
 
       - name: Set up GCloud SDK
         if: (matrix.name == 'web-admin' || matrix.name == 'web-integration')
