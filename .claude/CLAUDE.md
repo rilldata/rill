@@ -1,12 +1,3 @@
-## What is Rill
-
-Rill is a business intelligence platform built around the following principles:
-
-- Code-first: configure projects using versioned and reproducible source code in the form of YAML and SQL files.
-- Full stack: go from raw data sources to user-friendly dashboards powered by clean data with a single tool.
-- Declarative: describe your business logic and Rill automatically runs the infrastructure, migrations and services necessary to make it real.
-- OLAP databases: you can easily provision a fast analytical database and load data into it to build dashboards that stay interactive at scale.
-
 ## Architecture
 
 Users define projects as YAML and SQL files that describe _resources_ — connectors, models, metrics views, dashboards, and more — organized in a DAG. The runtime **parses** project files into resources and **reconciles** each resource to its desired state (e.g., materializing a model into DuckDB, validating a metrics view's dimensions and measures). On the frontend, metrics views power two dashboard types: **explore dashboards** (drill-down, slice-and-dice) and **canvas dashboards** (free-form charts and tables). The platform also supports alerts, scheduled reports, custom APIs, and a built-in AI assistant.
@@ -18,16 +9,6 @@ Two deployment modes share the same codebase:
 
 Hosted runtimes in Rill Cloud serve a single instance each. Multiple instances on one runtime is only used for local dev and testing; simplify designs accordingly.
 
-### Key Directories
-
-- `runtime/` — data plane: orchestration, queries, connectors, access policies, reconcilers
-- `admin/` — cloud control plane: auth, billing, provisioning, project management
-- `cli/` — CLI and local application server
-- `web-common/` — shared frontend library consumed by both `web-local` and `web-admin`
-- `web-local/` — local frontend (Rill Developer)
-- `web-admin/` — cloud frontend (Rill Cloud)
-- `proto/` — gRPC/protobuf API definitions (source of truth for all APIs)
-
 ## Development
 
 ### Common Commands
@@ -36,11 +17,9 @@ Hosted runtimes in Rill Cloud serve a single instance each. Multiple instances o
 - **Build CLI only**: `make cli-only` (skip frontend, faster)
 - **Local dev**: `rill devtool start local`
 - **Cloud dev**: `rill devtool start cloud`
-- **Test Go**: `go test ./...`
 - **Test frontend (unit, web-common)**: `npm run test -w web-common` (fast, use for tight feedback loops)
 - **Test frontend (unit, web-admin)**: `cd web-admin && npx vitest run src/path/to/spec.ts` (must run from `web-admin/` so vitest picks up the `@rilldata/web-admin` alias)
 - **Test frontend (e2e)**: `npm run test -w web-local` or `npm run test -w web-admin` (Playwright, slow)
-- **Lint/format frontend**: `npm run quality`
 - **Regenerate docs**: `make docs.generate` (run after changes to `proto/`, `cli/` or `runtime/parser`)
 - **Regenerate API bindings:** `make proto.generate` (run after changes to `proto/`)
 
@@ -75,7 +54,6 @@ General rules for writing Go code:
 - Before adding a dependency, check for newer major versions. Major versions 2+ require the `/vN` suffix in the import path (e.g., `go get github.com/foo/bar/v3@latest`). Without the suffix, `go get` only fetches v1.x.
 - Avoid short utility functions that are only used once; it is usually more readable to inline these in their parent function.
 - Avoid variables that only serve as aliases unless there's a large readability improvement (i.e. the expression is very long and used several times); for example, instead of `db := table.Database`, just reference `table.Database` directly.
-- Use the standard library `errors` (not `github.com/pkg/errors`).
 - Prefer `require.NoError(...)` instead of `panic` in tests.
 
 Rules for contributing backend features in Rill:
@@ -98,9 +76,7 @@ Tests must exercise real behavior, not restate the implementation.
 
 ### Frontend
 
-**Tech stack**: Svelte 4 (migrating to Svelte 5), TypeScript, TanStack Query, Tailwind CSS, Orval (API client generation)
-
-Frontend conventions are being formalized in `.claude/rules/frontend.md` (coming soon).
+**Tech stack**: Svelte 4 (migrating to Svelte 5)
 
 ## Tool Usage
 
@@ -108,6 +84,4 @@ Frontend conventions are being formalized in `.claude/rules/frontend.md` (coming
 
 ## Tips
 
-- **Monorepo**: Uses npm workspaces (frontend) and Go modules (backend)
-- **Path aliases**: `@rilldata/web-*` imports configured in tsconfig.json
 - **Embedded dashboards**: Explore and Canvas dashboards can be embedded in customer apps via iframe. When changing dashboard components, consider whether the change also affects the embed surface.
