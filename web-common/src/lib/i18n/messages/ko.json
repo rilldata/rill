@@ -898,6 +898,8 @@
   "canvas_start_color": "시작 색상",
   "canvas_switch_mark_type_aria": "{mark} 편집기로 전환",
   "canvas_tab_group": "탭 그룹",
+  "canvas_tab_group_equal_height": "탭 높이 맞춤",
+  "canvas_tab_group_equal_height_hint": "넓은 캔버스에서 가장 높은 탭만큼 공간을 확보합니다. 콘텐츠에 따라 커지는 탭은 처음 열 때 높이를 측정합니다.",
   "canvas_table": "테이블",
   "canvas_table_type": "테이블 유형",
   "canvas_teal_blues": "틸 블루 계열",

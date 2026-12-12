@@ -918,7 +918,12 @@ export class CanvasEntity {
         const name =
           row.tabGroup.name ?? defaultBlockName("tab-group", rowIndex);
         const group = reuse(name, TabGroup, () => new TabGroup(this, name));
-        group.updateFromSpec(name, row.tabGroup.tabs ?? [], rowIndex);
+        group.updateFromSpec(
+          name,
+          row.tabGroup.tabs ?? [],
+          rowIndex,
+          row.tabGroup.equalHeight,
+        );
         layout.push({ kind: "tab-group", rowIndex, group });
       } else if (row.container) {
         const name =

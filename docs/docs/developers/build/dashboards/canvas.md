@@ -50,6 +50,26 @@ To keep a filter in the global filter bar at all times, or to block the canvas u
 
 A tab group shows several sets of rows in one place, one tab at a time. To add one, choose **Tab group** in the add menu between rows, or select **Convert row to tab group** in a component's menu. In YAML, a tab group is an entry in `rows` with `tabs` instead of `items`. See the [`rows`](/reference/project-files/canvas-dashboards#rows) reference.
 
+A tab group is as tall as its active tab, so the content below it moves when a viewer switches to a taller or shorter tab. To keep that content in place, select the tab group and turn on **Equal tab height** in the right-hand panel, or set `equal_height: true` on the group in YAML:
+
+```yaml
+rows:
+  - name: breakdowns
+    equal_height: true
+    tabs:
+      - label: Overview
+        rows: # ...
+      - label: Detail
+        rows: # ...
+```
+
+The group then reserves the height of its tallest tab, and shorter tabs leave blank space at the bottom of the group:
+
+- Charts, tables, pivots, maps and images count with their row height from the start. KPI grids, leaderboards and Markdown grow with their content, and so does a titled widget in a row too short to fit both the widget and its title. A tab with those is measured the first time a viewer opens it, and the group can grow at that point.
+- Tabs still load their data only when they are opened.
+- On narrow screens, where a row stacks its widgets in one column, each tab keeps its own height.
+- PDF and Excel exports are not affected, because they place the exported tabs one below the other.
+
 You can move or copy a whole tab group in the visual editor:
 
 - **Move:** Drag the grip handle at the left of the tab strip, or an empty part of the strip, and drop the group between two rows. A tab group can't be dropped inside another tab group or a container.

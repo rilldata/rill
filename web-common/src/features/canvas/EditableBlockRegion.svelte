@@ -93,6 +93,7 @@
     emptyLabel,
     afterLabel,
     header,
+    rowsWrapper,
     selected = false,
     onSelect,
     blockIndex,
@@ -138,6 +139,8 @@
     // Label of the add button shown below the block when it is the last one.
     afterLabel: LocalizedString;
     header: Snippet;
+    // Wraps the rows, which it gets as a snippet to render (a tab group's panels).
+    rowsWrapper?: Snippet<[Snippet]>;
     // Whether the block is selected for editing (styles the dashed frame).
     selected?: boolean;
     // Called on a click on the frame itself, outside the header and the widgets.
@@ -178,74 +181,82 @@
     {@render header()}
 
     {#if grid}
-      {#each $rows ?? [] as row, rowIndex (`${rowKey}-${rowIndex}`)}
-        <EditableCanvasRow
-          {row}
-          {maxWidth}
-          {rowIndex}
-          {idPrefix}
-          {zoneScope}
-          {components}
-          {columnWidth}
-          {dragComponent}
-          {blockDragging}
-          {selectedComponent}
-          zIndex={rowCount - rowIndex + 1}
-          onDrop={(r, c) => onDrop(r, c, target)}
-          addItems={(pos, items) => addItems(pos, items, target)}
-          spreadEvenly={(index) => spreadEvenly(index, target)}
-          initializeRow={(r, type) => initializeRow(r, type, target)}
-          updateRowHeight={(h, index) => updateRowHeight(h, index, target)}
-          updateComponentWidths={(index, widths) =>
-            updateComponentWidths(index, widths, target)}
-          {onComponentMouseDown}
-          onDuplicate={({ columnIndex }) =>
-            onDuplicate(rowIndex, columnIndex, target)}
-          {onDelete}
-        />
-      {/each}
+      {#snippet rowsList()}
+        {#each $rows ?? [] as row, rowIndex (`${rowKey}-${rowIndex}`)}
+          <EditableCanvasRow
+            {row}
+            {maxWidth}
+            {rowIndex}
+            {idPrefix}
+            {zoneScope}
+            {components}
+            {columnWidth}
+            {dragComponent}
+            {blockDragging}
+            {selectedComponent}
+            zIndex={rowCount - rowIndex + 1}
+            onDrop={(r, c) => onDrop(r, c, target)}
+            addItems={(pos, items) => addItems(pos, items, target)}
+            spreadEvenly={(index) => spreadEvenly(index, target)}
+            initializeRow={(r, type) => initializeRow(r, type, target)}
+            updateRowHeight={(h, index) => updateRowHeight(h, index, target)}
+            updateComponentWidths={(index, widths) =>
+              updateComponentWidths(index, widths, target)}
+            {onComponentMouseDown}
+            onDuplicate={({ columnIndex }) =>
+              onDuplicate(rowIndex, columnIndex, target)}
+            {onDelete}
+          />
+        {/each}
 
-      {#if rowCount === 0}
-        <RowWrapper
-          gridTemplate="12fr"
-          zIndex={0}
-          {maxWidth}
-          id={`block-add-${blockIndex}`}
-        >
-          <ItemWrapper fitContent zIndex={0}>
-            {#if hasValidMetrics}
-              <!-- The empty body doubles as a drop target so a dragged widget can be
-                   dropped straight into an empty block (which has no rows/drop zones yet). -->
-              <div
-                role="presentation"
-                class="w-full"
-                onmouseenter={() => {
-                  if (dragComponent) dropZone.set(zoneScope);
-                }}
-                onmouseleave={() => {
-                  if (dragComponent) dropZone.clear();
-                }}
-                onmouseup={() => {
-                  if (dragComponent) onDrop(0, null, target);
-                }}
-              >
-                <!-- While dragging, let the drop pass through to the wrapper instead of
-                     opening the add menu. -->
-                <div class={{ "pointer-events-none": !!dragComponent }}>
-                  <AddComponentDropdown
-                    componentForm
-                    label={emptyLabel}
-                    onItemClick={(type) => initializeRow(0, type, target)}
-                    onAddComponentRef={(componentName) =>
-                      initializeRow(0, { componentName }, target)}
-                  />
+        {#if rowCount === 0}
+          <RowWrapper
+            gridTemplate="12fr"
+            zIndex={0}
+            {maxWidth}
+            id={`block-add-${blockIndex}`}
+          >
+            <ItemWrapper fitContent zIndex={0}>
+              {#if hasValidMetrics}
+                <!-- The empty body doubles as a drop target so a dragged widget can be
+                     dropped straight into an empty block (which has no rows/drop zones yet). -->
+                <div
+                  role="presentation"
+                  class="w-full"
+                  onmouseenter={() => {
+                    if (dragComponent) dropZone.set(zoneScope);
+                  }}
+                  onmouseleave={() => {
+                    if (dragComponent) dropZone.clear();
+                  }}
+                  onmouseup={() => {
+                    if (dragComponent) onDrop(0, null, target);
+                  }}
+                >
+                  <!-- While dragging, let the drop pass through to the wrapper instead of
+                       opening the add menu. -->
+                  <div class={{ "pointer-events-none": !!dragComponent }}>
+                    <AddComponentDropdown
+                      componentForm
+                      label={emptyLabel}
+                      onItemClick={(type) => initializeRow(0, type, target)}
+                      onAddComponentRef={(componentName) =>
+                        initializeRow(0, { componentName }, target)}
+                    />
+                  </div>
                 </div>
-              </div>
-            {:else}
-              <ComponentError error={m.canvas_no_valid_metrics_view()} />
-            {/if}
-          </ItemWrapper>
-        </RowWrapper>
+              {:else}
+                <ComponentError error={m.canvas_no_valid_metrics_view()} />
+              {/if}
+            </ItemWrapper>
+          </RowWrapper>
+        {/if}
+      {/snippet}
+
+      {#if rowsWrapper}
+        {@render rowsWrapper(rowsList)}
+      {:else}
+        {@render rowsList()}
       {/if}
     {/if}
   </div>

@@ -1,5 +1,10 @@
 import { isMap, isSeq, type Document } from "yaml";
-import { isBlockRow, renameCopiedItems, unwrapRows } from "./block-edit";
+import {
+  isBlockRow,
+  renameCopiedItems,
+  setKeyBeforeContent,
+  unwrapRows,
+} from "./block-edit";
 
 // Pure YAML-document transforms for the tabs of a tab group in the visual editor.
 // Operations on whole blocks (tab groups and containers alike: add, move, duplicate,
@@ -78,6 +83,23 @@ export function setTabName(
     doc.setIn(["rows", blockIndex, "tabs", tabIndex, "name"], trimmed);
   } else {
     doc.deleteIn(["rows", blockIndex, "tabs", tabIndex, "name"]);
+  }
+}
+
+/**
+ * Turn the tab group's `equal_height` on or off at the given top-level index. Off is the
+ * default, so turning it off removes the key instead of writing `false`.
+ */
+export function setTabGroupEqualHeight(
+  doc: Document,
+  blockIndex: number,
+  equalHeight: boolean,
+): void {
+  if (!isTabGroupRow(doc, blockIndex)) return;
+  if (equalHeight) {
+    setKeyBeforeContent(doc, ["rows", blockIndex], "equal_height", true);
+  } else {
+    doc.deleteIn(["rows", blockIndex, "equal_height"]);
   }
 }
 
