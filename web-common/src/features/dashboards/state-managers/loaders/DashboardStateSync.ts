@@ -424,7 +424,7 @@ export class DashboardStateSync {
     if (newUrl.search !== pageState.url.search) {
       try {
         // dashboard changed so we should update the url
-        await goto(newUrl);
+        await goto(newUrl, { keepFocus: true });
       } catch {
         // A failed navigation leaves the url behind the state; the lock below must still be released.
       }

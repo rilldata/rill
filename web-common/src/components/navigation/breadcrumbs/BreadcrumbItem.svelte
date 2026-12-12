@@ -89,6 +89,7 @@
       {#snippet child({ props })}
         <button
           {...props}
+          data-dashboard-shortcut={pathOptions.shortcut}
           class={["trigger", { "whole-crumb": isWholeCrumbTrigger }]}
           aria-current={isWholeCrumbTrigger ? "page" : undefined}
           aria-label={isWholeCrumbTrigger ? undefined : "Breadcrumb dropdown"}

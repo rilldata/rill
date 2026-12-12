@@ -1,3 +1,4 @@
+import { mockFilterMenuLayout } from "@rilldata/web-common/features/dashboards/filters/test/filter-test-utils";
 import {
   createAndExpression,
   createInExpression,
@@ -94,6 +95,8 @@ const chip = () =>
   screen.getByRole("button", { name: "Open publisher filter" });
 
 describe("FilterControl", () => {
+  mockFilterMenuLayout();
+
   it("shows the control as a filter chip with its label and what it is set to", () => {
     show(
       publisher(createInExpression("publisher", ["Acme", "Globex"], true), {
@@ -117,9 +120,17 @@ describe("FilterControl", () => {
     });
 
     await fireEvent.click(chip());
-    await fireEvent.click(
-      await screen.findByRole("button", { name: "Clear selection" }),
-    );
+    const search = screen.getByRole("textbox", {
+      name: "publisher search list",
+    });
+    const clear = await screen.findByRole("button", {
+      name: "Clear selection",
+    });
+    await fireEvent.keyDown(search, { key: "Tab" });
+    expect(clear).toHaveFocus();
+    await fireEvent.keyDown(clear, { key: "Tab", shiftKey: true });
+    expect(search).toHaveFocus();
+    await fireEvent.click(clear);
     expect(onChange).toHaveBeenLastCalledWith(undefined);
   });
 

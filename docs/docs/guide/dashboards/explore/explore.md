@@ -141,9 +141,9 @@ For more details about additional capabilities and/or how to utilize more advanc
 
 
 ### Keyboard shortcuts
-Whether you need to see the full value of a long JSON, or copy a value, there are some available keyboard shortcuts in the Rill Cloud Dashboards. More coming soon!
+Press `?` in Explore or Pivot to see the shortcuts available in the current view.
 
-List of commands:
+- **Open Global Dimension Search** (`G`) opens the search bar or returns focus to it when it is already open. This shortcut is available when the dashboard header shows the search control.
 - __*Copy values*__ ( ``shift + click`` ) - Copy the value of the row value. 
 - __*Value previewer*__ ( ``space`` ) - See the full text value of the row value.
 - __*Lock Inspector*__ ( ``L`` ) - Lock the inspector (allows scrolling through long values)

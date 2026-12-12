@@ -18,12 +18,14 @@
     yamlConfigProvider,
     context,
     config,
+    enableComparisonShortcut = false,
   }: {
     timeFilterManager: TimeFilterManager;
     metricsViewsProvider: MetricsViewsProvider;
     yamlConfigProvider: YAMLConfigProvider;
     context: string;
     config: TimeFiltersConfig;
+    enableComparisonShortcut?: boolean;
   } = $props();
 
   let {
@@ -79,6 +81,7 @@
 
   {#if showComparisonSelector}
     <ComparisonTimeRangePicker
+      {enableComparisonShortcut}
       {timeFilterManager}
       {metricsViewsProvider}
       {config}
