@@ -38,7 +38,7 @@ import type {
   ChartSpec,
   ChartType,
 } from "./types";
-import { isMultiFieldConfig } from "./util.ts";
+import { isMultiFieldConfig, roundBarsOutsideStacks } from "./util.ts";
 
 export interface ChartMetadataConfig {
   title: string;
@@ -174,7 +174,8 @@ export function generateSpec(
   data: ChartDataResult,
 ) {
   if (data.isFetching || data.error) return {};
-  return CHART_CONFIG[chartType]?.generateSpec(rillChartSpec, data);
+  const spec = CHART_CONFIG[chartType]?.generateSpec(rillChartSpec, data);
+  return spec && roundBarsOutsideStacks(spec, data.chartTheme);
 }
 
 export const CHART_TYPES = Object.keys(CHART_CONFIG) as ChartType[];
