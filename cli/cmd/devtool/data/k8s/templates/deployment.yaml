@@ -20,7 +20,7 @@ spec:
             claimName: {{ .Names.PVC }}
       containers:
         - name: runtime
-          image: {{ .Image }}
+          image: {{ .Image }}:{{ .ImageTag }}
           imagePullPolicy: Never
           args: [runtime, start]
           env:

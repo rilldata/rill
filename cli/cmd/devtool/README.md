@@ -109,4 +109,7 @@ On each start, it:
 Pass `--except runtime` to skip steps 2 and 3 when you didn't change runtime code.
 `--reset` also deletes the `rill-devtool` namespace.
 
+Runtimes use the image tagged with their Rill version, which is `latest` by default.
+To test switching versions, build that version's checkout with this Dockerfile (`docker build -f cli/cmd/devtool/data/k8s/Dockerfile -t rill-devtool-runtime:<version> <path to checkout>`) and set the project's version to it.
+
 Runtimes reach admin and its JWKS on `localhost:8080` through a sidecar that forwards to `host.docker.internal`.

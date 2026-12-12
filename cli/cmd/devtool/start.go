@@ -36,10 +36,11 @@ const (
 	rillGitRemote  = "https://github.com/rilldata/rill.git"
 
 	// Settings for the "k8s" preset, which provisions runtimes in Docker Desktop's Kubernetes cluster.
-	k8sContext   = "docker-desktop"
-	k8sNamespace = "rill-devtool"
-	k8sDataDir   = "cli/cmd/devtool/data/k8s"
-	k8sImage     = "rill-devtool-runtime:latest"
+	k8sContext       = "docker-desktop"
+	k8sDockerContext = "desktop-linux"
+	k8sNamespace     = "rill-devtool"
+	k8sDataDir       = "cli/cmd/devtool/data/k8s"
+	k8sImage         = "rill-devtool-runtime" // Tagged with the deployment's Rill version, which is "latest" for the dev admin
 )
 
 var (
@@ -291,7 +292,7 @@ func (s cloud) start(ctx context.Context, ch *cmdutil.Helper, verbose, reset, re
 
 	// Admin provisions the runtimes, so the runtime service only controls whether their image is rebuilt.
 	if preset == "k8s" {
-		if services.admin {
+		if services.admin || services.runtime {
 			err := s.prepareCluster(ctx, verbose, services.runtime)
 			if err != nil {
 				return fmt.Errorf("failed to prepare Kubernetes cluster: %w", err)
@@ -461,16 +462,11 @@ func (s cloud) prepareCluster(ctx context.Context, verbose, buildImage bool) err
 		return nil
 	}
 
-	// Build with the current context's own builder, which writes straight to Docker's image store that the cluster uses.
-	// A container builder (e.g. from `docker buildx use`) would export and load the whole image on every build.
-	dockerContext, err := newCmd(ctx, "docker", "context", "show").Output()
-	if err != nil {
-		return fmt.Errorf("docker context show: %w", err)
-	}
-
-	logInfo.Printf("Building runtime image %q (slow on first run)\n", k8sImage)
+	// Build on Docker Desktop's daemon, whose image store the cluster uses, whatever the active context.
+	// Its own builder writes straight to that store; a container builder (e.g. from `docker buildx use`) would export and load the whole image on every build.
+	logInfo.Printf("Building runtime image %q (slow on first run)\n", k8sImage+":latest")
 	cmds := [][]string{
-		{"docker", "build", "--builder", strings.TrimSpace(string(dockerContext)), "-f", filepath.Join(k8sDataDir, "Dockerfile"), "-t", k8sImage, "."},
+		{"docker", "--context", k8sDockerContext, "build", "--builder", k8sDockerContext, "-f", filepath.Join(k8sDataDir, "Dockerfile"), "-t", k8sImage + ":latest", "."},
 		// Existing runtimes use the image's tag, so restart them to pick up the new build.
 		{"kubectl", "--kubeconfig", k8sKubeconfigPath(), "-n", k8sNamespace, "rollout", "restart", "deployment", "-l", "app.kubernetes.io/managed-by=rill-cloud-admin"},
 	}
