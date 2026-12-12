@@ -136,7 +136,7 @@ func MissingScopes(granted []string) []string {
 
 // UserName returns the name a Slack user goes by in their workspace, for showing which Slack user is being connected.
 func (b *Bot) UserName(ctx context.Context, inst *database.SlackInstallation, slackUserID string) (string, error) {
-	u, err := b.client(inst.BotToken).GetUserInfoContext(ctx, slackUserID)
+	u, err := b.installationClient(inst).GetUserInfoContext(ctx, slackUserID)
 	if err != nil {
 		return "", err
 	}
@@ -147,6 +147,12 @@ func (b *Bot) UserName(ctx context.Context, inst *database.SlackInstallation, sl
 		return u.RealName, nil
 	}
 	return u.Name, nil
+}
+
+// installationClient returns a client that acts with an installation's bot token, and records that the token was used.
+func (b *Bot) installationClient(inst *database.SlackInstallation) *slack.Client {
+	b.admin.Used.SlackInstallation(inst.ID)
+	return b.client(inst.BotToken)
 }
 
 // client returns a client for Slack's Web API that acts with a bot token.

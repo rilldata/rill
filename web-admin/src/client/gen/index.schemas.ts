@@ -1570,6 +1570,7 @@ export interface V1ServiceToken {
   prefix?: string;
   createdOn?: string;
   expiresOn?: string;
+  usedOn?: string;
 }
 
 export interface V1SetOrganizationMemberServiceRoleResponse {
@@ -1627,6 +1628,8 @@ export interface V1SlackInstallation {
   connectedUsers?: number;
   createdOn?: string;
   updatedOn?: string;
+  /** When the app last acted in the workspace with its bot token. */
+  usedOn?: string;
 }
 
 export interface V1StartDeploymentResponse {

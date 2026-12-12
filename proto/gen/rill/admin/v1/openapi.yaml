@@ -2210,6 +2210,9 @@ components:
                     type: string
                 prefix:
                     type: string
+                usedOn:
+                    format: date-time
+                    type: string
             type: object
         v1SetOrganizationMemberServiceRoleResponse:
             type: object
@@ -2268,6 +2271,10 @@ components:
                     description: URL of the workspace, e.g. "https://example.slack.com/".
                     type: string
                 updatedOn:
+                    format: date-time
+                    type: string
+                usedOn:
+                    description: When the app last acted in the workspace with its bot token.
                     format: date-time
                     type: string
             type: object

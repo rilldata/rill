@@ -633,6 +633,7 @@ func (s *Service) ValidateAuthTokenUncached(ctx context.Context, token string) (
 			return nil, fmt.Errorf("auth token is expired")
 		}
 
+		s.Used.MagicAuthTokenSession(sess.ID)
 		s.Used.MagicAuthToken(mat.ID)
 
 		// Credentials derived from the session must not outlive it.
