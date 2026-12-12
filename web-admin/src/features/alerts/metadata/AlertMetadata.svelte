@@ -23,7 +23,7 @@
     exportFormatToPrettyString,
     formatRefreshSchedule,
   } from "@rilldata/web-admin/features/scheduled-reports/metadata/utils.ts";
-  import { IconButton } from "@rilldata/web-common/components/button";
+  import { Button, IconButton } from "@rilldata/web-common/components/button";
   import {
     type AIAlertResolverProps,
     getAlertAggregationRequest,
@@ -41,6 +41,8 @@
   import { useRuntimeClient } from "@rilldata/web-common/runtime-client/v2";
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
+  import { prettyResourceKind } from "@rilldata/web-common/features/entity-management/resource-selectors";
+  import { isResourceErrorAlert } from "@rilldata/web-admin/features/alerts/resource-errors/utils";
   import { EmbedStore } from "@rilldata/web-common/features/embeds/embed-store.ts";
   import { createMutationFromFactory } from "@rilldata/web-common/features/scheduled-reports/FormMetadataProvider.svelte.ts";
   import { alertDeleteMutationFactory } from "@rilldata/web-common/features/alerts/AlertFormMetadataProvider.ts";
@@ -79,6 +81,12 @@
   );
 
   $: alertSpec = $alertQuery.data?.resource?.alert?.spec;
+  $: isSystem = isResourceErrorAlert(alertSpec);
+  $: watchedResources = isSystem
+    ? ((alertSpec?.resolverProperties?.where_resource as
+        | string[]
+        | undefined) ?? [])
+    : [];
   $: latestRun =
     $alertQuery.data?.resource?.alert?.state?.executionHistory?.[0];
 
@@ -189,18 +197,22 @@
       <!-- Header row 1 -->
       <div class="uppercase text-xs text-fg-secondary font-semibold">
         <!-- Author -->
-        <ProjectAccessControls {organization} {project}>
-          <svelte:fragment slot="manage-project">
-            {#if $alertQuery.data}
-              <AlertOwnerBlock
-                {organization}
-                {project}
-                ownerId={alertSpec.annotations["admin_owner_user_id"]}
-                embedOwnerId={alertSpec.annotations?.["admin_embed_owner_id"]}
-              />
-            {/if}
-          </svelte:fragment>
-        </ProjectAccessControls>
+        {#if isSystem}
+          {m.alert_errors_system_label()}
+        {:else}
+          <ProjectAccessControls {organization} {project}>
+            <svelte:fragment slot="manage-project">
+              {#if $alertQuery.data}
+                <AlertOwnerBlock
+                  {organization}
+                  {project}
+                  ownerId={alertSpec.annotations["admin_owner_user_id"]}
+                  embedOwnerId={alertSpec.annotations?.["admin_embed_owner_id"]}
+                />
+              {/if}
+            </svelte:fragment>
+          </ProjectAccessControls>
+        {/if}
       </div>
       <div class="flex gap-x-2 items-center">
         <h1
@@ -210,7 +222,14 @@
           {alertSpec.displayName}
         </h1>
         <div class="grow"></div>
-        {#if !$isAlertCreatedByCode.data}
+        {#if isSystem}
+          <Button
+            type="secondary"
+            href={`/${organization}/${project}/-/settings/notifications`}
+          >
+            {m.alert_errors_manage_in_settings()}
+          </Button>
+        {:else if !$isAlertCreatedByCode.data}
           <EditAlert {alertSpec} disabled={!$exploreIsValid} />
           <DropdownMenu.Root>
             <DropdownMenu.Trigger>
@@ -238,44 +257,63 @@
 
     <!-- Five columns of metadata -->
     <div class="flex flex-wrap gap-x-16 gap-y-6">
-      <!-- Dashboard -->
-      <div
-        class="flex flex-col gap-y-3"
-        aria-label={m.alert_metadata_dashboard_name_aria()}
-      >
-        {#if dashboardTitle}
-          <MetadataLabel>{m.alert_dashboard()}</MetadataLabel>
-          <DashboardMetadataValue
-            title={dashboardTitle}
-            href={exploreUrl}
-            state={dashboardDoesNotExist
-              ? "missing"
-              : $exploreUrlQuery.isError
-                ? "stateLoadFailed"
-                : "ok"}
-            notExistMessage={m.alert_dashboard_not_exist()}
-            stateLoadFailedMessage={m.alert_dashboard_state_load_failed()}
-            openWithoutStateLabel={m.alert_dashboard_open_without_filters()}
-          />
-        {:else}
-          <MetadataLabel>{m.alert_name_label()}</MetadataLabel>
+      {#if isSystem}
+        <!-- Watched resources -->
+        <div class="flex flex-col gap-y-3">
+          <MetadataLabel>{m.alert_errors_scope_title()}</MetadataLabel>
           <MetadataValue>
-            {$alertQuery.data?.resource?.meta?.name?.name}
+            {#if watchedResources.length}
+              {watchedResources
+                .map((r) => {
+                  const [kind, name] = r.split("/");
+                  return `${prettyResourceKind(kind)}: ${name}`;
+                })
+                .join(", ")}
+            {:else}
+              {m.alert_errors_scope_all()}
+            {/if}
           </MetadataValue>
-        {/if}
-      </div>
+        </div>
+      {:else}
+        <!-- Dashboard -->
+        <div
+          class="flex flex-col gap-y-3"
+          aria-label={m.alert_metadata_dashboard_name_aria()}
+        >
+          {#if dashboardTitle}
+            <MetadataLabel>{m.alert_dashboard()}</MetadataLabel>
+            <DashboardMetadataValue
+              title={dashboardTitle}
+              href={exploreUrl}
+              state={dashboardDoesNotExist
+                ? "missing"
+                : $exploreUrlQuery.isError
+                  ? "stateLoadFailed"
+                  : "ok"}
+              notExistMessage={m.alert_dashboard_not_exist()}
+              stateLoadFailedMessage={m.alert_dashboard_state_load_failed()}
+              openWithoutStateLabel={m.alert_dashboard_open_without_filters()}
+            />
+          {:else}
+            <MetadataLabel>{m.alert_name_label()}</MetadataLabel>
+            <MetadataValue>
+              {$alertQuery.data?.resource?.meta?.name?.name}
+            </MetadataValue>
+          {/if}
+        </div>
 
-      <!-- Split by dimension -->
-      <div
-        class="flex flex-col gap-y-3"
-        aria-label={m.alert_metadata_split_by_dimension_aria()}
-      >
-        <MetadataLabel>{m.alert_split_by_dimension()}</MetadataLabel>
-        <MetadataValue>
-          {metricsViewAggregationRequest?.dimensions?.[0]?.name ??
-            m.alert_none()}
-        </MetadataValue>
-      </div>
+        <!-- Split by dimension -->
+        <div
+          class="flex flex-col gap-y-3"
+          aria-label={m.alert_metadata_split_by_dimension_aria()}
+        >
+          <MetadataLabel>{m.alert_split_by_dimension()}</MetadataLabel>
+          <MetadataValue>
+            {metricsViewAggregationRequest?.dimensions?.[0]?.name ??
+              m.alert_none()}
+          </MetadataValue>
+        </div>
+      {/if}
 
       <!-- Rows in notifications, which only matters when a criteria alert is split by a dimension -->
       {#if metricsViewAggregationRequest?.dimensions?.length && !isAIAlert}
@@ -322,28 +360,30 @@
       {/if}
     </div>
 
-    <!-- Filters -->
-    <AlertFilters
-      {metricsViewName}
-      filters={metricsViewAggregationRequest?.where}
-      {dimensionsWithInlistFilter}
-      timeRange={metricsViewAggregationRequest?.timeRange}
-      comparisonTimeRange={metricsViewAggregationRequest?.comparisonTimeRange}
-    />
-
-    <!-- Criteria, or an AI alert's condition -->
-    {#if isAIAlert}
-      <div class="flex flex-col gap-y-3">
-        <MetadataLabel>{m.alert_condition()}</MetadataLabel>
-        <MetadataValue>
-          {alertSpec.resolverProperties?.prompt}
-        </MetadataValue>
-      </div>
-    {:else}
-      <AlertFilterCriteria
-        filters={metricsViewAggregationRequest?.having}
+    {#if !isSystem}
+      <!-- Filters -->
+      <AlertFilters
+        {metricsViewName}
+        filters={metricsViewAggregationRequest?.where}
+        {dimensionsWithInlistFilter}
+        timeRange={metricsViewAggregationRequest?.timeRange}
         comparisonTimeRange={metricsViewAggregationRequest?.comparisonTimeRange}
       />
+
+      <!-- Criteria, or an AI alert's condition -->
+      {#if isAIAlert}
+        <div class="flex flex-col gap-y-3">
+          <MetadataLabel>{m.alert_condition()}</MetadataLabel>
+          <MetadataValue>
+            {alertSpec.resolverProperties?.prompt}
+          </MetadataValue>
+        </div>
+      {:else}
+        <AlertFilterCriteria
+          filters={metricsViewAggregationRequest?.having}
+          comparisonTimeRange={metricsViewAggregationRequest?.comparisonTimeRange}
+        />
+      {/if}
     {/if}
 
     <!-- Slack notification -->

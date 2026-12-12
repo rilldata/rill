@@ -168,6 +168,7 @@ func (p *Parser) parseDataYAML(paths []string, raw *DataYAML, contextualConnecto
 // Their authors may not have access to the project's code or to all of its data,
 // so they can only use a metrics query (the "legacy_metrics" resolver) or the "ai" resolver, which read data through metrics views and their security policies.
 // Reports can also have no resolver, when they render a dashboard.
+// Alerts on resource errors use the "resource_status" resolver, which reads no data; the admin service only lets project admins create them.
 // The admin service checks this too; checking it here keeps a bug there, or a file it stored before it checked, from running other resolvers.
 // Alerts and reports declared in the project's code can use any resolver.
 func checkAdminManagedResolver(paths []string, resolver string) error {
@@ -178,7 +179,7 @@ func checkAdminManagedResolver(paths []string, resolver string) error {
 		return nil
 	}
 	switch resolver {
-	case "", "legacy_metrics", "ai":
+	case "", "legacy_metrics", "ai", "resource_status":
 		return nil
 	default:
 		return fmt.Errorf(`alerts and reports created in Rill Cloud can only use "query" or the "ai" resolver, not %q`, resolver)
