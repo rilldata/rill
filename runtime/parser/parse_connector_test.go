@@ -39,6 +39,11 @@ func TestParseConnectorNames(t *testing.T) {
 			wantErr: `connector name "repo" is reserved`,
 		},
 		{
+			name:    "reserved catalog name",
+			files:   map[string]string{"connectors/catalog.yaml": "type: connector\ndriver: duckdb\n"},
+			wantErr: `connector name "catalog" is reserved`,
+		},
+		{
 			name:    "reserved metastore name",
 			files:   map[string]string{"connectors/metastore.yaml": "type: connector\ndriver: sqlite\n"},
 			wantErr: `connector name "metastore" is reserved`,
