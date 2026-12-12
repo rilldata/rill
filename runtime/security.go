@@ -72,6 +72,10 @@ type SecurityClaims struct {
 	UserID string
 	// UserAttributes about the current user (or service account). Usually exposed through templating as {{ .user }}.
 	UserAttributes map[string]any
+	// OBOEmail is the verified email of the user, which connectors that query on behalf of the signed-in user (OBO) run queries as.
+	// It is only set when the claims carry the user's own access, not access issued for them to someone else (such as "View as" or embeds),
+	// and unlike UserAttributes["email"], custom attributes can't change it.
+	OBOEmail string
 	// Permissions is a list of assigned permissions.
 	Permissions []Permission
 	// AdditionalRules are optional security rules to apply *in addition* to the built-in rules and the rules defined on the requested resource.

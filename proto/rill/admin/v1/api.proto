@@ -3334,6 +3334,10 @@ message GetReportMetaResponse {
     // If true, the recipient is the embed user who created the report.
     // Only set for reports created from an embed, for the recipient that matches the creator's saved email.
     bool embed_owner = 9;
+    // Verified email of the user that the delivery's queries run as on connectors that query as the signed-in user (such as Databricks with `auth: obo`).
+    // It's the recipient's own email, or in creator mode the creator's email if the report was created in Rill Cloud.
+    // Empty if there is no such user, in which case those connectors refuse the queries.
+    string obo_email = 10;
   }
   map<string, DeliveryMeta> delivery_meta = 2;
   reserved 1;
@@ -3371,6 +3375,10 @@ message GetAlertMetaResponse {
   // Set for alerts created from an embed that was limited to specific resources.
   bool restrict_resources = 5;
   repeated ResourceName resources = 6;
+  // Verified email of the user that the alert's queries run as on connectors that query as the signed-in user (such as Databricks with `auth: obo`).
+  // Only set for alerts created in Rill Cloud that run for their creator.
+  // Empty otherwise, in which case those connectors refuse the queries.
+  string query_for_obo_email = 7;
   reserved 1;
 }
 

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"sync"
 
 	dbsqllog "github.com/databricks/databricks-sql-go/logger"
 	"github.com/jmoiron/sqlx"
@@ -67,6 +68,37 @@ var spec = drivers.Spec{
 			Secret:      true,
 		},
 		{
+			Key:         "auth",
+			Type:        drivers.StringPropertyType,
+			DisplayName: "Authentication",
+			Hint:        "Set to 'obo' to run dashboard queries as the signed-in user, and alerts and reports as their creator, with Databricks tokens from account-wide token federation",
+		},
+		{
+			Key:         "obo_private_key",
+			Type:        drivers.StringPropertyType,
+			DisplayName: "OBO Private Key",
+			Hint:        "PEM-encoded RSA or P-256 private key whose public key is in the Databricks federation policy, for 'auth: obo'",
+			Secret:      true,
+		},
+		{
+			Key:         "obo_issuer",
+			Type:        drivers.StringPropertyType,
+			DisplayName: "OBO Issuer",
+			Hint:        "Issuer URL of the Databricks federation policy, for 'auth: obo'",
+		},
+		{
+			Key:         "obo_audience",
+			Type:        drivers.StringPropertyType,
+			DisplayName: "OBO Audience",
+			Hint:        "Audience of the Databricks federation policy, for 'auth: obo'",
+		},
+		{
+			Key:         "obo_scopes",
+			Type:        drivers.StringPropertyType,
+			DisplayName: "OBO Scopes",
+			Hint:        "List of API scopes for the users' Databricks tokens, for 'auth: obo' (defaults to 'sql')",
+		},
+		{
 			Key:         "catalog",
 			Type:        drivers.StringPropertyType,
 			DisplayName: "Catalog",
@@ -92,11 +124,19 @@ type configProperties struct {
 	Host     string `mapstructure:"host"`
 	HTTPPath string `mapstructure:"http_path"`
 	Token    string `mapstructure:"token"`
-	Catalog  string `mapstructure:"catalog"`
-	Schema   string `mapstructure:"schema"`
+	// Auth is "obo" to run queries on behalf of the signed-in user, with tokens obtained through account-wide token federation.
+	// The token above remains the service credential for work without a user, such as reconciling resources.
+	Auth          string   `mapstructure:"auth"`
+	OBOPrivateKey string   `mapstructure:"obo_private_key"`
+	OBOIssuer     string   `mapstructure:"obo_issuer"`
+	OBOAudience   string   `mapstructure:"obo_audience"`
+	OBOScopes     []string `mapstructure:"obo_scopes"`
+	Catalog       string   `mapstructure:"catalog"`
+	Schema        string   `mapstructure:"schema"`
 	// CatalogWhitelist is a comma separated list of catalogs to list in information schema calls.
 	CatalogWhitelist string `mapstructure:"catalog_whitelist"`
 	LogQueries       bool   `mapstructure:"log_queries"`
+	AllowHostAccess  bool   `mapstructure:"allow_host_access"`
 }
 
 func (c *configProperties) validate() error {
@@ -121,6 +161,16 @@ func (c *configProperties) validate() error {
 	}
 	if c.DSN == "" && (c.Host == "" || c.HTTPPath == "" || c.Token == "") {
 		return errors.New("databricks: either 'dsn' or 'host', 'http_path', and 'token' are required")
+	}
+	if c.Auth != "" && c.Auth != authOBO {
+		return fmt.Errorf("databricks: invalid 'auth': expected %q or empty, got %q", authOBO, c.Auth)
+	}
+	if c.Auth == authOBO && (c.DSN != "" || c.OBOPrivateKey == "" || c.OBOIssuer == "" || c.OBOAudience == "") {
+		return errors.New("databricks: 'auth: obo' requires 'host', 'obo_private_key', 'obo_issuer' and 'obo_audience', and can't be used with 'dsn'")
+	}
+	// Otherwise queries would silently run with the service token for every user.
+	if c.Auth != authOBO && (c.OBOPrivateKey != "" || c.OBOIssuer != "" || c.OBOAudience != "" || len(c.OBOScopes) > 0) {
+		return errors.New("databricks: 'obo_private_key', 'obo_issuer', 'obo_audience' and 'obo_scopes' require 'auth: obo'")
 	}
 	return nil
 }
@@ -162,12 +212,20 @@ func (d driver) Open(_ context.Context, _, instanceID string, config map[string]
 		return nil, err
 	}
 
-	return &connection{
+	c := &connection{
 		config:  conf,
 		storage: st,
 		logger:  logger,
 		dbMu:    semaphore.NewWeighted(1),
-	}, nil
+	}
+	if conf.Auth == authOBO {
+		c.obo, err = newOBO(conf)
+		if err != nil {
+			return nil, err
+		}
+		c.userDBs = make(map[string]*userDB)
+	}
+	return c, nil
 }
 
 func (d driver) Spec() drivers.Spec {
@@ -187,14 +245,22 @@ type connection struct {
 	storage *storage.Client
 	logger  *zap.Logger
 
-	db    *sqlx.DB // lazily populated using getDB
+	// db authenticates with the service credential. It is lazily populated using getServiceDB.
+	db    *sqlx.DB
 	dbErr error
 	dbMu  *semaphore.Weighted
+
+	// obo is set if the connector queries on behalf of the signed-in user.
+	obo *obo
+	// userDBs are the per-user connection pools, keyed by email.
+	// A Databricks session belongs to the identity that opened it, so pools are never shared across users.
+	userDBs   map[string]*userDB
+	userDBsMu sync.Mutex
 }
 
 // Ping implements drivers.Handle.
 func (c *connection) Ping(ctx context.Context) error {
-	db, err := c.getDB(ctx)
+	db, err := c.getServiceDB(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to open databricks connection: %w", err)
 	}
@@ -228,6 +294,12 @@ func (c *connection) Config() map[string]any {
 
 // Close implements drivers.Handle.
 func (c *connection) Close() error {
+	c.userDBsMu.Lock()
+	for email, u := range c.userDBs {
+		_ = u.db.Close()
+		delete(c.userDBs, email)
+	}
+	c.userDBsMu.Unlock()
 	if c.db != nil {
 		return c.db.Close()
 	}
@@ -309,7 +381,8 @@ func (c *connection) AsNotifier(properties map[string]any) (drivers.Notifier, er
 	return nil, drivers.ErrNotNotifier
 }
 
-func (c *connection) getDB(ctx context.Context) (*sqlx.DB, error) {
+// getServiceDB returns the connection pool that authenticates with the service credential.
+func (c *connection) getServiceDB(ctx context.Context) (*sqlx.DB, error) {
 	err := c.dbMu.Acquire(ctx, 1)
 	if err != nil {
 		return nil, err

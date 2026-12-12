@@ -105,6 +105,41 @@ func TestIssueRuntimeTokenForUser(t *testing.T) {
 		require.NotEmpty(t, decodeJWT(t, tok).Security)
 	})
 
+	t.Run("lets connectors query as the user only with the user's own access", func(t *testing.T) {
+		// Connectors that query on behalf of the signed-in user (OBO) query as the token's 'obo' email.
+		tok, err := fix.Admin.IssueRuntimeTokenForUser(ctx, proj, depl, member.ID, time.Hour)
+		require.NoError(t, err)
+		require.Equal(t, member.Email, decodeJWT(t, tok).OBO)
+
+		own, err := ownerClient.GetProject(ctx, &adminv1.GetProjectRequest{Org: org.Organization.Name, Project: proj.Name})
+		require.NoError(t, err)
+		require.Equal(t, owner.Email, decodeJWT(t, own.Jwt).OBO)
+
+		// A token an admin gets for the member carries the member's attributes, but must not reach the member's data in other systems.
+		creds, err := ownerClient.GetDeploymentCredentials(ctx, &adminv1.GetDeploymentCredentialsRequest{
+			Org:     org.Organization.Name,
+			Project: proj.Name,
+			For:     &adminv1.GetDeploymentCredentialsRequest_UserId{UserId: member.ID},
+		})
+		require.NoError(t, err)
+		require.Empty(t, decodeJWT(t, creds.AccessToken).OBO)
+
+		// Neither does a superuser who assumes the member.
+		_, superuserClient := fix.NewSuperuser(t)
+		assumed, err := superuserClient.IssueUserAuthToken(ctx, &adminv1.IssueUserAuthTokenRequest{
+			UserId:               "current",
+			ClientId:             database.AuthClientIDRillSupport,
+			DisplayName:          "Support",
+			RepresentEmail:       member.Email,
+			SuperuserForceAccess: true,
+		})
+		require.NoError(t, err)
+		res, err := fix.NewClient(t, assumed.Token).GetProject(ctx, &adminv1.GetProjectRequest{Org: org.Organization.Name, Project: proj.Name})
+		require.NoError(t, err)
+		require.Equal(t, member.Email, decodeJWT(t, res.Jwt).Attrs["email"])
+		require.Empty(t, decodeJWT(t, res.Jwt).OBO)
+	})
+
 	t.Run("denies users without access", func(t *testing.T) {
 		_, err := fix.Admin.IssueRuntimeTokenForUser(ctx, proj, depl, outsider.ID, time.Hour)
 		require.ErrorIs(t, err, admin.ErrNoProdAccess)
