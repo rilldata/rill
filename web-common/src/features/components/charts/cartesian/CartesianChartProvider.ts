@@ -64,6 +64,8 @@ export type CartesianChartSpec = {
   x?: FieldConfig<"nominal" | "quantitative" | "time">;
   y?: FieldConfig<"nominal" | "quantitative" | "time">;
   color?: FieldConfig<"nominal"> | string;
+  // Draws each mark's value next to it; see `data-labels.ts`. Off when unset.
+  show_data_labels?: boolean;
   isInteractive?: boolean;
 };
 

@@ -20,6 +20,14 @@ import {
   createComparisonXOffsetEncoding,
   MeasureKeyField,
 } from "@rilldata/web-common/features/components/charts/comparison-builder";
+import {
+  BAR_LABEL_LAYER,
+  barSegmentLabels,
+  compiledMarkName,
+  isCurrentPeriod,
+  segmentShare,
+  withDataLabels,
+} from "@rilldata/web-common/features/components/charts/data-labels";
 import type { TooltipValue } from "@rilldata/web-common/features/components/charts/types";
 import type { VisualizationSpec } from "svelte-vega";
 import type { Field } from "vega-lite/types_unstable/channeldef.js";
@@ -194,6 +202,10 @@ export function generateVLStackedBarNormalizedSpec(
     barLayer.encoding!.opacity = createComparisonOpacityEncoding(yField);
   }
 
+  // Named so that data labels can attach to the compiled bars.
+  const labeledField = config.show_data_labels ? yField : undefined;
+  if (labeledField) barLayer.name = BAR_LABEL_LAYER;
+
   const layers: Array<LayerSpec<Field> | UnitSpec<Field>> = [
     hoverRuleLayer,
     centerGroupedBars(barLayer, vegaConfig),
@@ -206,5 +218,15 @@ export function generateVLStackedBarNormalizedSpec(
     ...(vegaConfig && { config: vegaConfig }),
   };
 
-  return horizontal ? transposeCartesianSpec(result) : result;
+  const oriented = horizontal ? transposeCartesianSpec(result) : result;
+  if (!labeledField) return oriented;
+
+  return withDataLabels(oriented, [
+    barSegmentLabels({
+      mark: compiledMarkName(BAR_LABEL_LAYER),
+      // A normalized bar shows shares, so its labels do too.
+      text: segmentShare(horizontal),
+      test: hasComparison ? isCurrentPeriod(labeledField) : undefined,
+    }),
+  ]);
 }

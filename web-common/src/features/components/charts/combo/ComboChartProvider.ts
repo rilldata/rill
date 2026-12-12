@@ -47,6 +47,8 @@ export type ComboChartSpec = {
   y1?: FieldConfig<"quantitative" | "mark">;
   y2?: FieldConfig<"quantitative" | "mark">;
   color?: FieldConfig<"nominal">;
+  // Draws each mark's value next to it; see `data-labels.ts`. Off when unset.
+  show_data_labels?: boolean;
 };
 
 export type ComboChartDefaultOptions = {

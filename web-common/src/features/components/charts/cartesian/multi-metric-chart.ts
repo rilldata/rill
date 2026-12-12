@@ -3,6 +3,7 @@ import {
   sanitizeFieldName,
   sanitizeValueForVega,
 } from "@rilldata/web-common/components/vega/util";
+import type { DataLabelLayer } from "@rilldata/web-common/components/vega/data-labels";
 import { SortOrderField } from "@rilldata/web-common/features/components/charts/comparison-builder";
 import type { TooltipValue } from "@rilldata/web-common/features/components/charts/types";
 import { ComparisonDeltaPreviousSuffix } from "@rilldata/web-common/features/dashboards/filters/measure-filters/measure-filter-entry";
@@ -30,6 +31,26 @@ import {
   createMultiLayerBaseSpec,
   createPositionEncoding,
 } from "../builder";
+import {
+  areaBandLabels,
+  BAR_LABEL_LAYER,
+  barEndLabels,
+  barSegmentLabels,
+  chartBackground,
+  compiledLineMarkNames,
+  compiledMarkName,
+  drawnXExtent,
+  FENCE_LABEL_LAYERS,
+  formatOneOfMeasures,
+  labelFenceLayers,
+  labelPointLayer,
+  LINE_LABEL_LAYER,
+  linePointLabels,
+  POINT_LABEL_LAYER,
+  rowValue,
+  segmentShare,
+  withDataLabels,
+} from "../data-labels";
 import type { ChartDataResult, ChartFieldsMap } from "../types";
 import type { CartesianChartSpec } from "./CartesianChartProvider";
 import {
@@ -277,6 +298,26 @@ export function generateVLMultiMetricChartSpec(
 
   const hoverPointLayer = buildHoverPointOverlay();
 
+  // Data labels. Each row is one measure's value, so the label picks that measure's format.
+  // The bar and area variants aggregate the folded rows, which renames `value` to `sum_value`
+  // and keeps only the fields their encodings use.
+  const showDataLabels = !!config.show_data_labels && measures.length > 0;
+  const dataLabels: DataLabelLayer[] = [];
+  const temporal = config.x?.type === "temporal";
+  const labelText = (valueFieldName: string) =>
+    formatOneOfMeasures(
+      measures,
+      rowValue(colorField),
+      rowValue(valueFieldName),
+    );
+  // Previous-period marks are drawn faded and stay unlabeled.
+  const isCurrentPeriodRow = hasComparison
+    ? `${rowValue("period")} === 'current'`
+    : undefined;
+  const barMark = compiledMarkName(BAR_LABEL_LAYER);
+  const pointMark = compiledMarkName(POINT_LABEL_LAYER);
+  const lineMarks = compiledLineMarkNames(LINE_LABEL_LAYER);
+
   switch (markType) {
     case "line": {
       const lineLayerEncoding: Partial<Encoding<Field>> = {
@@ -295,11 +336,32 @@ export function generateVLMultiMetricChartSpec(
       const layers: Array<LayerSpec<Field> | UnitSpec<Field>> = [
         {
           encoding: lineLayerEncoding,
-          layer: [{ mark: { type: "line", clip: true } }, hoverPointLayer],
+          layer: [
+            {
+              ...(showDataLabels && { name: LINE_LABEL_LAYER }),
+              mark: { type: "line", clip: true },
+            },
+            hoverPointLayer,
+            ...(showDataLabels
+              ? [labelPointLayer(POINT_LABEL_LAYER, baseColorEncoding)]
+              : []),
+          ],
         },
         hoverRuleLayer,
       ];
       spec.layer = layers;
+      if (showDataLabels) {
+        dataLabels.push(
+          linePointLabels({
+            mark: pointMark,
+            text: labelText(valueField),
+            test: isCurrentPeriodRow,
+            avoidMarks: lineMarks,
+            seriesColored: true,
+            temporal,
+          }),
+        );
+      }
       break;
     }
     case "stacked_area": {
@@ -311,12 +373,44 @@ export function generateVLMultiMetricChartSpec(
           },
           layer: [
             { mark: { type: "area", clip: true } },
-            { mark: { type: "line", opacity: 0.5 } },
+            {
+              ...(showDataLabels && { name: LINE_LABEL_LAYER }),
+              mark: { type: "line", opacity: 0.5 },
+            },
             hoverPointLayer,
+            ...(showDataLabels
+              ? [labelPointLayer(POINT_LABEL_LAYER, baseColorEncoding)]
+              : []),
           ],
         },
         hoverRuleLayer,
       ];
+      if (showDataLabels) {
+        // Labels sit inside the bands; see `labelFenceLayers`.
+        const ends = drawnXExtent(config.x, measures, data);
+        if (ends && config.x) {
+          layers.push(
+            ...labelFenceLayers(
+              config.x.field,
+              ends,
+              chartBackground(data.isDarkMode),
+            ),
+          );
+        }
+        dataLabels.push(
+          areaBandLabels({
+            mark: pointMark,
+            text: labelText(`sum_${valueField}`),
+            // The lines trace the edges of the bands, so avoiding them keeps a label inside its band.
+            avoidMarks: [
+              ...lineMarks,
+              ...FENCE_LABEL_LAYERS.map(compiledMarkName),
+            ],
+            temporal,
+            isDarkMode: data.isDarkMode,
+          }),
+        );
+      }
       spec.layer = layers;
       break;
     }
@@ -340,12 +434,26 @@ export function generateVLMultiMetricChartSpec(
         hoverRuleLayer,
         centerGroupedBars(
           {
+            ...(showDataLabels && { name: BAR_LABEL_LAYER }),
             mark: { type: "bar", clip: true, width: { band: 0.9 } },
             encoding: stackedBarEncoding,
           },
           vegaConfig,
         ),
       ];
+      if (showDataLabels) {
+        dataLabels.push(
+          barSegmentLabels({
+            mark: barMark,
+            // A normalized bar shows shares, so its labels do too.
+            text:
+              markType === "stacked_bar"
+                ? labelText(`sum_${valueField}`)
+                : segmentShare(horizontal),
+            test: isCurrentPeriodRow,
+          }),
+        );
+      }
       break;
     }
     case "grouped_bar": {
@@ -371,12 +479,29 @@ export function generateVLMultiMetricChartSpec(
         hoverRuleLayer,
         centerGroupedBars(
           {
+            ...(showDataLabels && { name: BAR_LABEL_LAYER }),
             mark: { type: "bar", clip: true, width: { band: 0.9 } },
             encoding: barEncoding,
           },
           vegaConfig,
         ),
       ];
+      if (showDataLabels) {
+        dataLabels.push(
+          ...barEndLabels({
+            mark: barMark,
+            text: labelText(`sum_${valueField}`),
+            value: rowValue(`sum_${valueField}`),
+            // The bars are grouped by the raw measure name, which carries the
+            // previous-period suffix; the period field does not survive the aggregate.
+            test: hasComparison
+              ? `${rowValue(measureField)} === ${rowValue(measureNormalizedField)}`
+              : undefined,
+            horizontal,
+            temporal,
+          }),
+        );
+      }
       break;
     }
   }
@@ -386,7 +511,10 @@ export function generateVLMultiMetricChartSpec(
     ...(vegaConfig && { config: vegaConfig }),
   };
 
-  return horizontal ? transposeCartesianSpec(result) : result;
+  return withDataLabels(
+    horizontal ? transposeCartesianSpec(result) : result,
+    dataLabels,
+  );
 }
 
 /**
