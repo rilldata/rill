@@ -1,0 +1,90 @@
+# Resources the devtool's "k8s" preset applies to the local cluster: the runtimes' namespace and a Traefik ingress controller.
+# Traefik (unlike ingress-nginx) accepts h2c, which admin uses for gRPC over plain HTTP.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: rill-devtool
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: traefik
+  namespace: rill-devtool
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: rill-devtool-traefik
+rules:
+  - apiGroups: [""]
+    resources: [services, secrets, nodes]
+    verbs: [get, list, watch]
+  - apiGroups: [discovery.k8s.io]
+    resources: [endpointslices]
+    verbs: [list, watch]
+  - apiGroups: [networking.k8s.io]
+    resources: [ingresses, ingressclasses]
+    verbs: [get, list, watch]
+  - apiGroups: [networking.k8s.io]
+    resources: [ingresses/status]
+    verbs: [update]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: rill-devtool-traefik
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: rill-devtool-traefik
+subjects:
+  - kind: ServiceAccount
+    name: traefik
+    namespace: rill-devtool
+---
+apiVersion: networking.k8s.io/v1
+kind: IngressClass
+metadata:
+  name: rill-devtool
+spec:
+  controller: traefik.io/ingress-controller
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: traefik
+  namespace: rill-devtool
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: traefik
+  template:
+    metadata:
+      labels:
+        app: traefik
+    spec:
+      serviceAccountName: traefik
+      containers:
+        - name: traefik
+          image: traefik:v3
+          args:
+            - --entryPoints.web.address=:8081
+            - --providers.kubernetesingress
+            - --providers.kubernetesingress.namespaces=rill-devtool
+          ports:
+            - containerPort: 8081
+---
+# Docker Desktop exposes LoadBalancer services on localhost.
+apiVersion: v1
+kind: Service
+metadata:
+  name: traefik
+  namespace: rill-devtool
+spec:
+  type: LoadBalancer
+  selector:
+    app: traefik
+  ports:
+    - port: 8081
+      targetPort: 8081

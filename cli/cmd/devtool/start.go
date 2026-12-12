@@ -34,6 +34,13 @@ const (
 	minNodeVersion = "18"
 	stateDirLocal  = "dev-project"
 	rillGitRemote  = "https://github.com/rilldata/rill.git"
+
+	// Settings for the "k8s" preset, which provisions runtimes in Docker Desktop's Kubernetes cluster.
+	k8sContext       = "docker-desktop"
+	k8sDockerContext = "desktop-linux"
+	k8sNamespace     = "rill-devtool"
+	k8sDataDir       = "cli/cmd/devtool/data/k8s"
+	k8sImage         = "rill-devtool-runtime" // Tagged with the deployment's Rill version, which is "latest" for the dev admin
 )
 
 var (
@@ -48,6 +55,8 @@ var (
 		"cloud",
 		// Minimal cloud setup (no Clickhouse, no telemetry)
 		"minimal",
+		// Cloud setup with runtimes provisioned in Docker Desktop's Kubernetes cluster
+		"k8s",
 		// Rill Developer setup (equivalent to `rill start`)
 		"local",
 		// Cloud setup for e2e tests
@@ -110,7 +119,7 @@ func start(ch *cmdutil.Helper, preset string, verbose, reset, refreshDotenv bool
 	}
 
 	switch preset {
-	case "cloud", "minimal", "e2e", "other":
+	case "cloud", "minimal", "e2e", "other", "k8s":
 		err = cloud{}.start(ctx, ch, verbose, reset, refreshDotenv, preset, services)
 	case "local":
 		err = local{}.start(ctx, verbose, reset, services)
@@ -178,17 +187,17 @@ func checkRillRepo() error {
 		return fmt.Errorf("you must run `rill devtool` from the root of the rill repository")
 	}
 
-	remote, err := gitutil.ExtractGitRemote("", "", false)
+	remotes, err := gitutil.ExtractRemotes("", false)
 	if err != nil {
-		return fmt.Errorf("error extracting git remote: %w", err)
+		return fmt.Errorf("error extracting git remotes: %w", err)
 	}
-	githubRemote, _ := remote.Github()
-
-	if githubRemote != rillGitRemote {
-		return fmt.Errorf("you must run `rill devtool` from the rill repository (expected remote %q, got %q)", rillGitRemote, githubRemote)
+	for _, remote := range remotes {
+		if githubRemote, _ := remote.Github(); githubRemote == rillGitRemote {
+			return nil
+		}
 	}
 
-	return nil
+	return fmt.Errorf("you must run `rill devtool` from the rill repository (expected a remote for %q)", rillGitRemote)
 }
 
 type servicesCfg struct {
@@ -266,7 +275,7 @@ func (s cloud) start(ctx context.Context, ch *cmdutil.Helper, verbose, reset, re
 	}
 
 	if reset {
-		err := s.resetState(ctx)
+		err := s.resetState(ctx, preset)
 		if err != nil {
 			return fmt.Errorf("reset cloud deps: %w", err)
 		}
@@ -280,6 +289,17 @@ func (s cloud) start(ctx context.Context, ch *cmdutil.Helper, verbose, reset, re
 		return fmt.Errorf("failed to create state dir %q: %w", stateDirectory(), err)
 	}
 	logInfo.Printf("State directory is %q\n", stateDirectory())
+
+	// Admin provisions the runtimes, so the runtime service only controls whether their image is rebuilt.
+	if preset == "k8s" {
+		if services.admin || services.runtime {
+			err := s.prepareCluster(ctx, verbose, services.runtime)
+			if err != nil {
+				return fmt.Errorf("failed to prepare Kubernetes cluster: %w", err)
+			}
+		}
+		services.runtime = false
+	}
 
 	if services.deps {
 		g.Go(func() error { return s.runDeps(ctx, verbose, preset) })
@@ -397,7 +417,7 @@ func (s cloud) start(ctx context.Context, ch *cmdutil.Helper, verbose, reset, re
 	return g.Wait()
 }
 
-func (s cloud) resetState(ctx context.Context) (err error) {
+func (s cloud) resetState(ctx context.Context, preset string) (err error) {
 	logInfo.Printf("Resetting state\n")
 	defer func() {
 		if err == nil {
@@ -409,8 +429,61 @@ func (s cloud) resetState(ctx context.Context) (err error) {
 
 	_ = os.RemoveAll(stateDirectory())
 
+	if preset == "k8s" {
+		// Removes the runtimes provisioned for the deleted admin database.
+		err := newCmd(ctx, "kubectl", "--context", k8sContext, "delete", "namespace", k8sNamespace, "--ignore-not-found").Run()
+		if err != nil {
+			return fmt.Errorf("delete namespace %q: %w", k8sNamespace, err)
+		}
+	}
+
 	// tear down all containers regardless of profile
 	return newCmd(ctx, "docker", "compose", "--env-file", ".env", "-f", composeFile, "down", "--volumes").Run()
+}
+
+// prepareCluster installs the ingress controller in Docker Desktop's Kubernetes cluster and builds the runtime image from the local checkout.
+// The cluster uses Docker's image store, so the image needs no push.
+func (s cloud) prepareCluster(ctx context.Context, verbose, buildImage bool) error {
+	// Write a kubeconfig with only the dev context, so admin can't use another current context.
+	kubeconfig, err := newCmd(ctx, "kubectl", "config", "view", "--minify", "--flatten", "--context", k8sContext).Output()
+	if err != nil {
+		return fmt.Errorf("read kubeconfig for context %q (is Kubernetes enabled in Docker Desktop?): %w", k8sContext, err)
+	}
+	err = os.WriteFile(k8sKubeconfigPath(), kubeconfig, 0o600)
+	if err != nil {
+		return err
+	}
+
+	err = newCmd(ctx, "kubectl", "--kubeconfig", k8sKubeconfigPath(), "apply", "-f", filepath.Join(k8sDataDir, "cluster.yaml")).Run()
+	if err != nil {
+		return fmt.Errorf("apply cluster.yaml: %w", err)
+	}
+	if !buildImage {
+		return nil
+	}
+
+	// Build on Docker Desktop's daemon, whose image store the cluster uses, whatever the active context.
+	// Its own builder writes straight to that store; a container builder (e.g. from `docker buildx use`) would export and load the whole image on every build.
+	logInfo.Printf("Building runtime image %q (slow on first run)\n", k8sImage+":latest")
+	cmds := [][]string{
+		{"docker", "--context", k8sDockerContext, "build", "--builder", k8sDockerContext, "-f", filepath.Join(k8sDataDir, "Dockerfile"), "-t", k8sImage + ":latest", "."},
+		// Existing runtimes use the image's tag, so restart them to pick up the new build.
+		{"kubectl", "--kubeconfig", k8sKubeconfigPath(), "-n", k8sNamespace, "rollout", "restart", "deployment", "-l", "app.kubernetes.io/managed-by=rill-cloud-admin"},
+	}
+	for _, args := range cmds {
+		cmd := newCmd(ctx, args[0], args[1:]...)
+		out := &strings.Builder{}
+		cmd.Stdout = out
+		cmd.Stderr = out
+		if verbose {
+			cmd.Stdout = os.Stdout
+			cmd.Stderr = os.Stdout
+		}
+		if err := cmd.Run(); err != nil {
+			return fmt.Errorf("%s: %w\n%s", strings.Join(args, " "), err, out.String())
+		}
+	}
+	return nil
 }
 
 func (s cloud) runDeps(ctx context.Context, verbose bool, preset string) error {
@@ -505,6 +578,13 @@ func (s cloud) runAdmin(ctx context.Context, verbose bool, preset string) (err e
 			// Change metrics to Prometheus, which unlike Otel doesn't require an external collector.
 			"RILL_ADMIN_METRICS_EXPORTER="+string(observability.PrometheusExporter),
 		)
+	}
+	if preset == "k8s" {
+		env, err := k8sAdminEnv()
+		if err != nil {
+			return err
+		}
+		cmd.Env = append(cmd.Env, env...)
 	}
 	// Dev orgs are on the free plan, so allow them to create projects unless explicitly configured.
 	if _, ok := os.LookupEnv("RILL_ADMIN_BLOCK_FREEMIUM_PROJECTS"); !ok && lookupDotenv("RILL_ADMIN_BLOCK_FREEMIUM_PROJECTS") == "" {
@@ -853,4 +933,44 @@ func stateDirectory() string {
 		dir = "dev-cloud-state"
 	}
 	return dir
+}
+
+func k8sKubeconfigPath() string {
+	return filepath.Join(stateDirectory(), "kubeconfig.yaml")
+}
+
+// k8sAdminEnv adds a "k8s" provisioner to the .env's provisioner set and makes it the default.
+func k8sAdminEnv() ([]string, error) {
+	set := map[string]any{}
+	if v := lookupDotenv("RILL_ADMIN_PROVISIONER_SET_JSON"); v != "" {
+		err := json.Unmarshal([]byte(v), &set)
+		if err != nil {
+			return nil, fmt.Errorf("parse RILL_ADMIN_PROVISIONER_SET_JSON: %w", err)
+		}
+	}
+
+	tpl := func(name string) string { return filepath.Join(k8sDataDir, "templates", name+".yaml") }
+	set["k8s"] = map[string]any{
+		"type": "kubernetes",
+		"spec": map[string]any{
+			"host":            "http://*.localhost:8081", // Served by Traefik from cluster.yaml
+			"image":           k8sImage,
+			"namespace":       k8sNamespace,
+			"timeout_seconds": 300,
+			"kubeconfig_path": k8sKubeconfigPath(),
+			"template_paths": map[string]any{
+				"http_ingress": tpl("http_ingress"),
+				"grpc_ingress": tpl("grpc_ingress"),
+				"service":      tpl("service"),
+				"deployment":   tpl("deployment"),
+				"pvc":          tpl("pvc"),
+			},
+		},
+	}
+
+	setJSON, err := json.Marshal(set)
+	if err != nil {
+		return nil, err
+	}
+	return []string{"RILL_ADMIN_PROVISIONER_SET_JSON=" + string(setJSON), "RILL_ADMIN_DEFAULT_PROVISIONER=k8s"}, nil
 }

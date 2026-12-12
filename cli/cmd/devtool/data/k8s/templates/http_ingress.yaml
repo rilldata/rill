@@ -1,0 +1,16 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+spec:
+  ingressClassName: rill-devtool
+  rules:
+    # Ingress hosts can't have a port.
+    - host: {{ .Host | splitList ":" | first }}
+      http:
+        paths:
+          - path: /v1
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ .Names.Service }}
+                port:
+                  number: 8081

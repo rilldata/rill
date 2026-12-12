@@ -1,0 +1,62 @@
+apiVersion: apps/v1
+kind: Deployment
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ .Names.Deployment }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ .Names.Deployment }}
+    spec:
+      securityContext:
+        fsGroup: 1000
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ .Names.PVC }}
+      containers:
+        - name: runtime
+          image: {{ .Image }}:{{ .ImageTag }}
+          imagePullPolicy: Never
+          args: [runtime, start]
+          env:
+            - name: RILL_RUNTIME_HTTP_PORT
+              value: "8081"
+            - name: RILL_RUNTIME_GRPC_PORT
+              value: "8081"
+            - name: RILL_RUNTIME_DATA_DIR
+              value: /data
+            - name: RILL_RUNTIME_METASTORE_URL
+              value: /data/meta.db
+            - name: RILL_RUNTIME_SESSION_KEY_PAIRS
+              value: 1234567890abcdef1234567890abcdef,1234567890abcdef1234567890abcdef
+            - name: RILL_RUNTIME_AUTH_ENABLE
+              value: "true"
+            # Tokens' issuer is admin's external URL, which the admin-proxy container serves on localhost.
+            - name: RILL_RUNTIME_AUTH_ISSUER_URL
+              value: http://localhost:8080
+            - name: RILL_RUNTIME_AUTH_AUDIENCE_URL
+              value: http://{{ .Host }}
+            - name: RILL_RUNTIME_ADMIN_ACCESS_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Names.Secret }}
+                  key: admin_access_token
+                  optional: true
+          ports:
+            - containerPort: 8081
+          readinessProbe:
+            httpGet:
+              path: /v1/ping
+              port: 8081
+          volumeMounts:
+            - mountPath: /data
+              name: data
+        # Instances' admin_url is admin's external URL (http://localhost:8080), so forward it to the host.
+        - name: admin-proxy
+          image: alpine/socat
+          args: ["tcp-listen:8080,fork,reuseaddr", "tcp:host.docker.internal:8080"]

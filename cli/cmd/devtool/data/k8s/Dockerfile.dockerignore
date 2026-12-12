@@ -1,0 +1,9 @@
+.git
+**/node_modules
+dev-cloud-state
+dev-project
+web-*/build
+web-*/.svelte-kit
+docs
+rill
+.env
