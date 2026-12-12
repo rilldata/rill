@@ -1,3 +1,12 @@
+## What is Rill
+
+Rill is a business intelligence platform built around the following principles:
+
+- Code-first: configure projects using versioned and reproducible source code in the form of YAML and SQL files.
+- Full stack: go from raw data sources to user-friendly dashboards powered by clean data with a single tool.
+- Declarative: describe your business logic and Rill automatically runs the infrastructure, migrations and services necessary to make it real.
+- OLAP databases: you can easily provision a fast analytical database and load data into it to build dashboards that stay interactive at scale.
+
 ## Architecture
 
 Users define projects as YAML and SQL files that describe _resources_ — connectors, models, metrics views, dashboards, and more — organized in a DAG. The runtime **parses** project files into resources and **reconciles** each resource to its desired state (e.g., materializing a model into DuckDB, validating a metrics view's dimensions and measures). On the frontend, metrics views power two dashboard types: **explore dashboards** (drill-down, slice-and-dice) and **canvas dashboards** (free-form charts and tables). The platform also supports alerts, scheduled reports, custom APIs, and a built-in AI assistant.
