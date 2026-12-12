@@ -395,6 +395,10 @@ func StartCmd(ch *cmdutil.Helper) *cobra.Command {
 
 			// Init and run server
 			if runServer {
+				if conf.GithubAppWebhookSecret == "" {
+					logger.Fatal("RILL_ADMIN_GITHUB_APP_WEBHOOK_SECRET is required")
+				}
+
 				var limiter ratelimit.Limiter
 				if conf.RedisURL == "" {
 					limiter = ratelimit.NewNoop()
