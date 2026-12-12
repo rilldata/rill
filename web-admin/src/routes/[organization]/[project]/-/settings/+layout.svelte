@@ -34,6 +34,11 @@
       hasPermission: true,
     },
     {
+      label: m.settings_nav_embed_users(),
+      route: "/embed-users",
+      hasPermission: true,
+    },
+    {
       label: m.settings_nav_ai_memory(),
       route: "/memory",
       hasPermission: $chat && $chatMemory,

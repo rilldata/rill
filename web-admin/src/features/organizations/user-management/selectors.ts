@@ -8,6 +8,7 @@ import {
   getAdminServiceListOrganizationMemberUsersInfiniteQueryOptions,
 } from "@rilldata/web-admin/client";
 import { OrgUserRoles } from "@rilldata/web-common/features/users/roles.ts";
+import { toSubstringSearchPattern } from "@rilldata/web-admin/lib/search-pattern";
 import { createInfiniteQuery, createQuery } from "@tanstack/svelte-query";
 import { type Readable, derived, readable } from "svelte/store";
 
@@ -98,10 +99,7 @@ export function getOrgUserMembersQueryOptions({
     {
       pageSize: INFINITE_PAGE_SIZE,
       role: guestOnly ? OrgUserRoles.Guest : role,
-      // Preserve literal, case-insensitive substring matching with SQL ILIKE.
-      searchPattern: searchText
-        ? `%${searchText.replace(/[\\%_]/g, "\\$&")}%`
-        : undefined,
+      searchPattern: toSubstringSearchPattern(searchText),
       includeCounts: true,
     },
     {

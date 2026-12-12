@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	grpc_middleware "github.com/grpc-ecosystem/go-grpc-middleware"
 	"github.com/grpc-ecosystem/go-grpc-middleware/util/metautils"
+	"github.com/rilldata/rill/admin/database"
 	"github.com/rilldata/rill/admin/pkg/authtoken"
 	adminv1 "github.com/rilldata/rill/proto/gen/rill/admin/v1"
 	"github.com/rilldata/rill/runtime/pkg/observability"
@@ -230,6 +232,26 @@ func (a *Authenticator) parseClaimsFromToken(ctx context.Context, token string) 
 		embedToken, err := a.admin.ValidateEmbedToken(token)
 		if err != nil {
 			return nil, err
+		}
+		// Embed tokens are stateless, so check that the embed user still exists, isn't being deleted, and wasn't recreated since the token was issued.
+		// This stops a deleted user from creating new resources with a token issued before the deletion.
+		embedUser, err := a.admin.DB.FindEmbedUser(ctx, embedToken.EmbedUserID)
+		if err != nil {
+			if errors.Is(err, database.ErrNotFound) {
+				return nil, errors.New("embed user not found")
+			}
+			return nil, err
+		}
+		if embedToken.EmbedUserCreatedOn != 0 {
+			if embedToken.EmbedUserCreatedOn != embedUser.CreatedOn.UnixMicro() {
+				return nil, errors.New("embed user not found")
+			}
+		} else {
+			// Tokens issued before the creation time was added to them must have been issued after the user was created.
+			// JWT times have second precision, so a token issued in the same second the user was recreated is accepted.
+			if embedToken.IssuedAt == nil || embedToken.IssuedAt.Before(embedUser.CreatedOn.Truncate(time.Second)) {
+				return nil, errors.New("embed user not found")
+			}
 		}
 		return WithClaims(ctx, &embedClaims{token: embedToken, admin: a.admin}), nil
 	}

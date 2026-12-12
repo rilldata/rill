@@ -1070,7 +1070,7 @@ func testEmbedUsers(t *testing.T, db database.DB) {
 	require.ErrorIs(t, err, database.ErrNotFound)
 
 	// Insert with attributes
-	err = db.UpsertEmbedUser(ctx, &database.UpsertEmbedUserOptions{
+	inserted, err := db.UpsertEmbedUser(ctx, &database.UpsertEmbedUserOptions{
 		ID:             "ext_1",
 		ProjectID:      projectID,
 		ExternalUserID: "tenant1:user1",
@@ -1079,39 +1079,36 @@ func testEmbedUsers(t *testing.T, db database.DB) {
 	require.NoError(t, err)
 	u, err := db.FindEmbedUser(ctx, "ext_1")
 	require.NoError(t, err)
+	require.Equal(t, u, inserted)
 	require.Equal(t, projectID, u.ProjectID)
 	require.Equal(t, "tenant1:user1", u.ExternalUserID)
 	require.Nil(t, u.Email)
 	require.Equal(t, map[string]any{"tenant": "t1"}, u.Attributes)
 
-	// An unchanged identity within a day doesn't write
-	err = db.UpsertEmbedUser(ctx, &database.UpsertEmbedUserOptions{
+	// An unchanged identity within a day doesn't write, and returns the existing row
+	u2, err := db.UpsertEmbedUser(ctx, &database.UpsertEmbedUserOptions{
 		ID:             "ext_1",
 		ProjectID:      projectID,
 		ExternalUserID: "tenant1:user1",
 		Attributes:     map[string]any{"tenant": "t1"},
 	})
 	require.NoError(t, err)
-	u2, err := db.FindEmbedUser(ctx, "ext_1")
-	require.NoError(t, err)
-	require.Equal(t, u.UpdatedOn, u2.UpdatedOn)
+	require.Equal(t, u, u2)
 
-	// Changed attributes are written
-	err = db.UpsertEmbedUser(ctx, &database.UpsertEmbedUserOptions{
+	// Changed attributes are written, and the updated row is returned
+	u2, err = db.UpsertEmbedUser(ctx, &database.UpsertEmbedUserOptions{
 		ID:             "ext_1",
 		ProjectID:      projectID,
 		ExternalUserID: "tenant1:user1",
 		Attributes:     map[string]any{"tenant": "t2"},
 	})
 	require.NoError(t, err)
-	u2, err = db.FindEmbedUser(ctx, "ext_1")
-	require.NoError(t, err)
 	require.Equal(t, map[string]any{"tenant": "t2"}, u2.Attributes)
 	require.True(t, u2.UpdatedOn.After(u.UpdatedOn))
 
 	// Switching to an email clears the attributes
 	email := "user1@example.com"
-	err = db.UpsertEmbedUser(ctx, &database.UpsertEmbedUserOptions{
+	_, err = db.UpsertEmbedUser(ctx, &database.UpsertEmbedUserOptions{
 		ID:             "ext_1",
 		ProjectID:      projectID,
 		ExternalUserID: "tenant1:user1",
@@ -1124,7 +1121,7 @@ func testEmbedUsers(t *testing.T, db database.DB) {
 	require.Nil(t, u.Attributes)
 
 	// Empty attributes are stored as NULL, so they don't count as a change
-	err = db.UpsertEmbedUser(ctx, &database.UpsertEmbedUserOptions{
+	_, err = db.UpsertEmbedUser(ctx, &database.UpsertEmbedUserOptions{
 		ID:             "ext_1",
 		ProjectID:      projectID,
 		ExternalUserID: "tenant1:user1",
@@ -1139,7 +1136,7 @@ func testEmbedUsers(t *testing.T, db database.DB) {
 	// An unchanged identity bumps last_seen_on when it is more than a day old
 	_, err = conn.db.ExecContext(ctx, "UPDATE embed_users SET last_seen_on = now() - INTERVAL '2 days' WHERE id = 'ext_1'")
 	require.NoError(t, err)
-	err = db.UpsertEmbedUser(ctx, &database.UpsertEmbedUserOptions{
+	_, err = db.UpsertEmbedUser(ctx, &database.UpsertEmbedUserOptions{
 		ID:             "ext_1",
 		ProjectID:      projectID,
 		ExternalUserID: "tenant1:user1",
@@ -1165,8 +1162,9 @@ func testEmbedUsers(t *testing.T, db database.DB) {
 	require.Equal(t, ownerID, *vf.EmbedOwnerID)
 	_, err = conn.db.ExecContext(ctx, "DELETE FROM embed_users WHERE id = 'ext_1'")
 	require.Error(t, err)
-	err = db.UpdateVirtualFileDeleted(ctx, projectID, "prod", "reports/r1.yaml")
+	envs, err := db.UpdateVirtualFilesDeletedByEmbedOwner(ctx, projectID, "ext_1")
 	require.NoError(t, err)
+	require.Equal(t, []string{"prod"}, envs)
 	vf, err = db.FindVirtualFile(ctx, projectID, "prod", "reports/r1.yaml")
 	require.NoError(t, err)
 	require.True(t, vf.Deleted)
@@ -1181,7 +1179,7 @@ func testEmbedUsers(t *testing.T, db database.DB) {
 	require.NoError(t, err)
 	externalUserID := base64.RawURLEncoding.EncodeToString(longID)
 	require.Len(t, externalUserID, 2048)
-	err = db.UpsertEmbedUser(ctx, &database.UpsertEmbedUserOptions{
+	_, err = db.UpsertEmbedUser(ctx, &database.UpsertEmbedUserOptions{
 		ID:             "ext_2",
 		ProjectID:      projectID,
 		ExternalUserID: externalUserID,
@@ -1190,9 +1188,50 @@ func testEmbedUsers(t *testing.T, db database.DB) {
 	u, err = db.FindEmbedUser(ctx, "ext_2")
 	require.NoError(t, err)
 	require.Equal(t, externalUserID, u.ExternalUserID)
+
+	// Only users marked as deleting can be deleted
+	require.ErrorIs(t, db.DeleteEmbedUser(ctx, "ext_2"), database.ErrNotFound)
+
+	// A user marked as deleting is hidden from FindEmbedUser, and upserts don't undo the mark or update the user
+	deletedOn, err := db.UpdateEmbedUserDeleted(ctx, "ext_2")
+	require.NoError(t, err)
+	_, err = db.FindEmbedUser(ctx, "ext_2")
+	require.ErrorIs(t, err, database.ErrNotFound)
+	u, err = db.UpsertEmbedUser(ctx, &database.UpsertEmbedUserOptions{
+		ID:             "ext_2",
+		ProjectID:      projectID,
+		ExternalUserID: externalUserID,
+		Email:          &email,
+	})
+	require.NoError(t, err)
+	require.Equal(t, deletedOn, *u.DeletedOn)
+	require.Nil(t, u.Email)
+
+	// Marking a user as deleting again keeps the original time, so retries of the deletion dedupe
+	deletedOn2, err := db.UpdateEmbedUserDeleted(ctx, "ext_2")
+	require.NoError(t, err)
+	require.Equal(t, deletedOn, deletedOn2)
+
+	// Deleting fails while the user owns a virtual file in any environment, until the file is soft-deleted
+	ownerID = "ext_2"
+	err = db.UpsertVirtualFile(ctx, &database.InsertVirtualFileOptions{
+		ProjectID:    projectID,
+		Environment:  "dev",
+		Path:         "personal/c1.yaml",
+		Data:         []byte("type: canvas"),
+		EmbedOwnerID: &ownerID,
+	})
+	require.NoError(t, err)
+	require.Error(t, db.DeleteEmbedUser(ctx, "ext_2"))
+	envs, err = db.UpdateVirtualFilesDeletedByEmbedOwner(ctx, projectID, "ext_2")
+	require.NoError(t, err)
+	require.Equal(t, []string{"dev"}, envs)
+	require.NoError(t, db.DeleteEmbedUser(ctx, "ext_2"))
+	_, err = db.FindEmbedUserIncludingDeleted(ctx, "ext_2")
+	require.ErrorIs(t, err, database.ErrNotFound)
 }
 
-// testEmbedUsersConcurrentUpsert tests that concurrent first upserts of the same embed user all succeed and store one row.
+// testEmbedUsersConcurrentUpsert tests that concurrent first upserts of the same embed user all succeed, store one row, and return it.
 // It covers a host page that loads several iframes in parallel for an external user that isn't stored yet.
 func testEmbedUsersConcurrentUpsert(t *testing.T, db database.DB) {
 	ctx := context.Background()
@@ -1222,10 +1261,11 @@ func testEmbedUsersConcurrentUpsert(t *testing.T, db database.DB) {
 		var wg sync.WaitGroup
 		start := make(chan struct{})
 		errs := make([]error, callsPerUser)
+		res := make([]*database.EmbedUser, callsPerUser)
 		for j := range callsPerUser {
 			wg.Go(func() {
 				<-start
-				errs[j] = db.UpsertEmbedUser(ctx, &database.UpsertEmbedUserOptions{
+				res[j], errs[j] = db.UpsertEmbedUser(ctx, &database.UpsertEmbedUserOptions{
 					ID:             fmt.Sprintf("ext_concurrent_%d", i),
 					ProjectID:      proj.ID,
 					ExternalUserID: fmt.Sprintf("user%d", i),
@@ -1245,6 +1285,10 @@ func testEmbedUsersConcurrentUpsert(t *testing.T, db database.DB) {
 		require.Equal(t, fmt.Sprintf("user%d", i), u.ExternalUserID)
 		require.Nil(t, u.Email)
 		require.Contains(t, identities, u.Attributes)
+		// Embed tokens are tied to the creation time, so every call must return the stored row's.
+		for _, r := range res {
+			require.Equal(t, u.CreatedOn, r.CreatedOn)
+		}
 	}
 
 	var count int

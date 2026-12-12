@@ -106,6 +106,9 @@ func New(ctx context.Context, dsn string, adm *admin.Service) (jobs.Client, erro
 	river.AddWorker(workers, &DeleteOrgWorker{admin: adm, logger: billingLogger})
 	river.AddWorker(workers, &HibernateInactiveOrgsWorker{admin: adm, logger: billingLogger})
 
+	// embed user related workers
+	river.AddWorker(workers, &DeleteEmbedUserWorker{admin: adm})
+
 	// managed github repo cleanup
 	river.AddWorker(workers, &deleteUnusedGithubReposWorker{admin: adm, logger: adm.Logger})
 
@@ -671,6 +674,33 @@ func (c *Client) DeleteOrg(ctx context.Context, orgID string) (*jobs.InsertResul
 		return nil, err
 	}
 
+	return &jobs.InsertResult{
+		ID:        res.Job.ID,
+		Duplicate: res.UniqueSkippedAsDuplicate,
+	}, nil
+}
+
+func (c *Client) DeleteEmbedUser(ctx context.Context, embedUserID string, deletedOn time.Time) (*jobs.InsertResult, error) {
+	res, err := c.riverClient.Insert(ctx, DeleteEmbedUserArgs{
+		EmbedUserID: embedUserID,
+		DeletedOn:   deletedOn,
+	}, &river.InsertOpts{
+		// Retries of a deletion dedupe on DeletedOn, but a later deletion of the user recreated by GetIFrame doesn't,
+		// even while the previous deletion's job is still running.
+		UniqueOpts: river.UniqueOpts{
+			ByArgs: true,
+			ByState: []rivertype.JobState{
+				rivertype.JobStateAvailable,
+				rivertype.JobStatePending,
+				rivertype.JobStateRetryable,
+				rivertype.JobStateRunning,
+				rivertype.JobStateScheduled,
+			},
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
 	return &jobs.InsertResult{
 		ID:        res.Job.ID,
 		Duplicate: res.UniqueSkippedAsDuplicate,

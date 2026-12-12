@@ -764,13 +764,12 @@ func (s *Server) GetIFrame(ctx context.Context, req *adminv1.GetIFrameRequest) (
 	// This happens after issuing the runtime token, so invalid combinations of "for" and external user ID don't write anything.
 	var adminToken string
 	if req.ExternalUserId != "" {
-		embedUserID := subjectForExternalUser(req.ExternalUserId, proj.ID)
 		var email *string
 		if opts.forUserEmail != "" {
 			email = &opts.forUserEmail
 		}
-		err = s.admin.DB.UpsertEmbedUser(ctx, &database.UpsertEmbedUserOptions{
-			ID:             embedUserID,
+		embedUser, err := s.admin.DB.UpsertEmbedUser(ctx, &database.UpsertEmbedUserOptions{
+			ID:             subjectForExternalUser(req.ExternalUserId, proj.ID),
 			ProjectID:      proj.ID,
 			ExternalUserID: req.ExternalUserId,
 			Email:          email,
@@ -779,10 +778,14 @@ func (s *Server) GetIFrame(ctx context.Context, req *adminv1.GetIFrameRequest) (
 		if err != nil {
 			return nil, err
 		}
+		// The middleware rejects admin tokens of deleting users, so a token issued now would never work.
+		if embedUser.DeletedOn != nil {
+			return nil, status.Error(codes.FailedPrecondition, "the embed user is being deleted; try again once the deletion completes")
+		}
 
 		// Pass the final overrideResources so reports and alerts created from the embed are limited to the same resources as the iframe.
 		// The admin token expires together with the runtime JWT, so it can't outlive it or the credential that requested it.
-		adminToken, err = s.admin.IssueEmbedToken(proj.ID, embedUserID, overrideResources, expiresOn)
+		adminToken, err = s.admin.IssueEmbedToken(proj.ID, embedUser, overrideResources, expiresOn)
 		if err != nil {
 			return nil, err
 		}
@@ -873,39 +876,6 @@ func (s *Server) GetIFrame(ctx context.Context, req *adminv1.GetIFrameRequest) (
 		InstanceId:  prodDepl.RuntimeInstanceID,
 		AccessToken: jwt,
 		TtlSeconds:  runtimeTokenTTLSeconds(expiresOn),
-	}, nil
-}
-
-// GetEmbedUser returns the external user ID of an embed user.
-// It is only available to users who can manage reports, since it shows who created reports from an embed.
-func (s *Server) GetEmbedUser(ctx context.Context, req *adminv1.GetEmbedUserRequest) (*adminv1.GetEmbedUserResponse, error) {
-	observability.AddRequestAttributes(ctx,
-		attribute.String("args.organization", req.Org),
-		attribute.String("args.project", req.Project),
-		attribute.String("args.id", req.Id),
-	)
-
-	proj, err := s.admin.DB.FindProjectByName(ctx, req.Org, req.Project)
-	if err != nil {
-		return nil, err
-	}
-
-	claims := auth.GetClaims(ctx)
-	permissions := claims.ProjectPermissions(ctx, proj.OrganizationID, proj.ID)
-	if !permissions.ManageReports {
-		return nil, status.Error(codes.PermissionDenied, "does not have permission to read embed users")
-	}
-
-	embedUser, err := s.admin.DB.FindEmbedUser(ctx, req.Id)
-	if err != nil {
-		return nil, err
-	}
-	if embedUser.ProjectID != proj.ID {
-		return nil, status.Error(codes.NotFound, "embed user not found")
-	}
-
-	return &adminv1.GetEmbedUserResponse{
-		ExternalUserId: embedUser.ExternalUserID,
 	}, nil
 }
 

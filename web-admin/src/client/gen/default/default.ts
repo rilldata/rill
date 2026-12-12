@@ -69,6 +69,7 @@ import type {
   AdminServiceIssueUserAuthTokenBody,
   AdminServiceListBookmarksParams,
   AdminServiceListDeploymentsParams,
+  AdminServiceListEmbedUsersParams,
   AdminServiceListMagicAuthTokensParams,
   AdminServiceListOrganizationBillingIssuesParams,
   AdminServiceListOrganizationInvitesParams,
@@ -145,6 +146,7 @@ import type {
   V1DeleteConnectorOAuthTokenRequest,
   V1DeleteConnectorOAuthTokenResponse,
   V1DeleteDeploymentResponse,
+  V1DeleteEmbedUserResponse,
   V1DeleteOrganizationResponse,
   V1DeletePersonalFileResponse,
   V1DeleteProjectResponse,
@@ -207,6 +209,8 @@ import type {
   V1LeaveOrganizationResponse,
   V1ListBookmarksResponse,
   V1ListDeploymentsResponse,
+  V1ListEmbedUserResourcesResponse,
+  V1ListEmbedUsersResponse,
   V1ListGithubUserReposResponse,
   V1ListMagicAuthTokensResponse,
   V1ListOrganizationBillingIssuesResponse,
@@ -6279,6 +6283,241 @@ export const createAdminServiceCreateDeployment = <
   return createMutation(mutationOptions, queryClient);
 };
 /**
+ * @summary ListEmbedUsers lists the embed users of a project, ordered by external user ID.
+ */
+export const adminServiceListEmbedUsers = (
+  org: string,
+  project: string,
+  params?: AdminServiceListEmbedUsersParams,
+  signal?: AbortSignal,
+) => {
+  return httpClient<V1ListEmbedUsersResponse>({
+    url: `/v1/orgs/${org}/projects/${project}/embed-users`,
+    method: "GET",
+    params,
+    signal,
+  });
+};
+
+export const getAdminServiceListEmbedUsersInfiniteQueryKey = (
+  org?: string,
+  project?: string,
+  params?: AdminServiceListEmbedUsersParams,
+) => {
+  return [
+    "infinite",
+    `/v1/orgs/${org}/projects/${project}/embed-users`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getAdminServiceListEmbedUsersQueryKey = (
+  org?: string,
+  project?: string,
+  params?: AdminServiceListEmbedUsersParams,
+) => {
+  return [
+    `/v1/orgs/${org}/projects/${project}/embed-users`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getAdminServiceListEmbedUsersInfiniteQueryOptions = <
+  TData = InfiniteData<
+    Awaited<ReturnType<typeof adminServiceListEmbedUsers>>,
+    AdminServiceListEmbedUsersParams["pageToken"]
+  >,
+  TError = RpcStatus,
+>(
+  org: string,
+  project: string,
+  params?: AdminServiceListEmbedUsersParams,
+  options?: {
+    query?: Partial<
+      CreateInfiniteQueryOptions<
+        Awaited<ReturnType<typeof adminServiceListEmbedUsers>>,
+        TError,
+        TData,
+        Awaited<ReturnType<typeof adminServiceListEmbedUsers>>,
+        QueryKey,
+        AdminServiceListEmbedUsersParams["pageToken"]
+      >
+    >;
+  },
+) => {
+  const { query: queryOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getAdminServiceListEmbedUsersInfiniteQueryKey(org, project, params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof adminServiceListEmbedUsers>>,
+    QueryKey,
+    AdminServiceListEmbedUsersParams["pageToken"]
+  > = ({ signal, pageParam }) =>
+    adminServiceListEmbedUsers(
+      org,
+      project,
+      { ...params, pageToken: pageParam || params?.["pageToken"] },
+      signal,
+    );
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!(org && project),
+    ...queryOptions,
+  } as CreateInfiniteQueryOptions<
+    Awaited<ReturnType<typeof adminServiceListEmbedUsers>>,
+    TError,
+    TData,
+    Awaited<ReturnType<typeof adminServiceListEmbedUsers>>,
+    QueryKey,
+    AdminServiceListEmbedUsersParams["pageToken"]
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type AdminServiceListEmbedUsersInfiniteQueryResult = NonNullable<
+  Awaited<ReturnType<typeof adminServiceListEmbedUsers>>
+>;
+export type AdminServiceListEmbedUsersInfiniteQueryError = RpcStatus;
+
+/**
+ * @summary ListEmbedUsers lists the embed users of a project, ordered by external user ID.
+ */
+
+export function createAdminServiceListEmbedUsersInfinite<
+  TData = InfiniteData<
+    Awaited<ReturnType<typeof adminServiceListEmbedUsers>>,
+    AdminServiceListEmbedUsersParams["pageToken"]
+  >,
+  TError = RpcStatus,
+>(
+  org: string,
+  project: string,
+  params?: AdminServiceListEmbedUsersParams,
+  options?: {
+    query?: Partial<
+      CreateInfiniteQueryOptions<
+        Awaited<ReturnType<typeof adminServiceListEmbedUsers>>,
+        TError,
+        TData,
+        Awaited<ReturnType<typeof adminServiceListEmbedUsers>>,
+        QueryKey,
+        AdminServiceListEmbedUsersParams["pageToken"]
+      >
+    >;
+  },
+  queryClient?: QueryClient,
+): CreateInfiniteQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getAdminServiceListEmbedUsersInfiniteQueryOptions(
+    org,
+    project,
+    params,
+    options,
+  );
+
+  const query = createInfiniteQuery(
+    queryOptions,
+    queryClient,
+  ) as CreateInfiniteQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  query.queryKey = queryOptions.queryKey;
+
+  return query;
+}
+
+export const getAdminServiceListEmbedUsersQueryOptions = <
+  TData = Awaited<ReturnType<typeof adminServiceListEmbedUsers>>,
+  TError = RpcStatus,
+>(
+  org: string,
+  project: string,
+  params?: AdminServiceListEmbedUsersParams,
+  options?: {
+    query?: Partial<
+      CreateQueryOptions<
+        Awaited<ReturnType<typeof adminServiceListEmbedUsers>>,
+        TError,
+        TData
+      >
+    >;
+  },
+) => {
+  const { query: queryOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getAdminServiceListEmbedUsersQueryKey(org, project, params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof adminServiceListEmbedUsers>>
+  > = ({ signal }) => adminServiceListEmbedUsers(org, project, params, signal);
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!(org && project),
+    ...queryOptions,
+  } as CreateQueryOptions<
+    Awaited<ReturnType<typeof adminServiceListEmbedUsers>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type AdminServiceListEmbedUsersQueryResult = NonNullable<
+  Awaited<ReturnType<typeof adminServiceListEmbedUsers>>
+>;
+export type AdminServiceListEmbedUsersQueryError = RpcStatus;
+
+/**
+ * @summary ListEmbedUsers lists the embed users of a project, ordered by external user ID.
+ */
+
+export function createAdminServiceListEmbedUsers<
+  TData = Awaited<ReturnType<typeof adminServiceListEmbedUsers>>,
+  TError = RpcStatus,
+>(
+  org: string,
+  project: string,
+  params?: AdminServiceListEmbedUsersParams,
+  options?: {
+    query?: Partial<
+      CreateQueryOptions<
+        Awaited<ReturnType<typeof adminServiceListEmbedUsers>>,
+        TError,
+        TData
+      >
+    >;
+  },
+  queryClient?: QueryClient,
+): CreateQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getAdminServiceListEmbedUsersQueryOptions(
+    org,
+    project,
+    params,
+    options,
+  );
+
+  const query = createQuery(queryOptions, queryClient) as CreateQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  query.queryKey = queryOptions.queryKey;
+
+  return query;
+}
+
+/**
  * @summary GetEmbedUser returns an embed user, which is created when GetIFrame is called with an external user ID.
 It is used to show which external user owns a report created from an embed.
  */
@@ -6373,6 +6612,208 @@ export function createAdminServiceGetEmbedUser<
   queryKey: DataTag<QueryKey, TData, TError>;
 } {
   const queryOptions = getAdminServiceGetEmbedUserQueryOptions(
+    org,
+    project,
+    id,
+    options,
+  );
+
+  const query = createQuery(queryOptions, queryClient) as CreateQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  query.queryKey = queryOptions.queryKey;
+
+  return query;
+}
+
+/**
+ * @summary DeleteEmbedUser deletes an embed user and the resources they created.
+It marks the user as deleting, which stops their reports and alerts and rejects their embed tokens,
+and deletes the resources and the user in the background.
+The user is created again if GetIFrame is later called with the same external user ID.
+ */
+export const adminServiceDeleteEmbedUser = (
+  org: string,
+  project: string,
+  id: string,
+) => {
+  return httpClient<V1DeleteEmbedUserResponse>({
+    url: `/v1/orgs/${org}/projects/${project}/embed-users/${id}`,
+    method: "DELETE",
+  });
+};
+
+export const getAdminServiceDeleteEmbedUserMutationOptions = <
+  TError = RpcStatus,
+  TContext = unknown,
+>(options?: {
+  mutation?: CreateMutationOptions<
+    Awaited<ReturnType<typeof adminServiceDeleteEmbedUser>>,
+    TError,
+    { org: string; project: string; id: string },
+    TContext
+  >;
+}): CreateMutationOptions<
+  Awaited<ReturnType<typeof adminServiceDeleteEmbedUser>>,
+  TError,
+  { org: string; project: string; id: string },
+  TContext
+> => {
+  const mutationKey = ["adminServiceDeleteEmbedUser"];
+  const { mutation: mutationOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminServiceDeleteEmbedUser>>,
+    { org: string; project: string; id: string }
+  > = (props) => {
+    const { org, project, id } = props ?? {};
+
+    return adminServiceDeleteEmbedUser(org, project, id);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AdminServiceDeleteEmbedUserMutationResult = NonNullable<
+  Awaited<ReturnType<typeof adminServiceDeleteEmbedUser>>
+>;
+
+export type AdminServiceDeleteEmbedUserMutationError = RpcStatus;
+
+/**
+ * @summary DeleteEmbedUser deletes an embed user and the resources they created.
+It marks the user as deleting, which stops their reports and alerts and rejects their embed tokens,
+and deletes the resources and the user in the background.
+The user is created again if GetIFrame is later called with the same external user ID.
+ */
+export const createAdminServiceDeleteEmbedUser = <
+  TError = RpcStatus,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: CreateMutationOptions<
+      Awaited<ReturnType<typeof adminServiceDeleteEmbedUser>>,
+      TError,
+      { org: string; project: string; id: string },
+      TContext
+    >;
+  },
+  queryClient?: QueryClient,
+): CreateMutationResult<
+  Awaited<ReturnType<typeof adminServiceDeleteEmbedUser>>,
+  TError,
+  { org: string; project: string; id: string },
+  TContext
+> => {
+  const mutationOptions =
+    getAdminServiceDeleteEmbedUserMutationOptions(options);
+
+  return createMutation(mutationOptions, queryClient);
+};
+/**
+ * @summary ListEmbedUserResources lists the reports, alerts, canvases and bookmarks created by an embed user.
+ */
+export const adminServiceListEmbedUserResources = (
+  org: string,
+  project: string,
+  id: string,
+  signal?: AbortSignal,
+) => {
+  return httpClient<V1ListEmbedUserResourcesResponse>({
+    url: `/v1/orgs/${org}/projects/${project}/embed-users/${id}/resources`,
+    method: "GET",
+    signal,
+  });
+};
+
+export const getAdminServiceListEmbedUserResourcesQueryKey = (
+  org?: string,
+  project?: string,
+  id?: string,
+) => {
+  return [
+    `/v1/orgs/${org}/projects/${project}/embed-users/${id}/resources`,
+  ] as const;
+};
+
+export const getAdminServiceListEmbedUserResourcesQueryOptions = <
+  TData = Awaited<ReturnType<typeof adminServiceListEmbedUserResources>>,
+  TError = RpcStatus,
+>(
+  org: string,
+  project: string,
+  id: string,
+  options?: {
+    query?: Partial<
+      CreateQueryOptions<
+        Awaited<ReturnType<typeof adminServiceListEmbedUserResources>>,
+        TError,
+        TData
+      >
+    >;
+  },
+) => {
+  const { query: queryOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getAdminServiceListEmbedUserResourcesQueryKey(org, project, id);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof adminServiceListEmbedUserResources>>
+  > = ({ signal }) =>
+    adminServiceListEmbedUserResources(org, project, id, signal);
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!(org && project && id),
+    ...queryOptions,
+  } as CreateQueryOptions<
+    Awaited<ReturnType<typeof adminServiceListEmbedUserResources>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type AdminServiceListEmbedUserResourcesQueryResult = NonNullable<
+  Awaited<ReturnType<typeof adminServiceListEmbedUserResources>>
+>;
+export type AdminServiceListEmbedUserResourcesQueryError = RpcStatus;
+
+/**
+ * @summary ListEmbedUserResources lists the reports, alerts, canvases and bookmarks created by an embed user.
+ */
+
+export function createAdminServiceListEmbedUserResources<
+  TData = Awaited<ReturnType<typeof adminServiceListEmbedUserResources>>,
+  TError = RpcStatus,
+>(
+  org: string,
+  project: string,
+  id: string,
+  options?: {
+    query?: Partial<
+      CreateQueryOptions<
+        Awaited<ReturnType<typeof adminServiceListEmbedUserResources>>,
+        TError,
+        TData
+      >
+    >;
+  },
+  queryClient?: QueryClient,
+): CreateQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getAdminServiceListEmbedUserResourcesQueryOptions(
     org,
     project,
     id,
