@@ -70,6 +70,10 @@ type Options struct {
 	PylonIdentitySecret []byte
 	// BlockFreemiumProjects blocks project creation in orgs that have never subscribed or are on the credit trial.
 	BlockFreemiumProjects bool
+	// DisableOrgCreation blocks everyone, superusers included, from creating organizations.
+	DisableOrgCreation bool
+	// DisableProjectCreation blocks everyone, superusers included, from creating projects.
+	DisableProjectCreation bool
 }
 
 type Server struct {

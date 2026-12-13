@@ -510,6 +510,12 @@ func (s cloud) runAdmin(ctx context.Context, verbose bool, preset string) (err e
 	if _, ok := os.LookupEnv("RILL_ADMIN_BLOCK_FREEMIUM_PROJECTS"); !ok && lookupDotenv("RILL_ADMIN_BLOCK_FREEMIUM_PROJECTS") == "" {
 		cmd.Env = append(cmd.Env, "RILL_ADMIN_BLOCK_FREEMIUM_PROJECTS=false")
 	}
+	if _, ok := os.LookupEnv("RILL_ADMIN_DISABLE_ORG_CREATION"); !ok && lookupDotenv("RILL_ADMIN_DISABLE_ORG_CREATION") == "" {
+		cmd.Env = append(cmd.Env, "RILL_ADMIN_DISABLE_ORG_CREATION=false")
+	}
+	if _, ok := os.LookupEnv("RILL_ADMIN_DISABLE_PROJECT_CREATION"); !ok && lookupDotenv("RILL_ADMIN_DISABLE_PROJECT_CREATION") == "" {
+		cmd.Env = append(cmd.Env, "RILL_ADMIN_DISABLE_PROJECT_CREATION=false")
+	}
 	if verbose {
 		cmd.Env = append(cmd.Env, "RILL_ADMIN_LOG_LEVEL=debug")
 	}

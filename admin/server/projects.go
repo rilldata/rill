@@ -520,6 +520,9 @@ func (s *Server) CreateProject(ctx context.Context, req *adminv1.CreateProjectRe
 	if !claims.OrganizationPermissions(ctx, org.ID).CreateProjects {
 		return nil, status.Error(codes.PermissionDenied, "does not have permission to create projects")
 	}
+	if s.opts.DisableProjectCreation {
+		return nil, status.Error(codes.FailedPrecondition, "creating projects is currently disabled")
+	}
 
 	// provisioner is a sudo-only field. Non-superusers get the org's default provisioner (or the global default).
 	if req.Provisioner != "" {
@@ -2716,4 +2719,17 @@ func validateRuntimeVersion(v string) error {
 		return nil
 	}
 	return fmt.Errorf("invalid runtime version %q: must be \"latest\", a semantic version (e.g. \"v0.50.1\"), or a full Git commit hash", v)
+}
+
+// checkProjectCreationEnabled rejects uploads for new projects while project creation is disabled.
+// Uploads for existing projects are allowed so they can still be redeployed or migrated to a managed repo.
+func (s *Server) checkProjectCreationEnabled(ctx context.Context, org, project string) error {
+	if !s.opts.DisableProjectCreation {
+		return nil
+	}
+	_, err := s.admin.DB.FindProjectByName(ctx, org, project)
+	if errors.Is(err, database.ErrNotFound) {
+		return status.Error(codes.FailedPrecondition, "creating projects is currently disabled")
+	}
+	return err
 }

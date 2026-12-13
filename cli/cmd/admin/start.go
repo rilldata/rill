@@ -114,6 +114,8 @@ type Config struct {
 	PylonIdentitySecret        string        `split_words:"true"`
 	AllowMockBilling           bool          `default:"false" split_words:"true"` // set to allow sending mock usage for billing, should be false in prod env
 	BlockFreemiumProjects      bool          `default:"true" split_words:"true"`
+	DisableOrgCreation         bool          `default:"true" split_words:"true"`
+	DisableProjectCreation     bool          `default:"true" split_words:"true"`
 }
 
 // StartCmd starts an admin server. It only allows configuration using environment variables.
@@ -413,6 +415,8 @@ func StartCmd(ch *cmdutil.Helper) *cobra.Command {
 					AssetsBucket:           conf.AssetsBucket,
 					PylonIdentitySecret:    pylonIdentitySecret,
 					BlockFreemiumProjects:  conf.BlockFreemiumProjects,
+					DisableOrgCreation:     conf.DisableOrgCreation,
+					DisableProjectCreation: conf.DisableProjectCreation,
 				})
 				if err != nil {
 					logger.Fatal("error creating server", zap.Error(err))

@@ -96,6 +96,13 @@ func (s *Server) CreateAsset(ctx context.Context, req *adminv1.CreateAssetReques
 		return nil, status.Error(codes.PermissionDenied, "does not have permission to create assets")
 	}
 
+	if req.Type == "deploy" {
+		err = s.checkProjectCreationEnabled(ctx, req.Org, req.Name)
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	// Check max size for the asset type
 	maxSize, ok := maxAssetSizeForType[req.Type]
 	if !ok {

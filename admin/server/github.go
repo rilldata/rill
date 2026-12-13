@@ -474,6 +474,11 @@ func (s *Server) CreateManagedGitRepo(ctx context.Context, req *adminv1.CreateMa
 		return nil, status.Error(codes.PermissionDenied, "does not have permission to create projects")
 	}
 
+	err = s.checkProjectCreationEnabled(ctx, req.Org, req.Name)
+	if err != nil {
+		return nil, err
+	}
+
 	repo, err := s.admin.CreateManagedGitRepo(ctx, org, req.Name, claims.OwnerID(), req.AutoInit)
 	if err != nil {
 		return nil, err

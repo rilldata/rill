@@ -10,6 +10,19 @@ import (
 	"google.golang.org/grpc/status"
 )
 
+func TestCreateOrganizationDisabled(t *testing.T) {
+	fix := testadmin.New(t)
+	fix.ServerOpts.DisableOrgCreation = true
+	_, sc := fix.NewSuperuser(t)
+	_, uc := fix.NewUser(t)
+
+	_, err := uc.CreateOrganization(t.Context(), &adminv1.CreateOrganizationRequest{Name: randomName()})
+	require.Equal(t, codes.FailedPrecondition, status.Code(err))
+
+	_, err = sc.CreateOrganization(t.Context(), &adminv1.CreateOrganizationRequest{Name: randomName()})
+	require.Equal(t, codes.FailedPrecondition, status.Code(err))
+}
+
 func TestOrganizationDefaultProvisioner(t *testing.T) {
 	fix := testadmin.New(t)
 	_, sc := fix.NewSuperuser(t)

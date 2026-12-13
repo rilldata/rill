@@ -74,6 +74,29 @@ func TestCreateProjectBlockFreemium(t *testing.T) {
 	}
 }
 
+func TestCreateProjectDisabled(t *testing.T) {
+	fix := testadmin.New(t)
+	_, sc := fix.NewSuperuser(t)
+	_, uc := fix.NewUser(t)
+	uorg, err := uc.CreateOrganization(t.Context(), &adminv1.CreateOrganizationRequest{Name: randomName()})
+	require.NoError(t, err)
+	sorg, err := sc.CreateOrganization(t.Context(), &adminv1.CreateOrganizationRequest{Name: randomName()})
+	require.NoError(t, err)
+
+	fix.ServerOpts.DisableProjectCreation = true
+	_, err = uc.CreateProject(t.Context(), &adminv1.CreateProjectRequest{Org: uorg.Organization.Name, Project: "p1", SkipDeploy: true})
+	require.Equal(t, codes.FailedPrecondition, status.Code(err))
+
+	_, err = sc.CreateProject(t.Context(), &adminv1.CreateProjectRequest{Org: sorg.Organization.Name, Project: "p1", SkipDeploy: true})
+	require.Equal(t, codes.FailedPrecondition, status.Code(err))
+
+	// Uploads for a new project are rejected before any repo or bucket object is created.
+	_, err = uc.CreateManagedGitRepo(t.Context(), &adminv1.CreateManagedGitRepoRequest{Org: uorg.Organization.Name, Name: "p1"})
+	require.Equal(t, codes.FailedPrecondition, status.Code(err))
+	_, err = uc.CreateAsset(t.Context(), &adminv1.CreateAssetRequest{Org: uorg.Organization.Name, Type: "deploy", Name: "p1", Extension: ".tar.gz"})
+	require.Equal(t, codes.FailedPrecondition, status.Code(err))
+}
+
 func TestProjectVariables(t *testing.T) {
 	fix := testadmin.New(t)
 
