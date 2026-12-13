@@ -39,6 +39,8 @@
   $: error = $connectProjectToGithub.error ?? $updateProject.error;
   $: isPending = $connectProjectToGithub.isPending || $updateProject.isPending;
   $: parsedError = error ? extractGithubConnectError(error as any) : null;
+  // The cached status still says hasAccess; refetch so reconnecting opens the auth popup.
+  $: if (parsedError?.accessRevoked) void $userStatus.refetch();
 
   let activeTab = "new";
   let showOverwriteConfirmation = false;
@@ -267,7 +269,18 @@
 
         {#if parsedError?.message}
           <div class="text-red-500 text-sm py-px">
-            {parsedError.message}
+            <div>{parsedError.message}</div>
+            {#if parsedError.accessRevoked}
+              <Button
+                type="secondary"
+                onClick={() => {
+                  resetMutations();
+                  void githubAccessManager.ensureGithubAccess();
+                }}
+              >
+                {m.github_reconnect()}
+              </Button>
+            {/if}
           </div>
         {/if}
 

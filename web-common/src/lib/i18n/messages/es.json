@@ -1886,6 +1886,7 @@
   "github_create_repository": "Crear repositorio",
   "github_deploy_continuously": "Los proyectos de Rill se despliegan continuamente cuando envía cambios a GitHub.",
   "github_did_not_grant_access": "Parece que no otorgó acceso al repositorio deseado en",
+  "github_error_access_revoked": "Se revocó tu acceso a GitHub. Por favor, vuelve a conectar tu cuenta de GitHub e intenta de nuevo.",
   "github_error_push_failed": "No se pudo completar el envío. Por favor, revisa la configuración del repositorio y la subruta e intenta de nuevo.",
   "github_error_repo_exists": "Este repositorio ya existe. Por favor, elige un nombre de repositorio nuevo.",
   "github_error_subpath_exists": "La subruta especificada ya existe en este repositorio. Usa una subruta diferente o elimina la carpeta existente antes de enviar.",

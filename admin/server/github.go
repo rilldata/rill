@@ -44,6 +44,9 @@ const (
 	createRetries             = 3
 )
 
+// errGithubAccessRevoked is not codes.Unauthenticated, which the frontend treats as an expired Rill session.
+var errGithubAccessRevoked = status.Error(codes.FailedPrecondition, "github access was revoked: reconnect your GitHub account")
+
 func (s *Server) GetGithubUserStatus(ctx context.Context, req *adminv1.GetGithubUserStatusRequest) (*adminv1.GetGithubUserStatusResponse, error) {
 	// Check the request is made by an authenticated user
 	claims := auth.GetClaims(ctx)
@@ -92,6 +95,12 @@ func (s *Server) GetGithubUserStatus(ctx context.Context, req *adminv1.GetGithub
 	// List all the private organizations for the authenticated user
 	orgs, err := listOrganizations(ctx, client, "")
 	if err != nil {
+		if isGithubUnauthorized(err) {
+			return &adminv1.GetGithubUserStatusResponse{
+				HasAccess:      false,
+				GrantAccessUrl: s.admin.URLs.GithubAuth(""),
+			}, nil
+		}
 		return nil, fmt.Errorf("failed to get user organizations: %w", err)
 	}
 	// List all the public organizations for the authenticated user
@@ -238,6 +247,9 @@ func (s *Server) ListGithubUserRepos(ctx context.Context, req *adminv1.ListGithu
 	// use a client with user's token to get installations
 	repos, err := s.fetchReposForUser(ctx, client)
 	if err != nil {
+		if isGithubUnauthorized(err) {
+			return nil, errGithubAccessRevoked
+		}
 		return nil, err
 	}
 
@@ -1069,7 +1081,7 @@ func (s *Server) userAccessToken(ctx context.Context, user *database.User) (stri
 	}
 
 	if user.GithubRefreshToken == "" {
-		return "", errors.New("refresh token is empty")
+		return "", errGithubAccessRevoked
 	}
 
 	oauthConf := &oauth2.Config{
@@ -1081,6 +1093,10 @@ func (s *Server) userAccessToken(ctx context.Context, user *database.User) (stri
 	src := oauthConf.TokenSource(ctx, &oauth2.Token{RefreshToken: user.GithubRefreshToken})
 	oauthToken, err := src.Token()
 	if err != nil {
+		var rErr *oauth2.RetrieveError
+		if errors.As(err, &rErr) && rErr.ErrorCode == "bad_refresh_token" {
+			return "", errGithubAccessRevoked
+		}
 		return "", err
 	}
 
@@ -1214,6 +1230,9 @@ func (s *Server) createRepo(ctx context.Context, remote, branch string, user *da
 		Private:       github.Ptr(true),
 	})
 	if err != nil {
+		if isGithubUnauthorized(err) {
+			return "", errGithubAccessRevoked
+		}
 		return "", fmt.Errorf("failed to create repo: %w", err)
 	}
 
@@ -1296,6 +1315,13 @@ func listOrganizations(ctx context.Context, client *github.Client, user string) 
 		opts.Page = resp.NextPage
 	}
 	return orgs, nil
+}
+
+// isGithubUnauthorized reports whether GitHub rejected the token,
+// e.g. because the user or the app owner revoked it before its expiry.
+func isGithubUnauthorized(err error) bool {
+	var ghErr *github.ErrorResponse
+	return errors.As(err, &ghErr) && ghErr.Response != nil && ghErr.Response.StatusCode == http.StatusUnauthorized
 }
 
 func fromStringPtr(s *string) string {

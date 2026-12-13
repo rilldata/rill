@@ -1877,6 +1877,7 @@
   "github_create_repository": "Create repository",
   "github_deploy_continuously": "Rill projects deploy continuously when you push changes to GitHub.",
   "github_did_not_grant_access": "It looks like you did not grant access to the desired repository at",
+  "github_error_access_revoked": "Your GitHub access was revoked. Please reconnect your GitHub account and try again.",
   "github_error_push_failed": "Unable to complete push. Please check your repo and subpath settings and try again.",
   "github_error_repo_exists": "This repo already exists. Please choose a new repo name.",
   "github_error_subpath_exists": "The subpath you specified already exists in this repo. Please use a different subpath or remove the existing folder before pushing.",

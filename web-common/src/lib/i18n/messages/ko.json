@@ -1877,6 +1877,7 @@
   "github_create_repository": "저장소 생성",
   "github_deploy_continuously": "Rill 프로젝트는 GitHub에 변경 사항을 푸시할 때마다 지속적으로 배포됩니다.",
   "github_did_not_grant_access": "다음 저장소에 대한 접근 권한을 부여하지 않은 것 같습니다:",
+  "github_error_access_revoked": "GitHub 액세스가 취소되었습니다. GitHub 계정을 다시 연결한 후 다시 시도해 주세요.",
   "github_error_push_failed": "푸시를 완료할 수 없습니다. 저장소 및 하위 경로 설정을 확인한 후 다시 시도해 주세요.",
   "github_error_repo_exists": "이 저장소는 이미 존재합니다. 새 저장소 이름을 선택해 주세요.",
   "github_error_subpath_exists": "지정한 하위 경로가 이 저장소에 이미 존재합니다. 다른 하위 경로를 사용하거나 푸시 전에 기존 폴더를 제거해 주세요.",

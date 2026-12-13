@@ -15,6 +15,14 @@ export function extractGithubConnectError(err: AxiosError<RpcStatus>) {
     };
   }
 
+  // Matches admin/server's errGithubAccessRevoked.
+  if (err.response.data?.message?.includes("github access was revoked")) {
+    return {
+      message: m.github_error_access_revoked(),
+      accessRevoked: true,
+    };
+  }
+
   if (
     err.response.data?.message?.includes("worktree has additional contents")
   ) {
@@ -33,30 +41,5 @@ export function extractGithubConnectError(err: AxiosError<RpcStatus>) {
 
   return {
     message: m.github_error_push_failed(),
-  };
-}
-
-export function extractGithubDisconnectError(err: AxiosError<RpcStatus>) {
-  if (!err) {
-    return {
-      message: "",
-    };
-  }
-
-  if (!err.response?.data?.message) {
-    return {
-      message: err.message,
-    };
-  }
-
-  const isLoginError =
-    err.response.data?.message?.includes("refresh token is empty") ||
-    err.response.data?.message?.includes(
-      "refresh token passed is incorrect or expired.",
-    );
-
-  return {
-    message: err.response.data?.message,
-    isLoginError,
   };
 }
