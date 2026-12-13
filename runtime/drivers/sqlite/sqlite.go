@@ -11,6 +11,7 @@ import (
 	"github.com/mitchellh/mapstructure"
 	"github.com/rilldata/rill/runtime/drivers"
 	"github.com/rilldata/rill/runtime/pkg/activity"
+	"github.com/rilldata/rill/runtime/pkg/email"
 	"github.com/rilldata/rill/runtime/storage"
 	"go.uber.org/zap"
 
@@ -57,6 +58,10 @@ func (d driver) Open(ctx context.Context, _, _ string, config map[string]any, st
 			conf.DSN += "?_time_format=sqlite"
 		}
 	}
+
+	// secure_delete zeroes old values when they're overwritten or deleted, so free pages don't keep secrets,
+	// such as the variables cleared from instances.
+	conf.DSN += "&_pragma=secure_delete(1)"
 
 	// Restore the database from the latest backup if backups are configured and the database is empty.
 	// This must run before the handle is opened below because it replaces the database file,
@@ -240,6 +245,11 @@ func (c *connection) AsWarehouse() (drivers.Warehouse, bool) {
 
 // AsMCP implements drivers.Handle.
 func (c *connection) AsMCP() (drivers.MCPService, bool) {
+	return nil, false
+}
+
+// AsEmailSender implements drivers.Handle.
+func (c *connection) AsEmailSender() (email.Sender, bool) {
 	return nil, false
 }
 

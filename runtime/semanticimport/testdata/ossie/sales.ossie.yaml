@@ -1,0 +1,120 @@
+# A synthetic document that exercises the importer:
+# fields with and without dimension metadata, dataset- and model-scoped metrics, metric references,
+# dialect variants, a RILL extension, a cross-dataset metric, a relationship and refused template syntax.
+# TestReconcile imports it and queries the metrics views on DuckDB.
+version: "0.3.0.dev0"
+name: sales
+description: Synthetic sales model for import tests.
+ai_context:
+  instructions: Amounts are in USD.
+datasets:
+  - name: orders
+    source: orders
+    description: One row per order.
+    primary_key: [order_id]
+    ai_context:
+      instructions: Use revenue for sales questions.
+      synonyms: [sales, bookings]
+    fields:
+      - name: order_id
+        expression:
+          sql: order_id
+        datatype: Integer
+      - name: order_date
+        expression:
+          sql: order_date
+        datatype: Date
+        dimension:
+          is_time: true
+      - name: region
+        expression:
+          sql: source.region
+        dimension: {}
+        display_name: Sales region
+        extended_metadata:
+          group_labels: [geography]
+      - name: Order Channel
+        expression:
+          sql: channel
+        dimension: {}
+        label: channel
+      - name: status
+        expression:
+          sql: status
+        datatype: String
+      - name: amount
+        expression:
+          sql: amount
+        datatype: Decimal
+      - name: net_amount
+        expression:
+          sql: amount * 0.9
+        datatype: Decimal
+    metrics:
+      - name: revenue
+        expression:
+          sql: SUM(amount)
+        description: Total order amount.
+        extended_metadata:
+          group_labels: [finance]
+        nonportable_extensions:
+          - vendor_name: RILL
+            data:
+              _v: 1
+              format_preset: currency_usd
+      - name: order_count
+        expression:
+          sql: COUNT(order_id)
+      - name: completed_revenue
+        expression:
+          sql: SUM(amount) FILTER (WHERE status = 'complete')
+      - name: median_amount
+        expression:
+          nonportable_dialects:
+            - dialect: SNOWFLAKE
+              expression: MEDIAN(amount)
+            - dialect: DUCKDB
+              expression: MEDIAN(amount)
+  - name: refunds
+    source: main.refunds
+    fields:
+      - name: refund_id
+        expression:
+          sql: refund_id
+        datatype: Integer
+      - name: order_id
+        expression:
+          sql: order_id
+        datatype: Integer
+      - name: refund_amount
+        expression:
+          sql: amount
+        datatype: Decimal
+    metrics:
+      - name: refund_total
+        expression:
+          sql: SUM(refund_amount)
+        extended_metadata:
+          desired_direction: lower_is_better
+relationships:
+  - name: refunds_to_orders
+    from: refunds
+    to: orders
+    from_columns: [order_id]
+    to_columns: [order_id]
+metrics:
+  - name: average_order_value
+    expression:
+      sql: AGG(orders.revenue) / NULLIF(AGG(orders.order_count), 0)
+  - name: net_revenue
+    expression:
+      sql: SUM(orders.net_amount)
+  - name: east_share
+    expression:
+      sql: SUM(orders.amount) FILTER (WHERE orders.region = 'east') / AGG(orders.revenue)
+  - name: revenue_after_refunds
+    expression:
+      sql: AGG(orders.revenue) - AGG(refunds.refund_total)
+  - name: scaled_revenue
+    expression:
+      sql: SUM(orders.amount) * {{ .env.multiplier }}

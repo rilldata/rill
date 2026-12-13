@@ -10,6 +10,7 @@ import (
 	adminv1 "github.com/rilldata/rill/proto/gen/rill/admin/v1"
 	"github.com/rilldata/rill/runtime/drivers"
 	"github.com/rilldata/rill/runtime/pkg/activity"
+	"github.com/rilldata/rill/runtime/pkg/email"
 	"github.com/rilldata/rill/runtime/storage"
 	"go.opentelemetry.io/otel"
 	"go.uber.org/zap"
@@ -202,6 +203,11 @@ func (h *Handle) AsModelManager(instanceID string) (drivers.ModelManager, error)
 
 // AsMCP implements drivers.Handle.
 func (h *Handle) AsMCP() (drivers.MCPService, bool) {
+	return nil, false
+}
+
+// AsEmailSender implements drivers.Handle.
+func (h *Handle) AsEmailSender() (email.Sender, bool) {
 	return nil, false
 }
 

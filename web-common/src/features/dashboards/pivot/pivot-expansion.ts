@@ -30,6 +30,7 @@ import type { ConnectError } from "@connectrpc/connect";
 import type { CreateQueryResult } from "@tanstack/svelte-query";
 import { type Readable, derived, readable } from "svelte/store";
 import {
+  concatAggregationQueries,
   createPivotAggregationRowQuery,
   getAxisForDimensions,
   getAxisQueryForMeasureTotals,
@@ -132,7 +133,7 @@ export function createSubTableCellQuery(
   });
   const measureBody = config.measureNames.map((m) => ({ name: m }));
 
-  const { filters: filterForSubTable, timeFilters: colTimeFilters } =
+  const { filters: filterForSubTable, queryTimeFilters } =
     getFilterForPivotTable(
       config,
       columnDimensionAxesData,
@@ -140,11 +141,6 @@ export function createSubTableCellQuery(
       rowDimensionValues,
       anchorDimension,
     );
-
-  const timeRange: TimeRangeString = getTimeForQuery(
-    time,
-    timeFilters.concat(colTimeFilters),
-  );
 
   filterForSubTable.cond?.exprs?.push(...(rowNestFilters?.cond?.exprs ?? []));
 
@@ -154,16 +150,20 @@ export function createSubTableCellQuery(
       name: anchorDimension,
     },
   ];
-  return createPivotAggregationRowQuery(
-    ctx,
-    config,
-    measureBody,
-    dimensionBody,
-    filterForSubTable,
-    sortBy,
-    "5000",
-    "0",
-    timeRange,
+  return concatAggregationQueries(
+    queryTimeFilters.map((colTimeFilters) =>
+      createPivotAggregationRowQuery(
+        ctx,
+        config,
+        measureBody,
+        dimensionBody,
+        filterForSubTable,
+        sortBy,
+        "5000",
+        "0",
+        getTimeForQuery(time, timeFilters.concat(colTimeFilters)),
+      ),
+    ),
   );
 }
 

@@ -33,9 +33,9 @@ In one terminal, start a full cloud development environment except the runtime:
 rill devtool start cloud --except runtime
 ```
 
-In a separate terminal, start a runtime server:
+In a separate terminal, start a runtime server (the flag keeps its admin tokens across restarts, since the static provisioner doesn't pass them):
 ```bash
-go run ./cli runtime start
+RILL_RUNTIME_PERSIST_ADMIN_ACCESS_TOKEN=true go run ./cli runtime start
 ```
 
 Optionally, deploy a seed project:

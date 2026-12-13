@@ -1,5 +1,6 @@
 import { AIConditionType } from "@rilldata/web-common/features/alerts/ai-alert-utils";
 import {
+  AIConditionMaxLength,
   alertFormValidationSchema,
   AlertNotifyRowsLimitDefault,
   checkIsTabValid,
@@ -123,6 +124,28 @@ describe("alertFormValidationSchema", () => {
       false,
     );
     expect(checkIsTabValid(1, blank, {})).toBe(false);
+  });
+
+  it("limits an AI alert's condition to the characters the admin service accepts", async () => {
+    // An emoji is one character but two UTF-16 units, and surrounding whitespace isn't saved.
+    const values = getValidFormValues({
+      conditionType: AIConditionType,
+      aiCondition: ` ${"😀".repeat(AIConditionMaxLength)} `,
+      measure: "",
+    });
+    expect((await alertFormValidationSchema.validate(values)).success).toBe(
+      true,
+    );
+
+    const result = await alertFormValidationSchema.validate({
+      ...values,
+      aiCondition: "x".repeat(AIConditionMaxLength + 1),
+    });
+    expect(
+      result.success ? [] : result.issues.map((issue) => issue.message),
+    ).toEqual([
+      m.alert_form_ai_condition_too_long({ max: AIConditionMaxLength }),
+    ]);
   });
 });
 

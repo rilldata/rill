@@ -427,7 +427,9 @@ func WriteParquet(meta []*runtimev1.MetricsViewColumn, data []*structpb.Struct, 
 	return err
 }
 
-func DuckDBCopyExport(ctx context.Context, w io.Writer, opts *runtime.ExportOptions, sql string, args []any, filename string, olap drivers.OLAPStore, exportFormat runtimev1.ExportFormat) error {
+// DuckDBCopyExport exports the result of sql by having DuckDB write it to a file in tempDir, and then copying the file to w.
+// The tempDir must be a directory that DuckDB can write to, such as the instance's temporary directory (see Runtime.TempDir).
+func DuckDBCopyExport(ctx context.Context, w io.Writer, opts *runtime.ExportOptions, tempDir, sql string, args []any, filename string, olap drivers.OLAPStore, exportFormat runtimev1.ExportFormat) error {
 	var extension string
 	switch exportFormat {
 	case runtimev1.ExportFormat_EXPORT_FORMAT_PARQUET:
@@ -437,7 +439,7 @@ func DuckDBCopyExport(ctx context.Context, w io.Writer, opts *runtime.ExportOpti
 	}
 
 	tmpPath := fmt.Sprintf("export_%s.%s", uuid.New().String(), extension)
-	tmpPath = filepath.Join(os.TempDir(), tmpPath)
+	tmpPath = filepath.Join(tempDir, tmpPath)
 	defer os.Remove(tmpPath)
 
 	sql = fmt.Sprintf("COPY (%s) TO %s", sql, olap.Dialect().EscapeStringValue(tmpPath))

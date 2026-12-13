@@ -49,6 +49,13 @@ func (s *Server) Export(ctx context.Context, req *runtimev1.ExportRequest) (*run
 }
 
 func (s *Server) ExportReport(ctx context.Context, req *runtimev1.ExportReportRequest) (*runtimev1.ExportReportResponse, error) {
+	// The report's security policy is evaluated with the user attributes, which don't depend on the instance,
+	// so the caller's permissions for the instance must be checked first.
+	claims := auth.GetClaims(ctx, req.InstanceId)
+	if !claims.Can(runtime.ReadMetrics) {
+		return nil, ErrForbidden
+	}
+
 	c, err := s.runtime.Controller(ctx, req.InstanceId)
 	if err != nil {
 		return nil, err
@@ -59,7 +66,7 @@ func (s *Server) ExportReport(ctx context.Context, req *runtimev1.ExportReportRe
 		return nil, err
 	}
 
-	r, access, err := s.runtime.ApplySecurityPolicy(ctx, req.InstanceId, auth.GetClaims(ctx, req.InstanceId), res)
+	r, access, err := s.runtime.ApplySecurityPolicy(ctx, req.InstanceId, claims, res)
 	if err != nil {
 		return nil, mapGRPCErrorWithFallback(err, codes.InvalidArgument)
 	}
@@ -122,7 +129,7 @@ func (s *Server) ExportReport(ctx context.Context, req *runtimev1.ExportReportRe
 	// On the frontend, this is handled by not adding the report's filters to the dashboard when it's opened.
 	// On the backend however, since we know the download token is scoped to a specific query, it is easier to just create a download token that doesn't have the transitive access rule.
 	// This ensures the report's filters don't get applied twice in the query.
-	claims := auth.GetClaims(ctx, req.InstanceId)
+	// All other rules are kept, so restrictions such as the row filters and field access rules of a magic auth token still apply to the export.
 	downloadClaims := &runtime.SecurityClaims{
 		UserID:          claims.UserID,
 		UserAttributes:  claims.UserAttributes,
@@ -132,10 +139,7 @@ func (s *Server) ExportReport(ctx context.Context, req *runtimev1.ExportReportRe
 	}
 	for _, r := range claims.AdditionalRules {
 		ta := r.GetTransitiveAccess()
-		if ta == nil {
-			continue
-		}
-		if ta.Resource.Kind == runtime.ResourceKindReport && strings.EqualFold(ta.Resource.Name, req.Report) {
+		if ta != nil && ta.GetResource().GetKind() == runtime.ResourceKindReport && strings.EqualFold(ta.GetResource().GetName(), req.Report) {
 			continue
 		}
 		downloadClaims.AdditionalRules = append(downloadClaims.AdditionalRules, r)
@@ -168,6 +172,13 @@ func (s *Server) downloadHandler(w http.ResponseWriter, req *http.Request) {
 	request, claims, err := s.parseDownloadToken(rawTkn)
 	if err != nil {
 		http.Error(w, fmt.Sprintf("failed to parse download token: %s", err.Error()), http.StatusBadRequest)
+		return
+	}
+
+	// Download tokens are only issued to callers with ReadMetrics (see Export and ExportReport).
+	// Checking it again rejects tokens issued before those checks were complete.
+	if !claims.Can(runtime.ReadMetrics) {
+		http.Error(w, "action not allowed", http.StatusUnauthorized)
 		return
 	}
 

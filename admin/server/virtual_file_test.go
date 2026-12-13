@@ -205,3 +205,31 @@ func TestEmbedPersonalFiles(t *testing.T) {
 		require.Equal(t, codes.FailedPrecondition, status.Code(err))
 	})
 }
+
+// TestEditPersonalFileThatFailsToParse tests that an edit that the runtime rejects, which removes the personal canvas, returns an error,
+// and that the user can then fix the canvas with another edit.
+func TestEditPersonalFileThatFailsToParse(t *testing.T) {
+	f := newForUserFixture(t)
+	ctx := t.Context()
+
+	created, err := f.viewer.CreatePersonalFile(ctx, &adminv1.CreatePersonalFileRequest{
+		Org:         f.org,
+		Project:     f.project,
+		Kind:        runtime.ResourceKindCanvas,
+		DisplayName: "My canvas",
+	})
+	require.NoError(t, err)
+	edit := func(data string) error {
+		_, err := f.viewer.EditPersonalFile(ctx, &adminv1.EditPersonalFileRequest{Org: f.org, Project: f.project, Name: created.Name, Kind: runtime.ResourceKindCanvas, Yaml: data})
+		return err
+	}
+
+	// Personal canvases can only use inline components, so the runtime rejects this canvas and removes it.
+	f.awaitMirror(t)
+	err = edit("rows:\n- items:\n  - component: c1\n")
+	require.Equal(t, codes.FailedPrecondition, status.Code(err))
+	require.ErrorContains(t, err, "was removed instead of updated")
+
+	// The edit returns once the canvas is back.
+	require.NoError(t, edit("rows: []\n"))
+}

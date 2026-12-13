@@ -8,7 +8,9 @@ import (
 
 	"github.com/rilldata/rill/runtime/drivers"
 	"github.com/rilldata/rill/runtime/metricsview"
-	"golang.org/x/sync/errgroup"
+	"github.com/rilldata/rill/runtime/pkg/errgroup"
+	"github.com/rilldata/rill/runtime/pkg/observability"
+	"go.uber.org/zap"
 )
 
 const (
@@ -308,6 +310,7 @@ func (e *Executor) resolveDruid(ctx context.Context, database, databaseSchema, t
 
 	err := group.Wait()
 	if err != nil {
+		errgroup.LogPanic(e.rt.Logger, "panic in Druid timestamps query", err, zap.String("instance_id", e.instanceID), observability.ZapCtx(ctx))
 		return metricsview.TimestampsResult{}, err
 	}
 

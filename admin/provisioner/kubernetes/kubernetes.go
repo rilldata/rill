@@ -91,6 +91,9 @@ type ResourceNames struct {
 	Service     string
 	Deployment  string
 	PVC         string
+	// Secret holds the runtime's admin access token in the key "admin_access_token".
+	// Templates should expose it to the runtime as RILL_RUNTIME_ADMIN_ACCESS_TOKEN using an optional secretKeyRef.
+	Secret string
 }
 
 func NewKubernetes(specJSON []byte, db database.DB, logger *zap.Logger) (provisioner.Provisioner, error) {
@@ -312,6 +315,18 @@ func (p *KubernetesProvisioner) Provision(ctx context.Context, r *provisioner.Re
 	}, nil
 }
 
+func (p *KubernetesProvisioner) SetRuntimeAccessToken(ctx context.Context, r *provisioner.Resource, token string) error {
+	provisionID := getProvisionID(r.ID)
+	secret := corev1ac.Secret(p.getResourceNames(provisionID).Secret, p.Spec.Namespace).
+		WithLabels(map[string]string{
+			"app.kubernetes.io/managed-by": "rill-cloud-admin",
+			"app.kubernetes.io/instance":   provisionID,
+		}).
+		WithData(map[string][]byte{"admin_access_token": []byte(token)})
+	_, err := p.clientset.CoreV1().Secrets(p.Spec.Namespace).Apply(ctx, secret, metav1.ApplyOptions{FieldManager: "rill-cloud-admin", Force: true})
+	return err
+}
+
 func (p *KubernetesProvisioner) Hibernate(ctx context.Context, r *provisioner.Resource) (*provisioner.Resource, error) {
 	// Parse the existing state
 	state, err := newRuntimeState(r.State)
@@ -329,7 +344,7 @@ func (p *KubernetesProvisioner) Hibernate(ctx context.Context, r *provisioner.Re
 		PropagationPolicy: &delPolicy,
 	}
 
-	// Delete everything except the PVC.
+	// Delete everything except the PVC and the Secret, which the runtime needs when it's resumed.
 	err1 := p.clientset.NetworkingV1().Ingresses(p.Spec.Namespace).Delete(ctx, names.HTTPIngress, delOptions)
 	err2 := p.clientset.NetworkingV1().Ingresses(p.Spec.Namespace).Delete(ctx, names.GRPCIngress, delOptions)
 	err3 := p.clientset.CoreV1().Services(p.Spec.Namespace).Delete(ctx, names.Service, delOptions)
@@ -388,8 +403,11 @@ func (p *KubernetesProvisioner) Deprovision(ctx context.Context, r *provisioner.
 	// Delete PVC
 	err5 := p.clientset.CoreV1().PersistentVolumeClaims(p.Spec.Namespace).Delete(ctx, names.PVC, delOptions)
 
+	// Delete secret
+	err6 := p.clientset.CoreV1().Secrets(p.Spec.Namespace).Delete(ctx, names.Secret, delOptions)
+
 	// We ignore not found errors for idempotency
-	errs := []error{err1, err2, err3, err4, err5}
+	errs := []error{err1, err2, err3, err4, err5, err6}
 	for i := 0; i < len(errs); i++ {
 		if k8serrs.IsNotFound(errs[i]) {
 			errs[i] = nil
@@ -409,16 +427,18 @@ func (p *KubernetesProvisioner) Deprovision(ctx context.Context, r *provisioner.
 // With foreground propagation, they are removed asynchronously once their dependents are gone (and, for the PVC, once no pod uses it).
 // Callers may re-create resources with the same names right afterwards (e.g. when restarting a deployment, or switching it to a provisioner in the same namespace).
 // Without waiting, that would patch the terminating resources instead of creating new ones, and the new runtime would never become ready.
-func (p *KubernetesProvisioner) awaitDeleted(ctx context.Context, names ResourceNames, includePVC bool) error {
+// includePersistent also waits for the PVC and Secret, which Hibernate keeps.
+func (p *KubernetesProvisioner) awaitDeleted(ctx context.Context, names ResourceNames, includePersistent bool) error {
 	err := wait.PollUntilContextTimeout(ctx, time.Second, time.Duration(p.Spec.TimeoutSeconds)*time.Second, true, func(ctx context.Context) (bool, error) {
 		_, err1 := p.clientset.NetworkingV1().Ingresses(p.Spec.Namespace).Get(ctx, names.HTTPIngress, metav1.GetOptions{})
 		_, err2 := p.clientset.NetworkingV1().Ingresses(p.Spec.Namespace).Get(ctx, names.GRPCIngress, metav1.GetOptions{})
 		_, err3 := p.clientset.CoreV1().Services(p.Spec.Namespace).Get(ctx, names.Service, metav1.GetOptions{})
 		_, err4 := p.clientset.AppsV1().Deployments(p.Spec.Namespace).Get(ctx, names.Deployment, metav1.GetOptions{})
 		errs := []error{err1, err2, err3, err4}
-		if includePVC {
+		if includePersistent {
 			_, err5 := p.clientset.CoreV1().PersistentVolumeClaims(p.Spec.Namespace).Get(ctx, names.PVC, metav1.GetOptions{})
-			errs = append(errs, err5)
+			_, err6 := p.clientset.CoreV1().Secrets(p.Spec.Namespace).Get(ctx, names.Secret, metav1.GetOptions{})
+			errs = append(errs, err5, err6)
 		}
 
 		for _, err := range errs {
@@ -528,6 +548,7 @@ func (p *KubernetesProvisioner) getResourceNames(provisionID string) ResourceNam
 		Service:     fmt.Sprintf("runtime-%s", provisionID),
 		HTTPIngress: fmt.Sprintf("http-runtime-%s", provisionID),
 		GRPCIngress: fmt.Sprintf("grpc-runtime-%s", provisionID),
+		Secret:      fmt.Sprintf("runtime-%s", provisionID),
 	}
 }
 

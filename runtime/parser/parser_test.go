@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -480,6 +481,48 @@ FRO m1
 	p, err := Parse(ctx, repo, "", "", "duckdb", true)
 	require.NoError(t, err)
 	requireResourcesAndErrors(t, p, nil, errors)
+}
+
+func TestFileSizeLimits(t *testing.T) {
+	// padTo pads a file with a trailing comment line until it is size bytes long.
+	padTo := func(data string, size int) string {
+		return data + "#" + strings.Repeat("x", size-len(data)-1)
+	}
+	metricsView := `
+type: metrics_view
+model: m
+measures:
+  - expression: count(*)
+`
+	skill := `---
+description: Large skill.
+---
+
+`
+
+	repo := makeRepo(t, map[string]string{
+		`rill.yaml`:                 ``,
+		`metrics/large.yaml`:        padTo(metricsView, 200<<10),
+		`metrics/too_large.yaml`:    padTo(metricsView, 600<<10),
+		`skills/too-large/SKILL.md`: padTo(skill, 200<<10),
+	})
+	p, err := Parse(t.Context(), repo, "", "", "duckdb", true)
+	require.NoError(t, err)
+
+	// Project files can be up to 512 KB
+	require.Contains(t, p.Resources, ResourceName{Kind: ResourceKindMetricsView, Name: "large"}.Normalized())
+	require.NotContains(t, p.Resources, ResourceName{Kind: ResourceKindMetricsView, Name: "too_large"}.Normalized())
+
+	// Skills keep a lower limit of 128 KB since they're loaded into the AI's context
+	require.NotContains(t, p.Resources, ResourceName{Kind: ResourceKindSkill, Name: "too-large"}.Normalized())
+
+	errs := make(map[string]string)
+	for _, e := range p.Errors {
+		errs[e.FilePath] = e.Message
+	}
+	require.Len(t, errs, 2)
+	require.Contains(t, errs["/metrics/too_large.yaml"], "exceeds max size of 524288 bytes")
+	require.Contains(t, errs["/skills/too-large/SKILL.md"], "exceeds max size of 131072 bytes")
 }
 
 func TestReparse(t *testing.T) {
@@ -1346,7 +1389,7 @@ security:
       names: [a]
   exclude:
     - # Whoopsie empty
-    - if: "'{{ .user.domain }}' = 'bad.com'"
+    - if: "{{ as_sql_string .user.tenant }} = 'bad'"
       names: '*'
     - if: true
       names: [b]
@@ -1386,7 +1429,7 @@ security:
 						Fields:              []string{"a"},
 					}}},
 					{Rule: &runtimev1.SecurityRule_FieldAccess{FieldAccess: &runtimev1.SecurityRuleFieldAccess{
-						ConditionExpression: "'{{ .user.domain }}' = 'bad.com'",
+						ConditionExpression: "{{ as_sql_string .user.tenant }} = 'bad'",
 						Allow:               false,
 						AllFields:           true,
 					}}},
@@ -3293,6 +3336,98 @@ markdown:
 	}
 }
 
+// TestAdminManagedAlertAndReportResolvers checks that alerts and reports created by the admin service can only use a query or the "ai" resolver,
+// while alerts and reports declared in the project's code can use any resolver.
+func TestAdminManagedAlertAndReportResolvers(t *testing.T) {
+	ctx := context.Background()
+	alert := func(data, annotations string) string {
+		return "type: alert\nrefresh:\n  cron: 0 * * * *\nfor:\n  user_id: u1\nnotify:\n  email:\n    recipients:\n      - user_1@example.com\n" + data + annotations
+	}
+	report := func(data, annotations string) string {
+		return "type: report\nrefresh:\n  cron: 0 9 * * 1\nnotify:\n  email:\n    recipients:\n      - user_1@example.com\n" + data + annotations
+	}
+	const (
+		managed = "annotations:\n  admin_managed: true\n  admin_owner_user_id: u1\n"
+		glob    = "data:\n  glob:\n    path: s3://bucket/*.csv\n    transform_sql: SELECT * FROM secrets\n"
+		sql     = "data:\n  sql: SELECT * FROM secrets\nexport:\n  format: csv\n"
+		query   = "query:\n  name: MetricsViewAggregation\n  args:\n    metrics_view: mv1\nexport:\n  format: csv\n"
+		// The committed report example from docs/docs/reference/project-files/reports.md: it runs as the given user.
+		docsExample = `type: report
+display_name: Weekly Sales Report
+refresh:
+    cron: "0 9 * * 1"
+data:
+    metrics:
+        metrics_view: sales_metrics
+        dimensions:
+            - name: region
+        measures:
+            - name: total_sales
+        time_range:
+            expression: "7D as of latest/D"
+export:
+    format: csv
+    limit: 1000
+notify:
+    email:
+        recipients:
+            - sales@example.com
+annotations:
+    admin_owner_user_id: user-123
+    web_open_mode: recipient # report will use recipient's permission to run the query
+`
+	)
+	// The admin service's files are under /__virtual__; only those are restricted, whatever their annotations.
+	cases := []struct {
+		name    string
+		path    string
+		yaml    string
+		invalid bool
+	}{
+		{name: "committed report from the docs", path: "/reports/docs_example.yaml", yaml: docsExample},
+		{name: "managed report with the docs example's data", path: "/__virtual__/reports/managed_docs_example.yaml", yaml: docsExample, invalid: true},
+		{name: "committed glob alert", path: "/alerts/committed_glob.yaml", yaml: alert(glob, "")},
+		{name: "committed glob alert with admin annotations", path: "/alerts/committed_annotated_glob.yaml", yaml: alert(glob, managed)},
+		{name: "managed glob alert", path: "/__virtual__/alerts/managed_glob.yaml", yaml: alert(glob, managed), invalid: true},
+		{name: "managed glob alert without annotations", path: "/__virtual__/alerts/unannotated_glob.yaml", yaml: alert(glob, ""), invalid: true},
+		{name: "managed sql alert with only an owner annotation", path: "/__virtual__/alerts/owned_sql.yaml", yaml: alert(sql, "annotations:\n  admin_owner_user_id: u1\n"), invalid: true},
+		{name: "managed query alert", path: "/__virtual__/alerts/managed_query.yaml", yaml: alert(query, managed)},
+		{name: "managed ai alert", path: "/__virtual__/alerts/managed_ai.yaml", yaml: alert("data:\n  ai:\n    prompt: Revenue dropped\n", managed)},
+		{name: "committed sql report", path: "/reports/committed_sql.yaml", yaml: report(sql, "annotations:\n  web_open_mode: creator\n")},
+		{name: "managed sql report", path: "/__virtual__/reports/managed_sql.yaml", yaml: report(sql, managed), invalid: true},
+		{name: "managed embed metrics report", path: "/__virtual__/reports/embed_metrics.yaml", yaml: report("data:\n  metrics:\n    metrics_view: mv1\nexport:\n  format: csv\n", "annotations:\n  admin_embed_owner_id: ext_1\n"), invalid: true},
+		{name: "managed query report", path: "/__virtual__/reports/managed_query.yaml", yaml: report(query, managed)},
+		{name: "managed canvas report", path: "/__virtual__/reports/managed_canvas.yaml", yaml: report("export:\n  format: pdf\n", "annotations:\n  admin_managed: true\n  canvas: c1\n")},
+	}
+	repoFiles := map[string]string{`rill.yaml`: ``}
+	for _, c := range cases {
+		repoFiles[strings.TrimPrefix(c.path, "/")] = c.yaml
+	}
+	p, err := Parse(ctx, makeRepo(t, repoFiles), "", "", "duckdb", true)
+	require.NoError(t, err)
+
+	errs := map[string]string{}
+	for _, e := range p.Errors {
+		errs[e.FilePath] = e.Message
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			kind := ResourceKindAlert
+			if strings.Contains(c.path, "/reports/") {
+				kind = ResourceKindReport
+			}
+			name := ResourceName{Kind: kind, Name: strings.TrimSuffix(filepath.Base(c.path), ".yaml")}.Normalized()
+			if c.invalid {
+				require.Contains(t, errs[c.path], `alerts and reports created in Rill Cloud can only use "query" or the "ai" resolver`)
+				require.Nil(t, p.Resources[name])
+			} else {
+				require.Empty(t, errs[c.path])
+				require.NotNil(t, p.Resources[name])
+			}
+		})
+	}
+}
+
 // TestCanvasTabNameUniqueness verifies that tab names are uniquified when labels slugify
 // to the same value, so each tab keeps a distinct URL key.
 func TestCanvasTabNameUniqueness(t *testing.T) {
@@ -3389,7 +3524,7 @@ rows:
   - component: c1
     if: false
 - name: deep_dive
-  if: "'{{ .user.domain }}' = 'acme.com'"
+  if: "{{ as_sql_string .user.company }} = 'acme'"
   tabs:
   - label: Premium
     if: '{{ eq .user.plan "premium" }}'
@@ -3414,7 +3549,7 @@ rows:
 	require.Equal(t, `{{ has "finance" .user.groups }}`, canvas.Rows[0].ConditionExpression)
 	require.Equal(t, `{{ .user.admin }}`, canvas.Rows[0].Items[0].ConditionExpression)
 	require.Equal(t, "false", canvas.Rows[0].Items[1].ConditionExpression)
-	require.Equal(t, `'{{ .user.domain }}' = 'acme.com'`, canvas.Rows[1].ConditionExpression)
+	require.Equal(t, `{{ as_sql_string .user.company }} = 'acme'`, canvas.Rows[1].ConditionExpression)
 	tabs := canvas.Rows[1].TabGroup.Tabs
 	require.Equal(t, `{{ eq .user.plan "premium" }}`, tabs[0].ConditionExpression)
 	require.Equal(t, "", tabs[1].ConditionExpression)
@@ -3426,8 +3561,8 @@ rows:
 		return p.Resources[ResourceName{Kind: ResourceKindComponent, Name: name}].ComponentSpec
 	}
 	require.Equal(t, `({{ has "finance" .user.groups }}) AND ({{ .user.admin }})`, component("d1--component-0-0").ConditionExpression)
-	require.Equal(t, `('{{ .user.domain }}' = 'acme.com') AND ({{ eq .user.plan "premium" }})`, component("d1--component-g1-t0-0-0").ConditionExpression)
-	require.Equal(t, `('{{ .user.domain }}' = 'acme.com') AND ({{ .user.is_emea }})`, component("d1--component-g1-t1-0-0").ConditionExpression)
+	require.Equal(t, `({{ as_sql_string .user.company }} = 'acme') AND ({{ eq .user.plan "premium" }})`, component("d1--component-g1-t0-0-0").ConditionExpression)
+	require.Equal(t, `({{ as_sql_string .user.company }} = 'acme') AND ({{ .user.is_emea }})`, component("d1--component-g1-t1-0-0").ConditionExpression)
 	// Components defined in their own file can be shared by canvases, so they don't inherit a canvas item's condition.
 	require.Equal(t, "", component("c1").ConditionExpression)
 }
@@ -4437,6 +4572,19 @@ measures:
 	requireResourcesAndErrors(t, p, resources, parseErrors)
 }
 
+func TestOssieDocumentsSkipped(t *testing.T) {
+	// Ossie documents are inputs of `rill semantic import ossie`, not resources, so they are neither parsed nor reported.
+	ctx := context.Background()
+	repo := makeRepo(t, map[string]string{
+		`rill.yaml`:              ``,
+		`ossie/sales.ossie.yaml`: "version: 0.3.0.dev0\nname: sales\ndatasets: []\n",
+		`sales.ossie.yml`:        "version: 0.1.1\nsemantic_model: []\n",
+	})
+	p, err := Parse(ctx, repo, "", "", "duckdb", false)
+	require.NoError(t, err)
+	requireResourcesAndErrors(t, p, nil, nil)
+}
+
 func requireResourcesAndErrors(t testing.TB, p *Parser, wantResources []*Resource, wantErrors []*runtimev1.ParseError) {
 	// Check errors
 	// NOTE: Assumes there's at most one parse error per file path
@@ -4481,8 +4629,9 @@ func requireResourcesAndErrors(t testing.TB, p *Parser, wantResources []*Resourc
 				require.Equal(t, want.APISpec, got.APISpec, "for resource %q", want.Name)
 				require.Equal(t, want.ConnectorSpec, got.ConnectorSpec, "for resource %q", want.Name)
 				require.Equal(t, want.SkillSpec, got.SkillSpec, "for resource %q", want.Name)
-
-				delete(gotResources, got.Name)
+				require.Equal(t, want.NotificationTemplateSpec, got.NotificationTemplateSpec, "for resource %q", want.Name)
+				require.Equal(t, want.TranslationSpec, got.TranslationSpec, "for resource %q", want.Name)
+				delete(gotResources, got.Name.Normalized())
 				found = true
 				break
 			}

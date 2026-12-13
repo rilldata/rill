@@ -16,6 +16,8 @@ import {
 } from "@rilldata/web-common/runtime-client";
 import {
   type CreateQueryResult,
+  type QueryObserverResult,
+  type QueryObserverSuccessResult,
   keepPreviousData,
 } from "@tanstack/svelte-query";
 import { type Readable, derived, readable } from "svelte/store";
@@ -117,6 +119,51 @@ export function createPivotAggregationRowQuery(
         ctx.queryClient,
       ).subscribe(set),
   );
+}
+
+type AggregationResult = QueryObserverResult<
+  V1MetricsViewAggregationResponse,
+  ConnectError
+>;
+type AggregationSuccess = QueryObserverSuccessResult<
+  V1MetricsViewAggregationResponse,
+  ConnectError
+>;
+
+function isSettled(result: AggregationResult): result is AggregationSuccess {
+  // Both are read: a query store notifies only of changes to what was read
+  const { status, isFetching } = result;
+  return status === "success" && !isFetching;
+}
+
+/**
+ * Concatenates the rows of aggregation queries, in query order. It gives the
+ * first query that failed, if any. While others load, it is fetching with the
+ * rows every query holds so far, as a single query keeps its previous rows.
+ */
+export function concatAggregationQueries(
+  queries: CreateQueryResult<V1MetricsViewAggregationResponse, ConnectError>[],
+): CreateQueryResult<V1MetricsViewAggregationResponse, ConnectError> {
+  if (queries.length === 1) return queries[0];
+  return derived(queries, (results) => {
+    // Check every query, not only up to the first unsettled one, so that
+    // each one notifies of its next change
+    const unsettled = results.filter((result) => !isSettled(result));
+    const failed = unsettled.find((result) => result.status === "error");
+    if (failed) return failed;
+    const withRows = results.find(
+      (result): result is AggregationSuccess => result.status === "success",
+    );
+    if (!withRows) return unsettled[0] ?? results[0];
+    return {
+      ...withRows,
+      isFetching: unsettled.length > 0,
+      data: {
+        ...withRows.data,
+        data: results.flatMap((result) => result.data?.data ?? []),
+      },
+    };
+  });
 }
 
 /***

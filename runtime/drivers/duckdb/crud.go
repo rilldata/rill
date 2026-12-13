@@ -27,7 +27,7 @@ type createTableOptions struct {
 }
 
 func (c *connection) createTableAsSelect(ctx context.Context, name, sql string, opts *createTableOptions) (*tableWriteMetrics, error) {
-	db, release, err := c.acquireDB()
+	db, release, err := c.acquireWriteDB(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -47,11 +47,17 @@ func (c *connection) createTableAsSelect(ctx context.Context, name, sql string, 
 			return err
 		}
 	}
-	res, err := db.CreateTableAsSelect(ctx, name, sql, &rduckdb.CreateTableOptions{
-		View:           opts.view,
-		InitQueries:    opts.initQueries,
-		BeforeCreateFn: beforeCreateFn,
-		AfterCreateFn:  afterCreateFn,
+	var res *rduckdb.TableWriteMetrics
+	err = c.withWriteExtensions(func(extensionLoads []string) error {
+		var err error
+		res, err = db.CreateTableAsSelect(ctx, name, sql, &rduckdb.CreateTableOptions{
+			View:                    opts.view,
+			UnrestrictedInitQueries: extensionLoads,
+			InitQueries:             opts.initQueries,
+			BeforeCreateFn:          beforeCreateFn,
+			AfterCreateFn:           afterCreateFn,
+		})
+		return err
 	})
 	if err != nil {
 		return nil, c.checkErr(err)
@@ -77,7 +83,7 @@ type InsertTableOptions struct {
 }
 
 func (c *connection) insertTableAsSelect(ctx context.Context, name, sql string, opts *InsertTableOptions) (*tableWriteMetrics, error) {
-	db, release, err := c.acquireDB()
+	db, release, err := c.acquireWriteDB(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -88,9 +94,20 @@ func (c *connection) insertTableAsSelect(ctx context.Context, name, sql string, 
 	if opts.ByName {
 		byNameClause = "BY NAME"
 	}
+	mutateTable := func(mutateFn func(ctx context.Context, conn *sqlx.Conn) error) (res *rduckdb.TableWriteMetrics, err error) {
+		err = c.withWriteExtensions(func(extensionLoads []string) error {
+			var err error
+			res, err = db.MutateTable(ctx, name, &rduckdb.MutateTableOptions{
+				UnrestrictedInitQueries: extensionLoads,
+				InitQueries:             opts.InitQueries,
+			}, mutateFn)
+			return err
+		})
+		return res, err
+	}
 
 	if opts.Strategy == drivers.IncrementalStrategyAppend {
-		res, err := db.MutateTable(ctx, name, opts.InitQueries, func(ctx context.Context, conn *sqlx.Conn) (retErr error) {
+		res, err := mutateTable(func(ctx context.Context, conn *sqlx.Conn) (retErr error) {
 			// Execute the pre SQL and defer execute the post SQL
 			if opts.BeforeInsert != "" {
 				_, err := conn.ExecContext(ctx, opts.BeforeInsert)
@@ -117,7 +134,7 @@ func (c *connection) insertTableAsSelect(ctx context.Context, name, sql string, 
 	}
 
 	if opts.Strategy == drivers.IncrementalStrategyMerge || opts.Strategy == drivers.IncrementalStrategyPartitionOverwrite {
-		res, err := db.MutateTable(ctx, name, opts.InitQueries, func(ctx context.Context, conn *sqlx.Conn) (retErr error) {
+		res, err := mutateTable(func(ctx context.Context, conn *sqlx.Conn) (retErr error) {
 			// Execute the pre SQL and defer execute the post SQL
 			if opts.BeforeInsert != "" {
 				_, err := conn.ExecContext(ctx, opts.BeforeInsert)
@@ -250,27 +267,30 @@ func (c *connection) insertTableAsSelect(ctx context.Context, name, sql string, 
 }
 
 func (c *connection) mutateTable(ctx context.Context, name, preExec, postExec string) error {
-	db, release, err := c.acquireDB()
+	db, release, err := c.acquireWriteDB(ctx)
 	if err != nil {
 		return err
 	}
 	defer func() {
 		_ = release()
 	}()
-	_, err = db.MutateTable(ctx, name, nil, func(ctx context.Context, conn *sqlx.Conn) error {
-		if preExec != "" {
-			if _, err := conn.ExecContext(ctx, preExec); err != nil {
-				return err
+	err = c.withWriteExtensions(func(extensionLoads []string) error {
+		_, err := db.MutateTable(ctx, name, &rduckdb.MutateTableOptions{UnrestrictedInitQueries: extensionLoads}, func(ctx context.Context, conn *sqlx.Conn) error {
+			if preExec != "" {
+				if _, err := conn.ExecContext(ctx, preExec); err != nil {
+					return err
+				}
 			}
-		}
-		_, err := conn.ExecContext(ctx, postExec)
+			_, err := conn.ExecContext(ctx, postExec)
+			return err
+		})
 		return err
 	})
 	return c.checkErr(err)
 }
 
 func (c *connection) dropTable(ctx context.Context, name string) error {
-	db, release, err := c.acquireDB()
+	db, release, err := c.acquireWriteDB(ctx)
 	if err != nil {
 		return err
 	}
@@ -282,7 +302,7 @@ func (c *connection) dropTable(ctx context.Context, name string) error {
 }
 
 func (c *connection) renameTable(ctx context.Context, oldName, newName string) error {
-	db, release, err := c.acquireDB()
+	db, release, err := c.acquireWriteDB(ctx)
 	if err != nil {
 		return err
 	}

@@ -43,6 +43,33 @@ export function makeFullyQualifiedTableName(
 }
 
 /**
+ * Escapes text for use in a templated project file, such as the SQL of a model, so that the template resolves to the text as is.
+ * It replaces each opening delimiter with an action that prints it.
+ *
+ * Use it for text that comes from outside the project, such as the names of the tables in a connected database.
+ * Without it, a table named `{{ .env.password }}` would resolve to one of the project's secrets when the model runs.
+ */
+export function escapeTemplateDelimiters(text: string): string {
+  return text.replaceAll("{{", '{{ "{{" }}');
+}
+
+/**
+ * Throws if the name of a table or file contains control characters such as line breaks.
+ * Generated model files are line based (YAML keys, SQL comment annotations), so such a name could add lines of its own to the file.
+ */
+export function assertPrintableName(
+  name: string,
+  kind: "table" | "file" = "table",
+) {
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f\u0085\u2028\u2029]/.test(name)) {
+    throw new Error(
+      `Cannot create a model for a ${kind} whose name contains control characters`,
+    );
+  }
+}
+
+/**
  * Returns a sufficiently qualified table name for the given OLAP connector.
  * Notably, the table name is *not* qualified with the database and databaseSchema when they are the default values for the given connector.
  */

@@ -1,0 +1,11 @@
+# Used by web-admin/tests/reports.spec.ts to create a report with a template.
+# It isn't a default, so the other report tests get Rill's standard email.
+type: notification_template
+display_name: Acme
+applies_to: [reports]
+sender:
+  from_name: Acme Analytics
+brand:
+  footer: Acme Media · 500 Market St
+report:
+  subject: "Acme: {{ .report.name }}"

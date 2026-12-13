@@ -9,6 +9,7 @@ import (
 	force "github.com/ForceCLI/force/lib"
 	"github.com/rilldata/rill/runtime/drivers"
 	"github.com/rilldata/rill/runtime/pkg/activity"
+	"github.com/rilldata/rill/runtime/pkg/email"
 	"github.com/rilldata/rill/runtime/storage"
 	"go.uber.org/zap"
 )
@@ -147,8 +148,9 @@ func (d driver) Open(_ context.Context, _, instanceID string, config map[string]
 	}
 	// actual db connection is opened during query
 	return &connection{
-		config: config,
-		logger: logger,
+		config:  config,
+		storage: st,
+		logger:  logger,
 	}, nil
 }
 
@@ -165,8 +167,9 @@ func (d driver) TertiarySourceConnectors(ctx context.Context, src map[string]any
 }
 
 type connection struct {
-	config map[string]any
-	logger *zap.Logger
+	config  map[string]any
+	storage *storage.Client
+	logger  *zap.Logger
 }
 
 // Ping implements drivers.Handle.
@@ -309,6 +312,11 @@ func (c *connection) AsWarehouse() (drivers.Warehouse, bool) {
 
 // AsMCP implements drivers.Handle.
 func (c *connection) AsMCP() (drivers.MCPService, bool) {
+	return nil, false
+}
+
+// AsEmailSender implements drivers.Handle.
+func (c *connection) AsEmailSender() (email.Sender, bool) {
 	return nil, false
 }
 

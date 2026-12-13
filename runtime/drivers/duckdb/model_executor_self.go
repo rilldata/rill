@@ -45,6 +45,9 @@ var createSecretRegex = regexp.MustCompile(`(?i)\bcreate\b(?:\s+\w+)*?\s+secret\
 // uriSchemeRegex matches a path that starts with a URI scheme, such as "s3://bucket/key".
 var uriSchemeRegex = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9+.-]*://`)
 
+// errUnscopedSecret is returned by generateSecretSQL for credentials that would be sent to any URL.
+var errUnscopedSecret = errors.New("connector credentials are not scoped to specific paths")
+
 func (e *selfToSelfExecutor) Execute(ctx context.Context, opts *drivers.ModelExecuteOptions) (*drivers.ModelResult, error) {
 	inputProps := &ModelInputProperties{}
 	var warnings []string
@@ -144,7 +147,7 @@ func (e *selfToSelfExecutor) Execute(ctx context.Context, opts *drivers.ModelExe
 		var createSecretSQLs, dropSecretSQLs []string
 		for _, connector := range connectorsForSecrets {
 			// we donnot need to pass the parsedPath we are using because of s3 region detection
-			createSecretSQL, dropSecretSQL, connectorType, err := generateSecretSQL(ctx, opts, connector, parsedPath, nil, e.c.logger)
+			createSecretSQL, dropSecretSQL, connectorType, err := generateSecretSQL(ctx, opts, connector, parsedPath, nil, autoDetected, e.c.logger)
 			if err != nil {
 				// Skip creating secrets when:
 				// - autoDetected: user didn't explicitly configure the secret container
@@ -423,17 +426,24 @@ func (e *selfToSelfExecutor) createFromExternalDuckDB(ctx context.Context, input
 		_, err := conn.ExecContext(ctx, fmt.Sprintf("DROP TABLE IF EXISTS %s", safeTempTable))
 		return err
 	}
-	db, release, err := e.c.acquireDB()
+	db, release, err := e.c.acquireWriteDB(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer func() {
 		_ = release()
 	}()
-	return db.CreateTableAsSelect(ctx, tbl, fmt.Sprintf("SELECT * FROM %s", safeTempTable), &rduckdb.CreateTableOptions{
-		BeforeCreateFn: beforeCreateFn,
-		AfterCreateFn:  afterCreateFn,
+	var res *rduckdb.TableWriteMetrics
+	err = e.c.withWriteExtensions(func(extensionLoads []string) error {
+		var err error
+		res, err = db.CreateTableAsSelect(ctx, tbl, fmt.Sprintf("SELECT * FROM %s", safeTempTable), &rduckdb.CreateTableOptions{
+			UnrestrictedInitQueries: extensionLoads,
+			BeforeCreateFn:          beforeCreateFn,
+			AfterCreateFn:           afterCreateFn,
+		})
+		return err
 	})
+	return res, err
 }
 
 func parseRefFromSQL(sql string) (string, string, *duckdbsql.AST, bool) {
@@ -544,6 +554,11 @@ func rewriteSQL(ast *duckdbsql.AST, allFiles []string) (string, error) {
 func (c *connection) rewriteLocalPaths(ctx context.Context, ast *duckdbsql.AST, basePath string, allowHostAccess bool) (string, error) {
 	var resolveErr error
 	err := ast.RewriteTableRefs(func(t *duckdbsql.TableRef) (*duckdbsql.TableRef, bool) {
+		// DuckDB's sqlite extension is not loaded when access is restricted (see commonInitQueries), so fail with a clearer error than DuckDB's.
+		if t.Function == "sqlite_scan" && c.config.restrictAccess() {
+			resolveErr = errors.New("reading SQLite files is not supported in Rill Cloud: export the table to a Parquet or CSV file instead")
+			return nil, false
+		}
 		res := make([]string, 0, len(t.Paths))
 		for _, p := range t.Paths {
 			// DuckDB reads "file:" URIs as local paths; refuse them rather than resolve them the same way.
@@ -626,6 +641,12 @@ func (c *connection) checkLocalGlob(ctx context.Context, pattern, root string) e
 		}
 	}
 
+	// A handle whose access is restricted confines DuckDB to the checkout's files (see restrictedAccess), which covers every expansion of the pattern.
+	// Its allowed directories can lag behind the repo (see checkAllowedLocations), so expanding the pattern here could refuse a new directory.
+	if c.config.restrictAccess() {
+		return nil
+	}
+
 	// Check current matches, which covers symlinks.
 	rows, err := conn.QueryxContext(ctx, "SELECT file FROM glob(?)", pattern)
 	if err != nil {
@@ -681,7 +702,11 @@ func connectorsForSecrets(modelSecrets, duckdbSecrets []string, allConnectors []
 	return configuredConnectorsForSecrets, false
 }
 
-func generateSecretSQL(ctx context.Context, opts *drivers.ModelExecuteOptions, connector, optionalBucketURL string, optionalAdditionalConfig map[string]any, logger *zap.Logger) (string, string, string, error) {
+// generateSecretSQL returns SQL to create and drop a temporary DuckDB secret for the connector's credentials.
+// The optionalAdditionalConfig are model properties that may override the connector's properties, except allow_host_access.
+// If requireScope is true, it returns errUnscopedSecret for credentials that would be sent to any URL,
+// which callers should use for connectors the model did not select explicitly.
+func generateSecretSQL(ctx context.Context, opts *drivers.ModelExecuteOptions, connector, optionalBucketURL string, optionalAdditionalConfig map[string]any, requireScope bool, logger *zap.Logger) (string, string, string, error) {
 	handle, release, err := opts.Env.AcquireConnector(ctx, connector)
 	if err != nil {
 		return "", "", "", err
@@ -703,6 +728,8 @@ func generateSecretSQL(ctx context.Context, opts *drivers.ModelExecuteOptions, c
 		if err != nil {
 			return "", "", "", fmt.Errorf("failed to parse s3 config properties: %w", err)
 		}
+		// Host access is a property of the runtime, which models must not be able to override.
+		s3Config.AllowHostAccess = opts.Env.AllowHostAccess
 		if s3Config.RoleARN != "" {
 			// We need to retrieve temporary credentials and pass it to duckdb inline
 			// DuckDB does not support inlining initial key_id and secret used to retrieve temporary credentials
@@ -775,6 +802,8 @@ func generateSecretSQL(ctx context.Context, opts *drivers.ModelExecuteOptions, c
 		if err := mapstructure.WeakDecode(optionalAdditionalConfig, gcsConfig); err != nil {
 			return "", "", "", fmt.Errorf("failed to parse gcs config properties: %w", err)
 		}
+		// Host access is a property of the runtime, which models must not be able to override.
+		gcsConfig.AllowHostAccess = opts.Env.AllowHostAccess
 		// If no credentials are provided we assume that the user wants to use the native credentials
 		if gcsConfig.SecretJSON != "" || (gcsConfig.KeyID == "" && gcsConfig.Secret == "") {
 			return "", "", "", errGCSUsesNativeCreds
@@ -801,6 +830,8 @@ func generateSecretSQL(ctx context.Context, opts *drivers.ModelExecuteOptions, c
 		if err != nil {
 			return "", "", "", fmt.Errorf("failed to parse azure config properties: %w", err)
 		}
+		// Host access is a property of the runtime, which models must not be able to override.
+		azureConfig.AllowHostAccess = opts.Env.AllowHostAccess
 		var sb strings.Builder
 		sb.WriteString("CREATE OR REPLACE TEMPORARY SECRET ")
 		sb.WriteString(safeSecretName)
@@ -826,6 +857,10 @@ func generateSecretSQL(ctx context.Context, opts *drivers.ModelExecuteOptions, c
 		}
 		if err := mapstructure.WeakDecode(optionalAdditionalConfig, httpConfig); err != nil {
 			return "", "", "", fmt.Errorf("failed to parse http model properties: %w", err)
+		}
+		// Without a scope, DuckDB sends the headers to every http(s) URL the model reads.
+		if requireScope && len(httpConfig.Headers) > 0 && len(httpConfig.PathPrefixes) == 0 {
+			return "", "", "", errUnscopedSecret
 		}
 		var sb strings.Builder
 		sb.WriteString("CREATE OR REPLACE TEMPORARY SECRET ")

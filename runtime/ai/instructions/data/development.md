@@ -135,7 +135,7 @@ Metrics views consist of:
 - **Measures:** SQL expressions that define aggregations (usually numeric types)
 - **Security policies:** access rules and row filters that reference attributes of the querying user
 
-A metrics view can also be a *derived metrics view* that sets `parent:` (instead of `model:`) to inherit the data source, dimensions and measures of another metrics view, exposing only a selected subset of them. Derived metrics views cannot define their own dimensions or measures; see the metrics view instructions for details.
+A metrics view can also be a *derived metrics view* that sets `parent:` (instead of `model:`) to inherit the data source, dimensions and measures of another metrics view, exposing only a selected subset of them. Derived metrics views cannot define new dimensions or measures, but they can override the labels, descriptions, tags and formats of the parent's; see the metrics view instructions for details.
 
 ### Explores
 
@@ -163,6 +163,12 @@ Each canvas component fetches data individually, almost always from a metrics vi
 
 Themes are resources that define a custom color palette for a Rill project.
 They are referenced from `rill.yaml` or directly from an explore or canvas dashboards.
+
+### Notification templates
+
+Notification templates are resources that design the emails of scheduled reports and alerts: the logo, colors and footer, the wording of subjects, bodies and buttons, and the sender's display name.
+They are lightweight resources, stored in `notification_templates/`.
+`rill.yaml` sets the default template for reports and for alerts, and a report or alert can pick its own; changing a default changes the emails of every report or alert that doesn't pick its own, so only change it when the user asks.
 
 ### Custom APIs
 

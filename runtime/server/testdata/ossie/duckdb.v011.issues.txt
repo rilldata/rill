@@ -1,0 +1,35 @@
+info MAPPED datasets[orders_metrics] kept: the metrics view maps to a dataset over orders
+warning NOT_IN_VERSION datasets[orders_metrics] lost: the RILL extension is left out: 0.1.1 only allows the vendors COMMON, SNOWFLAKE, SALESFORCE, DBT, DATABRICKS, GOODDATA
+warning NOT_PORTABLE datasets[orders_metrics] lost: `smallest_time_grain` has no Ossie counterpart and is lost: 0.1.1 cannot carry the RILL extension
+info NOT_PORTABLE datasets[orders_metrics] lost: datasets have no display name, so `display_name` is lost: 0.1.1 cannot carry the RILL extension
+info SECURITY_NOT_EXPORTED datasets[orders_metrics] lost: the metrics view's security policy is not exported; attach one to the importing project
+info MAPPED datasets[orders_metrics].fields[amount] kept: column "amount", which measures read, is declared as a field without a dimension
+info MAPPED datasets[orders_metrics].fields[channel_label] kept: the dimension maps to a field; its expression is engine SQL, written under DUCKDB only
+error NOT_IN_VERSION datasets[orders_metrics].fields[channel_label] refused: the element is left out: its expression is only written in DUCKDB, and 0.1.1 only allows the dialects ANSI_SQL, SNOWFLAKE, MDX, TABLEAU, DATABRICKS, MAQL
+info MAPPED datasets[orders_metrics].fields[cost] kept: column "cost", which measures read, is declared as a field without a dimension
+info MAPPED datasets[orders_metrics].fields[country] kept: the dimension maps to a field over column "country"
+info NOT_IN_VERSION datasets[orders_metrics].fields[country] lost: 0.1.1 has no `display_name`, `datatype` or `extended_metadata`, so they are left out
+info MAPPED datasets[orders_metrics].fields[created_at] kept: the dimension maps to a field over column "created_at"
+info NOT_IN_VERSION datasets[orders_metrics].fields[created_at] lost: 0.1.1 has no `display_name` or `datatype`, so they are left out
+info MAPPED datasets[orders_metrics].fields[ship_date] kept: the dimension maps to a field over column "ship_date"
+info NOT_IN_VERSION datasets[orders_metrics].fields[ship_date] lost: 0.1.1 has no `display_name` or `datatype`, so they are left out
+info MAPPED datasets[orders_metrics].fields[status] kept: column "status", which measures read, is declared as a field without a dimension
+info MAPPED datasets[orders_metrics].fields[user_id] kept: column "user_id", which measures read, is declared as a field without a dimension
+info MAPPED datasets[orders_metrics].metrics[buyers] kept: the simple measure maps to a dataset-scoped metric; its expression is engine SQL, written under DUCKDB only
+error NOT_IN_VERSION datasets[orders_metrics].metrics[buyers] refused: the element is left out: its expression is only written in DUCKDB, and 0.1.1 only allows the dialects ANSI_SQL, SNOWFLAKE, MDX, TABLEAU, DATABRICKS, MAQL
+info MAPPED datasets[orders_metrics].metrics[completed_revenue] kept: the simple measure maps to a dataset-scoped metric; its expression is engine SQL, written under DUCKDB only
+error NOT_IN_VERSION datasets[orders_metrics].metrics[completed_revenue] refused: the element is left out: its expression is only written in DUCKDB, and 0.1.1 only allows the dialects ANSI_SQL, SNOWFLAKE, MDX, TABLEAU, DATABRICKS, MAQL
+info MAPPED datasets[orders_metrics].metrics[cost_total] kept: the simple measure maps to a dataset-scoped metric; its expression is engine SQL, written under DUCKDB only
+error NOT_IN_VERSION datasets[orders_metrics].metrics[cost_total] refused: the element is left out: its expression is only written in DUCKDB, and 0.1.1 only allows the dialects ANSI_SQL, SNOWFLAKE, MDX, TABLEAU, DATABRICKS, MAQL
+info MAPPED datasets[orders_metrics].metrics[orders] kept: the simple measure maps to a dataset-scoped metric; its expression is engine SQL, written under DUCKDB only
+error NOT_IN_VERSION datasets[orders_metrics].metrics[orders] refused: the element is left out: its expression is only written in DUCKDB, and 0.1.1 only allows the dialects ANSI_SQL, SNOWFLAKE, MDX, TABLEAU, DATABRICKS, MAQL
+info MAPPED datasets[orders_metrics].metrics[revenue] kept: the simple measure maps to a dataset-scoped metric; its expression is engine SQL, written under DUCKDB only
+error NOT_IN_VERSION datasets[orders_metrics].metrics[revenue] refused: the element is left out: its expression is only written in DUCKDB, and 0.1.1 only allows the dialects ANSI_SQL, SNOWFLAKE, MDX, TABLEAU, DATABRICKS, MAQL
+warning NOT_PORTABLE datasets[orders_metrics].metrics[revenue] lost: `format_preset` has no Ossie counterpart and is lost: 0.1.1 cannot carry the RILL extension
+warning NOT_PORTABLE datasets[orders_metrics].nonportable_extensions[RILL].dimensions[tags] lost: the dimension unnests its values into one row per element; Ossie cannot express it with the same values, so it is lost: 0.1.1 cannot carry the RILL extension
+warning NOT_PORTABLE datasets[orders_metrics].nonportable_extensions[RILL].measures[revenue_running] lost: the measure is computed over a window; Ossie cannot express it with the same values, so it is lost: 0.1.1 cannot carry the RILL extension
+info MAPPED metrics[margin] kept: the derived measure of "orders_metrics" maps to a model-scoped metric that composes its measures with AGG; its expression is engine SQL, written under DUCKDB only
+error NOT_IN_VERSION metrics[margin] refused: the element is left out: its expression is only written in DUCKDB, and 0.1.1 only allows the dialects ANSI_SQL, SNOWFLAKE, MDX, TABLEAU, DATABRICKS, MAQL
+info MAPPED metrics[margin_pct] kept: the derived measure of "orders_metrics" maps to a model-scoped metric that composes its measures with AGG; its expression is engine SQL, written under DUCKDB only
+error NOT_IN_VERSION metrics[margin_pct] refused: the element is left out: its expression is only written in DUCKDB, and 0.1.1 only allows the dialects ANSI_SQL, SNOWFLAKE, MDX, TABLEAU, DATABRICKS, MAQL
+warning NOT_PORTABLE metrics[margin_pct] lost: `format_preset` has no Ossie counterpart and is lost: 0.1.1 cannot carry the RILL extension

@@ -19,73 +19,78 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	RuntimeService_Ping_FullMethodName                    = "/rill.runtime.v1.RuntimeService/Ping"
-	RuntimeService_Health_FullMethodName                  = "/rill.runtime.v1.RuntimeService/Health"
-	RuntimeService_InstanceHealth_FullMethodName          = "/rill.runtime.v1.RuntimeService/InstanceHealth"
-	RuntimeService_ListInstances_FullMethodName           = "/rill.runtime.v1.RuntimeService/ListInstances"
-	RuntimeService_GetInstance_FullMethodName             = "/rill.runtime.v1.RuntimeService/GetInstance"
-	RuntimeService_CreateInstance_FullMethodName          = "/rill.runtime.v1.RuntimeService/CreateInstance"
-	RuntimeService_EditInstance_FullMethodName            = "/rill.runtime.v1.RuntimeService/EditInstance"
-	RuntimeService_DeleteInstance_FullMethodName          = "/rill.runtime.v1.RuntimeService/DeleteInstance"
-	RuntimeService_ReloadConfig_FullMethodName            = "/rill.runtime.v1.RuntimeService/ReloadConfig"
-	RuntimeService_ListFiles_FullMethodName               = "/rill.runtime.v1.RuntimeService/ListFiles"
-	RuntimeService_WatchFiles_FullMethodName              = "/rill.runtime.v1.RuntimeService/WatchFiles"
-	RuntimeService_GetFile_FullMethodName                 = "/rill.runtime.v1.RuntimeService/GetFile"
-	RuntimeService_PutFile_FullMethodName                 = "/rill.runtime.v1.RuntimeService/PutFile"
-	RuntimeService_CreateDirectory_FullMethodName         = "/rill.runtime.v1.RuntimeService/CreateDirectory"
-	RuntimeService_DeleteFile_FullMethodName              = "/rill.runtime.v1.RuntimeService/DeleteFile"
-	RuntimeService_RenameFile_FullMethodName              = "/rill.runtime.v1.RuntimeService/RenameFile"
-	RuntimeService_ListExamples_FullMethodName            = "/rill.runtime.v1.RuntimeService/ListExamples"
-	RuntimeService_UnpackExample_FullMethodName           = "/rill.runtime.v1.RuntimeService/UnpackExample"
-	RuntimeService_UnpackEmpty_FullMethodName             = "/rill.runtime.v1.RuntimeService/UnpackEmpty"
-	RuntimeService_GenerateMetricsViewFile_FullMethodName = "/rill.runtime.v1.RuntimeService/GenerateMetricsViewFile"
-	RuntimeService_GenerateCanvasFile_FullMethodName      = "/rill.runtime.v1.RuntimeService/GenerateCanvasFile"
-	RuntimeService_QueryResolver_FullMethodName           = "/rill.runtime.v1.RuntimeService/QueryResolver"
-	RuntimeService_GetLogs_FullMethodName                 = "/rill.runtime.v1.RuntimeService/GetLogs"
-	RuntimeService_WatchLogs_FullMethodName               = "/rill.runtime.v1.RuntimeService/WatchLogs"
-	RuntimeService_ListResources_FullMethodName           = "/rill.runtime.v1.RuntimeService/ListResources"
-	RuntimeService_WatchResources_FullMethodName          = "/rill.runtime.v1.RuntimeService/WatchResources"
-	RuntimeService_GetResource_FullMethodName             = "/rill.runtime.v1.RuntimeService/GetResource"
-	RuntimeService_GetExplore_FullMethodName              = "/rill.runtime.v1.RuntimeService/GetExplore"
-	RuntimeService_GetModelPartitions_FullMethodName      = "/rill.runtime.v1.RuntimeService/GetModelPartitions"
-	RuntimeService_SkipModelPartitions_FullMethodName     = "/rill.runtime.v1.RuntimeService/SkipModelPartitions"
-	RuntimeService_CreateTrigger_FullMethodName           = "/rill.runtime.v1.RuntimeService/CreateTrigger"
-	RuntimeService_ListConnectorDrivers_FullMethodName    = "/rill.runtime.v1.RuntimeService/ListConnectorDrivers"
-	RuntimeService_AnalyzeConnectors_FullMethodName       = "/rill.runtime.v1.RuntimeService/AnalyzeConnectors"
-	RuntimeService_GetConnectorOAuthConfig_FullMethodName = "/rill.runtime.v1.RuntimeService/GetConnectorOAuthConfig"
-	RuntimeService_ListNotifierConnectors_FullMethodName  = "/rill.runtime.v1.RuntimeService/ListNotifierConnectors"
-	RuntimeService_ListConversations_FullMethodName       = "/rill.runtime.v1.RuntimeService/ListConversations"
-	RuntimeService_GetConversation_FullMethodName         = "/rill.runtime.v1.RuntimeService/GetConversation"
-	RuntimeService_UpdateConversation_FullMethodName      = "/rill.runtime.v1.RuntimeService/UpdateConversation"
-	RuntimeService_DeleteConversation_FullMethodName      = "/rill.runtime.v1.RuntimeService/DeleteConversation"
-	RuntimeService_ShareConversation_FullMethodName       = "/rill.runtime.v1.RuntimeService/ShareConversation"
-	RuntimeService_ForkConversation_FullMethodName        = "/rill.runtime.v1.RuntimeService/ForkConversation"
-	RuntimeService_ListTools_FullMethodName               = "/rill.runtime.v1.RuntimeService/ListTools"
-	RuntimeService_Complete_FullMethodName                = "/rill.runtime.v1.RuntimeService/Complete"
-	RuntimeService_CompleteStreaming_FullMethodName       = "/rill.runtime.v1.RuntimeService/CompleteStreaming"
-	RuntimeService_GetAIMessage_FullMethodName            = "/rill.runtime.v1.RuntimeService/GetAIMessage"
-	RuntimeService_ListAIMemories_FullMethodName          = "/rill.runtime.v1.RuntimeService/ListAIMemories"
-	RuntimeService_CreateAIMemory_FullMethodName          = "/rill.runtime.v1.RuntimeService/CreateAIMemory"
-	RuntimeService_UpdateAIMemory_FullMethodName          = "/rill.runtime.v1.RuntimeService/UpdateAIMemory"
-	RuntimeService_DeleteAIMemory_FullMethodName          = "/rill.runtime.v1.RuntimeService/DeleteAIMemory"
-	RuntimeService_GetAIMemorySettings_FullMethodName     = "/rill.runtime.v1.RuntimeService/GetAIMemorySettings"
-	RuntimeService_UpdateAIMemorySettings_FullMethodName  = "/rill.runtime.v1.RuntimeService/UpdateAIMemorySettings"
-	RuntimeService_ListMCPServers_FullMethodName          = "/rill.runtime.v1.RuntimeService/ListMCPServers"
-	RuntimeService_DisconnectMCPServer_FullMethodName     = "/rill.runtime.v1.RuntimeService/DisconnectMCPServer"
-	RuntimeService_IssueDevJWT_FullMethodName             = "/rill.runtime.v1.RuntimeService/IssueDevJWT"
-	RuntimeService_AnalyzeVariables_FullMethodName        = "/rill.runtime.v1.RuntimeService/AnalyzeVariables"
-	RuntimeService_ListGitCommits_FullMethodName          = "/rill.runtime.v1.RuntimeService/ListGitCommits"
-	RuntimeService_GitStatus_FullMethodName               = "/rill.runtime.v1.RuntimeService/GitStatus"
-	RuntimeService_GitDiff_FullMethodName                 = "/rill.runtime.v1.RuntimeService/GitDiff"
-	RuntimeService_GitRevert_FullMethodName               = "/rill.runtime.v1.RuntimeService/GitRevert"
-	RuntimeService_ListGitBranches_FullMethodName         = "/rill.runtime.v1.RuntimeService/ListGitBranches"
-	RuntimeService_GitCommit_FullMethodName               = "/rill.runtime.v1.RuntimeService/GitCommit"
-	RuntimeService_RestoreGitCommit_FullMethodName        = "/rill.runtime.v1.RuntimeService/RestoreGitCommit"
-	RuntimeService_GitMergeToBranch_FullMethodName        = "/rill.runtime.v1.RuntimeService/GitMergeToBranch"
-	RuntimeService_GitSwitchBranch_FullMethodName         = "/rill.runtime.v1.RuntimeService/GitSwitchBranch"
-	RuntimeService_GitPull_FullMethodName                 = "/rill.runtime.v1.RuntimeService/GitPull"
-	RuntimeService_GitPush_FullMethodName                 = "/rill.runtime.v1.RuntimeService/GitPush"
-	RuntimeService_PushEnv_FullMethodName                 = "/rill.runtime.v1.RuntimeService/PushEnv"
+	RuntimeService_Ping_FullMethodName                       = "/rill.runtime.v1.RuntimeService/Ping"
+	RuntimeService_Health_FullMethodName                     = "/rill.runtime.v1.RuntimeService/Health"
+	RuntimeService_InstanceHealth_FullMethodName             = "/rill.runtime.v1.RuntimeService/InstanceHealth"
+	RuntimeService_ListInstances_FullMethodName              = "/rill.runtime.v1.RuntimeService/ListInstances"
+	RuntimeService_GetInstance_FullMethodName                = "/rill.runtime.v1.RuntimeService/GetInstance"
+	RuntimeService_CreateInstance_FullMethodName             = "/rill.runtime.v1.RuntimeService/CreateInstance"
+	RuntimeService_EditInstance_FullMethodName               = "/rill.runtime.v1.RuntimeService/EditInstance"
+	RuntimeService_DeleteInstance_FullMethodName             = "/rill.runtime.v1.RuntimeService/DeleteInstance"
+	RuntimeService_ReloadConfig_FullMethodName               = "/rill.runtime.v1.RuntimeService/ReloadConfig"
+	RuntimeService_ListFiles_FullMethodName                  = "/rill.runtime.v1.RuntimeService/ListFiles"
+	RuntimeService_WatchFiles_FullMethodName                 = "/rill.runtime.v1.RuntimeService/WatchFiles"
+	RuntimeService_GetFile_FullMethodName                    = "/rill.runtime.v1.RuntimeService/GetFile"
+	RuntimeService_PutFile_FullMethodName                    = "/rill.runtime.v1.RuntimeService/PutFile"
+	RuntimeService_CreateDirectory_FullMethodName            = "/rill.runtime.v1.RuntimeService/CreateDirectory"
+	RuntimeService_DeleteFile_FullMethodName                 = "/rill.runtime.v1.RuntimeService/DeleteFile"
+	RuntimeService_RenameFile_FullMethodName                 = "/rill.runtime.v1.RuntimeService/RenameFile"
+	RuntimeService_ListExamples_FullMethodName               = "/rill.runtime.v1.RuntimeService/ListExamples"
+	RuntimeService_UnpackExample_FullMethodName              = "/rill.runtime.v1.RuntimeService/UnpackExample"
+	RuntimeService_UnpackEmpty_FullMethodName                = "/rill.runtime.v1.RuntimeService/UnpackEmpty"
+	RuntimeService_GenerateMetricsViewFile_FullMethodName    = "/rill.runtime.v1.RuntimeService/GenerateMetricsViewFile"
+	RuntimeService_GenerateCanvasFile_FullMethodName         = "/rill.runtime.v1.RuntimeService/GenerateCanvasFile"
+	RuntimeService_QueryResolver_FullMethodName              = "/rill.runtime.v1.RuntimeService/QueryResolver"
+	RuntimeService_RenderNotificationTemplate_FullMethodName = "/rill.runtime.v1.RuntimeService/RenderNotificationTemplate"
+	RuntimeService_SendTestNotification_FullMethodName       = "/rill.runtime.v1.RuntimeService/SendTestNotification"
+	RuntimeService_GetLogs_FullMethodName                    = "/rill.runtime.v1.RuntimeService/GetLogs"
+	RuntimeService_WatchLogs_FullMethodName                  = "/rill.runtime.v1.RuntimeService/WatchLogs"
+	RuntimeService_ListResources_FullMethodName              = "/rill.runtime.v1.RuntimeService/ListResources"
+	RuntimeService_WatchResources_FullMethodName             = "/rill.runtime.v1.RuntimeService/WatchResources"
+	RuntimeService_GetResource_FullMethodName                = "/rill.runtime.v1.RuntimeService/GetResource"
+	RuntimeService_GetExplore_FullMethodName                 = "/rill.runtime.v1.RuntimeService/GetExplore"
+	RuntimeService_ExportMetricsViewsOssie_FullMethodName    = "/rill.runtime.v1.RuntimeService/ExportMetricsViewsOssie"
+	RuntimeService_GetModelPartitions_FullMethodName         = "/rill.runtime.v1.RuntimeService/GetModelPartitions"
+	RuntimeService_SkipModelPartitions_FullMethodName        = "/rill.runtime.v1.RuntimeService/SkipModelPartitions"
+	RuntimeService_CreateTrigger_FullMethodName              = "/rill.runtime.v1.RuntimeService/CreateTrigger"
+	RuntimeService_ListConnectorDrivers_FullMethodName       = "/rill.runtime.v1.RuntimeService/ListConnectorDrivers"
+	RuntimeService_AnalyzeConnectors_FullMethodName          = "/rill.runtime.v1.RuntimeService/AnalyzeConnectors"
+	RuntimeService_GetConnectorOAuthConfig_FullMethodName    = "/rill.runtime.v1.RuntimeService/GetConnectorOAuthConfig"
+	RuntimeService_ListNotifierConnectors_FullMethodName     = "/rill.runtime.v1.RuntimeService/ListNotifierConnectors"
+	RuntimeService_SendTestEmail_FullMethodName              = "/rill.runtime.v1.RuntimeService/SendTestEmail"
+	RuntimeService_ListConversations_FullMethodName          = "/rill.runtime.v1.RuntimeService/ListConversations"
+	RuntimeService_GetConversation_FullMethodName            = "/rill.runtime.v1.RuntimeService/GetConversation"
+	RuntimeService_UpdateConversation_FullMethodName         = "/rill.runtime.v1.RuntimeService/UpdateConversation"
+	RuntimeService_DeleteConversation_FullMethodName         = "/rill.runtime.v1.RuntimeService/DeleteConversation"
+	RuntimeService_ShareConversation_FullMethodName          = "/rill.runtime.v1.RuntimeService/ShareConversation"
+	RuntimeService_ForkConversation_FullMethodName           = "/rill.runtime.v1.RuntimeService/ForkConversation"
+	RuntimeService_ListTools_FullMethodName                  = "/rill.runtime.v1.RuntimeService/ListTools"
+	RuntimeService_ListAIModels_FullMethodName               = "/rill.runtime.v1.RuntimeService/ListAIModels"
+	RuntimeService_Complete_FullMethodName                   = "/rill.runtime.v1.RuntimeService/Complete"
+	RuntimeService_CompleteStreaming_FullMethodName          = "/rill.runtime.v1.RuntimeService/CompleteStreaming"
+	RuntimeService_GetAIMessage_FullMethodName               = "/rill.runtime.v1.RuntimeService/GetAIMessage"
+	RuntimeService_ListAIMemories_FullMethodName             = "/rill.runtime.v1.RuntimeService/ListAIMemories"
+	RuntimeService_CreateAIMemory_FullMethodName             = "/rill.runtime.v1.RuntimeService/CreateAIMemory"
+	RuntimeService_UpdateAIMemory_FullMethodName             = "/rill.runtime.v1.RuntimeService/UpdateAIMemory"
+	RuntimeService_DeleteAIMemory_FullMethodName             = "/rill.runtime.v1.RuntimeService/DeleteAIMemory"
+	RuntimeService_GetAIMemorySettings_FullMethodName        = "/rill.runtime.v1.RuntimeService/GetAIMemorySettings"
+	RuntimeService_UpdateAIMemorySettings_FullMethodName     = "/rill.runtime.v1.RuntimeService/UpdateAIMemorySettings"
+	RuntimeService_ListMCPServers_FullMethodName             = "/rill.runtime.v1.RuntimeService/ListMCPServers"
+	RuntimeService_DisconnectMCPServer_FullMethodName        = "/rill.runtime.v1.RuntimeService/DisconnectMCPServer"
+	RuntimeService_IssueDevJWT_FullMethodName                = "/rill.runtime.v1.RuntimeService/IssueDevJWT"
+	RuntimeService_AnalyzeVariables_FullMethodName           = "/rill.runtime.v1.RuntimeService/AnalyzeVariables"
+	RuntimeService_ListGitCommits_FullMethodName             = "/rill.runtime.v1.RuntimeService/ListGitCommits"
+	RuntimeService_GitStatus_FullMethodName                  = "/rill.runtime.v1.RuntimeService/GitStatus"
+	RuntimeService_GitDiff_FullMethodName                    = "/rill.runtime.v1.RuntimeService/GitDiff"
+	RuntimeService_GitRevert_FullMethodName                  = "/rill.runtime.v1.RuntimeService/GitRevert"
+	RuntimeService_ListGitBranches_FullMethodName            = "/rill.runtime.v1.RuntimeService/ListGitBranches"
+	RuntimeService_GitCommit_FullMethodName                  = "/rill.runtime.v1.RuntimeService/GitCommit"
+	RuntimeService_RestoreGitCommit_FullMethodName           = "/rill.runtime.v1.RuntimeService/RestoreGitCommit"
+	RuntimeService_GitMergeToBranch_FullMethodName           = "/rill.runtime.v1.RuntimeService/GitMergeToBranch"
+	RuntimeService_GitSwitchBranch_FullMethodName            = "/rill.runtime.v1.RuntimeService/GitSwitchBranch"
+	RuntimeService_GitPull_FullMethodName                    = "/rill.runtime.v1.RuntimeService/GitPull"
+	RuntimeService_GitPush_FullMethodName                    = "/rill.runtime.v1.RuntimeService/GitPush"
+	RuntimeService_PushEnv_FullMethodName                    = "/rill.runtime.v1.RuntimeService/PushEnv"
 )
 
 // RuntimeServiceClient is the client API for RuntimeService service.
@@ -141,6 +146,11 @@ type RuntimeServiceClient interface {
 	GenerateCanvasFile(ctx context.Context, in *GenerateCanvasFileRequest, opts ...grpc.CallOption) (*GenerateCanvasFileResponse, error)
 	// QueryResolver queries a resolver with the given properties and arguments
 	QueryResolver(ctx context.Context, in *QueryResolverRequest, opts ...grpc.CallOption) (*QueryResolverResponse, error)
+	// RenderNotificationTemplate renders an email of a notification template with sample values, for previews.
+	// Without a template, it renders Rill's standard email.
+	RenderNotificationTemplate(ctx context.Context, in *RenderNotificationTemplateRequest, opts ...grpc.CallOption) (*RenderNotificationTemplateResponse, error)
+	// SendTestNotification sends an email of a notification template with sample values to the calling user.
+	SendTestNotification(ctx context.Context, in *SendTestNotificationRequest, opts ...grpc.CallOption) (*SendTestNotificationResponse, error)
 	// GetLogs returns recent logs from a controller
 	GetLogs(ctx context.Context, in *GetLogsRequest, opts ...grpc.CallOption) (*GetLogsResponse, error)
 	// WatchLogs streams new logs emitted from a controller
@@ -153,6 +163,9 @@ type RuntimeServiceClient interface {
 	GetResource(ctx context.Context, in *GetResourceRequest, opts ...grpc.CallOption) (*GetResourceResponse, error)
 	// GetExplore is a convenience RPC that combines looking up an Explore resource and its underlying MetricsView into one network call.
 	GetExplore(ctx context.Context, in *GetExploreRequest, opts ...grpc.CallOption) (*GetExploreResponse, error)
+	// ExportMetricsViewsOssie exports metrics views as an Apache Ossie (Incubating) semantic model document.
+	// It exports the valid spec of each metrics view with the caller's security policies applied, and never exports the policies themselves.
+	ExportMetricsViewsOssie(ctx context.Context, in *ExportMetricsViewsOssieRequest, opts ...grpc.CallOption) (*ExportMetricsViewsOssieResponse, error)
 	// GetModelPartitions returns the partitions of a model
 	GetModelPartitions(ctx context.Context, in *GetModelPartitionsRequest, opts ...grpc.CallOption) (*GetModelPartitionsResponse, error)
 	// SkipModelPartitions marks model partitions as skipped, excluding them from execution and from the model's error state.
@@ -174,6 +187,10 @@ type RuntimeServiceClient interface {
 	// ListNotifierConnectors returns the names of all configured connectors that can be used as notifiers.
 	// This API is much faster than AnalyzeConnectors and can be called without admin-level permissions.
 	ListNotifierConnectors(ctx context.Context, in *ListNotifierConnectorsRequest, opts ...grpc.CallOption) (*ListNotifierConnectorsResponse, error)
+	// SendTestEmail sends a test email through an SMTP connector and checks the DMARC record of its From domain.
+	// It takes a connector of the project, or the properties of one that isn't saved yet, such as the values of the add-connector form.
+	// It never sends through Rill's own sender.
+	SendTestEmail(ctx context.Context, in *SendTestEmailRequest, opts ...grpc.CallOption) (*SendTestEmailResponse, error)
 	// ListConversations lists all AI chat conversations for an instance.
 	ListConversations(ctx context.Context, in *ListConversationsRequest, opts ...grpc.CallOption) (*ListConversationsResponse, error)
 	// GetConversation returns a specific AI chat conversation.
@@ -190,6 +207,9 @@ type RuntimeServiceClient interface {
 	// ListTools lists metadata about all AI tools that calls to Complete(Streaming) may invoke.
 	// Note that it covers all registered tools, but the current user may not have access to all of them.
 	ListTools(ctx context.Context, in *ListToolsRequest, opts ...grpc.CallOption) (*ListToolsResponse, error)
+	// ListAIModels lists the models and effort levels the AI connector lets people choose from in AI chat.
+	// The list is empty if the AI connector doesn't offer a choice, such as Rill's managed AI.
+	ListAIModels(ctx context.Context, in *ListAIModelsRequest, opts ...grpc.CallOption) (*ListAIModelsResponse, error)
 	// Complete runs a language model completion (LLM chat) using the configured AI connector.
 	Complete(ctx context.Context, in *CompleteRequest, opts ...grpc.CallOption) (*CompleteResponse, error)
 	// CompleteStreaming runs an AI-powered chat completion, optionally invoking agents or tool calls available in Rill.
@@ -485,6 +505,26 @@ func (c *runtimeServiceClient) QueryResolver(ctx context.Context, in *QueryResol
 	return out, nil
 }
 
+func (c *runtimeServiceClient) RenderNotificationTemplate(ctx context.Context, in *RenderNotificationTemplateRequest, opts ...grpc.CallOption) (*RenderNotificationTemplateResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RenderNotificationTemplateResponse)
+	err := c.cc.Invoke(ctx, RuntimeService_RenderNotificationTemplate_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *runtimeServiceClient) SendTestNotification(ctx context.Context, in *SendTestNotificationRequest, opts ...grpc.CallOption) (*SendTestNotificationResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SendTestNotificationResponse)
+	err := c.cc.Invoke(ctx, RuntimeService_SendTestNotification_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *runtimeServiceClient) GetLogs(ctx context.Context, in *GetLogsRequest, opts ...grpc.CallOption) (*GetLogsResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(GetLogsResponse)
@@ -563,6 +603,16 @@ func (c *runtimeServiceClient) GetExplore(ctx context.Context, in *GetExploreReq
 	return out, nil
 }
 
+func (c *runtimeServiceClient) ExportMetricsViewsOssie(ctx context.Context, in *ExportMetricsViewsOssieRequest, opts ...grpc.CallOption) (*ExportMetricsViewsOssieResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ExportMetricsViewsOssieResponse)
+	err := c.cc.Invoke(ctx, RuntimeService_ExportMetricsViewsOssie_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *runtimeServiceClient) GetModelPartitions(ctx context.Context, in *GetModelPartitionsRequest, opts ...grpc.CallOption) (*GetModelPartitionsResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(GetModelPartitionsResponse)
@@ -633,6 +683,16 @@ func (c *runtimeServiceClient) ListNotifierConnectors(ctx context.Context, in *L
 	return out, nil
 }
 
+func (c *runtimeServiceClient) SendTestEmail(ctx context.Context, in *SendTestEmailRequest, opts ...grpc.CallOption) (*SendTestEmailResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SendTestEmailResponse)
+	err := c.cc.Invoke(ctx, RuntimeService_SendTestEmail_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *runtimeServiceClient) ListConversations(ctx context.Context, in *ListConversationsRequest, opts ...grpc.CallOption) (*ListConversationsResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ListConversationsResponse)
@@ -697,6 +757,16 @@ func (c *runtimeServiceClient) ListTools(ctx context.Context, in *ListToolsReque
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ListToolsResponse)
 	err := c.cc.Invoke(ctx, RuntimeService_ListTools_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *runtimeServiceClient) ListAIModels(ctx context.Context, in *ListAIModelsRequest, opts ...grpc.CallOption) (*ListAIModelsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListAIModelsResponse)
+	err := c.cc.Invoke(ctx, RuntimeService_ListAIModels_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -1015,6 +1085,11 @@ type RuntimeServiceServer interface {
 	GenerateCanvasFile(context.Context, *GenerateCanvasFileRequest) (*GenerateCanvasFileResponse, error)
 	// QueryResolver queries a resolver with the given properties and arguments
 	QueryResolver(context.Context, *QueryResolverRequest) (*QueryResolverResponse, error)
+	// RenderNotificationTemplate renders an email of a notification template with sample values, for previews.
+	// Without a template, it renders Rill's standard email.
+	RenderNotificationTemplate(context.Context, *RenderNotificationTemplateRequest) (*RenderNotificationTemplateResponse, error)
+	// SendTestNotification sends an email of a notification template with sample values to the calling user.
+	SendTestNotification(context.Context, *SendTestNotificationRequest) (*SendTestNotificationResponse, error)
 	// GetLogs returns recent logs from a controller
 	GetLogs(context.Context, *GetLogsRequest) (*GetLogsResponse, error)
 	// WatchLogs streams new logs emitted from a controller
@@ -1027,6 +1102,9 @@ type RuntimeServiceServer interface {
 	GetResource(context.Context, *GetResourceRequest) (*GetResourceResponse, error)
 	// GetExplore is a convenience RPC that combines looking up an Explore resource and its underlying MetricsView into one network call.
 	GetExplore(context.Context, *GetExploreRequest) (*GetExploreResponse, error)
+	// ExportMetricsViewsOssie exports metrics views as an Apache Ossie (Incubating) semantic model document.
+	// It exports the valid spec of each metrics view with the caller's security policies applied, and never exports the policies themselves.
+	ExportMetricsViewsOssie(context.Context, *ExportMetricsViewsOssieRequest) (*ExportMetricsViewsOssieResponse, error)
 	// GetModelPartitions returns the partitions of a model
 	GetModelPartitions(context.Context, *GetModelPartitionsRequest) (*GetModelPartitionsResponse, error)
 	// SkipModelPartitions marks model partitions as skipped, excluding them from execution and from the model's error state.
@@ -1048,6 +1126,10 @@ type RuntimeServiceServer interface {
 	// ListNotifierConnectors returns the names of all configured connectors that can be used as notifiers.
 	// This API is much faster than AnalyzeConnectors and can be called without admin-level permissions.
 	ListNotifierConnectors(context.Context, *ListNotifierConnectorsRequest) (*ListNotifierConnectorsResponse, error)
+	// SendTestEmail sends a test email through an SMTP connector and checks the DMARC record of its From domain.
+	// It takes a connector of the project, or the properties of one that isn't saved yet, such as the values of the add-connector form.
+	// It never sends through Rill's own sender.
+	SendTestEmail(context.Context, *SendTestEmailRequest) (*SendTestEmailResponse, error)
 	// ListConversations lists all AI chat conversations for an instance.
 	ListConversations(context.Context, *ListConversationsRequest) (*ListConversationsResponse, error)
 	// GetConversation returns a specific AI chat conversation.
@@ -1064,6 +1146,9 @@ type RuntimeServiceServer interface {
 	// ListTools lists metadata about all AI tools that calls to Complete(Streaming) may invoke.
 	// Note that it covers all registered tools, but the current user may not have access to all of them.
 	ListTools(context.Context, *ListToolsRequest) (*ListToolsResponse, error)
+	// ListAIModels lists the models and effort levels the AI connector lets people choose from in AI chat.
+	// The list is empty if the AI connector doesn't offer a choice, such as Rill's managed AI.
+	ListAIModels(context.Context, *ListAIModelsRequest) (*ListAIModelsResponse, error)
 	// Complete runs a language model completion (LLM chat) using the configured AI connector.
 	Complete(context.Context, *CompleteRequest) (*CompleteResponse, error)
 	// CompleteStreaming runs an AI-powered chat completion, optionally invoking agents or tool calls available in Rill.
@@ -1196,6 +1281,12 @@ func (UnimplementedRuntimeServiceServer) GenerateCanvasFile(context.Context, *Ge
 func (UnimplementedRuntimeServiceServer) QueryResolver(context.Context, *QueryResolverRequest) (*QueryResolverResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method QueryResolver not implemented")
 }
+func (UnimplementedRuntimeServiceServer) RenderNotificationTemplate(context.Context, *RenderNotificationTemplateRequest) (*RenderNotificationTemplateResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method RenderNotificationTemplate not implemented")
+}
+func (UnimplementedRuntimeServiceServer) SendTestNotification(context.Context, *SendTestNotificationRequest) (*SendTestNotificationResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method SendTestNotification not implemented")
+}
 func (UnimplementedRuntimeServiceServer) GetLogs(context.Context, *GetLogsRequest) (*GetLogsResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GetLogs not implemented")
 }
@@ -1213,6 +1304,9 @@ func (UnimplementedRuntimeServiceServer) GetResource(context.Context, *GetResour
 }
 func (UnimplementedRuntimeServiceServer) GetExplore(context.Context, *GetExploreRequest) (*GetExploreResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GetExplore not implemented")
+}
+func (UnimplementedRuntimeServiceServer) ExportMetricsViewsOssie(context.Context, *ExportMetricsViewsOssieRequest) (*ExportMetricsViewsOssieResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ExportMetricsViewsOssie not implemented")
 }
 func (UnimplementedRuntimeServiceServer) GetModelPartitions(context.Context, *GetModelPartitionsRequest) (*GetModelPartitionsResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GetModelPartitions not implemented")
@@ -1235,6 +1329,9 @@ func (UnimplementedRuntimeServiceServer) GetConnectorOAuthConfig(context.Context
 func (UnimplementedRuntimeServiceServer) ListNotifierConnectors(context.Context, *ListNotifierConnectorsRequest) (*ListNotifierConnectorsResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ListNotifierConnectors not implemented")
 }
+func (UnimplementedRuntimeServiceServer) SendTestEmail(context.Context, *SendTestEmailRequest) (*SendTestEmailResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method SendTestEmail not implemented")
+}
 func (UnimplementedRuntimeServiceServer) ListConversations(context.Context, *ListConversationsRequest) (*ListConversationsResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ListConversations not implemented")
 }
@@ -1255,6 +1352,9 @@ func (UnimplementedRuntimeServiceServer) ForkConversation(context.Context, *Fork
 }
 func (UnimplementedRuntimeServiceServer) ListTools(context.Context, *ListToolsRequest) (*ListToolsResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ListTools not implemented")
+}
+func (UnimplementedRuntimeServiceServer) ListAIModels(context.Context, *ListAIModelsRequest) (*ListAIModelsResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ListAIModels not implemented")
 }
 func (UnimplementedRuntimeServiceServer) Complete(context.Context, *CompleteRequest) (*CompleteResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method Complete not implemented")
@@ -1741,6 +1841,42 @@ func _RuntimeService_QueryResolver_Handler(srv interface{}, ctx context.Context,
 	return interceptor(ctx, in, info, handler)
 }
 
+func _RuntimeService_RenderNotificationTemplate_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RenderNotificationTemplateRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(RuntimeServiceServer).RenderNotificationTemplate(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: RuntimeService_RenderNotificationTemplate_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(RuntimeServiceServer).RenderNotificationTemplate(ctx, req.(*RenderNotificationTemplateRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _RuntimeService_SendTestNotification_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SendTestNotificationRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(RuntimeServiceServer).SendTestNotification(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: RuntimeService_SendTestNotification_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(RuntimeServiceServer).SendTestNotification(ctx, req.(*SendTestNotificationRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _RuntimeService_GetLogs_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(GetLogsRequest)
 	if err := dec(in); err != nil {
@@ -1831,6 +1967,24 @@ func _RuntimeService_GetExplore_Handler(srv interface{}, ctx context.Context, de
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(RuntimeServiceServer).GetExplore(ctx, req.(*GetExploreRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _RuntimeService_ExportMetricsViewsOssie_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ExportMetricsViewsOssieRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(RuntimeServiceServer).ExportMetricsViewsOssie(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: RuntimeService_ExportMetricsViewsOssie_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(RuntimeServiceServer).ExportMetricsViewsOssie(ctx, req.(*ExportMetricsViewsOssieRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -1961,6 +2115,24 @@ func _RuntimeService_ListNotifierConnectors_Handler(srv interface{}, ctx context
 	return interceptor(ctx, in, info, handler)
 }
 
+func _RuntimeService_SendTestEmail_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SendTestEmailRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(RuntimeServiceServer).SendTestEmail(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: RuntimeService_SendTestEmail_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(RuntimeServiceServer).SendTestEmail(ctx, req.(*SendTestEmailRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _RuntimeService_ListConversations_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ListConversationsRequest)
 	if err := dec(in); err != nil {
@@ -2083,6 +2255,24 @@ func _RuntimeService_ListTools_Handler(srv interface{}, ctx context.Context, dec
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(RuntimeServiceServer).ListTools(ctx, req.(*ListToolsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _RuntimeService_ListAIModels_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListAIModelsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(RuntimeServiceServer).ListAIModels(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: RuntimeService_ListAIModels_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(RuntimeServiceServer).ListAIModels(ctx, req.(*ListAIModelsRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -2622,6 +2812,14 @@ var RuntimeService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _RuntimeService_QueryResolver_Handler,
 		},
 		{
+			MethodName: "RenderNotificationTemplate",
+			Handler:    _RuntimeService_RenderNotificationTemplate_Handler,
+		},
+		{
+			MethodName: "SendTestNotification",
+			Handler:    _RuntimeService_SendTestNotification_Handler,
+		},
+		{
 			MethodName: "GetLogs",
 			Handler:    _RuntimeService_GetLogs_Handler,
 		},
@@ -2636,6 +2834,10 @@ var RuntimeService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetExplore",
 			Handler:    _RuntimeService_GetExplore_Handler,
+		},
+		{
+			MethodName: "ExportMetricsViewsOssie",
+			Handler:    _RuntimeService_ExportMetricsViewsOssie_Handler,
 		},
 		{
 			MethodName: "GetModelPartitions",
@@ -2666,6 +2868,10 @@ var RuntimeService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _RuntimeService_ListNotifierConnectors_Handler,
 		},
 		{
+			MethodName: "SendTestEmail",
+			Handler:    _RuntimeService_SendTestEmail_Handler,
+		},
+		{
 			MethodName: "ListConversations",
 			Handler:    _RuntimeService_ListConversations_Handler,
 		},
@@ -2692,6 +2898,10 @@ var RuntimeService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListTools",
 			Handler:    _RuntimeService_ListTools_Handler,
+		},
+		{
+			MethodName: "ListAIModels",
+			Handler:    _RuntimeService_ListAIModels_Handler,
 		},
 		{
 			MethodName: "Complete",

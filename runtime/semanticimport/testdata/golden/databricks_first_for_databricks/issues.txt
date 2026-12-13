@@ -1,0 +1,13 @@
+warning lost NO_MEASURES datasets[customers]: the dataset has no metrics that could be imported, and a metrics view needs at least one measure, so it is not imported (fields: 2)
+info kept MAPPED datasets[orders]: metrics view "dbx_orders" over main.raw.orders
+info kept MAPPED datasets[orders].fields[Order Date]: dimension "order_date" with expression (expression from DATABRICKS)
+info kept FIELD_INLINED datasets[orders].fields[amount]: the field has no dimension metadata and metrics use it, so it is inlined into their expressions instead of becoming a dimension
+info kept MAPPED datasets[orders].fields[customer_id]: dimension "customer_id" with column "o_custkey" (expression from DATABRICKS)
+info kept MAPPED datasets[orders].fields[order_id]: dimension "order_id" with column "o_orderkey" (expression from DATABRICKS)
+info kept MAPPED datasets[orders].fields[order_week]: dimension "order_week" with expression (expression from DATABRICKS)
+info kept FIELD_INLINED datasets[orders].fields[status]: the field has no dimension metadata and metrics use it, so it is inlined into their expressions instead of becoming a dimension
+info kept MAPPED datasets[orders].metrics[big_orders]: measure "big_orders" in metrics view "dbx_orders" (expression from DATABRICKS)
+info kept MAPPED datasets[orders].metrics[deployed_revenue]: measure "deployed_revenue" in metrics view "dbx_orders", derived from revenue (expression from DATABRICKS)
+info kept MAPPED datasets[orders].metrics[revenue]: measure "revenue" in metrics view "dbx_orders" (expression from DATABRICKS)
+warning lost CROSS_DATASET_METRIC metrics[revenue_per_customer]: the metric combines datasets customers, orders; a metrics view reads one table, and relationships are not applied
+warning lost RELATIONSHIP_NOT_APPLIED relationships[orders_to_customers]: the join from orders to customers is not applied: a metrics view reads one table, so fields of customers cannot be used with metrics of orders

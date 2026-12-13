@@ -13,9 +13,11 @@ import (
 	"github.com/rilldata/rill/admin/testadmin"
 	"github.com/rilldata/rill/cli/testcli"
 	adminv1 "github.com/rilldata/rill/proto/gen/rill/admin/v1"
+	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 	"github.com/rilldata/rill/runtime"
 	"github.com/rilldata/rill/runtime/testruntime/testmode"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
@@ -28,7 +30,7 @@ func TestDeploymentJWTs(t *testing.T) {
 	adm := testadmin.NewWithOptionalRuntime(t, true)
 
 	// Create test users. Note: the first user becomes a superuser, so we let the second one own the org/project to avoid confounding effects.
-	_, _ = adm.NewUser(t)
+	u0, _ := adm.NewUser(t)
 	u1, u1Client := adm.NewUser(t)
 
 	// Create empty test project
@@ -79,6 +81,48 @@ func TestDeploymentJWTs(t *testing.T) {
 
 		perms := c.Instances[depl.RuntimeInstanceID]
 		requireHasPerms(t, perms, runtime.ReadInstance, runtime.ReadResolvers, runtime.EditTrigger)
+	})
+
+	t.Run("GetDeployment for the caller's own user ID", func(t *testing.T) {
+		resp, err := u1Client.GetDeployment(t.Context(), &adminv1.GetDeploymentRequest{
+			DeploymentId: depl.ID,
+			For:          &adminv1.GetDeploymentRequest_UserId{UserId: u1.ID},
+		})
+		require.NoError(t, err)
+
+		c := decodeJWT(t, resp.AccessToken)
+		require.Equal(t, u1.ID, c.Subject)
+		require.Equal(t, u1.Email, c.Attrs["email"])
+	})
+
+	// "View as" tokens evaluate security policies as the other user, but must not act as them:
+	// the runtime keys per-user state such as AI conversations and connected OAuth accounts by the subject.
+	t.Run("View as another user", func(t *testing.T) {
+		depl, err := u1Client.GetDeployment(t.Context(), &adminv1.GetDeploymentRequest{
+			DeploymentId: depl.ID,
+			For:          &adminv1.GetDeploymentRequest_UserId{UserId: u0.ID},
+		})
+		require.NoError(t, err)
+		creds, err := u1Client.GetDeploymentCredentials(t.Context(), &adminv1.GetDeploymentCredentialsRequest{
+			Org:     "jwt-test",
+			Project: "jwt-project",
+			For:     &adminv1.GetDeploymentCredentialsRequest_UserId{UserId: u0.ID},
+		})
+		require.NoError(t, err)
+		iframe, err := u1Client.GetIFrame(t.Context(), &adminv1.GetIFrameRequest{
+			Org:        "jwt-test",
+			Project:    "jwt-project",
+			Navigation: true,
+			For:        &adminv1.GetIFrameRequest_UserId{UserId: u0.ID},
+		})
+		require.NoError(t, err)
+
+		for _, tkn := range []string{depl.AccessToken, creds.AccessToken, iframe.AccessToken} {
+			c := decodeJWT(t, tkn)
+			require.Empty(t, c.Subject)
+			require.Equal(t, u0.ID, c.Attrs["id"])
+			require.Equal(t, u0.Email, c.Attrs["email"])
+		}
 	})
 
 	t.Run("GetDeployment for non-Rill email", func(t *testing.T) {
@@ -177,7 +221,95 @@ func TestDeploymentJWTs(t *testing.T) {
 		})
 		require.NoError(t, err)
 		require.Empty(t, decodeJWT(t, iframe.AccessToken).Subject)
+
+		// A service embedding a dashboard for a Rill user issues the token as that user.
+		iframe, err = svcClient.GetIFrame(t.Context(), &adminv1.GetIFrameRequest{
+			Org:        "jwt-test",
+			Project:    "jwt-project",
+			Navigation: true,
+			For:        &adminv1.GetIFrameRequest_UserId{UserId: u0.ID},
+		})
+		require.NoError(t, err)
+		require.Equal(t, u0.ID, decodeJWT(t, iframe.AccessToken).Subject)
 	})
+}
+
+// TestDeploymentAuthTokenRotation checks that deployment auth tokens can be rotated without the runtime holding a revoked token,
+// and that reconcile re-issues a token if a deployment has none.
+func TestDeploymentAuthTokenRotation(t *testing.T) {
+	testmode.Expensive(t)
+
+	adm := testadmin.NewWithOptionalRuntime(t, true)
+	_, c := adm.NewUser(t)
+
+	projectDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(projectDir, "rill.yaml"), []byte("olap_connector: duckdb\n"), 0644))
+	owner := testcli.New(t, adm, c.Token)
+	res := owner.Run(t, "org", "create", "rotate-test")
+	require.Equal(t, 0, res.ExitCode, res.Output)
+	res = owner.Run(t, "project", "deploy", "--interactive=false", "--org=rotate-test", "--project=rotate-project", "--path="+projectDir)
+	require.Equal(t, 0, res.ExitCode, res.Output)
+	depl := adm.TriggerDeployment(t, "rotate-test", "rotate-project")
+
+	instanceToken := func() string {
+		inst, err := adm.Runtime.Instance(t.Context(), depl.RuntimeInstanceID)
+		require.NoError(t, err)
+		for _, conn := range inst.Connectors {
+			if conn.Name == inst.AdminConnector {
+				return conn.Config.Fields["access_token"].GetStringValue()
+			}
+		}
+		require.FailNow(t, "admin connector not found")
+		return ""
+	}
+	requireOnlyValidToken := func(oldToken string) string {
+		newToken := instanceToken()
+		require.NotEqual(t, oldToken, newToken)
+		_, err := adm.Admin.ValidateAuthTokenUncached(t.Context(), oldToken)
+		require.Error(t, err)
+		_, err = adm.Admin.ValidateAuthTokenUncached(t.Context(), newToken)
+		require.NoError(t, err)
+		n, err := adm.Admin.DB.CountDeploymentAuthTokensForDeployment(t.Context(), depl.ID)
+		require.NoError(t, err)
+		require.Equal(t, 1, n)
+		return newToken
+	}
+
+	// Rotate a running deployment's token
+	oldToken := instanceToken()
+	require.NoError(t, adm.Admin.RotateDeploymentAuthTokens(t.Context(), depl))
+	oldToken = requireOnlyValidToken(oldToken)
+
+	// Reconcile re-issues a token if the runtime holds a revoked one, even if the deployment has another valid token
+	other, err := adm.Admin.IssueDeploymentAuthToken(t.Context(), depl.ID, nil)
+	require.NoError(t, err)
+	require.NoError(t, adm.Admin.DB.DeleteDeploymentAuthTokensForDeployment(t.Context(), depl.ID, other.Token().ID.String()))
+	adm.TriggerDeployment(t, "rotate-test", "rotate-project")
+	newToken := requireOnlyValidToken(oldToken)
+
+	// Reconcile is a no-op when the deployment has a token
+	adm.TriggerDeployment(t, "rotate-test", "rotate-project")
+	require.Equal(t, newToken, instanceToken())
+
+	// Reconcile re-issues a token if the runtime lost it, e.g. by restarting before its provisioner had one
+	inst, err := adm.Runtime.Instance(t.Context(), depl.RuntimeInstanceID)
+	require.NoError(t, err)
+	edited := *inst
+	edited.Connectors = make([]*runtimev1.Connector, len(inst.Connectors))
+	for i, c := range inst.Connectors {
+		c = proto.Clone(c).(*runtimev1.Connector)
+		if c.Name == inst.AdminConnector {
+			delete(c.Config.Fields, "access_token")
+		}
+		edited.Connectors[i] = c
+	}
+	require.NoError(t, adm.Runtime.EditInstance(t.Context(), &edited, false))
+	adm.TriggerDeployment(t, "rotate-test", "rotate-project")
+	newToken = requireOnlyValidToken(newToken)
+
+	// Starting a deployment rotates its token, since its provisioner may not have the current one
+	require.NoError(t, adm.Admin.StartDeploymentInner(t.Context(), depl))
+	requireOnlyValidToken(newToken)
 }
 
 // jwtPayload mirrors the subset of the runtime JWT payload that the assertions touch.

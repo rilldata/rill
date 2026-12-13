@@ -25,7 +25,6 @@ import {
   SortType,
 } from "@rilldata/web-common/features/dashboards/proto-state/derived-types";
 import type { StateManagers } from "@rilldata/web-common/features/dashboards/state-managers/state-managers";
-import { useTimeControlStore } from "@rilldata/web-common/features/dashboards/time-controls/time-control-store";
 import {
   type TimeSeriesDatum,
   createMetricsViewTimeSeries,
@@ -34,7 +33,6 @@ import { TIME_GRAIN } from "@rilldata/web-common/lib/time/config";
 import {
   type V1Expression,
   type V1MetricsViewAggregationResponse,
-  V1TimeGrain,
   type V1TimeSeriesValue,
 } from "@rilldata/web-common/runtime-client";
 import { createQueryServiceMetricsViewAggregation } from "@rilldata/web-common/runtime-client";
@@ -94,7 +92,7 @@ export function getDimensionValuesForComparison(
       ctx.metricsViewName,
       ctx.dashboardStore,
       ctx.expressionFilterManager.exprByMetricsViewStore,
-      useTimeControlStore(ctx),
+      ctx.timeFilterManager.getTimeControlStore(),
       dimensionSearchText,
       ctx.validSpecStore,
     ],
@@ -192,9 +190,9 @@ export function getDimensionValuesForComparison(
                 undefined,
               ),
               timeRange: {
-                start: timeControls.timeStart,
-                end: timeControls.timeEnd,
-                timeDimension: dashboardStore.selectedTimeDimension,
+                start: timeControls.apiTimeRange.start,
+                end: timeControls.apiTimeRange.end,
+                timeDimension: timeControls.timeDimension,
               },
               sort,
               limit: MAX_TDD_VALUES_LENGTH.toString(),
@@ -204,6 +202,9 @@ export function getDimensionValuesForComparison(
               query: {
                 enabled:
                   timeControls.ready &&
+                  // Without a time dimension there is no range to wait for.
+                  (timeControls.hasTimeSeries === false ||
+                    !!timeControls.interval) &&
                   !!dashboardStore?.selectedComparisonDimension,
               },
             },
@@ -295,16 +296,19 @@ function getAggregationQueryForTopList(
     [
       ctx.metricsViewName,
       ctx.dashboardStore,
-      useTimeControlStore(ctx),
+      ctx.timeFilterManager.getTimeControlStore(),
+      ctx.validSpecStore,
       ctx.selectors.exactMeasures.exactMeasureContext,
     ],
-    ([metricsViewName, dashboardStore, timeStore, exactContext], set) => {
+    (
+      [metricsViewName, dashboardStore, timeControls, validSpec, exactContext],
+      set,
+    ) => {
       const dimensionName = dashboardStore?.selectedComparisonDimension;
-      const timeGrain =
-        timeStore?.selectedTimeRange?.interval || V1TimeGrain.TIME_GRAIN_DAY;
-      const timeZone = dashboardStore?.selectedTimezone;
+      // Without one in the url, the time dimension is the metrics view's primary one.
       const timeDimension =
-        dashboardStore.selectedTimeDimension || timeStore?.timeDimension;
+        timeControls.timeDimension ??
+        validSpec.data?.metricsView?.timeDimension;
       const topListValues = dimensionValues?.values || [];
 
       if (!topListValues.length || !dimensionName || !timeDimension) return;
@@ -313,8 +317,8 @@ function getAggregationQueryForTopList(
         getTimeDimensionForComparison(
           dimensionName,
           timeDimension,
-          timeGrain,
-          timeZone,
+          timeControls.timeGrain,
+          timeControls.timeZone,
         );
 
       const updatedFilter =
@@ -326,14 +330,13 @@ function getAggregationQueryForTopList(
 
       // Use timeRange with timeDimension instead of timeStart/timeEnd
       // to ensure filtering uses the correct time dimension
+      const interval = isTimeComparison
+        ? timeControls.adjustedComparisonInterval
+        : timeControls.adjustedInterval;
       const timeRange = {
-        start: isTimeComparison
-          ? timeStore?.comparisonAdjustedStart
-          : timeStore?.adjustedStart,
-        end: isTimeComparison
-          ? timeStore?.comparisonAdjustedEnd
-          : timeStore?.adjustedEnd,
-        timeDimension: dashboardStore.selectedTimeDimension,
+        start: interval?.start.toUTC().toISO(),
+        end: interval?.end.toUTC().toISO(),
+        timeDimension: timeControls.timeDimension,
       };
 
       return createQueryServiceMetricsViewAggregation(
@@ -362,7 +365,7 @@ function getAggregationQueryForTopList(
         },
         {
           query: {
-            enabled: !!timeStore.ready && !!ctx.dashboardStore,
+            enabled: timeControls.ready && !!timeRange.start,
             placeholderData: keepPreviousData,
           },
         },
@@ -386,7 +389,8 @@ export function getDimensionValueTimeSeries(
   return derived(
     [
       ctx.dashboardStore,
-      useTimeControlStore(ctx),
+      ctx.timeFilterManager.getTimeControlStore(),
+      ctx.validSpecStore,
       createMetricsViewTimeSeries(ctx, measures, false, exactSurface),
       createMetricsViewTimeSeries(ctx, measures, true, exactSurface),
       getDimensionValuesForComparison(ctx, measures, surface, exactSurface),
@@ -394,7 +398,8 @@ export function getDimensionValueTimeSeries(
     (
       [
         dashboardStore,
-        timeStore,
+        timeControls,
+        validSpec,
         timeSeriesData,
         comparisonTimeSeriesData,
         dimensionValues,
@@ -403,15 +408,16 @@ export function getDimensionValueTimeSeries(
     ) => {
       const dimensionName = dashboardStore?.selectedComparisonDimension;
       const topListValues = dimensionValues?.values || [];
-      const timeGrain =
-        timeStore?.selectedTimeRange?.interval || V1TimeGrain.TIME_GRAIN_DAY;
-      const timeZone = dashboardStore?.selectedTimezone;
+      const { timeGrain, timeZone } = timeControls;
+      // Without one in the url, the time dimension is the metrics view's primary one.
       const timeDimension =
-        dashboardStore.selectedTimeDimension || timeStore?.timeDimension;
+        timeControls.timeDimension ??
+        validSpec.data?.metricsView?.timeDimension;
       const isValidMeasureList =
         measures?.length > 0 && measures?.every((m) => m !== undefined);
+      // Only set while the comparison is shown.
       const includeTimeComparisonForDimension = Boolean(
-        timeStore?.comparisonAdjustedStart && surface === "chart",
+        timeControls.adjustedComparisonInterval && surface === "chart",
       );
 
       if (

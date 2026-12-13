@@ -252,6 +252,24 @@ describe("handleFileEvent", () => {
     ]);
   });
 
+  it("write on /.dev.env emits env-file-updated", async () => {
+    const qc = fakeQueryClient();
+    const state = makeState();
+
+    await handleFileEvent(
+      {
+        path: "/.dev.env",
+        event: V1FileEvent.FILE_EVENT_WRITE,
+        isDir: false,
+      },
+      qc,
+      fakeRuntimeClient,
+      state,
+    );
+
+    expect(eventBus.emit).toHaveBeenCalledWith("env-file-updated", "/.dev.env");
+  });
+
   it("delete on /.env emits env-file-updated so the env store clears stale keys", async () => {
     const qc = fakeQueryClient();
     const state = makeState();

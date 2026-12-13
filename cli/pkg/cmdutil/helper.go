@@ -461,6 +461,30 @@ func (h *Helper) InferProjects(ctx context.Context, org, path string) ([]*adminv
 	return orgFiltered, nil
 }
 
+// ResolveRuntimeTarget picks the project that a command such as `rill query` targets,
+// from its project argument or --project flag, its --path flag and its --local flag.
+// Without a project or --local, it targets a locally running project if there is one,
+// and otherwise infers the Rill Cloud project from the path, which needs an interactive terminal.
+// It returns the project and whether to target the local runtime instead, as OpenRuntimeClient takes them.
+func (h *Helper) ResolveRuntimeTarget(ctx context.Context, project, path string, local bool) (string, bool, error) {
+	const hint = "set --project to target a Rill Cloud project, or use --local to target a locally running Rill project"
+	if !local && project == "" {
+		// Targeting a local project needs no prompt, so it works with stdout redirected, as in `rill semantic export ossie > doc.yaml`.
+		if IsLocalRillRunning(ctx) {
+			return "", true, nil
+		}
+		if !h.Interactive {
+			return "", false, errors.New(hint)
+		}
+		project, err := h.InferProjectName(ctx, path, hint)
+		return project, false, err
+	}
+	if local && !IsLocalRillRunning(ctx) {
+		return "", false, errors.New("could not connect to a local Rill project on http://localhost:9009 (run `rill start` to start the project, then retry)")
+	}
+	return project, local, nil
+}
+
 // OpenRuntimeClient opens a client for the production deployment for the given project.
 // If local is true, it connects to the locally running runtime instead of the deployed project's runtime.
 // It returns the runtime client and instance ID for the project.

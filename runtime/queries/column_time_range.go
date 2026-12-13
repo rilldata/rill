@@ -10,7 +10,7 @@ import (
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 	"github.com/rilldata/rill/runtime"
 	"github.com/rilldata/rill/runtime/drivers"
-	"golang.org/x/sync/errgroup"
+	"github.com/rilldata/rill/runtime/pkg/errgroup"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 

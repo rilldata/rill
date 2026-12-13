@@ -23,6 +23,7 @@ func (s *Server) ResolveCanvas(ctx context.Context, req *runtimev1.ResolveCanvas
 	observability.AddRequestAttributes(ctx,
 		attribute.String("args.instance_id", req.InstanceId),
 		attribute.String("args.canvas", req.Canvas),
+		attribute.String("args.locale", req.Locale),
 	)
 
 	// Check if user has access to query for canvas data (we use the ReadAPI permission for this for now)
@@ -39,8 +40,16 @@ func (s *Server) ResolveCanvas(ctx context.Context, req *runtimev1.ResolveCanvas
 		return nil, err
 	}
 
+	messages, err := s.runtime.TranslationMessages(ctx, req.InstanceId, req.Locale)
+	if err != nil {
+		return nil, err
+	}
+	for name, mv := range res.ReferencedMetricsViews {
+		res.ReferencedMetricsViews[name] = runtime.LocalizeResource(mv, messages)
+	}
+
 	return &runtimev1.ResolveCanvasResponse{
-		Canvas:                 res.Canvas,
+		Canvas:                 runtime.LocalizeResource(res.Canvas, messages),
 		ResolvedComponents:     res.ResolvedComponents,
 		ReferencedMetricsViews: res.ReferencedMetricsViews,
 		HiddenPaths:            res.HiddenPaths,

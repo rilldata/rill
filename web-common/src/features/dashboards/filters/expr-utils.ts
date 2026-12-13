@@ -9,6 +9,7 @@ import {
 import {
   convertExpressionToFilterParam,
   convertFilterParamToExpression,
+  stripParserError,
 } from "@rilldata/web-common/features/dashboards/url-state/filters/converters.ts";
 import {
   type V1Expression,
@@ -20,6 +21,8 @@ export type MergedFilterParams = {
   inList: string[];
   // True when the merged expression cannot be represented as chips.
   advanced: boolean;
+  // A param that fails to parse is left out of `expr` and reported here.
+  errors: Error[];
 };
 
 /**
@@ -45,9 +48,16 @@ export function mergeFilterParams(
   const dimensionsWithInlistFilter: string[] = [];
   const seenInlistDimensions = new Set<string>();
   let advanced = false;
+  const errors: Error[] = [];
+  // A singular param is folded into every metrics view's param, so the same param often repeats.
+  // Parsing it once reports its error once.
+  const seenParams = new Set<string>();
 
   for (const param of urlParams.values()) {
+    if (seenParams.has(param)) continue;
+    seenParams.add(param);
     const parsed = parseFilterParam(param);
+    if (parsed.error) errors.push(parsed.error);
 
     for (const condition of topLevelConditions(parsed.expr)) {
       // A nested AND/OR has no chip of its own, and neither does an operation outside the chip modes.
@@ -79,13 +89,15 @@ export function mergeFilterParams(
     expr: createAndExpression(exprs),
     inList: dimensionsWithInlistFilter,
     advanced,
+    errors,
   };
 }
 
 /**
  * Narrows the top level conditions on single-select dimensions to the one value each can hold,
- * the last value of an IN or NOT IN, included. A condition without such a value, a contains or a
- * comparison for example, is dropped. Nested AND/ORs are left alone, since they have no chips.
+ * the last value of an IN. Any other condition is dropped: a single-select filter can't exclude
+ * values, and including the excluded value would show the opposite, so a NOT IN is dropped
+ * along with a contains or a comparison. Nested AND/ORs are left alone, since they have no chips.
  *
  * `DimensionFilterManager` narrows its own state the same way. This is for filters read before a
  * manager holds them, so that the stored params and the explore state match the chips.
@@ -137,14 +149,11 @@ function narrowSingleSelectCondition(
     return condition;
   }
 
-  // `=` and `!=` are a single value selection and its exclude form.
+  // `=` is a single value selection.
   const inExpr = maybeConvertEqualityToInExpressions(condition);
-  const op = inExpr.cond?.op;
-  if (op !== V1Operation.OPERATION_IN && op !== V1Operation.OPERATION_NIN) {
-    return undefined;
-  }
+  if (inExpr.cond?.op !== V1Operation.OPERATION_IN) return undefined;
   const values = getValuesInExpression(inExpr);
-  if (op === V1Operation.OPERATION_IN && values.length === 1) return condition;
+  if (values.length === 1) return condition;
   return values.length
     ? createInExpression(ident, values.slice(-1))
     : undefined;
@@ -231,13 +240,31 @@ function canonicalKey(expr: V1Expression | undefined): string {
 }
 
 /**
- * The parser throws on a malformed param.
- * Converting the url to explore state reports it as an error, so drop it here instead of throwing.
+ * The parser throws on a malformed param, and returns no expression for an incomplete one.
+ * Both are returned as an error instead, with the messages `convertURLSearchParamsToExploreState` uses.
+ * An empty param is no filter, so it is not an error.
  */
-function parseFilterParam(param: string) {
+function parseFilterParam(param: string): {
+  expr: V1Expression | undefined;
+  dimensionsWithInlistFilter: string[];
+  error?: Error;
+} {
   try {
-    return convertFilterParamToExpression(param);
-  } catch {
-    return { expr: undefined, dimensionsWithInlistFilter: [] };
+    const parsed = convertFilterParamToExpression(param);
+    if (!parsed.expr && param) {
+      return {
+        ...parsed,
+        error: new Error("Failed to parse filter: " + param),
+      };
+    }
+    return parsed;
+  } catch (e) {
+    return {
+      expr: undefined,
+      dimensionsWithInlistFilter: [],
+      error: new Error(
+        "Selected filter is invalid: " + stripParserError(e as Error),
+      ),
+    };
   }
 }

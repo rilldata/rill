@@ -66,6 +66,8 @@ type Fixture struct {
 	Server     *server.Server
 	ServerOpts *server.Options
 	Audience   *runtimeauth.Audience
+	// Slack is the fake Slack API that the Rill app for Slack talks to.
+	Slack *FakeSlack
 
 	Runtime           *runtime.Runtime
 	RuntimeServer     *runtimeserver.Server
@@ -143,6 +145,9 @@ func NewWithOptionalRuntime(t *testing.T, startRt bool) *Fixture {
 	mockAI, ok := mockAIHandle.AsAI("test")
 	require.True(t, ok)
 
+	// Fake Slack API for the Rill app for Slack
+	fakeSlack := newFakeSlack(t)
+
 	// Admin service
 	admOpts := &admin.Options{
 		DatabaseDriver:            "postgres",
@@ -157,6 +162,12 @@ func NewWithOptionalRuntime(t *testing.T, startRt bool) *Fixture {
 		MetricsProjectName:        "",
 		AutoscalerCron:            "",
 		ScaleDownConstraint:       0,
+		SlackApp: admin.SlackAppOptions{
+			ClientID:      SlackClientID,
+			ClientSecret:  SlackClientSecret,
+			SigningSecret: SlackSigningSecret,
+			APIURL:        fakeSlack.URL,
+		},
 	}
 	adm, err := admin.New(ctx, admOpts, logger, issuer, emailClient, newGithub(t), mockAI, nil, billing.NewNoop(), payment.NewNoop())
 	require.NoError(t, err)
@@ -211,6 +222,7 @@ func NewWithOptionalRuntime(t *testing.T, startRt bool) *Fixture {
 			Server:     srv,
 			ServerOpts: srvOpts,
 			Audience:   aud,
+			Slack:      fakeSlack,
 		}
 	}
 
@@ -222,6 +234,7 @@ func NewWithOptionalRuntime(t *testing.T, startRt bool) *Fixture {
 		Server:            srv,
 		ServerOpts:        srvOpts,
 		Audience:          aud,
+		Slack:             fakeSlack,
 		Runtime:           rtFixture.Runtime,
 		RuntimeServer:     rtFixture.RuntimeServer,
 		RuntimeServerOpts: rtFixture.RuntimeServerOpts,

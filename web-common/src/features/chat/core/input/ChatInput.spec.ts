@@ -38,6 +38,9 @@ function renderInput() {
   const conversation = {
     draftMessage: writable(""),
     isStreaming: writable(false),
+    modelChoice: writable({}),
+    // Without an instance, the model picker doesn't load models and stays hidden.
+    runtimeClient: { instanceId: "" },
     getConversationQuery: () => readable({ isLoading: false }),
     sendMessage,
     cancelStream: vi.fn(),

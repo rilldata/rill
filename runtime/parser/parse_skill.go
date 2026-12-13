@@ -61,8 +61,8 @@ func (p *Parser) parseSkill(ctx context.Context, path string) error {
 		}
 		return err
 	}
-	if len(data) > maxFileSize {
-		return fmt.Errorf("size %d bytes exceeds max size of %d bytes", len(data), maxFileSize)
+	if len(data) > maxSkillFileSize {
+		return fmt.Errorf("size %d bytes exceeds max size of %d bytes", len(data), maxSkillFileSize)
 	}
 
 	tmp := &skillYAML{}

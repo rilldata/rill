@@ -20,11 +20,11 @@ import (
 	"github.com/rilldata/rill/runtime"
 	"github.com/rilldata/rill/runtime/drivers"
 	"github.com/rilldata/rill/runtime/parser"
+	"github.com/rilldata/rill/runtime/pkg/errgroup"
 	"github.com/rilldata/rill/runtime/pkg/observability"
 	"github.com/rilldata/rill/runtime/pkg/pbutil"
 	"go.opentelemetry.io/otel/attribute"
 	"go.uber.org/zap"
-	"golang.org/x/sync/errgroup"
 	"golang.org/x/sync/semaphore"
 	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -1416,6 +1416,7 @@ func (r *ModelReconciler) executeAll(ctx context.Context, self *runtimev1.Resour
 		// Wait for all workers to finish
 		err = grp.Wait()
 		if err != nil {
+			errgroup.LogPanic(r.C.Logger, "panic in model partition worker", err, zap.String("name", self.Meta.Name.Name), observability.ZapCtx(ctx))
 			return "", nil, false, 0, err
 		}
 
@@ -1922,14 +1923,20 @@ func (r *ModelReconciler) resolveTemplatedProps(ctx context.Context, self *runti
 		return nil, err
 	}
 
-	// If we know the prop's connector AND it's an OLAP, we use its dialect to escape refs
+	// If the prop's connector is an OLAP, we use its dialect to escape refs and the values passed to the as_sql_* template functions,
+	// such as partition values, which may come from outside the project (for example, the names of the files in a bucket).
+	// For other connectors, such as object stores, the props are not SQL, so the as_sql_* functions fail.
+	// An error acquiring the connector fails the model instead of resolving the template without a dialect.
 	var dialect drivers.Dialect
 	if connector != "" {
-		olap, release, err := r.C.AcquireOLAP(ctx, connector)
-		if err == nil {
-			dialect = olap.Dialect()
-			release()
+		conn, release, err := r.C.AcquireConn(ctx, connector)
+		if err != nil {
+			return nil, err
 		}
+		if olap, ok := conn.AsOLAP(r.C.InstanceID); ok {
+			dialect = olap.Dialect()
+		}
+		release()
 	}
 
 	var extraProps map[string]any
@@ -1946,6 +1953,7 @@ func (r *ModelReconciler) resolveTemplatedProps(ctx context.Context, self *runti
 		Variables:   inst.ResolveVariables(false),
 		State:       incrementalState,
 		ExtraProps:  extraProps,
+		Dialect:     dialect,
 		Self: parser.TemplateResource{
 			Meta:  self.Meta,
 			Spec:  self.GetModel().Spec,

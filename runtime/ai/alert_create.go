@@ -13,6 +13,7 @@ import (
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 	"github.com/rilldata/rill/runtime"
 	"github.com/rilldata/rill/runtime/metricsview"
+	"github.com/rilldata/rill/runtime/parser"
 	"github.com/rilldata/rill/runtime/pkg/expressionpb"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/structpb"
@@ -44,6 +45,7 @@ type CreateAlertArgs struct {
 	Renotify             string            `json:"renotify,omitempty" jsonschema:"While the alert keeps triggering: 'every_check' (default) notifies on every check; 'after_interval' notifies again after renotify_after_seconds; 'never' notifies only when it starts triggering."`
 	RenotifyAfterSeconds uint32            `json:"renotify_after_seconds,omitempty" jsonschema:"With renotify 'after_interval', seconds to wait before notifying again, for example 86400 for daily."`
 	Recipients           *Recipients       `json:"recipients,omitempty" jsonschema:"Who to notify. Defaults to the user."`
+	Template             string            `json:"template,omitempty" jsonschema:"Name of the project's notification template that designs the alert's emails. Only set it when the user asks for a template or a design, and name it in the preview. Leave it empty for the project's default."`
 }
 
 // AlertCriterion is a condition on the alert's measure.
@@ -111,6 +113,12 @@ func (t *CreateAlert) Handler(ctx context.Context, args *CreateAlertArgs) (*Crea
 		opts.EmailRecipients = args.Recipients.Emails
 		opts.SlackUsers = args.Recipients.SlackUsers
 		opts.SlackChannels = args.Recipients.SlackChannels
+	}
+	if args.Template != "" {
+		if err := checkNotificationTemplate(ctx, t.Runtime, args.Template, parser.NotificationKindAlert); err != nil {
+			return nil, err
+		}
+		opts.NotificationTemplate = args.Template
 	}
 
 	// A time range is evaluated in the schedule's time zone unless the call passes another, as in the dialog.

@@ -2,10 +2,15 @@ package runtime_test
 
 import (
 	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/joho/godotenv"
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 	"github.com/rilldata/rill/runtime"
 	"github.com/rilldata/rill/runtime/drivers"
@@ -76,6 +81,221 @@ func TestReloadConfigKeepsConcurrentChanges(t *testing.T) {
 	})
 }
 
+// TestReloadConfigDuckDBUnrestrictedAccess checks the annotation that exempts an instance's DuckDB from its access restriction:
+// a project that the restriction breaks recovers when the admin service sets the annotation, the restriction returns when it is removed,
+// and a project cannot exempt itself.
+func TestReloadConfigDuckDBUnrestrictedAccess(t *testing.T) {
+	secret := filepath.Join(t.TempDir(), "secret.csv")
+	require.NoError(t, os.WriteFile(secret, []byte("secret\ntopsecret\n"), 0o644))
+
+	admin := &holdingConfigAdmin{}
+	rt, id := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{
+		DisableHostAccess: true,
+		AdminService:      admin,
+		Files: map[string]string{
+			// The connector's init SQL and the model both need access that the restriction takes away.
+			// The project also tries to exempt itself, with a connector property and with a variable.
+			"connectors/duckdb.yaml": fmt.Sprintf("type: connector\ndriver: duckdb\nunrestricted_access: true\ninit_sql: \"CREATE OR REPLACE TEMPORARY TABLE probe AS SELECT * FROM read_csv('%s')\"\n", secret),
+			"models/m.sql":           fmt.Sprintf("SELECT a.secret FROM read_csv('%[1]s') a JOIN read_csv('%[1]s') b USING (secret)", secret),
+		},
+		Variables: map[string]string{"connector.duckdb.unrestricted_access": "true"},
+	})
+	ctx := t.Context()
+
+	// queryModel returns the model's only value.
+	queryModel := func() (string, error) {
+		olap, release, err := rt.OLAP(ctx, id, "")
+		if err != nil {
+			return "", err
+		}
+		defer release()
+		rows, err := olap.Query(ctx, &drivers.Statement{Query: "SELECT secret FROM m"})
+		if err != nil {
+			return "", err
+		}
+		defer rows.Close()
+		var res string
+		if rows.Next() {
+			if err := rows.Scan(&res); err != nil {
+				return "", err
+			}
+		}
+		return res, rows.Err()
+	}
+
+	// The project's own settings don't exempt it: its DuckDB fails to open.
+	_, err := queryModel()
+	require.ErrorContains(t, err, "Permission Error")
+
+	// Reloading the config restarts the controller to reopen the instance's handles and reconcile its resources again, which happens in the background.
+	for _, exempt := range []bool{true, false} {
+		admin.mu.Lock()
+		admin.config = drivers.Config{Annotations: map[string]string{"duckdb_unrestricted_access": fmt.Sprint(exempt)}}
+		admin.mu.Unlock()
+		_, err := rt.ReloadConfig(ctx, id)
+		require.NoError(t, err)
+
+		require.Eventually(t, func() bool {
+			res, err := queryModel()
+			if exempt {
+				return err == nil && res == "topsecret"
+			}
+			return err != nil && strings.Contains(err.Error(), "Permission Error")
+		}, 30*time.Second, 100*time.Millisecond, "exempt: %t", exempt)
+	}
+}
+
+// TestReloadConfigClearsEnvFiles checks that the env files of an editable deployment don't keep variables that were deleted from the project.
+// PushEnv pushes a variable that is only in the base file as a variable of the instance's environment, so a stale value would come back as an override.
+func TestReloadConfigClearsEnvFiles(t *testing.T) {
+	rt, id, admin := newReloadingInstance(t)
+	ctx := t.Context()
+	repo, release, err := rt.Repo(ctx, id)
+	require.NoError(t, err)
+	defer release()
+
+	reload := func(variables map[string]map[string]string) {
+		admin.mu.Lock()
+		admin.config = drivers.Config{Editable: true, Variables: variables}
+		admin.mu.Unlock()
+		_, err := rt.ReloadConfig(ctx, id)
+		require.NoError(t, err)
+	}
+	requireEnvFile := func(path string, want map[string]string) {
+		t.Helper()
+		contents, err := repo.Get(ctx, path)
+		require.NoError(t, err)
+		got, err := godotenv.Unmarshal(contents)
+		require.NoError(t, err)
+		require.Equal(t, want, got)
+	}
+
+	reload(map[string]map[string]string{"": {"SHARED": "s"}, "test": {"KEY": "k"}})
+	requireEnvFile(".env", map[string]string{"SHARED": "s"})
+	requireEnvFile(".test.env", map[string]string{"KEY": "k"})
+
+	// The last shared variable is deleted, so the config no longer has shared variables.
+	reload(map[string]map[string]string{"test": {"KEY": "k"}})
+	requireEnvFile(".env", map[string]string{})
+	requireEnvFile(".test.env", map[string]string{"KEY": "k"})
+
+	// The last variable is deleted, which leaves the variables the instance was created with.
+	reload(nil)
+	requireEnvFile(".test.env", map[string]string{})
+}
+
+// TestReloadConfigRestoredInstance checks that a restored instance without variables waits for them from the admin service
+// before its controller starts and its connections open.
+func TestReloadConfigRestoredInstance(t *testing.T) {
+	t.Run("waits for variables", func(t *testing.T) {
+		rt, id, entered, release := restartWithoutVariables(t, nil)
+		ctx := t.Context()
+		waitClosed(t, entered, "the first config load didn't call the admin service")
+
+		loaded, err := rt.InstanceLoaded(id)
+		require.NoError(t, err)
+		require.False(t, loaded)
+		requireBlocked(t, acquireRepo(rt, id))
+
+		olap := make(chan error, 1)
+		go func() {
+			_, release, err := rt.OLAP(ctx, id, "")
+			if err == nil {
+				release()
+			}
+			olap <- err
+		}()
+		close(release)
+		requireStartedWithVariables(t, rt, id)
+		require.NoError(t, waitResult(t, olap))
+	})
+
+	t.Run("project connector named like the admin connector", func(t *testing.T) {
+		// Resolving the project's connector fails until its variable is loaded, so the first load must not resolve it.
+		rt, id, entered, release := restartWithoutVariables(t, map[string]string{
+			"connectors/noop_admin.yaml": "type: connector\ndriver: noop_admin\nfoo: \"{{ .env.foo }}\"\n",
+		})
+		waitClosed(t, entered, "the first config load didn't call the admin service")
+		close(release)
+		requireStartedWithVariables(t, rt, id)
+	})
+
+	t.Run("deleted while waiting", func(t *testing.T) {
+		rt, id, entered, release := restartWithoutVariables(t, nil)
+		defer close(release)
+		waitClosed(t, entered, "the first config load didn't call the admin service")
+
+		acquired := acquireRepo(rt, id)
+		requireBlocked(t, acquired)
+		require.NoError(t, rt.DeleteInstance(t.Context(), id))
+		require.ErrorIs(t, waitResult(t, acquired), drivers.ErrNotFound)
+	})
+}
+
+// restartWithoutVariables creates an instance with testruntime.NewRestoredInstance.
+// The admin service's first GetConfig on the restarted runtime closes entered and waits until release is closed.
+func restartWithoutVariables(t *testing.T, files map[string]string) (rt *runtime.Runtime, id string, entered, release chan struct{}) {
+	admin := &holdingConfigAdmin{}
+	rt, id = testruntime.NewRestoredInstance(t, testruntime.InstanceOptions{AdminService: admin, Files: files}, func() {
+		admin.mu.Lock()
+		admin.config = drivers.Config{Variables: map[string]map[string]string{"": {"foo": "bar"}}}
+		admin.mu.Unlock()
+		entered, release = admin.hold()
+	})
+	return rt, id, entered, release
+}
+
+// acquireRepo acquires the instance's repo in the background.
+// Its file connector opens instantly, so a pending result shows that the acquisition waits.
+func acquireRepo(rt *runtime.Runtime, id string) chan error {
+	res := make(chan error, 1)
+	go func() {
+		_, release, err := rt.Repo(context.Background(), id)
+		if err == nil {
+			release()
+		}
+		res <- err
+	}()
+	return res
+}
+
+func requireBlocked(t *testing.T, res chan error) {
+	select {
+	case err := <-res:
+		t.Fatalf("returned while the instance waits for its variables: %v", err)
+	case <-time.After(200 * time.Millisecond):
+	}
+}
+
+func waitResult(t *testing.T, res chan error) error {
+	select {
+	case err := <-res:
+		return err
+	case <-time.After(30 * time.Second):
+		t.Fatal("didn't return")
+		return nil
+	}
+}
+
+// requireStartedWithVariables checks that the instance's controller starts and that the instance has the admin service's variables.
+func requireStartedWithVariables(t *testing.T, rt *runtime.Runtime, id string) {
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	_, err := rt.Controller(ctx, id)
+	require.NoError(t, err)
+	inst, err := rt.Instance(ctx, id)
+	require.NoError(t, err)
+	require.Equal(t, map[string]string{"foo": "bar"}, inst.Variables)
+}
+
+func waitClosed(t *testing.T, ch chan struct{}, msg string) {
+	select {
+	case <-ch:
+	case <-time.After(10 * time.Second):
+		t.Fatal(msg)
+	}
+}
+
 // newReloadingInstance creates an instance on a runtime that reloads instance configs from the admin service, like on Rill Cloud.
 func newReloadingInstance(t *testing.T) (*runtime.Runtime, string, *holdingConfigAdmin) {
 	admin := &holdingConfigAdmin{}
@@ -124,6 +344,7 @@ type holdingConfigAdmin struct {
 
 	mu               sync.Mutex
 	entered, release chan struct{}
+	config           drivers.Config // Returned by GetConfig
 }
 
 // hold makes the next GetConfig call close entered and wait until release is closed.
@@ -138,6 +359,7 @@ func (a *holdingConfigAdmin) GetConfig(ctx context.Context) (*drivers.Config, er
 	a.mu.Lock()
 	entered, release := a.entered, a.release
 	a.entered, a.release = nil, nil
+	cfg := a.config
 	a.mu.Unlock()
 
 	if entered != nil {
@@ -148,5 +370,5 @@ func (a *holdingConfigAdmin) GetConfig(ctx context.Context) (*drivers.Config, er
 			return nil, ctx.Err()
 		}
 	}
-	return &drivers.Config{}, nil
+	return &cfg, nil
 }

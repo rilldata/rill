@@ -49,6 +49,10 @@ measures:
     description: "Total revenue generated"
 ```
 
+:::note Large metrics views
+A metrics view file can be up to 512 KB. The developer chat reads and rewrites whole files, so it can't open or edit a file larger than about 200 KB. Edit larger files directly in the code editor.
+:::
+
 :::tip Set project-wide time defaults
 Configure default time modifiers like first day of week and smallest time grain for all metrics views.
 [Learn more about metrics view defaults →](/developers/build/project-configuration#metrics-views-time-modifiers)

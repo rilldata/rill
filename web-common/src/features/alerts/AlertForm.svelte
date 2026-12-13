@@ -39,7 +39,11 @@
     generateAlertName,
     isSomeFieldTainted,
   } from "@rilldata/web-common/features/alerts/utils.ts";
-  import { ResourceKind } from "@rilldata/web-common/features/entity-management/resource-selectors.ts";
+  import {
+    ResourceKind,
+    useFilteredResources,
+  } from "@rilldata/web-common/features/entity-management/resource-selectors.ts";
+  import { templateToSave } from "@rilldata/web-common/features/notification-templates/template-options";
   import { useExploreValidSpec } from "@rilldata/web-common/features/explores/selectors.ts";
   import { convertFormValuesToCronExpression } from "@rilldata/web-common/features/scheduled-reports/time-utils.ts";
   import {
@@ -81,6 +85,10 @@
       !!props.alertSpec.annotations?.admin_embed_owner_id);
 
   const runtimeClient = useRuntimeClient();
+  const templatesQuery = useFilteredResources(
+    runtimeClient,
+    ResourceKind.NotificationTemplate,
+  );
 
   $: ({ alert: alertName } = $page.params);
   $: ({ instanceId } = runtimeClient);
@@ -218,6 +226,13 @@
             isEmbedded && showEmbedOwnerEmail
               ? values.embedOwnerEmail.trim()
               : undefined,
+          notificationTemplate:
+            templateToSave(
+              $templatesQuery.data ?? [],
+              "alert",
+              values.notificationTemplate,
+            ) || undefined,
+          notificationMessage: values.notificationMessage || undefined,
           // Attachments are only sent with emails, and the export options only apply to attachments.
           // An AI alert has no rows to attach.
           ...(values.enableEmailNotification &&

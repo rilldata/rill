@@ -127,6 +127,11 @@ const RepoListLimit = 10000
 // ErrRepoListLimitExceeded should be returned when RepoListLimit is exceeded.
 var ErrRepoListLimitExceeded = fmt.Errorf("glob exceeded limit of %d matched files", RepoListLimit)
 
+// VirtualFilesDir is the directory under which a repo presents the virtual files that the admin service stores for a project,
+// such as alerts and reports created from the UI, the API or the AI.
+// They're kept apart so they don't conflict with the project's own files.
+const VirtualFilesDir = "__virtual__"
+
 // IsIgnored returns true if the path (and any files in nested directories) should be ignored.
 // It checks ignoredPaths, .git at any depth, and additionalIgnoredPaths, after cleaning the path.
 func IsIgnored(p string, additionalIgnoredPaths []string) bool {

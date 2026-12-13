@@ -1,4 +1,7 @@
-import { sanitizeValueForVega } from "@rilldata/web-common/components/vega/util";
+import {
+  escapeVegaString,
+  sanitizeValueForVega,
+} from "@rilldata/web-common/components/vega/util";
 import { ComparisonDeltaPreviousSuffix } from "@rilldata/web-common/features/dashboards/filters/measure-filters/measure-filter-entry";
 import type {
   Field,
@@ -100,12 +103,6 @@ export function createComparisonOpacityEncoding(
     ],
     value: 1,
   };
-}
-
-// Escape `\` and `'` for safe embedding inside a Vega expression
-// single-quoted string literal.
-function escapeVegaString(value: string): string {
-  return value.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
 }
 
 /**

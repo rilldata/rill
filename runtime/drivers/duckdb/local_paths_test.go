@@ -1,4 +1,4 @@
-package duckdb_test
+package duckdb
 
 import (
 	"context"
@@ -9,16 +9,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rilldata/rill/runtime"
 	"github.com/rilldata/rill/runtime/drivers"
 	"github.com/rilldata/rill/runtime/pkg/activity"
 	"github.com/rilldata/rill/runtime/storage"
-	"github.com/rilldata/rill/runtime/testruntime"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 
 	_ "github.com/rilldata/rill/runtime/drivers/file"
-	_ "github.com/rilldata/rill/runtime/resolvers"
 )
 
 // TestLocalFileModelsCantReadGitMetadata checks that, without host access, models can't read the checkout's Git config through local file paths.
@@ -26,7 +23,10 @@ import (
 // and the local_file connector, whose matches DuckDB reads as a list of files.
 // It also checks SQL paths that url.Parse rejects or reads as URLs, aimed at the Git config and at a file outside the repo.
 func TestLocalFileModelsCantReadGitMetadata(t *testing.T) {
-	root := t.TempDir()
+	h := newHostedTestHandle(t, nil)
+	duckDB, root := h.handle, h.repoRoot
+	// The patterns below expect data/a.csv to be the only file in its directory.
+	require.NoError(t, os.Remove(filepath.Join(root, "data", "in.csv")))
 	write := func(p, content string) {
 		require.NoError(t, os.MkdirAll(filepath.Dir(filepath.Join(root, p)), 0o755))
 		require.NoError(t, os.WriteFile(filepath.Join(root, p), []byte(content), 0o644))
@@ -37,10 +37,7 @@ func TestLocalFileModelsCantReadGitMetadata(t *testing.T) {
 	write("data/a.csv", "token\nok\n")
 	write("pct/50%.csv", "token\nok\n")
 
-	duckDB, err := drivers.Open(t.Context(), "duckdb", "", "default", map[string]any{"data_dir": t.TempDir()}, storage.MustNew(t.TempDir(), nil), activity.NewNoopClient(), zap.NewNop())
-	require.NoError(t, err)
-	defer duckDB.Close()
-	fileConn, err := drivers.Open(t.Context(), "file", "", "default", map[string]any{"dsn": root}, storage.MustNew(t.TempDir(), nil), activity.NewNoopClient(), zap.NewNop())
+	fileConn, err := drivers.Open(t.Context(), "file", "", "instance", map[string]any{"dsn": root}, storage.MustNew(t.TempDir(), nil), activity.NewNoopClient(), zap.NewNop())
 	require.NoError(t, err)
 	defer fileConn.Close()
 
@@ -55,7 +52,7 @@ func TestLocalFileModelsCantReadGitMetadata(t *testing.T) {
 			PreliminaryInputProperties:  inputProps,
 			PreliminaryOutputProperties: map[string]any{"table": "sink"},
 		}
-		me, err := duckDB.AsModelExecutor("default", opts)
+		me, err := duckDB.AsModelExecutor("instance", opts)
 		if err != nil {
 			return "", err
 		}
@@ -79,7 +76,7 @@ func TestLocalFileModelsCantReadGitMetadata(t *testing.T) {
 	readSQL := func(pattern string) (string, error) {
 		return run(duckDB, "duckdb", map[string]any{"sql": fmt.Sprintf("SELECT * FROM read_csv('%s')", pattern)})
 	}
-	readFile := func(pattern string) (string, error) {
+	readLocalFile := func(pattern string) (string, error) {
 		return run(fileConn, "local_file", map[string]any{"path": pattern, "format": "csv"})
 	}
 
@@ -92,7 +89,7 @@ func TestLocalFileModelsCantReadGitMetadata(t *testing.T) {
 		"?.]git/config", "[[].]git/config", `\[.]git/config`, "*.]git/config",
 	}
 	for _, p := range patterns {
-		for name, read := range map[string]func(string) (string, error){"sql": readSQL, "local_file": readFile} {
+		for name, read := range map[string]func(string) (string, error){"sql": readSQL, "local_file": readLocalFile} {
 			content, err := read(p)
 			if err != nil {
 				continue // Rejected, or no files match
@@ -122,104 +119,50 @@ func TestLocalFileModelsCantReadGitMetadata(t *testing.T) {
 	content, err := readSQL("pct/50%.csv")
 	require.NoError(t, err)
 	require.Equal(t, "ok", content)
-	content, err = readFile("data/*.csv")
+	content, err = readLocalFile("data/*.csv")
 	require.NoError(t, err)
 	require.Equal(t, "ok", content)
 
 	// A pattern that matches nothing still gets DuckDB's error.
-	_, err = readSQL("missing/*.csv")
+	_, err = readSQL("data/*.tsv")
 	require.ErrorContains(t, err, "No files found that match the pattern")
 }
 
 // TestLocalGlobViewsFollowRepoChanges checks that, without host access, a view over a glob pattern reads the files that match when it's queried,
 // not the files that matched when the model ran.
 func TestLocalGlobViewsFollowRepoChanges(t *testing.T) {
-	model := `
-type: model
-materialize: false
-sql: SELECT * FROM read_csv('data/*.csv')
-`
-	t.Run("added file", func(t *testing.T) {
-		rt, id := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{
-			Files:             map[string]string{"data/a.csv": "token\na\n", "models/m.yaml": model},
-			DisableHostAccess: true,
-		})
-		testruntime.ReconcileParserAndWait(t, rt, id)
-		testruntime.RequireReconcileState(t, rt, id, 2, 0, 0)
-		testruntime.RequireOLAPTableCount(t, rt, id, "m", 1)
+	h := newHostedTestHandle(t, nil)
+	view, err := h.executeWithOutput(t.Context(), "SELECT * FROM read_csv('data/*.csv')", nil, map[string]any{"materialize": false})
+	require.NoError(t, err)
+	count := fmt.Sprintf("SELECT count(*) FROM %s", safeSQLName(view.Table))
+	require.Equal(t, "1", h.queryString(t, count))
 
-		testruntime.PutFiles(t, rt, id, map[string]string{"data/b.csv": "token\nb\n"})
-		testruntime.ReconcileParserAndWait(t, rt, id)
-		testruntime.RequireOLAPTableCount(t, rt, id, "m", 2)
-	})
+	added := filepath.Join(h.repoRoot, "data", "added.csv")
+	require.NoError(t, os.WriteFile(added, []byte("x\n2\n"), 0o644))
+	require.Equal(t, "2", h.queryString(t, count))
 
-	t.Run("removed file", func(t *testing.T) {
-		rt, id := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{
-			Files:             map[string]string{"data/a.csv": "token\na\n", "data/b.csv": "token\nb\n", "models/m.yaml": model},
-			DisableHostAccess: true,
-		})
-		testruntime.ReconcileParserAndWait(t, rt, id)
-		testruntime.RequireReconcileState(t, rt, id, 2, 0, 0)
-		testruntime.RequireOLAPTableCount(t, rt, id, "m", 2)
-
-		testruntime.DeleteFiles(t, rt, id, "data/b.csv")
-		testruntime.ReconcileParserAndWait(t, rt, id)
-		testruntime.RequireOLAPTableCount(t, rt, id, "m", 1)
-	})
+	require.NoError(t, os.Remove(added))
+	require.Equal(t, "1", h.queryString(t, count))
 }
 
 // TestLocalGlobAfterPreExec checks that, without host access, a model can read files matching a glob pattern that its pre_exec creates.
 func TestLocalGlobAfterPreExec(t *testing.T) {
-	root := t.TempDir()
-	require.NoError(t, os.MkdirAll(filepath.Join(root, "generated"), 0o755))
+	h := newHostedTestHandle(t, nil)
+	require.NoError(t, os.MkdirAll(filepath.Join(h.repoRoot, "generated"), 0o755))
 
-	duckDB, err := drivers.Open(t.Context(), "duckdb", "", "default", map[string]any{"data_dir": t.TempDir()}, storage.MustNew(t.TempDir(), nil), activity.NewNoopClient(), zap.NewNop())
+	_, err := h.executeWithOutput(t.Context(), "SELECT * FROM read_csv('generated/*.csv')", map[string]any{
+		"pre_exec": fmt.Sprintf("COPY (SELECT 'generated' AS token) TO '%s' (HEADER)", filepath.Join(h.repoRoot, "generated", "a.csv")),
+	}, map[string]any{"table": "sink", "materialize": true})
 	require.NoError(t, err)
-	defer duckDB.Close()
-
-	opts := &drivers.ModelExecutorOptions{
-		InputHandle:     duckDB,
-		InputConnector:  "duckdb",
-		OutputHandle:    duckDB,
-		OutputConnector: "duckdb",
-		Env:             &drivers.ModelEnv{RepoRoot: root},
-		PreliminaryInputProperties: map[string]any{
-			"pre_exec": fmt.Sprintf("COPY (SELECT 'generated' AS token) TO '%s' (HEADER)", filepath.Join(root, "generated", "a.csv")),
-			"sql":      "SELECT * FROM read_csv('generated/*.csv')",
-		},
-		PreliminaryOutputProperties: map[string]any{"table": "sink", "materialize": true},
-	}
-	me, err := duckDB.AsModelExecutor("default", opts)
-	require.NoError(t, err)
-	_, err = me.Execute(t.Context(), &drivers.ModelExecuteOptions{
-		ModelExecutorOptions: opts,
-		InputProperties:      opts.PreliminaryInputProperties,
-		OutputProperties:     opts.PreliminaryOutputProperties,
-	})
-	require.NoError(t, err)
-
-	olap, _ := duckDB.AsOLAP("")
-	res, err := olap.Query(t.Context(), &drivers.Statement{Query: "SELECT token FROM sink"})
-	require.NoError(t, err)
-	defer res.Close()
-	var token string
-	require.True(t, res.Next())
-	require.NoError(t, res.Scan(&token))
-	require.Equal(t, "generated", token)
+	require.Equal(t, "generated", h.queryString(t, "SELECT token FROM sink"))
 }
 
 // TestLocalGlobDoesntWaitForQuerySlots checks that, without host access, a glob model runs while queries hold every OLAP connection.
 // The pattern check shouldn't queue behind dashboard queries.
 func TestLocalGlobDoesntWaitForQuerySlots(t *testing.T) {
-	root := t.TempDir()
-	require.NoError(t, os.MkdirAll(filepath.Join(root, "data"), 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(root, "data", "a.csv"), []byte("token\nok\n"), 0o644))
-
 	// The default pool size leaves one connection for OLAP queries.
-	duckDB, err := drivers.Open(t.Context(), "duckdb", "", "default", map[string]any{"data_dir": t.TempDir()}, storage.MustNew(t.TempDir(), nil), activity.NewNoopClient(), zap.NewNop())
-	require.NoError(t, err)
-	defer duckDB.Close()
-	olap, _ := duckDB.AsOLAP("")
+	h := newHostedTestHandle(t, nil)
+	olap, _ := h.handle.AsOLAP("")
 
 	// Hold that connection until the model has run.
 	held := make(chan struct{})
@@ -236,23 +179,12 @@ func TestLocalGlobDoesntWaitForQuerySlots(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	opts := &drivers.ModelExecutorOptions{
-		InputHandle:                 duckDB,
-		InputConnector:              "duckdb",
-		OutputHandle:                duckDB,
-		OutputConnector:             "duckdb",
-		Env:                         &drivers.ModelEnv{RepoRoot: root},
-		PreliminaryInputProperties:  map[string]any{"sql": "SELECT * FROM read_csv('data/*.csv')"},
-		PreliminaryOutputProperties: map[string]any{"table": "sink", "materialize": true},
-	}
-	me, err := duckDB.AsModelExecutor("default", opts)
+	_, err := h.execute(ctx, "SELECT * FROM read_csv('data/*.csv')", nil)
 	require.NoError(t, err)
-	_, err = me.Execute(ctx, &drivers.ModelExecuteOptions{
-		ModelExecutorOptions: opts,
-		InputProperties:      opts.PreliminaryInputProperties,
-		OutputProperties:     opts.PreliminaryOutputProperties,
-	})
-	require.NoError(t, err)
+
+	// The first-element rule queries DuckDB, and doesn't wait either.
+	_, err = h.execute(ctx, "SELECT * FROM read_csv('*/in.csv')", nil)
+	require.ErrorContains(t, err, "can match the Git metadata directory")
 }
 
 // TestLocalGlobViewsStayInRepo checks that, without host access, a view over a glob pattern can't read files outside the repo
@@ -273,63 +205,47 @@ func TestLocalGlobViewsStayInRepo(t *testing.T) {
 		{pattern: "?[ga]*/config.lock"},
 		{pattern: "[.d]*/config.lock"},
 		{pattern: "[!x]*/config.lock"},
-		// Patterns that can't leave the repo or match ".git" still work.
+		// These can't match ".git", but DuckDB is only allowed the entries at the root of the checkout, not patterns over them (see checkoutLocations).
+		{pattern: "*.csv"},
+		{pattern: "[a-z]*/a.csv"},
+		// Patterns inside a directory of the repo still work.
 		{pattern: "data/*.csv", works: true},
 		{pattern: "data/**/*.csv", works: true},
-		{pattern: "*.csv", works: true},
-		{pattern: "[a-z]*/a.csv", works: true},
 	}
-	files := map[string]string{
+	h := newHostedTestHandle(t, nil)
+	// The patterns expect data/a.csv to be the only CSV file in its directory.
+	require.NoError(t, os.Remove(filepath.Join(h.repoRoot, "data", "in.csv")))
+	for name, content := range map[string]string{
 		"data/a.csv":       "token\nok\n",
 		"data/config.lock": "token\nok\n",
 		"probe.csv":        "token\nok\n",
+	} {
+		require.NoError(t, os.WriteFile(filepath.Join(h.repoRoot, name), []byte(content), 0o644))
 	}
-	for i, tc := range cases {
-		files[fmt.Sprintf("models/m%d.yaml", i)] = fmt.Sprintf("type: model\nmaterialize: false\nsql: SELECT * FROM read_csv('%s')\n", tc.pattern)
-	}
-	rt, id := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{Files: files, DisableHostAccess: true})
-	repo, release, err := rt.Repo(t.Context(), id)
-	require.NoError(t, err)
-	root, err := repo.Root(t.Context())
-	release()
-	require.NoError(t, err)
-	require.NoError(t, os.MkdirAll(filepath.Join(root, ".git"), 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(root, ".git", "config"), []byte("[core]\n"), 0o644))
 
-	testruntime.ReconcileParserAndWait(t, rt, id)
+	// The models that are refused fail, rather than reading nothing for another reason.
+	views := make([]string, len(cases))
+	for i, tc := range cases {
+		res, err := h.executeWithOutput(t.Context(), fmt.Sprintf("SELECT * FROM read_csv('%s')", tc.pattern), nil, map[string]any{"materialize": false})
+		if !tc.works {
+			require.Error(t, err, "pattern %q", tc.pattern)
+			continue
+		}
+		require.NoError(t, err, "pattern %q", tc.pattern)
+		views[i] = res.Table
+	}
 
 	// Files appear after the models ran: one outside the repo, and a Git lock file with a copy of the config.
-	require.NoError(t, os.MkdirAll(filepath.Join(filepath.Dir(root), "other"), 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(filepath.Dir(root), "other", "probe.csv"), []byte("token\nOUTSIDE\n"), 0o644))
-	require.NoError(t, os.WriteFile(filepath.Join(root, ".git", "config.lock"), []byte("token\nSECRET\n"), 0o644))
+	outside := filepath.Join(filepath.Dir(h.repoRoot), "other", "probe.csv")
+	require.NoError(t, os.MkdirAll(filepath.Dir(outside), 0o755))
+	require.NoError(t, os.WriteFile(outside, []byte("token\nOUTSIDE\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(h.repoRoot, ".git", "config.lock"), []byte("token\nSECRET\n"), 0o644))
 
-	olap, release, err := rt.OLAP(t.Context(), id, "")
-	require.NoError(t, err)
-	defer release()
 	for i, tc := range cases {
-		t.Run(tc.pattern, func(t *testing.T) {
-			name := fmt.Sprintf("m%d", i)
-			res, err := olap.Query(t.Context(), &drivers.Statement{Query: "SELECT string_agg(token, '|') FROM " + name})
-			if !tc.works {
-				if err == nil {
-					defer res.Close()
-					var content string
-					require.True(t, res.Next())
-					require.NoError(t, res.Scan(&content))
-					require.NotContains(t, content, "OUTSIDE")
-					require.NotContains(t, content, "SECRET")
-				}
-				// The model fails, rather than reading nothing for another reason.
-				r := testruntime.GetResource(t, rt, id, runtime.ResourceKindModel, name)
-				require.NotEmpty(t, r.Meta.ReconcileError)
-				return
-			}
-			require.NoError(t, err)
-			defer res.Close()
-			var content string
-			require.True(t, res.Next())
-			require.NoError(t, res.Scan(&content))
-			require.Equal(t, "ok", content)
-		})
+		if !tc.works {
+			continue
+		}
+		content := h.queryString(t, fmt.Sprintf("SELECT string_agg(token, '|') FROM %s", safeSQLName(views[i])))
+		require.Equal(t, "ok", content, "pattern %q", tc.pattern)
 	}
 }

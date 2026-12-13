@@ -1130,7 +1130,7 @@ func (c *connection) UpdateUsergroupDescription(ctx context.Context, description
 	return res, nil
 }
 
-func (c *connection) DeleteUsergroup(ctx context.Context, groupID string) error {
+func (c *connection) DeleteUsergroup(ctx context.Context, groupID string, checkedAdminRoles *database.UsergroupAdminRoles) error {
 	// Pending org invites reference usergroups by ID without a foreign key, so scrub the group from them first.
 	// The scrub and the delete must land together, otherwise a failed delete would silently drop the invitees' group assignment.
 	ctx, tx, err := c.NewTx(ctx, true)
@@ -1138,6 +1138,13 @@ func (c *connection) DeleteUsergroup(ctx context.Context, groupID string) error 
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+
+	if checkedAdminRoles != nil {
+		err = c.checkUsergroupAdminRolesUnchanged(ctx, groupID, checkedAdminRoles)
+		if err != nil {
+			return err
+		}
+	}
 
 	_, err = c.getDB(ctx).ExecContext(ctx, "UPDATE org_invites SET usergroup_ids = array_remove(usergroup_ids, $1::text) WHERE $1::text = ANY(usergroup_ids)", groupID)
 	if err != nil {
@@ -1151,6 +1158,48 @@ func (c *connection) DeleteUsergroup(ctx context.Context, groupID string) error 
 	}
 
 	return tx.Commit()
+}
+
+// checkUsergroupAdminRolesUnchanged locks the usergroup and its role assignments until the current transaction ends,
+// and returns ErrNotFound if the group's admin roles are no longer the given ones.
+// Locking the group's row makes new role assignments for it wait, since their foreign key checks lock it too,
+// and locking the assignments makes changes to their roles wait, so the roles can't change until the group is deleted.
+func (c *connection) checkUsergroupAdminRolesUnchanged(ctx context.Context, groupID string, checked *database.UsergroupAdminRoles) error {
+	var n int
+	err := c.getDB(ctx).QueryRowxContext(ctx, "SELECT 1 FROM usergroups WHERE id=$1 FOR UPDATE", groupID).Scan(&n)
+	if err != nil {
+		return parseErr("usergroup", err)
+	}
+	_, err = c.getDB(ctx).ExecContext(ctx, "SELECT 1 FROM usergroups_orgs_roles WHERE usergroup_id=$1 FOR UPDATE", groupID)
+	if err != nil {
+		return parseErr("org group member", err)
+	}
+	_, err = c.getDB(ctx).ExecContext(ctx, "SELECT 1 FROM usergroups_projects_roles WHERE usergroup_id=$1 FOR UPDATE", groupID)
+	if err != nil {
+		return parseErr("project group member", err)
+	}
+
+	var orgAdmin bool
+	err = c.getDB(ctx).QueryRowxContext(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM usergroups_orgs_roles uor JOIN org_roles r ON r.id = uor.org_role_id
+			WHERE uor.usergroup_id=$1 AND r.admin=true
+		)
+	`, groupID).Scan(&orgAdmin)
+	if err != nil {
+		return parseErr("org group member role", err)
+	}
+	projectIDs, err := c.FindProjectIDsForAdminUsergroup(ctx, groupID)
+	if err != nil {
+		return err
+	}
+
+	slices.Sort(projectIDs)
+	checkedProjectIDs := slices.Sorted(slices.Values(checked.ProjectIDs))
+	if orgAdmin != checked.OrgAdmin || !slices.Equal(projectIDs, checkedProjectIDs) {
+		return parseErr("usergroup admin roles", sql.ErrNoRows)
+	}
+	return nil
 }
 
 func (c *connection) FindUsergroupsForUser(ctx context.Context, userID, orgID string) ([]*database.Usergroup, error) {
@@ -1639,6 +1688,15 @@ func (c *connection) FindDeploymentAuthToken(ctx context.Context, id string) (*d
 	return res, nil
 }
 
+func (c *connection) CountDeploymentAuthTokensForDeployment(ctx context.Context, deploymentID string) (int, error) {
+	var count int
+	err := c.getDB(ctx).QueryRowxContext(ctx, "SELECT COUNT(*) FROM deployment_auth_tokens WHERE deployment_id=$1", deploymentID).Scan(&count)
+	if err != nil {
+		return 0, parseErr("deployment auth token", err)
+	}
+	return count, nil
+}
+
 func (c *connection) InsertDeploymentAuthToken(ctx context.Context, opts *database.InsertDeploymentAuthTokenOptions) (*database.DeploymentAuthToken, error) {
 	if err := database.Validate(opts); err != nil {
 		return nil, err
@@ -1662,6 +1720,12 @@ func (c *connection) UpdateDeploymentAuthTokenUsedOn(ctx context.Context, ids []
 		return parseErr("deployment auth token", err)
 	}
 	return nil
+}
+
+// DeleteDeploymentAuthTokensForDeployment deletes all of a deployment's auth tokens except the one with exceptID (which may be empty).
+func (c *connection) DeleteDeploymentAuthTokensForDeployment(ctx context.Context, deploymentID, exceptID string) error {
+	_, err := c.getDB(ctx).ExecContext(ctx, "DELETE FROM deployment_auth_tokens WHERE deployment_id=$1 AND id::text<>$2", deploymentID, exceptID)
+	return parseErr("deployment auth token", err)
 }
 
 func (c *connection) DeleteExpiredDeploymentAuthTokens(ctx context.Context, retention time.Duration) error {
@@ -2065,6 +2129,15 @@ func (c *connection) FindOrganizationRole(ctx context.Context, name string) (*da
 	return role, nil
 }
 
+func (c *connection) FindOrganizationRoleByID(ctx context.Context, id string) (*database.OrganizationRole, error) {
+	role := &database.OrganizationRole{}
+	err := c.getDB(ctx).QueryRowxContext(ctx, "SELECT * FROM org_roles WHERE id=$1", id).StructScan(role)
+	if err != nil {
+		return nil, parseErr("org role", err)
+	}
+	return role, nil
+}
+
 func (c *connection) FindProjectRoles(ctx context.Context) ([]*database.ProjectRole, error) {
 	var res []*database.ProjectRole
 	err := c.getDB(ctx).SelectContext(ctx, &res, "SELECT * FROM project_roles")
@@ -2279,10 +2352,28 @@ func (c *connection) FindOrganizationMemberUser(ctx context.Context, orgID, user
 	return user, nil
 }
 
+func (c *connection) FindOrganizationMemberUserRole(ctx context.Context, orgID, userID string) (*database.OrganizationRole, error) {
+	role := &database.OrganizationRole{}
+	err := c.getDB(ctx).QueryRowxContext(ctx, `
+		SELECT r.* FROM users_orgs_roles uor
+		JOIN org_roles r ON r.id = uor.org_role_id
+		WHERE uor.org_id=$1 AND uor.user_id=$2
+	`, orgID, userID).StructScan(role)
+	if err != nil {
+		return nil, parseErr("org member role", err)
+	}
+	return role, nil
+}
+
 func (c *connection) FindOrganizationMemberUserAdminStatus(ctx context.Context, orgID, userID string) (isAdmin, isLastAdmin bool, err error) {
 	err = c.getDB(ctx).QueryRowxContext(ctx, `
 		SELECT
-			r.admin,
+			r.admin OR EXISTS (
+				SELECT 1 FROM usergroups_users uug
+				JOIN usergroups_orgs_roles ugor ON ugor.usergroup_id = uug.usergroup_id
+				JOIN org_roles ugr ON ugr.id = ugor.org_role_id
+				WHERE uug.user_id=$2 AND ugor.org_id=$1 AND ugr.admin=true
+			),
 			NOT EXISTS (SELECT 1 FROM users_orgs_roles uor JOIN org_roles r ON r.id = uor.org_role_id WHERE uor.org_id=$1 AND r.admin=true AND uor.user_id != $2 LIMIT 1)
 		FROM users_orgs_roles uor
 		JOIN org_roles r ON r.id = uor.org_role_id
@@ -2292,6 +2383,26 @@ func (c *connection) FindOrganizationMemberUserAdminStatus(ctx context.Context, 
 		return false, false, parseErr("org member admin status", err)
 	}
 	return isAdmin, isLastAdmin, nil
+}
+
+func (c *connection) FindProjectIDsForAdminOrganizationMemberUser(ctx context.Context, orgID, userID string) ([]string, error) {
+	var res []string
+	err := c.getDB(ctx).SelectContext(ctx, &res, `
+		SELECT upr.project_id FROM users_projects_roles upr
+		JOIN projects p ON p.id = upr.project_id
+		JOIN project_roles r ON r.id = upr.project_role_id
+		WHERE p.org_id=$1 AND upr.user_id=$2 AND r.admin=true
+		UNION
+		SELECT ugpr.project_id FROM usergroups_users uug
+		JOIN usergroups ug ON ug.id = uug.usergroup_id
+		JOIN usergroups_projects_roles ugpr ON ugpr.usergroup_id = ug.id
+		JOIN project_roles r ON r.id = ugpr.project_role_id
+		WHERE ug.org_id=$1 AND uug.user_id=$2 AND r.admin=true
+	`, orgID, userID)
+	if err != nil {
+		return nil, parseErr("org member project roles", err)
+	}
+	return res, nil
 }
 
 func (c *connection) InsertOrganizationMemberUser(ctx context.Context, orgID, userID, roleID string, attributes map[string]interface{}, ifNotExists bool) (bool, error) {
@@ -2333,13 +2444,13 @@ func (c *connection) InsertOrganizationMemberUser(ctx context.Context, orgID, us
 	return rows != 0, nil
 }
 
-func (c *connection) DeleteOrganizationMemberUser(ctx context.Context, orgID, userID string) error {
-	res, err := c.getDB(ctx).ExecContext(ctx, "DELETE FROM users_orgs_roles WHERE user_id = $1 AND org_id = $2", userID, orgID)
+func (c *connection) DeleteOrganizationMemberUser(ctx context.Context, orgID, userID, currentRoleID string) error {
+	res, err := c.getDB(ctx).ExecContext(ctx, "DELETE FROM users_orgs_roles WHERE user_id = $1 AND org_id = $2 AND ($3 = '' OR org_role_id::TEXT = $3)", userID, orgID, currentRoleID)
 	return checkDeleteRow("org member", res, err)
 }
 
-func (c *connection) UpdateOrganizationMemberUserRole(ctx context.Context, orgID, userID, roleID string) error {
-	res, err := c.getDB(ctx).ExecContext(ctx, `UPDATE users_orgs_roles SET org_role_id = $1 WHERE user_id = $2 AND org_id = $3`, roleID, userID, orgID)
+func (c *connection) UpdateOrganizationMemberUserRole(ctx context.Context, orgID, userID, currentRoleID, roleID string) error {
+	res, err := c.getDB(ctx).ExecContext(ctx, `UPDATE users_orgs_roles SET org_role_id = $1 WHERE user_id = $2 AND org_id = $3 AND org_role_id = $4`, roleID, userID, orgID, currentRoleID)
 	return checkUpdateRow("org member", res, err)
 }
 
@@ -2633,15 +2744,15 @@ func (c *connection) InsertOrganizationMemberUsergroup(ctx context.Context, grou
 	return nil
 }
 
-func (c *connection) UpdateOrganizationMemberUsergroup(ctx context.Context, groupID, orgID, roleID string) error {
+func (c *connection) UpdateOrganizationMemberUsergroup(ctx context.Context, groupID, orgID, currentRoleID, roleID string) error {
 	res, err := c.getDB(ctx).ExecContext(ctx, `
-		UPDATE usergroups_orgs_roles SET org_role_id = $3 WHERE usergroup_id = $1 AND org_id = $2
-	`, groupID, orgID, roleID)
+		UPDATE usergroups_orgs_roles SET org_role_id = $3 WHERE usergroup_id = $1 AND org_id = $2 AND org_role_id = $4
+	`, groupID, orgID, roleID, currentRoleID)
 	return checkUpdateRow("org group member", res, err)
 }
 
-func (c *connection) DeleteOrganizationMemberUsergroup(ctx context.Context, groupID, orgID string) error {
-	res, err := c.getDB(ctx).ExecContext(ctx, "DELETE FROM usergroups_orgs_roles WHERE usergroup_id = $1 AND org_id = $2", groupID, orgID)
+func (c *connection) DeleteOrganizationMemberUsergroup(ctx context.Context, groupID, orgID, currentRoleID string) error {
+	res, err := c.getDB(ctx).ExecContext(ctx, "DELETE FROM usergroups_orgs_roles WHERE usergroup_id = $1 AND org_id = $2 AND ($3 = '' OR org_role_id::TEXT = $3)", groupID, orgID, currentRoleID)
 	return checkDeleteRow("org group member", res, err)
 }
 
@@ -2723,6 +2834,19 @@ func (c *connection) FindProjectMemberUsergroupRole(ctx context.Context, groupID
 	return role, nil
 }
 
+func (c *connection) FindProjectIDsForAdminUsergroup(ctx context.Context, groupID string) ([]string, error) {
+	var res []string
+	err := c.getDB(ctx).SelectContext(ctx, &res, `
+		SELECT upr.project_id FROM usergroups_projects_roles upr
+		JOIN project_roles r ON r.id = upr.project_role_id
+		WHERE upr.usergroup_id=$1 AND r.admin=true
+	`, groupID)
+	if err != nil {
+		return nil, parseErr("project group member roles", err)
+	}
+	return res, nil
+}
+
 func (c *connection) InsertProjectMemberUsergroup(ctx context.Context, groupID, projectID, roleID string, restrictResources bool, resources []database.ResourceName) error {
 	resJSON, err := marshalResourceNames(resources)
 	if err != nil {
@@ -2738,25 +2862,25 @@ func (c *connection) InsertProjectMemberUsergroup(ctx context.Context, groupID, 
 	return nil
 }
 
-func (c *connection) UpdateProjectMemberUsergroup(ctx context.Context, groupID, projectID, roleID string, restrictResources bool, resources []database.ResourceName) error {
+func (c *connection) UpdateProjectMemberUsergroup(ctx context.Context, groupID, projectID, currentRoleID, roleID string, restrictResources bool, resources []database.ResourceName) error {
 	resJSON, err := marshalResourceNames(resources)
 	if err != nil {
 		return err
 	}
 
 	res, err := c.getDB(ctx).ExecContext(ctx, `
-		UPDATE usergroups_projects_roles SET project_role_id = $3, restrict_resources = $4, resources = $5 WHERE usergroup_id = $1 AND project_id = $2
-	`, groupID, projectID, roleID, restrictResources, resJSON)
+		UPDATE usergroups_projects_roles SET project_role_id = $3, restrict_resources = $4, resources = $5 WHERE usergroup_id = $1 AND project_id = $2 AND project_role_id = $6
+	`, groupID, projectID, roleID, restrictResources, resJSON, currentRoleID)
 	return checkUpdateRow("project group member", res, err)
 }
 
-func (c *connection) DeleteProjectMemberUsergroup(ctx context.Context, groupID, projectID string) error {
-	res, err := c.getDB(ctx).ExecContext(ctx, "DELETE FROM usergroups_projects_roles WHERE usergroup_id = $1 AND project_id = $2", groupID, projectID)
+func (c *connection) DeleteProjectMemberUsergroup(ctx context.Context, groupID, projectID, currentRoleID string) error {
+	res, err := c.getDB(ctx).ExecContext(ctx, "DELETE FROM usergroups_projects_roles WHERE usergroup_id = $1 AND project_id = $2 AND ($3 = '' OR project_role_id::TEXT = $3)", groupID, projectID, currentRoleID)
 	return checkDeleteRow("project group member", res, err)
 }
 
-func (c *connection) DeleteProjectMemberUser(ctx context.Context, projectID, userID string) error {
-	res, err := c.getDB(ctx).ExecContext(ctx, "DELETE FROM users_projects_roles WHERE user_id = $1 AND project_id = $2", userID, projectID)
+func (c *connection) DeleteProjectMemberUser(ctx context.Context, projectID, userID, currentRoleID string) error {
+	res, err := c.getDB(ctx).ExecContext(ctx, "DELETE FROM users_projects_roles WHERE user_id = $1 AND project_id = $2 AND ($3 = '' OR project_role_id::TEXT = $3)", userID, projectID, currentRoleID)
 	return checkDeleteRow("project member", res, err)
 }
 
@@ -2768,13 +2892,13 @@ func (c *connection) DeleteAllProjectMemberUserForOrganization(ctx context.Conte
 	return nil
 }
 
-func (c *connection) UpdateProjectMemberUserRole(ctx context.Context, projectID, userID, roleID string, restrictResources bool, resources []database.ResourceName) error {
+func (c *connection) UpdateProjectMemberUserRole(ctx context.Context, projectID, userID, currentRoleID, roleID string, restrictResources bool, resources []database.ResourceName) error {
 	resJSON, err := marshalResourceNames(resources)
 	if err != nil {
 		return err
 	}
 
-	res, err := c.getDB(ctx).ExecContext(ctx, `UPDATE users_projects_roles SET project_role_id = $1, restrict_resources = $4, resources = $5 WHERE user_id = $2 AND project_id = $3`, roleID, userID, projectID, restrictResources, resJSON)
+	res, err := c.getDB(ctx).ExecContext(ctx, `UPDATE users_projects_roles SET project_role_id = $1, restrict_resources = $4, resources = $5 WHERE user_id = $2 AND project_id = $3 AND project_role_id = $6`, roleID, userID, projectID, restrictResources, resJSON, currentRoleID)
 	return checkUpdateRow("project member", res, err)
 }
 
@@ -2865,6 +2989,49 @@ func (c *connection) FindOrganizationInvite(ctx context.Context, orgID, userEmai
 	return dto.AsModel()
 }
 
+func (c *connection) FindOrganizationInviteAdminStatus(ctx context.Context, id string) (bool, error) {
+	var isAdmin bool
+	err := c.getDB(ctx).QueryRowxContext(ctx, `
+		SELECT
+			r.admin OR EXISTS (
+				SELECT 1 FROM usergroups_orgs_roles ugor
+				JOIN org_roles ugr ON ugr.id = ugor.org_role_id
+				WHERE ugor.org_id = oi.org_id AND ugor.usergroup_id::text = ANY(oi.usergroup_ids) AND ugr.admin=true
+			)
+		FROM org_invites oi
+		JOIN org_roles r ON r.id = oi.org_role_id
+		WHERE oi.id=$1
+	`, id).Scan(&isAdmin)
+	if err != nil {
+		return false, parseErr("org invite admin status", err)
+	}
+	return isAdmin, nil
+}
+
+func (c *connection) FindProjectIDsForAdminOrganizationInvite(ctx context.Context, id string) ([]string, error) {
+	var res []string
+	err := c.getDB(ctx).SelectContext(ctx, &res, `
+		SELECT pi.project_id FROM project_invites pi
+		JOIN project_roles r ON r.id = pi.project_role_id
+		WHERE pi.org_invite_id=$1 AND r.admin=true
+		UNION
+		SELECT ugpr.project_id FROM org_invites oi
+		JOIN org_roles ors ON ors.id = oi.org_role_id
+		JOIN usergroups ug ON ug.org_id = oi.org_id AND (
+			ug.id::TEXT = ANY(oi.usergroup_ids)
+			OR ug.name = $2
+			OR ug.name = CASE WHEN ors.guest THEN $4 ELSE $3 END
+		)
+		JOIN usergroups_projects_roles ugpr ON ugpr.usergroup_id = ug.id
+		JOIN project_roles r ON r.id = ugpr.project_role_id
+		WHERE oi.id=$1 AND r.admin=true
+	`, id, database.UsergroupNameAutogroupUsers, database.UsergroupNameAutogroupMembers, database.UsergroupNameAutogroupGuests)
+	if err != nil {
+		return nil, parseErr("org invite project roles", err)
+	}
+	return res, nil
+}
+
 func (c *connection) InsertOrganizationInvite(ctx context.Context, opts *database.InsertOrganizationInviteOptions) error {
 	if err := database.Validate(opts); err != nil {
 		return err
@@ -2898,8 +3065,11 @@ func (c *connection) UpdateOrganizationInviteUsergroups(ctx context.Context, id 
 	return checkUpdateRow("org invite", res, err)
 }
 
-func (c *connection) DeleteOrganizationInvite(ctx context.Context, id string) error {
-	res, err := c.getDB(ctx).ExecContext(ctx, "DELETE FROM org_invites WHERE id = $1", id)
+func (c *connection) DeleteOrganizationInvite(ctx context.Context, id, currentRoleID string, currentUsergroupIDs []string) error {
+	if currentUsergroupIDs == nil {
+		currentUsergroupIDs = []string{} // The column is never NULL
+	}
+	res, err := c.getDB(ctx).ExecContext(ctx, "DELETE FROM org_invites WHERE id = $1 AND ($2 = '' OR (org_role_id::TEXT = $2 AND usergroup_ids = $3::TEXT[]))", id, currentRoleID, currentUsergroupIDs)
 	return checkDeleteRow("org invite", res, err)
 }
 
@@ -2914,8 +3084,8 @@ func (c *connection) CountInvitesForOrganization(ctx context.Context, orgID stri
 	return count, nil
 }
 
-func (c *connection) UpdateOrganizationInviteRole(ctx context.Context, id, roleID string) error {
-	res, err := c.getDB(ctx).ExecContext(ctx, `UPDATE org_invites SET org_role_id = $1 WHERE id = $2`, roleID, id)
+func (c *connection) UpdateOrganizationInviteRole(ctx context.Context, id, currentRoleID, roleID string) error {
+	res, err := c.getDB(ctx).ExecContext(ctx, `UPDATE org_invites SET org_role_id = $1 WHERE id = $2 AND org_role_id = $3`, roleID, id, currentRoleID)
 	return checkUpdateRow("org invite", res, err)
 }
 
@@ -2988,18 +3158,18 @@ func (c *connection) InsertProjectInvite(ctx context.Context, opts *database.Ins
 	return nil
 }
 
-func (c *connection) DeleteProjectInvite(ctx context.Context, id string) error {
-	res, err := c.getDB(ctx).ExecContext(ctx, "DELETE FROM project_invites WHERE id = $1", id)
+func (c *connection) DeleteProjectInvite(ctx context.Context, id, currentRoleID string) error {
+	res, err := c.getDB(ctx).ExecContext(ctx, "DELETE FROM project_invites WHERE id = $1 AND ($2 = '' OR project_role_id::TEXT = $2)", id, currentRoleID)
 	return checkDeleteRow("project invite", res, err)
 }
 
-func (c *connection) UpdateProjectInviteRole(ctx context.Context, id, roleID string, restrictResources bool, resources []database.ResourceName) error {
+func (c *connection) UpdateProjectInviteRole(ctx context.Context, id, currentRoleID, roleID string, restrictResources bool, resources []database.ResourceName) error {
 	resJSON, err := marshalResourceNames(resources)
 	if err != nil {
 		return err
 	}
 
-	res, err := c.getDB(ctx).ExecContext(ctx, `UPDATE project_invites SET project_role_id = $1, restrict_resources = $3, resources = $4 WHERE id = $2`, roleID, id, restrictResources, resJSON)
+	res, err := c.getDB(ctx).ExecContext(ctx, `UPDATE project_invites SET project_role_id = $1, restrict_resources = $3, resources = $4 WHERE id = $2 AND project_role_id = $5`, roleID, id, restrictResources, resJSON, currentRoleID)
 	return checkUpdateRow("project invite", res, err)
 }
 
@@ -3685,8 +3855,10 @@ func (c *connection) InsertProvisionerResource(ctx context.Context, opts *databa
 	res := &provisionerResourceDTO{}
 	err = c.getDB(ctx).QueryRowxContext(ctx, `
 		INSERT INTO provisioner_resources (id, deployment_id, "type", name, status, status_message, provisioner, args_json, state_json, config_json)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`,
-		opts.ID, opts.DeploymentID, opts.Type, opts.Name, opts.Status, opts.StatusMessage, opts.Provisioner, args, state, config,
+		SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10
+		WHERE $11 = 0 OR (SELECT count(*) FROM provisioner_resources WHERE deployment_id = $2 AND "type" <> 'runtime') < $11
+		RETURNING *`,
+		opts.ID, opts.DeploymentID, opts.Type, opts.Name, opts.Status, opts.StatusMessage, opts.Provisioner, args, state, config, opts.MaxResources,
 	).StructScan(res)
 	if err != nil {
 		return nil, parseErr("provisioner resource", err)
@@ -4182,6 +4354,12 @@ func (dto *authClientDTO) AsModel() (*database.AuthClient, error) {
 	return dto.AuthClient, nil
 }
 
+// slackInstallationDTO wraps database.SlackInstallation, using textArrayColumn to read the scopes.
+type slackInstallationDTO struct {
+	*database.SlackInstallation
+	Scopes textArrayColumn `db:"scopes"`
+}
+
 type billingIssueDTO struct {
 	ID               string                     `db:"id"`
 	OrgID            string                     `db:"org_id"`
@@ -4452,6 +4630,8 @@ func parseErr(target string, err error) error {
 			return database.NewNotUniqueError("a project with that name already exists in the org")
 		case "users_email_idx":
 			return database.NewNotUniqueError("a user with that email already exists")
+		case "slack_installations_team_id_idx":
+			return database.NewNotUniqueError("the Slack workspace is connected to another organization")
 		case "usergroups_name_idx":
 			return database.NewNotUniqueError("a usergroup with that name already exists in the org")
 		case "usergroups_users_pkey":
@@ -4758,6 +4938,256 @@ func (c *connection) decryptConnectorOAuthToken(res *database.ConnectorOAuthToke
 	res.Token = token
 	res.TokenEncryptionKeyID = ""
 	return nil
+}
+
+func (c *connection) FindSlackInstallation(ctx context.Context, id string) (*database.SlackInstallation, error) {
+	dto := &slackInstallationDTO{}
+	err := c.getDB(ctx).QueryRowxContext(ctx, "SELECT * FROM slack_installations WHERE id=$1", id).StructScan(dto)
+	if err != nil {
+		return nil, parseErr("slack installation", err)
+	}
+	return c.slackInstallationFromDTO(dto)
+}
+
+func (c *connection) FindSlackInstallationForOrg(ctx context.Context, orgID string) (*database.SlackInstallation, error) {
+	dto := &slackInstallationDTO{}
+	err := c.getDB(ctx).QueryRowxContext(ctx, "SELECT * FROM slack_installations WHERE org_id=$1", orgID).StructScan(dto)
+	if err != nil {
+		return nil, parseErr("slack installation", err)
+	}
+	return c.slackInstallationFromDTO(dto)
+}
+
+func (c *connection) FindSlackInstallationForTeam(ctx context.Context, teamID string) (*database.SlackInstallation, error) {
+	dto := &slackInstallationDTO{}
+	err := c.getDB(ctx).QueryRowxContext(ctx, "SELECT * FROM slack_installations WHERE team_id=$1", teamID).StructScan(dto)
+	if err != nil {
+		return nil, parseErr("slack installation", err)
+	}
+	return c.slackInstallationFromDTO(dto)
+}
+
+func (c *connection) UpsertSlackInstallation(ctx context.Context, opts *database.UpsertSlackInstallationOptions) (*database.SlackInstallation, error) {
+	if err := database.Validate(opts); err != nil {
+		return nil, err
+	}
+	token, keyID, err := c.encryptText([]byte(opts.BotToken))
+	if err != nil {
+		return nil, err
+	}
+	scopes := opts.Scopes
+	if scopes == nil {
+		scopes = []string{}
+	}
+
+	ctx, tx, err := c.NewTx(ctx, true)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	// The users' connections and threads belong to a workspace, so they must not carry over to another one.
+	_, err = c.getDB(ctx).ExecContext(ctx, "DELETE FROM slack_installations WHERE org_id=$1 AND team_id<>$2", opts.OrgID, opts.TeamID)
+	if err != nil {
+		return nil, parseErr("slack installation", err)
+	}
+
+	dto := &slackInstallationDTO{}
+	err = c.getDB(ctx).QueryRowxContext(ctx, `
+		INSERT INTO slack_installations (org_id, team_id, team_name, team_url, app_id, bot_user_id, bot_token, bot_token_encryption_key_id, scopes, installed_by_user_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+		ON CONFLICT (org_id) DO UPDATE SET
+			team_name = EXCLUDED.team_name,
+			team_url = EXCLUDED.team_url,
+			app_id = EXCLUDED.app_id,
+			bot_user_id = EXCLUDED.bot_user_id,
+			bot_token = EXCLUDED.bot_token,
+			bot_token_encryption_key_id = EXCLUDED.bot_token_encryption_key_id,
+			scopes = EXCLUDED.scopes,
+			installed_by_user_id = EXCLUDED.installed_by_user_id,
+			enabled = true,
+			updated_on = now()
+		RETURNING *`,
+		opts.OrgID, opts.TeamID, opts.TeamName, opts.TeamURL, opts.AppID, opts.BotUserID, token, keyID, scopes, opts.InstalledByUserID,
+	).StructScan(dto)
+	if err != nil {
+		return nil, parseErr("slack installation", err)
+	}
+
+	err = tx.Commit()
+	if err != nil {
+		return nil, err
+	}
+	return c.slackInstallationFromDTO(dto)
+}
+
+func (c *connection) UpdateSlackInstallationEnabled(ctx context.Context, id string, enabled bool) (*database.SlackInstallation, error) {
+	dto := &slackInstallationDTO{}
+	err := c.getDB(ctx).QueryRowxContext(ctx, "UPDATE slack_installations SET enabled=$2, updated_on=now() WHERE id=$1 RETURNING *", id, enabled).StructScan(dto)
+	if err != nil {
+		return nil, parseErr("slack installation", err)
+	}
+	return c.slackInstallationFromDTO(dto)
+}
+
+func (c *connection) DeleteSlackInstallation(ctx context.Context, id string) error {
+	res, err := c.getDB(ctx).ExecContext(ctx, "DELETE FROM slack_installations WHERE id=$1", id)
+	return checkDeleteRow("slack installation", res, err)
+}
+
+func (c *connection) slackInstallationFromDTO(dto *slackInstallationDTO) (*database.SlackInstallation, error) {
+	res := dto.SlackInstallation
+	res.Scopes = dto.Scopes
+	token, err := c.decryptText([]byte(res.BotToken), res.BotTokenEncryptionKeyID)
+	if err != nil {
+		return nil, err
+	}
+	res.BotToken = string(token)
+	res.BotTokenEncryptionKeyID = ""
+	return res, nil
+}
+
+func (c *connection) FindSlackUserLink(ctx context.Context, installationID, slackUserID string) (*database.SlackUserLink, error) {
+	res := &database.SlackUserLink{}
+	err := c.getDB(ctx).QueryRowxContext(ctx, "SELECT * FROM slack_user_links WHERE installation_id=$1 AND slack_user_id=$2", installationID, slackUserID).StructScan(res)
+	if err != nil {
+		return nil, parseErr("slack user link", err)
+	}
+	return res, nil
+}
+
+func (c *connection) CountSlackUserLinks(ctx context.Context, installationID string) (int, error) {
+	var count int
+	err := c.getDB(ctx).QueryRowxContext(ctx, "SELECT COUNT(*) FROM slack_user_links WHERE installation_id=$1", installationID).Scan(&count)
+	if err != nil {
+		return 0, parseErr("slack user links", err)
+	}
+	return count, nil
+}
+
+func (c *connection) UpsertSlackUserLink(ctx context.Context, opts *database.UpsertSlackUserLinkOptions) (*database.SlackUserLink, error) {
+	if err := database.Validate(opts); err != nil {
+		return nil, err
+	}
+	res := &database.SlackUserLink{}
+	err := c.getDB(ctx).QueryRowxContext(ctx, `
+		INSERT INTO slack_user_links (installation_id, slack_user_id, user_id)
+		VALUES ($1, $2, $3)
+		ON CONFLICT (installation_id, slack_user_id) DO UPDATE SET
+			user_id = EXCLUDED.user_id,
+			default_project_id = CASE WHEN slack_user_links.user_id = EXCLUDED.user_id THEN slack_user_links.default_project_id END,
+			updated_on = now()
+		RETURNING *`,
+		opts.InstallationID, opts.SlackUserID, opts.UserID,
+	).StructScan(res)
+	if err != nil {
+		return nil, parseErr("slack user link", err)
+	}
+	return res, nil
+}
+
+func (c *connection) UpdateSlackUserLinkDefaultProject(ctx context.Context, installationID, slackUserID string, projectID *string) (*database.SlackUserLink, error) {
+	res := &database.SlackUserLink{}
+	err := c.getDB(ctx).QueryRowxContext(ctx, `
+		UPDATE slack_user_links SET default_project_id=$3, updated_on=now()
+		WHERE installation_id=$1 AND slack_user_id=$2
+		RETURNING *`,
+		installationID, slackUserID, projectID,
+	).StructScan(res)
+	if err != nil {
+		return nil, parseErr("slack user link", err)
+	}
+	return res, nil
+}
+
+func (c *connection) DeleteSlackUserLink(ctx context.Context, installationID, slackUserID string) error {
+	res, err := c.getDB(ctx).ExecContext(ctx, "DELETE FROM slack_user_links WHERE installation_id=$1 AND slack_user_id=$2", installationID, slackUserID)
+	return checkDeleteRow("slack user link", res, err)
+}
+
+func (c *connection) FindSlackChannel(ctx context.Context, installationID, channelID string) (*database.SlackChannel, error) {
+	res := &database.SlackChannel{}
+	err := c.getDB(ctx).QueryRowxContext(ctx, "SELECT * FROM slack_channels WHERE installation_id=$1 AND channel_id=$2", installationID, channelID).StructScan(res)
+	if err != nil {
+		return nil, parseErr("slack channel", err)
+	}
+	return res, nil
+}
+
+func (c *connection) UpsertSlackChannel(ctx context.Context, opts *database.UpsertSlackChannelOptions) (*database.SlackChannel, error) {
+	if err := database.Validate(opts); err != nil {
+		return nil, err
+	}
+	res := &database.SlackChannel{}
+	err := c.getDB(ctx).QueryRowxContext(ctx, `
+		INSERT INTO slack_channels (installation_id, channel_id, project_id, explore, connected_by_user_id)
+		VALUES ($1, $2, $3, $4, $5)
+		ON CONFLICT (installation_id, channel_id) DO UPDATE SET
+			project_id = EXCLUDED.project_id,
+			explore = EXCLUDED.explore,
+			connected_by_user_id = EXCLUDED.connected_by_user_id,
+			updated_on = now()
+		RETURNING *`,
+		opts.InstallationID, opts.ChannelID, opts.ProjectID, opts.Explore, opts.ConnectedByUserID,
+	).StructScan(res)
+	if err != nil {
+		return nil, parseErr("slack channel", err)
+	}
+	return res, nil
+}
+
+func (c *connection) DeleteSlackChannel(ctx context.Context, installationID, channelID string) error {
+	res, err := c.getDB(ctx).ExecContext(ctx, "DELETE FROM slack_channels WHERE installation_id=$1 AND channel_id=$2", installationID, channelID)
+	return checkDeleteRow("slack channel", res, err)
+}
+
+func (c *connection) FindSlackThread(ctx context.Context, installationID, channelID, threadTS, userID string) (*database.SlackThread, error) {
+	res := &database.SlackThread{}
+	err := c.getDB(ctx).QueryRowxContext(ctx,
+		"SELECT * FROM slack_threads WHERE installation_id=$1 AND channel_id=$2 AND thread_ts=$3 AND user_id=$4",
+		installationID, channelID, threadTS, userID,
+	).StructScan(res)
+	if err != nil {
+		return nil, parseErr("slack thread", err)
+	}
+	return res, nil
+}
+
+func (c *connection) AcquireSlackThread(ctx context.Context, opts *database.AcquireSlackThreadOptions) (*database.SlackThread, bool, error) {
+	if err := database.Validate(opts); err != nil {
+		return nil, false, err
+	}
+	// The update only applies if no answer is in progress; otherwise the statement returns no row.
+	res := &database.SlackThread{}
+	err := c.getDB(ctx).QueryRowxContext(ctx, `
+		INSERT INTO slack_threads (installation_id, channel_id, thread_ts, user_id, project_id, busy_until)
+		VALUES ($1, $2, $3, $4, $5, $6)
+		ON CONFLICT (installation_id, channel_id, thread_ts, user_id) DO UPDATE SET
+			busy_until = EXCLUDED.busy_until,
+			updated_on = now()
+		WHERE slack_threads.busy_until IS NULL OR slack_threads.busy_until < now()
+		RETURNING *`,
+		opts.InstallationID, opts.ChannelID, opts.ThreadTS, opts.UserID, opts.ProjectID, opts.BusyUntil,
+	).StructScan(res)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, false, nil
+		}
+		return nil, false, parseErr("slack thread", err)
+	}
+	return res, true, nil
+}
+
+func (c *connection) ReleaseSlackThread(ctx context.Context, id, conversationID string) error {
+	res, err := c.getDB(ctx).ExecContext(ctx, `
+		UPDATE slack_threads SET
+			busy_until = NULL,
+			conversation_id = CASE WHEN $2::TEXT = '' THEN conversation_id ELSE $2::TEXT END,
+			updated_on = now()
+		WHERE id=$1`,
+		id, conversationID,
+	)
+	return checkUpdateRow("slack thread", res, err)
 }
 
 // encryptText encrypts a value for storage in a TEXT column.

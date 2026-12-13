@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/rilldata/rill/runtime/pkg/activity"
+	"github.com/rilldata/rill/runtime/pkg/email"
 	"github.com/rilldata/rill/runtime/storage"
 	"go.uber.org/zap"
 )
@@ -144,6 +145,10 @@ type Handle interface {
 	// AsNotifier returns a Notifier (if the driver can serve as such) to send notifications: alerts, reports, etc.
 	// Examples: email notifier, slack notifier.
 	AsNotifier(properties map[string]any) (Notifier, error)
+
+	// AsEmailSender returns an email sender if the handle can serve as such, otherwise returns false.
+	// An email sender delivers report and alert emails through a mail server the project configures, such as an SMTP server.
+	AsEmailSender() (email.Sender, bool)
 
 	// AsMCP returns an MCPService if the handle can serve as such, otherwise returns false.
 	// An MCP service lets AI agents discover and call tools on an external MCP server.

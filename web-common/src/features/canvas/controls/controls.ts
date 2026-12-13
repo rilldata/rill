@@ -127,6 +127,9 @@ function resolveAll(
  * A filter control on a dimension the canvas lists under `filters.single_select` holds one value,
  * whatever its own `multiple` says, so it follows that setting as the filter bar does. Its default
  * keeps the last value, as the filter bar chip narrows a filter.
+ *
+ * A control that holds one value includes it, so a default the control excludes is dropped:
+ * including it would show the opposite. The runtime reports such a control as invalid.
  */
 function followSingleSelect(
   control: V1CanvasControl,
@@ -134,7 +137,12 @@ function followSingleSelect(
 ): V1CanvasControl {
   if (control.kind !== ControlKind.Filter || !control.multiple) return control;
   if (!singleSelect.has(control.target ?? "")) return control;
-  return { ...control, multiple: false, default: control.default?.slice(-1) };
+  return {
+    ...control,
+    multiple: false,
+    exclude: false,
+    default: control.exclude ? [] : control.default?.slice(-1),
+  };
 }
 
 /** Every control declared anywhere on the canvas. */

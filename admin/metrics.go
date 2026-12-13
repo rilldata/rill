@@ -40,7 +40,7 @@ func (s *Service) OpenMetricsProject(ctx context.Context) (*metrics.Client, bool
 	jwt, err := s.issuer.NewToken(auth.TokenOptions{
 		AudienceURL: depl.RuntimeAudience,
 		Subject:     "admin-service",
-		TTL:         metricsProjectClientTTL,
+		ExpiresOn:   time.Now().Add(metricsProjectClientTTL),
 		InstancePermissions: map[string][]runtime.Permission{
 			depl.RuntimeInstanceID: {
 				runtime.ReadAPI,

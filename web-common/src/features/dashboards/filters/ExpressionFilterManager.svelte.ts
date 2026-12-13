@@ -130,7 +130,7 @@ export class ExpressionFilterManager implements UrlParamsStore {
         [],
         this.yamlConfigProvider,
         this.events,
-      ) as JoinerFilterManager,
+      ).manager as JoinerFilterManager,
     );
     this.on("filter-changed", () => {
       // A chip edits its manager directly, so this is where a mode chosen in the filter bar is seen.
@@ -221,8 +221,8 @@ export class ExpressionFilterManager implements UrlParamsStore {
   }
 
   /**
-   * A url or bookmark can hold several values for a single-select filter, so the params are
-   * narrowed the way the chip narrows its value. See `narrowSingleSelectFilters`.
+   * A url or bookmark can hold several values for a single-select filter, or exclude them, so the
+   * params are narrowed the way the chip narrows its value. See `narrowSingleSelectFilters`.
    * A filter that only becomes single-select once the config loads is narrowed by `enforceSingleSelectFilters`.
    */
   private narrowSingleSelectParams(urlParams: URLSearchParams) {
@@ -247,21 +247,29 @@ export class ExpressionFilterManager implements UrlParamsStore {
     return narrowedParams ?? urlParams;
   }
 
-  public setUrlParams(searchParams: URLSearchParams) {
-    const { expr, inList, advanced } = mergeFilterParams(searchParams);
+  /**
+   * Parses the filter params into managers.
+   * A param that fails to parse, and conditions on fields the dashboard does not expose, are dropped and returned as errors,
+   * with the messages `convertURLSearchParamsToExploreState` uses.
+   */
+  public setUrlParams(searchParams: URLSearchParams): Error[] {
+    const { expr, inList, advanced, errors } = mergeFilterParams(searchParams);
 
     this.temporaryFilterName = undefined;
-    this.topLevelJoiner = JoinerFilterManager.parse(
+    const { manager, errors: parseErrors } = JoinerFilterManager.parse(
       this.metricsViewsProvider,
       maybeWrapAndExpression(expr) ?? createAndExpression([]),
       inList,
       this.yamlConfigProvider,
       this.events,
-    ) as JoinerFilterManager;
+    );
+    this.topLevelJoiner = manager as JoinerFilterManager;
     this.isComplexFilter = advanced;
     // Empty pinned and required filters are rebuilt here, so they take the mode back first.
     this.applyPendingExcludes();
     this.syncPendingExcludes();
+
+    return [...errors, ...parseErrors];
   }
 
   public setParamForMetricsView(mvName: string, param: string) {

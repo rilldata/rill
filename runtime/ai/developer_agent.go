@@ -120,6 +120,7 @@ func (t *DeveloperAgent) Handler(ctx context.Context, args *DeveloperAgentArgs) 
 		ShowTableName,
 		QuerySQLName,
 		DevelopFileName,
+		PreviewNotificationTemplateName,
 		NavigateName,
 		ClickUIName,
 		UpdateMemoryName,        // dropped automatically when memory is not available
@@ -130,12 +131,15 @@ func (t *DeveloperAgent) Handler(ctx context.Context, args *DeveloperAgentArgs) 
 	}
 	tools = append(tools, loadedExternalTools(ctx, s, "developer")...)
 
-	// Run an LLM tool call loop
+	// Run an LLM tool call loop with the model and effort chosen for the conversation
+	model, effort := s.ModelChoice()
 	var response string
 	err = s.Complete(ctx, "Developer loop", &response, &CompleteOptions{
 		Messages:      messages,
 		Tools:         tools,
 		MaxIterations: 20,
+		Model:         model,
+		Effort:        effort,
 		UnwrapCall:    true,
 	})
 	if err != nil {

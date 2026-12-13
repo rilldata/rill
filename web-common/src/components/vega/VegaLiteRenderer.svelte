@@ -18,6 +18,7 @@
     setLegendLabels,
   } from "./legend-layout";
   import type { ExpressionFunction, VLTooltipFormatter } from "./types";
+  import { escapeVegaLiteTitles } from "./util";
   import { createBaseEmbedOptions } from "./vega-embed-options";
   import { VegaLiteTooltipHandler } from "./vega-tooltip";
   import { pickViewDatasets } from "./view-datasets";
@@ -51,6 +52,9 @@
   // The container is measured asynchronously after mount. The view is only embedded once a
   // real size is known, so the first render is already at the right dimensions.
   let measured = false;
+
+  // Every chart renders through here: generated, compiled from a custom visualization or authored.
+  $: renderedSpec = escapeVegaLiteTitles(spec);
 
   $: width = contentRect.width;
   // Clamped: a container can report its width before its height, and a negative height
@@ -129,7 +133,7 @@
   }
 
   // Every legend is laid out to fit the chart, by the theme's legend settings and its labels.
-  $: fittedSpec = fitLegends(spec, baseOptions.config as Config);
+  $: fittedSpec = fitLegends(renderedSpec, baseOptions.config as Config);
 
   // The labels are read from the data and handed to the live view, which lays its legends out
   // again by them; a spec that held them was rebuilt, and the chart drawn anew, by each refresh

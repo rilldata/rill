@@ -153,6 +153,7 @@ export const ResourceShortNameToResourceKind: Record<string, ResourceKind> = {
   metricsview: ResourceKind.MetricsView,
   explore: ResourceKind.Explore,
   model: ResourceKind.Model,
+  notification_template: ResourceKind.NotificationTemplate,
   report: ResourceKind.Report,
   source: ResourceKind.Source,
   theme: ResourceKind.Theme,

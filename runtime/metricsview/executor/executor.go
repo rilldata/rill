@@ -181,6 +181,12 @@ func (e *Executor) Timestamps(ctx context.Context, timeDim string) (metricsview.
 		timeDim = e.metricsView.TimeDimension
 	}
 
+	// The primary time dimension is accessible to everyone who can access the metrics view (see AST.LookupDimension),
+	// but other time dimensions are subject to the security policy's field access rules.
+	if !e.security.CanAccess() || (timeDim != e.metricsView.TimeDimension && !e.security.CanAccessField(timeDim)) {
+		return metricsview.TimestampsResult{}, runtime.ErrForbidden
+	}
+
 	if res, ok := e.timestamps[timeDim]; ok {
 		return res, nil
 	}

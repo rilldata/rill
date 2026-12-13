@@ -20,19 +20,29 @@ import {
   AD_BIDS_BID_PRICE_MEASURE,
   AD_BIDS_COUNTRY_DIMENSION,
   AD_BIDS_DOMAIN_DIMENSION,
+  AD_BIDS_EXPLORE_INIT,
+  AD_BIDS_EXPLORE_WITH_DELETED_DIMENSION,
+  AD_BIDS_EXPLORE_WITH_DELETED_MEASURE,
   AD_BIDS_IMPRESSIONS_MEASURE,
   AD_BIDS_METRICS_INIT,
   AD_BIDS_METRICS_NAME,
   AD_BIDS_PUBLISHER_COUNT_MEASURE,
   AD_BIDS_PUBLISHER_DIMENSION,
+  AD_BIDS_TIMESTAMP_DIMENSION,
 } from "@rilldata/web-common/features/dashboards/stores/test-data/data";
 import { compressUrlParams } from "@rilldata/web-common/features/dashboards/url-state/compression.ts";
 import { convertExpressionToFilterParam } from "@rilldata/web-common/features/dashboards/url-state/filters/converters.ts";
+import { convertURLSearchParamsToExploreState } from "@rilldata/web-common/features/dashboards/url-state/convertURLSearchParamsToExploreState.ts";
 import { eventBus } from "@rilldata/web-common/lib/event-bus/event-bus.ts";
 import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
 import { ExploreStateURLParams } from "@rilldata/web-common/features/dashboards/url-state/url-params.ts";
 import { MetricsViewsProvider } from "@rilldata/web-common/features/metrics-views/providers/MetricsViewsProvider.svelte.ts";
-import { V1Operation } from "@rilldata/web-common/runtime-client";
+import {
+  MetricsViewSpecDimensionType,
+  type V1ExploreSpec,
+  type V1MetricsViewSpec,
+  V1Operation,
+} from "@rilldata/web-common/runtime-client";
 import {
   createInEffectRoot,
   createTestMetricsViewsProvider,
@@ -67,8 +77,20 @@ import {
 
 const AD_BIDS_MIRROR_METRICS_NAME = "AdBids_mirror_metrics";
 
+// AdBids also has a time dimension, which explores do not take in filters.
+const AD_BIDS_METRICS_WITH_TIME_DIMENSION: V1MetricsViewSpec = {
+  ...AD_BIDS_METRICS_INIT,
+  dimensions: [
+    ...AD_BIDS_METRICS_INIT.dimensions!,
+    {
+      name: AD_BIDS_TIMESTAMP_DIMENSION,
+      type: MetricsViewSpecDimensionType.DIMENSION_TYPE_TIME,
+    },
+  ],
+};
+
 useMetricsViewMocks({
-  [AD_BIDS_METRICS_NAME]: AD_BIDS_METRICS_INIT,
+  [AD_BIDS_METRICS_NAME]: AD_BIDS_METRICS_WITH_TIME_DIMENSION,
   [AD_BIDS_MIRROR_METRICS_NAME]: {
     ...AD_BIDS_METRICS_INIT,
     dimensions: [
@@ -416,6 +438,171 @@ describe("setUrlParams", () => {
     expect(names(filterManager.sortedFilterManagers.dimensions)).toEqual([
       AD_BIDS_COUNTRY_DIMENSION,
     ]);
+  });
+
+  // The messages match `convertURLSearchParamsToExploreState`, since embedders get them from `buildValidatedExploreUrl`.
+  // Every case uses the singular param, so it is checked against the url parser as well,
+  // except where the url parser groups several fields into one error.
+  describe("reports the params it drops", () => {
+    const cases: {
+      title: string;
+      params: URLSearchParams;
+      errors: (string | RegExp)[];
+      // The explore whose dimensions and measures restrict the filter fields.
+      explore?: V1ExploreSpec;
+      // Whether the url parser reports the same errors.
+      matchesUrlParser?: boolean;
+    }[] = [
+      {
+        title: "nothing for a valid filter",
+        params: sharedParam(`${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google')`),
+        errors: [],
+      },
+      {
+        title: "a filter that does not parse",
+        params: sharedParam(`${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google') ??`),
+        errors: [/^Selected filter is invalid: /],
+      },
+      {
+        title: "an incomplete filter",
+        params: sharedParam(`${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google'`),
+        errors: [
+          `Failed to parse filter: ${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google'`,
+        ],
+      },
+      {
+        title: "unknown dimensions of IN filters, keeping the rest",
+        params: sharedParam(
+          `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google') AND unknown_one IN ('a') AND unknown_two NIN ('b')`,
+        ),
+        errors: [
+          'Selected filter dimension: "unknown_one" is not valid.',
+          'Selected filter dimension: "unknown_two" is not valid.',
+        ],
+        matchesUrlParser: false,
+      },
+      {
+        title: "an unknown dimension of several conditions once",
+        params: sharedParam(
+          `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google') AND (unknown_one IN ('a') OR unknown_one IN ('b'))`,
+        ),
+        errors: ['Selected filter dimension: "unknown_one" is not valid.'],
+      },
+      {
+        title: "an unknown field of another condition",
+        params: sharedParam(`unknown_field LIKE '%a%'`),
+        errors: ['Selected filter field: "unknown_field" is not valid.'],
+      },
+      {
+        title: "an unknown measure of a measure filter",
+        params: sharedParam(
+          `${AD_BIDS_PUBLISHER_DIMENSION} having (unknown_measure GT 10)`,
+        ),
+        errors: ['Selected filter field: "unknown_measure" is not valid.'],
+      },
+      {
+        title: "the dimension of a measure filter",
+        params: sharedParam(
+          `unknown_dimension having (${AD_BIDS_IMPRESSIONS_MEASURE} GT 10)`,
+        ),
+        errors: [
+          'Selected filter dimension: "unknown_dimension" is not valid.',
+        ],
+      },
+      {
+        title: "a dimension of the metrics view the explore does not expose",
+        params: sharedParam(
+          `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google') AND ${AD_BIDS_DOMAIN_DIMENSION} IN ('google.com')`,
+        ),
+        errors: [
+          `Selected filter dimension: "${AD_BIDS_DOMAIN_DIMENSION}" is not valid.`,
+        ],
+        explore: AD_BIDS_EXPLORE_WITH_DELETED_DIMENSION,
+      },
+      {
+        title: "a measure of the metrics view the explore does not expose",
+        params: sharedParam(
+          `${AD_BIDS_PUBLISHER_DIMENSION} having (${AD_BIDS_BID_PRICE_MEASURE} GT 10)`,
+        ),
+        errors: [
+          `Selected filter field: "${AD_BIDS_BID_PRICE_MEASURE}" is not valid.`,
+        ],
+        explore: AD_BIDS_EXPLORE_WITH_DELETED_MEASURE,
+      },
+      {
+        title: "a time dimension the explore exposes",
+        params: sharedParam(
+          `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google') AND ${AD_BIDS_TIMESTAMP_DIMENSION} IN ('2026-12-07')`,
+        ),
+        errors: [
+          `Selected filter dimension: "${AD_BIDS_TIMESTAMP_DIMENSION}" is not valid.`,
+        ],
+        explore: {
+          ...AD_BIDS_EXPLORE_INIT,
+          dimensions: [
+            ...AD_BIDS_EXPLORE_INIT.dimensions!,
+            AD_BIDS_TIMESTAMP_DIMENSION,
+          ],
+        },
+      },
+      {
+        title: "a dimension of an explore that exposes none",
+        params: sharedParam(`${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google')`),
+        errors: [
+          `Selected filter dimension: "${AD_BIDS_PUBLISHER_DIMENSION}" is not valid.`,
+        ],
+        explore: { ...AD_BIDS_EXPLORE_INIT, dimensions: [] },
+      },
+    ];
+
+    for (const {
+      title,
+      params,
+      errors,
+      explore = AD_BIDS_EXPLORE_INIT,
+      matchesUrlParser = true,
+    } of cases) {
+      it(title, () => {
+        const yamlConfigProvider = new YAMLConfigProvider();
+        yamlConfigProvider.update({
+          restrictedDimensions: explore.dimensions,
+          restrictedMeasures: explore.measures,
+        });
+        const filterManager = createFilterManager(yamlConfigProvider);
+
+        const returnedErrors = filterManager.storeSync.setUrlParams(params);
+
+        expect(returnedErrors).toHaveLength(errors.length);
+        errors.forEach((error, i) =>
+          expect(returnedErrors[i].message).toMatch(error),
+        );
+        expect(filterManager.storeSync.errors).toEqual(returnedErrors);
+
+        if (!matchesUrlParser) return;
+        const { errors: parserErrors } = convertURLSearchParamsToExploreState(
+          params,
+          AD_BIDS_METRICS_WITH_TIME_DIMENSION,
+          explore,
+        );
+        expect(returnedErrors.map((e) => e.message)).toEqual(
+          parserErrors.map((e) => e.message),
+        );
+      });
+    }
+
+    it("keeps the valid conditions next to the dropped ones", () => {
+      const filterManager = createFilterManager();
+
+      filterManager.storeSync.setUrlParams(
+        sharedParam(
+          `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google') AND unknown_dimension IN ('a')`,
+        ),
+      );
+
+      expect(names(filterManager.sortedFilterManagers.dimensions)).toEqual([
+        AD_BIDS_PUBLISHER_DIMENSION,
+      ]);
+    });
   });
 
   it("keeps a dimension filter each metrics view defines on its own", () => {
@@ -836,24 +1023,53 @@ describe("single-select filters", () => {
     );
   });
 
-  it("narrows a param with several values, an exclude or a contains to one included value", () => {
+  it("narrows a param with several values to the last one, and drops an exclude or a contains", () => {
     const filterManager = createSingleSelectFilterManager();
 
     filterManager.storeSync.setUrlParams(
       perMetricsViewParams({
-        [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} NIN ('Google','Facebook')`,
+        [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google','Facebook')`,
       }),
     );
-    const dfm = filterManager.sortedFilterManagers.dimensions[0];
-    expect(dfm.exclude).toBe(false);
-    expect(dfm.selectedValues).toEqual(["Facebook"]);
+    expect(publisherParam(filterManager)).toEqual(
+      `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Facebook')`,
+    );
 
+    // Including an excluded value instead would show the opposite.
+    // `NEQ` is the url form of `!=`, which alert and report links write for one excluded value.
+    for (const param of [
+      `${AD_BIDS_PUBLISHER_DIMENSION} NEQ 'Google'`,
+      `${AD_BIDS_PUBLISHER_DIMENSION} NIN ('Google','Facebook')`,
+      `${AD_BIDS_PUBLISHER_DIMENSION} LIKE '%oo%'`,
+    ]) {
+      filterManager.storeSync.setUrlParams(
+        perMetricsViewParams({ [AD_BIDS_METRICS_NAME]: param }),
+      );
+      expect(exprOf(filterManager, AD_BIDS_METRICS_NAME)).toBeUndefined();
+    }
+  });
+
+  it("drops an exclude when the config lands after the params", async () => {
+    const yamlConfigProvider = new YAMLConfigProvider();
+    const filterManager = createFilterManager(yamlConfigProvider);
     filterManager.storeSync.setUrlParams(
       perMetricsViewParams({
-        [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} LIKE '%oo%'`,
+        [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} NIN ('Google')`,
       }),
     );
+
+    yamlConfigProvider.update({
+      singleSelectFilters: [AD_BIDS_PUBLISHER_DIMENSION],
+    });
+
     expect(exprOf(filterManager, AD_BIDS_METRICS_NAME)).toBeUndefined();
+    // `stateChanged` writes the params in a microtask.
+    await Promise.resolve();
+    expect(
+      filterManager.storeSync.searchParams?.get(
+        `${ExploreStateURLParams.Filters}.${AD_BIDS_METRICS_NAME}`,
+      ),
+    ).toBeNull();
   });
 
   it("leaves the other dimensions multi-select", () => {

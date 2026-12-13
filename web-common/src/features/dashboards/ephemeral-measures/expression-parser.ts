@@ -409,6 +409,64 @@ export function parseMeasureExpression(
 }
 
 /**
+ * Whether an expression adds up across dimension values like the measures it's built from.
+ * That holds when it only adds, subtracts or negates summable measures, or scales them by a number.
+ * A ratio of two measures, a function call or an added constant doesn't add up.
+ */
+export function expressionSumsAcrossDimensionValues(
+  expression: string,
+  isSummableMeasure: (name: string) => boolean,
+): boolean {
+  if (parseMeasureExpression(expression).error) return false;
+
+  const isNumber = (node: Node): boolean => {
+    switch (node.type) {
+      case "literal":
+        return true;
+      case "paren":
+      case "unary":
+        return isNumber(node.expr);
+      case "binary":
+        return isNumber(node.left) && isNumber(node.right);
+      default:
+        return false;
+    }
+  };
+  const sums = (node: Node): boolean => {
+    switch (node.type) {
+      case "ref":
+        return isSummableMeasure(node.name);
+      case "word":
+        return (
+          !LITERAL_WORDS.has(node.name.toLowerCase()) &&
+          isSummableMeasure(node.name)
+        );
+      case "paren":
+      case "unary":
+        return sums(node.expr);
+      case "binary":
+        switch (node.op) {
+          case "+":
+          case "-":
+            return sums(node.left) && sums(node.right);
+          case "*":
+            return (
+              (sums(node.left) && isNumber(node.right)) ||
+              (isNumber(node.left) && sums(node.right))
+            );
+          case "/":
+            return sums(node.left) && isNumber(node.right);
+          default:
+            return false;
+        }
+      default:
+        return false;
+    }
+  };
+  return sums(parse(expression));
+}
+
+/**
  * Runs the grammar and turns its failures into position-aware errors.
  * Lexical problems the grammar only reports as a generic syntax error (reserved
  * words, string literals, comments, malformed quoted identifiers) are found by a

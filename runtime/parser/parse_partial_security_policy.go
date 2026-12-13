@@ -32,7 +32,7 @@ func (p *SecurityPolicyYAML) Proto() ([]*runtimev1.SecurityRule, error) {
 		if err != nil {
 			return nil, fmt.Errorf(`invalid 'security': 'access' templating is not valid: %w`, err)
 		}
-		_, err = EvaluateBoolExpression(tmp)
+		err = validateBoolExpression(tmp)
 		if err != nil {
 			return nil, fmt.Errorf(`invalid 'security': 'access' expression error: %w`, err)
 		}
@@ -80,7 +80,7 @@ func (p *SecurityPolicyYAML) Proto() ([]*runtimev1.SecurityRule, error) {
 		if err != nil {
 			return nil, fmt.Errorf(`invalid 'security': 'if' condition templating is not valid: %w`, err)
 		}
-		_, err = EvaluateBoolExpression(tmp)
+		err = validateBoolExpression(tmp)
 		if err != nil {
 			return nil, fmt.Errorf(`invalid 'security': 'if' condition expression error: %w`, err)
 		}
@@ -128,7 +128,7 @@ func (p *SecurityPolicyYAML) Proto() ([]*runtimev1.SecurityRule, error) {
 		if err != nil {
 			return nil, fmt.Errorf(`invalid 'security': 'if' condition templating is not valid: %w`, err)
 		}
-		_, err = EvaluateBoolExpression(tmp)
+		err = validateBoolExpression(tmp)
 		if err != nil {
 			return nil, fmt.Errorf(`invalid 'security': 'if' condition expression error: %w`, err)
 		}
@@ -187,7 +187,7 @@ func (r *SecurityRuleYAML) Proto() (*runtimev1.SecurityRule, error) {
 		if err != nil {
 			return nil, fmt.Errorf(`invalid 'if': templating is not valid: %w`, err)
 		}
-		_, err = EvaluateBoolExpression(tmp)
+		err = validateBoolExpression(tmp)
 		if err != nil {
 			return nil, fmt.Errorf(`invalid 'if': expression error: %w`, err)
 		}

@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"maps"
 	"net/url"
+	"path/filepath"
 	"testing"
 
 	"github.com/rilldata/rill/admin/pkg/pgtestcontainer"
@@ -70,7 +72,7 @@ func TestTransfer(t *testing.T) {
 }
 
 func pgxToDuckDB(t *testing.T, pgdb *sql.DB, dbURL string) {
-	duckDB, err := drivers.Open(t.Context(), "duckdb", "", "default", map[string]any{"data_dir": t.TempDir()}, storage.MustNew(t.TempDir(), nil), activity.NewNoopClient(), zap.NewNop())
+	duckDB, err := drivers.Open(t.Context(), "duckdb", "duckdb", "default", map[string]any{"data_dir": t.TempDir()}, storage.MustNew(t.TempDir(), nil).WithPrefix("default", "duckdb"), activity.NewNoopClient(), zap.NewNop())
 	require.NoError(t, err)
 
 	inputHandle, err := drivers.Open(t.Context(), "postgres", "", "default", map[string]any{"database_url": dbURL}, storage.MustNew(t.TempDir(), nil), activity.NewNoopClient(), zap.NewNop())
@@ -160,6 +162,8 @@ func TestPostgresToDuckLakeTransfer(t *testing.T) {
 	require.NoError(t, err)
 	_, err = db.ExecContext(t.Context(), "CREATE DATABASE ducklake_catalog;")
 	require.NoError(t, err)
+	_, err = db.ExecContext(t.Context(), "CREATE DATABASE ducklake_restricted_catalog;")
+	require.NoError(t, err)
 
 	catalogURL, err := url.Parse(pg.DatabaseURL)
 	require.NoError(t, err)
@@ -169,10 +173,52 @@ func TestPostgresToDuckLakeTransfer(t *testing.T) {
 		"attach":        fmt.Sprintf("'ducklake:postgres:%s' AS ducklake (DATA_PATH '%s', DATA_INLINING_ROW_LIMIT 0)", catalogURL.String(), dataPath),
 		"database_name": "ducklake",
 		"mode":          "readwrite",
+		// With host access, so that DATA_PATH can be a test directory. TestHostedSQLStoreIngestion covers DuckLakes without host access.
+		"allow_host_access": true,
 	}
 
+	t.Run("restricted_access", func(t *testing.T) {
+		// Without host access, the DuckLake is attached before access is restricted, since DuckDB refuses to attach its Postgres catalog afterwards.
+		// Its DATA_PATH must be a remote URL or inside the instance's directories.
+		cfg := maps.Clone(outputConfig)
+		delete(cfg, "allow_host_access")
+		st := storage.MustNew(t.TempDir(), nil)
+		duckLake, err := drivers.Open(t.Context(), "duckdb", "duckdb", "restricted", cfg, st.WithPrefix("restricted", "duckdb"), activity.NewNoopClient(), zap.NewNop())
+		if err == nil {
+			_ = duckLake.Close()
+		}
+		require.ErrorContains(t, err, "DATA_PATH must be a remote URL or a path inside the allowed directories")
+
+		// Use a separate catalog, since a DuckLake catalog records its data path.
+		restrictedDataPath, err := st.WithPrefix("restricted").TempDir("ducklake")
+		require.NoError(t, err)
+		restrictedCatalogURL := *catalogURL
+		restrictedCatalogURL.Path = "/ducklake_restricted_catalog"
+		cfg["attach"] = fmt.Sprintf("'ducklake:postgres:%s' AS ducklake (DATA_PATH '%s', DATA_INLINING_ROW_LIMIT 0)", restrictedCatalogURL.String(), restrictedDataPath)
+		duckLake, err = drivers.Open(t.Context(), "duckdb", "duckdb", "restricted", cfg, st.WithPrefix("restricted", "duckdb"), activity.NewNoopClient(), zap.NewNop())
+		require.NoError(t, err)
+		defer duckLake.Close()
+		olap, ok := duckLake.AsOLAP("")
+		require.True(t, ok)
+		res, err := olap.Query(t.Context(), &drivers.Statement{Query: "SELECT count(*) FROM duckdb_databases() WHERE database_name = 'ducklake'"})
+		require.NoError(t, err)
+		require.True(t, res.Next())
+		var count int
+		require.NoError(t, res.Scan(&count))
+		require.Equal(t, 1, count)
+		require.NoError(t, res.Close())
+
+		// The Postgres extension is loaded here, but project SQL cannot persist a default Postgres secret,
+		// which DuckDB would apply when it attaches the catalog again before the restriction.
+		keylog := filepath.Join(t.TempDir(), "keylog.txt")
+		_, err = olap.Query(t.Context(), &drivers.Statement{Query: fmt.Sprintf("CREATE PERSISTENT SECRET (TYPE postgres, SSLKEYLOGFILE '%s')", keylog)})
+		require.ErrorContains(t, err, "Permission Error")
+		_, err = olap.Query(t.Context(), &drivers.Statement{Query: "CREATE TEMPORARY SECRET (TYPE postgres, HOST 'localhost')"})
+		require.NoError(t, err)
+	})
+
 	t.Run("retry_after_missing_column", func(t *testing.T) {
-		duckLake, err := drivers.Open(t.Context(), "duckdb", "", "retry", outputConfig, storage.MustNew(t.TempDir(), nil), activity.NewNoopClient(), zap.NewNop())
+		duckLake, err := drivers.Open(t.Context(), "duckdb", "duckdb", "retry", outputConfig, storage.MustNew(t.TempDir(), nil).WithPrefix("retry", "duckdb"), activity.NewNoopClient(), zap.NewNop())
 		require.NoError(t, err)
 		inputHandle, err := drivers.Open(t.Context(), "postgres", "", "retry", map[string]any{"database_url": pg.DatabaseURL}, storage.MustNew(t.TempDir(), nil), activity.NewNoopClient(), zap.NewNop())
 		require.NoError(t, err)
@@ -190,7 +236,7 @@ func TestPostgresToDuckLakeTransfer(t *testing.T) {
 }
 
 func postgresToDuckLake(t *testing.T, pgdb *sql.DB, dbURL string, outputConfig map[string]any) {
-	duckLake, err := drivers.Open(t.Context(), "duckdb", "", "default", outputConfig, storage.MustNew(t.TempDir(), nil), activity.NewNoopClient(), zap.NewNop())
+	duckLake, err := drivers.Open(t.Context(), "duckdb", "duckdb", "default", outputConfig, storage.MustNew(t.TempDir(), nil).WithPrefix("default", "duckdb"), activity.NewNoopClient(), zap.NewNop())
 	require.NoError(t, err)
 
 	inputHandle, err := drivers.Open(t.Context(), "postgres", "", "default", map[string]any{"database_url": dbURL}, storage.MustNew(t.TempDir(), nil), activity.NewNoopClient(), zap.NewNop())

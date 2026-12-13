@@ -151,7 +151,7 @@ A Markdown widget has no **Time & filters** tab in the properties panel. In YAML
 
 Keep these limits in mind:
 
-- **Write queries as quoted text.** Rill finds a widget's metrics views in the `FROM` of queries written as quoted text, such as `metrics_sql "SELECT revenue FROM sales_metrics"`, anywhere in the template. A query built while the template runs, such as `metrics_sql (printf "SELECT revenue FROM %s" .user.metrics_view)`, is found for each viewer when the canvas loads, but the canvas can't check its filter settings against that metrics view in advance. To use a user attribute in a query, put it inside the text instead: `metrics_sql "SELECT revenue FROM sales_metrics WHERE rep = '{{ .user.email }}'"`.
+- **Write queries as quoted text.** Rill finds a widget's metrics views in the `FROM` of queries written as quoted text, such as `metrics_sql "SELECT revenue FROM sales_metrics"`, anywhere in the template. A query built while the template runs, such as `metrics_sql (printf "SELECT revenue FROM %s" .user.metrics_view)`, is found for each viewer when the canvas loads, but the canvas can't check its filter settings against that metrics view in advance. To use a user attribute in a query, put it inside the text instead, rendered with `as_sql_string`: `metrics_sql "SELECT revenue FROM sales_metrics WHERE rep = {{ as_sql_string .user.email }}"`.
 - **No time comparison.** Queries get the canvas time range but not its comparison period, so the text can't show a change against the previous period.
 
 ## Image
@@ -241,4 +241,4 @@ To reuse one chart with different metrics views and fields, define it as a [cust
   width: 6
 ```
 
-A component file also keeps a large widget out of the canvas file. Rill doesn't parse a project file larger than 128 KB, and the limit applies to each file on its own, so a chart with a long Vega-Lite spec is better kept in its own file than inline. See [Move a Large Chart Out of the Canvas File](/developers/build/dashboards/canvas-widgets/custom-viz#move-a-large-chart-out-of-the-canvas-file).
+A component file also keeps a large widget out of the canvas file. Rill doesn't parse a resource YAML or SQL file larger than 512 KB, and the limit applies to each file on its own, so a chart with a long Vega-Lite spec is better kept in its own file than inline. See [Move a Large Chart Out of the Canvas File](/developers/build/dashboards/canvas-widgets/custom-viz#move-a-large-chart-out-of-the-canvas-file).

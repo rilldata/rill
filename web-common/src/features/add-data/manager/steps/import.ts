@@ -33,6 +33,10 @@ import {
 import { featureFlags } from "@rilldata/web-common/features/feature-flags.ts";
 import { generateBlobForNewResourceFile } from "@rilldata/web-common/features/entity-management/add/new-files.ts";
 import { getName } from "@rilldata/web-common/features/entity-management/name-utils.ts";
+import {
+  assertPrintableName,
+  escapeTemplateDelimiters,
+} from "@rilldata/web-common/features/connectors/connectors-utils.ts";
 import { maybeGetConnectorDriver } from "@rilldata/web-common/features/add-data/manager/steps/utils.ts";
 import { behaviourEvent } from "@rilldata/web-common/metrics/initMetrics.ts";
 import { BehaviourEventAction } from "@rilldata/web-common/metrics/service/BehaviourEventTypes.ts";
@@ -198,7 +202,9 @@ async function runCreateModelStep(
         (importFromConfig.database ? importFromConfig.database + "." : "") +
         (importFromConfig.schema ? importFromConfig.schema + "." : "") +
         importFromConfig.table;
-      const sql = `SELECT * FROM ${fromTableName}`;
+      // The table name comes from the connected database, so it must not be read as template code or as YAML.
+      assertPrintableName(fromTableName);
+      const sql = `SELECT * FROM ${escapeTemplateDelimiters(fromTableName)}`;
       yaml = generateSourceYAML(
         connectorDriver,
         {

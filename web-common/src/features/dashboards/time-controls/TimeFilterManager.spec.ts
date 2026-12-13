@@ -1,8 +1,13 @@
 import { YAMLConfigProvider } from "@rilldata/web-common/features/dashboards/providers/YAMLConfigProvider.svelte.ts";
 import {
+  AD_BIDS_EXPLORE_INIT,
   AD_BIDS_METRICS_INIT,
   AD_BIDS_METRICS_INIT_WITH_TIME,
   AD_BIDS_METRICS_NAME,
+  AD_BIDS_METRICS_VIEW,
+  AD_BIDS_OFFSET_TIMESTAMP_DIMENSION,
+  AD_BIDS_PUBLISHER_DIMENSION,
+  AD_BIDS_TIMESTAMP_DIMENSION,
 } from "@rilldata/web-common/features/dashboards/stores/test-data/data";
 import { INHERIT_TIME_RANGE_ALIAS } from "@rilldata/web-common/features/dashboards/time-controls/new-time-controls.ts";
 import { TimeFilterManager } from "@rilldata/web-common/features/dashboards/time-controls/TimeFilterManager.svelte.ts";
@@ -22,6 +27,7 @@ import {
 } from "@rilldata/web-common/lib/time/types.ts";
 import type { TimeFiltersConfig } from "@rilldata/web-common/features/dashboards/time-controls/time-filters-config.ts";
 import { ExploreStateURLParams } from "@rilldata/web-common/features/dashboards/url-state/url-params.ts";
+import { convertURLSearchParamsToExploreState } from "@rilldata/web-common/features/dashboards/url-state/convertURLSearchParamsToExploreState.ts";
 import { MetricsViewsProvider } from "@rilldata/web-common/features/metrics-views/providers/MetricsViewsProvider.svelte.ts";
 import {
   renderInRuntimeContext,
@@ -30,6 +36,9 @@ import {
 import { queryClient } from "@rilldata/web-common/lib/svelte-query/globalQueryClient";
 import { invalidateMetricsViewData } from "@rilldata/web-common/runtime-client/invalidation.ts";
 import { V1TimeGrain } from "@rilldata/web-common/runtime-client";
+import { getValidatedTimeGrain } from "@rilldata/web-common/lib/time/grains";
+import { V1TimeGrainToToken } from "@rilldata/web-common/lib/time/new-grains.ts";
+import { parseRillTime } from "@rilldata/web-common/features/dashboards/url-state/time-ranges/parser.ts";
 import { waitFor } from "@testing-library/svelte";
 import { Settings } from "luxon";
 import { get } from "svelte/store";
@@ -40,6 +49,8 @@ const OTHER_TIME_RANGE = "7D as of latest/D";
 // What getDefaultTimeRange picks for the 3 months of TIME_RANGE_SUMMARY.
 const RILL_DEFAULT_TIME_RANGE = TimeRangePreset.QUARTER_TO_DATE;
 const NO_TIME_METRICS_NAME = "AdBids_no_time";
+// Lists both of its time dimensions under `dimensions`, as the runtime does.
+const TWO_TIME_DIMENSIONS_METRICS_NAME = "AdBids_two_time_dimensions";
 const FAILED_TIME_RANGE_METRICS_NAME = "AdBids_failed_time_range";
 const TIME_RANGE_ERROR = "failed to query the time range";
 // The field is left out rather than set to undefined, which the response decoder rejects.
@@ -49,6 +60,7 @@ const { timeDimension: _, ...NO_TIME_METRICS_SPEC } = AD_BIDS_METRICS_INIT;
 const mocks = useMetricsViewMocks({
   [AD_BIDS_METRICS_NAME]: AD_BIDS_METRICS_INIT_WITH_TIME,
   [NO_TIME_METRICS_NAME]: NO_TIME_METRICS_SPEC,
+  [TWO_TIME_DIMENSIONS_METRICS_NAME]: AD_BIDS_METRICS_VIEW,
   [FAILED_TIME_RANGE_METRICS_NAME]: AD_BIDS_METRICS_INIT_WITH_TIME,
 });
 mocks.mockTimeRangeError(FAILED_TIME_RANGE_METRICS_NAME, TIME_RANGE_ERROR);
@@ -606,6 +618,251 @@ describe("TimeFilterManager", () => {
       await waitFor(() =>
         expect(changes.at(-1)).not.toContain(
           `${ExploreStateURLParams.TimeZone}=`,
+        ),
+      );
+    });
+  });
+
+  describe("invalid params", () => {
+    const HOURS_TIME_RANGE = "12h as of latest/h+1h";
+    const HIGHLIGHTED_TIME_RANGE =
+      "2024-03-26T00:00:00.000Z,2024-03-27T00:00:00.000Z";
+
+    async function createReadyManager() {
+      const { manager } = createManager();
+      await waitFor(() => expect(manager.ready).toBe(true));
+      return manager;
+    }
+
+    function paramsAfterResolving(manager: TimeFilterManager) {
+      const params = new URLSearchParams();
+      manager.applyFilterToParams(params);
+      return params;
+    }
+
+    const cases: {
+      title: string;
+      params: Record<string, string>;
+      // From `setUrlParams`. The url parser reports the same for these params.
+      errors: string[];
+      // Corrections from `resolveIntervals`, which the url parser has no part in.
+      resolveErrors?: string[];
+      // Params `applyFilterToParams` writes once the interval resolved.
+      expectedParams: Record<string, string | null>;
+    }[] = [
+      {
+        title: "keeps valid params",
+        params: {
+          tr: DEFAULT_TIME_RANGE,
+          grain: "day",
+          compare_tr: TimeComparisonOption.WEEK,
+          highlighted_tr: HIGHLIGHTED_TIME_RANGE,
+        },
+        errors: [],
+        expectedParams: {
+          tr: DEFAULT_TIME_RANGE,
+          grain: "day",
+          compare_tr: TimeComparisonOption.WEEK,
+          highlighted_tr: HIGHLIGHTED_TIME_RANGE,
+        },
+      },
+      {
+        title: "keeps a rill time comparison",
+        params: { tr: DEFAULT_TIME_RANGE, compare_tr: "-14D to -7D" },
+        errors: [],
+        expectedParams: { compare_tr: "-14D to -7D" },
+      },
+      {
+        title: "falls back to the default range for an invalid range",
+        params: { tr: "not a range" },
+        errors: ['Selected time range: "not a range" is not valid.'],
+        expectedParams: { tr: RILL_DEFAULT_TIME_RANGE },
+      },
+      {
+        title: "drops an unknown grain",
+        params: { tr: DEFAULT_TIME_RANGE, grain: "fortnight" },
+        errors: ['Selected time grain: "fortnight" is not valid.'],
+        expectedParams: { grain: null },
+      },
+      {
+        title: "drops an unknown time dimension",
+        params: { tr: DEFAULT_TIME_RANGE, td: "renamed_timestamp" },
+        errors: [],
+        expectedParams: { tr: DEFAULT_TIME_RANGE, td: null },
+      },
+      {
+        title: "drops an invalid comparison",
+        params: { tr: DEFAULT_TIME_RANGE, compare_tr: "not a comparison" },
+        errors: [
+          'Selected compare time range: "not a comparison" is not valid.',
+        ],
+        expectedParams: { compare_tr: null },
+      },
+      {
+        title: "drops an invalid highlighted range",
+        params: { tr: DEFAULT_TIME_RANGE, highlighted_tr: "not,a range" },
+        errors: [
+          'Selected highlighted time range: "not,a range" is not valid.',
+        ],
+        expectedParams: { highlighted_tr: null },
+      },
+      {
+        title: "corrects a grain the resolved interval does not allow",
+        params: { tr: HOURS_TIME_RANGE, grain: "day" },
+        errors: [],
+        resolveErrors: [
+          'Selected time grain: "day" is not valid. It is not available for the selected time range.',
+        ],
+        expectedParams: { tr: HOURS_TIME_RANGE, grain: "hour" },
+      },
+      {
+        title: "turns off a comparison on all time",
+        params: {
+          tr: TimeRangePreset.ALL_TIME,
+          compare_tr: TimeComparisonOption.WEEK,
+        },
+        errors: [],
+        resolveErrors: [
+          `Selected compare time range: "${TimeComparisonOption.WEEK}" is not valid. All time has nothing before it to compare against.`,
+        ],
+        expectedParams: { tr: TimeRangePreset.ALL_TIME, compare_tr: null },
+      },
+      {
+        title: "reports a range no metrics view resolves",
+        params: { tr: "3D as of latest/D" },
+        errors: [],
+        resolveErrors: [
+          'Selected time range: "3D as of latest/D" is not valid.',
+        ],
+        expectedParams: {},
+      },
+    ];
+
+    for (const {
+      title,
+      params,
+      errors,
+      resolveErrors = [],
+      expectedParams,
+    } of cases) {
+      it(title, async () => {
+        mocks.mockResolvedRillTimes(AD_BIDS_METRICS_NAME, {
+          ...RESOLVED_RILL_TIMES,
+          [RILL_DEFAULT_TIME_RANGE]: {
+            start: "2024-01-01T00:00:00.000Z",
+            end: "2024-04-01T00:00:00.000Z",
+            grain: V1TimeGrain.TIME_GRAIN_WEEK,
+          },
+          [TimeRangePreset.ALL_TIME]: {
+            start: TIME_RANGE_SUMMARY.min,
+            end: TIME_RANGE_SUMMARY.max,
+            grain: V1TimeGrain.TIME_GRAIN_WEEK,
+          },
+        });
+        const manager = await createReadyManager();
+
+        const searchParams = new URLSearchParams(params);
+        const parseErrors = manager.storeSync.setUrlParams(searchParams);
+        const returnedResolveErrors = await manager.resolveIntervals();
+
+        expect(parseErrors.map((e) => e.message)).toEqual(errors);
+        expect(returnedResolveErrors.map((e) => e.message)).toEqual(
+          resolveErrors,
+        );
+        const { errors: parserErrors } = convertURLSearchParamsToExploreState(
+          searchParams,
+          AD_BIDS_METRICS_INIT_WITH_TIME,
+          AD_BIDS_EXPLORE_INIT,
+        );
+        expect(parserErrors.map((e) => e.message)).toEqual(errors);
+        const resolvedParams = paramsAfterResolving(manager);
+        for (const [key, value] of Object.entries(expectedParams)) {
+          expect(resolvedParams.get(key), key).toEqual(value);
+        }
+      });
+    }
+
+    // Explores sharing a metrics view can expose different time dimensions.
+    it("drops a time dimension the explore does not expose", async () => {
+      mocks.mockTimeRangeSummary(
+        TWO_TIME_DIMENSIONS_METRICS_NAME,
+        TIME_RANGE_SUMMARY,
+      );
+      const explore = {
+        ...AD_BIDS_EXPLORE_INIT,
+        metricsView: TWO_TIME_DIMENSIONS_METRICS_NAME,
+        dimensions: [AD_BIDS_PUBLISHER_DIMENSION, AD_BIDS_TIMESTAMP_DIMENSION],
+      };
+      const yamlConfigProvider = new YAMLConfigProvider();
+      yamlConfigProvider.update({ restrictedDimensions: explore.dimensions });
+      const { manager } = createManager(undefined, yamlConfigProvider, {}, [
+        TWO_TIME_DIMENSIONS_METRICS_NAME,
+      ]);
+      await waitFor(() => expect(manager.ready).toBe(true));
+
+      for (const [timeDimension, expected] of [
+        [AD_BIDS_OFFSET_TIMESTAMP_DIMENSION, undefined],
+        [AD_BIDS_TIMESTAMP_DIMENSION, AD_BIDS_TIMESTAMP_DIMENSION],
+      ]) {
+        const searchParams = new URLSearchParams({
+          tr: DEFAULT_TIME_RANGE,
+          td: timeDimension!,
+        });
+        manager.storeSync.setUrlParams(searchParams);
+        expect(manager.timeDimension).toEqual(expected);
+
+        const { partialExploreState } = convertURLSearchParamsToExploreState(
+          searchParams,
+          AD_BIDS_METRICS_VIEW,
+          explore,
+        );
+        expect(partialExploreState.selectedTimeDimension).toEqual(expected);
+      }
+    });
+
+    it("corrects a disallowed grain the way the time control store does", async () => {
+      const yearRange = "2023-01-01T00:00:00Z to 2024-01-01T00:00:00Z";
+      mocks.mockResolvedRillTimes(AD_BIDS_METRICS_NAME, {
+        [yearRange]: {
+          start: "2023-01-01T00:00:00.000Z",
+          end: "2024-01-01T00:00:00.000Z",
+        },
+      });
+      const manager = await createReadyManager();
+
+      manager.storeSync.setUrlParams(
+        new URLSearchParams({ tr: yearRange, grain: "minute" }),
+      );
+      await manager.resolveIntervals();
+
+      // `getTimeControlState` validates the url grain with `getValidatedTimeGrain`.
+      const expectedGrain = getValidatedTimeGrain(
+        manager.interval,
+        V1TimeGrain.TIME_GRAIN_MINUTE,
+        V1TimeGrain.TIME_GRAIN_MINUTE,
+        parseRillTime(yearRange),
+      );
+      expect(manager.urlTimeGrain).not.toEqual(V1TimeGrain.TIME_GRAIN_MINUTE);
+      expect(manager.urlTimeGrain).toEqual(expectedGrain);
+      expect(
+        paramsAfterResolving(manager).get(ExploreStateURLParams.TimeGrain),
+      ).toEqual(V1TimeGrainToToken[expectedGrain!]);
+    });
+
+    it("corrects the live url once the interval resolves", async () => {
+      const manager = await createReadyManager();
+      const changes: string[] = [];
+      manager.storeSync.on("internal-change", (params) =>
+        changes.push(params.toString()),
+      );
+
+      manager.storeSync.setUrlParams(
+        new URLSearchParams({ tr: HOURS_TIME_RANGE, grain: "day" }),
+      );
+
+      await waitFor(() =>
+        expect(changes.at(-1)).toContain(
+          `${ExploreStateURLParams.TimeGrain}=hour`,
         ),
       );
     });

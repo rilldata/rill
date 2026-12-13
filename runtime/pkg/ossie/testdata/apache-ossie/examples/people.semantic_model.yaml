@@ -1,0 +1,71 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+version: "0.3.0.dev0"
+name: people_hr
+description: "Employee, department, and employee exit records from an HR system."
+datasets:
+  - name: EMPLOYEE
+    source: "hr.employee"
+    primary_key: [ EMPLOYEE_ID ]
+    fields:
+      - name: EMPLOYEE_ID
+        expression:
+          sql: EMPLOYEE_ID
+        datatype: String
+      - name: STATUS
+        expression:
+          sql: STATUS
+        datatype: String
+      - name: DEPARTMENT_CODE
+        expression:
+          sql: DEPARTMENT_CODE
+        datatype: String
+      - name: MANAGER_ID
+        description: "EMPLOYEE_ID of the direct manager; NULL for the top of the organization."
+        expression:
+          sql: MANAGER_ID
+        datatype: String
+  - name: DEPARTMENT
+    source: "hr.department"
+    primary_key: [ DEPARTMENT_CODE ]
+    fields:
+      - name: DEPARTMENT_CODE
+        expression:
+          sql: DEPARTMENT_CODE
+        datatype: String
+      - name: DEPARTMENT_NAME
+        expression:
+          sql: DEPARTMENT_NAME
+        datatype: String
+  - name: EMPLOYEE_EXIT
+    description: "One row per exit: an employee who is rehired and leaves again has two rows."
+    source: "hr.employee_exit"
+    primary_key: [ EMPLOYEE_ID, EXIT_DATE ]
+    fields:
+      - name: EMPLOYEE_ID
+        expression:
+          sql: EMPLOYEE_ID
+        datatype: String
+      - name: EXIT_DATE
+        expression:
+          sql: EXIT_DATE
+        datatype: Date
+      - name: REGRETTABLE
+        expression:
+          sql: REGRETTABLE
+        datatype: Boolean

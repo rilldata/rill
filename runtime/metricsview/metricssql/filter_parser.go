@@ -379,10 +379,18 @@ func parsePatternLikeOrIlike(ctx context.Context, n *ast.PatternLikeOrIlikeExpr,
 	}, nil
 }
 
+// maxBetweenOperandSize caps the number of nodes in the operand of BETWEEN, which the parsed expression holds twice.
+// A column, a value or a cast of one is a handful of nodes;
+// the cap stops BETWEEN nested in its own operand from doubling the expression at every level.
+const maxBetweenOperandSize = 32
+
 func parseBetween(ctx context.Context, n *ast.BetweenExpr, q *query) (*metricsview.Expression, error) {
 	expr, err := parseFilter(ctx, n.Expr, nil, q)
 	if err != nil {
 		return nil, err
+	}
+	if expressionSize(expr, maxBetweenOperandSize) > maxBetweenOperandSize {
+		return nil, fmt.Errorf("metrics sql: the operand of BETWEEN is too complex, expression %q", restore(n.Expr))
 	}
 
 	left, err := parseFilter(ctx, n.Left, n.Expr, q)
@@ -576,4 +584,28 @@ func parseCastExpr(ctx context.Context, node, context ast.ExprNode, q *query) (*
 	default:
 		return nil, fmt.Errorf("metrics sql: unsupported type %T, expression %q", node, restore(node))
 	}
+}
+
+// expressionSize counts the nodes of e as it is serialized, counting a shared node once per reference,
+// and stops counting once the count exceeds limit.
+func expressionSize(e *metricsview.Expression, limit int) int {
+	if e == nil {
+		return 0
+	}
+	n := 1
+	if e.Condition != nil {
+		for _, sub := range e.Condition.Expressions {
+			if n > limit {
+				return n
+			}
+			n += expressionSize(sub, limit-n)
+		}
+	}
+	if e.Subquery != nil && n <= limit {
+		n += expressionSize(e.Subquery.Where, limit-n)
+		if n <= limit {
+			n += expressionSize(e.Subquery.Having, limit-n)
+		}
+	}
+	return n
 }

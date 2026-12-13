@@ -18,7 +18,16 @@
   export let ownerId: string;
   export let lastRunErrorMessage: string | undefined;
 
-  const humanReadableFrequency = cronstrue.toString(frequency);
+  // A report without a cron has no schedule to show.
+  // cronstrue throws on syntax the runtime accepts, such as "@every 1h", so show those as written.
+  let humanReadableFrequency = "";
+  if (frequency) {
+    try {
+      humanReadableFrequency = cronstrue.toString(frequency);
+    } catch {
+      humanReadableFrequency = frequency;
+    }
+  }
 </script>
 
 <a
@@ -50,8 +59,10 @@
         >{m.report_last_run({ time: formatRunDate(lastRun, timeZone) })}</span
       >
     {/if}
-    <span class="shrink-0">•</span>
-    <span class="shrink-0 truncate">{humanReadableFrequency}</span>
+    {#if humanReadableFrequency}
+      <span class="shrink-0">•</span>
+      <span class="shrink-0 truncate">{humanReadableFrequency}</span>
+    {/if}
     <ProjectAccessControls {organization} {project}>
       <svelte:fragment slot="manage-project">
         <span class="shrink-0">•</span>

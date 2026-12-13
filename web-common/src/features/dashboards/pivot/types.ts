@@ -92,6 +92,10 @@ export interface PivotState {
   // Per-measure conditional formatting, keyed by measure name. Measures not
   // present here render without any cell formatting.
   measureFormatting?: Record<string, PivotMeasureFormatting>;
+  // A flat table's rows before it was flattened, which switching back to a
+  // nested table restores (see unflattenPivotChips). URLs and bookmarks do
+  // not carry it, so a table they load goes back to the default layout.
+  nestLayout?: PivotNestLayout;
 }
 
 export interface PivotSortColumnValue {
@@ -114,6 +118,13 @@ export type PivotSortTarget =
       column_values: PivotSortColumnValue[];
       desc: boolean;
     };
+
+/** What a nested pivot's rows held before it was flattened. */
+export type PivotNestLayout = {
+  // The row chips, in order
+  rows: Array<Pick<PivotChipData, "id" | "type">>;
+  measuresOnRows: boolean;
+};
 
 export type PivotTableMode = "flat" | "nest";
 

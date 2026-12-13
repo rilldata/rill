@@ -251,6 +251,10 @@ type capturingAIService struct {
 	calls []*drivers.CompleteOptions
 }
 
+func (a *capturingAIService) Models() *drivers.AIModels {
+	return nil
+}
+
 func (a *capturingAIService) Complete(ctx context.Context, opts *drivers.CompleteOptions) (*drivers.CompleteResult, error) {
 	a.calls = append(a.calls, opts)
 	return &drivers.CompleteResult{
