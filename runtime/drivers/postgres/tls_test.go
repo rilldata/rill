@@ -259,3 +259,48 @@ func TestPgxConfigHostAccess(t *testing.T) {
 	require.Nil(t, cfg.TLSConfig.RootCAs)
 	require.Empty(t, cfg.TLSConfig.Certificates)
 }
+
+func TestPgxConfigHostFiles(t *testing.T) {
+	cert, key := testCertificate(t)
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "client.crt"), []byte(cert), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "client.key"), []byte(key), 0o600))
+	passfile := filepath.Join(dir, "pgpass")
+	require.NoError(t, os.WriteFile(passfile, []byte("*:*:*:*:hostsecret\n"), 0o600))
+	t.Setenv("PGPASSFILE", passfile)
+	t.Setenv("PGSSLCERT", filepath.Join(dir, "client.crt"))
+	t.Setenv("PGSSLKEY", filepath.Join(dir, "client.key"))
+
+	tests := []struct {
+		name    string
+		config  *ConfigProperties
+		wantErr string
+	}{
+		{name: "keyword/value", config: &ConfigProperties{DSN: "host=db.example.com user=u sslmode=require"}},
+		{name: "URL", config: &ConfigProperties{DatabaseURL: "postgres://u@db.example.com/db?sslmode=require"}},
+		{name: "keyword/value passfile", config: &ConfigProperties{DSN: "host=db.example.com user=u passfile=" + passfile}, wantErr: `"passfile"`},
+		{name: "keyword/value certificate after quoted value", config: &ConfigProperties{DSN: "host='db.example.com'sslcert=/etc/x sslkey=/etc/y"}, wantErr: `"sslcert"`},
+		{name: "keyword/value service file", config: &ConfigProperties{DSN: "host=db.example.com service=x servicefile=/etc/passwd"}, wantErr: `"service"`},
+		{name: "URL root certificate", config: &ConfigProperties{DatabaseURL: "postgres://u@db.example.com/db?sslrootcert=/dev/zero"}, wantErr: `"sslrootcert"`},
+		{name: "Unix socket", config: &ConfigProperties{DSN: "host=/var/run/postgresql user=u"}, wantErr: "Unix sockets"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg, err := tt.config.pgxConfig()
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			require.Empty(t, cfg.Password)
+			require.Empty(t, cfg.TLSConfig.Certificates)
+
+			// With host access, pgx reads the host's password file and client certificate.
+			tt.config.AllowHostAccess = true
+			cfg, err = tt.config.pgxConfig()
+			require.NoError(t, err)
+			require.Equal(t, "hostsecret", cfg.Password)
+			require.Len(t, cfg.TLSConfig.Certificates, 1)
+		})
+	}
+}

@@ -44,6 +44,7 @@ func csvHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func TestHTTPToDuckDBTransfer(t *testing.T) {
+	allowLocalServers(t)
 	// Create a test server using the handler
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/data.csv" {

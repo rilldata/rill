@@ -308,6 +308,106 @@ func TestRestrictedAccessGeneric(t *testing.T) {
 	}
 }
 
+// TestRestrictedAccessLockedConfiguration checks that queries cannot change the Settings of a restricted database or most other settings,
+// and cannot create secrets that would send DuckDB's requests around them.
+func TestRestrictedAccessLockedConfiguration(t *testing.T) {
+	ctx := t.Context()
+	dirs := prepareRestrictedAccessDirs(t)
+	opts := &DBOptions{
+		LocalPath:      dirs.local,
+		MemoryLimitGB:  1,
+		CPU:            1,
+		ReadWriteRatio: 0.5,
+		DBInitQueries:  []string{"INSTALL httpfs", "LOAD httpfs"},
+		RestrictedAccess: &RestrictedAccess{
+			AllowedLocations: allowDirs(dirs.allowed),
+			SecretDirectory:  dirs.secrets,
+			// The azure extension is not loaded, so its setting is skipped.
+			Settings: map[string]string{"http_proxy": "127.0.0.1:9", "azure_http_proxy": "http://127.0.0.1:9"},
+		},
+		Logger: zap.NewNop(),
+	}
+	db, err := NewDB(ctx, opts)
+	require.NoError(t, err)
+	defer db.Close()
+
+	// Queries and the reason they are refused.
+	refused := map[string]string{
+		"SET GLOBAL http_proxy = '10.0.0.1:3128'":                                                         "locked",
+		"RESET http_proxy":                                                                                "locked",
+		"SET lock_configuration = false":                                                                  "locked",
+		"SET allowed_configs = ['http_proxy']":                                                            "locked",
+		"CALL enable_logging(storage = 'file', storage_path = 'log')":                                     "locked",
+		"CREATE SECRET s (TYPE http, HTTP_PROXY '10.0.0.1:3128')":                                         "not allowed",
+		"SET VARIABLE p = 'credential' || '_chain'; CREATE SECRET s (TYPE s3, PROVIDER getvariable('p'))": "must be a literal",
+	}
+	allowed := []string{
+		"SET threads = 1",
+		"SET TimeZone = 'UTC'",
+		"SET max_expression_depth TO 250",
+		"CREATE TEMPORARY SECRET s (TYPE s3, PROVIDER config, KEY_ID 'key', SECRET 'secret')",
+	}
+
+	conn, release, err := db.AcquireReadConnection(ctx)
+	require.NoError(t, err)
+	var proxy string
+	require.NoError(t, conn.QueryRowxContext(ctx, "SELECT current_setting('http_proxy')").Scan(&proxy))
+	require.Equal(t, "127.0.0.1:9", proxy)
+	for q, reason := range refused {
+		_, err = conn.ExecContext(ctx, q)
+		require.ErrorContains(t, err, reason, q)
+	}
+	for _, q := range allowed {
+		_, err = conn.ExecContext(ctx, q)
+		require.NoError(t, err, q)
+	}
+	require.NoError(t, release())
+
+	for q, reason := range refused {
+		_, err = db.CreateTableAsSelect(ctx, "t", "SELECT 1", &CreateTableOptions{InitQueries: []string{q}})
+		require.ErrorContains(t, err, reason, q)
+		_, err = db.CreateTableAsSelect(ctx, "t", "SELECT 1", &CreateTableOptions{BeforeCreateFn: execFn(q)})
+		require.ErrorContains(t, err, reason, q)
+	}
+	_, err = db.CreateTableAsSelect(ctx, "t", "SELECT current_setting('http_proxy') AS proxy", &CreateTableOptions{InitQueries: allowed})
+	require.NoError(t, err)
+
+	// Init queries that run on new connections are checked when the database opens.
+	opts.LocalPath = t.TempDir()
+	opts.RestrictedAccess.AllowedLocations = allowDirs(dirs.allowed, opts.LocalPath)
+	opts.ConnInitQueries = []string{"CREATE SECRET s (TYPE http, HTTP_PROXY '10.0.0.1:3128')"}
+	_, err = NewDB(ctx, opts)
+	require.ErrorContains(t, err, "not allowed")
+}
+
+func TestCheckRestrictedQuery(t *testing.T) {
+	for _, q := range []string{
+		"SELECT 1",
+		"CREATE TABLE proxies AS SELECT 1",
+		"SELECT provider FROM duckdb_secrets()",
+		"CREATE TEMPORARY SECRET s (TYPE s3, KEY_ID 'key', SECRET 'secret')",
+		"CREATE SECRET s (TYPE s3, PROVIDER config, KEY_ID 'key', SECRET 'secret')",
+		`CREATE SECRET s (TYPE azure, "PROVIDER" 'service_principal', TENANT_ID 't', CLIENT_ID 'c', CLIENT_SECRET 's', ACCOUNT_NAME 'a')`,
+	} {
+		require.NoError(t, CheckRestrictedQuery(q), q)
+	}
+	for _, q := range []string{
+		"CREATE SECRET s (TYPE http, HTTP_PROXY 'host:3128')",
+		"create secret s (type http, http_proxy_password 'x')",
+		`CREATE SECRET s (TYPE azure, "Http_Proxy" 'host:3128', ACCOUNT_NAME 'a')`,
+		"CREATE SECRET s (TYPE azure, PROVIDER credential_chain, CHAIN 'cli', ACCOUNT_NAME 'a')",
+		"CREATE SECRET s (TYPE azure, PROVIDER 'MANAGED_IDENTITY', ACCOUNT_NAME 'a')",
+		"CREATE SECRET s (TYPE azure, PROVIDER service_principal, CLIENT_CERTIFICATE_PATH '/etc/key.pem', ACCOUNT_NAME 'a')",
+		// DuckDB evaluates the provider as an expression.
+		"CREATE SECRET s (TYPE azure, PROVIDER concat('credential', '_chain'), ACCOUNT_NAME 'a')",
+		"CREATE SECRET s (TYPE azure, PROVIDER getvariable('p'), ACCOUNT_NAME 'a')",
+		"CREATE SECRET s (TYPE azure, PROVIDER E'config', ACCOUNT_NAME 'a')",
+		"CREATE SECRET s (TYPE azure, PROVIDER /* config */ getvariable('p'))",
+	} {
+		require.Error(t, CheckRestrictedQuery(q), q)
+	}
+}
+
 func TestAttachBeforeRestriction(t *testing.T) {
 	ctx := t.Context()
 	dirs := prepareRestrictedAccessDirs(t)

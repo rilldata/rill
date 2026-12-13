@@ -186,6 +186,8 @@ type configProperties struct {
 	QuerySettings string `mapstructure:"query_settings"`
 	// EmbedPort is the port to run Clickhouse locally (0 is random port).
 	EmbedPort int `mapstructure:"embed_port"`
+	// AllowHostAccess is set by the runtime. Without it, the driver does not run an embedded ClickHouse server.
+	AllowHostAccess bool `mapstructure:"allow_host_access"`
 	// CanScaleToZero indicates if the underlying Clickhouse service may scale to zero when idle.
 	// When set to true, we try to avoid too frequent non-user queries to the database (such as alert checks and fetching metrics).
 	CanScaleToZero bool `mapstructure:"can_scale_to_zero"`
@@ -282,6 +284,12 @@ func (d driver) Open(ctx context.Context, connectorName, instanceID string, conf
 		// database
 		opts.Auth.Database = conf.Database
 	} else if conf.Provision {
+		// The embedded server runs with the runtime's environment and network access, and with a passwordless default user,
+		// so a hosted runtime must not run one.
+		// Projects can set `provision` directly, and the runtime also sets it when the admin service cannot provision a managed connector.
+		if !conf.AllowHostAccess {
+			return nil, errors.New("an embedded ClickHouse server requires host access, which is disabled: set 'dsn' or 'host'")
+		}
 		// run clickhouse locally
 		dataDir, err := st.DataDir(instanceID)
 		if err != nil {

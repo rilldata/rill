@@ -5,11 +5,15 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"errors"
+	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // ResolveLibpqDSN resolves a DSN for libpq-based clients, such as DuckDB's postgres extension.
@@ -71,12 +75,29 @@ func (c *ConfigProperties) hasCertificateContents() bool {
 // that requires host access, and is skipped when contents are provided.
 func (c *ConfigProperties) pgxConfig() (*pgx.ConnConfig, error) {
 	dsn := c.ResolveDSN()
-	if c.hasCertificateContents() || !c.AllowHostAccess && c.DSN == "" && c.DatabaseURL == "" {
+	if !c.AllowHostAccess {
+		var err error
+		dsn, err = withoutHostFiles(dsn, c.DSN != "" || c.DatabaseURL != "")
+		if err != nil {
+			return nil, err
+		}
+	} else if c.hasCertificateContents() {
 		dsn += " sslrootcert='' sslcert='' sslkey=''"
 	}
 	cfg, err := pgx.ParseConfig(dsn)
 	if err != nil {
 		return nil, err
+	}
+	if !c.AllowHostAccess {
+		hosts := []string{cfg.Host}
+		for _, fallback := range cfg.Fallbacks {
+			hosts = append(hosts, fallback.Host)
+		}
+		for _, host := range hosts {
+			if network, _ := pgconn.NetworkAddress(host, cfg.Port); network == "unix" {
+				return nil, errors.New("postgres: Unix sockets require host access, which is disabled")
+			}
+		}
 	}
 	if !c.hasCertificateContents() {
 		return cfg, nil
@@ -108,6 +129,46 @@ func (c *ConfigProperties) pgxConfig() (*pgx.ConnConfig, error) {
 		}
 	}
 	return cfg, nil
+}
+
+// hostFileSettings are the connection settings with which pgx reads files on the host:
+// a password file, a service file whose settings it applies, and TLS certificates and keys, which it may send to the server.
+var hostFileSettings = []string{"passfile", "service", "servicefile", "sslrootcert", "sslcert", "sslkey"}
+
+// keywordValueHostFileRegex matches hostFileSettings in a keyword/value connection string.
+// pgx separates settings with whitespace, or nothing after a quoted value.
+// It may match inside a value too, which only refuses a connection string that would be safe.
+var keywordValueHostFileRegex = regexp.MustCompile(`(?:^|[\s'])(passfile|service|servicefile|sslrootcert|sslcert|sslkey)\s*=`)
+
+// withoutHostFiles returns dsn with settings that stop pgx from reading files on the host,
+// which it otherwise does by default and from PG* environment variables.
+// If raw is set, dsn comes from project files, and it is an error for it to set any of the hostFileSettings.
+func withoutHostFiles(dsn string, raw bool) (string, error) {
+	if strings.HasPrefix(dsn, "postgres://") || strings.HasPrefix(dsn, "postgresql://") {
+		u, err := url.Parse(dsn)
+		if err != nil {
+			return "", errors.New("postgres: invalid connection URL")
+		}
+		// pgx uses the first value of a repeated URL parameter, so set the values instead of appending them.
+		q := u.Query()
+		for _, key := range hostFileSettings {
+			if q.Has(key) {
+				return "", fmt.Errorf("postgres: the %q setting requires host access, which is disabled", key)
+			}
+		}
+		for _, key := range []string{"passfile", "sslrootcert", "sslcert", "sslkey"} {
+			q.Set(key, "")
+		}
+		u.RawQuery = q.Encode()
+		return u.String(), nil
+	}
+	if raw {
+		if m := keywordValueHostFileRegex.FindStringSubmatch(dsn); m != nil {
+			return "", fmt.Errorf("postgres: the %q setting requires host access, which is disabled", m[1])
+		}
+	}
+	// pgx uses the last value of a repeated keyword.
+	return dsn + " passfile='' sslrootcert='' sslcert='' sslkey=''", nil
 }
 
 func (c *ConfigProperties) parseCertificates() (*x509.CertPool, []tls.Certificate, error) {

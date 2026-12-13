@@ -140,6 +140,8 @@ type ConfigProperties struct {
 	SSL bool `mapstructure:"ssl"`
 	// LogQueries enables SQL query logging.
 	LogQueries bool `mapstructure:"log_queries"`
+	// AllowHostAccess is set by the runtime; without it, the DSN cannot use the host's Unix sockets.
+	AllowHostAccess bool `mapstructure:"allow_host_access"`
 }
 
 // Validate checks the configuration for errors.
@@ -334,7 +336,10 @@ func (c *connection) AsModelManager(instanceID string) (drivers.ModelManager, er
 // initDB initializes the database connection.
 // Called during drivers.Open to establish connection upfront.
 func (c *connection) initDB(ctx context.Context) error {
-	dsn := c.buildDSN()
+	dsn, err := c.buildDSN()
+	if err != nil {
+		return err
+	}
 
 	db, err := sqlx.Open("mysql", dsn)
 	if err != nil {
@@ -396,10 +401,18 @@ func (c *connection) initDB(ctx context.Context) error {
 }
 
 // buildDSN constructs the MySQL DSN from configuration.
-func (c *connection) buildDSN() string {
-	// If DSN is provided, use it as-is (MySQL format expected)
+func (c *connection) buildDSN() (string, error) {
 	if c.configProp.DSN != "" {
-		return c.configProp.DSN
+		cfg, err := mysql.ParseDSN(c.configProp.DSN)
+		if err != nil {
+			return "", fmt.Errorf("invalid DSN: %w", err)
+		}
+		// With allowAllFiles, the server can request any file the runtime can read (LOAD DATA LOCAL INFILE), which Rill never needs.
+		cfg.AllowAllFiles = false
+		if !c.configProp.AllowHostAccess && cfg.Net != "tcp" && cfg.Net != "tcp4" && cfg.Net != "tcp6" {
+			return "", fmt.Errorf("network %q requires host access, which is disabled", cfg.Net)
+		}
+		return cfg.FormatDSN(), nil
 	}
 
 	// Build DSN from individual fields
@@ -426,5 +439,5 @@ func (c *connection) buildDSN() string {
 		cfg.TLSConfig = "true"
 	}
 
-	return cfg.FormatDSN()
+	return cfg.FormatDSN(), nil
 }

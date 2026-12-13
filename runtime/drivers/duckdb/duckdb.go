@@ -680,17 +680,18 @@ func (c *connection) commonInitQueries() []string {
 		"INSTALL 'icu'",
 		"INSTALL 'parquet'",
 		"INSTALL 'httpfs'",
-		"INSTALL 'spatial'",
 		"LOAD 'json'",
 		"LOAD 'icu'",
 		"LOAD 'parquet'",
 		"LOAD 'httpfs'",
-		"LOAD 'spatial'",
 	}
-	// The sqlite extension opens files itself, ignoring the restriction on DuckDB's access in hosted environments (see restrictedAccess),
-	// so it is only available when access is not restricted.
+	// Some extensions open files themselves, ignoring the restriction on DuckDB's access in hosted environments (see restrictedAccess),
+	// so they are only available when access is not restricted:
+	// the sqlite extension opens SQLite files anywhere,
+	// and the spatial extension's GDAL readers open the files and URLs that a file refers to, such as the sources of a VRT file,
+	// whatever the file is named, so ST_Read and plain FROM 'file.gpkg' scans could read any host file.
 	if !c.config.restrictAccess() {
-		qrys = append(qrys, "INSTALL 'sqlite'", "LOAD 'sqlite'")
+		qrys = append(qrys, "INSTALL 'sqlite'", "LOAD 'sqlite'", "INSTALL 'spatial'", "LOAD 'spatial'")
 	}
 	return append(qrys,
 		"SET GLOBAL timezone='UTC'",

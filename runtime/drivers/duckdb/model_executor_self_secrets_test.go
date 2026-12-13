@@ -50,6 +50,7 @@ func TestSecretsIgnoreModelHostAccess(t *testing.T) {
 // TestAutoDetectedHTTPSecretScope checks that an https connector's headers are only sent to other URLs
 // when the model selects the connector or the connector scopes its headers to the URL.
 func TestAutoDetectedHTTPSecretScope(t *testing.T) {
+	allowLocalServers(t)
 	var mu sync.Mutex
 	var authHeaders []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -117,6 +118,7 @@ func TestAutoDetectedHTTPSecretScope(t *testing.T) {
 
 // TestAutoDetectedHTTPSecretScopeObjectStoreOutput checks the same for models that write DuckDB query results to object storage.
 func TestAutoDetectedHTTPSecretScopeObjectStoreOutput(t *testing.T) {
+	allowLocalServers(t)
 	var mu sync.Mutex
 	var authHeaders []string
 	httpsServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

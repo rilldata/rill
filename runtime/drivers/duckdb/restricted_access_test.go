@@ -13,12 +13,14 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 	"github.com/rilldata/rill/runtime/drivers"
 	activity "github.com/rilldata/rill/runtime/pkg/activity"
+	"github.com/rilldata/rill/runtime/pkg/safehttp"
 	"github.com/rilldata/rill/runtime/storage"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
@@ -168,11 +170,70 @@ func TestHostedObjectStoreRead(t *testing.T) {
 	defer s3Handle.Close()
 
 	h := newHostedTestHandle(t, map[string]drivers.Handle{"s3": s3Handle})
-	res := h.executeModel(t, "SELECT * FROM read_csv('s3://bucket/data.csv')", map[string]any{"create_secrets_from_connectors": "s3"})
+	props := map[string]any{"create_secrets_from_connectors": "s3"}
+
+	// Requests go through the proxy that refuses private addresses (see TestHostedNetworkRestricted),
+	// unless the deployment allows them.
+	_, err = h.execute(t.Context(), "SELECT * FROM read_csv('s3://bucket/data.csv')", props)
+	require.ErrorContains(t, err, "403")
+	mu.Lock()
+	require.Empty(t, requests)
+	mu.Unlock()
+	allowLocalServers(t)
+
+	res := h.executeModel(t, "SELECT * FROM read_csv('s3://bucket/data.csv')", props)
 	require.Equal(t, "42", h.queryString(t, fmt.Sprintf("SELECT x FROM %s", safeSQLName(res.Table))))
 	mu.Lock()
 	require.Contains(t, requests, "GET /bucket/data.csv")
 	mu.Unlock()
+}
+
+// TestHostedNetworkRestricted checks that, without host access, DuckDB's HTTP requests go through the proxy that refuses private addresses,
+// such as internal services and the cloud metadata server, and that project SQL cannot send them around it.
+func TestHostedNetworkRestricted(t *testing.T) {
+	ctx := t.Context()
+	var requests atomic.Int64
+	internal := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		_, _ = w.Write([]byte("internal"))
+	}))
+	defer internal.Close()
+	h := newHostedTestHandle(t, nil)
+	proxy, err := safehttp.ProxyAddress()
+	require.NoError(t, err)
+
+	// Reads and writes use the proxy.
+	require.Equal(t, proxy, h.queryString(t, "SELECT current_setting('http_proxy')"))
+	res := h.executeModel(t, "SELECT current_setting('http_proxy') AS proxy", nil)
+	require.Equal(t, proxy, h.queryString(t, fmt.Sprintf("SELECT proxy FROM %s", safeSQLName(res.Table))))
+
+	read := fmt.Sprintf("SELECT content FROM read_text(%s)", safeSQLString(internal.URL+"/x"))
+	_, err = h.execute(ctx, read, nil)
+	require.ErrorContains(t, err, "403")
+	olap, ok := h.handle.AsOLAP("")
+	require.True(t, ok)
+	_, err = olap.Query(ctx, &drivers.Statement{Query: read})
+	require.ErrorContains(t, err, "403")
+
+	// Project SQL cannot change the proxy or route requests around it.
+	for _, props := range []map[string]any{
+		{"pre_exec": "SET GLOBAL http_proxy = ''"},
+		{"pre_exec": "RESET http_proxy"},
+		{"pre_exec": fmt.Sprintf("CREATE TEMPORARY SECRET direct (TYPE http, HTTP_PROXY %s)", safeSQLString(strings.TrimPrefix(internal.URL, "http://")))},
+		{"init_queries": "SET GLOBAL enable_global_s3_configuration = true"},
+	} {
+		_, err = h.execute(ctx, read, props)
+		require.Error(t, err, props)
+	}
+	_, err = olap.Query(ctx, &drivers.Statement{Query: "SET GLOBAL http_proxy = ''"})
+	require.ErrorContains(t, err, "locked")
+	require.Zero(t, requests.Load())
+
+	// The spatial extension's GDAL readers open the files a file refers to without DuckDB's checks, so it is not available.
+	_, err = h.execute(ctx, "SELECT ST_AsText(ST_Point(1, 2)) AS p", map[string]any{"pre_exec": "LOAD spatial"})
+	require.Error(t, err)
+	_, err = olap.Query(ctx, &drivers.Statement{Query: "SELECT * FROM ST_Read('data/in.csv')"})
+	require.Error(t, err)
 }
 
 // TestHostedGitMetadataProtected checks that DuckDB can read the project's files in the Git checkout, but not Git's own files.
@@ -532,6 +593,13 @@ type hostedTestHandle struct {
 
 // newHostedTestHandle opens a DuckDB handle without host access, with storage laid out like the runtime does it.
 // The project repository is a Git checkout in the admin connector's data directory, and outsideFile is in another instance's directory.
+// allowLocalServers lets DuckDB's requests reach test servers on the loopback address,
+// which the proxy refuses without host access (see TestHostedNetworkRestricted).
+func allowLocalServers(t *testing.T) {
+	require.NoError(t, safehttp.SetAllowedPrefixes([]string{"127.0.0.1/32"}))
+	t.Cleanup(func() { require.NoError(t, safehttp.SetAllowedPrefixes(nil)) })
+}
+
 func newHostedTestHandle(t *testing.T, connectors map[string]drivers.Handle) *hostedTestHandle {
 	return newHostedTestHandleWithConfig(t, connectors, map[string]any{})
 }

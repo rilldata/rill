@@ -64,6 +64,9 @@ func (c *connection) Query(ctx context.Context, stmt *drivers.Statement) (*drive
 	if err := checkFileTransfer(stmt.Query); err != nil {
 		return nil, err
 	}
+	if err := c.configProperties.checkQuery(stmt.Query); err != nil {
+		return nil, err
+	}
 	db, err := c.getDB(ctx)
 	if err != nil {
 		return nil, err

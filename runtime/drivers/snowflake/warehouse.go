@@ -55,15 +55,12 @@ func (c *connection) QueryAsFiles(ctx context.Context, props map[string]any) (ou
 		return nil, err
 	}
 
-	var dsn string
-	if srcProps.DSN != "" { // get from src properties
-		dsn = srcProps.DSN
-	} else {
-		dsnResolved, err := c.configProperties.resolveDSN()
-		if err != nil {
-			return nil, err
-		}
-		dsn = dsnResolved
+	dsn, err := c.configProperties.connectionDSN(srcProps.DSN)
+	if err != nil {
+		return nil, err
+	}
+	if err := c.configProperties.checkQuery(srcProps.SQL); err != nil {
+		return nil, err
 	}
 
 	parallelFetchLimit := 5

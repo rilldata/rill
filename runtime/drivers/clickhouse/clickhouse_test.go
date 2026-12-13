@@ -4,7 +4,10 @@ import (
 	"testing"
 
 	"github.com/mitchellh/mapstructure"
+	"github.com/rilldata/rill/runtime/pkg/activity"
+	"github.com/rilldata/rill/runtime/storage"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
 )
 
 func TestManagedModePrecedence(t *testing.T) {
@@ -120,4 +123,9 @@ func TestManagedModePrecedence(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestProvisionRequiresHostAccess(t *testing.T) {
+	_, err := driver{}.Open(t.Context(), "clickhouse", "default", map[string]any{"provision": true, "embed_port": 9999}, storage.MustNew(t.TempDir(), nil), activity.NewNoopClient(), zap.NewNop())
+	require.ErrorContains(t, err, "requires host access")
 }

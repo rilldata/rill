@@ -20,6 +20,7 @@ import (
 	"github.com/rilldata/rill/runtime/pkg/graceful"
 	"github.com/rilldata/rill/runtime/pkg/observability"
 	"github.com/rilldata/rill/runtime/pkg/ratelimit"
+	"github.com/rilldata/rill/runtime/pkg/safehttp"
 	"github.com/rilldata/rill/runtime/server"
 	"github.com/rilldata/rill/runtime/storage"
 	"github.com/spf13/cobra"
@@ -108,6 +109,12 @@ type Config struct {
 	// AllowHostAccess controls whether instance can use host credentials and
 	// local_file sources can access directory outside repo
 	AllowHostAccess bool `default:"false" split_words:"true"`
+	// DeniedCIDRs are internal address ranges that project connections must not reach without host access, in addition to private ranges.
+	// It is for internal ranges that look public, such as a Kubernetes service range in Google's address space.
+	DeniedCIDRs []string `split_words:"true"`
+	// AllowedCIDRs are private address ranges that project connections may reach without host access, such as an object store in the same cluster.
+	// DeniedCIDRs take precedence.
+	AllowedCIDRs []string `split_words:"true"`
 	// DataDir stores data for all instances like duckdb file, temporary downloaded file etc.
 	// The data for each instance is stored in a child directory named instance_id
 	DataDir string `split_words:"true"`
@@ -148,6 +155,16 @@ func StartCmd(ch *cmdutil.Helper) *cobra.Command {
 			if err != nil {
 				fmt.Printf("error: failed to create logger: %s\n", err.Error())
 				os.Exit(1)
+			}
+
+			if err := safehttp.SetDeniedPrefixes(conf.DeniedCIDRs); err != nil {
+				logger.Fatal("invalid denied CIDRs", zap.Error(err))
+			}
+			if err := safehttp.SetAllowedPrefixes(conf.AllowedCIDRs); err != nil {
+				logger.Fatal("invalid allowed CIDRs", zap.Error(err))
+			}
+			if !conf.AllowHostAccess {
+				routeExtensionRequestsThroughProxy(logger)
 			}
 
 			// Init email client
@@ -331,4 +348,30 @@ func StartCmd(ch *cmdutil.Helper) *cobra.Command {
 		},
 	}
 	return startCmd
+}
+
+// routeExtensionRequestsThroughProxy points the HTTP clients of DuckDB's Delta and Azure extensions at the proxy that refuses private addresses,
+// which DuckDB's own requests use when access is restricted (see the duckdb driver's restrictedAccess).
+// Those clients ignore DuckDB's proxy settings, but read ALL_PROXY from the environment.
+// Go's HTTP clients ignore ALL_PROXY, so this does not affect them.
+func routeExtensionRequestsThroughProxy(logger *zap.Logger) {
+	addr, err := safehttp.ProxyAddress()
+	if err != nil {
+		logger.Fatal("failed to start the proxy for DuckDB extensions", zap.Error(err))
+	}
+	// Clients use HTTP_PROXY and HTTPS_PROXY instead of ALL_PROXY when they are set, and skip the proxy for the hosts in NO_PROXY.
+	if os.Getenv("HTTP_PROXY") != "" || os.Getenv("HTTPS_PROXY") != "" || os.Getenv("http_proxy") != "" || os.Getenv("https_proxy") != "" {
+		logger.Warn("HTTP_PROXY or HTTPS_PROXY is set, so DuckDB's Delta and Azure extensions use it instead of the proxy that refuses private addresses")
+	} else {
+		for _, k := range []string{"NO_PROXY", "no_proxy"} {
+			if err := os.Unsetenv(k); err != nil {
+				logger.Fatal("failed to unset environment variable", zap.String("name", k), zap.Error(err))
+			}
+		}
+	}
+	for _, k := range []string{"ALL_PROXY", "all_proxy"} {
+		if err := os.Setenv(k, "http://"+addr); err != nil {
+			logger.Fatal("failed to set environment variable", zap.String("name", k), zap.Error(err))
+		}
+	}
 }

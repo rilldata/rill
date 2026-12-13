@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/XSAM/otelsql"
-	"github.com/duckdb/duckdb-go/v2"
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
 	"github.com/rilldata/rill/runtime/drivers"
@@ -122,7 +121,7 @@ func NewGeneric(ctx context.Context, opts *GenericOptions) (res DB, dbErr error)
 	if opts.RestrictedAccess != nil {
 		settings = opts.RestrictedAccess.dsnSettings(settings)
 	}
-	connector, err := duckdb.NewConnector(dsnForLocalDuckDB(localFileName, settings), connInit.init)
+	connector, err := newConnector(dsnForLocalDuckDB(localFileName, settings), connInit)
 	if err != nil {
 		return nil, err
 	}

@@ -52,7 +52,7 @@ func TestTemperature(t *testing.T) {
 			}))
 			defer srv.Close()
 
-			cfg := map[string]any{"api_key": "test-key", "base_url": srv.URL}
+			cfg := map[string]any{"api_key": "test-key", "base_url": srv.URL, "allow_host_access": true}
 			for k, v := range tc.config {
 				cfg[k] = v
 			}
@@ -67,3 +67,5 @@ func TestTemperature(t *testing.T) {
 		})
 	}
 }
+
+// TestBaseURLWithoutHostAccess checks that a base URL from project files cannot reach internal services in hosted deployments.

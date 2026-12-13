@@ -9,10 +9,15 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 )
+
+// errPrivateAddress is wrapped by the errors of dials that NewDialer refuses.
+var errPrivateAddress = errors.New("private network addresses are not allowed in hosted deployments")
 
 // NewHTTPClient returns an HTTP client that follows redirects only within the same origin.
 // Unless allowPrivate is set, it refuses private network addresses.
@@ -93,7 +98,7 @@ func safeDial(ctx context.Context, dialer *net.Dialer, network, addr string) (ne
 	var lastErr error
 	for _, ip := range ips {
 		if isPrivateIP(ip.IP) {
-			lastErr = fmt.Errorf("host %q resolves to a private address, which is not allowed in hosted deployments", host)
+			lastErr = fmt.Errorf("host %q resolves to a private address: %w", host, errPrivateAddress)
 			continue
 		}
 		conn, err := dialer.DialContext(ctx, network, net.JoinHostPort(ip.IP.String(), port))
@@ -110,11 +115,116 @@ func safeDial(ctx context.Context, dialer *net.Dialer, network, addr string) (ne
 
 // isPrivateIP returns true for addresses that must not be reached from hosted services.
 func isPrivateIP(ip net.IP) bool {
-	if v4 := ip.To4(); v4 != nil {
-		ip = v4
+	addr, ok := netip.AddrFromSlice(ip)
+	if !ok {
+		return true
 	}
-	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
-		ip.IsInterfaceLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified()
+	addr = addr.Unmap()
+	// Addresses that embed an IPv4 address reach it through a translator, so check the embedded address.
+	if addr.Is6() && (nat64Prefix.Contains(addr) || sixToFourPrefix.Contains(addr)) {
+		b := addr.As16()
+		var v4 [4]byte
+		if nat64Prefix.Contains(addr) {
+			copy(v4[:], b[12:16])
+		} else {
+			copy(v4[:], b[2:6])
+		}
+		addr = netip.AddrFrom4(v4)
+	}
+	if ok, denied := overridden(addr); ok {
+		return denied
+	}
+	if addr.IsLoopback() || addr.IsPrivate() || addr.IsLinkLocalUnicast() || addr.IsLinkLocalMulticast() ||
+		addr.IsInterfaceLocalMulticast() || addr.IsMulticast() || addr.IsUnspecified() {
+		return true
+	}
+	for _, p := range nonPublicPrefixes {
+		if p.Contains(addr) {
+			return true
+		}
+	}
+	return false
+}
+
+// nonPublicPrefixes are address ranges that are not reachable on the public internet, beyond the ones netip.Addr classifies.
+// Some of them are used for internal networks, such as carrier-grade NAT space for Kubernetes pods.
+var nonPublicPrefixes = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"),     // "This network"; Linux connects to the local host
+	netip.MustParsePrefix("100.64.0.0/10"), // Carrier-grade NAT
+	netip.MustParsePrefix("192.0.0.0/24"),  // IETF protocol assignments
+	netip.MustParsePrefix("198.18.0.0/15"), // Benchmarking
+	netip.MustParsePrefix("240.0.0.0/4"),   // Reserved, including the broadcast address
+	netip.MustParsePrefix("::/96"),         // IPv4-compatible IPv6 addresses
+	netip.MustParsePrefix("fec0::/10"),     // Site-local
+	netip.MustParsePrefix("2001::/32"),     // Teredo, which embeds an obfuscated IPv4 address
+}
+
+var (
+	nat64Prefix     = netip.MustParsePrefix("64:ff9b::/96")
+	sixToFourPrefix = netip.MustParsePrefix("2002::/16")
+)
+
+// prefixOverrides are the address ranges set by SetDeniedPrefixes and SetAllowedPrefixes.
+var prefixOverrides struct {
+	mu      sync.RWMutex
+	denied  []netip.Prefix
+	allowed []netip.Prefix
+}
+
+// SetDeniedPrefixes sets address ranges, in CIDR notation, that clients from this package treat as private.
+// Hosted deployments use it for internal ranges that look public, such as a Kubernetes service range in Google's address space.
+func SetDeniedPrefixes(cidrs []string) error {
+	prefixes, err := parsePrefixes(cidrs)
+	if err != nil {
+		return err
+	}
+	prefixOverrides.mu.Lock()
+	defer prefixOverrides.mu.Unlock()
+	prefixOverrides.denied = prefixes
+	return nil
+}
+
+// SetAllowedPrefixes sets private address ranges, in CIDR notation, that clients from this package may reach anyway.
+// Self-hosted deployments use it for internal services that projects need, such as an object store in the same cluster.
+// Denied prefixes take precedence.
+func SetAllowedPrefixes(cidrs []string) error {
+	prefixes, err := parsePrefixes(cidrs)
+	if err != nil {
+		return err
+	}
+	prefixOverrides.mu.Lock()
+	defer prefixOverrides.mu.Unlock()
+	prefixOverrides.allowed = prefixes
+	return nil
+}
+
+// overridden returns whether addr is in a denied or allowed prefix (see SetDeniedPrefixes and SetAllowedPrefixes), and whether it is denied.
+func overridden(addr netip.Addr) (ok, denied bool) {
+	prefixOverrides.mu.RLock()
+	defer prefixOverrides.mu.RUnlock()
+	for _, p := range prefixOverrides.denied {
+		if p.Contains(addr) {
+			return true, true
+		}
+	}
+	for _, p := range prefixOverrides.allowed {
+		if p.Contains(addr) {
+			return true, false
+		}
+	}
+	return false, false
+}
+
+func parsePrefixes(cidrs []string) ([]netip.Prefix, error) {
+	var prefixes []netip.Prefix
+	for _, cidr := range cidrs {
+		p, err := netip.ParsePrefix(strings.TrimSpace(cidr))
+		if err != nil {
+			return nil, fmt.Errorf("invalid CIDR %q: %w", cidr, err)
+		}
+		prefixes = append(prefixes, p.Masked())
+	}
+	return prefixes, nil
 }
 
 // sameOrigin returns true if both URLs share scheme, host and port.

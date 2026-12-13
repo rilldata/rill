@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
+	"time"
 
 	"github.com/mitchellh/mapstructure"
 	"github.com/openai/openai-go/v3"
@@ -15,6 +17,7 @@ import (
 	aiv1 "github.com/rilldata/rill/proto/gen/rill/ai/v1"
 	"github.com/rilldata/rill/runtime/drivers"
 	"github.com/rilldata/rill/runtime/pkg/activity"
+	"github.com/rilldata/rill/runtime/pkg/safehttp"
 	"github.com/rilldata/rill/runtime/storage"
 	"go.uber.org/zap"
 	"google.golang.org/protobuf/types/known/structpb"
@@ -132,6 +135,14 @@ func (d driver) Open(_ context.Context, _, instanceID string, config map[string]
 		}
 	}
 
+	if conf.BaseURL != "" && !conf.AllowHostAccess {
+		// The base URL comes from project files, so it must not reach internal services, directly or through redirects.
+		opts = append(opts, option.WithHTTPClient(&http.Client{
+			Transport:     safehttp.NewTransport(false, 30*time.Second),
+			CheckRedirect: safehttp.CheckSameOriginRedirect,
+		}))
+	}
+
 	client := openai.NewClient(opts...)
 
 	return &openaiHandle{
@@ -159,6 +170,8 @@ type configProperties struct {
 	BaseURL         string   `mapstructure:"base_url"`
 	APIType         string   `mapstructure:"api_type"`
 	APIVersion      string   `mapstructure:"api_version"`
+	// AllowHostAccess is set by the runtime.
+	AllowHostAccess bool `mapstructure:"allow_host_access"`
 }
 
 func (c *configProperties) getModel() string {

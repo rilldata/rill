@@ -19,7 +19,6 @@ import (
 	"time"
 
 	"github.com/XSAM/otelsql"
-	"github.com/duckdb/duckdb-go/v2"
 	"github.com/jmoiron/sqlx"
 	"github.com/rilldata/rill/runtime/pkg/fileutil"
 	"github.com/rilldata/rill/runtime/pkg/observability"
@@ -970,7 +969,7 @@ func (d *db) openDBAndAttach(ctx context.Context, uri, ignoreTable string, unres
 		sharedPath = dsn.Path
 	}
 	connInit := newConnInitializer(d.ctx, d.opts.ConnInitQueries, d.opts.RestrictedAccess, sharedPath)
-	connector, err := duckdb.NewConnector(generateDSN(dsn.Path, query.Encode()), connInit.init)
+	connector, err := newConnector(generateDSN(dsn.Path, query.Encode()), connInit)
 	if err != nil {
 		return nil, err
 	}

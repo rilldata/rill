@@ -60,15 +60,9 @@ func (e *selfToObjectStoreExecutor) export(ctx context.Context, props map[string
 		return "", err
 	}
 
-	var dsn string
-	if srcProps.DSN != "" { // get from src properties
-		dsn = srcProps.DSN
-	} else {
-		dsnResolved, err := e.c.configProperties.resolveDSN()
-		if err != nil {
-			return "", err
-		}
-		dsn = dsnResolved
+	dsn, err := e.c.configProperties.connectionDSN(srcProps.DSN)
+	if err != nil {
+		return "", err
 	}
 
 	db, err := sql.Open("snowflake", dsn)

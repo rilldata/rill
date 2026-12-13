@@ -17,6 +17,7 @@ import (
 	"github.com/rilldata/rill/runtime/drivers/duckdb/extensions"
 	"github.com/rilldata/rill/runtime/pkg/fileutil"
 	"github.com/rilldata/rill/runtime/pkg/rduckdb"
+	"github.com/rilldata/rill/runtime/pkg/safehttp"
 	"go.uber.org/zap"
 )
 
@@ -100,7 +101,21 @@ func (c *connection) restrictedAccess(userInitQueries []string) ([]string, *rduc
 	// Nothing creates it, so DuckDB finds no persistent secrets, and project SQL cannot create any.
 	// It is outside the instance's directories, under a name that cannot be an instance ID, so no connector's DuckDB can write to it either.
 	secretDir := filepath.Join(filepath.Dir(filepath.Dir(dataDir)), ".duckdb_no_persistent_secrets")
-	restrictedInitQueries := []string{fmt.Sprintf("SET extension_directory=%s", safeSQLString(extensionDir))}
+
+	// The allowed remote prefixes let DuckDB connect to any host, including internal services and the cloud metadata server.
+	// So its HTTP requests go through a proxy that refuses private addresses (Delta's and Azure's own clients find it in ALL_PROXY, see cli/cmd/runtime/start.go),
+	// and rduckdb locks the configuration so that project SQL cannot change these settings (see rduckdb.RestrictedAccess).
+	proxyAddr, err := safehttp.ProxyAddress()
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to start the proxy for DuckDB: %w", err)
+	}
+	settings := map[string]string{
+		"extension_directory": extensionDir,
+		"http_proxy":          proxyAddr,
+		"azure_http_proxy":    "http://" + proxyAddr,
+		// Otherwise S3 requests also use credentials from the host's environment, such as AWS_SESSION_TOKEN, even when a secret sets others.
+		"enable_global_s3_configuration": "false",
+	}
 
 	// The httpfs extension reads the host's CA certificate bundle to verify HTTPS servers, and fails if access to it is restricted.
 	// DuckDB can write to every allowed location, so instead of allowing the host's bundle, point httpfs at a copy in the instance's temporary directory.
@@ -114,9 +129,8 @@ func (c *connection) restrictedAccess(userInitQueries []string) ([]string, *rduc
 		return nil, nil, err
 	}
 	if caCertFile != "" {
-		restrictedInitQueries = append(restrictedInitQueries, fmt.Sprintf("SET GLOBAL ca_cert_file=%s", safeSQLString(caCertFile)))
+		settings["ca_cert_file"] = caCertFile
 	}
-	restrictedInitQueries = append(restrictedInitQueries, userInitQueries...)
 
 	return initQueries, &rduckdb.RestrictedAccess{
 		AllowedLocations: func() ([]string, []string, error) {
@@ -125,7 +139,8 @@ func (c *connection) restrictedAccess(userInitQueries []string) ([]string, *rduc
 		SecretDirectory: secretDir,
 		// Rill writes connectors' certificates to the instance's temporary directory (see sqlStoreToSelfExecutor).
 		CertificateDirectory: filepath.Dir(tempDir),
-		InitQueries:          restrictedInitQueries,
+		Settings:             settings,
+		InitQueries:          userInitQueries,
 	}, nil
 }
 

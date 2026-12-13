@@ -50,26 +50,27 @@ The geo dimension must contain one of the following values in every row. Coordin
 
 Rows with an empty value, a string that isn't valid GeoJSON, or a line geometry aren't drawn.
 
-:::tip Use the spatial extension
-Rill loads the [DuckDB spatial extension](https://duckdb.org/docs/extensions/spatial/overview) by default, so functions such as `ST_Point`, `ST_AsGeoJSON`, and `ST_Read` work in any DuckDB model without extra setup.
+:::note The spatial extension
+In Rill Developer, Rill loads the [DuckDB spatial extension](https://duckdb.org/docs/extensions/spatial/overview) by default, so functions such as `ST_Point`, `ST_Point2D`, and `ST_Read` work in DuckDB models without extra setup.
+Rill Cloud doesn't load it, since its file readers can open files outside your project. There, use the geometry functions built into DuckDB, such as `ST_AsGeoJSON`, `ST_GeomFromGeoJSON`, and casts from WKT text to `GEOMETRY`, and read GeoJSON files with `read_json`.
 :::
 
 ### Points from latitude and longitude columns
 
-Convert latitude and longitude columns to a GeoJSON string in your model. Note that `ST_Point` takes longitude first. Cast the result to `VARCHAR` so it is stored as a string.
+Convert latitude and longitude columns to a GeoJSON string in your model. Note that the point's text takes longitude first. Cast the result to `VARCHAR` so it is stored as a string.
 
 ```sql
 -- models/store_sales.sql
 SELECT
   city,
   state,
-  ST_AsGeoJSON(ST_Point(longitude, latitude))::VARCHAR AS location,
+  ST_AsGeoJSON(format('POINT ({} {})', longitude, latitude)::GEOMETRY)::VARCHAR AS location,
   orders,
   revenue
 FROM stores
 ```
 
-Alternatively, `ST_Point2D(longitude, latitude) AS location` stores a DuckDB `POINT_2D` value, which Rill detects as a geo dimension automatically.
+In Rill Developer, you can also use the spatial extension's `ST_AsGeoJSON(ST_Point(longitude, latitude))::VARCHAR`, or `ST_Point2D(longitude, latitude) AS location`, which stores a DuckDB `POINT_2D` value that Rill detects as a geo dimension automatically.
 
 ### Regions from a GeoJSON file
 
@@ -87,7 +88,7 @@ FROM (
 )
 ```
 
-Relative paths in `read_json` resolve from your project root. For other spatial formats, such as shapefiles, `ST_Read` returns each shape in a `geom` column that you can convert with `ST_AsGeoJSON(geom)::VARCHAR`.
+Relative paths in `read_json` resolve from your project root. In Rill Developer, `ST_Read` reads other spatial formats, such as shapefiles, and returns each shape in a `geom` column that you can convert with `ST_AsGeoJSON(geom)::VARCHAR`. For Rill Cloud, convert such files to GeoJSON first.
 
 To color regions by data from another model, join your facts to the boundaries on a shared key, such as a state or country code.
 

@@ -61,6 +61,8 @@ func TestBuildDSN(t *testing.T) {
 		name     string
 		cfg      *ConfigProperties
 		contains string // substring that should be in the result
+		excludes string // substring that must not be in the result
+		wantErr  bool
 	}{
 		{
 			name: "dsn passthrough",
@@ -68,6 +70,29 @@ func TestBuildDSN(t *testing.T) {
 				DSN: "user:pass@tcp(host:9030)/db?parseTime=true",
 			},
 			contains: "user:pass@tcp(host:9030)/db",
+		},
+		{
+			name: "dsn without local files",
+			cfg: &ConfigProperties{
+				DSN: "user:pass@tcp(host:9030)/?allowAllFiles=true",
+			},
+			contains: "user:pass@tcp(host:9030)/",
+			excludes: "allowAllFiles",
+		},
+		{
+			name: "dsn with unix socket",
+			cfg: &ConfigProperties{
+				DSN: "user:pass@unix(/var/run/mysqld.sock)/db",
+			},
+			wantErr: true,
+		},
+		{
+			name: "dsn with unix socket and host access",
+			cfg: &ConfigProperties{
+				DSN:             "user:pass@unix(/var/run/mysqld.sock)/db",
+				AllowHostAccess: true,
+			},
+			contains: "unix(/var/run/mysqld.sock)",
 		},
 		{
 			name: "build from fields",
@@ -94,8 +119,16 @@ func TestBuildDSN(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			c := &connection{configProp: tt.cfg}
-			result := c.buildDSN()
+			result, err := c.buildDSN()
+			if tt.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
 			require.Contains(t, result, tt.contains)
+			if tt.excludes != "" {
+				require.NotContains(t, result, tt.excludes)
+			}
 		})
 	}
 }

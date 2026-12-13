@@ -47,7 +47,7 @@ func TestComplete(t *testing.T) {
 				"usage": {"input_tokens": 10, "output_tokens": 3}
 			}`)
 
-			cfg := map[string]any{"api_key": "test-key", "base_url": url}
+			cfg := map[string]any{"api_key": "test-key", "base_url": url, "allow_host_access": true}
 			for k, v := range tc.config {
 				cfg[k] = v
 			}
@@ -97,7 +97,7 @@ func TestPromptCaching(t *testing.T) {
 				"usage": {"input_tokens": 10, "output_tokens": 3, "cache_read_input_tokens": 100, "cache_creation_input_tokens": 50}
 			}`)
 
-			h, err := driver{}.Open(t.Context(), "", "default", map[string]any{"api_key": "test-key", "base_url": url, "prompt_caching": enabled}, nil, nil, zap.NewNop())
+			h, err := driver{}.Open(t.Context(), "", "default", map[string]any{"api_key": "test-key", "base_url": url, "prompt_caching": enabled, "allow_host_access": true}, nil, nil, zap.NewNop())
 			require.NoError(t, err)
 			ai, _ := h.AsAI("default")
 			res, err := ai.Complete(t.Context(), &drivers.CompleteOptions{
@@ -150,7 +150,7 @@ func TestReasoning(t *testing.T) {
 				"stop_reason": "end_turn",
 				"usage": {"input_tokens": 10, "output_tokens": 3}
 			}`)
-			h, err := driver{}.Open(t.Context(), "", "default", map[string]any{"api_key": "test-key", "base_url": url}, nil, nil, zap.NewNop())
+			h, err := driver{}.Open(t.Context(), "", "default", map[string]any{"api_key": "test-key", "base_url": url, "allow_host_access": true}, nil, nil, zap.NewNop())
 			require.NoError(t, err)
 			ai, _ := h.AsAI("default")
 
@@ -214,3 +214,5 @@ func newFakeClaude(t *testing.T, response string) (*map[string]any, string) {
 func textBlock(s string) *aiv1.ContentBlock {
 	return &aiv1.ContentBlock{BlockType: &aiv1.ContentBlock_Text{Text: s}}
 }
+
+// TestBaseURLWithoutHostAccess checks that a base URL from project files cannot reach internal services in hosted deployments.

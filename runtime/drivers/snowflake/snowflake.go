@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"strings"
 	"time"
 
@@ -118,6 +119,7 @@ type configProperties struct {
 	Authenticator      string         `mapstructure:"authenticator"`
 	PrivateKey         string         `mapstructure:"privateKey"`
 	ParallelFetchLimit int            `mapstructure:"parallel_fetch_limit"`
+	AllowHostAccess    bool           `mapstructure:"allow_host_access"`
 	Extras             map[string]any `mapstructure:",remain"`
 
 	// LogQueries controls whether to log the raw SQL passed to OLAP.
@@ -157,6 +159,23 @@ func (c *configProperties) validate() error {
 		return fmt.Errorf("snowflake: Only one of 'dsn' or [%s] can be set", strings.Join(set, ", "))
 	}
 	return nil
+}
+
+// connectionDSN returns the DSN to connect with: dsn if set, since models can set their own, or else the connector's.
+func (c *configProperties) connectionDSN(dsn string) (string, error) {
+	if dsn == "" {
+		var err error
+		dsn, err = c.resolveDSN()
+		if err != nil {
+			return "", err
+		}
+	}
+	if !c.AllowHostAccess {
+		if err := checkDSNWithoutHostAccess(dsn); err != nil {
+			return "", err
+		}
+	}
+	return dsn, nil
 }
 
 func (c *configProperties) resolveDSN() (string, error) {
@@ -378,7 +397,7 @@ func (c *connection) getDB(ctx context.Context) (*sqlx.DB, error) {
 	if c.db != nil || c.dbErr != nil {
 		return c.db, c.dbErr
 	}
-	dsn, err := c.configProperties.resolveDSN()
+	dsn, err := c.configProperties.connectionDSN("")
 	if err != nil {
 		return nil, err
 	}
@@ -389,6 +408,55 @@ func (c *connection) getDB(ctx context.Context) (*sqlx.DB, error) {
 	}
 	c.db.SetConnMaxIdleTime(time.Minute)
 	return c.db, c.dbErr
+}
+
+// checkDSNWithoutHostAccess returns an error if a DSN, which comes from project files, makes the driver use the host's files or identity.
+// The driver reads files named in the DSN, such as a token file, and sends their contents to the Snowflake host, which the DSN also chooses.
+func checkDSNWithoutHostAccess(dsn string) error {
+	// The driver loads this DSN's config from the host's Snowflake configuration files.
+	if dsn == "autoConfig" {
+		return errors.New("snowflake: the 'autoConfig' DSN requires host access, which is disabled")
+	}
+	cfg, err := gosnowflake.ParseDSN(dsn)
+	if err != nil {
+		return err
+	}
+	switch cfg.Authenticator {
+	case gosnowflake.AuthTypeSnowflake, gosnowflake.AuthTypeOAuth, gosnowflake.AuthTypeJwt, gosnowflake.AuthTypeUsernamePasswordMFA,
+		gosnowflake.AuthTypePat, gosnowflake.AuthTypeOkta, gosnowflake.AuthTypeOAuthClientCredentials:
+	default:
+		// The others use the host's identity (workload identity), or a browser and a local callback server.
+		return fmt.Errorf("snowflake: authenticator %q requires host access, which is disabled", cfg.Authenticator.String())
+	}
+	var params []string
+	if cfg.TokenFilePath != "" {
+		params = append(params, "tokenFilePath")
+	}
+	if cfg.ClientConfigFile != "" {
+		params = append(params, "clientConfigFile")
+	}
+	if cfg.TmpDirPath != "" {
+		params = append(params, "tmpDirPath")
+	}
+	if cfg.ConnectionDiagnosticsEnabled || cfg.ConnectionDiagnosticsAllowlistFile != "" {
+		params = append(params, "connectionDiagnosticsEnabled", "connectionDiagnosticsAllowlistFile")
+	}
+	if len(params) > 0 {
+		return fmt.Errorf("snowflake: DSN parameters [%s] require host access, which is disabled", strings.Join(params, ", "))
+	}
+	return nil
+}
+
+// fileTransferRegex matches PUT and GET statements, which make the driver upload local files to a stage or download files to a local directory.
+// It is broader than the driver's own check (which skips only leading /* */ comments on one line), so it matches every statement the driver treats as a file transfer.
+var fileTransferRegex = regexp.MustCompile(`(?is)^(?:\s|/\*.*\*/|--[^\n]*(?:\n|$))*(?:put|get)\s`)
+
+// checkQuery returns an error if query is a file transfer that requires host access.
+func (c *configProperties) checkQuery(query string) error {
+	if !c.AllowHostAccess && fileTransferRegex.MatchString(query) {
+		return errors.New("snowflake: PUT and GET statements require host access, which is disabled")
+	}
+	return nil
 }
 
 // parseRSAPrivateKey parses a private key string

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"time"
 
 	"github.com/anthropics/anthropic-sdk-go"
 	"github.com/anthropics/anthropic-sdk-go/option"
@@ -12,6 +14,7 @@ import (
 	aiv1 "github.com/rilldata/rill/proto/gen/rill/ai/v1"
 	"github.com/rilldata/rill/runtime/drivers"
 	"github.com/rilldata/rill/runtime/pkg/activity"
+	"github.com/rilldata/rill/runtime/pkg/safehttp"
 	"github.com/rilldata/rill/runtime/storage"
 	"go.uber.org/zap"
 	"google.golang.org/protobuf/types/known/structpb"
@@ -104,6 +107,13 @@ func (d driver) Open(_ context.Context, _, instanceID string, config map[string]
 	}
 	if conf.BaseURL != "" {
 		opts = append(opts, option.WithBaseURL(conf.BaseURL))
+		if !conf.AllowHostAccess {
+			// The base URL comes from project files, so it must not reach internal services, directly or through redirects.
+			opts = append(opts, option.WithHTTPClient(&http.Client{
+				Transport:     safehttp.NewTransport(false, 30*time.Second),
+				CheckRedirect: safehttp.CheckSameOriginRedirect,
+			}))
+		}
 	}
 
 	client := anthropic.NewClient(opts...)
@@ -131,6 +141,8 @@ type configProperties struct {
 	Temperature   *float64 `mapstructure:"temperature"`
 	BaseURL       string   `mapstructure:"base_url"`
 	PromptCaching bool     `mapstructure:"prompt_caching"`
+	// AllowHostAccess is set by the runtime.
+	AllowHostAccess bool `mapstructure:"allow_host_access"`
 }
 
 func (c *configProperties) getModel() string {
