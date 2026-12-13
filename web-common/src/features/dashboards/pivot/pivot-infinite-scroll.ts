@@ -8,8 +8,8 @@ import {
   getRowMeasureSlotAccessor,
   hasMeasuresOnRows,
 } from "./pivot-row-levels";
+import { parseNestedAccessor } from "./pivot-sorting";
 import {
-  extractNumbers,
   getTimeFilterSpanningValues,
   isTimeDimension,
   sortAcessors,
@@ -70,9 +70,7 @@ function getSortedColumnKeys(
  * column dimension and of its value.
  */
 function getColumnValueIndices(accessor: string) {
-  // Strip the measure string from the accessor
-  const [accessorWithoutMeasure] = accessor.split("m");
-  return accessorWithoutMeasure.split("_").map((part) => extractNumbers(part));
+  return parseNestedAccessor(accessor)?.columns ?? [];
 }
 
 /**
@@ -114,19 +112,26 @@ function computeRowMeasureColumnPages(
   const keys = getSortedColumnKeys(config, totalsRow);
   const combinations = [
     ...new Set(keys.map((key) => key.slice(0, key.lastIndexOf("m")))),
-  ].map((prefix) => getColumnValueIndices(`${prefix}m`));
+  ].map((prefix) => getColumnValueIndices(`${prefix}m0`));
 
   const pages: string[][] = [];
   let page: string[] = [];
   let ranges: Array<[number, number]> = [];
   for (const key of keys) {
     const widened = [...ranges];
-    getColumnValueIndices(key).forEach(({ c, v }) => {
-      const [min, max] = widened[c] ?? [v, v];
-      widened[c] = [Math.min(min, v), Math.max(max, v)];
+    getColumnValueIndices(key).forEach(({ dimensionIndex, valueIndex }) => {
+      const [min, max] = widened[dimensionIndex] ?? [valueIndex, valueIndex];
+      widened[dimensionIndex] = [
+        Math.min(min, valueIndex),
+        Math.max(max, valueIndex),
+      ];
     });
     const covered = combinations.filter((combination) =>
-      combination.every(({ c, v }) => v >= widened[c][0] && v <= widened[c][1]),
+      combination.every(
+        ({ dimensionIndex, valueIndex }) =>
+          valueIndex >= widened[dimensionIndex][0] &&
+          valueIndex <= widened[dimensionIndex][1],
+      ),
     ).length;
     if (
       page.length &&
@@ -135,7 +140,10 @@ function computeRowMeasureColumnPages(
     ) {
       pages.push(page);
       page = [];
-      ranges = getColumnValueIndices(key).map(({ v }) => [v, v]);
+      ranges = getColumnValueIndices(key).map(({ valueIndex }) => [
+        valueIndex,
+        valueIndex,
+      ]);
     } else {
       ranges = widened;
     }
@@ -184,13 +192,15 @@ export function sliceColumnAxesDataForDef(
     sortedColumnKeys.slice(0, totalColumnsToBeDisplayed);
 
   columnKeysForPage.forEach((accessor) => {
-    getColumnValueIndices(accessor).forEach(({ c, v }) => {
-      const columnDimensionName = colDimensionNames[c];
-      maxIndexVisible[columnDimensionName] = Math.max(
-        maxIndexVisible[columnDimensionName] || 0,
-        v + 1,
-      );
-    });
+    getColumnValueIndices(accessor).forEach(
+      ({ dimensionIndex, valueIndex }) => {
+        const columnDimensionName = colDimensionNames[dimensionIndex];
+        maxIndexVisible[columnDimensionName] = Math.max(
+          maxIndexVisible[columnDimensionName] || 0,
+          valueIndex + 1,
+        );
+      },
+    );
   });
 
   const slicedAxesData: Record<string, string[]> = {};
@@ -217,7 +227,9 @@ export function sliceColumnAxesDataForDef(
   // that the totals row has, which can be a few more than the page holds.
   const shownColumns = sortedColumnKeys.filter((accessor) =>
     getColumnValueIndices(accessor).every(
-      ({ c, v }) => v < (slicedAxesData[colDimensionNames[c]]?.length ?? 0),
+      ({ dimensionIndex, valueIndex }) =>
+        valueIndex <
+        (slicedAxesData[colDimensionNames[dimensionIndex]]?.length ?? 0),
     ),
   ).length;
 
@@ -260,17 +272,19 @@ export function getColumnFiltersForPage(
   const maxIndexVisible: Record<string, number> = {};
 
   columnKeysForPage.forEach((accessor) => {
-    getColumnValueIndices(accessor).forEach(({ c, v }) => {
-      const dimension = colDimensionNames[c];
-      maxIndexVisible[dimension] = Math.max(
-        maxIndexVisible[dimension] || 0,
-        v + 1,
-      );
-      minIndexVisible[dimension] = Math.min(
-        minIndexVisible[dimension] ?? Number.MAX_SAFE_INTEGER,
-        v,
-      );
-    });
+    getColumnValueIndices(accessor).forEach(
+      ({ dimensionIndex, valueIndex }) => {
+        const dimension = colDimensionNames[dimensionIndex];
+        maxIndexVisible[dimension] = Math.max(
+          maxIndexVisible[dimension] || 0,
+          valueIndex + 1,
+        );
+        minIndexVisible[dimension] = Math.min(
+          minIndexVisible[dimension] ?? Number.MAX_SAFE_INTEGER,
+          valueIndex,
+        );
+      },
+    );
   });
 
   const slicedAxesData: Record<string, string[]> = {};

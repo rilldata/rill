@@ -403,19 +403,6 @@ export function getAccessorForCell(
     .map((_, i) => `${nestedColumnValueAccessor}m${i}`);
 }
 
-/**
- * Extract the numbers after c and v in a accessor part string
- */
-export function extractNumbers(str: string) {
-  const indexOfC = str.indexOf("c");
-  const indexOfV = str.indexOf("v");
-
-  const numberAfterC = parseInt(str.substring(indexOfC + 1, indexOfV));
-  const numberAfterV = parseInt(str.substring(indexOfV + 1));
-
-  return { c: numberAfterC, v: numberAfterV };
-}
-
 export function sortAcessors(accessors: string[]) {
   function parseParts(str: string): number[] {
     // Extract all occurrences of patterns like c<num>v<num>
