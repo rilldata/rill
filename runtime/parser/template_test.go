@@ -276,13 +276,13 @@ func TestAsSQLListSecurityPolicies(t *testing.T) {
 	}{
 		{
 			name:     "single restaurant access",
-			template: `restaurant_id = {{ .user.restaurant_id }}`,
+			template: `restaurant_id = {{ as_sql_string .user.restaurant_id }}`,
 			data: TemplateData{
 				User: map[string]any{
 					"restaurant_id": "rest_123",
 				},
 			},
-			want: "restaurant_id = rest_123",
+			want: "restaurant_id = 'rest_123'",
 		},
 		{
 			name:     "multi-valued campaigns with as_sql_list",
@@ -327,13 +327,13 @@ func TestAsSQLListSecurityPolicies(t *testing.T) {
 		},
 		{
 			name:     "null check for access control",
-			template: `{{ .user.restaurant_id }} IS NOT NULL`,
+			template: `{{ as_sql_string .user.restaurant_id }} IS NOT NULL`,
 			data: TemplateData{
 				User: map[string]any{
 					"restaurant_id": "rest_456",
 				},
 			},
-			want: "rest_456 IS NOT NULL",
+			want: "'rest_456' IS NOT NULL",
 		},
 		{
 			name:     "complex security policy with quotes and mixed types",

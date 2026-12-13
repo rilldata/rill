@@ -20,6 +20,29 @@ import (
 	"go.uber.org/zap"
 )
 
+// TestFileTransferStatements checks that the driver refuses the statements that gosnowflake would transfer files of the runtime's host for.
+// It refuses them before it connects, so the test needs no account.
+func TestFileTransferStatements(t *testing.T) {
+	conn, err := drivers.Open(t.Context(), "snowflake", "", "default", map[string]any{"dsn": "user:pass@account/db"}, storage.MustNew(t.TempDir(), nil), activity.NewNoopClient(), zap.NewNop())
+	require.NoError(t, err)
+	t.Cleanup(func() { conn.Close() })
+	olap, ok := conn.AsOLAP("default")
+	require.True(t, ok)
+	wh, ok := conn.AsWarehouse()
+	require.True(t, ok)
+
+	for _, q := range []string{
+		"PUT file:///proc/self/environ @~/x AUTO_COMPRESS=FALSE",
+		"  put\tfile:///var/run/secrets/kubernetes.io/serviceaccount/* @~",
+		"/* a */ /* b\n c */ GET @~/x file:///tmp/",
+	} {
+		_, err := olap.Query(t.Context(), &drivers.Statement{Query: q})
+		require.ErrorContains(t, err, "PUT and GET statements are not supported", q)
+		_, err = wh.QueryAsFiles(t.Context(), map[string]any{"sql": q})
+		require.ErrorContains(t, err, "PUT and GET statements are not supported", q)
+	}
+}
+
 func TestOLAP(t *testing.T) {
 	t.Skip("skipping due to inactive Snowflake account")
 	testmode.Expensive(t)

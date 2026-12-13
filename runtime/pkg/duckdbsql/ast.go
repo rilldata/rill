@@ -33,7 +33,7 @@ type fromNode struct {
 }
 
 func Parse(sql string) (*AST, error) {
-	sqlAst, err := queryString("select json_serialize_sql(?::VARCHAR)::BLOB", sql)
+	sqlAst, err := queryString("SELECT system.main.json_serialize_sql(?::VARCHAR)::BLOB", sql)
 	if err != nil {
 		return nil, err
 	}
@@ -77,7 +77,7 @@ func (a *AST) Format() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	res, err := queryString("SELECT json_deserialize_sql(?::JSON)", string(sql))
+	res, err := queryString("SELECT system.main.json_deserialize_sql(?::JSON)", string(sql))
 	return string(res), err
 }
 

@@ -24,6 +24,13 @@ func (s *Server) QueryResolver(ctx context.Context, req *runtimev1.QueryResolver
 		if !claims.Can(runtime.ReadMetrics) {
 			return nil, status.Error(codes.PermissionDenied, "not allowed to query metrics")
 		}
+	case "sql", "glob", "union":
+		// These query the project's data without applying its security policies.
+		// Like the /sql API (see the builtin_sql resolver), they are limited to callers that can query the OLAP directly and to project admins;
+		// ReadResolvers alone is also granted to editors on deployments they can't edit.
+		if !claims.Can(runtime.ReadResolvers) || !(claims.Can(runtime.ReadOLAP) || claims.Admin()) {
+			return nil, status.Errorf(codes.PermissionDenied, "only project admins can query the %q resolver", req.Resolver)
+		}
 	default:
 		// Other resolvers require ReadResolvers permission (i.e. project admin)
 		if !claims.Can(runtime.ReadResolvers) {

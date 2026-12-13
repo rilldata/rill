@@ -100,9 +100,13 @@ type globArgs struct {
 }
 
 func newGlob(ctx context.Context, opts *runtime.ResolverOptions) (runtime.Resolver, error) {
+	// The args are set by the model reconciler.
+	// Other callers, such as a custom API's, pass args that their users control, so they can't set the state its templates read.
 	args := &globArgs{}
-	if err := mapstructureutil.WeakDecode(opts.Args, args); err != nil {
-		return nil, err
+	if opts.ProjectDeclared {
+		if err := mapstructureutil.WeakDecode(opts.Args, args); err != nil {
+			return nil, err
+		}
 	}
 	if args.State == nil {
 		args.State = map[string]any{}

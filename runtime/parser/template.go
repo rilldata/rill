@@ -56,16 +56,22 @@ import (
 // TemplateData contains data for resolving a template.
 type TemplateData struct {
 	Environment string
-	User        map[string]any
+	// User are the attributes of the user, which the template accesses as .user.
+	// Some come from the user, such as their name, or from the app that embeds a dashboard,
+	// so when Dialect is set, the values that the template prints from them are checked like the args (see template_sql_args.go).
+	User map[string]any
 	// Args are the arguments of a request, such as a call to a custom API, which the template accesses as .args.
 	// They come from the request's caller, so when Dialect is set, the values that the template prints from them are checked (see template_sql_args.go).
 	Args map[string]any
-	// UncheckedArgs turns off the checks of the values that the template prints from the args, which lets the caller inject SQL.
+	// UncheckedArgs turns off the checks of the values that the template prints from the args and the user attributes, which lets them inject SQL.
 	// It is only for projects that an admin allows it for while they move their templates to the as_sql_* functions.
 	UncheckedArgs bool
-	Variables     map[string]string
-	State         map[string]any
-	ExtraProps    map[string]any
+	// TextOutput is whether the template renders text that isn't SQL, such as markdown, so the values that it prints aren't checked.
+	// Its Dialect is that of the SQL that it renders with the as_sql_* functions, such as for a function that runs a query.
+	TextOutput bool
+	Variables  map[string]string
+	State      map[string]any
+	ExtraProps map[string]any
 	// ExtraFuncs are functions to add to the template, such as functions that run queries.
 	// The time that the template waits for them doesn't count toward its time limit (see template_limits.go): the context bounds their queries.
 	// A function that resolves another template, as the text resolver's metrics_sql does through the metrics_sql resolver,
@@ -447,12 +453,14 @@ func ResolveTemplateContext(ctx context.Context, tmpl string, data TemplateData,
 		return "", err
 	}
 
-	// Check the values that the template prints from the args.
+	// Check the values that the template prints from the args and the user attributes.
 	// This must happen before the template is limited, which rewrites the actions that print values.
 	budget := templateBudgetFromContext(ctx)
 	var args *sqlArgs
-	if data.Args != nil && data.Dialect != nil && !data.UncheckedArgs {
-		args, err = newSQLArgs(t, budget)
+	checkArgs := data.Args != nil
+	checkUser := len(data.User) > 0
+	if (checkArgs || checkUser) && data.Dialect != nil && !data.UncheckedArgs && !data.TextOutput {
+		args, err = newSQLArgs(t, budget, checkArgs, checkUser)
 		if err != nil {
 			return "", err
 		}

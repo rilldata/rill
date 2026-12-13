@@ -220,7 +220,7 @@ metrics_sql: |
 	inst, err := rt.Instance(t.Context(), instanceID)
 	require.NoError(t, err)
 	unchecked := *inst
-	unchecked.Annotations = map[string]string{uncheckedArgsAnnotation: "true"}
+	unchecked.Annotations = map[string]string{runtime.UncheckedTemplateArgsAnnotation: "true"}
 	require.NoError(t, rt.EditInstance(t.Context(), &unchecked, false))
 	rows, err := resolve("by_domain_raw", map[string]any{"domain": "a.com"})
 	require.NoError(t, err)

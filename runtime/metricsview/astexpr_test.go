@@ -549,6 +549,22 @@ func TestExpressionErrors(t *testing.T) {
 			wantErr: `invalid operand for "or": expected a condition, got a list value`,
 		},
 		{
+			name: "object value",
+			where: &Expression{Condition: &Condition{
+				Operator:    OperatorEq,
+				Expressions: []*Expression{{Name: "city"}, {Value: map[string]any{"a') OR 1=1 --": "b"}}},
+			}},
+			wantErr: `invalid value of type map[string]interface {}`,
+		},
+		{
+			name: "object value in a list",
+			where: &Expression{Condition: &Condition{
+				Operator:    OperatorIn,
+				Expressions: []*Expression{{Name: "city"}, {Value: []any{"NYC", []any{map[string]any{"a": "b"}}}}},
+			}},
+			wantErr: `invalid value of type []interface {}`,
+		},
+		{
 			name: "binary condition with one expression",
 			where: &Expression{Condition: &Condition{
 				Operator:    OperatorEq,

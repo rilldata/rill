@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"time"
 
@@ -501,15 +502,62 @@ type SQLConn struct {
 }
 
 func (sc *SQLConn) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	if err := checkArgs(args); err != nil {
+		return nil, err
+	}
 	return sc.Conn.ExecContext(settingsCtx(ctx, sc.supportSettings), query, args...)
 }
 
 func (sc *SQLConn) QueryxContext(ctx context.Context, query string, args ...any) (*sqlx.Rows, error) {
+	if err := checkArgs(args); err != nil {
+		return nil, err
+	}
 	return sc.Conn.QueryxContext(settingsCtx(ctx, sc.supportSettings), query, args...)
 }
 
 func (sc *SQLConn) QueryRowContext(ctx context.Context, query string, args ...any) *sqlx.Row {
 	return sc.Conn.QueryRowxContext(settingsCtx(ctx, sc.supportSettings), query, args...)
+}
+
+// checkArgs rejects args that clickhouse-go can't bind safely.
+// It binds args on the client by rendering them into the SQL,
+// and it renders a map's string keys and a struct's fields without escaping them.
+func checkArgs(args []any) error {
+	for _, arg := range args {
+		if err := checkArg(reflect.ValueOf(arg)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func checkArg(v reflect.Value) error {
+	if !v.IsValid() {
+		return nil
+	}
+	// clickhouse-go formats these before it looks at the kind: a time as a time literal, and a Stringer as a string literal.
+	if v.Type() == reflect.TypeFor[time.Time]() || v.Type().Implements(reflect.TypeFor[fmt.Stringer]()) {
+		return nil
+	}
+	switch v.Kind() {
+	case reflect.Map, reflect.Struct:
+		return fmt.Errorf("clickhouse: unsupported argument of type %s", v.Type())
+	case reflect.Interface, reflect.Pointer:
+		if v.IsNil() {
+			return nil
+		}
+		return checkArg(v.Elem())
+	case reflect.Slice, reflect.Array:
+		switch v.Type().Elem().Kind() {
+		case reflect.Interface, reflect.Pointer, reflect.Map, reflect.Struct, reflect.Slice, reflect.Array:
+			for i := range v.Len() {
+				if err := checkArg(v.Index(i)); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // settingsCtx returns the ctx to use for a statement sent to a server that may not support modifying settings.

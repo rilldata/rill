@@ -2,13 +2,15 @@ package project
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/rilldata/rill/cli/pkg/cmdutil"
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 	"github.com/spf13/cobra"
 	"google.golang.org/protobuf/types/known/structpb"
 )
+
+// rowCountSQL is the sql resolver query that counts the rows of the table in the "table" argument.
+const rowCountSQL = "SELECT COUNT(*) FROM {{ as_sql_identifier .args.table }}"
 
 // TableInfo represents information about a database table
 type TableInfo struct {
@@ -89,13 +91,13 @@ func TablesCmd(ch *cmdutil.Helper) *cobra.Command {
 				}
 
 				// Get row count using SQL query.
-				// The sql resolver resolves templating in the query, so the table name is escaped to keep it from being read as template code.
+				// The table name is passed as an argument, so the runtime quotes it for the OLAP's dialect and doesn't read it as template code.
 				var rowCount string
-				countQuery := fmt.Sprintf("SELECT COUNT(*) FROM %s", escapeTemplateDelimiters(escapeIdentifier(table.Name)))
 				queryRes, err := rt.RuntimeServiceClient.QueryResolver(cmd.Context(), &runtimev1.QueryResolverRequest{
 					InstanceId:         instanceID,
 					Resolver:           "sql",
-					ResolverProperties: must(structpb.NewStruct(map[string]any{"sql": countQuery})),
+					ResolverProperties: must(structpb.NewStruct(map[string]any{"sql": rowCountSQL})),
+					ResolverArgs:       must(structpb.NewStruct(map[string]any{"table": table.Name})),
 				})
 				if err != nil {
 					rowCount = "error"
@@ -140,19 +142,4 @@ func must[T any](v T, err error) T {
 		panic(err)
 	}
 	return v
-}
-
-func escapeIdentifier(ident string) string {
-	if ident == "" {
-		return ident
-	}
-	// Most other dialects follow ANSI SQL: use double quotes.
-	// Replace any internal double quotes with escaped double quotes.
-	return fmt.Sprintf(`"%s"`, strings.ReplaceAll(ident, `"`, `""`)) // nolint:gocritic
-}
-
-// escapeTemplateDelimiters escapes text for use in a template, so that the template resolves to the text as is.
-// It replaces each opening delimiter with an action that prints it.
-func escapeTemplateDelimiters(text string) string {
-	return strings.ReplaceAll(text, "{{", `{{ "{{" }}`)
 }

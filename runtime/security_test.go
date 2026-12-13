@@ -11,6 +11,7 @@ import (
 	"github.com/rilldata/rill/runtime/parser"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -606,7 +607,7 @@ func TestResolveMetricsView(t *testing.T) {
 
 			claims := &SecurityClaims{UserAttributes: tt.args.attr}
 			p := newSecurityEngine(1, zap.NewNop(), nil)
-			got, err := p.resolveSecurity(t.Context(), "", "test", map[string]string{}, claims, r)
+			got, err := p.resolveSecurity(t.Context(), "", "test", map[string]string{}, false, claims, r)
 			if tt.wantErr {
 				if err == nil || !strings.Contains(err.Error(), tt.errMsgContains) {
 					t.Errorf("ResolveSecurity() error = %v, wantErr %v", err, tt.wantErr)
@@ -723,7 +724,7 @@ func TestResolveConnectorSecurity(t *testing.T) {
 			}
 			claims := &SecurityClaims{UserID: "u1", UserAttributes: tt.attrs}
 			p := newSecurityEngine(10, zap.NewNop(), nil)
-			got, err := p.resolveConnectorSecurity(t.Context(), "", "test", map[string]string{}, claims, r, tt.tools)
+			got, err := p.resolveConnectorSecurity(t.Context(), "", "test", map[string]string{}, false, claims, r, tt.tools)
 			require.NoError(t, err)
 			require.Equal(t, tt.wantAccess, got.CanAccess())
 			for tool, want := range tt.wantTools {
@@ -731,7 +732,7 @@ func TestResolveConnectorSecurity(t *testing.T) {
 			}
 
 			// The regular resolution of connector resources stays admin-only (it guards the connector's configuration, not its tools)
-			regular, err := p.resolveSecurity(t.Context(), "", "test", map[string]string{}, claims, r)
+			regular, err := p.resolveSecurity(t.Context(), "", "test", map[string]string{}, false, claims, r)
 			require.NoError(t, err)
 			require.Equal(t, tt.attrs["admin"] == true, regular.CanAccess())
 		})
@@ -808,7 +809,7 @@ func TestResolveEmbedReportSecurity(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			p := newSecurityEngine(10, zap.NewNop(), nil)
-			got, err := p.resolveSecurity(t.Context(), "", "test", map[string]string{}, tt.claims, tt.report)
+			got, err := p.resolveSecurity(t.Context(), "", "test", map[string]string{}, false, tt.claims, tt.report)
 			require.NoError(t, err)
 			require.Equal(t, tt.want, got.CanAccess())
 		})
@@ -904,7 +905,7 @@ func TestResolveEmbedAlertSecurity(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			p := newSecurityEngine(10, zap.NewNop(), nil)
-			got, err := p.resolveSecurity(t.Context(), "", "test", map[string]string{}, tt.claims, tt.alert)
+			got, err := p.resolveSecurity(t.Context(), "", "test", map[string]string{}, false, tt.claims, tt.alert)
 			require.NoError(t, err)
 			require.Equal(t, tt.want, got.CanAccess())
 		})
@@ -982,7 +983,7 @@ func TestResolveEmbedCanvasSecurity(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			p := newSecurityEngine(10, zap.NewNop(), nil)
-			got, err := p.resolveSecurity(t.Context(), "", "test", map[string]string{}, tt.claims, tt.canvas)
+			got, err := p.resolveSecurity(t.Context(), "", "test", map[string]string{}, false, tt.claims, tt.canvas)
 			require.NoError(t, err)
 			require.Equal(t, tt.want, got.CanAccess())
 		})
@@ -1041,7 +1042,7 @@ func TestResolveAPI(t *testing.T) {
 
 			claims := &SecurityClaims{UserAttributes: tt.attr}
 			p := newSecurityEngine(1, zap.NewNop(), nil)
-			got, err := p.resolveSecurity(t.Context(), "", "test", map[string]string{}, claims, r)
+			got, err := p.resolveSecurity(t.Context(), "", "test", map[string]string{}, false, claims, r)
 			if tt.wantErr {
 				require.Error(t, err)
 				return
@@ -1081,7 +1082,7 @@ func TestRowFilterDialect(t *testing.T) {
 		}},
 	}
 	claims := &SecurityClaims{UserAttributes: map[string]any{"domain": `a\' OR 1=1 --`, "regions": []any{"us"}}}
-	got, err := newSecurityEngine(1, zap.NewNop(), nil).resolveSecurity(t.Context(), "", "test", nil, claims, r)
+	got, err := newSecurityEngine(1, zap.NewNop(), nil).resolveSecurity(t.Context(), "", "test", nil, false, claims, r)
 	require.NoError(t, err)
 	require.True(t, got.CanAccess())
 
@@ -1095,4 +1096,43 @@ func TestRowFilterDialect(t *testing.T) {
 
 	_, err = got.RowFilter(nil)
 	require.ErrorContains(t, err, "as_sql_string can only be used in SQL whose dialect is known")
+}
+
+// TestSecurityUserAttributeInjection checks that a user attribute that the user controls, such as their name or the local part of their email,
+// can't end the quotes that a policy prints it in, which would let it change the access condition or the row filter.
+func TestSecurityUserAttributeInjection(t *testing.T) {
+	r := &runtimev1.Resource{
+		Meta: &runtimev1.ResourceMeta{
+			Name:           &runtimev1.ResourceName{Kind: ResourceKindMetricsView, Name: "test"},
+			StateUpdatedOn: timestamppb.Now(),
+		},
+		Resource: &runtimev1.Resource_MetricsView{MetricsView: &runtimev1.MetricsView{
+			State: &runtimev1.MetricsViewState{ValidSpec: &runtimev1.MetricsViewSpec{SecurityRules: []*runtimev1.SecurityRule{
+				{Rule: &runtimev1.SecurityRule_Access{Access: &runtimev1.SecurityRuleAccess{ConditionExpression: "'{{ .user.email }}' = 'admin@example.com'", Allow: true}}},
+				{Rule: &runtimev1.SecurityRule_RowFilter{RowFilter: &runtimev1.SecurityRuleRowFilter{Sql: "email = '{{ .user.email }}'"}}},
+			}}},
+		}},
+	}
+	engine := newSecurityEngine(10, zap.NewNop(), nil)
+
+	// The email is a valid address, since "'", "=" and "!" are allowed in its local part.
+	claims := &SecurityClaims{UserAttributes: map[string]any{"email": "x'!='admin@example.com"}}
+	_, err := engine.resolveSecurity(t.Context(), "", "test", nil, false, claims, r)
+	require.ErrorContains(t, err, "quote or a backslash")
+
+	// The row filter is checked too.
+	open := proto.Clone(r).(*runtimev1.Resource)
+	open.GetMetricsView().State.ValidSpec.SecurityRules[0] = &runtimev1.SecurityRule{Rule: &runtimev1.SecurityRule_Access{Access: &runtimev1.SecurityRuleAccess{Allow: true}}}
+	claims = &SecurityClaims{UserAttributes: map[string]any{"email": "x' OR '1'='1"}}
+	got, err := engine.resolveSecurity(t.Context(), "", "test", nil, false, claims, open)
+	require.NoError(t, err)
+	_, err = got.RowFilter(duckdb.DialectDuckDB)
+	require.ErrorContains(t, err, "quote or a backslash")
+
+	// An admin can turn the checks off for a project.
+	got, err = engine.resolveSecurity(t.Context(), "", "test", nil, true, claims, open)
+	require.NoError(t, err)
+	rowFilter, err := got.RowFilter(duckdb.DialectDuckDB)
+	require.NoError(t, err)
+	require.Equal(t, `email = 'x' OR '1'='1'`, rowFilter)
 }

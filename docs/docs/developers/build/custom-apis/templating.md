@@ -105,7 +105,7 @@ ORDER BY bid_price {{ if eq (default "desc" .args.order) "asc" }}ASC{{ else }}DE
 
 An argument that one of the functions renders can't contain a line break, `/*` or `*/`, so that it can't end a comment around it.
 
-These checks apply to arguments only, not to user attributes, so render user attributes with the functions too.
+User attributes written directly into the query are checked too, since some of them, such as the custom attributes of an embed, come from outside the project. Outside quotes, such an attribute must be a number or a boolean, and inside quotes, it can't contain a quote or a backslash; otherwise the call fails. Render user attributes with the functions above to accept any value.
 
 ## User attributes
 

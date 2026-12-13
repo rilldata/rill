@@ -2,6 +2,7 @@ package druid_test
 
 import (
 	"testing"
+	"time"
 
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 	"github.com/rilldata/rill/runtime/drivers/druid"
@@ -36,4 +37,18 @@ func TestDateTruncExprMultiples(t *testing.T) {
 	require.Equal(t, "CASE WHEN "+minuteOfDay(fromMidnight)+" = "+bucketMinute+" THEN "+fromMidnight+
 		" WHEN "+minuteOfDay(fromHour)+" = "+bucketMinute+" THEN "+fromHour+
 		" ELSE "+pastGap+" END", expr)
+}
+
+// The time range and grain of the time spine come from the query.
+func TestSelectTimeRangeBinsLimit(t *testing.T) {
+	start := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
+
+	_, args, err := druid.DialectDruid.SelectTimeRangeBins(start, start.Add(24*time.Hour), runtimev1.TimeGrain_TIME_GRAIN_HOUR, "t", time.UTC, 1, 1)
+	require.NoError(t, err)
+	require.Len(t, args, 24)
+
+	_, _, err = druid.DialectDruid.SelectTimeRangeBins(start, start.AddDate(1, 0, 0), runtimev1.TimeGrain_TIME_GRAIN_MILLISECOND, "t", time.UTC, 1, 1)
+	require.ErrorContains(t, err, "more than")
+	_, _, err = druid.DialectDruid.SelectTimeRangeBins(start, start.Add(time.Hour), runtimev1.TimeGrain_TIME_GRAIN_UNSPECIFIED, "t", time.UTC, 1, 1)
+	require.ErrorContains(t, err, "more than")
 }

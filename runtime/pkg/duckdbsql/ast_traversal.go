@@ -140,7 +140,7 @@ func (a *AST) traverseExpressionColumnNode(node astNode) {
 		return
 	}
 
-	exprSQL, err := queryString("SELECT json_deserialize_sql(?::JSON)", exprStatement)
+	exprSQL, err := queryString("SELECT system.main.json_deserialize_sql(?::JSON)", exprStatement)
 	if err != nil {
 		return
 	}

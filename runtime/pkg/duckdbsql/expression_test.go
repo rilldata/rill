@@ -90,3 +90,18 @@ func TestValidateBool(t *testing.T) {
 	require.Error(t, ValidateBool("1 + 1"))
 	require.Error(t, ValidateBool("syntax 'error"))
 }
+
+// TestEvaluateBoolStatements checks that an expression can't end the query and run statements of its own in the database that every caller shares.
+func TestEvaluateBoolStatements(t *testing.T) {
+	// A macro that replaces the function that Format calls would rewrite the SQL of every model that the process formats afterwards.
+	_, err := EvaluateBool("true) AS v); CREATE OR REPLACE MACRO json_deserialize_sql(x) AS 'SELECT 1'; SELECT true AS b, true AS is_bool FROM (SELECT (true")
+	require.ErrorContains(t, err, "invalid expression")
+	_, err = EvaluateBool("true) AS v); SELECT true AS b, true AS is_bool FROM (SELECT (true")
+	require.ErrorContains(t, err, "invalid expression")
+
+	ast, err := Parse("SELECT 2")
+	require.NoError(t, err)
+	sql, err := ast.Format()
+	require.NoError(t, err)
+	require.Equal(t, "SELECT 2", sql)
+}

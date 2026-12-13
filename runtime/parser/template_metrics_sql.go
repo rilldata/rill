@@ -194,6 +194,8 @@ func RecordMetricsSQLQueries(tmpl string, data TemplateData) ([]string, error) {
 	if data.Dialect == nil {
 		data.Dialect = ExpressionDialect
 	}
+	// The template renders text, like the text resolver's.
+	data.TextOutput = true
 	if data.Resolve == nil {
 		data.Resolve = func(ref ResourceName) (string, error) {
 			return ref.Name, nil

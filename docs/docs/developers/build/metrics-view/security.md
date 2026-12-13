@@ -38,7 +38,9 @@ security:
 ```
 
 :::warning Render user attributes with `as_sql_string`
-Render a user attribute in a row filter with `as_sql_string`, or `as_sql_list` for a list, which quotes and escapes the value for the database that runs the query. Don't put quotes around `{{ .user.<attr> }}` or around the function yourself: a value that contains a quote, such as a custom attribute passed by an embedding app, would end the string early and change the filter.
+Render a user attribute in a row filter with `as_sql_string`, or `as_sql_list` for a list, which quotes and escapes the value for the database that runs the query. Don't put quotes around the function: it adds its own.
+
+A policy that writes `{{ .user.<attr> }}` into its SQL directly only works for values that can't change the filter: outside quotes, the value must be a number or a boolean, and inside quotes, it can't contain a quote or a backslash. For any other value, Rill denies access instead of running the query. Custom attributes passed by an embedding app can contain anything, so render them with the functions.
 :::
 
 **Column-level access** (`include` or `exclude`) – lists of boolean expressions that determine which dimension and measure names will be available to the user
@@ -329,8 +331,8 @@ Another use case for row access policies is to ensure that your embedded dashboa
 security:
   access: true
   row_filter: >
-        dimension_1 = '{{ .user.custom_variable_1 }}' AND
-        dimension_2 = '{{ .user.custom_variable_2 }}' 
+        dimension_1 = {{ as_sql_string .user.custom_variable_1 }} AND
+        dimension_2 = {{ as_sql_string .user.custom_variable_2 }}
 ```
 
 In order to test the view of your embedded dashboard, you can add the same custom variables to [your mock users](#testing-policies-in-rill-developer) as seen below:

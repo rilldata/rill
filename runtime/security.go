@@ -315,7 +315,8 @@ func newSecurityEngine(cacheSize int, logger *zap.Logger, rt *Runtime) *security
 }
 
 // resolveSecurity resolves the security rules for a given resource and user context.
-func (p *securityEngine) resolveSecurity(ctx context.Context, instanceID, environment string, vars map[string]string, claims *SecurityClaims, r *runtimev1.Resource) (*ResolvedSecurity, error) {
+// uncheckedArgs is whether the instance has UncheckedTemplateArgsAnnotation.
+func (p *securityEngine) resolveSecurity(ctx context.Context, instanceID, environment string, vars map[string]string, uncheckedArgs bool, claims *SecurityClaims, r *runtimev1.Resource) (*ResolvedSecurity, error) {
 	// If security checks are skipped, return open access
 	if claims.SkipChecks {
 		return ResolvedSecurityOpen, nil
@@ -329,13 +330,13 @@ func (p *securityEngine) resolveSecurity(ctx context.Context, instanceID, enviro
 	// Combine rules with any contained in the resource itself
 	rules := p.resolveRules(claims, expandedRules, r)
 
-	return p.resolveRulesForResource(instanceID, environment, vars, claims, r, rules, nil, "")
+	return p.resolveRulesForResource(instanceID, environment, vars, uncheckedArgs, claims, r, rules, nil, "")
 }
 
 // resolveConnectorSecurity resolves the security policy declared on an MCP connector (its "security" block) for the given claims.
 // Unlike resolveSecurity, it does not fall back to admin-only access for connector resources: a connector without rules is open to everyone,
 // mirroring metrics views. tools are the names of the tools the server exposes to the user; they play the role of fields in include/exclude rules.
-func (p *securityEngine) resolveConnectorSecurity(ctx context.Context, instanceID, environment string, vars map[string]string, claims *SecurityClaims, r *runtimev1.Resource, tools []string) (*ResolvedSecurity, error) {
+func (p *securityEngine) resolveConnectorSecurity(ctx context.Context, instanceID, environment string, vars map[string]string, uncheckedArgs bool, claims *SecurityClaims, r *runtimev1.Resource, tools []string) (*ResolvedSecurity, error) {
 	if claims.SkipChecks {
 		return ResolvedSecurityOpen, nil
 	}
@@ -357,12 +358,12 @@ func (p *securityEngine) resolveConnectorSecurity(ctx context.Context, instanceI
 	sortedTools := slices.Clone(tools)
 	slices.Sort(sortedTools)
 	cacheSalt := "connector:" + strings.Join(sortedTools, ",")
-	return p.resolveRulesForResource(instanceID, environment, vars, claims, r, rules, sortedTools, cacheSalt)
+	return p.resolveRulesForResource(instanceID, environment, vars, uncheckedArgs, claims, r, rules, sortedTools, cacheSalt)
 }
 
 // resolveRulesForResource applies the given rules to the resource for the claims, using the cache.
 // fields optionally overrides the fields that field access rules apply to (used for connector tools); cacheSalt must distinguish such calls.
-func (p *securityEngine) resolveRulesForResource(instanceID, environment string, vars map[string]string, claims *SecurityClaims, r *runtimev1.Resource, rules []*runtimev1.SecurityRule, fields []string, cacheSalt string) (*ResolvedSecurity, error) {
+func (p *securityEngine) resolveRulesForResource(instanceID, environment string, vars map[string]string, uncheckedArgs bool, claims *SecurityClaims, r *runtimev1.Resource, rules []*runtimev1.SecurityRule, fields []string, cacheSalt string) (*ResolvedSecurity, error) {
 	// Exit early if all rules are nil
 	var validRule bool
 	for _, rule := range rules {
@@ -375,6 +376,9 @@ func (p *securityEngine) resolveRulesForResource(instanceID, environment string,
 		return ResolvedSecurityClosed, nil
 	}
 
+	if uncheckedArgs {
+		cacheSalt += "\x00" + UncheckedTemplateArgsAnnotation
+	}
 	cacheKey, err := computeCacheKey(instanceID, environment, claims, r, cacheSalt)
 	if err != nil {
 		return nil, fmt.Errorf("failed to compute cache key: %w", err)
@@ -388,6 +392,7 @@ func (p *securityEngine) resolveRulesForResource(instanceID, environment string,
 	}
 
 	templateData := securityTemplateData(environment, vars, claims, r)
+	templateData.UncheckedArgs = uncheckedArgs
 
 	// Apply rules
 	res := &ResolvedSecurity{}
@@ -1036,6 +1041,17 @@ func (p *securityEngine) expandTransitiveAccessRules(ctx context.Context, instan
 	}
 
 	return rules, nil
+}
+
+// UncheckedTemplateArgsAnnotation is an admin-managed project annotation that turns off the checks of the request args and user attributes
+// that the project's SQL templates and security policies print as is (see parser.TemplateData.UncheckedArgs), which lets them inject SQL.
+// It is for projects that need time to move their templates to the as_sql_* functions. Set it with "rill sudo annotations set".
+const UncheckedTemplateArgsAnnotation = "unsafe_unchecked_template_args"
+
+// UncheckedTemplateArgs returns whether the instance has UncheckedTemplateArgsAnnotation.
+func UncheckedTemplateArgs(inst *drivers.Instance) bool {
+	v, _ := strconv.ParseBool(inst.Annotations[UncheckedTemplateArgsAnnotation])
+	return v
 }
 
 // securityTemplateData returns the template data for evaluating security policies and `if` conditions for the claims.

@@ -51,6 +51,9 @@ func (c *connection) QueryAsFiles(ctx context.Context, props map[string]any) (ou
 	if err != nil {
 		return nil, err
 	}
+	if err := checkFileTransfer(srcProps.SQL); err != nil {
+		return nil, err
+	}
 
 	var dsn string
 	if srcProps.DSN != "" { // get from src properties

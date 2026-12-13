@@ -162,8 +162,11 @@ func (d *dialect) SelectTimeRangeBins(start, end time.Time, grain runtimev1.Time
 	var sb strings.Builder
 	var args []any
 	sb.WriteString("SELECT * FROM (VALUES ")
-	for t := start; t.Before(end); t = timeutil.OffsetTime(t, g, 1, tz) {
-		if t != start {
+	for i, t := 0, start; t.Before(end); i, t = i+1, timeutil.OffsetTime(t, g, 1, tz) {
+		if i == drivers.MaxTimeRangeBins {
+			return "", nil, fmt.Errorf("the time range has more than %d bins of grain %s", drivers.MaxTimeRangeBins, grain)
+		}
+		if i > 0 {
 			sb.WriteString(", ")
 		}
 		sb.WriteString("(CAST(? AS TIMESTAMP))")

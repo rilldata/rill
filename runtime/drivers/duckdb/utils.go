@@ -59,8 +59,13 @@ func generateReadJSONStatement(paths []string, properties map[string]any) (strin
 
 func convertToStatementParamsStr(paths []string, properties map[string]any) string {
 	ingestionParamsStr := make([]string, 0, len(properties)+1)
-	// The first parameter is a source path
-	ingestionParamsStr = append(ingestionParamsStr, fmt.Sprintf("['%s']", strings.Join(paths, "','")))
+	// The first parameter is the list of source paths.
+	// A path can contain any character, such as the key of an object that the writers of a bucket choose, so each is quoted.
+	quoted := make([]string, len(paths))
+	for i, p := range paths {
+		quoted[i] = safeSQLString(p)
+	}
+	ingestionParamsStr = append(ingestionParamsStr, "["+strings.Join(quoted, ",")+"]")
 	for key, value := range properties {
 		ingestionParamsStr = append(ingestionParamsStr, fmt.Sprintf("%s=%v", key, value))
 	}

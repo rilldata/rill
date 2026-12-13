@@ -30,6 +30,10 @@ const (
 	DialectNameStarRocks  = "starrocks"
 )
 
+// MaxTimeRangeBins is the most time bins that Dialect.SelectTimeRangeBins lists in a query.
+// The time range and grain come from the query, so without it a fine grain over a long range would build a query that exhausts memory.
+const MaxTimeRangeBins = 100000
+
 // Dialect is the SQL dialect used by an OLAP driver.
 type Dialect interface {
 	String() string
@@ -88,6 +92,8 @@ type Dialect interface {
 	// This keeps a local midnight at local midnight when shifting by days or larger units across a DST transition.
 	// ok is false if the dialect has no such expression, in which case IntervalSubtract is used instead.
 	IntervalSubtractInTimeZone(tsExpr, unitExpr string, grain runtimev1.TimeGrain, tz string) (expr string, ok bool)
+	// SelectTimeRangeBins returns a query with one row for each time bin of the grain from start to end.
+	// Dialects that list the bins in the query must return an error past MaxTimeRangeBins bins.
 	SelectTimeRangeBins(start, end time.Time, grain runtimev1.TimeGrain, alias string, tz *time.Location, firstDay, firstMonth int) (string, []any, error)
 	SelectInlineResults(result *Result) (string, []any, []any, error)
 	LookupSelectExpr(lookupTable, lookupKeyColumn string) (string, error)

@@ -212,7 +212,8 @@ func (r *textResolver) ResolveInteractive(ctx context.Context) (runtime.Resolver
 		Variables: r.variables,
 		State:     make(map[string]any),
 		// The text itself isn't SQL, but the queries it builds for metrics_sql and metrics_sql_rows are, in the MySQL dialect (see the metrics_sql resolver).
-		Dialect: mysql.DialectMySQL,
+		Dialect:    mysql.DialectMySQL,
+		TextOutput: true,
 		Resolve: func(ref parser.ResourceName) (string, error) {
 			return ref.Name, nil
 		},
@@ -292,10 +293,11 @@ func (r *textResolver) analyzeAndPopulateRefs(ctx context.Context) {
 	}
 
 	td := parser.TemplateData{
-		User:      r.claims.UserAttributes,
-		Variables: r.variables,
-		State:     make(map[string]any),
-		Dialect:   mysql.DialectMySQL,
+		User:       r.claims.UserAttributes,
+		Variables:  r.variables,
+		State:      make(map[string]any),
+		Dialect:    mysql.DialectMySQL,
+		TextOutput: true,
 		Resolve: func(ref parser.ResourceName) (string, error) {
 			return ref.Name, nil
 		},

@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
@@ -160,6 +161,57 @@ driver: duckdb
 			for i, d := range data {
 				require.Equal(t, d, tc.data[i])
 			}
+		})
+	}
+}
+
+// TestQueryResolver_RawDataResolvers verifies that the resolvers that bypass security policies need more than ReadResolvers,
+// which editors also get on deployments they can't edit.
+func TestQueryResolver_RawDataResolvers(t *testing.T) {
+	t.Parallel()
+
+	rt, instanceID := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{
+		Files: map[string]string{"rill.yaml": ""},
+	})
+	srv, err := server.NewServer(t.Context(), &server.Options{}, rt, zap.NewNop(), ratelimit.NewNoop(), activity.NewNoopClient())
+	require.NoError(t, err)
+
+	sqlProps := map[string]any{"sql": "SELECT 1 AS one"}
+	unionProps := map[string]any{"resolvers": []any{map[string]any{"name": "sql", "properties": sqlProps}}}
+	editor := &runtime.SecurityClaims{Permissions: []runtime.Permission{runtime.ReadMetrics, runtime.ReadResolvers}}
+	developer := &runtime.SecurityClaims{Permissions: []runtime.Permission{runtime.ReadMetrics, runtime.ReadResolvers, runtime.ReadOLAP}}
+	admin := &runtime.SecurityClaims{
+		UserAttributes: map[string]any{"admin": true},
+		Permissions:    []runtime.Permission{runtime.ReadMetrics, runtime.ReadResolvers},
+	}
+
+	for _, tc := range []struct {
+		name     string
+		claims   *runtime.SecurityClaims
+		resolver string
+		props    map[string]any
+		allowed  bool
+	}{
+		{"editor sql", editor, "sql", sqlProps, false},
+		{"editor union", editor, "union", unionProps, false},
+		{"editor glob", editor, "glob", map[string]any{"path": "s3://bucket/*"}, false},
+		{"developer sql", developer, "sql", sqlProps, true},
+		{"admin union", admin, "union", unionProps, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			props, err := structpb.NewStruct(tc.props)
+			require.NoError(t, err)
+			res, err := srv.QueryResolver(auth.WithClaims(t.Context(), tc.claims), &runtimev1.QueryResolverRequest{
+				InstanceId:         instanceID,
+				Resolver:           tc.resolver,
+				ResolverProperties: props,
+			})
+			if !tc.allowed {
+				require.Equal(t, codes.PermissionDenied, status.Code(err))
+				return
+			}
+			require.NoError(t, err)
+			require.Len(t, res.Data, 1)
 		})
 	}
 }

@@ -1194,6 +1194,33 @@ func testEscapeIdentifierAndStringValue(t *testing.T, olap drivers.OLAPStore) {
 			require.NoError(t, res.Close())
 		})
 	}
+
+	// clickhouse-go renders a map's keys and a struct's fields into the query text without escaping them.
+	key := `a','b')['a'] = 'b' UNION ALL SELECT 'injected' --`
+	unsafe := []any{
+		map[string]any{key: "b"},
+		[]any{"a", map[string]any{key: "b"}},
+		struct{ V string }{key},
+	}
+	for _, arg := range unsafe {
+		_, err := olap.Query(t.Context(), &drivers.Statement{Query: "SELECT ? AS arg", Args: []any{arg}})
+		require.ErrorContains(t, err, "unsupported argument")
+	}
+
+	// Lists, times and Stringers are safe.
+	res, err := olap.Query(t.Context(), &drivers.Statement{
+		Query: "SELECT has(?, 'b') AS has, toString(?) AS ts, ? AS dur",
+		Args:  []any{[]any{"a", "b"}, time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC), time.Second},
+	})
+	require.NoError(t, err)
+	require.True(t, res.Next())
+	var has bool
+	var ts, dur string
+	require.NoError(t, res.Scan(&has, &ts, &dur))
+	require.True(t, has)
+	require.Equal(t, "2024-01-02 03:04:05", ts)
+	require.Equal(t, "1s", dur)
+	require.NoError(t, res.Close())
 }
 
 func testQueryAttributesReadonlyUser(t *testing.T, olap drivers.OLAPStore, dsn string) {

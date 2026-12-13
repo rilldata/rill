@@ -1,8 +1,11 @@
 package starrocks
 
 import (
+	"strings"
 	"testing"
+	"time"
 
+	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 	"github.com/stretchr/testify/require"
 )
 
@@ -194,4 +197,21 @@ func TestDatabaseTypeToRuntimeType(t *testing.T) {
 			require.Contains(t, result.Code.String(), tt.expected)
 		})
 	}
+}
+
+// The time range and grain of the time spine come from the query.
+func TestSelectTimeRangeBins(t *testing.T) {
+	tz, err := time.LoadLocation("America/New_York")
+	require.NoError(t, err)
+	start := time.Date(2024, 3, 10, 5, 0, 0, 0, time.UTC)
+
+	// An end in another location than the bins, which the old loop compared with != and so never reached.
+	sql, _, err := DialectStarRocks.SelectTimeRangeBins(start, start.Add(24*time.Hour).In(tz), runtimev1.TimeGrain_TIME_GRAIN_HOUR, "t", tz, 1, 1)
+	require.NoError(t, err)
+	require.Equal(t, 23, strings.Count(sql, "UNION ALL"))
+
+	_, _, err = DialectStarRocks.SelectTimeRangeBins(start, start.AddDate(1, 0, 0), runtimev1.TimeGrain_TIME_GRAIN_MILLISECOND, "t", time.UTC, 1, 1)
+	require.ErrorContains(t, err, "more than")
+	_, _, err = DialectStarRocks.SelectTimeRangeBins(start, start.Add(time.Hour), runtimev1.TimeGrain_TIME_GRAIN_UNSPECIFIED, "t", time.UTC, 1, 1)
+	require.ErrorContains(t, err, "more than")
 }

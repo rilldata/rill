@@ -416,3 +416,34 @@ path: %s
 	testruntime.RequireReconcileState(t, rt, instanceID, 2, 0, 0)
 	return rt, instanceID
 }
+
+// TestGlobStateArgs verifies that only the model reconciler (ProjectDeclared) can set the state that the glob's templates read,
+// since other callers, such as a custom API's, pass args that their users control.
+func TestGlobStateArgs(t *testing.T) {
+	resolve := func(projectDeclared bool) []map[string]any {
+		rt, instanceID := prepareGlobTest(t, "mock", map[string]string{
+			"a.csv": ``,
+			"b.csv": ``,
+		})
+		res, _, err := rt.Resolve(t.Context(), &runtime.ResolveOptions{
+			InstanceID: instanceID,
+			Resolver:   "glob",
+			ResolverProperties: map[string]any{
+				"connector":     "mock",
+				"path":          "mock://bucket/*.csv",
+				"transform_sql": "SELECT path FROM {{ .table }} WHERE path > '{{ index .state \"after\" | default \"\" }}' ORDER BY path",
+			},
+			ProjectDeclared: projectDeclared,
+			Args:            map[string]any{"state": map[string]any{"after": "a.csv"}},
+			Claims:          &runtime.SecurityClaims{SkipChecks: true},
+		})
+		require.NoError(t, err)
+		defer res.Close()
+		var rows []map[string]any
+		require.NoError(t, json.Unmarshal(must(res.MarshalJSON()), &rows))
+		return rows
+	}
+
+	require.Equal(t, []map[string]any{{"path": "b.csv"}}, resolve(true))
+	require.Equal(t, []map[string]any{{"path": "a.csv"}, {"path": "b.csv"}}, resolve(false))
+}

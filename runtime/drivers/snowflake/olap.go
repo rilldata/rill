@@ -2,7 +2,9 @@ package snowflake
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/jmoiron/sqlx"
@@ -58,6 +60,9 @@ func (c *connection) Query(ctx context.Context, stmt *drivers.Statement) (*drive
 			fields = append(fields, zap.Any("query_attributes", stmt.QueryAttributes))
 		}
 		c.logger.Info("Snowflake query", fields...)
+	}
+	if err := checkFileTransfer(stmt.Query); err != nil {
+		return nil, err
 	}
 	db, err := c.getDB(ctx)
 	if err != nil {
@@ -214,4 +219,17 @@ func databaseTypeToPB(dbt string, scale int64, nullable bool) (*runtimev1.Type, 
 		return nil, fmt.Errorf("unhandled snowflake type: %s", dbt)
 	}
 	return t, nil
+}
+
+// fileTransferRegexp matches the statements that gosnowflake transfers files for (see isFileTransfer in gosnowflake), and a few more, since "." matches line breaks too.
+// PUT uploads files from the host that runs the driver to a stage, and GET downloads files from a stage to it,
+// so such a statement could read or write the files of the runtime.
+var fileTransferRegexp = regexp.MustCompile(`(?is)^(?:/\*.*\*/\s*)*\s*(?:put|get)\s+`)
+
+// checkFileTransfer returns an error for a statement that gosnowflake would transfer files for.
+func checkFileTransfer(query string) error {
+	if fileTransferRegexp.MatchString(query) {
+		return errors.New("snowflake: PUT and GET statements are not supported")
+	}
+	return nil
 }

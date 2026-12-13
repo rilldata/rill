@@ -98,13 +98,14 @@ func (d *dialect) SelectTimeRangeBins(start, end time.Time, grain runtimev1.Time
 	start = timeutil.TruncateTime(start, g, tz, firstDay, firstMonth)
 	// StarRocks uses UNION ALL for generating time series.
 	var sb strings.Builder
-	first := true
-	for t := start; t != end; t = timeutil.OffsetTime(t, g, 1, tz) {
-		if !first {
+	for i, t := 0, start; t.Before(end); i, t = i+1, timeutil.OffsetTime(t, g, 1, tz) {
+		if i == drivers.MaxTimeRangeBins {
+			return "", nil, fmt.Errorf("the time range has more than %d bins of grain %s", drivers.MaxTimeRangeBins, grain)
+		}
+		if i > 0 {
 			sb.WriteString(" UNION ALL ")
 		}
 		sb.WriteString(fmt.Sprintf("SELECT CAST('%s' AS DATETIME) AS %s", t.Format(time.DateTime), d.EscapeAlias(alias)))
-		first = false
 	}
 	return sb.String(), nil, nil
 }

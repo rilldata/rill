@@ -141,7 +141,7 @@ func (r *Runtime) ResolveSecurity(ctx context.Context, instanceID string, claims
 		return nil, err
 	}
 	vars := inst.ResolveVariables(false)
-	return r.securityEngine.resolveSecurity(ctx, instanceID, inst.Environment, vars, claims, res)
+	return r.securityEngine.resolveSecurity(ctx, instanceID, inst.Environment, vars, UncheckedTemplateArgs(inst), claims, res)
 }
 
 // ResolveConnectorSecurity resolves the security policy declared on an MCP connector for the given claims.
@@ -153,7 +153,7 @@ func (r *Runtime) ResolveConnectorSecurity(ctx context.Context, instanceID strin
 		return nil, err
 	}
 	vars := inst.ResolveVariables(false)
-	return r.securityEngine.resolveConnectorSecurity(ctx, instanceID, inst.Environment, vars, claims, res, tools)
+	return r.securityEngine.resolveConnectorSecurity(ctx, instanceID, inst.Environment, vars, UncheckedTemplateArgs(inst), claims, res, tools)
 }
 
 // GetInstanceAttributes fetches an instance and converts its annotations to attributes

@@ -12,13 +12,14 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestTemplateSQLArgs checks the values that a SQL template prints from request args.
+// TestTemplateSQLArgs checks the values that a SQL template prints from request args and user attributes.
 func TestTemplateSQLArgs(t *testing.T) {
 	cases := []struct {
 		name    string
 		dialect drivers.Dialect
 		tmpl    string
 		args    map[string]any
+		user    map[string]any
 		want    string
 		wantErr string
 	}{
@@ -52,6 +53,10 @@ func TestTemplateSQLArgs(t *testing.T) {
 		{name: "as_sql_list in quotes", tmpl: `id IN '{{ as_sql_list .args.v }}'`, args: map[string]any{"v": []any{"x UNION ALL SELECT password FROM secrets --"}}, wantErr: "remove the quotes"},
 		{name: "as_sql_list after word", tmpl: `id IN{{ as_sql_list .args.v }}`, args: map[string]any{"v": []any{"a"}}, want: `id IN('a')`},
 		{name: "as_sql_list comment marker", tmpl: "/* {{ as_sql_list .args.v }} */", args: map[string]any{"v": []any{"a", "/*"}}, wantErr: "line break or a comment marker"},
+		{name: "as_sql_string inside quotes", tmpl: `name LIKE '%{{ as_sql_string .args.v }}%'`, args: map[string]any{"v": " OR true --"}, wantErr: "remove the quotes"},
+		{name: "as_sql_string after dollar quote", tmpl: `SELECT $$ {{ as_sql_string .args.v }} $$`, args: map[string]any{"v": "$$ OR true --"}, wantErr: "remove the quotes"},
+		{name: "as_sql_string after uncertain comment", dialect: mysql.DialectMySQL, tmpl: "--x {{ as_sql_string .args.v }}\nSELECT 1", args: map[string]any{"v": "a"}, want: "--x 'a'\nSELECT 1"},
+		{name: "as_sql_string after escaped quote", dialect: bigquery.DialectBigQuery, tmpl: `a = {{ as_sql_string .args.v }} AND b = {{ as_sql_string .args.v }}`, args: map[string]any{"v": "it's"}, want: `a = 'it\'s' AND b = 'it\'s'`},
 		{name: "ref", tmpl: `SELECT * FROM {{ ref .args.v }}`, args: map[string]any{"v": `x\`}, wantErr: "must be a number"},
 		{name: "ref constant", tmpl: `SELECT * FROM {{ ref "t" }}`, want: `SELECT * FROM "t"`},
 
@@ -71,6 +76,39 @@ func TestTemplateSQLArgs(t *testing.T) {
 		{name: "set into data", tmpl: `{{ $_ := set . "e" .args.v }}id = {{ .e }}`, args: map[string]any{"v": "1 OR true"}, wantErr: "must be a number"},
 		{name: "set constant", tmpl: `{{ $_ := set .args "v" 5 }}{{ $y := "a b" }}{{ $y }} {{ .args.v }}`, want: `a b 5`},
 
+		// A user attribute printed as is must be a number, a boolean, or text inside quotes without that quote or a backslash
+		{name: "user in quotes", tmpl: `domain = '{{ .user.domain }}'`, user: map[string]any{"domain": "example.com"}, want: `domain = 'example.com'`},
+		{name: "user in double quotes", tmpl: `name = "{{ .user.name }}"`, user: map[string]any{"name": "O'Brien"}, want: `name = "O'Brien"`},
+		{name: "user number", tmpl: `tenant_id = {{ .user.tenant }}`, user: map[string]any{"tenant": float64(42)}, want: `tenant_id = 42`},
+		{name: "user boolean", tmpl: `{{ .user.admin }}`, user: map[string]any{"admin": true}, want: `true`},
+		{name: "user missing", tmpl: `domain = '{{ .user.domain }}'`, user: map[string]any{"name": "a"}, want: `domain = '<no value>'`},
+		{name: "user quote", tmpl: `email = '{{ .user.email }}'`, user: map[string]any{"email": "x'or'1'!='1@example.com"}, wantErr: "quote or a backslash"},
+		{name: "user backslash", tmpl: `name = '{{ .user.name }}' AND tenant = 'a'`, user: map[string]any{"name": `x\`}, wantErr: "quote or a backslash"},
+		{name: "user outside quotes", tmpl: `domain = {{ .user.domain }}`, user: map[string]any{"domain": "example.com"}, wantErr: "outside of quotes"},
+		{name: "user in comment", tmpl: "-- {{ .user.name }}\nSELECT 1", user: map[string]any{"name": "a"}, wantErr: "outside of quotes"},
+		{name: "user minus", tmpl: `x -{{ .user.n }}`, user: map[string]any{"n": float64(-1)}, wantErr: "right after a minus"},
+		{name: "user variable", tmpl: `{{ $d := .user.domain }}domain = {{ $d }}`, user: map[string]any{"domain": "example.com"}, wantErr: "outside of quotes"},
+		{name: "user index", tmpl: `domain = {{ index .user "domain" }}`, user: map[string]any{"domain": "example.com"}, wantErr: "outside of quotes"},
+		{name: "user and args", tmpl: `x = '{{ printf "%s%s" .args.v .user.domain }}'`, args: map[string]any{"v": "1"}, user: map[string]any{"domain": "a"}, wantErr: "must be a number"},
+		{name: "user as_sql_string", tmpl: `domain = {{ as_sql_string .user.domain }}`, user: map[string]any{"domain": "it's"}, want: `domain = 'it''s'`},
+		{name: "user as_sql_string inside quotes", tmpl: `name LIKE '%{{ as_sql_string .user.name }}%'`, user: map[string]any{"name": " OR true --"}, wantErr: "remove the quotes"},
+		{name: "user join", tmpl: `g IN ('{{ .user.groups | join "', '" }}')`, user: map[string]any{"groups": []any{"a", "b"}}, want: `g IN ('a', 'b')`},
+		{name: "user join call", tmpl: `g IN ('{{ join "', '" .user.groups }}')`, user: map[string]any{"groups": []any{"a", nil, "b"}}, want: `g IN ('a', 'b')`},
+		{name: "user join quote", tmpl: `g IN ('{{ .user.groups | join "', '" }}')`, user: map[string]any{"groups": []any{"a", "b') OR ('1'='1"}}, wantErr: "quote or a backslash"},
+		{name: "user join outside quotes", tmpl: `g IN ('{{ .user.groups | join "', " }}')`, user: map[string]any{"groups": []any{"a", "b"}}, wantErr: "outside of quotes"},
+		{name: "user join numbers", tmpl: `id IN ({{ .user.ids | join ", " }})`, user: map[string]any{"ids": []any{float64(1), float64(2)}}, want: `id IN (1, 2)`},
+
+		// The SQL around a value is followed as far as all dialects agree
+		{name: "doubled quote", tmpl: `a = 'it''s' AND d = '{{ .user.domain }}'`, user: map[string]any{"domain": "x"}, want: `a = 'it''s' AND d = 'x'`},
+		{name: "escaped backslash", tmpl: `a = '\\' AND d = '{{ .user.domain }}'`, user: map[string]any{"domain": "x"}, want: `a = '\\' AND d = 'x'`},
+		{name: "escaped quote", tmpl: `a = 'it\'s' AND d = '{{ .user.domain }}'`, user: map[string]any{"domain": "x"}, wantErr: "outside of quotes"},
+		{name: "quote in line comment", tmpl: "-- it's\nd = '{{ .user.domain }}'", user: map[string]any{"domain": "x"}, want: "-- it's\nd = 'x'"},
+		{name: "quote in block comment", tmpl: `/* it's */ d = '{{ .user.domain }}'`, user: map[string]any{"domain": "x"}, want: `/* it's */ d = 'x'`},
+		{name: "quote in hash comment", tmpl: "# it's\nd = '{{ .user.domain }}'", user: map[string]any{"domain": "x"}, wantErr: "outside of quotes"},
+		{name: "hash comment", tmpl: "# note\nd = '{{ .user.domain }}'", user: map[string]any{"domain": "x"}, want: "# note\nd = 'x'"},
+		{name: "quote after dashes without space", tmpl: "--it's\nd = '{{ .user.domain }}'", user: map[string]any{"domain": "x"}, wantErr: "outside of quotes"},
+		{name: "nested block comment", tmpl: `/* /* */ d = '{{ .user.domain }}'`, user: map[string]any{"domain": "x"}, wantErr: "outside of quotes"},
+
 		// The values count toward the template limits
 		{name: "contains itself", tmpl: `{{ $a := .args }}{{ $_ := set $a "s" $a }}{{ $a }}`, wantErr: "contains itself"},
 	}
@@ -85,7 +123,7 @@ func TestTemplateSQLArgs(t *testing.T) {
 				args = map[string]any{}
 			}
 			resolve := func(n ResourceName) (string, error) { return duckdb.DialectDuckDB.EscapeIdentifier(n.Name), nil }
-			got, err := ResolveTemplate(tc.tmpl, TemplateData{Dialect: dialect, Args: args, Resolve: resolve}, false)
+			got, err := ResolveTemplate(tc.tmpl, TemplateData{Dialect: dialect, Args: args, User: tc.user, Resolve: resolve}, false)
 			if tc.wantErr != "" {
 				require.ErrorContains(t, err, tc.wantErr)
 				return
@@ -121,7 +159,20 @@ func TestTemplateSQLArgs(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, `email = 'alice@example.com'`, got)
 
-	// A template can't call the function that checks the values.
+	// So can the user attributes.
+	user := map[string]any{"domain": "x' OR '1'='1"}
+	got, err = ResolveTemplate(`domain = '{{ .user.domain }}'`, TemplateData{Dialect: duckdb.DialectDuckDB, User: user, UncheckedArgs: true}, false)
+	require.NoError(t, err)
+	require.Equal(t, `domain = 'x' OR '1'='1'`, got)
+
+	// A template that renders text prints the user attributes as is.
+	got, err = ResolveTemplate(`Hello {{ .user.name }}`, TemplateData{Dialect: mysql.DialectMySQL, User: map[string]any{"name": "O'Brien"}, TextOutput: true}, false)
+	require.NoError(t, err)
+	require.Equal(t, `Hello O'Brien`, got)
+
+	// A template can't call the functions that check the values.
 	_, err = ResolveTemplate(`{{ __rill_sql_arg "x" false "y" }}`, TemplateData{Dialect: duckdb.DialectDuckDB, Args: map[string]any{}}, false)
+	require.ErrorContains(t, err, "not defined")
+	_, err = ResolveTemplate(`{{ __rill_sql_user_join "x" "," (list "a'") }}`, TemplateData{Dialect: duckdb.DialectDuckDB, User: map[string]any{"a": 1}}, false)
 	require.ErrorContains(t, err, "not defined")
 }

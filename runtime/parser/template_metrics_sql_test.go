@@ -59,10 +59,17 @@ func TestMetricsSQLMetricsViews(t *testing.T) {
 		},
 		{
 			name:     "templating in the query resolved for the viewer",
+			tmpl:     `{{ metrics_sql "SELECT total FROM a WHERE rep = '{{ .user.email }}'" }}`,
+			data:     viewer,
+			want:     []string{"a"},
+			complete: true,
+		},
+		{
+			// The query prints a user attribute as is, which fails the checks of the values it prints, as it does when the query runs.
+			name:     "templating in the query that fails for the viewer",
 			tmpl:     `{{ metrics_sql "SELECT total FROM {{ .user.mv }}" }}`,
 			data:     viewer,
-			want:     []string{"dynamic_mv"},
-			complete: true,
+			complete: false,
 		},
 		{
 			name:     "built query without data",

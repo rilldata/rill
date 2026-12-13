@@ -114,15 +114,22 @@ func (b *sqlExprBuilder) writeName(name string) error {
 
 func (b *sqlExprBuilder) writeValue(val any) error {
 	b.writeString("?")
-	b.addArgs(val)
-	return nil
+	return b.addArgs(val)
 }
 
 // addArgs appends to the builder's args and counts them, and the size of string and binary values, against the budget.
-func (b *sqlExprBuilder) addArgs(vals ...any) {
+// It rejects maps, which a filter value from the API can be (a JSON object):
+// drivers that bind args on the client, such as ClickHouse's, render a map's keys into the SQL without escaping them.
+func (b *sqlExprBuilder) addArgs(vals ...any) error {
+	for _, v := range vals {
+		if hasMap(reflect.ValueOf(v)) {
+			return fmt.Errorf("invalid value of type %T: a value must be a scalar or a list of scalars", v)
+		}
+	}
 	b.budget.args += len(vals)
 	b.budget.bytes += argBytes(vals)
 	b.args = append(b.args, vals...)
+	return nil
 }
 
 func (b *sqlExprBuilder) writeSubquery(sub *Subquery) error {
@@ -185,8 +192,7 @@ func (b *sqlExprBuilder) writeSubquery(sub *Subquery) error {
 	b.writeString(" FROM (")
 	b.writeString(sql)
 	b.writeString("))")
-	b.addArgs(args...)
-	return nil
+	return b.addArgs(args...)
 }
 
 func (b *sqlExprBuilder) writeCondition(cond *Condition) error {
@@ -767,7 +773,9 @@ func (b *sqlExprBuilder) writeInConditionForValues(left *Expression, leftOverrid
 				comma = true
 				b.writeString("?")
 			}
-			b.addArgs(val)
+			if err := b.addArgs(val); err != nil {
+				return err
+			}
 		}
 		b.writeByte(')')
 	}
@@ -845,7 +853,9 @@ func (b *sqlExprBuilder) writeArrayContainsCondition(leftExpr string, right *Exp
 	}
 	b.writeString(expr)
 	b.writeByte(')')
-	b.addArgs(vals...)
+	if err := b.addArgs(vals...); err != nil {
+		return false, err
+	}
 
 	return true, nil
 }
@@ -879,6 +889,26 @@ func argBytes(args []any) int {
 		}
 	}
 	return n
+}
+
+// hasMap reports whether v is a map or a list that contains one.
+func hasMap(v reflect.Value) bool {
+	switch v.Kind() {
+	case reflect.Map:
+		return true
+	case reflect.Interface, reflect.Pointer:
+		return !v.IsNil() && hasMap(v.Elem())
+	case reflect.Slice, reflect.Array:
+		switch v.Type().Elem().Kind() {
+		case reflect.Interface, reflect.Pointer, reflect.Map, reflect.Slice, reflect.Array:
+			for i := range v.Len() {
+				if hasMap(v.Index(i)) {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // isSimpleOperand reports whether e is a name, a value, or a cast of one, which the builder can write more than once without compounding.
