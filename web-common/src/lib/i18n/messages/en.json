@@ -701,6 +701,7 @@
   "canvas_default_sort_label": "Default sort",
   "canvas_default_sort_measures_on_rows_unsupported": "This sort can’t be saved as a default when measures are on rows.",
   "canvas_default_sort_set": "Set default",
+  "canvas_default_sort_unavailable": "The default sort doesn’t apply to the current filters or layout, so the table uses its normal order.",
   "canvas_delete": "Delete",
   "canvas_delete_dashboard_desc": "The dashboard \"{name}\" will be permanently deleted. This action cannot be undone.",
   "canvas_delete_dashboard_title": "Delete dashboard?",

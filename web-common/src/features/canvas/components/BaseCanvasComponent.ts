@@ -34,7 +34,7 @@ import type {
 import type { Component, ComponentType, SvelteComponent } from "svelte";
 import type { Readable, Unsubscriber } from "svelte/store";
 import { derived, get, toStore, writable, type Writable } from "svelte/store";
-import { isMap } from "yaml";
+import { isMap, Scalar, visit } from "yaml";
 import { mergeFilters } from "../../dashboards/pivot/pivot-merge-filters";
 import {
   createAndExpression,
@@ -468,7 +468,21 @@ export abstract class BaseCanvasComponent<T = ComponentSpec> {
     // Viewers start a property control from the fields its property holds. When an edit changes
     // those, the control keeps offering them, and a value picked before the edit is dropped.
     const previousSpec = this.specInYAML();
-    parsedDocument.setIn(this.pathInYAML, newSpec);
+    // The runtime reads an unquoted timestamp-like scalar as a date, which component properties
+    // cannot hold, so the whole canvas fails to parse; such strings (e.g. time values in
+    // `default_sort`) must stay quoted.
+    const specNode = parsedDocument.createNode(newSpec);
+    visit(specNode, {
+      Scalar(_, scalar) {
+        if (
+          typeof scalar.value === "string" &&
+          /^\d{4}-\d{1,2}-\d{1,2}(?:[Tt ]|$)/.test(scalar.value)
+        ) {
+          scalar.type = Scalar.QUOTE_DOUBLE;
+        }
+      },
+    });
+    parsedDocument.setIn(this.pathInYAML, specNode);
     syncPropertyControls(parsedDocument, this.pathInYAML.slice(0, -1));
     this.parent.controls.forget(
       get(this.controls)

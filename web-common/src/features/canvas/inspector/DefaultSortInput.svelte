@@ -6,6 +6,7 @@
   import ChevronRight from "@rilldata/web-common/components/icons/ChevronRight.svelte";
   import {
     decodePivotSort,
+    encodePivotSort,
     pivotSortTargetsEqual,
   } from "@rilldata/web-common/features/dashboards/pivot/pivot-sort";
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
@@ -35,7 +36,19 @@
     $config?.measuresOnRows && !!activeSort && !activeTarget;
 
   // Show the active sort while the user is sorting; otherwise the stored default.
-  $: shownSort = activeTarget ?? storedDefault;
+  // The stored default is not shown under an unsupported sort, as it isn't what the table shows.
+  $: shownSort = unsupportedActiveSort
+    ? undefined
+    : (activeTarget ?? storedDefault);
+
+  // A saved column value can leave the axes with the filters or time range, and a pivoted
+  // column has no target with measures on rows; the table then falls back to its normal order.
+  $: storedDefaultUnavailable =
+    !activeSort &&
+    !!storedDefault &&
+    !!$pivotDataStore &&
+    !$pivotDataStore.isFetching &&
+    !encodePivotSort(storedDefault, $config, columnDimensionAxes).length;
 
   $: chips = shownSort ? getSortChips(shownSort, $config) : [];
 
@@ -61,7 +74,10 @@
   <InputLabel small {label} id="default_sort" />
 
   {#if shownSort}
-    <div class="flex items-center gap-1 flex-wrap">
+    <div
+      class="flex items-center gap-1 flex-wrap"
+      class:opacity-50={storedDefaultUnavailable}
+    >
       {#each chips as chip, i (i)}
         {#if i > 0}
           <span class="text-fg-disabled shrink-0">
@@ -91,6 +107,12 @@
   {#if unsupportedActiveSort}
     <span class="text-xs text-fg-disabled">
       {m.canvas_default_sort_measures_on_rows_unsupported()}
+    </span>
+  {/if}
+
+  {#if storedDefaultUnavailable}
+    <span class="text-xs text-fg-disabled">
+      {m.canvas_default_sort_unavailable()}
     </span>
   {/if}
 
