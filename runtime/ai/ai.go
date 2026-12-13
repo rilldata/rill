@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path"
 	"reflect"
 	goruntime "runtime"
 	"runtime/debug"
@@ -1187,7 +1188,7 @@ func (s *Session) Call(ctx context.Context, opts *CallOptions) (*CallResult, err
 		callCtx, span := tracer.Start(callCtx, "ai.Session.Call", trace.WithAttributes(
 			attribute.String("ai_session_id", s.id),
 			attribute.String("tool", opts.Name),
-			attribute.String("args", string(argsJSON)),
+			attribute.String("args", spanArgs(opts.Name, argsJSON)),
 			semconv.EnduserID(s.claims.UserID),
 		))
 		s.logger.Info("tool call started", zap.String("tool", opts.Name))
@@ -1739,7 +1740,7 @@ func (s *Session) UnmarshalMessageContent(m *Message) (any, error) {
 		var data any
 		err := json.Unmarshal([]byte(m.Content), &data)
 		if err != nil {
-			return nil, fmt.Errorf("failed to unmarshal JSON content %q for message %q: %w", m.Content, m.ID, err)
+			return nil, fmt.Errorf("failed to unmarshal JSON content for message %q: %w", m.ID, err)
 		}
 		return data, nil
 	}
@@ -1753,14 +1754,14 @@ func (s *Session) UnmarshalMessageContent(m *Message) (any, error) {
 	case MessageTypeCall:
 		args, err := t.UnmarshalArgs(m.Content)
 		if err != nil {
-			return nil, fmt.Errorf("failed to unmarshal args %q for tool %q: %w", m.Content, m.Tool, err)
+			return nil, fmt.Errorf("failed to unmarshal args for tool %q: %w", m.Tool, err)
 		}
 		return args, nil
 
 	case MessageTypeResult:
 		result, err := t.UnmarshalResult(m.Content)
 		if err != nil {
-			return nil, fmt.Errorf("failed to unmarshal result %q for tool %q: %w", m.Content, m.Tool, err)
+			return nil, fmt.Errorf("failed to unmarshal result for tool %q: %w", m.Tool, err)
 		}
 		return result, nil
 
@@ -1986,4 +1987,24 @@ func (s *Session) agentName() string {
 		id = msg.ParentID
 	}
 	return ""
+}
+
+// spanArgs returns a tool call's arguments for its trace span,
+// leaving out the contents written to env files, which hold the project's secrets.
+func spanArgs(tool string, argsJSON []byte) string {
+	if tool != WriteFileName {
+		return string(argsJSON)
+	}
+	var args WriteFileArgs
+	err := json.Unmarshal(argsJSON, &args)
+	name := path.Base(args.Path)
+	if err != nil || args.Contents == "" || !strings.HasPrefix(name, ".") || !strings.HasSuffix(name, ".env") {
+		return string(argsJSON)
+	}
+	args.Contents = "***"
+	res, err := json.Marshal(args)
+	if err != nil {
+		return ""
+	}
+	return string(res)
 }

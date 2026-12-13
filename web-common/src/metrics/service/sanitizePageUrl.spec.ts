@@ -24,6 +24,12 @@ describe("sanitizePageUrl", () => {
     expect(
       sanitizePageUrl("https://ui.rilldata.com/-/embed?access_token=eyJhbGc"),
     ).toBe("https://ui.rilldata.com/-/embed?access_token=redacted");
+
+    expect(
+      sanitizePageUrl(
+        "https://ui.rilldata.com/-/auth/device?user_code=ABCD-EFGH",
+      ),
+    ).toBe("https://ui.rilldata.com/-/auth/device?user_code=redacted");
   });
 
   it("keeps dashboard state intact", () => {

@@ -148,6 +148,11 @@ func TestRedactSecrets(t *testing.T) {
 			want: OmittedQuery,
 		},
 		{
+			name: "motherduck token setting",
+			sql:  "SET motherduck_token = 'tok'",
+			want: OmittedQuery,
+		},
+		{
 			name: "duckdb credential setting with a bound argument",
 			sql:  "set global s3_session_token = ?",
 			want: OmittedQuery,
@@ -225,6 +230,11 @@ func TestRedactSecrets(t *testing.T) {
 			want: "ATTACH '***' AS pg (TYPE postgres)",
 		},
 		{
+			name: "motherduck token in an attach path",
+			sql:  "ATTACH 'md:my_db?motherduck_token=tok' AS md",
+			want: "ATTACH '***' AS md",
+		},
+		{
 			name: "url with a slash in the password",
 			sql:  "SELECT * FROM read_csv('https://u:pa/ss@host/f.csv')",
 			want: "SELECT * FROM read_csv('***')",
@@ -236,6 +246,28 @@ func TestRedactSecrets(t *testing.T) {
 			sql:   `SELECT 'password' AS a, concat('x', 'y') AS b, "it's" AS c FROM file('data.csv', 'CSV') -- don't`,
 			lexer: LexerClickHouse,
 			want:  `SELECT 'password' AS a, concat('x', 'y') AS b, "it's" AS c FROM file('data.csv', 'CSV') -- don't`,
+		},
+		{
+			name:  "password set with identified by",
+			sql:   `CREATE USER u IDENTIFIED WITH sha256_password BY 'user-pw'; ALTER USER v IDENTIFIED BY 'other-pw'; SELECT 'visible'`,
+			lexer: LexerClickHouse,
+			want:  `CREATE USER u IDENTIFIED WITH sha256_password BY '***'; ALTER USER v IDENTIFIED BY '***'; SELECT 'visible'`,
+		},
+		{
+			name:  "credential call families",
+			sql:   `SELECT * FROM paimonS3('https://b/x', 'id', 'secret'), deltaLakeAzure('conn', 'container', 'path', 'account', 'key'), arrowFlight('h:1', 'ds', 'u', 'pw')`,
+			lexer: LexerClickHouse,
+			want:  `SELECT * FROM paimonS3('https://b/x', '***', '***'), deltaLakeAzure('conn', '***', '***', '***', '***'), arrowFlight('h:1', '***', '***', '***')`,
+		},
+		{
+			name: "bearer token in http headers",
+			sql:  `SELECT * FROM http_get('https://api.example.com', headers => MAP {'Authorization': 'Bearer abc', 'Accept': 'json'})`,
+			want: `SELECT * FROM http_get('https://api.example.com', headers => MAP {'Authorization': '***', 'Accept': 'json'})`,
+		},
+		{
+			name: "camel case and hyphenated names",
+			sql:  `SELECT 1 WHERE accessToken = 'camel-token' AND "api-key" = 'hyphen-key' AND gcpPrivateKey = 'pk' AND token_count = 'visible'`,
+			want: `SELECT 1 WHERE accessToken = '***' AND "api-key" = '***' AND gcpPrivateKey = '***' AND token_count = 'visible'`,
 		},
 		{
 			name: "create table",
@@ -271,6 +303,9 @@ func TestMayHoldCredentials(t *testing.T) {
 		{"SELECT s3 FROM t", false},
 		{"SELECT * FROM odbc (?, 't')", true},
 		{"SELECT * FROM t WHERE x = ? -- PASSWORD", true},
+		{"CREATE USER u IDENTIFIED BY ?", true},
+		{"SELECT * FROM icebergS3(?, ?, ?)", true},
+		{"SELECT accessToken FROM t WHERE id = ?", true},
 	}
 	for _, tt := range tests {
 		require.Equal(t, tt.want, MayHoldCredentials(tt.sql), tt.sql)

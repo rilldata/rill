@@ -16,6 +16,7 @@ import (
 	"github.com/mitchellh/mapstructure"
 	"github.com/rilldata/rill/runtime/drivers"
 	"github.com/rilldata/rill/runtime/pkg/activity"
+	"github.com/rilldata/rill/runtime/pkg/urlutils"
 	"github.com/rilldata/rill/runtime/storage"
 	"go.opentelemetry.io/otel/attribute"
 	"go.uber.org/zap"
@@ -182,7 +183,7 @@ func (d *driver) TertiarySourceConnectors(ctx context.Context, src map[string]an
 func (d driver) checkVersion(ctx context.Context, dsn string) error {
 	parsedURL, err := url.Parse(dsn)
 	if err != nil {
-		return err
+		return urlutils.RedactError(err)
 	}
 	parsedURL.Path = "/status"
 	statusURL := parsedURL.String()
@@ -378,10 +379,7 @@ func dsnFromConfig(conf *configProperties) (string, error) {
 func correctURL(dsn string) (string, error) {
 	u, err := url.Parse(dsn)
 	if err != nil {
-		if strings.Contains(err.Error(), dsn) { // avoid returning the actual DSN with the password which will be logged
-			return "", fmt.Errorf("%s", strings.ReplaceAll(err.Error(), dsn, "<masked>"))
-		}
-		return "", err
+		return "", urlutils.RedactError(err)
 	}
 
 	if strings.Contains(u.Path, "avatica-protobuf") {

@@ -14,6 +14,7 @@ import (
 	"github.com/mitchellh/mapstructure"
 	"github.com/rilldata/rill/runtime/drivers"
 	"github.com/rilldata/rill/runtime/pkg/activity"
+	"github.com/rilldata/rill/runtime/pkg/urlutils"
 	"github.com/rilldata/rill/runtime/storage"
 	"go.uber.org/zap"
 	"golang.org/x/sync/semaphore"
@@ -178,7 +179,7 @@ func (c *ConfigProperties) resolveGoFormatDSN() (string, error) {
 	}
 	u, err := url.Parse(dsn)
 	if err != nil {
-		return "", fmt.Errorf("invalid DSN: %w", err)
+		return "", fmt.Errorf("invalid DSN: %w", urlutils.RedactError(err))
 	}
 	var user, pass string
 	if u.User != nil {

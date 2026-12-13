@@ -14,6 +14,7 @@ import (
 	"go.uber.org/zap"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -98,8 +99,22 @@ func (s *Server) GetInstance(ctx context.Context, req *runtimev1.GetInstanceRequ
 		}
 	}
 
+	pb := instanceToPB(inst, featureFlags, req.Sensitive)
+	// The admin connector's access token authenticates the deployment to the admin service, so only instance managers get it.
+	if req.Sensitive && !claims.Can(runtime.ManageInstances) {
+		connectors := make([]*runtimev1.Connector, len(pb.Connectors))
+		for i, c := range pb.Connectors {
+			if c.Name == inst.AdminConnector && c.Config.GetFields()["access_token"] != nil {
+				c = proto.Clone(c).(*runtimev1.Connector)
+				delete(c.Config.Fields, "access_token")
+			}
+			connectors[i] = c
+		}
+		pb.Connectors = connectors
+	}
+
 	return &runtimev1.GetInstanceResponse{
-		Instance: instanceToPB(inst, featureFlags, req.Sensitive),
+		Instance: pb,
 	}, nil
 }
 

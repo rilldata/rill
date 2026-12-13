@@ -41,8 +41,8 @@ func (c *connection) Exec(ctx context.Context, stmt *drivers.Statement) error {
 
 	if c.configProp.LogQueries {
 		c.logger.Info("StarRocks exec",
-			zap.String("query", stmt.Query),
-			zap.Any("args", stmt.Args))
+			zap.String("query", c.Dialect().SanitizeQueryForLogging(stmt.Query)),
+			zap.Any("args", drivers.SanitizeArgsForLogging(stmt.Query, stmt.Args)))
 	}
 
 	// Handle DryRun: validate query without execution
@@ -61,8 +61,8 @@ func (c *connection) Query(ctx context.Context, stmt *drivers.Statement) (*drive
 
 	if c.configProp.LogQueries {
 		c.logger.Info("StarRocks query",
-			zap.String("query", stmt.Query),
-			zap.Any("args", stmt.Args))
+			zap.String("query", c.Dialect().SanitizeQueryForLogging(stmt.Query)),
+			zap.Any("args", drivers.SanitizeArgsForLogging(stmt.Query, stmt.Args)))
 	}
 
 	// Handle DryRun: validate query without execution

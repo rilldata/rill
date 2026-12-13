@@ -61,7 +61,7 @@ func (c *Connection) Query(ctx context.Context, stmt *drivers.Statement) (res *d
 	if c.config.LogQueries {
 		fields := []zap.Field{
 			zap.String("sql", c.Dialect().SanitizeQueryForLogging(stmt.Query)),
-			zap.Any("args", stmt.Args),
+			zap.Any("args", drivers.SanitizeArgsForLogging(stmt.Query, stmt.Args)),
 			observability.ZapCtx(ctx),
 		}
 		if len(stmt.QueryAttributes) > 0 {

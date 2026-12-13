@@ -26,6 +26,32 @@ func TestClientEmitMetric(t *testing.T) {
 	require.Equal(t, "test_event", e.EventName)
 }
 
+func TestClientRedactsSecrets(t *testing.T) {
+	sink := newMockSink()
+	client := NewClient(sink, zap.NewNop())
+
+	client.RecordMetric(context.Background(), "reconcile_elapsed_ms", 1.0,
+		attribute.String("reconcile_error", "dial postgres://user:error-password@pg.example.com:5432/db: timeout"),
+		attribute.String("args.token", "token-value"),
+	)
+
+	require.Equal(t, 1, len(sink.Events()))
+	data := sink.Events()[0].Data
+	require.Equal(t, "dial postgres://user:***@pg.example.com:5432/db: timeout", data["reconcile_error"])
+	require.Equal(t, "***", data["args.token"])
+
+	err := client.RecordRaw(map[string]any{
+		"event_id":   "8cb858a4-2d5a-4a80-ae9b-fb5b905f18a2",
+		"event_time": "2023-01-01T00:00:00Z",
+		"event_type": "error",
+		"event_name": "http-error",
+		"message":    `failed to parse DSN: parse "clickhouse://default:raw-password@ch.example.com:9440": invalid port`,
+	})
+	require.NoError(t, err)
+	require.Equal(t, 2, len(sink.Events()))
+	require.Equal(t, `failed to parse DSN: parse "clickhouse://default:***@ch.example.com:9440": invalid port`, sink.Events()[1].Data["message"])
+}
+
 func TestEventMarshal(t *testing.T) {
 	sink := newMockSink()
 	client := NewClient(sink, zap.NewNop())

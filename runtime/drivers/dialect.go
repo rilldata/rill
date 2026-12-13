@@ -8,6 +8,7 @@ import (
 	"cloud.google.com/go/civil"
 	"github.com/google/uuid"
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
+	"github.com/rilldata/rill/runtime/pkg/sqlstring"
 
 	// Load IANA time zone data
 	_ "time/tzdata"
@@ -104,6 +105,7 @@ type Dialect interface {
 	// measureName seeds the aliases of the partial aggregates; innerAlias is the alias of the sub-select through which the final expression references them.
 	// It returns ok=false if the dialect cannot split the expression safely, in which case the caller must evaluate the expression against the underlying table as usual.
 	SplitAggregateExpression(expr, measureName, innerAlias string) (partials []PartialAggregate, finalExpr string, ok bool)
+	// SanitizeQueryForLogging masks the credentials that sql may embed, such as passwords in connection strings.
 	SanitizeQueryForLogging(sql string) string
 	ColumnCardinality(db, dbSchema, table, column string) (string, error)
 	ColumnDescriptiveStatistics(db, dbSchema, table, column string) (string, error)
@@ -438,7 +440,15 @@ func (b *BaseDialect) SplitAggregateExpression(_, _, _ string) ([]PartialAggrega
 	return nil, "", false
 }
 
-func (b *BaseDialect) SanitizeQueryForLogging(sql string) string { return sql }
+func (b *BaseDialect) SanitizeQueryForLogging(sql string) string {
+	switch b.name {
+	// These escape quotes in string literals with backslashes, as ClickHouse does.
+	case DialectNameMySQL, DialectNameStarRocks, DialectNameBigQuery, DialectNameDatabricks, DialectNameSnowflake:
+		return sqlstring.RedactSecrets(sql, sqlstring.LexerClickHouse)
+	default:
+		return sqlstring.RedactSecrets(sql, sqlstring.LexerStandard)
+	}
+}
 
 func (b *BaseDialect) ColumnCardinality(db, dbSchema, table, column string) (string, error) {
 	return "", fmt.Errorf("ColumnCardinality not implemented for %s dialect", b.String())

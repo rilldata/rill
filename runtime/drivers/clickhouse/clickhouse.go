@@ -3,6 +3,7 @@ package clickhouse
 import (
 	"context"
 	"crypto/tls"
+	sqldriver "database/sql/driver"
 	"errors"
 	"fmt"
 	"math"
@@ -17,6 +18,8 @@ import (
 	"github.com/rilldata/rill/runtime/drivers"
 	"github.com/rilldata/rill/runtime/pkg/activity"
 	"github.com/rilldata/rill/runtime/pkg/priorityqueue"
+	"github.com/rilldata/rill/runtime/pkg/sqlstring"
+	"github.com/rilldata/rill/runtime/pkg/urlutils"
 	"github.com/rilldata/rill/runtime/storage"
 	"go.opentelemetry.io/otel/attribute"
 	semconv "go.opentelemetry.io/otel/semconv/v1.17.0"
@@ -256,7 +259,7 @@ func (d driver) Open(ctx context.Context, connectorName, instanceID string, conf
 	if conf.DSN != "" {
 		opts, err = clickhouse.ParseDSN(conf.DSN)
 		if err != nil {
-			return nil, fmt.Errorf("failed to parse DSN: %w", err)
+			return nil, fmt.Errorf("failed to parse DSN: %w", urlutils.RedactError(err))
 		}
 	} else if conf.Host != "" {
 		opts = &clickhouse.Options{}
@@ -323,7 +326,7 @@ func (d driver) Open(ctx context.Context, connectorName, instanceID string, conf
 	if conf.WriteDSN != "" {
 		writeOpts, err := clickhouse.ParseDSN(conf.WriteDSN)
 		if err != nil {
-			return nil, fmt.Errorf("failed to parse write DSN: %w", err)
+			return nil, fmt.Errorf("failed to parse write DSN: %w", urlutils.RedactError(err))
 		}
 		writeDB, err = openHandle(ctx, instanceID, conf, writeOpts, logger)
 		if err != nil {
@@ -958,6 +961,14 @@ func openHandle(ctx context.Context, instanceID string, conf *configProperties, 
 		opts.ReadTimeout = time.Second * 300
 	}
 
+	// With debug=true in the DSN, the driver prints every query to stdout,
+	// including the credentials in table functions such as s3(url, key, secret).
+	if opts.Debug {
+		opts.Debugf = func(format string, v ...any) {
+			logger.Debug(sqlstring.RedactSecrets(fmt.Sprintf(format, v...), sqlstring.LexerClickHouse))
+		}
+	}
+
 	// NOTE: After https://github.com/ClickHouse/clickhouse-go/pull/1709, we can remove the manual TCP dial and
 	// the default 60s DialTimeout.
 	// The manual dial currently ensures that the host and port are reachable.
@@ -977,7 +988,7 @@ func openHandle(ctx context.Context, instanceID string, conf *configProperties, 
 	}
 
 	// Open the connection
-	db := sqlx.NewDb(otelsql.OpenDB(clickhouse.Connector(opts)), "clickhouse")
+	db := sqlx.NewDb(otelsql.OpenDB(clickhouse.Connector(opts), otelsqlOptions...), "clickhouse")
 	err := db.PingContext(ctx)
 	if err != nil {
 		// Detect SSL/TLS mismatch (common causes: "read: EOF" or TLS Alert [21])
@@ -995,7 +1006,7 @@ func openHandle(ctx context.Context, instanceID string, conf *configProperties, 
 		}
 		// may be the port is http, also try with http protocol if DSN is not provided
 		opts.Protocol = clickhouse.HTTP
-		db = sqlx.NewDb(otelsql.OpenDB(clickhouse.Connector(opts)), "clickhouse")
+		db = sqlx.NewDb(otelsql.OpenDB(clickhouse.Connector(opts), otelsqlOptions...), "clickhouse")
 		err := db.PingContext(ctx)
 		if err != nil {
 			// Detect SSL/TLS mismatch (common causes: "read: EOF" or  \x15 means TLS Alert [21]"])
@@ -1046,4 +1057,16 @@ type tableSize struct {
 	database string
 	table    string
 	size     int64
+}
+
+// otelsqlOptions record each query's statement with credentials masked,
+// in place of otelsql's raw db.statement.
+var otelsqlOptions = []otelsql.Option{
+	otelsql.WithSpanOptions(otelsql.SpanOptions{DisableQuery: true}),
+	otelsql.WithAttributesGetter(func(_ context.Context, _ otelsql.Method, query string, _ []sqldriver.NamedValue) []attribute.KeyValue {
+		if query == "" {
+			return nil
+		}
+		return []attribute.KeyValue{semconv.DBStatementKey.String(sqlstring.RedactSecrets(query, sqlstring.LexerClickHouse))}
+	}),
 }

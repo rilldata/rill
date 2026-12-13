@@ -14,6 +14,7 @@ import (
 	"github.com/rilldata/rill/runtime/pkg/fileutil"
 	"github.com/rilldata/rill/runtime/pkg/observability"
 	"github.com/rilldata/rill/runtime/pkg/pagination"
+	"github.com/rilldata/rill/runtime/pkg/urlutils"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
@@ -255,12 +256,12 @@ func (it *blobIterator) downloadFiles() {
 
 				rc, err := it.bucket.Underlying().NewReader(ctx, obj.Path, nil)
 				if err != nil {
-					return err
+					return urlutils.RedactError(err)
 				}
 				defer rc.Close()
 
 				_, err = io.Copy(file, rc)
-				return err
+				return urlutils.RedactError(err)
 			})
 			if err != nil {
 				return err

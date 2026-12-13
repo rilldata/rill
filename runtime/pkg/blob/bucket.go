@@ -14,6 +14,7 @@ import (
 	"github.com/rilldata/rill/runtime/drivers"
 	"github.com/rilldata/rill/runtime/pkg/fileutil"
 	"github.com/rilldata/rill/runtime/pkg/pagination"
+	"github.com/rilldata/rill/runtime/pkg/urlutils"
 	"go.uber.org/zap"
 	"gocloud.dev/blob"
 )
@@ -69,7 +70,7 @@ func (b *Bucket) ListObjectsForGlob(ctx context.Context, glob string, pageSize u
 	if !fileutil.IsGlob(glob) {
 		attrs, err := b.bucket.Attributes(ctx, glob)
 		if err != nil {
-			return nil, "", err
+			return nil, "", urlutils.RedactError(err)
 		}
 
 		return []drivers.ObjectStoreEntry{{
@@ -123,7 +124,7 @@ func (b *Bucket) ListObjectsForGlob(ctx context.Context, glob string, pageSize u
 			},
 		})
 		if err != nil {
-			return nil, "", err
+			return nil, "", urlutils.RedactError(err)
 		}
 
 		// Filter by glob pattern and skip startAfter entries
@@ -279,7 +280,7 @@ func (b *Bucket) ListObjects(ctx context.Context, path, delimiter string, pageSi
 		},
 	})
 	if err != nil {
-		return nil, "", err
+		return nil, "", urlutils.RedactError(err)
 	}
 	entries := make([]drivers.ObjectStoreEntry, 0, len(retval))
 	for _, obj := range retval {

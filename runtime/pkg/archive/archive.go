@@ -15,6 +15,7 @@ import (
 	"github.com/c2h5oh/datasize"
 	"github.com/rilldata/rill/runtime/drivers"
 	"github.com/rilldata/rill/runtime/pkg/fileutil"
+	"github.com/rilldata/rill/runtime/pkg/urlutils"
 )
 
 var ignoreFileList = []string{
@@ -34,14 +35,15 @@ var (
 )
 
 func Download(ctx context.Context, downloadURL, downloadDst, projPath string, clean, ignorePaths bool) error {
+	// The download URL is signed, so errors leave it out.
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, downloadURL, http.NoBody)
 	if err != nil {
-		return err
+		return urlutils.RedactError(err)
 	}
 
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return err
+		return urlutils.RedactError(err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -256,7 +258,7 @@ func uploadTarBall(ctx context.Context, url string, body io.Reader, headers map[
 	// Execute the request
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("failed to execute request: %w", err)
+		return fmt.Errorf("failed to execute request: %w", urlutils.RedactError(err))
 	}
 	defer resp.Body.Close()
 

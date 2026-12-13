@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/rilldata/rill/runtime/pkg/logutil"
 	"go.opentelemetry.io/otel/attribute"
 	"go.uber.org/zap"
 )
@@ -234,6 +235,13 @@ func (c *Client) RecordRaw(data map[string]any) error {
 	}
 	delete(data, "event_name")
 
+	// The event comes from a client, such as the UI, and may hold credentials, for example in an error message.
+	for k, v := range data {
+		if s, ok := v.(string); ok {
+			data[k] = logutil.RedactField(k, s)
+		}
+	}
+
 	// Emit the event
 	c.emitRaw(Event{
 		EventID:   id,
@@ -267,21 +275,22 @@ func (c *Client) resolveAttrs(ctx context.Context, extraAttrs []attribute.KeyVal
 
 	data := make(map[string]any, n+4) // +4 to leave room for the common fields without reallocation.
 
-	for _, a := range c.withAttrs {
+	// Events leave the service, so credentials are masked as a safeguard, for example in error messages.
+	for _, a := range logutil.RedactAttributes(c.withAttrs) {
 		data[string(a.Key)] = a.Value.AsInterface()
 	}
 
 	if attrsFromCtx != nil {
-		for _, a := range *attrsFromCtx {
+		for _, a := range logutil.RedactAttributes(*attrsFromCtx) {
 			data[string(a.Key)] = a.Value.AsInterface()
 		}
 	}
 
-	for _, a := range extraAttrs {
+	for _, a := range logutil.RedactAttributes(extraAttrs) {
 		data[string(a.Key)] = a.Value.AsInterface()
 	}
 
-	for _, a := range extraExtraAttrs {
+	for _, a := range logutil.RedactAttributes(extraExtraAttrs) {
 		data[string(a.Key)] = a.Value.AsInterface()
 	}
 

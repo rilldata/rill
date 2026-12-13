@@ -13,6 +13,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/rilldata/rill/runtime/pkg/activity"
 	"github.com/rilldata/rill/runtime/pkg/httputil"
+	"github.com/rilldata/rill/runtime/pkg/logutil"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -82,6 +83,8 @@ func LoggingUnaryServerInterceptor(logger *zap.Logger) grpc.UnaryServerIntercept
 				fields = append(fields, zap.String("stack", string(stack)))
 			}
 
+			err = redactError(err)
+
 			// Get code and log level
 			code := status.Code(err)
 			if err != nil {
@@ -147,6 +150,8 @@ func LoggingStreamServerInterceptor(logger *zap.Logger) grpc.StreamServerInterce
 				fields = append(fields, zap.String("stack", string(stack)))
 			}
 
+			err = redactError(err)
+
 			// Get code and log level
 			code := status.Code(err)
 			lvl := grpcCodeToLevel(code)
@@ -175,6 +180,25 @@ func LoggingStreamServerInterceptor(logger *zap.Logger) grpc.StreamServerInterce
 		logger.Info("grpc started call", fields...)
 		return handler(srv, wss)
 	}
+}
+
+// redactError masks credentials in the message of an error that is returned to a client,
+// since it may wrap a driver error that echoes a DSN or a query with credentials.
+func redactError(err error) error {
+	if err == nil {
+		return nil
+	}
+	s, ok := status.FromError(err)
+	if !ok {
+		s = status.FromContextError(err)
+	}
+	msg := logutil.RedactSecrets(s.Message())
+	if msg == s.Message() {
+		return err
+	}
+	p := s.Proto()
+	p.Message = msg
+	return status.FromProto(p).Err()
 }
 
 // grpcCodeToLevel overrides the log level of various gRPC codes.

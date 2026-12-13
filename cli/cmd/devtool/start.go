@@ -24,6 +24,7 @@ import (
 	"github.com/rilldata/rill/runtime/pkg/gitutil"
 	"github.com/rilldata/rill/runtime/pkg/graceful"
 	"github.com/rilldata/rill/runtime/pkg/observability"
+	"github.com/rilldata/rill/runtime/pkg/urlutils"
 	"github.com/spf13/cobra"
 	"golang.org/x/sync/errgroup"
 )
@@ -448,7 +449,7 @@ func (s cloud) awaitPostgres(ctx context.Context, preset string) error {
 		conn, err := pgx.Connect(ctx, dbURL)
 		if err == nil {
 			conn.Close(ctx)
-			logInfo.Printf("Postgres ready at %s\n", dbURL)
+			logInfo.Printf("Postgres ready at %s\n", urlutils.RedactURL(dbURL))
 			return nil
 		}
 
@@ -477,7 +478,7 @@ func (s cloud) awaitRedis(ctx context.Context) error {
 		res, err := c.Echo(ctx, "hello").Result()
 		c.Close()
 		if err == nil && res == "hello" {
-			logInfo.Printf("Redis ready at %s\n", dbURL)
+			logInfo.Printf("Redis ready at %s\n", urlutils.RedactURL(dbURL))
 			return nil
 		}
 

@@ -14,6 +14,7 @@ import (
 	"github.com/rilldata/rill/runtime/pkg/blob"
 	"github.com/rilldata/rill/runtime/pkg/globutil"
 	"github.com/rilldata/rill/runtime/pkg/pagination"
+	"github.com/rilldata/rill/runtime/pkg/urlutils"
 	"gocloud.dev/blob/azureblob"
 )
 
@@ -53,7 +54,7 @@ func (c *Connection) ListBuckets(ctx context.Context, pageSize uint32, pageToken
 	if pager.More() {
 		page, err := pager.NextPage(ctx)
 		if err != nil {
-			return nil, "", fmt.Errorf("azure list containers failed: %w", err)
+			return nil, "", fmt.Errorf("azure list containers failed: %w", urlutils.RedactError(err))
 		}
 
 		for _, c := range page.ContainerItems {

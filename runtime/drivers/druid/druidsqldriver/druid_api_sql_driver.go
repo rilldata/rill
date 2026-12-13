@@ -13,12 +13,12 @@ import (
 	"reflect"
 	"regexp"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/rilldata/rill/admin/pkg/urlutil"
 	"github.com/rilldata/rill/runtime/pkg/retrier"
+	"github.com/rilldata/rill/runtime/pkg/urlutils"
 )
 
 var (
@@ -59,7 +59,7 @@ var (
 func (c *sqlConnection) Ping(ctx context.Context) error {
 	parsedURL, err := url.Parse(c.dsn)
 	if err != nil {
-		return err
+		return urlutils.RedactError(err)
 	}
 	parsedURL.Path = "/status/health"
 	healthURL := parsedURL.String()
@@ -130,10 +130,7 @@ func (c *sqlConnection) QueryContext(ctx context.Context, query string, args []d
 
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.dsn, bodyReader)
 		if err != nil {
-			if strings.Contains(err.Error(), c.dsn) { // avoid returning the actual DSN with the password which will be logged
-				return nil, retrier.Fail, fmt.Errorf("%s", strings.ReplaceAll(err.Error(), c.dsn, "<masked>"))
-			}
-			return nil, retrier.Fail, err
+			return nil, retrier.Fail, urlutils.RedactError(err)
 		}
 
 		req.Header.Add("Content-Type", "application/json")
@@ -143,10 +140,7 @@ func (c *sqlConnection) QueryContext(ctx context.Context, query string, args []d
 			if ctx.Err() != nil {
 				return nil, retrier.Fail, ctx.Err()
 			}
-			if strings.Contains(err.Error(), c.dsn) { // avoid returning the actual DSN with the password which will be logged
-				return nil, retrier.Fail, fmt.Errorf("%s", strings.ReplaceAll(err.Error(), c.dsn, "<masked>"))
-			}
-			return nil, retrier.Fail, err
+			return nil, retrier.Fail, urlutils.RedactError(err)
 		}
 
 		if resp.StatusCode == http.StatusTooManyRequests {

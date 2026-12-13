@@ -3,6 +3,7 @@ package local
 import (
 	"os"
 
+	"github.com/rilldata/rill/runtime/pkg/logutil"
 	"go.uber.org/zap"
 	"go.uber.org/zap/buffer"
 	"go.uber.org/zap/zapcore"
@@ -50,7 +51,7 @@ func initLogger(isVerbose, silent bool, logFormat LogFormat, logPath string) (lo
 	// hide logger name like `console`
 	cfg.NameKey = zapcore.OmitKey
 	cfg.EncodeTime = zapcore.ISO8601TimeEncoder
-	fileCore := zapcore.NewCore(zapcore.NewJSONEncoder(cfg), zapcore.AddSync(luLogger), logLevel)
+	fileCore := zapcore.NewCore(logutil.NewRedactingEncoder(zapcore.NewJSONEncoder(cfg)), zapcore.AddSync(luLogger), logLevel)
 
 	var consoleEncoder zapcore.Encoder
 	opts := make([]zap.Option, 0)
@@ -69,6 +70,8 @@ func initLogger(isVerbose, silent bool, logFormat LogFormat, logPath string) (lo
 		encCfg.EncodeTime = zapcore.TimeEncoderOfLayout("2006-01-02T15:04:05.000")
 		consoleEncoder = zapcore.NewConsoleEncoder(encCfg)
 	}
+
+	consoleEncoder = logutil.NewRedactingEncoder(consoleEncoder)
 
 	// If it's not verbose, skip the instance_id field.
 	if !isVerbose {

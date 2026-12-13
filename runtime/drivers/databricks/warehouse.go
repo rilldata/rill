@@ -25,6 +25,7 @@ import (
 	"github.com/mitchellh/mapstructure"
 	"github.com/rilldata/rill/runtime/drivers"
 	"github.com/rilldata/rill/runtime/pkg/observability"
+	"github.com/rilldata/rill/runtime/pkg/urlutils"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/codes"
 	"go.uber.org/zap"
@@ -55,7 +56,7 @@ func (c *connection) QueryAsFiles(ctx context.Context, props map[string]any) (ou
 
 	db, err := sql.Open("databricks", c.config.resolveDSN())
 	if err != nil {
-		return nil, err
+		return nil, urlutils.RedactError(err)
 	}
 	defer func() {
 		if outErr != nil {

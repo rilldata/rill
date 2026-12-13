@@ -12,6 +12,7 @@ import (
 	"github.com/mitchellh/mapstructure"
 	"github.com/rilldata/rill/runtime/drivers"
 	"github.com/rilldata/rill/runtime/pkg/activity"
+	"github.com/rilldata/rill/runtime/pkg/urlutils"
 	"github.com/rilldata/rill/runtime/storage"
 	"go.uber.org/zap"
 	"golang.org/x/sync/semaphore"
@@ -315,5 +316,6 @@ func (c *connection) getDB(ctx context.Context) (*sqlx.DB, error) {
 
 	// The driver falls back to SEA when a Lakehouse//RT warehouse rejects Thrift.
 	c.db, c.dbErr = sqlx.Open("databricks", c.config.resolveDSN())
+	c.dbErr = urlutils.RedactError(c.dbErr)
 	return c.db, c.dbErr
 }

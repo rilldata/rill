@@ -37,6 +37,7 @@ import (
 	"github.com/rilldata/rill/runtime/pkg/activity"
 	"github.com/rilldata/rill/runtime/pkg/oauthclient"
 	"github.com/rilldata/rill/runtime/pkg/safehttp"
+	"github.com/rilldata/rill/runtime/pkg/urlutils"
 	"github.com/rilldata/rill/runtime/storage"
 	"go.uber.org/zap"
 )
@@ -201,7 +202,7 @@ func newConfigProperties(config map[string]any) (*configProperties, error) {
 	}
 	u, err := url.Parse(cfg.URL)
 	if err != nil {
-		return nil, fmt.Errorf("invalid 'url': %w", err)
+		return nil, fmt.Errorf("invalid 'url': %w", urlutils.RedactError(err))
 	}
 	if u.Scheme != "http" && u.Scheme != "https" {
 		return nil, fmt.Errorf("invalid 'url': scheme must be http or https")
@@ -312,7 +313,7 @@ func (h *handle) Ping(ctx context.Context) error {
 		if rt.rejected() {
 			return nil
 		}
-		return fmt.Errorf("failed to connect to MCP server: %w", err)
+		return fmt.Errorf("failed to connect to MCP server: %w", urlutils.RedactError(err))
 	}
 	return sess.Close()
 }
@@ -462,7 +463,7 @@ func (h *handle) ListTools(ctx context.Context, opts *drivers.MCPCallOptions) ([
 		return nil
 	})
 	if err != nil {
-		return nil, err
+		return nil, urlutils.RedactError(err)
 	}
 	return res, nil
 }
@@ -490,7 +491,7 @@ func (h *handle) CallTool(ctx context.Context, name string, args map[string]any,
 		return nil
 	})
 	if err != nil {
-		return nil, err
+		return nil, urlutils.RedactError(err)
 	}
 	return res, nil
 }
@@ -616,7 +617,7 @@ func (h *handle) session(ctx context.Context, creds *credentials) (*cachedSessio
 	defer cancel()
 	sess, err := client.Connect(connectCtx, transport, nil)
 	if err != nil {
-		return &cachedSession{rt: rt}, fmt.Errorf("failed to connect to MCP server: %w", err)
+		return &cachedSession{rt: rt}, fmt.Errorf("failed to connect to MCP server: %w", urlutils.RedactError(err))
 	}
 
 	cs := &cachedSession{session: sess, rt: rt, lastUsed: time.Now()}

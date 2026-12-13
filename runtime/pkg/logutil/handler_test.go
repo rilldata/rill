@@ -83,6 +83,47 @@ func TestBufferedZapCoreKeepsJSONValid(t *testing.T) {
 	require.Contains(t, payload, `"after":"visible"`)
 }
 
+func TestRedactSecretsFormats(t *testing.T) {
+	tests := []struct {
+		in     string
+		inJSON bool
+		want   string
+	}{
+		// Userinfo without a scheme
+		{in: "dial user:my-pass@tcp(db.example.com:3306)/app", want: "dial user:***@tcp(db.example.com:3306)/app"},
+		{in: "open user:sf-pass@account/db/schema?warehouse=wh", want: "open user:***@account/db/schema?warehouse=wh"},
+		{in: "clone git@github.com:org/repo.git for a@example.com: done", want: "clone git@github.com:org/repo.git for a@example.com: done"},
+		// Slack webhooks and bearer tokens
+		{in: `Post "https://hooks.slack.com/services/T0/B0/XYZ": timeout`, want: `Post "https://hooks.slack.com/services/***": timeout`},
+		{in: "Authorization: Bearer abc.def ok", want: "Authorization: Bearer *** ok"},
+		{in: "sent Bearer abc.def", want: "sent Bearer ***"},
+		// Go formatting, YAML and .env files
+		{in: "map[host:pg password:go-pass]", want: "map[host:pg password:***]"},
+		{in: "&{Host:pg Password:go-pass}", want: "&{Host:pg Password:***}"},
+		{in: "password: yaml-pass\nhost: x", want: "password: ***\nhost: x"},
+		{in: `DB_PASSWORD="env-pass" HOST=x`, want: `DB_PASSWORD="***" HOST=x`},
+		{in: `{"contents":"DB_PASSWORD=\"env-pass\"\nHOST=x"}`, inJSON: true, want: `{"contents":"DB_PASSWORD=\"***\"\nHOST=x"}`},
+		// JSON in text, and JSON embedded in a JSON string
+		{in: `config {"api_key":"k1","host":"h"}`, want: `config {"api_key":"***","host":"h"}`},
+		{in: `{"args":"{\"password\":\"esc-pass\",\"a\":\"b\"}"}`, inJSON: true, want: `{"args":"{\"password\":\"***\",\"a\":\"b\"}"}`},
+		{in: `{"args":"{\"token\": \"a\\\"b\",\"a\":\"b\"}"}`, inJSON: true, want: `{"args":"{\"token\": \"***\",\"a\":\"b\"}"}`},
+		// Camel case and hyphenated names, and URL parameters
+		{in: `{"accessToken":"t1","clientSecret":"s1","pageSize":2}`, inJSON: true, want: `{"accessToken":"***","clientSecret":"***","pageSize":2}`},
+		{in: "x-api-key=k2 https://h/x?api-key=k3", want: "x-api-key=*** https://h/x?api-key=***"},
+		{in: "https://maps.example.com/x?key=AIza&code=c1&state=s", want: "https://maps.example.com/x?key=***&code=***&state=s"},
+		// Text that is kept
+		{in: "exit code=1, partition key=2024, token_count=5, max_tokens: 100, secret::text", want: "exit code=1, partition key=2024, token_count=5, max_tokens: 100, secret::text"},
+		{in: `{"key":"partition-1","name":"token","has_password":true}`, inJSON: true, want: `{"key":"partition-1","name":"token","has_password":true}`},
+	}
+	for _, tt := range tests {
+		got := redactSecrets(tt.in, tt.inJSON)
+		require.Equal(t, tt.want, got, tt.in)
+		if tt.inJSON {
+			require.True(t, json.Valid([]byte(got)), got)
+		}
+	}
+}
+
 type testStringer string
 
 func (s testStringer) String() string {

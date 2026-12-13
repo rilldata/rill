@@ -469,7 +469,7 @@ func (c *Client) PaymentFailed(ctx context.Context, billingCustomerID, invoiceID
 	}
 
 	if res.UniqueSkippedAsDuplicate {
-		c.logger.Warn("PaymentFailed job skipped as duplicate", zap.String("billing_customer_id", billingCustomerID), zap.String("invoice_id", invoiceID), zap.String("invoice_number", invoiceNumber), zap.String("invoice_url", invoiceURL), zap.String("amount", amount), zap.String("currency", currency), zap.Time("due_date", dueDate))
+		c.logger.Warn("PaymentFailed job skipped as duplicate", zap.String("billing_customer_id", billingCustomerID), zap.String("invoice_id", invoiceID), zap.String("invoice_number", invoiceNumber), zap.String("amount", amount), zap.String("currency", currency), zap.Time("due_date", dueDate))
 	}
 
 	return &jobs.InsertResult{

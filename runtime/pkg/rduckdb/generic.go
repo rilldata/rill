@@ -18,6 +18,7 @@ import (
 	"github.com/rilldata/rill/runtime/drivers"
 	"github.com/rilldata/rill/runtime/pkg/observability"
 	"github.com/rilldata/rill/runtime/pkg/pagination"
+	"github.com/rilldata/rill/runtime/pkg/sqlstring"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
@@ -131,8 +132,9 @@ func NewGeneric(ctx context.Context, opts *GenericOptions) (res DB, dbErr error)
 			// log all queries except create secret which can contain sensitive data
 			return !createSecretRegex.MatchString(query)
 		},
+		DisableQuery: true,
 	}
-	db := sqlx.NewDb(otelsql.OpenDB(connector, otelsql.WithSpanOptions(spanOptions)), "duckdb")
+	db := sqlx.NewDb(otelsql.OpenDB(connector, otelsql.WithSpanOptions(spanOptions), otelsql.WithAttributesGetter(redactedStatement)), "duckdb")
 	defer func() {
 		if dbErr != nil && db != nil {
 			_ = db.Close()
@@ -515,7 +517,7 @@ func (m *generic) Close() error {
 func (m *generic) CreateTableAsSelect(ctx context.Context, name, query string, opts *CreateTableOptions) (res *TableWriteMetrics, err error) {
 	ctx, span := tracer.Start(ctx, "CreateTableAsSelect", trace.WithAttributes(
 		attribute.String("name", name),
-		attribute.String("query", query),
+		attribute.String("query", sqlstring.RedactSecrets(query, sqlstring.LexerStandard)),
 		attribute.Bool("view", opts.View),
 	))
 	defer func() {

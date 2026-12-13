@@ -92,6 +92,19 @@ NESTED_ONLY=nested_value
 		// Check that shared variable takes the value from the deepest .env file
 		require.Equal(t, "nested_value", mergedEnv["SHARED_VAR"], "shared variable should take value from deepest .env file")
 	})
+
+	t.Run("invalid env file error leaves out its contents", func(t *testing.T) {
+		ctx := context.Background()
+		repo := makeRepo(t, map[string]string{
+			`rill.yaml`: ``,
+			".env":      "PASSWORD=\"hunter2\nTOKEN=abc",
+		})
+
+		parser, err := Parse(ctx, repo, "", "", "duckdb", true)
+		require.NoError(t, err)
+		require.Len(t, parser.Errors, 1)
+		require.Equal(t, "invalid .env file: unterminated quoted value", parser.Errors[0].Message)
+	})
 }
 
 func TestNamedDotEnv(t *testing.T) {

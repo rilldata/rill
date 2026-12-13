@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/rilldata/rill/runtime/pkg/urlutils"
 )
 
 // errPrivateAddress is wrapped by the errors of dials that NewDialer refuses.
@@ -67,7 +69,7 @@ func CheckSameOriginRedirect(req *http.Request, via []*http.Request) error {
 		return errors.New("stopped after 5 redirects")
 	}
 	if !sameOrigin(req.URL, via[0].URL) {
-		return fmt.Errorf("refusing to follow redirect to a different origin: %s", req.URL.Redacted())
+		return fmt.Errorf("refusing to follow redirect to a different origin: %s", urlutils.RedactURL(req.URL.String()))
 	}
 	return nil
 }

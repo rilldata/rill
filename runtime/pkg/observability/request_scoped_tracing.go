@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
+	"github.com/rilldata/rill/runtime/pkg/logutil"
 	"go.opentelemetry.io/otel/attribute"
 	oteltrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/trace"
@@ -91,9 +92,9 @@ func (p *RequestScopedSpanProcessor) OnEnd(s oteltrace.ReadOnlySpan) {
 		return
 	}
 
-	// Build attributes map from span attributes
+	// Build attributes map from span attributes, which are returned to the client
 	attrs := make(map[string]string)
-	for _, attr := range s.Attributes() {
+	for _, attr := range logutil.RedactAttributes(s.Attributes()) {
 		attrs[string(attr.Key)] = attributeValueToString(attr.Value)
 	}
 

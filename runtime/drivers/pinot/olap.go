@@ -42,8 +42,8 @@ func (c *connection) Exec(ctx context.Context, stmt *drivers.Statement) error {
 func (c *connection) Query(ctx context.Context, stmt *drivers.Statement) (res *drivers.Result, outErr error) {
 	if c.logQueries {
 		fields := []zap.Field{
-			zap.String("sql", stmt.Query),
-			zap.Any("args", stmt.Args),
+			zap.String("sql", c.Dialect().SanitizeQueryForLogging(stmt.Query)),
+			zap.Any("args", drivers.SanitizeArgsForLogging(stmt.Query, stmt.Args)),
 			zap.Int64("timeoutMS", c.timeoutMS),
 			observability.ZapCtx(ctx),
 		}

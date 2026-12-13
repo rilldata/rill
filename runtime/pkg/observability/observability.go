@@ -108,7 +108,7 @@ func Start(ctx context.Context, logger *zap.Logger, opts *Options) (ShutdownFunc
 		if err != nil {
 			return nil, err
 		}
-		bsp := trace.NewBatchSpanProcessor(exp)
+		bsp := trace.NewBatchSpanProcessor(redactingExporter{exp})
 		tracerProvider = trace.NewTracerProvider(
 			trace.WithSampler(trace.AlwaysSample()),
 			trace.WithResource(res),
@@ -120,7 +120,7 @@ func Start(ctx context.Context, logger *zap.Logger, opts *Options) (ShutdownFunc
 		if err != nil {
 			return nil, err
 		}
-		bsp := trace.NewBatchSpanProcessor(exp)
+		bsp := trace.NewBatchSpanProcessor(redactingExporter{exp})
 		tracerProvider = trace.NewTracerProvider(
 			trace.WithSampler(trace.AlwaysSample()),
 			trace.WithResource(res),

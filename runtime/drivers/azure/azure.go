@@ -10,6 +10,7 @@ import (
 	"github.com/mitchellh/mapstructure"
 	"github.com/rilldata/rill/runtime/drivers"
 	"github.com/rilldata/rill/runtime/pkg/activity"
+	"github.com/rilldata/rill/runtime/pkg/urlutils"
 	"github.com/rilldata/rill/runtime/storage"
 	"go.uber.org/zap"
 )
@@ -194,7 +195,7 @@ func (c *Connection) Ping(ctx context.Context) error {
 
 	_, err = client.GetAccountInfo(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("failed to get Azure account info: %w", err)
+		return fmt.Errorf("failed to get Azure account info: %w", urlutils.RedactError(err))
 	}
 
 	return nil

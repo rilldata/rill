@@ -18,6 +18,7 @@ import (
 	"github.com/rilldata/rill/runtime/pkg/debugserver"
 	"github.com/rilldata/rill/runtime/pkg/email"
 	"github.com/rilldata/rill/runtime/pkg/graceful"
+	"github.com/rilldata/rill/runtime/pkg/logutil"
 	"github.com/rilldata/rill/runtime/pkg/observability"
 	"github.com/rilldata/rill/runtime/pkg/ratelimit"
 	"github.com/rilldata/rill/runtime/pkg/safehttp"
@@ -148,6 +149,7 @@ func StartCmd(ch *cmdutil.Helper) *cobra.Command {
 
 			// Init logger
 			cfg := zap.NewProductionConfig()
+			cfg.Encoding = logutil.RedactedJSONEncoding
 			cfg.Level.SetLevel(conf.LogLevel)
 			cfg.EncoderConfig.NameKey = zapcore.OmitKey
 			cfg.EncoderConfig.EncodeTime = zapcore.ISO8601TimeEncoder

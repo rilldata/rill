@@ -165,7 +165,8 @@ func TestFilePathsSizeLimit(t *testing.T) {
 
 	// The default limit applies to a declared length before anything is downloaded.
 	err := filePaths(map[string]any{}, "size=4&declare="+strconv.Itoa(defaultMaxFileSizeBytes+1))
-	require.ErrorContains(t, err, "/data.csv?size=4&declare=536870913: the file is larger than the limit of 536870912 bytes (see the connector's max_file_size_bytes)")
+	// The error leaves out the query, which can hold credentials such as a signature.
+	require.ErrorContains(t, err, "/data.csv: the file is larger than the limit of 536870912 bytes (see the connector's max_file_size_bytes)")
 
 	// The connector's max_file_size_bytes overrides it, also when set from an environment variable as a string.
 	config := map[string]any{"max_file_size_bytes": "1024"}

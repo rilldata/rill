@@ -12,6 +12,7 @@ import (
 	"github.com/rilldata/rill/runtime/pkg/observability"
 	"github.com/rilldata/rill/runtime/server/auth"
 	"go.opentelemetry.io/otel/attribute"
+	"go.uber.org/zap"
 )
 
 // Health implements RuntimeService
@@ -72,32 +73,42 @@ func (s *Server) InstanceHealth(ctx context.Context, req *runtimev1.InstanceHeal
 	}, nil
 }
 
+// healthCheckHandler serves the unauthenticated health probe.
+// It logs the cause of a failure instead of returning it, since connector errors can name hosts, users or parts of DSNs.
 func (s *Server) healthCheckHandler(w http.ResponseWriter, req *http.Request) error {
 	ctx := req.Context()
+	if err := s.checkHealth(ctx); err != nil {
+		s.logger.Warn("health check failed", zap.Error(err), observability.ZapCtx(ctx))
+		return httputil.Errorf(http.StatusInternalServerError, "health check failed")
+	}
+	w.WriteHeader(http.StatusOK)
+	return nil
+}
+
+func (s *Server) checkHealth(ctx context.Context) error {
 	if err := s.limiter.Ping(ctx); err != nil {
-		return httputil.Error(http.StatusInternalServerError, err)
+		return err
 	}
 
 	// internet access
 	if err := pingCloudfareDNS(ctx); err != nil {
-		return httputil.Error(http.StatusInternalServerError, err)
+		return err
 	}
 
 	// runtime health
 	// we don't return 5xx on hanging connections
 	status, err := s.runtime.Health(ctx, false)
 	if err != nil {
-		return httputil.Error(http.StatusInternalServerError, err)
+		return err
 	}
 	if status.Registry != nil {
-		return httputil.Error(http.StatusInternalServerError, status.Registry)
+		return status.Registry
 	}
 	for _, h := range status.InstancesHealth {
 		if h.Controller != "" || h.Repo != "" || h.OLAP != "" {
-			return httputil.Error(http.StatusInternalServerError, errors.New("controller: "+h.Controller+", repo: "+h.Repo+", olap: "+h.OLAP))
+			return errors.New("controller: " + h.Controller + ", repo: " + h.Repo + ", olap: " + h.OLAP)
 		}
 	}
-	w.WriteHeader(http.StatusOK)
 	return nil
 }
 

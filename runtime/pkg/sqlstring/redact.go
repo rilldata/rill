@@ -43,6 +43,7 @@ func RedactSecrets(sql string, lexer Lexer) string {
 	var calls []redactCall // The open parentheses, innermost last
 	var prevWord string    // The word right before the current token
 	var afterSecretName bool
+	var identified bool // After IDENTIFIED, as in IDENTIFIED [WITH x] BY 'password'
 	var createSecret createSecretState
 
 	for i := 0; i < len(sql); {
@@ -54,7 +55,7 @@ func RedactSecrets(sql string, lexer Lexer) string {
 				copied = end
 			}
 			i = end
-			prevWord, afterSecretName = "", false
+			prevWord, afterSecretName, identified = "", false, false
 			if createSecret == afterCreate {
 				createSecret = noCreateSecret
 			}
@@ -81,7 +82,10 @@ func RedactSecrets(sql string, lexer Lexer) string {
 		case isWordByte(c):
 			end := wordEnd(sql, i)
 			prevWord = sql[i:end]
-			afterSecretName = IsCredentialName(prevWord)
+			afterSecretName = IsCredentialName(prevWord) || identified && strings.EqualFold(prevWord, "by")
+			if strings.EqualFold(prevWord, "identified") {
+				identified = true
+			}
 			switch {
 			case createSecret == inCreateSecret:
 			case strings.EqualFold(prevWord, "create"):
@@ -116,7 +120,7 @@ func RedactSecrets(sql string, lexer Lexer) string {
 			i++
 		case c == ';':
 			calls = calls[:0]
-			prevWord, afterSecretName, createSecret = "", false, noCreateSecret
+			prevWord, afterSecretName, identified, createSecret = "", false, false, noCreateSecret
 			i++
 		default:
 			prevWord, afterSecretName = "", false
@@ -132,28 +136,33 @@ func RedactSecrets(sql string, lexer Lexer) string {
 }
 
 // MayHoldCredentials returns true if sql mentions a name that IsCredentialName, such as SECRET, PASSWORD or s3_secret_access_key,
-// or calls a function that takes credentials, such as s3(...).
+// sets a password with IDENTIFIED BY, or calls a function that takes credentials, such as s3(...).
 // It checks the words of the raw text without parsing it, so it errs towards true.
 // It is used to decide whether a query's arguments may be logged.
 func MayHoldCredentials(sql string) bool {
 	for start, end := nextWord(sql, 0); start < len(sql); start, end = nextWord(sql, end) {
 		word := sql[start:end]
-		if IsCredentialName(word) || nextNonSpace(sql, end) == '(' && isCredentialCall(word) {
+		if IsCredentialName(word) || strings.EqualFold(word, "identified") || nextNonSpace(sql, end) == '(' && isCredentialCall(word) {
 			return true
 		}
 	}
 	return false
 }
 
-// IsCredentialName returns true if name is one of credentialNames, compared case-insensitively,
-// optionally after a prefix that ends with an underscore, such as aws_ in aws_secret_access_key or kafka_sasl_ in kafka_sasl_password.
+// IsCredentialName returns true if name is one of credentialNames, compared case-insensitively and with - matching _,
+// optionally after a prefix that ends with an underscore or a hyphen, such as aws_ in aws_secret_access_key or kafka_sasl_ in kafka_sasl_password,
+// or in camel case, such as access in accessToken.
 func IsCredentialName(name string) bool {
 	if name == "" {
 		return false
 	}
 	// Only compare the names that end with the same letter, which rules out most words at once.
 	for _, n := range credentialNamesByLastLetter[name[len(name)-1]|0x20] {
-		if len(name) >= len(n) && strings.EqualFold(name[len(name)-len(n):], n) && (len(name) == len(n) || name[len(name)-len(n)-1] == '_') {
+		k := len(name) - len(n)
+		if k < 0 || !equalFoldName(name[k:], n) {
+			continue
+		}
+		if k == 0 || name[k-1] == '_' || name[k-1] == '-' || isUpper(name[k]) && isLower(name[k-1]) {
 			return true
 		}
 	}
@@ -161,9 +170,33 @@ func IsCredentialName(name string) bool {
 }
 
 // credentialNames are the names whose value is a credential: settings, keywords, parameters and keys.
+// Names of several words also have a form without underscores, which matches them in camel case.
 var credentialNames = []string{
-	"password", "passwd", "pwd", "secret", "secret_access_key", "secret_key", "token", "private_key",
-	"account_key", "accountkey", "api_key", "apikey", "connection_string", "sharedaccesssignature", "sig", "signature",
+	"password", "passwd", "pwd", "passphrase", "secret", "secret_access_key", "secretaccesskey", "secret_key", "secretkey", "token",
+	"private_key", "privatekey", "account_key", "accountkey", "storage_key", "storagekey", "api_key", "apikey",
+	"connection_string", "connectionstring", "sharedaccesssignature", "sig", "signature", "credentials", "authorization",
+}
+
+// equalFoldName returns true if name equals n case-insensitively, where a hyphen in name also matches an underscore in n.
+func equalFoldName(name, n string) bool {
+	for i := 0; i < len(n); i++ {
+		c := name[i]
+		if isUpper(c) {
+			c |= 0x20
+		}
+		if c != n[i] && !(c == '-' && n[i] == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+func isUpper(c byte) bool {
+	return c >= 'A' && c <= 'Z'
+}
+
+func isLower(c byte) bool {
+	return c >= 'a' && c <= 'z'
 }
 
 // credentialNamesByLastLetter indexes credentialNames by their last letter, in lower case.
@@ -200,13 +233,14 @@ var setScopes = []string{"global", "session", "local"}
 // credentialCalls are the names of ClickHouse table functions, table engines and functions that take credentials or keys as arguments.
 // They are compared case-insensitively, and may have a "Cluster" suffix, as in s3Cluster.
 var credentialCalls = []string{
-	"s3", "gcs", "cosn", "oss", "azureblobstorage",
-	"deltalake", "hudi", "iceberg", "icebergs3", "icebergazure",
-	"s3queue", "azurequeue", "url", "odbc", "jdbc",
-	"mysql", "postgresql", "mongodb", "redis", "remote", "remotesecure",
+	"cosn", "oss", "url", "odbc", "jdbc",
+	"mysql", "postgresql", "mongodb", "redis", "remote", "remotesecure", "externaldistributed", "arrowflight", "ytsaurus",
 	"materializedmysql", "materializedpostgresql",
 	"encrypt", "decrypt", "trydecrypt", "aes_encrypt_mysql", "aes_decrypt_mysql",
 }
+
+// credentialCallPrefixes start the names of families of ClickHouse table functions and engines that take credentials, such as s3Queue, azureBlobStorage, icebergS3, deltaLakeAzure or paimonGCS.
+var credentialCallPrefixes = []string{"s3", "gcs", "azure", "iceberg", "deltalake", "hudi", "paimon"}
 
 // isCredentialSetup returns true if sql has a statement that sets up credentials:
 // a DuckDB CREATE [OR REPLACE] [TEMP|TEMPORARY|PERSISTENT] SECRET, or a SET [GLOBAL|SESSION|LOCAL] of a setting that IsCredentialName, quoted or not.
@@ -247,6 +281,11 @@ func isCredentialCall(name string) bool {
 	if len(name) > len(suffix) && strings.EqualFold(name[len(name)-len(suffix):], suffix) {
 		name = name[:len(name)-len(suffix)]
 	}
+	for _, p := range credentialCallPrefixes {
+		if len(name) >= len(p) && strings.EqualFold(name[:len(p)], p) {
+			return true
+		}
+	}
 	return containsFold(credentialCalls, name)
 }
 
@@ -263,8 +302,14 @@ func maskCallArgument(calls []redactCall, literal string) bool {
 
 // holdsCredentials returns true if a string literal looks like it embeds credentials:
 // a URL with a password, such as 'https://user:password@host/file.csv',
-// or a parameter whose name IsCredentialName, such as PWD in 'DSN=x;UID=u;PWD=secret' or password in 'host=h password = secret'.
+// a parameter whose name IsCredentialName, such as PWD in 'DSN=x;UID=u;PWD=secret' or password in 'host=h password = secret',
+// or a bearer token, such as 'Bearer x' in the headers of an HTTP call.
 func holdsCredentials(literal string) bool {
+	for i := 0; i+7 <= len(literal); i++ {
+		if literal[i]|0x20 == 'b' && strings.EqualFold(literal[i:i+7], "bearer ") {
+			return true
+		}
+	}
 	if !strings.ContainsAny(literal, "@=") {
 		return false
 	}

@@ -2,7 +2,9 @@ package parser
 
 import (
 	"context"
+	"errors"
 	"os"
+	"strings"
 
 	"github.com/joho/godotenv"
 )
@@ -18,7 +20,15 @@ func (p *Parser) parseDotEnv(ctx context.Context, path string) error {
 	}
 	envMap, err := godotenv.Unmarshal(data)
 	if err != nil {
-		return err
+		// godotenv's errors quote the rest of the file, which holds secrets, so only their kind is kept.
+		switch {
+		case strings.HasPrefix(err.Error(), "unexpected character"):
+			return errors.New("invalid .env file: unexpected character in a variable name")
+		case strings.HasPrefix(err.Error(), "unterminated quoted value"):
+			return errors.New("invalid .env file: unterminated quoted value")
+		default:
+			return errors.New("invalid .env file")
+		}
 	}
 
 	p.DotEnv[path] = envMap

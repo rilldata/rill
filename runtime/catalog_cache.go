@@ -11,6 +11,7 @@ import (
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 	"github.com/rilldata/rill/runtime/drivers"
 	"github.com/rilldata/rill/runtime/pkg/dag"
+	"github.com/rilldata/rill/runtime/pkg/logutil"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -370,7 +371,8 @@ func (c *catalogCache) updateErrorAndWarning(name *runtimev1.ResourceName, recon
 	}
 	var errStr string
 	if reconcileErr != nil {
-		errStr = reconcileErr.Error()
+		// The error is shown to project viewers, and may wrap a driver error that echoes a DSN or a query with credentials.
+		errStr = logutil.RedactSecrets(reconcileErr.Error())
 	}
 	if r.Meta.ReconcileError == errStr && slices.Equal(r.Meta.ReconcileWarnings, warnings) {
 		// Since bumping the state version usually invalidates derived things, we don't want to do it redundantly.

@@ -51,6 +51,36 @@ func TestEditInstance(t *testing.T) {
 	require.Equal(t, "https://example.com", inst.FrontendURL)
 }
 
+// TestGetInstanceAdminAccessToken checks that only instance managers get the admin connector's access token.
+func TestGetInstanceAdminAccessToken(t *testing.T) {
+	rt, instanceID := testruntime.NewInstance(t)
+	srv, err := server.NewServer(t.Context(), &server.Options{}, rt, zap.NewNop(), ratelimit.NewNoop(), activity.NewNoopClient())
+	require.NoError(t, err)
+
+	inst, err := rt.Instance(t.Context(), instanceID)
+	require.NoError(t, err)
+	admin := &runtimev1.Connector{Name: "noop_admin", Type: "noop_admin", Config: testruntime.Must(structpb.NewStruct(map[string]any{"access_token": "tok"}))}
+	_, err = srv.EditInstance(testCtx(), &runtimev1.EditInstanceRequest{
+		InstanceId: instanceID,
+		Connectors: append(slices.Clone(inst.Connectors), admin),
+	})
+	require.NoError(t, err)
+
+	accessToken := func(ctx context.Context) *structpb.Value {
+		res, err := srv.GetInstance(ctx, &runtimev1.GetInstanceRequest{InstanceId: instanceID, Sensitive: true})
+		require.NoError(t, err)
+		for _, c := range res.Instance.Connectors {
+			if c.Name == "noop_admin" {
+				return c.Config.Fields["access_token"]
+			}
+		}
+		return nil
+	}
+	statusCtx := auth.WithClaims(t.Context(), &runtime.SecurityClaims{Permissions: []runtime.Permission{runtime.ReadInstance}})
+	require.Nil(t, accessToken(statusCtx))
+	require.Equal(t, "tok", accessToken(testCtx()).GetStringValue())
+}
+
 // TestCreateInstanceWaitsForVariables checks that CreateInstance returns without waiting for the admin service,
 // and that the new instance loads its variables from it before it starts.
 func TestCreateInstanceWaitsForVariables(t *testing.T) {

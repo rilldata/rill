@@ -8,6 +8,7 @@ import (
 	"github.com/kelseyhightower/envconfig"
 	"github.com/rilldata/rill/admin/database"
 	"github.com/rilldata/rill/cli/pkg/cmdutil"
+	"github.com/rilldata/rill/runtime/pkg/logutil"
 	"github.com/spf13/cobra"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
@@ -32,6 +33,7 @@ func MigrateCmd(ch *cmdutil.Helper) *cobra.Command {
 
 			// Init logger
 			cfg := zap.NewProductionConfig()
+			cfg.Encoding = logutil.RedactedJSONEncoding
 			cfg.Level.SetLevel(conf.LogLevel)
 			cfg.EncoderConfig.EncodeTime = zapcore.ISO8601TimeEncoder
 			logger, err := cfg.Build()

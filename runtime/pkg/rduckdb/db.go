@@ -22,9 +22,11 @@ import (
 	"github.com/jmoiron/sqlx"
 	"github.com/rilldata/rill/runtime/pkg/fileutil"
 	"github.com/rilldata/rill/runtime/pkg/observability"
+	"github.com/rilldata/rill/runtime/pkg/sqlstring"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
+	semconv "go.opentelemetry.io/otel/semconv/v1.18.0"
 	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/zap"
 	"gocloud.dev/blob"
@@ -393,7 +395,7 @@ func (d *db) AcquireReadConnection(ctx context.Context) (*sqlx.Conn, func() erro
 func (d *db) CreateTableAsSelect(ctx context.Context, name, query string, opts *CreateTableOptions) (res *TableWriteMetrics, createErr error) {
 	ctx, span := tracer.Start(ctx, "CreateTableAsSelect", trace.WithAttributes(
 		attribute.String("name", name),
-		attribute.String("query", query),
+		attribute.String("query", sqlstring.RedactSecrets(query, sqlstring.LexerStandard)),
 		attribute.Bool("view", opts.View),
 	))
 	defer func() {
@@ -990,7 +992,8 @@ func (d *db) openDBAndAttach(ctx context.Context, uri, ignoreTable string, unres
 			},
 		}
 	}
-	db := sqlx.NewDb(otelsql.OpenDB(connector, otelsql.WithSpanOptions(spanOptions)), "duckdb")
+	spanOptions.DisableQuery = true
+	db := sqlx.NewDb(otelsql.OpenDB(connector, otelsql.WithSpanOptions(spanOptions), otelsql.WithAttributesGetter(redactedStatement)), "duckdb")
 	defer func() {
 		// there are too many error paths after this so closing the db in a defer seems better
 		if dbErr != nil {
@@ -1524,4 +1527,13 @@ func generateDSN(path, encodedQuery string) string {
 		return path
 	}
 	return path + "?" + encodedQuery
+}
+
+// redactedStatement records otelsql's db.statement with credentials masked,
+// since queries such as SET motherduck_token or ATTACH with a password embed them.
+func redactedStatement(_ context.Context, _ otelsql.Method, query string, _ []driver.NamedValue) []attribute.KeyValue {
+	if query == "" {
+		return nil
+	}
+	return []attribute.KeyValue{semconv.DBStatementKey.String(sqlstring.RedactSecrets(query, sqlstring.LexerStandard))}
 }

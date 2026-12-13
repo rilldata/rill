@@ -17,6 +17,7 @@ import (
 	"github.com/rilldata/rill/runtime/pkg/fileutil"
 	"github.com/rilldata/rill/runtime/pkg/mapstructureutil"
 	"github.com/rilldata/rill/runtime/pkg/safehttp"
+	"github.com/rilldata/rill/runtime/pkg/urlutils"
 	"github.com/rilldata/rill/runtime/storage"
 	"go.uber.org/zap"
 )
@@ -285,13 +286,14 @@ func (c *Connection) FilePaths(ctx context.Context, src map[string]any) ([]strin
 		var err error
 		extension, err = urlExtension(path)
 		if err != nil {
-			return nil, nil, fmt.Errorf("failed to parse extension from path %s, %w", path, err)
+			return nil, nil, fmt.Errorf("failed to parse extension from path %s, %w", urlutils.RedactURL(path), urlutils.RedactError(err))
 		}
 	}
 
+	// The path may hold credentials in its userinfo or query, such as a signed URL, so errors only show the rest.
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, path, http.NoBody)
 	if err != nil {
-		return nil, nil, fmt.Errorf("failed to create request for path %s:  %w", path, err)
+		return nil, nil, fmt.Errorf("failed to create request for path %s:  %w", urlutils.RedactURL(path), urlutils.RedactError(err))
 	}
 
 	for k, v := range modelProp.Headers {
@@ -307,19 +309,19 @@ func (c *Connection) FilePaths(ctx context.Context, src map[string]any) ([]strin
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, nil, fmt.Errorf("failed to fetch url %s:  %w", path, err)
+		return nil, nil, fmt.Errorf("failed to fetch url %s:  %w", urlutils.RedactURL(path), urlutils.RedactError(err))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, nil, fmt.Errorf("failed to fetch url %s: %s", path, resp.Status)
+		return nil, nil, fmt.Errorf("failed to fetch url %s: %s", urlutils.RedactURL(path), resp.Status)
 	}
 
 	if resp.ContentLength > c.maxFileSizeBytes {
-		return nil, nil, fmt.Errorf("failed to fetch url %s: the file is larger than the limit of %d bytes (see the connector's max_file_size_bytes)", path, c.maxFileSizeBytes)
+		return nil, nil, fmt.Errorf("failed to fetch url %s: the file is larger than the limit of %d bytes (see the connector's max_file_size_bytes)", urlutils.RedactURL(path), c.maxFileSizeBytes)
 	}
 	file, err := copyToTempFile(resp.Body, extension, c.maxFileSizeBytes)
 	if err != nil {
-		return nil, nil, fmt.Errorf("failed to fetch url %s: %w", path, err)
+		return nil, nil, fmt.Errorf("failed to fetch url %s: %w", urlutils.RedactURL(path), err)
 	}
 
 	return []string{file}, func() { _ = os.Remove(file) }, nil

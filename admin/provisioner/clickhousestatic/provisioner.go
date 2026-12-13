@@ -15,6 +15,7 @@ import (
 	"github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/rilldata/rill/admin/database"
 	"github.com/rilldata/rill/admin/provisioner"
+	"github.com/rilldata/rill/runtime/pkg/urlutils"
 	"go.uber.org/zap"
 )
 
@@ -84,7 +85,7 @@ func New(specJSON []byte, _ database.DB, logger *zap.Logger) (provisioner.Provis
 	}
 	opts, err := clickhouse.ParseDSN(dsn)
 	if err != nil {
-		return nil, fmt.Errorf("failed to parse DSN: %w", err)
+		return nil, fmt.Errorf("failed to parse DSN: %w", urlutils.RedactError(err))
 	}
 	ch := clickhouse.OpenDB(opts)
 
@@ -216,7 +217,7 @@ func (p *Provisioner) Provision(ctx context.Context, r *provisioner.Resource, op
 	// Build the DSN for the provisioned user and database using the provisioner's DSN as the base.
 	dsn, err := url.Parse(p.spec.DSN)
 	if err != nil {
-		return nil, fmt.Errorf("failed to parse base DSN: %w", err)
+		return nil, fmt.Errorf("failed to parse base DSN: %w", urlutils.RedactError(err))
 	}
 	dsn.User = url.UserPassword(user, password)
 	dsn.Path = "/" + dbName
@@ -227,7 +228,7 @@ func (p *Provisioner) Provision(ctx context.Context, r *provisioner.Resource, op
 	if p.spec.WriteDSN != "" {
 		writeDSN, err := url.Parse(p.spec.WriteDSN)
 		if err != nil {
-			return nil, fmt.Errorf("failed to parse write DSN: %w", err)
+			return nil, fmt.Errorf("failed to parse write DSN: %w", urlutils.RedactError(err))
 		}
 		writeDSN.User = url.UserPassword(user, password)
 		writeDSN.Path = "/" + dbName

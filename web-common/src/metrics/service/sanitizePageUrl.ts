@@ -3,8 +3,8 @@
 const Redacted = "redacted";
 
 // Query params that carry a credential rather than dashboard state.
-// `token` is used by public report and alert links, `access_token` by embeds.
-const CredentialParams = ["token", "access_token"];
+// `token` is used by public report and alert links, `access_token` by embeds, and `user_code` by the CLI's device login.
+const CredentialParams = ["token", "access_token", "user_code"];
 
 // Public URLs put the magic token in the path, e.g. /{org}/{project}/-/share/{token}/explore/{name}.
 const ShareTokenPattern = /\/-\/share\/[^/]+/;

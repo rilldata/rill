@@ -53,7 +53,7 @@ func (c *connection) Query(ctx context.Context, stmt *drivers.Statement) (*drive
 	if c.configProperties.LogQueries {
 		fields := []zap.Field{
 			zap.String("sql", c.Dialect().SanitizeQueryForLogging(stmt.Query)),
-			zap.Any("args", stmt.Args),
+			zap.Any("args", drivers.SanitizeArgsForLogging(stmt.Query, stmt.Args)),
 			observability.ZapCtx(ctx),
 		}
 		if len(stmt.QueryAttributes) > 0 {
@@ -116,7 +116,7 @@ func (c *connection) Head(ctx context.Context, db, schema, table string, limit i
 // QuerySchema implements drivers.OLAPStore.
 func (c *connection) QuerySchema(ctx context.Context, query string, args []any) (*runtimev1.StructType, error) {
 	if c.configProperties.LogQueries {
-		c.logger.Info("snowflake query", zap.String("sql", c.Dialect().SanitizeQueryForLogging(query)), zap.Any("args", args), observability.ZapCtx(ctx))
+		c.logger.Info("snowflake query", zap.String("sql", c.Dialect().SanitizeQueryForLogging(query)), zap.Any("args", drivers.SanitizeArgsForLogging(query, args)), observability.ZapCtx(ctx))
 	}
 
 	db, err := c.getDB(ctx)

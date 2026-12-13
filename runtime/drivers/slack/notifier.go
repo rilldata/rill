@@ -16,6 +16,7 @@ import (
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 	"github.com/rilldata/rill/runtime/drivers"
 	"github.com/rilldata/rill/runtime/pkg/pbutil"
+	"github.com/rilldata/rill/runtime/pkg/urlutils"
 	"github.com/slack-go/slack"
 )
 
@@ -249,7 +250,7 @@ func (n *notifier) sendTextViaWebhooks(txt string) error {
 		}
 		err := slack.PostWebhookCustomHTTP(webhook, n.webhookClient, &payload)
 		if err != nil {
-			return fmt.Errorf("slack webhook error: %w", err)
+			return fmt.Errorf("slack webhook error: %w", urlutils.RedactError(err))
 		}
 	}
 	return nil

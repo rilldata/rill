@@ -37,8 +37,11 @@ export const adminServiceGetMagicAuthToken = (
   });
 };
 
+// The token is a separate element, so that each token has its own cache entry
+// while error telemetry, which reports the first element, never includes it.
 export const getAdminServiceGetMagicAuthTokenQueryKey = (token: string) => [
-  `/v1/magic-tokens/${token}`, // Ensures each token has its own entry in the QueryCache
+  "/v1/magic-tokens/current",
+  token,
 ];
 
 export type AdminServiceGetMagicAuthTokenQueryResult = NonNullable<

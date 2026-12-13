@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/rilldata/rill/runtime/pkg/retrier"
+	"github.com/rilldata/rill/runtime/pkg/urlutils"
 	"github.com/startreedata/pinot-client-go/pinot"
 )
 
@@ -244,7 +245,7 @@ func ParseDSN(dsn string) (string, string, map[string]string, error) {
 	// validate dsn - it should be a valid URL, may contain basic auth credentials
 	u, err := url.Parse(dsn)
 	if err != nil {
-		return "", "", nil, fmt.Errorf("invalid DSN: %w", err)
+		return "", "", nil, fmt.Errorf("invalid DSN: %w", urlutils.RedactError(err))
 	}
 
 	var authHeader map[string]string

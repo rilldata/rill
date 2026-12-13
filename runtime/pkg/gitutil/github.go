@@ -6,6 +6,8 @@ import (
 	"path"
 	"regexp"
 	"strings"
+
+	"github.com/rilldata/rill/runtime/pkg/logutil"
 )
 
 // scpLikeRegexp matches scp-style git remotes such as "git@github.com:org/repo.git", optionally
@@ -35,7 +37,7 @@ func SplitGithubRemote(remote string) (account, repo string, ok bool) {
 func NormalizeGithubRemote(remote string) (string, error) {
 	account, repo, ok := SplitGithubRemote(remote)
 	if !ok {
-		return "", fmt.Errorf("remote %q is not a valid github.com remote", remote)
+		return "", fmt.Errorf("remote %q is not a valid github.com remote", logutil.RedactSecrets(remote))
 	}
 	// The .git suffix is not always required (e.g. Github has redirects if its missing), so we add it for consistency.
 	return fmt.Sprintf("https://github.com/%s/%s.git", account, repo), nil
