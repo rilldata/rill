@@ -42,7 +42,8 @@
 
   /** Rejects on failure, after notifying the user, so an AI-triggered eject reports the error. */
   async function eject() {
-    if (!resource || ejecting) return;
+    if (!resource) throw new Error("The component has not been reconciled yet");
+    if (ejecting) throw new Error("The component is already being converted");
     confirming = false;
     ejecting = true;
     try {
@@ -80,7 +81,9 @@
     parsed.setIn(["custom_chart", "vega_spec"], scalar);
     parsed.deleteIn(["custom_chart", "spec"]);
     fileArtifact.updateEditorContent(parsed.toString(), false, false);
-    await fileArtifact.saveLocalContent(true);
+    if (!(await fileArtifact.saveLocalContent(true))) {
+      throw new Error("Unable to save the file");
+    }
   }
 </script>
 

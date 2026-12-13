@@ -33,6 +33,7 @@ import {
 import { invalidateAIMemories } from "@rilldata/web-common/features/chat/memory/memory-store";
 import { runUIAction } from "../../ui-actions";
 import type { RuntimeClient } from "@rilldata/web-common/runtime-client/v2";
+import { Code, ConnectError } from "@connectrpc/connect";
 import { runtimeServiceCompleteUIAction } from "@rilldata/web-common/runtime-client/v2/gen/runtime-service";
 
 // =============================================================================
@@ -180,6 +181,8 @@ function handleNavigateToolCall(callMessage: Message) {
   }
 }
 
+const UI_ACTION_REPORT_RETRIES = 3;
+
 /**
  * Runs the requested UI action and reports its outcome to the runtime,
  * where the click_ui tool call is waiting for it.
@@ -201,15 +204,29 @@ function handleClickUIToolCall(
     } catch (err) {
       error = err instanceof Error ? err.message : String(err);
     }
-    try {
-      await runtimeServiceCompleteUIAction(client, {
-        conversationId,
-        callMessageId,
-        // The runtime caps the reported error's length.
-        error: error.slice(0, 1024),
-      });
-    } catch (err) {
-      console.error("[AI UI action] Failed to report outcome", err);
+    // The runtime streams the call message before click_ui starts waiting for the outcome,
+    // so a fast report can arrive first and get NotFound. Retry briefly for that case.
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await runtimeServiceCompleteUIAction(client, {
+          conversationId,
+          callMessageId,
+          // The runtime caps the reported error's length.
+          error: error.slice(0, 1024),
+        });
+        return;
+      } catch (err) {
+        if (
+          err instanceof ConnectError &&
+          err.code === Code.NotFound &&
+          attempt < UI_ACTION_REPORT_RETRIES
+        ) {
+          await new Promise((resolve) => setTimeout(resolve, 200));
+          continue;
+        }
+        console.error("[AI UI action] Failed to report outcome", err);
+        return;
+      }
     }
   })();
 }

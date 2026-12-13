@@ -42,7 +42,7 @@ func (t *ClickUI) Spec() *mcp.Tool {
 		},
 		Meta: map[string]any{
 			"openai/toolInvocation/invoking": "Clicking UI action...",
-			"openai/toolInvocation/invoked":  "UI action requested",
+			"openai/toolInvocation/invoked":  "Clicked UI action",
 		},
 	}
 }
