@@ -45,6 +45,8 @@ func New(runtimeHost, bearerToken string) (*Client, error) {
 
 	opts := []grpc.DialOption{
 		grpc.WithDefaultServiceConfig(retryPolicy),
+		// Skips the DNS TXT lookup for a service config on each new connection: we don't publish one, and the lookup is slow on some networks.
+		grpc.WithDisableServiceConfig(),
 		grpc.WithStatsHandler(otelgrpc.NewClientHandler()),
 	}
 

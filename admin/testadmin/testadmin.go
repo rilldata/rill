@@ -103,11 +103,12 @@ func NewWithOptionalRuntime(t *testing.T, startRt bool) *Fixture {
 	require.NoError(t, err)
 
 	// Ports and external URLs - find both ports (guaranteed to be different)
+	// Use an IP: gRPC clients dialing a hostname such as localhost also query DNS for TXT and SRV records, which is slow on some networks.
 	port, runtimePort := findTwoPorts(t)
-	externalURL := fmt.Sprintf("http://localhost:%d", port)
+	externalURL := fmt.Sprintf("http://127.0.0.1:%d", port)
 	var runtimeExternalURL string
 	if startRt {
-		runtimeExternalURL = fmt.Sprintf("http://localhost:%d", runtimePort)
+		runtimeExternalURL = fmt.Sprintf("http://127.0.0.1:%d", runtimePort)
 	} else {
 		runtimeExternalURL = "http://example.org"
 	}
@@ -283,9 +284,9 @@ func (f *Fixture) NewClient(t *testing.T, token string) *client.Client {
 	return c
 }
 
-// ExternalURL returns the localhost URL of the fixture's server.
+// ExternalURL returns the loopback URL of the fixture's server.
 func (f *Fixture) ExternalURL() string {
-	return fmt.Sprintf("http://localhost:%d", f.ServerOpts.GRPCPort)
+	return fmt.Sprintf("http://127.0.0.1:%d", f.ServerOpts.GRPCPort)
 }
 
 // RuntimeURL returns the URL where the embedded runtime is accessible.
@@ -293,7 +294,7 @@ func (f *Fixture) RuntimeURL() string {
 	if f.RuntimeServerOpts == nil {
 		return ""
 	}
-	return fmt.Sprintf("http://localhost:%d", f.RuntimeServerOpts.GRPCPort)
+	return fmt.Sprintf("http://127.0.0.1:%d", f.RuntimeServerOpts.GRPCPort)
 }
 
 // TriggerDeployment reconciles the project's only deployment by running the reconcile deployment worker directly, and returns the updated deployment.
@@ -428,11 +429,11 @@ func newRuntimeServer(ctx context.Context, t *testing.T, group *errgroup.Group, 
 
 // findTwoPorts finds two different available ports.
 func findTwoPorts(t *testing.T) (int, int) {
-	lis1, err := net.Listen("tcp", "localhost:0")
+	lis1, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 	defer lis1.Close()
 
-	lis2, err := net.Listen("tcp", "localhost:0")
+	lis2, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 	defer lis2.Close()
 
