@@ -1,7 +1,6 @@
 <script lang="ts">
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
   import { exploreExactSurface } from "@rilldata/web-common/features/dashboards/exact-measures/explore-surfaces";
-  import { selectedDimensionValues } from "@rilldata/web-common/features/dashboards/state-managers/selectors/dimension-filters";
   import { getStateManagers } from "@rilldata/web-common/features/dashboards/state-managers/state-managers";
   import type {
     V1Expression,
@@ -138,10 +137,9 @@
               {dimension}
               {parentElement}
               {timeControlsReady}
-              selectedValues={selectedDimensionValues(
+              selectedValues={expressionFilterManager.getSelectedDimensionValuesStore(
                 client,
-                [metricsViewName],
-                whereFilter,
+                metricsViewName,
                 dimension.name,
                 timeRange.start,
                 timeRange.end,

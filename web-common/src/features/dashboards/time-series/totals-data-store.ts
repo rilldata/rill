@@ -5,12 +5,10 @@ import {
 import { requestExactNames } from "@rilldata/web-common/features/dashboards/exact-measures/exact-measures";
 import { exploreExactSurface } from "@rilldata/web-common/features/dashboards/exact-measures/explore-surfaces";
 import type { StateManagers } from "@rilldata/web-common/features/dashboards/state-managers/state-managers";
-import { sanitiseExpression } from "@rilldata/web-common/features/dashboards/stores/filter-utils";
 import type { V1MetricsViewAggregationResponse } from "@rilldata/web-common/runtime-client";
 import { createQueryServiceMetricsViewAggregation } from "@rilldata/web-common/runtime-client";
 import type { CreateQueryResult } from "@tanstack/svelte-query";
 import { derived } from "svelte/store";
-import { getFiltersForOtherDimensions } from "@rilldata/web-common/features/dashboards/selectors.ts";
 
 export function createTotalsForMeasure(
   ctx: StateManagers,
@@ -22,11 +20,21 @@ export function createTotalsForMeasure(
   return derived(
     [
       ctx.metricsViewName,
+      ctx.expressionFilterManager.getExprStoreForFirstMetricsView(),
       ctx.timeFilterManager.getTimeControlStore(),
       ctx.dashboardStore,
       ctx.selectors.exactMeasures.exactMeasureContext,
     ],
-    ([metricsViewName, timeControls, dashboard, exactContext], set) => {
+    (
+      [
+        metricsViewName,
+        { dimensionOnlyExpr },
+        timeControls,
+        dashboard,
+        exactContext,
+      ],
+      set,
+    ) => {
       // Only set while the comparison is shown.
       const timeRange = isComparison
         ? timeControls.apiComparisonTimeRange
@@ -43,7 +51,7 @@ export function createTotalsForMeasure(
             ),
             requestExactNames(measures, exactContext(exactSurface)),
           ),
-          where: sanitiseExpression(dashboard.whereFilter, undefined),
+          where: dimensionOnlyExpr,
           timeRange: {
             start: timeRange?.start,
             end: timeRange?.end,
@@ -76,15 +84,23 @@ export function createUnfilteredTotalsForMeasure(
   return derived(
     [
       ctx.metricsViewName,
+      ctx.expressionFilterManager.getOtherDimensionsFilterStoreForFirstMetricsView(
+        dimensionName,
+      ),
       ctx.timeFilterManager.getTimeControlStore(),
       ctx.dashboardStore,
       ctx.selectors.exactMeasures.exactMeasureContext,
     ],
-    ([metricsViewName, timeControls, dashboard, exactContext], set) => {
-      const filter = sanitiseExpression(dashboard.whereFilter, undefined);
-
-      const updatedFilter = getFiltersForOtherDimensions(filter, dimensionName);
-
+    (
+      [
+        metricsViewName,
+        otherDimensionsFilter,
+        timeControls,
+        dashboard,
+        exactContext,
+      ],
+      set,
+    ) => {
       return createQueryServiceMetricsViewAggregation(
         ctx.runtimeClient,
         {
@@ -96,7 +112,7 @@ export function createUnfilteredTotalsForMeasure(
             ),
             requestExactNames(measures, exactContext(exactSurface)),
           ),
-          where: updatedFilter,
+          where: otherDimensionsFilter,
           timeRange: {
             start: timeControls.apiTimeRange.start,
             end: timeControls.apiTimeRange.end,
