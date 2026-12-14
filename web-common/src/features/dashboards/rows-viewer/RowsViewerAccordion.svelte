@@ -71,12 +71,11 @@
   );
 
   const filters = $derived(
-    isPivotCellSelected
-      ? sanitiseExpression(
-          (activeCellFilters as PivotFilter).filters,
-          undefined,
-        )
-      : sanitiseExpression(whereFilter, undefined),
+    sanitiseExpression(
+      isPivotCellSelected
+        ? (activeCellFilters as PivotFilter).filters
+        : whereFilter,
+    ),
   );
 
   const filteredTotalsQuery = $derived(
@@ -151,7 +150,7 @@
         timeStart: timeRange.start,
         timeEnd: timeRange.end,
         timeDimension: $exploreState?.selectedTimeDimension,
-        where: sanitiseExpression(whereFilter, undefined),
+        where: filters,
       },
     };
   }

@@ -72,6 +72,8 @@ import { UrlParamsChangeTracker } from "@rilldata/web-common/lib/store-utils/url
 import { EventEmitter } from "@rilldata/web-common/lib/event-emitter.ts";
 import type { TimeFiltersConfig } from "@rilldata/web-common/features/dashboards/time-controls/time-filters-config.ts";
 import { getValidatedTimeGrain } from "@rilldata/web-common/lib/time/grains";
+import type { PivotQueryError } from "@rilldata/web-common/features/dashboards/pivot/types.ts";
+import { connectCodeToHTTPStatus } from "@rilldata/web-common/lib/errors.ts";
 
 type ComparisonTimeRangeOption = {
   name: TimeComparisonOption;

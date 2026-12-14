@@ -68,6 +68,8 @@
     timeEnd: timeFilterManager.timeEnd,
     minTimeGrain: metricsViewsProvider.largestMinTimeGrain,
     availableTimeGrains: metricsViewsProvider.availableTimeGrains,
+
+    intervalError: timeFilterManager.intervalError,
   }));
 
   $: exploreHasTimeDimension = !!$timeRangeSummaryStore.data;
@@ -169,6 +171,18 @@
     (pivotHasTags
       ? DEFAULT_PIVOT_SIDEBAR_WIDTH
       : DEFAULT_PIVOT_SIDEBAR_WIDTH_NO_TAGS);
+
+  $: errors = ($pivotDataStore?.error ?? []).concat(
+    $timeControlsForPillActions.intervalError
+      ? [
+          // TODO: add a global error type and add mapping for orval query errors to this.
+          {
+            message: $timeControlsForPillActions.intervalError,
+            statusCode: null,
+          },
+        ]
+      : [],
+  );
 </script>
 
 <div class="layout" class:h-full={!$dynamicHeight}>
@@ -288,8 +302,8 @@
         {/snippet}
       </PivotToolbar>
 
-      {#if $pivotDataStore?.error?.length}
-        <PivotError errors={$pivotDataStore.error} />
+      {#if errors.length}
+        <PivotError {errors} />
       {:else if !$pivotDataStore?.data || $pivotDataStore?.data?.length === 0}
         <PivotEmpty
           {assembled}

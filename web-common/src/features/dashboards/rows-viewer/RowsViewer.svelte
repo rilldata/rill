@@ -72,8 +72,8 @@
   });
 
   // Kept from the last success, so the table does not flash while the next page loads.
-  let rows = $state<V1MetricsViewRowsResponseDataItem[]>();
-  let tableColumns = $state<VirtualizedTableColumns[]>([]);
+  let rows = $state.raw<V1MetricsViewRowsResponseDataItem[]>();
+  let tableColumns = $state.raw<VirtualizedTableColumns[]>([]);
   $effect(() => {
     if ($tableQuery.isSuccess) {
       rows = $tableQuery.data.data;
