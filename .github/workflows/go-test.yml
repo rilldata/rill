@@ -8,7 +8,24 @@ on:
 name: Test Go code
 jobs:
   test:
+    name: test (${{ matrix.shard.name }})
     runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        # The slowest packages get their own runner; "rest" runs everything else, so new packages need no change here.
+        shard:
+        - name: resolvers
+          packages: ./runtime/resolvers
+        - name: server
+          packages: ./runtime/server
+        - name: queries
+          packages: ./runtime/queries ./runtime/metricsview/executor
+        - name: duckdb
+          packages: ./runtime/drivers/duckdb ./runtime/reconcilers
+        - name: rest
+          # Must exclude every package listed above.
+          exclude: ^github.com/rilldata/rill/runtime/(resolvers|server|queries|metricsview/executor|drivers/duckdb|reconcilers)$
     steps:
     - name: Check out code
       uses: actions/checkout@v4
@@ -23,9 +40,15 @@ jobs:
       with:
         go-version: 1.26.10
     - name: Go fmt
+      if: matrix.shard.name == 'rest'
       run: test -z $(gofmt -l .)
     - name: Go test
-      run: go test -timeout 30m -short -v ./...
+      run: |
+        packages="${{ matrix.shard.packages }}"
+        if [ -z "$packages" ]; then
+          packages=$(go list ./... | grep -vE '${{ matrix.shard.exclude }}')
+        fi
+        go test -timeout 30m -short -v $packages
       env:
         # The runner is discarded after the job, so the testcontainers reaper adds nothing; its handshake flakes and races compose stacks.
         TESTCONTAINERS_RYUK_DISABLED: "true"
