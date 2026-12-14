@@ -208,12 +208,13 @@ func TestHostedNetworkRestricted(t *testing.T) {
 	require.Equal(t, proxy, h.queryString(t, fmt.Sprintf("SELECT proxy FROM %s", safeSQLName(res.Table))))
 
 	read := fmt.Sprintf("SELECT content FROM read_text(%s)", safeSQLString(internal.URL+"/x"))
+	// DuckDB 1.5 reports the proxy's 403 as "HTTP 0", so this only checks for an error; the request count below checks it was refused.
 	_, err = h.execute(ctx, read, nil)
-	require.ErrorContains(t, err, "403")
+	require.Error(t, err)
 	olap, ok := h.handle.AsOLAP("")
 	require.True(t, ok)
 	_, err = olap.Query(ctx, &drivers.Statement{Query: read})
-	require.ErrorContains(t, err, "403")
+	require.Error(t, err)
 
 	// Project SQL cannot change the proxy or route requests around it.
 	for _, props := range []map[string]any{
