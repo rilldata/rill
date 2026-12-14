@@ -266,9 +266,11 @@ func (s *Server) ListProjectsForUserByName(ctx context.Context, req *adminv1.Lis
 	)
 
 	claims := auth.GetClaims(ctx)
-	userID := claims.OwnerID()
+	if claims.OwnerType() != auth.OwnerTypeUser {
+		return nil, status.Error(codes.Unauthenticated, "not authenticated as a user")
+	}
 
-	projects, err := s.admin.DB.FindProjectsByNameAndUser(ctx, req.Name, userID)
+	projects, err := s.admin.DB.FindProjectsByNameAndUser(ctx, req.Name, claims.OwnerID())
 	if err != nil {
 		return nil, err
 	}

@@ -717,3 +717,9 @@ func TestProjectRuntimeVersionValidation(t *testing.T) {
 		require.Equal(t, "latest", res2.Project.ProdVersion)
 	})
 }
+
+func TestListProjectsForUserByNameAnonymous(t *testing.T) {
+	fix := testadmin.New(t)
+	_, err := fix.NewClient(t, "").ListProjectsForUserByName(t.Context(), &adminv1.ListProjectsForUserByNameRequest{Name: "proj"})
+	require.Equal(t, codes.Unauthenticated, status.Code(err))
+}
