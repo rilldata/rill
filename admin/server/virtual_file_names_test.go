@@ -61,6 +61,6 @@ func TestManagedResourceNameValidation(t *testing.T) {
 		}
 		// A valid name passes validation and fails later, because the project has no deployment.
 		err := call(t.Context(), "my-alert-1a2b3c4d")
-		require.NotEqual(t, codes.InvalidArgument, status.Code(err), "%s: %v", method, err)
+		require.Equal(t, codes.FailedPrecondition, status.Code(err), "%s: %v", method, err)
 	}
 }

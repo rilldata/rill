@@ -539,6 +539,10 @@ func (s *Server) UnsubscribeReport(ctx context.Context, req *adminv1.Unsubscribe
 
 	claims := auth.GetClaims(ctx)
 
+	if proj.PrimaryDeploymentID == nil {
+		return nil, status.Error(codes.FailedPrecondition, "project does not have a production deployment")
+	}
+
 	depl, err := s.admin.DB.FindDeployment(ctx, *proj.PrimaryDeploymentID)
 	if err != nil {
 		return nil, err
