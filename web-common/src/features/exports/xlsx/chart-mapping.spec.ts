@@ -133,6 +133,61 @@ describe("mapChart", () => {
     expect(chart?.numberFormat).toBe(`"$"#,##0.00`);
   });
 
+  it("keeps a null category separate from the text null in split chart exports", () => {
+    const { table } = mapChart({
+      chartType: "stacked_bar",
+      spec: {
+        metrics_view: "mv",
+        x: { field: "country", type: "nominal" },
+        y: { field: "spend", type: "quantitative" },
+        color: { field: "device", type: "nominal" },
+      } as CanvasChartSpec,
+      data: data(
+        [
+          { country: null, device: "mobile", spend: 7 },
+          { country: "null", device: "mobile", spend: 13 },
+        ],
+        { domainValues: { country: ["null"] } },
+      ),
+      timeGrain: undefined,
+      timeZone: "UTC",
+    });
+
+    expect(table.rows).toStrictEqual([
+      ["null", 13],
+      [null, 7],
+    ]);
+  });
+
+  it("keeps a null split value separate from the text null in split chart exports", () => {
+    const { table, chart } = mapChart({
+      chartType: "stacked_bar",
+      spec: {
+        metrics_view: "mv",
+        x: { field: "country", type: "nominal" },
+        y: { field: "spend", type: "quantitative" },
+        color: { field: "device", type: "nominal" },
+      } as CanvasChartSpec,
+      data: data([
+        { country: "US", device: null, spend: 7 },
+        { country: "US", device: "null", spend: 13 },
+      ]),
+      timeGrain: undefined,
+      timeZone: "UTC",
+    });
+
+    expect(table.columns.map((column) => column.displayName)).toStrictEqual([
+      "Country",
+      "(null)",
+      "null",
+    ]);
+    expect(table.rows).toStrictEqual([["US", 7, 13]]);
+    expect(chart?.series.map((series) => series.column)).toStrictEqual([
+      "spend_0",
+      "spend_1",
+    ]);
+  });
+
   it("has no native chart when there is nothing to plot", () => {
     const stacked = {
       metrics_view: "mv",

@@ -417,14 +417,14 @@ function wideTable(
   timeZone: string,
 ): ExportTable {
   const domain = data.domainValues?.[colorField];
-  const colorValues: string[] = domain
-    ? domain.map(String)
-    : uniqueInOrder(data.data.map((row) => String(row[colorField])));
+  const colorValues = domain
+    ? domain.map(chartGroupKey)
+    : [...new Set(data.data.map((row) => chartGroupKey(row[colorField])))];
   const measureSpecValue = measureSpec(data.fields, measure);
 
   const byCategory = new Map<
-    string,
-    { category: unknown; values: Map<string, unknown> }
+    string | null,
+    { category: unknown; values: Map<string | null, unknown> }
   >();
   for (const row of data.data) {
     const categoryValue = cellValue(
@@ -432,20 +432,20 @@ function wideTable(
       categoryColumn,
       timeZone,
     );
-    const key = String(categoryValue);
+    const key = chartGroupKey(categoryValue);
     let entry = byCategory.get(key);
     if (!entry) {
       entry = { category: categoryValue, values: new Map() };
       byCategory.set(key, entry);
     }
-    entry.values.set(String(row[colorField]), row[measure]);
+    entry.values.set(chartGroupKey(row[colorField]), row[measure]);
   }
 
   const columns: ExportColumn[] = [
     categoryColumn,
     ...colorValues.map((value, i) => ({
       name: `${measure}_${i}`,
-      displayName: value,
+      displayName: value ?? "(null)",
       type: WorkbookColumnType.NUMBER,
       numberFormat: excelNumberFormat(
         measureSpecValue,
@@ -476,12 +476,14 @@ function sortByDomain(
     const column = table.columns.findIndex((c) => c.name === field);
     if (!domain?.length || column < 0) return [];
     const rank = new Map(
-      (domain as unknown[]).map((value, i): [string, number] => [
-        String(value),
+      domain.map((value, i): [string | null, number] => [
+        chartGroupKey(value),
         i,
       ]),
     );
-    return [(row: unknown[]) => rank.get(String(row[column])) ?? domain.length];
+    return [
+      (row: unknown[]) => rank.get(chartGroupKey(row[column])) ?? domain.length,
+    ];
   });
   if (keys.length === 0) return table;
   const rows = [...table.rows].sort((a, b) => {
@@ -630,6 +632,8 @@ function fitLegend(position: string, entries: number): string {
   return position;
 }
 
-function uniqueInOrder(values: string[]): string[] {
-  return Array.from(new Set(values));
+// Keep SQL NULL distinct from the literal string "null" while retaining the
+// existing string comparison for non-null domain and row values.
+function chartGroupKey(value: unknown): string | null {
+  return value === null ? null : String(value);
 }
