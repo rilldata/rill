@@ -91,12 +91,21 @@ Rill supports connecting your data to both [DuckDB](/developers/build/connectors
 </div>
 
 ## Databases
+### Floo
 ### MySQL
 ### PostgreSQL
 ### SQLite
 ### Supabase
 
 <div className="connector-icon-grid">
+  <ConnectorIcon
+    icon={<img src="/img/build/connectors/icons/Logo-Floo.svg" alt="Floo" />}
+    header="Floo"
+    content="Connect to Floo's managed Postgres databases, provisioned for apps built and run by agents on Floo."
+    link="/developers/build/connectors/data-source/floo"
+    linkLabel="Learn more"
+    referenceLink="floo"
+  />
   <ConnectorIcon
     icon={<img src="/img/build/connectors/icons/Logo-MySQL.svg" alt="MySQL" />}
     header="MySQL"
