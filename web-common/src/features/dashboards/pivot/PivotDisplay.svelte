@@ -69,7 +69,9 @@
     minTimeGrain: metricsViewsProvider.largestMinTimeGrain,
     availableTimeGrains: metricsViewsProvider.availableTimeGrains,
 
-    intervalError: timeFilterManager.intervalError,
+    intervalError: timeFilterManager.interval
+      ? undefined
+      : timeFilterManager.intervalError,
   }));
 
   $: exploreHasTimeDimension = !!$timeRangeSummaryStore.data;
