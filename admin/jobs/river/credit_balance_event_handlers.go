@@ -96,8 +96,16 @@ type CreditBalanceDepletedWorker struct {
 	logger *zap.Logger
 }
 
+// NewCreditBalanceDepletedWorker creates a new CreditBalanceDepletedWorker. Only to be used in tests to trigger the worker directly.
+func NewCreditBalanceDepletedWorker(admin *admin.Service, logger *zap.Logger) *CreditBalanceDepletedWorker {
+	return &CreditBalanceDepletedWorker{
+		admin:  admin,
+		logger: logger,
+	}
+}
+
 // Work handles a credit_balance_depleted Orb webhook. We re-fetch the balance, on a confirmed zero balance for an org that is on the credit trial,
-// we cancel the trial subscription, hibernate every project, raise BillingIssueTypeTrialCreditsDepleted (blocks API operations).
+// we cancel the trial subscription, zero the org's quotas, hibernate every project, raise BillingIssueTypeTrialCreditsDepleted (blocks API operations).
 func (w *CreditBalanceDepletedWorker) Work(ctx context.Context, job *river.Job[CreditBalanceDepletedArgs]) error {
 	org, err := w.admin.DB.FindOrganizationForBillingCustomerID(ctx, job.Args.BillingCustomerID)
 	if err != nil {
@@ -159,6 +167,36 @@ func (w *CreditBalanceDepletedWorker) Work(ctx context.Context, job *river.Job[C
 		EventTime: time.Now().UTC(),
 	}); err != nil {
 		return fmt.Errorf("failed to raise trial-credits-depleted issue: %w", err)
+	}
+
+	// Zero the quotas so new deployments are blocked; CreateDeployment and StartDeployment don't check billing issues.
+	if _, err := w.admin.DB.UpdateOrganization(txCtx, org.ID, &database.UpdateOrganizationOptions{
+		Name:                                org.Name,
+		DisplayName:                         org.DisplayName,
+		Description:                         org.Description,
+		LogoAssetID:                         org.LogoAssetID,
+		LogoDarkAssetID:                     org.LogoDarkAssetID,
+		FaviconAssetID:                      org.FaviconAssetID,
+		ThumbnailAssetID:                    org.ThumbnailAssetID,
+		CustomDomain:                        org.CustomDomain,
+		DefaultProjectRoleID:                org.DefaultProjectRoleID,
+		DefaultProvisioner:                  org.DefaultProvisioner,
+		DisableProjectDomainAccess:          nil,
+		QuotaProjects:                       0,
+		QuotaDeployments:                    0,
+		QuotaSlotsTotal:                     0,
+		QuotaSlotsPerDeployment:             0,
+		QuotaOutstandingInvites:             0,
+		QuotaStorageLimitBytesPerDeployment: 0,
+		QuotaSeats:                          0,
+		BillingCustomerID:                   org.BillingCustomerID,
+		PaymentCustomerID:                   org.PaymentCustomerID,
+		BillingEmail:                        org.BillingEmail,
+		BillingPlanName:                     org.BillingPlanName,
+		BillingPlanDisplayName:              org.BillingPlanDisplayName,
+		CreatedByUserID:                     org.CreatedByUserID,
+	}); err != nil {
+		return fmt.Errorf("failed to zero quotas for org %q: %w", org.Name, err)
 	}
 
 	if err := tx.Commit(); err != nil {
