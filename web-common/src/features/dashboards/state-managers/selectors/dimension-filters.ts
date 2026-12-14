@@ -88,12 +88,13 @@ export const useSelectedValuesForCompareDimension = (ctx: StateManagers) => {
   return derived(
     [ctx.metricsViewName, ctx.dashboardStore],
     ([metricsViewName, exploreState], set) =>
-      selectedDimensionValues(
-        ctx.runtimeClient,
-        [metricsViewName],
-        exploreState.whereFilter,
-        exploreState.selectedComparisonDimension ?? "",
-      ).subscribe(set),
+      ctx.expressionFilterManager
+        .getSelectedDimensionValuesStore(
+          ctx.runtimeClient,
+          metricsViewName,
+          exploreState.selectedComparisonDimension ?? "",
+        )
+        .subscribe(set),
   ) as ReturnType<typeof selectedDimensionValues>;
 };
 
