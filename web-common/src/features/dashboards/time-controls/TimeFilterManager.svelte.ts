@@ -78,7 +78,7 @@ type ComparisonTimeRangeOption = {
   key: number;
 };
 
-const TimeFilterParams = new Set([
+export const TimeFilterParams = new Set([
   ExploreStateURLParams.TimeRange,
   ExploreStateURLParams.TimeGrain,
   ExploreStateURLParams.TimeZone,

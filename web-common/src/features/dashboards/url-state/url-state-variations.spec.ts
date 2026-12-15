@@ -80,6 +80,7 @@ import {
   applyMutationsToDashboard,
   type TestDashboardMutation,
 } from "@rilldata/web-common/features/dashboards/stores/test-data/store-mutations";
+import { TimeFilterParams } from "@rilldata/web-common/features/dashboards/time-controls/TimeFilterManager.svelte";
 import { getTimeControlState } from "@rilldata/web-common/features/dashboards/time-controls/time-control-store";
 import {
   convertPartialExploreStateToUrlParams,
@@ -91,7 +92,6 @@ import {
   getCleanMetricsExploreForAssertion,
   useTestFilterManager,
 } from "@rilldata/web-common/features/dashboards/url-state/test/url-state-test-utils";
-import { ExploreStateURLParams } from "@rilldata/web-common/features/dashboards/url-state/url-params";
 import {
   type DashboardTimeControls,
   TimeComparisonOption,
@@ -102,6 +102,7 @@ import {
   type V1ExplorePreset,
   type V1ExploreSpec,
 } from "@rilldata/web-common/runtime-client";
+import { copySubsetParams } from "@rilldata/web-common/lib/url-utils";
 import { get } from "svelte/store";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -112,15 +113,6 @@ vi.stubEnv("TZ", "UTC");
 const getFilterManager = useTestFilterManager({
   [AD_BIDS_NAME]: AD_BIDS_METRICS_VIEW,
 });
-
-const TimeParams = [
-  ExploreStateURLParams.TimeRange,
-  ExploreStateURLParams.TimeGrain,
-  ExploreStateURLParams.TimeZone,
-  ExploreStateURLParams.TimeDimension,
-  ExploreStateURLParams.ComparisonTimeRange,
-  ExploreStateURLParams.HighlightedTimeRange,
-];
 
 /**
  * The filter params as the ExpressionFilterManager writes them.
@@ -141,11 +133,7 @@ function getFilterAndTimeParams(
       exploreState,
     ),
   );
-  const params = new URLSearchParams();
-  TimeParams.forEach((key) => {
-    const value = stateParams.get(key);
-    if (value !== null) params.set(key, value);
-  });
+  const params = copySubsetParams(stateParams, TimeFilterParams);
   getFilterManager().applyFilterToParams(params);
   return params;
 }
@@ -854,6 +842,42 @@ describe("Human readable URL state variations", () => {
       getFilterAndTimeParams(AD_BIDS_EXPLORE, exploreState),
     );
     expect(urlParams.toString()).toEqual("");
+  });
+
+  it("Filters from the filter manager are used over the explore state", () => {
+    metricsExplorerStore.init(
+      AD_BIDS_EXPLORE_NAME,
+      getInitExploreStateForTest(
+        AD_BIDS_METRICS_VIEW,
+        AD_BIDS_EXPLORE,
+        AD_BIDS_TIME_RANGE_SUMMARY,
+      ),
+    );
+    // Applied to the manager only, so `exploreState.whereFilter` stays empty.
+    getFilterManager().dimensionFilterAction(
+      AD_BIDS_PUBLISHER_DIMENSION,
+      (manager) => manager.setInList(["Facebook", "Google"], false),
+    );
+    const exploreState =
+      get(metricsExplorerStore).entities[AD_BIDS_EXPLORE_NAME];
+    expect(exploreState.whereFilter.cond?.exprs ?? []).toHaveLength(0);
+
+    const urlParams = getCleanedUrlParamsForGoto(
+      AD_BIDS_EXPLORE,
+      AD_BIDS_METRICS_VIEW,
+      exploreState,
+      undefined,
+      getRillDefaultExploreUrlParams(
+        AD_BIDS_METRICS_VIEW,
+        AD_BIDS_EXPLORE,
+        AD_BIDS_TIME_RANGE_SUMMARY.timeRangeSummary,
+      ),
+      undefined,
+      getFilterAndTimeParams(AD_BIDS_EXPLORE, exploreState),
+    );
+    expect(urlParams.toString()).toEqual(
+      "f=publisher+IN+LIST+%28%27Facebook%27%2C%27Google%27%29",
+    );
   });
 
   it("Large state gets compressed", async () => {
