@@ -963,3 +963,64 @@ test.describe("pivot with measures on rows", () => {
     await validateTableContents(page, "table", expectedTwoMeasureOneDim, 3);
   });
 });
+
+test.describe("pivot with a time range that fails to resolve", () => {
+  test.use({ project: "AdBids" });
+
+  const timeRangeError = "time range failed to resolve";
+
+  function failTimeRanges(page: Page) {
+    // A client error, so the request is not retried.
+    return page.route(
+      "**/rill.runtime.v1.QueryService/MetricsViewTimeRanges",
+      (route) =>
+        route.fulfill({
+          status: 400,
+          contentType: "application/json",
+          body: JSON.stringify({
+            code: "invalid_argument",
+            message: timeRangeError,
+          }),
+        }),
+    );
+  }
+
+  async function gotoPivot(page: Page) {
+    const currentUrl = new URL(page.url());
+    await waitForReconciliation(page);
+    await page.goto(
+      `${currentUrl.protocol}//${currentUrl.host}/explore/AdBids_metrics_explore?view=pivot&tr=inf&rows=publisher&cols=total_records`,
+    );
+  }
+
+  test("keeps the loaded table when a later range fails", async ({ page }) => {
+    await gotoPivot(page);
+    await validateTableContents(page, "table", expectedOneMeasureOneDim);
+
+    // Fail only the request for the new range, not any the open menu makes.
+    let failedResponse: Promise<unknown> | undefined;
+    await interactWithTimeRangeMenu(page, async () => {
+      await failTimeRanges(page);
+      failedResponse = page.waitForResponse(
+        "**/rill.runtime.v1.QueryService/MetricsViewTimeRanges",
+      );
+      await page.getByRole("menuitem", { name: "Last 4 weeks" }).click();
+    });
+    await failedResponse;
+
+    await expect(page.getByText("Sorry, unexpected query error!")).toHaveCount(
+      0,
+    );
+    await validateTableContents(page, "table", expectedOneMeasureOneDim);
+  });
+
+  test("shows the error when the first range fails", async ({ page }) => {
+    await failTimeRanges(page);
+    await gotoPivot(page);
+
+    await expect(
+      page.getByText("Sorry, unexpected query error!"),
+    ).toBeVisible();
+    await expect(page.getByText(timeRangeError)).toBeVisible();
+  });
+});

@@ -1,5 +1,5 @@
 import { fireEvent, render } from "@testing-library/svelte";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 const copyToClipboard = vi.hoisted(() => vi.fn());
 vi.mock("@rilldata/web-common/lib/actions/copy-to-clipboard", () => ({
@@ -10,8 +10,6 @@ import PivotError from "./PivotError.svelte";
 import type { PivotQueryError } from "./types";
 
 describe("PivotError", () => {
-  beforeEach(() => copyToClipboard.mockClear());
-
   it.each<{
     title: string;
     error: PivotQueryError;
