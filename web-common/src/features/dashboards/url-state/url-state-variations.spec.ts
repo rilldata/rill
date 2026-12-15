@@ -81,13 +81,17 @@ import {
   type TestDashboardMutation,
 } from "@rilldata/web-common/features/dashboards/stores/test-data/store-mutations";
 import { getTimeControlState } from "@rilldata/web-common/features/dashboards/time-controls/time-control-store";
-import { getCleanedUrlParamsForGoto } from "@rilldata/web-common/features/dashboards/url-state/convert-partial-explore-state-to-url-params";
+import {
+  convertPartialExploreStateToUrlParams,
+  getCleanedUrlParamsForGoto,
+} from "@rilldata/web-common/features/dashboards/url-state/convert-partial-explore-state-to-url-params";
 import { getRillDefaultExploreUrlParams } from "@rilldata/web-common/features/dashboards/url-state/get-rill-default-explore-url-params";
 import {
   applyURLToExploreState,
   getCleanMetricsExploreForAssertion,
   useTestFilterManager,
 } from "@rilldata/web-common/features/dashboards/url-state/test/url-state-test-utils";
+import { ExploreStateURLParams } from "@rilldata/web-common/features/dashboards/url-state/url-params";
 import {
   type DashboardTimeControls,
   TimeComparisonOption,
@@ -108,6 +112,43 @@ vi.stubEnv("TZ", "UTC");
 const getFilterManager = useTestFilterManager({
   [AD_BIDS_NAME]: AD_BIDS_METRICS_VIEW,
 });
+
+const TimeParams = [
+  ExploreStateURLParams.TimeRange,
+  ExploreStateURLParams.TimeGrain,
+  ExploreStateURLParams.TimeZone,
+  ExploreStateURLParams.TimeDimension,
+  ExploreStateURLParams.ComparisonTimeRange,
+  ExploreStateURLParams.HighlightedTimeRange,
+];
+
+/**
+ * The filter params as the ExpressionFilterManager writes them.
+ * The tests have no TimeFilterManager, so the time params are written from the state.
+ */
+function getFilterAndTimeParams(
+  explore: V1ExploreSpec,
+  exploreState: ExploreState,
+) {
+  const stateParams = convertPartialExploreStateToUrlParams(
+    explore,
+    AD_BIDS_METRICS_VIEW,
+    exploreState,
+    getTimeControlState(
+      AD_BIDS_METRICS_VIEW,
+      explore,
+      AD_BIDS_TIME_RANGE_SUMMARY.timeRangeSummary,
+      exploreState,
+    ),
+  );
+  const params = new URLSearchParams();
+  TimeParams.forEach((key) => {
+    const value = stateParams.get(key);
+    if (value !== null) params.set(key, value);
+  });
+  getFilterManager().applyFilterToParams(params);
+  return params;
+}
 
 const TestCases: {
   title: string;
@@ -678,6 +719,20 @@ describe("Human readable URL state variations", () => {
         );
         expect(updateUrlParams.toString()).to.eq(expectedSearch);
 
+        // The filter params from the filter manager are cleaned the same way.
+        const exploreState =
+          get(metricsExplorerStore).entities[AD_BIDS_EXPLORE_NAME];
+        const updateUrlParamsFromManager = getCleanedUrlParamsForGoto(
+          explore,
+          AD_BIDS_METRICS_VIEW,
+          exploreState,
+          undefined,
+          defaultExploreUrlSearch,
+          undefined,
+          getFilterAndTimeParams(explore, exploreState),
+        );
+        expect(updateUrlParamsFromManager.toString()).to.eq(expectedSearch);
+
         // load empty url into metrics
         const defaultUrl = new URL("http://localhost");
         const errors = applyURLToExploreState(
@@ -767,6 +822,38 @@ describe("Human readable URL state variations", () => {
         expect(getCleanMetricsExploreForAssertion()).toEqual(initState);
       });
     }
+  });
+
+  it("Pinned and required filters without a value are left out of the url", () => {
+    metricsExplorerStore.init(
+      AD_BIDS_EXPLORE_NAME,
+      getInitExploreStateForTest(
+        AD_BIDS_METRICS_VIEW,
+        AD_BIDS_EXPLORE,
+        AD_BIDS_TIME_RANGE_SUMMARY,
+      ),
+    );
+    getFilterManager().yamlConfigProvider.update({
+      pinnedFilters: [AD_BIDS_DOMAIN_DIMENSION],
+      requiredFilters: [AD_BIDS_PUBLISHER_DIMENSION],
+    });
+    const exploreState =
+      get(metricsExplorerStore).entities[AD_BIDS_EXPLORE_NAME];
+
+    const urlParams = getCleanedUrlParamsForGoto(
+      AD_BIDS_EXPLORE,
+      AD_BIDS_METRICS_VIEW,
+      exploreState,
+      undefined,
+      getRillDefaultExploreUrlParams(
+        AD_BIDS_METRICS_VIEW,
+        AD_BIDS_EXPLORE,
+        AD_BIDS_TIME_RANGE_SUMMARY.timeRangeSummary,
+      ),
+      undefined,
+      getFilterAndTimeParams(AD_BIDS_EXPLORE, exploreState),
+    );
+    expect(urlParams.toString()).toEqual("");
   });
 
   it("Large state gets compressed", async () => {
