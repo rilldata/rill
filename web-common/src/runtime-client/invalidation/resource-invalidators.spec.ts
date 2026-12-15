@@ -183,6 +183,28 @@ describe("handleResourceEvent — setup + guards", () => {
     expect(qc.refetchQueries).not.toHaveBeenCalled();
   });
 
+  it("invalidates completed updates when the intermediate running event was missed", async () => {
+    const qc = fakeQueryClient({ meta: baseMeta({ stateVersion: "1" }) });
+    await handleResourceEvent(
+      writeEvent(ResourceKind.MetricsView, "mv", {
+        meta: baseMeta({ stateVersion: "2" }),
+      }),
+      qc,
+      fakeRuntimeClient,
+      makeState(),
+    );
+    expect(
+      containsQueryKey(
+        qc.refetchQueries,
+        getRuntimeServiceListResourcesQueryKey(INSTANCE_ID, undefined),
+      ),
+    ).toBe(true);
+    expect(qc.resetQueries).toHaveBeenCalledWith({
+      predicate: expect.any(Function),
+      type: "active",
+    });
+  });
+
   it("invalidates list queries for an idle write even without a previous cached resource", async () => {
     const qc = fakeQueryClient();
     const event = writeEvent(ResourceKind.MetricsView, "mv", {

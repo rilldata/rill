@@ -28,7 +28,7 @@ function isMetricsViewQueryKey(
   queryKey: readonly unknown[],
   metricsViewName: string,
 ): boolean {
-  // Format: ["QueryService", "metricsView*", instanceId, { metricsViewName, ... }]
+  // Format: ["QueryService", "metricsView*", instanceId, { metricsView | metricsViewName, ... }]
   if (
     queryKey[0] === "QueryService" &&
     typeof queryKey[1] === "string" &&
@@ -38,7 +38,9 @@ function isMetricsViewQueryKey(
     return (
       typeof request === "object" &&
       request !== null &&
-      (request as Record<string, unknown>).metricsViewName === metricsViewName
+      ((request as Record<string, unknown>).metricsViewName ===
+        metricsViewName ||
+        (request as Record<string, unknown>).metricsView === metricsViewName)
     );
   }
   return false;

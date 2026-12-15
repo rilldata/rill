@@ -224,6 +224,9 @@ message MetricsViewSpec {
     string column = 2;
     string expression = 6;
     bool unnest = 5;
+    // SQL predicate limiting the rows affected by user WHERE filters on this dimension.
+    // Rows outside the scope are retained. Security filters are never scoped.
+    string filter_scope = 18;
     string uri = 7;
     // Lookup fields for the dimension
     string lookup_table = 8;

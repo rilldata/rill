@@ -1826,6 +1826,14 @@ export class MetricsViewSpec_Dimension extends Message<MetricsViewSpec_Dimension
   unnest = false;
 
   /**
+   * SQL predicate limiting the rows affected by user WHERE filters on this dimension.
+   * Rows outside the scope are retained. Security filters are never scoped.
+   *
+   * @generated from field: string filter_scope = 18;
+   */
+  filterScope = "";
+
+  /**
    * @generated from field: string uri = 7;
    */
   uri = "";
@@ -1891,6 +1899,7 @@ export class MetricsViewSpec_Dimension extends Message<MetricsViewSpec_Dimension
     { no: 2, name: "column", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 6, name: "expression", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 5, name: "unnest", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+    { no: 18, name: "filter_scope", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 7, name: "uri", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 8, name: "lookup_table", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 9, name: "lookup_key_column", kind: "scalar", T: 9 /* ScalarType.STRING */ },

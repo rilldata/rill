@@ -173,6 +173,17 @@ func (e *Executor) ValidateAndNormalizeMetricsView(ctx context.Context) (*Valida
 	// Dimensions with lookup_group_by_key are also validated against the two-level query that the flag generates.
 	e.validateLookupGroupByKeyDimensions(ctx, t, mv, res)
 
+	// Filter scopes are not selected by the schema probe, so validate them separately.
+	for idx, dim := range mv.Dimensions {
+		if dim.FilterScope == "" {
+			continue
+		}
+		if err := e.validateDimensionFilterScope(ctx, t, dim); err != nil {
+			res.DimensionErrs = append(res.DimensionErrs, IndexErr{Idx: idx, Err: err})
+		}
+	}
+	slices.SortFunc(res.DimensionErrs, func(a, b IndexErr) int { return a.Idx - b.Idx })
+
 	// Check and rewrite annotations
 	err = e.validateAndNormalizeAnnotations(ctx, mv, res)
 	if err != nil {
@@ -870,6 +881,23 @@ func (e *Executor) validateTimeDimension(ctx context.Context, t *drivers.OlapTab
 		res.TimeDimensionErr = fmt.Errorf("time dimension %q is not a TIMESTAMP column, got %s", e.metricsView.TimeDimension, f.Type.Code)
 		return
 	}
+}
+
+// validateDimensionFilterScope validates a dimension's scope against the underlying table.
+func (e *Executor) validateDimensionFilterScope(ctx context.Context, t *drivers.OlapTable, d *runtimev1.MetricsViewSpec_Dimension) error {
+	if len(e.metricsView.Rollups) > 0 {
+		return fmt.Errorf("dimension %q: filter_scope is not supported with rollups", d.Name)
+	}
+	dialect := e.olap.Dialect()
+	err := e.olap.Exec(ctx, &drivers.Statement{
+		Query:           fmt.Sprintf("SELECT CASE WHEN (%s) THEN TRUE ELSE FALSE END FROM %s", d.FilterScope, dialect.EscapeTable(t.Database, t.DatabaseSchema, t.Name)),
+		DryRun:          true,
+		QueryAttributes: e.queryAttributes,
+	})
+	if err != nil {
+		return fmt.Errorf("failed to validate filter_scope for dimension %q: %w", d.Name, err)
+	}
+	return nil
 }
 
 // validateDimension validates a metrics view dimension.

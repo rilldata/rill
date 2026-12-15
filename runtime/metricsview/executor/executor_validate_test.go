@@ -823,3 +823,38 @@ tag_order: [geo]
 		require.Nil(t, mv.GetMetricsView().State.ValidSpec, name)
 	}
 }
+
+func TestValidateDimensionFilterScope(t *testing.T) {
+	rt, instanceID := testruntime.NewInstanceWithModel(t, "facts", "SELECT 'conversion' AS row_type, 'one' AS activity")
+	for _, tt := range []struct {
+		name, scope, errorContains string
+		rollups                    bool
+	}{
+		{name: "valid", scope: "row_type = 'conversion'"},
+		{name: "null scope", scope: "NULL"},
+		{name: "missing column", scope: "missing = 'conversion'", errorContains: "failed to validate filter_scope"},
+		{name: "rollup", scope: "row_type = 'conversion'", rollups: true, errorContains: "filter_scope is not supported with rollups"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			mv := &runtimev1.MetricsViewSpec{
+				Connector: "duckdb", Table: "facts",
+				Dimensions: []*runtimev1.MetricsViewSpec_Dimension{{Name: "activity", Column: "activity", FilterScope: tt.scope}},
+				Measures:   []*runtimev1.MetricsViewSpec_Measure{{Name: "count", Expression: "count(*)", Type: runtimev1.MetricsViewSpec_MEASURE_TYPE_SIMPLE}},
+			}
+			if tt.rollups {
+				mv.Rollups = []*runtimev1.MetricsViewSpec_Rollup{{Table: "rollup"}}
+			}
+			e, err := executor.New(t.Context(), rt, instanceID, mv, false, runtime.ResolvedSecurityOpen, 0, nil)
+			require.NoError(t, err)
+			defer e.Close()
+			result, err := e.ValidateAndNormalizeMetricsView(t.Context())
+			require.NoError(t, err)
+			if tt.errorContains == "" {
+				require.Empty(t, result.DimensionErrs)
+			} else {
+				require.NotEmpty(t, result.DimensionErrs)
+				require.ErrorContains(t, result.DimensionErrs[0].Err, tt.errorContains)
+			}
+		})
+	}
+}

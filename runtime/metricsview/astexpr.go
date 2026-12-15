@@ -164,7 +164,7 @@ func (b *sqlExprBuilder) writeSubquery(sub *Subquery) error {
 		innerSecurity = skipMetricsViewSecurity{}
 	}
 	before := *b.budget
-	innerAST, err := newAST(b.ast.MetricsView, innerSecurity, inner, b.ast.Dialect, b.ast)
+	innerAST, err := newAST(b.ast.MetricsView, innerSecurity, inner, b.ast.Dialect, b.ast, b.ast.disableFilterScopes || !b.visible)
 	if err != nil {
 		return fmt.Errorf("failed to create AST for subquery: %w", err)
 	}
@@ -200,6 +200,24 @@ func (b *sqlExprBuilder) writeCondition(cond *Condition) error {
 	default:
 		if !cond.Operator.Valid() {
 			return fmt.Errorf("invalid expression operator %q", cond.Operator)
+		}
+		// Scope only user filters evaluated against the underlying table.
+		// Policy filters and their subqueries must retain their original semantics.
+		if b.visible && b.node == nil && !b.pseudoHaving && !b.ast.disableFilterScopes && len(cond.Expressions) > 0 && cond.Expressions[0] != nil && cond.Expressions[0].Name != "" {
+			dim, err := b.ast.LookupDimension(cond.Expressions[0].Name, true)
+			if err != nil {
+				return err
+			}
+			if dim.FilterScope != "" {
+				b.writeString("(CASE WHEN COALESCE((")
+				b.writeString(dim.FilterScope)
+				b.writeString("), FALSE) THEN ")
+				if err := b.writeBinaryCondition(cond.Expressions, cond.Operator); err != nil {
+					return err
+				}
+				b.writeString(" ELSE TRUE END)")
+				return nil
+			}
 		}
 		return b.writeBinaryCondition(cond.Expressions, cond.Operator)
 	}

@@ -4545,6 +4545,11 @@ definitions:
         type: string
       unnest:
         type: boolean
+      filterScope:
+        type: string
+        description: |-
+          SQL predicate limiting the rows affected by user WHERE filters on this dimension.
+          Rows outside the scope are retained. Security filters are never scoped.
       uri:
         type: string
       lookupTable:

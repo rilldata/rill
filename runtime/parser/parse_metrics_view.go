@@ -52,6 +52,7 @@ type MetricsViewYAML struct {
 		Property                string // For backwards compatibility
 		Ignore                  bool   `yaml:"ignore"` // Deprecated
 		Unnest                  bool
+		FilterScope             string `yaml:"filter_scope"`
 		URI                     string
 		LookupTable             string `yaml:"lookup_table"`
 		LookupKeyColumn         string `yaml:"lookup_key_column"`
@@ -487,6 +488,7 @@ func (p *Parser) parseMetricsView(node *Node) error {
 			Expression:              dim.Expression,
 			Type:                    typ,
 			Unnest:                  dim.Unnest,
+			FilterScope:             dim.FilterScope,
 			Uri:                     dim.URI,
 			LookupTable:             dim.LookupTable,
 			LookupKeyColumn:         dim.LookupKeyColumn,

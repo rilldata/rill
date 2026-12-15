@@ -110,6 +110,8 @@ _[array of object]_ - Relates to exploring segments or dimensions of your data a
 
   - **`expression`** - _[string]_ - A non-aggregate expression such as string_split(domain, '.'). One of column and expression is required, but cannot have both at the same time.
 
+  - **`filter_scope`** - _[string]_ - Optional SQL predicate over the underlying table defining which rows user WHERE filters on this dimension affect. For example, `row_type = 'conversion'` retains delivery rows for both Include and Exclude filters. Rows where the scope is false or null pass the dimension filter. Shared filters and security policies still apply. Does not scope HAVING filters or change grouping. Scoped dimensions cannot be used with rollups.
+
   - **`unnest`** - _[boolean]_ - If true, allows multi-valued dimensions to be unnested (such as lists), and filters will automatically switch to "contains" instead of exact match.
 
   - **`uri`** - _[string, boolean]_ - Enable if your dimension is a clickable URL to enable single-click navigation (boolean or valid SQL expression).

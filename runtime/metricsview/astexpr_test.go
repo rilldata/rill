@@ -764,3 +764,29 @@ func TestNestedSubqueryBudget(t *testing.T) {
 	_, err = NewAST(mv, skipMetricsViewSecurity{}, query(where), duckdb.DialectDuckDB)
 	require.ErrorContains(t, err, "the filter expression is too large")
 }
+
+func TestFilterScopeDoesNotChangeSecurityFilters(t *testing.T) {
+	mv := &runtimev1.MetricsViewSpec{
+		Table: "facts",
+		Dimensions: []*runtimev1.MetricsViewSpec_Dimension{
+			{Name: "advertiser", Column: "advertiser"},
+			{Name: "activity", Column: "activity", Unnest: true, FilterScope: "row_type = 'conversion'"},
+		},
+		Measures: []*runtimev1.MetricsViewSpec_Measure{{Name: "count", Expression: "count(*)"}},
+	}
+	leaf := &Expression{Condition: &Condition{Operator: OperatorIn, Expressions: []*Expression{{Name: "activity"}, {Value: []any{"one"}}}}}
+	subquery := &Expression{Condition: &Condition{Operator: OperatorIn, Expressions: []*Expression{
+		{Name: "advertiser"}, {Subquery: &Subquery{Dimension: Dimension{Name: "advertiser"}, Where: leaf}},
+	}}}
+	for _, where := range []*Expression{leaf, subquery} {
+		ast, err := NewAST(mv, skipMetricsViewSecurity{}, &Query{Measures: []Measure{{Name: "count"}}}, duckdb.DialectDuckDB)
+		require.NoError(t, err)
+		sql, args, err := ast.SQLForExpression(where, nil, false, false)
+		require.NoError(t, err)
+		require.NotContains(t, sql, "CASE WHEN")
+		require.Equal(t, []any{"one"}, args)
+		sql, _, err = ast.SQLForExpression(where, nil, false, true)
+		require.NoError(t, err)
+		require.Contains(t, sql, "CASE WHEN COALESCE((row_type = 'conversion'), FALSE)")
+	}
+}

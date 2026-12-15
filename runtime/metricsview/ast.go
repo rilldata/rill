@@ -37,6 +37,7 @@ type AST struct {
 	Dialect     drivers.Dialect
 
 	// Cached internal state for building the AST
+	disableFilterScopes bool
 	underlyingTable     *string
 	underlyingWhere     *ExprNode
 	dimFields           []FieldNode
@@ -202,12 +203,12 @@ const (
 //
 // The qry's PivotOn must be empty. Pivot queries must be rewritten/handled upstream of NewAST.
 func NewAST(mv *runtimev1.MetricsViewSpec, sec MetricsViewSecurity, qry *Query, dialect drivers.Dialect) (*AST, error) {
-	return newAST(mv, sec, qry, dialect, nil)
+	return newAST(mv, sec, qry, dialect, nil, false)
 }
 
 // newAST is NewAST for a query that is either top-level (parent is nil) or a subquery in the filter of parent's query.
 // A subquery shares the parent's expression budget, so the SQL of nested subqueries counts against a single budget.
-func newAST(mv *runtimev1.MetricsViewSpec, sec MetricsViewSecurity, qry *Query, dialect drivers.Dialect, parent *AST) (*AST, error) {
+func newAST(mv *runtimev1.MetricsViewSpec, sec MetricsViewSecurity, qry *Query, dialect drivers.Dialect, parent *AST, disableFilterScopes bool) (*AST, error) {
 	// Validation
 	if len(qry.PivotOn) > 0 {
 		return nil, errors.New("cannot build AST for pivot queries")
@@ -224,11 +225,12 @@ func newAST(mv *runtimev1.MetricsViewSpec, sec MetricsViewSecurity, qry *Query, 
 
 	// Init
 	ast := &AST{
-		MetricsView: mv,
-		Security:    sec,
-		Query:       qry,
-		Dialect:     dialect,
-		budget:      &exprBudget{},
+		disableFilterScopes: disableFilterScopes,
+		MetricsView:         mv,
+		Security:            sec,
+		Query:               qry,
+		Dialect:             dialect,
+		budget:              &exprBudget{},
 	}
 	if parent != nil {
 		ast.budget = parent.budget
@@ -426,10 +428,11 @@ func SecurityFilterSQL(mv *runtimev1.MetricsViewSpec, sec MetricsViewSecurity, d
 	if qf := sec.QueryFilter(); qf != nil {
 		// Compiling an expression requires an AST value for contextual info such as dimension lookups.
 		a := &AST{
-			MetricsView: mv,
-			Security:    sec,
-			Query:       &Query{},
-			Dialect:     dialect,
+			disableFilterScopes: true,
+			MetricsView:         mv,
+			Security:            sec,
+			Query:               &Query{},
+			Dialect:             dialect,
 		}
 		expr, args, err := a.SQLForExpression(NewExpressionFromProto(qf), nil, false, false)
 		if err != nil {
