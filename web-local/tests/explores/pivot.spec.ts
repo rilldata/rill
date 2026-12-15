@@ -989,7 +989,7 @@ test.describe("pivot with a time range that fails to resolve", () => {
     const currentUrl = new URL(page.url());
     await waitForReconciliation(page);
     await page.goto(
-      `${currentUrl.protocol}//${currentUrl.host}/explore/AdBids_metrics_explore?view=pivot&tr=inf&rows=publisher&cols=total_records`,
+      `${currentUrl.origin}/explore/AdBids_metrics_explore?view=pivot&tr=inf&rows=publisher&cols=total_records`,
     );
   }
 
@@ -998,15 +998,15 @@ test.describe("pivot with a time range that fails to resolve", () => {
     await validateTableContents(page, "table", expectedOneMeasureOneDim);
 
     // Fail only the request for the new range, not any the open menu makes.
-    let failedResponse: Promise<unknown> | undefined;
     await interactWithTimeRangeMenu(page, async () => {
       await failTimeRanges(page);
-      failedResponse = page.waitForResponse(
-        "**/rill.runtime.v1.QueryService/MetricsViewTimeRanges",
-      );
-      await page.getByRole("menuitem", { name: "Last 4 weeks" }).click();
+      await Promise.all([
+        page.waitForResponse(
+          "**/rill.runtime.v1.QueryService/MetricsViewTimeRanges",
+        ),
+        page.getByRole("menuitem", { name: "Last 4 weeks" }).click(),
+      ]);
     });
-    await failedResponse;
 
     await expect(page.getByText("Sorry, unexpected query error!")).toHaveCount(
       0,
