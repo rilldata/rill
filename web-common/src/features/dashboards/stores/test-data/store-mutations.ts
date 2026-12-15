@@ -193,7 +193,13 @@ export const AD_BIDS_SET_P7D_TIME_RANGE_FILTER: TestDashboardMutation = ({
     AD_BIDS_METRICS_INIT,
   );
 };
-export const AD_BIDS_SET_P4W_TIME_RANGE_FILTER: TestDashboardMutation = () =>
+export const AD_BIDS_SET_P4W_TIME_RANGE_FILTER: TestDashboardMutation = ({
+  timeFilterManager,
+}) => {
+  if (timeFilterManager) {
+    timeFilterManager.onSelectRange(TimeRangePreset.LAST_4_WEEKS);
+    return;
+  }
   metricsExplorerStore.selectTimeRange(
     AD_BIDS_EXPLORE_NAME,
     { name: TimeRangePreset.LAST_4_WEEKS } as TimeRange,
@@ -201,6 +207,7 @@ export const AD_BIDS_SET_P4W_TIME_RANGE_FILTER: TestDashboardMutation = () =>
     undefined,
     AD_BIDS_METRICS_INIT,
   );
+};
 export const AD_BIDS_SET_ALL_TIME_RANGE_FILTER: TestDashboardMutation = () =>
   metricsExplorerStore.selectTimeRange(
     AD_BIDS_EXPLORE_NAME,

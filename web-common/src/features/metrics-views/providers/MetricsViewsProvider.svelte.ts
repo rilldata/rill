@@ -94,6 +94,8 @@ export class MetricsViewsProvider {
    * Stays true until the set of metrics views changes.
    */
   public ready = $state(false);
+  /** Set while the specs fail to load. Neither `specsReady` nor `ready` is set then. */
+  public specsError = $state<Error | null>(null);
   public metricsViewNames = $state<string[]>([]);
 
   // Stores for legacy svelte4 usages
@@ -126,6 +128,7 @@ export class MetricsViewsProvider {
     const allResourcesUnsub = allResourcesQuery.subscribe(
       (allResourcesResp) => {
         this.resources = allResourcesResp.data?.resources ?? [];
+        this.specsError = allResourcesResp.error ?? null;
         this.processResources();
       },
     );

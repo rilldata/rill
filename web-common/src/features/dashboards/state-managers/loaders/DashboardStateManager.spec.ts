@@ -14,6 +14,7 @@ import {
   type HoistedPageForComponentTests,
   PageMockForComponentTests,
 } from "@rilldata/web-common/features/dashboards/state-managers/loaders/test/PageMockForComponentTests.ts";
+import type { StateManagers } from "@rilldata/web-common/features/dashboards/state-managers/state-managers";
 import { metricsExplorerStore } from "@rilldata/web-common/features/dashboards/stores/dashboard-stores";
 import {
   createAndExpression,
@@ -61,7 +62,7 @@ import {
 } from "@rilldata/web-common/runtime-client/v2";
 import { render, screen, waitFor } from "@testing-library/svelte";
 import { get, readable } from "svelte/store";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const hoistedPage: HoistedPageForComponentTests = vi.hoisted(() => ({}) as any);
 
@@ -431,6 +432,55 @@ describe("DashboardStateManager", () => {
       await waitFor(() => expect(screen.getByText("Failed to load dashboard")));
       expect(onLoad).toHaveBeenCalled();
     });
+
+    describe("with resolved time ranges", () => {
+      beforeEach(() => {
+        mocks.mockResolvedRillTimes(AD_BIDS_METRICS_NAME, {
+          P7D: { start: "2024-03-24T00:00:00Z", end: "2024-03-31T00:00:00Z" },
+          "rill-PP": {
+            start: "2024-03-17T00:00:00Z",
+            end: "2024-03-24T00:00:00Z",
+          },
+        });
+      });
+      afterEach(() => {
+        mocks.mockResolvedRillTimes(AD_BIDS_METRICS_NAME, {});
+      });
+
+      it("Should turn off the time comparison through the time manager when comparing by a dimension", async () => {
+        pageMock.gotoSearch("tr=P7D&compare_tr=rill-PP&sort_type=delta_abs");
+        let stateManagers!: StateManagers;
+        renderDashboardStateManager(
+          undefined,
+          false,
+          false,
+          undefined,
+          (sm) => (stateManagers = sm),
+        );
+        await waitFor(() => expect(screen.getByText("Dashboard loaded!")));
+        await waitFor(() =>
+          expect(getCleanMetricsExploreForAssertion().showTimeComparison).toBe(
+            true,
+          ),
+        );
+
+        stateManagers.actions.comparison.toggleComparisonDimension(
+          AD_BIDS_PUBLISHER_DIMENSION,
+        );
+
+        // Turning the time comparison off resets the delta sort, in the store and the url.
+        await waitFor(() =>
+          expect(getCleanMetricsExploreForAssertion()).toMatchObject({
+            showTimeComparison: false,
+            selectedComparisonDimension: AD_BIDS_PUBLISHER_DIMENSION,
+            dashboardSortType: DashboardState_LeaderboardSortType.VALUE,
+          }),
+        );
+        await waitFor(() =>
+          pageMock.assertSearchParams("tr=P7D&compare_dim=publisher"),
+        );
+      });
+    });
   });
 
   describe("Dashboards with an explore spec naming fields the metrics view dropped", () => {
@@ -595,6 +645,15 @@ describe("DashboardStateManager", () => {
         OtherFilter,
       );
       pageMock.assertSearchParams("f=domain IN ('fabrikam.com')");
+    });
+
+    it("Should show the error when the metrics view specs fail to load", async () => {
+      mocks.mockListResourcesError("Failed to list resources");
+      const onLoad = vi.fn();
+      renderDashboardStateManager(undefined, false, false, onLoad);
+
+      await waitFor(() => expect(screen.getByText("Failed to load dashboard")));
+      expect(onLoad).toHaveBeenCalled();
     });
 
     it("Should drop a link's exclude on a single-select filter", async () => {
@@ -793,6 +852,7 @@ function renderDashboardStateManager(
   disableMostRecentDashboardState: boolean = false,
   disableInitSessionDashboardState: boolean = false,
   onLoad: () => void = () => {},
+  onStateManagers: (stateManagers: StateManagers) => void = () => {},
 ) {
   const renderResults = render(DashboardStateManagerTest, {
     props: {
@@ -801,6 +861,7 @@ function renderDashboardStateManager(
       disableMostRecentDashboardState,
       disableInitSessionDashboardState,
       onLoad,
+      onStateManagers,
     },
     // TODO: we need to make sure every single query uses an explicit queryClient instead of the global one
     //       only then we can use a fresh client here.

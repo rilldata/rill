@@ -202,6 +202,12 @@ describe("Explore web view store", () => {
       AD_BIDS_METRICS_NAME,
       AD_BIDS_TIME_RANGE_SUMMARY.timeRangeSummary!,
     );
+    // Resolved so that the store follows the time filter manager, as it does once a range resolves.
+    mocks.mockResolvedRillTimes(AD_BIDS_METRICS_NAME, {
+      PT6H: { start: "2022-03-31T18:00:00Z", end: "2022-04-01T00:00:00Z" },
+      P7D: { start: "2022-03-25T00:00:00Z", end: "2022-04-01T00:00:00Z" },
+      "rill-PP": { start: "2022-03-18T00:00:00Z", end: "2022-03-25T00:00:00Z" },
+    });
 
     localStorage.clear();
     sessionStorage.clear();
@@ -228,6 +234,15 @@ describe("Explore web view store", () => {
         ],
         stateManagers.expressionFilterManager,
         stateManagers.timeFilterManager,
+      );
+
+      // The store follows the time filter manager, so the state assertions below cover time as well.
+      await waitFor(() =>
+        expect(getCleanMetricsExploreForAssertion()).toMatchObject({
+          selectedTimeRange: { name: "P7D" },
+          showTimeComparison: true,
+          selectedComparisonTimeRange: { name: "rill-PP" },
+        }),
       );
 
       const initialSearch = `view=${initView.view}${initView.additionalParams ?? ""}`;

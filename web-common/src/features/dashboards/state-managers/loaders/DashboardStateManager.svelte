@@ -19,6 +19,7 @@
   } from "@rilldata/web-common/lib/errors";
   import { useRuntimeClient } from "@rilldata/web-common/runtime-client/v2";
   import { onDestroy } from "svelte";
+  import { toStore } from "svelte/store";
   import { clearExploreSessionStore } from "@rilldata/web-common/features/dashboards/state-managers/loaders/explore-web-view-store.ts";
   import { getStateManagers } from "@rilldata/web-common/features/dashboards/state-managers/state-managers.ts";
 
@@ -36,7 +37,15 @@
   const client = useRuntimeClient();
 
   const StateManagers = getStateManagers();
-  const { expressionFilterManager, timeFilterManager } = StateManagers;
+  const {
+    expressionFilterManager,
+    timeFilterManager,
+    dashboardConfigProvider,
+  } = StateManagers;
+  // The filter managers need the specs before the dashboard can init. See DashboardStateSync.
+  const specsError = toStore(
+    () => dashboardConfigProvider.metricsViewsProvider.specsError,
+  );
 
   $: exploreStore = useExploreState(exploreName);
 
@@ -75,7 +84,9 @@
       error: Error | null;
     });
   }
-  $: if (error) onLoad();
+  // A failure to load the specs only matters until the dashboard has loaded.
+  $: loadError = error ?? ($exploreStore ? null : $specsError);
+  $: if (loadError) onLoad();
 
   $: showUrlWarning = isUrlTooLong($page.url);
   $: if (showUrlWarning) {
@@ -127,12 +138,15 @@
 
 {#if isLoading}
   <DashboardLoading {isLoading} />
-{:else if error}
+{:else if loadError}
   <ErrorPage
-    statusCode={extractErrorStatusCode(error)}
+    statusCode={extractErrorStatusCode(loadError)}
     header="Failed to load dashboard"
-    detail={extractErrorMessage(error)}
+    detail={extractErrorMessage(loadError)}
   />
 {:else if $exploreStore}
   <slot />
+{:else}
+  <!-- Waiting for the filter managers to get the specs. -->
+  <DashboardLoading isLoading />
 {/if}

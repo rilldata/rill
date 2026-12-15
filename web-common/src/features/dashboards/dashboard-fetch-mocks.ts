@@ -32,6 +32,8 @@ export class DashboardFetchMocks {
   private requests: { method: string; body: any }[] = [];
   // ListResources responds once this settles. See `holdListResources`.
   private listResourcesHeld: Promise<void> | undefined;
+  // Error message ListResources fails with, when set.
+  private listResourcesError: string | undefined;
 
   public static useDashboardFetchMocks(): DashboardFetchMocks {
     const mock = new DashboardFetchMocks();
@@ -43,6 +45,7 @@ export class DashboardFetchMocks {
     beforeEach(() => {
       mock.clearRequests();
       mock.listResourcesHeld = undefined;
+      mock.listResourcesError = undefined;
     });
 
     afterAll(() => {
@@ -80,6 +83,10 @@ export class DashboardFetchMocks {
     let release!: () => void;
     this.listResourcesHeld = new Promise((resolve) => (release = resolve));
     return release;
+  }
+
+  public mockListResourcesError(message: string) {
+    this.listResourcesError = message;
   }
 
   /** Adds a resource that ListResources and GetResource serve, for kinds without a dedicated mock. */
@@ -350,6 +357,12 @@ export class DashboardFetchMocks {
       responseData = this.responses.get(`resource__${name}`);
     } else if (service === "RuntimeService" && method === "ListResources") {
       await this.listResourcesHeld;
+      if (this.listResourcesError) {
+        return Response.json(
+          { code: "internal", message: this.listResourcesError },
+          { status: 500 },
+        );
+      }
       const resources = [...this.resources.values()].filter(
         (resource) => !parsed.kind || resource.meta?.name?.kind === parsed.kind,
       );
