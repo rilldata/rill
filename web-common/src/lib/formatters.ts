@@ -29,7 +29,8 @@ export function justEnoughPrecision(n: number) {
   if (n === Math.round(n)) return str;
 
   // otherwise, proceed.
-  const [left, right] = str.split(".");
+  const [mantissa, exponent] = str.split("e");
+  const [left, right = ""] = mantissa.split(".");
 
   // count the integer side
   const leftSideDigits = left
@@ -44,7 +45,7 @@ export function justEnoughPrecision(n: number) {
   // format a new string
   return `${left}${remainingFloatingPoints.length ? "." : ""}${
     remainingFloatingPoints || ""
-  }`;
+  }${exponent ? `e${exponent}` : ""}`;
 }
 
 const zeroPad = format("02d");
