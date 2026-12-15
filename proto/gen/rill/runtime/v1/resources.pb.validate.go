@@ -16459,6 +16459,8 @@ func (m *MetricsViewSpec_Dimension) validate(all bool) error {
 
 	// no validation rules for Unnest
 
+	// no validation rules for FilterScope
+
 	// no validation rules for Uri
 
 	// no validation rules for LookupTable
