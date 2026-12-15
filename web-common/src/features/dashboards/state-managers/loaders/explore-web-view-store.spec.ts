@@ -11,8 +11,6 @@ import {
   AD_BIDS_IMPRESSIONS_MEASURE,
   AD_BIDS_METRICS_3_MEASURES_DIMENSIONS,
   AD_BIDS_METRICS_NAME,
-  AD_BIDS_METRICS_VIEW,
-  AD_BIDS_NAME,
   AD_BIDS_TIME_RANGE_SUMMARY,
 } from "@rilldata/web-common/features/dashboards/stores/test-data/data";
 import {
@@ -33,10 +31,8 @@ import {
   applyMutationsToDashboard,
   type TestDashboardMutation,
 } from "@rilldata/web-common/features/dashboards/stores/test-data/store-mutations";
-import {
-  getCleanMetricsExploreForAssertion,
-  useTestFilterManager,
-} from "@rilldata/web-common/features/dashboards/url-state/test/url-state-test-utils";
+import type { StateManagers } from "@rilldata/web-common/features/dashboards/state-managers/state-managers";
+import { getCleanMetricsExploreForAssertion } from "@rilldata/web-common/features/dashboards/url-state/test/url-state-test-utils";
 import { queryClient } from "@rilldata/web-common/lib/svelte-query/globalQueryClient";
 import {
   RUNTIME_CONTEXT_KEY,
@@ -182,11 +178,9 @@ const TestCases: {
   },
 ];
 
-// Filters live in the ExpressionFilterManager rather than in explore state, so the tests need the
-// specs of the metrics view backing AD_BIDS_EXPLORE to build the filter chips.
-const getFilterManager = useTestFilterManager({
-  [AD_BIDS_NAME]: AD_BIDS_METRICS_VIEW,
-});
+// The url follows the dashboard's filter managers rather than explore state,
+// so the mutations go through them, like the filter bar and time controls do.
+let stateManagers: StateManagers;
 
 describe("Explore web view store", () => {
   const mocks = DashboardFetchMocks.useDashboardFetchMocks();
@@ -232,7 +226,8 @@ describe("Explore web view store", () => {
           AD_BIDS_SORT_ASC_BY_IMPRESSIONS,
           AD_BIDS_SORT_BY_PERCENT_VALUE,
         ],
-        getFilterManager(),
+        stateManagers.expressionFilterManager,
+        stateManagers.timeFilterManager,
       );
 
       const initialSearch = `view=${initView.view}${initView.additionalParams ?? ""}`;
@@ -242,7 +237,8 @@ describe("Explore web view store", () => {
       await applyMutationsToDashboard(
         AD_BIDS_EXPLORE_NAME,
         initView.mutations,
-        getFilterManager(),
+        stateManagers.expressionFilterManager,
+        stateManagers.timeFilterManager,
       );
 
       const initState = getCleanMetricsExploreForAssertion();
@@ -254,7 +250,8 @@ describe("Explore web view store", () => {
       await applyMutationsToDashboard(
         AD_BIDS_EXPLORE_NAME,
         view.mutations,
-        getFilterManager(),
+        stateManagers.expressionFilterManager,
+        stateManagers.timeFilterManager,
       );
       const stateInView = getCleanMetricsExploreForAssertion();
 
@@ -309,7 +306,8 @@ describe("Explore web view store", () => {
     await applyMutationsToDashboard(
       AD_BIDS_EXPLORE_NAME,
       [AD_BIDS_SWITCH_TO_STACKED_BAR_IN_TDD],
-      getFilterManager(),
+      stateManagers.expressionFilterManager,
+      stateManagers.timeFilterManager,
     );
     pageMock.assertSearchParams(
       `view=tdd&measure=${AD_BIDS_IMPRESSIONS_MEASURE}&chart_type=stacked_bar`,
@@ -330,7 +328,8 @@ describe("Explore web view store", () => {
     await applyMutationsToDashboard(
       AD_BIDS_EXPLORE_NAME,
       [AD_BIDS_ADD_DOUBLED_ADHOC_MEASURE],
-      getFilterManager(),
+      stateManagers.expressionFilterManager,
+      stateManagers.timeFilterManager,
     );
     // A new measure is shown first.
     const exploreSearch =
@@ -343,7 +342,8 @@ describe("Explore web view store", () => {
     await applyMutationsToDashboard(
       AD_BIDS_EXPLORE_NAME,
       [AD_BIDS_OPEN_PIVOT_WITH_ALL_FIELDS],
-      getFilterManager(),
+      stateManagers.expressionFilterManager,
+      stateManagers.timeFilterManager,
     );
     // The pivot does not show the measure, so its URL does not carry it.
     pageMock.assertSearchParams(
@@ -364,6 +364,7 @@ function renderDashboardStateManager() {
   const renderResults = render(DashboardStateManagerTest, {
     props: {
       exploreName: AD_BIDS_EXPLORE_NAME,
+      onStateManagers: (sm: StateManagers) => (stateManagers = sm),
     },
     // TODO: we need to make sure every single query uses an explicit queryClient instead of the global one
     //       only then we can use a fresh client here.

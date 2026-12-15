@@ -232,6 +232,7 @@ export function createStateManagers({
      */
     actions: createStateManagerActions({
       updateDashboard,
+      timeFilterManager,
     }),
     contextColumnWidths,
     defaultExploreState,

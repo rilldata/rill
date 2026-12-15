@@ -30,6 +30,8 @@ export class DashboardFetchMocks {
   }[] = [];
   // Parsed bodies of the Connect requests received since the current test started.
   private requests: { method: string; body: any }[] = [];
+  // ListResources responds once this settles. See `holdListResources`.
+  private listResourcesHeld: Promise<void> | undefined;
 
   public static useDashboardFetchMocks(): DashboardFetchMocks {
     const mock = new DashboardFetchMocks();
@@ -40,6 +42,7 @@ export class DashboardFetchMocks {
 
     beforeEach(() => {
       mock.clearRequests();
+      mock.listResourcesHeld = undefined;
     });
 
     afterAll(() => {
@@ -67,6 +70,16 @@ export class DashboardFetchMocks {
     this.responses.set(`resource__${name}`, {
       resource,
     } as V1GetResourceResponse);
+  }
+
+  /**
+   * Holds back ListResources responses until the returned function is called,
+   * so that the filter managers get the metrics view specs after the rest of the dashboard has loaded.
+   */
+  public holdListResources() {
+    let release!: () => void;
+    this.listResourcesHeld = new Promise((resolve) => (release = resolve));
+    return release;
   }
 
   /** Adds a resource that ListResources and GetResource serve, for kinds without a dedicated mock. */
@@ -336,6 +349,7 @@ export class DashboardFetchMocks {
       const name = parsed.name?.name;
       responseData = this.responses.get(`resource__${name}`);
     } else if (service === "RuntimeService" && method === "ListResources") {
+      await this.listResourcesHeld;
       const resources = [...this.resources.values()].filter(
         (resource) => !parsed.kind || resource.meta?.name?.kind === parsed.kind,
       );

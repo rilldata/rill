@@ -39,6 +39,7 @@ import {
 import { ExploreUrlWebView } from "@rilldata/web-common/features/dashboards/url-state/mappers";
 import { getCleanMetricsExploreForAssertion } from "@rilldata/web-common/features/dashboards/url-state/test/url-state-test-utils";
 import { queryClient } from "@rilldata/web-common/lib/svelte-query/globalQueryClient";
+import { asyncWait } from "@rilldata/web-common/lib/waitUtils";
 import { mockAnimationsForComponentTesting } from "@rilldata/web-common/lib/test/mock-animations";
 import {
   type DashboardTimeControls,
@@ -568,6 +569,26 @@ describe("DashboardStateManager", () => {
       renderDashboardStateManager(
         bookmarkQueryResult("f=domain IN ('fabrikam.com')"),
       );
+      await waitFor(() => expect(screen.getByText("Dashboard loaded!")));
+
+      expect(getCleanMetricsExploreForAssertion().whereFilter).toEqual(
+        OtherFilter,
+      );
+      pageMock.assertSearchParams("f=domain IN ('fabrikam.com')");
+    });
+
+    it("Should wait for the metrics view specs before applying the url", async () => {
+      const releaseListResources = mocks.holdListResources();
+      pageMock.gotoSearch("f=domain IN ('fabrikam.com')");
+      renderDashboardStateManager();
+      // The params from the url, the yaml and the rill defaults are ready before the specs the filter managers need.
+      await waitFor(() =>
+        expect(mocks.getRequests("GetExplore")).not.toHaveLength(0),
+      );
+      await asyncWait(10);
+      expect(screen.queryByText("Dashboard loaded!")).toBeNull();
+
+      releaseListResources();
       await waitFor(() => expect(screen.getByText("Dashboard loaded!")));
 
       expect(getCleanMetricsExploreForAssertion().whereFilter).toEqual(

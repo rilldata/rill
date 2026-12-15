@@ -41,6 +41,15 @@ import {
   type V1MetricsViewSpec,
 } from "@rilldata/web-common/runtime-client";
 
+// The time params `toTimeRangesUrl` writes before the comparison dimension.
+const LeadingTimeParams = [
+  ExploreStateURLParams.TimeRange,
+  ExploreStateURLParams.TimeDimension,
+  ExploreStateURLParams.TimeZone,
+  ExploreStateURLParams.ComparisonTimeRange,
+  ExploreStateURLParams.TimeGrain,
+];
+
 /**
  * getCleanedUrlParamsForGoto returns url params with defaults removed.
  * If the params size is greater than a threshold it is compressed as well.
@@ -112,7 +121,11 @@ export function convertPartialExploreStateToUrlParams(
   );
 
   if (filterAndTimeParams) {
-    copyParamsToTarget(filterAndTimeParams, searchParams);
+    // In the order `toTimeRangesUrl` writes them, so that a url written from the state keeps its order.
+    LeadingTimeParams.forEach((key) => {
+      const value = filterAndTimeParams.get(key);
+      if (value !== null) searchParams.set(key, value);
+    });
     // Written along with the time params below, so dashboards without timeseries leave it out here as well.
     if (metricsViewSpec.timeDimension) {
       maybeSetParam(
@@ -121,6 +134,7 @@ export function convertPartialExploreStateToUrlParams(
         "selectedComparisonDimension",
       );
     }
+    copyParamsToTarget(filterAndTimeParams, searchParams);
   } else if (timeControlsState?.selectedTimeRange) {
     copyParamsToTarget(
       toTimeRangesUrl(partialExploreState, timeControlsState),

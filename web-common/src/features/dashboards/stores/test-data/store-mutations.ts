@@ -1,5 +1,6 @@
 import type { EphemeralMeasureDef } from "@rilldata/web-common/features/dashboards/ephemeral-measures/types";
 import type { ExpressionFilterManager } from "@rilldata/web-common/features/dashboards/filters/ExpressionFilterManager.svelte.ts";
+import type { TimeFilterManager } from "@rilldata/web-common/features/dashboards/time-controls/TimeFilterManager.svelte.ts";
 import {
   MeasureFilterOperation,
   MeasureFilterType,
@@ -61,9 +62,12 @@ import {
  *
  * `filterManager` is only set when the test passes one to {@link applyMutationsToDashboard},
  * so only reach for it from a filter mutation.
+ * `timeFilterManager` is only set by tests that render the dashboard, whose url follows the manager rather than the store.
+ * The time mutations those tests use go through it when it is set.
  */
 export type TestDashboardMutables = DashboardMutables & {
   filterManager: ExpressionFilterManager;
+  timeFilterManager: TimeFilterManager | undefined;
 };
 export type TestDashboardMutation = (mut: TestDashboardMutables) => void;
 export const AD_BIDS_APPLY_PUB_DIMENSION_FILTER: TestDashboardMutation = ({
@@ -174,7 +178,13 @@ export const AD_BIDS_APPLY_BP_MEASURE_FILTER: TestDashboardMutation = ({
   );
 };
 
-export const AD_BIDS_SET_P7D_TIME_RANGE_FILTER: TestDashboardMutation = () =>
+export const AD_BIDS_SET_P7D_TIME_RANGE_FILTER: TestDashboardMutation = ({
+  timeFilterManager,
+}) => {
+  if (timeFilterManager) {
+    timeFilterManager.onSelectRange(TimeRangePreset.LAST_7_DAYS);
+    return;
+  }
   metricsExplorerStore.selectTimeRange(
     AD_BIDS_EXPLORE_NAME,
     { name: TimeRangePreset.LAST_7_DAYS } as TimeRange,
@@ -182,6 +192,7 @@ export const AD_BIDS_SET_P7D_TIME_RANGE_FILTER: TestDashboardMutation = () =>
     undefined,
     AD_BIDS_METRICS_INIT,
   );
+};
 export const AD_BIDS_SET_P4W_TIME_RANGE_FILTER: TestDashboardMutation = () =>
   metricsExplorerStore.selectTimeRange(
     AD_BIDS_EXPLORE_NAME,
@@ -203,7 +214,11 @@ export const AD_BIDS_SET_KATHMANDU_TIMEZONE: TestDashboardMutation = () =>
 export const AD_BIDS_SET_LA_TIMEZONE: TestDashboardMutation = () =>
   metricsExplorerStore.setTimeZone(AD_BIDS_EXPLORE_NAME, "America/Los_Angeles");
 export const AD_BIDS_SET_PREVIOUS_PERIOD_COMPARE_TIME_RANGE_FILTER: TestDashboardMutation =
-  () => {
+  ({ timeFilterManager }) => {
+    if (timeFilterManager) {
+      timeFilterManager.onSelectComparisonRange("rill-PP");
+      return;
+    }
     metricsExplorerStore.displayTimeComparison(AD_BIDS_EXPLORE_NAME, true);
     metricsExplorerStore.setSelectedComparisonRange(
       AD_BIDS_EXPLORE_NAME,
@@ -622,12 +637,14 @@ export async function applyMutationsToDashboard(
   name: string,
   mutations: TestDashboardMutation[],
   filterManager?: ExpressionFilterManager,
+  timeFilterManager?: TimeFilterManager,
 ) {
   for (const mutation of mutations) {
     updateMetricsExplorerByName(name, (dashboard) => {
       const dashboardMutables = {
         dashboard,
         filterManager,
+        timeFilterManager,
       } as TestDashboardMutables;
       mutation(dashboardMutables);
     });
