@@ -87,10 +87,11 @@ export function getTableNameFromFromClause(
   // function call such as EXTRACT(YEAR FROM ...) is skipped while the FROM in
   // a parenthesized SELECT such as (SELECT * FROM t) is matched.
   const selectScopes = [false];
-  // First FROM table name (or undefined when no identifier follows) per
-  // parenthesis depth. Resolved after the scan so the shallowest depth
-  // wins; see the outermost-depth selection below.
-  const tableNameByDepth = new Map<number, string | undefined>();
+  // Shallowest parenthesis depth and its first FROM table name (or undefined
+  // when no identifier follows). Updated only when a strictly smaller depth is
+  // seen so the first FROM at each depth is preserved and depth 0 stops early.
+  let shallowestDepth = Infinity;
+  let tableName: string | undefined;
   let prevKeyword = "";
   let i = 0;
   const len = sql.length;
@@ -155,8 +156,10 @@ export function getTableNameFromFromClause(
         prevKeyword !== "DISTINCT"
       ) {
         const depth = selectScopes.length - 1;
-        if (!tableNameByDepth.has(depth)) {
-          tableNameByDepth.set(depth, readNextIdentifier(sql, i));
+        if (depth < shallowestDepth) {
+          shallowestDepth = depth;
+          tableName = readNextIdentifier(sql, i);
+          if (depth === 0) break;
         }
       }
 
@@ -168,13 +171,6 @@ export function getTableNameFromFromClause(
     i++;
   }
 
-  if (tableNameByDepth.size === 0) return undefined;
-
-  // Prefer the outermost SELECT's FROM: a scalar subquery in the select
-  // list is scanned before the outer FROM, so its table is only used when
-  // no shallower FROM exists (e.g. the whole statement is parenthesized).
-  const outermostDepth = Math.min(...tableNameByDepth.keys());
-  const tableName = tableNameByDepth.get(outermostDepth);
   if (!tableName) return undefined;
 
   const upperTarget = tableName.toUpperCase();
