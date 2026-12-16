@@ -178,36 +178,33 @@ export const AD_BIDS_APPLY_BP_MEASURE_FILTER: TestDashboardMutation = ({
   );
 };
 
-export const AD_BIDS_SET_P7D_TIME_RANGE_FILTER: TestDashboardMutation = ({
-  timeFilterManager,
-}) => {
-  if (timeFilterManager) {
-    timeFilterManager.onSelectRange(TimeRangePreset.LAST_7_DAYS);
-    return;
-  }
-  metricsExplorerStore.selectTimeRange(
-    AD_BIDS_EXPLORE_NAME,
-    { name: TimeRangePreset.LAST_7_DAYS } as TimeRange,
-    V1TimeGrain.TIME_GRAIN_DAY,
-    undefined,
-    AD_BIDS_METRICS_INIT,
-  );
-};
-export const AD_BIDS_SET_P4W_TIME_RANGE_FILTER: TestDashboardMutation = ({
-  timeFilterManager,
-}) => {
-  if (timeFilterManager) {
-    timeFilterManager.onSelectRange(TimeRangePreset.LAST_4_WEEKS);
-    return;
-  }
-  metricsExplorerStore.selectTimeRange(
-    AD_BIDS_EXPLORE_NAME,
-    { name: TimeRangePreset.LAST_4_WEEKS } as TimeRange,
-    V1TimeGrain.TIME_GRAIN_WEEK,
-    undefined,
-    AD_BIDS_METRICS_INIT,
-  );
-};
+// `grain` is only used without a time filter manager, which derives it from the range.
+function selectPreset(
+  preset: TimeRangePreset,
+  grain: V1TimeGrain,
+): TestDashboardMutation {
+  return ({ timeFilterManager }) => {
+    if (timeFilterManager) {
+      timeFilterManager.onSelectRange(preset);
+      return;
+    }
+    metricsExplorerStore.selectTimeRange(
+      AD_BIDS_EXPLORE_NAME,
+      { name: preset } as TimeRange,
+      grain,
+      undefined,
+      AD_BIDS_METRICS_INIT,
+    );
+  };
+}
+export const AD_BIDS_SET_P7D_TIME_RANGE_FILTER = selectPreset(
+  TimeRangePreset.LAST_7_DAYS,
+  V1TimeGrain.TIME_GRAIN_DAY,
+);
+export const AD_BIDS_SET_P4W_TIME_RANGE_FILTER = selectPreset(
+  TimeRangePreset.LAST_4_WEEKS,
+  V1TimeGrain.TIME_GRAIN_WEEK,
+);
 export const AD_BIDS_SET_ALL_TIME_RANGE_FILTER: TestDashboardMutation = () =>
   metricsExplorerStore.selectTimeRange(
     AD_BIDS_EXPLORE_NAME,

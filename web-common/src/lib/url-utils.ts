@@ -41,3 +41,18 @@ export function copySubsetParams(src: URLSearchParams, keys: Set<string>) {
   }
   return newParams;
 }
+
+/**
+ * Copies `params` with the ones in `keys` replaced by `replacements`.
+ * A key missing from `replacements` is removed.
+ */
+export function replaceParams(
+  params: URLSearchParams,
+  keys: Iterable<string>,
+  replacements: URLSearchParams,
+) {
+  const newParams = new URLSearchParams(params);
+  for (const key of keys) newParams.delete(key);
+  copyParamsToTarget(replacements, newParams);
+  return newParams;
+}

@@ -1,7 +1,7 @@
 import type { TimeFilterManager } from "@rilldata/web-common/features/dashboards/time-controls/TimeFilterManager.svelte.ts";
+import { turnOffTimeComparison } from "@rilldata/web-common/features/dashboards/stores/dashboard-stores";
 import type { DashboardMutables } from "./types";
 
-// The time comparison is written to the url from the time filter manager, so it is turned off through it.
 export const createComparisonActions = (
   timeFilterManager: TimeFilterManager,
 ) => ({
@@ -13,7 +13,7 @@ export const createComparisonActions = (
     dimensionName: string,
   ) => {
     // Temporary until we make these not mutually exclusive
-    timeFilterManager.setShowComparison(false);
+    turnOffTimeComparison(dashboard, timeFilterManager);
     const isCurrentDimension =
       dashboard.selectedComparisonDimension === dimensionName;
 

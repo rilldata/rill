@@ -47,14 +47,13 @@
     return dimensionObj?.displayName || dimension;
   }
 
-  function enableComparison(type: string, name = "") {
-    if (type === "time") {
-      timeFilterManager.setShowComparison(true);
-    } else {
-      // Temporary until these are not mutually exclusive
-      timeFilterManager.setShowComparison(false);
-      metricsExplorerStore.setComparisonDimension(exploreName, name);
-    }
+  function compareByDimension(name = "") {
+    // The time comparison is turned off until these are not mutually exclusive
+    metricsExplorerStore.setComparisonDimension(
+      exploreName,
+      name,
+      timeFilterManager,
+    );
   }
 
   function disableAllComparisons() {
@@ -101,7 +100,7 @@
       {#each menuOptions as option (option.name)}
         <DropdownMenu.Item
           onclick={() => {
-            enableComparison("dimension", option.name);
+            compareByDimension(option.name);
           }}
         >
           <span class:font-bold={selectedComparisonDimension === option.name}>

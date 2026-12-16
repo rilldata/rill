@@ -21,6 +21,7 @@ import { getContext, setContext, untrack } from "svelte";
 import { derived, get, type Readable, toStore } from "svelte/store";
 import type { ExpressionFilterManager } from "@rilldata/web-common/features/dashboards/filters/ExpressionFilterManager.svelte.ts";
 
+import { replaceParams } from "@rilldata/web-common/lib/url-utils";
 import { UrlParamsChangeTracker } from "@rilldata/web-common/lib/store-utils/url-params-store-sync.svelte.ts";
 import type { TimeFilterManager } from "@rilldata/web-common/features/dashboards/time-controls/TimeFilterManager.svelte.ts";
 
@@ -28,7 +29,7 @@ export const DASHBOARD_STATE_SYNC_KEY = Symbol("state-sync");
 
 /**
  * Keeps explore state and url in sync.
- * If there is no explore state present initialised the explore state using DashboardStateDataLoader.initExploreUrlParams.
+ * If there is no explore state present initialised the explore state using DashboardStateDataLoader.getInitExploreUrlParams.
  *
  * prevUrl is used to make sure there is no redirect loop.
  */
@@ -46,11 +47,6 @@ export class DashboardStateSync {
   // There can be cases when updating either the url or the state can impact the code handling the other part.
   // So we need a lock to make sure an update doesn't trigger the counterpart code.
   private updating = false;
-  // Set while gotoNewState holds the lock.
-  private navigatingToNewState = false;
-  // Set when the store changes while gotoNewState navigates,
-  // e.g. a manager syncing its change into the store a microtask after an action updated the store.
-  private storeChangedWhileNavigating = false;
   // The last url change made while the managers were not ready. See handleURLChange.
   private pendingUrlChange:
     | { urlSearchParams: URLSearchParams; type: AfterNavigate["type"] }
@@ -80,35 +76,20 @@ export class DashboardStateSync {
 
     this.unsubInit = derived(
       [
-        dataLoader.initExploreUrlParams,
-        dataLoader.rillDefaultExploreState,
+        dataLoader.initReady,
         // The managers queue params until the specs and time range summaries load,
         // so the init params are only given to them once they can apply them.
         toStore(() => timeFilterManager.ready && expressionFilterManager.ready),
       ],
       (states) => states,
-    ).subscribe(
-      ([initExploreUrlParams, rillDefaultExploreState, managersReady]) => {
-        // Re-triggered by a refetch of a dependant query after init. See handleExploreInit.
-        if (this.updating || this.initialized) return;
-        // initExploreUrlParams is not ready yet. Either data is still loading or dashboard is not reconciled yet.
-        const urlParams = initExploreUrlParams.data;
-        const defaultExploreState = rillDefaultExploreState.data;
-        if (
-          initExploreUrlParams.isLoading ||
-          !urlParams ||
-          !defaultExploreState ||
-          !managersReady
-        )
-          return;
+    ).subscribe(([initReady, managersReady]) => {
+      // Either data is still loading or dashboard is not reconciled yet.
+      if (initReady.isLoading || !initReady.data || !managersReady) return;
 
-        // `toStore` notifies from inside an effect,
-        // so the manager state read here must not become a dependency of it.
-        untrack(
-          () => void this.handleExploreInit(urlParams, defaultExploreState),
-        );
-      },
-    );
+      // `toStore` notifies from inside an effect,
+      // so the manager state read here must not become a dependency of it.
+      untrack(() => void this.handleExploreInit());
+    });
 
     this.unsubExploreState = this.exploreStore.subscribe((exploreState) => {
       if (!exploreState || !this.initialized) return;
@@ -166,13 +147,13 @@ export class DashboardStateSync {
     this.expressionFilterParamsTracker.setUrlParams(urlParams);
     this.timeFilterParamsTracker.setUrlParams(urlParams);
 
-    const parserParams = new URLSearchParams(urlParams);
-    [
-      ...this.expressionFilterManager.paramKeys,
-      ...this.timeFilterManager.paramKeys,
-    ].forEach((key) => parserParams.delete(key));
-    this.getFilterAndTimeParams().forEach((value, key) =>
-      parserParams.set(key, value),
+    const parserParams = replaceParams(
+      urlParams,
+      [
+        ...this.expressionFilterManager.paramKeys,
+        ...this.timeFilterManager.paramKeys,
+      ],
+      this.getFilterAndTimeParams(),
     );
 
     const { data: validSpecData } = get(this.dataLoader.validSpecQuery);
@@ -232,10 +213,7 @@ export class DashboardStateSync {
    * Initializes the dashboard store.
    * If the url needs to change to match the init then we replace the current url with the new url.
    */
-  private async handleExploreInit(
-    initExploreUrlParams: URLSearchParams,
-    rillDefaultExploreState: ExploreState,
-  ) {
+  private async handleExploreInit() {
     // If this is re-triggered any of the dependant query was refetched, then we need to make sure this is not run again.
     if (this.updating || this.initialized) return;
 
@@ -246,8 +224,20 @@ export class DashboardStateSync {
       this.dataLoader.rillDefaultExploreUrlParams,
     );
 
-    // Ensure dashboard data is loaded before we proceed.
-    if (!rillDefaultExploreURLParams) return;
+    const { data: rillDefaultExploreState } = get(
+      this.dataLoader.rillDefaultExploreState,
+    );
+    // Read here rather than when the data loaded: the url can change while the managers load,
+    // and `handleURLChange` leaves those changes to init.
+    const initExploreUrlParams = this.dataLoader.getInitExploreUrlParams();
+
+    // Type-safety, `initReady` covers these.
+    if (
+      !rillDefaultExploreURLParams ||
+      !rillDefaultExploreState ||
+      !initExploreUrlParams
+    )
+      return;
     this.updating = true;
 
     const pageState = get(page);
@@ -446,12 +436,10 @@ export class DashboardStateSync {
     // Updating state either in handleExploreInit or handleURLChange will synchronously update the state triggering this function.
     // Since those methods handle redirect themselves we need to skip this logic.
     // Those methods need to replace the current URL while this does a direct navigation.
-    if (this.updating) {
-      if (this.navigatingToNewState) this.storeChangedWhileNavigating = true;
-      return;
-    }
+    // A change made while this navigates is skipped as well,
+    // so an action that also changes a filter manager must update the store in one go.
+    if (this.updating) return;
     this.updating = true;
-    this.navigatingToNewState = true;
 
     const { data: validSpecData } = get(this.dataLoader.validSpecQuery);
     const exploreSpec = validSpecData?.explore ?? {};
@@ -501,11 +489,5 @@ export class DashboardStateSync {
     }
 
     this.updating = false;
-    this.navigatingToNewState = false;
-    if (this.storeChangedWhileNavigating) {
-      this.storeChangedWhileNavigating = false;
-      const latestExploreState = get(this.exploreStore);
-      if (latestExploreState) void this.gotoNewState(latestExploreState);
-    }
   }
 }

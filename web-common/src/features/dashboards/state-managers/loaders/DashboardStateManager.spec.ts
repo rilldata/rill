@@ -60,7 +60,7 @@ import {
   RUNTIME_CONTEXT_KEY,
   RuntimeClient,
 } from "@rilldata/web-common/runtime-client/v2";
-import { render, screen, waitFor } from "@testing-library/svelte";
+import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { get, readable } from "svelte/store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -70,7 +70,11 @@ vi.stubEnv("TZ", "UTC");
 
 vi.mock("$app/navigation", () => {
   return {
-    goto: (url, opts) => hoistedPage.goto(url, opts),
+    // Resolves later, like SvelteKit's, so that changes made while navigating are covered.
+    goto: (url, opts) => {
+      hoistedPage.goto(url, opts);
+      return new Promise<void>((resolve) => setTimeout(resolve));
+    },
     afterNavigate: (cb) => hoistedPage.afterNavigate(cb),
     onNavigate: () => {},
   };
@@ -479,6 +483,12 @@ describe("DashboardStateManager", () => {
         await waitFor(() =>
           pageMock.assertSearchParams("tr=P7D&compare_dim=publisher"),
         );
+        // Wait for any further navigation: one action adds one history entry.
+        await asyncWait(10);
+        pageMock.assertSearchHistory([
+          "tr=P7D&compare_tr=rill-PP&sort_type=delta_abs",
+          "tr=P7D&compare_dim=publisher",
+        ]);
       });
     });
   });
@@ -645,6 +655,69 @@ describe("DashboardStateManager", () => {
         OtherFilter,
       );
       pageMock.assertSearchParams("f=domain IN ('fabrikam.com')");
+    });
+
+    it("Should apply the latest url when it changes before the metrics view specs load", async () => {
+      const releaseListResources = mocks.holdListResources();
+      pageMock.gotoSearch("f=domain IN ('fabrikam.com')");
+      renderDashboardStateManager();
+      await waitFor(() =>
+        expect(mocks.getRequests("GetExplore")).not.toHaveLength(0),
+      );
+      await asyncWait(10);
+      pageMock.popState("f=domain IN ('second.com')");
+
+      releaseListResources();
+      await waitFor(() =>
+        expect(screen.getByText("Dashboard loaded!")).toBeInTheDocument(),
+      );
+      pageMock.assertSearchParams("f=domain IN ('second.com')");
+      expect(getCleanMetricsExploreForAssertion().whereFilter).toEqual(
+        createAndExpression([
+          createInExpression(AD_BIDS_DOMAIN_DIMENSION, ["second.com"]),
+        ]),
+      );
+    });
+
+    it("Should show the error instead of the previous visit's state when the specs fail to load", async () => {
+      const { renderResults } = renderDashboardStateManager();
+      await waitFor(() =>
+        expect(screen.getByText("Dashboard loaded!")).toBeInTheDocument(),
+      );
+      renderResults.unmount();
+      queryClient.clear();
+
+      mocks.mockListResourcesError("Failed to list resources");
+      renderDashboardStateManager();
+      await waitFor(() =>
+        expect(
+          screen.getByText("Failed to load dashboard"),
+        ).toBeInTheDocument(),
+      );
+      expect(screen.queryByText("Dashboard loaded!")).toBeNull();
+    });
+
+    it("Should show an error while the metrics view is missing from the resources", async () => {
+      mocks.unmockResource(AD_BIDS_METRICS_NAME);
+      renderDashboardStateManager();
+      await waitFor(() =>
+        expect(
+          screen.getByText("Failed to load dashboard"),
+        ).toBeInTheDocument(),
+      );
+      await fireEvent.click(screen.getByText(/show details/i));
+      expect(
+        screen.getByText(
+          `Metrics view "${AD_BIDS_METRICS_NAME}" is not valid.`,
+        ),
+      ).toBeInTheDocument();
+
+      // A later response with the metrics view loads the dashboard.
+      mocks.mockMetricsView(AD_BIDS_METRICS_NAME, AD_BIDS_METRICS_INIT);
+      await queryClient.invalidateQueries();
+      await waitFor(() =>
+        expect(screen.getByText("Dashboard loaded!")).toBeInTheDocument(),
+      );
     });
 
     it("Should show the error when the metrics view specs fail to load", async () => {

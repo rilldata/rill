@@ -94,8 +94,11 @@ export class MetricsViewsProvider {
    * Stays true until the set of metrics views changes.
    */
   public ready = $state(false);
-  /** Set while the specs fail to load. Neither `specsReady` nor `ready` is set then. */
-  public specsError = $state<Error | null>(null);
+  /**
+   * Set while `specsReady` is not and the specs failed to load, or loaded without a valid spec for a metrics view.
+   * Cleared once a later response has them.
+   */
+  public specsError: Error | null;
   public metricsViewNames = $state<string[]>([]);
 
   // Stores for legacy svelte4 usages
@@ -111,6 +114,8 @@ export class MetricsViewsProvider {
   ) as typeof this.events.on;
 
   private resources: V1Resource[] = [];
+  private resourcesError = $state.raw<Error | null>(null);
+  private resourcesSettled = $state(false);
   private readonly timeRangeUnsubs = new Map<string, () => void>();
 
   public constructor(
@@ -128,10 +133,22 @@ export class MetricsViewsProvider {
     const allResourcesUnsub = allResourcesQuery.subscribe(
       (allResourcesResp) => {
         this.resources = allResourcesResp.data?.resources ?? [];
-        this.specsError = allResourcesResp.error ?? null;
+        this.resourcesError = allResourcesResp.error ?? null;
+        this.resourcesSettled =
+          allResourcesResp.isSuccess && !allResourcesResp.isFetching;
         this.processResources();
       },
     );
+
+    this.specsError = $derived.by(() => {
+      if (this.specsReady) return null;
+      if (this.resourcesError) return this.resourcesError;
+      if (!this.resourcesSettled) return null;
+      const missing = this.metricsViewNames.find((name) => !this.specs[name]);
+      return missing
+        ? new Error(`Metrics view "${missing}" is not valid.`)
+        : null;
+    });
 
     this.timeRangeSummary = $derived.by(() => {
       let min: string | undefined;

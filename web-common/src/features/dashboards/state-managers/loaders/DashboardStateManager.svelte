@@ -58,8 +58,14 @@
     disableInitSessionDashboardState,
   );
 
+  // The explore store outlives this component and can hold the state of a previous visit,
+  // so the dashboard is only shown once the state for this visit is applied.
+  let initializedExploreName: string | undefined;
+  $: initialized = initializedExploreName === exploreName;
+
   let stateSync: DashboardStateSync | undefined;
   $: if (dataLoader) {
+    const name = exploreName;
     stateSync?.teardown();
     stateSync = new DashboardStateSync(
       exploreName,
@@ -67,25 +73,23 @@
       dataLoader,
       expressionFilterManager,
       timeFilterManager,
-      handleInitialized,
+      () => handleInitialized(name),
     );
   }
 
-  let initExploreUrlParams:
-    | CompoundQueryResult<URLSearchParams | undefined>
-    | undefined;
-  $: if (dataLoader) ({ initExploreUrlParams } = dataLoader);
+  let initReady: CompoundQueryResult<boolean> | undefined;
+  $: if (dataLoader) ({ initReady } = dataLoader);
 
   let error: Error | null;
   let isLoading: boolean;
-  $: if (initExploreUrlParams) {
-    ({ isLoading, error } = $initExploreUrlParams as {
+  $: if (initReady) {
+    ({ isLoading, error } = $initReady as {
       isLoading: boolean;
       error: Error | null;
     });
   }
   // A failure to load the specs only matters until the dashboard has loaded.
-  $: loadError = error ?? ($exploreStore ? null : $specsError);
+  $: loadError = error ?? (initialized ? null : $specsError);
   $: if (loadError) onLoad();
 
   $: showUrlWarning = isUrlTooLong($page.url);
@@ -131,7 +135,8 @@
   });
 
   // Wraps onLoad so the reactive statement creating the sync does not depend on it.
-  function handleInitialized() {
+  function handleInitialized(name: string) {
+    initializedExploreName = name;
     onLoad();
   }
 </script>
@@ -144,7 +149,7 @@
     header="Failed to load dashboard"
     detail={extractErrorMessage(loadError)}
   />
-{:else if $exploreStore}
+{:else if initialized && $exploreStore}
   <slot />
 {:else}
   <!-- Waiting for the filter managers to get the specs. -->
