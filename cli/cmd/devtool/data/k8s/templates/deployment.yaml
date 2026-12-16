@@ -1,5 +1,8 @@
 apiVersion: apps/v1
 kind: Deployment
+metadata:
+  labels:
+    rill-devtool/image-tag: "{{ sanitizeLabel .ImageTag }}"
 spec:
   replicas: 1
   strategy:

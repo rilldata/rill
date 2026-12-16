@@ -467,8 +467,8 @@ func (s cloud) prepareCluster(ctx context.Context, verbose, buildImage bool) err
 	logInfo.Printf("Building runtime image %q (slow on first run)\n", k8sImage+":latest")
 	cmds := [][]string{
 		{"docker", "--context", k8sDockerContext, "build", "--builder", k8sDockerContext, "-f", filepath.Join(k8sDataDir, "Dockerfile"), "-t", k8sImage + ":latest", "."},
-		// Existing runtimes use the image's tag, so restart them to pick up the new build.
-		{"kubectl", "--kubeconfig", k8sKubeconfigPath(), "-n", k8sNamespace, "rollout", "restart", "deployment", "-l", "app.kubernetes.io/managed-by=rill-cloud-admin"},
+		// Restart existing runtimes to pick up the new build, except those pinned to another version's tag.
+		{"kubectl", "--kubeconfig", k8sKubeconfigPath(), "-n", k8sNamespace, "rollout", "restart", "deployment", "-l", "app.kubernetes.io/managed-by=rill-cloud-admin,rill-devtool/image-tag=latest"},
 	}
 	for _, args := range cmds {
 		cmd := newCmd(ctx, args[0], args[1:]...)

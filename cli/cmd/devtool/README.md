@@ -103,13 +103,17 @@ On each start, it:
 
 1. Installs Traefik and the `rill-devtool` namespace from `data/k8s/cluster.yaml`
 2. Builds the runtime image from your checkout (`data/k8s/Dockerfile`), which takes a few minutes on the first run
-3. Restarts existing runtimes so they pick up the new image
+3. Restarts existing runtimes on `latest` so they pick up the new image
 4. Starts admin with a `k8s` provisioner (using the templates in `data/k8s/templates`) as the default
 
 Pass `--except runtime` to skip steps 2 and 3 when you didn't change runtime code.
 `--reset` also deletes the `rill-devtool` namespace.
 
 Runtimes use the image tagged with their Rill version, which is `latest` by default.
-To test switching versions, build that version's checkout with this Dockerfile (`docker build -f cli/cmd/devtool/data/k8s/Dockerfile -t rill-devtool-runtime:<version> <path to checkout>`) and set the project's version to it.
+To test switching versions, build that version's checkout with this Dockerfile, then pin the project to it in the dev admin (`<version>` is a release tag or full commit SHA):
+```bash
+docker --context desktop-linux build --builder desktop-linux -f cli/cmd/devtool/data/k8s/Dockerfile -t rill-devtool-runtime:<version> <path to checkout>
+rill sudo project edit <org> <project> --prod-version <version>
+```
 
 Runtimes reach admin and its JWKS on `localhost:8080` through a sidecar that forwards to `host.docker.internal`.
