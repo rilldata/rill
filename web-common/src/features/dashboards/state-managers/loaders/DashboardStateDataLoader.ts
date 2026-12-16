@@ -89,20 +89,16 @@ export class DashboardStateDataLoader {
 
     this.initReady = getCompoundQuery(
       [
-        this.validSpecQuery,
         this.rillDefaultExploreState,
         this.rillDefaultExploreUrlParams,
         this.exploreUrlParamsFromYAMLConfig,
         ...(bookmarkUrlParams ? [bookmarkUrlParams] : []),
       ],
       ([
-        validSpecResp,
         rillDefaultExploreState,
         rillDefaultExploreUrlParams,
         exploreUrlParamsFromYAMLConfig,
       ]) =>
-        !!validSpecResp?.metricsView &&
-        !!validSpecResp?.explore &&
         !!rillDefaultExploreState &&
         !!rillDefaultExploreUrlParams &&
         !!exploreUrlParamsFromYAMLConfig,
@@ -117,11 +113,16 @@ export class DashboardStateDataLoader {
    * 2. Params directly from the url, filled with rill defaults.
    * 3. Otherwise the home bookmark with the most recent params over it.
    * The yaml config and rill opinionated defaults fill in the rest.
+   *
+   * `navigationType` is for the last navigation made while the dashboard was loading, if any.
    */
-  public getInitExploreUrlParams() {
+  public getInitExploreUrlParams(
+    navigationType: AfterNavigate["type"] | undefined,
+  ) {
     return this.getMergedExploreUrlParams({
       urlSearchParams: get(page).url.searchParams,
-      backButtonUsed: false,
+      // Going back to an empty url shows the rill defaults, like in getExploreUrlParamsFromURL.
+      backButtonUsed: navigationType === "popstate",
       skipSessionStorage: this.disableInitSessionDashboardState,
     });
   }

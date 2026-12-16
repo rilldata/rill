@@ -40,7 +40,13 @@ export class DashboardStateSync {
   private readonly unsubExploreState: (() => void) | undefined;
   private readonly unsubManagersReady: () => void;
 
-  private initialized = false;
+  /**
+   * Whether the store holds the initial state and the url matches it.
+   * Url changes made before that are left to init, see handleURLChange.
+   */
+  public initialized = $state(false);
+  // Type of the last navigation made before init, undefined if there was none.
+  private preInitNavigationType: AfterNavigate["type"] | undefined;
   // Ad-hoc measure definitions as of the last persisted state.
   // Used to detect deletions to mirror into the per-metrics-view library.
   private lastEphemeralMeasures: EphemeralMeasureDef[] | undefined;
@@ -65,9 +71,6 @@ export class DashboardStateSync {
     private readonly dataLoader: DashboardStateDataLoader,
     private readonly expressionFilterManager: ExpressionFilterManager,
     private readonly timeFilterManager: TimeFilterManager,
-    // Called once the store holds the initial state and the url matches it.
-    // Url changes made before that are not applied, see handleURLChange.
-    private readonly onInitialized: () => void,
   ) {
     this.exploreStore = useExploreState(exploreName);
 
@@ -229,7 +232,9 @@ export class DashboardStateSync {
     );
     // Read here rather than when the data loaded: the url can change while the managers load,
     // and `handleURLChange` leaves those changes to init.
-    const initExploreUrlParams = this.dataLoader.getInitExploreUrlParams();
+    const initExploreUrlParams = this.dataLoader.getInitExploreUrlParams(
+      this.preInitNavigationType,
+    );
 
     // Type-safety, `initReady` covers these.
     if (
@@ -298,7 +303,6 @@ export class DashboardStateSync {
     if (redirectUrl.search === pageState.url.search) {
       this.initialized = true;
       this.updating = false;
-      this.onInitialized();
       return;
     }
 
@@ -315,7 +319,6 @@ export class DashboardStateSync {
     }
     this.initialized = true;
     this.updating = false;
-    this.onInitialized();
   }
 
   /**
@@ -328,7 +331,12 @@ export class DashboardStateSync {
   ) {
     // Since we call this in afterNavigation, there could be a scenario where navigation completes but data for init isnt loaded yet.
     // Init already incorporates the url into the state so we can skip this processing.
-    if (this.updating || !this.initialized) return;
+    // It only needs the type, to treat the back button the same way as here.
+    if (!this.initialized) {
+      this.preInitNavigationType = type;
+      return;
+    }
+    if (this.updating) return;
     // The managers queue params while the specs reload, e.g. after the explore's metrics view changes,
     // and would write back their previous params meanwhile. So the change is applied once they are ready.
     if (!this.timeFilterManager.ready || !this.expressionFilterManager.ready) {
@@ -436,8 +444,8 @@ export class DashboardStateSync {
     // Updating state either in handleExploreInit or handleURLChange will synchronously update the state triggering this function.
     // Since those methods handle redirect themselves we need to skip this logic.
     // Those methods need to replace the current URL while this does a direct navigation.
-    // A change made while this navigates is skipped as well,
-    // so an action that also changes a filter manager must update the store in one go.
+    // A change made while this navigates is skipped as well, and picked up once the navigation settles.
+    // It gets its own history entry, so an action that also changes a filter manager must update the store in one go.
     if (this.updating) return;
     this.updating = true;
 
@@ -479,7 +487,8 @@ export class DashboardStateSync {
 
     // If the state didnt result in a new url then skip goto.
     // This avoids adding redundant urls to the history.
-    if (newUrl.search !== pageState.url.search) {
+    const navigated = newUrl.search !== pageState.url.search;
+    if (navigated) {
       try {
         // dashboard changed so we should update the url
         await goto(newUrl);
@@ -489,5 +498,12 @@ export class DashboardStateSync {
     }
 
     this.updating = false;
+
+    // Pick up changes made during the navigation; without any, the url already matches and this stops.
+    // Skipped when the navigation failed or was superseded by another one, since it would be retried forever or cancel the other.
+    const latestExploreState = get(this.exploreStore);
+    if (navigated && latestExploreState && get(page).url.href === newUrl.href) {
+      await this.gotoNewState(latestExploreState);
+    }
   }
 }

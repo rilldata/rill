@@ -156,8 +156,10 @@ export class PageMockForComponentTests {
     } as AfterNavigate);
   }
 
-  public popState(search: string) {
-    const prevUrl = get(this.hoistedPage).url;
+  // `fromPath` is for going back to the explore from another page.
+  public popState(search: string, fromPath?: string) {
+    const pageUrl = get(this.hoistedPage).url;
+    const prevUrl = fromPath ? new URL(fromPath, pageUrl) : pageUrl;
     this.update((page) => {
       page.url = new URL(
         `http://localhost/explore/${this.exploreName}?${search}`,

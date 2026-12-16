@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { DashboardStateSync } from "@rilldata/web-common/features/dashboards/state-managers/loaders/DashboardStateSync";
+  import { DashboardStateSync } from "@rilldata/web-common/features/dashboards/state-managers/loaders/DashboardStateSync.svelte.ts";
   import { isUrlTooLong } from "@rilldata/web-common/features/dashboards/url-state/url-length-limits";
   import { getStateManagers } from "../state-managers/state-managers";
   import ExpressionFilters from "./ExpressionFilters.svelte";

@@ -427,6 +427,83 @@ describe("DashboardStateManager", () => {
       );
     });
 
+    it("Should sync a change made while the url updates for the previous one", async () => {
+      pageMock.gotoSearch("tr=P7D");
+      let stateManagers!: StateManagers;
+      renderDashboardStateManager(
+        undefined,
+        false,
+        false,
+        undefined,
+        (sm) => (stateManagers = sm),
+      );
+      await waitFor(() =>
+        expect(screen.getByText("Dashboard loaded!")).toBeInTheDocument(),
+      );
+      // Let the time range resolve, since that updates the store as well.
+      await asyncWait(10);
+
+      const { toggleComparisonDimension } = stateManagers.actions.comparison;
+      toggleComparisonDimension(AD_BIDS_PUBLISHER_DIMENSION);
+      toggleComparisonDimension(AD_BIDS_DOMAIN_DIMENSION);
+
+      await waitFor(() =>
+        pageMock.assertSearchParams("tr=P7D&compare_dim=domain"),
+      );
+      await asyncWait(10);
+      pageMock.assertSearchHistory([
+        "tr=P7D",
+        "tr=P7D&compare_dim=publisher",
+        "tr=P7D&compare_dim=domain",
+      ]);
+    });
+
+    it("Should load again from a warm query cache", async () => {
+      const { renderResults } = renderDashboardStateManager();
+      await waitFor(() =>
+        expect(screen.getByText("Dashboard loaded!")).toBeInTheDocument(),
+      );
+      renderResults.unmount();
+
+      // The url already matches, so the dashboard initializes while it mounts.
+      const onLoad = vi.fn();
+      renderDashboardStateManager(undefined, false, false, onLoad);
+      await waitFor(() =>
+        expect(screen.getByText("Dashboard loaded!")).toBeInTheDocument(),
+      );
+      expect(onLoad).toHaveBeenCalled();
+    });
+
+    it("Should keep an empty url from the back button when it changes before init", async () => {
+      const releaseListResources = mocks.holdListResources();
+      pageMock.gotoSearch("tr=P7D");
+      renderDashboardStateManager(bookmarkQueryResult("tr=PT24H"));
+      await waitFor(() =>
+        expect(mocks.getRequests("GetExplore")).not.toHaveLength(0),
+      );
+      await asyncWait(10);
+      pageMock.popState("");
+
+      releaseListResources();
+      await waitFor(() =>
+        expect(screen.getByText("Dashboard loaded!")).toBeInTheDocument(),
+      );
+      pageMock.assertSearchParams("");
+      assertExploreStateSubset(ExploreStateSubsetForRillDefaultState);
+    });
+
+    it("Should apply the bookmark when the back button opens the dashboard from another page", async () => {
+      const releaseListResources = mocks.holdListResources();
+      renderDashboardStateManager(bookmarkQueryResult("tr=PT24H"));
+      pageMock.popState("", "/explores");
+
+      releaseListResources();
+      await waitFor(() =>
+        expect(screen.getByText("Dashboard loaded!")).toBeInTheDocument(),
+      );
+      expect(get(hoistedPage).url.searchParams.get("tr")).toBe("PT24H");
+    });
+
     it("Should call onLoad when the dashboard fails to load", async () => {
       // No time range summary: the dashboard has no data to show.
       mocks.mockTimeRangeSummary(AD_BIDS_METRICS_NAME, {});

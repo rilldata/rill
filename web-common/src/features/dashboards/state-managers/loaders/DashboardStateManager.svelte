@@ -8,7 +8,7 @@
   import ErrorPage from "@rilldata/web-common/components/ErrorPage.svelte";
   import type { CompoundQueryResult } from "@rilldata/web-common/features/compound-query-result";
   import { DashboardStateDataLoader } from "@rilldata/web-common/features/dashboards/state-managers/loaders/DashboardStateDataLoader";
-  import { DashboardStateSync } from "@rilldata/web-common/features/dashboards/state-managers/loaders/DashboardStateSync";
+  import { DashboardStateSync } from "@rilldata/web-common/features/dashboards/state-managers/loaders/DashboardStateSync.svelte.ts";
   import { useExploreState } from "@rilldata/web-common/features/dashboards/stores/dashboard-stores";
   import DashboardLoading from "@rilldata/web-common/features/dashboards/state-managers/loaders/DashboardLoading.svelte";
   import { isUrlTooLong } from "@rilldata/web-common/features/dashboards/url-state/url-length-limits";
@@ -18,21 +18,29 @@
     extractErrorStatusCode,
   } from "@rilldata/web-common/lib/errors";
   import { useRuntimeClient } from "@rilldata/web-common/runtime-client/v2";
-  import { onDestroy } from "svelte";
-  import { toStore } from "svelte/store";
+  import { type Snippet, untrack } from "svelte";
   import { clearExploreSessionStore } from "@rilldata/web-common/features/dashboards/state-managers/loaders/explore-web-view-store.ts";
   import { getStateManagers } from "@rilldata/web-common/features/dashboards/state-managers/state-managers.ts";
 
-  export let exploreName: string;
-  export let storageNamespacePrefix: string | undefined = undefined;
-  export let bookmarkUrlParams:
-    | CompoundQueryResult<URLSearchParams | null>
-    | undefined = undefined;
-  export let disableMostRecentDashboardState: boolean = false;
-  export let disableInitSessionDashboardState: boolean = false;
-  // Called when the dashboard has loaded, or has failed to load; can be called more than once.
-  // Once loaded, url changes are applied to the dashboard.
-  export let onLoad: () => void = () => {};
+  let {
+    exploreName,
+    storageNamespacePrefix = undefined,
+    bookmarkUrlParams = undefined,
+    disableMostRecentDashboardState = false,
+    disableInitSessionDashboardState = false,
+    onLoad = () => {},
+    children,
+  }: {
+    exploreName: string;
+    storageNamespacePrefix?: string;
+    bookmarkUrlParams?: CompoundQueryResult<URLSearchParams | null>;
+    disableMostRecentDashboardState?: boolean;
+    disableInitSessionDashboardState?: boolean;
+    // Called when the dashboard has loaded, or has failed to load; can be called more than once.
+    // Once loaded, url changes are applied to the dashboard.
+    onLoad?: () => void;
+    children?: Snippet;
+  } = $props();
 
   const client = useRuntimeClient();
 
@@ -42,74 +50,76 @@
     timeFilterManager,
     dashboardConfigProvider,
   } = StateManagers;
-  // The filter managers need the specs before the dashboard can init. See DashboardStateSync.
-  const specsError = toStore(
-    () => dashboardConfigProvider.metricsViewsProvider.specsError,
+
+  let exploreStore = $derived(useExploreState(exploreName));
+
+  let dataLoader = $derived(
+    new DashboardStateDataLoader(
+      client,
+      exploreName,
+      storageNamespacePrefix,
+      bookmarkUrlParams,
+      disableMostRecentDashboardState,
+      disableInitSessionDashboardState,
+    ),
   );
 
-  $: exploreStore = useExploreState(exploreName);
-
-  $: dataLoader = new DashboardStateDataLoader(
-    client,
-    exploreName,
-    storageNamespacePrefix,
-    bookmarkUrlParams,
-    disableMostRecentDashboardState,
-    disableInitSessionDashboardState,
-  );
-
-  // The explore store outlives this component and can hold the state of a previous visit,
-  // so the dashboard is only shown once the state for this visit is applied.
-  let initializedExploreName: string | undefined;
-  $: initialized = initializedExploreName === exploreName;
-
-  let stateSync: DashboardStateSync | undefined;
-  $: if (dataLoader) {
-    const name = exploreName;
-    stateSync?.teardown();
-    stateSync = new DashboardStateSync(
+  let stateSync = $state.raw<DashboardStateSync | undefined>();
+  // Not a `$derived`: creating the sync can initialize the dashboard, which updates the filter managers.
+  // Runs before the children render, since they get the sync from the context.
+  $effect.pre(() => {
+    const args = [
       exploreName,
       storageNamespacePrefix,
       dataLoader,
       expressionFilterManager,
       timeFilterManager,
-      () => handleInitialized(name),
-    );
-  }
+    ] as const;
+    const newStateSync = untrack(() => new DashboardStateSync(...args));
+    stateSync = newStateSync;
+    return () => newStateSync.teardown();
+  });
 
-  let initReady: CompoundQueryResult<boolean> | undefined;
-  $: if (dataLoader) ({ initReady } = dataLoader);
+  // The explore store outlives this component and can hold the state of a previous visit,
+  // so the dashboard is only shown once the state for this visit is applied.
+  let initialized = $derived(stateSync?.initialized ?? false);
 
-  let error: Error | null;
-  let isLoading: boolean;
-  $: if (initReady) {
-    ({ isLoading, error } = $initReady as {
-      isLoading: boolean;
-      error: Error | null;
-    });
-  }
-  // A failure to load the specs only matters until the dashboard has loaded.
-  $: loadError = error ?? (initialized ? null : $specsError);
-  $: if (loadError) onLoad();
+  let initReady = $derived(dataLoader.initReady);
+  let isLoading = $derived($initReady.isLoading);
+  // The filter managers need the specs before the dashboard can init, see DashboardStateSync.
+  // A failure to load them only matters until the dashboard has loaded.
+  let loadError = $derived(
+    $initReady.error ??
+      (initialized
+        ? null
+        : dashboardConfigProvider.metricsViewsProvider.specsError),
+  );
+  $effect(() => {
+    if (initialized || loadError) untrack(() => onLoad());
+  });
 
-  $: showUrlWarning = isUrlTooLong($page.url);
-  $: if (showUrlWarning) {
-    eventBus.emit("add-banner", {
-      id: ExploreUrlLimitWarningBannerID,
-      priority: ExploreUrlLimitWarningBannerPriority,
-      message: {
-        type: "warning",
-        message:
-          "URL is too long. Some features like export will not work. Please remove some filters.",
-        iconType: "alert",
-      },
-    });
-  } else {
-    eventBus.emit("remove-banner", ExploreUrlLimitWarningBannerID);
-  }
+  let showUrlWarning = $derived(isUrlTooLong($page.url));
+  $effect(() => {
+    if (showUrlWarning) {
+      eventBus.emit("add-banner", {
+        id: ExploreUrlLimitWarningBannerID,
+        priority: ExploreUrlLimitWarningBannerPriority,
+        message: {
+          type: "warning",
+          message:
+            "URL is too long. Some features like export will not work. Please remove some filters.",
+          iconType: "alert",
+        },
+      });
+    } else {
+      eventBus.emit("remove-banner", ExploreUrlLimitWarningBannerID);
+    }
+  });
 
   afterNavigate(({ from, to, type }) => {
     if (!from?.url || !to?.url || !stateSync) return;
+    // Opening the dashboard is a fresh visit for init, even through the back button.
+    if (!stateSync.initialized && from.url.pathname !== to.url.pathname) return;
 
     void stateSync.handleURLChange(to.url.searchParams, type);
   });
@@ -121,7 +131,7 @@
       from.params?.dashboard !== to.params?.dashboard ||
       from.params?.name !== to.params?.name;
     // Clear out any dashboard banners
-    // Note: we still have this on top of the above reactive statement to handle cases where navigation is to a non-dashboard route.
+    // Note: we still have this on top of the above effect to handle cases where navigation is to a non-dashboard route.
     if (changedDashboard) {
       eventBus.emit("remove-banner", ExploreUrlLimitWarningBannerID);
       if (disableInitSessionDashboardState) {
@@ -129,16 +139,6 @@
       }
     }
   });
-
-  onDestroy(() => {
-    stateSync?.teardown();
-  });
-
-  // Wraps onLoad so the reactive statement creating the sync does not depend on it.
-  function handleInitialized(name: string) {
-    initializedExploreName = name;
-    onLoad();
-  }
 </script>
 
 {#if isLoading}
@@ -150,7 +150,7 @@
     detail={extractErrorMessage(loadError)}
   />
 {:else if initialized && $exploreStore}
-  <slot />
+  {@render children?.()}
 {:else}
   <!-- Waiting for the filter managers to get the specs. -->
   <DashboardLoading isLoading />
