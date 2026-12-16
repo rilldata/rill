@@ -4466,6 +4466,14 @@ export class ResolveCanvasRequest extends Message<ResolveCanvasRequest> {
    */
   includeHidden = false;
 
+  /**
+   * Optional locale, such as "es" or "pt-BR", to localize the display names and descriptions of the canvas and the referenced metrics views with the project's translations.
+   * If empty, they are returned with the defaults from their templates.
+   *
+   * @generated from field: string locale = 6;
+   */
+  locale = "";
+
   constructor(data?: PartialMessage<ResolveCanvasRequest>) {
     super();
     proto3.util.initPartial(data, this);
@@ -4479,6 +4487,7 @@ export class ResolveCanvasRequest extends Message<ResolveCanvasRequest> {
     { no: 3, name: "args", kind: "message", T: Struct },
     { no: 4, name: "unsafe", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
     { no: 5, name: "include_hidden", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+    { no: 6, name: "locale", kind: "scalar", T: 9 /* ScalarType.STRING */ },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): ResolveCanvasRequest {

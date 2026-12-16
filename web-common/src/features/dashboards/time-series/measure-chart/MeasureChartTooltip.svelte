@@ -6,7 +6,9 @@
     DimensionSeriesData,
     ChartScales,
     ChartConfig,
+    ChartSeries,
   } from "./types";
+  import { dimensionSeriesId } from "./chart-series";
   import MeasureChartPointIndicator from "./MeasureChartPointIndicator.svelte";
   import { computeBarSlotGeometry, barCenterX } from "./utils";
 
@@ -18,25 +20,29 @@
   export let showComparison: boolean = false;
   export let isComparingDimension: boolean = false;
   export let isBarMode: boolean = false;
+  // The series BarChart draws, in its order, so the points land on their bars.
+  export let barSeries: ChartSeries[];
   export let visibleStart: number = 0;
   export let visibleEnd: number = 0;
 
-  // Bar count: dimension comparison uses dimensionData.length, time comparison uses 2
-  $: barCount = isComparingDimension
-    ? dimensionData.length
-    : showComparison
-      ? 2
-      : 1;
   $: visibleCount = Math.max(1, visibleEnd - visibleStart + 1);
   $: geo = computeBarSlotGeometry(
     config.plotBounds.width,
     visibleCount,
-    barCount,
+    barSeries.length,
   );
 
   // Slot center for bar positioning
   $: slot = hoveredIndex - visibleStart;
   $: slotCenterX = config.plotBounds.left + (slot + 0.5) * geo.slotWidth;
+  $: barX = (seriesId: string) =>
+    barCenterX(
+      slotCenterX,
+      geo.bandWidth,
+      geo.singleBarWidth,
+      geo.barGap,
+      barSeries.findIndex((s) => s.id === seriesId),
+    );
 
   $: y = hoveredPoint?.value ?? null;
   $: comparisonY = hoveredPoint?.comparisonValue ?? null;
@@ -79,17 +85,9 @@
     />
   {/if}
 
-  <!-- Time comparison: primary point circle (right bar, index 1) -->
+  <!-- Time comparison: primary point circle -->
   {#if !isComparingDimension && showComparison && !currentPointIsNull}
-    {@const primaryBarX = isBarMode
-      ? barCenterX(
-          slotCenterX,
-          geo.bandWidth,
-          geo.singleBarWidth,
-          geo.barGap,
-          1,
-        )
-      : $tweenedX}
+    {@const primaryBarX = isBarMode ? barX("primary") : $tweenedX}
     <circle
       cx={primaryBarX}
       cy={$tweenedY}
@@ -111,15 +109,7 @@
     />
     {#each dimensionData as dim, i (i)}
       {@const pt = dim.data[hoveredIndex]}
-      {@const bx = isBarMode
-        ? barCenterX(
-            slotCenterX,
-            geo.bandWidth,
-            geo.singleBarWidth,
-            geo.barGap,
-            i,
-          )
-        : $tweenedX}
+      {@const bx = isBarMode ? barX(dimensionSeriesId(i)) : $tweenedX}
       {#if pt?.value !== null && pt?.value !== undefined}
         <circle
           cx={bx}
@@ -132,17 +122,9 @@
     {/each}
   {/if}
 
-  <!-- Time comparison: comparison point circle (left bar, index 0) -->
+  <!-- Time comparison: comparison point circle -->
   {#if !isComparingDimension && showComparison && hasValidComparisonPoint}
-    {@const compBarX = isBarMode
-      ? barCenterX(
-          slotCenterX,
-          geo.bandWidth,
-          geo.singleBarWidth,
-          geo.barGap,
-          0,
-        )
-      : $tweenedX}
+    {@const compBarX = isBarMode ? barX("comparison") : $tweenedX}
     <circle
       cx={compBarX}
       cy={$tweenedComparisonY}

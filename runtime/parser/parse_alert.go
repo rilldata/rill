@@ -66,7 +66,9 @@ type AlertYAML struct {
 	Renotify      *bool  `yaml:"renotify"`
 	RenotifyAfter string `yaml:"renotify_after"`
 	Notify        struct {
-		RowsLimit uint `yaml:"rows_limit"`
+		Template  string `yaml:"template"`
+		Message   string `yaml:"message"`
+		RowsLimit uint   `yaml:"rows_limit"`
 		Email     struct {
 			Recipients []string `yaml:"recipients"`
 		} `yaml:"email"`
@@ -249,6 +251,10 @@ func (p *Parser) parseAlert(node *Node) error {
 			return fmt.Errorf("encountered invalid property type: %w", err)
 		}
 	}
+	err = checkAdminManagedResolver(node.Paths, resolver)
+	if err != nil {
+		return err
+	}
 
 	// Every check of an AI alert runs an AI analysis, so AI alerts are checked on a schedule of at most once an hour.
 	if resolver == "ai" {
@@ -290,6 +296,10 @@ func (p *Parser) parseAlert(node *Node) error {
 	}
 
 	// Validate the number of matching rows to include in notifications; 0 means the default.
+	if err := validateNotifyMessage(tmp.Notify.Message); err != nil {
+		return err
+	}
+
 	if tmp.Notify.RowsLimit > alertNotifyRowsLimitMax {
 		return fmt.Errorf(`invalid value %d for property "notify.rows_limit": must be at most %d`, tmp.Notify.RowsLimit, alertNotifyRowsLimitMax)
 	}
@@ -373,6 +383,8 @@ func (p *Parser) parseAlert(node *Node) error {
 	r.AlertSpec.NotifyOnRecover = false
 	r.AlertSpec.NotifyOnFail = true
 	r.AlertSpec.NotifyOnError = false
+	r.AlertSpec.NotifyTemplate = tmp.Notify.Template
+	r.AlertSpec.NotifyMessage = tmp.Notify.Message
 	r.AlertSpec.NotifyRowsLimit = uint32(tmp.Notify.RowsLimit)
 	if r.AlertSpec.NotifyRowsLimit == 0 {
 		r.AlertSpec.NotifyRowsLimit = alertNotifyRowsLimitDefault

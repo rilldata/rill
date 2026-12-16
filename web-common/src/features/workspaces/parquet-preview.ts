@@ -6,6 +6,10 @@ import type { RuntimeClient } from "@rilldata/web-common/runtime-client/v2";
 // the same way the model results table does.
 export const PARQUET_PREVIEW_LIMIT = 150;
 
+// SQL that reads the previewed file. The file's path is the "path" argument of the query.
+export const PARQUET_PREVIEW_SQL =
+  "SELECT * FROM read_parquet({{ as_sql_string .args.path }})";
+
 /**
  * Query key for the DuckDB-powered preview of a Parquet file rendered by
  * ParquetWorkspace. It is keyed on the file's project-relative path (the same
@@ -31,16 +35,19 @@ export function createParquetPreviewQuery(
     connector,
   }: { path: string; absolutePath: string; connector: string },
 ) {
-  // Single quotes are escaped to keep the generated SQL valid.
-  const sql = `SELECT * FROM read_parquet('${absolutePath.replaceAll("'", "''")}')`;
+  // The path comes from the URL, so it is passed as an argument instead of being written into the SQL:
+  // the resolver treats its SQL as a template, and as_sql_string renders the argument as a string literal whatever it contains.
   return createRuntimeServiceQueryResolver(
     client,
     {
       resolver: "sql",
       resolverProperties: {
         connector,
-        sql,
+        sql: PARQUET_PREVIEW_SQL,
         limit: PARQUET_PREVIEW_LIMIT,
+      } as unknown as PartialMessage<Struct>,
+      resolverArgs: {
+        path: absolutePath,
       } as unknown as PartialMessage<Struct>,
     },
     {

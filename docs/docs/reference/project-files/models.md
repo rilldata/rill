@@ -748,7 +748,7 @@ partitions:
     glob:
         connector: gcs
         path: gs://rilldata-public/github-analytics/Clickhouse/2025/*/commits_*.parquet
-sql: SELECT * FROM read_parquet('{{ .partition.uri }}')
+sql: SELECT * FROM read_parquet({{ as_sql_string .partition.uri }})
 output:
     connector: duckdb
     incremental_strategy: append
@@ -764,7 +764,7 @@ partitions:
     glob:
         path: gs://rilldata-public/github-analytics/Clickhouse/2025/*/*
         partition: directory
-sql: "SELECT * \n  FROM read_parquet('gs://rilldata-public/{{ .partition.path }}/commits_*.parquet') \n  WHERE '{{ .partition.path }}' IS NOT NULL\n"
+sql: "SELECT * \n  FROM read_parquet({{ as_sql_string (printf \"gs://rilldata-public/%s/commits_*.parquet\" .partition.path) }}) \n  WHERE {{ as_sql_string .partition.path }} IS NOT NULL\n"
 output:
     connector: duckdb
     incremental_strategy: append
@@ -781,7 +781,7 @@ partitions:
 # Don't reload previously ingested partitions on every refresh
 incremental: true
 # Query Snowflake for all events belonging to the current partition
-sql: SELECT * FROM events WHERE date_trunc('day', event_time) = '{{ .partition.day }}'
+sql: SELECT * FROM events WHERE date_trunc('day', event_time) = {{ as_sql_string .partition.day }}
 # Since ClickHouse can't ingest from Snowflake or vice versa, we use S3 as a temporary staging connector
 stage:
     connector: s3

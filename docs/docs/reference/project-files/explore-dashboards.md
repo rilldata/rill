@@ -78,7 +78,7 @@ dimensions:
 ```yaml
 # Example: Select all dimensions that match a regex
 dimensions:
-    expr: "^public_.*$"
+    regex: "^public_.*$"
 ```
 
 ### `measures`
@@ -113,7 +113,7 @@ measures:
 ```yaml
 # Example: Select all measures that match a regex
 measures:
-    expr: "^public_.*$"
+    regex: "^public_.*$"
 ```
 
 ### `theme`

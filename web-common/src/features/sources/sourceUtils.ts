@@ -3,6 +3,10 @@ import type { V1Source } from "@rilldata/web-common/runtime-client";
 import type { PartialMessage } from "@bufbuild/protobuf";
 import type { ConnectorDriver } from "@rilldata/web-common/proto/gen/rill/runtime/v1/api_pb";
 import { sanitizeEntityName } from "../entity-management/name-utils";
+import {
+  assertPrintableName,
+  escapeTemplateDelimiters,
+} from "../connectors/connectors-utils";
 import { getConnectorSchema } from "./modal/connector-schemas";
 import {
   getSchemaFieldMetaList,
@@ -122,15 +126,30 @@ export function compileLocalFileSourceYAML(
   const outputBlock = outputConnector
     ? `\n\noutput:\n  connector: ${outputConnector}`
     : "";
-  return `${sourceModelFileTop("local_file")}\n\nconnector: duckdb\nsql: "${buildDuckDbQuery(path)}"${outputBlock}`;
+  // A JSON string is a valid YAML string, whatever quotes or backslashes the file's name contains.
+  const sql = buildDuckDbQuery(escapeUploadedFilePath(path));
+  return `${sourceModelFileTop("local_file")}\n\nconnector: duckdb\nsql: ${JSON.stringify(sql)}${outputBlock}`;
+}
+
+/**
+ * Escapes the path of a local file for the SQL of a model.
+ * The file's name comes from outside the project, such as a file the user downloaded, so it must not be read as template code,
+ * and it must not add lines to the model file.
+ */
+function escapeUploadedFilePath(path: string | undefined): string {
+  if (typeof path !== "string") return "";
+  assertPrintableName(path, "file");
+  return escapeTemplateDelimiters(path);
 }
 
 export function buildDuckDbQuery(
   path: string | undefined,
   options?: { defaultToJson?: boolean },
 ): string {
-  const safePath = typeof path === "string" ? path : "";
-  const extension = extractFileExtension(safePath);
+  const rawPath = typeof path === "string" ? path : "";
+  const extension = extractFileExtension(rawPath);
+  // The path is rendered into a SQL string literal, which a quote in the path would end early.
+  const safePath = rawPath.replaceAll("'", "''");
   if (extensionContainsParts(extension, [".csv", ".tsv", ".txt"])) {
     return `select * from read_csv('${safePath}', auto_detect=true, ignore_errors=1, header=true)`;
   } else if (extensionContainsParts(extension, [".parquet"])) {
@@ -245,7 +264,11 @@ export function maybeRewriteToDuckDb(
     case "local_file":
       connectorCopy.name = "duckdb";
 
-      formValues.sql = buildDuckDbQuery(formValues.path as string);
+      formValues.sql = buildDuckDbQuery(
+        connector.name === "local_file"
+          ? escapeUploadedFilePath(formValues.path as string | undefined)
+          : (formValues.path as string),
+      );
       delete formValues.path;
 
       break;

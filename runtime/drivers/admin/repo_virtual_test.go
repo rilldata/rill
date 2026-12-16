@@ -8,6 +8,7 @@ import (
 
 	"github.com/rilldata/rill/admin/client"
 	adminv1 "github.com/rilldata/rill/proto/gen/rill/admin/v1"
+	"github.com/rilldata/rill/runtime/drivers"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
@@ -51,10 +52,10 @@ func TestVirtualRepoContainsPaths(t *testing.T) {
 
 	// Invalid paths are skipped, so they don't block the valid files.
 	require.NoError(t, syncErr)
-	got, err := os.ReadFile(filepath.Join(tmpDir, virtualDir, "alerts", "ok.yaml"))
+	got, err := os.ReadFile(filepath.Join(tmpDir, drivers.VirtualFilesDir, "alerts", "ok.yaml"))
 	require.NoError(t, err)
 	require.Equal(t, "type: alert", string(got))
-	got, err = os.ReadFile(filepath.Join(tmpDir, virtualDir, "reports", "ok.yaml"))
+	got, err = os.ReadFile(filepath.Join(tmpDir, drivers.VirtualFilesDir, "reports", "ok.yaml"))
 	require.NoError(t, err)
 	require.Equal(t, "type: report", string(got))
 }

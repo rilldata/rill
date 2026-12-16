@@ -363,9 +363,10 @@ metrics_view: mv1
 	require.False(t, res.Initializing)
 }
 
-// TestListSkillsWithDashboardRestriction tests that claims limited to a single dashboard, such as those of an embed of one dashboard,
-// can list the project's skills if they can use AI, since the dashboard's AI chat lists them in its "/" picker.
-func TestListSkillsWithDashboardRestriction(t *testing.T) {
+// TestListSkillsAndTranslationsWithDashboardRestriction tests that claims limited to a single dashboard, such as those of an embed of one dashboard,
+// can list the project's translations, since they localize the dashboard,
+// and the project's skills if they can use AI, since the dashboard's AI chat lists them in its "/" picker.
+func TestListSkillsAndTranslationsWithDashboardRestriction(t *testing.T) {
 	rt, instanceID := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{
 		Files: map[string]string{
 			"rill.yaml": "",
@@ -398,9 +399,10 @@ agents: [analyst]
 ---
 
 ARPU excludes trial users.`,
+			"locales/es.json": `{"count": "Recuento"}`,
 		},
 	})
-	testruntime.RequireReconcileState(t, rt, instanceID, 7, 0, 0)
+	testruntime.RequireReconcileState(t, rt, instanceID, 8, 0, 0)
 
 	srv, err := server.NewServer(t.Context(), &server.Options{}, rt, zap.NewNop(), ratelimit.NewNoop(), activity.NewNoopClient())
 	require.NoError(t, err)
@@ -410,24 +412,149 @@ ARPU excludes trial users.`,
 		{Kind: runtime.ResourceKindCanvas, Name: "c1"},
 	} {
 		t.Run(dashboard.Kind, func(t *testing.T) {
-			// listSkills lists skills with claims limited to the dashboard, like the runtime JWT the admin service issues for its iframe (see GetIFrame).
-			listSkills := func(permissions ...runtime.Permission) []*runtimev1.Resource {
+			// list lists resources of a kind with claims limited to the dashboard, like the runtime JWT the admin service issues for its iframe (see GetIFrame).
+			list := func(kind string, permissions ...runtime.Permission) []*runtimev1.Resource {
 				ctx := auth.WithClaims(t.Context(), &runtime.SecurityClaims{
 					UserAttributes:  map[string]any{"embed": true},
 					Permissions:     permissions,
 					AdditionalRules: runtime.SecurityRulesForResources(true, []*runtimev1.ResourceName{dashboard}),
 				})
-				res, err := srv.ListResources(ctx, &runtimev1.ListResourcesRequest{InstanceId: instanceID, Kind: runtime.ResourceKindSkill})
+				res, err := srv.ListResources(ctx, &runtimev1.ListResourcesRequest{InstanceId: instanceID, Kind: kind})
 				require.NoError(t, err)
 				return res.Resources
 			}
 
-			skills := listSkills(runtime.ReadObjects, runtime.UseAI)
+			skills := list(runtime.ResourceKindSkill, runtime.ReadObjects, runtime.UseAI)
 			require.Len(t, skills, 1)
 			require.Equal(t, "glossary", skills[0].Meta.Name.Name)
 
 			// Without the permission to use AI, the dashboard doesn't give access to skills.
-			require.Empty(t, listSkills(runtime.ReadObjects))
+			require.Empty(t, list(runtime.ResourceKindSkill, runtime.ReadObjects))
+
+			// The dashboard gives access to translations regardless of the permission to use AI.
+			translations := list(runtime.ResourceKindTranslation, runtime.ReadObjects)
+			require.Len(t, translations, 1)
+			require.Equal(t, "es", translations[0].Meta.Name.Name)
+			require.Equal(t, map[string]string{"count": "Recuento"}, translations[0].GetTranslation().Spec.Messages)
 		})
 	}
+}
+
+// TestLocalizeResources tests that the resource APIs localize display names and descriptions with the project's translations for the requested locale,
+// and that they return the defaults from the templates when the locale is empty or has no translation.
+func TestLocalizeResources(t *testing.T) {
+	rt, instanceID := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{
+		Files: map[string]string{
+			"rill.yaml": "",
+			"m1.sql":    `SELECT 'US' AS country, 1 AS bid_floor`,
+			"mv1.yaml": `
+type: metrics_view
+version: 1
+model: m1
+display_name: '{{ t "bids" "Bids" }}'
+dimensions:
+- column: country
+  display_name: '{{ t "country" "Country" }}'
+measures:
+- name: avg_bid_floor
+  expression: AVG(bid_floor)
+  display_name: '{{ t "avg_bid_floor" "Avg Bid Floor" }}'
+- name: secret
+  expression: SUM(bid_floor)
+  display_name: '{{ t "secret" "Secret" }}'
+security:
+  access: true
+  exclude:
+  - if: true
+    names: [secret]
+`,
+			"e1.yaml": `
+type: explore
+metrics_view: mv1
+display_name: '{{ t "bids_explore" "Bids Explore" }}'
+`,
+			"c1.yaml": `
+type: canvas
+display_name: '{{ t "bids_canvas" "Bids Canvas" }}'
+rows:
+- items:
+  - kpi:
+      metrics_view: mv1
+      measure: avg_bid_floor
+`,
+			"locales/es.json":    `{"bids": "Pujas", "country": "País", "avg_bid_floor": "Precio mínimo medio", "secret": "Secreto", "bids_explore": "Explorar pujas", "bids_canvas": "Lienzo de pujas"}`,
+			"locales/pt.json":    `{"bids": "Lances", "country": "País (pt)"}`,
+			"locales/pt-BR.json": `{"bids": "Lances (BR)"}`,
+		},
+	})
+	testruntime.RequireReconcileState(t, rt, instanceID, 9, 0, 0)
+
+	srv, err := server.NewServer(t.Context(), &server.Options{}, rt, zap.NewNop(), ratelimit.NewNoop(), activity.NewNoopClient())
+	require.NoError(t, err)
+	ctx := auth.WithClaims(t.Context(), &runtime.SecurityClaims{Permissions: []runtime.Permission{runtime.ReadObjects, runtime.ReadAPI}})
+
+	// names returns the display names of a metrics view spec, as "<metrics view>/<dimensions...>/<measures...>".
+	names := func(spec *runtimev1.MetricsViewSpec) []string {
+		res := []string{spec.DisplayName}
+		for _, d := range spec.Dimensions {
+			res = append(res, d.DisplayName)
+		}
+		for _, m := range spec.Measures {
+			res = append(res, m.DisplayName)
+		}
+		return res
+	}
+
+	tt := []struct {
+		locale string
+		want   []string
+	}{
+		// Without a locale, the fields hold the defaults from the templates.
+		{"", []string{"Bids", "Country", "Avg Bid Floor"}},
+		// A locale without a translation falls back to the defaults.
+		{"fr", []string{"Bids", "Country", "Avg Bid Floor"}},
+		// The secret measure is excluded by security, so it's not localized nor returned.
+		{"es", []string{"Pujas", "País", "Precio mínimo medio"}},
+		// A regional locale falls back to the base language for keys it doesn't have.
+		{"pt-BR", []string{"Lances (BR)", "País (pt)", "Avg Bid Floor"}},
+		// A locale with more subtags falls back through each of its prefixes.
+		{"pt-BR-x1", []string{"Lances (BR)", "País (pt)", "Avg Bid Floor"}},
+	}
+	for _, tc := range tt {
+		t.Run(tc.locale, func(t *testing.T) {
+			mvName := &runtimev1.ResourceName{Kind: runtime.ResourceKindMetricsView, Name: "mv1"}
+			getRes, err := srv.GetResource(ctx, &runtimev1.GetResourceRequest{InstanceId: instanceID, Name: mvName, Locale: tc.locale})
+			require.NoError(t, err)
+			require.Equal(t, tc.want, names(getRes.Resource.GetMetricsView().Spec))
+			require.Equal(t, tc.want, names(getRes.Resource.GetMetricsView().State.ValidSpec))
+
+			listRes, err := srv.ListResources(ctx, &runtimev1.ListResourcesRequest{InstanceId: instanceID, Kind: runtime.ResourceKindMetricsView, Locale: tc.locale})
+			require.NoError(t, err)
+			require.Len(t, listRes.Resources, 1)
+			require.Equal(t, tc.want, names(listRes.Resources[0].GetMetricsView().State.ValidSpec))
+
+			exploreRes, err := srv.GetExplore(ctx, &runtimev1.GetExploreRequest{InstanceId: instanceID, Name: "e1", Locale: tc.locale})
+			require.NoError(t, err)
+			require.Equal(t, tc.want, names(exploreRes.MetricsView.GetMetricsView().State.ValidSpec))
+			wantExplore := "Bids Explore"
+			if tc.locale == "es" {
+				wantExplore = "Explorar pujas"
+			}
+			require.Equal(t, wantExplore, exploreRes.Explore.GetExplore().State.ValidSpec.DisplayName)
+
+			canvasRes, err := srv.ResolveCanvas(ctx, &runtimev1.ResolveCanvasRequest{InstanceId: instanceID, Canvas: "c1", Locale: tc.locale})
+			require.NoError(t, err)
+			require.Equal(t, tc.want, names(canvasRes.ReferencedMetricsViews["mv1"].GetMetricsView().State.ValidSpec))
+			wantCanvas := "Bids Canvas"
+			if tc.locale == "es" {
+				wantCanvas = "Lienzo de pujas"
+			}
+			require.Equal(t, wantCanvas, canvasRes.Canvas.GetCanvas().State.ValidSpec.DisplayName)
+		})
+	}
+
+	// Localization doesn't modify the resources in the catalog.
+	getRes, err := srv.GetResource(ctx, &runtimev1.GetResourceRequest{InstanceId: instanceID, Name: &runtimev1.ResourceName{Kind: runtime.ResourceKindMetricsView, Name: "mv1"}})
+	require.NoError(t, err)
+	require.Equal(t, "Bids", getRes.Resource.GetMetricsView().Spec.DisplayName)
 }

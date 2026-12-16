@@ -1,10 +1,12 @@
 import { describe, it, expect } from "vitest";
+import { parse } from "yaml";
 import type { PartialMessage } from "@bufbuild/protobuf";
 import type { ConnectorDriver } from "@rilldata/web-common/proto/gen/rill/runtime/v1/api_pb";
 import {
   getFileTypeFromPath,
   inferSourceName,
   buildDuckDbQuery,
+  compileLocalFileSourceYAML,
   maybeRewriteToDuckDb,
   generateSourceYAML,
   prepareSourceFormData,
@@ -178,6 +180,11 @@ describe("buildDuckDbQuery", () => {
       name: "undefined path",
       path: undefined,
       expected: "select * from ''",
+    },
+    {
+      name: "quote in path",
+      path: "s3://bucket/it's.parquet",
+      expected: "select * from read_parquet('s3://bucket/it''s.parquet')",
     },
   ];
 
@@ -706,5 +713,36 @@ describe("prepareSourceFormData", () => {
     };
     const [, values] = prepareSourceFormData(connector, formValues);
     expect(values.auth_method).toBeUndefined();
+  });
+});
+
+// The name of an uploaded file comes from outside the project,
+// so it must not end the SQL string or the YAML string it is rendered into, run as template code, or add lines to the file.
+describe("local file models", () => {
+  const path = `data/a"b\\c'd{{ .env.secret }}.csv`;
+  const want = `select * from read_csv('data/a"b\\c''d{{ "{{" }} .env.secret }}.csv', auto_detect=true, ignore_errors=1, header=true)`;
+
+  it("compileLocalFileSourceYAML escapes the path", () => {
+    const yaml = parse(compileLocalFileSourceYAML(path, "duckdb")) as {
+      sql: string;
+      output: unknown;
+    };
+    expect(yaml.sql).toBe(want);
+    expect(yaml.output).toEqual({ connector: "duckdb" });
+  });
+
+  it("maybeRewriteToDuckDb escapes the path", () => {
+    const [, values] = maybeRewriteToDuckDb({ name: "local_file" }, { path });
+    expect(values.sql).toBe(want);
+  });
+
+  it("refuses names with control characters", () => {
+    const name = "data/a.csv\nconnector: other";
+    expect(() => compileLocalFileSourceYAML(name)).toThrow(
+      "Cannot create a model for a file whose name contains control characters",
+    );
+    expect(() =>
+      maybeRewriteToDuckDb({ name: "local_file" }, { path: name }),
+    ).toThrow("control characters");
   });
 });

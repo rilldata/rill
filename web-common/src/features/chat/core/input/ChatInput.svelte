@@ -18,6 +18,8 @@
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
   import { ArrowUp } from "lucide-svelte";
   import { getAvailableUIActions } from "../ui-actions";
+  import { featureFlags } from "@rilldata/web-common/features/feature-flags.ts";
+  import ModelPicker from "./ModelPicker.svelte";
 
   export let conversationManager: ConversationManager;
   export let onSend: (() => void) | undefined = undefined;
@@ -36,6 +38,9 @@
     ? getSkillsPickerOptions(useRuntimeClient(), skillAgent)
     : readable([]);
   $: hasSkills = $skillsStore.length > 0;
+
+  // The model and effort can be picked when the project's AI connector offers a choice.
+  const { chatModelPicker } = featureFlags;
 
   $: ({ placeholder, additionalContextStoreGetter } = config);
   $: additionalContextStore = additionalContextStoreGetter();
@@ -184,6 +189,12 @@
       </button>
     {/if}
     <div class="grow"></div>
+    {#if $chatModelPicker}
+      <ModelPicker
+        conversation={currentConversation}
+        disabled={$isStreamingStore}
+      />
+    {/if}
     <div>
       {#if canCancel}
         <IconButton
@@ -260,6 +271,6 @@
   }
 
   .chat-input-footer {
-    @apply flex flex-row gap-x-2;
+    @apply flex flex-row items-center gap-x-2 min-w-0;
   }
 </style>

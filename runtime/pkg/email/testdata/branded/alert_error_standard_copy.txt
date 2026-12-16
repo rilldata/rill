@@ -1,0 +1,12 @@
+Subject: Spend spike (Tue, 01 Dec 2026 14:00:00 UTC)
+
+Spend spike
+
+metrics view "spend" not found
+
+Open in browser: https://ui.rilldata.com/acme/spend/-/alerts/spend_spike
+
+--
+You're receiving this email because you're subscribed to this alert.
+Unsubscribe: https://ui.rilldata.com/acme/spend/-/alerts/spend_spike/unsubscribe
+Edit this alert: https://ui.rilldata.com/acme/spend/-/alerts/spend_spike

@@ -61,7 +61,11 @@
   import { useRuntimeClient } from "@rilldata/web-common/runtime-client/v2";
   import { getCanvasFilters } from "../canvas/filters/canvas-filter-expressions";
   import { getCanvasStoreUnguarded } from "../canvas/state-managers/state-managers";
-  import { ResourceKind } from "../entity-management/resource-selectors";
+  import {
+    ResourceKind,
+    useFilteredResources,
+  } from "../entity-management/resource-selectors";
+  import { templateToSave } from "../notification-templates/template-options";
   import BaseScheduledReportForm from "./BaseScheduledReportForm.svelte";
   import { convertFormValuesToCronExpression } from "./time-utils";
   import {
@@ -88,6 +92,10 @@
   const FORM_ID = "scheduled-report-form";
 
   const runtimeClient = useRuntimeClient();
+  const templatesQuery = useFilteredResources(
+    runtimeClient,
+    ResourceKind.NotificationTemplate,
+  );
   // svelte-ignore state_referenced_locally
   const provider = createFormMetadataProvider(
     runtimeClient,
@@ -389,6 +397,13 @@
         isEmbedded && showEmbedOwnerEmail
           ? values.embedOwnerEmail.trim()
           : undefined,
+      notificationTemplate:
+        templateToSave(
+          $templatesQuery.data ?? [],
+          "report",
+          values.notificationTemplate,
+        ) || undefined,
+      notificationMessage: values.notificationMessage || undefined,
       webOpenState,
     };
 

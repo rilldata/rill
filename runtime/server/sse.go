@@ -12,10 +12,10 @@ import (
 
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 	"github.com/rilldata/rill/runtime/drivers"
+	"github.com/rilldata/rill/runtime/pkg/errgroup"
 	"github.com/rilldata/rill/runtime/pkg/observability"
 	"go.opentelemetry.io/otel/attribute"
 	"go.uber.org/zap"
-	"golang.org/x/sync/errgroup"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
@@ -47,6 +47,7 @@ const (
 // - files_replay: maps to WatchFilesRequest.Replay
 // - resources_kind: maps to WatchResourcesRequest.Kind
 // - resources_replay: maps to WatchResourcesRequest.Replay
+// - resources_locale: maps to WatchResourcesRequest.Locale
 // - logs_replay: maps to WatchLogsRequest.Replay
 // - logs_replay_limit: maps to WatchLogsRequest.ReplayLimit
 // - logs_level: maps to WatchLogsRequest.Level
@@ -159,6 +160,7 @@ func (s *Server) SSEHandler(w http.ResponseWriter, req *http.Request) {
 					InstanceId: instanceID,
 					Kind:       kind,
 					Replay:     replay,
+					Locale:     req.URL.Query().Get("resources_locale"),
 				}
 
 				ss := &grpcStreamingShim[*runtimev1.WatchResourcesResponse]{
@@ -244,8 +246,10 @@ func (s *Server) SSEHandler(w http.ResponseWriter, req *http.Request) {
 		// This goroutine must close the events channel to ensure the call to serveSSEUntilClose returns.
 		defer close(events)
 
+		// The stream goroutines run outside the request's middleware, so the errgroup recovers their panics into errors.
 		err := grp.Wait()
 		if err != nil && !errors.Is(err, context.Canceled) {
+			errgroup.LogPanic(s.logger, "panic in SSEHandler stream", err, zap.String("instance_id", instanceID))
 			s.logger.Warn("sse stream error", zap.String("instance_id", instanceID), zap.Error(err))
 		}
 

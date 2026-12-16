@@ -95,6 +95,12 @@ func TestMagicAuthTokenPassword(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, proj.Project.Id, getRes.Project.Id)
 
+	// The session expires before the token, which doesn't expire.
+	sessTkn, err := fix.Admin.ValidateAuthToken(ctx, unlockRes.SessionToken)
+	require.NoError(t, err)
+	require.NotNil(t, sessTkn.ExpiresOn())
+	require.True(t, sessTkn.ExpiresOn().Equal(unlockRes.ExpiresOn.AsTime()))
+
 	// A session can't be used to unlock the token again.
 	_, err = session.UnlockMagicAuthToken(ctx, &adminv1.UnlockMagicAuthTokenRequest{Password: "correct horse"})
 	require.Equal(t, codes.PermissionDenied, status.Code(err))

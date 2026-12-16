@@ -2,14 +2,18 @@ package parser
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"text/template"
 	"text/template/parse"
 
 	"github.com/Masterminds/sprig/v3"
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
+	"github.com/rilldata/rill/runtime/drivers"
 	"github.com/rilldata/rill/runtime/pkg/duckdbsql"
 	"golang.org/x/exp/maps"
 	"gopkg.in/yaml.v3"
@@ -37,25 +41,54 @@ import (
 //     env `name`: access a project "environment" variable (parse and resolve time)
 //     .env.name: access a project "environment" variable (resolve time)
 //     .user.attribute: access an attribute from auth claims (resolve time)
+//     .args.name: access an argument of the request, such as a custom API's, which SQL can only print as is if it is a number (resolve time, see template_sql_args.go)
 //     .meta: access the current resource's metadata (resolve time)
 //     .spec: access the current resource's spec (resolve time)
 //     .state: access the current resource's state (resolve time)
 //     as_sql_list: convert an array to SQL IN clause format with proper escaping (resolve time)
-//     (All functions from Sprig except OS functions. See http://masterminds.github.io/sprig/ for details.)
+//     as_sql_string: convert a value to a SQL string literal with proper escaping (resolve time)
+//     as_sql_identifier: convert a name to a quoted SQL identifier with proper escaping (resolve time)
+//     (All functions from Sprig except those for the OS, network and key generation. See http://masterminds.github.io/sprig/ for details.)
+//
+// The work and memory of evaluating a template are limited, see template_limits.go.
 //
 
 // TemplateData contains data for resolving a template.
 type TemplateData struct {
 	Environment string
 	User        map[string]any
-	Variables   map[string]string
-	State       map[string]any
-	ExtraProps  map[string]any
-	ExtraFuncs  map[string]any
-	Self        TemplateResource
-	Resolve     func(ref ResourceName) (string, error)
-	Lookup      func(name ResourceName) (TemplateResource, error)
+	// Args are the arguments of a request, such as a call to a custom API, which the template accesses as .args.
+	// They come from the request's caller, so when Dialect is set, the values that the template prints from them are checked (see template_sql_args.go).
+	Args map[string]any
+	// UncheckedArgs turns off the checks of the values that the template prints from the args, which lets the caller inject SQL.
+	// It is only for projects that an admin allows it for while they move their templates to the as_sql_* functions.
+	UncheckedArgs bool
+	Variables     map[string]string
+	State         map[string]any
+	ExtraProps    map[string]any
+	// ExtraFuncs are functions to add to the template, such as functions that run queries.
+	// The time that the template waits for them doesn't count toward its time limit (see template_limits.go): the context bounds their queries.
+	// A function that resolves another template, as the text resolver's metrics_sql does through the metrics_sql resolver,
+	// must resolve it with ResolveTemplateContext and a context that carries this template's budget (see WithTemplateBudget),
+	// so that the nested template counts toward this template's limits.
+	ExtraFuncs map[string]any
+	Self       TemplateResource
+	Resolve    func(ref ResourceName) (string, error)
+	Lookup     func(name ResourceName) (TemplateResource, error)
+	// Dialect is the dialect of the SQL that the template renders. The as_sql_* functions escape values for it.
+	// If it is nil, the template doesn't render SQL, and as_sql_string and as_sql_identifier fail: quoting a value for the wrong dialect is unsafe.
+	// For backwards compatibility, as_sql_list then escapes values for ExpressionDialect instead.
+	// A template that renders an expression for EvaluateBoolExpression uses ExpressionDialect.
+	Dialect drivers.Dialect
 }
+
+// ExpressionDialect is the dialect of the expressions that EvaluateBoolExpression evaluates, which DuckDB parses.
+// A template that renders such an expression, such as a security policy's access condition, uses it as its TemplateData.Dialect.
+// The parser also uses it where only the shape of the SQL matters, such as when it analyzes or validates a template.
+var ExpressionDialect drivers.Dialect = func() drivers.Dialect {
+	d := drivers.NewBaseDialect(drivers.DialectNameDuckDB, drivers.DoubleQuotesEscapeIdentifier, drivers.DoubleQuotesEscapeIdentifier)
+	return &d
+}()
 
 // TemplateResource contains data for a resource for injection into a template.
 type TemplateResource struct {
@@ -80,7 +113,7 @@ func AnalyzeTemplate(tmpl string) (*TemplateMetadata, error) {
 	refs := map[ResourceName]bool{}
 
 	// Build func map
-	funcMap := newFuncMap("", nil)
+	funcMap := newFuncMap("", nil, ExpressionDialect)
 	funcMap["configure"] = func(parts ...any) (string, error) {
 		if len(parts) == 1 {
 			// Configure from YAML
@@ -136,6 +169,10 @@ func AnalyzeTemplate(tmpl string) (*TemplateMetadata, error) {
 		// At parse time, just return a placeholder
 		return "", nil
 	}
+	funcMap["as_sql_identifier"] = func(name any) (string, error) {
+		// The name usually comes from data that isn't available at parse time, so just return a placeholder
+		return "<no value>", nil
+	}
 
 	// Parse template
 	t, err := template.New("").Funcs(funcMap).Option("missingkey=default").Parse(tmpl)
@@ -157,17 +194,22 @@ func AnalyzeTemplate(tmpl string) (*TemplateMetadata, error) {
 		},
 	}
 
+	// Check if there is any templating, and extract the variables.
+	// This must happen before the template is limited, since that adds nodes to it.
+	noTemplating := len(t.Root.Nodes) == 0 || len(t.Root.Nodes) == 1 && t.Root.Nodes[0].Type() == parse.NodeText
+	variables := extractVariablesFromTemplate(t.Tree)
+
 	// Resolve template
+	limits, err := limitTemplate(t, funcMap, nil, newTemplateBudget())
+	if err != nil {
+		return nil, err
+	}
 	res := new(bytes.Buffer)
-	if err := t.Execute(res, dataMap); err != nil {
+	if err := limits.execute(context.Background(), t, res, dataMap); err != nil {
 		return nil, err
 	}
 
-	// Check if there is any templating
-	noTemplating := len(t.Root.Nodes) == 0 || len(t.Root.Nodes) == 1 && t.Root.Nodes[0].Type() == parse.NodeText
-
 	// Done
-	variables := extractVariablesFromTemplate(t.Tree)
 	return &TemplateMetadata{
 		Refs:                     maps.Keys(refs),
 		Config:                   config,
@@ -311,8 +353,14 @@ func branchReferencesVariables(n *parse.BranchNode, dotIsRoot, bodyDotIsRoot boo
 
 // ResolveTemplate resolves a template to a string using the given data.
 func ResolveTemplate(tmpl string, data TemplateData, errOnMissingTemplKeys bool) (string, error) {
+	return ResolveTemplateContext(context.Background(), tmpl, data, errOnMissingTemplKeys)
+}
+
+// ResolveTemplateContext is like ResolveTemplate, but the evaluation stops with ctx's error when ctx is done,
+// and it spends from the template budget that ctx carries, if any (see WithTemplateBudget).
+func ResolveTemplateContext(ctx context.Context, tmpl string, data TemplateData, errOnMissingTemplKeys bool) (string, error) {
 	// Base func map
-	funcMap := newFuncMap(data.Environment, data.State)
+	funcMap := newFuncMap(data.Environment, data.State, data.Dialect)
 
 	// Add no-ops
 	funcMap["configure"] = func(parts ...string) error { return nil }
@@ -399,6 +447,17 @@ func ResolveTemplate(tmpl string, data TemplateData, errOnMissingTemplKeys bool)
 		return "", err
 	}
 
+	// Check the values that the template prints from the args.
+	// This must happen before the template is limited, which rewrites the actions that print values.
+	budget := templateBudgetFromContext(ctx)
+	var args *sqlArgs
+	if data.Args != nil && data.Dialect != nil && !data.UncheckedArgs {
+		args, err = newSQLArgs(t, budget)
+		if err != nil {
+			return "", err
+		}
+	}
+
 	// Split variables that contain dots into nested maps.
 	var vars map[string]any
 	if len(data.Variables) > 0 {
@@ -448,13 +507,19 @@ func ResolveTemplate(tmpl string, data TemplateData, errOnMissingTemplKeys bool)
 			"state": data.Self.State,
 		}
 	}
+	// The user attributes and args are copied because Sprig functions such as set, unset and merge modify maps in place.
+	// The caller's attributes are usually the security claims that later security checks evaluate,
+	// and a resolver may read its args again after the template, such as the metrics_sql resolver's priority.
 	dataMap := map[string]interface{}{
 		"environment": data.Environment,
-		"user":        data.User,
+		"user":        copyTemplateValue(data.User),
 		"env":         vars,
 		"vars":        vars, // Deprecated in favor of "env"
 		"state":       data.State,
 		"self":        self,
+	}
+	if data.Args != nil {
+		dataMap["args"] = copyTemplateValue(data.Args)
 	}
 
 	// Add extra props
@@ -463,11 +528,21 @@ func ResolveTemplate(tmpl string, data TemplateData, errOnMissingTemplKeys bool)
 	}
 
 	// Resolve template
-	res := new(bytes.Buffer)
-	if err := t.Execute(res, dataMap); err != nil {
+	limits, err := limitTemplate(t, funcMap, data.ExtraFuncs, budget)
+	if err != nil {
 		return "", err
 	}
-
+	res := new(bytes.Buffer)
+	if args != nil {
+		args.limits, args.out = limits, res
+	}
+	if err := limits.execute(ctx, t, res, dataMap); err != nil {
+		var argErr *sqlArgError
+		if errors.As(err, &argErr) {
+			return "", argErr
+		}
+		return "", err
+	}
 	return res.String(), nil
 }
 
@@ -500,8 +575,36 @@ func ResolveTemplateRecursively(val any, data TemplateData, errOnMissingTemplKey
 	}
 }
 
+// copyTemplateValue returns a deep copy of the maps and slices in a value that is exposed to a template.
+// It covers the types that template functions can modify in place:
+// maps with string keys (set, unset, merge) and string slices (sortAlpha).
+// Nil maps and slices are returned as is, since templates treat a nil interface differently from a typed nil.
+func copyTemplateValue(val any) any {
+	switch v := val.(type) {
+	case map[string]any:
+		if v != nil {
+			res := make(map[string]any, len(v))
+			for k, x := range v {
+				res[k] = copyTemplateValue(x)
+			}
+			return res
+		}
+	case []any:
+		if v != nil {
+			res := make([]any, len(v))
+			for i, x := range v {
+				res[i] = copyTemplateValue(x)
+			}
+			return res
+		}
+	case []string:
+		return slices.Clone(v)
+	}
+	return val
+}
+
 // asSQLList converts a slice or array to a SQL IN clause format with proper escaping.
-func asSQLList(input interface{}) (string, error) {
+func asSQLList(dialect drivers.Dialect, input interface{}) (string, error) {
 	if input == nil {
 		return "()", nil
 	}
@@ -512,11 +615,11 @@ func asSQLList(input interface{}) (string, error) {
 	case []interface{}, []string, []int, []float64, []bool:
 		rv := reflect.ValueOf(v)
 		for i := 0; i < rv.Len(); i++ {
-			escaped := escapeSQLValue(rv.Index(i).Interface())
+			escaped := escapeSQLValue(dialect, rv.Index(i).Interface())
 			values = append(values, escaped)
 		}
 	default:
-		escaped := escapeSQLValue(input)
+		escaped := escapeSQLValue(dialect, input)
 		values = append(values, escaped)
 	}
 
@@ -528,14 +631,14 @@ func asSQLList(input interface{}) (string, error) {
 }
 
 // escapeSQLValue escapes a single value for safe inclusion in SQL.
-func escapeSQLValue(value interface{}) string {
+func escapeSQLValue(dialect drivers.Dialect, value interface{}) string {
 	if value == nil {
 		return "NULL"
 	}
 
 	switch v := value.(type) {
 	case string:
-		return duckdbsql.EscapeStringValue(v)
+		return dialect.EscapeStringValue(v)
 	case int, int8, int16, int32, int64:
 		return fmt.Sprintf("%d", v)
 	case uint, uint8, uint16, uint32, uint64:
@@ -548,17 +651,32 @@ func escapeSQLValue(value interface{}) string {
 		}
 		return "false"
 	default:
-		return duckdbsql.EscapeStringValue(fmt.Sprintf("%v", v))
+		return dialect.EscapeStringValue(fmt.Sprintf("%v", v))
 	}
 }
 
 // newFuncMap creates a base func map for templates.
-func newFuncMap(environment string, state map[string]any) template.FuncMap {
+// The dialect is the SQL dialect that the as_sql_* functions escape values for, see TemplateData.Dialect.
+func newFuncMap(environment string, state map[string]any, dialect drivers.Dialect) template.FuncMap {
 	// Add Sprig template functions (removing functions that leak host info)
 	// Derived from Helm: https://github.com/helm/helm/blob/main/pkg/engine/funcs.go
 	funcMap := sprig.TxtFuncMap()
 	delete(funcMap, "env")
 	delete(funcMap, "expandenv")
+
+	// Remove the functions that the template limits can't account for (see template_limits.go):
+	// those that make a network request, and those that generate keys or derive password hashes,
+	// which take up to seconds of CPU time per call whatever their arguments are.
+	for _, name := range []string{
+		"getHostByName",
+		"bcrypt", "htpasswd", "derivePassword",
+		"genPrivateKey", "buildCustomCert",
+		"genCA", "genCAWithKey",
+		"genSelfSignedCert", "genSelfSignedCertWithKey",
+		"genSignedCert", "genSignedCertWithKey",
+	} {
+		delete(funcMap, name)
+	}
 
 	// Add helpers for checking for common environments
 	funcMap["dev"] = func() bool { return environment == "dev" }
@@ -567,7 +685,25 @@ func newFuncMap(environment string, state map[string]any) template.FuncMap {
 	// Add helper for checking .state.incremental
 	funcMap["incremental"] = func() bool { return state != nil && state["incremental"] == true }
 
-	funcMap["as_sql_list"] = asSQLList
+	// Add helpers for rendering values that the template doesn't control into SQL
+	sqlFunc := func(name string, fn func(drivers.Dialect, any) (string, error)) func(any) (string, error) {
+		return func(input any) (string, error) {
+			if dialect == nil {
+				return "", fmt.Errorf("%s can only be used in SQL whose dialect is known, such as the SQL of a model, an API or a row filter", name)
+			}
+			return fn(dialect, input)
+		}
+	}
+	// as_sql_list predates TemplateData.Dialect, and existing templates use it where no dialect is set, such as in a canvas component.
+	// It keeps escaping values as it did there.
+	funcMap["as_sql_list"] = func(input any) (string, error) {
+		if dialect == nil {
+			return asSQLList(ExpressionDialect, input)
+		}
+		return asSQLList(dialect, input)
+	}
+	funcMap["as_sql_string"] = sqlFunc("as_sql_string", asSQLString)
+	funcMap["as_sql_identifier"] = sqlFunc("as_sql_identifier", asSQLIdentifier)
 
 	return funcMap
 }
@@ -609,6 +745,34 @@ func EvaluateBoolExpression(expr string) (bool, error) {
 		return false, fmt.Errorf("failed to evaluate expression: %w", err)
 	}
 	return result, nil
+}
+
+// EvaluateNullBoolExpression is like EvaluateBoolExpression, but returns nil for an expression that evaluates to NULL.
+// A condition can evaluate to NULL when as_sql_string renders a user attribute that the user doesn't have.
+func EvaluateNullBoolExpression(expr string) (*bool, error) {
+	if strings.TrimSpace(expr) == "" {
+		return nil, fmt.Errorf("cannot evaluate empty expression")
+	}
+	result, err := duckdbsql.EvaluateNullBool(expr)
+	if err != nil {
+		return nil, fmt.Errorf("failed to evaluate expression: %w", err)
+	}
+	if !result.Valid {
+		return nil, nil
+	}
+	return &result.Bool, nil
+}
+
+// validateBoolExpression checks at parse time that expr, rendered with validationTemplateData, is a boolean expression.
+// Unlike EvaluateBoolExpression, it accepts NULL, which as_sql_string renders for a user attribute that validationTemplateData doesn't have.
+func validateBoolExpression(expr string) error {
+	if strings.TrimSpace(expr) == "" {
+		return fmt.Errorf("cannot evaluate empty expression")
+	}
+	if err := duckdbsql.ValidateBool(expr); err != nil {
+		return fmt.Errorf("failed to evaluate expression: %w", err)
+	}
+	return nil
 }
 
 func extractVariablesFromTemplate(tree *parse.Tree) []string {

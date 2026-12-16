@@ -1,16 +1,16 @@
 package admin
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"reflect"
-	"regexp"
 	"strings"
 	"time"
 
-	"github.com/hashicorp/go-version"
 	"github.com/rilldata/rill/admin/database"
+	"github.com/rilldata/rill/admin/pkg/authtoken"
 	"github.com/rilldata/rill/admin/provisioner"
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 	"github.com/rilldata/rill/runtime"
@@ -190,14 +190,6 @@ func (s *Service) StartDeploymentInner(ctx context.Context, depl *database.Deplo
 		return err
 	}
 
-	// Validate the desired runtime version.
-	// This is usually "latest", which the provisioner internally may resolve to an actual version.
-	runtimeVersion := proj.ProdVersion
-	err = validateRuntimeVersion(runtimeVersion)
-	if err != nil {
-		return err
-	}
-
 	// Prepare deployment annotations
 	annotations := s.NewDeploymentAnnotations(org, proj, depl.Environment)
 
@@ -242,7 +234,7 @@ func (s *Service) StartDeploymentInner(ctx context.Context, depl *database.Deplo
 		Environment:    depl.Environment,
 		Provisioner:    provisionerName,
 		Slots:          slots,
-		Version:        runtimeVersion,
+		Version:        proj.ProdVersion,
 		OverrideDiskGB: proj.OverrideDiskGB,
 		Annotations:    annotations.ToMap(),
 	})
@@ -283,6 +275,11 @@ func (s *Service) StartDeploymentInner(ctx context.Context, depl *database.Deplo
 	}
 	if err == nil {
 		// Instance already exists (resumed from hibernation). Call ReloadConfig to pick up any variable or config changes that occurred while stopped.
+		// We rotate the token since the provisioner may not have it (e.g. after the deployment moved to another provisioner).
+		err = s.rotateDeploymentAuthTokens(ctx, depl, rt)
+		if err != nil {
+			return err
+		}
 		_, err = rt.ReloadConfig(ctx, &runtimev1.ReloadConfigRequest{InstanceId: instanceID})
 		if err != nil {
 			return err
@@ -291,7 +288,7 @@ func (s *Service) StartDeploymentInner(ctx context.Context, depl *database.Deplo
 	}
 
 	// Create an access token that it can use to authenticate with the admin server.
-	dat, err := s.IssueDeploymentAuthToken(ctx, depl.ID, nil)
+	dat, err := s.issueRuntimeAuthToken(ctx, depl)
 	if err != nil {
 		return err
 	}
@@ -357,6 +354,12 @@ func (s *Service) StartDeploymentInner(ctx context.Context, depl *database.Deplo
 		Annotations:     annotations.ToMap(),
 		FrontendUrl:     frontendURL,
 	})
+	if err != nil {
+		return err
+	}
+
+	// Revoke tokens from before a provisioner switch, which discards the old instance.
+	err = s.DB.DeleteDeploymentAuthTokensForDeployment(ctx, depl.ID, dat.Token().ID.String())
 	if err != nil {
 		return err
 	}
@@ -592,14 +595,6 @@ func (s *Service) UpdateDeploymentInner(ctx context.Context, d *database.Deploym
 		return err
 	}
 
-	// Validate the desired runtime version.
-	// This is usually "latest", which the provisioner internally may resolve to an actual version.
-	runtimeVersion := proj.ProdVersion
-	err = validateRuntimeVersion(runtimeVersion)
-	if err != nil {
-		return err
-	}
-
 	// Find the runtime provisioned for this deployment
 	pr, ok, err := s.FindProvisionedRuntimeResource(ctx, d.ID)
 	if err != nil {
@@ -621,7 +616,7 @@ func (s *Service) UpdateDeploymentInner(ctx context.Context, d *database.Deploym
 	// custom domain) are handled by the drift-aware resource check below.
 	desiredArgs := &provisioner.RuntimeArgs{
 		Slots:          slots,
-		Version:        runtimeVersion,
+		Version:        proj.ProdVersion,
 		Environment:    d.Environment,
 		OverrideDiskGB: proj.OverrideDiskGB,
 	}
@@ -655,7 +650,7 @@ func (s *Service) UpdateDeploymentInner(ctx context.Context, d *database.Deploym
 			// A change to the project's or org's provisioner is applied by StartDeploymentInner the next time the deployment is (re)started.
 			Provisioner:    pr.Provisioner,
 			Slots:          slots,
-			Version:        runtimeVersion,
+			Version:        proj.ProdVersion,
 			OverrideDiskGB: proj.OverrideDiskGB,
 			Annotations:    annotations.ToMap(),
 		})
@@ -673,6 +668,10 @@ func (s *Service) UpdateDeploymentInner(ctx context.Context, d *database.Deploym
 		return err
 	}
 	defer rt.Close()
+	err = s.ensureDeploymentAuthToken(ctx, d, rt)
+	if err != nil {
+		return err
+	}
 	_, err = rt.ReloadConfig(ctx, &runtimev1.ReloadConfigRequest{
 		InstanceId: d.RuntimeInstanceID,
 	})
@@ -681,6 +680,155 @@ func (s *Service) UpdateDeploymentInner(ctx context.Context, d *database.Deploym
 	}
 
 	return nil
+}
+
+// RotateDeploymentAuthTokens revokes a deployment's auth tokens.
+// If the deployment has a runtime instance, it first pushes a new token to it, so the instance never holds a revoked token.
+// Stopped deployments get a new token when they're resumed (see StartDeploymentInner).
+func (s *Service) RotateDeploymentAuthTokens(ctx context.Context, depl *database.Deployment) error {
+	switch depl.Status {
+	case database.DeploymentStatusStopped, database.DeploymentStatusDeleted:
+		return s.DB.DeleteDeploymentAuthTokensForDeployment(ctx, depl.ID, "")
+	case database.DeploymentStatusRunning, database.DeploymentStatusUpdating, database.DeploymentStatusErrored:
+	default:
+		return fmt.Errorf("deployment is %s; retry once it's settled", depl.Status)
+	}
+
+	rt, err := s.OpenRuntimeClient(depl)
+	if err != nil {
+		return err
+	}
+	defer rt.Close()
+
+	return s.rotateDeploymentAuthTokens(ctx, depl, rt)
+}
+
+func (s *Service) rotateDeploymentAuthTokens(ctx context.Context, depl *database.Deployment, rt *client.Client) error {
+	tkn, err := s.pushDeploymentAuthToken(ctx, depl, rt)
+	if err != nil {
+		// Keep the old and new tokens since the instance may hold either.
+		return err
+	}
+	return s.DB.DeleteDeploymentAuthTokensForDeployment(ctx, depl.ID, tkn.Token().ID.String())
+}
+
+// ensureDeploymentAuthToken rotates the deployment's auth tokens if its runtime instance doesn't hold a valid one.
+// This happens after tokens are deleted directly from the database,
+// if the runtime restarted before its provisioner had a token (e.g. before the rotation that follows enabling Kubernetes Secrets),
+// or if a concurrent rotation revoked the token the instance holds.
+func (s *Service) ensureDeploymentAuthToken(ctx context.Context, depl *database.Deployment, rt *client.Client) error {
+	res, err := rt.GetInstance(ctx, &runtimev1.GetInstanceRequest{InstanceId: depl.RuntimeInstanceID, Sensitive: true})
+	if err != nil {
+		return err
+	}
+	for _, c := range res.Instance.Connectors {
+		if c.Name != res.Instance.AdminConnector {
+			continue
+		}
+		tkn, _ := c.Config.AsMap()["access_token"].(string)
+		parsed, err := authtoken.FromString(tkn)
+		if err != nil || parsed.Type != authtoken.TypeDeployment {
+			break
+		}
+		dat, err := s.DB.FindDeploymentAuthToken(ctx, parsed.ID.String())
+		if errors.Is(err, database.ErrNotFound) {
+			break
+		}
+		if err != nil {
+			// Don't replace a working token because of a failed lookup.
+			return err
+		}
+		if dat.DeploymentID == depl.ID && bytes.Equal(dat.SecretHash, parsed.SecretHash()) && (dat.ExpiresOn == nil || dat.ExpiresOn.After(time.Now())) {
+			return nil
+		}
+	}
+	return s.rotateDeploymentAuthTokens(ctx, depl, rt)
+}
+
+// pushDeploymentAuthToken issues a new deployment auth token and sets it on the runtime instance's admin connector.
+func (s *Service) pushDeploymentAuthToken(ctx context.Context, depl *database.Deployment, rt *client.Client) (AuthToken, error) {
+	res, err := rt.GetInstance(ctx, &runtimev1.GetInstanceRequest{InstanceId: depl.RuntimeInstanceID, Sensitive: true})
+	if err != nil {
+		return nil, err
+	}
+
+	var conn *runtimev1.Connector
+	for _, c := range res.Instance.Connectors {
+		if c.Name == res.Instance.AdminConnector && c.Config != nil {
+			conn = c
+		}
+	}
+	if conn == nil {
+		return nil, fmt.Errorf("admin connector %q not found on instance %q", res.Instance.AdminConnector, depl.RuntimeInstanceID)
+	}
+
+	dat, err := s.issueRuntimeAuthToken(ctx, depl)
+	if err != nil {
+		return nil, err
+	}
+
+	if conn.Config.Fields == nil {
+		conn.Config.Fields = make(map[string]*structpb.Value)
+	}
+	conn.Config.Fields["access_token"] = structpb.NewStringValue(dat.Token().String())
+
+	_, err = rt.EditInstance(ctx, &runtimev1.EditInstanceRequest{
+		InstanceId: depl.RuntimeInstanceID,
+		Connectors: res.Instance.Connectors,
+	})
+	if err != nil {
+		// EditInstance saves the edit before reloading config, which can fail on connections closed by the controller restart it triggers.
+		// So we check whether the new token was saved.
+		res, err2 := rt.GetInstance(ctx, &runtimev1.GetInstanceRequest{InstanceId: depl.RuntimeInstanceID, Sensitive: true})
+		if err2 != nil {
+			return nil, errors.Join(err, err2)
+		}
+		saved := false
+		for _, c := range res.Instance.Connectors {
+			if c.Name == res.Instance.AdminConnector && c.Config.AsMap()["access_token"] == dat.Token().String() {
+				saved = true
+			}
+		}
+		if !saved {
+			return nil, err
+		}
+	}
+
+	s.Logger.Info("pushed new deployment auth token", zap.String("deployment_id", depl.ID), observability.ZapCtx(ctx))
+	return dat, nil
+}
+
+// issueRuntimeAuthToken issues a new deployment auth token and stores it with the runtime's provisioner,
+// which passes it to the runtime when it starts, so the runtime doesn't persist it.
+func (s *Service) issueRuntimeAuthToken(ctx context.Context, depl *database.Deployment) (AuthToken, error) {
+	pr, ok, err := s.FindProvisionedRuntimeResource(ctx, depl.ID)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, fmt.Errorf("deployment %q has no provisioned runtime", depl.ID)
+	}
+	p, ok := s.ProvisionerSet[pr.Provisioner]
+	if !ok {
+		return nil, fmt.Errorf("provisioner %q is not in the provisioner set", pr.Provisioner)
+	}
+
+	dat, err := s.IssueDeploymentAuthToken(ctx, depl.ID, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	r := &provisioner.Resource{
+		ID:     pr.ID,
+		Type:   provisioner.ResourceType(pr.Type),
+		State:  pr.State,
+		Config: pr.Config,
+	}
+	err = p.SetRuntimeAccessToken(ctx, r, dat.Token().String())
+	if err != nil {
+		return nil, err
+	}
+	return dat, nil
 }
 
 // CheckDeploymentInner health checks all provisioner resources for a deployment.
@@ -809,7 +957,7 @@ func (s *Service) IssueRuntimeManagementToken(aud string) (string, error) {
 	jwt, err := s.issuer.NewToken(auth.TokenOptions{
 		AudienceURL:       aud,
 		Subject:           "admin-service",
-		TTL:               time.Hour,
+		ExpiresOn:         time.Now().Add(time.Hour),
 		SystemPermissions: []runtime.Permission{runtime.ManageInstances, runtime.ReadInstance, runtime.ManageInstance, runtime.EditTrigger, runtime.ReadObjects},
 	})
 	if err != nil {
@@ -949,23 +1097,4 @@ func (s *Service) resolveRillVersion() string {
 		return s.Version.Commit
 	}
 	return "latest"
-}
-
-func validateRuntimeVersion(ver string) error {
-	// Verify version is a valid SemVer, a full Git commit hash or 'latest'
-	if ver != "latest" {
-		_, err := version.NewVersion(ver)
-		if err != nil {
-			// Not a valid SemVer, try as a full commit hash
-			matched, err := regexp.MatchString(`\b([a-f0-9]{40})\b`, ver)
-			if err != nil {
-				return err
-			}
-			if !matched {
-				return fmt.Errorf("not a valid version %q", ver)
-			}
-		}
-	}
-
-	return nil
 }

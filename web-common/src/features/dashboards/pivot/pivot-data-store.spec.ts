@@ -10,6 +10,7 @@ import type { RuntimeClient } from "@rilldata/web-common/runtime-client/v2";
 import type { QueryClient } from "@tanstack/svelte-query";
 import { derived, get, readable, writable } from "svelte/store";
 import { describe, expect, it, vi } from "vitest";
+import { PIVOT_ROW_HEADER_KEY } from "./pivot-constants";
 import { createPivotDataStore } from "./pivot-data-store";
 import { buildExpandKey } from "./pivot-expand-keys";
 import type {
@@ -88,13 +89,18 @@ function valuesInFilter(
 
 // Answers every aggregation the store makes for a table whose `domain`
 // dimension has `domainCount` values, honouring each request's filter on
-// `domain` and its limit.
-function mockAggregations(domainCount: number) {
+// `domain` and its limit. The requests `isLoading` picks are still loading.
+function mockAggregations(
+  domainCount: number,
+  isLoading: (request: V1MetricsViewAggregationRequest) => boolean = () =>
+    false,
+) {
   const domains = Array.from({ length: domainCount }, (_, i) => `d${i}`);
   vi.mocked(createQueryServiceMetricsViewAggregation).mockImplementation(((
     _client: RuntimeClient,
     request: V1MetricsViewAggregationRequest,
   ) => {
+    if (isLoading(request)) return readable({ isFetching: true });
     const dimensions = (request.dimensions ?? []).map((d) => d.name);
     const filteredDomains = valuesInFilter(request.where, "domain");
     const requestDomains = filteredDomains
@@ -140,6 +146,69 @@ describe("createPivotDataStore column truncation", () => {
     const state = get(createPivotDataStore(ctx, readable(config)));
 
     expect(state.columnTruncation).toEqual({ shown: 50, total: undefined });
+  });
+});
+
+describe("createPivotDataStore while the measures move between rows and columns", () => {
+  // Sorted by the first domain's impressions
+  const onRows: PivotDataStoreConfig = {
+    ...config,
+    allMeasures: [{ name: "impressions" }],
+    measuresOnRows: true,
+    pivot: { ...config.pivot, sorting: [{ id: "c0v0m0", desc: true }] },
+  };
+  const onColumns: PivotDataStoreConfig = { ...onRows, measuresOnRows: false };
+  // The row axis query lists the publishers, and the row totals query of a
+  // measure sort filters them
+  const isPublisherQuery = (
+    request: V1MetricsViewAggregationRequest,
+    filtered: boolean,
+  ) =>
+    request.dimensions?.map((d) => d.name).join() === "publisher" &&
+    !!valuesInFilter(request.where, "publisher") === filtered;
+
+  function switchLayout(
+    from: PivotDataStoreConfig,
+    to: PivotDataStoreConfig,
+    reloadsRowTotals: boolean,
+  ) {
+    let loading = false;
+    mockAggregations(
+      2,
+      (request) => loading && isPublisherQuery(request, reloadsRowTotals),
+    );
+    const configStore = writable(from);
+    let state: PivotDataState | undefined;
+    const unsubscribe = createPivotDataStore(ctx, configStore).subscribe(
+      (next) => (state = next),
+    );
+    const lastTable = state!;
+    loading = true;
+    configStore.set(to);
+    unsubscribe();
+    expect(state?.isFetching).toBe(true);
+    return { lastTable, loadingTable: state! };
+  }
+
+  it.each([
+    ["rows to columns", onRows, onColumns],
+    ["columns to rows", onColumns, onRows],
+  ])(
+    "keeps the last table while the row axis loads, from %s",
+    (_, from, to) => {
+      const { lastTable, loadingTable } = switchLayout(from, to, false);
+      expect(loadingTable.columnDef).toBe(lastTable.columnDef);
+      expect(loadingTable.data).toEqual(lastTable.data);
+    },
+  );
+
+  it("shows the last rows without measure rows under the new columns", () => {
+    // While the row totals load, the last table's rows go out with the new
+    // table's column definitions, which read the classic rows
+    const { lastTable, loadingTable } = switchLayout(onRows, onColumns, true);
+    expect(loadingTable.columnDef).not.toBe(lastTable.columnDef);
+    expect(loadingTable.data[0]).toMatchObject({ publisher: "A" });
+    expect(loadingTable.data[0]).not.toHaveProperty(PIVOT_ROW_HEADER_KEY);
   });
 });
 

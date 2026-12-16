@@ -16,8 +16,8 @@ func TestMotherDuckModeEnforcement(t *testing.T) {
 		cfg := testruntime.AcquireConnector(t, "motherduck")
 		cfg["mode"] = "read"
 
-		handle, err := drivers.Open(t.Context(), "motherduck", "", "test", cfg,
-			storage.MustNew(t.TempDir(), nil),
+		handle, err := drivers.Open(t.Context(), "motherduck", "motherduck", "test", cfg,
+			storage.MustNew(t.TempDir(), nil).WithPrefix("test", "motherduck"),
 			activity.NewNoopClient(),
 			zap.NewNop())
 		require.NoError(t, err)
@@ -42,8 +42,8 @@ func TestMotherDuckModeEnforcement(t *testing.T) {
 		cfg := testruntime.AcquireConnector(t, "motherduck")
 		cfg["mode"] = "readwrite"
 
-		handle, err := drivers.Open(t.Context(), "motherduck", "", "test", cfg,
-			storage.MustNew(t.TempDir(), nil),
+		handle, err := drivers.Open(t.Context(), "motherduck", "motherduck", "test", cfg,
+			storage.MustNew(t.TempDir(), nil).WithPrefix("test", "motherduck"),
 			activity.NewNoopClient(),
 			zap.NewNop())
 		require.NoError(t, err)

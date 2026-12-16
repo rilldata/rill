@@ -31,6 +31,7 @@
           currentExecution:
             $alertQuery.data.resource.alert.state.currentExecution,
           result: info.row.original.result,
+          deliveries: info.row.original.deliveries ?? [],
         }),
     },
   ];

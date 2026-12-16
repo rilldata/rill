@@ -1,0 +1,4 @@
+warning lost NO_MEASURES datasets[orders]: the dataset has no metrics that could be imported, and a metrics view needs at least one measure, so it is not imported (fields: 4)
+warning refused EXPRESSION_DIALECT_MISSING datasets[orders].fields[currency]: the expression has no variant for DUCKDB and no portable one (it has SNOWFLAKE)
+warning refused EXPRESSION_DIALECT_MISSING datasets[orders].fields[discounted_amount]: the expression has no variant for DUCKDB and no portable one (it has SNOWFLAKE)
+warning refused EXPRESSION_DIALECT_MISSING metrics[total_amount]: the expression has no variant for DUCKDB and no portable one (it has SNOWFLAKE)

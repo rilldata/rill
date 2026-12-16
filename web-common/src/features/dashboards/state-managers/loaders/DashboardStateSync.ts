@@ -204,20 +204,22 @@ export class DashboardStateSync {
 
     // Init the store with state we got from dataLoader
     metricsExplorerStore.init(this.exploreName, initExploreState);
-    // Get time controls state after explore state is initialized.
-    const timeControlsState = get(this.timeControlStore);
     // Get the updated url params. If we merged state other than the url we would need to navigate to it.
     const redirectUrl = this.getUrlForExploreState(initExploreState);
+    // Feed the filter managers before saving the session store, since it reads their params.
+    this.expressionFilterParamsTracker.setUrlParams(redirectUrl.searchParams);
+    this.timeFilterParamsTracker.setUrlParams(redirectUrl.searchParams);
 
     // Update session storage with the initial state
-    const exploreUrlParams = updateExploreSessionStore(
-      this.exploreName,
-      this.extraPrefix,
-      initExploreState,
+    const exploreUrlParams = updateExploreSessionStore({
+      exploreName: this.exploreName,
+      storageNamespacePrefix: this.extraPrefix,
+      exploreState: initExploreState,
       exploreSpec,
       metricsViewSpec,
-      timeControlsState,
-    );
+      expressionFilterManager: this.expressionFilterManager,
+      timeFilterManager: this.timeFilterManager,
+    });
     if (!this.dataLoader.disableMostRecentDashboardState) {
       // Update "most recent explore state" with the initial state
       if (exploreUrlParams) {
@@ -237,8 +239,6 @@ export class DashboardStateSync {
     }
     this.lastEphemeralMeasures = initExploreState.ephemeralMeasures;
 
-    this.expressionFilterParamsTracker.setUrlParams(redirectUrl.searchParams);
-    this.timeFilterParamsTracker.setUrlParams(redirectUrl.searchParams);
     // If the current url same as the new url then there is no need to do anything
     if (redirectUrl.search === pageState.url.search) {
       this.initialized = true;
@@ -328,20 +328,18 @@ export class DashboardStateSync {
       this.timeFilterManager,
     );
 
-    // Get time controls state after explore state is updated.
-    const timeControlsState = get(this.timeControlStore);
-
     // Get the full updated state and save to session storage
     const updatedExploreState =
       get(metricsExplorerStore).entities[this.exploreName];
-    const exploreUrlParams = updateExploreSessionStore(
-      this.exploreName,
-      this.extraPrefix,
-      updatedExploreState,
+    const exploreUrlParams = updateExploreSessionStore({
+      exploreName: this.exploreName,
+      storageNamespacePrefix: this.extraPrefix,
+      exploreState: updatedExploreState,
       exploreSpec,
       metricsViewSpec,
-      timeControlsState,
-    );
+      expressionFilterManager: this.expressionFilterManager,
+      timeFilterManager: this.timeFilterManager,
+    });
     if (!this.dataLoader.disableMostRecentDashboardState) {
       // Update "most recent explore state" with updated state from url
       if (exploreUrlParams) {
@@ -386,22 +384,25 @@ export class DashboardStateSync {
     const { data: validSpecData } = get(this.dataLoader.validSpecQuery);
     const exploreSpec = validSpecData?.explore ?? {};
     const metricsViewSpec = validSpecData?.metricsView ?? {};
-    const timeControlsState = get(this.timeControlStore);
 
     const pageState = get(page);
 
     // Get the new url params for the updated state
     const newUrl = this.getUrlForExploreState(exploreState);
+    // Feed the filter managers before saving the session store, since it reads their params.
+    this.expressionFilterParamsTracker.setUrlParams(newUrl.searchParams);
+    this.timeFilterParamsTracker.setUrlParams(newUrl.searchParams);
 
     // Update the session storage with the new explore state.
-    const exploreUrlParams = updateExploreSessionStore(
-      this.exploreName,
-      this.extraPrefix,
+    const exploreUrlParams = updateExploreSessionStore({
+      exploreName: this.exploreName,
+      storageNamespacePrefix: this.extraPrefix,
       exploreState,
       exploreSpec,
       metricsViewSpec,
-      timeControlsState,
-    );
+      expressionFilterManager: this.expressionFilterManager,
+      timeFilterManager: this.timeFilterManager,
+    });
     if (!this.dataLoader.disableMostRecentDashboardState) {
       // Update "most recent explore state" with updated state.
       // Since we do not update the state per action we do it here as blanket update.
@@ -418,8 +419,6 @@ export class DashboardStateSync {
       );
     }
 
-    this.expressionFilterParamsTracker.setUrlParams(newUrl.searchParams);
-    this.timeFilterParamsTracker.setUrlParams(newUrl.searchParams);
     // If the state didnt result in a new url then skip goto.
     // This avoids adding redundant urls to the history.
     if (newUrl.search !== pageState.url.search) {

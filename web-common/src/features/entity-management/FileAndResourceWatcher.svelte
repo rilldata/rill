@@ -1,6 +1,7 @@
 <script lang="ts">
   import ErrorPage from "@rilldata/web-common/components/ErrorPage.svelte";
   import { fileArtifacts } from "@rilldata/web-common/features/entity-management/file-artifacts";
+  import { getLocale } from "@rilldata/web-common/lib/i18n/gen/runtime";
   import { queryClient } from "@rilldata/web-common/lib/svelte-query/globalQueryClient";
   import { useRuntimeClient } from "@rilldata/web-common/runtime-client/v2";
   import { onDestroy, setContext } from "svelte";
@@ -43,7 +44,9 @@
 
   const status = watcher.status;
 
-  const watcherEndpoint = `${runtimeClient.host}/v1/instances/${runtimeClient.instanceId}/sse?events=file,resource`;
+  // The locale localizes the resources in the events like the resource APIs do (see createLocaleInterceptor),
+  // since the events overwrite the cached GetResource responses.
+  const watcherEndpoint = `${runtimeClient.host}/v1/instances/${runtimeClient.instanceId}/sse?events=file,resource&resources_locale=${encodeURIComponent(getLocale())}`;
   watcher.start(watcherEndpoint);
   void fileArtifacts.init(runtimeClient, queryClient);
 

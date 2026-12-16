@@ -332,6 +332,11 @@ func generateNullRecords(schema *runtimev1.StructType) *structpb.Struct {
 	return &nullStruct
 }
 
+// maxNullFilledBuckets is the size of a response beyond which null filling adds no more empty buckets.
+// Each gap is capped on its own too, but that alone lets a fine grain over sparse rows build millions of buckets;
+// the total matches the default interactive row cap that bounds a time spine pushed down to the database.
+const maxNullFilledBuckets = 10_000
+
 func addNulls(data []*runtimev1.TimeSeriesValue, nullRecords *structpb.Struct, start, end time.Time, g timeutil.TimeGrain, d duration.Duration, tz *time.Location, newImplementation bool) []*runtimev1.TimeSeriesValue {
 	if newImplementation {
 		return addNullsNew(data, nullRecords, start, end, g, d, tz)
@@ -339,7 +344,7 @@ func addNulls(data []*runtimev1.TimeSeriesValue, nullRecords *structpb.Struct, s
 
 	i := 0
 	for start.Before(end) {
-		if i > 5000 {
+		if i > 5000 || len(data) >= maxNullFilledBuckets {
 			break // safety break
 		}
 		i++
@@ -368,7 +373,7 @@ func addTo(t time.Time, g timeutil.TimeGrain, d duration.Duration, tz *time.Loca
 func addNullsNew(data []*runtimev1.TimeSeriesValue, nullRecords *structpb.Struct, start, end time.Time, g timeutil.TimeGrain, d duration.Duration, tz *time.Location) []*runtimev1.TimeSeriesValue {
 	i := 0
 	for start.Before(end) {
-		if i > 5000 {
+		if i > 5000 || len(data) >= maxNullFilledBuckets {
 			break // safety break
 		}
 		i++

@@ -35,6 +35,7 @@ import (
 	"github.com/rilldata/rill/runtime/drivers"
 	"github.com/rilldata/rill/runtime/parser"
 	"github.com/rilldata/rill/runtime/pkg/activity"
+	"github.com/rilldata/rill/runtime/pkg/email"
 	"github.com/rilldata/rill/runtime/pkg/oauthclient"
 	"github.com/rilldata/rill/runtime/pkg/safehttp"
 	"github.com/rilldata/rill/runtime/storage"
@@ -399,6 +400,11 @@ func (h *handle) AsNotifier(properties map[string]any) (drivers.Notifier, error)
 
 func (h *handle) AsMCP() (drivers.MCPService, bool) {
 	return h, true
+}
+
+// AsEmailSender implements drivers.Handle.
+func (h *handle) AsEmailSender() (email.Sender, bool) {
+	return nil, false
 }
 
 // OAuthConfig implements drivers.MCPService.

@@ -42,6 +42,9 @@ type Instance struct {
 	AIConnector string
 	// ProjectAIConnector is an override of AIConnector that may be set in rill.yaml.
 	ProjectAIConnector string
+	// EmailConnector is the SMTP connector that sends report and alert emails, set with `email_connector` in rill.yaml.
+	// If empty, emails are sent with the runtime's own sender.
+	EmailConnector string `db:"email_connector"`
 	// Driver name for catalog
 	CatalogConnector string
 	// CreatedOn is when the instance was created
@@ -184,6 +187,12 @@ func (i *Instance) ResolveAIConnector() string {
 		return i.ProjectAIConnector
 	}
 	return i.AIConnector
+}
+
+// Editable returns whether the instance serves an editable deployment.
+// The admin service sets the "rill.watch_repo" system variable for them, and writes their variables to env files in the repo instead of the instance.
+func (i *Instance) Editable() bool {
+	return i.SystemVariables["rill.watch_repo"] == "true"
 }
 
 // ResolveVariables returns the final resolved variables

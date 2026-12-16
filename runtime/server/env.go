@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"strings"
 
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 	"github.com/rilldata/rill/runtime"
@@ -58,11 +59,7 @@ func (s *Server) PushEnv(ctx context.Context, req *runtimev1.PushEnvRequest) (*r
 
 	var addedCount, changedCount int32
 
-	for env, local := range localPerEnv {
-		if env != "" && env != inst.Environment {
-			// only allow pushing base variables or variables for the current environment
-			continue
-		}
+	for env, local := range envVariablesToPush(inst.Environment, localPerEnv, cloudPerEnv) {
 		cloud := cloudPerEnv[env]
 
 		// Merge: start with cloud, overlay local; track what changed
@@ -95,4 +92,57 @@ func (s *Server) PushEnv(ctx context.Context, req *runtimev1.PushEnvRequest) (*r
 		AddedCount:   addedCount,
 		ChangedCount: changedCount,
 	}, nil
+}
+
+// envVariablesToPush returns the local variables to push, keyed by the environment they are pushed to.
+//
+// Shared variables (the empty environment) apply to prod, so changing them requires permission to manage prod.
+// A prod instance pushes the base .env file to the shared variables and its .prod.env file to the prod variables.
+// Any other instance pushes to its own environment only, which is all that an editable dev deployment is allowed to change:
+//   - Its .<environment>.env file is authoritative for the names it sets, like when the project is parsed.
+//   - From the base .env file, it only pushes names that the environment doesn't set, locally or in the cloud,
+//     and whose value differs from the shared variable, so that shared values don't become overrides in the environment.
+//
+// The base file can't be compared with the shared variables for names the environment sets,
+// because the admin service leaves shared variables out of the config when the environment overrides them (comparing names case-insensitively),
+// and the config reloader then leaves their old values in the base file.
+// Deciding per name this way also makes a second push of unchanged files a no-op.
+func envVariablesToPush(environment string, localPerEnv, cloudPerEnv map[string]map[string]string) map[string]map[string]string {
+	if environment == "" || environment == "prod" {
+		res := map[string]map[string]string{"": localPerEnv[""]}
+		if environment != "" {
+			res[environment] = localPerEnv[environment]
+		}
+		return res
+	}
+
+	local := localPerEnv[environment]
+	envNames := make(map[string]bool)
+	for k := range local {
+		envNames[strings.ToLower(k)] = true
+	}
+	for k := range cloudPerEnv[environment] {
+		envNames[strings.ToLower(k)] = true
+	}
+
+	// Variable names are compared case-insensitively, like in the admin service.
+	shared := make(map[string]string)
+	for k, v := range cloudPerEnv[""] {
+		shared[strings.ToLower(k)] = v
+	}
+
+	res := maps.Clone(local)
+	if res == nil {
+		res = make(map[string]string)
+	}
+	for k, v := range localPerEnv[""] {
+		if envNames[strings.ToLower(k)] {
+			continue
+		}
+		if s, ok := shared[strings.ToLower(k)]; ok && s == v {
+			continue
+		}
+		res[k] = v
+	}
+	return map[string]map[string]string{environment: res}
 }

@@ -107,6 +107,16 @@ func (r *Runtime) InstanceHealth(ctx context.Context, instanceID string) (*Insta
 
 	res := &InstanceHealth{}
 
+	ctrl, err := r.Controller(ctx, instanceID)
+	if err != nil {
+		if errors.Is(err, drivers.ErrNotFound) {
+			return nil, err
+		}
+		res.Controller = err.Error()
+		return res, nil
+	}
+
+	// Read after the controller is ready, since a restored instance only gets its variables just before its controller starts.
 	inst, err := r.Instance(ctx, instanceID)
 	if err != nil {
 		return nil, err
@@ -115,12 +125,6 @@ func (r *Runtime) InstanceHealth(ctx context.Context, instanceID string) (*Insta
 	cfg, err := inst.Config()
 	if err != nil {
 		return nil, err
-	}
-
-	ctrl, err := r.Controller(ctx, instanceID)
-	if err != nil {
-		res.Controller = err.Error()
-		return res, nil
 	}
 
 	parser, err := ctrl.Get(ctx, GlobalProjectParserName, false)

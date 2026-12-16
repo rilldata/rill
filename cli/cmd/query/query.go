@@ -57,25 +57,10 @@ func QueryCmd(ch *cmdutil.Helper) *cobra.Command {
 			if len(cmdArgs) > 0 {
 				project = cmdArgs[0]
 			}
-			if !local && project == "" {
-				if !ch.Interactive {
-					return fmt.Errorf("set --project to target a Rill Cloud project, or use --local to target a locally running Rill project")
-				}
-				// Check if a local Rill project is running; if so, target it automatically.
-				if cmdutil.IsLocalRillRunning(cmd.Context()) {
-					local = true
-				} else {
-					var err error
-					project, err = ch.InferProjectName(cmd.Context(), path, "set --project to target a Rill Cloud project, or use --local to target a locally running Rill project")
-					if err != nil {
-						return err
-					}
-				}
-			}
-
-			// If targeting a local runtime, verify that rill start is running.
-			if local && !cmdutil.IsLocalRillRunning(cmd.Context()) {
-				return fmt.Errorf("could not connect to a local Rill project on http://localhost:9009 (run `rill start` to start the project, then retry this query)")
+			var err error
+			project, local, err = ch.ResolveRuntimeTarget(cmd.Context(), project, path, local)
+			if err != nil {
+				return err
 			}
 
 			// Connect to the runtime

@@ -21,4 +21,4 @@ Common operations get named functions (`Clone`, `Fetch`, `Status`, `Pull`, `Push
 - `remote.go` — remote listing and management
 - `sync.go` — status, fetch, pull, push, merge
 - `github.go` — GitHub remote URL parsing and normalization
-- `gitignore.go` — `.gitignore` management via a `drivers.RepoStore`
+- `gitignore.go` — `.gitignore` management via a `drivers.RepoStore` or an `os.Root`

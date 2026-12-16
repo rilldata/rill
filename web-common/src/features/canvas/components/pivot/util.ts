@@ -18,6 +18,7 @@ import {
 import {
   COMPARISON_DELTA,
   COMPARISON_PERCENT,
+  type PivotChipData,
   PivotChipType,
   type PivotDashboardContext,
   type PivotDataStoreConfig,
@@ -391,6 +392,33 @@ export const usePivotForCanvas = (
 
   return pivotDataStore;
 };
+
+/**
+ * The row and column chips of a canvas pivot from its YAML, as "Go to
+ * Explore" carries them. With `measures_on: rows` the measure chips follow
+ * the row dimensions, as the innermost row level (see pivot-row-levels.ts).
+ */
+export function pivotChipsFromSpec(
+  spec: PivotSpec,
+  metricsViewSpec: V1MetricsViewSpec | undefined,
+): { rows: PivotChipData[]; columns: PivotChipData[] } {
+  const measureChips = tableFieldMapper(
+    fieldNames(spec.measures),
+    metricsViewSpec,
+    spec.adhoc_measures,
+  );
+  const measuresOnRows = spec.measures_on === "rows";
+  return {
+    rows: [
+      ...tableFieldMapper(fieldNames(spec.row_dimensions), metricsViewSpec),
+      ...(measuresOnRows ? measureChips : []),
+    ],
+    columns: [
+      ...tableFieldMapper(fieldNames(spec.col_dimensions), metricsViewSpec),
+      ...(measuresOnRows ? [] : measureChips),
+    ],
+  };
+}
 
 export function tableFieldMapper(
   fields: string[],

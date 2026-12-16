@@ -74,7 +74,7 @@ partitions:
 connector: bigquery
 sql: |
   SELECT * FROM `project.dataset.table`
-  WHERE _PARTITIONTIME = '{{ .partition.partition_time }}'
+  WHERE _PARTITIONTIME = {{ as_sql_string .partition.partition_time }}
 
 output:
   connector: duckdb  
@@ -95,7 +95,7 @@ partitions:
 connector: redshift
 sql: |
   SELECT * FROM transactions
-  WHERE DATE_TRUNC('month', transaction_date) = '{{ .partition.month }}'
+  WHERE DATE_TRUNC('month', transaction_date) = {{ as_sql_string .partition.month }}
 
 output:
   connector: duckdb
@@ -116,7 +116,7 @@ partitions:
       rillqa.public.horror_movies 
     where "year" > '1999-01-01' limit 3
 
-sql: select * from rillqa.public.horror_movies where date_trunc('YEAR', release_date) = '{{ .partition.year }}'
+sql: select * from rillqa.public.horror_movies where date_trunc('YEAR', release_date) = {{ as_sql_string .partition.year }}
 
 output:
   connector: duckdb  
@@ -139,7 +139,7 @@ partitions:
 connector: mysql
 sql: |
   SELECT * FROM orders
-  WHERE DATE(order_date) = '{{ .partition.order_day }}'
+  WHERE DATE(order_date) = {{ as_sql_string .partition.order_day }}
 
 output:
   connector: duckdb
@@ -160,7 +160,7 @@ partitions:
 connector: postgres
 sql: |
   SELECT * FROM events
-  WHERE DATE_TRUNC('day', created_at) = '{{ .partition.partition_day }}'
+  WHERE DATE_TRUNC('day', created_at) = {{ as_sql_string .partition.partition_day }}
 
 output:
   connector: duckdb
@@ -177,6 +177,8 @@ Using Athena, BigQuery, MySQL, Postgres, Redshift, or Snowflake for partition di
 
 :::tip Using the SQL partition in the YAML
 Depending on the column name of the partition, you can reference the partition using `{{ .partition.<column_name> }}` in the model's SQL query.
+
+Partition values are rendered into the text of the query. To use a value as a string, render it with `{{ as_sql_string .partition.<column_name> }}`, which adds the quotes and escapes the value for the database that runs the query. Do not put quotes around the reference yourself: a value that contains a quote, such as a file named `it's.parquet`, would then end the string early and change the query.
 ```yaml
 partitions:
   sql: SELECT range AS num FROM range(0,10)
@@ -219,7 +221,7 @@ partitions:
   glob:
     path: gs://my-bucket/y=*/m=*/d=*/*.csv
     partition: hive
-sql: SELECT *, '{{ .partition.y }}-{{ .partition.m }}-{{ .partition.d }}' AS day FROM read_csv('{{ .partition.uri }}/*.csv')
+sql: SELECT *, {{ as_sql_string (printf "%s-%s-%s" .partition.y .partition.m .partition.d) }} AS day FROM read_csv({{ as_sql_string (printf "%s/*.csv" .partition.uri) }})
 ```
 
 :::note `partition: hive` and `partition: directory`
@@ -235,7 +237,7 @@ partitions:
   glob:
     connector: gcs
     path: gs://path/to/file/**/*.parquet
-sql: SELECT * FROM read_parquet('{{ .partition.uri }}')
+sql: SELECT * FROM read_parquet({{ as_sql_string .partition.uri }})
 ```
 :::
 
@@ -255,7 +257,7 @@ partitions:
     partition: directory
     start: s3://bucket/year=2026/month=03
     end: s3://bucket/year=2026/month=04
-sql: SELECT * FROM read_parquet('{{ .partition.uri }}/*.parquet')
+sql: SELECT * FROM read_parquet({{ as_sql_string (printf "%s/*.parquet" .partition.uri) }})
 ```
 
 ```yaml
@@ -265,7 +267,7 @@ partitions:
     path: s3://bucket/year=*/month=*/day=*/*.parquet
     partition: directory
     last: 30
-sql: SELECT * FROM read_parquet('{{ .partition.uri }}/*.parquet')
+sql: SELECT * FROM read_parquet({{ as_sql_string (printf "%s/*.parquet" .partition.uri) }})
 ```
 
 :::note

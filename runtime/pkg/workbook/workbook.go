@@ -2,14 +2,18 @@
 package workbook
 
 import (
+	"archive/zip"
+	"context"
 	"io"
 
-	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 	"github.com/xuri/excelize/v2"
 )
 
 // Write validates req and writes it to w as an .xlsx file.
-func Write(w io.Writer, req *runtimev1.CanvasWorkbookExportRequest) error {
+// It stops with ctx's error once ctx is done: it checks between the rows of the data sheets,
+// between the blocks of the dashboard sheets, before every write to them and between the rows it streams to them,
+// and while it writes the file out.
+func Write(ctx context.Context, w io.Writer, req *Request) error {
 	if err := validate(req); err != nil {
 		return err
 	}
@@ -22,49 +26,77 @@ func Write(w io.Writer, req *runtimev1.CanvasWorkbookExportRequest) error {
 		return err
 	}
 	wr := &writer{
+		ctx:            ctx,
 		f:              f,
 		req:            req,
 		styles:         styles,
 		names:          newNamer(),
-		dataSheets:     make(map[string]*runtimev1.WorkbookDataSheet, len(req.DataSheets)),
-		dataSheetNames: make(map[string]string, len(req.DataSheets)),
+		dataSheets:     make(map[string]*dataSheet, len(req.dataSheets)),
+		dataSheetNames: make(map[string]string, len(req.dataSheets)),
+		formats:        make(map[string]*dataSheetFormats, len(req.dataSheets)),
 	}
 	if err := wr.createSheets(); err != nil {
 		return err
 	}
+	// Selecting the first sheet reads every sheet, so it's done while they're empty:
+	// once a sheet is streamed, reading it would decode what the stream holds of it.
+	f.SetActiveSheet(0)
 	// Data sheets go first so the charts on the dashboard sheets reference cells that exist.
-	for _, ds := range req.DataSheets {
+	for _, ds := range req.dataSheets {
 		if err := wr.writeDataSheet(wr.dataSheetNames[ds.Id], ds); err != nil {
 			return err
 		}
 	}
-	for i, sheet := range req.DashboardSheets {
+	if err := wr.planPreviewFormats(); err != nil {
+		return err
+	}
+	for i, sheet := range req.pb.DashboardSheets {
 		if err := wr.writeDashboardSheet(wr.dashboardSheetNames[i], sheet); err != nil {
 			return err
 		}
 	}
-	f.SetActiveSheet(0)
-	if err := f.SetDocProps(&excelize.DocProperties{Title: req.Meta.GetTitle(), Creator: "Rill"}); err != nil {
+	if err := f.SetDocProps(&excelize.DocProperties{Title: req.Title(), Creator: "Rill"}); err != nil {
 		return err
 	}
+	// Excelize compresses the file into a buffer before copying it to w, so the context is checked under the compression.
+	f.SetZipWriter(func(w io.Writer) excelize.ZipWriter { return zip.NewWriter(ctxWriter{ctx: ctx, w: w}) })
 	return f.Write(w)
 }
 
+// writer holds the state of one call to Write.
 type writer struct {
+	// The context of the call to Write, which every write to a dashboard sheet checks (see reserve).
+	ctx    context.Context
 	f      *excelize.File
-	req    *runtimev1.CanvasWorkbookExportRequest
+	req    *Request
 	styles *styleSet
 	names  *namer
-	// Sheet names in the order of req.DashboardSheets.
+	// Sheet names in the order of the request's dashboard sheets.
 	dashboardSheetNames []string
 	// Data sheets and their sheet names by data sheet id.
-	dataSheets     map[string]*runtimev1.WorkbookDataSheet
+	dataSheets     map[string]*dataSheet
 	dataSheetNames map[string]string
+	// The conditional formats of each data sheet by data sheet id, resolved once (see sheetFormats).
+	formats map[string]*dataSheetFormats
+	// Whether each table preview gets its data sheet's formats, in workbook order (see planPreviewFormats),
+	// and the number of previews written so far.
+	previewPlans    []previewPlan
+	previewsWritten int
+
+	// Cells written to the dashboard sheets, counting a row of each merged range as a cell (see reserve).
+	cells int
+	// The dashboard sheet being written.
+	sheet dashboardSheet
+}
+
+// gridRange is a range of cells of a dashboard sheet, from its first cell to its last (1-based).
+type gridRange struct {
+	col, row, toCol, toRow int
 }
 
 // createSheets allocates every sheet up front, dashboard sheets first, so the workbook keeps the canvas order.
 func (w *writer) createSheets() error {
-	for i, sheet := range w.req.DashboardSheets {
+	for i, sheet := range w.req.pb.DashboardSheets {
 		title := sheet.Title
 		if title == "" {
 			title = "Dashboard"
@@ -80,7 +112,7 @@ func (w *writer) createSheets() error {
 		}
 		w.dashboardSheetNames = append(w.dashboardSheetNames, name)
 	}
-	for _, ds := range w.req.DataSheets {
+	for _, ds := range w.req.dataSheets {
 		title := "Data"
 		if ds.Title != "" {
 			title = "Data - " + ds.Title
@@ -93,4 +125,17 @@ func (w *writer) createSheets() error {
 		w.dataSheetNames[ds.Id] = name
 	}
 	return nil
+}
+
+// ctxWriter fails its writes once its context is done, which stops excelize while it compresses the workbook.
+type ctxWriter struct {
+	ctx context.Context
+	w   io.Writer
+}
+
+func (c ctxWriter) Write(p []byte) (int, error) {
+	if err := c.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return c.w.Write(p)
 }

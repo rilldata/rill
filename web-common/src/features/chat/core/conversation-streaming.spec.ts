@@ -3,7 +3,11 @@ import {
   Message,
 } from "@rilldata/web-common/proto/gen/rill/runtime/v1/api_pb";
 import { queryClient } from "@rilldata/web-common/lib/svelte-query/globalQueryClient";
-import { getRuntimeServiceGetConversationQueryKey } from "@rilldata/web-common/runtime-client";
+import {
+  getRuntimeServiceGetConversationQueryKey,
+  getRuntimeServiceListResourcesQueryKey,
+} from "@rilldata/web-common/runtime-client";
+import { ResourceKind } from "@rilldata/web-common/features/entity-management/resource-selectors";
 import type { RuntimeClient } from "@rilldata/web-common/runtime-client/v2";
 import { get, writable } from "svelte/store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -107,7 +111,10 @@ vi.mock("@rilldata/web-common/runtime-client/sse", () => {
 
 import { SSEHttpError as MockedSSEHttpError } from "@rilldata/web-common/runtime-client/sse";
 
+import { featureFlags } from "../../feature-flags";
 import { Conversation } from "./conversation";
+import { rememberModelChoice } from "./model-choice";
+import { NEW_CONVERSATION_ID } from "./utils";
 
 const INSTANCE_ID = "test-instance";
 
@@ -117,8 +124,51 @@ const mockRuntimeClient = {
   getJwt: () => undefined,
 } as unknown as RuntimeClient;
 
+/** Waits for startStreaming to build the request and register its listeners. */
+function startedStreaming() {
+  return new Promise((resolve) => setTimeout(resolve));
+}
+
+/** Caches the project's translations, which the conversation reads when sending a prompt. */
+function setTranslations(names: string[]) {
+  queryClient.setQueryData(
+    getRuntimeServiceListResourcesQueryKey(INSTANCE_ID, {
+      kind: ResourceKind.Translation,
+    }),
+    { resources: names.map((name) => ({ meta: { name: { name } } })) },
+  );
+}
+
 function latestConnection() {
   return fakeStreams[fakeStreams.length - 1];
+}
+
+// Sends a prompt and returns the request body the stream was started with.
+async function sendPrompt(conversation: Conversation) {
+  const streamsBefore = fakeStreams.length;
+  conversation.draftMessage.set("hi");
+  const sendPromise = conversation.sendMessage({}).catch(() => {});
+  await vi.waitFor(() => {
+    expect(fakeStreams.length).toBeGreaterThan(streamsBefore);
+    expect(latestConnection().start).toHaveBeenCalled();
+  });
+  const stream = latestConnection();
+  stream.fireConnection("close");
+  await sendPromise;
+  return (stream.options as { body: Record<string, unknown> }).body;
+}
+
+function existingConversation() {
+  queryClient.setQueryData<GetConversationResponse>(
+    getRuntimeServiceGetConversationQueryKey(INSTANCE_ID, {
+      conversationId: "conv-1",
+    }),
+    new GetConversationResponse({
+      conversation: { id: "conv-1" },
+      isOwner: true,
+    }),
+  );
+  return new Conversation(mockRuntimeClient, "conv-1");
 }
 
 function getCachedData(conversationId: string) {
@@ -132,6 +182,7 @@ function getCachedData(conversationId: string) {
 describe("Conversation streaming", () => {
   beforeEach(() => {
     queryClient.clear();
+    setTranslations([]);
     fakeStreams.length = 0;
     latestCreateOptions = undefined;
   });
@@ -161,8 +212,7 @@ describe("Conversation streaming", () => {
 
     const sendPromise = conversation.sendMessage({}).catch(() => {});
     // Let startStreaming register its listeners.
-    await Promise.resolve();
-    await Promise.resolve();
+    await startedStreaming();
 
     const stream = latestConnection();
     expect(stream).toBeDefined();
@@ -206,8 +256,7 @@ describe("Conversation streaming", () => {
       conversation.draftMessage.set(prompt);
       const sendPromise = conversation.sendMessage({});
       // Let startStreaming register its listeners.
-      await Promise.resolve();
-      await Promise.resolve();
+      await startedStreaming();
 
       const stream = latestConnection();
       stream.deliver(
@@ -243,8 +292,7 @@ describe("Conversation streaming", () => {
     conversation.draftMessage.set("hi");
 
     const sendPromise = conversation.sendMessage({}).catch(() => {});
-    await Promise.resolve();
-    await Promise.resolve();
+    await startedStreaming();
 
     const stream = latestConnection();
     stream.deliver("error", { code: "internal", error: "boom" });
@@ -260,8 +308,7 @@ describe("Conversation streaming", () => {
     conversation.draftMessage.set("hi");
 
     const sendPromise = conversation.sendMessage({}).catch(() => {});
-    await Promise.resolve();
-    await Promise.resolve();
+    await startedStreaming();
 
     const conn = latestConnection();
     conn.fireConnection(
@@ -283,8 +330,7 @@ describe("Conversation streaming", () => {
     conversation.draftMessage.set("hi");
 
     const sendPromise = conversation.sendMessage({}).catch(() => {});
-    await Promise.resolve();
-    await Promise.resolve();
+    await startedStreaming();
 
     latestCreateOptions?.subscriber?.onParseError?.(new Error("invalid json"), {
       type: "message",
@@ -297,5 +343,70 @@ describe("Conversation streaming", () => {
     expect(get(conversation.streamError)).toBe(
       "Failed to process server response",
     );
+  });
+
+  describe("locale", () => {
+    // Runtimes that predate translations reject the unknown field, so it's only sent to projects with translations.
+    it("doesn't send the locale to projects without translations", async () => {
+      const body = await sendPrompt(existingConversation());
+      expect(body.locale).toBeUndefined();
+    });
+
+    it("sends the locale to projects with translations", async () => {
+      setTranslations(["es"]);
+      const body = await sendPrompt(existingConversation());
+      expect(body.locale).toBe("en");
+    });
+  });
+
+  describe("model and effort", () => {
+    afterEach(() => {
+      localStorage.clear();
+      featureFlags.chatModelPicker.resetToDefault();
+    });
+
+    it("sends the picked model and effort with prompts", async () => {
+      const conversation = existingConversation();
+      conversation.modelChoice.set({ model: "deep", effort: "high" });
+      const body = await sendPrompt(conversation);
+      expect(body).toMatchObject({ model: "deep", effort: "high" });
+    });
+
+    it("sends nothing without a pick, so the conversation keeps its choice", async () => {
+      rememberModelChoice(INSTANCE_ID, { model: "deep", effort: "high" });
+      const body = await sendPrompt(existingConversation());
+      expect(body.model).toBeUndefined();
+      expect(body.effort).toBeUndefined();
+    });
+
+    it("sends nothing when the model picker is turned off", async () => {
+      featureFlags.chatModelPicker.set(false);
+      const conversation = existingConversation();
+      conversation.modelChoice.set({ model: "deep", effort: "high" });
+      const body = await sendPrompt(conversation);
+      expect(body.model).toBeUndefined();
+    });
+
+    it("starts a new conversation with the last choice made in the project", async () => {
+      // The server falls back to the defaults if the choice is no longer offered, so it is sent without loading the models.
+      rememberModelChoice(INSTANCE_ID, { model: "deep", effort: "high" });
+      const body = await sendPrompt(
+        new Conversation(mockRuntimeClient, NEW_CONVERSATION_ID),
+      );
+      expect(body).toMatchObject({ model: "deep", effort: "high" });
+    });
+
+    it("doesn't send the choice with feedback", async () => {
+      const conversation = existingConversation();
+      conversation.modelChoice.set({ model: "deep", effort: "high" });
+      const feedbackPromise = conversation.submitFeedback("msg-1", "positive");
+      await startedStreaming();
+      const stream = latestConnection();
+      stream.fireConnection("close");
+      await feedbackPromise;
+      const body = (stream.options as { body: Record<string, unknown> }).body;
+      expect(body.feedbackAgentContext).toBeDefined();
+      expect(body.model).toBeUndefined();
+    });
   });
 });

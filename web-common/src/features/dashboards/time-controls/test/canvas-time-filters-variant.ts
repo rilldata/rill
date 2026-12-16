@@ -120,8 +120,6 @@ export function useCanvasTimeFiltersVariant(
   return {
     initialUrlSearch: PageURLForInitialState,
     initialUrlSearchHistory: [PageURLForInitialState],
-    // The canvas writes the url from its time filter manager, which keeps the grain as selected.
-    urlKeepsDisallowedGrain: true,
 
     urlSearchWithTimeParams: (
       timeParams: Record<string, string | undefined>,

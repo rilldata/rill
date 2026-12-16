@@ -42,6 +42,7 @@ type CreateReportArgs struct {
 	Where      []DimensionFilter `json:"where,omitempty" jsonschema:"Filters on dimensions of the explore."`
 	Schedule   *Schedule         `json:"schedule" jsonschema:"When to send the report."`
 	Recipients *Recipients       `json:"recipients,omitempty" jsonschema:"Who to send it to. Defaults to the user."`
+	Template   string            `json:"template,omitempty" jsonschema:"Name of the project's notification template that designs the report's emails. Only set it when the user asks for a template or a design, and name it in the preview. Leave it empty for the project's default."`
 	OpenMode   string            `json:"open_mode,omitempty" jsonschema:"Whose permissions the report opens with: 'recipient' (default) each recipient's own, after logging in; 'creator' the user's own, so anyone with the report's link sees the data the user can see, without logging in, including people it's forwarded to. Only use 'creator' when the user chooses it knowing this; it's required to send to Slack or to attach the export."`
 }
 
@@ -118,6 +119,12 @@ func (t *CreateReport) Handler(ctx context.Context, args *CreateReportArgs) (*Cr
 	}
 	if args.Recipients.hasSlack() && opts.WebOpenMode != "creator" {
 		return nil, errors.New("invalid input: sending to Slack needs open_mode 'creator', since Slack recipients can't log in to open the report: ask the user")
+	}
+	if args.Template != "" {
+		if err := checkNotificationTemplate(ctx, t.Runtime, args.Template, parser.NotificationKindReport); err != nil {
+			return nil, err
+		}
+		opts.NotificationTemplate = args.Template
 	}
 
 	var err error

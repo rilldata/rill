@@ -3,6 +3,7 @@ package duckdb_test
 import (
 	"context"
 	"database/sql"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -21,7 +22,11 @@ import (
 )
 
 func TestDuckDBToDuckDBTransfer(t *testing.T) {
-	tempDir := t.TempDir()
+	// Lay out storage like the runtime does, with the project in a Git checkout in the instance's data directory,
+	// since DuckDB can only read the project's files there without host access.
+	root := t.TempDir()
+	tempDir := filepath.Join(root, "default", "admin", "git")
+	require.NoError(t, os.MkdirAll(filepath.Join(tempDir, ".git"), 0o755))
 	dbFile := filepath.Join(tempDir, "transfer.db")
 	db, err := sql.Open("duckdb", dbFile)
 	require.NoError(t, err)
@@ -33,7 +38,7 @@ func TestDuckDBToDuckDBTransfer(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, db.Close())
 
-	duckDB, err := drivers.Open(t.Context(), "duckdb", "", "default", map[string]any{"data_dir": t.TempDir()}, storage.MustNew(t.TempDir(), nil), activity.NewNoopClient(), zap.NewNop())
+	duckDB, err := drivers.Open(t.Context(), "duckdb", "duckdb", "default", map[string]any{"data_dir": t.TempDir()}, storage.MustNew(root, nil).WithPrefix("default", "duckdb"), activity.NewNoopClient(), zap.NewNop())
 	require.NoError(t, err)
 
 	opts := &drivers.ModelExecutorOptions{

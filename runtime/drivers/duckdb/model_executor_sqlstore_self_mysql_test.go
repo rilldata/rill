@@ -108,7 +108,7 @@ func TestMySQLToDuckDBTransfer(t *testing.T) {
 }
 
 func mysqlToDuckDB(t *testing.T, dsn string) {
-	duckDB, err := drivers.Open(t.Context(), "duckdb", "", "default", map[string]any{"data_dir": t.TempDir()}, storage.MustNew(t.TempDir(), nil), activity.NewNoopClient(), zap.NewNop())
+	duckDB, err := drivers.Open(t.Context(), "duckdb", "duckdb", "default", map[string]any{"data_dir": t.TempDir()}, storage.MustNew(t.TempDir(), nil).WithPrefix("default", "duckdb"), activity.NewNoopClient(), zap.NewNop())
 	require.NoError(t, err)
 
 	inputHandle, err := drivers.Open(t.Context(), "mysql", "", "default", map[string]any{"dsn": dsn}, storage.MustNew(t.TempDir(), nil), activity.NewNoopClient(), zap.NewNop())
@@ -202,10 +202,12 @@ func TestMySQLToDuckLakeTransfer(t *testing.T) {
 		"attach":        fmt.Sprintf("'ducklake:postgres:%s' AS ducklake (DATA_PATH '%s', DATA_INLINING_ROW_LIMIT 0)", pg.DatabaseURL, dataPath),
 		"database_name": "ducklake",
 		"mode":          "readwrite",
+		// With host access, so that DATA_PATH can be a test directory. TestHostedSQLStoreIngestion covers DuckLakes without host access.
+		"allow_host_access": true,
 	}
 
 	t.Run("retry_after_missing_column", func(t *testing.T) {
-		duckLake, err := drivers.Open(t.Context(), "duckdb", "", "retry", outputConfig, storage.MustNew(t.TempDir(), nil), activity.NewNoopClient(), zap.NewNop())
+		duckLake, err := drivers.Open(t.Context(), "duckdb", "duckdb", "retry", outputConfig, storage.MustNew(t.TempDir(), nil).WithPrefix("retry", "duckdb"), activity.NewNoopClient(), zap.NewNop())
 		require.NoError(t, err)
 		inputHandle, err := drivers.Open(t.Context(), "mysql", "", "retry", map[string]any{"dsn": dsn}, storage.MustNew(t.TempDir(), nil), activity.NewNoopClient(), zap.NewNop())
 		require.NoError(t, err)
@@ -224,7 +226,7 @@ func TestMySQLToDuckLakeTransfer(t *testing.T) {
 }
 
 func mysqlToDuckLake(t *testing.T, dsn string, outputConfig map[string]any) {
-	duckLake, err := drivers.Open(t.Context(), "duckdb", "", "default", outputConfig, storage.MustNew(t.TempDir(), nil), activity.NewNoopClient(), zap.NewNop())
+	duckLake, err := drivers.Open(t.Context(), "duckdb", "duckdb", "default", outputConfig, storage.MustNew(t.TempDir(), nil).WithPrefix("default", "duckdb"), activity.NewNoopClient(), zap.NewNop())
 	require.NoError(t, err)
 	inputHandle, err := drivers.Open(t.Context(), "mysql", "", "default", map[string]any{"dsn": dsn}, storage.MustNew(t.TempDir(), nil), activity.NewNoopClient(), zap.NewNop())
 	require.NoError(t, err)

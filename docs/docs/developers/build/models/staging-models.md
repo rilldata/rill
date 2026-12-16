@@ -43,7 +43,7 @@ incremental: true
 
 # Query Snowflake for all events belonging to the current partition
 connector: snowflake
-sql: SELECT * FROM events WHERE date_trunc('day', event_time) = '{{ .partition.day }}'
+sql: SELECT * FROM events WHERE date_trunc('day', event_time) = {{ as_sql_string .partition.day }}
 
 # Since ClickHouse can't ingest from Snowflake or vice versa, we use S3 as a temporary staging connector
 stage:

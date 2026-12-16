@@ -113,10 +113,10 @@ sql: |
     total_price,
     order_date
   FROM orders
-  WHERE customer_id = '{{ .user.customer_id }}'
+  WHERE customer_id = {{ as_sql_string .user.customer_id }}
   ORDER BY order_date DESC
-  LIMIT {{ default 50 .args.limit }}
-  OFFSET {{ default 0 .args.offset }}
+  LIMIT {{ default 50 .args.limit | int }}
+  OFFSET {{ default 0 .args.offset | int }}
 security:
   access: true
 ```
@@ -201,7 +201,7 @@ sql: |
   FROM ad_bids
   WHERE 1=1
   {{ if (not .user.admin) }}
-    AND customer_id = '{{ .user.customer_id }}'
+    AND customer_id = {{ as_sql_string .user.customer_id }}
   {{ end }}
   GROUP BY publisher, domain
 ```
@@ -218,7 +218,7 @@ type: metrics_view
 model: ad_bids
 security:
   access: true
-  row_filter: "customer_id = '{{ .user.customer_id }}'"
+  row_filter: "customer_id = {{ as_sql_string .user.customer_id }}"
 ```
 
 ```yaml
@@ -240,7 +240,7 @@ By default, when an API queries a metrics view, Rill enforces the security polic
 type: api
 sql: |
   SELECT * FROM sensitive_model
-  WHERE access_level <= {{ .user.access_level }}
+  WHERE access_level <= {{ .user.access_level | int }}
 security:
   access: true
 skip_nested_security: true

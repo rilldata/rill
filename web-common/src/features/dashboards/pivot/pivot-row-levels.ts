@@ -9,8 +9,10 @@ import {
   COMPARISON_DELTA,
   COMPARISON_PERCENT,
   ComparisonModifierSuffixRegex,
+  PivotChipType,
   type PivotDataRow,
   type PivotDataStoreConfig,
+  type PivotState,
 } from "./types";
 
 /**
@@ -34,6 +36,19 @@ import {
 /** Whether the measures are rows of the table. */
 export function hasMeasuresOnRows(config: PivotDataStoreConfig): boolean {
   return config.measuresOnRows === true && !config.isFlat;
+}
+
+/**
+ * Whether a pivot state puts the measures on rows: a nested table with a
+ * measure chip in the rows, as getPivotConfig reads it.
+ */
+export function pivotHasMeasuresOnRows(
+  pivot: Pick<PivotState, "rows" | "tableMode">,
+): boolean {
+  return (
+    pivot.tableMode !== "flat" &&
+    pivot.rows.some((chip) => chip.type === PivotChipType.Measure)
+  );
 }
 
 /**
@@ -179,6 +194,28 @@ const CellAccessorRegex = /^((?:c\d+v\d+(?:_c\d+v\d+)*)?m)(\d+)$/;
 
 // The value slots in order (see getRowMeasureSlots), by measure name suffix.
 const SlotSuffixes = ["", COMPARISON_DELTA, COMPARISON_PERCENT];
+
+/**
+ * The value-slot column a cell of the classic layout moves to when measures
+ * are on rows: the same column values, with the slot of the cell's measure in
+ * place of its index in config.measureNames. Every measure row shares these
+ * columns, so `c0v3m4` is `c0v3m1` when the fifth measure name is a delta
+ * companion, and `c0v3m0` when it is a base measure.
+ */
+export function getRowMeasureSlotAccessor(
+  config: PivotDataStoreConfig,
+  accessor: string,
+): string {
+  const match = CellAccessorRegex.exec(accessor);
+  if (!match) return accessor;
+  const measureName = config.measureNames[Number(match[2])];
+  if (measureName === undefined) return accessor;
+  // A base measure has no suffix and fills the first slot.
+  const slot = SlotSuffixes.findIndex(
+    (suffix) => suffix !== "" && measureName.endsWith(suffix),
+  );
+  return `${match[1]}${Math.max(slot, 0)}`;
+}
 
 /**
  * The rows of a pivot with measures on rows, from the classic rows the

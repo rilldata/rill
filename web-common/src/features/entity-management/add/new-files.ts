@@ -193,6 +193,11 @@ export const ResourceKindMap: Record<
     baseName: "alert",
     extension: ".yaml",
   },
+  [ResourceKind.NotificationTemplate]: {
+    folderName: "notification_templates",
+    baseName: "notification_template",
+    extension: ".yaml",
+  },
 };
 
 // Skills are directories containing a SKILL.md file (following the Agent Skills format, https://agentskills.io),
@@ -509,7 +514,70 @@ type: report
 
 ...
 `;
+    case ResourceKind.NotificationTemplate:
+      return notificationTemplateFileTemplate(
+        fileArtifacts.getNamesForKind(ResourceKind.Theme).sort()[0],
+      );
     default:
       throw new Error(`Unknown resource kind: ${kind}`);
   }
+}
+
+// The starter file of a notification template has every key, with the optional ones commented out.
+// It styles the emails with the project's theme, if it has one.
+export function notificationTemplateFileTemplate(themeName?: string) {
+  const theme = themeName
+    ? `theme: ${themeName}             # Buttons, links and tables use the theme's primary color`
+    : `# theme: my_theme             # Buttons, links and tables use the theme's primary color`;
+  return `# Notification template YAML
+# Reference documentation: https://docs.rilldata.com/reference/project-files/notification-templates
+# Sets the design, wording and sender name of report and alert emails.
+# Reports and alerts use it with "notify.template: <file name>". To make it the default, add to rill.yaml:
+#   reports:
+#     notify:
+#       template: <file name>
+
+type: notification_template
+
+display_name: My company
+# description: Client-facing design   # Shown when people pick a template for a report or alert
+# applies_to: [reports, alerts]
+
+sender:
+  from_name: My company Analytics      # Sender name of the emails
+  # reply_to: support@example.com      # Address that replies go to
+
+brand:
+  ${theme}
+  # logo: public/logo.png              # PNG, JPG or GIF of at most 200 KB, or an https:// URL; shown at most 160 x 48 px
+  # logo_alt: My company               # Shown by email clients that block images
+  # logo_link: https://example.com
+  # colors:                            # Hex colors; they override the theme
+  #   primary: "#0F766E"               # Buttons, links and table headers
+  #   header: "#0F766E"                # Background behind the logo
+  #   background: "#F4F4F5"
+  #   text: "#18181B"
+  footer: |                            # Your company's legal name, postal address and a support contact
+    My company · 1 Main Street, City
+    [Support](mailto:support@example.com)
+
+# Copy is a template with variables such as {{ .report.name }}, {{ .dashboard.name }} and {{ .run_date }}.
+# Keys you leave out use Rill's standard copy.
+report:
+  subject: "{{ .report.name }} · {{ .run_date }}"
+  # title: "{{ .report.name }}"
+  body: |
+    Your **{{ .report.name }}** report for {{ .run_date }} is ready.
+  # buttons:
+  #   open: Open in browser
+  #   download: Download {{ .report.format }} file
+
+alert:
+  subject: "{{ if .alert.recovered }}Recovered: {{ else if .alert.failed }}Error: {{ end }}{{ .alert.name }}"
+  # title: "{{ .alert.name }}"
+  # body: |
+  #   {{ if .alert.recovered }}The alert recovered.{{ else if .alert.failed }}The alert failed to run.{{ else }}Your alert triggered.{{ end }}
+  # buttons:
+  #   open: Open in browser
+`;
 }

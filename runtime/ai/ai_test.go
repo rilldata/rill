@@ -133,6 +133,11 @@ type recordingAIMessage struct {
 
 var _ drivers.AIService = &recordingAIService{}
 
+// Models implements drivers.AIService.
+func (r *recordingAIService) Models() *drivers.AIModels {
+	return r.ai.Models()
+}
+
 // Complete(ctx context.Context, msgs []*aiv1.CompletionMessage, tools []*aiv1.Tool, outputSchema *jsonschema.Schema) (*aiv1.CompletionMessage, error)
 func (r *recordingAIService) Complete(ctx context.Context, opts *drivers.CompleteOptions) (*drivers.CompleteResult, error) {
 	// Create a recorded call

@@ -64,6 +64,8 @@ var defaultFeatureFlags = map[string]string{
 	"mcp_charts": "true",
 	// Controls whether the AI chat learns and uses per-user memories (preferences and clarifications remembered across conversations)
 	"chat_memory": "true",
+	// Controls whether people can choose the model and effort in AI chat, when the project's AI connector offers a choice
+	"chat_model_picker": "{{ not .user.embed }}",
 	// Controls whether to show/hide deploy related actions.
 	"deploy": "true",
 	// Controls if the developer agent tool is available.
@@ -85,6 +87,8 @@ var defaultFeatureFlags = map[string]string{
 	"personal_canvases": "false",
 	// Controls whether embed users (embeds with an external user ID) can create personal bookmarks
 	"embedded_bookmarks": "false",
+	// Controls whether canvas dashboards can be exported as Excel workbooks; the runtime's export route checks it too
+	"canvas_excel_export": "false",
 }
 
 // ResolveFeatureFlags resolves feature flags for the given instance and the provided user attributes.
@@ -99,6 +103,7 @@ func ResolveFeatureFlags(inst *drivers.Instance, userAttributes map[string]any, 
 		Environment: inst.Environment,
 		User:        userAttributes,
 		Variables:   inst.ResolveVariables(false),
+		Dialect:     parser.ExpressionDialect,
 	}
 
 	mergedFeatureFlags := maps.Clone(defaultFeatureFlags)

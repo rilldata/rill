@@ -13,6 +13,7 @@ import {
   controlsForPath,
   controlsInEffect,
   controlUrlKey,
+  defaultControlState,
   parseControlValue,
   serializeControlValue,
   controlsForScope,
@@ -244,6 +245,38 @@ describe("single-select filters", () => {
       });
     }
     expect(resolved([]).map((c) => c.multiple)).toEqual([true, true]);
+  });
+
+  it("drops a default the control excludes instead of including it", () => {
+    const [control] = collectControls({
+      singleSelectFilters: ["region"],
+      rows: [
+        {
+          container: {
+            name: "section",
+            controls: [
+              {
+                kind: "filter",
+                target: "region",
+                name: "region",
+                multiple: true,
+                exclude: true,
+                default: ["Unknown"],
+              },
+            ],
+            rows: [],
+          },
+        },
+      ],
+    }).map((c) => c.control);
+
+    expect(control).toMatchObject({ multiple: false, exclude: false });
+    // Unset, so the widgets follow the filter bar.
+    expect(defaultControlState(control)).toEqual({
+      values: null,
+      filter: undefined,
+    });
+    expect(parseControlValue(control, null).filter).toBeUndefined();
   });
 
   it("follows it for the widget's own controls too", () => {

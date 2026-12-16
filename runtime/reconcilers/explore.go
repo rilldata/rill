@@ -266,6 +266,10 @@ func (r *ExploreReconciler) validateAndRewrite(ctx context.Context, self *runtim
 		if err != nil {
 			return nil, nil, fmt.Errorf("invalid default filter: %w", err)
 		}
+		err = validateSingleSelectDefaultFilter(p.Where, spec.SingleSelectFilters)
+		if err != nil {
+			return nil, nil, fmt.Errorf("invalid default filter: %w", err)
+		}
 	}
 
 	// Done with rewriting
@@ -317,6 +321,83 @@ func validateExploreFilterFields(expr *runtimev1.Expression, spec *runtimev1.Exp
 			return err
 		}
 		return validateExploreFilterFields(e.Subquery.Having, spec, timeDims, true)
+	}
+	return nil
+}
+
+// validateSingleSelectDefaultFilter checks that a default filter gives each single-select dimension one included value,
+// which is all its filter can hold: `dim = 'x'` or `dim IN ('x')`.
+// The frontend narrows anything else on a single-select dimension, and drops an exclude,
+// so the dashboard would not open with the filter as written.
+//
+// Like the frontend, it flattens nested ANDs, which the parser builds for three or more conditions.
+// It skips measure filters, which are subqueries grouped by a dimension rather than filters on its values.
+// The frontend leaves two kinds of condition alone, and applies them without a chip, so it rejects them on a single-select dimension:
+// a condition under an OR, which can match several values, as in `dim = 'a' OR dim = 'b'`;
+// and a reversed condition such as `'x' = dim`, since the frontend reads the dimension from the first operand.
+func validateSingleSelectDefaultFilter(where *runtimev1.Expression, singleSelect []string) error {
+	if where == nil || len(singleSelect) == 0 {
+		return nil
+	}
+
+	type condition struct {
+		expr    *runtimev1.Expression
+		underOr bool
+	}
+	var conds []condition
+	var flatten func(e *runtimev1.Expression, underOr bool)
+	flatten = func(e *runtimev1.Expression, underOr bool) {
+		op := e.GetCond().GetOp()
+		if op != runtimev1.Operation_OPERATION_AND && op != runtimev1.Operation_OPERATION_OR {
+			conds = append(conds, condition{expr: e, underOr: underOr})
+			return
+		}
+		for _, c := range e.GetCond().Exprs {
+			flatten(c, underOr || op == runtimev1.Operation_OPERATION_OR)
+		}
+	}
+	flatten(where, false)
+
+	seen := make(map[string]bool)
+	for _, c := range conds {
+		exprs := c.expr.GetCond().GetExprs()
+		i := slices.IndexFunc(exprs, func(e *runtimev1.Expression) bool {
+			return slices.Contains(singleSelect, e.GetIdent())
+		})
+		if i < 0 {
+			continue
+		}
+		dim := exprs[i].GetIdent()
+		if i == 0 && len(exprs) == 2 && exprs[1].GetSubquery() != nil {
+			continue
+		}
+		if c.underOr {
+			return fmt.Errorf("%q is a single-select filter, which holds one value, so the default filter can't have a condition on it under an OR", dim)
+		}
+		if seen[dim] {
+			return fmt.Errorf("%q is a single-select filter, which holds one value, so the default filter can only have one condition on it", dim)
+		}
+		seen[dim] = true
+
+		op := c.expr.GetCond().Op
+		selects := i == 0 && (op == runtimev1.Operation_OPERATION_EQ || op == runtimev1.Operation_OPERATION_IN)
+		// Count the values; an IN holds its values as a single list.
+		values := 0
+		for _, e := range exprs[1:] {
+			switch {
+			case e.GetVal().GetListValue() != nil:
+				values += len(e.GetVal().GetListValue().Values)
+			case e.GetVal() != nil:
+				values++
+			default:
+				// Not a value: a field, an expression or a NULL.
+				selects = false
+			}
+		}
+		if selects && values == 1 {
+			continue
+		}
+		return fmt.Errorf("%q is a single-select filter, which holds one included value, so its condition must be \"%s = '<value>'\"", dim, dim)
 	}
 	return nil
 }

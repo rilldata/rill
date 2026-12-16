@@ -1,0 +1,204 @@
+version: 0.3.0.dev0
+name: sales
+datasets:
+  - name: orders
+    source: ANALYTICS.PUBLIC.ORDERS
+    description: One row per order.
+    ai_context:
+      instructions: Revenue excludes refunds.
+    fields:
+      - name: order_date
+        expression:
+          sql: ORDER_DATE
+        dimension:
+          is_time: true
+        display_name: Order date
+        datatype: DateTime
+      - name: ship_date
+        expression:
+          sql: SHIP_DATE
+        dimension:
+          is_time: false
+        display_name: Ship date
+        datatype: Date
+      - name: country
+        expression:
+          sql: COUNTRY
+        dimension: {}
+        display_name: Country
+        datatype: String
+        extended_metadata:
+          group_labels:
+            - Geography
+      - name: region
+        expression:
+          nonportable_dialects:
+            - dialect: SNOWFLAKE
+              expression: UPPER(REGION_CODE)
+        dimension: {}
+        display_name: Region
+        datatype: String
+        nonportable_extensions:
+          - vendor_name: RILL
+            data:
+              _v: 1
+              uri: https://example.com/{{ value }}
+      - name: amount
+        expression:
+          nonportable_dialects:
+            - dialect: SNOWFLAKE
+              expression: FLOOR(AMOUNT / 100) * 100
+        dimension: {}
+        display_name: Amount bucket
+        datatype: Decimal
+      - name: ORDER_ID
+        expression:
+          sql: ORDER_ID
+      - name: STATUS
+        expression:
+          sql: STATUS
+    metrics:
+      - name: revenue
+        expression:
+          nonportable_dialects:
+            - dialect: SNOWFLAKE
+              expression: SUM(source.REVENUE)
+        display_name: Revenue
+        datatype: Decimal
+        nonportable_extensions:
+          - vendor_name: RILL
+            data:
+              _v: 1
+              format_preset: currency_usd
+      - name: total_amount
+        expression:
+          nonportable_dialects:
+            - dialect: SNOWFLAKE
+              expression: SUM(source.AMOUNT)
+        display_name: Total amount
+        datatype: Decimal
+      - name: orders
+        expression:
+          nonportable_dialects:
+            - dialect: SNOWFLAKE
+              expression: COUNT(DISTINCT ORDER_ID)
+        display_name: Orders
+        datatype: Integer
+      - name: refunds
+        expression:
+          nonportable_dialects:
+            - dialect: SNOWFLAKE
+              expression: SUM(CASE WHEN STATUS = 'refunded' THEN source.REVENUE END)
+        display_name: Refunds
+        datatype: Decimal
+        extended_metadata:
+          desired_direction: lower_is_better
+          group_labels:
+            - Finance
+    nonportable_extensions:
+      - vendor_name: RILL
+        data:
+          _v: 1
+          connector: snowflake
+          dimensions:
+            - column: TAGS
+              display_name: Tag
+              name: tag
+              unnest: true
+          display_name: Orders
+          first_day_of_week: 7
+          measures:
+            - display_name: Revenue (7 days)
+              expression: SUM(revenue)
+              name: revenue_7d
+              requires:
+                - name: order_date
+                  time_grain: day
+                - revenue
+              type: derived
+              window:
+                frame: RANGE BETWEEN INTERVAL 6 DAY PRECEDING AND CURRENT ROW
+                order:
+                  - name: order_date
+                    time_grain: day
+                partition: true
+            - display_name: Share of 7-day revenue
+              expression: revenue / revenue_7d
+              name: revenue_share_7d
+              requires:
+                - revenue
+                - revenue_7d
+              type: derived
+            - display_name: Country revenue
+              expression: revenue
+              name: country_revenue
+              per:
+                - country
+              requires:
+                - revenue
+              type: derived
+          smallest_time_grain: day
+  - name: returns
+    source: returns
+    fields:
+      - name: reason
+        expression:
+          sql: reason
+        dimension: {}
+        display_name: Reason
+        datatype: String
+      - name: refund
+        expression:
+          sql: refund
+    metrics:
+      - name: returns
+        expression:
+          nonportable_dialects:
+            - dialect: DUCKDB
+              expression: COUNT(*)
+        display_name: Returns
+        datatype: Integer
+      - name: refund_total
+        expression:
+          nonportable_dialects:
+            - dialect: DUCKDB
+              expression: SUM(refund)
+        display_name: Refund total
+        datatype: Decimal
+    nonportable_extensions:
+      - vendor_name: RILL
+        data:
+          _v: 1
+          display_name: Returns
+metrics:
+  - name: orders__aov
+    expression:
+      nonportable_dialects:
+        - dialect: SNOWFLAKE
+          expression: AGG(orders.revenue) / NULLIF(AGG(orders.orders), 0)
+    display_name: Average order value
+    datatype: Decimal
+    nonportable_extensions:
+      - vendor_name: RILL
+        data:
+          _v: 1
+          name: aov
+  - name: net_aov
+    expression:
+      nonportable_dialects:
+        - dialect: SNOWFLAKE
+          expression: (AGG(orders.revenue) / NULLIF(AGG(orders.orders), 0)) - AGG(orders.refunds) / NULLIF(AGG(orders.orders), 0)
+    display_name: Net AOV
+    datatype: Decimal
+  - name: returns__aov
+    expression:
+      nonportable_dialects:
+        - dialect: DUCKDB
+          expression: AGG(returns.refund_total) / NULLIF(AGG(returns.returns), 0)
+    display_name: Average refund
+    datatype: Decimal
+    nonportable_extensions:
+      - vendor_name: RILL
+        data:
+          _v: 1
+          name: aov

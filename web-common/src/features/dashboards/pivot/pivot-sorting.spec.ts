@@ -1,7 +1,9 @@
 import {
   canSortPivotBy,
+  fromTableSorting,
   isMinimizedAccessor,
   pivotHasSortField,
+  toTableSorting,
 } from "@rilldata/web-common/features/dashboards/pivot/pivot-sorting";
 import {
   PIVOT_ROW_HEADER_KEY,
@@ -174,8 +176,9 @@ describe("canSortPivotBy", () => {
     expect(canSortPivotBy("c0v2m0", config)).toBe(true);
     // The rows of a measure sort by that measure.
     expect(canSortPivotBy("bid_price", config)).toBe(true);
-    // The row dimensions share the row header column.
-    expect(canSortPivotBy("publisher", config)).toBe(false);
+    // The first row dimension's column is the row header, so canvas YAML and
+    // Explore links that name it sort the header.
+    expect(canSortPivotBy("publisher", config)).toBe(true);
     // Every measure row shares the one value slot, whatever the number of measures.
     expect(canSortPivotBy("c0v2m1", config)).toBe(false);
     // The comparison slots exist only while comparing.
@@ -207,5 +210,45 @@ describe("canSortPivotBy", () => {
     };
     expect(canSortPivotBy(PIVOT_ROW_HEADER_KEY, config)).toBe(false);
     expect(canSortPivotBy(PIVOT_ROW_TOTAL_KEY, config)).toBe(false);
+  });
+});
+
+describe("table sorting", () => {
+  const measuresOnRows = {
+    isFlat: false,
+    measuresOnRows: true,
+    rowDimensionNames: ["publisher", "domain"],
+  };
+
+  it("shows a sort on the first row dimension on the row header with measures on rows", () => {
+    expect(
+      toTableSorting([{ id: "publisher", desc: false }], measuresOnRows),
+    ).toEqual([{ id: PIVOT_ROW_HEADER_KEY, desc: false }]);
+    // A click on the header is kept as a sort on the dimension
+    expect(
+      fromTableSorting(
+        [{ id: PIVOT_ROW_HEADER_KEY, desc: true }],
+        measuresOnRows,
+      ),
+    ).toEqual([{ id: "publisher", desc: true }]);
+    // Other columns keep their ids
+    expect(
+      toTableSorting([{ id: PIVOT_ROW_TOTAL_KEY, desc: true }], measuresOnRows),
+    ).toEqual([{ id: PIVOT_ROW_TOTAL_KEY, desc: true }]);
+  });
+
+  it("leaves the sorting alone in the other layouts", () => {
+    const sorting = [{ id: "publisher", desc: false }];
+    expect(
+      toTableSorting(sorting, { ...measuresOnRows, measuresOnRows: false }),
+    ).toEqual(sorting);
+    expect(
+      toTableSorting(sorting, { ...measuresOnRows, isFlat: true }),
+    ).toEqual(sorting);
+    // Without row dimensions the row header lists the measures and keeps its key
+    const header = [{ id: PIVOT_ROW_HEADER_KEY, desc: false }];
+    expect(
+      fromTableSorting(header, { ...measuresOnRows, rowDimensionNames: [] }),
+    ).toEqual(header);
   });
 });

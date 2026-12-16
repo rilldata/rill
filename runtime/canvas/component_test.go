@@ -3,8 +3,11 @@ package canvas_test
 import (
 	"testing"
 
+	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 	"github.com/rilldata/rill/runtime"
+	"github.com/rilldata/rill/runtime/canvas"
 	"github.com/rilldata/rill/runtime/testruntime"
+	"github.com/stretchr/testify/require"
 )
 
 // metricsViewFiles returns the standard model and metrics view fixture for chart tests.
@@ -1984,6 +1987,31 @@ renderer:
 	testruntime.ReconcileParserAndWait(t, rt, id)
 	testruntime.RequireReconcileState(t, rt, id, 4, 1, 0)
 	testruntime.RequireReconcileErrorContains(t, rt, id, runtime.ResourceKindComponent, "c1", `unsupported renderer "renderer"`)
+}
+
+func TestEphemeralMeasureNamesAreFreeForm(t *testing.T) {
+	// Hand-written canvases use names the editor would not create.
+	// The frontend escapes ad hoc names wherever it uses them, as it does metrics view measure names,
+	// so validation accepts them.
+	metricsViews := map[string]*runtimev1.MetricsViewSpec{
+		"mv1": {Measures: []*runtimev1.MetricsViewSpec_Measure{{Name: "y"}}},
+	}
+	for _, name := range []string{
+		"profit",
+		"rev-per-user",
+		"_ratio",
+		"2nd quarter",
+		"y'] + length(sequence(0, 3)) + datum['y",
+	} {
+		t.Run(name, func(t *testing.T) {
+			props := map[string]any{
+				"metrics_view":   "mv1",
+				"measures":       []any{name},
+				"adhoc_measures": []any{map[string]any{"name": name, "expression": "y * 2"}},
+			}
+			require.NoError(t, canvas.ValidateRendererProperties("kpi_grid", props, metricsViews, false))
+		})
+	}
 }
 
 func TestValidateEphemeralMeasures(t *testing.T) {

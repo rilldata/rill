@@ -32,7 +32,8 @@ func TestAll(t *testing.T) {
 	for _, withDriver := range matrix {
 		err := withDriver(t, func(driver, instanceID string, cfg map[string]any) {
 			// Open
-			conn, err := drivers.Open(t.Context(), driver, "", instanceID, cfg, storage.MustNew(t.TempDir(), nil), activity.NewNoopClient(), zap.NewNop())
+			// Scope storage to the instance and connector like the runtime does (see runtime/connection_cache.go).
+			conn, err := drivers.Open(t.Context(), driver, driver, instanceID, cfg, storage.MustNew(t.TempDir(), nil).WithPrefix(instanceID, driver), activity.NewNoopClient(), zap.NewNop())
 			require.NoError(t, err)
 			require.NotNil(t, conn)
 

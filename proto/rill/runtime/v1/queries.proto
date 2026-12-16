@@ -1071,6 +1071,9 @@ message ResolveCanvasRequest {
   // Used by the visual editor, which maps canvas elements to their position in the YAML.
   // Requires permission to edit the canvas.
   bool include_hidden = 5;
+  // Optional locale, such as "es" or "pt-BR", to localize the display names and descriptions of the canvas and the referenced metrics views with the project's translations.
+  // If empty, they are returned with the defaults from their templates.
+  string locale = 6 [(validate.rules).string = {ignore_empty: true, max_len: 35}];
 }
 
 message ResolveCanvasResponse {

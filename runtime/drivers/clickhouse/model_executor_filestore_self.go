@@ -216,6 +216,17 @@ func (e *fileStoreToSelfExecutor) inferColumns(ctx context.Context, opts *driver
 	db := sql.OpenDB(connector)
 	defer db.Close()
 
+	// DuckDB only needs to read the input files, so confine it to them.
+	// It cannot load extensions once external access is disabled, so load the readers' extensions first.
+	allowedPaths := make([]string, len(localPaths))
+	for i, p := range localPaths {
+		allowedPaths[i] = fmt.Sprintf("'%s'", strings.ReplaceAll(p, "'", "''"))
+	}
+	_, err = db.ExecContext(ctx, fmt.Sprintf("INSTALL json; LOAD json; INSTALL parquet; LOAD parquet; SET allowed_paths = [%s]; SET enable_external_access = false", strings.Join(allowedPaths, ", ")))
+	if err != nil {
+		return "", fmt.Errorf("failed to restrict duckdb access: %w", err)
+	}
+
 	src, err := sourceReader(localPaths, format)
 	if err != nil {
 		return "", fmt.Errorf("failed to create source reader: %w", err)

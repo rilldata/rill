@@ -2,7 +2,7 @@
   import type { EphemeralMeasureDef } from "@rilldata/web-common/features/dashboards/ephemeral-measures/types";
   import { Button } from "@rilldata/web-common/components/button";
   import * as Dialog from "@rilldata/web-common/components/dialog";
-  import { TDDChart } from "@rilldata/web-common/features/dashboards/time-dimension-details/types";
+  import type { TDDChart } from "@rilldata/web-common/features/dashboards/time-dimension-details/types";
   import type { MetricsViewSpecMeasure } from "@rilldata/web-common/runtime-client";
   import { toPng } from "html-to-image";
   import MeasureBigNumber from "../big-number/MeasureBigNumber.svelte";
@@ -24,7 +24,7 @@
     metricsViewName,
     expressionFilterManager,
     timeFilterManager,
-    tddChartType = TDDChart.DEFAULT,
+    tddChartType,
     timeDimension = undefined,
     comparisonDimension = undefined,
     dimensionValues = [],
@@ -38,7 +38,7 @@
     metricsViewName: string;
     expressionFilterManager: ExpressionFilterManager;
     timeFilterManager: TimeFilterManager;
-    tddChartType?: TDDChart;
+    tddChartType: TDDChart;
     timeDimension?: string | undefined;
     comparisonDimension?: string | undefined;
     dimensionValues?: (string | null)[];
@@ -186,7 +186,7 @@
               {expressionFilterManager}
               {timeFilterManager}
               {connectNulls}
-              tddChartType={tddChartType ?? TDDChart.DEFAULT}
+              {tddChartType}
               {metricsViewName}
               {timeDimension}
               {comparisonDimension}

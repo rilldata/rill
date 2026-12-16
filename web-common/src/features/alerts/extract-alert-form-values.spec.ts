@@ -39,6 +39,15 @@ describe("getExistingAlertInitialFormValues", () => {
     expect(values.exportIncludeHeader).toBe(true);
   });
 
+  it("keeps the notification template and message", () => {
+    const values = getExistingAlertInitialFormValues(
+      getAlertSpec({ notifyTemplate: "ops", notifyMessage: "Page on-call." }),
+      "mv1",
+    );
+    expect(values.notificationTemplate).toBe("ops");
+    expect(values.notificationMessage).toBe("Page on-call.");
+  });
+
   it("defaults to CSV without a row limit for alerts without an attachment", () => {
     const values = getExistingAlertInitialFormValues(getAlertSpec({}), "mv1");
     expect(values.exportAttach).toBe(false);

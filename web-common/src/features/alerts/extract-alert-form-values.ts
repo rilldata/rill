@@ -147,6 +147,9 @@ export function getExistingAlertInitialFormValues(
     embedOwnerEmail: showEmbedOwnerEmail
       ? (EmbedStore.isEmbedded() ? userEmail : "") || savedOwnerEmail
       : "",
+    // An edited alert keeps its template and message, even if the project's default changes later.
+    notificationTemplate: alertSpec.notifyTemplate ?? "",
+    notificationMessage: alertSpec.notifyMessage ?? "",
     exportAttach: alertSpec.exportAttach ?? false,
     // Alerts that don't attach an export have no format, so default to CSV for when attaching is enabled
     exportFormat:

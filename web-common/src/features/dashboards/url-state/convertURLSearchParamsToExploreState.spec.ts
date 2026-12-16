@@ -519,7 +519,7 @@ describe("legacy state url param", () => {
 });
 
 describe("single-select filters", () => {
-  it("narrows a filter with several values to the last one", () => {
+  it("drops a filter that excludes values, and narrows one with several values to the last one", () => {
     const { partialExploreState } = convertURLSearchParamsToExploreState(
       new URLSearchParams({
         f: `${AD_BIDS_PUBLISHER_DIMENSION} NIN ('Google','Facebook') AND ${AD_BIDS_DOMAIN_DIMENSION} IN ('google.com','facebook.com')`,
@@ -527,17 +527,17 @@ describe("single-select filters", () => {
       AD_BIDS_METRICS_3_MEASURES_DIMENSIONS,
       {
         ...AD_BIDS_EXPLORE_INIT,
-        singleSelectFilters: [AD_BIDS_PUBLISHER_DIMENSION],
+        singleSelectFilters: [
+          AD_BIDS_PUBLISHER_DIMENSION,
+          AD_BIDS_DOMAIN_DIMENSION,
+        ],
       },
     );
 
+    // Including the excluded value instead would show the opposite.
     expect(partialExploreState.whereFilter).toEqual(
       createAndExpression([
-        createInExpression(AD_BIDS_PUBLISHER_DIMENSION, ["Facebook"]),
-        createInExpression(AD_BIDS_DOMAIN_DIMENSION, [
-          "google.com",
-          "facebook.com",
-        ]),
+        createInExpression(AD_BIDS_DOMAIN_DIMENSION, ["facebook.com"]),
       ]),
     );
   });

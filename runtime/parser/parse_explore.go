@@ -215,6 +215,7 @@ type exploreDefinition struct {
 	defaultPreset        *runtimev1.ExplorePreset
 	allowCustomTimeRange bool
 	aiPrompts            []*runtimev1.AIPrompt
+	translationTemplates map[string]string
 }
 
 // parseExploreDefinition parses and validates the explore definition fields shared between
@@ -222,6 +223,13 @@ type exploreDefinition struct {
 // It must be called before insertResource since it can return validation errors.
 func (p *Parser) parseExploreDefinition(tmp *ExploreDefinitionYAML) (*exploreDefinition, error) {
 	def := &exploreDefinition{}
+
+	// Resolve the templates in the translatable fields with their defaults (this updates tmp in-place)
+	var err error
+	def.translationTemplates, err = resolveTranslationTemplates(&tmp.DisplayName, &tmp.Description)
+	if err != nil {
+		return nil, err
+	}
 
 	// Parse the dimensions and measures selectors
 	var ok bool
@@ -379,6 +387,7 @@ func (p *Parser) parseExploreDefinition(tmp *ExploreDefinitionYAML) (*exploreDef
 func (d *exploreDefinition) applyToSpec(spec *runtimev1.ExploreSpec, tmp *ExploreDefinitionYAML) {
 	spec.DisplayName = tmp.DisplayName
 	spec.Description = tmp.Description
+	spec.TranslationTemplates = d.translationTemplates
 	spec.Banner = tmp.Banner
 	spec.Dimensions = d.dimensions
 	spec.DimensionsSelector = d.dimensionsSelector

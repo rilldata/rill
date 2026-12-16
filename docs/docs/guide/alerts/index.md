@@ -76,6 +76,7 @@ On the second tab, you will have the opportunity to specify the criteria for whi
 On the final tab, you will choose how and where your alert is delivered. By default, the alert will be checked whenever the source data is [refreshed](/developers/build/models/data-refresh). There are a few additional things worth noting:
 1. To limit the number of alerts, you can set an optional **Snooze** period after an alert is triggered.
 2. Depending on the available notification targets (see next section), choose which targets and/or users to subscribe to the alert.
+3. If your project has [notification templates](/developers/build/notification-templates), choose the design of the alert's emails in the **Template** field. The project's default template is selected for you; **Preview email** shows each email (alert, recovered and error), and **Send me a test** sends one to you.
 
 Afterward, click **Create** to finish creating the alert.
 

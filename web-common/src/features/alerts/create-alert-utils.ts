@@ -63,6 +63,8 @@ export function getNewAlertInitialFormValues(
     // In an embed, only the creator's email gets an open link to the embedder's app.
     // The embed's `user_email` is used if set; otherwise the creator can enter it.
     embedOwnerEmail: showEmbedOwnerEmail ? userEmail : "",
+    notificationTemplate: "",
+    notificationMessage: "",
     exportAttach: false,
     exportFormat: V1ExportFormat.EXPORT_FORMAT_CSV,
     exportLimit: "",

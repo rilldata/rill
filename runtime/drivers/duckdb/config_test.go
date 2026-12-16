@@ -40,7 +40,8 @@ func Test_specialCharInPath(t *testing.T) {
 	require.NoError(t, err)
 
 	dbFile := filepath.Join(path, "st@g3's.db")
-	conn, err := Driver{}.Open(t.Context(), "", "default", map[string]any{"init_sql": fmt.Sprintf("ATTACH %s", safeSQLString(dbFile))}, storage.MustNew(t.TempDir(), nil), activity.NewNoopClient(), zap.NewNop())
+	// Without host access, DuckDB could not attach a file outside the instance's directories.
+	conn, err := Driver{}.Open(t.Context(), "duckdb", "default", map[string]any{"init_sql": fmt.Sprintf("ATTACH %s", safeSQLString(dbFile)), "allow_host_access": true}, storage.MustNew(t.TempDir(), nil).WithPrefix("default", "duckdb"), activity.NewNoopClient(), zap.NewNop())
 	require.NoError(t, err)
 
 	olap, ok := conn.AsOLAP("")

@@ -28,6 +28,10 @@
   import { NUM_ROWS_PER_PAGE } from "@rilldata/web-common/features/dashboards/pivot/pivot-infinite-scroll";
   import type { PivotRowSelectionState } from "@rilldata/web-common/features/dashboards/pivot/pivot-row-selection";
   import {
+    fromTableSorting,
+    toTableSorting,
+  } from "@rilldata/web-common/features/dashboards/pivot/pivot-sorting";
+  import {
     isElement,
     isShowMoreRow,
     splitPivotChips,
@@ -147,6 +151,9 @@
       const expanded: Record<string, boolean> = Object.fromEntries(
         expansion.keys.map((key) => [key, true]),
       );
+      // With measures on rows, a sort on the first row dimension shows on the
+      // merged row header.
+      const tableSorting = toTableSorting(state.sorting, cfg);
       return {
         // Copy the array: expanded sub-rows are merged into the existing rows
         // in place, and tanstack only rebuilds its row model when the data
@@ -173,7 +180,7 @@
         },
         state: {
           expanded,
-          sorting: state.sorting,
+          sorting: tableSorting,
         },
         onExpandedChange: (updater) => {
           const next =
@@ -191,8 +198,8 @@
           !hasMeasureSubRows(cfg, row.depth) && !!row.subRows?.length,
         onSortingChange: (updater) => {
           const sorting =
-            typeof updater === "function" ? updater(state.sorting) : updater;
-          setPivotSort(sorting);
+            typeof updater === "function" ? updater(tableSorting) : updater;
+          setPivotSort(fromTableSorting(sorting, cfg));
         },
         // Each row, then its sub-rows when getIsRowExpanded says so. tanstack's
         // getExpandedRowModel expands nothing while the expanded state is
