@@ -15,6 +15,7 @@
     createRuntimeServiceQueryResolver,
     V1TimeGrain,
     type V1Expression,
+    type V1ThemeChartStyle,
     type V1TimeRange,
   } from "@rilldata/web-common/runtime-client";
   import { V1TimeGrainToToken } from "@rilldata/web-common/lib/time/new-grains";
@@ -28,6 +29,7 @@
   import { EJECTED_DATA_NAME } from "@rilldata/web-common/features/custom-viz/flint/eject";
   import { getThemeChartFont } from "@rilldata/web-common/features/themes/theme-font";
   import { deriveResultFields } from "@rilldata/web-common/features/custom-viz/flint/semantic-types";
+  import { flintTheme } from "@rilldata/web-common/features/custom-viz/flint/theme";
   import type { CustomChartExportResult } from "@rilldata/web-common/features/exports/xlsx/payload";
   import { debounce } from "@rilldata/web-common/lib/create-debouncer";
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
@@ -57,6 +59,8 @@
    * If provided, the chart uses these directly. If not, colors resolve from CSS variables.
    */
   export let theme: Record<string, string> | undefined = undefined;
+  /** The project theme's chart style for the current mode: text, gridline, mark and legend styling. */
+  export let chartTheme: V1ThemeChartStyle | undefined = undefined;
   /**
    * Notes when the query returned as many rows as its LIMIT allows, so some may have been cut.
    * Only useful where the limit can be changed, i.e. the component editor.
@@ -189,6 +193,12 @@
 
   $: ejected = parseVegaSpec(vegaSpec);
 
+  // Flint compiles with the project's chart style, so its layout and the marks it styles agree
+  // with the config the chart is rendered with. The text scale is left out of it: the compiled
+  // spec is scaled together with the config when it is rendered.
+  $: themeOptions = { chart: chartTheme, fontFamily: $chartFont };
+  $: flintThemeSpec = flintTheme(themeMode === "dark", theme, themeOptions);
+
   // Flint reads the data to make layout decisions, so compilation waits for the rows.
   $: compiled =
     spec && !vegaSpec && $dataQuery.isSuccess
@@ -202,6 +212,9 @@
               : undefined,
           measureFields: measures.map((measure) => measure.name as string),
           measureFormatters,
+          theme: flintThemeSpec,
+          legendPosition: chartTheme?.legend?.position,
+          textScale,
         })
       : null;
 
@@ -355,7 +368,7 @@
               scrollX
               {themeMode}
               config={getRillTheme(themeMode === "dark", theme, {
-                fontFamily: $chartFont,
+                ...themeOptions,
                 textScale,
               })}
               {expressionFunctions}

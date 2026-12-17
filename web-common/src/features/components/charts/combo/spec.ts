@@ -21,6 +21,9 @@ import {
 } from "../builder";
 import type { ComboChartSpec } from "./ComboChartProvider";
 
+/** A combo chart draws its lines heavier than Rill's default line, where the theme sets no width. */
+const COMBO_LINE_WIDTH = 2;
+
 function getColorForField(
   encoding: "y1" | "y2",
   label: string,
@@ -51,7 +54,16 @@ export function generateVLComboChartSpec(
   const valueField = "value";
 
   const spec = createMultiLayerBaseSpec();
-  const vegaConfig = createConfigWithLegend(config, config.color);
+  // The line width is set in the chart's config rather than on the marks, so that a widget's
+  // `vl_config` can still set it. The chart's lines are its only `line` marks.
+  const vegaConfig = createConfigWithLegend(
+    config,
+    config.color,
+    data.chartTheme,
+    {
+      line: { strokeWidth: data.chartTheme?.line?.width ?? COMBO_LINE_WIDTH },
+    },
+  );
 
   const y1MarkType = config.y1?.mark || "bar";
   const y2MarkType = config.y2?.mark || "line";
@@ -159,7 +171,6 @@ export function generateVLComboChartSpec(
         ...(y1MarkType === "bar" && { width: { band: 0.9 } }),
         ...(y1MarkType === "line" && {
           point: true,
-          strokeWidth: 2,
           interpolate: "monotone",
         }),
       },
@@ -178,6 +189,8 @@ export function generateVLComboChartSpec(
             ...createPositionEncoding(config.y1, data, "y").axis,
             orient: "left",
           },
+          ...(y1MarkType === "bar" &&
+            unstackedBars(createPositionEncoding(config.y1, data, "y"))),
         },
         color: baseColorEncoding,
       },
@@ -198,7 +211,6 @@ export function generateVLComboChartSpec(
         ...(y2MarkType === "bar" && { width: { band: 0.9 } }),
         ...(y2MarkType === "line" && {
           point: true,
-          strokeWidth: 2,
           interpolate: "monotone",
         }),
       },
@@ -217,6 +229,8 @@ export function generateVLComboChartSpec(
             ...createPositionEncoding(config.y2, data, "y").axis,
             orient: "right",
           },
+          ...(y2MarkType === "bar" &&
+            unstackedBars(createPositionEncoding(config.y2, data, "y"))),
         },
         color: baseColorEncoding,
       },
@@ -252,4 +266,13 @@ export function generateVLComboChartSpec(
     ...spec,
     ...(vegaConfig && { config: vegaConfig }),
   };
+}
+
+/**
+ * Each layer of a combo chart draws one measure, but its color names the measure field, which
+ * Vega-Lite stacks bars by. A bar is drawn on its own instead, from the zero its stack of one gave
+ * the axis, so that a theme's corner radius rounds it (see `generateSpec`).
+ */
+function unstackedBars(position: { scale?: object | null }) {
+  return { stack: null, scale: { ...position.scale, zero: true } };
 }

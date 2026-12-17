@@ -374,6 +374,8 @@ _[oneOf]_ - Name of the theme to use. Only one of theme and embedded_theme can b
 
       - **`font_weight`** - _[string, integer]_ - Font weight of the chrome's labels, from 100 to 900. Defaults to each label's own weight.
 
+    - **`chart`** - _[object]_ - Styling for charts. Takes the same properties as `chart` in a [theme file](themes.md#chart).
+
 ### `security`
 
 _[object]_ - Defines [security rules and access control policies](/developers/build/metrics-view/security) for dashboards (without row filtering)

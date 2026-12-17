@@ -12,6 +12,7 @@
   import {
     createRuntimeServiceQueryResolver,
     type V1Expression,
+    type V1ThemeChartStyle,
     type V1TimeRange,
   } from "@rilldata/web-common/runtime-client";
   import { useRuntimeClient } from "@rilldata/web-common/runtime-client/v2";
@@ -27,6 +28,11 @@
   export let timeRange: V1TimeRange | undefined = undefined;
   export let showDataTable = false;
   export let name: string = "Custom Chart";
+  export let themeMode: "light" | "dark" = "light";
+  /** The project theme's variables for the current mode; unset resolves colors from CSS variables. */
+  export let theme: Record<string, string> | undefined = undefined;
+  /** The project theme's chart style for the current mode: text, gridline, mark and legend styling. */
+  export let chartTheme: V1ThemeChartStyle | undefined = undefined;
   // Multiplier for every font size in the chart, the spec's own included.
   export let textScale = 1;
   export let onMetaChange:
@@ -180,7 +186,9 @@
             {renderer}
             spec={scaleVegaText(parsedSpec, textScale)}
             canvasDashboard
-            config={getRillTheme(true, undefined, {
+            {themeMode}
+            config={getRillTheme(themeMode === "dark", theme, {
+              chart: chartTheme,
               fontFamily: $chartFont,
               textScale,
             })}
