@@ -14,6 +14,7 @@
   import { FileArtifact } from "../../entity-management/file-artifact";
   import { useAllSourceColumns } from "../../sources/selectors";
   import { useAllModelColumns } from "../selectors";
+  import { getTableNameFromFromClause } from "./model-editor-utils";
 
   const schema: { [table: string]: string[] } = {};
 
@@ -54,25 +55,6 @@
 
   $: defaultTable = getTableNameFromFromClause($remoteContent ?? "", schema);
   $: updateAutocompleteSources(schema, defaultTable);
-
-  function getTableNameFromFromClause(
-    sql: string,
-    schema: { [table: string]: string[] },
-  ): string | undefined {
-    if (!sql || !schema) return undefined;
-
-    const fromMatch = sql.toUpperCase().match(/\bFROM\b\s+(\w+)/);
-    const tableName = fromMatch ? fromMatch[1] : undefined;
-
-    // Get the tableName from the schema map, so we can use the correct case
-    for (const schemaTableName of Object.keys(schema)) {
-      if (schemaTableName.toUpperCase() === tableName) {
-        return schemaTableName;
-      }
-    }
-
-    return undefined;
-  }
 
   function makeAutocompleteConfig(
     schema: { [table: string]: string[] },
