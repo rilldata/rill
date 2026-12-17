@@ -39,6 +39,8 @@ jobs:
         ( startsWith(github.ref_name, 'release') || startsWith(github.ref, 'refs/tags/v') ) 
       )
     runs-on: ubuntu-22.04
+    permissions:
+      contents: read
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -73,6 +75,10 @@ jobs:
       )
     runs-on: ubuntu-22.04
     needs: validate-sequential
+    permissions:
+      contents: read
+      deployments: write # GitHub deployment created by actions-netlify
+      statuses: write # commit status set by actions-netlify
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
