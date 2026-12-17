@@ -141,23 +141,24 @@ export class PageMockForComponentTests {
   }
 
   public gotoSearch(search: string) {
-    const prevUrl = get(this.hoistedPage).url;
-    this.update((page) => {
-      page.url = new URL(
-        `http://localhost/explore/${this.exploreName}?${search}`,
-      );
-      return page;
-    });
-    this.urlSearchHistory.push(search);
-    this.afterNavigateCallback?.({
-      from: { url: prevUrl },
-      to: { url: get(this.hoistedPage).url },
-      type: "goto",
-    } as AfterNavigate);
+    this.navigate(search, "goto");
   }
 
   // `fromPath` is for going back to the explore from another page.
   public popState(search: string, fromPath?: string) {
+    this.navigate(search, "popstate", fromPath);
+  }
+
+  public reset() {
+    this.gotoSearch("");
+    this.urlSearchHistory = [];
+  }
+
+  private navigate(
+    search: string,
+    type: AfterNavigate["type"],
+    fromPath?: string,
+  ) {
     const pageUrl = get(this.hoistedPage).url;
     const prevUrl = fromPath ? new URL(fromPath, pageUrl) : pageUrl;
     this.update((page) => {
@@ -170,13 +171,8 @@ export class PageMockForComponentTests {
     this.afterNavigateCallback?.({
       from: { url: prevUrl },
       to: { url: get(this.hoistedPage).url },
-      type: "popstate",
+      type,
     } as AfterNavigate);
-  }
-
-  public reset() {
-    this.gotoSearch("");
-    this.urlSearchHistory = [];
   }
 }
 
