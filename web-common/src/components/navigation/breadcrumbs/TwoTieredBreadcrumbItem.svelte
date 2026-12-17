@@ -43,7 +43,7 @@
           aria-label={isWholeCrumbTrigger ? undefined : "Breadcrumb dropdown"}
         >
           {#if isWholeCrumbTrigger && selected}
-            <span class="current">{selected.label}</span>
+            <span class="current truncate">{selected.label}</span>
           {/if}
           <CaretDownIcon size="14px" />
         </button>
@@ -86,14 +86,14 @@
   </DropdownMenu.Root>
 {/snippet}
 
-<li class="flex items-center gap-x-2 px-2">
-  <div class="flex flex-row gap-x-1 items-center">
+<li class="flex items-center gap-x-2 px-2 min-w-0">
+  <div class="flex flex-row gap-x-1 items-center min-w-0">
     {#if isWholeCrumbTrigger}
       {@render switcher()}
     {:else}
       {#if selected}
         <span
-          class="text-fg-secondary"
+          class="text-fg-secondary truncate"
           class:current={isCurrentPage}
           aria-current={isCurrentPage ? "page" : undefined}
         >
@@ -130,6 +130,6 @@
 
   /* Keeps the label and chevron where they sit when they are separate controls. */
   .whole-crumb {
-    @apply flex-row gap-x-1.5 pl-1 pr-0.5 -ml-1;
+    @apply flex-row gap-x-1.5 pl-1 pr-0.5 -ml-1 min-w-0;
   }
 </style>

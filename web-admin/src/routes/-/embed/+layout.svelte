@@ -140,7 +140,7 @@
     </div>
 
     <div class="flex h-full overflow-hidden">
-      <div class="flex-1 overflow-hidden">
+      <div class="flex-1 min-w-0 overflow-hidden">
         <slot />
       </div>
       <!-- The chat only has a dashboard to talk about on dashboard pages, not on the project, alerts or reports pages. -->

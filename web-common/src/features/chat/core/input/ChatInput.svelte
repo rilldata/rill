@@ -242,12 +242,25 @@
   }
 
   .chat-input-container {
-    @apply w-full max-h-32 overflow-auto;
+    @apply relative w-full max-h-32 overflow-auto;
+  }
+
+  /* iOS Safari zooms into a focused field whose text is under 16px,
+     so the composer stays at 16px on phones. */
+  .chat-input-container :global(.tiptap) {
+    @apply max-sm:text-[16px];
   }
 
   :global(.tiptap p.is-editor-empty:first-child::before) {
     content: attr(data-placeholder);
     @apply text-fg-muted pointer-events-none absolute;
+  }
+
+  /* The placeholder is absolute, so it adds no height: a wrapped one had its
+     second line cut off by the one-line field. It keeps to one line instead,
+     and the @ and / buttons below still show what it describes. */
+  .chat-input-container :global(.tiptap p.is-editor-empty:first-child::before) {
+    @apply inset-x-0 truncate;
   }
 
   .stop-icon {
@@ -272,5 +285,23 @@
 
   .chat-input-footer {
     @apply flex flex-row items-center gap-x-2 min-w-0;
+  }
+
+  /* Comfortable touch targets on mobile; desktop sizing is unchanged. */
+  @media (max-width: 640px) {
+    .chat-input-footer :global(button) {
+      @apply inline-flex items-center justify-center min-h-[44px] min-w-[44px];
+    }
+
+    /* The @ and / glyphs sit at the start of their 44px targets, so @ lines up
+       with the text above; the second one cancels the footer gap so the two
+       glyphs don't drift apart. */
+    .chat-input-footer > button {
+      @apply justify-start;
+    }
+
+    .chat-input-footer > button + button {
+      @apply -ml-2;
+    }
   }
 </style>

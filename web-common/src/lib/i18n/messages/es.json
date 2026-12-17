@@ -1476,6 +1476,9 @@
   "edit_continue_editing": "Continuar editando",
   "edit_create_and_edit": "Crear y editar",
   "edit_describe_changes": "Describe tus cambios...",
+  "edit_desktop_only_back_link": "Volver al proyecto",
+  "edit_desktop_only_message": "Cambia a una pantalla más grande para editar este proyecto.",
+  "edit_desktop_only_title": "La edición está disponible en escritorio",
   "edit_env_manage_in_settings": "Gestiona las variables de entorno en",
   "edit_env_settings_link": "Configuración →",
   "edit_existing_branch": "Rama existente",
@@ -2147,6 +2150,8 @@
   "pivot_collapse_row": "Contraer fila",
   "pivot_columns_truncated": "Se muestran las primeras {shown} de {total} columnas. Agrega filtros o acota el rango de tiempo para ver el resto.",
   "pivot_columns_truncated_unknown_total": "Se muestran las primeras {shown} columnas. Agrega filtros o acota el rango de tiempo para ver el resto.",
+  "pivot_desktop_only_message": "Cambia a una pantalla más grande para usar la vista de pivote.",
+  "pivot_desktop_only_title": "El pivote está disponible en escritorio",
   "pivot_dim_label": [
     {
       "declarations": ["input count", "local countPlural = count: plural"],

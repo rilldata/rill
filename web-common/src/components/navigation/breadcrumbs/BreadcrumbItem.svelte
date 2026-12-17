@@ -94,7 +94,7 @@
           aria-label={isWholeCrumbTrigger ? undefined : "Breadcrumb dropdown"}
         >
           {#if isWholeCrumbTrigger && selected}
-            <span class="current">{selected.label}</span>
+            <span class="current truncate">{selected.label}</span>
             {@render pill(selected)}
           {/if}
           <CaretDownIcon size="14px" />
@@ -132,9 +132,9 @@
   </DropdownMenu.Root>
 {/snippet}
 
-<li class="flex items-center gap-x-2 px-2">
+<li class="flex items-center gap-x-2 px-2 min-w-0">
   <div
-    class="flex flex-row gap-x-1 items-center"
+    class="flex flex-row gap-x-1 items-center min-w-0"
     aria-label="Breadcrumb navigation, level {depth}"
   >
     {#if isWholeCrumbTrigger}
@@ -142,13 +142,15 @@
     {:else}
       {#if selected}
         {#if isCurrentPage}
-          <span class="current" aria-current="page">{selected.label}</span>
+          <span class="current truncate" aria-current="page"
+            >{selected.label}</span
+          >
         {:else}
           <a
             href={linkMaker(currentPath, depth, currentId, selected, "")}
-            class="text-fg-muted hover:text-fg-secondary flex flex-row items-center gap-x-2"
+            class="text-fg-muted hover:text-fg-secondary flex flex-row items-center gap-x-2 min-w-0"
           >
-            <span>{selected.label}</span>
+            <span class="truncate">{selected.label}</span>
           </a>
         {/if}
         {@render pill(selected)}
@@ -180,7 +182,7 @@
 
   /* Keeps the label and chevron where they sit when they are separate controls. */
   .whole-crumb {
-    @apply flex-row gap-x-1.5 pl-1 pr-0.5 -ml-1;
+    @apply flex-row gap-x-1.5 pl-1 pr-0.5 -ml-1 min-w-0;
   }
 
   .whole-crumb:hover .current {

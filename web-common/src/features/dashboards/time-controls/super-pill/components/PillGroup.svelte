@@ -7,7 +7,7 @@
   let { children, title }: { children: Snippet; title?: string } = $props();
 </script>
 
-<div class="pill-group" {title}>
+<div class="pill-group" {title} data-horizontal-scroll>
   {@render children()}
 </div>
 
@@ -15,7 +15,16 @@
   .pill-group {
     @apply flex w-fit;
     @apply h-[26px] rounded-full;
-    @apply overflow-hidden select-none;
+    /* The hidden y-axis keeps the pill clip; the x-axis scrolls when the
+       flex row squeezes the pill below its content (phones), so trailing
+       controls stay reachable instead of being clipped away.
+       The scrollbar is hidden: a classic one would take ~15px of the 26px pill on Windows and Linux. */
+    @apply overflow-x-auto overflow-y-hidden select-none;
+    scrollbar-width: none;
+  }
+
+  .pill-group::-webkit-scrollbar {
+    display: none;
   }
 
   .pill-group > :global(button),
