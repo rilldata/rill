@@ -36,6 +36,7 @@
   {#if hasTimeSeries}
     <div class="px-2 pointer-events-auto">
       <TimeFilters
+        enableComparisonShortcut
         {timeFilterManager}
         {metricsViewsProvider}
         {yamlConfigProvider}

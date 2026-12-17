@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tabbable } from "tabbable";
   import { fly } from "svelte/transition";
   import { Chip } from "@rilldata/web-common/components/chip";
   import * as DropdownMenu from "@rilldata/web-common/components/dropdown-menu";
@@ -30,7 +31,7 @@
     createDimensionSearchQuery,
     type DimensionSearchContext,
   } from "./queries.svelte.ts";
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import type { YAMLConfigProvider } from "@rilldata/web-common/features/dashboards/providers/YAMLConfigProvider.svelte.ts";
   import {
     dedupe,
@@ -49,6 +50,7 @@
     timeControlsReady,
     smallChip = false,
     removable = true,
+    onRemove = () => dimensionManager.clear(),
     side = "bottom",
     isUrlTooLongAfterInListFilter = () => false,
   }: {
@@ -70,6 +72,7 @@
     timeControlsReady: boolean | undefined;
     smallChip?: boolean;
     removable?: boolean;
+    onRemove?: () => void;
     side?: "top" | "right" | "bottom" | "left";
     isUrlTooLongAfterInListFilter?: (values: string[]) => boolean;
   } = $props();
@@ -77,6 +80,119 @@
   let proxyDimensionManager = $derived(dimensionManager.clone());
 
   let open = $state(false);
+  let searchControls: HTMLDivElement | null = $state(null);
+
+  function getSearchInput() {
+    return searchControls?.querySelector<
+      HTMLInputElement | HTMLTextAreaElement
+    >("input, textarea");
+  }
+
+  function getValueItems() {
+    return Array.from(
+      searchControls
+        ?.closest('[role="menu"]')
+        ?.querySelectorAll<HTMLElement>(
+          "[data-filter-value]:not([data-disabled])",
+        ) ?? [],
+    );
+  }
+
+  function focusSearchOnOpen(event: Event) {
+    event.preventDefault();
+    getSearchInput()?.focus();
+  }
+
+  function handleEscapeKeydown(event: KeyboardEvent) {
+    if (
+      dimensionManager.expr ||
+      proxyDimensionManager.selectedValues.length ||
+      pinned ||
+      required ||
+      curPinned ||
+      curRequired
+    )
+      return;
+    event.preventDefault();
+    event.stopPropagation();
+    open = false;
+    onRemove();
+  }
+
+  function handleSearchKeydown(event: KeyboardEvent) {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (
+      proxyDimensionManager.mode === DimensionFilterMode.Select &&
+      (event.key === "ArrowDown" || event.key === "ArrowUp")
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+      const items = getValueItems();
+      items[event.key === "ArrowDown" ? 0 : items.length - 1]?.focus();
+    }
+  }
+
+  async function handleValueKeydown(event: KeyboardEvent) {
+    if (
+      event.defaultPrevented ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.altKey
+    )
+      return;
+    const target = event.target;
+    if (!(target instanceof HTMLElement)) return;
+    const search = getSearchInput();
+    const item = target.closest<HTMLElement>("[data-filter-value]");
+    if (event.key === "Tab") {
+      const menu = target.closest<HTMLElement>('[role="menu"]');
+      if (!menu) return;
+      const controls = tabbable(menu).filter(
+        (control) =>
+          !!control.closest("[data-filter-header], footer") &&
+          control.closest('[role="menu"]') === menu &&
+          !control.matches('[aria-disabled="true"], [data-disabled]'),
+      );
+      // Arrow keys handle results. Tab moves between the header and footer.
+      const index = controls.indexOf(item ? (search ?? target) : target);
+      const next =
+        item && event.shiftKey
+          ? search
+          : index >= 0
+            ? controls[index + (event.shiftKey ? -1 : 1)]
+            : undefined;
+      if (next) {
+        event.preventDefault();
+        event.stopPropagation();
+        next.focus();
+      }
+      return;
+    }
+    if (!item || item.hasAttribute("data-disabled")) return;
+    const items = getValueItems();
+    const index = items.indexOf(item);
+    if (
+      ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key)
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.key === "ArrowUp") {
+        if (index > 0) items[index - 1]?.focus();
+        else search?.focus();
+      } else if (event.key === "ArrowDown") {
+        items[Math.min(index + 1, items.length - 1)]?.focus();
+      }
+    } else if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      event.stopPropagation();
+      const value = item.dataset.filterValue;
+      item.click();
+      await tick();
+      getValueItems()
+        .find((candidate) => candidate.dataset.filterValue === value)
+        ?.focus();
+    }
+  }
   let curSearchText = $state("");
 
   const client = useRuntimeClient();
@@ -393,7 +509,13 @@
 
 <svelte:window
   onkeydown={(e) => {
-    if (open && e.key === "Enter") onApply();
+    if (
+      !e.defaultPrevented &&
+      open &&
+      e.key === "Enter" &&
+      !(e.target instanceof HTMLButtonElement)
+    )
+      onApply();
   }}
 />
 
@@ -419,10 +541,10 @@
             name: dimensionManager.name,
           })}
           theme
-          onRemove={() => dimensionManager.clear()}
+          {onRemove}
           removable={removable && !pinned && !required}
-          removeTooltipText={m.filter_remove_values({
-            count: dimensionManager.selectedValues.length,
+          removeTooltipText={m.dashboard_remove_label({
+            label: dimensionManager.label,
           })}
         >
           <DimensionFilterChipBody
@@ -470,11 +592,15 @@
   <!-- This has significant differences with SearchableMenuContent with how search text is handled.
        So we have a custom implementation here to not overload SearchableMenuContent unnecessarily. -->
   <DropdownMenu.Content
+    loop={false}
+    onOpenAutoFocus={focusSearchOnOpen}
+    onEscapeKeydown={handleEscapeKeydown}
+    onkeydowncapture={handleValueKeydown}
     align="start"
     {side}
     class="flex flex-col max-h-96 w-[400px] overflow-hidden p-0"
   >
-    <div class="flex flex-col px-3 pt-3">
+    <div class="flex flex-col px-3 pt-3" data-filter-header>
       {#if yamlConfigProvider.editable}
         <div
           class="flex flex-row items-center justify-between mb-2 pointer-events-auto"
@@ -493,7 +619,7 @@
           </div>
         </div>
       {/if}
-      <div class="flex flex-row">
+      <div class="flex flex-row" bind:this={searchControls}>
         {#if !singleSelect}
           <DimensionFilterModeSelector
             bind:mode={proxyDimensionManager.mode}
@@ -503,6 +629,7 @@
         {/if}
         <Search
           bind:value={curSearchText}
+          onKeyDown={handleSearchKeydown}
           label={m.filter_dimension_search_list_aria({
             name: dimensionManager.name,
           })}
@@ -566,6 +693,7 @@
               {@const label = name ?? "null"}
 
               <DropdownMenu.CheckboxItem
+                data-filter-value={JSON.stringify(name)}
                 closeOnSelect={false}
                 class="text-xs cursor-pointer"
                 checked={selected}
@@ -598,6 +726,7 @@
                 : DropdownMenu.Item}
 
             <ItemComponent
+              data-filter-value={JSON.stringify(name)}
               closeOnSelect={false}
               class="text-xs cursor-pointer {proxyDimensionManager.mode !==
               DimensionFilterMode.Select

@@ -6,7 +6,40 @@ import {
   waitFor,
   within,
 } from "@testing-library/svelte";
-import { beforeAll, expect, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, vi } from "vitest";
+
+// jsdom has no layout. Give displayed menu controls a client rect so the
+// tests use the same tabbable visibility checks as the browser.
+export function mockFilterMenuLayout() {
+  let restore: () => void;
+  beforeEach(() => {
+    const getClientRects = Element.prototype.getClientRects;
+    const spy = vi
+      .spyOn(Element.prototype, "getClientRects")
+      .mockImplementation(function (this: Element) {
+        if (
+          !this.closest('[role="menu"]') ||
+          getComputedStyle(this).display === "none"
+        ) {
+          return getClientRects.call(this);
+        }
+        for (
+          let element = this.parentElement;
+          element;
+          element = element.parentElement
+        ) {
+          if (getComputedStyle(element).display === "none")
+            return getClientRects.call(this);
+        }
+        const rect = new DOMRect(0, 0, 10, 10);
+        return Object.assign([rect], {
+          item: (index: number) => (index === 0 ? rect : null),
+        });
+      });
+    restore = () => spy.mockRestore();
+  });
+  afterEach(() => restore());
+}
 
 export function useDashboardFetchMocksForComponentTests() {
   const mocks = DashboardFetchMocks.useDashboardFetchMocks();
