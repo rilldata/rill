@@ -57,6 +57,7 @@
   import { resourceKey } from "@rilldata/web-common/features/resources/overview-utils.ts";
   import { migrateLegacyDashboardStores } from "../../dashboards/listing/dashboard-favourites.ts";
   import EditSessionViewAs from "@rilldata/web-admin/features/edit-session/EditSessionViewAs.svelte";
+  import type { JwtRefresher } from "@rilldata/web-common/runtime-client/v2";
 
   export let organization: string;
   export let project: string;
@@ -71,6 +72,7 @@
   export let editContext: boolean = false;
   export let editSessionDeploymentId: string | undefined = undefined;
   export let editSessionJwt: string | undefined = undefined;
+  export let editSessionRefreshJwt: JwtRefresher | undefined = undefined;
 
   const user = createAdminServiceGetCurrentUser();
   const runtimeClient = useRuntimeClient();
@@ -242,6 +244,7 @@
         <EditSessionViewAs
           deploymentId={editSessionDeploymentId}
           {editSessionJwt}
+          {editSessionRefreshJwt}
         />
       {/if}
       {#if $developerChat && !onEditDashboardPreview}

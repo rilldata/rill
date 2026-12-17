@@ -245,6 +245,7 @@
             editContext={true}
             editSessionDeploymentId={deployment.id}
             editSessionJwt={jwt}
+            editSessionRefreshJwt={userRefreshJwt}
           />
           <EditSessionTimeoutBanner
             usedOn={deployment.usedOn}

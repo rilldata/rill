@@ -17,8 +17,11 @@
 
   let {
     devJWTUpdater = updateDevJWT,
+    mockUsersQuery,
   }: {
     devJWTUpdater?: typeof updateDevJWT;
+    // For callers whose client loses access to rill.yaml while viewing as a mock user
+    mockUsersQuery?: ReturnType<typeof useMockUsers>;
   } = $props();
 
   let viewAsMenuOpen = $state(false);
@@ -26,7 +29,7 @@
 
   const client = useRuntimeClient();
 
-  let mockUsers = $derived(useMockUsers(client));
+  let mockUsers = $derived(mockUsersQuery ?? useMockUsers(client));
 </script>
 
 <DropdownMenu.Root bind:open>

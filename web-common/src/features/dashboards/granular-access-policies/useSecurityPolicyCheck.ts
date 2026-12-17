@@ -1,3 +1,4 @@
+import type { QueryKey } from "@tanstack/svelte-query";
 import { parse } from "yaml";
 import { createRuntimeServiceGetFile } from "../../../runtime-client";
 import type { RuntimeClient } from "../../../runtime-client/v2";
@@ -5,6 +6,7 @@ import type { RuntimeClient } from "../../../runtime-client/v2";
 export function useDashboardPolicyCheck(
   client: RuntimeClient,
   filePath: string,
+  queryKey?: QueryKey,
 ) {
   return createRuntimeServiceGetFile(
     client,
@@ -13,6 +15,7 @@ export function useDashboardPolicyCheck(
     },
     {
       query: {
+        ...(queryKey ? { queryKey } : {}),
         enabled: !!filePath,
         select: (data) => {
           if (!data.blob) return false;
@@ -101,14 +104,18 @@ function isCondition(value: unknown): boolean {
   return condition !== "" && condition !== "true" && condition !== "false";
 }
 
-export function useRillYamlPolicyCheck(client: RuntimeClient) {
+export function useRillYamlPolicyCheck(
+  client: RuntimeClient,
+  queryKey?: QueryKey,
+) {
   return createRuntimeServiceGetFile(
     client,
     {
-      path: "rill.yaml",
+      path: "/rill.yaml",
     },
     {
       query: {
+        ...(queryKey ? { queryKey } : {}),
         select: (data) => {
           if (!data.blob) return false;
           const yamlObj = parse(data.blob);
