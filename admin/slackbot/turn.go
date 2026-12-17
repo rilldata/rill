@@ -52,7 +52,7 @@ func (b *Bot) HandleMessage(ctx context.Context, msg *jobs.SlackMessage) error {
 	t := &turn{
 		bot:      b,
 		inst:     inst,
-		api:      b.client(inst.BotToken),
+		api:      b.installationClient(inst),
 		msg:      msg,
 		threadTS: msg.ThreadTS,
 		logger:   b.logger.With(zap.String("team_id", inst.TeamID), zap.String("channel_id", msg.ChannelID), zap.String("ts", msg.TS)),

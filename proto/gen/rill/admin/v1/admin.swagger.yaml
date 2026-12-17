@@ -7478,6 +7478,9 @@ definitions:
       expiresOn:
         type: string
         format: date-time
+      usedOn:
+        type: string
+        format: date-time
   v1SetOrganizationMemberServiceRoleResponse:
     type: object
   v1SetOrganizationMemberUserRoleResponse:
@@ -7537,6 +7540,10 @@ definitions:
       updatedOn:
         type: string
         format: date-time
+      usedOn:
+        type: string
+        format: date-time
+        description: When the app last acted in the workspace with its bot token.
     description: SlackInstallation is the Rill app for Slack installed in a Slack workspace for an organization.
   v1StartDeploymentResponse:
     type: object

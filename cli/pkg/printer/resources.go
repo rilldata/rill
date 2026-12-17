@@ -376,12 +376,17 @@ func toServiceTokenRow(s *adminv1.ServiceToken) *serviceToken {
 	if !s.ExpiresOn.AsTime().IsZero() {
 		expiresOn = s.ExpiresOn.AsTime().Local().Format(time.DateTime)
 	}
+	var usedOn string
+	if s.UsedOn != nil {
+		usedOn = s.UsedOn.AsTime().Local().Format(time.DateTime)
+	}
 
 	return &serviceToken{
 		ID:        s.Id,
 		Prefix:    s.Prefix,
 		CreatedOn: s.CreatedOn.AsTime().Local().Format(time.DateTime),
 		ExpiresOn: expiresOn,
+		UsedOn:    usedOn,
 	}
 }
 
@@ -390,6 +395,7 @@ type serviceToken struct {
 	Prefix    string `header:"prefix" json:"prefix"`
 	CreatedOn string `header:"created_on,timestamp(ms|utc|human)" json:"created_on"`
 	ExpiresOn string `header:"expires_on,timestamp(ms|utc|human)" json:"expires_on"`
+	UsedOn    string `header:"last_used_on,timestamp(ms|utc|human)" json:"last_used_on"`
 }
 
 func (p *Printer) PrintUserTokens(uts []*adminv1.UserAuthToken) {

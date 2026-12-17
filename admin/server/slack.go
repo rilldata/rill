@@ -192,6 +192,7 @@ func (s *Server) slackInstallationToPB(ctx context.Context, inst *database.Slack
 		ConnectedUsers:       uint32(connected),
 		CreatedOn:            timestamppb.New(inst.CreatedOn),
 		UpdatedOn:            timestamppb.New(inst.UpdatedOn),
+		UsedOn:               timestamppb.New(inst.UsedOn),
 	}, nil
 }
 
