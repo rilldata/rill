@@ -111,6 +111,10 @@ export class ComboChartComponent extends BaseChart<ComboCanvasChartSpec> {
           },
         },
       },
+      show_data_labels: {
+        type: "boolean",
+        label: m.canvas_data_labels_label(),
+      },
     };
   }
 

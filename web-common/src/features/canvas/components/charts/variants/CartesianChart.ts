@@ -121,6 +121,10 @@ export class CartesianChartComponent extends BaseChart<CartesianCanvasChartSpec>
           },
         },
       },
+      show_data_labels: {
+        type: "boolean",
+        label: m.canvas_data_labels_label(),
+      },
       // Not a YAML property: toggling it swaps the `x` and `y` fields.
       [ORIENTATION_PARAM]: {
         type: "switcher_tab",
@@ -188,6 +192,7 @@ export class CartesianChartComponent extends BaseChart<CartesianCanvasChartSpec>
       [dimensionKey]: dimensionParam,
       [measureKey]: measureParam,
       color: staticParams.color,
+      show_data_labels: staticParams.show_data_labels,
     };
 
     // Only bar charts can be drawn horizontally.

@@ -10,17 +10,31 @@ import type { ChartType } from "../../../components/charts/types";
 import { BaseChart, type BaseChartConfig } from "./BaseChart";
 
 vi.mock("@rilldata/web-common/features/canvas/components/charts", () => ({
-  CANVAS_CHART_CONFIG: Object.fromEntries(
-    ["bar_chart", "heatmap", "donut_chart"].map((type) => [
-      type,
-      {
-        component: {
-          newComponentSpec: (metrics_view: string) => ({ metrics_view }),
-          chartInputParams: {},
+  CANVAS_CHART_CONFIG: {
+    ...Object.fromEntries(
+      ["bar_chart", "heatmap", "donut_chart"].map((type) => [
+        type,
+        {
+          component: {
+            newComponentSpec: (metrics_view: string) => ({ metrics_view }),
+            chartInputParams: {},
+          },
         },
-      },
-    ]),
-  ),
+      ]),
+    ),
+    // Two types with a data labels switch.
+    ...Object.fromEntries(
+      ["line_chart", "area_chart"].map((type) => [
+        type,
+        {
+          component: {
+            newComponentSpec: (metrics_view: string) => ({ metrics_view }),
+            chartInputParams: { show_data_labels: { type: "boolean" } },
+          },
+        },
+      ]),
+    ),
+  },
 }));
 vi.mock("@rilldata/web-common/features/canvas/components/util", () => ({
   // Construct the next instance from the path supplied by the real updateChartType.
@@ -101,6 +115,64 @@ const cases: {
     targets: ["heatmap", "donut_chart", "bar_chart"],
   },
 ];
+
+describe("data labels across a chart type switch", () => {
+  function switchType(
+    from: ChartType,
+    spec: BaseChartConfig & { show_data_labels?: boolean },
+    to: ChartType,
+  ): unknown {
+    const path: ComponentPath = ["rows", 0, "items", 0, from];
+    const parsedContent = writable(
+      parseDocument(JSON.stringify({ rows: [{ items: [{ [from]: spec }] }] })),
+    );
+    const parent = {
+      allowUnvalidatedSpec: true,
+      parsedContent,
+      fileArtifact: {
+        updateEditorContent: (content: string) =>
+          parsedContent.set(parseDocument(content)),
+      },
+      componentsStore: { set: vi.fn() },
+      setSelectedComponent: vi.fn(),
+      _rows: { refresh: vi.fn() },
+      createOptimisticResource: ({
+        type,
+        spec,
+      }: {
+        type: string;
+        spec: BaseChartConfig;
+      }) => resource(type, spec),
+    } as unknown as CanvasEntity;
+
+    chart(resource(from, spec), parent, path).updateChartType(to, undefined);
+    const switched = get(parsedContent).getIn(["rows", 0, "items", 0, to]);
+    return isMap(switched) ? switched.toJSON() : switched;
+  }
+
+  it("stays off for a chart without labels", () => {
+    expect(
+      switchType("line_chart", { metrics_view: "ads" }, "area_chart"),
+    ).toEqual({ metrics_view: "ads" });
+  });
+
+  it("keeps the chart's own setting", () => {
+    expect(
+      switchType(
+        "line_chart",
+        { metrics_view: "ads", show_data_labels: false },
+        "area_chart",
+      ),
+    ).toEqual({ metrics_view: "ads", show_data_labels: false });
+    expect(
+      switchType(
+        "line_chart",
+        { metrics_view: "ads", show_data_labels: true },
+        "area_chart",
+      ),
+    ).toEqual({ metrics_view: "ads", show_data_labels: true });
+  });
+});
 
 describe("optimistic chart type switching", () => {
   it.each(cases)(
