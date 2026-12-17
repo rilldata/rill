@@ -235,11 +235,13 @@
           item={toChipData(item)}
           config={columnSettings.configs[item]}
           defaultLabel={displayMap[item]?.label || item}
+          defaultTimeOrder={columnSettings.defaultTimeOrder}
           capabilities={columnSettingsCapabilities(
             columnSettings.listKey,
             shownAtStart ? shownAtStart.indexOf(item) : i,
             isMeasure,
             columnSettings.adhocNames.has(item),
+            displayMap[item]?.type === "time",
           )}
           removable={canRemove}
           grab

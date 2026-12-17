@@ -23,7 +23,10 @@ import {
   type PivotDashboardContext,
   type PivotDataStoreConfig,
   type PivotState,
+  type PivotTimeColumnOrder,
+  PIVOT_TIME_COLUMN_ORDERS,
 } from "@rilldata/web-common/features/dashboards/pivot/types";
+import { withTimeOrder } from "@rilldata/web-common/features/dashboards/pivot/time-pill-utils";
 import { createAndExpression } from "@rilldata/web-common/features/dashboards/stores/filter-utils";
 import type { TimeAndFilterStore } from "@rilldata/web-common/features/dashboards/time-controls/time-control-store";
 import { queryClient } from "@rilldata/web-common/lib/svelte-query/globalQueryClient";
@@ -44,6 +47,7 @@ import type { CanvasEntity } from "../../stores/canvas-entity";
 import type { PivotSpec, TableSpec } from "./";
 import {
   applyFieldConfigToMetricsView,
+  fieldConfig,
   fieldNames,
   splitComparisonColumnId,
 } from "./field-config";
@@ -408,13 +412,28 @@ export function pivotChipsFromSpec(
     spec.adhoc_measures,
   );
   const measuresOnRows = spec.measures_on === "rows";
+  // A time column dimension's own order, or else the pivot's.
+  const defaultTimeOrder = PIVOT_TIME_COLUMN_ORDERS.includes(
+    spec.time_column_order as PivotTimeColumnOrder,
+  )
+    ? spec.time_column_order
+    : undefined;
+  const colDimensionNames = fieldNames(spec.col_dimensions);
   return {
     rows: [
       ...tableFieldMapper(fieldNames(spec.row_dimensions), metricsViewSpec),
       ...(measuresOnRows ? measureChips : []),
     ],
     columns: [
-      ...tableFieldMapper(fieldNames(spec.col_dimensions), metricsViewSpec),
+      ...tableFieldMapper(colDimensionNames, metricsViewSpec).map((chip, i) =>
+        chip.type === PivotChipType.Time
+          ? withTimeOrder(
+              chip,
+              fieldConfig(spec.col_dimensions, colDimensionNames[i])?.order ??
+                defaultTimeOrder,
+            )
+          : chip,
+      ),
       ...(measuresOnRows ? [] : measureChips),
     ],
   };

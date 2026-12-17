@@ -65,6 +65,7 @@ import {
   type PivotNestLayout,
   type PivotQueryError,
   type PivotState,
+  type PivotTimeColumnOrder,
   type PivotTimeConfig,
   type TimeFilters,
 } from "./types";
@@ -109,7 +110,6 @@ export function getPivotConfigKey(config: PivotDataStoreConfig) {
     tableMode: tableModeKey,
     rowLimit,
     outermostRowLimit,
-    timeColumnOrder = "asc",
   } = pivot;
   const showTotalsColumn = pivot.showTotalsColumn !== false;
   const showTotalsRow = pivot.showTotalsRow !== false;
@@ -117,6 +117,7 @@ export function getPivotConfigKey(config: PivotDataStoreConfig) {
   const sortingKey = JSON.stringify(sorting);
   const filterKey = JSON.stringify(whereFilter);
   const comparisonTimeKey = JSON.stringify(comparisonTime);
+  const timeOrdersKey = JSON.stringify(getColumnTimeOrders(config));
   const dimsAndMeasures = rowDimensionNames
     .concat(measureNames, colDimensionNames)
     .join("_");
@@ -131,7 +132,24 @@ export function getPivotConfigKey(config: PivotDataStoreConfig) {
   // with the measures on rows.
   const layoutKey = config.measuresOnRows ? "_measures_on_rows" : "";
 
-  return `${dimsAndMeasures}_${timeKey}_${sortingKey}_${timeColumnOrder}_${tableModeKey}_${filterKey}_${enableComparison}_${comparisonTimeKey}_${showTotalsColumn}_${showTotalsRow}_${rowLimit ?? "all"}_${outermostRowLimit ?? "none"}_${ephemeralMeasuresKey}_${exactMeasuresKey}${layoutKey}`;
+  return `${dimsAndMeasures}_${timeKey}_${sortingKey}_${timeOrdersKey}_${tableModeKey}_${filterKey}_${enableComparison}_${comparisonTimeKey}_${showTotalsColumn}_${showTotalsRow}_${rowLimit ?? "all"}_${outermostRowLimit ?? "none"}_${ephemeralMeasuresKey}_${exactMeasuresKey}${layoutKey}`;
+}
+
+/**
+ * The order of each time column dimension of a nested table, keyed by its
+ * alias in `colDimensionNames`. Pills in the default order are left out.
+ */
+export function getColumnTimeOrders(
+  config: PivotDataStoreConfig,
+): Record<string, PivotTimeColumnOrder> {
+  if (config.isFlat) return {};
+  const orders: Record<string, PivotTimeColumnOrder> = {};
+  for (const chip of config.pivot.columns) {
+    if (chip.type === PivotChipType.Time && chip.timeOrder === "desc") {
+      orders[`${config.time.timeDimension}_rill_${chip.id}`] = "desc";
+    }
+  }
+  return orders;
 }
 
 /**

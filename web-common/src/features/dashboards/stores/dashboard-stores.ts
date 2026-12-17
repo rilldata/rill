@@ -33,6 +33,7 @@ import {
 } from "web-common/src/features/dashboards/proto-state/derived-types";
 import { dedupePivotChips } from "../pivot/pivot-chip-utils";
 import { expandKeyDepth } from "../pivot/pivot-expand-keys";
+import { withTimeOrder } from "../pivot/time-pill-utils";
 import {
   flattenPivotChips,
   placePivotColumns,
@@ -890,16 +891,25 @@ const metricsViewReducers = {
     });
   },
 
-  // Reversing the time columns moves every column to another position, so
+  // Reversing a time pill's columns moves columns to other positions, so
   // the state that points at columns by position resets: the column page,
   // the active cell and a sort on a measure under one column value. Expanded
   // rows are keyed by row values and stay open.
-  setPivotTimeColumnOrder(name: string, order: PivotTimeColumnOrder) {
+  setPivotTimeChipOrder(
+    name: string,
+    chipId: string,
+    order: PivotTimeColumnOrder,
+  ) {
     updateMetricsExplorerByName(name, (exploreState) => {
-      if ((exploreState.pivot.timeColumnOrder ?? "asc") === order) return;
+      const chip = exploreState.pivot.columns.find(
+        (c) => c.type === PivotChipType.Time && c.id === chipId,
+      );
+      if (!chip || (chip.timeOrder ?? "asc") === order) return;
       exploreState.pivot = {
         ...exploreState.pivot,
-        timeColumnOrder: order,
+        columns: exploreState.pivot.columns.map((c) =>
+          c === chip ? withTimeOrder(c, order) : c,
+        ),
         sorting: exploreState.pivot.sorting.filter(
           (sort) => !isMinimizedAccessor(sort.id),
         ),

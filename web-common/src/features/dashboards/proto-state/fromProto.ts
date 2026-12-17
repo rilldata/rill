@@ -17,6 +17,7 @@ import {
   FromProtoTimeGrainMap,
 } from "@rilldata/web-common/features/dashboards/proto-state/enum-maps";
 import { dedupePivotChips } from "@rilldata/web-common/features/dashboards/pivot/pivot-chip-utils";
+import { withTimeOrder } from "@rilldata/web-common/features/dashboards/pivot/time-pill-utils";
 import { convertFilterToExpression } from "@rilldata/web-common/features/dashboards/proto-state/filter-converter";
 import {
   createAndExpression,
@@ -49,7 +50,6 @@ import {
   DashboardState_ActivePage,
   DashboardState_LeaderboardContextColumn,
   DashboardState_PivotTableMode,
-  DashboardState_PivotTimeColumnOrder,
   DashboardState_PivotTotalsRowPosition,
   DashboardTimeRange,
   PivotElement,
@@ -451,7 +451,15 @@ function fromPivotProto(
     dashboard.pivotColumnAllDimensions?.length
   ) {
     rowDimensions = dashboard.pivotRowAllDimensions.map(mapAllDimension);
-    colDimensions = dashboard.pivotColumnAllDimensions.map(mapAllDimension);
+    colDimensions = dashboard.pivotColumnAllDimensions.map((dimension) => {
+      const chip = mapAllDimension(dimension);
+      return chip.type === PivotChipType.Time && dimension.timeOrder
+        ? withTimeOrder(
+            chip,
+            FromProtoPivotTimeColumnOrderMap[dimension.timeOrder],
+          )
+        : chip;
+    });
   } else if (
     // backwards compatibility for old URLs
     dashboard.pivotRowDimensions?.length ||
@@ -467,6 +475,16 @@ function fromPivotProto(
       ...dashboard.pivotColumnTimeDimensions.map(mapTimeDimension),
       ...dashboard.pivotColumnDimensions.map(mapDimension),
     ];
+  }
+
+  // Legacy: one order for every time pill in the columns, which overrides
+  // the order on each pill.
+  if (dashboard.pivotTimeColumnOrder) {
+    const order =
+      FromProtoPivotTimeColumnOrderMap[dashboard.pivotTimeColumnOrder];
+    colDimensions = colDimensions.map((chip) =>
+      chip.type === PivotChipType.Time ? withTimeOrder(chip, order) : chip,
+    );
   }
 
   // Legacy state can hold a field twice; the pivot header keys chips by field.
@@ -499,11 +517,6 @@ function fromPivotProto(
       FromProtoPivotTotalsRowPositionMap[
         dashboard.pivotTotalsRowPosition ||
           DashboardState_PivotTotalsRowPosition.TOP
-      ],
-    timeColumnOrder:
-      FromProtoPivotTimeColumnOrderMap[
-        dashboard.pivotTimeColumnOrder ||
-          DashboardState_PivotTimeColumnOrder.ASC
       ],
     tableMode,
     rowLimit: dashboard.pivotRowLimit,
@@ -562,7 +575,6 @@ function blankPivotState(): PivotState {
     showTotalsColumn: true,
     showTotalsRow: true,
     totalsRowPosition: "top",
-    timeColumnOrder: "asc",
     tableMode: "nest" as PivotTableMode,
   };
 }

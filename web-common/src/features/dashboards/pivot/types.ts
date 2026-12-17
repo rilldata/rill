@@ -83,9 +83,6 @@ export interface PivotState {
   showTotalsRow: boolean;
   // Where the grand-totals row is pinned. Undefined means "top".
   totalsRowPosition?: PivotTotalsRowPosition;
-  // Order of the time values pivoted into columns. Undefined means "asc"
-  // (oldest first). Independent of `sorting`, which orders the rows.
-  timeColumnOrder?: PivotTimeColumnOrder;
   rowLimit?: number;
   outermostRowLimit?: number; // Local limit for outermost dimension only
   nestedRowLimits?: Record<string, number>; // Local per-row limits keyed by value-based row id (see pivot-expand-keys.ts)
@@ -295,6 +292,10 @@ export type PivotChipData = {
   title: string;
   type: PivotChipType;
   description?: string;
+  // Order of a time pill's values when they are pivoted into the columns of a
+  // nested table. Undefined means "asc" (oldest first). Independent of
+  // `sorting`, which orders the rows.
+  timeOrder?: PivotTimeColumnOrder;
 };
 
 export enum PivotChipType {

@@ -19,7 +19,10 @@
   export let setColumns: (items: PivotChipData[]) => void;
   // Moves the measures between the columns and the rows (see pivot-row-levels.ts).
   export let setMeasuresOnRows: (onRows: boolean) => void;
-  export let setTimeColumnOrder: (order: PivotTimeColumnOrder) => void;
+  export let setTimeChipOrder: (
+    chipId: string,
+    order: PivotTimeColumnOrder,
+  ) => void;
   export let setMeasureFormatting:
     | ((measureName: string, fmt: PivotMeasureFormatting | null) => void)
     | undefined = undefined;
@@ -30,13 +33,7 @@
   export let onDeleteEphemeralMeasure: ((id: string) => void) | undefined =
     undefined;
 
-  $: ({
-    rows,
-    columns,
-    tableMode,
-    measureFormatting,
-    timeColumnOrder = "asc",
-  } = pivotState);
+  $: ({ rows, columns, tableMode, measureFormatting } = pivotState);
   $: ephemeralMeasureNames = new Set(
     ephemeralMeasures?.map((def) => def.name) ?? [],
   );
@@ -105,8 +102,7 @@
       {onEditEphemeralMeasure}
       {onDeleteEphemeralMeasure}
       onMoveMeasures={isFlat ? undefined : () => setMeasuresOnRows(true)}
-      {timeColumnOrder}
-      {setTimeColumnOrder}
+      {setTimeChipOrder}
     />
   </div>
 </div>

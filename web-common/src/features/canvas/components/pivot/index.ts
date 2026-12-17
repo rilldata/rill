@@ -332,8 +332,9 @@ export class PivotCanvasComponent extends BaseCanvasComponent<
 
   /**
    * Keeps dependent properties consistent on every write: column dimensions
-   * never carry width/wrap/align, row dimensions never carry align and only
-   * the first one carries width/wrap, `wrap_lines` stays in range, and the
+   * never carry width/wrap/align, row dimensions never carry align or order
+   * and only the first one carries width/wrap, setting `time_column_order`
+   * clears the order of every column dimension, `wrap_lines` stays in range, and the
    * sort only names a field that is still in the component (its direction
    * only exists together with a field). Writing a value the runtime would
    * reject must be avoided here, because the component's spec would then
@@ -344,9 +345,13 @@ export class PivotCanvasComponent extends BaseCanvasComponent<
     const next = { ...current, ...patch } as PivotSpec | TableSpec;
     const normalized = { ...patch } as Partial<PivotSpec> & Partial<TableSpec>;
 
-    if (Array.isArray(normalized.col_dimensions)) {
-      normalized.col_dimensions = normalized.col_dimensions.map(
-        stripColumnDimensionKeys,
+    const clearOrders = "time_column_order" in patch;
+    const colDimensions = clearOrders
+      ? (next as Partial<PivotSpec>).col_dimensions
+      : normalized.col_dimensions;
+    if (Array.isArray(colDimensions)) {
+      normalized.col_dimensions = colDimensions.map((entry) =>
+        stripColumnDimensionKeys(entry, { order: clearOrders }),
       );
     }
     if (Array.isArray(normalized.row_dimensions)) {
@@ -418,6 +423,14 @@ export class PivotCanvasComponent extends BaseCanvasComponent<
     const spec = get(this.specStore) as Partial<PivotSpec> & Partial<TableSpec>;
     const list = spec[listKey];
     const normalized: PivotFieldConfigPatch = { ...patch };
+    // An order equal to `time_column_order` is not an override.
+    if (
+      listKey === "col_dimensions" &&
+      patch.order !== undefined &&
+      patch.order === (spec.time_column_order ?? "asc")
+    ) {
+      normalized.order = null;
+    }
     if (typeof patch.width === "number") {
       normalized.width = clampColumnWidth(
         this.fieldRole(listKey, name),
@@ -693,6 +706,7 @@ export class PivotCanvasComponent extends BaseCanvasComponent<
           time_column_order: {
             type: "select",
             label: m.canvas_time_column_order_label(),
+            description: m.canvas_time_column_order_description(),
             meta: {
               default: "asc",
               options: pivotTimeColumnOrderOptions(),
@@ -912,7 +926,10 @@ export class PivotCanvasComponent extends BaseCanvasComponent<
         metrics_view: currentSpec.metrics_view,
         columns: [
           ...(currentSpec.row_dimensions ?? []),
-          ...(currentSpec.col_dimensions ?? []).map(stripColumnDimensionKeys),
+          // Only time dimensions in `col_dimensions` take an `order`.
+          ...(currentSpec.col_dimensions ?? []).map((entry) =>
+            stripColumnDimensionKeys(entry, { order: true }),
+          ),
           ...(currentSpec.measures ?? []),
         ],
       };

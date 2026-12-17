@@ -9,6 +9,7 @@ import { pivotHasMeasuresOnRows } from "@rilldata/web-common/features/dashboards
 import { dedupePivotChips } from "@rilldata/web-common/features/dashboards/pivot/pivot-chip-utils";
 import { fromPivotFormattingParam } from "@rilldata/web-common/features/dashboards/pivot/pivot-formatting-param";
 import { pivotHasSortField } from "@rilldata/web-common/features/dashboards/pivot/pivot-sorting";
+import { withTimeOrder } from "@rilldata/web-common/features/dashboards/pivot/time-pill-utils";
 import {
   flattenPivotChips,
   placePivotRows,
@@ -646,7 +647,6 @@ function fromPivotUrlParams(
     showTotalsColumn: true,
     showTotalsRow: true,
     totalsRowPosition: "top",
-    timeColumnOrder: "asc",
     tableMode: "nest",
   };
   const errors: Error[] = [];
@@ -655,13 +655,17 @@ function fromPivotUrlParams(
   }
 
   const toChip = (entry: string): PivotChipData | undefined => {
-    if (Object.hasOwn(FromURLParamTimeDimensionMap, entry)) {
-      const grain = FromURLParamTimeDimensionMap[entry];
-      return {
-        id: grain,
-        title: TIME_GRAIN[grain]?.label,
-        type: PivotChipType.Time,
-      };
+    const { name, timeOrder } = splitPivotEntry(entry);
+    if (Object.hasOwn(FromURLParamTimeDimensionMap, name)) {
+      const grain = FromURLParamTimeDimensionMap[name];
+      return withTimeOrder(
+        {
+          id: grain,
+          title: TIME_GRAIN[grain]?.label,
+          type: PivotChipType.Time,
+        },
+        timeOrder,
+      );
     }
 
     const measure = measures.get(entry);
@@ -704,18 +708,22 @@ function fromPivotUrlParams(
     return validEntries.map(toChip).filter((chip) => !!chip);
   };
 
-  const isTimeEntry = (entry: string) =>
-    Object.hasOwn(FromURLParamTimeDimensionMap, entry);
+  // Only a time entry carries an order.
+  const isValidEntry = (entry: string) => {
+    const { name, timeOrder } = splitPivotEntry(entry);
+    if (Object.hasOwn(FromURLParamTimeDimensionMap, name)) return true;
+    return !timeOrder && (dimensions.has(name) || measures.has(name));
+  };
   // Measures in the rows put the measures on rows
   const rowChips = getChips(
     ExploreStateURLParams.PivotRows,
     "pivot row",
-    (r) => dimensions.has(r) || measures.has(r) || isTimeEntry(r),
+    isValidEntry,
   );
   const colChips = getChips(
     ExploreStateURLParams.PivotColumns,
     "pivot column",
-    (c) => dimensions.has(c) || measures.has(c) || isTimeEntry(c),
+    isValidEntry,
   );
   // A field listed twice, or in both zones, is dropped: the drop zones key
   // their chips by id, so a repeat is a keyed-each error that breaks the view.
@@ -827,6 +835,8 @@ function fromPivotUrlParams(
     }
   }
 
+  // Legacy: one order for every time pill in the columns, which overrides
+  // the order each pill carries in `cols`.
   const timeColumnOrder = searchParams.get(
     ExploreStateURLParams.PivotTimeColumnOrder,
   );
@@ -834,7 +844,11 @@ function fromPivotUrlParams(
     if (
       PIVOT_TIME_COLUMN_ORDERS.includes(timeColumnOrder as PivotTimeColumnOrder)
     ) {
-      pivot.timeColumnOrder = timeColumnOrder as PivotTimeColumnOrder;
+      pivot.columns = pivot.columns.map((chip) =>
+        chip.type === PivotChipType.Time
+          ? withTimeOrder(chip, timeColumnOrder as PivotTimeColumnOrder)
+          : chip,
+      );
     } else {
       errors.push(
         getSingleFieldError("pivot time column order", timeColumnOrder),
@@ -879,4 +893,16 @@ function parseBooleanParam(param: string) {
     default:
       return undefined;
   }
+}
+
+// A time entry in `rows` or `cols` may carry its order: `time.month:desc`.
+const PivotEntryTimeOrderRegex = /^(.+):(asc|desc)$/;
+
+function splitPivotEntry(entry: string): {
+  name: string;
+  timeOrder?: PivotTimeColumnOrder;
+} {
+  const match = PivotEntryTimeOrderRegex.exec(entry);
+  if (!match) return { name: entry };
+  return { name: match[1], timeOrder: match[2] as PivotTimeColumnOrder };
 }

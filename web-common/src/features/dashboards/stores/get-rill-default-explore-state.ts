@@ -301,7 +301,6 @@ function getRillDefaultPivotViewState() {
       showTotalsColumn: true,
       showTotalsRow: true,
       totalsRowPosition: "top",
-      timeColumnOrder: "asc",
       tableMode: "nest",
     },
   };

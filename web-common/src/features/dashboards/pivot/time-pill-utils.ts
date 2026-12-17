@@ -1,4 +1,7 @@
-import type { PivotChipData } from "@rilldata/web-common/features/dashboards/pivot/types";
+import type {
+  PivotChipData,
+  PivotTimeColumnOrder,
+} from "@rilldata/web-common/features/dashboards/pivot/types";
 import { TIME_GRAIN } from "@rilldata/web-common/lib/time/config";
 import {
   getLargestGrain,
@@ -45,6 +48,20 @@ export function createTimeChipWithGrain(grain: V1TimeGrain): PivotChipData {
     title: grainConfig?.label || grain,
     type: PivotChipType.Time,
   };
+}
+
+/**
+ * A time chip in the given order. The default order is left off the chip,
+ * so chips read back from a url, which omits it, compare equal.
+ */
+export function withTimeOrder(
+  chip: PivotChipData,
+  order: PivotTimeColumnOrder | undefined,
+): PivotChipData {
+  const next = { ...chip };
+  delete next.timeOrder;
+  if (order === "desc") next.timeOrder = order;
+  return next;
 }
 
 export function isNewTimeChip(pivotChip: PivotChipData) {
@@ -103,6 +120,8 @@ export function updateTimeChipGrain(
   newGrain: V1TimeGrain,
 ): PivotChipData[] {
   return items.map((chip) =>
-    chip.id === targetChip.id ? createTimeChipWithGrain(newGrain) : chip,
+    chip.id === targetChip.id
+      ? withTimeOrder(createTimeChipWithGrain(newGrain), chip.timeOrder)
+      : chip,
   );
 }

@@ -346,7 +346,15 @@ function toPivotProto(pivotState: PivotState): PartialMessage<DashboardState> {
   const pivotColumns = splitPivotChips(pivotState.columns);
   return {
     pivotRowAllDimensions: pivotState.rows.map(mapPivotDimensions),
-    pivotColumnAllDimensions: pivotColumns.dimension.map(mapPivotDimensions),
+    // Only time pills in the columns of a nested table use their order.
+    pivotColumnAllDimensions: pivotColumns.dimension.map((chip) => ({
+      ...mapPivotDimensions(chip),
+      ...(chip.type === PivotChipType.Time &&
+      chip.timeOrder &&
+      pivotState.tableMode !== "flat"
+        ? { timeOrder: ToProtoPivotTimeColumnOrderMap[chip.timeOrder] }
+        : {}),
+    })),
     pivotColumnMeasures: pivotColumns.measure.map((m) => m.id),
 
     // pivotExpanded: pivotState.expanded,
@@ -359,8 +367,6 @@ function toPivotProto(pivotState: PivotState): PartialMessage<DashboardState> {
     pivotShowTotalsRow: pivotState.showTotalsRow,
     pivotTotalsRowPosition:
       ToProtoPivotTotalsRowPositionMap[pivotState.totalsRowPosition ?? "top"],
-    pivotTimeColumnOrder:
-      ToProtoPivotTimeColumnOrderMap[pivotState.timeColumnOrder ?? "asc"],
     pivotConditionalFormatting: Object.entries(
       pivotState.measureFormatting ?? {},
     ).map(([measure, fmt]) =>

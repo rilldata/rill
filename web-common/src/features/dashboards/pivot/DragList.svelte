@@ -85,10 +85,9 @@
   // Moves every measure to the other zone, from a measure chip's menu.
   // Unset in a flat table, which has no rows.
   export let onMoveMeasures: (() => void) | undefined = undefined;
-  // The order of the time columns, set from the time chips in the columns.
-  export let timeColumnOrder: PivotTimeColumnOrder = "asc";
-  export let setTimeColumnOrder:
-    | ((order: PivotTimeColumnOrder) => void)
+  // Sets the order of a time chip's columns, from its menu in the columns.
+  export let setTimeChipOrder:
+    | ((chipId: string, order: PivotTimeColumnOrder) => void)
     | undefined = undefined;
 
   const isDropLocation = zone === "columns" || zone === "rows";
@@ -408,10 +407,12 @@
             timeGrains={availableTimeGrains}
             onTimeGrainSelect={(timeGrain) =>
               handleTimeGrainSelect(item, timeGrain)}
-            timeColumnOrder={zone === "columns" && tableMode === "nest"
-              ? timeColumnOrder
+            timeOrder={zone === "columns" && tableMode === "nest"
+              ? (item.timeOrder ?? "asc")
               : undefined}
-            {setTimeColumnOrder}
+            setTimeOrder={setTimeChipOrder
+              ? (order) => setTimeChipOrder?.(item.id, order)
+              : undefined}
             fmt={measureFormatting?.[item.id]}
             lowerIsBetter={lowerIsBetterMap[item.id] ?? false}
             onFormatChange={setMeasureFormatting

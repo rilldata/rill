@@ -82,6 +82,7 @@ describe("fieldConfig / fieldConfigs", () => {
         wrap: "yes",
         align: "middle",
         label: "",
+        order: "newest",
         format_preset: 4,
         delta: { width: "80" },
         percent_change: "narrow",
@@ -164,6 +165,30 @@ describe("stripColumnDimensionKeys", () => {
     );
     expect(stripColumnDimensionKeys("country")).toBe("country");
   });
+
+  it("keeps the order of a time column", () => {
+    expect(
+      stripColumnDimensionKeys({
+        name: "ts_rill_TIME_GRAIN_MONTH",
+        order: "desc",
+      }),
+    ).toEqual({ name: "ts_rill_TIME_GRAIN_MONTH", order: "desc" });
+  });
+
+  it("drops the order when asked", () => {
+    expect(
+      stripColumnDimensionKeys(
+        { name: "ts_rill_TIME_GRAIN_MONTH", order: "desc", width: 100 },
+        { order: true },
+      ),
+    ).toBe("ts_rill_TIME_GRAIN_MONTH");
+    expect(
+      stripColumnDimensionKeys(
+        { name: "ts_rill_TIME_GRAIN_WEEK", order: "asc", label: "Week" },
+        { order: true },
+      ),
+    ).toEqual({ name: "ts_rill_TIME_GRAIN_WEEK", label: "Week" });
+  });
 });
 
 describe("columnSettingsCapabilities", () => {
@@ -174,6 +199,7 @@ describe("columnSettingsCapabilities", () => {
       align: true,
       format: false,
       comparison: false,
+      order: false,
     });
     expect(columnSettingsCapabilities("columns", 0, true)).toEqual({
       width: true,
@@ -181,6 +207,7 @@ describe("columnSettingsCapabilities", () => {
       align: true,
       format: true,
       comparison: true,
+      order: false,
     });
     expect(columnSettingsCapabilities("measures", 1, true).width).toBe(true);
     expect(columnSettingsCapabilities("row_dimensions", 0, false)).toEqual({
@@ -189,6 +216,7 @@ describe("columnSettingsCapabilities", () => {
       align: false,
       format: false,
       comparison: false,
+      order: false,
     });
     expect(columnSettingsCapabilities("row_dimensions", 1, false).width).toBe(
       false,
@@ -199,7 +227,17 @@ describe("columnSettingsCapabilities", () => {
       align: false,
       format: false,
       comparison: false,
+      order: false,
     });
+  });
+
+  it("offers an order to time column dimensions only", () => {
+    expect(
+      columnSettingsCapabilities("col_dimensions", 0, false, false, true).order,
+    ).toBe(true);
+    expect(
+      columnSettingsCapabilities("row_dimensions", 0, false, false, true).order,
+    ).toBe(false);
   });
 
   it("offers comparison widths to metrics view measures only", () => {
@@ -296,16 +334,19 @@ describe("resolveColumnStyles", () => {
 });
 
 describe("normalizeRowDimensionEntries", () => {
-  it("drops align everywhere and width/wrap after the first entry", () => {
+  // A time column moved to the rows drops its order.
+  it("drops align and order everywhere and width/wrap after the first entry", () => {
     expect(
       normalizeRowDimensionEntries([
         { name: "campaign", width: 200, wrap: true, align: "center" },
         { name: "device", width: 150, wrap: true, label: "Device" },
+        { name: "ts_rill_TIME_GRAIN_MONTH", order: "desc" },
         "country",
       ]),
     ).toEqual([
       { name: "campaign", width: 200, wrap: true },
       { name: "device", label: "Device" },
+      "ts_rill_TIME_GRAIN_MONTH",
       "country",
     ]);
   });

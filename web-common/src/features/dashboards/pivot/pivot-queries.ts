@@ -182,8 +182,9 @@ export function getAxisForDimensions(
   // When true, append URI measures for dimensions that declare a `uri`, so the
   // resolved URL rides along on each row. Used for row (not column) dimensions.
   includeUriMeasures = false,
-  // Order of time dimensions when `sortBy` is empty: oldest first by default.
-  timeOrder: PivotTimeColumnOrder = "asc",
+  // Order of time dimensions, keyed by alias, when `sortBy` is empty:
+  // oldest first by default.
+  timeOrders: Record<string, PivotTimeColumnOrder> = {},
 ): Readable<PivotAxesData | null> {
   if (!dimensions.length) return readable(null);
 
@@ -215,12 +216,13 @@ export function getAxisForDimensions(
     dimensionBody.map((dimension) => {
       let sortByForDimension = sortBy;
       if (
+        dimension.alias &&
         isTimeDimension(dimension.alias, time.timeDimension) &&
         !sortProvided
       ) {
         sortByForDimension = [
           {
-            desc: timeOrder === "desc",
+            desc: timeOrders[dimension.alias] === "desc",
             name: dimension.alias,
           },
         ];

@@ -358,6 +358,8 @@ _[object]_ - (no description)
 
       - **`label`** - _[string]_ - Header text, replacing the display name from the metrics view.
 
+      - **`order`** - _[string]_ - Order of a time column's values, either "asc" (oldest first) or "desc" (newest first); overrides the pivot's `time_column_order` for this column. Only on encoded time columns in `col_dimensions`.
+
       - **`format_preset`** - _[string]_ - Number format preset for a measure in this component only. Mutually exclusive with `format_d3`.
 
       - **`format_d3`** - _[string]_ - d3 format string for a measure in this component only (for example `.3s` or `,.2f`). Mutually exclusive with `format_preset`.
@@ -385,6 +387,8 @@ _[object]_ - (no description)
       - **`align`** - _[string]_ - Text alignment of the header and cells, for table columns and measures. Defaults to right for measures and left for dimensions. Not allowed on `row_dimensions` or `col_dimensions`.
 
       - **`label`** - _[string]_ - Header text, replacing the display name from the metrics view.
+
+      - **`order`** - _[string]_ - Order of a time column's values, either "asc" (oldest first) or "desc" (newest first); overrides the pivot's `time_column_order` for this column. Only on encoded time columns in `col_dimensions`.
 
       - **`format_preset`** - _[string]_ - Number format preset for a measure in this component only. Mutually exclusive with `format_d3`.
 
@@ -428,6 +432,8 @@ _[object]_ - (no description)
 
       - **`label`** - _[string]_ - Header text, replacing the display name from the metrics view.
 
+      - **`order`** - _[string]_ - Order of a time column's values, either "asc" (oldest first) or "desc" (newest first); overrides the pivot's `time_column_order` for this column. Only on encoded time columns in `col_dimensions`.
+
       - **`format_preset`** - _[string]_ - Number format preset for a measure in this component only. Mutually exclusive with `format_d3`.
 
       - **`format_d3`** - _[string]_ - d3 format string for a measure in this component only (for example `.3s` or `,.2f`). Mutually exclusive with `format_preset`.
@@ -440,7 +446,7 @@ _[object]_ - (no description)
 
         - **`width`** - _[integer]_ - Column width in pixels, 60–300. The column keeps this width under stretch and `fit_to_width`.
 
-  - **`col_dimensions`** - _[array of oneOf]_ - Dimensions pivoted into column groups. They span their measure columns, so they take only `name` and `label`; set widths on the measures.
+  - **`col_dimensions`** - _[array of oneOf]_ - Dimensions pivoted into column groups. They span their measure columns, so they take only `name` and `label`, plus `order` on time columns; set widths on the measures.
 
     - **option 1** - _[string]_ - Name of the dimension, measure, adhoc measure, or encoded time column (for example `ts_rill_TIME_GRAIN_DAY`)
 
@@ -456,6 +462,8 @@ _[object]_ - (no description)
 
       - **`label`** - _[string]_ - Header text, replacing the display name from the metrics view.
 
+      - **`order`** - _[string]_ - Order of a time column's values, either "asc" (oldest first) or "desc" (newest first); overrides the pivot's `time_column_order` for this column. Only on encoded time columns in `col_dimensions`.
+
       - **`format_preset`** - _[string]_ - Number format preset for a measure in this component only. Mutually exclusive with `format_d3`.
 
       - **`format_d3`** - _[string]_ - d3 format string for a measure in this component only (for example `.3s` or `,.2f`). Mutually exclusive with `format_preset`.
@@ -470,7 +478,7 @@ _[object]_ - (no description)
 
   - **`measures_on`** - _[string]_ - Where the measures go. "columns" (default) gives every measure a column under each column value; "rows" makes every measure a row, listed under each row of the last row dimension, with the totals column showing the row's total of that measure. A pivot with measures on rows has no totals row.
 
-  - **`time_column_order`** - _[string]_ - Order of the time columns in `col_dimensions`, either "asc" (default, oldest first) or "desc" (newest first). Other column dimensions keep their order by the first measure, and the rows keep their own sort (`sort_by`).
+  - **`time_column_order`** - _[string]_ - Order of the time columns in `col_dimensions`, either "asc" (default, oldest first) or "desc" (newest first). A time column's own `order` overrides it. Other column dimensions keep their order by the first measure, and the rows keep their own sort (`sort_by`).
 
   - **`hide_totals_row`** - _[boolean]_ - Whether to hide the totals row. Defaults to false.
 

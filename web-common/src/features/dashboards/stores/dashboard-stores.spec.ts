@@ -23,6 +23,7 @@ import {
   AD_BIDS_TIME_RANGE_SUMMARY,
 } from "@rilldata/web-common/features/dashboards/stores/test-data/data";
 import { getInitExploreStateForTest } from "@rilldata/web-common/features/dashboards/stores/test-data/helpers";
+import { V1TimeGrain } from "@rilldata/web-common/runtime-client";
 import { get } from "svelte/store";
 import { beforeEach, describe, expect, it } from "vitest";
 
@@ -558,36 +559,59 @@ describe("sync", () => {
     expect(pivot.sorting).toEqual([{ id: "m0", desc: true }]);
   });
 
-  // Reversing the time columns moves every column to another position, so a
+  // Reversing a time pill's columns moves columns to other positions, so a
   // sort on one column value (`c0v1m0`) would point at another week.
-  it("drops a sort on one column value when the time columns reverse", () => {
+  it("drops a sort on one column value when a time pill's columns reverse", () => {
+    const week = {
+      id: V1TimeGrain.TIME_GRAIN_WEEK,
+      title: "week",
+      type: PivotChipType.Time,
+    };
+    metricsExplorerStore.createPivot(
+      AD_BIDS_EXPLORE_NAME,
+      [
+        {
+          id: AD_BIDS_PUBLISHER_DIMENSION,
+          title: AD_BIDS_PUBLISHER_DIMENSION,
+          type: PivotChipType.Dimension,
+        },
+      ],
+      [week, measureChip(AD_BIDS_IMPRESSIONS_MEASURE)],
+    );
+    const pivot = () =>
+      get(metricsExplorerStore).entities[AD_BIDS_EXPLORE_NAME].pivot;
+    const setWeekOrder = (order: "asc" | "desc") =>
+      metricsExplorerStore.setPivotTimeChipOrder(
+        AD_BIDS_EXPLORE_NAME,
+        week.id,
+        order,
+      );
+
     metricsExplorerStore.setPivotSort(AD_BIDS_EXPLORE_NAME, [
       { id: "c0v1m0", desc: true },
     ]);
     metricsExplorerStore.setPivotColumnPage(AD_BIDS_EXPLORE_NAME, 2);
-
-    metricsExplorerStore.setPivotTimeColumnOrder(AD_BIDS_EXPLORE_NAME, "desc");
-    let pivot = get(metricsExplorerStore).entities[AD_BIDS_EXPLORE_NAME].pivot;
-    expect(pivot.timeColumnOrder).toBe("desc");
-    expect(pivot.sorting).toEqual([]);
-    expect(pivot.columnPage).toBe(1);
+    setWeekOrder("desc");
+    expect(pivot().columns[0]).toEqual({ ...week, timeOrder: "desc" });
+    expect(pivot().sorting).toEqual([]);
+    expect(pivot().columnPage).toBe(1);
 
     // Picking the order the columns already have keeps them in place.
     metricsExplorerStore.setPivotSort(AD_BIDS_EXPLORE_NAME, [
       { id: "c0v1m0", desc: true },
     ]);
     metricsExplorerStore.setPivotColumnPage(AD_BIDS_EXPLORE_NAME, 2);
-    metricsExplorerStore.setPivotTimeColumnOrder(AD_BIDS_EXPLORE_NAME, "desc");
-    pivot = get(metricsExplorerStore).entities[AD_BIDS_EXPLORE_NAME].pivot;
-    expect(pivot.sorting).toEqual([{ id: "c0v1m0", desc: true }]);
-    expect(pivot.columnPage).toBe(2);
+    setWeekOrder("desc");
+    expect(pivot().sorting).toEqual([{ id: "c0v1m0", desc: true }]);
+    expect(pivot().columnPage).toBe(2);
 
+    // The default order is left off the chip.
     metricsExplorerStore.setPivotSort(AD_BIDS_EXPLORE_NAME, [
       { id: AD_BIDS_IMPRESSIONS_MEASURE, desc: true },
     ]);
-    metricsExplorerStore.setPivotTimeColumnOrder(AD_BIDS_EXPLORE_NAME, "asc");
-    pivot = get(metricsExplorerStore).entities[AD_BIDS_EXPLORE_NAME].pivot;
-    expect(pivot.sorting).toEqual([
+    setWeekOrder("asc");
+    expect(pivot().columns[0]).toStrictEqual(week);
+    expect(pivot().sorting).toEqual([
       { id: AD_BIDS_IMPRESSIONS_MEASURE, desc: true },
     ]);
   });

@@ -141,6 +141,10 @@
     adhocNames: new Set(
       ($spec.adhoc_measures ?? []).map((measure) => measure.name),
     ),
+    defaultTimeOrder:
+      "time_column_order" in $spec && $spec.time_column_order === "desc"
+        ? "desc"
+        : "asc",
     onChange: (name, patch) => component.setFieldConfig(listKey, name, patch),
   } satisfies ColumnSettings;
 </script>

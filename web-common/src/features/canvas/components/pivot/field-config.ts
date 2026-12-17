@@ -5,8 +5,10 @@ import {
 import {
   COMPARISON_DELTA,
   COMPARISON_PERCENT,
+  PIVOT_TIME_COLUMN_ORDERS,
   type PivotColumnAlign,
   type PivotColumnStyles,
+  type PivotTimeColumnOrder,
 } from "@rilldata/web-common/features/dashboards/pivot/types";
 import type {
   MetricsViewSpecDimension,
@@ -43,6 +45,9 @@ export interface PivotFieldConfig {
   align?: PivotColumnAlign;
   // Header text, replacing the metrics view display name.
   label?: string;
+  // Order of a time column dimension's values, overriding the pivot's
+  // `time_column_order`. Time entries of `col_dimensions` only.
+  order?: PivotTimeColumnOrder;
   // Number format overrides for measures; mutually exclusive.
   format_preset?: string;
   format_d3?: string;
@@ -120,6 +125,7 @@ const PRESENTATION_KEYS = [
   "wrap",
   "align",
   "label",
+  "order",
   "format_preset",
   "format_d3",
 ] as const satisfies readonly (keyof Omit<
@@ -173,6 +179,9 @@ function sanitizeFieldConfig(entry: PivotFieldEntry): PivotFieldConfig {
   }
   if (typeof entry.label === "string" && entry.label !== "") {
     config.label = entry.label;
+  }
+  if (PIVOT_TIME_COLUMN_ORDERS.includes(entry.order as PivotTimeColumnOrder)) {
+    config.order = entry.order;
   }
   if (typeof entry.format_preset === "string" && entry.format_preset !== "") {
     config.format_preset = entry.format_preset;
@@ -284,21 +293,28 @@ export function setFieldConfig(
   return entries;
 }
 
-/** Column dimensions are header groups, so they take no width, wrap, or alignment. */
+/**
+ * Column dimensions are header groups, so they take no width, wrap, or alignment.
+ * Clearing `order` too suits writes where `time_column_order` sets it for every time entry,
+ * or where the entries stop being column dimensions.
+ */
 export function stripColumnDimensionKeys(
   entry: PivotFieldEntry,
+  { order = false }: { order?: boolean } = {},
 ): PivotFieldEntry {
-  if (typeof entry === "string") return entry;
+  if (typeof entry !== "object" || entry === null) return entry;
   return setFieldConfig([entry], entry.name, {
     width: null,
     wrap: null,
     align: null,
+    ...(order ? { order: null } : {}),
   })[0];
 }
 
 /**
  * Row dimensions share one merged row-header column keyed by the first entry:
- * only it takes `width` and `wrap`, and row dimensions never take `align`.
+ * only it takes `width` and `wrap`. Row dimensions never take `align`, nor
+ * `order`, which a time dimension moved from the columns may carry.
  * Applied on every editor write so reordering never produces YAML the
  * runtime rejects.
  */
@@ -310,7 +326,9 @@ export function normalizeRowDimensionEntries(
     return setFieldConfig(
       [entry],
       entry.name,
-      index === 0 ? { align: null } : { align: null, width: null, wrap: null },
+      index === 0
+        ? { align: null, order: null }
+        : { align: null, order: null, width: null, wrap: null },
     )[0];
   });
 }
@@ -324,6 +342,8 @@ export interface ColumnSettingsCapabilities {
   // Widths of the delta and percent-change columns: measures of the metrics
   // view only, as adhoc measures get no comparison columns.
   comparison: boolean;
+  // The order of a time column dimension's values.
+  order: boolean;
 }
 
 export function columnSettingsCapabilities(
@@ -331,6 +351,7 @@ export function columnSettingsCapabilities(
   index: number,
   isMeasure: boolean,
   isAdhocMeasure = false,
+  isTime = false,
 ): ColumnSettingsCapabilities {
   const comparison = isMeasure && !isAdhocMeasure;
   switch (listKey) {
@@ -341,6 +362,7 @@ export function columnSettingsCapabilities(
         align: true,
         format: isMeasure,
         comparison,
+        order: false,
       };
     case "measures":
       return {
@@ -349,6 +371,7 @@ export function columnSettingsCapabilities(
         align: true,
         format: true,
         comparison,
+        order: false,
       };
     case "row_dimensions":
       // Only the first row dimension renders a column of its own.
@@ -358,6 +381,7 @@ export function columnSettingsCapabilities(
         align: false,
         format: false,
         comparison: false,
+        order: false,
       };
     case "col_dimensions":
       return {
@@ -366,6 +390,7 @@ export function columnSettingsCapabilities(
         align: false,
         format: false,
         comparison: false,
+        order: isTime,
       };
   }
 }
@@ -581,5 +606,8 @@ export interface ColumnSettings {
   // Adhoc measures get no comparison columns, so their chips offer no
   // comparison widths.
   adhocNames: ReadonlySet<string>;
+  // The pivot's `time_column_order`, which time column dimensions without an
+  // `order` of their own follow.
+  defaultTimeOrder: PivotTimeColumnOrder;
   onChange: (name: string, patch: PivotFieldConfigPatch) => void;
 }

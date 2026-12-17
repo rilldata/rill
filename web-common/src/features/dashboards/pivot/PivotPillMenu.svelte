@@ -37,8 +37,8 @@
     onMoveMeasures,
     timeGrains = [],
     onTimeGrainSelect,
-    timeColumnOrder,
-    setTimeColumnOrder,
+    timeOrder,
+    setTimeOrder,
     fmt,
     lowerIsBetter = false,
     onFormatChange,
@@ -56,9 +56,10 @@
     // The grains no other time pill uses.
     timeGrains?: V1TimeGrain[];
     onTimeGrainSelect?: (grain: V1TimeGrain) => void;
-    // Set when the order applies: a time pill in the columns of a nested table.
-    timeColumnOrder?: PivotTimeColumnOrder;
-    setTimeColumnOrder?: (order: PivotTimeColumnOrder) => void;
+    // The order of this pill's columns. Set when it applies: a time pill in
+    // the columns of a nested table.
+    timeOrder?: PivotTimeColumnOrder;
+    setTimeOrder?: (order: PivotTimeColumnOrder) => void;
     fmt?: PivotMeasureFormatting;
     lowerIsBetter?: boolean;
     // Set when the measure takes conditional formatting.
@@ -88,14 +89,12 @@
         return { value: grain, label: capitalizeFirstChar(label) };
       }),
   );
-  const timeColumnOrderOptions = pivotTimeColumnOrderOptions();
+  const timeOrderOptions = pivotTimeColumnOrderOptions();
 
   let canChooseGrain = $derived(
     isTime && grainOptions.length > 1 && !!onTimeGrainSelect,
   );
-  let canOrderColumns = $derived(
-    isTime && !!timeColumnOrder && !!setTimeColumnOrder,
-  );
+  let canOrderColumns = $derived(isTime && !!timeOrder && !!setTimeOrder);
   let canEditEphemeral = $derived(
     ephemeral && (!!onEditEphemeral || !!onDeleteEphemeral),
   );
@@ -182,25 +181,19 @@
               />
             </div>
           {/if}
-          {#if canOrderColumns && timeColumnOrder && setTimeColumnOrder}
-            <!-- One order for the whole table, though a time pill sets it. -->
-            <div class="flex flex-col gap-y-1">
-              <div class="setting">
-                <span>{m.dashboard_pivot_column_order()}</span>
-                <Select
-                  id="pivot-pill-time-order-{item.id}"
-                  ariaLabel={m.dashboard_pivot_column_order()}
-                  value={timeColumnOrder}
-                  options={timeColumnOrderOptions}
-                  onChange={(order) =>
-                    setTimeColumnOrder(order as PivotTimeColumnOrder)}
-                  size="sm"
-                  width={120}
-                />
-              </div>
-              <p class="text-xs text-fg-secondary">
-                {m.dashboard_pivot_column_order_all_time_columns()}
-              </p>
+          {#if canOrderColumns && timeOrder && setTimeOrder}
+            <div class="setting">
+              <span>{m.dashboard_pivot_column_order()}</span>
+              <Select
+                id="pivot-pill-time-order-{item.id}"
+                ariaLabel={m.dashboard_pivot_column_order()}
+                value={timeOrder}
+                options={timeOrderOptions}
+                onChange={(order) =>
+                  setTimeOrder(order as PivotTimeColumnOrder)}
+                size="sm"
+                width={120}
+              />
             </div>
           {/if}
         </div>
