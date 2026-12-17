@@ -52,6 +52,8 @@ export function getCleanedUrlParamsForGoto(
   timeControlsState: TimeControlState | undefined,
   defaultExploreUrlParams: URLSearchParams,
   urlForCompressionCheck?: URL,
+  // See `convertPartialExploreStateToUrlParams`.
+  filterAndTimeParams?: URLSearchParams,
 ) {
   // Create params from the explore state
   const stateParams = convertPartialExploreStateToUrlParams(
@@ -59,6 +61,7 @@ export function getCleanedUrlParamsForGoto(
     metricsViewSpec,
     partialExploreState,
     timeControlsState,
+    filterAndTimeParams,
   );
 
   // Clean the url params of any default or empty values.
