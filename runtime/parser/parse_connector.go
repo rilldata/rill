@@ -40,7 +40,7 @@ type mcpSecurityYAML struct {
 }
 
 // _reservedConnectorNames are names of connectors that the runtime configures, which project connectors must not shadow.
-var _reservedConnectorNames = map[string]bool{"admin": true, "repo": true, "metastore": true}
+var _reservedConnectorNames = map[string]bool{"admin": true, "repo": true, "catalog": true, "metastore": true}
 
 // parseConnector parses a connector definition and adds the resulting resource to p.Resources.
 func (p *Parser) parseConnector(node *Node) error {

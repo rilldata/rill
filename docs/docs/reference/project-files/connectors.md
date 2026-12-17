@@ -50,6 +50,10 @@ Connector YAML files define how Rill connects to external data sources and OLAP 
 For all credential parameters (passwords, tokens, keys), use environment variables with the syntax `{{ .env.KEY_NAME }}`. This keeps sensitive data out of your YAML files and version control. See our [credentials documentation](/developers/build/connectors/credentials/) for complete setup instructions.
 :::
 
+:::note Reserved names
+Rill configures the `admin`, `repo`, `catalog` and `metastore` connectors itself, so project connectors can't use these names.
+:::
+
 
 ## Properties
 
