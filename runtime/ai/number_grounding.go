@@ -345,7 +345,10 @@ func appendValueNumbers(sources []float64, v any) []float64 {
 
 // appendTextNumbers appends every value the numbers written in text may stand for.
 // A number written without a sign may state a decrease ("fell by 5%"), so it is appended with both signs.
+// It skips links, as ungroundedNumbers does in the response:
+// the session and message IDs in a query result's open URL would otherwise ground small numbers the LLM made up.
 func appendTextNumbers(sources []float64, text string) []float64 {
+	text = urlRegexp.ReplaceAllString(text, "")
 	for _, n := range scanNumbers(text) {
 		for _, r := range n.readings {
 			values := []float64{r.value}
