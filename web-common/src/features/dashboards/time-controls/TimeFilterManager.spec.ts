@@ -222,6 +222,35 @@ describe("TimeFilterManager", () => {
     );
   });
 
+  it("reports a failed range only while there is no previous interval to keep", async () => {
+    const { manager } = createManager();
+    try {
+      mocks.mockResolvedRillTimesError(AD_BIDS_METRICS_NAME, TIME_RANGE_ERROR);
+      applyUrlTimeRange(manager, DEFAULT_TIME_RANGE);
+      await waitFor(() =>
+        expect(manager.intervalError).toContain(TIME_RANGE_ERROR),
+      );
+      expect(manager.interval).toBeUndefined();
+
+      mocks.mockResolvedRillTimesError(AD_BIDS_METRICS_NAME);
+      manager.onSelectRange(OTHER_TIME_RANGE);
+      await waitFor(() =>
+        expectInterval(manager, RESOLVED_RILL_TIMES[OTHER_TIME_RANGE]),
+      );
+      expect(manager.intervalError).toBeUndefined();
+
+      // Consumers such as the pivot table keep showing the previous interval rather than the error.
+      mocks.mockResolvedRillTimesError(AD_BIDS_METRICS_NAME, TIME_RANGE_ERROR);
+      manager.onSelectRange(DEFAULT_TIME_RANGE);
+      await waitFor(() =>
+        expect(manager.intervalError).toContain(TIME_RANGE_ERROR),
+      );
+      expectInterval(manager, RESOLVED_RILL_TIMES[OTHER_TIME_RANGE]);
+    } finally {
+      mocks.mockResolvedRillTimesError(AD_BIDS_METRICS_NAME);
+    }
+  });
+
   it("re-resolves the interval when the execution time changes", async () => {
     const { manager } = createManager();
     applyUrlTimeRange(manager, DEFAULT_TIME_RANGE);

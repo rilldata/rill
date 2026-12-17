@@ -31,8 +31,14 @@
   }
 
   function handleCopyError(error: PivotQueryError) {
-    const fullError = `${error.statusCode}${error.traceId ? ` (Trace ID: ${error.traceId})` : ""}: ${error.message}`;
-    copyToClipboard(fullError, "Error message copied to clipboard");
+    const prefix = [
+      error.statusCode,
+      error.traceId && `(Trace ID: ${error.traceId})`,
+    ]
+      .filter(Boolean)
+      .join(" ");
+    const fullError = prefix ? `${prefix}: ${error.message}` : error.message;
+    copyToClipboard(fullError ?? "", "Error message copied to clipboard");
   }
 
   function getUniqueTraceIds(errors: PivotQueryError[]): string[] {
@@ -70,9 +76,11 @@
 
   {#each uniqueErrors as error}
     <div class="error">
-      <span class="text-red-600 font-semibold whitespace-nowrap"
-        >{error.statusCode}:</span
-      >
+      {#if error.statusCode}
+        <span class="text-red-600 font-semibold whitespace-nowrap">
+          {error.statusCode}:
+        </span>
+      {/if}
       <span class="text-fg-primary flex-1 break-words">
         {truncateMessage(error.message ?? "")}
       </span>

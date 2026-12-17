@@ -11,7 +11,6 @@
     splitPivotChips,
     splitTagItems,
   } from "@rilldata/web-common/features/dashboards/pivot/pivot-utils.ts";
-  import { type TimeControlState } from "@rilldata/web-common/features/dashboards/time-controls/time-control-store";
   import { getStateManagers } from "@rilldata/web-common/features/dashboards/state-managers/state-managers";
   import { metricsExplorerStore } from "@rilldata/web-common/features/dashboards/stores/dashboard-stores";
   import { onMount } from "svelte";
@@ -23,7 +22,11 @@
   import { ephemeralMeasureDialog } from "../ephemeral-measures/dialog-store";
   import PivotDrag from "./PivotDrag.svelte";
   import PivotTagRow from "./PivotTagRow.svelte";
-  import { timePillActions, timePillSelectors } from "./time-pill-store";
+  import {
+    timePillActions,
+    timePillSelectors,
+    type TimeControlsInfo,
+  } from "./time-pill-store";
   import type { PivotChipData } from "./types";
   import { PivotChipType } from "./types";
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
@@ -36,10 +39,7 @@
   export let measureTagIndex: TagIndex;
   export let setRows: (items: PivotChipData[]) => void;
   export let setColumns: (items: PivotChipData[]) => void;
-  export let timeControlsForPillActions: Pick<
-    TimeControlState,
-    "timeStart" | "timeEnd" | "minTimeGrain" | "availableTimeGrains"
-  >;
+  export let timeControlsForPillActions: Partial<TimeControlsInfo>;
 
   const { exploreName, dashboardStore, validSpecStore } = getStateManagers();
 

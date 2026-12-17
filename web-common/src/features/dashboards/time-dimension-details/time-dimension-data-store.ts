@@ -401,9 +401,7 @@ export function createTimeDimensionDataStore(
       if (timeSeries?.isError) return { isFetching: false, isError: true };
       if (
         !validSpec.data ||
-        !timeControls.ready ||
-        // Without a time dimension there is no range to wait for.
-        (timeControls.hasTimeSeries !== false && !timeControls.interval) ||
+        !timeControls.rangeReady ||
         timeSeries?.isFetching ||
         !selectedValues.data
       )

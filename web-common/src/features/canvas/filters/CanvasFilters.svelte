@@ -24,7 +24,7 @@
   let { metricsViewsProvider, yamlConfigProvider } =
     $derived(dashboardProvider);
 
-  let { hasTimeSeries, interval, timeStart, timeEnd } =
+  let { hasTimeSeries, rangeReady, timeStart, timeEnd } =
     $derived(timeFilterManager);
 </script>
 
@@ -54,7 +54,7 @@
       {expressionFilterManager}
       {timeStart}
       {timeEnd}
-      timeControlsReady={hasTimeSeries === false || !!interval}
+      timeControlsReady={rangeReady}
     />
   </div>
 </div>

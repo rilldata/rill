@@ -7,7 +7,6 @@
   import { EmbedStore } from "@rilldata/web-common/features/embeds/embed-store";
   import { getStateManagers } from "@rilldata/web-common/features/dashboards/state-managers/state-managers";
   import { metricsExplorerStore } from "@rilldata/web-common/features/dashboards/stores/dashboard-stores";
-  import { useTimeControlStore } from "@rilldata/web-common/features/dashboards/time-controls/time-control-store";
   import { debounce } from "@rilldata/web-common/lib/create-debouncer";
   import { eventBus } from "@rilldata/web-common/lib/event-bus/event-bus";
   import { TIME_GRAIN } from "@rilldata/web-common/lib/time/config";
@@ -55,10 +54,10 @@
       exactMeasures: { toggleExactMeasure },
     },
     expressionFilterManager,
+    timeFilterManager,
   } = getStateManagers();
 
   const timeDimensionDataStore = useTimeDimensionDataStore(stateManagers);
-  const timeControlStore = useTimeControlStore(stateManagers);
 
   const dimensionName = $derived(
     $dashboardStore?.selectedComparisonDimension ?? "",
@@ -66,8 +65,6 @@
   const comparing = $derived($timeDimensionDataStore?.comparing);
 
   const pinIndex = $derived($dashboardStore?.tdd.pinIndex);
-
-  const timeGrain = $derived($timeControlStore.selectedTimeRange?.interval);
 
   const measure = $derived(
     $allMeasures.find((m) => m.name === expandedMeasureName),
@@ -139,9 +136,11 @@
 
   // Create a time formatter for the column headers
   const timeFormatter = $derived(
-    timeFormat(timeGrain ? TIME_GRAIN[timeGrain].d3format : "%H:%M") as (
-      d: Date,
-    ) => string,
+    timeFormat(
+      timeFilterManager.timeGrain
+        ? TIME_GRAIN[timeFilterManager.timeGrain].d3format
+        : "%H:%M",
+    ) as (d: Date) => string,
   );
 
   function highlightCell(x: number | undefined, y: number | undefined) {

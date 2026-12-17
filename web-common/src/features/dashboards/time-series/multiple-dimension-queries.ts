@@ -201,10 +201,7 @@ export function getDimensionValuesForComparison(
             {
               query: {
                 enabled:
-                  timeControls.ready &&
-                  // Without a time dimension there is no range to wait for.
-                  (timeControls.hasTimeSeries === false ||
-                    !!timeControls.interval) &&
+                  timeControls.rangeReady &&
                   !!dashboardStore?.selectedComparisonDimension,
               },
             },

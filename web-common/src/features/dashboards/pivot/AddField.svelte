@@ -1,9 +1,8 @@
-<script lang="ts" context="module">
+<script lang="ts" module>
   import * as DropdownMenu from "@rilldata/web-common/components/dropdown-menu/";
   import Add from "@rilldata/web-common/components/icons/Add.svelte";
   import { getStateManagers } from "../state-managers/state-managers";
   import { metricsExplorerStore } from "../stores/dashboard-stores";
-  import { useTimeControlStore } from "@rilldata/web-common/features/dashboards/time-controls/time-control-store";
   import {
     getAllowedTimeGrains,
     isGrainBigger,
@@ -23,7 +22,11 @@
   import { ephemeralMeasureDialog } from "../ephemeral-measures/dialog-store";
   import { appendChipsToZone, splitTagItems } from "./pivot-utils";
 
-  export let zone: "rows" | "columns" | null = null;
+  interface Props {
+    zone?: "rows" | "columns" | null;
+  }
+
+  let { zone = null }: Props = $props();
 
   // Prefix used to identify tag rows in the dropdown's flat name space.
   // Tag names can collide with dimension/measure ids otherwise.
@@ -36,56 +39,62 @@
       tags: { combinedTagIndex, dimensionTagIndex, measureTagIndex },
     },
     exploreName,
+    timeFilterManager,
+    dashboardConfigProvider: { metricsViewsProvider },
   } = getStateManagers();
 
-  $: ephemeralDefsByName = new Map(
-    ($dashboardStore?.ephemeralMeasures ?? []).map((def) => [def.name, def]),
+  const ephemeralDefsByName = $derived(
+    new Map(
+      ($dashboardStore?.ephemeralMeasures ?? []).map((def) => [def.name, def]),
+    ),
   );
-  const timeControlsStore = useTimeControlStore(getStateManagers());
 
-  let open = false;
+  let open = $state(false);
 
-  $: allTimeGrains = getAllowedTimeGrains(
-    new Date($timeControlsStore.timeStart!),
-    new Date($timeControlsStore.timeEnd!),
-    $timeControlsStore.availableTimeGrains,
-  ).map((tgo) => {
-    return {
-      id: tgo.grain,
-      title: tgo.label,
-      type: PivotChipType.Time,
-    };
+  const timeGrainOptions = $derived.by(() => {
+    const minTimeGrain = metricsViewsProvider.largestMinTimeGrain;
+    return getAllowedTimeGrains(
+      new Date(timeFilterManager.timeStart!),
+      new Date(timeFilterManager.timeEnd!),
+      metricsViewsProvider.availableTimeGrains,
+    )
+      .filter(
+        (tgo) =>
+          minTimeGrain === undefined ||
+          minTimeGrain === V1TimeGrain.TIME_GRAIN_UNSPECIFIED ||
+          !isGrainBigger(minTimeGrain, tgo.grain),
+      )
+      .map((tgo) => ({
+        id: tgo.grain,
+        title: tgo.label,
+        type: PivotChipType.Time,
+      }));
   });
-
-  $: timeGrainOptions = allTimeGrains.filter(
-    (tgo) =>
-      $timeControlsStore.minTimeGrain === undefined ||
-      $timeControlsStore.minTimeGrain === V1TimeGrain.TIME_GRAIN_UNSPECIFIED ||
-      !isGrainBigger($timeControlsStore.minTimeGrain, tgo.id),
-  );
 
   // Tag rows count items that are routable for the current zone: a tag adds
   // only its dimensions to the rows, so a tag of pure measures has nothing to
   // add there and is hidden.
-  $: tagGroupItems = $combinedTagIndex.tags
-    .map((t) => {
-      const dimCount = $dimensionTagIndex.itemsByTag.get(t.name)?.length ?? 0;
-      const measCount = $measureTagIndex.itemsByTag.get(t.name)?.length ?? 0;
-      const usable = zone === "rows" ? dimCount : dimCount + measCount;
-      return { tag: t, dimCount, measCount, usable };
-    })
-    .filter((t) => t.usable > 0)
-    .map(({ tag, dimCount, measCount }) => ({
-      name: `${TAG_PREFIX}${tag.name}`,
-      label:
-        dimCount > 0 && measCount > 0
-          ? `${tag.name} (${dimCount} dim · ${measCount} meas)`
-          : dimCount > 0
-            ? `${tag.name} (${dimCount} dim)`
-            : `${tag.name} (${measCount} meas)`,
-    }));
+  const tagGroupItems = $derived(
+    $combinedTagIndex.tags
+      .map((t) => {
+        const dimCount = $dimensionTagIndex.itemsByTag.get(t.name)?.length ?? 0;
+        const measCount = $measureTagIndex.itemsByTag.get(t.name)?.length ?? 0;
+        const usable = zone === "rows" ? dimCount : dimCount + measCount;
+        return { tag: t, dimCount, measCount, usable };
+      })
+      .filter((t) => t.usable > 0)
+      .map(({ tag, dimCount, measCount }) => ({
+        name: `${TAG_PREFIX}${tag.name}`,
+        label:
+          dimCount > 0 && measCount > 0
+            ? `${tag.name} (${dimCount} dim · ${measCount} meas)`
+            : dimCount > 0
+              ? `${tag.name} (${dimCount} dim)`
+              : `${tag.name} (${measCount} meas)`,
+      })),
+  );
 
-  $: selectableGroups = [
+  const selectableGroups = $derived([
     ...(tagGroupItems.length > 0
       ? [
           <SearchableFilterSelectableGroup>{
@@ -126,13 +135,13 @@
         type: PivotChipType.Time,
       })),
     },
-  ];
+  ]);
 
-  $: allDimensionsMeasures = [
+  const allDimensionsMeasures = $derived([
     ...$dimensions,
     ...$measures,
     ...timeGrainOptions,
-  ];
+  ]);
 
   function handleSelectValue(name: string) {
     let toAdd: PivotChipData[];

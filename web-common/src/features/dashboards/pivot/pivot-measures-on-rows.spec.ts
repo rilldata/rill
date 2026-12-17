@@ -654,14 +654,23 @@ describe("measures on rows", () => {
               explore: AD_BIDS_EXPLORE_INIT,
             },
           }),
-          timeRangeSummaryStore: readable({
-            isFetching: false,
-            data: AD_BIDS_TIME_RANGE_SUMMARY,
-          }),
+          timeFilterManager: {
+            getTimeControlStore: () =>
+              readable({
+                ready: true,
+                hasTimeSeries: false,
+                rangeReady: true,
+                apiTimeRange: {},
+              }),
+          },
           dashboardStore: readable(exploreState),
         } as unknown as StateManagers),
       );
       expect(exploreConfig.measuresOnRows).toBe(true);
+      // Without a `td` param the metrics view's time dimension is used
+      expect(exploreConfig.time.timeDimension).toBe(
+        AD_BIDS_METRICS_3_MEASURES_DIMENSIONS.timeDimension,
+      );
       expect(exploreConfig.rowDimensionNames).toEqual([
         AD_BIDS_PUBLISHER_DIMENSION,
       ]);

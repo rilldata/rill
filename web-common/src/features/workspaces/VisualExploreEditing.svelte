@@ -16,10 +16,7 @@
     DEFAULT_TIME_RANGES,
   } from "@rilldata/web-common/lib/time/config";
   import { allTimeZones } from "@rilldata/web-common/lib/time/timezone";
-  import {
-    TimeRangePreset,
-    type DashboardTimeControls,
-  } from "@rilldata/web-common/lib/time/types";
+  import { TimeRangePreset } from "@rilldata/web-common/lib/time/types";
   import {
     createRuntimeServiceGetInstance,
     createRuntimeServiceListResources,
@@ -47,7 +44,6 @@
   import { convertExpressionToFilterParam } from "../dashboards/url-state/filters/converters";
   import { convertFilterToDefaultFilterSQL } from "../explores/default-filter-sql";
   import ZoneDisplay from "../dashboards/time-controls/super-pill/components/ZoneDisplay.svelte";
-  import { useTimeControlStore } from "../dashboards/time-controls/time-control-store";
   import { FileArtifact } from "../entity-management/file-artifact";
   import {
     ResourceKind,
@@ -81,7 +77,6 @@
 
   const runtimeClient = useRuntimeClient();
   const StateManagers = getStateManagers();
-  const timeControlsStore = useTimeControlStore(StateManagers);
 
   const {
     selectors: {
@@ -90,6 +85,7 @@
     },
     dashboardStore,
     expressionFilterManager,
+    timeFilterManager,
   } = StateManagers;
   const { yamlConfigProvider } = expressionFilterManager;
 
@@ -105,7 +101,14 @@
 
   $: if (exploreSpec) metricsExplorerStore.sync(exploreName, exploreSpec);
 
-  $: ({ selectedTimeRange, showTimeComparison } = $timeControlsStore);
+  // Rune state, which this component can only follow through a store.
+  const timeControls = toStore(() => ({
+    // An absolute range is not saved as the default.
+    timeRange: timeFilterManager.parsedTime?.isAbsolute
+      ? undefined
+      : timeFilterManager.timeRange,
+    showComparison: timeFilterManager.showComparison,
+  }));
 
   $: ({ editorContent, path, updateEditorContent } = fileArtifact);
 
@@ -251,11 +254,11 @@
   $: visibleMeasureNames = $visibleMeasures.map((m) => m.name).filter(isString);
 
   $: newDefaults = constructDefaultState(
-    showTimeComparison,
+    $timeControls.showComparison,
     $dashboardStore?.selectedComparisonDimension,
     visibleDimensionNames,
     visibleMeasureNames,
-    selectedTimeRange,
+    $timeControls.timeRange,
   );
 
   $: hasDefaultsSet = rawDefaults instanceof YAMLMap;
@@ -445,7 +448,7 @@
     selectedComparisonDimension?: string | undefined,
     visibleDimensions?: string[],
     visibleMeasures?: string[],
-    selectedTimeRange?: DashboardTimeControls | undefined,
+    timeRange?: string,
   ): Defaults {
     const newDefaults: Defaults = {
       measures: undefined,
@@ -471,12 +474,8 @@
       newDefaults.measures = [...visibleMeasures];
     }
 
-    if (
-      selectedTimeRange &&
-      selectedTimeRange.name !== TimeRangePreset.CUSTOM &&
-      selectedTimeRange.name !== TimeRangePreset.ALL_TIME
-    ) {
-      newDefaults.time_range = selectedTimeRange.name;
+    if (timeRange && timeRange !== TimeRangePreset.ALL_TIME) {
+      newDefaults.time_range = timeRange;
     }
 
     return newDefaults;

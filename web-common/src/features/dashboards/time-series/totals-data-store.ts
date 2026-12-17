@@ -105,10 +105,7 @@ export function createUnfilteredTotalsForMeasure(
         },
         {
           query: {
-            enabled:
-              timeControls.ready &&
-              (timeControls.hasTimeSeries === false ||
-                !!timeControls.apiTimeRange.start),
+            enabled: timeControls.rangeReady,
           },
         },
         ctx.queryClient,

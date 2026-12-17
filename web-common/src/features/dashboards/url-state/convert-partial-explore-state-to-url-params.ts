@@ -49,7 +49,6 @@ export function getCleanedUrlParamsForGoto(
   exploreSpec: V1ExploreSpec,
   metricsViewSpec: V1MetricsViewSpec,
   partialExploreState: Partial<ExploreState>,
-  timeControlsState: TimeControlState | undefined,
   defaultExploreUrlParams: URLSearchParams,
   urlForCompressionCheck?: URL,
 ) {
@@ -58,7 +57,6 @@ export function getCleanedUrlParamsForGoto(
     exploreSpec,
     metricsViewSpec,
     partialExploreState,
-    timeControlsState,
   );
 
   // Clean the url params of any default or empty values.

@@ -19,9 +19,8 @@
     MIN_PIVOT_SIDEBAR_WIDTH,
     pivotSidebarWidth,
   } from "@rilldata/web-common/features/dashboards/workspace/dashboard-layout-store";
-  import { derived } from "svelte/store";
+  import { derived, toStore } from "svelte/store";
   import { slide } from "svelte/transition";
-  import { useTimeControlStore } from "web-common/src/features/dashboards/time-controls/time-control-store.ts";
   import { ephemeralMeasureDialog } from "../ephemeral-measures/dialog-store";
   import {
     precisionStateFor,
@@ -57,16 +56,23 @@
       exactMeasures: { toggleExactMeasure },
     },
     timeRangeSummaryStore,
+    timeFilterManager,
+    dashboardConfigProvider: { metricsViewsProvider },
   } = stateManagers;
 
   const { exports } = featureFlags;
 
-  const timeControlsStore = useTimeControlStore(stateManagers);
-  $: timeControlsForPillActions = {
-    timeStart: $timeControlsStore.timeStart,
-    timeEnd: $timeControlsStore.timeEnd,
-    minTimeGrain: $timeControlsStore.minTimeGrain,
-  };
+  // Rune state, which this component can only follow through a store.
+  const timeControlsForPillActions = toStore(() => ({
+    timeStart: timeFilterManager.timeStart,
+    timeEnd: timeFilterManager.timeEnd,
+    minTimeGrain: metricsViewsProvider.largestMinTimeGrain,
+    availableTimeGrains: metricsViewsProvider.availableTimeGrains,
+
+    intervalError: timeFilterManager.interval
+      ? undefined
+      : timeFilterManager.intervalError,
+  }));
 
   $: exploreHasTimeDimension = !!$timeRangeSummaryStore.data;
 
@@ -167,6 +173,18 @@
     (pivotHasTags
       ? DEFAULT_PIVOT_SIDEBAR_WIDTH
       : DEFAULT_PIVOT_SIDEBAR_WIDTH_NO_TAGS);
+
+  $: errors = ($pivotDataStore?.error ?? []).concat(
+    $timeControlsForPillActions.intervalError
+      ? [
+          // TODO: add a global error type and add mapping for orval query errors to this.
+          {
+            message: $timeControlsForPillActions.intervalError,
+            statusCode: null,
+          },
+        ]
+      : [],
+  );
 </script>
 
 <div class="layout" class:h-full={!$dynamicHeight}>
@@ -196,7 +214,7 @@
           metricsExplorerStore.setPivotRows($exploreName, rows)}
         setColumns={(columns) =>
           metricsExplorerStore.setPivotColumns($exploreName, columns)}
-        {timeControlsForPillActions}
+        timeControlsForPillActions={$timeControlsForPillActions}
       />
     </div>
   {/if}
@@ -286,8 +304,8 @@
         {/snippet}
       </PivotToolbar>
 
-      {#if $pivotDataStore?.error?.length}
-        <PivotError errors={$pivotDataStore.error} />
+      {#if errors.length}
+        <PivotError {errors} />
       {:else if !$pivotDataStore?.data || $pivotDataStore?.data?.length === 0}
         <PivotEmpty
           {assembled}
