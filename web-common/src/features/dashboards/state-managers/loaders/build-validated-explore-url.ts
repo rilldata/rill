@@ -14,6 +14,7 @@ import {
 import { normalizeExploreUrlParams } from "@rilldata/web-common/features/dashboards/url-state/merge-explore-url-params";
 import { ResourceKind } from "@rilldata/web-common/features/entity-management/resource-selectors";
 import { queryClient } from "@rilldata/web-common/lib/svelte-query/globalQueryClient";
+import { replaceParams } from "@rilldata/web-common/lib/url-utils";
 import {
   getRuntimeServiceGetExploreQueryOptions,
   getRuntimeServiceListResourcesQueryOptions,
@@ -104,9 +105,11 @@ export async function buildValidatedExploreUrl(
   // The managers own the filter and time params, so the parser reads their output rather than the given params.
   // This keeps their errors from being reported twice,
   // and the rest of the state follows their corrections, e.g. a delta sort needs the comparison.
-  const parserParams = new URLSearchParams(urlParams);
-  filterAndTime.paramKeys.forEach((key) => parserParams.delete(key));
-  filterAndTime.params.forEach((value, key) => parserParams.set(key, value));
+  const parserParams = replaceParams(
+    urlParams,
+    filterAndTime.paramKeys,
+    filterAndTime.params,
+  );
 
   // Rill opinionated defaults back-fill fields not present in the url,
   // so that they resolve to a complete, valid state.
@@ -194,7 +197,6 @@ async function resolveFilterAndTimeParams(
       ...timeFilterManager.storeSync.setUrlParams(urlParams),
       ...(await timeFilterManager.resolveIntervals()),
     ];
-    // Time params first, in the order `convertPartialExploreStateToUrlParams` writes them.
     const params = new URLSearchParams();
     timeFilterManager.applyFilterToParams(params);
     expressionFilterManager.applyFilterToParams(params);

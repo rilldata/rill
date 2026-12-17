@@ -8,13 +8,12 @@
     PopoverTrigger,
   } from "@rilldata/web-common/components/popover";
   import { getStateManagers } from "@rilldata/web-common/features/dashboards/state-managers/state-managers";
-  import { metricsExplorerStore } from "@rilldata/web-common/features/dashboards/stores/dashboard-stores";
   import { useTimeControlStore } from "@rilldata/web-common/features/dashboards/time-controls/time-control-store";
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
 
   const ctx = getStateManagers();
   const {
-    exploreName,
+    timeFilterManager,
     selectors: {
       leaderboard: { leaderboardShowContextForAllMeasures },
     },
@@ -29,7 +28,7 @@
   // Ensure time comparison is enabled before toggling the leaderboard show context for all measures
   function ensureTimeComparisonEnabled() {
     if (!showTimeComparison) {
-      metricsExplorerStore.displayTimeComparison($exploreName, true);
+      timeFilterManager.setShowComparison(true);
     }
   }
 </script>

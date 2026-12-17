@@ -12,7 +12,6 @@ import {
   AD_BIDS_EXPLORE_NAME,
   AD_BIDS_METRICS_3_MEASURES_DIMENSIONS,
   AD_BIDS_METRICS_NAME,
-  AD_BIDS_NAME,
   AD_BIDS_PUBLISHER_DIMENSION,
   AD_BIDS_TIME_RANGE_SUMMARY,
 } from "@rilldata/web-common/features/dashboards/stores/test-data/data";
@@ -26,10 +25,8 @@ import {
   applyMutationsToDashboard,
   type TestDashboardMutation,
 } from "@rilldata/web-common/features/dashboards/stores/test-data/store-mutations";
-import {
-  getCleanMetricsExploreForAssertion,
-  useTestFilterManager,
-} from "@rilldata/web-common/features/dashboards/url-state/test/url-state-test-utils";
+import type { StateManagers } from "@rilldata/web-common/features/dashboards/state-managers/state-managers";
+import { getCleanMetricsExploreForAssertion } from "@rilldata/web-common/features/dashboards/url-state/test/url-state-test-utils";
 import { queryClient } from "@rilldata/web-common/lib/svelte-query/globalQueryClient";
 import {
   DashboardState_LeaderboardSortDirection,
@@ -41,6 +38,7 @@ import {
 } from "@rilldata/web-common/runtime-client/v2";
 import { render, screen, waitFor } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { get } from "svelte/store";
 
 const hoistedPage: HoistedPageForComponentTests = vi.hoisted(() => ({}) as any);
 
@@ -113,11 +111,9 @@ const TestCases: {
   },
 ];
 
-// Filters live in the ExpressionFilterManager rather than in explore state, so the tests need the
-// specs of the metrics view backing AD_BIDS_EXPLORE to build the filter chips.
-const getFilterManager = useTestFilterManager({
-  [AD_BIDS_NAME]: AD_BIDS_METRICS_3_MEASURES_DIMENSIONS,
-});
+// The url follows the dashboard's filter managers rather than explore state,
+// so the mutations go through them, like the filter bar and time controls do.
+let stateManagers: StateManagers;
 
 describe("Most recent explore state", () => {
   const mocks = DashboardFetchMocks.useDashboardFetchMocks();
@@ -164,8 +160,14 @@ describe("Most recent explore state", () => {
       await applyMutationsToDashboard(
         AD_BIDS_EXPLORE_NAME,
         mutations,
-        getFilterManager(),
+        stateManagers.expressionFilterManager,
+        stateManagers.timeFilterManager,
       );
+
+      // The time range and filter reached the url, so leaving them out below is not trivial.
+      const searchBeforeClose = get(hoistedPage).url.searchParams;
+      expect(searchBeforeClose.get("tr")).toEqual("P4W");
+      expect(searchBeforeClose.get("f")).toMatch(/^publisher/i);
 
       // clear the old dashboard to simulate closing the tab
       unmount();
@@ -194,6 +196,7 @@ function renderDashboardStateManager() {
   const renderResults = render(DashboardStateManagerTest, {
     props: {
       exploreName: AD_BIDS_EXPLORE_NAME,
+      onStateManagers: (sm: StateManagers) => (stateManagers = sm),
     },
     // TODO: we need to make sure every single query uses an explicit queryClient instead of the global one
     //       only then we can use a fresh client here.

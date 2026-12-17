@@ -37,7 +37,7 @@ import { derived, get } from "svelte/store";
 
 /**
  * Loads data from explore and metrics view specs, along with all time range query.
- * Mainly outputs the initial explore url params based on various conditions. Check initExploreUrlParams for more info.
+ * Mainly outputs the initial explore url params based on various conditions. Check getInitExploreUrlParams for more info.
  * Also has a method to get the explore url params for a url.
  * The params are converted to an explore state by the consumers.
  */
@@ -55,16 +55,11 @@ export class DashboardStateDataLoader {
   public readonly exploreUrlParamsFromYAMLConfig: CompoundQueryResult<URLSearchParams>;
 
   /**
-   * The url params used to populate the store with the initial explore.
-   * One source provides the params and the others fill in what it leaves out, see mergeExploreUrlParams:
-   * 1. Session storage if url params doesn't have params other than `view` and `measure` for TDD
-   * 2. Params directly from the url, filled with rill defaults.
-   * 3. Otherwise the home bookmark with the most recent params over it.
-   * The yaml config and rill opinionated defaults fill in the rest.
+   * Load state of the sources `getInitExploreUrlParams` merges.
+   * `data` is true once all of them have loaded.
+   * It does not hold the params: the url can change between the sources loading and the dashboard initializing.
    */
-  public readonly initExploreUrlParams: CompoundQueryResult<
-    URLSearchParams | undefined
-  >;
+  public readonly initReady: CompoundQueryResult<boolean>;
 
   public constructor(
     private readonly client: RuntimeClient,
@@ -92,42 +87,44 @@ export class DashboardStateDataLoader {
       getExploreUrlParamsFromYAMLConfig,
     );
 
-    this.initExploreUrlParams = getCompoundQuery(
+    this.initReady = getCompoundQuery(
       [
-        this.validSpecQuery,
+        this.rillDefaultExploreState,
         this.rillDefaultExploreUrlParams,
         this.exploreUrlParamsFromYAMLConfig,
         ...(bookmarkUrlParams ? [bookmarkUrlParams] : []),
       ],
       ([
-        validSpecResp,
+        rillDefaultExploreState,
         rillDefaultExploreUrlParams,
         exploreUrlParamsFromYAMLConfig,
-        bookmarkUrlParams,
-      ]) => {
-        const metricsViewSpec = validSpecResp?.metricsView;
-        const exploreSpec = validSpecResp?.explore;
-        if (
-          !metricsViewSpec ||
-          !exploreSpec ||
-          !rillDefaultExploreUrlParams ||
-          !exploreUrlParamsFromYAMLConfig
-        ) {
-          return undefined;
-        }
-
-        return this.getMergedExploreUrlParams({
-          metricsViewSpec,
-          exploreSpec,
-          urlSearchParams: get(page).url.searchParams,
-          bookmarkUrlParams,
-          exploreUrlParamsFromYAMLConfig,
-          rillDefaultExploreUrlParams,
-          backButtonUsed: false,
-          skipSessionStorage: this.disableInitSessionDashboardState,
-        });
-      },
+      ]) =>
+        !!rillDefaultExploreState &&
+        !!rillDefaultExploreUrlParams &&
+        !!exploreUrlParamsFromYAMLConfig,
     );
+  }
+
+  /**
+   * The url params used to populate the store with the initial explore, for the current url.
+   * Undefined until `initReady`.
+   * One source provides the params and the others fill in what it leaves out, see mergeExploreUrlParams:
+   * 1. Session storage if url params doesn't have params other than `view` and `measure` for TDD
+   * 2. Params directly from the url, filled with rill defaults.
+   * 3. Otherwise the home bookmark with the most recent params over it.
+   * The yaml config and rill opinionated defaults fill in the rest.
+   *
+   * `navigationType` is for the last navigation made while the dashboard was loading, if any.
+   */
+  public getInitExploreUrlParams(
+    navigationType: AfterNavigate["type"] | undefined,
+  ) {
+    return this.getMergedExploreUrlParams({
+      urlSearchParams: get(page).url.searchParams,
+      // Going back to an empty url shows the rill defaults, like in getExploreUrlParamsFromURL.
+      backButtonUsed: navigationType === "popstate",
+      skipSessionStorage: this.disableInitSessionDashboardState,
+    });
   }
 
   // The decision to get the params from the url depends on the navigation type.
@@ -136,34 +133,11 @@ export class DashboardStateDataLoader {
     urlSearchParams: URLSearchParams,
     type: AfterNavigate["type"],
   ) {
-    const validSpecResp = get(this.validSpecQuery);
-    if (!validSpecResp?.data?.metricsView || !validSpecResp?.data?.explore)
-      return undefined;
-    const metricsViewSpec = validSpecResp.data.metricsView;
-    const exploreSpec = validSpecResp.data.explore;
-    const { data: rillDefaultExploreUrlParams } = get(
-      this.rillDefaultExploreUrlParams,
-    );
-    const { data: exploreUrlParamsFromYAMLConfig } = get(
-      this.exploreUrlParamsFromYAMLConfig,
-    );
-
-    if (!rillDefaultExploreUrlParams || !exploreUrlParamsFromYAMLConfig) {
-      return undefined;
-    }
-
     // Pressing back button and going back to empty url state should not restore from session store
     const backButtonUsed = type === "popstate";
 
     return this.getMergedExploreUrlParams({
-      metricsViewSpec,
-      exploreSpec,
       urlSearchParams,
-      bookmarkUrlParams: this.bookmarkUrlParams
-        ? get(this.bookmarkUrlParams).data
-        : null,
-      exploreUrlParamsFromYAMLConfig,
-      rillDefaultExploreUrlParams,
       backButtonUsed,
       // This should not be disabled when disableInitSessionDashboardState is set.
       // While going between views, we still need session storage to save the state.
@@ -300,26 +274,35 @@ export class DashboardStateDataLoader {
 
   /**
    * Gathers the sources of explore url params and merges them, see mergeExploreUrlParams.
+   * Returns undefined while one of the required sources is loading.
    */
   private getMergedExploreUrlParams({
-    metricsViewSpec,
-    exploreSpec,
     urlSearchParams,
-    bookmarkUrlParams,
-    exploreUrlParamsFromYAMLConfig,
-    rillDefaultExploreUrlParams,
     backButtonUsed,
     skipSessionStorage,
   }: {
-    metricsViewSpec: V1MetricsViewSpec;
-    exploreSpec: V1ExploreSpec;
     urlSearchParams: URLSearchParams;
-    bookmarkUrlParams: URLSearchParams | null | undefined;
-    exploreUrlParamsFromYAMLConfig: URLSearchParams;
-    rillDefaultExploreUrlParams: URLSearchParams;
     backButtonUsed: boolean;
     skipSessionStorage: boolean;
   }) {
+    const { data: validSpecData } = get(this.validSpecQuery);
+    const metricsViewSpec = validSpecData?.metricsView;
+    const exploreSpec = validSpecData?.explore;
+    const { data: rillDefaultExploreUrlParams } = get(
+      this.rillDefaultExploreUrlParams,
+    );
+    const { data: exploreUrlParamsFromYAMLConfig } = get(
+      this.exploreUrlParamsFromYAMLConfig,
+    );
+    if (
+      !metricsViewSpec ||
+      !exploreSpec ||
+      !rillDefaultExploreUrlParams ||
+      !exploreUrlParamsFromYAMLConfig
+    ) {
+      return undefined;
+    }
+
     urlSearchParams = cleanEmbedUrlParams(urlSearchParams);
 
     const sessionParams =
@@ -352,7 +335,9 @@ export class DashboardStateDataLoader {
       urlParams: normalizeExploreUrlParams(urlSearchParams),
       sessionParams,
       mostRecentParams,
-      bookmarkParams: bookmarkUrlParams,
+      bookmarkParams: this.bookmarkUrlParams
+        ? get(this.bookmarkUrlParams).data
+        : null,
       yamlParams: exploreUrlParamsFromYAMLConfig,
       rillDefaultParams: rillDefaultExploreUrlParams,
       backButtonUsed,

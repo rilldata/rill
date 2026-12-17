@@ -1,11 +1,9 @@
 <script lang="ts">
-  import { DashboardStateSync } from "@rilldata/web-common/features/dashboards/state-managers/loaders/DashboardStateSync";
+  import { DashboardStateSync } from "@rilldata/web-common/features/dashboards/state-managers/loaders/DashboardStateSync.svelte.ts";
   import { isUrlTooLong } from "@rilldata/web-common/features/dashboards/url-state/url-length-limits";
   import { getStateManagers } from "../state-managers/state-managers";
   import ExpressionFilters from "./ExpressionFilters.svelte";
-  import { createAndExpression } from "@rilldata/web-common/features/dashboards/stores/filter-utils.ts";
   import { untrack } from "svelte";
-  import type { ExploreState } from "@rilldata/web-common/features/dashboards/stores/explore-state";
   import TimeFilters from "@rilldata/web-common/features/dashboards/time-controls/TimeFilters.svelte";
 
   const StateManagers = getStateManagers();
@@ -44,19 +42,11 @@
         m.setInList(values, m.exclude),
       );
 
-      // Only the filter differs from the current state, and getUrlForExploreState only reads,
-      // so a shallow copy is enough.
-      const exploreState: ExploreState = {
-        ...$dashboardStore,
-        whereFilter:
-          Object.values(tempFilterManger.topLevelJoiner.expr)[0] ??
-          createAndExpression([]),
-        dimensionsWithInlistFilter: tempFilterManger.inList,
-      };
-
+      const url = dashboardStateSync.getUrlForExploreState(
+        $dashboardStore,
+        tempFilterManger,
+      );
       tempFilterManger.cleanup();
-
-      const url = dashboardStateSync.getUrlForExploreState(exploreState);
       return isUrlTooLong(url);
     });
   }

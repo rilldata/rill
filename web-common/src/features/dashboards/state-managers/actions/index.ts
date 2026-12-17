@@ -1,7 +1,8 @@
 import { filterActions } from "@rilldata/web-common/features/dashboards/state-managers/actions/filters";
 import { measureFilterActions } from "@rilldata/web-common/features/dashboards/state-managers/actions/measure-filters";
 import type { ExploreState } from "web-common/src/features/dashboards/stores/explore-state";
-import { comparisonActions } from "./comparison";
+import type { TimeFilterManager } from "@rilldata/web-common/features/dashboards/time-controls/TimeFilterManager.svelte.ts";
+import { createComparisonActions } from "./comparison";
 import { contextColActions } from "./context-columns";
 import { dimensionFilterActions } from "./dimension-filters";
 import { dimensionTableActions } from "./dimension-table";
@@ -29,6 +30,7 @@ type DashboardConnectedMutators = {
    * Used to update the dashboard.
    */
   updateDashboard: DashboardCallbackExecutor;
+  timeFilterManager: TimeFilterManager;
 };
 
 export const createStateManagerActions = (
@@ -43,7 +45,10 @@ export const createStateManagerActions = (
     /**
      * Actions related to the dashboard comparison state.
      */
-    comparison: createDashboardUpdaters(actionArgs, comparisonActions),
+    comparison: createDashboardUpdaters(
+      actionArgs,
+      createComparisonActions(actionArgs.timeFilterManager),
+    ),
 
     /**
      * Actions related to the dashboard context columns.

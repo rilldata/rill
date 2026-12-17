@@ -364,26 +364,9 @@ const metricsViewReducers = {
 
   syncTimeFilters(name: string, timeFilterManager: TimeFilterManager) {
     if (!name) return;
-    updateMetricsExplorerByName(name, (exploreState) => {
-      const showedComparison = exploreState.showTimeComparison;
-      setFromTimeManager(exploreState, timeFilterManager);
-
-      // Delta sorts need a comparison, so turning it off resets them;
-      // turning it on resets a percent of total sort, as the comparison toggle always has.
-      const sortType = exploreState.dashboardSortType;
-      if (
-        (showedComparison &&
-          !exploreState.showTimeComparison &&
-          (sortType === SortType.DELTA_PERCENT ||
-            sortType === SortType.DELTA_ABSOLUTE)) ||
-        (!showedComparison &&
-          exploreState.showTimeComparison &&
-          sortType === SortType.PERCENT)
-      ) {
-        exploreState.dashboardSortType = SortType.VALUE;
-        exploreState.sortDirection = SortDirection.DESCENDING;
-      }
-    });
+    updateMetricsExplorerByName(name, (exploreState) =>
+      applyTimeFilters(exploreState, timeFilterManager),
+    );
   },
 
   setPivotMode(name: string, mode: boolean) {
@@ -709,8 +692,15 @@ const metricsViewReducers = {
     });
   },
 
-  setComparisonDimension(name: string, dimensionName: string) {
+  // `timeFilterManager` turns the time comparison off in the same update.
+  setComparisonDimension(
+    name: string,
+    dimensionName: string,
+    timeFilterManager?: TimeFilterManager,
+  ) {
     updateMetricsExplorerByName(name, (exploreState) => {
+      if (timeFilterManager)
+        turnOffTimeComparison(exploreState, timeFilterManager);
       exploreState.selectedComparisonDimension = dimensionName;
       exploreState.tdd.pinIndex = getPinIndexForDimension(
         exploreState,
@@ -1139,12 +1129,54 @@ function setSelectedScrubRange(
   exploreState.selectedScrubRange = scrubRange;
 }
 
+/**
+ * Copies the time filters into the explore state, along with the sort changes that follow from them.
+ */
+function applyTimeFilters(
+  exploreState: ExploreState,
+  timeFilterManager: TimeFilterManager,
+) {
+  const showedComparison = exploreState.showTimeComparison;
+  setFromTimeManager(exploreState, timeFilterManager);
+
+  // Delta sorts need a comparison, so turning it off resets them;
+  // turning it on resets a percent of total sort, as the comparison toggle always has.
+  const sortType = exploreState.dashboardSortType;
+  if (
+    (showedComparison &&
+      !exploreState.showTimeComparison &&
+      (sortType === SortType.DELTA_PERCENT ||
+        sortType === SortType.DELTA_ABSOLUTE)) ||
+    (!showedComparison &&
+      exploreState.showTimeComparison &&
+      sortType === SortType.PERCENT)
+  ) {
+    exploreState.dashboardSortType = SortType.VALUE;
+    exploreState.sortDirection = SortDirection.DESCENDING;
+  }
+}
+
+/**
+ * Turns the time comparison off in the manager, which writes it to the url, and in the explore state.
+ * The manager reports its change a microtask later.
+ * Waiting for that would update the store twice, adding two history entries for one action.
+ */
+export function turnOffTimeComparison(
+  exploreState: ExploreState,
+  timeFilterManager: TimeFilterManager,
+) {
+  timeFilterManager.setShowComparison(false);
+  applyTimeFilters(exploreState, timeFilterManager);
+}
+
 function setFromTimeManager(
   exploreState: ExploreState,
   timeFilterManager: TimeFilterManager,
 ) {
   exploreState.selectedTimezone = timeFilterManager.timeZone;
   exploreState.selectedTimeDimension = timeFilterManager.timeDimension;
+  exploreState.showTimeComparison = timeFilterManager.showComparison;
+  // The range has not resolved yet.
   if (!timeFilterManager.timeRange) return;
 
   exploreState.selectedTimeRange = {
@@ -1156,7 +1188,6 @@ function setFromTimeManager(
   // Without an explicit grain the manager derives it from the time range,
   // so explore has to keep it out of the url as well.
   exploreState.adaptiveTimeGrain = !timeFilterManager.urlTimeGrain;
-  exploreState.showTimeComparison = timeFilterManager.showComparison;
   exploreState.selectedComparisonTimeRange = {
     name: timeFilterManager.comparisonTimeRange,
     start:
