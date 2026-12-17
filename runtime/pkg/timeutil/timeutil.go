@@ -238,7 +238,9 @@ func TruncateTime(tm time.Time, tg TimeGrain, tz *time.Location, firstDay, first
 	tm = tm.In(tz)
 	switch unit {
 	case TimeGrainMinute:
-		tm = time.Date(tm.Year(), tm.Month(), tm.Day(), tm.Hour(), tm.Minute()-tm.Minute()%n, 0, 0, tz)
+		// Subtract from the instant instead of rebuilding the wall-clock time with time.Date,
+		// which resolves a time in an hour that a fall-back change repeats to the first occurrence of that hour.
+		tm = tm.Add(-time.Duration(tm.Minute()%n)*time.Minute - time.Duration(tm.Second())*time.Second - time.Duration(tm.Nanosecond()))
 	case TimeGrainHour:
 		tm = startOfLocalHour(tm, tm.Hour()-tm.Hour()%n, tz)
 	}
