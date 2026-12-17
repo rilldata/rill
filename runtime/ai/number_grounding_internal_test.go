@@ -15,6 +15,8 @@ func TestUngroundedNumbers(t *testing.T) {
 	comparison := toolResultMessage(`{"schema":[],"data":[[3184527906,31559455,0.010009442051343888,3152968451]]}`)
 	// A comparison where revenue fell instead.
 	decrease := toolResultMessage(`{"schema":[],"data":[[3152968451,-31559455,-0.00991024775079747,3184527906]]}`)
+	// A conversion rate that rose from 0.12 to 0.155, with its comparison delta.
+	conversion := toolResultMessage(`{"schema":[],"data":[[0.155,0.035,0.12]]}`)
 
 	tests := []struct {
 		name       string
@@ -77,6 +79,22 @@ func TestUngroundedNumbers(t *testing.T) {
 			response:   "Revenue was roughly 3.05-3.18 billion.",
 			messages:   []*aiv1.CompletionMessage{comparison},
 			ungrounded: []string{"3.05"},
+		},
+		{
+			name:     "changes in percentage points and basis points",
+			response: "Conversion rose from 12.0% to 15.5%, up 3.5 percentage points (+3.5pp, or +350 bps).",
+			messages: []*aiv1.CompletionMessage{conversion},
+		},
+		{
+			name:     "changes in percentage points and basis points of a measure in percent",
+			response: "Conversion rose from 12.0% to 15.5%, up 3.5 percentage points (+350 basis points).",
+			messages: []*aiv1.CompletionMessage{toolResultMessage(`{"data":[[15.5,3.5,12.0]]}`)},
+		},
+		{
+			name:       "wrong changes in percentage points and basis points",
+			response:   "Conversion rose 4.5 percentage points (+450 basis points).",
+			messages:   []*aiv1.CompletionMessage{conversion},
+			ungrounded: []string{"4.5 percentage points", "+450 basis points"},
 		},
 		{
 			name:     "digits grouped with regular spaces",

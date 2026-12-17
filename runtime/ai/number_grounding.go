@@ -309,6 +309,23 @@ func parseNumberSuffix(rest string) numberSuffix {
 	lower := strings.ToLower(word)
 	length := len(rest) - len(afterSpace) + wordLen
 
+	// A change in percentage points or basis points is a difference of rates,
+	// which a measure may store as a ratio (0.035) or in percent (3.5):
+	// read "3.5 percentage points" and "350 basis points" like "3.5%", which matches either.
+	// The abbreviations "pp" and "bps" are read below.
+	if unit := strings.ToLower(afterSpace); strings.HasPrefix(unit, "percentage point") || strings.HasPrefix(unit, "basis point") {
+		res.percent = true
+		if strings.HasPrefix(unit, "basis") {
+			res.scale = 1e-2
+		}
+		unitLen := strings.Index(unit, "point") + len("point")
+		if strings.HasPrefix(unit[unitLen:], "s") {
+			unitLen++
+		}
+		res.length = len(rest) - len(afterSpace) + unitLen
+		return res
+	}
+
 	switch {
 	case scaleSuffixes[word] != 0:
 		res.scale = scaleSuffixes[word]
@@ -316,7 +333,11 @@ func parseNumberSuffix(rest string) numberSuffix {
 	case scaleWords[lower] != 0:
 		res.scale = scaleWords[lower]
 		res.length = length
-	case lower == "percent" || lower == "pct":
+	case lower == "percent" || lower == "pct" || lower == "pp":
+		res.percent = true
+		res.length = length
+	case lower == "bp" || lower == "bps":
+		res.scale = 1e-2
 		res.percent = true
 		res.length = length
 	}
