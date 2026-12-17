@@ -17,6 +17,7 @@
   import { featureFlags } from "@rilldata/web-common/features/feature-flags";
   import ViewerControlsEditor from "../controls/editor/ViewerControlsEditor.svelte";
   import BlockEditor, { applyCanvasEdit } from "./BlockEditor.svelte";
+  import TabHeightInput from "./TabHeightInput.svelte";
   import TabListItem from "./TabListItem.svelte";
 
   // The inspector of a tab group: the shared block inspector with the group's tabs.
@@ -133,6 +134,10 @@
         />
       {/each}
     </ul>
+  </div>
+
+  <div class="param">
+    <TabHeightInput {blockIndex} {canvas} {fileArtifact} {autoSave} />
   </div>
   {#if $canvasControls}
     {#if $tabs[$activeTabIndex]}

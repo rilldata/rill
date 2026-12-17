@@ -65,6 +65,8 @@ type canvasRowYAML struct {
 	Items  []*canvasItemYAML `yaml:"items"`
 	// Name is the stable identifier of a tab group or container. Only used for those entries.
 	Name string `yaml:"name"`
+	// EqualHeight makes a tab group reserve the height of its tallest tab. Only allowed for tab groups.
+	EqualHeight bool `yaml:"equal_height"`
 	// Tabs, when set, makes this entry a tab group instead of a plain row.
 	Tabs []*canvasTabYAML `yaml:"tabs"`
 	// Rows, when set, makes this entry a container of rows instead of a plain row, like tabs makes it a tab group.
@@ -389,6 +391,9 @@ func (p *Parser) parseCanvasRows(node *Node, rows []*canvasRowYAML, allowBlocks 
 			if !allowBlocks {
 				return nil, fmt.Errorf("containers cannot be nested inside a tab or another container (row %d)", i)
 			}
+			if row.EqualHeight {
+				return nil, fmt.Errorf("container at row %d cannot set 'equal_height': only tab groups can", i)
+			}
 			container, err := p.parseCanvasContainer(node, row, i, posPrefix, rowConditions, seenBlockNames, inlineComponentDefs)
 			if err != nil {
 				return nil, err
@@ -404,6 +409,9 @@ func (p *Parser) parseCanvasRows(node *Node, rows []*canvasRowYAML, allowBlocks 
 		}
 		if row.Frame {
 			return nil, fmt.Errorf("row %d cannot set 'frame': only containers can", i)
+		}
+		if row.EqualHeight {
+			return nil, fmt.Errorf("row %d cannot set 'equal_height': only tab groups can", i)
 		}
 
 		if row.Height != nil {
@@ -594,8 +602,9 @@ func (p *Parser) parseCanvasTabGroup(node *Node, row *canvasRowYAML, rowIdx int,
 	}
 
 	return &runtimev1.CanvasTabGroup{
-		Name: groupName,
-		Tabs: tabs,
+		Name:        groupName,
+		Tabs:        tabs,
+		EqualHeight: row.EqualHeight,
 	}, nil
 }
 

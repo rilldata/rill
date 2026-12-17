@@ -5,6 +5,7 @@
   import RowWrapper from "./RowWrapper.svelte";
   import StaticRowsBlock from "./StaticRowsBlock.svelte";
   import type { TabGroup } from "./stores/tab-group";
+  import TabPanels from "./TabPanels.svelte";
   import LevelControls from "./controls/LevelControls.svelte";
   import type { CanvasEntity } from "./stores/canvas-entity";
 
@@ -39,22 +40,24 @@
         <LevelControls {canvasEntity} scope={[group.name, activeTab.name]} />
       {/if}
 
-      {#if activeTab && activeRows}
-        <StaticRowsBlock
-          block={activeTab}
-          {components}
-          {maxWidth}
-          {navigationEnabled}
-          {activeComponentId}
-          idPrefix={`${group.name}-${activeTab.name}-`}
-        />
+      <TabPanels {group} {components} {maxWidth}>
+        {#if activeTab && activeRows}
+          <StaticRowsBlock
+            block={activeTab}
+            {components}
+            {maxWidth}
+            {navigationEnabled}
+            {activeComponentId}
+            idPrefix={`${group.name}-${activeTab.name}-`}
+          />
 
-        {#if $activeRows.length === 0}
-          <div class="flex items-center justify-center py-8">
-            <p class="text-fg-secondary">No components added</p>
-          </div>
+          {#if $activeRows.length === 0}
+            <div class="flex items-center justify-center py-8">
+              <p class="text-fg-secondary">No components added</p>
+            </div>
+          {/if}
         {/if}
-      {/if}
+      </TabPanels>
     </div>
   </ItemWrapper>
 </RowWrapper>
