@@ -2,15 +2,26 @@ package databricks_test
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"github.com/google/uuid"
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 	"github.com/rilldata/rill/runtime/metricsview"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/golang-jwt/jwt/v4"
 	"github.com/rilldata/rill/runtime/drivers"
+	"github.com/rilldata/rill/runtime/drivers/databricks"
 	"github.com/rilldata/rill/runtime/pkg/activity"
 	"github.com/rilldata/rill/runtime/storage"
 	"github.com/rilldata/rill/runtime/testruntime"
@@ -337,6 +348,73 @@ type allowAllSecurity struct{}
 func (allowAllSecurity) CanAccessField(string) bool                { return true }
 func (allowAllSecurity) RowFilter(drivers.Dialect) (string, error) { return "", nil }
 func (allowAllSecurity) QueryFilter() *runtimev1.Expression        { return nil }
+
+// TestOBOQuery checks that a connector with 'auth: obo' queries with each user's token,
+// and runs operations that return no table data with the service token.
+// The test workspace has no federation policy, so a stand-in token endpoint grants the service token to one user and an invalid token to others.
+func TestOBOQuery(t *testing.T) {
+	t.Skip("skipping due to inactive Databricks account")
+	testmode.Expensive(t)
+
+	// The test DSN has the form token:<token>@<host>:443/<http_path>.
+	dsn, err := url.Parse(fmt.Sprintf("https://%s", testruntime.AcquireConnector(t, "databricks")["dsn"]))
+	require.NoError(t, err)
+	serviceToken, _ := dsn.User.Password()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		claims := jwt.MapClaims{}
+		_, _, err := jwt.NewParser().ParseUnverified(r.PostFormValue("subject_token"), claims)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		token := "invalid"
+		if claims["sub"] == "granted@example.com" {
+			token = serviceToken
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"access_token": token, "expires_in": 3600})
+	}))
+	defer srv.Close()
+
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	der, err := x509.MarshalPKCS8PrivateKey(key)
+	require.NoError(t, err)
+	conn, err := drivers.Open(t.Context(), "databricks", "", "default", map[string]any{
+		"host":            dsn.Hostname(),
+		"http_path":       dsn.Path,
+		"token":           serviceToken,
+		"auth":            "obo",
+		"obo_private_key": string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})),
+		"obo_issuer":      "https://rill.example.com",
+		"obo_audience":    "account-id",
+	}, storage.MustNew(t.TempDir(), nil), activity.NewNoopClient(), zap.NewNop())
+	require.NoError(t, err)
+	defer conn.Close()
+	databricks.SetOBOTokenEndpoint(conn, srv.URL, srv.Client())
+	olap, ok := conn.AsOLAP("default")
+	require.True(t, ok)
+
+	stmt := &drivers.Statement{Query: "SELECT 1 AS x"}
+	asUser := func(email string) context.Context {
+		return drivers.WithOBOCaller(t.Context(), &drivers.OBOCaller{Email: email})
+	}
+
+	require.NoError(t, olap.Exec(t.Context(), stmt))
+	_, err = olap.QuerySchema(t.Context(), stmt.Query, nil)
+	require.NoError(t, err)
+
+	_, err = olap.Query(t.Context(), stmt)
+	require.ErrorIs(t, err, drivers.ErrOBOUserRequired)
+
+	res, err := olap.Query(asUser("granted@example.com"), stmt)
+	require.NoError(t, err)
+	require.True(t, res.Next())
+	require.NoError(t, res.Close())
+
+	_, err = olap.Query(asUser("denied@example.com"), stmt)
+	require.Error(t, err)
+}
 
 func acquireTestDatabricks(t *testing.T) (drivers.Handle, drivers.OLAPStore) {
 	cfg := testruntime.AcquireConnector(t, "databricks")

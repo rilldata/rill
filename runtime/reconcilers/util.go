@@ -148,6 +148,10 @@ func nextRefreshTime(t time.Time, schedule *runtimev1.Schedule) (time.Time, erro
 // computeInheritedWatermark returns the earliest watermark of the refs of an alert or report, and false if none of them has one.
 // Explores, which AI alerts and reports reference, inherit the watermark of their metrics view.
 func computeInheritedWatermark(ctx context.Context, c *runtime.Controller, refs []*runtimev1.ResourceName, priority int) (time.Time, bool, error) {
+	// The watermark only schedules runs and isn't shown to anyone,
+	// so connectors that query as the signed-in user (OBO) read it with their service credential.
+	ctx = drivers.WithOBOCaller(ctx, &drivers.OBOCaller{ServiceFallback: true})
+
 	var t time.Time
 	for _, ref := range refs {
 		// Resolving the explore's metrics view here instead of in the watermark query keeps the query's cache keyed on the metrics view's data.
@@ -242,4 +246,13 @@ func analyzeTemplatedVariables(ctx context.Context, c *runtime.Controller, props
 	}
 
 	return res, nil
+}
+
+// withOBOCaller returns a context whose queries run as the user with the verified email on connectors that query as the signed-in user (OBO).
+// If email is empty, those connectors refuse the queries.
+func withOBOCaller(ctx context.Context, email string) context.Context {
+	if email == "" {
+		return drivers.WithOBOCaller(ctx, nil)
+	}
+	return drivers.WithOBOCaller(ctx, &drivers.OBOCaller{Email: email})
 }

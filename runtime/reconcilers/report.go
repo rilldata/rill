@@ -616,7 +616,7 @@ func (r *ReportReconciler) sendReport(ctx context.Context, self *runtimev1.Resou
 			}
 		}
 	}
-	embedOpenLink := func(delivery drivers.ReportDelivery) string {
+	embedOpenLink := func(delivery *drivers.ReportDelivery) string {
 		if delivery.EmbedOwner {
 			return embedLink
 		}
@@ -644,7 +644,7 @@ func (r *ReportReconciler) sendReport(ctx context.Context, self *runtimev1.Resou
 			report, exists := aiReports[delivery.UserID]
 			if !exists {
 				var triggerWarnings []string
-				report, triggerWarnings, err = r.triggerAIReport(ctx, self, rep, t, webOpenMode, delivery.UserID, delivery.UserAttrs, runtime.SecurityRulesForResources(delivery.RestrictResources, delivery.Resources))
+				report, triggerWarnings, err = r.triggerAIReport(withOBOCaller(ctx, delivery.OBOEmail), self, rep, t, webOpenMode, delivery.UserID, delivery.UserAttrs, runtime.SecurityRulesForResources(delivery.RestrictResources, delivery.Resources))
 				if err != nil {
 					return false, nil, fmt.Errorf("failed to trigger AI report for %q: %w", recipient, err)
 				}
@@ -681,7 +681,7 @@ func (r *ReportReconciler) sendReport(ctx context.Context, self *runtimev1.Resou
 		var attachmentTooLarge bool
 		if rep.Spec.ExportAttach && len(emailRecipients) > 0 {
 			delivery := meta.ReportDelivery[emailRecipients[0]]
-			if len(delivery.UserAttrs) == 0 {
+			if delivery == nil || len(delivery.UserAttrs) == 0 {
 				allWarnings = append(allWarnings, "The export was not attached to emails because the report has no owner or identity to run as")
 			} else {
 				claims := &runtime.SecurityClaims{
@@ -690,7 +690,7 @@ func (r *ReportReconciler) sendReport(ctx context.Context, self *runtimev1.Resou
 					Permissions:     []runtime.Permission{runtime.ReadObjects, runtime.ReadMetrics},
 					AdditionalRules: runtime.SecurityRulesForResources(delivery.RestrictResources, delivery.Resources),
 				}
-				attachment, err = exportAttachment(ctx, r.C, &exportAttachmentOptions{
+				attachment, err = exportAttachment(withOBOCaller(ctx, delivery.OBOEmail), r.C, &exportAttachmentOptions{
 					ResolverProperties: rep.Spec.ResolverProperties.AsMap(),
 					Annotations:        rep.Spec.Annotations,
 					ExecutionTime:      t,

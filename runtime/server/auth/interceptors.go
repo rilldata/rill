@@ -11,6 +11,7 @@ import (
 	"github.com/grpc-ecosystem/go-grpc-middleware/util/metautils"
 	gateway "github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
 	"github.com/rilldata/rill/runtime"
+	"github.com/rilldata/rill/runtime/drivers"
 	"github.com/rilldata/rill/runtime/pkg/observability"
 	semconv "go.opentelemetry.io/otel/semconv/v1.21.0"
 	"google.golang.org/grpc"
@@ -37,12 +38,30 @@ func GetClaims(ctx context.Context, instanceID string) *runtime.SecurityClaims {
 // It mimics the result of parsing a JWT using a middleware. It should only be used in tests.
 // NOTE: We should remove this when the server tests support interceptors.
 func WithClaims(ctx context.Context, claims *runtime.SecurityClaims) context.Context {
-	return withClaimsProvider(ctx, wrappedClaims{claims: claims})
+	return withClaimsProvider(ctx, wrappedClaims{claims: claims}, true)
 }
 
 // withClaimsProvider adds a ClaimsProvider to the context, for later retrieval with GetClaims.
-func withClaimsProvider(ctx context.Context, cp ClaimsProvider) context.Context {
-	return context.WithValue(ctx, claimsContextKey{}, cp)
+// It also sets who the request's queries run as on connectors that query on behalf of the signed-in user.
+func withClaimsProvider(ctx context.Context, cp ClaimsProvider, authEnabled bool) context.Context {
+	ctx = context.WithValue(ctx, claimsContextKey{}, cp)
+	return WithOBOCaller(ctx, cp.Claims(""), authEnabled)
+}
+
+// WithOBOCaller returns a context whose queries run as the claims' user on connectors that query on behalf of the signed-in user (OBO).
+// With auth enabled, that is the user whose own access the claims carry, if any.
+// With auth disabled (Rill Developer), there are no signed-in users,
+// so queries run as the user mocked with "View as", or else with the connector's service credential.
+func WithOBOCaller(ctx context.Context, claims *runtime.SecurityClaims, authEnabled bool) context.Context {
+	if !authEnabled {
+		email, _ := claims.UserAttributes["email"].(string)
+		return drivers.WithOBOCaller(ctx, &drivers.OBOCaller{Email: email, ServiceFallback: true})
+	}
+	if claims.OBOEmail == "" {
+		// Overrides any caller set on ctx before.
+		return drivers.WithOBOCaller(ctx, nil)
+	}
+	return drivers.WithOBOCaller(ctx, &drivers.OBOCaller{Email: claims.OBOEmail})
 }
 
 // UnaryServerInterceptor is a middleware for setting claims on runtime server requests.
@@ -121,7 +140,7 @@ func parseClaims(ctx context.Context, aud *Audience, authorizationHeader string)
 			},
 		}
 		if authorizationHeader == "" {
-			return withClaimsProvider(ctx, openClaims), nil
+			return withClaimsProvider(ctx, openClaims, false), nil
 		}
 
 		// If auth header is set when auth is disabled, parse it as a devJWTClaims without verifying the signature.
@@ -142,9 +161,9 @@ func parseClaims(ctx context.Context, aud *Audience, authorizationHeader string)
 		// Dev JWTs issued by IssueDevJWT always have permissions, so a JWT without any is not ours: treat it as if no header was set.
 		// Otherwise the user isn't an admin, and admin-only resources (models, connectors, the project parser) are hidden from them.
 		if len(claims.Permissions) == 0 {
-			return withClaimsProvider(ctx, openClaims), nil
+			return withClaimsProvider(ctx, openClaims, false), nil
 		}
-		return withClaimsProvider(ctx, claims), nil
+		return withClaimsProvider(ctx, claims, false), nil
 	}
 
 	// If authorization header is not set, it's an anonymous user so we set empty claims with no permissions.
@@ -153,7 +172,7 @@ func parseClaims(ctx context.Context, aud *Audience, authorizationHeader string)
 			claims: &runtime.SecurityClaims{
 				UserAttributes: map[string]any{},
 			},
-		})
+		}, true)
 		return ctx, nil
 	}
 
@@ -180,6 +199,6 @@ func parseClaims(ctx context.Context, aud *Audience, authorizationHeader string)
 	// Set user ID in span and request log
 	observability.AddRequestAttributes(ctx, semconv.EnduserID(claims.Claims("").UserID))
 
-	ctx = withClaimsProvider(ctx, claims)
+	ctx = withClaimsProvider(ctx, claims, true)
 	return ctx, nil
 }

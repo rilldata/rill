@@ -9,6 +9,7 @@ import (
 
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
 	"github.com/rilldata/rill/runtime"
+	"github.com/rilldata/rill/runtime/drivers"
 	"github.com/rilldata/rill/runtime/metricsview"
 	"github.com/rilldata/rill/runtime/metricsview/executor"
 	"github.com/rilldata/rill/runtime/pkg/mapstructureutil"
@@ -90,6 +91,19 @@ func (r *metricsAnnotationsResolver) CacheKey(ctx context.Context) ([]byte, bool
 	}
 	if !ok {
 		return nil, false, nil
+	}
+
+	// Annotations can come from other connectors than the metrics view's.
+	for _, a := range r.mv.Annotations {
+		olap, release, err := r.runtime.OLAP(ctx, r.instanceID, a.Connector)
+		if err != nil {
+			return nil, false, err
+		}
+		obo := drivers.UsesOBO(olap)
+		release()
+		if obo {
+			return nil, false, nil
+		}
 	}
 
 	// Combine the executor's cache key with the query

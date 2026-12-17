@@ -358,6 +358,8 @@ func mapGRPCError(err error) error {
 			err = status.Error(codes.AlreadyExists, err.Error())
 		} else if errors.Is(err, drivers.ErrNotFound) {
 			err = status.Error(codes.NotFound, err.Error())
+		} else if errors.Is(err, drivers.ErrOBOUserRequired) {
+			err = status.Error(codes.FailedPrecondition, err.Error())
 		} else if errors.Is(err, runtime.ErrAINotConfigured) {
 			err = status.Error(codes.FailedPrecondition, err.Error())
 		} else if errors.Is(err, runtime.ErrControllerClosed) {

@@ -43,6 +43,10 @@ Set for reports created from an embed that was limited to specific resources. */
   /** If true, the recipient is the embed user who created the report.
 Only set for reports created from an embed, for the recipient that matches the creator's saved email. */
   embedOwner?: boolean;
+  /** Verified email of the user that the delivery's queries run as on connectors that query as the signed-in user (such as Databricks with `auth: obo`).
+It's the recipient's own email, or in creator mode the creator's email if the report was created in Rill Cloud.
+Empty if there is no such user, in which case those connectors refuse the queries. */
+  oboEmail?: string;
 }
 
 export interface ListGithubUserReposResponseRepo {
@@ -619,6 +623,10 @@ Only set for alerts created from an embed, whose identity is resolved from the e
 Set for alerts created from an embed that was limited to specific resources. */
   restrictResources?: boolean;
   resources?: V1ResourceName[];
+  /** Verified email of the user that the alert's queries run as on connectors that query as the signed-in user (such as Databricks with `auth: obo`).
+Only set for alerts created in Rill Cloud that run for their creator.
+Empty otherwise, in which case those connectors refuse the queries. */
+  queryForOboEmail?: string;
 }
 
 export interface V1GetAlertYAMLResponse {

@@ -14342,6 +14342,15 @@ export class GetReportMetaResponse_DeliveryMeta extends Message<GetReportMetaRes
    */
   embedOwner = false;
 
+  /**
+   * Verified email of the user that the delivery's queries run as on connectors that query as the signed-in user (such as Databricks with `auth: obo`).
+   * It's the recipient's own email, or in creator mode the creator's email if the report was created in Rill Cloud.
+   * Empty if there is no such user, in which case those connectors refuse the queries.
+   *
+   * @generated from field: string obo_email = 10;
+   */
+  oboEmail = "";
+
   constructor(data?: PartialMessage<GetReportMetaResponse_DeliveryMeta>) {
     super();
     proto3.util.initPartial(data, this);
@@ -14359,6 +14368,7 @@ export class GetReportMetaResponse_DeliveryMeta extends Message<GetReportMetaRes
     { no: 7, name: "restrict_resources", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
     { no: 8, name: "resources", kind: "message", T: ResourceName, repeated: true },
     { no: 9, name: "embed_owner", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+    { no: 10, name: "obo_email", kind: "scalar", T: 9 /* ScalarType.STRING */ },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): GetReportMetaResponse_DeliveryMeta {
@@ -14499,6 +14509,15 @@ export class GetAlertMetaResponse extends Message<GetAlertMetaResponse> {
    */
   resources: ResourceName[] = [];
 
+  /**
+   * Verified email of the user that the alert's queries run as on connectors that query as the signed-in user (such as Databricks with `auth: obo`).
+   * Only set for alerts created in Rill Cloud that run for their creator.
+   * Empty otherwise, in which case those connectors refuse the queries.
+   *
+   * @generated from field: string query_for_obo_email = 7;
+   */
+  queryForOboEmail = "";
+
   constructor(data?: PartialMessage<GetAlertMetaResponse>) {
     super();
     proto3.util.initPartial(data, this);
@@ -14512,6 +14531,7 @@ export class GetAlertMetaResponse extends Message<GetAlertMetaResponse> {
     { no: 4, name: "query_for_user_id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 5, name: "restrict_resources", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
     { no: 6, name: "resources", kind: "message", T: ResourceName, repeated: true },
+    { no: 7, name: "query_for_obo_email", kind: "scalar", T: 9 /* ScalarType.STRING */ },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): GetAlertMetaResponse {

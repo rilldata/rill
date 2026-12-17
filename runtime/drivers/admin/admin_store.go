@@ -34,19 +34,20 @@ func (h *Handle) GetReportMetadata(ctx context.Context, reportName, ownerID, web
 		return nil, err
 	}
 
-	delivery := make(map[string]drivers.ReportDelivery, len(res.DeliveryMeta))
+	delivery := make(map[string]*drivers.ReportDelivery, len(res.DeliveryMeta))
 	for k, v := range res.DeliveryMeta {
 		resources := make([]*runtimev1.ResourceName, len(v.Resources))
 		for i, r := range v.Resources {
 			resources[i] = &runtimev1.ResourceName{Kind: r.Type, Name: r.Name}
 		}
-		delivery[k] = drivers.ReportDelivery{
+		delivery[k] = &drivers.ReportDelivery{
 			OpenURL:           v.OpenUrl,
 			ExportURL:         v.ExportUrl,
 			EditURL:           v.EditUrl,
 			UnsubscribeURL:    v.UnsubscribeUrl,
 			UserID:            v.UserId,
 			UserAttrs:         v.UserAttrs.AsMap(),
+			OBOEmail:          v.OboEmail,
 			RestrictResources: v.RestrictResources,
 			Resources:         resources,
 			EmbedOwner:        v.EmbedOwner,
@@ -97,6 +98,7 @@ func (h *Handle) GetAlertMetadata(ctx context.Context, alertName, ownerID string
 	meta := &drivers.AlertMetadata{
 		RecipientURLs:     recipientURLs,
 		QueryForUserID:    res.QueryForUserId,
+		QueryForOBOEmail:  res.QueryForOboEmail,
 		RestrictResources: res.RestrictResources,
 		Resources:         resources,
 	}

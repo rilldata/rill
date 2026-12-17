@@ -83,8 +83,9 @@ func (s *Server) GetReportMeta(ctx context.Context, req *adminv1.GetReportMetaRe
 	var userID string
 	var userAttrs map[string]any
 	var ownerEmail string
+	var ownerReadProd bool
 	if req.OwnerId != "" {
-		userAttrs, userID, _, err = s.getAttributesForUser(ctx, proj.OrganizationID, proj.ID, req.OwnerId, "")
+		userAttrs, userID, ownerReadProd, err = s.getAttributesForUser(ctx, proj.OrganizationID, proj.ID, req.OwnerId, "")
 		if err != nil {
 			return nil, err
 		}
@@ -93,6 +94,20 @@ func (s *Server) GetReportMeta(ctx context.Context, req *adminv1.GetReportMetaRe
 			return nil, err
 		}
 		ownerEmail = owner.Email
+	}
+
+	// Connectors that query as the signed-in user (OBO) run each delivery as the user whose data it shows, while they can access the project:
+	// the recipient in recipient mode, and in creator mode the creator, but only if they created the report in Rill Cloud,
+	// since creator mode sends their data to every recipient.
+	var ownerOBOEmail, creatorOBOEmail string
+	if ownerReadProd {
+		ownerOBOEmail = ownerEmail
+		if webOpenMode == WebOpenModeCreator {
+			creatorOBOEmail, err = s.managedOwnerEmail(ctx, proj.ID, virtualFilePathForManagedReport(req.Report), req.OwnerId)
+			if err != nil {
+				return nil, err
+			}
+		}
 	}
 	userAttrsPb, err := structpb.NewStruct(userAttrs)
 	if err != nil {
@@ -132,14 +147,20 @@ func (s *Server) GetReportMeta(ctx context.Context, req *adminv1.GetReportMetaRe
 					EditUrl:   s.admin.URLs.WithCustomDomain(org.CustomDomain).ReportEdit(org.Name, proj.Name, req.Report),
 					UserId:    userID,
 					UserAttrs: userAttrsPb,
+					OboEmail:  ownerOBOEmail,
 				}
 			} else {
+				oboEmail := ownerOBOEmail
+				if webOpenMode == WebOpenModeCreator {
+					oboEmail = creatorOBOEmail
+				}
 				delivery[recipient] = &adminv1.GetReportMetaResponse_DeliveryMeta{
 					OpenUrl:   s.admin.URLs.WithCustomDomain(org.CustomDomain).ReportOpen(org.Name, proj.Name, req.Report, tokens[recipient], req.ExecutionTime.AsTime()),
 					ExportUrl: s.admin.URLs.WithCustomDomain(org.CustomDomain).ReportExport(org.Name, proj.Name, req.Report, tokens[recipient]),
 					EditUrl:   s.admin.URLs.WithCustomDomain(org.CustomDomain).ReportEdit(org.Name, proj.Name, req.Report),
 					UserId:    userID,
 					UserAttrs: userAttrsPb,
+					OboEmail:  oboEmail,
 				}
 			}
 			continue
@@ -156,6 +177,7 @@ func (s *Server) GetReportMeta(ctx context.Context, req *adminv1.GetReportMetaRe
 				UnsubscribeUrl: unsubscribeURL,
 				UserId:         userID,
 				UserAttrs:      userAttrsPb,
+				OboEmail:       creatorOBOEmail,
 			}
 		} else if webOpenMode == WebOpenModeRecipient {
 			attr, userID, err := s.getAttributesForProjectMember(ctx, recipient, proj.OrganizationID, proj.ID)
@@ -172,6 +194,7 @@ func (s *Server) GetReportMeta(ctx context.Context, req *adminv1.GetReportMetaRe
 				UnsubscribeUrl: unsubscribeURL,
 				UserId:         userID,
 				UserAttrs:      pbAttrs,
+				OboEmail:       memberOBOEmail(recipient, userID),
 			}
 		} else { // same as recipient but no open url
 			attr, userID, err := s.getAttributesForProjectMember(ctx, recipient, proj.OrganizationID, proj.ID)
@@ -187,6 +210,7 @@ func (s *Server) GetReportMeta(ctx context.Context, req *adminv1.GetReportMetaRe
 				UnsubscribeUrl: unsubscribeURL,
 				UserId:         userID,
 				UserAttrs:      pbAttrs,
+				OboEmail:       memberOBOEmail(recipient, userID),
 			}
 		}
 	}
@@ -1287,6 +1311,48 @@ func (s *Server) managedAnnotations(ctx context.Context, proj *database.Project,
 		return nil, fmt.Errorf("failed to parse virtual file %q: %w", path, err)
 	}
 	return res.Annotations, nil
+}
+
+// managedOwnerEmail returns the email of ownerID if they created the report or alert in the virtual file at path in Rill Cloud, or "" otherwise.
+// Unlike the owner annotation, which project files can set, virtual files are only written by the admin service.
+func (s *Server) managedOwnerEmail(ctx context.Context, projectID, path, ownerID string) (string, error) {
+	vf, err := s.admin.DB.FindVirtualFile(ctx, projectID, "prod", path)
+	if err != nil {
+		if errors.Is(err, database.ErrNotFound) {
+			return "", nil
+		}
+		return "", err
+	}
+	if vf.Deleted {
+		return "", nil
+	}
+
+	var res struct {
+		Annotations struct {
+			AdminOwnerUserID string `yaml:"admin_owner_user_id"`
+		} `yaml:"annotations"`
+	}
+	if err := yaml.Unmarshal(vf.Data, &res); err != nil {
+		return "", fmt.Errorf("failed to parse virtual file %q: %w", path, err)
+	}
+	if res.Annotations.AdminOwnerUserID == "" || res.Annotations.AdminOwnerUserID != ownerID {
+		return "", nil
+	}
+
+	owner, err := s.admin.DB.FindUser(ctx, ownerID)
+	if err != nil {
+		return "", err
+	}
+	return owner.Email, nil
+}
+
+// memberOBOEmail returns the email that a recipient's own report delivery runs as on connectors that query as the signed-in user (OBO).
+// The recipient is a verified email if getAttributesForProjectMember found a project member for it.
+func memberOBOEmail(recipient, memberID string) string {
+	if memberID == "" {
+		return ""
+	}
+	return recipient
 }
 
 // embedCreatedInfo returns info about the admin-managed report or alert in the virtual file at path if it was created from an embed, or nil otherwise.

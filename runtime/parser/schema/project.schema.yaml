@@ -340,7 +340,28 @@ definitions:
             token:
               type: string
               description: Token sets up the Personal Access Token
-            catalog: 
+            auth:
+              type: string
+              description: |
+                Set to `obo` to run dashboard queries as the signed-in Rill Cloud user, and alerts and reports as the user who created them,
+                with Databricks tokens for those users from account-wide token federation.
+                `token` remains the credential for everything else, such as model builds.
+                See [Run queries as each viewer](/developers/build/connectors/olap/databricks#run-queries-as-each-viewer).
+            obo_private_key:
+              type: string
+              description: "PEM-encoded RSA (2048 bits or more) or P-256 private key whose public key is in the Databricks federation policy. Required with `auth: obo`."
+            obo_issuer:
+              type: string
+              description: "Issuer of the Databricks federation policy, an HTTPS URL. Required with `auth: obo`."
+            obo_audience:
+              type: string
+              description: "Audience of the Databricks federation policy. Required with `auth: obo`."
+            obo_scopes:
+              type: array
+              items:
+                type: string
+              description: Scopes of the users' Databricks tokens. Defaults to `[sql]`.
+            catalog:
               type: string
               description: Default catalog name. Optional.
             schema:

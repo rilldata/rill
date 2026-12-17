@@ -22,6 +22,7 @@ type jwtClaims struct {
 	Instances map[string][]runtime.Permission `json:"ins,omitempty"`
 	Attrs     map[string]any                  `json:"attr,omitempty"`
 	Security  []json.RawMessage               `json:"sec,omitempty"` // []*runtimev1.SecurityRule serialized with protojson
+	OBOEmail  string                          `json:"obo,omitempty"`
 }
 
 var _ ClaimsProvider = (*jwtClaims)(nil)
@@ -45,6 +46,7 @@ func (c *jwtClaims) Claims(instanceID string) *runtime.SecurityClaims {
 		return &runtime.SecurityClaims{
 			UserID:         c.RegisteredClaims.Subject,
 			UserAttributes: attrs,
+			OBOEmail:       c.OBOEmail,
 			Permissions:    permissions,
 			SkipChecks:     true,
 		}
@@ -66,6 +68,7 @@ func (c *jwtClaims) Claims(instanceID string) *runtime.SecurityClaims {
 	return &runtime.SecurityClaims{
 		UserID:          c.RegisteredClaims.Subject,
 		UserAttributes:  attrs,
+		OBOEmail:        c.OBOEmail,
 		Permissions:     permissions,
 		AdditionalRules: rules,
 	}

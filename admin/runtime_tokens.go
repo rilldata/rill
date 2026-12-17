@@ -34,6 +34,7 @@ func RuntimeViewerPermissions() []runtime.Permission {
 // so it can be used by background processes that act on behalf of a user, such as the Slack app.
 // The token has the user as its subject (so AI conversations and memories are the user's),
 // carries the user's attributes and resource restrictions (so security policies apply as in the UI),
+// lets connectors that query on behalf of the signed-in user query as the user,
 // and only grants viewer permissions, even if the user is a project admin.
 // It returns ErrNoProdAccess if the user can't read the production deployment.
 func (s *Service) IssueRuntimeTokenForUser(ctx context.Context, proj *database.Project, depl *database.Deployment, userID string, ttl time.Duration) (string, error) {
@@ -65,6 +66,10 @@ func (s *Service) IssueRuntimeTokenForUser(ctx context.Context, proj *database.P
 	if err != nil {
 		return "", err
 	}
+	user, err := s.DB.FindUser(ctx, userID)
+	if err != nil {
+		return "", err
+	}
 
 	return s.issuer.NewToken(auth.TokenOptions{
 		AudienceURL: depl.RuntimeAudience,
@@ -74,6 +79,7 @@ func (s *Service) IssueRuntimeTokenForUser(ctx context.Context, proj *database.P
 			depl.RuntimeInstanceID: RuntimeViewerPermissions(),
 		},
 		Attributes:    attr,
+		OBOEmail:      user.Email,
 		SecurityRules: SecurityRulesForResources(restrict, resources),
 	})
 }

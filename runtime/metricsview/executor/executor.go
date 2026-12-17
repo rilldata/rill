@@ -113,6 +113,10 @@ func (e *Executor) LatestQueryTable() string {
 // CacheKey returns a cache key based on the executor's metrics view's cache key configuration.
 // If ok is false, caching is disabled for the metrics view.
 func (e *Executor) CacheKey(ctx context.Context) ([]byte, bool, error) {
+	if e.UsesOBO() {
+		return nil, false, nil
+	}
+
 	spec := e.metricsView
 	// Cache is disabled for metrics views based on external table
 	if (spec.CacheEnabled != nil && !*spec.CacheEnabled) || (spec.CacheEnabled == nil && e.streaming) {
@@ -162,6 +166,12 @@ func (e *Executor) CacheKey(ctx context.Context) ([]byte, bool, error) {
 		return nil, false, err
 	}
 	return keyBytes, true, nil
+}
+
+// UsesOBO reports whether the metrics view's connector queries on behalf of the signed-in user.
+// Its results then depend on the user, so they must never be cached or shared across users.
+func (e *Executor) UsesOBO() bool {
+	return drivers.UsesOBO(e.olap)
 }
 
 // ValidateQuery validates the provided query against the executor's metrics view.

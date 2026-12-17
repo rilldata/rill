@@ -575,9 +575,14 @@ func (r *AlertReconciler) executeAll(ctx context.Context, self *runtimev1.Resour
 		}
 	}
 
-	// Run alert queries and send notifications
+	// Run alert queries and send notifications.
+	// Connectors that query as the signed-in user (OBO) run them as the user the admin service verified, if any.
 	if executeErr == nil {
-		executeErr = r.executeAllWrapped(ctx, self, a, adminMeta, triggerTime, adhocTrigger)
+		var oboEmail string
+		if adminMeta != nil {
+			oboEmail = adminMeta.QueryForOBOEmail
+		}
+		executeErr = r.executeAllWrapped(withOBOCaller(ctx, oboEmail), self, a, adminMeta, triggerTime, adhocTrigger)
 	}
 	if executeErr == nil {
 		return nil
