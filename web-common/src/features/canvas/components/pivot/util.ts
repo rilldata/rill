@@ -9,6 +9,7 @@ import {
 import type { CanvasStore } from "@rilldata/web-common/features/canvas/state-managers/state-managers";
 import { canvasExactRequestNames } from "@rilldata/web-common/features/canvas/components/exact-measures";
 import { createPivotDataStore } from "@rilldata/web-common/features/dashboards/pivot/pivot-data-store";
+import { parsePivotSortTarget } from "@rilldata/web-common/features/dashboards/pivot/pivot-sort";
 import {
   canEnablePivotComparison,
   getPivotConfigKey,
@@ -45,6 +46,7 @@ import type { PivotSpec, TableSpec } from "./";
 import {
   applyFieldConfigToMetricsView,
   fieldNames,
+  sortingFromSpec,
   splitComparisonColumnId,
 } from "./field-config";
 
@@ -189,6 +191,8 @@ export function createPivotConfig(
               selectedExact,
             );
 
+      config.defaultSort = parsePivotSortTarget($tableSpec.default_sort);
+
       // A changed config starts the rows from the first page again.
       const currentKey = getPivotConfigKey(config);
       if (lastKey !== currentKey) {
@@ -262,6 +266,11 @@ function processPivot(
     whereFilter: where ?? createAndExpression([]),
     searchText: "",
     isFlat: false,
+    initialSorting: sortingFromSpec(
+      $tableSpec,
+      (name) => fields.measures.some((measure) => measure.name === name),
+      enableComparison,
+    ),
     measuresOnRows: $tableSpec.measures_on === "rows",
     pivot,
     enableComparison,
@@ -339,6 +348,11 @@ function processFlat(
     whereFilter: where ?? createAndExpression([]),
     searchText: "",
     isFlat: true,
+    initialSorting: sortingFromSpec(
+      $tableSpec,
+      (name) => fields.measures.some((measure) => measure.name === name),
+      enableComparison,
+    ),
     pivot,
     enableComparison,
     comparisonTime: {

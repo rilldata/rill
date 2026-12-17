@@ -47,7 +47,12 @@ import {
   getDimensionEntriesForPath,
   getRowLevelKeys,
 } from "./pivot-row-levels";
-import { canSortPivotBy } from "./pivot-sorting";
+import { getPivotSorting } from "./pivot-sort";
+import {
+  canSortPivotBy,
+  parseNestedAccessor,
+  type NestedPivotAccessor,
+} from "./pivot-sorting";
 import type { EphemeralMeasureDef } from "@rilldata/web-common/features/dashboards/ephemeral-measures/types";
 import {
   applyExactMeasures,
@@ -114,7 +119,9 @@ export function getPivotConfigKey(config: PivotDataStoreConfig) {
   const showTotalsColumn = pivot.showTotalsColumn !== false;
   const showTotalsRow = pivot.showTotalsRow !== false;
   const timeKey = JSON.stringify(time);
-  const sortingKey = JSON.stringify(sorting);
+  const sortingKey = JSON.stringify(
+    sorting.length ? sorting : [config.defaultSort, config.initialSorting],
+  );
   const filterKey = JSON.stringify(whereFilter);
   const comparisonTimeKey = JSON.stringify(comparisonTime);
   const dimsAndMeasures = rowDimensionNames
@@ -396,19 +403,6 @@ export function getAccessorForCell(
     .map((_, i) => `${nestedColumnValueAccessor}m${i}`);
 }
 
-/**
- * Extract the numbers after c and v in a accessor part string
- */
-export function extractNumbers(str: string) {
-  const indexOfC = str.indexOf("c");
-  const indexOfV = str.indexOf("v");
-
-  const numberAfterC = parseInt(str.substring(indexOfC + 1, indexOfV));
-  const numberAfterV = parseInt(str.substring(indexOfV + 1));
-
-  return { c: numberAfterC, v: numberAfterV };
-}
-
 export function sortAcessors(accessors: string[]) {
   function parseParts(str: string): number[] {
     // Extract all occurrences of patterns like c<num>v<num>
@@ -457,37 +451,30 @@ export function sortAcessors(accessors: string[]) {
  */
 function getColumnDimEntriesFromAccessor(
   config: PivotDataStoreConfig,
-  accessor: string,
-  columnDimensionAxes: Record<string, string[]> = {},
-): Array<{ name: string; value: string }> {
-  const { colDimensionNames } = config;
-  const [accessorWithoutMeasure] = accessor.split("m");
-  const accessorParts = accessorWithoutMeasure.split("_");
-
-  if (accessorParts[0] === "") return [];
-
-  return accessorParts.map((part) => {
-    const { c, v } = extractNumbers(part);
-    const name = colDimensionNames[c];
-    const value = columnDimensionAxes[name][v];
-    return { name, value };
-  });
+  columns: NestedPivotAccessor["columns"],
+  columnDimensionAxes: Record<string, string[]>,
+): Array<{ name: string; value: string }> | undefined {
+  const entries: Array<{ name: string; value: string }> = [];
+  for (const { dimensionIndex, valueIndex } of columns) {
+    const name = config.colDimensionNames[dimensionIndex];
+    const value = columnDimensionAxes[name]?.[valueIndex];
+    if (name === undefined || value === undefined) return undefined;
+    entries.push({ name, value });
+  }
+  return entries;
 }
 
-/**
- * Legacy wrapper: returns column filters as V1Expression + timeRange.
- * Still used by sorting and other non-click-to-filter code paths.
- */
-function getColumnFiltersFromMinimizedAccessor(
+function getColumnFiltersForSort(
   config: PivotDataStoreConfig,
-  accessor: string,
-  columnDimensionAxes: Record<string, string[]> = {},
+  columns: NestedPivotAccessor["columns"],
+  columnDimensionAxes: Record<string, string[]>,
 ) {
   const entries = getColumnDimEntriesFromAccessor(
     config,
-    accessor,
+    columns,
     columnDimensionAxes,
   );
+  if (!entries) return undefined;
 
   const timeFilters: TimeFilters[] = [];
   const dimExprs: V1Expression[] = [];
@@ -529,7 +516,12 @@ function getColumnDimEntries(
   ) {
     return [];
   }
-  return getColumnDimEntriesFromAccessor(config, colId, colDimensionAxes);
+  const parsed = parseNestedAccessor(colId);
+  if (!parsed) return [];
+  return (
+    getColumnDimEntriesFromAccessor(config, parsed.columns, colDimensionAxes) ??
+    []
+  );
 }
 
 /**
@@ -556,7 +548,7 @@ export function getSortForAccessor(
     end: config.time.timeEnd,
   };
 
-  const sorting = config.pivot?.sorting?.[0];
+  const sorting = getPivotSorting(config, columnDimensionAxes)[0];
   // No sort to apply for a flat table (its cell query sorts) or when the
   // sort's field is no longer in the pivot: a sort outlives its field in
   // URLs, bookmarks and reports, and the runtime rejects unknown names.
@@ -609,14 +601,17 @@ export function getSortForAccessor(
     };
   }
 
-  const measureIndex = accessor.split("m")[1];
-  const { filters, timeRange } = getColumnFiltersFromMinimizedAccessor(
+  const parsed = parseNestedAccessor(accessor);
+  if (!parsed) return { sortPivotBy, timeRange: defaultTimeRange };
+
+  const columnFilters = getColumnFiltersForSort(
     config,
-    accessor,
+    parsed.columns,
     columnDimensionAxes,
   );
-
-  const measureName = measureNames[parseInt(measureIndex)];
+  if (!columnFilters) return { sortPivotBy, timeRange: defaultTimeRange };
+  const { filters, timeRange } = columnFilters;
+  const measureName = measureNames[parsed.measureIndex];
 
   if (measureName) {
     sortPivotBy = [

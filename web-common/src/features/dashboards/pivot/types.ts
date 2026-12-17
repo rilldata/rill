@@ -98,6 +98,27 @@ export interface PivotState {
   nestLayout?: PivotNestLayout;
 }
 
+export interface PivotSortColumnValue {
+  dimension: string;
+  value: string | number | boolean | null;
+}
+
+/**
+ * Stable description of a pivot sort. TanStack column IDs for nested pivot
+ * leaves are positional (for example, `c0v2m0`), so they must not be persisted
+ * as configuration.
+ */
+export type PivotSortTarget =
+  | {
+      field: string;
+      desc: boolean;
+    }
+  | {
+      measure: string;
+      column_values: PivotSortColumnValue[];
+      desc: boolean;
+    };
+
 /** What a nested pivot's rows held before it was flattened. */
 export type PivotNestLayout = {
   // The row chips, in order
@@ -220,6 +241,10 @@ export interface PivotDataStoreConfig {
   comparisonTime: TimeRangeString | undefined;
   searchText: string | undefined;
   isFlat: boolean;
+  /** Canvas-only persisted default. Interactive sorting remains in pivot.sorting. */
+  defaultSort?: PivotSortTarget;
+  /** Initial column sort from a canvas table's sort_by settings. */
+  initialSorting?: PivotState["sorting"];
   // The measures are the innermost row level instead of the leaf columns:
   // every row of the last row dimension lists one row per measure. Only for
   // nested tables; see pivot-row-levels.ts.

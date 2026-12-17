@@ -22,6 +22,7 @@
   import type { FieldConfig } from "@rilldata/web-common/features/components/charts/types";
   import { get } from "svelte/store";
   import ComparisonInput from "./ComparisonInput.svelte";
+  import DefaultSortInput from "./DefaultSortInput.svelte";
   import {
     ephemeralSpecsToDefs,
     type EphemeralMeasureSpec,
@@ -418,6 +419,10 @@
               );
             }}
           />
+
+          <!-- DEFAULT SORT (table / pivot) -->
+        {:else if config.type === "default_sort" && component instanceof PivotCanvasComponent}
+          <DefaultSortInput {component} label={config.label ?? key} />
 
           <!-- SWITCHER TABS -->
         {:else if config.type === "switcher_tab"}

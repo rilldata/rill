@@ -480,6 +480,26 @@ _[object]_ - (no description)
 
   - **`row_limit`** - _[string]_ - Maximum number of rows to display in a pivot table (one of "5", "10", "25", "50", "100"). Omit or set to "all" for all rows.
 
+  - **`default_sort`** - _[oneOf]_ - Default sort for the table. Use a field for a flat column, outer row dimension, or total measure. Use a measure and column values for a pivoted measure column.
+
+    - **option 1** - _[object]_ - (no description)
+
+      - **`field`** - _[string]_ - Dimension or measure name to sort by _(required)_
+
+      - **`desc`** - _[boolean]_ - Whether to sort in descending order _(required)_
+
+    - **option 2** - _[object]_ - (no description)
+
+      - **`measure`** - _[string]_ - Measure name to sort by _(required)_
+
+      - **`column_values`** - _[array of object]_ - Stable column dimension names and values identifying the pivoted measure column _(required)_
+
+        - **`dimension`** - _[string]_ - (no description) _(required)_
+
+        - **`value`** - _[string, number, boolean, null]_ - (no description) _(required)_
+
+      - **`desc`** - _[boolean]_ - Whether to sort in descending order _(required)_
+
   - **`click_to_filter`** - _[boolean]_ - Whether clicking a cell or header filters the whole canvas by its values. Set to false to keep the table read-only, so selecting a row does not filter the other components. Defaults to true.
 
   - **`fit_to_width`** - _[boolean]_ - When the columns overflow the component, shrink every column that has no configured width (down to its minimum) so the table fits instead of scrolling. Defaults to false.

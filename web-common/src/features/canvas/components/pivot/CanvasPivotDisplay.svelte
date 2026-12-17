@@ -9,7 +9,7 @@
   } from "@rilldata/web-common/features/dashboards/pivot/types";
   import ComponentHeader from "../../ComponentHeader.svelte";
   import CanvasPivotRenderer from "./CanvasPivotRenderer.svelte";
-  import { fieldNames, sortingFromSpec } from "./field-config";
+  import { fieldNames } from "./field-config";
   import { validateTableSchema } from "./selector";
   import {
     normalizeRowLimit,
@@ -65,11 +65,6 @@
 
   $: schema = validateTableSchema($_metricViewSpec, tableSpec);
   $: widthScopeKey = `canvas:${component.parent.name}:${component.id}`;
-
-  $: measureNames = new Set<string>([
-    ...(metricsViewSpec?.measures?.map((m) => m.name as string) ?? []),
-    ...(tableSpec.adhoc_measures?.map((measure) => measure.name) ?? []),
-  ]);
 
   // Per-measure formatting from the YAML spec.
   $: measureFormatting = conditionalFormatSpecToMeasureFormatting(
@@ -139,13 +134,11 @@
   // than through reactive dependencies so it only runs when `dataKey` changes.
   function seedPivotState(_dataKey: string) {
     const spec = tableSpec;
-    const isMeasure = (name: string) => measureNames.has(name);
-    const sorting = sortingFromSpec(spec, isMeasure, comparisonEnabled);
 
     if ("columns" in spec) {
       pivotState.update((state) => ({
         ...state,
-        sorting,
+        sorting: [],
         expanded: {},
         activeCell: null,
         columnPage: 1,
@@ -163,7 +156,7 @@
     } else {
       pivotState.update((state) => ({
         ...state,
-        sorting,
+        sorting: [],
         expanded: {},
         activeCell: null,
         columnPage: 1,
