@@ -6,6 +6,7 @@
   import CtaContentContainer from "@rilldata/web-common/components/calls-to-action/CTAContentContainer.svelte";
   import CtaLayoutContainer from "@rilldata/web-common/components/calls-to-action/CTALayoutContainer.svelte";
   import CtaMessage from "@rilldata/web-common/components/calls-to-action/CTAMessage.svelte";
+  import { extractErrorMessage } from "@rilldata/web-common/lib/errors";
   import { useRuntimeClient } from "@rilldata/web-common/runtime-client/v2";
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
   import type { PageData } from "./$types";
@@ -42,8 +43,7 @@
 
   let error: string;
   $: if ($downloadReportMutation.error) {
-    error =
-      $downloadReportMutation.error.response?.data?.message ?? "unknown error";
+    error = extractErrorMessage($downloadReportMutation.error);
   }
 </script>
 
