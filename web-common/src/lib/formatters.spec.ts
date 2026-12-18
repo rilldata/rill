@@ -67,6 +67,13 @@ const withNegativesToo = (testCases: TestCase[]) => [
   })),
 ];
 
+const exponents = [
+  { input: 1e-7, output: "1e-7" },
+  { input: 1.5e-7, output: "1.5e-7" },
+  { input: 1.23456e-7, output: "1.2345e-7" },
+  { input: 3.14159e-12, output: "3.1415e-12" },
+];
+
 const allTestCases = withNegativesToo([
   ...onlyIntegers,
   ...zeros,
@@ -74,6 +81,7 @@ const allTestCases = withNegativesToo([
   ...twos,
   ...threes,
   ...fours,
+  ...exponents,
 ]);
 
 describe("justEnoughPrecision", () => {
