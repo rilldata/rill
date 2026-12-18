@@ -124,7 +124,7 @@ Job labels are visible to anyone who can view job metadata in the project, and t
 ```yaml
 query_attributes:
   # A hash is pseudonymous rather than anonymous: anyone with a list of emails can hash them to find a match.
-  rill_user: '{{ .user.email | sha256sum | trunc 32 }}'
+  rill_user: '{{ if .user.email }}{{ .user.email | sha256sum | trunc 32 }}{{ else }}unknown{{ end }}'
   # Or use a custom user attribute, such as an internal ID passed from an embedded dashboard.
   rill_customer: '{{ .user.customer_id | default "unknown" }}'
 ```
