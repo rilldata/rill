@@ -31,7 +31,10 @@ import {
   type MemoryUpdateBlock,
 } from "@rilldata/web-common/features/chat/memory/memory-update-block";
 import { invalidateAIMemories } from "@rilldata/web-common/features/chat/memory/memory-store";
-import { clickUIAction } from "../../ui-actions";
+import { runUIAction } from "../../ui-actions";
+import type { RuntimeClient } from "@rilldata/web-common/runtime-client/v2";
+import { Code, ConnectError } from "@connectrpc/connect";
+import { runtimeServiceCompleteUIAction } from "@rilldata/web-common/runtime-client/v2/gen/runtime-service";
 
 // =============================================================================
 // RENDER MODES
@@ -72,7 +75,11 @@ export interface ToolConfig {
   ) => ToolBlockType | null;
 
   /** Used to process any UI action or side effects from tool calls. */
-  onCall?: (callMessage: Message) => void;
+  onCall?: (
+    callMessage: Message,
+    client: RuntimeClient,
+    conversationId: string,
+  ) => void;
   onResult?: (
     callMessage: Message | undefined,
     resultMessage: Message,
@@ -127,7 +134,7 @@ const TOOL_CONFIGS: Partial<Record<string, ToolConfig>> = {
   [ToolName.CLICK_UI]: {
     renderMode: "block",
     createBlock: createSimpleTooCall,
-    onResult: handleClickUIToolResult,
+    onCall: handleClickUIToolCall,
   },
 
   // Memory: render as a "Memory updated" notice and refresh the memory list when the call completes
@@ -174,28 +181,54 @@ function handleNavigateToolCall(callMessage: Message) {
   }
 }
 
-function handleClickUIToolResult(
-  callMessage: Message | undefined,
-  resultMessage: Message,
+const UI_ACTION_REPORT_RETRIES = 3;
+
+/**
+ * Runs the requested UI action and reports its outcome to the runtime,
+ * where the click_ui tool call is waiting for it.
+ */
+function handleClickUIToolCall(
+  callMessage: Message,
+  client: RuntimeClient,
+  conversationId: string,
 ) {
-  if (
-    !callMessage?.contentData ||
-    resultMessage.contentType === MessageContentType.ERROR
-  )
-    return;
-  try {
-    const content = JSON.parse(callMessage.contentData) as {
-      action_id?: string;
-    };
-    if (!content.action_id) return;
-    if (!clickUIAction(content.action_id)) {
-      console.warn(
-        `[AI UI action] Action is no longer uniquely available: ${content.action_id}`,
-      );
+  if (!callMessage.id || !callMessage.contentData) return;
+  const callMessageId = callMessage.id;
+  void (async () => {
+    let error = "";
+    try {
+      const content = JSON.parse(callMessage.contentData) as {
+        action_id?: string;
+      };
+      await runUIAction(content.action_id ?? "");
+    } catch (err) {
+      error = err instanceof Error ? err.message : String(err);
     }
-  } catch (err) {
-    console.error(err);
-  }
+    // The runtime streams the call message before click_ui starts waiting for the outcome,
+    // so a fast report can arrive first and get NotFound. Retry briefly for that case.
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await runtimeServiceCompleteUIAction(client, {
+          conversationId,
+          callMessageId,
+          // The runtime caps the reported error's length.
+          error: error.slice(0, 1024),
+        });
+        return;
+      } catch (err) {
+        if (
+          err instanceof ConnectError &&
+          err.code === Code.NotFound &&
+          attempt < UI_ACTION_REPORT_RETRIES
+        ) {
+          await new Promise((resolve) => setTimeout(resolve, 200));
+          continue;
+        }
+        console.error("[AI UI action] Failed to report outcome", err);
+        return;
+      }
+    }
+  })();
 }
 
 /**

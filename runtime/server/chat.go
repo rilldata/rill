@@ -610,6 +610,22 @@ func (s *Server) uiContextFromPB(pbActions []*runtimev1.UIAction) *ai.UIContext 
 	return &ai.UIContext{Actions: actions}
 }
 
+func (s *Server) CompleteUIAction(ctx context.Context, req *runtimev1.CompleteUIActionRequest) (*runtimev1.CompleteUIActionResponse, error) {
+	claims := auth.GetClaims(ctx, req.InstanceId)
+	if !claims.Can(runtime.UseAI) {
+		return nil, ErrForbidden
+	}
+
+	err := s.ai.CompleteUIAction(req.ConversationId, claims.UserID, req.CallMessageId, req.Error)
+	if err != nil {
+		if errors.Is(err, ai.ErrUIActionNotPending) {
+			return nil, status.Error(codes.NotFound, err.Error())
+		}
+		return nil, err
+	}
+	return &runtimev1.CompleteUIActionResponse{}, nil
+}
+
 // completionUserAgentRegexp matches the user agents that clients may set on completion requests.
 // They must be Rill clients ("rill/..."), since only those get the in-app agents and are listed in Rill's UI.
 var completionUserAgentRegexp = regexp.MustCompile(`^rill/[a-z0-9._/-]{1,59}$`)
