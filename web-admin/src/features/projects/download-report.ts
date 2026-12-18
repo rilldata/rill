@@ -1,9 +1,7 @@
 // TODO: move this file once other parts are merged
 
-import {
-  queryServiceExportReport,
-  type RpcStatus,
-} from "@rilldata/web-common/runtime-client";
+import { downloadExport } from "@rilldata/web-common/features/exports/download";
+import { queryServiceExportReport } from "@rilldata/web-common/runtime-client";
 import type { RuntimeClient } from "@rilldata/web-common/runtime-client/v2";
 import {
   createMutation,
@@ -19,7 +17,7 @@ export type DownloadReportRequest = {
 };
 
 export function createDownloadReportMutation<
-  TError = { response: { data: RpcStatus } },
+  TError = Error,
   TContext = unknown,
 >(
   client: RuntimeClient,
@@ -48,8 +46,7 @@ export function createDownloadReportMutation<
       executionTime: data.executionTime as any,
       originBaseUrl: data.originBaseUrl,
     });
-    const downloadUrl = `${data.host}${exportResp.downloadUrlPath}`;
-    window.open(downloadUrl, "_self");
+    await downloadExport(`${data.host}${exportResp.downloadUrlPath}`);
   };
 
   return createMutation<

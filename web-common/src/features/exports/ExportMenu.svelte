@@ -20,6 +20,7 @@
   import { ResourceKind } from "@rilldata/web-common/features/entity-management/resource-selectors";
   import { eventBus } from "@rilldata/web-common/lib/event-bus/event-bus";
   import { extractErrorMessage } from "@rilldata/web-common/lib/errors";
+  import { downloadExport } from "./download";
 
   const runtimeClient = useRuntimeClient();
 
@@ -67,8 +68,7 @@
             originUrl: window.location.href,
           }),
       });
-      const downloadUrl = `${runtimeClient.host}${result.downloadUrlPath}`;
-      window.open(downloadUrl, "_self");
+      await downloadExport(`${runtimeClient.host}${result.downloadUrlPath}`);
     } catch (err) {
       eventBus.emit("notification", {
         message: `Export failed: ${extractErrorMessage(err)}`,

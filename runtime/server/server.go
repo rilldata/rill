@@ -258,7 +258,9 @@ func (s *Server) HTTPHandler(ctx context.Context, registerAdditionalHandlers fun
 			http.MethodPatch,
 			http.MethodDelete,
 		},
-		AllowedHeaders:   []string{"*"},
+		AllowedHeaders: []string{"*"},
+		// The frontend fetches export downloads (/v1/download) and names the saved file after this header.
+		ExposedHeaders:   []string{"Content-Disposition"},
 		AllowCredentials: false,
 		// Set max age to 1 hour (default if not set is 5 seconds)
 		MaxAge: 60 * 60,
