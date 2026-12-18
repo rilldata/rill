@@ -1476,6 +1476,23 @@ message FeedbackAgentContext {
   string comment = 4;
 }
 
+// An answer to a question the AI asked with the ask_user tool.
+message AskUserAnswer {
+  // ID of the ask_user tool call message.
+  string question_call_id = 1;
+  // ID of the question within the call.
+  string question_id = 2;
+  repeated AskUserSelection selections = 3;
+}
+
+// A selected option in an AskUserAnswer.
+message AskUserSelection {
+  // An option ID from the question, or "other".
+  string option_id = 1;
+  // Optional note; required for "other".
+  string note = 2;
+}
+
 // Request message for RuntimeService.ListConversations
 message ListConversationsRequest {
   string instance_id = 1 [(validate.rules).string = {pattern: "^[_\\-a-zA-Z0-9]+$"}];
@@ -1662,6 +1679,9 @@ message CompleteRequest {
   // Optional locale, such as "es" or "pt-BR", of the user.
   // The analyst agent uses it to localize display names and descriptions with the project's translations.
   string locale = 19 [(validate.rules).string = {ignore_empty: true, max_len: 35}];
+  // Optional answers to questions the AI asked with the ask_user tool in the previous turn.
+  // When provided, the server builds the prompt from the answers and routes it to the agent that asked.
+  repeated AskUserAnswer ask_user_answers = 20;
 }
 
 // Response message for RuntimeService.Complete
@@ -1709,6 +1729,9 @@ message CompleteStreamingRequest {
   // Optional locale, such as "es" or "pt-BR", of the user.
   // The analyst agent uses it to localize display names and descriptions with the project's translations.
   string locale = 19 [(validate.rules).string = {ignore_empty: true, max_len: 35}];
+  // Optional answers to questions the AI asked with the ask_user tool in the previous turn.
+  // When provided, the server builds the prompt from the answers and routes it to the agent that asked.
+  repeated AskUserAnswer ask_user_answers = 20;
 }
 
 // Response message for RuntimeService.CompleteStreaming

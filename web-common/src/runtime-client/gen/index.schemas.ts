@@ -313,6 +313,27 @@ export type V1AnalystAgentContextWherePerMetricsView = {
 /**
  * Context for prompts handled by the analyst_agent.
  */
+/**
+ * An answer to a question the AI asked with the ask_user tool.
+ */
+export interface V1AskUserAnswer {
+  /** ID of the ask_user tool call message. */
+  questionCallId?: string;
+  /** ID of the question within the call. */
+  questionId?: string;
+  selections?: V1AskUserSelection[];
+}
+
+/**
+ * A selected option in an AskUserAnswer.
+ */
+export interface V1AskUserSelection {
+  /** An option ID from the question, or "other". */
+  optionId?: string;
+  /** Optional note; required for "other". */
+  note?: string;
+}
+
 export interface V1AnalystAgentContext {
   /** Optional explore dashboard. */
   explore?: string;
@@ -2852,6 +2873,9 @@ Both are ignored if the AI connector doesn't offer a choice. */
   /** Optional locale, such as "es" or "pt-BR", of the user.
    The analyst agent uses it to localize display names and descriptions with the project's translations. */
   locale?: string;
+  /** Optional answers to questions the AI asked with the ask_user tool in the previous turn.
+When provided, the server builds the prompt from the answers and routes it to the agent that asked. */
+  askUserAnswers?: V1AskUserAnswer[];
 };
 
 export type ConnectorServiceListBucketsParams = {

@@ -468,6 +468,14 @@ paths:
                 description: |-
                   Optional locale, such as "es" or "pt-BR", of the user.
                   The analyst agent uses it to localize display names and descriptions with the project's translations.
+              askUserAnswers:
+                type: array
+                items:
+                  type: object
+                  $ref: '#/definitions/v1AskUserAnswer'
+                description: |-
+                  Optional answers to questions the AI asked with the ask_user tool in the previous turn.
+                  When provided, the server builds the prompt from the answers and routes it to the agent that asked.
             title: Request message for RuntimeService.Complete
       tags:
         - RuntimeService
@@ -560,6 +568,14 @@ paths:
                 description: |-
                   Optional locale, such as "es" or "pt-BR", of the user.
                   The analyst agent uses it to localize display names and descriptions with the project's translations.
+              askUserAnswers:
+                type: array
+                items:
+                  type: object
+                  $ref: '#/definitions/v1AskUserAnswer'
+                description: |-
+                  Optional answers to questions the AI asked with the ask_user tool in the previous turn.
+                  When provided, the server builds the prompt from the answers and routes it to the agent that asked.
             title: Request message for RuntimeService.CompleteStreaming
       tags:
         - RuntimeService
@@ -5194,6 +5210,31 @@ definitions:
           type: object
           $ref: '#/definitions/v1ResourceName'
         description: List of resources that appear to use the connector.
+  v1AskUserAnswer:
+    type: object
+    properties:
+      questionCallId:
+        type: string
+        description: ID of the ask_user tool call message.
+      questionId:
+        type: string
+        description: ID of the question within the call.
+      selections:
+        type: array
+        items:
+          type: object
+          $ref: '#/definitions/v1AskUserSelection'
+    description: An answer to a question the AI asked with the ask_user tool.
+  v1AskUserSelection:
+    type: object
+    properties:
+      optionId:
+        type: string
+        description: An option ID from the question, or "other".
+      note:
+        type: string
+        description: Optional note; required for "other".
+    description: A selected option in an AskUserAnswer.
   v1AssertionResult:
     type: object
     properties:

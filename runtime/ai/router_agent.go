@@ -27,12 +27,13 @@ type RouterAgent struct {
 var _ Tool[*RouterAgentArgs, *RouterAgentResult] = (*RouterAgent)(nil)
 
 type RouterAgentArgs struct {
-	Prompt             string              `json:"prompt" jsonschema:"The user's prompt to be routed."`
-	Agent              string              `json:"agent,omitempty" jsonschema:"Optional agent to route the request to. If not specified, the system will infer the best agent."`
-	AnalystAgentArgs   *AnalystAgentArgs   `json:"analyst_agent_args,omitempty" jsonschema:"Optional arguments to pass to the analyst agent if the selected agent is analyst_agent."`
-	DeveloperAgentArgs *DeveloperAgentArgs `json:"developer_agent_args,omitempty" jsonschema:"Optional arguments to pass to the developer agent if the selected agent is developer_agent."`
-	FeedbackAgentArgs  *FeedbackAgentArgs  `json:"feedback_agent_args,omitempty" jsonschema:"Optional arguments to pass to the feedback agent if the selected agent is feedback_agent."`
-	SkipHandoff        bool                `json:"skip_handoff,omitempty" jsonschema:"If true, the agent will only do routing, but won't handover to the selected agent. Useful for testing or debugging."`
+	Prompt             string               `json:"prompt" jsonschema:"The user's prompt to be routed."`
+	Agent              string               `json:"agent,omitempty" jsonschema:"Optional agent to route the request to. If not specified, the system will infer the best agent."`
+	AnalystAgentArgs   *AnalystAgentArgs    `json:"analyst_agent_args,omitempty" jsonschema:"Optional arguments to pass to the analyst agent if the selected agent is analyst_agent."`
+	DeveloperAgentArgs *DeveloperAgentArgs  `json:"developer_agent_args,omitempty" jsonschema:"Optional arguments to pass to the developer agent if the selected agent is developer_agent."`
+	FeedbackAgentArgs  *FeedbackAgentArgs   `json:"feedback_agent_args,omitempty" jsonschema:"Optional arguments to pass to the feedback agent if the selected agent is feedback_agent."`
+	AskUserAnswers     []*AskUserAnswerArgs `json:"ask_user_answers,omitempty" jsonschema:"Optional answers to the ask_user questions of the previous turn. When set, the prompt carries the answers and is routed to the agent that asked."`
+	SkipHandoff        bool                 `json:"skip_handoff,omitempty" jsonschema:"If true, the agent will only do routing, but won't handover to the selected agent. Useful for testing or debugging."`
 }
 
 type RouterAgentResult struct {
@@ -103,6 +104,13 @@ func (t *RouterAgent) Handler(ctx context.Context, args *RouterAgentArgs) (*Rout
 
 	// Find agent/tool to invoke
 	switch {
+	// Answers go back to the agent that asked
+	case len(args.AskUserAnswers) > 0:
+		owner, err := s.askUserOwner(args.AskUserAnswers)
+		if err != nil {
+			return nil, err
+		}
+		args.Agent = owner
 	// Specific agent requested
 	case args.Agent != "":
 		// Validate the agent exists (but don't require it to be in the LLM routing candidates)
