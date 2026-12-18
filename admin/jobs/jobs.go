@@ -34,6 +34,9 @@ type Client interface {
 	DeleteOrg(ctx context.Context, orgID string) (*InsertResult, error)
 	HibernateInactiveOrgs(ctx context.Context) (*InsertResult, error)
 
+	// embed user related jobs
+	DeleteEmbedUser(ctx context.Context, embedUserID string, deletedOn time.Time) (*InsertResult, error)
+
 	PlanChanged(ctx context.Context, billingCustomerID string) (*InsertResult, error)
 
 	CheckProvisioners(ctx context.Context) (*InsertResult, error)

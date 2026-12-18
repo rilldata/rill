@@ -116,6 +116,9 @@ const (
 	AdminService_GetDeploymentCredentials_FullMethodName                 = "/rill.admin.v1.AdminService/GetDeploymentCredentials"
 	AdminService_GetIFrame_FullMethodName                                = "/rill.admin.v1.AdminService/GetIFrame"
 	AdminService_GetEmbedUser_FullMethodName                             = "/rill.admin.v1.AdminService/GetEmbedUser"
+	AdminService_ListEmbedUsers_FullMethodName                           = "/rill.admin.v1.AdminService/ListEmbedUsers"
+	AdminService_ListEmbedUserResources_FullMethodName                   = "/rill.admin.v1.AdminService/ListEmbedUserResources"
+	AdminService_DeleteEmbedUser_FullMethodName                          = "/rill.admin.v1.AdminService/DeleteEmbedUser"
 	AdminService_SetSuperuser_FullMethodName                             = "/rill.admin.v1.AdminService/SetSuperuser"
 	AdminService_SudoGetResource_FullMethodName                          = "/rill.admin.v1.AdminService/SudoGetResource"
 	AdminService_SudoUpdateUserQuotas_FullMethodName                     = "/rill.admin.v1.AdminService/SudoUpdateUserQuotas"
@@ -427,6 +430,15 @@ type AdminServiceClient interface {
 	// GetEmbedUser returns an embed user, which is created when GetIFrame is called with an external user ID.
 	// It is used to show which external user owns a report created from an embed.
 	GetEmbedUser(ctx context.Context, in *GetEmbedUserRequest, opts ...grpc.CallOption) (*GetEmbedUserResponse, error)
+	// ListEmbedUsers lists the embed users of a project, ordered by external user ID.
+	ListEmbedUsers(ctx context.Context, in *ListEmbedUsersRequest, opts ...grpc.CallOption) (*ListEmbedUsersResponse, error)
+	// ListEmbedUserResources lists the reports, alerts, canvases and bookmarks created by an embed user.
+	ListEmbedUserResources(ctx context.Context, in *ListEmbedUserResourcesRequest, opts ...grpc.CallOption) (*ListEmbedUserResourcesResponse, error)
+	// DeleteEmbedUser deletes an embed user and the resources they created.
+	// It marks the user as deleting, which stops their reports and alerts and rejects their embed tokens,
+	// and deletes the resources and the user in the background.
+	// The user is created again if GetIFrame is later called with the same external user ID.
+	DeleteEmbedUser(ctx context.Context, in *DeleteEmbedUserRequest, opts ...grpc.CallOption) (*DeleteEmbedUserResponse, error)
 	// SetSuperuser adds/remove a superuser
 	SetSuperuser(ctx context.Context, in *SetSuperuserRequest, opts ...grpc.CallOption) (*SetSuperuserResponse, error)
 	// SudoGetResource returns details about a resource by ID lookup
@@ -1585,6 +1597,36 @@ func (c *adminServiceClient) GetEmbedUser(ctx context.Context, in *GetEmbedUserR
 	return out, nil
 }
 
+func (c *adminServiceClient) ListEmbedUsers(ctx context.Context, in *ListEmbedUsersRequest, opts ...grpc.CallOption) (*ListEmbedUsersResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListEmbedUsersResponse)
+	err := c.cc.Invoke(ctx, AdminService_ListEmbedUsers_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *adminServiceClient) ListEmbedUserResources(ctx context.Context, in *ListEmbedUserResourcesRequest, opts ...grpc.CallOption) (*ListEmbedUserResourcesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListEmbedUserResourcesResponse)
+	err := c.cc.Invoke(ctx, AdminService_ListEmbedUserResources_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *adminServiceClient) DeleteEmbedUser(ctx context.Context, in *DeleteEmbedUserRequest, opts ...grpc.CallOption) (*DeleteEmbedUserResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DeleteEmbedUserResponse)
+	err := c.cc.Invoke(ctx, AdminService_DeleteEmbedUser_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *adminServiceClient) SetSuperuser(ctx context.Context, in *SetSuperuserRequest, opts ...grpc.CallOption) (*SetSuperuserResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(SetSuperuserResponse)
@@ -2650,6 +2692,15 @@ type AdminServiceServer interface {
 	// GetEmbedUser returns an embed user, which is created when GetIFrame is called with an external user ID.
 	// It is used to show which external user owns a report created from an embed.
 	GetEmbedUser(context.Context, *GetEmbedUserRequest) (*GetEmbedUserResponse, error)
+	// ListEmbedUsers lists the embed users of a project, ordered by external user ID.
+	ListEmbedUsers(context.Context, *ListEmbedUsersRequest) (*ListEmbedUsersResponse, error)
+	// ListEmbedUserResources lists the reports, alerts, canvases and bookmarks created by an embed user.
+	ListEmbedUserResources(context.Context, *ListEmbedUserResourcesRequest) (*ListEmbedUserResourcesResponse, error)
+	// DeleteEmbedUser deletes an embed user and the resources they created.
+	// It marks the user as deleting, which stops their reports and alerts and rejects their embed tokens,
+	// and deletes the resources and the user in the background.
+	// The user is created again if GetIFrame is later called with the same external user ID.
+	DeleteEmbedUser(context.Context, *DeleteEmbedUserRequest) (*DeleteEmbedUserResponse, error)
 	// SetSuperuser adds/remove a superuser
 	SetSuperuser(context.Context, *SetSuperuserRequest) (*SetSuperuserResponse, error)
 	// SudoGetResource returns details about a resource by ID lookup
@@ -3128,6 +3179,15 @@ func (UnimplementedAdminServiceServer) GetIFrame(context.Context, *GetIFrameRequ
 }
 func (UnimplementedAdminServiceServer) GetEmbedUser(context.Context, *GetEmbedUserRequest) (*GetEmbedUserResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GetEmbedUser not implemented")
+}
+func (UnimplementedAdminServiceServer) ListEmbedUsers(context.Context, *ListEmbedUsersRequest) (*ListEmbedUsersResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ListEmbedUsers not implemented")
+}
+func (UnimplementedAdminServiceServer) ListEmbedUserResources(context.Context, *ListEmbedUserResourcesRequest) (*ListEmbedUserResourcesResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ListEmbedUserResources not implemented")
+}
+func (UnimplementedAdminServiceServer) DeleteEmbedUser(context.Context, *DeleteEmbedUserRequest) (*DeleteEmbedUserResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method DeleteEmbedUser not implemented")
 }
 func (UnimplementedAdminServiceServer) SetSuperuser(context.Context, *SetSuperuserRequest) (*SetSuperuserResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method SetSuperuser not implemented")
@@ -5148,6 +5208,60 @@ func _AdminService_GetEmbedUser_Handler(srv interface{}, ctx context.Context, de
 	return interceptor(ctx, in, info, handler)
 }
 
+func _AdminService_ListEmbedUsers_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListEmbedUsersRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AdminServiceServer).ListEmbedUsers(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AdminService_ListEmbedUsers_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AdminServiceServer).ListEmbedUsers(ctx, req.(*ListEmbedUsersRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AdminService_ListEmbedUserResources_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListEmbedUserResourcesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AdminServiceServer).ListEmbedUserResources(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AdminService_ListEmbedUserResources_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AdminServiceServer).ListEmbedUserResources(ctx, req.(*ListEmbedUserResourcesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AdminService_DeleteEmbedUser_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeleteEmbedUserRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AdminServiceServer).DeleteEmbedUser(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AdminService_DeleteEmbedUser_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AdminServiceServer).DeleteEmbedUser(ctx, req.(*DeleteEmbedUserRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _AdminService_SetSuperuser_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(SetSuperuserRequest)
 	if err := dec(in); err != nil {
@@ -7054,6 +7168,18 @@ var AdminService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetEmbedUser",
 			Handler:    _AdminService_GetEmbedUser_Handler,
+		},
+		{
+			MethodName: "ListEmbedUsers",
+			Handler:    _AdminService_ListEmbedUsers_Handler,
+		},
+		{
+			MethodName: "ListEmbedUserResources",
+			Handler:    _AdminService_ListEmbedUserResources_Handler,
+		},
+		{
+			MethodName: "DeleteEmbedUser",
+			Handler:    _AdminService_DeleteEmbedUser_Handler,
 		},
 		{
 			MethodName: "SetSuperuser",

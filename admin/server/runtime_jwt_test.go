@@ -278,7 +278,7 @@ type slowDB struct {
 	upsertEmbedUserDelay time.Duration
 }
 
-func (db *slowDB) UpsertEmbedUser(ctx context.Context, opts *database.UpsertEmbedUserOptions) error {
+func (db *slowDB) UpsertEmbedUser(ctx context.Context, opts *database.UpsertEmbedUserOptions) (*database.EmbedUser, error) {
 	time.Sleep(db.upsertEmbedUserDelay)
 	return db.DB.UpsertEmbedUser(ctx, opts)
 }

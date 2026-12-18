@@ -35,6 +35,13 @@ export default defineConfig({
               useMutation: false,
             },
           },
+          AdminService_ListEmbedUsers: {
+            query: {
+              useQuery: true,
+              useInfinite: true,
+              useInfiniteQueryParam: "pageToken",
+            },
+          },
           AdminService_ListMagicAuthTokens: {
             query: {
               useQuery: true,
