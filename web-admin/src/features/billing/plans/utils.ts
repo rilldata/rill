@@ -1,27 +1,7 @@
-import { formatMemorySize } from "@rilldata/web-common/lib/number-formatting/memory-size";
 import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
 import { DateTime } from "luxon";
 import { writable } from "svelte/store";
 import { V1BillingPlanType } from "@rilldata/web-admin/client";
-
-export function formatUsageVsQuota(
-  usageInBytes: number,
-  storageLimitBytesPerDeployment: string,
-): string {
-  const quota = Number(storageLimitBytesPerDeployment);
-  if (Number.isNaN(quota) || storageLimitBytesPerDeployment === "-1") return "";
-  const formattedUsage = formatMemorySize(usageInBytes);
-  const formattedQuota = formatMemorySize(quota);
-  const percent =
-    usageInBytes > quota
-      ? "100+"
-      : Math.round((usageInBytes * 100) / quota) + "";
-  return m.billing_usage_of_quota({
-    usage: formattedUsage,
-    quota: formattedQuota,
-    percent,
-  });
-}
 
 // Mapping of externalID/planName to a type.
 // Used in deciding banner message and to show different billing module in frontend.
