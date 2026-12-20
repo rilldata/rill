@@ -28,12 +28,14 @@ const extensionByContentType: Record<string, string> = {
   "application/octet-stream": "parquet",
 };
 
-// Takes the filename the runtime chose. Runtimes that predate exposing
-// Content-Disposition to cross-origin callers fall back to a name by content type.
+// Takes the filename the runtime chose, which is percent-encoded in filename* when it isn't ASCII.
+// Runtimes that predate exposing Content-Disposition to cross-origin callers fall back to a name by content type.
 function exportFilename(response: Response): string {
   const disposition = response.headers.get("Content-Disposition") ?? "";
-  const match = /filename="([^"]+)"/.exec(disposition);
-  if (match) return match[1];
+  const encoded = /filename\*=utf-8''([^;]+)/i.exec(disposition);
+  if (encoded) return decodeURIComponent(encoded[1]);
+  const plain = /filename=(?:"([^"]+)"|([^;]+))/.exec(disposition);
+  if (plain) return plain[1] ?? plain[2];
   const contentType = response.headers.get("Content-Type")?.split(";")[0];
   const extension = extensionByContentType[contentType ?? ""];
   return extension ? `export.${extension}` : "export";

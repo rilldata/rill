@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"net/url"
 	"strings"
@@ -215,24 +216,24 @@ func (s *Server) downloadHandler(w http.ResponseWriter, req *http.Request) {
 	err = q.Export(req.Context(), s.runtime, request.InstanceId, w, &runtime.ExportOptions{
 		Format: request.Format,
 		PreWriteHook: func(filename string) error {
-			// Add timestamp to filename
-			filename += "_" + time.Now().Format("20060102150405")
-
-			// Write HTTP headers
-			w.Header().Set("X-Content-Type-Options", "nosniff")
+			var contentType, extension string
 			switch request.Format {
 			case runtimev1.ExportFormat_EXPORT_FORMAT_CSV:
-				w.Header().Set("Content-Type", "text/csv")
-				w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s.csv\"", filename))
+				contentType, extension = "text/csv", "csv"
 			case runtimev1.ExportFormat_EXPORT_FORMAT_XLSX:
-				w.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-				w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s.xlsx\"", filename))
+				contentType, extension = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "xlsx"
 			case runtimev1.ExportFormat_EXPORT_FORMAT_PARQUET:
-				w.Header().Set("Content-Type", "application/octet-stream")
-				w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s.parquet\"", filename))
+				contentType, extension = "application/octet-stream", "parquet"
 			default:
 				return fmt.Errorf("unsupported format %q", request.Format.String())
 			}
+			filename = fmt.Sprintf("%s_%s.%s", filename, time.Now().Format("20060102150405"), extension)
+
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+			w.Header().Set("Content-Type", contentType)
+			// FormatMediaType puts a non-ASCII name in an encoded filename* parameter:
+			// fetch reads raw header bytes as Latin-1, so a UTF-8 name would arrive garbled.
+			w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": filename}))
 			return nil
 		},
 		IncludeHeader:   request.IncludeHeader,
