@@ -1,10 +1,8 @@
-import { createQuery } from "@tanstack/svelte-query";
 import {
   adminServiceGetPaymentsPortalURL,
   adminServiceListPublicBillingPlans,
   createAdminServiceGetBillingCreditBalance,
   getAdminServiceGetBillingCreditBalanceQueryKey,
-  createAdminServiceGetBillingProjectCredentials,
   getAdminServiceGetPaymentsPortalURLQueryKey,
   getAdminServiceListPublicBillingPlansQueryKey,
   type V1BillingIssue,
@@ -28,7 +26,6 @@ import {
 import { queryClient } from "@rilldata/web-common/lib/svelte-query/globalQueryClient";
 import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
 import type { Page } from "@sveltejs/kit";
-import type { CreateQueryResult } from "@tanstack/svelte-query";
 import { DateTime } from "luxon";
 import { derived, type Readable } from "svelte/store";
 import type { PlanTier } from "@rilldata/web-admin/features/billing/plans/types.ts";
@@ -95,63 +92,6 @@ export function getNextBillingCycleDate(curEndDateRaw: string): string {
   const curEndDate = DateTime.fromJSDate(new Date(curEndDateRaw));
   if (!curEndDate.isValid) return m.billing_unknown();
   return curEndDate.toLocaleString(DateTime.DATE_MED);
-}
-
-export function getOrganizationUsageMetrics(
-  organization: string,
-): CreateQueryResult<UsageMetricsResponse> {
-  return derived(
-    [
-      createAdminServiceGetBillingProjectCredentials({
-        org: organization,
-      }),
-    ],
-    ([credsResp], set) => {
-      if (!credsResp.data) return;
-      return getUsageMetrics(
-        credsResp.data.runtimeHost ?? "",
-        credsResp.data.instanceId ?? "",
-        credsResp.data.accessToken ?? "",
-      ).subscribe(set);
-    },
-  );
-}
-
-export type UsageMetricsResponse = {
-  project_name: string;
-  size: number;
-}[];
-function usageMetrics(
-  runtimeHost: string,
-  instanceId: string,
-  accessToken: string,
-): Promise<UsageMetricsResponse> {
-  const url = new URL(runtimeHost);
-  url.pathname = `/v1/instances/${instanceId}/api/usage-meter`;
-  return fetch(url.toString(), {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${accessToken}`,
-    },
-  }).then((r) => r.json());
-}
-export function getUsageMetrics(
-  runtimeHost: string,
-  instanceId: string,
-  accessToken: string,
-) {
-  return createQuery(
-    {
-      queryKey: [
-        `/v1/instances/${instanceId}/api/usage-meter`,
-        runtimeHost,
-        accessToken,
-      ],
-      queryFn: () => usageMetrics(runtimeHost, instanceId, accessToken),
-    },
-    queryClient,
-  );
 }
 
 // Daily run-rate from the current configuration (units × list rate × 24h).
