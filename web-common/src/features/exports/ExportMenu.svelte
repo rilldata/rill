@@ -3,6 +3,7 @@
   import * as DropdownMenu from "@rilldata/web-common/components/dropdown-menu";
   import CaretDownIcon from "@rilldata/web-common/components/icons/CaretDownIcon.svelte";
   import Export from "@rilldata/web-common/components/icons/Export.svelte";
+  import LoadingSpinner from "@rilldata/web-common/components/icons/LoadingSpinner.svelte";
   import Tooltip from "@rilldata/web-common/components/tooltip/Tooltip.svelte";
   import TooltipContent from "@rilldata/web-common/components/tooltip/TooltipContent.svelte";
   import {
@@ -37,6 +38,9 @@
 
   let showScheduledReportDialog = false;
   let open = false;
+  // The browser shows a fetched download only once the whole file has arrived,
+  // so until then the trigger shows a spinner and can't start another export.
+  let exporting = false;
 
   let exportQuery: V1Query | undefined;
   let scheduledReportQuery: V1Query | undefined;
@@ -56,6 +60,7 @@
     includeHeader?: boolean;
   }) {
     const { format, includeHeader = false } = options;
+    exporting = true;
     try {
       const result = await $exportDash.mutateAsync({
         query: exportQuery as any,
@@ -74,6 +79,8 @@
         message: `Export failed: ${extractErrorMessage(err)}`,
         type: "error",
       });
+    } finally {
+      exporting = false;
     }
   }
 
@@ -94,14 +101,33 @@
     {#snippet child({ props })}
       {#if workspace}
         <Tooltip distance={8} suppress={open}>
-          <Button {...props} {label} {disabled} type="secondary" square>
-            <Export size="15px" />
+          <Button
+            {...props}
+            {label}
+            disabled={disabled || exporting}
+            type="secondary"
+            square
+          >
+            {#if exporting}
+              <LoadingSpinner size="15px" />
+            {:else}
+              <Export size="15px" />
+            {/if}
           </Button>
           <TooltipContent slot="tooltip-content">Export model</TooltipContent>
         </Tooltip>
       {:else}
-        <Button {...props} {label} {disabled} type="toolbar">
-          <Export size="15px" />
+        <Button
+          {...props}
+          {label}
+          disabled={disabled || exporting}
+          type="toolbar"
+        >
+          {#if exporting}
+            <LoadingSpinner size="15px" />
+          {:else}
+            <Export size="15px" />
+          {/if}
           <span class="export-label">Export</span>
           <CaretDownIcon
             className="transition-transform {open && '-rotate-180'}"
