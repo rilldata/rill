@@ -1,6 +1,7 @@
 package auth_test
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -78,7 +79,7 @@ func TestSingleUseTokenExchanges(t *testing.T) {
 		require.NoError(t, err)
 
 		status := customDomainCallback(t, fix, nonce.Token().String())
-		require.Equal(t, http.StatusTemporaryRedirect, status)
+		require.Equal(t, http.StatusSeeOther, status)
 
 		status = customDomainCallback(t, fix, nonce.Token().String())
 		require.Equal(t, http.StatusUnauthorized, status)
@@ -128,23 +129,104 @@ func TestCustomDomainCallbackOnlyAcceptsNonceTokens(t *testing.T) {
 		tkn, err := fix.Admin.IssueUserNonceToken(t.Context(), userID)
 		require.NoError(t, err)
 		status := customDomainCallback(t, fix, tkn.Token().String())
-		require.Equal(t, http.StatusTemporaryRedirect, status)
+		require.Equal(t, http.StatusSeeOther, status)
 	})
 }
 
-// customDomainCallback calls the custom domain login callback with a nonce token, as the browser does at the end of a custom domain login.
-func customDomainCallback(t *testing.T, fix *testadmin.Fixture, nonceToken string) int {
-	// Build a session cookie that holds the login state, signed with the server's keys.
+func TestCustomDomainCallbackKeepsTokenOutOfURL(t *testing.T) {
+	fix := testadmin.New(t)
+	userID, _ := newUserWithToken(t, fix)
+
+	t.Run("a GET without a token serves the page that posts the token from the fragment", func(t *testing.T) {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, fix.ExternalURL()+"/auth/custom-domain-callback?state=login-state", http.NoBody)
+		require.NoError(t, err)
+		res, err := noRedirectClient.Do(req)
+		require.NoError(t, err)
+		defer res.Body.Close()
+		body, err := io.ReadAll(res.Body)
+		require.NoError(t, err)
+
+		require.Equal(t, http.StatusOK, res.StatusCode)
+		require.Contains(t, res.Header.Get("Content-Security-Policy"), "script-src 'sha256-")
+		require.Equal(t, "no-referrer", res.Header.Get("Referrer-Policy"))
+		require.Equal(t, "no-store", res.Header.Get("Cache-Control"))
+		require.Contains(t, string(body), `<form id="f" method="POST" action="">`)
+		require.Contains(t, string(body), "window.location.hash")
+	})
+
+	t.Run("serving the page does not consume the login state", func(t *testing.T) {
+		cookie := loginStateCookies(t, fix)
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, fix.ExternalURL()+"/auth/custom-domain-callback?state=login-state", http.NoBody)
+		require.NoError(t, err)
+		for _, c := range cookie {
+			req.AddCookie(c)
+		}
+		res, err := noRedirectClient.Do(req)
+		require.NoError(t, err)
+		res.Body.Close()
+		require.Equal(t, http.StatusOK, res.StatusCode)
+		require.Empty(t, res.Cookies())
+
+		tkn, err := fix.Admin.IssueUserNonceToken(t.Context(), userID)
+		require.NoError(t, err)
+		require.Equal(t, http.StatusSeeOther, customDomainCallback(t, fix, tkn.Token().String()))
+	})
+
+	t.Run("a token in the query string is still accepted", func(t *testing.T) {
+		tkn, err := fix.Admin.IssueUserNonceToken(t.Context(), userID)
+		require.NoError(t, err)
+
+		qry := url.Values{"state": {"login-state"}, "nonce_token": {tkn.Token().String()}}
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, fix.ExternalURL()+"/auth/custom-domain-callback?"+qry.Encode(), http.NoBody)
+		require.NoError(t, err)
+		for _, c := range loginStateCookies(t, fix) {
+			req.AddCookie(c)
+		}
+		res, err := noRedirectClient.Do(req)
+		require.NoError(t, err)
+		res.Body.Close()
+		require.Equal(t, http.StatusTemporaryRedirect, res.StatusCode)
+	})
+
+	t.Run("a POST with the wrong state is rejected and leaves the token unused", func(t *testing.T) {
+		tkn, err := fix.Admin.IssueUserNonceToken(t.Context(), userID)
+		require.NoError(t, err)
+
+		form := url.Values{"nonce_token": {tkn.Token().String()}}
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, fix.ExternalURL()+"/auth/custom-domain-callback?state=other-state", strings.NewReader(form.Encode()))
+		require.NoError(t, err)
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		for _, c := range loginStateCookies(t, fix) {
+			req.AddCookie(c)
+		}
+		res, err := noRedirectClient.Do(req)
+		require.NoError(t, err)
+		res.Body.Close()
+		require.Equal(t, http.StatusBadRequest, res.StatusCode)
+
+		_, err = fix.Admin.ValidateAuthTokenUncached(t.Context(), tkn.Token().String())
+		require.NoError(t, err)
+	})
+}
+
+// loginStateCookies returns a session cookie that holds the login state, signed with the server's keys.
+func loginStateCookies(t *testing.T, fix *testadmin.Fixture) []*http.Cookie {
 	req := httptest.NewRequest(http.MethodGet, fix.ExternalURL(), http.NoBody)
 	rec := httptest.NewRecorder()
 	sess := cookies.New(zap.NewNop(), fix.ServerOpts.SessionKeyPairs...).Get(req, "auth")
 	sess.Values["state"] = "login-state"
 	require.NoError(t, sess.Save(req, rec))
+	return rec.Result().Cookies()
+}
 
-	qry := url.Values{"state": {"login-state"}, "nonce_token": {nonceToken}}
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, fix.ExternalURL()+"/auth/custom-domain-callback?"+qry.Encode(), http.NoBody)
+// customDomainCallback posts a nonce token to the custom domain login callback, as the page served by the callback does
+// with the token from the URL fragment at the end of a custom domain login.
+func customDomainCallback(t *testing.T, fix *testadmin.Fixture, nonceToken string) int {
+	form := url.Values{"nonce_token": {nonceToken}}
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, fix.ExternalURL()+"/auth/custom-domain-callback?state=login-state", strings.NewReader(form.Encode()))
 	require.NoError(t, err)
-	for _, c := range rec.Result().Cookies() {
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	for _, c := range loginStateCookies(t, fix) {
 		req.AddCookie(c)
 	}
 	res, err := noRedirectClient.Do(req)
