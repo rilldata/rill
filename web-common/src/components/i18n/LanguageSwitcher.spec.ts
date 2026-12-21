@@ -41,5 +41,10 @@ describe("LanguageSwitcher", () => {
     await fireEvent.click(esButton);
 
     expect(setLocale).toHaveBeenCalledWith("es");
+
+    const svButton = screen.getByText("Svenska");
+    await fireEvent.click(svButton);
+
+    expect(setLocale).toHaveBeenCalledWith("sv");
   });
 });
