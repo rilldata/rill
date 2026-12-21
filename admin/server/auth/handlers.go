@@ -15,7 +15,6 @@ import (
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/rilldata/rill/admin"
 	"github.com/rilldata/rill/admin/database"
-	"github.com/rilldata/rill/admin/pkg/urlutil"
 	"github.com/rilldata/rill/runtime/pkg/httputil"
 	"github.com/rilldata/rill/runtime/pkg/middleware"
 	"github.com/rilldata/rill/runtime/pkg/observability"
@@ -74,7 +73,9 @@ var (
 //     - Verify cookie state matches YYY
 //     - Issue a noune token
 //
-//  5. Redirect to <custom-domain>/auth/custom-domain-callback?state=XXX&noune_token=<short-lived-token>
+//  5. Redirect to <custom-domain>/auth/custom-domain-callback?state=XXX#nonce_token=<short-lived-token>
+//     - The token is in the URL fragment, which browsers never send to servers, so proxies and access logs don't record it
+//     - Serve a small page that POSTs the token from the fragment back to the same URL (same-origin, so the cookie is sent)
 //     - Verify cookie state matches XXX
 //     - Exchange short-lived token for a long-lived token
 //     - Save the long-lived token in a cookie
@@ -371,8 +372,15 @@ func (a *Authenticator) authLoginCallback(w http.ResponseWriter, r *http.Request
 			http.Error(w, fmt.Sprintf("failed to issue API token: %s", err), http.StatusInternalServerError)
 			return
 		}
-		redirectWithNonceToken := urlutil.MustWithQuery(redirect, map[string]string{"nonce_token": authNonceToken.Token().String()})
-		http.Redirect(w, r, redirectWithNonceToken, http.StatusTemporaryRedirect)
+		// Pass the token in the URL fragment, not the query: browsers don't send fragments to servers,
+		// so the token stays out of proxy and access logs. authLoginCustomDomainCallback posts it back.
+		redirectWithNonceToken, err := url.Parse(redirect)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		redirectWithNonceToken.Fragment = url.Values{"nonce_token": {authNonceToken.Token().String()}}.Encode()
+		http.Redirect(w, r, redirectWithNonceToken.String(), http.StatusTemporaryRedirect)
 		return
 	}
 
@@ -411,8 +419,27 @@ func (a *Authenticator) authLoginCallback(w http.ResponseWriter, r *http.Request
 // a nonce token from the query parameters and validates it. If valid, it issues a new
 // long-lived token, stores it in a cookie, and redirects the user to the frontend.
 //
+// The nonce token arrives in the URL fragment, which the server never sees. A GET without a token
+// serves customDomainCallbackPage, which POSTs the token from the fragment back to the same URL.
+// A token in the query string is still accepted, for logins started before the fragment was used.
+//
 // The redirect destination can be overridden by providing a "redirect" query parameter.
 func (a *Authenticator) authLoginCustomDomainCallback(w http.ResponseWriter, r *http.Request) {
+	var nonceToken string
+	switch r.Method {
+	case http.MethodPost:
+		nonceToken = r.PostFormValue("nonce_token")
+	case http.MethodGet:
+		nonceToken = r.URL.Query().Get("nonce_token")
+		if nonceToken == "" {
+			serveCustomDomainCallbackPage(w)
+			return
+		}
+	default:
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
 	// Get auth cookie
 	sess := a.cookies.Get(r, cookieName)
 
@@ -430,7 +457,6 @@ func (a *Authenticator) authLoginCustomDomainCallback(w http.ResponseWriter, r *
 	}
 	delete(sess.Values, cookieFieldRedirect)
 
-	nonceToken := r.URL.Query().Get("nonce_token")
 	if nonceToken == "" {
 		http.Error(w, "token not provided", http.StatusBadRequest)
 		return
@@ -485,8 +511,12 @@ func (a *Authenticator) authLoginCustomDomainCallback(w http.ResponseWriter, r *
 		return
 	}
 
-	// Redirect to UI
-	http.Redirect(w, r, redirect, http.StatusTemporaryRedirect)
+	// Redirect to UI. After the POST from customDomainCallbackPage, use 303 so the browser follows with a GET.
+	status := http.StatusTemporaryRedirect
+	if r.Method == http.MethodPost {
+		status = http.StatusSeeOther
+	}
+	http.Redirect(w, r, redirect, status)
 }
 
 // authAssumeOpen allows a superuser to assume the identity of another user for support purposes.
