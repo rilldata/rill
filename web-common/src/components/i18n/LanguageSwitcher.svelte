@@ -10,6 +10,7 @@
     { code: "en", label: () => m.language_en() },
     { code: "es", label: () => m.language_es() },
     { code: "ko", label: () => m.language_ko() },
+    { code: "sv", label: () => m.language_sv() },
   ] as const;
 
   const currentLocale = getLocale();
