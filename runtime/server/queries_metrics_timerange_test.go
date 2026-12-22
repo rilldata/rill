@@ -10,9 +10,11 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 
 	runtimev1 "github.com/rilldata/rill/proto/gen/rill/runtime/v1"
+	"github.com/rilldata/rill/runtime"
 	"github.com/rilldata/rill/runtime/pkg/activity"
 	"github.com/rilldata/rill/runtime/pkg/ratelimit"
 	"github.com/rilldata/rill/runtime/server"
+	"github.com/rilldata/rill/runtime/server/auth"
 	"github.com/rilldata/rill/runtime/testruntime"
 )
 
@@ -172,4 +174,63 @@ func TestServer_MetricsViewTimeRanges_ClampsToProtoTimestampRange(t *testing.T) 
 	require.Equal(t, time.Date(1, time.June, 1, 0, 0, 0, 0, time.UTC), res.ResolvedTimeRanges[0].End.AsTime())
 	require.Equal(t, time.Date(9999, time.June, 1, 0, 0, 0, 0, time.UTC), res.ResolvedTimeRanges[1].Start.AsTime())
 	require.Equal(t, time.Date(9999, time.December, 31, 23, 59, 59, 999999999, time.UTC), res.ResolvedTimeRanges[1].End.AsTime())
+}
+
+// TestServer_MetricsViewTimeRange_FieldAccess checks that the time range of a time dimension is only returned to users who can access it.
+func TestServer_MetricsViewTimeRange_FieldAccess(t *testing.T) {
+	t.Parallel()
+	rt, instanceID := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{
+		Files: map[string]string{
+			"rill.yaml": "",
+			"models/m.sql": `
+SELECT TIMESTAMP '2025-01-01 00:00:00' AS event_time, TIMESTAMP '1990-05-17 00:00:00' AS birth_date, 'a' AS country
+`,
+			"metrics/mv.yaml": `
+type: metrics_view
+model: m
+timeseries: event_time
+dimensions:
+- column: country
+- column: birth_date
+measures:
+- name: count
+  expression: COUNT(*)
+security:
+  access: true
+  exclude:
+  - if: "NOT {{ .user.admin }}"
+    names: [birth_date]
+`,
+		},
+	})
+	testruntime.RequireReconcileState(t, rt, instanceID, 4, 0, 0)
+
+	srv, err := server.NewServer(context.Background(), &server.Options{}, rt, zap.NewNop(), ratelimit.NewNoop(), activity.NewNoopClient())
+	require.NoError(t, err)
+
+	timeRange := func(admin bool, timeDim string) (*runtimev1.MetricsViewTimeRangeResponse, error) {
+		ctx := auth.WithClaims(context.Background(), &runtime.SecurityClaims{
+			UserAttributes: map[string]any{"admin": admin},
+			Permissions:    []runtime.Permission{runtime.ReadMetrics},
+		})
+		return srv.MetricsViewTimeRange(ctx, &runtimev1.MetricsViewTimeRangeRequest{
+			InstanceId:      instanceID,
+			MetricsViewName: "mv",
+			TimeDimension:   timeDim,
+		})
+	}
+
+	// A user who can't access the time dimension doesn't get its time range.
+	_, err = timeRange(false, "birth_date")
+	require.ErrorContains(t, err, "action not allowed")
+
+	// The primary time dimension is always accessible.
+	res, err := timeRange(false, "")
+	require.NoError(t, err)
+	require.Equal(t, parseTime(t, "2025-01-01T00:00:00Z"), res.TimeRangeSummary.Min.AsTime())
+
+	// A user who can access the time dimension gets its time range.
+	res, err = timeRange(true, "birth_date")
+	require.NoError(t, err)
+	require.Equal(t, parseTime(t, "1990-05-17T00:00:00Z"), res.TimeRangeSummary.Min.AsTime())
 }

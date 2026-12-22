@@ -85,17 +85,26 @@ export function filterResources(
 
   return resources.filter((r) => {
     const kind = r.meta?.name?.kind;
-    const resourceTags = r.meta?.tags ?? [];
 
     const matchesType = types.length === 0 || types.includes(kind ?? "");
     const matchesSearch = !lowerSearch || matchSearch(r, lowerSearch);
     const matchesStatus =
       statuses.length === 0 || statuses.includes(getResourceStatus(r));
-    const matchesTags =
-      tags.length === 0 || tags.some((t) => resourceTags.includes(t));
 
-    return matchesType && matchesSearch && matchesStatus && matchesTags;
+    return (
+      matchesType && matchesSearch && matchesStatus && matchesTags(r, tags)
+    );
   });
+}
+
+/**
+ * Whether the resource has any of the tags.
+ * Every resource matches an empty list of tags.
+ */
+export function matchesTags(resource: V1Resource, tags: string[]): boolean {
+  if (tags.length === 0) return true;
+  const resourceTags = resource.meta?.tags ?? [];
+  return tags.some((t) => resourceTags.includes(t));
 }
 
 function matchSearch(resource: V1Resource, lowerSearch: string): boolean {

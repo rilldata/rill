@@ -36,6 +36,8 @@ import {
   DeleteFileResponse,
   DisconnectMCPServerRequest,
   DisconnectMCPServerResponse,
+  ExportMetricsViewsOssieRequest,
+  ExportMetricsViewsOssieResponse,
   ForkConversationRequest,
   ForkConversationResponse,
   GenerateCanvasFileRequest,
@@ -3578,6 +3580,69 @@ export function createRuntimeServiceSendTestNotificationMutation(
     client,
     options,
   );
+  return createMutation(mutationOptions, queryClient);
+}
+
+/**
+ * Raw RPC call: RuntimeService.ExportMetricsViewsOssie
+ */
+export async function runtimeServiceExportMetricsViewsOssie(
+  client: RuntimeClient,
+  request: Omit<PartialMessage<ExportMetricsViewsOssieRequest>, "instanceId">,
+  options?: { signal?: AbortSignal },
+): Promise<PartialMessage<ExportMetricsViewsOssieResponse>> {
+  const r = await client.runtimeService.exportMetricsViewsOssie(
+    ExportMetricsViewsOssieRequest.fromJson(
+      stripUndefined({
+        instanceId: client.instanceId,
+        ...request,
+      }) as unknown as JsonValue,
+    ),
+    { signal: options?.signal },
+  );
+  return r.toJson({
+    emitDefaultValues: true,
+  }) as unknown as PartialMessage<ExportMetricsViewsOssieResponse>;
+}
+
+export function getRuntimeServiceExportMetricsViewsOssieMutationOptions(
+  client: RuntimeClient,
+  options?: Partial<
+    CreateMutationOptions<
+      PartialMessage<ExportMetricsViewsOssieResponse>,
+      unknown,
+      Omit<PartialMessage<ExportMetricsViewsOssieRequest>, "instanceId">
+    >
+  >,
+): CreateMutationOptions<
+  PartialMessage<ExportMetricsViewsOssieResponse>,
+  unknown,
+  Omit<PartialMessage<ExportMetricsViewsOssieRequest>, "instanceId">
+> {
+  return {
+    mutationFn: (request) =>
+      runtimeServiceExportMetricsViewsOssie(client, request),
+    ...options,
+  };
+}
+
+export function createRuntimeServiceExportMetricsViewsOssieMutation(
+  client: RuntimeClient,
+  options?: Partial<
+    CreateMutationOptions<
+      PartialMessage<ExportMetricsViewsOssieResponse>,
+      unknown,
+      Omit<PartialMessage<ExportMetricsViewsOssieRequest>, "instanceId">
+    >
+  >,
+  queryClient?: QueryClient,
+): CreateMutationResult<
+  PartialMessage<ExportMetricsViewsOssieResponse>,
+  unknown,
+  Omit<PartialMessage<ExportMetricsViewsOssieRequest>, "instanceId">
+> {
+  const mutationOptions =
+    getRuntimeServiceExportMetricsViewsOssieMutationOptions(client, options);
   return createMutation(mutationOptions, queryClient);
 }
 

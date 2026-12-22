@@ -87,7 +87,17 @@ func (c *connection) QueryAsFiles(ctx context.Context, props map[string]any) (ou
 		return nil, fmt.Errorf("authentication failed: %w", err)
 	}
 
-	job := makeBulkJob(session, srcProps.SObject, srcProps.SOQL, srcProps.QueryAll, c.logger)
+	// Write results to the instance's temporary directory, where DuckDB can read them in hosted environments.
+	tempDir, err := c.storage.RandomTempDir("salesforce")
+	if err != nil {
+		return nil, err
+	}
+	job := makeBulkJob(session, srcProps.SObject, srcProps.SOQL, srcProps.QueryAll, tempDir, c.logger)
+	defer func() {
+		if outErr != nil {
+			_ = os.RemoveAll(tempDir)
+		}
+	}()
 
 	err = c.startJob(ctx, job)
 	if err != nil {
@@ -106,13 +116,11 @@ var _ drivers.FileIterator = &bulkJob{}
 
 // Close implements drivers.RowIterator.
 func (j *bulkJob) Close() error {
-	for _, p := range j.tempFilePaths {
-		err := os.Remove(p)
-		if err != nil {
-			return fmt.Errorf("failed to delete temp file: %w", err)
-		}
-	}
 	j.tempFilePaths = nil
+	err := os.RemoveAll(j.tempDir)
+	if err != nil {
+		return fmt.Errorf("failed to delete temp files: %w", err)
+	}
 	return nil
 }
 

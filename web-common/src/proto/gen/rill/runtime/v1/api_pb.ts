@@ -3303,6 +3303,14 @@ export class ListResourcesRequest extends Message$1<ListResourcesRequest> {
    */
   pageToken = "";
 
+  /**
+   * Optional locale, such as "es" or "pt-BR", to localize display names and descriptions with the project's translations.
+   * If empty, they are returned with the defaults from their templates.
+   *
+   * @generated from field: string locale = 7;
+   */
+  locale = "";
+
   constructor(data?: PartialMessage<ListResourcesRequest>) {
     super();
     proto3.util.initPartial(data, this);
@@ -3317,6 +3325,7 @@ export class ListResourcesRequest extends Message$1<ListResourcesRequest> {
     { no: 4, name: "skip_security_checks", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
     { no: 5, name: "page_size", kind: "scalar", T: 13 /* ScalarType.UINT32 */ },
     { no: 6, name: "page_token", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 7, name: "locale", kind: "scalar", T: 9 /* ScalarType.STRING */ },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): ListResourcesRequest {
@@ -3406,6 +3415,14 @@ export class WatchResourcesRequest extends Message$1<WatchResourcesRequest> {
    */
   replay = false;
 
+  /**
+   * Optional locale, such as "es" or "pt-BR", to localize display names and descriptions with the project's translations.
+   * If empty, they are returned with the defaults from their templates.
+   *
+   * @generated from field: string locale = 4;
+   */
+  locale = "";
+
   constructor(data?: PartialMessage<WatchResourcesRequest>) {
     super();
     proto3.util.initPartial(data, this);
@@ -3417,6 +3434,7 @@ export class WatchResourcesRequest extends Message$1<WatchResourcesRequest> {
     { no: 1, name: "instance_id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 2, name: "kind", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 3, name: "replay", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+    { no: 4, name: "locale", kind: "scalar", T: 9 /* ScalarType.STRING */ },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): WatchResourcesRequest {
@@ -3504,6 +3522,14 @@ export class GetResourceRequest extends Message$1<GetResourceRequest> {
    */
   skipSecurityChecks = false;
 
+  /**
+   * Optional locale, such as "es" or "pt-BR", to localize display names and descriptions with the project's translations.
+   * If empty, they are returned with the defaults from their templates.
+   *
+   * @generated from field: string locale = 4;
+   */
+  locale = "";
+
   constructor(data?: PartialMessage<GetResourceRequest>) {
     super();
     proto3.util.initPartial(data, this);
@@ -3515,6 +3541,7 @@ export class GetResourceRequest extends Message$1<GetResourceRequest> {
     { no: 1, name: "instance_id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 2, name: "name", kind: "message", T: ResourceName },
     { no: 3, name: "skip_security_checks", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+    { no: 4, name: "locale", kind: "scalar", T: 9 /* ScalarType.STRING */ },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): GetResourceRequest {
@@ -3585,6 +3612,14 @@ export class GetExploreRequest extends Message$1<GetExploreRequest> {
    */
   name = "";
 
+  /**
+   * Optional locale, such as "es" or "pt-BR", to localize display names and descriptions with the project's translations.
+   * If empty, they are returned with the defaults from their templates.
+   *
+   * @generated from field: string locale = 3;
+   */
+  locale = "";
+
   constructor(data?: PartialMessage<GetExploreRequest>) {
     super();
     proto3.util.initPartial(data, this);
@@ -3595,6 +3630,7 @@ export class GetExploreRequest extends Message$1<GetExploreRequest> {
   static readonly fields: FieldList = proto3.util.newFieldList(() => [
     { no: 1, name: "instance_id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 2, name: "name", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "locale", kind: "scalar", T: 9 /* ScalarType.STRING */ },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): GetExploreRequest {
@@ -3656,6 +3692,305 @@ export class GetExploreResponse extends Message$1<GetExploreResponse> {
     return proto3.util.equals(GetExploreResponse, a, b);
   }
 }
+
+/**
+ * Request message for RuntimeService.ExportMetricsViewsOssie
+ *
+ * @generated from message rill.runtime.v1.ExportMetricsViewsOssieRequest
+ */
+export class ExportMetricsViewsOssieRequest extends Message$1<ExportMetricsViewsOssieRequest> {
+  /**
+   * @generated from field: string instance_id = 1;
+   */
+  instanceId = "";
+
+  /**
+   * Names of the metrics views to export, each as one dataset of the document.
+   * When empty, every valid metrics view the caller can access is exported.
+   *
+   * @generated from field: repeated string metrics_views = 2;
+   */
+  metricsViews: string[] = [];
+
+  /**
+   * Ossie version of the document: "0.3.0.dev0" (the default) or "0.1.1".
+   *
+   * @generated from field: string ossie_version = 3;
+   */
+  ossieVersion = "";
+
+  /**
+   * Name of the semantic model.
+   * Defaults to the metrics view's name when metrics_views names one metrics view, and to the project's name otherwise.
+   *
+   * @generated from field: string model_name = 4;
+   */
+  modelName = "";
+
+  /**
+   * Encoding of the document. Defaults to YAML.
+   *
+   * @generated from field: rill.runtime.v1.ExportMetricsViewsOssieRequest.Format format = 5;
+   */
+  format = ExportMetricsViewsOssieRequest_Format.UNSPECIFIED;
+
+  /**
+   * If true, warnings are reported as errors, including settings that only a Rill extension can carry.
+   *
+   * @generated from field: bool strict = 6;
+   */
+  strict = false;
+
+  constructor(data?: PartialMessage<ExportMetricsViewsOssieRequest>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.ExportMetricsViewsOssieRequest";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "instance_id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "metrics_views", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
+    { no: 3, name: "ossie_version", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 4, name: "model_name", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 5, name: "format", kind: "enum", T: proto3.getEnumType(ExportMetricsViewsOssieRequest_Format) },
+    { no: 6, name: "strict", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): ExportMetricsViewsOssieRequest {
+    return new ExportMetricsViewsOssieRequest().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): ExportMetricsViewsOssieRequest {
+    return new ExportMetricsViewsOssieRequest().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): ExportMetricsViewsOssieRequest {
+    return new ExportMetricsViewsOssieRequest().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: ExportMetricsViewsOssieRequest | PlainMessage<ExportMetricsViewsOssieRequest> | undefined, b: ExportMetricsViewsOssieRequest | PlainMessage<ExportMetricsViewsOssieRequest> | undefined): boolean {
+    return proto3.util.equals(ExportMetricsViewsOssieRequest, a, b);
+  }
+}
+
+/**
+ * Encoding of the document.
+ *
+ * @generated from enum rill.runtime.v1.ExportMetricsViewsOssieRequest.Format
+ */
+export enum ExportMetricsViewsOssieRequest_Format {
+  /**
+   * @generated from enum value: FORMAT_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: FORMAT_YAML = 1;
+   */
+  YAML = 1,
+
+  /**
+   * @generated from enum value: FORMAT_JSON = 2;
+   */
+  JSON = 2,
+}
+// Retrieve enum metadata with: proto3.getEnumType(ExportMetricsViewsOssieRequest_Format)
+proto3.util.setEnumType(ExportMetricsViewsOssieRequest_Format, "rill.runtime.v1.ExportMetricsViewsOssieRequest.Format", [
+  { no: 0, name: "FORMAT_UNSPECIFIED" },
+  { no: 1, name: "FORMAT_YAML" },
+  { no: 2, name: "FORMAT_JSON" },
+]);
+
+/**
+ * Response message for RuntimeService.ExportMetricsViewsOssie
+ *
+ * @generated from message rill.runtime.v1.ExportMetricsViewsOssieResponse
+ */
+export class ExportMetricsViewsOssieResponse extends Message$1<ExportMetricsViewsOssieResponse> {
+  /**
+   * The Ossie document, encoded as requested.
+   *
+   * @generated from field: string document = 1;
+   */
+  document = "";
+
+  /**
+   * What happened to each element of the exported metrics views, sorted by path.
+   * The export is incomplete or not portable when an issue has severity SEVERITY_ERROR.
+   *
+   * @generated from field: repeated rill.runtime.v1.ExportMetricsViewsOssieResponse.Issue issues = 2;
+   */
+  issues: ExportMetricsViewsOssieResponse_Issue[] = [];
+
+  constructor(data?: PartialMessage<ExportMetricsViewsOssieResponse>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.ExportMetricsViewsOssieResponse";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "document", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "issues", kind: "message", T: ExportMetricsViewsOssieResponse_Issue, repeated: true },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): ExportMetricsViewsOssieResponse {
+    return new ExportMetricsViewsOssieResponse().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): ExportMetricsViewsOssieResponse {
+    return new ExportMetricsViewsOssieResponse().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): ExportMetricsViewsOssieResponse {
+    return new ExportMetricsViewsOssieResponse().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: ExportMetricsViewsOssieResponse | PlainMessage<ExportMetricsViewsOssieResponse> | undefined, b: ExportMetricsViewsOssieResponse | PlainMessage<ExportMetricsViewsOssieResponse> | undefined): boolean {
+    return proto3.util.equals(ExportMetricsViewsOssieResponse, a, b);
+  }
+}
+
+/**
+ * One finding about one element of the document.
+ *
+ * @generated from message rill.runtime.v1.ExportMetricsViewsOssieResponse.Issue
+ */
+export class ExportMetricsViewsOssieResponse_Issue extends Message$1<ExportMetricsViewsOssieResponse_Issue> {
+  /**
+   * Stable code of the finding, such as "NOT_PORTABLE".
+   * Codes are an open set: new ones may be added.
+   *
+   * @generated from field: string code = 1;
+   */
+  code = "";
+
+  /**
+   * @generated from field: rill.runtime.v1.ExportMetricsViewsOssieResponse.Issue.Severity severity = 2;
+   */
+  severity = ExportMetricsViewsOssieResponse_Issue_Severity.UNSPECIFIED;
+
+  /**
+   * Location of the element in the document, such as "datasets[orders].metrics[revenue]".
+   *
+   * @generated from field: string path = 3;
+   */
+  path = "";
+
+  /**
+   * @generated from field: rill.runtime.v1.ExportMetricsViewsOssieResponse.Issue.Action action = 4;
+   */
+  action = ExportMetricsViewsOssieResponse_Issue_Action.UNSPECIFIED;
+
+  /**
+   * @generated from field: string message = 5;
+   */
+  message = "";
+
+  constructor(data?: PartialMessage<ExportMetricsViewsOssieResponse_Issue>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "rill.runtime.v1.ExportMetricsViewsOssieResponse.Issue";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "code", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "severity", kind: "enum", T: proto3.getEnumType(ExportMetricsViewsOssieResponse_Issue_Severity) },
+    { no: 3, name: "path", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 4, name: "action", kind: "enum", T: proto3.getEnumType(ExportMetricsViewsOssieResponse_Issue_Action) },
+    { no: 5, name: "message", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): ExportMetricsViewsOssieResponse_Issue {
+    return new ExportMetricsViewsOssieResponse_Issue().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): ExportMetricsViewsOssieResponse_Issue {
+    return new ExportMetricsViewsOssieResponse_Issue().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): ExportMetricsViewsOssieResponse_Issue {
+    return new ExportMetricsViewsOssieResponse_Issue().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: ExportMetricsViewsOssieResponse_Issue | PlainMessage<ExportMetricsViewsOssieResponse_Issue> | undefined, b: ExportMetricsViewsOssieResponse_Issue | PlainMessage<ExportMetricsViewsOssieResponse_Issue> | undefined): boolean {
+    return proto3.util.equals(ExportMetricsViewsOssieResponse_Issue, a, b);
+  }
+}
+
+/**
+ * @generated from enum rill.runtime.v1.ExportMetricsViewsOssieResponse.Issue.Severity
+ */
+export enum ExportMetricsViewsOssieResponse_Issue_Severity {
+  /**
+   * @generated from enum value: SEVERITY_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: SEVERITY_INFO = 1;
+   */
+  INFO = 1,
+
+  /**
+   * @generated from enum value: SEVERITY_WARNING = 2;
+   */
+  WARNING = 2,
+
+  /**
+   * @generated from enum value: SEVERITY_ERROR = 3;
+   */
+  ERROR = 3,
+}
+// Retrieve enum metadata with: proto3.getEnumType(ExportMetricsViewsOssieResponse_Issue_Severity)
+proto3.util.setEnumType(ExportMetricsViewsOssieResponse_Issue_Severity, "rill.runtime.v1.ExportMetricsViewsOssieResponse.Issue.Severity", [
+  { no: 0, name: "SEVERITY_UNSPECIFIED" },
+  { no: 1, name: "SEVERITY_INFO" },
+  { no: 2, name: "SEVERITY_WARNING" },
+  { no: 3, name: "SEVERITY_ERROR" },
+]);
+
+/**
+ * What happened to the element.
+ *
+ * @generated from enum rill.runtime.v1.ExportMetricsViewsOssieResponse.Issue.Action
+ */
+export enum ExportMetricsViewsOssieResponse_Issue_Action {
+  /**
+   * @generated from enum value: ACTION_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: ACTION_KEPT = 1;
+   */
+  KEPT = 1,
+
+  /**
+   * @generated from enum value: ACTION_APPROXIMATED = 2;
+   */
+  APPROXIMATED = 2,
+
+  /**
+   * @generated from enum value: ACTION_LOST = 3;
+   */
+  LOST = 3,
+
+  /**
+   * @generated from enum value: ACTION_REFUSED = 4;
+   */
+  REFUSED = 4,
+}
+// Retrieve enum metadata with: proto3.getEnumType(ExportMetricsViewsOssieResponse_Issue_Action)
+proto3.util.setEnumType(ExportMetricsViewsOssieResponse_Issue_Action, "rill.runtime.v1.ExportMetricsViewsOssieResponse.Issue.Action", [
+  { no: 0, name: "ACTION_UNSPECIFIED" },
+  { no: 1, name: "ACTION_KEPT" },
+  { no: 2, name: "ACTION_APPROXIMATED" },
+  { no: 3, name: "ACTION_LOST" },
+  { no: 4, name: "ACTION_REFUSED" },
+]);
 
 /**
  * @generated from message rill.runtime.v1.GetModelPartitionsRequest
@@ -5274,6 +5609,14 @@ export class AnalystAgentContext extends Message$1<AnalystAgentContext> {
    */
   timeEnd?: Timestamp;
 
+  /**
+   * If true, the agent answers without creating charts.
+   * Clients that can't render charts (e.g. a chat app) set it so answers stand on their own with text and tables.
+   *
+   * @generated from field: bool disable_charts = 13;
+   */
+  disableCharts = false;
+
   constructor(data?: PartialMessage<AnalystAgentContext>) {
     super();
     proto3.util.initPartial(data, this);
@@ -5291,6 +5634,7 @@ export class AnalystAgentContext extends Message$1<AnalystAgentContext> {
     { no: 12, name: "where_per_metrics_view", kind: "map", K: 9 /* ScalarType.STRING */, V: {kind: "message", T: Expression} },
     { no: 8, name: "time_start", kind: "message", T: Timestamp },
     { no: 9, name: "time_end", kind: "message", T: Timestamp },
+    { no: 13, name: "disable_charts", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): AnalystAgentContext {
@@ -6458,6 +6802,15 @@ export class CompleteRequest extends Message$1<CompleteRequest> {
   conversationId = "";
 
   /**
+   * Optional user agent of the client, recorded on the conversation when it is created (e.g. "rill/slack").
+   * It must start with "rill/" followed by lowercase letters, digits, ".", "_", "-" or "/".
+   * If empty, the conversation is recorded as a conversation in Rill's own UI ("rill/<runtime version>").
+   *
+   * @generated from field: string user_agent = 18;
+   */
+  userAgent = "";
+
+  /**
    * The prompt to complete.
    *
    * @generated from field: string prompt = 3;
@@ -6529,6 +6882,14 @@ export class CompleteRequest extends Message$1<CompleteRequest> {
    */
   effort = "";
 
+  /**
+   * Optional locale, such as "es" or "pt-BR", of the user.
+   * The analyst agent uses it to localize display names and descriptions with the project's translations.
+   *
+   * @generated from field: string locale = 19;
+   */
+  locale = "";
+
   constructor(data?: PartialMessage<CompleteRequest>) {
     super();
     proto3.util.initPartial(data, this);
@@ -6539,6 +6900,7 @@ export class CompleteRequest extends Message$1<CompleteRequest> {
   static readonly fields: FieldList = proto3.util.newFieldList(() => [
     { no: 1, name: "instance_id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 2, name: "conversation_id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 18, name: "user_agent", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 3, name: "prompt", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 10, name: "agent", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 11, name: "analyst_agent_context", kind: "message", T: AnalystAgentContext },
@@ -6548,6 +6910,7 @@ export class CompleteRequest extends Message$1<CompleteRequest> {
     { no: 15, name: "ui_actions", kind: "message", T: UIAction, repeated: true },
     { no: 16, name: "model", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 17, name: "effort", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 19, name: "locale", kind: "scalar", T: 9 /* ScalarType.STRING */ },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): CompleteRequest {
@@ -6633,6 +6996,15 @@ export class CompleteStreamingRequest extends Message$1<CompleteStreamingRequest
   conversationId = "";
 
   /**
+   * Optional user agent of the client, recorded on the conversation when it is created (e.g. "rill/slack").
+   * It must start with "rill/" followed by lowercase letters, digits, ".", "_", "-" or "/".
+   * If empty, the conversation is recorded as a conversation in Rill's own UI ("rill/<runtime version>").
+   *
+   * @generated from field: string user_agent = 18;
+   */
+  userAgent = "";
+
+  /**
    * The prompt to complete.
    *
    * @generated from field: string prompt = 3;
@@ -6704,6 +7076,14 @@ export class CompleteStreamingRequest extends Message$1<CompleteStreamingRequest
    */
   effort = "";
 
+  /**
+   * Optional locale, such as "es" or "pt-BR", of the user.
+   * The analyst agent uses it to localize display names and descriptions with the project's translations.
+   *
+   * @generated from field: string locale = 19;
+   */
+  locale = "";
+
   constructor(data?: PartialMessage<CompleteStreamingRequest>) {
     super();
     proto3.util.initPartial(data, this);
@@ -6714,6 +7094,7 @@ export class CompleteStreamingRequest extends Message$1<CompleteStreamingRequest
   static readonly fields: FieldList = proto3.util.newFieldList(() => [
     { no: 1, name: "instance_id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 2, name: "conversation_id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 18, name: "user_agent", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 3, name: "prompt", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 10, name: "agent", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 11, name: "analyst_agent_context", kind: "message", T: AnalystAgentContext },
@@ -6723,6 +7104,7 @@ export class CompleteStreamingRequest extends Message$1<CompleteStreamingRequest
     { no: 15, name: "ui_actions", kind: "message", T: UIAction, repeated: true },
     { no: 16, name: "model", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 17, name: "effort", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 19, name: "locale", kind: "scalar", T: 9 /* ScalarType.STRING */ },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): CompleteStreamingRequest {

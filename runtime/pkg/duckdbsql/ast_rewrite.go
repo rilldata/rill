@@ -25,29 +25,6 @@ func (fn *fromNode) rewriteToReadTableFunction(name string, paths []string, prop
 }
 
 func (sn *selectNode) rewriteLimit(limit int) error {
-	// If this is a CTE_NODE, traverse down to find the final SELECT/SET_OPERATION node
-	if toString(sn.ast, astKeyType) == "CTE_NODE" {
-		finalNode := sn.ast
-		for {
-			child := toNode(finalNode, astKeyChild)
-			if child == nil {
-				break
-			}
-			// If the child is still a CTE_NODE, continue traversing
-			if toString(child, astKeyType) == "CTE_NODE" {
-				finalNode = child
-				continue
-			}
-			// Found the final SELECT or SET_OPERATION node
-			finalNode = child
-			break
-		}
-
-		// Apply limit to the final node
-		sn := &selectNode{ast: finalNode}
-		return sn.rewriteLimit(limit)
-	}
-
 	modifiersNode := toNodeArray(sn.ast, astKeyModifiers)
 	updated := false
 	for _, v := range modifiersNode {
@@ -57,10 +34,7 @@ func (sn *selectNode) rewriteLimit(limit int) error {
 
 		modifierType := toString(toNode(v, astKeyLimit), astKeyClass)
 		switch modifierType {
-		case "CONSTANT":
-			toNode(toNode(v, astKeyLimit), astKeyValue)[astKeyValue] = limit
-			updated = true
-		case "PARAMETER":
+		case "CONSTANT", "PARAMETER":
 			delete(v, astKeyLimit)
 
 			limitObject, err := createConstantLimit(limit)
@@ -99,13 +73,13 @@ func createBaseTable(name string, ast astNode) (astNode, error) {
 	var n astNode
 	err := json.Unmarshal([]byte(fmt.Sprintf(`{
 	 "type": "BASE_TABLE",
-	 "alias": "%s",
+	 "alias": %s,
 	 "sample": null,
 	 "schema_name": "",
-	 "table_name": "%s",
+	 "table_name": %s,
 	 "column_name_alias": [],
 	 "catalog_name": ""
-	}`, toString(ast, astKeyAlias), name)), &n)
+	}`, jsonString(toString(ast, astKeyAlias)), jsonString(name))), &n)
 	if err != nil {
 		return nil, err
 	}
@@ -119,11 +93,11 @@ func createTableFunction(name string, paths []string, props map[string]any, ast 
 	var n astNode
 	err := json.Unmarshal([]byte(fmt.Sprintf(`{
   "type": "TABLE_FUNCTION",
-  "alias": "%s",
+  "alias": %s,
   "sample": null,
   "function": {},
   "column_name_alias": []
-}`, toString(ast, astKeyAlias))), &n)
+}`, jsonString(toString(ast, astKeyAlias)))), &n)
 	if err != nil {
 		return nil, err
 	}
@@ -256,10 +230,10 @@ func createKeyedFunctionArg(key string, val any) (astNode, error) {
     "class": "COLUMN_REF",
     "type": "COLUMN_REF",
     "alias": "",
-    "column_names": ["%s"]
+    "column_names": [%s]
   },
   "right": {}
-}`, key)), &n)
+}`, jsonString(key))), &n)
 	if err != nil {
 		return nil, err
 	}
@@ -304,7 +278,7 @@ func createGenericValue(key string, val any) (astNode, error) {
 		}
 	case string:
 		t = "VARCHAR"
-		val = fmt.Sprintf(`%q`, vt)
+		val = jsonString(vt)
 	// TODO: others
 	default:
 		return nil, nil
@@ -314,7 +288,7 @@ func createGenericValue(key string, val any) (astNode, error) {
 	err := json.Unmarshal([]byte(fmt.Sprintf(`{
   "class": "CONSTANT",
   "type": "VALUE_CONSTANT",
-  "alias": "%s",
+  "alias": %s,
   "value": {
     "type": {
       "id": "%s",
@@ -323,7 +297,7 @@ func createGenericValue(key string, val any) (astNode, error) {
     "is_null": false,
     "value": %v
   }
-}`, key, t, val)), &n)
+}`, jsonString(key), t, val)), &n)
 	return n, err
 }
 
@@ -369,7 +343,7 @@ func createStandaloneValue(val any) (astNode, error) {
 		return nil, err
 	case string:
 		t = "VARCHAR"
-		val = fmt.Sprintf(`%q`, vt)
+		val = jsonString(vt)
 	// TODO: others
 	default:
 		return nil, nil
@@ -436,9 +410,9 @@ func createFunctionCall(key, name, schema string) (astNode, error) {
 	err := json.Unmarshal([]byte(fmt.Sprintf(`{
   "class": "FUNCTION",
   "type": "FUNCTION",
-  "alias": "%s",
-  "function_name": "%s",
-  "schema": "%s",
+  "alias": %s,
+  "function_name": %s,
+  "schema": %s,
   "children": [],
   "filter": null,
   "order_bys": {
@@ -449,7 +423,7 @@ func createFunctionCall(key, name, schema string) (astNode, error) {
   "is_operator": false,
   "export_state": false,
   "catalog": ""
-}`, key, name, schema)), &n)
+}`, jsonString(key), jsonString(name), jsonString(schema))), &n)
 	return n, err
 }
 
@@ -485,4 +459,10 @@ func createSqliteScanTableFunction(params []string) (astNode, error) {
 	}
 	fn[astKeyChildren] = list
 	return n, nil
+}
+
+// jsonString encodes s as a JSON string literal for the JSON templates above.
+func jsonString(s string) string {
+	b, _ := json.Marshal(s) // nolint:errchkjson // Marshaling a string cannot fail
+	return string(b)
 }

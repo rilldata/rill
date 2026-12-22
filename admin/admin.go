@@ -35,6 +35,22 @@ type Options struct {
 	ScaleDownConstraint        int
 	AllowMockBilling           bool
 	StoppedDeploymentRetention time.Duration
+	SlackApp                   SlackAppOptions
+}
+
+// SlackAppOptions configures the Rill app for Slack (see admin/slackbot).
+// The app is available if the client ID, client secret and signing secret are all set.
+type SlackAppOptions struct {
+	ClientID      string
+	ClientSecret  string
+	SigningSecret string
+	// APIURL overrides the URL of Slack's Web API (https://slack.com/api/), for tests.
+	APIURL string
+}
+
+// Available reports whether the Rill app for Slack is configured.
+func (o SlackAppOptions) Available() bool {
+	return o.ClientID != "" && o.ClientSecret != "" && o.SigningSecret != ""
 }
 
 type Service struct {
@@ -57,6 +73,7 @@ type Service struct {
 	ScaleDownConstraint        int
 	AllowMockBilling           bool
 	StoppedDeploymentRetention time.Duration
+	SlackApp                   SlackAppOptions
 	Biller                     billing.Biller
 	PaymentProvider            payment.Provider
 }
@@ -142,6 +159,7 @@ func New(ctx context.Context, opts *Options, logger *zap.Logger, issuer *auth.Is
 		ScaleDownConstraint:        opts.ScaleDownConstraint,
 		AllowMockBilling:           opts.AllowMockBilling,
 		StoppedDeploymentRetention: opts.StoppedDeploymentRetention,
+		SlackApp:                   opts.SlackApp,
 		Biller:                     biller,
 		PaymentProvider:            p,
 	}, nil

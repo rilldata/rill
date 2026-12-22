@@ -1,4 +1,5 @@
 import {
+  escapeVegaString,
   sanitizeFieldName,
   sanitizeValueForVega,
 } from "@rilldata/web-common/components/vega/util";
@@ -133,7 +134,10 @@ export function generateVLMultiMetricChartSpec(
   const legend = {
     labelExpr:
       Object.entries(measureDisplayNames)
-        .map(([key, value]) => `datum.value === '${key}' ? '${value}' : `)
+        .map(
+          ([key, value]) =>
+            `datum.value === '${escapeVegaString(key)}' ? '${escapeVegaString(value)}' : `,
+        )
         .join("") + "datum.value",
   };
 

@@ -300,6 +300,7 @@ const EmbedParams = [
   "kind",
   "navigation",
   "hide_navigation_bar",
+  "dashboard_tags",
   "theme",
   "theme_mode",
   "user_email",

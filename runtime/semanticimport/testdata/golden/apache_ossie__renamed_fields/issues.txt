@@ -1,0 +1,14 @@
+info lost METADATA_NOT_APPLIED (document): the model's description is not applied: there is no model-level object in Rill
+warning lost NO_MEASURES datasets[customers]: the dataset has no metrics that could be imported, and a metrics view needs at least one measure, so it is not imported (fields: 3)
+info kept MAPPED datasets[orders]: metrics view "orders" over sales.public.orders
+info lost METADATA_NOT_APPLIED datasets[orders]: primary and unique keys are not applied: metrics views do not declare keys
+info kept FIELD_INLINED datasets[orders].fields[customer_id]: the field has no dimension metadata and metrics use it, so it is inlined into their expressions instead of becoming a dimension
+info kept MAPPED datasets[orders].fields[order_date]: dimension "order_date" with column "o_orderdate" (expression from ANSI_SQL)
+info kept FIELD_INLINED datasets[orders].fields[order_id]: the field has no dimension metadata and metrics use it, so it is inlined into their expressions instead of becoming a dimension
+info kept FIELD_INLINED datasets[orders].fields[total_amount]: the field has no dimension metadata and metrics use it, so it is inlined into their expressions instead of becoming a dimension
+info kept FIELD_INLINED datasets[orders].fields[total_usd]: the field has no dimension metadata and metrics use it, so it is inlined into their expressions instead of becoming a dimension
+info kept MAPPED metrics[customer_count]: measure "customer_count" in metrics view "orders" (expression from ANSI_SQL)
+info kept MAPPED metrics[gross_revenue]: measure "gross_revenue" in metrics view "orders" (expression from ANSI_SQL)
+info kept MAPPED metrics[order_count]: measure "order_count" in metrics view "orders" (expression from ANSI_SQL)
+info kept MAPPED metrics[total_revenue]: measure "total_revenue" in metrics view "orders" (expression from ANSI_SQL)
+warning lost RELATIONSHIP_NOT_APPLIED relationships[orders_to_customers]: the join from orders to customers is not applied: a metrics view reads one table, so fields of customers cannot be used with metrics of orders

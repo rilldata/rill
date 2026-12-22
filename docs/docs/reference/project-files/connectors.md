@@ -604,6 +604,12 @@ system to choose the appropriate connector based on the URL path.
 Example: `https://example.com/`, ` https://example.com/path/` ,`https://example.com/path/prefix`
 
 
+### `max_file_size_bytes`
+
+_[integer]_ - Maximum size in bytes of a file this connector downloads for a ClickHouse model, after decompression.
+Defaults to 536870912 (512 MiB). The ClickHouse model reads the whole file into memory, so raise it only as far as the runtime's memory allows.
+
+
 ```yaml
 # Example: HTTPS connector configuration
 type: connector # Must be `connector` (required)
@@ -1539,7 +1545,7 @@ display_name: "Linear" # Name shown in the chat and to AI agents
 ai_instructions: "Use Linear to look up issues. Search before creating anything."
 auth: oauth # Each user authorizes the server from the chat
 security:
-    access: "'{{ .user.domain }}' == 'example.com'" # Only users of this domain may use the server
+    access: "{{ as_sql_string .user.domain }} == 'example.com'" # Only users of this domain may use the server
     agents: [analyst] # Only the analyst agent may use it
     exclude:
         - if: "NOT {{ .user.admin }}"

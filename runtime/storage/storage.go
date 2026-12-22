@@ -201,9 +201,10 @@ func (c *Client) segments(elem ...string) ([]string, error) {
 func (c *Client) newGCPClient(ctx context.Context) (*gcp.HTTPClient, error) {
 	// The credentials capture the ctx and reuse it to refresh tokens for as long as the bucket is used,
 	// and some credential types bind it to the refresh request, so a cancelled ctx would permanently break a long-lived bucket.
-	// Detaching cancellation costs nothing here: the call does no I/O on this path.
-	// It only parses the JSON into a lazily-refreshing token source, and never reaches the metadata server since allowHostAccess is false.
-	creds, err := gcputil.Credentials(context.WithoutCancel(ctx), c.bucketConfig.GoogleApplicationCredentialsJSON, false)
+	// Detaching cancellation costs nothing here: the call does no I/O.
+	// It only parses the JSON into a lazily-refreshing token source.
+	// The bucket's credentials come from the operator, not from project files, so every credential type is accepted.
+	creds, err := gcputil.OperatorCredentials(context.WithoutCancel(ctx), c.bucketConfig.GoogleApplicationCredentialsJSON)
 	if err != nil {
 		return nil, err
 	}

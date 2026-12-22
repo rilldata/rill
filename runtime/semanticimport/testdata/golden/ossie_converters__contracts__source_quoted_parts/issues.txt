@@ -1,0 +1,4 @@
+info kept MAPPED datasets[orders]: metrics view "orders" over `analytics.prod`.`sales.area`.`Orders`
+info kept FIELD_INLINED datasets[orders].fields[amount]: the field has no dimension metadata and metrics use it, so it is inlined into their expressions instead of becoming a dimension
+info kept MAPPED datasets[orders].fields[order_id]: dimension "order_id" with column "order_id" (expression from ANSI_SQL)
+info kept MAPPED metrics[total_amount]: measure "total_amount" in metrics view "orders" (expression from ANSI_SQL)

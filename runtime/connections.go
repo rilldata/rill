@@ -16,6 +16,12 @@ import (
 
 var ErrAINotConfigured = fmt.Errorf("an AI service is not configured for this instance")
 
+// duckdbUnrestrictedAccessAnnotation is the instance annotation that exempts an instance's DuckDB connectors
+// from the restriction on DuckDB's access that applies without host access (see runtime/drivers/duckdb/README.md).
+// It is an escape hatch for trusted projects that the restriction breaks: with it, their DuckDB behaves as it did before the restriction existed.
+// On Rill Cloud, annotations come from the admin service, where only superusers can set them (with `rill sudo annotations set`).
+const duckdbUnrestrictedAccessAnnotation = "duckdb_unrestricted_access"
+
 func (r *Runtime) AcquireSystemHandle(ctx context.Context, connector string) (drivers.Handle, func(), error) {
 	for _, c := range r.opts.SystemConnectors {
 		if c.Name != connector {
@@ -43,6 +49,10 @@ func (r *Runtime) AcquireSystemHandle(ctx context.Context, connector string) (dr
 
 // AcquireHandle returns instance specific handle
 func (r *Runtime) AcquireHandle(ctx context.Context, instanceID, connector string) (drivers.Handle, func(), error) {
+	err := r.registryCache.waitUntilLoaded(ctx, instanceID)
+	if err != nil {
+		return nil, nil, err
+	}
 	cfg, err := r.ConnectorConfig(ctx, instanceID, connector)
 	if err != nil {
 		return nil, nil, err
@@ -100,6 +110,34 @@ func (r *Runtime) Admin(ctx context.Context, instanceID string) (drivers.AdminSe
 	}
 
 	return admin, release, nil
+}
+
+// adminFromInstance is like Admin, but opens the admin connector from the instance's own settings, bypassing the connection cache.
+// Admin resolves a project connector with the same name, whose templated properties may need variables the instance doesn't have yet.
+func (r *Runtime) adminFromInstance(ctx context.Context, inst *drivers.Instance) (drivers.AdminService, func(), error) {
+	driver := inst.AdminConnector
+	var config map[string]any
+	for _, c := range inst.Connectors {
+		if c.Name == inst.AdminConnector {
+			driver = c.Type
+			config = make(map[string]any, len(c.Config.GetFields()))
+			for k, v := range c.Config.AsMap() {
+				config[strings.ToLower(k)] = v
+			}
+			break
+		}
+	}
+
+	handle, err := drivers.Open(ctx, driver, inst.AdminConnector, inst.ID, config, r.storage.WithPrefix(inst.ID, inst.AdminConnector), r.activity, r.Logger)
+	if err != nil {
+		return nil, nil, err
+	}
+	admin, ok := handle.AsAdmin(inst.ID)
+	if !ok {
+		handle.Close()
+		return nil, nil, fmt.Errorf("connector %q is not a valid admin service", inst.AdminConnector)
+	}
+	return admin, func() { handle.Close() }, nil
 }
 
 func (r *Runtime) AI(ctx context.Context, instanceID string) (drivers.AIService, func(), error) {
@@ -344,6 +382,10 @@ func (r *Runtime) ConnectorConfig(ctx context.Context, instanceID, name string) 
 		if !r.opts.AllowHostAccess && (instanceDriver != "sqlite" || res.Preset["dsn"] == nil) {
 			return nil, fmt.Errorf("connector %q: the sqlite driver requires host access, which is disabled", name)
 		}
+	case "duckdb", "motherduck":
+		// Without host access, DuckDB's access is restricted to the instance's own files, unless the instance is annotated as exempt (see duckdbUnrestrictedAccessAnnotation).
+		// The preset is always set, since presets take precedence over project properties: a project must not be able to exempt itself.
+		res.setPreset("unrestricted_access", strconv.FormatBool(inst.Annotations[duckdbUnrestrictedAccessAnnotation] == "true"), true)
 	}
 
 	// Apply built-in system-wide config

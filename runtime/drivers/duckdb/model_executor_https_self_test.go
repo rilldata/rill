@@ -54,7 +54,7 @@ func TestHTTPToDuckDBTransfer(t *testing.T) {
 	}))
 	defer server.Close() // Ensure server shuts down after test
 
-	to, err := drivers.Open(t.Context(), "duckdb", "", "default", map[string]any{}, storage.MustNew(t.TempDir(), nil), activity.NewNoopClient(), zap.NewNop())
+	to, err := drivers.Open(t.Context(), "duckdb", "duckdb", "default", map[string]any{}, storage.MustNew(t.TempDir(), nil).WithPrefix("default", "duckdb"), activity.NewNoopClient(), zap.NewNop())
 	require.NoError(t, err)
 
 	inputHandle, err := drivers.Open(t.Context(), "https", "", "default", map[string]any{}, storage.MustNew(t.TempDir(), nil), activity.NewNoopClient(), zap.NewNop())

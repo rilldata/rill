@@ -500,7 +500,8 @@ func (r *CanvasReconciler) validateItemParamBindings(ctx context.Context, spec *
 	return nil
 }
 
-// validateDefaultFilters validates that all metrics views referenced in the default filter expression exist.
+// validateDefaultFilters validates that all metrics views referenced in the default filter expression exist,
+// and that each filter gives the single-select dimensions one value (see validateSingleSelectDefaultFilter).
 // Expressions themselves are validated in parse_canvas.
 func (r *CanvasReconciler) validateDefaultFilters(spec *runtimev1.CanvasSpec, metricsViews map[string]*runtimev1.Resource) error {
 	if spec.DefaultPreset == nil {
@@ -525,6 +526,11 @@ func (r *CanvasReconciler) validateDefaultFilters(spec *runtimev1.CanvasSpec, me
 		}
 		if !found {
 			return fmt.Errorf("metrics view %q referenced in default filter does not exist", mv)
+		}
+
+		err := validateSingleSelectDefaultFilter(spec.DefaultPreset.FilterExpr[mv].GetExpression(), spec.SingleSelectFilters)
+		if err != nil {
+			return fmt.Errorf("invalid default filter for metrics view %q: %w", mv, err)
 		}
 	}
 	return nil

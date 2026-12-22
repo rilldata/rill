@@ -78,12 +78,6 @@
           structuredClone(LOADING_CELL),
         );
       }
-      // Replace null values inside the header with null placeholders
-      // Assumes that the second item in the array is always the measure
-      // value
-      else if (r?.[1]?.value === null) {
-        row_headers[i][1].value = NULL_CELL;
-      }
     });
 
     let data = getBodyData({ x0, x1, y0, y1 });
@@ -122,11 +116,8 @@
       th.style.maxWidth = `${maybeWidth}px`;
     }
 
-    if (
-      typeof meta.value === "string" &&
-      meta.value?.includes("loading-cell")
-    ) {
-      th.innerHTML = meta.value;
+    if (meta.value === LOADING_CELL) {
+      th.innerHTML = LOADING_CELL;
     }
 
     const maybeVal = renderRowHeader({
@@ -158,16 +149,18 @@
       td.style.maxWidth = `${maybeWidth}px`;
     }
 
+    // Values are data, so they are written as text;
+    // only the placeholders and the `renderCell` callback's result are markup.
     if (value === null) {
       td.innerHTML = NULL_CELL;
     } else if (value === undefined) {
       td.innerHTML = LOADING_CELL;
     } else if (typeof value === "string") {
       td.setAttribute("title", value);
-      td.innerHTML = value;
+      td.textContent = value;
     } else if (typeof value === "number") {
       td.setAttribute("title", value);
-      td.innerHTML = formatter(value) ?? "";
+      td.textContent = formatter(value) ?? "";
     }
 
     const maybeVal = renderCell({ x, y, value, element: td });
@@ -190,11 +183,8 @@
       }
     }
 
-    if (
-      typeof meta.value === "string" &&
-      meta.value?.includes("loading-cell")
-    ) {
-      th.innerHTML = meta.value;
+    if (meta.value === LOADING_CELL) {
+      th.innerHTML = LOADING_CELL;
     }
 
     const maybeVal = renderColumnHeader({

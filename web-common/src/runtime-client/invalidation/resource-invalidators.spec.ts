@@ -2,6 +2,7 @@ import { ResourceKind } from "@rilldata/web-common/features/entity-management/re
 import {
   getConnectorServiceOLAPListTablesQueryKey,
   getRuntimeServiceAnalyzeConnectorsQueryKey,
+  getRuntimeServiceGetExploreQueryKey,
   getRuntimeServiceGetResourceQueryKey,
   getRuntimeServiceListResourcesQueryKey,
   V1ReconcileStatus,
@@ -367,6 +368,40 @@ describe("Source/Model deletes", () => {
         }),
       ),
     ).toBe(true);
+  });
+});
+
+describe("Translation writes and deletes", () => {
+  const localizedQueryKeys = [
+    getRuntimeServiceGetResourceQueryKey(INSTANCE_ID),
+    getRuntimeServiceListResourcesQueryKey(INSTANCE_ID),
+    getRuntimeServiceGetExploreQueryKey(INSTANCE_ID),
+  ];
+
+  it("invalidates every localized resource query on a write", async () => {
+    const qc = fakeQueryClient();
+    await handleResourceEvent(
+      writeEvent(ResourceKind.Translation, "es", { meta: baseMeta() }),
+      qc,
+      fakeRuntimeClient,
+      makeState(),
+    );
+    for (const key of localizedQueryKeys) {
+      expect(containsQueryKey(qc.invalidateQueries, key)).toBe(true);
+    }
+  });
+
+  it("invalidates every localized resource query on a delete", async () => {
+    const qc = fakeQueryClient();
+    await handleResourceEvent(
+      deleteEvent(ResourceKind.Translation, "es"),
+      qc,
+      fakeRuntimeClient,
+      makeState(),
+    );
+    for (const key of localizedQueryKeys) {
+      expect(containsQueryKey(qc.invalidateQueries, key)).toBe(true);
+    }
   });
 });
 

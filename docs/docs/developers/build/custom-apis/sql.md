@@ -142,12 +142,12 @@ type: api
 sql: |
   SELECT publisher, COUNT(*) as total
   FROM ad_bids
-  WHERE domain = '{{ .args.domain }}'
+  WHERE domain = {{ as_sql_string .args.domain }}
   {{ if .user.admin }}
     AND internal_flag IS NOT NULL
   {{ end }}
   GROUP BY publisher
-  LIMIT {{ default 100 .args.limit }}
+  LIMIT {{ default 100 .args.limit | int }}
 ```
 
 See [Dynamic Queries with Templating](/developers/build/custom-apis/templating) for the full guide.

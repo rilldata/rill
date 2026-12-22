@@ -63,6 +63,8 @@ type Server struct {
 	limiter  ratelimit.Limiter
 	activity *activity.Client
 	ai       *ai.Runner
+	// Admission of the canvas workbook exports (see exportWorkbookHandler).
+	workbookExports *workbookExportLimiter
 }
 
 var (
@@ -84,13 +86,14 @@ func NewServer(ctx context.Context, opts *Options, rt *runtime.Runtime, logger *
 	}
 
 	srv := &Server{
-		runtime:  rt,
-		opts:     opts,
-		logger:   logger,
-		codec:    codec,
-		limiter:  limiter,
-		activity: activityClient,
-		ai:       ai.NewRunner(rt, activityClient),
+		runtime:         rt,
+		opts:            opts,
+		logger:          logger,
+		codec:           codec,
+		limiter:         limiter,
+		activity:        activityClient,
+		ai:              ai.NewRunner(rt, activityClient),
+		workbookExports: newWorkbookExportLimiter(),
 	}
 
 	if opts.AuthEnable {

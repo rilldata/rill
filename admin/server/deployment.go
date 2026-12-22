@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -237,7 +238,7 @@ func (s *Server) GetDeployment(ctx context.Context, req *adminv1.GetDeploymentRe
 		return nil, status.Error(codes.InvalidArgument, "invalid 'for' type")
 	}
 
-	jwt, err := s.issueRuntimeToken(ctx, opts)
+	jwt, expiresOn, err := s.issueRuntimeToken(ctx, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -248,7 +249,7 @@ func (s *Server) GetDeployment(ctx context.Context, req *adminv1.GetDeploymentRe
 		RuntimeHost: depl.RuntimeHost,
 		InstanceId:  depl.RuntimeInstanceID,
 		AccessToken: jwt,
-		TtlSeconds:  uint32(opts.ttl.Seconds()),
+		TtlSeconds:  runtimeTokenTTLSeconds(expiresOn),
 	}, nil
 }
 
@@ -579,7 +580,7 @@ func (s *Server) GetDeploymentCredentials(ctx context.Context, req *adminv1.GetD
 		return nil, status.Error(codes.InvalidArgument, "invalid 'for' type")
 	}
 
-	jwt, err := s.issueRuntimeToken(ctx, opts)
+	jwt, expiresOn, err := s.issueRuntimeToken(ctx, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -590,7 +591,7 @@ func (s *Server) GetDeploymentCredentials(ctx context.Context, req *adminv1.GetD
 		RuntimeHost: prodDepl.RuntimeHost,
 		InstanceId:  prodDepl.RuntimeInstanceID,
 		AccessToken: jwt,
-		TtlSeconds:  uint32(opts.ttl.Seconds()),
+		TtlSeconds:  runtimeTokenTTLSeconds(expiresOn),
 	}, nil
 }
 
@@ -753,7 +754,7 @@ func (s *Server) GetIFrame(ctx context.Context, req *adminv1.GetIFrameRequest) (
 		return nil, status.Error(codes.InvalidArgument, "invalid 'for' type")
 	}
 
-	jwt, err := s.issueRuntimeToken(ctx, opts)
+	jwt, expiresOn, err := s.issueRuntimeToken(ctx, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -780,7 +781,8 @@ func (s *Server) GetIFrame(ctx context.Context, req *adminv1.GetIFrameRequest) (
 		}
 
 		// Pass the final overrideResources so reports and alerts created from the embed are limited to the same resources as the iframe.
-		adminToken, err = s.admin.IssueEmbedToken(proj.ID, embedUserID, overrideResources, ttlDuration)
+		// The admin token expires together with the runtime JWT, so it can't outlive it or the credential that requested it.
+		adminToken, err = s.admin.IssueEmbedToken(proj.ID, embedUserID, overrideResources, expiresOn)
 		if err != nil {
 			return nil, err
 		}
@@ -828,6 +830,15 @@ func (s *Server) GetIFrame(ctx context.Context, req *adminv1.GetIFrameRequest) (
 		iframeQuery["hide_navigation_bar"] = "true"
 	}
 
+	// The tags are passed as a JSON array, since they can contain commas.
+	if len(req.DashboardTags) > 0 {
+		tags, err := json.Marshal(req.DashboardTags)
+		if err != nil {
+			return nil, err
+		}
+		iframeQuery["dashboard_tags"] = string(tags)
+	}
+
 	if req.State != "" {
 		iframeQuery["state"] = req.State
 	}
@@ -861,7 +872,7 @@ func (s *Server) GetIFrame(ctx context.Context, req *adminv1.GetIFrameRequest) (
 		RuntimeHost: prodDepl.RuntimeHost,
 		InstanceId:  prodDepl.RuntimeInstanceID,
 		AccessToken: jwt,
-		TtlSeconds:  uint32(opts.ttl.Seconds()),
+		TtlSeconds:  runtimeTokenTTLSeconds(expiresOn),
 	}, nil
 }
 
@@ -1038,47 +1049,12 @@ func (s *Server) getAttributesForUser(ctx context.Context, orgID, projID, userID
 		return nil, "", false, err
 	}
 
-	attr, err := s.jwtAttributesForUser(ctx, userID, orgID, forProjPerms)
+	attr, err := s.admin.JWTAttributesForUser(ctx, userID, orgID, forProjPerms)
 	if err != nil {
 		return nil, "", false, err
 	}
 
 	return attr, userID, forProjPerms.ReadProd, nil
-}
-
-// getResourceRestrictionsForUser returns resource restrictions for a given user and project.
-func (s *Server) getResourceRestrictionsForUser(ctx context.Context, projID, userID string) (bool, []database.ResourceName, error) {
-	mu, err := s.admin.DB.FindProjectMemberUser(ctx, projID, userID)
-	if err != nil && !errors.Is(err, database.ErrNotFound) {
-		return false, nil, err
-	}
-	mug, err := s.admin.DB.FindProjectMemberUsergroupsForUser(ctx, projID, userID)
-	if err != nil {
-		return false, nil, err
-	}
-	restrictResources := mu != nil || len(mug) > 0
-	var resources []database.ResourceName
-	if mu != nil {
-		restrictResources = restrictResources && mu.RestrictResources
-		resources = append(resources, mu.Resources...)
-	}
-	if len(mug) > 0 {
-		for _, g := range mug {
-			restrictResources = restrictResources && g.RestrictResources
-			resources = append(resources, g.Resources...)
-		}
-	}
-
-	var mergedResources []database.ResourceName
-	seen := make(map[database.ResourceName]struct{})
-	for _, r := range resources {
-		if _, ok := seen[r]; !ok {
-			seen[r] = struct{}{}
-			mergedResources = append(mergedResources, r)
-		}
-	}
-
-	return restrictResources, mergedResources, nil
 }
 
 // subjectForExternalUser generates a safe subject from an external user ID accessing a deployment in the specified project.

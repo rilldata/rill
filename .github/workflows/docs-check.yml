@@ -19,6 +19,8 @@ env:
 jobs:
   check:
     runs-on: ubuntu-22.04
+    permissions:
+      contents: read
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -38,6 +40,10 @@ jobs:
 
   build:
     runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+      deployments: write # GitHub deployment created by actions-netlify
+      statuses: write # commit status set by actions-netlify
     steps:
       - name: Checkout code
         uses: actions/checkout@v4

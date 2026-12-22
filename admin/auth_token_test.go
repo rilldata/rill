@@ -44,7 +44,7 @@ func TestEmbedToken(t *testing.T) {
 	s := &Service{issuer: issuer}
 
 	resources := []database.ResourceName{{Type: runtime.ResourceKindExplore, Name: "e1"}}
-	token, err := s.IssueEmbedToken("p1", "ext_abc", resources, time.Hour)
+	token, err := s.IssueEmbedToken("p1", "ext_abc", resources, time.Now().Add(time.Hour))
 	require.NoError(t, err)
 
 	res, err := s.ValidateEmbedToken(token)
@@ -55,7 +55,7 @@ func TestEmbedToken(t *testing.T) {
 	require.Equal(t, resources, res.Resources)
 
 	// Expired tokens are rejected
-	token, err = s.IssueEmbedToken("p1", "ext_abc", nil, -time.Minute)
+	token, err = s.IssueEmbedToken("p1", "ext_abc", nil, time.Now().Add(-time.Minute))
 	require.NoError(t, err)
 	_, err = s.ValidateEmbedToken(token)
 	require.Error(t, err)
@@ -64,7 +64,7 @@ func TestEmbedToken(t *testing.T) {
 	token, err = issuer.NewToken(auth.TokenOptions{
 		AudienceURL: "http://runtime.example.com",
 		Subject:     "ext_abc",
-		TTL:         time.Hour,
+		ExpiresOn:   time.Now().Add(time.Hour),
 	})
 	require.NoError(t, err)
 	_, err = s.ValidateEmbedToken(token)

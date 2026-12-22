@@ -27,20 +27,19 @@ description: a description for your explore dashboard
 metrics_view: my_metricsview
 
 dimensions:
-    expr: "^public_.*$"
+  regex: "_name$"
 measures:
   - total_downloads
-  - total_impressions 
+  - total_impressions
 
 defaults:
-    comparison_mode: time
-    time_range: P3M
+  comparison_mode: time
+  time_range: P3M
   measures:
     - total_downloads
-    - total_impressions 
+    - total_impressions
   dimensions:
     - show_name
-    - season
     - program_name
 ```
 :::tip Customize default time ranges

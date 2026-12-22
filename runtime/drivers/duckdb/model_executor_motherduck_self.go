@@ -2,8 +2,10 @@ package duckdb
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/mitchellh/mapstructure"
@@ -93,16 +95,38 @@ func (e *mdToSelfExecutor) Execute(ctx context.Context, opts *drivers.ModelExecu
 		return nil, fmt.Errorf("no motherduck token found. Refer to this documentation for instructions: https://docs.rilldata.com/developers/build/connectors/olap/motherduck")
 	}
 
-	clone := *opts
-	m := &ModelInputProperties{
-		SQL:         inputProps.SQL,
-		InitQueries: fmt.Sprintf("INSTALL 'motherduck'; LOAD 'motherduck'; SET motherduck_token=%s; ATTACH %s;", safeSQLString(token), safeSQLString(dsn)),
+	setup := fmt.Sprintf("INSTALL 'motherduck'; LOAD 'motherduck'; SET motherduck_token=%s; ATTACH %s", safeSQLString(token), safeSQLString(dsn))
+	m := &ModelInputProperties{}
+	if !e.c.config.restrictAccess() {
+		m.InitQueries = setup
+		m.SQL = inputProps.SQL
+	} else {
+		// DuckDB refuses to load the motherduck extension once access is restricted, so the model's data is staged in a DuckDB file first (see stageQuery).
+		// The extension is loaded before the restriction there, so check that the DSN attaches a MotherDuck database and not a local file.
+		if !strings.HasPrefix(dsn, "md:") && !strings.HasPrefix(dsn, "motherduck:") {
+			// The DSN may contain a token, so it is not included in the error.
+			return nil, errors.New(`invalid MotherDuck database: it must start with "md:"`)
+		}
+		tempDir, err := e.c.storage.RandomTempDir("motherduck-*")
+		if err != nil {
+			return nil, err
+		}
+		defer os.RemoveAll(tempDir)
+		stagePath := filepath.Join(tempDir, "stage.db")
+		if err := e.c.stageQuery(ctx, stagePath, []string{setup + " (TYPE motherduck)"}, inputProps.SQL); err != nil {
+			return nil, err
+		}
+		stageName := safeName(fmt.Sprintf("%s__motherduck", opts.ModelName))
+		m.PreExec = fmt.Sprintf("ATTACH OR REPLACE %s AS %s (READ_ONLY)", safeSQLString(stagePath), stageName)
+		m.SQL = fmt.Sprintf("SELECT * FROM %s.data", stageName)
+		m.PostExec = fmt.Sprintf("DETACH DATABASE IF EXISTS %s", stageName)
 	}
 	var props map[string]any
 	err = mapstructure.Decode(m, &props)
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse input properties: %w", err)
 	}
+	clone := *opts
 	clone.InputProperties = props
 
 	executor := &selfToSelfExecutor{c: e.c}

@@ -1,4 +1,7 @@
-import { sanitizeValueForVega } from "@rilldata/web-common/components/vega/util";
+import {
+  escapeVegaString,
+  sanitizeValueForVega,
+} from "@rilldata/web-common/components/vega/util";
 import type {
   ChartDataResult,
   ColorMapping,
@@ -121,7 +124,10 @@ export function generateVLComboChartSpec(
   const legend = {
     labelExpr:
       Object.entries(measureDisplayNames)
-        .map(([key, value]) => `datum.value === '${key}' ? '${value}' : `)
+        .map(
+          ([key, value]) =>
+            `datum.value === '${escapeVegaString(key)}' ? '${escapeVegaString(value)}' : `,
+        )
         .join("") + "datum.value",
   };
 
@@ -144,7 +150,7 @@ export function generateVLComboChartSpec(
     const y1Layer: UnitSpec<Field> = {
       transform: [
         {
-          filter: `datum['${measureField}'] === '${config.y1.field}'`,
+          filter: `datum['${measureField}'] === '${escapeVegaString(config.y1.field)}'`,
         },
       ],
       mark: {
@@ -183,7 +189,7 @@ export function generateVLComboChartSpec(
     const y2Layer: UnitSpec<Field> = {
       transform: [
         {
-          filter: `datum['${measureField}'] === '${config.y2.field}'`,
+          filter: `datum['${measureField}'] === '${escapeVegaString(config.y2.field)}'`,
         },
       ],
       mark: {

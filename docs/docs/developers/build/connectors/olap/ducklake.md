@@ -85,6 +85,10 @@ When deploying a DuckLake-backed project to Rill Cloud:
 1. Any secrets referenced in the `attach` clause (e.g. S3 credentials, Postgres passwords) should be set via `{{ .env.KEY_NAME }}` in your YAML and managed with the project `.env` file.
 2. Use `rill env push` to sync local environment variables to your cloud deployment.
 3. The `DATA_PATH` must be reachable from Rill Cloud — local filesystem paths will not deploy.
+4. Store the catalog in PostgreSQL or MySQL, or at a remote URL. Rill Cloud does not support DuckDB or SQLite catalog files.
+5. With a PostgreSQL or MySQL catalog, the `attach` clause can only set these options: `DATA_PATH` (an object storage URL), `METADATA_SCHEMA`, `METADATA_CATALOG`, `READ_ONLY`, `ENCRYPTED`, `DATA_INLINING_ROW_LIMIT`, `SNAPSHOT_VERSION`, `SNAPSHOT_TIME`, `OVERRIDE_DATA_PATH` and `CREATE_IF_NOT_EXISTS`.
+6. The catalog's connection string must connect over TCP (a `host` or `hostaddr`, not a Unix socket), and cannot set options that read or write local files, such as `passfile`, `service`, `sslcrl` or `sslkeylogfile` for PostgreSQL, or `socket` for MySQL.
+7. `init_sql` runs after the catalog is attached, so secrets it creates (such as `CREATE SECRET (TYPE postgres, ...)`) do not apply to the catalog's connection. Set the catalog's credentials in the `attach` clause instead, as in item 1.
 
 ## Additional Notes
 

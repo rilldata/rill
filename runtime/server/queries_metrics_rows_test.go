@@ -24,6 +24,7 @@ import (
 	"github.com/rilldata/rill/runtime/server/auth"
 	"github.com/rilldata/rill/runtime/testruntime"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/types/known/structpb"
 
 	"github.com/xuri/excelize/v2"
 )
@@ -148,6 +149,78 @@ security:
 	a, err = query("a")
 	require.NoError(t, err)
 	require.Equal(t, []string{"a", "a"}, orgIDs(a))
+}
+
+// TestServer_MetricsViewRows_FieldAccess checks that rows mode does not return the underlying columns of fields hidden by the security policy.
+func TestServer_MetricsViewRows_FieldAccess(t *testing.T) {
+	rt, instanceID := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{
+		Files: map[string]string{
+			"rill.yaml":    "",
+			"models/m.sql": "SELECT * FROM (VALUES ('a', 'secret-1', 1), ('b', 'secret-2', 3)) AS t(org_id, ssn, n)",
+			"metrics/mv.yaml": `
+type: metrics_view
+model: m
+dimensions:
+  - column: org_id
+  - column: ssn
+measures:
+  - name: total
+    expression: sum(n)
+security:
+  access: true
+  include:
+    - if: true
+      names: [org_id, total]
+    - if: "{{ .user.admin }}"
+      names: '*'
+`,
+		},
+	})
+	testruntime.RequireReconcileState(t, rt, instanceID, 4, 0, 0)
+
+	srv, err := server.NewServer(context.Background(), &server.Options{}, rt, nil, ratelimit.NewNoop(), activity.NewNoopClient())
+	require.NoError(t, err)
+
+	ctxFor := func(admin bool) context.Context {
+		return auth.WithClaims(context.Background(), &runtime.SecurityClaims{
+			UserAttributes: map[string]any{"admin": admin},
+			Permissions:    []runtime.Permission{runtime.ReadMetrics},
+		})
+	}
+
+	// A user who can't access every field can't query rows, through any API.
+	_, err = srv.MetricsViewRows(ctxFor(false), &runtimev1.MetricsViewRowsRequest{
+		InstanceId:      instanceID,
+		MetricsViewName: "mv",
+		Limit:           10,
+	})
+	require.ErrorContains(t, err, "action not allowed")
+
+	_, err = srv.MetricsViewAggregation(ctxFor(false), &runtimev1.MetricsViewAggregationRequest{
+		InstanceId:  instanceID,
+		MetricsView: "mv",
+		Rows:        true,
+	})
+	require.ErrorContains(t, err, "action not allowed")
+
+	props, err := structpb.NewStruct(map[string]any{"metrics_view": "mv", "rows": true})
+	require.NoError(t, err)
+	_, err = srv.QueryResolver(ctxFor(false), &runtimev1.QueryResolverRequest{
+		InstanceId:         instanceID,
+		Resolver:           "metrics",
+		ResolverProperties: props,
+	})
+	require.ErrorContains(t, err, "action not allowed")
+
+	// A user who can access every field gets the underlying rows.
+	res, err := srv.MetricsViewRows(ctxFor(true), &runtimev1.MetricsViewRowsRequest{
+		InstanceId:      instanceID,
+		MetricsViewName: "mv",
+		Limit:           10,
+	})
+	require.NoError(t, err)
+	require.Len(t, res.Data, 2)
+	require.Contains(t, res.Data[0].Fields, "ssn")
 }
 
 func TestServer_MetricsViewRows_export_xlsx(t *testing.T) {

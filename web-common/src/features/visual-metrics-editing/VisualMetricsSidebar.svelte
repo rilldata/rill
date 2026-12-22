@@ -18,6 +18,8 @@
   import { FileArtifact } from "../entity-management/file-artifact";
   import { YAMLDimension, YAMLMeasure, type MenuOption } from "./lib";
   import SimpleSqlExpression from "./SimpleSQLExpression.svelte";
+  import TranslatableInput from "./TranslatableInput.svelte";
+  import { isTranslationTemplate } from "./translation-template";
   import TagInput from "@rilldata/web-common/components/forms/TagInput.svelte";
 
   export let item: YAMLMeasure | YAMLDimension;
@@ -444,6 +446,16 @@
           {numericColumns}
           bind:expression={editingClone.expression}
           bind:name={editingClone.name}
+        />
+      {:else if (key === "display_name" || key === "description") && isTranslationTemplate(item[key])}
+        <!-- Decided by the saved value, so typing "{{" into a plain input doesn't swap the input mid-edit -->
+        <TranslatableInput
+          id="vme-{label}"
+          {label}
+          {hint}
+          {optional}
+          multiline={key === "description"}
+          bind:value={editingClone[key]}
         />
       {:else}
         <Input

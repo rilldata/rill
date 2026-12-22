@@ -1,4 +1,8 @@
-import { sanitizeFieldName } from "@rilldata/web-common/components/vega/util";
+import {
+  escapeVegaString,
+  sanitizeFieldName,
+  sanitizeValueForVega,
+} from "@rilldata/web-common/components/vega/util";
 import type { ComponentParamType } from "@rilldata/web-common/features/custom-viz/params";
 
 /**
@@ -114,7 +118,9 @@ function templatize(
       if (binding) return `{{ .fields.${binding.param}.display_name }}`;
     }
     if (key && FIELD_VALUE_KEYS.has(key)) {
-      const binding = bindings.find((candidate) => candidate.field === value);
+      const binding = bindings.find((candidate) =>
+        isFieldReference(value, candidate.field),
+      );
       if (binding) return `{{ .params.${binding.param} }}`;
     }
     if (key === "formatType") {
@@ -142,10 +148,19 @@ function templatize(
       (candidate) =>
         candidate.type === "measure" &&
         sanitizeFieldName(candidate.field) === record.formatType &&
-        !bindings.some((binding) => binding.field === record.field),
+        !bindings.some((binding) =>
+          isFieldReference(record.field, binding.field),
+        ),
     );
+    const scopeBinding =
+      typeof record.field === "string"
+        ? bindings.find((binding) =>
+            isFieldReference(record.field, binding.field),
+          )
+        : undefined;
     const nextScope =
       derivedFrom?.field ??
+      scopeBinding?.field ??
       (typeof record.field === "string" ? record.field : scopeField);
     return Object.fromEntries(
       Object.entries(record).map(([childKey, childValue]) => [
@@ -158,6 +173,14 @@ function templatize(
   return value;
 }
 
+/**
+ * Whether a field reference names the field. The compiler escapes a name that is not an identifier
+ * as a Vega-Lite field path (see FieldAliases).
+ */
+function isFieldReference(value: unknown, field: string): boolean {
+  return value === field || value === sanitizeValueForVega(field);
+}
+
 /** Replaces bound field names only when they are read from Vega's `datum` object. */
 function templatizeDatumAccesses(
   value: string,
@@ -168,8 +191,10 @@ function templatizeDatumAccesses(
     if (!field) continue;
     const escaped = escapeRegExp(field);
     const template = `{{ .params.${param} }}`;
+    // The compiler quotes a name that is not an identifier with `escapeVegaString`.
+    const quoted = escapeRegExp(escapeVegaString(field));
     const bracketAccess = new RegExp(
-      `(\\bdatum\\s*\\[\\s*)(["'])${escaped}\\2(\\s*\\])`,
+      `(\\bdatum\\s*\\[\\s*)(["'])(?:${escaped}|${quoted})\\2(\\s*\\])`,
       "g",
     );
     res = res.replace(

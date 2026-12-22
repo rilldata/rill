@@ -30,16 +30,18 @@ When testing locally (`localhost:9009`), `.user` attributes are not available si
 
 ## Dynamic arguments
 
-Pass arguments to your API via query parameters (GET) or JSON body (POST). Reference them with `{{ .args.<name> }}`:
+Pass arguments to your API via query parameters (GET) or JSON body (POST). Reference them with `{{ .args.<name> }}`, and render them into the query with `as_sql_string`:
 
 ```yaml
 type: api
 sql: |
   SELECT publisher, domain, COUNT(*) as total
   FROM ad_bids
-  WHERE domain = '{{ .args.domain }}'
+  WHERE domain = {{ as_sql_string .args.domain }}
   GROUP BY publisher, domain
 ```
+
+`as_sql_string` renders the argument as a quoted SQL string, so the query above becomes `WHERE domain = 'google.com'` for the calls below.
 
 **Calling the API:**
 ```bash
@@ -59,14 +61,51 @@ type: api
 sql: |
   SELECT publisher, domain, COUNT(*) as total
   FROM ad_bids
-  WHERE domain = '{{ .args.domain }}'
-    AND publisher = '{{ .args.publisher }}'
+  WHERE domain = {{ as_sql_string .args.domain }}
+    AND publisher = {{ as_sql_string .args.publisher }}
   GROUP BY publisher, domain
 ```
 
 ```bash
 curl "http://localhost:9009/v1/instances/default/api/my-api?domain=google.com&publisher=Facebook"
 ```
+
+### Rendering values safely
+
+A template produces the text of the query, and arguments are chosen by whoever calls your API. A value written into the query as is could end a string and continue with SQL of its own, and so read any table in your project.
+
+Always render arguments and user attributes with one of these functions, which escape the value for the database that runs the query:
+
+| Function | Example | Renders |
+|----------|---------|---------|
+| `as_sql_string` | `domain = {{ as_sql_string .args.domain }}` | A quoted string, such as `'google.com'`, or `NULL` if the value is missing |
+| `as_sql_list` | `domain IN {{ as_sql_list .args.domains }}` | A list of values, such as `('google.com', 'msn.com')` |
+| `as_sql_identifier` | `ORDER BY {{ as_sql_identifier .args.sort }}` | A quoted column or table name, such as `"bid_price"` |
+| `int`, `float64` | `LIMIT {{ default 25 .args.limit \| int }}` | A number, or `0` if the value is not a number |
+
+:::warning
+Replacing the quotes in a value yourself does not make it safe: the escaping rules differ between databases. Use the functions above instead.
+
+Don't put quotes around the functions either: they add their own, so `domain = '{{ as_sql_string .args.domain }}'` is not a valid query.
+
+In an API, write each function in its own `{{ }}`, and don't pass its result to another function such as `printf`. To combine values, put the SQL between them: `ORDER BY {{ as_sql_identifier .args.table }}.{{ as_sql_identifier .args.column }}`.
+:::
+
+The `as_sql_*` functions are available where Rill knows the database that runs the SQL: the SQL of APIs, models and migrations, and security policies. Elsewhere they fail instead of guessing how to escape the value.
+
+#### Arguments written directly into the query
+
+As a safeguard, an API that writes an argument into its SQL without one of the functions above only accepts a number for it, as in `LIMIT {{ .args.limit }}`. Any other value fails the call, wherever the argument is in the query, including inside quotes as in `WHERE domain = '{{ .args.domain }}'`. Render such arguments with the functions above instead.
+
+To let callers choose a keyword, such as a sort order or a time grain, compare the argument with each choice and write the keyword in the template:
+
+```sql
+ORDER BY bid_price {{ if eq (default "desc" .args.order) "asc" }}ASC{{ else }}DESC{{ end }}
+```
+
+An argument that one of the functions renders can't contain a line break, `/*` or `*/`, so that it can't end a comment around it.
+
+These checks apply to arguments only, not to user attributes, so render user attributes with the functions too.
 
 ## User attributes
 
@@ -79,7 +118,7 @@ type: api
 sql: |
   SELECT *
   FROM reports
-  WHERE owner_email = '{{ .user.email }}'
+  WHERE owner_email = {{ as_sql_string .user.email }}
   LIMIT 50
 ```
 
@@ -92,8 +131,8 @@ type: api
 sql: |
   SELECT order_id, product, total
   FROM orders
-  WHERE customer_id = '{{ .user.customer_id }}'
-    AND region = '{{ .user.region }}'
+  WHERE customer_id = {{ as_sql_string .user.customer_id }}
+    AND region = {{ as_sql_string .user.region }}
 ```
 
 See [Security & Access Control](/developers/build/custom-apis/security) for creating tokens and a full multi-tenant walkthrough.
@@ -128,9 +167,9 @@ type: api
 sql: |
   SELECT publisher, domain, COUNT(*) as total
   FROM ad_bids
-  WHERE timestamp >= '{{ .args.start_date }}'
+  WHERE timestamp >= {{ as_sql_string .args.start_date }}
   {{ if (not .user.admin) }}
-    AND domain = '{{ .user.domain }}'
+    AND domain = {{ as_sql_string .user.domain }}
   {{ end }}
   GROUP BY publisher, domain
 ```
@@ -148,10 +187,10 @@ sql: |
   FROM ad_bids
   WHERE 1=1
   {{ if hasKey .args "publisher" }}
-    AND publisher = '{{ .args.publisher }}'
+    AND publisher = {{ as_sql_string .args.publisher }}
   {{ end }}
   {{ if hasKey .args "domain" }}
-    AND domain = '{{ .args.domain }}'
+    AND domain = {{ as_sql_string .args.domain }}
   {{ end }}
   GROUP BY publisher
   ORDER BY total_records DESC
@@ -182,8 +221,8 @@ sql: |
   SELECT publisher, domain, bid_price, timestamp
   FROM ad_bids
   ORDER BY timestamp DESC
-  LIMIT {{ default 25 .args.limit }}
-  OFFSET {{ default 0 .args.offset }}
+  LIMIT {{ default 25 .args.limit | int }}
+  OFFSET {{ default 0 .args.offset | int }}
 ```
 
 **Page 1 (first 25 results):**
@@ -215,6 +254,8 @@ Rill uses standard Go templating together with [Sprig](http://masterminds.github
 | `ne` | `{{ if (ne .user.domain "") }}` | Not equal comparison |
 | `eq` | `{{ if (eq .user.region "us") }}` | Equal comparison |
 
+Sprig's functions for the operating system, the network and key generation are not available. Rill also limits how much work a template can do: a template that loops or builds values far beyond what a query needs fails with an error.
+
 ### Example: combining multiple patterns
 
 Here's a real-world example combining optional params, defaults, user attributes, and conditionals:
@@ -233,18 +274,18 @@ sql: |
   FROM ad_bids
   WHERE 1=1
   {{ if hasKey .args "publisher" }}
-    AND publisher = '{{ .args.publisher }}'
+    AND publisher = {{ as_sql_string .args.publisher }}
   {{ end }}
   {{ if hasKey .args "start_date" }}
-    AND timestamp >= '{{ .args.start_date }}'
+    AND timestamp >= {{ as_sql_string .args.start_date }}
   {{ end }}
   {{ if (not .user.admin) }}
-    AND domain = '{{ .user.domain }}'
+    AND domain = {{ as_sql_string .user.domain }}
   {{ end }}
   GROUP BY publisher, domain
   ORDER BY impressions DESC
-  LIMIT {{ default 50 .args.limit }}
-  OFFSET {{ default 0 .args.offset }}
+  LIMIT {{ default 50 .args.limit | int }}
+  OFFSET {{ default 0 .args.offset | int }}
 ```
 
 This single endpoint handles:

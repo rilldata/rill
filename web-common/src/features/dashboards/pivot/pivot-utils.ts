@@ -38,7 +38,10 @@ import {
   PIVOT_TOTALS_ROW_ID,
   SHOW_MORE_BUTTON,
 } from "./pivot-constants";
-import { getColumnFiltersForPage } from "./pivot-infinite-scroll";
+import {
+  getColumnFiltersForPage,
+  NUM_COLUMNS_PER_PAGE,
+} from "./pivot-infinite-scroll";
 import { mergeFilters } from "./pivot-merge-filters";
 import {
   getDimensionEntriesForPath,
@@ -59,6 +62,7 @@ import {
   type PivotDataState,
   type PivotDataStoreConfig,
   type PivotFilter,
+  type PivotNestLayout,
   type PivotQueryError,
   type PivotState,
   type PivotTimeConfig,
@@ -296,7 +300,9 @@ export function getTotalColumnCount(totalsRow: PivotDataRow) {
 }
 
 /***
- * Get filter to be applied on aggregrate query for table cells
+ * Get filter to be applied on aggregrate query for table cells.
+ * The cells take one query, or one per group of time rows (see below);
+ * `queryTimeFilters` holds the time filters of each.
  */
 export function getFilterForPivotTable(
   config: PivotDataStoreConfig,
@@ -325,13 +331,38 @@ export function getFilterForPivotTable(
     colDimensionAxes,
     totalsRow,
   );
+  // A time anchor has no row filter, and its cell query would scan the whole
+  // time range from the oldest bucket. With measures on rows the column page
+  // is as wide as the single-measure layout's (see getColumnFiltersForPage),
+  // so the queries cover the rows' buckets only, to stay within their limit.
+  // A page covers at most NUM_COLUMNS_PER_PAGE column combinations, so a
+  // query spans at most 5,000 / NUM_COLUMNS_PER_PAGE buckets. Rows sorted by a
+  // measure can be scattered far apart, so they are queried in groups.
+  let queryTimeFilters = [timeFilters];
+  if (
+    anchorDimension &&
+    config.measuresOnRows &&
+    !isFlat &&
+    rowDimensionValues.length &&
+    isTimeDimension(anchorDimension, time.timeDimension)
+  ) {
+    queryTimeFilters = groupTimeValuesBySpan(
+      anchorDimension,
+      rowDimensionValues.slice(0, yLimit),
+      time.timeZone,
+      Math.floor(5000 / NUM_COLUMNS_PER_PAGE),
+    ).map((values) => [
+      ...timeFilters,
+      getTimeFilterSpanningValues(anchorDimension, values),
+    ]);
+  }
 
   const filters = createAndExpression([
     ...colFiltersForPage,
     ...(rowFilters ? [rowFilters] : []),
   ]);
 
-  return { filters, timeFilters };
+  return { filters, queryTimeFilters };
 }
 
 /**
@@ -741,6 +772,20 @@ export function getSortFilteredMeasureBody(
     isMeasureSortAccessor = measureBody.some((m) => m.name === sortAccessor);
     if (isMeasureSortAccessor && sortAccessor) {
       sortFilteredMeasureBody = [{ name: sortAccessor, filter: measureWhere }];
+      // A comparison resolves its base measure from the metrics view or from
+      // the same query, so an ad hoc base has to come along. Without a measure
+      // filter (a time column narrows the time range) the query can hold both,
+      // and it takes any base along, which is harmless for a metrics view
+      // measure. canSortPivotBy rules out the filtered case for an ad hoc base.
+      const suffix = [COMPARISON_DELTA, COMPARISON_PERCENT].find((suffix) =>
+        sortAccessor?.endsWith(suffix),
+      );
+      if (!measureWhere && suffix) {
+        sortFilteredMeasureBody = [
+          { name: sortAccessor.slice(0, -suffix.length) },
+          { name: sortAccessor },
+        ];
+      }
     }
   }
 
@@ -1037,6 +1082,63 @@ export function flattenPivotChips(
     ...splitColumns.measure,
     ...splitRows.measure,
   ];
+}
+
+/**
+ * The rows and columns of a nested table made from a flat table's columns,
+ * which hold every field. The current chips are placed as the nested table
+ * had them before it was flattened (`lastNest`): its row dimensions that are
+ * still there come back to the rows, in their order, and the measures go to
+ * the axis they were on, with any added meanwhile. Without an earlier layout,
+ * the dimensions become the rows.
+ */
+export function unflattenPivotChips(
+  columns: PivotChipData[],
+  lastNest: PivotNestLayout | null,
+): { rows: PivotChipData[]; columns: PivotChipData[] } {
+  const { dimension, measure } = splitPivotChips(columns);
+  if (!lastNest) return { rows: dimension, columns: measure };
+
+  // The saved position of every flat chip that was a row. A time chip's id
+  // is its grain, so a time chip whose grain changed while flat takes the
+  // place of a saved time row that no chip matches any more.
+  const flatIds = new Set(columns.map((chip) => chip.id));
+  const rowOrder = new Map<string, number>();
+  lastNest.rows.forEach((row, i) => {
+    if (flatIds.has(row.id)) rowOrder.set(row.id, i);
+  });
+  const regrainedRows = lastNest.rows
+    .map((row, i) => ({ row, i }))
+    .filter(
+      ({ row }) => row.type === PivotChipType.Time && !rowOrder.has(row.id),
+    );
+  for (const chip of dimension) {
+    if (chip.type !== PivotChipType.Time || rowOrder.has(chip.id)) continue;
+    const saved = regrainedRows.shift();
+    if (saved) rowOrder.set(chip.id, saved.i);
+  }
+  const order = (chips: PivotChipData[]) =>
+    chips
+      .filter((chip) => rowOrder.has(chip.id))
+      .sort((a, b) => rowOrder.get(a.id)! - rowOrder.get(b.id)!);
+  const rowDimensions = order(dimension);
+  const columnDimensions = dimension.filter((chip) => !rowOrder.has(chip.id));
+  if (!lastNest.measuresOnRows) {
+    return {
+      rows: rowDimensions,
+      columns: [...columnDimensions, ...measure],
+    };
+  }
+  // The measures on rows keep their order, after the row dimensions, and
+  // measures added while flat follow them
+  return {
+    rows: [
+      ...rowDimensions,
+      ...order(measure),
+      ...measure.filter((chip) => !rowOrder.has(chip.id)),
+    ],
+    columns: columnDimensions,
+  };
 }
 
 /**

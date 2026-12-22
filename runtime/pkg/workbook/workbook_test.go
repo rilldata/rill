@@ -3,11 +3,14 @@ package workbook
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"fmt"
 	"image"
 	"image/png"
 	"io"
+	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -15,6 +18,8 @@ import (
 	"github.com/rilldata/rill/runtime/pkg/conditionalformat"
 	"github.com/stretchr/testify/require"
 	"github.com/xuri/excelize/v2"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
@@ -32,6 +37,20 @@ func row(t *testing.T, values ...any) *structpb.ListValue {
 	lv, err := structpb.NewList(values)
 	require.NoError(t, err)
 	return lv
+}
+
+// newRequest returns req as Write receives it: its data sheets as Unmarshal decodes them from the body the browser sends,
+// and the rest as it is, so requests past Unmarshal's caps on the rest still reach Write's budgets.
+func newRequest(t *testing.T, req *runtimev1.CanvasWorkbookExportRequest) *Request {
+	t.Helper()
+	body, err := protojson.Marshal(&runtimev1.CanvasWorkbookExportRequest{DataSheets: req.DataSheets})
+	require.NoError(t, err)
+	wb, err := Unmarshal(body)
+	require.NoError(t, err)
+	rest := proto.Clone(req).(*runtimev1.CanvasWorkbookExportRequest)
+	rest.DataSheets = wb.pb.DataSheets
+	wb.pb = rest
+	return wb
 }
 
 func num(v float64) *structpb.Value {
@@ -172,7 +191,7 @@ func testRequest(t *testing.T) *runtimev1.CanvasWorkbookExportRequest {
 
 func TestWrite(t *testing.T) {
 	var buf bytes.Buffer
-	require.NoError(t, Write(&buf, testRequest(t)))
+	require.NoError(t, Write(t.Context(), &buf, newRequest(t, testRequest(t))))
 
 	f, err := excelize.OpenReader(bytes.NewReader(buf.Bytes()))
 	require.NoError(t, err)
@@ -367,12 +386,90 @@ func TestWrite(t *testing.T) {
 	})
 }
 
+// TestWriteRoundTrip checks that what excelize adds to a dashboard sheet besides its cells survives the sheet being streamed,
+// and that excelize reads the file back, saves it and reads it again with all of it:
+// the charts and the snapshot keep the anchors the blocks' places give them,
+// and the merged ranges, links, conditional formats, picture and sparklines (which the sheet keeps in its extLst) are there.
+// Every row keeps the grid's height, too: Excel fits a row without one to its largest font, which would push the blocks below it down.
+func TestWriteRoundTrip(t *testing.T) {
+	var buf bytes.Buffer
+	require.NoError(t, Write(t.Context(), &buf, newRequest(t, testRequest(t))))
+	f, err := excelize.OpenReader(bytes.NewReader(buf.Bytes()))
+	require.NoError(t, err)
+	defer f.Close()
+	saved, err := f.WriteToBuffer()
+	require.NoError(t, err)
+	g, err := excelize.OpenReader(bytes.NewReader(saved.Bytes()))
+	require.NoError(t, err)
+	defer g.Close()
+
+	const dashboard = "Campaign report"
+	for _, tc := range []struct {
+		name string
+		data []byte
+		file *excelize.File
+	}{{"written", buf.Bytes(), f}, {"saved again", saved.Bytes(), g}} {
+		t.Run(tc.name, func(t *testing.T) {
+			// From and to cells (counted from zero) with offsets in EMUs, 9,525 a pixel:
+			// the body starts on the eighth row, and the blocks are inset by 10 px.
+			drawing := packagePart(t, tc.data, "xl/drawings/drawing1.xml")
+			for _, anchor := range []string{
+				// The combo chart, 600 by 300 px at the top left of the body, and the pie chart beside it.
+				"<xdr:from><xdr:col>0</xdr:col><xdr:colOff>95250</xdr:colOff><xdr:row>7</xdr:row><xdr:rowOff>95250</xdr:rowOff></xdr:from>" +
+					"<xdr:to><xdr:col>8</xdr:col><xdr:colOff>514350</xdr:colOff><xdr:row>23</xdr:row><xdr:rowOff>19050</xdr:rowOff></xdr:to>",
+				"<xdr:from><xdr:col>9</xdr:col><xdr:colOff>514350</xdr:colOff><xdr:row>7</xdr:row><xdr:rowOff>95250</xdr:rowOff></xdr:from>" +
+					"<xdr:to><xdr:col>15</xdr:col><xdr:colOff>304800</xdr:colOff><xdr:row>23</xdr:row><xdr:rowOff>19050</xdr:rowOff></xdr:to>",
+				// The snapshot below the combo chart.
+				"<xdr:from><xdr:col>0</xdr:col><xdr:colOff>95250</xdr:colOff><xdr:row>23</xdr:row><xdr:rowOff>95250</xdr:rowOff></xdr:from>" +
+					"<xdr:to><xdr:col>5</xdr:col><xdr:colOff>523875</xdr:colOff><xdr:row>33</xdr:row><xdr:rowOff>95250</xdr:rowOff></xdr:to>",
+			} {
+				require.Contains(t, drawing, anchor)
+			}
+			require.Len(t, chartParts(t, tc.data), 2)
+			sheet := packagePart(t, tc.data, "xl/worksheets/sheet1.xml")
+			require.Contains(t, sheet, "<x14:sparkline><xm:f>&#39;Data - Overall trend&#39;!$B$2:$B$4</xm:f><xm:sqref>G30</xm:sqref></x14:sparkline>")
+			rows := regexp.MustCompile(`<row r="(\d+)"[^>]*>`).FindAllStringSubmatch(sheet, -1)
+			require.NotEmpty(t, rows)
+			for _, row := range rows {
+				height := `ht="15"`
+				if row[1] == "1" {
+					height = `ht="24"`
+				}
+				require.Contains(t, row[0], height)
+			}
+
+			merged, err := tc.file.GetMergeCells(dashboard)
+			require.NoError(t, err)
+			require.Len(t, merged, strings.Count(sheetXML(t, buf.Bytes(), "sheet1.xml"), "<mergeCell "))
+			require.Contains(t, merged, excelize.MergeCell{"G30:J32", ""})
+			for cell, target := range map[string]string{"A5": "https://ui.rilldata.com/org/proj/canvas/campaign", "A40": "'Data - Line items'!A1"} {
+				ok, link, err := tc.file.GetCellHyperLink(dashboard, cell)
+				require.NoError(t, err)
+				require.True(t, ok)
+				require.Equal(t, target, link)
+			}
+			formats, err := tc.file.GetConditionalFormats(dashboard)
+			require.NoError(t, err)
+			require.Len(t, formats["D38:D39"], 1)
+			require.Equal(t, "data_bar", formats["D38:D39"][0].Type)
+			pictures, err := tc.file.GetPictures(dashboard, "A24")
+			require.NoError(t, err)
+			require.Len(t, pictures, 1)
+		})
+	}
+}
+
 // sheetXML returns the XML of one worksheet part of the workbook.
 func sheetXML(t *testing.T, data []byte, name string) string {
+	return packagePart(t, data, "xl/worksheets/"+name)
+}
+
+// packagePart returns one part of the workbook's package.
+func packagePart(t *testing.T, data []byte, name string) string {
 	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	require.NoError(t, err)
 	for _, file := range zr.File {
-		if file.Name != "xl/worksheets/"+name {
+		if file.Name != name {
 			continue
 		}
 		rc, err := file.Open()
@@ -382,7 +479,7 @@ func sheetXML(t *testing.T, data []byte, name string) string {
 		require.NoError(t, rc.Close())
 		return string(content)
 	}
-	t.Fatalf("worksheet %q not found", name)
+	t.Fatalf("part %q not found", name)
 	return ""
 }
 
@@ -429,7 +526,7 @@ func TestWriteSupportsEveryChartType(t *testing.T) {
 				}},
 			}}
 			var buf bytes.Buffer
-			require.NoError(t, Write(&buf, req), "%s stacked=%v", typ, stacked)
+			require.NoError(t, Write(t.Context(), &buf, newRequest(t, req)), "%s stacked=%v", typ, stacked)
 			require.Len(t, chartParts(t, buf.Bytes()), 1)
 		}
 	}
@@ -449,7 +546,7 @@ func TestWriteChartOptions(t *testing.T) {
 		}},
 	}}
 	var buf bytes.Buffer
-	require.NoError(t, Write(&buf, req))
+	require.NoError(t, Write(t.Context(), &buf, newRequest(t, req)))
 	charts := chartParts(t, buf.Bytes())
 	require.Len(t, charts, 1)
 	require.Contains(t, charts[0], `<orientation val="maxMin">`)
@@ -468,7 +565,7 @@ func TestWriteTablePreviewLayout(t *testing.T) {
 		Content: &runtimev1.WorkbookBlock_Table{Table: &runtimev1.WorkbookTableBlock{DataSheetIds: []string{"lines", "trend"}}},
 	}}
 	var buf bytes.Buffer
-	require.NoError(t, Write(&buf, req))
+	require.NoError(t, Write(t.Context(), &buf, newRequest(t, req)))
 	f, err := excelize.OpenReader(bytes.NewReader(buf.Bytes()))
 	require.NoError(t, err)
 	defer f.Close()
@@ -545,10 +642,11 @@ func TestWriteConditionalFormatCost(t *testing.T) {
 		// 999 formats × 20,000 numbers × 2 (the data sheet and its preview), about 40 million.
 		// Scanning each column once leaves the allocations of writing the sheets, about 1.5 million.
 		req := scaledRequest(t, 10_000, conditionalformat.MaxFormats-1, 1)
+		wb := newRequest(t, req)
 		var before, after runtime.MemStats
 		runtime.ReadMemStats(&before)
 		var buf bytes.Buffer
-		require.NoError(t, Write(&buf, req))
+		require.NoError(t, Write(t.Context(), &buf, wb))
 		runtime.ReadMemStats(&after)
 		require.Less(t, after.Mallocs-before.Mallocs, uint64(8_000_000))
 
@@ -618,7 +716,7 @@ func TestWriteConditionalFormatCost(t *testing.T) {
 		})
 		req.DashboardSheets[1].Blocks = []*runtimev1.WorkbookBlock{table("a", 0), table("a", 200), table("a", 400), table("b", 600)}
 		var buf bytes.Buffer
-		require.NoError(t, Write(&buf, req))
+		require.NoError(t, Write(t.Context(), &buf, newRequest(t, req)))
 
 		// The first previews of the line items (one data bar), A and B take 501 of the 1,000 rules.
 		// A's repeats get the rest in workbook order: the text block's and the first on "Overview" fit, the last two don't.
@@ -679,7 +777,7 @@ func TestWriteConditionalFormatCost(t *testing.T) {
 			{Component: "leaderboard", Geometry: geo(0, 200, 600, 180), Content: &runtimev1.WorkbookBlock_Table{Table: &runtimev1.WorkbookTableBlock{DataSheetIds: []string{"scaled", "scaled"}}}},
 		}
 		var buf bytes.Buffer
-		require.NoError(t, Write(&buf, req))
+		require.NoError(t, Write(t.Context(), &buf, newRequest(t, req)))
 		overview := sheetXML(t, buf.Bytes(), "sheet2.xml")
 		require.Equal(t, 600, strings.Count(overview, "<conditionalFormatting "))
 		require.Equal(t, 2, strings.Count(overview, `tooltip="This preview leaves out its conditional formatting: the table previews of a workbook hold at most 1000 conditional formats. The data sheet has all of them."`))
@@ -745,10 +843,11 @@ func TestWriteConditionalFormatCost(t *testing.T) {
 				Content:   &runtimev1.WorkbookBlock_Table{Table: &runtimev1.WorkbookTableBlock{DataSheetIds: []string{"sparse"}}},
 			})
 		}
+		wb := newRequest(t, req)
 		var before, after runtime.MemStats
 		runtime.ReadMemStats(&before)
 		var buf bytes.Buffer
-		require.NoError(t, Write(&buf, req))
+		require.NoError(t, Write(t.Context(), &buf, wb))
 		runtime.ReadMemStats(&after)
 		require.Less(t, after.Mallocs-before.Mallocs, uint64(3_000_000))
 
@@ -821,7 +920,7 @@ func TestWriteConditionalFormatCost(t *testing.T) {
 		)
 		req.DashboardSheets[1].Blocks = blocks
 		var buf bytes.Buffer
-		require.NoError(t, Write(&buf, req))
+		require.NoError(t, Write(t.Context(), &buf, newRequest(t, req)))
 		overview := sheetXML(t, buf.Bytes(), "sheet2.xml")
 
 		f, err := excelize.OpenReader(bytes.NewReader(buf.Bytes()))
@@ -920,7 +1019,7 @@ func TestWriteConditionalFormatCost(t *testing.T) {
 		}
 		req.DashboardSheets[1].Blocks = []*runtimev1.WorkbookBlock{table("a", 0), table("a", 200), table("b", 200)}
 		var buf bytes.Buffer
-		require.NoError(t, Write(&buf, req))
+		require.NoError(t, Write(t.Context(), &buf, newRequest(t, req)))
 		overview := sheetXML(t, buf.Bytes(), "sheet2.xml")
 		require.Equal(t, 600, strings.Count(overview, "<conditionalFormatting "))
 
@@ -982,7 +1081,7 @@ func TestWriteTotalsAndRowFormats(t *testing.T) {
 		Content: &runtimev1.WorkbookBlock_Table{Table: &runtimev1.WorkbookTableBlock{DataSheetIds: []string{"lines"}}},
 	}}
 	var buf bytes.Buffer
-	require.NoError(t, Write(&buf, req))
+	require.NoError(t, Write(t.Context(), &buf, newRequest(t, req)))
 	f, err := excelize.OpenReader(bytes.NewReader(buf.Bytes()))
 	require.NoError(t, err)
 	defer f.Close()
@@ -1073,7 +1172,7 @@ func TestWritePreviewTotalsLastAndTextColumns(t *testing.T) {
 		},
 	}
 	var buf bytes.Buffer
-	require.NoError(t, Write(&buf, req))
+	require.NoError(t, Write(t.Context(), &buf, newRequest(t, req)))
 	f, err := excelize.OpenReader(bytes.NewReader(buf.Bytes()))
 	require.NoError(t, err)
 	defer f.Close()
@@ -1127,7 +1226,7 @@ func TestWriteScatterMarkers(t *testing.T) {
 		}},
 	}}
 	var buf bytes.Buffer
-	require.NoError(t, Write(&buf, req))
+	require.NoError(t, Write(t.Context(), &buf, newRequest(t, req)))
 	charts := chartParts(t, buf.Bytes())
 	require.Len(t, charts, 1)
 	marker := charts[0][strings.Index(charts[0], "<marker>"):strings.Index(charts[0], "</marker>")]
@@ -1144,7 +1243,7 @@ func TestWriteNarrowBlocks(t *testing.T) {
 	note.Geometry = geo(0, 220, 600, 60)
 	req.DashboardSheets[0].Blocks = []*runtimev1.WorkbookBlock{kpi, note}
 	var buf bytes.Buffer
-	require.NoError(t, Write(&buf, req))
+	require.NoError(t, Write(t.Context(), &buf, newRequest(t, req)))
 	f, err := excelize.OpenReader(bytes.NewReader(buf.Bytes()))
 	require.NoError(t, err)
 	defer f.Close()
@@ -1167,6 +1266,43 @@ func TestWriteNarrowBlocks(t *testing.T) {
 		ranges = append(ranges, m.GetStartAxis()+":"+m.GetEndAxis())
 	}
 	require.Contains(t, ranges, "A19:I19")
+}
+
+// TestWriteBlocksOverEachOther checks that a block placed over another one shows what it writes into the other's merged ranges:
+// the text and the link go to the range's first cell, as excelize's in-memory sheet put them.
+func TestWriteBlocksOverEachOther(t *testing.T) {
+	req := testRequest(t)
+	note := req.DashboardSheets[0].Blocks[6]
+	note.Title = "Funnel of bids to clicks, by stage"
+	// The note's title is merged across A40:I40, which covers the table's link in D40.
+	note.Geometry = geo(0, 630, 600, 60)
+	table := req.DashboardSheets[0].Blocks[4]
+	table.Geometry = geo(200, 540, 800, 160)
+	req.DashboardSheets[0].Blocks = []*runtimev1.WorkbookBlock{note, table}
+	var buf bytes.Buffer
+	require.NoError(t, Write(t.Context(), &buf, newRequest(t, req)))
+	f, err := excelize.OpenReader(bytes.NewReader(buf.Bytes()))
+	require.NoError(t, err)
+	defer f.Close()
+
+	const dashboard = "Campaign report"
+	merged, err := f.GetMergeCells(dashboard)
+	require.NoError(t, err)
+	var ranges []string
+	for _, m := range merged {
+		ranges = append(ranges, m.GetStartAxis()+":"+m.GetEndAxis())
+	}
+	require.Contains(t, ranges, "A40:I40")
+	v, err := f.GetCellValue(dashboard, "A40")
+	require.NoError(t, err)
+	require.Equal(t, "Full data: Data - Line items (2 rows)", v)
+	ok, target, err := f.GetCellHyperLink(dashboard, "A40")
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.Equal(t, "'Data - Line items'!A1", target)
+	ok, _, err = f.GetCellHyperLink(dashboard, "D40")
+	require.NoError(t, err)
+	require.False(t, ok)
 }
 
 func TestWriteTextParts(t *testing.T) {
@@ -1246,7 +1382,7 @@ func TestWriteTextParts(t *testing.T) {
 		},
 	}
 	var buf bytes.Buffer
-	require.NoError(t, Write(&buf, req))
+	require.NoError(t, Write(t.Context(), &buf, newRequest(t, req)))
 	f, err := excelize.OpenReader(bytes.NewReader(buf.Bytes()))
 	require.NoError(t, err)
 	defer f.Close()
@@ -1365,7 +1501,7 @@ func TestWriteLongCanvas(t *testing.T) {
 	}
 	req.DashboardSheets[0].Blocks = blocks
 	var buf bytes.Buffer
-	require.NoError(t, Write(&buf, req))
+	require.NoError(t, Write(t.Context(), &buf, newRequest(t, req)))
 	f, err := excelize.OpenReader(bytes.NewReader(buf.Bytes()))
 	require.NoError(t, err)
 	defer f.Close()
@@ -1534,12 +1670,19 @@ func TestValidate(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			req := testRequest(t)
 			tc.mutate(req)
-			err := Write(io.Discard, req)
+			err := Write(t.Context(), io.Discard, newRequest(t, req))
 			require.Error(t, err)
 			require.True(t, IsValidationError(err), "expected a validation error, got %v", err)
 			require.Contains(t, err.Error(), tc.want)
 		})
 	}
+
+	t.Run("a request not decoded by Unmarshal", func(t *testing.T) {
+		// Outside the package, the only other Request is an empty one: a programming error, not the client's.
+		err := Write(t.Context(), io.Discard, &Request{})
+		require.EqualError(t, err, "workbook: the request wasn't decoded by Unmarshal")
+		require.False(t, IsValidationError(err))
+	})
 }
 
 func TestCompactNumberFormat(t *testing.T) {
@@ -1550,4 +1693,581 @@ func TestCompactNumberFormat(t *testing.T) {
 	require.Equal(t, "0.0%", compactNumberFormat("0.0%"))
 	require.Equal(t, "yyyy-mm-dd", compactNumberFormat("yyyy-mm-dd"))
 	require.Equal(t, "", compactNumberFormat(""))
+}
+
+// allocated returns the bytes fn allocates on the heap.
+func allocated(fn func()) uint64 {
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	fn()
+	runtime.ReadMemStats(&after)
+	return after.TotalAlloc - before.TotalAlloc
+}
+
+// TestWriteBudget checks that requests a few kilobytes long can't make a workbook take more memory than its budgets allow:
+// a request past a budget is rejected, and what it allocates before it is stays bounded,
+// and one within them renders in memory that follows the cells it writes, wherever they are on the sheet.
+func TestWriteBudget(t *testing.T) {
+	text := func(x, y, width, height uint32, s string) *runtimev1.WorkbookBlock {
+		return &runtimev1.WorkbookBlock{
+			Component: "text", Geometry: geo(x, y, width, height),
+			Content: &runtimev1.WorkbookBlock_Text{Text: &runtimev1.WorkbookTextBlock{Text: s}},
+		}
+	}
+	chart := func(series int) *runtimev1.WorkbookBlock {
+		var ss []*runtimev1.WorkbookChartSeries
+		for range series {
+			ss = append(ss, &runtimev1.WorkbookChartSeries{Column: "spend"})
+		}
+		return &runtimev1.WorkbookBlock{
+			Component: "chart", Geometry: geo(0, 0, 400, 300),
+			Content: &runtimev1.WorkbookBlock_Chart{Chart: &runtimev1.WorkbookChartBlock{
+				DataSheetId: "trend", Type: runtimev1.WorkbookChartType_WORKBOOK_CHART_TYPE_LINE, CategoryColumn: "week", Series: ss,
+			}},
+		}
+	}
+	// What a request may allocate (TotalAlloc, which counts garbage collected along the way too),
+	// about 1.5 times the most it was measured to (with -race, which allocates more, by about 10 MB for even a small sheet), so a regression fails:
+	// little when it's rejected before the dashboard sheets are written,
+	// and what the sheets take up to their budget when it's rejected once they reach it.
+	// The requests that render were rejected while the dashboard sheets were kept in memory, which took about their last row times their last column.
+	const (
+		mb            = 1 << 20
+		rejectedEarly = 3 * mb
+	)
+	cases := []struct {
+		name   string
+		blocks func() []*runtimev1.WorkbookBlock
+		mutate func(req *runtimev1.CanvasWorkbookExportRequest)
+		// The error, or nothing for a request that renders.
+		want     string
+		maxAlloc uint64
+	}{
+		{
+			name: "a text block past the edge of the sheet",
+			blocks: func() []*runtimev1.WorkbookBlock {
+				return []*runtimev1.WorkbookBlock{text(maxBlockXPx+1, 0, 100, 100, "a")}
+			},
+			want:     "beyond the edge of the sheet",
+			maxAlloc: rejectedEarly,
+		},
+		{
+			// Every line feed of a text block takes a row.
+			name: "a text block taller than a sheet",
+			blocks: func() []*runtimev1.WorkbookBlock {
+				return []*runtimev1.WorkbookBlock{text(0, 0, 100, 100, strings.Repeat("\n", excelize.TotalRows))}
+			},
+			want:     "past column 16384 or row 1048576, the edge of an Excel sheet",
+			maxAlloc: rejectedEarly,
+		},
+		{
+			name:     "many filter lines",
+			mutate:   func(req *runtimev1.CanvasWorkbookExportRequest) { req.Meta.FilterLines = make([]string, 1_000_000) },
+			want:     "would have more than 1000000 cells written",
+			maxAlloc: 310 * mb, // Measured 206 MB.
+		},
+		{
+			name: "too many blocks",
+			blocks: func() []*runtimev1.WorkbookBlock {
+				var blocks []*runtimev1.WorkbookBlock
+				for range maxBlocks + 1 {
+					blocks = append(blocks, text(0, 0, 100, 100, "a"))
+				}
+				return blocks
+			},
+			want:     "1001 blocks, which exceeds the limit of 1000",
+			maxAlloc: rejectedEarly,
+		},
+		{
+			name: "too many table previews",
+			blocks: func() []*runtimev1.WorkbookBlock {
+				parts := make([]*runtimev1.WorkbookTextPart, maxTablePreviews+1)
+				for i := range parts {
+					parts[i] = &runtimev1.WorkbookTextPart{Part: &runtimev1.WorkbookTextPart_DataSheetId{DataSheetId: "lines"}}
+				}
+				return []*runtimev1.WorkbookBlock{{
+					Component: "md", Geometry: geo(0, 0, 400, 100),
+					Content: &runtimev1.WorkbookBlock_Text{Text: &runtimev1.WorkbookTextBlock{Parts: parts}},
+				}}
+			},
+			want:     "501 table previews, which exceeds the limit of 500",
+			maxAlloc: rejectedEarly,
+		},
+		{
+			name:     "too many series in a chart",
+			blocks:   func() []*runtimev1.WorkbookBlock { return []*runtimev1.WorkbookBlock{chart(MaxColumnsPerSheet + 1)} },
+			want:     "201 series, which exceeds the limit of 200",
+			maxAlloc: rejectedEarly,
+		},
+		{
+			name: "too many series in the charts",
+			blocks: func() []*runtimev1.WorkbookBlock {
+				var blocks []*runtimev1.WorkbookBlock
+				for range maxChartSeries/MaxColumnsPerSheet + 1 {
+					blocks = append(blocks, chart(MaxColumnsPerSheet))
+				}
+				return blocks
+			},
+			want:     "the charts have more than 10000 series",
+			maxAlloc: rejectedEarly,
+		},
+		{
+			// Every row of a wide block spanned about 160 cells.
+			name: "line feeds in a wide text block",
+			blocks: func() []*runtimev1.WorkbookBlock {
+				return []*runtimev1.WorkbookBlock{text(0, 0, 10_000, 100, strings.Repeat("\n", 9_000))}
+			},
+			maxAlloc: 18 * mb, // Measured 10 MB.
+		},
+		{
+			// Every row spanned the columns to the block's left.
+			name: "line feeds in a text block far to the right",
+			blocks: func() []*runtimev1.WorkbookBlock {
+				return []*runtimev1.WorkbookBlock{text(maxBlockXPx, 0, 100, 100, strings.Repeat("\n", 2_000))}
+			},
+			maxAlloc: 18 * mb, // Measured 10 MB.
+		},
+		{
+			// Every row above the block was filled up to its column.
+			name: "a text block far down",
+			blocks: func() []*runtimev1.WorkbookBlock {
+				return []*runtimev1.WorkbookBlock{text(maxBlockXPx, maxBlockYPx, 100, 100, "a")}
+			},
+			maxAlloc: 18 * mb, // Measured 12 MB.
+		},
+		{
+			name: "more rows than a text block could take",
+			blocks: func() []*runtimev1.WorkbookBlock {
+				return []*runtimev1.WorkbookBlock{text(0, 0, 100, 100, strings.Repeat("\n", 20_000))}
+			},
+			maxAlloc: 18 * mb, // Measured 11 MB.
+		},
+		{
+			// A long line wraps to the block's width: 8 characters a row in a block one column wide.
+			name: "a long line in a narrow text block",
+			blocks: func() []*runtimev1.WorkbookBlock {
+				return []*runtimev1.WorkbookBlock{text(0, 0, 84, 100, strings.Repeat("a", 100_000))}
+			},
+			maxAlloc: 18 * mb, // Measured 10 MB.
+		},
+		{
+			name: "more rows than the text blocks could take",
+			blocks: func() []*runtimev1.WorkbookBlock {
+				var blocks []*runtimev1.WorkbookBlock
+				for i := range 3 {
+					blocks = append(blocks, text(uint32(i)*200, 0, 100, 100, strings.Repeat("\n", 8_000)))
+				}
+				return blocks
+			},
+			maxAlloc: 18 * mb, // Measured 11 MB.
+		},
+		{
+			name: "more text than the text blocks could hold",
+			blocks: func() []*runtimev1.WorkbookBlock {
+				return []*runtimev1.WorkbookBlock{text(0, 0, 100, 100, strings.Repeat("a", 1<<20)), text(200, 0, 100, 100, "b")}
+			},
+			maxAlloc: 60 * mb, // Measured 39 MB.
+		},
+		{
+			// KPI values wrap into bands below the block, as many as there are values.
+			name: "many KPI values",
+			blocks: func() []*runtimev1.WorkbookBlock {
+				values := make([]*runtimev1.WorkbookKpiValue, 20_000)
+				for i := range values {
+					values[i] = &runtimev1.WorkbookKpiValue{}
+				}
+				return []*runtimev1.WorkbookBlock{{
+					Component: "kpis", Geometry: geo(0, 0, 300, 100),
+					Content: &runtimev1.WorkbookBlock_Kpi{Kpi: &runtimev1.WorkbookKpiBlock{Values: values}},
+				}}
+			},
+			maxAlloc: 385 * mb, // Measured 254 MB.
+		},
+		{
+			// Blocks placed over each other write the same cells again. Their merged ranges overlap, and only the first is merged.
+			name: "text blocks over each other",
+			blocks: func() []*runtimev1.WorkbookBlock {
+				var blocks []*runtimev1.WorkbookBlock
+				for range maxBlocks {
+					blocks = append(blocks, text(0, 0, 10_000, 10_000, "a"))
+				}
+				return blocks
+			},
+			maxAlloc: 18 * mb, // Measured 12 MB.
+		},
+		{
+			// A wide block's text takes a merged range of a row per line, which counts as a cell each:
+			// with its cells and the header's, 990,000 line feeds come within 7,000 cells of the budget.
+			name: "line feeds up to the budget",
+			blocks: func() []*runtimev1.WorkbookBlock {
+				return []*runtimev1.WorkbookBlock{text(0, 0, 10_000, 100, strings.Repeat("\n", 990_000))}
+			},
+			maxAlloc: 380 * mb, // Measured 252 MB.
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := testRequest(t)
+			if tc.blocks != nil {
+				req.DashboardSheets[0].Blocks = tc.blocks()
+			}
+			if tc.mutate != nil {
+				tc.mutate(req)
+			}
+			wb := newRequest(t, req)
+			var err error
+			alloc := allocated(func() { err = Write(t.Context(), io.Discard, wb) })
+			if tc.want == "" {
+				require.NoError(t, err)
+			} else {
+				require.Error(t, err)
+				require.True(t, IsValidationError(err), "expected a validation error, got %v", err)
+				require.Contains(t, err.Error(), tc.want)
+			}
+			t.Logf("allocated %.1f MB", float64(alloc)/mb)
+			require.Less(t, alloc, tc.maxAlloc, "allocated %d MB", alloc/mb)
+		})
+	}
+}
+
+// TestWriteDataSheetAllocation checks that a data sheet small enough for excelize to keep its stream in memory isn't read back:
+// selecting the workbook's first sheet reads every sheet, which would decode the sheet from what the stream holds.
+func TestWriteDataSheetAllocation(t *testing.T) {
+	ds := &runtimev1.WorkbookDataSheet{Id: "numbers", Title: "Numbers"}
+	for i := range 10 {
+		ds.Columns = append(ds.Columns, &runtimev1.WorkbookColumn{Name: fmt.Sprintf("c%d", i), Type: runtimev1.WorkbookColumnType_WORKBOOK_COLUMN_TYPE_NUMBER})
+	}
+	for r := range 40_000 {
+		values := make([]any, len(ds.Columns))
+		for i := range values {
+			values[i] = float64(r * i)
+		}
+		ds.Rows = append(ds.Rows, row(t, values...))
+	}
+	req := testRequest(t)
+	req.DataSheets = append(req.DataSheets, ds)
+	wb := newRequest(t, req)
+	var err error
+	alloc := allocated(func() { err = Write(t.Context(), io.Discard, wb) })
+	require.NoError(t, err)
+	t.Logf("allocated %.1f MB", float64(alloc)/(1<<20))
+	// Measured 156 MB; selecting the first sheet once the data sheets were written allocated 770 MB.
+	require.Less(t, alloc, uint64(235<<20), "allocated %d MB", alloc>>20)
+}
+
+// TestWriteManyMerges checks that every merged range is written, however many a sheet has:
+// the stream adds a range to the sheet without comparing it to the others.
+func TestWriteManyMerges(t *testing.T) {
+	// Every KPI merges its label and its value across its columns: 6,000 KPIs merge 12,000 ranges.
+	values := make([]*runtimev1.WorkbookKpiValue, 6_000)
+	for i := range values {
+		values[i] = &runtimev1.WorkbookKpiValue{Label: fmt.Sprintf("KPI %d", i+1), Value: num(float64(i))}
+	}
+	req := testRequest(t)
+	req.DashboardSheets[0].Blocks = []*runtimev1.WorkbookBlock{{
+		Component: "kpis", Geometry: geo(0, 0, 10_000, 100),
+		Content: &runtimev1.WorkbookBlock_Kpi{Kpi: &runtimev1.WorkbookKpiBlock{Values: values}},
+	}}
+	var buf bytes.Buffer
+	require.NoError(t, Write(t.Context(), &buf, newRequest(t, req)))
+	f, err := excelize.OpenReader(bytes.NewReader(buf.Bytes()))
+	require.NoError(t, err)
+	defer f.Close()
+
+	const dashboard = "Campaign report"
+	merged, err := f.GetMergeCells(dashboard)
+	require.NoError(t, err)
+	require.Len(t, merged, 12_000)
+	// The block is 155 columns wide, which fits 77 KPIs a band of 5 rows: the last KPI is merged too.
+	last, err := excelize.CoordinatesToCellName(1+(5_999%77)*2, 8+(5_999/77)*5)
+	require.NoError(t, err)
+	label, err := f.GetCellValue(dashboard, last)
+	require.NoError(t, err)
+	require.Equal(t, "KPI 6000", label)
+}
+
+// TestWriteManySparklines checks that every KPI with a trend gets a sparkline, however many there are:
+// a sheet's sparklines are added in one call, since excelize adds sparklines by re-encoding the sheet's earlier ones.
+func TestWriteManySparklines(t *testing.T) {
+	values := make([]*runtimev1.WorkbookKpiValue, 250)
+	for i := range values {
+		values[i] = &runtimev1.WorkbookKpiValue{Label: "Impressions", Value: num(1), TrendColumn: "kpi_0"}
+	}
+	req := testRequest(t)
+	req.DashboardSheets[0].Blocks = []*runtimev1.WorkbookBlock{{
+		Component: "kpis", Geometry: geo(0, 0, 1_000, 100),
+		Content: &runtimev1.WorkbookBlock_Kpi{Kpi: &runtimev1.WorkbookKpiBlock{TrendDataSheetId: "kpis-trend", Values: values}},
+	}}
+	var buf bytes.Buffer
+	require.NoError(t, Write(t.Context(), &buf, newRequest(t, req)))
+	sheet := sheetXML(t, buf.Bytes(), "sheet1.xml")
+	require.Equal(t, 250, strings.Count(sheet, "<x14:sparkline>"))
+	require.Equal(t, 1, strings.Count(sheet, "<x14:sparklineGroup "))
+}
+
+// TestWriteNumberFormatBudget checks that values with number formats past the cap on distinct formats get none,
+// rather than a style each: excelize registers a style by looking through the earlier ones.
+func TestWriteNumberFormatBudget(t *testing.T) {
+	const rows = 3 * maxNumberFormats
+	ds := &runtimev1.WorkbookDataSheet{
+		Id:      "formats",
+		Title:   "Formats",
+		Columns: []*runtimev1.WorkbookColumn{{Name: "value", Type: runtimev1.WorkbookColumnType_WORKBOOK_COLUMN_TYPE_NUMBER}},
+	}
+	for i := range rows {
+		ds.Rows = append(ds.Rows, row(t, float64(i)))
+		ds.RowNumberFormats = append(ds.RowNumberFormats, fmt.Sprintf(`0.00" u%d"`, i))
+	}
+	req := testRequest(t)
+	req.DataSheets = append(req.DataSheets, ds)
+	var buf bytes.Buffer
+	require.NoError(t, Write(t.Context(), &buf, newRequest(t, req)))
+	f, err := excelize.OpenReader(bytes.NewReader(buf.Bytes()))
+	require.NoError(t, err)
+	defer f.Close()
+
+	styles := map[int]bool{}
+	for i := range rows {
+		style, err := f.GetCellStyle("Data - Formats", fmt.Sprintf("A%d", i+2))
+		require.NoError(t, err)
+		styles[style] = true
+	}
+	require.LessOrEqual(t, len(styles), maxNumberFormats)
+	// The first rows keep their formats; the last are left without one.
+	first, err := f.GetCellStyle("Data - Formats", "A2")
+	require.NoError(t, err)
+	style, err := f.GetStyle(first)
+	require.NoError(t, err)
+	require.NotNil(t, style.CustomNumFmt)
+	require.Equal(t, `0.00" u0"`, *style.CustomNumFmt)
+	last, err := f.GetCellStyle("Data - Formats", fmt.Sprintf("A%d", rows+1))
+	require.NoError(t, err)
+	require.Zero(t, last)
+}
+
+// TestWriteContext checks that Write stops once its context is done, wherever it is:
+// writing the data sheets, the dashboard sheets, or saving the file.
+func TestWriteContext(t *testing.T) {
+	t.Run("done before Write starts", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		err := Write(ctx, io.Discard, newRequest(t, testRequest(t)))
+		require.ErrorIs(t, err, context.Canceled)
+	})
+
+	// A first run records where Write checks its context; then the deadline passes at the first check of each place.
+	counter := &checkContext{Context: t.Context()}
+	require.NoError(t, Write(counter, io.Discard, newRequest(t, testRequest(t))))
+	for _, place := range []string{"(*writer).writeDataSheet", "(*writer).writeDashboardSheet", "(*writer).reserve", "(*writer).streamDashboardSheet", "ctxWriter.Write"} {
+		t.Run(place, func(t *testing.T) {
+			n := slices.IndexFunc(counter.checks, func(fn string) bool { return strings.HasSuffix(fn, "workbook."+place) })
+			require.GreaterOrEqual(t, n, 0, "Write doesn't check its context in %s", place)
+			err := Write(&checkContext{Context: t.Context(), deadline: n + 1}, io.Discard, newRequest(t, testRequest(t)))
+			require.ErrorIs(t, err, context.DeadlineExceeded)
+		})
+	}
+}
+
+// checkContext is a context whose deadline passes at a given check of Err (never if deadline is 0),
+// and which records the function behind every check, so a test can end Write's context at a chosen place.
+type checkContext struct {
+	context.Context
+	deadline int
+	checks   []string
+}
+
+func (c *checkContext) Err() error {
+	pc, _, _, _ := runtime.Caller(1)
+	c.checks = append(c.checks, runtime.FuncForPC(pc).Name())
+	if c.deadline > 0 && len(c.checks) >= c.deadline {
+		return context.DeadlineExceeded
+	}
+	return nil
+}
+
+// TestUnmarshal checks that Unmarshal decodes the data rows to about their size in the body,
+// stops at the first row or cell past MaxCells, and counts what protojson decodes.
+func TestUnmarshal(t *testing.T) {
+	const mb = 1 << 20
+	list := func(open, item string, n int, close string) []byte {
+		var b bytes.Buffer
+		b.Grow(len(open) + (len(item)+1)*n + len(close))
+		b.WriteString(open)
+		for i := range n {
+			if i > 0 {
+				b.WriteByte(',')
+			}
+			b.WriteString(item)
+		}
+		b.WriteString(close)
+		return b.Bytes()
+	}
+
+	rejected := []struct {
+		name     string
+		body     []byte
+		want     string
+		maxAlloc uint64
+	}{
+		{
+			// Protojson decoded a body like this to about 80 MB, and one of 64 MB to about 1.4 GB.
+			name:     "4 MB of empty rows",
+			body:     list(`{"canvas":"c","dataSheets":[{"id":"d","rows":[`, "[]", 1_250_000, `]}]}`),
+			want:     "the data sheets hold more than 1000000 cells",
+			maxAlloc: 1 << 20,
+		},
+		{
+			name:     "64 MB of empty rows",
+			body:     list(`{"canvas":"c","dataSheets":[{"id":"d","rows":[`, "[]", 64<<20/3, `]}]}`),
+			want:     "the data sheets hold more than 1000000 cells",
+			maxAlloc: 1 << 20,
+		},
+		{
+			name:     "64 MB of cells",
+			body:     list(`{"canvas":"c","dataSheets":[{"id":"d","rows":[[`, "0", 32<<20, `]]}]}`),
+			want:     "the data sheets hold more than 1000000 cells",
+			maxAlloc: 1 << 20,
+		},
+		{
+			name:     "row number formats",
+			body:     list(`{"canvas":"c","dataSheets":[{"id":"d","rowNumberFormats":[`, `""`, MaxCells+1, `]}]}`),
+			want:     "the data sheets have more than 1000000 row number formats",
+			maxAlloc: 1 << 20,
+		},
+		{
+			// Protojson holds each of these as a google.protobuf.Value.
+			name:     "values outside the rows",
+			body:     list(`{"canvas":"c","dashboardSheets":[{"blocks":[{"kpi":{"values":[{"value":[`, "0", maxJSONValues, `]}]}}]}]}`),
+			want:     "the request holds more than 500000 values and keys besides its data rows",
+			maxAlloc: 1 << 20,
+		},
+		{
+			name:     "data sheets that aren't objects",
+			body:     list(`{"canvas":"c","dataSheets":[`, "0", maxJSONValues+1, `]}`),
+			want:     "the request holds more than 500000 values and keys besides its data rows",
+			maxAlloc: 1 << 20,
+		},
+		{
+			// The decoder keeps the span of every rows key, and a dataRow for every totals key,
+			// so repeating them must stop at the cap rather than at the end of the body.
+			name:     "64 MB of repeated empty rows",
+			body:     list(`{"canvas":"c","dataSheets":[{"id":"d",`, `"rows":[]`, 64<<20/10, `}]}`),
+			want:     "the request holds more than 500000 values and keys besides its data rows",
+			maxAlloc: 32 * mb, // Measured 21.6 MB, against 630 MB before the decoder checked the caps at every key.
+		},
+		{
+			name:     "64 MB of repeated empty totals",
+			body:     list(`{"canvas":"c","dataSheets":[{"id":"d",`, `"totals":[]`, 64<<20/12, `}]}`),
+			want:     "the request holds more than 500000 values and keys besides its data rows",
+			maxAlloc: 32 * mb, // Measured 25.4 MB, against 590 MB.
+		},
+		{
+			name:     "objects",
+			body:     list(`{"canvas":"c","dataSheets":[`, "{}", maxJSONObjects+1, `]}`),
+			want:     "the request holds more than 100000 objects",
+			maxAlloc: 16 * mb, // Measured 10.4 MB.
+		},
+		{
+			name:     "a malformed body",
+			body:     []byte(`{"canvas": `),
+			want:     "failed to parse request",
+			maxAlloc: 1 << 20,
+		},
+	}
+	for _, tc := range rejected {
+		t.Run(tc.name, func(t *testing.T) {
+			var err error
+			alloc := allocated(func() { _, err = Unmarshal(tc.body) })
+			require.Error(t, err)
+			require.True(t, IsValidationError(err), "expected a validation error, got %v", err)
+			require.Contains(t, err.Error(), tc.want)
+			t.Logf("allocated %.1f MB", float64(alloc)/mb)
+			require.Less(t, alloc, tc.maxAlloc, "allocated %d bytes", alloc)
+		})
+	}
+
+	t.Run("error positions", func(t *testing.T) {
+		// Pretty-printed rows and totals keep their line breaks when they're taken out,
+		// so an error after them is reported at the line and column protojson gives.
+		body := []byte("{\n  \"dataSheets\": [{\n    \"rows\": [\n      [1, \"a\"],\n      [2, \"b\"]\n    ],\n    \"totals\": [\n      3\n    ]\n  }],\n  \"canvas\": 1\n}\n")
+		want := protojson.UnmarshalOptions{DiscardUnknown: true}.Unmarshal(body, &runtimev1.CanvasWorkbookExportRequest{})
+		require.Error(t, want)
+		require.Contains(t, want.Error(), "line 11:")
+		_, err := Unmarshal(body)
+		require.EqualError(t, err, "failed to parse request: "+want.Error())
+
+		// An error in the rows, which the decoder finds itself, is reported at the line and column protojson gives too.
+		body = []byte("{\n  \"dataSheets\": [{\n    \"rows\": [\n      [1, \"é\", x]\n    ]\n  }]\n}\n")
+		want = protojson.UnmarshalOptions{DiscardUnknown: true}.Unmarshal(body, &runtimev1.CanvasWorkbookExportRequest{})
+		require.ErrorContains(t, want, "syntax error (line 4:16)")
+		_, err = Unmarshal(body)
+		require.ErrorContains(t, err, "failed to parse request: syntax error (line 4:16)")
+
+		// Each character taken out is blanked with one space, so an error after one on the same line
+		// is reported at the column protojson gives, which counts characters.
+		body = []byte(`{"dataSheets":[{"rows":[["東京"]],"totals":["é"]}],"canvas":x}`)
+		want = protojson.UnmarshalOptions{DiscardUnknown: true}.Unmarshal(body, &runtimev1.CanvasWorkbookExportRequest{})
+		require.ErrorContains(t, want, "(line 1:")
+		_, err = Unmarshal(body)
+		require.EqualError(t, err, "failed to parse request: "+want.Error())
+	})
+
+	t.Run("strings", func(t *testing.T) {
+		// Brackets, commas and colons inside a string, with escaped quotes and backslashes, are text:
+		// counted, this one would be past the cap on objects.
+		title := strings.Repeat(`[{,:"\`, maxJSONObjects+1)
+		body, err := protojson.Marshal(&runtimev1.CanvasWorkbookExportRequest{Canvas: "c", Meta: &runtimev1.WorkbookMeta{Title: title}})
+		require.NoError(t, err)
+		req, err := Unmarshal(body)
+		require.NoError(t, err)
+		require.Equal(t, title, req.Title())
+	})
+
+	// The largest data sheets validate accepts, in rows of one cell and of ten.
+	// Protojson decoded them to about 150 MB and 100 MB.
+	largest := []struct {
+		name     string
+		columns  int
+		row      string
+		maxAlloc uint64
+	}{
+		// Measured 12.5 MB for an 11.4 MB body.
+		{name: "the largest request, in rows of one cell", columns: 1, row: "[12345.678]", maxAlloc: 19 * mb},
+		// Measured 10.6 MB for an 8.8 MB body.
+		{name: "the largest request, in rows of ten cells", columns: 10, row: `["Some dimension value",12345.678,0.123,987654,"2026-01-01T00:00:00Z",1.5,2.5,3.5,4.5,null]`, maxAlloc: 16 * mb},
+	}
+	for _, tc := range largest {
+		t.Run(tc.name, func(t *testing.T) {
+			var b bytes.Buffer
+			b.WriteString(`{"canvas":"c","dataSheets":[`)
+			sheets := 10
+			for s := range sheets {
+				if s > 0 {
+					b.WriteString(",")
+				}
+				fmt.Fprintf(&b, `{"id":"s%d","title":"Sheet %d","columns":[`, s, s)
+				for c := range tc.columns {
+					if c > 0 {
+						b.WriteString(",")
+					}
+					fmt.Fprintf(&b, `{"name":"c%d"}`, c)
+				}
+				b.WriteString(`],"rows":`)
+				b.Write(list("[", tc.row, MaxCells/sheets/tc.columns, "]"))
+				b.WriteString("}")
+			}
+			b.WriteString("]}")
+			size := b.Len()
+			var req *Request
+			var err error
+			alloc := allocated(func() { req, err = Unmarshal(b.Bytes()) })
+			require.NoError(t, err)
+			t.Logf("body %.1f MB, allocated %.1f MB", float64(size)/mb, float64(alloc)/mb)
+			require.Less(t, alloc, tc.maxAlloc, "allocated %d MB", alloc/mb)
+			require.Len(t, req.dataSheets, sheets)
+			last := req.dataSheets[sheets-1]
+			require.Len(t, last.Rows, MaxCells/sheets/tc.columns)
+			require.Equal(t, 12345.678, last.row(len(last.Rows)-1).cells(nil, tc.columns/10+1)[tc.columns/10].number)
+		})
+	}
 }

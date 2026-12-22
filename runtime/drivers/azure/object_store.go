@@ -171,6 +171,17 @@ func (c *Connection) newStorageClient() (*service.Client, error) {
 
 	if c.config.GetAccount() != "" {
 		svcURL := fmt.Sprintf("https://%s.blob.core.windows.net/", c.config.GetAccount())
+
+		// The default credential uses the runtime host's identity,
+		// so without host access, fall back to anonymous access to public containers like the S3 and GCS drivers do.
+		if !c.config.AllowHostAccess {
+			client, err := service.NewClientWithNoCredential(svcURL, nil)
+			if err != nil {
+				return nil, fmt.Errorf("failed service.NewClientWithNoCredential: %w", err)
+			}
+			return client, nil
+		}
+
 		cred, err := azidentity.NewDefaultAzureCredential(&azidentity.DefaultAzureCredentialOptions{
 			DisableInstanceDiscovery: true,
 		})

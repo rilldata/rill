@@ -8,6 +8,7 @@
   import type { PageData } from "./$types";
   import { PaidPlanTypes } from "@rilldata/web-admin/features/billing/plans/utils.ts";
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
+  import { createAdminServiceGetSlackIntegration } from "@rilldata/web-admin/client";
 
   let { children, data }: { children: Snippet; data: PageData } = $props();
 
@@ -16,6 +17,12 @@
 
   let organization = $derived($page.params.organization);
   let basePage = $derived(`/${organization}/-/settings`);
+
+  // The Slack tab is only shown where the Rill app for Slack is configured.
+  let slackIntegration = $derived(
+    createAdminServiceGetSlackIntegration(organization),
+  );
+  let showSlackSettings = $derived(!!$slackIntegration.data?.available);
 
   let isPaidPlan = $derived(
     data.subscription?.plan?.planType &&
@@ -37,6 +44,11 @@
           },
         ]
       : []),
+    {
+      label: m.settings_nav_slack(),
+      route: "/slack",
+      hasPermission: showSlackSettings,
+    },
   ]);
 </script>
 

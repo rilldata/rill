@@ -17,7 +17,9 @@ import {
   JWT_REFRESH_TIMEOUT,
   CHECK_RUNTIME_STORE_FOR_JWT_INTERVAL,
 } from "../constants";
+import { getLocale } from "../../lib/i18n/gen/runtime";
 import { createRequestAttributionInterceptor } from "./request-attribution";
+import { createLocaleInterceptor } from "./request-locale";
 import { RequestQueue, createQueueInterceptor } from "./request-queue";
 
 export type AuthContext = "user" | "mock" | "magic" | "embed";
@@ -82,6 +84,8 @@ export class RuntimeClient {
         // Names the RPC on every error or abort reason that leaves it, so error telemetry can attribute
         // unhandled rejections to a request (outermost: it must see the signal before the queue rejects)
         createRequestAttributionInterceptor(),
+        // Localizes display names and descriptions in resource responses to the user's locale
+        createLocaleInterceptor(getLocale),
         // Queue controls when requests fire
         createQueueInterceptor(this.requestQueue),
         // JWT interceptor adds auth header just before the network call

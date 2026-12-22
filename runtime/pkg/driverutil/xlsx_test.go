@@ -22,7 +22,7 @@ import (
 )
 
 func TestWriteXLSXConditionalFormats(t *testing.T) {
-	h, err := drivers.Open(t.Context(), "duckdb", "", "default", map[string]any{}, storage.MustNew(t.TempDir(), nil), activity.NewNoopClient(), zap.NewNop())
+	h, err := drivers.Open(t.Context(), "duckdb", "", "default", map[string]any{"allow_host_access": true}, storage.MustNew(t.TempDir(), nil), activity.NewNoopClient(), zap.NewNop())
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, h.Close()) })
 	olap, ok := h.AsOLAP("")

@@ -84,3 +84,33 @@ url: https://static.example.com/mcp
 		require.Equal(t, codes.NotFound, status.Code(err))
 	})
 }
+
+func TestDisconnectMCPServer(t *testing.T) {
+	rt, instanceID := testruntime.NewInstanceWithOptions(t, testruntime.InstanceOptions{
+		Files: map[string]string{
+			"rill.yaml": "",
+			"connectors/tracker.yaml": `
+type: connector
+driver: mcp
+url: https://mcp.example.com/mcp
+auth: oauth
+oauth_client_id: client-1
+`,
+		},
+	})
+	srv, err := server.NewServer(t.Context(), &server.Options{}, rt, zap.NewNop(), ratelimit.NewNoop(), activity.NewNoopClient())
+	require.NoError(t, err)
+
+	disconnect := func(userID string) error {
+		ctx := auth.WithClaims(t.Context(), &runtime.SecurityClaims{UserID: userID, Permissions: []runtime.Permission{runtime.UseAI}})
+		_, err := srv.DisconnectMCPServer(ctx, &runtimev1.DisconnectMCPServerRequest{InstanceId: instanceID, Connector: "tracker"})
+		return err
+	}
+
+	// A token without a subject, such as one for viewing as another user, doesn't own any authorizations.
+	err = disconnect("")
+	require.Equal(t, codes.PermissionDenied, status.Code(err))
+
+	// A signed-in user disconnects their own authorization.
+	require.NoError(t, disconnect("u"))
+}

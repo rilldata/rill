@@ -12,7 +12,7 @@ import type {
   V1Resource,
   V1TimeRangeSummary,
 } from "@rilldata/web-common/runtime-client";
-import { afterAll, beforeAll, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, vi } from "vitest";
 import { asyncWait } from "../../lib/waitUtils";
 
 export class DashboardFetchMocks {
@@ -22,16 +22,24 @@ export class DashboardFetchMocks {
   private resources = new Map<string, V1Resource>();
   // Error message per metrics view whose time range summary request fails.
   private timeRangeErrors = new Map<string, string>();
+  // Error message per metrics view whose `MetricsViewTimeRanges` request alone fails.
+  private resolvedRillTimesErrors = new Map<string, string>();
   private aggregationRequestMocks: {
     regex: RegExp;
     response: V1MetricsViewAggregationResponse;
   }[] = [];
+  // Parsed bodies of the Connect requests received since the current test started.
+  private requests: { method: string; body: any }[] = [];
 
   public static useDashboardFetchMocks(): DashboardFetchMocks {
     const mock = new DashboardFetchMocks();
 
     beforeAll(() => {
       vi.stubGlobal("fetch", (url, { body }) => mock.fetchMock(url, body));
+    });
+
+    beforeEach(() => {
+      mock.clearRequests();
     });
 
     afterAll(() => {
@@ -202,25 +210,17 @@ export class DashboardFetchMocks {
     this.timeRangeErrors.set(metricsViewName, message);
   }
 
+  /** Fails only `MetricsViewTimeRanges` for the metrics view, so its summary still loads. Pass no message to stop failing. */
+  public mockResolvedRillTimesError(metricsViewName: string, message?: string) {
+    if (message) this.resolvedRillTimesErrors.set(metricsViewName, message);
+    else this.resolvedRillTimesErrors.delete(metricsViewName);
+  }
+
   public mockMetricsViewAggregation(
     regex: RegExp,
     response: V1MetricsViewAggregationResponse,
   ) {
     this.aggregationRequestMocks.push({ regex, response });
-  }
-
-  public mockMetricsViewTimeRanges(
-    metricsViewName: string,
-    start: string,
-    end: string,
-  ) {
-    this.responses.set(
-      `queries__metrics-views__time-ranges__${metricsViewName}`,
-      {
-        timeRanges: [{ start, end }],
-        resolvedTimeRanges: [{ expression: "PT6H", start, end }],
-      },
-    );
   }
 
   public mockResolvedRillTimes(
@@ -234,6 +234,20 @@ export class DashboardFetchMocks {
         ...tr,
       })),
     );
+  }
+
+  /**
+   * Parsed bodies of the Connect requests received since the current test started or `clearRequests` was called,
+   * limited to those for `method` if given.
+   */
+  public getRequests(method?: string): any[] {
+    return this.requests
+      .filter((request) => !method || request.method === method)
+      .map((request) => request.body);
+  }
+
+  public clearRequests() {
+    this.requests = [];
   }
 
   private async fetchMock(url: string, body: string | Uint8Array | undefined) {
@@ -313,6 +327,7 @@ export class DashboardFetchMocks {
       bodyStr = "";
     }
     const parsed = bodyStr ? JSON.parse(bodyStr) : {};
+    this.requests.push({ method, body: parsed });
     let responseData: unknown;
 
     if (service === "RuntimeService" && method === "GetExplore") {
@@ -337,6 +352,18 @@ export class DashboardFetchMocks {
         {
           code: "internal",
           message: this.timeRangeErrors.get(parsed.metricsViewName),
+        },
+        { status: 500 },
+      );
+    } else if (
+      service === "QueryService" &&
+      method === "MetricsViewTimeRanges" &&
+      this.resolvedRillTimesErrors.has(parsed.metricsViewName)
+    ) {
+      return Response.json(
+        {
+          code: "internal",
+          message: this.resolvedRillTimesErrors.get(parsed.metricsViewName),
         },
         { status: 500 },
       );

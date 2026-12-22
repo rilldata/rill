@@ -62,6 +62,10 @@ func TestEvaluateBool(t *testing.T) {
 			wantErr: true,
 		},
 		{
+			expr:    "NULL = 'example.com'",
+			wantErr: true,
+		},
+		{
 			expr:    "",
 			wantErr: true,
 		},
@@ -77,4 +81,12 @@ func TestEvaluateBool(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestValidateBool(t *testing.T) {
+	require.NoError(t, ValidateBool("1 = 1"))
+	require.NoError(t, ValidateBool("NULL = 'example.com'"))
+	require.NoError(t, ValidateBool("false OR NULL != 'example.com'"))
+	require.Error(t, ValidateBool("1 + 1"))
+	require.Error(t, ValidateBool("syntax 'error"))
 }

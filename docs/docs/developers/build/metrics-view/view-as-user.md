@@ -72,7 +72,7 @@ While a mock user is active, a **Viewing as `<email>`** chip replaces the button
 The chip on its own only tells you the mock user is active — the important check is that the dashboard values below it actually change. Compare the same dashboard before and after a mock user is applied:
 
 - **Before** (your own view): `Requests` is **6.60M** across many domains — `askamanager.org`, `play.google.com`, `fubo.tv`, `sling.com`, and so on.
-- **After** (viewing as `partner@askamanager.org` with `row_filter: app_site_domain = '{{ .user.domain }}'`): `Requests` drops to **151k**, the App Site Domain leaderboard collapses to a single row (`askamanager.org`), and every other dimension (Pub Name, Device State, Ad Size, …) is reduced to just the values that appear inside that domain.
+- **After** (viewing as `partner@askamanager.org` with `row_filter: app_site_domain = {{ as_sql_string .user.domain }}`): `Requests` drops to **151k**, the App Site Domain leaderboard collapses to a single row (`askamanager.org`), and every other dimension (Pub Name, Device State, Ad Size, …) is reduced to just the values that appear inside that domain.
 
 ![Dashboard showing a filtered subset of data for the mocked user](/img/manage/access-policies/rill-developer-viewing-as-filtered-data.png)
 
@@ -119,7 +119,7 @@ The examples below assume the [security policies from the reference](/developers
 ```yaml
 # metrics view
 security:
-  row_filter: "domain = '{{ .user.domain }}'"
+  row_filter: "domain = {{ as_sql_string .user.domain }}"
 ```
 
 ```yaml
@@ -180,8 +180,8 @@ When your app passes [custom attributes at embed time](/developers/embed/iframe#
 # metrics view
 security:
   row_filter: >
-    app_site_name = '{{ .user.app_site_name }}' AND
-    pub_name      = '{{ .user.pub_name }}'
+    app_site_name = {{ as_sql_string .user.app_site_name }} AND
+    pub_name      = {{ as_sql_string .user.pub_name }}
 ```
 
 ```yaml

@@ -4,6 +4,8 @@ import { buildExpandKey } from "./pivot-expand-keys";
 import {
   getExpandLevelRowLimit,
   getRowExpansion,
+  isExpandedByLevel,
+  MAX_EXPAND_LEVELS,
   toExpandedOverrides,
 } from "./pivot-expand-level";
 import type { PivotDataRow } from "./types";
@@ -130,6 +132,27 @@ describe("getRowExpansion", () => {
     );
     expect(keys).toEqual([key("IN")]);
     expect([...levelKeys]).toEqual([key("US")]);
+  });
+});
+
+describe("MAX_EXPAND_LEVELS", () => {
+  // Two row dimensions past the cap, one loaded row each.
+  const dims = Array.from({ length: MAX_EXPAND_LEVELS + 2 }, (_, i) => `d${i}`);
+  const row = (depth: number): PivotDataRow =>
+    depth === dims.length - 1
+      ? { d0: "v" }
+      : { d0: "v", subRows: [row(depth + 1)] };
+  const key = (depth: number) =>
+    buildExpandKey(dims.slice(0, depth), Array(depth).fill("v"));
+  const pivot = { expandLevel: dims.length - 1, expanded: {} };
+
+  it("opens rows down to the last row dimension under the cap", () => {
+    const { keys } = getRowExpansion(pivot, dims, [row(0)]);
+    expect(keys).toEqual(
+      Array.from({ length: MAX_EXPAND_LEVELS - 1 }, (_, i) => key(i + 1)),
+    );
+    expect(isExpandedByLevel(pivot, key(MAX_EXPAND_LEVELS - 1))).toBe(true);
+    expect(isExpandedByLevel(pivot, key(MAX_EXPAND_LEVELS))).toBe(false);
   });
 });
 

@@ -33,6 +33,7 @@
     getEmbedCreateAlertState,
   } from "@rilldata/web-admin/features/embeds/embed-alerts.ts";
   import { EmbedStore } from "@rilldata/web-common/features/embeds/embed-store.ts";
+  import { matchesTags } from "@rilldata/web-common/features/resources/resource-filter-utils.ts";
   import { embedPersonalCanvasesEnabled } from "@rilldata/web-admin/features/embeds/embed-personal-canvases.ts";
   import { getPersonalFilteredResourceByName } from "@rilldata/web-admin/features/personal-files/selectors.ts";
 
@@ -41,6 +42,7 @@
 
   const runtimeClient = useRuntimeClient();
   const navigationEnabled = !!EmbedStore.getInstance()?.navigationEnabled;
+  const embedDashboardTags = EmbedStore.getInstance()?.dashboardTags ?? [];
   const { twoTieredNavigation, dashboardChat } = featureFlags;
 
   $: onProjectPage = !activeResource;
@@ -88,8 +90,16 @@
 
   $: shouldRender = navigationEnabled || navigationBarEnabled || showActions;
 
+  // An embed can limit the dashboards it lists to tags.
+  // The current dashboard is always listed, since it can be outside of them, such as an explore dashboard that a canvas drilled through to.
+  $: listedDashboards = dashboards?.filter(
+    (dashboard) =>
+      dashboard === currentResource ||
+      matchesTags(dashboard, embedDashboardTags),
+  );
+
   $: breadcrumbOptions = {
-    options: dashboards?.reduce((map, { meta, explore, canvas }) => {
+    options: listedDashboards?.reduce((map, { meta, explore, canvas }) => {
       const name = meta.name.name;
       const isExplore = !!explore;
       return map.set(name.toLowerCase(), {

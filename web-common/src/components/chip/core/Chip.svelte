@@ -8,6 +8,7 @@
   import Tooltip from "../../tooltip/Tooltip.svelte";
   import TooltipContent from "../../tooltip/TooltipContent.svelte";
   import { PinIcon } from "lucide-svelte";
+  import type { HTMLButtonAttributes } from "svelte/elements";
 
   export let removable = false;
   export let active = false;
@@ -32,6 +33,9 @@
   export let onRemove: () => void = () => {};
   export let onclick: ((e: MouseEvent) => void) | undefined = undefined;
   export let onmousedown: ((e: MouseEvent) => void) | undefined = undefined;
+  // A menu trigger's props (from a bits-ui `child` snippet) for the body button,
+  // so the button that takes focus announces the menu and its open state.
+  export let triggerProps: HTMLButtonAttributes | undefined = undefined;
 
   const tooltipSuppression = getContext<Writable<boolean>>(
     "rill:app:childRequestedTooltipSuppression",
@@ -118,6 +122,7 @@
           aria-label={`Open ${label}`}
           class="text-inherit w-full select-none truncate flex items-center justify-between gap-x-1 px-0.5"
           type="button"
+          {...triggerProps}
         >
           <slot name="body" />
 

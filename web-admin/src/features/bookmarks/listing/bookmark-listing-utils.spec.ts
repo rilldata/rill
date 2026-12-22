@@ -142,6 +142,28 @@ describe("buildBookmarkRows", () => {
     expect(rows.map((r) => r.bookmark.id)).toEqual(["personal"]);
   });
 
+  it("only lists the bookmarks of the given dashboards when asked to", () => {
+    const bookmarks = [
+      bookmark({ id: "listed", resourceName: "auction_explore" }),
+      bookmark({ id: "other", resourceName: "bids_explore" }),
+      bookmark({
+        id: "listed_canvas",
+        resourceKind: ResourceKind.Canvas,
+        resourceName: "overview_canvas",
+      }),
+    ];
+    const rows = buildBookmarkRows({
+      bookmarks,
+      dashboards,
+      organization: "org",
+      project: "proj",
+      isEmbedded: true,
+      onlyListedDashboards: true,
+      recentlyUsed: {},
+    });
+    expect(rows.map((r) => r.bookmark.id)).toEqual(["listed", "listed_canvas"]);
+  });
+
   it("uses the server-computed manage permission", () => {
     const rows = rowsFor([
       bookmark({ id: "mine", canManage: true }),

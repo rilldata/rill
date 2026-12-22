@@ -510,6 +510,10 @@ export interface V1DeleteServiceResponse {
   service?: V1Service;
 }
 
+export interface V1DeleteSlackIntegrationResponse {
+  [key: string]: unknown;
+}
+
 export interface V1DeleteUserResponse {
   [key: string]: unknown;
 }
@@ -874,6 +878,15 @@ export interface V1GetReportMetaResponse {
 export interface V1GetServiceResponse {
   service?: V1OrganizationMemberService;
   projectMemberships?: V1ProjectMemberService[];
+}
+
+export interface V1GetSlackIntegrationResponse {
+  /** Whether the Rill app for Slack is configured on this Rill Cloud. If false, it can't be installed. */
+  available?: boolean;
+  /** URL that installs the Rill app into a Slack workspace for the organization.
+It must be opened in the browser of an org admin, since it relies on the admin's session. */
+  installUrl?: string;
+  installation?: V1SlackInstallation;
 }
 
 export interface V1GetUserResponse {
@@ -1592,6 +1605,30 @@ export interface V1SetSuperuserResponse {
   [key: string]: unknown;
 }
 
+/**
+ * SlackInstallation is the Rill app for Slack installed in a Slack workspace for an organization.
+ */
+export interface V1SlackInstallation {
+  /** Slack's ID of the workspace. */
+  teamId?: string;
+  /** Name of the workspace. */
+  teamName?: string;
+  /** URL of the workspace, e.g. "https://example.slack.com/". */
+  teamUrl?: string;
+  /** Email of the Rill user who installed the app, if they still exist. */
+  installedByUserEmail?: string;
+  /** Permissions (OAuth scopes) the workspace granted the app. */
+  scopes?: string[];
+  /** Permissions the app needs but the workspace didn't grant. If not empty, an org admin should reinstall the app. */
+  missingScopes?: string[];
+  /** Whether the app answers in the workspace. A paused app only replies that it is paused. */
+  enabled?: boolean;
+  /** Number of Slack users who connected their Rill account. */
+  connectedUsers?: number;
+  createdOn?: string;
+  updatedOn?: string;
+}
+
 export interface V1StartDeploymentResponse {
   deployment?: V1Deployment;
 }
@@ -1868,6 +1905,10 @@ export interface V1UpdateProjectVariablesResponse {
 
 export interface V1UpdateServiceResponse {
   service?: V1Service;
+}
+
+export interface V1UpdateSlackIntegrationResponse {
+  installation?: V1SlackInstallation;
 }
 
 export interface V1UpdateUserPreferencesRequest {
@@ -2363,6 +2404,11 @@ Cannot be combined with `resource`, and requires the `external_user_id` of the e
 It is only meaningful when `navigation` is true; the bar is always hidden when `navigation` is false.
 In-dashboard navigation, such as the canvas drill-through to an explore dashboard, remains available. */
   hideNavigationBar?: boolean;
+  /** DashboardTags limits the dashboards the embed lists to those with any of these tags, and hides the tag filter.
+It applies to the home page, the dashboard switcher in the navigation bar and the bookmarks list.
+It is only meaningful when `navigation` is true.
+It decides which dashboards the embed lists, not which ones the user can access; use security policies for that. */
+  dashboardTags?: string[];
   /** Blob containing UI state for rendering the initial embed. Not currently supported. */
   state?: string;
   /** DEPRECATED: Additional parameters to set outright in the generated URL query. */
@@ -2533,6 +2579,11 @@ export type AdminServiceUpdateServiceBodyAttributes = {
 export type AdminServiceUpdateServiceBody = {
   newName?: string;
   attributes?: AdminServiceUpdateServiceBodyAttributes;
+};
+
+export type AdminServiceUpdateSlackIntegrationBody = {
+  /** Whether the app answers in the workspace. A paused app only replies that it is paused. */
+  enabled?: boolean;
 };
 
 export type AdminServiceListOrganizationMemberUsergroupsParams = {

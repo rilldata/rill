@@ -3,15 +3,21 @@ package slack
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"text/template"
+	"time"
 
 	"github.com/mitchellh/mapstructure"
 	"github.com/rilldata/rill/runtime/drivers"
 	"github.com/rilldata/rill/runtime/pkg/activity"
 	"github.com/rilldata/rill/runtime/pkg/email"
+	"github.com/rilldata/rill/runtime/pkg/safehttp"
 	"github.com/rilldata/rill/runtime/storage"
 	"go.uber.org/zap"
 )
+
+// webhookTimeout bounds a single webhook request.
+const webhookTimeout = 30 * time.Second
 
 var spec = drivers.Spec{
 	DisplayName: "Slack",
@@ -42,15 +48,17 @@ func (d driver) Open(_ context.Context, _, instanceID string, config map[string]
 		return nil, fmt.Errorf("slack driver can't be shared")
 	}
 	conf := &configProperties{}
-	err := mapstructure.Decode(config, conf)
+	err := mapstructure.WeakDecode(config, conf)
 	if err != nil {
 		return nil, err
 	}
 
 	conn := &handle{
-		config:    conf,
-		logger:    logger,
-		templates: template.Must(template.New("").ParseFS(templatesFS, "templates/slack/*.slack")),
+		config: conf,
+		logger: logger,
+		// Webhook URLs come from reports and alerts, so hosted runtimes must not let them reach internal services.
+		webhookClient: safehttp.NewHTTPClient(conf.AllowHostAccess, webhookTimeout),
+		templates:     template.Must(template.New("").ParseFS(templatesFS, "templates/slack/*.slack")),
 	}
 	return conn, nil
 }
@@ -64,9 +72,10 @@ func (d driver) TertiarySourceConnectors(ctx context.Context, src map[string]any
 }
 
 type handle struct {
-	config    *configProperties
-	logger    *zap.Logger
-	templates *template.Template
+	config        *configProperties
+	logger        *zap.Logger
+	webhookClient *http.Client
+	templates     *template.Template
 }
 
 var _ drivers.Handle = &handle{}
@@ -79,7 +88,7 @@ func (h *handle) Ping(ctx context.Context) error {
 	}
 
 	// Create a test notifier to verify the token
-	notifier, err := newNotifier(h.config.BotToken, nil)
+	notifier, err := newNotifier(h.config.BotToken, h.webhookClient, nil)
 	if err != nil {
 		return fmt.Errorf("failed to create notifier: %w", err)
 	}
@@ -109,6 +118,7 @@ func (h *handle) MigrationStatus(ctx context.Context) (current, desired int, err
 }
 
 func (h *handle) Close() error {
+	h.webhookClient.CloseIdleConnections()
 	return nil
 }
 
@@ -174,9 +184,12 @@ func (h *handle) AsEmailSender() (email.Sender, bool) {
 }
 
 func (h *handle) AsNotifier(properties map[string]any) (drivers.Notifier, error) {
-	return newNotifier(h.config.BotToken, properties)
+	return newNotifier(h.config.BotToken, h.webhookClient, properties)
 }
 
 type configProperties struct {
 	BotToken string `mapstructure:"bot_token"`
+	// AllowHostAccess is preset by the runtime.
+	// Without it, webhooks refuse loopback, private and link-local addresses.
+	AllowHostAccess bool `mapstructure:"allow_host_access"`
 }

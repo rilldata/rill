@@ -34,17 +34,17 @@ In the below example, we are importing data from Snowflake to ClickHouse using S
 type: model
 materialize: true 
 
--- the source of data in Snowflake
+# the source of data in Snowflake
 connector: snowflake
 sql: >
   select * from CUSTOMER limit 1001
 
--- the staging table in S3
+# the staging table in S3
 stage:
   connector: s3
   path: s3://rill-developer.rilldata.io/snow
 
--- the output clickhouse connector
+# the output clickhouse connector
 output:
   connector: clickhouse
   materialize: true

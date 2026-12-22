@@ -17,7 +17,7 @@ import (
 
 func TestExecute(t *testing.T) {
 	tempDir := t.TempDir()
-	duckDB, err := drivers.Open(t.Context(), "duckdb", "", "default", map[string]any{}, storage.MustNew(t.TempDir(), nil), activity.NewNoopClient(), zap.NewNop())
+	duckDB, err := drivers.Open(t.Context(), "duckdb", "duckdb", "default", map[string]any{"allow_host_access": true}, storage.MustNew(t.TempDir(), nil).WithPrefix("default", "duckdb"), activity.NewNoopClient(), zap.NewNop())
 	require.NoError(t, err)
 	defer duckDB.Close()
 

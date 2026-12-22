@@ -4,6 +4,7 @@ import grammar from "./measure-expression.js";
 import {
   EPHEMERAL_MEASURE_FUNCTIONS,
   MAX_EPHEMERAL_EXPRESSION_LENGTH,
+  expressionSumsAcrossDimensionValues,
   formatMeasureRef,
   parseMeasureExpression,
 } from "./expression-parser";
@@ -190,5 +191,27 @@ describe("parseMeasureExpression", () => {
       "round",
       "sqrt",
     ]);
+  });
+});
+
+describe("expressionSumsAcrossDimensionValues", () => {
+  // revenue, cost and "total volume" add up across dimension values, impressions doesn't.
+  const isSummable = (name: string) =>
+    ["revenue", "cost", "total volume"].includes(name);
+  const cases: Array<[string, boolean]> = [
+    ["revenue - cost", true],
+    ['-(revenue + "total volume")', true],
+    ["0.4 * revenue", true],
+    ["revenue * 2 / 100", true],
+    ["revenue / cost", false],
+    ["revenue * cost", false],
+    ["revenue + 1", false],
+    ["revenue + impressions", false],
+    ["round(revenue)", false],
+    ["revenue % 2", false],
+    ["revenue -", false],
+  ];
+  it.each(cases)("%s", (expr, sums) => {
+    expect(expressionSumsAcrossDimensionValues(expr, isSummable)).toBe(sums);
   });
 });
