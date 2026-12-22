@@ -65,11 +65,11 @@
 <div class="flex flex-col gap-y-2 size-full">
   {#if hasTimeSeries}
     <TimeFilters
-      enableComparisonShortcut
       {timeFilterManager}
       {metricsViewsProvider}
       {yamlConfigProvider}
       config={{
+        enableComparisonShortcut: true,
         showTimeDimensionSelector: true,
         showFullRange: true,
         showWatermark: true,

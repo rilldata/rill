@@ -136,6 +136,12 @@ export class ExpressionFilterManager implements UrlParamsStore {
       // A chip edits its manager directly, so this is where a mode chosen in the filter bar is seen.
       this.syncPendingExcludes();
       this.topLevelJoiner?.removeEmptyManagers();
+      if (
+        this.temporaryFilterName &&
+        !this.filterManagersMap[this.temporaryFilterName]
+      ) {
+        this.temporaryFilterName = undefined;
+      }
       this.storeSync.stateChanged();
     });
 
@@ -443,29 +449,6 @@ export class ExpressionFilterManager implements UrlParamsStore {
       this.topLevelJoiner.maybeAddMeasureFilter(measureFilterManager);
     }
     return ret;
-  }
-
-  public removeFilter(name: string) {
-    const filter = this.filterManagersMap[name];
-    if (!filter) return;
-
-    if (this.temporaryFilterName === name) this.temporaryFilterName = undefined;
-    if (
-      !this.yamlConfigProvider.pinnedFilters[name] &&
-      !this.yamlConfigProvider.requiredFilters[name]
-    ) {
-      const managers = this.topLevelJoiner.managers;
-      this.topLevelJoiner.managers = {
-        ...managers,
-        dimensionManagers: managers.dimensionManagers.filter(
-          (manager) => manager.name !== name,
-        ),
-        measureManagers: managers.measureManagers.filter(
-          (manager) => manager.name !== name,
-        ),
-      };
-    }
-    filter.clear();
   }
 
   public clear() {

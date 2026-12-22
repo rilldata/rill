@@ -20,6 +20,7 @@
     type PivotChipData,
     PivotChipType,
     type PivotMeasureFormatting,
+    type PivotSidebarTarget,
     type PivotTableMode,
   } from "./types";
   import {
@@ -59,12 +60,16 @@
 </script>
 
 <script lang="ts">
+  import type { Action } from "svelte/action";
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
 
   export let items: PivotChipData[] = [];
   export let placeholder: string | null = null;
   export let zone: Zone;
   export let tableMode: PivotTableMode = "nest";
+  export let registerTarget:
+    | Action<HTMLElement, PivotSidebarTarget>
+    | undefined = undefined;
   export let onUpdate: (items: PivotChipData[]) => void = () => {};
   // When provided, measure chips in drop zones expose per-measure conditional
   // formatting controls in a dropdown on the chip.
@@ -82,6 +87,17 @@
     undefined;
   export let onDeleteEphemeralMeasure: ((id: string) => void) | undefined =
     undefined;
+
+  type FieldTarget = Extract<PivotSidebarTarget, { kind: "field" }>;
+
+  const registerField: Action<
+    HTMLElement,
+    Pick<FieldTarget, "id" | "action">
+  > = (node, field) => {
+    if (zone === "Time" || zone === "Measures" || zone === "Dimensions") {
+      return registerTarget?.(node, { ...field, kind: "field", section: zone });
+    }
+  };
 
   const isDropLocation = zone === "columns" || zone === "rows";
   const DRAG_START_THRESHOLD_PX = 4;
@@ -424,6 +440,7 @@
         {:else}
           <PivotChip
             {item}
+            registerButton={(node) => registerField(node, { id: item.id })}
             grab
             removable={isDropLocation}
             onmousedown={(e) => handleMouseDown(e, item)}
@@ -448,6 +465,7 @@
               <Tooltip distance={8} location="top" alignment="start">
                 <button
                   class="icon-wrapper"
+                  use:registerField={{ id: item.id, action: "edit" }}
                   onclick={() => onEditEphemeralMeasure?.(item.id)}
                   aria-label={m.dashboard_pivot_ephemeral_edit_title()}
                   type="button"
@@ -463,6 +481,7 @@
               <Tooltip distance={8} location="top" alignment="start">
                 <button
                   class="icon-wrapper"
+                  use:registerField={{ id: item.id, action: "delete" }}
                   onclick={() => onDeleteEphemeralMeasure?.(item.id)}
                   aria-label={m.common_delete()}
                   type="button"
@@ -480,6 +499,7 @@
               <button
                 class="icon-wrapper"
                 data-pivot-placement="rows"
+                use:registerField={{ id: item.id, action: "rows" }}
                 onclick={() => addField(item, true)}
                 aria-label={m.dashboard_add_row()}
                 type="button"
@@ -496,6 +516,7 @@
             <button
               class="icon-wrapper"
               data-pivot-placement="columns"
+              use:registerField={{ id: item.id, action: "columns" }}
               onclick={() => addField(item, false)}
               aria-label={m.dashboard_add_column()}
               type="button"

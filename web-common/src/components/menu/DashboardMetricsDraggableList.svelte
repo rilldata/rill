@@ -30,9 +30,25 @@
   } from "./tag-utils";
   import { DashboardShortcutAction } from "@rilldata/web-common/features/dashboards/shortcuts/dashboard-shortcuts";
 
-  import { tick } from "svelte";
+  import {
+    activatePickerTarget,
+    consumePickerKey,
+    createPickerNavigation,
+    focusPickerIndex,
+    focusPickerTarget,
+    isPickerKey,
+  } from "./picker-navigation";
 
-  type PickerColumn = "items" | "tags";
+  type PickerItem =
+    | { column: "tags"; id: string; index: number; section?: never }
+    | {
+        column: "items";
+        id: string;
+        index: number;
+        section: "shown" | "hidden";
+      };
+  const navigation = createPickerNavigation<PickerItem>();
+  const registerTarget = navigation.register;
   type SelectableItem = MetricsViewSpecMeasure | MetricsViewSpecDimension;
 
   export let selectedItems: string[];
@@ -47,7 +63,7 @@
   export let onEditEphemeral: ((name: string) => void) | undefined = undefined;
   export let onSelectedChange: (items: string[]) => void;
 
-  let pickerElement: HTMLDivElement | null = null;
+  let search: HTMLInputElement | HTMLTextAreaElement | undefined;
   function editEphemeral(e: Event, name: string) {
     e.stopPropagation();
     active = false;
@@ -56,97 +72,90 @@
 
   let searchText = "";
 
-  function pickerTargets(column: PickerColumn, section?: string) {
-    return Array.from(
-      pickerElement?.querySelectorAll<HTMLButtonElement>(
-        `[data-picker-column="${column}"]${section ? `[data-picker-section="${section}"]` : ""}`,
-      ) ?? [],
-    );
-  }
-
-  function focusPickerTarget(
-    column: PickerColumn,
-    index: number,
-    section?: string,
+  function pickerTargets(
+    column: PickerItem["column"],
+    section?: PickerItem["section"],
   ) {
-    const targets = pickerTargets(column, section);
-    const target = targets[Math.max(0, Math.min(index, targets.length - 1))];
-    target?.focus();
-    target?.scrollIntoView({ block: "nearest" });
+    return navigation
+      .targets()
+      .filter(
+        (item) =>
+          item.column === column &&
+          (section === undefined || item.section === section),
+      )
+      .sort(
+        (a, b) =>
+          Number(a.section === "hidden") - Number(b.section === "hidden") ||
+          a.index - b.index,
+      );
   }
 
   async function handlePickerKeydown(event: KeyboardEvent) {
-    if (
-      event.defaultPrevented ||
-      event.ctrlKey ||
-      event.metaKey ||
-      event.altKey
-    )
-      return;
-    const target = event.target;
-    if (!(target instanceof HTMLElement)) return;
-    const search = pickerElement?.querySelector<HTMLInputElement>(
-      'input[role="textbox"]',
-    );
-    if (target === search) {
+    if (!isPickerKey(event)) return;
+    if (event.target === search) {
       if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-      event.preventDefault();
-      event.stopPropagation();
-      const column = pickerTargets("items").length ? "items" : "tags";
-      focusPickerTarget(
-        column,
-        event.key === "ArrowDown" ? 0 : pickerTargets(column).length - 1,
+      const items = pickerTargets("items");
+      const targets = items.length ? items : pickerTargets("tags");
+      if (!targets.length) return;
+      consumePickerKey(event);
+      focusPickerIndex(
+        targets,
+        event.key === "ArrowDown" ? 0 : targets.length - 1,
       );
       return;
     }
 
-    const button = target.closest<HTMLButtonElement>("[data-picker-column]");
-    const column = button?.dataset.pickerColumn;
-    if (!button || (column !== "items" && column !== "tags")) return;
-    const index = pickerTargets(column).indexOf(button);
-    const section = button.dataset.pickerSection;
+    const target = navigation.target(event);
+    if (!target) return;
+    const { column, section, id } = target;
+    const targets = pickerTargets(column);
+    const index = targets.indexOf(target);
     const otherSection = section === "shown" ? "hidden" : "shown";
-    if (
-      ["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Tab"].includes(
-        event.key,
-      )
-    ) {
-      if (
-        event.key === "Tab" &&
-        (column !== "items" || !pickerTargets("items", otherSection).length)
-      )
-        return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (event.key === "ArrowUp" && index === 0) search?.focus();
-      else if (event.key === "ArrowUp") focusPickerTarget(column, index - 1);
-      else if (event.key === "ArrowDown") focusPickerTarget(column, index + 1);
-      else if (
-        column === "items" &&
-        (event.key === "Tab" ||
-          (event.key === "ArrowRight" && section === "shown") ||
-          (event.key === "ArrowLeft" && section === "hidden"))
-      )
-        focusPickerTarget("items", 0, otherSection);
-      else if (event.key === "ArrowLeft" && column === "items")
-        focusPickerTarget("tags", index);
-      else if (event.key === "ArrowRight" && column === "tags")
-        focusPickerTarget("items", index);
-    } else if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      event.stopPropagation();
-      const id = button.dataset.pickerId;
-      const sectionIndex = pickerTargets(column, section).indexOf(button);
-      button.click();
-      await tick();
-      const movedItem = pickerTargets(column).find(
-        (item) => item.dataset.pickerId === id,
-      );
-      if (column === "items" && movedItem?.dataset.pickerSection !== section) {
-        const remaining = pickerTargets(column, section);
-        if (remaining.length) focusPickerTarget(column, sectionIndex, section);
-        else movedItem?.focus();
-      } else movedItem?.focus();
+
+    switch (event.key) {
+      case "ArrowUp":
+      case "ArrowDown":
+        consumePickerKey(event);
+        if (event.key === "ArrowUp" && index === 0) focusPickerTarget(search);
+        else
+          focusPickerIndex(targets, index + (event.key === "ArrowUp" ? -1 : 1));
+        break;
+      case "Tab":
+      case "ArrowLeft":
+      case "ArrowRight": {
+        const otherItems = pickerTargets("items", otherSection);
+        if (event.key === "Tab" && (column !== "items" || !otherItems.length))
+          return;
+        consumePickerKey(event);
+        if (
+          column === "items" &&
+          (event.key === "Tab" ||
+            (event.key === "ArrowRight" && section === "shown") ||
+            (event.key === "ArrowLeft" && section === "hidden"))
+        )
+          focusPickerIndex(otherItems, 0);
+        else if (event.key === "ArrowLeft" && column === "items")
+          focusPickerIndex(pickerTargets("tags"), index);
+        else if (event.key === "ArrowRight" && column === "tags")
+          focusPickerIndex(pickerTargets("items"), index);
+        break;
+      }
+      case "Enter":
+      case " ": {
+        consumePickerKey(event);
+        const sectionIndex = pickerTargets(column, section).indexOf(target);
+        await activatePickerTarget(target.element);
+        const moved = pickerTargets(column).find((item) => item.id === id);
+        if (column === "items" && moved?.section !== section) {
+          const remaining = pickerTargets(column, section);
+          if (remaining.length) {
+            focusPickerIndex(remaining, sectionIndex);
+            break;
+          }
+        }
+        focusPickerTarget(moved?.element);
+        break;
+      }
     }
   }
   let active = false;
@@ -293,16 +302,13 @@
     minHeight="100px"
     onOpenAutoFocus={(event) => {
       event.preventDefault();
-      pickerElement
-        ?.querySelector<HTMLInputElement>('input[role="textbox"]')
-        ?.focus();
+      search?.focus();
     }}
   >
     <div
       class="flex flex-col"
       data-dashboard-picker
       role="presentation"
-      bind:this={pickerElement}
       onkeydown={handlePickerKeydown}
     >
       <!-- Wraps so an action's full-width note can sit below the search. -->
@@ -312,6 +318,7 @@
         <div class="flex-1 min-w-[140px]">
           <Search
             autofocus={false}
+            bind:ref={search}
             onKeyDown={handlePickerKeydown}
             bind:value={searchText}
             label={m.explore_search_list()}
@@ -362,9 +369,11 @@
                 {m.explore_no_matching_tags()}
               </div>
             {:else}
-              {#each filteredTags as tag (tag.name)}
+              {#each filteredTags as tag, index (tag.name)}
                 <DashboardMetricsTagRow
                   {tag}
+                  {index}
+                  registerButton={registerTarget}
                   visibility={computeTagVisibility(
                     tagIndex,
                     visibleSet,
@@ -460,7 +469,7 @@
                           : m.explore_no_dimensions_shown()}
                 {/snippet}
 
-                {#snippet item({ item })}
+                {#snippet item({ item, index })}
                   {@const itemData = allItemsMap.get(item.id)}
                   {@const displayName =
                     itemData?.displayName ??
@@ -492,9 +501,12 @@
                           />
                           <button
                             class="{toggleButtonBaseClass} ml-auto"
-                            data-picker-column="items"
-                            data-picker-section="shown"
-                            data-picker-id={item.id}
+                            use:registerTarget={{
+                              column: "items",
+                              section: "shown",
+                              id: item.id,
+                              index,
+                            }}
                             onclick={(e) => {
                               e.stopPropagation();
                               removeSelectedItem(item.id);
@@ -544,9 +556,12 @@
                       />
                       <button
                         class="{toggleButtonBaseClass} ml-auto"
-                        data-picker-column="items"
-                        data-picker-section="shown"
-                        data-picker-id={item.id}
+                        use:registerTarget={{
+                          column: "items",
+                          section: "shown",
+                          id: item.id,
+                          index,
+                        }}
                         onclick={(e) => {
                           e.stopPropagation();
                           removeSelectedItem(item.id);
@@ -616,7 +631,7 @@
                         : m.explore_no_hidden_dimensions()}
                   {/snippet}
 
-                  {#snippet item({ item })}
+                  {#snippet item({ item, index })}
                     {@const itemData = allItemsMap.get(item.id)}
                     {@const displayName =
                       itemData?.displayName ??
@@ -641,9 +656,12 @@
                             />
                             <button
                               class="{toggleButtonBaseClass} ml-auto"
-                              data-picker-column="items"
-                              data-picker-section="hidden"
-                              data-picker-id={item.id}
+                              use:registerTarget={{
+                                column: "items",
+                                section: "hidden",
+                                id: item.id,
+                                index,
+                              }}
                               onclick={(e) => {
                                 e.stopPropagation();
                                 handleHiddenItemClick({ item });
@@ -676,9 +694,12 @@
                         />
                         <button
                           class="{toggleButtonBaseClass} ml-auto"
-                          data-picker-column="items"
-                          data-picker-section="hidden"
-                          data-picker-id={item.id}
+                          use:registerTarget={{
+                            column: "items",
+                            section: "hidden",
+                            id: item.id,
+                            index,
+                          }}
                           onclick={(e) => {
                             e.stopPropagation();
                             handleHiddenItemClick({ item });

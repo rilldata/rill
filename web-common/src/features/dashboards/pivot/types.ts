@@ -293,3 +293,12 @@ export enum PivotChipType {
 }
 
 export type MeasureType = "measure" | "comparison_delta" | "comparison_percent";
+
+export type PivotSidebarTarget =
+  | { kind: "tag"; id: string }
+  | {
+      kind: "field";
+      id: string;
+      section: PivotSidebarSection;
+      action?: "edit" | "delete" | "rows" | "columns";
+    };

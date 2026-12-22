@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Action } from "svelte/action";
   import { getContext } from "svelte";
   import type { Writable } from "svelte/store";
   import { slideRight } from "../../../lib/transitions";
@@ -27,6 +28,7 @@
   export let allowPointerEvents = false;
   export let theme = false;
   export let showPinnedIcon = false;
+  export let registerButton: Action<HTMLElement> = () => {};
   export let onRemove: () => void = () => {};
   export let onclick: ((e: MouseEvent) => void) | undefined = undefined;
   export let onmousedown: ((e: MouseEvent) => void) | undefined = undefined;
@@ -110,6 +112,7 @@
         </span>
       {:else}
         <button
+          use:registerButton
           {onclick}
           {onmousedown}
           aria-label={`Open ${label}`}

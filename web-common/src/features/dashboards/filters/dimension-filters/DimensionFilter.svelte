@@ -50,7 +50,6 @@
     timeControlsReady,
     smallChip = false,
     removable = true,
-    onRemove = () => dimensionManager.clear(),
     side = "bottom",
     isUrlTooLongAfterInListFilter = () => false,
   }: {
@@ -72,7 +71,6 @@
     timeControlsReady: boolean | undefined;
     smallChip?: boolean;
     removable?: boolean;
-    onRemove?: () => void;
     side?: "top" | "right" | "bottom" | "left";
     isUrlTooLongAfterInListFilter?: (values: string[]) => boolean;
   } = $props();
@@ -116,7 +114,7 @@
     event.preventDefault();
     event.stopPropagation();
     open = false;
-    onRemove();
+    dimensionManager.clear();
   }
 
   function handleSearchKeydown(event: KeyboardEvent) {
@@ -541,7 +539,7 @@
             name: dimensionManager.name,
           })}
           theme
-          {onRemove}
+          onRemove={() => dimensionManager.clear()}
           removable={removable && !pinned && !required}
           removeTooltipText={m.dashboard_remove_label({
             label: dimensionManager.label,

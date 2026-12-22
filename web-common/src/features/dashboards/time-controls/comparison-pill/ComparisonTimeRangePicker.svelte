@@ -28,15 +28,14 @@
     timeFilterManager,
     metricsViewsProvider,
     config,
-    enableComparisonShortcut = false,
   }: {
     timeFilterManager: TimeFilterManager;
     metricsViewsProvider: MetricsViewsProvider;
     config: TimeFiltersConfig;
-    enableComparisonShortcut?: boolean;
   } = $props();
   let {
     showFullRange = true,
+    enableComparisonShortcut = false,
     allowCustomTimeRange = true,
     showInheritRange = false,
     side = "bottom",

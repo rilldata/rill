@@ -202,6 +202,24 @@ describe("Pivot sidebar keyboard navigation", () => {
     expect(focused()?.getAttribute("aria-label")).toContain("Time");
   });
 
+  it("allows native Tab from a tag when all field sections are collapsed", async () => {
+    render(PivotSidebarHarness);
+    for (const name of ["Time", "Measures", "Dimensions"]) {
+      await fireEvent.click(screen.getByRole("button", { name }));
+    }
+
+    await start();
+    const tag = screen.getByRole("button", { name: "Filter by Traffic" });
+    expect(tag).toHaveFocus();
+    const tab = new KeyboardEvent("keydown", {
+      key: "Tab",
+      bubbles: true,
+      cancelable: true,
+    });
+    await fireEvent(tag, tab);
+    expect(tab.defaultPrevented).toBe(false);
+  });
+
   it("skips sections without matching fields", async () => {
     render(PivotSidebarHarness);
     const search = screen.getByRole("textbox");

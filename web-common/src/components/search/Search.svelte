@@ -28,7 +28,8 @@
   $: resolvedPlaceholder = placeholder ?? m.common_search();
 
   /* Reference of input DOM element */
-  let ref: HTMLInputElement | HTMLTextAreaElement;
+  export let ref: HTMLInputElement | HTMLTextAreaElement | undefined =
+    undefined;
 
   function handleKeyDown(event: KeyboardEvent) {
     onKeyDown(event);
@@ -55,6 +56,7 @@
   }
 
   function updateTextAreaHeight() {
+    if (!ref) return;
     ref.style.height = ref.scrollHeight + "px"; // Set to scroll height
   }
 

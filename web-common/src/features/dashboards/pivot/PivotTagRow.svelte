@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Action } from "svelte/action";
   import type { DimensionTag } from "@rilldata/web-common/components/menu/tag-utils";
   import Column from "@rilldata/web-common/components/icons/Column.svelte";
   import Pivot from "@rilldata/web-common/components/icons/Pivot.svelte";
@@ -21,6 +22,7 @@
     selected: boolean;
     setRows: (items: PivotChipData[]) => void;
     setColumns: (items: PivotChipData[]) => void;
+    registerButton: Action<HTMLElement>;
     onSelect: () => void;
   };
 
@@ -33,6 +35,7 @@
     selected,
     setRows,
     setColumns,
+    registerButton,
     onSelect,
   }: Props = $props();
 
@@ -202,6 +205,7 @@
           role="button"
           tabindex="0"
           data-pivot-tag={tag.name}
+          use:registerButton
           aria-pressed={selected}
           aria-label={selected
             ? m.explore_clear_filter_tag({ tag: tag.name })

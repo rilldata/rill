@@ -4,12 +4,18 @@
   import * as Tooltip from "@rilldata/web-common/components/tooltip-v2";
   import { detectOverflow } from "@rilldata/web-common/lib/actions/detect-overflow";
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
+  import type { Action } from "svelte/action";
   import type { DimensionTag, TagVisibilityState } from "./tag-utils";
 
   type Props = {
     tag: DimensionTag;
     visibility: TagVisibilityState;
     selected: boolean;
+    registerButton: Action<
+      HTMLElement,
+      { column: "tags"; id: string; index: number }
+    >;
+    index: number;
     onSelect: () => void;
     onShowAll: () => void;
     onHideAll: () => void;
@@ -20,6 +26,8 @@
     tag,
     visibility,
     selected,
+    registerButton,
+    index,
     onSelect,
     onShowAll,
     onHideAll,
@@ -46,8 +54,7 @@
       ? m.explore_clear_filter_tag({ tag: tag.name })
       : m.explore_filter_by_tag({ tag: tag.name })}
     aria-pressed={selected}
-    data-picker-column="tags"
-    data-picker-id={tag.name}
+    use:registerButton={{ column: "tags", id: tag.name, index }}
   >
     <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true">
       {#if visibility.state === "all"}

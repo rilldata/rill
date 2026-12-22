@@ -63,8 +63,6 @@
       {#each sortedDimensionManagers as dimensionManager (dimensionManager.name)}
         <DimensionFilter
           manager={expressionFilterManager}
-          onRemove={() =>
-            expressionFilterManager.removeFilter(dimensionManager.name)}
           {dimensionManager}
           {yamlConfigProvider}
           {timeStart}

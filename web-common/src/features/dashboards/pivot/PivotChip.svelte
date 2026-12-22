@@ -10,6 +10,7 @@
 
 <script lang="ts">
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
+  import type { Action } from "svelte/action";
   import { translateGrainName } from "@rilldata/web-common/lib/time/new-grains";
 
   export let item: PivotChipData;
@@ -18,6 +19,7 @@
   export let slideDuration = 150;
   export let active = false;
   export let fullWidth = false;
+  export let registerButton: Action<HTMLElement> | undefined = undefined;
   export let onRemove: () => void = () => {};
   export let onmousedown: ((e: MouseEvent) => void) | undefined = undefined;
   export let onclick: ((e: MouseEvent) => void) | undefined = undefined;
@@ -57,6 +59,7 @@
     {onmousedown}
     {onclick}
     {onRemove}
+    {registerButton}
   >
     <div
       slot="body"
