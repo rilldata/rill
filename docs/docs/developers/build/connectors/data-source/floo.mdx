@@ -1,0 +1,134 @@
+---
+title: Floo
+description: Connect to data in Floo
+sidebar_label: Floo
+sidebar_position: 51
+---
+
+import { TwoStepFlowIntro, EnvPullTip, DevProdSeparation, DeployToCloud } from '@site/src/components/connector';
+
+## Overview
+
+[Floo](https://getfloo.com) is a platform where agents build and run production web apps, with hosting, managed Postgres, auth, scheduled jobs, and storage managed through an API and MCP server. Every Floo app gets a managed Postgres database. Since Floo uses PostgreSQL under the hood, you can connect to it using standard PostgreSQL connection methods. Rill supports connecting to Floo databases using either individual connection parameters or a [connection string/URI](https://www.postgresql.org/docs/current/libpq-connect.html#LIBPQ-CONNSTRING-URIS).
+
+## Authentication Methods
+
+To connect to Floo, you need your app's database connection credentials. You can find the connection string for your app's database in Floo, in your app's database settings.
+
+1. **Use Individual Parameters** (recommended for clarity)
+2. **Use Connection String/URI** (alternative format)
+
+<TwoStepFlowIntro
+  connector="Floo"
+  step1Description="Set up your Floo connector with database credentials"
+  step2Description="Define which table or query to execute"
+/>
+
+## Method 1: Individual Parameters (Recommended)
+
+Using individual parameters provides clear, readable configuration for your Floo connection.
+
+### Using the UI
+
+1. Click **Add Data** in your Rill project
+2. Select **PostgreSQL** as the data source type
+3. In the authentication step:
+   - Enter your host (from your Floo app's connection string)
+   - Enter the port (default: `5432`)
+   - Enter your database name
+   - Enter your username
+   - Enter your password
+4. In the data model configuration step, enter your SQL query
+5. Click **Create** to finalize
+
+After the model YAML is generated, you can add additional [model settings](/developers/build/models/source-models) directly to the file.
+
+### Manual Configuration
+
+If you prefer to configure manually:
+
+**Step 1: Create connector configuration**
+
+Create `connectors/floo.yaml`:
+
+```yaml
+type: connector
+driver: postgres
+
+host: "[your-floo-db-host]"
+port: "5432"
+user: "[your-floo-db-user]"
+password: "{{ .env.FLOO_PASSWORD }}"
+dbname: "[your-floo-db-name]"
+sslmode: "require"
+```
+
+**Step 2: Add credentials to `.env`**
+
+```bash
+FLOO_PASSWORD=your_password_here
+```
+
+<EnvPullTip />
+
+Then, [create your first model](#create-your-first-model).
+
+## Method 2: Connection String/URI
+
+You can also use a connection string or URI format to configure your Floo connection. You can copy the full connection string from your app's database settings in Floo.
+
+### Connection URI Format
+
+```bash
+postgresql://[user]:[password]@[host]:5432/[dbname]
+```
+
+### Manual Configuration
+
+**Step 1: Create connector configuration**
+
+Create `connectors/floo.yaml`:
+
+```yaml
+type: connector
+driver: postgres
+
+dsn: "{{ .env.FLOO_DSN }}"
+```
+
+**Step 2: Add credentials to `.env`**
+
+```bash
+FLOO_DSN=postgresql://[user]:[password]@[host]:5432/[dbname]
+```
+
+Then, [create your first model](#create-your-first-model).
+
+## Create Your First Model
+
+Once your connector is configured using any method above, create a model to define what data to pull.
+
+Create `models/floo_data.yaml`:
+
+```yaml
+type: model
+connector: floo
+dev:
+  sql: SELECT * FROM my_table limit 10000
+
+sql: SELECT * FROM my_table
+```
+
+After creating the model, you can add additional [model settings](/developers/build/models/source-models) directly to the file.
+
+## Separating Dev and Prod Environments
+
+<DevProdSeparation />
+
+## Deploy to Rill Cloud
+
+<DeployToCloud
+  connector="Floo"
+  connectorId="floo"
+  credentialDescription="the Floo database connection credentials"
+/>
