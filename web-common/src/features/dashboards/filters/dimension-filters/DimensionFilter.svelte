@@ -31,7 +31,12 @@
     createDimensionSearchQuery,
     type DimensionSearchContext,
   } from "./queries.svelte.ts";
-  import { onMount, tick } from "svelte";
+  import { onMount } from "svelte";
+  import {
+    activatePickerTarget,
+    consumePickerKey,
+    isPickerKey,
+  } from "@rilldata/web-common/components/menu/picker-navigation";
   import type { YAMLConfigProvider } from "@rilldata/web-common/features/dashboards/providers/YAMLConfigProvider.svelte.ts";
   import {
     dedupe,
@@ -78,17 +83,11 @@
   let proxyDimensionManager = $derived(dimensionManager.clone());
 
   let open = $state(false);
-  let searchControls: HTMLDivElement | null = $state(null);
-
-  function getSearchInput() {
-    return searchControls?.querySelector<
-      HTMLInputElement | HTMLTextAreaElement
-    >("input, textarea");
-  }
+  let search = $state<HTMLInputElement | HTMLTextAreaElement>();
 
   function getValueItems() {
     return Array.from(
-      searchControls
+      search
         ?.closest('[role="menu"]')
         ?.querySelectorAll<HTMLElement>(
           "[data-filter-value]:not([data-disabled])",
@@ -98,7 +97,7 @@
 
   function focusSearchOnOpen(event: Event) {
     event.preventDefault();
-    getSearchInput()?.focus();
+    search?.focus();
   }
 
   function handleEscapeKeydown(event: KeyboardEvent) {
@@ -111,36 +110,27 @@
       curRequired
     )
       return;
-    event.preventDefault();
-    event.stopPropagation();
+    consumePickerKey(event);
     open = false;
     dimensionManager.clear();
   }
 
   function handleSearchKeydown(event: KeyboardEvent) {
-    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (!isPickerKey(event)) return;
     if (
       proxyDimensionManager.mode === DimensionFilterMode.Select &&
       (event.key === "ArrowDown" || event.key === "ArrowUp")
     ) {
-      event.preventDefault();
-      event.stopPropagation();
+      consumePickerKey(event);
       const items = getValueItems();
       items[event.key === "ArrowDown" ? 0 : items.length - 1]?.focus();
     }
   }
 
   async function handleValueKeydown(event: KeyboardEvent) {
-    if (
-      event.defaultPrevented ||
-      event.ctrlKey ||
-      event.metaKey ||
-      event.altKey
-    )
-      return;
+    if (!isPickerKey(event)) return;
     const target = event.target;
     if (!(target instanceof HTMLElement)) return;
-    const search = getSearchInput();
     const item = target.closest<HTMLElement>("[data-filter-value]");
     if (event.key === "Tab") {
       const menu = target.closest<HTMLElement>('[role="menu"]');
@@ -160,8 +150,7 @@
             ? controls[index + (event.shiftKey ? -1 : 1)]
             : undefined;
       if (next) {
-        event.preventDefault();
-        event.stopPropagation();
+        consumePickerKey(event);
         next.focus();
       }
       return;
@@ -172,8 +161,7 @@
     if (
       ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key)
     ) {
-      event.preventDefault();
-      event.stopPropagation();
+      consumePickerKey(event);
       if (event.key === "ArrowUp") {
         if (index > 0) items[index - 1]?.focus();
         else search?.focus();
@@ -181,11 +169,9 @@
         items[Math.min(index + 1, items.length - 1)]?.focus();
       }
     } else if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      event.stopPropagation();
+      consumePickerKey(event);
       const value = item.dataset.filterValue;
-      item.click();
-      await tick();
+      await activatePickerTarget(item);
       getValueItems()
         .find((candidate) => candidate.dataset.filterValue === value)
         ?.focus();
@@ -617,7 +603,7 @@
           </div>
         </div>
       {/if}
-      <div class="flex flex-row" bind:this={searchControls}>
+      <div class="flex flex-row">
         {#if !singleSelect}
           <DimensionFilterModeSelector
             bind:mode={proxyDimensionManager.mode}
@@ -626,6 +612,7 @@
           />
         {/if}
         <Search
+          bind:ref={search}
           bind:value={curSearchText}
           onKeyDown={handleSearchKeydown}
           label={m.filter_dimension_search_list_aria({

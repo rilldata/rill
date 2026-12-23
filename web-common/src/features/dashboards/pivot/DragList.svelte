@@ -390,7 +390,6 @@
 >
   {#each items as item, index (pillKey(items, index))}
     <div
-      data-pivot-section={!isDropLocation ? zone : undefined}
       data-pivot-field={!isDropLocation ? item.id : undefined}
       class="item-wrapper gap-x-2"
       class:aligned={zone === "Time" ||
@@ -446,7 +445,10 @@
         {:else}
           <PivotChip
             {item}
-            registerButton={(node) => registerField(node, { id: item.id })}
+            registerButton={(node) => {
+              const registration = registerField(node, { id: item.id });
+              return { destroy: registration?.destroy };
+            }}
             grab
             onmousedown={(e) => handleMouseDown(e, item)}
           >

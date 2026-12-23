@@ -331,7 +331,8 @@
         if (!hadOpenModal && hasOpenDashboardModal()) return;
         const remainingFields = navigation
           .targets()
-          .filter((item) => item.kind === "field" && !item.action);
+          .filter((item) => item.kind === "field")
+          .filter((item) => !item.action);
         const current = remainingFields.find(
           (item) => item.section === field.section && item.id === field.id,
         );
@@ -436,8 +437,7 @@
               {@const items = tagItemsFor(tag.name)}
               <PivotTagRow
                 {tag}
-                registerButton={(node) =>
-                  registerTarget(node, { kind: "tag", id: tag.name })}
+                {registerTarget}
                 dimensions={items.dimensions}
                 measures={items.measures}
                 {rows}

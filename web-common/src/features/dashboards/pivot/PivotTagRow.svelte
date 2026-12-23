@@ -10,7 +10,11 @@
   import { dragDataStore } from "./DragList.svelte";
   import PivotPortalItem from "./PivotPortalItem.svelte";
   import { appendChipsToZone, replaceZoneCleaningOther } from "./pivot-utils";
-  import { PivotChipType, type PivotChipData } from "./types";
+  import {
+    PivotChipType,
+    type PivotChipData,
+    type PivotSidebarTarget,
+  } from "./types";
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
 
   type Props = {
@@ -22,7 +26,7 @@
     selected: boolean;
     setRows: (items: PivotChipData[]) => void;
     setColumns: (items: PivotChipData[]) => void;
-    registerButton: Action<HTMLElement>;
+    registerTarget: Action<HTMLElement, PivotSidebarTarget>;
     onSelect: () => void;
   };
 
@@ -35,7 +39,7 @@
     selected,
     setRows,
     setColumns,
-    registerButton,
+    registerTarget,
     onSelect,
   }: Props = $props();
 
@@ -205,7 +209,7 @@
           role="button"
           tabindex="0"
           data-pivot-tag={tag.name}
-          use:registerButton
+          use:registerTarget={{ kind: "tag", id: tag.name }}
           aria-pressed={selected}
           aria-label={selected
             ? m.explore_clear_filter_tag({ tag: tag.name })
