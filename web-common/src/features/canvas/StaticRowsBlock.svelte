@@ -16,6 +16,7 @@
     lazy = true,
     tabGroupName,
     tabName,
+    placeholder = false,
   }: {
     block: RowsBlock;
     components: Map<string, BaseCanvasComponent>;
@@ -28,6 +29,8 @@
     // The tab group and tab of a tab's rows in the export render (see CanvasPdfExportTab).
     tabGroupName?: string;
     tabName?: string;
+    // Renders the rows as empty stand-ins, without their widgets (see TabPanels).
+    placeholder?: boolean;
   } = $props();
 
   const rows = $derived(block.grid);
@@ -45,5 +48,6 @@
     {idPrefix}
     {tabGroupName}
     {tabName}
+    {placeholder}
   />
 {/each}

@@ -13951,6 +13951,8 @@ func (m *CanvasTabGroup) validate(all bool) error {
 
 	}
 
+	// no validation rules for EqualHeight
+
 	if len(errors) > 0 {
 		return CanvasTabGroupMultiError(errors)
 	}

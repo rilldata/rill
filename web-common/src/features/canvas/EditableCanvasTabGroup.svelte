@@ -6,6 +6,7 @@
   } from "./EditableBlockRegion.svelte";
   import { tabRowsPath } from "./layout-util";
   import type { TabGroup } from "./stores/tab-group";
+  import TabPanels from "./TabPanels.svelte";
   import LevelControls from "./controls/LevelControls.svelte";
   import AddControlDialog from "./controls/editor/AddControlDialog.svelte";
   import type { ControlLevelRef } from "./controls/control-edit";
@@ -102,6 +103,16 @@
         add={tabLevel($activeTabIndex)}
       />
     {/if}
+  {/snippet}
+
+  {#snippet rowsWrapper(rows)}
+    <TabPanels
+      {group}
+      components={builder.components}
+      maxWidth={builder.maxWidth}
+    >
+      {@render rows()}
+    </TabPanels>
   {/snippet}
 </EditableBlockRegion>
 
