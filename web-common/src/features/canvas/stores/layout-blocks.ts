@@ -22,8 +22,6 @@ export class RowsBlock {
   frame = false;
   /** The rows. */
   grid: Grid;
-  /** Changes whenever the spec of the rows does (see TabPanels). */
-  rowsKey = "";
   /** YAML path of the rows, e.g. ["rows", 2, "tabs", 0, "rows"] for a tab or ["rows", 1, "rows"] for a container. */
   rowsPath: YAMLPath;
 
@@ -42,7 +40,6 @@ export class RowsBlock {
   /** Sync the grid from the block's spec rows, which live at rowsPath in the YAML. */
   updateRows(rows: V1CanvasRow[], rowsPath: YAMLPath) {
     this.rowsPath = rowsPath;
-    this.rowsKey = JSON.stringify(rows);
     const namePrefix = positionKeyPrefix(rowsPath);
     this.grid.updateFromCanvasRows(rows, (item, row, col) =>
       canvasItemInstanceId(item, row, col, namePrefix),

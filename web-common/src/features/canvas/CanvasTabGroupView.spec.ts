@@ -1,7 +1,7 @@
 import type { V1CanvasTab } from "@rilldata/web-common/runtime-client";
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { tick } from "svelte";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import CanvasTabGroupView from "./CanvasTabGroupView.svelte";
 import type { CanvasEntity } from "./stores/canvas-entity";
 import { TabGroup } from "./stores/tab-group";
@@ -53,32 +53,8 @@ function placeholderRowHeights(container: HTMLElement) {
   );
 }
 
-// jsdom has no layout: report the size that `size` gives for whichever tab is on screen.
-function reportPanelSize(size: () => { width: number; height: number }) {
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      constructor(private callback: ResizeObserverCallback) {}
-      observe() {
-        const contentRect = size();
-        this.callback(
-          [{ contentRect } as ResizeObserverEntry],
-          this as unknown as ResizeObserver,
-        );
-      }
-      disconnect() {}
-    },
-  );
-}
-
-function firstPlaceholderMinHeight(container: HTMLElement) {
-  return container.querySelector<HTMLElement>(".tab-panel.placeholder")?.style
-    .minHeight;
-}
-
 afterEach(() => {
   cleanup();
-  vi.unstubAllGlobals();
 });
 
 describe("tab group with equal_height", () => {
@@ -115,52 +91,5 @@ describe("tab group with equal_height", () => {
     group.updateFromSpec("breakdowns", TABS, 0);
     await tick();
     expect(placeholderRowHeights(container)).toEqual([]);
-  });
-
-  it("drops the measured height of a tab whose rows changed", async () => {
-    reportPanelSize(() => ({ width: 1000, height: 500 }));
-    const { group, container } = renderGroup(true);
-
-    await fireEvent.click(screen.getByRole("tab", { name: "detail" }));
-    expect(firstPlaceholderMinHeight(container)).toBe("500px");
-
-    // The overview tab loses its chart while another tab is open.
-    group.updateFromSpec(
-      "breakdowns",
-      [tab("overview", [40]), ...TABS.slice(1)],
-      0,
-      true,
-    );
-    await tick();
-    expect(placeholderRowHeights(container)[0]).toEqual(["40px"]);
-    expect(firstPlaceholderMinHeight(container)).toBe("0px");
-  });
-
-  it("keeps the measured heights when a scrollbar narrows the canvas", async () => {
-    let width = 1000;
-    reportPanelSize(() => ({ width, height: 500 }));
-    const { container } = renderGroup(true);
-
-    // Opening the detail tab adds a scrollbar to the canvas.
-    width = 985;
-    await fireEvent.click(screen.getByRole("tab", { name: "detail" }));
-    expect(firstPlaceholderMinHeight(container)).toBe("500px");
-  });
-
-  it("keeps the measured height of a tab whose rows changed while it was open", async () => {
-    reportPanelSize(() => ({ width: 1000, height: 500 }));
-    const { group, container } = renderGroup(true);
-
-    // The overview tab is edited while it is open.
-    group.updateFromSpec(
-      "breakdowns",
-      [tab("overview", [280]), ...TABS.slice(1)],
-      0,
-      true,
-    );
-    await tick();
-
-    await fireEvent.click(screen.getByRole("tab", { name: "detail" }));
-    expect(firstPlaceholderMinHeight(container)).toBe("500px");
   });
 });
