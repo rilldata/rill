@@ -60,7 +60,8 @@
     includeHeader?: boolean;
   }) {
     const { format, includeHeader = false } = options;
-    exporting = true;
+    // A model's native download doesn't report back, so there is no progress to show.
+    exporting = !workspace;
     // A failure stays up until dismissed, so clear it when the user tries again.
     eventBus.emit("clear-all-notifications");
     try {
@@ -75,7 +76,13 @@
             originUrl: window.location.href,
           }),
       });
-      await downloadExport(`${runtimeClient.host}${result.downloadUrlPath}`);
+      const downloadUrl = `${runtimeClient.host}${result.downloadUrlPath}`;
+      if (workspace) {
+        // Model exports have no size limit, so let the browser stream them to disk.
+        window.open(downloadUrl, "_self");
+      } else {
+        await downloadExport(downloadUrl);
+      }
     } catch (err) {
       eventBus.emit("notification", {
         message: `Export failed: ${extractErrorMessage(err)}`,
@@ -104,18 +111,8 @@
     {#snippet child({ props })}
       {#if workspace}
         <Tooltip distance={8} suppress={open}>
-          <Button
-            {...props}
-            {label}
-            disabled={disabled || exporting}
-            type="secondary"
-            square
-          >
-            {#if exporting}
-              <LoadingSpinner size="15px" />
-            {:else}
-              <Export size="15px" />
-            {/if}
+          <Button {...props} {label} {disabled} type="secondary" square>
+            <Export size="15px" />
           </Button>
           <TooltipContent slot="tooltip-content">Export model</TooltipContent>
         </Tooltip>

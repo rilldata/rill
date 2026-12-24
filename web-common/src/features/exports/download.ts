@@ -4,6 +4,7 @@ import { downloadBlob } from "./xlsx/client";
 // It fetches the file instead of navigating to the URL: a failed export answers with a
 // plain-text error page, which would replace the dashboard (or show "refused to connect"
 // inside an embed's iframe) without ever telling the user what went wrong.
+// The page holds the whole file until it's saved, so only use this for exports with a size limit.
 export async function downloadExport(url: string): Promise<void> {
   // Leaving the page cancels the fetch, so have the browser ask first.
   const confirmLeave = (event: BeforeUnloadEvent) => event.preventDefault();
