@@ -14,7 +14,6 @@
     sidebarWidth,
     type ChatActions,
   } from "./sidebar-store";
-  import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
 
   import type {
     ChatConfig,
@@ -112,7 +111,6 @@
     side="left"
     hang={false}
     justify="start"
-    label={m.chat_resize_handle()}
     onUpdate={actions.updateSidebarWidth}
   >
     <div class="resize-bar"></div>
@@ -142,7 +140,7 @@
     width: var(--sidebar-width);
   }
 
-  /* Shown by the resizer along the whole edge on hover, drag and keyboard focus. */
+  /* Shown by the resizer along the whole edge on hover and drag. */
   .resize-bar {
     @apply bg-primary-500 w-1 h-full;
   }

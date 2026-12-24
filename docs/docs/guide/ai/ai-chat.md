@@ -61,7 +61,6 @@ The chat panel opens beside your dashboard. To give long answers, tables and cha
 
 - **Drag** the grip on the panel's left edge. The panel can grow to three quarters of the page's width, while leaving the dashboard room to show its content.
 - **Double-click** the edge to go back to the default width.
-- **With the keyboard**, press `Tab` until the edge is focused, then press the Left and Right arrow keys. `Home` and `End` jump to the narrowest and widest size.
 
 Rill remembers the width in your browser, so the panel opens at the same size next time. If the window is too narrow for that width, the panel shrinks to fit and returns to your width when the window grows again. This works the same way on Explore and Canvas dashboards, in embedded dashboards and in Rill Developer.
 
