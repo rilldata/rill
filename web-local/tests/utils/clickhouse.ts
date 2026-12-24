@@ -16,8 +16,10 @@ export class ClickHouseTestContainer {
     const testDataDir = path.join(__dirname, "../data");
 
     try {
+      // Pinned to the version the Go tests use: the 26.12 image has no shell,
+      // which testcontainers needs to check that the port is ready.
       this.container = await new GenericContainer(
-        "clickhouse/clickhouse-server",
+        "clickhouse/clickhouse-server:26.3.1.896",
       )
         .withExposedPorts(this.httpPort)
         .withBindMounts([

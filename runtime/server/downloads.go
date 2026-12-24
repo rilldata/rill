@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"net/url"
 	"strings"
@@ -20,6 +21,7 @@ import (
 	"github.com/rilldata/rill/runtime/queries"
 	"github.com/rilldata/rill/runtime/server/auth"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/zap"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -168,17 +170,25 @@ func (s *Server) ExportReport(ctx context.Context, req *runtimev1.ExportReportRe
 }
 
 func (s *Server) downloadHandler(w http.ResponseWriter, req *http.Request) {
+	// fail writes the error and records it on the request's span and in the logs;
+	// the response body is otherwise the only record of why a download failed.
+	fail := func(msg string, code int) {
+		trace.SpanFromContext(req.Context()).SetAttributes(attribute.String("err", msg))
+		s.logger.Warn("download failed", zap.Int("http.status", code), zap.String("err", msg), observability.ZapCtx(req.Context()))
+		http.Error(w, msg, code)
+	}
+
 	rawTkn := req.URL.Query().Get("token")
 	request, claims, err := s.parseDownloadToken(rawTkn)
 	if err != nil {
-		http.Error(w, fmt.Sprintf("failed to parse download token: %s", err.Error()), http.StatusBadRequest)
+		fail(fmt.Sprintf("failed to parse download token: %s", err.Error()), http.StatusBadRequest)
 		return
 	}
 
 	// Download tokens are only issued to callers with ReadMetrics (see Export and ExportReport).
 	// Checking it again rejects tokens issued before those checks were complete.
 	if !claims.Can(runtime.ReadMetrics) {
-		http.Error(w, "action not allowed", http.StatusUnauthorized)
+		fail("action not allowed", http.StatusUnauthorized)
 		return
 	}
 
@@ -191,10 +201,10 @@ func (s *Server) downloadHandler(w http.ResponseWriter, req *http.Request) {
 	q, err := queries.ProtoToExportQuery(request.Query, claims, request.Limit, execTime)
 	if err != nil {
 		if errors.Is(err, queries.ErrForbidden) {
-			http.Error(w, "action not allowed", http.StatusUnauthorized)
+			fail("action not allowed", http.StatusUnauthorized)
 			return
 		}
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		fail(err.Error(), http.StatusBadRequest)
 		return
 	}
 
@@ -206,24 +216,24 @@ func (s *Server) downloadHandler(w http.ResponseWriter, req *http.Request) {
 	err = q.Export(req.Context(), s.runtime, request.InstanceId, w, &runtime.ExportOptions{
 		Format: request.Format,
 		PreWriteHook: func(filename string) error {
-			// Add timestamp to filename
-			filename += "_" + time.Now().Format("20060102150405")
-
-			// Write HTTP headers
-			w.Header().Set("X-Content-Type-Options", "nosniff")
+			var contentType, extension string
 			switch request.Format {
 			case runtimev1.ExportFormat_EXPORT_FORMAT_CSV:
-				w.Header().Set("Content-Type", "text/csv")
-				w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s.csv\"", filename))
+				contentType, extension = "text/csv", "csv"
 			case runtimev1.ExportFormat_EXPORT_FORMAT_XLSX:
-				w.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-				w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s.xlsx\"", filename))
+				contentType, extension = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "xlsx"
 			case runtimev1.ExportFormat_EXPORT_FORMAT_PARQUET:
-				w.Header().Set("Content-Type", "application/octet-stream")
-				w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s.parquet\"", filename))
+				contentType, extension = "application/octet-stream", "parquet"
 			default:
 				return fmt.Errorf("unsupported format %q", request.Format.String())
 			}
+			filename = fmt.Sprintf("%s_%s.%s", filename, time.Now().Format("20060102150405"), extension)
+
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+			w.Header().Set("Content-Type", contentType)
+			// FormatMediaType puts a non-ASCII name in an encoded filename* parameter:
+			// fetch reads raw header bytes as Latin-1, so a UTF-8 name would arrive garbled.
+			w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": filename}))
 			return nil
 		},
 		IncludeHeader:   request.IncludeHeader,
@@ -232,10 +242,10 @@ func (s *Server) downloadHandler(w http.ResponseWriter, req *http.Request) {
 	})
 	if err != nil {
 		if errors.Is(err, queries.ErrForbidden) {
-			http.Error(w, "action not allowed", http.StatusUnauthorized)
+			fail("action not allowed", http.StatusUnauthorized)
 			return
 		}
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		fail(err.Error(), http.StatusInternalServerError)
 		return
 	}
 }

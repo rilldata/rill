@@ -3,6 +3,7 @@
   import * as DropdownMenu from "@rilldata/web-common/components/dropdown-menu";
   import CaretDownIcon from "@rilldata/web-common/components/icons/CaretDownIcon.svelte";
   import Export from "@rilldata/web-common/components/icons/Export.svelte";
+  import LoadingSpinner from "@rilldata/web-common/components/icons/LoadingSpinner.svelte";
   import Tooltip from "@rilldata/web-common/components/tooltip/Tooltip.svelte";
   import TooltipContent from "@rilldata/web-common/components/tooltip/TooltipContent.svelte";
   import {
@@ -20,6 +21,7 @@
   import { ResourceKind } from "@rilldata/web-common/features/entity-management/resource-selectors";
   import { eventBus } from "@rilldata/web-common/lib/event-bus/event-bus";
   import { extractErrorMessage } from "@rilldata/web-common/lib/errors";
+  import { downloadExport } from "./download";
 
   const runtimeClient = useRuntimeClient();
 
@@ -36,6 +38,9 @@
 
   let showScheduledReportDialog = false;
   let open = false;
+  // The browser shows a fetched download only once the whole file has arrived,
+  // so until then the trigger shows a spinner and can't start another export.
+  let exporting = false;
 
   let exportQuery: V1Query | undefined;
   let scheduledReportQuery: V1Query | undefined;
@@ -55,6 +60,10 @@
     includeHeader?: boolean;
   }) {
     const { format, includeHeader = false } = options;
+    // A model's native download doesn't report back, so there is no progress to show.
+    exporting = !workspace;
+    // A failure stays up until dismissed, so clear it when the user tries again.
+    eventBus.emit("clear-all-notifications");
     try {
       const result = await $exportDash.mutateAsync({
         query: exportQuery as any,
@@ -68,12 +77,20 @@
           }),
       });
       const downloadUrl = `${runtimeClient.host}${result.downloadUrlPath}`;
-      window.open(downloadUrl, "_self");
+      if (workspace) {
+        // Model exports have no size limit, so let the browser stream them to disk.
+        window.open(downloadUrl, "_self");
+      } else {
+        await downloadExport(downloadUrl);
+      }
     } catch (err) {
       eventBus.emit("notification", {
         message: `Export failed: ${extractErrorMessage(err)}`,
         type: "error",
+        options: { persisted: true },
       });
+    } finally {
+      exporting = false;
     }
   }
 
@@ -100,8 +117,17 @@
           <TooltipContent slot="tooltip-content">Export model</TooltipContent>
         </Tooltip>
       {:else}
-        <Button {...props} {label} {disabled} type="toolbar">
-          <Export size="15px" />
+        <Button
+          {...props}
+          {label}
+          disabled={disabled || exporting}
+          type="toolbar"
+        >
+          {#if exporting}
+            <LoadingSpinner size="15px" />
+          {:else}
+            <Export size="15px" />
+          {/if}
           <span class="export-label">Export</span>
           <CaretDownIcon
             className="transition-transform {open && '-rotate-180'}"

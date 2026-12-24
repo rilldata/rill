@@ -6,6 +6,7 @@
   import CtaContentContainer from "@rilldata/web-common/components/calls-to-action/CTAContentContainer.svelte";
   import CtaLayoutContainer from "@rilldata/web-common/components/calls-to-action/CTALayoutContainer.svelte";
   import CtaMessage from "@rilldata/web-common/components/calls-to-action/CTAMessage.svelte";
+  import { extractErrorMessage } from "@rilldata/web-common/lib/errors";
   import { useRuntimeClient } from "@rilldata/web-common/runtime-client/v2";
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
   import type { PageData } from "./$types";
@@ -23,10 +24,10 @@
   const downloadReportMutation = createDownloadReportMutation(runtimeClient);
   let downloadOnce = false;
 
-  async function triggerDownload() {
+  function triggerDownload() {
     if (downloadOnce) return;
     downloadOnce = true;
-    await $downloadReportMutation.mutateAsync({
+    $downloadReportMutation.mutate({
       data: {
         reportId,
         executionTime,
@@ -42,8 +43,7 @@
 
   let error: string;
   $: if ($downloadReportMutation.error) {
-    error =
-      $downloadReportMutation.error.response?.data?.message ?? "unknown error";
+    error = extractErrorMessage($downloadReportMutation.error);
   }
 </script>
 
@@ -63,12 +63,22 @@
           <CtaMessage>
             {error}
           </CtaMessage>
+          <CtaMessage>
+            {m.report_download_retry_hint()}
+          </CtaMessage>
+        </div>
+      {:else if $downloadReportMutation.isSuccess}
+        <div class="flex flex-col gap-y-2">
+          <h2 class="text-lg font-semibold">{m.report_download_done()}</h2>
+          <CtaMessage>
+            {m.report_download_done_hint()}
+          </CtaMessage>
         </div>
       {:else}
         <div class="flex flex-col gap-y-2">
           <h2 class="text-lg font-semibold">{m.report_downloading()}</h2>
           <CtaMessage>
-            {m.report_download_retry_hint()}
+            {m.report_download_keep_open()}
           </CtaMessage>
         </div>
       {/if}
