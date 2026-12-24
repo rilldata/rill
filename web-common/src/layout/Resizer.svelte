@@ -5,6 +5,8 @@
 </script>
 
 <script lang="ts">
+  import { clamp } from "@rilldata/web-common/lib/clamp";
+
   export let dimension: number;
   export let direction: "NS" | "EW" = "EW";
   export let side: "left" | "right" | "top" | "bottom" =
@@ -52,9 +54,13 @@
     window.addEventListener("mouseup", handleMouseUp);
   }
 
+  // Reports the new dimension only when it changes, so dragging past a limit reports nothing.
+  // The owner may keep a larger dimension than there is room to show: reporting the limit would replace it.
   function applyDelta(delta: number) {
     if (delta !== 0) moved = true;
-    dimension = Math.min(max, Math.max(min, startingDimension + delta));
+    const next = clamp(min, startingDimension + delta, max);
+    if (next === dimension) return;
+    dimension = next;
     if (onUpdate) onUpdate(dimension);
   }
 
@@ -148,6 +154,12 @@
     @apply cursor-default;
   }
 
+  /* The handle's content is decoration and must not become the mouse target:
+     it is removed when a press ends, and the browser drops the click and double-click of a removed target. */
+  button > :global(*) {
+    @apply pointer-events-none;
+  }
+
   .NS {
     @apply w-full h-2 pr-8;
     @apply cursor-row-resize;
@@ -158,6 +170,8 @@
     @apply cursor-col-resize;
   }
 
+  /* At a limit, the cursor points the one way the handle can still move.
+     That depends on the side: a left or bottom handle grows its element the opposite way. */
   .NS.maxed {
     @apply cursor-s-resize;
   }
@@ -166,12 +180,28 @@
     @apply cursor-n-resize;
   }
 
+  .NS.bottom.maxed {
+    @apply cursor-n-resize;
+  }
+
+  .NS.bottom.minned {
+    @apply cursor-s-resize;
+  }
+
   .EW.minned {
     @apply cursor-e-resize;
   }
 
   .EW.maxed {
     @apply cursor-w-resize;
+  }
+
+  .EW.left.minned {
+    @apply cursor-w-resize;
+  }
+
+  .EW.left.maxed {
+    @apply cursor-e-resize;
   }
 
   .left.hang {
