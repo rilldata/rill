@@ -24,10 +24,10 @@
   const downloadReportMutation = createDownloadReportMutation(runtimeClient);
   let downloadOnce = false;
 
-  async function triggerDownload() {
+  function triggerDownload() {
     if (downloadOnce) return;
     downloadOnce = true;
-    await $downloadReportMutation.mutateAsync({
+    $downloadReportMutation.mutate({
       data: {
         reportId,
         executionTime,
@@ -63,12 +63,22 @@
           <CtaMessage>
             {error}
           </CtaMessage>
+          <CtaMessage>
+            {m.report_download_retry_hint()}
+          </CtaMessage>
+        </div>
+      {:else if $downloadReportMutation.isSuccess}
+        <div class="flex flex-col gap-y-2">
+          <h2 class="text-lg font-semibold">{m.report_download_done()}</h2>
+          <CtaMessage>
+            {m.report_download_done_hint()}
+          </CtaMessage>
         </div>
       {:else}
         <div class="flex flex-col gap-y-2">
           <h2 class="text-lg font-semibold">{m.report_downloading()}</h2>
           <CtaMessage>
-            {m.report_download_retry_hint()}
+            {m.report_download_keep_open()}
           </CtaMessage>
         </div>
       {/if}
