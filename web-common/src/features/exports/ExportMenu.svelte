@@ -61,6 +61,8 @@
   }) {
     const { format, includeHeader = false } = options;
     exporting = true;
+    // A failure stays up until dismissed, so clear it when the user tries again.
+    eventBus.emit("clear-all-notifications");
     try {
       const result = await $exportDash.mutateAsync({
         query: exportQuery as any,
@@ -78,6 +80,7 @@
       eventBus.emit("notification", {
         message: `Export failed: ${extractErrorMessage(err)}`,
         type: "error",
+        options: { persisted: true },
       });
     } finally {
       exporting = false;
