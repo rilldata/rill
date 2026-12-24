@@ -5,12 +5,19 @@ import { downloadBlob } from "./xlsx/client";
 // plain-text error page, which would replace the dashboard (or show "refused to connect"
 // inside an embed's iframe) without ever telling the user what went wrong.
 export async function downloadExport(url: string): Promise<void> {
-  const response = await fetch(url);
-  if (!response.ok) {
-    throw new Error(await downloadErrorMessage(response));
+  // Leaving the page cancels the fetch, so have the browser ask first.
+  const confirmLeave = (event: BeforeUnloadEvent) => event.preventDefault();
+  window.addEventListener("beforeunload", confirmLeave);
+  try {
+    const response = await fetch(url);
+    if (!response.ok) {
+      throw new Error(await downloadErrorMessage(response));
+    }
+    const blob = await response.blob();
+    downloadBlob(blob, exportFilename(response));
+  } finally {
+    window.removeEventListener("beforeunload", confirmLeave);
   }
-  const blob = await response.blob();
-  downloadBlob(blob, exportFilename(response));
 }
 
 async function downloadErrorMessage(response: Response): Promise<string> {

@@ -91,4 +91,21 @@ describe("downloadExport", () => {
     // or jsdom's (which has no text()), so compare sizes instead of reading it.
     expect(saved?.size).toBe(body.length);
   });
+
+  it("asks before leaving the page until the download settles", async () => {
+    let respond: (response: Response) => void = () => {};
+    vi.stubGlobal(
+      "fetch",
+      () => new Promise<Response>((resolve) => (respond = resolve)),
+    );
+    const leavesFreely = () =>
+      window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+
+    const download = downloadExport(url);
+    expect(leavesFreely()).toBe(false);
+
+    respond(new Response("query failed", { status: 500 }));
+    await expect(download).rejects.toThrow();
+    expect(leavesFreely()).toBe(true);
+  });
 });
