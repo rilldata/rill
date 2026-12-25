@@ -22,7 +22,9 @@ const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const ISO_DATETIME_RE =
   /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$/;
 
-function flattenDimensions(tree: VBIChartDSL["dimensions"]): VBIDimension[] {
+export function flattenDimensions(
+  tree: VBIChartDSL["dimensions"],
+): VBIDimension[] {
   const result: VBIDimension[] = [];
   for (const node of tree) {
     if ("children" in node) {
@@ -34,7 +36,7 @@ function flattenDimensions(tree: VBIChartDSL["dimensions"]): VBIDimension[] {
   return result;
 }
 
-function flattenMeasures(tree: VBIChartDSL["measures"]): VBIMeasure[] {
+export function flattenMeasures(tree: VBIChartDSL["measures"]): VBIMeasure[] {
   const result: VBIMeasure[] = [];
   for (const node of tree) {
     if ("children" in node) {

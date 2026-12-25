@@ -1,11 +1,22 @@
 import type { Message } from "@rilldata/web-common/proto/gen/rill/runtime/v1/api_pb";
 import type { ChartType } from "@rilldata/web-common/features/components/charts";
-import { extractVbiPayloadFromChartSpec } from "@rilldata/web-common/features/components/charts/vbi/dsl";
+import type {
+  VbiColumnSchema,
+  VbiRow,
+} from "@rilldata/web-common/features/components/charts/vbi/types";
 import { MessageContentType } from "../../types";
 
-type ExtractedVbiPayload = NonNullable<
-  ReturnType<typeof extractVbiPayloadFromChartSpec>
->;
+/**
+ * Lightweight, zero-dependency structural descriptor for an opt-in VBI chart payload.
+ * Full Zod validation (`validateVbiChartDSL`) runs lazily inside `ChartBlock.svelte`
+ * so `@visactor/vbi` is never bundled into core chat chunks unless opted into.
+ */
+export interface ChartBlockVbiCandidate {
+  rawSpec: Record<string, unknown>;
+  rows: VbiRow[];
+  schema?: VbiColumnSchema[];
+  tableName?: string;
+}
 
 // =============================================================================
 // BACKEND TYPES (mirror runtime/ai tool definitions)
@@ -32,8 +43,8 @@ export type ChartBlock = {
   resultMessage: Message;
   chartType: ChartType;
   chartSpec: unknown;
-  /** Optional Zod-validated Headless VBI payload when the spec opts into VBI rendering. */
-  vbiPayload?: ExtractedVbiPayload;
+  /** Optional raw VBI candidate detected structurally when `spec` carries `vbiSpec` + rows. */
+  vbiCandidate?: ChartBlockVbiCandidate;
 };
 
 /**
@@ -50,7 +61,7 @@ export function createChartBlock(
   const callData = parseCallData(message.contentData);
   if (!callData) return null;
 
-  const vbiPayload = extractVbiPayloadFromChartSpec(callData.spec) ?? undefined;
+  const vbiCandidate = detectVbiCandidate(callData.spec);
 
   return {
     type: "chart",
@@ -59,7 +70,50 @@ export function createChartBlock(
     resultMessage,
     chartType: callData.chart_type,
     chartSpec: callData.spec,
-    ...(vbiPayload ? { vbiPayload } : {}),
+    ...(vbiCandidate ? { vbiCandidate } : {}),
+  };
+}
+
+function detectVbiCandidate(spec: unknown): ChartBlockVbiCandidate | undefined {
+  if (!spec || typeof spec !== "object" || Array.isArray(spec)) {
+    return undefined;
+  }
+  const record = spec as Record<string, unknown>;
+  const rawSpec = record.vbiSpec ?? record.vbi_spec;
+  if (!rawSpec || typeof rawSpec !== "object" || Array.isArray(rawSpec)) {
+    return undefined;
+  }
+
+  const rows = Array.isArray(record.vbiRows)
+    ? (record.vbiRows as VbiRow[])
+    : Array.isArray(record.vbi_rows)
+      ? (record.vbi_rows as VbiRow[])
+      : Array.isArray(record.data)
+        ? (record.data as VbiRow[])
+        : undefined;
+
+  if (!rows || rows.length === 0) {
+    return undefined;
+  }
+
+  const schema = Array.isArray(record.vbiSchema)
+    ? (record.vbiSchema as VbiColumnSchema[])
+    : Array.isArray(record.vbi_schema)
+      ? (record.vbi_schema as VbiColumnSchema[])
+      : undefined;
+
+  const tableName =
+    typeof record.metrics_view === "string"
+      ? record.metrics_view
+      : typeof record.table === "string"
+        ? record.table
+        : undefined;
+
+  return {
+    rawSpec: rawSpec as Record<string, unknown>,
+    rows,
+    schema,
+    tableName,
   };
 }
 

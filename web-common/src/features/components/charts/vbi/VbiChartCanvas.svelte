@@ -1,7 +1,8 @@
 <!--
   Canvas renderer for Headless VBI (`@visactor/vbi` + `@visactor/vseed` + `@visactor/vchart` / `@visactor/vtable`).
-  Supports either a live `VBIChartBuilder`, a validated `VBIChartDSLInput` + `rows`, or a pre-built `VSeed`.
-  Handles dark/light theme sync, ResizeObserver responsiveness, and deterministic `release()` teardown.
+  Separates async VQuery (`VSeed`) resolution from synchronous theme/locale/motion spec updates
+  so toggling Light/Dark mode updates the Canvas smoothly with zero VQuery re-execution or flicker.
+  Guarantees deterministic `release()`, `UndoManager.destroy()`, and `Y.Doc.destroy()` on teardown.
 -->
 <script lang="ts">
   import type { VBIChartBuilder, VBIChartDSLInput } from "@visactor/vbi";
@@ -66,13 +67,23 @@
   }: Props = $props();
 
   let canvasContainer: HTMLDivElement | undefined = $state();
+  let resolvedSeed = $state.raw<VSeed | null>(null);
   let isLoading = $state(false);
   let errorMessage = $state<string | null>(null);
   let warningMessages = $state<string[]>([]);
   let isEmpty = $state(false);
 
   let surface: VbiMountedSurface | null = null;
-  let renderSeq = 0;
+  let querySeq = 0;
+  let paintSeq = 0;
+  let lastQueryKey: {
+    builder: VBIChartBuilder | undefined;
+    dsl: VBIChartDSLInput | undefined;
+    rows: readonly VbiRow[] | undefined;
+    schema: readonly VbiColumnSchema[] | undefined;
+    vseed: VSeed | undefined;
+    rev: number;
+  } | null = null;
 
   /** Exports the currently mounted VChart or VTable Canvas as a PNG data URL. */
   export async function exportPng(): Promise<string | undefined> {
@@ -140,58 +151,92 @@
     };
   });
 
-  // Main render lifecycle effect: resolves VSeed -> builds VChart/VTable spec -> mounts/updates Canvas.
+  // Effect 1: Resolve/cache `VSeed` via VQuery ONLY when data, DSL, or builder state changes.
   $effect(() => {
-    const el = canvasContainer;
     const activeBuilder = builder;
     const activeDsl = dsl;
     const activeRows = rows;
     const activeSchema = schema;
     const activeSeed = vseed;
-    const activeTheme = themeMode;
-    const activeLocale = locale;
-    const activeReducedMotion = reducedMotion;
-    // Track reactive triggers cleanly.
-    const _rev = revision + internalBuilderVersion;
-    void _rev;
+    const activeRev = revision + internalBuilderVersion;
 
-    if (!el) return;
+    // Guard against parent prop-spread / shallow proxy updates (e.g. toggling themeMode)
+    // that re-notify prop getters without changing any query input.
+    if (
+      lastQueryKey &&
+      lastQueryKey.builder === activeBuilder &&
+      lastQueryKey.dsl === activeDsl &&
+      lastQueryKey.rows === activeRows &&
+      lastQueryKey.schema === activeSchema &&
+      lastQueryKey.vseed === activeSeed &&
+      lastQueryKey.rev === activeRev
+    ) {
+      return;
+    }
+    lastQueryKey = {
+      builder: activeBuilder,
+      dsl: activeDsl,
+      rows: activeRows,
+      schema: activeSchema,
+      vseed: activeSeed,
+      rev: activeRev,
+    };
 
-    const currentRun = ++renderSeq;
+    const currentQuery = ++querySeq;
     const abortController = new AbortController();
     let ownedContext: InMemoryVbiContext | null = null;
+    let ownedBuilder: VBIChartBuilder | null = null;
 
-    const runRender = async () => {
+    const cleanupOwned = () => {
+      if (ownedBuilder) {
+        try {
+          ownedBuilder.undoManager.destroy();
+          ownedBuilder.doc.destroy();
+        } catch {
+          // Ignore teardown errors on already-destroyed Y.Doc.
+        }
+        ownedBuilder = null;
+      }
+      if (ownedContext) {
+        void ownedContext.dispose();
+        ownedContext = null;
+      }
+    };
+
+    const resolveQuery = async () => {
       isLoading = true;
       errorMessage = null;
       warningMessages = [];
       isEmpty = false;
 
       try {
-        let resolvedSeed: VSeed | null = null;
+        let nextSeed: VSeed | null = null;
 
         if (activeSeed) {
-          resolvedSeed = activeSeed;
+          nextSeed = activeSeed;
         } else if (activeBuilder) {
           const builtDsl = activeBuilder.build();
           const validation = validateVbiChartDSL(builtDsl);
           if (!validation.ok) {
+            resolvedSeed = null;
             releaseSurface();
             reportError(validation.error);
             return;
           }
           warningMessages = validation.warnings;
           if (activeBuilder.isEmpty()) {
+            resolvedSeed = null;
             releaseSurface();
             isEmpty = true;
             return;
           }
-          resolvedSeed = (await activeBuilder.buildVSeed({
+          nextSeed = (await activeBuilder.buildVSeed({
             signal: abortController.signal,
           })) as VSeed;
         } else if (activeDsl) {
           const validation = validateVbiChartDSL(activeDsl);
           if (!validation.ok) {
+            resolvedSeed = null;
             releaseSurface();
             reportError(validation.error);
             return;
@@ -199,6 +244,7 @@
           warningMessages = validation.warnings;
           const datasetRows = activeRows ?? [];
           if (datasetRows.length === 0) {
+            resolvedSeed = null;
             releaseSurface();
             isEmpty = true;
             return;
@@ -207,88 +253,121 @@
             rows: datasetRows,
             schema: activeSchema,
           });
-          const tempBuilder = ownedContext.createBuilder(validation.dsl);
-          resolvedSeed = (await tempBuilder.buildVSeed({
+          ownedBuilder = ownedContext.createBuilder(validation.dsl);
+          nextSeed = (await ownedBuilder.buildVSeed({
             signal: abortController.signal,
           })) as VSeed;
         } else {
+          resolvedSeed = null;
           releaseSurface();
           isEmpty = true;
           return;
         }
 
-        if (currentRun !== renderSeq || abortController.signal.aborted) {
+        if (currentQuery !== querySeq || abortController.signal.aborted) {
           return;
         }
 
-        const dataset = Array.isArray(resolvedSeed.dataset)
-          ? resolvedSeed.dataset
-          : [];
+        const dataset = Array.isArray(nextSeed.dataset) ? nextSeed.dataset : [];
         if (dataset.length === 0) {
+          resolvedSeed = null;
           releaseSurface();
           isEmpty = true;
           return;
         }
 
-        const built = buildVbiRenderSpec(resolvedSeed, {
+        resolvedSeed = nextSeed;
+      } catch (error) {
+        if (abortController.signal.aborted || currentQuery !== querySeq) {
+          return;
+        }
+        resolvedSeed = null;
+        releaseSurface();
+        const msg =
+          error instanceof Error ? error.message : "Failed to query VBI chart";
+        reportError(msg);
+      } finally {
+        cleanupOwned();
+        if (currentQuery === querySeq) {
+          isLoading = false;
+        }
+      }
+    };
+
+    void resolveQuery();
+
+    return () => {
+      abortController.abort();
+      cleanupOwned();
+    };
+  });
+
+  // Effect 2: Build concrete VChart/VTable spec and mount/update Canvas.
+  // Theme, locale, and motion toggles run strictly here with zero VQuery re-execution or flicker.
+  $effect(() => {
+    const el = canvasContainer;
+    const seed = resolvedSeed;
+    const activeTheme = themeMode;
+    const activeLocale = locale;
+    const activeReducedMotion = reducedMotion;
+
+    if (!el || !seed) return;
+
+    const currentPaint = ++paintSeq;
+    const abortController = new AbortController();
+
+    const paintSurface = async () => {
+      try {
+        const built = buildVbiRenderSpec(seed, {
           themeMode: activeTheme,
           locale: activeLocale,
           reducedMotion: activeReducedMotion,
         });
 
-        if (currentRun !== renderSeq || abortController.signal.aborted) {
+        if (currentPaint !== paintSeq || abortController.signal.aborted) {
           return;
         }
 
-        // Reuse surface only when the renderer kind matches; otherwise cleanly release & remount.
         if (surface && surface.kind === built.kind) {
           await surface.update(built.spec);
+          if (currentPaint !== paintSeq || abortController.signal.aborted) {
+            return;
+          }
         } else {
           releaseSurface();
           const mounted = await mountVbiSurface(el, built);
-          if (currentRun !== renderSeq || abortController.signal.aborted) {
+          if (currentPaint !== paintSeq || abortController.signal.aborted) {
             mounted.release();
             return;
           }
           surface = mounted;
         }
 
+        const rowCount = Array.isArray(seed.dataset) ? seed.dataset.length : 0;
         onRendered?.({
-          chartType: String(resolvedSeed.chartType ?? "unknown"),
+          chartType: String(seed.chartType ?? "unknown"),
           rendererKind: built.kind,
-          rowCount: dataset.length,
+          rowCount,
         });
       } catch (error) {
-        if (abortController.signal.aborted || currentRun !== renderSeq) {
+        if (abortController.signal.aborted || currentPaint !== paintSeq) {
           return;
         }
         releaseSurface();
         const msg =
           error instanceof Error ? error.message : "Failed to render VBI chart";
         reportError(msg);
-      } finally {
-        if (ownedContext) {
-          void ownedContext.dispose();
-          ownedContext = null;
-        }
-        if (currentRun === renderSeq) {
-          isLoading = false;
-        }
       }
     };
 
-    void runRender();
+    void paintSurface();
 
     return () => {
       abortController.abort();
-      if (ownedContext) {
-        void ownedContext.dispose();
-        ownedContext = null;
-      }
     };
   });
 
-  // Final guaranteed release on component destroy.
+  // Final guaranteed Canvas release on component destroy.
   $effect(() => {
     return () => {
       untrack(() => releaseSurface());

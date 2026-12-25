@@ -1,17 +1,19 @@
 <!--
-  Lightweight, native Rill-styled Svelte 5 Headless VBI Workbench.
+  Native Rill-styled Svelte 5 Headless VBI Visual Query & Chart Workbench.
   Wraps `VBIChartBuilder` (Yjs UndoManager + encoding transitions + Zod-validated DSL),
-  `@visactor/vquery` (DuckDB SQL compiler + InMemoryQueryAdapter), and `VbiChartCanvas`
-  to let users explore query result rows across 36+ Canvas charts & PivotTable without
-  mutating existing Vega-Lite specs.
+  `VbiChannelShelves` (chart-specific visual channel mapping, date granularities, full statistical
+  aggregations, formatting, sort, Aggregate/Detail mode, limit),
+  `VbiFilterTree` (recursive Nested AND/OR WHERE & HAVING filter trees),
+  `@visactor/vquery` (native DuckDB SQL compiler + InMemoryQueryAdapter), and `VbiChartCanvas`.
 -->
 <script lang="ts">
   import type {
     VBIChartBuilder,
     VBIChartDSL,
     VBIChartDSLInput,
-    VBIDimension,
-    VBIMeasure,
+    VBIHavingGroup,
+    VBIQueryMode,
+    VBIWhereGroup,
   } from "@visactor/vbi";
   import type { Locale } from "@visactor/vseed";
   import { untrack } from "svelte";
@@ -25,9 +27,14 @@
   import {
     compileVbiQueryToDuckDBSql,
     createInMemoryVbiContext,
-    type InMemoryVbiContext,
   } from "./connector";
-  import { createDefaultVbiDSLFromRows, inferSchemaFromRows } from "./dsl";
+  import {
+    createDefaultVbiDSLFromRows,
+    flattenDimensions,
+    flattenMeasures,
+    inferSchemaFromRows,
+  } from "./dsl";
+  import { countFilterLeaves } from "./filter-tree-model";
   import type {
     VbiChartCategory,
     VbiColumnSchema,
@@ -35,9 +42,9 @@
     VbiRenderEvent,
     VbiRow,
   } from "./types";
+  import VbiChannelShelves from "./VbiChannelShelves.svelte";
   import VbiChartCanvas from "./VbiChartCanvas.svelte";
-
-  type MeasureAggFunc = "sum" | "avg" | "count" | "min" | "max";
+  import VbiFilterTree from "./VbiFilterTree.svelte";
 
   interface Props {
     /** Query result rows to explore interactively. */
@@ -58,21 +65,15 @@
     height?: string;
     /** Show the compact chart-type quick bar and Pivot/Chart toggle. */
     showToolbar?: boolean;
-    /** Show the interactive field & aggregation shelf. */
-    showFieldShelf?: boolean;
+    /** Show the full visual channel mapping shelves. */
+    showChannelShelves?: boolean;
+    /** Show the Nested AND/OR Tree Filter panel initially. */
+    defaultShowFilters?: boolean;
     /** Show the collapsible DuckDB SQL & VBIChartDSL inspector button. */
     showInspector?: boolean;
     /** Callback invoked whenever the underlying VBIChartDSL mutates. */
     onDslChange?: (dsl: VBIChartDSL) => void;
   }
-
-  const AGG_OPTIONS: readonly MeasureAggFunc[] = [
-    "sum",
-    "avg",
-    "count",
-    "min",
-    "max",
-  ];
 
   let {
     rows,
@@ -84,7 +85,8 @@
     locale = "en-US",
     height = "380px",
     showToolbar = true,
-    showFieldShelf = true,
+    showChannelShelves = true,
+    defaultShowFilters = false,
     showInspector = true,
     onDslChange = undefined,
   }: Props = $props();
@@ -101,7 +103,13 @@
     "race",
   ];
 
-  let context = $state<InMemoryVbiContext | null>(null);
+  const EMPTY_WHERE: VBIWhereGroup = { id: "root", op: "and", conditions: [] };
+  const EMPTY_HAVING: VBIHavingGroup = {
+    id: "root",
+    op: "and",
+    conditions: [],
+  };
+
   let builder = $state<VBIChartBuilder | null>(null);
   let currentDsl = $state<VBIChartDSL | null>(null);
   let revision = $state(0);
@@ -109,57 +117,65 @@
   let canRedo = $state(false);
   let lastNonTableChartType = $state("columnParallel");
   let showAllChartsMenu = $state(false);
+  let showFilterPanel = $state(false);
+  let showShelvesPanel = $state(true);
   let showInspectorPanel = $state(false);
   let activeInspectorTab = $state<"sql" | "dsl">("sql");
-  let activeFilterField = $state<string | null>(null);
-  let activeFilterValue = $state<string>("__all__");
   let renderInfo = $state<VbiRenderEvent | null>(null);
+  let pickerContainer = $state<HTMLDivElement | undefined>(undefined);
   let canvasRef = $state<ReturnType<typeof VbiChartCanvas> | undefined>(
     undefined,
   );
+
+  // Sync defaultShowFilters & showChannelShelves when props initialize/update.
+  $effect(() => {
+    showShelvesPanel = showChannelShelves;
+  });
+
+  $effect(() => {
+    if (defaultShowFilters) {
+      showFilterPanel = true;
+    }
+  });
+
   let resolvedSchema = $derived(inferSchemaFromRows(rows, schema));
 
-  // Derive distinct values for the first categorical dimension to enable one-click VBI whereFilter.
-  let filterDimension = $derived.by(() => {
-    return (
-      resolvedSchema.find((col) => col.type === "string") ??
-      resolvedSchema.find((col) => col.type !== "number") ??
-      null
-    );
-  });
-
-  let filterValues = $derived.by(() => {
-    const dim = filterDimension;
-    if (!dim) return [] as string[];
-    const values = new Set<string>();
-    for (const row of rows) {
-      const val = row[dim.name];
-      if (val !== null && val !== undefined && val !== "") {
-        values.add(String(val));
+  // Precompute distinct values per field (up to 24 each) for FilterTree multi-select chips.
+  let distinctValuesByField = $derived.by(() => {
+    const map = new Map<string, string[]>();
+    for (const col of resolvedSchema) {
+      if (col.type === "number") continue;
+      const seen = new Set<string>();
+      for (const row of rows) {
+        const val = row[col.name];
+        if (val !== null && val !== undefined && val !== "") {
+          seen.add(String(val));
+        }
+        if (seen.size >= 24) break;
       }
-      if (values.size >= 16) break;
+      map.set(col.name, Array.from(seen).sort());
     }
-    return Array.from(values).sort();
+    return map;
   });
 
-  // Extract flat dimensions and measures from the active VBIChartDSL.
-  let activeDimensions = $derived.by((): VBIDimension[] => {
-    if (!currentDsl) return [];
-    const list: VBIDimension[] = [];
-    for (const item of currentDsl.dimensions) {
-      if (!("children" in item)) list.push(item);
-    }
-    return list;
-  });
+  // Flatten hierarchical dimension/measure trees so nested groups are never silently dropped.
+  let activeDimensions = $derived(
+    currentDsl ? flattenDimensions(currentDsl.dimensions) : [],
+  );
+  let activeMeasures = $derived(
+    currentDsl ? flattenMeasures(currentDsl.measures) : [],
+  );
 
-  let activeMeasures = $derived.by((): VBIMeasure[] => {
-    if (!currentDsl) return [];
-    const list: VBIMeasure[] = [];
-    for (const item of currentDsl.measures) {
-      if (!("children" in item)) list.push(item);
-    }
-    return list;
-  });
+  let activeWhereFilter = $derived(currentDsl?.whereFilter ?? EMPTY_WHERE);
+  let activeHavingFilter = $derived(currentDsl?.havingFilter ?? EMPTY_HAVING);
+  let totalFilterCount = $derived(
+    countFilterLeaves(activeWhereFilter) +
+      countFilterLeaves(activeHavingFilter),
+  );
+  let activeQueryMode = $derived<VBIQueryMode>(
+    currentDsl?.queryMode ?? "aggregate",
+  );
+  let activeLimit = $derived(currentDsl?.limit);
 
   let activeChartType = $derived(
     String(currentDsl?.chartType ?? "columnParallel"),
@@ -187,7 +203,32 @@
     currentDsl ? JSON.stringify(currentDsl, null, 2) : "",
   );
 
-  // Initialize isolated VBI instance + builder once per initialDsl / dataset reset.
+  // Dismiss the 36-chart picker menu on Escape key or outside click.
+  $effect(() => {
+    if (!showAllChartsMenu || typeof document === "undefined") return;
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        showAllChartsMenu = false;
+      }
+    };
+    const handlePointerDown = (event: MouseEvent) => {
+      const target = event.target as Node | null;
+      if (pickerContainer && target && !pickerContainer.contains(target)) {
+        showAllChartsMenu = false;
+      }
+    };
+
+    document.addEventListener("keydown", handleKeyDown);
+    document.addEventListener("pointerdown", handlePointerDown);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("pointerdown", handlePointerDown);
+    };
+  });
+
+  // Initialize isolated VBI instance + builder once per initialDsl / dataset reset,
+  // with deterministic teardown of `UndoManager`, `Y.Doc`, and `InMemoryVbiContext`.
   $effect(() => {
     const initialRows = rows;
     const initialSchema = schema;
@@ -213,13 +254,19 @@
       lastNonTableChartType = initType;
     }
 
-    context = ctx;
+    // Automatically open the Nested Filter Tree if the initial DSL already defines filters.
+    if (
+      countFilterLeaves(snapshot.whereFilter) +
+        countFilterLeaves(snapshot.havingFilter) >
+      0
+    ) {
+      showFilterPanel = true;
+    }
+
     builder = nextBuilder;
     currentDsl = snapshot;
     canUndo = nextBuilder.undoManager.canUndo();
     canRedo = nextBuilder.undoManager.canRedo();
-    activeFilterField = null;
-    activeFilterValue = "__all__";
     revision = untrack(() => revision) + 1;
 
     const unsubscribe = nextBuilder.subscribe((state) => {
@@ -230,12 +277,18 @@
       if (nextType !== "pivotTable" && nextType !== "table") {
         lastNonTableChartType = nextType;
       }
-      revision += 1;
+      revision = untrack(() => revision) + 1;
       onDslChange?.(state.dsl);
     });
 
     return () => {
       unsubscribe();
+      try {
+        nextBuilder.undoManager.destroy();
+        nextBuilder.doc.destroy();
+      } catch {
+        // Ignore teardown errors if already destroyed.
+      }
       void ctx.dispose();
     };
   });
@@ -267,57 +320,6 @@
     builder?.undoManager.redo();
   }
 
-  function toggleDimension(col: VbiColumnSchema): void {
-    if (!builder) return;
-    const existing = activeDimensions.find((d) => d.field === col.name);
-    if (existing) {
-      if (activeDimensions.length <= 1) return;
-      builder.dimensions.remove(existing.id);
-    } else {
-      builder.dimensions.add(col.name, (node) => {
-        node.setAlias(col.label ?? col.name);
-      });
-    }
-  }
-
-  function toggleMeasure(col: VbiColumnSchema): void {
-    if (!builder) return;
-    const existing = activeMeasures.find((m) => m.field === col.name);
-    if (existing) {
-      if (activeMeasures.length <= 1) return;
-      builder.measures.remove(existing.id);
-    } else {
-      builder.measures.add(col.name, (node) => {
-        node.setAlias(col.label ?? col.name);
-        node.setAggregate({ func: "sum" });
-      });
-    }
-  }
-
-  function updateMeasureAggregate(
-    measureId: string,
-    func: MeasureAggFunc,
-  ): void {
-    if (!builder) return;
-    builder.measures.update(measureId, (node) => {
-      node.setAggregate({ func });
-    });
-  }
-
-  function applyQuickFilter(fieldName: string, value: string): void {
-    if (!builder) return;
-    activeFilterField = fieldName;
-    activeFilterValue = value;
-    builder.transact(() => {
-      builder?.whereFilter.clear();
-      if (value !== "__all__") {
-        builder?.whereFilter.add(fieldName, (node) => {
-          node.setOperator("eq").setValue(value);
-        });
-      }
-    });
-  }
-
   async function handleExportPng(): Promise<void> {
     const dataUrl = await canvasRef?.exportPng();
     if (!dataUrl || typeof document === "undefined") return;
@@ -335,18 +337,6 @@
       measures: activeMeasures,
     }).compatible;
   }
-
-  let dimensionColumns = $derived(
-    resolvedSchema.filter((col) => col.type !== "number"),
-  );
-  let measureColumns = $derived(
-    resolvedSchema.filter((col) => col.type === "number"),
-  );
-
-  // Keep reference to context used cleanly.
-  $effect(() => {
-    void context;
-  });
 </script>
 
 <div
@@ -357,7 +347,7 @@
     <div
       class="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-surface-subtle px-3 py-2"
     >
-      <div class="flex items-center gap-2 min-w-0">
+      <div class="flex flex-wrap items-center gap-2 min-w-0">
         {#if title}
           <h4 class="text-xs font-semibold text-fg-primary truncate">
             {title}
@@ -406,7 +396,7 @@
         </div>
 
         <!-- Current chart type badge + 36-chart dropdown trigger -->
-        <div class="relative">
+        <div class="relative" bind:this={pickerContainer}>
           <button
             type="button"
             class="inline-flex items-center gap-1.5 rounded-md border border-border bg-surface-card px-2.5 py-1 text-[11px] font-medium text-fg-primary hover:bg-surface-hover transition-colors"
@@ -434,7 +424,7 @@
                   class="text-[11px] text-fg-muted hover:text-fg-primary"
                   onclick={() => (showAllChartsMenu = false)}
                 >
-                  Close
+                  Close (Esc)
                 </button>
               </div>
               <div class="max-h-72 overflow-y-auto space-y-2.5 pr-1">
@@ -479,8 +469,46 @@
         </div>
       </div>
 
-      <!-- Right toolbar actions: Undo/Redo, Inspector, PNG export -->
-      <div class="flex items-center gap-1.5">
+      <!-- Right toolbar actions: Channels, Filters, Undo/Redo, Inspector, PNG -->
+      <div class="flex flex-wrap items-center gap-1.5">
+        <button
+          type="button"
+          class="rounded border px-2 py-1 text-[11px] font-medium transition-colors"
+          class:border-accent-primary={showShelvesPanel}
+          class:bg-surface-active={showShelvesPanel}
+          class:text-fg-accent={showShelvesPanel}
+          class:border-border={!showShelvesPanel}
+          class:bg-surface-card={!showShelvesPanel}
+          class:text-fg-secondary={!showShelvesPanel}
+          onclick={() => (showShelvesPanel = !showShelvesPanel)}
+          data-testid="vbi-channels-toggle"
+        >
+          Channels
+        </button>
+
+        <button
+          type="button"
+          class="inline-flex items-center gap-1 rounded border px-2 py-1 text-[11px] font-medium transition-colors"
+          class:border-accent-primary={showFilterPanel}
+          class:bg-surface-active={showFilterPanel}
+          class:text-fg-accent={showFilterPanel}
+          class:border-border={!showFilterPanel}
+          class:bg-surface-card={!showFilterPanel}
+          class:text-fg-secondary={!showFilterPanel}
+          onclick={() => (showFilterPanel = !showFilterPanel)}
+          data-testid="vbi-filters-toggle"
+        >
+          <span>Filter Tree</span>
+          {#if totalFilterCount > 0}
+            <span
+              class="rounded-full bg-accent-primary px-1.5 text-[10px] font-semibold text-white"
+              data-testid="vbi-filter-count-badge"
+            >
+              {totalFilterCount}
+            </span>
+          {/if}
+        </button>
+
         <button
           type="button"
           class="rounded border border-border bg-surface-card px-2 py-1 text-[11px] text-fg-secondary hover:bg-surface-hover disabled:opacity-40 disabled:cursor-not-allowed"
@@ -555,104 +583,29 @@
     </div>
   {/if}
 
-  {#if showFieldShelf}
-    <div
-      class="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-b border-border bg-surface-subtle/60 px-3 py-1.5 text-[11px]"
-    >
-      <!-- Dimensions shelf -->
-      <div class="flex flex-wrap items-center gap-1">
-        <span class="font-semibold text-fg-muted mr-1">Dimensions</span>
-        {#each dimensionColumns as col (col.name)}
-          {@const active = activeDimensions.some((d) => d.field === col.name)}
-          <button
-            type="button"
-            class="rounded border px-2 py-0.5 font-medium transition-colors"
-            class:bg-dimension={active}
-            class:text-dimension-foreground={active}
-            class:border-dimension-border={active}
-            class:bg-surface-card={!active}
-            class:text-fg-muted={!active}
-            class:border-border={!active}
-            onclick={() => toggleDimension(col)}
-            data-testid="vbi-dim-pill-{col.name}"
-          >
-            {col.label ?? col.name}
-          </button>
-        {/each}
-      </div>
+  <!-- Full Visual Channel Mapping Shelves & BI Controls -->
+  {#if builder && showShelvesPanel}
+    <VbiChannelShelves
+      {builder}
+      chartType={activeChartType}
+      dimensions={activeDimensions}
+      measures={activeMeasures}
+      schema={resolvedSchema}
+      queryMode={activeQueryMode}
+      limit={activeLimit}
+    />
+  {/if}
 
-      <!-- Measures shelf with inline aggregation switcher -->
-      <div class="flex flex-wrap items-center gap-1">
-        <span class="font-semibold text-fg-muted mr-1">Measures</span>
-        {#each measureColumns as col (col.name)}
-          {@const activeMeasure = activeMeasures.find(
-            (m) => m.field === col.name,
-          )}
-          <div class="inline-flex items-center">
-            <button
-              type="button"
-              class="border px-2 py-0.5 font-medium transition-colors"
-              class:rounded-l={!!activeMeasure}
-              class:rounded={!activeMeasure}
-              class:bg-measure={!!activeMeasure}
-              class:text-measure-foreground={!!activeMeasure}
-              class:border-measure-border={!!activeMeasure}
-              class:bg-surface-card={!activeMeasure}
-              class:text-fg-muted={!activeMeasure}
-              class:border-border={!activeMeasure}
-              onclick={() => toggleMeasure(col)}
-              data-testid="vbi-measure-pill-{col.name}"
-            >
-              {col.label ?? col.name}
-            </button>
-            {#if activeMeasure}
-              <select
-                aria-label="Aggregation for {col.name}"
-                class="rounded-r border border-l-0 border-measure-border bg-measure px-1 py-0.5 text-[10px] font-mono uppercase text-measure-foreground focus:outline-none"
-                value={activeMeasure.aggregate?.func ?? "sum"}
-                onchange={(e) =>
-                  updateMeasureAggregate(
-                    activeMeasure.id,
-                    (e.currentTarget as HTMLSelectElement)
-                      .value as MeasureAggFunc,
-                  )}
-                data-testid="vbi-measure-agg-{col.name}"
-              >
-                {#each AGG_OPTIONS as agg (agg)}
-                  <option value={agg}>{agg}</option>
-                {/each}
-              </select>
-            {/if}
-          </div>
-        {/each}
-      </div>
-
-      <!-- Optional quick VBI whereFilter selector -->
-      {#if filterDimension && filterValues.length > 1}
-        <div class="flex items-center gap-1 ml-auto">
-          <span class="font-semibold text-fg-muted">
-            Filter ({filterDimension.label ?? filterDimension.name})
-          </span>
-          <select
-            aria-label="Filter by {filterDimension.name}"
-            class="rounded border border-border bg-surface-card px-1.5 py-0.5 text-[11px] text-fg-primary focus:outline-none"
-            value={activeFilterField === filterDimension.name
-              ? activeFilterValue
-              : "__all__"}
-            onchange={(e) =>
-              applyQuickFilter(
-                filterDimension.name,
-                (e.currentTarget as HTMLSelectElement).value,
-              )}
-            data-testid="vbi-filter-select"
-          >
-            <option value="__all__">All ({filterValues.length})</option>
-            {#each filterValues as val (val)}
-              <option value={val}>{val}</option>
-            {/each}
-          </select>
-        </div>
-      {/if}
+  <!-- Collapsible Nested AND/OR Tree Filter (WHERE + HAVING) -->
+  {#if builder && showFilterPanel}
+    <div class="border-b border-border bg-surface-card px-3 py-2">
+      <VbiFilterTree
+        {builder}
+        whereFilter={activeWhereFilter}
+        havingFilter={activeHavingFilter}
+        schema={resolvedSchema}
+        {distinctValuesByField}
+      />
     </div>
   {/if}
 

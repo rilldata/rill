@@ -36,21 +36,7 @@ export type {
 export { ScatterPlotChartProvider } from "./scatter/ScatterPlotChartProvider";
 export type { ScatterPlotChartSpec } from "./scatter/ScatterPlotChartProvider";
 
-// Opt-in Headless VBI visualization module
-export {
-  VbiChartCanvas,
-  VbiChartWorkbench,
-  compileVbiQueryToDuckDBSql,
-  createDefaultVbiDSLFromRows,
-  createInMemoryVbiContext,
-  extractVbiPayloadFromChartSpec,
-  getFeaturedVbiChartTypes,
-  getVbiChartCatalog,
-  inferSchemaFromRows,
-  isChartTypeCompatibleWithFields,
-  isVbiChartDSL,
-  validateVbiChartDSL,
-} from "./vbi";
+// Opt-in Headless VBI visualization types (runtime APIs live under ./vbi to keep core bundles zero-cost)
 export type {
   VbiChartTypeOption,
   VbiColumnSchema,
@@ -62,7 +48,7 @@ export type {
   VbiRow,
   VbiValidationIssue,
   VbiValidationResult,
-} from "./vbi";
+} from "./vbi/types";
 
 // Types
 export type {

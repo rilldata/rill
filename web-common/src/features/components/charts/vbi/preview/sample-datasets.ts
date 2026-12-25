@@ -1,18 +1,20 @@
 import type { VBIChartDSLInput } from "@visactor/vbi";
 import type { VbiColumnSchema, VbiRow } from "../types";
 
-export interface PreviewDatasetBundle {
+export interface PreviewPreset {
   id: string;
   label: string;
-  tableName: string;
+  badge: string;
   description: string;
+  tableName: string;
   schema: VbiColumnSchema[];
   rows: VbiRow[];
   initialDsl: VBIChartDSLInput;
+  defaultShowFilters?: boolean;
 }
 
 export const AD_BIDS_SCHEMA: VbiColumnSchema[] = [
-  { name: "month", type: "string", label: "Month" },
+  { name: "event_date", type: "date", label: "Event Date" },
   { name: "region", type: "string", label: "Region" },
   { name: "channel", type: "string", label: "Channel" },
   { name: "revenue_usd", type: "number", label: "Revenue (USD)" },
@@ -24,7 +26,7 @@ export const AD_BIDS_SCHEMA: VbiColumnSchema[] = [
 export const AD_BIDS_ROWS: VbiRow[] = [
   // 2026-01
   {
-    month: "2026-01",
+    event_date: "2026-01-15",
     region: "North America",
     channel: "Search",
     revenue_usd: 184200,
@@ -33,7 +35,7 @@ export const AD_BIDS_ROWS: VbiRow[] = [
     ecpm: 12.97,
   },
   {
-    month: "2026-01",
+    event_date: "2026-01-15",
     region: "North America",
     channel: "Social",
     revenue_usd: 132500,
@@ -42,7 +44,7 @@ export const AD_BIDS_ROWS: VbiRow[] = [
     ecpm: 11.23,
   },
   {
-    month: "2026-01",
+    event_date: "2026-01-15",
     region: "North America",
     channel: "Video",
     revenue_usd: 96400,
@@ -51,7 +53,7 @@ export const AD_BIDS_ROWS: VbiRow[] = [
     ecpm: 13.03,
   },
   {
-    month: "2026-01",
+    event_date: "2026-01-15",
     region: "Europe",
     channel: "Search",
     revenue_usd: 121800,
@@ -60,7 +62,7 @@ export const AD_BIDS_ROWS: VbiRow[] = [
     ecpm: 11.83,
   },
   {
-    month: "2026-01",
+    event_date: "2026-01-15",
     region: "Europe",
     channel: "Social",
     revenue_usd: 88900,
@@ -69,7 +71,7 @@ export const AD_BIDS_ROWS: VbiRow[] = [
     ecpm: 10.58,
   },
   {
-    month: "2026-01",
+    event_date: "2026-01-15",
     region: "APAC",
     channel: "Search",
     revenue_usd: 94200,
@@ -79,7 +81,7 @@ export const AD_BIDS_ROWS: VbiRow[] = [
   },
   // 2026-02
   {
-    month: "2026-02",
+    event_date: "2026-02-15",
     region: "North America",
     channel: "Search",
     revenue_usd: 198600,
@@ -88,7 +90,7 @@ export const AD_BIDS_ROWS: VbiRow[] = [
     ecpm: 13.15,
   },
   {
-    month: "2026-02",
+    event_date: "2026-02-15",
     region: "North America",
     channel: "Social",
     revenue_usd: 146800,
@@ -97,7 +99,7 @@ export const AD_BIDS_ROWS: VbiRow[] = [
     ecpm: 11.38,
   },
   {
-    month: "2026-02",
+    event_date: "2026-02-15",
     region: "North America",
     channel: "Video",
     revenue_usd: 112300,
@@ -106,7 +108,7 @@ export const AD_BIDS_ROWS: VbiRow[] = [
     ecpm: 13.7,
   },
   {
-    month: "2026-02",
+    event_date: "2026-02-15",
     region: "Europe",
     channel: "Search",
     revenue_usd: 134100,
@@ -115,7 +117,7 @@ export const AD_BIDS_ROWS: VbiRow[] = [
     ecpm: 12.08,
   },
   {
-    month: "2026-02",
+    event_date: "2026-02-15",
     region: "Europe",
     channel: "Social",
     revenue_usd: 95400,
@@ -124,7 +126,7 @@ export const AD_BIDS_ROWS: VbiRow[] = [
     ecpm: 10.72,
   },
   {
-    month: "2026-02",
+    event_date: "2026-02-15",
     region: "APAC",
     channel: "Search",
     revenue_usd: 108900,
@@ -134,7 +136,7 @@ export const AD_BIDS_ROWS: VbiRow[] = [
   },
   // 2026-03
   {
-    month: "2026-03",
+    event_date: "2026-03-15",
     region: "North America",
     channel: "Search",
     revenue_usd: 224500,
@@ -143,7 +145,7 @@ export const AD_BIDS_ROWS: VbiRow[] = [
     ecpm: 13.36,
   },
   {
-    month: "2026-03",
+    event_date: "2026-03-15",
     region: "North America",
     channel: "Social",
     revenue_usd: 164200,
@@ -152,7 +154,7 @@ export const AD_BIDS_ROWS: VbiRow[] = [
     ecpm: 11.65,
   },
   {
-    month: "2026-03",
+    event_date: "2026-03-15",
     region: "North America",
     channel: "Video",
     revenue_usd: 129800,
@@ -161,7 +163,7 @@ export const AD_BIDS_ROWS: VbiRow[] = [
     ecpm: 14.26,
   },
   {
-    month: "2026-03",
+    event_date: "2026-03-15",
     region: "Europe",
     channel: "Search",
     revenue_usd: 148900,
@@ -170,7 +172,7 @@ export const AD_BIDS_ROWS: VbiRow[] = [
     ecpm: 12.2,
   },
   {
-    month: "2026-03",
+    event_date: "2026-03-15",
     region: "Europe",
     channel: "Social",
     revenue_usd: 109600,
@@ -179,7 +181,7 @@ export const AD_BIDS_ROWS: VbiRow[] = [
     ecpm: 11.18,
   },
   {
-    month: "2026-03",
+    event_date: "2026-03-15",
     region: "APAC",
     channel: "Search",
     revenue_usd: 126400,
@@ -189,7 +191,7 @@ export const AD_BIDS_ROWS: VbiRow[] = [
   },
   // 2026-04
   {
-    month: "2026-04",
+    event_date: "2026-04-15",
     region: "North America",
     channel: "Search",
     revenue_usd: 241800,
@@ -198,7 +200,7 @@ export const AD_BIDS_ROWS: VbiRow[] = [
     ecpm: 13.51,
   },
   {
-    month: "2026-04",
+    event_date: "2026-04-15",
     region: "North America",
     channel: "Social",
     revenue_usd: 178400,
@@ -207,7 +209,7 @@ export const AD_BIDS_ROWS: VbiRow[] = [
     ecpm: 11.74,
   },
   {
-    month: "2026-04",
+    event_date: "2026-04-15",
     region: "North America",
     channel: "Video",
     revenue_usd: 144200,
@@ -216,7 +218,7 @@ export const AD_BIDS_ROWS: VbiRow[] = [
     ecpm: 14.57,
   },
   {
-    month: "2026-04",
+    event_date: "2026-04-15",
     region: "Europe",
     channel: "Search",
     revenue_usd: 162400,
@@ -225,7 +227,7 @@ export const AD_BIDS_ROWS: VbiRow[] = [
     ecpm: 12.4,
   },
   {
-    month: "2026-04",
+    event_date: "2026-04-15",
     region: "Europe",
     channel: "Social",
     revenue_usd: 118200,
@@ -234,7 +236,7 @@ export const AD_BIDS_ROWS: VbiRow[] = [
     ecpm: 11.26,
   },
   {
-    month: "2026-04",
+    event_date: "2026-04-15",
     region: "APAC",
     channel: "Search",
     revenue_usd: 141200,
@@ -244,7 +246,7 @@ export const AD_BIDS_ROWS: VbiRow[] = [
   },
   // 2026-05
   {
-    month: "2026-05",
+    event_date: "2026-05-15",
     region: "North America",
     channel: "Search",
     revenue_usd: 268400,
@@ -253,7 +255,7 @@ export const AD_BIDS_ROWS: VbiRow[] = [
     ecpm: 13.84,
   },
   {
-    month: "2026-05",
+    event_date: "2026-05-15",
     region: "North America",
     channel: "Social",
     revenue_usd: 194500,
@@ -262,7 +264,7 @@ export const AD_BIDS_ROWS: VbiRow[] = [
     ecpm: 11.86,
   },
   {
-    month: "2026-05",
+    event_date: "2026-05-15",
     region: "North America",
     channel: "Video",
     revenue_usd: 161900,
@@ -271,7 +273,7 @@ export const AD_BIDS_ROWS: VbiRow[] = [
     ecpm: 14.85,
   },
   {
-    month: "2026-05",
+    event_date: "2026-05-15",
     region: "Europe",
     channel: "Search",
     revenue_usd: 176800,
@@ -280,7 +282,7 @@ export const AD_BIDS_ROWS: VbiRow[] = [
     ecpm: 12.54,
   },
   {
-    month: "2026-05",
+    event_date: "2026-05-15",
     region: "Europe",
     channel: "Social",
     revenue_usd: 129400,
@@ -289,7 +291,7 @@ export const AD_BIDS_ROWS: VbiRow[] = [
     ecpm: 11.45,
   },
   {
-    month: "2026-05",
+    event_date: "2026-05-15",
     region: "APAC",
     channel: "Search",
     revenue_usd: 158700,
@@ -299,7 +301,7 @@ export const AD_BIDS_ROWS: VbiRow[] = [
   },
   // 2026-06
   {
-    month: "2026-06",
+    event_date: "2026-06-15",
     region: "North America",
     channel: "Search",
     revenue_usd: 292100,
@@ -308,7 +310,7 @@ export const AD_BIDS_ROWS: VbiRow[] = [
     ecpm: 13.98,
   },
   {
-    month: "2026-06",
+    event_date: "2026-06-15",
     region: "North America",
     channel: "Social",
     revenue_usd: 212300,
@@ -317,7 +319,7 @@ export const AD_BIDS_ROWS: VbiRow[] = [
     ecpm: 12.06,
   },
   {
-    month: "2026-06",
+    event_date: "2026-06-15",
     region: "North America",
     channel: "Video",
     revenue_usd: 179400,
@@ -326,7 +328,7 @@ export const AD_BIDS_ROWS: VbiRow[] = [
     ecpm: 15.08,
   },
   {
-    month: "2026-06",
+    event_date: "2026-06-15",
     region: "Europe",
     channel: "Search",
     revenue_usd: 191200,
@@ -335,7 +337,7 @@ export const AD_BIDS_ROWS: VbiRow[] = [
     ecpm: 12.66,
   },
   {
-    month: "2026-06",
+    event_date: "2026-06-15",
     region: "Europe",
     channel: "Social",
     revenue_usd: 141800,
@@ -344,7 +346,7 @@ export const AD_BIDS_ROWS: VbiRow[] = [
     ecpm: 11.62,
   },
   {
-    month: "2026-06",
+    event_date: "2026-06-15",
     region: "APAC",
     channel: "Search",
     revenue_usd: 176500,
@@ -354,176 +356,28 @@ export const AD_BIDS_ROWS: VbiRow[] = [
   },
 ];
 
-export const SAAS_SCHEMA: VbiColumnSchema[] = [
-  { name: "quarter", type: "string", label: "Quarter" },
-  { name: "segment", type: "string", label: "Segment" },
-  { name: "plan", type: "string", label: "Plan" },
-  { name: "arr_usd", type: "number", label: "ARR (USD)" },
-  { name: "net_expansion_usd", type: "number", label: "Net Expansion" },
-  { name: "active_accounts", type: "number", label: "Active Accounts" },
-];
-
-export const SAAS_ROWS: VbiRow[] = [
+export const PREVIEW_PRESETS: PreviewPreset[] = [
   {
-    quarter: "2025-Q1",
-    segment: "Enterprise",
-    plan: "Annual",
-    arr_usd: 1420000,
-    net_expansion_usd: 210000,
-    active_accounts: 48,
-  },
-  {
-    quarter: "2025-Q1",
-    segment: "Mid-Market",
-    plan: "Annual",
-    arr_usd: 860000,
-    net_expansion_usd: 118000,
-    active_accounts: 142,
-  },
-  {
-    quarter: "2025-Q1",
-    segment: "SMB",
-    plan: "Usage-Based",
-    arr_usd: 410000,
-    net_expansion_usd: 54000,
-    active_accounts: 510,
-  },
-  {
-    quarter: "2025-Q2",
-    segment: "Enterprise",
-    plan: "Annual",
-    arr_usd: 1640000,
-    net_expansion_usd: 265000,
-    active_accounts: 55,
-  },
-  {
-    quarter: "2025-Q2",
-    segment: "Mid-Market",
-    plan: "Annual",
-    arr_usd: 940000,
-    net_expansion_usd: 136000,
-    active_accounts: 158,
-  },
-  {
-    quarter: "2025-Q2",
-    segment: "SMB",
-    plan: "Usage-Based",
-    arr_usd: 465000,
-    net_expansion_usd: 68000,
-    active_accounts: 575,
-  },
-  {
-    quarter: "2025-Q3",
-    segment: "Enterprise",
-    plan: "Annual",
-    arr_usd: 1890000,
-    net_expansion_usd: 312000,
-    active_accounts: 64,
-  },
-  {
-    quarter: "2025-Q3",
-    segment: "Mid-Market",
-    plan: "Annual",
-    arr_usd: 1060000,
-    net_expansion_usd: 162000,
-    active_accounts: 176,
-  },
-  {
-    quarter: "2025-Q3",
-    segment: "SMB",
-    plan: "Usage-Based",
-    arr_usd: 525000,
-    net_expansion_usd: 79000,
-    active_accounts: 640,
-  },
-  {
-    quarter: "2025-Q4",
-    segment: "Enterprise",
-    plan: "Annual",
-    arr_usd: 2180000,
-    net_expansion_usd: 374000,
-    active_accounts: 74,
-  },
-  {
-    quarter: "2025-Q4",
-    segment: "Mid-Market",
-    plan: "Annual",
-    arr_usd: 1190000,
-    net_expansion_usd: 189000,
-    active_accounts: 198,
-  },
-  {
-    quarter: "2025-Q4",
-    segment: "SMB",
-    plan: "Usage-Based",
-    arr_usd: 590000,
-    net_expansion_usd: 92000,
-    active_accounts: 720,
-  },
-  {
-    quarter: "2026-Q1",
-    segment: "Enterprise",
-    plan: "Annual",
-    arr_usd: 2510000,
-    net_expansion_usd: 438000,
-    active_accounts: 86,
-  },
-  {
-    quarter: "2026-Q1",
-    segment: "Mid-Market",
-    plan: "Annual",
-    arr_usd: 1340000,
-    net_expansion_usd: 218000,
-    active_accounts: 221,
-  },
-  {
-    quarter: "2026-Q1",
-    segment: "SMB",
-    plan: "Usage-Based",
-    arr_usd: 662000,
-    net_expansion_usd: 109000,
-    active_accounts: 810,
-  },
-  {
-    quarter: "2026-Q2",
-    segment: "Enterprise",
-    plan: "Annual",
-    arr_usd: 2890000,
-    net_expansion_usd: 512000,
-    active_accounts: 99,
-  },
-  {
-    quarter: "2026-Q2",
-    segment: "Mid-Market",
-    plan: "Annual",
-    arr_usd: 1510000,
-    net_expansion_usd: 254000,
-    active_accounts: 248,
-  },
-  {
-    quarter: "2026-Q2",
-    segment: "SMB",
-    plan: "Usage-Based",
-    arr_usd: 740000,
-    net_expansion_usd: 128000,
-    active_accounts: 905,
-  },
-];
-
-export const PREVIEW_DATASETS: PreviewDatasetBundle[] = [
-  {
-    id: "ad_bids",
-    label: "AdTech Auctions (ad_bids_metrics)",
-    tableName: "ad_bids_metrics",
+    id: "nested-filter-column",
+    label: "Nested AND/OR Filter + Date Bucketing",
+    badge: "Filter Tree",
     description:
-      "Monthly impressions, clicks, revenue, and eCPM across Regions and Channels.",
+      "Monthly revenue grouped by Region with a live recursive WHERE (Region IN (...) AND (Channel = 'Search' OR Revenue >= 140000)) + HAVING SUM(Revenue) >= 120000.",
+    tableName: "ad_bids_metrics",
     schema: AD_BIDS_SCHEMA,
     rows: AD_BIDS_ROWS,
+    defaultShowFilters: true,
     initialDsl: {
-      connectorId: "preview-ad-bids",
+      connectorId: "preview-nested-filter",
       chartType: "columnParallel",
       dimensions: [
-        { id: "dim-month", field: "month", alias: "Month", encoding: "xAxis" },
+        {
+          id: "dim-month",
+          field: "event_date",
+          alias: "Month",
+          encoding: "xAxis",
+          aggregate: { func: "toMonth" },
+        },
         {
           id: "dim-region",
           field: "region",
@@ -538,6 +392,113 @@ export const PREVIEW_DATASETS: PreviewDatasetBundle[] = [
           alias: "Revenue (USD)",
           encoding: "yAxis",
           aggregate: { func: "sum" },
+          format: {
+            autoFormat: false,
+            type: "number",
+            prefix: "$",
+            thousandSeparator: true,
+            fractionDigits: 0,
+          },
+        },
+      ],
+      whereFilter: {
+        id: "root",
+        op: "and",
+        conditions: [
+          {
+            id: "wf-region",
+            field: "region",
+            op: "in",
+            value: ["North America", "Europe"],
+          },
+          {
+            id: "fg-or-branch",
+            op: "or",
+            conditions: [
+              {
+                id: "wf-channel",
+                field: "channel",
+                op: "=",
+                value: "Search",
+              },
+              {
+                id: "wf-high-rev",
+                field: "revenue_usd",
+                op: ">=",
+                value: 140000,
+              },
+            ],
+          },
+        ],
+      },
+      havingFilter: {
+        id: "root",
+        op: "and",
+        conditions: [
+          {
+            id: "hf-sum-rev",
+            field: "revenue_usd",
+            aggregate: { func: "sum" },
+            op: ">=",
+            value: 120000,
+          },
+        ],
+      },
+      theme: "light",
+      locale: "en-US",
+      version: 0,
+    },
+  },
+  {
+    id: "dual-axis-channels",
+    label: "Dual Axis (Primary + Secondary Y)",
+    badge: "Multi-Channel",
+    description:
+      "Visual channel mapping binding Revenue to Primary Y (USD) and Clicks to Secondary Y (Compact K) over Monthly date buckets.",
+    tableName: "ad_bids_metrics",
+    schema: AD_BIDS_SCHEMA,
+    rows: AD_BIDS_ROWS,
+    defaultShowFilters: false,
+    initialDsl: {
+      connectorId: "preview-dual-axis",
+      chartType: "dualAxis",
+      dimensions: [
+        {
+          id: "da-month",
+          field: "event_date",
+          alias: "Month",
+          encoding: "xAxis",
+          aggregate: { func: "toMonth" },
+        },
+      ],
+      measures: [
+        {
+          id: "da-rev",
+          field: "revenue_usd",
+          alias: "Revenue (USD)",
+          encoding: "primaryYAxis",
+          aggregate: { func: "sum" },
+          format: {
+            autoFormat: false,
+            type: "number",
+            prefix: "$",
+            thousandSeparator: true,
+            fractionDigits: 0,
+          },
+        },
+        {
+          id: "da-clicks",
+          field: "clicks",
+          alias: "Clicks",
+          encoding: "secondaryYAxis",
+          aggregate: { func: "sum" },
+          format: {
+            autoFormat: false,
+            type: "number",
+            ratio: 1000,
+            symbol: "K",
+            fractionDigits: 1,
+          },
         },
       ],
       theme: "light",
@@ -546,37 +507,115 @@ export const PREVIEW_DATASETS: PreviewDatasetBundle[] = [
     },
   },
   {
-    id: "saas_arr",
-    label: "SaaS ARR Growth (saas_arr_metrics)",
-    tableName: "saas_arr_metrics",
+    id: "scatter-4-channel",
+    label: "Scatter (X · Y · Size · Color)",
+    badge: "4 Channels",
     description:
-      "Quarterly ARR, net expansion, and active account counts by customer segment.",
-    schema: SAAS_SCHEMA,
-    rows: SAAS_ROWS,
+      "Multi-channel scatter encoding Impressions (X), Revenue (Y), Clicks (Size), and Channel (Color) with Month detail.",
+    tableName: "ad_bids_metrics",
+    schema: AD_BIDS_SCHEMA,
+    rows: AD_BIDS_ROWS,
+    defaultShowFilters: false,
     initialDsl: {
-      connectorId: "preview-saas",
-      chartType: "area",
+      connectorId: "preview-scatter",
+      chartType: "scatter",
       dimensions: [
         {
-          id: "dim-quarter",
-          field: "quarter",
-          alias: "Quarter",
-          encoding: "xAxis",
+          id: "sc-channel",
+          field: "channel",
+          alias: "Channel",
+          encoding: "color",
         },
         {
-          id: "dim-segment",
-          field: "segment",
-          alias: "Segment",
-          encoding: "color",
+          id: "sc-month",
+          field: "event_date",
+          alias: "Month",
+          encoding: "detail",
+          aggregate: { func: "toMonth" },
         },
       ],
       measures: [
         {
-          id: "mea-arr",
-          field: "arr_usd",
-          alias: "ARR (USD)",
+          id: "sc-imp",
+          field: "impressions",
+          alias: "Impressions",
+          encoding: "xAxis",
+          aggregate: { func: "sum" },
+        },
+        {
+          id: "sc-rev",
+          field: "revenue_usd",
+          alias: "Revenue (USD)",
           encoding: "yAxis",
           aggregate: { func: "sum" },
+        },
+        {
+          id: "sc-clicks",
+          field: "clicks",
+          alias: "Clicks",
+          encoding: "size",
+          aggregate: { func: "sum" },
+        },
+      ],
+      theme: "light",
+      locale: "en-US",
+      version: 0,
+    },
+  },
+  {
+    id: "pivot-table-explorer",
+    label: "Canvas PivotTable (Rows × Cols)",
+    badge: "PivotTable",
+    description:
+      "Hierarchical VTable Canvas PivotTable with Region > Channel rows, Quarter columns, and SUM(Revenue) + AVG(eCPM) measures.",
+    tableName: "ad_bids_metrics",
+    schema: AD_BIDS_SCHEMA,
+    rows: AD_BIDS_ROWS,
+    defaultShowFilters: false,
+    initialDsl: {
+      connectorId: "preview-pivot",
+      chartType: "pivotTable",
+      dimensions: [
+        { id: "pv-region", field: "region", alias: "Region", encoding: "row" },
+        {
+          id: "pv-channel",
+          field: "channel",
+          alias: "Channel",
+          encoding: "row",
+        },
+        {
+          id: "pv-quarter",
+          field: "event_date",
+          alias: "Quarter",
+          encoding: "column",
+          aggregate: { func: "toQuarter" },
+        },
+      ],
+      measures: [
+        {
+          id: "pv-rev",
+          field: "revenue_usd",
+          alias: "Revenue",
+          aggregate: { func: "sum" },
+          format: {
+            autoFormat: false,
+            type: "number",
+            prefix: "$",
+            thousandSeparator: true,
+            fractionDigits: 0,
+          },
+        },
+        {
+          id: "pv-ecpm",
+          field: "ecpm",
+          alias: "Avg eCPM",
+          aggregate: { func: "avg" },
+          format: {
+            autoFormat: false,
+            type: "number",
+            thousandSeparator: true,
+            fractionDigits: 2,
+          },
         },
       ],
       theme: "light",
@@ -602,7 +641,13 @@ export const GALLERY_CARDS: GalleryCardSpec[] = [
       connectorId: "gallery",
       chartType: "dualAxis",
       dimensions: [
-        { id: "g1-d1", field: "month", alias: "Month", encoding: "xAxis" },
+        {
+          id: "g1-d1",
+          field: "event_date",
+          alias: "Month",
+          encoding: "xAxis",
+          aggregate: { func: "toMonth" },
+        },
       ],
       measures: [
         {
@@ -635,7 +680,13 @@ export const GALLERY_CARDS: GalleryCardSpec[] = [
       dimensions: [
         { id: "g2-d1", field: "region", alias: "Region", encoding: "row" },
         { id: "g2-d2", field: "channel", alias: "Channel", encoding: "row" },
-        { id: "g2-d3", field: "month", alias: "Month", encoding: "column" },
+        {
+          id: "g2-d3",
+          field: "event_date",
+          alias: "Quarter",
+          encoding: "column",
+          aggregate: { func: "toQuarter" },
+        },
       ],
       measures: [
         {
@@ -664,7 +715,13 @@ export const GALLERY_CARDS: GalleryCardSpec[] = [
       connectorId: "gallery",
       chartType: "area",
       dimensions: [
-        { id: "g3-d1", field: "month", alias: "Month", encoding: "xAxis" },
+        {
+          id: "g3-d1",
+          field: "event_date",
+          alias: "Month",
+          encoding: "xAxis",
+          aggregate: { func: "toMonth" },
+        },
         { id: "g3-d2", field: "region", alias: "Region", encoding: "color" },
       ],
       measures: [
@@ -683,14 +740,20 @@ export const GALLERY_CARDS: GalleryCardSpec[] = [
   },
   {
     id: "scatter",
-    title: "Scatter · Impressions vs Revenue",
-    subtitle: "VChart Canvas · Bi-variate correlation by Channel",
+    title: "Scatter · Impressions vs Revenue (Size = Clicks)",
+    subtitle: "VChart Canvas · 4-channel bi-variate correlation",
     dsl: {
       connectorId: "gallery",
       chartType: "scatter",
       dimensions: [
         { id: "g4-d1", field: "channel", alias: "Channel", encoding: "color" },
-        { id: "g4-d2", field: "month", alias: "Month", encoding: "detail" },
+        {
+          id: "g4-d2",
+          field: "event_date",
+          alias: "Month",
+          encoding: "detail",
+          aggregate: { func: "toMonth" },
+        },
       ],
       measures: [
         {
@@ -705,6 +768,13 @@ export const GALLERY_CARDS: GalleryCardSpec[] = [
           field: "revenue_usd",
           alias: "Revenue (USD)",
           encoding: "yAxis",
+          aggregate: { func: "sum" },
+        },
+        {
+          id: "g4-m3",
+          field: "clicks",
+          alias: "Clicks",
+          encoding: "size",
           aggregate: { func: "sum" },
         },
       ],
@@ -745,7 +815,13 @@ export const GALLERY_CARDS: GalleryCardSpec[] = [
       connectorId: "gallery",
       chartType: "heatmap",
       dimensions: [
-        { id: "g6-d1", field: "month", alias: "Month", encoding: "xAxis" },
+        {
+          id: "g6-d1",
+          field: "event_date",
+          alias: "Month",
+          encoding: "xAxis",
+          aggregate: { func: "toMonth" },
+        },
         { id: "g6-d2", field: "region", alias: "Region", encoding: "yAxis" },
       ],
       measures: [
@@ -781,6 +857,18 @@ export const VALID_CHAT_VBI_JSON = JSON.stringify(
         aggregate: { func: "sum" },
       },
     ],
+    whereFilter: {
+      id: "root",
+      op: "and",
+      conditions: [
+        {
+          id: "chat-wf1",
+          field: "region",
+          op: "in",
+          value: ["North America", "Europe"],
+        },
+      ],
+    },
     theme: "light",
     locale: "en-US",
     version: 0,

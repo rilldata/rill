@@ -133,10 +133,10 @@ describe("VBI DSL validation, schema inference, and opt-in guard", () => {
     expect(extractVbiPayloadFromChartSpec(vegaSpec)).toBeNull();
   });
 
-  it("extracts validated opt-in VBI payload and keeps createChartBlock backward-compatible", () => {
+  it("detects opt-in VBI candidate lazily and keeps createChartBlock backward-compatible", () => {
     const vbiDsl = createDefaultVbiDSLFromRows(SAMPLE_ROWS);
 
-    // 1) Existing Vega-Lite chart block has no vbiPayload
+    // 1) Existing Vega-Lite chart block has no vbiCandidate
     const vegaMsg = {
       id: "msg-1",
       contentData: JSON.stringify({
@@ -151,9 +151,9 @@ describe("VBI DSL validation, schema inference, and opt-in guard", () => {
 
     const vegaBlock = createChartBlock(vegaMsg, resultMsg);
     expect(vegaBlock).not.toBeNull();
-    expect(vegaBlock?.vbiPayload).toBeUndefined();
+    expect(vegaBlock?.vbiCandidate).toBeUndefined();
 
-    // 2) Opt-in VBI chart block attaches Zod-validated vbiPayload
+    // 2) Opt-in VBI chart block attaches raw candidate without statically loading @visactor/vbi
     const vbiMsg = {
       id: "msg-2",
       contentData: JSON.stringify({
@@ -168,8 +168,12 @@ describe("VBI DSL validation, schema inference, and opt-in guard", () => {
 
     const vbiBlock = createChartBlock(vbiMsg, resultMsg);
     expect(vbiBlock).not.toBeNull();
-    expect(vbiBlock?.vbiPayload?.validatedDSL.chartType).toBe("columnParallel");
-    expect(vbiBlock?.vbiPayload?.rows?.length).toBe(2);
-    expect(vbiBlock?.vbiPayload?.tableName).toBe("ad_bids");
+    expect(vbiBlock?.vbiCandidate?.rows.length).toBe(2);
+    expect(vbiBlock?.vbiCandidate?.tableName).toBe("ad_bids");
+    const validated = validateVbiChartDSL(vbiBlock?.vbiCandidate?.rawSpec);
+    expect(validated.ok).toBe(true);
+    if (validated.ok) {
+      expect(validated.dsl.chartType).toBe("columnParallel");
+    }
   });
 });

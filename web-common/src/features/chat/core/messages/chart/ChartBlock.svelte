@@ -102,13 +102,24 @@
     },
     queryClient,
   );
-  // Opt-in Headless VBI payload (null for all standard Vega-Lite chart blocks)
-  $: vbiPayload = block.vbiPayload;
-  $: hasVbiWorkbench = !!vbiPayload && (vbiPayload.rows?.length ?? 0) > 0;
-  $: vbiWorkbenchPromise = hasVbiWorkbench
-    ? import(
-        "@rilldata/web-common/features/components/charts/vbi/VbiChartWorkbench.svelte"
-      ).then((mod) => mod.default)
+  // Opt-in Headless VBI candidate (undefined for all standard Vega-Lite chart blocks).
+  // Both Zod validation (`validateVbiChartDSL`) and the VBI workbench are lazily imported
+  // so zero VBI code is loaded into core chat bundles unless explicitly opted into.
+  $: vbiCandidate = block.vbiCandidate;
+  $: vbiRenderPromise = vbiCandidate
+    ? Promise.all([
+        import("@rilldata/web-common/features/components/charts/vbi/dsl"),
+        import(
+          "@rilldata/web-common/features/components/charts/vbi/VbiChartWorkbench.svelte"
+        ),
+      ]).then(([dslMod, workbenchMod]) => {
+        const validation = dslMod.validateVbiChartDSL(vbiCandidate.rawSpec);
+        if (!validation.ok) return null;
+        return {
+          VbiChartWorkbench: workbenchMod.default,
+          dsl: validation.dsl,
+        };
+      })
     : null;
 </script>
 
@@ -120,19 +131,53 @@
     variant="block"
   />
 
-  {#if hasVbiWorkbench && vbiPayload && vbiWorkbenchPromise}
-    <div class="vbi-chart-container">
-      {#await vbiWorkbenchPromise then VbiChartWorkbench}
-        <VbiChartWorkbench
-          rows={vbiPayload.rows ?? []}
-          schema={vbiPayload.schema}
-          initialDsl={vbiPayload.validatedDSL}
-          tableName={vbiPayload.tableName ?? "metrics_view"}
+  {#if vbiCandidate && vbiRenderPromise}
+    {#await vbiRenderPromise}
+      <div
+        class="chart-container flex items-center justify-center text-xs text-fg-muted"
+      >
+        Loading visualization…
+      </div>
+    {:then resolved}
+      {#if resolved}
+        <div class="vbi-chart-container">
+          <resolved.VbiChartWorkbench
+            rows={vbiCandidate.rows}
+            schema={vbiCandidate.schema}
+            initialDsl={resolved.dsl}
+            tableName={vbiCandidate.tableName ?? "metrics_view"}
+            themeMode="light"
+            height="360px"
+          />
+        </div>
+      {:else}
+        <div class="chart-container">
+          <ChartContainer
+            chartType={block.chartType}
+            {spec}
+            {timeAndFilterStore}
+            {project}
+            theme={$themeQuery?.data}
+            showExploreLink
+            {organization}
+            themeMode="light"
+          />
+        </div>
+      {/if}
+    {:catch}
+      <div class="chart-container">
+        <ChartContainer
+          chartType={block.chartType}
+          {spec}
+          {timeAndFilterStore}
+          {project}
+          theme={$themeQuery?.data}
+          showExploreLink
+          {organization}
           themeMode="light"
-          height="360px"
         />
-      {/await}
-    </div>
+      </div>
+    {/await}
   {:else}
     <div class="chart-container">
       <ChartContainer

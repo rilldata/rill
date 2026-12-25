@@ -58,7 +58,7 @@ describe("VBI DuckDB SQL compiler, InMemoryQueryAdapter, transitions, and VSeed 
     }
   });
 
-  it("compiles VBIChartBuilder state into parameterized DuckDB SQL via @visactor/vquery", () => {
+  it("compiles nested AND/OR WHERE + HAVING into parameterized DuckDB SQL via @visactor/vquery", () => {
     const ctx = createInMemoryVbiContext({ rows: AUCTION_ROWS });
     activeContexts.push(ctx);
 
@@ -68,7 +68,14 @@ describe("VBI DuckDB SQL compiler, InMemoryQueryAdapter, transitions, and VSeed 
     });
     const builder = ctx.createBuilder(dsl);
     builder.whereFilter.add("region", (node) => {
-      node.setOperator("eq").setValue("North America");
+      node.setOperator("in").setValue(["North America", "Europe"]);
+    });
+    builder.whereFilter.addGroup("or", (group) => {
+      group.add("channel", (n) => n.setOperator("=").setValue("Search"));
+      group.add("revenue", (n) => n.setOperator(">=").setValue(100000));
+    });
+    builder.havingFilter.add("revenue", (node) => {
+      node.setAggregate({ func: "sum" }).setOperator(">=").setValue(90000);
     });
 
     const compiled = compileVbiQueryToDuckDBSql(builder, {
@@ -80,7 +87,11 @@ describe("VBI DuckDB SQL compiler, InMemoryQueryAdapter, transitions, and VSeed 
     expect(compiled.sql).toContain("ad_bids_metrics");
     expect(compiled.sql.toLowerCase()).toContain("group by");
     expect(compiled.sql.toLowerCase()).toContain("where");
+    expect(compiled.sql.toLowerCase()).toContain("having");
+    expect(compiled.sql.toLowerCase()).toContain(" or ");
     expect(compiled.parameters).toContain("North America");
+    expect(compiled.parameters).toContain("Search");
+    expect(compiled.parameters).toContain(90000);
   });
 
   it("executes in-memory VQuery aggregations and builds valid VChart & PivotTable VSeed specs", async () => {

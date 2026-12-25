@@ -1,5 +1,6 @@
 import { render, waitFor } from "@testing-library/svelte";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createInMemoryVbiContext, type InMemoryVbiContext } from "./connector";
 import { createDefaultVbiDSLFromRows } from "./dsl";
 import type { VbiMountedSurface } from "./types";
 
@@ -37,8 +38,17 @@ const ROWS = [
 ];
 
 describe("VbiChartCanvas.svelte", () => {
+  const activeContexts: InMemoryVbiContext[] = [];
+
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  afterEach(async () => {
+    while (activeContexts.length > 0) {
+      const ctx = activeContexts.pop();
+      if (ctx) await ctx.dispose();
+    }
   });
 
   it("mounts a VBI Canvas surface from validated DSL + rows and releases cleanly on unmount", async () => {
@@ -76,13 +86,19 @@ describe("VbiChartCanvas.svelte", () => {
     expect(mockRelease).toHaveBeenCalledTimes(1);
   });
 
-  it("updates the mounted surface when themeMode switches between light and dark", async () => {
-    const dsl = createDefaultVbiDSLFromRows(ROWS, { chartType: "line" });
+  it("updates themeMode smoothly via surface.update() WITHOUT re-executing VQuery", async () => {
+    const ctx = createInMemoryVbiContext({ rows: ROWS });
+    activeContexts.push(ctx);
+    const dsl = createDefaultVbiDSLFromRows(ROWS, {
+      connectorId: ctx.connectorId,
+      chartType: "line",
+    });
+    const builder = ctx.createBuilder(dsl);
+    const buildVSeedSpy = vi.spyOn(builder, "buildVSeed");
 
     const { rerender, getByTestId, unmount } = render(VbiChartCanvas, {
       props: {
-        dsl,
-        rows: ROWS,
+        builder,
         themeMode: "light",
       },
     });
@@ -90,16 +106,18 @@ describe("VbiChartCanvas.svelte", () => {
     await waitFor(() => {
       expect(mockMountSurface).toHaveBeenCalledTimes(1);
     });
+    expect(buildVSeedSpy).toHaveBeenCalledTimes(1);
 
     await rerender({
-      dsl,
-      rows: ROWS,
+      builder,
       themeMode: "dark",
     });
 
     await waitFor(() => {
       expect(mockUpdate).toHaveBeenCalledTimes(1);
     });
+    // Zero VQuery re-execution when toggling themeMode!
+    expect(buildVSeedSpy).toHaveBeenCalledTimes(1);
     expect(getByTestId("vbi-chart-canvas")).toHaveAttribute(
       "data-theme-mode",
       "dark",
@@ -107,6 +125,8 @@ describe("VbiChartCanvas.svelte", () => {
 
     unmount();
     expect(mockRelease).toHaveBeenCalledTimes(1);
+    builder.undoManager.destroy();
+    builder.doc.destroy();
   });
 
   it("displays a structured validation error boundary for malformed DSL inputs", async () => {

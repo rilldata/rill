@@ -7,18 +7,18 @@
     AD_BIDS_SCHEMA,
     GALLERY_CARDS,
     INVALID_CHAT_VBI_JSON,
-    PREVIEW_DATASETS,
+    PREVIEW_PRESETS,
     VALID_CHAT_VBI_JSON,
   } from "./sample-datasets";
 
   let themeMode = $state<"light" | "dark">("light");
   let activeTab = $state<"workbench" | "gallery" | "validator">("workbench");
-  let selectedDatasetId = $state(PREVIEW_DATASETS[0].id);
+  let selectedPresetId = $state(PREVIEW_PRESETS[0].id);
   let jsonInput = $state(VALID_CHAT_VBI_JSON);
 
-  let activeDataset = $derived(
-    PREVIEW_DATASETS.find((d) => d.id === selectedDatasetId) ??
-      PREVIEW_DATASETS[0],
+  let activePreset = $derived(
+    PREVIEW_PRESETS.find((p) => p.id === selectedPresetId) ??
+      PREVIEW_PRESETS[0],
   );
 
   // Sync Rill's `:root.dark` class so Tailwind semantic tokens & Canvas themes stay locked together.
@@ -56,7 +56,7 @@
       <div>
         <div class="flex items-center gap-2">
           <h1 class="text-sm font-semibold text-fg-primary">
-            Rill · Headless VBI Canvas Renderer
+            Rill · Headless VBI Visual Query Workbench
           </h1>
           <span
             class="rounded-full border border-border bg-surface-subtle px-2 py-0.5 text-[10px] font-mono text-fg-secondary"
@@ -65,8 +65,8 @@
           </span>
         </div>
         <p class="text-[11px] text-fg-muted">
-          Svelte 5 headless integration · 36+ VChart &amp; VTable Canvas types ·
-          DuckDB SQL compiler · Yjs UndoManager · Zod-validated DSL
+          Nested AND/OR Filter Tree (WHERE &amp; HAVING) · Visual Channel
+          Mapping · 36+ VChart/VTable Canvas types · DuckDB SQL · Yjs Undo/Redo
         </p>
       </div>
     </div>
@@ -87,7 +87,7 @@
           onclick={() => (activeTab = "workbench")}
           data-testid="preview-tab-workbench"
         >
-          Interactive Workbench
+          Visual Query Workbench
         </button>
         <button
           type="button"
@@ -129,42 +129,50 @@
 
   <main class="flex-1 mx-auto w-full max-w-[1440px] p-5 space-y-4">
     {#if activeTab === "workbench"}
-      <!-- Dataset switcher bar -->
+      <!-- Showcase Presets bar -->
       <div
         class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface-card px-4 py-2.5"
       >
-        <div class="flex items-center gap-2">
-          <span class="text-xs font-semibold text-fg-secondary">Dataset:</span>
-          {#each PREVIEW_DATASETS as ds (ds.id)}
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="text-xs font-semibold text-fg-secondary mr-1">
+            Presets:
+          </span>
+          {#each PREVIEW_PRESETS as preset (preset.id)}
             <button
               type="button"
-              class="rounded-md border px-2.5 py-1 text-xs font-medium transition-colors"
-              class:border-accent-primary={selectedDatasetId === ds.id}
-              class:bg-surface-active={selectedDatasetId === ds.id}
-              class:text-fg-accent={selectedDatasetId === ds.id}
-              class:border-border={selectedDatasetId !== ds.id}
-              class:text-fg-secondary={selectedDatasetId !== ds.id}
-              onclick={() => (selectedDatasetId = ds.id)}
-              data-testid="preview-dataset-{ds.id}"
+              class="inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors"
+              class:border-accent-primary={selectedPresetId === preset.id}
+              class:bg-surface-active={selectedPresetId === preset.id}
+              class:text-fg-accent={selectedPresetId === preset.id}
+              class:border-border={selectedPresetId !== preset.id}
+              class:text-fg-secondary={selectedPresetId !== preset.id}
+              onclick={() => (selectedPresetId = preset.id)}
+              data-testid="preview-preset-{preset.id}"
             >
-              {ds.label}
+              <span>{preset.label}</span>
+              <span
+                class="rounded bg-surface-subtle px-1 py-0 text-[9px] font-mono uppercase text-fg-muted"
+              >
+                {preset.badge}
+              </span>
             </button>
           {/each}
         </div>
         <span class="text-[11px] text-fg-muted">
-          {activeDataset.description} ({activeDataset.rows.length} rows)
+          {activePreset.description}
         </span>
       </div>
 
-      {#key activeDataset.id}
+      {#key activePreset.id}
         <VbiChartWorkbench
-          rows={activeDataset.rows}
-          schema={activeDataset.schema}
-          initialDsl={activeDataset.initialDsl}
-          tableName={activeDataset.tableName}
-          title={activeDataset.label}
+          rows={activePreset.rows}
+          schema={activePreset.schema}
+          initialDsl={activePreset.initialDsl}
+          tableName={activePreset.tableName}
+          title={activePreset.label}
+          defaultShowFilters={activePreset.defaultShowFilters ?? false}
           {themeMode}
-          height="460px"
+          height="420px"
         />
       {/key}
     {:else if activeTab === "gallery"}
