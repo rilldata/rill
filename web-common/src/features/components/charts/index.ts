@@ -36,6 +36,20 @@ export type {
 export { ScatterPlotChartProvider } from "./scatter/ScatterPlotChartProvider";
 export type { ScatterPlotChartSpec } from "./scatter/ScatterPlotChartProvider";
 
+// Opt-in Headless VBI visualization types (runtime APIs live under ./vbi to keep core bundles zero-cost)
+export type {
+  VbiChartTypeOption,
+  VbiColumnSchema,
+  VbiDuckDBSqlPreview,
+  VbiOptInPayload,
+  VbiRenderEvent,
+  VbiRendererKind,
+  VbiRendererMode,
+  VbiRow,
+  VbiValidationIssue,
+  VbiValidationResult,
+} from "./vbi/types";
+
 // Types
 export type {
   ChartDataResult,

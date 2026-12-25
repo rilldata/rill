@@ -116,6 +116,11 @@
   "dependencies": {
     "@internationalized/date": "^3.10.1",
     "@tiptap/suggestion": "^3.31.3",
+    "@visactor/vbi": "0.10.2",
+    "@visactor/vchart": "2.1.7",
+    "@visactor/vquery": "0.10.2",
+    "@visactor/vseed": "0.10.2",
+    "@visactor/vtable": "1.23.1",
     "flint-chart": "1.0.1",
     "picomatch": "^4.0.3",
     "vega-embed": "^7.1.0",
