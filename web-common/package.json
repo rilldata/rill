@@ -11,7 +11,6 @@
     "test": "vitest run",
     "coverage": "vitest run --coverage",
     "test:watch": "vitest",
-    "preview:vbi": "vite --config vite.vbi-preview.config.ts --port 5179",
     "build-filter-grammar": "nearleyc src/features/dashboards/url-state/filters/expression.ne -o src/features/dashboards/url-state/filters/expression.js",
     "build-rill-time-grammar": "nearleyc src/features/dashboards/url-state/time-ranges/rill-time.ne -o src/features/dashboards/url-state/time-ranges/rill-time.js",
     "build-measure-expression-grammar": "nearleyc src/features/dashboards/ephemeral-measures/measure-expression.ne -o src/features/dashboards/ephemeral-measures/measure-expression.js"

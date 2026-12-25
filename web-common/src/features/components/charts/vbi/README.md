@@ -19,16 +19,10 @@ This module is strictly isolated from Rill's default Vega-Lite (`Chart.svelte` /
 
 `web-common` depends on `zod@^3.24.0`, while `@visactor/vbi` and `@visactor/vseed` bundle `zod@4.1.8` in their nested `node_modules/`. All DSL validation runs through `@visactor/vbi`'s exported `zVBIChartDSL` without importing `zod` directly here, keeping host Zod v3 types untouched.
 
-## Verification & Local Preview
+## Verification
 
 Run unit tests for the module:
 
 ```bash
 npm run test -w web-common -- src/features/components/charts/vbi
-```
-
-Launch the standalone Vite preview harness (no Go backend required):
-
-```bash
-npm run preview:vbi -w web-common
 ```
