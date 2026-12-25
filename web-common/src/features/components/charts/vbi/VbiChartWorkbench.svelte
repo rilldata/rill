@@ -11,6 +11,7 @@
     VBIChartBuilder,
     VBIChartDSL,
     VBIChartDSLInput,
+    VBIConnector,
     VBIHavingGroup,
     VBIQueryMode,
     VBIWhereGroup,
@@ -27,12 +28,15 @@
   import {
     compileVbiQueryToDuckDBSql,
     createInMemoryVbiContext,
+    createVbiContextFromConnector,
   } from "./connector";
   import {
     createDefaultVbiDSLFromRows,
+    createDefaultVbiDSLFromSchema,
     flattenDimensions,
     flattenMeasures,
     inferSchemaFromRows,
+    resolveVbiSchemaInput,
   } from "./dsl";
   import { countFilterLeaves } from "./filter-tree-model";
   import type {
@@ -41,16 +45,19 @@
     VbiDuckDBSqlPreview,
     VbiRenderEvent,
     VbiRow,
+    VbiSchemaInput,
   } from "./types";
   import VbiChannelShelves from "./VbiChannelShelves.svelte";
   import VbiChartCanvas from "./VbiChartCanvas.svelte";
   import VbiFilterTree from "./VbiFilterTree.svelte";
 
   interface Props {
-    /** Query result rows to explore interactively. */
-    rows: readonly VbiRow[];
-    /** Optional explicit schema; inferred automatically from `rows` if omitted. */
-    schema?: readonly VbiColumnSchema[];
+    /** Query result rows to explore interactively (optional when `connector` is supplied). */
+    rows?: readonly VbiRow[];
+    /** Optional live VBIConnector (e.g. `createRillMetricsViewVbiConnector`) to query directly. */
+    connector?: VBIConnector;
+    /** Optional explicit schema (`VbiColumnSchema[]` or native Rill `V1StructType`). */
+    schema?: VbiSchemaInput;
     /** Optional initial Zod-validated VBIChartDSL. */
     initialDsl?: VBIChartDSLInput;
     /** Logical table / metrics view name used in the compiled DuckDB SQL preview. */
@@ -76,7 +83,8 @@
   }
 
   let {
-    rows,
+    rows = undefined,
+    connector = undefined,
     schema = undefined,
     initialDsl = undefined,
     tableName = "metrics_view",
@@ -112,6 +120,8 @@
 
   let builder = $state<VBIChartBuilder | null>(null);
   let currentDsl = $state.raw<VBIChartDSL | null>(null);
+  let discoveredSchema = $state.raw<VbiColumnSchema[]>([]);
+  let connectorError = $state<string | null>(null);
   let revision = $state(0);
   let canUndo = $state(false);
   let canRedo = $state(false);
@@ -120,7 +130,6 @@
   let showFilterPanel = $state(false);
   let showShelvesPanel = $state(true);
   let showInspectorPanel = $state(false);
-  let activeInspectorTab = $state<"sql" | "dsl">("sql");
   let renderInfo = $state<VbiRenderEvent | null>(null);
   let pickerContainer = $state<HTMLDivElement | undefined>(undefined);
   let canvasRef = $state<ReturnType<typeof VbiChartCanvas> | undefined>(
@@ -138,15 +147,21 @@
     }
   });
 
-  let resolvedSchema = $derived(inferSchemaFromRows(rows, schema));
+  let resolvedSchema = $derived.by(() => {
+    const explicit = resolveVbiSchemaInput(schema);
+    if (explicit) return explicit;
+    if (connector) return discoveredSchema;
+    return inferSchemaFromRows(rows ?? []);
+  });
 
   // Precompute distinct values per field (up to 24 each) for FilterTree multi-select chips.
   let distinctValuesByField = $derived.by(() => {
     const map = new Map<string, string[]>();
+    const activeRows = rows ?? [];
     for (const col of resolvedSchema) {
       if (col.type === "number") continue;
       const seen = new Set<string>();
-      for (const row of rows) {
+      for (const row of activeRows) {
         const val = row[col.name];
         if (val !== null && val !== undefined && val !== "") {
           seen.add(String(val));
@@ -199,10 +214,6 @@
     }
   });
 
-  let serializedDsl = $derived(
-    currentDsl ? JSON.stringify(currentDsl, null, 2) : "",
-  );
-
   // Dismiss the 36-chart picker menu on Escape key or outside click.
   $effect(() => {
     if (!showAllChartsMenu || typeof document === "undefined") return;
@@ -227,20 +238,114 @@
     };
   });
 
-  // Initialize isolated VBI instance + builder once per initialDsl / dataset reset,
-  // with deterministic teardown of `UndoManager`, `Y.Doc`, and `InMemoryVbiContext`.
+  // Initialize isolated VBI instance + builder once per connector / initialDsl / dataset reset,
+  // with deterministic teardown of `UndoManager`, `Y.Doc`, and connector context.
   $effect(() => {
+    const activeConnector = connector;
     const initialRows = rows;
     const initialSchema = schema;
     const seedDsl = initialDsl;
 
+    connectorError = null;
+
+    const attachBuilder = (nextBuilder: VBIChartBuilder) => {
+      const snapshot = nextBuilder.build();
+      const initType = String(snapshot.chartType ?? "columnParallel");
+      if (initType !== "pivotTable" && initType !== "table") {
+        lastNonTableChartType = initType;
+      }
+
+      // Automatically open the Nested Filter Tree if the initial DSL already defines filters.
+      if (
+        countFilterLeaves(snapshot.whereFilter) +
+          countFilterLeaves(snapshot.havingFilter) >
+        0
+      ) {
+        showFilterPanel = true;
+      }
+
+      builder = nextBuilder;
+      currentDsl = snapshot;
+      canUndo = nextBuilder.undoManager.canUndo();
+      canRedo = nextBuilder.undoManager.canRedo();
+      revision = untrack(() => revision) + 1;
+
+      return nextBuilder.subscribe((state) => {
+        currentDsl = state.dsl;
+        canUndo = state.canUndo;
+        canRedo = state.canRedo;
+        const nextType = String(state.dsl.chartType ?? "columnParallel");
+        if (nextType !== "pivotTable" && nextType !== "table") {
+          lastNonTableChartType = nextType;
+        }
+        revision = untrack(() => revision) + 1;
+        onDslChange?.(state.dsl);
+      });
+    };
+
+    if (activeConnector) {
+      const ctx = createVbiContextFromConnector({
+        connector: activeConnector,
+        schema: initialSchema,
+      });
+      let cancelled = false;
+      let nextBuilder: VBIChartBuilder | null = null;
+      let unsubscribe: (() => void) | null = null;
+
+      void (async () => {
+        try {
+          const schemaColumns =
+            resolveVbiSchemaInput(initialSchema) ??
+            (await ctx.discoverSchema());
+          if (cancelled) return;
+          discoveredSchema = schemaColumns;
+
+          const resolvedInitial =
+            seedDsl ??
+            createDefaultVbiDSLFromSchema(schemaColumns, {
+              connectorId: ctx.connectorId,
+              theme: untrack(() => themeMode),
+              locale: untrack(() => locale),
+            });
+          const plainInitial = JSON.parse(
+            JSON.stringify(resolvedInitial),
+          ) as VBIChartDSLInput;
+          nextBuilder = ctx.createBuilder(plainInitial);
+          unsubscribe = attachBuilder(nextBuilder);
+        } catch (error) {
+          if (cancelled) return;
+          builder = null;
+          currentDsl = null;
+          connectorError =
+            error instanceof Error
+              ? error.message
+              : "Failed to load data source";
+        }
+      })();
+
+      return () => {
+        cancelled = true;
+        unsubscribe?.();
+        if (nextBuilder) {
+          try {
+            nextBuilder.undoManager.destroy();
+            nextBuilder.doc.destroy();
+          } catch {
+            // Ignore teardown errors if already destroyed.
+          }
+        }
+        void ctx.dispose();
+      };
+    }
+
+    const effectiveRows = initialRows ?? [];
     const ctx = createInMemoryVbiContext({
-      rows: initialRows,
+      rows: effectiveRows,
       schema: initialSchema,
     });
     const resolvedInitial =
       seedDsl ??
-      createDefaultVbiDSLFromRows(initialRows, {
+      createDefaultVbiDSLFromRows(effectiveRows, {
         connectorId: ctx.connectorId,
         schema: initialSchema,
         theme: untrack(() => themeMode),
@@ -251,38 +356,7 @@
       JSON.stringify(resolvedInitial),
     ) as VBIChartDSLInput;
     const nextBuilder = ctx.createBuilder(plainInitial);
-    const snapshot = nextBuilder.build();
-    const initType = String(snapshot.chartType ?? "columnParallel");
-    if (initType !== "pivotTable" && initType !== "table") {
-      lastNonTableChartType = initType;
-    }
-
-    // Automatically open the Nested Filter Tree if the initial DSL already defines filters.
-    if (
-      countFilterLeaves(snapshot.whereFilter) +
-        countFilterLeaves(snapshot.havingFilter) >
-      0
-    ) {
-      showFilterPanel = true;
-    }
-
-    builder = nextBuilder;
-    currentDsl = snapshot;
-    canUndo = nextBuilder.undoManager.canUndo();
-    canRedo = nextBuilder.undoManager.canRedo();
-    revision = untrack(() => revision) + 1;
-
-    const unsubscribe = nextBuilder.subscribe((state) => {
-      currentDsl = state.dsl;
-      canUndo = state.canUndo;
-      canRedo = state.canRedo;
-      const nextType = String(state.dsl.chartType ?? "columnParallel");
-      if (nextType !== "pivotTable" && nextType !== "table") {
-        lastNonTableChartType = nextType;
-      }
-      revision = untrack(() => revision) + 1;
-      onDslChange?.(state.dsl);
-    });
+    const unsubscribe = attachBuilder(nextBuilder);
 
     return () => {
       unsubscribe();
@@ -328,7 +402,7 @@
     if (!dataUrl || typeof document === "undefined") return;
     const link = document.createElement("a");
     link.href = dataUrl;
-    link.download = `rill-vbi-${activeChartType}.png`;
+    link.download = `rill-${activeChartType}.png`;
     link.click();
   }
 
@@ -383,7 +457,7 @@
             onclick={() => switchViewMode("pivot")}
             data-testid="vbi-mode-pivot"
           >
-            PivotTable
+            Pivot
           </button>
           <button
             type="button"
@@ -420,14 +494,14 @@
             >
               <div class="flex items-center justify-between mb-2">
                 <span class="text-[11px] font-semibold text-fg-primary">
-                  Select VBI Visualization ({fullCatalog.length} Canvas Types)
+                  Select Visualization ({fullCatalog.length} types)
                 </span>
                 <button
                   type="button"
                   class="text-[11px] text-fg-muted hover:text-fg-primary"
                   onclick={() => (showAllChartsMenu = false)}
                 >
-                  Close (Esc)
+                  Close
                 </button>
               </div>
               <div class="max-h-72 overflow-y-auto space-y-2.5 pr-1">
@@ -501,7 +575,7 @@
           onclick={() => (showFilterPanel = !showFilterPanel)}
           data-testid="vbi-filters-toggle"
         >
-          <span>Filter Tree</span>
+          <span>Filters</span>
           {#if totalFilterCount > 0}
             <span
               class="rounded-full bg-accent-primary px-1.5 text-[10px] font-semibold text-white"
@@ -517,7 +591,7 @@
           class="rounded border border-border bg-surface-card px-2 py-1 text-[11px] text-fg-secondary hover:bg-surface-hover disabled:opacity-40 disabled:cursor-not-allowed"
           disabled={!canUndo}
           onclick={handleUndo}
-          title="Undo chart change (Yjs UndoManager)"
+          title="Undo"
           data-testid="vbi-undo-button"
         >
           ↶ Undo
@@ -527,7 +601,7 @@
           class="rounded border border-border bg-surface-card px-2 py-1 text-[11px] text-fg-secondary hover:bg-surface-hover disabled:opacity-40 disabled:cursor-not-allowed"
           disabled={!canRedo}
           onclick={handleRedo}
-          title="Redo chart change (Yjs UndoManager)"
+          title="Redo"
           data-testid="vbi-redo-button"
         >
           ↷ Redo
@@ -546,7 +620,7 @@
             onclick={() => (showInspectorPanel = !showInspectorPanel)}
             data-testid="vbi-inspector-toggle"
           >
-            DuckDB SQL / DSL
+            SQL
           </button>
         {/if}
 
@@ -554,10 +628,10 @@
           type="button"
           class="rounded border border-border bg-surface-card px-2 py-1 text-[11px] text-fg-secondary hover:bg-surface-hover"
           onclick={handleExportPng}
-          title="Export Canvas as PNG"
+          title="Export PNG"
           data-testid="vbi-export-png"
         >
-          PNG
+          Export PNG
         </button>
       </div>
     </div>
@@ -614,7 +688,15 @@
 
   <!-- Main Canvas visualization -->
   <div class="p-2 bg-surface-card">
-    {#if builder}
+    {#if connectorError}
+      <div
+        class="rounded-md border border-destructive/30 bg-surface-subtle p-3 text-xs text-destructive"
+        role="alert"
+        data-testid="vbi-workbench-error"
+      >
+        {connectorError}
+      </div>
+    {:else if builder}
       <VbiChartCanvas
         bind:this={canvasRef}
         {builder}
@@ -627,64 +709,34 @@
     {/if}
   </div>
 
-  <!-- Collapsible DuckDB SQL & Zod-validated VBIChartDSL Inspector -->
+  <!-- Collapsible SQL Query Preview -->
   {#if showInspector && showInspectorPanel}
     <div
       class="border-t border-border bg-surface-subtle p-3"
       data-testid="vbi-inspector-panel"
     >
       <div class="flex items-center justify-between mb-2">
-        <div class="inline-flex items-center gap-1">
-          <button
-            type="button"
-            class="rounded px-2 py-0.5 text-[11px] font-medium"
-            class:bg-surface-active={activeInspectorTab === "sql"}
-            class:text-fg-accent={activeInspectorTab === "sql"}
-            class:text-fg-secondary={activeInspectorTab !== "sql"}
-            onclick={() => (activeInspectorTab = "sql")}
-            data-testid="vbi-inspector-tab-sql"
-          >
-            Compiled DuckDB SQL (@visactor/vquery)
-          </button>
-          <button
-            type="button"
-            class="rounded px-2 py-0.5 text-[11px] font-medium"
-            class:bg-surface-active={activeInspectorTab === "dsl"}
-            class:text-fg-accent={activeInspectorTab === "dsl"}
-            class:text-fg-secondary={activeInspectorTab !== "dsl"}
-            onclick={() => (activeInspectorTab = "dsl")}
-            data-testid="vbi-inspector-tab-dsl"
-          >
-            Zod-Validated VBIChartDSL
-          </button>
-        </div>
+        <span class="text-[11px] font-medium text-fg-primary">SQL Query</span>
         {#if renderInfo}
           <span class="text-[10px] font-mono text-fg-muted">
-            renderer={renderInfo.rendererKind} · rows={renderInfo.rowCount}
+            {renderInfo.rowCount} rows
           </span>
         {/if}
       </div>
 
-      {#if activeInspectorTab === "sql"}
-        {#if duckDbPreview}
-          <pre
-            class="overflow-x-auto rounded border border-border bg-surface-card p-2.5 text-[11px] font-mono text-fg-primary leading-relaxed"
-            data-testid="vbi-duckdb-sql">{duckDbPreview.sql}</pre>
-          {#if duckDbPreview.parameters.length > 0}
-            <div class="mt-1.5 text-[10px] font-mono text-fg-muted">
-              Parameters: {JSON.stringify(duckDbPreview.parameters)}
-            </div>
-          {/if}
-        {:else}
-          <div class="text-[11px] text-fg-muted">
-            Add at least one dimension or measure to inspect the compiled DuckDB
-            SQL.
+      {#if duckDbPreview}
+        <pre
+          class="overflow-x-auto rounded border border-border bg-surface-card p-2.5 text-[11px] font-mono text-fg-primary leading-relaxed"
+          data-testid="vbi-duckdb-sql">{duckDbPreview.sql}</pre>
+        {#if duckDbPreview.parameters.length > 0}
+          <div class="mt-1.5 text-[10px] font-mono text-fg-muted">
+            Parameters: {JSON.stringify(duckDbPreview.parameters)}
           </div>
         {/if}
       {:else}
-        <pre
-          class="max-h-56 overflow-auto rounded border border-border bg-surface-card p-2.5 text-[11px] font-mono text-fg-primary leading-relaxed"
-          data-testid="vbi-dsl-json">{serializedDsl}</pre>
+        <div class="text-[11px] text-fg-muted">
+          Add at least one dimension or measure to preview the SQL query.
+        </div>
       {/if}
     </div>
   {/if}

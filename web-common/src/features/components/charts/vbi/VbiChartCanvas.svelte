@@ -5,20 +5,26 @@
   Guarantees deterministic `release()`, `UndoManager.destroy()`, and `Y.Doc.destroy()` on teardown.
 -->
 <script lang="ts">
-  import type { VBIChartBuilder, VBIChartDSLInput } from "@visactor/vbi";
+  import type {
+    VBIChartBuilder,
+    VBIChartDSLInput,
+    VBIConnector,
+  } from "@visactor/vbi";
   import type { Locale, VSeed } from "@visactor/vseed";
   import { untrack } from "svelte";
   import {
     createInMemoryVbiContext,
+    createVbiContextFromConnector,
     type InMemoryVbiContext,
+    type VbiConnectorContext,
   } from "./connector";
   import { validateVbiChartDSL } from "./dsl";
   import { buildVbiRenderSpec, mountVbiSurface } from "./render";
   import type {
-    VbiColumnSchema,
     VbiMountedSurface,
     VbiRenderEvent,
     VbiRow,
+    VbiSchemaInput,
   } from "./types";
 
   interface Props {
@@ -28,10 +34,12 @@
     revision?: number;
     /** Standalone VBIChartDSL payload (Zod-validated before execution). */
     dsl?: VBIChartDSLInput;
+    /** Optional live VBIConnector (e.g. `createRillMetricsViewVbiConnector`) for standalone `dsl` mode. */
+    connector?: VBIConnector;
     /** In-memory rows queried when rendering from a standalone `dsl`. */
     rows?: readonly VbiRow[];
-    /** Optional explicit schema for standalone `dsl` + `rows` mode. */
-    schema?: readonly VbiColumnSchema[];
+    /** Optional explicit schema (`VbiColumnSchema[]` or Rill `V1StructType`) for standalone `dsl` mode. */
+    schema?: VbiSchemaInput;
     /** Pre-compiled VSeed payload (skips VQuery execution). */
     vseed?: VSeed;
     /** Active Rill theme mode synced to VSeed light/dark Canvas themes. */
@@ -54,6 +62,7 @@
     builder = undefined,
     revision = 0,
     dsl = undefined,
+    connector = undefined,
     rows = undefined,
     schema = undefined,
     vseed = undefined,
@@ -79,8 +88,9 @@
   let lastQueryKey: {
     builder: VBIChartBuilder | undefined;
     dsl: VBIChartDSLInput | undefined;
+    connector: VBIConnector | undefined;
     rows: readonly VbiRow[] | undefined;
-    schema: readonly VbiColumnSchema[] | undefined;
+    schema: VbiSchemaInput | undefined;
     vseed: VSeed | undefined;
     rev: number;
   } | null = null;
@@ -155,6 +165,7 @@
   $effect(() => {
     const activeBuilder = builder;
     const activeDsl = dsl;
+    const activeConnector = connector;
     const activeRows = rows;
     const activeSchema = schema;
     const activeSeed = vseed;
@@ -166,6 +177,7 @@
       lastQueryKey &&
       lastQueryKey.builder === activeBuilder &&
       lastQueryKey.dsl === activeDsl &&
+      lastQueryKey.connector === activeConnector &&
       lastQueryKey.rows === activeRows &&
       lastQueryKey.schema === activeSchema &&
       lastQueryKey.vseed === activeSeed &&
@@ -176,6 +188,7 @@
     lastQueryKey = {
       builder: activeBuilder,
       dsl: activeDsl,
+      connector: activeConnector,
       rows: activeRows,
       schema: activeSchema,
       vseed: activeSeed,
@@ -184,7 +197,7 @@
 
     const currentQuery = ++querySeq;
     const abortController = new AbortController();
-    let ownedContext: InMemoryVbiContext | null = null;
+    let ownedContext: InMemoryVbiContext | VbiConnectorContext | null = null;
     let ownedBuilder: VBIChartBuilder | null = null;
 
     const cleanupOwned = () => {
@@ -242,17 +255,24 @@
             return;
           }
           warningMessages = validation.warnings;
-          const datasetRows = activeRows ?? [];
-          if (datasetRows.length === 0) {
-            resolvedSeed = null;
-            releaseSurface();
-            isEmpty = true;
-            return;
+          if (activeConnector) {
+            ownedContext = createVbiContextFromConnector({
+              connector: activeConnector,
+              schema: activeSchema,
+            });
+          } else {
+            const datasetRows = activeRows ?? [];
+            if (datasetRows.length === 0) {
+              resolvedSeed = null;
+              releaseSurface();
+              isEmpty = true;
+              return;
+            }
+            ownedContext = createInMemoryVbiContext({
+              rows: datasetRows,
+              schema: activeSchema,
+            });
           }
-          ownedContext = createInMemoryVbiContext({
-            rows: datasetRows,
-            schema: activeSchema,
-          });
           ownedBuilder = ownedContext.createBuilder(validation.dsl);
           nextSeed = (await ownedBuilder.buildVSeed({
             signal: abortController.signal,
@@ -284,7 +304,7 @@
         resolvedSeed = null;
         releaseSurface();
         const msg =
-          error instanceof Error ? error.message : "Failed to query VBI chart";
+          error instanceof Error ? error.message : "Failed to query chart";
         reportError(msg);
       } finally {
         cleanupOwned();
@@ -355,7 +375,7 @@
         }
         releaseSurface();
         const msg =
-          error instanceof Error ? error.message : "Failed to render VBI chart";
+          error instanceof Error ? error.message : "Failed to render chart";
         reportError(msg);
       }
     };
@@ -395,7 +415,7 @@
       bind:this={canvasContainer}
       class="size-full"
       class:opacity-0={!!errorMessage || isEmpty}
-      aria-label="VBI visualization canvas"
+      aria-label="Visualization"
     ></div>
 
     {#if isLoading && !errorMessage}
@@ -409,7 +429,7 @@
           <span
             class="inline-block size-3 animate-spin rounded-full border-2 border-accent-primary border-t-transparent"
           ></span>
-          <span>Rendering VBI canvas…</span>
+          <span>Rendering visualization…</span>
         </div>
       </div>
     {/if}
@@ -424,7 +444,7 @@
           class="max-w-md rounded-md border border-destructive/30 bg-surface-card p-3.5 text-xs shadow-sm"
         >
           <div class="font-semibold text-destructive mb-1">
-            Unable to render VBI chart
+            Unable to render chart
           </div>
           <p class="text-fg-secondary break-words leading-relaxed">
             {errorMessage}
@@ -436,7 +456,7 @@
         class="absolute inset-0 flex items-center justify-center p-4 text-xs text-fg-muted"
         data-testid="vbi-canvas-empty"
       >
-        No data or fields configured for this VBI visualization.
+        No data or fields configured for this visualization.
       </div>
     {/if}
   </div>

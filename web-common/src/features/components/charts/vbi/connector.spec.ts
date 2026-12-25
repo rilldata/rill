@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  TypeCode,
+  type V1StructType,
+} from "@rilldata/web-common/runtime-client";
+import {
   transitionDimensionEncodings,
   transitionMeasureEncodings,
 } from "@visactor/vbi";
@@ -14,7 +18,11 @@ import {
   createInMemoryVbiContext,
   type InMemoryVbiContext,
 } from "./connector";
-import { createDefaultVbiDSLFromRows } from "./dsl";
+import {
+  createDefaultVbiDSLFromRows,
+  flattenDimensions,
+  flattenMeasures,
+} from "./dsl";
 import { buildVbiRenderSpec, resolveRendererKind } from "./render";
 
 const AUCTION_ROWS = [
@@ -213,5 +221,76 @@ describe("VBI DuckDB SQL compiler, InMemoryQueryAdapter, transitions, and VSeed 
     });
     expect(dualAxisMissing.compatible).toBe(false);
     expect(dualAxisMissing.missingMeasures).toContain("secondaryYAxis");
+  });
+
+  it("coerces string-encoded DuckDB/PG DECIMAL & INT64 values in-memory so SUM works instead of falling back to COUNT", async () => {
+    const decimalRows = [
+      { region: "North America", zip: "02138", revenue: "42.50" },
+      { region: "North America", zip: "02139", revenue: "57.50" },
+      { region: "Europe", zip: "00100", revenue: "120.25" },
+    ];
+
+    const ctx = createInMemoryVbiContext({ rows: decimalRows });
+    activeContexts.push(ctx);
+
+    const schemaMap = Object.fromEntries(
+      ctx.getSchema().map((c) => [c.name, c.type]),
+    );
+    expect(schemaMap).toEqual({
+      region: "string",
+      zip: "string",
+      revenue: "number",
+    });
+
+    const dsl = createDefaultVbiDSLFromRows(decimalRows, {
+      connectorId: ctx.connectorId,
+      chartType: "columnParallel",
+      maxDimensions: 1,
+      maxMeasures: 1,
+    });
+    expect(dsl.measures[0]).toMatchObject({
+      field: "revenue",
+      aggregate: { func: "sum" },
+    });
+
+    const builder = ctx.createBuilder(dsl);
+    const seed = (await builder.buildVSeed()) as VSeed;
+    const dataset = seed.dataset as Record<string, unknown>[];
+    const dim0 = flattenDimensions(dsl.dimensions)[0];
+    const mea0 = flattenMeasures(dsl.measures)[0];
+    const naRow = dataset.find((r) => r[dim0.id] === "North America");
+    expect(naRow?.[mea0.id]).toBe(100);
+  });
+
+  it("accepts a native Rill V1StructType schema in createInMemoryVbiContext", async () => {
+    const structType: V1StructType = {
+      fields: [
+        { name: "region", type: { code: TypeCode.CODE_STRING } },
+        { name: "revenue", type: { code: TypeCode.CODE_INT64 } },
+      ],
+    };
+    const ctx = createInMemoryVbiContext({
+      rows: [
+        { region: "APAC", revenue: "250" },
+        { region: "APAC", revenue: "750" },
+      ],
+      schema: structType,
+    });
+    activeContexts.push(ctx);
+
+    expect(ctx.getSchema()).toEqual([
+      { name: "region", type: "string", label: "Region" },
+      { name: "revenue", type: "number", label: "Revenue" },
+    ]);
+
+    const dsl = createDefaultVbiDSLFromRows([], {
+      connectorId: ctx.connectorId,
+      schema: structType,
+    });
+    const builder = ctx.createBuilder(dsl);
+    const seed = (await builder.buildVSeed()) as VSeed;
+    const dim0 = flattenDimensions(dsl.dimensions)[0];
+    const mea0 = flattenMeasures(dsl.measures)[0];
+    expect(seed.dataset).toEqual([{ [dim0.id]: "APAC", [mea0.id]: 1000 }]);
   });
 });

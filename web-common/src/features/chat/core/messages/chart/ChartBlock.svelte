@@ -103,21 +103,39 @@
     queryClient,
   );
   // Opt-in Headless VBI candidate (undefined for all standard Vega-Lite chart blocks).
-  // Both Zod validation (`validateVbiChartDSL`) and the VBI workbench are lazily imported
-  // so zero VBI code is loaded into core chat bundles unless explicitly opted into.
+  // Both Zod validation (`validateVbiChartDSL`), the live Rill MetricsView connector, and
+  // the VBI workbench are lazily imported so zero VBI code is loaded into core chat bundles
+  // unless explicitly opted into.
   $: vbiCandidate = block.vbiCandidate;
   $: vbiRenderPromise = vbiCandidate
     ? Promise.all([
         import("@rilldata/web-common/features/components/charts/vbi/dsl"),
         import(
+          "@rilldata/web-common/features/components/charts/vbi/rill-connector"
+        ),
+        import(
           "@rilldata/web-common/features/components/charts/vbi/VbiChartWorkbench.svelte"
         ),
-      ]).then(([dslMod, workbenchMod]) => {
+      ]).then(([dslMod, rillConnectorMod, workbenchMod]) => {
         const validation = dslMod.validateVbiChartDSL(vbiCandidate.rawSpec);
         if (!validation.ok) return null;
+        const hasRows =
+          Array.isArray(vbiCandidate.rows) && vbiCandidate.rows.length > 0;
+        const connector =
+          !hasRows && vbiCandidate.metricsView
+            ? rillConnectorMod.createRillMetricsViewVbiConnector({
+                client: runtimeClient,
+                metricsView: vbiCandidate.metricsView,
+                timeRange,
+                comparisonTimeRange,
+                baseWhere: $timeAndFilterStore.where,
+                schema: vbiCandidate.schema,
+              })
+            : undefined;
         return {
           VbiChartWorkbench: workbenchMod.default,
           dsl: validation.dsl,
+          connector,
         };
       })
     : null;
@@ -143,9 +161,12 @@
         <div class="vbi-chart-container">
           <resolved.VbiChartWorkbench
             rows={vbiCandidate.rows}
+            connector={resolved.connector}
             schema={vbiCandidate.schema}
             initialDsl={resolved.dsl}
-            tableName={vbiCandidate.tableName ?? "metrics_view"}
+            tableName={vbiCandidate.tableName ??
+              vbiCandidate.metricsView ??
+              "metrics_view"}
             themeMode="light"
             height="360px"
           />

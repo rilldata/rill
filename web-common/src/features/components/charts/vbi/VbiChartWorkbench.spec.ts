@@ -1,4 +1,5 @@
 import { fireEvent, render, waitFor } from "@testing-library/svelte";
+import type { VBIConnector } from "@visactor/vbi";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { VbiMountedSurface } from "./types";
 
@@ -139,18 +140,15 @@ describe("VbiChartWorkbench.svelte", () => {
       (await findByTestId("vbi-filter-expression-preview")).textContent,
     ).toContain("SUM(");
 
-    // 5) Open DuckDB SQL / DSL inspector drawer and verify WHERE + HAVING + LIMIT SQL
+    // 5) Open SQL query drawer and verify WHERE + HAVING + LIMIT SQL (zero raw DSL JSON exposed)
     await fireEvent.click(getByTestId("vbi-inspector-toggle"));
     const sqlEl = await findByTestId("vbi-duckdb-sql");
     expect(sqlEl.textContent).toContain("ad_bids_metrics");
     expect(sqlEl.textContent?.toLowerCase()).toContain("where");
     expect(sqlEl.textContent?.toLowerCase()).toContain("having");
     expect(sqlEl.textContent?.toLowerCase()).toContain("limit");
-
-    // Switch inspector to Zod-validated VBIChartDSL JSON view
-    await fireEvent.click(getByTestId("vbi-inspector-tab-dsl"));
-    const dslEl = await findByTestId("vbi-dsl-json");
-    expect(dslEl.textContent).toContain('"havingFilter"');
+    expect(queryByTestId("vbi-inspector-tab-dsl")).toBeNull();
+    expect(queryByTestId("vbi-dsl-json")).toBeNull();
 
     // 6) Open 36-chart picker menu, verify Escape closes it, then reopen & select Donut
     await fireEvent.click(getByTestId("vbi-chart-picker-trigger"));
@@ -303,5 +301,39 @@ describe("VbiChartWorkbench.svelte", () => {
     }
 
     unmount();
+  });
+
+  it("wires seamlessly to a live VBIConnector (e.g. Rill MetricsView) without in-memory rows", async () => {
+    const discoverSchema = vi.fn().mockResolvedValue([
+      { name: "region", type: "string" },
+      { name: "revenue", type: "number" },
+    ]);
+    const query = vi.fn().mockResolvedValue({
+      dataset: [
+        { dim_0_region: "North America", mea_0_revenue: 180000 },
+        { dim_0_region: "Europe", mea_0_revenue: 112000 },
+      ],
+    });
+    const liveConnector: VBIConnector = {
+      discoverSchema,
+      query,
+    };
+
+    const { unmount } = render(VbiChartWorkbench, {
+      props: {
+        connector: liveConnector,
+        tableName: "ad_bids_metrics",
+        title: "Live Rill MetricsView",
+      },
+    });
+
+    await waitFor(() => {
+      expect(discoverSchema).toHaveBeenCalledTimes(1);
+      expect(query).toHaveBeenCalledTimes(1);
+      expect(mockMountSurface).toHaveBeenCalledTimes(1);
+    });
+
+    unmount();
+    expect(mockRelease).toHaveBeenCalledTimes(1);
   });
 });

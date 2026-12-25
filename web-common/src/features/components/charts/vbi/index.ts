@@ -15,12 +15,19 @@ export {
 
 export {
   createDefaultVbiDSLFromRows,
+  createDefaultVbiDSLFromSchema,
   extractVbiPayloadFromChartSpec,
   flattenDimensions,
   flattenMeasures,
   inferSchemaFromRows,
+  isRillStructType,
   isVbiChartDSL,
+  mapRillStructTypeToVbiSchema,
+  mapRillTypeCodeToVbiFieldType,
+  parseSafeNumericString,
+  resolveVbiSchemaInput,
   validateVbiChartDSL,
+  type DefaultVbiDslOptions,
 } from "./dsl";
 
 export {
@@ -51,7 +58,21 @@ export {
 export {
   compileVbiQueryToDuckDBSql,
   createInMemoryVbiContext,
+  createRillMetricsViewVbiConnector,
+  createVbiContextFromConnector,
+  isDetailVQuery,
+  mapVQueryDateGranularityToRillTimeGrain,
+  translateVQueryHavingToRillExpression,
+  translateVQueryToRillAggregationRequest,
+  translateVQueryToRillRowsRequest,
+  translateVQueryWhereToRillExpression,
   type InMemoryVbiContext,
+  type RillMetricsViewSecurityContext,
+  type RillMetricsViewVbiConnectorOptions,
+  type RillRowProjection,
+  type TranslatedRillAggregationQuery,
+  type TranslatedRillRowsQuery,
+  type VbiConnectorContext,
 } from "./connector";
 
 export {
@@ -73,6 +94,7 @@ export type {
   VbiRendererKind,
   VbiRendererMode,
   VbiRow,
+  VbiSchemaInput,
   VbiValidationIssue,
   VbiValidationResult,
 } from "./types";

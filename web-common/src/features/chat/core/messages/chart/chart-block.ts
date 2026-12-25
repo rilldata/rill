@@ -3,7 +3,9 @@ import type { ChartType } from "@rilldata/web-common/features/components/charts"
 import type {
   VbiColumnSchema,
   VbiRow,
+  VbiSchemaInput,
 } from "@rilldata/web-common/features/components/charts/vbi/types";
+import type { V1StructType } from "@rilldata/web-common/runtime-client";
 import { MessageContentType } from "../../types";
 
 /**
@@ -13,8 +15,9 @@ import { MessageContentType } from "../../types";
  */
 export interface ChartBlockVbiCandidate {
   rawSpec: Record<string, unknown>;
-  rows: VbiRow[];
-  schema?: VbiColumnSchema[];
+  rows?: VbiRow[];
+  schema?: VbiSchemaInput;
+  metricsView?: string;
   tableName?: string;
 }
 
@@ -92,27 +95,36 @@ function detectVbiCandidate(spec: unknown): ChartBlockVbiCandidate | undefined {
         ? (record.data as VbiRow[])
         : undefined;
 
-  if (!rows || rows.length === 0) {
+  const metricsView =
+    typeof record.metrics_view === "string" && record.metrics_view.length > 0
+      ? record.metrics_view
+      : typeof record.metricsView === "string" && record.metricsView.length > 0
+        ? record.metricsView
+        : undefined;
+
+  const hasRows = Array.isArray(rows) && rows.length > 0;
+  if (!hasRows && !metricsView) {
     return undefined;
   }
 
-  const schema = Array.isArray(record.vbiSchema)
-    ? (record.vbiSchema as VbiColumnSchema[])
-    : Array.isArray(record.vbi_schema)
-      ? (record.vbi_schema as VbiColumnSchema[])
+  const rawSchema = record.vbiSchema ?? record.vbi_schema ?? record.schema;
+  const schema: VbiSchemaInput | undefined = Array.isArray(rawSchema)
+    ? (rawSchema as VbiColumnSchema[])
+    : rawSchema &&
+        typeof rawSchema === "object" &&
+        Array.isArray((rawSchema as V1StructType).fields)
+      ? (rawSchema as V1StructType)
       : undefined;
 
   const tableName =
-    typeof record.metrics_view === "string"
-      ? record.metrics_view
-      : typeof record.table === "string"
-        ? record.table
-        : undefined;
+    metricsView ??
+    (typeof record.table === "string" ? record.table : undefined);
 
   return {
     rawSpec: rawSpec as Record<string, unknown>,
-    rows,
-    schema,
+    ...(hasRows ? { rows } : {}),
+    ...(schema ? { schema } : {}),
+    ...(metricsView ? { metricsView } : {}),
     tableName,
   };
 }

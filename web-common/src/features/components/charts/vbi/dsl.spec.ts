@@ -3,10 +3,17 @@ import { createChartBlock } from "@rilldata/web-common/features/chat/core/messag
 import { MessageContentType } from "@rilldata/web-common/features/chat/core/types";
 import type { Message } from "@rilldata/web-common/proto/gen/rill/runtime/v1/api_pb";
 import {
+  TypeCode,
+  type V1StructType,
+} from "@rilldata/web-common/runtime-client";
+import {
   createDefaultVbiDSLFromRows,
   extractVbiPayloadFromChartSpec,
   inferSchemaFromRows,
   isVbiChartDSL,
+  mapRillStructTypeToVbiSchema,
+  mapRillTypeCodeToVbiFieldType,
+  parseSafeNumericString,
   validateVbiChartDSL,
 } from "./dsl";
 
@@ -168,12 +175,102 @@ describe("VBI DSL validation, schema inference, and opt-in guard", () => {
 
     const vbiBlock = createChartBlock(vbiMsg, resultMsg);
     expect(vbiBlock).not.toBeNull();
-    expect(vbiBlock?.vbiCandidate?.rows.length).toBe(2);
+    expect(vbiBlock?.vbiCandidate?.rows?.length).toBe(2);
     expect(vbiBlock?.vbiCandidate?.tableName).toBe("ad_bids");
     const validated = validateVbiChartDSL(vbiBlock?.vbiCandidate?.rawSpec);
     expect(validated.ok).toBe(true);
     if (validated.ok) {
       expect(validated.dsl.chartType).toBe("columnParallel");
     }
+
+    // 3) Live MetricsView VBI candidate (no pre-fetched rows, with Rill V1StructType schema)
+    const structSchema: V1StructType = {
+      fields: [
+        { name: "region", type: { code: TypeCode.CODE_STRING } },
+        { name: "revenue", type: { code: TypeCode.CODE_DECIMAL } },
+      ],
+    };
+    const liveMsg = {
+      id: "msg-3",
+      contentData: JSON.stringify({
+        chart_type: "bar_chart",
+        spec: {
+          metrics_view: "ad_bids",
+          vbiSpec: vbiDsl,
+          vbiSchema: structSchema,
+        },
+      }),
+    } as Message;
+
+    const liveBlock = createChartBlock(liveMsg, resultMsg);
+    expect(liveBlock).not.toBeNull();
+    expect(liveBlock?.vbiCandidate?.rows).toBeUndefined();
+    expect(liveBlock?.vbiCandidate?.metricsView).toBe("ad_bids");
+    expect(liveBlock?.vbiCandidate?.schema).toEqual(structSchema);
+  });
+
+  it("maps native Rill V1StructType TypeCode enums to VBI column types", () => {
+    expect(mapRillTypeCodeToVbiFieldType(TypeCode.CODE_INT8)).toBe("number");
+    expect(mapRillTypeCodeToVbiFieldType(TypeCode.CODE_INT64)).toBe("number");
+    expect(mapRillTypeCodeToVbiFieldType(TypeCode.CODE_UINT128)).toBe("number");
+    expect(mapRillTypeCodeToVbiFieldType(TypeCode.CODE_FLOAT32)).toBe("number");
+    expect(mapRillTypeCodeToVbiFieldType(TypeCode.CODE_FLOAT64)).toBe("number");
+    expect(mapRillTypeCodeToVbiFieldType(TypeCode.CODE_DECIMAL)).toBe("number");
+    expect(mapRillTypeCodeToVbiFieldType(TypeCode.CODE_DATE)).toBe("date");
+    expect(mapRillTypeCodeToVbiFieldType(TypeCode.CODE_TIME)).toBe("datetime");
+    expect(mapRillTypeCodeToVbiFieldType(TypeCode.CODE_TIMESTAMP)).toBe(
+      "timestamp",
+    );
+    expect(mapRillTypeCodeToVbiFieldType(TypeCode.CODE_STRING)).toBe("string");
+    expect(mapRillTypeCodeToVbiFieldType(TypeCode.CODE_BOOL)).toBe("string");
+
+    const mapped = mapRillStructTypeToVbiSchema({
+      fields: [
+        { name: "event_ts", type: { code: TypeCode.CODE_TIMESTAMP } },
+        { name: "bid_amount", type: { code: TypeCode.CODE_DECIMAL } },
+        { name: "domain", type: { code: TypeCode.CODE_STRING } },
+      ],
+    });
+    expect(mapped).toEqual([
+      { name: "event_ts", type: "timestamp", label: "Event Ts" },
+      { name: "bid_amount", type: "number", label: "Bid Amount" },
+      { name: "domain", type: "string", label: "Domain" },
+    ]);
+  });
+
+  it("scans ALL rows and coerces safe DuckDB/PG numeric strings while protecting leading-zero codes and >15-digit IDs", () => {
+    expect(parseSafeNumericString("42.50")).toBe(42.5);
+    expect(parseSafeNumericString("-100")).toBe(-100);
+    expect(parseSafeNumericString("0")).toBe(0);
+    expect(parseSafeNumericString("0.75")).toBe(0.75);
+    expect(parseSafeNumericString("1.5e4")).toBe(15000);
+    expect(parseSafeNumericString("123456789012345")).toBe(123456789012345);
+
+    // Must NOT coerce leading-zero codes, phone numbers, or >15-digit unsafe integer IDs
+    expect(parseSafeNumericString("00123")).toBeNull();
+    expect(parseSafeNumericString("02138")).toBeNull();
+    expect(parseSafeNumericString("+14155550199")).toBeNull();
+    expect(parseSafeNumericString("1234567890123456")).toBeNull();
+    expect(parseSafeNumericString("9007199254740993")).toBeNull();
+
+    // Build 120 rows (beyond any 50-row sample cap)
+    const rows = Array.from({ length: 120 }, (_, idx) => ({
+      region: idx % 2 === 0 ? "US" : "EU",
+      // Leading 80 rows null, row 80+ has string-encoded DECIMAL
+      late_decimal: idx < 80 ? null : "42.50",
+      // Leading 80 rows look numeric, row 80+ has non-numeric string
+      mixed_code: idx < 80 ? "100" : "N/A",
+      zip_code: "02138",
+      snowflake_id: "9007199254740993",
+    }));
+
+    const schema = inferSchemaFromRows(rows);
+    expect(Object.fromEntries(schema.map((c) => [c.name, c.type]))).toEqual({
+      region: "string",
+      late_decimal: "number",
+      mixed_code: "string",
+      zip_code: "string",
+      snowflake_id: "string",
+    });
   });
 });

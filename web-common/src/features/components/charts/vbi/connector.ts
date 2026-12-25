@@ -2,6 +2,7 @@ import {
   createVBI,
   type VBIChartBuilder,
   type VBIChartDSLInput,
+  type VBIConnector,
   type VBIInstance,
   type VBIQueryResult,
 } from "@visactor/vbi";
@@ -12,8 +13,32 @@ import {
   type RawDatasetSource,
   type VQueryDSL,
 } from "@visactor/vquery";
-import { inferSchemaFromRows } from "./dsl";
-import type { VbiColumnSchema, VbiDuckDBSqlPreview, VbiRow } from "./types";
+import {
+  inferSchemaFromRows,
+  parseSafeNumericString,
+  resolveVbiSchemaInput,
+} from "./dsl";
+import type {
+  VbiColumnSchema,
+  VbiDuckDBSqlPreview,
+  VbiRow,
+  VbiSchemaInput,
+} from "./types";
+
+export {
+  createRillMetricsViewVbiConnector,
+  isDetailVQuery,
+  mapVQueryDateGranularityToRillTimeGrain,
+  translateVQueryHavingToRillExpression,
+  translateVQueryToRillAggregationRequest,
+  translateVQueryToRillRowsRequest,
+  translateVQueryWhereToRillExpression,
+  type RillMetricsViewSecurityContext,
+  type RillMetricsViewVbiConnectorOptions,
+  type RillRowProjection,
+  type TranslatedRillAggregationQuery,
+  type TranslatedRillRowsQuery,
+} from "./rill-connector";
 
 let connectorCounter = 0;
 
@@ -36,7 +61,12 @@ function toDatasetColumns(schema: readonly VbiColumnSchema[]): DatasetColumn[] {
 
 function normalizeRowsForVQuery(
   rows: readonly VbiRow[],
+  schema: readonly VbiColumnSchema[],
 ): Record<string, string | number | boolean | null>[] {
+  const numericFields = new Set(
+    schema.filter((col) => col.type === "number").map((col) => col.name),
+  );
+
   return rows.map((row) => {
     const normalized: Record<string, string | number | boolean | null> = {};
     for (const [key, value] of Object.entries(row)) {
@@ -44,11 +74,14 @@ function normalizeRowsForVQuery(
         normalized[key] = null;
       } else if (value instanceof Date) {
         normalized[key] = value.toISOString();
-      } else if (
-        typeof value === "string" ||
-        typeof value === "number" ||
-        typeof value === "boolean"
-      ) {
+      } else if (typeof value === "string") {
+        if (numericFields.has(key)) {
+          const coerced = parseSafeNumericString(value);
+          normalized[key] = coerced !== null ? coerced : value;
+        } else {
+          normalized[key] = value;
+        }
+      } else if (typeof value === "number" || typeof value === "boolean") {
         normalized[key] = value;
       } else {
         normalized[key] = String(value);
@@ -85,6 +118,83 @@ export function compileVbiQueryToDuckDBSql(
   };
 }
 
+export interface VbiConnectorContext {
+  readonly vbi: VBIInstance;
+  readonly connectorId: string;
+  createBuilder: (dsl: VBIChartDSLInput) => VBIChartBuilder;
+  discoverSchema: () => Promise<VbiColumnSchema[]>;
+  dispose: () => Promise<void>;
+}
+
+/**
+ * Wraps any `VBIConnector` (for example `createRillMetricsViewVbiConnector`) in
+ * an isolated `VBIInstance` with a unique `connectorId` and deterministic `dispose()`.
+ */
+export function createVbiContextFromConnector(options: {
+  connector: VBIConnector;
+  connectorId?: string;
+  schema?: VbiSchemaInput;
+}): VbiConnectorContext {
+  const vbi = createVBI();
+  const connectorId =
+    options.connectorId ?? `rill-vbi-conn-${++connectorCounter}`;
+  const explicitSchema = resolveVbiSchemaInput(options.schema);
+  let cachedSchemaPromise: Promise<VbiColumnSchema[]> | null = null;
+  let disposed = false;
+
+  const resolveSchema = (): Promise<VbiColumnSchema[]> => {
+    if (explicitSchema) {
+      return Promise.resolve(explicitSchema.map((col) => ({ ...col })));
+    }
+    if (!cachedSchemaPromise) {
+      cachedSchemaPromise = options.connector
+        .discoverSchema()
+        .then((discovered) =>
+          discovered.map((col) => ({
+            name: col.name,
+            type: (col.type === "number" ||
+            col.type === "date" ||
+            col.type === "datetime" ||
+            col.type === "timestamp"
+              ? col.type
+              : "string") as VbiColumnSchema["type"],
+          })),
+        )
+        .catch((error) => {
+          cachedSchemaPromise = null;
+          throw error;
+        });
+    }
+    return cachedSchemaPromise;
+  };
+
+  vbi.connectors.register(connectorId, async () => ({
+    discoverSchema: async () =>
+      (await resolveSchema()).map(({ name, type }) => ({ name, type })),
+    query: (props) => options.connector.query(props),
+  }));
+
+  return {
+    vbi,
+    connectorId,
+    createBuilder(dsl: VBIChartDSLInput): VBIChartBuilder {
+      return vbi.chart.create({
+        ...dsl,
+        connectorId,
+      });
+    },
+    async discoverSchema(): Promise<VbiColumnSchema[]> {
+      return (await resolveSchema()).map((col) => ({ ...col }));
+    },
+    async dispose(): Promise<void> {
+      if (disposed) return;
+      disposed = true;
+      cachedSchemaPromise = null;
+      vbi.connectors.unregister(connectorId);
+    },
+  };
+}
+
 export interface InMemoryVbiContext {
   readonly vbi: VBIInstance;
   readonly connectorId: string;
@@ -92,7 +202,7 @@ export interface InMemoryVbiContext {
   createBuilder: (dsl: VBIChartDSLInput) => VBIChartBuilder;
   updateRows: (
     nextRows: readonly VbiRow[],
-    nextSchema?: readonly VbiColumnSchema[],
+    nextSchema?: VbiSchemaInput,
   ) => Promise<void>;
   dispose: () => Promise<void>;
 }
@@ -101,12 +211,12 @@ export interface InMemoryVbiContext {
  * Creates an isolated `VBIInstance` backed by an in-memory `@visactor/vquery`
  * `VQuery` (`InMemoryQueryAdapter`) connector.
  *
- * Each context allocates a unique `connectorId` and cleans up its dataset and
- * connector registration in `dispose()` so multiple charts or tests never collide.
+ * Accepts either explicit `VbiColumnSchema[]`, a native Rill `V1StructType`,
+ * or untyped rows (scanning all rows and safely coercing string-encoded numbers).
  */
 export function createInMemoryVbiContext(options: {
   rows: readonly VbiRow[];
-  schema?: readonly VbiColumnSchema[];
+  schema?: VbiSchemaInput;
   connectorId?: string;
 }): InMemoryVbiContext {
   const vbi = createVBI();
@@ -115,8 +225,8 @@ export function createInMemoryVbiContext(options: {
     options.connectorId ?? `rill-vbi-mem-${++connectorCounter}`;
   const datasetId = `${connectorId}-dataset`;
 
-  let currentRows = normalizeRowsForVQuery(options.rows);
   let currentSchema = inferSchemaFromRows(options.rows, options.schema);
+  let currentRows = normalizeRowsForVQuery(options.rows, currentSchema);
   let datasetReady: Promise<void> | null = null;
   let disposed = false;
 
@@ -174,10 +284,10 @@ export function createInMemoryVbiContext(options: {
     },
     async updateRows(
       nextRows: readonly VbiRow[],
-      nextSchema?: readonly VbiColumnSchema[],
+      nextSchema?: VbiSchemaInput,
     ): Promise<void> {
-      currentRows = normalizeRowsForVQuery(nextRows);
       currentSchema = inferSchemaFromRows(nextRows, nextSchema);
+      currentRows = normalizeRowsForVQuery(nextRows, currentSchema);
       datasetReady = null;
       await ensureDataset();
     },

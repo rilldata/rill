@@ -1,3 +1,4 @@
+import type { V1StructType } from "@rilldata/web-common/runtime-client";
 import type {
   VBIChartDSL,
   VBIChartDSLInput,
@@ -15,6 +16,9 @@ export interface VbiColumnSchema {
   type: VBIFieldType;
   label?: string;
 }
+
+/** Accepts either explicit VBI column metadata or a native Rill `V1StructType` schema. */
+export type VbiSchemaInput = readonly VbiColumnSchema[] | V1StructType;
 
 /** Structured validation issue reported when validating a VBIChartDSL payload. */
 export interface VbiValidationIssue {
@@ -87,7 +91,8 @@ export interface VbiMountedSurface {
 export interface VbiOptInPayload {
   dsl: VBIChartDSLInput;
   rows?: VbiRow[];
-  schema?: VbiColumnSchema[];
+  schema?: VbiSchemaInput;
+  metricsView?: string;
   tableName?: string;
 }
 

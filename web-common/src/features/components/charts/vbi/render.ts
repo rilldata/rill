@@ -159,7 +159,7 @@ async function createVChartSurface(
         chart.resizeSync(width, height);
       }
     },
-    async exportPng() {
+    async exportPng(): Promise<string | undefined> {
       const size = chart.getCurrentSize();
       const snapshotSpec = {
         ...currentSpec,
@@ -172,7 +172,11 @@ async function createVChartSurface(
       const snapshot = new VChart(snapshotSpec, { dom: scratch });
       try {
         snapshot.renderSync();
-        return await snapshot.getDataURL();
+        // @visactor/vchart@2.x returns Promise<string | null> from getDataURL().
+        const dataUrl: unknown = await snapshot.getDataURL();
+        return typeof dataUrl === "string" && dataUrl.length > 0
+          ? dataUrl
+          : undefined;
       } finally {
         snapshot.release();
       }
@@ -242,8 +246,11 @@ async function createVTableSurface(
         table.resize();
       }
     },
-    async exportPng() {
-      return table.exportImg();
+    async exportPng(): Promise<string | undefined> {
+      const dataUrl: unknown = await table.exportImg();
+      return typeof dataUrl === "string" && dataUrl.length > 0
+        ? dataUrl
+        : undefined;
     },
     release() {
       table.release();
