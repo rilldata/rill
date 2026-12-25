@@ -162,15 +162,14 @@ func TruncateTime(tm time.Time, tg TimeGrain, tz *time.Location, firstDay, first
 	case TimeGrainMinute:
 		return tm.Truncate(time.Minute)
 	case TimeGrainHour:
-		previousTimestamp := tm.Add(-time.Hour)      // DST check, ie in NewYork 1:00am can be equal 2:00am
-		previousTimestamp = previousTimestamp.In(tz) // if it happens then converting back to UTC loses the hour
 		tm = tm.In(tz)
-		tm = time.Date(tm.Year(), tm.Month(), tm.Day(), tm.Hour(), 0, 0, 0, tz)
-		utc := tm.In(time.UTC)
-		if previousTimestamp.Hour() == tm.Hour() {
-			return utc.Add(time.Hour)
-		}
-		return utc
+		// Subtract the elapsed local minutes, seconds and nanoseconds from the
+		// instant so a repeated fall-back hour floors within the occurrence that
+		// contains tm, regardless of which occurrence time.Date would choose.
+		elapsed := time.Duration(tm.Minute())*time.Minute +
+			time.Duration(tm.Second())*time.Second +
+			time.Duration(tm.Nanosecond())
+		return tm.Add(-elapsed).UTC()
 	case TimeGrainDay:
 		tm = tm.In(tz)
 		tm = time.Date(tm.Year(), tm.Month(), tm.Day(), 0, 0, 0, 0, tz)

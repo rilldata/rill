@@ -39,6 +39,29 @@ func TestTruncateTimeNewYork(t *testing.T) {
 	require.Equal(t, parseTestTime(t, "2023-10-01T04:00:00Z"), TruncateTime(parseTestTime(t, "2023-11-05T06:20:01Z"), TimeGrainQuarter, tz, 1, 1))
 }
 
+func TestTruncateTimeRepeatedFallBackHour(t *testing.T) {
+	cases := []struct {
+		name  string
+		zone  string
+		input string
+		want  string
+	}{
+		{"Berlin first occurrence", "Europe/Berlin", "2024-10-27T00:20:00Z", "2024-10-27T00:00:00Z"},
+		{"Berlin second occurrence", "Europe/Berlin", "2024-10-27T01:20:00Z", "2024-10-27T01:00:00Z"},
+		{"Sydney first occurrence", "Australia/Sydney", "2024-04-06T15:20:00Z", "2024-04-06T15:00:00Z"},
+		{"Sydney second occurrence", "Australia/Sydney", "2024-04-06T16:20:00Z", "2024-04-06T16:00:00Z"},
+		{"New York first occurrence", "America/New_York", "2024-11-03T05:20:00Z", "2024-11-03T05:00:00Z"},
+		{"New York second occurrence", "America/New_York", "2024-11-03T06:20:00Z", "2024-11-03T06:00:00Z"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tz, err := time.LoadLocation(tc.zone)
+			require.NoError(t, err)
+			require.Equal(t, parseTestTime(t, tc.want), TruncateTime(parseTestTime(t, tc.input), TimeGrainHour, tz, 1, 1))
+		})
+	}
+}
+
 func TestTruncateTime_Kathmandu(t *testing.T) {
 	tz, err := time.LoadLocation("Asia/Kathmandu")
 	require.NoError(t, err)
