@@ -102,6 +102,14 @@
     },
     queryClient,
   );
+  // Opt-in Headless VBI payload (null for all standard Vega-Lite chart blocks)
+  $: vbiPayload = block.vbiPayload;
+  $: hasVbiWorkbench = !!vbiPayload && (vbiPayload.rows?.length ?? 0) > 0;
+  $: vbiWorkbenchPromise = hasVbiWorkbench
+    ? import(
+        "@rilldata/web-common/features/components/charts/vbi/VbiChartWorkbench.svelte"
+      ).then((mod) => mod.default)
+    : null;
 </script>
 
 <div class="chart-block">
@@ -112,18 +120,33 @@
     variant="block"
   />
 
-  <div class="chart-container">
-    <ChartContainer
-      chartType={block.chartType}
-      {spec}
-      {timeAndFilterStore}
-      {project}
-      theme={$themeQuery?.data}
-      showExploreLink
-      {organization}
-      themeMode="light"
-    />
-  </div>
+  {#if hasVbiWorkbench && vbiPayload && vbiWorkbenchPromise}
+    <div class="vbi-chart-container">
+      {#await vbiWorkbenchPromise then VbiChartWorkbench}
+        <VbiChartWorkbench
+          rows={vbiPayload.rows ?? []}
+          schema={vbiPayload.schema}
+          initialDsl={vbiPayload.validatedDSL}
+          tableName={vbiPayload.tableName ?? "metrics_view"}
+          themeMode="light"
+          height="360px"
+        />
+      {/await}
+    </div>
+  {:else}
+    <div class="chart-container">
+      <ChartContainer
+        chartType={block.chartType}
+        {spec}
+        {timeAndFilterStore}
+        {project}
+        theme={$themeQuery?.data}
+        showExploreLink
+        {organization}
+        themeMode="light"
+      />
+    </div>
+  {/if}
 </div>
 
 <style lang="postcss">
@@ -135,5 +158,9 @@
     @apply border rounded-md border-gray-200 px-1 py-2;
     @apply w-full h-[400px];
     background: var(--surface-subtle);
+  }
+
+  .vbi-chart-container {
+    @apply w-full;
   }
 </style>

@@ -1,6 +1,11 @@
 import type { Message } from "@rilldata/web-common/proto/gen/rill/runtime/v1/api_pb";
 import type { ChartType } from "@rilldata/web-common/features/components/charts";
+import { extractVbiPayloadFromChartSpec } from "@rilldata/web-common/features/components/charts/vbi/dsl";
 import { MessageContentType } from "../../types";
+
+type ExtractedVbiPayload = NonNullable<
+  ReturnType<typeof extractVbiPayloadFromChartSpec>
+>;
 
 // =============================================================================
 // BACKEND TYPES (mirror runtime/ai tool definitions)
@@ -27,6 +32,8 @@ export type ChartBlock = {
   resultMessage: Message;
   chartType: ChartType;
   chartSpec: unknown;
+  /** Optional Zod-validated Headless VBI payload when the spec opts into VBI rendering. */
+  vbiPayload?: ExtractedVbiPayload;
 };
 
 /**
@@ -43,6 +50,8 @@ export function createChartBlock(
   const callData = parseCallData(message.contentData);
   if (!callData) return null;
 
+  const vbiPayload = extractVbiPayloadFromChartSpec(callData.spec) ?? undefined;
+
   return {
     type: "chart",
     id: `chart-${message.id}`,
@@ -50,6 +59,7 @@ export function createChartBlock(
     resultMessage,
     chartType: callData.chart_type,
     chartSpec: callData.spec,
+    ...(vbiPayload ? { vbiPayload } : {}),
   };
 }
 
