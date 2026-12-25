@@ -21,6 +21,17 @@ export interface ChartBlockVbiCandidate {
   tableName?: string;
 }
 
+/**
+ * Lightweight, zero-dependency descriptor identifying whether a standard Rill chat
+ * chart can be opened in the interactive Explore / Pivot workbench.
+ */
+export interface ChartBlockExploreTarget {
+  metricsView?: string;
+  rows?: VbiRow[];
+  schema?: VbiSchemaInput;
+  tableName?: string;
+}
+
 // =============================================================================
 // BACKEND TYPES (mirror runtime/ai tool definitions)
 // =============================================================================
@@ -48,6 +59,8 @@ export type ChartBlock = {
   chartSpec: unknown;
   /** Optional raw VBI candidate detected structurally when `spec` carries `vbiSpec` + rows. */
   vbiCandidate?: ChartBlockVbiCandidate;
+  /** Optional live metrics view or row payload enabling the Explore / Pivot toggle. */
+  exploreTarget?: ChartBlockExploreTarget;
 };
 
 /**
@@ -64,7 +77,8 @@ export function createChartBlock(
   const callData = parseCallData(message.contentData);
   if (!callData) return null;
 
-  const vbiCandidate = detectVbiCandidate(callData.spec);
+  const exploreTarget = detectChartExploreTarget(callData.spec);
+  const vbiCandidate = detectVbiCandidate(callData.spec, exploreTarget);
 
   return {
     type: "chart",
@@ -74,18 +88,21 @@ export function createChartBlock(
     chartType: callData.chart_type,
     chartSpec: callData.spec,
     ...(vbiCandidate ? { vbiCandidate } : {}),
+    ...(exploreTarget ? { exploreTarget } : {}),
   };
 }
 
-function detectVbiCandidate(spec: unknown): ChartBlockVbiCandidate | undefined {
+/**
+ * Structurally detects whether a chart spec references a Rill metrics view or
+ * pre-fetched rows suitable for interactive Explore / Pivot inspection.
+ */
+export function detectChartExploreTarget(
+  spec: unknown,
+): ChartBlockExploreTarget | undefined {
   if (!spec || typeof spec !== "object" || Array.isArray(spec)) {
     return undefined;
   }
   const record = spec as Record<string, unknown>;
-  const rawSpec = record.vbiSpec ?? record.vbi_spec;
-  if (!rawSpec || typeof rawSpec !== "object" || Array.isArray(rawSpec)) {
-    return undefined;
-  }
 
   const rows = Array.isArray(record.vbiRows)
     ? (record.vbiRows as VbiRow[])
@@ -118,14 +135,42 @@ function detectVbiCandidate(spec: unknown): ChartBlockVbiCandidate | undefined {
 
   const tableName =
     metricsView ??
-    (typeof record.table === "string" ? record.table : undefined);
+    (typeof record.table === "string" && record.table.length > 0
+      ? record.table
+      : undefined);
 
   return {
-    rawSpec: rawSpec as Record<string, unknown>,
     ...(hasRows ? { rows } : {}),
     ...(schema ? { schema } : {}),
     ...(metricsView ? { metricsView } : {}),
-    tableName,
+    ...(tableName ? { tableName } : {}),
+  };
+}
+
+function detectVbiCandidate(
+  spec: unknown,
+  exploreTarget?: ChartBlockExploreTarget,
+): ChartBlockVbiCandidate | undefined {
+  if (!spec || typeof spec !== "object" || Array.isArray(spec)) {
+    return undefined;
+  }
+  const record = spec as Record<string, unknown>;
+  const rawSpec = record.vbiSpec ?? record.vbi_spec;
+  if (!rawSpec || typeof rawSpec !== "object" || Array.isArray(rawSpec)) {
+    return undefined;
+  }
+
+  const target = exploreTarget ?? detectChartExploreTarget(spec);
+  if (!target) {
+    return undefined;
+  }
+
+  return {
+    rawSpec: rawSpec as Record<string, unknown>,
+    ...(target.rows ? { rows: target.rows } : {}),
+    ...(target.schema ? { schema: target.schema } : {}),
+    ...(target.metricsView ? { metricsView: target.metricsView } : {}),
+    tableName: target.tableName,
   };
 }
 

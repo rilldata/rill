@@ -60,6 +60,10 @@
     schema?: VbiSchemaInput;
     /** Optional initial Zod-validated VBIChartDSL. */
     initialDsl?: VBIChartDSLInput;
+    /** Optional factory invoked with resolved/discovered schema when `initialDsl` is omitted. */
+    resolveInitialDsl?: (
+      schema: readonly VbiColumnSchema[],
+    ) => VBIChartDSLInput;
     /** Logical table / metrics view name used in the compiled DuckDB SQL preview. */
     tableName?: string;
     /** Optional header title. */
@@ -87,6 +91,7 @@
     connector = undefined,
     schema = undefined,
     initialDsl = undefined,
+    resolveInitialDsl = undefined,
     tableName = "metrics_view",
     title = undefined,
     themeMode = "light",
@@ -245,6 +250,7 @@
     const initialRows = rows;
     const initialSchema = schema;
     const seedDsl = initialDsl;
+    const dslResolver = untrack(() => resolveInitialDsl);
 
     connectorError = null;
 
@@ -302,11 +308,13 @@
 
           const resolvedInitial =
             seedDsl ??
-            createDefaultVbiDSLFromSchema(schemaColumns, {
-              connectorId: ctx.connectorId,
-              theme: untrack(() => themeMode),
-              locale: untrack(() => locale),
-            });
+            (dslResolver
+              ? dslResolver(schemaColumns)
+              : createDefaultVbiDSLFromSchema(schemaColumns, {
+                  connectorId: ctx.connectorId,
+                  theme: untrack(() => themeMode),
+                  locale: untrack(() => locale),
+                }));
           const plainInitial = JSON.parse(
             JSON.stringify(resolvedInitial),
           ) as VBIChartDSLInput;
@@ -345,12 +353,14 @@
     });
     const resolvedInitial =
       seedDsl ??
-      createDefaultVbiDSLFromRows(effectiveRows, {
-        connectorId: ctx.connectorId,
-        schema: initialSchema,
-        theme: untrack(() => themeMode),
-        locale: untrack(() => locale),
-      });
+      (dslResolver
+        ? dslResolver(ctx.getSchema())
+        : createDefaultVbiDSLFromRows(effectiveRows, {
+            connectorId: ctx.connectorId,
+            schema: initialSchema,
+            theme: untrack(() => themeMode),
+            locale: untrack(() => locale),
+          }));
 
     const plainInitial = JSON.parse(
       JSON.stringify(resolvedInitial),

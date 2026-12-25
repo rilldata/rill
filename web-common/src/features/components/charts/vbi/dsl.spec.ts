@@ -8,9 +8,11 @@ import {
 } from "@rilldata/web-common/runtime-client";
 import {
   createDefaultVbiDSLFromRows,
+  createVbiDSLFromRillChartSpec,
   extractVbiPayloadFromChartSpec,
   inferSchemaFromRows,
   isVbiChartDSL,
+  mapRillChartTypeToVbiChartType,
   mapRillStructTypeToVbiSchema,
   mapRillTypeCodeToVbiFieldType,
   parseSafeNumericString,
@@ -272,5 +274,98 @@ describe("VBI DSL validation, schema inference, and opt-in guard", () => {
       zip_code: "string",
       snowflake_id: "string",
     });
+  });
+
+  it("maps standard Rill AI chart types & field configs into valid VBI DSLs with schema fallback", () => {
+    const schema = [
+      { name: "timestamp", type: "timestamp" as const, label: "Timestamp" },
+      { name: "publisher", type: "string" as const, label: "Publisher" },
+      { name: "domain", type: "string" as const, label: "Domain" },
+      { name: "total_bids", type: "number" as const, label: "Total Bids" },
+      { name: "avg_price", type: "number" as const, label: "Avg Price" },
+    ];
+
+    // Vertical bar chart with x/y/color
+    const barDsl = createVbiDSLFromRillChartSpec(
+      "bar_chart",
+      {
+        metrics_view: "ad_bids",
+        x: { field: "publisher", type: "nominal" },
+        y: { field: "total_bids", type: "quantitative" },
+        color: { field: "domain", type: "nominal" },
+      },
+      schema,
+    );
+    expect(validateVbiChartDSL(barDsl).ok).toBe(true);
+    expect(barDsl.chartType).toBe("columnParallel");
+    expect(barDsl.dimensions.map((d) => "field" in d && d.field)).toEqual([
+      "publisher",
+      "domain",
+    ]);
+    expect(barDsl.measures.map((m) => "field" in m && m.field)).toEqual([
+      "total_bids",
+    ]);
+
+    // Horizontal bar chart detection
+    expect(
+      mapRillChartTypeToVbiChartType("bar_chart", {
+        x: { field: "total_bids", type: "quantitative" },
+        y: { field: "publisher", type: "nominal" },
+      }),
+    ).toBe("barParallel");
+
+    // Line chart with temporal field and time_grain
+    const lineDsl = createVbiDSLFromRillChartSpec(
+      "line_chart",
+      {
+        metrics_view: "ad_bids",
+        x: { field: "timestamp", type: "temporal" },
+        y: { field: "total_bids", type: "quantitative" },
+        time_grain: "TIME_GRAIN_MONTH",
+      },
+      schema,
+    );
+    expect(lineDsl.chartType).toBe("line");
+    expect(lineDsl.dimensions[0]).toMatchObject({
+      field: "timestamp",
+      aggregate: { func: "toMonth" },
+    });
+
+    // Donut / combo / funnel / heatmap / scatter chart type mapping
+    expect(mapRillChartTypeToVbiChartType("donut_chart")).toBe("donut");
+    expect(mapRillChartTypeToVbiChartType("combo_chart")).toBe("dualAxis");
+    expect(mapRillChartTypeToVbiChartType("funnel_chart")).toBe("funnel");
+    expect(mapRillChartTypeToVbiChartType("heatmap")).toBe("heatmap");
+    expect(mapRillChartTypeToVbiChartType("scatter_plot")).toBe("scatter");
+
+    // Multi-measure stacked bar + fallback when spec omits fields
+    const multiDsl = createVbiDSLFromRillChartSpec(
+      "stacked_bar",
+      {
+        metrics_view: "ad_bids",
+        x: { field: "publisher", type: "nominal" },
+        y: {
+          field: "total_bids",
+          type: "quantitative",
+          fields: ["total_bids", "avg_price"],
+        },
+      },
+      schema,
+    );
+    expect(multiDsl.chartType).toBe("column");
+    expect(multiDsl.measures.map((m) => "field" in m && m.field)).toEqual([
+      "total_bids",
+      "avg_price",
+    ]);
+
+    // Empty field spec cleanly falls back to discovered schema defaults
+    const fallbackDsl = createVbiDSLFromRillChartSpec(
+      "bar_chart",
+      { metrics_view: "ad_bids" },
+      schema,
+    );
+    expect(validateVbiChartDSL(fallbackDsl).ok).toBe(true);
+    expect(fallbackDsl.dimensions.length).toBeGreaterThan(0);
+    expect(fallbackDsl.measures.length).toBeGreaterThan(0);
   });
 });

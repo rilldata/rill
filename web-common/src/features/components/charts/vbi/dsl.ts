@@ -11,6 +11,7 @@ import {
   type VBIChartDSL,
   type VBIChartDSLInput,
   type VBIDimension,
+  type VBIDimensionAggregate,
   type VBIFieldType,
   type VBIMeasure,
 } from "@visactor/vbi";
@@ -412,6 +413,304 @@ export function createDefaultVbiDSLFromRows(
 ): VBIChartDSL {
   const schema = inferSchemaFromRows(rows, options.schema);
   return createDefaultVbiDSLFromSchema(schema, options);
+}
+
+const RILL_TIME_GRAIN_TO_VBI_DATE_FUNC: Record<
+  string,
+  VBIDimensionAggregate["func"]
+> = {
+  TIME_GRAIN_YEAR: "toYear",
+  TIME_GRAIN_QUARTER: "toQuarter",
+  TIME_GRAIN_MONTH: "toMonth",
+  TIME_GRAIN_WEEK: "toWeek",
+  TIME_GRAIN_DAY: "toDay",
+  TIME_GRAIN_HOUR: "toHour",
+  TIME_GRAIN_MINUTE: "toMinute",
+  TIME_GRAIN_SECOND: "toSecond",
+  year: "toYear",
+  quarter: "toQuarter",
+  month: "toMonth",
+  week: "toWeek",
+  day: "toDay",
+  hour: "toHour",
+  minute: "toMinute",
+  second: "toSecond",
+};
+
+interface ExtractedRillField {
+  name: string;
+  temporal?: boolean;
+  timeUnit?: string;
+}
+
+function isHorizontalRillBar(spec: Record<string, unknown>): boolean {
+  const x = spec.x as Record<string, unknown> | undefined;
+  const y = spec.y as Record<string, unknown> | undefined;
+  return (
+    !!x &&
+    typeof x === "object" &&
+    x.type === "quantitative" &&
+    (!y || typeof y !== "object" || y.type !== "quantitative")
+  );
+}
+
+/**
+ * Maps a Rill `ChartType` + chart spec orientation to the closest VBI chart type.
+ */
+export function mapRillChartTypeToVbiChartType(
+  chartType: string | undefined,
+  chartSpec?: unknown,
+): string {
+  const record =
+    chartSpec && typeof chartSpec === "object" && !Array.isArray(chartSpec)
+      ? (chartSpec as Record<string, unknown>)
+      : {};
+  const horizontal = isHorizontalRillBar(record);
+
+  switch (chartType) {
+    case "bar_chart":
+      return horizontal ? "barParallel" : "columnParallel";
+    case "stacked_bar":
+      return horizontal ? "bar" : "column";
+    case "stacked_bar_normalized":
+      return horizontal ? "barPercent" : "columnPercent";
+    case "line_chart":
+      return "line";
+    case "area_chart":
+      return "area";
+    case "donut_chart":
+      return "donut";
+    case "pie_chart":
+      return "pie";
+    case "heatmap":
+      return "heatmap";
+    case "funnel_chart":
+      return "funnel";
+    case "combo_chart":
+      return "dualAxis";
+    case "scatter_plot":
+      return "scatter";
+    default:
+      return "columnParallel";
+  }
+}
+
+function extractFieldsFromRillChartSpec(chartSpec: unknown): {
+  dimensions: ExtractedRillField[];
+  measures: string[];
+} {
+  const dimensions: ExtractedRillField[] = [];
+  const measures: string[] = [];
+  const seenDims = new Set<string>();
+  const seenMeasures = new Set<string>();
+
+  if (!chartSpec || typeof chartSpec !== "object" || Array.isArray(chartSpec)) {
+    return { dimensions, measures };
+  }
+
+  const record = chartSpec as Record<string, unknown>;
+
+  const pushDim = (name: string, temporal = false, timeUnit?: string) => {
+    const trimmed = name.trim();
+    if (!trimmed || seenDims.has(trimmed)) return;
+    seenDims.add(trimmed);
+    dimensions.push({ name: trimmed, temporal, timeUnit });
+  };
+
+  const pushMeasure = (name: string) => {
+    const trimmed = name.trim();
+    if (!trimmed || seenMeasures.has(trimmed)) return;
+    seenMeasures.add(trimmed);
+    measures.push(trimmed);
+  };
+
+  const inspectFieldConfig = (value: unknown) => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return;
+    const cfg = value as Record<string, unknown>;
+    const type = typeof cfg.type === "string" ? cfg.type : undefined;
+    if (type === "value") return;
+
+    const timeUnit =
+      typeof cfg.timeUnit === "string" ? cfg.timeUnit : undefined;
+
+    if (Array.isArray(cfg.fields) && cfg.fields.length > 0) {
+      for (const item of cfg.fields) {
+        if (typeof item !== "string" || item.trim().length === 0) continue;
+        if (type === "quantitative") {
+          pushMeasure(item);
+        } else {
+          pushDim(item, type === "temporal", timeUnit);
+        }
+      }
+      return;
+    }
+
+    if (typeof cfg.field !== "string" || cfg.field.trim().length === 0) return;
+
+    if (type === "quantitative") {
+      pushMeasure(cfg.field);
+    } else if (type === "temporal") {
+      pushDim(cfg.field, true, timeUnit);
+    } else if (type === "nominal" || type === "ordinal" || !type) {
+      pushDim(cfg.field, false);
+    }
+  };
+
+  // Ordered channel extraction mirrors Rill's chart providers (Cartesian, Circular,
+  // Combo, Funnel, Heatmap, Scatter).
+  const orderedKeys = [
+    "x",
+    "y",
+    "y1",
+    "y2",
+    "stage",
+    "dimension",
+    "color",
+    "measure",
+    "size",
+  ];
+  for (const key of orderedKeys) {
+    inspectFieldConfig(record[key]);
+  }
+
+  // Fallback support for flat string field hints if present on custom/simplified specs.
+  if (typeof record.nominalField === "string" && record.nominalField.trim()) {
+    pushDim(record.nominalField);
+  }
+  if (
+    typeof record.quantitativeField === "string" &&
+    record.quantitativeField.trim()
+  ) {
+    pushMeasure(record.quantitativeField);
+  }
+  if (
+    typeof record.field === "string" &&
+    record.field.trim() &&
+    dimensions.length === 0 &&
+    measures.length === 0
+  ) {
+    pushDim(record.field);
+  }
+
+  return { dimensions, measures };
+}
+
+function resolveDateAggregateFunc(
+  timeUnit?: string,
+  timeGrain?: string,
+): VBIDimensionAggregate["func"] | undefined {
+  if (timeUnit) {
+    const normalized = timeUnit.toLowerCase();
+    for (const [key, func] of Object.entries(
+      RILL_TIME_GRAIN_TO_VBI_DATE_FUNC,
+    )) {
+      if (normalized === key.toLowerCase() || normalized.includes(key)) {
+        return func;
+      }
+    }
+  }
+  if (timeGrain && RILL_TIME_GRAIN_TO_VBI_DATE_FUNC[timeGrain]) {
+    return RILL_TIME_GRAIN_TO_VBI_DATE_FUNC[timeGrain];
+  }
+  return undefined;
+}
+
+/**
+ * Builds a channel-valid initial `VBIChartDSL` from an existing Rill chart spec
+ * (`ChartType` + Vega/Rill field config) enriched with resolved/discovered schema
+ * metadata, falling back cleanly to schema defaults when fields are absent.
+ */
+export function createVbiDSLFromRillChartSpec(
+  chartType: string | undefined,
+  chartSpec: unknown,
+  schema: readonly VbiColumnSchema[] = [],
+  options: DefaultVbiDslOptions & { timeGrain?: string } = {},
+): VBIChartDSL {
+  const vbiChartType =
+    options.chartType ?? mapRillChartTypeToVbiChartType(chartType, chartSpec);
+  const schemaByName = new Map(schema.map((col) => [col.name, col]));
+  const extracted = extractFieldsFromRillChartSpec(chartSpec);
+
+  const specTimeGrain =
+    chartSpec && typeof chartSpec === "object" && !Array.isArray(chartSpec)
+      ? (chartSpec as Record<string, unknown>).time_grain
+      : undefined;
+  const effectiveTimeGrain =
+    options.timeGrain ??
+    (typeof specTimeGrain === "string" ? specTimeGrain : undefined);
+
+  const dimensionFields: ExtractedRillField[] =
+    extracted.dimensions.length > 0
+      ? extracted.dimensions
+      : schema
+          .filter((col) => col.type !== "number")
+          .slice(0, options.maxDimensions ?? 2)
+          .map((col) => ({
+            name: col.name,
+            temporal:
+              col.type === "date" ||
+              col.type === "datetime" ||
+              col.type === "timestamp",
+          }));
+
+  const measureFields: string[] =
+    extracted.measures.length > 0
+      ? extracted.measures
+      : schema
+          .filter((col) => col.type === "number")
+          .slice(0, options.maxMeasures ?? 2)
+          .map((col) => col.name);
+
+  if (dimensionFields.length === 0 && schema.length > 1) {
+    dimensionFields.push({ name: schema[0].name });
+  }
+
+  const dimEncodings = getRecommendedDimensionEncodingsForChartType(
+    vbiChartType,
+    dimensionFields.length,
+  );
+  const measureEncodings = getRecommendedMeasureEncodingsForChartType(
+    vbiChartType,
+    measureFields.length,
+  );
+
+  const raw: VBIChartDSLInput = {
+    connectorId: options.connectorId ?? "rill-metrics-view",
+    chartType: vbiChartType,
+    dimensions: dimensionFields.map((dim, idx) => {
+      const col = schemaByName.get(dim.name);
+      const isDateField =
+        dim.temporal ||
+        col?.type === "date" ||
+        col?.type === "datetime" ||
+        col?.type === "timestamp";
+      const dateFunc = isDateField
+        ? resolveDateAggregateFunc(dim.timeUnit, effectiveTimeGrain)
+        : undefined;
+      return {
+        id: `dim_${idx}_${dim.name}`,
+        field: dim.name,
+        alias: col?.label ?? formatFieldLabel(dim.name),
+        encoding: dimEncodings[idx],
+        ...(dateFunc ? { aggregate: { func: dateFunc } } : {}),
+      };
+    }),
+    measures: measureFields.map((fieldName, idx) => {
+      const col = schemaByName.get(fieldName);
+      return {
+        id: `mea_${idx}_${fieldName}`,
+        field: fieldName,
+        alias: col?.label ?? formatFieldLabel(fieldName),
+        encoding: measureEncodings[idx],
+        aggregate: { func: "sum" },
+      };
+    }),
+    theme: options.theme ?? "light",
+    locale: options.locale ?? "en-US",
+    version: 0,
+  };
+
+  return zVBIChartDSL.parse(raw);
 }
 
 /**
