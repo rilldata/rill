@@ -51,14 +51,14 @@
     return map;
   });
 
-  // Maintain local draft mirrors so users can add empty nested sub-groups or edit
-  // multi-select chips before pruning/committing executable filters to VBI.
-  let whereDraft = $state<VBIWhereGroup>({
+  // Use `$state.raw` so Svelte 5 never wraps nested filter clauses in reactive Proxies
+  // that would cause `structuredClone()` DataCloneError inside Yjs / VBI.
+  let whereDraft = $state.raw<VBIWhereGroup>({
     id: "root",
     op: "and",
     conditions: [],
   });
-  let havingDraft = $state<VBIHavingGroup>({
+  let havingDraft = $state.raw<VBIHavingGroup>({
     id: "root",
     op: "and",
     conditions: [],

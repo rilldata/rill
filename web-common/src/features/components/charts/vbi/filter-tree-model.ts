@@ -400,6 +400,9 @@ export function pruneExecutableFilterTree<TGroup extends VbiFilterTreeGroup>(
 /**
  * Atomically applies a full recursive WHERE or HAVING tree onto a `VBIChartBuilder`
  * in a single Yjs transaction (`replaceDSL`), creating exactly one Undo/Redo step.
+ *
+ * Strips any reactive framework proxies (e.g. Svelte 5 `$state` proxies) via JSON
+ * cloning before writing to Yjs so downstream `structuredClone()` never throws `DataCloneError`.
  */
 export function applyFilterTreeToBuilder(
   builder: VBIChartBuilder,
@@ -408,8 +411,11 @@ export function applyFilterTreeToBuilder(
 ): void {
   const current = builder.build();
   const executable = pruneExecutableFilterTree(nextGroup);
+  const plainTree = JSON.parse(
+    JSON.stringify(executable),
+  ) as VbiFilterTreeGroup;
   builder.replaceDSL({
     ...current,
-    [role]: executable,
+    [role]: plainTree,
   });
 }

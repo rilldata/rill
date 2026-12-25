@@ -111,7 +111,7 @@
   };
 
   let builder = $state<VBIChartBuilder | null>(null);
-  let currentDsl = $state<VBIChartDSL | null>(null);
+  let currentDsl = $state.raw<VBIChartDSL | null>(null);
   let revision = $state(0);
   let canUndo = $state(false);
   let canRedo = $state(false);
@@ -247,7 +247,10 @@
         locale: untrack(() => locale),
       });
 
-    const nextBuilder = ctx.createBuilder(resolvedInitial);
+    const plainInitial = JSON.parse(
+      JSON.stringify(resolvedInitial),
+    ) as VBIChartDSLInput;
+    const nextBuilder = ctx.createBuilder(plainInitial);
     const snapshot = nextBuilder.build();
     const initType = String(snapshot.chartType ?? "columnParallel");
     if (initType !== "pivotTable" && initType !== "table") {

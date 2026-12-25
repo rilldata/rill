@@ -218,20 +218,18 @@
   ): clause is VbiFilterTreeGroup {
     return isFilterGroup(clause);
   }
+
+  let groupContainerClass = $derived(
+    depth === 0
+      ? "border-border bg-surface-card"
+      : isOr
+        ? "border-amber-300 bg-amber-50/75 dark:border-amber-700/80 dark:bg-amber-950/40"
+        : "border-blue-300 bg-blue-50/75 dark:border-blue-700/80 dark:bg-blue-950/40",
+  );
 </script>
 
 <div
-  class="flex items-stretch gap-2 rounded-md border p-2 transition-colors"
-  class:border-border={depth === 0}
-  class:bg-surface-card={depth === 0}
-  class:border-blue-300={depth > 0 && !isOr}
-  class:bg-blue-50={depth > 0 && !isOr}
-  class:dark:border-blue-800={depth > 0 && !isOr}
-  class:dark:bg-blue-950={depth > 0 && !isOr}
-  class:border-amber-300={depth > 0 && isOr}
-  class:bg-amber-50={depth > 0 && isOr}
-  class:dark:border-amber-800={depth > 0 && isOr}
-  class:dark:bg-amber-950={depth > 0 && isOr}
+  class="flex items-stretch gap-2 rounded-md border p-2 transition-colors {groupContainerClass}"
   data-testid="vbi-filter-group-{group.id}"
   data-logic-op={group.op}
 >
@@ -506,7 +504,7 @@
       {#if depth > 0}
         <button
           type="button"
-          class="rounded px-1.5 py-0.5 text-[10px] text-fg-muted hover:text-fg-primary"
+          class="rounded px-1.5 py-0.5 text-[10px] font-medium text-fg-secondary hover:text-fg-primary hover:bg-surface-hover"
           onclick={() => onUnwrapGroup(group.id)}
           title="Lift conditions into parent group"
         >
@@ -514,7 +512,7 @@
         </button>
         <button
           type="button"
-          class="ml-auto rounded px-1.5 py-0.5 text-[10px] text-fg-muted hover:text-destructive"
+          class="ml-auto rounded px-1.5 py-0.5 text-[10px] font-medium text-fg-secondary hover:text-destructive hover:bg-surface-hover"
           onclick={() => onRemoveClause(group.id)}
           data-testid="vbi-filter-remove-group-{group.id}"
         >

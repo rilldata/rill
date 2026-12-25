@@ -169,4 +169,139 @@ describe("VbiChartWorkbench.svelte", () => {
     unmount();
     expect(mockRelease.mock.calls.length).toBeGreaterThanOrEqual(2);
   });
+
+  it("never writes Svelte 5 Proxy objects into Yjs doc across nested filter toggle, Undo/Redo, PivotTable switch, and aggregation change", async () => {
+    const onDslChange = vi.fn();
+    const { getByTestId, findByTestId, unmount } = render(VbiChartWorkbench, {
+      props: {
+        rows: [
+          ...SAMPLE_ROWS,
+          {
+            event_date: "2026-02-15",
+            region: "APAC",
+            channel: "Search",
+            revenue: 160000,
+            clicks: 5200,
+          },
+        ],
+        tableName: "ad_bids_metrics",
+        defaultShowFilters: true,
+        initialDsl: {
+          connectorId: "test-nested",
+          chartType: "columnParallel",
+          dimensions: [
+            {
+              id: "d-date",
+              field: "event_date",
+              alias: "Month",
+              encoding: "xAxis",
+              aggregate: { func: "toMonth" },
+            },
+            {
+              id: "d-region",
+              field: "region",
+              alias: "Region",
+              encoding: "color",
+            },
+          ],
+          measures: [
+            {
+              id: "m-rev",
+              field: "revenue",
+              alias: "Revenue",
+              encoding: "yAxis",
+              aggregate: { func: "sum" },
+            },
+          ],
+          whereFilter: {
+            id: "root",
+            op: "and",
+            conditions: [
+              {
+                id: "wf-region",
+                field: "region",
+                op: "in",
+                value: ["North America", "Europe"],
+              },
+              {
+                id: "fg-or-branch",
+                op: "or",
+                conditions: [
+                  {
+                    id: "wf-channel",
+                    field: "channel",
+                    op: "=",
+                    value: "Search",
+                  },
+                  { id: "wf-rev", field: "revenue", op: ">=", value: 120000 },
+                ],
+              },
+            ],
+          },
+          theme: "light",
+          locale: "en-US",
+          version: 0,
+        },
+        onDslChange,
+      },
+    });
+
+    await waitFor(() => {
+      expect(mockMountSurface).toHaveBeenCalledTimes(1);
+    });
+
+    // Exact repro flow from live browser QA:
+    // 1) Toggle multi-select chip APAC
+    await fireEvent.click(await findByTestId("vbi-filter-chip-wf-region-APAC"));
+    // 2) Toggle nested OR sub-group -> AND
+    await fireEvent.click(getByTestId("vbi-filter-op-toggle-fg-or-branch"));
+    expect(
+      getByTestId("vbi-filter-group-fg-or-branch").getAttribute(
+        "data-logic-op",
+      ),
+    ).toBe("and");
+    // 3) Verify dark/light Tailwind classes are on the nested group container (not broken class:dark: directives)
+    expect(getByTestId("vbi-filter-group-fg-or-branch").className).toContain(
+      "dark:bg-blue-950/40",
+    );
+
+    // 4) Undo & Redo must not throw DataCloneError
+    await fireEvent.click(getByTestId("vbi-undo-button"));
+    expect(
+      getByTestId("vbi-filter-group-fg-or-branch").getAttribute(
+        "data-logic-op",
+      ),
+    ).toBe("or");
+    expect(getByTestId("vbi-filter-group-fg-or-branch").className).toContain(
+      "dark:bg-amber-950/40",
+    );
+
+    await fireEvent.click(getByTestId("vbi-redo-button"));
+    expect(
+      getByTestId("vbi-filter-group-fg-or-branch").getAttribute(
+        "data-logic-op",
+      ),
+    ).toBe("and");
+
+    // 5) Switching to PivotTable & changing SUM -> AVG must work cleanly with zero DataCloneError
+    await fireEvent.click(getByTestId("vbi-mode-pivot"));
+    await waitFor(() => {
+      expect(mockMountSurface).toHaveBeenLastCalledWith(
+        expect.any(HTMLElement),
+        expect.objectContaining({ kind: "pivotTable" }),
+      );
+    });
+
+    await fireEvent.change(getByTestId("vbi-measure-agg-revenue"), {
+      target: { value: "avg" },
+    });
+
+    // Every emitted DSL must be structuredClone-safe
+    expect(onDslChange).toHaveBeenCalled();
+    for (const [emittedDsl] of onDslChange.mock.calls) {
+      expect(() => structuredClone(emittedDsl)).not.toThrow();
+    }
+
+    unmount();
+  });
 });

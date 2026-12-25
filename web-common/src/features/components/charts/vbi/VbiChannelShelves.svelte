@@ -364,8 +364,11 @@
     measureId: string,
     preset: FormatPresetKey,
   ): void {
+    const plainFormat = {
+      ...FORMAT_PRESETS[preset].format,
+    } as VBIMeasureFormat;
     builder.measures.update(measureId, (node) => {
-      node.setFormat(FORMAT_PRESETS[preset].format);
+      node.setFormat(plainFormat);
     });
   }
 
