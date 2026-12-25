@@ -367,5 +367,50 @@ describe("VBI DSL validation, schema inference, and opt-in guard", () => {
     expect(validateVbiChartDSL(fallbackDsl).ok).toBe(true);
     expect(fallbackDsl.dimensions.length).toBeGreaterThan(0);
     expect(fallbackDsl.measures.length).toBeGreaterThan(0);
+
+    // Virtual/synthetic channel fields not present in discovered schema are excluded cleanly
+    const virtualFieldDsl = createVbiDSLFromRillChartSpec(
+      "stacked_bar",
+      {
+        metrics_view: "ad_bids",
+        x: { field: "publisher", type: "nominal" },
+        y: {
+          field: "total_bids",
+          type: "quantitative",
+          fields: ["total_bids", "avg_price", "synthetic_ratio"],
+        },
+        color: { field: "measure", type: "nominal" },
+      },
+      schema,
+    );
+    expect(validateVbiChartDSL(virtualFieldDsl).ok).toBe(true);
+    expect(
+      virtualFieldDsl.dimensions.map((d) => "field" in d && d.field),
+    ).toEqual(["publisher"]);
+    expect(
+      virtualFieldDsl.measures.map((m) => "field" in m && m.field),
+    ).toEqual(["total_bids", "avg_price"]);
+
+    // When all extracted fields are virtual/unknown, cleanly fall back to schema defaults
+    const allUnknownDsl = createVbiDSLFromRillChartSpec(
+      "bar_chart",
+      {
+        metrics_view: "ad_bids",
+        x: { field: "measure_name", type: "nominal" },
+        y: { field: "nonexistent_metric", type: "quantitative" },
+      },
+      schema,
+    );
+    expect(validateVbiChartDSL(allUnknownDsl).ok).toBe(true);
+    expect(
+      allUnknownDsl.dimensions.every(
+        (d) => "field" in d && schema.some((col) => col.name === d.field),
+      ),
+    ).toBe(true);
+    expect(
+      allUnknownDsl.measures.every(
+        (m) => "field" in m && schema.some((col) => col.name === m.field),
+      ),
+    ).toBe(true);
   });
 });

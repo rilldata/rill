@@ -639,9 +639,18 @@ export function createVbiDSLFromRillChartSpec(
     options.timeGrain ??
     (typeof specTimeGrain === "string" ? specTimeGrain : undefined);
 
+  const validExtractedDimensions =
+    schema.length > 0
+      ? extracted.dimensions.filter((d) => schemaByName.has(d.name))
+      : extracted.dimensions;
+  const validExtractedMeasures =
+    schema.length > 0
+      ? extracted.measures.filter((m) => schemaByName.has(m))
+      : extracted.measures;
+
   const dimensionFields: ExtractedRillField[] =
-    extracted.dimensions.length > 0
-      ? extracted.dimensions
+    validExtractedDimensions.length > 0
+      ? validExtractedDimensions
       : schema
           .filter((col) => col.type !== "number")
           .slice(0, options.maxDimensions ?? 2)
@@ -654,8 +663,8 @@ export function createVbiDSLFromRillChartSpec(
           }));
 
   const measureFields: string[] =
-    extracted.measures.length > 0
-      ? extracted.measures
+    validExtractedMeasures.length > 0
+      ? validExtractedMeasures
       : schema
           .filter((col) => col.type === "number")
           .slice(0, options.maxMeasures ?? 2)

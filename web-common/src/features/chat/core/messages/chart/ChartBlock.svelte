@@ -110,13 +110,19 @@
 
   let themeName = $derived($defaultThemeQuery?.data);
 
-  let themeQuery = $derived(
-    useResource(
+  let theme = $state<Theme | undefined>(undefined);
+  $effect(() => {
+    const activeThemeName = themeName;
+    if (!activeThemeName) {
+      theme = undefined;
+      return;
+    }
+    const query = useResource(
       runtimeClient,
-      themeName!,
+      activeThemeName,
       ResourceKind.Theme,
       {
-        enabled: !!themeName,
+        enabled: true,
         select: (data) => {
           if (data.resource?.theme?.spec) {
             return new Theme(data.resource?.theme?.spec, runtimeClient);
@@ -126,8 +132,11 @@
         },
       },
       queryClient,
-    ),
-  );
+    );
+    return query.subscribe((res) => {
+      theme = res?.data;
+    });
+  });
 
   interface LazyWorkbenchSession {
     Workbench: VbiWorkbenchComponent;
@@ -416,7 +425,7 @@
             {spec}
             {timeAndFilterStore}
             {project}
-            theme={$themeQuery?.data}
+            {theme}
             showExploreLink
             {organization}
             themeMode="light"
@@ -430,7 +439,7 @@
           {spec}
           {timeAndFilterStore}
           {project}
-          theme={$themeQuery?.data}
+          {theme}
           showExploreLink
           {organization}
           themeMode="light"
@@ -481,7 +490,7 @@
         {spec}
         {timeAndFilterStore}
         {project}
-        theme={$themeQuery?.data}
+        {theme}
         showExploreLink
         {organization}
         themeMode="light"
