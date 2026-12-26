@@ -103,7 +103,12 @@
     Pick<FieldTarget, "id" | "action">
   > = (node, field) => {
     if (zone === "Time" || zone === "Measures" || zone === "Dimensions") {
-      return registerTarget?.(node, { ...field, kind: "field", section: zone });
+      const registration = registerTarget?.(node, {
+        ...field,
+        kind: "field",
+        section: zone,
+      });
+      return { destroy: registration?.destroy };
     }
   };
 

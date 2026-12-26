@@ -318,12 +318,14 @@
       >
         <!-- display: contents lets the button and its limit note join the
              menu's search row. -->
-        <div class="contents" slot="action" let:close>
-          <CreateEphemeralMeasureButton
-            count={$dashboardStore?.ephemeralMeasures?.length ?? 0}
-            onOpen={close}
-          />
-        </div>
+        {#snippet action(close)}
+          <div class="contents">
+            <CreateEphemeralMeasureButton
+              count={$dashboardStore?.ephemeralMeasures?.length ?? 0}
+              onOpen={close}
+            />
+          </div>
+        {/snippet}
       </DashboardMetricsDraggableList>
 
       {#if timeGrain}

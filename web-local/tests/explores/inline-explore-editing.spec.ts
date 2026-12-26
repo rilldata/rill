@@ -72,7 +72,7 @@ test.describe("inline explore editing", () => {
       page.getByRole("button", { name: "Create Explore Dashboard" }),
     ).toHaveCount(0);
     await expect(
-      page.getByRole("link", { name: /^Go to (canvas|explore) dashboard$/i }),
+      page.getByRole("link", { name: /^Go to (?:canvas )?dashboard$/i }),
     ).toHaveCount(0);
   });
 });

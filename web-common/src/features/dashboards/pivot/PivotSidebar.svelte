@@ -248,7 +248,6 @@
         break;
       case "Tab": {
         if (!sections.length) return;
-        consumePickerKey(event);
         const current = sections.findIndex(
           (section) => section[0].section === field?.section,
         );
@@ -258,8 +257,11 @@
             ? event.shiftKey
               ? sections.length - 1
               : 0
-            : (current + offset + sections.length) % sections.length;
-        focusField(sections[next][0]);
+            : current + offset;
+        const nextField = sections[next]?.[0];
+        if (!nextField) return;
+        consumePickerKey(event);
+        focusField(nextField);
         break;
       }
       case "ArrowUp":
@@ -383,18 +385,13 @@
   role="presentation"
   onkeydown={handleSidebarKeydown}
 >
-  <button
-    class="sr-only"
-    type="button"
-    tabindex="-1"
-    data-dashboard-shortcut={DashboardShortcutAction.FocusPivotSearch}
-    aria-label={m.dashboard_shortcut_focus_pivot_search()}
-    onclick={() => search?.focus()}
-  ></button>
   <div class="input-wrapper sticky top-0 z-10 bg-surface-background">
     <Search
       theme
       background
+      focusButtonDataAttributes={{
+        "data-dashboard-shortcut": DashboardShortcutAction.FocusPivotSearch,
+      }}
       bind:ref={search}
       bind:value={searchText}
       onKeyDown={handleSidebarKeydown}

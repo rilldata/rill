@@ -29,6 +29,18 @@ async function key(key: string, shiftKey = false) {
     code: key === " " ? "Space" : undefined,
   });
 }
+async function expectNativeTab(shiftKey: boolean) {
+  const target = focused();
+  if (!(target instanceof HTMLElement)) throw new Error("No focused field");
+  const tab = new KeyboardEvent("keydown", {
+    key: "Tab",
+    shiftKey,
+    bubbles: true,
+    cancelable: true,
+  });
+  await fireEvent(target, tab);
+  expect(tab.defaultPrevented).toBe(false);
+}
 async function start() {
   const search = screen.getByRole("textbox");
   search.focus();
@@ -95,14 +107,16 @@ describe("Pivot sidebar keyboard navigation", () => {
     outside.remove();
   });
 
-  it("enters Time from search, cycles sections, and returns to search", async () => {
+  it("enters Time from search, jumps between sections, and returns to search", async () => {
     render(PivotSidebarHarness);
     const search = await start();
     expect(focused()?.getAttribute("aria-label")).toContain("Time");
+    await expectNativeTab(true);
     await key("Tab");
     expect(focused()?.getAttribute("aria-label")).toContain("Requests");
     await key("Tab");
     expect(focused()?.getAttribute("aria-label")).toContain("Country");
+    await expectNativeTab(false);
     await key("Tab", true);
     expect(focused()?.getAttribute("aria-label")).toContain("Requests");
     await key("Escape");
@@ -211,13 +225,32 @@ describe("Pivot sidebar keyboard navigation", () => {
     await start();
     const tag = screen.getByRole("button", { name: "Filter by Traffic" });
     expect(tag).toHaveFocus();
-    const tab = new KeyboardEvent("keydown", {
-      key: "Tab",
-      bubbles: true,
-      cancelable: true,
-    });
-    await fireEvent(tag, tab);
-    expect(tab.defaultPrevented).toBe(false);
+    await expectNativeTab(false);
+    await expectNativeTab(true);
+  });
+
+  it("allows native Tab in both directions when only Measures is expanded", async () => {
+    render(PivotSidebarHarness);
+    for (const name of ["Time", "Dimensions"]) {
+      await fireEvent.click(screen.getByRole("button", { name }));
+    }
+    await start();
+    expect(focused()?.getAttribute("aria-label")).toContain("Requests");
+    await expectNativeTab(false);
+    await expectNativeTab(true);
+  });
+
+  it("adds consecutive measures with Enter after the list rerenders", async () => {
+    render(PivotSidebarHarness);
+    await start();
+    await key("Tab");
+    await key("Enter");
+    expect(focused()?.getAttribute("aria-label")).toContain("Spend");
+    await key("Enter");
+    expect(state().columns.map((item) => item.id)).toEqual([
+      "requests",
+      "spend",
+    ]);
   });
 
   it("skips sections without matching fields", async () => {
@@ -227,5 +260,9 @@ describe("Pivot sidebar keyboard navigation", () => {
     await start();
     await key("Tab");
     expect(focused()?.getAttribute("aria-label")).toContain("Region");
+    await key("Enter");
+    expect(focused()).toHaveAttribute("data-pivot-placement", "rows");
+    await key("Enter");
+    expect(state().rows.map((item) => item.id)).toEqual(["region"]);
   });
 });

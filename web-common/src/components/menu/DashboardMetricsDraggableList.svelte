@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import DraggableList from "@rilldata/web-common/components/draggable-list";
   import CaretDownIcon from "@rilldata/web-common/components/icons/CaretDownIcon.svelte";
   import DragHandle from "@rilldata/web-common/components/icons/DragHandle.svelte";
@@ -61,6 +62,7 @@
   // When set, ephemeral rows get an edit button that closes the menu and
   // invokes this with the measure name.
   export let onEditEphemeral: ((name: string) => void) | undefined = undefined;
+  export let action: Snippet<[() => void]> | undefined = undefined;
   export let onSelectedChange: (items: string[]) => void;
 
   let search: HTMLInputElement | HTMLTextAreaElement | undefined;
@@ -227,8 +229,8 @@
     onSelectedChange(data.items.map((item) => item.id));
   }
 
-  function handleHiddenItemClick(data: { item: { id: string } }) {
-    onSelectedChange([...selectedItems, data.item.id]);
+  function showItem(id: string) {
+    onSelectedChange([...selectedItems, id]);
   }
 
   function removeSelectedItem(id: string) {
@@ -265,6 +267,40 @@
   }
 </script>
 
+{#snippet visibilityButton(
+  id: string,
+  index: number,
+  displayName: string,
+  section: "shown" | "hidden",
+)}
+  {@const shown = section === "shown"}
+  {@const cannotHide = shown && selectedItems.length === 1}
+  <button
+    class="{toggleButtonBaseClass} ml-auto"
+    use:registerTarget={{ column: "items", section, id, index }}
+    onclick={(event) => {
+      event.stopPropagation();
+      if (shown) removeSelectedItem(id);
+      else showItem(id);
+    }}
+    onmousedown={shown ? (event) => event.stopPropagation() : undefined}
+    aria-disabled={shown ? cannotHide : undefined}
+    class:pointer-events-none={cannotHide}
+    class:opacity-50={cannotHide}
+    aria-label={shown
+      ? m.explore_hide_item({ name: displayName })
+      : m.explore_show_item({ name: displayName })}
+    data-testid="toggle-visibility-button"
+    type="button"
+  >
+    {#if shown}
+      <EyeIcon size="18px" color="currentColor" />
+    {:else}
+      <EyeOffIcon size="18px" color="currentColor" />
+    {/if}
+  </button>
+{/snippet}
+
 <Popover.Root bind:open={active}>
   <Popover.Trigger>
     {#snippet child({ props })}
@@ -292,7 +328,7 @@
   <Popover.Content
     class={hasTags
       ? "p-0 z-popover text-fg-primary w-[600px]"
-      : $$slots.action
+      : action
         ? "p-0 z-popover text-fg-primary min-w-[340px]"
         : "p-0 z-popover text-fg-primary"}
     align="start"
@@ -332,7 +368,7 @@
             showBorderOnFocus={false}
           />
         </div>
-        <slot name="action" close={() => (active = false)} />
+        {@render action?.(() => (active = false))}
       </div>
 
       <div class="flex flex-row" class:divide-x={hasTags}>
@@ -499,31 +535,12 @@
                               : undefined}
                             buttonClass={toggleButtonBaseClass}
                           />
-                          <button
-                            class="{toggleButtonBaseClass} ml-auto"
-                            use:registerTarget={{
-                              column: "items",
-                              section: "shown",
-                              id: item.id,
-                              index,
-                            }}
-                            onclick={(e) => {
-                              e.stopPropagation();
-                              removeSelectedItem(item.id);
-                            }}
-                            onmousedown={(e) => e.stopPropagation()}
-                            aria-disabled={selectedItems.length === 1}
-                            class:pointer-events-none={selectedItems.length ===
-                              1}
-                            class:opacity-50={selectedItems.length === 1}
-                            aria-label={m.explore_hide_item({
-                              name: displayName,
-                            })}
-                            data-testid="toggle-visibility-button"
-                            type="button"
-                          >
-                            <EyeIcon size="18px" color="currentColor" />
-                          </button>
+                          {@render visibilityButton(
+                            item.id,
+                            index,
+                            displayName,
+                            "shown",
+                          )}
                         </Tooltip.Trigger>
                         <Tooltip.Content
                           side="right"
@@ -554,27 +571,12 @@
                           : undefined}
                         buttonClass={toggleButtonBaseClass}
                       />
-                      <button
-                        class="{toggleButtonBaseClass} ml-auto"
-                        use:registerTarget={{
-                          column: "items",
-                          section: "shown",
-                          id: item.id,
-                          index,
-                        }}
-                        onclick={(e) => {
-                          e.stopPropagation();
-                          removeSelectedItem(item.id);
-                        }}
-                        onmousedown={(e) => e.stopPropagation()}
-                        aria-disabled={selectedItems.length === 1}
-                        class:pointer-events-none={selectedItems.length === 1}
-                        class:opacity-50={selectedItems.length === 1}
-                        aria-label={m.explore_hide_item({ name: displayName })}
-                        type="button"
-                      >
-                        <EyeIcon size="18px" color="currentColor" />
-                      </button>
+                      {@render visibilityButton(
+                        item.id,
+                        index,
+                        displayName,
+                        "shown",
+                      )}
                     {/if}
                   </div>
                 {/snippet}
@@ -654,26 +656,12 @@
                                 : undefined}
                               buttonClass={toggleButtonBaseClass}
                             />
-                            <button
-                              class="{toggleButtonBaseClass} ml-auto"
-                              use:registerTarget={{
-                                column: "items",
-                                section: "hidden",
-                                id: item.id,
-                                index,
-                              }}
-                              onclick={(e) => {
-                                e.stopPropagation();
-                                handleHiddenItemClick({ item });
-                              }}
-                              aria-label={m.explore_show_item({
-                                name: displayName,
-                              })}
-                              data-testid="toggle-visibility-button"
-                              type="button"
-                            >
-                              <EyeOffIcon size="18px" color="currentColor" />
-                            </button>
+                            {@render visibilityButton(
+                              item.id,
+                              index,
+                              displayName,
+                              "hidden",
+                            )}
                           </Tooltip.Trigger>
                           <Tooltip.Content
                             side="right"
@@ -692,26 +680,12 @@
                             : undefined}
                           buttonClass={toggleButtonBaseClass}
                         />
-                        <button
-                          class="{toggleButtonBaseClass} ml-auto"
-                          use:registerTarget={{
-                            column: "items",
-                            section: "hidden",
-                            id: item.id,
-                            index,
-                          }}
-                          onclick={(e) => {
-                            e.stopPropagation();
-                            handleHiddenItemClick({ item });
-                          }}
-                          aria-label={m.explore_show_item({
-                            name: displayName,
-                          })}
-                          data-testid="toggle-visibility-button"
-                          type="button"
-                        >
-                          <EyeOffIcon size="18px" color="currentColor" />
-                        </button>
+                        {@render visibilityButton(
+                          item.id,
+                          index,
+                          displayName,
+                          "hidden",
+                        )}
                       {/if}
                     </div>
                   {/snippet}
